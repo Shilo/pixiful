@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio refinements</title>
+<style>
+/* Static mockup for docs/iterations/iteration-3/design.md. Values mirror the proposed CSS. */
+:root {
+  --matte:#161618; --surface:rgba(38,38,42,.94); --solid:#26262a; --s2:#2f2f34; --border:rgba(255,255,255,.1); --sep:rgba(255,255,255,.1);
+  --fill:rgba(118,118,128,.24); --fill2:rgba(118,118,128,.16); --label:rgba(255,255,255,.92); --label2:rgba(235,235,245,.68); --label3:rgba(235,235,245,.46);
+  --accent:#0a84ff; --accentFill:#0062cc; --tint:rgba(10,132,255,.18);
+  --shadow:0 8px 28px rgba(0,0,0,.38),0 1px 3px rgba(0,0,0,.32);
+  --ink:#14121c;
+  font:400 13px/18px -apple-system,BlinkMacSystemFont,system-ui,"Segoe UI Variable Text","Segoe UI",Roboto,sans-serif;
+  color:var(--label); -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--matte); padding:24px 16px 48px; }
+h1 { font-size:20px; line-height:26px; margin:0 0 4px; font-weight:600; }
+p.lede { color:var(--label2); margin:0 0 24px; max-width:70ch; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:24px; }
+figure { margin:0; }
+figcaption { color:var(--label2); font-size:12px; margin-top:8px; }
+h2 { font-size:13px; font-weight:600; margin:0 0 10px; }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.tag { font-size:11px; color:var(--label2); margin-bottom:4px; }
+
+/* 1. checker + first mark */
+.art { position:relative; aspect-ratio:1; border-radius:2px; box-shadow:0 10px 30px rgba(0,0,0,.5); background-size:20px 20px; }
+.art.old { background-color:#3a3a3e; background-image:conic-gradient(#303034 25%,transparent 0 50%,#303034 0 75%,transparent 0); }
+.art.new { background-color:#5e5e63; background-image:conic-gradient(#56565b 25%,transparent 0 50%,#56565b 0 75%,transparent 0); }
+.art i { position:absolute; width:10px; height:10px; background:var(--ink); }
+.hint { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); padding:6px 10px; border-radius:999px; background:var(--solid); border:.5px solid var(--border); box-shadow:var(--shadow); white-space:nowrap; color:var(--label2); }
+
+/* 2. menu optical grid */
+.menu { width:244px; padding:6px; background:var(--solid); border:.5px solid var(--border); border-radius:14px; box-shadow:0 18px 50px rgba(0,0,0,.5),0 2px 6px rgba(0,0,0,.35); }
+.mi { display:grid; grid-template-columns:16px minmax(0,1fr) auto; gap:8px; align-items:center; height:30px; padding:0 10px; border-radius:7px; }
+.mi svg { width:16px; height:16px; color:var(--label2); }
+.mi .k { font-size:11px; color:var(--label2); }
+.mi.hl { background:var(--accentFill); color:#fff; } .mi.hl svg, .mi.hl .k { color:#fff; }
+.mi.off { color:var(--label3); }
+.menu hr { border:0; border-top:.5px solid var(--sep); margin:4px 10px; }
+
+/* 3. layers row */
+.panel { width:272px; background:var(--solid); border:.5px solid var(--border); border-radius:14px; box-shadow:var(--shadow); padding:0 0 6px; }
+.panel header { padding:10px 14px 6px; font-weight:600; }
+.row { display:grid; grid-template-columns:36px minmax(0,1fr) 32px 32px; gap:8px; align-items:center; height:52px; margin:0 6px; padding:0 4px 0 8px; border-radius:10px; }
+.row + .row { margin-top:2px; }
+.row .th { width:36px; height:36px; border-radius:8px; background-color:#5e5e63; background-image:conic-gradient(#56565b 25%,transparent 0 50%,#56565b 0 75%,transparent 0); background-size:6px 6px; box-shadow:inset 0 0 0 .5px var(--border); }
+.row .sub { font-size:11px; line-height:14px; color:var(--label2); }
+.row svg { width:16px; height:16px; color:var(--label2); justify-self:center; }
+.row.sel-old { background:var(--accentFill); } .row.sel-old .sub, .row.sel-old svg { color:#fff; }
+.row.sel-new { background:var(--tint); box-shadow:inset 0 0 0 1px rgba(10,132,255,.45); }
+
+/* 4. phone bottom stack */
+.phone { width:390px; max-width:100%; height:260px; position:relative; background:var(--matte); border:.5px solid var(--border); border-radius:20px; overflow:hidden; }
+.cap { position:absolute; left:12px; right:12px; display:flex; align-items:center; background:var(--surface); border:.5px solid var(--border); border-radius:999px; box-shadow:var(--shadow); }
+.opts { bottom:84px; height:56px; padding:0 6px 0 14px; gap:6px; }
+.opts .name { font-weight:600; font-size:15px; }
+.opts .sep { width:1px; height:18px; background:var(--sep); }
+.opts .b { width:44px; height:44px; display:grid; place-items:center; border-radius:50%; }
+.opts .val { font-weight:600; font-size:15px; min-width:3ch; text-align:center; }
+.toggle { display:inline-flex; align-items:center; gap:6px; height:44px; padding:0 12px; border-radius:999px; background:var(--tint); color:var(--label); font-weight:600; font-size:15px; margin-left:auto; }
+.toggle svg { width:18px; height:18px; color:var(--accent); }
+.dock { bottom:12px; height:60px; padding:0 4px; justify-content:space-between; left:13px; right:13px; }
+.dock .t { width:44px; height:44px; display:grid; place-items:center; border-radius:50%; }
+.dock .t.on { background:var(--accentFill); }
+.dock svg { width:21px; height:21px; }
+.well { position:relative; width:44px; height:44px; }
+.well .a,.well .b2 { position:absolute; border-radius:50%; }
+.well .b2 { width:20px; height:20px; right:4px; bottom:5px; background:#fff; box-shadow:inset 0 0 0 1px rgba(235,235,245,.42); }
+.well .a { width:26px; height:26px; left:5px; top:5px; background:var(--ink); box-shadow:inset 0 0 0 1px rgba(235,235,245,.42),0 0 0 2.5px var(--solid); }
+@media (max-width:440px){ .pair { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<h1>Studio refinements — iteration 3</h1>
+<p class="lede">Static illustrations of the ranked items in design.md. Sample strokes are mockup content, not user artwork.</p>
+<div class="grid">
+  <figure>
+    <h2>1 · Transparency checker vs the default ink (#14121c)</h2>
+    <div class="pair">
+      <div><div class="tag">Now: #3a3a3e / #303034 — ink 1.4–1.6 : 1</div>
+        <div class="art old"><i style="left:30%;top:50%"></i><i style="left:36%;top:56%"></i><i style="left:42%;top:50%"></i><i style="left:48%;top:44%"></i><i style="left:54%;top:50%"></i></div></div>
+      <div><div class="tag">Proposed: #5e5e63 / #56565b — ink 2.9 : 1, white 6.5 : 1</div>
+        <div class="art new"><i style="left:30%;top:50%"></i><i style="left:36%;top:56%"></i><i style="left:42%;top:50%"></i><i style="left:48%;top:44%"></i><i style="left:54%;top:50%"></i></div></div>
+    </div>
+    <figcaption>Calm comes from the 3 % step between the two cells, not from darkness. A mid-neutral board keeps both dark and light ink legible, as transparency boards do in Pixelmator Pro and Aseprite.</figcaption>
+  </figure>
+
+  <figure>
+    <h2>2 · First-run hint (removed on the first in-bounds stroke)</h2>
+    <div class="art new" style="max-width:300px"><span class="hint">Draw anywhere to start</span></div>
+    <figcaption>13/18 px, 6 × 10 px padding, opaque surface, pointer-events: none.</figcaption>
+  </figure>
+
+  <figure>
+    <h2>3 · Document menu on a 16 px icon column</h2>
+    <div class="menu" role="presentation">
+      <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span>New…</span><span class="k">Ctrl+Alt+N</span></div>
+      <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h6l2 2h10v10H3z"/></svg><span>Open…</span><span class="k">Ctrl+O</span></div>
+      <div class="mi hl"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><path d="M5 4h11l3 3v13H5z M8 4v5h7V4"/></svg><span>Save</span><span class="k">Ctrl+S</span></div>
+      <hr>
+      <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg><span>Rename…</span><span></span></div>
+      <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M6 2v16h16M2 6h16v16"/></svg><span>Canvas size…</span><span></span></div>
+      <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><span>Export…</span><span class="k">Ctrl+Shift+E</span></div>
+      <hr>
+      <div class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12l5 5 9-10"/></svg><span>Layers</span><span class="k">F7</span></div>
+      <div class="mi"><span></span><span>Animation</span><span></span></div>
+      <div class="mi"><span></span><span>Fit to window</span><span class="k">0</span></div>
+      <hr>
+      <div class="mi"><span></span><span>Keyboard shortcuts</span><span class="k">?</span></div>
+    </div>
+    <figcaption>Every row shares the 16 px column, icon or not; panel toggles become check-marked items; Redo and “Download project file” leave the menu.</figcaption>
+  </figure>
+
+  <figure>
+    <h2>4 · Layers selection: tint instead of a solid fill</h2>
+    <div class="panel"><header>Layers</header>
+      <div class="row sel-old"><span class="th"></span><span>Now<br><span class="sub">100%</span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0"/></svg></div>
+      <div class="row sel-new"><span class="th"></span><span>Proposed<br><span class="sub">100%</span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0"/></svg></div>
+      <div class="row"><span class="th"></span><span>Layer 1<br><span class="sub">100%</span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0"/></svg></div>
+    </div>
+    <figcaption>Solid blue stays reserved for the active tool and the one primary action.</figcaption>
+  </figure>
+
+  <figure>
+    <h2>5 · Phone (390 px, coarse): 44 px dock, options that fit</h2>
+    <div class="phone">
+      <div class="cap opts"><span class="name">Pencil</span><span class="sep"></span>
+        <span class="b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M5 12h14"/></svg></span><span class="val">1 px</span>
+        <span class="b"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span class="toggle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M5 19V13h6V7h8"/></svg>Perfect</span></div>
+      <div class="cap dock">
+        <span class="t on"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></span>
+        <span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M7 21h10M5 13l7-7 6 6-7 7H8z"/></svg></span>
+        <span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M5 11l7-7 7 7-7 7z"/></svg></span>
+        <span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3 21l6-6M14 4l6 6-8 8-6-6z"/></svg></span>
+        <span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="7" cy="17" r="3"/><rect x="14" y="14" width="6" height="6"/><path d="M12 3l3 6H9z"/></svg></span>
+        <span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-dasharray="3 3"><rect x="4" y="4" width="16" height="16" rx="1"/></svg></span>
+        <span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 3v18M3 12h18"/></svg></span>
+        <span class="well"><span class="b2"></span><span class="a"></span></span>
+      </div>
+    </div>
+    <figcaption>8 × 44 px + 8 px padding = 360 px inside the 366 px dock; the green switch becomes a tinted toggle button, so the capsule ends inside its own edge.</figcaption>
+  </figure>
+</div>
+</body>
+</html>

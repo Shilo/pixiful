@@ -60,6 +60,8 @@ export interface EditorEvents extends Record<string, unknown> {
   overlay: void;
   /** The undo history changed (an edit was made, undone or redone). */
   history: void;
+  /** The active frame changed (navigation, not an edit). */
+  frame: string;
 }
 
 const clampInt = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
@@ -248,7 +250,7 @@ export class Editor {
     if (!this.doc.frame(id) || id === this.activeFrameId) return;
     this.commitFloating();
     this.activeFrameId = id;
-    this.events.emit("pixels", { frameId: id, rect: null });
+    this.events.emit("frame", id);
     this.events.emit("state", undefined);
   }
 

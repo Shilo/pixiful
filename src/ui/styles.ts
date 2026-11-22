@@ -285,7 +285,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: 22px
 .layer-select { justify-content: flex-start; gap: 10px; height: 52px; padding: 0 6px; min-width: 0; text-align: left; border-radius: 10px; }
 .layer-select:hover:not(:disabled), .layer-select:active:not(:disabled) { background: transparent; }
 .thumb, .frame canvas, .timeline .preview { background-color: var(--pe-check-a); background-image: conic-gradient(var(--pe-check-b) 25%, transparent 0 50%, var(--pe-check-b) 0 75%, transparent 0); background-size: 8px 8px; }
-.layer .thumb { flex: none; width: 38px; height: 38px; border-radius: 7px; image-rendering: pixelated; box-shadow: inset 0 0 0 0.5px var(--pe-border); }
+.layer .thumb { flex: none; width: 38px; height: 38px; border-radius: 7px; image-rendering: pixelated; object-fit: contain; box-shadow: inset 0 0 0 0.5px var(--pe-border); }
 .layer .text { display: flex; flex-direction: column; min-width: 0; }
 .layer .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layer .sub { font-size: 11px; line-height: 14px; color: var(--pe-label-2); }
@@ -313,7 +313,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: 22px
 .timeline .preview { width: 52px; height: 52px; border-radius: 10px; image-rendering: pixelated; flex: none; }
 .frame-list { display: flex; align-items: center; gap: 4px; overflow-x: auto; min-width: 0; padding: 4px 2px; scrollbar-width: none; }
 .frame { flex: none; width: 50px; height: 60px; padding: 4px; display: grid; grid-template-rows: 1fr 14px; gap: 2px; justify-items: center; border-radius: 10px; }
-.frame canvas { width: 38px; height: 38px; border-radius: 5px; image-rendering: pixelated; }
+.frame canvas { width: 38px; height: 38px; border-radius: 5px; image-rendering: pixelated; object-fit: contain; }
 .frame .num { font-size: 11px; line-height: 14px; color: var(--pe-label-2); }
 .frame.frame-current { background: var(--pe-accent-tint); box-shadow: inset 0 0 0 1.5px var(--pe-accent); }
 .frame.frame-current .num { color: var(--pe-label); font-weight: 600; }

@@ -104,6 +104,26 @@ export class PixelDocument {
     return copy;
   }
 
+  /**
+   * Nearest-neighbour sample of a frame (or of one layer's cel when `layerId`
+   * is given) at a small size, as RGBA bytes. Reads only the sampled pixels,
+   * so thumbnails of large documents cost almost nothing.
+   */
+  sample(frameId: string, tw: number, th: number, layerId?: string): Uint8ClampedArray<ArrayBuffer> {
+    const out = new Uint8ClampedArray(tw * th * 4);
+    const view = new Uint32Array(out.buffer);
+    const cel = layerId ? this.cels.get(PixelDocument.key(layerId, frameId))?.data : undefined;
+    if (layerId && !cel) return out;
+    for (let y = 0; y < th; y++) {
+      const sy = Math.min(this.height - 1, Math.floor(((y + 0.5) * this.height) / th));
+      for (let x = 0; x < tw; x++) {
+        const sx = Math.min(this.width - 1, Math.floor(((x + 0.5) * this.width) / tw));
+        view[y * tw + x] = cel ? cel[sy * this.width + sx]! : this.compositePixel(frameId, sx, sy);
+      }
+    }
+    return out;
+  }
+
   /** The cel if it has been materialised; never allocates. */
   peekCel(layerId: string, frameId: string): PixelBuffer | undefined {
     return this.cels.get(PixelDocument.key(layerId, frameId));

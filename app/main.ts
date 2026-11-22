@@ -1,6 +1,6 @@
 /**
  * Standalone app: the same <pixel-editor> a host app embeds, full-window,
- * with local autosave (IndexedDB) and file-based save.
+ * with local recovery (IndexedDB) and file-based save.
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
 import { clearAutosave, loadAutosave, storeAutosave } from "./autosave.js";
@@ -8,64 +8,119 @@ import { clearAutosave, loadAutosave, storeAutosave } from "./autosave.js";
 type SaveFileHandle = { createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }>; name: string };
 type SavePicker = (opts: unknown) => Promise<SaveFileHandle>;
 
-let fileHandle: SaveFileHandle | null = null;
+const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
-async function saveToDisk(result: SaveResult): Promise<void> {
-  const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
-  const name = `${result.title.replace(/[\/:*?"<>|]+/g, "-") || "untitled"}.pxproj`;
-  if (picker) {
-    try {
-      fileHandle ??= await picker({
-        suggestedName: name,
-        types: [{ description: "Pixel editor project", accept: { "application/json": [".pxproj"] } }],
-      });
-    } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") throw new Error("Save cancelled");
-      throw e;
-    }
-    const w = await fileHandle.createWritable();
-    await w.write(result.project);
-    await w.close();
-    return;
-  }
-  const url = URL.createObjectURL(result.project);
-  const a = Object.assign(document.createElement("a"), { href: url, download: name });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+/** Everything tied to one document: its file handle and its recovery identity. */
+let session = { id: newId(), handle: null as SaveFileHandle | null, pendingHandle: null as Promise<SaveFileHandle | null> | null };
+
+function fileName(title: string): string {
+  return `${title.replace(/[\\/:*?"<>|]+/g, "-") || "untitled"}.pxproj`;
 }
 
 async function start(): Promise<void> {
   definePixelEditor();
   const el = document.createElement("pixel-editor") as PixelEditorElement;
-  el.setAttribute("theme", "dark");
+  el.setAttribute("theme", "auto");
+  el.setAttribute("safe-area", "");
   const saved = await loadAutosave().catch(() => null);
+  if (saved) session.id = saved.docId ?? session.id;
+
+  // ---------------------------------------------------------------- recovery writer
   let timer = 0;
+  let writing: Promise<void> | null = null;
+  let queued = false;
+  let recoveryOk = true;
+  const writeRecovery = async () => {
+    if (writing) {
+      queued = true;
+      return writing;
+    }
+    const id = session.id;
+    writing = (async () => {
+      try {
+        if (!el.dirty) return;
+        const project = await (await el.getProject()).text();
+        if (id !== session.id) return; // document replaced meanwhile: stale write
+        await storeAutosave({ docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now() });
+        if (!recoveryOk) el.dispatchEvent(new CustomEvent("recovery", { detail: { ok: true } }));
+        recoveryOk = true;
+      } catch {
+        if (recoveryOk) alertRecovery();
+        recoveryOk = false;
+      } finally {
+        writing = null;
+        if (queued) {
+          queued = false;
+          void writeRecovery();
+        }
+      }
+    })();
+    return writing;
+  };
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(() => void writeRecovery(), 250);
+  };
+  const alertRecovery = () => {
+    const bar = document.createElement("div");
+    bar.className = "recovery-warning";
+    bar.setAttribute("role", "alert");
+    bar.textContent = "Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.";
+    document.body.append(bar);
+    setTimeout(() => bar.remove(), 8000);
+  };
+
+  // ---------------------------------------------------------------- save
+  const saveToDisk = async (result: SaveResult): Promise<void> => {
+    const name = fileName(result.title);
+    if (picker) {
+      // The picker was requested synchronously in onSaveStart, inside the click.
+      const handle = session.handle ?? (await session.pendingHandle);
+      session.pendingHandle = null;
+      if (!handle) throw new Error("Save cancelled");
+      session.handle = handle;
+      const w = await handle.createWritable();
+      await w.write(result.project);
+      await w.close();
+      return;
+    }
+    const url = URL.createObjectURL(result.project);
+    const a = Object.assign(document.createElement("a"), { href: url, download: name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  };
+
   el.options = {
     title: saved?.title ?? "Untitled",
     project: saved?.project,
     saveLabel: "Save",
+    projectDownload: false, // Save already writes the project file
+    onSaveStart: () => {
+      if (picker && !session.handle && !session.pendingHandle) {
+        session.pendingHandle = picker({
+          suggestedName: fileName(el.info?.title ?? "Untitled"),
+          types: [{ description: "Pixel editor project", accept: { "application/json": [".pxproj"] } }],
+        }).catch(() => null);
+      }
+    },
     onSave: async (result) => {
+      const id = session.id;
       await saveToDisk(result);
-      await clearAutosave().catch(() => {});
+      if (id === session.id) await clearAutosave(id).catch(() => {});
     },
-    onChange: () => {
-      clearTimeout(timer);
-      timer = window.setTimeout(async () => {
-        if (!el.dirty) return;
-        try {
-          await storeAutosave({ title: el.info?.title ?? "Untitled", project: await (await el.getProject()).text(), savedAt: Date.now() });
-        } catch {
-          /* storage full or unavailable: the work is still in memory */
-        }
-      }, 1200);
-    },
+    onChange: schedule,
   };
-  // A file handle belongs to one document: never save document B over A's file.
+  // A new or opened document is a new session: never save B over A's file.
   el.addEventListener("documentchange", () => {
-    fileHandle = null;
+    session = { id: newId(), handle: null, pendingHandle: null };
+    schedule();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") void writeRecovery();
   });
   document.body.prepend(el);
-  await el.ready;
+  await el.ready.catch(() => {});
   document.body.classList.add("ready");
   el.focus();
   window.addEventListener("beforeunload", (e) => {

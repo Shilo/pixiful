@@ -97,6 +97,10 @@ export class Viewport {
         this.invalidate(rect);
       }),
       editor.events.on("overlay", () => this.request()),
+      editor.events.on("frame", () => {
+        this.onionCanvas = null;
+        this.invalidate(null);
+      }),
       editor.events.on("state", () => {
         this.syncAnts();
         this.request();

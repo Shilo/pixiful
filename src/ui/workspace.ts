@@ -68,7 +68,6 @@ export class Workspace {
     frameDuration: HTMLInputElement;
     playBtn: HTMLButtonElement;
     onionBtn: HTMLButtonElement;
-    preview: HTMLCanvasElement;
     coords: HTMLSpanElement;
     exitFocus: HTMLButtonElement;
     live: HTMLDivElement;
@@ -77,8 +76,6 @@ export class Workspace {
   private drawerTouched = false;
   private framesOpen = false;
   private playing = 0;
-  private previewTimer = 0;
-  private previewIndex = 0;
   private noticeTimer = 0;
   private popover: HTMLElement | null = null;
   private popoverCleanup: (() => void) | null = null;
@@ -220,7 +217,6 @@ export class Workspace {
     e.frameList = h("div", { class: "frame-list", role: "listbox", "aria-label": "Frames", "aria-orientation": "horizontal" });
     e.frameDuration = h("input", { type: "number", min: 10, max: 10000, step: 10, "aria-label": "Frame duration in milliseconds" });
     e.frameDuration.addEventListener("change", () => this.editor.doc.setFrameDuration(this.editor.activeFrameId, Number(e.frameDuration.value)));
-    e.preview = h("canvas", { class: "preview", width: 104, height: 104, "aria-label": "Animation preview", role: "img" });
     const wide = <T extends HTMLElement>(el: T) => (el.classList.add("wide-only"), el);
     const frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
     frameActions.classList.add("compact-only");
@@ -228,7 +224,6 @@ export class Workspace {
     e.frames = h(
       "section",
       { class: "float timeline", "aria-label": "Animation", hidden: true },
-      wide(e.preview),
       wide(iconBtn("prev", "Previous frame", tip("Previous frame", ","), () => this.editor.stepFrame(-1))),
       e.playBtn,
       wide(iconBtn("next", "Next frame", tip("Next frame", "."), () => this.editor.stepFrame(1))),
@@ -319,10 +314,16 @@ export class Workspace {
     }));
     sub(ed.events.on("pixels", ({ frameId, layerId, rect }) => this.markThumbs(frameId, layerId, rect)));
     sub(ed.events.on("document", () => {
-      this.previewCache.clear();
-      this.staleThumbs.all = true;
+      this.staleLayerThumbs.all = true;
+      this.staleFrameThumbs.all = true;
       this.opts.onDocumentChange?.();
     }));
+    sub(ed.events.on("frame", () => {
+      // Navigation: the layer thumbnails show the new frame; frame thumbnails are unchanged.
+      this.staleLayerThumbs.all = true;
+      this.queueThumbs();
+    }));
+    sub(ed.events.on("history", () => this.stopPlay()));
     sub(ed.events.on("overlay", () => this.renderCoords()));
     sub(ed.events.on("history", () => this.opts.onChange?.()));
     sub(ed.events.on("notice", (n) => this.notify(n.message, n.tone)));
@@ -871,11 +872,28 @@ export class Workspace {
     const ed = this.editor;
     const doc = ed.doc;
     const e = this.els;
-    const key = JSON.stringify([doc.frames.map((f) => f.id), ed.activeFrameId, doc.width, doc.height]);
+    const key = JSON.stringify([doc.frames.map((f) => f.id), doc.width, doc.height]);
     const active = doc.frame(ed.activeFrameId);
-    if (active && document.activeElement !== e.frameDuration) e.frameDuration.value = String(active.duration);
-    if (key === this.lastFramesKey) return;
+    if (active && this.root.activeElement !== e.frameDuration) e.frameDuration.value = String(active.duration);
+    if (key === this.lastFramesKey) {
+      // Same frames: only the selection moved. Patch tiles in place.
+      for (const t of e.frameList.querySelectorAll<HTMLElement>(".frame")) {
+        const on = t.dataset.id === ed.activeFrameId;
+        if (t.classList.contains("frame-current") === on) continue;
+        t.classList.toggle("frame-current", on);
+        t.setAttribute("aria-selected", String(on));
+        t.tabIndex = on ? 0 : -1;
+        if (on) {
+          const list = e.frameList;
+          const l = t.offsetLeft;
+          if (l < list.scrollLeft || l + t.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = l - (list.clientWidth - t.offsetWidth) / 2;
+          if (list.contains(this.root.activeElement)) t.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
     this.lastFramesKey = key;
+    this.staleFrameThumbs.all = true;
     const hadFocus = !!this.root.activeElement && e.frameList.contains(this.root.activeElement);
     if (hadFocus) queueMicrotask(() => (e.frameList.querySelector(".frame-current") as HTMLElement | null)?.focus());
     clear(e.frameList);
@@ -890,6 +908,7 @@ export class Workspace {
           "aria-selected": String(f.id === ed.activeFrameId),
           tabindex: f.id === ed.activeFrameId ? 0 : -1,
           "aria-label": `Frame ${i + 1}`,
+          "data-id": f.id,
           onclick: () => ed.setActiveFrame(f.id),
           draggable: "true",
         },
@@ -906,7 +925,8 @@ export class Workspace {
       });
       e.frameList.append(btn);
     });
-    e.frameList.querySelector(".frame-current")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const cur = e.frameList.querySelector<HTMLElement>(".frame-current");
+    if (cur) e.frameList.scrollLeft = cur.offsetLeft - (e.frameList.clientWidth - cur.offsetWidth) / 2;
     this.queueThumbs();
   }
 
@@ -919,58 +939,57 @@ export class Workspace {
     }, 50);
   }
 
-  /** Thumbnails needing a redraw; `all` after structural changes. */
-  private staleThumbs = { all: true, layers: new Set<string>(), frames: new Set<string>() };
-  private scratch: HTMLCanvasElement | null = null;
+  /** Thumbnails needing a redraw, tracked separately for the two panels. */
+  private staleLayerThumbs = { all: true, ids: new Set<string>() };
+  private staleFrameThumbs = { all: true, ids: new Set<string>() };
 
-  /** Draws pixels scaled into a thumbnail canvas through one reusable scratch canvas. */
-  private paintThumb(canvas: HTMLCanvasElement, data: Uint8ClampedArray<ArrayBuffer> | null): void {
-    const doc = this.editor.doc;
-    const ctx = canvas.getContext("2d")!;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!data) return;
-    const s = (this.scratch ??= document.createElement("canvas"));
-    if (s.width !== doc.width || s.height !== doc.height) {
-      s.width = doc.width;
-      s.height = doc.height;
+  /** Thumbnail size: at most 64 px on the long side, aspect preserved. */
+  private thumbSize(): [number, number] {
+    const { width: w, height: hh } = this.editor.doc;
+    const s = Math.min(1, 64 / Math.max(w, hh));
+    return [Math.max(1, Math.round(w * s)), Math.max(1, Math.round(hh * s))];
+  }
+
+  private paintThumb(canvas: HTMLCanvasElement, data: Uint8ClampedArray<ArrayBuffer>, tw: number, th: number): void {
+    if (canvas.width !== tw || canvas.height !== th) {
+      canvas.width = tw;
+      canvas.height = th;
     }
-    s.getContext("2d")!.putImageData(new ImageData(data, doc.width, doc.height), 0, 0);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(s, 0, 0, canvas.width, canvas.height);
+    canvas.getContext("2d")!.putImageData(new ImageData(data, tw, th), 0, 0);
   }
 
   private markThumbs(frameId: string, layerId: string | null | undefined, rect: unknown): void {
-    if (!rect || !layerId) this.staleThumbs.all = true;
-    else {
-      this.staleThumbs.layers.add(layerId);
-      this.staleThumbs.frames.add(frameId);
+    if (!rect || !layerId) {
+      this.staleLayerThumbs.all = true;
+      this.staleFrameThumbs.all = true;
+    } else {
+      if (frameId === this.editor.activeFrameId) this.staleLayerThumbs.ids.add(layerId);
+      this.staleFrameThumbs.ids.add(frameId);
     }
-    this.previewCache.delete(frameId);
-    if (!rect) this.previewCache.clear();
     this.queueThumbs();
   }
 
   private drawThumbs(): void {
     const doc = this.editor.doc;
-    const st = this.staleThumbs;
     const active = this.editor.activeFrameId;
+    const [tw, th] = this.thumbSize();
+    // A panel's staleness is cleared only when that panel was actually drawn.
     if (this.drawerOpen) {
+      const st = this.staleLayerThumbs;
       for (const c of this.els.layerList.querySelectorAll<HTMLCanvasElement>("canvas[data-layer]")) {
         const id = c.dataset.layer!;
-        if (!doc.layer(id) || !(st.all || (st.layers.has(id) && st.frames.has(active)))) continue;
-        // peekCel never allocates: blank layers stay blank in memory too.
-        const cel = doc.peekCel(id, active);
-        this.paintThumb(c, cel ? cel.bytes() : null);
+        if (doc.layer(id) && (st.all || st.ids.has(id))) this.paintThumb(c, doc.sample(active, tw, th, id), tw, th);
       }
+      this.staleLayerThumbs = { all: false, ids: new Set() };
     }
     if (this.framesOpen) {
+      const st = this.staleFrameThumbs;
       for (const c of this.els.frameList.querySelectorAll<HTMLCanvasElement>("canvas[data-frame]")) {
         const id = c.dataset.frame!;
-        if (!doc.frame(id) || !(st.all || st.frames.has(id))) continue;
-        this.paintThumb(c, doc.composite(id).bytes());
+        if (doc.frame(id) && (st.all || st.ids.has(id))) this.paintThumb(c, doc.sample(id, tw, th), tw, th);
       }
+      this.staleFrameThumbs = { all: false, ids: new Set() };
     }
-    this.staleThumbs = { all: false, layers: new Set(), frames: new Set() };
   }
 
   // ================================================================== panels
@@ -983,6 +1002,7 @@ export class Workspace {
     this.els.layersBtn.setAttribute("aria-pressed", String(open));
     if (open) {
       this.lastLayersKey = "";
+      this.staleLayerThumbs.all = true;
       this.renderLayers();
     }
   }
@@ -995,43 +1015,11 @@ export class Workspace {
     this.els.animateBtn.setAttribute("aria-pressed", String(open));
     if (open) {
       this.lastFramesKey = "";
+      this.staleFrameThumbs.all = true;
       this.renderFrames();
-      this.startPreview();
     } else {
       this.stopPlay();
-      clearTimeout(this.previewTimer);
     }
-  }
-
-  private previewCache = new Map<string, HTMLCanvasElement>();
-
-  private startPreview(): void {
-    clearTimeout(this.previewTimer);
-    const tick = () => {
-      const doc = this.editor.doc;
-      if (!this.framesOpen) return;
-      const f = doc.frames[this.previewIndex % doc.frames.length]!;
-      const c = this.els.preview;
-      const ctx = c.getContext("2d")!;
-      // Composites are cached per frame and invalidated by edits to that frame.
-      let tmp = this.previewCache.get(f.id);
-      if (!tmp) {
-        tmp = document.createElement("canvas");
-        tmp.width = doc.width;
-        tmp.height = doc.height;
-        tmp.getContext("2d")!.putImageData(new ImageData(doc.composite(f.id).bytes(), doc.width, doc.height), 0, 0);
-        this.previewCache.set(f.id, tmp);
-      }
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, c.width, c.height);
-      const s = Math.min(c.width / doc.width, c.height / doc.height);
-      const w = doc.width * s;
-      const hh = doc.height * s;
-      ctx.drawImage(tmp, (c.width - w) / 2, (c.height - hh) / 2, w, hh);
-      this.previewIndex = (this.previewIndex + 1) % doc.frames.length;
-      this.previewTimer = window.setTimeout(tick, doc.frames.length > 1 ? f.duration : 500);
-    };
-    tick();
   }
 
   togglePlay(): void {
@@ -1041,11 +1029,24 @@ export class Workspace {
     ed.commitFloating();
     this.els.playBtn.innerHTML = icon("pause");
     this.els.playBtn.setAttribute("aria-label", "Pause");
-    const step = () => {
-      ed.stepFrame(1);
-      this.playing = window.setTimeout(step, ed.doc.frame(ed.activeFrameId)?.duration ?? 100);
+    // Deadline-based: each frame is due at a cumulative time; overdue frames are
+    // skipped so playback keeps real time even when a frame paints slowly.
+    const dur = () => ed.doc.frame(ed.activeFrameId)?.duration ?? 100;
+    let due = performance.now() + dur();
+    const tick = () => {
+      const frames = ed.doc.frames;
+      let i = ed.doc.frameIndex(ed.activeFrameId);
+      const now = performance.now();
+      let guard = 0;
+      while (now >= due && guard++ < frames.length * 4) {
+        i = (i + 1) % frames.length;
+        due += frames[i]!.duration;
+      }
+      if (guard >= frames.length * 4) due = now + frames[i]!.duration;
+      if (frames[i]!.id !== ed.activeFrameId) ed.setActiveFrame(frames[i]!.id);
+      this.playing = window.setTimeout(tick, Math.max(4, due - performance.now()));
     };
-    this.playing = window.setTimeout(step, ed.doc.frame(ed.activeFrameId)?.duration ?? 100);
+    this.playing = window.setTimeout(tick, Math.max(4, due - performance.now()));
     const stop = () => this.stopPlay();
     this.els.canvas.addEventListener("pointerdown", stop, { once: true });
   }
@@ -1176,7 +1177,7 @@ export class Workspace {
       { label: "New…", icon: "plus", kbd: `${mod}${alt}N`, run: () => this.openNewDialog() },
       { label: "Open…", icon: "folder", kbd: `${mod}O`, run: () => void this.openFromPicker() },
       { label: this.opts.onSave ? (this.opts.saveLabel ?? "Save") : "Save project", icon: "save", kbd: `${mod}S`, run: () => void this.save() },
-      ...(this.opts.onSave ? [{ label: "Download project file", icon: "download" as IconName, run: () => void this.downloadProject() }] : []),
+      ...(this.opts.onSave && this.opts.projectDownload !== false ? [{ label: "Download project file", icon: "download" as IconName, run: () => void this.downloadProject() }] : []),
       "sep",
       { label: "Redo", icon: "redo", kbd: `${mod}${shift}Z`, disabled: !this.editor.doc.history.canRedo, run: () => this.editor.redo() },
       { label: "Rename…", run: () => this.openRenameDialog() },
@@ -1537,6 +1538,7 @@ export class Workspace {
         if (!v) throw new Error("Give the sprite a name.");
         this.title = v;
         this.queueRender();
+        this.opts.onChange?.();
       } },
     ]);
     queueMicrotask(() => input.select());
@@ -1716,7 +1718,7 @@ export class Workspace {
   }
 
   async exportImage(opts: ExportOptions = {}, source?: PixelDocument, frameId?: string): Promise<Blob> {
-    if (!source) this.editor.commitFloating();
+    // Reads what is shown (including a floating paste) without placing it.
     const doc = source ?? this.editor.doc;
     const scale = Math.max(1, Math.floor(opts.scale ?? 1));
     const format = opts.format ?? "png";
@@ -1730,22 +1732,27 @@ export class Workspace {
   }
 
   async projectBlob(source?: PixelDocument): Promise<Blob> {
-    if (!source) this.editor.commitFloating();
-    return new Blob([await projectToJSON(source ?? this.editor.doc)], { type: "application/json" });
+    // Serialises a frozen copy, so autosave and host reads never place a
+    // floating paste and never mix revisions while compression awaits.
+    return new Blob([await projectToJSON(source ?? this.editor.doc.snapshot())], { type: "application/json" });
   }
 
   async downloadProject(): Promise<void> {
+    this.editor.commitFloating();
+    const doc = this.editor.doc;
+    const revision = doc.history.revision;
     downloadBlob(await this.projectBlob(), `${sanitizeFilename(this.title)}${PROJECT_EXTENSION}`);
-    if (!this.opts.onSave) this.editor.markSaved();
+    if (!this.opts.onSave && this.editor.doc === doc) this.editor.markSaved(revision);
   }
 
   /**
    * Builds the save payload from one frozen copy of the document, so every
    * format describes the same revision even if the user keeps drawing.
    */
-  async buildSaveResult(): Promise<{ result: SaveResult; revision: number }> {
+  async buildSaveResult(): Promise<{ result: SaveResult; revision: number; doc: PixelDocument }> {
     this.editor.commitFloating();
-    const revision = this.editor.doc.history.revision;
+    const doc = this.editor.doc;
+    const revision = doc.history.revision;
     const snap = this.editor.doc.snapshot();
     const frameId = this.editor.activeFrameId;
     const [png, project] = await Promise.all([this.exportImage({ format: "png" }, snap, frameId), this.projectBlob(snap)]);
@@ -1760,11 +1767,14 @@ export class Workspace {
       layers: snap.layers.length,
       title: this.title,
     };
-    return { result, revision };
+    return { result, revision, doc };
   }
 
   async save(): Promise<boolean> {
     if (this.saving) return false;
+    // Synchronous, inside the user's gesture: lets a host open a native save
+    // picker before transient user activation expires.
+    this.opts.onSaveStart?.();
     if (!this.opts.onSave) {
       await this.downloadProject();
       return true;
@@ -1776,9 +1786,10 @@ export class Workspace {
       btn.textContent = "Saving…";
     }
     try {
-      const { result, revision } = await this.buildSaveResult();
+      const { result, revision, doc } = await this.buildSaveResult();
       await this.opts.onSave(result);
-      this.editor.markSaved(revision);
+      // Only the saved document's saved revision becomes clean.
+      if (this.editor.doc === doc) this.editor.markSaved(revision);
       this.notify("Saved");
       return true;
     } catch (e) {
@@ -1828,7 +1839,7 @@ export class Workspace {
 
   info(): DocumentInfo {
     const d = this.editor.doc;
-    return { width: d.width, height: d.height, layers: d.layers.length, frames: d.frames.length, dirty: d.history.dirty, title: this.title };
+    return { width: d.width, height: d.height, layers: d.layers.length, frames: d.frames.length, dirty: this.editor.dirty, title: this.title };
   }
 
   focus(): void {
@@ -1846,7 +1857,6 @@ export class Workspace {
 
   destroy(): void {
     this.stopPlay();
-    clearTimeout(this.previewTimer);
     clearTimeout(this.noticeTimer);
     this.closePopover();
     for (const d of this.disposers) d();
