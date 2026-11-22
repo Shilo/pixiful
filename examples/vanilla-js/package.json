@@ -1,0 +1,8 @@
+{
+  "name": "example-vanilla-js",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "vite", "build": "vite build --base ./" },
+  "dependencies": { "@pixeldoll/editor": "file:../../pixeldoll-editor.tgz" },
+  "devDependencies": { "vite": "8.3.8" }
+}

@@ -1,0 +1,67 @@
+// Clean-install integration test.
+//
+// 1. Builds the library and packs it exactly as npm would publish it.
+// 2. Copies each example host app into a fresh temp directory, installs the
+//    tarball from scratch, and runs the example's own production build.
+// 3. Vendors the installed package's dist/ into the no-build static example.
+// 4. Runs Playwright against the built apps, each served under a sub-path.
+//
+// Usage: node scripts/integration.mjs [--keep]
+import { execSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const repo = resolve(import.meta.dirname, "..");
+const keep = process.argv.includes("--keep");
+const run = (cmd, cwd = repo) => {
+  console.log(`\n$ ${cmd}   (${cwd})`);
+  execSync(cmd, { cwd, stdio: "inherit", env: { ...process.env, npm_config_audit: "false", npm_config_fund: "false" } });
+};
+
+const work = mkdtempSync(join(tmpdir(), "pixel-editor-integration-"));
+console.log(`Working directory: ${work}`);
+
+run("npm run build:lib");
+run(`npm pack --pack-destination "${work}"`);
+const tgz = readdirSync(work).find((f) => f.endsWith(".tgz"));
+if (!tgz) throw new Error("npm pack produced no tarball");
+renameSync(join(work, tgz), join(work, "pixeldoll-editor.tgz"));
+
+const examples = ["vanilla-js", "typescript", "react"];
+mkdirSync(join(work, "examples"));
+for (const name of examples) {
+  const dir = join(work, "examples", name);
+  cpSync(join(repo, "examples", name), dir, { recursive: true, filter: (p) => !p.includes("node_modules") && !p.includes(`${name}\\dist`) && !p.includes(`${name}/dist`) });
+  run("npm install --no-audit --no-fund", dir);
+  run("npm run build", dir);
+  if (!existsSync(join(dir, "dist", "index.html"))) throw new Error(`${name}: build produced no dist/index.html`);
+}
+
+// No-build static site: copy the *installed* package's files, proving the
+// published tarball alone is enough.
+const staticDir = join(work, "examples", "static-site");
+cpSync(join(repo, "examples", "static-site"), staticDir, { recursive: true });
+cpSync(join(work, "examples", "vanilla-js", "node_modules", "@pixeldoll", "editor", "dist"), join(staticDir, "vendor", "pixel-editor"), { recursive: true });
+
+const roots = {
+  "vanilla-js": join(work, "examples", "vanilla-js", "dist"),
+  typescript: join(work, "examples", "typescript", "dist"),
+  react: join(work, "examples", "react", "dist"),
+  "static-site": staticDir,
+};
+writeFileSync(join(work, "roots.json"), JSON.stringify(roots, null, 2));
+
+let failed = false;
+try {
+  execSync("npx playwright test --config test/integration/playwright.config.ts", {
+    cwd: repo,
+    stdio: "inherit",
+    env: { ...process.env, INTEGRATION_ROOTS: join(work, "roots.json") },
+  });
+} catch {
+  failed = true;
+}
+if (!keep && !failed) rmSync(work, { recursive: true, force: true });
+else console.log(`Kept ${work}`);
+process.exit(failed ? 1 : 0);

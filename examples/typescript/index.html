@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sprite panel — TypeScript example</title>
+    <style>
+      body { margin: 0; font: 14px system-ui, sans-serif; display: grid; grid-template-columns: 240px 1fr; height: 100vh; }
+      aside { padding: 16px; border-right: 1px solid #ddd; }
+      #editor { min-height: 0; }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <h2>Sprites</h2>
+      <p id="state" role="status">Loading editor…</p>
+      <button id="export">Download image</button>
+    </aside>
+    <div id="editor"></div>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
