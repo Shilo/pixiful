@@ -1,0 +1,189 @@
+import { expect, test } from "@playwright/test";
+import { click, drawLine, expectNoErrors, openApp, pixelAt, shadow } from "./helpers.js";
+
+test.describe("standalone editor", () => {
+  test("opens straight into a fitted blank 32×32 canvas", async ({ page }) => {
+    const { errors } = await openApp(page);
+    const ed = shadow(page);
+    await expect(ed.getByRole("button", { name: "Pencil" })).toHaveAttribute("aria-pressed", "true");
+    await expect(ed.locator(".status")).toContainText("32×32");
+    const zoom = parseInt((await ed.locator(".zoom-btn").textContent())!, 10);
+    expect(zoom).toBeGreaterThanOrEqual(1200); // fills the stage, not a postage stamp
+    await expect(page).toHaveTitle(/Pixel Editor/);
+    await expectNoErrors(errors);
+  });
+
+  test("draws, undoes and redoes", async ({ page }) => {
+    const { errors } = await openApp(page);
+    const ed = shadow(page);
+    await ed.getByRole("option", { name: /Palette colour 9,/ }).click(); // #c24a3f
+    await drawLine(page, [2, 2], [10, 2]);
+    expect(await pixelAt(page, 2, 2)).toEqual([0xc2, 0x4a, 0x3f, 255]);
+    expect(await pixelAt(page, 10, 2)).toEqual([0xc2, 0x4a, 0x3f, 255]);
+    expect(await pixelAt(page, 11, 2)).toEqual([0, 0, 0, 0]);
+    await page.keyboard.press("ControlOrMeta+z");
+    expect(await pixelAt(page, 5, 2)).toEqual([0, 0, 0, 0]);
+    await page.keyboard.press("ControlOrMeta+y");
+    expect(await pixelAt(page, 5, 2)).toEqual([0xc2, 0x4a, 0x3f, 255]);
+    await expect(ed.locator(".doc-btn .dot")).toBeVisible();
+    await expectNoErrors(errors);
+  });
+
+  test("right button paints the secondary colour; eraser and fill work", async ({ page }) => {
+    await openApp(page);
+    await drawLine(page, [0, 0], [0, 3], "right"); // secondary = white
+    expect(await pixelAt(page, 0, 1)).toEqual([255, 255, 255, 255]);
+    await page.keyboard.press("e");
+    await click(page, 0, 1);
+    expect(await pixelAt(page, 0, 1)).toEqual([0, 0, 0, 0]);
+    await page.keyboard.press("g");
+    await click(page, 20, 20);
+    // default primary is near-black #14121c
+    expect(await pixelAt(page, 31, 31)).toEqual([0x14, 0x12, 0x1c, 255]);
+  });
+
+  test("eyedropper picks a colour and Alt temporarily switches to it", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    await ed.getByRole("option", { name: /Palette colour 15,/ }).click();
+    await click(page, 4, 4);
+    await ed.getByRole("option", { name: /Palette colour 1,/ }).click();
+    const p = await (await import("./helpers.js")).docToClient(page, 4, 4);
+    await page.mouse.move(p.x, p.y);
+    await page.keyboard.down("Alt");
+    await page.mouse.click(p.x, p.y);
+    await page.keyboard.up("Alt");
+    await expect(ed.getByRole("button", { name: "Pencil" })).toHaveAttribute("aria-pressed", "true");
+    await click(page, 6, 6);
+    expect(await pixelAt(page, 6, 6)).toEqual(await pixelAt(page, 4, 4));
+  });
+
+  test("shapes: rectangle and ellipse with keyboard switching", async ({ page }) => {
+    await openApp(page);
+    await page.keyboard.press("u");
+    await drawLine(page, [2, 2], [8, 6]);
+    expect((await pixelAt(page, 8, 6))[3]).toBe(255);
+    expect((await pixelAt(page, 5, 4))[3]).toBe(0);
+    await page.keyboard.press("Shift+u");
+    await expect(shadow(page).getByRole("radio", { name: /Ellipse/ })).toHaveAttribute("aria-checked", "true");
+    await drawLine(page, [12, 12], [20, 18]);
+    expect((await pixelAt(page, 16, 12))[3]).toBe(255);
+  });
+
+  test("selection: select, move with arrows, place, undo", async ({ page }) => {
+    await openApp(page);
+    await click(page, 3, 3);
+    await page.keyboard.press("m");
+    await drawLine(page, [2, 2], [4, 4]);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    expect((await pixelAt(page, 3, 3))[3]).toBe(0);
+    expect((await pixelAt(page, 5, 3))[3]).toBe(255);
+    await page.keyboard.press("ControlOrMeta+z");
+    expect((await pixelAt(page, 3, 3))[3]).toBe(255);
+  });
+
+  test("layers: add, auto-open drawer, hide", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    await click(page, 1, 1);
+    await page.keyboard.press("Shift+n");
+    await expect(ed.locator(".drawer")).toBeVisible();
+    await expect(ed.locator(".layer")).toHaveCount(2);
+    await ed.getByRole("option", { name: /Palette colour 9,/ }).click();
+    await click(page, 1, 1);
+    expect(await pixelAt(page, 1, 1)).toEqual([0xc2, 0x4a, 0x3f, 255]);
+    await ed.getByRole("button", { name: "Hide Layer 2" }).click();
+    expect(await pixelAt(page, 1, 1)).toEqual([0x14, 0x12, 0x1c, 255]);
+    await page.keyboard.press("ControlOrMeta+z");
+    expect(await pixelAt(page, 1, 1)).toEqual([0xc2, 0x4a, 0x3f, 255]);
+  });
+
+  test("animation: frames strip appears with a second frame; GIF export", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    await expect(ed.locator(".frames")).toBeHidden();
+    await click(page, 0, 0);
+    await page.keyboard.press("Alt+n");
+    await expect(ed.locator(".frames")).toBeVisible();
+    await expect(ed.locator(".frame")).toHaveCount(2);
+    await click(page, 5, 5);
+    const header = await page.evaluate(async () => {
+      const el = document.querySelector("pixel-editor") as unknown as { exportImage(o: object): Promise<Blob> };
+      const b = await el.exportImage({ format: "gif" });
+      return new TextDecoder().decode(new Uint8Array(await b.arrayBuffer()).slice(0, 6));
+    });
+    expect(header).toBe("GIF89a");
+    await page.keyboard.press(",");
+    await expect(ed.locator(".frame.is-current .num")).toHaveText("1");
+    expect((await pixelAt(page, 5, 5))[3]).toBe(0);
+  });
+
+  test("export dialog downloads a PNG", async ({ page }) => {
+    await openApp(page);
+    await click(page, 0, 0);
+    await page.keyboard.press("ControlOrMeta+Shift+e");
+    const dialog = shadow(page).getByRole("dialog", { name: "Export" });
+    await expect(dialog).toBeVisible();
+    const [download] = await Promise.all([page.waitForEvent("download"), dialog.getByRole("button", { name: "Download" }).click()]);
+    expect(download.suggestedFilename()).toBe("Untitled.png");
+  });
+
+  test("project round-trip keeps layers and frames", async ({ page }) => {
+    await openApp(page);
+    await click(page, 2, 2);
+    await page.keyboard.press("Shift+n");
+    await page.keyboard.press("Alt+n");
+    const info = await page.evaluate(async () => {
+      const el = document.querySelector("pixel-editor") as unknown as {
+        getProject(): Promise<Blob>; loadProject(b: Blob): Promise<void>; newDocument(w: number, h: number): Promise<void>; info: { layers: number; frames: number };
+      };
+      const p = await el.getProject();
+      await el.newDocument(8, 8);
+      const blank = { ...el.info };
+      await el.loadProject(p);
+      return { blank, restored: el.info };
+    });
+    expect(info.blank.layers).toBe(1);
+    expect(info.restored.layers).toBe(2);
+    expect(info.restored.frames).toBe(2);
+    expect((await pixelAt(page, 2, 2))[3]).toBe(255);
+  });
+
+  test("autosave restores work after a reload", async ({ page }) => {
+    await openApp(page);
+    await drawLine(page, [4, 4], [9, 4]);
+    await page.waitForTimeout(1800);
+    await page.reload();
+    await page.waitForFunction(() => document.body.classList.contains("ready"));
+    expect((await pixelAt(page, 7, 4))[3]).toBe(255);
+  });
+
+  test("zoom keys change the readout and 0 fits", async ({ page }) => {
+    await openApp(page);
+    const zoom = shadow(page).locator(".zoom-btn");
+    const fitted = await zoom.textContent();
+    await page.keyboard.press("-");
+    await expect(zoom).not.toHaveText(fitted!);
+    await page.keyboard.press("0");
+    await expect(zoom).toHaveText(fitted!);
+  });
+
+  test("locked layer refuses drawing with a clear notice", async ({ page }) => {
+    await openApp(page);
+    await page.keyboard.press("F7");
+    await shadow(page).getByRole("button", { name: "Lock Layer 1" }).click();
+    await click(page, 3, 3);
+    await expect(shadow(page).locator(".notice")).toContainText("locked");
+    expect((await pixelAt(page, 3, 3))[3]).toBe(0);
+  });
+
+  test("shortcuts sheet opens with ?", async ({ page }) => {
+    await openApp(page);
+    await page.keyboard.press("Shift+?");
+    await expect(shadow(page).getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(shadow(page).getByRole("dialog")).toHaveCount(0);
+  });
+});

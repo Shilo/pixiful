@@ -270,6 +270,14 @@ export class Workspace {
     e.bg.addEventListener("contextmenu", (ev) => ev.preventDefault());
 
     const host = this.root.host as HTMLElement;
+    // Re-rendering a panel can remove the focused button, which would drop
+    // focus to <body> and silently disable shortcuts. Track focus and restore it.
+    host.addEventListener("focusin", () => (this.hasFocus = true));
+    host.addEventListener("focusout", (ev) => {
+      const next = ev.relatedTarget as Node | null;
+      if (next && (host.contains(next) || this.root.contains(next))) return;
+      if (next) this.hasFocus = false;
+    });
     const keydown = (ev: KeyboardEvent) => this.onKey(ev);
     const keyup = (ev: KeyboardEvent) => {
       if (ev.key === " " || ev.key === "Alt") ed.releaseTool();
@@ -415,7 +423,18 @@ export class Workspace {
     });
   }
 
+  private hasFocus = false;
+
+  /** Puts focus back on the canvas when a re-render removed the focused control. */
+  private restoreFocus(): void {
+    if (!this.hasFocus || this.root.activeElement) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== this.root.host) return;
+    this.els.canvas.focus({ preventScroll: true });
+  }
+
   private render(): void {
+    queueMicrotask(() => this.restoreFocus());
     const ed = this.editor;
     const doc = ed.doc;
     const e = this.els;

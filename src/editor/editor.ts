@@ -58,6 +58,8 @@ export interface EditorEvents extends Record<string, unknown> {
   notice: { message: string; tone: "info" | "error" };
   /** Overlay (selection, preview cursor, floating) needs a redraw. */
   overlay: void;
+  /** The undo history changed (an edit was made, undone or redone). */
+  history: void;
 }
 
 const clampInt = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
@@ -144,6 +146,7 @@ export class Editor {
       this.wasDirty = dirty;
       this.events.emit("dirty", dirty);
     }
+    this.events.emit("history", undefined);
     this.events.emit("state", undefined);
   }
 
