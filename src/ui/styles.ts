@@ -49,45 +49,50 @@ export const STYLES = /* css */ `
 }
 :host([theme="light"]) { color-scheme: light; }
 :host([theme="light"]) {
-  --pe-shell: oklch(0.965 0.008 276);
-  --pe-shell-2: oklch(0.94 0.012 276);
-  --pe-raised: oklch(0.995 0.003 276);
-  --pe-hover: oklch(0.90 0.018 276);
-  --pe-press: oklch(0.86 0.025 276);
-  --pe-rule: oklch(0.86 0.016 276);
-  --pe-rule-strong: oklch(0.74 0.025 276);
-  --pe-ink: oklch(0.22 0.05 276);
-  --pe-ink-2: oklch(0.38 0.05 276);
-  --pe-ink-3: oklch(0.50 0.04 276);
-  --pe-bed: oklch(0.80 0.003 276);
+  --pe-shell: oklch(0.935 0.026 276);
+  --pe-shell-2: oklch(0.905 0.034 276);
+  --pe-raised: oklch(0.975 0.012 276);
+  --pe-hover: oklch(0.87 0.045 276);
+  --pe-press: oklch(0.82 0.06 276);
+  --pe-rule: oklch(0.83 0.04 276);
+  --pe-rule-strong: oklch(0.68 0.06 276);
+  --pe-ink: oklch(0.24 0.07 276);
+  --pe-ink-2: oklch(0.38 0.07 276);
+  --pe-ink-3: oklch(0.48 0.06 276);
+  --pe-bed: oklch(0.66 0.004 276);
+  --pe-check-a: oklch(0.90 0 0);
+  --pe-check-b: oklch(0.81 0 0);
   --pe-current: oklch(0.82 0.16 88);
   --pe-current-ink: oklch(0.22 0.05 276);
-  --pe-focus: oklch(0.45 0.16 276);
+  --pe-focus: oklch(0.42 0.16 276);
   --pe-shadow: 0 6px 18px oklch(0.3 0.04 276 / 0.18), 0 1px 3px oklch(0.3 0.04 276 / 0.14);
 }
 @media (prefers-color-scheme: light) {
   :host([theme="auto"]) {
     color-scheme: light;
-    --pe-shell: oklch(0.965 0.008 276);
-    --pe-shell-2: oklch(0.94 0.012 276);
-    --pe-raised: oklch(0.995 0.003 276);
-    --pe-hover: oklch(0.90 0.018 276);
-    --pe-press: oklch(0.86 0.025 276);
-    --pe-rule: oklch(0.86 0.016 276);
-    --pe-rule-strong: oklch(0.74 0.025 276);
-    --pe-ink: oklch(0.22 0.05 276);
-    --pe-ink-2: oklch(0.38 0.05 276);
-    --pe-ink-3: oklch(0.50 0.04 276);
-    --pe-bed: oklch(0.80 0.003 276);
+    --pe-shell: oklch(0.935 0.026 276);
+    --pe-shell-2: oklch(0.905 0.034 276);
+    --pe-raised: oklch(0.975 0.012 276);
+    --pe-hover: oklch(0.87 0.045 276);
+    --pe-press: oklch(0.82 0.06 276);
+    --pe-rule: oklch(0.83 0.04 276);
+    --pe-rule-strong: oklch(0.68 0.06 276);
+    --pe-ink: oklch(0.24 0.07 276);
+    --pe-ink-2: oklch(0.38 0.07 276);
+    --pe-ink-3: oklch(0.48 0.06 276);
+    --pe-bed: oklch(0.66 0.004 276);
+    --pe-check-a: oklch(0.90 0 0);
+    --pe-check-b: oklch(0.81 0 0);
     --pe-current: oklch(0.82 0.16 88);
-    --pe-focus: oklch(0.45 0.16 276);
+    --pe-focus: oklch(0.42 0.16 276);
   }
 }
 @media (prefers-reduced-motion: reduce) { :host { --pe-step: 0ms; } }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-::selection { background: var(--pe-current); color: var(--pe-current-ink); }
+::selection { background: var(--pe-press); color: var(--pe-ink); }
+* { scrollbar-color: var(--pe-rule-strong) transparent; scrollbar-width: thin; }
 
 .app {
   position: absolute; inset: 0;
@@ -125,8 +130,11 @@ button.icon-btn { padding: 0; width: 28px; }
 button:hover:not(:disabled) { background: var(--pe-hover); }
 button:active:not(:disabled) { background: var(--pe-press); }
 button:disabled { color: var(--pe-ink-3); opacity: 0.55; cursor: default; }
-button[aria-pressed="true"], button[aria-checked="true"], button.is-current {
-  background: var(--pe-current); color: var(--pe-current-ink);
+/* Toggles (panel open, pixel-perfect, filled) press into the indigo. */
+button[aria-pressed="true"] { background: var(--pe-press); color: var(--pe-ink); box-shadow: inset 0 0 0 1px var(--pe-rule-strong); }
+/* Weld yellow is reserved for "where you are now": the active tool and the chosen mode. */
+.rail button[aria-pressed="true"], button[role="radio"][aria-checked="true"] {
+  background: var(--pe-current); color: var(--pe-current-ink); box-shadow: none;
 }
 button.primary { background: var(--pe-ink); color: var(--pe-shell); font-weight: 600; padding: 0 12px; }
 button.primary:hover:not(:disabled) { background: var(--pe-ink-2); }
@@ -146,8 +154,16 @@ input[type="text"], input[type="number"], select {
 }
 input[type="number"] { width: 64px; }
 input:focus-visible, select:focus-visible { outline: 2px solid var(--pe-focus); outline-offset: 0; border-color: transparent; }
-input[type="range"] { accent-color: var(--pe-current); width: 96px; height: 20px; }
-input[type="checkbox"] { accent-color: var(--pe-current); margin: 0; }
+input[type="range"] { accent-color: var(--pe-ink-2); width: 96px; height: 20px; }
+input[type="checkbox"] { accent-color: var(--pe-ink-2); margin: 0; }
+select {
+  appearance: none; -webkit-appearance: none;
+  padding-right: 24px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--pe-ink-2) 50%), linear-gradient(135deg, var(--pe-ink-2) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 55%, calc(100% - 9px) 55%;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
 
 /* -------------------------------------------------- top bar */
 .top {
@@ -200,7 +216,7 @@ input[type="checkbox"] { accent-color: var(--pe-current); margin: 0; }
 .stage canvas:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--pe-rule-strong); }
 .stage .drop {
   position: absolute; inset: 12px; display: none; place-items: center;
-  border: 2px dashed var(--pe-current); border-radius: var(--pe-radius);
+  border: 2px dashed var(--pe-ink-2); border-radius: var(--pe-radius);
   background: oklch(0.2 0.05 276 / 0.6); color: var(--pe-ink); font-weight: 600;
 }
 .stage.dragging .drop { display: grid; }
@@ -236,6 +252,9 @@ input[type="checkbox"] { accent-color: var(--pe-current); margin: 0; }
 .pair .fg.swatch { box-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.35), 0 0 0 2px var(--pe-shell), 0 0 0 3px var(--pe-ink-2); }
 .palette {
   flex: 1 1 auto; min-width: 0;
+  /* fade the scrolled-off edge instead of cutting a chip in half */
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  padding-right: 24px !important;
   display: flex; align-items: center; gap: 2px;
   overflow-x: auto; overflow-y: hidden; scrollbar-width: thin;
   padding: 4px 2px;
@@ -265,10 +284,11 @@ input[type="checkbox"] { accent-color: var(--pe-current); margin: 0; }
   display: grid; grid-template-columns: 28px 36px minmax(0, 1fr) 28px; align-items: center; gap: 4px;
   height: 44px; padding: 0 4px;
   cursor: pointer;
-  border-left: 3px solid transparent;
 }
 .layer:hover { background: var(--pe-shell-2); }
-.layer[aria-selected="true"] { background: var(--pe-shell-2); border-left-color: var(--pe-current); }
+.layer[aria-selected="true"] { background: var(--pe-raised); }
+.layer[aria-selected="true"] .name { font-weight: 600; }
+.layer[aria-selected="true"] .thumb { outline: 1px solid var(--pe-current); outline-offset: 1px; }
 .layer .thumb { width: 36px; height: 36px; image-rendering: pixelated; background: var(--pe-bed); border: 1px solid var(--pe-rule); }
 .layer .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layer .name input { width: 100%; }
@@ -292,11 +312,11 @@ input[type="checkbox"] { accent-color: var(--pe-current); margin: 0; }
 .frame {
   position: relative; flex: none;
   width: 52px; height: 56px; padding: 0;
-  display: grid; grid-template-rows: 1fr 14px;
+  display: grid; grid-template-rows: 1fr 16px;
   border: 1px solid var(--pe-rule); background: var(--pe-shell-2);
 }
 .frame canvas { width: 100%; height: 100%; image-rendering: pixelated; background: var(--pe-bed); }
-.frame .num { font-size: 10px; line-height: 14px; color: var(--pe-ink-2); }
+.frame .num { font-size: var(--pe-size); line-height: 16px; color: var(--pe-ink-2); }
 .frame.frame-current { border-color: var(--pe-current); box-shadow: inset 0 -2px 0 var(--pe-current); }
 .frame.frame-current .num { color: var(--pe-ink); font-weight: 600; }
 .preview { width: 56px; height: 56px; image-rendering: pixelated; background: var(--pe-bed); border: 1px solid var(--pe-rule); flex: none; }
@@ -320,10 +340,11 @@ dialog {
   border: 1px solid var(--pe-rule-strong); border-radius: var(--pe-radius);
   box-shadow: var(--pe-shadow);
   padding: 0; min-width: 300px; max-width: min(480px, calc(100% - 24px));
+  max-height: calc(100% - 24px); overflow: auto;
 }
 dialog::backdrop { background: oklch(0.15 0.04 276 / 0.45); }
 dialog form { display: flex; flex-direction: column; }
-dialog h2 { font-size: 13px; line-height: 20px; margin: 0; padding: 14px 16px 6px; font-weight: 600; }
+dialog h2 { font-size: var(--pe-size); line-height: 20px; margin: 0; padding: 14px 16px 6px; font-weight: 700; }
 dialog .body { padding: 6px 16px 14px; display: grid; gap: 10px; }
 dialog .row { display: flex; align-items: center; gap: 8px; }
 dialog .row > span:first-child { min-width: 72px; color: var(--pe-ink-2); }
@@ -349,7 +370,7 @@ dialog .presets button { border: 1px solid var(--pe-rule-strong); height: 24px; 
 .picker input[type="text"] { width: 100%; }
 
 /* shortcuts sheet */
-.sheet { columns: 2 220px; column-gap: 24px; padding: 4px 16px 14px; max-height: 60vh; overflow: auto; }
+.sheet { columns: 2 220px; column-gap: 24px; padding: 4px 16px 14px; }
 .sheet div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; break-inside: avoid; border-bottom: 1px solid var(--pe-rule); }
 .sheet kbd, .kbd { font: inherit; color: var(--pe-ink-2); }
 .sheet h3 { font-size: inherit; margin: 10px 0 4px; font-variant-caps: all-small-caps; letter-spacing: 0.06em; color: var(--pe-ink-2); }
@@ -357,11 +378,15 @@ dialog .presets button { border: 1px solid var(--pe-rule-strong); height: 24px; 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* -------------------------------------------------- responsive */
+@container pe (max-width: 480px) {
+  .doc-btn .name, .doc-btn .dot { display: none; }
+  .doc-btn { padding: 0 4px; }
+}
 @container pe (max-width: 760px) {
   .options .hint, .options .label, .hide-narrow { display: none; }
   .doc-btn { max-width: 14ch; }
   .zoom-btn { min-width: 0; padding: 0 4px; }
-  .options { justify-content: flex-start; }
+  .options { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
   .key { gap: 4px; }
   .drawer { position: absolute; right: 0; top: 40px; bottom: 40px; z-index: 5; box-shadow: var(--pe-shadow); }
   .status .hide-narrow { display: none; }

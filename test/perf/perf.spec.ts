@@ -39,7 +39,8 @@ test("startup: loader, lazy chunk and first paint", async ({ page }) => {
 test("engine micro-benchmarks", async ({ page }) => {
   await page.goto("lib/");
   const r = await page.evaluate(async () => {
-    const core = await import("/lib/core.js");
+    const coreUrl = "/lib/core.js";
+    const core = (await import(coreUrl)) as typeof import("../../src/core/index.js");
     const { PixelDocument, rgba, floodFill, documentToGif, projectToJSON } = core;
     const median = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
     const time = (fn: () => void, n = 7) => {
@@ -169,7 +170,8 @@ test("memory: long session of 500 strokes stays within budget", async ({ page, b
   test.skip(browserName !== "chromium", "performance.memory is Chromium-only");
   await page.goto("lib/");
   const r = await page.evaluate(async () => {
-    const { PixelDocument, rgba } = await import("/lib/core.js");
+    const coreUrl = "/lib/core.js";
+    const { PixelDocument, rgba } = (await import(coreUrl)) as typeof import("../../src/core/index.js");
     const d = new PixelDocument({ width: 512, height: 512 });
     for (let i = 0; i < 3; i++) d.addLayer();
     const f = d.frames[0]!.id;

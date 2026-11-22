@@ -9,7 +9,9 @@ import type { Editor, PointerInput } from "../editor/editor.js";
 
 /** Zoom levels in device pixels per document pixel. */
 const LEVELS = [0.125, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
-const RULER = 16; // css px
+/** Ruler sizes in css px: threading strip height and treadling strip width. */
+const RULER_Y = 18;
+const RULER_X = 26;
 
 export interface ViewportOptions {
   showRulers?: boolean;
@@ -97,10 +99,10 @@ export class Viewport {
   }
 
   private get insetX(): number {
-    return this.showRulers ? RULER * this.dpr : 0;
+    return this.showRulers ? Math.round(RULER_X * this.dpr) : 0;
   }
   private get insetY(): number {
-    return this.showRulers ? RULER * this.dpr : 0;
+    return this.showRulers ? Math.round(RULER_Y * this.dpr) : 0;
   }
 
   /** Converts client (CSS) coordinates to document coordinates. */
@@ -397,111 +399,126 @@ export class Viewport {
   }
 
   /**
-   * Draft rulers: a threading strip above and a treadling strip beside the
-   * canvas, marking the hovered column and row in the "current" colour.
+   * Draft rulers. Like a weaving draft's threading strip (above) and
+   * treadling strip (beside), each document column and row gets its own
+   * cell once cells are big enough to count; the hovered column and row are
+   * filled with the "current" colour and carry their coordinate.
    */
   private drawRulers(): void {
     const ctx = this.ctx;
     const doc = this.editor.doc;
     const z = this.zoom;
     const dpr = this.dpr;
-    const R = Math.round(RULER * dpr);
+    const RY = this.insetY; // top strip height (device px)
+    const RX = this.insetX; // side strip width (device px)
     const W = this.canvas.width;
     const H = this.canvas.height;
     const shell = cssVar(this.stage, "--pe-shell", "#1b1b33");
+    const shell2 = cssVar(this.stage, "--pe-shell-2", "#222244");
     const rule = cssVar(this.stage, "--pe-rule", "#333");
-    const ink2 = cssVar(this.stage, "--pe-ink-3", "#999");
+    const ink = cssVar(this.stage, "--pe-ink-3", "#999");
     const current = cssVar(this.stage, "--pe-current", "#e8c547");
     const currentInk = cssVar(this.stage, "--pe-current-ink", "#222");
+    const hair = Math.max(1, Math.round(dpr));
     ctx.fillStyle = shell;
-    ctx.fillRect(0, 0, W, R);
-    ctx.fillRect(0, 0, R, H);
+    ctx.fillRect(0, 0, W, RY);
+    ctx.fillRect(0, 0, RX, H);
     ctx.fillStyle = rule;
-    ctx.fillRect(0, R - 1, W, 1);
-    ctx.fillRect(R - 1, 0, 1, H);
+    ctx.fillRect(0, RY - hair, W, hair);
+    ctx.fillRect(RX - hair, 0, hair, H);
 
-    // Label spacing: at least ~44 css px apart, on a 1-2-4-8 rhythm.
+    // Label rhythm: at least ~40 css px apart, on a 1-2-4-8 progression.
     let step = 1;
-    while (step * z < 44 * dpr) step *= 2;
-    const tickEvery = z >= 4 * dpr ? 1 : step / 2 >= 1 ? step / 2 : 1;
-    ctx.font = `${Math.round(10 * dpr)}px ${getComputedStyle(this.stage).fontFamily}`;
+    while (step * z < 40 * dpr) step *= 2;
+    const cells = z >= 6 * dpr; // one cell per pixel once a cell is countable
+    const fontPx = Math.round(10 * dpr);
+    ctx.font = `600 ${fontPx}px ${getComputedStyle(this.stage).fontFamily}`;
     ctx.textBaseline = "middle";
 
     const hover = this.editor.hover;
-    const inDoc = hover && hover.x >= 0 && hover.y >= 0 && hover.x < doc.width && hover.y < doc.height;
+    const inDoc = !!hover && hover.x >= 0 && hover.y >= 0 && hover.x < doc.width && hover.y < doc.height;
+    const cellPad = Math.round(3 * dpr);
 
-    // threading strip (columns)
+    // ---- threading strip (columns)
     ctx.save();
     ctx.beginPath();
-    ctx.rect(R, 0, W - R, R);
+    ctx.rect(RX, 0, W - RX, RY - hair);
     ctx.clip();
-    if (inDoc) {
-      ctx.fillStyle = current;
-      ctx.fillRect(this.panX + hover.x * z, 0, Math.max(z, 2), R - 1);
-    }
-    ctx.fillStyle = ink2;
-    const cx0 = Math.max(0, Math.floor((R - this.panX) / z));
+    const cx0 = Math.max(0, Math.floor((RX - this.panX) / z));
     const cx1 = Math.min(doc.width, Math.ceil((W - this.panX) / z));
-    for (let x = cx0; x <= cx1; x++) {
-      if (x % tickEvery !== 0) continue;
-      const major = x % step === 0;
-      const px = this.panX + x * z;
-      ctx.fillRect(px, major ? R - Math.round(7 * dpr) : R - Math.round(3 * dpr), Math.max(1, Math.round(dpr * 0.75)), R);
-      if (major && !(inDoc && Math.abs(x - hover.x) < step / 2)) ctx.fillText(String(x), px + 3 * dpr, R / 2 - dpr);
-    }
-    if (inDoc) {
-      const label = String(hover.x);
-      const tw = ctx.measureText(label).width + 6 * dpr;
-      const lx = this.panX + hover.x * z + Math.max(z, 2);
-      ctx.fillStyle = current;
-      ctx.fillRect(lx, 0, tw, R - 1);
-      ctx.fillStyle = currentInk;
-      ctx.fillText(label, lx + 3 * dpr, R / 2);
-    }
-    ctx.restore();
-
-    // treadling strip (rows)
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, R, R, H - R);
-    ctx.clip();
-    if (inDoc) {
-      ctx.fillStyle = current;
-      ctx.fillRect(0, this.panY + hover.y * z, R - 1, Math.max(z, 2));
-    }
-    ctx.fillStyle = ink2;
-    const cy0 = Math.max(0, Math.floor((R - this.panY) / z));
-    const cy1 = Math.min(doc.height, Math.ceil((H - this.panY) / z));
-    for (let y = cy0; y <= cy1; y++) {
-      if (y % tickEvery !== 0) continue;
-      const major = y % step === 0;
-      const py = this.panY + y * z;
-      ctx.fillRect(major ? R - Math.round(7 * dpr) : R - Math.round(3 * dpr), py, R, Math.max(1, Math.round(dpr * 0.75)));
-      if (major && !(inDoc && Math.abs(y - hover.y) < step / 2)) {
-        ctx.save();
-        ctx.translate(R / 2 - dpr, py + 3 * dpr);
-        ctx.rotate(Math.PI / 2);
-        ctx.fillText(String(y), 0, 0);
-        ctx.restore();
+    const cellTop = Math.round(RY * 0.55);
+    if (cells) {
+      // the strip of thread cells under the numerals
+      ctx.fillStyle = shell2;
+      ctx.fillRect(this.panX + cx0 * z, cellTop, (cx1 - cx0) * z, RY - cellTop - hair);
+      ctx.fillStyle = rule;
+      for (let x = cx0; x <= cx1; x++) ctx.fillRect(this.panX + x * z, cellTop, hair, RY - cellTop);
+    } else {
+      ctx.fillStyle = ink;
+      for (let x = cx0; x <= cx1; x++) {
+        if (x % Math.max(1, step / 4) !== 0) continue;
+        const major = x % step === 0;
+        ctx.fillRect(this.panX + x * z, major ? cellTop - cellPad : RY - cellPad, hair, RY);
       }
     }
+    ctx.fillStyle = ink;
+    for (let x = cx0 - (cx0 % step); x <= cx1; x += step) {
+      if (x < 0 || (inDoc && Math.abs(x - hover!.x) < step / 2)) continue;
+      ctx.fillText(String(x), this.panX + x * z + 2 * dpr, cellTop / 2 + dpr);
+    }
     if (inDoc) {
-      const label = String(hover.y);
-      const tw = ctx.measureText(label).width + 6 * dpr;
-      const ly = this.panY + hover.y * z + Math.max(z, 2);
+      const hx = this.panX + hover!.x * z;
       ctx.fillStyle = current;
-      ctx.fillRect(0, ly, R - 1, tw);
+      ctx.fillRect(hx + (cells ? hair : 0), cellTop, Math.max(z - (cells ? hair : 0), 2 * dpr), RY - cellTop - hair);
+      const label = String(hover!.x);
+      const tw = ctx.measureText(label).width + 6 * dpr;
+      ctx.fillRect(hx, 0, Math.max(tw, z), cellTop);
       ctx.fillStyle = currentInk;
-      ctx.save();
-      ctx.translate(R / 2, ly + 3 * dpr);
-      ctx.rotate(Math.PI / 2);
-      ctx.fillText(label, 0, 0);
-      ctx.restore();
+      ctx.fillText(label, hx + 3 * dpr, cellTop / 2 + dpr);
     }
     ctx.restore();
-    // corner
+
+    // ---- treadling strip (rows); numerals stay upright, as in a draft
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, RY, RX - hair, H - RY);
+    ctx.clip();
+    const cy0 = Math.max(0, Math.floor((RY - this.panY) / z));
+    const cy1 = Math.min(doc.height, Math.ceil((H - this.panY) / z));
+    const cellLeft = RX - Math.round(7 * dpr);
+    if (cells) {
+      ctx.fillStyle = shell2;
+      ctx.fillRect(cellLeft, this.panY + cy0 * z, RX - cellLeft - hair, (cy1 - cy0) * z);
+      ctx.fillStyle = rule;
+      for (let y = cy0; y <= cy1; y++) ctx.fillRect(cellLeft, this.panY + y * z, RX - cellLeft, hair);
+    } else {
+      ctx.fillStyle = ink;
+      for (let y = cy0; y <= cy1; y++) {
+        if (y % Math.max(1, step / 4) !== 0) continue;
+        const major = y % step === 0;
+        ctx.fillRect(major ? cellLeft - cellPad : RX - cellPad, this.panY + y * z, RX, hair);
+      }
+    }
+    ctx.textAlign = "right";
+    ctx.fillStyle = ink;
+    const labelY = (y: number) => this.panY + y * z + (cells ? z / 2 : fontPx / 2 + 2 * dpr);
+    for (let y = cy0 - (cy0 % step); y <= cy1; y += step) {
+      if (y < 0 || (inDoc && Math.abs(y - hover!.y) < step / 2)) continue;
+      ctx.fillText(String(y), cellLeft - 2 * dpr, labelY(y));
+    }
+    if (inDoc) {
+      const hy = this.panY + hover!.y * z;
+      ctx.fillStyle = current;
+      ctx.fillRect(cellLeft, hy + (cells ? hair : 0), RX - cellLeft - hair, Math.max(z - (cells ? hair : 0), 2 * dpr));
+      const bh = Math.max(z, fontPx + 4 * dpr);
+      ctx.fillRect(0, hy + (z - bh) / 2, cellLeft, bh);
+      ctx.fillStyle = currentInk;
+      ctx.fillText(String(hover!.y), cellLeft - 2 * dpr, hy + z / 2);
+    }
+    ctx.textAlign = "left";
+    ctx.restore();
     ctx.fillStyle = shell;
-    ctx.fillRect(0, 0, R - 1, R - 1);
+    ctx.fillRect(0, 0, RX - hair, RY - hair);
   }
 
   private syncAnts(): void {

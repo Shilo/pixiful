@@ -31,9 +31,10 @@ export async function docToClient(page: Page, x: number, y: number): Promise<{ x
     const z = parseInt(zoomText, 10) / 100;
     const r = canvas.getBoundingClientRect();
     const info = (el as unknown as { info: { width: number; height: number } }).info;
-    const ruler = 16;
-    const panX = Math.round(ruler + (r.width - ruler - info.width * z) / 2);
-    const panY = Math.round(ruler + (r.height - ruler - info.height * z) / 2);
+    const rx = 26; // treadling strip width
+    const ry = 18; // threading strip height
+    const panX = Math.round(rx + (r.width - rx - info.width * z) / 2);
+    const panY = Math.round(ry + (r.height - ry - info.height * z) / 2);
     return { x: r.left + panX + (px + 0.5) * z, y: r.top + panY + (py + 0.5) * z };
   }, [x, y] as const);
 }

@@ -445,6 +445,7 @@ export class Workspace {
     e.redo.title = doc.history.redoLabel ? `Redo ${doc.history.redoLabel} (${mod}Y)` : `Redo (${mod}Y)`;
     e.dirtyDot.hidden = !doc.history.dirty;
     e.docName.textContent = this.title;
+    e.docBtn.setAttribute("aria-label", `Document menu: ${this.title}${doc.history.dirty ? " (unsaved changes)" : ""}`);
     for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
       b.setAttribute("aria-pressed", String(b.dataset.tool === ed.tool));
     }
@@ -1136,6 +1137,7 @@ export class Workspace {
           h("button", {
             type: a.primary ? "submit" : "button",
             class: a.primary ? "primary" : a.danger ? "danger" : "btn",
+            autofocus: a.primary ? true : undefined,
             onclick: async (ev: Event) => {
               ev.preventDefault();
               try {
