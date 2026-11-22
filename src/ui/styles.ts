@@ -120,7 +120,6 @@ button, .btn {
   height: 28px; min-width: 28px; padding: 0 8px;
   background: transparent; border: 0; border-radius: var(--pe-radius);
   cursor: pointer;
-  transition: background-color var(--pe-step) steps(2, end), color var(--pe-step) steps(2, end);
 }
 button.icon-btn { padding: 0; width: 28px; }
 button:hover:not(:disabled) { background: var(--pe-hover); }
@@ -196,6 +195,9 @@ input[type="checkbox"] { accent-color: var(--pe-current); margin: 0; }
   touch-action: none;
 }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* The canvas keeps keyboard focus almost always; a full yellow ring would
+   misuse the "current" colour. A quiet inset rule marks keyboard focus. */
+.stage canvas:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--pe-rule-strong); }
 .stage .drop {
   position: absolute; inset: 12px; display: none; place-items: center;
   border: 2px dashed var(--pe-current); border-radius: var(--pe-radius);
@@ -295,8 +297,8 @@ input[type="checkbox"] { accent-color: var(--pe-current); margin: 0; }
 }
 .frame canvas { width: 100%; height: 100%; image-rendering: pixelated; background: var(--pe-bed); }
 .frame .num { font-size: 10px; line-height: 14px; color: var(--pe-ink-2); }
-.frame.is-current { border-color: var(--pe-current); box-shadow: inset 0 -2px 0 var(--pe-current); }
-.frame.is-current .num { color: var(--pe-ink); font-weight: 600; }
+.frame.frame-current { border-color: var(--pe-current); box-shadow: inset 0 -2px 0 var(--pe-current); }
+.frame.frame-current .num { color: var(--pe-ink); font-weight: 600; }
 .preview { width: 56px; height: 56px; image-rendering: pixelated; background: var(--pe-bed); border: 1px solid var(--pe-rule); flex: none; }
 
 /* -------------------------------------------------- popovers, menus, dialogs */
@@ -356,7 +358,11 @@ dialog .presets button { border: 1px solid var(--pe-rule-strong); height: 24px; 
 
 /* -------------------------------------------------- responsive */
 @container pe (max-width: 760px) {
-  .options .hint, .options .label, .top .hide-narrow { display: none; }
+  .options .hint, .options .label, .hide-narrow { display: none; }
+  .doc-btn { max-width: 14ch; }
+  .zoom-btn { min-width: 0; padding: 0 4px; }
+  .options { justify-content: flex-start; }
+  .key { gap: 4px; }
   .drawer { position: absolute; right: 0; top: 40px; bottom: 40px; z-index: 5; box-shadow: var(--pe-shadow); }
   .status .hide-narrow { display: none; }
 }

@@ -140,6 +140,7 @@ export class Workspace {
 
     e.rail = h("nav", { class: "rail", role: "toolbar", "aria-label": "Tools", "aria-orientation": "vertical" });
     for (const t of TOOLS) {
+      if (t.id === "shape" || t.id === "select") e.rail.append(h("span", { class: "sep", role: "separator" }));
       e.rail.append(
         h("button", {
           type: "button",
@@ -822,7 +823,7 @@ export class Workspace {
         "button",
         {
           type: "button",
-          class: `frame${f.id === ed.activeFrameId ? " is-current" : ""}`,
+          class: `frame${f.id === ed.activeFrameId ? " frame-current" : ""}`,
           role: "option",
           "aria-selected": String(f.id === ed.activeFrameId),
           "aria-label": `Frame ${i + 1}`,
@@ -842,7 +843,7 @@ export class Workspace {
       });
       e.frameList.append(btn);
     });
-    e.frameList.querySelector(".is-current")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    e.frameList.querySelector(".frame-current")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     this.queueThumbs();
   }
 
@@ -852,7 +853,7 @@ export class Workspace {
     setTimeout(() => {
       this.thumbsQueued = false;
       this.drawThumbs();
-    }, 120);
+    }, 50);
   }
 
   private drawThumbs(): void {
@@ -988,10 +989,15 @@ export class Workspace {
     this.closePopover();
     const pop = h("div", { class: "pop" }, content);
     this.app.append(pop);
-    const r = anchor.getBoundingClientRect();
+    // `.app` is a size container, so it is the containing block for fixed
+    // descendants: position relative to it, not the viewport. This keeps
+    // popovers correct when the editor is embedded anywhere on a page.
+    const box = this.app.getBoundingClientRect();
+    const a = anchor.getBoundingClientRect();
+    const r = { left: a.left - box.left, right: a.right - box.left, top: a.top - box.top, bottom: a.bottom - box.top };
     const pr = pop.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vw = box.width;
+    const vh = box.height;
     let left = Math.min(Math.max(8, r.left), vw - pr.width - 8);
     let top = placement === "below" ? r.bottom + 4 : r.top - pr.height - 4;
     if (top + pr.height > vh - 8) top = r.top - pr.height - 4;

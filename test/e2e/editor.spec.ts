@@ -116,7 +116,7 @@ test.describe("standalone editor", () => {
     });
     expect(header).toBe("GIF89a");
     await page.keyboard.press(",");
-    await expect(ed.locator(".frame.is-current .num")).toHaveText("1");
+    await expect(ed.locator(".frame.frame-current .num")).toHaveText("1");
     expect((await pixelAt(page, 5, 5))[3]).toBe(0);
   });
 
