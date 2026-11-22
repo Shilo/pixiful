@@ -11,9 +11,9 @@ export interface Rect {
 export class PixelBuffer {
   readonly width: number;
   readonly height: number;
-  readonly data: Uint32Array;
+  readonly data: Uint32Array<ArrayBuffer>;
 
-  constructor(width: number, height: number, data?: Uint32Array) {
+  constructor(width: number, height: number, data?: Uint32Array<ArrayBuffer>) {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
       throw new RangeError(`Invalid buffer size ${width}×${height}`);
     }
@@ -46,7 +46,7 @@ export class PixelBuffer {
   }
 
   /** RGBA byte view sharing memory with `data`. */
-  bytes(): Uint8ClampedArray {
+  bytes(): Uint8ClampedArray<ArrayBuffer> {
     return new Uint8ClampedArray(this.data.buffer, this.data.byteOffset, this.data.byteLength);
   }
 
@@ -56,7 +56,7 @@ export class PixelBuffer {
   }
 
   /** Copies `rect` (clipped to bounds) into a new buffer. */
-  read(rect: Rect): Uint32Array {
+  read(rect: Rect): Uint32Array<ArrayBuffer> {
     const r = clipRect(rect, this.width, this.height);
     const out = new Uint32Array(r.w * r.h);
     for (let row = 0; row < r.h; row++) {

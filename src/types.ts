@@ -1,0 +1,73 @@
+import type { ProjectFile } from "./core/project.js";
+
+/** Anything the editor can open as an image. */
+export type ImageSource = Blob | File | string | URL | ImageBitmap | HTMLImageElement | HTMLCanvasElement | ImageData;
+
+export type Theme = "dark" | "light" | "auto";
+/** `full` = all chrome; `minimal` = no top bar; `none` = canvas only (drive it from your own UI via the API). */
+export type Chrome = "full" | "minimal" | "none";
+
+export interface SaveResult {
+  /** Flattened PNG of the current frame. */
+  png: Blob;
+  /** Animated GIF when the document has more than one frame, otherwise null. */
+  gif: Blob | null;
+  /** Editable project (layers, frames, palette) as a JSON Blob. */
+  project: Blob;
+  width: number;
+  height: number;
+  frames: number;
+  layers: number;
+  title: string;
+}
+
+export interface PixelEditorOptions {
+  /** Image to open on start. */
+  image?: ImageSource;
+  /** Project to open on start (takes precedence over `image`). */
+  project?: ProjectFile | string | Blob;
+  /** Size of a new blank document (default 32×32). */
+  width?: number;
+  height?: number;
+  /** Initial palette as CSS hex strings. */
+  palette?: string[];
+  /** Document title shown in the top bar and used for file names. */
+  title?: string;
+  theme?: Theme;
+  chrome?: Chrome;
+  /** Label of the save button (default "Save"). Shown only when `onSave` is set. */
+  saveLabel?: string;
+  /**
+   * Called when the user saves (button or Ctrl/⌘+S). Return a promise to keep
+   * the editor in a "saving" state; resolve to mark the document saved, reject
+   * to show the error to the user. The host owns storage.
+   */
+  onSave?: (result: SaveResult) => void | Promise<void>;
+  /** Shows a close button; called when the user closes the editor. */
+  onClose?: () => void;
+  /** Called after every edit, undo or redo (debounce it before doing heavy work). */
+  onChange?: () => void;
+  /** Called whenever the unsaved-changes flag flips. */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Upper bound for undo memory in megabytes (default 256). */
+  historyLimitMB?: number;
+}
+
+export interface ExportOptions {
+  format?: "png" | "gif" | "spritesheet";
+  /** Integer upscale (nearest neighbour). Default 1. */
+  scale?: number;
+  /** For PNG: which frame (index). Default: current frame. */
+  frame?: number;
+  /** For spritesheets: columns (default: all frames in one row). */
+  columns?: number;
+}
+
+export interface DocumentInfo {
+  width: number;
+  height: number;
+  layers: number;
+  frames: number;
+  dirty: boolean;
+  title: string;
+}

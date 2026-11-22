@@ -1,0 +1,666 @@
+/**
+ * Canvas 2D viewport. The document is composited at 1× into an offscreen
+ * canvas (only dirty regions are recomposited), then drawn to screen with
+ * smoothing disabled at an integer number of device pixels per document
+ * pixel, so every pixel is the same size and edges stay crisp.
+ */
+import { PixelBuffer, alpha, toHex, type Rect } from "../core/index.js";
+import type { Editor, PointerInput } from "../editor/editor.js";
+
+/** Zoom levels in device pixels per document pixel. */
+const LEVELS = [0.125, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
+const RULER = 16; // css px
+
+export interface ViewportOptions {
+  showRulers?: boolean;
+}
+
+export class Viewport {
+  /** Device pixels per document pixel. */
+  zoom = 8;
+  /** Device-pixel position of the document origin inside the canvas. */
+  panX = 0;
+  panY = 0;
+  grid = true;
+  showRulers: boolean;
+  onViewChange: (() => void) | null = null;
+  onPan: ((dx: number, dy: number) => void) | null = null;
+
+  private ctx: CanvasRenderingContext2D;
+  private comp: PixelBuffer;
+  private compCanvas: HTMLCanvasElement;
+  private compCtx: CanvasRenderingContext2D;
+  private compImage: ImageData;
+  private onionCanvas: HTMLCanvasElement | null = null;
+  private dpr = 1;
+  private frameReq = 0;
+  private dirtyAll = true;
+  private dirtyRect: Rect | null = null;
+  private antsOffset = 0;
+  private antsTimer = 0;
+  private ro: ResizeObserver;
+  private pointers = new Map<number, { x: number; y: number }>();
+  private panning: { x: number; y: number; px: number; py: number } | null = null;
+  private pinch: { dist: number; zoom: number; cx: number; cy: number } | null = null;
+  private drawingPointer: number | null = null;
+  private fitted = false;
+  /** True once the user zoomed or panned; until then resizes keep the art fitted. */
+  private userAdjusted = false;
+  private disposers: Array<() => void> = [];
+
+  constructor(
+    private readonly editor: Editor,
+    readonly canvas: HTMLCanvasElement,
+    private readonly stage: HTMLElement,
+    opts: ViewportOptions = {},
+  ) {
+    this.showRulers = opts.showRulers ?? true;
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) throw new Error("Canvas 2D is not available.");
+    this.ctx = ctx;
+    this.compCanvas = document.createElement("canvas");
+    this.compCtx = this.compCanvas.getContext("2d", { willReadFrequently: false })!;
+    this.comp = new PixelBuffer(1, 1);
+    this.compImage = new ImageData(1, 1);
+    this.allocComposite();
+
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(stage);
+    this.bindInput();
+    const off = [
+      editor.events.on("pixels", ({ frameId, rect }) => {
+        if (frameId !== editor.activeFrameId) {
+          if (editor.onionSkin) this.invalidate(null);
+          return;
+        }
+        this.invalidate(rect);
+      }),
+      editor.events.on("overlay", () => this.request()),
+      editor.events.on("state", () => {
+        this.syncAnts();
+        this.request();
+      }),
+      editor.events.on("document", () => {
+        this.allocComposite();
+        this.fitted = false;
+        this.fit();
+      }),
+    ];
+    this.disposers.push(...off);
+    this.resize();
+  }
+
+  // ------------------------------------------------------------------ geometry
+
+  get cssZoom(): number {
+    return this.zoom / this.dpr;
+  }
+
+  private get insetX(): number {
+    return this.showRulers ? RULER * this.dpr : 0;
+  }
+  private get insetY(): number {
+    return this.showRulers ? RULER * this.dpr : 0;
+  }
+
+  /** Converts client (CSS) coordinates to document coordinates. */
+  toDoc(clientX: number, clientY: number): { x: number; y: number } {
+    const r = this.canvas.getBoundingClientRect();
+    const dx = (clientX - r.left) * this.dpr;
+    const dy = (clientY - r.top) * this.dpr;
+    return { x: (dx - this.panX) / this.zoom, y: (dy - this.panY) / this.zoom };
+  }
+
+  private resize(): void {
+    const dpr = window.devicePixelRatio || 1;
+    const r = this.stage.getBoundingClientRect();
+    const w = Math.max(1, Math.round(r.width * dpr));
+    const h = Math.max(1, Math.round(r.height * dpr));
+    if (dpr !== this.dpr && this.fitted) {
+      // keep the same CSS zoom across DPR changes
+      const css = this.zoom / this.dpr;
+      this.dpr = dpr;
+      this.zoom = nearestLevel(css * dpr);
+    }
+    this.dpr = dpr;
+    if (this.canvas.width !== w || this.canvas.height !== h) {
+      const oldW = this.canvas.width;
+      const oldH = this.canvas.height;
+      this.canvas.width = w;
+      this.canvas.height = h;
+      if (!this.userAdjusted) this.fit();
+      else {
+        this.panX = Math.round(this.panX + (w - oldW) / 2);
+        this.panY = Math.round(this.panY + (h - oldH) / 2);
+      }
+    }
+    this.request();
+  }
+
+  /** Largest crisp zoom at which the whole document fits, centred. */
+  fit(): void {
+    const { width, height } = this.editor.doc;
+    const availW = this.canvas.width - this.insetX - 32 * this.dpr;
+    const availH = this.canvas.height - this.insetY - 32 * this.dpr;
+    if (availW <= 0 || availH <= 0) return;
+    let z = LEVELS[0]!;
+    for (const l of LEVELS) if (width * l <= availW && height * l <= availH) z = l;
+    // Cap the initial magnification so tiny sprites are not absurdly large.
+    z = Math.min(z, nearestLevel(40 * this.dpr));
+    this.zoom = z;
+    this.center();
+    this.fitted = true;
+    this.userAdjusted = false;
+  }
+
+  center(): void {
+    const { width, height } = this.editor.doc;
+    this.panX = Math.round(this.insetX + (this.canvas.width - this.insetX - width * this.zoom) / 2);
+    this.panY = Math.round(this.insetY + (this.canvas.height - this.insetY - height * this.zoom) / 2);
+    this.request();
+    this.onViewChange?.();
+  }
+
+  actualSize(): void {
+    this.setZoom(nearestLevel(this.dpr));
+  }
+
+  /** Sets zoom keeping the document point under (ax, ay) device px fixed. */
+  setZoom(z: number, ax = this.canvas.width / 2, ay = this.canvas.height / 2): void {
+    z = Math.max(LEVELS[0]!, Math.min(LEVELS.at(-1)!, z));
+    if (z === this.zoom) return;
+    const docX = (ax - this.panX) / this.zoom;
+    const docY = (ay - this.panY) / this.zoom;
+    this.zoom = z;
+    this.panX = Math.round(ax - docX * z);
+    this.panY = Math.round(ay - docY * z);
+    this.fitted = true;
+    this.userAdjusted = true;
+    this.request();
+    this.onViewChange?.();
+  }
+
+  zoomStep(dir: 1 | -1, ax?: number, ay?: number): void {
+    const i = LEVELS.findIndex((l) => l >= this.zoom - 1e-6);
+    const idx = Math.max(0, Math.min(LEVELS.length - 1, (i < 0 ? LEVELS.length - 1 : i) + dir));
+    this.setZoom(LEVELS[idx]!, ax, ay);
+  }
+
+  panBy(dx: number, dy: number): void {
+    this.panX = Math.round(this.panX + dx);
+    this.panY = Math.round(this.panY + dy);
+    this.fitted = true;
+    this.userAdjusted = true;
+    this.request();
+  }
+
+  // ------------------------------------------------------------------ rendering
+
+  private allocComposite(): void {
+    const { width, height } = this.editor.doc;
+    this.comp = new PixelBuffer(width, height);
+    this.compImage = new ImageData(this.comp.bytes(), width, height);
+    this.compCanvas.width = width;
+    this.compCanvas.height = height;
+    this.onionCanvas = null;
+    this.dirtyAll = true;
+    this.request();
+  }
+
+  invalidate(rect: Rect | null): void {
+    if (!rect) this.dirtyAll = true;
+    else if (!this.dirtyAll) {
+      const d = this.dirtyRect;
+      this.dirtyRect = d
+        ? { x: Math.min(d.x, rect.x), y: Math.min(d.y, rect.y), w: Math.max(d.x + d.w, rect.x + rect.w) - Math.min(d.x, rect.x), h: Math.max(d.y + d.h, rect.y + rect.h) - Math.min(d.y, rect.y) }
+        : { ...rect };
+    }
+    this.request();
+  }
+
+  request(): void {
+    if (this.frameReq) return;
+    this.frameReq = requestAnimationFrame(() => {
+      this.frameReq = 0;
+      this.draw();
+    });
+  }
+
+  private updateComposite(): void {
+    const doc = this.editor.doc;
+    if (this.comp.width !== doc.width || this.comp.height !== doc.height) this.allocComposite();
+    if (this.dirtyAll) {
+      doc.composite(this.editor.activeFrameId, this.comp);
+      this.compCtx.putImageData(this.compImage, 0, 0);
+      this.onionCanvas = null;
+    } else if (this.dirtyRect) {
+      const r = this.dirtyRect;
+      doc.composite(this.editor.activeFrameId, this.comp, r);
+      this.compCtx.putImageData(this.compImage, 0, 0, r.x, r.y, r.w, r.h);
+    }
+    this.dirtyAll = false;
+    this.dirtyRect = null;
+  }
+
+  private onion(): HTMLCanvasElement | null {
+    const ed = this.editor;
+    if (!ed.onionSkin || ed.doc.frames.length < 2) return null;
+    if (this.onionCanvas) return this.onionCanvas;
+    const doc = ed.doc;
+    const i = doc.frameIndex(ed.activeFrameId);
+    const c = document.createElement("canvas");
+    c.width = doc.width;
+    c.height = doc.height;
+    const cx = c.getContext("2d")!;
+    const neighbours: Array<[number, number]> = [[i - 1, 0.32], [i + 1, 0.18]];
+    for (const [fi, a] of neighbours) {
+      const f = doc.frames[fi];
+      if (!f) continue;
+      const buf = doc.composite(f.id);
+      const tmp = document.createElement("canvas");
+      tmp.width = doc.width;
+      tmp.height = doc.height;
+      tmp.getContext("2d")!.putImageData(new ImageData(buf.bytes(), doc.width, doc.height), 0, 0);
+      cx.globalAlpha = a;
+      cx.drawImage(tmp, 0, 0);
+    }
+    this.onionCanvas = c;
+    return c;
+  }
+
+  private draw(): void {
+    this.updateComposite();
+    const ctx = this.ctx;
+    const { width: W, height: H } = this.canvas;
+    const doc = this.editor.doc;
+    const z = this.zoom;
+    const dw = doc.width * z;
+    const dh = doc.height * z;
+    const css = getComputedStyle(this.stage);
+    const bed = css.backgroundColor || "#555";
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = bed;
+    ctx.fillRect(0, 0, W, H);
+
+    // Transparency checkerboard (screen-fixed 8 css px cells, aligned to the document origin).
+    const cell = Math.max(2, Math.round(8 * this.dpr));
+    const x0 = Math.max(0, this.panX);
+    const y0 = Math.max(0, this.panY);
+    const x1 = Math.min(W, this.panX + dw);
+    const y1 = Math.min(H, this.panY + dh);
+    if (x1 > x0 && y1 > y0) {
+      ctx.fillStyle = cssVar(this.stage, "--pe-check-a", "#ccc");
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.fillStyle = cssVar(this.stage, "--pe-check-b", "#aaa");
+      const startCx = Math.floor((x0 - this.panX) / cell);
+      const startCy = Math.floor((y0 - this.panY) / cell);
+      for (let cy = startCy; this.panY + cy * cell < y1; cy++) {
+        for (let cx = startCx + ((startCx + cy) & 1 ? 0 : 1); this.panX + cx * cell < x1; cx += 2) {
+          const px = this.panX + cx * cell;
+          const py = this.panY + cy * cell;
+          const rx = Math.max(px, x0);
+          const ry = Math.max(py, y0);
+          ctx.fillRect(rx, ry, Math.min(px + cell, x1) - rx, Math.min(py + cell, y1) - ry);
+        }
+      }
+      ctx.drawImage(this.compCanvas, this.panX, this.panY, dw, dh);
+      const onion = this.onion();
+      if (onion) ctx.drawImage(onion, this.panX, this.panY, dw, dh);
+    }
+
+    // Pixel grid once pixels are big enough to read individually.
+    if (this.grid && z >= 6 * Math.max(1, this.dpr * 0.75)) {
+      ctx.fillStyle = "rgba(20, 20, 30, 0.16)";
+      const gx0 = Math.max(0, Math.floor(-this.panX / z));
+      const gx1 = Math.min(doc.width, Math.ceil((W - this.panX) / z));
+      const gy0 = Math.max(0, Math.floor(-this.panY / z));
+      const gy1 = Math.min(doc.height, Math.ceil((H - this.panY) / z));
+      for (let x = gx0 + 1; x < gx1; x++) ctx.fillRect(this.panX + x * z, Math.max(y0, 0), 1, y1 - y0);
+      for (let y = gy0 + 1; y < gy1; y++) ctx.fillRect(Math.max(x0, 0), this.panY + y * z, x1 - x0, 1);
+    }
+
+    // Document edge
+    ctx.strokeStyle = "rgba(0,0,0,0.35)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(this.panX - 0.5, this.panY - 0.5, dw + 1, dh + 1);
+
+    this.drawSelection();
+    this.drawCursor();
+    if (this.showRulers) this.drawRulers();
+  }
+
+  private drawSelection(): void {
+    const sel = this.editor.selection;
+    if (!sel) return;
+    const ctx = this.ctx;
+    const z = this.zoom;
+    ctx.beginPath();
+    for (const [ax, ay, bx, by] of sel.edges()) {
+      ctx.moveTo(this.panX + ax * z + 0.5, this.panY + ay * z + 0.5);
+      ctx.lineTo(this.panX + bx * z + 0.5, this.panY + by * z + 0.5);
+    }
+    const dash = Math.max(3, Math.round(4 * this.dpr));
+    ctx.lineWidth = Math.max(1, Math.round(this.dpr));
+    ctx.setLineDash([]);
+    ctx.strokeStyle = "#14121c";
+    ctx.stroke();
+    ctx.setLineDash([dash, dash]);
+    ctx.lineDashOffset = -this.antsOffset * dash;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  private drawCursor(): void {
+    const ed = this.editor;
+    const h = ed.hover;
+    if (!h || ed.tool === "hand" || ed.tool === "move" || ed.tool === "select") return;
+    const fp = ed.footprint();
+    if (!fp) return;
+    const ctx = this.ctx;
+    const z = this.zoom;
+    // Proof of effect: show exactly which pixels the next click will paint.
+    const paintColor = ed.tool === "eraser" ? null : ed.primary;
+    if (paintColor !== null && alpha(paintColor) > 0 && ed.tool !== "picker" && ed.tool !== "fill") {
+      ctx.fillStyle = toHex(paintColor);
+      ctx.globalAlpha = 0.85;
+      for (const [dx, dy] of fp) {
+        const x = h.x + dx;
+        const y = h.y + dy;
+        if (x < 0 || y < 0 || x >= ed.doc.width || y >= ed.doc.height) continue;
+        ctx.fillRect(this.panX + x * z, this.panY + y * z, z, z);
+      }
+      ctx.globalAlpha = 1;
+    }
+    // Outline of the footprint, two-tone so it reads on any colour.
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [dx, dy] of fp) {
+      minX = Math.min(minX, dx);
+      minY = Math.min(minY, dy);
+      maxX = Math.max(maxX, dx);
+      maxY = Math.max(maxY, dy);
+    }
+    const rx = this.panX + (h.x + minX) * z;
+    const ry = this.panY + (h.y + minY) * z;
+    const rw = (maxX - minX + 1) * z;
+    const rh = (maxY - minY + 1) * z;
+    const lw = Math.max(1, Math.round(this.dpr));
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = "rgba(0,0,0,0.8)";
+    ctx.strokeRect(rx - lw * 1.5, ry - lw * 1.5, rw + lw * 3, rh + lw * 3);
+    ctx.strokeStyle = "rgba(255,255,255,0.95)";
+    ctx.strokeRect(rx - lw * 0.5, ry - lw * 0.5, rw + lw, rh + lw);
+  }
+
+  /**
+   * Draft rulers: a threading strip above and a treadling strip beside the
+   * canvas, marking the hovered column and row in the "current" colour.
+   */
+  private drawRulers(): void {
+    const ctx = this.ctx;
+    const doc = this.editor.doc;
+    const z = this.zoom;
+    const dpr = this.dpr;
+    const R = Math.round(RULER * dpr);
+    const W = this.canvas.width;
+    const H = this.canvas.height;
+    const shell = cssVar(this.stage, "--pe-shell", "#1b1b33");
+    const rule = cssVar(this.stage, "--pe-rule", "#333");
+    const ink2 = cssVar(this.stage, "--pe-ink-3", "#999");
+    const current = cssVar(this.stage, "--pe-current", "#e8c547");
+    const currentInk = cssVar(this.stage, "--pe-current-ink", "#222");
+    ctx.fillStyle = shell;
+    ctx.fillRect(0, 0, W, R);
+    ctx.fillRect(0, 0, R, H);
+    ctx.fillStyle = rule;
+    ctx.fillRect(0, R - 1, W, 1);
+    ctx.fillRect(R - 1, 0, 1, H);
+
+    // Label spacing: at least ~44 css px apart, on a 1-2-4-8 rhythm.
+    let step = 1;
+    while (step * z < 44 * dpr) step *= 2;
+    const tickEvery = z >= 4 * dpr ? 1 : step / 2 >= 1 ? step / 2 : 1;
+    ctx.font = `${Math.round(10 * dpr)}px ${getComputedStyle(this.stage).fontFamily}`;
+    ctx.textBaseline = "middle";
+
+    const hover = this.editor.hover;
+    const inDoc = hover && hover.x >= 0 && hover.y >= 0 && hover.x < doc.width && hover.y < doc.height;
+
+    // threading strip (columns)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(R, 0, W - R, R);
+    ctx.clip();
+    if (inDoc) {
+      ctx.fillStyle = current;
+      ctx.fillRect(this.panX + hover.x * z, 0, Math.max(z, 2), R - 1);
+    }
+    ctx.fillStyle = ink2;
+    const cx0 = Math.max(0, Math.floor((R - this.panX) / z));
+    const cx1 = Math.min(doc.width, Math.ceil((W - this.panX) / z));
+    for (let x = cx0; x <= cx1; x++) {
+      if (x % tickEvery !== 0) continue;
+      const major = x % step === 0;
+      const px = this.panX + x * z;
+      ctx.fillRect(px, major ? R - Math.round(7 * dpr) : R - Math.round(3 * dpr), Math.max(1, Math.round(dpr * 0.75)), R);
+      if (major && !(inDoc && Math.abs(x - hover.x) < step / 2)) ctx.fillText(String(x), px + 3 * dpr, R / 2 - dpr);
+    }
+    if (inDoc) {
+      const label = String(hover.x);
+      const tw = ctx.measureText(label).width + 6 * dpr;
+      const lx = this.panX + hover.x * z + Math.max(z, 2);
+      ctx.fillStyle = current;
+      ctx.fillRect(lx, 0, tw, R - 1);
+      ctx.fillStyle = currentInk;
+      ctx.fillText(label, lx + 3 * dpr, R / 2);
+    }
+    ctx.restore();
+
+    // treadling strip (rows)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, R, R, H - R);
+    ctx.clip();
+    if (inDoc) {
+      ctx.fillStyle = current;
+      ctx.fillRect(0, this.panY + hover.y * z, R - 1, Math.max(z, 2));
+    }
+    ctx.fillStyle = ink2;
+    const cy0 = Math.max(0, Math.floor((R - this.panY) / z));
+    const cy1 = Math.min(doc.height, Math.ceil((H - this.panY) / z));
+    for (let y = cy0; y <= cy1; y++) {
+      if (y % tickEvery !== 0) continue;
+      const major = y % step === 0;
+      const py = this.panY + y * z;
+      ctx.fillRect(major ? R - Math.round(7 * dpr) : R - Math.round(3 * dpr), py, R, Math.max(1, Math.round(dpr * 0.75)));
+      if (major && !(inDoc && Math.abs(y - hover.y) < step / 2)) {
+        ctx.save();
+        ctx.translate(R / 2 - dpr, py + 3 * dpr);
+        ctx.rotate(Math.PI / 2);
+        ctx.fillText(String(y), 0, 0);
+        ctx.restore();
+      }
+    }
+    if (inDoc) {
+      const label = String(hover.y);
+      const tw = ctx.measureText(label).width + 6 * dpr;
+      const ly = this.panY + hover.y * z + Math.max(z, 2);
+      ctx.fillStyle = current;
+      ctx.fillRect(0, ly, R - 1, tw);
+      ctx.fillStyle = currentInk;
+      ctx.save();
+      ctx.translate(R / 2, ly + 3 * dpr);
+      ctx.rotate(Math.PI / 2);
+      ctx.fillText(label, 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
+    // corner
+    ctx.fillStyle = shell;
+    ctx.fillRect(0, 0, R - 1, R - 1);
+  }
+
+  private syncAnts(): void {
+    const want = !!this.editor.selection && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (want && !this.antsTimer) {
+      // Stepped, not eased: the ants advance one dash every 120 ms.
+      this.antsTimer = window.setInterval(() => {
+        this.antsOffset = (this.antsOffset + 1) % 2;
+        this.request();
+      }, 240);
+    } else if (!want && this.antsTimer) {
+      clearInterval(this.antsTimer);
+      this.antsTimer = 0;
+    }
+  }
+
+  // ------------------------------------------------------------------ input
+
+  private input(e: PointerEvent | MouseEvent): PointerInput {
+    const p = this.toDoc(e.clientX, e.clientY);
+    return { x: p.x, y: p.y, button: e.button === 2 ? 2 : 0, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey };
+  }
+
+  private bindInput(): void {
+    const c = this.canvas;
+    const on = <K extends keyof HTMLElementEventMap>(t: K, fn: (e: HTMLElementEventMap[K]) => void, opts?: AddEventListenerOptions) => {
+      c.addEventListener(t, fn as EventListener, opts);
+      this.disposers.push(() => c.removeEventListener(t, fn as EventListener, opts));
+    };
+
+    on("contextmenu", (e) => e.preventDefault());
+
+    on("pointerdown", (e) => {
+      c.focus({ preventScroll: true });
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      c.setPointerCapture(e.pointerId);
+      if (this.pointers.size === 2) {
+        // Second finger: abandon any stroke and start pinch-zoom.
+        if (this.drawingPointer !== null) {
+          this.editor.cancelStroke();
+          this.drawingPointer = null;
+        }
+        const [a, b] = [...this.pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+        const r = c.getBoundingClientRect();
+        this.pinch = {
+          dist: Math.hypot(a.x - b.x, a.y - b.y),
+          zoom: this.zoom,
+          cx: ((a.x + b.x) / 2 - r.left) * this.dpr,
+          cy: ((a.y + b.y) / 2 - r.top) * this.dpr,
+        };
+        return;
+      }
+      if (e.button === 1 || this.editor.tool === "hand") {
+        e.preventDefault();
+        this.panning = { x: e.clientX, y: e.clientY, px: this.panX, py: this.panY };
+        this.stage.dataset.cursor = "grabbing";
+        return;
+      }
+      if (e.button !== 0 && e.button !== 2) return;
+      this.drawingPointer = e.pointerId;
+      this.editor.pointerDown(this.input(e));
+    });
+
+    on("pointermove", (e) => {
+      if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.pinch && this.pointers.size >= 2) {
+        const [a, b] = [...this.pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+        const r = c.getBoundingClientRect();
+        const cx = ((a.x + b.x) / 2 - r.left) * this.dpr;
+        const cy = ((a.y + b.y) / 2 - r.top) * this.dpr;
+        this.panBy(cx - this.pinch.cx, cy - this.pinch.cy);
+        this.pinch.cx = cx;
+        this.pinch.cy = cy;
+        const target = nearestLevel(this.pinch.zoom * (Math.hypot(a.x - b.x, a.y - b.y) / this.pinch.dist));
+        if (target !== this.zoom) this.setZoom(target, cx, cy);
+        return;
+      }
+      if (this.panning) {
+        this.panX = Math.round(this.panning.px + (e.clientX - this.panning.x) * this.dpr);
+        this.panY = Math.round(this.panning.py + (e.clientY - this.panning.y) * this.dpr);
+        this.fitted = true;
+        this.userAdjusted = true;
+        this.request();
+        return;
+      }
+      if (this.drawingPointer === e.pointerId) {
+        // Coalesced events keep fast strokes gap-free and accurate.
+        const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+        for (const ce of events.length ? events : [e]) this.editor.pointerMove(this.input(ce));
+      } else {
+        this.editor.setHover(this.toDoc(e.clientX, e.clientY));
+      }
+    });
+
+    const end = (e: PointerEvent, cancel: boolean) => {
+      this.pointers.delete(e.pointerId);
+      if (this.pointers.size < 2) this.pinch = null;
+      if (this.panning && this.pointers.size === 0) {
+        this.panning = null;
+        delete this.stage.dataset.cursor;
+        this.onViewChange?.();
+      }
+      if (this.drawingPointer === e.pointerId) {
+        this.drawingPointer = null;
+        if (cancel) this.editor.cancelStroke();
+        else this.editor.pointerUp(this.input(e));
+      }
+    };
+    on("pointerup", (e) => end(e, false));
+    on("pointercancel", (e) => end(e, true));
+    on("pointerleave", (e) => {
+      if (e.pointerType === "mouse" && this.drawingPointer === null) this.editor.setHover(null);
+    });
+
+    on(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        const r = c.getBoundingClientRect();
+        const ax = (e.clientX - r.left) * this.dpr;
+        const ay = (e.clientY - r.top) * this.dpr;
+        const lineMode = e.deltaMode === 1;
+        const looksLikeMouseWheel = lineMode || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50 && Number.isInteger(e.deltaY));
+        if (e.ctrlKey && !lineMode && !looksLikeMouseWheel) {
+          // Trackpad pinch: accumulate and step through crisp levels.
+          this.pinchAccum += -e.deltaY;
+          if (Math.abs(this.pinchAccum) > 12) {
+            this.zoomStep(this.pinchAccum > 0 ? 1 : -1, ax, ay);
+            this.pinchAccum = 0;
+          }
+        } else if (looksLikeMouseWheel || e.ctrlKey) {
+          this.zoomStep(e.deltaY < 0 ? 1 : -1, ax, ay);
+        } else {
+          // Trackpad two-finger scroll pans.
+          this.panBy(-(e.shiftKey ? e.deltaY : e.deltaX) * this.dpr, -(e.shiftKey ? 0 : e.deltaY) * this.dpr);
+        }
+        this.editor.setHover(this.toDoc(e.clientX, e.clientY));
+      },
+      { passive: false },
+    );
+  }
+
+  private pinchAccum = 0;
+
+  destroy(): void {
+    cancelAnimationFrame(this.frameReq);
+    clearInterval(this.antsTimer);
+    this.ro.disconnect();
+    for (const d of this.disposers) d();
+    this.disposers = [];
+  }
+}
+
+function nearestLevel(z: number): number {
+  let best = LEVELS[0]!;
+  for (const l of LEVELS) if (Math.abs(Math.log(l / z)) < Math.abs(Math.log(best / z))) best = l;
+  return best;
+}
+
+function cssVar(el: HTMLElement, name: string, fallback: string): string {
+  return getComputedStyle(el).getPropertyValue(name).trim() || fallback;
+}

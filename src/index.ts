@@ -1,0 +1,105 @@
+/**
+ * Public entry. Importing this module is side-effect free and small: it
+ * holds the custom-element shell and helpers. The editor itself is fetched
+ * on demand (dynamic import) when an editor is first shown.
+ *
+ * @example
+ * import { editImage } from "@pixeldoll/editor";
+ * const result = await editImage(blob);           // opens a full-screen editor
+ * if (result) await upload(result.png);           // null when the user closed it
+ */
+import { PixelEditorElement } from "./element.js";
+import type { ImageSource, PixelEditorOptions, SaveResult } from "./types.js";
+
+export { PixelEditorElement };
+export type { ImageSource, PixelEditorOptions, SaveResult, ExportOptions, DocumentInfo, Theme, Chrome } from "./types.js";
+
+export const DEFAULT_TAG = "pixel-editor";
+
+/**
+ * Registers the custom element. Idempotent; call once before using the tag
+ * in HTML. Pass a different tag name to avoid collisions.
+ */
+export function definePixelEditor(tagName: string = DEFAULT_TAG): typeof PixelEditorElement {
+  if (typeof customElements === "undefined") return PixelEditorElement;
+  const existing = customElements.get(tagName);
+  if (existing) return existing as typeof PixelEditorElement;
+  // A subclass per tag lets one page register the element under several names.
+  const ctor = tagName === DEFAULT_TAG ? PixelEditorElement : class extends PixelEditorElement {};
+  customElements.define(tagName, ctor);
+  return ctor;
+}
+
+/**
+ * Creates an editor inside `container` and resolves once it is ready.
+ * The element fills the container; give the container a size.
+ */
+export async function createPixelEditor(container: Element, options: PixelEditorOptions = {}): Promise<PixelEditorElement> {
+  definePixelEditor();
+  const el = document.createElement(DEFAULT_TAG) as PixelEditorElement;
+  el.options = options;
+  el.style.width = "100%";
+  el.style.height = "100%";
+  container.append(el);
+  await el.ready;
+  return el;
+}
+
+/**
+ * Opens a full-viewport editor over the page for one image and resolves with
+ * the saved result, or `null` if the user closed without saving. The editor
+ * is removed (and its memory released) when the promise settles.
+ */
+export function editImage(source?: ImageSource, options: Omit<PixelEditorOptions, "onSave" | "onClose" | "image"> = {}): Promise<SaveResult | null> {
+  definePixelEditor();
+  return new Promise((resolve, reject) => {
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-label", options.title ?? "Pixel editor");
+    Object.assign(dialog.style, {
+      position: "fixed",
+      inset: "0",
+      width: "100vw",
+      height: "100dvh",
+      maxWidth: "none",
+      maxHeight: "none",
+      margin: "0",
+      padding: "0",
+      border: "0",
+      background: "transparent",
+    } satisfies Partial<CSSStyleDeclaration>);
+    let settled = false;
+    const finish = (value: SaveResult | null) => {
+      if (settled) return;
+      settled = true;
+      dialog.close();
+      dialog.remove();
+      resolve(value);
+    };
+    const el = document.createElement(DEFAULT_TAG) as PixelEditorElement;
+    el.style.width = "100%";
+    el.style.height = "100%";
+    el.options = {
+      ...options,
+      image: source,
+      saveLabel: options.saveLabel ?? "Done",
+      onSave: (result) => {
+        queueMicrotask(() => finish(result));
+      },
+      onClose: () => {
+        if (el.dirty && !window.confirm("Close without saving your changes?")) return;
+        finish(null);
+      },
+    };
+    dialog.addEventListener("cancel", (e) => {
+      e.preventDefault();
+      el.options.onClose?.();
+    });
+    dialog.append(el);
+    document.body.append(dialog);
+    dialog.showModal();
+    el.ready.then(() => el.focus(), (e) => {
+      dialog.remove();
+      reject(e);
+    });
+  });
+}
