@@ -127,7 +127,7 @@ export class Workspace {
     // Leading group: the document and its history.
     e.docName = h("span", { class: "name" }, this.title);
     e.dirtyDot = h("span", { class: "dot", hidden: true, title: "Unsaved changes" });
-    e.docBtn = h("button", { type: "button", class: "doc-btn", "aria-haspopup": "menu", title: "Document" }, e.docName, e.dirtyDot, h("span", { html: icon("chevronDown") }));
+    e.docBtn = h("button", { type: "button", class: "doc-btn", "aria-haspopup": "menu", title: "Document" }, h("span", { class: "doc-glyph", html: icon("file") }), e.docName, e.dirtyDot, h("span", { html: icon("chevronDown") }));
     e.undo = iconBtn("undo", "Undo", tip("Undo", `${mod}Z`), () => this.editor.undo());
     e.redo = iconBtn("redo", "Redo", tip("Redo", `${mod}${shift}Z`), () => this.editor.redo());
     const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, h("span", { class: "sep" }), e.undo, e.redo);
@@ -1013,6 +1013,8 @@ export class Workspace {
     top = Math.max(8, top);
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
+    // Grow out of the control that opened it.
+    pop.style.transformOrigin = `${Math.min(Math.max(0, (r.left + r.right) / 2 - left), pr.width)}px ${Math.min(Math.max(0, (r.top + r.bottom) / 2 - top), pr.height)}px`;
     this.popover = pop;
     const onDown = (ev: PointerEvent) => {
       const path = ev.composedPath();
@@ -1246,6 +1248,11 @@ export class Workspace {
 
   // ================================================================== dialogs
 
+  /** Wraps a native select so it carries the same chevron as the rest of the UI. */
+  private selectBox(select: HTMLSelectElement): HTMLElement {
+    return h("span", { class: "select-box" }, select, h("span", { class: "chev", html: icon("chevronDown") }));
+  }
+
   private dialog(title: string, body: HTMLElement, actions: Array<{ label: string; primary?: boolean; danger?: boolean; run: () => boolean | void | Promise<boolean | void> }>): HTMLDialogElement {
     this.closePopover();
     const d = h("dialog", { "aria-label": title });
@@ -1290,7 +1297,7 @@ export class Workspace {
     if (!this.editor.dirty) return true;
     return new Promise((resolve) => {
       let answered = false;
-      const d = this.dialog("Discard unsaved changes?", h("p", { style: "margin:0;color:var(--pe-ink-2)" }, `“${this.title}” has changes that are not saved.`), [
+      const d = this.dialog("Discard unsaved changes?", h("p", { style: "margin:0;color:var(--pe-label-2)" }, `“${this.title}” has changes that are not saved.`), [
         { label: "Keep editing", run: () => { answered = true; resolve(false); } },
         { label: "Discard", danger: true, run: () => { answered = true; resolve(true); } },
       ]);
@@ -1320,9 +1327,9 @@ export class Workspace {
     this.dialog(
       "New sprite",
       h("div", { style: "display:grid;gap:10px" },
-        h("div", { class: "row" }, h("span", {}, "Size"), f.wi, h("span", {}, "×"), f.hi, h("span", { style: "color:var(--pe-ink-3)" }, "px")),
+        h("div", { class: "row" }, h("span", {}, "Size"), f.wi, h("span", {}, "×"), f.hi, h("span", { style: "color:var(--pe-label-3)" }, "px")),
         presets,
-        h("div", { class: "row" }, h("span", {}, "Background"), bgSel)),
+        h("div", { class: "row" }, h("span", {}, "Background"), this.selectBox(bgSel))),
       [
         { label: "Cancel", run: () => {} },
         { label: "Create", primary: true, run: async () => {
@@ -1363,7 +1370,7 @@ export class Workspace {
       h("div", { style: "display:grid;gap:10px" },
         h("div", { class: "row" }, h("span", {}, "Size"), f.wi, h("span", {}, "×"), f.hi),
         h("div", { class: "row" }, h("span", {}, "Anchor"), grid),
-        h("p", { style: "margin:0;color:var(--pe-ink-3)" }, "Adds or trims space around the art. Pixels are never scaled.")),
+        h("p", { style: "margin:0;color:var(--pe-label-3)" }, "Adds or trims space around the art. Pixels are never scaled.")),
       [
         { label: "Cancel", run: () => {} },
         { label: "Apply", primary: true, run: () => {
@@ -1403,7 +1410,7 @@ export class Workspace {
     this.dialog(
       "Export",
       h("div", { style: "display:grid;gap:10px" },
-        h("div", { class: "row" }, h("span", {}, "Format"), fmt),
+        h("div", { class: "row" }, h("span", {}, "Format"), this.selectBox(fmt)),
         h("div", { class: "row" }, h("span", {}, "Scale"), scale, info),
         h("div", { class: "row" }, h("span", {}, "File name"), name)),
       [

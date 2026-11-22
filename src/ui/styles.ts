@@ -48,11 +48,11 @@ export const STYLES = /* css */ `
   --pe-mark: rgba(255, 255, 255, 0.36);
   --pe-artboard-shadow-color: rgba(0, 0, 0, 0.5);
   /* hairline that keeps any swatch colour visible on the surface */
-  --pe-swatch-ring: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  --pe-swatch-ring: inset 0 0 0 1px rgba(235, 235, 245, 0.42);
   /* depth */
   --pe-shadow: 0 8px 28px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.32);
   --pe-shadow-pop: 0 18px 50px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35);
-  --pe-blur: blur(20px) saturate(160%);
+  --pe-blur: none; /* surfaces are near-opaque; blur over a live canvas would cost frames for no visible effect */
   /* geometry */
   --pe-gap: 12px;
   --pe-ctl: 32px;
@@ -94,7 +94,7 @@ export const STYLES = /* css */ `
   --pe-check-b: #e9e9ee;
   --pe-mark: rgba(0, 0, 0, 0.32);
   --pe-artboard-shadow-color: rgba(30, 30, 70, 0.16);
-  --pe-swatch-ring: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+  --pe-swatch-ring: inset 0 0 0 1px rgba(60, 60, 67, 0.36);
   --pe-shadow: 0 8px 28px rgba(20, 20, 50, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
   --pe-shadow-pop: 0 18px 50px rgba(20, 20, 50, 0.2), 0 2px 6px rgba(0, 0, 0, 0.1);
 }
@@ -183,11 +183,7 @@ input[type="text"], input[type="number"], select {
 }
 input[type="number"] { width: 72px; }
 input:focus-visible, select:focus-visible { outline: 2px solid var(--pe-accent); outline-offset: 0; }
-select {
-  appearance: none; -webkit-appearance: none; padding-right: 28px;
-  background-image: linear-gradient(45deg, transparent 50%, var(--pe-label-2) 50%), linear-gradient(135deg, var(--pe-label-2) 50%, transparent 50%);
-  background-position: calc(100% - 15px) 55%, calc(100% - 10px) 55%; background-size: 5px 5px; background-repeat: no-repeat;
-}
+select { appearance: none; -webkit-appearance: none; padding-right: 28px; }
 input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: 22px; }
 
 /* ---------------------------------------------------------------- stage */
@@ -226,6 +222,8 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: 22px
 .doc-btn .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-btn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pe-label-3); flex: none; margin-left: 4px; }
 .doc-btn svg { width: 16px; height: 16px; color: var(--pe-label-2); }
+.doc-btn .doc-glyph { display: none; }
+.doc-btn .doc-glyph svg { width: 18px; height: 18px; color: var(--pe-label); }
 .bar button:not(.primary):not(.doc-btn) { border-radius: 999px; }
 
 /* tool rail */
@@ -277,7 +275,8 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: 22px
 .layer.selected .sub { color: #ffffff; }
 .layer-select { justify-content: flex-start; gap: 10px; height: 52px; padding: 0 6px; min-width: 0; text-align: left; border-radius: 10px; }
 .layer-select:hover:not(:disabled), .layer-select:active:not(:disabled) { background: transparent; }
-.layer .thumb { flex: none; width: 38px; height: 38px; border-radius: 7px; image-rendering: pixelated; background: var(--pe-check-a); box-shadow: inset 0 0 0 0.5px var(--pe-border); }
+.thumb, .frame canvas, .timeline .preview { background-color: var(--pe-check-a); background-image: conic-gradient(var(--pe-check-b) 25%, transparent 0 50%, var(--pe-check-b) 0 75%, transparent 0); background-size: 8px 8px; }
+.layer .thumb { flex: none; width: 38px; height: 38px; border-radius: 7px; image-rendering: pixelated; box-shadow: inset 0 0 0 0.5px var(--pe-border); }
 .layer .text { display: flex; flex-direction: column; min-width: 0; }
 .layer .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layer .sub { font-size: 11px; line-height: 14px; color: var(--pe-label-2); }
@@ -297,10 +296,10 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: 22px
   animation: pe-in var(--pe-dur) var(--pe-ease);
 }
 .timeline button.icon { border-radius: 999px; }
-.timeline .preview { width: 52px; height: 52px; border-radius: 10px; image-rendering: pixelated; background: var(--pe-check-a); flex: none; }
+.timeline .preview { width: 52px; height: 52px; border-radius: 10px; image-rendering: pixelated; flex: none; }
 .frame-list { display: flex; align-items: center; gap: 4px; overflow-x: auto; min-width: 0; padding: 4px 2px; scrollbar-width: none; }
 .frame { flex: none; width: 50px; height: 60px; padding: 4px; display: grid; grid-template-rows: 1fr 14px; gap: 2px; justify-items: center; border-radius: 10px; }
-.frame canvas { width: 38px; height: 38px; border-radius: 5px; image-rendering: pixelated; background: var(--pe-check-a); }
+.frame canvas { width: 38px; height: 38px; border-radius: 5px; image-rendering: pixelated; }
 .frame .num { font-size: 11px; line-height: 14px; color: var(--pe-label-2); }
 .frame.frame-current { background: var(--pe-accent-tint); box-shadow: inset 0 0 0 1.5px var(--pe-accent); }
 .frame.frame-current .num { color: var(--pe-label); font-weight: 600; }
@@ -360,7 +359,12 @@ dialog .presets button { background: var(--pe-fill-2); height: 28px; padding: 0 
 .anchor-grid { display: grid; grid-template-columns: repeat(3, 26px); gap: 4px; }
 .anchor-grid button { width: 26px; height: 26px; min-width: 0; padding: 0; background: var(--pe-fill-2); border-radius: 6px; }
 .anchor-grid button[aria-checked="true"] { background: var(--pe-accent-fill); }
-.error-text { color: var(--pe-danger); min-height: 18px; }
+.error-text { color: var(--pe-danger); }
+.error-text:empty { display: none; }
+.select-box { position: relative; display: inline-flex; }
+.select-box select { padding-right: 30px; }
+.select-box .chev { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--pe-label-2); display: inline-flex; }
+.select-box .chev svg { width: 16px; height: 16px; }
 
 /* colour popover */
 .colors { width: 296px; padding: 12px; display: grid; gap: 12px; }
@@ -424,7 +428,8 @@ dialog .presets button { background: var(--pe-fill-2); height: 28px; padding: 0 
 }
 @container pe (max-width: 440px) {
   .doc-btn .name, .doc-btn .dot { display: none; }
-  .doc-btn { padding: 0 8px; }
+  .doc-btn .doc-glyph { display: inline-flex; }
+  .doc-btn { padding: 0 6px 0 10px; }
   .bar.lead .sep { display: none; }
 }
 `;

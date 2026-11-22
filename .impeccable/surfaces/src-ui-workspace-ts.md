@@ -21,6 +21,6 @@ STORY: The visitor sees their artwork first, finds seven tools on the left and o
 
 FIRST VIEWPORT: Artboard centred, fitted inside the chrome insets, with corner marks. Top-left capsule: Document (title + chevron) | Undo Redo. Top-centre capsule: "Pencil · − 1 px + · Pixel-perfect". Top-right capsule: Layers, Animate | Export…, Save (host only). Left: vertical tool rail with colour well. Bottom-right: zoom capsule (size/coords, −, %, +, Fit). Below 640px: bottom tool dock, options above it.
 
-FORM: Owner-pinned Apple-studio direction (not rolled); merged from Opus A2 and Codex proposals; seed: none (unavailable). Signature interaction: the named, contextual tool capsule plus the colour well popover (Primary/Secondary targets, palette, spectrum, pin).
+FORM: Owner-pinned Apple-studio direction (not rolled); merged from Opus A2 and Codex proposals; seed: none (owner-pinned direction; roll skipped — iteration 1's roll was seed:3c443c784ed4bdcf). Signature interaction: the named, contextual tool capsule plus the colour well popover (Primary/Secondary targets, palette, spectrum, pin).
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

@@ -469,12 +469,12 @@ export class Viewport {
     const RX = this.insetX; // side strip width (device px)
     const W = this.canvas.width;
     const H = this.canvas.height;
-    const shell = cssVar(this.stage, "--pe-shell", "#1b1b33");
-    const shell2 = cssVar(this.stage, "--pe-shell-2", "#222244");
-    const rule = cssVar(this.stage, "--pe-rule", "#333");
-    const ink = cssVar(this.stage, "--pe-ink-3", "#999");
-    const current = cssVar(this.stage, "--pe-current", "#e8c547");
-    const currentInk = cssVar(this.stage, "--pe-current-ink", "#222");
+    const shell = cssVar(this.stage, "--pe-surface-solid", "#26262a");
+    const shell2 = cssVar(this.stage, "--pe-fill-2", "rgba(118,118,128,0.16)");
+    const rule = cssVar(this.stage, "--pe-separator", "rgba(255,255,255,0.1)");
+    const ink = cssVar(this.stage, "--pe-label-3", "#999");
+    const current = cssVar(this.stage, "--pe-accent-fill", "#0062cc");
+    const currentInk = cssVar(this.stage, "--pe-on-accent", "#fff");
     const hair = Math.max(1, Math.round(dpr));
     ctx.fillStyle = shell;
     ctx.fillRect(0, 0, W, RY);
