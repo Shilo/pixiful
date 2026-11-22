@@ -146,10 +146,11 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 button.icon { padding: 0; width: var(--pe-ctl); }
-button:hover:not(:disabled) { background: var(--pe-hover); }
-button:active:not(:disabled) { background: var(--pe-press); }
+/* background-color only: swatches keep their colour layer under hover and press */
+@media (hover: hover) { button:hover:not(:disabled) { background-color: var(--pe-hover); } }
+button:active:not(:disabled) { background-color: var(--pe-press); }
 button:disabled { color: var(--pe-label-3); cursor: default; }
-button[aria-pressed="true"] { background: var(--pe-fill); }
+button[aria-pressed="true"] { background-color: var(--pe-fill); }
 button.labelled { font-weight: 600; padding: 0 12px 0 10px; }
 button.primary { background: var(--pe-accent-fill); color: var(--pe-on-accent); font-weight: 600; padding: 0 14px; border-radius: 999px; }
 button.primary:hover:not(:disabled) { background: var(--pe-accent-fill-hover); }
@@ -265,8 +266,9 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: 22px
   border-radius: var(--pe-r-panel);
   background: var(--pe-surface-solid);
   -webkit-backdrop-filter: none; backdrop-filter: none;
-  animation: pe-in var(--pe-dur) var(--pe-ease);
+  animation: pe-grow var(--pe-dur) var(--pe-ease);
 }
+@keyframes pe-grow { from { transform: scale(0.98); } to { transform: none; } }
 .panel header { display: flex; align-items: center; gap: 2px; padding: 8px 8px 4px 14px; }
 .panel h2 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; }
 .panel header button { border-radius: 999px; }
@@ -288,11 +290,16 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: 22px
 .layer .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layer .sub { font-size: 11px; line-height: 14px; color: var(--pe-label-2); }
 .layer .name input { width: 100%; height: 24px; }
-.layer button.icon { width: 30px; height: 30px; border-radius: 8px; color: inherit; opacity: 0.85; }
+.layer button.icon { width: 32px; height: 32px; border-radius: 8px; color: var(--pe-label-2); }
+.layer button.icon svg { width: 17px; height: 17px; }
 .layer button.icon[aria-pressed] { background: transparent; }
+.layer button.icon[aria-pressed="true"] { color: inherit; }
+.layer.selected button.icon { color: var(--pe-on-accent); }
+@media (pointer: coarse) { .layer button.icon { width: 44px; height: 44px; } }
 .layer.hidden-layer .thumb, .layer.hidden-layer .name { opacity: 0.5; }
 .layer-props { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 0.5px solid var(--pe-separator); }
 .layer-props input[type="range"] { flex: 1; width: auto; }
+.layer-props output { width: 4ch; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* timeline */
 .timeline {
@@ -312,6 +319,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: 22px
 .frame.frame-current .num { color: var(--pe-label); font-weight: 600; }
 .timeline .ms { display: flex; align-items: center; gap: 6px; color: var(--pe-label-2); white-space: nowrap; }
 .timeline .ms input { width: 64px; height: 28px; }
+.timeline .compact-only { display: none; }
 
 /* notices */
 .notice {
@@ -331,7 +339,8 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: 22px
 
 /* ---------------------------------------------------------------- popovers, menus, dialogs */
 .pop {
-  position: absolute; z-index: 20; min-width: 200px; padding: 6px;
+  position: absolute; z-index: 20; min-width: 0; padding: 6px;
+  max-height: calc(100% - 16px); max-width: calc(100% - 16px); overflow-y: auto; overscroll-behavior: contain;
   background: var(--pe-surface-solid); color: var(--pe-label);
   border: 0.5px solid var(--pe-border); border-radius: var(--pe-r-panel);
   box-shadow: var(--pe-shadow-pop);
@@ -346,6 +355,9 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: 22px
 .menu hr { border: 0; border-top: 0.5px solid var(--pe-separator); margin: 5px 8px; }
 @media (pointer: coarse) { .menu button { height: 44px; } }
 
+.scrim { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 12px; background: rgba(0, 0, 0, 0.32); animation: pe-fade var(--pe-dur) var(--pe-ease); }
+@keyframes pe-fade { from { opacity: 0; } to { opacity: 1; } }
+.scrim > dialog { position: relative; margin: 0; inset: auto; min-width: 0; inline-size: min(100%, 420px); max-block-size: 100%; }
 dialog {
   color: var(--pe-label); background: var(--pe-surface-solid);
   border: 0.5px solid var(--pe-border); border-radius: 16px; box-shadow: var(--pe-shadow-pop);
@@ -374,7 +386,13 @@ dialog .presets button { background: var(--pe-fill-2); height: 28px; padding: 0 
 .select-box .chev svg { width: 16px; height: 16px; }
 
 /* colour popover */
-.colors { width: 296px; padding: 12px; display: grid; gap: 12px; }
+.colors { width: min(296px, 100%); padding: 6px; display: grid; gap: 12px; }
+.colors-body { display: grid; gap: 12px; }
+.palette-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
+@container pe (max-height: 520px) {
+  .sv { height: 96px; }
+  .palette-row .swatches { max-height: 112px; overflow-y: auto; }
+}
 .colors .targets { display: flex; align-items: center; gap: 10px; }
 .colors .target { width: 30px; height: 30px; min-width: 0; padding: 0; border-radius: 50%; box-shadow: var(--pe-swatch-ring); }
 .colors .target[aria-checked="true"] { box-shadow: var(--pe-swatch-ring), 0 0 0 2px var(--pe-surface-solid), 0 0 0 4px var(--pe-accent); }
@@ -383,7 +401,8 @@ dialog .presets button { background: var(--pe-fill-2); height: 28px; padding: 0 
 .colors .targets button.icon { border-radius: 999px; }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--pe-swatch), 1fr)); gap: 8px; justify-items: center; }
 .swatch { width: var(--pe-swatch); height: var(--pe-swatch); min-width: 0; padding: 0; border-radius: 50%; box-shadow: var(--pe-swatch-ring); }
-.swatch:hover:not(:disabled) { transform: scale(1.08); }
+@media (hover: hover) { .swatch:hover:not(:disabled) { transform: scale(1.06); } }
+.swatch:focus-visible { outline: 2px solid var(--pe-accent); outline-offset: 4px; }
 .swatch[aria-selected="true"] { box-shadow: var(--pe-swatch-ring), 0 0 0 2px var(--pe-surface-solid), 0 0 0 4px var(--pe-accent); }
 .swatch.add { background: var(--pe-fill-2); color: var(--pe-label-2); box-shadow: none; }
 .swatch.add svg { width: 16px; height: 16px; }
@@ -403,6 +422,7 @@ dialog .presets button { background: var(--pe-fill-2); height: 28px; padding: 0 
 
 /* shortcuts sheet */
 .sheet { columns: 2 230px; column-gap: 28px; padding: 0 20px 8px; }
+.sheet section { break-inside: avoid; }
 .sheet div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; break-inside: avoid; border-bottom: 0.5px solid var(--pe-separator); }
 .sheet kbd { font: inherit; color: var(--pe-label-2); }
 .sheet h3 { font-size: 12px; font-weight: 600; margin: 14px 0 4px; color: var(--pe-label-2); }
@@ -437,8 +457,14 @@ dialog .presets button { background: var(--pe-fill-2); height: 28px; padding: 0 
   .zoombar { top: calc(var(--pe-gap) * 2 + var(--pe-ctl) + 12px); bottom: auto; }
   .zoombar .coords { display: none; }
   .panel { left: var(--pe-gap); right: var(--pe-gap); width: auto; z-index: 4; max-height: calc(100% - (var(--pe-gap) * 5 + var(--pe-ctl) * 2 + var(--pe-tool) + 30px)); }
-  .timeline { bottom: calc(var(--pe-gap) * 2 + var(--pe-tool) + 12px); max-width: calc(100% - 2 * var(--pe-gap)); z-index: 4; }
-  .timeline .preview, .timeline .ms { display: none; }
+  .timeline {
+    left: var(--pe-gap); right: var(--pe-gap); transform: none; max-width: none; z-index: 4;
+    bottom: calc(var(--pe-gap) * 3 + var(--pe-tool) + 12px + var(--pe-ctl) + 12px);
+    height: auto; padding: 4px 6px;
+  }
+  .timeline .wide-only { display: none; }
+  .timeline .compact-only { display: inline-flex; }
+  .timeline .frame-list { flex: 1 1 auto; }
 }
 /* Tiny boxes (small embeds): zoom steps back; pinch/wheel still zoom and Fit lives in the Document menu. */
 @container pe (max-width: 640px) and (max-height: 520px) {

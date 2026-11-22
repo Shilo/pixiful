@@ -452,10 +452,12 @@ export class Editor {
       this.edit.cancel();
       this.edit = null;
     }
+    const was = this.stroking;
     this.stroking = false;
     this.dragOffset = null;
     this.start = null;
     this.trail = [];
+    if (was) this.events.emit("state", undefined);
   }
 
   private continueStroke(x: number, y: number): void {

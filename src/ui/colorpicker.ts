@@ -1,24 +1,33 @@
 import { alpha, fromHsv, parseHex, toHex, toHsv, withAlpha, type Color, type Hsv } from "../core/index.js";
 import { h } from "./dom.js";
 
+export interface ColorPicker {
+  readonly el: HTMLElement;
+  /** Shows a colour chosen elsewhere, without disturbing an active drag or a hex draft. */
+  set(c: Color): void;
+}
+
 /**
- * Compact HSV picker: saturation/value square, hue bar, alpha bar, hex field.
- * Calls `onChange` continuously while dragging.
+ * HSV picker: saturation/brightness field, hue and opacity tracks, hex field.
+ * Mounted once per popover opening and updated in place, so drags, keyboard
+ * focus and a half-typed hex value are never interrupted by re-renders.
  */
-export function createColorPicker(initial: Color, onChange: (c: Color) => void, onAddToPalette?: (c: Color) => void): HTMLElement {
+export function createColorPicker(initial: Color, onChange: (c: Color) => void): ColorPicker {
   let hsv: Hsv = toHsv(initial);
   let a = alpha(initial);
+  let dragging = false;
   const svKnob = h("div", { class: "knob" });
   const hueKnob = h("div", { class: "knob" });
   const alphaKnob = h("div", { class: "knob" });
   const sv = h("div", { class: "sv", role: "slider", "aria-label": "Saturation and brightness", tabindex: 0 }, svKnob);
   const hue = h("div", { class: "hue", role: "slider", "aria-label": "Hue", "aria-valuemin": 0, "aria-valuemax": 360, tabindex: 0 }, hueKnob);
   const alphaBar = h("div", { class: "alpha", role: "slider", "aria-label": "Opacity", "aria-valuemin": 0, "aria-valuemax": 255, tabindex: 0 }, alphaKnob);
-  const hex = h("input", { type: "text", "aria-label": "Hex colour", spellcheck: "false", maxlength: 9 });
-  const swatch = h("div", { class: "preview-chip checks" });
+  const hex = h("input", { type: "text", "aria-label": "Hex colour", spellcheck: "false", autocomplete: "off", maxlength: 9 });
+  const error = h("span", { class: "sr-only", role: "status" });
+  const chip = h("div", { class: "preview-chip checks" });
 
   const current = () => fromHsv(hsv, a);
-  const sync = (fromHex = false) => {
+  const paint = (syncHex: boolean) => {
     const c = current();
     sv.style.setProperty("--h", String(Math.round(hsv.h)));
     svKnob.style.left = `${hsv.s * 100}%`;
@@ -26,32 +35,47 @@ export function createColorPicker(initial: Color, onChange: (c: Color) => void, 
     hueKnob.style.left = `${(hsv.h / 360) * 100}%`;
     alphaKnob.style.left = `${(a / 255) * 100}%`;
     alphaBar.style.setProperty("--opaque", toHex(withAlpha(c, 255)));
-    swatch.style.setProperty("--c", toHex(c));
+    chip.style.setProperty("--c", toHex(c));
     hue.setAttribute("aria-valuenow", String(Math.round(hsv.h)));
     alphaBar.setAttribute("aria-valuenow", String(a));
     sv.setAttribute("aria-valuetext", `saturation ${Math.round(hsv.s * 100)}%, brightness ${Math.round(hsv.v * 100)}%`);
-    if (!fromHex) hex.value = toHex(c);
+    if (syncHex) {
+      hex.value = toHex(c);
+      hex.removeAttribute("aria-invalid");
+    }
   };
   const emit = () => {
-    sync();
+    paint(true);
     onChange(current());
   };
 
+  /** One pointer per gesture; every way a gesture can end cleans up. */
   const drag = (el: HTMLElement, fn: (fx: number, fy: number) => void) => {
-    const move = (e: PointerEvent) => {
-      const r = el.getBoundingClientRect();
-      fn(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)));
-      emit();
-    };
     el.addEventListener("pointerdown", (e) => {
-      el.setPointerCapture(e.pointerId);
-      move(e);
-      const up = () => {
+      if (dragging) return;
+      dragging = true;
+      const id = e.pointerId;
+      el.setPointerCapture(id);
+      el.focus({ preventScroll: true });
+      const move = (ev: PointerEvent) => {
+        if (ev.pointerId !== id) return;
+        const r = el.getBoundingClientRect();
+        fn(Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)));
+        emit();
+      };
+      const end = (ev: PointerEvent) => {
+        if (ev.pointerId !== id) return;
+        dragging = false;
         el.removeEventListener("pointermove", move);
-        el.removeEventListener("pointerup", up);
+        el.removeEventListener("pointerup", end);
+        el.removeEventListener("pointercancel", end);
+        el.removeEventListener("lostpointercapture", end);
       };
       el.addEventListener("pointermove", move);
-      el.addEventListener("pointerup", up);
+      el.addEventListener("pointerup", end);
+      el.addEventListener("pointercancel", end);
+      el.addEventListener("lostpointercapture", end);
+      move(e);
     });
   };
   drag(sv, (fx, fy) => {
@@ -86,33 +110,48 @@ export function createColorPicker(initial: Color, onChange: (c: Color) => void, 
     a = Math.min(255, Math.max(0, a + d * (big ? 16 : 1)));
   });
 
-  hex.addEventListener("input", () => {
-    const c = parseHex(hex.value);
-    if (c === null) return;
+  // Hex: keep the draft while typing; commit complete values, or any valid value on Enter/blur.
+  const commitHex = (final: boolean) => {
+    const raw = hex.value.trim().replace(/^#/, "");
+    const complete = raw.length === 6 || raw.length === 8;
+    const c = parseHex(raw);
+    if (c === null || (!complete && !final)) {
+      if (final) {
+        hex.setAttribute("aria-invalid", "true");
+        error.textContent = "Enter a valid hex colour.";
+      }
+      return;
+    }
     const next = toHsv(c);
-    // keep hue when the colour is grey
-    hsv = next.s === 0 ? { ...next, h: hsv.h } : next;
+    hsv = next.s === 0 ? { ...next, h: hsv.h } : next; // keep hue for greys
     a = alpha(c);
-    sync(true);
+    hex.removeAttribute("aria-invalid");
+    error.textContent = "";
+    paint(final);
     onChange(current());
+  };
+  hex.addEventListener("input", () => commitHex(false));
+  hex.addEventListener("change", () => commitHex(true));
+  hex.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commitHex(true);
+    }
+    // Let Escape reach the popover so it closes; keep every other key away from editor shortcuts.
+    if (e.key !== "Escape") e.stopPropagation();
   });
-  hex.addEventListener("keydown", (e) => e.stopPropagation());
 
-  sync();
-  return h(
-    "div",
-    { class: "picker" },
-    sv,
-    hue,
-    alphaBar,
-    h(
-      "div",
-      { class: "row" },
-      swatch,
-      hex,
-      onAddToPalette
-        ? h("button", { type: "button", class: "btn", title: "Add to palette", onclick: () => onAddToPalette(current()) }, "Add")
-        : null,
-    ),
-  );
+  paint(true);
+  const el = h("div", { class: "picker" }, sv, hue, alphaBar, h("div", { class: "row" }, chip, hex), error);
+  return {
+    el,
+    set(c: Color) {
+      if (c === current() || dragging) return;
+      const next = toHsv(c);
+      hsv = next.s === 0 ? { ...next, h: hsv.h } : next;
+      a = alpha(c);
+      const root = el.getRootNode() as ShadowRoot | Document;
+      paint(root.activeElement !== hex);
+    },
+  };
 }

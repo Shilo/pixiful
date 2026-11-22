@@ -691,6 +691,9 @@ export class Viewport {
     };
     on("pointerup", (e) => end(e, false));
     on("pointercancel", (e) => end(e, true));
+    on("lostpointercapture", (e) => {
+      if (this.drawingPointer === e.pointerId) end(e, true);
+    });
     on("pointerleave", (e) => {
       if (e.pointerType === "mouse" && this.drawingPointer === null) this.editor.setHover(null);
     });

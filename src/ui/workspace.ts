@@ -221,20 +221,25 @@ export class Workspace {
     e.frameDuration = h("input", { type: "number", min: 10, max: 10000, step: 10, "aria-label": "Frame duration in milliseconds" });
     e.frameDuration.addEventListener("change", () => this.editor.doc.setFrameDuration(this.editor.activeFrameId, Number(e.frameDuration.value)));
     e.preview = h("canvas", { class: "preview", width: 104, height: 104, "aria-label": "Animation preview", role: "img" });
+    const wide = <T extends HTMLElement>(el: T) => (el.classList.add("wide-only"), el);
+    const frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
+    frameActions.classList.add("compact-only");
+    frameActions.addEventListener("click", () => this.openFrameMenu(frameActions));
     e.frames = h(
       "section",
       { class: "float timeline", "aria-label": "Animation", hidden: true },
-      e.preview,
-      iconBtn("prev", "Previous frame", tip("Previous frame", ","), () => this.editor.stepFrame(-1)),
+      wide(e.preview),
+      wide(iconBtn("prev", "Previous frame", tip("Previous frame", ","), () => this.editor.stepFrame(-1))),
       e.playBtn,
-      iconBtn("next", "Next frame", tip("Next frame", "."), () => this.editor.stepFrame(1)),
-      e.onionBtn,
-      h("span", { class: "sep" }),
+      wide(iconBtn("next", "Next frame", tip("Next frame", "."), () => this.editor.stepFrame(1))),
+      wide(e.onionBtn),
+      wide(h("span", { class: "sep" })),
       e.frameList,
       iconBtn("plus", "New frame", tip("New frame (copy of current)", `${alt}N`), () => this.editor.addFrame(true)),
-      iconBtn("trash", "Delete frame", "Delete frame", () => this.editor.doc.removeFrame(this.editor.activeFrameId)),
-      h("span", { class: "sep" }),
-      h("label", { class: "ms" }, e.frameDuration, "ms"),
+      wide(iconBtn("trash", "Delete frame", "Delete frame", () => this.editor.doc.removeFrame(this.editor.activeFrameId))),
+      wide(h("span", { class: "sep" })),
+      wide(h("label", { class: "ms" }, h("span", { class: "sr-only" }, "Duration"), e.frameDuration, "ms")),
+      frameActions,
     );
 
     e.exitFocus = h("button", { type: "button", class: "float exit-focus", hidden: true, onclick: () => this.setFocusMode(false) }, "Exit focus mode");
@@ -254,7 +259,8 @@ export class Workspace {
     if (this.app.dataset.chrome === "none") return ins;
     const a = this.app.getBoundingClientRect();
     if (!a.width || !a.height) return ins;
-    for (const el of this.app.querySelectorAll<HTMLElement>(":scope > .float:not(.panel)")) {
+    const compact = a.width <= 640;
+    for (const el of this.app.querySelectorAll<HTMLElement>(compact ? ":scope > .float:not(.panel)" : ":scope > .float")) {
       if (el.hidden || getComputedStyle(el).display === "none") continue;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) continue;
@@ -378,13 +384,13 @@ export class Workspace {
       const file = ev.dataTransfer?.files?.[0];
       if (file) void this.openFile(file);
     });
-    // stroking dims the chrome a little so attention stays on the art
-    st.addEventListener("pointerdown", () => queueMicrotask(() => this.app.classList.toggle("stroking", ed.stroking)));
-    window.addEventListener("pointerup", this.endStrokeClass);
-    this.disposers.push(() => window.removeEventListener("pointerup", this.endStrokeClass));
+    // The chrome fades while a stroke is in progress; the class always mirrors editor state.
+    this.app.addEventListener("pointerdown", (ev) => {
+      const b = (ev.composedPath()[0] as HTMLElement | undefined)?.closest?.("button");
+      this.lastPressed = b instanceof HTMLButtonElement ? b : null;
+    }, true);
   }
 
-  private endStrokeClass = () => this.app?.classList.remove("stroking");
 
   private onKey(ev: KeyboardEvent): void {
     const t = ev.composedPath()[0] as HTMLElement | undefined;
@@ -410,6 +416,7 @@ export class Workspace {
       if (k === "s") return handled(() => void this.save());
       if (k === "e" && ev.shiftKey) return handled(() => this.openExportDialog());
       if (k === "o") return handled(() => void this.openFromPicker());
+      if (k === "n" && ev.altKey) return handled(() => this.openNewDialog());
       if (k === "a") return handled(() => ed.selectAll());
       if (k === "d") return handled(() => ed.deselect());
       if (k === "c") return handled(() => void this.copy());
@@ -420,6 +427,7 @@ export class Workspace {
       return;
     }
     if (ev.altKey && k === "n") return handled(() => ed.addFrame(true));
+    if (ev.shiftKey && k === "i") return handled(() => ed.invertSelection());
     if (ev.shiftKey && k === "n") return handled(() => ed.addLayer());
     if (ev.key === "Alt" && !ev.repeat) {
       if (["pencil", "eraser", "fill", "shape"].includes(ed.tool)) return handled(() => ed.holdTool("picker"));
@@ -503,6 +511,8 @@ export class Workspace {
 
   private render(): void {
     queueMicrotask(() => this.restoreFocus());
+    this.app.classList.toggle("stroking", this.editor.stroking);
+    queueMicrotask(() => this.layoutChrome());
     const ed = this.editor;
     const doc = ed.doc;
     const e = this.els;
@@ -697,6 +707,13 @@ export class Workspace {
     const key = JSON.stringify([doc.layers, ed.activeLayerId, doc.width, doc.height]);
     if (key !== this.lastLayersKey) {
       this.lastLayersKey = key;
+      // Keep keyboard focus on the same control across the rebuild.
+      const focused = this.root.activeElement as HTMLElement | null;
+      const refocus = this.pendingLayerFocus ?? (focused && e.layerList.contains(focused) ? focused.dataset.key : undefined);
+      this.pendingLayerFocus = undefined;
+      queueMicrotask(() => {
+        if (refocus) (e.layerList.querySelector(`[data-key="${refocus}"]`) as HTMLElement | null)?.focus();
+      });
       clear(e.layerList);
       [...doc.layers].reverse().forEach((layer) => {
         const thumb = h("canvas", { class: "thumb", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-layer": layer.id });
@@ -713,6 +730,7 @@ export class Workspace {
             {
               type: "button",
               class: "layer-select",
+              "data-key": `${layer.id}:select`,
               "aria-current": layer.id === ed.activeLayerId ? "true" : undefined,
               title: "Enter renames · Alt+↑/↓ reorders",
             },
@@ -722,6 +740,7 @@ export class Workspace {
           h("button", {
             type: "button",
             class: "icon",
+            "data-key": `${layer.id}:eye`,
             "aria-label": layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`,
             title: layer.visible ? "Hide" : "Show",
             html: icon(layer.visible ? "eye" : "eyeOff"),
@@ -733,11 +752,12 @@ export class Workspace {
           h("button", {
             type: "button",
             class: "icon",
+            "data-key": `${layer.id}:lock`,
             "aria-label": layer.locked ? `Unlock ${layer.name}` : `Lock ${layer.name}`,
             title: layer.locked ? "Unlock" : "Lock",
             "aria-pressed": String(layer.locked),
             html: icon(layer.locked ? "lock" : "unlock"),
-            style: layer.locked ? "" : "opacity:.45",
+
             onclick: (ev: Event) => {
               ev.stopPropagation();
               doc.updateLayer(layer.id, { locked: !layer.locked }, layer.locked ? "Unlock layer" : "Lock layer");
@@ -783,17 +803,38 @@ export class Workspace {
       });
       this.queueThumbs();
     }
-    // properties of the active layer
+    // Opacity of the active layer: mounted once, updated in place so a
+    // keyboard or pointer adjustment never loses focus mid-gesture.
     const layer = ed.activeLayer;
-    clear(e.layerProps);
-    const range = h("input", { type: "range", min: 0, max: 100, value: Math.round(layer.opacity * 100), "aria-label": "Layer opacity" });
-    const out = h("span", { class: "value" }, `${Math.round(layer.opacity * 100)}%`);
-    range.addEventListener("input", () => {
-      out.textContent = `${range.value}%`;
-    });
-    range.addEventListener("change", () => doc.updateLayer(layer.id, { opacity: Number(range.value) / 100 }, "Layer opacity"));
-    e.layerProps.append(h("span", { class: "muted" }, "Opacity"), range, out);
+    if (!this.opacityRange) {
+      const range = h("input", { type: "range", min: 0, max: 100, "aria-label": "Layer opacity" });
+      const out = h("output", {});
+      let editing: string | null = null;
+      const begin = () => (editing ??= this.editor.activeLayerId);
+      range.addEventListener("pointerdown", begin);
+      range.addEventListener("focus", begin);
+      range.addEventListener("blur", () => (editing = null));
+      range.addEventListener("input", () => {
+        begin();
+        out.textContent = `${range.value}%`;
+      });
+      range.addEventListener("change", () => {
+        const id = editing ?? this.editor.activeLayerId;
+        this.editor.doc.updateLayer(id, { opacity: Number(range.value) / 100 }, "Layer opacity");
+        if (this.root.activeElement !== range) editing = null;
+      });
+      e.layerProps.append(h("span", { class: "muted" }, "Opacity"), range, out);
+      this.opacityRange = range;
+      this.opacityOut = out;
+    }
+    if (this.root.activeElement !== this.opacityRange) this.opacityRange.value = String(Math.round(layer.opacity * 100));
+    this.opacityOut!.textContent = `${this.opacityRange.value}%`;
   }
+
+  private opacityRange: HTMLInputElement | null = null;
+  private lastPressed: HTMLButtonElement | null = null;
+  private opacityOut: HTMLOutputElement | null = null;
+  private pendingLayerFocus: string | undefined;
 
   private renameLayer(nameEl: HTMLElement, id: string): void {
     const doc = this.editor.doc;
@@ -809,6 +850,7 @@ export class Workspace {
       if (done) return;
       done = true;
       const v = input.value.trim();
+      this.pendingLayerFocus = `${id}:select`;
       if (commit && v && v !== layer.name) doc.updateLayer(id, { name: v }, "Rename layer");
       else {
         this.lastLayersKey = "";
@@ -834,6 +876,8 @@ export class Workspace {
     if (active && document.activeElement !== e.frameDuration) e.frameDuration.value = String(active.duration);
     if (key === this.lastFramesKey) return;
     this.lastFramesKey = key;
+    const hadFocus = !!this.root.activeElement && e.frameList.contains(this.root.activeElement);
+    if (hadFocus) queueMicrotask(() => (e.frameList.querySelector(".frame-current") as HTMLElement | null)?.focus());
     clear(e.frameList);
     doc.frames.forEach((f, i) => {
       const c = h("canvas", { width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-frame": f.id });
@@ -935,6 +979,7 @@ export class Workspace {
     if (user) this.drawerTouched = true;
     this.drawerOpen = open;
     this.els.drawer.hidden = !open;
+    queueMicrotask(() => this.viewport.refit());
     this.els.layersBtn.setAttribute("aria-pressed", String(open));
     if (open) {
       this.lastLayersKey = "";
@@ -944,6 +989,7 @@ export class Workspace {
 
   toggleFrames(open = !this.framesOpen): void {
     this.framesOpen = open;
+    queueMicrotask(() => this.viewport.refit());
     if (!open) this.framesDismissed = true;
     this.els.frames.hidden = !open;
     this.els.animateBtn.setAttribute("aria-pressed", String(open));
@@ -1127,7 +1173,7 @@ export class Workspace {
 
   private openDocMenu(): void {
     this.menu(this.els.docBtn, [
-      { label: "New…", icon: "plus", kbd: `${mod}N`, run: () => this.openNewDialog() },
+      { label: "New…", icon: "plus", kbd: `${mod}${alt}N`, run: () => this.openNewDialog() },
       { label: "Open…", icon: "folder", kbd: `${mod}O`, run: () => void this.openFromPicker() },
       { label: this.opts.onSave ? (this.opts.saveLabel ?? "Save") : "Save project", icon: "save", kbd: `${mod}S`, run: () => void this.save() },
       ...(this.opts.onSave ? [{ label: "Download project file", icon: "download" as IconName, run: () => void this.downloadProject() }] : []),
@@ -1189,65 +1235,63 @@ export class Workspace {
   openColors(initial: "primary" | "secondary"): void {
     const ed = this.editor;
     let which = initial;
-    const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colours" });
-    const build = () => {
-      clear(body);
-      const current = () => (which === "primary" ? ed.primary : ed.secondary);
-      const set = (c: Color) => (which === "primary" ? ed.setPrimary(c) : ed.setSecondary(c));
-      const target = (w: "primary" | "secondary", c: Color, label: string) =>
-        h("button", {
-          type: "button",
-          class: "target checks",
-          role: "radio",
-          "aria-checked": String(which === w),
-          "aria-label": `${label} colour ${toHex(c)}`,
-          title: `${label} — ${w === "primary" ? "click paints" : "right-click paints"}`,
-          style: `--c:${toHex(c)}`,
-          onclick: () => {
-            which = w;
-            build();
-          },
-        });
-      const pin = h("button", {
+    const current = () => (which === "primary" ? ed.primary : ed.secondary);
+    const set = (c: Color) => (which === "primary" ? ed.setPrimary(c) : ed.setSecondary(c));
+
+    // Targets: primary / secondary
+    const target = (w: "primary" | "secondary", label: string) =>
+      h("button", {
         type: "button",
-        class: "icon",
-        "aria-pressed": String(this.colorsPinned),
-        "aria-label": this.colorsPinned ? "Unpin colours" : "Keep colours open",
-        title: this.colorsPinned ? "Unpin" : "Keep open",
-        html: icon("palette"),
+        class: "target checks",
+        role: "radio",
+        "data-which": w,
+        title: `${label} — ${w === "primary" ? "click paints" : "right-click paints"}`,
         onclick: () => {
-          this.colorsPinned = !this.colorsPinned;
-          build();
+          which = w;
+          sync();
+          picker.set(current());
         },
       });
-      body.append(
-        h(
-          "div",
-          { class: "targets", role: "radiogroup", "aria-label": "Colour to edit" },
-          target("primary", ed.primary, "Primary"),
-          target("secondary", ed.secondary, "Secondary"),
-          h("span", { class: "which" }, which === "primary" ? "Primary" : "Secondary"),
-          h("span", { class: "grow" }),
-          h("button", { type: "button", class: "icon", "aria-label": "Swap colours", title: "Swap (X)", html: icon("swap"), onclick: () => ed.swapColors() }),
-          pin,
-        ),
-      );
-      const grid = h("div", { class: "swatches", role: "listbox", "aria-label": "Palette" });
-      const cur = current();
-      let tabbable = false;
+    const tPrimary = target("primary", "Primary");
+    const tSecondary = target("secondary", "Secondary");
+    const whichLabel = h("span", { class: "which" });
+    const pin = h("button", {
+      type: "button",
+      class: "icon",
+      html: icon("palette"),
+      onclick: () => {
+        this.colorsPinned = !this.colorsPinned;
+        sync();
+      },
+    });
+    const header = h(
+      "div",
+      { class: "targets", role: "radiogroup", "aria-label": "Colour to edit" },
+      tPrimary,
+      tSecondary,
+      whichLabel,
+      h("span", { class: "grow" }),
+      h("button", { type: "button", class: "icon", "aria-label": "Swap colours", title: "Swap (X)", html: icon("swap"), onclick: () => ed.swapColors() }),
+      pin,
+    );
+
+    // Palette: rebuilt only when the palette itself changes.
+    const grid = h("div", { class: "swatches", role: "listbox", "aria-label": "Palette" });
+    roving(grid, ".swatch");
+    let paletteKey = "";
+    const buildSwatches = () => {
+      const focusedHex = (this.root.activeElement as HTMLElement | null)?.closest?.(".swatches") ? (this.root.activeElement as HTMLElement).dataset.hex : undefined;
+      clear(grid);
       ed.doc.palette.forEach((c, i) => {
-        const selected = c === cur;
         const b = h("button", {
           type: "button",
           class: "swatch checks",
           role: "option",
-          "aria-selected": String(selected),
-          tabindex: selected || (!tabbable && i === ed.doc.palette.length - 1 && !ed.doc.palette.includes(cur)) ? 0 : -1,
-          "aria-label": `${toHex(c)}`,
+          "data-hex": toHex(c),
+          "aria-label": toHex(c),
           title: `${toHex(c)} · ${alt.replace("+", "")}-click removes`,
           style: `--c:${toHex(c)}`,
         });
-        if (selected) tabbable = true;
         b.addEventListener("click", (ev) => {
           if (ev.altKey) ed.doc.setPalette(ed.doc.palette.filter((_, j) => j !== i), "Remove colour");
           else set(c);
@@ -1258,32 +1302,93 @@ export class Workspace {
         });
         grid.append(b);
       });
-      if (!tabbable && grid.firstElementChild) (grid.firstElementChild as HTMLElement).tabIndex = 0;
-      roving(grid, ".swatch");
-      const add = h("button", {
-        type: "button",
-        class: "swatch add",
-        "aria-label": "Add this colour to the palette",
-        title: "Add to palette",
-        html: icon("plus"),
-        onclick: () => {
-          if (!ed.doc.palette.includes(cur)) ed.doc.setPalette([...ed.doc.palette, cur], "Add colour");
-        },
-      });
-      const paletteMenu = h("button", { type: "button", "aria-label": "Palette actions", "aria-haspopup": "menu", html: icon("more") });
-      paletteMenu.addEventListener("click", () => this.openPaletteMenu(paletteMenu));
-      body.append(
-        h("div", { class: "section-title" }, h("span", {}, "Palette"), paletteMenu),
-        h("div", { style: "display:grid;grid-template-columns:1fr auto;gap:8px;align-items:start" }, grid, add),
-        createColorPicker(cur, set),
-      );
+      if (focusedHex) (grid.querySelector(`[data-hex="${focusedHex}"]`) as HTMLElement | null)?.focus();
     };
-    build();
+    const add = h("button", {
+      type: "button",
+      class: "swatch add",
+      "aria-label": "Add this colour to the palette",
+      title: "Add to palette",
+      html: icon("plus"),
+      onclick: () => {
+        const c = current();
+        if (!ed.doc.palette.includes(c)) ed.doc.setPalette([...ed.doc.palette, c], "Add colour");
+      },
+    });
+    const paletteMenu = h("button", { type: "button", "aria-label": "Palette actions", "aria-haspopup": "menu", html: icon("more") });
+    paletteMenu.addEventListener("click", () => this.openPaletteMenu(paletteMenu));
+
+    const picker = createColorPicker(current(), (c) => set(c));
+    const scroller = h(
+      "div",
+      { class: "colors-body" },
+      h("div", { class: "section-title" }, h("span", {}, "Palette"), paletteMenu),
+      h("div", { class: "palette-row" }, grid, add),
+      picker.el,
+    );
+    const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colours" }, header, scroller);
+
+    /** Patches everything in place: no element the user is touching is ever replaced. */
+    const sync = () => {
+      const key = ed.doc.palette.join(",");
+      if (key !== paletteKey) {
+        paletteKey = key;
+        buildSwatches();
+      }
+      tPrimary.style.setProperty("--c", toHex(ed.primary));
+      tSecondary.style.setProperty("--c", toHex(ed.secondary));
+      tPrimary.setAttribute("aria-label", `Primary colour ${toHex(ed.primary)}`);
+      tSecondary.setAttribute("aria-label", `Secondary colour ${toHex(ed.secondary)}`);
+      tPrimary.setAttribute("aria-checked", String(which === "primary"));
+      tSecondary.setAttribute("aria-checked", String(which === "secondary"));
+      whichLabel.textContent = which === "primary" ? "Primary" : "Secondary";
+      pin.setAttribute("aria-pressed", String(this.colorsPinned));
+      pin.setAttribute("aria-label", this.colorsPinned ? "Unpin colours" : "Keep colours open");
+      pin.title = this.colorsPinned ? "Unpin" : "Keep open";
+      const cur = current();
+      let tabbable = false;
+      for (const b of grid.querySelectorAll<HTMLElement>(".swatch")) {
+        const sel = b.dataset.hex === toHex(cur);
+        b.setAttribute("aria-selected", String(sel));
+        b.tabIndex = sel && !tabbable ? 0 : -1;
+        if (sel) tabbable = true;
+      }
+      if (!tabbable && grid.firstElementChild) (grid.firstElementChild as HTMLElement).tabIndex = 0;
+      picker.set(cur);
+    };
+    sync();
     this.colorsRefresh = () => {
-      if (body.isConnected) build();
+      if (body.isConnected) sync();
     };
     const compact = this.app.clientWidth <= 640;
     this.openPopover(this.els.well, body, compact ? "above" : "beside", () => this.colorsPinned);
+  }
+
+  private openFrameMenu(anchor: HTMLElement): void {
+    const ed = this.editor;
+    const doc = ed.doc;
+    this.menu(anchor, [
+      { label: "Previous frame", icon: "prev", kbd: ",", run: () => ed.stepFrame(-1) },
+      { label: "Next frame", icon: "next", kbd: ".", run: () => ed.stepFrame(1) },
+      { label: ed.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion", kbd: "O", run: () => ed.setOnionSkin(!ed.onionSkin) },
+      { label: "Frame duration…", run: () => this.openDurationDialog() },
+      "sep",
+      { label: "Delete frame", icon: "trash", disabled: doc.frames.length <= 1, run: () => doc.removeFrame(ed.activeFrameId) },
+    ], "above");
+  }
+
+  private openDurationDialog(): void {
+    const f = this.editor.doc.frame(this.editor.activeFrameId);
+    if (!f) return;
+    const input = h("input", { type: "number", min: 10, max: 10000, step: 10, value: f.duration, "aria-label": "Duration in milliseconds" });
+    this.dialog("Frame duration", h("div", { class: "row" }, h("span", {}, "Duration"), input, h("span", { class: "muted" }, "ms")), [
+      { label: "Cancel", run: () => {} },
+      { label: "Set", primary: true, run: () => {
+        const v = Number(input.value);
+        if (!Number.isFinite(v) || v < 10 || v > 10000) throw new Error("Enter a duration from 10 to 10000 ms.");
+        this.editor.doc.setFrameDuration(f.id, v);
+      } },
+    ]);
   }
 
   private openLayerMenu(anchor: HTMLElement): void {
@@ -1314,6 +1419,20 @@ export class Workspace {
     this.closePopover();
     const d = h("dialog", { "aria-label": title });
     const form = h("form", { method: "dialog" });
+    // Host-local modal: the scrim and dialog live inside the editor, so an
+    // embedded editor never covers or freezes the host page. Everything else
+    // in the editor becomes inert while it is open.
+    const scrim = h("div", { class: "scrim" }, d);
+    // Safari does not focus buttons on click, so fall back to the last pressed control.
+    const active = this.root.activeElement as HTMLElement | null;
+    const invoker = active && active !== this.els.canvas ? active : (this.lastPressed ?? active);
+    const madeInert: HTMLElement[] = [];
+    for (const el of this.app.children) {
+      if (el instanceof HTMLElement && !el.inert && el !== scrim && !el.classList.contains("sr-only")) {
+        el.inert = true;
+        madeInert.push(el);
+      }
+    }
     const err = h("div", { class: "error-text", role: "alert" });
     form.append(
       h("h2", {}, title),
@@ -1340,13 +1459,23 @@ export class Workspace {
       ),
     );
     d.append(form);
-    d.addEventListener("keydown", (ev) => ev.stopPropagation());
-    d.addEventListener("close", () => {
-      d.remove();
-      this.els.canvas.focus({ preventScroll: true });
+    d.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        d.close();
+      }
     });
-    this.app.append(d);
-    d.showModal();
+    d.addEventListener("close", () => {
+      scrim.remove();
+      for (const el of madeInert) el.inert = false;
+      // Return focus to whatever opened the dialog (or the canvas).
+      const back = invoker && invoker.isConnected && !invoker.closest("[inert]") ? invoker : this.els.canvas;
+      back.focus({ preventScroll: true });
+    });
+    this.app.append(scrim);
+    d.show();
+    (d.querySelector("[autofocus]") as HTMLElement | null)?.focus();
     return d;
   }
 
@@ -1489,15 +1618,14 @@ export class Workspace {
     const rows: Array<[string, Array<[string, string]>]> = [
       ["Tools", [["Pencil", "B"], ["Eraser", "E"], ["Fill", "G"], ["Eyedropper", "I"], ["Rectangle / ellipse", `U / ${shift}U`], ["Line", "L"], ["Select", "M"], ["Same-colour select", "W"], ["Move", "V"], ["Pan (hold)", "Space"], ["Pick colour (hold)", alt.replace("+", "")]]],
       ["Drawing", [["Brush size", "[ ]"], ["Swap colours", "X"], ["Second colour", "Right-click"], ["Constrain shape", `${shift.replace("+", "")} drag`], ["Undo", `${mod}Z`], ["Redo", `${mod}Y`]]],
-      ["Selection", [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Invert", `${mod}${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Clear", "Delete"]]],
-      ["View", [["Zoom", "+ / − / wheel"], ["Fit", "0"], ["Actual size", "1"], ["Grid", `${mod}'`], ["Focus mode (Esc exits)", "F"], ["Layers", "F7"]]],
-      ["Animation", [["New frame", `${alt}N`], ["Previous / next", ", / ."], ["Play / pause", "Enter"], ["Onion skin", "F3"], ["New layer", `${shift}N`]]],
-      ["File", [["New", `${mod}N`], ["Open", `${mod}O`], ["Save", `${mod}S`], ["Export", `${mod}${shift}E`]]],
+      ["Selection", [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Invert", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Clear", "Delete"]]],
+      ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit", "0"], ["Actual size", "1"], ["Grid", `${mod}'`], ["Focus mode", "F"]]],
+      ["Animation", [["New frame", `${alt}N`], ["Previous / next", ", / ."], ["Play / pause", "Enter"], ["Onion skin", "O"], ["New layer", `${shift}N`]]],
+      ["File", [["New", `${mod}${alt}N`], ["Open", `${mod}O`], ["Save", `${mod}S`], ["Export", `${mod}${shift}E`]]],
     ];
     const sheet = h("div", { class: "sheet" });
     for (const [group, items] of rows) {
-      sheet.append(h("h3", {}, group));
-      for (const [a, b] of items) sheet.append(h("div", {}, h("span", {}, a), h("kbd", {}, b)));
+      sheet.append(h("section", {}, h("h3", {}, group), ...items.map(([a, b]) => h("div", {}, h("span", {}, a), h("kbd", {}, b)))));
     }
     const d = this.dialog("Keyboard shortcuts", sheet, [{ label: "Close", primary: true, run: () => {} }]);
     d.style.maxWidth = "min(640px, calc(100% - 24px))";
