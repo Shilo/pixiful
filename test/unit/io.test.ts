@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import {
+  PixelDocument, deserializeProject, encodeGif, projectToJSON, rgba, Selection, PixelBuffer,
+  flipHorizontal, rotateClockwise, spritesheet, parsePaletteText, toHex, parseHex, medianCut,
+} from "../../src/core/index.js";
+import { decodeGif } from "./gif-decoder.js";
+
+const red = rgba(255, 0, 0);
+const green = rgba(0, 255, 0);
+
+describe("project format", () => {
+  it("round-trips layers, frames, palette and pixels", async () => {
+    const d = new PixelDocument({ width: 5, height: 3 });
+    const top = d.addLayer("Ink");
+    d.updateLayer(top.id, { opacity: 0.5, locked: true });
+    const f1 = d.addFrame();
+    d.setFrameDuration(f1.id, 300);
+    const e = d.beginEdit(top.id, f1.id, "x");
+    e.buffer.set(4, 2, red);
+    e.touch({ x: 4, y: 2, w: 1, h: 1 });
+    e.commit();
+    const back = await deserializeProject(await projectToJSON(d));
+    expect(back.width).toBe(5);
+    expect(back.layers.map((l) => l.name)).toEqual(["Layer 1", "Ink"]);
+    expect(back.layers[1]!.opacity).toBe(0.5);
+    expect(back.layers[1]!.locked).toBe(true);
+    expect(back.frames[1]!.duration).toBe(300);
+    expect(back.cel(back.layers[1]!.id, back.frames[1]!.id).get(4, 2)).toBe(red);
+    expect(back.palette).toEqual(d.palette);
+    expect(back.history.size).toBe(0);
+  });
+  it("rejects foreign or newer files with readable errors", async () => {
+    await expect(deserializeProject("not json")).rejects.toThrow(/not a valid project/);
+    await expect(deserializeProject(JSON.stringify({ format: "x" }))).rejects.toThrow(/not a project/);
+    await expect(deserializeProject(JSON.stringify({ format: "pixel-editor-project", version: 99 }))).rejects.toThrow(/newer version/);
+  });
+});
+
+describe("GIF encoder", () => {
+  it("encodes frames that decode back to the same pixels", () => {
+    const w = 7;
+    const h = 5;
+    const f1 = new Uint32Array(w * h);
+    const f2 = new Uint32Array(w * h);
+    f1[0] = red;
+    f1[34] = green;
+    f2.fill(green);
+    f2[3] = 0;
+    const g = decodeGif(encodeGif(w, h, [{ data: f1, duration: 100 }, { data: f2, duration: 250 }]));
+    expect(g.sig).toBe("GIF89a");
+    expect([g.w, g.h]).toEqual([w, h]);
+    expect(g.frames.length).toBe(2);
+    expect(g.frames[1]!.delay).toBe(25);
+    for (let i = 0; i < w * h; i++) {
+      expect(g.color(0, i)).toBe(f1[i]);
+      expect(g.color(1, i)).toBe(f2[i]);
+    }
+  });
+  it("handles large images with dictionary resets", () => {
+    const w = 300;
+    const h = 200;
+    const d = new Uint32Array(w * h);
+    let s = 12345;
+    for (let i = 0; i < d.length; i++) {
+      s = (s * 1103515245 + 12345) >>> 0;
+      d[i] = rgba((s >>> 8) & 3 ? 200 : 10, (s >>> 12) & 7 ? 50 : 255, (s >>> 16) & 15);
+    }
+    const g = decodeGif(encodeGif(w, h, [{ data: d, duration: 100 }]));
+    for (let i = 0; i < d.length; i++) expect(g.color(0, i)).toBe(d[i]);
+  });
+  it("quantises more than 256 colours", () => {
+    const d = new Uint32Array(1024);
+    for (let i = 0; i < d.length; i++) d[i] = rgba(i & 255, (i >> 2) & 255, 100);
+    const g = decodeGif(encodeGif(32, 32, [{ data: d, duration: 100 }]));
+    expect(g.gct.length).toBeLessThanOrEqual(256);
+    expect(medianCut([1, 2, 3, 4], 2).length).toBe(2);
+  });
+  it("upscales with nearest neighbour", () => {
+    const g = decodeGif(encodeGif(1, 1, [{ data: new Uint32Array([red]), duration: 100 }], { scale: 3 }));
+    expect([g.w, g.h]).toEqual([3, 3]);
+    for (let i = 0; i < 9; i++) expect(g.color(0, i)).toBe(red);
+  });
+});
+
+describe("selection and transforms", () => {
+  it("rect selection, invert and extract", () => {
+    const s = Selection.rect(4, 4, { x: 1, y: 1, w: 2, h: 2 })!;
+    expect(s.contains(1, 1)).toBe(true);
+    expect(s.contains(0, 0)).toBe(false);
+    const inv = s.invert()!;
+    expect(inv.contains(0, 0)).toBe(true);
+    expect(inv.contains(1, 1)).toBe(false);
+    const b = new PixelBuffer(4, 4);
+    b.set(2, 2, red);
+    const ex = s.extract(b);
+    expect([ex.width, ex.height]).toEqual([2, 2]);
+    expect(ex.get(1, 1)).toBe(red);
+    expect(s.edges().length).toBe(8);
+  });
+  it("magic wand selects contiguous colour", () => {
+    const b = new PixelBuffer(3, 1);
+    b.set(2, 0, red);
+    const s = Selection.wand(b, 0, 0)!;
+    expect(s.contains(1, 0)).toBe(true);
+    expect(s.contains(2, 0)).toBe(false);
+  });
+  it("flips and rotates", () => {
+    const b = new PixelBuffer(2, 1, new Uint32Array([red, green]));
+    expect([...flipHorizontal(b).data]).toEqual([green, red]);
+    const r = rotateClockwise(b);
+    expect([r.width, r.height]).toEqual([1, 2]);
+    expect([...r.data]).toEqual([red, green]);
+  });
+});
+
+describe("export and palettes", () => {
+  it("builds a spritesheet in a row", () => {
+    const d = new PixelDocument({ width: 2, height: 2 });
+    d.addFrame();
+    d.addFrame();
+    const { image, layout } = spritesheet(d, { scale: 2 });
+    expect([image.width, image.height]).toEqual([12, 4]);
+    expect(layout.columns).toBe(3);
+  });
+  it("parses hex and GPL palette text", () => {
+    expect(parsePaletteText("ff0000\n00ff00\n").map(toHex)).toEqual(["#ff0000", "#00ff00"]);
+    expect(parsePaletteText("GIMP Palette\nName: x\n#\n255 0 0 red\n").map(toHex)).toEqual(["#ff0000"]);
+    expect(parseHex("#f00")).toBe(red);
+    expect(parseHex("nope")).toBeNull();
+  });
+});

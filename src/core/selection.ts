@@ -1,0 +1,133 @@
+import { PixelBuffer, clipRect, type Rect } from "./buffer.js";
+import { floodFill } from "./raster.js";
+
+/** A selection is a per-pixel mask plus its bounding box. */
+export class Selection {
+  constructor(
+    readonly width: number,
+    readonly height: number,
+    readonly mask: Uint8Array,
+    readonly bounds: Rect,
+  ) {}
+
+  static rect(width: number, height: number, rect: Rect): Selection | null {
+    const r = clipRect(rect, width, height);
+    if (r.w < 1 || r.h < 1) return null;
+    const mask = new Uint8Array(width * height);
+    for (let y = r.y; y < r.y + r.h; y++) mask.fill(1, y * width + r.x, y * width + r.x + r.w);
+    return new Selection(width, height, mask, r);
+  }
+
+  static all(width: number, height: number): Selection {
+    return Selection.rect(width, height, { x: 0, y: 0, w: width, h: height })!;
+  }
+
+  /** Contiguous same-colour region ("magic wand"). */
+  static wand(buf: PixelBuffer, x: number, y: number, global = false): Selection | null {
+    if (!buf.inBounds(x, y)) return null;
+    // Flood a scratch copy with a sentinel colour and read back where it landed.
+    const scratch = buf.clone();
+    const target = scratch.get(x, y);
+    const sentinel = target === 1 ? 2 : 1;
+    const rect = floodFill(scratch, x, y, sentinel, { global });
+    if (!rect) return null;
+    const mask = new Uint8Array(buf.width * buf.height);
+    for (let i = 0; i < mask.length; i++) if (scratch.data[i] === sentinel && buf.data[i] === target) mask[i] = 1;
+    return new Selection(buf.width, buf.height, mask, rect);
+  }
+
+  contains(x: number, y: number): boolean {
+    return x >= 0 && y >= 0 && x < this.width && y < this.height && this.mask[y * this.width + x] === 1;
+  }
+
+  invert(): Selection | null {
+    const mask = new Uint8Array(this.mask.length);
+    for (let i = 0; i < mask.length; i++) mask[i] = this.mask[i] ? 0 : 1;
+    return Selection.fromMask(this.width, this.height, mask);
+  }
+
+  static fromMask(width: number, height: number, mask: Uint8Array): Selection | null {
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (mask[y * width + x]) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) return null;
+    return new Selection(width, height, mask, { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
+  }
+
+  /** Extracts selected pixels of `buf` as a bounds-sized buffer (unselected → transparent). */
+  extract(buf: PixelBuffer): PixelBuffer {
+    const b = this.bounds;
+    const out = new PixelBuffer(b.w, b.h);
+    for (let y = 0; y < b.h; y++) {
+      for (let x = 0; x < b.w; x++) {
+        const i = (b.y + y) * this.width + b.x + x;
+        if (this.mask[i]) out.data[y * b.w + x] = buf.data[i]!;
+      }
+    }
+    return out;
+  }
+
+  /** Outline segments in document pixel coordinates, for "marching ants". */
+  edges(): Array<[number, number, number, number]> {
+    const segs: Array<[number, number, number, number]> = [];
+    const { width: w, height: h, mask, bounds: b } = this;
+    const at = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x] === 1;
+    for (let y = b.y; y <= b.y + b.h; y++) {
+      for (let x = b.x; x <= b.x + b.w; x++) {
+        const inside = at(x, y);
+        if (inside !== at(x, y - 1)) segs.push([x, y, x + 1, y]);
+        if (inside !== at(x - 1, y)) segs.push([x, y, x, y + 1]);
+      }
+    }
+    return segs;
+  }
+}
+
+export function flipHorizontal(src: PixelBuffer): PixelBuffer {
+  const out = new PixelBuffer(src.width, src.height);
+  for (let y = 0; y < src.height; y++) {
+    for (let x = 0; x < src.width; x++) out.data[y * src.width + (src.width - 1 - x)] = src.data[y * src.width + x]!;
+  }
+  return out;
+}
+
+export function flipVertical(src: PixelBuffer): PixelBuffer {
+  const out = new PixelBuffer(src.width, src.height);
+  for (let y = 0; y < src.height; y++) {
+    out.data.set(src.data.subarray(y * src.width, (y + 1) * src.width), (src.height - 1 - y) * src.width);
+  }
+  return out;
+}
+
+/** Rotates 90° clockwise. */
+export function rotateClockwise(src: PixelBuffer): PixelBuffer {
+  const out = new PixelBuffer(src.height, src.width);
+  for (let y = 0; y < src.height; y++) {
+    for (let x = 0; x < src.width; x++) out.data[x * src.height + (src.height - 1 - y)] = src.data[y * src.width + x]!;
+  }
+  return out;
+}
+
+/** Nearest-neighbour scale. */
+export function scaleNearest(src: PixelBuffer, w: number, h: number): PixelBuffer {
+  const out = new PixelBuffer(w, h);
+  for (let y = 0; y < h; y++) {
+    const sy = Math.min(src.height - 1, Math.floor((y * src.height) / h));
+    for (let x = 0; x < w; x++) {
+      const sx = Math.min(src.width - 1, Math.floor((x * src.width) / w));
+      out.data[y * w + x] = src.data[sy * src.width + sx]!;
+    }
+  }
+  return out;
+}

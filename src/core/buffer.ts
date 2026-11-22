@@ -1,0 +1,117 @@
+import type { Color } from "./color.js";
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A width×height grid of packed RGBA colours. */
+export class PixelBuffer {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint32Array;
+
+  constructor(width: number, height: number, data?: Uint32Array) {
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
+      throw new RangeError(`Invalid buffer size ${width}×${height}`);
+    }
+    this.width = width;
+    this.height = height;
+    if (data && data.length !== width * height) throw new RangeError("Buffer data length mismatch");
+    this.data = data ?? new Uint32Array(width * height);
+  }
+
+  static fromRGBA(width: number, height: number, bytes: Uint8Array | Uint8ClampedArray): PixelBuffer {
+    const copy = new Uint8Array(width * height * 4);
+    copy.set(bytes.subarray(0, copy.length));
+    return new PixelBuffer(width, height, new Uint32Array(copy.buffer));
+  }
+
+  inBounds(x: number, y: number): boolean {
+    return x >= 0 && y >= 0 && x < this.width && y < this.height;
+  }
+
+  get(x: number, y: number): Color {
+    return this.inBounds(x, y) ? this.data[y * this.width + x]! : 0;
+  }
+
+  set(x: number, y: number, c: Color): void {
+    if (this.inBounds(x, y)) this.data[y * this.width + x] = c;
+  }
+
+  clone(): PixelBuffer {
+    return new PixelBuffer(this.width, this.height, this.data.slice());
+  }
+
+  /** RGBA byte view sharing memory with `data`. */
+  bytes(): Uint8ClampedArray {
+    return new Uint8ClampedArray(this.data.buffer, this.data.byteOffset, this.data.byteLength);
+  }
+
+  isEmpty(): boolean {
+    for (let i = 0; i < this.data.length; i++) if (this.data[i] !== 0) return false;
+    return true;
+  }
+
+  /** Copies `rect` (clipped to bounds) into a new buffer. */
+  read(rect: Rect): Uint32Array {
+    const r = clipRect(rect, this.width, this.height);
+    const out = new Uint32Array(r.w * r.h);
+    for (let row = 0; row < r.h; row++) {
+      const start = (r.y + row) * this.width + r.x;
+      out.set(this.data.subarray(start, start + r.w), row * r.w);
+    }
+    return out;
+  }
+
+  /** Writes a w×h block at x,y. Caller guarantees the rect is inside bounds. */
+  write(rect: Rect, pixels: Uint32Array): void {
+    for (let row = 0; row < rect.h; row++) {
+      this.data.set(pixels.subarray(row * rect.w, row * rect.w + rect.w), (rect.y + row) * this.width + rect.x);
+    }
+  }
+
+  /** Smallest rect containing every non-transparent pixel, or null. */
+  contentBounds(): Rect | null {
+    let minX = this.width;
+    let minY = this.height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < this.height; y++) {
+      const row = y * this.width;
+      for (let x = 0; x < this.width; x++) {
+        if (this.data[row + x] !== 0) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    return maxX < 0 ? null : { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+  }
+}
+
+export function clipRect(r: Rect, width: number, height: number): Rect {
+  const x0 = Math.max(0, Math.floor(r.x));
+  const y0 = Math.max(0, Math.floor(r.y));
+  const x1 = Math.min(width, Math.floor(r.x + r.w));
+  const y1 = Math.min(height, Math.floor(r.y + r.h));
+  return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+}
+
+export function unionRect(a: Rect | null, b: Rect): Rect {
+  if (!a) return { ...b };
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
+/** Rect spanning two inclusive corner points. */
+export function rectFromPoints(x0: number, y0: number, x1: number, y1: number): Rect {
+  const x = Math.min(x0, x1);
+  const y = Math.min(y0, y1);
+  return { x, y, w: Math.abs(x1 - x0) + 1, h: Math.abs(y1 - y0) + 1 };
+}
