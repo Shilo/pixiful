@@ -116,6 +116,10 @@ pixel-editor {
 
 `theme="light"`, `"dark"` (default) or `"auto"`. All tokens: [design-system.md](../design/design-system.md).
 
+## Images from other origins
+
+A URL passed as `image` or to `open()` is fetched by the browser, so the image server must send CORS headers (`Access-Control-Allow-Origin`). Without them the load fails with an `ImageLoadError` that says so, `ready` rejects, and an `error` event fires. If you cannot change the server, fetch the image on your own backend and pass it as a `Blob` or `File`.
+
 ## Server-side rendering
 
 Importing `@pixeldoll/editor` is safe on the server (no DOM access at import time). Call `definePixelEditor()` / `createPixelEditor()` on the client only.

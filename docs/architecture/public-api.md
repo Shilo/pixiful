@@ -62,13 +62,17 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 | `open(source)` | Open an image: `Blob`/`File`, URL string, `URL`, `ImageData`, `ImageBitmap`, `<img>`, `<canvas>`. Replaces the document. |
 | `loadProject(project)` | Open a project (`Blob`, JSON string or parsed object). |
 | `newDocument(w, h)` | Blank document. |
-| `exportImage({ format, scale, frame, columns })` | `png` (default, current frame), `gif` (all frames), `spritesheet`. Integer `scale` 1–64, nearest neighbour. |
+| `exportImage({ format, scale, frame, columns })` | `png` (default, current frame), `gif` (all frames), `spritesheet`. Integer `scale` 1–64, nearest neighbour. Pass `signal` (an `AbortSignal`) to cancel a GIF encode. |
 | `getProject()` | Editable project as a JSON `Blob`. |
 | `save()` | Runs the save flow; resolves `true` on success. |
 | `markSaved()` | Clears the unsaved flag (e.g. after you persisted `getProject()` yourself). |
 | `dirty` | `true` when there are unsaved changes. |
 | `info` | `{ width, height, layers, frames, dirty, title }` or `null` before ready. |
 | `undo()`, `redo()`, `focus()` | |
+| `getState()` | `{ tool, primary, secondary, brushSize, mirrorX, mirrorY }`, or `null` before ready. |
+| `setTool(tool)` | Select a tool by id (`pencil`, `eraser`, `fill`, `picker`, `line`, `rect`, `ellipse`, `select`, `wand`, `move`, `hand`). |
+| `setColor(hex, which?)` | Set the `primary` (default) or `secondary` colour. |
+| `setBrushSize(size)` | Brush size in pixels (1–64). |
 
 ### Events
 
@@ -79,7 +83,7 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 | `dirtychange` | `{ dirty: boolean }` | Unsaved flag flipped. |
 | `documentchange` | — | The document was replaced (new, open, project load). |
 | `close` | — | Close button pressed (`closable`). |
-| `error` | the error | The editor chunk failed to load. |
+| `error` | the error | The editor chunk failed to load, or the initial `image`/`project` could not be opened (`ready` rejects with the same error). |
 
 ## 4. Options — `PixelEditorOptions`
 
@@ -94,6 +98,9 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 | `chrome` | `"full" \| "minimal" \| "none"` | `"full"` |
 | `saveLabel` | `string` | `"Save"` |
 | `onSave` | `(r: SaveResult) => void \| Promise<void>` | — (button hidden without it) |
+| `onSaveStart` | `() => void` | — called synchronously when a user-initiated save starts, inside the click's user activation (e.g. to open `showSaveFilePicker`) |
+| `saveButton` | `boolean` | `true` — show the Save button when `onSave` is set; ⌘/Ctrl+S and the Document menu still save |
+| `projectDownload` | `boolean` | `true` — show "Download project file" in the Document menu |
 | `onClose` | `() => void` | — (button hidden without it) |
 | `onChange` | `() => void` | — called after every edit/undo/redo; debounce before heavy work |
 | `onDirtyChange` | `(dirty: boolean) => void` | — |
@@ -119,7 +126,7 @@ Every visual token is a CSS custom property on the host, prefixed `--pe-`, so ho
 pixel-editor { --pe-accent: #ff375f; --pe-accent-fill: #c9184a; --pe-font: "Inter", sans-serif; }
 ```
 
-The full token list is in [../design/design-system.md](../design/design-system.md).
+The full token list is in [DESIGN.md](../../DESIGN.md). Theme changes (the `theme` attribute, or token changes followed by a theme change) apply at runtime without reloading.
 
 ## 7. Stability
 
