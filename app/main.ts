@@ -32,8 +32,10 @@ async function start(): Promise<void> {
   let queued = false;
   let recoveryOk = true;
   /** Counts edits; recovery records and saves are tagged with it. */
-  let editSeq = 0;
-  let saveSeq = 0;
+  let editSeq = saved?.seq ?? 0; // continue the recovered record's sequence
+  /** Everything one save needs, captured when it starts (the document may be replaced meanwhile). */
+  type SaveContext = { session: typeof session; seq: number };
+  let saveCtx: SaveContext | null = null;
   const writeRecovery = async () => {
     if (writing) {
       queued = true;
@@ -76,14 +78,14 @@ async function start(): Promise<void> {
   };
 
   // ---------------------------------------------------------------- save
-  const saveToDisk = async (result: SaveResult): Promise<void> => {
+  const saveToDisk = async (result: SaveResult, s: typeof session): Promise<void> => {
     const name = fileName(result.title);
     if (picker) {
       // The picker was requested synchronously in onSaveStart, inside the click.
-      const handle = session.handle ?? (await session.pendingHandle);
-      session.pendingHandle = null;
+      const handle = s.handle ?? (await s.pendingHandle);
+      s.pendingHandle = null;
       if (!handle) throw new Error("Save cancelled");
-      session.handle = handle;
+      s.handle = handle;
       const w = await handle.createWritable();
       await w.write(result.project);
       await w.close();
@@ -102,7 +104,8 @@ async function start(): Promise<void> {
     saveButton: false, // recovery protects work; ⌘S / the Document menu save; Export is the primary action
     projectDownload: false, // Save already writes the project file
     onSaveStart: () => {
-      saveSeq = editSeq; // the snapshot about to be saved includes at least these edits
+      // The snapshot about to be saved includes at least these edits, of this session.
+      saveCtx = { session, seq: editSeq };
       if (picker && !session.handle && !session.pendingHandle) {
         session.pendingHandle = picker({
           suggestedName: fileName(el.info?.title ?? "Untitled"),
@@ -111,28 +114,34 @@ async function start(): Promise<void> {
       }
     },
     onSave: async (result) => {
-      const id = session.id;
-      const seq = saveSeq;
-      await saveToDisk(result);
-      if (id === session.id) await clearAutosave(id, seq).catch(() => {});
+      const ctx = saveCtx ?? { session, seq: editSeq };
+      saveCtx = null;
+      await saveToDisk(result, ctx.session);
+      await clearAutosave(ctx.session.id, ctx.seq).catch(() => {});
       // Edits made during the save keep their recovery record fresh.
-      if (editSeq > seq) schedule();
+      if (ctx.session === session && editSeq > ctx.seq) schedule();
     },
     onChange: () => {
       editSeq++;
       schedule();
     },
   };
-  // A new or opened document is a new session: never save B over A's file.
-  el.addEventListener("documentchange", () => {
-    session = { id: newId(), handle: null, pendingHandle: null };
-    schedule();
-  });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") void writeRecovery();
   });
-  document.body.prepend(el);
+  // The app owns the page landmark; embedders own theirs.
+  const main = document.createElement("main");
+  main.style.display = "contents";
+  main.append(el);
+  document.body.prepend(main);
   await el.ready.catch(() => {});
+  // A new or opened document is a new session: never save B over A's file.
+  // (Subscribed after the initial load, so restoring recovery keeps its identity.)
+  el.addEventListener("documentchange", () => {
+    session = { id: newId(), handle: null, pendingHandle: null };
+    editSeq = 0;
+    schedule();
+  });
   document.body.classList.add("ready");
   el.focus();
   window.addEventListener("beforeunload", (e) => {

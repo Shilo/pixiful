@@ -50,14 +50,17 @@ export class Viewport {
     this.onionCanvas = null;
     this.invalidate(null);
   }
-  private dpr = 1;
+  /** Device pixel ratio the canvas is drawn at. */
+  dpr = 1;
   private frameReq = 0;
   private dirtyAll = true;
   private dirtyRect: Rect | null = null;
   private antsOffset = 0;
   private antsTimer = 0;
   private ro: ResizeObserver;
-  private pointers = new Map<number, { x: number; y: number }>();
+  private pointers = new Map<number, { x: number; y: number; type: string }>();
+  /** True while a pen's eraser end (or eraser button) drives a temporary Eraser. */
+  private penEraser = false;
   private panning: { x: number; y: number; px: number; py: number } | null = null;
   private pinch: { dist: number; zoom: number; cx: number; cy: number } | null = null;
   private drawingPointer: number | null = null;
@@ -193,8 +196,9 @@ export class Viewport {
 
   /** Largest crisp zoom at which the whole document fits, centred. */
   /** Area (device px) available for the artwork, clear of rulers and floating chrome. */
-  private area(): { x: number; y: number; w: number; h: number } {
-    const i = this.getInsets();
+  private area(ignoreBottom = false): { x: number; y: number; w: number; h: number } {
+    const i = { ...this.getInsets() };
+    if (ignoreBottom) i.bottom = Math.min(i.bottom, 8);
     this.lastInsets = i;
     const d = this.dpr;
     const x = Math.max(this.insetX, i.left * d);
@@ -202,9 +206,9 @@ export class Viewport {
     return { x, y, w: Math.max(1, this.canvas.width - x - i.right * d), h: Math.max(1, this.canvas.height - y - i.bottom * d) };
   }
 
-  fit(): void {
+  fit(ignoreBottom = false): void {
     const { width, height } = this.editor.doc;
-    const a = this.area();
+    const a = this.area(ignoreBottom);
     // 16 px breathing room, shrinking to 4 px when the space is tight.
     const margin = Math.min(32, Math.max(8, Math.min(a.w, a.h) * 0.06)) * this.dpr;
     const availW = a.w - margin;
@@ -216,6 +220,7 @@ export class Viewport {
     if (width * z > availW || height * z > availH) z = Math.max(0.01, Math.min(availW / width, availH / height));
     // Cap the initial magnification so tiny sprites are not absurdly large.
     z = Math.min(z, nearestLevel(40 * this.dpr));
+    this.fitOverBottom = ignoreBottom;
     this.zoom = z;
     this.center();
     this.fitted = true;
@@ -228,9 +233,12 @@ export class Viewport {
     else this.request();
   }
 
+  /** Set when the last fit had to overlap the bottom controls (tiny hosts); centring uses the same area. */
+  private fitOverBottom = false;
+
   center(): void {
     const { width, height } = this.editor.doc;
-    const a = this.area();
+    const a = this.area(this.fitOverBottom);
     this.panX = Math.round(a.x + (a.w - width * this.zoom) / 2);
     this.panY = Math.round(a.y + (a.h - height * this.zoom) / 2);
     this.request();
@@ -713,16 +721,18 @@ export class Viewport {
         this.pinch = null;
         this.pendingTap = null;
       }
-      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
       c.setPointerCapture(e.pointerId);
-      if (this.pointers.size === 2 && e.pointerType === "touch") {
-        // Second finger: abandon any stroke and start pinch-zoom.
+      const touches = [...this.pointers.values()].filter((q) => q.type === "touch");
+      if (e.pointerType === "touch" && touches.length === 2 && this.pointers.size === 2) {
+        // Second finger: abandon any stroke and start pinch-zoom (only ever from two touches).
         this.pendingTap = null;
         if (this.drawingPointer !== null) {
           this.editor.cancelStroke();
           this.drawingPointer = null;
         }
-        const [a, b] = [...this.pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+        const a = touches[0]!;
+        const b = touches[1]!;
         const r = c.getBoundingClientRect();
         this.pinch = {
           dist: Math.hypot(a.x - b.x, a.y - b.y),
@@ -739,7 +749,13 @@ export class Viewport {
         this.stage.dataset.cursor = "grabbing";
         return;
       }
-      if (e.button !== 0 && e.button !== 2) return;
+      // A pen's eraser end (button 5 / buttons bit 32) erases for this stroke only.
+      const eraserEnd = e.pointerType === "pen" && (e.button === 5 || (e.buttons & 32) !== 0);
+      if (e.button !== 0 && e.button !== 2 && !eraserEnd) return;
+      if (eraserEnd && this.editor.tool !== "eraser") {
+        this.editor.holdTool("eraser");
+        this.penEraser = this.editor.isHolding;
+      }
       if (e.pointerType === "touch" && (this.editor.tool === "fill" || this.editor.tool === "picker")) {
         this.pendingTap = { id: e.pointerId, input: this.input(e) };
         return;
@@ -755,9 +771,11 @@ export class Viewport {
     });
 
     on("pointermove", (e) => {
-      if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const tracked = this.pointers.get(e.pointerId);
+      if (tracked) this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: tracked.type });
       if (this.pinch && this.pointers.size >= 2) {
-        const [a, b] = [...this.pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+        const [a, b] = [...this.pointers.values()].filter((q) => q.type === "touch");
+        if (!a || !b) return;
         const r = c.getBoundingClientRect();
         const cx = ((a.x + b.x) / 2 - r.left) * this.dpr;
         const cy = ((a.y + b.y) / 2 - r.top) * this.dpr;
@@ -811,6 +829,10 @@ export class Viewport {
         this.drawingType = "";
         if (cancel) this.editor.cancelStroke();
         else this.editor.pointerUp(this.input(e));
+        if (this.penEraser) {
+          this.penEraser = false;
+          this.editor.releaseTool();
+        }
       }
     };
     on("pointerup", (e) => end(e, false));

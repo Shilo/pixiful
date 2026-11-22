@@ -78,4 +78,14 @@ describe("iteration 4 regressions", () => {
     const back = await deserializeProject(await projectToJSON(ed.doc));
     expect(back.layers[0]!.alphaLocked).toBe(true);
   });
+
+  it("a committed snapshot leaves out an edit still in progress", () => {
+    const { ed } = setup(8, 8);
+    ed.updateSettings({ pixelPerfect: false });
+    ed.pointerDown(P(2, 2)); // stroke still open
+    expect(ed.doc.snapshot().cel(ed.activeLayerId, ed.activeFrameId).get(2, 2)).toBe(red);
+    expect(ed.doc.snapshot({ committed: true }).cel(ed.activeLayerId, ed.activeFrameId).get(2, 2)).toBe(0);
+    ed.pointerUp();
+    expect(ed.doc.snapshot({ committed: true }).cel(ed.activeLayerId, ed.activeFrameId).get(2, 2)).toBe(red);
+  });
 });

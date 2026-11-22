@@ -122,12 +122,22 @@ export class PixelDocument {
   }
 
   /** An independent copy (layers, frames, palette, pixels) without history, for exporting. */
-  snapshot(): PixelDocument {
+  /**
+   * A frozen copy of the document. With `committed`, pixels of edits still in
+   * progress (an open stroke, a floating paste preview) are left out, so the
+   * copy matches the undo history exactly.
+   */
+  snapshot(opts: { committed?: boolean } = {}): PixelDocument {
     const copy = new PixelDocument({ width: this.width, height: this.height, palette: this.palette, history: { maxBytes: 0 } });
     copy._restore(this.layers.map((l) => ({ ...l })), this.frames.map((f) => ({ ...f })));
     for (const [k, b] of this.cels) {
       const [l, f] = k.split("/") as [string, string];
       if (this.layer(l) && this.frame(f)) copy._setCel(l, f, b.clone());
+    }
+    if (opts.committed) {
+      for (const e of this.openEdits) {
+        if (copy.layer(e.layerId) && copy.frame(e.frameId)) copy.cel(e.layerId, e.frameId).data.set(e.original);
+      }
     }
     return copy;
   }

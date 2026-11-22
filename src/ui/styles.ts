@@ -138,6 +138,7 @@ export const STYLES = /* css */ `
     --pe-success: #248a3d;
     --pe-check-a: #ffffff;
     --pe-check-b: #e9e9ee;
+    --pe-grid: rgba(0, 0, 0, 0.07);
     --pe-mark: rgba(0, 0, 0, 0.32);
     --pe-artboard-shadow-color: rgba(30, 30, 70, 0.16);
     --pe-swatch-ring: inset 0 0 0 1px rgba(60, 60, 67, 0.6);
@@ -151,6 +152,7 @@ export const STYLES = /* css */ `
   .colors .target { width: 44px !important; height: 44px !important; }
   .colors .section-title button { height: 44px !important; min-width: 44px !important; }
   .hue, .alpha { height: 28px !important; border-radius: 14px !important; }
+  .picker { padding-inline: 12px; }
   .hue::before, .alpha::before { content: ""; position: absolute; inset: -8px 0; }
   .knob { width: 24px !important; height: 24px !important; margin: -12px 0 0 -12px !important; }
   input[type="range"] { height: 44px; }
@@ -277,7 +279,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .bar.ctx .hint { color: var(--pe-label-2); white-space: nowrap; padding-right: 8px; }
 .doc-btn { font-weight: 600; gap: 4px; padding: 0 6px 0 12px; max-width: 26ch; border-radius: 999px; }
 .doc-btn .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.doc-btn .dot[hidden] { display: block; visibility: hidden; }
+.doc-btn .dot[hidden] { display: block !important; visibility: hidden; }
 .doc-btn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pe-label-3); flex: none; margin-left: 4px; }
 .doc-btn svg { width: 16px; height: 16px; color: var(--pe-label-2); }
 .doc-btn .doc-glyph { display: none; }
@@ -318,7 +320,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .panel {
   right: var(--pe-edge-r); top: calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px);
   width: 272px; max-height: calc(100% - (var(--pe-gap) * 4 + var(--pe-ctl) * 2 + 20px));
-  display: flex; flex-direction: column;
+  display: flex; flex-direction: column; overflow: hidden;
   border-radius: var(--pe-r-panel);
   background: var(--pe-surface-solid);
   -webkit-backdrop-filter: none; backdrop-filter: none;
@@ -353,8 +355,9 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 
 @media (pointer: coarse) { .layer button.icon { width: 44px; height: 44px; } }
 .layer.hidden-layer .thumb, .layer.hidden-layer .name { opacity: 0.5; }
-@container pe (max-height: 420px) { .layer-props { display: none; } }
 .layer-props { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 0.5px solid var(--pe-separator); }
+/* Short hosts: opacity stays in reach through the layer row; the list keeps its room. (After the base rule: same specificity.) */
+@container pe (max-height: 420px) { .layer-props { display: none; } }
 .layer-props input[type="range"] { flex: 1; width: auto; }
 .layer-props output { width: 4ch; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 
@@ -411,6 +414,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .menu { display: flex; flex-direction: column; min-width: 220px; }
 .menu button { justify-content: flex-start; width: 100%; height: 30px; padding: 0 10px; gap: 10px; border-radius: 7px; }
 .menu button svg { width: 18px; height: 18px; color: var(--pe-label-2); }
+.menu button:disabled svg { color: var(--pe-label-3); }
 .menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--pe-accent-fill); color: var(--pe-on-accent); outline: none; }
 .menu button:hover:not(:disabled) svg, .menu button:hover:not(:disabled) .kbd, .menu button:focus-visible svg, .menu button:focus-visible .kbd { color: inherit; }
 .menu .kbd { margin-left: auto; padding-left: 20px; color: var(--pe-label-2); font-size: 12px; }
@@ -489,18 +493,20 @@ dialog .presets button { background: var(--pe-fill-2); height: 32px; padding: 0 
 .colors .section-title button { height: 24px; min-width: 24px; padding: 0 6px; color: var(--pe-label-2); border-radius: 999px; }
 
 /* shortcuts sheet */
-.sheet { columns: 2 230px; column-gap: 28px; padding: 0 20px 8px; }
-.sheet section { break-inside: avoid; }
+.sheet { columns: 2 230px; column-gap: 28px; padding: 0 0 8px; }
+.sheet section { break-inside: avoid; padding-bottom: 14px; }
 .scrim > dialog.wide { inline-size: min(100%, 640px); max-width: min(640px, calc(100% - 24px)); }
 dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface-solid); border-top: 0.5px solid var(--pe-separator); }
 .sheet div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; break-inside: avoid; border-bottom: 0.5px solid var(--pe-separator); }
 .sheet kbd { font: inherit; color: var(--pe-label-2); }
-.sheet h3 { font-size: 12px; font-weight: 600; margin: 14px 0 4px; color: var(--pe-label-2); }
+.sheet h3 { font-size: 12px; font-weight: 600; margin: 0 0 4px; color: var(--pe-label-2); }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------------------------------------------------------------- forced colours */
 @media (forced-colors: active) {
+  button.primary { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  input, select { border: 1px solid ButtonText; }
   /* Colour controls must show real colours; states use system colours. */
   .swatch, .well .a, .well .b, .colors .target, .sv, .hue, .alpha, .preview-chip, .thumb, .frame canvas, .stage canvas { forced-color-adjust: none; }
   .rail button[aria-pressed="true"], .seg button[aria-checked="true"], .layer.selected, .frame.frame-current,
@@ -519,6 +525,8 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .app.tighter .bar.lead .opt2, .app.tighter .bar.lead .sep { display: none; }
 .app.tighter .bar.trail .primary { padding: 0 12px; }
 .tightest-only { display: none; }
+/* Smallest touch embeds: Layers steps back into the Document menu (Show layers). */
+.app.tiniest .bar.trail .layers-btn { display: none; }
 .app.tightest .bar.trail .export-btn .label-text { display: none; }
 .app.tightest .bar.trail .export-btn .tightest-only { display: inline-flex; }
 .app.tightest .bar.trail .export-btn { padding: 0; width: var(--pe-ctl); }
@@ -527,6 +535,16 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 /* Compact: the Options button sits where the options bar would, just above the dock. */
 @container pe (max-width: 640px) { .options-more { top: auto; bottom: calc(var(--pe-edge-b) + var(--pe-gap) + var(--pe-rail-h, calc(var(--pe-tool) + 8px))); } }
 .app.ctx-collapsed .bar.ctx { display: none; }
+.app.sheet-covers .bar.ctx, .app.sheet-covers .options-more { display: none !important; }
+/* Narrowest hosts: the dock shows the current tool (pressing it opens all tools); Options shares its row. */
+.app.tools-collapsed .rail > button[data-tool]:not([aria-pressed="true"]), .app.tools-collapsed .rail .rule { display: none; }
+.app.tools-collapsed .rail { left: var(--pe-edge-l) !important; right: auto !important; margin: 0 !important; transform: none !important; flex-wrap: nowrap !important; width: auto !important; }
+.app.tools-collapsed .options-more { bottom: var(--pe-edge-b) !important; }
+.tools-pop { display: grid; grid-template-columns: repeat(4, var(--pe-tool)); gap: 4px; padding: 6px; }
+.tools-pop button { width: var(--pe-tool); height: var(--pe-tool); border-radius: 50%; }
+.tools-pop button[aria-pressed="true"] { background: var(--pe-accent-fill); color: var(--pe-on-accent); }
+.options-more { height: calc(var(--pe-ctl) + 12px); padding: 0 18px 0 14px; }
+.options-more[aria-expanded="true"] { background: var(--pe-fill); }
 .options-pop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; max-width: 300px; }
 .options-pop .tool-name { font-weight: 600; width: 100%; padding: 2px 4px 4px; }
 .options-pop .sep { display: none; }
@@ -569,6 +587,9 @@ button.toggle svg { width: 18px; height: 18px; }
   .pop:has(.colors) { left: 12px !important; right: 12px !important; top: auto !important; bottom: var(--pe-edge-b) !important; width: auto !important; border-radius: 20px; max-height: 70%; overflow: auto; }
   .pop:has(.colors) .colors { width: 100%; }
   .pop:has(.colors) .sheet-done { display: inline-flex; }
+  .pop:has(.colors) .targets { flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .pop:has(.colors) .targets .which, .pop:has(.colors) .targets .pin { display: none; }
+  .pop:has(.colors) .colors, .pop:has(.colors) .colors-body { grid-template-columns: minmax(0, 1fr); min-width: 0; }
   .zoombar { top: calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px); bottom: auto; }
   .zoombar .coords { display: none; }
   .panel { left: var(--pe-gap); right: var(--pe-gap); width: auto; z-index: 4; max-height: calc(100% - (var(--pe-gap) * 5 + var(--pe-ctl) * 2 + var(--pe-tool) + 30px)); }
@@ -587,13 +608,14 @@ button.toggle svg { width: 18px; height: 18px; }
 }
 /* Short hosts: the zoom capsule steps back (pinch, wheel and Document > Fit remain). */
 @container pe (max-height: 360px) { .zoombar { display: none; } }
+@media (pointer: coarse) { @container pe (max-height: 500px) { .zoombar { display: none; } } }
 /* Phones: pinch zooms and Fit lives in the Document menu, so the zoom capsule steps back. */
 @media (pointer: coarse) { @container pe (max-width: 640px) { .zoombar { display: none; } } }
 @container pe (max-width: 360px) {
   .rail { flex-wrap: wrap; justify-content: center; overflow: visible; padding: 2px; left: var(--pe-safe-l); right: var(--pe-safe-r); transform: none; margin-inline: auto; width: fit-content; max-width: calc(100% - 4px - var(--pe-safe-l) - var(--pe-safe-r)); border-radius: 24px; }
 }
 @container pe (max-width: 440px) {
-  .doc-btn .name, .doc-btn .dot, .doc-btn .dot[hidden] { display: none; }
+  .doc-btn .name, .doc-btn .dot, .doc-btn .dot[hidden] { display: none !important; }
   .doc-btn .doc-glyph { display: inline-flex; }
   .doc-btn { padding: 0 6px 0 10px; }
   .bar.lead .sep { display: none; }

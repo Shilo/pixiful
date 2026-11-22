@@ -50,6 +50,9 @@ export const PROFILES: Profile[] = [
   { name: "embed-1000x260", width: 1000, height: 260, dpr: 1, touch: false },
   { name: "embed-tall-300x800", width: 300, height: 800, dpr: 2, touch: true },
   { name: "embed-320x320", width: 320, height: 320, dpr: 2, touch: true },
+  { name: "embed-280x280", width: 280, height: 280, dpr: 3, touch: true },
+  { name: "phone-landscape-480x320", width: 480, height: 320, dpr: 2, touch: true },
+  { name: "phone-landscape-844x390", width: 844, height: 390, dpr: 3, touch: true },
 ];
 
 async function load(page: Page, p: Profile) {
@@ -89,14 +92,17 @@ async function settle(page: Page, before?: string) {
     const v = await page.evaluate(() => {
       const c = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
       const view = c.getAttribute("data-view") ?? "";
-      const dpr = Number(view.split(",")[3]) || devicePixelRatio;
-      const current = Math.abs(c.width - Math.round(c.clientWidth * dpr)) <= 1 && Math.abs(c.height - Math.round(c.clientHeight * dpr)) <= 1;
+      const [, , , dpr, pw, ph] = view.split(",").map(Number);
+      // Current only when the backing store matches the CSS box and the published view was drawn at that size.
+      const d = dpr || devicePixelRatio;
+      const current = Math.abs(c.width - Math.round(c.clientWidth * d)) <= 1 && Math.abs(c.height - Math.round(c.clientHeight * d)) <= 1 && pw === c.width && ph === c.height;
       return current ? view : "";
     });
     const fresh = v && (!before || v !== before);
     stable = fresh && v === last ? stable + 1 : 0;
     last = v;
   }
+  if (stable < 3) throw new Error(`geometry never settled (last view "${last}")`);
 }
 
 type Box = { x: number; y: number; w: number; h: number; name: string };
@@ -187,15 +193,30 @@ for (const p of PROFILES) {
       await page.keyboard.press("Shift+n");
       await page.keyboard.press("Alt+n");
       const root = page.locator("pixel-editor");
-      if (await root.locator(".panel").isHidden()) await root.getByRole("button", { name: "Layers", exact: true }).click();
+      if (await root.locator(".panel").isHidden()) {
+        const btn = root.getByRole("button", { name: "Layers", exact: true });
+        if (await btn.isVisible()) await btn.click();
+        else {
+          // The smallest hosts move Layers into the Document menu.
+          await root.locator(".doc-btn").click();
+          await root.getByRole("menuitem", { name: "Show layers" }).click();
+        }
+      }
       await settle(page);
       const problems = check(p, await measure(page), 32);
+      // The Layers sheet never paints its own content outside its box.
+      const spill = await page.evaluate(() => {
+        const panel = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".panel") as HTMLElement;
+        return panel.hidden ? 0 : panel.scrollHeight - panel.clientHeight;
+      });
+      if (spill > 1) problems.push(`Layers panel content overflows its box by ${spill}px`);
       await page.screenshot({ path: `docs/testing/devices/${p.name}-panels.png` });
       expect(problems, problems.join("\n")).toEqual([]);
     });
 
     test(`rotation keeps a usable layout from ${p.width}×${p.height}`, async ({ page }) => {
       test.skip(!p.touch, "orientation applies to handheld devices");
+      test.skip(p.width === p.height, "a square host does not change on rotation");
       await load(page, p);
       const before = await currentView(page);
       await page.setViewportSize({ width: p.height, height: p.width });
@@ -207,8 +228,9 @@ for (const p of PROFILES) {
     test(`drawing works at ${p.width}×${p.height}`, async ({ page }) => {
       await load(page, p);
       const m = await measure(page);
-      const cx = m.art.x + m.art.w * 0.1;
-      const cy = m.art.y + m.art.h * 0.06;
+      // The centre of document pixel (3, 1): robust to engines that truncate tap coordinates.
+      const cx = m.art.x + (m.art.w * 3.5) / 32;
+      const cy = m.art.y + (m.art.h * 1.5) / 32;
       const box = (await page.locator("pixel-editor").boundingBox())!;
       if (p.touch) await page.touchscreen.tap(box.x + cx, box.y + cy);
       else await page.mouse.click(box.x + cx, box.y + cy);

@@ -75,6 +75,10 @@ export type ToolAlias = "line" | "rect" | "ellipse" | "wand";
 /** Snapshot returned by `getState()`. */
 export interface EditorState {
   tool: ToolId;
+  /** Variant of the shape tool. */
+  shapeKind: "line" | "rect" | "ellipse";
+  /** Variant of the select tool. */
+  selectMode: "rect" | "wand";
   primary: string;
   secondary: string;
   brushSize: number;

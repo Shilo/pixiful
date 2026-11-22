@@ -33,6 +33,8 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
   private preserved: { doc: PixelDocument; title: string } | null = null;
   private _ready!: Promise<void>;
   private readySettled = false;
+  /** True once the initial load has settled for the current connection (setters are allowed). */
+  private initialized = false;
   private resolveReady!: () => void;
   private rejectReady!: (e: unknown) => void;
 
@@ -104,6 +106,8 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
         }
       }
       if (gen !== this.generation) return null;
+      // The editor is usable from here on, with the requested content or a blank document.
+      this.initialized = true;
       if (loadError) {
         // The editor is usable (blank document), but the requested content is not open:
         // `ready` rejects with the typed error and an `error` event carries it.
@@ -127,6 +131,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     queueMicrotask(() => {
       if (this.isConnected) return;
       this.generation++;
+      this.initialized = false;
       // A mount or initial load that never finished settles its readiness instead of hanging.
       const finished = this.readySettled;
       if (!finished) this.rejectReady(new DOMException("The editor was removed before it finished loading.", "AbortError"));
@@ -243,12 +248,12 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
 
   /** Current tool, colours and brush size (for hosts driving `chrome="none"`), or `null` before `ready`. */
   getState(): EditorState | null {
-    return this.ws?.state() ?? null;
+    return this.initialized ? (this.ws?.state() ?? null) : null;
   }
 
   /** The workspace, or an InvalidStateError when called before `ready` resolves. */
   private live(): Workspace {
-    if (!this.ws) throw new DOMException("Await editor.ready before setting editor state.", "InvalidStateError");
+    if (!this.ws || !this.initialized) throw new DOMException("Await editor.ready before setting editor state.", "InvalidStateError");
     return this.ws;
   }
 
