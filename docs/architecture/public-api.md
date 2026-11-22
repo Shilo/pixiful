@@ -1,0 +1,124 @@
+# Public API
+
+Package name `@pixeldoll/editor` is a placeholder until the product is named. ESM only. Zero runtime dependencies.
+
+| Entry | Size (gzip) | Contents |
+|---|---|---|
+| `@pixeldoll/editor` | ≈2 KB | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, types. Loads the editor chunk (≈32 KB) on first use. |
+| `@pixeldoll/editor/core` | ≈11 KB | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`. Works in workers and Node. |
+
+## 1. One-call editing — `editImage`
+
+```js
+import { editImage } from "@pixeldoll/editor";
+
+const result = await editImage(imageUrlOrBlob, { title: "Avatar", saveLabel: "Use this avatar" });
+if (result) await upload(result.png);   // null if the user closed without saving
+```
+
+Opens a full-viewport modal editor, resolves once with the `SaveResult` when the user presses the save button (or Ctrl/⌘+S), or `null` on close. The element is removed and its memory released when the promise settles. Closing with unsaved changes asks for confirmation.
+
+## 2. Embedded editor — `createPixelEditor`
+
+```ts
+import { createPixelEditor } from "@pixeldoll/editor";
+
+const editor = await createPixelEditor(document.querySelector("#panel")!, {
+  width: 32, height: 32,
+  onSave: async (r) => { await api.put("/sprites/42", r.project); }, // reject → error shown, document stays dirty
+});
+```
+
+Creates a `<pixel-editor>` filling the container (give the container a height) and resolves when ready.
+
+## 3. Custom element — `<pixel-editor>`
+
+```html
+<script type="module">
+  import { definePixelEditor } from "@pixeldoll/editor";
+  definePixelEditor();               // or definePixelEditor("my-sprite-editor")
+</script>
+<pixel-editor src="/sprite.png" save-label="Save" theme="light"></pixel-editor>
+```
+
+### Attributes
+
+| Attribute | Meaning |
+|---|---|
+| `src` | Image URL to open. Changing it later opens the new image. |
+| `width`, `height` | Size of a new blank document when no image is given (default 32×32). |
+| `name` | Document title (shown in the bar, used for file names). |
+| `theme` | `dark` (default), `light`, or `auto` (follows `prefers-color-scheme`). |
+| `chrome` | `full` (default), `minimal` (no top bar), `none` (canvas only — drive it with the API). |
+| `save-label` | Shows a save button with this label and enables the `save` event. |
+| `closable` | Shows a close button that fires `close`. |
+
+### Properties and methods
+
+| Member | Description |
+|---|---|
+| `options: PixelEditorOptions` | Set **before** connecting the element. |
+| `ready: Promise<void>` | Resolves when the UI has loaded and the initial document is open. |
+| `open(source)` | Open an image: `Blob`/`File`, URL string, `URL`, `ImageData`, `ImageBitmap`, `<img>`, `<canvas>`. Replaces the document. |
+| `loadProject(project)` | Open a project (`Blob`, JSON string or parsed object). |
+| `newDocument(w, h)` | Blank document. |
+| `exportImage({ format, scale, frame, columns })` | `png` (default, current frame), `gif` (all frames), `spritesheet`. Integer `scale` 1–64, nearest neighbour. |
+| `getProject()` | Editable project as a JSON `Blob`. |
+| `save()` | Runs the save flow; resolves `true` on success. |
+| `markSaved()` | Clears the unsaved flag (e.g. after you persisted `getProject()` yourself). |
+| `dirty` | `true` when there are unsaved changes. |
+| `info` | `{ width, height, layers, frames, dirty, title }` or `null` before ready. |
+| `undo()`, `redo()`, `focus()` | |
+
+### Events
+
+| Event | `detail` | When |
+|---|---|---|
+| `ready` | — | UI loaded, initial document open. |
+| `save` | `SaveResult & { waitUntil(promise) }` | User saved and no `onSave` option was given (requires `save-label`). Pass a promise to `waitUntil` to show the saving state; a rejection is shown to the user and the document stays dirty. |
+| `dirtychange` | `{ dirty: boolean }` | Unsaved flag flipped. |
+| `close` | — | Close button pressed (`closable`). |
+| `error` | the error | The editor chunk failed to load. |
+
+## 4. Options — `PixelEditorOptions`
+
+| Option | Type | Default |
+|---|---|---|
+| `image` | `ImageSource` | — |
+| `project` | `Blob \| string \| object` | — (takes precedence over `image`) |
+| `width`, `height` | `number` (1–4096) | 32 |
+| `palette` | `string[]` (hex) | built-in 24-colour palette |
+| `title` | `string` | `"Untitled"` |
+| `theme` | `"dark" \| "light" \| "auto"` | `"dark"` |
+| `chrome` | `"full" \| "minimal" \| "none"` | `"full"` |
+| `saveLabel` | `string` | `"Save"` |
+| `onSave` | `(r: SaveResult) => void \| Promise<void>` | — (button hidden without it) |
+| `onClose` | `() => void` | — (button hidden without it) |
+| `onChange` | `() => void` | — called after every edit/undo/redo; debounce before heavy work |
+| `onDirtyChange` | `(dirty: boolean) => void` | — |
+| `historyLimitMB` | `number` | 128 |
+
+## 5. `SaveResult`
+
+```ts
+interface SaveResult {
+  png: Blob;            // flattened current frame
+  gif: Blob | null;     // animation, when there is more than one frame
+  project: Blob;        // editable JSON (layers, frames, palette)
+  width: number; height: number; frames: number; layers: number; title: string;
+}
+```
+
+## 6. Theming
+
+Every visual token is a CSS custom property on the host, prefixed `--pe-`, so hosts can restyle without piercing the shadow root:
+
+```css
+pixel-editor { --pe-current: #ffb000; --pe-font: "Inter", sans-serif; }
+```
+
+The full token list is in [../design/design-system.md](../design/design-system.md).
+
+## 7. Stability
+
+The public contract is this document plus the exported TypeScript types. Anything under `chunks/`, `ui/`, `editor/` and `io/` in `dist/` is internal and may change in any release. The project format carries a version number; newer editors open older projects, and older editors refuse newer projects with a clear message.

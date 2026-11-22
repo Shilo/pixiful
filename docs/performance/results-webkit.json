@@ -1,0 +1,36 @@
+{
+  "results": {
+    "startup": {
+      "domContentLoaded": 30,
+      "readyAt": 109,
+      "fcp": 31,
+      "scriptBytesUncompressed": {
+        "index-BnTK9jmN.js": 7296,
+        "mount-n4Glmhsp.js": 132563
+      }
+    },
+    "engine": {
+      "composite_full_256x256x8_ms": 8,
+      "composite_dirty32_256x256x8_ms": 0,
+      "stroke_edit_begin_commit_256_ms": 0,
+      "composite_full_1024x1024x8_ms": 111,
+      "composite_dirty32_1024x1024x8_ms": 0,
+      "stroke_edit_begin_commit_1024_ms": 1,
+      "flood_fill_1024_empty_ms": 5,
+      "gif_encode_64x64x24_ms": 7,
+      "gif_encode_256x256x60_ms": 107,
+      "project_serialize_512x512x4_ms": 5,
+      "project_serialize_512x512x4_bytes": 91789
+    },
+    "interaction": {
+      "note": "webkit, headless; frame intervals while dragging 120 pointer moves",
+      "moves": 120,
+      "stroke_wall_ms": 260,
+      "frame_interval_p50_ms": null,
+      "frame_interval_p95_ms": null,
+      "frame_interval_max_ms": null
+    }
+  },
+  "date": "2026-11-22T18:24:59.503Z",
+  "browser": "webkit"
+}

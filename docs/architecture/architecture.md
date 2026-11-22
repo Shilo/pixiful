@@ -1,0 +1,85 @@
+# Architecture
+
+One engine, three distribution surfaces. Everything the user edits lives in a DOM-free core; the UI is a thin, framework-free layer on top; the public entry is a tiny loader that fetches the rest on demand.
+
+```
+ host page / standalone app
+        │  import { editImage, createPixelEditor, definePixelEditor }   ← dist/index.js  (≈2 KB gzip, no side effects)
+        ▼
+ <pixel-editor>  (src/element.ts)  — custom element shell, public methods, events
+        │  dynamic import() on first connect
+        ▼
+ src/ui/mount.ts → Workspace (src/ui/workspace.ts)                      ← lazy chunk (≈32 KB gzip, engine + UI)
+        ├─ Viewport (src/ui/viewport.ts)   Canvas 2D renderer + pointer/wheel/pinch input
+        ├─ panels, menus, dialogs, colour picker, icons, styles (Shadow DOM)
+        └─ Editor (src/editor/editor.ts)   tools, selection, floating pixels, clipboard; UI-agnostic
+                 └─ core (src/core/*)      document, raster, history, project format, GIF   ← also exported as dist/core.js
+```
+
+## Layers and responsibilities
+
+| Module | Knows about | Does not know about |
+|---|---|---|
+| `src/core` | Typed arrays, colour math, documents, history | DOM, canvas, events from the UI |
+| `src/editor` | Core + abstract pointer input in document coordinates | DOM, rendering |
+| `src/io/browser.ts` | Browser image decode/encode, clipboard, downloads | Editor state |
+| `src/ui` | DOM, Canvas 2D, Shadow DOM, the Editor | Host persistence |
+| `src/element.ts`, `src/index.ts` | Custom element lifecycle, lazy loading, host contract | Engine internals (types only) |
+| `app/` | The standalone shell: IndexedDB autosave, file save | Editor internals (uses the public element only) |
+
+The standalone app consumes the same public element as any host. There is no second editor implementation.
+
+## Document model (`src/core/document.ts`)
+
+- `PixelDocument` has fixed `width × height`, ordered `layers` (bottom → top: id, name, visible, locked, opacity) and `frames` (id, duration ms), and a sparse map of **cels** keyed `layerId/frameId`. A cel is a `PixelBuffer`: one `Uint32Array` of packed RGBA (`0xAABBGGRR`, matching a little-endian view of `ImageData`). Cels are created on first access, so empty layer × frame pairs cost nothing.
+- Colours are straight (non-premultiplied) RGBA. Compositing is source-over with layer opacity, done in JS so the output is exact and identical across browsers (`composite()`), optionally limited to a dirty rectangle.
+- Every mutation is a method that applies the change and records a reversible `Command`. Pixel edits go through `CelEdit`.
+
+## History (`src/core/history.ts`, `CelEdit`)
+
+- Linear undo/redo stack of commands with a byte budget and an entry cap; the oldest entries are evicted first. `dirty` compares the stack position to the last saved point.
+- `CelEdit` snapshots the cel when an edit begins, tracks touched **32×32 tiles**, and on commit stores before/after patches only for tiles that actually changed. A one-pixel diagonal across a 1024² canvas records ~32 tiles (≈260 KB) instead of a full-canvas rectangle (8 MB). No-op edits record nothing.
+- Shape tools preview by `restore()`-ing touched tiles and redrawing, so previews never enter history.
+- Structural operations (layers, frames, palette, resize, crop) record closures over the affected objects; deleted cels are retained by reference, not copied.
+- `batch(label, fn)` groups several commands into one undo step.
+
+Measured: 500 strokes on a 512² four-layer document retain 4.4 MB; undoing a long stroke on a 1024² eight-layer document takes 0.2 ms (`docs/performance/`).
+
+## Editor controller (`src/editor/editor.ts`)
+
+Owns tool state, primary/secondary colours, the active layer and frame, the selection mask, and the floating block used by move and paste. Input arrives as `PointerInput` in fractional document coordinates. Highlights:
+
+- Pencil and eraser rasterise Bresenham segments between pointer samples (and coalesced events), so fast strokes never gap. Optional pixel-perfect mode removes L-corner pixels from 1 px strokes.
+- Shapes: line (Shift snaps to 45°), rectangle and ellipse (Zingl's integer algorithm, Shift = square/circle, Alt = from centre), outline or filled.
+- Fill: exact-match scanline fill, contiguous or global, clipped by the selection mask.
+- Selection is a per-pixel mask plus bounds (rectangle or same-colour "wand"). Moving lifts pixels into a floating buffer with its own mask; the whole move, nudge, flip or rotate commits as one undo step; Esc cancels.
+- Locked or hidden layers refuse edits with a visible explanation instead of failing silently.
+
+## Rendering (`src/ui/viewport.ts`)
+
+- The active frame is composited at 1× into a `PixelBuffer` that backs an `ImageData`; only dirty rectangles are recomposited and uploaded with `putImageData`.
+- That 1× canvas is drawn to the screen canvas with smoothing disabled at **integer device pixels per document pixel** (zoom levels are chosen in device pixels; pan is rounded to device pixels). Every document pixel is therefore exactly the same size and edges are crisp at any DPR.
+- Overlays (checkerboard, onion skin, pixel grid, selection "ants", the brush-footprint preview, and the draft rulers) are drawn in screen space each frame; frames are requested with `requestAnimationFrame` only when something changed.
+- Input: Pointer Events with pointer capture and `getCoalescedEvents`; right button paints the secondary colour; middle button or Space pans; wheel zooms around the cursor for mouse wheels and pans for trackpad scrolls; pinch zooms on trackpads and touch.
+
+See ADR-0003 for why Canvas 2D (not WebGL/WebGPU) and ADR-0005 for the measured trade-off.
+
+## UI (`src/ui/workspace.ts`)
+
+Built with a 20-line `h()` helper and plain DOM in an open Shadow root. State flows one way: the Editor emits `state`, `pixels`, `overlay`, `history`, `dirty`, `notice`; the workspace re-renders the affected panel in a microtask and skips work when a panel's input key is unchanged. Layout is a CSS grid that collapses with a container query (the editor adapts to its host box, not the window).
+
+## Public surface (`src/index.ts`, `src/element.ts`)
+
+See [public-api.md](public-api.md). The entry module is side-effect free and SSR-safe (no DOM access at import time; `HTMLElement` is shimmed when absent). The element registers only when `definePixelEditor()` is called. The heavy chunk loads the first time an element connects.
+
+## Persistence boundary
+
+The editor never stores data on its own. Hosts receive a `SaveResult` (PNG, GIF when animated, and the editable project JSON) through `onSave` or the `save` event, and can pull data at any time with `exportImage()` / `getProject()`. The standalone app is just such a host: it autosaves the project to IndexedDB and saves files with the File System Access API or a download.
+
+## Project format (`src/core/project.ts`)
+
+JSON with `format: "pixel-editor-project"`, a version number, size, palette (hex), layers, frames, and non-empty cels as raw RGBA bytes, `deflate-raw` compressed via `CompressionStream` where available, then base64. Loading validates format, version, sizes and cel lengths and reports human-readable errors. Exported images are never the editable format.
+
+## Testing
+
+See [../testing/testing-strategy.md](../testing/testing-strategy.md).

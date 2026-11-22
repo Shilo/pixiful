@@ -1,0 +1,40 @@
+{
+  "results": {
+    "startup": {
+      "domContentLoaded": 11,
+      "readyAt": 44,
+      "fcp": null,
+      "scriptBytesUncompressed": {
+        "index-BnTK9jmN.js": 7296,
+        "mount-n4Glmhsp.js": 132563
+      }
+    },
+    "engine": {
+      "composite_full_256x256x8_ms": 3.3,
+      "composite_dirty32_256x256x8_ms": 0.1,
+      "stroke_edit_begin_commit_256_ms": 0.1,
+      "composite_full_1024x1024x8_ms": 48.9,
+      "composite_dirty32_1024x1024x8_ms": 0.1,
+      "stroke_edit_begin_commit_1024_ms": 0.5,
+      "flood_fill_1024_empty_ms": 5.5,
+      "gif_encode_64x64x24_ms": 7.3,
+      "gif_encode_256x256x60_ms": 70.7,
+      "project_serialize_512x512x4_ms": 7,
+      "project_serialize_512x512x4_bytes": 66665
+    },
+    "interaction": {
+      "note": "chromium, headless; frame intervals while dragging 120 pointer moves",
+      "moves": 120,
+      "stroke_wall_ms": 2282,
+      "frame_interval_p50_ms": 16.7,
+      "frame_interval_p95_ms": 21.9,
+      "frame_interval_max_ms": 96.5
+    },
+    "longSession": {
+      "historyEntries": 503,
+      "historyBytes": 4407152
+    }
+  },
+  "date": "2026-11-22T18:24:51.183Z",
+  "browser": "chromium"
+}
