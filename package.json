@@ -34,12 +34,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "bench": "node bench/run.mjs",
+    "bench": "node bench/history-bench.mjs && node bench/fill-bench.mjs",
     "test:integration": "node scripts/integration.mjs",
     "test:all": "npm run typecheck && npm test && npm run build && npm run test:e2e && npm run test:integration"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

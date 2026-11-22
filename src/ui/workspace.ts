@@ -95,7 +95,7 @@ export class Workspace {
       width: opts.width ?? 32,
       height: opts.height ?? 32,
       palette: opts.palette?.map(parseHex).filter((c): c is Color => c !== null) ?? DEFAULT_PALETTE,
-      history: { maxBytes: (opts.historyLimitMB ?? 256) * 1024 * 1024 },
+      history: { maxBytes: (opts.historyLimitMB ?? 128) * 1024 * 1024 },
     });
     this.editor = new Editor(doc);
     this.build();
@@ -251,7 +251,12 @@ export class Workspace {
       this.stopPlay();
       this.queueRender();
     }));
-    sub(ed.events.on("pixels", () => this.queueThumbs()));
+    sub(ed.events.on("pixels", ({ frameId, layerId, rect }) => this.markThumbs(frameId, layerId, rect)));
+    sub(ed.events.on("document", () => {
+      this.previewCache.clear();
+      this.staleThumbs.all = true;
+      this.opts.onDocumentChange?.();
+    }));
     sub(ed.events.on("overlay", () => this.renderCoords()));
     sub(ed.events.on("history", () => this.opts.onChange?.()));
     sub(ed.events.on("notice", (n) => this.notify(n.message, n.tone)));
@@ -275,11 +280,17 @@ export class Workspace {
     const host = this.root.host as HTMLElement;
     // Re-rendering a panel can remove the focused button, which would drop
     // focus to <body> and silently disable shortcuts. Track focus and restore it.
-    host.addEventListener("focusin", () => (this.hasFocus = true));
-    host.addEventListener("focusout", (ev) => {
+    const focusIn = () => (this.hasFocus = true);
+    const focusOut = (ev: FocusEvent) => {
       const next = ev.relatedTarget as Node | null;
       if (next && (host.contains(next) || this.root.contains(next))) return;
       if (next) this.hasFocus = false;
+    };
+    host.addEventListener("focusin", focusIn);
+    host.addEventListener("focusout", focusOut);
+    this.disposers.push(() => {
+      host.removeEventListener("focusin", focusIn);
+      host.removeEventListener("focusout", focusOut);
     });
     const keydown = (ev: KeyboardEvent) => this.onKey(ev);
     const keyup = (ev: KeyboardEvent) => {
@@ -869,32 +880,58 @@ export class Workspace {
     }, 50);
   }
 
+  /** Thumbnails needing a redraw; `all` after structural changes. */
+  private staleThumbs = { all: true, layers: new Set<string>(), frames: new Set<string>() };
+  private scratch: HTMLCanvasElement | null = null;
+
+  /** Draws pixels scaled into a thumbnail canvas through one reusable scratch canvas. */
+  private paintThumb(canvas: HTMLCanvasElement, data: Uint8ClampedArray<ArrayBuffer> | null): void {
+    const doc = this.editor.doc;
+    const ctx = canvas.getContext("2d")!;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!data) return;
+    const s = (this.scratch ??= document.createElement("canvas"));
+    if (s.width !== doc.width || s.height !== doc.height) {
+      s.width = doc.width;
+      s.height = doc.height;
+    }
+    s.getContext("2d")!.putImageData(new ImageData(data, doc.width, doc.height), 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(s, 0, 0, canvas.width, canvas.height);
+  }
+
+  private markThumbs(frameId: string, layerId: string | null | undefined, rect: unknown): void {
+    if (!rect || !layerId) this.staleThumbs.all = true;
+    else {
+      this.staleThumbs.layers.add(layerId);
+      this.staleThumbs.frames.add(frameId);
+    }
+    this.previewCache.delete(frameId);
+    if (!rect) this.previewCache.clear();
+    this.queueThumbs();
+  }
+
   private drawThumbs(): void {
     const doc = this.editor.doc;
-    const draw = (canvas: HTMLCanvasElement, data: Uint8ClampedArray) => {
-      const tmp = document.createElement("canvas");
-      tmp.width = doc.width;
-      tmp.height = doc.height;
-      const bytes = new Uint8ClampedArray(data.length);
-      bytes.set(data);
-      tmp.getContext("2d")!.putImageData(new ImageData(bytes, doc.width, doc.height), 0, 0);
-      const ctx = canvas.getContext("2d")!;
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(tmp, 0, 0, canvas.width, canvas.height);
-    };
+    const st = this.staleThumbs;
+    const active = this.editor.activeFrameId;
     if (this.drawerOpen) {
       for (const c of this.els.layerList.querySelectorAll<HTMLCanvasElement>("canvas[data-layer]")) {
         const id = c.dataset.layer!;
-        if (doc.layer(id)) draw(c, doc.cel(id, this.editor.activeFrameId).bytes());
+        if (!doc.layer(id) || !(st.all || (st.layers.has(id) && st.frames.has(active)))) continue;
+        // peekCel never allocates: blank layers stay blank in memory too.
+        const cel = doc.peekCel(id, active);
+        this.paintThumb(c, cel ? cel.bytes() : null);
       }
     }
     if (this.framesOpen) {
       for (const c of this.els.frameList.querySelectorAll<HTMLCanvasElement>("canvas[data-frame]")) {
         const id = c.dataset.frame!;
-        if (doc.frame(id)) draw(c, doc.composite(id).bytes());
+        if (!doc.frame(id) || !(st.all || st.frames.has(id))) continue;
+        this.paintThumb(c, doc.composite(id).bytes());
       }
     }
+    this.staleThumbs = { all: false, layers: new Set(), frames: new Set() };
   }
 
   // ================================================================== panels
@@ -925,19 +962,25 @@ export class Workspace {
     }
   }
 
+  private previewCache = new Map<string, HTMLCanvasElement>();
+
   private startPreview(): void {
     clearTimeout(this.previewTimer);
     const tick = () => {
       const doc = this.editor.doc;
       if (!this.framesOpen) return;
       const f = doc.frames[this.previewIndex % doc.frames.length]!;
-      const flat = doc.composite(f.id);
       const c = this.els.preview;
       const ctx = c.getContext("2d")!;
-      const tmp = document.createElement("canvas");
-      tmp.width = doc.width;
-      tmp.height = doc.height;
-      tmp.getContext("2d")!.putImageData(new ImageData(flat.bytes(), doc.width, doc.height), 0, 0);
+      // Composites are cached per frame and invalidated by edits to that frame.
+      let tmp = this.previewCache.get(f.id);
+      if (!tmp) {
+        tmp = document.createElement("canvas");
+        tmp.width = doc.width;
+        tmp.height = doc.height;
+        tmp.getContext("2d")!.putImageData(new ImageData(doc.composite(f.id).bytes(), doc.width, doc.height), 0, 0);
+        this.previewCache.set(f.id, tmp);
+      }
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, c.width, c.height);
       const s = Math.min(c.width / doc.width, c.height / doc.height);
@@ -1030,9 +1073,12 @@ export class Workspace {
         anchor.focus();
       }
     };
-    setTimeout(() => window.addEventListener("pointerdown", onDown, true));
+    const armTimer = setTimeout(() => window.addEventListener("pointerdown", onDown, true));
     pop.addEventListener("keydown", onKey);
-    this.popoverCleanup = () => window.removeEventListener("pointerdown", onDown, true);
+    this.popoverCleanup = () => {
+      clearTimeout(armTimer);
+      window.removeEventListener("pointerdown", onDown, true);
+    };
     (pop.querySelector("button, input, [tabindex]") as HTMLElement | null)?.focus();
   }
 
@@ -1326,7 +1372,8 @@ export class Workspace {
   // ================================================================== file operations
 
   newDocument(width: number, height: number, background?: Color): void {
-    const doc = new PixelDocument({ width, height, palette: this.editor.doc.palette, background, history: { maxBytes: (this.opts.historyLimitMB ?? 256) * 1024 * 1024 } });
+    this.openGeneration++;
+    const doc = new PixelDocument({ width, height, palette: this.editor.doc.palette, background, history: this.historyOptions });
     this.title = "Untitled";
     this.framesDismissed = false;
     this.toggleFrames(false);
@@ -1351,21 +1398,42 @@ export class Workspace {
   }
 
   /** Opens an image or project; replaces the current document. */
+  private openGeneration = 0;
+
+  private get historyOptions() {
+    return { maxBytes: (this.opts.historyLimitMB ?? 128) * 1024 * 1024 };
+  }
+
+  /**
+   * Opens an image or project; replaces the current document. When opens
+   * overlap, only the most recent request is applied.
+   */
   async open(source: ImageSource | { project: unknown }): Promise<void> {
+    const gen = ++this.openGeneration;
+    const apply = (doc: PixelDocument) => {
+      if (gen === this.openGeneration) this.setDoc(doc);
+    };
+    const history = this.historyOptions;
     if (source && typeof source === "object" && "project" in source) {
       const p = source.project;
-      const doc = await deserializeProject(typeof p === "string" ? p : p instanceof Blob ? await p.text() : (p as never));
-      this.setDoc(doc);
+      apply(await deserializeProject(typeof p === "string" ? p : p instanceof Blob ? await p.text() : (p as never), { history }));
       return;
     }
     if (source instanceof Blob && (source.type === "application/json" || (source instanceof File && /\.(pxproj|json)$/i.test(source.name)))) {
-      this.setDoc(await deserializeProject(await source.text()));
+      apply(await deserializeProject(await source.text(), { history }));
       return;
     }
     const buf = await decodeImage(source as ImageSource);
-    const doc = new PixelDocument({ width: buf.width, height: buf.height, palette: this.editor.doc.palette, history: { maxBytes: (this.opts.historyLimitMB ?? 256) * 1024 * 1024 } });
+    if (gen !== this.openGeneration) return;
+    const doc = new PixelDocument({ width: buf.width, height: buf.height, palette: this.editor.doc.palette, history });
     doc.layers[0]!.name = "Image";
     doc.cel(doc.layers[0]!.id, doc.frames[0]!.id).data.set(buf.data);
+    apply(doc);
+  }
+
+  /** Re-attaches a document kept across an element disconnect. */
+  adoptDocument(doc: PixelDocument, title: string): void {
+    this.title = title;
     this.setDoc(doc);
   }
 
@@ -1385,21 +1453,23 @@ export class Workspace {
     this.notify(`Loaded ${colors.length} colours`);
   }
 
-  async exportImage(opts: ExportOptions = {}): Promise<Blob> {
-    const doc = this.editor.doc;
-    this.editor.commitFloating();
-    const scale = Math.max(1, Math.min(64, Math.floor(opts.scale ?? 1)));
+  async exportImage(opts: ExportOptions = {}, source?: PixelDocument, frameId?: string): Promise<Blob> {
+    if (!source) this.editor.commitFloating();
+    const doc = source ?? this.editor.doc;
+    const scale = Math.max(1, Math.floor(opts.scale ?? 1));
     const format = opts.format ?? "png";
+    const max = maxExportScale(doc, format, opts.columns);
+    if (scale > max) throw new RangeError(`That export would be too large for the browser. The largest scale for this ${format === "gif" ? "animation" : "image"} is ${max}×.`);
     if (format === "gif") return new Blob([documentToGif(doc, { scale }) as Uint8Array<ArrayBuffer>], { type: "image/gif" });
     if (format === "spritesheet") return encodePng(spritesheet(doc, { scale, columns: opts.columns }).image);
-    const frame = opts.frame !== undefined ? doc.frames[opts.frame] : doc.frame(this.editor.activeFrameId);
+    const frame = opts.frame !== undefined ? doc.frames[opts.frame] : doc.frame(frameId ?? this.editor.activeFrameId);
     if (!frame) throw new RangeError("No such frame");
     return encodePng(flattenFrame(doc, frame.id, scale));
   }
 
-  async projectBlob(): Promise<Blob> {
-    this.editor.commitFloating();
-    return new Blob([await projectToJSON(this.editor.doc)], { type: "application/json" });
+  async projectBlob(source?: PixelDocument): Promise<Blob> {
+    if (!source) this.editor.commitFloating();
+    return new Blob([await projectToJSON(source ?? this.editor.doc)], { type: "application/json" });
   }
 
   async downloadProject(): Promise<void> {
@@ -1407,11 +1477,28 @@ export class Workspace {
     if (!this.opts.onSave) this.editor.markSaved();
   }
 
-  async buildSaveResult(): Promise<SaveResult> {
-    const doc = this.editor.doc;
-    const [png, project] = await Promise.all([this.exportImage({ format: "png" }), this.projectBlob()]);
-    const gif = doc.frames.length > 1 ? await this.exportImage({ format: "gif" }) : null;
-    return { png, gif, project, width: doc.width, height: doc.height, frames: doc.frames.length, layers: doc.layers.length, title: this.title };
+  /**
+   * Builds the save payload from one frozen copy of the document, so every
+   * format describes the same revision even if the user keeps drawing.
+   */
+  async buildSaveResult(): Promise<{ result: SaveResult; revision: number }> {
+    this.editor.commitFloating();
+    const revision = this.editor.doc.history.revision;
+    const snap = this.editor.doc.snapshot();
+    const frameId = this.editor.activeFrameId;
+    const [png, project] = await Promise.all([this.exportImage({ format: "png" }, snap, frameId), this.projectBlob(snap)]);
+    const result: SaveResult = {
+      png,
+      project,
+      // Encoded only if the host asks for it.
+      gif: snap.frames.length > 1 ? () => this.exportImage({ format: "gif" }, snap) : null,
+      width: snap.width,
+      height: snap.height,
+      frames: snap.frames.length,
+      layers: snap.layers.length,
+      title: this.title,
+    };
+    return { result, revision };
   }
 
   async save(): Promise<boolean> {
@@ -1427,9 +1514,9 @@ export class Workspace {
       btn.textContent = "Saving…";
     }
     try {
-      const result = await this.buildSaveResult();
+      const { result, revision } = await this.buildSaveResult();
       await this.opts.onSave(result);
-      this.editor.markSaved();
+      this.editor.markSaved(revision);
       this.notify("Saved");
       return true;
     } catch (e) {
@@ -1527,4 +1614,18 @@ function roving(container: HTMLElement, selector: string): void {
     for (const it of items) it.tabIndex = it === target ? 0 : -1;
     target.focus();
   });
+}
+
+/** Largest integer scale an export may use without exceeding browser canvas/memory limits. */
+export function maxExportScale(doc: PixelDocument, format: "png" | "gif" | "spritesheet", columns?: number): number {
+  const MAX_AXIS = 16384;
+  const MAX_PIXELS = 64 * 1024 * 1024; // one 256 MB RGBA image
+  const n = doc.frames.length;
+  const cols = format === "spritesheet" ? Math.max(1, Math.min(n, columns ?? n)) : 1;
+  const rows = format === "spritesheet" ? Math.ceil(n / cols) : 1;
+  const w = doc.width * cols;
+  const h = doc.height * rows;
+  let s = Math.floor(Math.min(MAX_AXIS / w, MAX_AXIS / h, Math.sqrt(MAX_PIXELS / (w * h))));
+  if (format === "gif") s = Math.min(s, Math.floor(Math.sqrt((512 * 1024 * 1024) / (doc.width * doc.height * n))));
+  return Math.max(0, Math.min(64, s));
 }

@@ -3,6 +3,7 @@
  * editor engine and UI are fetched with a dynamic import the first time an
  * element connects, so hosts pay nothing until the editor is shown.
  */
+import type { PixelDocument } from "./core/document.js";
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult } from "./types.js";
 import type { Workspace } from "./ui/mount.js";
 
@@ -15,22 +16,42 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
 
   private _options: PixelEditorOptions = {};
   private ws: Workspace | null = null;
-  private loading: Promise<Workspace> | null = null;
+  private loading: Promise<Workspace | null> | null = null;
+  /** Bumped on every connect/disconnect so stale async work is discarded. */
+  private generation = 0;
+  /** Document kept across a disconnect, so re-inserting the element keeps the work. */
+  private preserved: { doc: PixelDocument; title: string } | null = null;
+  private _ready!: Promise<void>;
+  private readySettled = false;
   private resolveReady!: () => void;
   private rejectReady!: (e: unknown) => void;
-  /** Resolves once the editor UI has loaded and the initial document is open. */
-  readonly ready: Promise<void>;
 
   constructor() {
     super();
-    this.ready = new Promise((res, rej) => {
-      this.resolveReady = res;
-      this.rejectReady = rej;
-    });
-    this.ready.catch(() => {});
+    this.resetReady();
   }
 
-  /** Options must be set before the element is connected (or call `reload`). */
+  private resetReady(): void {
+    this.readySettled = false;
+    this._ready = new Promise((res, rej) => {
+      this.resolveReady = () => {
+        this.readySettled = true;
+        res();
+      };
+      this.rejectReady = (e) => {
+        this.readySettled = true;
+        rej(e);
+      };
+    });
+    this._ready.catch(() => {});
+  }
+
+  /** Resolves once the editor UI has loaded and the initial document is open. */
+  get ready(): Promise<void> {
+    return this._ready;
+  }
+
+  /** Options must be set before the element is connected. */
   get options(): PixelEditorOptions {
     return this._options;
   }
@@ -38,35 +59,59 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     this._options = { ...v };
   }
 
+  /** Picks up `options` assigned before the element was upgraded (it shadows the accessor). */
+  private adoptPreUpgradeOptions(): void {
+    if (Object.prototype.hasOwnProperty.call(this, "options")) {
+      const value = (this as unknown as { options: PixelEditorOptions }).options;
+      delete (this as unknown as { options?: unknown }).options;
+      this.options = value;
+    }
+  }
+
   connectedCallback(): void {
+    this.adoptPreUpgradeOptions();
     if (!this.hasAttribute("theme")) this.setAttribute("theme", this._options.theme ?? "dark");
-    if (this.loading) return;
+    if (this.ws || this.loading) return; // reconnected before teardown, or already loading
+    if (this.readySettled) this.resetReady();
+    const gen = ++this.generation;
     const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
     this.loading = import("./ui/mount.js").then(async ({ mount }) => {
+      if (gen !== this.generation || !this.isConnected) return null; // detached while loading
       const opts = this.effectiveOptions();
       const ws = mount(root, opts);
       this.ws = ws;
-      try {
-        if (opts.project) await ws.open({ project: opts.project });
-        else if (opts.image) await ws.open(opts.image);
-      } catch (e) {
-        ws.notify(e instanceof Error ? e.message : "Could not open the image.", "error");
+      if (this.preserved) {
+        ws.adoptDocument(this.preserved.doc, this.preserved.title);
+        this.preserved = null;
+      } else {
+        try {
+          if (opts.project) await ws.open({ project: opts.project });
+          else if (opts.image) await ws.open(opts.image);
+        } catch (e) {
+          ws.notify(e instanceof Error ? e.message : "Could not open the image.", "error");
+        }
       }
+      if (gen !== this.generation) return null;
       this.resolveReady();
       this.dispatchEvent(new CustomEvent("ready"));
       return ws;
     });
     this.loading.catch((e) => {
+      this.loading = null;
       this.rejectReady(e);
       this.dispatchEvent(new CustomEvent("error", { detail: e }));
     });
   }
 
   disconnectedCallback(): void {
-    // Defer so moving the element in the DOM does not tear it down.
+    // Defer so moving the element within the DOM does not tear it down.
     queueMicrotask(() => {
       if (this.isConnected) return;
-      this.ws?.destroy();
+      this.generation++;
+      if (this.ws) {
+        this.preserved = { doc: this.ws.editor.doc, title: this.ws.title };
+        this.ws.destroy();
+      }
       this.ws = null;
       this.loading = null;
     });
@@ -74,7 +119,9 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
 
   attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
     if (!this.ws) return;
-    if (name === "src" && value) void this.open(value);
+    if (name === "src" && value) {
+      this.open(value).catch((e) => this.ws?.notify(e instanceof Error ? e.message : "Could not open the image.", "error"));
+    }
     if (name === "chrome") this.ws.setChrome(value ?? "full");
     if (name === "name" && value) this.ws.title = value;
   }
@@ -106,13 +153,19 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
       userDirty?.(d);
       this.dispatchEvent(new CustomEvent("dirtychange", { detail: { dirty: d } }));
     };
+    const userDoc = o.onDocumentChange;
+    o.onDocumentChange = () => {
+      userDoc?.();
+      this.dispatchEvent(new CustomEvent("documentchange"));
+    };
     return o;
   }
 
   private async workspace(): Promise<Workspace> {
     if (this.ws) return this.ws;
-    if (!this.loading) throw new Error("<pixel-editor> must be connected to the document first.");
-    return this.loading;
+    const ws = this.loading ? await this.loading : null;
+    if (!ws) throw new Error("<pixel-editor> must be connected to the document first.");
+    return ws;
   }
 
   /** Opens an image (Blob, File, URL, ImageData, <img>, canvas…) as a new document. */

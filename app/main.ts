@@ -60,6 +60,10 @@ async function start(): Promise<void> {
       }, 1200);
     },
   };
+  // A file handle belongs to one document: never save document B over A's file.
+  el.addEventListener("documentchange", () => {
+    fileHandle = null;
+  });
   document.body.prepend(el);
   await el.ready;
   document.body.classList.add("ready");

@@ -46,9 +46,11 @@ export class Viewport {
   private pinch: { dist: number; zoom: number; cx: number; cy: number } | null = null;
   private drawingPointer: number | null = null;
   private fitted = false;
+  private lastZoom = 0;
   /** True once the user zoomed or panned; until then resizes keep the art fitted. */
   private userAdjusted = false;
   private disposers: Array<() => void> = [];
+  private dprCleanup: (() => void) | null = null;
 
   constructor(
     private readonly editor: Editor,
@@ -68,6 +70,18 @@ export class Viewport {
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(stage);
+    // A DPR change (zoom, moving to another display) can leave the CSS box
+    // unchanged, so ResizeObserver alone would miss it.
+    const watchDpr = () => {
+      const mq = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      const onChange = () => {
+        this.resize();
+        watchDpr();
+      };
+      mq.addEventListener("change", onChange, { once: true });
+      this.dprCleanup = () => mq.removeEventListener("change", onChange);
+    };
+    watchDpr();
     this.bindInput();
     const off = [
       editor.events.on("pixels", ({ frameId, rect }) => {
@@ -126,16 +140,18 @@ export class Viewport {
     }
     this.dpr = dpr;
     if (this.canvas.width !== w || this.canvas.height !== h) {
-      const oldW = this.canvas.width;
-      const oldH = this.canvas.height;
+      // Keep the document point at the centre of the view where it was.
+      const cx = (this.canvas.width / 2 - this.panX) / (this.lastZoom || this.zoom);
+      const cy = (this.canvas.height / 2 - this.panY) / (this.lastZoom || this.zoom);
       this.canvas.width = w;
       this.canvas.height = h;
       if (!this.userAdjusted) this.fit();
       else {
-        this.panX = Math.round(this.panX + (w - oldW) / 2);
-        this.panY = Math.round(this.panY + (h - oldH) / 2);
+        this.panX = Math.round(w / 2 - cx * this.zoom);
+        this.panY = Math.round(h / 2 - cy * this.zoom);
       }
     }
+    this.lastZoom = this.zoom;
     this.request();
   }
 
@@ -667,6 +683,7 @@ export class Viewport {
     cancelAnimationFrame(this.frameReq);
     clearInterval(this.antsTimer);
     this.ro.disconnect();
+    this.dprCleanup?.();
     for (const d of this.disposers) d();
     this.disposers = [];
   }

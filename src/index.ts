@@ -23,7 +23,10 @@ export const DEFAULT_TAG = "pixel-editor";
 export function definePixelEditor(tagName: string = DEFAULT_TAG): typeof PixelEditorElement {
   if (typeof customElements === "undefined") return PixelEditorElement;
   const existing = customElements.get(tagName);
-  if (existing) return existing as typeof PixelEditorElement;
+  if (existing) {
+    if (existing === PixelEditorElement || existing.prototype instanceof PixelEditorElement) return existing as typeof PixelEditorElement;
+    throw new Error(`<${tagName}> is already defined by other code on this page. Register the editor under another name: definePixelEditor("my-pixel-editor").`);
+  }
   // A subclass per tag lets one page register the element under several names.
   const ctor = tagName === DEFAULT_TAG ? PixelEditorElement : class extends PixelEditorElement {};
   customElements.define(tagName, ctor);

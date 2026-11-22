@@ -79,6 +79,11 @@ export function rectangle(x0: number, y0: number, x1: number, y1: number, filled
  * implementation.
  */
 export function ellipse(x0: number, y0: number, x1: number, y1: number, filled: boolean, plot: Plot): void {
+  // A one-pixel-wide or one-pixel-tall ellipse is a straight run of pixels.
+  if (x0 === x1 || y0 === y1) {
+    rectangle(x0, y0, x1, y1, true, plot);
+    return;
+  }
   const spans = new Map<number, [number, number]>();
   const mark = (x: number, y: number) => {
     if (!filled) {

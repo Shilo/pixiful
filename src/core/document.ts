@@ -93,6 +93,35 @@ export class PixelDocument {
     return b;
   }
 
+  /** An independent copy (layers, frames, palette, pixels) without history, for exporting. */
+  snapshot(): PixelDocument {
+    const copy = new PixelDocument({ width: this.width, height: this.height, palette: this.palette, history: { maxBytes: 0 } });
+    copy._restore(this.layers.map((l) => ({ ...l })), this.frames.map((f) => ({ ...f })));
+    for (const [k, b] of this.cels) {
+      const [l, f] = k.split("/") as [string, string];
+      if (this.layer(l) && this.frame(f)) copy._setCel(l, f, b.clone());
+    }
+    return copy;
+  }
+
+  /** The cel if it has been materialised; never allocates. */
+  peekCel(layerId: string, frameId: string): PixelBuffer | undefined {
+    return this.cels.get(PixelDocument.key(layerId, frameId));
+  }
+
+  /** Composited colour of one pixel of a frame (visible layers only), without allocating. */
+  compositePixel(frameId: string, x: number, y: number): Color {
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height) return 0;
+    const i = y * this.width + x;
+    let c = 0;
+    for (const layer of this.layers) {
+      if (!layer.visible || layer.opacity <= 0) continue;
+      const s = this.cels.get(PixelDocument.key(layer.id, frameId))?.data[i];
+      if (s) c = blendOver(c, s, layer.opacity);
+    }
+    return c;
+  }
+
   hasCel(layerId: string, frameId: string): boolean {
     return this.cels.has(PixelDocument.key(layerId, frameId));
   }
@@ -149,7 +178,29 @@ export class PixelDocument {
 
   // ---------------------------------------------------------------- structure
 
+  /**
+   * Called before any structural change (layers, frames, palette, size).
+   * The editor uses it to settle in-progress pixel edits first, so history
+   * always records them in the order the user made them.
+   */
+  beforeStructuralChange: (() => void) | null = null;
+  private openEdits = new Set<CelEdit>();
+
+  /** @internal */
+  _trackEdit(e: CelEdit, open: boolean): void {
+    if (open) this.openEdits.add(e);
+    else this.openEdits.delete(e);
+  }
+
+  private settle(): void {
+    this.beforeStructuralChange?.();
+    // Anything still open (e.g. a core-only caller) is committed rather than
+    // left pointing at buffers the structural change is about to replace.
+    for (const e of [...this.openEdits]) e.commit();
+  }
+
   private structural(label: string, apply: () => void, revert: () => void, bytes = 64): void {
+    this.settle();
     apply();
     this.history.push({
       label,
@@ -237,31 +288,51 @@ export class PixelDocument {
   mergeDown(id: string): boolean {
     const idx = this.layerIndex(id);
     if (idx <= 0) return false;
+    this.settle();
     const upper = this.layers[idx]!;
     const lower = this.layers[idx - 1]!;
-    const before = this.frames.map((f) => [f.id, this.cel(lower.id, f.id).clone()] as const);
-    const upperCels = this.frames
-      .filter((f) => this.hasCel(upper.id, f.id))
-      .map((f) => [f.id, this.cel(upper.id, f.id)] as const);
-    const merged = before.map(([fid, b]) => {
-      const out = b.clone();
-      const src = this.hasCel(upper.id, fid) ? this.cel(upper.id, fid).data : null;
-      if (src && upper.visible) for (let i = 0; i < out.data.length; i++) if (src[i]) out.data[i] = blendOver(out.data[i]!, src[i]!, upper.opacity);
+    const lowerMeta = { visible: lower.visible, opacity: lower.opacity };
+    // Only frames where either layer has pixels; blank cels stay unallocated.
+    const frames = this.frames.filter((f) => this.hasCel(lower.id, f.id) || this.hasCel(upper.id, f.id)).map((f) => f.id);
+    const before = frames.map((fid) => [fid, this.cels.get(PixelDocument.key(lower.id, fid))] as const);
+    const upperCels = frames
+      .map((fid) => [fid, this.cels.get(PixelDocument.key(upper.id, fid))] as const)
+      .filter((e): e is readonly [string, PixelBuffer] => !!e[1]);
+    // What you see is what you get: bake the visibility and opacity of both
+    // layers into the merged pixels, then give the result full opacity.
+    const lowOp = lower.visible ? lower.opacity : 0;
+    const upOp = upper.visible ? upper.opacity : 0;
+    const merged = frames.map((fid) => {
+      const out = new PixelBuffer(this.width, this.height);
+      const lo = this.cels.get(PixelDocument.key(lower.id, fid))?.data;
+      const up = this.cels.get(PixelDocument.key(upper.id, fid))?.data;
+      for (let i = 0; i < out.data.length; i++) {
+        let c = 0;
+        if (lo && lo[i]) c = blendOver(0, lo[i]!, lowOp);
+        if (up && up[i]) c = blendOver(c, up[i]!, upOp);
+        out.data[i] = c;
+      }
       return [fid, out] as const;
     });
     this.structural(
       "Merge down",
       () => {
-        for (const [fid, b] of merged) this.cels.set(PixelDocument.key(lower.id, fid), b.clone());
+        for (const [fid, b] of merged) this.cels.set(PixelDocument.key(lower.id, fid), b);
+        lower.visible = true;
+        lower.opacity = 1;
         this.layers.splice(idx, 1);
         for (const [fid] of upperCels) this.cels.delete(PixelDocument.key(upper.id, fid));
       },
       () => {
-        for (const [fid, b] of before) this.cels.set(PixelDocument.key(lower.id, fid), b.clone());
+        for (const [fid, b] of before) {
+          if (b) this.cels.set(PixelDocument.key(lower.id, fid), b);
+          else this.cels.delete(PixelDocument.key(lower.id, fid));
+        }
+        Object.assign(lower, lowerMeta);
         this.layers.splice(idx, 0, upper);
         for (const [fid, b] of upperCels) this.cels.set(PixelDocument.key(upper.id, fid), b);
       },
-      before.length * this.width * this.height * 8,
+      merged.length * this.width * this.height * 4 + 64,
     );
     return true;
   }
@@ -338,6 +409,7 @@ export class PixelDocument {
   }
 
   setPalette(colors: Color[], label = "Edit palette"): void {
+    this.settle();
     const prev = this.palette;
     const next = [...colors];
     const apply = () => {
@@ -358,6 +430,7 @@ export class PixelDocument {
   resize(width: number, height: number, anchor: Anchor = "c"): void {
     assertSize(width, height);
     if (width === this.width && height === this.height) return;
+    this.settle();
     const oldW = this.width;
     const oldH = this.height;
     const oldCels = new Map(this.cels);
@@ -388,6 +461,7 @@ export class PixelDocument {
   crop(rect: Rect): void {
     const r = clipRect(rect, this.width, this.height);
     if (r.w < 1 || r.h < 1) return;
+    this.settle();
     const oldW = this.width;
     const oldH = this.height;
     const oldCels = new Map(this.cels);
@@ -415,6 +489,11 @@ export class PixelDocument {
     this.history.push = (c: Command) => void recorded.push(c);
     try {
       fn();
+    } catch (err) {
+      // All or nothing: undo whatever the batch already applied, then rethrow.
+      this.history.push = realPush;
+      for (let i = recorded.length - 1; i >= 0; i--) recorded[i]!.undo();
+      throw err;
     } finally {
       this.history.push = realPush;
     }
@@ -487,6 +566,7 @@ export class CelEdit {
     this.buffer = doc.cel(layerId, frameId);
     this.before = this.buffer.data.slice();
     this.tilesX = Math.ceil(this.buffer.width / PATCH_TILE);
+    doc._trackEdit(this, true);
   }
 
   get dirtyRect(): Rect | null {
@@ -536,8 +616,10 @@ export class CelEdit {
   commit(): boolean {
     if (this.done) return false;
     this.done = true;
+    this.doc._trackEdit(this, false);
     if (!this.bounds) return false;
     const w = this.buffer.width;
+    const h = this.buffer.height;
     const patches: Array<{ r: Rect; before: Uint32Array; after: Uint32Array }> = [];
     let bounds: Rect | null = null;
     for (const t of this.tiles) {
@@ -563,8 +645,11 @@ export class CelEdit {
     const { doc, layerId, frameId } = this;
     const dirty = bounds;
     const apply = (which: "before" | "after") => {
+      // Never resurrect a cel of a deleted layer or frame, and never write into
+      // a buffer of a different size (resize/crop entries restore whole cels).
+      if (!doc.layer(layerId) || !doc.frame(frameId)) return;
       const buf = doc.cel(layerId, frameId);
-      if (buf.width !== w) return; // canvas resized since; resize entries restore whole cels
+      if (buf.width !== w || buf.height !== h) return;
       for (const p of patches) buf.write(p.r, p[which]);
       doc.emit({ type: "pixels", layerId, frameId, rect: dirty });
     };
@@ -582,6 +667,7 @@ export class CelEdit {
     if (this.done) return;
     this.restore();
     this.done = true;
+    this.doc._trackEdit(this, false);
   }
 }
 

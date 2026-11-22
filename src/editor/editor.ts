@@ -48,8 +48,8 @@ export interface PointerInput {
 export interface EditorEvents extends Record<string, unknown> {
   /** Any state the UI shows changed (tool, colours, layers, history...). */
   state: void;
-  /** Pixels changed in a region of the active frame; the renderer redraws. */
-  pixels: { frameId: string; rect: Rect | null };
+  /** Pixels changed in a region of a frame (layerId null = whole frame/structure). */
+  pixels: { frameId: string; rect: Rect | null; layerId?: string | null };
   /** The document object was replaced (new / open). */
   document: PixelDocument;
   /** Unsaved-changes flag flipped. */
@@ -112,14 +112,28 @@ export class Editor {
     this.commitFloating();
     this.cancelStroke();
     this.unsubscribe?.();
+    if (this.doc) {
+      this.doc.history.onChange = null;
+      this.doc.beforeStructuralChange = null;
+    }
     this.doc = doc;
+    // Structural changes (layer/frame/palette/size) settle open edits first,
+    // so they enter history in the order the user made them.
+    doc.beforeStructuralChange = () => {
+      if (this.stroking && this.edit && !this.floating) {
+        this.edit.commit();
+        this.edit = null;
+        this.stroking = false;
+      }
+      this.commitFloating();
+    };
     this.activeLayerId = doc.layers.at(-1)!.id;
     this.activeFrameId = doc.frames[0]!.id;
     this.selection = null;
     this.floating = null;
     this.unsubscribe = doc.subscribe((c) => this.onDocChange(c));
     doc.history.onChange = () => this.onHistory();
-    this.wasDirty = doc.history.dirty;
+    this.wasDirty = this.dirty;
     this.events.emit("document", doc);
     this.events.emit("pixels", { frameId: this.activeFrameId, rect: null });
     this.events.emit("dirty", this.wasDirty);
@@ -128,7 +142,7 @@ export class Editor {
 
   private onDocChange(c: DocChange): void {
     if (c.type === "pixels") {
-      this.events.emit("pixels", { frameId: c.frameId, rect: c.rect });
+      this.events.emit("pixels", { frameId: c.frameId, rect: c.rect, layerId: c.layerId });
       return;
     }
     if (c.type === "structure" || c.type === "resize") {
@@ -141,21 +155,28 @@ export class Editor {
   }
 
   private onHistory(): void {
-    const dirty = this.doc.history.dirty;
-    if (dirty !== this.wasDirty) {
-      this.wasDirty = dirty;
-      this.events.emit("dirty", dirty);
-    }
+    this.syncDirty();
     this.events.emit("history", undefined);
     this.events.emit("state", undefined);
   }
 
-  get dirty(): boolean {
-    return this.doc.history.dirty;
+  /** Emits `dirty` when the combined unsaved state flips. */
+  private syncDirty(): void {
+    const dirty = this.dirty;
+    if (dirty !== this.wasDirty) {
+      this.wasDirty = dirty;
+      this.events.emit("dirty", dirty);
+    }
   }
 
-  markSaved(): void {
-    this.doc.history.markSaved();
+  /** Unsaved changes, including pixels that are moved or pasted but not yet placed. */
+  get dirty(): boolean {
+    return this.doc.history.dirty || this.floating !== null;
+  }
+
+  /** Marks the given history revision (default: current) as saved. */
+  markSaved(revision?: number): void {
+    this.doc.history.markSaved(revision);
   }
 
   get activeLayer() {
@@ -313,7 +334,8 @@ export class Editor {
         break;
       }
       case "picker":
-        this.pick(x, y, p.button === 2);
+        this.pickSecondary = p.button === 2;
+        this.pick(x, y, this.pickSecondary);
         this.stroking = true;
         break;
       case "select": {
@@ -367,11 +389,12 @@ export class Editor {
         break;
       }
       case "shape":
+        this.lastShapeInput = p;
         this.edit?.restore();
         this.drawShape(x, y, p);
         break;
       case "picker":
-        this.pick(x, y, p.button === 2);
+        this.pick(x, y, this.pickSecondary);
         break;
       case "select":
         if (this.dragOffset && this.floating) this.moveFloating(x - this.dragOffset.x, y - this.dragOffset.y);
@@ -384,8 +407,13 @@ export class Editor {
     this.last = { x, y };
   }
 
-  pointerUp(_p?: PointerInput): void {
+  pointerUp(p?: PointerInput): void {
     if (!this.stroking) return;
+    // Shapes commit exactly what the release position and modifiers describe.
+    if (this.tool === "shape" && this.edit && p) {
+      this.edit.restore();
+      this.drawShape(Math.floor(p.x), Math.floor(p.y), p);
+    }
     this.stroking = false;
     if ((this.tool === "pencil" || this.tool === "eraser" || this.tool === "shape") && this.edit) {
       this.edit.commit();
@@ -395,6 +423,17 @@ export class Editor {
     this.start = null;
     this.trail = [];
     this.events.emit("state", undefined);
+  }
+
+  private lastShapeInput: PointerInput | null = null;
+
+  /** Re-draws an in-progress shape when Shift/Alt change without pointer movement. */
+  updateModifiers(mods: { shift: boolean; alt: boolean }): void {
+    if (!this.stroking || this.tool !== "shape" || !this.edit || !this.start) return;
+    const p = this.lastShapeInput ?? { x: this.start.x + 0.5, y: this.start.y + 0.5, button: 0, shift: false, alt: false, ctrl: false };
+    this.lastShapeInput = { ...p, ...mods };
+    this.edit.restore();
+    this.drawShape(Math.floor(p.x), Math.floor(p.y), this.lastShapeInput);
   }
 
   /** Abandon an in-progress stroke (Escape, pointer cancel). */
@@ -417,7 +456,8 @@ export class Editor {
       const a = t[t.length - 3]!;
       const b = t[t.length - 2]!;
       const c = t[t.length - 1]!;
-      if (isLCorner(a, b, c)) {
+      // Only drop the elbow if this stroke has not painted that pixel before.
+      if (isLCorner(a, b, c) && t.filter((q) => q[0] === b[0] && q[1] === b[1]).length === 1) {
         const e = this.edit!;
         const i = b[1] * e.buffer.width + b[0];
         if (e.buffer.inBounds(b[0], b[1]) && !this.selectionBlocks(b[0], b[1])) {
@@ -490,9 +530,12 @@ export class Editor {
     e.touch(rectFromPoints(x0, y0, x1, y1));
   }
 
+  private pickSecondary = false;
+
   private pick(x: number, y: number, secondary: boolean): void {
     if (x < 0 || y < 0 || x >= this.doc.width || y >= this.doc.height) return;
-    const c = this.doc.composite(this.activeFrameId, undefined, { x, y, w: 1, h: 1 }).get(x, y);
+    const c = this.doc.compositePixel(this.activeFrameId, x, y);
+    if ((secondary ? this.secondary : this.primary) === c) return;
     if (secondary) this.setSecondary(c);
     else this.setPrimary(c);
   }
@@ -535,6 +578,7 @@ export class Editor {
     for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) mask.data[y * b.w + x] = sel.mask[(b.y + y) * sel.width + b.x + x]!;
     this.selection = sel;
     this.floating = { buffer, mask, x: b.x, y: b.y, lifted: true };
+    this.syncDirty();
     this.renderFloating();
   }
 
@@ -585,7 +629,7 @@ export class Editor {
   }
 
   nudge(dx: number, dy: number): void {
-    if (!this.canPaint()) return;
+    if (this.stroking || !this.canPaint()) return;
     if (!this.floating) this.lift();
     if (this.floating) this.moveFloating(this.floating.x + dx, this.floating.y + dy);
   }
@@ -593,10 +637,12 @@ export class Editor {
   /** Drop the floating pixels onto the layer as one undo step. */
   commitFloating(): void {
     if (!this.floating) return;
-    this.edit?.commit();
+    const edit = this.edit;
     this.edit = null;
     this.floating = null;
     this.floatingSource = null;
+    edit?.commit();
+    this.syncDirty();
     this.events.emit("overlay", undefined);
     this.events.emit("state", undefined);
   }
@@ -605,26 +651,29 @@ export class Editor {
     if (!this.floating) return;
     this.edit?.cancel();
     this.edit = null;
+    const lifted = this.floating.lifted;
     const src = this.floatingSource;
     this.floating = null;
     this.floatingSource = null;
-    this.selection = src;
+    this.selection = lifted ? src : this.preFloatSelection;
+    this.syncDirty();
     this.events.emit("overlay", undefined);
     this.events.emit("state", undefined);
   }
 
   /** Transforms the selection (or whole layer) in place. */
   transform(kind: "flipH" | "flipV" | "rotate"): void {
-    if (!this.canPaint()) return;
+    if (this.stroking || !this.canPaint()) return;
     if (!this.floating) this.lift();
     const f = this.floating;
     if (!f) return;
     const fn = kind === "flipH" ? flipHorizontal : kind === "flipV" ? flipVertical : rotateClockwise;
     const next = fn(f.buffer);
     if (kind === "rotate") {
-      // Rotate about the centre of the floating block.
-      f.x += Math.floor((f.buffer.width - next.width) / 2);
-      f.y += Math.floor((f.buffer.height - next.height) / 2);
+      // Rotate about the centre; rounding toward zero makes four rotations
+      // return the block exactly to where it started.
+      f.x += Math.trunc((f.buffer.width - next.width) / 2);
+      f.y += Math.trunc((f.buffer.height - next.height) / 2);
     }
     f.buffer = next;
     f.mask = fn(f.mask);
@@ -635,6 +684,7 @@ export class Editor {
   }
 
   deleteSelection(): void {
+    if (this.stroking) return;
     if (this.floating) {
       this.floating.buffer = new PixelBuffer(this.floating.buffer.width, this.floating.buffer.height);
       this.renderFloating();
@@ -677,8 +727,9 @@ export class Editor {
 
   /** Pastes a buffer as a floating selection at the top-left of the view or the original spot. */
   paste(buf: PixelBuffer | null = this.clipboard, at?: { x: number; y: number }): void {
-    if (!buf || !this.canPaint()) return;
+    if (this.stroking || !buf || !this.canPaint()) return;
     this.commitFloating();
+    this.preFloatSelection = this.selection;
     if (this.tool !== "move" && this.tool !== "select") this.setTool("move");
     const x = at?.x ?? Math.max(0, Math.floor((this.doc.width - buf.width) / 2));
     const y = at?.y ?? Math.max(0, Math.floor((this.doc.height - buf.height) / 2));
@@ -688,8 +739,12 @@ export class Editor {
     this.floating = { buffer: buf.clone(), mask, x, y, lifted: false };
     this.selection = selectionFromFloating(this.doc.width, this.doc.height, this.floating);
     this.renderFloating();
+    this.syncDirty();
     this.events.emit("state", undefined);
   }
+
+  /** Selection to restore if a paste is cancelled. */
+  private preFloatSelection: Selection | null = null;
 
   // ------------------------------------------------------------------ history
 
@@ -722,6 +777,8 @@ export class Editor {
   }
 
   destroy(): void {
+    this.doc.history.onChange = null;
+    this.doc.beforeStructuralChange = null;
     this.unsubscribe?.();
     this.events.clear();
   }

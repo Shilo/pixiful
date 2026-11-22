@@ -10,8 +10,11 @@ export type Chrome = "full" | "minimal" | "none";
 export interface SaveResult {
   /** Flattened PNG of the current frame. */
   png: Blob;
-  /** Animated GIF when the document has more than one frame, otherwise null. */
-  gif: Blob | null;
+  /**
+   * Encodes the animation as a GIF when the document has more than one
+   * frame, otherwise null. Encoding only happens if you call it.
+   */
+  gif: (() => Promise<Blob>) | null;
   /** Editable project (layers, frames, palette) as a JSON Blob. */
   project: Blob;
   width: number;
@@ -47,9 +50,11 @@ export interface PixelEditorOptions {
   onClose?: () => void;
   /** Called after every edit, undo or redo (debounce it before doing heavy work). */
   onChange?: () => void;
+  /** Called when the document is replaced (new, open, project load). */
+  onDocumentChange?: () => void;
   /** Called whenever the unsaved-changes flag flips. */
   onDirtyChange?: (dirty: boolean) => void;
-  /** Upper bound for undo memory in megabytes (default 256). */
+  /** Upper bound for undo memory in megabytes (default 128). */
   historyLimitMB?: number;
 }
 

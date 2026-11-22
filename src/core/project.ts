@@ -6,7 +6,8 @@
  */
 import { PixelBuffer } from "./buffer.js";
 import { parseHex, toHex } from "./color.js";
-import { PixelDocument, type Frame, type Layer } from "./document.js";
+import { MAX_SIZE, PixelDocument, type Frame, type Layer } from "./document.js";
+import type { HistoryOptions } from "./history.js";
 
 export const PROJECT_FORMAT = "pixel-editor-project";
 export const PROJECT_VERSION = 1;
@@ -59,8 +60,23 @@ export function isProjectFile(value: unknown): value is ProjectFile {
   return typeof value === "object" && value !== null && (value as { format?: unknown }).format === PROJECT_FORMAT;
 }
 
-export async function deserializeProject(input: string | ProjectFile): Promise<PixelDocument> {
+/** Limits applied while opening untrusted project files. */
+export const PROJECT_LIMITS = {
+  /** Largest project text accepted (characters). */
+  maxChars: 512 * 1024 * 1024,
+  maxLayers: 256,
+  maxFrames: 4096,
+  /** Upper bound for all decoded pixel data together. */
+  maxDecodedBytes: 1024 * 1024 * 1024,
+};
+
+const fail = (msg: string): never => {
+  throw new ProjectFormatError(msg);
+};
+
+export async function deserializeProject(input: string | ProjectFile, opts: { history?: HistoryOptions } = {}): Promise<PixelDocument> {
   let file: unknown = input;
+  if (typeof input === "string" && input.length > PROJECT_LIMITS.maxChars) fail("This project file is too large to open.");
   if (typeof input === "string") {
     try {
       file = JSON.parse(input);
@@ -68,33 +84,54 @@ export async function deserializeProject(input: string | ProjectFile): Promise<P
       throw new ProjectFormatError("This file is not a valid project (it is not JSON).");
     }
   }
-  if (!isProjectFile(file)) throw new ProjectFormatError("This file is not a project created by this editor.");
-  if (file.version > PROJECT_VERSION) {
-    throw new ProjectFormatError(`This project was saved by a newer version (format ${file.version}). Update the editor to open it.`);
+  if (!isProjectFile(file)) fail("This file is not a project created by this editor.");
+  const f = file as ProjectFile;
+  if (typeof f.version !== "number" || !Number.isInteger(f.version) || f.version < 1) fail("This project file has no valid format version.");
+  if (f.version > PROJECT_VERSION) fail(`This project was saved by a newer version (format ${f.version}). Update the editor to open it.`);
+  const { width, height } = f;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > MAX_SIZE || height > MAX_SIZE) {
+    fail(`The project size must be between 1 and ${MAX_SIZE} pixels on each side.`);
   }
-  const { width, height } = file;
-  if (!Array.isArray(file.layers) || !file.layers.length || !Array.isArray(file.frames) || !file.frames.length) {
-    throw new ProjectFormatError("The project has no layers or frames.");
-  }
-  const palette = (file.palette ?? []).map(parseHex).filter((c): c is number => c !== null);
-  const doc = new PixelDocument({ width, height, palette });
-  doc._restore(
-    file.layers.map((l) => ({
-      id: String(l.id),
-      name: String(l.name ?? "Layer"),
-      visible: l.visible !== false,
-      locked: !!l.locked,
-      opacity: clamp01(Number(l.opacity ?? 1)),
-    })),
-    file.frames.map((f) => ({ id: String(f.id), duration: Math.max(10, Number(f.duration) || 100) })),
-  );
+  if (!Array.isArray(f.layers) || !f.layers.length || !Array.isArray(f.frames) || !f.frames.length) fail("The project has no layers or frames.");
+  if (f.layers.length > PROJECT_LIMITS.maxLayers) fail(`The project has more than ${PROJECT_LIMITS.maxLayers} layers.`);
+  if (f.frames.length > PROJECT_LIMITS.maxFrames) fail(`The project has more than ${PROJECT_LIMITS.maxFrames} frames.`);
+  const cels = Array.isArray(f.cels) ? f.cels : [];
   const expected = width * height * 4;
-  for (const cel of file.cels ?? []) {
-    if (!doc.layer(cel.layer) || !doc.frame(cel.frame)) continue;
+  if (cels.length * expected > PROJECT_LIMITS.maxDecodedBytes) fail("The project is too large to open in this browser.");
+
+  // IDs are re-issued on load: file IDs only link cels to layers and frames,
+  // so malformed, duplicate or reserved IDs can never alias each other.
+  const layerIds = new Map<string, string>();
+  const frameIds = new Map<string, string>();
+  const layers: Layer[] = f.layers.map((l) => {
+    const id = PixelDocument.newId("l");
+    const key = String(l?.id);
+    if (!layerIds.has(key)) layerIds.set(key, id);
+    return { id, name: String(l?.name ?? "Layer").slice(0, 200), visible: l?.visible !== false, locked: !!l?.locked, opacity: clamp01(Number(l?.opacity ?? 1)) };
+  });
+  const frames: Frame[] = f.frames.map((fr) => {
+    const id = PixelDocument.newId("f");
+    const key = String(fr?.id);
+    if (!frameIds.has(key)) frameIds.set(key, id);
+    return { id, duration: Math.min(10000, Math.max(10, Math.round(Number(fr?.duration)) || 100)) };
+  });
+  const palette = (Array.isArray(f.palette) ? f.palette : []).slice(0, 4096).map((h) => parseHex(String(h))).filter((c): c is number => c !== null);
+  const doc = new PixelDocument({ width, height, palette, history: opts.history });
+  doc._restore(layers, frames);
+  const seen = new Set<string>();
+  for (const cel of cels) {
+    const layer = layerIds.get(String(cel?.layer));
+    const frame = frameIds.get(String(cel?.frame));
+    if (!layer || !frame) continue;
+    const k = `${layer}/${frame}`;
+    if (seen.has(k)) fail("The project lists the same cel twice.");
+    seen.add(k);
+    if (cel.encoding !== "base64" && cel.encoding !== "deflate-raw+base64") fail("A cel in this project uses an unknown encoding.");
+    if (typeof cel.data !== "string") fail("A cel in this project is damaged (missing data).");
     let bytes = fromBase64(cel.data);
-    if (cel.encoding === "deflate-raw+base64") bytes = await decompress(bytes);
-    if (bytes.length !== expected) throw new ProjectFormatError("A cel in this project is damaged (unexpected size).");
-    doc._setCel(cel.layer, cel.frame, new PixelBuffer(width, height, new Uint32Array(bytes.buffer, bytes.byteOffset, width * height).slice()));
+    if (cel.encoding === "deflate-raw+base64") bytes = await decompress(bytes, expected);
+    if (bytes.length !== expected) fail("A cel in this project is damaged (unexpected size).");
+    doc._setCel(layer, frame, new PixelBuffer(width, height, new Uint32Array(bytes.buffer, bytes.byteOffset, width * height).slice()));
   }
   doc.history.clear();
   return doc;
@@ -102,15 +139,26 @@ export async function deserializeProject(input: string | ProjectFile): Promise<P
 
 const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1);
 
-async function pipe(data: Uint8Array, stream: { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> }): Promise<Uint8Array> {
+async function pipe(
+  data: Uint8Array,
+  stream: { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> },
+  maxBytes = Infinity,
+): Promise<Uint8Array> {
   const writer = stream.writable.getWriter();
-  void writer.write(data as Uint8Array<ArrayBuffer>);
-  void writer.close();
+  // Both sides are observed so a corrupt stream never leaves an unhandled rejection.
+  const written = writer.write(data as Uint8Array<ArrayBuffer>).then(() => writer.close()).catch(() => {});
   const chunks: Uint8Array[] = [];
   const reader = stream.readable.getReader();
+  let total = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    total += value.length;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      await written;
+      throw new ProjectFormatError("A cel in this project is damaged (it expands beyond its size).");
+    }
     chunks.push(value);
   }
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
@@ -127,11 +175,12 @@ async function compress(data: Uint8Array): Promise<Uint8Array | null> {
   return pipe(data, new CompressionStream("deflate-raw") as unknown as { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> });
 }
 
-async function decompress(data: Uint8Array): Promise<Uint8Array> {
+async function decompress(data: Uint8Array, maxBytes: number): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") throw new ProjectFormatError("This browser cannot decompress project data.");
   try {
-    return await pipe(data, new DecompressionStream("deflate-raw") as unknown as { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> });
-  } catch {
+    return await pipe(data, new DecompressionStream("deflate-raw") as unknown as { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> }, maxBytes);
+  } catch (e) {
+    if (e instanceof ProjectFormatError) throw e;
     throw new ProjectFormatError("A cel in this project is damaged (could not decompress).");
   }
 }
@@ -144,7 +193,12 @@ function toBase64(bytes: Uint8Array): string {
 }
 
 function fromBase64(b64: string): Uint8Array {
-  const s = atob(b64);
+  let s: string;
+  try {
+    s = atob(b64);
+  } catch {
+    throw new ProjectFormatError("A cel in this project is damaged (invalid base64).");
+  }
   const out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out;

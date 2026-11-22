@@ -1,4 +1,6 @@
 export interface Command {
+  /** Assigned by History.push; identifies a revision of the document. */
+  revision?: number;
   readonly label: string;
   /** Approximate bytes retained by this entry, for the memory budget. */
   readonly bytes: number;
@@ -55,8 +57,16 @@ export class History {
     return this.savedAt !== this.undoStack.length;
   }
 
+  private nextRevision = 1;
+
+  /** Identifies the current document state; 0 means "as opened". */
+  get revision(): number {
+    return this.undoStack.at(-1)?.revision ?? 0;
+  }
+
   /** Records a command that has already been applied. */
   push(cmd: Command): void {
+    cmd.revision = this.nextRevision++;
     if (this.savedAt > this.undoStack.length) this.savedAt = -1;
     for (const c of this.redoStack) this.bytes -= c.bytes;
     this.redoStack = [];
@@ -66,6 +76,12 @@ export class History {
       const dropped = this.undoStack.shift()!;
       this.bytes -= dropped.bytes;
       this.savedAt = this.savedAt > 0 ? this.savedAt - 1 : -1;
+    }
+    if (this.bytes > this.maxBytes) {
+      // A single change larger than the whole budget cannot be kept undoable.
+      this.undoStack = [];
+      this.bytes = 0;
+      this.savedAt = -1;
     }
     this.onChange?.();
   }
@@ -88,8 +104,17 @@ export class History {
     return true;
   }
 
-  markSaved(): void {
-    this.savedAt = this.undoStack.length;
+  /**
+   * Marks a revision as saved. Pass the `revision` captured when an async save
+   * started, so edits made while it was in flight stay unsaved.
+   */
+  markSaved(revision = this.revision): void {
+    if (revision === this.revision) this.savedAt = this.undoStack.length;
+    else if (revision === 0) this.savedAt = 0;
+    else {
+      const i = this.undoStack.findIndex((c) => c.revision === revision);
+      this.savedAt = i >= 0 ? i + 1 : -1;
+    }
     this.onChange?.();
   }
 

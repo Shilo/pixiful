@@ -22,16 +22,25 @@ function ctx2d(c: HTMLCanvasElement | OffscreenCanvas): CanvasRenderingContext2D
 }
 
 /** Decodes any supported source into a PixelBuffer at its natural size. */
+/** Largest encoded file accepted for import. */
+export const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
+
 export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
+  const tooBig = (w: number, h: number) => w > MAX_SIZE || h > MAX_SIZE;
   if (typeof ImageData !== "undefined" && source instanceof ImageData) {
+    if (tooBig(source.width, source.height)) throw new ImageLoadError(`The image is ${source.width}×${source.height}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`);
     return PixelBuffer.fromRGBA(source.width, source.height, source.data);
   }
+  if (source instanceof Blob && source.size > MAX_IMPORT_BYTES) throw new ImageLoadError("This file is too large to open (over 256 MB).");
   let bitmap: ImageBitmap | HTMLImageElement | HTMLCanvasElement;
   try {
     if (typeof source === "string" || source instanceof URL) {
       const res = await fetch(String(source));
       if (!res.ok) throw new ImageLoadError(`Could not load the image (HTTP ${res.status}).`);
-      bitmap = await createImageBitmap(await res.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+      if (Number(res.headers.get("content-length")) > MAX_IMPORT_BYTES) throw new ImageLoadError("This image is too large to open (over 256 MB).");
+      const blob = await res.blob();
+      if (blob.size > MAX_IMPORT_BYTES) throw new ImageLoadError("This image is too large to open (over 256 MB).");
+      bitmap = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     } else if (source instanceof Blob) {
       bitmap = await createImageBitmap(source, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     } else {
@@ -41,17 +50,21 @@ export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
     if (err instanceof ImageLoadError) throw err;
     throw new ImageLoadError("This file could not be read as an image. Try a PNG, GIF, JPEG or WebP.");
   }
-  const w = "naturalWidth" in bitmap && bitmap.naturalWidth ? bitmap.naturalWidth : bitmap.width;
-  const h = "naturalHeight" in bitmap && bitmap.naturalHeight ? bitmap.naturalHeight : bitmap.height;
-  if (!w || !h) throw new ImageLoadError("The image is empty.");
-  if (w > MAX_SIZE || h > MAX_SIZE) throw new ImageLoadError(`The image is ${w}×${h}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`);
-  const canvas = makeCanvas(w, h);
-  const ctx = ctx2d(canvas);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(bitmap as CanvasImageSource, 0, 0);
-  const data = ctx.getImageData(0, 0, w, h);
-  if ("close" in bitmap && typeof bitmap.close === "function" && bitmap !== source) bitmap.close();
-  return PixelBuffer.fromRGBA(w, h, data.data);
+  const owned = bitmap !== source && "close" in bitmap && typeof bitmap.close === "function";
+  try {
+    const w = "naturalWidth" in bitmap && bitmap.naturalWidth ? bitmap.naturalWidth : bitmap.width;
+    const h = "naturalHeight" in bitmap && bitmap.naturalHeight ? bitmap.naturalHeight : bitmap.height;
+    if (!w || !h) throw new ImageLoadError("The image is empty.");
+    if (tooBig(w, h)) throw new ImageLoadError(`The image is ${w}×${h}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`);
+    const canvas = makeCanvas(w, h);
+    const ctx = ctx2d(canvas);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(bitmap as CanvasImageSource, 0, 0);
+    const data = ctx.getImageData(0, 0, w, h);
+    return PixelBuffer.fromRGBA(w, h, data.data);
+  } finally {
+    if (owned) (bitmap as ImageBitmap).close();
+  }
 }
 
 /** Encodes pixels as a PNG Blob (lossless). */
