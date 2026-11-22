@@ -46,6 +46,9 @@ export const PROFILES: Profile[] = [
   { name: "portrait-monitor-1080x1920", width: 1080, height: 1920, dpr: 1, touch: false },
   { name: "short-wide-1600x500", width: 1600, height: 500, dpr: 1, touch: false },
   { name: "embed-480x400", width: 480, height: 400, dpr: 2, touch: false },
+  { name: "embed-600x300", width: 600, height: 300, dpr: 2, touch: false },
+  { name: "embed-1000x260", width: 1000, height: 260, dpr: 1, touch: false },
+  { name: "embed-tall-300x800", width: 300, height: 800, dpr: 2, touch: true },
   { name: "embed-320x320", width: 320, height: 320, dpr: 2, touch: true },
 ];
 
@@ -65,7 +68,11 @@ async function load(page: Page, p: Profile) {
     for (let y = 4; y < 28; y++) for (let x = 6; x < 26; x++) data.set([(x * 9) & 255, (y * 7) & 255, 160, 255], (y * w + x) * 4);
     await (document.querySelector("pixel-editor") as unknown as { open(i: ImageData): Promise<void> }).open(new ImageData(data, w, w));
   });
-  // Wait until the fitted geometry stops changing (layout + refit settle).
+  await settle(page);
+}
+
+/** Waits until the fitted geometry stops changing (layout + refit settle). */
+async function settle(page: Page) {
   let last = "";
   for (let i = 0; i < 40; i++) {
     await page.waitForTimeout(60);
@@ -93,18 +100,49 @@ async function measure(page: Page) {
     const [panX, panY, zoom, dpr] = canvas.dataset.view!.split(",").map(Number) as [number, number, number, number];
     const info = (document.querySelector("pixel-editor") as unknown as { info: { width: number; height: number } }).info;
     const art = { x: panX / dpr, y: panY / dpr, w: (info.width * zoom) / dpr, h: (info.height * zoom) / dpr, name: "artwork" };
-    const targets = [...root.querySelectorAll(".float button")].filter(visible).map((b) => {
+    const targets = [...root.querySelectorAll(".float button, .float input")].filter(visible).map((b) => {
       const r = b.getBoundingClientRect();
       return { name: b.getAttribute("aria-label") || b.textContent?.trim() || b.className, w: r.width, h: r.height };
+    });
+    // Content hidden inside a group (clipped or behind an invisible scroll) is unreachable.
+    // The frame track and layer list are deliberate, visible scrollers.
+    const hidden = [...root.querySelectorAll(".float")].filter(visible).flatMap((el) => {
+      const e = el as HTMLElement;
+      if (e.matches(".panel")) return [];
+      const overX = e.scrollWidth > e.clientWidth + 1;
+      const overY = e.scrollHeight > e.clientHeight + 1;
+      return overX || overY ? [`${e.className} hides ${overX ? e.scrollWidth - e.clientWidth : e.scrollHeight - e.clientHeight}px of controls`] : [];
     });
     return {
       app: { w: a.width, h: a.height },
       floats,
       art,
       targets,
+      hidden,
       pageOverflow: document.documentElement.scrollWidth > innerWidth + 1 || document.documentElement.scrollHeight > innerHeight + 1,
     };
   });
+}
+
+function check(p: Profile, m: Awaited<ReturnType<typeof measure>>, minArt = 64): string[] {
+  const problems: string[] = [];
+  if (m.pageOverflow) problems.push("page scrolls (overflow)");
+  for (const f of m.floats) {
+    if (f.x < -0.5 || f.y < -0.5 || f.x + f.w > m.app.w + 0.5 || f.y + f.h > m.app.h + 0.5) problems.push(`${f.name} leaves the editor (${Math.round(f.x)},${Math.round(f.y)} ${Math.round(f.w)}×${Math.round(f.h)})`);
+  }
+  for (let i = 0; i < m.floats.length; i++) {
+    for (let j = i + 1; j < m.floats.length; j++) {
+      if (overlap(m.floats[i]!, m.floats[j]!)) problems.push(`${m.floats[i]!.name} overlaps ${m.floats[j]!.name}`);
+    }
+  }
+  // Compact Layers is a temporary sheet and may cover the artwork; everything else must not.
+  const compact = m.app.w <= 640;
+  for (const f of m.floats) if (!(compact && f.name.includes("panel")) && overlap(f, m.art, 2)) problems.push(`${f.name} covers the artwork`);
+  if (m.art.w < minArt || m.art.h < minArt) problems.push(`artwork fitted too small (${Math.round(m.art.w)}×${Math.round(m.art.h)}px)`);
+  const min = p.touch ? 44 : 28;
+  for (const t of m.targets) if (Math.min(t.w, t.h) < min - 0.5) problems.push(`target "${t.name}" is ${Math.round(t.w)}×${Math.round(t.h)}`);
+  problems.push(...m.hidden);
+  return problems;
 }
 
 const overlap = (a: Box, b: Box, slack = 1) =>
@@ -121,22 +159,30 @@ for (const p of PROFILES) {
 
     test(`layout holds at ${p.width}×${p.height} @${p.dpr}x`, async ({ page }) => {
       await load(page, p);
-      const m = await measure(page);
-      const problems: string[] = [];
-      if (m.pageOverflow) problems.push("page scrolls (overflow)");
-      for (const f of m.floats) {
-        if (f.x < -0.5 || f.y < -0.5 || f.x + f.w > m.app.w + 0.5 || f.y + f.h > m.app.h + 0.5) problems.push(`${f.name} leaves the editor (${Math.round(f.x)},${Math.round(f.y)} ${Math.round(f.w)}×${Math.round(f.h)})`);
-      }
-      for (let i = 0; i < m.floats.length; i++) {
-        for (let j = i + 1; j < m.floats.length; j++) {
-          if (overlap(m.floats[i]!, m.floats[j]!)) problems.push(`${m.floats[i]!.name} overlaps ${m.floats[j]!.name}`);
-        }
-      }
-      for (const f of m.floats) if (overlap(f, m.art, 2)) problems.push(`${f.name} covers the artwork`);
-      if (m.art.w < 64 || m.art.h < 64) problems.push(`artwork fitted too small (${Math.round(m.art.w)}px)`);
-      const min = p.touch ? 40 : 28; // 44pt goal; 40 allowed only in the 320px compact dock
-      for (const t of m.targets) if (Math.min(t.w, t.h) < min - 0.5) problems.push(`target "${t.name}" is ${Math.round(t.w)}×${Math.round(t.h)}`);
+      const problems = check(p, await measure(page));
       await page.screenshot({ path: `docs/testing/devices/${p.name}.png` });
+      expect(problems, problems.join("\n")).toEqual([]);
+    });
+
+    test(`layers and animation open at ${p.width}×${p.height}`, async ({ page }) => {
+      await load(page, p);
+      // Second layer opens Layers on roomy hosts; second frame opens the timeline.
+      await page.keyboard.press("Shift+n");
+      await page.keyboard.press("Alt+n");
+      const root = page.locator("pixel-editor");
+      if (await root.locator(".panel").isHidden()) await root.getByRole("button", { name: "Layers", exact: true }).click();
+      await settle(page);
+      const problems = check(p, await measure(page), 32);
+      await page.screenshot({ path: `docs/testing/devices/${p.name}-panels.png` });
+      expect(problems, problems.join("\n")).toEqual([]);
+    });
+
+    test(`rotation keeps a usable layout from ${p.width}×${p.height}`, async ({ page }) => {
+      test.skip(!p.touch, "orientation applies to handheld devices");
+      await load(page, p);
+      await page.setViewportSize({ width: p.height, height: p.width });
+      await settle(page);
+      const problems = check({ ...p, width: p.height, height: p.width }, await measure(page));
       expect(problems, problems.join("\n")).toEqual([]);
     });
 

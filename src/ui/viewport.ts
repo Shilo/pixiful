@@ -177,11 +177,15 @@ export class Viewport {
   fit(): void {
     const { width, height } = this.editor.doc;
     const a = this.area();
-    const availW = a.w - 32 * this.dpr;
-    const availH = a.h - 32 * this.dpr;
+    // 16 px breathing room, shrinking to 4 px when the space is tight.
+    const margin = Math.min(32, Math.max(8, Math.min(a.w, a.h) * 0.06)) * this.dpr;
+    const availW = a.w - margin;
+    const availH = a.h - margin;
     if (availW <= 0 || availH <= 0) return;
     let z = LEVELS[0]!;
     for (const l of LEVELS) if (width * l <= availW && height * l <= availH) z = l;
+    // Larger than every crisp level allows: use the exact fractional fit.
+    if (width * z > availW || height * z > availH) z = Math.max(0.01, Math.min(availW / width, availH / height));
     // Cap the initial magnification so tiny sprites are not absurdly large.
     z = Math.min(z, nearestLevel(40 * this.dpr));
     this.zoom = z;
