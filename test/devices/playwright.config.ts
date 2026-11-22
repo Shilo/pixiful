@@ -6,8 +6,8 @@ export default defineConfig({
   testDir: ".",
   timeout: 45_000,
   fullyParallel: true,
-  // Playwright WebKit touch taps occasionally time out under full parallel load; one retry absorbs that harness flake.
-  retries: 1,
+  // No retries: settle() waits for geometry drawn at the current canvas size (iteration 4 root-caused the old flake).
+  retries: 0,
   reporter: [["list"]],
   use: { baseURL: `http://localhost:${PORT}/` },
   webServer: {

@@ -72,15 +72,29 @@ async function load(page: Page, p: Profile) {
 }
 
 /** Waits until the fitted geometry stops changing (layout + refit settle). */
-async function settle(page: Page) {
+const currentView = (page: Page) => page.evaluate(() => document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas")!.getAttribute("data-view") ?? "");
+
+/**
+ * Waits until the published geometry is current: animations done, the canvas
+ * backing store matches its CSS box at the device ratio (so the view was drawn
+ * for the new size), the view differs from `before` when given, and three polls agree.
+ */
+async function settle(page: Page, before?: string) {
   // Entry animations scale controls (0.98 to 1); measure only once they have finished.
   await page.waitForFunction(() => document.querySelector("pixel-editor")!.shadowRoot!.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 5000 }).catch(() => {});
   let last = "";
   let stable = 0;
-  for (let i = 0; i < 60 && stable < 3; i++) {
+  for (let i = 0; i < 80 && stable < 3; i++) {
     await page.waitForTimeout(60);
-    const v = await page.evaluate(() => document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas")!.getAttribute("data-view") ?? "");
-    stable = v && v === last ? stable + 1 : 0;
+    const v = await page.evaluate(() => {
+      const c = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+      const view = c.getAttribute("data-view") ?? "";
+      const dpr = Number(view.split(",")[3]) || devicePixelRatio;
+      const current = Math.abs(c.width - Math.round(c.clientWidth * dpr)) <= 1 && Math.abs(c.height - Math.round(c.clientHeight * dpr)) <= 1;
+      return current ? view : "";
+    });
+    const fresh = v && (!before || v !== before);
+    stable = fresh && v === last ? stable + 1 : 0;
     last = v;
   }
 }
@@ -183,8 +197,9 @@ for (const p of PROFILES) {
     test(`rotation keeps a usable layout from ${p.width}×${p.height}`, async ({ page }) => {
       test.skip(!p.touch, "orientation applies to handheld devices");
       await load(page, p);
+      const before = await currentView(page);
       await page.setViewportSize({ width: p.height, height: p.width });
-      await settle(page);
+      await settle(page, before);
       const problems = check({ ...p, width: p.height, height: p.width }, await measure(page));
       expect(problems, problems.join("\n")).toEqual([]);
     });

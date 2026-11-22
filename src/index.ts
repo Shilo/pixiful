@@ -15,6 +15,9 @@ export { PixelEditorElement };
 export type { PixelEditorEventMap, SaveDetail } from "./element.js";
 export type { ImageSource, PixelEditorOptions, SaveResult, ExportOptions, DocumentInfo, Theme, Chrome } from "./types.js";
 
+export { ImageLoadError, ProjectFormatError, MemoryBudgetError } from "./errors.js";
+export type { ToolId, EditorState } from "./types.js";
+
 export const DEFAULT_TAG = "pixel-editor";
 
 /**

@@ -67,6 +67,19 @@ export interface PixelEditorOptions {
   historyLimitMB?: number;
 }
 
+/** Tool ids accepted by `setTool` and reported by `getState`. */
+export type ToolId = "pencil" | "eraser" | "fill" | "picker" | "shape" | "select" | "move" | "hand";
+
+/** Snapshot returned by `getState()`. */
+export interface EditorState {
+  tool: ToolId;
+  primary: string;
+  secondary: string;
+  brushSize: number;
+  mirrorX: boolean;
+  mirrorY: boolean;
+}
+
 export interface ExportOptions {
   format?: "png" | "gif" | "spritesheet";
   /** Integer upscale (nearest neighbour). Default 1. */

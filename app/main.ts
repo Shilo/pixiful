@@ -31,6 +31,9 @@ async function start(): Promise<void> {
   let writing: Promise<void> | null = null;
   let queued = false;
   let recoveryOk = true;
+  /** Counts edits; recovery records and saves are tagged with it. */
+  let editSeq = 0;
+  let saveSeq = 0;
   const writeRecovery = async () => {
     if (writing) {
       queued = true;
@@ -40,9 +43,10 @@ async function start(): Promise<void> {
     writing = (async () => {
       try {
         if (!el.dirty) return;
+        const seq = editSeq;
         const project = await (await el.getProject()).text();
         if (id !== session.id) return; // document replaced meanwhile: stale write
-        await storeAutosave({ docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now() });
+        await storeAutosave({ docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq });
         if (!recoveryOk) el.dispatchEvent(new CustomEvent("recovery", { detail: { ok: true } }));
         recoveryOk = true;
       } catch {
@@ -98,6 +102,7 @@ async function start(): Promise<void> {
     saveButton: false, // recovery protects work; ⌘S / the Document menu save; Export is the primary action
     projectDownload: false, // Save already writes the project file
     onSaveStart: () => {
+      saveSeq = editSeq; // the snapshot about to be saved includes at least these edits
       if (picker && !session.handle && !session.pendingHandle) {
         session.pendingHandle = picker({
           suggestedName: fileName(el.info?.title ?? "Untitled"),
@@ -107,10 +112,16 @@ async function start(): Promise<void> {
     },
     onSave: async (result) => {
       const id = session.id;
+      const seq = saveSeq;
       await saveToDisk(result);
-      if (id === session.id) await clearAutosave(id).catch(() => {});
+      if (id === session.id) await clearAutosave(id, seq).catch(() => {});
+      // Edits made during the save keep their recovery record fresh.
+      if (editSeq > seq) schedule();
     },
-    onChange: schedule,
+    onChange: () => {
+      editSeq++;
+      schedule();
+    },
   };
   // A new or opened document is a new session: never save B over A's file.
   el.addEventListener("documentchange", () => {

@@ -13,6 +13,8 @@ export interface Autosave {
   title: string;
   project: string;
   savedAt: number;
+  /** Edit sequence number the snapshot was taken at (monotonic within a session). */
+  seq?: number;
 }
 
 function open(): Promise<IDBDatabase> {
@@ -56,12 +58,16 @@ export async function storeAutosave(v: Autosave): Promise<void> {
   });
 }
 
-/** Clears the record only if it still belongs to `docId` (a newer document is never erased). */
-export async function clearAutosave(docId: string): Promise<void> {
+/**
+ * Clears the record only if it still belongs to `docId` and is no newer than the
+ * saved snapshot (`seq`), so edits made while a save was in flight are never erased.
+ */
+export async function clearAutosave(docId: string, seq = Infinity): Promise<void> {
   await tx("readwrite", (s) => {
     const get = s.get(KEY);
     get.onsuccess = () => {
-      if ((get.result as Autosave | undefined)?.docId === docId) s.delete(KEY);
+      const rec = get.result as Autosave | undefined;
+      if (rec?.docId === docId && (rec.seq ?? 0) <= seq) s.delete(KEY);
     };
   });
 }

@@ -3,9 +3,8 @@ import { PixelBuffer, MAX_SIZE } from "../core/index.js";
 
 import type { ImageSource } from "../types.js";
 
-export class ImageLoadError extends Error {
-  override name = "ImageLoadError";
-}
+import { ImageLoadError } from "../errors.js";
+export { ImageLoadError };
 
 function makeCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas {
   if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(w, h);

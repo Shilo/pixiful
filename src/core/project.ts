@@ -52,9 +52,8 @@ export async function projectToJSON(doc: PixelDocument): Promise<string> {
   return JSON.stringify(await serializeProject(doc));
 }
 
-export class ProjectFormatError extends Error {
-  override name = "ProjectFormatError";
-}
+import { ProjectFormatError } from "../errors.js";
+export { ProjectFormatError };
 
 export function isProjectFile(value: unknown): value is ProjectFile {
   return typeof value === "object" && value !== null && (value as { format?: unknown }).format === PROJECT_FORMAT;

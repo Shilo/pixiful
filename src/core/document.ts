@@ -34,10 +34,8 @@ export const MAX_SIZE = 4096;
 /** Default ceiling for live pixel buffers (all allocated cels together). */
 export const DEFAULT_MAX_LIVE_BYTES = 512 * 1024 * 1024;
 
-/** Thrown when an operation would exceed the document's live-memory budget. Nothing is changed. */
-export class MemoryBudgetError extends RangeError {
-  override name = "MemoryBudgetError";
-}
+import { MemoryBudgetError } from "../errors.js";
+export { MemoryBudgetError };
 
 export interface NewDocumentOptions {
   width: number;

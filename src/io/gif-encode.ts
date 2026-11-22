@@ -3,12 +3,13 @@
  * back to the main thread (e.g. when a Content Security Policy forbids blob:
  * workers). Cancellable through an AbortSignal.
  */
-import { encodeGif, type PixelDocument } from "../core/index.js";
+import { encodeGif, type GifFrame, type PixelDocument } from "../core/index.js";
 import GifWorker from "../core/gif.worker.ts?worker&inline";
 
 export async function encodeDocumentGif(doc: PixelDocument, scale: number, signal?: AbortSignal): Promise<Blob> {
-  // Flatten on this thread (fast), then hand the buffers over without copying.
-  const frames = doc.frames.map((f) => ({ data: doc.composite(f.id).data, duration: f.duration }));
+  // Flatten on this thread, yielding regularly so a Cancel is seen promptly,
+  // then hand the buffers over without copying.
+  const frames = await flatten(doc, signal);
   const { width, height } = doc;
   let worker: Worker | null = null;
   try {
@@ -17,6 +18,7 @@ export async function encodeDocumentGif(doc: PixelDocument, scale: number, signa
     worker = null;
   }
   if (!worker) {
+    signal?.throwIfAborted();
     const bytes = encodeGif(width, height, frames, { scale });
     return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: "image/gif" });
   }
@@ -48,4 +50,19 @@ export async function encodeDocumentGif(doc: PixelDocument, scale: number, signa
     };
     w.postMessage({ width, height, frames, opts: { scale } }, frames.map((f) => f.data.buffer));
   });
+}
+
+async function flatten(doc: PixelDocument, signal?: AbortSignal): Promise<GifFrame[]> {
+  const out: GifFrame[] = [];
+  let t = performance.now();
+  for (const f of doc.frames) {
+    signal?.throwIfAborted();
+    out.push({ data: doc.composite(f.id).data, duration: f.duration });
+    if (performance.now() - t > 12) {
+      await new Promise((r) => setTimeout(r, 0));
+      t = performance.now();
+    }
+  }
+  signal?.throwIfAborted();
+  return out;
 }

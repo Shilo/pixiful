@@ -4,7 +4,7 @@
  * element connects, so hosts pay nothing until the editor is shown.
  */
 import type { PixelDocument } from "./core/document.js";
-import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult } from "./types.js";
+import type { DocumentInfo, EditorState, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolId } from "./types.js";
 import type { Workspace } from "./ui/mount.js";
 
 export type SaveDetail = SaveResult & { waitUntil(promise: Promise<unknown>): void };
@@ -127,10 +127,13 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     queueMicrotask(() => {
       if (this.isConnected) return;
       this.generation++;
-      // A mount that never finished settles its readiness instead of hanging.
-      if (!this.ws && !this.readySettled) this.rejectReady(new DOMException("The editor was removed before it finished loading.", "AbortError"));
+      // A mount or initial load that never finished settles its readiness instead of hanging.
+      const finished = this.readySettled;
+      if (!finished) this.rejectReady(new DOMException("The editor was removed before it finished loading.", "AbortError"));
       if (this.ws) {
-        this.preserved = { doc: this.ws.editor.doc, title: this.ws.title };
+        // Keep the work across a re-insert, but never a transient blank document
+        // from an interrupted initial load (the next connect loads the source again).
+        if (finished || this.ws.editor.dirty) this.preserved = { doc: this.ws.editor.doc, title: this.ws.title };
         this.ws.destroy();
       }
       this.ws = null;
@@ -235,31 +238,39 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
   }
 
   undo(): void {
-    this.ws?.editor.undo();
+    this.ws?.undoAnnounced();
   }
 
-  /** Current tool, colours and brush size (for hosts driving `chrome="none"`). */
-  getState(): { tool: string; primary: string; secondary: string; brushSize: number; mirrorX: boolean; mirrorY: boolean } | null {
+  /** Current tool, colours and brush size (for hosts driving `chrome="none"`), or `null` before `ready`. */
+  getState(): EditorState | null {
     return this.ws?.state() ?? null;
   }
 
-  /** Selects a tool: "pencil", "eraser", "fill", "picker", "shape", "select", "move" or "hand". */
-  setTool(tool: string): void {
-    this.ws?.setTool(tool);
+  /** The workspace, or an InvalidStateError when called before `ready` resolves. */
+  private live(): Workspace {
+    if (!this.ws) throw new DOMException("Await editor.ready before setting editor state.", "InvalidStateError");
+    return this.ws;
   }
 
-  /** Sets the primary (default) or secondary colour from a CSS hex string. */
+  /** Selects a tool. Throws RangeError for an unknown id and InvalidStateError before `ready`. */
+  setTool(tool: ToolId): void {
+    this.live().setTool(tool);
+  }
+
+  /** Sets the primary (default) or secondary colour from a hex string (#rgb, #rrggbb or #rrggbbaa). */
   setColor(hex: string, which: "primary" | "secondary" = "primary"): void {
-    this.ws?.setColor(hex, which);
+    if (which !== "primary" && which !== "secondary") throw new RangeError(`Colour target must be "primary" or "secondary", not "${String(which)}".`);
+    this.live().setColor(hex, which);
   }
 
-  /** Sets the pencil/eraser size in pixels (1–64). */
+  /** Sets the pencil and eraser size: a whole number of pixels from 1 to 64. */
   setBrushSize(size: number): void {
-    this.ws?.editor.updateSettings({ size, eraserSize: size });
+    if (!Number.isInteger(size) || size < 1 || size > 64) throw new RangeError(`Brush size must be a whole number from 1 to 64, not ${String(size)}.`);
+    this.live().editor.updateSettings({ size, eraserSize: size });
   }
 
   redo(): void {
-    this.ws?.editor.redo();
+    this.ws?.redoAnnounced();
   }
 
   override addEventListener<K extends keyof PixelEditorEventMap>(type: K, listener: (this: PixelEditorElement, ev: PixelEditorEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions): void;

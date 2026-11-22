@@ -39,6 +39,17 @@ export class Viewport {
   private compCtx: CanvasRenderingContext2D;
   private compImage: ImageData;
   private onionCanvas: HTMLCanvasElement | null = null;
+  /** During playback: onion skin is suppressed and composited frames are cached (bounded). */
+  private playCache: Map<string, HTMLCanvasElement> | null = null;
+  private static readonly PLAY_CACHE_BYTES = 64 * 1024 * 1024;
+
+  /** Playback mode: hides the onion skin and caches each composited frame until any edit. */
+  setPlaying(on: boolean): void {
+    if (on === !!this.playCache) return;
+    this.playCache = on ? new Map() : null;
+    this.onionCanvas = null;
+    this.invalidate(null);
+  }
   private dpr = 1;
   private frameReq = 0;
   private dirtyAll = true;
@@ -50,6 +61,11 @@ export class Viewport {
   private panning: { x: number; y: number; px: number; py: number } | null = null;
   private pinch: { dist: number; zoom: number; cx: number; cy: number } | null = null;
   private drawingPointer: number | null = null;
+  /** Pointer type of the stroke in progress (a pen owns the canvas until it lifts). */
+  private drawingType = "";
+  /** A one-finger Fill or Eyedropper tap waits for pointer-up, so a second finger can still claim a pinch. */
+  private lastInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+  private pendingTap: { id: number; input: PointerInput } | null = null;
   private fitted = false;
   private lastZoom = 0;
   /** True once the user zoomed or panned; until then resizes keep the art fitted. */
@@ -90,6 +106,7 @@ export class Viewport {
     this.bindInput();
     const off = [
       editor.events.on("pixels", ({ frameId, rect }) => {
+        this.playCache?.clear();
         if (frameId !== editor.activeFrameId) {
           if (editor.onionSkin) this.invalidate(null);
           return;
@@ -97,6 +114,7 @@ export class Viewport {
         this.invalidate(rect);
       }),
       editor.events.on("overlay", () => this.request()),
+      editor.events.on("history", () => this.playCache?.clear()),
       editor.events.on("frame", () => {
         this.onionCanvas = null;
         this.invalidate(null);
@@ -106,6 +124,7 @@ export class Viewport {
         this.request();
       }),
       editor.events.on("document", () => {
+        this.playCache?.clear();
         this.allocComposite();
         this.fitted = false;
         this.fit();
@@ -159,6 +178,14 @@ export class Viewport {
         this.panX = Math.round(w / 2 - cx * this.zoom);
         this.panY = Math.round(h / 2 - cy * this.zoom);
       }
+      // Resizing clears the bitmap: repaint in this same frame, so no blank frame is presented.
+      if (this.frameReq) {
+        cancelAnimationFrame(this.frameReq);
+        this.frameReq = 0;
+      }
+      this.lastZoom = this.zoom;
+      this.draw();
+      return;
     }
     this.lastZoom = this.zoom;
     this.request();
@@ -168,6 +195,7 @@ export class Viewport {
   /** Area (device px) available for the artwork, clear of rulers and floating chrome. */
   private area(): { x: number; y: number; w: number; h: number } {
     const i = this.getInsets();
+    this.lastInsets = i;
     const d = this.dpr;
     const x = Math.max(this.insetX, i.left * d);
     const y = Math.max(this.insetY, i.top * d);
@@ -278,8 +306,22 @@ export class Viewport {
     const doc = this.editor.doc;
     if (this.comp.width !== doc.width || this.comp.height !== doc.height) this.allocComposite();
     if (this.dirtyAll) {
-      doc.composite(this.editor.activeFrameId, this.comp);
-      this.compCtx.putImageData(this.compImage, 0, 0);
+      const id = this.editor.activeFrameId;
+      const cached = this.playCache?.get(id);
+      if (cached) {
+        this.compCtx.clearRect(0, 0, doc.width, doc.height);
+        this.compCtx.drawImage(cached, 0, 0);
+      } else {
+        doc.composite(id, this.comp);
+        this.compCtx.putImageData(this.compImage, 0, 0);
+        if (this.playCache && (this.playCache.size + 1) * doc.width * doc.height * 4 <= Viewport.PLAY_CACHE_BYTES) {
+          const c = document.createElement("canvas");
+          c.width = doc.width;
+          c.height = doc.height;
+          c.getContext("2d")!.drawImage(this.compCanvas, 0, 0);
+          this.playCache.set(id, c);
+        }
+      }
       this.onionCanvas = null;
     } else if (this.dirtyRect) {
       const r = this.dirtyRect;
@@ -292,7 +334,7 @@ export class Viewport {
 
   private onion(): HTMLCanvasElement | null {
     const ed = this.editor;
-    if (!ed.onionSkin || ed.doc.frames.length < 2) return null;
+    if (!ed.onionSkin || ed.doc.frames.length < 2 || this.playCache) return null;
     if (this.onionCanvas) return this.onionCanvas;
     const doc = ed.doc;
     const i = doc.frameIndex(ed.activeFrameId);
@@ -331,8 +373,11 @@ export class Viewport {
     ctx.fillStyle = bed;
     ctx.fillRect(0, 0, W, H);
 
-    // Transparency checkerboard (screen-fixed 8 css px cells, aligned to the document origin).
-    const cell = Math.max(2, Math.round(8 * this.dpr));
+    // Transparency checkerboard: 8 css px cells aligned to the document origin;
+    // with the pixel grid showing, cells snap to whole pixels so the two never beat.
+    const base = Math.max(2, Math.round(8 * this.dpr));
+    const gridOn = this.grid && z >= 6 * Math.max(1, this.dpr * 0.75);
+    const cell = gridOn ? z * Math.max(1, Math.round(base / z)) : base;
     const x0 = Math.max(0, this.panX);
     const y0 = Math.max(0, this.panY);
     const x1 = Math.min(W, this.panX + dw);
@@ -366,8 +411,8 @@ export class Viewport {
     }
 
     // Pixel grid once pixels are big enough to read individually.
-    if (this.grid && z >= 6 * Math.max(1, this.dpr * 0.75)) {
-      ctx.fillStyle = "rgba(20, 20, 30, 0.16)";
+    if (gridOn) {
+      ctx.fillStyle = cssVar(this.stage, "--pe-grid", "rgba(0, 0, 0, 0.18)");
       const gx0 = Math.max(0, Math.floor(-this.panX / z));
       const gx1 = Math.min(doc.width, Math.ceil((W - this.panX) / z));
       const gy0 = Math.max(0, Math.floor(-this.panY / z));
@@ -377,7 +422,16 @@ export class Viewport {
     }
 
     this.drawCornerMarks(dw, dh);
-    this.canvas.dataset.view = `${this.panX},${this.panY},${this.zoom},${this.dpr}`;
+    this.canvas.dataset.view = `${this.panX},${this.panY},${this.zoom},${this.dpr},${W},${H}`;
+    // The first-run caption sits under the artboard when there is room for it.
+    const artX = `${Math.round((this.panX + dw / 2) / this.dpr)}px`;
+    const artBottom = `${Math.round((this.panY + dh) / this.dpr)}px`;
+    const room = (H - (this.panY + dh)) / this.dpr - this.lastInsets.bottom; // insets cached by the last fit, not measured per frame
+    const st = this.stage.style;
+    if (st.getPropertyValue("--pe-art-x") !== artX) st.setProperty("--pe-art-x", artX);
+    if (st.getPropertyValue("--pe-art-bottom") !== artBottom) st.setProperty("--pe-art-bottom", artBottom);
+    const low = room < 40 || this.panX < 0 || this.panX + dw > W ? "low" : "ok";
+    if (this.stage.dataset.artRoom !== low) this.stage.dataset.artRoom = low;
 
     this.drawSelection();
     this.drawMirrorAxes(dw, dh);
@@ -649,10 +703,21 @@ export class Viewport {
 
     on("pointerdown", (e) => {
       c.focus({ preventScroll: true });
+      // Palm rejection: while a pen is drawing, touch contacts are ignored.
+      if (e.pointerType === "touch" && this.drawingType === "pen") return;
+      if (e.pointerType === "pen") {
+        // A pen landing takes over from any resting palm or finger.
+        if (this.drawingPointer !== null && this.drawingType === "touch") this.editor.cancelStroke();
+        if (this.drawingType === "touch") this.drawingPointer = null;
+        this.pointers.clear();
+        this.pinch = null;
+        this.pendingTap = null;
+      }
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       c.setPointerCapture(e.pointerId);
-      if (this.pointers.size === 2) {
+      if (this.pointers.size === 2 && e.pointerType === "touch") {
         // Second finger: abandon any stroke and start pinch-zoom.
+        this.pendingTap = null;
         if (this.drawingPointer !== null) {
           this.editor.cancelStroke();
           this.drawingPointer = null;
@@ -667,6 +732,7 @@ export class Viewport {
         };
         return;
       }
+      if (this.pointers.size > 1) return; // never start a stroke or pan while more than one pointer is down
       if (e.button === 1 || this.editor.tool === "hand") {
         e.preventDefault();
         this.panning = { x: e.clientX, y: e.clientY, px: this.panX, py: this.panY };
@@ -674,7 +740,12 @@ export class Viewport {
         return;
       }
       if (e.button !== 0 && e.button !== 2) return;
+      if (e.pointerType === "touch" && (this.editor.tool === "fill" || this.editor.tool === "picker")) {
+        this.pendingTap = { id: e.pointerId, input: this.input(e) };
+        return;
+      }
       this.drawingPointer = e.pointerId;
+      this.drawingType = e.pointerType;
       try {
         this.editor.pointerDown(this.input(e));
       } catch (err) {
@@ -715,7 +786,20 @@ export class Viewport {
     });
 
     const end = (e: PointerEvent, cancel: boolean) => {
+      if (!this.pointers.has(e.pointerId) && this.drawingPointer !== e.pointerId) return; // an ignored contact
       this.pointers.delete(e.pointerId);
+      const tap = this.pendingTap;
+      if (tap && tap.id === e.pointerId) {
+        this.pendingTap = null;
+        if (!cancel) {
+          try {
+            this.editor.pointerDown(tap.input);
+            this.editor.pointerUp(tap.input);
+          } catch (err) {
+            this.editor.events.emit("notice", { message: err instanceof Error ? err.message : String(err), tone: "error" });
+          }
+        }
+      }
       if (this.pointers.size < 2) this.pinch = null;
       if (this.panning && this.pointers.size === 0) {
         this.panning = null;
@@ -724,6 +808,7 @@ export class Viewport {
       }
       if (this.drawingPointer === e.pointerId) {
         this.drawingPointer = null;
+        this.drawingType = "";
         if (cancel) this.editor.cancelStroke();
         else this.editor.pointerUp(this.input(e));
       }

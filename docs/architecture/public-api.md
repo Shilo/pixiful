@@ -62,7 +62,7 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 | `open(source)` | Open an image: `Blob`/`File`, URL string, `URL`, `ImageData`, `ImageBitmap`, `<img>`, `<canvas>`. Replaces the document. |
 | `loadProject(project)` | Open a project (`Blob`, JSON string or parsed object). |
 | `newDocument(w, h)` | Blank document. |
-| `exportImage({ format, scale, frame, columns })` | `png` (default, current frame), `gif` (all frames), `spritesheet`. Integer `scale` 1–64, nearest neighbour. Pass `signal` (an `AbortSignal`) to cancel a GIF encode. |
+| `exportImage({ format, scale, frame, columns })` | `png` (default, current frame), `gif` (all frames), `spritesheet`. Integer `scale` 1–64, nearest neighbour. `spritesheet` uses one row when that fits the browser's image limits, otherwise a near-square grid; pass `columns` to choose. Pass `signal` (an `AbortSignal`) to cancel a GIF encode. |
 | `getProject()` | Editable project as a JSON `Blob`. |
 | `save()` | Runs the save flow; resolves `true` on success. |
 | `markSaved()` | Clears the unsaved flag (e.g. after you persisted `getProject()` yourself). |
@@ -73,6 +73,12 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 | `setTool(tool)` | Select a tool by id (`pencil`, `eraser`, `fill`, `picker`, `line`, `rect`, `ellipse`, `select`, `wand`, `move`, `hand`). |
 | `setColor(hex, which?)` | Set the `primary` (default) or `secondary` colour. |
 | `setBrushSize(size)` | Brush size in pixels (1–64). |
+
+The setters throw `InvalidStateError` (a `DOMException`) when called before `ready` resolves, and `RangeError` (or `TypeError` for a malformed hex colour) for invalid input. Nothing changes when they throw.
+
+### Errors
+
+`ImageLoadError`, `ProjectFormatError` and `MemoryBudgetError` are exported from the package entry for `instanceof` checks. `ready` rejects with `ImageLoadError` or `ProjectFormatError` when the initial `image` or `project` cannot be opened, and with an `AbortError` when the element is removed before it finishes loading.
 
 ### Events
 

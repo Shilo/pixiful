@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { Editor } from "../../src/editor/editor.js";
+import { PixelDocument, rgba, sheetColumns } from "../../src/core/index.js";
+
+const red = rgba(255, 0, 0);
+const P = (x: number, y: number) => ({ x: x + 0.5, y: y + 0.5, button: 0, shift: false, alt: false, ctrl: false });
+
+function setup(w = 32, h = 32) {
+  const ed = new Editor(new PixelDocument({ width: w, height: h }));
+  ed.setPrimary(red);
+  const cel = () => ed.doc.cel(ed.activeLayerId, ed.activeFrameId);
+  return { ed, cel };
+}
+
+describe("iteration 4 regressions", () => {
+  it("pixel-perfect keeps mirrored pixels when a stroke crosses the symmetry axis", () => {
+    const { ed, cel } = setup();
+    ed.updateSettings({ pixelPerfect: true, mirrorX: true });
+    ed.pointerDown(P(15, 2));
+    ed.pointerMove(P(16, 2));
+    ed.pointerMove(P(16, 3));
+    ed.pointerUp();
+    for (const [x, y] of [[15, 2], [16, 2], [15, 3], [16, 3]] as const) expect(cel().get(x, y)).toBe(red);
+  });
+
+  it("pixel-perfect still drops elbows on both mirrored halves away from the axis", () => {
+    const { ed, cel } = setup();
+    ed.updateSettings({ pixelPerfect: true, mirrorX: true });
+    ed.pointerDown(P(2, 2));
+    ed.pointerMove(P(3, 2));
+    ed.pointerMove(P(3, 3));
+    ed.pointerUp();
+    expect(cel().get(3, 2)).toBe(0);
+    expect(cel().get(31 - 3, 2)).toBe(0);
+    expect(cel().get(2, 2)).toBe(red);
+    expect(cel().get(31 - 2, 2)).toBe(red);
+    expect(cel().get(31 - 3, 3)).toBe(red);
+  });
+
+  it("pixel-perfect never erases a pixel the stroke painted earlier", () => {
+    const { ed, cel } = setup();
+    ed.updateSettings({ pixelPerfect: true });
+    ed.pointerDown(P(4, 4));
+    ed.pointerMove(P(5, 4));
+    ed.pointerMove(P(6, 4));
+    ed.pointerMove(P(6, 5));
+    ed.pointerMove(P(5, 5));
+    ed.pointerMove(P(5, 4)); // revisit
+    ed.pointerMove(P(4, 4)); // revisit (the elbow at 5,4 was painted before)
+    ed.pointerUp();
+    expect(cel().get(4, 4)).toBe(red);
+  });
+
+  it("sprite sheets default to one row when it fits, else a near-square grid", () => {
+    const frames = (n: number) => Array.from({ length: n }, (_, i) => ({ id: String(i) }));
+    expect(sheetColumns({ width: 32, height: 32, frames: frames(10) } as never)).toBe(10);
+    expect(sheetColumns({ width: 1024, height: 1024, frames: frames(64) } as never)).toBe(8);
+    expect(sheetColumns({ width: 1024, height: 1024, frames: frames(64) } as never, 4)).toBe(4);
+  });
+});

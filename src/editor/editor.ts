@@ -10,7 +10,8 @@ import {
 } from "../core/index.js";
 import { Emitter } from "./emitter.js";
 
-export type ToolId = "pencil" | "eraser" | "fill" | "picker" | "shape" | "select" | "move" | "hand";
+export type { ToolId } from "../types.js";
+import type { ToolId } from "../types.js";
 export type ShapeKind = "line" | "rect" | "ellipse";
 export type SelectMode = "rect" | "wand";
 
@@ -103,6 +104,8 @@ export class Editor {
   private start: { x: number; y: number } | null = null;
   private last: { x: number; y: number } | null = null;
   private trail: Array<[number, number]> = [];
+  /** Pixel-perfect bookkeeping: how many retained stamps of this stroke cover each destination pixel. */
+  private ink = new Map<number, number>();
   private strokeColor: Color = 0;
   private dragOffset: { x: number; y: number } | null = null;
   private clipboard: PixelBuffer | null = null;
@@ -315,6 +318,7 @@ export class Editor {
         this.commitFloating();
         this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, this.tool === "pencil" ? "Draw" : "Erase");
         this.trail = [[x, y]];
+        this.ink.clear();
         this.stroking = true;
         this.stamp(x, y);
         break;
@@ -477,21 +481,38 @@ export class Editor {
       const a = t[t.length - 3]!;
       const b = t[t.length - 2]!;
       const c = t[t.length - 1]!;
-      // Only drop the elbow if this stroke has not painted that pixel before.
-      if (isLCorner(a, b, c) && t.filter((q) => q[0] === b[0] && q[1] === b[1]).length === 1) {
+      if (isLCorner(a, b, c)) {
+        // Remove the elbow stamp's contribution; a pixel goes back to its original
+        // value only when no other retained stamp (including mirror images and
+        // revisits) still covers it.
         const e = this.edit!;
-        const i = b[1] * e.buffer.width + b[0];
-        void i;
-        for (const [mx, my] of this.mirrored(b[0], b[1])) {
-          if (!e.buffer.inBounds(mx, my) || this.selectionBlocks(mx, my)) continue;
-          const j = my * e.buffer.width + mx;
+        for (const j of this.destinations(b[0], b[1])) {
+          const n = (this.ink.get(j) ?? 1) - 1;
+          if (n > 0) {
+            this.ink.set(j, n);
+            continue;
+          }
+          this.ink.delete(j);
           e.buffer.data[j] = e.original[j]!;
+          const mx = j % e.buffer.width;
+          const my = (j - mx) / e.buffer.width;
           e.touch({ x: mx, y: my, w: 1, h: 1 });
         }
         t.splice(t.length - 2, 1);
       }
+      if (t.length > 3) t.splice(0, t.length - 3); // only the last three points matter
     }
     this.stamp(x, y);
+  }
+
+  /** Distinct in-bounds, unmasked destination indices of a 1px stamp at (x, y), with symmetry. */
+  private destinations(x: number, y: number): Set<number> {
+    const e = this.edit!;
+    const out = new Set<number>();
+    for (const [mx, my] of this.mirrored(x, y)) {
+      if (e.buffer.inBounds(mx, my) && !this.selectionBlocks(mx, my)) out.add(my * e.buffer.width + mx);
+    }
+    return out;
   }
 
   private selectionBlocks(x: number, y: number): boolean {
@@ -533,6 +554,7 @@ export class Editor {
       }
     }
     if (maxX >= minX) e.touch({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
+    if (fp.length === 1) for (const j of this.destinations(cx, cy)) this.ink.set(j, (this.ink.get(j) ?? 0) + 1);
   }
 
   private drawShape(x: number, y: number, p: PointerInput): void {
