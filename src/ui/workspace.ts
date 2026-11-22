@@ -337,6 +337,9 @@ export class Workspace {
       if (ev.key === "Escape") t.blur();
       return;
     }
+    // Space and Enter belong to the focused control (buttons, menu items,
+    // options); only the canvas turns them into editor shortcuts.
+    if ((ev.key === " " || ev.key === "Enter") && t && t !== this.els.canvas && t.closest("button, [role=menuitem], [role=option], [role=radio], a")) return;
     const ed = this.editor;
     const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
     const cmd = ev.ctrlKey || ev.metaKey;

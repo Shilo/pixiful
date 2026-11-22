@@ -409,6 +409,16 @@ export class Editor {
 
   pointerUp(p?: PointerInput): void {
     if (!this.stroking) return;
+    // A click (no drag) with the rectangle select tool clears the selection
+    // instead of leaving an invisible 1x1 selection that blocks painting.
+    if (this.tool === "select" && !this.dragOffset && this.settings.selectMode === "rect" && this.start && this.last &&
+        this.start.x === this.last.x && this.start.y === this.last.y) {
+      this.stroking = false;
+      this.start = null;
+      this.setSelection(null);
+      this.events.emit("state", undefined);
+      return;
+    }
     // Shapes commit exactly what the release position and modifiers describe.
     if (this.tool === "shape" && this.edit && p) {
       this.edit.restore();
