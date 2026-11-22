@@ -42,7 +42,7 @@ Same editing engine everywhere: one framework-free package that is simultaneousl
 ## Brand Commitments
 
 - No permanent brand yet; do not build identity around the codename.
-- Apple's design philosophy is the stated inspiration for clarity, hierarchy and restraint, explicitly not to be imitated visually.
+- **Owner-pinned direction (2026-11-22, iteration 2, the owner's words):** the iteration-1 "weaving draft" theme was rejected as "not professional, not modern, not minimalistic, not intuitive, not pretty". The UI must take heavy inspiration from mature theme systems and companies — Apple first (Mac and iPad pro/creative editors that are powerful yet intuitive and very pretty), iOS/Android/Google secondarily. "Minimalistic" means simplicity first and fewer controls with the focus on the canvas, while the controls themselves are extremely pretty, professional and modern — not boring or ugly. This supersedes the earlier "not to be imitated visually" note: Apple-grade platform conventions (system materials, typography, controls) are the target; Apple assets (SF Symbols, SF Pro files, trademarks) are still never shipped.
 - Avoid generic SaaS/dashboard aesthetics: excessive cards, gradients, glassmorphism, fashionable shadows, bright accents without purpose.
 
 ## Evidence on Hand

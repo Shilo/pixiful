@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Moon Moth · Pixel editor workspace study</title>
+<style>
+  :root {
+    color-scheme: dark;
+    color: var(--text);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    --shell: #1b1c20;
+    --stage: #222327;
+    --panel: #242529;
+    --raised: #2d2e33;
+    --hover: #37393f;
+    --line: #36383e;
+    --edge: #6e717c;
+    --text: #f3f3f5;
+    --muted: #aeb0bc;
+    --accent: #cabaff;
+    --on-accent: #241643;
+    --selected: #3d3455;
+    --check-a: #4a4b50;
+    --check-b: #515257;
+    --dock: rgb(36 37 42 / .94);
+    --shadow: 0 12px 30px rgb(0 0 0 / .25), 0 2px 5px rgb(0 0 0 / .25);
+    --art-shadow: 0 18px 38px rgb(0 0 0 / .23), 0 2px 5px rgb(0 0 0 / .33);
+    --r-control: 8px;
+    --r-group: 14px;
+    --r-panel: 18px;
+    --ease: cubic-bezier(.2,.7,.2,1);
+    --time: 160ms;
+  }
+  [data-theme="light"] {
+    color-scheme: light;
+    --shell: #f8f8fa;
+    --stage: #e9e9ed;
+    --panel: #f4f4f6;
+    --raised: #fff;
+    --hover: #e5e5eb;
+    --line: #d6d6de;
+    --edge: #84828e;
+    --text: #24232a;
+    --muted: #5d5b69;
+    --accent: #593b9d;
+    --on-accent: #fff;
+    --selected: #e9e1fb;
+    --check-a: #c6c6ca;
+    --check-b: #d1d1d5;
+    --dock: rgb(255 255 255 / .94);
+    --shadow: 0 12px 30px rgb(33 31 54 / .10), 0 2px 5px rgb(33 31 54 / .10);
+    --art-shadow: 0 18px 38px rgb(33 31 54 / .14), 0 2px 5px rgb(33 31 54 / .18);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--shell); color: var(--text); }
+  button, input { font: inherit; }
+  button { border: 0; color: inherit; background: transparent; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .44; cursor: default; }
+  .glyph { width: 19px; height: 19px; flex: none; fill: none; stroke: currentColor;
+    stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+  .symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .host { width: 100%; height: 100dvh; container: editor / size; }
+  .editor { height: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto;
+    grid-template-rows: 64px minmax(0,1fr) auto; grid-template-areas: "header header" "stage shelf" "timeline shelf";
+    position: relative; isolation: isolate; overflow: hidden; }
+  .top { grid-area: header; display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--shell); }
+  .doc, .top-actions, .history, .tool-options, .dock, .transport { display: flex; align-items: center; }
+  .doc { gap: 10px; min-width: 0; }
+  .doc > div { min-width: 0; }
+  .doc .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .doc-icon { border: 1px solid var(--line); border-radius: 10px; flex: none; padding: 2px; background: var(--raised); }
+  .doc h1 { margin: 0; font-size: 15px; font-weight: 680; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .top-actions { gap: 8px; flex: none; }
+  .history { margin-inline-end: 3px; padding-inline-end: 8px; border-inline-end: 1px solid var(--line); }
+  .btn { display: inline-flex; min-width: 36px; min-height: 36px; align-items: center; justify-content: center;
+    gap: 7px; padding: 0 9px; border-radius: var(--r-control); white-space: nowrap; font-weight: 610; font-size: 13px; }
+  .btn:hover:not(:disabled), .layer-main:hover, .visibility:hover { background: var(--hover); }
+  .btn[aria-pressed="true"], .btn[aria-expanded="true"] { color: var(--accent); background: var(--selected); }
+  .export { color: var(--on-accent); background: var(--accent); padding-inline: 12px; }
+  .export:hover:not(:disabled) { color: var(--on-accent); background: var(--accent); filter: brightness(1.08); }
+  .stage { grid-area: stage; display: grid; grid-template-rows: minmax(0,1fr) auto;
+    min-width: 0; min-height: 0; position: relative; background: var(--stage); }
+  .viewport { min-width: 0; min-height: 0; display: grid; place-items: center; position: relative; overflow: hidden; }
+  .view-status { position: absolute; inset: 14px auto auto 16px; display: flex; align-items: center; gap: 4px;
+    z-index: 1; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .view-status .btn { min-height: 30px; }
+  .view-status .glyph { width: 16px; height: 16px; }
+  .zoom { min-width: 64px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .artwork { display: grid; place-items: center; position: relative; margin: 0; }
+  .artwork::before { content: ""; position: absolute; inset: -9px; pointer-events: none;
+    background: linear-gradient(var(--edge),var(--edge)) left top / 9px 1px, linear-gradient(var(--edge),var(--edge)) left top / 1px 9px,
+      linear-gradient(var(--edge),var(--edge)) right top / 9px 1px, linear-gradient(var(--edge),var(--edge)) right top / 1px 9px,
+      linear-gradient(var(--edge),var(--edge)) left bottom / 9px 1px, linear-gradient(var(--edge),var(--edge)) left bottom / 1px 9px,
+      linear-gradient(var(--edge),var(--edge)) right bottom / 9px 1px, linear-gradient(var(--edge),var(--edge)) right bottom / 1px 9px;
+    background-repeat: no-repeat; }
+  canvas { display: block; image-rendering: pixelated; }
+  .checker { background-color: var(--check-a); background-image: conic-gradient(var(--check-b) 25%, transparent 0 50%, var(--check-b) 0 75%, transparent 0);
+    background-size: var(--check-size, 12px) var(--check-size, 12px); }
+  .sprite { width: 512px; height: 512px; box-shadow: var(--art-shadow); }
+  .dock-area { position: relative; display: grid; justify-items: center; gap: 8px; padding: 0 12px 22px; z-index: 2; }
+  .tool-options { min-height: 40px; gap: 5px; padding: 3px 5px 3px 12px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: var(--r-group); max-width: 100%; }
+  .tool-name { font-weight: 660; padding-inline-end: 5px; }
+  .options-divider { width: 1px; height: 16px; background: var(--line); flex: none; }
+  .tool-options .btn { min-height: 32px; font-size: 12px; }
+  .stepper { display: flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+  .stepper .btn { min-width: 30px; padding: 0 4px; font-size: 16px; }
+  .stepper output { min-width: 29px; text-align: center; font-size: 12px; white-space: nowrap; }
+  .dock { gap: 4px; min-height: 56px; padding: 5px; border: 1px solid var(--line);
+    border-radius: var(--r-panel); background: var(--panel); box-shadow: var(--shadow); }
+  .dock .btn { min-height: 44px; min-width: 44px; padding: 0; border-radius: 12px; color: var(--muted); }
+  .dock .btn[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
+  .dock .btn[aria-expanded="true"] { color: var(--accent); }
+  .dock .current-tool { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .dock-split { width: 1px; height: 24px; margin-inline: 3px; background: var(--line); }
+  .color-chip { display: block; width: 23px; height: 23px; border-radius: 7px; background: var(--paint, #a8edd3);
+    border: 1px solid rgb(255 255 255 / .25); box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--edge); }
+  .compact-more { display: none; }
+  @supports (backdrop-filter: blur(12px)) {
+    @media (pointer: fine) and (prefers-reduced-transparency: no-preference) {
+      .dock { background: var(--dock); backdrop-filter: blur(12px); }
+    }
+  }
+  .shelf { grid-area: shelf; width: 252px; background: var(--panel); border-inline-start: 1px solid var(--line);
+    overflow: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+  .section { padding: 16px 12px; }
+  .section + .section { border-top: 1px solid var(--line); }
+  .section-title { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 8px; padding-inline-start: 6px; margin-bottom: 7px; }
+  .section-title h2 { margin: 0; font-size: 14px; font-weight: 680; }
+  .layer-list { display: grid; gap: 4px; }
+  .layer { display: flex; min-height: 54px; border: 1px solid transparent; border-radius: 10px; }
+  .layer:has(.layer-main[aria-pressed="true"]) { background: var(--selected); border-color: var(--accent); }
+  .layer-main { min-width: 0; flex: 1; padding: 5px; display: flex; align-items: center; gap: 9px; text-align: left; border-radius: 9px; }
+  .layer-main canvas { width: 36px; height: 36px; border-radius: 5px; flex: none; }
+  .layer-main strong { display: block; font-size: 13px; font-weight: 640; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layer-main small { display: block; font-size: 11px; color: var(--muted); }
+  .visibility { align-self: center; margin-inline-end: 2px; padding: 0; color: var(--muted); }
+  .visibility .glyph { width: 17px; }
+  .swatches { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; padding: 0 4px; }
+  .swatch.btn { min-width: 0; min-height: 44px; padding: 4px; border: 1px solid transparent; }
+  .swatch.btn[aria-pressed="true"] { border-color: var(--accent); }
+  .swatch span { display: block; width: 100%; height: 27px; border-radius: 5px; border: 1px solid rgb(127 127 127 / .45); }
+  .color-readout { margin: 10px 6px 1px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .color-readout strong { font-weight: 650; }
+  .shelf-close { display: none; }
+  .timeline { grid-area: timeline; min-width: 0; padding: 8px 16px; border-top: 1px solid var(--line); background: var(--shell); }
+  .timeline-head { display: flex; align-items: center; gap: 12px; min-height: 42px; }
+  .timeline-label { padding: 0 8px; }
+  .timeline-label .glyph:last-child { width: 14px; }
+  .timeline-label[aria-expanded="true"] .glyph:last-child { transform: rotate(180deg); }
+  .transport { gap: 5px; }
+  .transport .btn { min-width: 36px; padding: 0; }
+  .frames { display: flex; align-items: center; min-width: 0; gap: 5px; overflow: auto;
+    padding: 3px; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+  .frame.btn { flex: none; gap: 5px; min-width: 46px; min-height: 40px; padding: 3px; border: 1px solid transparent; }
+  .frame canvas { width: 29px; height: 29px; border-radius: 4px; }
+  .frame.btn[aria-pressed="true"] { border-color: var(--accent); }
+  .frame span { font-size: 11px; font-variant-numeric: tabular-nums; }
+  .timeline-meta { margin-inline-start: auto; white-space: nowrap; }
+  .timeline-extra { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding-top: 6px; }
+  .timeline-extra label { display: inline-flex; align-items: center; gap: 6px; }
+  .timeline-extra input { width: 62px; min-height: 30px; background: var(--raised); color: var(--text); border: 1px solid var(--edge); border-radius: 6px; padding-inline-start: 6px; }
+  .shelf, .popover { z-index: 3; }
+  .popover { position: absolute; inset: auto 12px 66px; width: max-content; max-width: calc(100% - 24px); margin: auto;
+    padding: 5px; border-radius: var(--r-group); border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow); }
+  .popover .btn { min-height: 44px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .btn { transition: background-color 100ms var(--ease), color 100ms var(--ease); }
+    .timeline-extra:not([hidden]), .popover:not([hidden]) { animation: reveal var(--time) var(--ease) both; }
+    @keyframes reveal { from { opacity: 0; transform: translateY(4px); } }
+  }
+  @media (pointer: coarse) {
+    .btn, .tool-options .btn, .view-status .btn, .frame.btn { min-height: 44px; min-width: 44px; }
+    .section-title, .timeline-extra input { min-height: 44px; }
+  }
+  @media (forced-colors: active) {
+    .btn[aria-pressed="true"], .btn[aria-expanded="true"] { outline: 1px solid Highlight; }
+    .checker, .color-chip, .swatch span { forced-color-adjust: none; }
+  }
+  @container editor (max-width: 900px) {
+    .editor { grid-template-columns: minmax(0,1fr); grid-template-areas: "header" "stage" "timeline"; }
+    .shelf { position: absolute; inset: 72px 10px auto auto; max-height: var(--shelf-room, calc(100cqh - 144px)); width: min(286px, calc(100cqw - 20px));
+      border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow); }
+    .shelf[data-section="palette"] .layers, .shelf[data-section="layers"] .palette { display: none; }
+    .shelf[data-section="palette"] { inset: auto max(10px, var(--palette-right, 10px)) var(--palette-bottom, 128px) auto; }
+    .shelf[data-section="palette"] .palette { border: 0; }
+    .shelf-close { display: inline-flex; }
+  }
+  @container editor (max-width: 540px) {
+    .editor { grid-template-rows: 56px minmax(0,1fr) auto; }
+    .top { padding-inline: 10px; gap: 4px; }
+    .top-actions { gap: 2px; }
+    .top .btn, .timeline .btn { min-width: 44px; min-height: 44px; }
+    .history { padding: 0; margin: 0; border: 0; }
+    .action-label, .redo, .timeline-meta, .timeline-label .film { display: none; }
+    .top .export { padding-inline: 0; }
+    .view-status { inset: 9px auto auto 10px; }
+    .view-status .btn, .tool-options .btn { min-height: 44px; min-width: 44px; }
+    .view-status .zoom { min-width: 58px; }
+    .dock-area { padding: 0 6px 12px; gap: 6px; }
+    .dock { gap: 0; }
+    .dock .extended-tool { display: none; }
+    .compact-more { display: inline-flex; }
+    .timeline { padding: 5px 8px; }
+    .timeline-head { gap: 4px; }
+    .shelf { inset: 64px 8px auto auto; }
+    .shelf[data-section="palette"] { inset: auto max(8px, var(--palette-right, 8px)) var(--palette-bottom, 118px) auto; }
+  }
+  @container editor (max-height: 490px) {
+    .dock-area { padding-bottom: 8px; }
+    .view-status { inset: 4px auto auto 4px; }
+    .timeline { padding-block: 3px; }
+  }
+  @container editor (440px <= width <= 540px) and (max-height: 490px) {
+    .shelf[data-section="palette"] { inset-inline-end: 8px; width: min(392px, calc(100cqw - 16px)); }
+    .palette { padding: 8px; }
+    .palette .section-title { margin-bottom: 3px; }
+    .palette .swatches { grid-template-columns: repeat(8, minmax(0,1fr)); gap: 2px; }
+    .palette .color-readout { margin-top: 4px; }
+  }
+  @container editor (max-width: 350px) {
+    .doc { gap: 5px; }
+    .dock-split { margin-inline: 0; }
+    .dock { padding-inline: 2px; }
+    .timeline-label { padding-inline: 4px; }
+    .frames { gap: 1px; }
+  }
+</style>
+
+<!-- Original inline SVG icons authored for this prototype. -->
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="m4 20 1-5L16 4a2.8 2.8 0 0 1 4 4L9 19l-5 1Zm10-14 4 4M5 15l4 4"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 20-4-4a2 2 0 0 1 0-3L13 3a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-9 9H7Zm0-11 9 8m-4 3h9"/></symbol>
+  <symbol id="i-fill" viewBox="0 0 24 24"><path d="m12 3 7 7-8 8a2 2 0 0 1-3 0l-5-5a2 2 0 0 1 0-3l8-8m-7 9h14m2 3s-2.5 3-2.5 4.5a2.5 2.5 0 0 0 5 0C22.5 17 20 14 20 14Z"/></symbol>
+  <symbol id="i-dropper" viewBox="0 0 24 24"><path d="m13 8 3-4a3 3 0 1 1 4 4l-4 3m-5-5 7 7m-5-5L5 16l-1 4 4-1 8-8"/></symbol>
+  <symbol id="i-shapes" viewBox="0 0 24 24"><path d="M13 19H4V5h14v5"/><circle cx="16.5" cy="15.5" r="5"/></symbol>
+  <symbol id="i-select" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="2.8 3"/></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M6 9l-3 3 3 3m3 3 3 3 3-3m3-9 3 3-3 3"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 6 4 11l5 5m-5-5h10a5 5 0 0 1 5 5v2"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 6 5 5-5 5m5-5H10a5 5 0 0 0-5 5v2"/></symbol>
+  <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 16V3m-4 4 4-4 4 4M5 13v7h14v-7"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4a8.5 8.5 0 1 0 11.5 11.5Z"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18m-5-4a10 10 0 0 1-4 1C6 18 2 12 2 12a17 17 0 0 1 4-4m4-2h2c6 0 10 6 10 6a18 18 0 0 1-3 3"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14m8-14v14M3 10h5m8 0h5M3 14h5m8 0h5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 10 7-10 7Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12m6-12v12" stroke-width="3"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
+
+<div class="host">
+  <main class="editor" aria-label="Pixel editor workspace mockup">
+    <header class="top">
+      <div class="doc">
+        <canvas class="doc-icon" width="32" height="32" aria-hidden="true"></canvas>
+        <div><h1>Moon Moth</h1><div class="meta">Sample sprite · 32 × 32</div></div>
+      </div>
+      <div class="top-actions" aria-label="Document and view actions">
+        <div class="history">
+          <button class="btn" data-icon="undo" aria-label="Undo" title="Undo" disabled></button>
+          <button class="btn redo" data-icon="redo" aria-label="Redo" title="Redo" disabled></button>
+        </div>
+        <button class="btn" id="layers-button" aria-expanded="true" aria-controls="inspector" aria-label="Layers" title="Layers">
+          <svg class="glyph" aria-hidden="true"><use href="#i-layers"/></svg><span class="action-label">Layers</span>
+        </button>
+        <button class="btn" id="theme" data-icon="sun" aria-label="Use light appearance" title="Use light appearance"></button>
+        <button class="btn export" id="export" aria-label="Export PNG" title="Export PNG">
+          <svg class="glyph" aria-hidden="true"><use href="#i-export"/></svg><span class="action-label">Export</span>
+        </button>
+      </div>
+    </header>
+
+    <section class="stage" aria-label="Canvas workspace">
+      <div class="viewport">
+        <div class="view-status" role="group" aria-label="Canvas magnification">
+          <button class="btn zoom" id="zoom" title="Toggle actual size" aria-label="Actual size">1600%</button>
+          <button class="btn" id="fit" data-icon="fit" aria-label="Fit artwork" title="Fit artwork"></button>
+        </div>
+        <figure class="artwork">
+          <canvas class="sprite checker" width="32" height="32" role="img" aria-label="32 by 32 sample sprite of a mint and violet moon moth with warm eyespots and starlight"></canvas>
+        </figure>
+      </div>
+      <div class="dock-area">
+        <div class="tool-options" role="group" aria-label="Current tool options">
+          <span class="tool-name" id="tool-name">Pencil</span>
+          <span class="options-divider" aria-hidden="true"></span>
+          <div class="stepper" id="stepper" role="group" aria-label="Stroke size">
+            <button class="btn" id="smaller" aria-label="Decrease stroke size">−</button>
+            <output id="size">1 px</output>
+            <button class="btn" id="larger" aria-label="Increase stroke size">+</button>
+          </div>
+          <button class="btn" id="tool-option" aria-pressed="true">Pixel perfect</button>
+        </div>
+        <div class="dock" role="group" aria-label="Drawing tools">
+          <button class="btn" data-tool="pencil" data-icon="pencil" aria-label="Pencil" aria-pressed="true" title="Pencil"></button>
+          <button class="btn" data-tool="eraser" data-icon="eraser" aria-label="Eraser" aria-pressed="false" title="Eraser"></button>
+          <button class="btn" data-tool="fill" data-icon="fill" aria-label="Fill" aria-pressed="false" title="Fill"></button>
+          <button class="btn" data-tool="dropper" data-icon="dropper" aria-label="Eyedropper" aria-pressed="false" title="Eyedropper"></button>
+          <button class="btn extended-tool" data-tool="shapes" data-icon="shapes" aria-label="Shapes" aria-pressed="false" title="Shapes"></button>
+          <button class="btn" data-tool="select" data-icon="select" aria-label="Selection" aria-pressed="false" title="Selection"></button>
+          <button class="btn extended-tool" data-tool="move" data-icon="move" aria-label="Move" aria-pressed="false" title="Move"></button>
+          <button class="btn compact-more" id="more-tools" data-icon="more" aria-label="More tools" title="More tools" aria-expanded="false" aria-controls="tool-popover"></button>
+          <span class="dock-split" aria-hidden="true"></span>
+          <button class="btn" id="color-button" aria-label="Color palette" title="Color palette" aria-controls="inspector" aria-expanded="true"><span class="color-chip"></span></button>
+        </div>
+        <div class="popover" id="tool-popover" role="group" aria-label="More drawing tools" hidden>
+          <button class="btn" data-tool="shapes" aria-pressed="false">Shapes</button>
+          <button class="btn" data-tool="move" aria-pressed="false">Move</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="shelf" id="inspector" aria-label="Inspector" data-section="layers">
+      <section class="section layers" aria-labelledby="layer-heading">
+        <div class="section-title"><h2 id="layer-heading">Layers</h2><div>
+          <button class="btn" id="add-layer" data-icon="plus" title="Add layer" aria-label="Add layer"></button>
+          <button class="btn shelf-close" data-close-shelf data-icon="close" title="Close layers" aria-label="Close layers"></button>
+        </div></div>
+        <div class="layer-list" id="layer-list"></div>
+      </section>
+      <section class="section palette" aria-labelledby="palette-heading">
+        <div class="section-title"><h2 id="palette-heading">Palette</h2><button class="btn shelf-close" data-close-shelf data-icon="close" title="Close palette" aria-label="Close palette"></button></div>
+        <div class="swatches" id="swatches" role="group" aria-label="Palette colors"></div>
+        <p class="color-readout meta"><strong id="color-name">Moon mint</strong><span id="color-value">#A8EDD3</span></p>
+      </section>
+    </aside>
+
+    <section class="timeline" aria-label="Animation timeline">
+      <div class="timeline-head">
+        <button class="btn timeline-label" id="timeline-button" aria-expanded="false" aria-controls="timeline-extra">
+          <svg class="glyph film" aria-hidden="true"><use href="#i-film"/></svg>Timeline<svg class="glyph" aria-hidden="true"><use href="#i-chevron"/></svg>
+        </button>
+        <div class="transport" role="group" aria-label="Playback">
+          <button class="btn" id="play" data-icon="play" aria-label="Play animation" title="Play animation"></button>
+        </div>
+        <div class="frames" id="frames" role="group" aria-label="Animation frames"></div>
+        <span class="meta timeline-meta" id="timeline-meta">4 frames · 0.48 s</span>
+      </div>
+      <div class="timeline-extra" id="timeline-extra" hidden>
+        <button class="btn" id="add-frame">+ Add frame</button>
+        <button class="btn" id="onion" aria-pressed="false">Onion skin</button>
+        <label class="meta">Frame duration <input id="duration" type="number" min="60" max="9999" value="120"> ms</label>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  const get = (id) => document.getElementById(id);
+  const host = document.querySelector('.host');
+  const art = document.querySelector('.sprite');
+  const viewport = document.querySelector('.viewport');
+  const dockArea = document.querySelector('.dock-area');
+  const inspector = get('inspector');
+  const layersButton = get('layers-button');
+  const colorButton = get('color-button');
+  const moreButton = get('more-tools');
+  const toolPopover = get('tool-popover');
+  const optionButton = get('tool-option');
+
+  const colors = [
+    ['Pine ink', '#173D43'], ['Juniper', '#28766E'], ['Fern', '#54AF98'], ['Moon mint', '#A8EDD3'],
+    ['Starlight', '#F6EAC4'], ['Apricot', '#F3B284'], ['Petal', '#C87C9C'], ['Twilight', '#8F79B1'],
+  ];
+  const layers = [
+    { name: 'Starlight', detail: '100% · Normal', kind: 'stars', visible: true },
+    { name: 'Moth', detail: '100% · Normal', kind: 'moth', visible: true },
+    { name: 'Ground shadow', detail: '60% · Normal', kind: 'shadow', visible: true },
+  ];
+  const frames = [120, 120, 120, 120];
+  let activeFrame = 1;
+  let activeLayer = 1;
+  let activeColor = 3;
+  let size = 1;
+  let actualSize = false;
+  let playing = false;
+  let timer;
+  let compact = host.clientWidth <= 900;
+  let shelfOpen = !compact;
+  let shelfAnchor = layersButton;
+
+  function setIcon(button, name) {
+    button.innerHTML = `<svg class="glyph" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  }
+  document.querySelectorAll('[data-icon]').forEach((button) => setIcon(button, button.dataset.icon));
+
+  // Each row represents half of an original 32×32 sprite. Every mark is a single pixel.
+  const wing = [
+    '    KK', '   KMTKK', '  KMMTTTKK', ' KMTTHRTTGKK', ' KMTTCRTTGGGKK',
+    ' KMTTTHHGGGGGTKK', '  KMTMTTGGTTTGTK', '  KMMTGGTTTHHTGK', '   KMMGGTHTTRGJK',
+    '    KMMGTTTRCGJK', '     KMTTTGCGJJK', '     KMTGGGJJJJK', '    KMTGGJJJTTJK',
+    '    KMTGGJJTHGJK', '     KMTGJTHHGJK', '      KMGJJTGJKK', '      KMGJTGJKK',
+    '       KMGJJJK', '       KMGJJJK', '        KMGJK', '        KMGK', '       KMGK',
+    '       KGK', '        K',
+  ];
+  const inks = Object.fromEntries(['K','J','G','M','H','R','C','T'].map((letter, index) => [letter, colors[index][1]]));
+
+  function pixel(ctx, color, x, y, w = 1, h = 1) {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  }
+
+  function paintLayer(ctx, kind, frame) {
+    if (kind === 'shadow') {
+      pixel(ctx, '#22233399', 8, 29, 16);
+      pixel(ctx, '#22233366', 10, 30, 12);
+      return;
+    }
+    if (kind === 'stars') {
+      const offset = frame % 2;
+      pixel(ctx, inks.H, 26, 4 + offset);
+      pixel(ctx, inks.H, 25, 5 + offset, 3);
+      pixel(ctx, inks.H, 26, 6 + offset);
+      pixel(ctx, inks.R, 5, 2 + offset);
+      pixel(ctx, inks.M, 3, 22 - offset);
+      pixel(ctx, inks.T, 27, 23 - offset);
+      pixel(ctx, inks.M, 24, 26);
+      return;
+    }
+    if (kind !== 'moth') return;
+    const shift = [1, 0, 1, 2][frame % 4];
+    wing.forEach((row, y) => [...row].forEach((mark, x) => {
+      if (!inks[mark]) return;
+      const wingX = x + Math.min(15 - x, Math.round(shift * (15 - x) / 15));
+      const wingY = y + 4 + Math.round(shift * (15 - x) / 15);
+      pixel(ctx, inks[mark], wingX, wingY);
+      pixel(ctx, inks[mark], 31 - wingX, wingY);
+    }));
+    pixel(ctx, inks.K, 13, 4);
+    pixel(ctx, inks.K, 18, 4);
+    pixel(ctx, inks.K, 14, 5, 1, 2);
+    pixel(ctx, inks.K, 17, 5, 1, 2);
+    pixel(ctx, inks.K, 14, 7, 4, 9);
+    pixel(ctx, inks.K, 15, 16, 2, 6);
+    pixel(ctx, inks.H, 15, 8, 2, 3);
+    pixel(ctx, inks.R, 15, 11, 2, 2);
+    pixel(ctx, inks.T, 15, 13, 2, 4);
+    pixel(ctx, inks.M, 15, 17, 2, 1);
+    pixel(ctx, inks.J, 15, 18, 2, 2);
+  }
+
+  function paint(canvas, frame, kind) {
+    const context = canvas.getContext('2d');
+    context.clearRect(0, 0, 32, 32);
+    if (kind) {
+      paintLayer(context, kind, frame);
+      return;
+    }
+    if (canvas === art && get('onion').getAttribute('aria-pressed') === 'true' && !playing) {
+      context.globalAlpha = .25;
+      paintLayer(context, 'moth', (frame + frames.length - 1) % frames.length);
+      context.globalAlpha = 1;
+    }
+    for (const layer of [...layers].reverse()) {
+      if (layer.visible) paintLayer(context, layer.kind, frame);
+    }
+  }
+
+  function thumbnail(className = 'checker') {
+    const canvas = document.createElement('canvas');
+    canvas.className = className;
+    canvas.width = canvas.height = 32;
+    canvas.setAttribute('aria-hidden', 'true');
+    return canvas;
+  }
+
+  function renderLayers() {
+    const list = get('layer-list');
+    list.replaceChildren();
+    layers.forEach((layer, index) => {
+      const row = document.createElement('div');
+      row.className = 'layer';
+      const select = document.createElement('button');
+      select.className = 'layer-main';
+      select.setAttribute('aria-pressed', index === activeLayer);
+      const preview = thumbnail();
+      paint(preview, activeFrame, layer.kind);
+      const copy = document.createElement('span');
+      const name = document.createElement('strong');
+      const detail = document.createElement('small');
+      name.textContent = layer.name;
+      detail.textContent = layer.detail;
+      copy.append(name, detail);
+      select.append(preview, copy);
+      select.addEventListener('click', () => {
+        activeLayer = index;
+        list.querySelectorAll('.layer-main').forEach((button, i) => button.setAttribute('aria-pressed', i === index));
+      });
+      const visibility = document.createElement('button');
+      visibility.className = 'btn visibility';
+      function updateVisibility() {
+        setIcon(visibility, layer.visible ? 'eye' : 'eye-off');
+        visibility.setAttribute('aria-label', `${layer.visible ? 'Hide' : 'Show'} ${layer.name}`);
+        visibility.title = visibility.getAttribute('aria-label');
+      }
+      updateVisibility();
+      visibility.addEventListener('click', () => {
+        layer.visible = !layer.visible;
+        updateVisibility();
+        refreshFramePreviews();
+        paint(art, activeFrame);
+      });
+      row.append(select, visibility);
+      list.append(row);
+    });
+  }
+
+  function selectColor(index) {
+    activeColor = index;
+    const [name, hex] = colors[index];
+    get('color-name').textContent = name;
+    get('color-value').textContent = hex;
+    colorButton.style.setProperty('--paint', hex);
+    get('swatches').querySelectorAll('button').forEach((button, i) => button.setAttribute('aria-pressed', i === index));
+  }
+
+  colors.forEach(([name, hex], index) => {
+    const button = document.createElement('button');
+    button.className = 'btn swatch';
+    button.setAttribute('aria-label', `${name}, ${hex}`);
+    button.title = name;
+    const sample = document.createElement('span');
+    sample.style.background = hex;
+    button.append(sample);
+    button.addEventListener('click', () => selectColor(index));
+    get('swatches').append(button);
+  });
+
+  function fitArtwork() {
+    const limit = compact && host.clientHeight > 1000 ? 20 : 17;
+    const scale = Math.max(1, Math.min(limit, Math.floor((viewport.clientWidth - 40) / 32), Math.floor((viewport.clientHeight - 28) / 32)));
+    const zoom = actualSize ? 1 : scale;
+    art.style.width = art.style.height = `${zoom * 32}px`;
+    art.style.setProperty('--check-size', `${zoom * 4}px`);
+    get('zoom').textContent = `${zoom * 100}%`;
+    get('zoom').setAttribute('aria-label', `${zoom * 100}% zoom. ${actualSize ? 'Fit artwork' : 'Show actual size'}`);
+    get('zoom').title = actualSize ? 'Fit artwork' : 'Show actual size';
+  }
+  new ResizeObserver(() => {
+    fitArtwork();
+    const bounds = host.getBoundingClientRect();
+    const dockTop = dockArea.getBoundingClientRect().top;
+    const chromeBottom = document.querySelector('.top').getBoundingClientRect().bottom;
+    inspector.style.setProperty('--shelf-room', `${Math.max(88, dockTop - chromeBottom - 16)}px`);
+    inspector.style.setProperty('--palette-bottom', `${bounds.bottom - dockTop + 8}px`);
+    inspector.style.setProperty('--palette-right', `${bounds.right - colorButton.getBoundingClientRect().right - 5}px`);
+  }).observe(viewport);
+  get('zoom').addEventListener('click', () => { actualSize = !actualSize; fitArtwork(); });
+  get('fit').addEventListener('click', () => { actualSize = false; fitArtwork(); });
+
+  const toolOptions = {
+    pencil: { name: 'Pencil', size: true, option: 'Pixel perfect', selected: true },
+    eraser: { name: 'Eraser', size: true },
+    fill: { name: 'Fill', option: 'Contiguous', selected: true },
+    dropper: { name: 'Eyedropper', option: 'Sample merged', selected: true },
+    shapes: { name: 'Shapes', size: true, option: 'Filled', selected: false },
+    select: { name: 'Selection', option: 'Add to selection', selected: false },
+    move: { name: 'Move', option: 'Move selection', selected: false },
+  };
+  let activeTool = 'pencil';
+
+  function selectTool(tool) {
+    activeTool = tool;
+    const options = toolOptions[tool];
+    get('tool-name').textContent = options.name;
+    get('stepper').hidden = !options.size;
+    optionButton.hidden = !options.option;
+    optionButton.textContent = options.option ?? '';
+    optionButton.setAttribute('aria-pressed', !!options.selected);
+    document.querySelectorAll('[data-tool]').forEach((button) => button.setAttribute('aria-pressed', button.dataset.tool === tool));
+    moreButton.classList.toggle('current-tool', tool === 'shapes' || tool === 'move');
+    if (!toolPopover.hidden) closeTools(true);
+  }
+
+  function closeTools(returnFocus = false) {
+    toolPopover.hidden = true;
+    moreButton.setAttribute('aria-expanded', 'false');
+    if (returnFocus) moreButton.focus();
+  }
+  document.querySelectorAll('[data-tool]').forEach((button) => button.addEventListener('click', () => selectTool(button.dataset.tool)));
+  moreButton.addEventListener('click', () => {
+    if (!toolPopover.hidden) return closeTools(true);
+    toolPopover.hidden = false;
+    moreButton.setAttribute('aria-expanded', 'true');
+    toolPopover.querySelector('button').focus();
+  });
+  optionButton.addEventListener('click', () => {
+    const options = toolOptions[activeTool];
+    options.selected = !options.selected;
+    optionButton.setAttribute('aria-pressed', options.selected);
+  });
+  function changeSize(delta) {
+    size = Math.min(16, Math.max(1, size + delta));
+    get('size').textContent = `${size} px`;
+  }
+  get('smaller').addEventListener('click', () => changeSize(-1));
+  get('larger').addEventListener('click', () => changeSize(1));
+
+  function updateShelf() {
+    inspector.hidden = !shelfOpen;
+    layersButton.setAttribute('aria-expanded', shelfOpen && (!compact || inspector.dataset.section === 'layers'));
+    colorButton.setAttribute('aria-expanded', shelfOpen && inspector.dataset.section === 'palette');
+  }
+  function openShelf(section, anchor) {
+    if (shelfOpen && (inspector.dataset.section === section || (!compact && section === 'layers'))) {
+      shelfOpen = false;
+      updateShelf();
+      return;
+    }
+    inspector.dataset.section = section;
+    shelfAnchor = anchor;
+    shelfOpen = true;
+    updateShelf();
+    inspector.querySelector(section === 'layers' ? '.layer-main[aria-pressed="true"]' : '.swatch[aria-pressed="true"]').focus();
+  }
+  layersButton.addEventListener('click', () => openShelf('layers', layersButton));
+  colorButton.addEventListener('click', () => openShelf('palette', colorButton));
+  function closeShelf() {
+    shelfOpen = false;
+    updateShelf();
+    shelfAnchor.focus();
+  }
+  document.querySelectorAll('[data-close-shelf]').forEach((button) => button.addEventListener('click', closeShelf));
+  new ResizeObserver(() => {
+    const next = host.clientWidth <= 900;
+    if (next === compact) return;
+    const wasInShelf = inspector.contains(document.activeElement);
+    compact = next;
+    shelfOpen = !compact;
+    updateShelf();
+    if (wasInShelf && !shelfOpen) shelfAnchor.focus();
+    closeTools();
+  }).observe(host);
+  document.addEventListener('pointerdown', (event) => {
+    if (!toolPopover.hidden && !toolPopover.contains(event.target) && !moreButton.contains(event.target)) closeTools();
+    if (compact && shelfOpen && !inspector.contains(event.target) && !layersButton.contains(event.target) && !colorButton.contains(event.target)) {
+      shelfOpen = false;
+      updateShelf();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (!toolPopover.hidden) closeTools(true);
+    else if (shelfOpen && compact) closeShelf();
+  });
+
+  function refreshFramePreviews() {
+    get('frames').querySelectorAll('canvas').forEach((canvas, index) => paint(canvas, index));
+  }
+  function chooseFrame(index) {
+    activeFrame = index;
+    get('frames').querySelectorAll('button').forEach((button, i) => button.setAttribute('aria-pressed', i === index));
+    get('duration').value = frames[index];
+    paint(art, activeFrame);
+    get('layer-list').querySelectorAll('canvas').forEach((canvas, i) => paint(canvas, activeFrame, layers[i].kind));
+  }
+  function updateTimelineMeta() {
+    const seconds = frames.reduce((total, duration) => total + duration, 0) / 1000;
+    get('timeline-meta').textContent = `${frames.length} frames · ${seconds.toFixed(2)} s`;
+  }
+  function addFrameTile(index) {
+    const tile = document.createElement('button');
+    tile.className = 'btn frame';
+    tile.setAttribute('aria-label', `Frame ${index + 1}`);
+    tile.setAttribute('aria-pressed', index === activeFrame);
+    const preview = thumbnail();
+    paint(preview, index);
+    const number = document.createElement('span');
+    number.textContent = index + 1;
+    tile.append(preview, number);
+    tile.addEventListener('click', () => { stopPlayback(); chooseFrame(index); });
+    get('frames').append(tile);
+    return tile;
+  }
+  function stopPlayback() {
+    playing = false;
+    clearTimeout(timer);
+    setIcon(get('play'), 'play');
+    get('play').setAttribute('aria-label', 'Play animation');
+    get('play').title = 'Play animation';
+    paint(art, activeFrame);
+  }
+  function scheduleFrame() {
+    timer = setTimeout(() => {
+      chooseFrame((activeFrame + 1) % frames.length);
+      get('frames').children[activeFrame].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      scheduleFrame();
+    }, frames[activeFrame]);
+  }
+  get('play').addEventListener('click', () => {
+    if (playing) return stopPlayback();
+    playing = true;
+    setIcon(get('play'), 'pause');
+    get('play').setAttribute('aria-label', 'Pause animation');
+    get('play').title = 'Pause animation';
+    paint(art, activeFrame);
+    scheduleFrame();
+  });
+  get('timeline-button').addEventListener('click', (event) => {
+    const extra = get('timeline-extra');
+    extra.hidden = !extra.hidden;
+    event.currentTarget.setAttribute('aria-expanded', !extra.hidden);
+  });
+  get('onion').addEventListener('click', (event) => {
+    const button = event.currentTarget;
+    button.setAttribute('aria-pressed', button.getAttribute('aria-pressed') !== 'true');
+    paint(art, activeFrame);
+  });
+  get('duration').addEventListener('change', (event) => {
+    const input = event.currentTarget;
+    frames[activeFrame] = Math.min(9999, Math.max(60, Math.round(input.valueAsNumber || 120)));
+    input.value = frames[activeFrame];
+    updateTimelineMeta();
+  });
+  get('add-frame').addEventListener('click', () => {
+    stopPlayback();
+    frames.push(120);
+    const tile = addFrameTile(frames.length - 1);
+    chooseFrame(frames.length - 1);
+    tile.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    updateTimelineMeta();
+  });
+  get('add-layer').addEventListener('click', () => {
+    layers.unshift({ name: 'New layer', detail: '100% · Normal', kind: 'empty', visible: true });
+    activeLayer = 0;
+    renderLayers();
+    get('layer-list').querySelector('.layer-main').focus();
+  });
+
+  get('theme').addEventListener('click', (event) => {
+    const dark = document.documentElement.dataset.theme === 'light';
+    const button = event.currentTarget;
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    setIcon(button, dark ? 'sun' : 'moon');
+    const label = dark ? 'Use light appearance' : 'Use dark appearance';
+    button.setAttribute('aria-label', label);
+    button.title = label;
+  });
+  get('export').addEventListener('click', () => {
+    const copy = thumbnail('');
+    paint(copy, activeFrame);
+    const link = document.createElement('a');
+    link.href = copy.toDataURL('image/png');
+    link.download = 'moon-moth.png';
+    link.click();
+  });
+
+  renderLayers();
+  frames.forEach((_, index) => addFrameTile(index));
+  selectColor(activeColor);
+  updateShelf();
+  fitArtwork();
+  paint(document.querySelector('.doc-icon'), 1);
+  paint(art, activeFrame);
+</script>
+</html>
