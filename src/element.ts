@@ -7,7 +7,17 @@ import type { PixelDocument } from "./core/document.js";
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult } from "./types.js";
 import type { Workspace } from "./ui/mount.js";
 
-type SaveDetail = SaveResult & { waitUntil(promise: Promise<unknown>): void };
+export type SaveDetail = SaveResult & { waitUntil(promise: Promise<unknown>): void };
+
+/** Events dispatched by `<pixel-editor>`. */
+export interface PixelEditorEventMap {
+  ready: CustomEvent<void>;
+  save: CustomEvent<SaveDetail>;
+  dirtychange: CustomEvent<{ dirty: boolean }>;
+  documentchange: CustomEvent<void>;
+  close: CustomEvent<void>;
+  error: CustomEvent<unknown>;
+}
 
 const SSRSafeHTMLElement: typeof HTMLElement = typeof HTMLElement === "undefined" ? (class {} as unknown as typeof HTMLElement) : HTMLElement;
 
@@ -80,6 +90,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
       const opts = this.effectiveOptions();
       const ws = mount(root, opts);
       this.ws = ws;
+      let loadError: unknown = null;
       if (this.preserved) {
         ws.adoptDocument(this.preserved.doc, this.preserved.title);
         this.preserved = null;
@@ -88,10 +99,18 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
           if (opts.project) await ws.open({ project: opts.project });
           else if (opts.image) await ws.open(opts.image);
         } catch (e) {
+          loadError = e;
           ws.notify(e instanceof Error ? e.message : "Could not open the image.", "error");
         }
       }
       if (gen !== this.generation) return null;
+      if (loadError) {
+        // The editor is usable (blank document), but the requested content is not open:
+        // `ready` rejects with the typed error and an `error` event carries it.
+        this.rejectReady(loadError);
+        this.dispatchEvent(new CustomEvent("error", { detail: loadError }));
+        return ws;
+      }
       this.resolveReady();
       this.dispatchEvent(new CustomEvent("ready"));
       return ws;
@@ -108,6 +127,8 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     queueMicrotask(() => {
       if (this.isConnected) return;
       this.generation++;
+      // A mount that never finished settles its readiness instead of hanging.
+      if (!this.ws && !this.readySettled) this.rejectReady(new DOMException("The editor was removed before it finished loading.", "AbortError"));
       if (this.ws) {
         this.preserved = { doc: this.ws.editor.doc, title: this.ws.title };
         this.ws.destroy();
@@ -218,6 +239,12 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
 
   redo(): void {
     this.ws?.editor.redo();
+  }
+
+  override addEventListener<K extends keyof PixelEditorEventMap>(type: K, listener: (this: PixelEditorElement, ev: PixelEditorEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions): void;
+  override addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+  override addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void {
+    super.addEventListener(type, listener, options);
   }
 
   override focus(options?: FocusOptions): void {

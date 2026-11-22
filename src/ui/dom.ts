@@ -6,7 +6,18 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (v === null || v === undefined || v === false) continue;
-    if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2).toLowerCase(), v as EventListener);
+    if (k.startsWith("on") && typeof v === "function") {
+      // Errors from a control become a visible notice instead of a silent console error.
+      const fn = v as (e: Event) => unknown;
+      el.addEventListener(k.slice(2).toLowerCase(), (e) => {
+        try {
+          const r = fn(e);
+          if (r instanceof Promise) r.catch((err: unknown) => reportError(el, err));
+        } catch (err) {
+          reportError(el, err);
+        }
+      });
+    }
     else if (k === "class") el.className = String(v);
     else if (k === "html") el.innerHTML = String(v);
     else if (v === true) el.setAttribute(k, "");
@@ -14,6 +25,10 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
   }
   for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c);
   return el;
+}
+
+function reportError(el: Element, err: unknown): void {
+  el.dispatchEvent(new CustomEvent("pe-error", { detail: err, bubbles: true, composed: true }));
 }
 
 export function clear(el: ParentNode): void {

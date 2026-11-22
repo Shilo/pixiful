@@ -73,6 +73,8 @@ export interface ExportOptions {
   frame?: number;
   /** For spritesheets: columns (default: all frames in one row). */
   columns?: number;
+  /** Cancels a long GIF encode. */
+  signal?: AbortSignal;
 }
 
 export interface DocumentInfo {

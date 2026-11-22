@@ -649,7 +649,12 @@ export class Viewport {
       }
       if (e.button !== 0 && e.button !== 2) return;
       this.drawingPointer = e.pointerId;
-      this.editor.pointerDown(this.input(e));
+      try {
+        this.editor.pointerDown(this.input(e));
+      } catch (err) {
+        this.drawingPointer = null;
+        this.editor.events.emit("notice", { message: err instanceof Error ? err.message : String(err), tone: "error" });
+      }
     });
 
     on("pointermove", (e) => {

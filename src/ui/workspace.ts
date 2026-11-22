@@ -4,7 +4,7 @@
  * (open, export, save) used by the custom element and the JS API.
  */
 import {
-  PixelDocument, deserializeProject, documentToGif, parseHex, parsePaletteText, paletteToHexText,
+  PixelDocument, deserializeProject, parseHex, parsePaletteText, paletteToHexText,
   projectToJSON, spritesheet, flattenFrame, toHex, collectColors, DEFAULT_PALETTE, PROJECT_EXTENSION, type Color, type Anchor,
 } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
@@ -464,6 +464,11 @@ export class Workspace {
       const file = ev.dataTransfer?.files?.[0];
       if (file) void this.openFile(file);
     });
+    this.els.canvas.addEventListener("pointermove", () => (this.kbdCursor = false));
+    this.app.addEventListener("pe-error", (ev) => {
+      const err = (ev as CustomEvent).detail;
+      this.notify(err instanceof Error ? err.message : String(err), "error");
+    });
     // The chrome fades while a stroke is in progress; the class always mirrors editor state.
     this.app.addEventListener("pointerdown", (ev) => {
       const b = (ev.composedPath()[0] as HTMLElement | undefined)?.closest?.("button");
@@ -487,7 +492,11 @@ export class Workspace {
     const handled = (fn: () => void) => {
       ev.preventDefault();
       ev.stopPropagation();
-      fn();
+      try {
+        fn();
+      } catch (err) {
+        this.notify(err instanceof Error ? err.message : String(err), "error");
+      }
     };
     if (this.popover && ev.key === "Escape") return handled(() => this.closePopover());
     if (cmd) {
@@ -544,6 +553,23 @@ export class Workspace {
     if (k === "1") return handled(() => this.viewport.actualSize());
     if (k === ",") return handled(() => ed.stepFrame(-1));
     if (k === ".") return handled(() => ed.stepFrame(1));
+    // Keyboard crosshair: arrows move it over the canvas, Enter applies the tool.
+    const paintTool = ["pencil", "eraser", "fill", "picker", "shape"].includes(ed.tool);
+    const onCanvas = this.root.activeElement === this.els.canvas;
+    if (ev.key === "Enter" && onCanvas && paintTool && this.kbdCursor && ed.hover && !ed.floating) {
+      return handled(() => {
+        const h = ed.hover!;
+        const p = { x: h.x + 0.5, y: h.y + 0.5, button: 0, shift: ev.shiftKey, alt: false, ctrl: false };
+        if (ed.tool === "shape") {
+          if (!ed.stroking) ed.pointerDown(p); // first endpoint
+          else ed.pointerUp(p); // second endpoint
+        } else {
+          ed.pointerDown(p);
+          ed.pointerUp(p);
+        }
+        this.announce(ed.tool === "shape" && ed.stroking ? `Start at ${h.x}, ${h.y}. Move and press Enter to finish.` : `Applied at ${h.x}, ${h.y}`);
+      });
+    }
     if (ev.key === "Enter") {
       if (ed.floating) return handled(() => ed.commitFloating());
       if (ed.doc.frames.length > 1) return handled(() => this.togglePlay());
@@ -557,6 +583,20 @@ export class Workspace {
       return;
     }
     if (ev.key === "Delete" || ev.key === "Backspace") return handled(() => ed.deleteSelection());
+    if (ev.key.startsWith("Arrow") && onCanvas && paintTool && !ed.selection) {
+      return handled(() => {
+        const step = ev.shiftKey ? 8 : 1;
+        const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key as "ArrowLeft"]!;
+        const doc = ed.doc;
+        const cur = this.kbdCursor && ed.hover ? ed.hover : { x: Math.floor(doc.width / 2), y: Math.floor(doc.height / 2) };
+        const x = Math.max(0, Math.min(doc.width - 1, cur.x + (this.kbdCursor ? d[0]! : 0)));
+        const y = Math.max(0, Math.min(doc.height - 1, cur.y + (this.kbdCursor ? d[1]! : 0)));
+        this.kbdCursor = true;
+        ed.setHover({ x, y });
+        if (ed.stroking && ed.tool === "shape") ed.pointerMove({ x: x + 0.5, y: y + 0.5, button: 0, shift: ev.shiftKey, alt: false, ctrl: false });
+        this.announce(`${x}, ${y}`);
+      });
+    }
     if (ev.key.startsWith("Arrow") && (ed.selection || ed.tool === "move")) {
       const step = ev.shiftKey ? 8 : 1;
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key as "ArrowLeft"]!;
@@ -925,6 +965,15 @@ export class Workspace {
   }
 
   private opacityRange: HTMLInputElement | null = null;
+  /** True while the canvas crosshair is driven by the keyboard (pointer movement clears it). */
+  private kbdCursor = false;
+
+  /** Polite screen-reader announcement. */
+  private announce(text: string): void {
+    this.els.live.textContent = text;
+  }
+  /** Cancels an in-flight export (Esc in the export dialog). */
+  private exportAbort: AbortController | null = null;
   private lastPressed: HTMLButtonElement | null = null;
   private opacityOut: HTMLOutputElement | null = null;
   private pendingLayerFocus: string | undefined;
@@ -1586,6 +1635,7 @@ export class Workspace {
       ev.stopPropagation();
       if (ev.key === "Escape") {
         ev.preventDefault();
+        this.exportAbort?.abort();
         d.close();
       }
     });
@@ -1731,7 +1781,16 @@ export class Workspace {
         } },
         { label: "Download", primary: true, run: async () => {
           const format = fmt.value as "png" | "gif" | "spritesheet";
-          const blob = await this.exportImage({ format, scale: Number(scale.value) });
+          const controller = new AbortController();
+          this.exportAbort = controller;
+          const slow = setTimeout(() => this.notify(`Encoding ${format === "gif" ? "GIF" : "image"}… press Esc to cancel`), 250);
+          let blob: Blob;
+          try {
+            blob = await this.exportImage({ format, scale: Number(scale.value), signal: controller.signal });
+          } finally {
+            clearTimeout(slow);
+            this.exportAbort = null;
+          }
           const ext = format === "gif" ? "gif" : "png";
           downloadBlob(blob, `${sanitizeFilename(name.value)}${format === "spritesheet" ? "-sheet" : ""}.${ext}`);
         } },
@@ -1742,7 +1801,7 @@ export class Workspace {
   openShortcuts(): void {
     const rows: Array<[string, Array<[string, string]>]> = [
       ["Tools", [["Pencil", "B"], ["Eraser", "E"], ["Fill", "G"], ["Eyedropper", "I"], ["Rectangle / ellipse", `U / ${shift}U`], ["Line", "L"], ["Select", "M"], ["Same-colour select", "W"], ["Move", "V"], ["Pan (hold)", "Space"], ["Pick colour (hold)", alt.replace("+", "")]]],
-      ["Drawing", [["Brush size", "[ ]"], ["Swap colours", "X"], ["Second colour", "Right-click"], ["Constrain shape", `${shift.replace("+", "")} drag`], ["Undo", `${mod}Z`], ["Redo", `${mod}Y`]]],
+      ["Drawing", [["Move crosshair (canvas focused)", "Arrows (Shift ×8)"], ["Apply tool / place endpoint", "Enter"], ["Brush size", "[ ]"], ["Swap colours", "X"], ["Second colour", "Right-click"], ["Constrain shape", `${shift.replace("+", "")} drag`], ["Undo", `${mod}Z`], ["Redo", `${mod}Y`]]],
       ["Selection", [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Invert", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Clear", "Delete"]]],
       ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit", "0"], ["Actual size", "1"], ["Grid", `${mod}'`], ["Focus mode", "F"]]],
       ["Animation", [["New frame", `${alt}N`], ["Previous / next", ", / ."], ["Play / pause", "Enter"], ["Onion skin", "O"], ["New layer", `${shift}N`]]],
@@ -1844,11 +1903,25 @@ export class Workspace {
   async exportImage(opts: ExportOptions = {}, source?: PixelDocument, frameId?: string): Promise<Blob> {
     // Reads what is shown (including a floating paste) without placing it.
     const doc = source ?? this.editor.doc;
-    const scale = Math.max(1, Math.floor(opts.scale ?? 1));
+    // Validate before allocating anything.
     const format = opts.format ?? "png";
+    if (format !== "png" && format !== "gif" && format !== "spritesheet") throw new TypeError(`Unknown export format "${String(format)}". Use "png", "gif" or "spritesheet".`);
+    const rawScale = opts.scale ?? 1;
+    if (!Number.isInteger(rawScale) || rawScale < 1) throw new RangeError("Export scale must be a whole number of 1 or more.");
+    if (opts.columns !== undefined && (!Number.isInteger(opts.columns) || opts.columns < 1 || opts.columns > doc.frames.length)) {
+      throw new RangeError(`Sprite sheet columns must be a whole number from 1 to ${doc.frames.length}.`);
+    }
+    if (opts.frame !== undefined && (!Number.isInteger(opts.frame) || opts.frame < 0 || opts.frame >= doc.frames.length)) {
+      throw new RangeError(`Frame must be a whole number from 0 to ${doc.frames.length - 1}.`);
+    }
+    const scale = rawScale;
     const max = maxExportScale(doc, format, opts.columns);
     if (scale > max) throw new RangeError(`That export would be too large for the browser. The largest scale for this ${format === "gif" ? "animation" : "image"} is ${max}×.`);
-    if (format === "gif") return new Blob([documentToGif(doc, { scale }) as Uint8Array<ArrayBuffer>], { type: "image/gif" });
+    if (format === "gif") {
+      // Loaded on first GIF export only: keeps the encoder and its worker out of the editor chunk.
+      const { encodeDocumentGif } = await import("../io/gif-encode.js");
+      return encodeDocumentGif(doc, scale, opts.signal);
+    }
     if (format === "spritesheet") return encodePng(spritesheet(doc, { scale, columns: opts.columns }).image);
     const frame = opts.frame !== undefined ? doc.frames[opts.frame] : doc.frame(frameId ?? this.editor.activeFrameId);
     if (!frame) throw new RangeError("No such frame");

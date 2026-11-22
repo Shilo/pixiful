@@ -67,7 +67,7 @@ export const PROJECT_LIMITS = {
   maxLayers: 256,
   maxFrames: 4096,
   /** Upper bound for all decoded pixel data together. */
-  maxDecodedBytes: 1024 * 1024 * 1024,
+  maxDecodedBytes: 512 * 1024 * 1024,
 };
 
 const fail = (msg: string): never => {
@@ -97,7 +97,7 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
   if (f.frames.length > PROJECT_LIMITS.maxFrames) fail(`The project has more than ${PROJECT_LIMITS.maxFrames} frames.`);
   const cels = Array.isArray(f.cels) ? f.cels : [];
   const expected = width * height * 4;
-  if (cels.length * expected > PROJECT_LIMITS.maxDecodedBytes) fail("The project is too large to open in this browser.");
+  if (cels.length * expected > PROJECT_LIMITS.maxDecodedBytes) fail(`This project needs ${Math.round((cels.length * expected) / 1048576)} MB of pixel memory, more than this editor allows (${Math.round(PROJECT_LIMITS.maxDecodedBytes / 1048576)} MB).`);
 
   // IDs are re-issued on load: file IDs only link cels to layers and frames,
   // so malformed, duplicate or reserved IDs can never alias each other.

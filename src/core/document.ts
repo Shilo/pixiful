@@ -31,12 +31,22 @@ const nextId = (prefix: string) => `${prefix}${(++idCounter).toString(36)}${Math
 
 export const MAX_SIZE = 4096;
 
+/** Default ceiling for live pixel buffers (all allocated cels together). */
+export const DEFAULT_MAX_LIVE_BYTES = 512 * 1024 * 1024;
+
+/** Thrown when an operation would exceed the document's live-memory budget. Nothing is changed. */
+export class MemoryBudgetError extends RangeError {
+  override name = "MemoryBudgetError";
+}
+
 export interface NewDocumentOptions {
   width: number;
   height: number;
   palette?: Color[];
   background?: Color;
   history?: HistoryOptions;
+  /** Ceiling for live pixel memory in bytes (default 512 MiB). */
+  maxLiveBytes?: number;
 }
 
 /**
@@ -53,6 +63,7 @@ export class PixelDocument {
   readonly history: History;
   private cels = new Map<string, PixelBuffer>();
   private listeners = new Set<(c: DocChange) => void>();
+  readonly maxLiveBytes: number;
 
   constructor(opts: NewDocumentOptions) {
     assertSize(opts.width, opts.height);
@@ -60,6 +71,7 @@ export class PixelDocument {
     this.height = opts.height;
     this.palette = [...(opts.palette ?? DEFAULT_PALETTE)];
     this.history = new History(opts.history);
+    this.maxLiveBytes = opts.maxLiveBytes ?? DEFAULT_MAX_LIVE_BYTES;
     this.layers.push({ id: nextId("l"), name: "Layer 1", visible: true, locked: false, opacity: 1 });
     this.frames.push({ id: nextId("f"), duration: 100 });
     if (opts.background) this.cel(this.layers[0]!.id, this.frames[0]!.id).data.fill(opts.background);
@@ -82,11 +94,27 @@ export class PixelDocument {
     return `${layerId}/${frameId}`;
   }
 
+  /** Bytes held by allocated cel buffers. */
+  liveBytes(): number {
+    let n = 0;
+    for (const b of this.cels.values()) n += b.data.byteLength;
+    return n;
+  }
+
+  /** Refuses, before allocating anything, an operation that would exceed the live-memory budget. */
+  assertBudget(extraBytes: number, what = "This change"): void {
+    const next = this.liveBytes() + extraBytes;
+    if (next <= this.maxLiveBytes) return;
+    const mb = (n: number) => `${Math.round(n / (1024 * 1024))} MB`;
+    throw new MemoryBudgetError(`${what} would use ${mb(next)} of pixel memory (limit ${mb(this.maxLiveBytes)}). Use a smaller canvas, or fewer layers or frames.`);
+  }
+
   /** The cel buffer for a layer/frame pair, created empty on first access. */
   cel(layerId: string, frameId: string): PixelBuffer {
     const k = PixelDocument.key(layerId, frameId);
     let b = this.cels.get(k);
     if (!b) {
+      this.assertBudget(this.width * this.height * 4, "Drawing on this layer");
       b = new PixelBuffer(this.width, this.height);
       this.cels.set(k, b);
     }
@@ -252,6 +280,7 @@ export class PixelDocument {
     if (!src) return null;
     const idx = this.layerIndex(id);
     const copy: Layer = { ...src, id: nextId("l"), name: `${src.name} copy` };
+    this.assertBudget(this.frames.filter((f) => this.hasCel(id, f.id)).length * this.width * this.height * 4, "Duplicating this layer");
     const bufs = this.frames
       .filter((f) => this.hasCel(id, f.id))
       .map((f) => [f.id, this.cel(id, f.id).clone()] as const);
@@ -369,6 +398,7 @@ export class PixelDocument {
   addFrame(afterIndex = this.frames.length - 1, duplicateFrom?: string): Frame {
     const src = duplicateFrom ? this.frame(duplicateFrom) : undefined;
     const frame: Frame = { id: nextId("f"), duration: src?.duration ?? this.frames[afterIndex]?.duration ?? 100 };
+    if (src) this.assertBudget(this.layers.filter((l) => this.hasCel(l.id, src.id)).length * this.width * this.height * 4, "Duplicating this frame");
     const copies = src
       ? this.layers.filter((l) => this.hasCel(l.id, src.id)).map((l) => [l.id, this.cel(l.id, src.id).clone()] as const)
       : [];
@@ -450,6 +480,7 @@ export class PixelDocument {
   resize(width: number, height: number, anchor: Anchor = "c"): void {
     assertSize(width, height);
     if (width === this.width && height === this.height) return;
+    this.assertBudget(this.cels.size * width * height * 4, "Resizing the canvas");
     this.settle();
     const oldW = this.width;
     const oldH = this.height;

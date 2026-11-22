@@ -12,6 +12,7 @@ import { PixelEditorElement } from "./element.js";
 import type { ImageSource, PixelEditorOptions, SaveResult } from "./types.js";
 
 export { PixelEditorElement };
+export type { PixelEditorEventMap, SaveDetail } from "./element.js";
 export type { ImageSource, PixelEditorOptions, SaveResult, ExportOptions, DocumentInfo, Theme, Chrome } from "./types.js";
 
 export const DEFAULT_TAG = "pixel-editor";
@@ -44,7 +45,12 @@ export async function createPixelEditor(container: Element, options: PixelEditor
   el.style.width = "100%";
   el.style.height = "100%";
   container.append(el);
-  await el.ready;
+  try {
+    await el.ready;
+  } catch (err) {
+    el.remove();
+    throw err;
+  }
   return el;
 }
 
@@ -101,6 +107,9 @@ export function editImage(source?: ImageSource, options: Omit<PixelEditorOptions
     document.body.append(dialog);
     dialog.showModal();
     el.ready.then(() => el.focus(), (e) => {
+      if (settled) return;
+      settled = true;
+      dialog.close();
       dialog.remove();
       reject(e);
     });
