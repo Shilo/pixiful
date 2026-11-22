@@ -114,7 +114,7 @@ export class Workspace {
 
     e.docName = h("span", { class: "name" }, this.title);
     e.dirtyDot = h("span", { class: "dot", hidden: true, title: "Unsaved changes" });
-    e.docBtn = h("button", { type: "button", class: "doc-btn", "aria-haspopup": "menu", title: "Document menu" }, e.docName, e.dirtyDot, h("span", { html: icon("chevronDown") }));
+    e.docBtn = h("button", { type: "button", class: "doc-btn", "aria-haspopup": "menu", title: "Document menu" }, h("span", { class: "narrow-only", html: icon("folder") }), e.docName, e.dirtyDot, h("span", { html: icon("chevronDown") }));
     e.undo = h("button", { type: "button", class: "icon-btn", "aria-label": "Undo", title: tip("Undo", `${mod}Z`), html: icon("undo") });
     e.redo = h("button", { type: "button", class: "icon-btn", "aria-label": "Redo", title: tip("Redo", `${mod}Y`), html: icon("redo") });
     e.options = h("div", { class: "options", role: "toolbar", "aria-label": "Tool options" });
@@ -159,7 +159,7 @@ export class Workspace {
     e.stage = h("main", { class: "stage" }, e.canvas, h("div", { class: "drop" }, "Drop an image or project to open it"), e.notice);
 
     // layers drawer
-    e.layerList = h("ul", { class: "layer-list", role: "listbox", "aria-label": "Layers" });
+    e.layerList = h("ul", { class: "layer-list", "aria-label": "Layers" });
     e.layerProps = h("div", { class: "layer-props" });
     e.drawer = h(
       "aside",
@@ -261,6 +261,8 @@ export class Workspace {
       this.app.dispatchEvent(new CustomEvent("pe-dirty", { detail: d, bubbles: true, composed: true }));
     }));
 
+    roving(e.palette, ".chip");
+    roving(e.frameList, ".frame");
     e.undo.addEventListener("click", () => ed.undo());
     e.redo.addEventListener("click", () => ed.redo());
     e.docBtn.addEventListener("click", () => this.openDocMenu());
@@ -405,9 +407,8 @@ export class Workspace {
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key as "ArrowLeft"]!;
       return handled(() => ed.nudge(d[0]!, d[1]!));
     }
-    if (ev.key === "Tab" && ev.target === this.root.host && this.root.activeElement === this.els.canvas) {
-      return handled(() => this.app.classList.toggle("focus-mode"));
-    }
+    // Focus mode hides all chrome. (Not on Tab: that would trap keyboard users.)
+    if (k === "f" && !ev.shiftKey && !ev.altKey) return handled(() => this.app.classList.toggle("focus-mode"));
     if (ev.key === "F3") return handled(() => ed.setOnionSkin(!ed.onionSkin));
     if (ev.key === "F7") return handled(() => this.toggleDrawer());
     if (ev.key === "?" || (ev.shiftKey && k === "/")) return handled(() => this.openShortcuts());
@@ -647,6 +648,7 @@ export class Workspace {
         class: `chip swatch${c === ed.primary ? " is-fg" : ""}`,
         role: "option",
         "aria-selected": String(c === ed.primary),
+        tabindex: c === ed.primary || (i === 0 && !ed.doc.palette.includes(ed.primary)) ? 0 : -1,
         "aria-label": `Palette colour ${i + 1}, ${toHex(c)}`,
         title: `${toHex(c)} — click: primary · right-click: secondary · ${alt.replace("+", "")}click: remove`,
         style: `--c:${toHex(c)}`,
@@ -664,8 +666,7 @@ export class Workspace {
       });
       e.palette.append(chip);
     });
-    e.palette.append(
-      h("button", {
+    this.paletteAdd ??= h("button", {
         type: "button",
         class: "icon-btn",
         "aria-label": "Add primary colour to palette",
@@ -674,9 +675,12 @@ export class Workspace {
         onclick: () => {
           if (!ed.doc.palette.includes(ed.primary)) ed.doc.setPalette([...ed.doc.palette, ed.primary], "Add colour");
         },
-      }),
-    );
+      });
+    // Lives beside the listbox, not inside it: a listbox may only hold options.
+    if (!this.paletteAdd.isConnected) e.palette.after(this.paletteAdd);
   }
+
+  private paletteAdd: HTMLButtonElement | null = null;
 
   private lastLayersKey = "";
 
@@ -694,10 +698,7 @@ export class Workspace {
         const li = h(
           "li",
           {
-            class: `layer${layer.visible ? "" : " hidden-layer"}`,
-            role: "option",
-            "aria-selected": String(layer.id === ed.activeLayerId),
-            tabindex: layer.id === ed.activeLayerId ? 0 : -1,
+            class: `layer${layer.visible ? "" : " hidden-layer"}${layer.id === ed.activeLayerId ? " selected" : ""}`,
             draggable: "true",
             "data-id": layer.id,
           },
@@ -712,8 +713,17 @@ export class Workspace {
               doc.updateLayer(layer.id, { visible: !layer.visible }, layer.visible ? "Hide layer" : "Show layer");
             },
           }),
-          thumb,
-          name,
+          h(
+            "button",
+            {
+              type: "button",
+              class: "layer-select",
+              "aria-current": layer.id === ed.activeLayerId ? "true" : undefined,
+              "aria-label": `${layer.name}${layer.id === ed.activeLayerId ? ", active layer" : ""}. Enter to rename, Alt+arrows to reorder`,
+            },
+            thumb,
+            name,
+          ),
           h("button", {
             type: "button",
             class: "icon-btn",
@@ -729,7 +739,8 @@ export class Workspace {
           }),
         );
         li.addEventListener("click", () => ed.setActiveLayer(layer.id));
-        li.addEventListener("keydown", (ev) => {
+        li.querySelector(".layer-select")!.addEventListener("keydown", (rawEv) => {
+          const ev = rawEv as KeyboardEvent;
           const idx = doc.layerIndex(layer.id);
           if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
             ev.preventDefault();
@@ -740,7 +751,7 @@ export class Workspace {
               const next = doc.layers[idx + delta];
               if (next) ed.setActiveLayer(next.id);
             }
-            queueMicrotask(() => (e.layerList.querySelector('[aria-selected="true"]') as HTMLElement | null)?.focus());
+            queueMicrotask(() => (e.layerList.querySelector(".layer.selected .layer-select") as HTMLElement | null)?.focus());
           } else if (ev.key === "F2" || ev.key === "Enter") {
             ev.preventDefault();
             ev.stopPropagation();
@@ -827,6 +838,7 @@ export class Workspace {
           class: `frame${f.id === ed.activeFrameId ? " frame-current" : ""}`,
           role: "option",
           "aria-selected": String(f.id === ed.activeFrameId),
+          tabindex: f.id === ed.activeFrameId ? 0 : -1,
           "aria-label": `Frame ${i + 1}`,
           onclick: () => ed.setActiveFrame(f.id),
           draggable: "true",
@@ -1087,7 +1099,7 @@ export class Workspace {
       { label: v.grid ? "Hide pixel grid" : "Show pixel grid", icon: "grid", kbd: `${mod}'`, run: () => this.toggleGrid() },
       { label: v.showRulers ? "Hide rulers" : "Show rulers", run: () => { v.showRulers = !v.showRulers; v.center(); } },
       { label: this.editor.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion", kbd: "F3", run: () => this.editor.setOnionSkin(!this.editor.onionSkin) },
-      { label: "Focus mode", kbd: "Tab", run: () => this.app.classList.add("focus-mode") },
+      { label: "Focus mode", kbd: "F", run: () => this.app.classList.add("focus-mode") },
     ]);
   }
 
@@ -1298,7 +1310,7 @@ export class Workspace {
       ["Tools", [["Pencil", "B"], ["Eraser", "E"], ["Fill", "G"], ["Eyedropper", "I"], ["Rectangle / ellipse", `U / ${shift}U`], ["Line", "L"], ["Select", "M"], ["Same-colour select", "W"], ["Move", "V"], ["Pan (hold)", "Space"], ["Pick colour (hold)", alt.replace("+", "")]]],
       ["Drawing", [["Brush size", "[ ]"], ["Swap colours", "X"], ["Second colour", "Right-click"], ["Constrain shape", `${shift.replace("+", "")} drag`], ["Undo", `${mod}Z`], ["Redo", `${mod}Y`]]],
       ["Selection", [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Invert", `${mod}${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Clear", "Delete"]]],
-      ["View", [["Zoom", "+ / − / wheel"], ["Fit", "0"], ["Actual size", "1"], ["Grid", `${mod}'`], ["Focus mode", "Tab"], ["Layers", "F7"]]],
+      ["View", [["Zoom", "+ / − / wheel"], ["Fit", "0"], ["Actual size", "1"], ["Grid", `${mod}'`], ["Focus mode (Esc exits)", "F"], ["Layers", "F7"]]],
       ["Animation", [["New frame", `${alt}N`], ["Previous / next", ", / ."], ["Play / pause", "Enter"], ["Onion skin", "F3"], ["New layer", `${shift}N`]]],
       ["File", [["New", `${mod}N`], ["Open", `${mod}O`], ["Save", `${mod}S`], ["Export", `${mod}${shift}E`]]],
     ];
@@ -1493,4 +1505,26 @@ export class Workspace {
     this.editor.destroy();
     clear(this.root);
   }
+}
+
+/**
+ * Roving tabindex: a group of buttons is one Tab stop; arrow keys, Home and
+ * End move between items (WAI-ARIA listbox/toolbar keyboard pattern).
+ */
+function roving(container: HTMLElement, selector: string): void {
+  container.addEventListener("keydown", (ev) => {
+    const keys = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
+    if (!keys.includes(ev.key)) return;
+    const items = [...container.querySelectorAll<HTMLElement>(selector)];
+    const root = container.getRootNode() as ShadowRoot;
+    const i = items.indexOf(root.activeElement as HTMLElement);
+    if (i < 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const next = ev.key === "Home" ? 0 : ev.key === "End" ? items.length - 1 : i + (ev.key === "ArrowLeft" || ev.key === "ArrowUp" ? -1 : 1);
+    const target = items[Math.max(0, Math.min(items.length - 1, next))];
+    if (!target) return;
+    for (const it of items) it.tabIndex = it === target ? 0 : -1;
+    target.focus();
+  });
 }

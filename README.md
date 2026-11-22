@@ -1,0 +1,99 @@
+# Pixel Editor (working title)
+
+A minimalist, canvas-first pixel art editor for the browser — and the same editor as a tiny, framework-free component you can drop into any web app.
+
+> "pixeldoll" is a temporary codename. The package name `@pixeldoll/editor` is a placeholder until the product is named. Nothing has been published.
+
+![The editor with a sample sprite, layers and frames open](docs/testing/screenshots/03-layers-frames-selection.png)
+<sub>Sample sprite is synthetic demo content made for this project.</sub>
+
+## What it does
+
+- **Draw:** pencil (pixel-perfect 1 px strokes, square/round brushes), eraser, fill (connected or every matching pixel), eyedropper, line/rectangle/ellipse (outline or filled, Shift to constrain, Alt from centre).
+- **Select and transform:** rectangle and same-colour selection, move with mouse or arrow keys, flip, rotate, crop to selection, cut/copy/paste (including images from the system clipboard).
+- **Layers:** add, duplicate, delete, rename, reorder (drag or Alt+↑/↓), show/hide, lock, opacity, merge down.
+- **Animation:** frames, duplicate, reorder, per-frame timing, playback, live preview, onion skin; export animated GIF or a sprite sheet.
+- **Colour:** primary/secondary colours (right-click paints the second), HSV picker with alpha and hex, editable palette, load/save `.hex` and GIMP `.gpl` palettes, palette from image.
+- **Files:** open PNG, GIF, JPEG, WebP (or drop them on the canvas); export PNG/GIF/sheet at 1–16× nearest-neighbour scale; editable project files that keep layers and frames; autosave in the standalone app.
+- **Unlimited-feeling undo** with a memory budget: every action, including layer and frame changes.
+- **Keyboard first:** Aseprite-style shortcuts; press `?` in the editor for the full sheet.
+
+## Use it in your app
+
+```sh
+npm install @pixeldoll/editor   # placeholder name; not yet published
+```
+
+The one-call version — opens a full-screen editor and gives you the result:
+
+```js
+import { editImage } from "@pixeldoll/editor";
+
+const result = await editImage(imageUrlOrBlob, { saveLabel: "Use this image" });
+if (result) await upload(result.png);   // null if the user closed it
+```
+
+Embedded in your own layout, with your own storage:
+
+```js
+import { createPixelEditor } from "@pixeldoll/editor";
+
+const editor = await createPixelEditor(document.querySelector("#panel"), {
+  width: 32,
+  height: 32,
+  onSave: async ({ png, project }) => { await fetch("/api/sprite", { method: "PUT", body: project }); },
+});
+```
+
+Or as plain HTML:
+
+```html
+<pixel-editor src="sprite.png" save-label="Save" theme="light"></pixel-editor>
+<script type="module">
+  import { definePixelEditor } from "@pixeldoll/editor";
+  definePixelEditor();
+  document.querySelector("pixel-editor").addEventListener("save", (e) => {
+    e.detail.waitUntil(upload(e.detail.png));
+  });
+</script>
+```
+
+- **Loads only when needed:** the entry is ≈2 KB gzip; the editor (≈32 KB gzip, zero dependencies) downloads when an editor is first shown.
+- **No backend, no account:** your app owns storage; the editor never makes network requests.
+- **Works anywhere:** vanilla JS, TypeScript, React, Vue, Svelte, static pages. Styles are isolated in Shadow DOM; theme with `--pe-*` CSS variables.
+
+Guides: [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md) · [Examples](examples/)
+
+## Run the standalone editor
+
+```sh
+npm install
+npm run dev          # http://localhost:5173
+npm run build        # library → dist/, standalone app → dist-app/
+```
+
+`dist-app/` is a static site with relative asset paths, so it works from any sub-path such as `https://<user>.github.io/<repo>/`. A GitHub Pages workflow is prepared in `.github/workflows/pages.yml` (manual trigger only; not run).
+
+## Development
+
+| Command | What it does |
+|---|---|
+| `npm run typecheck` | Strict TypeScript check |
+| `npm test` | Unit tests (Vitest) |
+| `npm run test:e2e` | Browser tests of the built app in Chromium, Firefox and WebKit (run `npm run build:app` first) |
+| `npm run test:integration` | Packs the library, installs it into four fresh example apps, builds them and tests them in three browsers |
+| `npx playwright test --config test/perf/playwright.config.ts` | Performance measurements → `docs/performance/` |
+| `npm run test:all` | All of the above |
+
+First time: `npx playwright install chromium firefox webkit`.
+
+## Project docs
+
+- Product: [PRODUCT.md](PRODUCT.md) · Design: [principles](docs/design/design-principles.md), [design system](docs/design/design-system.md), [layout decision](docs/design/workspace-layout.md), [DESIGN.md](DESIGN.md)
+- Architecture: [overview](docs/architecture/architecture.md), [ADRs](docs/architecture/adr/), [public API](docs/architecture/public-api.md)
+- Research: [competitive analysis](docs/research/competitive-analysis.md), [UX research](docs/research/ux-research.md), [technology comparison](docs/research/technology-comparison.md), [licence audit](docs/research/license-audit.md)
+- Quality: [testing strategy](docs/testing/testing-strategy.md), [test results](docs/testing/test-results.md), [performance budget](docs/performance/performance-budget.md), [accessibility](docs/testing/accessibility.md), [known issues](docs/project/known-issues.md)
+
+## Licence
+
+[MIT](LICENSE). No third-party code is included; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

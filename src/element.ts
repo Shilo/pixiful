@@ -39,7 +39,6 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
   }
 
   connectedCallback(): void {
-    if (!this.hasAttribute("tabindex")) this.tabIndex = -1;
     if (!this.hasAttribute("theme")) this.setAttribute("theme", this._options.theme ?? "dark");
     if (this.loading) return;
     const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });

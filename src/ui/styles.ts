@@ -25,7 +25,7 @@ export const STYLES = /* css */ `
   --pe-rule-strong: oklch(0.44 0.05 276);
   --pe-ink: oklch(0.94 0.012 276);
   --pe-ink-2: oklch(0.78 0.03 276);
-  --pe-ink-3: oklch(0.64 0.035 276);
+  --pe-ink-3: oklch(0.68 0.035 276);
   /* loom bed: neutral, so colours read true */
   --pe-bed: oklch(0.40 0.004 276);
   --pe-check-a: oklch(0.80 0 0);
@@ -281,15 +281,18 @@ select {
 .drawer header .label { flex: 1; }
 .layer-list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1 1 auto; }
 .layer {
-  display: grid; grid-template-columns: 28px 36px minmax(0, 1fr) 28px; align-items: center; gap: 4px;
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; gap: 2px;
   height: 44px; padding: 0 4px;
   cursor: pointer;
 }
 .layer:hover { background: var(--pe-shell-2); }
-.layer[aria-selected="true"] { background: var(--pe-raised); }
-.layer[aria-selected="true"] .name { font-weight: 600; }
-.layer[aria-selected="true"] .thumb { outline: 1px solid var(--pe-current); outline-offset: 1px; }
-.layer .thumb { width: 36px; height: 36px; image-rendering: pixelated; background: var(--pe-bed); border: 1px solid var(--pe-rule); }
+.layer-select { justify-content: flex-start; gap: 8px; height: 40px; padding: 0 4px; min-width: 0; text-align: left; }
+.layer-select:hover:not(:disabled) { background: transparent; }
+.layer.selected { background: var(--pe-raised); }
+.layer.selected .name { font-weight: 600; }
+.layer.selected .thumb { outline: 1px solid var(--pe-current); outline-offset: 1px; }
+.narrow-only { display: none; }
+.layer .thumb { flex: none; width: 36px; height: 36px; image-rendering: pixelated; background: var(--pe-bed); border: 1px solid var(--pe-rule); }
 .layer .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layer .name input { width: 100%; }
 .layer.hidden-layer .name, .layer.hidden-layer .thumb { opacity: 0.45; }
@@ -380,13 +383,19 @@ dialog .presets button { border: 1px solid var(--pe-rule-strong); height: 24px; 
 /* -------------------------------------------------- responsive */
 @container pe (max-width: 480px) {
   .doc-btn .name, .doc-btn .dot { display: none; }
+  .doc-btn .narrow-only { display: inline-flex; }
   .doc-btn { padding: 0 4px; }
 }
 @container pe (max-width: 760px) {
   .options .hint, .options .label, .hide-narrow { display: none; }
   .doc-btn { max-width: 14ch; }
   .zoom-btn { min-width: 0; padding: 0 4px; }
-  .options { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .options {
+    justify-content: flex-start; overflow-x: auto; scrollbar-width: none;
+    /* fade both edges so a phone user can see there is more to scroll to */
+    mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 20px), transparent);
+    padding: 0 20px 0 8px;
+  }
   .key { gap: 4px; }
   .drawer { position: absolute; right: 0; top: 40px; bottom: 40px; z-index: 5; box-shadow: var(--pe-shadow); }
   .status .hide-narrow { display: none; }
