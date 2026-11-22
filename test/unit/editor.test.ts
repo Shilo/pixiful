@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import { Editor } from "../../src/editor/editor.js";
+import { PixelDocument, rgba, Selection } from "../../src/core/index.js";
+
+const red = rgba(255, 0, 0);
+const P = (x: number, y: number, extra: Partial<{ button: number; shift: boolean; alt: boolean }> = {}) => ({
+  x: x + 0.5, y: y + 0.5, button: 0, shift: false, alt: false, ctrl: false, ...extra,
+});
+
+function setup(w = 16, h = 16) {
+  const ed = new Editor(new PixelDocument({ width: w, height: h }));
+  ed.setPrimary(red);
+  const cel = () => ed.doc.cel(ed.activeLayerId, ed.activeFrameId);
+  return { ed, cel };
+}
+
+describe("Editor tools", () => {
+  it("pencil draws a continuous stroke as one undo step", () => {
+    const { ed, cel } = setup();
+    ed.updateSettings({ pixelPerfect: false });
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(5, 0));
+    ed.pointerMove(P(5, 3));
+    ed.pointerUp();
+    for (let x = 0; x <= 5; x++) expect(cel().get(x, 0)).toBe(red);
+    for (let y = 0; y <= 3; y++) expect(cel().get(5, y)).toBe(red);
+    expect(ed.doc.history.size).toBe(1);
+    ed.undo();
+    expect(cel().isEmpty()).toBe(true);
+  });
+
+  it("pixel-perfect removes L-corners from 1px strokes", () => {
+    const { ed, cel } = setup();
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(1, 0));
+    ed.pointerMove(P(1, 1));
+    ed.pointerUp();
+    expect(cel().get(1, 0)).toBe(0);
+    expect(cel().get(0, 0)).toBe(red);
+    expect(cel().get(1, 1)).toBe(red);
+  });
+
+  it("right button paints with the secondary colour; eraser clears", () => {
+    const { ed, cel } = setup();
+    const blue = rgba(0, 0, 255);
+    ed.setSecondary(blue);
+    ed.pointerDown(P(2, 2, { button: 2 }));
+    ed.pointerUp();
+    expect(cel().get(2, 2)).toBe(blue);
+    ed.setTool("eraser");
+    ed.pointerDown(P(2, 2));
+    ed.pointerUp();
+    expect(cel().get(2, 2)).toBe(0);
+  });
+
+  it("shape tool previews then commits a single rectangle", () => {
+    const { ed, cel } = setup();
+    ed.setTool("shape");
+    ed.updateSettings({ shapeKind: "rect", shapeFilled: false });
+    ed.pointerDown(P(1, 1));
+    ed.pointerMove(P(10, 10));
+    ed.pointerMove(P(4, 3));
+    ed.pointerUp();
+    expect(cel().get(10, 10)).toBe(0); // earlier preview was erased
+    expect(cel().get(4, 3)).toBe(red);
+    expect(cel().get(2, 2)).toBe(0); // outline only
+    expect(ed.doc.history.size).toBe(1);
+  });
+
+  it("shift constrains rectangle to a square", () => {
+    const { ed, cel } = setup();
+    ed.setTool("shape");
+    ed.pointerDown(P(0, 0, { shift: true }));
+    ed.pointerMove(P(5, 2, { shift: true }));
+    ed.pointerUp();
+    expect(cel().get(5, 5)).toBe(red);
+  });
+
+  it("fill respects the selection", () => {
+    const { ed, cel } = setup(4, 4);
+    ed.setSelection(Selection.rect(4, 4, { x: 0, y: 0, w: 2, h: 4 }));
+    ed.setTool("fill");
+    ed.pointerDown(P(0, 0));
+    ed.pointerUp();
+    expect(cel().get(1, 3)).toBe(red);
+    expect(cel().get(2, 0)).toBe(0);
+  });
+
+  it("eyedropper samples the composite", () => {
+    const { ed } = setup();
+    ed.pointerDown(P(3, 3));
+    ed.pointerUp();
+    ed.setPrimary(0);
+    ed.setTool("picker");
+    ed.pointerDown(P(3, 3));
+    ed.pointerUp();
+    expect(ed.primary).toBe(red);
+  });
+
+  it("refuses to draw on locked layers and tells the user", () => {
+    const { ed, cel } = setup();
+    const notices: string[] = [];
+    ed.events.on("notice", (n) => notices.push(n.message));
+    ed.doc.updateLayer(ed.activeLayerId, { locked: true });
+    ed.pointerDown(P(1, 1));
+    ed.pointerUp();
+    expect(cel().isEmpty()).toBe(true);
+    expect(notices[0]).toMatch(/locked/);
+  });
+
+  it("move tool lifts the selection and commits as one step", () => {
+    const { ed, cel } = setup(8, 8);
+    ed.pointerDown(P(1, 1));
+    ed.pointerUp();
+    ed.setSelection(Selection.rect(8, 8, { x: 1, y: 1, w: 1, h: 1 }));
+    ed.setTool("move");
+    ed.pointerDown(P(1, 1));
+    ed.pointerMove(P(4, 2));
+    ed.pointerUp();
+    expect(cel().get(1, 1)).toBe(0);
+    expect(cel().get(4, 2)).toBe(red);
+    ed.commitFloating();
+    expect(ed.doc.history.size).toBe(2);
+    ed.undo();
+    expect(cel().get(1, 1)).toBe(red);
+    expect(cel().get(4, 2)).toBe(0);
+  });
+
+  it("copy and paste create a floating block that commits on deselect", () => {
+    const { ed, cel } = setup(8, 8);
+    ed.pointerDown(P(0, 0));
+    ed.pointerUp();
+    ed.setSelection(Selection.rect(8, 8, { x: 0, y: 0, w: 1, h: 1 }));
+    ed.copy();
+    ed.paste(undefined, { x: 5, y: 5 });
+    expect(ed.floating).not.toBeNull();
+    ed.deselect();
+    expect(ed.floating).toBeNull();
+    expect(cel().get(5, 5)).toBe(red);
+    expect(cel().get(0, 0)).toBe(red);
+  });
+
+  it("flip transforms the selection in place", () => {
+    const { ed, cel } = setup(4, 1);
+    ed.pointerDown(P(0, 0));
+    ed.pointerUp();
+    ed.setSelection(Selection.rect(4, 1, { x: 0, y: 0, w: 4, h: 1 }));
+    ed.transform("flipH");
+    expect(cel().get(3, 0)).toBe(red);
+    expect(cel().get(0, 0)).toBe(0);
+  });
+
+  it("emits dirty changes for host integrations", () => {
+    const { ed } = setup();
+    const flags: boolean[] = [];
+    ed.events.on("dirty", (d) => flags.push(d));
+    ed.pointerDown(P(0, 0));
+    ed.pointerUp();
+    ed.markSaved();
+    expect(flags).toEqual([true, false]);
+  });
+});

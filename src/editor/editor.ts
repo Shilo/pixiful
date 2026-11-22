@@ -1,0 +1,741 @@
+/**
+ * Editor controller: owns the document, tool state, selection and actions.
+ * It is UI-agnostic — the viewport feeds it pointer input in document
+ * coordinates, and the UI renders from its state and events.
+ */
+import {
+  PixelBuffer, PixelDocument, Selection, TRANSPARENT, brushFootprint, ellipse, floodFill, isLCorner, line,
+  rectangle, rectFromPoints, snapLine, flipHorizontal, flipVertical, rotateClockwise, DEFAULT_FOREGROUND, DEFAULT_BACKGROUND,
+  type CelEdit, type Color, type Rect, type DocChange,
+} from "../core/index.js";
+import { Emitter } from "./emitter.js";
+
+export type ToolId = "pencil" | "eraser" | "fill" | "picker" | "shape" | "select" | "move" | "hand";
+export type ShapeKind = "line" | "rect" | "ellipse";
+export type SelectMode = "rect" | "wand";
+
+export interface ToolSettings {
+  size: number;
+  shape: "square" | "round";
+  pixelPerfect: boolean;
+  eraserSize: number;
+  fillGlobal: boolean;
+  shapeKind: ShapeKind;
+  shapeFilled: boolean;
+  selectMode: SelectMode;
+}
+
+export interface Floating {
+  buffer: PixelBuffer;
+  /** Same size as buffer; 1 where the floating block owns the pixel. */
+  mask: PixelBuffer;
+  x: number;
+  y: number;
+  /** True when lifted from the canvas (move), false when pasted. */
+  lifted: boolean;
+}
+
+export interface PointerInput {
+  /** Document coordinates (fractional). */
+  x: number;
+  y: number;
+  button: number; // 0 primary, 2 secondary
+  shift: boolean;
+  alt: boolean;
+  ctrl: boolean;
+}
+
+export interface EditorEvents extends Record<string, unknown> {
+  /** Any state the UI shows changed (tool, colours, layers, history...). */
+  state: void;
+  /** Pixels changed in a region of the active frame; the renderer redraws. */
+  pixels: { frameId: string; rect: Rect | null };
+  /** The document object was replaced (new / open). */
+  document: PixelDocument;
+  /** Unsaved-changes flag flipped. */
+  dirty: boolean;
+  /** Short user-facing message (e.g. "Layer is locked"). */
+  notice: { message: string; tone: "info" | "error" };
+  /** Overlay (selection, preview cursor, floating) needs a redraw. */
+  overlay: void;
+}
+
+const clampInt = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
+
+export class Editor {
+  readonly events = new Emitter<EditorEvents>();
+  doc!: PixelDocument;
+  tool: ToolId = "pencil";
+  /** Tool restored after a temporary switch (Space for hand, Alt for picker). */
+  private heldTool: ToolId | null = null;
+  settings: ToolSettings = {
+    size: 1,
+    shape: "square",
+    pixelPerfect: true,
+    eraserSize: 1,
+    fillGlobal: false,
+    shapeKind: "rect",
+    shapeFilled: false,
+    selectMode: "rect",
+  };
+  primary: Color = DEFAULT_FOREGROUND;
+  secondary: Color = DEFAULT_BACKGROUND;
+  activeLayerId = "";
+  activeFrameId = "";
+  selection: Selection | null = null;
+  floating: Floating | null = null;
+  /** Pixel under the pointer, or null when outside the canvas. */
+  hover: { x: number; y: number } | null = null;
+  onionSkin = false;
+  /** Drawing in progress (UI recedes). */
+  stroking = false;
+
+  private edit: CelEdit | null = null;
+  private start: { x: number; y: number } | null = null;
+  private last: { x: number; y: number } | null = null;
+  private trail: Array<[number, number]> = [];
+  private strokeColor: Color = 0;
+  private dragOffset: { x: number; y: number } | null = null;
+  private clipboard: PixelBuffer | null = null;
+  private unsubscribe: (() => void) | null = null;
+  private wasDirty = false;
+
+  constructor(doc?: PixelDocument) {
+    this.setDocument(doc ?? new PixelDocument({ width: 32, height: 32 }));
+  }
+
+  // ------------------------------------------------------------------ document
+
+  setDocument(doc: PixelDocument): void {
+    this.commitFloating();
+    this.cancelStroke();
+    this.unsubscribe?.();
+    this.doc = doc;
+    this.activeLayerId = doc.layers.at(-1)!.id;
+    this.activeFrameId = doc.frames[0]!.id;
+    this.selection = null;
+    this.floating = null;
+    this.unsubscribe = doc.subscribe((c) => this.onDocChange(c));
+    doc.history.onChange = () => this.onHistory();
+    this.wasDirty = doc.history.dirty;
+    this.events.emit("document", doc);
+    this.events.emit("pixels", { frameId: this.activeFrameId, rect: null });
+    this.events.emit("dirty", this.wasDirty);
+    this.events.emit("state", undefined);
+  }
+
+  private onDocChange(c: DocChange): void {
+    if (c.type === "pixels") {
+      this.events.emit("pixels", { frameId: c.frameId, rect: c.rect });
+      return;
+    }
+    if (c.type === "structure" || c.type === "resize") {
+      if (!this.doc.layer(this.activeLayerId)) this.activeLayerId = this.doc.layers.at(-1)!.id;
+      if (!this.doc.frame(this.activeFrameId)) this.activeFrameId = this.doc.frames.at(-1)!.id;
+      if (c.type === "resize") this.selection = null;
+      this.events.emit("pixels", { frameId: this.activeFrameId, rect: null });
+    }
+    this.events.emit("state", undefined);
+  }
+
+  private onHistory(): void {
+    const dirty = this.doc.history.dirty;
+    if (dirty !== this.wasDirty) {
+      this.wasDirty = dirty;
+      this.events.emit("dirty", dirty);
+    }
+    this.events.emit("state", undefined);
+  }
+
+  get dirty(): boolean {
+    return this.doc.history.dirty;
+  }
+
+  markSaved(): void {
+    this.doc.history.markSaved();
+  }
+
+  get activeLayer() {
+    return this.doc.layer(this.activeLayerId)!;
+  }
+
+  // ------------------------------------------------------------------ state setters
+
+  setTool(tool: ToolId): void {
+    if (tool === this.tool) return;
+    this.cancelStroke();
+    if (tool !== "move" && tool !== "select") this.commitFloating();
+    this.tool = tool;
+    this.heldTool = null;
+    this.events.emit("state", undefined);
+    this.events.emit("overlay", undefined);
+  }
+
+  /** Temporarily switch tools while a key is held. */
+  holdTool(tool: ToolId): void {
+    if (this.stroking || this.tool === tool) return;
+    this.heldTool = this.tool;
+    this.tool = tool;
+    this.events.emit("state", undefined);
+  }
+
+  releaseTool(): void {
+    if (this.heldTool === null || this.stroking) return;
+    this.tool = this.heldTool;
+    this.heldTool = null;
+    this.events.emit("state", undefined);
+  }
+
+  get isHolding(): boolean {
+    return this.heldTool !== null;
+  }
+
+  updateSettings(patch: Partial<ToolSettings>): void {
+    Object.assign(this.settings, patch);
+    this.settings.size = clampInt(this.settings.size, 1, 64);
+    this.settings.eraserSize = clampInt(this.settings.eraserSize, 1, 64);
+    this.events.emit("state", undefined);
+    this.events.emit("overlay", undefined);
+  }
+
+  setPrimary(c: Color): void {
+    this.primary = c >>> 0;
+    this.events.emit("state", undefined);
+  }
+
+  setSecondary(c: Color): void {
+    this.secondary = c >>> 0;
+    this.events.emit("state", undefined);
+  }
+
+  swapColors(): void {
+    [this.primary, this.secondary] = [this.secondary, this.primary];
+    this.events.emit("state", undefined);
+  }
+
+  setActiveLayer(id: string): void {
+    if (!this.doc.layer(id) || id === this.activeLayerId) return;
+    this.commitFloating();
+    this.activeLayerId = id;
+    this.events.emit("state", undefined);
+  }
+
+  setActiveFrame(id: string): void {
+    if (!this.doc.frame(id) || id === this.activeFrameId) return;
+    this.commitFloating();
+    this.activeFrameId = id;
+    this.events.emit("pixels", { frameId: id, rect: null });
+    this.events.emit("state", undefined);
+  }
+
+  stepFrame(delta: number): void {
+    const n = this.doc.frames.length;
+    const i = this.doc.frameIndex(this.activeFrameId);
+    this.setActiveFrame(this.doc.frames[(((i + delta) % n) + n) % n]!.id);
+  }
+
+  setOnionSkin(on: boolean): void {
+    this.onionSkin = on;
+    this.events.emit("pixels", { frameId: this.activeFrameId, rect: null });
+    this.events.emit("state", undefined);
+  }
+
+  setHover(p: { x: number; y: number } | null): void {
+    const next = p && this.doc ? { x: Math.floor(p.x), y: Math.floor(p.y) } : null;
+    if (next?.x === this.hover?.x && next?.y === this.hover?.y) return;
+    this.hover = next;
+    this.events.emit("overlay", undefined);
+  }
+
+  // ------------------------------------------------------------------ pointer
+
+  /** Footprint offsets of the current paint tool, for cursor preview. */
+  footprint(): Array<[number, number]> | null {
+    if (this.tool === "pencil") return brushFootprint(this.settings.size, this.settings.shape);
+    if (this.tool === "eraser") return brushFootprint(this.settings.eraserSize, this.settings.shape);
+    if (this.tool === "shape" || this.tool === "fill" || this.tool === "picker") return [[0, 0]];
+    return null;
+  }
+
+  private canPaint(): boolean {
+    const layer = this.activeLayer;
+    if (layer.locked) {
+      this.events.emit("notice", { message: `“${layer.name}” is locked. Unlock it in Layers to draw.`, tone: "info" });
+      return false;
+    }
+    if (!layer.visible) {
+      this.events.emit("notice", { message: `“${layer.name}” is hidden. Show it to draw.`, tone: "info" });
+      return false;
+    }
+    return true;
+  }
+
+  pointerDown(p: PointerInput): void {
+    if (this.stroking) return;
+    const x = Math.floor(p.x);
+    const y = Math.floor(p.y);
+    this.start = { x, y };
+    this.last = { x, y };
+    this.strokeColor = p.button === 2 ? this.secondary : this.primary;
+    switch (this.tool) {
+      case "pencil":
+      case "eraser": {
+        if (!this.canPaint()) return;
+        this.commitFloating();
+        this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, this.tool === "pencil" ? "Draw" : "Erase");
+        this.trail = [[x, y]];
+        this.stroking = true;
+        this.stamp(x, y);
+        break;
+      }
+      case "shape": {
+        if (!this.canPaint()) return;
+        this.commitFloating();
+        const label = { line: "Line", rect: "Rectangle", ellipse: "Ellipse" }[this.settings.shapeKind];
+        this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, label);
+        this.stroking = true;
+        this.drawShape(x, y, p);
+        break;
+      }
+      case "fill": {
+        if (!this.canPaint()) return;
+        this.commitFloating();
+        const edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Fill");
+        const rect = floodFill(edit.buffer, x, y, this.strokeColor, {
+          global: this.settings.fillGlobal || p.shift,
+          mask: this.selection?.mask ?? null,
+        });
+        if (rect) edit.touch(rect);
+        edit.commit();
+        break;
+      }
+      case "picker":
+        this.pick(x, y, p.button === 2);
+        this.stroking = true;
+        break;
+      case "select": {
+        if (this.floating && this.selection?.contains(x, y)) {
+          this.dragOffset = { x: x - this.floating.x, y: y - this.floating.y };
+          this.stroking = true;
+          break;
+        }
+        this.commitFloating();
+        if (this.settings.selectMode === "wand") {
+          const cel = this.doc.cel(this.activeLayerId, this.activeFrameId);
+          this.setSelection(Selection.wand(cel, x, y, p.shift));
+          break;
+        }
+        this.stroking = true;
+        this.setSelection(Selection.rect(this.doc.width, this.doc.height, rectFromPoints(x, y, x, y)));
+        break;
+      }
+      case "move": {
+        if (!this.canPaint()) return;
+        if (!this.floating) this.lift();
+        if (!this.floating) return;
+        this.dragOffset = { x: x - this.floating.x, y: y - this.floating.y };
+        this.stroking = true;
+        break;
+      }
+      case "hand":
+        break;
+    }
+    this.events.emit("state", undefined);
+  }
+
+  pointerMove(p: PointerInput): void {
+    this.setHover(p);
+    if (!this.stroking || !this.start || !this.last) return;
+    const x = Math.floor(p.x);
+    const y = Math.floor(p.y);
+    switch (this.tool) {
+      case "pencil":
+      case "eraser": {
+        if (x === this.last.x && y === this.last.y) return;
+        const from = this.last;
+        let skipFirst = true;
+        line(from.x, from.y, x, y, (px, py) => {
+          if (skipFirst) {
+            skipFirst = false;
+            return;
+          }
+          this.continueStroke(px, py);
+        });
+        break;
+      }
+      case "shape":
+        this.edit?.restore();
+        this.drawShape(x, y, p);
+        break;
+      case "picker":
+        this.pick(x, y, p.button === 2);
+        break;
+      case "select":
+        if (this.dragOffset && this.floating) this.moveFloating(x - this.dragOffset.x, y - this.dragOffset.y);
+        else this.setSelection(Selection.rect(this.doc.width, this.doc.height, rectFromPoints(this.start.x, this.start.y, x, y)), false);
+        break;
+      case "move":
+        if (this.dragOffset && this.floating) this.moveFloating(x - this.dragOffset.x, y - this.dragOffset.y);
+        break;
+    }
+    this.last = { x, y };
+  }
+
+  pointerUp(_p?: PointerInput): void {
+    if (!this.stroking) return;
+    this.stroking = false;
+    if ((this.tool === "pencil" || this.tool === "eraser" || this.tool === "shape") && this.edit) {
+      this.edit.commit();
+      this.edit = null;
+    }
+    this.dragOffset = null;
+    this.start = null;
+    this.trail = [];
+    this.events.emit("state", undefined);
+  }
+
+  /** Abandon an in-progress stroke (Escape, pointer cancel). */
+  cancelStroke(): void {
+    if (this.edit && this.tool !== "move" && this.tool !== "select") {
+      this.edit.cancel();
+      this.edit = null;
+    }
+    this.stroking = false;
+    this.dragOffset = null;
+    this.start = null;
+    this.trail = [];
+  }
+
+  private continueStroke(x: number, y: number): void {
+    const t = this.trail;
+    t.push([x, y]);
+    // Pixel-perfect: a 1px pencil drops the elbow pixel of L-shaped steps.
+    if (this.tool === "pencil" && this.settings.pixelPerfect && this.settings.size === 1 && t.length >= 3) {
+      const a = t[t.length - 3]!;
+      const b = t[t.length - 2]!;
+      const c = t[t.length - 1]!;
+      if (isLCorner(a, b, c)) {
+        const e = this.edit!;
+        const i = b[1] * e.buffer.width + b[0];
+        if (e.buffer.inBounds(b[0], b[1]) && !this.selectionBlocks(b[0], b[1])) {
+          e.buffer.data[i] = e.original[i]!;
+          e.touch({ x: b[0], y: b[1], w: 1, h: 1 });
+        }
+        t.splice(t.length - 2, 1);
+      }
+    }
+    this.stamp(x, y);
+  }
+
+  private selectionBlocks(x: number, y: number): boolean {
+    return !!this.selection && !this.selection.contains(x, y);
+  }
+
+  private stamp(cx: number, cy: number): void {
+    const e = this.edit;
+    if (!e) return;
+    const color = this.tool === "eraser" ? TRANSPARENT : this.strokeColor;
+    const fp = this.footprint() ?? [[0, 0]];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [dx, dy] of fp) {
+      const x = cx + dx;
+      const y = cy + dy;
+      if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y)) continue;
+      e.buffer.data[y * e.buffer.width + x] = color;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+    if (maxX >= minX) e.touch({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
+  }
+
+  private drawShape(x: number, y: number, p: PointerInput): void {
+    const e = this.edit;
+    if (!e || !this.start) return;
+    let { x: x0, y: y0 } = this.start;
+    let x1 = x;
+    let y1 = y;
+    const kind = this.settings.shapeKind;
+    if (p.shift) {
+      if (kind === "line") [x1, y1] = snapLine(x0, y0, x1, y1);
+      else {
+        const d = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+        x1 = x0 + Math.sign(x1 - x0 || 1) * d;
+        y1 = y0 + Math.sign(y1 - y0 || 1) * d;
+      }
+    }
+    if (p.alt && kind !== "line") {
+      // Draw from centre.
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      x0 -= dx;
+      y0 -= dy;
+    }
+    const color = this.strokeColor;
+    const w = e.buffer.width;
+    const plot = (px: number, py: number) => {
+      if (!e.buffer.inBounds(px, py) || this.selectionBlocks(px, py)) return;
+      e.buffer.data[py * w + px] = color;
+    };
+    if (kind === "line") line(x0, y0, x1, y1, plot);
+    else if (kind === "rect") rectangle(x0, y0, x1, y1, this.settings.shapeFilled, plot);
+    else ellipse(x0, y0, x1, y1, this.settings.shapeFilled, plot);
+    e.touch(rectFromPoints(x0, y0, x1, y1));
+  }
+
+  private pick(x: number, y: number, secondary: boolean): void {
+    if (x < 0 || y < 0 || x >= this.doc.width || y >= this.doc.height) return;
+    const c = this.doc.composite(this.activeFrameId, undefined, { x, y, w: 1, h: 1 }).get(x, y);
+    if (secondary) this.setSecondary(c);
+    else this.setPrimary(c);
+  }
+
+  // ------------------------------------------------------------------ selection & floating
+
+  setSelection(sel: Selection | null, notify = true): void {
+    if (sel === null) this.commitFloating();
+    this.selection = sel;
+    this.events.emit("overlay", undefined);
+    if (notify) this.events.emit("state", undefined);
+  }
+
+  selectAll(): void {
+    this.commitFloating();
+    this.setSelection(Selection.all(this.doc.width, this.doc.height));
+  }
+
+  deselect(): void {
+    this.setSelection(null);
+  }
+
+  invertSelection(): void {
+    if (!this.selection) return this.selectAll();
+    this.commitFloating();
+    this.setSelection(this.selection.invert());
+  }
+
+  /** Lift the selected pixels (or the whole layer) into a floating buffer. */
+  private lift(): void {
+    const sel = this.selection ?? (() => {
+      const bounds = this.doc.cel(this.activeLayerId, this.activeFrameId).contentBounds();
+      return bounds ? Selection.rect(this.doc.width, this.doc.height, bounds) : null;
+    })();
+    if (!sel) return;
+    this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Move");
+    const buffer = sel.extract(this.edit.buffer);
+    const b = sel.bounds;
+    const mask = new PixelBuffer(b.w, b.h);
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) mask.data[y * b.w + x] = sel.mask[(b.y + y) * sel.width + b.x + x]!;
+    this.selection = sel;
+    this.floating = { buffer, mask, x: b.x, y: b.y, lifted: true };
+    this.renderFloating();
+  }
+
+  private clearLiftSource(): void {
+    const e = this.edit!;
+    const sel = this.floatingSource;
+    if (!sel) return;
+    const b = sel.bounds;
+    for (let y = b.y; y < b.y + b.h; y++) {
+      for (let x = b.x; x < b.x + b.w; x++) if (sel.mask[y * sel.width + x]) e.buffer.data[y * e.buffer.width + x] = 0;
+    }
+    e.touch(b);
+  }
+
+  private floatingSource: Selection | null = null;
+
+  private renderFloating(): void {
+    const e = this.edit;
+    const f = this.floating;
+    if (!e || !f) return;
+    if (f.lifted && !this.floatingSource) this.floatingSource = this.selection;
+    e.restore();
+    if (f.lifted) this.clearLiftSource();
+    const { buffer } = f;
+    const W = e.buffer.width;
+    const H = e.buffer.height;
+    for (let y = 0; y < buffer.height; y++) {
+      const ty = y + f.y;
+      if (ty < 0 || ty >= H) continue;
+      for (let x = 0; x < buffer.width; x++) {
+        const tx = x + f.x;
+        if (tx < 0 || tx >= W) continue;
+        const c = buffer.data[y * buffer.width + x]!;
+        if (c >>> 24) e.buffer.data[ty * W + tx] = c;
+      }
+    }
+    e.touch({ x: f.x, y: f.y, w: buffer.width, h: buffer.height });
+    this.events.emit("overlay", undefined);
+  }
+
+  private moveFloating(x: number, y: number): void {
+    const f = this.floating;
+    if (!f || (f.x === x && f.y === y)) return;
+    f.x = x;
+    f.y = y;
+    this.selection = selectionFromFloating(this.doc.width, this.doc.height, f);
+    this.renderFloating();
+  }
+
+  nudge(dx: number, dy: number): void {
+    if (!this.canPaint()) return;
+    if (!this.floating) this.lift();
+    if (this.floating) this.moveFloating(this.floating.x + dx, this.floating.y + dy);
+  }
+
+  /** Drop the floating pixels onto the layer as one undo step. */
+  commitFloating(): void {
+    if (!this.floating) return;
+    this.edit?.commit();
+    this.edit = null;
+    this.floating = null;
+    this.floatingSource = null;
+    this.events.emit("overlay", undefined);
+    this.events.emit("state", undefined);
+  }
+
+  cancelFloating(): void {
+    if (!this.floating) return;
+    this.edit?.cancel();
+    this.edit = null;
+    const src = this.floatingSource;
+    this.floating = null;
+    this.floatingSource = null;
+    this.selection = src;
+    this.events.emit("overlay", undefined);
+    this.events.emit("state", undefined);
+  }
+
+  /** Transforms the selection (or whole layer) in place. */
+  transform(kind: "flipH" | "flipV" | "rotate"): void {
+    if (!this.canPaint()) return;
+    if (!this.floating) this.lift();
+    const f = this.floating;
+    if (!f) return;
+    const fn = kind === "flipH" ? flipHorizontal : kind === "flipV" ? flipVertical : rotateClockwise;
+    const next = fn(f.buffer);
+    if (kind === "rotate") {
+      // Rotate about the centre of the floating block.
+      f.x += Math.floor((f.buffer.width - next.width) / 2);
+      f.y += Math.floor((f.buffer.height - next.height) / 2);
+    }
+    f.buffer = next;
+    f.mask = fn(f.mask);
+    this.selection = selectionFromFloating(this.doc.width, this.doc.height, f);
+    this.renderFloating();
+    this.commitFloating();
+    this.events.emit("state", undefined);
+  }
+
+  deleteSelection(): void {
+    if (this.floating) {
+      this.floating.buffer = new PixelBuffer(this.floating.buffer.width, this.floating.buffer.height);
+      this.renderFloating();
+      this.commitFloating();
+      this.selection = null;
+      this.events.emit("overlay", undefined);
+      return;
+    }
+    if (!this.selection || !this.canPaint()) return;
+    const e = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Delete");
+    const s = this.selection;
+    for (let i = 0; i < s.mask.length; i++) if (s.mask[i]) e.buffer.data[i] = 0;
+    e.touch(s.bounds);
+    e.commit();
+  }
+
+  cropToSelection(): void {
+    if (!this.selection) return;
+    this.commitFloating();
+    const b = this.selection.bounds;
+    this.selection = null;
+    this.doc.crop(b);
+  }
+
+  // ------------------------------------------------------------------ clipboard
+
+  /** Copies selection (or whole layer) pixels; returns the copied buffer. */
+  copy(): PixelBuffer | null {
+    const cel = this.doc.cel(this.activeLayerId, this.activeFrameId);
+    const buf = this.floating ? this.floating.buffer.clone() : this.selection ? this.selection.extract(cel) : cel.clone();
+    this.clipboard = buf;
+    return buf;
+  }
+
+  cut(): PixelBuffer | null {
+    const b = this.copy();
+    if (this.selection || this.floating) this.deleteSelection();
+    return b;
+  }
+
+  /** Pastes a buffer as a floating selection at the top-left of the view or the original spot. */
+  paste(buf: PixelBuffer | null = this.clipboard, at?: { x: number; y: number }): void {
+    if (!buf || !this.canPaint()) return;
+    this.commitFloating();
+    if (this.tool !== "move" && this.tool !== "select") this.setTool("move");
+    const x = at?.x ?? Math.max(0, Math.floor((this.doc.width - buf.width) / 2));
+    const y = at?.y ?? Math.max(0, Math.floor((this.doc.height - buf.height) / 2));
+    this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Paste");
+    const mask = new PixelBuffer(buf.width, buf.height);
+    mask.data.fill(1);
+    this.floating = { buffer: buf.clone(), mask, x, y, lifted: false };
+    this.selection = selectionFromFloating(this.doc.width, this.doc.height, this.floating);
+    this.renderFloating();
+    this.events.emit("state", undefined);
+  }
+
+  // ------------------------------------------------------------------ history
+
+  undo(): void {
+    if (this.floating) return this.cancelFloating();
+    this.cancelStroke();
+    this.doc.history.undo();
+  }
+
+  redo(): void {
+    this.commitFloating();
+    this.doc.history.redo();
+  }
+
+  // ------------------------------------------------------------------ layers & frames
+
+  addLayer(): void {
+    this.commitFloating();
+    const idx = this.doc.layerIndex(this.activeLayerId) + 1;
+    const l = this.doc.addLayer(undefined, idx);
+    this.activeLayerId = l.id;
+    this.events.emit("state", undefined);
+  }
+
+  addFrame(duplicate = true): void {
+    this.commitFloating();
+    const idx = this.doc.frameIndex(this.activeFrameId);
+    const f = this.doc.addFrame(idx, duplicate ? this.activeFrameId : undefined);
+    this.setActiveFrame(f.id);
+  }
+
+  destroy(): void {
+    this.unsubscribe?.();
+    this.events.clear();
+  }
+}
+
+/** Places a floating block's mask on the canvas as a Selection (clipped to the canvas). */
+function selectionFromFloating(w: number, h: number, f: Floating): Selection | null {
+  const mask = new Uint8Array(w * h);
+  const { mask: m } = f;
+  for (let y = 0; y < m.height; y++) {
+    const ty = y + f.y;
+    if (ty < 0 || ty >= h) continue;
+    for (let x = 0; x < m.width; x++) {
+      const tx = x + f.x;
+      if (tx < 0 || tx >= w) continue;
+      if (m.data[y * m.width + x]) mask[ty * w + tx] = 1;
+    }
+  }
+  return Selection.fromMask(w, h, mask);
+}
