@@ -167,12 +167,19 @@ button.danger { color: var(--pe-danger); }
 .seg button[aria-checked="true"] { background: var(--pe-surface-2); color: var(--pe-label); box-shadow: 0 1px 3px rgba(0,0,0,.25), 0 0 0 0.5px var(--pe-border); }
 :host([theme="light"]) .seg button[aria-checked="true"] { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 0 0 0.5px var(--pe-border); }
 
-.switch { position: relative; width: 38px; height: 22px; min-width: 0; padding: 0; border-radius: 11px; background: var(--pe-fill); flex: none; }
-.switch::after { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform var(--pe-dur) var(--pe-ease); }
-.switch[aria-checked="true"] { background: var(--pe-success); }
+/* Switch: the button is a full-size target; the iOS-style track is drawn inside it. */
+.switch { position: relative; width: max(var(--pe-ctl), 46px); height: var(--pe-ctl); min-width: 0; padding: 0; border-radius: 999px; flex: none; }
+.switch:hover:not(:disabled), .switch:active:not(:disabled) { background: transparent; }
+.switch::before { content: ""; position: absolute; left: 50%; top: 50%; width: 38px; height: 22px; margin: -11px 0 0 -19px; border-radius: 11px; background: var(--pe-fill); transition: background-color var(--pe-dur) var(--pe-ease); }
+.switch::after { content: ""; position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform var(--pe-dur) var(--pe-ease); }
+.switch[aria-checked="true"]::before { background: var(--pe-success); }
 .switch[aria-checked="true"]::after { transform: translateX(16px); }
-.switch:hover:not(:disabled) { filter: brightness(1.08); }
-@media (pointer: coarse) { .switch { height: 30px; width: 50px; border-radius: 15px; } .switch::after { width: 26px; height: 26px; } .switch[aria-checked="true"]::after { transform: translateX(20px); } }
+@media (pointer: coarse) {
+  .switch { width: 54px; }
+  .switch::before { width: 50px; height: 30px; margin: -15px 0 0 -25px; border-radius: 15px; }
+  .switch::after { width: 26px; height: 26px; margin: -13px 0 0 -23px; }
+  .switch[aria-checked="true"]::after { transform: translateX(20px); }
+}
 
 input[type="text"], input[type="number"], select {
   font: inherit; color: var(--pe-label);
@@ -402,6 +409,13 @@ dialog .presets button { background: var(--pe-fill-2); height: 28px; padding: 0 
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+/* ---------------------------------------------------------------- measured layout */
+/* Tool options drop to a second row when they would touch the side groups. */
+.app.ctx-below .bar.ctx { top: calc(var(--pe-gap) * 2 + var(--pe-ctl) + 12px); }
+.app.ctx-below .panel { top: calc(var(--pe-gap) * 3 + (var(--pe-ctl) + 12px) * 2); max-height: calc(100% - (var(--pe-gap) * 5 + var(--pe-ctl) * 3 + 32px)); }
+/* Side groups shed secondary buttons (also in the Document menu) when they would collide. */
+.app.tight .bar.trail .opt, .app.tight .bar.lead .opt { display: none; }
+
 /* ---------------------------------------------------------------- chrome modes */
 .app[data-chrome="minimal"] .bar { display: none; }
 .app[data-chrome="none"] .float { display: none; }
@@ -425,6 +439,10 @@ dialog .presets button { background: var(--pe-fill-2); height: 28px; padding: 0 
   .panel { left: var(--pe-gap); right: var(--pe-gap); width: auto; z-index: 4; max-height: calc(100% - (var(--pe-gap) * 5 + var(--pe-ctl) * 2 + var(--pe-tool) + 30px)); }
   .timeline { bottom: calc(var(--pe-gap) * 2 + var(--pe-tool) + 12px); max-width: calc(100% - 2 * var(--pe-gap)); z-index: 4; }
   .timeline .preview, .timeline .ms { display: none; }
+}
+/* Tiny boxes (small embeds): zoom steps back; pinch/wheel still zoom and Fit lives in the Document menu. */
+@container pe (max-width: 640px) and (max-height: 520px) {
+  .zoombar { display: none; }
 }
 @container pe (max-width: 440px) {
   .doc-btn .name, .doc-btn .dot { display: none; }

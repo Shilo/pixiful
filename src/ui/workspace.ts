@@ -102,15 +102,13 @@ export class Workspace {
     this.viewport = new Viewport(this.editor, this.els.canvas, this.els.stage);
     this.viewport.onViewChange = () => this.renderStatus();
     // Keep the artwork clear of the floating chrome when fitting.
-    this.viewport.getInsets = () => {
-      if (this.app.classList.contains("focus-mode") || this.app.dataset.chrome === "none") return { top: 8, right: 8, bottom: 8, left: 8 };
-      const compact = this.app.clientWidth <= 640;
-      const ctl = this.els.undo.offsetHeight || 32;
-      const top = 12 * 2 + ctl + 12;
-      if (compact) return { top, right: 12, bottom: 12 * 3 + (this.els.rail.offsetHeight || 52) + ctl + 12, left: 12 };
-      return { top, right: 12, bottom: 12 * 2 + ctl + 8, left: 12 * 2 + (this.els.rail.offsetWidth || 52) };
-    };
+    // Keep the artwork clear of whatever floating chrome is actually on screen.
+    this.viewport.getInsets = () => this.measureInsets();
+    this.layoutChrome();
     this.viewport.fit();
+    const ro = new ResizeObserver(() => this.layoutChrome());
+    ro.observe(this.app);
+    this.disposers.push(() => ro.disconnect());
     this.bind();
     this.render();
   }
@@ -151,6 +149,10 @@ export class Workspace {
       ? h("button", { type: "button", class: "primary", title: tip(this.opts.saveLabel ?? "Save", `${mod}S`), onclick: () => void this.save() }, this.opts.saveLabel ?? "Save")
       : null;
     const closeBtn = this.opts.onClose ? iconBtn("close", "Close editor", "Close", () => this.opts.onClose?.()) : null;
+    // When space is tight, Animate (and Export when the host saves) step back into the Document menu.
+    e.animateBtn.classList.add("opt");
+    if (hostSaves) exportBtn.classList.add("opt");
+    e.redo.classList.add("opt");
     const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.layersBtn, e.animateBtn, h("span", { class: "sep" }), exportBtn, e.saveBtn, closeBtn);
 
     // Tool rail with the colour well.
@@ -242,9 +244,58 @@ export class Workspace {
     this.root.append(style, this.app);
   }
 
+  /**
+   * Measures where each floating group sits and returns how much of each edge
+   * it occupies, so fitting never puts the artwork underneath a control.
+   * Panels and popovers are excluded: they are temporary and may overlap.
+   */
+  private measureInsets(): { top: number; right: number; bottom: number; left: number } {
+    const ins = { top: 8, right: 8, bottom: 8, left: 8 };
+    if (this.app.dataset.chrome === "none") return ins;
+    const a = this.app.getBoundingClientRect();
+    if (!a.width || !a.height) return ins;
+    for (const el of this.app.querySelectorAll<HTMLElement>(":scope > .float:not(.panel)")) {
+      if (el.hidden || getComputedStyle(el).display === "none") continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const d = { top: r.top - a.top, bottom: a.bottom - r.bottom, left: r.left - a.left, right: a.right - r.right };
+      // A group hugs the edge it is closest to; wide groups prefer top/bottom.
+      const horizontal = r.width >= r.height;
+      const edge = horizontal ? (d.top <= d.bottom ? "top" : "bottom") : d.left <= d.right ? "left" : "right";
+      const extent = edge === "top" ? r.bottom - a.top : edge === "bottom" ? a.bottom - r.top : edge === "left" ? r.right - a.left : a.right - r.left;
+      ins[edge] = Math.max(ins[edge], extent + 8);
+    }
+    return ins;
+  }
+
+  /**
+   * Resolves collisions between the top groups by measurement rather than
+   * fixed breakpoints: the tool options drop to a second row when they would
+   * touch the side groups, and the side groups shed secondary buttons (still
+   * reachable from the Document menu) when they would touch each other.
+   */
+  private layoutChrome(): void {
+    const app = this.app;
+    const before = app.className;
+    app.classList.remove("ctx-below", "tight");
+    const hit = (a: Element, b: Element) => {
+      const r = a.getBoundingClientRect();
+      const s = b.getBoundingClientRect();
+      if (!r.width || !s.width) return false;
+      return r.left < s.right + 8 && s.left < r.right + 8 && r.top < s.bottom && s.top < r.bottom;
+    };
+    const lead = app.querySelector(".bar.lead")!;
+    const trail = app.querySelector(".bar.trail")!;
+    const ctx = this.els.options;
+    if (hit(lead, trail)) app.classList.add("tight");
+    if (getComputedStyle(ctx).top !== "auto" && (hit(ctx, lead) || hit(ctx, trail))) app.classList.add("ctx-below");
+    if (app.className !== before) queueMicrotask(() => this.viewport.refit());
+  }
+
   setFocusMode(on: boolean): void {
     this.app.classList.toggle("focus-mode", on);
     this.els.exitFocus.hidden = !on;
+    this.viewport.refit();
     if (!on) this.focus();
   }
 
@@ -549,6 +600,7 @@ export class Workspace {
     ];
     const act = (n: IconName, title: string, fn: () => void, cls = "icon") =>
       h("button", { type: "button", class: cls, "aria-label": title, title, html: icon(n), onclick: fn });
+    queueMicrotask(() => this.layoutChrome());
     switch (ed.tool) {
       case "pencil":
         o.append(name("Pencil"), sep(), ...this.sizeControl(s.size, (n) => ed.updateSettings({ size: n })));
@@ -1080,9 +1132,14 @@ export class Workspace {
       { label: this.opts.onSave ? (this.opts.saveLabel ?? "Save") : "Save project", icon: "save", kbd: `${mod}S`, run: () => void this.save() },
       ...(this.opts.onSave ? [{ label: "Download project file", icon: "download" as IconName, run: () => void this.downloadProject() }] : []),
       "sep",
+      { label: "Redo", icon: "redo", kbd: `${mod}${shift}Z`, disabled: !this.editor.doc.history.canRedo, run: () => this.editor.redo() },
       { label: "Rename…", run: () => this.openRenameDialog() },
       { label: "Canvas size…", icon: "crop", run: () => this.openResizeDialog() },
       { label: "Export…", icon: "download", kbd: `${mod}${shift}E`, run: () => this.openExportDialog() },
+      "sep",
+      { label: "Fit to window", icon: "fit", kbd: "0", run: () => this.viewport.fit() },
+      { label: this.drawerOpen ? "Hide layers" : "Show layers", icon: "layers", run: () => this.toggleDrawer() },
+      { label: this.framesOpen ? "Hide animation" : "Animate", icon: "frames", run: () => this.toggleFrames() },
       "sep",
       { label: "Keyboard shortcuts", icon: "help", kbd: "?", run: () => this.openShortcuts() },
     ]);

@@ -36,7 +36,8 @@
     "test:e2e": "playwright test",
     "bench": "node bench/history-bench.mjs && node bench/fill-bench.mjs",
     "test:integration": "node scripts/integration.mjs",
-    "test:all": "npm run typecheck && npm test && npm run build && npm run test:e2e && npm run test:integration"
+    "test:all": "npm run typecheck && npm test && npm run build && npm run test:e2e && npm run test:devices && npm run test:integration",
+    "test:devices": "playwright test --config test/devices/playwright.config.ts"
   },
   "engines": {
     "node": ">=20.19"

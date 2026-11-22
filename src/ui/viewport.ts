@@ -186,6 +186,12 @@ export class Viewport {
     this.userAdjusted = false;
   }
 
+  /** Re-fits only if the user has not zoomed or panned themselves. */
+  refit(): void {
+    if (!this.userAdjusted) this.fit();
+    else this.request();
+  }
+
   center(): void {
     const { width, height } = this.editor.doc;
     const a = this.area();
