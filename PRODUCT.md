@@ -1,0 +1,62 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+> Every fact below is inferred from the written project handoff (2026-11-22). The owner instructed the team to work autonomously and not ask questions, so no interview round was held. Items marked _(inferred)_ are interpretations rather than quotes.
+
+## Platform
+
+web
+
+## Stack
+
+delegated: the handoff leaves stack selection to the team, requiring evidence-backed justification. Decision recorded in `docs/architecture/adr/`.
+
+## Users
+
+1. **Pixel artists and hobbyists** who open the standalone editor in a browser to make sprites, icons, tiles and short loops. Many are beginners who have never used a pixel editor; some are experienced Aseprite users who expect familiar shortcuts.
+2. **Web developers** who install the npm package so their own users can edit an image inside the developer's application (avatar editors, game-asset tools, CMS image fields, classroom tools) without a backend or account.
+
+## Product Purpose
+
+An exceptionally intuitive, lightweight, fast pixel-art editor that works on its own and embeds into virtually any web application. Success: a newcomer draws within seconds without instructions; a developer opens, edits and saves an image with a few lines of code; the artwork, not the software, holds attention.
+
+## Positioning
+
+Same editing engine everywhere: one framework-free package that is simultaneously a complete standalone editor and a lazy-loaded, host-persisted embeddable component. Simplicity-first with progressive discovery, instead of exposing every tool at once like desktop editors, and without a hosted service like most embeddable image SDKs.
+
+## Operating Context
+
+- Long, focused drawing sessions on desktop with mouse or pen; keyboard shortcuts in the Aseprite tradition matter to experienced users. Tablet/touch is secondary but should not break _(inferred)_.
+- Embedded inside other people's pages, often in a modal or panel of arbitrary size, styled by a host the editor does not control.
+- Documents are small (16×16 to 512×512 typical; up to ~2048² must stay usable) with a handful of layers and frames.
+- Hosting: static GitHub Pages under a repository subpath. No server, no account.
+
+## Capabilities and Constraints
+
+- Essential tools: pencil, eraser, eyedropper, fill, line, rectangle, ellipse, selection, move. Layers, palette, undo/redo, PNG/JPEG/WebP import, PNG export, clipboard, native project file, basic animation (frames, playback, onion skin, GIF and spritesheet export), keyboard shortcuts.
+- Deliberately excluded for now: filters, effects, vector editing, plugins, collaboration, accounts, cloud storage.
+- MIT licensed; no incompatible third-party code. Git-local until publication is separately authorized.
+- Final product name undecided; "pixeldoll" is a temporary codename and must not become branding.
+
+## Brand Commitments
+
+- No permanent brand yet; do not build identity around the codename.
+- Apple's design philosophy is the stated inspiration for clarity, hierarchy and restraint, explicitly not to be imitated visually.
+- Avoid generic SaaS/dashboard aesthetics: excessive cards, gradients, glassmorphism, fashionable shadows, bright accents without purpose.
+
+## Evidence on Hand
+
+None. No users, testimonials, benchmarks or artwork exist yet. Sample artwork shown in screenshots or demos is authored by the team and must be labelled as sample content.
+
+## Product Principles
+
+1. **The artwork is the interface.** Every visible control must justify the canvas space it takes.
+2. **Progressive discovery.** Show the essential few; reveal the rest when context makes it relevant.
+3. **Instant and exact.** Every pixel lands where the pointer is, immediately; nothing blurs, nothing lags.
+4. **A guest in someone else's app.** Embedding is a first-class product, not a retrofit: small, isolated, host-owned data.
+5. **Fewer, better.** Prefer omitting a feature to adding one that complicates the essential workflow.
+
+## Accessibility & Inclusion
+
+Keyboard operable, visible focus, WCAG AA contrast for UI chrome, accessible names on icon controls, reduced-motion support, touch targets of at least 32px in the standalone UI _(inferred)_.
