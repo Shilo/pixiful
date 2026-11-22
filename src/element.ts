@@ -144,6 +144,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
       this.open(value).catch((e) => this.ws?.notify(e instanceof Error ? e.message : "Could not open the image.", "error"));
     }
     if (name === "chrome") this.ws.setChrome(value ?? "full");
+    if (name === "theme") this.ws.refreshTheme();
     if (name === "name" && value) this.ws.title = value;
   }
 
@@ -235,6 +236,26 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
 
   undo(): void {
     this.ws?.editor.undo();
+  }
+
+  /** Current tool, colours and brush size (for hosts driving `chrome="none"`). */
+  getState(): { tool: string; primary: string; secondary: string; brushSize: number; mirrorX: boolean; mirrorY: boolean } | null {
+    return this.ws?.state() ?? null;
+  }
+
+  /** Selects a tool: "pencil", "eraser", "fill", "picker", "shape", "select", "move" or "hand". */
+  setTool(tool: string): void {
+    this.ws?.setTool(tool);
+  }
+
+  /** Sets the primary (default) or secondary colour from a CSS hex string. */
+  setColor(hex: string, which: "primary" | "secondary" = "primary"): void {
+    this.ws?.setColor(hex, which);
+  }
+
+  /** Sets the pencil/eraser size in pixels (1–64). */
+  setBrushSize(size: number): void {
+    this.ws?.editor.updateSettings({ size, eraserSize: size });
   }
 
   redo(): void {

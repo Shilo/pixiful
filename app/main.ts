@@ -95,6 +95,7 @@ async function start(): Promise<void> {
     title: saved?.title ?? "Untitled",
     project: saved?.project,
     saveLabel: "Save",
+    saveButton: false, // recovery protects work; ⌘S / the Document menu save; Export is the primary action
     projectDownload: false, // Save already writes the project file
     onSaveStart: () => {
       if (picker && !session.handle && !session.pendingHandle) {

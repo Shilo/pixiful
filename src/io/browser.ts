@@ -48,6 +48,9 @@ export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
     }
   } catch (err) {
     if (err instanceof ImageLoadError) throw err;
+    if ((typeof source === "string" || source instanceof URL) && /^https?:/i.test(String(source)) && !String(source).startsWith(location.origin)) {
+      throw new ImageLoadError("Could not load the image. The image server must allow cross-origin access (CORS); otherwise pass the image as a File or Blob.");
+    }
     throw new ImageLoadError("This file could not be read as an image. Try a PNG, GIF, JPEG or WebP.");
   }
   const owned = bitmap !== source && "close" in bitmap && typeof bitmap.close === "function";

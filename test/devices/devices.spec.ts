@@ -73,11 +73,14 @@ async function load(page: Page, p: Profile) {
 
 /** Waits until the fitted geometry stops changing (layout + refit settle). */
 async function settle(page: Page) {
+  // Entry animations scale controls (0.98 to 1); measure only once they have finished.
+  await page.waitForFunction(() => document.querySelector("pixel-editor")!.shadowRoot!.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 5000 }).catch(() => {});
   let last = "";
-  for (let i = 0; i < 40; i++) {
+  let stable = 0;
+  for (let i = 0; i < 60 && stable < 3; i++) {
     await page.waitForTimeout(60);
     const v = await page.evaluate(() => document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas")!.getAttribute("data-view") ?? "");
-    if (v && v === last) break;
+    stable = v && v === last ? stable + 1 : 0;
     last = v;
   }
 }

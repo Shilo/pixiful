@@ -17,7 +17,8 @@ The owner's instruction (2026-11-22): after iteration 2, keep running full itera
 3. **Phase B: triage and debate.** The orchestrator merges the findings. Conflicting recommendations are settled by the evidence, and the decision is recorded in `docs/iterations/iteration-N/decisions.md`. Every MUST gets fixed or rejected with a reason. NICE items are adopted only when they fit "simplicity first".
 4. **Phase C: build.** The orchestrator implements, adding regression tests for every defect fixed.
 5. **Phase D: verify.** The full suite must pass: typecheck, unit, e2e (three engines), accessibility (axe), the device matrix (21 profiles × three engines), clean-install integration and performance. The Impeccable finish reviewer and a Codex verification pass then review the result.
-6. **Stop rule.** Iterations continue while Phase A produces any MUST, or any NICE the team judges practical and worth its complexity. The loop ends when a fresh team finds nothing practical left. That conclusion is recorded with the team's evidence.
+6. **Cap (owner, 2026-11-22): stop after iteration 5**, even if improvements remain; anything left after iteration 5 is recorded as known issues and future work.
+7. **Stop rule (before the cap).** Iterations continue while Phase A produces any MUST, or any NICE the team judges practical and worth its complexity. The loop ends when a fresh team finds nothing practical left. That conclusion is recorded with the team's evidence.
 
 ## Log
 
@@ -25,3 +26,4 @@ The owner's instruction (2026-11-22): after iteration 2, keep running full itera
 |---|---|---|
 | 1 | Opus (lead), Codex, DeepSeek | Engine, UI, library, tests. The owner rejected the visual design. |
 | 2 | Opus (lead), Codex (challenger), Claude researcher, Impeccable finish reviewer | "Studio" redesign, which the owner approved. Followed by 11 MUST fixes from Codex, 8 finish-review fixes and the device matrix. |
+| 3 | Fresh team: Claude design director, Codex engineering challenger, DeepSeek research and red team, Claude QA and devices (plus Impeccable documenter findings) | 50 MUST items triaged (`iteration-3/decisions.md`) and built. Data safety: document-scoped save and recovery, and exports that never place a pending paste. A measured adaptive layout for every device class. A GIF worker, a memory budget, keyboard drawing, mirror drawing, typed API errors, dialog focus trapping, a first-run cue and forced-colours support. The device matrix grew to 26 profiles, each run in base, panels and rotation states. Known flake: WebKit foldable rotation fails occasionally under full parallel load and passes in isolation. |

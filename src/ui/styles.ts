@@ -153,6 +153,9 @@ export const STYLES = /* css */ `
   input[type="range"] { height: 44px; }
   .timeline .ms input { height: 44px !important; }
   .menu .kbd { display: none; }
+  dialog .presets button { min-height: 44px; padding-inline: 12px; }
+  .anchor-grid { grid-template-columns: repeat(3, 44px); }
+  .anchor-grid button { width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { :host { --pe-dur: 0ms; } }
 /* Reduced transparency / increased contrast: fully opaque, stronger edges */
@@ -242,6 +245,15 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
   background: var(--pe-accent-tint); font-weight: 600; font-size: 15px;
 }
 .stage.dragging .drop { display: grid; }
+.start-hint {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  display: grid; gap: 2px; justify-items: center; padding: 8px 14px; border-radius: 12px;
+  background: var(--pe-surface-solid); box-shadow: var(--pe-shadow); border: 0.5px solid var(--pe-border);
+  pointer-events: none; z-index: 1; text-align: center;
+}
+.start-hint strong { font-weight: 600; }
+.start-hint span { font-size: 12px; color: var(--pe-label-2); }
+.app.stroking .start-hint { display: none; }
 
 /* ---------------------------------------------------------------- floating groups */
 .float {
@@ -287,9 +299,10 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .app.rail-2col .rail { display: grid; grid-template-columns: repeat(var(--pe-rail-cols, 2), var(--pe-tool)); gap: 4px; border-radius: 22px; overflow: visible; max-height: none; }
 .app.rail-2col .rail .rule { display: none; }
 .well { position: relative; width: var(--pe-tool); height: calc(var(--pe-tool) + 4px); padding: 0; border-radius: 12px; flex: none; }
-.well .a, .well .b { position: absolute; border-radius: 50%; }
-.well .b { width: 22px; height: 22px; right: 5px; bottom: 6px; box-shadow: var(--pe-swatch-ring); }
-.well .a { width: 26px; height: 26px; left: 4px; top: 5px; box-shadow: var(--pe-swatch-ring), 0 0 0 2.5px var(--pe-surface-solid), 0 1px 3px rgba(0, 0, 0, 0.3); }
+/* Colour well: two overlapping rounded swatches (primary in front), each with a ring that reads in both themes. */
+.well .a, .well .b { position: absolute; border-radius: 6px; }
+.well .b { width: 20px; height: 20px; right: 6px; bottom: 7px; box-shadow: var(--pe-swatch-ring), 0 0 0 1px var(--pe-separator); }
+.well .a { width: 20px; height: 20px; left: 6px; top: 7px; box-shadow: var(--pe-swatch-ring), 0 0 0 2px var(--pe-surface-solid), 0 0 0 3px var(--pe-separator); }
 .checks { background-image: linear-gradient(var(--c), var(--c)), conic-gradient(#c8c8cc 25%, #fff 0 50%, #c8c8cc 0 75%, #fff 0); background-size: 100% 100%, 10px 10px; }
 
 /* zoom */
@@ -352,6 +365,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 }
 .app.animating .zoombar { display: none; }
 .timeline button.icon { border-radius: 999px; }
+.timeline > button, .timeline > label { flex: none; }
 .timeline .preview { width: 52px; height: 52px; border-radius: 10px; image-rendering: pixelated; flex: none; }
 .frame-list { display: flex; align-items: center; gap: 4px; overflow-x: auto; min-width: 0; padding: 4px 2px; scrollbar-width: none; }
 .frame { flex: none; width: 50px; height: 60px; padding: 4px; display: grid; grid-template-rows: 1fr 14px; gap: 2px; justify-items: center; border-radius: 10px; }
@@ -420,6 +434,7 @@ dialog .actions button { border-radius: 999px; padding: 0 16px; }
 dialog .actions button:not(.primary) { background: var(--pe-fill); font-weight: 500; }
 dialog .presets { display: flex; flex-wrap: wrap; gap: 6px; }
 dialog .presets button { background: var(--pe-fill-2); height: 28px; padding: 0 10px; border-radius: 999px; }
+dialog .presets button[aria-pressed="true"] { background: var(--pe-accent-tint); color: var(--pe-label); font-weight: 600; }
 .anchor-grid { display: grid; grid-template-columns: repeat(3, 26px); gap: 4px; }
 .anchor-grid button { width: 26px; height: 26px; min-width: 0; padding: 0; background: var(--pe-fill-2); border-radius: 6px; }
 .anchor-grid button[aria-checked="true"] { background: var(--pe-accent-fill); }
@@ -494,6 +509,17 @@ dialog .presets button { background: var(--pe-fill-2); height: 28px; padding: 0 
 .timeline .frame-list { flex: 1 1 auto; min-width: 56px; }
 .app.tighter .bar.lead .opt2, .app.tighter .bar.lead .sep { display: none; }
 .app.tighter .bar.trail .primary { padding: 0 12px; }
+.tightest-only { display: none; }
+.app.tightest .bar.trail .export-btn .label-text { display: none; }
+.app.tightest .bar.trail .export-btn .tightest-only { display: inline-flex; }
+.app.tightest .bar.trail .export-btn { padding: 0; width: var(--pe-ctl); }
+.app.tightest .bar.trail .sep { display: none; }
+.options-more { display: inline-flex; border-radius: 999px; font-weight: 600; padding: 0 14px 0 10px; left: 50%; transform: translateX(-50%); bottom: calc(var(--pe-edge-b) + var(--pe-gap) + var(--pe-rail-h, calc(var(--pe-tool) + 8px))); }
+.app.ctx-collapsed .bar.ctx { display: none; }
+.options-pop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; max-width: 300px; }
+.options-pop .tool-name { font-weight: 600; width: 100%; padding: 2px 4px 4px; }
+.options-pop .sep { display: none; }
+.app.ctx-wrap .bar.ctx { flex-wrap: wrap; justify-content: center; height: auto; padding: 4px 8px; border-radius: 22px; overflow: visible; row-gap: 2px; }
 
 /* ---------------------------------------------------------------- chrome modes */
 .app[data-chrome="minimal"] .bar { display: none; }
@@ -506,14 +532,15 @@ dialog .presets button { background: var(--pe-fill-2); height: 28px; padding: 0 
   .bar.ctx .hint { display: none; }
 }
 .bar.trail .well { width: var(--pe-ctl); height: var(--pe-ctl); }
-.bar.trail .well .a { width: 22px; height: 22px; left: calc(50% - 15px); top: calc(50% - 13px); }
-.bar.trail .well .b { width: 18px; height: 18px; right: calc(50% - 15px); bottom: calc(50% - 13px); }
+.bar.trail .well .a { width: 17px; height: 17px; left: calc(50% - 13px); top: calc(50% - 12px); }
+.bar.trail .well .b { width: 17px; height: 17px; right: calc(50% - 13px); bottom: calc(50% - 12px); }
 button.toggle { gap: 6px; padding: 0 10px; color: var(--pe-label-2); font-weight: 500; border-radius: 999px; }
 button.toggle[aria-pressed="true"] { background: var(--pe-accent-tint); color: var(--pe-label); }
 button.toggle svg { width: 18px; height: 18px; }
+/* Toggle labels collapse to icons only when the options would not otherwise fit (measured). */
+.app.ctx-icons button.toggle .label-text { display: none; }
+.app.ctx-icons button.toggle { padding: 0; width: var(--pe-ctl); }
 @container pe (max-width: 640px) {
-  button.toggle .label-text { display: none; }
-  button.toggle { padding: 0; width: var(--pe-ctl); }
   /* Tools move to a bottom dock; the options bar sits just above it. */
   .rail { top: auto; bottom: var(--pe-edge-b); left: 50%; transform: translateX(-50%); flex-direction: row; max-width: calc(100% - 2 * var(--pe-gap)); max-height: none; overflow-x: auto; overflow-y: hidden; border-radius: 999px; }
   .rail { gap: 0; padding: 4px; }

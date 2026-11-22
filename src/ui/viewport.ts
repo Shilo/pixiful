@@ -380,8 +380,34 @@ export class Viewport {
     this.canvas.dataset.view = `${this.panX},${this.panY},${this.zoom},${this.dpr}`;
 
     this.drawSelection();
+    this.drawMirrorAxes(dw, dh);
     this.drawCursor();
     if (this.showRulers) this.drawRulers();
+  }
+
+  /** Accent guide lines along the symmetry axes while mirroring is on. */
+  private drawMirrorAxes(dw: number, dh: number): void {
+    const s = this.editor.settings;
+    if (!s.mirrorX && !s.mirrorY) return;
+    if (!["pencil", "eraser", "fill", "shape"].includes(this.editor.tool)) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.strokeStyle = cssVar(this.stage, "--pe-accent", "#0a84ff");
+    ctx.lineWidth = Math.max(1, Math.round(this.dpr));
+    ctx.setLineDash([6 * this.dpr, 4 * this.dpr]);
+    ctx.beginPath();
+    if (s.mirrorX) {
+      const x = Math.round(this.panX + dw / 2) + 0.5;
+      ctx.moveTo(x, this.panY - 8 * this.dpr);
+      ctx.lineTo(x, this.panY + dh + 8 * this.dpr);
+    }
+    if (s.mirrorY) {
+      const y = Math.round(this.panY + dh / 2) + 0.5;
+      ctx.moveTo(this.panX - 8 * this.dpr, y);
+      ctx.lineTo(this.panX + dw + 8 * this.dpr, y);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   /** Quiet crop-style marks just outside the artboard corners. */

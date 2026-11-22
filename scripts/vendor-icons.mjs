@@ -14,7 +14,7 @@ const MAP = {
   close: "x", chevronDown: "chevron-down", flipH: "flip-horizontal-2", flipV: "flip-vertical-2", rotate: "rotate-cw",
   crop: "crop", merge: "merge", frames: "film", help: "circle-help", fit: "maximize", check: "check",
   folder: "folder-open", save: "save", palette: "palette", sun: "sun", moon: "moon", swap: "arrow-left-right",
-  sliders: "sliders-horizontal", image: "image", ruler: "ruler", keyboard: "keyboard", file: "file-plus-2",
+  sliders: "sliders-horizontal", image: "image", ruler: "ruler", keyboard: "keyboard", file: "file",
   pixelPerfect: "spline", square: "square", round: "circle", contiguous: "paint-bucket", global: "sparkles",
 };
 const out = {};

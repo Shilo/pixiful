@@ -1,14 +1,14 @@
 # Iteration 3 — research and red team
 
-**Role:** research / red team · **Reviewed:** the production build served at 4403, built **2026-11-22 11:43** from `39b0452` plus the in-progress design pass (Chromium 159 / Playwright 1.65, Windows, DPR 1). **Re-verified:** 2026-11-22 11:48, after a concurrent UI pass changed the app mid-review.
+**Role:** research / red team · **Reviewed:** the production build served at 4403, built **2026-11-22 11:50** from `0bae4a5` + `c084f48` (Chromium 159 / Playwright 1.65, Windows, DPR 1). **Re-verified:** 2026-11-22 11:52, after two concurrent passes changed the app mid-review.
 
 > The app moved while I was auditing it. The first pass at 11:25 measured 42 px tools, a hidden colour well at 320 and a shortcut sheet that opened at the end; the 11:43 build fixed those. This report only keeps findings that still reproduce on the current build. Fixed items are listed below so they are not re-litigated. The repository was not modified outside `research-cache/research/` and `docs/iterations/iteration-3/`.
 
 ## Verified fixed during this review (do not redo)
 
-- Coarse-pointer **dock tools** are now **44×44**, not 42; the 320 embed keeps all seven tools and the colour well reachable (`styles.ts` coarse block; 11:43 build). Dialog presets and anchor cells were not covered (MUST 10).
+- Coarse-pointer **dock tools** are now **44×44**, not 42; the 320 embed keeps all seven tools and the colour well reachable (`styles.ts` coarse block; 11:50 build). Dialog presets and anchor cells were not covered (MUST 10).
 - The colour well moves into the trailing bar below 640 px, so the 320 dock no longer loses it.
-- The Keyboard shortcuts sheet opens at `scrollTop 0`, uses two columns when width allows, and the menu shortcut captions now pass contrast.
+- The Keyboard shortcuts sheet opens at `scrollTop 0` and the menu shortcut captions now pass contrast. It still collapses to one column (NICE 3).
 - axe-core reports **0 violations** on first run, Layers, Export, the phone document menu and the phone colour picker (WCAG 2.2 AA tags).
 - Layers selection is tonal instead of a saturated fill; forced-colours and increased-contrast modes exist; the standalone suppresses the duplicate “Download project file” and scopes recovery to a document.
 
@@ -41,7 +41,7 @@ The bar has moved: free browser editors now ship mirror drawing, tile preview, L
 | Pencil / eraser / fill / picker / shapes / select / move | Yes | Yes | Strong |
 | Right-click paints the second colour | **Yes, verified** (primary `#14121c` at (10,10), secondary white at (12,10)) | Aseprite, Pixelorama, KistePix | Strong |
 | Pixel-perfect freehand | Yes, **on by default** | Aseprite per-tool, default algorithm 0 | Right feature, contested default |
-| Symmetry / mirror | **No** | GameShipKit, SpritePilot, KistePix, Pixel Studio, all 2026 simple editors | **Missing** |
+| Symmetry / mirror | **No** | GameShipKit, SpritePilot, KistePix and Pixel Studio all ship it; Aseprite has it | **Missing** |
 | Tiled preview | **No** | GameShipKit; Aseprite Tiled Mode | **Missing** |
 | Palette import/export `.hex`/`.gpl`, palette from image | Yes (under the palette “…” menu) | Lospec-driven workflow | Strong, under-surfaced |
 | Palette lock / snap to palette | **No** | Procreate is criticised for it; game-dev checklists require it | **Missing** |
@@ -100,7 +100,7 @@ Checked against `docs/research/apple-design-research.md` (HIG Toolbars, Material
 |---|---|---|
 | “A blank canvas with no instructions is intuitive.” | **False for first-timers.** | `shots/research/01-first-run.png`: a dense checker field, no “draw” cue; the only visible colour control is a black dot. The “Drop an image…” hint stays `display:none` until a drag (`styles.ts` `.stage.dragging .drop`). |
 | “320×320 is a supported embed size.” | **Now reachable, but not to spec.** | All seven tools and the well are inside the host, but the dock is 314 px wide at x=123–437 in a 320 host: a **3 px** edge, not the 12 px rhythm. `shots/research/18-embed-320x320.png`. |
-| “Coarse pointers get 44 px targets.” | **Fixed.** | 393×852: seven dock tools at 44×44; the well is 44×44 in the trailing bar. |
+| “Coarse pointers get 44 px targets.” | **Half fixed.** | 393×852: seven dock tools at 44×44 and the well at 44×44. But New sprite presets are **44×28** and Canvas-size anchors **26×26** on touch (measured). |
 | “8× is a friendly default for sharing.” | **Wrong for the core audience.** | A 32×32 sprite exports as 256×256 (`shots/research/05-export.png`); the API defaults to 1×. Game/sprite workflows need native pixels. |
 | “Save should be the primary action.” | **Wrong outcome.** | Standalone Save writes a `.pxproj`; recovery already protects the work. On phones it is the only visible action. Pixel artists leave with a PNG. |
 | “Pixel-perfect on by default is the pro choice.” | **Contested.** | Aseprite’s API defaults `freehandAlgorithm` to 0 and the checkbox is per tool; artists in the Sep 2025 r/aseprite thread split evenly. It silently removes deliberate corner pixels. |
@@ -127,7 +127,7 @@ Checked against `docs/research/apple-design-research.md` (HIG Toolbars, Material
 - Add a test that a 32×32 PNG at default downloads a 32×32 image.
 
 ### MUST 2 — Keyboard focus still escapes modal dialogs to the host page
-**Evidence.** With a focusable host link outside the editor, open Export and press Tab from the primary action: focus goes `Download → #hostlink → BODY` (reproduced on the 11:43 build). The dialog is created with `show()` and only the editor’s own children become `inert`; the host page is deliberately not inert. The scrim stops the pointer but not the keyboard, breaking focus containment for embeds.
+**Evidence.** With a focusable host link outside the editor, open Export and press Tab from the primary action: focus goes `Download → #hostlink → BODY` (reproduced on the 11:50 build). The dialog is created with `show()` and only the editor’s own children become `inert`; the host page is deliberately not inert. The scrim stops the pointer but not the keyboard, breaking focus containment for embeds.
 
 **Fix.** In `dialog()` (`workspace.ts:1499`):
 - Set `aria-modal="true"` and `aria-labelledby` pointing at the `h2`.
@@ -149,7 +149,7 @@ Checked against `docs/research/apple-design-research.md` (HIG Toolbars, Material
 - Keep the well in the tool rail at ≥640 (next to the tools); on compact it may stay in the trailing bar, but give it a 12 px gap and a small “Colour” label or a chevron so it reads as a picker, not a record button.
 
 ### MUST 5 — Symmetry / mirror drawing is missing
-**Evidence.** No mirror state in the editor or viewport. Every comparable 2026 editor has it: GameShipKit lists mirror drawing, SpritePilot has H/V and 4-way, KistePix calls it “Fold”, Pixel Studio has X/Y/X+Y, and Aseprite’s tracker still has open symmetry requests (2026). It is the standard way to draw faces, characters, weapons and icons; without it artists draw one half, duplicate, flip and merge — four steps and a layer cleanup.
+**Evidence.** No mirror state in the editor or viewport. The 2026 editors we checked all ship it: GameShipKit lists mirror drawing, SpritePilot has H/V and 4-way, KistePix calls it “Fold”, Pixel Studio has X/Y/X+Y, and Aseprite has it (its tracker still has open symmetry requests in 2026). It is the standard way to draw faces, characters, weapons and icons; without it artists draw one half, duplicate, flip and merge — four steps and a layer cleanup.
 
 **Fix.** Add `mirror: "none" | "h" | "v" | "both"` to editor settings; mirror each painted point and shape preview across the document axis in `editor.ts`/`viewport.ts`; draw a 1 px accent axis. Put two 44 px toggles (“Mirror horizontally”, “Mirror vertically”) in the options capsule for pencil/eraser/shape/fill, and a View → Symmetry group with `Shift+S`. Off by default. Do not mirror the move/selection tools in v1.
 
@@ -159,7 +159,7 @@ Checked against `docs/research/apple-design-research.md` (HIG Toolbars, Material
 **Fix.**
 - Add `saveButton?: boolean` to `PixelEditorOptions` (default `!!onSave`). In `workspace.ts:150-165` use `const showSave = this.opts.saveButton !== false && hostSaves`; base the Export `.primary`/`.opt` classes on `showSave`, not `hostSaves`.
 - In `app/main.ts` pass `saveButton: false`; keep `onSave` so ⌘S and the Document-menu Save still write the project. The toolbar becomes **Layers · Animate · Export…**, with **Export** as the single filled action.
-- Do not add `.opt` to Redo when the lead fits. With Save gone, 320 and 393 both fit Layers, Animate, Export and Redo; only Animate needs to step back at <340.
+- Do not add `.opt` to Redo when the lead fits. With Save gone, 393 fits the well, Layers, Animate, Export and both history buttons; at 320 Layers, Export, Redo and the well fit, so keep Animate in the labelled Document menu instead of hiding all three.
 - Replace the compact document glyph with a plain document/chevron icon (remove the plus paths or add a `document` glyph).
 - Tests at 320, 393 and 480: Export, Animate, Redo and the well are inside the host and Export is the only `.primary`.
 
@@ -182,6 +182,19 @@ Checked against `docs/research/apple-design-research.md` (HIG Toolbars, Material
 
 **Fix.** At container widths >360 px, keep the visible label (the options capsule is only 224 px wide; “Pixel-perfect” adds ~80 px and still fits a 369 px host). At ≤360, replace the icon with a 44 px “More tool options” button that opens a labelled menu containing a checkable **Pixel-perfect** row and a one-line explanation. Either default it off (Aseprite parity) or explain it in the row (“Removes doubled corner pixels”); add a custom 300 ms tooltip primitive for all icon-only controls.
 
+### MUST 10 — New sprite and Canvas size still miss 44 px touch targets
+**Evidence.** On a 393×852 touch context: New sprite is 345×314 with size presets measuring **44×28** (16²–256²) while the inputs and actions are 44 px (`shots/research/34-phone-new-dialog.png`). Canvas size is 345×330 with nine anchor radios measuring **26×26** (`shots/research/35-phone-canvas-dialog.png`). The anchor labels are “Anchor nw”, “Anchor n”, … — compass abbreviations, not human labels. axe cannot flag target size, and the 21-profile matrix only measures `.float button`, not dialog controls.
+
+**Fix.** In `src/ui/styles.ts`:
+```css
+@media (pointer: coarse) {
+  dialog .presets button { min-height: 44px; padding-inline: 12px; }
+  .anchor-grid { grid-template-columns: repeat(3, 44px); gap: 4px; }
+  .anchor-grid button { width: 44px; height: 44px; }
+}
+```
+Raise the dialog’s `max-block-size` or let the body scroll; at 393×852 the extra 84 px still fits. Replace the anchor labels with “Top left, Top, Top right, Left, Centre, Right, Bottom left, Bottom, Bottom right” (`aria-label` only; the visual remains a 3×3 grid). Extend the device matrix to measure every dialog control on a coarse context.
+
 ## NICE findings
 
 ### NICE 1 — Centre the options capsule in the space between the side groups
@@ -194,8 +207,8 @@ Checked against `docs/research/apple-design-research.md` (HIG Toolbars, Material
 **Fix.** Use a two-column grid `84px minmax(0,1fr)` with 12 px gaps, 20 px insets, 32 px fields. Label the secondary action **Copy frame** (or **Copy current frame** when >1 frame). Render a 64×64 nearest-neighbour preview of the active frame at the chosen scale. Add a space before `px`.
 
 ### NICE 3 — Make the shortcut sheet a true help surface
-**Evidence.** It now opens at `scrollTop 0`, but it is a single 1456 px column in an 876 px dialog. The Close button and View/Animation/File are below the fold (`shots/research/30-shortcuts-on-open.png`), the dialog is 460 px wide (not 640), and there is no gestures group.
-**Fix.** Make the sheet body the scroll container with a sticky actions row; force two columns at ≥560 px (`grid-template-columns: 1fr 1fr`); add a “Gestures” group (pinch = zoom, two-finger drag = pan, long-press?); add a visible close X. Show the primary redo chord consistently (`Ctrl+Shift+Z`, not only `Ctrl+Y`).
+**Evidence.** It now opens at `scrollTop 0`, but it is a single 1456 px column in an 876 px dialog. The Close button and View/Animation/File are below the fold (`shots/research/30-shortcuts-on-open.png`). The dialog is 460 px wide, not 640: `.scrim > dialog.wide { inline-size: 640px }` is overridden by `dialog { max-width: min(460px, …) }`, so the `columns: 2 230px` rule collapses to one column. There is no gestures group.
+**Fix.** Give `.scrim > dialog.wide` its own `max-width: min(640px, calc(100% - 24px))`. Make the sheet body the scroll container with a sticky actions row; force two columns at ≥560 px; add a “Gestures” group (pinch = zoom, two-finger drag = pan); add a visible close X. Show the redo chord consistently (`Ctrl+Shift+Z`, not only `Ctrl+Y`).
 
 ### NICE 4 — Add palette lock/snap and recent colours
 **Evidence.** Game Design Jar’s 2026 game-dev checklist calls for “lock to palette” drawing; Procreate is criticised for lacking it. We have import/export and palette from image, but any spectrum/hex pick can create an off-palette shade, and editing a swatch does not recolour pixels. The palette “…” actions button is 32×24 at 1440 px (below Apple’s 28 px minimum).
@@ -210,7 +223,7 @@ Checked against `docs/research/apple-design-research.md` (HIG Toolbars, Material
 **Fix.** Presets `16 × 16` with `aria-pressed` on the matching size. Pick one word (document or canvas) and use it in New, Canvas size and the API. Standardise “Fit to window”, “Secondary colour”, “Delete pixels”, “Copy current frame”; rename the fill mode “Every matching pixel”. Remove the duplicate history item if Undo/Redo stay in the toolbar.
 
 ### NICE 7 — Make the compact colour picker a sheet
-**Evidence.** At 393×852 the picker is `[80,68,305,692]`; the Hex field is visible at y=747, but the panel overlaps the options capsule (y=718–760) and has no title, scrim or close. At 320 it still scrolls internally. HIG: use a sheet at compact width, not a popover.
+**Evidence.** At 393×852 the picker is `[80,68,305,692]`; the Hex field is visible at y=747, but the panel overlaps the options capsule (y=718–760) and has no title, scrim or close. HIG: use a sheet at compact width, not a popover.
 **Fix.** At `@container pe (max-width: 640px)`: render `.pop` as a bottom sheet `inset: auto 8px 8px; inline-size: auto; max-block-size: calc(100% - 16px); border-radius: 16px`, with a 32% scrim, a 13 px/600 “Colour” title and a “Done” pill; keep the body scrollable and the Hex field sticky above the safe area. Make the dock/options inert behind the scrim.
 
 ### NICE 8 — Calm the checkerboard, align it to pixels, and keep the 320 rhythm
@@ -274,7 +287,7 @@ All accessed 2026-11-22 unless a publication date is shown.
 
 ## Summary
 
-- The 11:43 pass fixed the 42 px targets, the 320 colour/switch overflow, the shortcut-sheet opening position and the menu contrast. Do not redo those.
+- The 11:43–11:50 passes fixed the 42 px dock targets, the 320 colour/switch overflow, the shortcut-sheet opening position and the menu contrast. Do not redo those.
 - Still blocking: **Export opens at 8×** for a 32×32 sprite, with no number field or Cancel; the API defaults to 1×.
 - Still blocking: **Tab escapes in-editor dialogs** to the host page; no `aria-modal` or focus trap.
 - Still blocking: **Layers has no close**, and the compact picker overlaps the dock with no Done.
@@ -283,4 +296,5 @@ All accessed 2026-11-22 unless a publication date is shown.
 - On phones the bar is **Colour · Layers · Save**: Export, Animate and Redo are hidden and the doc trigger is a file-plus.
 - **`chrome:"none"` over-promises** and **CORS is undocumented**; changing `theme` after mount leaves the canvas light until resize.
 - The compact “Pixel-perfect” option is an **unlabeled arc icon**; label it or move it to a labelled options menu.
-- Keep: canvas-first Studio, right-click secondary colour, floating host-local layout, 44 px coarse targets, document-scoped recovery, 2.3+38 KB embed, zero dependencies.
+- Touch dialogs still miss 44 px: New presets are **44×28**, Canvas anchors **26×26**.
+- Keep: canvas-first Studio, right-click secondary colour, floating host-local layout, 44 px dock tools, document-scoped recovery, 2.3+38 KB embed, zero dependencies.

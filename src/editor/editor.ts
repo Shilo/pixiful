@@ -23,6 +23,9 @@ export interface ToolSettings {
   shapeKind: ShapeKind;
   shapeFilled: boolean;
   selectMode: SelectMode;
+  /** Symmetry: mirror painting across the document's vertical and/or horizontal centre line. */
+  mirrorX: boolean;
+  mirrorY: boolean;
 }
 
 export interface Floating {
@@ -81,6 +84,8 @@ export class Editor {
     shapeKind: "rect",
     shapeFilled: false,
     selectMode: "rect",
+    mirrorX: false,
+    mirrorY: false,
   };
   primary: Color = DEFAULT_FOREGROUND;
   secondary: Color = DEFAULT_BACKGROUND;
@@ -327,11 +332,13 @@ export class Editor {
         if (!this.canPaint()) return;
         this.commitFloating();
         const edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Fill");
-        const rect = floodFill(edit.buffer, x, y, this.strokeColor, {
-          global: this.settings.fillGlobal || p.shift,
-          mask: this.selection?.mask ?? null,
-        });
-        if (rect) edit.touch(rect);
+        for (const [fx, fy] of this.mirrored(x, y)) {
+          const rect = floodFill(edit.buffer, fx, fy, this.strokeColor, {
+            global: this.settings.fillGlobal || p.shift,
+            mask: this.selection?.mask ?? null,
+          });
+          if (rect) edit.touch(rect);
+        }
         edit.commit();
         break;
       }
@@ -474,9 +481,12 @@ export class Editor {
       if (isLCorner(a, b, c) && t.filter((q) => q[0] === b[0] && q[1] === b[1]).length === 1) {
         const e = this.edit!;
         const i = b[1] * e.buffer.width + b[0];
-        if (e.buffer.inBounds(b[0], b[1]) && !this.selectionBlocks(b[0], b[1])) {
-          e.buffer.data[i] = e.original[i]!;
-          e.touch({ x: b[0], y: b[1], w: 1, h: 1 });
+        void i;
+        for (const [mx, my] of this.mirrored(b[0], b[1])) {
+          if (!e.buffer.inBounds(mx, my) || this.selectionBlocks(mx, my)) continue;
+          const j = my * e.buffer.width + mx;
+          e.buffer.data[j] = e.original[j]!;
+          e.touch({ x: mx, y: my, w: 1, h: 1 });
         }
         t.splice(t.length - 2, 1);
       }
@@ -486,6 +496,21 @@ export class Editor {
 
   private selectionBlocks(x: number, y: number): boolean {
     return !!this.selection && !this.selection.contains(x, y);
+  }
+
+  /** The point plus its mirror images under the current symmetry settings. */
+  mirrored(x: number, y: number): Array<[number, number]> {
+    const pts: Array<[number, number]> = [[x, y]];
+    const W = this.doc.width - 1;
+    const H = this.doc.height - 1;
+    if (this.settings.mirrorX) pts.push([W - x, y]);
+    if (this.settings.mirrorY) pts.push([x, H - y]);
+    if (this.settings.mirrorX && this.settings.mirrorY) pts.push([W - x, H - y]);
+    return pts;
+  }
+
+  private get mirroring(): boolean {
+    return this.settings.mirrorX || this.settings.mirrorY;
   }
 
   private stamp(cx: number, cy: number): void {
@@ -498,14 +523,14 @@ export class Editor {
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (const [dx, dy] of fp) {
-      const x = cx + dx;
-      const y = cy + dy;
-      if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y)) continue;
-      e.buffer.data[y * e.buffer.width + x] = color;
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
+      for (const [x, y] of this.mirrored(cx + dx, cy + dy)) {
+        if (!e.buffer.inBounds(x, y) || this.selectionBlocks(x, y)) continue;
+        e.buffer.data[y * e.buffer.width + x] = color;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
     }
     if (maxX >= minX) e.touch({ x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
   }
@@ -534,14 +559,17 @@ export class Editor {
     }
     const color = this.strokeColor;
     const w = e.buffer.width;
-    const plot = (px: number, py: number) => {
-      if (!e.buffer.inBounds(px, py) || this.selectionBlocks(px, py)) return;
-      e.buffer.data[py * w + px] = color;
+    const plot = (qx: number, qy: number) => {
+      for (const [px, py] of this.mirrored(qx, qy)) {
+        if (!e.buffer.inBounds(px, py) || this.selectionBlocks(px, py)) continue;
+        e.buffer.data[py * w + px] = color;
+      }
     };
     if (kind === "line") line(x0, y0, x1, y1, plot);
     else if (kind === "rect") rectangle(x0, y0, x1, y1, this.settings.shapeFilled, plot);
     else ellipse(x0, y0, x1, y1, this.settings.shapeFilled, plot);
-    e.touch(rectFromPoints(x0, y0, x1, y1));
+    if (this.mirroring) e.touch({ x: 0, y: 0, w: this.doc.width, h: this.doc.height });
+    else e.touch(rectFromPoints(x0, y0, x1, y1));
   }
 
   private pickSecondary = false;
