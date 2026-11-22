@@ -4,7 +4,7 @@
  * element connects, so hosts pay nothing until the editor is shown.
  */
 import type { PixelDocument } from "./core/document.js";
-import type { DocumentInfo, EditorState, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolId } from "./types.js";
+import type { DocumentInfo, EditorState, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolAlias, ToolId } from "./types.js";
 import type { Workspace } from "./ui/mount.js";
 
 export type SaveDetail = SaveResult & { waitUntil(promise: Promise<unknown>): void };
@@ -253,7 +253,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
   }
 
   /** Selects a tool. Throws RangeError for an unknown id and InvalidStateError before `ready`. */
-  setTool(tool: ToolId): void {
+  setTool(tool: ToolId | ToolAlias): void {
     this.live().setTool(tool);
   }
 

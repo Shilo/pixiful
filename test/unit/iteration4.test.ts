@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Editor } from "../../src/editor/editor.js";
-import { PixelDocument, rgba, sheetColumns } from "../../src/core/index.js";
+import { PixelDocument, deserializeProject, projectToJSON, rgba, sheetColumns } from "../../src/core/index.js";
 
 const red = rgba(255, 0, 0);
 const P = (x: number, y: number) => ({ x: x + 0.5, y: y + 0.5, button: 0, shift: false, alt: false, ctrl: false });
@@ -56,5 +56,26 @@ describe("iteration 4 regressions", () => {
     expect(sheetColumns({ width: 32, height: 32, frames: frames(10) } as never)).toBe(10);
     expect(sheetColumns({ width: 1024, height: 1024, frames: frames(64) } as never)).toBe(8);
     expect(sheetColumns({ width: 1024, height: 1024, frames: frames(64) } as never, 4)).toBe(4);
+  });
+
+  it("transparency lock paints only non-transparent pixels and survives a project round trip", async () => {
+    const { ed, cel } = setup(8, 8);
+    ed.updateSettings({ pixelPerfect: false });
+    ed.pointerDown(P(1, 1));
+    ed.pointerUp();
+    ed.doc.updateLayer(ed.activeLayerId, { alphaLocked: true });
+    const blue = rgba(0, 0, 255);
+    ed.setPrimary(blue);
+    ed.pointerDown(P(0, 1));
+    ed.pointerMove(P(3, 1));
+    ed.pointerUp();
+    expect(cel().get(1, 1)).toBe(blue);
+    expect(cel().get(2, 1)).toBe(0);
+    ed.setTool("fill");
+    ed.pointerDown(P(5, 5));
+    ed.pointerUp();
+    expect(cel().get(5, 5)).toBe(0);
+    const back = await deserializeProject(await projectToJSON(ed.doc));
+    expect(back.layers[0]!.alphaLocked).toBe(true);
   });
 });

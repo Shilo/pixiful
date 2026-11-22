@@ -73,3 +73,22 @@ Overlapping findings are merged. **Adopted** means built in this iteration, with
 - **The pen eraser end** (QA 19) and **Safari gesture events** (QA 20).
 - **Sparse copy-on-write tiles** (A5).
 - **Per-corner fit search** (C4).
+
+## F. Research and red team (DeepSeek)
+
+Two of its findings (Pixel-perfect off the bar at 320–360 px, and the blank Export disc) were measured on the previous build, and C2–C3 already fix them.
+
+| # | Decision | Source |
+|---|---|---|
+| F1 | **Adopted.** The mirror glyphs were swapped relative to their axes. "Mirror left and right" now shows the vertical axis. | research 1 |
+| F2 | **Adopted.** Dialog controls on touch are 44 px (the presets, the segmented scale and the anchor grid), overriding the later base rules. | research 3 |
+| F3 | **Adopted.** Touch help: the Document menu keeps a "Gestures & shortcuts" row on coarse pointers, and the sheet opens with a Touch group (pinch, two-finger pan, second finger cancels, the pen draws and the palm is ignored). | research 4 |
+| F4 | **Adopted.** The colour well sits on a plate, with less overlap and an outlined secondary, so white on white reads as two colours. | research 5 |
+| F5 | **Adopted.** The phone colour sheet drops its decorative grabber, gains a **Done** button, and the picker has side padding so the knobs never clip. | research 6, design 11 |
+| F6 | **Rejected for now.** Moving every advanced option off the phone bar: after C3 the bar fits at 360 px, and it collapses into the labelled Options popover where it does not fit. | research 7 |
+| F7 | **Rejected.** Lospec import over the network: the editor makes no network requests of its own (privacy, host CSP, offline). Lospec palettes download as `.hex`, which the palette menu already loads. | research 8 |
+| F8 | **Adopted.** `setTool` accepts `line`, `rect`, `ellipse` and `wand` as aliases (typed as `ToolAlias`). | research 9 |
+| F9 | **Adopted.** **Transparency lock** per layer (Layer actions › Lock transparency):<br>• Painting, shapes and fill change only pixels that are already non-transparent; the eraser still erases.<br>• The layer row says "Transparency locked".<br>• It is saved in the project as an additive field. | research 10 |
+| F10 | **Adopted (design 17).** Duplicate moved from the Layers header into Layer actions. | design 17 |
+
+Deferred research NICEs (tooltips, the 4K density option, title-bar document name, alignment of the New dialog) join the deferred list above.

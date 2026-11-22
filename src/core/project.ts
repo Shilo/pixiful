@@ -20,7 +20,7 @@ export interface ProjectFile {
   width: number;
   height: number;
   palette: string[];
-  layers: Array<Pick<Layer, "id" | "name" | "visible" | "locked" | "opacity">>;
+  layers: Array<Pick<Layer, "id" | "name" | "visible" | "locked" | "opacity" | "alphaLocked">>;
   frames: Array<Pick<Frame, "id" | "duration">>;
   cels: Array<{ layer: string; frame: string; encoding: "deflate-raw+base64" | "base64"; data: string }>;
 }
@@ -42,7 +42,7 @@ export async function serializeProject(doc: PixelDocument): Promise<ProjectFile>
     width: doc.width,
     height: doc.height,
     palette: doc.palette.map(toHex),
-    layers: doc.layers.map(({ id, name, visible, locked, opacity }) => ({ id, name, visible, locked, opacity })),
+    layers: doc.layers.map(({ id, name, visible, locked, opacity, alphaLocked }) => ({ id, name, visible, locked, opacity, ...(alphaLocked ? { alphaLocked: true } : {}) })),
     frames: doc.frames.map(({ id, duration }) => ({ id, duration })),
     cels,
   };
@@ -106,7 +106,7 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
     const id = PixelDocument.newId("l");
     const key = String(l?.id);
     if (!layerIds.has(key)) layerIds.set(key, id);
-    return { id, name: String(l?.name ?? "Layer").slice(0, 200), visible: l?.visible !== false, locked: !!l?.locked, opacity: clamp01(Number(l?.opacity ?? 1)) };
+    return { id, name: String(l?.name ?? "Layer").slice(0, 200), visible: l?.visible !== false, locked: !!l?.locked, opacity: clamp01(Number(l?.opacity ?? 1)), ...(l?.alphaLocked ? { alphaLocked: true } : {}) };
   });
   const frames: Frame[] = f.frames.map((fr) => {
     const id = PixelDocument.newId("f");

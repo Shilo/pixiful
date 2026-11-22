@@ -156,8 +156,9 @@ export const STYLES = /* css */ `
   input[type="range"] { height: 44px; }
   .timeline .ms input { height: 44px !important; }
   .menu .kbd { display: none; }
-  .anchor-grid { grid-template-columns: repeat(3, 44px); }
-  .anchor-grid button { width: 44px; height: 44px; }
+  .anchor-grid { grid-template-columns: repeat(3, 44px) !important; }
+  .anchor-grid button { width: 44px !important; height: 44px !important; }
+  dialog .presets button, dialog .seg button { height: 44px !important; min-width: 44px !important; }
 }
 @media (prefers-reduced-motion: reduce) { :host { --pe-dur: 0ms; } }
 /* Reduced transparency / increased contrast: fully opaque, stronger edges */
@@ -300,6 +301,8 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .well { position: relative; width: var(--pe-tool); height: calc(var(--pe-tool) + 4px); padding: 0; border-radius: 12px; flex: none; }
 /* Colour well: two overlapping rounded swatches (primary in front), each with a ring that reads in both themes. */
 .well .a, .well .b { position: absolute; border-radius: 50%; }
+.well { background: var(--pe-fill-2); }
+.well .b { outline: 0.5px solid var(--pe-separator); }
 .well[aria-expanded="true"] { background: var(--pe-fill); }
 .well .b { width: 20px; height: 20px; right: 6px; bottom: 7px; box-shadow: var(--pe-swatch-ring), 0 0 0 1px var(--pe-separator); }
 .well .a { width: 20px; height: 20px; left: 6px; top: 7px; box-shadow: var(--pe-swatch-ring), 0 0 0 2px var(--pe-surface-solid), 0 0 0 3px var(--pe-separator); }
@@ -451,6 +454,7 @@ dialog .presets button { background: var(--pe-fill-2); height: 32px; padding: 0 
 .colors { width: min(296px, 100%); padding: 6px; display: grid; gap: 12px; }
 .colors-body { display: grid; gap: 12px; }
 .palette-row { display: grid; }
+.sheet-done { display: none; font-weight: 600; color: var(--pe-accent); padding: 0 12px; border-radius: 999px; }
 .section-title .title-actions { display: inline-flex; gap: 2px; }
 @container pe (max-height: 520px) {
   .sv { height: 96px; }
@@ -470,7 +474,7 @@ dialog .presets button { background: var(--pe-fill-2); height: 32px; padding: 0 
 .swatch[aria-selected="true"] { box-shadow: var(--pe-swatch-ring), 0 0 0 2px var(--pe-surface-solid), 0 0 0 4px var(--pe-accent); }
 .swatch.add { background: var(--pe-fill-2); color: var(--pe-label-2); box-shadow: none; }
 .swatch.add svg { width: 16px; height: 16px; }
-.picker { display: grid; gap: 10px; }
+.picker { display: grid; gap: 10px; padding-inline: 8px; }
 .sv { position: relative; height: 132px; border-radius: 10px; cursor: crosshair; touch-action: none;
   background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--h) 100% 50%)); }
 .hue, .alpha { position: relative; height: 16px; border-radius: 8px; cursor: ew-resize; touch-action: none; }
@@ -538,8 +542,8 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
   .bar.ctx .hint { display: none; }
 }
 .bar.trail .well { width: var(--pe-ctl); height: var(--pe-ctl); }
-.bar.trail .well .a { width: 17px; height: 17px; left: calc(50% - 13px); top: calc(50% - 12px); }
-.bar.trail .well .b { width: 17px; height: 17px; right: calc(50% - 13px); bottom: calc(50% - 12px); }
+.bar.trail .well .a { width: 17px; height: 17px; left: calc(50% - 14px); top: calc(50% - 13px); }
+.bar.trail .well .b { width: 17px; height: 17px; right: calc(50% - 14px); bottom: calc(50% - 13px); }
 button.toggle { gap: 6px; padding: 0 10px; color: var(--pe-label-2); font-weight: 500; border-radius: 999px; white-space: nowrap; flex: none; }
 button.toggle[aria-pressed="true"] { background: var(--pe-fill); color: var(--pe-label); }
 button.toggle[aria-pressed="true"] svg { color: var(--pe-accent); }
@@ -564,7 +568,7 @@ button.toggle svg { width: 18px; height: 18px; }
   /* The colour popover becomes a bottom sheet. */
   .pop:has(.colors) { left: 12px !important; right: 12px !important; top: auto !important; bottom: var(--pe-edge-b) !important; width: auto !important; border-radius: 20px; max-height: 70%; overflow: auto; }
   .pop:has(.colors) .colors { width: 100%; }
-  .pop:has(.colors)::before { content: ""; display: block; width: 36px; height: 5px; border-radius: 999px; background: var(--pe-label-3); margin: 6px auto 0; }
+  .pop:has(.colors) .sheet-done { display: inline-flex; }
   .zoombar { top: calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px); bottom: auto; }
   .zoombar .coords { display: none; }
   .panel { left: var(--pe-gap); right: var(--pe-gap); width: auto; z-index: 4; max-height: calc(100% - (var(--pe-gap) * 5 + var(--pe-ctl) * 2 + var(--pe-tool) + 30px)); }

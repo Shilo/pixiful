@@ -341,7 +341,19 @@ export class Editor {
             global: this.settings.fillGlobal || p.shift,
             mask: this.selection?.mask ?? null,
           });
-          if (rect) edit.touch(rect);
+          if (rect) {
+            // Transparency lock: transparent pixels stay transparent.
+            if (this.alphaLocked) {
+              const w = edit.buffer.width;
+              for (let yy = rect.y; yy < rect.y + rect.h; yy++) {
+                for (let xx = rect.x; xx < rect.x + rect.w; xx++) {
+                  const j = yy * w + xx;
+                  if (edit.original[j]! >>> 24 === 0) edit.buffer.data[j] = edit.original[j]!;
+                }
+              }
+            }
+            edit.touch(rect);
+          }
         }
         edit.commit();
         break;
@@ -515,8 +527,15 @@ export class Editor {
     return out;
   }
 
+  /** True where painting is not allowed: outside the selection, or a transparent pixel of a transparency-locked layer. */
   private selectionBlocks(x: number, y: number): boolean {
-    return !!this.selection && !this.selection.contains(x, y);
+    if (this.selection && !this.selection.contains(x, y)) return true;
+    const e = this.edit;
+    return !!e && this.alphaLocked && this.tool !== "eraser" && e.original[y * e.buffer.width + x]! >>> 24 === 0;
+  }
+
+  private get alphaLocked(): boolean {
+    return !!this.doc.layer(this.activeLayerId)?.alphaLocked;
   }
 
   /** The point plus its mirror images under the current symmetry settings. */

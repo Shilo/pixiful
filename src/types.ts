@@ -69,6 +69,8 @@ export interface PixelEditorOptions {
 
 /** Tool ids accepted by `setTool` and reported by `getState`. */
 export type ToolId = "pencil" | "eraser" | "fill" | "picker" | "shape" | "select" | "move" | "hand";
+/** Also accepted by `setTool`: shape and selection variants. */
+export type ToolAlias = "line" | "rect" | "ellipse" | "wand";
 
 /** Snapshot returned by `getState()`. */
 export interface EditorState {

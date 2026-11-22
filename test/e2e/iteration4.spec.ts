@@ -124,4 +124,16 @@ test.describe("iteration 4", () => {
     await expect(live).toHaveText(/^Undid /);
     expect((await pixelAt(page, 3, 3))[3]).toBe(0);
   });
+
+  test("setTool accepts the documented shape and selection aliases", async ({ page }) => {
+    await openApp(page);
+    const tools = await page.evaluate(() => {
+      const el = document.querySelector("pixel-editor") as unknown as El;
+      return ["line", "rect", "ellipse", "wand"].map((t) => {
+        el.setTool(t);
+        return el.getState()!.tool;
+      });
+    });
+    expect(tools).toEqual(["shape", "shape", "shape", "select"]);
+  });
 });

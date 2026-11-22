@@ -224,7 +224,6 @@ export class Workspace {
         {},
         h("h2", {}, "Layers"),
         iconBtn("plus", "New layer", tip("New layer", `${shift}N`), () => this.editor.addLayer()),
-        iconBtn("duplicate", "Duplicate layer", "Duplicate layer", () => this.duplicateLayer()),
         iconBtn("more", "Layer actions", "More", undefined, { "aria-haspopup": "menu" }),
         iconBtn("close", "Close layers", "Close", () => this.toggleDrawer(false)),
       ),
@@ -768,8 +767,8 @@ export class Workspace {
     const t = (label: string, on: boolean, iconName: IconName, set: () => void) =>
       h("button", { type: "button", class: "icon", "aria-pressed": String(on), "aria-label": label, title: label, html: icon(iconName), onclick: set });
     return [
-      t("Mirror left and right (Shift+S)", s.mirrorX, "flipH", () => ed.updateSettings({ mirrorX: !s.mirrorX })),
-      t("Mirror top and bottom", s.mirrorY, "flipV", () => ed.updateSettings({ mirrorY: !s.mirrorY })),
+      t("Mirror left and right (Shift+S)", s.mirrorX, "flipV", () => ed.updateSettings({ mirrorX: !s.mirrorX })),
+      t("Mirror top and bottom", s.mirrorY, "flipH", () => ed.updateSettings({ mirrorY: !s.mirrorY })),
     ];
   }
 
@@ -951,7 +950,7 @@ export class Workspace {
               title: "Enter renames · Alt+↑/↓ reorders",
             },
             thumb,
-            h("span", { class: "text" }, name, h("span", { class: "sub" }, layer.locked ? "Locked" : !layer.visible ? "Hidden" : layer.opacity < 1 ? `${Math.round(layer.opacity * 100)}%` : "")),
+            h("span", { class: "text" }, name, h("span", { class: "sub" }, layer.locked ? "Locked" : !layer.visible ? "Hidden" : layer.alphaLocked ? "Transparency locked" : layer.opacity < 1 ? `${Math.round(layer.opacity * 100)}%` : "")),
           ),
           h("button", {
             type: "button",
@@ -1467,7 +1466,8 @@ export class Workspace {
       { label: this.drawerOpen ? "Hide layers" : "Show layers", icon: "layers", run: () => this.toggleDrawer() },
       { label: this.framesOpen ? "Hide timeline" : "Show timeline", icon: "frames", run: () => this.toggleFrames() },
       "sep",
-      ...(matchMedia("(pointer: coarse)").matches ? [] : ["sep" as const, { label: "Keyboard shortcuts", icon: "keyboard" as IconName, kbd: "?", run: () => this.openShortcuts() }]),
+      "sep",
+      { label: matchMedia("(pointer: coarse)").matches ? "Gestures & shortcuts" : "Keyboard shortcuts", icon: "keyboard" as IconName, kbd: "?", run: () => this.openShortcuts() },
     ]);
   }
 
@@ -1553,6 +1553,7 @@ export class Workspace {
       h("span", { class: "grow" }),
       h("button", { type: "button", class: "icon", "aria-label": "Swap colours", title: "Swap (X)", html: icon("swap"), onclick: () => ed.swapColors() }),
       pin,
+      h("button", { type: "button", class: "sheet-done", onclick: () => this.closePopover() }, "Done"),
     );
 
     // Palette: rebuilt only when the palette itself changes.
@@ -1693,6 +1694,13 @@ export class Workspace {
         const el = this.els.layerList.querySelector(".layer.selected .name") as HTMLElement | null;
         if (el) this.renameLayer(el, ed.activeLayerId);
       } },
+      { label: "Duplicate", icon: "duplicate", run: () => this.duplicateLayer() },
+      { label: doc.layer(ed.activeLayerId)?.alphaLocked ? "Unlock transparency" : "Lock transparency", run: () => {
+        const l = doc.layer(ed.activeLayerId)!;
+        doc.updateLayer(l.id, { alphaLocked: !l.alphaLocked }, l.alphaLocked ? "Unlock transparency" : "Lock transparency");
+        this.announce(doc.layer(l.id)?.alphaLocked ? "Transparency locked" : "Transparency unlocked");
+      } },
+      "sep",
       { label: "Move up", disabled: idx >= doc.layers.length - 1, run: () => doc.moveLayer(ed.activeLayerId, idx + 1) },
       { label: "Move down", disabled: idx <= 0, run: () => doc.moveLayer(ed.activeLayerId, idx - 1) },
       { label: "Merge down", icon: "merge", disabled: idx <= 0, run: () => doc.mergeDown(ed.activeLayerId) },
@@ -1976,6 +1984,7 @@ export class Workspace {
 
   openShortcuts(): void {
     const rows: Array<[string, Array<[string, string]>]> = [
+      ["Touch", [["Zoom", "Pinch"], ["Pan", "Two-finger drag"], ["Cancel a stroke", "Second finger"], ["Pen", "Draws; the palm is ignored"]]],
       ["Tools", [["Pencil", "B"], ["Eraser", "E"], ["Fill", "G"], ["Eyedropper", "I"], ["Rectangle / ellipse", `U / ${shift}U`], ["Line", "L"], ["Select", "M"], ["Same-colour select", "W"], ["Move", "V"], ["Pan (hold)", "Space"], ["Pick colour (hold)", alt.replace("+", "")]]],
       ["Drawing", [["Mirror left and right", `${shift}S`], ["Move crosshair (canvas focused)", "Arrows (Shift ×8)"], ["Apply tool / place endpoint", "Enter"], ["Brush size", "[ ]"], ["Swap colours", "X"], ["Second colour", "Right-click"], ["Constrain shape", `${shift.replace("+", "")} drag`], ["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`]]],
       ["Selection", [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Invert", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Clear", "Delete"]]],
@@ -2230,6 +2239,17 @@ export class Workspace {
   }
 
   setTool(tool: string): void {
+    // Friendly aliases for shape and selection variants.
+    if (tool === "line" || tool === "rect" || tool === "ellipse") {
+      this.editor.setTool("shape");
+      this.editor.updateSettings({ shapeKind: tool });
+      return;
+    }
+    if (tool === "wand") {
+      this.editor.setTool("select");
+      this.editor.updateSettings({ selectMode: "wand" });
+      return;
+    }
     if (!TOOLS.some((t) => t.id === tool) && tool !== "hand") throw new RangeError(`Unknown tool "${tool}".`);
     this.editor.setTool(tool as ToolId);
   }

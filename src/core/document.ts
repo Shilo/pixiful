@@ -8,6 +8,8 @@ export interface Layer {
   name: string;
   visible: boolean;
   locked: boolean;
+  /** Transparency lock: painting changes only pixels that are already non-transparent. */
+  alphaLocked?: boolean;
   /** 0..1 */
   opacity: number;
 }
