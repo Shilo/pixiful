@@ -103,7 +103,7 @@ test.describe("screens", () => {
     await page.screenshot({ path: `${OUT}/03-layers-frames-selection.png` });
     await page.keyboard.press("Escape");
     await page.keyboard.press("u");
-    await ed.locator(".pair .fg").click();
+    await ed.locator(".well").click();
     await page.waitForTimeout(250); // let thumbnails and the stepped popover hinge settle
     await page.screenshot({ path: `${OUT}/04-shape-options-color-picker.png` });
     await page.keyboard.press("Escape");

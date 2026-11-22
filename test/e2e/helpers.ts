@@ -23,19 +23,13 @@ export async function openApp(page: Page, opts: { keepStorage?: boolean } = {}) 
 
 /** Client coordinates of the centre of document pixel (x, y). */
 export async function docToClient(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+  // The viewport publishes its geometry (device px) on the canvas: panX,panY,zoom,dpr.
+  await page.waitForFunction(() => !!document.querySelector("pixel-editor")?.shadowRoot?.querySelector(".stage canvas")?.getAttribute("data-view"));
   return page.evaluate(([px, py]) => {
-    const el = document.querySelector("pixel-editor")!;
-    const root = el.shadowRoot!;
-    const canvas = root.querySelector(".stage canvas") as HTMLCanvasElement;
-    const zoomText = root.querySelector(".zoom-btn")!.textContent!;
-    const z = parseInt(zoomText, 10) / 100;
+    const canvas = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    const [panX, panY, zoom, dpr] = canvas.dataset.view!.split(",").map(Number) as [number, number, number, number];
     const r = canvas.getBoundingClientRect();
-    const info = (el as unknown as { info: { width: number; height: number } }).info;
-    const rx = 26; // treadling strip width
-    const ry = 18; // threading strip height
-    const panX = Math.round(rx + (r.width - rx - info.width * z) / 2);
-    const panY = Math.round(ry + (r.height - ry - info.height * z) / 2);
-    return { x: r.left + panX + (px + 0.5) * z, y: r.top + panY + (py + 0.5) * z };
+    return { x: r.left + (panX + (px + 0.5) * zoom) / dpr, y: r.top + (panY + (py + 0.5) * zoom) / dpr };
   }, [x, y] as const);
 }
 
@@ -51,6 +45,14 @@ export async function pixelAt(page: Page, x: number, y: number): Promise<[number
     ctx.drawImage(bmp, 0, 0);
     return [...ctx.getImageData(px, py, 1, 1).data] as [number, number, number, number];
   }, [x, y] as const);
+}
+
+/** Picks a palette colour through the colour popover (as a user would). */
+export async function pickColor(page: Page, hex: string) {
+  const ed = page.locator("pixel-editor");
+  await ed.locator(".well").click();
+  await ed.locator(`.swatches [aria-label="${hex}"]`).click();
+  await page.keyboard.press("Escape");
 }
 
 export async function drawLine(page: Page, from: [number, number], to: [number, number], button: "left" | "right" = "left") {

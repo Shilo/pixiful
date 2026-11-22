@@ -15,7 +15,7 @@ export function createColorPicker(initial: Color, onChange: (c: Color) => void, 
   const hue = h("div", { class: "hue", role: "slider", "aria-label": "Hue", "aria-valuemin": 0, "aria-valuemax": 360, tabindex: 0 }, hueKnob);
   const alphaBar = h("div", { class: "alpha", role: "slider", "aria-label": "Opacity", "aria-valuemin": 0, "aria-valuemax": 255, tabindex: 0 }, alphaKnob);
   const hex = h("input", { type: "text", "aria-label": "Hex colour", spellcheck: "false", maxlength: 9 });
-  const swatch = h("div", { class: "swatch", style: "width:26px;height:26px;flex:none" });
+  const swatch = h("div", { class: "preview-chip checks" });
 
   const current = () => fromHsv(hsv, a);
   const sync = (fromHex = false) => {

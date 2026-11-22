@@ -48,15 +48,15 @@ test.describe("accessibility", () => {
       });
       names.add(name);
     }
-    for (const n of ["Pencil", "Eraser", "Fill", "Eyedropper", "Shapes", "Select", "Move", "Primary colour", "Swap colours", "Export"]) {
+    for (const n of ["Document", "Pencil", "Eraser", "Fill", "Eyedropper", "Shapes", "Select", "Move", "Colours", "Layers", "Animate", "Export", "Zoom in", "Fit to window"]) {
       expect([...names].some((x) => x.startsWith(n)), `${n} reachable by Tab; saw: ${[...names].join(" | ")}`).toBe(true);
     }
   });
 
-  test("reduced motion disables stepped animation", async ({ page }) => {
+  test("reduced motion disables animation", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openApp(page);
-    const step = await page.evaluate(() => getComputedStyle(document.querySelector("pixel-editor")!).getPropertyValue("--pe-step").trim());
+    const step = await page.evaluate(() => getComputedStyle(document.querySelector("pixel-editor")!).getPropertyValue("--pe-dur").trim());
     expect(step).toBe("0ms");
   });
 });

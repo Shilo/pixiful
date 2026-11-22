@@ -51,8 +51,12 @@ export class Workspace {
     options: HTMLDivElement;
     zoom: HTMLButtonElement;
     layersBtn: HTMLButtonElement;
+    animateBtn: HTMLButtonElement;
     saveBtn: HTMLButtonElement | null;
     rail: HTMLElement;
+    well: HTMLButtonElement;
+    wellA: HTMLSpanElement;
+    wellB: HTMLSpanElement;
     stage: HTMLElement;
     canvas: HTMLCanvasElement;
     notice: HTMLDivElement;
@@ -65,12 +69,8 @@ export class Workspace {
     playBtn: HTMLButtonElement;
     onionBtn: HTMLButtonElement;
     preview: HTMLCanvasElement;
-    fg: HTMLButtonElement;
-    bg: HTMLButtonElement;
-    palette: HTMLDivElement;
     coords: HTMLSpanElement;
-    size: HTMLSpanElement;
-    animateBtn: HTMLButtonElement;
+    exitFocus: HTMLButtonElement;
     live: HTMLDivElement;
   };
   private drawerOpen = false;
@@ -101,6 +101,16 @@ export class Workspace {
     this.build();
     this.viewport = new Viewport(this.editor, this.els.canvas, this.els.stage);
     this.viewport.onViewChange = () => this.renderStatus();
+    // Keep the artwork clear of the floating chrome when fitting.
+    this.viewport.getInsets = () => {
+      if (this.app.classList.contains("focus-mode") || this.app.dataset.chrome === "none") return { top: 8, right: 8, bottom: 8, left: 8 };
+      const compact = this.app.clientWidth <= 640;
+      const ctl = this.els.undo.offsetHeight || 32;
+      const top = 12 * 2 + ctl + 12;
+      if (compact) return { top, right: 12, bottom: 12 * 3 + (this.els.rail.offsetHeight || 52) + ctl + 12, left: 12 };
+      return { top, right: 12, bottom: 12 * 2 + ctl + 8, left: 12 * 2 + (this.els.rail.offsetWidth || 52) };
+    };
+    this.viewport.fit();
     this.bind();
     this.render();
   }
@@ -111,36 +121,42 @@ export class Workspace {
     const style = h("style", {}, STYLES);
     const e = this.els;
     const tip = (name: string, key?: string) => (key ? `${name} (${key})` : name);
+    const iconBtn = (name: IconName, label: string, title: string, onclick?: () => void, extra: Record<string, string> = {}) =>
+      h("button", { type: "button", class: "icon", "aria-label": label, title, html: icon(name), onclick, ...extra });
 
+    // Leading group: the document and its history.
     e.docName = h("span", { class: "name" }, this.title);
     e.dirtyDot = h("span", { class: "dot", hidden: true, title: "Unsaved changes" });
-    e.docBtn = h("button", { type: "button", class: "doc-btn", "aria-haspopup": "menu", title: "Document menu" }, h("span", { class: "narrow-only", html: icon("folder") }), e.docName, e.dirtyDot, h("span", { html: icon("chevronDown") }));
-    e.undo = h("button", { type: "button", class: "icon-btn", "aria-label": "Undo", title: tip("Undo", `${mod}Z`), html: icon("undo") });
-    e.redo = h("button", { type: "button", class: "icon-btn", "aria-label": "Redo", title: tip("Redo", `${mod}Y`), html: icon("redo") });
-    e.options = h("div", { class: "options", role: "toolbar", "aria-label": "Tool options" });
-    e.zoom = h("button", { type: "button", class: "zoom-btn", "aria-haspopup": "menu", title: "View" });
-    e.layersBtn = h("button", { type: "button", class: "icon-btn", "aria-label": "Layers", title: tip("Layers", "F7"), "aria-pressed": "false", html: icon("layers") });
-    const exportBtn = h("button", { type: "button", class: "btn", title: tip("Export", `${mod}${shift}E`), onclick: () => this.openExportDialog() }, h("span", { html: icon("download") }), h("span", { class: "hide-narrow" }, "Export"));
-    e.saveBtn = this.opts.onSave
+    e.docBtn = h("button", { type: "button", class: "doc-btn", "aria-haspopup": "menu", title: "Document" }, e.docName, e.dirtyDot, h("span", { html: icon("chevronDown") }));
+    e.undo = iconBtn("undo", "Undo", tip("Undo", `${mod}Z`), () => this.editor.undo());
+    e.redo = iconBtn("redo", "Redo", tip("Redo", `${mod}${shift}Z`), () => this.editor.redo());
+    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, h("span", { class: "sep" }), e.undo, e.redo);
+
+    // Centre group: the active tool, named, with its options.
+    e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": "Tool options" });
+
+    // Trailing group: panels and the one primary action.
+    e.layersBtn = h("button", { type: "button", class: "labelled", "aria-pressed": "false", title: tip("Layers", "L key: line tool; use the button"), html: icon("layers") }, h("span", { class: "label-text" }, "Layers"));
+    e.layersBtn.setAttribute("aria-label", "Layers");
+    e.layersBtn.title = "Layers";
+    e.animateBtn = h("button", { type: "button", class: "labelled", "aria-pressed": "false", "aria-label": "Animate", title: "Frames and playback", html: icon("frames") }, h("span", { class: "label-text" }, "Animate"));
+    const hostSaves = !!this.opts.onSave;
+    const exportBtn = h(
+      "button",
+      { type: "button", class: hostSaves ? "labelled" : "primary", title: tip("Export", `${mod}${shift}E`), "aria-label": "Export", onclick: () => this.openExportDialog() },
+      hostSaves ? h("span", { html: icon("share") }) : null,
+      h("span", { class: hostSaves ? "label-text" : "" }, "Export…"),
+    );
+    e.saveBtn = hostSaves
       ? h("button", { type: "button", class: "primary", title: tip(this.opts.saveLabel ?? "Save", `${mod}S`), onclick: () => void this.save() }, this.opts.saveLabel ?? "Save")
       : null;
-    const closeBtn = this.opts.onClose
-      ? h("button", { type: "button", class: "icon-btn", "aria-label": "Close editor", title: "Close", html: icon("close"), onclick: () => this.opts.onClose?.() })
-      : null;
-    const top = h(
-      "header",
-      { class: "top" },
-      e.docBtn,
-      h("span", { class: "sep" }),
-      e.undo,
-      e.redo,
-      e.options,
-      h("div", { class: "end" }, e.zoom, e.layersBtn, h("span", { class: "sep" }), exportBtn, e.saveBtn, closeBtn),
-    );
+    const closeBtn = this.opts.onClose ? iconBtn("close", "Close editor", "Close", () => this.opts.onClose?.()) : null;
+    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.layersBtn, e.animateBtn, h("span", { class: "sep" }), exportBtn, e.saveBtn, closeBtn);
 
-    e.rail = h("nav", { class: "rail", role: "toolbar", "aria-label": "Tools", "aria-orientation": "vertical" });
+    // Tool rail with the colour well.
+    e.rail = h("nav", { class: "float rail", role: "toolbar", "aria-label": "Tools", "aria-orientation": "vertical" });
     for (const t of TOOLS) {
-      if (t.id === "shape" || t.id === "select") e.rail.append(h("span", { class: "sep", role: "separator" }));
+      if (t.id === "shape") e.rail.append(h("span", { class: "rule", role: "separator" }));
       e.rail.append(
         h("button", {
           type: "button",
@@ -153,90 +169,83 @@ export class Workspace {
         }),
       );
     }
+    e.wellB = h("span", { class: "b checks" });
+    e.wellA = h("span", { class: "a checks" });
+    e.well = h("button", { type: "button", class: "well", "aria-label": "Colours", "aria-haspopup": "dialog", title: tip("Colours", "X swaps") }, e.wellB, e.wellA);
+    e.well.addEventListener("click", () => this.openColors("primary"));
+    e.rail.append(h("span", { class: "rule", role: "separator" }), e.well);
 
+    // Stage
     e.canvas = h("canvas", { tabindex: 0, "aria-label": "Canvas. Draw with the pointer; arrow keys move a selection.", role: "img" });
     e.notice = h("div", { class: "notice", role: "status", hidden: true });
-    e.stage = h("main", { class: "stage" }, e.canvas, h("div", { class: "drop" }, "Drop an image or project to open it"), e.notice);
+    e.stage = h("main", { class: "stage" }, e.canvas, h("div", { class: "drop" }, "Drop an image or project to open it"));
 
-    // layers drawer
+    // Zoom
+    e.zoom = h("button", { type: "button", class: "zoom-btn", "aria-haspopup": "menu", title: "View" });
+    e.coords = h("span", { class: "coords", "aria-label": "Pointer position" });
+    const zoombar = h(
+      "div",
+      { class: "float zoombar", role: "toolbar", "aria-label": "View" },
+      e.coords,
+      iconBtn("minus", "Zoom out", tip("Zoom out", "−"), () => this.viewport.zoomStep(-1)),
+      e.zoom,
+      iconBtn("plus", "Zoom in", tip("Zoom in", "+"), () => this.viewport.zoomStep(1)),
+      iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit()),
+    );
+
+    // Layers panel
     e.layerList = h("ul", { class: "layer-list", "aria-label": "Layers" });
     e.layerProps = h("div", { class: "layer-props" });
     e.drawer = h(
       "aside",
-      { class: "drawer", "aria-label": "Layers", hidden: true },
+      { class: "float panel", "aria-label": "Layers", hidden: true },
       h(
         "header",
         {},
-        h("span", { class: "label" }, "Layers"),
-        h("button", { type: "button", class: "icon-btn", "aria-label": "New layer", title: tip("New layer", `${shift}N`), html: icon("plus"), onclick: () => this.editor.addLayer() }),
-        h("button", { type: "button", class: "icon-btn", "aria-label": "Duplicate layer", title: "Duplicate layer", html: icon("duplicate"), onclick: () => this.duplicateLayer() }),
-        h("button", { type: "button", class: "icon-btn", "aria-label": "Hide layers", title: "Hide layers", html: icon("close"), onclick: () => this.toggleDrawer(false) }),
+        h("h2", {}, "Layers"),
+        iconBtn("plus", "New layer", tip("New layer", `${shift}N`), () => this.editor.addLayer()),
+        iconBtn("duplicate", "Duplicate layer", "Duplicate layer", () => this.duplicateLayer()),
+        iconBtn("more", "Layer actions", "More", undefined, { "aria-haspopup": "menu" }),
       ),
       e.layerList,
       e.layerProps,
-      h(
-        "footer",
-        {},
-        h("button", { type: "button", class: "btn", title: "Merge with the layer below", onclick: () => this.editor.doc.mergeDown(this.editor.activeLayerId) }, h("span", { html: icon("merge") }), "Merge down"),
-        h("span", { class: "grow" }),
-        h("button", { type: "button", class: "icon-btn danger", "aria-label": "Delete layer", title: "Delete layer", html: icon("trash"), onclick: () => this.editor.doc.removeLayer(this.editor.activeLayerId) }),
-      ),
     );
+    e.drawer.querySelector('[aria-label="Layer actions"]')!.addEventListener("click", (ev) => this.openLayerMenu(ev.currentTarget as HTMLElement));
 
-    // frames strip
-    e.playBtn = h("button", { type: "button", class: "icon-btn", "aria-label": "Play", title: tip("Play", "Enter"), html: icon("play"), onclick: () => this.togglePlay() });
-    e.onionBtn = h("button", { type: "button", class: "icon-btn", "aria-label": "Onion skin", title: tip("Onion skin", "F3"), "aria-pressed": "false", html: icon("onion"), onclick: () => this.editor.setOnionSkin(!this.editor.onionSkin) });
+    // Timeline
+    e.playBtn = iconBtn("play", "Play", tip("Play", "Enter"), () => this.togglePlay());
+    e.onionBtn = iconBtn("onion", "Onion skin", tip("Onion skin", "O"), () => this.editor.setOnionSkin(!this.editor.onionSkin), { "aria-pressed": "false" });
     e.frameList = h("div", { class: "frame-list", role: "listbox", "aria-label": "Frames", "aria-orientation": "horizontal" });
-    e.frameDuration = h("input", { type: "number", min: 10, max: 10000, step: 10, "aria-label": "Frame duration in milliseconds", title: "Frame duration (ms)" });
+    e.frameDuration = h("input", { type: "number", min: 10, max: 10000, step: 10, "aria-label": "Frame duration in milliseconds" });
     e.frameDuration.addEventListener("change", () => this.editor.doc.setFrameDuration(this.editor.activeFrameId, Number(e.frameDuration.value)));
-    e.preview = h("canvas", { class: "preview", width: 56, height: 56, "aria-label": "Animation preview", role: "img" });
+    e.preview = h("canvas", { class: "preview", width: 104, height: 104, "aria-label": "Animation preview", role: "img" });
     e.frames = h(
       "section",
-      { class: "frames", "aria-label": "Frames", hidden: true },
+      { class: "float timeline", "aria-label": "Animation", hidden: true },
       e.preview,
-      h(
-        "div",
-        { class: "controls" },
-        h("button", { type: "button", class: "icon-btn", "aria-label": "Previous frame", title: tip("Previous frame", ","), html: icon("prev"), onclick: () => this.editor.stepFrame(-1) }),
-        e.playBtn,
-        h("button", { type: "button", class: "icon-btn", "aria-label": "Next frame", title: tip("Next frame", "."), html: icon("next"), onclick: () => this.editor.stepFrame(1) }),
-        e.onionBtn,
-      ),
+      iconBtn("prev", "Previous frame", tip("Previous frame", ","), () => this.editor.stepFrame(-1)),
+      e.playBtn,
+      iconBtn("next", "Next frame", tip("Next frame", "."), () => this.editor.stepFrame(1)),
+      e.onionBtn,
+      h("span", { class: "sep" }),
       e.frameList,
-      h(
-        "div",
-        { class: "controls" },
-        h("button", { type: "button", class: "icon-btn", "aria-label": "Duplicate frame", title: tip("New frame (copy of current)", `${alt}N`), html: icon("plus"), onclick: () => this.editor.addFrame(true) }),
-        h("button", { type: "button", class: "icon-btn danger", "aria-label": "Delete frame", title: "Delete frame", html: icon("trash"), onclick: () => this.editor.doc.removeFrame(this.editor.activeFrameId) }),
-        h("label", { class: "label", style: "margin:0 4px 0 6px" }, "ms"),
-        e.frameDuration,
-        h("button", { type: "button", class: "icon-btn", "aria-label": "Hide frames", title: "Hide frames", html: icon("close"), onclick: () => this.toggleFrames(false) }),
-      ),
+      iconBtn("plus", "New frame", tip("New frame (copy of current)", `${alt}N`), () => this.editor.addFrame(true)),
+      iconBtn("trash", "Delete frame", "Delete frame", () => this.editor.doc.removeFrame(this.editor.activeFrameId)),
+      h("span", { class: "sep" }),
+      h("label", { class: "ms" }, e.frameDuration, "ms"),
     );
 
-    // colour key
-    e.fg = h("button", { type: "button", class: "fg swatch", "aria-label": "Primary colour", title: "Primary colour (left click)" });
-    e.bg = h("button", { type: "button", class: "bg swatch", "aria-label": "Secondary colour", title: "Secondary colour (right click)" });
-    e.palette = h("div", { class: "palette", role: "listbox", "aria-label": "Palette", "aria-orientation": "horizontal" });
-    e.coords = h("span", { class: "cell", "aria-label": "Pointer position" }, "–");
-    e.size = h("span", { class: "cell" });
-    e.animateBtn = h("button", { type: "button", class: "btn", title: "Frames and animation", onclick: () => this.toggleFrames() }, h("span", { html: icon("frames") }), h("span", { class: "hide-narrow" }, "Animate"));
-    const key = h(
-      "footer",
-      { class: "key" },
-      h("div", { class: "pair" }, e.bg, e.fg),
-      h("button", { type: "button", class: "icon-btn", "aria-label": "Swap colours", title: tip("Swap colours", "X"), html: icon("swap"), onclick: () => this.editor.swapColors() }),
-      h("span", { class: "sep" }),
-      e.palette,
-      h("button", { type: "button", class: "icon-btn", "aria-label": "Palette options", title: "Palette", "aria-haspopup": "menu", html: icon("more"), onclick: (ev: Event) => this.openPaletteMenu(ev.currentTarget as HTMLElement) }),
-      h("span", { class: "sep" }),
-      h("div", { class: "status" }, h("span", { class: "hide-narrow" }, e.coords), h("span", { class: "hide-narrow" }, e.size)),
-      e.animateBtn,
-    );
-
+    e.exitFocus = h("button", { type: "button", class: "float exit-focus", hidden: true, onclick: () => this.setFocusMode(false) }, "Exit focus mode");
     e.live = h("div", { class: "sr-only", "aria-live": "polite" });
-    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, top, e.rail, e.stage, e.drawer, e.frames, key, e.live);
+    // Toolbars come first in reading/tab order; the stage sits underneath them visually.
+    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.options, trail, e.rail, e.stage, e.drawer, e.frames, zoombar, e.notice, e.exitFocus, e.live);
     this.root.append(style, this.app);
+  }
+
+  setFocusMode(on: boolean): void {
+    this.app.classList.toggle("focus-mode", on);
+    this.els.exitFocus.hidden = !on;
+    if (!on) this.focus();
   }
 
   // ================================================================== binding
@@ -266,16 +275,11 @@ export class Workspace {
       this.app.dispatchEvent(new CustomEvent("pe-dirty", { detail: d, bubbles: true, composed: true }));
     }));
 
-    roving(e.palette, ".chip");
     roving(e.frameList, ".frame");
-    e.undo.addEventListener("click", () => ed.undo());
-    e.redo.addEventListener("click", () => ed.redo());
     e.docBtn.addEventListener("click", () => this.openDocMenu());
     e.zoom.addEventListener("click", () => this.openViewMenu());
     e.layersBtn.addEventListener("click", () => this.toggleDrawer());
-    e.fg.addEventListener("click", () => this.openPicker(e.fg, "primary"));
-    e.bg.addEventListener("click", () => this.openPicker(e.bg, "secondary"));
-    e.bg.addEventListener("contextmenu", (ev) => ev.preventDefault());
+    e.animateBtn.addEventListener("click", () => this.toggleFrames());
 
     const host = this.root.host as HTMLElement;
     // Re-rendering a panel can remove the focused button, which would drop
@@ -355,10 +359,8 @@ export class Workspace {
       if (k === "s") return handled(() => void this.save());
       if (k === "e" && ev.shiftKey) return handled(() => this.openExportDialog());
       if (k === "o") return handled(() => void this.openFromPicker());
-      if (k === "n" && !ev.shiftKey && !ev.altKey) return handled(() => this.openNewDialog());
       if (k === "a") return handled(() => ed.selectAll());
       if (k === "d") return handled(() => ed.deselect());
-      if (k === "i" && ev.shiftKey) return handled(() => ed.invertSelection());
       if (k === "c") return handled(() => void this.copy());
       if (k === "x") return handled(() => void this.cut());
       if (k === "0") return handled(() => this.viewport.fit());
@@ -412,7 +414,7 @@ export class Workspace {
       if (ed.stroking) return handled(() => ed.cancelStroke());
       if (ed.floating) return handled(() => ed.cancelFloating());
       if (ed.selection) return handled(() => ed.deselect());
-      if (this.app.classList.contains("focus-mode")) return handled(() => this.app.classList.remove("focus-mode"));
+      if (this.app.classList.contains("focus-mode")) return handled(() => this.setFocusMode(false));
       return;
     }
     if (ev.key === "Delete" || ev.key === "Backspace") return handled(() => ed.deleteSelection());
@@ -422,9 +424,8 @@ export class Workspace {
       return handled(() => ed.nudge(d[0]!, d[1]!));
     }
     // Focus mode hides all chrome. (Not on Tab: that would trap keyboard users.)
-    if (k === "f" && !ev.shiftKey && !ev.altKey) return handled(() => this.app.classList.toggle("focus-mode"));
-    if (ev.key === "F3") return handled(() => ed.setOnionSkin(!ed.onionSkin));
-    if (ev.key === "F7") return handled(() => this.toggleDrawer());
+    if (k === "f" && !ev.shiftKey && !ev.altKey) return handled(() => this.setFocusMode(!this.app.classList.contains("focus-mode")));
+    if (k === "o" && !ev.shiftKey && !ev.altKey) return handled(() => ed.setOnionSkin(!ed.onionSkin));
     if (ev.key === "?" || (ev.shiftKey && k === "/")) return handled(() => this.openShortcuts());
   }
 
@@ -457,10 +458,10 @@ export class Workspace {
     e.undo.disabled = !doc.history.canUndo && !ed.floating;
     e.redo.disabled = !doc.history.canRedo;
     e.undo.title = doc.history.undoLabel ? `Undo ${doc.history.undoLabel} (${mod}Z)` : `Undo (${mod}Z)`;
-    e.redo.title = doc.history.redoLabel ? `Redo ${doc.history.redoLabel} (${mod}Y)` : `Redo (${mod}Y)`;
-    e.dirtyDot.hidden = !doc.history.dirty;
+    e.redo.title = doc.history.redoLabel ? `Redo ${doc.history.redoLabel} (${mod}${shift}Z)` : `Redo (${mod}${shift}Z)`;
+    e.dirtyDot.hidden = !ed.dirty;
     e.docName.textContent = this.title;
-    e.docBtn.setAttribute("aria-label", `Document menu: ${this.title}${doc.history.dirty ? " (unsaved changes)" : ""}`);
+    e.docBtn.setAttribute("aria-label", `Document: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
     for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
       b.setAttribute("aria-pressed", String(b.dataset.tool === ed.tool));
     }
@@ -471,11 +472,11 @@ export class Workspace {
     this.renderLayers();
     this.renderFrames();
     this.renderStatus();
-    // Layers drawer appears by itself the first time a second layer exists.
+    // The layers panel opens by itself the first time a second layer exists.
     if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.toggleDrawer(true, false);
     if (doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.toggleFrames(true);
     e.layersBtn.setAttribute("aria-pressed", String(this.drawerOpen));
-    e.layersBtn.title = `Layers (${doc.layers.length}) (F7)`;
+    e.layersBtn.title = `Layers (${doc.layers.length})`;
     e.animateBtn.setAttribute("aria-pressed", String(this.framesOpen));
     e.onionBtn.setAttribute("aria-pressed", String(ed.onionSkin));
   }
@@ -483,8 +484,6 @@ export class Workspace {
   private framesDismissed = false;
 
   private renderStatus(): void {
-    const doc = this.editor.doc;
-    this.els.size.textContent = `${doc.width}×${doc.height}`;
     this.els.zoom.textContent = `${Math.round(this.viewport.cssZoom * 100)}%`;
     this.renderCoords();
   }
@@ -493,40 +492,42 @@ export class Workspace {
     const h = this.editor.hover;
     const doc = this.editor.doc;
     const inside = h && h.x >= 0 && h.y >= 0 && h.x < doc.width && h.y < doc.height;
-    this.els.coords.textContent = inside ? `${h.x}, ${h.y}` : "–";
+    this.els.coords.textContent = inside ? `${h.x}, ${h.y}` : `${doc.width} × ${doc.height}`;
   }
 
-  private seg<T extends string>(label: string, value: T, items: Array<{ value: T; icon: IconName; title: string }>, set: (v: T) => void): HTMLElement {
+  private seg<T extends string>(label: string, value: T, items: Array<{ value: T; icon?: IconName; text?: string; title: string }>, set: (v: T) => void): HTMLElement {
     return h(
       "div",
-      { class: "group", role: "radiogroup", "aria-label": label },
-      h("span", { class: "label" }, label),
+      { class: "seg", role: "radiogroup", "aria-label": label },
       ...items.map((it) =>
         h("button", {
           type: "button",
-          class: "icon-btn",
           role: "radio",
           "aria-checked": String(it.value === value),
           "aria-label": it.title,
           title: it.title,
-          html: icon(it.icon),
+          html: it.icon ? icon(it.icon) : undefined,
           onclick: () => set(it.value),
-        }),
+        }, it.text ?? ""),
       ),
     );
   }
 
-  private sizeControl(value: number, set: (n: number) => void): HTMLElement {
-    const input = h("input", { type: "number", min: 1, max: 64, value, "aria-label": "Brush size", style: "width:52px" });
-    input.addEventListener("change", () => set(Number(input.value)));
-    return h(
-      "div",
-      { class: "group" },
-      h("span", { class: "label" }, "Size"),
-      h("button", { type: "button", class: "icon-btn", "aria-label": "Smaller brush", title: "Smaller ([)", html: icon("minus"), onclick: () => set(value - 1) }),
-      input,
-      h("button", { type: "button", class: "icon-btn", "aria-label": "Larger brush", title: "Larger (])", html: icon("plus"), onclick: () => set(value + 1) }),
-    );
+  /** Exact stepper for integer brush sizes: − 4 px + */
+  private sizeControl(value: number, set: (n: number) => void): HTMLElement[] {
+    const out = h("span", { class: "value", "aria-live": "polite" }, `${value} px`);
+    return [
+      h("button", { type: "button", class: "icon", "aria-label": "Smaller brush", title: "Smaller ([)", html: icon("minus"), disabled: value <= 1, onclick: () => set(value - 1) }),
+      out,
+      h("button", { type: "button", class: "icon", "aria-label": "Larger brush", title: "Larger (])", html: icon("plus"), disabled: value >= 64, onclick: () => set(value + 1) }),
+    ];
+  }
+
+  private toggle(label: string, on: boolean, set: (v: boolean) => void): HTMLElement[] {
+    return [
+      h("span", { class: "muted" }, label),
+      h("button", { type: "button", class: "switch", role: "switch", "aria-checked": String(on), "aria-label": label, onclick: () => set(!on) }),
+    ];
   }
 
   private lastOptionsKey = "";
@@ -539,106 +540,81 @@ export class Workspace {
     this.lastOptionsKey = key;
     const o = this.els.options;
     clear(o);
+    const name = (t: string) => h("span", { class: "tool-name" }, t);
+    const sep = () => h("span", { class: "sep" });
     const hint = (text: string) => h("span", { class: "hint" }, text);
-    const shapeItems = [
-      { value: "square" as const, icon: "square" as const, title: "Square brush" },
-      { value: "round" as const, icon: "round" as const, title: "Round brush" },
+    const tips = [
+      { value: "square" as const, icon: "square" as const, title: "Square tip" },
+      { value: "round" as const, icon: "round" as const, title: "Round tip" },
     ];
+    const act = (n: IconName, title: string, fn: () => void, cls = "icon") =>
+      h("button", { type: "button", class: cls, "aria-label": title, title, html: icon(n), onclick: fn });
     switch (ed.tool) {
       case "pencil":
-        o.append(this.sizeControl(s.size, (n) => ed.updateSettings({ size: n })));
-        if (s.size > 2) o.append(this.seg("Tip", s.shape, shapeItems, (v) => ed.updateSettings({ shape: v })));
-        if (s.size === 1) {
-          o.append(
-            h("button", {
-              type: "button",
-              class: "icon-btn",
-              "aria-pressed": String(s.pixelPerfect),
-              "aria-label": "Pixel-perfect strokes",
-              title: "Pixel-perfect: removes doubled corners from 1px strokes",
-              html: icon("pixelPerfect"),
-              onclick: () => ed.updateSettings({ pixelPerfect: !s.pixelPerfect }),
-            }),
-          );
-        }
-        o.append(hint(`Right-click paints the second colour · ${alt.replace("+", "")} picks`));
+        o.append(name("Pencil"), sep(), ...this.sizeControl(s.size, (n) => ed.updateSettings({ size: n })));
+        if (s.size > 2) o.append(this.seg("Tip", s.shape, tips, (v) => ed.updateSettings({ shape: v })));
+        if (s.size === 1) o.append(sep(), ...this.toggle("Pixel-perfect", s.pixelPerfect, (v) => ed.updateSettings({ pixelPerfect: v })));
         break;
       case "eraser":
-        o.append(this.sizeControl(s.eraserSize, (n) => ed.updateSettings({ eraserSize: n })));
-        if (s.eraserSize > 2) o.append(this.seg("Tip", s.shape, shapeItems, (v) => ed.updateSettings({ shape: v })));
+        o.append(name("Eraser"), sep(), ...this.sizeControl(s.eraserSize, (n) => ed.updateSettings({ eraserSize: n })));
+        if (s.eraserSize > 2) o.append(this.seg("Tip", s.shape, tips, (v) => ed.updateSettings({ shape: v })));
         break;
       case "fill":
         o.append(
-          this.seg("Fill", s.fillGlobal ? "global" : "contiguous", [
-            { value: "contiguous", icon: "contiguous", title: "Connected area" },
-            { value: "global", icon: "global", title: "Every pixel of that colour" },
+          name("Fill"),
+          sep(),
+          this.seg("Fill mode", s.fillGlobal ? "global" : "contiguous", [
+            { value: "contiguous", text: "Connected", title: "Fill the connected area" },
+            { value: "global", text: "Same colour", title: "Fill every pixel of that colour" },
           ], (v) => ed.updateSettings({ fillGlobal: v === "global" })),
-          hint("Shift-click fills every matching pixel"),
         );
         break;
       case "picker":
-        o.append(hint(ed.isHolding ? "Release to return to your tool" : "Click: first colour · Right-click: second colour"));
+        o.append(name("Eyedropper"), hint(ed.isHolding ? "Release to go back" : "Right-click picks the second colour"));
         break;
       case "shape":
         o.append(
+          name("Shapes"),
+          sep(),
           this.seg("Shape", s.shapeKind, [
             { value: "line", icon: "line", title: "Line (L)" },
             { value: "rect", icon: "rect", title: "Rectangle (U)" },
             { value: "ellipse", icon: "ellipse", title: `Ellipse (${shift}U)` },
           ], (v) => ed.updateSettings({ shapeKind: v })),
         );
-        if (s.shapeKind !== "line") {
-          o.append(
-            h("button", {
-              type: "button",
-              class: "icon-btn",
-              "aria-pressed": String(s.shapeFilled),
-              "aria-label": "Filled",
-              title: "Filled shape",
-              html: icon(s.shapeKind === "rect" ? "rectFilled" : "ellipseFilled"),
-              onclick: () => ed.updateSettings({ shapeFilled: !s.shapeFilled }),
-            }),
-          );
-        }
-        o.append(hint(s.shapeKind === "line" ? "Shift snaps to 45°" : `Shift: square · ${alt.replace("+", "")}: from centre`));
+        if (s.shapeKind !== "line") o.append(sep(), ...this.toggle("Filled", s.shapeFilled, (v) => ed.updateSettings({ shapeFilled: v })));
         break;
       case "select":
       case "move":
+        o.append(name(ed.tool === "select" ? "Select" : "Move"));
         if (ed.tool === "select") {
           o.append(
-            this.seg("Select", s.selectMode, [
-              { value: "rect", icon: "select", title: "Rectangle (M)" },
-              { value: "wand", icon: "wand", title: "Same colour (W)" },
+            sep(),
+            this.seg("Selection mode", s.selectMode, [
+              { value: "rect", text: "Rectangle", title: "Rectangle (M)" },
+              { value: "wand", text: "Same colour", title: "Same colour (W)" },
             ], (v) => ed.updateSettings({ selectMode: v })),
           );
         }
         if (ed.selection || ed.floating || ed.tool === "move") {
-          const act = (name: IconName, title: string, fn: () => void, cls = "icon-btn") =>
-            h("button", { type: "button", class: cls, "aria-label": title, title, html: icon(name), onclick: fn });
           o.append(
-            h("span", { class: "sep" }),
+            sep(),
             act("flipH", "Flip horizontally", () => ed.transform("flipH")),
             act("flipV", "Flip vertically", () => ed.transform("flipV")),
             act("rotate", "Rotate 90°", () => ed.transform("rotate")),
           );
           if (ed.selection && !ed.floating) {
             o.append(
-              act("crop", "Crop canvas to selection", () => ed.cropToSelection()),
-              act("trash", "Clear selected pixels (Delete)", () => ed.deleteSelection(), "icon-btn danger"),
+              act("crop", "Crop to selection", () => ed.cropToSelection()),
+              act("trash", "Clear selection (Delete)", () => ed.deleteSelection()),
               act("close", `Deselect (${mod}D)`, () => ed.deselect()),
             );
           }
-          if (ed.floating) {
-            o.append(act("check", "Place (Enter)", () => ed.commitFloating()), hint("Drag or use arrow keys · Enter places · Esc cancels"));
-          } else if (ed.tool === "move" && !ed.selection) {
-            o.append(hint("Drag to move the whole layer"));
-          }
-        } else {
-          o.append(hint(s.selectMode === "wand" ? "Click a colour to select it · Shift: everywhere" : `Drag to select · ${mod}A selects all`));
+          if (ed.floating) o.append(sep(), h("button", { type: "button", class: "primary", onclick: () => ed.commitFloating() }, "Done"));
         }
         break;
       case "hand":
-        o.append(hint("Drag to pan · wheel zooms"));
+        o.append(name("Hand"), hint("Drag to pan"));
         break;
     }
   }
@@ -648,53 +624,17 @@ export class Workspace {
   private renderColors(): void {
     const ed = this.editor;
     const e = this.els;
-    e.fg.style.setProperty("--c", toHex(ed.primary));
-    e.bg.style.setProperty("--c", toHex(ed.secondary));
-    e.fg.title = `Primary colour ${toHex(ed.primary)} (left click)`;
-    e.bg.title = `Secondary colour ${toHex(ed.secondary)} (right click)`;
-    const key = ed.doc.palette.join(",") + "|" + ed.primary;
+    e.wellA.style.setProperty("--c", toHex(ed.primary));
+    e.wellB.style.setProperty("--c", toHex(ed.secondary));
+    e.well.setAttribute("aria-label", `Colours: primary ${toHex(ed.primary)}, secondary ${toHex(ed.secondary)}`);
+    const key = ed.doc.palette.join(",") + "|" + ed.primary + "|" + ed.secondary;
     if (key === this.lastPaletteKey) return;
     this.lastPaletteKey = key;
-    clear(e.palette);
-    ed.doc.palette.forEach((c, i) => {
-      const chip = h("button", {
-        type: "button",
-        class: `chip swatch${c === ed.primary ? " is-fg" : ""}`,
-        role: "option",
-        "aria-selected": String(c === ed.primary),
-        tabindex: c === ed.primary || (i === 0 && !ed.doc.palette.includes(ed.primary)) ? 0 : -1,
-        "aria-label": `Palette colour ${i + 1}, ${toHex(c)}`,
-        title: `${toHex(c)} — click: primary · right-click: secondary · ${alt.replace("+", "")}click: remove`,
-        style: `--c:${toHex(c)}`,
-      });
-      chip.addEventListener("click", (ev) => {
-        if (ev.altKey) {
-          ed.doc.setPalette(ed.doc.palette.filter((_, j) => j !== i), "Remove colour");
-          return;
-        }
-        ed.setPrimary(c);
-      });
-      chip.addEventListener("contextmenu", (ev) => {
-        ev.preventDefault();
-        ed.setSecondary(c);
-      });
-      e.palette.append(chip);
-    });
-    this.paletteAdd ??= h("button", {
-        type: "button",
-        class: "icon-btn",
-        "aria-label": "Add primary colour to palette",
-        title: "Add the primary colour to the palette",
-        html: icon("plus"),
-        onclick: () => {
-          if (!ed.doc.palette.includes(ed.primary)) ed.doc.setPalette([...ed.doc.palette, ed.primary], "Add colour");
-        },
-      });
-    // Lives beside the listbox, not inside it: a listbox may only hold options.
-    if (!this.paletteAdd.isConnected) e.palette.after(this.paletteAdd);
+    this.colorsRefresh?.();
   }
 
-  private paletteAdd: HTMLButtonElement | null = null;
+  /** Re-renders the open colour popover, if any. */
+  private colorsRefresh: (() => void) | null = null;
 
   private lastLayersKey = "";
 
@@ -716,9 +656,20 @@ export class Workspace {
             draggable: "true",
             "data-id": layer.id,
           },
+          h(
+            "button",
+            {
+              type: "button",
+              class: "layer-select",
+              "aria-current": layer.id === ed.activeLayerId ? "true" : undefined,
+              title: "Enter renames · Alt+↑/↓ reorders",
+            },
+            thumb,
+            h("span", { class: "text" }, name, h("span", { class: "sub" }, layer.locked ? "Locked" : !layer.visible ? "Hidden" : `${Math.round(layer.opacity * 100)}%`)),
+          ),
           h("button", {
             type: "button",
-            class: "icon-btn",
+            class: "icon",
             "aria-label": layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`,
             title: layer.visible ? "Hide" : "Show",
             html: icon(layer.visible ? "eye" : "eyeOff"),
@@ -727,25 +678,14 @@ export class Workspace {
               doc.updateLayer(layer.id, { visible: !layer.visible }, layer.visible ? "Hide layer" : "Show layer");
             },
           }),
-          h(
-            "button",
-            {
-              type: "button",
-              class: "layer-select",
-              "aria-current": layer.id === ed.activeLayerId ? "true" : undefined,
-              "aria-label": `${layer.name}${layer.id === ed.activeLayerId ? ", active layer" : ""}. Enter to rename, Alt+arrows to reorder`,
-            },
-            thumb,
-            name,
-          ),
           h("button", {
             type: "button",
-            class: "icon-btn",
+            class: "icon",
             "aria-label": layer.locked ? `Unlock ${layer.name}` : `Lock ${layer.name}`,
             title: layer.locked ? "Unlock" : "Lock",
             "aria-pressed": String(layer.locked),
             html: icon(layer.locked ? "lock" : "unlock"),
-            style: layer.locked ? "" : "opacity:.55",
+            style: layer.locked ? "" : "opacity:.45",
             onclick: (ev: Event) => {
               ev.stopPropagation();
               doc.updateLayer(layer.id, { locked: !layer.locked }, layer.locked ? "Unlock layer" : "Lock layer");
@@ -795,12 +735,12 @@ export class Workspace {
     const layer = ed.activeLayer;
     clear(e.layerProps);
     const range = h("input", { type: "range", min: 0, max: 100, value: Math.round(layer.opacity * 100), "aria-label": "Layer opacity" });
-    const out = h("span", { class: "cell" }, `${Math.round(layer.opacity * 100)}%`);
+    const out = h("span", { class: "value" }, `${Math.round(layer.opacity * 100)}%`);
     range.addEventListener("input", () => {
       out.textContent = `${range.value}%`;
     });
     range.addEventListener("change", () => doc.updateLayer(layer.id, { opacity: Number(range.value) / 100 }, "Layer opacity"));
-    e.layerProps.append(h("span", { class: "label" }, "Opacity"), range, out);
+    e.layerProps.append(h("span", { class: "muted" }, "Opacity"), range, out);
   }
 
   private renameLayer(nameEl: HTMLElement, id: string): void {
@@ -1044,7 +984,7 @@ export class Workspace {
     this.popover = null;
   }
 
-  private openPopover(anchor: HTMLElement, content: HTMLElement, placement: "below" | "above" = "below"): void {
+  private openPopover(anchor: HTMLElement, content: HTMLElement, placement: "below" | "above" | "beside" = "below", keepOpen?: () => boolean): void {
     this.closePopover();
     const pop = h("div", { class: "pop" }, content);
     this.app.append(pop);
@@ -1057,17 +997,26 @@ export class Workspace {
     const pr = pop.getBoundingClientRect();
     const vw = box.width;
     const vh = box.height;
-    let left = Math.min(Math.max(8, r.left), vw - pr.width - 8);
-    let top = placement === "below" ? r.bottom + 4 : r.top - pr.height - 4;
-    if (top + pr.height > vh - 8) top = r.top - pr.height - 4;
-    if (top < 8) top = Math.min(vh - pr.height - 8, r.bottom + 4);
+    let left: number;
+    let top: number;
+    if (placement === "beside") {
+      // To the right of a vertical toolbar, centred on the anchor.
+      left = Math.min(r.right + 10, vw - pr.width - 8);
+      top = Math.min(Math.max(8, (r.top + r.bottom) / 2 - pr.height / 2), vh - pr.height - 8);
+    } else {
+      left = Math.min(Math.max(8, r.left), vw - pr.width - 8);
+      top = placement === "below" ? r.bottom + 6 : r.top - pr.height - 6;
+      if (top + pr.height > vh - 8) top = r.top - pr.height - 6;
+      if (top < 8) top = Math.min(vh - pr.height - 8, r.bottom + 6);
+    }
     left = Math.max(8, left);
+    top = Math.max(8, top);
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
     this.popover = pop;
     const onDown = (ev: PointerEvent) => {
       const path = ev.composedPath();
-      if (!path.includes(pop) && !path.includes(anchor)) this.closePopover();
+      if (!path.includes(pop) && !path.includes(anchor) && !keepOpen?.()) this.closePopover();
     };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
@@ -1148,7 +1097,7 @@ export class Workspace {
       { label: v.grid ? "Hide pixel grid" : "Show pixel grid", icon: "grid", kbd: `${mod}'`, run: () => this.toggleGrid() },
       { label: v.showRulers ? "Hide rulers" : "Show rulers", run: () => { v.showRulers = !v.showRulers; v.center(); } },
       { label: this.editor.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion", kbd: "F3", run: () => this.editor.setOnionSkin(!this.editor.onionSkin) },
-      { label: "Focus mode", kbd: "F", run: () => this.app.classList.add("focus-mode") },
+      { label: "Focus mode", kbd: "F", run: () => this.setFocusMode(true) },
     ]);
   }
 
@@ -1172,13 +1121,127 @@ export class Workspace {
     );
   }
 
-  private openPicker(anchor: HTMLElement, which: "primary" | "secondary"): void {
+  private colorsPinned = false;
+
+  /**
+   * The colour popover: primary/secondary targets, the palette, and a picker.
+   * It can be pinned open for palette work.
+   */
+  openColors(initial: "primary" | "secondary"): void {
     const ed = this.editor;
-    const set = (c: Color) => (which === "primary" ? ed.setPrimary(c) : ed.setSecondary(c));
-    const picker = createColorPicker(which === "primary" ? ed.primary : ed.secondary, set, (c) => {
-      if (!ed.doc.palette.includes(c)) ed.doc.setPalette([...ed.doc.palette, c], "Add colour");
-    });
-    this.openPopover(anchor, picker, "above");
+    let which = initial;
+    const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colours" });
+    const build = () => {
+      clear(body);
+      const current = () => (which === "primary" ? ed.primary : ed.secondary);
+      const set = (c: Color) => (which === "primary" ? ed.setPrimary(c) : ed.setSecondary(c));
+      const target = (w: "primary" | "secondary", c: Color, label: string) =>
+        h("button", {
+          type: "button",
+          class: "target checks",
+          role: "radio",
+          "aria-checked": String(which === w),
+          "aria-label": `${label} colour ${toHex(c)}`,
+          title: `${label} — ${w === "primary" ? "click paints" : "right-click paints"}`,
+          style: `--c:${toHex(c)}`,
+          onclick: () => {
+            which = w;
+            build();
+          },
+        });
+      const pin = h("button", {
+        type: "button",
+        class: "icon",
+        "aria-pressed": String(this.colorsPinned),
+        "aria-label": this.colorsPinned ? "Unpin colours" : "Keep colours open",
+        title: this.colorsPinned ? "Unpin" : "Keep open",
+        html: icon("palette"),
+        onclick: () => {
+          this.colorsPinned = !this.colorsPinned;
+          build();
+        },
+      });
+      body.append(
+        h(
+          "div",
+          { class: "targets", role: "radiogroup", "aria-label": "Colour to edit" },
+          target("primary", ed.primary, "Primary"),
+          target("secondary", ed.secondary, "Secondary"),
+          h("span", { class: "which" }, which === "primary" ? "Primary" : "Secondary"),
+          h("span", { class: "grow" }),
+          h("button", { type: "button", class: "icon", "aria-label": "Swap colours", title: "Swap (X)", html: icon("swap"), onclick: () => ed.swapColors() }),
+          pin,
+        ),
+      );
+      const grid = h("div", { class: "swatches", role: "listbox", "aria-label": "Palette" });
+      const cur = current();
+      let tabbable = false;
+      ed.doc.palette.forEach((c, i) => {
+        const selected = c === cur;
+        const b = h("button", {
+          type: "button",
+          class: "swatch checks",
+          role: "option",
+          "aria-selected": String(selected),
+          tabindex: selected || (!tabbable && i === ed.doc.palette.length - 1 && !ed.doc.palette.includes(cur)) ? 0 : -1,
+          "aria-label": `${toHex(c)}`,
+          title: `${toHex(c)} · ${alt.replace("+", "")}-click removes`,
+          style: `--c:${toHex(c)}`,
+        });
+        if (selected) tabbable = true;
+        b.addEventListener("click", (ev) => {
+          if (ev.altKey) ed.doc.setPalette(ed.doc.palette.filter((_, j) => j !== i), "Remove colour");
+          else set(c);
+        });
+        b.addEventListener("contextmenu", (ev) => {
+          ev.preventDefault();
+          ed.setSecondary(c);
+        });
+        grid.append(b);
+      });
+      if (!tabbable && grid.firstElementChild) (grid.firstElementChild as HTMLElement).tabIndex = 0;
+      roving(grid, ".swatch");
+      const add = h("button", {
+        type: "button",
+        class: "swatch add",
+        "aria-label": "Add this colour to the palette",
+        title: "Add to palette",
+        html: icon("plus"),
+        onclick: () => {
+          if (!ed.doc.palette.includes(cur)) ed.doc.setPalette([...ed.doc.palette, cur], "Add colour");
+        },
+      });
+      const paletteMenu = h("button", { type: "button", "aria-label": "Palette actions", "aria-haspopup": "menu", html: icon("more") });
+      paletteMenu.addEventListener("click", () => this.openPaletteMenu(paletteMenu));
+      body.append(
+        h("div", { class: "section-title" }, h("span", {}, "Palette"), paletteMenu),
+        h("div", { style: "display:grid;grid-template-columns:1fr auto;gap:8px;align-items:start" }, grid, add),
+        createColorPicker(cur, set),
+      );
+    };
+    build();
+    this.colorsRefresh = () => {
+      if (body.isConnected) build();
+    };
+    const compact = this.app.clientWidth <= 640;
+    this.openPopover(this.els.well, body, compact ? "above" : "beside", () => this.colorsPinned);
+  }
+
+  private openLayerMenu(anchor: HTMLElement): void {
+    const ed = this.editor;
+    const doc = ed.doc;
+    const idx = doc.layerIndex(ed.activeLayerId);
+    this.menu(anchor, [
+      { label: "Rename", run: () => {
+        const el = this.els.layerList.querySelector(".layer.selected .name") as HTMLElement | null;
+        if (el) this.renameLayer(el, ed.activeLayerId);
+      } },
+      { label: "Move up", disabled: idx >= doc.layers.length - 1, run: () => doc.moveLayer(ed.activeLayerId, idx + 1) },
+      { label: "Move down", disabled: idx <= 0, run: () => doc.moveLayer(ed.activeLayerId, idx - 1) },
+      { label: "Merge down", icon: "merge", disabled: idx <= 0, run: () => doc.mergeDown(ed.activeLayerId) },
+      "sep",
+      { label: "Delete layer", icon: "trash", disabled: doc.layers.length <= 1, run: () => doc.removeLayer(ed.activeLayerId) },
+    ]);
   }
 
   // ================================================================== dialogs
@@ -1326,6 +1389,10 @@ export class Workspace {
     const name = h("input", { type: "text", value: sanitizeFilename(this.title), "aria-label": "File name", style: "flex:1" });
     const info = h("span", { class: "cell", style: "min-width:12ch;text-align:left" });
     const upd = () => {
+      // Never offer a scale the browser could not allocate.
+      const max = Math.max(1, Math.min(16, maxExportScale(doc, fmt.value as "png" | "gif" | "spritesheet")));
+      scale.max = String(max);
+      if (Number(scale.value) > max) scale.value = String(max);
       const s = Number(scale.value);
       const cols = fmt.value === "spritesheet" ? doc.frames.length : 1;
       info.textContent = `${s}× · ${doc.width * s * cols}×${doc.height * s}px`;

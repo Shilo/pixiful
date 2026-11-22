@@ -26,6 +26,11 @@ export class Viewport {
   grid = true;
   showRulers: boolean;
   onViewChange: (() => void) | null = null;
+  /**
+   * Space (CSS px) taken by floating chrome on each side. Fit and centre keep
+   * the artwork clear of it; the canvas itself still spans the whole stage.
+   */
+  getInsets: () => { top: number; right: number; bottom: number; left: number } = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
   onPan: ((dx: number, dy: number) => void) | null = null;
 
   private ctx: CanvasRenderingContext2D;
@@ -58,7 +63,7 @@ export class Viewport {
     private readonly stage: HTMLElement,
     opts: ViewportOptions = {},
   ) {
-    this.showRulers = opts.showRulers ?? true;
+    this.showRulers = opts.showRulers ?? false;
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) throw new Error("Canvas 2D is not available.");
     this.ctx = ctx;
@@ -156,10 +161,20 @@ export class Viewport {
   }
 
   /** Largest crisp zoom at which the whole document fits, centred. */
+  /** Area (device px) available for the artwork, clear of rulers and floating chrome. */
+  private area(): { x: number; y: number; w: number; h: number } {
+    const i = this.getInsets();
+    const d = this.dpr;
+    const x = Math.max(this.insetX, i.left * d);
+    const y = Math.max(this.insetY, i.top * d);
+    return { x, y, w: Math.max(1, this.canvas.width - x - i.right * d), h: Math.max(1, this.canvas.height - y - i.bottom * d) };
+  }
+
   fit(): void {
     const { width, height } = this.editor.doc;
-    const availW = this.canvas.width - this.insetX - 32 * this.dpr;
-    const availH = this.canvas.height - this.insetY - 32 * this.dpr;
+    const a = this.area();
+    const availW = a.w - 32 * this.dpr;
+    const availH = a.h - 32 * this.dpr;
     if (availW <= 0 || availH <= 0) return;
     let z = LEVELS[0]!;
     for (const l of LEVELS) if (width * l <= availW && height * l <= availH) z = l;
@@ -173,8 +188,9 @@ export class Viewport {
 
   center(): void {
     const { width, height } = this.editor.doc;
-    this.panX = Math.round(this.insetX + (this.canvas.width - this.insetX - width * this.zoom) / 2);
-    this.panY = Math.round(this.insetY + (this.canvas.height - this.insetY - height * this.zoom) / 2);
+    const a = this.area();
+    this.panX = Math.round(a.x + (a.w - width * this.zoom) / 2);
+    this.panY = Math.round(a.y + (a.h - height * this.zoom) / 2);
     this.request();
     this.onViewChange?.();
   }
@@ -308,6 +324,14 @@ export class Viewport {
     const x1 = Math.min(W, this.panX + dw);
     const y1 = Math.min(H, this.panY + dh);
     if (x1 > x0 && y1 > y0) {
+      // Soft artboard shadow, like a sheet resting on the matte.
+      ctx.save();
+      ctx.shadowColor = cssVar(this.stage, "--pe-artboard-shadow-color", "rgba(0,0,0,0.38)");
+      ctx.shadowBlur = 36 * this.dpr;
+      ctx.shadowOffsetY = 10 * this.dpr;
+      ctx.fillStyle = cssVar(this.stage, "--pe-check-a", "#ccc");
+      ctx.fillRect(this.panX, this.panY, dw, dh);
+      ctx.restore();
       ctx.fillStyle = cssVar(this.stage, "--pe-check-a", "#ccc");
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
       ctx.fillStyle = cssVar(this.stage, "--pe-check-b", "#aaa");
@@ -338,14 +362,30 @@ export class Viewport {
       for (let y = gy0 + 1; y < gy1; y++) ctx.fillRect(Math.max(x0, 0), this.panY + y * z, x1 - x0, 1);
     }
 
-    // Document edge
-    ctx.strokeStyle = "rgba(0,0,0,0.35)";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(this.panX - 0.5, this.panY - 0.5, dw + 1, dh + 1);
+    this.drawCornerMarks(dw, dh);
+    this.canvas.dataset.view = `${this.panX},${this.panY},${this.zoom},${this.dpr}`;
 
     this.drawSelection();
     this.drawCursor();
     if (this.showRulers) this.drawRulers();
+  }
+
+  /** Quiet crop-style marks just outside the artboard corners. */
+  private drawCornerMarks(dw: number, dh: number): void {
+    const ctx = this.ctx;
+    const d = this.dpr;
+    const gap = Math.round(6 * d);
+    const len = Math.round(12 * d);
+    const t = Math.max(1, Math.round(d));
+    ctx.fillStyle = cssVar(this.stage, "--pe-mark", "rgba(255,255,255,0.35)");
+    const x0 = this.panX - gap - t;
+    const y0 = this.panY - gap - t;
+    const x1 = this.panX + dw + gap;
+    const y1 = this.panY + dh + gap;
+    for (const [x, y, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]] as const) {
+      ctx.fillRect(sx > 0 ? x : x - len + t, y, len, t);
+      ctx.fillRect(x, sy > 0 ? y : y - len + t, t, len);
+    }
   }
 
   private drawSelection(): void {

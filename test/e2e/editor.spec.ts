@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { click, drawLine, expectNoErrors, openApp, pixelAt, shadow } from "./helpers.js";
+import { click, drawLine, expectNoErrors, openApp, pickColor, pixelAt, shadow } from "./helpers.js";
 
 test.describe("standalone editor", () => {
   test("opens straight into a fitted blank 32×32 canvas", async ({ page }) => {
     const { errors } = await openApp(page);
     const ed = shadow(page);
     await expect(ed.getByRole("button", { name: "Pencil" })).toHaveAttribute("aria-pressed", "true");
-    await expect(ed.locator(".status")).toContainText("32×32");
+    await expect(ed.locator(".coords")).toContainText("32 × 32");
     const zoom = parseInt((await ed.locator(".zoom-btn").textContent())!, 10);
     expect(zoom).toBeGreaterThanOrEqual(1200); // fills the stage, not a postage stamp
     await expect(page).toHaveTitle(/Pixel Editor/);
@@ -16,7 +16,7 @@ test.describe("standalone editor", () => {
   test("draws, undoes and redoes", async ({ page }) => {
     const { errors } = await openApp(page);
     const ed = shadow(page);
-    await ed.getByRole("option", { name: /Palette colour 9,/ }).click(); // #c24a3f
+    await pickColor(page, "#c24a3f");
     await drawLine(page, [2, 2], [10, 2]);
     expect(await pixelAt(page, 2, 2)).toEqual([0xc2, 0x4a, 0x3f, 255]);
     expect(await pixelAt(page, 10, 2)).toEqual([0xc2, 0x4a, 0x3f, 255]);
@@ -45,9 +45,9 @@ test.describe("standalone editor", () => {
   test("eyedropper picks a colour and Alt temporarily switches to it", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);
-    await ed.getByRole("option", { name: /Palette colour 15,/ }).click();
+    await pickColor(page, "#4fa34a");
     await click(page, 4, 4);
-    await ed.getByRole("option", { name: /Palette colour 1,/ }).click();
+    await pickColor(page, "#14121c");
     const p = await (await import("./helpers.js")).docToClient(page, 4, 4);
     await page.mouse.move(p.x, p.y);
     await page.keyboard.down("Alt");
@@ -89,9 +89,9 @@ test.describe("standalone editor", () => {
     const ed = shadow(page);
     await click(page, 1, 1);
     await page.keyboard.press("Shift+n");
-    await expect(ed.locator(".drawer")).toBeVisible();
+    await expect(ed.locator(".panel")).toBeVisible();
     await expect(ed.locator(".layer")).toHaveCount(2);
-    await ed.getByRole("option", { name: /Palette colour 9,/ }).click();
+    await pickColor(page, "#c24a3f");
     await click(page, 1, 1);
     expect(await pixelAt(page, 1, 1)).toEqual([0xc2, 0x4a, 0x3f, 255]);
     await ed.getByRole("button", { name: "Hide Layer 2" }).click();
@@ -103,10 +103,10 @@ test.describe("standalone editor", () => {
   test("animation: frames strip appears with a second frame; GIF export", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);
-    await expect(ed.locator(".frames")).toBeHidden();
+    await expect(ed.locator(".timeline")).toBeHidden();
     await click(page, 0, 0);
     await page.keyboard.press("Alt+n");
-    await expect(ed.locator(".frames")).toBeVisible();
+    await expect(ed.locator(".timeline")).toBeVisible();
     await expect(ed.locator(".frame")).toHaveCount(2);
     await click(page, 5, 5);
     const header = await page.evaluate(async () => {
@@ -172,7 +172,7 @@ test.describe("standalone editor", () => {
 
   test("locked layer refuses drawing with a clear notice", async ({ page }) => {
     await openApp(page);
-    await page.keyboard.press("F7");
+    await shadow(page).getByRole("button", { name: "Layers", exact: true }).click();
     await shadow(page).getByRole("button", { name: "Lock Layer 1" }).click();
     await click(page, 3, 3);
     await expect(shadow(page).locator(".notice")).toContainText("locked");
