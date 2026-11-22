@@ -11,6 +11,7 @@ A minimalist, canvas-first pixel art editor for the browser — and the same edi
 
 - **Draw:** pencil (pixel-perfect 1 px strokes, square/round brushes), eraser, fill (connected or every matching pixel), eyedropper, line/rectangle/ellipse (outline or filled, Shift to constrain, Alt from centre).
 - **Select and transform:** rectangle and same-colour selection, move with mouse or arrow keys, flip, rotate, crop to selection, cut/copy/paste (including images from the system clipboard).
+- **Looks and feels like a pro Mac/iPad app:** canvas-first, controls float in a few quiet groups, the active tool's options appear by name, light and dark themes, 44 px touch targets on tablets.
 - **Layers:** add, duplicate, delete, rename, reorder (drag or Alt+↑/↓), show/hide, lock, opacity, merge down.
 - **Animation:** frames, duplicate, reorder, per-frame timing, playback, live preview, onion skin; export animated GIF or a sprite sheet.
 - **Colour:** primary/secondary colours (right-click paints the second), HSV picker with alpha and hex, editable palette, load/save `.hex` and GIMP `.gpl` palettes, palette from image.
@@ -58,8 +59,8 @@ Or as plain HTML:
 </script>
 ```
 
-- **Loads only when needed:** the entry is ≈2 KB gzip; the editor (≈32 KB gzip, zero dependencies) downloads when an editor is first shown.
-- **No backend, no account:** your app owns storage; the editor never makes network requests.
+- **Loads only when needed:** the entry is ≈2 KB gzip; the editor (≈38 KB gzip, zero runtime dependencies) downloads when an editor is first shown.
+- **No backend, no account:** your app owns storage; the editor only fetches image URLs you give it.
 - **Works anywhere:** vanilla JS, TypeScript, React, Vue, Svelte, static pages. Styles are isolated in Shadow DOM; theme with `--pe-*` CSS variables.
 
 Guides: [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md) · [Examples](examples/)
@@ -96,4 +97,4 @@ First time: `npx playwright install chromium firefox webkit`.
 
 ## Licence
 
-[MIT](LICENSE). No third-party code is included; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). The only third-party material is a vendored subset of Lucide icons (ISC); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

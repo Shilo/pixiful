@@ -101,14 +101,15 @@ Vue and Svelte snippets follow those frameworks' documented custom-element suppo
 
 ## Sizing
 
-The element is `display: block` and fills its own box; give it (or its container) a height. It adapts its layout to its own width using container queries: below 760 px the layers drawer overlays the canvas, below 480 px the document menu collapses to an icon. Minimum useful size is about 320 × 320.
+The element is `display: block` and fills its own box; give it (or its container) a height. It adapts its layout to its own size with container queries: below 1000 px the Layers/Animate labels become icons, below 640 px the tools move to a bottom dock and panels become full-width sheets, below 440 px the document title collapses. All chrome stays inside the element. Minimum useful size is about 320 × 320.
 
 ## Theming
 
 ```css
 pixel-editor {
-  --pe-current: #ffb000;          /* "where you are" marker */
-  --pe-shell: #101418;            /* chrome background */
+  --pe-accent: #ff375f;           /* selection, focus */
+  --pe-accent-fill: #c9184a;      /* filled buttons; keep ≥ 4.5:1 with white */
+  --pe-matte: #101418;            /* stage behind the artwork */
   --pe-font: "Inter", system-ui;  /* UI font (the editor ships none) */
 }
 ```
@@ -121,7 +122,7 @@ Importing `@pixeldoll/editor` is safe on the server (no DOM access at import tim
 
 ## Content Security Policy
 
-No `eval`, no inline scripts, no workers, no network requests. Two requirements for strict policies: the editor injects its stylesheet into its Shadow root and sets a few inline styles, so `style-src` must allow `'unsafe-inline'`; and images move through `blob:`/`data:` URLs during import and export, so `img-src` should allow `blob: data:`. (Known issue: moving to constructable stylesheets would remove the first requirement.)
+No `eval`, no inline scripts, no workers. The editor makes no network requests of its own; it fetches only image URLs you pass to it (`src`, `open(url)`). Two requirements for strict policies: the editor injects its stylesheet into its Shadow root and sets a few inline styles, so `style-src` must allow `'unsafe-inline'`; and images move through `blob:`/`data:` URLs during import and export, so `img-src` should allow `blob: data:`. (Known issue: moving to constructable stylesheets would remove the first requirement.)
 
 ## Persistence model
 

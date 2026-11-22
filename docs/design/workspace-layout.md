@@ -1,5 +1,7 @@
 # Workspace layout
 
+> **Superseded for visuals by iteration 2** — see [ADR-0008](../architecture/adr/0008-studio-redesign.md) and [iteration2-debate.md](iteration2-debate.md). The layout analysis below (canvas share, progressive disclosure) still holds; the docked bars of concept A became floating groups.
+
 Status: decided 2026-11-22 (ADR-0004). Inputs: `docs/research/ux-research.md` (live editor sessions), `docs/research/competitive-analysis.md`, the Impeccable direction contract in `.impeccable/surfaces/src-ui-workspace-ts.md`.
 
 ## Constraints that shape every option

@@ -4,8 +4,8 @@ Package name `@pixeldoll/editor` is a placeholder until the product is named. ES
 
 | Entry | Size (gzip) | Contents |
 |---|---|---|
-| `@pixeldoll/editor` | ≈2 KB | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, types. Loads the editor chunk (≈32 KB) on first use. |
-| `@pixeldoll/editor/core` | ≈11 KB | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`. Works in workers and Node. |
+| `@pixeldoll/editor` | ≈2.3 KB | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, types. Loads the editor chunk (≈38 KB) on first use. |
+| `@pixeldoll/editor/core` | ≈12.5 KB | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`. Works in workers and Node. |
 
 ## 1. One-call editing — `editImage`
 
@@ -77,6 +77,7 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 | `ready` | — | UI loaded, initial document open. |
 | `save` | `SaveResult & { waitUntil(promise) }` | User saved and no `onSave` option was given (requires `save-label`). Pass a promise to `waitUntil` to show the saving state; a rejection is shown to the user and the document stays dirty. |
 | `dirtychange` | `{ dirty: boolean }` | Unsaved flag flipped. |
+| `documentchange` | — | The document was replaced (new, open, project load). |
 | `close` | — | Close button pressed (`closable`). |
 | `error` | the error | The editor chunk failed to load. |
 
@@ -96,6 +97,7 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 | `onClose` | `() => void` | — (button hidden without it) |
 | `onChange` | `() => void` | — called after every edit/undo/redo; debounce before heavy work |
 | `onDirtyChange` | `(dirty: boolean) => void` | — |
+| `onDocumentChange` | `() => void` | — called when the document is replaced (new, open, project) |
 | `historyLimitMB` | `number` | 128 |
 
 ## 5. `SaveResult`
@@ -103,7 +105,7 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 ```ts
 interface SaveResult {
   png: Blob;            // flattened current frame
-  gif: Blob | null;     // animation, when there is more than one frame
+  gif: (() => Promise<Blob>) | null; // encodes the animation on demand, when there is more than one frame
   project: Blob;        // editable JSON (layers, frames, palette)
   width: number; height: number; frames: number; layers: number; title: string;
 }
@@ -114,7 +116,7 @@ interface SaveResult {
 Every visual token is a CSS custom property on the host, prefixed `--pe-`, so hosts can restyle without piercing the shadow root:
 
 ```css
-pixel-editor { --pe-current: #ffb000; --pe-font: "Inter", sans-serif; }
+pixel-editor { --pe-accent: #ff375f; --pe-accent-fill: #c9184a; --pe-font: "Inter", sans-serif; }
 ```
 
 The full token list is in [../design/design-system.md](../design/design-system.md).

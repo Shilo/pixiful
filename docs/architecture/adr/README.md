@@ -9,5 +9,6 @@
 | [0005](0005-undo-tiled-patches.md) | Undo as tiled before/after patches with a byte budget |
 | [0006](0006-lazy-loading-and-host-persistence.md) | Side-effect-free entry, explicit registration, host-owned persistence |
 | [0007](0007-gif-on-main-thread.md) | GIF encoding on the main thread until measured otherwise |
+| [0008](0008-studio-redesign.md) | "Studio" redesign: Apple-style canvas-first floating controls (supersedes ADR-0004's visual layout) |
 
 Each record states problem, alternatives, evidence, trade-offs, decision and revisit conditions.
