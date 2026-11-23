@@ -49,7 +49,7 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 | `width`, `height` | Size of a new blank document when no image is given (default 32×32). |
 | `name` | Document title (shown in the bar, used for file names). |
 | `theme` | `dark` (default), `light`, or `auto` (follows `prefers-color-scheme`). |
-| `chrome` | `full` (default), `minimal` (no top bar), `none` (canvas only — drive it with the API). |
+| `chrome` | `full` (default), `minimal` (canvas, tools, tool options and zoom; no document, layers or export bars), `none` (canvas only — drive it with the API). |
 | `save-label` | Shows a save button with this label and enables the `save` event. |
 | `closable` | Shows a close button that fires `close`. |
 
@@ -69,7 +69,7 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 | `dirty` | `true` when there are unsaved changes. |
 | `info` | `{ width, height, layers, frames, dirty, title }` or `null` before ready. |
 | `undo()`, `redo()`, `focus()` | |
-| `getState()` | `{ tool, primary, secondary, brushSize, mirrorX, mirrorY }`, or `null` before ready. |
+| `getState()` | `{ tool, shapeKind, selectMode, primary, secondary, brushSize, mirrorX, mirrorY }`, or `null` until the initial load settles. |
 | `setTool(tool)` | Select a tool by id (`pencil`, `eraser`, `fill`, `picker`, `line`, `rect`, `ellipse`, `select`, `wand`, `move`, `hand`). |
 | `setColor(hex, which?)` | Set the `primary` (default) or `secondary` colour. |
 | `setBrushSize(size)` | Brush size in pixels (1–64). |

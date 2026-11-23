@@ -33,7 +33,7 @@ const TOOLS: ToolDef[] = [
   { id: "move", name: "Move", key: "V", icon: "move" },
 ];
 
-const SIZE_PRESETS = [16, 24, 32, 48, 64, 128, 256];
+const SIZE_PRESETS = [16, 32, 64, 128];
 
 export class Workspace {
   readonly editor: Editor;
@@ -131,7 +131,7 @@ export class Workspace {
   // ================================================================== build
 
   private build(): void {
-    const style = h("style", {}, STYLES);
+    const style = adoptStyles(this.root);
     const e = this.els;
     const tip = (name: string, key?: string) => (key ? `${name} (${key})` : name);
     const iconBtn = (name: IconName, label: string, title: string, onclick?: () => void, extra: Record<string, string> = {}) =>
@@ -201,7 +201,8 @@ export class Workspace {
     // Stage
     e.canvas = h("canvas", { tabindex: 0, "aria-label": canvasLabel(32, 32), role: "application", "aria-roledescription": "drawing canvas" });
     e.notice = h("div", { class: "notice", role: "status", hidden: true });
-    e.startHint = h("div", { class: "start-hint", "aria-hidden": "true" }, "Draw anywhere · drop an image to open it");
+    e.startHint = h("div", { class: "start-hint", "aria-hidden": "true" },
+      (this.opts.chrome ?? "full") !== "full" ? "Draw anywhere" : matchMedia("(pointer: coarse)").matches ? "Draw anywhere · Open… adds an image" : "Draw anywhere · drop an image to open it");
     e.stage = h("main", { class: "stage" }, e.canvas, e.startHint, h("div", { class: "drop" }, "Drop an image or project to open it"));
 
     // Zoom
@@ -255,7 +256,8 @@ export class Workspace {
       wide(e.onionBtn),
       wide(h("span", { class: "sep" })),
       e.frameList,
-      iconBtn("plus", "New frame", tip("New frame (copy of current)", `${alt}N`), () => this.editor.addFrame(true)),
+      iconBtn("plus", "New frame", tip("New frame", `${alt}N`), () => this.editor.addFrame(false)),
+      wide(iconBtn("duplicate", "Duplicate frame", tip("Duplicate frame", `${shift}${alt}N`), () => this.editor.addFrame(true))),
       wide(iconBtn("trash", "Delete frame", "Delete frame", () => this.editor.doc.removeFrame(this.editor.activeFrameId))),
       wide(h("span", { class: "sep" })),
       wide(h("label", { class: "ms" }, h("span", { class: "sr-only" }, "Duration"), e.frameDuration, "ms")),
@@ -602,7 +604,7 @@ export class Workspace {
       // Ctrl+V falls through to the paste event so system images arrive.
       return;
     }
-    if (ev.altKey && k === "n") return handled(() => ed.addFrame(true));
+    if (ev.altKey && k === "n") return handled(() => ed.addFrame(!!ev.shiftKey));
     if (ev.shiftKey && k === "i") return handled(() => ed.invertSelection());
     if (ev.shiftKey && k === "s") return handled(() => ed.updateSettings({ mirrorX: !ed.settings.mirrorX }));
     if (ev.shiftKey && k === "n") return handled(() => ed.addLayer());
@@ -710,6 +712,12 @@ export class Workspace {
 
   // ================================================================== render
 
+  /** Renames the document (the bar, its accessible name and exports follow). */
+  setTitle(title: string): void {
+    this.title = title;
+    this.queueRender();
+  }
+
   private queueRender(): void {
     if (this.renderQueued) return;
     this.renderQueued = true;
@@ -809,7 +817,8 @@ export class Workspace {
     const ed = this.editor;
     const s = ed.settings;
     const t = (label: string, on: boolean, iconName: IconName, set: () => void) =>
-      h("button", { type: "button", class: "icon", "aria-pressed": String(on), "aria-label": label, title: label, html: icon(iconName), onclick: set });
+      h("button", { type: "button", class: "icon", "aria-pressed": String(on), "aria-label": label, title: label, onclick: set },
+        h("span", { html: icon(iconName) }), h("span", { class: "pop-label" }, label.replace(/ \(.*\)$/, "")));
     return [
       t("Mirror left and right (Shift+S)", s.mirrorX, "flipV", () => ed.updateSettings({ mirrorX: !s.mirrorX })),
       t("Mirror top and bottom", s.mirrorY, "flipH", () => ed.updateSettings({ mirrorY: !s.mirrorY })),
@@ -883,14 +892,14 @@ export class Workspace {
           sep(),
           this.seg("Fill mode", s.fillGlobal ? "global" : "contiguous", [
             { value: "contiguous", text: "Connected", title: "Fill the connected area" },
-            { value: "global", text: "Same colour", title: "Fill every pixel of that colour" },
+            { value: "global", text: "All matching", title: "Fill every pixel of that colour" },
           ], (v) => ed.updateSettings({ fillGlobal: v === "global" })),
           sep(),
           ...this.mirrorControls(),
         );
         break;
       case "picker":
-        o.append(name("Eyedropper"), hint(ed.isHolding ? "Release to go back" : "Right-click picks the second colour"));
+        o.append(name("Eyedropper"), hint(ed.isHolding ? "Release to go back" : matchMedia("(pointer: coarse)").matches ? "Tap a pixel to pick its colour" : "Right-click picks the secondary colour"));
         break;
       case "shape":
         o.append(
@@ -913,7 +922,7 @@ export class Workspace {
             sep(),
             this.seg("Selection mode", s.selectMode, [
               { value: "rect", text: "Rectangle", title: "Rectangle (M)" },
-              { value: "wand", text: "Same colour", title: "Same colour (W)" },
+              { value: "wand", text: "By colour", title: "Select by colour (W)" },
             ], (v) => ed.updateSettings({ selectMode: v })),
           );
         }
@@ -927,7 +936,7 @@ export class Workspace {
           if (ed.selection && !ed.floating) {
             o.append(
               act("crop", "Crop to selection", () => ed.cropToSelection()),
-              act("trash", "Clear selection (Delete)", () => ed.deleteSelection()),
+              act("trash", "Delete pixels (Delete)", () => ed.deleteSelection()),
               act("close", `Deselect (${mod}D)`, () => ed.deselect()),
             );
           }
@@ -1420,6 +1429,14 @@ export class Workspace {
       top = placement === "below" ? r.bottom + 6 : r.top - pr.height - 6;
       if (top + pr.height > vh - 8) top = r.top - pr.height - 6;
       if (top < 8) top = Math.min(vh - pr.height - 8, r.bottom + 6);
+      // On wide hosts the rail is a column at the left edge: keep it visible beside the menu.
+      const rail = this.els.rail;
+      if (vw > 640 && !rail.contains(anchor) && rail.offsetParent) {
+        const rr = rail.getBoundingClientRect();
+        const rRight = rr.right - box.left;
+        const overlaps = left < rRight && top < rr.bottom - box.top && top + pr.height > rr.top - box.top;
+        if (overlaps && rRight + 8 + pr.width <= vw - 8) left = rRight + 8;
+      }
     }
     left = Math.max(8, left);
     top = Math.max(8, top);
@@ -1738,12 +1755,27 @@ export class Workspace {
       { label: "Previous frame", icon: "prev", kbd: ",", run: () => ed.stepFrame(-1) },
       { label: "Next frame", icon: "next", kbd: ".", run: () => ed.stepFrame(1) },
       { label: ed.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion", kbd: "O", run: () => ed.setOnionSkin(!ed.onionSkin) },
+      { label: "Duplicate frame", icon: "duplicate", kbd: `${shift}${alt}N`, run: () => ed.addFrame(true) },
       { label: "Frame duration…", icon: "sliders", run: () => this.openDurationDialog() },
       { label: "Move earlier", disabled: doc.frameIndex(ed.activeFrameId) <= 0, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) - 1) },
       { label: "Move later", disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
       "sep",
       { label: "Delete frame", icon: "trash", disabled: doc.frames.length <= 1, run: () => doc.removeFrame(ed.activeFrameId) },
     ], "above");
+  }
+
+  private openOpacityDialog(): void {
+    const doc = this.editor.doc;
+    const l = doc.layer(this.editor.activeLayerId);
+    if (!l) return;
+    const v = String(Math.round(l.opacity * 100));
+    const range = h("input", { type: "range", min: 0, max: 100, value: v, "aria-label": "Layer opacity" });
+    const out = h("output", { class: "muted" }, `${v}%`);
+    range.addEventListener("input", () => (out.textContent = `${range.value}%`));
+    this.dialog("Layer opacity", h("div", { class: "row" }, h("span", {}, l.name), range, out), [
+      { label: "Cancel", run: () => {} },
+      { label: "Set", primary: true, run: () => doc.updateLayer(l.id, { opacity: Number(range.value) / 100 }, "Layer opacity") },
+    ]);
   }
 
   private openDurationDialog(): void {
@@ -1770,6 +1802,7 @@ export class Workspace {
         if (el) this.renameLayer(el, ed.activeLayerId);
       } },
       { label: "Duplicate", run: () => this.duplicateLayer() },
+      { label: "Opacity…", run: () => this.openOpacityDialog() },
       { label: doc.layer(ed.activeLayerId)?.alphaLocked ? "Unlock transparency" : "Lock transparency", run: () => {
         const l = doc.layer(ed.activeLayerId)!;
         doc.updateLayer(l.id, { alphaLocked: !l.alphaLocked }, l.alphaLocked ? "Unlock transparency" : "Lock transparency");
@@ -1918,8 +1951,15 @@ export class Workspace {
   openNewDialog(): void {
     const doc = this.editor.doc;
     const f = this.sizeFields(doc.width, doc.height);
-    const presets = h("div", { class: "presets" }, ...SIZE_PRESETS.map((n) => h("button", { type: "button", onclick: () => { f.wi.value = String(n); f.hi.value = String(n); } }, `${n}²`)));
-    const bgSel = h("select", { "aria-label": "Background" }, h("option", { value: "transparent" }, "Transparent"), h("option", { value: "white" }, "White"), h("option", { value: "secondary" }, "Second colour"));
+    const presets = h("div", { class: "presets" }, ...SIZE_PRESETS.map((n) => h("button", { type: "button", "data-n": n, "aria-pressed": "false", onclick: () => { f.wi.value = String(n); f.hi.value = String(n); syncPresets(); } }, `${n} × ${n}`)));
+    // The preset matching the fields reads as selected.
+    const syncPresets = () => {
+      for (const b of presets.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String(f.wi.value === b.dataset.n && f.hi.value === b.dataset.n));
+    };
+    f.wi.addEventListener("input", syncPresets);
+    f.hi.addEventListener("input", syncPresets);
+    queueMicrotask(syncPresets);
+    const bgSel = h("select", { "aria-label": "Background" }, h("option", { value: "transparent" }, "Transparent"), h("option", { value: "white" }, "White"), h("option", { value: "secondary" }, "Secondary colour"));
     this.dialog(
       "New sprite",
       h("div", { style: "display:grid;gap:10px" },
@@ -1991,15 +2031,16 @@ export class Workspace {
     );
     if (multi) fmt.value = "gif";
     // Scale: 1x, 2x, 4x, 8x or Custom (a number field appears only for Custom).
-    const scale = { value: String(this.exportScale[fmt.value] ?? 1), max: "16" };
-    const scaleNum = h("input", { type: "number", min: 1, max: 16, value: scale.value, "aria-label": "Custom scale", style: "width:64px", hidden: true });
+    const scale = { value: String(this.exportScale[fmt.value] ?? 1), max: "64" };
+    let actionBtns: HTMLButtonElement[] = [];
+    const scaleNum = h("input", { type: "number", min: 1, max: 64, value: scale.value, "aria-label": "Custom scale", style: "width:64px", hidden: true });
     let custom = ![1, 2, 4, 8].includes(Number(scale.value));
     const name = h("input", { type: "text", value: sanitizeFilename(this.title), "aria-label": "File name", style: "flex:1" });
     const info = h("output", { class: "muted" });
     const presets = h("div", { class: "seg", role: "radiogroup", "aria-label": "Scale" });
     const upd = () => {
       // Never offer a scale the browser could not allocate.
-      const max = Math.max(1, Math.min(16, maxExportScale(doc, fmt.value as "png" | "gif" | "spritesheet")));
+      const max = Math.max(1, Math.min(64, maxExportScale(doc, fmt.value as "png" | "gif" | "spritesheet")));
       scale.max = scaleNum.max = String(max);
       const typed = Number(scale.value);
       if (typed > max) scale.value = String(max);
@@ -2009,6 +2050,8 @@ export class Workspace {
       const over = custom && this.root.activeElement === scaleNum && Number(scaleNum.value) > max;
       if (this.root.activeElement !== scaleNum) scaleNum.value = String(s);
       scaleNum.setAttribute("aria-invalid", String(over));
+      // While the typed value is out of range, nothing exports a different size.
+      for (const b of actionBtns) b.disabled = over;
       scaleNum.hidden = !custom;
       for (const b of presets.querySelectorAll<HTMLButtonElement>("button[data-s]")) {
         if (b.dataset.s !== "custom") b.disabled = Number(b.dataset.s) > max;
@@ -2031,13 +2074,15 @@ export class Workspace {
         upd();
       }
     });
+    // Leaving the field writes the clamped value back.
+    scaleNum.addEventListener("blur", () => queueMicrotask(upd));
     fmt.addEventListener("change", () => {
       scale.value = String(this.exportScale[fmt.value] ?? 1);
       custom = ![1, 2, 4, 8].includes(Number(scale.value));
       upd();
     });
     upd();
-    this.dialog(
+    const exportDialog = this.dialog(
       "Export",
       h("div", { style: "display:grid;gap:10px" },
         h("div", { class: "row" }, h("span", {}, "Format"), this.selectBox(fmt)),
@@ -2068,16 +2113,17 @@ export class Workspace {
         } },
       ],
     );
+    actionBtns = [...exportDialog.querySelectorAll<HTMLButtonElement>(".actions button")].slice(1);
   }
 
   openShortcuts(): void {
     const rows: Array<[string, Array<[string, string]>]> = [
       ["Touch", [["Zoom", "Pinch"], ["Pan", "Two-finger drag"], ["Cancel a stroke", "Second finger"], ["Pen", "Draws; the palm is ignored"]]],
-      ["Tools", [["Pencil", "B"], ["Eraser", "E"], ["Fill", "G"], ["Eyedropper", "I"], ["Rectangle / ellipse", `U / ${shift}U`], ["Line", "L"], ["Select", "M"], ["Same-colour select", "W"], ["Move", "V"], ["Pan (hold)", "Space"], ["Pick colour (hold)", alt.replace("+", "")]]],
-      ["Drawing", [["Mirror left and right", `${shift}S`], ["Move crosshair (canvas focused)", "Arrows (Shift ×8)"], ["Apply tool / place endpoint", "Enter"], ["Brush size", "[ ]"], ["Swap colours", "X"], ["Second colour", "Right-click"], ["Constrain shape", `${shift.replace("+", "")} drag`], ["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`]]],
-      ["Selection", [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Invert", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Clear", "Delete"]]],
+      ["Tools", [["Pencil", "B"], ["Eraser", "E"], ["Fill", "G"], ["Eyedropper", "I"], ["Rectangle / ellipse", `U / ${shift}U`], ["Line", "L"], ["Select", "M"], ["Select by colour", "W"], ["Move", "V"], ["Pan (hold)", "Space"], ["Pick colour (hold)", alt.replace("+", "")]]],
+      ["Drawing", [["Mirror left and right", `${shift}S`], ["Move crosshair (canvas focused)", "Arrows (Shift ×8)"], ["Apply tool / place endpoint", "Enter"], ["Brush size", "[ ]"], ["Swap colours", "X"], ["Secondary colour", "Right-click"], ["Constrain shape", `${shift.replace("+", "")} drag`], ["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`]]],
+      ["Selection", [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Invert", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Delete pixels", "Delete"]]],
       ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit", "0"], ["Actual size", "1"], ["Grid", `${mod}'`], ["Focus mode", "F"]]],
-      ["Animation", [["New frame", `${alt}N`], ["Previous / next", ", / ."], ["Play / pause", "Enter"], ["Onion skin", "O"], ["New layer", `${shift}N`]]],
+      ["Animation", [["New frame", `${alt}N`], ["Duplicate frame", `${shift}${alt}N`], ["Previous / next", ", / ."], ["Play / pause", "Enter"], ["Onion skin", "O"], ["New layer", `${shift}N`]]],
       ["File", [["New", `${mod}${alt}N`], ["Open", `${mod}O`], ["Save", `${mod}S`], ["Export", `${mod}${shift}E`]]],
     ];
     const coarse = matchMedia("(any-pointer: coarse)").matches;
@@ -2374,6 +2420,28 @@ export class Workspace {
     this.viewport.destroy();
     this.editor.destroy();
     clear(this.root);
+    if (sharedSheet) this.root.adoptedStyleSheets = this.root.adoptedStyleSheets.filter((s) => s !== sharedSheet);
+  }
+}
+
+let sharedSheet: CSSStyleSheet | null = null;
+
+/**
+ * Styles the shadow root with a constructable stylesheet, which a strict
+ * Content-Security-Policy (no `style-src 'unsafe-inline'`) allows. Falls back
+ * to a <style> element where constructable sheets are unavailable.
+ */
+function adoptStyles(root: ShadowRoot): Node {
+  try {
+    if (!sharedSheet) {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(STYLES);
+      sharedSheet = sheet;
+    }
+    if (!root.adoptedStyleSheets.includes(sharedSheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sharedSheet];
+    return document.createComment(" pixel-editor styles are adopted ");
+  } catch {
+    return h("style", {}, STYLES);
   }
 }
 

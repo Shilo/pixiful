@@ -153,7 +153,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     }
     if (name === "chrome") this.ws.setChrome(value ?? "full");
     if (name === "theme") this.ws.refreshTheme();
-    if (name === "name" && value) this.ws.title = value;
+    if (name === "name") this.ws.setTitle(value || "Untitled");
   }
 
   private effectiveOptions(): PixelEditorOptions {

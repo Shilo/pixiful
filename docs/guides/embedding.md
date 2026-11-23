@@ -126,7 +126,19 @@ Importing `@pixeldoll/editor` is safe on the server (no DOM access at import tim
 
 ## Content Security Policy
 
-No `eval`, no inline scripts, no workers. The editor makes no network requests of its own; it fetches only image URLs you pass to it (`src`, `open(url)`). Two requirements for strict policies: the editor injects its stylesheet into its Shadow root and sets a few inline styles, so `style-src` must allow `'unsafe-inline'`; and images move through `blob:`/`data:` URLs during import and export, so `img-src` should allow `blob: data:`. (Known issue: moving to constructable stylesheets would remove the first requirement.)
+No `eval` and no inline scripts. The editor makes no network requests of its own; it fetches only image URLs you pass to it (`src`, `open(url)`).
+
+It works under a strict policy such as:
+
+```
+default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; worker-src blob:
+```
+
+- **Styles:** the stylesheet is adopted into the Shadow root as a constructable stylesheet and element styles are set through the CSSOM, so `style-src 'unsafe-inline'` is **not** required. (Browsers without constructable stylesheets fall back to a `<style>` element, which does need it.)
+- **Images:** pixels move through `blob:` and `data:` URLs during import and export, so `img-src` needs `blob: data:`.
+- **GIF worker:** GIF encoding runs in an inline worker created from a `blob:` URL. Allow `worker-src blob:` for off-main-thread encoding; without it the encoder falls back to the main thread (still cancellable).
+
+The e2e suite loads the element under exactly this policy and fails on any violation.
 
 ## Persistence model
 

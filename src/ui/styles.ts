@@ -254,7 +254,12 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
   position: absolute; left: var(--pe-art-x, 50%); top: calc(var(--pe-art-bottom, 50%) + 14px); transform: translateX(-50%);
   font-size: 12px; color: var(--pe-label-2); white-space: nowrap; pointer-events: none; z-index: 1; text-align: center;
 }
-.stage[data-art-room="low"] .start-hint, .app.stroking .start-hint { display: none; }
+.app.stroking .start-hint { display: none; }
+/* Little room under the artboard: the cue sits on its lower edge on a plate (it goes at the first mark). */
+.stage[data-art-room="low"] .start-hint {
+  top: calc(var(--pe-art-bottom, 50%) - 34px); padding: 3px 10px; border-radius: 999px;
+  background: var(--pe-surface-solid); box-shadow: var(--pe-shadow); z-index: 2;
+}
 
 /* ---------------------------------------------------------------- floating groups */
 .float {
@@ -443,7 +448,8 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 1
 dialog .actions button { border-radius: 999px; padding: 0 16px; }
 dialog .actions button:not(.primary) { background: var(--pe-fill); font-weight: 500; }
 dialog .presets { display: flex; flex-wrap: wrap; gap: 6px; }
-dialog .presets button { background: var(--pe-fill-2); height: 32px; padding: 0 12px; border-radius: 999px; }
+dialog .presets button { background: var(--pe-fill-2); height: 32px; padding: 0 12px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+dialog .presets button[aria-pressed="true"] { background: var(--pe-accent-tint); color: var(--pe-accent); font-weight: 600; }
 .anchor-grid { display: grid; grid-template-columns: repeat(3, 26px); gap: 4px; }
 .anchor-grid button { width: 26px; height: 26px; min-width: 0; padding: 0; background: var(--pe-fill-2); border-radius: 6px; }
 .anchor-grid button[aria-checked="true"] { background: var(--pe-accent-fill); }
@@ -550,7 +556,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .options-pop .sep { display: none; }
 
 /* ---------------------------------------------------------------- chrome modes */
-.app[data-chrome="minimal"] .bar { display: none; }
+.app[data-chrome="minimal"] .bar:not(.ctx) { display: none; }
 .app[data-chrome="none"] .float { display: none; }
 
 /* ---------------------------------------------------------------- compact hosts (embeds, phones) */
@@ -567,8 +573,10 @@ button.toggle[aria-pressed="true"] { background: var(--pe-fill); color: var(--pe
 button.toggle[aria-pressed="true"] svg { color: var(--pe-accent); }
 button.toggle svg { width: 18px; height: 18px; }
 /* Toggle labels collapse to icons only when the options would not otherwise fit (measured). */
-.app.ctx-icons button.toggle .label-text { display: none; }
-.app.ctx-icons button.toggle { padding: 0; width: var(--pe-ctl); }
+.app.ctx-icons .bar.ctx button.toggle .label-text { display: none; }
+.app.ctx-icons .bar.ctx button.toggle { padding: 0; width: var(--pe-ctl); }
+.bar.ctx .pop-label { display: none; }
+.options-pop button.icon:has(.pop-label) { width: auto; padding: 0 12px 0 8px; gap: 6px; border-radius: 999px; }
 @container pe (max-width: 640px) {
   /* Tools move to a bottom dock; the options bar sits just above it. */
   .rail { top: auto; bottom: var(--pe-edge-b); left: 50%; transform: translateX(-50%); flex-direction: row; max-width: calc(100% - 2 * var(--pe-gap)); max-height: none; overflow-x: auto; overflow-y: hidden; border-radius: 999px; }
@@ -584,11 +592,11 @@ button.toggle svg { width: 18px; height: 18px; }
   .bar.trail .export-btn .tightest-only { display: inline-flex; }
   .bar.trail .export-btn { padding: 0; width: var(--pe-ctl); }
   /* The colour popover becomes a bottom sheet. */
-  .pop:has(.colors) { left: 12px !important; right: 12px !important; top: auto !important; bottom: var(--pe-edge-b) !important; width: auto !important; border-radius: 20px; max-height: 70%; overflow: auto; }
+  .pop:has(.colors) { left: 12px !important; right: 12px !important; top: auto !important; bottom: var(--pe-edge-b) !important; width: auto !important; border-radius: 20px; max-height: 60%; overflow: auto; overscroll-behavior: contain; }
   .pop:has(.colors) .colors { width: 100%; }
   .pop:has(.colors) .sheet-done { display: inline-flex; }
   .pop:has(.colors) .targets { flex-wrap: wrap; gap: 6px; min-width: 0; }
-  .pop:has(.colors) .targets .which, .pop:has(.colors) .targets .pin { display: none; }
+  .pop:has(.colors) .targets .pin { display: none; }
   .pop:has(.colors) .colors, .pop:has(.colors) .colors-body { grid-template-columns: minmax(0, 1fr); min-width: 0; }
   .zoombar { top: calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px); bottom: auto; }
   .zoombar .coords { display: none; }
@@ -615,7 +623,10 @@ button.toggle svg { width: 18px; height: 18px; }
   .rail { flex-wrap: wrap; justify-content: center; overflow: visible; padding: 2px; left: var(--pe-safe-l); right: var(--pe-safe-r); transform: none; margin-inline: auto; width: fit-content; max-width: calc(100% - 4px - var(--pe-safe-l) - var(--pe-safe-r)); border-radius: 24px; }
 }
 @container pe (max-width: 440px) {
-  .doc-btn .name, .doc-btn .dot, .doc-btn .dot[hidden] { display: none !important; }
+  .doc-btn .name { display: none !important; }
+  /* The unsaved dot becomes a badge on the document glyph. */
+  .doc-btn { position: relative; }
+  .doc-btn .dot { position: absolute; top: 9px; left: 24px; width: 7px; height: 7px; margin: 0; background: var(--pe-accent); box-shadow: 0 0 0 2px var(--pe-surface-solid); }
   .doc-btn .doc-glyph { display: inline-flex; }
   .doc-btn { padding: 0 6px 0 10px; }
   .bar.lead .sep { display: none; }

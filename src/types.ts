@@ -92,7 +92,7 @@ export interface ExportOptions {
   scale?: number;
   /** For PNG: which frame (index). Default: current frame. */
   frame?: number;
-  /** For spritesheets: columns (default: all frames in one row). */
+  /** For spritesheets: columns (default: one row when it fits the browser's image limits, otherwise a near-square grid). */
   columns?: number;
   /** Cancels a long GIF encode. */
   signal?: AbortSignal;

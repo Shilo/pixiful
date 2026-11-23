@@ -14,8 +14,8 @@ A minimalist, canvas-first pixel art editor for the browser — and the same edi
 - **Looks and feels like a pro Mac/iPad app:** canvas-first, controls float in a few quiet groups, the active tool's options appear by name, light and dark themes, 44 px touch targets on tablets.
 - **Layers:** add, duplicate, delete, rename, reorder (drag or Alt+↑/↓), show/hide, lock, opacity, merge down.
 - **Animation:** frames, duplicate, reorder, per-frame timing, playback, live preview, onion skin; export animated GIF or a sprite sheet.
-- **Colour:** primary/secondary colours (right-click paints the second), HSV picker with alpha and hex, editable palette, load/save `.hex` and GIMP `.gpl` palettes, palette from image.
-- **Files:** open PNG, GIF, JPEG, WebP (or drop them on the canvas); export PNG/GIF/sheet at 1–16× nearest-neighbour scale; editable project files that keep layers and frames; autosave in the standalone app.
+- **Colour:** primary/secondary colours (right-click paints the secondary), HSV picker with alpha and hex, editable palette, load `.hex` and GIMP `.gpl` palettes and save `.hex`, palette from image.
+- **Files:** open PNG, GIF, JPEG, WebP (or drop them on the canvas); export PNG/GIF/sheet at 1–64× nearest-neighbour scale (within the browser's image limits); editable project files that keep layers and frames; autosave in the standalone app.
 - **Unlimited-feeling undo** with a memory budget: every action, including layer and frame changes.
 - **Keyboard first:** Aseprite-style shortcuts; press `?` in the editor for the full sheet.
 

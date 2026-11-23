@@ -20,6 +20,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
     }
     else if (k === "class") el.className = String(v);
     else if (k === "html") el.innerHTML = String(v);
+    // CSSOM, not a style attribute: allowed under a strict style-src policy.
+    else if (k === "style") el.style.cssText = String(v);
     else if (v === true) el.setAttribute(k, "");
     else el.setAttribute(k, String(v));
   }
