@@ -7,7 +7,9 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     minify: true,
-    sourcemap: true,
+    // Maps ship next to the files, but no file carries a sourceMappingURL comment
+    // (the inlined GIF worker included), so stock distribution guards accept the package.
+    sourcemap: "hidden",
     lib: {
       entry: { index: "src/index.ts", core: "src/core/index.ts" },
       formats: ["es"],

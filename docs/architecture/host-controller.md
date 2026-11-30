@@ -251,6 +251,14 @@ An independent review of `3430f6b` returned "not ready" with four blockers and s
 | `load()` called from preflight let a command report success for the replaced session | Replacing the document while a change is checked or applied is refused with `busy`; a command re-checks the document after settling |
 | A capture during an open stroke reported a never-committed cel as `transparent` | Captures and `readCel` use committed allocation state as well as committed bytes |
 
+**Studio dogfood of `c682936`** passed offline in a disposable PixelDoll checkout:
+- direct entry into the intended frame, layer and tool;
+- shared Undo for raster and joint edits;
+- file-free Save and retry through PixelDoll's IndexedDB writer;
+- reload, and export of the accepted pixels.
+
+It found one packaging issue: the inlined GIF worker carried a `sourceMappingURL` comment that PixelDoll's distribution guard rejects. The library now builds with `sourcemap: "hidden"`. The `.map` files still ship, but no file references them. `npm run test:integration` fails if any packaged file carries the comment.
+
 **Not changed, by decision:** tokens stay opaque in-memory objects (persist your own baselines). `PixelDocument.host` and the other session bookkeeping on `/core` are internal, not part of the supported contract. The Studio dogfood remains a separate task.
 
 ## 7. For the PixelDoll integration session

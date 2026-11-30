@@ -8,7 +8,7 @@
 //
 // Usage: node scripts/integration.mjs [--keep]
 import { execSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -53,6 +53,14 @@ const nodeCheck = [
 writeFileSync(join(work, "node-check.mjs"), nodeCheck);
 cpSync(join(work, "node-check.mjs"), join(work, "examples", "vanilla-js", "node-check.mjs"));
 run("node node-check.mjs", join(work, "examples", "vanilla-js"));
+
+// Distribution guard: no shipped file (including the inlined GIF worker) may carry a sourceMappingURL comment.
+const installed = join(work, "examples", "vanilla-js", "node_modules", "@pixeldoll", "editor", "dist");
+const withComment = readdirSync(installed, { recursive: true })
+  .map(String)
+  .filter((f) => /\.(js|mjs|css)$/.test(f) && readFileSync(join(installed, f), "utf8").includes("sourceMappingURL"));
+if (withComment.length) throw new Error(`sourceMappingURL comments in the package: ${withComment.join(", ")}`);
+console.log("no sourceMappingURL comments in the package");
 
 // No-build static site: copy the *installed* package's files, proving the
 // published tarball alone is enough. The host example's shared logic runs here too.

@@ -439,3 +439,27 @@ test("a gesture whose target changes inside begin() is cancelled once and never 
   await page.mouse.click(p.x, p.y);
   expect(await page.evaluate(() => (window as unknown as { __log: string[] }).__log)).toEqual(["cancel:target-change"]);
 });
+
+test("the packaged library exports a GIF through its inlined worker (no sourceMappingURL in the package)", async ({ page }) => {
+  await page.addInitScript(() => {
+    const W = window.Worker;
+    (window as unknown as { __workers: number }).__workers = 0;
+    window.Worker = class extends W {
+      constructor(url: string | URL, opts?: WorkerOptions) {
+        super(url, opts);
+        (window as unknown as { __workers: number }).__workers++;
+      }
+    } as typeof Worker;
+  });
+  const { errors } = await openHost(page);
+  const out = await page.evaluate(async () => {
+    const el = document.querySelector("pixel-editor") as unknown as { exportImage(o: { format: string }): Promise<Blob> };
+    const b = await el.exportImage({ format: "gif" });
+    const head = new TextDecoder().decode(new Uint8Array(await b.slice(0, 6).arrayBuffer()));
+    return { head, size: b.size, workers: (window as unknown as { __workers: number }).__workers };
+  });
+  expect(out.head).toBe("GIF89a");
+  expect(out.size).toBeGreaterThan(100);
+  expect(out.workers).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});

@@ -1,16 +1,16 @@
 # Test results
 
-Latest full run: 2026-11-30, after review rounds 1 and 2 of the host controller and viewport extension API ([host-controller.md](../architecture/host-controller.md)). Environment: Windows 11, Node 25, and Playwright with Chromium, Firefox and WebKit.
+Latest full run: 2026-11-30, after review rounds 1 and 2 and the PixelDoll Studio dogfood packaging fix of the host controller and viewport extension API ([host-controller.md](../architecture/host-controller.md)). Environment: Windows 11, Node 25, and Playwright with Chromium, Firefox and WebKit.
 
 | Layer | Command | Result |
 |---|---|---|
 | Typecheck (strict) | `npm run typecheck` | clean |
 | Unit (Vitest) | `npm test` | 113 passed (8 files) |
 | Build (library and app) | `npm run build` | ok |
-| Size budget | `npm run size` | Loader 2.96 KiB of 3 KiB. Editor chunk 51.71 KiB of 60 KiB. First interaction 71.59 KiB of 80 KiB. GIF encoder not in the initial graph. |
-| End-to-end, 3 engines, including axe | `npm run test:e2e` | 184 passed, 20 skipped |
+| Size budget | `npm run size` | Loader 2.90 KiB of 3 KiB. Editor chunk 51.67 KiB of 60 KiB. First interaction 71.46 KiB of 80 KiB. GIF encoder not in the initial graph. |
+| End-to-end, 3 engines, including axe | `npm run test:e2e` | 187 passed, 20 skipped |
 | Device matrix (profiles × base, panels and rotation × 3 engines) | `npm run test:devices` | 261 passed, 36 skipped, **retries: 0** |
-| Clean-install integration | `npm run test:integration` | 21 passed, plus the Node import check of the root and `/core` entries. |
+| Clean-install integration | `npm run test:integration` | 21 passed, plus the Node import check of the root and `/core` entries and a check that no packaged file carries a `sourceMappingURL` comment. |
 
 Skipped tests:
 - **End-to-end:** checks that run in one engine only, such as axe, and the two Chromium-only multi-touch tests, which are driven through CDP.
