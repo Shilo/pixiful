@@ -7,8 +7,8 @@ Latest full run: 2026-11-30, after merging iteration 6 into `main` and the follo
 | Typecheck (strict) | `npm run typecheck` | clean |
 | Unit (Vitest) | `npm test` | 139 passed (9 files) |
 | Build (library and app) | `npm run build` | ok |
-| Size budget | `npm run size` | Loader 2.91 KiB of 3 KiB. Editor chunk 57.71 KiB of 60 KiB. First interaction 77.58 KiB of 80 KiB. GIF encoder not in the initial graph. |
-| End-to-end, 3 engines, including axe | `npm run test:e2e` | 258 passed, 24 skipped |
+| Size budget | `npm run size` | Loader 2.91 KiB of 3 KiB. Editor chunk 57.82 KiB of 60 KiB. First interaction 77.69 KiB of 80 KiB (soft targets). GIF encoder not in the initial graph. |
+| End-to-end, 3 engines, including axe | `npm run test:e2e` | 261 passed, 24 skipped |
 | Device matrix (profiles × base, panels and rotation × 3 engines) | `npm run test:devices` | 261 passed, 36 skipped, **retries: 0** |
 | Clean-install integration | `npm run test:integration` | 21 passed, plus the Node import check of the root and `/core` entries and a check that no packaged file carries a `sourceMappingURL` comment. |
 

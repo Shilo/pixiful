@@ -58,6 +58,33 @@ export async function storeAutosave(v: Autosave): Promise<void> {
   });
 }
 
+/** The previous drawing's record, if any (the one replaced when another drawing was started or opened). */
+export const loadPrevious = async (): Promise<Autosave | null> => ((await tx<Autosave>("readonly", (s) => s.get(PREVIOUS))) as Autosave | undefined) ?? null;
+
+/**
+ * Swaps the current and previous records in one transaction and resolves with
+ * the record that is now current (the recovered drawing), or null when there
+ * is no previous drawing. Recovering is therefore reversible: the drawing it
+ * replaces becomes the previous one.
+ */
+export async function swapWithPrevious(): Promise<Autosave | null> {
+  let recovered: Autosave | null = null;
+  await tx("readwrite", (s) => {
+    const cur = s.get(KEY);
+    const prev = s.get(PREVIOUS);
+    prev.onsuccess = () => {
+      const p = prev.result as Autosave | undefined;
+      if (!p) return;
+      recovered = p;
+      const c = cur.result as Autosave | undefined;
+      s.put(p, KEY);
+      if (c) s.put(c, PREVIOUS);
+      else s.delete(PREVIOUS);
+    };
+  });
+  return recovered;
+}
+
 /**
  * Clears the record only if it still belongs to `docId` and is no newer than the
  * saved snapshot (`seq`), so edits made while a save was in flight are never erased.

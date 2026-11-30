@@ -18,7 +18,7 @@ Nothing under `src/`, `app/` or `test/` was edited.
 
 ## Verdict
 
-At desktop sizes, in dark mode and on phones in portrait, Studio is finished work. Shots [01](shots/design/01-desktop-1440-dark-first-run.png), [23](shots/design/23-phone-390x844-light.png), [25](shots/design/25-phone-colour-sheet-dark.png) and [11](shots/design/11-export-dialog-light.png) would not look out of place next to Pixelmator Pro.
+At desktop sizes, in dark mode and on phones in portrait, Studio is finished work. Shots 01, 23, 25 and 11 would not look out of place next to Pixelmator Pro.
 
 I re-measured iteration 4's sections C, D and F on the rendered build. **Most of it holds. Four claims do not:**
 - **D3:** Undo still moves.
@@ -30,30 +30,30 @@ Each has a CSS-sized fix. Below them are consistency debts in menus and the shor
 
 | Iteration 4 decision | Holds in the build? | Evidence |
 |---|---|---|
-| C2 Export word ≥ 641 px, share glyph below | **Yes** | [19](shots/design/19-ipad-portrait-820x1180-light.png) at 820 shows "Export…", and [23](shots/design/23-phone-390x844-light.png) shows the share circle. No empty buttons at any size (`emptyButtons: []`). |
-| C3 Options never wrap; collapse when the artboard would be under 112 px | **Partly** | Nothing wraps anywhere, and 320 × 568 collapses ([22](shots/design/22-phone-320x568-dark.png)). But the 320 × 320 embed renders a **96 px** artboard with the bar expanded ([31](shots/design/31-embed-320x320-dark.png); `data-view` zoom 3 × 32). See item 1. |
-| C4 Zoom capsule hides on short and coarse phone hosts | **Partly** | Phone portrait: yes. **Phone landscape 844 × 390: no** ([24](shots/design/24-phone-landscape-844x390-dark.png)). See item 1. |
-| C5 Dialogs clamp and scroll | Yes | [30](shots/design/30-phone-320-gestures-sheet-light.png) |
-| C6 Colour bottom sheet; add button in the title row | Yes | [25](shots/design/25-phone-colour-sheet-dark.png). Knob clearance is item 10. |
+| C2 Export word ≥ 641 px, share glyph below | **Yes** | 19 at 820 shows "Export…", and 23 shows the share circle. No empty buttons at any size (`emptyButtons: []`). |
+| C3 Options never wrap; collapse when the artboard would be under 112 px | **Partly** | Nothing wraps anywhere, and 320 × 568 collapses (22). But the 320 × 320 embed renders a **96 px** artboard with the bar expanded (31; `data-view` zoom 3 × 32). See item 1. |
+| C4 Zoom capsule hides on short and coarse phone hosts | **Partly** | Phone portrait: yes. **Phone landscape 844 × 390: no** (24). See item 1. |
+| C5 Dialogs clamp and scroll | Yes | 30 |
+| C6 Colour bottom sheet; add button in the title row | Yes | 25. Knob clearance is item 10. |
 | C7 Equal bar heights; 12 px gutter | Mostly | Zoom capsule 44/56 = bars. One 8 px gap at 720 × 300 (item 11). |
-| D1 Snapped checker; lighter grid in light | **Partly** | The checker is snapped ([40](shots/design/40-light-auto-grid-strength-crop.png)). The grid token is wrong under `theme="auto"`. See item 3. |
-| D2 Two "on" styles | Yes | [02](shots/design/02-top-bars-2x-crop.png), [29](shots/design/29-phone-320-options-popover-light.png) |
-| D3 Unsaved dot slot reserved; Undo never moves | **No** | Undo x = 121 → 136 after the first stroke ([41](shots/design/41-undo-shift-before-after.png)). See item 2. |
+| D1 Snapped checker; lighter grid in light | **Partly** | The checker is snapped (40). The grid token is wrong under `theme="auto"`. See item 3. |
+| D2 Two "on" styles | Yes | 02, 29 |
+| D3 Unsaved dot slot reserved; Undo never moves | **No** | Undo x = 121 → 136 after the first stroke (41). See item 2. |
 | D4 Dim only after 350 ms | Yes (code: `styles.ts:397-399`) | |
-| D5 No stray separators; Show/Hide pairs | Yes | [04](shots/design/04-document-menu-dark.png), [26](shots/design/26-phone-document-menu-dark.png) |
-| D6 Shortcuts sheet: two columns, sticky Done, ⌘⇧Z | Yes, with alignment defects | [37](shots/design/37-shortcuts-desktop-dark.png). See item 8. |
-| D7 Export dialog | Yes | [11](shots/design/11-export-dialog-light.png) |
+| D5 No stray separators; Show/Hide pairs | Yes | 04, 26 |
+| D6 Shortcuts sheet: two columns, sticky Done, ⌘⇧Z | Yes, with alignment defects | 37. See item 8. |
+| D7 Export dialog | Yes | 11 |
 | D8 44 px colour tracks on touch | Yes (the `::before` hit area) | |
 | D9 First-run caption under the artboard | Yes, at every size | |
-| D10 Round well, active state, sub-line only when meaningful | Yes | [03](shots/design/03-desktop-1440-dark-panels.png), [39](shots/design/39-ipad-landscape-colour-popover-dark.png) |
-| F1 Mirror glyphs | Yes. "Mirror left and right" draws the vertical axis. | [02](shots/design/02-top-bars-2x-crop.png) |
+| D10 Round well, active state, sub-line only when meaningful | Yes | 03, 39 |
+| F1 Mirror glyphs | Yes. "Mirror left and right" draws the vertical axis. | 02 |
 | F2 44 px dialog controls on touch | Yes | |
-| F3 Touch help | Yes, but the sheet is titled "Keyboard shortcuts" (item 8) | [30](shots/design/30-phone-320-gestures-sheet-light.png) |
+| F3 Touch help | Yes, but the sheet is titled "Keyboard shortcuts" (item 8) | 30 |
 | F4 Well plate | Yes | |
-| F5 Phone colour sheet Done | Yes | [25](shots/design/25-phone-colour-sheet-dark.png) |
-| F10 Duplicate in Layer actions | Yes | [34](shots/design/34-layer-actions-menu-light.png) |
+| F5 Phone colour sheet Done | Yes | 25 |
+| F10 Duplicate in Layer actions | Yes | 34 |
 
-**Checked and fine:** at 20 host sizes, no element paints outside the host (`overflow: []`). The colour sheet's `.colors` scroller is the only exception, and it is intentional. No coarse target is under 44 px. Icon sizes are 16, 17, 18, 20 and 21, all at 1.75 px stroke. 4K, ultrawide and portrait-monitor layouts anchor correctly ([16](shots/design/16-4k-3840x2160-dark.png), [17](shots/design/17-ultrawide-3440x1440-light.png), [18](shots/design/18-portrait-monitor-1080x1920-dark.png)).
+**Checked and fine:** at 20 host sizes, no element paints outside the host (`overflow: []`). The colour sheet's `.colors` scroller is the only exception, and it is intentional. No coarse target is under 44 px. Icon sizes are 16, 17, 18, 20 and 21, all at 1.75 px stroke. 4K, ultrawide and portrait-monitor layouts anchor correctly (16, 17, 18).
 
 ### Nielsen (Operate)
 
@@ -89,12 +89,12 @@ Each has a CSS-sized fix. Below them are consistency debts in menus and the shor
 
 **Evidence**
 
-Phone landscape, 844 × 390 on a coarse pointer ([24](shots/design/24-phone-landscape-844x390-dark.png)):
+Phone landscape, 844 × 390 on a coarse pointer (24):
 - Lead and trail bars (56 px), then the options capsule on a second row (`ctx-below`, 56 px), then the zoom capsule (286 × 56) bottom right.
 - The artboard is **128 px** (`data-view` zoom 12 device px at 3× → 4 css px × 32). That is 33 % of the height on the device that most needs the room.
 - The C4 rule `@media (pointer: coarse) { @container pe (max-width: 640px) { .zoombar{display:none} } }` (`styles.ts:591`) only fires in portrait, and `max-height: 360px` (`:589`) misses a 390 px-high phone.
 
-320 × 320 embed ([31](shots/design/31-embed-320x320-dark.png)):
+320 × 320 embed (31):
 - The artboard is **96 px** (`data-view` zoom 3).
 - The `< 112` test at `workspace.ts:392` measures the insets but evidently does not count the artboard's own corner-mark and caption margins, so it never trips.
 
@@ -116,7 +116,7 @@ Add the 844 × 390 coarse case to the device suite, with the assertion that the 
 ### 2. MUST: Undo still jumps 15 px when the document becomes dirty (D3 is not delivered)
 
 **Evidence:**
-- [41](shots/design/41-undo-shift-before-after.png).
+- 41.
 - Undo's left edge moves from x = 121.0 to x = 136.0 on the first click (`metrics2.json` `undoShift`), and the lead capsule grows from 182 to 197 px.
 
 **Cause:**
@@ -138,7 +138,7 @@ Regression test: the Undo button's x is unchanged after one stroke.
 
 **Evidence:**
 - Computed `--pe-grid` on the standalone app in light mode is `rgba(0, 0, 0, 0.18)` (`metrics.json` `lightTokens`).
-- [40](shots/design/40-light-auto-grid-strength-crop.png): grey rules frame every white checker cell. The grid is on by default.
+- 40: grey rules frame every white checker cell. The grid is on by default.
 - `:host([theme="light"])` sets `--pe-grid: rgba(0,0,0,.07)` (`styles.ts:108`). The duplicated `@media (prefers-color-scheme: light) :host([theme="auto"])` block (`:115–146`) was never given that line.
 - Every standalone user in light mode sees the heavy grid.
 
@@ -149,7 +149,7 @@ Regression test: the Undo button's x is unchanged after one stroke.
 ### 4. MUST: The View menu advertises F3 for onion skin, and F3 does nothing
 
 **Evidence:**
-- `workspace.ts:1484` shows `kbd: "F3"` ([32](shots/design/32-view-menu-light.png)).
+- `workspace.ts:1484` shows `kbd: "F3"` (32).
 - There is no F3 handler anywhere in `src/` (grep).
 - The real key is **O** (`:663`), which is what the timeline button tooltip (`:237`), the Frame actions menu (`:1665`) and the shortcuts sheet say.
 
@@ -158,7 +158,7 @@ Regression test: the Undo button's x is unchanged after one stroke.
 ### 5. MUST: Body text in `label-3` fails WCAG AA contrast in light mode
 
 **Evidence:**
-- The Canvas size hint ("Adds or trims space around the art…", `workspace.ts:1891`) and the "px" suffix in New (`:1846`) use `color: var(--pe-label-3)` ([36](shots/design/36-canvas-size-dialog-light.png)).
+- The Canvas size hint ("Adds or trims space around the art…", `workspace.ts:1891`) and the "px" suffix in New (`:1846`) use `color: var(--pe-label-3)` (36).
 - In light mode, label-3 (`rgba(60,60,67,.56)`) on white is about #929295, which is **≈3.1:1**. In dark mode it is about 4.3:1.
 - Both fail 1.4.3 (4.5:1) at 13 px.
 - DESIGN.md reserves label-3 for disabled controls and the dot.
@@ -168,10 +168,10 @@ Regression test: the Undo button's x is unchanged after one stroke.
 ### 6. MUST: Menus mix icon and no-icon rows in one group, the text column is ragged by 2 px, and disabled icons are not dimmed
 
 **Evidence:**
-- [32](shots/design/32-view-menu-light.png) (View): in one group, "Actual size" has no icon among Zoom in, Zoom out and Fit. In another, "Show rulers" and "Focus mode" have none beside grid and onion.
-- [34](shots/design/34-layer-actions-menu-light.png) (Layer actions): Rename and Lock transparency have none, while Duplicate has one. Move up and Move down have none, while Merge down has one.
+- 32 (View): in one group, "Actual size" has no icon among Zoom in, Zoom out and Fit. In another, "Show rulers" and "Focus mode" have none beside grid and onion.
+- 34 (Layer actions): Rename and Lock transparency have none, while Duplicate has one. Move up and Move down have none, while Merge down has one.
 - The placeholder is `h("span", { style: "width:16px" })` (`workspace.ts:1426`), but icons are 18 px (`.menu button svg`). Labels in icon-less rows therefore start 2 px left of their neighbours (4 device px in the 2× shots).
-- Disabled rows grey the text (`label-3`) but leave the glyph at `label-2` ([34](shots/design/34-layer-actions-menu-light.png): the Merge down icon is darker than its label).
+- Disabled rows grey the text (`label-3`) but leave the glyph at `label-2` (34: the Merge down icon is darker than its label).
 - HIG Menus (updated 2026-06-08): "provide icons for all menu items in a group, or none of them" ([menus](https://developer.apple.com/design/human-interface-guidelines/menus), read 2026-11-22; extract in `research-cache/design5/hig-menus.json`).
 
 **Fix** (removal, which is the simpler path):
@@ -190,7 +190,7 @@ Regression test: the Undo button's x is unchanged after one stroke.
 
 ### 8. MUST: The shortcuts sheet is mis-inset, its columns start at different heights, it leads with Touch on desktop, and on touch its title contradicts its menu item
 
-**Evidence** ([37](shots/design/37-shortcuts-desktop-dark.png) desktop; [30](shots/design/30-phone-320-gestures-sheet-light.png) at 320):
+**Evidence** (37 desktop; 30 at 320):
 - The title text is inset 20 px, but the rows start at **41 px** (`metrics2.json` `sheetInset`). `dialog .body` pads 20 px and `.sheet` pads another 20 px (`styles.ts:492`). At 320 px this squeezes the rows to about 190 px, so "Cancel a stroke / Second finger" wraps into a two-line jumble.
 - The first column's heading sits 14 px lower than the second's. The `h3` top margin applies at the top of column 1 but is truncated at the column break.
 - On a mouse-and-keyboard desktop, the first group is **Touch** (Pinch, Two-finger drag).
@@ -209,7 +209,7 @@ Regression test: the Undo button's x is unchanged after one stroke.
 ### 9. NICE (high): "Filled" uses the Fill tool's paint-bucket glyph
 
 **Evidence:**
-- [29](shots/design/29-phone-320-options-popover-light.png): in the Shapes options, the Filled toggle shows the same bucket as the Fill tool in the dock below it (`workspace.ts:861`, icon `"fill"`).
+- 29: in the Shapes options, the Filled toggle shows the same bucket as the Fill tool in the dock below it (`workspace.ts:861`, icon `"fill"`).
 - On compact hosts, where toggles are icon-only, it reads as "switch to Fill".
 
 **Fix:**
@@ -219,7 +219,7 @@ Regression test: the Undo button's x is unchanged after one stroke.
 ### 10. NICE: The opacity knob meets the sheet edge on touch
 
 **Evidence:**
-- [25](shots/design/25-phone-colour-sheet-dark.png) and [39](shots/design/39-ipad-landscape-colour-popover-dark.png): at 100 % alpha, the 24 px coarse knob overhangs the track by 12 px, but `.picker` pads only 8 px (`styles.ts:477`). The ring therefore sits about 1 px from the sheet's edge.
+- 25 and 39: at 100 % alpha, the 24 px coarse knob overhangs the track by 12 px, but `.picker` pads only 8 px (`styles.ts:477`). The ring therefore sits about 1 px from the sheet's edge.
 - The fine-pointer knob (16 px) is fine.
 
 **Fix:** in the `@media (pointer: coarse)` block (`:149`), add `.picker { padding-inline: 12px; }`.
@@ -227,7 +227,7 @@ Regression test: the Undo button's x is unchanged after one stroke.
 ### 11. NICE: Wide-but-short embeds: the rail sits 8 px under the options capsule
 
 **Evidence:**
-- [31 720 × 300](shots/design/31-embed-720x300-dark.png): the `bar ctx` bottom is 362 and the `rail` top is 370, an **8 px** gap against the 12 px gutter (`metrics.json` `overlaps`).
+- 31 720 × 300: the `bar ctx` bottom is 362 and the `rail` top is 370, an **8 px** gap against the 12 px gutter (`metrics.json` `overlaps`).
 - The rail-top clamp (`workspace.ts:368`) computes `below = max(lead.bottom, ctx.bottom) - ar.top + 8`, an 8 px gap rather than the 12 px gutter.
 
 **Fix:** `workspace.ts:368`: change `+ 8` to `+ 12`. This is the `gap` value set two lines above.
@@ -235,7 +235,7 @@ Regression test: the Undo button's x is unchanged after one stroke.
 ### 12. NICE: The New dialog presets row ignores the label column (deferred item "New dialog alignment")
 
 **Evidence:**
-- [35](shots/design/35-new-dialog-light.png): the size fields start at x = 621, while the 16²…256² capsules start at x = 531 (`metrics2.json` `newDialog`), under the "Size" label.
+- 35: the size fields start at x = 621, while the 16²…256² capsules start at x = 531 (`metrics2.json` `newDialog`), under the "Size" label.
 - This is the one dialog row that breaks the label | control grid.
 
 **Fix:**
@@ -260,19 +260,19 @@ Regression test: the Undo button's x is unchanged after one stroke.
 ### 14. NICE: The Options pill is a different height and has no open state
 
 **Evidence:**
-- [22](shots/design/22-phone-320x568-dark.png), [29](shots/design/29-phone-320-options-popover-light.png): on touch the pill is 44 px, the bars are 56 px, and the dock is 50 px at 320 px.
+- 22, 29: on touch the pill is 44 px, the bars are 56 px, and the dock is 50 px at 320 px.
 - While its popover is open, nothing on the pill changes. The colour well does get an active state (D10).
 
 **Fix:**
 - `.options-more { height: calc(var(--pe-ctl) + 12px); padding: 0 18px 0 14px; }`.
 - Set `aria-expanded` in `openOptionsPopover` and on close, and style it with `.options-more[aria-expanded="true"] { background: var(--pe-fill); }` (the same pattern as `.well`).
-- The carried-over "dock width parity" item ([23](shots/design/23-phone-390x844-light.png): 299 px capsule over a 318 px dock) is a taste call. I would leave it: equalising them would add a width rule for little gain.
+- The carried-over "dock width parity" item (23: 299 px capsule over a 318 px dock) is a taste call. I would leave it: equalising them would add a width rule for little gain.
 
 ### 15. NICE: DESIGN.md has drifted from the shipped tokens (documentation only)
 
 These change `DESIGN.md`, not `src/`:
 - `check-a` and `check-b` in dark mode are documented as #3a3a3e / #303034, but ship as **#5e5e63 / #56565b** (`styles.ts:47,49`).
-- The selected layer row is documented as a deep-blue fill with white text. It ships as `accent-tint` ([03](shots/design/03-desktop-1440-dark-panels.png)). The tint is the better choice, so update the doc.
+- The selected layer row is documented as a deep-blue fill with white text. It ships as `accent-tint` (03). The tint is the better choice, so update the doc.
 - Add `thumb: 6px` and the concentric well (item 13).
 - Change the "Below 640 × 520 the zoom capsule hides" line to match item 1.
 
@@ -280,7 +280,7 @@ These change `DESIGN.md`, not `src/`:
 
 ## Areas with nothing practical left
 
-- **4K at 1×** ([16](shots/design/16-4k-3840x2160-dark.png)): the chrome is small but crisp and anchored. Real 4K setups run at 150–200 % OS scaling, which the build already handles at 2×. Hosts that want bigger chrome can already set `pixel-editor { --pe-ctl: 40px; --pe-tool: 48px; }`, because outer styles override `:host`. Document that in `public-api.md` rather than build a density option.
+- **4K at 1×** (16): the chrome is small but crisp and anchored. Real 4K setups run at 150–200 % OS scaling, which the build already handles at 2×. Hosts that want bigger chrome can already set `pixel-editor { --pe-ctl: 40px; --pe-tool: 48px; }`, because outer styles override `:host`. Document that in `public-api.md` rather than build a density option.
 - **Motion:** sheets fade and scale over 200 ms, switches slide, and the chrome dims after 350 ms. Reduced motion zeroes everything. Nothing to add.
 - **Export dialog, colour sheet, phone portrait, rail, Layers panel, timeline:** clean at every size measured.
 - **Custom tooltips, Symmetry merge, and two- or three-finger tap:** still worth doing, but each is a new component or gesture with its own risk. They stay future work in the final iteration.

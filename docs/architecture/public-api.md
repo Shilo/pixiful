@@ -111,6 +111,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `onSaveStart` | `() => void` | — called synchronously when a user-initiated save starts, inside the click's user activation (e.g. to open `showSaveFilePicker`) |
 | `saveButton` | `boolean` | `true` — show the Save button when `onSave` is set; ⌘/Ctrl+S and the Document menu still save |
 | `projectDownload` | `boolean` | `true` — show "Download project file" in the Document menu |
+| `documentMenuItems` | `() => Array<{ label, run, disabled? }>` | — extra Document-menu rows, read each time the menu opens (the standalone app uses it for "Recover previous drawing") |
 | `onClose` | `() => void` | — (button hidden without it) |
 | `onChange` | `() => void` | — called after every edit/undo/redo; debounce before heavy work |
 | `onDirtyChange` | `(dirty: boolean) => void` | — |

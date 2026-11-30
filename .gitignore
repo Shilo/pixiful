@@ -12,3 +12,10 @@ research-cache/
 .impeccable/review/
 .impeccable/config.local.json
 docs/handoffs/
+
+# Screenshots are not kept in the repository (owner decision). Tests and scripts
+# still write them here locally for inspection; past ones remain in git history.
+docs/testing/screenshots/
+docs/testing/devices/
+docs/iterations/*/shots/
+docs/research/screenshots/

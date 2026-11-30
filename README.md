@@ -2,10 +2,7 @@
 
 A minimalist, canvas-first pixel art editor for the browser — and the same editor as a tiny, framework-free component you can drop into any web app.
 
-> "pixeldoll" is a temporary codename. The package name `@pixeldoll/editor` is a placeholder until the product is named. Nothing has been published.
-
-![The editor with a sample sprite, layers and frames open](docs/testing/screenshots/03-layers-frames-selection.png)
-<sub>Sample sprite is synthetic demo content made for this project.</sub>
+> "pixeldoll" is a temporary codename. The product, the package (`@pixeldoll/editor`) and the repository directory will be renamed; see [to do](docs/project/todo.md). Nothing has been published.
 
 ## What it does
 
@@ -104,7 +101,7 @@ First time: `npx playwright install chromium firefox webkit`.
 - Product: [PRODUCT.md](PRODUCT.md) · Design: [principles](docs/design/design-principles.md), [design system](docs/design/design-system.md), [layout decision](docs/design/workspace-layout.md), [DESIGN.md](DESIGN.md)
 - Architecture: [overview](docs/architecture/architecture.md), [ADRs](docs/architecture/adr/), [public API](docs/architecture/public-api.md), [host controller](docs/architecture/host-controller.md)
 - Research: [competitive analysis](docs/research/competitive-analysis.md), [UX research](docs/research/ux-research.md), [technology comparison](docs/research/technology-comparison.md), [licence audit](docs/research/license-audit.md)
-- Quality: [testing strategy](docs/testing/testing-strategy.md), [test results](docs/testing/test-results.md), [performance budget](docs/performance/performance-budget.md), [accessibility](docs/testing/accessibility.md), [known issues](docs/project/known-issues.md)
+- Quality: [testing strategy](docs/testing/testing-strategy.md), [test results](docs/testing/test-results.md), [performance budget](docs/performance/performance-budget.md), [accessibility](docs/testing/accessibility.md), [known issues](docs/project/known-issues.md), [to do](docs/project/todo.md)
 
 ## Licence
 

@@ -8,7 +8,7 @@ The editor now opens on a bright sheet of pixel paper with a row of colours unde
 
 ### The first screen
 
-![Before and after: first run on desktop, dark theme](shots/compare-desktop-first-run.png)
+*(Screenshot removed from the repository: Before and after: first run on desktop, dark theme. It remains in the git history.)*
 
 - **The paper is light in both themes.** Before, the dark theme drew on a mid-grey checkerboard and the default ink almost disappeared. Now the paper is the brightest thing on screen and a drawing looks the same in both themes.
 - **Colours are on screen.** A palette bar under the paper holds the current colour and twelve basic swatches (more by scrolling; every colour in the popover). Before, the only colour control was a small chip at the bottom of the tool rail.
@@ -16,20 +16,20 @@ The editor now opens on a bright sheet of pixel paper with a row of colours unde
 - **Controls arrive when they have something to do.** Undo and Redo appear with the first edit. Export is a plain button until there is something to export, then it turns blue. Fit appears when the view has been zoomed or moved.
 - **Buttons before the first stroke on desktop: 23 before, 18 now**, plus the row of colours.
 
-![Before and after: a drawing on desktop](shots/compare-desktop-drawn.png)
+*(Screenshot removed from the repository: Before and after: a drawing on desktop. It remains in the git history.)*
 
-![Before and after: light theme](shots/compare-desktop-light.png)
+*(Screenshot removed from the repository: Before and after: light theme. It remains in the git history.)*
 
 ### Help that explains itself
 
-![After: More options and a tooltip](shots/after-options-and-tooltip.png)
+*(Screenshot removed from the repository: After: More options and a tooltip. It remains in the git history.)*
 
 - **Tooltips** give each control a name, its shortcut and one plain line ("Fill · G · Fill an area with your colour"). Screen readers get the same text.
 - **Plain words** throughout: "This area / Everywhere" (fill), "Box / Same colour" (select), "New drawing", "Hide controls", "Shortcuts and gestures", zoom as "20×". The full list is in [decisions.md](decisions.md), section D.
 
 ### Phone and small embeds
 
-![Before and after: phone first run, and the 280 px embed](shots/compare-phone-and-embed.png)
+*(Screenshot removed from the repository: Before and after: phone first run, and the 280 px embed. It remains in the git history.)*
 
 - The palette row sits above the tool dock. Tool options open from one button, with labels (before: unlabelled icons).
 - A **two-finger tap undoes** and a **three-finger tap redoes**; the first-run line says so.
@@ -37,7 +37,7 @@ The editor now opens on a bright sheet of pixel paper with a row of colours unde
 
 ### Export
 
-![Before and after: the export dialog](shots/compare-export.png)
+*(Screenshot removed from the repository: Before and after: the export dialog. It remains in the git history.)*
 
 - The dialog shows the picture (the animation plays for a GIF).
 - The first export of a small drawing starts at a sharp size (a 32 × 32 drawing exports at 256 × 256), because a 1× export looks tiny and blurry elsewhere. The embed API default is unchanged (1×).

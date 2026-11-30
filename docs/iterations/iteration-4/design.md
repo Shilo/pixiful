@@ -44,7 +44,7 @@ The detector cannot see the visible defects below (an empty button, wrapped labe
 ### 1. MUST: The primary action (Export) renders as an empty blue disc on every compact host
 
 **Evidence:**
-- Seen in [19](shots/design/19-phone-320x568.png), [20](shots/design/20-phone-390x844-light.png), [21](shots/design/21-phone-landscape-844x390.png), [22](shots/design/22-fold-673x841.png), [27](shots/design/27-phone-colour-popover.png), [35](shots/design/35-embed-320x320.png) and iPad portrait 820 × 1180.
+- Seen in 19, 20, 21, 22, 27, 35 and iPad portrait 820 × 1180.
 - At `@container pe (max-width: 1000px)`, `.bar.trail .label-text { display:none }` hides the "Export…" text.
 - The only glyph, `span.tightest-only`, is shown only under `.app.tightest`.
 - Between those two states the button is `primary` with `padding: 0 14px` and no content. The result is a 72 × 44 blue pill on touch, and nothing tells you what it does.
@@ -62,7 +62,7 @@ The detector cannot see the visible defects below (an empty button, wrapped labe
 ### 2. MUST: "Pixel-perfect" wraps to two lines and is clipped by the capsule on touch
 
 **Evidence:**
-- Seen in [20](shots/design/20-phone-390x844-light.png) (390 × 844), [21](shots/design/21-phone-landscape-844x390.png), [22](shots/design/22-fold-673x841.png), [28](shots/design/28-phone-document-menu.png) and [29](shots/design/29-phone-layers-animate.png).
+- Seen in 20 (390 × 844), 21, 22, 28 and 29.
 - At 390 px, "perfect" is cut off at the capsule's right edge.
 - `button.toggle` has no `white-space: nowrap`, so the measured `ctx-icons` collapse never triggers: the label wraps instead of overflowing.
 - Iteration 3 decision B3 promised icon toggles on compact layouts, and they are not there.
@@ -74,7 +74,7 @@ The detector cannot see the visible defects below (an empty button, wrapped labe
 ### 3. MUST: The light canvas reads as plaid, because the checkerboard and the pixel grid are on different pitches
 
 **Evidence:**
-- [32-light](shots/design/32-checker-grid-2x-light.png), [15](shots/design/15-desktop-first-run-light-auto.png) and [20](shots/design/20-phone-390x844-light.png). At 2000 % the grid pitch is 20 px against an 8 px checker cell, so 2.5 cells fall inside each pixel and two lattices beat against each other. It is visible in dark ([01](shots/design/01-desktop-first-run-dark.png)) but loud in light.
+- 32-light, 15 and 20. At 2000 % the grid pitch is 20 px against an 8 px checker cell, so 2.5 cells fall inside each pixel and two lattices beat against each other. It is visible in dark (01) but loud in light.
 - In `src/ui/viewport.ts:335` the cell size is fixed at `8 * dpr`.
 - The grid colour is a hard-coded `rgba(20,20,30,.16)` (line 370), shared by both themes and drawn over the artwork.
 
@@ -92,7 +92,7 @@ Tokenise the grid as `--pe-grid`: dark `rgba(0,0,0,.18)`, light `rgba(0,0,0,.07)
 
 ### 4. MUST: Four different "on" treatments. The One Blue Rule is broken inside a single capsule
 
-**Evidence** ([33-dark](shots/design/33-ctx-states-2x-dark.png), [04](shots/design/04-desktop-layers-animate-dark.png), [07](shots/design/07-export-dialog-dark.png)):
+**Evidence** (33-dark, 04, 07):
 
 | Control | "On" treatment | Source |
 |---|---|---|
@@ -102,7 +102,7 @@ Tokenise the grid as `--pe-grid`: dark `rgba(0,0,0,.18)`, light `rgba(0,0,0,.07)
 | Export scale chips | Blue tint + 600 weight | `:437` |
 | Segmented control | Raised white | — |
 
-On first run, the lit "Pixel-perfect" pill is the second-loudest thing on screen after Export ([01](shots/design/01-desktop-first-run-dark.png)), for an option a newcomer does not need. HIG Toolbars (2025-12-16): "Reduce the use of toolbar backgrounds and tinted controls."
+On first run, the lit "Pixel-perfect" pill is the second-loudest thing on screen after Export (01), for an option a newcomer does not need. HIG Toolbars (2025-12-16): "Reduce the use of toolbar backgrounds and tinted controls."
 
 **Fix:** keep two states only.
 - **Selection in a set** (tool, segmented, scale): the existing deep fill for tools, the raised segment for everything else.
@@ -116,7 +116,7 @@ On first run, the lit "Pixel-perfect" pill is the second-loudest thing on screen
 
 ### 5. MUST: Undo jumps 15 px when the document becomes dirty
 
-**Evidence:** measured in `detail.json`. The lead capsule grows from 182 to 197 px on the first stroke, and **Undo moves from x = 121 to x = 136**, out from under a pointer that was about to press it ([01](shots/design/01-desktop-first-run-dark.png) against [04](shots/design/04-desktop-layers-animate-dark.png)). This is the deferred "reserved slot" item, and it is a real defect.
+**Evidence:** measured in `detail.json`. The lead capsule grows from 182 to 197 px on the first stroke, and **Undo moves from x = 121 to x = 136**, out from under a pointer that was about to press it (01 against 04). This is the deferred "reserved slot" item, and it is a real defect.
 
 **Fix** (`styles.ts`, CSS only):
 
@@ -145,8 +145,8 @@ Reduced motion already zeroes `--pe-dur`. Also zero the delay there: `@media (pr
 ### 7. MUST: The Document menu has a double separator (desktop) and an orphan separator (touch); toggle wording does not match
 
 **Evidence:**
-- [06](shots/design/06-document-menu-dark.png): the gap above "Keyboard shortcuts" is 32 px against 20 px for every other group. Two `<hr>` elements are stacked there.
-- [28](shots/design/28-phone-document-menu.png): a trailing rule with nothing under it. The cause is the stand-alone `"sep"` at `workspace.ts:1432` followed by a spread that starts with another `"sep"`.
+- 06: the gap above "Keyboard shortcuts" is 32 px against 20 px for every other group. Two `<hr>` elements are stacked there.
+- 28: a trailing rule with nothing under it. The cause is the stand-alone `"sep"` at `workspace.ts:1432` followed by a spread that starts with another `"sep"`.
 - "Show layers / Hide layers" sits next to "Animate / Hide animation".
 - HIG Menus (updated 2026-06-08) asks for "a single, toggled menu item that communicates the current state" ([menus](https://developer.apple.com/design/human-interface-guidelines/menus), read 2026-11-22).
 
@@ -158,7 +158,7 @@ Reduced motion already zeroes `--pe-dur`. Also zero the delay there: `@media (pr
 ### 8. MUST: The shortcuts sheet is one column, clipped at the bottom, has no Done button, and disagrees about Redo
 
 **Evidence:**
-- [08](shots/design/08-shortcuts-dark.png): one 460 px column runs off the bottom at "Nudge", with no visible way to scroll or close.
+- 08: one 460 px column runs off the bottom at "Nudge", with no visible way to scroll or close.
 - `dialog { max-width: min(460px, …) }` overrides `.scrim > dialog.wide { inline-size: min(100%, 640px) }`, so `columns: 2 230px` never gets room. Iteration 3's E6 is not actually delivered.
 - The sheet lists Redo as `Ctrl+Y` (`workspace.ts:1924`), while the tooltip and menu say `Ctrl+Shift+Z`.
 
@@ -169,7 +169,7 @@ Reduced motion already zeroes `--pe-dur`. Also zero the delay there: `@media (pr
 
 ### 9. MUST: The Export dialog repeats itself and its edges don't line up
 
-**Evidence** ([07](shots/design/07-export-dialog-dark.png), light crop at `research-cache/design/it4/export-crop.png`):
+**Evidence** (07, light crop at `research-cache/design/it4/export-crop.png`):
 - Scale is set three ways: preset chips, a slider, and a number field.
 - The actions row is inset 16 px against the body's 20 px, so "Download" overhangs the File name field by 4 px.
 - The chips are 28 px tall while the other controls are 32 px.
@@ -182,9 +182,9 @@ Reduced motion already zeroes `--pe-dur`. Also zero the delay there: `@media (pr
 ### 10. MUST: On compact hosts the colour popover should be a sheet, and its palette grid leaves a hollow column
 
 **Evidence:**
-- [27](shots/design/27-phone-colour-popover.png): the popover sits at x = 77–381.5 on a 390 px host (8.5 px right gutter against 12 px everywhere else). It covers the artboard, with no relationship to its anchor.
+- 27: the popover sits at x = 77–381.5 on a 390 px host (8.5 px right gutter against 12 px everywhere else). It covers the artboard, with no relationship to its anchor.
 - The palette is 4 columns, plus a 5th column that holds only "+", leaving an empty column down every other row. The cause is `.palette-row { grid-template-columns: minmax(0,1fr) auto }` with the add button as a sibling of `.swatches`.
-- The same hollow column shows on desktop ([05](shots/design/05-colour-popover-dark.png)).
+- The same hollow column shows on desktop (05).
 - HIG Popovers: "Reserve popovers for wide views; for compact views… use… a sheet" ([popovers](https://developer.apple.com/design/human-interface-guidelines/popovers), read 2026-11-22). HIG Sheets (updated 2026-03-24) recommends a medium detent and a grabber.
 
 **Fix:**
@@ -209,14 +209,14 @@ Reduced motion already zeroes `--pe-dur`. Also zero the delay there: `@media (pr
 .hue::before, .alpha::before { content: ""; position: absolute; inset: -8px 0; }
 ```
 
-The pointer listeners are already on `.hue` and `.alpha`, so the pseudo-element counts as a hit. Also, the knob sits flush against the popover's right edge in light mode ([16](shots/design/16-desktop-panels-colour-light.png)). Add `padding-inline: 8px` to `.picker`, so the 24 px knob never meets the sheet edge.
+The pointer listeners are already on `.hue` and `.alpha`, so the pseudo-element counts as a hit. Also, the knob sits flush against the popover's right edge in light mode (16). Add `padding-inline: 8px` to `.picker`, so the 24 px knob never meets the sheet edge.
 
 ### 12. MUST: The start hint covers the artboard on small hosts and sits off-centre in landscape
 
 **Evidence:**
-- [21](shots/design/21-phone-landscape-844x390.png): the hint is centred on the stage, not the artboard, and covers a third of a 240 px artboard.
-- [35](shots/design/35-embed-320x320.png): it covers half the artboard.
-- [19](shots/design/19-phone-320x568.png): it covers the artboard's lower edge.
+- 21: the hint is centred on the stage, not the artboard, and covers a third of a 240 px artboard.
+- 35: it covers half the artboard.
+- 19: it covers the artboard's lower edge.
 - In every case it is a floating card on top of the work. Procreate shows nothing. Pixelmator Pro on iPad shows nothing over an open canvas.
 
 **Fix** (simpler = better):
@@ -228,8 +228,8 @@ The pointer listeners are already on `.hue` and `.alpha`, so the pseudo-element 
 ### 13. MUST: Small embeds and 320 px phones are mostly chrome; the options capsule wraps onto three rows
 
 **Evidence:**
-- [19](shots/design/19-phone-320x568.png): `.bar.ctx` is 160 × 146 px (`ctx-wrap`), with orphaned vertical separators and a lone round toggle.
-- [35](shots/design/35-embed-320x320.png) (320 × 320 embed): the chrome covers about 70 % of the box, and the artboard is about 96 px.
+- 19: `.bar.ctx` is 160 × 146 px (`ctx-wrap`), with orphaned vertical separators and a lone round toggle.
+- 35 (320 × 320 embed): the chrome covers about 70 % of the box, and the artboard is about 96 px.
 - An `options-more` pill ("Options", which opens a popover) already exists in `workspace.ts:150`, but it is used only under `ctx-collapsed`.
 
 **Fix:** in the measured layout, prefer `ctx-collapsed` over `ctx-wrap` whenever wrapping would produce more than one row, or when the host height is ≤ 420 px. Delete the `.app.ctx-wrap` rule (`styles.ts:522`, also a stray 22 px radius). The pill then sits centred above the dock.
@@ -238,7 +238,7 @@ The pointer listeners are already on `.hue` and `.alpha`, so the pseudo-element 
 
 **Evidence:**
 - Bars measure 44 px; the zoom capsule measures 40 px (`zoombar` 246 × 40 in `metrics-all.json`). On touch the bars are 56 px and the zoom capsule 52 px, so the bottom-right capsule reads as a different family.
-- At 1180 × 820 ([24](shots/design/24-ipad-landscape-1180x820.png)), the options capsule ends at x = 847.3 and the trailing capsule starts at x = 856: an **8.7 px** gap against the 12 px gutter used everywhere else.
+- At 1180 × 820 (24), the options capsule ends at x = 847.3 and the trailing capsule starts at x = 856: an **8.7 px** gap against the 12 px gutter used everywhere else.
 
 **Fix:**
 - `styles.ts:309`: `.zoombar { height: calc(var(--pe-ctl) + 12px); padding: 0 6px; }`.
@@ -247,7 +247,7 @@ The pointer listeners are already on `.hue` and `.alpha`, so the pseudo-element 
 ### 15. NICE (high): Remove the zoom capsule on coarse compact hosts, and fold Fit into the percentage
 
 **Evidence:**
-- [20](shots/design/20-phone-390x844-light.png): on a phone the zoom capsule takes a whole second row under the top-right bar (206 × 52) and shows "1067%".
+- 20: on a phone the zoom capsule takes a whole second row under the top-right bar (206 × 52) and shows "1067%".
 - Pinch already zooms, and Fit is in the Document menu.
 - The Fit glyph (corner brackets) reads as "full screen", which is a deferred item.
 
@@ -258,11 +258,11 @@ The pointer listeners are already on `.hue` and `.alpha`, so the pseudo-element 
 
 ### 16. NICE: Replace the two mirror toggles with one "Symmetry" control
 
-**Evidence:** [09](shots/design/09-shapes-options.png). The two unlabeled glyphs look like an hourglass and a bow tie. Only one of them has a shortcut in its tooltip. Procreate puts symmetry behind a single Drawing Guide. **Fix:** use one icon toggle (`mirror`) that opens a 4-segment `.seg` (Off · Left–right · Top–bottom · Both). `Shift+S` cycles through the segments. The options capsule loses one control and one separator.
+**Evidence:** 09. The two unlabeled glyphs look like an hourglass and a bow tie. Only one of them has a shortcut in its tooltip. Procreate puts symmetry behind a single Drawing Guide. **Fix:** use one icon toggle (`mirror`) that opens a 4-segment `.seg` (Off · Left–right · Top–bottom · Both). `Shift+S` cycles through the segments. The options capsule loses one control and one separator.
 
 ### 17. NICE: Thin out the Layers panel
 
-**Evidence:** [11](shots/design/11-layers-panel-crop.png). "100%" appears under every layer name, which adds noise when nothing has changed. The header carries 4 icon buttons (+, duplicate, ···, ×). **Fix:**
+**Evidence:** 11. "100%" appears under every layer name, which adds noise when nothing has changed. The header carries 4 icon buttons (+, duplicate, ···, ×). **Fix:**
 - Show the sub-line only when it carries information: an opacity below 100 %, "Hidden" or "Locked".
 - Move **Duplicate** into the ··· menu, next to its siblings.
 - The header becomes + · ··· · ×.
@@ -270,7 +270,7 @@ The pointer listeners are already on `.hue` and `.alpha`, so the pseudo-element 
 ### 18. NICE: The colour well has no active state and its shapes are mixed
 
 **Evidence:**
-- The well swatches are 6 px rounded squares, while the palette swatches, targets and tools are all circles ([31-dark](shots/design/31-well-rail-2x-dark.png), [05](shots/design/05-colour-popover-dark.png)).
+- The well swatches are 6 px rounded squares, while the palette swatches, targets and tools are all circles (31-dark, 05).
 - Nothing on the well shows that its popover is open.
 - HIG Color wells: "When people click a color well, it receives a highlight" ([color-wells](https://developer.apple.com/design/human-interface-guidelines/color-wells), read 2026-11-22).
 
@@ -311,7 +311,7 @@ The detector flags 11 radii. Collapse them onto **7 · 8 · 10 · 14 · 16 · 20
 
 ### 23. NICE: The phone dock and the options capsule have different widths
 
-**Evidence:** [20](shots/design/20-phone-390x844-light.png). The options capsule is 366 px full-bleed; the dock below it is 318 px and centred. They are two stacked capsules of unequal width with offset ends. **Fix:** at 640 px and below, `.bar.ctx { left: 50%; right: auto; transform: translateX(-50%); width: auto; max-width: calc(100% - 24px); }`, so both hug their content and share a centre line.
+**Evidence:** 20. The options capsule is 366 px full-bleed; the dock below it is 318 px and centred. They are two stacked capsules of unequal width with offset ends. **Fix:** at 640 px and below, `.bar.ctx { left: 50%; right: auto; transform: translateX(-50%); width: auto; max-width: calc(100% - 24px); }`, so both hug their content and share a centre line.
 
 ## Removals proposed (simplicity)
 

@@ -3,7 +3,7 @@
  * with local recovery (IndexedDB) and file-based save.
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
-import { clearAutosave, loadAutosave, storeAutosave } from "./autosave.js";
+import { clearAutosave, loadAutosave, loadPrevious, storeAutosave, swapWithPrevious, type Autosave } from "./autosave.js";
 
 type SaveFileHandle = { createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }>; name: string };
 type SavePicker = (opts: unknown) => Promise<SaveFileHandle>;
@@ -25,6 +25,11 @@ async function start(): Promise<void> {
   el.setAttribute("safe-area", "");
   const saved = await loadAutosave().catch(() => null);
   if (saved) session.id = saved.docId ?? session.id;
+  /** The drawing replaced when another one was started or opened (offered in the Document menu). */
+  let previous: Autosave | null = await loadPrevious().catch(() => null);
+  const refreshPrevious = async () => {
+    previous = await loadPrevious().catch(() => null);
+  };
 
   // ---------------------------------------------------------------- recovery writer
   let timer = 0;
@@ -49,6 +54,7 @@ async function start(): Promise<void> {
         const project = await (await el.getProject()).text();
         if (id !== session.id) return; // document replaced meanwhile: stale write
         await storeAutosave({ docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq });
+        void refreshPrevious(); // storing may have moved another drawing into "previous"
         if (!recoveryOk) el.dispatchEvent(new CustomEvent("recovery", { detail: { ok: true } }));
         recoveryOk = true;
       } catch {
@@ -125,6 +131,20 @@ async function start(): Promise<void> {
       editSeq++;
       schedule();
     },
+    // "Recover the previous drawing": swaps it with the current one, so it can be swapped back the same way.
+    documentMenuItems: () => (previous ? [{ label: `Recover previous drawing (“${previous.title}”)`, run: () => recoverPrevious() }] : []),
+  };
+  const recoverPrevious = async (): Promise<void> => {
+    clearTimeout(timer);
+    await writeRecovery(); // the current drawing's latest edits are safe in recovery first
+    const rec = await swapWithPrevious();
+    if (!rec) return;
+    await el.loadProject(rec.project);
+    el.setAttribute("name", rec.title);
+    // Continue the recovered drawing's own recovery record (set after documentchange gave a new id).
+    session = { id: rec.docId, handle: null, pendingHandle: null };
+    editSeq = rec.seq ?? 0;
+    await refreshPrevious();
   };
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") void writeRecovery();

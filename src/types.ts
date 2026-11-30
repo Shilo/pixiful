@@ -57,6 +57,12 @@ export interface PixelEditorOptions {
   saveButton?: boolean;
   /** Show "Download project file" in the Document menu (default true; the standalone app turns it off because its Save writes the project file). */
   projectDownload?: boolean;
+  /**
+   * Extra rows for the Document menu, read each time the menu opens (return an
+   * empty array to show none). For app-level actions such as "Recover the
+   * previous drawing". A row whose `run` throws shows the error as a notice.
+   */
+  documentMenuItems?: () => ReadonlyArray<{ label: string; run: () => void | Promise<void>; disabled?: boolean }>;
   /** Called after every edit, undo or redo, and on rename (debounce it before doing heavy work). */
   onChange?: () => void;
   /** Called when the document is replaced (new, open, project load). */

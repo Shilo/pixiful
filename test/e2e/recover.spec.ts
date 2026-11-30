@@ -1,0 +1,47 @@
+/** Standalone app: "Recover previous drawing" in the Document menu (iteration 6 follow-up, owner decision). */
+import { expect, test } from "@playwright/test";
+import { click, openApp, pixelAt } from "./helpers.js";
+
+test("the previous drawing can be recovered from the Document menu, and swapped back", async ({ page }) => {
+  const { errors } = await openApp(page);
+  const ed = page.locator("pixel-editor");
+  const menu = () => ed.locator(".doc-btn").click();
+  // Drawing A: one pixel, then a new drawing B with a pixel elsewhere.
+  await click(page, 3, 3);
+  // Wait until drawing A's recovery record is stored (written 250 ms after an edit).
+  const stored = () => page.evaluate(() => new Promise<boolean>((resolve) => {
+    const req = indexedDB.open("pixel-editor");
+    req.onerror = () => resolve(false);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("autosave")) return resolve(false);
+      const get = db.transaction("autosave").objectStore("autosave").get("current");
+      get.onsuccess = () => resolve(!!get.result);
+      get.onerror = () => resolve(false);
+    };
+  }));
+  await expect.poll(stored, { timeout: 10_000 }).toBe(true);
+  await page.evaluate(() => (document.querySelector("pixel-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(32, 32));
+  await click(page, 10, 10);
+  await expect.poll(async () => {
+    await menu();
+    const n = await ed.getByRole("menuitem", { name: /Recover previous drawing/ }).count();
+    await page.keyboard.press("Escape");
+    return n;
+  }, { timeout: 10_000 }).toBe(1);
+  // Recover A.
+  await menu();
+  await ed.getByRole("menuitem", { name: /Recover previous drawing/ }).click();
+  await expect.poll(() => pixelAt(page, 3, 3).then((p) => p[3])).toBe(255);
+  expect((await pixelAt(page, 10, 10))[3]).toBe(0);
+  // B is now the previous drawing: recover it back.
+  await expect.poll(async () => {
+    await menu();
+    const n = await ed.getByRole("menuitem", { name: /Recover previous drawing/ }).count();
+    if (!n) await page.keyboard.press("Escape");
+    return n;
+  }, { timeout: 10_000 }).toBe(1);
+  await ed.getByRole("menuitem", { name: /Recover previous drawing/ }).click();
+  await expect.poll(() => pixelAt(page, 10, 10).then((p) => p[3])).toBe(255);
+  expect(errors).toEqual([]);
+});

@@ -54,7 +54,7 @@ Found by the maintainer while writing a test for the new Undo button behaviour:
 
 | Finding | Why it was left |
 |---|---|
-| `removeLayer`, `duplicateLayer` and `addFrame(duplicate)` capture cel buffers before open edits are settled. | Correct today, because settling never changes pixels. It would matter only if a host's preflight refused the settled edit. Noted for whoever next touches the host policy path. |
+| `removeLayer`, `duplicateLayer` and `addFrame(duplicate)` capture cel buffers before open edits are settled. | **Amended after the merge:** this was a real defect when a host preflight refused the settled edit (a refused paste could reach a duplicate, and an undone delete could restore an empty cel). Fixed in `e6a0e23`: these operations now capture on their first apply, after preflight and settle. |
 | The autosave store writes a "previous" record that nothing reads. | It is a safety copy from iteration 3. Removing it or surfacing it is a product decision ("recover the drawing before this one"), listed as a proposal in the report. |
 | A recovery record can survive a save when a floating paste is placed by that save and the save takes longer than 250 ms. | Suspected, not reproduced. The effect would be restoring the same drawing on next launch, not data loss. |
 | GIF export of more than 255 colours is slow at very large sizes (3.75 s for a 1024 × 1024 frame of noise). | Pixel art rarely has more than 255 colours; export is cancellable and runs in a worker. |

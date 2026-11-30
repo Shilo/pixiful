@@ -1905,8 +1905,30 @@ export class Workspace {
       ...row(gone(this.els.animateBtn), { label: this.framesOpen ? "Hide timeline" : "Show timeline", icon: "frames" as IconName, run: () => this.toggleFrames() }),
       ...row(zoomGone, { label: "View options", icon: "grid" as IconName, run: () => this.openViewMenu(this.els.docBtn) }),
       "sep",
+      ...this.hostMenuItems(),
+      "sep",
       { label: "Shortcuts and gestures", icon: "keyboard" as IconName, kbd: "?", run: () => this.openShortcuts() },
     ]);
+  }
+
+  /** The host's own Document-menu rows (`documentMenuItems`); a host that throws shows nothing extra. */
+  private hostMenuItems(): Array<{ label: string; run: () => void; disabled?: boolean }> {
+    let items: ReturnType<NonNullable<PixelEditorOptions["documentMenuItems"]>> = [];
+    try {
+      items = this.opts.documentMenuItems?.() ?? [];
+    } catch (err) {
+      this.callHost(() => {
+        throw err;
+      });
+    }
+    return items.map((it) => ({
+      label: String(it.label),
+      disabled: !!it.disabled,
+      run: () => {
+        const r = it.run();
+        if (r instanceof Promise) r.catch((err: unknown) => this.notify(err instanceof Error ? err.message : String(err), "error"));
+      },
+    }));
   }
 
   private openViewMenu(anchor: HTMLElement = this.els.zoom): void {
