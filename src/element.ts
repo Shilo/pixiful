@@ -6,6 +6,7 @@
 import type { PixelDocument } from "./core/document.js";
 import type { DocumentInfo, EditorState, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolAlias, ToolId } from "./types.js";
 import type { Workspace } from "./ui/mount.js";
+import type { HostEditorController } from "./host/types.js";
 
 export type SaveDetail = SaveResult & { waitUntil(promise: Promise<unknown>): void };
 
@@ -31,12 +32,12 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
   private generation = 0;
   /** Document kept across a disconnect, so re-inserting the element keeps the work. */
   private preserved: { doc: PixelDocument; title: string } | null = null;
-  private _ready!: Promise<void>;
+  declare private _ready: Promise<void>;
   private readySettled = false;
   /** True once the initial load has settled for the current connection (setters are allowed). */
   private initialized = false;
-  private resolveReady!: () => void;
-  private rejectReady!: (e: unknown) => void;
+  declare private resolveReady: () => void;
+  declare private rejectReady: (e: unknown) => void;
 
   constructor() {
     super();
@@ -73,7 +74,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
 
   /** Picks up `options` assigned before the element was upgraded (it shadows the accessor). */
   private adoptPreUpgradeOptions(): void {
-    if (Object.prototype.hasOwnProperty.call(this, "options")) {
+    if (Object.hasOwn(this, "options")) {
       const value = (this as unknown as { options: PixelEditorOptions }).options;
       delete (this as unknown as { options?: unknown }).options;
       this.options = value;
@@ -278,14 +279,25 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     this.ws?.redoAnnounced();
   }
 
-  override addEventListener<K extends keyof PixelEditorEventMap>(type: K, listener: (this: PixelEditorElement, ev: PixelEditorEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions): void;
-  override addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
-  override addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void {
-    super.addEventListener(type, listener, options);
+  /**
+   * The host controller for this mounted editor: typed state, checked edits,
+   * one Undo history, save tokens and viewport hooks. Resolves after `ready`
+   * (and rejects when `ready` rejects). The controller belongs to the current
+   * mount: removing the element disposes it; after re-inserting, call this again.
+   */
+  async getController(): Promise<HostEditorController> {
+    await this.ready;
+    return await this.live().controller();
   }
 
   override focus(options?: FocusOptions): void {
     if (this.ws) this.ws.focus();
     else super.focus(options);
   }
+}
+
+/** Typed `addEventListener` for the element's events (declaration only: no runtime code). */
+export interface PixelEditorElement {
+  addEventListener<K extends keyof PixelEditorEventMap>(type: K, listener: (this: PixelEditorElement, ev: PixelEditorEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions): void;
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
 }

@@ -100,3 +100,47 @@ test("Static no-build page: declarative element and save event", async ({ page }
   expect(headerBg).toBe("rgba(0, 0, 0, 0)");
   expect(errors).toEqual([]);
 });
+
+/** Shared checks for the host controller example (bundled and no-build). */
+async function exerciseHostExample(page: Page, path: string) {
+  // Clear storage once the first load has finished, so the reload never aborts its lazy imports.
+  await page.goto(path);
+  await page.waitForFunction(() => document.body.dataset.ready === "true");
+  await page.evaluate(() => localStorage.clear());
+  const errors = trackErrors(page);
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.ready === "true");
+  const ctl = (fn: string) => page.evaluate(`(async () => { const c = await document.querySelector("pixel-editor").getController(); ${fn} })()`);
+  const hip = (await ctl(`return c.getDraft("guides").find((g) => g.id === "hip");`)) as { x: number; y: number };
+  // Drag a guide with the host tool.
+  await page.getByRole("button", { name: "Guides" }).click();
+  const a = (await ctl(`return c.documentToClient({ x: ${hip.x}, y: ${hip.y} });`)) as { x: number; y: number };
+  const b = (await ctl(`return c.documentToClient({ x: ${hip.x + 1}, y: ${hip.y} });`)) as { x: number; y: number };
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => ctl(`return c.getDraft("guides").find((g) => g.id === "hip").x;`)).toBe(hip.x + 1);
+  // Draw on the front arm; Undo twice reverts both, in order.
+  await page.getByRole("button", { name: "Pencil" }).click();
+  const p = (await ctl("return c.documentToClient({ x: 21.5, y: 14.5 });")) as { x: number; y: number };
+  await page.mouse.click(p.x, p.y);
+  expect(await ctl("return c.getState().undoLabel;")).toBe("Draw");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo" }).click();
+  expect(await ctl(`return c.getDraft("guides").find((g) => g.id === "hip").x;`)).toBe(hip.x);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator("#status")).toContainText("Saved to this browser's local storage");
+  expect(errors).toEqual([]);
+}
+
+test("Host controller example (bundled TypeScript): guide tool, shared Undo and save", async ({ page }) => {
+  await exerciseHostExample(page, "host-controller/");
+});
+
+test("Host controller example (no-build static page with an import map): same host logic", async ({ page }) => {
+  const scripts: string[] = [];
+  page.on("request", (r) => r.resourceType() === "script" && scripts.push(r.url()));
+  await exerciseHostExample(page, "static-site/host.html");
+  expect(scripts.some((s) => /vendor\/pixel-editor\/chunks\/mount-/.test(s))).toBe(true); // lazy chunk loaded from the copied package
+});

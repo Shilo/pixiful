@@ -23,6 +23,10 @@ interface ToolDef {
   icon: IconName;
 }
 
+import type { HostController } from "../host/controller.js";
+import { EditRefusedError } from "../errors.js";
+import { refusedError } from "../core/session.js";
+
 const TOOLS: ToolDef[] = [
   { id: "pencil", name: "Pencil", key: "B", icon: "pencil" },
   { id: "eraser", name: "Eraser", key: "E", icon: "eraser" },
@@ -480,6 +484,8 @@ export class Workspace {
       this.opts.onDocumentChange?.();
     }));
     sub(ed.events.on("frame", () => {
+      // Choosing a frame while playing stops playback on the chosen frame.
+      if (this.playing) this.stopPlay(false);
       // Navigation: the layer thumbnails show the new frame; frame thumbnails are unchanged.
       this.staleLayerThumbs.all = true;
       this.queueThumbs();
@@ -491,6 +497,16 @@ export class Workspace {
     sub(ed.events.on("overlay", () => this.renderCoords()));
     sub(ed.events.on("history", () => this.opts.onChange?.()));
     sub(ed.events.on("notice", (n) => this.notify(n.message, n.tone)));
+    sub(ed.events.on("refused", (r) => {
+      if (!ed.quietRefusals) this.notify(r.message, "info");
+    }));
+    this.viewport.onPlaybackTap = () => this.stopPlay();
+    // A refused edit from any control has already been shown as a notice; keep it out of the console.
+    const onError = (ev: ErrorEvent) => {
+      if (ev.error instanceof EditRefusedError) ev.preventDefault();
+    };
+    window.addEventListener("error", onError);
+    this.disposers.push(() => window.removeEventListener("error", onError));
     sub(ed.events.on("dirty", (d) => {
       e.dirtyDot.hidden = !d;
       this.opts.onDirtyChange?.(d);
@@ -556,6 +572,7 @@ export class Workspace {
     this.disposers.push(() => scheme.removeEventListener("change", onScheme));
     this.app.addEventListener("pe-error", (ev) => {
       const err = (ev as CustomEvent).detail;
+      if (err instanceof EditRefusedError) return; // already shown
       this.notify(err instanceof Error ? err.message : String(err), "error");
     });
     // The chrome fades while a stroke is in progress; the class always mirrors editor state.
@@ -584,10 +601,12 @@ export class Workspace {
       try {
         fn();
       } catch (err) {
-        this.notify(err instanceof Error ? err.message : String(err), "error");
+        if (!(err instanceof EditRefusedError)) this.notify(err instanceof Error ? err.message : String(err), "error");
       }
     };
     if (this.popover && ev.key === "Escape") return handled(() => this.closePopover());
+    // The active host tool may claim keys first (Escape cancels its gesture).
+    if (this.hostController?.handleKey(ev)) return handled(() => {});
     if (cmd) {
       if (k === "z" && !ev.shiftKey) return handled(() => this.undoAnnounced());
       if ((k === "z" && ev.shiftKey) || k === "y") return handled(() => this.redoAnnounced());
@@ -752,10 +771,11 @@ export class Workspace {
     e.docName.textContent = this.title;
     e.docBtn.setAttribute("aria-label", `Document: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
     for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
-      b.setAttribute("aria-pressed", String(b.dataset.tool === ed.tool));
+      b.setAttribute("aria-pressed", String(ed.hostTool === null && b.dataset.tool === ed.tool));
+      b.hidden = !ed.toolAllowed(b.dataset.tool as ToolId);
     }
-    this.els.stage.dataset.tool = ed.tool;
-    this.els.canvas.style.cursor = ed.tool === "hand" ? "grab" : ed.tool === "move" ? "move" : "crosshair";
+    this.els.stage.dataset.tool = ed.hostTool !== null ? "host" : ed.tool;
+    this.els.canvas.style.cursor = ed.hostTool !== null ? (this.viewport.interactionCursor ?? "default") : ed.tool === "hand" ? "grab" : ed.tool === "move" ? "move" : "crosshair";
     this.renderOptions();
     this.renderColors();
     this.renderLayers();
@@ -1340,11 +1360,12 @@ export class Workspace {
     this.els.playBtn.setAttribute("aria-label", "Pause");
     // Deadline-based: each frame is due at a cumulative time; overdue frames are
     // skipped so playback keeps real time even when a frame paints slowly.
-    const dur = () => ed.doc.frame(ed.activeFrameId)?.duration ?? 100;
+    ed.setPlayFrame(ed.activeFrameId);
+    const dur = () => ed.doc.frame(ed.displayFrameId)?.duration ?? 100;
     let due = performance.now() + dur();
     const tick = () => {
       const frames = ed.doc.frames;
-      let i = ed.doc.frameIndex(ed.activeFrameId);
+      let i = ed.doc.frameIndex(ed.displayFrameId);
       const now = performance.now();
       let guard = 0;
       while (now >= due && guard++ < frames.length * 4) {
@@ -1352,27 +1373,27 @@ export class Workspace {
         due += frames[i]!.duration;
       }
       if (guard >= frames.length * 4) due = now + frames[i]!.duration;
-      if (frames[i]!.id !== ed.activeFrameId) ed.setActiveFrame(frames[i]!.id);
+      if (frames[i]!.id !== ed.displayFrameId) ed.setPlayFrame(frames[i]!.id);
       this.playing = window.setTimeout(tick, Math.max(4, due - performance.now()));
     };
     this.playing = window.setTimeout(tick, Math.max(4, due - performance.now()));
     this.viewport.setPlaying(true);
     this.announce("Playing");
-    // Touching the canvas stops playback (one listener, removed on every stop).
-    this.stopOnTouch = () => this.stopPlay();
-    this.els.canvas.addEventListener("pointerdown", this.stopOnTouch, { once: true });
   }
 
-  private stopOnTouch: (() => void) | null = null;
-
-  stopPlay(): void {
+  /** Stops playback. `keepShown` (standalone only) leaves the timeline on the frame that was showing. */
+  stopPlay(keepShown = true): void {
     if (!this.playing) return;
     clearTimeout(this.playing);
     this.playing = 0;
+    const ed = this.editor;
+    const shown = ed.playFrameId;
+    ed.setPlayFrame(null);
+    // Standalone: the timeline stays on the frame playback stopped at. Host
+    // sessions keep the edit target where it was (pause reviews, then restores).
+    if (keepShown && shown && !ed.doc.host) ed.setActiveFrame(shown);
     this.viewport.setPlaying(false);
     this.announce("Stopped");
-    if (this.stopOnTouch) this.els.canvas.removeEventListener("pointerdown", this.stopOnTouch);
-    this.stopOnTouch = null;
     this.els.playBtn.innerHTML = icon("play");
     this.els.playBtn.setAttribute("aria-label", "Play");
   }
@@ -1489,7 +1510,11 @@ export class Workspace {
             disabled: it.disabled,
             onclick: () => {
               this.closePopover();
-              it.run();
+              try {
+                it.run();
+              } catch (err) {
+                if (!(err instanceof EditRefusedError)) this.notify(err instanceof Error ? err.message : String(err), "error");
+              }
             },
           },
           it.icon ? h("span", { html: icon(it.icon) }) : h("span", { style: "width:18px;flex:none" }),
@@ -1720,7 +1745,7 @@ export class Workspace {
   /** Narrowest hosts: every tool in a popover above the single-tool dock. */
   private openToolsPopover(anchor: HTMLElement): void {
     const box = h("div", { class: "tools-pop", role: "toolbar", "aria-label": "Tools" });
-    for (const t of TOOLS) {
+    for (const t of TOOLS.filter((x) => this.editor.toolAllowed(x.id))) {
       box.append(h("button", {
         type: "button",
         "aria-label": t.name,
@@ -2140,6 +2165,7 @@ export class Workspace {
   // ================================================================== file operations
 
   newDocument(width: number, height: number, background?: Color): void {
+    this.editor.doc.requireCapability("replaceDocument");
     this.openGeneration++;
     const doc = new PixelDocument({ width, height, palette: this.editor.doc.palette, background, history: this.historyOptions });
     this.title = "Untitled";
@@ -2155,6 +2181,14 @@ export class Workspace {
   }
 
   async openFile(file: File): Promise<void> {
+    if (!this.editor.doc.can("replaceDocument")) {
+      try {
+        this.editor.doc.requireCapability("replaceDocument");
+      } catch {
+        /* shown as a notice through the refusal event */
+      }
+      return;
+    }
     if (!(await this.confirmDiscard())) return;
     try {
       await this.open(file);
@@ -2168,7 +2202,7 @@ export class Workspace {
   /** Opens an image or project; replaces the current document. */
   private openGeneration = 0;
 
-  private get historyOptions() {
+  get historyOptions() {
     return { maxBytes: (this.opts.historyLimitMB ?? 128) * 1024 * 1024 };
   }
 
@@ -2177,6 +2211,7 @@ export class Workspace {
    * overlap, only the most recent request is applied.
    */
   async open(source: ImageSource | { project: unknown }): Promise<void> {
+    this.editor.doc.requireCapability("replaceDocument");
     const gen = ++this.openGeneration;
     const apply = (doc: PixelDocument) => {
       if (gen === this.openGeneration) this.setDoc(doc);
@@ -2377,6 +2412,10 @@ export class Workspace {
 
   setTool(tool: string): void {
     // Friendly aliases for shape and selection variants.
+    const base = tool === "line" || tool === "rect" || tool === "ellipse" ? "shape" : tool === "wand" ? "select" : tool;
+    if ((TOOLS.some((t) => t.id === base) || base === "hand") && !this.editor.toolAllowed(base as ToolId)) {
+      throw refusedError({ code: "tool-disabled", message: `The ${tool} tool is not available in this editor.` });
+    }
     if (tool === "line" || tool === "rect" || tool === "ellipse") {
       this.editor.setTool("shape");
       this.editor.updateSettings({ shapeKind: tool });
@@ -2388,7 +2427,7 @@ export class Workspace {
       return;
     }
     if (!TOOLS.some((t) => t.id === tool) && tool !== "hand") throw new RangeError(`Unknown tool "${tool}".`);
-    this.editor.setTool(tool as ToolId);
+    if (!this.editor.setTool(tool as ToolId)) throw refusedError({ code: "tool-disabled", message: `The ${tool} tool is not available in this editor.` });
   }
 
   setColor(hex: string, which: "primary" | "secondary"): void {
@@ -2412,7 +2451,41 @@ export class Workspace {
     this.app.dataset.chrome = chrome;
   }
 
+  private hostController: HostController | null = null;
+  private hostControllerLoading: Promise<HostController> | null = null;
+  private destroyed = false;
+
+  /** The host controller for this mounted editor, loaded on first use (standalone editors never fetch it). */
+  controller(): Promise<HostController> {
+    this.hostControllerLoading ??= import("../host/controller.js").then(({ HostController }) => {
+      const ws = this;
+      const ctl = new HostController({
+        editor: this.editor,
+        viewport: this.viewport,
+        adoptDocument: (doc, title) => this.adoptDocument(doc, title),
+        setTool: (t) => this.setTool(t),
+        undoAnnounced: () => this.undoAnnounced(),
+        redoAnnounced: () => this.redoAnnounced(),
+        togglePlay: () => this.togglePlay(),
+        stopPlay: () => this.stopPlay(),
+        get isPlaying() {
+          return ws.playing !== 0;
+        },
+        historyOptions: () => this.historyOptions,
+        announce: (t) => this.announce(t),
+      });
+      // Removed while loading: hand back a disposed controller (its methods throw InvalidStateError).
+      if (this.destroyed) ctl.dispose();
+      else this.hostController = ctl;
+      return ctl;
+    });
+    return this.hostControllerLoading;
+  }
+
   destroy(): void {
+    this.destroyed = true;
+    this.hostController?.dispose();
+    this.hostController = null;
     this.stopPlay();
     clearTimeout(this.noticeTimer);
     this.closePopover();

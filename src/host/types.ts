@@ -1,0 +1,394 @@
+/**
+ * Public types of the host controller and viewport extension API. Type-only:
+ * importing them adds nothing to a bundle. The implementation loads with the
+ * editor chunk; get a controller with `await editor.getController()`.
+ */
+import type { Refusal } from "../errors.js";
+import type { Capabilities, CelAddress, EditPolicy, EditProposal } from "../core/session.js";
+import type { ChangeSummary } from "../core/history.js";
+import type { ToolAlias, ToolId } from "../types.js";
+
+export type { CelAddress, Capabilities, EditPolicy, EditProposal, ChangeSummary, Refusal };
+
+/** A point in CSS pixels relative to the viewport (like `PointerEvent.clientX/Y`). */
+export type ClientPoint = Readonly<{ x: number; y: number }>;
+/**
+ * A point in document pixels. Pixel edges are integers: pixel (3, 4) covers
+ * x ∈ [3, 4), y ∈ [4, 5); its centre is (3.5, 4.5). Fractions are kept.
+ */
+export type DocumentPoint = Readonly<{ x: number; y: number }>;
+
+declare const snapshotBrand: unique symbol;
+/**
+ * Opaque identity of one committed state of one session. Never derived from
+ * stack depth: undo back to a saved state gives that state's token again,
+ * while branching, trimming or reloading gives new ones. Compare tokens with
+ * `controller.sameState(a, b)`.
+ */
+export interface SnapshotToken {
+  readonly [snapshotBrand]: true;
+  /** The session the token belongs to. */
+  readonly sessionId: string;
+}
+
+// ------------------------------------------------------------------ session input
+
+export interface HostLayerInput {
+  /** Stable host key (unique, 1–256 characters). */
+  key: string;
+  name?: string;
+  visible?: boolean;
+  /** 0..1, default 1. */
+  opacity?: number;
+}
+
+export interface HostFrameInput {
+  key: string;
+  /** Milliseconds, 10–10000 (default 100). */
+  duration?: number;
+}
+
+/**
+ * One cel's native pixels, placed in document space. Native (x, y) maps to
+ * document (x + this.x, y + this.y). The rectangle is also the cel's write
+ * boundary: painting and Move never put pixels outside it.
+ */
+export interface HostCelInput {
+  layer: string;
+  frame: string;
+  /** Document position of the native top-left pixel (default 0, 0). */
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  /** Straight-alpha RGBA bytes (R, G, B, A per pixel, row-major), width × height × 4. Omit for an empty cel. */
+  data?: Uint8Array | Uint8ClampedArray;
+}
+
+export interface HostSessionInput {
+  /** Document (common projection) size, 1–4096. */
+  width: number;
+  height: number;
+  /** Bottom to top. At least one. */
+  layers: readonly HostLayerInput[];
+  /** At least one. */
+  frames: readonly HostFrameInput[];
+  cels?: readonly HostCelInput[];
+  /** Palette as CSS hex strings (default: the editor's current palette). */
+  palette?: readonly string[];
+  policy?: EditPolicy;
+  /** Initial host draft records (JSON data). */
+  drafts?: Readonly<Record<string, unknown>>;
+  /** Initial edit target by host keys (default: top layer, first frame). */
+  target?: Readonly<{ layer: string; frame: string }>;
+  title?: string;
+}
+
+/** Runtime ids for the host keys of a loaded session. */
+export interface HostSessionMapping {
+  readonly sessionId: string;
+  readonly layers: Readonly<Record<string, string>>;
+  readonly frames: Readonly<Record<string, string>>;
+}
+
+// ------------------------------------------------------------------ reads
+
+export interface SourceCelCopy {
+  readonly address: CelAddress;
+  /** Host keys, or null for layers/frames without one. */
+  readonly layerKey: string | null;
+  readonly frameKey: string | null;
+  /** Native rectangle in document space (the cel's write boundary). */
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** A detached copy: straight-alpha RGBA, row-major, width × height × 4 bytes. */
+  readonly data: Uint8ClampedArray;
+  /**
+   * `content`: has at least one non-zero pixel; `transparent`: allocated but
+   * all zero (intentionally empty); `unallocated`: never drawn (data is zeros).
+   */
+  readonly status: "content" | "transparent" | "unallocated";
+  /** False for protected (display-only) cels. */
+  readonly writable: boolean;
+  readonly protectedReason?: string;
+}
+
+export interface HostLayerInfo {
+  readonly id: string;
+  readonly key: string | null;
+  readonly name: string;
+  readonly visible: boolean;
+  readonly opacity: number;
+  readonly locked: boolean;
+}
+
+export interface HostFrameInfo {
+  readonly id: string;
+  readonly key: string | null;
+  readonly duration: number;
+}
+
+export interface HostEditorState {
+  readonly sessionId: string;
+  readonly width: number;
+  readonly height: number;
+  /** Bottom to top. */
+  readonly layers: readonly HostLayerInfo[];
+  readonly frames: readonly HostFrameInfo[];
+  /** The authoritative edit cursor. */
+  readonly target: CelAddress;
+  /** The frame on screen (differs from `target.frameId` during playback). */
+  readonly displayFrameId: string;
+  readonly playing: boolean;
+  /** Active built-in tool (kept while a host tool is active). */
+  readonly tool: ToolId;
+  /** Label of the active host tool, or null. */
+  readonly hostTool: string | null;
+  /** `source`: the editable source composite; `display`: a host picture (read-only). */
+  readonly presentation: "source" | "display";
+  readonly capabilities: Readonly<Capabilities>;
+  readonly dirty: boolean;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+  readonly undoLabel: string | null;
+  readonly redoLabel: string | null;
+  /** Token of the current committed state. */
+  readonly token: SnapshotToken;
+  /** Count of committed transitions (commit, undo, redo) in this session. */
+  readonly sequence: number;
+  /** CSS pixels per document pixel. */
+  readonly zoom: number;
+}
+
+/** A synchronous, detached copy of a committed state, for saving. */
+export interface CommittedSnapshot {
+  readonly token: SnapshotToken;
+  readonly sessionId: string;
+  readonly sequence: number;
+  readonly width: number;
+  readonly height: number;
+  readonly layers: readonly HostLayerInfo[];
+  readonly frames: readonly HostFrameInfo[];
+  /** Every cel with pixels or a declared boundary. */
+  readonly cels: readonly SourceCelCopy[];
+  /** Host draft records at the same state (frozen copies). */
+  readonly drafts: Readonly<Record<string, unknown>>;
+}
+
+export type SaveAcknowledgement =
+  /** The captured state is now the saved checkpoint. `dirty` says whether newer edits remain. */
+  | { readonly status: "saved"; readonly dirty: boolean }
+  /** A newer capture was already acknowledged; nothing changed. */
+  | { readonly status: "superseded"; readonly dirty: boolean }
+  /** The token belongs to another (replaced) session; nothing changed. */
+  | { readonly status: "stale-session"; readonly dirty: boolean }
+  /** Not a token issued by this editor. */
+  | { readonly status: "invalid"; readonly dirty: boolean };
+
+// ------------------------------------------------------------------ commands
+
+export interface CelWrite extends CelAddress {
+  /** Document-space rectangle inside the cel's boundary. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Straight-alpha RGBA, width × height × 4 bytes. */
+  data: Uint8Array | Uint8ClampedArray;
+}
+
+export type HostEditorCommand =
+  /** Moves whole cels by whole document pixels; refuses if any visible pixel would leave its cel's boundary. */
+  | { type: "translate"; cels: readonly CelAddress[]; dx: number; dy: number; label?: string }
+  /** Replaces rectangles of cels with RGBA bytes. */
+  | { type: "write"; cels: readonly CelWrite[]; label?: string }
+  /** Sets (or with `undefined`, deletes) host draft records. Values are JSON data. */
+  | { type: "draft"; set: Readonly<Record<string, unknown>>; label: string }
+  /** Applies several commands as one undo step, all or nothing. */
+  | { type: "transaction"; label: string; commands: readonly Exclude<HostEditorCommand, { type: "transaction" }>[] };
+
+export type CommandResult =
+  | { readonly ok: true; readonly changed: boolean; readonly token: SnapshotToken; readonly sequence: number }
+  | { readonly ok: false; readonly reason: Refusal };
+
+// ------------------------------------------------------------------ events
+
+export type HostEditorEvent =
+  /** One committed transition: a new edit, an undo or a redo. */
+  | {
+      readonly type: "commit";
+      readonly origin: "user" | "host" | "undo" | "redo";
+      readonly label: string;
+      readonly changes: readonly ChangeSummary[];
+      readonly token: SnapshotToken;
+      readonly sequence: number;
+      readonly dirty: boolean;
+    }
+  /** Uncommitted pixels changed on screen (a stroke or Move in progress). Not a commit. */
+  | { readonly type: "preview"; readonly frameId: string; readonly layerId: string | null }
+  | { readonly type: "target"; readonly target: CelAddress }
+  /** The displayed frame changed (playback) or playback started/stopped. */
+  | { readonly type: "playback"; readonly playing: boolean; readonly displayFrameId: string }
+  | { readonly type: "view" }
+  | { readonly type: "tool"; readonly tool: ToolId; readonly hostTool: string | null }
+  | { readonly type: "refused"; readonly reason: Refusal }
+  /** A host gesture ended without committing. */
+  | { readonly type: "cancelled"; readonly reason: GestureCancelReason }
+  | { readonly type: "saved"; readonly token: SnapshotToken; readonly dirty: boolean }
+  | { readonly type: "dirty"; readonly dirty: boolean }
+  /** The document was replaced: old ids and tokens no longer apply. */
+  | { readonly type: "document"; readonly sessionId: string }
+  /** The controller was disposed (the element was removed); every subscription has ended. */
+  | { readonly type: "disposed" };
+
+// ------------------------------------------------------------------ viewport hooks
+
+export type GestureCancelReason =
+  | "pointercancel"
+  | "capture-lost"
+  | "escape"
+  | "pinch"
+  | "second-pointer"
+  | "tool-change"
+  | "target-change"
+  | "playback"
+  | "blur"
+  | "document"
+  | "teardown";
+
+export interface PointerSample {
+  /** Fractional document position (pixel edges are integers). */
+  readonly document: DocumentPoint;
+  readonly client: ClientPoint;
+  readonly pointerId: number;
+  readonly pointerType: string;
+  readonly button: number;
+  readonly buttons: number;
+  readonly pressure: number;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly timeStamp: number;
+}
+
+export interface GestureContext {
+  readonly target: CelAddress;
+  readonly displayFrameId: string;
+  /** CSS pixels per document pixel (size hit targets in screen space). */
+  readonly zoom: number;
+  documentToClient(p: DocumentPoint): ClientPoint;
+  clientToDocument(p: ClientPoint): DocumentPoint;
+  /** The controller's checked command entry. */
+  execute(command: HostEditorCommand, expected?: SnapshotToken): CommandResult;
+}
+
+/** A gesture claimed by a host interaction. Exactly one of `commit` or `cancel` is called. */
+export interface Gesture {
+  /** Coalesced samples since the last update, oldest first. */
+  update(samples: readonly PointerSample[]): void;
+  commit(sample: PointerSample): void;
+  cancel(reason: GestureCancelReason): void;
+}
+
+/**
+ * The active host tool. It owns primary-button input on the canvas while
+ * active; wheel zoom, middle-button pan, Space-pan and pinch keep priority.
+ */
+export interface ViewportInteraction {
+  /** Short name, e.g. "Guides"; announced and reported in state. */
+  readonly label: string;
+  /** CSS cursor over the canvas (default "default"). */
+  readonly cursor?: string;
+  /** Return a Gesture to claim the pointer, or nothing to leave it inert (it never falls through to a built-in tool). */
+  begin(sample: PointerSample, context: GestureContext): Gesture | undefined | void;
+  /** Hover position while no button is down (null when the pointer leaves). */
+  hover?(sample: PointerSample | null, context: GestureContext): void;
+  /** Keys pressed while the canvas has focus. Return true to claim the key. */
+  keydown?(event: KeyboardEvent, context: GestureContext): boolean | void;
+}
+
+export interface OverlayRenderContext {
+  /** Canvas 2D context, saved before and restored after this overlay; identity transform in device pixels. */
+  readonly ctx: CanvasRenderingContext2D;
+  readonly dpr: number;
+  /** Device pixels per document pixel. */
+  readonly scale: number;
+  /** Canvas size in device pixels. */
+  readonly width: number;
+  readonly height: number;
+  readonly displayFrameId: string;
+  readonly target: CelAddress;
+  readonly playing: boolean;
+  /** Document point → canvas device pixels (the same transform as the artwork and hit testing). */
+  documentToCanvas(p: DocumentPoint): Readonly<{ x: number; y: number }>;
+  documentToClient(p: DocumentPoint): ClientPoint;
+}
+
+export interface PassiveOverlay {
+  render(context: OverlayRenderContext): void;
+}
+
+/** A host-supplied picture shown instead of the editable source (read-only presentation). */
+export interface DisplaySource {
+  /** Shown when the user tries to paint (default: "This view is a preview. Switch to the source artwork to draw."). */
+  readonly readOnlyMessage?: string;
+  /** Straight-alpha RGBA of the document size for a frame. Called again after `invalidateDisplay()` and every commit, undo or redo. */
+  render(frameId: string): Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
+}
+
+/** A parked edit context (target and view), from `saveView()`. */
+export interface ParkedView {
+  readonly target: CelAddress;
+  readonly sessionId: string;
+}
+
+export interface HostEditorController {
+  /** False after the element was removed; every method then throws InvalidStateError. */
+  readonly active: boolean;
+
+  // lifecycle
+  /** Replaces the document with a host session. Throws EditRefusedError on invalid input (nothing changes). */
+  load(input: HostSessionInput): HostSessionMapping;
+  /** Runtime ids for host keys in the current session. */
+  mapping(): HostSessionMapping;
+  /** Replaces the edit policy of the current document (null for no restrictions). */
+  setPolicy(policy: EditPolicy | null): void;
+
+  // state
+  getState(): HostEditorState;
+  subscribe(listener: (event: HostEditorEvent) => void): () => void;
+  setTarget(address: CelAddress): void;
+  setTool(tool: ToolId | ToolAlias): void;
+
+  // source I/O
+  readCel(address: CelAddress): SourceCelCopy | undefined;
+  getDraft(key: string): unknown;
+  execute(command: HostEditorCommand, expected?: SnapshotToken): CommandResult;
+  undo(): CommandResult;
+  redo(): CommandResult;
+
+  // save
+  capture(): CommittedSnapshot;
+  acknowledgeSaved(token: SnapshotToken): SaveAcknowledgement;
+  sameState(a: SnapshotToken, b: SnapshotToken): boolean;
+
+  // presentation and playback
+  setDisplay(source: DisplaySource | null): void;
+  invalidateDisplay(): void;
+  play(): void;
+  pause(): void;
+
+  // viewport
+  documentToClient(p: DocumentPoint): ClientPoint;
+  clientToDocument(p: ClientPoint): DocumentPoint;
+  fit(): void;
+  saveView(): ParkedView;
+  restoreView(view: ParkedView): void;
+  addOverlay(overlay: PassiveOverlay, options?: { order?: number }): () => void;
+  invalidateOverlays(): void;
+  /** Activates a host tool (or with null, deactivates it). Selecting a built-in tool deactivates it too. */
+  setInteraction(interaction: ViewportInteraction | null): void;
+}

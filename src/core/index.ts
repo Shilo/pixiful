@@ -13,3 +13,4 @@ export * from "./selection.js";
 export * from "./project.js";
 export * from "./gif.js";
 export * from "./export.js";
+export * from "./session.js";

@@ -17,3 +17,40 @@ export class ProjectFormatError extends Error {
 export class MemoryBudgetError extends RangeError {
   override name = "MemoryBudgetError";
 }
+
+/** Why an edit was refused. `code` is stable; `message` is user-facing English. */
+export type RefusalCode =
+  | "structure-fixed"
+  | "cel-protected"
+  | "tool-disabled"
+  | "paste-disabled"
+  | "display-read-only"
+  | "replace-disabled"
+  | "out-of-bounds"
+  | "clipped"
+  | "stale"
+  | "unknown-address"
+  | "duplicate-address"
+  | "invalid-input"
+  | "budget"
+  | "busy"
+  | "preflight"
+  | "no-session"
+  | "disposed";
+
+export interface Refusal {
+  readonly code: RefusalCode;
+  readonly message: string;
+  /** The cel the refusal is about, when there is one. */
+  readonly address?: Readonly<{ frameId: string; layerId: string }>;
+}
+
+/**
+ * An edit was refused by the host's policy or by validation. Nothing changed:
+ * no pixels, no history entry, no committed-change event.
+ */
+export class EditRefusedError extends Error {
+  override name = "EditRefusedError";
+  /** Set by the editor when it raises the error (see `refusedError`). */
+  declare readonly reason: Refusal;
+}

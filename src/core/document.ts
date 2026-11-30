@@ -1,7 +1,12 @@
 import { PixelBuffer, clipRect, unionRect, type Rect } from "./buffer.js";
 import { blendOver, type Color } from "./color.js";
-import { History, type Command, type HistoryOptions } from "./history.js";
+import { History, type ChangeSummary, type Command, type HistoryOptions } from "./history.js";
 import { DEFAULT_PALETTE } from "./palette.js";
+import {
+  ALL_CAPABILITIES, CAPABILITY_LABEL, PRESET_CAPABILITIES, policyVerdict, refuse,
+  type Capabilities, type CelAddress, type EditProposal, type HostSessionState,
+} from "./session.js";
+import type { Refusal } from "../errors.js";
 
 export interface Layer {
   readonly id: string;
@@ -24,7 +29,8 @@ export type DocChange =
   | { type: "pixels"; layerId: string; frameId: string; rect: Rect }
   | { type: "structure" }
   | { type: "palette" }
-  | { type: "resize" };
+  | { type: "resize" }
+  | { type: "draft"; keys: string[] };
 
 export type Anchor = "nw" | "n" | "ne" | "w" | "c" | "e" | "sw" | "s" | "se";
 
@@ -64,6 +70,14 @@ export class PixelDocument {
   private cels = new Map<string, PixelBuffer>();
   private listeners = new Set<(c: DocChange) => void>();
   readonly maxLiveBytes: number;
+  /** Identifies this document for its whole life; tokens and addresses are scoped to it. */
+  readonly sessionId = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  /** Host session data (keys, write boundaries, policy), or null for an ordinary document. */
+  host: HostSessionState | null = null;
+  /** Host draft records (detached, frozen values), changed only through `setDrafts`, so Undo covers them. */
+  private draftRecords = new Map<string, unknown>();
+  /** Called with every refused edit (after nothing was changed). */
+  onRefusal: ((r: Refusal) => void) | null = null;
 
   constructor(opts: NewDocumentOptions) {
     assertSize(opts.width, opts.height);
@@ -130,6 +144,7 @@ export class PixelDocument {
   snapshot(opts: { committed?: boolean } = {}): PixelDocument {
     const copy = new PixelDocument({ width: this.width, height: this.height, palette: this.palette, history: { maxBytes: 0 } });
     copy._restore(this.layers.map((l) => ({ ...l })), this.frames.map((f) => ({ ...f })));
+    copy.draftRecords = new Map(this.draftRecords);
     for (const [k, b] of this.cels) {
       const [l, f] = k.split("/") as [string, string];
       if (this.layer(l) && this.frame(f)) copy._setCel(l, f, b.clone());
@@ -257,12 +272,60 @@ export class PixelDocument {
     for (const e of [...this.openEdits]) e.commit();
   }
 
-  private structural(label: string, apply: () => void, revert: () => void, bytes = 64): void {
+  // ---------------------------------------------------------------- policy
+
+  /** Whether the host policy allows a kind of change (always true without a host session). */
+  can(cap: keyof Capabilities): boolean {
+    const policy = this.host?.policy;
+    const preset = policy?.preset ? PRESET_CAPABILITIES[policy.preset] : undefined;
+    return (policy?.capabilities?.[cap] ?? preset?.[cap] ?? ALL_CAPABILITIES[cap]) !== false;
+  }
+
+  /** Throws (and reports) EditRefusedError when the policy forbids a kind of change. */
+  requireCapability(cap: keyof Capabilities): void {
+    if (this.can(cap)) return;
+    this.refuseWith({ code: cap === "replaceDocument" ? "replace-disabled" : cap === "paste" ? "paste-disabled" : "structure-fixed", message: CAPABILITY_LABEL[cap] });
+  }
+
+  /** Reports a refusal to listeners and throws it. */
+  refuseWith(reason: Refusal): never {
+    this.onRefusal?.(reason);
+    refuse(reason);
+  }
+
+  /** Why a cel may not be written, or null when it may. */
+  writeRefusal(layerId: string, frameId: string): Refusal | null {
+    const address: CelAddress = { layerId, frameId };
+    if (!this.layer(layerId) || !this.frame(frameId)) return { code: "unknown-address", message: "That layer or frame is not in this document.", address };
+    const w = this.host?.policy.writable;
+    if (!w) return null;
+    const v = policyVerdict(w(address));
+    if (v === null) return null;
+    return { code: "cel-protected", message: v || "This layer is protected in this frame.", address };
+  }
+
+  /** Document-space rectangle a cel may hold pixels in (its native bounds in a host session). */
+  writeBounds(layerId: string, frameId: string): Rect {
+    return this.host?.bounds.get(PixelDocument.key(layerId, frameId)) ?? { x: 0, y: 0, w: this.width, h: this.height };
+  }
+
+  /** Runs the host's preflight check; throws (and reports) EditRefusedError when it refuses. */
+  preflight(proposal: EditProposal): void {
+    const fn = this.host?.policy.preflight;
+    if (!fn) return;
+    const v = policyVerdict(fn(proposal));
+    if (v !== null) this.refuseWith({ code: "preflight", message: v || "The app did not allow this change." });
+  }
+
+  private structural(label: string, apply: () => void, revert: () => void, bytes = 64, cap: keyof Capabilities = "layers"): void {
+    this.requireCapability(cap);
+    this.preflight({ label, origin: "user", changes: [{ kind: "structure" }] });
     this.settle();
     apply();
     this.history.push({
       label,
       bytes,
+      changes: [{ kind: "structure" }],
       redo: () => {
         apply();
         this.emit({ type: "structure" });
@@ -286,6 +349,7 @@ export class PixelDocument {
   }
 
   duplicateLayer(id: string): Layer | null {
+    this.requireCapability("layers");
     const src = this.layer(id);
     if (!src) return null;
     const idx = this.layerIndex(id);
@@ -347,6 +411,8 @@ export class PixelDocument {
   mergeDown(id: string): boolean {
     const idx = this.layerIndex(id);
     if (idx <= 0) return false;
+    this.requireCapability("layers");
+    this.preflight({ label: "Merge down", origin: "user", changes: [{ kind: "structure" }] });
     this.settle();
     const upper = this.layers[idx]!;
     const lower = this.layers[idx - 1]!;
@@ -402,10 +468,11 @@ export class PixelDocument {
     const prev: Partial<Layer> = {};
     for (const k of Object.keys(patch) as Array<keyof typeof patch>) (prev as Record<string, unknown>)[k] = layer[k];
     if (Object.keys(patch).every((k) => (prev as Record<string, unknown>)[k] === (patch as Record<string, unknown>)[k])) return;
-    this.structural(label, () => Object.assign(layer, patch), () => Object.assign(layer, prev));
+    this.structural(label, () => Object.assign(layer, patch), () => Object.assign(layer, prev), 64, "layerProperties");
   }
 
   addFrame(afterIndex = this.frames.length - 1, duplicateFrom?: string): Frame {
+    this.requireCapability("frames");
     const src = duplicateFrom ? this.frame(duplicateFrom) : undefined;
     const frame: Frame = { id: nextId("f"), duration: src?.duration ?? this.frames[afterIndex]?.duration ?? 100 };
     if (src) this.assertBudget(this.layers.filter((l) => this.hasCel(l.id, src.id)).length * this.width * this.height * 4, "Duplicating this frame");
@@ -423,6 +490,7 @@ export class PixelDocument {
         for (const [lid] of copies) this.cels.delete(PixelDocument.key(lid, frame.id));
       },
       copies.reduce((n, [, b]) => n + b.data.byteLength, 64),
+      "frames",
     );
     return frame;
   }
@@ -445,6 +513,7 @@ export class PixelDocument {
         for (const [k, b] of removed) this.cels.set(k, b);
       },
       removed.reduce((n, [, b]) => n + b.data.byteLength, 64),
+      "frames",
     );
     return true;
   }
@@ -457,7 +526,7 @@ export class PixelDocument {
       const [f] = this.frames.splice(a, 1);
       this.frames.splice(b, 0, f!);
     };
-    this.structural("Reorder frame", () => move(from, to), () => move(to, from));
+    this.structural("Reorder frame", () => move(from, to), () => move(to, from), 64, "frames");
   }
 
   setFrameDuration(id: string, ms: number): void {
@@ -465,10 +534,12 @@ export class PixelDocument {
     const v = Math.max(10, Math.min(10000, Math.round(ms)));
     if (!f || f.duration === v) return;
     const prev = f.duration;
-    this.structural("Frame duration", () => (f.duration = v), () => (f.duration = prev));
+    this.structural("Frame duration", () => (f.duration = v), () => (f.duration = prev), 64, "timing");
   }
 
   setPalette(colors: Color[], label = "Edit palette"): void {
+    this.requireCapability("palette");
+    this.preflight({ label, origin: "user", changes: [{ kind: "palette" }] });
     this.settle();
     const prev = this.palette;
     const next = [...colors];
@@ -481,7 +552,7 @@ export class PixelDocument {
       this.emit({ type: "palette" });
     };
     apply();
-    this.history.push({ label, bytes: next.length * 4 + 64, redo: apply, undo: revert });
+    this.history.push({ label, bytes: next.length * 4 + 64, changes: [{ kind: "palette" }], redo: apply, undo: revert });
   }
 
   /**
@@ -490,6 +561,8 @@ export class PixelDocument {
   resize(width: number, height: number, anchor: Anchor = "c"): void {
     assertSize(width, height);
     if (width === this.width && height === this.height) return;
+    this.requireCapability("canvasSize");
+    this.preflight({ label: "Resize canvas", origin: "user", changes: [{ kind: "structure" }] });
     this.assertBudget(this.cels.size * width * height * 4, "Resizing the canvas");
     this.settle();
     const oldW = this.width;
@@ -513,6 +586,7 @@ export class PixelDocument {
     this.history.push({
       label: "Resize canvas",
       bytes,
+      changes: [{ kind: "structure" }],
       redo: () => apply(width, height, newCels),
       undo: () => apply(oldW, oldH, oldCels),
     });
@@ -522,6 +596,8 @@ export class PixelDocument {
   crop(rect: Rect): void {
     const r = clipRect(rect, this.width, this.height);
     if (r.w < 1 || r.h < 1) return;
+    this.requireCapability("canvasSize");
+    this.preflight({ label: "Crop", origin: "user", changes: [{ kind: "structure" }] });
     this.settle();
     const oldW = this.width;
     const oldH = this.height;
@@ -537,38 +613,227 @@ export class PixelDocument {
     apply(r.w, r.h, newCels);
     this.history.push({
       label: "Crop",
+      changes: [{ kind: "structure" }],
       bytes: (oldW * oldH + r.w * r.h) * 4 * oldCels.size,
       redo: () => apply(r.w, r.h, newCels),
       undo: () => apply(oldW, oldH, oldCels),
     });
   }
 
-  /** Groups several history entries made inside `fn` into one undo step. */
-  batch(label: string, fn: () => void): void {
-    const recorded: Command[] = [];
-    const realPush = this.history.push.bind(this.history);
-    this.history.push = (c: Command) => void recorded.push(c);
-    try {
-      fn();
-    } catch (err) {
-      // All or nothing: undo whatever the batch already applied, then rethrow.
-      this.history.push = realPush;
-      for (let i = recorded.length - 1; i >= 0; i--) recorded[i]!.undo();
-      throw err;
-    } finally {
-      this.history.push = realPush;
+  // ---------------------------------------------------------------- checked host edits
+
+  /** Copies a rectangle of a cel as straight RGBA bytes (R,G,B,A per pixel, row-major). Never allocates the cel. */
+  readRect(layerId: string, frameId: string, r: Rect, opts: { committed?: boolean } = {}): Uint8ClampedArray<ArrayBuffer> {
+    const out = new Uint8ClampedArray(r.w * r.h * 4);
+    const cel = this.peekCel(layerId, frameId);
+    if (!cel) return out;
+    const open = opts.committed ? [...this.openEdits].find((e) => e.layerId === layerId && e.frameId === frameId) : undefined;
+    if (open) {
+      // Pixels of an edit still in progress are left out: read what history last committed.
+      const src = new PixelBuffer(cel.width, cel.height, open.original.slice() as Uint32Array<ArrayBuffer>);
+      new Uint32Array(out.buffer).set(src.read(r));
+    } else new Uint32Array(out.buffer).set(cel.read(r));
+    return out;
+  }
+
+  private validateTargets(targets: readonly CelAddress[]): void {
+    if (!Array.isArray(targets) || targets.length === 0) this.refuseWith({ code: "invalid-input", message: "Name at least one cel." });
+    if (targets.length > this.layers.length * this.frames.length) this.refuseWith({ code: "invalid-input", message: "Too many cels in one change." });
+    const seen = new Set<string>();
+    for (const t of targets) {
+      if (!t || typeof t.layerId !== "string" || typeof t.frameId !== "string") this.refuseWith({ code: "invalid-input", message: "Each cel needs a layerId and a frameId." });
+      const k = PixelDocument.key(t.layerId, t.frameId);
+      if (seen.has(k)) this.refuseWith({ code: "duplicate-address", message: "The same cel is named twice in one change.", address: { layerId: t.layerId, frameId: t.frameId } });
+      seen.add(k);
+      const r = this.writeRefusal(t.layerId, t.frameId);
+      if (r) this.refuseWith(r);
     }
-    if (!recorded.length) return;
-    realPush({
-      label,
-      bytes: recorded.reduce((n, c) => n + c.bytes, 0),
-      undo: () => {
-        for (let i = recorded.length - 1; i >= 0; i--) recorded[i]!.undo();
-      },
-      redo: () => {
-        for (const c of recorded) c.redo();
-      },
-    });
+  }
+
+  private requireIdle(): void {
+    if (this.history.stepping) this.refuseWith({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." });
+  }
+
+  private requireHistoryRoom(bytes: number): void {
+    if (bytes > this.history.limitBytes) this.refuseWith({ code: "budget", message: "This change is too large to keep undoable. Change fewer or smaller cels at once." });
+  }
+
+  /**
+   * Moves the whole content of one or more cels by an integer number of
+   * document pixels, inside each cel's write boundary. Every member is checked
+   * before anything changes: unless `allowClipping`, a visible pixel (alpha > 0)
+   * that would leave its boundary refuses the entire move. Words that land
+   * outside are dropped (only fully transparent ones when clipping is not
+   * allowed); vacated pixels become 0,0,0,0. Layers, frames, timing and other
+   * cels are untouched. Returns the recorded command, or null for a no-op.
+   */
+  translateCels(targets: readonly CelAddress[], dx: number, dy: number, opts: { label?: string; origin?: "user" | "host"; allowClipping?: boolean } = {}): Command | null {
+    this.requireIdle();
+    if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) this.refuseWith({ code: "invalid-input", message: "Move by whole pixels." });
+    this.validateTargets(targets);
+    if (dx === 0 && dy === 0) return null;
+    const label = opts.label ?? "Move";
+    const plans: Array<{ layerId: string; frameId: string; r: Rect; before: Uint32Array; after: Uint32Array }> = [];
+    for (const t of targets) {
+      const cel = this.peekCel(t.layerId, t.frameId);
+      if (!cel) continue;
+      const r = this.writeBounds(t.layerId, t.frameId);
+      const before = cel.read(r);
+      const after = new Uint32Array(before.length);
+      let changed = false;
+      for (let y = 0; y < r.h; y++) {
+        for (let x = 0; x < r.w; x++) {
+          const c = before[y * r.w + x]!;
+          if (c === 0) continue;
+          const tx = x + dx;
+          const ty = y + dy;
+          if (tx < 0 || ty < 0 || tx >= r.w || ty >= r.h) {
+            if (c >>> 24 !== 0 && !opts.allowClipping) {
+              this.refuseWith({ code: "clipped", message: "That move would push pixels outside this part's area. Nothing was moved.", address: { layerId: t.layerId, frameId: t.frameId } });
+            }
+            continue;
+          }
+          after[ty * r.w + tx] = c;
+        }
+      }
+      for (let i = 0; i < after.length && !changed; i++) if (after[i] !== before[i]) changed = true;
+      if (changed) plans.push({ layerId: t.layerId, frameId: t.frameId, r, before, after });
+    }
+    if (!plans.length) return null;
+    const bytes = plans.reduce((n, p) => n + p.before.byteLength * 2 + 48, 96);
+    this.requireHistoryRoom(bytes);
+    const changes: ChangeSummary[] = plans.map((p) => ({ kind: "pixels", layerId: p.layerId, frameId: p.frameId, rect: { ...p.r } }));
+    this.preflight({ label, origin: opts.origin ?? "user", changes });
+    return this.applyPatches(label, plans, bytes, changes, opts.origin ?? "user");
+  }
+
+  /**
+   * Replaces rectangles of one or more cels with straight RGBA bytes, all or
+   * nothing. Each write must lie inside the document and its cel's write
+   * boundary; `data` must hold exactly width × height × 4 bytes.
+   */
+  writeCels(writes: ReadonlyArray<CelAddress & { x: number; y: number; width: number; height: number; data: Uint8Array | Uint8ClampedArray }>, opts: { label?: string; origin?: "user" | "host" } = {}): Command | null {
+    this.requireIdle();
+    if (!Array.isArray(writes)) this.refuseWith({ code: "invalid-input", message: "Pass an array of cel writes." });
+    this.validateTargets(writes);
+    const label = opts.label ?? "Replace pixels";
+    let newCels = 0;
+    for (const w of writes) {
+      const address = { layerId: w.layerId, frameId: w.frameId };
+      const ints = [w.x, w.y, w.width, w.height].every((n) => Number.isSafeInteger(n));
+      if (!ints || w.width < 1 || w.height < 1) this.refuseWith({ code: "invalid-input", message: "A write needs whole-number x, y, width and height (width and height at least 1).", address });
+      if (!(w.data instanceof Uint8Array || w.data instanceof Uint8ClampedArray) || w.data.length !== w.width * w.height * 4) {
+        this.refuseWith({ code: "invalid-input", message: `Pixel data must be ${w.width * w.height * 4} bytes of RGBA (width × height × 4).`, address });
+      }
+      const b = this.writeBounds(w.layerId, w.frameId);
+      if (w.x < b.x || w.y < b.y || w.x + w.width > b.x + b.w || w.y + w.height > b.y + b.h) {
+        this.refuseWith({ code: "out-of-bounds", message: "That write is outside this cel's area.", address });
+      }
+      if (!this.hasCel(w.layerId, w.frameId)) newCels++;
+    }
+    this.assertBudget(newCels * this.width * this.height * 4, "Writing these cels");
+    const plans: Array<{ layerId: string; frameId: string; r: Rect; before: Uint32Array; after: Uint32Array }> = [];
+    for (const w of writes) {
+      const r = { x: w.x, y: w.y, w: w.width, h: w.height };
+      const cel = this.peekCel(w.layerId, w.frameId);
+      const before = cel ? cel.read(r) : new Uint32Array(r.w * r.h);
+      const bytes = new Uint8Array(r.w * r.h * 4);
+      bytes.set(w.data);
+      const after = new Uint32Array(bytes.buffer);
+      let changed = false;
+      for (let i = 0; i < after.length && !changed; i++) if (after[i] !== before[i]) changed = true;
+      if (changed) plans.push({ layerId: w.layerId, frameId: w.frameId, r, before, after });
+    }
+    if (!plans.length) return null;
+    const bytes = plans.reduce((n, p) => n + p.before.byteLength * 2 + 48, 96);
+    this.requireHistoryRoom(bytes);
+    const changes: ChangeSummary[] = plans.map((p) => ({ kind: "pixels", layerId: p.layerId, frameId: p.frameId, rect: { ...p.r } }));
+    this.preflight({ label, origin: opts.origin ?? "host", changes });
+    return this.applyPatches(label, plans, bytes, changes, opts.origin ?? "host");
+  }
+
+  private applyPatches(
+    label: string,
+    plans: Array<{ layerId: string; frameId: string; r: Rect; before: Uint32Array; after: Uint32Array }>,
+    bytes: number,
+    changes: ChangeSummary[],
+    origin: "user" | "host",
+  ): Command {
+    this.settle();
+    const apply = (which: "before" | "after") => {
+      for (const p of plans) {
+        if (!this.layer(p.layerId) || !this.frame(p.frameId)) continue;
+        const cel = this.cel(p.layerId, p.frameId);
+        if (cel.width !== this.width || cel.height !== this.height) continue;
+        cel.write(p.r, p[which]);
+      }
+      for (const p of plans) this.emit({ type: "pixels", layerId: p.layerId, frameId: p.frameId, rect: { ...p.r } });
+    };
+    apply("after");
+    const cmd: Command = { label, bytes, origin, changes, undo: () => apply("before"), redo: () => apply("after") };
+    this.history.push(cmd);
+    return cmd;
+  }
+
+  // ---------------------------------------------------------------- draft records
+
+  /** A host draft record (a frozen copy), or undefined. */
+  getDraft(key: string): unknown {
+    return this.draftRecords.get(key);
+  }
+
+  draftEntries(): Array<[string, unknown]> {
+    return [...this.draftRecords.entries()];
+  }
+
+  /**
+   * Sets or deletes (value `undefined`) host draft records as one undoable
+   * step. Values are JSON data, copied and frozen before anything changes.
+   */
+  setDrafts(patch: Readonly<Record<string, unknown>>, opts: { label?: string; origin?: "user" | "host" } = {}): Command | null {
+    this.requireIdle();
+    if (!patch || typeof patch !== "object") this.refuseWith({ code: "invalid-input", message: "Pass an object of draft records." });
+    const label = opts.label ?? "Edit";
+    const next = new Map<string, unknown>();
+    const prev = new Map<string, unknown>();
+    let bytes = 64;
+    for (const [key, value] of Object.entries(patch)) {
+      if (!key || key.length > 256) this.refuseWith({ code: "invalid-input", message: "Draft keys must be 1 to 256 characters." });
+      let json: string | undefined;
+      try {
+        json = value === undefined ? undefined : JSON.stringify(value);
+      } catch {
+        this.refuseWith({ code: "invalid-input", message: `Draft "${key}" is not JSON data.` });
+      }
+      if (value !== undefined && json === undefined) this.refuseWith({ code: "invalid-input", message: `Draft "${key}" is not JSON data.` });
+      const old = this.draftRecords.get(key);
+      const oldJson = old === undefined ? undefined : JSON.stringify(old);
+      if (oldJson === json) continue;
+      prev.set(key, old);
+      next.set(key, json === undefined ? undefined : deepFreeze(JSON.parse(json)));
+      bytes += ((oldJson?.length ?? 0) + (json?.length ?? 0)) * 2;
+    }
+    if (!next.size) return null;
+    this.requireHistoryRoom(bytes);
+    const changes: ChangeSummary[] = [{ kind: "draft", keys: [...next.keys()] }];
+    this.preflight({ label, origin: opts.origin ?? "host", changes });
+    this.settle();
+    const apply = (values: Map<string, unknown>) => {
+      for (const [k, v] of values) {
+        if (v === undefined) this.draftRecords.delete(k);
+        else this.draftRecords.set(k, v);
+      }
+      this.emit({ type: "draft", keys: [...values.keys()] });
+    };
+    apply(next);
+    const cmd: Command = { label, bytes, origin: opts.origin ?? "host", changes, undo: () => apply(prev), redo: () => apply(next) };
+    this.history.push(cmd);
+    return cmd;
+  }
+
+  /** Groups several history entries made inside `fn` into one undo step (all or nothing). */
+  batch(label: string, fn: () => void): void {
+    this.history.group(label, fn);
   }
 
   /** Internal: used by the serializer to restore cels without history. */
@@ -617,6 +882,10 @@ export class CelEdit {
   private tiles = new Set<number>();
   private bounds: Rect | null = null;
   private done = false;
+  /** Write boundary when smaller than the cel (host sessions); pixels outside it are kept. */
+  private readonly limit: Rect | null;
+  /** Where the edit came from, for the committed-change feed. */
+  origin: "user" | "host" = "user";
 
   constructor(
     private readonly doc: PixelDocument,
@@ -624,8 +893,12 @@ export class CelEdit {
     readonly frameId: string,
     readonly label: string,
   ) {
+    const refusal = doc.writeRefusal(layerId, frameId);
+    if (refusal) doc.refuseWith(refusal);
     this.buffer = doc.cel(layerId, frameId);
     this.before = this.buffer.data.slice();
+    const b = doc.writeBounds(layerId, frameId);
+    this.limit = b.x === 0 && b.y === 0 && b.w === this.buffer.width && b.h === this.buffer.height ? null : b;
     this.tilesX = Math.ceil(this.buffer.width / PATCH_TILE);
     doc._trackEdit(this, true);
   }
@@ -640,8 +913,28 @@ export class CelEdit {
   }
 
   touch(rect: Rect): void {
-    const r = clipRect(rect, this.buffer.width, this.buffer.height);
+    let r = clipRect(rect, this.buffer.width, this.buffer.height);
     if (r.w < 1 || r.h < 1) return;
+    const lim = this.limit;
+    if (lim) {
+      // Pixels outside the write boundary keep their original values.
+      const w = this.buffer.width;
+      const d = this.buffer.data;
+      for (let y = r.y; y < r.y + r.h; y++) {
+        const inY = y >= lim.y && y < lim.y + lim.h;
+        for (let x = r.x; x < r.x + r.w; x++) {
+          if (inY && x >= lim.x && x < lim.x + lim.w) continue;
+          const j = y * w + x;
+          d[j] = this.before[j]!;
+        }
+      }
+      const outer = r;
+      r = clipRect({ x: Math.max(outer.x, lim.x), y: Math.max(outer.y, lim.y), w: Math.min(outer.x + outer.w, lim.x + lim.w) - Math.max(outer.x, lim.x), h: Math.min(outer.y + outer.h, lim.y + lim.h) - Math.max(outer.y, lim.y) }, this.buffer.width, this.buffer.height);
+      if (r.w < 1 || r.h < 1) {
+        this.doc.emit({ type: "pixels", layerId: this.layerId, frameId: this.frameId, rect: outer });
+        return;
+      }
+    }
     const tx0 = Math.floor(r.x / PATCH_TILE);
     const ty0 = Math.floor(r.y / PATCH_TILE);
     const tx1 = Math.floor((r.x + r.w - 1) / PATCH_TILE);
@@ -705,6 +998,16 @@ export class CelEdit {
     if (!patches.length || !bounds) return false;
     const { doc, layerId, frameId } = this;
     const dirty = bounds;
+    const changes: ChangeSummary[] = [{ kind: "pixels", layerId, frameId, rect: { ...dirty } }];
+    try {
+      doc.preflight({ label: this.label, origin: this.origin, changes });
+    } catch (err) {
+      // Refused: put the pixels back and record nothing.
+      for (const p of patches) this.buffer.write(p.r, p.before);
+      doc.emit({ type: "pixels", layerId, frameId, rect: dirty });
+      if (err instanceof Error && err.name === "EditRefusedError") return false;
+      throw err;
+    }
     const apply = (which: "before" | "after") => {
       // Never resurrect a cel of a deleted layer or frame, and never write into
       // a buffer of a different size (resize/crop entries restore whole cels).
@@ -716,6 +1019,8 @@ export class CelEdit {
     };
     doc.history.push({
       label: this.label,
+      origin: this.origin,
+      changes,
       bytes: patches.reduce((n, p) => n + p.before.byteLength * 2 + 48, 96),
       undo: () => apply("before"),
       redo: () => apply("after"),
@@ -756,4 +1061,12 @@ function translateInto(src: PixelBuffer, w: number, h: number, ox: number, oy: n
     }
   }
   return out;
+}
+
+function deepFreeze<T>(v: T): T {
+  if (v && typeof v === "object") {
+    for (const k of Object.keys(v)) deepFreeze((v as Record<string, unknown>)[k]);
+    Object.freeze(v);
+  }
+  return v;
 }

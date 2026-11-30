@@ -17,6 +17,60 @@ export interface ViewportOptions {
   showRulers?: boolean;
 }
 
+/** A pointer sample in both coordinate spaces (see the host API types for the public shape). */
+export interface ViewportSample {
+  documentX: number;
+  documentY: number;
+  clientX: number;
+  clientY: number;
+  pointerId: number;
+  pointerType: string;
+  button: number;
+  buttons: number;
+  pressure: number;
+  shiftKey: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  timeStamp: number;
+}
+
+export interface ViewportGesture {
+  update(samples: readonly ViewportSample[]): void;
+  commit(sample: ViewportSample): void;
+  cancel(reason: string): void;
+}
+
+/** A host interaction bound to the viewport (the controller supplies `begin`/`hover` wrappers). */
+export interface ViewportInteractionBinding {
+  begin(sample: ViewportSample): ViewportGesture | undefined;
+  hover?(sample: ViewportSample | null): void;
+  cursor?: string;
+}
+
+/** Host-supplied picture shown instead of the source composite (read-only presentation). */
+export interface ViewportDisplay {
+  render(frameId: string): { width: number; height: number; data: Uint8ClampedArray | Uint8Array };
+}
+
+export interface ViewportOverlayEntry {
+  order: number;
+  seq: number;
+  render(v: OverlayFrame): void;
+}
+
+/** What an overlay draws with: a saved context plus the transforms of this frame. */
+export interface OverlayFrame {
+  ctx: CanvasRenderingContext2D;
+  /** Device pixels per document pixel. */
+  zoom: number;
+  dpr: number;
+  panX: number;
+  panY: number;
+  width: number;
+  height: number;
+}
+
 export class Viewport {
   /** Device pixels per document pixel. */
   zoom = 8;
@@ -75,6 +129,15 @@ export class Viewport {
   private userAdjusted = false;
   private disposers: Array<() => void> = [];
   private dprCleanup: (() => void) | null = null;
+  /** Host presentation: when set, the canvas shows this picture instead of the source composite. */
+  private display: ViewportDisplay | null = null;
+  private overlays: ViewportOverlayEntry[] = [];
+  private interaction: ViewportInteractionBinding | null = null;
+  private hostGesture: { pointerId: number; gesture: ViewportGesture } | null = null;
+  /** Called when the canvas is touched during playback (the touch pauses and never paints). */
+  onPlaybackTap: (() => void) | null = null;
+  /** Reports an error thrown by host code (overlay, display, interaction). */
+  onHostError: ((err: unknown) => void) | null = null;
 
   constructor(
     private readonly editor: Editor,
@@ -110,11 +173,20 @@ export class Viewport {
     const off = [
       editor.events.on("pixels", ({ frameId, rect }) => {
         this.playCache?.clear();
-        if (frameId !== editor.activeFrameId) {
+        if (this.display) {
+          // A host composite may depend on any cel: redraw it whole.
+          this.invalidate(null);
+          return;
+        }
+        if (frameId !== editor.displayFrameId) {
           if (editor.onionSkin) this.invalidate(null);
           return;
         }
         this.invalidate(rect);
+      }),
+      editor.events.on("display", () => {
+        this.onionCanvas = null;
+        this.invalidate(null);
       }),
       editor.events.on("overlay", () => this.request()),
       editor.events.on("history", () => this.playCache?.clear()),
@@ -150,12 +222,102 @@ export class Viewport {
     return this.showRulers ? Math.round(RULER_Y * this.dpr) : 0;
   }
 
-  /** Converts client (CSS) coordinates to document coordinates. */
+  /** Converts client (CSS) coordinates to document coordinates (fractional, pixel-edge based). */
   toDoc(clientX: number, clientY: number): { x: number; y: number } {
     const r = this.canvas.getBoundingClientRect();
     const dx = (clientX - r.left) * this.dpr;
     const dy = (clientY - r.top) * this.dpr;
     return { x: (dx - this.panX) / this.zoom, y: (dy - this.panY) / this.zoom };
+  }
+
+  /** Converts document coordinates (pixel edges) to client (CSS) coordinates. */
+  toClient(x: number, y: number): { x: number; y: number } {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: r.left + (this.panX + x * this.zoom) / this.dpr, y: r.top + (this.panY + y * this.zoom) / this.dpr };
+  }
+
+  // ------------------------------------------------------------------ host hooks
+
+  /** Shows a host picture instead of the source composite, or the source again with null. */
+  setDisplay(display: ViewportDisplay | null): void {
+    this.display = display;
+    this.playCache?.clear();
+    this.invalidate(null);
+  }
+
+  get hasDisplay(): boolean {
+    return this.display !== null;
+  }
+
+  addOverlay(entry: ViewportOverlayEntry): () => void {
+    this.overlays.push(entry);
+    this.overlays.sort((a, b) => a.order - b.order || a.seq - b.seq);
+    this.request();
+    return () => {
+      const i = this.overlays.indexOf(entry);
+      if (i >= 0) {
+        this.overlays.splice(i, 1);
+        this.request();
+      }
+    };
+  }
+
+  /** Binds (or with null, unbinds) the active host interaction; any gesture in progress is cancelled. */
+  setInteraction(binding: ViewportInteractionBinding | null, reason = "tool-change"): void {
+    this.cancelHostGesture(reason);
+    if (this.interaction?.hover) this.safe(() => this.interaction!.hover!(null));
+    this.interaction = binding;
+    this.request();
+  }
+
+  get interactionCursor(): string | null {
+    return this.interaction?.cursor ?? null;
+  }
+
+  get gestureActive(): boolean {
+    return this.hostGesture !== null;
+  }
+
+  /** Ends a host gesture in progress with `cancel(reason)`, exactly once. */
+  cancelHostGesture(reason: string): void {
+    const g = this.hostGesture;
+    if (!g) return;
+    this.hostGesture = null;
+    try {
+      if (this.canvas.hasPointerCapture?.(g.pointerId)) this.canvas.releasePointerCapture(g.pointerId);
+    } catch {
+      /* the pointer may already be gone */
+    }
+    this.safe(() => g.gesture.cancel(reason));
+    this.request();
+  }
+
+  private safe(fn: () => void): void {
+    try {
+      fn();
+    } catch (err) {
+      this.onHostError?.(err);
+    }
+  }
+
+  private sample(e: PointerEvent): ViewportSample {
+    const p = this.toDoc(e.clientX, e.clientY);
+    return {
+      documentX: p.x,
+      documentY: p.y,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      button: e.button,
+      buttons: e.buttons,
+      pressure: e.pressure,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      timeStamp: e.timeStamp,
+    };
   }
 
   private resize(): void {
@@ -264,6 +426,27 @@ export class Viewport {
     this.onViewChange?.();
   }
 
+  /** The view as zoom (device px per document px), pan (device px) and device pixel ratio. */
+  getView(): { zoom: number; panX: number; panY: number; dpr: number; userAdjusted: boolean } {
+    return { zoom: this.zoom, panX: this.panX, panY: this.panY, dpr: this.dpr, userAdjusted: this.userAdjusted };
+  }
+
+  /** Restores a view from `getView()`, converting it if the device pixel ratio changed since. */
+  setView(v: { zoom: number; panX: number; panY: number; dpr: number; userAdjusted: boolean }): void {
+    if (!v.userAdjusted) {
+      this.fit();
+      return;
+    }
+    const k = this.dpr / v.dpr;
+    this.zoom = Math.max(LEVELS[0]!, Math.min(LEVELS.at(-1)!, v.zoom * k));
+    this.panX = Math.round(v.panX * k);
+    this.panY = Math.round(v.panY * k);
+    this.fitted = true;
+    this.userAdjusted = true;
+    this.request();
+    this.onViewChange?.();
+  }
+
   zoomStep(dir: 1 | -1, ax?: number, ay?: number): void {
     const i = LEVELS.findIndex((l) => l >= this.zoom - 1e-6);
     const idx = Math.max(0, Math.min(LEVELS.length - 1, (i < 0 ? LEVELS.length - 1 : i) + dir));
@@ -313,8 +496,28 @@ export class Viewport {
   private updateComposite(): void {
     const doc = this.editor.doc;
     if (this.comp.width !== doc.width || this.comp.height !== doc.height) this.allocComposite();
+    if (this.display && this.dirtyAll) {
+      let shown = false;
+      try {
+        const pic = this.display.render(this.editor.displayFrameId);
+        if (pic.width !== doc.width || pic.height !== doc.height || pic.data.length !== doc.width * doc.height * 4) {
+          throw new RangeError(`The display picture must be ${doc.width}×${doc.height} RGBA (${doc.width * doc.height * 4} bytes).`);
+        }
+        this.comp.bytes().set(pic.data);
+        this.compCtx.putImageData(this.compImage, 0, 0);
+        shown = true;
+      } catch (err) {
+        this.onHostError?.(err);
+      }
+      if (shown) {
+        this.dirtyAll = false;
+        this.dirtyRect = null;
+        this.onionCanvas = null;
+        return;
+      }
+    }
     if (this.dirtyAll) {
-      const id = this.editor.activeFrameId;
+      const id = this.editor.displayFrameId;
       const cached = this.playCache?.get(id);
       if (cached) {
         this.compCtx.clearRect(0, 0, doc.width, doc.height);
@@ -333,7 +536,7 @@ export class Viewport {
       this.onionCanvas = null;
     } else if (this.dirtyRect) {
       const r = this.dirtyRect;
-      doc.composite(this.editor.activeFrameId, this.comp, r);
+      doc.composite(this.editor.displayFrameId, this.comp, r);
       this.compCtx.putImageData(this.compImage, 0, 0, r.x, r.y, r.w, r.h);
     }
     this.dirtyAll = false;
@@ -342,7 +545,7 @@ export class Viewport {
 
   private onion(): HTMLCanvasElement | null {
     const ed = this.editor;
-    if (!ed.onionSkin || ed.doc.frames.length < 2 || this.playCache) return null;
+    if (!ed.onionSkin || ed.doc.frames.length < 2 || this.playCache || this.display) return null;
     if (this.onionCanvas) return this.onionCanvas;
     const doc = ed.doc;
     const i = doc.frameIndex(ed.activeFrameId);
@@ -443,14 +646,35 @@ export class Viewport {
 
     this.drawSelection();
     this.drawMirrorAxes(dw, dh);
+    this.drawOverlays(W, H);
     this.drawCursor();
     if (this.showRulers) this.drawRulers();
+  }
+
+  /** Host overlays, in order, each in its own saved context so no state leaks into the next. */
+  private drawOverlays(W: number, H: number): void {
+    if (!this.overlays.length) return;
+    const ctx = this.ctx;
+    for (const o of [...this.overlays]) {
+      ctx.save();
+      try {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([]);
+        o.render({ ctx, zoom: this.zoom, dpr: this.dpr, panX: this.panX, panY: this.panY, width: W, height: H });
+      } catch (err) {
+        this.onHostError?.(err);
+      } finally {
+        ctx.restore();
+      }
+    }
   }
 
   /** Accent guide lines along the symmetry axes while mirroring is on. */
   private drawMirrorAxes(dw: number, dh: number): void {
     const s = this.editor.settings;
     if (!s.mirrorX && !s.mirrorY) return;
+    if (this.editor.hostTool !== null) return;
     if (!["pencil", "eraser", "fill", "shape"].includes(this.editor.tool)) return;
     const ctx = this.ctx;
     ctx.save();
@@ -515,7 +739,7 @@ export class Viewport {
   private drawCursor(): void {
     const ed = this.editor;
     const h = ed.hover;
-    if (!h || ed.tool === "hand" || ed.tool === "move" || ed.tool === "select") return;
+    if (!h || ed.hostTool !== null || ed.tool === "hand" || ed.tool === "move" || ed.tool === "select") return;
     const fp = ed.footprint();
     if (!fp) return;
     const ctx = this.ctx;
@@ -723,10 +947,11 @@ export class Viewport {
       }
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
       c.setPointerCapture(e.pointerId);
-      const touches = [...this.pointers.values()].filter((q) => q.type === "touch");
+        const touches = [...this.pointers.values()].filter((q) => q.type === "touch");
       if (e.pointerType === "touch" && touches.length === 2 && this.pointers.size === 2) {
         // Second finger: abandon any stroke and start pinch-zoom (only ever from two touches).
         this.pendingTap = null;
+        this.cancelHostGesture("pinch");
         if (this.drawingPointer !== null) {
           this.editor.cancelStroke();
           this.drawingPointer = null;
@@ -742,11 +967,32 @@ export class Viewport {
         };
         return;
       }
-      if (this.pointers.size > 1) return; // never start a stroke or pan while more than one pointer is down
+      if (this.pointers.size > 1) {
+        // Never start a stroke or pan while more than one pointer is down; a second pointer ends a host gesture.
+        this.cancelHostGesture("second-pointer");
+        return;
+      }
       if (e.button === 1 || this.editor.tool === "hand") {
         e.preventDefault();
         this.panning = { x: e.clientX, y: e.clientY, px: this.panX, py: this.panY };
         this.stage.dataset.cursor = "grabbing";
+        return;
+      }
+      // During playback a touch pauses; it never paints or starts a host gesture.
+      if (this.editor.playing) {
+        this.pointers.delete(e.pointerId);
+        this.onPlaybackTap?.();
+        return;
+      }
+      if (this.interaction && this.editor.hostTool !== null) {
+        // The host tool owns primary input; a declined pointer stays inert (never falls through to Pencil).
+        if (e.button !== 0) return;
+        const binding = this.interaction;
+        let gesture: ViewportGesture | undefined;
+        this.safe(() => (gesture = binding.begin(this.sample(e)) ?? undefined));
+        if (gesture) this.hostGesture = { pointerId: e.pointerId, gesture };
+        else this.pointers.delete(e.pointerId);
+        this.request();
         return;
       }
       // A pen's eraser end (button 5 / buttons bit 32) erases for this stroke only.
@@ -794,6 +1040,20 @@ export class Viewport {
         this.request();
         return;
       }
+      if (this.hostGesture && this.hostGesture.pointerId === e.pointerId) {
+        const g = this.hostGesture.gesture;
+        const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+        const samples = (events.length ? events : [e]).map((ce) => this.sample(ce));
+        this.safe(() => g.update(samples));
+        this.request();
+        return;
+      }
+      if (this.interaction && this.editor.hostTool !== null && !this.hostGesture) {
+        const binding = this.interaction;
+        if (binding.hover) this.safe(() => binding.hover!(this.sample(e)));
+        this.editor.setHover(this.toDoc(e.clientX, e.clientY));
+        return;
+      }
       if (this.drawingPointer === e.pointerId) {
         // Coalesced events keep fast strokes gap-free and accurate.
         const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
@@ -803,7 +1063,16 @@ export class Viewport {
       }
     });
 
-    const end = (e: PointerEvent, cancel: boolean) => {
+    const end = (e: PointerEvent, cancel: boolean, reason = "pointercancel") => {
+      const hg = this.hostGesture;
+      if (hg && hg.pointerId === e.pointerId) {
+        this.pointers.delete(e.pointerId);
+        this.hostGesture = null; // exactly one terminal callback
+        if (cancel) this.safe(() => hg.gesture.cancel(reason));
+        else this.safe(() => hg.gesture.commit(this.sample(e)));
+        this.request();
+        return;
+      }
       if (!this.pointers.has(e.pointerId) && this.drawingPointer !== e.pointerId) return; // an ignored contact
       this.pointers.delete(e.pointerId);
       const tap = this.pendingTap;
@@ -838,10 +1107,14 @@ export class Viewport {
     on("pointerup", (e) => end(e, false));
     on("pointercancel", (e) => end(e, true));
     on("lostpointercapture", (e) => {
-      if (this.drawingPointer === e.pointerId) end(e, true);
+      if (this.drawingPointer === e.pointerId || this.hostGesture?.pointerId === e.pointerId) end(e, true, "capture-lost");
     });
-    on("pointerleave", (e) => {
+    on("pointerleave", () => {
       if (this.drawingPointer === null) this.editor.setHover(null);
+      if (!this.hostGesture && this.interaction?.hover) {
+        const binding = this.interaction;
+        this.safe(() => binding.hover!(null));
+      }
     });
 
     on(
@@ -875,6 +1148,10 @@ export class Viewport {
   private pinchAccum = 0;
 
   destroy(): void {
+    this.cancelHostGesture("teardown");
+    this.interaction = null;
+    this.overlays = [];
+    this.display = null;
     cancelAnimationFrame(this.frameReq);
     clearInterval(this.antsTimer);
     this.ro.disconnect();

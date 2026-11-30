@@ -1,0 +1,133 @@
+/**
+ * Host session state and edit policy. A host session is a document loaded by
+ * a host through the controller: it carries host keys for layers and frames,
+ * per-cel write boundaries, and the policy every edit path is checked against.
+ * It lives on the PixelDocument, so it survives with the document and its
+ * history (for example across an element disconnect and re-insert).
+ */
+import type { Rect } from "./buffer.js";
+import type { ChangeSummary } from "./history.js";
+import { EditRefusedError, type Refusal } from "../errors.js";
+
+/** Identifies one cel: a layer in a frame. Runtime ids, valid for one session. */
+export type CelAddress = Readonly<{ frameId: string; layerId: string }>;
+
+/** What the user may change. Each flag defaults to true (allowed). */
+export interface Capabilities {
+  /** Add, delete, duplicate, reorder and merge layers. */
+  layers: boolean;
+  /** Layer name, visibility, lock, transparency lock and opacity. */
+  layerProperties: boolean;
+  /** Add, delete, duplicate and reorder frames. */
+  frames: boolean;
+  /** Frame durations. */
+  timing: boolean;
+  /** Resize and crop the canvas. */
+  canvasSize: boolean;
+  /** Edit, load or replace the palette. */
+  palette: boolean;
+  /** Replace the document from the UI or element methods (New, Open, drop, `open()`, `loadProject()`). */
+  replaceDocument: boolean;
+  /** Paste images or copied pixels. */
+  paste: boolean;
+}
+
+/** A change about to be committed, for the host's synchronous preflight check. */
+export interface EditProposal {
+  readonly label: string;
+  readonly origin: "user" | "host";
+  readonly changes: readonly ChangeSummary[];
+}
+
+/** Host rules applied at every command boundary (pointer, keyboard, menus, element and controller methods). */
+export interface EditPolicy {
+  /**
+   * `"fixed-structure"`: layers, frames, timing, canvas size and the document
+   * itself are fixed by default; pixels, layer visibility and the palette stay
+   * editable. `capabilities` overrides individual flags.
+   */
+  preset?: "fixed-structure";
+  capabilities?: Partial<Capabilities>;
+  /** Built-in tools the user may select (ids as in `ToolId`). Default: all. */
+  tools?: readonly string[];
+  /**
+   * Whether a cel may be written. Return `false` or a reason string to protect
+   * it (shown to the user). Protected cels stay visible and pickable.
+   */
+  writable?: (address: CelAddress) => boolean | string;
+  /**
+   * Synchronous check of every proposed change before it enters history.
+   * Return `false` or a reason string to refuse; anything else allows it.
+   */
+  preflight?: (proposal: EditProposal) => boolean | string | void;
+  /**
+   * The cels the Move tool translates together with the edit target (for
+   * example every part of one item). The target itself is always included.
+   */
+  moveGroup?: (target: CelAddress) => readonly CelAddress[];
+}
+
+export const ALL_CAPABILITIES: Readonly<Capabilities> = Object.freeze({
+  layers: true,
+  layerProperties: true,
+  frames: true,
+  timing: true,
+  canvasSize: true,
+  palette: true,
+  replaceDocument: true,
+  paste: true,
+});
+
+/**
+ * Policy preset for a host-defined structure: layers, frames, timing, canvas
+ * size and the document itself are fixed; pixels, layer visibility and the
+ * palette stay editable. Spread it and override what you need.
+ */
+export function fixedStructure(extra: EditPolicy = {}): EditPolicy {
+  return { ...extra, preset: "fixed-structure" };
+}
+
+/** Capability defaults of a preset (before `capabilities` overrides). */
+export const PRESET_CAPABILITIES: Record<NonNullable<EditPolicy["preset"]>, Partial<Capabilities>> = {
+  "fixed-structure": { layers: false, frames: false, timing: false, canvasSize: false, replaceDocument: false },
+};
+
+export interface HostSessionState {
+  /** Host keys by runtime id. */
+  layerKeys: Map<string, string>;
+  frameKeys: Map<string, string>;
+  /** Write boundary (document space) per cel key `layerId/frameId`; absent means the whole document. */
+  bounds: Map<string, Rect>;
+  policy: EditPolicy;
+  /** Highest capture sequence acknowledged as saved. */
+  ackSequence: number;
+}
+
+export const CAPABILITY_LABEL: Record<keyof Capabilities, string> = {
+  layers: "Layers are fixed in this editor.",
+  layerProperties: "Layer properties are fixed in this editor.",
+  frames: "Frames are fixed in this editor.",
+  timing: "Frame timing is fixed in this editor.",
+  canvasSize: "The canvas size is fixed in this editor.",
+  palette: "The palette is fixed in this editor.",
+  replaceDocument: "This editor's document is managed by the app.",
+  paste: "Pasting is turned off in this editor.",
+};
+
+/** Creates the error for a refusal (kept out of the error class so the small loader stays small). */
+export function refusedError(reason: Refusal): EditRefusedError {
+  const e = new EditRefusedError(reason.message);
+  (e as { reason: Refusal }).reason = reason;
+  return e;
+}
+
+export function refuse(reason: Refusal): never {
+  throw refusedError(reason);
+}
+
+/** Interprets a policy callback's return value: false or a string refuses. */
+export function policyVerdict(v: boolean | string | void | undefined): string | null {
+  if (v === false) return "";
+  if (typeof v === "string") return v;
+  return null;
+}

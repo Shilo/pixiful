@@ -28,7 +28,7 @@ const tgz = readdirSync(work).find((f) => f.endsWith(".tgz"));
 if (!tgz) throw new Error("npm pack produced no tarball");
 renameSync(join(work, tgz), join(work, "pixeldoll-editor.tgz"));
 
-const examples = ["vanilla-js", "typescript", "react"];
+const examples = ["vanilla-js", "typescript", "react", "host-controller"];
 mkdirSync(join(work, "examples"));
 for (const name of examples) {
   const dir = join(work, "examples", name);
@@ -38,16 +38,35 @@ for (const name of examples) {
   if (!existsSync(join(dir, "dist", "index.html"))) throw new Error(`${name}: build produced no dist/index.html`);
 }
 
+// Node: the root entry imports without a DOM and without side effects; /core runs with no DOM globals.
+const nodeCheck = [
+  'const root = await import("@pixeldoll/editor");',
+  'if (typeof root.createPixelEditor !== "function" || typeof root.EditRefusedError !== "function") throw new Error("root exports missing");',
+  'if (typeof globalThis.customElements !== "undefined") throw new Error("unexpected DOM");',
+  'const core = await import("@pixeldoll/editor/core");',
+  'const doc = new core.PixelDocument({ width: 4, height: 4 });',
+  'doc.host = { layerKeys: new Map(), frameKeys: new Map(), bounds: new Map(), policy: core.fixedStructure(), ackSequence: 0 };',
+  'let refused = false; try { doc.addLayer(); } catch (e) { refused = e.name === "EditRefusedError"; }',
+  'if (!refused) throw new Error("policy not enforced in /core");',
+  'console.log("node import ok");',
+].join(" ");
+writeFileSync(join(work, "node-check.mjs"), nodeCheck);
+cpSync(join(work, "node-check.mjs"), join(work, "examples", "vanilla-js", "node-check.mjs"));
+run("node node-check.mjs", join(work, "examples", "vanilla-js"));
+
 // No-build static site: copy the *installed* package's files, proving the
-// published tarball alone is enough.
+// published tarball alone is enough. The host example's shared logic runs here too.
 const staticDir = join(work, "examples", "static-site");
 cpSync(join(repo, "examples", "static-site"), staticDir, { recursive: true });
 cpSync(join(work, "examples", "vanilla-js", "node_modules", "@pixeldoll", "editor", "dist"), join(staticDir, "vendor", "pixel-editor"), { recursive: true });
+cpSync(join(repo, "examples", "host-controller", "src", "host-app.js"), join(staticDir, "host-app.js"));
+cpSync(join(repo, "examples", "host-controller", "src", "host.css"), join(staticDir, "host.css"));
 
 const roots = {
   "vanilla-js": join(work, "examples", "vanilla-js", "dist"),
   typescript: join(work, "examples", "typescript", "dist"),
   react: join(work, "examples", "react", "dist"),
+  "host-controller": join(work, "examples", "host-controller", "dist"),
   "static-site": staticDir,
 };
 writeFileSync(join(work, "roots.json"), JSON.stringify(roots, null, 2));

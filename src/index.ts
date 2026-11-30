@@ -15,7 +15,15 @@ export { PixelEditorElement };
 export type { PixelEditorEventMap, SaveDetail } from "./element.js";
 export type { ImageSource, PixelEditorOptions, SaveResult, ExportOptions, DocumentInfo, Theme, Chrome } from "./types.js";
 
-export { ImageLoadError, ProjectFormatError, MemoryBudgetError } from "./errors.js";
+export { ImageLoadError, ProjectFormatError, MemoryBudgetError, EditRefusedError } from "./errors.js";
+export type { Refusal, RefusalCode } from "./errors.js";
+export type {
+  HostEditorController, HostEditorState, HostEditorEvent, HostEditorCommand, CommandResult, CommittedSnapshot,
+  SaveAcknowledgement, SnapshotToken, SourceCelCopy, CelWrite, CelAddress, ClientPoint, DocumentPoint,
+  HostSessionInput, HostSessionMapping, HostLayerInput, HostFrameInput, HostCelInput, HostLayerInfo, HostFrameInfo,
+  EditPolicy, EditProposal, Capabilities, ChangeSummary, DisplaySource, ParkedView,
+  ViewportInteraction, Gesture, GestureContext, GestureCancelReason, PointerSample, PassiveOverlay, OverlayRenderContext,
+} from "./host/types.js";
 export type { ToolId, ToolAlias, EditorState } from "./types.js";
 
 export const DEFAULT_TAG = "pixel-editor";
@@ -45,8 +53,7 @@ export async function createPixelEditor(container: Element, options: PixelEditor
   definePixelEditor();
   const el = document.createElement(DEFAULT_TAG) as PixelEditorElement;
   el.options = options;
-  el.style.width = "100%";
-  el.style.height = "100%";
+  el.style.cssText += ";width:100%;height:100%";
   container.append(el);
   try {
     await el.ready;
@@ -67,18 +74,8 @@ export function editImage(source?: ImageSource, options: Omit<PixelEditorOptions
   return new Promise((resolve, reject) => {
     const dialog = document.createElement("dialog");
     dialog.setAttribute("aria-label", options.title ?? "Pixel editor");
-    Object.assign(dialog.style, {
-      position: "fixed",
-      inset: "0",
-      width: "100vw",
-      height: "100dvh",
-      maxWidth: "none",
-      maxHeight: "none",
-      margin: "0",
-      padding: "0",
-      border: "0",
-      background: "transparent",
-    } satisfies Partial<CSSStyleDeclaration>);
+    // CSSOM (not a style attribute), so a strict style-src policy allows it.
+    dialog.style.cssText = "position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent";
     let settled = false;
     const finish = (value: SaveResult | null) => {
       if (settled) return;
@@ -88,8 +85,7 @@ export function editImage(source?: ImageSource, options: Omit<PixelEditorOptions
       resolve(value);
     };
     const el = document.createElement(DEFAULT_TAG) as PixelEditorElement;
-    el.style.width = "100%";
-    el.style.height = "100%";
+    el.style.cssText = "width:100%;height:100%";
     el.options = {
       ...options,
       image: source,

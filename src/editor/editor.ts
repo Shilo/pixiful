@@ -6,8 +6,9 @@
 import {
   PixelBuffer, PixelDocument, Selection, TRANSPARENT, brushFootprint, ellipse, floodFill, isLCorner, line,
   rectangle, rectFromPoints, snapLine, flipHorizontal, flipVertical, rotateClockwise, DEFAULT_FOREGROUND, DEFAULT_BACKGROUND,
-  type CelEdit, type Color, type Rect, type DocChange,
+  type CelEdit, type Color, type Rect, type DocChange, type CelAddress,
 } from "../core/index.js";
+import { EditRefusedError, type Refusal } from "../errors.js";
 import { Emitter } from "./emitter.js";
 
 export type { ToolId } from "../types.js";
@@ -66,6 +67,14 @@ export interface EditorEvents extends Record<string, unknown> {
   history: void;
   /** The active frame changed (navigation, not an edit). */
   frame: string;
+  /** The displayed frame changed (playback), independent of the edit target. */
+  display: string;
+  /** An edit was refused by policy or validation; nothing changed. */
+  refused: Refusal;
+  /** A host tool was activated (label) or deactivated (null). */
+  hosttool: string | null;
+  /** Host draft records changed (commit, undo or redo). */
+  draft: string[];
 }
 
 const clampInt = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
@@ -111,6 +120,16 @@ export class Editor {
   private clipboard: PixelBuffer | null = null;
   private unsubscribe: (() => void) | null = null;
   private wasDirty = false;
+  /** Frame shown during playback; the edit target (`activeFrameId`) does not move. */
+  playFrameId: string | null = null;
+  /** Set while a host-supplied composite is displayed: painting is refused, picking samples source pixels. */
+  displayReadOnly: string | null = null;
+  /** Label of the active host tool, or null when a built-in tool is active. */
+  hostTool: string | null = null;
+  /** While true, refusals are reported to the controller but not shown as notices (the host presents them). */
+  quietRefusals = false;
+  /** Whole-cel Move in progress (host sessions): one preview edit per moved cel. */
+  private celMove: { edits: CelEdit[]; targets: CelAddress[]; sx: number; sy: number; dx: number; dy: number } | null = null;
 
   constructor(doc?: PixelDocument) {
     this.setDocument(doc ?? new PixelDocument({ width: 32, height: 32 }));
@@ -126,7 +145,10 @@ export class Editor {
       this.doc.history.onChange = null;
       this.doc.beforeStructuralChange = null;
     }
+    if (this.doc) this.doc.onRefusal = null;
     this.doc = doc;
+    this.playFrameId = null;
+    doc.onRefusal = (r) => this.events.emit("refused", r);
     // Structural changes (layer/frame/palette/size) settle open edits first,
     // so they enter history in the order the user made them.
     doc.beforeStructuralChange = () => {
@@ -151,6 +173,11 @@ export class Editor {
   }
 
   private onDocChange(c: DocChange): void {
+    if (c.type === "draft") {
+      this.events.emit("draft", c.keys);
+      this.events.emit("overlay", undefined);
+      return;
+    }
     if (c.type === "pixels") {
       this.events.emit("pixels", { frameId: c.frameId, rect: c.rect, layerId: c.layerId });
       return;
@@ -195,14 +222,61 @@ export class Editor {
 
   // ------------------------------------------------------------------ state setters
 
-  setTool(tool: ToolId): void {
-    if (tool === this.tool) return;
+  /** Whether the host policy lets the user pick a built-in tool. */
+  toolAllowed(tool: ToolId): boolean {
+    const allowed = this.doc.host?.policy.tools;
+    return !allowed || tool === "hand" || allowed.includes(tool);
+  }
+
+  /** The frame on screen: the playback frame while playing, otherwise the edit target. */
+  get displayFrameId(): string {
+    return this.playFrameId && this.doc.frame(this.playFrameId) ? this.playFrameId : this.activeFrameId;
+  }
+
+  get playing(): boolean {
+    return this.playFrameId !== null;
+  }
+
+  /** Shows a frame without moving the edit target (playback). Pass null to show the edit target again. */
+  setPlayFrame(id: string | null): void {
+    if (id !== null && !this.doc.frame(id)) return;
+    if (id === this.playFrameId) return;
+    if (id !== null && this.playFrameId === null) {
+      this.cancelStroke();
+      this.commitFloating();
+    }
+    this.playFrameId = id;
+    this.events.emit("display", this.displayFrameId);
+  }
+
+  /** Activates (label) or deactivates (null) a host tool; built-in tool choice is kept for later. */
+  setHostTool(label: string | null): void {
+    if (label === this.hostTool) return;
+    if (label !== null) {
+      this.cancelStroke();
+      this.commitFloating();
+    }
+    this.hostTool = label;
+    this.events.emit("hosttool", label);
+    this.events.emit("state", undefined);
+    this.events.emit("overlay", undefined);
+  }
+
+  /** Selects a built-in tool. Returns false (and reports why) when the host policy does not allow it. */
+  setTool(tool: ToolId): boolean {
+    if (!this.toolAllowed(tool)) {
+      this.events.emit("refused", { code: "tool-disabled", message: "That tool is not available in this editor." });
+      return false;
+    }
+    if (this.hostTool !== null) this.setHostTool(null);
+    if (tool === this.tool) return true;
     this.cancelStroke();
     if (tool !== "move" && tool !== "select") this.commitFloating();
     this.tool = tool;
     this.heldTool = null;
     this.events.emit("state", undefined);
     this.events.emit("overlay", undefined);
+    return true;
   }
 
   /** Temporarily switch tools while a key is held. */
@@ -292,6 +366,16 @@ export class Editor {
   }
 
   private canPaint(): boolean {
+    if (this.displayReadOnly !== null) {
+      const message = this.displayReadOnly || "This view is a preview. Switch to the source artwork to draw.";
+      this.events.emit("refused", { code: "display-read-only", message });
+      return false;
+    }
+    const refusal = this.doc.writeRefusal(this.activeLayerId, this.activeFrameId);
+    if (refusal) {
+      this.events.emit("refused", refusal);
+      return false;
+    }
     const layer = this.activeLayer;
     if (layer.locked) {
       this.events.emit("notice", { message: `“${layer.name}” is locked. Unlock it in Layers to draw.`, tone: "info" });
@@ -381,6 +465,10 @@ export class Editor {
       }
       case "move": {
         if (!this.canPaint()) return;
+        if (this.doc.host && !this.floating && !this.selection) {
+          this.beginCelMove(x, y);
+          break;
+        }
         if (!this.floating) this.lift();
         if (!this.floating) return;
         this.dragOffset = { x: x - this.floating.x, y: y - this.floating.y };
@@ -426,7 +514,8 @@ export class Editor {
         else this.setSelection(Selection.rect(this.doc.width, this.doc.height, rectFromPoints(this.start.x, this.start.y, x, y)), false);
         break;
       case "move":
-        if (this.dragOffset && this.floating) this.moveFloating(x - this.dragOffset.x, y - this.dragOffset.y);
+        if (this.celMove) this.previewCelMove(x - this.celMove.sx, y - this.celMove.sy);
+        else if (this.dragOffset && this.floating) this.moveFloating(x - this.dragOffset.x, y - this.dragOffset.y);
         break;
     }
     this.last = { x, y };
@@ -450,6 +539,7 @@ export class Editor {
       this.drawShape(Math.floor(p.x), Math.floor(p.y), p);
     }
     this.stroking = false;
+    if (this.celMove) this.finishCelMove();
     if ((this.tool === "pencil" || this.tool === "eraser" || this.tool === "shape") && this.edit) {
       this.edit.commit();
       this.edit = null;
@@ -473,6 +563,10 @@ export class Editor {
 
   /** Abandon an in-progress stroke (Escape, pointer cancel). */
   cancelStroke(): void {
+    if (this.celMove) {
+      for (const e of this.celMove.edits) e.cancel();
+      this.celMove = null;
+    }
     if (this.edit && this.tool !== "move" && this.tool !== "select") {
       this.edit.cancel();
       this.edit = null;
@@ -623,6 +717,77 @@ export class Editor {
     else this.setPrimary(c);
   }
 
+  // ------------------------------------------------------------------ whole-cel move (host sessions)
+
+  /** The edit target plus the host's move group for it (deduplicated, existing cels only). */
+  moveTargets(): CelAddress[] {
+    const target = { layerId: this.activeLayerId, frameId: this.activeFrameId };
+    const extra = this.doc.host?.policy.moveGroup?.(target) ?? [];
+    const seen = new Set<string>();
+    const out: CelAddress[] = [];
+    for (const a of [target, ...extra]) {
+      const k = `${a.layerId}/${a.frameId}`;
+      if (seen.has(k) || !this.doc.layer(a.layerId) || !this.doc.frame(a.frameId)) continue;
+      seen.add(k);
+      out.push({ layerId: a.layerId, frameId: a.frameId });
+    }
+    return out;
+  }
+
+  private beginCelMove(x: number, y: number): void {
+    const targets = this.moveTargets();
+    for (const t of targets) {
+      const r = this.doc.writeRefusal(t.layerId, t.frameId);
+      if (r) {
+        this.events.emit("refused", r);
+        return;
+      }
+    }
+    const edits = targets.filter((t) => this.doc.hasCel(t.layerId, t.frameId)).map((t) => this.doc.beginEdit(t.layerId, t.frameId, "Move"));
+    this.celMove = { edits, targets, sx: x, sy: y, dx: 0, dy: 0 };
+    this.stroking = true;
+  }
+
+  /** Shows the moved cels at an offset; the original pixels stay in each edit, so dragging back loses nothing. */
+  private previewCelMove(dx: number, dy: number): void {
+    const m = this.celMove;
+    if (!m || (m.dx === dx && m.dy === dy)) return;
+    m.dx = dx;
+    m.dy = dy;
+    for (const e of m.edits) {
+      const r = this.doc.writeBounds(e.layerId, e.frameId);
+      const W = e.buffer.width;
+      const d = e.buffer.data;
+      const o = e.original;
+      for (let y = r.y; y < r.y + r.h; y++) d.fill(0, y * W + r.x, y * W + r.x + r.w);
+      for (let y = r.y; y < r.y + r.h; y++) {
+        const ty = y + dy;
+        if (ty < r.y || ty >= r.y + r.h) continue;
+        for (let x = r.x; x < r.x + r.w; x++) {
+          const tx = x + dx;
+          if (tx < r.x || tx >= r.x + r.w) continue;
+          const c = o[y * W + x]!;
+          if (c) d[ty * W + tx] = c;
+        }
+      }
+      e.touch(r);
+    }
+  }
+
+  /** Release: put the originals back, then apply one checked translation (or nothing, if refused). */
+  private finishCelMove(): void {
+    const m = this.celMove;
+    this.celMove = null;
+    if (!m) return;
+    for (const e of m.edits) e.cancel();
+    if (m.dx === 0 && m.dy === 0) return;
+    try {
+      this.doc.translateCels(m.targets, m.dx, m.dy, { label: "Move" });
+    } catch (err) {
+      if (!(err instanceof EditRefusedError)) throw err; // already reported as "refused"
+    }
+  }
+
   // ------------------------------------------------------------------ selection & floating
 
   setSelection(sel: Selection | null, notify = true): void {
@@ -713,6 +878,15 @@ export class Editor {
 
   nudge(dx: number, dy: number): void {
     if (this.stroking || !this.canPaint()) return;
+    if (this.doc.host && !this.floating && !this.selection) {
+      // Host sessions move the whole cel (and its move group) as one checked step.
+      try {
+        this.doc.translateCels(this.moveTargets(), dx, dy, { label: "Move" });
+      } catch (err) {
+        if (!(err instanceof EditRefusedError)) throw err; // already reported as "refused"
+      }
+      return;
+    }
     if (!this.floating) this.lift();
     if (this.floating) this.moveFloating(this.floating.x + dx, this.floating.y + dy);
   }
@@ -810,7 +984,16 @@ export class Editor {
 
   /** Pastes a buffer as a floating selection at the top-left of the view or the original spot. */
   paste(buf: PixelBuffer | null = this.clipboard, at?: { x: number; y: number }): void {
-    if (this.stroking || !buf || !this.canPaint()) return;
+    if (this.stroking || !buf) return;
+    if (!this.doc.can("paste")) {
+      try {
+        this.doc.requireCapability("paste");
+      } catch {
+        /* reported as "refused" */
+      }
+      return;
+    }
+    if (!this.canPaint()) return;
     this.commitFloating();
     this.preFloatSelection = this.selection;
     if (this.tool !== "move" && this.tool !== "select") this.setTool("move");
@@ -860,6 +1043,8 @@ export class Editor {
   }
 
   destroy(): void {
+    this.cancelStroke();
+    this.doc.onRefusal = null;
     this.doc.history.onChange = null;
     this.doc.beforeStructuralChange = null;
     this.unsubscribe?.();

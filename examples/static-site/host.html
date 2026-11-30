@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Host controller example (no build)</title>
+    <!-- No bundler: the package's dist/ is copied to ./vendor/pixel-editor/ and an import map names it. -->
+    <script type="importmap">{ "imports": { "@pixeldoll/editor": "./vendor/pixel-editor/index.js" } }</script>
+    <link rel="stylesheet" href="./host.css" />
+  </head>
+  <body>
+    <header role="toolbar" aria-label="Sprite tools">
+      <div class="group" aria-label="Tools">
+        <button type="button" data-tool="pencil" aria-pressed="false">Pencil</button>
+        <button type="button" data-tool="eraser" aria-pressed="false">Eraser</button>
+        <button type="button" data-tool="move" aria-pressed="false">Move</button>
+        <button type="button" data-tool="guides" aria-pressed="false">Guides</button>
+      </div>
+      <label>Frame <select id="frame"></select></label>
+      <label>Layer <select id="layer"></select></label>
+      <label><input type="checkbox" id="show-guides" checked /> Show guides</label>
+      <button type="button" id="presentation" aria-pressed="false">Show preview</button>
+      <button type="button" id="play">Play</button>
+      <div class="group">
+        <button type="button" id="undo">Undo</button>
+        <button type="button" id="redo">Redo</button>
+      </div>
+      <button type="button" id="save">Save</button>
+    </header>
+    <main>
+      <div id="editor"></div>
+      <aside aria-labelledby="guides-h">
+        <h2 id="guides-h">Guides</h2>
+        <p>Markers for later work. They never change pixels; moving one is an Undo step like any edit.</p>
+        <div id="guide-list" role="group" aria-label="Choose a guide"></div>
+        <div class="coords">
+          <span>Selected</span><strong id="guide-name"></strong>
+          <label for="guide-x">X</label><input id="guide-x" type="number" step="0.25" min="0" max="32" />
+          <label for="guide-y">Y</label><input id="guide-y" type="number" step="0.25" min="0" max="32" />
+        </div>
+        <div class="nudge" role="group" aria-label="Nudge the selected guide by a quarter pixel">
+          <button type="button" data-nudge="-1,0" aria-label="Nudge left">←</button>
+          <button type="button" data-nudge="1,0" aria-label="Nudge right">→</button>
+          <button type="button" data-nudge="0,-1" aria-label="Nudge up">↑</button>
+          <button type="button" data-nudge="0,1" aria-label="Nudge down">↓</button>
+        </div>
+        <p></p>
+        <button type="button" id="reference">Edit standing reference</button>
+      </aside>
+    </main>
+    <footer>
+      <span id="scope"></span>
+      <span id="status" role="status">Loading editor…</span>
+      <button type="button" id="reset">Reset sample</button>
+    </footer>
+    <script type="module">
+      // host-app.js is copied next to this page from examples/host-controller/src/.
+      import { startHostExample } from "./host-app.js";
+      await startHostExample(document);
+      document.body.dataset.ready = "true";
+    </script>
+  </body>
+</html>
