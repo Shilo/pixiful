@@ -3,11 +3,17 @@
 //   main async editor chunk (mount-*.js)                      ≤ 60 KiB gzip
 //   everything reached on first interaction (loader + editor) ≤ 80 KiB gzip
 // GIF code must stay out of the initial graph. Run after `npm run build:lib`.
+//
+// The size budgets are targets, not hard limits (owner decision): going over prints
+// "OVER" so the growth is visible and deliberate, but does not fail the build. Pass
+// --strict to fail on any budget. Keeping the GIF encoder lazy is always enforced.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
-const dist = resolve(process.argv[2] ?? join(import.meta.dirname, "..", "dist"));
+const args = process.argv.slice(2);
+const strict = args.includes("--strict");
+const dist = resolve(args.find((a) => !a.startsWith("--")) ?? join(import.meta.dirname, "..", "dist"));
 const gz = (file) => gzipSync(readFileSync(file)).length;
 const read = (file) => readFileSync(file, "utf8");
 const staticImports = (file) => [...read(file).matchAll(/^import\s[^"']*["'](\.[^"']+)["']/gm)].map((m) => join(dirname(file), m[1]));
@@ -37,8 +43,8 @@ const results = [
 let failed = false;
 for (const [name, size, budget] of results) {
   const ok = size <= budget;
-  failed ||= !ok;
-  console.log(`${ok ? "ok  " : "FAIL"} ${name}: ${kib(size)} (${size} B) of ${kib(budget)}`);
+  if (!ok && strict) failed = true;
+  console.log(`${ok ? "ok  " : strict ? "FAIL" : "OVER"} ${name}: ${kib(size)} (${size} B) of ${kib(budget)} target${ok ? "" : ` (+${kib(size - budget)})`}`);
 }
 const gifInInitial = [...firstInteraction].some((f) => /gif-encode/.test(f));
 if (gifInInitial) {

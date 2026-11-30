@@ -34,6 +34,7 @@ Covered by unit, end-to-end and integration tests in emulation only. See [host-c
 | As worn editing | A host display (`setDisplay`) is read-only; painting needs the source view. | A writable composite needs hit testing through the host's compositor. Deferred until a consumer needs it. |
 | Working-set size | Cels are full document-size buffers; a whole-character projection must be bounded by the host before `load`. | Sparse storage is an architecture change (see Memory above). |
 | Durable history | Undo history, draft records and tokens are session-local; reloading restores saved pixels and drafts only. | Persistence and conflict handling are the host's. |
+| Tooltip after a policy change | If a policy change hides a tool button while the pointer rests on it, its tooltip stays until the pointer moves. | Needs a policy change mid-hover; harmless and self-correcting. |
 | Host tool keys | A host tool can claim keys only while the canvas has focus. | Global shortcut ownership would conflict with the host page. |
 
 ## Deferred polish (design)

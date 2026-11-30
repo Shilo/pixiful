@@ -1,6 +1,8 @@
 # Performance budget
 
-Proposed launch targets, 22 November 2026. The [Node microbenchmarks](../research/technology-comparison.md#node-measurements) inform the history budget and fill workload. The browser and bundle targets still need production-build baselines.
+Proposed launch targets, 22 November 2026.
+
+**The bundle sizes are soft targets** (owner decision, 30 November 2026): keep the editor lean within reason, but a feature worth its bytes may go over. `npm run size` reports every target and prints `OVER` with the excess when one is exceeded, without failing the build. Raise a target deliberately when it no longer fits, rather than working around it. `npm run size -- --strict` fails on any target. Keeping the GIF encoder out of the initial graph is always enforced. The [Node microbenchmarks](../research/technology-comparison.md#node-measurements) inform the history budget and fill workload. The browser and bundle targets still need production-build baselines.
 
 | Metric | Launch budget | Measurement and rationale |
 | --- | ---: | --- |
