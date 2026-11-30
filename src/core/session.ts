@@ -30,6 +30,8 @@ export interface Capabilities {
   replaceDocument: boolean;
   /** Paste images or copied pixels. */
   paste: boolean;
+  /** The Export dialog and its shortcut, and "Download project file" (element `exportImage()` stays available to the host). */
+  export: boolean;
 }
 
 /** A change about to be committed, for the host's synchronous preflight check. */
@@ -37,14 +39,21 @@ export interface EditProposal {
   readonly label: string;
   readonly origin: "user" | "host";
   readonly changes: readonly ChangeSummary[];
+  /**
+   * The proposed pixels of an addressed cel, as they would be committed: its
+   * native rectangle (document space) and straight RGBA bytes. Undefined for
+   * cels this proposal does not change. Use it to validate colours or regions.
+   */
+  readProposed(address: CelAddress): Readonly<{ x: number; y: number; width: number; height: number; data: Uint8ClampedArray }> | undefined;
 }
 
 /** Host rules applied at every command boundary (pointer, keyboard, menus, element and controller methods). */
 export interface EditPolicy {
   /**
-   * `"fixed-structure"`: layers, frames, timing, canvas size and the document
-   * itself are fixed by default; pixels, layer visibility and the palette stay
-   * editable. `capabilities` overrides individual flags.
+   * `"fixed-structure"`: layers, frames, timing, canvas size, the document
+   * itself and the built-in Export are fixed by default; pixels, layer
+   * properties and the palette stay editable. `capabilities` overrides
+   * individual flags (for example `{ palette: false, layerProperties: false }`).
    */
   preset?: "fixed-structure";
   capabilities?: Partial<Capabilities>;
@@ -76,6 +85,7 @@ export const ALL_CAPABILITIES: Readonly<Capabilities> = Object.freeze({
   palette: true,
   replaceDocument: true,
   paste: true,
+  export: true,
 });
 
 /**
@@ -89,7 +99,7 @@ export function fixedStructure(extra: EditPolicy = {}): EditPolicy {
 
 /** Capability defaults of a preset (before `capabilities` overrides). */
 export const PRESET_CAPABILITIES: Record<NonNullable<EditPolicy["preset"]>, Partial<Capabilities>> = {
-  "fixed-structure": { layers: false, frames: false, timing: false, canvasSize: false, replaceDocument: false },
+  "fixed-structure": { layers: false, frames: false, timing: false, canvasSize: false, replaceDocument: false, export: false },
 };
 
 export interface HostSessionState {
@@ -112,6 +122,7 @@ export const CAPABILITY_LABEL: Record<keyof Capabilities, string> = {
   palette: "The palette is fixed in this editor.",
   replaceDocument: "This editor's document is managed by the app.",
   paste: "Pasting is turned off in this editor.",
+  export: "Exporting is handled by the app.",
 };
 
 /** Creates the error for a refusal (kept out of the error class so the small loader stays small). */

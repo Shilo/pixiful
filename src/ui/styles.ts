@@ -385,6 +385,8 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .frame .num { font-size: 11px; line-height: 14px; color: var(--pe-label-2); }
 .frame.frame-current { background: var(--pe-accent-tint); box-shadow: inset 0 0 0 1.5px var(--pe-accent); }
 .frame.frame-current .num { color: var(--pe-label); font-weight: 600; }
+/* The frame on screen during playback; the edit frame keeps its own highlight. */
+.frame.frame-playing { outline: 2px solid var(--pe-accent); outline-offset: 1px; }
 .timeline .ms { display: flex; align-items: center; gap: 6px; color: var(--pe-label-2); white-space: nowrap; }
 .timeline .ms input { width: 64px; height: 28px; }
 

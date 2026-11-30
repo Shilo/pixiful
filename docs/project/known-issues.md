@@ -26,7 +26,7 @@ Everything below was exercised only in Playwright emulation on Windows (Chromium
 
 ## Host controller (added after iteration 5)
 
-Covered by unit, end-to-end and integration tests in emulation only. See [host-controller.md](../architecture/host-controller.md) §6.
+Covered by unit, end-to-end and integration tests in emulation only. See [host-controller.md](../architecture/host-controller.md) §7.
 
 | Area | Limitation | Why it was left |
 |---|---|---|

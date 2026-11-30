@@ -75,6 +75,8 @@ export interface EditorEvents extends Record<string, unknown> {
   hosttool: string | null;
   /** Host draft records changed (commit, undo or redo). */
   draft: string[];
+  /** The user asked to save (Ctrl/⌘+S, Save) in a host session: the host saves. */
+  saverequest: void;
 }
 
 const clampInt = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
@@ -160,6 +162,7 @@ export class Editor {
       this.commitFloating();
     };
     this.activeLayerId = doc.layers.at(-1)!.id;
+    this.enforceToolPolicy();
     this.activeFrameId = doc.frames[0]!.id;
     this.selection = null;
     this.floating = null;
@@ -281,7 +284,7 @@ export class Editor {
 
   /** Temporarily switch tools while a key is held. */
   holdTool(tool: ToolId): void {
-    if (this.stroking || this.tool === tool) return;
+    if (this.stroking || this.tool === tool || !this.toolAllowed(tool) || this.hostTool !== null) return;
     this.heldTool = this.tool;
     this.tool = tool;
     this.events.emit("state", undefined);
@@ -365,7 +368,50 @@ export class Editor {
     return null;
   }
 
+  /** Built-in input is inert while a host tool owns the canvas or playback runs, and for disallowed tools. */
+  private builtInInputAllowed(): boolean {
+    if (this.hostTool !== null) return false;
+    if (this.playing) {
+      this.events.emit("refused", { code: "playback", message: "Pause playback to edit." });
+      return false;
+    }
+    if (!this.toolAllowed(this.tool)) {
+      this.refuseTool(this.tool);
+      return false;
+    }
+    return true;
+  }
+
+  private refuseTool(tool: ToolId): void {
+    this.events.emit("refused", { code: "tool-disabled", message: `The ${tool} tool is not available in this editor.` });
+  }
+
+  private selectionAllowed(): boolean {
+    return this.hostTool === null && !this.playing && (this.toolAllowed("select") || this.toolAllowed("move"));
+  }
+
+  /**
+   * After a policy or document change: a current tool the policy no longer
+   * allows is replaced by its first allowed tool, or Hand (navigation only)
+   * when the allowlist is empty.
+   */
+  enforceToolPolicy(): void {
+    this.heldTool = null;
+    if (this.toolAllowed(this.tool)) return;
+    const first = (this.doc.host?.policy.tools ?? []).find((t) => this.toolAllowed(t as ToolId));
+    this.cancelStroke();
+    this.commitFloating();
+    this.tool = (first as ToolId | undefined) ?? "hand";
+    this.events.emit("state", undefined);
+    this.events.emit("overlay", undefined);
+  }
+
   private canPaint(): boolean {
+    if (this.hostTool !== null) return false;
+    if (this.playing) {
+      this.events.emit("refused", { code: "playback", message: "Pause playback to edit." });
+      return false;
+    }
     if (this.displayReadOnly !== null) {
       const message = this.displayReadOnly || "This view is a preview. Switch to the source artwork to draw.";
       this.events.emit("refused", { code: "display-read-only", message });
@@ -390,6 +436,9 @@ export class Editor {
 
   pointerDown(p: PointerInput): void {
     if (this.stroking) return;
+    // One gate for every route into a built-in tool (pointer, keyboard Enter, pen eraser end):
+    // never while a host tool owns the canvas, during playback, or for a tool the policy disallows.
+    if (!this.builtInInputAllowed()) return;
     const x = Math.floor(p.x);
     const y = Math.floor(p.y);
     this.start = { x, y };
@@ -798,6 +847,7 @@ export class Editor {
   }
 
   selectAll(): void {
+    if (!this.selectionAllowed()) return;
     this.commitFloating();
     this.setSelection(Selection.all(this.doc.width, this.doc.height));
   }
@@ -807,6 +857,7 @@ export class Editor {
   }
 
   invertSelection(): void {
+    if (!this.selectionAllowed()) return;
     if (!this.selection) return this.selectAll();
     this.commitFloating();
     this.setSelection(this.selection.invert());
@@ -921,6 +972,7 @@ export class Editor {
   /** Transforms the selection (or whole layer) in place. */
   transform(kind: "flipH" | "flipV" | "rotate"): void {
     if (this.stroking || !this.canPaint()) return;
+    if (!this.selection && !this.floating && !this.toolAllowed("move")) return this.refuseTool("move");
     if (!this.floating) this.lift();
     const f = this.floating;
     if (!f) return;
@@ -985,6 +1037,7 @@ export class Editor {
   /** Pastes a buffer as a floating selection at the top-left of the view or the original spot. */
   paste(buf: PixelBuffer | null = this.clipboard, at?: { x: number; y: number }): void {
     if (this.stroking || !buf) return;
+    if (!this.toolAllowed("move")) return this.refuseTool("move"); // a paste floats with the Move tool
     if (!this.doc.can("paste")) {
       try {
         this.doc.requireCapability("paste");

@@ -79,9 +79,10 @@ test.describe("iteration 3", () => {
       await el.newDocument(4096, 4096); // 64 MiB per cel
     });
     // 8 layers × 64 MiB would exceed the 512 MiB budget on the 8th allocation.
+    // Paint well inside the canvas: a stroke that changes nothing no longer keeps its cel allocated.
     for (let i = 0; i < 9; i++) {
       await page.keyboard.press("Shift+n");
-      await click(page, 2, 2);
+      await click(page, 2048, 2048);
     }
     await expect(shadow(page).locator(".notice")).toContainText(/pixel memory/);
   });

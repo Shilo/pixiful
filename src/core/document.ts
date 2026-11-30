@@ -72,12 +72,18 @@ export class PixelDocument {
   readonly maxLiveBytes: number;
   /** Identifies this document for its whole life; tokens and addresses are scoped to it. */
   readonly sessionId = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-  /** Host session data (keys, write boundaries, policy), or null for an ordinary document. */
+  /** @internal Host session data (keys, write boundaries, policy), or null for an ordinary document. Not part of the supported `/core` contract: use the host controller. */
   host: HostSessionState | null = null;
   /** Host draft records (detached, frozen values), changed only through `setDrafts`, so Undo covers them. */
   private draftRecords = new Map<string, unknown>();
   /** Called with every refused edit (after nothing was changed). */
   onRefusal: ((r: Refusal) => void) | null = null;
+  private preflightDepth = 0;
+
+  /** True while a change is being checked or applied: committed reads and save acknowledgements must wait. */
+  get mutating(): boolean {
+    return this.preflightDepth > 0 || this.history.busy;
+  }
 
   constructor(opts: NewDocumentOptions) {
     assertSize(opts.width, opts.height);
@@ -284,7 +290,7 @@ export class PixelDocument {
   /** Throws (and reports) EditRefusedError when the policy forbids a kind of change. */
   requireCapability(cap: keyof Capabilities): void {
     if (this.can(cap)) return;
-    this.refuseWith({ code: cap === "replaceDocument" ? "replace-disabled" : cap === "paste" ? "paste-disabled" : "structure-fixed", message: CAPABILITY_LABEL[cap] });
+    this.refuseWith({ code: cap === "replaceDocument" ? "replace-disabled" : cap === "paste" ? "paste-disabled" : cap === "export" ? "export-disabled" : "structure-fixed", message: CAPABILITY_LABEL[cap] });
   }
 
   /** Reports a refusal to listeners and throws it. */
@@ -310,11 +316,44 @@ export class PixelDocument {
   }
 
   /** Runs the host's preflight check; throws (and reports) EditRefusedError when it refuses. */
-  preflight(proposal: EditProposal): void {
+  preflight(proposal: Omit<EditProposal, "readProposed"> & { readProposed?: EditProposal["readProposed"] }): void {
     const fn = this.host?.policy.preflight;
     if (!fn) return;
-    const v = policyVerdict(fn(proposal));
+    this.preflightDepth++;
+    let v: string | null;
+    try {
+      v = policyVerdict(fn({ readProposed: () => undefined, ...proposal }));
+    } finally {
+      this.preflightDepth--;
+    }
     if (v !== null) this.refuseWith({ code: "preflight", message: v || "The app did not allow this change." });
+  }
+
+  /** Native rectangle of a cel with `patch` laid over its current pixels (for preflight). */
+  proposedRect(layerId: string, frameId: string, patch?: { r: Rect; after: Uint32Array }): { x: number; y: number; width: number; height: number; data: Uint8ClampedArray } {
+    const b = this.writeBounds(layerId, frameId);
+    const data = this.readRect(layerId, frameId, b);
+    if (patch) {
+      const view = new Uint32Array(data.buffer);
+      for (let y = 0; y < patch.r.h; y++) for (let x = 0; x < patch.r.w; x++) {
+        const tx = patch.r.x + x - b.x;
+        const ty = patch.r.y + y - b.y;
+        if (tx >= 0 && ty >= 0 && tx < b.w && ty < b.h) view[ty * b.w + tx] = patch.after[y * patch.r.w + x]!;
+      }
+    }
+    return { x: b.x, y: b.y, width: b.w, height: b.h, data };
+  }
+
+  private planReader(plans: Array<{ layerId: string; frameId: string; r: Rect; after: Uint32Array }>): EditProposal["readProposed"] {
+    return (a) => {
+      const p = plans.find((q) => q.layerId === a?.layerId && q.frameId === a?.frameId);
+      return p ? this.proposedRect(p.layerId, p.frameId, p) : undefined;
+    };
+  }
+
+  /** @internal Releases a cel buffer so the cel is unallocated again (rollback of an edit that created it). */
+  _dropCel(layerId: string, frameId: string): void {
+    this.cels.delete(PixelDocument.key(layerId, frameId));
   }
 
   private structural(label: string, apply: () => void, revert: () => void, bytes = 64, cap: keyof Capabilities = "layers"): void {
@@ -703,7 +742,7 @@ export class PixelDocument {
     const bytes = plans.reduce((n, p) => n + p.before.byteLength * 2 + 48, 96);
     this.requireHistoryRoom(bytes);
     const changes: ChangeSummary[] = plans.map((p) => ({ kind: "pixels", layerId: p.layerId, frameId: p.frameId, rect: { ...p.r } }));
-    this.preflight({ label, origin: opts.origin ?? "user", changes });
+    this.preflight({ label, origin: opts.origin ?? "user", changes, readProposed: this.planReader(plans) });
     return this.applyPatches(label, plans, bytes, changes, opts.origin ?? "user");
   }
 
@@ -748,7 +787,7 @@ export class PixelDocument {
     const bytes = plans.reduce((n, p) => n + p.before.byteLength * 2 + 48, 96);
     this.requireHistoryRoom(bytes);
     const changes: ChangeSummary[] = plans.map((p) => ({ kind: "pixels", layerId: p.layerId, frameId: p.frameId, rect: { ...p.r } }));
-    this.preflight({ label, origin: opts.origin ?? "host", changes });
+    this.preflight({ label, origin: opts.origin ?? "host", changes, readProposed: this.planReader(plans) });
     return this.applyPatches(label, plans, bytes, changes, opts.origin ?? "host");
   }
 
@@ -760,9 +799,15 @@ export class PixelDocument {
     origin: "user" | "host",
   ): Command {
     this.settle();
+    // Cels this change allocates go back to unallocated when it is undone or rolled back.
+    const fresh = new Set(plans.filter((p) => !this.hasCel(p.layerId, p.frameId)).map((p) => PixelDocument.key(p.layerId, p.frameId)));
     const apply = (which: "before" | "after") => {
       for (const p of plans) {
         if (!this.layer(p.layerId) || !this.frame(p.frameId)) continue;
+        if (which === "before" && fresh.has(PixelDocument.key(p.layerId, p.frameId))) {
+          this._dropCel(p.layerId, p.frameId);
+          continue;
+        }
         const cel = this.cel(p.layerId, p.frameId);
         if (cel.width !== this.width || cel.height !== this.height) continue;
         cel.write(p.r, p[which]);
@@ -886,6 +931,8 @@ export class CelEdit {
   private readonly limit: Rect | null;
   /** Where the edit came from, for the committed-change feed. */
   origin: "user" | "host" = "user";
+  /** True when this edit allocated the cel (it was never drawn before). */
+  private readonly allocated: boolean;
 
   constructor(
     private readonly doc: PixelDocument,
@@ -895,6 +942,7 @@ export class CelEdit {
   ) {
     const refusal = doc.writeRefusal(layerId, frameId);
     if (refusal) doc.refuseWith(refusal);
+    this.allocated = !doc.hasCel(layerId, frameId);
     this.buffer = doc.cel(layerId, frameId);
     this.before = this.buffer.data.slice();
     const b = doc.writeBounds(layerId, frameId);
@@ -971,7 +1019,10 @@ export class CelEdit {
     if (this.done) return false;
     this.done = true;
     this.doc._trackEdit(this, false);
-    if (!this.bounds) return false;
+    if (!this.bounds) {
+      this.releaseIfFresh();
+      return false;
+    }
     const w = this.buffer.width;
     const h = this.buffer.height;
     const patches: Array<{ r: Rect; before: Uint32Array; after: Uint32Array }> = [];
@@ -995,23 +1046,39 @@ export class CelEdit {
       patches.push({ r, before, after });
       bounds = unionRect(bounds, r);
     }
-    if (!patches.length || !bounds) return false;
+    if (!patches.length || !bounds) {
+      this.releaseIfFresh();
+      return false;
+    }
     const { doc, layerId, frameId } = this;
     const dirty = bounds;
     const changes: ChangeSummary[] = [{ kind: "pixels", layerId, frameId, rect: { ...dirty } }];
     try {
-      doc.preflight({ label: this.label, origin: this.origin, changes });
+      doc.preflight({
+        label: this.label,
+        origin: this.origin,
+        changes,
+        readProposed: (a) => (a?.layerId === layerId && a?.frameId === frameId ? doc.proposedRect(layerId, frameId) : undefined),
+      });
     } catch (err) {
-      // Refused: put the pixels back and record nothing.
+      // Refused: put the pixels back (and the cel's allocation state) and record nothing.
       for (const p of patches) this.buffer.write(p.r, p.before);
+      this.releaseIfFresh();
       doc.emit({ type: "pixels", layerId, frameId, rect: dirty });
       if (err instanceof Error && err.name === "EditRefusedError") return false;
       throw err;
     }
+    const fresh = this.allocated;
     const apply = (which: "before" | "after") => {
       // Never resurrect a cel of a deleted layer or frame, and never write into
       // a buffer of a different size (resize/crop entries restore whole cels).
       if (!doc.layer(layerId) || !doc.frame(frameId)) return;
+      if (which === "before" && fresh) {
+        // The edit created the cel: undoing it leaves the cel unallocated again.
+        doc._dropCel(layerId, frameId);
+        doc.emit({ type: "pixels", layerId, frameId, rect: dirty });
+        return;
+      }
       const buf = doc.cel(layerId, frameId);
       if (buf.width !== w || buf.height !== h) return;
       for (const p of patches) buf.write(p.r, p[which]);
@@ -1034,6 +1101,13 @@ export class CelEdit {
     this.restore();
     this.done = true;
     this.doc._trackEdit(this, false);
+    this.releaseIfFresh();
+  }
+
+  /** An edit that created its cel and changed nothing leaves the cel unallocated, as it found it. */
+  private releaseIfFresh(): void {
+    if (!this.allocated || this.doc.peekCel(this.layerId, this.frameId) !== this.buffer) return;
+    if (this.buffer.isEmpty()) this.doc._dropCel(this.layerId, this.frameId);
   }
 }
 

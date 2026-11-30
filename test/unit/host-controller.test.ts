@@ -345,3 +345,130 @@ describe("session load and identity", () => {
     expect(() => ctl.getState()).toThrow(/removed/);
   });
 });
+
+describe("review fixes", () => {
+  it("capture, readCel and acknowledgeSaved wait while a transaction is being checked; preflight reads proposed pixels", () => {
+    const { ctl, A, editor, ids } = setup(false);
+    const seen: string[] = [];
+    let acked: string | undefined;
+    const before = ctl.capture();
+    ctl.setPolicy({
+      preflight: (p) => {
+        try {
+          ctl.capture();
+          seen.push("captured");
+        } catch (e) {
+          seen.push((e as EditRefusedError).reason.code);
+        }
+        acked = ctl.acknowledgeSaved(before.token).status;
+        // Validate proposed RGBA: refuse any pixel that is pure red.
+        for (const c of p.changes) {
+          if (c.kind !== "pixels") continue;
+          const prop = p.readProposed(c)!;
+          for (let i = 0; i < prop.data.length; i += 4) if (prop.data[i] === 255 && prop.data[i + 1] === 0 && prop.data[i + 3] === 255) return "Red is not an approved shade.";
+        }
+        return true;
+      },
+    });
+    const red = (x: number) => ({ ...A("front", "walk-1"), x, y: 3, width: 1, height: 1, data: new Uint8ClampedArray([255, 0, 0, 255]) });
+    const ok = { ...A("front", "walk-1"), x: 13, y: 3, width: 1, height: 1, data: new Uint8ClampedArray([1, 2, 3, 255]) };
+    const r = ctl.execute({ type: "transaction", label: "Two", commands: [{ type: "write", cels: [ok] }, { type: "write", cels: [red(14)] }] });
+    expect(!r.ok && r.reason.code).toBe("preflight");
+    expect(seen).toEqual(["busy", "busy"]);
+    expect(acked).toBe("busy");
+    expect(editor.doc.history.size).toBe(0);
+    expect(ctl.capture().cels.map((c) => [...c.data].join())).toEqual(before.cels.map((c) => [...c.data].join()));
+    expect(ctl.acknowledgeSaved(before.token)).toEqual({ status: "saved", dirty: false });
+    expect(ids).toBeTruthy();
+  });
+
+  it("a transaction larger than the history budget is refused instead of discarding Undo", () => {
+    const h = harness();
+    h.ctl.load({ width: 64, height: 64, layers: [{ key: "a" }], frames: [{ key: "1" }] });
+    const d = h.editor.doc;
+    (d as unknown as { history: History }).history = new History({ maxBytes: 25_000 }); // each write ≈ 16 KB, together ≈ 33 KB
+    d.history.onTransition = null;
+    const addr = { layerId: d.layers[0]!.id, frameId: d.frames[0]!.id };
+    const fill = (v: number) => ({ ...addr, x: 0, y: 0, width: 64, height: 32, data: new Uint8ClampedArray(64 * 32 * 4).fill(v) });
+    expect(h.ctl.execute({ type: "draft", label: "keep me", set: { a: 1 } }).ok).toBe(true);
+    const r = h.ctl.execute({ type: "transaction", label: "Big", commands: [{ type: "write", cels: [fill(9)] }, { type: "write", cels: [{ ...fill(7), y: 32 }] }] });
+    expect(!r.ok && r.reason.code).toBe("budget");
+    expect(d.history.size).toBe(1);
+    expect(d.history.undoLabel).toBe("keep me");
+    expect(d.peekCel(addr.layerId, addr.frameId)).toBeUndefined();
+  });
+
+  it("a refused or undone write leaves a never-drawn cel unallocated", () => {
+    const { ctl, A } = setup(false);
+    const cel = A("back", "standing");
+    expect(ctl.readCel(cel)!.status).toBe("unallocated");
+    const px = { ...cel, x: 0, y: 0, width: 1, height: 1, data: new Uint8ClampedArray([1, 1, 1, 255]) };
+    const r = ctl.execute({ type: "transaction", label: "T", commands: [{ type: "write", cels: [px] }, { type: "translate", cels: [A("front", "walk-1")], dx: 9, dy: 0 }] });
+    expect(r.ok).toBe(false);
+    expect(ctl.readCel(cel)!.status).toBe("unallocated");
+    expect(ctl.execute({ type: "write", cels: [px] }).ok).toBe(true);
+    expect(ctl.readCel(cel)!.status).toBe("content");
+    ctl.undo();
+    expect(ctl.readCel(cel)!.status).toBe("unallocated");
+  });
+
+  it("the expected token is checked after a pending paste is settled", () => {
+    const { ctl, editor, A } = setup();
+    editor.setTool("move");
+    editor.paste(editor.doc.cel(A("front", "walk-1").layerId, A("front", "walk-1").frameId).clone(), { x: 0, y: 1 });
+    const token = ctl.getState().token;
+    const r = ctl.execute({ type: "draft", label: "x", set: { a: 1 } }, token);
+    expect(!r.ok && r.reason.code).toBe("stale");
+    expect(editor.doc.history.undoLabel).toBe("Paste"); // the paste committed; the stale command did not
+  });
+
+  it("the commit feed records a transition before observers run, even if one throws", () => {
+    const h = new History();
+    const seen: string[] = [];
+    h.onTransition = (t) => seen.push(`${t.kind}:${t.command.label}`);
+    h.onChange = () => {
+      throw new Error("observer bug");
+    };
+    expect(() => h.push({ label: "A", bytes: 1, undo() {}, redo() {} })).toThrow("observer bug");
+    expect(seen).toEqual(["push:A"]);
+  });
+
+  it("keys such as __proto__ are own properties in the mapping and in captured drafts", () => {
+    const { ctl } = harness();
+    const ids = ctl.load({ width: 4, height: 4, layers: [{ key: "__proto__" }], frames: [{ key: "constructor" }], drafts: JSON.parse('{"__proto__": {"x": 1}}') });
+    expect(Object.keys(ids.layers)).toEqual(["__proto__"]);
+    expect(Object.keys(ctl.mapping().frames)).toEqual(["constructor"]);
+    expect(Object.prototype.hasOwnProperty.call(ctl.capture().drafts, "__proto__")).toBe(true);
+  });
+
+  it("a fresh load enforces the tool allowlist; an empty list leaves navigation only", () => {
+    const { ctl, editor } = harness();
+    editor.setTool("pencil");
+    const ids = ctl.load({ ...sessionInput(), policy: { tools: ["move"] } });
+    expect(ctl.getState().tool).toBe("move");
+    ctl.setPolicy({ tools: [] });
+    expect(ctl.getState().tool).toBe("hand");
+    const seq = ctl.getState().sequence;
+    editor.pointerDown(P(15, 4));
+    editor.pointerUp(P(15, 4));
+    expect(ctl.getState().sequence).toBe(seq);
+    expect(ids.layers.front).toBeTruthy();
+  });
+
+  it("built-in input is inert while a host tool is active, during playback, and for a disallowed pen eraser", () => {
+    const { ctl, editor } = setup();
+    editor.setTool("pencil");
+    ctl.setInteraction({ label: "Guides", begin: () => undefined });
+    editor.pointerDown(P(15, 4)); // e.g. the keyboard crosshair's Enter
+    editor.pointerUp(P(15, 4));
+    ctl.setInteraction(null);
+    ctl.play();
+    editor.pointerDown(P(15, 4));
+    editor.pointerUp(P(15, 4));
+    ctl.pause();
+    ctl.setPolicy({ tools: ["pencil"] });
+    editor.holdTool("eraser"); // pen eraser end
+    expect(editor.tool).toBe("pencil");
+    expect(editor.doc.history.size).toBe(0);
+  });
+});

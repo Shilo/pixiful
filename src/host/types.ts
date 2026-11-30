@@ -185,7 +185,9 @@ export type SaveAcknowledgement =
   /** The token belongs to another (replaced) session; nothing changed. */
   | { readonly status: "stale-session"; readonly dirty: boolean }
   /** Not a token issued by this editor. */
-  | { readonly status: "invalid"; readonly dirty: boolean };
+  | { readonly status: "invalid"; readonly dirty: boolean }
+  /** Called while a change was being checked or applied; nothing changed. Acknowledge again after it settles. */
+  | { readonly status: "busy"; readonly dirty: boolean };
 
 // ------------------------------------------------------------------ commands
 
@@ -240,6 +242,8 @@ export type HostEditorEvent =
   | { readonly type: "dirty"; readonly dirty: boolean }
   /** The document was replaced: old ids and tokens no longer apply. */
   | { readonly type: "document"; readonly sessionId: string }
+  /** The user pressed Save (Ctrl/⌘+S or a Save control). Capture and save; the editor itself saves nothing in a host session. */
+  | { readonly type: "save-requested" }
   /** The controller was disposed (the element was removed); every subscription has ended. */
   | { readonly type: "disposed" };
 

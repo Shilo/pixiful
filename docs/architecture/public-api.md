@@ -161,7 +161,7 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 | `mapping()` | The key → id mapping of the current session. |
 | `setPolicy(policy or null)` | Replaces the edit policy: `preset`, `capabilities`, `tools`, `writable(address)`, `preflight(proposal)`, `moveGroup(target)`. |
 | `getState()` | Frozen snapshot: `target`, `displayFrameId`, `playing`, `tool`, `hostTool`, `presentation`, `layers`, `frames`, `capabilities`, `dirty`, `canUndo`/`canRedo` with labels, `token`, `sequence`, `zoom`. |
-| `subscribe(fn)` | Ordered events, delivered in a microtask after each operation: `commit` (one per edit, Undo or Redo; with `origin`, `label`, `changes`, `token`), `preview`, `refused`, `cancelled`, `target`, `playback`, `view`, `tool`, `dirty`, `saved`, `document`, `disposed`. Returns an idempotent disposer. |
+| `subscribe(fn)` | Ordered events, delivered in a microtask after each operation: `commit` (one per edit, Undo or Redo; with `origin`, `label`, `changes`, `token`), `preview`, `refused`, `cancelled`, `target`, `playback`, `view`, `tool`, `dirty`, `saved`, `save-requested` (the user pressed Save; the host saves), `document`, `disposed`. Returns an idempotent disposer. |
 | `setTarget(address)`, `setTool(tool)` | Edit cursor and built-in tool. Both throw `EditRefusedError` for unknown addresses or disallowed tools. |
 | `active` | `false` once the element was removed. Every method then throws `InvalidStateError`. |
 
@@ -178,8 +178,8 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 
 | Member | Description |
 |---|---|
-| `capture()` | Synchronous detached snapshot of committed pixels and draft records at one state, with its `token`. |
-| `acknowledgeSaved(token)` | Marks exactly that state saved. Returns `saved` (`dirty` says whether newer edits remain), `superseded`, `stale-session` or `invalid`. |
+| `capture()` | Synchronous detached snapshot of committed pixels and draft records at one state, with its `token`. Throws `EditRefusedError` (`busy`) while a change is being checked or applied, as does `readCel()`. |
+| `acknowledgeSaved(token)` | Marks exactly that state saved. Returns `saved` (`dirty` says whether newer edits remain), `superseded`, `stale-session`, `invalid` or `busy`. |
 | `sameState(a, b)` | Whether two tokens name the same state. |
 
 ### View and hooks
@@ -193,7 +193,9 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 | `addOverlay({ render }, { order })`, `invalidateOverlays()` | Passive drawing on the canvas in a saved context, using `documentToCanvas`. Returns a disposer. |
 | `setInteraction(tool or null)` | One active host tool: `{ label, cursor?, begin(sample, ctx), hover?, keydown? }`. `begin` returns a gesture or nothing. A gesture gets `update(samples)` and exactly one `commit` or `cancel(reason)`. |
 
-Refusal codes: `structure-fixed`, `cel-protected`, `tool-disabled`, `paste-disabled`, `display-read-only`, `replace-disabled`, `out-of-bounds`, `clipped`, `stale`, `unknown-address`, `duplicate-address`, `invalid-input`, `budget`, `busy`, `preflight`, `no-session`, `disposed`.
+Refusal codes: `structure-fixed`, `cel-protected`, `tool-disabled`, `paste-disabled`, `export-disabled`, `display-read-only`, `replace-disabled`, `out-of-bounds`, `clipped`, `stale`, `unknown-address`, `duplicate-address`, `invalid-input`, `budget`, `busy`, `playback`, `preflight`, `no-session`, `disposed`.
+
+In a host session, the user's Save never downloads a file or calls `onSave`: it emits `save-requested`. The policy's `preflight(proposal)` can read the proposed pixels with `proposal.readProposed(address)`.
 
 ## 7. Stability
 

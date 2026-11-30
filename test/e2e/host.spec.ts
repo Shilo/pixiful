@@ -317,3 +317,117 @@ test("choosing a frame during playback stops playback on the chosen frame", asyn
   expect(s.displayFrameId).toBe(s.target.frameId);
   await expect(page.locator("#scope")).toContainText("Walk 2");
 });
+
+test.describe("review fixes", () => {
+  test("file shortcuts never download, pick or export in a host session; Ctrl+S asks the host to save", async ({ page }) => {
+    const { errors } = await openHost(page);
+    let downloads = 0;
+    let choosers = 0;
+    page.on("download", () => downloads++);
+    page.on("filechooser", () => choosers++);
+    await page.getByRole("button", { name: "Hip" }).click();
+    await page.getByRole("button", { name: "Nudge right" }).click();
+    await page.locator("pixel-editor .stage canvas").focus();
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(page.locator("#status")).toContainText("Saved to this browser's local storage");
+    await page.locator("pixel-editor .stage canvas").focus();
+    await page.keyboard.press("ControlOrMeta+o");
+    await page.keyboard.press("ControlOrMeta+Shift+e");
+    await page.keyboard.press("ControlOrMeta+Alt+n");
+    await page.waitForTimeout(300);
+    expect(downloads).toBe(0);
+    expect(choosers).toBe(0);
+    expect(await page.locator("pixel-editor").evaluate((el) => el.shadowRoot!.querySelectorAll("dialog[open]").length)).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test("an image open still loading cannot replace a session the host loaded afterwards", async ({ page }) => {
+    await openHost(page);
+    const png = await page.evaluate(async () => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 4;
+      const b = await new Promise<Blob>((r) => c.toBlob((x) => r(x!), "image/png"));
+      return [...new Uint8Array(await b.arrayBuffer())];
+    });
+    await page.route("**/slow.png", async (route) => {
+      await new Promise((r) => setTimeout(r, 800));
+      await route.fulfill({ body: Buffer.from(png), contentType: "image/png" });
+    });
+    const result = await page.evaluate(async () => {
+      const el = document.querySelector("pixel-editor") as unknown as { open(s: string): Promise<void>; getController(): Promise<{ setPolicy(p: unknown): void; load(i: unknown): { sessionId: string }; getState(): { sessionId: string; width: number } }> };
+      const c = await el.getController();
+      c.setPolicy(null); // replacement allowed when the open starts
+      const pending = el.open(new URL("slow.png", location.href).href).catch((e) => String(e));
+      const ids = c.load({ width: 8, height: 8, layers: [{ key: "a" }], frames: [{ key: "1" }], policy: { preset: "fixed-structure" } });
+      await pending;
+      return { same: c.getState().sessionId === ids.sessionId, width: c.getState().width };
+    });
+    expect(result).toEqual({ same: true, width: 8 });
+  });
+
+  test("the keyboard crosshair never paints while a host tool is active or during playback", async ({ page }) => {
+    await openHost(page);
+    const seq = (await state(page)).sequence;
+    await page.getByRole("button", { name: "Pencil" }).click();
+    await page.getByRole("button", { name: "Guides" }).click();
+    const canvas = page.locator("pixel-editor .stage canvas");
+    await canvas.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Pencil" }).click();
+    await page.getByRole("button", { name: "Play" }).click();
+    await canvas.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    expect((await state(page)).sequence).toBe(seq);
+  });
+
+  test("an interaction removed inside begin() gets exactly one cancel and no commit", async ({ page }) => {
+    await openHost(page);
+    await withCtl(page, `window.__log = []; c.setInteraction({ label: "Once", begin() { c.setInteraction(null); return { update() {}, commit() { window.__log.push("commit"); }, cancel(r) { window.__log.push("cancel:" + r); } }; } }); return null;`);
+    const p = await clientOf(page, 5, 5);
+    await page.mouse.click(p.x, p.y);
+    expect(await page.evaluate(() => (window as unknown as { __log: string[] }).__log)).toEqual(["cancel:tool-change"]);
+  });
+
+  test("a declined touch on blank space still lets a second finger pinch-zoom (Chromium touch)", async ({ browserName, page }) => {
+    test.skip(browserName !== "chromium", "multi-touch is driven through the Chrome DevTools Protocol");
+    await openHost(page);
+    await page.getByRole("button", { name: "Guides" }).click();
+    const zoom = (await state(page)).zoom;
+    const a = await clientOf(page, 3, 3);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: Array<{ x: number; y: number; id: number }>) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+    await touch("touchStart", [{ x: a.x, y: a.y, id: 1 }]);
+    await touch("touchStart", [{ x: a.x, y: a.y, id: 1 }, { x: a.x + 40, y: a.y + 40, id: 2 }]);
+    for (let i = 1; i <= 6; i++) await touch("touchMove", [{ x: a.x - i * 20, y: a.y - i * 20, id: 1 }, { x: a.x + 40 + i * 20, y: a.y + 40 + i * 20, id: 2 }]);
+    await touch("touchEnd", []);
+    await expect.poll(async () => (await state(page)).zoom).toBeGreaterThan(zoom);
+  });
+
+  test("an older, slower save never overwrites a newer one in storage", async ({ page }) => {
+    await openHost(page);
+    await page.getByRole("button", { name: "Hip" }).click();
+    const save = page.getByRole("button", { name: "Save" });
+    await page.getByRole("button", { name: "Nudge right" }).click();
+    await page.locator("#save").evaluate((b) => ((b as HTMLElement).dataset.delay = "5000"));
+    await save.click(); // older, slow
+    await page.getByRole("button", { name: "Nudge right" }).click();
+    const newest = await guide(page, "hip");
+    await page.locator("#save").evaluate((b) => ((b as HTMLElement).dataset.delay = "50"));
+    await save.click(); // newer, fast
+    await expect(page.locator("#status")).toContainText("finished after a newer one", { timeout: 15_000 });
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.ready === "true");
+    expect(await guide(page, "hip")).toMatchObject({ x: newest.x, y: newest.y });
+  });
+
+  test("an overlay that leaves save() unmatched and throws cannot clip later drawing", async ({ page }) => {
+    await openHost(page);
+    const before = await screenPixel(page, 14, 12);
+    await withCtl(page, `c.addOverlay({ render(o) { o.ctx.save(); o.ctx.beginPath(); o.ctx.rect(0, 0, 1, 1); o.ctx.clip(); throw new Error("overlay bug"); } }, { order: -1 }); c.invalidateOverlays(); return null;`);
+    await settle(page);
+    await withCtl(page, `c.invalidateDisplay(); return null;`);
+    expect(await screenPixel(page, 14, 12)).toEqual(before);
+  });
+});

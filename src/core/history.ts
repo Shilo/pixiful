@@ -1,3 +1,5 @@
+import { refusedError } from "./session.js";
+
 /** What one history entry changed, for committed-change feeds. */
 export type ChangeSummary =
   | { kind: "pixels"; layerId: string; frameId: string; rect: { x: number; y: number; w: number; h: number } }
@@ -143,8 +145,10 @@ export class History {
       this.savedAt = -1;
     }
     this.sequence++;
-    this.onChange?.();
+    // The committed-change feed records the transition before any observer runs,
+    // so an observer that throws or re-enters Undo cannot drop or reorder it.
     this.onTransition?.({ kind: "push", command: cmd });
+    this.onChange?.();
   }
 
   /**
@@ -164,6 +168,12 @@ export class History {
     }
     this.recording = null;
     if (!recorded.length) return null;
+    const total = recorded.reduce((n, c) => n + c.bytes, 0);
+    if (total > this.maxBytes) {
+      // Kept, it would discard the whole Undo history: refuse it instead, unchanged.
+      for (let i = recorded.length - 1; i >= 0; i--) recorded[i]!.undo();
+      throw refusedError({ code: "budget", message: "This change is too large to keep undoable. Change fewer or smaller cels at once." });
+    }
     const cmd: Command = {
       label,
       origin: opts.origin ?? recorded[0]!.origin,
@@ -207,8 +217,8 @@ export class History {
     from.pop();
     to.push(cmd);
     this.sequence++;
-    this.onChange?.();
     this.onTransition?.({ kind, command: cmd });
+    this.onChange?.();
     return true;
   }
 

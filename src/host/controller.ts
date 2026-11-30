@@ -92,6 +92,7 @@ export class HostController implements HostEditorController {
       this.emit({ type: "playback", playing: ed.playing, displayFrameId: ed.displayFrameId });
     }));
     on(ed.events.on("refused", (reason) => this.emit({ type: "refused", reason })));
+    on(ed.events.on("saverequest", () => this.emit({ type: "save-requested" })));
     on(ed.events.on("dirty", (dirty) => this.emit({ type: "dirty", dirty })));
     on(ed.events.on("hosttool", (label) => {
       if (label === null && this.interaction) {
@@ -286,16 +287,16 @@ export class HostController implements HostEditorController {
       ed.setActiveFrame(frameId.get(input.target.frame)!);
     }
     this.lastTarget = this.targetKey();
+    ed.enforceToolPolicy();
     return this.mapping();
   }
 
   mapping(): HostSessionMapping {
     this.live();
     const doc = this.host.editor.doc;
-    const layers: Record<string, string> = {};
-    const frames: Record<string, string> = {};
-    for (const [id, k] of doc.host?.layerKeys ?? []) if (doc.layer(id)) layers[k] = id;
-    for (const [id, k] of doc.host?.frameKeys ?? []) if (doc.frame(id)) frames[k] = id;
+    // Own properties for every key (Object.fromEntries never touches the prototype, even for "__proto__").
+    const layers: Record<string, string> = Object.fromEntries([...(doc.host?.layerKeys ?? [])].filter(([id]) => doc.layer(id)).map(([id, k]) => [k, id]));
+    const frames: Record<string, string> = Object.fromEntries([...(doc.host?.frameKeys ?? [])].filter(([id]) => doc.frame(id)).map(([id, k]) => [k, id]));
     return Object.freeze({ sessionId: doc.sessionId, layers: Object.freeze(layers), frames: Object.freeze(frames) });
   }
 
@@ -305,12 +306,9 @@ export class HostController implements HostEditorController {
     if (policy !== null && typeof policy !== "object") throw new TypeError("Pass a policy object or null.");
     if (!doc.host) doc.host = { layerKeys: new Map(), frameKeys: new Map(), bounds: new Map(), policy: {}, ackSequence: 0 };
     doc.host.policy = policy ?? {};
-    // A tool the policy no longer allows is replaced by the first allowed one.
+    // A tool the policy no longer allows is replaced by the first allowed one (Hand when none).
     const ed = this.host.editor;
-    if (!ed.toolAllowed(ed.tool)) {
-      const first = (policy?.tools ?? []).find((t) => ed.toolAllowed(t as ToolId));
-      if (first) ed.setTool(first as ToolId);
-    }
+    ed.enforceToolPolicy();
     ed.events.emit("state", undefined);
   }
 
@@ -439,6 +437,7 @@ export class HostController implements HostEditorController {
   readCel(address: CelAddress): SourceCelCopy | undefined {
     this.live();
     const doc = this.host.editor.doc;
+    this.requireSettled("readCel()");
     if (!address || !doc.layer(address.layerId) || !doc.frame(address.frameId)) return undefined;
     return this.copyCel(doc, address.layerId, address.frameId);
   }
@@ -478,17 +477,19 @@ export class HostController implements HostEditorController {
       this.emit({ type: "refused", reason });
       return Object.freeze({ ok: false as const, reason });
     };
-    if (this.applying || doc.history.busy) return refusal({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." });
-    if (expected !== undefined) {
-      const info = tokens.get(expected as object);
-      if (!info || info.sessionId !== doc.sessionId) return refusal({ code: "stale", message: "That token belongs to another document." });
-      if (info.revision !== doc.history.revision) return refusal({ code: "stale", message: "The document changed since that token was taken." });
-    }
+    if (this.applying || doc.mutating) return refusal({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." });
     if (!command || typeof command !== "object") return refusal(invalid("Pass a command object."));
     // A user gesture in progress is settled first so history stays in the order things happened.
     this.cancelGesture("tool-change");
     ed.cancelStroke();
     ed.commitFloating();
+    // The expected state is checked at the mutation boundary, after settling (which can itself commit).
+    if (expected !== undefined) {
+      const info = tokens.get(expected as object);
+      if (!info || info.sessionId !== doc.sessionId) return refusal({ code: "stale", message: "That token belongs to another document." });
+      if (info.revision !== doc.history.revision) return refusal({ code: "stale", message: "The document changed since that token was taken." });
+    }
+    if (this.applying || doc.mutating) return refusal({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." });
     const before = doc.history.sequence;
     this.applying = true;
     ed.quietRefusals = true;
@@ -534,6 +535,14 @@ export class HostController implements HostEditorController {
     }
   }
 
+  /** Committed reads wait for an in-flight change (a preflight check reads `proposal.readProposed` instead). */
+  private requireSettled(what: string): void {
+    const doc = this.host.editor.doc;
+    if (this.applying || doc.mutating) {
+      throw refusedError({ code: "busy", message: `${what} cannot run while a change is being checked or applied. Use proposal.readProposed() inside preflight, or call it after the change settles.` });
+    }
+  }
+
   undo(): CommandResult {
     return this.step("undo");
   }
@@ -545,7 +554,7 @@ export class HostController implements HostEditorController {
   private step(kind: "undo" | "redo"): CommandResult {
     this.live();
     const doc = this.host.editor.doc;
-    if (doc.history.busy || this.applying) {
+    if (doc.mutating || this.applying) {
       const reason: Refusal = { code: "busy", message: "The editor is still applying a change. Try again after it finishes." };
       return Object.freeze({ ok: false as const, reason });
     }
@@ -561,6 +570,7 @@ export class HostController implements HostEditorController {
   capture(): CommittedSnapshot {
     this.live();
     const doc = this.host.editor.doc;
+    this.requireSettled("capture()");
     const ss = saveState.get(doc)!;
     ss.captures++;
     const token = makeToken({ sessionId: doc.sessionId, revision: doc.history.revision, sequence: doc.history.sequence, capture: ss.captures });
@@ -571,8 +581,7 @@ export class HostController implements HostEditorController {
         cels.push(this.copyCel(doc, l.id, f.id));
       }
     }
-    const drafts: Record<string, unknown> = {};
-    for (const [k, v] of doc.draftEntries()) drafts[k] = v;
+    const drafts: Record<string, unknown> = Object.fromEntries(doc.draftEntries());
     return Object.freeze({
       token,
       sessionId: doc.sessionId,
@@ -593,6 +602,8 @@ export class HostController implements HostEditorController {
     const info = tokens.get(token as object);
     if (!info) return Object.freeze({ status: "invalid" as const, dirty: ed.dirty });
     if (info.sessionId !== doc.sessionId) return Object.freeze({ status: "stale-session" as const, dirty: ed.dirty });
+    // Never move the saved checkpoint while a change is half applied; acknowledge again once it settles.
+    if (this.applying || doc.mutating) return Object.freeze({ status: "busy" as const, dirty: ed.dirty });
     const ss = saveState.get(doc)!;
     const order = info.capture || 0;
     if (order < ss.acked) return Object.freeze({ status: "superseded" as const, dirty: ed.dirty });

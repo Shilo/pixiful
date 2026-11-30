@@ -389,13 +389,22 @@ export async function startHostExample(root) {
   /** @type {HTMLButtonElement} */
   const saveBtn = $("#save");
   let saves = 0;
-  saveBtn.addEventListener("click", async () => {
+  /** Capture order of the newest save already written to storage: an older, slower save never overwrites it. */
+  let written = 0;
+  const save = async () => {
     const snap = ctl.capture();
     const n = ++saves;
     say("Saving…");
     try {
       await new Promise((r) => setTimeout(r, Number(saveBtn.dataset.delay ?? 150)));
       if (saveBtn.dataset.fail === "true") throw new Error("Storage is unavailable");
+      // The durable write itself is ordered (in a real app, check the stored baseline inside the storage transaction).
+      if (n < written) {
+        say(`Save ${n} finished after a newer one; nothing changed.`);
+        render();
+        return;
+      }
+      written = n;
       const payload = {
         version: 1,
         cels: snap.cels.filter((c) => c.status !== "unallocated").map((c) => ({ layer: c.layerKey, frame: c.frameKey, x: c.x, y: c.y, width: c.width, height: c.height, data: toBase64(c.data) })),
@@ -409,7 +418,8 @@ export async function startHostExample(root) {
       say(`Could not save: ${e instanceof Error ? e.message : String(e)}. Your work is still here.`);
     }
     render();
-  });
+  };
+  saveBtn.addEventListener("click", () => void save());
   /** @type {HTMLButtonElement} */
   const resetBtn = $("#reset");
   resetBtn.addEventListener("click", () => {
@@ -441,6 +451,7 @@ export async function startHostExample(root) {
 
   ctl.subscribe((e) => {
     if (e.type === "refused") say(e.reason.message);
+    if (e.type === "save-requested") void save(); // Ctrl/⌘+S inside the editor
     if (e.type === "commit") say(`${e.origin === "undo" ? "Undid" : e.origin === "redo" ? "Redid" : "Done:"} ${e.label}`);
     if (e.type !== "preview" && e.type !== "view") render();
   });

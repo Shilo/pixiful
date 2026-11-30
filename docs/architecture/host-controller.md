@@ -105,12 +105,16 @@ The back parts in `walk-1` and `walk-2` start with identical RGBA.
 | `preview` | Uncommitted pixels changed on screen, as during a stroke or a Move drag. The document is never encoded for this event. |
 | `refused` | A policy or validation refusal, with a typed `reason`. |
 | `cancelled` | A host gesture ended without committing. |
+| `save-requested` | The user pressed Save (Ctrl/⌘+S) in a host session. The host captures and saves; the editor saves nothing itself. |
 | `target`, `playback`, `view`, `tool`, `dirty`, `saved`, `document`, `disposed` | As named. |
 
 The existing `onChange` callback is unchanged and remains a coarse signal.
 
+The committed-change feed records each transition before any observer runs. An `onChange`, `onDirtyChange` or `onDocumentChange` callback that throws is reported and cannot drop or reorder a commit event.
+
 ### 4.3 Source I/O
 
+- **Committed reads wait for settled state.** `readCel()` and `capture()` throw `EditRefusedError` with `busy` while a change is being checked or applied, for example when called from inside `preflight` or in the middle of a transaction. `acknowledgeSaved()` returns `busy` and changes nothing. Inside `preflight`, read the proposed bytes with `proposal.readProposed(address)` instead.
 - **`readCel(address)`** returns a detached copy of the cel's native rectangle:
   - straight-alpha RGBA, row-major, `width × height × 4` bytes;
   - `status` is `content`, `transparent` (allocated but all zero) or `unallocated`;
@@ -121,9 +125,10 @@ The existing `onChange` callback is unchanged and remains a coarse signal.
   - **`write`:** replaces rectangles inside each cel's boundary.
   - **`draft`:** sets JSON draft records. Values are copied and frozen; `undefined` deletes a record. A label is required.
   - **`transaction`:** applies several commands as one Undo step, all or nothing.
-- **`expected`** makes a command conditional on the current state. A token from another session or an older state is refused with `stale`.
+- **`expected`** makes a command conditional on the current state. It is checked after any pending gesture or floating paste has been settled, at the point where the command applies. A token from another session or an older state is refused with `stale`.
 - **Re-entrancy.** A write while an Undo or Redo is still running is refused with `busy`. A gesture in progress is settled before a command runs, so history keeps the order things happened in.
-- **History budget.** A command too large for the history budget is refused with `budget`. It is never applied and then discarded.
+- **History budget.** A command or transaction too large for the history budget is refused with `budget`. It is never applied and then discarded, and the existing Undo history is kept.
+- **Allocation.** A refused or undone change that had created a cel leaves it `unallocated` again, not `transparent`.
 
 ### 4.4 Presentation and colour
 
@@ -142,10 +147,12 @@ The existing `onChange` callback is unchanged and remains a coarse signal.
 - controller calls.
 
 Hidden chrome does not bypass it. The parts of a policy:
-- **`preset: "fixed-structure"`** fixes layers, frames, timing, canvas size and the document itself. `capabilities` overrides individual flags. `fixedStructure()` from `/core` builds the same policy.
-- **`tools`** lists the built-in tools the user may pick. Others are hidden from the tool rail and refused by API calls and shortcuts.
+- **`preset: "fixed-structure"`** fixes layers, frames, timing, canvas size, the document itself and the built-in Export. Layer properties and the palette stay editable unless you also pass `capabilities: { layerProperties: false, palette: false }`; PixelDoll should. `fixedStructure()` from `/core` builds the same policy.
+- **`tools`** lists the built-in tools the user may pick. Others are hidden from the tool rail and refused by API calls, shortcuts, the keyboard crosshair and a pen's eraser end. After `load` or `setPolicy`, a disallowed current tool switches to the first allowed one. An empty list (`[]`) leaves navigation (Hand) only.
+- **Built-in input is inert** while a host tool is active and during playback. That covers pointer, keyboard Enter, nudges, paste and selection commands.
+- **File actions in a host session.** Save (Ctrl/⌘+S, `element.save()`) emits `save-requested`. It never downloads and never marks the document saved: a project file holds neither draft records nor keys. Open, New, Canvas size and Export are checked before any file chooser or dialog opens. An image `open()` that is still loading when the host calls `load()` is dropped and never replaces the new session.
 - **`writable(address)`** protects cels. They stay visible and pickable.
-- **`preflight(proposal)`** sees the label, origin and addressed changes of every proposed change. It runs synchronously, before history or draft state changes.
+- **`preflight(proposal)`** sees the label, origin and addressed changes of every proposed change, and `proposal.readProposed(address)` gives the proposed native RGBA of each changed cel, for example to enforce approved shades. It runs synchronously, before history or draft state changes, and must be fast and free of side effects.
 - **`moveGroup(target)`** names the cels that Move translates together with the target.
 
 Refusals are typed `{ code, message, address? }`. The UI shows `message` as a notice, except for refusals of controller calls, which go back to the host only. Chrome options (`chrome="minimal"` and so on) control presentation; policy controls what is allowed.
@@ -168,13 +175,14 @@ Refusals are typed `{ code, message, address? }`. The UI shows `message` as a no
 ### 4.8 Viewport hooks
 
 - **`addOverlay({ render }, { order })`** draws after the selection outline and before the tool cursor. Overlays draw in ascending `order`, then in registration order. Each one draws in a saved and restored context, so it cannot leak state into the artwork. It returns an idempotent disposer. Call `invalidateOverlays()` to redraw.
-- **`setInteraction({ label, cursor, begin, hover, keydown })`** activates one host tool. The built-in tool choice is kept and returns when the user selects any built-in tool. While the host tool is active:
+- **`setInteraction({ label, cursor, begin, hover, keydown })`** activates one host tool. If the tool is removed or replaced inside `begin()`, a returned gesture gets a single `cancel("tool-change")` and never a `commit`. A declined contact stays tracked, so a second finger can still pinch. A pen landing cancels a touch gesture. The built-in tool choice is kept and returns when the user selects any built-in tool. While the host tool is active:
   - **Navigation keeps priority:** middle-button pan, Space-pan, wheel and pinch zoom.
   - **Other primary input goes to `begin`.** If `begin` returns nothing, the input stays inert and never reaches Pencil.
   - **A claimed gesture receives coalesced `update(samples)` and exactly one terminal call**: `commit(sample)`, or `cancel(reason)`. The reasons are `pointercancel`, `capture-lost`, `escape`, `pinch`, `second-pointer`, `tool-change`, `target-change`, `playback`, `blur`, `document` and `teardown`.
   - **Hover** is separate from dragging.
   - **`keydown`** may claim keys while the canvas has focus.
-- **Host errors.** An overlay, display or interaction that throws is reported and does not break the editor.
+- **Host errors.** An overlay, display or interaction that throws is reported and does not break the editor. Unmatched `save()` calls in an overlay are unwound, so no clip or transform leaks into later drawing.
+- **Playback** marks the frame on screen in the timeline; the edit frame keeps its own highlight.
 
 ### 4.9 History and save
 
@@ -188,7 +196,8 @@ Refusals are typed `{ code, message, address? }`. The UI shows `message` as a no
   - `saved`, with `dirty` true when newer edits exist;
   - `superseded`, for an older capture after a newer one was acknowledged;
   - `stale-session`;
-  - `invalid`.
+  - `invalid`;
+  - `busy`, when called while a change is being checked or applied.
   After a failed save, simply capture and acknowledge again. Undo after a save makes the document dirty again.
 - **Existing flow.** `markSaved()`, `onSave` and the `save` event are unchanged. Persistence is the host's job; history is session-local and is not restored across reloads.
 
@@ -216,12 +225,33 @@ Gzip sizes were measured with `node scripts/size-check.mjs` (`npm run size`, als
   
   Browsers: Chromium, Firefox and Playwright WebKit.
 
-## 6. For the PixelDoll integration session
+## 6. Review round 1 (2026-11-30)
+
+An independent review of `3430f6b` returned "not ready" with four blockers and six important findings. All were fixed in the follow-up commit, each with a regression test (`test/unit/host-controller.test.ts` "review fixes", `test/e2e/host.spec.ts` "review fixes").
+
+| Finding | Fix |
+|---|---|
+| A capture taken inside a refused transaction's preflight was acknowledged as saved | Committed reads and acknowledgements refuse with `busy` while a change is checked or applied; `proposal.readProposed()` gives preflight the proposed pixels |
+| Ctrl+S, Ctrl+O and Ctrl+Shift+E downloaded, picked or exported in a host session | Save routes to the host (`save-requested`); Open, New and Canvas size are checked before any picker; new `export` capability, off in the preset; a project download never marks a host session saved |
+| An `open()` still loading replaced a session loaded afterwards | `load()` invalidates pending opens; policy is checked again before an open applies |
+| Enter, playback and a retained tool could paint past the policy | One gate in `Editor.pointerDown` and `canPaint`; tool policy enforced on load and `setPolicy`; held tools (pen eraser, Alt picker) are checked too |
+| An older save overwrote a newer one in the example's storage | The example orders the durable write; PixelDoll must do the same inside its storage transaction |
+| A grouped change over the history budget discarded Undo; rollback left cels allocated | The group is refused before it is recorded; undo and rollback restore `unallocated` |
+| An interaction removed in `begin()` still got `commit()`; a declined touch blocked pinch; a pen could orphan a touch gesture | Each is fixed as described in §4.8 |
+| The token was checked before settling; observers could drop or reorder commits | The token is checked after settling; transitions are recorded before observers run; host callbacks are isolated |
+| `__proto__` keys vanished from the mapping and captured drafts | Mappings and drafts are built from own properties |
+| A window-wide error suppressor; overlay state could leak | Removed; refusals are handled where they arise; overlay `save()` calls are unwound |
+
+**Not changed, by decision:** tokens stay opaque in-memory objects (persist your own baselines). `PixelDocument.host` and the other session bookkeeping on `/core` are internal, not part of the supported contract. The Studio dogfood remains a separate task.
+
+## 7. For the PixelDoll integration session
 
 - **Adapter.** Build PixelDoll's adapter on `load` with host keys (one layer per piece and facing slot, one frame per pose frame), `writable` for protected context, `moveGroup` for the pieces of one item, and `setDisplay` for its canonical compositor. Paint only in source. The probe's front/back pair is the pattern for padded item pieces.
 - **Native cels.** Pass each cel's native size and integer placement as `x, y, width, height`. Read and write back with `readCel` and `execute({ type: "write" })`, or take a `capture()`. Bytes round-trip exactly. Pixels outside the native rectangle can never appear.
 - **Joints.** Store joints and other guide metadata as draft records (JSON) and change them with `execute({ type: "draft", label })`. They then share Undo with pixels and are captured with the same token. The example's `Guides` tool shows drag, named selection of overlapping guides, numeric entry and keyboard nudges.
-- **Saving.** Use `capture()`, then the host save, then `acknowledgeSaved(token)`, and check `status`. Never acknowledge a token from before a `document` event.
+- **Saving.** Use `capture()`, then the host save, then `acknowledgeSaved(token)`, and check `status`. Never acknowledge a token from before a `document` event. Order the durable write itself: check the stored baseline inside the storage transaction, so an older, slower save can never overwrite a newer one. Listen for `save-requested` to handle Ctrl/⌘+S.
+- **Policy.** Use `preset: "fixed-structure"` with `capabilities: { layerProperties: false, palette: false }` and an explicit `tools` list. Use `preflight` with `readProposed` for approved shades and body-region rules. Keep `writable`, `moveGroup` and `preflight` fast, synchronous and free of side effects.
+- **Working set.** Load the current clip or facing plus the context it needs. As a reference point, 128×128 × 20 layers × 8 facings × 8 clips × 12 cells is about 960 MiB, over the 512 MiB budget.
 - **Scope.** Recoloured preview, occlusion and tuck rules belong in the host compositor passed to `setDisplay`. That view is read-only, and the Eyedropper samples source.
 - **Not provided:**
   - linked or repeated cels sharing one source (`mirror` and `repeat` relations are the adapter's job);

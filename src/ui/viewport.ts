@@ -656,7 +656,22 @@ export class Viewport {
     if (!this.overlays.length) return;
     const ctx = this.ctx;
     for (const o of [...this.overlays]) {
-      ctx.save();
+      // Count the overlay's own save()/restore() calls so unmatched saves (even after a throw)
+      // are unwound: no clip, transform or style can leak into later drawing.
+      let depth = 0;
+      const save = ctx.save;
+      const restore = ctx.restore;
+      ctx.save = function (this: CanvasRenderingContext2D) {
+        depth++;
+        save.call(this);
+      };
+      ctx.restore = function (this: CanvasRenderingContext2D) {
+        if (depth > 0) {
+          depth--;
+          restore.call(this);
+        }
+      };
+      save.call(ctx);
       try {
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.globalAlpha = 1;
@@ -665,7 +680,10 @@ export class Viewport {
       } catch (err) {
         this.onHostError?.(err);
       } finally {
-        ctx.restore();
+        delete (ctx as { save?: unknown }).save;
+        delete (ctx as { restore?: unknown }).restore;
+        for (; depth > 0; depth--) restore.call(ctx);
+        restore.call(ctx);
       }
     }
   }
@@ -938,7 +956,8 @@ export class Viewport {
       // Palm rejection: while a pen is drawing, touch contacts are ignored.
       if (e.pointerType === "touch" && this.drawingType === "pen") return;
       if (e.pointerType === "pen") {
-        // A pen landing takes over from any resting palm or finger.
+        // A pen landing takes over from any resting palm or finger, including a host gesture.
+        if (this.hostGesture && this.hostGesture.pointerId !== e.pointerId) this.cancelHostGesture("second-pointer");
         if (this.drawingPointer !== null && this.drawingType === "touch") this.editor.cancelStroke();
         if (this.drawingType === "touch") this.drawingPointer = null;
         this.pointers.clear();
@@ -990,8 +1009,12 @@ export class Viewport {
         const binding = this.interaction;
         let gesture: ViewportGesture | undefined;
         this.safe(() => (gesture = binding.begin(this.sample(e)) ?? undefined));
-        if (gesture) this.hostGesture = { pointerId: e.pointerId, gesture };
-        else this.pointers.delete(e.pointerId);
+        const claimed = gesture as ViewportGesture | undefined;
+        if (claimed && (this.interaction !== binding || this.editor.hostTool === null)) {
+          // The tool was removed or replaced inside begin(): the gesture ends here, once.
+          this.safe(() => claimed.cancel("tool-change"));
+        } else if (claimed) this.hostGesture = { pointerId: e.pointerId, gesture: claimed };
+        // A declined contact stays tracked (inert), so a second finger can still start a pinch.
         this.request();
         return;
       }

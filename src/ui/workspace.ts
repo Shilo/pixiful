@@ -246,7 +246,7 @@ export class Workspace {
     e.onionBtn = iconBtn("onion", "Onion skin", tip("Onion skin", "O"), () => this.editor.setOnionSkin(!this.editor.onionSkin), { "aria-pressed": "false" });
     e.frameList = h("div", { class: "frame-list", role: "listbox", "aria-label": "Frames", "aria-orientation": "horizontal" });
     e.frameDuration = h("input", { type: "number", min: 10, max: 10000, step: 10, "aria-label": "Frame duration in milliseconds" });
-    e.frameDuration.addEventListener("change", () => this.editor.doc.setFrameDuration(this.editor.activeFrameId, Number(e.frameDuration.value)));
+    e.frameDuration.addEventListener("change", () => this.attempt(() => this.editor.doc.setFrameDuration(this.editor.activeFrameId, Number(e.frameDuration.value))));
     const wide = <T extends HTMLElement>(el: T) => (el.classList.add("wide-only"), el);
     const frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
     frameActions.classList.add("compact-only");
@@ -481,7 +481,7 @@ export class Workspace {
       if (!doc.layers.every((l) => doc.frames.every((f) => !doc.peekCel(l.id, f.id) || doc.peekCel(l.id, f.id)!.isEmpty()))) this.els.startHint.hidden = true;
       this.staleLayerThumbs.all = true;
       this.staleFrameThumbs.all = true;
-      this.opts.onDocumentChange?.();
+      this.callHost(() => this.opts.onDocumentChange?.());
     }));
     sub(ed.events.on("frame", () => {
       // Choosing a frame while playing stops playback on the chosen frame.
@@ -495,21 +495,19 @@ export class Workspace {
       this.els.startHint.hidden = true; // the first mark dismisses the hint for good
     }));
     sub(ed.events.on("overlay", () => this.renderCoords()));
-    sub(ed.events.on("history", () => this.opts.onChange?.()));
+    sub(ed.events.on("history", () => this.callHost(() => this.opts.onChange?.())));
     sub(ed.events.on("notice", (n) => this.notify(n.message, n.tone)));
     sub(ed.events.on("refused", (r) => {
       if (!ed.quietRefusals) this.notify(r.message, "info");
     }));
     this.viewport.onPlaybackTap = () => this.stopPlay();
-    // A refused edit from any control has already been shown as a notice; keep it out of the console.
-    const onError = (ev: ErrorEvent) => {
-      if (ev.error instanceof EditRefusedError) ev.preventDefault();
-    };
-    window.addEventListener("error", onError);
-    this.disposers.push(() => window.removeEventListener("error", onError));
+    // Playback marks the frame on screen in the timeline; the edit frame stays highlighted as before.
+    sub(ed.events.on("display", (id) => {
+      for (const b of this.els.frameList.querySelectorAll<HTMLElement>(".frame")) b.classList.toggle("frame-playing", ed.playing && b.dataset.id === id);
+    }));
     sub(ed.events.on("dirty", (d) => {
       e.dirtyDot.hidden = !d;
-      this.opts.onDirtyChange?.(d);
+      this.callHost(() => this.opts.onDirtyChange?.(d));
       this.app.dispatchEvent(new CustomEvent("pe-dirty", { detail: d, bubbles: true, composed: true }));
     }));
 
@@ -663,7 +661,8 @@ export class Workspace {
     if (k === ",") return handled(() => ed.stepFrame(-1));
     if (k === ".") return handled(() => ed.stepFrame(1));
     // Keyboard crosshair: arrows move it over the canvas, Enter applies the tool.
-    const paintTool = ["pencil", "eraser", "fill", "picker", "shape", "select"].includes(ed.tool);
+    // The keyboard crosshair drives built-in tools only: never while a host tool owns the canvas or during playback.
+    const paintTool = ed.hostTool === null && !ed.playing && ["pencil", "eraser", "fill", "picker", "shape", "select"].includes(ed.tool);
     // Rectangle shapes and selections take two Enter presses: anchor, then finish.
     const twoStep = ed.tool === "shape" || (ed.tool === "select" && ed.settings.selectMode === "rect");
     const onCanvas = this.root.activeElement === this.els.canvas;
@@ -1060,7 +1059,7 @@ export class Workspace {
             ev.preventDefault();
             ev.stopPropagation();
             const delta = ev.key === "ArrowUp" ? 1 : -1;
-            if (ev.altKey) doc.moveLayer(layer.id, idx + delta);
+            if (ev.altKey) this.attempt(() => doc.moveLayer(layer.id, idx + delta));
             else {
               const next = doc.layers[idx + delta];
               if (next) ed.setActiveLayer(next.id);
@@ -1085,7 +1084,7 @@ export class Workspace {
           if (!id) return;
           ev.preventDefault();
           ev.stopPropagation();
-          doc.moveLayer(id, doc.layerIndex(layer.id));
+          this.attempt(() => doc.moveLayer(id, doc.layerIndex(layer.id)));
         });
         e.layerList.append(li);
       });
@@ -1108,7 +1107,7 @@ export class Workspace {
       });
       range.addEventListener("change", () => {
         const id = editing ?? this.editor.activeLayerId;
-        this.editor.doc.updateLayer(id, { opacity: Number(range.value) / 100 }, "Layer opacity");
+        this.attempt(() => this.editor.doc.updateLayer(id, { opacity: Number(range.value) / 100 }, "Layer opacity"));
         if (this.root.activeElement !== range) editing = null;
       });
       e.layerProps.append(h("span", { class: "muted" }, "Opacity"), range, out);
@@ -1172,7 +1171,7 @@ export class Workspace {
       done = true;
       const v = input.value.trim();
       this.pendingLayerFocus = `${id}:select`;
-      if (commit && v && v !== layer.name) doc.updateLayer(id, { name: v }, "Rename layer");
+      if (commit && v && v !== layer.name) this.attempt(() => doc.updateLayer(id, { name: v }, "Rename layer"));
       else {
         this.lastLayersKey = "";
         this.renderLayers();
@@ -1241,7 +1240,7 @@ export class Workspace {
       });
       btn.addEventListener("drop", (ev) => {
         const id = ev.dataTransfer?.getData("text/x-frame");
-        if (id) doc.moveFrame(id, i);
+        if (id) this.attempt(() => doc.moveFrame(id, i));
       });
       e.frameList.append(btn);
     });
@@ -1544,8 +1543,8 @@ export class Workspace {
 
   private openDocMenu(): void {
     this.menu(this.els.docBtn, [
-      { label: "New…", icon: "plus", kbd: `${mod}${alt}N`, run: () => this.openNewDialog() },
-      { label: "Open…", icon: "folder", kbd: `${mod}O`, run: () => void this.openFromPicker() },
+      { label: "New…", icon: "plus", kbd: `${mod}${alt}N`, disabled: !this.editor.doc.can("replaceDocument"), run: () => this.openNewDialog() },
+      { label: "Open…", icon: "folder", kbd: `${mod}O`, disabled: !this.editor.doc.can("replaceDocument"), run: () => void this.openFromPicker() },
       { label: this.opts.onSave ? (this.opts.saveLabel ?? "Save") : "Save project", icon: "save", kbd: `${mod}S`, run: () => void this.save() },
       ...(this.opts.onSave && this.opts.projectDownload !== false ? [{ label: "Download project file", icon: "download" as IconName, run: () => void this.downloadProject() }] : []),
       "sep",
@@ -1553,8 +1552,8 @@ export class Workspace {
       { label: "Redo", icon: "redo", kbd: `${mod}${shift}Z`, disabled: !this.editor.doc.history.canRedo, run: () => this.redoAnnounced() },
       "sep",
       { label: "Rename…", icon: "pencil", run: () => this.openRenameDialog() },
-      { label: "Canvas size…", icon: "crop", run: () => this.openResizeDialog() },
-      { label: "Export…", icon: "share", kbd: `${mod}${shift}E`, run: () => this.openExportDialog() },
+      { label: "Canvas size…", icon: "crop", disabled: !this.editor.doc.can("canvasSize"), run: () => this.openResizeDialog() },
+      { label: "Export…", icon: "share", kbd: `${mod}${shift}E`, disabled: !this.editor.doc.can("export"), run: () => this.openExportDialog() },
       "sep",
       { label: "Fit to window", icon: "fit", kbd: "0", run: () => this.viewport.fit() },
       { label: this.drawerOpen ? "Hide layers" : "Show layers", icon: "layers", run: () => this.toggleDrawer() },
@@ -1974,6 +1973,7 @@ export class Workspace {
   }
 
   openNewDialog(): void {
+    if (!this.allowed("replaceDocument")) return;
     const doc = this.editor.doc;
     const f = this.sizeFields(doc.width, doc.height);
     const presets = h("div", { class: "presets" }, ...SIZE_PRESETS.map((n) => h("button", { type: "button", "data-n": n, "aria-pressed": "false", onclick: () => { f.wi.value = String(n); f.hi.value = String(n); syncPresets(); } }, `${n} × ${n}`)));
@@ -2019,6 +2019,7 @@ export class Workspace {
   }
 
   openResizeDialog(): void {
+    if (!this.allowed("canvasSize")) return;
     const doc = this.editor.doc;
     const f = this.sizeFields(doc.width, doc.height);
     let anchor: Anchor = "c";
@@ -2047,6 +2048,7 @@ export class Workspace {
   }
 
   openExportDialog(): void {
+    if (!this.allowed("export")) return;
     const doc = this.editor.doc;
     const multi = doc.frames.length > 1;
     const fmt = h("select", { "aria-label": "Format" },
@@ -2176,6 +2178,7 @@ export class Workspace {
   }
 
   async openFromPicker(): Promise<void> {
+    if (!this.allowed("replaceDocument")) return; // checked before the file chooser opens
     const file = await pickFile(`image/png,image/gif,image/jpeg,image/webp,${PROJECT_EXTENSION},application/json,.json`);
     if (file) await this.openFile(file);
   }
@@ -2214,7 +2217,9 @@ export class Workspace {
     this.editor.doc.requireCapability("replaceDocument");
     const gen = ++this.openGeneration;
     const apply = (doc: PixelDocument) => {
-      if (gen === this.openGeneration) this.setDoc(doc);
+      if (gen !== this.openGeneration) return; // superseded by a newer open or a host load
+      this.editor.doc.requireCapability("replaceDocument"); // the policy may have changed while loading
+      this.setDoc(doc);
     };
     const history = this.historyOptions;
     if (source && typeof source === "object" && "project" in source) {
@@ -2236,6 +2241,7 @@ export class Workspace {
 
   /** Re-attaches a document kept across an element disconnect. */
   adoptDocument(doc: PixelDocument, title: string): void {
+    this.openGeneration++; // any open still loading must not replace this document
     this.title = title;
     this.setDoc(doc);
   }
@@ -2291,11 +2297,43 @@ export class Workspace {
   }
 
   async downloadProject(): Promise<void> {
+    if (!this.allowed("export")) return;
     this.editor.commitFloating();
     const doc = this.editor.doc;
     const revision = doc.history.revision;
     downloadBlob(await this.projectBlob(), `${sanitizeFilename(this.title)}${PROJECT_EXTENSION}`);
-    if (!this.opts.onSave && this.editor.doc === doc) this.editor.markSaved(revision);
+    // A project file never holds host draft records or keys, so it never marks a host session saved.
+    if (!this.opts.onSave && !doc.host && this.editor.doc === doc) this.editor.markSaved(revision);
+  }
+
+  /** Checks a capability; a refusal is shown as a notice through the refusal event. */
+  private allowed(cap: Parameters<PixelDocument["can"]>[0]): boolean {
+    if (this.editor.doc.can(cap)) return true;
+    try {
+      this.editor.doc.requireCapability(cap);
+    } catch {
+      /* reported through the refusal event */
+    }
+    return false;
+  }
+
+  /** Runs a host callback; a throwing host never interrupts the editor's own bookkeeping. */
+  private callHost(fn: () => void): void {
+    try {
+      fn();
+    } catch (err) {
+      if (typeof reportError === "function") reportError(err);
+      else console.error(err);
+    }
+  }
+
+  /** Runs a UI action; refusals were already shown, other errors become a notice. */
+  private attempt(fn: () => void): void {
+    try {
+      fn();
+    } catch (err) {
+      if (!(err instanceof EditRefusedError)) this.notify(err instanceof Error ? err.message : String(err), "error");
+    }
   }
 
   /**
@@ -2325,6 +2363,13 @@ export class Workspace {
 
   async save(): Promise<boolean> {
     if (this.saving) return false;
+    if (this.editor.doc.host) {
+      // Host session: the host owns saving. Settle a floating paste at this gesture boundary,
+      // then ask the host (controller event "save-requested"); nothing is downloaded or marked saved here.
+      this.editor.commitFloating();
+      this.editor.events.emit("saverequest", undefined);
+      return false;
+    }
     // Synchronous, inside the user's gesture: lets a host open a native save
     // picker before transient user activation expires.
     this.opts.onSaveStart?.();

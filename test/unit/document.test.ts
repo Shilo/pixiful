@@ -66,7 +66,7 @@ describe("PixelDocument", () => {
     e.touch({ x: 2, y: 2, w: 1, h: 1 });
     e.commit();
     d.history.undo();
-    expect(e.buffer.get(2, 2)).toBe(0);
+    expect(d.peekCel(d.layers[0]!.id, d.frames[0]!.id)?.get(2, 2) ?? 0).toBe(0); // undo of the first stroke leaves the cel unallocated again
   });
 
   it("composites visible layers with opacity, bottom to top", () => {

@@ -36,7 +36,9 @@ export type RefusalCode =
   | "busy"
   | "preflight"
   | "no-session"
-  | "disposed";
+  | "disposed"
+  | "playback"
+  | "export-disabled";
 
 export interface Refusal {
   readonly code: RefusalCode;
