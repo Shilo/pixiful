@@ -71,10 +71,11 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 | `dirty` | `true` when there are unsaved changes. |
 | `info` | `{ width, height, layers, frames, dirty, title }` or `null` before ready. |
 | `undo()`, `redo()`, `focus()` | |
-| `getState()` | `{ tool, shapeKind, selectMode, primary, secondary, brushSize, mirrorX, mirrorY }`, or `null` until the initial load settles. |
+| `getState()` | `{ tool, shapeKind, selectMode, primary, secondary, brushSize, mirrorX, mirrorY, pixelPerfect, fillMode, shapeFilled, brushShape }`, or `null` until the initial load settles. |
 | `setTool(tool)` | Select a tool by id (`pencil`, `eraser`, `fill`, `picker`, `line`, `rect`, `ellipse`, `select`, `wand`, `move`, `hand`). |
 | `setColor(hex, which?)` | Set the `primary` (default) or `secondary` colour. |
 | `setBrushSize(size)` | Brush size in pixels (1–64). |
+| `setToolOptions(options)` | Set any of `mirrorX`, `mirrorY`, `pixelPerfect`, `shapeFilled` (booleans), `fillMode` (`"area"` or `"everywhere"`) and `brushShape` (`"square"` or `"round"`). Keys left out keep their value. Throws `RangeError` for an unknown key or value and `TypeError` for a wrong type; nothing changes when it throws. |
 | `getController()` | `Promise<HostEditorController>`: the [host controller](#8-host-controller) for this mount. Resolves after `ready`. |
 
 The setters throw `InvalidStateError` (a `DOMException`) when called before `ready` resolves, and `RangeError` (or `TypeError` for a malformed hex colour) for invalid input. Nothing changes when they throw.

@@ -72,8 +72,24 @@ export type ToolId = "pencil" | "eraser" | "fill" | "picker" | "shape" | "select
 /** Also accepted by `setTool`: shape and selection variants. */
 export type ToolAlias = "line" | "rect" | "ellipse" | "wand";
 
+/** Options of the drawing tools: set with `setToolOptions`, reported by `getState()`. */
+export interface ToolOptions {
+  /** Mirror drawing across the vertical centre line (left–right). */
+  mirrorX: boolean;
+  /** Mirror drawing across the horizontal centre line (top–bottom). */
+  mirrorY: boolean;
+  /** Drop the extra corner pixel of 1 px pencil strokes ("Clean lines" in the UI). */
+  pixelPerfect: boolean;
+  /** Fill tool: the clicked area only, or every pixel of that colour. */
+  fillMode: "area" | "everywhere";
+  /** Rectangle and oval shapes are drawn filled. */
+  shapeFilled: boolean;
+  /** Tip of pencil and eraser sizes above 2 px. */
+  brushShape: "square" | "round";
+}
+
 /** Snapshot returned by `getState()`. */
-export interface EditorState {
+export interface EditorState extends ToolOptions {
   tool: ToolId;
   /** Variant of the shape tool. */
   shapeKind: "line" | "rect" | "ellipse";
@@ -82,8 +98,6 @@ export interface EditorState {
   primary: string;
   secondary: string;
   brushSize: number;
-  mirrorX: boolean;
-  mirrorY: boolean;
 }
 
 export interface ExportOptions {

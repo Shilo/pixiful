@@ -9,7 +9,7 @@ import {
 } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
-import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult } from "../types.js";
+import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { createColorPicker } from "./colorpicker.js";
 import { alt, clear, h, mod, shift } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
@@ -64,6 +64,7 @@ export class Workspace {
     palette: HTMLElement;
     quick: HTMLDivElement;
     quickOptions: HTMLButtonElement;
+    ctxMore: HTMLButtonElement;
     tip: HTMLDivElement;
     well: HTMLButtonElement;
     wellA: HTMLSpanElement;
@@ -91,6 +92,8 @@ export class Workspace {
   private playing = 0;
   private noticeTimer = 0;
   private popover: HTMLElement | null = null;
+  /** The control the open popover belongs to. */
+  private popoverAnchor: HTMLElement | null = null;
   private popoverCleanup: (() => void) | null = null;
   private saving = false;
   private disposers: Array<() => void> = [];
@@ -159,6 +162,8 @@ export class Workspace {
     e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": "Tool options" });
     e.optionsMore = h("button", { type: "button", class: "float options-more", "aria-haspopup": "dialog", "aria-label": "Tool options", hidden: true }, h("span", { html: icon("sliders") }), h("span", {}, "Options"));
     e.optionsMore.addEventListener("click", () => this.openOptionsPopover(e.optionsMore));
+    e.ctxMore = h("button", { type: "button", class: "icon ctx-more", "aria-label": "More options", "aria-haspopup": "dialog", "data-tip": "More options", html: icon("more") });
+    e.ctxMore.addEventListener("click", () => this.openOptionsPopover(e.ctxMore));
 
     // Trailing group: panels and the one primary action.
     e.layersBtn = h("button", { type: "button", class: "labelled layers-btn", "aria-pressed": "false", "aria-label": "Layers", "data-tip": tip("Layers", undefined, "Stack parts of your drawing"), html: icon("layers") }, h("span", { class: "label-text" }, "Layers"));
@@ -932,6 +937,8 @@ export class Workspace {
     this.els.stage.dataset.tool = ed.hostTool !== null ? "host" : ed.tool;
     this.els.canvas.style.cursor = ed.hostTool !== null ? (this.viewport.interactionCursor ?? "default") : ed.tool === "hand" ? "grab" : ed.tool === "move" ? "move" : "crosshair";
     this.renderOptions();
+    // A popover whose control left the screen (the tool changed) closes with it.
+    if (this.popover && this.popoverAnchor && !this.popoverAnchor.isConnected) this.closePopover();
     this.renderColors();
     this.renderLayers();
     this.renderFrames();
@@ -1154,11 +1161,8 @@ export class Workspace {
       if (actions.childElementCount) o.append(...(full ? [] : [sep()]), actions);
       if (ed.floating) o.append(...(full ? [] : [sep()]), h("button", { type: "button", class: "primary", onclick: () => ed.commitFloating() }, "Done"));
     }
-    if (more && !full) {
-      const btn = h("button", { type: "button", class: "icon ctx-more", "aria-label": "More options", "aria-haspopup": "dialog", "data-tip": "More options", html: icon("more") });
-      btn.addEventListener("click", () => this.openOptionsPopover(btn));
-      o.append(btn);
-    }
+    // One More button for the life of the bar: it stays the popover's anchor while options re-render.
+    if (more && !full) o.append(this.els.ctxMore);
   }
 
   private lastPaletteKey = "";
@@ -1663,6 +1667,7 @@ export class Workspace {
 
   private closePopover(): void {
     this.repositionPopover = null;
+    this.popoverAnchor = null;
     this.app.querySelector('[aria-expanded="true"]')?.setAttribute("aria-expanded", "false");
     this.popoverCleanup?.();
     this.popoverCleanup = null;
@@ -1733,6 +1738,7 @@ export class Workspace {
     };
     anchor.setAttribute("aria-expanded", "true");
     this.popover = pop;
+    this.popoverAnchor = anchor;
     const onDown = (ev: PointerEvent) => {
       const path = ev.composedPath();
       if (!path.includes(pop) && !path.includes(anchor) && !keepOpen?.()) this.closePopover();
@@ -2255,7 +2261,7 @@ export class Workspace {
     f.wi.addEventListener("input", syncPresets);
     f.hi.addEventListener("input", syncPresets);
     queueMicrotask(syncPresets);
-    const bgSel = h("select", { "aria-label": "Background" }, h("option", { value: "transparent" }, "Transparent"), h("option", { value: "white" }, "White"), h("option", { value: "secondary" }, "Secondary colour"));
+    const bgSel = h("select", { "aria-label": "Background" }, h("option", { value: "transparent" }, "Transparent"), h("option", { value: "white" }, "White"), h("option", { value: "secondary" }, "Second colour"));
     this.dialog(
       "New drawing",
       h("div", { style: "display:grid;gap:10px" },
@@ -2760,7 +2766,35 @@ export class Workspace {
   state() {
     const ed = this.editor;
     const s = ed.settings;
-    return { tool: ed.tool, shapeKind: s.shapeKind, selectMode: s.selectMode, primary: toHex(ed.primary), secondary: toHex(ed.secondary), brushSize: s.size, mirrorX: s.mirrorX, mirrorY: s.mirrorY };
+    return {
+      tool: ed.tool, shapeKind: s.shapeKind, selectMode: s.selectMode, primary: toHex(ed.primary), secondary: toHex(ed.secondary), brushSize: s.size,
+      mirrorX: s.mirrorX, mirrorY: s.mirrorY, pixelPerfect: s.pixelPerfect, fillMode: s.fillGlobal ? ("everywhere" as const) : ("area" as const), shapeFilled: s.shapeFilled, brushShape: s.shape,
+    };
+  }
+
+  /** Sets drawing-tool options from the embed API. Every key is checked before anything changes. */
+  setToolOptions(options: Partial<ToolOptions>): void {
+    if (!options || typeof options !== "object") throw new TypeError("Tool options must be an object.");
+    const patch: Parameters<Editor["updateSettings"]>[0] = {};
+    for (const [key, value] of Object.entries(options)) {
+      if (value === undefined) continue;
+      const flag = () => {
+        if (typeof value !== "boolean") throw new TypeError(`Tool option "${key}" must be true or false.`);
+        return value;
+      };
+      if (key === "mirrorX") patch.mirrorX = flag();
+      else if (key === "mirrorY") patch.mirrorY = flag();
+      else if (key === "pixelPerfect") patch.pixelPerfect = flag();
+      else if (key === "shapeFilled") patch.shapeFilled = flag();
+      else if (key === "fillMode") {
+        if (value !== "area" && value !== "everywhere") throw new RangeError('Tool option "fillMode" must be "area" or "everywhere".');
+        patch.fillGlobal = value === "everywhere";
+      } else if (key === "brushShape") {
+        if (value !== "square" && value !== "round") throw new RangeError('Tool option "brushShape" must be "square" or "round".');
+        patch.shape = value;
+      } else throw new RangeError(`Unknown tool option "${key}". Use mirrorX, mirrorY, pixelPerfect, fillMode, shapeFilled or brushShape.`);
+    }
+    this.editor.updateSettings(patch);
   }
 
   setTool(tool: string): void {

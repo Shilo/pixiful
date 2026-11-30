@@ -223,3 +223,30 @@ test.describe("iteration 6: standalone app", () => {
     await expect(page).toHaveTitle("• Heart · Pixel Editor");
   });
 });
+
+test.describe("iteration 6: embed API", () => {
+  test("setToolOptions sets what getState reports, and refuses bad input whole", async ({ page }) => {
+    await openApp(page);
+    const r = await page.evaluate(() => {
+      const el = document.querySelector("pixel-editor") as unknown as { getState(): Record<string, unknown>; setToolOptions(o: object): void };
+      el.setToolOptions({ mirrorX: true, pixelPerfect: false, fillMode: "everywhere", shapeFilled: true, brushShape: "round" });
+      const after = el.getState();
+      const errors: string[] = [];
+      for (const bad of [{ mirrorY: "yes" }, { fillMode: "all" }, { sparkle: true }, { mirrorY: true, brushShape: "star" }]) {
+        try {
+          el.setToolOptions(bad);
+          errors.push("no error");
+        } catch (e) {
+          errors.push((e as Error).name);
+        }
+      }
+      return { after, errors, mirrorYAfterBadCalls: el.getState().mirrorY };
+    });
+    expect(r.after).toMatchObject({ mirrorX: true, mirrorY: false, pixelPerfect: false, fillMode: "everywhere", shapeFilled: true, brushShape: "round" });
+    expect(r.errors).toEqual(["TypeError", "RangeError", "RangeError", "RangeError"]);
+    // The last bad call had a valid key first: nothing of it was applied.
+    expect(r.mirrorYAfterBadCalls).toBe(false);
+    // The interface follows: the mirror set from the API shows in the options bar.
+    await expect(shadow(page).getByRole("toolbar", { name: "Tool options" }).getByRole("button", { name: "Mirror left–right" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
