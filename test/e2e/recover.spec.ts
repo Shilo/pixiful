@@ -9,20 +9,22 @@ test("the previous drawing can be recovered from the Document menu, and swapped 
   // Drawing A: one pixel, then a new drawing B with a pixel elsewhere.
   await click(page, 3, 3);
   // Wait until drawing A's recovery record is stored (written 250 ms after an edit).
-  const stored = () => page.evaluate(() => new Promise<boolean>((resolve) => {
+  const stored = (key = "current") => page.evaluate((k) => new Promise<boolean>((resolve) => {
     const req = indexedDB.open("pixel-editor");
     req.onerror = () => resolve(false);
     req.onsuccess = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains("autosave")) return resolve(false);
-      const get = db.transaction("autosave").objectStore("autosave").get("current");
+      const get = db.transaction("autosave").objectStore("autosave").get(k);
       get.onsuccess = () => resolve(!!get.result);
       get.onerror = () => resolve(false);
     };
-  }));
+  }), key);
   await expect.poll(stored, { timeout: 10_000 }).toBe(true);
   await page.evaluate(() => (document.querySelector("pixel-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(32, 32));
   await click(page, 10, 10);
+  // Drawing B's first recovery write moves A into "previous" (IndexedDB can be slow under load).
+  await expect.poll(() => stored("previous"), { timeout: 15_000 }).toBe(true);
   await expect.poll(async () => {
     await menu();
     const n = await ed.getByRole("menuitem", { name: /Recover previous drawing/ }).count();
