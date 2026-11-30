@@ -128,23 +128,37 @@ export class Workspace {
     this.viewport.fit();
     // Any change in the host or in a floating group's size re-runs layout and,
     // while the view is still fitted, refits the artwork.
+    // Layout resizes the floating groups. Doing that inside a callback that a group's own resize
+    // triggered makes the browser report "ResizeObserver loop completed with undelivered
+    // notifications" (a Save label change, for example). So only a change of the host box lays
+    // out at once (before paint, so the host never sees a stale layout; the groups are deeper
+    // and are delivered next). A group-only change, and the settle pass some engines need (WebKit
+    // container queries on rotation), run in one coalesced frame.
     let lastSizes = "";
-    const ro = new ResizeObserver(() => {
+    let frame = 0;
+    const pass = () => {
       this.layoutChrome();
       const sizes = [...this.app.querySelectorAll<HTMLElement>(":scope > .float")].map((f) => `${f.offsetWidth}x${f.offsetHeight}`).join();
       if (sizes !== lastSizes) {
         lastSizes = sizes;
         this.viewport.refit();
       }
-      // Some engines settle container-query layout a frame later (WebKit on rotation).
-      requestAnimationFrame(() => {
-        this.layoutChrome();
+    };
+    const ro = new ResizeObserver((entries) => {
+      if (entries.some((e) => e.target === this.app)) pass();
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        pass();
         this.viewport.refit();
       });
     });
     ro.observe(this.app);
     for (const f of this.app.querySelectorAll(":scope > .float")) ro.observe(f);
-    this.disposers.push(() => ro.disconnect());
+    this.disposers.push(() => {
+      ro.disconnect();
+      cancelAnimationFrame(frame);
+    });
     this.bind();
     this.render();
   }

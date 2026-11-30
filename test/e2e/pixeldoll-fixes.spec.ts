@@ -32,6 +32,19 @@ async function client(page: Page, x: number, y: number) {
   return ctl<{ x: number; y: number }>(page, `return c.documentToClient({ x: ${x}, y: ${y} });`);
 }
 
+/**
+ * Chromium reports "ResizeObserver loop completed with undelivered notifications" only as a window
+ * "error" event: no console message and no Playwright page error. Collect it from the page itself.
+ */
+async function watchLoopErrors(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as { loopErrors: string[] };
+    w.loopErrors = [];
+    addEventListener("error", (e) => /ResizeObserver/.test(e.message) && w.loopErrors.push(e.message));
+  });
+}
+const loopErrors = (page: Page) => page.evaluate(() => (window as unknown as { loopErrors?: string[] }).loopErrors ?? ["(not watched)"]);
+
 test.describe("1. bounded transforms", () => {
   test("Rotate keeps an overhanging block floating, shows its overhang, refuses Enter, and Escape puts it back", async ({ page }) => {
     await openApp(page);
@@ -179,6 +192,7 @@ test.describe("2. compact embeds: fit and hit targets", () => {
     const roErrors: string[] = [];
     page.on("console", (m) => /ResizeObserver/.test(m.text()) && roErrors.push(m.text()));
     (page as unknown as { roErrors: string[] }).roErrors = roErrors;
+    await watchLoopErrors(page);
     const { readFileSync } = await import("node:fs");
     const { join, resolve } = await import("node:path");
     const repo = resolve(import.meta.dirname, "../..");
@@ -262,6 +276,7 @@ window.ready = true;
     await check(page, 425, 142, "shrink to 425×142");
     await check(page, 320, 240, "320×240");
     expect((page as unknown as { roErrors: string[] }).roErrors).toEqual([]);
+    expect(await loopErrors(page)).toEqual([]);
   });
 
   test("pressing Animate on a host too short for the timeline never brings back the overlap, and says why", async ({ page }) => {
@@ -430,6 +445,62 @@ window.ready = true;
     await page.locator("pixel-editor .stage canvas").focus();
     await page.keyboard.press("Escape");
     expect(await page.evaluate(() => (window as unknown as { cancels: number }).cancels)).toBe(1);
+    expect(errors).toEqual([]);
+  });
+});
+
+test.describe("PixelDoll recheck of 943de09: ResizeObserver loop", () => {
+  /**
+   * PixelDoll's Studio case: the editor in a modal <dialog> sheet sized from the window, full chrome,
+   * host Save, two frames. The window goes 1440×900 → 844×390 → 320×568 → 1440×900 → 844×390, and at
+   * each size Save is pressed twice: "Saving…", an aborted write, a retry, "Saved". The Save label's
+   * changes resize the trailing bar. On 943de09 this fired the loop error four times in Chromium.
+   */
+  test("host resizes and Save state changes never trigger a ResizeObserver loop error", async ({ page }) => {
+    await watchLoopErrors(page);
+    const { readFileSync } = await import("node:fs");
+    const { join, resolve } = await import("node:path");
+    const repo = resolve(import.meta.dirname, "../..");
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    await page.route("**/studio/lib/**", (route) => {
+      const rel = new URL(route.request().url()).pathname.split("/studio/lib/")[1]!;
+      route.fulfill({ body: readFileSync(join(repo, "dist", rel)), contentType: rel.endsWith(".js") ? "text/javascript" : "application/octet-stream" });
+    });
+    await page.route("**/studio/index.html", (r) => r.fulfill({ contentType: "text/html", body: `<!doctype html><meta charset=utf-8>
+<style>body{margin:0} dialog{width:min(900px,calc(100vw - 24px));height:calc(100vh - 24px);max-width:none;max-height:none;padding:0;border:0}
+@media (max-height:500px){dialog{width:calc(100vw - 420px);height:calc(100vh - 248px)}}
+@media (max-width:500px){dialog{width:calc(100vw - 47px);height:calc(100vh - 347px)}}</style>
+<dialog id=sheet><div id=box style="width:100%;height:100%"></div></dialog>
+<script type=module>
+import { createPixelEditor } from "./lib/index.js";
+document.querySelector("#sheet").showModal();
+const el = await createPixelEditor(document.querySelector("#box"), { width: 32, height: 32, onClose: () => {} });
+const c = await el.getController();
+const px = new Uint8ClampedArray(32 * 32 * 4); for (let i = 0; i < 1024; i++) px.set([200, 80, 40, 255], i * 4);
+c.load({ width: 32, height: 32, layers: [{ key: "a" }], frames: [{ key: "1" }, { key: "2" }], cels: [{ layer: "a", frame: "1", width: 32, height: 32, data: px }], policy: { preset: "fixed-structure" } });
+c.setSaveControl({ visible: true, label: "Save" });
+window.saves = 0;
+c.subscribe((e) => {
+  if (e.type !== "save-requested") return;
+  c.setSaveState({ status: "saving" });
+  setTimeout(() => c.setSaveState(window.saves++ % 2 === 0 ? { status: "error", message: "Write aborted" } : { status: "saved" }), 300);
+});
+window.ready = true;
+</script>` }));
+    await page.goto("studio/index.html");
+    await page.waitForFunction(() => (window as unknown as { ready: boolean }).ready);
+    const save = page.locator("pixel-editor").locator(".save-btn");
+    for (const [width, height] of [[1440, 900], [844, 390], [320, 568], [1440, 900], [844, 390]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(400);
+      for (let i = 0; i < 2; i++) {
+        await save.click();
+        await page.waitForTimeout(500);
+      }
+    }
+    expect(await page.evaluate(() => (window as unknown as { saves: number }).saves)).toBe(10);
+    expect(await loopErrors(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
 });
