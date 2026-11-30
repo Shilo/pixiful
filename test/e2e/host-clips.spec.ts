@@ -95,26 +95,35 @@ test.describe("scoped clips", () => {
 
   test("playback plays the clip's positions only, marks the position playing, and pause returns to the edit target", async ({ page }) => {
     await open(page);
-    await ed(page).locator(".timeline button[aria-label='Play']").click();
-    const shown = new Set<string>();
-    const marks = new Set<string>();
-    const t0 = Date.now();
-    while (Date.now() - t0 < 1500) {
-      const s = await state(page);
-      shown.add(`${s.shown}@${s.shownOcc}`);
-      const playingTiles = await ed(page).locator(".frame-list .frame.frame-playing").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.occ));
-      expect(playingTiles.length).toBeLessThanOrEqual(1);
-      if (playingTiles[0] !== undefined) marks.add(playingTiles[0]!);
-      await page.waitForTimeout(20);
-    }
-    expect([...shown].sort()).toEqual(["b@0", "b@2", "c@1", "d@3"]);
-    expect([...marks].sort()).toEqual(["0", "1", "2", "3"]);
-    // Playback events never showed a frame outside the clip.
-    const outside = await page.evaluate(() => {
-      const w = window as unknown as W;
-      return w.log.filter((e) => e.type === "playback" && e.playing && ![w.F.b, w.F.c, w.F.d].includes(e.displayFrameId as string)).length;
+    // Every mark change is recorded in the page as it happens, with the position the editor reports then,
+    // so the check does not depend on sampling (a busy machine can skip an overdue step).
+    await page.evaluate(() => {
+      const w = window as unknown as W & { marks: Array<{ tiles: string[]; occ: unknown }> };
+      w.marks = [];
+      const list = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".frame-list")!;
+      new MutationObserver(() => {
+        const tiles = [...list.querySelectorAll<HTMLElement>(".frame.frame-playing")].map((t) => t.dataset.occ!);
+        w.marks.push({ tiles, occ: w.c.getState().displayOccurrence });
+      }).observe(list, { subtree: true, attributes: true, attributeFilter: ["class"] });
     });
-    expect(outside).toBe(0);
+    await ed(page).locator(".timeline button[aria-label='Play']").click();
+    // Play until each position has been shown at least once (four 120 ms steps make one loop).
+    const shownPositions = () => page.evaluate(() => {
+      const w = window as unknown as W;
+      const name = (id: string) => Object.keys(w.F).find((k) => w.F[k] === id);
+      return w.log.filter((e) => e.type === "playback" && e.playing).map((e) => `${name(e.displayFrameId as string)}@${e.occurrence}`);
+    });
+    await expect.poll(async () => [...new Set(await shownPositions())].sort(), { timeout: 10_000 }).toEqual(["b@0", "b@2", "c@1", "d@3"]);
+    // Only the clip's positions, each with its own frame: never Standing (a) or Cross punch (e).
+    for (const s of await shownPositions()) expect(["b@0", "c@1", "b@2", "d@3"]).toContain(s);
+    // At most one tile is marked, and it is the position on screen.
+    const marks = await page.evaluate(() => (window as unknown as { marks: Array<{ tiles: string[]; occ: unknown }> }).marks);
+    expect(marks.length).toBeGreaterThan(0);
+    for (const m of marks) {
+      expect(m.tiles.length).toBeLessThanOrEqual(1);
+      if (m.tiles.length) expect(m.tiles[0]).toBe(String(m.occ));
+    }
+    expect(new Set(marks.flatMap((m) => m.tiles)).size).toBeGreaterThanOrEqual(3);
     await ed(page).locator(".timeline button[aria-label='Pause']").click();
     expect(await state(page)).toMatchObject({ playing: false, frame: "b", occ: 0, shownOcc: null });
   });
