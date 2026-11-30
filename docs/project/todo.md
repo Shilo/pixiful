@@ -29,9 +29,10 @@ Changes a host or a dogfood script can notice:
 - **`--pe-mark` is gone.**
 - **Undo during a stroke** cancels only that stroke.
 - **Onion skin is off by default.** The new `onion-skin` controller event reports toggles.
+- **New option `documentMenuItems`** adds host rows to the Document menu (additive).
 - **Strict CSP:** without constructable stylesheets the editor needs `style-src 'unsafe-inline'`; the GIF worker needs `worker-src blob:`.
 
-Worth adding: a device-matrix profile with `closable` and a host Save button. That is likely PixelDoll's configuration, and no test uses `closable` today. The iteration 6 session checked Save + Close in a browser at 10 sizes (also with rulers, 256 colours and the timeline) and found no overlap or clipping.
+Worth adding: a device-matrix profile with `closable` and a host Save button. That is likely PixelDoll's configuration, and no test uses `closable` today. The iteration 6 session checked Save + Close on its branch tip (not on `main`), at 6 to 10 sizes per case: with and without rulers, a 256-colour palette and the timeline. It found no overlap or clipping. Two observations: a 256-colour palette makes the swatch strip a long scroll (7,680 px), and at 280×280 with the timeline open the artwork fits at 1×.
 
 ## 3. Real devices and assistive technology
 
@@ -60,6 +61,8 @@ Multi-touch is tested in Chromium only.
 **Unverified risks:**
 - A suspected race: a recovery record can survive a save that places a floating paste and takes longer than 250 ms. Not reproduced.
 - `describeTips()` runs on every render over all tooltips. Never measured.
+- Right-to-left pages were never tested with the measured layout (`layoutChrome`).
+- GIF colour reduction is slow above 255 colours at very large sizes.
 - The `ctx-icons` options-bar path is now rarely exercised.
 
 **Code housekeeping:**
@@ -79,7 +82,7 @@ Multi-touch is tested in Chromium only.
 
 ## 6. Housekeeping
 
-- **The iteration 6 worktree and branch** (`.claude/worktrees/fable-5-2-review-49d374`, `claude/fable-5-2-review-49d374`) are merged into `main` and can be removed when the owner wishes.
+- **Iteration 6 branch and worktree:** the branch `claude/fable-5-2-review-49d374` is deleted (fully merged). Its worktree (`.claude/worktrees/fable-5-2-review-49d374`) is removed when the iteration 6 session is archived.
 - **Screenshots are no longer kept in the repository.** Tests still write them locally; past ones remain in the git history. The design mockups under `mockups/` stay.
 
 ## Done (for reference)
