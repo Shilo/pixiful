@@ -16,23 +16,9 @@ When the name is chosen, change:
 
 Licence (MIT) and `private: true` stay as they are until the owner decides on publishing.
 
-## 2. Re-verify PixelDoll against current `main`
+## 2. PixelDoll re-verification: handed to the PixelDoll session
 
-The Studio dogfood and PixelDoll's stock build guard passed on the `847fe89` tarball. Since then `main` has gained iteration 6 and the follow-ups. Pack `main` and run the dogfood and the build guard again before PixelDoll builds on it.
-
-Changes a host or a dogfood script can notice:
-- **Labels:** "Export…" is "Export"; zoom reads "20×", not "2000%"; Pixel-perfect is "Clean lines"; Ellipse is "Oval"; dialogs are "New drawing" and "Shortcuts and gestures"; Primary and Secondary are "Main colour" and "Second colour".
-- **No native `title` attributes.** Read `aria-label` or `aria-description` instead.
-- **Undo and Redo appear only after the first edit.**
-- **`getState()` has more keys:** `pixelPerfect`, `fillMode`, `shapeFilled`, `brushShape`, and the controller's `onionSkin`.
-- **The palette bar shows in every chrome mode except `none`**, so the paper can fit one zoom step smaller.
-- **`--pe-mark` is gone.**
-- **Undo during a stroke** cancels only that stroke.
-- **Onion skin is off by default.** The new `onion-skin` controller event reports toggles.
-- **New option `documentMenuItems`** adds host rows to the Document menu (additive).
-- **Strict CSP:** without constructable stylesheets the editor needs `style-src 'unsafe-inline'`; the GIF worker needs `worker-src blob:`.
-
-Worth adding: a device-matrix profile with `closable` and a host Save button. That is likely PixelDoll's configuration, and no test uses `closable` today. The iteration 6 session checked Save + Close on its branch tip (not on `main`), at 6 to 10 sizes per case: with and without rulers, a 256-colour palette and the timeline. It found no overlap or clipping. Two observations: a 256-colour palette makes the swatch strip a long scroll (7,680 px), and at 280×280 with the timeline open the artwork fits at 1×.
+Not tracked here. The re-check of PixelDoll against current `main` (the Studio dogfood and PixelDoll's stock build guard) is with the PixelDoll session. Its brief is section 15 of `docs/handoffs/iteration-6-branch-handoff.md` (gitignored, in the main checkout). Its findings come back to this repository as new work.
 
 ## 3. Real devices and assistive technology
 
@@ -52,11 +38,16 @@ Multi-touch is tested in Chromium only.
 **Docs:**
 - Older design docs and `.impeccable/design.json` describe the iteration 2 layout.
 
+**Tests to add:**
+- A device-matrix profile with `closable` and a host Save button. That is likely PixelDoll's configuration, and no test uses `closable` today. The iteration 6 session checked Save + Close by hand on its branch tip (not on `main`), at 6 to 10 sizes per case: with and without rulers, a 256-colour palette and the timeline. It found no overlap or clipping.
+
 **Small behaviour:**
 - Copy on an empty layer says "Copied layer".
 - No notice tells the user when a drawing is restored from recovery at start-up.
 - Export stays filled blue after undoing back to an empty canvas (deliberate, R11).
 - A flip or rotate that overhangs the canvas edge stays floating until Done, Enter or a tool change. Check it inside a PixelDoll session.
+- A 256-colour palette makes the swatch strip a long scroll (7,680 px).
+- At 280×280 with the timeline open, the artwork fits at 1× (32 px wide).
 
 **Unverified risks:**
 - A suspected race: a recovery record can survive a save that places a floating paste and takes longer than 250 ms. Not reproduced.
@@ -73,14 +64,25 @@ Multi-touch is tested in Chromium only.
 - The performance suite was last re-run in Chromium only.
 - `npm run size` no longer fails the gate (soft targets). Record the three sizes at each release or pack so growth stays visible.
 
-## 5. Tooling
+## 5. Known design limits
+
+Unchanged by iteration 6. Reasons and details are in [known issues](known-issues.md). They matter for PixelDoll later.
+- **Dense cel storage.** Every layer of every frame is a full canvas buffer, within a 512 MiB budget. A host must bound its working set before `load` (for example the current clip or facing plus its context).
+- **No linked or mirrored cels.** One source shown in several frames is not modelled; a host writes each address, in one `transaction` if needed.
+- **The host display ("as worn") is read-only.** Painting happens in the source view.
+- **Undo history is session-only.** Reloading restores saved pixels and draft records, not the history.
+- **Playback can skip frames** on very large animations (1024² × 8 layers × 64 frames), worst in WebKit.
+- **Strict CSP:** without constructable stylesheets the editor needs `style-src 'unsafe-inline'`; the GIF worker needs `worker-src blob:` (otherwise it encodes on the main thread).
+- **A host tool's keys** work only while the canvas has focus.
+
+## 6. Tooling
 
 - Node 25 is outside Vitest's declared engine range (npm warns; tests pass).
 - Test servers no longer reuse a running server. Concurrent runs in two checkouts need `PE_TEST_PORT_BASE`.
 - The Firefox 512 MiB budget test in `iteration3.spec.ts` is sensitive to machine load.
 - `scripts/review-shots.mjs` needs the dev server on port 5173.
 
-## 6. Housekeeping
+## 7. Housekeeping
 
 - **Iteration 6 branch and worktree:** the branch `claude/fable-5-2-review-49d374` is deleted (fully merged). Its worktree (`.claude/worktrees/fable-5-2-review-49d374`) is removed when the iteration 6 session is archived.
 - **Screenshots are no longer kept in the repository.** Tests still write them locally; past ones remain in the git history. The design mockups under `mockups/` stay.
