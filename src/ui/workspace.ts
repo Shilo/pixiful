@@ -794,7 +794,12 @@ export class Workspace {
     this.lastPressed = null; // the keyboard is in use: a later dialog returns focus to the focused control
     const t = ev.composedPath()[0] as HTMLElement | undefined;
     if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable)) {
-      if (ev.key === "Escape") t.blur();
+      if (ev.key === "Escape") {
+        // Leaving a field is the editor's use of this Escape: it never also closes a host dialog.
+        ev.preventDefault();
+        ev.stopPropagation();
+        t.blur();
+      }
       return;
     }
     // Space and Enter belong to the focused control (buttons, menu items,
@@ -1565,7 +1570,10 @@ export class Workspace {
     input.addEventListener("keydown", (ev) => {
       ev.stopPropagation();
       if (ev.key === "Enter") finish(true);
-      if (ev.key === "Escape") finish(false);
+      if (ev.key === "Escape") {
+        ev.preventDefault(); // consumed: a host dialog stays open
+        finish(false);
+      }
     });
     input.addEventListener("blur", () => finish(true));
   }
@@ -1881,6 +1889,9 @@ export class Workspace {
     const focusables = () => [...pop.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex='-1'])")].filter((el) => el.offsetParent !== null);
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
+        // The editor consumes this Escape: no outer handler, and no host <dialog>, may also act on it
+        // (a native dialog's cancel is the key's default action, so stopping propagation is not enough).
+        ev.preventDefault();
         ev.stopPropagation();
         this.closePopover();
         anchor.focus();

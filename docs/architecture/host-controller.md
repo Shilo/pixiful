@@ -168,7 +168,8 @@ Refusals are typed `{ code, message, address? }`. The UI shows `message` as a no
 - **Floating pixels and transforms in a host session.** Floating pixels come from a selection being moved, a paste, or a flip or rotate. They are never placed with a visible pixel outside the cel's write boundary:
   - **A flip or rotate** whose result would spill over stays floating. The part outside the piece is drawn half transparent, so the user can drag or nudge it back inside, or cancel with Escape or Undo.
   - **Enter and Done** refuse to place an overhanging block, with `clipped`; it keeps floating.
-  - **An implicit settle** puts the block back where it came from, unchanged, with `clipped`, instead of clipping it. An implicit settle is a change of tool, target, frame or document, a host command, or a capture.
+  - **An implicit settle** puts the block back where it came from, unchanged, with `clipped`, instead of clipping it. An implicit settle is a change of tool, target, frame or document, or a host command (`execute`).
+  - **`capture()` and `readCel()` do not settle.** They read the last committed state and leave a floating block live, so a capture taken while a block floats is the revision before it. Save goes through the editor's Save request (the button, the Document menu, Ctrl/⌘+S), which refuses while a block overhangs; keep every host Save control on that path (`setSaveControl`), rather than calling `capture()` directly from a separate button.
 
   Standalone documents keep clipping at the canvas edge on Enter.
 

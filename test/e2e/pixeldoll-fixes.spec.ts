@@ -172,6 +172,13 @@ test.describe("4. host Save control and file actions", () => {
 test.describe("2. compact embeds: fit and hit targets", () => {
   /** A PixelDoll-like host: full chrome, host Save, Close, two frames, in a sized box. */
   async function openCompact(page: Page, docW = 32, docH = 32, frames = 2) {
+    // Any page error (including "ResizeObserver loop completed with undelivered notifications") fails the test.
+    page.on("pageerror", (e) => {
+      throw new Error(`page error: ${String(e)}`);
+    });
+    const roErrors: string[] = [];
+    page.on("console", (m) => /ResizeObserver/.test(m.text()) && roErrors.push(m.text()));
+    (page as unknown as { roErrors: string[] }).roErrors = roErrors;
     const { readFileSync } = await import("node:fs");
     const { join, resolve } = await import("node:path");
     const repo = resolve(import.meta.dirname, "../..");
@@ -254,6 +261,7 @@ window.ready = true;
     await check(page, 665, 420, "grow again");
     await check(page, 425, 142, "shrink to 425×142");
     await check(page, 320, 240, "320×240");
+    expect((page as unknown as { roErrors: string[] }).roErrors).toEqual([]);
   });
 
   test("pressing Animate on a host too short for the timeline never brings back the overlap, and says why", async ({ page }) => {
@@ -349,5 +357,79 @@ test.describe("review of 9da84d8", () => {
     await expect(page.locator("pixel-editor .save-btn")).toBeEnabled();
     await ctl(page, `c.setSaveState({ status: "saving" }); c.load({ width: 4, height: 4, layers: [{ key: "a" }], frames: [{ key: "1" }] }); return null;`);
     await expect(page.locator("pixel-editor .save-btn")).toBeEnabled(); // a new session starts idle
+  });
+});
+
+test.describe("PixelDoll recheck of 3539fb3: Escape inside a host dialog", () => {
+  /** The editor in a native modal <dialog>, as PixelDoll's Studio sheet hosts it. */
+  async function openInDialog(page: Page) {
+    const { readFileSync } = await import("node:fs");
+    const { join, resolve } = await import("node:path");
+    const repo = resolve(import.meta.dirname, "../..");
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+    await page.route("**/sheet/lib/**", (route) => {
+      const rel = new URL(route.request().url()).pathname.split("/sheet/lib/")[1]!;
+      route.fulfill({ body: readFileSync(join(repo, "dist", rel)), contentType: rel.endsWith(".js") ? "text/javascript" : "application/octet-stream" });
+    });
+    await page.route("**/sheet/index.html", (r) => r.fulfill({ contentType: "text/html", body: `<!doctype html><meta charset=utf-8>
+<style>body{margin:0} dialog{width:665px;height:420px;padding:0}</style>
+<dialog id=sheet><div id=box style="width:100%;height:100%"></div></dialog>
+<script type=module>
+import { createPixelEditor } from "./lib/index.js";
+const sheet = document.querySelector("#sheet");
+window.cancels = 0;
+sheet.addEventListener("cancel", () => window.cancels++);
+sheet.showModal();
+const el = await createPixelEditor(document.querySelector("#box"), { width: 32, height: 32, onClose: () => {} });
+const c = await el.getController();
+c.load({ width: 32, height: 32, layers: [{ key: "a" }], frames: [{ key: "1" }, { key: "2" }], policy: { preset: "fixed-structure" } });
+c.setSaveControl({ visible: true });
+window.ready = true;
+</script>` }));
+    await page.goto("sheet/index.html");
+    await page.waitForFunction(() => (window as unknown as { ready: boolean }).ready);
+    return { errors };
+  }
+  const sheetOpen = (page: Page) => page.evaluate(() => (document.querySelector("#sheet") as HTMLDialogElement).open);
+
+  test("Escape closes the editor's Document menu and nothing else; focus returns to its button", async ({ page }) => {
+    const { errors } = await openInDialog(page);
+    const ed = page.locator("pixel-editor");
+    await ed.locator(".doc-btn").click();
+    await expect(ed.getByRole("menuitem", { name: /^Save/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(ed.getByRole("menu")).toHaveCount(0);
+    expect(await sheetOpen(page)).toBe(true);
+    expect(await page.evaluate(() => (window as unknown as { cancels: number }).cancels)).toBe(0);
+    expect(await ed.evaluate((el) => (el.shadowRoot!.activeElement as HTMLElement | null)?.classList.contains("doc-btn"))).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test("Escape in an editor popover or field is consumed; with nothing open in the editor, Escape reaches the host", async ({ page }) => {
+    const { errors } = await openInDialog(page);
+    const ed = page.locator("pixel-editor");
+    // A field inside the colour popover: one Escape closes the popover (focus returns to the well).
+    await ed.locator(".well").first().click();
+    await ed.locator(".pop input").first().focus();
+    await page.keyboard.press("Escape");
+    await expect(ed.locator(".pop")).toHaveCount(0);
+    expect(await sheetOpen(page)).toBe(true);
+    expect(await page.evaluate(() => (window as unknown as { cancels: number }).cancels)).toBe(0);
+    // A live stroke: Escape cancels it, and the sheet stays.
+    await ctl(page, `c.setTool("pencil"); return null;`);
+    const a = await client(page, 10, 10);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 30, a.y, { steps: 3 });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect(await sheetOpen(page)).toBe(true);
+    // Nothing open or live in the editor: Escape is the host's (its dialog may close).
+    await page.locator("pixel-editor .stage canvas").focus();
+    await page.keyboard.press("Escape");
+    expect(await page.evaluate(() => (window as unknown as { cancels: number }).cancels)).toBe(1);
+    expect(errors).toEqual([]);
   });
 });

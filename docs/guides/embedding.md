@@ -171,6 +171,14 @@ const ack = ctl.acknowledgeSaved(snap.token);       // "saved" | "superseded" | 
 - Removing the element disposes the controller, its overlays and its tool. The document, its Undo history and its drafts survive a re-insert; call `getController()` again.
 - Calling `load` again replaces the session. Old ids and tokens stop working.
 
+**Escape in a host dialog.** When the editor uses an Escape, it consumes it with `preventDefault()`, so a host `<dialog>` (or any outer handler) does not also close. That covers:
+- closing one of its menus, popovers or dialogs;
+- leaving a field;
+- cancelling a gesture, stroke, floating selection or selection;
+- leaving Hide controls.
+
+When nothing is open or live in the editor, Escape is left to the host, for example to close its sheet. Focus returns to the control that opened the closed menu.
+
 **Ownership.**
 - The editor owns the working draft and its Undo history for the session.
 - Your app owns keys, storage, the meaning of draft records, any preview compositor, and every button and inspector around the canvas.
