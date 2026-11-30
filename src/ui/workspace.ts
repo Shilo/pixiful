@@ -232,10 +232,12 @@ export class Workspace {
     // Stage
     e.canvas = h("canvas", { tabindex: 0, "aria-label": canvasLabel(32, 32), role: "application", "aria-roledescription": "drawing canvas" });
     e.notice = h("div", { class: "notice", role: "status", hidden: true });
+    // The first-run cue: a full line under the paper, or two words on it when there is no room below.
     e.startHint = h("div", { class: "start-hint", "aria-hidden": "true" },
-      (this.opts.chrome ?? "full") !== "full" ? "Draw anywhere"
+      h("span", { class: "long" }, (this.opts.chrome ?? "full") !== "full" ? "Draw anywhere"
         : matchMedia("(pointer: coarse)").matches ? "Draw with one finger · pinch to zoom · two-finger tap undoes"
-        : "Click or drag to draw · drop an image to open it");
+        : "Click or drag to draw · drop an image to open it"),
+      h("span", { class: "short" }, "Draw here"));
     e.stage = h("main", { class: "stage" }, e.canvas, e.startHint, h("div", { class: "drop" }, "Drop an image or project to open it"));
 
     // Zoom

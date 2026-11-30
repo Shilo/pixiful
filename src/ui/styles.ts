@@ -259,6 +259,8 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
   font-size: 12px; color: var(--pe-label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; z-index: 1; text-align: center;
 }
 .app.stroking .start-hint { display: none; }
+.start-hint .short, .stage[data-art-room="low"] .start-hint .long { display: none; }
+.stage[data-art-room="low"] .start-hint .short { display: inline; }
 /* Little room under the artboard: the cue sits on its lower edge on a plate (it goes at the first mark). */
 .stage[data-art-room="low"] .start-hint {
   top: calc(var(--pe-art-bottom, 50%) - 34px); padding: 3px 10px; border-radius: 999px;

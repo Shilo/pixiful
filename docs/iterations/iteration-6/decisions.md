@@ -62,6 +62,22 @@ Method note: the Impeccable critique flow asks for two isolated subagents and th
 | C8 | **Custom tooltips** on tools and bar buttons: name, shortcut and one plain line of what it does. Native `title` tooltips are removed from those controls. |
 | C9 | **First-run cue**: one line under the paper that breathes once; on tiny hosts it fades after a few seconds instead of sitting on the art. |
 | C10 | **The eyedropper ignores empty pixels.** Picking "nothing" used to make the pencil transparent, which looks like a broken pencil. |
+| C11 | **Controls arrive when they have something to do.** Undo and Redo join the top-left bar with the first edit and then stay. Fit joins the zoom control once the view has been zoomed or moved. |
+| C12 | **The colour popover steps aside when it is kept open.** Pinned, it moves into the matte beside the paper (when there is room), so the whole drawing stays in view. |
+| C13 | **"Save project"** names the standalone Save row, so it is clear that it saves a file to open again later and that Export makes the picture. |
+
+### Controls on screen before the first stroke (desktop, 1440 × 900)
+
+| | Before | After |
+|---|---|---|
+| Top-left | Document, Undo, Redo | Document |
+| Top-centre | size −, size +, mirror, mirror, Pixel-perfect | size −, size +, More options |
+| Top-right | Layers, Animate, Export (filled blue) | Layers, Animate, Export (plain) |
+| Left | 7 tools, colour chip | 7 tools |
+| Bottom | zoom −, zoom %, zoom +, fit (and a position readout) | colour well and 12 swatches; zoom −, zoom ×, zoom + |
+| **Buttons** | **23** | **18, plus one row of colours** |
+
+The number of buttons fell only a little. What changed more is what they are: nothing on the first screen is jargon, nothing is disabled, and the one new group is the colours a beginner looks for first.
 
 ## D. Words
 
@@ -76,6 +92,11 @@ Method note: the Impeccable critique flow asks for two isolated subagents and th
 | 2000% | 20× |
 | Draw anywhere · drop an image to open it | Click or drag to draw · drop an image to open it |
 | Draw anywhere · Open… adds an image | Draw with one finger · pinch to zoom · two-finger tap undoes |
+| (tiny hosts) the full line, on top of the art | Draw here (fades after 4 s) |
+| Rectangle / Ellipse (Shapes) | Rectangle / Oval |
+| Save (standalone menu) | Save project |
+| Merge down | Merge with layer below |
+| Primary / Secondary | Main colour / Second colour |
 | Copy current frame | Copy image |
 | Delete pixels | Erase selection |
 | Keyboard shortcuts / Gestures & shortcuts | Shortcuts and gestures (one name) |

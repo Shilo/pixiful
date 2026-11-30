@@ -26,4 +26,40 @@ What the maintainer pass found and changed in the engine, the input handling, th
 
 ## C. Independent bug hunt
 
-See the section below; it is filled in from the subagent's report and the maintainer's decision on each finding.
+A subagent (Claude Opus 5.5, read-only) hunted for defects in the engine. It had to reproduce every bug it reported. As a baseline it ran 3,000 random 40-action sessions (strokes, shapes, fill, selection, move, transforms, clipboard, layers, frames, resize, crop, undo and redo): undoing everything always returned to the start and redoing everything always came back. The history core holds. The defects were in sequences the random sessions did not reach.
+
+The maintainer reproduced each fix with a unit test that fails on the old code (13 of the new tests fail on the previous `editor.ts`, `document.ts` and `project.ts`).
+
+| # | Finding | Decision |
+|---|---|---|
+| C1 | **Redo during an open stroke corrupted pixels and history.** The redone step was written into the stroke in progress. | **Fixed.** Redo is ignored while a stroke is open. Undo during a stroke now takes back that stroke only (it used to cancel the stroke and also undo the step before it). Undo during a floating drag ends the drag. |
+| C2 | **Rotating near the canvas edge destroyed pixels.** Every transform placed the block at once, so a rotated block that hung over the edge was cut, and four rotations did not return the original. A floating paste was also placed by any transform. | **Fixed.** A transformed block that hangs over the edge stays floating until it is placed; a paste that is floating stays floating. A transform that stays inside the canvas is still placed at once, as before. |
+| C3 | **Saving during a stroke saved the unfinished stroke but marked the earlier revision as saved.** The file and the "unsaved" flag disagreed. | **Fixed.** The save reads committed pixels only. |
+| C4 | **Releasing Alt in the middle of a drag left the eyedropper stuck.** | **Fixed.** A release during a drag is applied when the drag ends (also on cancel). |
+| C5 | **Clicking with Move or the wand on an empty layer allocated memory outside the history**, and could throw a memory-budget error. | **Fixed.** Move, the wand and Copy read an empty layer without allocating. |
+| C6 | **Two input-validation gaps.** `setFrameDuration(NaN)` stored NaN; a project whose layer name was not text threw a raw `TypeError`. | **Fixed.** |
+| C7 | **A nudge made under a paint tool was lost when the tool changed** (reported as "fragile"; the maintainer found it also happens on a plain tool switch). | **Fixed.** While pixels are floating, the open edit belongs to them and is never cancelled as a stroke. |
+| C8 | Cut with nothing selected copied the whole layer and removed nothing, with no message. | **Changed.** It does nothing and says "Select an area first, then cut it." |
+| C9 | A shape previewed toward the previous shape's end point when Shift was pressed before the pointer moved. | **Fixed.** |
+| C10 | Suspected, not reproduced: a one-finger pan was not ended when a second finger began a pinch; a pen's temporary eraser was not released if a stroke failed to start; a contact whose pointer capture was lost could stay registered and block the next stroke. | **Hardened** (small, local changes in `viewport.ts`). Not covered by a test: they need real multi-pointer hardware sequences. |
+
+Found by the maintainer while writing a test for the new Undo button behaviour:
+
+| # | Finding | Decision |
+|---|---|---|
+| C11 | **Keyboard shortcuts died after Undo disabled itself.** In Chromium and Firefox, clicking Undo until it became disabled left keyboard focus on a disabled button, which the browser then moved to the page. Ctrl+Z, Ctrl+Shift+Z and every other shortcut stopped until the next click in the editor. | **Fixed.** When a focused history button is about to be disabled, focus moves to the other history button, or to the canvas. Tested in three engines. |
+| C12 | `fit()` reported the view change before it marked the view as fitted. | **Fixed** (found by the test for the Fit button). |
+
+### Left, with reasons
+
+| Finding | Why it was left |
+|---|---|
+| `removeLayer`, `duplicateLayer` and `addFrame(duplicate)` capture cel buffers before open edits are settled. | Correct today, because settling never changes pixels. It would matter only if a host's preflight refused the settled edit. Noted for whoever next touches the host policy path. |
+| The autosave store writes a "previous" record that nothing reads. | It is a safety copy from iteration 3. Removing it or surfacing it is a product decision ("recover the drawing before this one"), listed as a proposal in the report. |
+| A recovery record can survive a save when a floating paste is placed by that save and the save takes longer than 250 ms. | Suspected, not reproduced. The effect would be restoring the same drawing on next launch, not data loss. |
+| GIF export of more than 255 colours is slow at very large sizes (3.75 s for a 1024 × 1024 frame of noise). | Pixel art rarely has more than 255 colours; export is cancellable and runs in a worker. |
+| Nudging a full 2048 × 2048 selection costs about 40 ms a step; a mirrored shape preview costs about 6 ms a move at that size. | Typical documents are 16 to 512 px. |
+
+## D. Known issues
+
+`docs/project/known-issues.md` was re-judged item by item. It lists what this iteration closed and what remains.

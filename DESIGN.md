@@ -285,12 +285,12 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 Canvas first: the stage fills the host and the paper is fitted inside the insets left by the chrome. Floating groups sit 12px from the host edge.
 
 Wide hosts (more than 640px):
-- Top-left capsule: Document (title, unsaved dot, chevron), separator, Undo, Redo.
+- Top-left capsule: Document (title, unsaved dot, chevron). Undo and Redo join it with the first edit and then stay.
 - Top-centre capsule: the active tool's name, its main option, any option that is switched on, and More options.
 - Top-right capsule: Layers, Animate, separator, Export, Save (hosts only).
 - Left, vertically centred: the tool rail (seven circular tools, one rule between the drawing tools and the rest).
 - Bottom centre: the palette bar (colour well, up to twelve swatches, more by scrolling). It sits under the middle of the paper and keeps clear of the rail and the zoom capsule. With the timeline open it sits above the timeline.
-- Bottom-right: zoom capsule (minus, multiplier, plus, fit). The pointer position joins it while rulers are on.
+- Bottom-right: zoom capsule (minus, multiplier, plus). Fit joins it once the view has been zoomed or moved. The pointer position joins it while rulers are on.
 - Layers opens below the top-right capsule, 272px wide. The timeline is a 76px capsule at the bottom centre.
 - Hosts under 460px tall (560px with the timeline): the palette bar steps back and the colour well joins the rail.
 
@@ -409,6 +409,7 @@ Lucide (ISC), vendored: 24-unit grid, 1.75px stroke, round caps and joins. One i
 - **Do** show one main option per tool in the bar, and give every other option a label and one plain line in the popover.
 - **Do** surface an option in the bar while it is switched on.
 - **Do** show in menus only what is not already on screen.
+- **Do** let a control arrive when it has something to do (Undo after the first edit, Fit after a zoom), and keep it once it has arrived.
 - **Do** use `accent` for rings and indicators and `accent-fill` for filled states that carry text or an icon.
 - **Do** give every control a `data-tip` (name, shortcut, one plain line) and an accessible name.
 - **Do** adapt with container queries and measurement on the editor's box.
