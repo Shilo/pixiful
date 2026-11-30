@@ -160,6 +160,8 @@ export interface HostEditorState {
   readonly sequence: number;
   /** CSS pixels per document pixel. */
   readonly zoom: number;
+  /** Neighbouring frames shown faintly under the frame being edited. Off by default in host sessions. */
+  readonly onionSkin: boolean;
 }
 
 /** A synchronous, detached copy of a committed state, for saving. */
@@ -235,6 +237,8 @@ export type HostEditorEvent =
   | { readonly type: "playback"; readonly playing: boolean; readonly displayFrameId: string }
   | { readonly type: "view" }
   | { readonly type: "tool"; readonly tool: ToolId; readonly hostTool: string | null }
+  /** Onion skin was turned on or off (by the user or `setOnionSkin`). */
+  | { readonly type: "onion-skin"; readonly on: boolean }
   | { readonly type: "refused"; readonly reason: Refusal }
   /** A host gesture ended without committing. */
   | { readonly type: "cancelled"; readonly reason: GestureCancelReason }
@@ -384,6 +388,8 @@ export interface HostEditorController {
   invalidateDisplay(): void;
   play(): void;
   pause(): void;
+  /** Shows (or hides) neighbouring frames faintly under the frame being edited. Host sessions start with it off. */
+  setOnionSkin(on: boolean): void;
 
   // viewport
   documentToClient(p: DocumentPoint): ClientPoint;

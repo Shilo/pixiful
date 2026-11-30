@@ -102,10 +102,16 @@ export class HostController implements HostEditorController {
       this.emit({ type: "tool", tool: ed.tool, hostTool: ed.hostTool });
     }));
     let lastTool = ed.tool;
+    let lastOnion = ed.onionSkin;
     on(ed.events.on("state", () => {
       if (ed.tool !== lastTool) {
         lastTool = ed.tool;
         this.emit({ type: "tool", tool: ed.tool, hostTool: ed.hostTool });
+      }
+      // The user may toggle onion skin (O, the timeline button, the View menu): the host hears it.
+      if (ed.onionSkin !== lastOnion) {
+        lastOnion = ed.onionSkin;
+        this.emit({ type: "onion-skin", on: ed.onionSkin });
       }
     }));
     const prevView = host.viewport.onViewChange;
@@ -364,6 +370,7 @@ export class HostController implements HostEditorController {
       token: this.token(),
       sequence: h.sequence,
       zoom: this.host.viewport.cssZoom,
+      onionSkin: ed.onionSkin,
     } satisfies HostEditorState);
   }
 
@@ -653,6 +660,12 @@ export class HostController implements HostEditorController {
   pause(): void {
     this.live();
     this.host.stopPlay();
+  }
+
+  setOnionSkin(on: boolean): void {
+    this.live();
+    if (typeof on !== "boolean") throw new TypeError("setOnionSkin() takes true or false.");
+    this.host.editor.setOnionSkin(on);
   }
 
   // ================================================================ viewport

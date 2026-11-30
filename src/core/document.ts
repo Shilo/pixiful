@@ -400,22 +400,28 @@ export class PixelDocument {
     if (!src) return null;
     const idx = this.layerIndex(id);
     const copy: Layer = { ...src, id: nextId("l"), name: `${src.name} copy` };
-    this.assertBudget(this.frames.filter((f) => this.hasCel(id, f.id)).length * this.width * this.height * 4, "Duplicating this layer");
-    const bufs = this.frames
-      .filter((f) => this.hasCel(id, f.id))
-      .map((f) => [f.id, this.cel(id, f.id).clone()] as const);
-    const bytes = bufs.reduce((n, [, b]) => n + b.data.byteLength, 64);
+    const celBytes = this.width * this.height * 4;
+    const estimate = this.frames.filter((f) => this.hasCel(id, f.id)).length * celBytes;
+    this.assertBudget(estimate, "Duplicating this layer");
+    // Captured lazily on the first apply, i.e. after structural() has run the preflight and settled
+    // open edits: a pending paste that its settle refuses never reaches the copy, and a refused
+    // duplicate leaves a floating selection untouched.
+    let bufs: Array<readonly [string, PixelBuffer]> | null = null;
     this.structural(
       "Duplicate layer",
       () => {
+        if (!bufs) {
+          this.assertBudget(this.frames.filter((f) => this.hasCel(id, f.id)).length * celBytes, "Duplicating this layer");
+          bufs = this.frames.filter((f) => this.hasCel(id, f.id)).map((f) => [f.id, this.cel(id, f.id).clone()] as const);
+        }
         this.layers.splice(idx + 1, 0, copy);
         for (const [fid, b] of bufs) this.cels.set(PixelDocument.key(copy.id, fid), b);
       },
       () => {
         this.layers.splice(this.layerIndex(copy.id), 1);
-        for (const [fid] of bufs) this.cels.delete(PixelDocument.key(copy.id, fid));
+        for (const [fid] of bufs ?? []) this.cels.delete(PixelDocument.key(copy.id, fid));
       },
-      bytes,
+      estimate + 64,
     );
     return copy;
   }
@@ -424,20 +430,24 @@ export class PixelDocument {
     const idx = this.layerIndex(id);
     if (idx < 0 || this.layers.length <= 1) return false;
     const layer = this.layers[idx]!;
-    const removed = this.frames
+    const capture = () => this.frames
       .map((f) => [PixelDocument.key(id, f.id), this.cels.get(PixelDocument.key(id, f.id))] as const)
       .filter((e): e is readonly [string, PixelBuffer] => !!e[1]);
+    // What Undo restores is captured on the first apply, after the preflight and the settle of open
+    // edits (a refused edit may have created a cel that must not come back).
+    let removed: Array<readonly [string, PixelBuffer]> | null = null;
     this.structural(
       "Delete layer",
       () => {
+        removed ??= capture();
         this.layers.splice(idx, 1);
         for (const [k] of removed) this.cels.delete(k);
       },
       () => {
         this.layers.splice(idx, 0, layer);
-        for (const [k, b] of removed) this.cels.set(k, b);
+        for (const [k, b] of removed ?? []) this.cels.set(k, b);
       },
-      removed.reduce((n, [, b]) => n + b.data.byteLength, 64),
+      capture().reduce((n, [, b]) => n + b.data.byteLength, 64),
     );
     return true;
   }
@@ -521,21 +531,26 @@ export class PixelDocument {
     this.requireCapability("frames");
     const src = duplicateFrom ? this.frame(duplicateFrom) : undefined;
     const frame: Frame = { id: nextId("f"), duration: src?.duration ?? this.frames[afterIndex]?.duration ?? 100 };
-    if (src) this.assertBudget(this.layers.filter((l) => this.hasCel(l.id, src.id)).length * this.width * this.height * 4, "Duplicating this frame");
-    const copies = src
-      ? this.layers.filter((l) => this.hasCel(l.id, src.id)).map((l) => [l.id, this.cel(l.id, src.id).clone()] as const)
-      : [];
+    const celBytes = this.width * this.height * 4;
+    const estimate = src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).length * celBytes : 0;
+    if (src) this.assertBudget(estimate, "Duplicating this frame");
+    // A duplicate copies settled pixels only: captured on the first apply, after preflight and settle.
+    let copies: Array<readonly [string, PixelBuffer]> | null = null;
     this.structural(
       src ? "Duplicate frame" : "Add frame",
       () => {
+        if (!copies) {
+          if (src) this.assertBudget(this.layers.filter((l) => this.hasCel(l.id, src.id)).length * celBytes, "Duplicating this frame");
+          copies = src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).map((l) => [l.id, this.cel(l.id, src.id).clone()] as const) : [];
+        }
         this.frames.splice(afterIndex + 1, 0, frame);
         for (const [lid, b] of copies) this.cels.set(PixelDocument.key(lid, frame.id), b);
       },
       () => {
         this.frames.splice(this.frameIndex(frame.id), 1);
-        for (const [lid] of copies) this.cels.delete(PixelDocument.key(lid, frame.id));
+        for (const [lid] of copies ?? []) this.cels.delete(PixelDocument.key(lid, frame.id));
       },
-      copies.reduce((n, [, b]) => n + b.data.byteLength, 64),
+      estimate + 64,
       "frames",
     );
     return frame;
@@ -545,20 +560,23 @@ export class PixelDocument {
     const idx = this.frameIndex(id);
     if (idx < 0 || this.frames.length <= 1) return false;
     const frame = this.frames[idx]!;
-    const removed = this.layers
+    const capture = () => this.layers
       .map((l) => [PixelDocument.key(l.id, id), this.cels.get(PixelDocument.key(l.id, id))] as const)
       .filter((e): e is readonly [string, PixelBuffer] => !!e[1]);
+    // Captured on the first apply, after preflight and the settle of open edits.
+    let removed: Array<readonly [string, PixelBuffer]> | null = null;
     this.structural(
       "Delete frame",
       () => {
+        removed ??= capture();
         this.frames.splice(idx, 1);
         for (const [k] of removed) this.cels.delete(k);
       },
       () => {
         this.frames.splice(idx, 0, frame);
-        for (const [k, b] of removed) this.cels.set(k, b);
+        for (const [k, b] of removed ?? []) this.cels.set(k, b);
       },
-      removed.reduce((n, [, b]) => n + b.data.byteLength, 64),
+      capture().reduce((n, [, b]) => n + b.data.byteLength, 64),
       "frames",
     );
     return true;

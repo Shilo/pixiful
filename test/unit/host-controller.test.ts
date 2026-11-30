@@ -512,3 +512,76 @@ describe("review round 2", () => {
     expect(ctl.readCel(cel)!.status).toBe("unallocated");
   });
 });
+
+describe("iteration 6 merge", () => {
+  it("onion skin is off by default; a host session keeps its own choice across a re-insert", () => {
+    const { ctl, editor } = harness();
+    expect(editor.onionSkin).toBe(false); // off by default everywhere
+    editor.setOnionSkin(true); // a standalone user's choice does not leak into a host session
+    ctl.load(sessionInput());
+    expect(ctl.getState().onionSkin).toBe(false);
+    ctl.setOnionSkin(true);
+    expect(ctl.getState().onionSkin).toBe(true);
+    // Re-insert: a new editor adopts the same document and keeps the session's choice.
+    const fresh = harness();
+    fresh.editor.setDocument(editor.doc);
+    expect(fresh.editor.onionSkin).toBe(true);
+    expect(() => ctl.setOnionSkin("yes" as never)).toThrow(TypeError);
+  });
+});
+
+describe("peer review of the iteration 6 merge", () => {
+  const refusePaste = { preflight: (p: { label: string }) => (p.label === "Paste" ? "No pasting here." : true) };
+
+  it("duplicateLayer never copies a pending paste that its settle refuses", () => {
+    const { ctl, editor, A, ids } = setup(false);
+    ctl.setPolicy(refusePaste);
+    editor.setTool("move");
+    editor.paste(editor.doc.cel(A("front", "walk-1").layerId, A("front", "walk-1").frameId).clone(), { x: 0, y: 1 });
+    const copy = editor.doc.duplicateLayer(ids.layers.front!)!;
+    const orig = editor.doc.peekCel(ids.layers.front!, ids.frames["walk-1"]!)!.data;
+    const dup = editor.doc.peekCel(copy.id, ids.frames["walk-1"]!)!.data;
+    expect([...dup]).toEqual([...orig]);
+    expect(editor.doc.history.undoLabel).toBe("Duplicate layer");
+  });
+
+  it("removeLayer then Undo leaves a cel a refused paste had created unallocated", () => {
+    const { ctl, editor, A, ids } = setup(false);
+    ctl.setPolicy(refusePaste);
+    ctl.setTarget(A("front", "standing"));
+    editor.setTool("move");
+    editor.paste(editor.doc.cel(A("front", "walk-1").layerId, A("front", "walk-1").frameId).clone(), { x: 0, y: 1 });
+    expect(editor.doc.removeLayer(ids.layers.front!)).toBe(true);
+    ctl.undo();
+    expect(editor.doc.hasCel(ids.layers.front!, ids.frames.standing!)).toBe(false);
+    expect(ctl.readCel(A("front", "standing"))!.status).toBe("unallocated");
+  });
+
+  it("a user's onion-skin toggle reaches the host as an event", async () => {
+    const { ctl, editor, events, flush } = setup();
+    editor.setOnionSkin(true); // the O key, the timeline button or the View menu
+    await flush();
+    expect(events.filter((e) => e.type === "onion-skin")).toEqual([{ type: "onion-skin", on: true }]);
+    expect(ctl.getState().onionSkin).toBe(true);
+  });
+});
+
+describe("peer review, last call", () => {
+  it("a refused duplicate leaves the floating selection untouched", () => {
+    const { ctl, editor, A, ids } = setup(false);
+    ctl.setPolicy({ preflight: (p) => (p.label === "Duplicate layer" ? "Not now." : true) });
+    editor.setTool("move");
+    editor.paste(editor.doc.cel(A("front", "walk-1").layerId, A("front", "walk-1").frameId).clone(), { x: 0, y: 1 });
+    expect(() => editor.doc.duplicateLayer(ids.layers.front!)).toThrow(EditRefusedError);
+    expect(editor.floating).not.toBeNull();
+    expect(editor.doc.history.size).toBe(0);
+    expect(editor.doc.layers.length).toBe(3);
+  });
+
+  it("a new ordinary document keeps the user's onion-skin toggle", () => {
+    const { editor } = harness();
+    editor.setOnionSkin(true);
+    editor.setDocument(new PixelDocument({ width: 8, height: 8 }));
+    expect(editor.onionSkin).toBe(true);
+  });
+});

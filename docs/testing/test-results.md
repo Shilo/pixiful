@@ -1,14 +1,14 @@
 # Test results
 
-Latest full run: 2026-11-30, after merging iteration 6 into `main` (which also carries host-controller review rounds 1 and 2 and the hidden source maps; see [host-controller.md](../architecture/host-controller.md)). Iteration 6 records: ([decisions](../iterations/iteration-6/decisions.md), [engineering](../iterations/iteration-6/engineering.md), [review](../iterations/iteration-6/review.md)). Environment: Windows 11, Node 25, and Playwright with Chromium, Firefox and WebKit. One command ran everything in the table: `npm run test:all` (with `PE_TEST_PORT_BASE=4417`, so the run could not meet another checkout's test server).
+Latest full run: 2026-11-30, after merging iteration 6 into `main` and the follow-up fixes (onion skin off by default, palette policy, settle order, collapsed dock) (which also carries host-controller review rounds 1 and 2 and the hidden source maps; see [host-controller.md](../architecture/host-controller.md)). Iteration 6 records: ([decisions](../iterations/iteration-6/decisions.md), [engineering](../iterations/iteration-6/engineering.md), [review](../iterations/iteration-6/review.md)). Environment: Windows 11, Node 25, and Playwright with Chromium, Firefox and WebKit. One command ran everything in the table: `npm run test:all` (with `PE_TEST_PORT_BASE=4417`, so the run could not meet another checkout's test server).
 
 | Layer | Command | Result |
 |---|---|---|
 | Typecheck (strict) | `npm run typecheck` | clean |
-| Unit (Vitest) | `npm test` | 133 passed (9 files) |
+| Unit (Vitest) | `npm test` | 139 passed (9 files) |
 | Build (library and app) | `npm run build` | ok |
-| Size budget | `npm run size` | Loader 2.91 KiB of 3 KiB. Editor chunk 57.63 KiB of 60 KiB. First interaction 77.45 KiB of 80 KiB. GIF encoder not in the initial graph. |
-| End-to-end, 3 engines, including axe | `npm run test:e2e` | 246 passed, 24 skipped |
+| Size budget | `npm run size` | Loader 2.91 KiB of 3 KiB. Editor chunk 57.71 KiB of 60 KiB. First interaction 77.58 KiB of 80 KiB. GIF encoder not in the initial graph. |
+| End-to-end, 3 engines, including axe | `npm run test:e2e` | 258 passed, 24 skipped |
 | Device matrix (profiles × base, panels and rotation × 3 engines) | `npm run test:devices` | 261 passed, 36 skipped, **retries: 0** |
 | Clean-install integration | `npm run test:integration` | 21 passed, plus the Node import check of the root and `/core` entries and a check that no packaged file carries a `sourceMappingURL` comment. |
 

@@ -162,7 +162,7 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 | `mapping()` | The key → id mapping of the current session. |
 | `setPolicy(policy or null)` | Replaces the edit policy: `preset`, `capabilities`, `tools`, `writable(address)`, `preflight(proposal)`, `moveGroup(target)`. |
 | `getState()` | Frozen snapshot: `target`, `displayFrameId`, `playing`, `tool`, `hostTool`, `presentation`, `layers`, `frames`, `capabilities`, `dirty`, `canUndo`/`canRedo` with labels, `token`, `sequence`, `zoom`. |
-| `subscribe(fn)` | Ordered events, delivered in a microtask after each operation: `commit` (one per edit, Undo or Redo; with `origin`, `label`, `changes`, `token`), `preview`, `refused`, `cancelled`, `target`, `playback`, `view`, `tool`, `dirty`, `saved`, `save-requested` (the user pressed Save; the host saves), `document`, `disposed`. Returns an idempotent disposer. |
+| `subscribe(fn)` | Ordered events, delivered in a microtask after each operation: `commit` (one per edit, Undo or Redo; with `origin`, `label`, `changes`, `token`), `preview`, `refused`, `cancelled`, `target`, `playback`, `view`, `tool`, `dirty`, `saved`, `save-requested` (the user pressed Save; the host saves), `onion-skin` (the user or `setOnionSkin` turned it on or off), `document`, `disposed`. New event types can be added before 1.0, so give an exhaustive `switch` a default branch. Returns an idempotent disposer. |
 | `setTarget(address)`, `setTool(tool)` | Edit cursor and built-in tool. Both throw `EditRefusedError` for unknown addresses or disallowed tools. |
 | `active` | `false` once the element was removed. Every method then throws `InvalidStateError`. |
 
@@ -190,6 +190,7 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 | `documentToClient(p)`, `clientToDocument(p)` | Exact transform between document pixel edges and CSS client pixels. |
 | `fit()`, `saveView()`, `restoreView(view)` | Fit, then park and restore target, zoom and pan. |
 | `play()`, `pause()` | Playback moves the display cursor only. Pausing returns to the edit target. |
+| `setOnionSkin(on)` | Shows neighbouring frames faintly under the frame being edited. Off by default; the session keeps the choice across a re-insert. `getState().onionSkin` reports it. |
 | `setDisplay(source or null)`, `invalidateDisplay()` | Show a host picture (`render(frameId)` returning `{ width, height, data }`) instead of the source. It is read-only, and the Eyedropper samples source pixels. |
 | `addOverlay({ render }, { order })`, `invalidateOverlays()` | Passive drawing on the canvas in a saved context, using `documentToCanvas`. Returns a disposer. |
 | `setInteraction(tool or null)` | One active host tool: `{ label, cursor?, begin(sample, ctx), hover?, keydown? }`. `begin` returns a gesture or nothing. A gesture gets `update(samples)` and exactly one `commit` or `cancel(reason)`. |

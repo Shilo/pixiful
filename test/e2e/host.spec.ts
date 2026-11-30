@@ -463,3 +463,57 @@ test("the packaged library exports a GIF through its inlined worker (no sourceMa
   expect(out.workers).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });
+
+test("with a fixed palette, Alt-clicking a swatch shows a notice and throws nothing", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto("pixel-editor/");
+  await page.waitForFunction(() => document.body.classList.contains("ready"));
+  await page.evaluate(async () => {
+    const el = document.querySelector("pixel-editor") as unknown as { getController(): Promise<{ setPolicy(p: unknown): void }> };
+    (await el.getController()).setPolicy({ capabilities: { palette: false } });
+  });
+  const ed = page.locator("pixel-editor");
+  await ed.locator(".well").first().click();
+  const swatch = ed.locator(".swatches .swatch[data-hex]").first();
+  await swatch.click({ modifiers: ["Alt"] });
+  await expect(ed.locator(".notice")).toContainText("palette is fixed");
+  expect(errors).toEqual([]);
+});
+
+test.describe("iteration 6 merge, peer review", () => {
+  test("a collapsed dock still shows the editor's tool while a host tool is active, and it opens the tool list", async ({ page }) => {
+    await page.setViewportSize({ width: 280, height: 280 });
+    await page.goto("pixel-editor/");
+    await page.waitForFunction(() => document.body.classList.contains("ready"));
+    const ed = page.locator("pixel-editor");
+    await expect(ed.locator(".app")).toHaveClass(/tools-collapsed/);
+    await page.evaluate(async () => {
+      const el = document.querySelector("pixel-editor") as unknown as { getController(): Promise<{ setInteraction(i: unknown): void }> };
+      (await el.getController()).setInteraction({ label: "Guides", begin: () => undefined });
+    });
+    const visible = ed.locator(".rail > button[data-tool]:visible");
+    await expect(visible).toHaveCount(1);
+    await visible.click();
+    await expect(ed.locator(".tools-pop button")).not.toHaveCount(0);
+  });
+
+  test("a fixed palette hides the actions it would refuse", async ({ page }) => {
+    await page.goto("pixel-editor/");
+    await page.waitForFunction(() => document.body.classList.contains("ready"));
+    await page.evaluate(async () => {
+      const el = document.querySelector("pixel-editor") as unknown as { getController(): Promise<{ setPolicy(p: unknown): void }> };
+      (await el.getController()).setPolicy({ capabilities: { palette: false } });
+    });
+    const ed = page.locator("pixel-editor");
+    await ed.locator(".well").first().click();
+    await expect(ed.locator(".swatch.add")).toBeHidden();
+    await expect(ed.locator(".swatches .swatch[data-hex]").first()).not.toHaveAttribute("data-tip", /removes it/);
+  });
+
+  test("the editor's first-run cue never shows in a host session", async ({ page }) => {
+    await openHost(page);
+    await withCtl(page, `c.load({ width: 8, height: 8, layers: [{ key: "a" }], frames: [{ key: "1" }] }); return null;`);
+    await expect(page.locator("pixel-editor").locator(".start-hint")).toBeHidden();
+  });
+});

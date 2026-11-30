@@ -658,7 +658,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 /* A compact Layers sheet with no room above the colours covers them while it is open. */
 .app.sheet-covers .bar.ctx, .app.sheet-covers .palette { display: none !important; }
 /* Tight compact hosts: the dock shows the current tool (pressing it opens all tools) and shares its row with the colours. */
-.app.tools-collapsed .rail > button[data-tool]:not([aria-pressed="true"]), .app.tools-collapsed .rail .rule { display: none; }
+.app.tools-collapsed .rail > button[data-tool]:not([data-current]), .app.tools-collapsed .rail .rule { display: none; }
 .app.tools-collapsed .rail { left: var(--pe-edge-l) !important; right: auto !important; margin: 0 !important; transform: none !important; flex-wrap: nowrap !important; width: auto !important; }
 .tools-pop { display: grid; grid-template-columns: repeat(4, var(--pe-tool)); gap: 4px; padding: 6px; }
 .tools-pop button { width: var(--pe-tool); height: var(--pe-tool); border-radius: 50%; }

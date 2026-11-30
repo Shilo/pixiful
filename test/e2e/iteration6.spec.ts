@@ -197,13 +197,16 @@ test.describe("iteration 6: export", () => {
 });
 
 test.describe("iteration 6: animation", () => {
-  test("onion skin is on for a new frame and never tints the frame being drawn", async ({ page }) => {
+  test("onion skin starts off; turned on, it shows the previous frame and never tints the frame being drawn", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);
     await ed.getByRole("option", { name: "#c24a3f" }).click();
     await drawLine(page, [4, 4], [8, 4]);
     await page.keyboard.press("Alt+n"); // new blank frame
-    await expect(ed.getByRole("button", { name: "Onion skin" })).toHaveAttribute("aria-pressed", "true");
+    const onion = ed.getByRole("button", { name: "Onion skin" });
+    await expect(onion).toHaveAttribute("aria-pressed", "false"); // off by default
+    await onion.click();
+    await expect(onion).toHaveAttribute("aria-pressed", "true");
     const screen = async (x: number, y: number) => {
       const p = await docToClient(page, x, y);
       return page.evaluate(([cx, cy]) => {

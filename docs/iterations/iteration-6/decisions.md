@@ -58,7 +58,7 @@ Method note: the Impeccable critique flow asks for two isolated subagents and th
 | C4 | **Document menu** shows only what is not already on screen: Undo, Redo, Fit, Show layers and Show timeline appear only when their buttons are hidden. Undo and Redo rows name the action. |
 | C5 | **Export dialog**: a live preview, a default scale that gives roughly 256 to 512 px, plain labels, "Copy image". |
 | C6 | **Touch**: two-finger tap is Undo, three-finger tap is Redo. The first-run cue on touch says so. |
-| C7 | **Onion skin is on by default**, so a new frame shows the previous one faintly. It only draws when there are two or more frames. |
+| C7 | **Onion skin is on by default**, so a new frame shows the previous one faintly. It only draws when there are two or more frames. **Amended after the merge (owner decision): off by default everywhere**, as in other pixel editors, so no ghost appears that the user did not ask for. O, the timeline's onion button and the View menu turn it on. Host sessions keep their own choice (`controller.setOnionSkin`), off by default. The rendering decisions (drawn under the frame, 24% and 12% ghosts) stand. |
 | C8 | **Custom tooltips** on tools and bar buttons: name, shortcut and one plain line of what it does. Native `title` tooltips are removed from those controls. |
 | C9 | **First-run cue**: one line under the paper that breathes once; on tiny hosts it fades after a few seconds instead of sitting on the art. |
 | C10 | **The eyedropper ignores empty pixels.** Picking "nothing" used to make the pencil transparent, which looks like a broken pencil. |

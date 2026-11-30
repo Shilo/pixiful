@@ -44,7 +44,7 @@ The editor now opens on a bright sheet of pixel paper with a row of colours unde
 
 ### Other changes you will notice
 
-- A new frame shows the previous frame faintly (onion skin is on by default, and now sits under the current frame so it never tints what you draw).
+- Onion skin now sits under the current frame, so it never tints what you draw. (This iteration turned it on by default; after the merge the owner chose **off by default**. Press O or the timeline's onion button to see the previous frame faintly. The "after" screenshots with two or more frames predate that change and show the ghost.)
 - The browser tab shows the drawing's name, with a dot when there is unsaved work.
 - The standalone menu says "Save project" (a file to open again) next to "Export" (the picture).
 - Hosts can set mirror, clean lines, fill mode and filled shapes with `setToolOptions()`.

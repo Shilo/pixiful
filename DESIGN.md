@@ -387,7 +387,7 @@ A solid plate (`tip`), 10px radius, 12px text: name in 600, the shortcut dimmed,
 `surface-solid`, 14px radius, float shadow. Rows are 52px with a 38px thumbnail on paper, a name and a caption. The selected row takes the blue tint.
 
 ### Timeline
-A floating 76px capsule with transport icons, 50x60 frame tiles and a frame-time field. The current frame gets the blue tint and ring. Onion skin is on by default and is drawn under the current frame, so the frame being drawn keeps its true colours.
+A floating 76px capsule with transport icons, 50x60 frame tiles and a frame-time field. The current frame gets the blue tint and ring. Onion skin is off by default; when the user turns it on (O, the timeline button or the View menu) it is drawn under the current frame, so the frame being drawn keeps its true colours.
 
 ### Menus and popovers
 - **Popover:** `surface-solid`, 14px radius, pop shadow, anchored to its control. The colour popover opens above the well; kept open (pinned), it steps aside into the matte beside the paper when there is room.

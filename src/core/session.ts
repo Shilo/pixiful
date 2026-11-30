@@ -111,6 +111,12 @@ export interface HostSessionState {
   policy: EditPolicy;
   /** Highest capture sequence acknowledged as saved. */
   ackSequence: number;
+  /**
+   * Onion skin for this session (off unless the host or the user turns it on): a host's
+   * frames may include references the user should not see ghosted under the frame being edited.
+   * Kept with the session so re-inserting the element keeps the choice.
+   */
+  onionSkin?: boolean;
 }
 
 export const CAPABILITY_LABEL: Record<keyof Capabilities, string> = {

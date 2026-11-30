@@ -108,8 +108,11 @@ export class Editor {
   floating: Floating | null = null;
   /** Pixel under the pointer, or null when outside the canvas. */
   hover: { x: number; y: number } | null = null;
-  /** On by default: it only draws once there are two frames, so a new frame keeps the last one in view. */
-  onionSkin = true;
+  /**
+   * Off by default (as in other pixel editors): a ghost the user did not ask for can be taken for
+   * real pixels. O, the timeline button and the View menu turn it on; host sessions keep their own choice.
+   */
+  onionSkin = false;
   /** Drawing in progress (UI recedes). */
   stroking = false;
 
@@ -169,6 +172,8 @@ export class Editor {
     };
     this.activeLayerId = doc.layers.at(-1)!.id;
     this.enforceToolPolicy();
+    // Host sessions keep their own onion-skin choice (default off); ordinary documents keep the editor's.
+    if (doc.host) this.onionSkin = doc.host.onionSkin ?? false;
     this.activeFrameId = doc.frames[0]!.id;
     this.selection = null;
     this.floating = null;
@@ -363,6 +368,7 @@ export class Editor {
 
   setOnionSkin(on: boolean): void {
     this.onionSkin = on;
+    if (this.doc.host) this.doc.host.onionSkin = on;
     this.events.emit("pixels", { frameId: this.activeFrameId, rect: null });
     this.events.emit("state", undefined);
   }

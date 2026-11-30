@@ -28,8 +28,8 @@ describe("eyedropper", () => {
 });
 
 describe("defaults", () => {
-  it("onion skin starts on, so a new frame keeps the last one in view", () => {
-    expect(new Editor(new PixelDocument({ width: 4, height: 4 })).onionSkin).toBe(true);
+  it("onion skin starts off (owner decision after iteration 6); the user turns it on", () => {
+    expect(new Editor(new PixelDocument({ width: 4, height: 4 })).onionSkin).toBe(false);
   });
 
   it("the default palette leads with twelve distinct basics, starting with the ink and the paper colour", () => {

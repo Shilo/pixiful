@@ -384,7 +384,7 @@ export class Workspace {
         rail.append(e.well);
       }
       // A vertical rail that would scroll gets as many columns as it needs.
-      const items = rail.querySelectorAll(":scope > button").length;
+      const items = rail.querySelectorAll(":scope > button:not([hidden])").length;
       const tool = (rail.querySelector("button") as HTMLElement | null)?.offsetHeight || 40;
       const room = ar.height - 2 * ((e.undo.offsetHeight || 32) + 12) - 48 - 12;
       const rows = Math.max(1, Math.floor(room / (tool + 4)));
@@ -553,7 +553,8 @@ export class Workspace {
     sub(ed.events.on("document", (doc) => {
       this.hasArt = !doc.layers.every((l) => doc.frames.every((f) => !doc.peekCel(l.id, f.id) || doc.peekCel(l.id, f.id)!.isEmpty()));
       this.hasHistory = false;
-      if (this.hasArt) this.els.startHint.hidden = true;
+      // A host session owns its own guidance: the editor's first-run cue never shows there.
+      if (this.hasArt || doc.host) this.els.startHint.hidden = true;
       this.staleLayerThumbs.all = true;
       this.staleFrameThumbs.all = true;
       this.callHost(() => this.opts.onDocumentChange?.());
@@ -957,6 +958,9 @@ export class Workspace {
     if (e.exportBtn.classList.contains("export-btn")) e.exportBtn.classList.toggle("primary", this.hasArt);
     for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
       b.setAttribute("aria-pressed", String(ed.hostTool === null && b.dataset.tool === ed.tool));
+      // The editor's own tool, pressed or not: a collapsed dock keeps showing it (and it opens the tool list),
+      // so the dock is never empty while a host tool is active.
+      b.toggleAttribute("data-current", b.dataset.tool === ed.tool);
       b.hidden = !ed.toolAllowed(b.dataset.tool as ToolId);
     }
     this.els.stage.dataset.tool = ed.hostTool !== null ? "host" : ed.tool;
@@ -1925,16 +1929,16 @@ export class Workspace {
     this.menu(
       anchor,
       [
-        { label: "Load palette…", icon: "folder", run: () => void this.loadPalette() },
+        { label: "Load palette…", icon: "folder", disabled: !ed.doc.can("palette"), run: () => void this.loadPalette() },
         { label: "Save palette (.hex)", icon: "download", run: () => downloadBlob(new Blob([paletteToHexText(ed.doc.palette)], { type: "text/plain" }), `${sanitizeFilename(this.title)}.hex`) },
-        { label: "Colours used in image", run: () => {
+        { label: "Colours used in image", disabled: !ed.doc.can("palette"), run: () => {
           const datas: Uint32Array[] = [];
           for (const l of ed.doc.layers) for (const f of ed.doc.frames) if (ed.doc.hasCel(l.id, f.id)) datas.push(ed.doc.cel(l.id, f.id).data);
           const colors = collectColors(datas, 256);
           if (colors.length) ed.doc.setPalette(colors, "Palette from image");
           else this.notify("The image has no colours yet.");
         } },
-        { label: "Default palette", run: () => ed.doc.setPalette(DEFAULT_PALETTE, "Reset palette") },
+        { label: "Default palette", disabled: !ed.doc.can("palette"), run: () => ed.doc.setPalette(DEFAULT_PALETTE, "Reset palette") },
       ],
       "above",
     );
@@ -2008,11 +2012,11 @@ export class Workspace {
           role: "option",
           "data-hex": toHex(c),
           "aria-label": toHex(c),
-          "data-tip": tip(toHex(c), undefined, `${alt.replace("+", "")}-click removes it from the palette`),
+          "data-tip": tip(toHex(c), undefined, ed.doc.can("palette") ? `${alt.replace("+", "")}-click removes it from the palette` : undefined),
           style: `--c:${toHex(c)}`,
         });
         b.addEventListener("click", (ev) => {
-          if (ev.altKey) ed.doc.setPalette(ed.doc.palette.filter((_, j) => j !== i), "Remove colour");
+          if (ev.altKey) this.attempt(() => ed.doc.setPalette(ed.doc.palette.filter((_, j) => j !== i), "Remove colour"));
           else set(c);
         });
         b.addEventListener("contextmenu", (ev) => {
@@ -2025,6 +2029,7 @@ export class Workspace {
     };
     const add = h("button", {
       type: "button",
+      hidden: !ed.doc.can("palette"), // never offer an action the policy refuses
       class: "swatch add",
       "aria-label": "Add this colour to the palette",
       "data-tip": "Add this colour to the palette",
@@ -2646,6 +2651,7 @@ export class Workspace {
   }
 
   async loadPalette(): Promise<void> {
+    if (!this.allowed("palette")) return; // checked before the file chooser opens
     const file = await pickFile(".hex,.gpl,.txt,text/plain");
     if (!file) return;
     const colors = parsePaletteText(await file.text());

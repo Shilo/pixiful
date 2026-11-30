@@ -129,6 +129,7 @@ The committed-change feed records each transition before any observer runs. An `
 - **Re-entrancy.** A write while an Undo or Redo is still running is refused with `busy`. A gesture in progress is settled before a command runs, so history keeps the order things happened in.
 - **History budget.** A command or transaction too large for the history budget is refused with `budget`. It is never applied and then discarded, and the existing Undo history is kept.
 - **Allocation.** A refused or undone change that had created a cel leaves it `unallocated` again, not `transparent`.
+- **Structural changes and pending edits.** Duplicate layer or frame, and Delete layer or frame, run in this order: capability, preflight, settle open edits, then capture. A paste that its settle refuses never reaches a copy or an Undo set, and a refused structural change leaves a floating selection untouched.
 
 ### 4.4 Presentation and colour
 
@@ -170,6 +171,7 @@ Refusals are typed `{ code, message, address? }`. The UI shows `message` as a no
 - **Playback moves only the display cursor.** The edit target does not change.
 - **Pause.** In a host session, pausing returns to the edit target. In the standalone editor the timeline stays on the frame where playback stopped, as before.
 - **Tapping the canvas during playback** pauses and never paints or starts a gesture.
+- **Onion skin** is off by default everywhere. `setOnionSkin(on)` sets it for the session, which keeps the choice across a re-insert. A user toggle arrives as `{ type: "onion-skin", on }`, and `getState().onionSkin` reports it.
 - **`saveView()` and `restoreView()`** park and restore the target, zoom and pan, so a host can visit a protected reference frame and come back. Changing target, tool, document or playback cancels a host gesture in progress.
 
 ### 4.8 Viewport hooks

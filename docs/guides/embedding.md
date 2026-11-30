@@ -150,6 +150,7 @@ ctl.addOverlay({ render(o) { for (const g of guides()) drawMarker(o.ctx, o.docum
 
 // Save exactly what was captured; newer edits stay dirty. Ctrl/⌘+S arrives as "save-requested".
 ctl.subscribe((e) => { if (e.type === "save-requested") void save(); });
+// Onion skin is off by default; ctl.setOnionSkin(true) turns it on, and a user toggle arrives as { type: "onion-skin", on }.
 const snap = ctl.capture();
 await myStorage.put(snap.cels, snap.drafts);       // your storage: never let an older save overwrite a newer one
 const ack = ctl.acknowledgeSaved(snap.token);       // "saved" | "superseded" | "stale-session" | "invalid"
