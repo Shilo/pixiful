@@ -34,7 +34,7 @@ const TOOLS: ToolDef[] = [
   { id: "eraser", name: "Eraser", key: "E", icon: "eraser", about: "Rub pixels out" },
   { id: "fill", name: "Fill", key: "G", icon: "fill", about: "Fill an area with your colour" },
   { id: "picker", name: "Eyedropper", key: "I", icon: "picker", about: "Pick up a colour from your drawing" },
-  { id: "shape", name: "Shapes", key: "U", icon: "shape", about: "Lines, boxes and circles" },
+  { id: "shape", name: "Shapes", key: "U", icon: "shape", about: "Lines, rectangles and ovals" },
   { id: "select", name: "Select", key: "M", icon: "select", about: "Mark part of your drawing to move or change it" },
   { id: "move", name: "Move", key: "V", icon: "move", about: "Slide your drawing around" },
 ];
@@ -1111,8 +1111,8 @@ export class Workspace {
       case "shape":
         o.append(...row("Shape", this.seg("Shape", s.shapeKind, [
           { value: "line", icon: "line", title: "Line (L)" },
-          { value: "rect", icon: "rect", title: "Box (U)" },
-          { value: "ellipse", icon: "ellipse", title: `Circle (${shift}U)` },
+          { value: "rect", icon: "rect", title: "Rectangle (U)" },
+          { value: "ellipse", icon: "ellipse", title: `Oval (${shift}U)` },
         ], (v) => ed.updateSettings({ shapeKind: v }))));
         if (s.shapeKind !== "line") {
           if (full) o.append(this.switchRow("Filled", "Fills the shape with your colour", s.shapeFilled, (v) => ed.updateSettings({ shapeFilled: v })));
@@ -1155,7 +1155,7 @@ export class Workspace {
       if (ed.floating) o.append(...(full ? [] : [sep()]), h("button", { type: "button", class: "primary", onclick: () => ed.commitFloating() }, "Done"));
     }
     if (more && !full) {
-      const btn = h("button", { type: "button", class: "icon ctx-more", "aria-label": `More ${toolName.toLowerCase()} options`, "aria-haspopup": "dialog", "data-tip": "More options", html: icon("more") });
+      const btn = h("button", { type: "button", class: "icon ctx-more", "aria-label": "More options", "aria-haspopup": "dialog", "data-tip": "More options", html: icon("more") });
       btn.addEventListener("click", () => this.openOptionsPopover(btn));
       o.append(btn);
     }
@@ -2454,7 +2454,7 @@ export class Workspace {
   openShortcuts(): void {
     const rows: Array<[string, Array<[string, string]>]> = [
       ["Touch", [["Zoom", "Pinch"], ["Move the view", "Two-finger drag"], ["Undo", "Two-finger tap"], ["Redo", "Three-finger tap"], ["Cancel a stroke", "Add a second finger"], ["Pen", "Draws; your palm is ignored"]]],
-      ["Tools", [["Pencil", "B"], ["Eraser", "E"], ["Fill", "G"], ["Eyedropper", "I"], ["Box / circle", `U / ${shift}U`], ["Line", "L"], ["Select", "M"], ["Select by colour", "W"], ["Move", "V"], ["Move the view (hold)", "Space"], ["Pick a colour (hold)", alt.replace("+", "")]]],
+      ["Tools", [["Pencil", "B"], ["Eraser", "E"], ["Fill", "G"], ["Eyedropper", "I"], ["Rectangle / oval", `U / ${shift}U`], ["Line", "L"], ["Select", "M"], ["Select by colour", "W"], ["Move", "V"], ["Move the view (hold)", "Space"], ["Pick a colour (hold)", alt.replace("+", "")]]],
       ["Drawing", [["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`], ["Brush size", "[ ]"], ["Swap the two colours", "X"], ["Draw with the second colour", "Right-click"], ["Straight or square shape", `${shift.replace("+", "")} drag`], ["Mirror left–right", `${shift}S`], ["Draw with the keyboard", "Arrows, then Enter"]]],
       ["Selection", [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Select everything else", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Erase selection", "Delete"]]],
       ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit to window", "0"], ["Actual size", "1"], ["Pixel grid", `${mod}'`], ["Hide controls", "F"]]],

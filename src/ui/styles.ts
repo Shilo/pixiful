@@ -484,9 +484,9 @@ dialog .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 dialog .row > * { min-width: 0; }
 dialog .row input[type="range"] { flex: 1 1 120px; }
 dialog .row input[type="text"] { flex: 1 1 140px; }
-dialog .row > span:first-child { min-width: 80px; color: var(--pe-label-2); }
-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 20px; position: sticky; bottom: 0; background: var(--pe-surface-solid); }
-dialog .actions button { border-radius: 999px; padding: 0 16px; }
+dialog .row > span:first-child { min-width: 64px; color: var(--pe-label-2); }
+dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 20px 20px; position: sticky; bottom: 0; background: var(--pe-surface-solid); }
+dialog .actions button { border-radius: 999px; padding: 0 16px; white-space: nowrap; }
 dialog .actions button:not(.primary) { background: var(--pe-fill); font-weight: 500; }
 dialog .presets { display: flex; flex-wrap: wrap; gap: 6px; }
 dialog .presets button { background: var(--pe-fill-2); height: 32px; padding: 0 12px; border-radius: 999px; font-variant-numeric: tabular-nums; }
@@ -496,8 +496,8 @@ dialog .presets button[aria-pressed="true"] { background: var(--pe-accent-tint);
 .anchor-grid button[aria-checked="true"] { background: var(--pe-accent-fill); }
 .error-text { color: var(--pe-danger); }
 .error-text:empty { display: none; }
-.select-box { position: relative; display: inline-flex; }
-.select-box select { padding-right: 30px; }
+.select-box { position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.select-box select { padding-right: 30px; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .select-box .chev { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--pe-label-2); display: inline-flex; }
 .select-box .chev svg { width: 16px; height: 16px; }
 

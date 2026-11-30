@@ -93,17 +93,33 @@ for (const theme of ["dark", "light"]) {
         await shot(page, `${size}-${theme}-4-menu`);
         await page.keyboard.press("Escape");
       }
+      // Iteration 6 states: tooltip, the options popover, selection actions.
+      if (!SIZES[size].touch) {
+        await ed.locator('.rail [data-tool="fill"]').hover().catch(() => {});
+        await page.waitForTimeout(700);
+        await shot(page, `${size}-${theme}-10-tooltip`);
+        await page.mouse.move(5, 5);
+      }
+      if (await tryClick(ed.locator(".ctx-more:visible, .quick-options:visible, .options-more:visible"))) {
+        await shot(page, `${size}-${theme}-11-options`);
+        await page.keyboard.press("Escape");
+      }
+      await ed.locator(".stage canvas").focus();
+      await page.keyboard.press("m");
+      await page.keyboard.press("ControlOrMeta+a");
+      await shot(page, `${size}-${theme}-12-selection`);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("b");
     }
     if (size === "desktop" || size === "phone") {
       await page.keyboard.press("Shift+n");
       await page.keyboard.press("Alt+n");
       await page.waitForTimeout(200);
+      await page.mouse.move(5, 5);
       await shot(page, `${size}-${theme}-5-layers-frames`);
       await page.keyboard.press("ControlOrMeta+Shift+e");
       await shot(page, `${size}-${theme}-6-export`);
       await page.keyboard.press("Escape");
-      await page.keyboard.press("m");
-      await shot(page, `${size}-${theme}-7-select-tool`);
       await page.keyboard.press("u");
       await shot(page, `${size}-${theme}-8-shape-tool`);
       await page.keyboard.press("Shift+?");

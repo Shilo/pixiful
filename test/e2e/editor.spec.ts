@@ -6,9 +6,12 @@ test.describe("standalone editor", () => {
     const { errors } = await openApp(page);
     const ed = shadow(page);
     await expect(ed.getByRole("button", { name: "Pencil" })).toHaveAttribute("aria-pressed", "true");
-    await expect(ed.locator(".coords")).toContainText("32 × 32");
+    // Iteration 6: zoom reads as a multiplier ("20×"); the canvas size moved to the Document menu.
     const zoom = parseInt((await ed.locator(".zoom-btn").textContent())!, 10);
-    expect(zoom).toBeGreaterThanOrEqual(1200); // fills the stage, not a postage stamp
+    expect(zoom).toBeGreaterThanOrEqual(12); // fills the stage, not a postage stamp
+    await ed.locator(".doc-btn").click();
+    await expect(ed.getByRole("menuitem", { name: /Canvas size/ })).toContainText("32 × 32");
+    await page.keyboard.press("Escape");
     await expect(page).toHaveTitle(/Pixel Editor/);
     await expectNoErrors(errors);
   });
@@ -65,7 +68,7 @@ test.describe("standalone editor", () => {
     expect((await pixelAt(page, 8, 6))[3]).toBe(255);
     expect((await pixelAt(page, 5, 4))[3]).toBe(0);
     await page.keyboard.press("Shift+u");
-    await expect(shadow(page).getByRole("radio", { name: /Ellipse/ })).toHaveAttribute("aria-checked", "true");
+    await expect(shadow(page).getByRole("radio", { name: /Oval/ })).toHaveAttribute("aria-checked", "true");
     await drawLine(page, [12, 12], [20, 18]);
     expect((await pixelAt(page, 16, 12))[3]).toBe(255);
   });
@@ -182,7 +185,7 @@ test.describe("standalone editor", () => {
   test("shortcuts sheet opens with ?", async ({ page }) => {
     await openApp(page);
     await page.keyboard.press("Shift+?");
-    await expect(shadow(page).getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+    await expect(shadow(page).getByRole("dialog", { name: "Shortcuts and gestures" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(shadow(page).getByRole("dialog")).toHaveCount(0);
   });

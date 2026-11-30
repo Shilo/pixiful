@@ -48,7 +48,7 @@ test.describe("round-3 review regressions", () => {
     await page.keyboard.press("Shift+i");
     await expect(ed.getByRole("button", { name: /Deselect/ })).toHaveCount(0); // inverting "all" leaves nothing selected
     await page.keyboard.press("ControlOrMeta+Alt+n");
-    await expect(ed.getByRole("dialog", { name: "New sprite" })).toBeVisible();
+    await expect(ed.getByRole("dialog", { name: "New drawing" })).toBeVisible();
   });
 
   test("#8 opacity arrows keep focus and step by one each", async ({ page }) => {
