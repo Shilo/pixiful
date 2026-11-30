@@ -53,6 +53,8 @@ export interface PixelEditorOptions {
   onSaveStart?: () => void;
   /** Shows a close button; called when the user closes the editor. */
   onClose?: () => void;
+  /** Accessible name and tooltip for the close button (default "Close editor"). */
+  closeLabel?: string;
   /** Show the Save button in the top bar when `onSave` is set (default true). ⌘/Ctrl+S and the Document menu still save. */
   saveButton?: boolean;
   /** Show "Download project file" in the Document menu (default true; the standalone app turns it off because its Save writes the project file). */

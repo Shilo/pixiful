@@ -14,7 +14,7 @@ import type {
   CommandResult, CommittedSnapshot, DisplaySource, DocumentPoint, ClientPoint, GestureCancelReason, GestureContext,
   HostEditorCommand, HostEditorController, HostEditorEvent, HostEditorState, HostSessionInput, HostSessionMapping,
   ParkedView, PassiveOverlay, PointerSample, SaveAcknowledgement, SnapshotToken, SourceCelCopy, ViewportInteraction,
-  HostLayerInfo, HostFrameInfo, Clip, HostTool,
+  HostLayerInfo, HostFrameInfo, Clip, HostTool, HostChrome,
 } from "./types.js";
 
 /** What the controller needs from the workspace that hosts it. */
@@ -28,9 +28,11 @@ export interface ControllerHost {
   togglePlay(): void;
   stopPlay(): void;
   readonly isPlaying: boolean;
-  setHostSaveControl(control: { visible: boolean; label: string | null } | null): void;
+  setHostSaveControl(control: { visible: boolean; label: string | null; compactLabel: string | null } | null): void;
   setHostSaveState(status: "idle" | "saving" | "saved" | "error", message?: string): void;
   setHostTools(tools: HostToolEntry[]): void;
+  setHostChrome(chrome: HostChrome | null, matchesTool: () => boolean): void;
+  dismissTransient?(): boolean;
   reservedKey(key: string): boolean;
   historyOptions(): { maxBytes: number };
   announce(text: string): void;
@@ -74,6 +76,7 @@ export class HostController implements HostEditorController {
   private overlayDisposers = new Set<() => void>();
   private overlaySeq = 0;
   private interaction: ViewportInteraction | null = null;
+  private hasChrome = false;
   private display: DisplaySource | null = null;
   /** True while the controller applies a command (its pixel events are not previews). */
   private applying = false;
@@ -162,6 +165,7 @@ export class HostController implements HostEditorController {
     this.cancelGesture("teardown");
     this.host.setHostSaveState("idle");
     if (this.hostToolsSet) this.host.setHostTools([]);
+    if (this.hasChrome) this.host.setHostChrome(null, () => false);
     this.interaction = null;
     for (const d of [...this.overlayDisposers]) d();
     this.overlayDisposers.clear();
@@ -688,15 +692,50 @@ export class HostController implements HostEditorController {
     this.host.stopPlay();
   }
 
-  setSaveControl(control: { visible?: boolean; label?: string } | null): void {
+  setHostChrome(chrome: HostChrome | null): void {
+    this.live();
+    for (const controls of [chrome?.controls, chrome?.toolOptions?.controls]) {
+      if (!controls) continue;
+      const ids = new Set<string>();
+      for (const control of controls) {
+        if (!control.id || ids.has(control.id)) throw new TypeError("Host chrome controls need unique, non-empty ids within their group.");
+        ids.add(control.id);
+        if (control.kind === "select" && new Set(control.options.map((option) => option.value)).size !== control.options.length) {
+          throw new TypeError("Host chrome select options need unique values.");
+        }
+      }
+    }
+    this.hasChrome = chrome !== null;
+    const tool = chrome?.toolOptions?.tool;
+    this.host.setHostChrome(chrome, () => {
+      const { editor } = this.host;
+      if (typeof tool === "string") return editor.hostTool === null && editor.tool === tool;
+      return this.interaction !== null && (tool === undefined || this.interaction === tool);
+    });
+  }
+
+  dismissTransient(): boolean {
+    this.live();
+    return this.host.dismissTransient?.() ?? false;
+  }
+
+  setSaveControl(control: { visible?: boolean; label?: string; compactLabel?: string } | null): void {
     this.live();
     if (control === null) return this.host.setHostSaveControl(null); // back to the `onSave` default
-    if (typeof control !== "object") throw new TypeError("setSaveControl() takes { visible, label } or null.");
+    if (typeof control !== "object") throw new TypeError("setSaveControl() takes { visible, label, compactLabel } or null.");
     if (control.visible !== undefined && typeof control.visible !== "boolean") throw new TypeError("visible must be true or false.");
-    if (control.label !== undefined && (typeof control.label !== "string" || !control.label.trim() || control.label.length > 40)) {
-      throw new TypeError("label must be 1 to 40 characters.");
+    for (const field of ["label", "compactLabel"] as const) {
+      const label = control[field];
+      const limit = field === "label" ? 160 : 40;
+      if (label !== undefined && (typeof label !== "string" || !label.trim() || label.length > limit)) {
+        throw new TypeError(`${field} must be 1 to ${limit} characters.`);
+      }
     }
-    this.host.setHostSaveControl({ visible: control.visible ?? true, label: control.label ?? null });
+    this.host.setHostSaveControl({
+      visible: control.visible ?? true,
+      label: control.label ?? null,
+      compactLabel: control.compactLabel ?? null,
+    });
   }
 
   setSaveState(state: { status: "idle" | "saving" | "saved" | "error"; message?: string }): void {

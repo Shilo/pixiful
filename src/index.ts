@@ -23,8 +23,9 @@ export type {
   HostSessionInput, HostSessionMapping, HostLayerInput, HostFrameInput, HostCelInput, HostLayerInfo, HostFrameInfo,
   EditPolicy, EditProposal, Capabilities, ChangeSummary, DisplaySource, ParkedView,
   ViewportInteraction, Gesture, GestureContext, GestureCancelReason, PointerSample, PassiveOverlay, OverlayRenderContext,
-  Clip, ClipOccurrence, HostTool, HostToolButton,
+  Clip, ClipOccurrence, HostTool, HostToolButton, HostChrome, HostChromeControl, HostChromeButton, HostChromeSelect,
 } from "./host/types.js";
+export type { IconName } from "./ui/icons.js";
 export type { ToolId, ToolAlias, EditorState, ToolOptions } from "./types.js";
 
 export const DEFAULT_TAG = "pixel-editor";

@@ -144,6 +144,7 @@ export function harness() {
     setHostSaveControl: () => {},
     setHostSaveState: () => {},
     setHostTools: (t) => void (hostTools.entries = t),
+    setHostChrome: () => {},
     reservedKey: (k) => "abcdefghilmnosuvwxyz".includes(k.toLowerCase()),
   };
   const ctl = new HostController(host);

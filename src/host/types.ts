@@ -6,7 +6,46 @@
 import type { Refusal } from "../errors.js";
 import type { Capabilities, CelAddress, EditPolicy, EditProposal } from "../core/session.js";
 import type { ChangeSummary } from "../core/history.js";
+import type { IconName } from "../ui/icons.js";
 import type { ToolAlias, ToolId } from "../types.js";
+
+/** A labelled control rendered in the editor's own workspace. IDs are stable and unique within each group. */
+export type HostChromeControl = HostChromeButton | HostChromeSelect;
+
+export interface HostChromeButton {
+  readonly id: string;
+  readonly kind: "button";
+  readonly label: string;
+  readonly disabled?: boolean;
+  /** Optional stock editor icon. The label is always shown. */
+  readonly icon?: IconName;
+  /** Supplies toggle semantics when present. */
+  readonly pressed?: boolean;
+  onClick(): void | Promise<void>;
+}
+
+export interface HostChromeSelect {
+  readonly id: string;
+  readonly kind: "select";
+  readonly label: string;
+  readonly disabled?: boolean;
+  readonly value: string;
+  readonly options: readonly { readonly value: string; readonly label: string; readonly disabled?: boolean }[];
+  onChange(value: string): void | Promise<void>;
+}
+
+export interface HostChrome {
+  /** Persistent controls in the top chrome, including on compact hosts. */
+  readonly controls?: readonly HostChromeControl[];
+  /** Options for the given built-in tool or interaction. Omit tool to match any active host interaction. */
+  readonly toolOptions?: {
+    readonly tool?: ViewportInteraction | ToolId;
+    readonly controls?: readonly HostChromeControl[];
+    readonly details?: readonly string[];
+  };
+  /** Persistent, announced text beneath the top chrome. Omit it to clear the status. */
+  readonly status?: { readonly text: string; readonly tone?: "info" | "error" };
+}
 
 export type { CelAddress, Capabilities, EditPolicy, EditProposal, ChangeSummary, Refusal };
 
@@ -440,6 +479,11 @@ export interface HostEditorController {
   acknowledgeSaved(token: SnapshotToken): SaveAcknowledgement;
   sameState(a: SnapshotToken, b: SnapshotToken): boolean;
 
+  /** Replaces the declarative host chrome. Pass null to remove it. */
+  setHostChrome(chrome: HostChrome | null): void;
+  /** Dismisses the editor's active dialog or popover and restores focus. Returns false when none is open. */
+  dismissTransient(): boolean;
+
   // presentation and playback
   setDisplay(source: DisplaySource | null): void;
   invalidateDisplay(): void;
@@ -450,8 +494,10 @@ export interface HostEditorController {
   /**
    * Shows the editor's own Save button (visible defaults to true) with an optional label. In a host
    * session it sends `save-requested`, exactly like Ctrl/⌘+S and the Document menu's Save row.
+   * Supply a localized `compactLabel` for constrained layouts. The full `label` remains the
+   * accessible name and tooltip. Both labels may be up to 40 characters.
    */
-  setSaveControl(control: { visible?: boolean; label?: string } | null): void;
+  setSaveControl(control: { visible?: boolean; label?: string; compactLabel?: string } | null): void;
   /**
    * Reflects the host's save in the editor: "saving" disables Save (and further requests) and shows
    * "Saving…"; "saved" and "error" show a notice (the message, or a default) and enable Save for retry.

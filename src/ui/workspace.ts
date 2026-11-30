@@ -12,6 +12,8 @@ import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromCl
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { createColorPicker } from "./colorpicker.js";
 import { alt, clear, h, mod, shift } from "./dom.js";
+import type { HostChrome } from "../host/types.js";
+import { HostChromeControls, selectBox } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
 import { STYLES } from "./styles.js";
 import { Viewport } from "./viewport.js";
@@ -98,6 +100,13 @@ export class Workspace {
     undo: HTMLButtonElement;
     redo: HTMLButtonElement;
     options: HTMLDivElement;
+    nativeOptions: HTMLDivElement;
+    hostOptions: HTMLDivElement;
+    saveText: HTMLSpanElement;
+    saveCompactText: HTMLSpanElement;
+    hostControls: HTMLDivElement;
+    hostStatus: HTMLDivElement;
+    hostStatusLive: HTMLDivElement;
     zoom: HTMLButtonElement;
     fit: HTMLButtonElement;
     layersBtn: HTMLButtonElement;
@@ -136,6 +145,9 @@ export class Workspace {
   private drawerOpen = false;
   private drawerTouched = false;
   private framesOpen = false;
+  private get timelineAvailable(): boolean {
+    return this.editor.clips === null || this.editor.activeClip !== null;
+  }
   private playing = 0;
   private noticeTimer = 0;
   private popover: HTMLElement | null = null;
@@ -223,8 +235,11 @@ export class Workspace {
     const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, h("span", { class: "sep hist" }), e.undo, e.redo);
 
     // Centre group: the active tool, named, with its main option.
-    e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": "Tool options" });
-    e.optionsMore = h("button", { type: "button", class: "float options-more", "aria-haspopup": "dialog", "aria-label": "Tool options", hidden: true }, h("span", { html: icon("sliders") }), h("span", {}, "Options"));
+    e.nativeOptions = h("div", { class: "native-options" });
+    e.hostOptions = h("div", { class: "host-options-inline", hidden: true });
+    this.hostOptionControls = new HostChromeControls(e.hostOptions);
+    e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": "Tool options" }, e.nativeOptions, e.hostOptions);
+    e.optionsMore = h("button", { type: "button", class: "float options-more", "aria-haspopup": "dialog", "aria-label": "Tool options" }, h("span", { html: icon("sliders") }), h("span", {}, "Options"));
     e.optionsMore.addEventListener("click", () => this.openOptionsPopover(e.optionsMore));
     e.ctxMore = h("button", { type: "button", class: "icon ctx-more", "aria-label": "More options", "aria-haspopup": "dialog", "data-tip": "More options", html: icon("more") });
     e.ctxMore.addEventListener("click", () => this.openOptionsPopover(e.ctxMore));
@@ -242,13 +257,21 @@ export class Workspace {
     );
     // Always built: shown by the `onSave` option (standalone hosts) or by the host controller's
     // setSaveControl() in a host session, where it requests the host's save.
-    e.saveBtn = h("button", { type: "button", class: "primary save-btn", hidden: !hostSaves, "data-tip": tip(this.opts.saveLabel ?? "Save", `${mod}S`), onclick: () => void this.save() }, this.opts.saveLabel ?? "Save");
-    const closeBtn = this.opts.onClose ? iconBtn("close", "Close editor", "Close", () => this.opts.onClose?.()) : null;
+    e.saveText = h("span", { class: "save-text" }, this.opts.saveLabel ?? "Save");
+    e.saveCompactText = h("span", { class: "save-compact-text", hidden: true });
+    e.saveBtn = h("button", { type: "button", class: "primary save-btn", hidden: !hostSaves, onclick: () => void this.save() }, e.saveText, e.saveCompactText);
+    const closeLabel = this.opts.closeLabel ?? "Close editor";
+    const closeBtn = this.opts.onClose ? iconBtn("close", closeLabel, closeLabel.replaceAll("|", "/"), () => this.opts.onClose?.(), { class: "icon close-btn" }) : null;
     // When space is tight, Animate steps back into the Document menu first; Redo next.
     e.animateBtn.classList.add("opt");
     if (hostSaves) e.exportBtn.classList.add("opt");
     e.redo.classList.add("opt2");
     const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.layersBtn, e.animateBtn, h("span", { class: "sep" }), e.exportBtn, e.saveBtn, closeBtn);
+
+    e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
+    this.hostControls = new HostChromeControls(e.hostControls);
+    e.hostStatus = h("div", { class: "float host-status", hidden: true, "aria-hidden": "true" });
+    e.hostStatusLive = h("div", { class: "sr-only", role: "status", "aria-atomic": "true" });
 
     // Tool rail.
     e.rail = h("div", { class: "float rail", role: "toolbar", "aria-label": "Tools", "aria-orientation": "vertical" });
@@ -369,7 +392,7 @@ export class Workspace {
     e.live = h("div", { class: "sr-only", "aria-live": "polite" });
     e.tip = h("div", { class: "tip", "aria-hidden": "true", hidden: true });
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
-    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.options, e.optionsMore, trail, e.rail, e.palette, e.stage, e.drawer, e.frames, zoombar, e.notice, e.exitFocus, e.live, e.tip);
+    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.hostStatus, e.rail, e.palette, e.stage, e.drawer, e.frames, zoombar, e.notice, e.exitFocus, e.live, e.hostStatusLive, e.tip);
     this.root.append(style, this.app);
   }
 
@@ -431,12 +454,14 @@ export class Workspace {
       this.lastCompact = compact;
       requestAnimationFrame(() => requestAnimationFrame(() => this.viewport.refit()));
     }
-    app.classList.toggle("animating", this.framesOpen);
+    const timelineOpen = this.framesOpen && this.timelineAvailable;
+    app.classList.toggle("animating", timelineOpen);
     app.classList.toggle("ctx-live", !!(this.editor.selection || this.editor.floating));
     // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
-    app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "sheet-covers", "tools-collapsed", "pal-off", "tl-compact", "tl-off", "short");
+    app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "sheet-covers", "tools-collapsed", "pal-off", "tl-compact", "tl-off", "short");
     for (const v of ["--pe-pal-x", "--pe-pal-max", "--pe-pal-b", "--pe-pal-l", "--pe-ctx-b", "--pe-tl-b", "--pe-tl-left", "--pe-tl-right", "--pe-rail-top", "--pe-rail-shift"]) app.style.removeProperty(v);
-    e.optionsMore.hidden = true;
+    for (const v of ["--pe-host-ctx-top", "--pe-host-status-top", "--pe-protected-bottom", "--pe-save-max"]) app.style.removeProperty(v);
+    this.protectedChromeBottom = 0;
     if (e.well.parentElement !== e.palette) e.palette.prepend(e.well);
     const ar = app.getBoundingClientRect();
     const rail = e.rail;
@@ -445,9 +470,51 @@ export class Workspace {
     const ctx = e.options;
     const px = (n: number) => `${Math.round(n)}px`;
 
+    let gap = 8;
+    const hit = (a: Element, b: Element) => {
+      const r = a.getBoundingClientRect();
+      const s = b.getBoundingClientRect();
+      if (!r.width || !s.width) return false;
+      return r.left < s.right + gap && s.left < r.right + gap && r.top < s.bottom && s.top < r.bottom;
+    };
+    const lead = app.querySelector<HTMLElement>(".bar.lead")!;
+    const trail = app.querySelector<HTMLElement>(".bar.trail")!;
+    for (const cls of ["tight", "tighter", "tightest", "save-compact", "tiniest"]) {
+      if (!hit(lead, trail)) break;
+      app.classList.add(cls);
+    }
+    const save = e.saveBtn;
+    if (save && !save.hidden && hit(lead, trail)) {
+      const room = trail.getBoundingClientRect().right - lead.getBoundingClientRect().right - gap;
+      const otherWidth = trail.offsetWidth - save.offsetWidth;
+      app.style.setProperty("--pe-save-max", px(Math.floor(room - otherWidth - 1)));
+      app.classList.add("save-wrap");
+    }
+    const bottomOf = (...groups: HTMLElement[]) => Math.max(0, ...groups.filter((group) => group.offsetHeight).map((group) => group.getBoundingClientRect().bottom - ar.top));
+    const hostBar = e.hostControls;
+    hostBar.style.removeProperty("top");
+    const hostStatus = e.hostStatus;
+    const hostTop = !!(hostBar.offsetHeight || hostStatus.offsetHeight);
+    const sidesBottom = bottomOf(lead, trail);
+    if (hostBar.offsetHeight && (hit(hostBar, lead) || hit(hostBar, trail))) {
+      hostBar.style.top = px(sidesBottom + gap);
+    }
+    const selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
+    const placeStatus = () => {
+      const bottom = Math.max(selectorsBottom, !compact ? bottomOf(ctx, e.optionsMore) : 0);
+      app.style.setProperty("--pe-host-status-top", px(bottom + gap));
+      this.protectedChromeBottom = Math.max(bottom, bottomOf(hostStatus)) + gap;
+      app.style.setProperty("--pe-protected-bottom", px(this.protectedChromeBottom));
+    };
+    // Reserve the selector row before sizing the compact dock or the wide options.
+    if (hostTop) {
+      if (hostBar.offsetHeight) app.style.setProperty("--pe-host-ctx-top", px(selectorsBottom + gap));
+      placeStatus();
+    }
+
     if (!compact) {
       // Short hosts have no room for a bottom bar: the colour well joins the rail.
-      if (ar.height < (this.framesOpen ? 560 : 460)) {
+      if (ar.height < (timelineOpen ? 560 : 460)) {
         app.classList.add("pal-off");
         rail.append(e.well);
       }
@@ -476,12 +543,12 @@ export class Workspace {
       // Compact stack, bottom to top: dock, palette row, selection actions, timeline.
       const tool = rail.querySelector<HTMLElement>("button[data-tool]")?.offsetHeight || 44;
       let single = rail.offsetHeight > tool + 24; // the dock would wrap onto two rows
-      const lead = app.querySelector<HTMLElement>(".bar.lead")!;
-      const top = (lead.offsetHeight ? lead.getBoundingClientRect().bottom - ar.top : 0) + 8;
+      const top = hostTop ? this.protectedChromeBottom : sidesBottom + 8;
       if (!single) {
         const bottom = ar.bottom - rail.getBoundingClientRect().top + 8 + pal.offsetHeight + 8;
         // Two rows would squeeze the artwork: tools and colours share one row instead.
-        if (ar.height - top - bottom < Math.max(140, ar.height * 0.45)) single = true;
+        const timeline = hostTop && timelineOpen ? tl.offsetHeight + 8 : 0;
+        if (ar.height - top - bottom - timeline < Math.max(140, ar.height * 0.45)) single = true;
       }
       if (single) app.classList.add("tools-collapsed");
       // Even one row leaves the artwork less than MIN_ART of height: the swatches step back (the well
@@ -500,28 +567,10 @@ export class Workspace {
       app.style.setProperty("--pe-tl-b", px(stackTop + 8));
     }
 
-    let gap = 8;
-    const hit = (a: Element, b: Element) => {
-      const r = a.getBoundingClientRect();
-      const s = b.getBoundingClientRect();
-      if (!r.width || !s.width) return false;
-      return r.left < s.right + gap && s.left < r.right + gap && r.top < s.bottom && s.top < r.bottom;
-    };
-    const lead = app.querySelector(".bar.lead")!;
-    const trail = app.querySelector(".bar.trail")!;
-    if (hit(lead, trail)) app.classList.add("tight");
-    if (hit(lead, trail)) app.classList.add("tighter");
-    if (hit(lead, trail)) app.classList.add("tightest");
-    if (hit(lead, trail)) app.classList.add("tiniest");
     if (!compact) {
       gap = 12; // the options capsule keeps the full gutter from its neighbours
       if (hit(ctx, lead) || hit(ctx, trail)) app.classList.add("ctx-below");
-      // The rail never slides under the top groups on short hosts.
-      const below = Math.max(lead.getBoundingClientRect().bottom, ctx.offsetWidth ? ctx.getBoundingClientRect().bottom : 0) - ar.top + 12;
-      if (rail.getBoundingClientRect().top - ar.top < below) {
-        app.style.setProperty("--pe-rail-top", px(below));
-        app.style.setProperty("--pe-rail-shift", "none");
-      }
+      if (hostTop) placeStatus();
       // Options that do not fit show icons only; still too wide, or the artwork squeezed
       // under ~112 px (wide-but-short hosts): they move into an Options popover.
       if (ctx.scrollWidth > ctx.clientWidth + 1) app.classList.add("ctx-icons");
@@ -529,21 +578,27 @@ export class Workspace {
       const ins = this.measureInsets();
       if (ctxOverflow || ar.height - ins.top - ins.bottom < Math.max(112, ar.height * 0.5)) {
         app.classList.add("ctx-collapsed");
-        e.optionsMore.hidden = false;
+        if (hostTop) placeStatus();
+      }
+      // The rail never slides under the top groups on short hosts.
+      const below = hostTop ? this.protectedChromeBottom + 4 : bottomOf(lead, ctx, e.optionsMore) + 12;
+      if (rail.getBoundingClientRect().top - ar.top < below) {
+        app.style.setProperty("--pe-rail-top", px(below));
+        app.style.setProperty("--pe-rail-shift", "none");
       }
     }
     // The timeline drops its secondary controls (they stay in Frame actions) when it would overflow.
-    if (this.framesOpen && tl.scrollWidth > tl.clientWidth + 1) app.classList.add("tl-compact");
+    if (timelineOpen && tl.scrollWidth > tl.clientWidth + 1) app.classList.add("tl-compact");
     // The timeline never takes the artwork's last room, whoever opened it, and never reaches the top
     // bars: on a host this short it steps back (presentation only) until the host grows.
-    if (this.framesOpen) {
+    if (timelineOpen) {
       const ins = this.measureInsets();
       if (ar.height - ins.top - ins.bottom < MIN_ART) {
         app.classList.add("tl-off");
         app.classList.remove("animating");
       }
     }
-    const tlShown = this.framesOpen && !app.classList.contains("tl-off");
+    const tlShown = timelineOpen && !app.classList.contains("tl-off");
     e.animateBtn.setAttribute("aria-pressed", String(tlShown));
 
     if (!compact && !app.classList.contains("pal-off")) {
@@ -581,7 +636,16 @@ export class Workspace {
     } else e.drawer.style.removeProperty("max-height");
     this.syncQuickFade();
     if (`${app.className}|${e.well.parentElement === e.rail}` !== before) queueMicrotask(() => this.viewport.refit());
-    this.repositionPopover?.();
+    const anchor = this.popoverAnchor;
+    if (hostTop && anchor && !anchor.offsetWidth) {
+      const focused = this.popover?.contains(this.root.activeElement);
+      this.closePopover();
+      if (focused) {
+        const options = [e.ctxMore, e.optionsMore, e.quickOptions].find((button) => button.offsetWidth);
+        if (options) options.focus();
+        else this.focus();
+      }
+    } else this.repositionPopover?.();
   }
 
   /** Marks which ends of the swatch strip continue off the edge (CSS fades them). */
@@ -595,7 +659,7 @@ export class Workspace {
 
   /** The timeline is open and on screen (not stepped back for lack of room, class tl-off). */
   private get timelineShown(): boolean {
-    return this.framesOpen && !this.app.classList.contains("tl-off");
+    return this.timelineAvailable && this.framesOpen && !this.app.classList.contains("tl-off");
   }
 
   /**
@@ -860,6 +924,16 @@ export class Workspace {
   private onKey(ev: KeyboardEvent): void {
     this.lastPressed = null; // the keyboard is in use: a later dialog returns focus to the focused control
     const t = ev.composedPath()[0] as HTMLElement | undefined;
+    if (t?.hasAttribute("data-host-select")) {
+      // Keep arrow keys and typeahead native. Save still belongs to the editor
+      // while a persistent host selector has focus.
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        void this.save();
+      }
+      return;
+    }
     if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable)) {
       if (ev.key === "Escape") {
         // Leaving a field is the editor's use of this Escape: it never also closes a host dialog.
@@ -884,7 +958,7 @@ export class Workspace {
         if (!(err instanceof EditRefusedError)) this.notify(err instanceof Error ? err.message : String(err), "error");
       }
     };
-    if (this.popover && ev.key === "Escape") return handled(() => this.closePopover());
+    if (this.popover && ev.key === "Escape") return handled(() => this.dismissTransient());
     // The active host tool may claim keys first (Escape cancels its gesture).
     if (this.hostController?.handleKey(ev)) return handled(() => {});
     if (cmd) {
@@ -1042,7 +1116,14 @@ export class Workspace {
   private render(): void {
     queueMicrotask(() => this.restoreFocus());
     this.app.classList.toggle("stroking", this.editor.stroking);
-    queueMicrotask(() => this.layoutChrome());
+    const chromeChanged = this.hostChromeChanged;
+    this.hostChromeChanged = false;
+    queueMicrotask(() => {
+      if (this.destroyed) return;
+      this.layoutChrome();
+      // A label or value can move a bar without changing its outer size.
+      if (chromeChanged) this.viewport.refit();
+    });
     const ed = this.editor;
     const doc = ed.doc;
     const e = this.els;
@@ -1104,10 +1185,20 @@ export class Workspace {
     this.renderStatus();
     // The layers panel opens by itself the first time a second layer exists.
     if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.toggleDrawer(true, false);
-    if (doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.toggleFrames(true);
+    const timelineAvailable = this.timelineAvailable;
+    if (e.animateBtn.hidden === timelineAvailable) {
+      e.animateBtn.hidden = !timelineAvailable;
+      e.frames.hidden = !timelineAvailable || !this.framesOpen;
+      queueMicrotask(() => {
+        if (this.destroyed) return;
+        this.layoutChrome();
+        this.viewport.refit();
+      });
+    }
+    if (timelineAvailable && doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.toggleFrames(true);
     e.layersBtn.setAttribute("aria-pressed", String(this.drawerOpen));
     e.layersBtn.dataset.tip = tip("Layers", undefined, doc.layers.length > 1 ? `${doc.layers.length} layers · stack parts of your drawing` : "Stack parts of your drawing");
-    e.animateBtn.setAttribute("aria-pressed", String(this.framesOpen && !this.app.classList.contains("tl-off")));
+    e.animateBtn.setAttribute("aria-pressed", String(this.timelineShown));
     e.onionBtn.setAttribute("aria-pressed", String(ed.onionSkin));
     this.describeTips();
   }
@@ -1206,17 +1297,50 @@ export class Workspace {
     );
   }
 
+  private hostChrome: HostChrome | null = null;
+  private matchesHostTool = () => false;
+  private hostControls!: HostChromeControls;
+  private hostOptionControls!: HostChromeControls;
+  private protectedChromeBottom = 0;
+
+  private get activeHostOptions(): HostChrome["toolOptions"] {
+    return this.matchesHostTool() ? this.hostChrome?.toolOptions : undefined;
+  }
+
+  /** Replaces the host's chrome without replacing corresponding controls. */
+  private setHostChrome(chrome: HostChrome | null, matchesTool: () => boolean): void {
+    this.hostChrome = chrome;
+    this.hostChromeChanged = true;
+    this.matchesHostTool = matchesTool;
+    this.hostControls.update(chrome?.controls);
+    this.els.hostControls.hidden = !chrome?.controls?.length;
+    const text = chrome?.status?.text ?? "";
+    this.els.hostStatus.hidden = !text;
+    this.els.hostStatus.dataset.tone = chrome?.status?.tone ?? "info";
+    if (this.els.hostStatus.textContent !== text) this.els.hostStatus.textContent = text;
+    if (this.els.hostStatusLive.textContent !== text) this.els.hostStatusLive.textContent = text;
+    this.queueRender();
+  }
+
   private lastOptionsKey = "";
+  private hostChromeChanged = false;
 
   private renderOptions(): void {
     const ed = this.editor;
     const s = ed.settings;
-    const key = JSON.stringify([ed.tool, s, !!ed.selection, !!ed.floating, ed.isHolding]);
-    if (key === this.lastOptionsKey) return;
-    this.lastOptionsKey = key;
-    this.fillOptions(this.els.options, false);
+    const host = this.activeHostOptions;
+    const hostName = host && ed.hostTool ? ed.hostTool : null;
+    const key = JSON.stringify([ed.tool, hostName, s, !!ed.selection, !!ed.floating, ed.isHolding, !!host?.details?.length]);
+    const changed = key !== this.lastOptionsKey;
+    if (changed) {
+      this.lastOptionsKey = key;
+      this.fillOptions(this.els.nativeOptions, false, hostName, !!host?.details?.length);
+    }
+    if (host || this.els.hostOptions.childElementCount) {
+      this.hostOptionControls.update(host?.controls);
+      this.els.hostOptions.hidden = !host?.controls?.length;
+    }
     this.optionsPopRefresh?.();
-    queueMicrotask(() => this.layoutChrome());
   }
 
   /** Re-renders the tool-options popover, when open. */
@@ -1229,7 +1353,11 @@ export class Workspace {
    * option that is switched on and a More button. The popover (`full` true) shows
    * every option with a label and a line of explanation.
    */
-  private fillOptions(o: HTMLElement, full: boolean): void {
+  private fillOptions(o: HTMLElement, full: boolean, hostName: string | null, extra = false): void {
+    if (hostName !== null) {
+      o.replaceChildren(h("span", { class: "tool-name" }, hostName), ...(!full && extra ? [this.els.ctxMore] : []));
+      return;
+    }
     const ed = this.editor;
     const s = ed.settings;
     const focused = this.root.activeElement as HTMLElement | null;
@@ -1344,7 +1472,7 @@ export class Workspace {
       if (ed.floating) o.append(...(full ? [] : [sep()]), h("button", { type: "button", class: "primary", onclick: () => void ed.placeFloating() }, "Done"));
     }
     // One More button for the life of the bar: it stays the popover's anchor while options re-render.
-    if (more && !full) o.append(this.els.ctxMore);
+    if ((more || extra) && !full) o.append(this.els.ctxMore);
   }
 
   private lastPaletteKey = "";
@@ -1555,6 +1683,7 @@ export class Workspace {
 
   private opacityRange: HTMLInputElement | null = null;
   private dialogCount = 0;
+  private readonly transientDialogs = new Set<() => void>();
   /** Last export scale chosen per format (starts at 1×, like the API). */
   private exportScale: Record<string, number> = {};
   /** True while the canvas crosshair is driven by the keyboard (pointer movement clears it). */
@@ -1833,7 +1962,7 @@ export class Workspace {
     queueMicrotask(() => this.layoutChrome());
     queueMicrotask(() => this.viewport.refit());
     if (!open) this.framesDismissed = true;
-    this.els.frames.hidden = !open;
+    this.els.frames.hidden = !open || !this.timelineAvailable;
     this.els.animateBtn.setAttribute("aria-pressed", String(open));
     if (open) {
       this.lastFramesKey = "";
@@ -1912,10 +2041,25 @@ export class Workspace {
 
   // ================================================================== popovers & menus
 
+  private dismissTransient(): boolean {
+    const dialog = [...this.transientDialogs].at(-1);
+    if (dialog) {
+      dialog();
+      return true;
+    }
+    const anchor = this.popoverAnchor;
+    if (!anchor) return false;
+    this.closePopover();
+    if (anchor.offsetWidth) anchor.focus({ preventScroll: true });
+    else this.focus();
+    return true;
+  }
+
   private closePopover(): void {
     this.repositionPopover = null;
+    this.optionsPopRefresh = null;
+    this.popoverAnchor?.setAttribute("aria-expanded", "false");
     this.popoverAnchor = null;
-    this.app.querySelector('[aria-expanded="true"]')?.setAttribute("aria-expanded", "false");
     this.popoverCleanup?.();
     this.popoverCleanup = null;
     this.popover?.remove();
@@ -1935,11 +2079,56 @@ export class Workspace {
     const a = anchor.getBoundingClientRect();
     const r = { left: a.left - box.left, right: a.right - box.left, top: a.top - box.top, bottom: a.bottom - box.top };
     // Layout size, not the visual size: the entry animation scales the box.
-    const pr = { width: pop.offsetWidth, height: pop.offsetHeight };
     const vw = box.width;
     const vh = box.height;
+    const safe = getComputedStyle(this.app);
+    let sideLeft = 0;
+    pop.style.removeProperty("max-width");
+    if (placement === "art-side") {
+      const artLeft = this.viewport.toClient(0, 0).x - box.left;
+      const artRight = this.viewport.toClient(this.editor.doc.width, 0).x - box.left;
+      const safeLeft = (Number.parseFloat(safe.getPropertyValue("--pe-safe-l")) || 0) + 12;
+      const safeRight = vw - (Number.parseFloat(safe.getPropertyValue("--pe-safe-r")) || 0) - 12;
+      const drawer = this.els.drawer;
+      const rightEdge = drawer.offsetWidth ? Math.min(safeRight, drawer.getBoundingClientRect().left - box.left - 8) : safeRight;
+      const rail = this.els.rail;
+      const leftEdge = rail.offsetWidth ? Math.max(safeLeft, rail.getBoundingClientRect().right - box.left + 8) : safeLeft;
+      const leftEnd = Math.min(artLeft, r.left) - 12;
+      const rightRoom = rightEdge - Math.max(artRight, r.right) - 12;
+      const leftRoom = leftEnd - leftEdge;
+      const room = Math.max(rightRoom, leftRoom);
+      if (room >= 220) {
+        if (pop.offsetWidth > room) pop.style.maxWidth = `${Math.floor(room)}px`;
+        sideLeft = (rightRoom >= leftRoom ? rightEdge : leftEnd) - pop.offsetWidth;
+      } else placement = "below";
+    }
+    // The workspace controls remain reachable while a non-modal popover is open.
+    // A tall popover scrolls below them, including in a short landscape embed.
+    const minTop = Math.max(8, this.protectedChromeBottom);
+    if (this.protectedChromeBottom) {
+      const safeBottom = Number.parseFloat(safe.getPropertyValue("--pe-safe-b")) || 0;
+      const maxBottom = vh - safeBottom - 12;
+      let room = maxBottom - minTop;
+      if ((placement === "above" || placement === "below") && !content.classList.contains("colors")) {
+        // A tall popover keeps its own anchor clear too, so a second tap can close it.
+        const above = r.top - minTop - 6;
+        const below = maxBottom - r.bottom - 6;
+        const preferred = placement === "above" ? above : below;
+        pop.style.maxHeight = `${Math.max(0, room)}px`;
+        if (pop.offsetHeight > preferred && (placement === "above" ? below > above : above > below)) {
+          placement = placement === "above" ? "below" : "above";
+        }
+        room = placement === "above" ? above : below;
+      }
+      pop.style.maxHeight = `${Math.max(0, room)}px`;
+    } else pop.style.removeProperty("max-height");
+    const pr = { width: pop.offsetWidth, height: pop.offsetHeight };
     let left: number;
     let top: number;
+    if (placement === "art-side") {
+      left = sideLeft;
+      top = Math.max(minTop, Math.min(r.top, vh - pr.height - 12));
+    }
     if (placement === "aside") {
       // In the matte between the rail and the paper, so the whole drawing stays in view.
       // Without that much room it opens above its control instead.
@@ -1950,7 +2139,7 @@ export class Workspace {
         top = Math.max(8, vh - pr.height - 12);
       } else placement = "above";
     }
-    if (placement === "aside") {
+    if (placement === "aside" || placement === "art-side") {
       /* placed above */
     } else if (placement === "beside") {
       // To the right of a vertical toolbar, centred on the anchor.
@@ -1973,7 +2162,7 @@ export class Workspace {
       }
     }
     left = Math.max(8, left!);
-    top = Math.max(8, top!);
+    top = Math.max(minTop, top!);
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
     // Grow out of the control that opened it.
@@ -1991,15 +2180,14 @@ export class Workspace {
       const path = ev.composedPath();
       if (!path.includes(pop) && !path.includes(anchor) && !keepOpen?.()) this.closePopover();
     };
-    const focusables = () => [...pop.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex='-1'])")].filter((el) => el.offsetParent !== null);
+    const focusables = () => popoverFocusables(pop);
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
         // The editor consumes this Escape: no outer handler, and no host <dialog>, may also act on it
         // (a native dialog's cancel is the key's default action, so stopping propagation is not enough).
         ev.preventDefault();
         ev.stopPropagation();
-        this.closePopover();
-        anchor.focus();
+        this.dismissTransient();
       } else if (ev.key === "Tab" && !ev.defaultPrevented && !keepOpen?.()) {
         // Tab stays inside the popover (menus close on Tab themselves; a pinned popover lets focus leave).
         const items = focusables();
@@ -2099,7 +2287,7 @@ export class Workspace {
       "sep",
       ...row(zoomGone, { label: "Fit to window", icon: "fit" as IconName, kbd: "0", run: () => this.viewport.fit() }),
       ...row(gone(this.els.layersBtn), { label: this.drawerOpen ? "Hide layers" : "Show layers", icon: "layers" as IconName, run: () => this.toggleDrawer() }),
-      ...row(gone(this.els.animateBtn), { label: this.timelineShown ? "Hide timeline" : "Show timeline", icon: "frames" as IconName, run: () => this.toggleTimelineByUser() }),
+      ...row(this.timelineAvailable && gone(this.els.animateBtn), { label: this.timelineShown ? "Hide timeline" : "Show timeline", icon: "frames" as IconName, run: () => this.toggleTimelineByUser() }),
       ...row(zoomGone, { label: "View options", icon: "grid" as IconName, run: () => this.openViewMenu(this.els.docBtn) }),
       "sep",
       ...this.hostMenuItems(),
@@ -2345,14 +2533,52 @@ export class Workspace {
 
   /** Every option of the active tool, labelled, in a popover (More in the bar; Options on compact hosts). */
   private openOptionsPopover(anchor: HTMLElement): void {
-    if (this.popover && anchor.getAttribute("aria-expanded") === "true") return this.closePopover();
-    const box = h("div", { class: "options-pop", role: "dialog", "aria-label": "Tool options" });
-    this.fillOptions(box, true);
-    this.optionsPopRefresh = () => {
-      if (box.isConnected) this.fillOptions(box, true);
-      else this.optionsPopRefresh = null;
+    if (this.popoverAnchor === anchor) {
+      this.dismissTransient();
+      return;
+    }
+    const box = h("div", { class: "options-pop", role: "dialog", "aria-label": "Tool options", tabindex: -1 });
+    const native = h("div", { class: "native-options" });
+    const controls = new HostChromeControls(h("div", { class: "host-options-full" }));
+    const details = h("div", { class: "host-option-details" });
+    box.append(native, controls.container, details);
+    let nativeKey = "";
+    const refresh = () => {
+      const focused = this.root.activeElement;
+      const previous = focused && box.contains(focused) ? popoverFocusables(box) : [];
+      const index = previous.findIndex((item) => item === focused);
+      const options = this.activeHostOptions;
+      if (nativeKey !== this.lastOptionsKey) {
+        nativeKey = this.lastOptionsKey;
+        this.fillOptions(native, true, options ? this.editor.hostTool : null);
+      }
+      controls.update(anchor === this.els.ctxMore ? [] : options?.controls);
+      const lines = options?.details ?? [];
+      while (details.children.length > lines.length) details.lastElementChild?.remove();
+      lines.forEach((text, i) => {
+        const line = details.children[i] ?? details.appendChild(h("p"));
+        if (line.textContent !== text) line.textContent = text;
+      });
+      if (index < 0) return;
+      const current = popoverFocusables(box);
+      const same = current.find((item) => item === focused);
+      if (same === this.root.activeElement) return;
+      // Prefer the next surviving control, then the previous one. If the host
+      // replaced the whole set, keep the same position where possible.
+      const next = previous.slice(index + 1).find((item) => current.includes(item));
+      const prior = previous.slice(0, index).findLast((item) => current.includes(item));
+      const fallback = next ?? prior ?? current[Math.min(index, current.length - 1)] ?? box;
+      if (same) same.focus({ preventScroll: true });
+      else fallback.focus();
     };
-    this.openPopover(anchor, box, anchor.getBoundingClientRect().top - this.app.getBoundingClientRect().top > this.app.clientHeight / 2 ? "above" : "below");
+    refresh();
+    this.openPopover(anchor, box, () => {
+      const view = this.app.getBoundingClientRect();
+      if (this.activeHostOptions && view.width >= 640 && view.height <= 480) return "art-side";
+      return anchor.getBoundingClientRect().top - view.top > view.height / 2 ? "above" : "below";
+    });
+    this.optionsPopRefresh = refresh;
+    if (!box.contains(this.root.activeElement)) box.focus({ preventScroll: true });
   }
 
   private openFrameMenu(anchor: HTMLElement): void {
@@ -2425,11 +2651,6 @@ export class Workspace {
   }
 
   // ================================================================== dialogs
-
-  /** Wraps a native select so it carries the same chevron as the rest of the UI. */
-  private selectBox(select: HTMLSelectElement): HTMLElement {
-    return h("span", { class: "select-box" }, select, h("span", { class: "chev", html: icon("chevronDown") }));
-  }
 
   private dialog(title: string, body: HTMLElement, actions: Array<{ label: string; primary?: boolean; danger?: boolean; run: () => boolean | void | Promise<boolean | void> }>): HTMLDialogElement {
     this.closePopover();
@@ -2509,7 +2730,6 @@ export class Workspace {
       }
       if (ev.key === "Escape") {
         ev.preventDefault();
-        this.exportAbort?.abort();
         closeNow();
       }
     });
@@ -2517,6 +2737,7 @@ export class Workspace {
     const settle = () => {
       if (settled) return;
       settled = true;
+      this.transientDialogs.delete(closeNow);
       // Closing the dialog by any route (Cancel, Escape, teardown) cancels its pending work.
       this.exportAbort?.abort();
       scrim.remove();
@@ -2535,6 +2756,7 @@ export class Workspace {
     this.app.append(scrim);
     this.describeTips(d);
     d.show();
+    this.transientDialogs.add(closeNow);
     (d.querySelector("[autofocus]") as HTMLElement | null)?.focus({ preventScroll: true });
     d.scrollTop = 0;
     return d;
@@ -2584,7 +2806,7 @@ export class Workspace {
       h("div", { style: "display:grid;gap:10px" },
         h("div", { class: "row" }, h("span", {}, "Size"), f.wi, h("span", {}, "×"), f.hi, h("span", { style: "color:var(--pe-label-2)" }, "px")),
         presets,
-        h("div", { class: "row" }, h("span", {}, "Background"), this.selectBox(bgSel))),
+        h("div", { class: "row" }, h("span", {}, "Background"), selectBox(bgSel))),
       [
         { label: "Cancel", run: () => {} },
         { label: "Create", primary: true, run: async () => {
@@ -2742,7 +2964,7 @@ export class Workspace {
       "Export",
       h("div", { style: "display:grid;gap:10px" },
         h("div", { class: "export-stage" }, preview),
-        multi ? h("div", { class: "row" }, h("span", {}, "Save as"), this.selectBox(fmt)) : null,
+        multi ? h("div", { class: "row" }, h("span", {}, "Save as"), selectBox(fmt)) : null,
         h("div", { class: "row" }, h("span", {}, "Size"), presets, scaleNum),
         h("div", { class: "row" }, h("span", {}, ""), info),
         h("div", { class: "row" }, h("span", {}, "Name"), name)),
@@ -3037,7 +3259,7 @@ export class Workspace {
   }
 
   /** Host session Save button: set by controller.setSaveControl(); null leaves the `onSave` default. */
-  private hostSaveControl: { visible: boolean; label: string | null } | null = null;
+  private hostSaveControl: { visible: boolean; label: string | null; compactLabel: string | null } | null = null;
   /** Host session Save state: set by controller.setSaveState(). */
   hostSaveStatus: "idle" | "saving" | "saved" | "error" = "idle";
 
@@ -3051,7 +3273,7 @@ export class Workspace {
   }
 
   /** Shows or hides the native Save button and sets its label (host controller). */
-  setHostSaveControl(control: { visible: boolean; label: string | null } | null): void {
+  setHostSaveControl(control: { visible: boolean; label: string | null; compactLabel: string | null } | null): void {
     this.hostSaveControl = control;
     this.queueRender();
   }
@@ -3072,9 +3294,14 @@ export class Workspace {
     const pending = this.hostSaveStatus === "saving";
     btn.disabled = pending;
     btn.setAttribute("aria-busy", String(pending));
-    const text = pending ? "Saving…" : this.saveLabel;
-    if (btn.textContent !== text) btn.textContent = text;
-    btn.dataset.tip = tip(this.saveLabel, `${mod}S`);
+    const label = this.saveLabel;
+    const text = pending ? "Saving…" : label;
+    const compact = pending ? null : this.hostSaveControl?.compactLabel;
+    if (this.els.saveText.textContent !== text) this.els.saveText.textContent = text;
+    if (this.els.saveCompactText.textContent !== (compact ?? "")) this.els.saveCompactText.textContent = compact ?? "";
+    this.els.saveCompactText.hidden = !compact;
+    btn.setAttribute("aria-label", text);
+    btn.dataset.tip = tip(label.replaceAll("|", "/"), `${mod}S`);
   }
 
   async save(): Promise<boolean> {
@@ -3108,7 +3335,9 @@ export class Workspace {
     const btn = this.els.saveBtn;
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "Saving…";
+      this.els.saveText.textContent = "Saving…";
+      this.els.saveCompactText.hidden = true;
+      btn.setAttribute("aria-label", "Saving…");
     }
     try {
       const { result, revision, doc } = await this.buildSaveResult();
@@ -3273,6 +3502,8 @@ export class Workspace {
         setHostSaveControl: (c) => this.setHostSaveControl(c),
         setHostSaveState: (s, m) => this.setHostSaveState(s, m),
         setHostTools: (t) => this.setHostTools(t),
+        setHostChrome: (chrome, matchesTool) => this.setHostChrome(chrome, matchesTool),
+        dismissTransient: () => this.dismissTransient(),
         reservedKey: (k) => this.reservedKey(k),
       });
       // Removed while loading: hand back a disposed controller (its methods throw InvalidStateError).
@@ -3289,7 +3520,7 @@ export class Workspace {
     this.hostController = null;
     this.stopPlay();
     clearTimeout(this.noticeTimer);
-    this.closePopover();
+    while (this.dismissTransient()) { /* Close from the innermost surface out. */ }
     for (const d of this.disposers) d();
     this.viewport.destroy();
     this.editor.destroy();
@@ -3298,8 +3529,13 @@ export class Workspace {
   }
 }
 
+function popoverFocusables(container: HTMLElement): HTMLElement[] {
+  return [...container.querySelectorAll<HTMLElement>("button, input, select, [tabindex]")]
+    .filter((el) => el.tabIndex >= 0 && !el.matches(":disabled") && el.offsetParent !== null);
+}
+
 /** Where a popover opens relative to its control. */
-type Placement = "below" | "above" | "beside" | "aside";
+type Placement = "below" | "above" | "beside" | "aside" | "art-side";
 
 /** Tooltip text for `data-tip`: name, optional shortcut and optional one-line description. */
 function tip(name: string, key?: string, about?: string): string {

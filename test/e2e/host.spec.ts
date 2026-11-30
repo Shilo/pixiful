@@ -3,7 +3,7 @@
  * host example (examples/host-controller/src/host-app.js) served as the
  * no-build static page with the built library.
  */
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -515,5 +515,437 @@ test.describe("iteration 6 merge, peer review", () => {
     await openHost(page);
     await withCtl(page, `c.load({ width: 8, height: 8, layers: [{ key: "a" }], frames: [{ key: "1" }] }); return null;`);
     await expect(page.locator("pixel-editor").locator(".start-hint")).toBeHidden();
+  });
+});
+
+type NativeChromeFixture = {
+  controller: import("../../src/index.js").HostEditorController;
+  refresh(updated?: boolean, toolControls?: "paired" | "disabled" | "removed"): void;
+  reconnect(): Promise<boolean>;
+  calls: string[];
+};
+
+declare global {
+  interface Window {
+    nativeChrome: NativeChromeFixture;
+  }
+}
+
+/** A full-viewport host dialog, with the same public library an embed loads. */
+async function openNativeChrome(page: Page, status?: string) {
+  await page.goto("healthz");
+  await page.evaluate(async (status) => {
+    const modulePath = "/lib/index.js";
+    const { createPixelEditor }: typeof import("../../src/index.js") = await import(modulePath);
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-label", "Edit animation");
+    dialog.style.cssText = "position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0";
+    document.body.replaceChildren(dialog);
+    dialog.showModal();
+
+    const calls: string[] = [];
+    const editor = await createPixelEditor(dialog, {
+      closeLabel: "Close animation editor",
+      onClose: () => calls.push("close"),
+    });
+    // Model the host's dismissal path so that a leaked Escape is observable.
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      calls.push("cancel");
+    });
+    const controller = await editor.getController();
+    controller.load({
+      width: 32,
+      height: 32,
+      layers: [{ key: "body" }],
+      frames: [{ key: "walk-1" }, { key: "walk-2" }],
+      policy: { preset: "fixed-structure" },
+    });
+    controller.setSaveControl({ label: "Save changes" });
+    controller.subscribe((event) => {
+      if (event.type === "save-requested") calls.push("save");
+    });
+
+    const interaction: import("../../src/index.js").ViewportInteraction = {
+      label: "Adjust joints",
+      begin: () => undefined,
+    };
+    controller.setHostTools([{ button: { label: "Adjust joints", icon: ["M4 12h16"] }, interaction }]);
+
+    const refresh: NativeChromeFixture["refresh"] = (updated = false, toolControls) => {
+      controller.setHostChrome({
+        controls: [
+          {
+            id: "state", kind: "select", label: "State", value: "base",
+            options: [{ value: "base", label: "Base" }, { value: "armored", label: "Armored" }],
+            onChange: (value) => { calls.push("state:" + value); },
+          },
+          {
+            id: "move", kind: "select", label: "Move", value: updated ? "standing" : "walk",
+            options: [
+              { value: "walk", label: "Walk" },
+              { value: "standing", label: "Standing joints" },
+              { value: "attack", label: "Attack", disabled: true },
+            ],
+            onChange: (value) => { calls.push((updated ? "updated move:" : "move:") + value); },
+          },
+          {
+            id: "direction", kind: "select", label: "Direction", value: "south",
+            options: [{ value: "south", label: "South" }, { value: "north", label: "North" }],
+            onChange: (value) => { calls.push("direction:" + value); },
+          },
+        ],
+        toolOptions: {
+          tool: interaction,
+          controls: toolControls === "removed" ? [] : [{
+            id: "snap", kind: "button", label: "Snap to pixels", pressed: updated,
+            disabled: toolControls === "disabled",
+            onClick: () => { calls.push(updated ? "updated snap" : "snap"); },
+          }, ...(toolControls ? [{
+            id: "reset", kind: "button" as const, label: "Reset joints",
+            onClick: () => { calls.push("reset"); },
+          }] : [])],
+          details: Array.from({ length: 40 }, (_, index) => "Joint " + (index + 1) + " · x 12, y 15"),
+        },
+        ...(status ? { status: { text: status } } : {}),
+      });
+    };
+    const reconnect = async () => {
+      const disposed = new Promise<void>((resolve) => {
+        controller.subscribe((event) => {
+          if (event.type === "disposed") resolve();
+        });
+      });
+      editor.remove();
+      await disposed;
+      dialog.append(editor);
+      return (await editor.getController()) !== controller;
+    };
+    window.nativeChrome = { controller, refresh, reconnect, calls };
+    refresh();
+  }, status);
+  const editor = page.locator("pixel-editor");
+  await expect(editor.getByRole("combobox", { name: "Direction" })).toBeVisible();
+  return editor;
+}
+
+const nativeChromeCalls = (page: Page) => page.evaluate(() => window.nativeChrome.calls);
+
+async function chooseNativeTool(editor: Locator, name: string, current: string) {
+  const tool = editor.getByRole("button", { name, exact: true });
+  if (!await tool.isVisible()) await editor.getByRole("button", { name: current, exact: true }).click();
+  await tool.click();
+}
+
+test.describe("native host chrome", () => {
+  test("named selectors route the user's changes alongside the native Close action", async ({ page }) => {
+    const editor = await openNativeChrome(page);
+    const move = editor.getByRole("combobox", { name: "Move", exact: true });
+    await expect(move).toHaveValue("walk");
+    await expect(move.locator("option", { hasText: "Attack" })).toBeDisabled();
+    await expect(editor.getByRole("combobox", { name: "Direction" })).toHaveValue("south");
+    await expect(editor.getByRole("combobox", { name: "State" })).toHaveValue("base");
+    expect(await nativeChromeCalls(page)).toEqual([]);
+
+    await move.selectOption({ label: "Standing joints" });
+    await editor.getByRole("combobox", { name: "Direction" }).selectOption({ label: "North" });
+    await editor.getByRole("combobox", { name: "State" }).selectOption({ label: "Armored" });
+    await editor.getByRole("button", { name: "Close animation editor" }).click();
+    expect(await nativeChromeCalls(page)).toEqual(["move:standing", "direction:north", "state:armored", "close"]);
+  });
+
+  test.describe("compact touch layout", () => {
+    test.use({ hasTouch: true });
+
+    for (const { width, height } of [{ width: 320, height: 568 }, { width: 844, height: 390 }]) {
+      test(`the host controls remain reachable at ${width} × ${height}`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        const editor = await openNativeChrome(page);
+        const selectorNames = ["State", "Move", "Direction"];
+        const actionNames = ["Save changes", "Close animation editor"];
+        const selectors = selectorNames.map((name) => editor.getByRole("combobox", { name, exact: true }));
+        const actions = actionNames.map((name) => editor.getByRole("button", { name, exact: true }));
+        const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+        for (const control of [...selectors, ...actions, editor.getByRole("button", { name: "Pencil", exact: true })]) {
+          await expect(control).toBeInViewport({ ratio: 1 });
+          await control.click({ trial: true });
+          if (coarse) {
+            const box = (await control.boundingBox())!;
+            expect(box.height).toBeGreaterThanOrEqual(44);
+            expect(box.width).toBeGreaterThanOrEqual(44);
+          }
+        }
+
+        const names = [...selectorNames, ...actionNames];
+        const focusable = [...selectors, ...actions].map((control) => control.and(editor.locator(":focus")));
+        const reached = new Set<string>();
+        for (let i = 0; i < 40 && reached.size < names.length; i++) {
+          await page.keyboard.press("Tab");
+          const focused = await Promise.all(focusable.map((control) => control.count()));
+          focused.forEach((count, index) => { if (count === 1) reached.add(names[index]!); });
+        }
+        expect([...reached].sort()).toEqual([...names].sort());
+        const close = actions[1]!;
+        await close.focus();
+        await page.keyboard.press("Enter");
+        await close.tap();
+        expect(await nativeChromeCalls(page)).toEqual(["close", "close"]);
+      });
+    }
+
+    test("a long mirror action stays visible beside the two selectors at 320px", async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 568 });
+      const editor = await openNativeChrome(page);
+      const label = "Nordwesten bearbeiten (Quelle für Südwesten)";
+      await page.evaluate((label) => {
+        const { controller, calls } = window.nativeChrome;
+        const art = "Außergewöhnlich langer Artworkname";
+        controller.setHostChrome({
+          controls: [
+            { id: "source", kind: "select", label: "Animation", value: "walk",
+              options: [{ value: "walk", label: art }], onChange: () => {} },
+            { id: "direction", kind: "select", label: "Blickrichtung", value: "sw",
+              options: [{ value: "sw", label: "Südwesten (gespiegelt)" }], onChange: () => {} },
+            { id: "mirror", kind: "button", label, icon: "flipH", onClick: () => { calls.push("mirror"); } },
+          ],
+        });
+        const app = document.querySelector("pixel-editor")!.shadowRoot!.querySelector<HTMLElement>(".app")!;
+        app.style.setProperty("--pe-safe-l", "12px");
+        app.style.setProperty("--pe-safe-r", "10px");
+      }, label);
+      const controls = editor.locator(".host-controls");
+      const mirror = controls.getByRole("button", { name: label });
+      const fields = controls.getByRole("combobox");
+      await expect(fields).toHaveCount(2);
+      await expect.poll(() => controls.evaluate((row) => {
+        const bounds = row.getBoundingClientRect();
+        return row.scrollWidth <= row.clientWidth && bounds.left >= 12 && bounds.right <= 310;
+      })).toBe(true);
+      await expect(mirror).toBeInViewport({ ratio: 1 });
+      for (const control of [fields.nth(0), fields.nth(1), mirror]) {
+        await control.click({ trial: true });
+        if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
+          const { width, height } = (await control.boundingBox())!;
+          expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+        }
+      }
+      await expect(mirror).toHaveText(label);
+      expect(await mirror.locator("span").last().evaluate((text) => {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const button = text.parentElement!.getBoundingClientRect();
+        return [...range.getClientRects()].every((line) => line.left >= button.left && line.right <= button.right);
+      })).toBe(true);
+      await mirror.tap();
+      expect(await nativeChromeCalls(page)).toEqual(["mirror"]);
+    });
+
+    test("the German compact Save keeps the full action name and tooltip", async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 568 });
+      const editor = await openNativeChrome(page);
+      const label = "In „Der Wanderer mit dem sehr langen Namen und dem Stahlschwert“ speichern";
+      await page.evaluate((label) => {
+        window.nativeChrome.controller.setSaveControl({ label, compactLabel: "Speichern" });
+      }, label);
+      const save = editor.getByRole("button", { name: label, exact: true });
+      await expect(save.getByText("Speichern", { exact: true })).toBeVisible();
+      await expect(save.getByText(label, { exact: true })).toBeHidden();
+      await expect(save).toHaveAttribute("data-tip", new RegExp("^" + label));
+      await expect(save).toBeInViewport({ ratio: 1 });
+      await save.tap();
+      expect(await nativeChromeCalls(page)).toEqual(["save"]);
+    });
+
+    test("native Options stays usable in short landscape", async ({ page }) => {
+      const editor = await openNativeChrome(page, "Joint adjustments are applied to the current frame.");
+      await page.evaluate(() => {
+        const controller = window.nativeChrome.controller;
+        const occurrences = controller.getState().frames.map(({ id }) => ({ frameId: id }));
+        controller.setClips([{ key: "walk", name: "Walk", occurrences }]);
+        controller.setActiveClip("walk");
+      });
+      const frames = editor.getByRole("listbox", { name: "Walk: frames" });
+      await expect(frames).toBeVisible();
+      await page.evaluate(() => window.nativeChrome.controller.setActiveClip(null));
+      await expect(editor.getByRole("button", { name: "Animate", exact: true })).toBeHidden();
+      await expect(editor.locator(".timeline")).toBeHidden();
+      await page.setViewportSize({ width: 844, height: 390 });
+      await chooseNativeTool(editor, "Adjust joints", "Pencil");
+      const trigger = editor.getByRole("button", { name: "Tool options", exact: true });
+      await expect(trigger).toBeInViewport({ ratio: 1 });
+      await trigger.tap();
+      const options = editor.getByRole("dialog", { name: "Tool options" });
+      await expect.poll(async () => {
+        const { left, right } = await page.evaluate(() => {
+          const controller = window.nativeChrome.controller;
+          return {
+            left: controller.documentToClient({ x: 0, y: 0 }).x,
+            right: controller.documentToClient({ x: controller.getState().width, y: 0 }).x,
+          };
+        });
+        const bounds = await options.boundingBox();
+        return !!bounds && (bounds.x >= right || bounds.x + bounds.width <= left);
+      }).toBe(true);
+      const snap = options.getByRole("button", { name: "Snap to pixels" });
+      await expect(snap).toBeFocused();
+      await snap.tap();
+      await trigger.tap();
+      await expect(options).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+      expect(await nativeChromeCalls(page)).toEqual(["snap"]);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.evaluate(() => window.nativeChrome.controller.setActiveClip("walk"));
+      await expect(frames).toBeVisible();
+    });
+  });
+
+  test("refreshing a focused selector applies the new value and invokes the current callback once", async ({ page }) => {
+    const editor = await openNativeChrome(page);
+    const move = editor.getByRole("combobox", { name: "Move", exact: true });
+    await move.focus();
+    await page.evaluate(() => window.nativeChrome.refresh(true));
+    await expect(move).toBeFocused();
+    await expect(move).toHaveValue("standing");
+    expect(await nativeChromeCalls(page)).toEqual([]);
+    await move.selectOption("walk");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect.poll(() => nativeChromeCalls(page)).toEqual(["updated move:walk", "save"]);
+  });
+
+  test("host tool options scroll without zooming and Escape returns focus without closing the host", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    const editor = await openNativeChrome(page);
+    await chooseNativeTool(editor, "Adjust joints", "Pencil");
+    const trigger = editor.getByRole("button", { name: /^(More options|Tool options)$/ });
+    await trigger.click();
+    const snap = editor.getByRole("button", { name: "Snap to pixels" });
+    await expect(snap).toBeFocused();
+    await expect(snap).toHaveAttribute("aria-pressed", "false");
+    await page.evaluate(() => window.nativeChrome.refresh(true));
+    await expect(snap).toBeFocused();
+    await expect(snap).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Enter");
+    expect(await nativeChromeCalls(page)).toEqual(["updated snap"]);
+    await editor.getByRole("button", { name: "Close animation editor" }).click({ trial: true });
+
+    const zoom = () => page.evaluate(() => window.nativeChrome.controller.getState().zoom);
+    await settle(page);
+    const before = await zoom();
+    const scroll = editor.locator(".pop").filter({ has: page.getByRole("button", { name: "Snap to pixels" }) });
+    // Use the editor popover's own scroll surface, above the canvas that would otherwise zoom.
+    await scroll.hover();
+    await page.mouse.wheel(0, 420);
+    await expect.poll(() => scroll.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    expect(await zoom()).toBe(before);
+
+    await page.keyboard.press("Escape");
+    await expect(snap).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(page.getByRole("dialog", { name: "Edit animation" })).toBeVisible();
+    expect(await nativeChromeCalls(page)).toEqual(["updated snap"]);
+
+    await chooseNativeTool(editor, "Pencil", "Adjust joints");
+    await trigger.click();
+    await expect(editor.getByRole("dialog", { name: "Tool options" })).toBeVisible();
+    await expect(snap).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect.poll(() => nativeChromeCalls(page)).toEqual(["updated snap", "cancel"]);
+  });
+
+  test("Options keeps focus when the host disables or removes the active control", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    const editor = await openNativeChrome(page);
+    await chooseNativeTool(editor, "Adjust joints", "Pencil");
+    const trigger = editor.getByRole("button", { name: "Tool options", exact: true });
+    await trigger.click();
+    const options = editor.getByRole("dialog", { name: "Tool options" });
+    await expect(options.getByRole("button", { name: "Snap to pixels" })).toBeFocused();
+    await page.evaluate(() => window.nativeChrome.refresh(false, "paired"));
+    await page.evaluate(() => window.nativeChrome.refresh(false, "disabled"));
+    const adjacent = options.getByRole("button", { name: "Reset joints" });
+    await expect(adjacent).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(adjacent).toBeFocused();
+
+    await page.evaluate(() => window.nativeChrome.refresh(false, "removed"));
+    await expect(adjacent).toHaveCount(0);
+    await expect(options).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(options).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    expect(await nativeChromeCalls(page)).toEqual([]);
+  });
+
+  test("repeated host nudges preserve built-in Move actions and the open Options focus", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    const editor = await openNativeChrome(page);
+    await page.evaluate(() => {
+      const { controller } = window.nativeChrome;
+      let steps = 0;
+      const publish = () => controller.setHostChrome({
+        toolOptions: {
+          tool: "move",
+          controls: [{
+            id: "nudge", kind: "button", label: "Nudge right",
+            onClick: () => { steps++; publish(); },
+          }],
+        },
+        status: { text: "Horizontal offset: " + steps + " px" },
+      });
+      publish();
+    });
+    await chooseNativeTool(editor, "Move", "Pencil");
+    const trigger = editor.getByRole("button", { name: "Tool options", exact: true });
+    await trigger.click();
+    const options = editor.getByRole("dialog", { name: "Tool options" });
+    const nudge = options.getByRole("button", { name: "Nudge right" });
+    const flip = options.getByRole("button", { name: "Flip horizontally" });
+    await expect(flip).toBeVisible();
+    await nudge.focus();
+    await page.keyboard.press("Enter");
+    await expect(nudge).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(nudge).toBeFocused();
+    await expect(flip).toBeVisible();
+    await expect(editor.getByRole("status").filter({ hasText: "Horizontal offset:" })).toHaveText("Horizontal offset: 2 px");
+
+    const dismiss = () => page.evaluate(() => window.nativeChrome.controller.dismissTransient());
+    expect(await dismiss()).toBe(true);
+    await expect(options).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    expect(await dismiss()).toBe(false);
+    expect(await nativeChromeCalls(page)).toEqual([]);
+  });
+
+  test("clearing and disconnecting remove native controls without retaining their callbacks", async ({ page }) => {
+    const editor = await openNativeChrome(page);
+    const move = editor.getByRole("combobox", { name: "Move", exact: true });
+    await move.focus();
+    await page.evaluate(() => window.nativeChrome.controller.setHostChrome(null));
+    await expect(move).toHaveCount(0);
+    await expect(editor.getByRole("button", { name: "Close animation editor" })).toBeVisible();
+    expect(await nativeChromeCalls(page)).toEqual([]);
+
+    await page.evaluate(() => window.nativeChrome.refresh());
+    await expect(move).toBeVisible();
+    await editor.getByRole("button", { name: "Adjust joints", exact: true }).click();
+    await editor.getByRole("button", { name: /^(More options|Tool options)$/ }).click();
+    const options = editor.getByRole("dialog", { name: "Tool options" });
+    await expect(options.getByText("Joint 1 · x 12, y 15", { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => window.nativeChrome.reconnect())).toBe(true);
+    await expect(move).toHaveCount(0);
+    await expect(options).toHaveCount(0);
+    await editor.getByRole("button", { name: "Close animation editor" }).click();
+    expect(await nativeChromeCalls(page)).toEqual(["close"]);
+  });
+
+  test("standalone editor keeps its usual chrome without host configuration", async ({ page }) => {
+    await page.goto("pixel-editor/");
+    const editor = page.locator("pixel-editor");
+    await expect(editor.getByRole("toolbar", { name: "Document" })).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Export" })).toBeVisible();
+    await expect(editor.getByRole("button", { name: /Close/ })).toHaveCount(0);
+    await expect(editor.getByRole("combobox", { name: /^(State|Move|Direction)$/ })).toHaveCount(0);
   });
 });

@@ -113,6 +113,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `projectDownload` | `boolean` | `true` — show "Download project file" in the Document menu |
 | `documentMenuItems` | `() => Array<{ label, run, disabled? }>` | — extra Document-menu rows, read each time the menu opens (the standalone app uses it for "Recover previous drawing") |
 | `onClose` | `() => void` | — (button hidden without it) |
+| `closeLabel` | `string` | `"Close editor"` (accessible name and tooltip) |
 | `onChange` | `() => void` | — called after every edit/undo/redo; debounce before heavy work |
 | `onDirtyChange` | `(dirty: boolean) => void` | — |
 | `onDocumentChange` | `() => void` | — called when the document is replaced (new, open, project) |
@@ -192,14 +193,28 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 | `fit()`, `saveView()`, `restoreView(view)` | Fit, then park and restore target, zoom and pan. |
 | `play()`, `pause()` | Playback moves the display cursor only. Pausing returns to the edit target. |
 | `setOnionSkin(on)` | Shows neighbouring frames faintly under the frame being edited. Off by default; the session keeps the choice across a re-insert. `getState().onionSkin` reports it. |
-| `setSaveControl({ visible?, label? } or null)` | Shows the editor's own Save button (no `onSave` needed). In a host session it sends `save-requested`, like Ctrl/⌘+S and the Document menu's Save row. `null` returns to the `onSave` default. Save is refused, with a notice, while a floating block overhangs its piece. |
+| `setSaveControl({ visible?, label?, compactLabel? } or null)` | Shows the editor's own Save button (no `onSave` needed). Supply a localized `compactLabel` for narrow layouts. The full label remains the accessible name and tooltip. In a host session it sends `save-requested`, like Ctrl/⌘+S and the Document menu's Save row. `null` returns to the `onSave` default. Save is refused, with a notice, while a floating block overhangs its piece. |
 | `setSaveState({ status, message? })` | `"saving"` disables Save, shows "Saving…" and stops further requests. `"saved"` and `"error"` show a notice (your message or a default) and enable Save for a retry. `"idle"` resets. A successful `acknowledgeSaved()`, a `load()` and disposal also return it to `"idle"`. |
 | `setDisplay(source or null)`, `invalidateDisplay()` | Show a host picture (`render(frameId)` returning `{ width, height, data }`) instead of the source. It is read-only, and the Eyedropper samples source pixels. |
 | `addOverlay({ render }, { order })`, `invalidateOverlays()` | Passive drawing on the canvas in a saved context, using `documentToCanvas`. Returns a disposer. |
 | `setInteraction(tool or null)` | One active host tool: `{ label, cursor?, begin(sample, ctx), hover?, keydown? }`. `begin` returns a gesture or nothing. A gesture gets `update(samples)` and exactly one `commit` or `cancel(reason)`. |
 | `setHostTools([{ button, interaction }])` | Host tools in the native rail, compact dock and tools popover, after the built-in tools. `button`: `{ label, icon, key?, about? }`, where `icon` is SVG path data on a 24 × 24 grid. Pressing one (or its one-letter shortcut) is `setInteraction(interaction)`; it shows as pressed while active. At most eight; `[]` removes them. A shortcut the editor uses is refused. |
-| `setClips(clips or null)` | Scopes the filmstrip, `,` and `.`, playback and onion skin to host clips: `{ key, name, occurrences: [{ frameId, duration?, label? }] }`, with repeated frames allowed. With clips but none active they do nothing; `null` restores the whole document. View state: not in history, cleared by `load`. |
+| `setHostChrome(chrome or null)` | Adds named native selectors, buttons, tool options, and status text to the editor workspace. See [Native host chrome](#native-host-chrome). |
+| `dismissTransient()` | Dismisses the innermost native dialog or popover and restores focus. Returns `false` when none is open, so a host can then handle Back or exit. |
+| `setClips(clips or null)` | Scopes the filmstrip, `,` and `.`, playback and onion skin to host clips: `{ key, name, occurrences: [{ frameId, duration?, label? }] }`, with repeated frames allowed. When no registered clip is active, the filmstrip steps out of the way for the artwork. `null` restores the whole document. View state: separate from Undo and cleared by `load`. |
 | `setActiveClip(key or null, occurrence?)` | Makes a clip active and moves the target to a position in it (by default the target's own, or the first). `getState()` reports `activeClip`, `activeOccurrence` and `displayOccurrence`. `setTarget()` outside the clip ends it. |
+
+### Native host chrome
+
+Use `setHostChrome({ controls, toolOptions, status })` with full chrome. Each property is optional. `controls` appear in the top chrome on wide and compact hosts. Put workspace choices like a source or facing there. Use `onClose` and `setSaveControl()` for the editor's own Close and Save actions.
+
+A control is either a native select with `{ id, kind: "select", label, value, options, onChange, disabled? }` or a button with `{ id, kind: "button", label, onClick, disabled?, pressed?, icon? }`. Select options have `{ value, label, disabled? }` and must have unique values. Buttons show their label and can include a stock editor icon (`IconName`). Set `pressed` for a toggle. Use plain text for labels and values.
+
+Publish a fresh configuration to update the controls. Keep each group's IDs unique and reuse them across updates to preserve the controls and keyboard focus. Select values are controlled. After a change, republish with the accepted value. Callbacks may return promises and errors appear in the editor's notice.
+
+`toolOptions: { tool?, controls?, details? }` applies while the matching built-in tool ID or host interaction object is active. Omit `tool` to match any host interaction. Controls appear with the active tool on wide hosts and in Tool options on compact hosts. The Tool options popover also shows `details`, an array of plain-text lines. Existing built-in options stay available.
+
+Use `status: { text, tone?: "info" | "error" }` for an announced message beneath the workspace controls. Leave it out when the message is resolved. Chrome survives document loads on the same controller. Pass `null` to remove it, or publish afresh after the element reconnects and creates a new controller.
 
 Refusal codes: `structure-fixed`, `cel-protected`, `tool-disabled`, `paste-disabled`, `export-disabled`, `display-read-only`, `replace-disabled`, `out-of-bounds`, `clipped`, `stale`, `unknown-address`, `duplicate-address`, `invalid-input`, `budget`, `busy`, `playback`, `preflight`, `no-session`, `disposed`.
 

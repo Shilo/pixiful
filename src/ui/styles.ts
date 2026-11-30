@@ -287,8 +287,11 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 }
 .bar.lead { left: var(--pe-edge-l); }
 .bar.trail { right: var(--pe-edge-r); }
-.bar.ctx { left: 50%; transform: translateX(-50%); padding: 0 8px 0 16px; gap: 8px; max-width: calc(100% - 2 * var(--pe-gap)); overflow-x: auto; scrollbar-width: none; }
+.bar.trail .close-btn { flex: none; }
+.native-options { display: contents; }
+.bar.ctx { top: var(--pe-host-ctx-top, var(--pe-edge-t)); left: 50%; transform: translateX(-50%); padding: 0 8px 0 16px; gap: 8px; max-width: calc(100% - 2 * var(--pe-gap)); overflow-x: auto; scrollbar-width: none; }
 .bar.ctx:empty { display: none; }
+.bar.ctx:has(.host-options-inline:not([hidden])) { width: max-content; }
 .bar.ctx .tool-name { font-weight: 600; white-space: nowrap; }
 .bar.ctx .hint { color: var(--pe-label-2); white-space: nowrap; padding-right: 8px; }
 .doc-btn { font-weight: 600; gap: 4px; padding: 0 6px 0 12px; max-width: 26ch; border-radius: 999px; }
@@ -300,6 +303,48 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .doc-btn .doc-glyph svg { width: 18px; height: 18px; color: var(--pe-label); }
 .bar button:not(.primary):not(.doc-btn) { border-radius: 999px; }
 .app:not(.has-history) .bar.lead .hist { display: none; }
+
+/* Host-supplied controls use the same floating capsule and native fields. */
+.host-controls, .host-status {
+  left: calc(50% + (var(--pe-safe-l) - var(--pe-safe-r)) / 2);
+  transform: translateX(-50%);
+  max-width: calc(100% - var(--pe-edge-l) - var(--pe-edge-r));
+}
+.host-controls {
+  width: max-content; height: auto; min-height: calc(var(--pe-ctl) + 12px); padding-block: 5px;
+  flex-wrap: wrap; justify-content: center; gap: 4px 6px; border-radius: 24px;
+}
+.host-controls > * { max-width: 100%; }
+.host-select { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.host-select .select-box, .host-select select { min-width: calc(var(--pe-ctl) + 2ch); }
+.host-select select { cursor: pointer; }
+.host-select select:disabled { color: var(--pe-label-3); cursor: default; }
+.host-controls .host-select { min-width: min(100%, 112px); }
+.host-controls .host-select .select-box { max-width: min(21ch, 100%); }
+.host-control-label { min-width: 0; color: var(--pe-label-2); font-weight: 600; }
+.host-controls .host-control-label { padding-inline-start: 4px; overflow-wrap: anywhere; }
+.host-controls .host-button, .host-options-full .host-button {
+  min-height: var(--pe-ctl); height: auto; max-width: 100%; padding-block: 4px; text-align: start; overflow-wrap: anywhere;
+}
+.host-button > span:first-child { flex: none; }
+.host-options-inline .host-button { white-space: nowrap; flex: none; }
+.host-button svg { width: 16px; height: 16px; vertical-align: middle; }
+.host-options-inline { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.host-options-full { display: flex; flex-wrap: wrap; gap: 4px; }
+.host-options-full .host-select { width: 100%; justify-content: space-between; min-height: calc(var(--pe-ctl) + 8px); padding: 2px 4px 2px 10px; }
+.host-options-full .host-select .select-box { max-width: 65%; }
+.host-option-details, .host-status { overflow-wrap: anywhere; }
+.host-option-details p { margin: 4px 10px 8px; color: var(--pe-label-2); }
+.host-status {
+  top: var(--pe-host-status-top);
+  width: max-content;
+  max-width: min(56ch, 100% - var(--pe-edge-l) - var(--pe-edge-r));
+  padding: 6px 12px;
+  border-radius: var(--pe-r-ctl);
+  background: var(--pe-surface-solid);
+  z-index: 3;
+}
+.host-status[data-tone="error"] { color: var(--pe-danger); }
 
 /* tool rail */
 .rail {
@@ -449,6 +494,9 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
   animation: pe-in var(--pe-dur) var(--pe-ease);
 }
 .notice[data-tone="error"] { color: var(--pe-danger); }
+.app:has(.host-status:not([hidden]), .host-controls:not([hidden])) .notice {
+  top: max(calc(var(--pe-edge-t) + var(--pe-ctl) + 20px), var(--pe-protected-bottom, 0px));
+}
 .exit-focus { left: 50%; top: var(--pe-edge-t); transform: translateX(-50%); border-radius: 999px; padding: 0 16px; font-weight: 600; }
 
 /* recede while drawing */
@@ -599,7 +647,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .op-acts { display: grid; gap: 2px; padding-top: 2px; border-top: 0.5px solid var(--pe-separator); margin-top: 2px; }
 .op-act { justify-content: flex-start; width: 100%; gap: 10px; padding: 0 10px; border-radius: 10px; }
 .op-act svg { width: 18px; height: 18px; color: var(--pe-label-2); }
-.options-pop > .primary { margin: 6px 4px 4px; }
+.options-pop .native-options > .primary { margin: 6px 4px 4px; }
 .bar.ctx .acts { display: inline-flex; align-items: center; gap: 2px; }
 .bar.ctx .ctx-more { color: var(--pe-label-2); }
 
@@ -644,7 +692,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 
 /* ---------------------------------------------------------------- measured layout */
 /* Tool options drop to a second row when they would touch the side groups. */
-.app.ctx-below .bar.ctx { top: calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px); }
+.app.ctx-below .bar.ctx { top: var(--pe-host-ctx-top, calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px)); }
 .app.ctx-below .panel { top: calc(var(--pe-edge-t) + var(--pe-gap) * 2 + (var(--pe-ctl) + 12px) * 2); max-height: calc(100% - (var(--pe-gap) * 5 + var(--pe-ctl) * 3 + 32px)); }
 /* Side groups shed secondary buttons (also in the Document menu) when they would collide. */
 .app.tight .bar.trail .opt, .app.tight .bar.lead .opt { display: none; }
@@ -653,11 +701,21 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .app.tighter .bar.lead .opt2, .app.tighter .bar.lead .sep { display: none; }
 /* Smallest touch embeds: Layers steps back into the Document menu (Show layers). */
 .app.tiniest .bar.trail .layers-btn { display: none; }
+.save-compact-text { display: none; }
+.app.save-compact .save-btn:has(.save-compact-text:not([hidden])) .save-text { display: none; }
+.app.save-compact .save-compact-text:not([hidden]) { display: inline; }
+.bar.trail:has(.save-btn:not([hidden])) { height: auto; min-height: calc(var(--pe-ctl) + 12px); padding-block: 5px; }
+.save-btn { white-space: nowrap; }
+.app.save-wrap .save-btn {
+  height: auto; min-height: var(--pe-ctl); max-width: var(--pe-save-max); padding-block: 4px;
+  white-space: normal; overflow-wrap: anywhere;
+}
 .app.tightest .bar.trail .export-btn .label-text { display: none; }
 .app.tightest .bar.trail .export-btn { padding: 0; width: var(--pe-ctl); }
 .app.tightest .bar.trail .sep { display: none; }
 /* Wide but short hosts: the options collapse into one Options button at the top centre. */
-.options-more { display: inline-flex; border-radius: 999px; font-weight: 600; padding: 0 14px 0 10px; left: 50%; transform: translateX(-50%); top: var(--pe-edge-t); }
+.options-more { display: none; border-radius: 999px; font-weight: 600; padding: 0 14px 0 10px; left: 50%; transform: translateX(-50%); top: var(--pe-host-ctx-top, var(--pe-edge-t)); }
+.app.ctx-collapsed .options-more { display: inline-flex; }
 .app.ctx-collapsed .bar.ctx { display: none; }
 /* A compact Layers sheet with no room above the colours covers them while it is open. */
 .app.sheet-covers .bar.ctx, .app.sheet-covers .palette { display: none !important; }
@@ -677,7 +735,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .options-more[aria-expanded="true"] { background: var(--pe-fill); }
 
 /* ---------------------------------------------------------------- chrome modes */
-.app[data-chrome="minimal"] .bar:not(.ctx) { display: none; }
+.app[data-chrome="minimal"] .bar:not(.ctx), .app[data-chrome="minimal"] .host-status { display: none; }
 .app[data-chrome="none"] .float { display: none; }
 
 /* ---------------------------------------------------------------- compact hosts (embeds, phones) */
@@ -709,7 +767,7 @@ button.toggle svg { width: 18px; height: 18px; }
   /* Tool options open from the Options button; the bar itself shows only while a selection is active. */
   .bar.ctx { display: none; top: auto; bottom: var(--pe-ctx-b, calc(var(--pe-edge-b) + 2 * (var(--pe-gap) + var(--pe-tool) + 8px))); padding: 0 6px; gap: 2px; }
   .app.ctx-live .bar.ctx { display: flex; }
-  .bar.ctx .tool-name, .bar.ctx .tool-name + .sep, .bar.ctx .seg, .bar.ctx .value, .bar.ctx .ctx-more, .bar.ctx > button.icon, .bar.ctx > button.toggle, .bar.ctx > .sep { display: none; }
+  .bar.ctx .tool-name, .bar.ctx .tool-name + .sep, .bar.ctx .seg, .bar.ctx .value, .bar.ctx .ctx-more, .bar.ctx .native-options > button.icon, .bar.ctx .native-options > button.toggle, .bar.ctx .native-options > .sep, .bar.ctx .host-options-inline { display: none; }
   .app.ctx-tight .bar.ctx .acts .xf { display: none; }
   /* The colour popover becomes a bottom sheet. */
   .pop:has(.colors) { left: 12px !important; right: 12px !important; top: auto !important; bottom: var(--pe-edge-b) !important; width: auto !important; border-radius: 20px; max-height: 60%; overflow: auto; overscroll-behavior: contain; }
@@ -732,6 +790,16 @@ button.toggle svg { width: 18px; height: 18px; }
   .timeline .compact-only { display: inline-flex; }
   .timeline .frame-list { flex: 1 1 auto; }
 }
+.app:has(.host-status:not([hidden]), .host-controls:not([hidden])) .panel {
+  top: max(calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px), var(--pe-protected-bottom, 0px));
+  max-height: calc(100% - var(--pe-protected-bottom, 0px) - var(--pe-edge-b));
+}
+@container pe (max-width: 640px) {
+  .app:has(.host-status:not([hidden]), .host-controls:not([hidden])) .zoombar {
+    top: max(calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px), var(--pe-protected-bottom, 0px));
+  }
+}
+
 /* Tiny boxes (small embeds): zoom steps back; pinch/wheel still zoom and Fit lives in the Document menu. */
 @container pe (max-width: 640px) and (max-height: 520px) {
   .zoombar { display: none; }
@@ -745,6 +813,11 @@ button.toggle svg { width: 18px; height: 18px; }
   .rail { flex-wrap: wrap; justify-content: center; overflow: visible; padding: 2px; left: var(--pe-safe-l); right: var(--pe-safe-r); transform: none; margin-inline: auto; width: fit-content; max-width: calc(100% - 4px - var(--pe-safe-l) - var(--pe-safe-r)); border-radius: 24px; }
 }
 @container pe (max-width: 440px) {
+  .save-btn:has(.save-compact-text:not([hidden])) .save-text { display: none; }
+  .save-compact-text:not([hidden]) { display: inline; }
+  .host-controls .host-select { flex-direction: column; align-items: stretch; gap: 2px; min-width: calc(var(--pe-ctl) + 2ch); }
+  .host-controls .host-select select { width: 100%; padding-inline-start: 6px; padding-inline-end: 22px; }
+  .host-controls .host-select .chev { right: 4px; }
   .doc-btn .name { display: none !important; }
   /* The unsaved dot becomes a badge on the document glyph. */
   .doc-btn { position: relative; }

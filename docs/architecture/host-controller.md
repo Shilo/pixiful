@@ -21,7 +21,7 @@ The controller is a narrow façade over those internals. Every controller call g
 - durable storage and conflict handling;
 - its compositor for any preview presentation;
 - the meaning of guide records;
-- its own buttons and inspectors.
+- its app-level actions and inspectors, including the state and callbacks for controls it places in the editor's native chrome.
 
 **What the editor retains:**
 - the working draft: pixels, draft records, history and the edit cursor;
@@ -204,6 +204,8 @@ Refusals are typed `{ code, message, address? }`. The UI shows `message` as a no
   - **A claimed gesture receives coalesced `update(samples)` and exactly one terminal call**: `commit(sample)`, or `cancel(reason)`. The reasons are `pointercancel`, `capture-lost`, `escape`, `pinch`, `second-pointer`, `tool-change`, `target-change`, `playback`, `blur`, `document` and `teardown`.
   - **Hover** is separate from dragging.
   - **`keydown`** may claim keys while the canvas has focus.
+- **`setHostChrome({ controls, toolOptions, status })`** describes the host's native workspace controls and status. The editor manages fit, layout, keyboard access, and control identity. The host keeps ownership of values and callbacks. See [Native host chrome](public-api.md#native-host-chrome).
+- **`dismissTransient()`** lets a host dismiss an editor-owned dialog or popover before processing a Back action.
 - **`setHostTools([{ button, interaction }])`** puts host tools in the editor's own tool controls, after the built-in tools: the desktop rail, the compact dock on phones and the tools popover. `button` is `{ label, icon, key?, about? }`. The icon is SVG path data on a 24 × 24 grid, stroked like the built-in icons; the editor builds the elements itself, so no host markup is inserted.
   - **Pressing it, or its shortcut,** is `setInteraction(interaction)`. It shows as pressed while that interaction is active, and a built-in tool ends it as before.
   - **In a collapsed dock** (narrow or short hosts), the active host tool is the one tool shown; pressing it opens every tool.
