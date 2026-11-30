@@ -192,6 +192,8 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 | `fit()`, `saveView()`, `restoreView(view)` | Fit, then park and restore target, zoom and pan. |
 | `play()`, `pause()` | Playback moves the display cursor only. Pausing returns to the edit target. |
 | `setOnionSkin(on)` | Shows neighbouring frames faintly under the frame being edited. Off by default; the session keeps the choice across a re-insert. `getState().onionSkin` reports it. |
+| `setSaveControl({ visible?, label? })` | Shows the editor's own Save button (no `onSave` needed). In a host session it sends `save-requested`, like Ctrl/⌘+S and the Document menu's Save row. |
+| `setSaveState({ status, message? })` | `"saving"` disables Save, shows "Saving…" and stops further requests. `"saved"` and `"error"` show a notice (your message or a default) and enable Save for a retry. `"idle"` resets. |
 | `setDisplay(source or null)`, `invalidateDisplay()` | Show a host picture (`render(frameId)` returning `{ width, height, data }`) instead of the source. It is read-only, and the Eyedropper samples source pixels. |
 | `addOverlay({ render }, { order })`, `invalidateOverlays()` | Passive drawing on the canvas in a saved context, using `documentToCanvas`. Returns a disposer. |
 | `setInteraction(tool or null)` | One active host tool: `{ label, cursor?, begin(sample, ctx), hover?, keydown? }`. `begin` returns a gesture or nothing. A gesture gets `update(samples)` and exactly one `commit` or `cancel(reason)`. |

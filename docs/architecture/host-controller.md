@@ -165,6 +165,12 @@ Refusals are typed `{ code, message, address? }`. The UI shows `message` as a no
 - **Clipping.** A visible pixel (alpha > 0) that would leave its cel's boundary refuses the whole move with `clipped`. Fully transparent words that land outside are dropped, and vacated pixels become `0,0,0,0`. Untouched pixels and other cels are never rewritten.
 - **Duplicate addresses** are refused. A zero delta, or content that is already all zero, is a no-op.
 - **Selections.** Moving a selection, and the standalone Move with its floating paste, are unchanged. Standalone Move may still clip at the canvas edge, as before.
+- **Floating pixels and transforms in a host session.** Floating pixels come from a selection being moved, a paste, or a flip or rotate. They are never placed with a visible pixel outside the cel's write boundary:
+  - **A flip or rotate** whose result would spill over stays floating. The part outside the piece is drawn half transparent, so the user can drag or nudge it back inside, or cancel with Escape or Undo.
+  - **Enter and Done** refuse to place an overhanging block, with `clipped`; it keeps floating.
+  - **An implicit settle** puts the block back where it came from, unchanged, with `clipped`, instead of clipping it. An implicit settle is a change of tool, target, frame or document, a host command, or a capture.
+
+  Standalone documents keep clipping at the canvas edge on Enter.
 
 ### 4.7 Playback and reference
 
@@ -192,6 +198,12 @@ Refusals are typed `{ code, message, address? }`. The UI shows `message` as a no
 - **Revisions.** History has a revision identity, separate from its monotonic `sequence`. Revisions are unique per realm and never reused:
   - Undo back to a saved point returns its token again;
   - a branch at the same depth, trimming, clearing and an oversized command each get new identities.
+- **One Undo rule for every route:** keyboard, toolbar, Document menu, `element.undo()`, `controller.undo()` and the two-finger tap.
+  - **Something live is cancelled first, and nothing else changes.** That covers a host gesture (its `cancel("undo")`, exactly once, and never a late commit), a stroke or drag, or a floating selection.
+  - **Only when nothing is live** does Undo reverse the last committed step.
+  - **The announcement names what happened:** "Cancelled", "Stroke cancelled", "Selection put back" or "Undid <label>".
+  - **`controller.undo()`** returns `changed: false` when it only cancelled.
+  - **Redo** does nothing while anything is live.
 - **Undo and Redo apply the command before moving the cursor.** If applying throws, the cursor and content stay put and the error is rethrown.
 - **`capture()`** is synchronous and detached. It holds the committed pixels of every allocated or declared cel, the draft records and the token, all from one state.
 - **`acknowledgeSaved(token)`** returns one of:

@@ -184,7 +184,15 @@ const ack = ctl.acknowledgeSaved(snap.token);       // "saved" | "superseded" | 
 
 ## Sizing
 
-The element is `display: block` and fills its own box; give it (or its container) a height. It adapts its layout to its own size with container queries and measurement: below 1000 px the Layers, Animate and Export labels become icons; at 640 px and below the tools move to a bottom dock with the palette row above it, tool options open from one Options button, and panels become full-width sheets; below 440 px the document title collapses. On short or tiny hosts the dock shows only the current tool and shares one row with the colours. All chrome stays inside the element. Minimum useful size is about 280 × 280.
+The element is `display: block` and fills its own box; give it (or its container) a height. It adapts its layout to its own size with container queries and measurement: below 1000 px the Layers, Animate and Export labels become icons; at 640 px and below the tools move to a bottom dock with the palette row above it, tool options open from one Options button, and panels become full-width sheets; below 440 px the document title collapses. On short or tiny hosts the dock shows only the current tool and shares one row with the colours. All chrome stays inside the element.
+
+**Short hosts.** The artwork always ends up fitted and on the canvas, including after a live resize in either direction.
+- **Under 300 px tall,** the timeline does not open by itself. It returns when the host grows, unless the user closed it. A timeline the user opens with Animate stays open.
+- **Compact hosts (640 px wide or less) under 220 px tall** put the colour well in the tool dock instead of a colour row.
+
+**Recommended minimum for full chrome:** about 320 × 300 with the timeline, or 280 × 240 without. Smaller hosts work, but the artwork is fitted over the remaining chrome. For a panel under about 200 px tall, give the editor more room, or use `chrome="minimal"` or `chrome="none"` with your own controls.
+
+The e2e suite checks the artwork, Save and Close as real click targets at 425 × 142, 273 × 221, 320 × 240 and 665 × 420, including live resizes.
 
 ## Theming
 
