@@ -1,10 +1,12 @@
 /**
- * "Studio" — the editor's design system (iteration 2).
+ * "Pixel paper" — the editor's design system (iteration 6, grown from the
+ * iteration 2 "Studio").
  *
- * Canvas first: the artwork sits on a full-bleed neutral matte and every
- * control floats above it in a few near-opaque groups, after the conventions
- * of Apple's pro editors on Mac and iPad (one tool column, the active tool's
- * options in the centre, toggled panels, one primary action).
+ * The artwork is a bright sheet of pixel paper on a full-bleed neutral matte.
+ * A few quiet groups float above it: tools on the left, the palette at the
+ * bottom, the active tool's one main option at the top. The chrome stays
+ * neutral; the only colour on screen is the user's palette and their drawing,
+ * plus one blue that marks what is selected or the one action to take.
  *
  * Tokens are CSS custom properties prefixed `--pe-` so hosts can theme the
  * editor from outside its shadow root.
@@ -43,12 +45,14 @@ export const STYLES = /* css */ `
   --pe-on-accent: #ffffff;
   --pe-danger: #ff6961;
   --pe-success: #30d158;
-  /* canvas */
-  --pe-check-a: #5e5e63;
-  --pe-grid: rgba(0, 0, 0, 0.18);
-  --pe-check-b: #56565b;
-  --pe-mark: rgba(255, 255, 255, 0.36);
-  --pe-artboard-shadow-color: rgba(0, 0, 0, 0.5);
+  /* canvas: the paper is light in both themes, so the drawing looks the same in each */
+  --pe-check-a: #e4e4e9;
+  --pe-check-b: #dbdbe1;
+  --pe-grid: rgba(0, 0, 0, 0.09);
+  --pe-artboard-shadow-color: rgba(0, 0, 0, 0.55);
+  /* tooltips */
+  --pe-tip: #3d3d43;
+  --pe-on-tip: rgba(255, 255, 255, 0.94);
   /* hairline that keeps any swatch colour visible on the surface */
   --pe-swatch-ring: inset 0 0 0 1px rgba(235, 235, 245, 0.42);
   /* depth */
@@ -66,11 +70,16 @@ export const STYLES = /* css */ `
   --pe-ctl: 32px;
   --pe-tool: 40px;
   --pe-swatch: 28px;
+  /* palette bar: a swatch's target width and the dot drawn inside it */
+  --pe-quick: 30px;
+  --pe-quick-dot: 22px;
   --pe-r-panel: 14px;
   --pe-r-ctl: 8px;
   /* type */
   --pe-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --pe-ease: cubic-bezier(0.2, 0, 0, 1);
+  /* settles with a small overshoot: sheets arriving, a picked swatch, the active tool */
+  --pe-spring: cubic-bezier(0.3, 1.45, 0.5, 1);
   --pe-dur: 200ms;
   font: 400 13px/18px var(--pe-font);
   letter-spacing: -0.006em;
@@ -104,10 +113,11 @@ export const STYLES = /* css */ `
   --pe-danger: #d70015;
   --pe-success: #248a3d;
   --pe-check-a: #ffffff;
-  --pe-check-b: #e9e9ee;
+  --pe-check-b: #f0f0f4;
   --pe-grid: rgba(0, 0, 0, 0.07);
-  --pe-mark: rgba(0, 0, 0, 0.32);
-  --pe-artboard-shadow-color: rgba(30, 30, 70, 0.16);
+  --pe-artboard-shadow-color: rgba(30, 30, 70, 0.18);
+  --pe-tip: #26262b;
+  --pe-on-tip: #ffffff;
   --pe-swatch-ring: inset 0 0 0 1px rgba(60, 60, 67, 0.6);
   --pe-shadow: 0 8px 28px rgba(20, 20, 50, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
   --pe-shadow-pop: 0 18px 50px rgba(20, 20, 50, 0.2), 0 2px 6px rgba(0, 0, 0, 0.1);
@@ -137,10 +147,11 @@ export const STYLES = /* css */ `
     --pe-danger: #d70015;
     --pe-success: #248a3d;
     --pe-check-a: #ffffff;
-    --pe-check-b: #e9e9ee;
+    --pe-check-b: #f0f0f4;
     --pe-grid: rgba(0, 0, 0, 0.07);
-    --pe-mark: rgba(0, 0, 0, 0.32);
-    --pe-artboard-shadow-color: rgba(30, 30, 70, 0.16);
+    --pe-artboard-shadow-color: rgba(30, 30, 70, 0.18);
+    --pe-tip: #26262b;
+    --pe-on-tip: #ffffff;
     --pe-swatch-ring: inset 0 0 0 1px rgba(60, 60, 67, 0.6);
     --pe-shadow: 0 8px 28px rgba(20, 20, 50, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
     --pe-shadow-pop: 0 18px 50px rgba(20, 20, 50, 0.2), 0 2px 6px rgba(0, 0, 0, 0.1);
@@ -148,7 +159,7 @@ export const STYLES = /* css */ `
 }
 /* Touch and pen: Apple's 44 pt minimum */
 @media (pointer: coarse) {
-  :host { --pe-ctl: 44px; --pe-tool: 44px; --pe-swatch: 44px; font-size: 15px; }
+  :host { --pe-ctl: 44px; --pe-tool: 44px; --pe-swatch: 44px; --pe-quick: 44px; --pe-quick-dot: 30px; font-size: 15px; }
   .colors .target { width: 44px !important; height: 44px !important; }
   .colors .section-title button { height: 44px !important; min-width: 44px !important; }
   .hue, .alpha { height: 28px !important; border-radius: 14px !important; }
@@ -162,7 +173,10 @@ export const STYLES = /* css */ `
   .anchor-grid button { width: 44px !important; height: 44px !important; }
   dialog .presets button, dialog .seg button { height: 44px !important; min-width: 44px !important; }
 }
-@media (prefers-reduced-motion: reduce) { :host { --pe-dur: 0ms; } }
+@media (prefers-reduced-motion: reduce) {
+  :host { --pe-dur: 0ms; }
+  .tip, .stage[data-art-room="low"] .start-hint { animation-duration: 1ms !important; }
+}
 /* Reduced transparency / increased contrast: fully opaque, stronger edges */
 @media (prefers-reduced-transparency: reduce) { :host { --pe-surface: var(--pe-surface-solid); --pe-blur: none; } }
 @media (prefers-contrast: more) {
@@ -200,6 +214,9 @@ button:disabled { color: var(--pe-label-3); cursor: default; }
 button[aria-pressed="true"] { background-color: var(--pe-fill); }
 button.labelled { font-weight: 600; padding: 0 12px 0 10px; }
 button.primary { background: var(--pe-accent-fill); color: var(--pe-on-accent); font-weight: 600; padding: 0 14px; border-radius: 999px; }
+button.labelled.primary { padding: 0 14px 0 12px; }
+/* Export fills in once there is something to export. */
+@media (prefers-reduced-motion: no-preference) { .export-btn { transition: background-color 320ms var(--pe-ease), color 320ms var(--pe-ease); } }
 button.primary:hover:not(:disabled) { background: var(--pe-accent-fill-hover); }
 button.secondary { background: var(--pe-fill); font-weight: 600; padding: 0 14px; border-radius: 999px; }
 button.danger { color: var(--pe-danger); }
@@ -213,20 +230,6 @@ button.danger { color: var(--pe-danger); }
 .seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 9px; background: var(--pe-fill-2); }
 .seg button { height: calc(var(--pe-ctl) - 4px); min-width: calc(var(--pe-ctl) - 4px); padding: 0 8px; border-radius: 7px; color: var(--pe-label-2); }
 .seg button[aria-checked="true"] { background: var(--pe-seg-on); color: var(--pe-label); box-shadow: 0 1px 3px rgba(0,0,0,.18), 0 0 0 0.5px var(--pe-separator); }
-
-/* Switch: the button is a full-size target; the iOS-style track is drawn inside it. */
-.switch { position: relative; width: max(var(--pe-ctl), 46px); height: var(--pe-ctl); min-width: 0; padding: 0; border-radius: 999px; flex: none; }
-.switch:hover:not(:disabled), .switch:active:not(:disabled) { background: transparent; }
-.switch::before { content: ""; position: absolute; left: 50%; top: 50%; width: 38px; height: 22px; margin: -11px 0 0 -19px; border-radius: 11px; background: var(--pe-fill); transition: background-color var(--pe-dur) var(--pe-ease); }
-.switch::after { content: ""; position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform var(--pe-dur) var(--pe-ease); }
-.switch[aria-checked="true"]::before { background: var(--pe-success); }
-.switch[aria-checked="true"]::after { transform: translateX(16px); }
-@media (pointer: coarse) {
-  .switch { width: 54px; }
-  .switch::before { width: 50px; height: 30px; margin: -15px 0 0 -25px; border-radius: 15px; }
-  .switch::after { width: 26px; height: 26px; margin: -13px 0 0 -23px; }
-  .switch[aria-checked="true"]::after { transform: translateX(20px); }
-}
 
 input[type="text"], input[type="number"], select {
   font: inherit; color: var(--pe-label);
@@ -251,15 +254,21 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 }
 .stage.dragging .drop { display: grid; }
 .start-hint {
-  position: absolute; left: var(--pe-art-x, 50%); top: calc(var(--pe-art-bottom, 50%) + 14px); transform: translateX(-50%);
-  font-size: 12px; color: var(--pe-label-2); white-space: nowrap; pointer-events: none; z-index: 1; text-align: center;
+  position: absolute; left: var(--pe-art-x, 50%); top: calc(var(--pe-art-bottom, 50%) + 14px); translate: -50% 0;
+  max-width: calc(100% - 24px);
+  font-size: 12px; color: var(--pe-label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; z-index: 1; text-align: center;
 }
 .app.stroking .start-hint { display: none; }
+.start-hint .short, .stage[data-art-room="low"] .start-hint .long { display: none; }
+.stage[data-art-room="low"] .start-hint .short { display: inline; }
 /* Little room under the artboard: the cue sits on its lower edge on a plate (it goes at the first mark). */
 .stage[data-art-room="low"] .start-hint {
   top: calc(var(--pe-art-bottom, 50%) - 34px); padding: 3px 10px; border-radius: 999px;
   background: var(--pe-surface-solid); box-shadow: var(--pe-shadow); z-index: 2;
+  /* It sits on the paper here, so it says its piece and leaves. */
+  animation: pe-hint-leave 600ms var(--pe-ease) 4s forwards;
 }
+@keyframes pe-hint-leave { to { opacity: 0; visibility: hidden; } }
 
 /* ---------------------------------------------------------------- floating groups */
 .float {
@@ -290,6 +299,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .doc-btn .doc-glyph { display: none; }
 .doc-btn .doc-glyph svg { width: 18px; height: 18px; color: var(--pe-label); }
 .bar button:not(.primary):not(.doc-btn) { border-radius: 999px; }
+.app:not(.has-history) .bar.lead .hist { display: none; }
 
 /* tool rail */
 .rail {
@@ -305,20 +315,53 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .rail .rule { width: 22px; height: 1px; background: var(--pe-separator); margin: 3px 0; flex: none; }
 .app.rail-2col .rail { display: grid; grid-template-columns: repeat(var(--pe-rail-cols, 2), var(--pe-tool)); gap: 4px; border-radius: 22px; overflow: visible; max-height: none; }
 .app.rail-2col .rail .rule { display: none; }
-.well { position: relative; width: var(--pe-tool); height: calc(var(--pe-tool) + 4px); padding: 0; border-radius: 12px; flex: none; }
-/* Colour well: two overlapping rounded swatches (primary in front), each with a ring that reads in both themes. */
+/* Colour well: the colour you draw with, large, with the second colour tucked behind it. */
+.well { position: relative; width: var(--pe-tool); height: var(--pe-tool); min-width: 0; padding: 0; border-radius: 50%; flex: none; }
 .well .a, .well .b { position: absolute; border-radius: 50%; }
-.well { background: var(--pe-fill-2); }
-.well .b { outline: 0.5px solid var(--pe-separator); }
 .well[aria-expanded="true"] { background: var(--pe-fill); }
-.well .b { width: 20px; height: 20px; right: 6px; bottom: 7px; box-shadow: var(--pe-swatch-ring), 0 0 0 1px var(--pe-separator); }
-.well .a { width: 20px; height: 20px; left: 6px; top: 7px; box-shadow: var(--pe-swatch-ring), 0 0 0 2px var(--pe-surface-solid), 0 0 0 3px var(--pe-separator); }
+.well .b { width: 44%; height: 44%; right: 9%; bottom: 9%; box-shadow: var(--pe-swatch-ring); }
+.well .a { width: 62%; height: 62%; left: 9%; top: 9%; box-shadow: var(--pe-swatch-ring), 0 0 0 2px var(--pe-surface-solid); }
+
+/* palette bar */
+.palette {
+  left: var(--pe-pal-x, 50%); bottom: var(--pe-pal-b, var(--pe-edge-b)); translate: -50% 0;
+  display: flex; align-items: center; gap: 2px;
+  height: calc(var(--pe-ctl) + 12px); padding: 0 6px 0 2px; border-radius: 999px;
+  max-width: var(--pe-pal-max, none);
+}
+.app.pal-off .palette { display: none; }
+.quick {
+  display: flex; align-items: center; flex: 0 1 auto; min-width: 0;
+  max-width: calc(12 * var(--pe-quick));
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
+}
+.quick::-webkit-scrollbar { display: none; }
+/* More colours wait off the edge: the strip fades where it continues. */
+.quick[data-more="r"] { mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); }
+.quick[data-more="l"] { mask-image: linear-gradient(to left, #000 calc(100% - 22px), transparent); }
+.quick[data-more="lr"] { mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 22px), transparent); }
+/* The button is the target; the dot inside it is the swatch. */
+.quick .swatch { width: var(--pe-quick); height: calc(var(--pe-ctl) + 8px); border-radius: 999px; flex: none; background: none; box-shadow: none; }
+.quick .swatch::before {
+  content: ""; width: var(--pe-quick-dot); height: var(--pe-quick-dot); border-radius: 50%;
+  background-image: linear-gradient(var(--c), var(--c)), conic-gradient(#c8c8cc 25%, #fff 0 50%, #c8c8cc 0 75%, #fff 0); background-size: 100% 100%, 10px 10px;
+  box-shadow: var(--pe-swatch-ring);
+}
+@media (hover: hover) {
+  .quick .swatch:hover:not(:disabled) { background: none; transform: none; }
+  .quick .swatch:hover::before { scale: 1.14; }
+}
+.quick .swatch:active:not(:disabled) { background: none; }
+.quick .swatch:focus-visible { outline-offset: -3px; }
+.quick .swatch[aria-selected="true"] { box-shadow: none; }
+.quick .swatch[aria-selected="true"]::before { box-shadow: var(--pe-swatch-ring), 0 0 0 2px var(--pe-surface-solid), 0 0 0 4px var(--pe-accent); }
+.quick-options { display: none; }
 .checks { background-image: linear-gradient(var(--c), var(--c)), conic-gradient(#c8c8cc 25%, #fff 0 50%, #c8c8cc 0 75%, #fff 0); background-size: 100% 100%, 10px 10px; }
 
 /* zoom */
 .zoombar { right: var(--pe-edge-r); bottom: var(--pe-edge-b); display: flex; align-items: center; height: calc(var(--pe-ctl) + 12px); padding: 0 6px; border-radius: 999px; }
 .zoombar button { border-radius: 999px; }
-.zoombar .zoom-btn { min-width: 64px; font-weight: 600; font-size: 12px; }
+.zoombar .zoom-btn { min-width: 52px; font-weight: 600; font-size: 12px; }
 .zoombar .coords { color: var(--pe-label-2); font-size: 12px; padding: 0 8px; min-width: 76px; text-align: center; }
 
 /* panels */
@@ -329,15 +372,16 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
   border-radius: var(--pe-r-panel);
   background: var(--pe-surface-solid);
   -webkit-backdrop-filter: none; backdrop-filter: none;
-  animation: pe-grow var(--pe-dur) var(--pe-ease);
+  animation: pe-grow var(--pe-dur) var(--pe-spring);
 }
-@keyframes pe-grow { from { transform: scale(0.98); } to { transform: none; } }
+@keyframes pe-grow { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
 .panel header { display: flex; align-items: center; gap: 2px; padding: 8px 8px 4px 14px; }
 .panel h2 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; }
 .panel header button { border-radius: 999px; }
 .panel footer { display: flex; align-items: center; gap: 2px; padding: 6px 8px 8px; border-top: 0.5px solid var(--pe-separator); }
 .panel footer .grow { flex: 1; }
-@keyframes pe-in { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: none; } }
+@keyframes pe-in { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
+@keyframes pe-pop { 0% { scale: 1; } 40% { scale: 1.22; } 100% { scale: 1; } }
 
 .layer-list { list-style: none; margin: 0; padding: 2px 6px 6px; overflow-y: auto; flex: 1 1 auto; min-height: 56px; }
 .layer { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px; border-radius: 10px; padding-right: 4px; }
@@ -416,7 +460,16 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
   background: var(--pe-surface-solid); color: var(--pe-label);
   border: 0.5px solid var(--pe-border); border-radius: var(--pe-r-panel);
   box-shadow: var(--pe-shadow-pop);
-  animation: pe-in var(--pe-dur) var(--pe-ease);
+  animation: pe-in var(--pe-dur) var(--pe-spring);
+}
+/* A popover taller than its host scrolls; soft edges show where it continues (they sit under the first and last rows at rest). */
+.pop {
+  background:
+    linear-gradient(var(--pe-surface-solid) 40%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--pe-surface-solid) 60%) bottom / 100% 28px no-repeat local,
+    linear-gradient(rgba(0, 0, 0, 0.3), transparent) top / 100% 12px no-repeat scroll,
+    linear-gradient(transparent, rgba(0, 0, 0, 0.3)) bottom / 100% 12px no-repeat scroll,
+    var(--pe-surface-solid);
 }
 .menu { display: flex; flex-direction: column; min-width: 220px; }
 .menu button { justify-content: flex-start; width: 100%; height: 30px; padding: 0 10px; gap: 10px; border-radius: 7px; }
@@ -445,9 +498,9 @@ dialog .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 dialog .row > * { min-width: 0; }
 dialog .row input[type="range"] { flex: 1 1 120px; }
 dialog .row input[type="text"] { flex: 1 1 140px; }
-dialog .row > span:first-child { min-width: 80px; color: var(--pe-label-2); }
-dialog .actions { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 20px; position: sticky; bottom: 0; background: var(--pe-surface-solid); }
-dialog .actions button { border-radius: 999px; padding: 0 16px; }
+dialog .row > span:first-child { min-width: 64px; color: var(--pe-label-2); }
+dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 20px 20px; position: sticky; bottom: 0; background: var(--pe-surface-solid); }
+dialog .actions button { border-radius: 999px; padding: 0 16px; white-space: nowrap; }
 dialog .actions button:not(.primary) { background: var(--pe-fill); font-weight: 500; }
 dialog .presets { display: flex; flex-wrap: wrap; gap: 6px; }
 dialog .presets button { background: var(--pe-fill-2); height: 32px; padding: 0 12px; border-radius: 999px; font-variant-numeric: tabular-nums; }
@@ -457,8 +510,8 @@ dialog .presets button[aria-pressed="true"] { background: var(--pe-accent-tint);
 .anchor-grid button[aria-checked="true"] { background: var(--pe-accent-fill); }
 .error-text { color: var(--pe-danger); }
 .error-text:empty { display: none; }
-.select-box { position: relative; display: inline-flex; }
-.select-box select { padding-right: 30px; }
+.select-box { position: relative; display: inline-flex; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.select-box select { padding-right: 30px; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .select-box .chev { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--pe-label-2); display: inline-flex; }
 .select-box .chev svg { width: 16px; height: 16px; }
 
@@ -511,6 +564,66 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+/* ---------------------------------------------------------------- tooltips */
+.tip {
+  position: absolute; z-index: 40; pointer-events: none;
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px;
+  max-width: 232px; padding: 6px 10px; border-radius: 10px;
+  background: var(--pe-tip); color: var(--pe-on-tip);
+  font-size: 12px; line-height: 16px; box-shadow: var(--pe-shadow);
+  animation: pe-fade 120ms var(--pe-ease);
+}
+.tip-name { font-weight: 600; }
+.tip kbd { font: inherit; opacity: 0.7; }
+.tip-about { flex-basis: 100%; opacity: 0.8; }
+
+/* ---------------------------------------------------------------- options popover */
+.options-pop { display: grid; gap: 2px; padding: 2px; width: 280px; max-width: 100%; }
+.options-pop .tool-name { font-weight: 600; padding: 8px 10px 4px; }
+.options-pop .hint { padding: 4px 10px 8px; color: var(--pe-label-2); }
+.op-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: calc(var(--pe-ctl) + 8px); padding: 2px 4px 2px 10px; }
+.op-label { font-weight: 500; }
+.op-ctl { display: inline-flex; align-items: center; gap: 2px; }
+.op-ctl button.icon { border-radius: 999px; }
+.op-switch { width: 100%; height: auto; min-height: calc(var(--pe-ctl) + 16px); justify-content: space-between; gap: 12px; padding: 6px 8px 6px 10px; border-radius: 10px; text-align: left; }
+.op-text { display: grid; min-width: 0; }
+.op-about { font-size: 12px; line-height: 16px; color: var(--pe-label-2); white-space: normal; }
+.sw { position: relative; flex: none; width: 38px; height: 22px; border-radius: 11px; background: var(--pe-fill); transition: background-color var(--pe-dur) var(--pe-ease); }
+.sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: translate var(--pe-dur) var(--pe-spring); }
+.op-switch[aria-checked="true"] .sw { background: var(--pe-success); }
+.op-switch[aria-checked="true"] .sw::after { translate: 16px 0; }
+.op-acts { display: grid; gap: 2px; padding-top: 2px; border-top: 0.5px solid var(--pe-separator); margin-top: 2px; }
+.op-act { justify-content: flex-start; width: 100%; gap: 10px; padding: 0 10px; border-radius: 10px; }
+.op-act svg { width: 18px; height: 18px; color: var(--pe-label-2); }
+.options-pop > .primary { margin: 6px 4px 4px; }
+.bar.ctx .acts { display: inline-flex; align-items: center; gap: 2px; }
+.bar.ctx .ctx-more { color: var(--pe-label-2); }
+
+/* ---------------------------------------------------------------- export preview */
+.export-stage { display: grid; place-items: center; min-height: 120px; padding: 16px; border-radius: 12px; background: var(--pe-fill-2); }
+.export-preview {
+  max-width: 100%; image-rendering: pixelated; border-radius: 3px;
+  background-color: var(--pe-check-a); background-image: conic-gradient(var(--pe-check-b) 25%, transparent 0 50%, var(--pe-check-b) 0 75%, transparent 0); background-size: 12px 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+}
+
+/* ---------------------------------------------------------------- motion */
+/* Controls answer a press; sheets settle; a picked colour pops. Nothing on the canvas animates. */
+@media (prefers-reduced-motion: no-preference) {
+  .icon, .rail button, .labelled, .seg button, .well, .frame, .toggle, .doc-btn { transition: scale 140ms var(--pe-ease), background-color 140ms var(--pe-ease); }
+  .icon:active:not(:disabled), .rail button:active, .labelled:active:not(:disabled), .seg button:active, .well:active, .frame:active, .toggle:active, .doc-btn:active { scale: 0.92; }
+  .rail button[aria-pressed="true"] svg { animation: pe-pop 300ms var(--pe-ease); }
+  .quick .swatch::before { transition: scale 140ms var(--pe-ease); }
+  .quick .swatch.picked::before { animation: pe-pop 300ms var(--pe-ease); }
+  .well.changed .a { animation: pe-pop 300ms var(--pe-ease); }
+  /* Undo and Redo arrive with the first edit. */
+  .app.has-history .bar.lead button.hist { animation: pe-in 260ms var(--pe-spring); }
+  /* First run: the cue under the paper breathes twice, then rests. It is visible from the first frame. */
+  .start-hint { animation: pe-breathe 2.6s ease-in-out 900ms 2; }
+  .stage[data-art-room="low"] .start-hint { animation: pe-hint-leave 600ms var(--pe-ease) 4s forwards; }
+}
+@keyframes pe-breathe { 50% { opacity: 0.4; } }
+
 /* ---------------------------------------------------------------- forced colours */
 @media (forced-colors: active) {
   button.primary { forced-color-adjust: none; background: Highlight; color: HighlightText; }
@@ -519,6 +632,9 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
   .swatch, .well .a, .well .b, .colors .target, .sv, .hue, .alpha, .preview-chip, .thumb, .frame canvas, .stage canvas { forced-color-adjust: none; }
   .rail button[aria-pressed="true"], .seg button[aria-checked="true"], .layer.selected, .frame.frame-current,
   .swatch[aria-selected="true"], .colors .target[aria-checked="true"], button[aria-pressed="true"] { outline: 3px solid Highlight; outline-offset: 1px; }
+  .quick .swatch::before, .sw, .export-preview { forced-color-adjust: none; }
+  .op-switch[aria-checked="true"] .sw { background: Highlight; }
+  .tip { border: 1px solid CanvasText; }
   .float, .pop, dialog { border: 1px solid CanvasText; }
 }
 
@@ -531,31 +647,24 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .app.tl-compact .timeline .wide-only { display: none; }
 .timeline .frame-list { flex: 1 1 auto; min-width: 56px; }
 .app.tighter .bar.lead .opt2, .app.tighter .bar.lead .sep { display: none; }
-.app.tighter .bar.trail .primary { padding: 0 12px; }
-.tightest-only { display: none; }
 /* Smallest touch embeds: Layers steps back into the Document menu (Show layers). */
 .app.tiniest .bar.trail .layers-btn { display: none; }
 .app.tightest .bar.trail .export-btn .label-text { display: none; }
-.app.tightest .bar.trail .export-btn .tightest-only { display: inline-flex; }
 .app.tightest .bar.trail .export-btn { padding: 0; width: var(--pe-ctl); }
 .app.tightest .bar.trail .sep { display: none; }
+/* Wide but short hosts: the options collapse into one Options button at the top centre. */
 .options-more { display: inline-flex; border-radius: 999px; font-weight: 600; padding: 0 14px 0 10px; left: 50%; transform: translateX(-50%); top: var(--pe-edge-t); }
-/* Compact: the Options button sits where the options bar would, just above the dock. */
-@container pe (max-width: 640px) { .options-more { top: auto; bottom: calc(var(--pe-edge-b) + var(--pe-gap) + var(--pe-rail-h, calc(var(--pe-tool) + 8px))); } }
 .app.ctx-collapsed .bar.ctx { display: none; }
-.app.sheet-covers .bar.ctx, .app.sheet-covers .options-more { display: none !important; }
-/* Narrowest hosts: the dock shows the current tool (pressing it opens all tools); Options shares its row. */
+/* A compact Layers sheet with no room above the colours covers them while it is open. */
+.app.sheet-covers .bar.ctx, .app.sheet-covers .palette { display: none !important; }
+/* Tight compact hosts: the dock shows the current tool (pressing it opens all tools) and shares its row with the colours. */
 .app.tools-collapsed .rail > button[data-tool]:not([aria-pressed="true"]), .app.tools-collapsed .rail .rule { display: none; }
 .app.tools-collapsed .rail { left: var(--pe-edge-l) !important; right: auto !important; margin: 0 !important; transform: none !important; flex-wrap: nowrap !important; width: auto !important; }
-.app.tools-collapsed .options-more { bottom: var(--pe-edge-b) !important; }
 .tools-pop { display: grid; grid-template-columns: repeat(4, var(--pe-tool)); gap: 4px; padding: 6px; }
 .tools-pop button { width: var(--pe-tool); height: var(--pe-tool); border-radius: 50%; }
 .tools-pop button[aria-pressed="true"] { background: var(--pe-accent-fill); color: var(--pe-on-accent); }
 .options-more { height: calc(var(--pe-ctl) + 12px); padding: 0 18px 0 14px; }
 .options-more[aria-expanded="true"] { background: var(--pe-fill); }
-.options-pop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; max-width: 300px; }
-.options-pop .tool-name { font-weight: 600; width: 100%; padding: 2px 4px 4px; }
-.options-pop .sep { display: none; }
 
 /* ---------------------------------------------------------------- chrome modes */
 .app[data-chrome="minimal"] .bar:not(.ctx) { display: none; }
@@ -567,9 +676,6 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
   .bar.trail button.labelled { padding: 0; width: var(--pe-ctl); }
   .bar.ctx .hint { display: none; }
 }
-.bar.trail .well { width: var(--pe-ctl); height: var(--pe-ctl); }
-.bar.trail .well .a { width: 17px; height: 17px; left: calc(50% - 14px); top: calc(50% - 13px); }
-.bar.trail .well .b { width: 17px; height: 17px; right: calc(50% - 14px); bottom: calc(50% - 13px); }
 button.toggle { gap: 6px; padding: 0 10px; color: var(--pe-label-2); font-weight: 500; border-radius: 999px; white-space: nowrap; flex: none; }
 button.toggle[aria-pressed="true"] { background: var(--pe-fill); color: var(--pe-label); }
 button.toggle[aria-pressed="true"] svg { color: var(--pe-accent); }
@@ -577,22 +683,24 @@ button.toggle svg { width: 18px; height: 18px; }
 /* Toggle labels collapse to icons only when the options would not otherwise fit (measured). */
 .app.ctx-icons .bar.ctx button.toggle .label-text { display: none; }
 .app.ctx-icons .bar.ctx button.toggle { padding: 0; width: var(--pe-ctl); }
-.bar.ctx .pop-label { display: none; }
-.options-pop button.icon:has(.pop-label) { width: auto; padding: 0 12px 0 8px; gap: 6px; border-radius: 999px; }
 @container pe (max-width: 640px) {
-  /* Tools move to a bottom dock; the options bar sits just above it. */
+  /* A bottom stack: tools in a dock, colours in a row above it, selection actions above that. */
   .rail { top: auto; bottom: var(--pe-edge-b); left: 50%; transform: translateX(-50%); flex-direction: row; max-width: calc(100% - 2 * var(--pe-gap)); max-height: none; overflow-x: auto; overflow-y: hidden; border-radius: 999px; }
   .rail { gap: 0; padding: 4px; }
   .rail .rule { display: none; }
-  .bar.ctx { top: auto; bottom: calc(var(--pe-edge-b) + var(--pe-gap) + var(--pe-rail-h, calc(var(--pe-tool) + 8px))); padding: 0 6px; }
-  .bar.ctx .tool-name, .bar.ctx .tool-name + .sep { display: none; }
-  .bar.ctx { gap: 2px; }
-  .bar.ctx .sep { margin: 0 4px; }
-  .bar.ctx button.toggle .label-text { display: none; }
-  .bar.ctx button.toggle { padding: 0; width: var(--pe-ctl); }
-  .bar.trail .export-btn .label-text { display: none; }
-  .bar.trail .export-btn .tightest-only { display: inline-flex; }
-  .bar.trail .export-btn { padding: 0; width: var(--pe-ctl); }
+  .palette {
+    left: var(--pe-pal-l, var(--pe-edge-l)); right: var(--pe-edge-r); translate: none; max-width: none;
+    bottom: var(--pe-pal-b, calc(var(--pe-edge-b) + var(--pe-gap) + var(--pe-tool) + 8px));
+    height: calc(var(--pe-tool) + 10px); padding: 0 4px;
+  }
+  .quick { flex: 1 1 0; max-width: none; }
+  .quick-options { display: inline-flex; flex: none; border-radius: 999px; color: var(--pe-label-2); }
+  .quick-options[aria-expanded="true"] { background: var(--pe-fill); color: var(--pe-label); }
+  /* Tool options open from the Options button; the bar itself shows only while a selection is active. */
+  .bar.ctx { display: none; top: auto; bottom: var(--pe-ctx-b, calc(var(--pe-edge-b) + 2 * (var(--pe-gap) + var(--pe-tool) + 8px))); padding: 0 6px; gap: 2px; }
+  .app.ctx-live .bar.ctx { display: flex; }
+  .bar.ctx .tool-name, .bar.ctx .tool-name + .sep, .bar.ctx .seg, .bar.ctx .value, .bar.ctx .ctx-more, .bar.ctx > button.icon, .bar.ctx > button.toggle, .bar.ctx > .sep { display: none; }
+  .app.ctx-tight .bar.ctx .acts .xf { display: none; }
   /* The colour popover becomes a bottom sheet. */
   .pop:has(.colors) { left: 12px !important; right: 12px !important; top: auto !important; bottom: var(--pe-edge-b) !important; width: auto !important; border-radius: 20px; max-height: 60%; overflow: auto; overscroll-behavior: contain; }
   .pop:has(.colors) .colors { width: 100%; }
@@ -602,10 +710,11 @@ button.toggle svg { width: 18px; height: 18px; }
   .pop:has(.colors) .colors, .pop:has(.colors) .colors-body { grid-template-columns: minmax(0, 1fr); min-width: 0; }
   .zoombar { top: calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px); bottom: auto; }
   .zoombar .coords { display: none; }
+  .pop:has(.options-pop) { max-width: calc(100% - 16px); }
   .panel { left: var(--pe-gap); right: var(--pe-gap); width: auto; z-index: 4; max-height: calc(100% - (var(--pe-gap) * 5 + var(--pe-ctl) * 2 + var(--pe-tool) + 30px)); }
   .timeline {
     left: var(--pe-gap); right: var(--pe-gap); transform: none; max-width: none; z-index: 4;
-    bottom: calc(var(--pe-edge-b) + var(--pe-gap) * 2 + var(--pe-rail-h, calc(var(--pe-tool) + 8px)) + var(--pe-ctx-h, calc(var(--pe-ctl) + 12px)));
+    bottom: var(--pe-tl-b, calc(var(--pe-edge-b) + 2 * (var(--pe-gap) + var(--pe-tool) + 8px)));
     height: auto; padding: 4px 6px;
   }
   .timeline .wide-only { display: none; }

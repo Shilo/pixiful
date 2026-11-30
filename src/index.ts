@@ -24,7 +24,7 @@ export type {
   EditPolicy, EditProposal, Capabilities, ChangeSummary, DisplaySource, ParkedView,
   ViewportInteraction, Gesture, GestureContext, GestureCancelReason, PointerSample, PassiveOverlay, OverlayRenderContext,
 } from "./host/types.js";
-export type { ToolId, ToolAlias, EditorState } from "./types.js";
+export type { ToolId, ToolAlias, EditorState, ToolOptions } from "./types.js";
 
 export const DEFAULT_TAG = "pixel-editor";
 

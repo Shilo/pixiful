@@ -100,7 +100,7 @@ async function start(): Promise<void> {
   el.options = {
     title: saved?.title ?? "Untitled",
     project: saved?.project,
-    saveLabel: "Save",
+    saveLabel: "Save project", // a file you can open again later; Export makes the picture
     saveButton: false, // recovery protects work; ⌘S / the Document menu save; Export is the primary action
     projectDownload: false, // Save already writes the project file
     onSaveStart: () => {
@@ -142,6 +142,14 @@ async function start(): Promise<void> {
     editSeq = 0;
     schedule();
   });
+  // The browser tab names the drawing (and marks unsaved work), like a document window.
+  const syncTabTitle = () => {
+    const title = el.info?.title ?? "Untitled";
+    document.title = `${el.dirty ? "• " : ""}${title} · Pixel Editor`;
+  };
+  for (const type of ["documentchange", "dirtychange"]) el.addEventListener(type, () => setTimeout(syncTabTitle));
+  el.addEventListener("pe-title", syncTabTitle);
+  syncTabTitle();
   document.body.classList.add("ready");
   el.focus();
   window.addEventListener("beforeunload", (e) => {

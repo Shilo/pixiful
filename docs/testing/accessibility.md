@@ -10,7 +10,9 @@ Target: WCAG 2.2 AA for the editor chrome. The artwork itself is a visual medium
 - **Announcements.** A polite live region reports tool changes, undo and redo (with what was undone), zoom changes from the keyboard, layer and frame additions and deletions, transparency lock, playback state, selection sizes and errors. A repeated message is re-announced.
 - **Touch targets.** Controls are at least 44 px on coarse pointers, including dialog buttons, swatches, and the hit areas of the hue and alpha tracks.
 - **Contrast and themes.** Text meets 4.5:1 in both themes; `label-3` is reserved for disabled states and decoration. A forced-colours mode keeps primary actions, focus rings and input borders visible.
-- **Motion.** Transitions respect `prefers-reduced-motion`.
+- **Tooltips and descriptions.** Controls carry no native `title`. A tooltip (name, shortcut, one plain line) shows on hover and on keyboard focus; the same shortcut and line are the control's accessible description (`aria-description`), so assistive technology gets what the tooltip shows.
+- **Focus never falls out of the editor.** When Undo or Redo disables itself while focused, focus moves to the other history button or the canvas, so shortcuts keep working (iteration 6).
+- **Motion.** Transitions and the press, pop and settle animations respect `prefers-reduced-motion`. Nothing is hidden until an animation runs.
 
 ## Limits
 

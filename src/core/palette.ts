@@ -2,13 +2,15 @@ import { parseHex, rgba, type Color } from "./color.js";
 
 /**
  * The default palette: 24 colours authored for this project (not taken from
- * any published palette). Ramps run dark → light so neighbours shade well.
+ * any published palette). Ordered like a box of crayons: the twelve basics
+ * first (they are the swatches a beginner sees on screen), then twelve
+ * darker and lighter shades of them.
  */
 const HEX = [
-  "#14121c", "#3b3848", "#6e6a7c", "#a9a5b4", "#e6e3ea", "#ffffff",
-  "#3a1d2b", "#7a2e3a", "#c24a3f", "#ec8a4b", "#f6c66d", "#fbeeb0",
-  "#173a3a", "#1f6b4f", "#4fa34a", "#a2d364", "#1b2a5c", "#2f56a8",
-  "#4d9be6", "#9fd8f0", "#4a2a66", "#8e4fa8", "#e284b8", "#7a5434",
+  "#14121c", "#ffffff", "#c24a3f", "#ec8a4b", "#f6c66d", "#4fa34a",
+  "#4d9be6", "#2f56a8", "#8e4fa8", "#e284b8", "#7a5434", "#a9a5b4",
+  "#3b3848", "#6e6a7c", "#e6e3ea", "#3a1d2b", "#7a2e3a", "#fbeeb0",
+  "#173a3a", "#1f6b4f", "#a2d364", "#1b2a5c", "#9fd8f0", "#4a2a66",
 ];
 
 export const DEFAULT_PALETTE: Color[] = HEX.map((h) => parseHex(h)!);

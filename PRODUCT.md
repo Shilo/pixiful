@@ -43,6 +43,7 @@ Same editing engine everywhere: one framework-free package that is simultaneousl
 
 - No permanent brand yet; do not build identity around the codename.
 - **Owner-pinned direction (2026-11-22, iteration 2, the owner's words):** the iteration-1 "weaving draft" theme was rejected as "not professional, not modern, not minimalistic, not intuitive, not pretty". The UI must take heavy inspiration from mature theme systems and companies — Apple first (Mac and iPad pro/creative editors that are powerful yet intuitive and very pretty), iOS/Android/Google secondarily. "Minimalistic" means simplicity first and fewer controls with the focus on the canvas, while the controls themselves are extremely pretty, professional and modern — not boring or ugly. This supersedes the earlier "not to be imitated visually" note: Apple-grade platform conventions (system materials, typography, controls) are the target; Apple assets (SF Symbols, SF Pro files, trademarks) are still never shipped.
+- **Owner direction for iteration 6 (2026-11-30, from the review handoff):** a simplicity-first, easy-to-use editor that feels casual, friendly and self-explanatory. Nothing on screen should need a manual, and nothing should feel like a pro tool's cockpit; an experienced artist should still find it quick. The two words that matter most are **minimal** (simplicity, not fewer features: show only the few controls needed right now and reveal the rest by context) and **immersive** (the artwork is the experience; the chrome recedes; motion, feedback, empty states, first run and theme make the app feel alive and inviting). The "Studio" look became open to challenge; the quality bar did not move: modern, pretty, professional craft. Removing a capability outright needs the owner's approval.
 - Avoid generic SaaS/dashboard aesthetics: excessive cards, gradients, glassmorphism, fashionable shadows, bright accents without purpose.
 
 ## Evidence on Hand
@@ -52,10 +53,11 @@ None. No users, testimonials, benchmarks or artwork exist yet. Sample artwork sh
 ## Product Principles
 
 1. **The artwork is the interface.** Every visible control must justify the canvas space it takes.
-2. **Progressive discovery.** Show the essential few; reveal the rest when context makes it relevant.
+2. **Progressive discovery.** Show the essential few; reveal the rest when context makes it relevant. A feature that clutters gets a quieter home; it is not deleted.
 3. **Instant and exact.** Every pixel lands where the pointer is, immediately; nothing blurs, nothing lags.
 4. **A guest in someone else's app.** Embedding is a first-class product, not a retrofit: small, isolated, host-owned data.
 5. **Fewer, better.** Prefer omitting a feature to adding one that complicates the essential workflow.
+6. **Plain words.** Every label, hint and message uses everyday language and explains itself. A technical term may follow a plain one; it never leads.
 
 ## Accessibility & Inclusion
 

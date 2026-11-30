@@ -4,7 +4,7 @@
  * element connects, so hosts pay nothing until the editor is shown.
  */
 import type { PixelDocument } from "./core/document.js";
-import type { DocumentInfo, EditorState, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolAlias, ToolId } from "./types.js";
+import type { DocumentInfo, EditorState, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolAlias, ToolId, ToolOptions } from "./types.js";
 import type { Workspace } from "./ui/mount.js";
 import type { HostEditorController } from "./host/types.js";
 
@@ -247,7 +247,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     this.ws?.undoAnnounced();
   }
 
-  /** Current tool, colours and brush size (for hosts driving `chrome="none"`), or `null` before `ready`. */
+  /** Current tool, colours, brush size and tool options (for hosts driving `chrome="none"`), or `null` before `ready`. */
   getState(): EditorState | null {
     return this.initialized ? (this.ws?.state() ?? null) : null;
   }
@@ -273,6 +273,15 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
   setBrushSize(size: number): void {
     if (!Number.isInteger(size) || size < 1 || size > 64) throw new RangeError(`Brush size must be a whole number from 1 to 64, not ${String(size)}.`);
     this.live().editor.updateSettings({ size, eraserSize: size });
+  }
+
+  /**
+   * Sets options of the drawing tools: `mirrorX`, `mirrorY`, `pixelPerfect`, `fillMode` ("area" or
+   * "everywhere"), `shapeFilled`, `brushShape` ("square" or "round"). Keys left out keep their value.
+   * Throws RangeError for an unknown key or value, TypeError for a wrong type, InvalidStateError before `ready`.
+   */
+  setToolOptions(options: Partial<ToolOptions>): void {
+    this.live().setToolOptions(options);
   }
 
   redo(): void {

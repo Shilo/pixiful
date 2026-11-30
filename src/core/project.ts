@@ -106,7 +106,7 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
     const id = PixelDocument.newId("l");
     const key = String(l?.id);
     if (!layerIds.has(key)) layerIds.set(key, id);
-    return { id, name: String(l?.name ?? "Layer").slice(0, 200), visible: l?.visible !== false, locked: !!l?.locked, opacity: clamp01(Number(l?.opacity ?? 1)), ...(l?.alphaLocked ? { alphaLocked: true } : {}) };
+    return { id, name: (typeof l?.name === "string" && l.name ? l.name : "Layer").slice(0, 200), visible: l?.visible !== false, locked: !!l?.locked, opacity: clamp01(Number(l?.opacity ?? 1)), ...(l?.alphaLocked ? { alphaLocked: true } : {}) };
   });
   const frames: Frame[] = f.frames.map((fr) => {
     const id = PixelDocument.newId("f");
