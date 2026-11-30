@@ -6,14 +6,15 @@
 import { PixelDocument, parseHex, DEFAULT_PALETTE, MAX_SIZE, type Color, type HistoryTransition } from "../core/index.js";
 import { EditRefusedError, MemoryBudgetError, type Refusal } from "../errors.js";
 import { ALL_CAPABILITIES, refusedError, type CelAddress, type EditPolicy, type HostSessionState } from "../core/session.js";
-import type { Editor } from "../editor/editor.js";
+import type { Editor, Clip as EditorClip } from "../editor/editor.js";
 import type { Viewport, ViewportSample } from "../ui/viewport.js";
+import type { HostToolEntry } from "../ui/workspace.js";
 import type { ToolAlias, ToolId } from "../types.js";
 import type {
   CommandResult, CommittedSnapshot, DisplaySource, DocumentPoint, ClientPoint, GestureCancelReason, GestureContext,
   HostEditorCommand, HostEditorController, HostEditorEvent, HostEditorState, HostSessionInput, HostSessionMapping,
   ParkedView, PassiveOverlay, PointerSample, SaveAcknowledgement, SnapshotToken, SourceCelCopy, ViewportInteraction,
-  HostLayerInfo, HostFrameInfo,
+  HostLayerInfo, HostFrameInfo, Clip, HostTool,
 } from "./types.js";
 
 /** What the controller needs from the workspace that hosts it. */
@@ -29,6 +30,8 @@ export interface ControllerHost {
   readonly isPlaying: boolean;
   setHostSaveControl(control: { visible: boolean; label: string | null } | null): void;
   setHostSaveState(status: "idle" | "saving" | "saved" | "error", message?: string): void;
+  setHostTools(tools: HostToolEntry[]): void;
+  reservedKey(key: string): boolean;
   historyOptions(): { maxBytes: number };
   announce(text: string): void;
 }
@@ -48,6 +51,10 @@ const parked = new WeakMap<object, { target: CelAddress; sessionId: string; view
 const saveState = new WeakMap<PixelDocument, { captures: number; acked: number }>();
 
 const MAX_KEY = 256;
+const MAX_CLIPS = 256;
+const MAX_HOST_TOOLS = 8;
+/** SVG path data: commands, numbers, separators. */
+const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]+$/;
 const MAX_LAYERS = 256;
 const MAX_FRAMES = 4096;
 
@@ -91,7 +98,15 @@ export class HostController implements HostEditorController {
     on(ed.events.on("frame", () => this.emitTargetIfChanged()));
     on(ed.events.on("display", () => {
       if (ed.playing) this.cancelGesture("playback");
-      this.emit({ type: "playback", playing: ed.playing, displayFrameId: ed.displayFrameId });
+      this.emit({ type: "playback", playing: ed.playing, displayFrameId: ed.displayFrameId, occurrence: ed.playOccurrence });
+    }));
+    let lastClip = "null|null";
+    on(ed.events.on("clip", () => {
+      const key = ed.activeClip?.key ?? null;
+      const now = `${key}|${ed.activeOccurrence}`;
+      if (now === lastClip) return;
+      lastClip = now;
+      this.emit({ type: "clip", key, occurrence: ed.activeOccurrence });
     }));
     on(ed.events.on("refused", (reason) => this.emit({ type: "refused", reason })));
     on(ed.events.on("saverequest", () => this.emit({ type: "save-requested" })));
@@ -146,6 +161,7 @@ export class HostController implements HostEditorController {
     if (this.disposed) return;
     this.cancelGesture("teardown");
     this.host.setHostSaveState("idle");
+    if (this.hostToolsSet) this.host.setHostTools([]);
     this.interaction = null;
     for (const d of [...this.overlayDisposers]) d();
     this.overlayDisposers.clear();
@@ -375,6 +391,9 @@ export class HostController implements HostEditorController {
       sequence: h.sequence,
       zoom: this.host.viewport.cssZoom,
       onionSkin: ed.onionSkin,
+      activeClip: ed.activeClip?.key ?? null,
+      activeOccurrence: ed.activeOccurrence,
+      displayOccurrence: ed.playOccurrence,
     } satisfies HostEditorState);
   }
 
@@ -694,6 +713,109 @@ export class HostController implements HostEditorController {
     this.host.editor.setOnionSkin(on);
   }
 
+  // ================================================================ clips
+
+  setClips(clips: readonly Clip[] | null): void {
+    this.live();
+    const ed = this.host.editor;
+    let copy: readonly EditorClip[] | null = null;
+    if (clips !== null) {
+      if (!Array.isArray(clips)) throw refusedError(invalid("setClips() takes an array of clips or null."));
+      if (clips.length > MAX_CLIPS) throw refusedError(invalid(`At most ${MAX_CLIPS} clips.`));
+      const keys = new Set<string>();
+      copy = Object.freeze(clips.map((clip, ci): EditorClip => {
+        const where = `Clip ${ci + 1}`;
+        if (!clip || typeof clip !== "object") throw refusedError(invalid(`${where} is not an object.`));
+        const { key, name, occurrences } = clip;
+        if (typeof key !== "string" || !key || key.length > MAX_KEY) throw refusedError(invalid(`${where} needs a key of 1 to ${MAX_KEY} characters.`));
+        if (keys.has(key)) throw refusedError(invalid(`Two clips have the key "${key}".`));
+        keys.add(key);
+        if (typeof name !== "string" || name.length > 200) throw refusedError(invalid(`Clip "${key}" needs a name of at most 200 characters.`));
+        if (!Array.isArray(occurrences) || !occurrences.length) throw refusedError(invalid(`Clip "${key}" has no frames.`));
+        if (occurrences.length > MAX_FRAMES) throw refusedError(invalid(`Clip "${key}" has more than ${MAX_FRAMES} positions.`));
+        return Object.freeze({
+          key,
+          name,
+          occurrences: Object.freeze(occurrences.map((o, oi) => {
+            const at = `Clip "${key}" position ${oi + 1}`;
+            if (!o || typeof o !== "object" || typeof o.frameId !== "string") throw refusedError(invalid(`${at} needs a frameId.`));
+            if (!ed.doc.frame(o.frameId)) throw refusedError({ code: "unknown-address", message: `${at}: frame "${o.frameId}" is not in the current document.` });
+            if (o.duration !== undefined && (!Number.isFinite(o.duration) || o.duration < 1 || o.duration > 65_535)) throw refusedError(invalid(`${at}: duration must be 1 to 65535 milliseconds.`));
+            if (o.label !== undefined && (typeof o.label !== "string" || o.label.length > 40)) throw refusedError(invalid(`${at}: label must be at most 40 characters.`));
+            return Object.freeze({ frameId: o.frameId, ...(o.duration !== undefined ? { duration: Math.round(o.duration) } : {}), ...(o.label !== undefined ? { label: o.label } : {}) });
+          })),
+        });
+      }));
+    }
+    this.host.stopPlay();
+    ed.setClips(copy);
+  }
+
+  setActiveClip(key: string | null, occurrence?: number): void {
+    this.live();
+    const ed = this.host.editor;
+    if (key === null) {
+      this.host.stopPlay();
+      ed.setActiveClip(null);
+      return;
+    }
+    if (!ed.clips) throw refusedError(invalid("No clips are set: call setClips() first."));
+    const clip = ed.clips.find((c) => c.key === key);
+    if (!clip) throw refusedError(invalid(`There is no clip "${String(key)}".`));
+    if (occurrence !== undefined && (!Number.isInteger(occurrence) || occurrence < 0 || occurrence >= clip.occurrences.length)) {
+      throw refusedError(invalid(`Clip "${key}" has positions 0 to ${clip.occurrences.length - 1}.`));
+    }
+    this.host.stopPlay();
+    ed.cancelStroke();
+    ed.setActiveClip(clip, occurrence);
+  }
+
+  // ================================================================ host tools
+
+  setHostTools(tools: readonly HostTool[]): void {
+    this.live();
+    if (!Array.isArray(tools)) throw new TypeError("setHostTools() takes an array of { button, interaction }.");
+    if (tools.length > MAX_HOST_TOOLS) throw new TypeError(`At most ${MAX_HOST_TOOLS} host tools.`);
+    const keys = new Set<string>();
+    const entries = tools.map((tool, n): HostToolEntry => {
+      const b = tool?.button;
+      const interaction = tool?.interaction;
+      if (!b || typeof b !== "object") throw new TypeError(`Host tool ${n + 1} needs a button.`);
+      if (typeof b.label !== "string" || !b.label.trim() || b.label.length > 40) throw new TypeError(`Host tool ${n + 1}: label must be 1 to 40 characters.`);
+      if (!Array.isArray(b.icon) || !b.icon.length || b.icon.length > 16 || !(b.icon as unknown[]).every((d) => typeof d === "string" && d.length <= 4096 && PATH_DATA.test(d))) {
+        throw new TypeError(`Host tool "${b.label}": icon must be 1 to 16 SVG path data strings.`);
+      }
+      if (b.about !== undefined && (typeof b.about !== "string" || b.about.length > 120)) throw new TypeError(`Host tool "${b.label}": about must be at most 120 characters.`);
+      if (!interaction || typeof interaction.begin !== "function" || typeof interaction.label !== "string" || !interaction.label.trim()) {
+        throw new TypeError(`Host tool "${b.label}" needs an interaction with a label and a begin() function.`);
+      }
+      let key: string | null = null;
+      if (b.key !== undefined) {
+        if (typeof b.key !== "string" || !/^[a-z]$/i.test(b.key)) throw new TypeError(`Host tool "${b.label}": key must be one letter.`);
+        const k = b.key.toUpperCase();
+        if (this.host.reservedKey(k)) throw refusedError(invalid(`The ${k} key is one of the editor's own shortcuts.`));
+        if (keys.has(k)) throw refusedError(invalid(`Two host tools use the ${k} key.`));
+        keys.add(k);
+        key = k;
+      }
+      return {
+        label: b.label,
+        icon: Object.freeze([...b.icon]),
+        key,
+        about: b.about ?? null,
+        select: () => {
+          if (this.disposed || (this.interaction === interaction && this.host.editor.hostTool !== null)) return;
+          this.setInteraction(interaction);
+        },
+        active: () => !this.disposed && this.interaction === interaction && this.host.editor.hostTool !== null,
+      };
+    });
+    this.hostToolsSet = entries.length > 0;
+    this.host.setHostTools(entries);
+  }
+
+  private hostToolsSet = false;
+
   // ================================================================ viewport
 
   documentToClient(p: DocumentPoint): ClientPoint {
@@ -803,7 +925,9 @@ export class HostController implements HostEditorController {
       },
       hover: interaction.hover ? (s) => interaction.hover!(s ? wrap(s) : null, ctx()) : undefined,
     });
-    ed.setHostTool(interaction.label);
+    // Another interaction with the same label changes no editor state: still redraw, so the rail shows which is active.
+    if (ed.hostTool === interaction.label) ed.events.emit("state", undefined);
+    else ed.setHostTool(interaction.label);
     this.host.announce(interaction.label);
   }
 

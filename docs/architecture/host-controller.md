@@ -181,6 +181,20 @@ Refusals are typed `{ code, message, address? }`. The UI shows `message` as a no
 - **Onion skin** is off by default everywhere. `setOnionSkin(on)` sets it for the session, which keeps the choice across a re-insert. A user toggle arrives as `{ type: "onion-skin", on }`, and `getState().onionSkin` reports it.
 - **`saveView()` and `restoreView()`** park and restore the target, zoom and pan, so a host can visit a protected reference frame and come back. Changing target, tool, document or playback cancels a host gesture in progress.
 
+### 4.7a Clips
+
+`setClips(clips)` scopes the timeline to host-supplied sequences, so one document can hold several animations (Walk, Cross punch) and frames outside them (a Standing reference). A clip is `{ key, name, occurrences: [{ frameId, duration?, label? }] }`. A frame may appear at several positions (A, B, A).
+- **While a clip is active:**
+  - **the filmstrip** shows its positions in order, under the clip's name, with a tile per position; a tile repeating an earlier frame says so in its accessible name;
+  - **`,` and `.`** move between its positions and wrap within it;
+  - **playback** plays its positions with their durations (a position's `duration` overrides the frame's, for playback only);
+  - **the onion skin** ghosts its previous and next positions. The target's own frame is never ghosted, and a frame both before and after is drawn once.
+- **A position is state.** `getState().activeOccurrence` is the edit target's position and `displayOccurrence` the position playing. The `clip` event (`{ key, occurrence }`) and the `playback` event (`occurrence`) carry them.
+- **Every position edits its source frame.** Selecting a repeated position sets the target to that frame; an edit there is the same edit at every position that shows it.
+- **Leaving and returning.** `setTarget()` to a frame outside the active clip ends it (a `clip` event with `key: null`). With clips set and none active, the strip is empty ("No clip"), and stepping, playback and the onion skin do nothing. `setActiveClip(key, occurrence?)` returns. `setClips(null)` restores whole-document behaviour.
+- **Lifetime.** Clips are view state: not in history, kept by `restoreView`, cleared by `load`. `setClips` keeps the active clip when its key remains and it still holds the target. Positions whose frame is removed are dropped.
+- **Validation.** Unknown frames, empty clips, duplicate keys, a duration outside 1–65535 ms and a label over 40 characters are refused with `EditRefusedError`; nothing changes.
+
 ### 4.8 Viewport hooks
 
 - **`addOverlay({ render }, { order })`** draws after the selection outline and before the tool cursor. Overlays draw in ascending `order`, then in registration order. Each one draws in a saved and restored context, so it cannot leak state into the artwork. It returns an idempotent disposer. Call `invalidateOverlays()` to redraw.
@@ -190,6 +204,11 @@ Refusals are typed `{ code, message, address? }`. The UI shows `message` as a no
   - **A claimed gesture receives coalesced `update(samples)` and exactly one terminal call**: `commit(sample)`, or `cancel(reason)`. The reasons are `pointercancel`, `capture-lost`, `escape`, `pinch`, `second-pointer`, `tool-change`, `target-change`, `playback`, `blur`, `document` and `teardown`.
   - **Hover** is separate from dragging.
   - **`keydown`** may claim keys while the canvas has focus.
+- **`setHostTools([{ button, interaction }])`** puts host tools in the editor's own tool controls, after the built-in tools: the desktop rail, the compact dock on phones and the tools popover. `button` is `{ label, icon, key?, about? }`. The icon is SVG path data on a 24 × 24 grid, stroked like the built-in icons; the editor builds the elements itself, so no host markup is inserted.
+  - **Pressing it, or its shortcut,** is `setInteraction(interaction)`. It shows as pressed while that interaction is active, and a built-in tool ends it as before.
+  - **In a collapsed dock** (narrow or short hosts), the active host tool is the one tool shown; pressing it opens every tool.
+  - **The shortcut** is one letter that none of the editor's own shortcuts uses (today J, K, P, Q, R or T). It follows the other tool keys.
+  - **At most eight.** `[]` removes them, and so does disposal. Malformed input throws `TypeError`; a taken or duplicate shortcut throws `EditRefusedError`; nothing changes.
 - **Host errors.** An overlay, display or interaction that throws is reported and does not break the editor. Unmatched `save()` calls in an overlay are unwound, so no clip or transform leaks into later drawing.
 - **Playback** marks the frame on screen in the timeline; the edit frame keeps its own highlight.
 
@@ -280,13 +299,14 @@ It found one packaging issue: the inlined GIF worker carried a `sourceMappingURL
 
 - **Adapter.** Build PixelDoll's adapter on `load` with host keys (one layer per piece and facing slot, one frame per pose frame), `writable` for protected context, `moveGroup` for the pieces of one item, and `setDisplay` for its canonical compositor. Paint only in source. The probe's front/back pair is the pattern for padded item pieces.
 - **Native cels.** Pass each cel's native size and integer placement as `x, y, width, height`. Read and write back with `readCel` and `execute({ type: "write" })`, or take a `capture()`. Bytes round-trip exactly. Pixels outside the native rectangle can never appear.
-- **Joints.** Store joints and other guide metadata as draft records (JSON) and change them with `execute({ type: "draft", label })`. They then share Undo with pixels and are captured with the same token. The example's `Guides` tool shows drag, named selection of overlapping guides, numeric entry and keyboard nudges.
+- **Joints.** Store joints and other guide metadata as draft records (JSON) and change them with `execute({ type: "draft", label })`. They then share Undo with pixels and are captured with the same token. The example's `Guides` tool shows drag, named selection of overlapping guides, numeric entry and keyboard nudges. Give Joints a native button with `setHostTools` (for example key J) instead of a button outside the editor.
+- **Clips.** Pass the working set's clips to `setClips` with each clip's frame order, repeats included, and switch with `setActiveClip`. Standing and other references stay outside every clip and are reached with `setTarget`. With clips set, onion skin only ever shows the active clip's neighbours.
 - **Saving.** Use `capture()`, then the host save, then `acknowledgeSaved(token)`, and check `status`. Never acknowledge a token from before a `document` event. Order the durable write itself: check the stored baseline inside the storage transaction, so an older, slower save can never overwrite a newer one. Listen for `save-requested` to handle Ctrl/⌘+S.
 - **Policy.** Use `preset: "fixed-structure"` with `capabilities: { layerProperties: false, palette: false }` and an explicit `tools` list. Use `preflight` with `readProposed` for approved shades and body-region rules. Keep `writable`, `moveGroup` and `preflight` fast, synchronous and free of side effects.
 - **Working set.** Load the current clip or facing plus the context it needs. As a reference point, 128×128 × 20 layers × 8 facings × 8 clips × 12 cells is about 960 MiB, over the 512 MiB budget.
 - **Scope.** Recoloured preview, occlusion and tuck rules belong in the host compositor passed to `setDisplay`. That view is read-only, and the Eyedropper samples source.
 - **Not provided:**
-  - linked or repeated cels sharing one source (`mirror` and `repeat` relations are the adapter's job);
+  - linked cels sharing one source across frames (a clip may show one frame at several positions, but `mirror` relations and a mirrored display are the adapter's job);
   - a writable "as worn" view;
   - a setter for mirror or shape tool settings;
   - durable history.

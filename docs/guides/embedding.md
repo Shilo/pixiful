@@ -130,7 +130,7 @@ ctl.setPolicy({
 });
 
 // A host tool on the same canvas, sharing Undo with pixel edits.
-ctl.setInteraction({
+const guidesTool = {
   label: "Guides",
   begin(sample, ctx) {
     const g = hitTest(sample.document, 14 / ctx.zoom);   // hit radius in screen pixels
@@ -145,8 +145,20 @@ ctl.setInteraction({
       cancel(reason) { /* clear the preview */ },
     };
   },
-});
+};
+ctl.setInteraction(guidesTool);
 ctl.addOverlay({ render(o) { for (const g of guides()) drawMarker(o.ctx, o.documentToCanvas(g)); } });
+
+// Give that tool a button in the editor's own rail, dock and tools popover (path data on a 24 × 24 grid).
+ctl.setHostTools([{ button: { label: "Guides", icon: ["M12 3v18", "M3 12h18"], key: "J" }, interaction: guidesTool }]);
+
+// Several animations in one document: the timeline, stepping, playback and onion skin follow the active clip.
+const f = ids.frames;
+ctl.setClips([
+  { key: "walk", name: "Walk · east", occurrences: [{ frameId: f.w1 }, { frameId: f.w2 }, { frameId: f.w1 }, { frameId: f.w3 }] },
+  { key: "punch", name: "Cross punch", occurrences: [{ frameId: f.p1 }, { frameId: f.p2, duration: 200 }] },
+]);
+ctl.setActiveClip("walk");
 
 // Save exactly what was captured; newer edits stay dirty. Ctrl/⌘+S arrives as "save-requested".
 ctl.subscribe((e) => { if (e.type === "save-requested") void save(); });

@@ -47,6 +47,43 @@ const MIN_ART = 48;
 
 const SIZE_PRESETS = [16, 32, 64, 128];
 
+/**
+ * Letters the editor's own shortcuts use without a modifier (tools, L, O, X, H, F, W and so on). A host
+ * tool's shortcut may not take one of them.
+ */
+const RESERVED_KEYS = "abcdefghilmnosuvwxyz";
+
+/** A host tool's native button (controller.setHostTools), already validated. */
+export interface HostToolEntry {
+  label: string;
+  /** SVG path data on a 24 × 24 grid, drawn like the built-in icons. */
+  icon: readonly string[];
+  key: string | null;
+  about: string | null;
+  select(): void;
+  active(): boolean;
+}
+
+/** A host tool's tooltip ("|" separates the tooltip's parts, so host text never contains one). */
+function hostTip(t: HostToolEntry): string {
+  const clean = (v: string | null) => (v ?? "").replaceAll("|", "/") || undefined;
+  return tip(clean(t.label)!, clean(t.key), clean(t.about));
+}
+
+/** Builds a host tool's icon from path data with createElementNS: host text never reaches innerHTML. */
+function hostIcon(paths: readonly string[]): SVGSVGElement {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  const attrs: Record<string, string> = { class: "icon", viewBox: "0 0 24 24", width: "20", height: "20", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" };
+  for (const [k, v] of Object.entries(attrs)) svg.setAttribute(k, v);
+  for (const d of paths) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+
 export class Workspace {
   readonly editor: Editor;
   readonly viewport: Viewport;
@@ -84,6 +121,9 @@ export class Workspace {
     layerProps: HTMLDivElement;
     frames: HTMLElement;
     frameList: HTMLDivElement;
+    clipName: HTMLSpanElement;
+    prevFrame: HTMLButtonElement;
+    nextFrame: HTMLButtonElement;
     frameDuration: HTMLInputElement;
     playBtn: HTMLButtonElement;
     onionBtn: HTMLButtonElement;
@@ -303,14 +343,19 @@ export class Workspace {
     const frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
     frameActions.classList.add("compact-only");
     frameActions.addEventListener("click", () => this.openFrameMenu(frameActions));
+    e.prevFrame = iconBtn("prev", "Previous frame", tip("Previous frame", ","), () => this.editor.stepFrame(-1));
+    e.nextFrame = iconBtn("next", "Next frame", tip("Next frame", "."), () => this.editor.stepFrame(1));
+    // The active host clip's name (controller.setClips); hidden without clips.
+    e.clipName = h("span", { class: "clip-name", hidden: true });
     e.frames = h(
       "section",
       { class: "float timeline", "aria-label": "Animation", hidden: true },
-      wide(iconBtn("prev", "Previous frame", tip("Previous frame", ","), () => this.editor.stepFrame(-1))),
+      wide(e.prevFrame),
       e.playBtn,
-      wide(iconBtn("next", "Next frame", tip("Next frame", "."), () => this.editor.stepFrame(1))),
+      wide(e.nextFrame),
       wide(e.onionBtn),
       wide(h("span", { class: "sep" })),
+      wide(e.clipName),
       e.frameList,
       iconBtn("plus", "New frame", tip("New frame", `${alt}N`), () => this.editor.addFrame(false)),
       wide(iconBtn("duplicate", "Duplicate frame", tip("Duplicate frame", `${shift}${alt}N`), () => this.editor.addFrame(true))),
@@ -651,8 +696,16 @@ export class Workspace {
       }
     };
     // Playback marks the frame on screen in the timeline; the edit frame stays highlighted as before.
+    // With host clips the mark goes on the position playing, so a repeated frame is marked once.
     sub(ed.events.on("display", (id) => {
-      for (const b of this.els.frameList.querySelectorAll<HTMLElement>(".frame")) b.classList.toggle("frame-playing", ed.playing && b.dataset.id === id);
+      for (const b of this.els.frameList.querySelectorAll<HTMLElement>(".frame")) {
+        const on = ed.playing && (b.dataset.occ !== undefined ? b.dataset.occ === String(ed.playOccurrence) : b.dataset.id === id);
+        b.classList.toggle("frame-playing", on);
+      }
+    }));
+    // A change of clip stops playback where the edit target is.
+    sub(ed.events.on("clip", () => {
+      if (this.playing) this.stopPlay(false);
     }));
     sub(ed.events.on("dirty", (d) => {
       e.dirtyDot.hidden = !d;
@@ -862,6 +915,8 @@ export class Workspace {
     if (ev.key === " ") return handled(() => {});
     const tool = TOOLS.find((x) => x.key.toLowerCase() === k);
     if (tool && !ev.shiftKey && !ev.altKey) return handled(() => ed.setTool(tool.id));
+    const hostTool = this.hostTools.find((x) => x.key?.toLowerCase() === k);
+    if (hostTool && !ev.shiftKey && !ev.altKey) return handled(() => this.callHost(() => hostTool.select()));
     if (ev.shiftKey && k === "u") return handled(() => {
       ed.setTool("shape");
       ed.updateSettings({ shapeKind: ed.settings.shapeKind === "ellipse" ? "rect" : "ellipse" });
@@ -1024,12 +1079,19 @@ export class Workspace {
     e.exportBtn.hidden = !ed.doc.can("export");
     e.exportBtn.classList.toggle("opt", this.saveShown);
     this.renderSaveButton();
+    // A host tool with a native button (controller.setHostTools) is current while its interaction is active.
+    const hostOn = this.hostTools.findIndex((t) => t.active());
     for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
       b.setAttribute("aria-pressed", String(ed.hostTool === null && b.dataset.tool === ed.tool));
       // The editor's own tool, pressed or not: a collapsed dock keeps showing it (and it opens the tool list),
-      // so the dock is never empty while a host tool is active.
-      b.toggleAttribute("data-current", b.dataset.tool === ed.tool);
+      // so the dock is never empty while a host tool without a button is active.
+      b.toggleAttribute("data-current", hostOn < 0 && b.dataset.tool === ed.tool);
       b.hidden = !ed.toolAllowed(b.dataset.tool as ToolId);
+    }
+    for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-host-tool]")) {
+      const on = Number(b.dataset.hostTool) === hostOn;
+      b.setAttribute("aria-pressed", String(on));
+      b.toggleAttribute("data-current", on);
     }
     this.els.stage.dataset.tool = ed.hostTool !== null ? "host" : ed.tool;
     this.els.canvas.style.cursor = ed.hostTool !== null ? (this.viewport.interactionCursor ?? "default") : ed.tool === "hand" ? "grab" : ed.tool === "move" ? "move" : "crosshair";
@@ -1598,13 +1660,33 @@ export class Workspace {
     const ed = this.editor;
     const doc = ed.doc;
     const e = this.els;
-    const key = JSON.stringify([doc.frames.map((f) => f.id), doc.width, doc.height]);
+    // With host clips the filmstrip shows the active clip's positions in order: a repeated source frame
+    // has a tile per position, and each tile edits that source frame. With clips but none active, none.
+    const clipped = ed.clips !== null;
+    const clip = ed.activeClip;
+    type Tile = { id: string; occ: number | null; label: string; name: string; repeat: boolean };
+    const tiles: Tile[] = clipped
+      ? (clip?.occurrences ?? []).flatMap((o, i, all): Tile[] => {
+          if (!doc.frame(o.frameId)) return [];
+          const first = all.findIndex((x) => x.frameId === o.frameId);
+          const label = o.label ?? String(i + 1);
+          const name = `${clip!.name}, ${i + 1} of ${all.length}${o.label ? ` (${o.label})` : ""}: frame ${doc.frameIndex(o.frameId) + 1}${first < i ? `, the same frame as ${first + 1}` : ""}`;
+          return [{ id: o.frameId, occ: i, label, name, repeat: first < i }];
+        })
+      : doc.frames.map((f, i) => ({ id: f.id, occ: null, label: String(i + 1), name: `Frame ${i + 1}`, repeat: false }));
+    const isCurrent = (t: { id: string; occ: number | null }) => (t.occ !== null ? t.occ === ed.activeOccurrence : t.id === ed.activeFrameId);
+    const noClip = clipped && !clip;
+    e.clipName.hidden = !clipped;
+    e.clipName.textContent = clipped ? (clip?.name ?? "No clip") : "";
+    e.frameList.setAttribute("aria-label", clipped ? (clip ? `${clip.name}: frames` : "No clip") : "Frames");
+    for (const b of [e.prevFrame, e.nextFrame, e.playBtn]) b.disabled = noClip;
+    const key = JSON.stringify([clipped, clip?.key, tiles.map((t) => [t.id, t.label, t.name]), doc.frames.map((f) => f.id), doc.width, doc.height]);
     const active = doc.frame(ed.activeFrameId);
     if (active && this.root.activeElement !== e.frameDuration) e.frameDuration.value = String(active.duration);
     if (key === this.lastFramesKey) {
       // Same frames: only the selection moved. Patch tiles in place.
       for (const t of e.frameList.querySelectorAll<HTMLElement>(".frame")) {
-        const on = t.dataset.id === ed.activeFrameId;
+        const on = isCurrent({ id: t.dataset.id!, occ: t.dataset.occ !== undefined ? Number(t.dataset.occ) : null });
         if (t.classList.contains("frame-current") === on) continue;
         t.classList.toggle("frame-current", on);
         t.setAttribute("aria-selected", String(on));
@@ -1623,24 +1705,29 @@ export class Workspace {
     const hadFocus = !!this.root.activeElement && e.frameList.contains(this.root.activeElement);
     if (hadFocus) queueMicrotask(() => (e.frameList.querySelector(".frame-current") as HTMLElement | null)?.focus());
     clear(e.frameList);
-    doc.frames.forEach((f, i) => {
-      const c = h("canvas", { width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-frame": f.id });
+    tiles.forEach((tile, i) => {
+      const c = h("canvas", { width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-frame": tile.id });
+      const on = isCurrent(tile);
       const btn = h(
         "button",
         {
           type: "button",
-          class: `frame${f.id === ed.activeFrameId ? " frame-current" : ""}`,
+          class: `frame${on ? " frame-current" : ""}${tile.repeat ? " frame-repeat" : ""}`,
           role: "option",
-          "aria-selected": String(f.id === ed.activeFrameId),
-          tabindex: f.id === ed.activeFrameId ? 0 : -1,
-          "aria-label": `Frame ${i + 1}`,
-          "data-id": f.id,
-          onclick: () => ed.setActiveFrame(f.id),
-          draggable: "true",
+          "aria-selected": String(on),
+          tabindex: on ? 0 : -1,
+          "aria-label": tile.name,
+          "data-id": tile.id,
+          ...(tile.occ !== null ? { "data-occ": String(tile.occ) } : {}),
+          onclick: () => (tile.occ !== null ? ed.selectOccurrence(tile.occ) : ed.setActiveFrame(tile.id)),
+          draggable: String(tile.occ === null),
         },
         c,
-        h("span", { class: "num" }, String(i + 1)),
+        h("span", { class: "num" }, tile.label),
       );
+      // Reordering is for the document's own frames; a clip's order is the host's.
+      if (tile.occ !== null) return void e.frameList.append(btn);
+      const f = { id: tile.id };
       btn.addEventListener("dragstart", (ev) => ev.dataTransfer?.setData("text/x-frame", f.id));
       btn.addEventListener("dragover", (ev) => {
         if ([...(ev.dataTransfer?.types ?? [])].includes("text/x-frame")) ev.preventDefault();
@@ -1760,26 +1847,30 @@ export class Workspace {
   togglePlay(): void {
     if (this.playing) return this.stopPlay();
     const ed = this.editor;
-    if (ed.doc.frames.length < 2) return;
+    // The document's frames, or the active host clip's positions (nothing with clips but none active).
+    let seq = ed.playSequence();
+    if (seq.length < 2) return;
     ed.commitFloating();
     this.els.playBtn.innerHTML = icon("pause");
     this.els.playBtn.setAttribute("aria-label", "Pause");
-    // Deadline-based: each frame is due at a cumulative time; overdue frames are
-    // skipped so playback keeps real time even when a frame paints slowly.
-    ed.setPlayFrame(ed.activeFrameId);
-    const dur = () => ed.doc.frame(ed.displayFrameId)?.duration ?? 100;
-    let due = performance.now() + dur();
+    // Deadline-based: each step is due at a cumulative time; overdue steps are skipped so playback keeps
+    // real time even when a frame paints slowly. The cursor is a position in the sequence, so a frame a
+    // clip repeats plays at each of its positions.
+    let i = ed.playStart(seq);
+    ed.setPlayFrame(seq[i]!.frameId, seq[i]!.occurrence);
+    let due = performance.now() + seq[i]!.duration;
     const tick = () => {
-      const frames = ed.doc.frames;
-      let i = ed.doc.frameIndex(ed.displayFrameId);
+      seq = ed.playSequence();
+      if (seq.length < 2) return this.stopPlay();
+      if (i >= seq.length) i = 0;
       const now = performance.now();
       let guard = 0;
-      while (now >= due && guard++ < frames.length * 4) {
-        i = (i + 1) % frames.length;
-        due += frames[i]!.duration;
+      while (now >= due && guard++ < seq.length * 4) {
+        i = (i + 1) % seq.length;
+        due += seq[i]!.duration;
       }
-      if (guard >= frames.length * 4) due = now + frames[i]!.duration;
-      if (frames[i]!.id !== ed.displayFrameId) ed.setPlayFrame(frames[i]!.id);
+      if (guard >= seq.length * 4) due = now + seq[i]!.duration;
+      ed.setPlayFrame(seq[i]!.frameId, seq[i]!.occurrence);
       this.playing = window.setTimeout(tick, Math.max(4, due - performance.now()));
     };
     this.playing = window.setTimeout(tick, Math.max(4, due - performance.now()));
@@ -2224,7 +2315,7 @@ export class Workspace {
       box.append(h("button", {
         type: "button",
         "aria-label": t.name,
-        "aria-pressed": String(this.editor.tool === t.id),
+        "aria-pressed": String(this.editor.hostTool === null && this.editor.tool === t.id),
         "data-tip": tip(t.name, t.key, t.about),
         html: icon(t.icon),
         onclick: () => {
@@ -2234,6 +2325,21 @@ export class Workspace {
         },
       }));
     }
+    this.hostTools.forEach((t, i) => {
+      const b = h("button", {
+        type: "button",
+        "aria-label": t.label,
+        "aria-pressed": String(t.active()),
+        "data-tip": hostTip(t),
+        onclick: () => {
+          this.callHost(() => t.select());
+          this.closePopover();
+          anchor.isConnected && this.els.rail.querySelector<HTMLElement>(`[data-host-tool="${i}"]`)?.focus();
+        },
+      });
+      b.append(hostIcon(t.icon));
+      box.append(b);
+    });
     this.openPopover(anchor, box, "above");
   }
 
@@ -2890,6 +2996,46 @@ export class Workspace {
 
   // ---------------------------------------------------------------- host Save control
 
+  /** Host tools with native buttons (controller.setHostTools), in rail order. */
+  private hostTools: HostToolEntry[] = [];
+
+  /** True when a letter is one of the editor's own shortcuts (a host tool may not use it). */
+  reservedKey(key: string): boolean {
+    return RESERVED_KEYS.includes(key.toLowerCase());
+  }
+
+  /**
+   * Puts the host's tools in the native tool controls, after the built-in tools: the rail, the compact
+   * dock (the same element) and the tools popover. An empty list removes them.
+   */
+  setHostTools(tools: HostToolEntry[]): void {
+    if (this.destroyed) return;
+    this.hostTools = tools;
+    const rail = this.els.rail;
+    for (const el of rail.querySelectorAll("[data-host-tool], .host-rule")) el.remove();
+    // Short hosts move the colour well into the rail, at its end: host tools stay before it.
+    const before = this.els.well.parentElement === rail ? this.els.well : null;
+    if (tools.length) rail.insertBefore(h("span", { class: "rule host-rule", role: "separator" }), before);
+    tools.forEach((t, i) => {
+      const b = h("button", {
+        type: "button",
+        "data-host-tool": String(i),
+        "aria-label": t.label,
+        "aria-pressed": "false",
+        "data-tip": hostTip(t),
+        onclick: (ev: Event) => {
+          // As with the built-in tools: in a collapsed dock, pressing the current tool opens the full set.
+          if (this.app.classList.contains("tools-collapsed") && t.active()) return this.openToolsPopover(ev.currentTarget as HTMLElement);
+          this.callHost(() => t.select());
+        },
+      });
+      b.append(hostIcon(t.icon));
+      rail.insertBefore(b, before);
+    });
+    this.render();
+    queueMicrotask(() => this.layoutChrome());
+  }
+
   /** Host session Save button: set by controller.setSaveControl(); null leaves the `onSave` default. */
   private hostSaveControl: { visible: boolean; label: string | null } | null = null;
   /** Host session Save state: set by controller.setSaveState(). */
@@ -3126,6 +3272,8 @@ export class Workspace {
         announce: (t) => this.announce(t),
         setHostSaveControl: (c) => this.setHostSaveControl(c),
         setHostSaveState: (s, m) => this.setHostSaveState(s, m),
+        setHostTools: (t) => this.setHostTools(t),
+        reservedKey: (k) => this.reservedKey(k),
       });
       // Removed while loading: hand back a disposed controller (its methods throw InvalidStateError).
       if (this.destroyed) ctl.dispose();

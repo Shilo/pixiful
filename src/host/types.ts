@@ -162,6 +162,59 @@ export interface HostEditorState {
   readonly zoom: number;
   /** Neighbouring frames shown faintly under the frame being edited. Off by default in host sessions. */
   readonly onionSkin: boolean;
+  /** Key of the active clip (`setClips`), or null. */
+  readonly activeClip: string | null;
+  /** Position of the edit target in the active clip (a frame the clip repeats has several), or null. */
+  readonly activeOccurrence: number | null;
+  /** Position in the active clip shown during playback, or null. */
+  readonly displayOccurrence: number | null;
+}
+
+// ------------------------------------------------------------------ clips
+
+/** One position in a clip. */
+export interface ClipOccurrence {
+  /** The source frame shown (a runtime id from `mapping()`). The same frame may appear at several positions. */
+  readonly frameId: string;
+  /** Milliseconds for this position in playback (overrides the frame's own duration, for playback only). */
+  readonly duration?: number;
+  /** Short filmstrip label, e.g. "3" or "3 (mirrored)"; the position number otherwise. */
+  readonly label?: string;
+}
+
+/**
+ * A host-supplied playback sequence. While clips are set, stepping, playback, onion skin and the
+ * filmstrip follow the active clip only.
+ */
+export interface Clip {
+  /** Stable host key, unique among the clips. */
+  readonly key: string;
+  /** Shown as the timeline's title, e.g. "Walk · east". */
+  readonly name: string;
+  readonly occurrences: readonly ClipOccurrence[];
+}
+
+// ------------------------------------------------------------------ host tools
+
+/** A host tool's native button. */
+export interface HostToolButton {
+  /** Accessible name and tooltip title, e.g. "Joints". */
+  readonly label: string;
+  /**
+   * Icon as SVG path data (`d` strings) on a 24 × 24 grid, stroked with currentColor like the built-in
+   * icons. The editor builds the elements itself; no host markup is inserted.
+   */
+  readonly icon: readonly string[];
+  /** Optional one-letter shortcut, e.g. "J". Refused if one of the editor's own shortcuts uses it. */
+  readonly key?: string;
+  /** Optional one-line tooltip description. */
+  readonly about?: string;
+}
+
+/** A host tool shown in the editor's own tool controls: selecting it is `setInteraction(interaction)`. */
+export interface HostTool {
+  readonly button: HostToolButton;
+  readonly interaction: ViewportInteraction;
 }
 
 /** A synchronous, detached copy of a committed state, for saving. */
@@ -233,8 +286,10 @@ export type HostEditorEvent =
   /** Uncommitted pixels changed on screen (a stroke or Move in progress). Not a commit. */
   | { readonly type: "preview"; readonly frameId: string; readonly layerId: string | null }
   | { readonly type: "target"; readonly target: CelAddress }
-  /** The displayed frame changed (playback) or playback started/stopped. */
-  | { readonly type: "playback"; readonly playing: boolean; readonly displayFrameId: string }
+  /** The displayed frame changed (playback) or playback started/stopped. `occurrence`: the clip position shown, or null. */
+  | { readonly type: "playback"; readonly playing: boolean; readonly displayFrameId: string; readonly occurrence: number | null }
+  /** The active clip or the edit target's position in it changed (`setClips`, `setActiveClip`, stepping, the filmstrip). */
+  | { readonly type: "clip"; readonly key: string | null; readonly occurrence: number | null }
   | { readonly type: "view" }
   | { readonly type: "tool"; readonly tool: ToolId; readonly hostTool: string | null }
   /** Onion skin was turned on or off (by the user or `setOnionSkin`). */
@@ -416,4 +471,27 @@ export interface HostEditorController {
   invalidateOverlays(): void;
   /** Activates a host tool (or with null, deactivates it). Selecting a built-in tool deactivates it too. */
   setInteraction(interaction: ViewportInteraction | null): void;
+  /**
+   * Adds the host's tools to the editor's own tool controls, after the built-in tools: the rail, the
+   * compact dock and the tools popover. Pressing one (or its shortcut) is `setInteraction(interaction)`;
+   * it shows as pressed while that interaction is active. Replaces any earlier list; `[]` removes them.
+   * Throws TypeError on malformed input and EditRefusedError (`invalid-input`) for a shortcut the editor
+   * uses or two tools with one shortcut; nothing changes then.
+   */
+  setHostTools(tools: readonly HostTool[]): void;
+
+  // clips
+  /**
+   * Scopes the timeline to host clips: the filmstrip, stepping (`,` and `.`), playback and the onion
+   * neighbours follow the active clip only. With clips set and none active they do nothing. `null`
+   * restores whole-document behaviour. Clips are view state: not in history, kept by `restoreView`,
+   * cleared by `load`. Throws EditRefusedError on invalid input (nothing changes).
+   */
+  setClips(clips: readonly Clip[] | null): void;
+  /**
+   * Makes a clip active and moves the edit target to one of its positions (`occurrence`; by default the
+   * target's own position in it, or the first). `null`: no clip. `setTarget()` to a frame outside the
+   * active clip also ends it. Throws EditRefusedError for an unknown key or position.
+   */
+  setActiveClip(key: string | null, occurrence?: number): void;
 }

@@ -8,6 +8,7 @@ import { Editor } from "../../src/editor/editor.js";
 import { PixelDocument } from "../../src/core/index.js";
 import { HostController, type ControllerHost } from "../../src/host/controller.js";
 import type { Viewport } from "../../src/ui/viewport.js";
+import type { HostToolEntry } from "../../src/ui/workspace.js";
 import type { HostEditorEvent, HostSessionInput } from "../../src/host/types.js";
 import { fixedStructure } from "../../src/core/session.js";
 
@@ -112,6 +113,9 @@ export function harness() {
   const editor = new Editor(new PixelDocument({ width: 8, height: 8 }));
   const viewport = new FakeViewport();
   let playing = false;
+  /** Playback position (the workspace's timer is replaced by `advance()`). */
+  let cursor = 0;
+  const hostTools: { entries: HostToolEntry[] } = { entries: [] };
   const host: ControllerHost = {
     editor,
     viewport: viewport as unknown as Viewport,
@@ -122,8 +126,11 @@ export function harness() {
     undoAnnounced: () => editor.undo(),
     redoAnnounced: () => editor.redo(),
     togglePlay: () => {
+      const seq = editor.playSequence();
+      if (seq.length < 2) return;
       playing = true;
-      editor.setPlayFrame(editor.activeFrameId);
+      cursor = editor.playStart(seq);
+      editor.setPlayFrame(seq[cursor]!.frameId, seq[cursor]!.occurrence);
     },
     stopPlay: () => {
       playing = false;
@@ -136,11 +143,20 @@ export function harness() {
     announce: () => {},
     setHostSaveControl: () => {},
     setHostSaveState: () => {},
+    setHostTools: (t) => void (hostTools.entries = t),
+    reservedKey: (k) => "abcdefghilmnosuvwxyz".includes(k.toLowerCase()),
   };
   const ctl = new HostController(host);
   const events: HostEditorEvent[] = [];
   ctl.subscribe((e) => events.push(e));
-  return { editor, viewport, ctl, events, flush: () => new Promise<void>((r) => setTimeout(r, 0)) };
+  /** One playback step, as the workspace's timer takes it. */
+  const advance = () => {
+    const seq = editor.playSequence();
+    if (!playing || !seq.length) return;
+    cursor = (cursor + 1) % seq.length;
+    editor.setPlayFrame(seq[cursor]!.frameId, seq[cursor]!.occurrence);
+  };
+  return { editor, viewport, ctl, events, hostTools, advance, flush: () => new Promise<void>((r) => setTimeout(r, 0)) };
 }
 
 /** Policy for the fixture: fixed structure, body and the standing frame are display-only context, front/back move together. */

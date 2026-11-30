@@ -431,6 +431,10 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .frame.frame-current .num { color: var(--pe-label); font-weight: 600; }
 /* The frame on screen during playback; the edit frame keeps its own highlight. */
 .frame.frame-playing { outline: 2px solid var(--pe-accent); outline-offset: 1px; }
+/* Host clips: the clip's name before its positions; a position repeating an earlier frame is marked in its number. */
+.timeline .clip-name { flex: none; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--pe-label-2); padding: 0 4px; }
+.timeline .clip-name[hidden] { display: none; }
+.frame.frame-repeat .num { font-style: italic; }
 .timeline .ms { display: flex; align-items: center; gap: 6px; color: var(--pe-label-2); white-space: nowrap; }
 .timeline .ms input { width: 64px; height: 28px; }
 
@@ -658,7 +662,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 /* A compact Layers sheet with no room above the colours covers them while it is open. */
 .app.sheet-covers .bar.ctx, .app.sheet-covers .palette { display: none !important; }
 /* Tight compact hosts: the dock shows the current tool (pressing it opens all tools) and shares its row with the colours. */
-.app.tools-collapsed .rail > button[data-tool]:not([data-current]), .app.tools-collapsed .rail .rule { display: none; }
+.app.tools-collapsed .rail > button[data-tool]:not([data-current]), .app.tools-collapsed .rail > button[data-host-tool]:not([data-current]), .app.tools-collapsed .rail .rule { display: none; }
 /* A host too short for the timeline: it steps back until the host grows (measured; see layoutChrome). */
 .app.tl-off .timeline { display: none; }
 /* Very short compact hosts: the current tool, the colour well and Options stay at the bottom left; the artwork takes the room beside them. */
@@ -719,7 +723,8 @@ button.toggle svg { width: 18px; height: 18px; }
   .pop:has(.options-pop) { max-width: calc(100% - 16px); }
   .panel { left: var(--pe-gap); right: var(--pe-gap); width: auto; z-index: 4; max-height: calc(100% - (var(--pe-gap) * 5 + var(--pe-ctl) * 2 + var(--pe-tool) + 30px)); }
   .timeline {
-    left: var(--pe-gap); right: var(--pe-gap); transform: none; max-width: none; z-index: 4;
+    /* Never wider than the host: a long filmstrip scrolls inside it. */
+    left: var(--pe-gap); right: var(--pe-gap); transform: none; max-width: calc(100% - 2 * var(--pe-gap)); z-index: 4;
     bottom: var(--pe-tl-b, calc(var(--pe-edge-b) + 2 * (var(--pe-gap) + var(--pe-tool) + 8px)));
     height: auto; padding: 4px 6px;
   }

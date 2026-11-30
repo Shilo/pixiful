@@ -1,6 +1,6 @@
 # Proposal: scoped timeline and native host tools
 
-Status: **proposal, not implemented.** Drafted 2026-11-30 after PixelDoll's dogfood of `00200d2`. These decisions are kept separate from the regression fixes on `fix/pixeldoll-dogfood-00200d2`, so the fixes can be verified and packed first. Review it against the [unified integration handoff](../../../PixelLab/PixelDoll-frame-editor/docs/handoff/unified-frame-editor-integration.md), §"Build the real integration", steps 2 and 3.
+Status: **implemented** on `feat/host-clips-and-tools` (2026-11-30), from `96f7d8f`. The contract is in [host-controller.md](host-controller.md) §4.7a and §4.8, and the differences from this draft are in §3b below. Drafted 2026-11-30 after PixelDoll's dogfood of `00200d2`. Review it against the [unified integration handoff](../../../PixelLab/PixelDoll-frame-editor/docs/handoff/unified-frame-editor-integration.md), §"Build the real integration", steps 2 and 3.
 
 ## 1. The problem
 
@@ -113,6 +113,16 @@ The iteration 6 session challenged the first draft. Adopted:
 - an icon as path data rather than sanitised SVG;
 - several host tools;
 - `data-current` on the active host tool.
+
+## 3b. As implemented: differences from this draft
+
+- **State and events.** `getState()` also reports `displayOccurrence`, the position playing, and the `playback` event carries `occurrence`. Otherwise as drafted (`activeClip`, `activeOccurrence`, the `clip` event).
+- **No clip active.** The filmstrip is empty and titled "No clip"; Play, Previous and Next are disabled.
+- **The onion skin does not wrap** at a clip's ends, as in whole-document mode.
+- **Validation.** Durations are 1–65535 ms, labels at most 40 characters and names at most 200; at most 256 clips. Host tools: at most eight, a label of 1 to 40 characters, 1 to 16 path strings of path-data characters only. A shortcut is one letter not used by the editor (today J, K, P, Q, R or T): a taken or duplicate one is `EditRefusedError`, other malformed input `TypeError`.
+- **Removing a host tool's button** does not end its interaction; call `setInteraction(null)`.
+- **The compact timeline** is now never wider than the host, so a long clip scrolls inside it. Before, more than three frames overflowed a 320 px phone; that was not limited to clips.
+- **Open questions 1–3** were left as recommended: Move ranges go through `moveGroup`; clip durations are not editable in the timeline; mirrored positions are a label only.
 
 ## 4. Size
 

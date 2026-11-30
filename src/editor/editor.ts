@@ -78,6 +78,31 @@ export interface EditorEvents extends Record<string, unknown> {
   draft: string[];
   /** The user asked to save (Ctrl/⌘+S, Save) in a host session: the host saves. */
   saverequest: void;
+  /** Host clips, the active clip or its position changed. */
+  clip: void;
+}
+
+/** One position in a host clip: the source frame it shows (repeats allowed), with playback overrides. */
+export interface ClipOccurrence {
+  readonly frameId: string;
+  /** Milliseconds for this position in playback (the frame's own duration otherwise). */
+  readonly duration?: number;
+  /** Short filmstrip label (the position number otherwise). */
+  readonly label?: string;
+}
+
+/** A host-supplied playback sequence (controller.setClips). */
+export interface Clip {
+  readonly key: string;
+  readonly name: string;
+  readonly occurrences: readonly ClipOccurrence[];
+}
+
+/** One step of playback: the frame shown, for how long, and its clip position (null without clips). */
+export interface PlayStep {
+  frameId: string;
+  duration: number;
+  occurrence: number | null;
 }
 
 const clampInt = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)));
@@ -133,6 +158,16 @@ export class Editor {
   displayReadOnly: string | null = null;
   /** Label of the active host tool, or null when a built-in tool is active. */
   hostTool: string | null = null;
+  /**
+   * Host clips (controller.setClips). While set, stepping, playback, onion skin and the filmstrip follow
+   * the active clip only; with none active they do nothing. Null: the whole document, as before.
+   */
+  clips: readonly Clip[] | null = null;
+  activeClip: Clip | null = null;
+  /** Position in the active clip of the edit target (a source frame can appear more than once). */
+  activeOccurrence: number | null = null;
+  /** Position in the active clip shown during playback. */
+  playOccurrence: number | null = null;
   /** While true, refusals are reported to the controller but not shown as notices (the host presents them). */
   quietRefusals = false;
   /** Whole-cel Move in progress (host sessions): one preview edit per moved cel. */
@@ -159,6 +194,13 @@ export class Editor {
     if (this.doc) this.doc.onRefusal = null;
     this.doc = doc;
     this.playFrameId = null;
+    this.playOccurrence = null;
+    // Clips name frames of one document: a new document starts without them.
+    const hadClips = this.clips !== null;
+    this.clips = null;
+    this.activeClip = null;
+    this.activeOccurrence = null;
+    if (hadClips) queueMicrotask(() => this.events.emit("clip", undefined));
     doc.onRefusal = (r) => this.events.emit("refused", r);
     // Structural changes (layer/frame/palette/size) settle open edits first,
     // so they enter history in the order the user made them.
@@ -200,6 +242,7 @@ export class Editor {
       if (!this.doc.layer(this.activeLayerId)) this.activeLayerId = this.doc.layers.at(-1)!.id;
       if (!this.doc.frame(this.activeFrameId)) this.activeFrameId = this.doc.frames.at(-1)!.id;
       if (c.type === "resize") this.selection = null;
+      this.pruneClips();
       this.events.emit("pixels", { frameId: this.activeFrameId, rect: null });
     }
     this.events.emit("state", undefined);
@@ -251,16 +294,120 @@ export class Editor {
     return this.playFrameId !== null;
   }
 
-  /** Shows a frame without moving the edit target (playback). Pass null to show the edit target again. */
-  setPlayFrame(id: string | null): void {
+  /**
+   * Shows a frame without moving the edit target (playback). Pass null to show the edit target again.
+   * `occurrence` is the clip position shown (a repeated source frame has several).
+   */
+  setPlayFrame(id: string | null, occurrence: number | null = null): void {
     if (id !== null && !this.doc.frame(id)) return;
-    if (id === this.playFrameId) return;
+    if (id === null) occurrence = null;
+    if (id === this.playFrameId && occurrence === this.playOccurrence) return;
     if (id !== null && this.playFrameId === null) {
       this.cancelStroke();
       this.commitFloating();
     }
     this.playFrameId = id;
+    this.playOccurrence = occurrence;
     this.events.emit("display", this.displayFrameId);
+  }
+
+  /** What playback steps through: the active clip's positions, or every frame without clips. */
+  playSequence(): PlayStep[] {
+    if (this.clips) {
+      const c = this.activeClip;
+      if (!c) return [];
+      return c.occurrences
+        .map((o, i) => ({ frameId: o.frameId, duration: o.duration ?? this.doc.frame(o.frameId)?.duration ?? 100, occurrence: i }))
+        .filter((s) => this.doc.frame(s.frameId));
+    }
+    return this.doc.frames.map((f) => ({ frameId: f.id, duration: f.duration, occurrence: null }));
+  }
+
+  /** Where playback starts in a sequence: the edit target's position. */
+  playStart(seq: readonly PlayStep[]): number {
+    const i = this.clips ? seq.findIndex((s) => s.occurrence === this.activeOccurrence) : seq.findIndex((s) => s.frameId === this.activeFrameId);
+    return Math.max(0, i);
+  }
+
+  // ------------------------------------------------------------------ clips
+
+  /** Replaces the host clips (already validated). The active clip is kept when its key remains and still holds the target. */
+  setClips(clips: readonly Clip[] | null): void {
+    const key = this.activeClip?.key;
+    this.clips = clips;
+    const next = (key !== undefined && clips?.find((c) => c.key === key)) || null;
+    const occ = next ? this.occurrenceOf(next, this.activeFrameId, this.activeOccurrence) : null;
+    this.activeClip = occ === null ? null : next;
+    this.activeOccurrence = occ;
+    this.clipChanged();
+  }
+
+  /** Makes a clip active (null: none) and moves the edit target to one of its positions. */
+  setActiveClip(clip: Clip | null, occurrence?: number): void {
+    if (!clip) {
+      if (!this.activeClip) return;
+      this.activeClip = null;
+      this.activeOccurrence = null;
+      return this.clipChanged();
+    }
+    this.activeClip = clip;
+    this.selectOccurrence(occurrence ?? this.occurrenceOf(clip, this.activeFrameId, null) ?? 0);
+  }
+
+  /** Edits the source frame at a position of the active clip. */
+  selectOccurrence(i: number): void {
+    const o = this.activeClip?.occurrences[i];
+    if (!o || !this.doc.frame(o.frameId)) return;
+    this.activeOccurrence = i;
+    this.setActiveFrame(o.frameId);
+    this.clipChanged();
+  }
+
+  /** The position of a frame in a clip, preferring `prefer` when it shows that frame. */
+  private occurrenceOf(clip: Clip, frameId: string, prefer: number | null): number | null {
+    if (prefer !== null && clip.occurrences[prefer]?.frameId === frameId) return prefer;
+    const i = clip.occurrences.findIndex((o) => o.frameId === frameId);
+    return i < 0 ? null : i;
+  }
+
+  /** Drops positions whose frame was removed, then clips left empty. */
+  private pruneClips(): void {
+    if (!this.clips) return;
+    const live = (o: ClipOccurrence) => !!this.doc.frame(o.frameId);
+    if (this.clips.every((c) => c.occurrences.every(live))) return;
+    const pruned = this.clips.map((c) => Object.freeze({ ...c, occurrences: Object.freeze(c.occurrences.filter(live)) })).filter((c) => c.occurrences.length);
+    this.setClips(Object.freeze(pruned));
+  }
+
+  private clipChanged(): void {
+    this.events.emit("clip", undefined);
+    this.events.emit("state", undefined);
+  }
+
+  /**
+   * Frames drawn faintly under the edit target, with their opacity: the previous and next positions of
+   * the active clip (or of the document without clips). The target's own frame is never ghosted, and a
+   * frame both before and after is drawn once. Clips set but none active: none.
+   */
+  onionNeighbours(): Array<[string, number]> {
+    const cur = this.activeFrameId;
+    let prev: string | undefined;
+    let next: string | undefined;
+    if (this.clips) {
+      const c = this.activeClip;
+      const i = this.activeOccurrence;
+      if (!c || i === null) return [];
+      prev = c.occurrences[i - 1]?.frameId;
+      next = c.occurrences[i + 1]?.frameId;
+    } else {
+      const i = this.doc.frameIndex(cur);
+      prev = this.doc.frames[i - 1]?.id;
+      next = this.doc.frames[i + 1]?.id;
+    }
+    const out: Array<[string, number]> = [];
+    if (prev && prev !== cur && this.doc.frame(prev)) out.push([prev, 0.24]);
+    if (next && next !== cur && next !== prev && this.doc.frame(next)) out.push([next, 0.12]);
+    return out;
   }
 
   /** Activates (label) or deactivates (null) a host tool; built-in tool choice is kept for later. */
@@ -353,7 +500,18 @@ export class Editor {
   }
 
   setActiveFrame(id: string): void {
-    if (!this.doc.frame(id) || id === this.activeFrameId) return;
+    if (!this.doc.frame(id)) return;
+    // A frame outside the active clip leaves it; inside, the target's clip position follows.
+    if (this.activeClip) {
+      const occ = this.occurrenceOf(this.activeClip, id, this.activeOccurrence);
+      if (occ !== this.activeOccurrence) {
+        if (occ === null) this.activeClip = null;
+        this.activeOccurrence = occ;
+        if (id === this.activeFrameId) return this.clipChanged();
+        this.events.emit("clip", undefined);
+      }
+    }
+    if (id === this.activeFrameId) return;
     this.commitFloating();
     this.activeFrameId = id;
     this.events.emit("frame", id);
@@ -361,6 +519,13 @@ export class Editor {
   }
 
   stepFrame(delta: number): void {
+    // With clips, stepping stays within the active clip (and does nothing with none active).
+    if (this.clips) {
+      const c = this.activeClip;
+      if (!c || this.activeOccurrence === null) return;
+      const m = c.occurrences.length;
+      return this.selectOccurrence((((this.activeOccurrence + delta) % m) + m) % m);
+    }
     const n = this.doc.frames.length;
     const i = this.doc.frameIndex(this.activeFrameId);
     this.setActiveFrame(this.doc.frames[(((i + delta) % n) + n) % n]!.id);

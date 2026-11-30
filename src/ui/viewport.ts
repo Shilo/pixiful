@@ -201,6 +201,11 @@ export class Viewport {
         this.onionCanvas = null;
         this.invalidate(null);
       }),
+      // The onion neighbours follow the active clip.
+      editor.events.on("clip", () => {
+        this.onionCanvas = null;
+        this.invalidate(null);
+      }),
       editor.events.on("state", () => {
         this.syncAnts();
         this.request();
@@ -569,17 +574,14 @@ export class Viewport {
     if (!ed.onionSkin || ed.doc.frames.length < 2 || this.playCache || this.display) return null;
     if (this.onionCanvas) return this.onionCanvas;
     const doc = ed.doc;
-    const i = doc.frameIndex(ed.activeFrameId);
     const c = document.createElement("canvas");
     c.width = doc.width;
     c.height = doc.height;
     const cx = c.getContext("2d")!;
-    // Faint enough that a ghost is never taken for real pixels on the light paper.
-    const neighbours: Array<[number, number]> = [[i - 1, 0.24], [i + 1, 0.12]];
-    for (const [fi, a] of neighbours) {
-      const f = doc.frames[fi];
-      if (!f) continue;
-      const buf = doc.composite(f.id);
+    // Faint enough that a ghost is never taken for real pixels on the light paper. The neighbours are
+    // the clip's previous and next positions when the host set clips (editor.onionNeighbours).
+    for (const [id, a] of ed.onionNeighbours()) {
+      const buf = doc.composite(id);
       const tmp = document.createElement("canvas");
       tmp.width = doc.width;
       tmp.height = doc.height;
