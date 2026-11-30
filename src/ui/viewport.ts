@@ -112,7 +112,7 @@ export class Viewport {
   private antsOffset = 0;
   private antsTimer = 0;
   private ro: ResizeObserver;
-  private pointers = new Map<number, { x: number; y: number; type: string }>();
+  private pointers = new Map<number, { x: number; y: number; type: string; t: number; x0: number; y0: number }>();
   /** True while a pen's eraser end (or eraser button) drives a temporary Eraser. */
   private penEraser = false;
   private panning: { x: number; y: number; px: number; py: number } | null = null;
@@ -563,7 +563,8 @@ export class Viewport {
     c.width = doc.width;
     c.height = doc.height;
     const cx = c.getContext("2d")!;
-    const neighbours: Array<[number, number]> = [[i - 1, 0.32], [i + 1, 0.18]];
+    // Faint enough that a ghost is never taken for real pixels on the light paper.
+    const neighbours: Array<[number, number]> = [[i - 1, 0.24], [i + 1, 0.12]];
     for (const [fi, a] of neighbours) {
       const f = doc.frames[fi];
       if (!f) continue;
@@ -755,6 +756,8 @@ export class Viewport {
     if (!h || ed.hostTool !== null || ed.tool === "hand" || ed.tool === "move" || ed.tool === "select") return;
     const fp = ed.footprint();
     if (!fp) return;
+    // Off the paper there is nothing to preview: no stray outline follows the pointer across the matte.
+    if (!fp.some(([dx, dy]) => h.x + dx >= 0 && h.y + dy >= 0 && h.x + dx < ed.doc.width && h.y + dy < ed.doc.height)) return;
     const ctx = this.ctx;
     const z = this.zoom;
     // Proof of effect: show exactly which pixels the next click will paint.
@@ -960,7 +963,7 @@ export class Viewport {
         this.multiTap = null;
         this.pendingTap = null;
       }
-      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+      this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType, t: e.timeStamp, x0: e.clientX, y0: e.clientY });
       c.setPointerCapture(e.pointerId);
         const touches = [...this.pointers.values()].filter((q) => q.type === "touch");
       if (e.pointerType === "touch" && touches.length === 2 && this.pointers.size === 2) {
@@ -981,7 +984,11 @@ export class Viewport {
         const cx = ((a.x + b.x) / 2 - r.left) * this.dpr;
         const cy = ((a.y + b.y) / 2 - r.top) * this.dpr;
         this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.zoom, cx, cy, sx: cx, sy: cy, active: false };
-        this.multiTap = { fingers: 2, start: e.timeStamp, moved: false };
+        // A tap is two fingers landing together. A second finger that joins a stroke already
+        // under way only cancels that stroke (it must never also undo the one before it).
+        const first = touches.find((q) => q !== this.pointers.get(e.pointerId)) ?? a;
+        const together = e.timeStamp - first.t < 180 && Math.hypot(first.x - first.x0, first.y - first.y0) < 10;
+        this.multiTap = together ? { fingers: 2, start: first.t, moved: false } : null;
         return;
       }
       if (this.pointers.size > 1) {
@@ -1047,7 +1054,10 @@ export class Viewport {
 
     on("pointermove", (e) => {
       const tracked = this.pointers.get(e.pointerId);
-      if (tracked) this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: tracked.type });
+      if (tracked) {
+        tracked.x = e.clientX;
+        tracked.y = e.clientY;
+      }
       if (this.pinch && this.pointers.size >= 2) {
         const [a, b] = [...this.pointers.values()].filter((q) => q.type === "touch");
         if (!a || !b) return;

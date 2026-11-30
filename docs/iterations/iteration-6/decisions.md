@@ -34,8 +34,8 @@ Method note: the Impeccable critique flow asks for two isolated subagents and th
 **Changes.** The mood moves from "quiet pro studio" to "a sheet of pixel paper and a box of colours":
 
 1. **The paper is light in both themes.** The artboard is a bright sheet with a soft checker and a fine pixel grid. In the dark theme it is the brightest thing on screen, so the canvas is the main event and inks look the same in both themes. (Fixes A1.)
-2. **Colours are on screen.** A palette bar shows the current colour and the palette's swatches. The palette is the only colour in the chrome, and it is the user's own. The default palette is reordered like a crayon box: basics first, shades after. (Fixes A3.)
-3. **Tool options show one thing.** Each tool shows its name and its one main option. Everything else is in a "More options" popover with labelled switches and a one-line explanation each. An option that is switched on appears in the bar, so state is never hidden. (Fixes A2.)
+2. **Colours are on screen.** A palette bar shows the current colour and the palette's swatches. Apart from the one blue and the two signal colours (a green switch, red for danger), the palette is the only colour in the chrome, and it is the user's own. The default palette is reordered like a crayon box: basics first, shades after. (Fixes A3.)
+3. **Tool options show one thing.** Each tool shows its name and its one main option. Everything else is in a "More options" popover with labelled switches and a one-line explanation each. A mirror that is switched on appears in the bar, because it changes every stroke. Clean lines is on by default and stays in the popover. (Fixes A2.)
 4. **The primary action waits.** Export is a plain button on an empty canvas and becomes the filled blue button after the first mark.
 5. **Motion with a purpose.** Controls press in, a picked swatch pops, sheets settle with a soft overshoot, the first-run cue breathes. All of it is off under reduced motion. (A4.)
 6. **Plain words.** See section D.
@@ -53,7 +53,7 @@ Method note: the Impeccable critique flow asks for two isolated subagents and th
 | # | Decision |
 |---|---|
 | C1 | **Palette bar** (new floating group). Desktop: bottom centre, between the rail and the zoom control; it holds the colour well and the swatches that fit. Compact hosts: a row above the tool dock with the well, a scrolling swatch strip and the Options button. Short or tiny hosts: it steps back and the well returns to the rail or the top bar, as before. |
-| C2 | **Tool options, two levels.** Bar: name, main option, any option that is on, and a More button. Popover: every option with a label and a short explanation. Compact hosts show the options bar only while a selection is active (its actions and Done must be visible); otherwise options open from the Options button, or by pressing the active tool again. |
+| C2 | **Tool options, two levels.** Bar: name, main option, any mirror that is on, and a More button. Popover: every option with a label and a short explanation. Compact hosts show the options bar only while a selection is active (its actions and Done must be visible); otherwise options open from the Options button, or by pressing the active tool again. |
 | C3 | **Zoom control**: `− 20× + fit`. The pointer position and canvas size leave the bar (the size is in the View menu; position shows while rulers are on). Zoom reads as a multiplier, the same word the export scale uses. |
 | C4 | **Document menu** shows only what is not already on screen: Undo, Redo, Fit, Show layers and Show timeline appear only when their buttons are hidden. Undo and Redo rows name the action. |
 | C5 | **Export dialog**: a live preview, a default scale that gives roughly 256 to 512 px, plain labels, "Copy image". |
@@ -62,7 +62,7 @@ Method note: the Impeccable critique flow asks for two isolated subagents and th
 | C8 | **Custom tooltips** on tools and bar buttons: name, shortcut and one plain line of what it does. Native `title` tooltips are removed from those controls. |
 | C9 | **First-run cue**: one line under the paper that breathes once; on tiny hosts it fades after a few seconds instead of sitting on the art. |
 | C10 | **The eyedropper ignores empty pixels.** Picking "nothing" used to make the pencil transparent, which looks like a broken pencil. |
-| C11 | **Controls arrive when they have something to do.** Undo and Redo join the top-left bar with the first edit and then stay. Fit joins the zoom control once the view has been zoomed or moved. |
+| C11 | **Controls arrive when they have something to do.** Undo and Redo join the top-left bar with the first edit and then stay. Fit shows in the zoom control while the view is not the fitted one. |
 | C12 | **The colour popover steps aside when it is kept open.** Pinned, it moves into the matte beside the paper (when there is room), so the whole drawing stays in view. |
 | C13 | **"Save project"** names the standalone Save row, so it is clear that it saves a file to open again later and that Export makes the picture. |
 
@@ -97,7 +97,7 @@ The number of buttons fell only a little. What changed more is what they are: no
 | Save (standalone menu) | Save project |
 | Merge down | Merge with layer below |
 | Primary / Secondary | Main colour / Second colour |
-| Copy current frame | Copy image |
+| Copy current frame | Copy this frame (one frame: Copy image) |
 | Delete pixels | Erase selection |
 | Keyboard shortcuts / Gestures & shortcuts | Shortcuts and gestures (one name) |
 

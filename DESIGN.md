@@ -176,10 +176,22 @@ components:
     backgroundColor: "{colors.accent-fill}"
     textColor: "{colors.on-accent}"
   layer-row-selected:
-    backgroundColor: "{colors.accent-fill}"
-    textColor: "{colors.on-accent}"
+    backgroundColor: "{colors.accent-tint}"
+    textColor: "{colors.label}"
     rounded: "{rounded.row}"
     height: "52px"
+  palette-bar:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.capsule}"
+    height: "44px"
+  palette-swatch:
+    rounded: "{rounded.round}"
+    size: "{spacing.quick-dot}"
+  tooltip:
+    backgroundColor: "{colors.tip}"
+    textColor: "{colors.on-tip}"
+    rounded: "{rounded.row}"
+    padding: "6px 10px"
   swatch:
     rounded: "{rounded.round}"
     size: "{spacing.swatch}"
@@ -201,7 +213,7 @@ components:
 
 **Creative North Star: "Pixel paper and a box of colours"**
 
-The artwork is a bright sheet of pixel paper resting on a full-bleed neutral matte. A few near-opaque groups float above it: tools on the left, the palette at the bottom, the active tool's one main option at the top centre, the document top-left, panels and Export top-right, zoom bottom-right. Nothing is docked to an edge. The chrome is colourless, so the only colour on screen is the user's palette and their drawing, plus one blue that marks what is selected, focused, or the one action to take.
+The artwork is a bright sheet of pixel paper resting on a full-bleed neutral matte. A few near-opaque groups float above it: tools on the left, the palette at the bottom, the active tool's one main option at the top centre, the document top-left, panels and Export top-right, zoom bottom-right. Nothing is docked to an edge. The chrome is colourless, so the only colour on screen is the user's palette and their drawing, plus one blue that marks what is selected, focused, or the one action to take (and two signal colours used only as signals: green for a switch that is on, red for danger).
 
 Two words decide every choice:
 
@@ -290,7 +302,7 @@ Wide hosts (more than 640px):
 - Top-right capsule: Layers, Animate, separator, Export, Save (hosts only).
 - Left, vertically centred: the tool rail (seven circular tools, one rule between the drawing tools and the rest).
 - Bottom centre: the palette bar (colour well, up to twelve swatches, more by scrolling). It sits under the middle of the paper and keeps clear of the rail and the zoom capsule. With the timeline open it sits above the timeline.
-- Bottom-right: zoom capsule (minus, multiplier, plus). Fit joins it once the view has been zoomed or moved. The pointer position joins it while rulers are on.
+- Bottom-right: zoom capsule (minus, multiplier, plus). Fit shows in it while the view is not the fitted one, and goes again after a fit. The pointer position joins it while rulers are on.
 - Layers opens below the top-right capsule, 272px wide. The timeline is a 76px capsule at the bottom centre.
 - Hosts under 460px tall (560px with the timeline): the palette bar steps back and the colour well joins the rail.
 
@@ -359,7 +371,7 @@ A vertical floating capsule, 6px padding, 4px gap; 40px circular tools with 21px
 - The default palette is ordered like a box of crayons: twelve basics first, then twelve shades.
 
 ### Tool options
-- **Bar:** tool name (600), separator, the main option (size stepper, shape or mode segments), a chip for any option that is on, selection actions when a selection exists, and More options.
+- **Bar:** tool name (600), separator, the main option (size stepper, shape or mode segments), a chip for each mirror that is on, selection actions when a selection exists, and More options. Clean lines is on by default and lives in the popover only.
 - **Popover:** the tool name, then every option as a row. Steppers and segments sit to the right of a 500-weight label. On/off options are switch rows: label, one explanation line in `label-2`, and a 38x22 switch (`fill` off, `success` on).
 - A selection adds its actions (flip, rotate, crop, erase, Deselect, Done) to whatever tool is active.
 
@@ -380,7 +392,7 @@ A floating 76px capsule with transport icons, 50x60 frame tiles and a frame-time
 ### Menus and popovers
 - **Popover:** `surface-solid`, 14px radius, pop shadow, anchored to its control. The colour popover opens above the well; kept open (pinned), it steps aside into the matte beside the paper when there is room.
 - **Menu rows:** 30px (44px coarse), 18px icon, right-aligned shortcut text; hover and focus fill the row deep blue.
-- **Document menu:** shows only what is not already on screen. Undo, Redo, Fit, Show layers and Show timeline appear when their buttons are hidden.
+- **Document menu:** shows only what is not already on screen. Undo, Redo, Show layers and Show timeline appear when their buttons are hidden; Fit and View options appear when the whole zoom capsule is hidden. A menu taller than its host scrolls, with a soft shadow at the edge it continues past.
 
 ### Dialogs
 Sheet-like, `surface-solid`, 16px radius, pop shadow, up to 420px inside a scrim local to the editor host. Rows: a `label-2` label (min 64px) then the control. Actions are capsules, right-aligned, wrapping on narrow hosts.
@@ -407,9 +419,9 @@ Lucide (ISC), vendored: 24-unit grid, 1.75px stroke, round caps and joins. One i
 ### Do:
 - **Do** keep the paper light in both themes and the brightest surface on screen.
 - **Do** show one main option per tool in the bar, and give every other option a label and one plain line in the popover.
-- **Do** surface an option in the bar while it is switched on.
+- **Do** show a mirror in the bar while it is on, so a setting that changes every stroke is never out of sight.
 - **Do** show in menus only what is not already on screen.
-- **Do** let a control arrive when it has something to do (Undo after the first edit, Fit after a zoom), and keep it once it has arrived.
+- **Do** let a control arrive when it has something to do: Undo and Redo after the first edit (they then stay), Fit while the view is not fitted.
 - **Do** use `accent` for rings and indicators and `accent-fill` for filled states that carry text or an icon.
 - **Do** give every control a `data-tip` (name, shortcut, one plain line) and an accessible name.
 - **Do** adapt with container queries and measurement on the editor's box.

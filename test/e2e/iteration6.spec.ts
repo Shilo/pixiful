@@ -44,6 +44,59 @@ test.describe("iteration 6: first run", () => {
     await expect(bar.getByRole("button", { name: /Mirror/ })).toHaveCount(0);
   });
 
+  test("More options takes keyboard focus and keeps Tab inside until it closes", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    const more = ed.getByRole("button", { name: "More options" });
+    await more.focus();
+    await page.keyboard.press("Enter");
+    const pop = ed.getByRole("dialog", { name: "Tool options" });
+    await expect(pop).toBeVisible();
+    // "Smaller brush" is disabled at 1 px: focus lands on the first control that can take it.
+    await expect(pop.getByRole("button", { name: "Larger brush" })).toBeFocused();
+    const inside = () => page.evaluate(() => !!document.querySelector("pixel-editor")!.shadowRoot!.activeElement?.closest(".options-pop"));
+    for (let i = 0; i < 6; i++) {
+      await page.keyboard.press("Tab");
+      expect(await inside()).toBe(true);
+    }
+    await page.keyboard.press("Shift+Tab");
+    expect(await inside()).toBe(true);
+    // The popover is as wide as its content column.
+    const w = await pop.evaluate((el) => [el.getBoundingClientRect().width, el.parentElement!.getBoundingClientRect().width]);
+    expect(w[1]! - w[0]!).toBeLessThan(20);
+    await page.keyboard.press("Escape");
+    await expect(pop).toBeHidden();
+    await expect(more).toBeFocused();
+  });
+
+  test("segments are named by the words they show", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    await page.keyboard.press("g");
+    await expect(ed.getByRole("radio", { name: "This area" })).toHaveAttribute("aria-checked", "true");
+    await ed.getByRole("radio", { name: "Everywhere" }).click();
+    await page.keyboard.press("m");
+    await expect(ed.getByRole("radio", { name: "Same colour" })).toBeVisible();
+  });
+
+  test("a key typed straight after a dialog closes reaches the editor", async ({ page }) => {
+    await openApp(page);
+    await shadow(page).getByRole("button", { name: "Layers", exact: true }).click(); // a stale click target
+    await shadow(page).locator(".stage canvas").focus();
+    await page.keyboard.press("ControlOrMeta+Shift+e");
+    await expect(shadow(page).getByRole("dialog", { name: "Export" })).toBeVisible();
+    // No pause between the two keys.
+    await page.evaluate(() => {
+      const d = document.querySelector("pixel-editor")!.shadowRoot!.querySelector("dialog")!;
+      const key = (k: string, target: Element) => target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
+      key("Escape", d);
+      key("u", document.querySelector("pixel-editor")!.shadowRoot!.activeElement ?? d);
+    });
+    expect((await state(page) as unknown as { tool: string }).tool).toBe("shape");
+    // Opened from the keyboard on the canvas, the dialog returns focus there, not to the last thing clicked.
+    await expect(shadow(page).locator(".stage canvas")).toBeFocused();
+  });
+
   test("Export becomes the primary action after the first mark", async ({ page }) => {
     await openApp(page);
     const btn = shadow(page).getByRole("button", { name: "Export", exact: true });
@@ -253,6 +306,27 @@ test.describe("iteration 6: touch", () => {
     // A tap never moves or zooms the view, and never leaves a mark of its own.
     expect(await view()).toBe(before);
     expect((await pixelAt(page, 8, 8))[3]).toBe(0);
+  });
+
+  test("a second finger during a stroke cancels that stroke and nothing else", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "multi-touch is driven through the Chromium DevTools protocol");
+    await openApp(page);
+    const a = await docToClient(page, 5, 5);
+    await page.touchscreen.tap(a.x, a.y); // stroke 1: one pixel
+    const s = await docToClient(page, 10, 10);
+    const e = await docToClient(page, 16, 10);
+    const cdp = await page.context().newCDPSession(page);
+    const pt = (p: { x: number; y: number }, id: number) => ({ x: Math.round(p.x), y: Math.round(p.y), id });
+    // Stroke 2 is under way for a while before the second finger lands.
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [pt(s, 1)] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [pt(e, 1)] });
+    await page.waitForTimeout(350);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [pt(e, 1), pt({ x: e.x + 60, y: e.y + 80 }, 2)] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(150);
+    expect((await pixelAt(page, 12, 10))[3]).toBe(0); // stroke 2 was cancelled
+    expect((await pixelAt(page, 5, 5))[3]).toBe(255); // stroke 1 is untouched
+    await expect(shadow(page).locator(".notice")).toBeHidden();
   });
 });
 

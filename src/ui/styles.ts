@@ -346,7 +346,6 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
   content: ""; width: var(--pe-quick-dot); height: var(--pe-quick-dot); border-radius: 50%;
   background-image: linear-gradient(var(--c), var(--c)), conic-gradient(#c8c8cc 25%, #fff 0 50%, #c8c8cc 0 75%, #fff 0); background-size: 100% 100%, 10px 10px;
   box-shadow: var(--pe-swatch-ring);
-  transition: scale 140ms var(--pe-ease);
 }
 @media (hover: hover) {
   .quick .swatch:hover:not(:disabled) { background: none; transform: none; }
@@ -463,6 +462,15 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
   box-shadow: var(--pe-shadow-pop);
   animation: pe-in var(--pe-dur) var(--pe-spring);
 }
+/* A popover taller than its host scrolls; soft edges show where it continues (they sit under the first and last rows at rest). */
+.pop {
+  background:
+    linear-gradient(var(--pe-surface-solid) 40%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--pe-surface-solid) 60%) bottom / 100% 28px no-repeat local,
+    linear-gradient(rgba(0, 0, 0, 0.3), transparent) top / 100% 12px no-repeat scroll,
+    linear-gradient(transparent, rgba(0, 0, 0, 0.3)) bottom / 100% 12px no-repeat scroll,
+    var(--pe-surface-solid);
+}
 .menu { display: flex; flex-direction: column; min-width: 220px; }
 .menu button { justify-content: flex-start; width: 100%; height: 30px; padding: 0 10px; gap: 10px; border-radius: 7px; }
 .menu button svg { width: 18px; height: 18px; color: var(--pe-label-2); }
@@ -570,7 +578,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .tip-about { flex-basis: 100%; opacity: 0.8; }
 
 /* ---------------------------------------------------------------- options popover */
-.options-pop { display: grid; gap: 2px; padding: 2px; width: min(280px, 100%); }
+.options-pop { display: grid; gap: 2px; padding: 2px; width: 280px; max-width: 100%; }
 .options-pop .tool-name { font-weight: 600; padding: 8px 10px 4px; }
 .options-pop .hint { padding: 4px 10px 8px; color: var(--pe-label-2); }
 .op-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: calc(var(--pe-ctl) + 8px); padding: 2px 4px 2px 10px; }
@@ -605,6 +613,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
   .icon, .rail button, .labelled, .seg button, .well, .frame, .toggle, .doc-btn { transition: scale 140ms var(--pe-ease), background-color 140ms var(--pe-ease); }
   .icon:active:not(:disabled), .rail button:active, .labelled:active:not(:disabled), .seg button:active, .well:active, .frame:active, .toggle:active, .doc-btn:active { scale: 0.92; }
   .rail button[aria-pressed="true"] svg { animation: pe-pop 300ms var(--pe-ease); }
+  .quick .swatch::before { transition: scale 140ms var(--pe-ease); }
   .quick .swatch.picked::before { animation: pe-pop 300ms var(--pe-ease); }
   .well.changed .a { animation: pe-pop 300ms var(--pe-ease); }
   /* Undo and Redo arrive with the first edit. */

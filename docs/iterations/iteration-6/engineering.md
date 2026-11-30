@@ -60,6 +60,10 @@ Found by the maintainer while writing a test for the new Undo button behaviour:
 | GIF export of more than 255 colours is slow at very large sizes (3.75 s for a 1024 × 1024 frame of noise). | Pixel art rarely has more than 255 colours; export is cancellable and runs in a worker. |
 | Nudging a full 2048 × 2048 selection costs about 40 ms a step; a mirrored shape preview costs about 6 ms a move at that size. | Typical documents are 16 to 512 px. |
 
-## D. Known issues
+## D. Fixes from the fresh-context review
+
+The final review found one defect in this iteration's own new code and exposed two older ones. They are recorded with the review in [review.md](review.md): R1 (a second finger during a stroke also undid the previous stroke), R14 (a key typed straight after a dialog closed was lost) and R15 (a dialog opened from the keyboard returned focus to a stale click target).
+
+## E. Known issues
 
 `docs/project/known-issues.md` was re-judged item by item. It lists what this iteration closed and what remains.

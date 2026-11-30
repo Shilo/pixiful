@@ -745,6 +745,7 @@ export class Workspace {
 
 
   private onKey(ev: KeyboardEvent): void {
+    this.lastPressed = null; // the keyboard is in use: a later dialog returns focus to the focused control
     const t = ev.composedPath()[0] as HTMLElement | undefined;
     if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable)) {
       if (ev.key === "Escape") t.blur();
@@ -971,6 +972,7 @@ export class Workspace {
     if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.toggleDrawer(true, false);
     if (doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.toggleFrames(true);
     e.layersBtn.setAttribute("aria-pressed", String(this.drawerOpen));
+    e.layersBtn.dataset.tip = tip("Layers", undefined, doc.layers.length > 1 ? `${doc.layers.length} layers · stack parts of your drawing` : "Stack parts of your drawing");
     e.animateBtn.setAttribute("aria-pressed", String(this.framesOpen));
     e.onionBtn.setAttribute("aria-pressed", String(ed.onionSkin));
     this.describeTips();
@@ -1030,8 +1032,9 @@ export class Workspace {
           type: "button",
           role: "radio",
           "aria-checked": String(it.value === value),
-          "aria-label": it.title.replace(/ \(.*\)$/, ""),
-          "data-tip": it.title,
+          // A segment with words is named by its words (label in name); the longer line is its tooltip.
+          "aria-label": it.text ?? it.title.replace(/ \(.*\)$/, ""),
+          "data-tip": it.text ? tip(it.text, (it.title.match(/ \((.*)\)$/) ?? [])[1], it.title.replace(/ \(.*\)$/, "")) : it.title,
           html: it.icon ? icon(it.icon) : undefined,
           onclick: () => set(it.value),
         }, it.text ?? ""),
@@ -1158,7 +1161,7 @@ export class Workspace {
         more = true;
         break;
       case "picker":
-        o.append(hint(ed.isHolding ? "Release to go back" : matchMedia("(pointer: coarse)").matches ? "Tap your drawing to pick up a colour" : "Click your drawing to pick up a colour"));
+        o.append(hint(ed.isHolding ? "Release to go back" : matchMedia("(pointer: coarse)").matches ? "Tap your drawing to pick up a colour" : "Click picks your colour · right-click picks the second colour"));
         break;
       case "shape":
         o.append(...row("Shape", this.seg("Shape", s.shapeKind, [
@@ -1791,11 +1794,26 @@ export class Workspace {
       const path = ev.composedPath();
       if (!path.includes(pop) && !path.includes(anchor) && !keepOpen?.()) this.closePopover();
     };
+    const focusables = () => [...pop.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex='-1'])")].filter((el) => el.offsetParent !== null);
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") {
         ev.stopPropagation();
         this.closePopover();
         anchor.focus();
+      } else if (ev.key === "Tab" && !ev.defaultPrevented && !keepOpen?.()) {
+        // Tab stays inside the popover (menus close on Tab themselves; a pinned popover lets focus leave).
+        const items = focusables();
+        const cur = this.root.activeElement as HTMLElement | null;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (!first || !last) return;
+        if (ev.shiftKey && (cur === first || !pop.contains(cur))) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && (cur === last || !pop.contains(cur))) {
+          ev.preventDefault();
+          first.focus();
+        }
       }
     };
     const armTimer = setTimeout(() => window.addEventListener("pointerdown", onDown, true));
@@ -1804,7 +1822,8 @@ export class Workspace {
       clearTimeout(armTimer);
       window.removeEventListener("pointerdown", onDown, true);
     };
-    (pop.querySelector("button, input, [tabindex]") as HTMLElement | null)?.focus();
+    // The first control that can take focus (a disabled one, like "Smaller" at 1 px, cannot).
+    focusables()[0]?.focus();
   }
 
   private menu(anchor: HTMLElement, items: Array<{ label: string; icon?: IconName; kbd?: string; run: () => void; disabled?: boolean } | "sep">, placement?: Placement): void {
@@ -2217,7 +2236,7 @@ export class Workspace {
               }
               try {
                 const keep = await a.run();
-                if (keep !== false) d.close();
+                if (keep !== false) closeNow();
               } catch (e) {
                 // A cancelled dialog has nothing left to report.
                 if (d.open && !(e instanceof DOMException && e.name === "AbortError")) err.textContent = e instanceof Error ? e.message : String(e);
@@ -2252,10 +2271,13 @@ export class Workspace {
       if (ev.key === "Escape") {
         ev.preventDefault();
         this.exportAbort?.abort();
-        d.close();
+        closeNow();
       }
     });
-    d.addEventListener("close", () => {
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
       // Closing the dialog by any route (Cancel, Escape, teardown) cancels its pending work.
       this.exportAbort?.abort();
       scrim.remove();
@@ -2263,7 +2285,14 @@ export class Workspace {
       // Return focus to whatever opened the dialog (or the canvas).
       const back = invoker && invoker.isConnected && !invoker.closest("[inert]") ? invoker : this.els.canvas;
       back.focus({ preventScroll: true });
-    });
+    };
+    // The close event arrives a task later. Settling at once means a key typed straight after
+    // Escape reaches the editor instead of the dialog that just closed.
+    const closeNow = () => {
+      d.close();
+      settle();
+    };
+    d.addEventListener("close", settle);
     this.app.append(scrim);
     this.describeTips(d);
     d.show();
@@ -2480,7 +2509,7 @@ export class Workspace {
         h("div", { class: "row" }, h("span", {}, "Name"), name)),
       [
         { label: "Cancel", run: () => {} },
-        { label: "Copy image", run: async () => {
+        { label: multi ? "Copy this frame" : "Copy image", run: async () => {
           const ok = await copyImageToClipboard(flattenFrame(doc, this.editor.activeFrameId, Number(scale.value)));
           this.notify(ok ? "Copied. Paste it anywhere." : "This browser does not allow copying images. Use Download.", ok ? "info" : "error");
         } },
