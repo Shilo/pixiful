@@ -269,6 +269,17 @@ window.ready = true;
     await expect(ed.locator(".timeline")).toBeVisible();
   });
 
+  test("pressing Animate while the timeline is hidden for room never dismisses it: the notice shows on the first press and it returns", async ({ page }) => {
+    await openCompact(page);
+    await check(page, 425, 142, "cold, timeline stepped back");
+    const ed = page.locator("pixel-editor");
+    await ed.getByRole("button", { name: "Animate" }).click(); // case B: one press
+    await expect(ed.locator(".notice")).toContainText("No room for the timeline");
+    await check(page, 425, 400, "grown");
+    await expect(ed.locator(".timeline")).toBeVisible();
+    await expect(ed.getByRole("button", { name: "Animate" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("tool options stay reachable on very short compact hosts", async ({ page }) => {
     await openCompact(page);
     for (const [w, hgt] of [[425, 142], [425, 200]] as const) {

@@ -534,6 +534,28 @@ export class Workspace {
 
   private lastCompact: boolean | null = null;
 
+  /** The timeline is open and on screen (not stepped back for lack of room, class tl-off). */
+  private get timelineShown(): boolean {
+    return this.framesOpen && !this.app.classList.contains("tl-off");
+  }
+
+  /**
+   * Animate (the button and the Document menu row). It acts on what the user sees: a timeline that
+   * is open but stepped back for lack of room looks closed, so pressing it never closes it for good;
+   * it says why it cannot show, and the timeline returns when the host grows.
+   */
+  private toggleTimelineByUser(): void {
+    const noRoom = "No room for the timeline at this size. Make the editor taller to see it.";
+    if (this.framesOpen && this.app.classList.contains("tl-off")) {
+      this.notify(noRoom);
+      return;
+    }
+    this.toggleFrames();
+    requestAnimationFrame(() => {
+      if (this.framesOpen && this.app.classList.contains("tl-off")) this.notify(noRoom);
+    });
+  }
+
   /** Re-places the open popover (host resize, rotation, chrome changes). */
   private repositionPopover: (() => void) | null = null;
 
@@ -628,13 +650,7 @@ export class Workspace {
     e.docBtn.addEventListener("click", () => this.openDocMenu());
     e.zoom.addEventListener("click", () => this.openViewMenu());
     e.layersBtn.addEventListener("click", () => this.toggleDrawer());
-    e.animateBtn.addEventListener("click", () => {
-      this.toggleFrames();
-      // The timeline is open but the host is too short to show it (class tl-off): say so.
-      requestAnimationFrame(() => {
-        if (this.framesOpen && this.app.classList.contains("tl-off")) this.notify("No room for the timeline at this size. Make the editor taller to see it.");
-      });
-    });
+    e.animateBtn.addEventListener("click", () => this.toggleTimelineByUser());
 
     const host = this.root.host as HTMLElement;
     // Re-rendering a panel can remove the focused button, which would drop
@@ -1967,7 +1983,7 @@ export class Workspace {
       "sep",
       ...row(zoomGone, { label: "Fit to window", icon: "fit" as IconName, kbd: "0", run: () => this.viewport.fit() }),
       ...row(gone(this.els.layersBtn), { label: this.drawerOpen ? "Hide layers" : "Show layers", icon: "layers" as IconName, run: () => this.toggleDrawer() }),
-      ...row(gone(this.els.animateBtn), { label: this.framesOpen ? "Hide timeline" : "Show timeline", icon: "frames" as IconName, run: () => this.toggleFrames() }),
+      ...row(gone(this.els.animateBtn), { label: this.timelineShown ? "Hide timeline" : "Show timeline", icon: "frames" as IconName, run: () => this.toggleTimelineByUser() }),
       ...row(zoomGone, { label: "View options", icon: "grid" as IconName, run: () => this.openViewMenu(this.els.docBtn) }),
       "sep",
       ...this.hostMenuItems(),
