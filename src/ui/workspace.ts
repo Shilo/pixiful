@@ -973,6 +973,21 @@ export class Workspace {
     e.layersBtn.setAttribute("aria-pressed", String(this.drawerOpen));
     e.animateBtn.setAttribute("aria-pressed", String(this.framesOpen));
     e.onionBtn.setAttribute("aria-pressed", String(ed.onionSkin));
+    this.describeTips();
+  }
+
+  /**
+   * Gives assistive technology what a tooltip shows sighted users: each control's shortcut
+   * and one-line explanation become its accessible description (its name stays its label).
+   */
+  private describeTips(scope: ParentNode = this.app): void {
+    for (const el of scope.querySelectorAll<HTMLElement>("[data-tip]")) {
+      const [, key, about] = el.dataset.tip!.split("|");
+      const text = [key, about].filter(Boolean).join(". ");
+      if (text) {
+        if (el.getAttribute("aria-description") !== text) el.setAttribute("aria-description", text);
+      } else if (el.hasAttribute("aria-description")) el.removeAttribute("aria-description");
+    }
   }
 
   private framesDismissed = false;
@@ -1769,6 +1784,7 @@ export class Workspace {
       if (pop.isConnected && anchor.isConnected) place();
     };
     anchor.setAttribute("aria-expanded", "true");
+    this.describeTips(pop);
     this.popover = pop;
     this.popoverAnchor = anchor;
     const onDown = (ev: PointerEvent) => {
@@ -2249,6 +2265,7 @@ export class Workspace {
       back.focus({ preventScroll: true });
     });
     this.app.append(scrim);
+    this.describeTips(d);
     d.show();
     (d.querySelector("[autofocus]") as HTMLElement | null)?.focus({ preventScroll: true });
     d.scrollTop = 0;

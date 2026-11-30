@@ -11,7 +11,7 @@ A minimalist, canvas-first pixel art editor for the browser — and the same edi
 
 - **Draw:** pencil (pixel-perfect 1 px strokes, square/round brushes), eraser, fill (connected or every matching pixel), eyedropper, line/rectangle/ellipse (outline or filled, Shift to constrain, Alt from centre).
 - **Select and transform:** rectangle and same-colour selection, move with mouse or arrow keys, flip, rotate, crop to selection, cut/copy/paste (including images from the system clipboard).
-- **Looks and feels like a pro Mac/iPad app:** canvas-first, controls float in a few quiet groups, the active tool's options appear by name, light and dark themes, 44 px touch targets on tablets.
+- **Simple first:** you can draw the moment it opens. A bright sheet of pixel paper, a row of colours under it, and a few quiet controls that show only what you need; everything else has a plain name and a one-line explanation when you ask for it. Light and dark themes, 44 px touch targets, two-finger tap to undo.
 - **Layers:** add, duplicate, delete, rename, reorder (drag or Alt+↑/↓), show/hide, lock, opacity, merge down.
 - **Animation:** frames, duplicate, reorder, per-frame timing, playback, live preview, onion skin; export animated GIF or a sprite sheet.
 - **Colour:** primary/secondary colours (right-click paints the secondary), HSV picker with alpha and hex, editable palette, load `.hex` and GIMP `.gpl` palettes and save `.hex`, palette from image.

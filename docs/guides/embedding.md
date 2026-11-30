@@ -183,7 +183,7 @@ const ack = ctl.acknowledgeSaved(snap.token);       // "saved" | "superseded" | 
 
 ## Sizing
 
-The element is `display: block` and fills its own box; give it (or its container) a height. It adapts its layout to its own size with container queries: below 1000 px the Layers/Animate labels become icons, below 640 px the tools move to a bottom dock and panels become full-width sheets, below 440 px the document title collapses. All chrome stays inside the element. Minimum useful size is about 320 × 320.
+The element is `display: block` and fills its own box; give it (or its container) a height. It adapts its layout to its own size with container queries and measurement: below 1000 px the Layers, Animate and Export labels become icons; at 640 px and below the tools move to a bottom dock with the palette row above it, tool options open from one Options button, and panels become full-width sheets; below 440 px the document title collapses. On short or tiny hosts the dock shows only the current tool and shares one row with the colours. All chrome stays inside the element. Minimum useful size is about 280 × 280.
 
 ## Theming
 

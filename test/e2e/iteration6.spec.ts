@@ -62,8 +62,9 @@ test.describe("iteration 6: first run", () => {
     await expect(tip).toContainText("Fill");
     await expect(tip).toContainText("G");
     await expect(tip).toContainText("Fill an area with your colour");
-    // No native tooltip doubles it.
+    // No native tooltip doubles it, and assistive technology gets the same shortcut and line.
     expect(await ed.locator("[title]").count()).toBe(0);
+    await expect(ed.getByRole("button", { name: "Fill", exact: true })).toHaveAttribute("aria-description", "G. Fill an area with your colour");
     await page.mouse.move(700, 450);
     await expect(tip).toBeHidden();
   });
