@@ -1,0 +1,104 @@
+# Proposal: scoped timeline and native host tools
+
+Status: **proposal, not implemented.** Drafted 2026-11-30 after PixelDoll's dogfood of `00200d2`. These decisions are kept separate from the regression fixes on `fix/pixeldoll-dogfood-00200d2`, so the fixes can be verified and packed first. Review it against the [unified integration handoff](../../../PixelLab/PixelDoll-frame-editor/docs/handoff/unified-frame-editor-integration.md), §"Build the real integration", steps 2 and 3.
+
+## 1. The problem
+
+A PixelDoll working set puts many clips in one document: Walk, Cross punch, a protected Standing reference and other facings, each a run of frames. The native timeline treats the document's frames as one animation. As a result:
+- **Stepping** (`,` and `.`) crosses from Walk into Cross punch and Standing.
+- **Playback** runs through every frame in document order.
+- **Onion skin** ghosts whatever frame is adjacent in document order. The dogfood saw protected Standing art ghost into Walk.
+- **The filmstrip** shows every frame, with no notion of which clip is active or which frames are linked or repeated occurrences of one source.
+
+A host tool such as Joints has no place in the native tool rail or the compact dock. The host builds its own button outside the editor, so it cannot match the editor's selection state, shortcuts or touch layout.
+
+## 2. Smallest generic API
+
+Both pieces are additions to the host controller. No standalone or drop-in behaviour changes, and no PixelDoll concept enters the package.
+
+### 2.1 Clips: a host-supplied playback sequence
+
+```ts
+interface ClipOccurrence {
+  /** The source frame shown (runtime id from the session mapping). Repeats are allowed: A → B → A. */
+  frameId: string;
+  /** Milliseconds for this occurrence (overrides the frame's own duration for playback only). */
+  duration?: number;
+  /** Optional short label for the filmstrip tile, e.g. "3" or "3 (mirrored)". */
+  label?: string;
+}
+
+interface Clip {
+  /** Stable host key, unique within the session. */
+  key: string;
+  /** Shown as the timeline's title, e.g. "Walk · east". */
+  name: string;
+  occurrences: readonly ClipOccurrence[];
+}
+
+controller.setClips(clips: readonly Clip[] | null): void;    // null restores whole-document behaviour
+controller.setActiveClip(key: string | null): void;           // null: no clip, e.g. while on Standing
+controller.getState().activeClip: string | null;
+event { type: "clip"; key: string | null; occurrence: number | null }
+```
+
+**Behaviour while a clip is active:**
+- **Filmstrip:** shows that clip's occurrences in order, with their labels. A repeated source frame shows once per occurrence, marked as the same source. Selecting a tile sets the edit target's frame to that occurrence's `frameId` and keeps the layer.
+- **Stepping** (`,` and `.`) moves between occurrences of the active clip only, and wraps within it.
+- **Playback** plays the clip's occurrences with their durations; the display cursor is the occurrence index. Pause returns to the edit target, as now.
+- **Onion skin neighbours** are the previous and next occurrences in the clip. With no active clip there are none: the onion skin draws nothing.
+- **Frames outside every clip** (Standing, other facings) are reachable only by `setTarget()` or a host control, never by stepping or playback.
+
+**Edits are unchanged:**
+- Pencil and Eraser write the edit target's cel.
+- Move with `moveGroup` translates the target and its group.
+- A host that wants Move over a range of occurrences supplies that range through `moveGroup`, deduplicated by source cel. The editor already refuses a duplicate address.
+
+**Validation:** `setClips` refuses unknown frame ids, empty clips and duplicate keys (`EditRefusedError`, nothing changes). Clips are view state, like onion skin: they are not in history, and they survive `restoreView`.
+
+**Why not a host-drawn filmstrip?** The integration handoff asks to reuse the native timeline and replace it only if testing shows it misleads. Supplying the sequence keeps the editor's touch, keyboard and accessibility work, and keeps one display cursor.
+
+### 2.2 A native tool-rail entry for the host tool
+
+```ts
+interface HostToolButton {
+  /** Accessible name and tooltip title, e.g. "Joints". */
+  label: string;
+  /** SVG markup, 24 × 24 viewBox, currentColor; sanitised by the editor (paths only). */
+  icon: string;
+  /** Optional single-letter shortcut, e.g. "J"; refused if it clashes with a built-in key. */
+  key?: string;
+  /** Optional one-line tooltip description. */
+  about?: string;
+}
+
+controller.setHostToolButton(button: HostToolButton | null, interaction: ViewportInteraction): void;
+```
+
+**Behaviour:**
+- **The button joins the rail** after the built-in tools, and joins the compact dock and the tools popover as well. It is pressed while that interaction is active.
+- **Selecting it** is the same as `setInteraction(interaction)`. Selecting a built-in tool deactivates it, as now.
+- **Its shortcut** follows the same canvas-focus rule as the other tool keys.
+- **The rail's collapsed state** (`tools-collapsed`, `data-current`) treats it as the current tool while active.
+- **Policy:** the host button is never filtered by `tools`, because the host owns it.
+
+**What stays host-owned:** the inspector (named selection, numeric entry and nudges), labels for individual guides, and the overlay. The editor only provides the entry point and its active state.
+
+### 2.3 Already in place, for reference
+
+- Save from the toolbar, menu and Ctrl/⌘+S routes through `save-requested`, with `setSaveControl` and `setSaveState`.
+- Policy hides refused file and structure actions.
+- `setOnionSkin` is on the controller.
+- Undo cancels a live gesture first (reason `"undo"`).
+
+## 3. Open questions
+
+These need a decision before implementation; challenge them.
+1. Should a clip-scoped Move range be a first-class option (`clip.moveRange`) rather than going through `moveGroup`? `moveGroup` already works and keeps one mechanism; a range option is clearer for users. Recommendation: keep `moveGroup` until the PixelDoll integration shows it is awkward.
+2. Should occurrence-specific durations be editable from the native timeline? Recommendation: no. In a host session, durations belong to the host's clip definition; `capabilities.timing` stays off.
+3. Mirrored occurrences: should the filmstrip draw a mirrored tile (a flipped display) when the source is shared? Recommendation: a label only, at first. A mirrored display needs the host compositor, through `setDisplay`.
+4. Several host tools: is one host button enough (Joints)? Recommendation: support an array from the start, because the cost is the same.
+
+## 4. Size
+
+The estimate is about 1.5 to 2.5 KiB gzip in the editor chunk (the filmstrip and stepping changes) and about 1 KiB in the lazy controller chunk. The editor chunk has about 2.2 KiB left of its 60 KiB soft target. The owner accepts going over a soft target for worthwhile features; record the measured sizes when this lands.

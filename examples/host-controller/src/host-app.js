@@ -147,14 +147,19 @@ export async function startHostExample(root) {
   let hovered = null;
   const snap = (/** @type {number} */ v) => Math.round(v * 4) / 4;
 
-  /** One reversible host edit per completed guide change. */
-  const setGuide = (/** @type {string} */ id, /** @type {number} */ x, /** @type {number} */ y) => {
+  /**
+   * One reversible host edit per completed guide change. A drag passes the token from when it
+   * began, so it is refused if anything changed the document meanwhile.
+   * @param {string} id @param {number} x @param {number} y
+   * @param {import("@pixeldoll/editor").SnapshotToken} [expected]
+   */
+  const setGuide = (id, x, y, expected) => {
     const g = guides().find((q) => q.id === id);
     if (!g) return;
     const nx = Math.max(0, Math.min(SIZE, snap(x)));
     const ny = Math.max(0, Math.min(SIZE, snap(y)));
     if (nx === g.x && ny === g.y) return;
-    const r = ctl.execute({ type: "draft", label: `Move guide ${g.name}`, set: { guides: guides().map((q) => (q.id === id ? { ...q, x: nx, y: ny } : q)) } });
+    const r = ctl.execute({ type: "draft", label: `Move guide ${g.name}`, set: { guides: guides().map((q) => (q.id === id ? { ...q, x: nx, y: ny } : q)) } }, expected);
     if (!r.ok) say(r.reason.message);
   };
 
@@ -182,6 +187,7 @@ export async function startHostExample(root) {
       renderInspector();
       const start = sample.document;
       const origin = { x: g.x, y: g.y };
+      const startToken = ctl.getState().token; // the drag commits only onto the state it began from
       return {
         update(samples) {
           const s = samples[samples.length - 1];
@@ -191,7 +197,7 @@ export async function startHostExample(root) {
         },
         commit(s) {
           preview = null;
-          setGuide(g.id, origin.x + s.document.x - start.x, origin.y + s.document.y - start.y);
+          setGuide(g.id, origin.x + s.document.x - start.x, origin.y + s.document.y - start.y, startToken);
           ctl.invalidateOverlays();
         },
         cancel(reason) {

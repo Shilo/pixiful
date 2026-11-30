@@ -134,6 +134,8 @@ export function harness() {
     },
     historyOptions: () => ({ maxBytes: 64 * 1024 * 1024 }),
     announce: () => {},
+    setHostSaveControl: () => {},
+    setHostSaveState: () => {},
   };
   const ctl = new HostController(host);
   const events: HostEditorEvent[] = [];

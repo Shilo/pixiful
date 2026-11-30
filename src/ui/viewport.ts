@@ -349,6 +349,11 @@ export class Viewport {
       else {
         this.panX = Math.round(w / 2 - cx * this.zoom);
         this.panY = Math.round(h / 2 - cy * this.zoom);
+        // A user-adjusted view may not leave the artwork off-canvas after the host shrinks.
+        const { width: dw, height: dh } = this.editor.doc;
+        const ax = this.panX + (dw * this.zoom) / 2;
+        const ay = this.panY + (dh * this.zoom) / 2;
+        if (ax < 0 || ay < 0 || ax > w || ay > h) this.fit();
       }
       // Resizing clears the bitmap: repaint in this same frame, so no blank frame is presented.
       if (this.frameReq) {
@@ -377,9 +382,18 @@ export class Viewport {
 
   fit(ignoreBottom = false): void {
     const { width, height } = this.editor.doc;
-    const a = this.area(ignoreBottom);
+    let a = this.area(ignoreBottom);
     // 16 px breathing room, shrinking to 4 px when the space is tight.
-    const margin = Math.min(32, Math.max(8, Math.min(a.w, a.h) * 0.06)) * this.dpr;
+    let margin = Math.min(32, Math.max(8, Math.min(a.w, a.h) * 0.06)) * this.dpr;
+    // A tiny host whose chrome leaves no room: fit over the bottom controls, then over the whole
+    // canvas, rather than keeping a stale view (which could leave the artwork off-canvas).
+    if (a.w - margin < 8 * this.dpr || a.h - margin < 8 * this.dpr) {
+      if (!ignoreBottom) return this.fit(true);
+      a = { x: 0, y: 0, w: this.canvas.width, h: this.canvas.height };
+      this.lastInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+      this.fitWhole = true;
+      margin = Math.min(8 * this.dpr, Math.min(a.w, a.h) * 0.06);
+    } else this.fitWhole = false;
     const availW = a.w - margin;
     const availH = a.h - margin;
     if (availW <= 0 || availH <= 0) return;
@@ -406,9 +420,12 @@ export class Viewport {
   /** Set when the last fit had to overlap the bottom controls (tiny hosts); centring uses the same area. */
   private fitOverBottom = false;
 
+  /** Set when the last fit had to ignore all chrome (the host is smaller than the chrome). */
+  private fitWhole = false;
+
   center(): void {
     const { width, height } = this.editor.doc;
-    const a = this.area(this.fitOverBottom);
+    const a = this.fitWhole ? { x: 0, y: 0, w: this.canvas.width, h: this.canvas.height } : this.area(this.fitOverBottom);
     this.panX = Math.round(a.x + (a.w - width * this.zoom) / 2);
     this.panY = Math.round(a.y + (a.h - height * this.zoom) / 2);
     this.request();
@@ -658,6 +675,7 @@ export class Viewport {
     const low = room < 40 || this.panX < 0 || this.panX + dw > W ? "low" : "ok";
     if (this.stage.dataset.artRoom !== low) this.stage.dataset.artRoom = low;
 
+    this.drawFloatingOverhang();
     this.drawSelection();
     this.drawMirrorAxes(dw, dh);
     this.drawOverlays(W, H);
@@ -725,6 +743,34 @@ export class Viewport {
       ctx.lineTo(this.panX + dw + 8 * this.dpr, y);
     }
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * Host sessions: floating pixels that lie outside the piece's write boundary are not in the cel,
+   * so they are drawn here, half transparent, to show what would not fit if placed now.
+   */
+  private drawFloatingOverhang(): void {
+    const ed = this.editor;
+    const f = ed.floating;
+    if (!f || !ed.floatingOverhangs) return;
+    const b = ed.doc.writeBounds(ed.activeLayerId, ed.activeFrameId);
+    const ctx = this.ctx;
+    const z = this.zoom;
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    const { buffer } = f;
+    for (let y = 0; y < buffer.height; y++) {
+      const ty = y + f.y;
+      for (let x = 0; x < buffer.width; x++) {
+        const c = buffer.data[y * buffer.width + x]!;
+        if (!(c >>> 24)) continue;
+        const tx = x + f.x;
+        if (tx >= b.x && ty >= b.y && tx < b.x + b.w && ty < b.y + b.h) continue;
+        ctx.fillStyle = toHex(c);
+        ctx.fillRect(this.panX + tx * z, this.panY + ty * z, z, z);
+      }
+    }
     ctx.restore();
   }
 

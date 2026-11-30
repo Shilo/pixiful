@@ -27,6 +27,8 @@ export interface ControllerHost {
   togglePlay(): void;
   stopPlay(): void;
   readonly isPlaying: boolean;
+  setHostSaveControl(control: { visible: boolean; label: string | null }): void;
+  setHostSaveState(status: "idle" | "saving" | "saved" | "error", message?: string): void;
   historyOptions(): { maxBytes: number };
   announce(text: string): void;
 }
@@ -570,7 +572,8 @@ export class HostController implements HostEditorController {
       const reason: Refusal = { code: "busy", message: "The editor is still applying a change. Try again after it finishes." };
       return Object.freeze({ ok: false as const, reason });
     }
-    this.cancelGesture("tool-change");
+    // The shared rule: a live gesture or stroke is cancelled first (reason "undo"); only when nothing
+    // is live does Undo reach history. `changed` reports whether history moved.
     const before = doc.history.sequence;
     if (kind === "undo") this.host.undoAnnounced();
     else this.host.redoAnnounced();
@@ -660,6 +663,24 @@ export class HostController implements HostEditorController {
   pause(): void {
     this.live();
     this.host.stopPlay();
+  }
+
+  setSaveControl(control: { visible?: boolean; label?: string }): void {
+    this.live();
+    if (!control || typeof control !== "object") throw new TypeError("setSaveControl() takes { visible, label }.");
+    if (control.visible !== undefined && typeof control.visible !== "boolean") throw new TypeError("visible must be true or false.");
+    if (control.label !== undefined && (typeof control.label !== "string" || !control.label.trim() || control.label.length > 40)) {
+      throw new TypeError("label must be 1 to 40 characters.");
+    }
+    this.host.setHostSaveControl({ visible: control.visible ?? true, label: control.label ?? null });
+  }
+
+  setSaveState(state: { status: "idle" | "saving" | "saved" | "error"; message?: string }): void {
+    this.live();
+    const ok = ["idle", "saving", "saved", "error"];
+    if (!state || !ok.includes(state.status)) throw new TypeError('status must be "idle", "saving", "saved" or "error".');
+    if (state.message !== undefined && typeof state.message !== "string") throw new TypeError("message must be a string.");
+    this.host.setHostSaveState(state.status, state.message);
   }
 
   setOnionSkin(on: boolean): void {

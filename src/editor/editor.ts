@@ -979,8 +979,53 @@ export class Editor {
   }
 
   /** Drop the floating pixels onto the layer as one undo step. */
+  /**
+   * True when, in a host session, a visible floating pixel lies outside the target cel's write
+   * boundary (placing the block would clip it). Ordinary documents clip at the canvas edge as before.
+   */
+  get floatingOverhangs(): boolean {
+    const f = this.floating;
+    if (!f || !this.doc.host) return false;
+    const b = this.doc.writeBounds(this.activeLayerId, this.activeFrameId);
+    const { buffer } = f;
+    for (let y = 0; y < buffer.height; y++) {
+      const ty = y + f.y;
+      for (let x = 0; x < buffer.width; x++) {
+        if (!(buffer.data[y * buffer.width + x]! >>> 24)) continue;
+        const tx = x + f.x;
+        if (tx < b.x || ty < b.y || tx >= b.x + b.w || ty >= b.y + b.h) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Places the floating block on purpose (Enter, Done). In a host session a block that would
+   * clip outside its piece is refused and keeps floating, so the user can reposition or cancel it.
+   * Returns whether it was placed.
+   */
+  placeFloating(): boolean {
+    if (!this.floating) return false;
+    if (this.floatingOverhangs) {
+      this.events.emit("refused", { code: "clipped", message: "Part of the selection is outside this piece. Move it inside, or press Escape to cancel." });
+      return false;
+    }
+    this.commitFloating();
+    return true;
+  }
+
+  /**
+   * Settles the floating block. Called implicitly by tool, target, frame and document changes and
+   * by host commands. A block that would clip outside its piece (host sessions) is never placed
+   * clipped: it is put back where it came from, so no pixel is lost.
+   */
   commitFloating(): void {
     if (!this.floating) return;
+    if (this.floatingOverhangs) {
+      this.cancelFloating();
+      this.events.emit("refused", { code: "clipped", message: "The selection did not fit this piece, so it was put back." });
+      return;
+    }
     const edit = this.edit;
     this.edit = null;
     this.floating = null;
@@ -1028,9 +1073,10 @@ export class Editor {
     f.mask = fn(f.mask);
     this.selection = selectionFromFloating(this.doc.width, this.doc.height, f);
     this.renderFloating();
-    // Placing a block that hangs over the canvas edge would cut it for good, and a paste that is
-    // still floating is not placed by turning it. Both stay floating; everything else is placed at once.
-    const inside = f.x >= 0 && f.y >= 0 && f.x + f.buffer.width <= this.doc.width && f.y + f.buffer.height <= this.doc.height;
+    // Placing a block that hangs over the canvas edge (or, in a host session, over its piece's
+    // write boundary) would cut it for good, and a paste that is still floating is not placed by
+    // turning it. Both stay floating; everything else is placed at once.
+    const inside = this.doc.host ? !this.floatingOverhangs : f.x >= 0 && f.y >= 0 && f.x + f.buffer.width <= this.doc.width && f.y + f.buffer.height <= this.doc.height;
     if (!wasFloating && inside) this.commitFloating();
     else this.syncDirty();
     this.events.emit("state", undefined);

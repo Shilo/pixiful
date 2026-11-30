@@ -39,6 +39,11 @@ const TOOLS: ToolDef[] = [
   { id: "move", name: "Move", key: "V", icon: "move", about: "Slide your drawing around" },
 ];
 
+/** Hosts shorter than this (CSS px) do not open the timeline by themselves; the artwork keeps the room. */
+const TIMELINE_MIN_HEIGHT = 300;
+/** Compact hosts shorter than this put the colour well in the tool dock instead of a colour row. */
+const COLOURS_MIN_HEIGHT = 220;
+
 const SIZE_PRESETS = [16, 32, 64, 128];
 
 export class Workspace {
@@ -180,9 +185,9 @@ export class Workspace {
       h("span", { html: icon("share") }),
       h("span", { class: "label-text" }, "Export"),
     );
-    e.saveBtn = hostSaves
-      ? h("button", { type: "button", class: "primary", "data-tip": tip(this.opts.saveLabel ?? "Save", `${mod}S`), onclick: () => void this.save() }, this.opts.saveLabel ?? "Save")
-      : null;
+    // Always built: shown by the `onSave` option (standalone hosts) or by the host controller's
+    // setSaveControl() in a host session, where it requests the host's save.
+    e.saveBtn = h("button", { type: "button", class: "primary save-btn", hidden: !hostSaves, "data-tip": tip(this.opts.saveLabel ?? "Save", `${mod}S`), onclick: () => void this.save() }, this.opts.saveLabel ?? "Save");
     const closeBtn = this.opts.onClose ? iconBtn("close", "Close editor", "Close", () => this.opts.onClose?.()) : null;
     // When space is tight, Animate steps back into the Document menu first; Redo next.
     e.animateBtn.classList.add("opt");
@@ -371,6 +376,25 @@ export class Workspace {
     e.optionsMore.hidden = true;
     if (e.well.parentElement !== e.palette) e.palette.prepend(e.well);
     const ar = app.getBoundingClientRect();
+    // Short hosts (see docs/guides/embedding.md, "Sizing"): a timeline the editor opened by itself
+    // steps back below TIMELINE_MIN_HEIGHT and returns when there is room again; the user's own
+    // choice is kept. Below COLOURS_MIN_HEIGHT the colour row joins the tool dock.
+    if (this.framesOpen && this.framesAuto && ar.height < TIMELINE_MIN_HEIGHT) {
+      this.framesOpen = false;
+      e.frames.hidden = true;
+      app.classList.remove("animating");
+      e.animateBtn.setAttribute("aria-pressed", "false");
+      this.stopPlay();
+    } else if (!this.framesOpen && !this.framesDismissed && ar.height >= TIMELINE_MIN_HEIGHT && this.editor.doc.frames.length > 1) {
+      // Room again (or a cold open on a short host that has since grown): the timeline returns.
+      this.framesOpen = true;
+      this.framesAuto = true;
+      e.frames.hidden = false;
+      app.classList.add("animating");
+      e.animateBtn.setAttribute("aria-pressed", "true");
+      this.lastFramesKey = "";
+      this.renderFrames();
+    }
     const rail = e.rail;
     const pal = e.palette;
     const tl = e.frames;
@@ -405,6 +429,10 @@ export class Workspace {
       // Keep the timeline clear of an open Layers panel.
       if (this.drawerOpen && !e.drawer.hidden) app.style.setProperty("--pe-tl-right", px(ar.right - e.drawer.getBoundingClientRect().left + 12));
     } else {
+      if (ar.height < COLOURS_MIN_HEIGHT) {
+        app.classList.add("pal-off");
+        rail.append(e.well);
+      }
       // Compact stack, bottom to top: dock, palette row, selection actions, timeline.
       const tool = rail.querySelector<HTMLElement>("button[data-tool]")?.offsetHeight || 44;
       let single = rail.offsetHeight > tool + 24; // the dock would wrap onto two rows
@@ -510,6 +538,8 @@ export class Workspace {
   }
 
   private lastCompact: boolean | null = null;
+  /** The timeline was opened by the editor (not the user): it steps back on a host too short for it. */
+  private framesAuto = false;
 
   /** Re-places the open popover (host resize, rotation, chrome changes). */
   private repositionPopover: (() => void) | null = null;
@@ -581,14 +611,14 @@ export class Workspace {
     // Touch: a two-finger tap undoes, a three-finger tap redoes. The notice says what happened.
     this.viewport.onMultiTap = (fingers) => {
       const h = ed.doc.history;
-      if (fingers === 2 && (h.canUndo || ed.floating)) {
+      if (fingers === 2) {
         const label = h.undoLabel;
-        this.undoAnnounced();
-        this.notify(label ? `Undo: ${label}` : "Undo");
-      } else if (fingers === 3 && h.canRedo) {
+        const outcome = this.undoAnnounced();
+        if (outcome === "undone") this.notify(label ? `Undo: ${label}` : "Undo");
+        else if (outcome === "cancelled") this.notify("Cancelled");
+      } else if (fingers === 3) {
         const label = h.redoLabel;
-        this.redoAnnounced();
-        this.notify(label ? `Redo: ${label}` : "Redo");
+        if (this.redoAnnounced() === "redone") this.notify(label ? `Redo: ${label}` : "Redo");
       }
     };
     // Playback marks the frame on screen in the timeline; the edit frame stays highlighted as before.
@@ -605,7 +635,10 @@ export class Workspace {
     e.docBtn.addEventListener("click", () => this.openDocMenu());
     e.zoom.addEventListener("click", () => this.openViewMenu());
     e.layersBtn.addEventListener("click", () => this.toggleDrawer());
-    e.animateBtn.addEventListener("click", () => this.toggleFrames());
+    e.animateBtn.addEventListener("click", () => {
+      this.toggleFrames();
+      this.framesAuto = false; // the user's own choice: kept even on a short host
+    });
 
     const host = this.root.host as HTMLElement;
     // Re-rendering a panel can remove the focused button, which would drop
@@ -856,7 +889,7 @@ export class Workspace {
       });
     }
     if (ev.key === "Enter") {
-      if (ed.floating) return handled(() => ed.commitFloating());
+      if (ed.floating) return handled(() => void ed.placeFloating());
       if (ed.doc.frames.length > 1) return handled(() => this.togglePlay());
       return;
     }
@@ -955,7 +988,11 @@ export class Workspace {
     e.docBtn.setAttribute("aria-label", `Document: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
     e.docBtn.dataset.tip = tip(this.title, undefined, ed.dirty ? "Not saved yet · new, open, save and resize" : "New, open, save and resize");
     // Export becomes the filled primary button once there is something to export.
-    if (e.exportBtn.classList.contains("export-btn")) e.exportBtn.classList.toggle("primary", this.hasArt);
+    if (e.exportBtn.classList.contains("export-btn")) e.exportBtn.classList.toggle("primary", this.hasArt && !this.saveShown);
+    // File actions follow the host policy: an action the policy refuses is not offered.
+    e.exportBtn.hidden = !ed.doc.can("export");
+    e.exportBtn.classList.toggle("opt", this.saveShown);
+    this.renderSaveButton();
     for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
       b.setAttribute("aria-pressed", String(ed.hostTool === null && b.dataset.tool === ed.tool));
       // The editor's own tool, pressed or not: a collapsed dock keeps showing it (and it opens the tool list),
@@ -974,7 +1011,11 @@ export class Workspace {
     this.renderStatus();
     // The layers panel opens by itself the first time a second layer exists.
     if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.toggleDrawer(true, false);
-    if (doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.toggleFrames(true);
+    // The timeline opens by itself once there are frames, but only where it leaves room for the artwork.
+    if (doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed && this.app.clientHeight >= TIMELINE_MIN_HEIGHT) {
+      this.toggleFrames(true);
+      this.framesAuto = true;
+    }
     e.layersBtn.setAttribute("aria-pressed", String(this.drawerOpen));
     e.layersBtn.dataset.tip = tip("Layers", undefined, doc.layers.length > 1 ? `${doc.layers.length} layers · stack parts of your drawing` : "Stack parts of your drawing");
     e.animateBtn.setAttribute("aria-pressed", String(this.framesOpen));
@@ -1211,7 +1252,7 @@ export class Workspace {
       }
       if (ed.selection && !ed.floating) actions.append(act("close", `Deselect (${mod}D)`, () => ed.deselect()));
       if (actions.childElementCount) o.append(...(full ? [] : [sep()]), actions);
-      if (ed.floating) o.append(...(full ? [] : [sep()]), h("button", { type: "button", class: "primary", onclick: () => ed.commitFloating() }, "Done"));
+      if (ed.floating) o.append(...(full ? [] : [sep()]), h("button", { type: "button", class: "primary", onclick: () => void ed.placeFloating() }, "Done"));
     }
     // One More button for the life of the bar: it stays the popover's anchor while options re-render.
     if (more && !full) o.append(this.els.ctxMore);
@@ -1431,16 +1472,45 @@ export class Workspace {
   private kbdCursor = false;
 
   /** Undo or redo, announcing what changed (WCAG 4.1.3 status messages). */
-  undoAnnounced(): void {
-    const label = this.editor.doc.history.undoLabel;
-    this.editor.undo();
-    if (label) this.announce(`Undid ${label}`);
+  /**
+   * Undo, with one rule for every route (keyboard, toolbar, menu, element, controller, touch):
+   * something live (a host gesture, a stroke or drag, a floating selection) is cancelled first and
+   * nothing else changes; only when nothing is live is the last committed step undone. The
+   * announcement says what actually happened. Returns the outcome.
+   */
+  undoAnnounced(): "cancelled" | "undone" | "nothing" {
+    const ed = this.editor;
+    if (this.viewport.gestureActive) {
+      this.viewport.cancelHostGesture("undo");
+      this.announce("Cancelled");
+      return "cancelled";
+    }
+    if (ed.floating) {
+      ed.undo(); // puts the floating pixels back
+      this.announce("Selection put back");
+      return "cancelled";
+    }
+    if (ed.stroking) {
+      ed.undo(); // cancels only the stroke in progress
+      this.announce("Stroke cancelled");
+      return "cancelled";
+    }
+    const label = ed.doc.history.undoLabel;
+    if (!label) return "nothing";
+    ed.undo();
+    this.announce(`Undid ${label}`);
+    return "undone";
   }
 
-  redoAnnounced(): void {
-    const label = this.editor.doc.history.redoLabel;
-    this.editor.redo();
-    if (label) this.announce(`Redid ${label}`);
+  /** Redo; ignored while something is live (a stroke, a drag or a host gesture comes first). */
+  redoAnnounced(): "redone" | "nothing" {
+    const ed = this.editor;
+    if (this.viewport.gestureActive || ed.stroking) return "nothing";
+    const label = ed.doc.history.redoLabel;
+    if (!label) return "nothing";
+    ed.redo();
+    this.announce(`Redid ${label}`);
+    return "redone";
   }
 
   private lastAnnouncedTool = "";
@@ -1888,17 +1958,18 @@ export class Workspace {
     const zoomGone = gone(this.app.querySelector(".zoombar"));
     const row = <T>(show: boolean, item: T): T[] => (show ? [item] : []);
     this.menu(this.els.docBtn, [
-      { label: "New…", icon: "plus", kbd: `${mod}${alt}N`, disabled: !doc.can("replaceDocument"), run: () => this.openNewDialog() },
-      { label: "Open…", icon: "folder", kbd: `${mod}O`, disabled: !doc.can("replaceDocument"), run: () => void this.openFromPicker() },
-      { label: this.opts.onSave ? (this.opts.saveLabel ?? "Save") : "Save project", icon: "save", kbd: `${mod}S`, run: () => void this.save() },
-      ...(this.opts.onSave && this.opts.projectDownload !== false ? [{ label: "Download project file", icon: "download" as IconName, run: () => void this.downloadProject() }] : []),
+      // Actions the host policy refuses are not offered at all (rather than shown disabled).
+      ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as IconName, kbd: `${mod}${alt}N`, run: () => this.openNewDialog() }),
+      ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as IconName, kbd: `${mod}O`, run: () => void this.openFromPicker() }),
+      { label: this.saveLabel, icon: "save", kbd: `${mod}S`, disabled: this.hostSaveStatus === "saving", run: () => void this.save() },
+      ...row(!!this.opts.onSave && this.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download" as IconName, run: () => void this.downloadProject() }),
       "sep",
       ...row(this.hasHistory && gone(this.els.undo), { label: doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", icon: "undo" as IconName, kbd: `${mod}Z`, disabled: !doc.history.canUndo && !ed.floating, run: () => this.undoAnnounced() }),
       ...row(this.hasHistory && gone(this.els.redo), { label: doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", icon: "redo" as IconName, kbd: `${mod}${shift}Z`, disabled: !doc.history.canRedo, run: () => this.redoAnnounced() }),
       "sep",
       { label: "Rename…", icon: "pencil", run: () => this.openRenameDialog() },
-      { label: "Canvas size…", icon: "crop", kbd: `${doc.width} × ${doc.height}`, disabled: !doc.can("canvasSize"), run: () => this.openResizeDialog() },
-      { label: "Export…", icon: "share", kbd: `${mod}${shift}E`, disabled: !doc.can("export"), run: () => this.openExportDialog() },
+      ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop" as IconName, kbd: `${doc.width} × ${doc.height}`, run: () => this.openResizeDialog() }),
+      ...row(doc.can("export"), { label: "Export…", icon: "share" as IconName, kbd: `${mod}${shift}E`, run: () => this.openExportDialog() }),
       "sep",
       ...row(zoomGone, { label: "Fit to window", icon: "fit" as IconName, kbd: "0", run: () => this.viewport.fit() }),
       ...row(gone(this.els.layersBtn), { label: this.drawerOpen ? "Hide layers" : "Show layers", icon: "layers" as IconName, run: () => this.toggleDrawer() }),
@@ -2782,11 +2853,59 @@ export class Workspace {
     return { result, revision, doc };
   }
 
+  // ---------------------------------------------------------------- host Save control
+
+  /** Host session Save button: set by controller.setSaveControl(); null leaves the `onSave` default. */
+  private hostSaveControl: { visible: boolean; label: string | null } | null = null;
+  /** Host session Save state: set by controller.setSaveState(). */
+  hostSaveStatus: "idle" | "saving" | "saved" | "error" = "idle";
+
+  private get saveShown(): boolean {
+    if (this.hostSaveControl) return this.hostSaveControl.visible;
+    return !!this.opts.onSave && this.opts.saveButton !== false;
+  }
+
+  private get saveLabel(): string {
+    return this.hostSaveControl?.label ?? this.opts.saveLabel ?? (this.opts.onSave || this.editor.doc.host ? "Save" : "Save project");
+  }
+
+  /** Shows or hides the native Save button and sets its label (host controller). */
+  setHostSaveControl(control: { visible: boolean; label: string | null }): void {
+    this.hostSaveControl = control;
+    this.queueRender();
+  }
+
+  /** Reflects the host's save in the native Save button: pending, saved or failed (host controller). */
+  setHostSaveState(status: "idle" | "saving" | "saved" | "error", message?: string): void {
+    this.hostSaveStatus = status;
+    if (status === "saved") this.notify(message ?? "Saved");
+    if (status === "error") this.notify(message ?? "Could not save. Your work is still here — try again.", "error");
+    this.renderSaveButton();
+  }
+
+  private renderSaveButton(): void {
+    const btn = this.els.saveBtn;
+    if (!btn) return;
+    btn.hidden = !this.saveShown;
+    if (this.saving) return; // the standalone onSave flow shows its own pending state
+    const pending = this.hostSaveStatus === "saving";
+    btn.disabled = pending;
+    btn.setAttribute("aria-busy", String(pending));
+    const text = pending ? "Saving…" : this.saveLabel;
+    if (btn.textContent !== text) btn.textContent = text;
+    btn.dataset.tip = tip(this.saveLabel, `${mod}S`);
+  }
+
   async save(): Promise<boolean> {
     if (this.saving) return false;
     if (this.editor.doc.host) {
       // Host session: the host owns saving. Settle a floating paste at this gesture boundary,
       // then ask the host (controller event "save-requested"); nothing is downloaded or marked saved here.
+      // While the host reports a save in progress, a second request is not sent.
+      if (this.hostSaveStatus === "saving") {
+        this.announce("Already saving");
+        return false;
+      }
       this.editor.commitFloating();
       this.editor.events.emit("saverequest", undefined);
       return false;
@@ -2816,10 +2935,7 @@ export class Workspace {
       return false;
     } finally {
       this.saving = false;
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = this.opts.saveLabel ?? "Save";
-      }
+      this.renderSaveButton();
     }
   }
 
@@ -2967,6 +3083,8 @@ export class Workspace {
         },
         historyOptions: () => this.historyOptions,
         announce: (t) => this.announce(t),
+        setHostSaveControl: (c) => this.setHostSaveControl(c),
+        setHostSaveState: (s, m) => this.setHostSaveState(s, m),
       });
       // Removed while loading: hand back a disposed controller (its methods throw InvalidStateError).
       if (this.destroyed) ctl.dispose();

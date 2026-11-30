@@ -264,7 +264,9 @@ export type GestureCancelReason =
   | "playback"
   | "blur"
   | "document"
-  | "teardown";
+  | "teardown"
+  /** Undo (any route) cancelled the live gesture instead of undoing a committed step. */
+  | "undo";
 
 export interface PointerSample {
   /** Fractional document position (pixel edges are integers). */
@@ -390,6 +392,16 @@ export interface HostEditorController {
   pause(): void;
   /** Shows (or hides) neighbouring frames faintly under the frame being edited. Host sessions start with it off. */
   setOnionSkin(on: boolean): void;
+  /**
+   * Shows the editor's own Save button (visible defaults to true) with an optional label. In a host
+   * session it sends `save-requested`, exactly like Ctrl/⌘+S and the Document menu's Save row.
+   */
+  setSaveControl(control: { visible?: boolean; label?: string }): void;
+  /**
+   * Reflects the host's save in the editor: "saving" disables Save (and further requests) and shows
+   * "Saving…"; "saved" and "error" show a notice (the message, or a default) and enable Save for retry.
+   */
+  setSaveState(state: { status: "idle" | "saving" | "saved" | "error"; message?: string }): void;
 
   // viewport
   documentToClient(p: DocumentPoint): ClientPoint;
