@@ -72,6 +72,13 @@ Built with a 20-line `h()` helper and plain DOM in an open Shadow root. State fl
 
 See [public-api.md](public-api.md). The entry module is side-effect free and SSR-safe (no DOM access at import time; `HTMLElement` is shimmed when absent). The element registers only when `definePixelEditor()` is called. The heavy chunk loads the first time an element connects.
 
+## Host controller (`src/host/`, `src/core/session.ts`)
+
+See [host-controller.md](host-controller.md). `getController()` lazily loads a façade over the same `Editor`, `Viewport`, document and history.
+- **Session state** lives on the `PixelDocument`, so it survives an element re-insert together with the Undo history. It holds the host keys, per-cel write boundaries, the edit policy and the draft records.
+- **Policy** is checked inside the document's own mutation methods and in `CelEdit`, so every route meets the same rule: pointer, keyboard, menus, element methods and controller calls.
+- **Viewport hooks** extend the existing renderer and pointer router: ordered overlays, one host interaction, and a read-only host display. Playback moves a separate display cursor (`Editor.playFrameId`) and leaves the edit target alone.
+
 ## Persistence boundary
 
 The editor never stores data on its own. Hosts receive a `SaveResult` (PNG, GIF when animated, and the editable project JSON) through `onSave` or the `save` event, and can pull data at any time with `exportImage()` / `getProject()`. The standalone app is just such a host: it autosaves the project to IndexedDB and saves files with the File System Access API or a download.

@@ -4,8 +4,10 @@ Package name `@pixeldoll/editor` is a placeholder until the product is named. ES
 
 | Entry | Size (gzip) | Contents |
 |---|---|---|
-| `@pixeldoll/editor` | ≈2.3 KB | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, types. Loads the editor chunk (≈38 KB) on first use. |
-| `@pixeldoll/editor/core` | ≈12.5 KB | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`. Works in workers and Node. |
+| `@pixeldoll/editor` | ≈3.0 KiB with its shared error chunk | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, error classes, types (including the host controller types). Loads the editor chunk (≈51 KiB, plus `core.js`) on first use, and the host controller chunk (≈6.8 kB) only on `getController()`. |
+| `@pixeldoll/editor/core` | ≈16.9 KB | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`, checked edits (`translateCels`, `writeCels`, `setDrafts`) and edit policy (`fixedStructure`). Works in workers and Node. |
+
+Sizes are checked by `npm run size` against the [performance budget](../performance/performance-budget.md).
 
 ## 1. One-call editing — `editImage`
 
@@ -73,12 +75,13 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 | `setTool(tool)` | Select a tool by id (`pencil`, `eraser`, `fill`, `picker`, `line`, `rect`, `ellipse`, `select`, `wand`, `move`, `hand`). |
 | `setColor(hex, which?)` | Set the `primary` (default) or `secondary` colour. |
 | `setBrushSize(size)` | Brush size in pixels (1–64). |
+| `getController()` | `Promise<HostEditorController>`: the [host controller](#8-host-controller) for this mount. Resolves after `ready`. |
 
 The setters throw `InvalidStateError` (a `DOMException`) when called before `ready` resolves, and `RangeError` (or `TypeError` for a malformed hex colour) for invalid input. Nothing changes when they throw.
 
 ### Errors
 
-`ImageLoadError`, `ProjectFormatError` and `MemoryBudgetError` are exported from the package entry for `instanceof` checks. `ready` rejects with `ImageLoadError` or `ProjectFormatError` when the initial `image` or `project` cannot be opened, and with an `AbortError` when the element is removed before it finishes loading.
+`ImageLoadError`, `ProjectFormatError`, `MemoryBudgetError` and `EditRefusedError` are exported from the package entry for `instanceof` checks. `EditRefusedError.reason` is a typed `Refusal` (`{ code, message, address? }`). It is thrown when a host policy refuses an element method, for example `open()` when the document is fixed, or `setTool()` for a tool the policy does not allow. `ready` rejects with `ImageLoadError` or `ProjectFormatError` when the initial `image` or `project` cannot be opened, and with an `AbortError` when the element is removed before it finishes loading.
 
 ### Events
 
@@ -133,6 +136,64 @@ pixel-editor { --pe-accent: #ff375f; --pe-accent-fill: #c9184a; --pe-font: "Inte
 ```
 
 The full token list is in [DESIGN.md](../../DESIGN.md). Theme changes (the `theme` attribute, or token changes followed by a theme change) apply at runtime without reloading.
+
+## 8. Host controller
+
+For apps with their own shell, storage and structure. The design, the feasibility probe and the full contracts are in [host-controller.md](host-controller.md).
+
+```ts
+const editor = await createPixelEditor(el, { chrome: "none" });
+const ctl = await editor.getController();
+const ids = ctl.load({
+  width: 32, height: 32,
+  layers: [{ key: "back" }, { key: "body" }, { key: "front" }],   // bottom → top
+  frames: [{ key: "walk-1", duration: 120 }, { key: "walk-2", duration: 120 }],
+  cels: [{ layer: "front", frame: "walk-1", x: 19, y: 9, width: 6, height: 13, data: rgba }], // native pixels + placement
+});
+ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.layers.body || "Body is reference only." });
+```
+
+### Lifecycle and state
+
+| Member | Description |
+|---|---|
+| `load(input)` | Replaces the document with a host session. Validates everything first and throws `EditRefusedError` (nothing changes). Returns `{ sessionId, layers: {key → id}, frames: {key → id} }`. |
+| `mapping()` | The key → id mapping of the current session. |
+| `setPolicy(policy or null)` | Replaces the edit policy: `preset`, `capabilities`, `tools`, `writable(address)`, `preflight(proposal)`, `moveGroup(target)`. |
+| `getState()` | Frozen snapshot: `target`, `displayFrameId`, `playing`, `tool`, `hostTool`, `presentation`, `layers`, `frames`, `capabilities`, `dirty`, `canUndo`/`canRedo` with labels, `token`, `sequence`, `zoom`. |
+| `subscribe(fn)` | Ordered events, delivered in a microtask after each operation: `commit` (one per edit, Undo or Redo; with `origin`, `label`, `changes`, `token`), `preview`, `refused`, `cancelled`, `target`, `playback`, `view`, `tool`, `dirty`, `saved`, `document`, `disposed`. Returns an idempotent disposer. |
+| `setTarget(address)`, `setTool(tool)` | Edit cursor and built-in tool. Both throw `EditRefusedError` for unknown addresses or disallowed tools. |
+| `active` | `false` once the element was removed. Every method then throws `InvalidStateError`. |
+
+### Source pixels and edits
+
+| Member | Description |
+|---|---|
+| `readCel(address)` | Detached committed copy of a cel's native rectangle: `{ x, y, width, height, data, status, writable }`. `data` is straight-alpha RGBA, row-major, width × height × 4. `status` is `content`, `transparent` or `unallocated`. Returns `undefined` for unknown addresses. |
+| `execute(command, expected?)` | `translate`, `write`, `draft` or `transaction`. All-or-nothing; returns `{ ok: true, changed, token, sequence }` or `{ ok: false, reason }`. With `expected`, refused as `stale` unless the state still matches that token. |
+| `getDraft(key)` | A host draft record (frozen JSON). |
+| `undo()`, `redo()` | One shared timeline for pixels, structure and drafts. |
+
+### Saving
+
+| Member | Description |
+|---|---|
+| `capture()` | Synchronous detached snapshot of committed pixels and draft records at one state, with its `token`. |
+| `acknowledgeSaved(token)` | Marks exactly that state saved. Returns `saved` (`dirty` says whether newer edits remain), `superseded`, `stale-session` or `invalid`. |
+| `sameState(a, b)` | Whether two tokens name the same state. |
+
+### View and hooks
+
+| Member | Description |
+|---|---|
+| `documentToClient(p)`, `clientToDocument(p)` | Exact transform between document pixel edges and CSS client pixels. |
+| `fit()`, `saveView()`, `restoreView(view)` | Fit, then park and restore target, zoom and pan. |
+| `play()`, `pause()` | Playback moves the display cursor only. Pausing returns to the edit target. |
+| `setDisplay(source or null)`, `invalidateDisplay()` | Show a host picture (`render(frameId)` returning `{ width, height, data }`) instead of the source. It is read-only, and the Eyedropper samples source pixels. |
+| `addOverlay({ render }, { order })`, `invalidateOverlays()` | Passive drawing on the canvas in a saved context, using `documentToCanvas`. Returns a disposer. |
+| `setInteraction(tool or null)` | One active host tool: `{ label, cursor?, begin(sample, ctx), hover?, keydown? }`. `begin` returns a gesture or nothing. A gesture gets `update(samples)` and exactly one `commit` or `cancel(reason)`. |
+
+Refusal codes: `structure-fixed`, `cel-protected`, `tool-disabled`, `paste-disabled`, `display-read-only`, `replace-disabled`, `out-of-bounds`, `clipped`, `stale`, `unknown-address`, `duplicate-address`, `invalid-input`, `budget`, `busy`, `preflight`, `no-session`, `disposed`.
 
 ## 7. Stability
 

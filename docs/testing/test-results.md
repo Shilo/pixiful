@@ -1,26 +1,38 @@
 # Test results
 
-Latest full run: 2026-11-22, end of iteration 5 (final). Windows 11, Node 25, Playwright browsers Chromium, Firefox and WebKit. Command: `npm run test:all`, exit code 0.
+Latest full run: 2026-11-30, after the host controller and viewport extension API ([host-controller.md](../architecture/host-controller.md)). Environment: Windows 11, Node 25, and Playwright with Chromium, Firefox and WebKit.
 
 | Layer | Command | Result |
 |---|---|---|
 | Typecheck (strict) | `npm run typecheck` | clean |
-| Unit (Vitest) | `npm test` | 72 passed (6 files) |
+| Unit (Vitest) | `npm test` | 102 passed (8 files) |
 | Build (library and app) | `npm run build` | ok |
-| End-to-end, 3 engines, includes axe | `npm run test:e2e` | 128 passed, 16 skipped (single-engine checks such as axe run once) |
-| Device matrix: profiles × base, panels and rotation × 3 engines | `npm run test:devices` | 261 passed, 36 skipped (rotation on square hosts, touch-only steps on Firefox), **retries: 0** |
-| Clean-install integration (vanilla JS, TypeScript, React, static page) | `npm run test:integration` | 15 passed |
+| Size budget | `npm run size` | Loader 2.96 KiB of 3 KiB. Editor chunk 50.89 KiB of 60 KiB. First interaction 70.15 KiB of 80 KiB. GIF encoder not in the initial graph. |
+| End-to-end, 3 engines, including axe | `npm run test:e2e` | 162 passed, 18 skipped |
+| Device matrix (profiles × base, panels and rotation × 3 engines) | `npm run test:devices` | 261 passed, 36 skipped, **retries: 0** |
+| Clean-install integration | `npm run test:integration` | 21 passed, plus the Node import check of the root and `/core` entries. Three consecutive runs were green. |
 
-The performance suite (`npx playwright test --config test/perf/playwright.config.ts`) runs separately; its latest numbers are in `docs/performance/results-*.json`.
+Skipped tests:
+- **End-to-end:** checks that run in one engine only, such as axe, and the Chromium-only multi-touch test, which is driven through CDP.
+- **Device matrix:** rotation on square hosts, and touch-only steps on Firefox.
 
-Iteration 5 regression tests live in `test/e2e/iteration5.spec.ts`. They cover:
+The clean-install run covers these consumers:
+- vanilla JS;
+- TypeScript;
+- React;
+- the host-controller example (bundled TypeScript with `checkJs`);
+- a static page;
+- the same host logic as a no-build page with an import map.
 
-- state and setters before the editor is ready;
-- the paste preview staying out of projects;
-- export presets and the Custom scale limit;
-- `name` repaint, adopted styles and `chrome="minimal"`;
-- blank versus duplicated frames;
-- layer opacity from the menu;
-- loading under a strict CSP with no `unsafe-inline`.
+## Host controller coverage
+
+| File | Covers |
+|---|---|
+| `test/unit/host-probe.test.ts` | The feasibility probe: source and display, Move of offset parts, and one timeline across tools. |
+| `test/unit/host-controller.test.ts` | Revision identity, save and acknowledgement ordering, policy at every boundary, command validation, transactions, session load validation, listener isolation and disposal. |
+| `test/e2e/host.spec.ts` | The example in a real browser: display parity through one transform; guide drag, inert empty taps and Escape; overlapping guides at zoom; playback cursor and tap-to-pause; reference visit and return; one Undo timeline; refusals from keyboard, drop and element methods; save during an edit; reconnect; blur and tool-switch cancellation; second-finger takeover. |
+| `test/integration/hosts.spec.ts` | The host example from the packed tarball, both bundled and with no build step. |
+
+The performance suite (`npx playwright test --config test/perf/playwright.config.ts`) runs separately. Its latest numbers are in `docs/performance/results-*.json`; it was not re-run for this change.
 
 For what these runs do not cover (real Safari, real pens, real screen readers), see [known issues](../project/known-issues.md).

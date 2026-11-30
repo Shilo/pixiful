@@ -59,7 +59,17 @@ Or as plain HTML:
 </script>
 ```
 
-- **Loads only when needed:** the entry is ≈2 KB gzip; the editor (≈38 KB gzip, zero runtime dependencies) downloads when an editor is first shown.
+Apps that own their structure and storage can drive the same editor through a typed **host controller**:
+- `await editor.getController()`;
+- load layers, frames and native cels by your own keys;
+- set a policy (fixed structure, protected cels, allowed tools);
+- read and write exact RGBA;
+- add your own tool and overlays to the canvas, sharing one Undo with pixel edits;
+- save with tokens that acknowledge exactly what was captured.
+
+See [host controller](docs/architecture/host-controller.md) and [`examples/host-controller/`](examples/host-controller/).
+
+- **Loads only when needed:** the entry is ≈3 KiB gzip; the editor (≈51 KiB gzip plus the ≈17 KB core, zero runtime dependencies) downloads when an editor is first shown, and the host controller (≈7 kB) only when asked for.
 - **No backend, no account:** your app owns storage; the editor only fetches image URLs you give it.
 - **Works anywhere:** vanilla JS, TypeScript, React, Vue, Svelte, static pages. Styles are isolated in Shadow DOM; theme with `--pe-*` CSS variables.
 
@@ -82,7 +92,8 @@ npm run build        # library → dist/, standalone app → dist-app/
 | `npm run typecheck` | Strict TypeScript check |
 | `npm test` | Unit tests (Vitest) |
 | `npm run test:e2e` | Browser tests of the built app in Chromium, Firefox and WebKit (run `npm run build:app` first) |
-| `npm run test:integration` | Packs the library, installs it into four fresh example apps, builds them and tests them in three browsers |
+| `npm run test:integration` | Packs the library, installs it into five fresh example apps plus a no-build static site, builds them and tests them in three browsers; checks Node imports of the root and `/core` entries |
+| `npm run size` | Checks the built package against the performance budget (run `npm run build:lib` first) |
 | `npx playwright test --config test/perf/playwright.config.ts` | Performance measurements → `docs/performance/` |
 | `npm run test:all` | All of the above |
 
@@ -91,7 +102,7 @@ First time: `npx playwright install chromium firefox webkit`.
 ## Project docs
 
 - Product: [PRODUCT.md](PRODUCT.md) · Design: [principles](docs/design/design-principles.md), [design system](docs/design/design-system.md), [layout decision](docs/design/workspace-layout.md), [DESIGN.md](DESIGN.md)
-- Architecture: [overview](docs/architecture/architecture.md), [ADRs](docs/architecture/adr/), [public API](docs/architecture/public-api.md)
+- Architecture: [overview](docs/architecture/architecture.md), [ADRs](docs/architecture/adr/), [public API](docs/architecture/public-api.md), [host controller](docs/architecture/host-controller.md)
 - Research: [competitive analysis](docs/research/competitive-analysis.md), [UX research](docs/research/ux-research.md), [technology comparison](docs/research/technology-comparison.md), [licence audit](docs/research/license-audit.md)
 - Quality: [testing strategy](docs/testing/testing-strategy.md), [test results](docs/testing/test-results.md), [performance budget](docs/performance/performance-budget.md), [accessibility](docs/testing/accessibility.md), [known issues](docs/project/known-issues.md)
 

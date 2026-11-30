@@ -24,6 +24,18 @@ Everything below was exercised only in Playwright emulation on Windows (Chromium
 | Very large screens | On ultrawide and 4K displays the chrome sits at the far corners; there is no UI-scale option. | Works correctly; a density option is polish. |
 | Help | Help is native `title` tooltips plus the shortcuts sheet; there are no custom tooltips or long-press help on touch. | Polish. |
 
+## Host controller (added after iteration 5)
+
+Covered by unit, end-to-end and integration tests in emulation only. See [host-controller.md](../architecture/host-controller.md) §6.
+
+| Area | Limitation | Why it was left |
+|---|---|---|
+| Linked cels | One source shown in several frames (mirrored or repeated cels) is not modelled; equal images are separate cels. | The host adapter can write the same bytes to several addresses in one `transaction`. |
+| As worn editing | A host display (`setDisplay`) is read-only; painting needs the source view. | A writable composite needs hit testing through the host's compositor. Deferred until a consumer needs it. |
+| Working-set size | Cels are full document-size buffers; a whole-character projection must be bounded by the host before `load`. | Sparse storage is an architecture change (see Memory above). |
+| Durable history | Undo history, draft records and tokens are session-local; reloading restores saved pixels and drafts only. | Persistence and conflict handling are the host's. |
+| Host tool keys | A host tool can claim keys only while the canvas has focus. | Global shortcut ownership would conflict with the host page. |
+
 ## Deferred polish (design)
 
 - The "Filled" toggle reuses the Fill tool's bucket glyph.

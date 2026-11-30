@@ -1,6 +1,6 @@
 # Embedding guide
 
-Four ways to put the editor in your app, from least to most code. Working versions of each live in [`examples/`](../../examples/) and are tested from a clean install on every integration run.
+Five ways to put the editor in your app, from least to most code. Working versions of each live in [`examples/`](../../examples/) and are tested from a clean install on every integration run.
 
 ## 1. Edit one image, get the result back
 
@@ -99,6 +99,87 @@ const dirty = ref(false);
 
 Vue and Svelte snippets follow those frameworks' documented custom-element support; they are not part of the automated integration suite (vanilla, TypeScript, React and static pages are).
 
+## 5. A host-controlled editor
+
+Use this when your app owns the structure (which layers and frames exist), the storage and the save flow, and wants its own toolbar or tools on the same canvas. For "open an image, get a PNG back", sections 1 to 3 are simpler.
+
+| You need | Use |
+|---|---|
+| A drawing surface with the editor's own UI | `createPixelEditor` / `<pixel-editor>` |
+| The same UI, but fixed structure, protected layers and your own save | `getController()` plus `load` and a policy, with `chrome="full"` or `"minimal"` |
+| Your own toolbar and panels around a bare canvas | `getController()` with `chrome="none"` |
+| Pixel algorithms with no DOM (workers, Node, tests) | `@pixeldoll/editor/core` |
+
+The full walkthrough is [`examples/host-controller/`](../../examples/host-controller/). It is generic and uses synthetic pixels. It shows:
+- a short host toolbar and frame and layer pickers;
+- a **Guides** tool (named, draggable markers, with an accessible inspector and keyboard nudges);
+- a read-only preview presentation, playback, Undo and Redo;
+- a save that states where the result lives.
+
+The same file runs bundled with Vite and as a no-build page (`examples/static-site/host.html`, which names the package with an import map).
+
+```js
+const editor = await createPixelEditor(container, { chrome: "none" });
+const ctl = await editor.getController();
+const ids = ctl.load({ width, height, layers, frames, cels, drafts: { guides: [] } });
+ctl.setPolicy({
+  preset: "fixed-structure",                        // layers, frames, timing, size and the document are fixed
+  tools: ["pencil", "eraser", "picker", "move"],
+  writable: (a) => a.layerId !== ids.layers.body || "The body is reference context.",
+  moveGroup: (a) => [{ layerId: ids.layers.front, frameId: a.frameId }, { layerId: ids.layers.back, frameId: a.frameId }],
+});
+
+// A host tool on the same canvas, sharing Undo with pixel edits.
+ctl.setInteraction({
+  label: "Guides",
+  begin(sample, ctx) {
+    const g = hitTest(sample.document, 14 / ctx.zoom);   // hit radius in screen pixels
+    if (!g) return;                                       // empty taps stay inert
+    const start = sample.document;
+    return {
+      update(samples) { /* move a preview; ctl.invalidateOverlays() */ },
+      commit(s) {
+        ctx.execute({ type: "draft", label: `Move guide ${g.name}`,
+          set: { guides: moved(g, s.document.x - start.x, s.document.y - start.y) } });
+      },
+      cancel(reason) { /* clear the preview */ },
+    };
+  },
+});
+ctl.addOverlay({ render(o) { for (const g of guides()) drawMarker(o.ctx, o.documentToCanvas(g)); } });
+
+// Save exactly what was captured; newer edits stay dirty.
+const snap = ctl.capture();
+await myStorage.put(snap.cels, snap.drafts);       // your storage
+const ack = ctl.acknowledgeSaved(snap.token);       // "saved" | "superseded" | "stale-session" | "invalid"
+```
+
+**Inputs and outputs.**
+- Pixels are straight-alpha RGBA bytes in R, G, B, A order, row-major.
+- Each cel has an integer placement (`x`, `y`) and its native `width × height`. That rectangle is also where the cel may hold pixels.
+- Document coordinates are pixel edges: (3.5, 4.5) is the centre of pixel (3, 4).
+
+**Expected errors.**
+- `load`, `setTarget`, `setTool` and `restoreView` throw `EditRefusedError` with a `reason.code`.
+- `execute`, `undo` and `redo` return `{ ok: false, reason }` and never throw for a refusal.
+- After the element is removed, every method throws `InvalidStateError`.
+
+**Readiness and disposal.**
+- `getController()` resolves after `ready`.
+- Removing the element disposes the controller, its overlays and its tool. The document, its Undo history and its drafts survive a re-insert; call `getController()` again.
+- Calling `load` again replaces the session. Old ids and tokens stop working.
+
+**Ownership.**
+- The editor owns the working draft and its Undo history for the session.
+- Your app owns keys, storage, the meaning of draft records, any preview compositor, and every button and inspector around the canvas.
+- `chrome` controls what is shown. The policy controls what is allowed, everywhere: pointer, keyboard, paste, drop, menus, element methods and controller calls.
+
+## Packages and deployment
+
+- **Bundlers (Vite, webpack, Rollup and others).** Install the package. Import `@pixeldoll/editor` for the element and the controller types, and `@pixeldoll/editor/core` for DOM-free code. Lazy chunks resolve relative to the entry, so no copy step or asset configuration is needed.
+- **No build step.** Serve the package's whole `dist/` folder (including `chunks/`, `assets/` and the worker) with relative paths and JavaScript MIME types. Then import `./vendor/pixel-editor/index.js`, or name it in an import map as `examples/static-site/host.html` does.
+- **Local tarball.** The package is not published yet. `npm pack` produces an installable tarball; `scripts/integration.mjs` installs it into fresh example apps.
+
 ## Sizing
 
 The element is `display: block` and fills its own box; give it (or its container) a height. It adapts its layout to its own size with container queries: below 1000 px the Layers/Animate labels become icons, below 640 px the tools move to a bottom dock and panels become full-width sheets, below 440 px the document title collapses. All chrome stays inside the element. Minimum useful size is about 320 × 320.
@@ -150,3 +231,4 @@ The editor holds the document in memory only. Your app decides when and where to
 | An animation | `result.gif` / `exportImage({ format: "gif" })` |
 | To reopen with layers and frames later | `result.project` / `getProject()` → later `loadProject()` |
 | Autosave | `onChange` (debounce) + `getProject()` |
+| Exact source pixels per cel, no compositing, with a save token | `getController()`, then `capture()`, your storage, and `acknowledgeSaved(token)` |
