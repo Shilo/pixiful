@@ -391,9 +391,10 @@ export class Viewport {
     z = Math.min(z, nearestLevel(40 * this.dpr));
     this.fitOverBottom = ignoreBottom;
     this.zoom = z;
-    this.center();
+    // Before centring: centring reports the view change, and listeners must see the fitted state.
     this.fitted = true;
     this.userAdjusted = false;
+    this.center();
   }
 
   /** Re-fits only if the user has not zoomed or panned themselves. */
@@ -464,8 +465,10 @@ export class Viewport {
     this.panX = Math.round(this.panX + dx);
     this.panY = Math.round(this.panY + dy);
     this.fitted = true;
+    const first = !this.userAdjusted;
     this.userAdjusted = true;
     this.request();
+    if (first) this.onViewChange?.(); // the view is no longer the fitted one
   }
 
   // ------------------------------------------------------------------ rendering
@@ -961,8 +964,12 @@ export class Viewport {
       c.setPointerCapture(e.pointerId);
         const touches = [...this.pointers.values()].filter((q) => q.type === "touch");
       if (e.pointerType === "touch" && touches.length === 2 && this.pointers.size === 2) {
-        // Second finger: abandon any stroke and start pinch-zoom (only ever from two touches).
+        // Second finger: abandon any stroke or one-finger pan and start pinch-zoom (only ever from two touches).
         this.pendingTap = null;
+        if (this.panning) {
+          this.panning = null;
+          delete this.stage.dataset.cursor;
+        }
         this.cancelHostGesture("pinch");
         if (this.drawingPointer !== null) {
           this.editor.cancelStroke();
@@ -1028,6 +1035,12 @@ export class Viewport {
         this.editor.pointerDown(this.input(e));
       } catch (err) {
         this.drawingPointer = null;
+        this.drawingType = "";
+        if (this.penEraser) {
+          // The stroke never started: the pen's temporary eraser goes back too.
+          this.penEraser = false;
+          this.editor.releaseTool();
+        }
         this.editor.events.emit("notice", { message: err instanceof Error ? err.message : String(err), tone: "error" });
       }
     });
@@ -1062,8 +1075,10 @@ export class Viewport {
         this.panX = Math.round(this.panning.px + (e.clientX - this.panning.x) * this.dpr);
         this.panY = Math.round(this.panning.py + (e.clientY - this.panning.y) * this.dpr);
         this.fitted = true;
+        const first = !this.userAdjusted;
         this.userAdjusted = true;
         this.request();
+        if (first) this.onViewChange?.();
         return;
       }
       if (this.hostGesture && this.hostGesture.pointerId === e.pointerId) {
@@ -1138,7 +1153,9 @@ export class Viewport {
     on("pointerup", (e) => end(e, false));
     on("pointercancel", (e) => end(e, true));
     on("lostpointercapture", (e) => {
-      if (this.drawingPointer === e.pointerId || this.hostGesture?.pointerId === e.pointerId) end(e, true, "capture-lost");
+      // Any contact still tracked here ended without a pointerup (after a normal pointerup it is already gone).
+      // Left in place, it would count as a finger that is down and block the next stroke.
+      if (this.drawingPointer === e.pointerId || this.hostGesture?.pointerId === e.pointerId || this.pointers.has(e.pointerId)) end(e, true, "capture-lost");
     });
     on("pointerleave", () => {
       if (this.drawingPointer === null) this.editor.setHover(null);

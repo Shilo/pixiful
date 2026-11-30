@@ -286,17 +286,27 @@ export class Editor {
   /** Temporarily switch tools while a key is held. */
   holdTool(tool: ToolId): void {
     if (this.stroking || this.tool === tool || !this.toolAllowed(tool) || this.hostTool !== null) return;
+    this.releasePending = false;
     this.heldTool = this.tool;
     this.tool = tool;
     this.events.emit("state", undefined);
   }
 
   releaseTool(): void {
-    if (this.heldTool === null || this.stroking) return;
+    if (this.heldTool === null) return;
+    // The key came up in the middle of a drag: go back when the drag ends.
+    if (this.stroking) {
+      this.releasePending = true;
+      return;
+    }
+    this.releasePending = false;
     this.tool = this.heldTool;
     this.heldTool = null;
     this.events.emit("state", undefined);
   }
+
+  /** A held tool whose key was released during a drag (applied when the drag ends). */
+  private releasePending = false;
 
   get isHolding(): boolean {
     return this.heldTool !== null;
@@ -444,6 +454,7 @@ export class Editor {
     const y = Math.floor(p.y);
     this.start = { x, y };
     this.last = { x, y };
+    this.lastShapeInput = null; // a new gesture never previews toward the last one's end point
     this.strokeColor = p.button === 2 ? this.secondary : this.primary;
     switch (this.tool) {
       case "pencil":
@@ -505,8 +516,7 @@ export class Editor {
         }
         this.commitFloating();
         if (this.settings.selectMode === "wand") {
-          const cel = this.doc.cel(this.activeLayerId, this.activeFrameId);
-          this.setSelection(Selection.wand(cel, x, y, p.shift));
+          this.setSelection(Selection.wand(this.readCel(), x, y, p.shift));
           break;
         }
         this.stroking = true;
@@ -597,10 +607,19 @@ export class Editor {
     this.dragOffset = null;
     this.start = null;
     this.trail = [];
+    if (this.releasePending) this.releaseTool();
     this.events.emit("state", undefined);
   }
 
   private lastShapeInput: PointerInput | null = null;
+
+  /**
+   * The active cel for reading. A cel that was never drawn on is not allocated
+   * (that would use memory outside the undo history): an empty buffer stands in.
+   */
+  private readCel(): PixelBuffer {
+    return this.doc.peekCel(this.activeLayerId, this.activeFrameId) ?? new PixelBuffer(this.doc.width, this.doc.height);
+  }
 
   /** Re-draws an in-progress shape when Shift/Alt change without pointer movement. */
   updateModifiers(mods: { shift: boolean; alt: boolean }): void {
@@ -617,7 +636,9 @@ export class Editor {
       for (const e of this.celMove.edits) e.cancel();
       this.celMove = null;
     }
-    if (this.edit && this.tool !== "move" && this.tool !== "select") {
+    // While pixels are floating (a move, a nudge under any tool, a paste) the open edit is theirs,
+    // not a stroke's: it is settled by commitFloating or cancelFloating, never here.
+    if (this.edit && !this.floating) {
       this.edit.cancel();
       this.edit = null;
     }
@@ -626,6 +647,7 @@ export class Editor {
     this.dragOffset = null;
     this.start = null;
     this.trail = [];
+    if (this.releasePending) this.releaseTool();
     if (was) this.events.emit("state", undefined);
   }
 
@@ -869,7 +891,7 @@ export class Editor {
   /** Lift the selected pixels (or the whole layer) into a floating buffer. */
   private lift(): void {
     const sel = this.selection ?? (() => {
-      const bounds = this.doc.cel(this.activeLayerId, this.activeFrameId).contentBounds();
+      const bounds = this.doc.peekCel(this.activeLayerId, this.activeFrameId)?.contentBounds();
       return bounds ? Selection.rect(this.doc.width, this.doc.height, bounds) : null;
     })();
     if (!sel) return;
@@ -967,6 +989,9 @@ export class Editor {
     this.floating = null;
     this.floatingSource = null;
     this.selection = lifted ? src : this.preFloatSelection;
+    // Undo in the middle of a drag: the drag is over too.
+    this.stroking = false;
+    this.dragOffset = null;
     this.syncDirty();
     this.events.emit("overlay", undefined);
     this.events.emit("state", undefined);
@@ -976,6 +1001,7 @@ export class Editor {
   transform(kind: "flipH" | "flipV" | "rotate"): void {
     if (this.stroking || !this.canPaint()) return;
     if (!this.selection && !this.floating && !this.toolAllowed("move")) return this.refuseTool("move");
+    const wasFloating = this.floating !== null;
     if (!this.floating) this.lift();
     const f = this.floating;
     if (!f) return;
@@ -991,7 +1017,11 @@ export class Editor {
     f.mask = fn(f.mask);
     this.selection = selectionFromFloating(this.doc.width, this.doc.height, f);
     this.renderFloating();
-    this.commitFloating();
+    // Placing a block that hangs over the canvas edge would cut it for good, and a paste that is
+    // still floating is not placed by turning it. Both stay floating; everything else is placed at once.
+    const inside = f.x >= 0 && f.y >= 0 && f.x + f.buffer.width <= this.doc.width && f.y + f.buffer.height <= this.doc.height;
+    if (!wasFloating && inside) this.commitFloating();
+    else this.syncDirty();
     this.events.emit("state", undefined);
   }
 
@@ -1025,15 +1055,20 @@ export class Editor {
 
   /** Copies selection (or whole layer) pixels; returns the copied buffer. */
   copy(): PixelBuffer | null {
-    const cel = this.doc.cel(this.activeLayerId, this.activeFrameId);
+    const cel = this.readCel();
     const buf = this.floating ? this.floating.buffer.clone() : this.selection ? this.selection.extract(cel) : cel.clone();
     this.clipboard = buf;
     return buf;
   }
 
+  /** Cuts the selected pixels. With nothing selected it does nothing (and says so): it never empties a layer by surprise. */
   cut(): PixelBuffer | null {
+    if (!this.selection && !this.floating) {
+      this.events.emit("notice", { message: "Select an area first, then cut it.", tone: "info" });
+      return null;
+    }
     const b = this.copy();
-    if (this.selection || this.floating) this.deleteSelection();
+    this.deleteSelection();
     return b;
   }
 
@@ -1072,11 +1107,14 @@ export class Editor {
 
   undo(): void {
     if (this.floating) return this.cancelFloating();
-    this.cancelStroke();
+    // One key, one step: during a stroke, Undo takes back the stroke in progress and nothing else.
+    if (this.stroking) return this.cancelStroke();
     this.doc.history.undo();
   }
 
   redo(): void {
+    // Redoing under an open stroke would write the redone pixels into it: the stroke comes first.
+    if (this.stroking) return;
     this.commitFloating();
     this.doc.history.redo();
   }

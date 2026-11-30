@@ -56,6 +56,7 @@ export class Workspace {
     redo: HTMLButtonElement;
     options: HTMLDivElement;
     zoom: HTMLButtonElement;
+    fit: HTMLButtonElement;
     layersBtn: HTMLButtonElement;
     animateBtn: HTMLButtonElement;
     saveBtn: HTMLButtonElement | null;
@@ -156,7 +157,10 @@ export class Workspace {
     e.docBtn = h("button", { type: "button", class: "doc-btn", "aria-haspopup": "menu", "data-tip": tip("Document", undefined, "New, open, save and resize") }, h("span", { class: "doc-glyph", html: icon("file") }), e.docName, e.dirtyDot, h("span", { html: icon("chevronDown") }));
     e.undo = iconBtn("undo", "Undo", tip("Undo", `${mod}Z`), () => this.undoAnnounced());
     e.redo = iconBtn("redo", "Redo", tip("Redo", `${mod}${shift}Z`), () => this.redoAnnounced());
-    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, h("span", { class: "sep" }), e.undo, e.redo);
+    // Undo and Redo join the bar with the first edit: before it there is nothing to undo.
+    e.undo.classList.add("hist");
+    e.redo.classList.add("hist");
+    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, h("span", { class: "sep hist" }), e.undo, e.redo);
 
     // Centre group: the active tool, named, with its main option.
     e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": "Tool options" });
@@ -244,8 +248,9 @@ export class Workspace {
       iconBtn("minus", "Zoom out", tip("Zoom out", "−"), () => this.viewport.zoomStep(-1)),
       e.zoom,
       iconBtn("plus", "Zoom in", tip("Zoom in", "+"), () => this.viewport.zoomStep(1)),
-      iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit()),
+      (e.fit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit())),
     );
+    e.fit.hidden = true; // appears once the view has been zoomed or moved
 
     // Layers panel
     e.layerList = h("ul", { class: "layer-list", "aria-label": "Layers" });
@@ -545,6 +550,7 @@ export class Workspace {
     sub(ed.events.on("pixels", ({ frameId, layerId, rect }) => this.markThumbs(frameId, layerId, rect)));
     sub(ed.events.on("document", (doc) => {
       this.hasArt = !doc.layers.every((l) => doc.frames.every((f) => !doc.peekCel(l.id, f.id) || doc.peekCel(l.id, f.id)!.isEmpty()));
+      this.hasHistory = false;
       if (this.hasArt) this.els.startHint.hidden = true;
       this.staleLayerThumbs.all = true;
       this.staleFrameThumbs.all = true;
@@ -732,6 +738,8 @@ export class Workspace {
 
   /** True once the document holds any pixels (it decides whether Export is the primary action). */
   private hasArt = false;
+  /** True once this document has had something to undo or redo (Undo and Redo are then on screen). */
+  private hasHistory = false;
 
 
   private onKey(ev: KeyboardEvent): void {
@@ -915,8 +923,22 @@ export class Workspace {
     const ed = this.editor;
     const doc = ed.doc;
     const e = this.els;
-    e.undo.disabled = !doc.history.canUndo && !ed.floating;
-    e.redo.disabled = !doc.history.canRedo;
+    // A focused button that becomes disabled drops keyboard focus to the page in Chromium and
+    // Firefox, and with it every shortcut. Focus moves to the other history button, or the canvas.
+    const undoOff = !doc.history.canUndo && !ed.floating;
+    const redoOff = !doc.history.canRedo;
+    if (!undoOff) e.undo.disabled = false;
+    if (!redoOff) e.redo.disabled = false;
+    const focused = this.root.activeElement;
+    if ((focused === e.undo && undoOff) || (focused === e.redo && redoOff)) {
+      const other = focused === e.undo ? e.redo : e.undo;
+      ((other === e.undo ? undoOff : redoOff) ? e.canvas : other).focus({ preventScroll: true });
+    }
+    e.undo.disabled = undoOff;
+    e.redo.disabled = redoOff;
+    // Once this document has history the buttons stay, enabled or not, so nothing jumps about.
+    if (!e.undo.disabled || !e.redo.disabled) this.hasHistory = true;
+    this.app.classList.toggle("has-history", this.hasHistory);
     e.undo.dataset.tip = tip(doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", `${mod}Z`);
     e.redo.dataset.tip = tip(doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", `${mod}${shift}Z`);
     e.dirtyDot.hidden = !ed.dirty;
@@ -956,6 +978,12 @@ export class Workspace {
 
   private renderStatus(): void {
     const z = zoomLabel(this.viewport.cssZoom);
+    // Fit is offered only when the view is not already fitted.
+    const adjusted = this.viewport.getView().userAdjusted;
+    if (this.els.fit.hidden === adjusted) {
+      if (!adjusted && this.root.activeElement === this.els.fit) this.els.zoom.focus();
+      this.els.fit.hidden = !adjusted;
+    }
     this.els.zoom.textContent = z;
     this.els.zoom.setAttribute("aria-label", `View: zoom ${z}`);
     this.renderCoords();
@@ -1824,8 +1852,8 @@ export class Workspace {
       { label: this.opts.onSave ? (this.opts.saveLabel ?? "Save") : "Save project", icon: "save", kbd: `${mod}S`, run: () => void this.save() },
       ...(this.opts.onSave && this.opts.projectDownload !== false ? [{ label: "Download project file", icon: "download" as IconName, run: () => void this.downloadProject() }] : []),
       "sep",
-      ...row(gone(this.els.undo), { label: doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", icon: "undo" as IconName, kbd: `${mod}Z`, disabled: !doc.history.canUndo && !ed.floating, run: () => this.undoAnnounced() }),
-      ...row(gone(this.els.redo), { label: doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", icon: "redo" as IconName, kbd: `${mod}${shift}Z`, disabled: !doc.history.canRedo, run: () => this.redoAnnounced() }),
+      ...row(this.hasHistory && gone(this.els.undo), { label: doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", icon: "undo" as IconName, kbd: `${mod}Z`, disabled: !doc.history.canUndo && !ed.floating, run: () => this.undoAnnounced() }),
+      ...row(this.hasHistory && gone(this.els.redo), { label: doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", icon: "redo" as IconName, kbd: `${mod}${shift}Z`, disabled: !doc.history.canRedo, run: () => this.redoAnnounced() }),
       "sep",
       { label: "Rename…", icon: "pencil", run: () => this.openRenameDialog() },
       { label: "Canvas size…", icon: "crop", kbd: `${doc.width} × ${doc.height}`, disabled: !doc.can("canvasSize"), run: () => this.openResizeDialog() },
@@ -2660,7 +2688,8 @@ export class Workspace {
     this.editor.commitFloating();
     const doc = this.editor.doc;
     const revision = doc.history.revision;
-    const snap = this.editor.doc.snapshot();
+    // Committed pixels only: a stroke still in progress is not part of `revision`, so it must not be in the file.
+    const snap = this.editor.doc.snapshot({ committed: true });
     const frameId = this.editor.activeFrameId;
     const [png, project] = await Promise.all([this.exportImage({ format: "png" }, snap, frameId), this.projectBlob(snap)]);
     const result: SaveResult = {

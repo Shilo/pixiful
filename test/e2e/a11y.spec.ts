@@ -48,7 +48,7 @@ test.describe("accessibility", () => {
       });
       names.add(name);
     }
-    for (const n of ["Document", "Pencil", "Eraser", "Fill", "Eyedropper", "Shapes", "Select", "Move", "Colours", "Layers", "Animate", "Export", "Zoom in", "Fit to window"]) {
+    for (const n of ["Document", "Pencil", "Eraser", "Fill", "Eyedropper", "Shapes", "Select", "Move", "Colours", "Layers", "Animate", "Export", "Zoom in", "View"]) { // iteration 6: Fit joins the zoom bar once the view has moved
       expect([...names].some((x) => x.startsWith(n)), `${n} reachable by Tab; saw: ${[...names].join(" | ")}`).toBe(true);
     }
   });

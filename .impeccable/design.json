@@ -1,70 +1,384 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-22T00:00:00Z",
+  "generatedAt": "2026-11-30T00:00:00Z",
   "title": "Design System: Pixel editor (codename pixeldoll)",
   "extensions": {
     "colorMeta": {
-      "accent": { "role": "primary", "displayName": "System Blue (indicator)", "canonical": "#0a84ff", "cssVar": "--pe-accent", "tonalRamp": ["oklch(22% 0.06 255)", "oklch(32% 0.10 255)", "oklch(42% 0.15 255)", "oklch(52% 0.19 255)", "oklch(62% 0.20 255)", "oklch(72% 0.14 255)", "oklch(83% 0.08 255)", "oklch(94% 0.03 255)"] },
-      "accent-light": { "role": "primary", "displayName": "System Blue (indicator, light)", "canonical": "#007aff", "cssVar": "--pe-accent" },
-      "accent-fill": { "role": "primary", "displayName": "Deep System Blue (fill)", "canonical": "#0062cc", "cssVar": "--pe-accent-fill", "tonalRamp": ["oklch(20% 0.06 257)", "oklch(29% 0.10 257)", "oklch(38% 0.14 257)", "oklch(50% 0.18 257)", "oklch(60% 0.18 257)", "oklch(70% 0.13 257)", "oklch(82% 0.07 257)", "oklch(94% 0.02 257)"] },
-      "accent-fill-hover": { "role": "primary", "displayName": "Deep System Blue (hover)", "canonical": "#0a6fe0", "cssVar": "--pe-accent-fill-hover" },
-      "accent-fill-hover-light": { "role": "primary", "displayName": "Deep System Blue (hover, light)", "canonical": "#0055b3", "cssVar": "--pe-accent-fill-hover" },
-      "accent-tint": { "role": "primary", "displayName": "Blue Tint", "canonical": "rgba(10, 132, 255, 0.22)", "cssVar": "--pe-accent-tint" },
-      "on-accent": { "role": "primary", "displayName": "On Blue", "canonical": "#ffffff", "cssVar": "--pe-on-accent" },
-      "success": { "role": "secondary", "displayName": "System Green (switch on)", "canonical": "#30d158", "cssVar": "--pe-success", "tonalRamp": ["oklch(22% 0.05 148)", "oklch(32% 0.09 148)", "oklch(44% 0.13 148)", "oklch(56% 0.16 148)", "oklch(68% 0.18 148)", "oklch(77% 0.17 148)", "oklch(86% 0.10 148)", "oklch(95% 0.04 148)"] },
-      "success-light": { "role": "secondary", "displayName": "System Green (light)", "canonical": "#248a3d", "cssVar": "--pe-success" },
-      "danger": { "role": "tertiary", "displayName": "System Red (danger)", "canonical": "#ff6961", "cssVar": "--pe-danger", "tonalRamp": ["oklch(22% 0.06 25)", "oklch(32% 0.11 25)", "oklch(44% 0.17 25)", "oklch(55% 0.21 25)", "oklch(64% 0.20 25)", "oklch(72% 0.16 25)", "oklch(83% 0.09 25)", "oklch(94% 0.03 25)"] },
-      "danger-light": { "role": "tertiary", "displayName": "System Red (light)", "canonical": "#d70015", "cssVar": "--pe-danger" },
-      "matte": { "role": "neutral", "displayName": "Studio Matte", "canonical": "#161618", "cssVar": "--pe-matte", "tonalRamp": ["oklch(15% 0.004 286)", "oklch(20% 0.004 286)", "oklch(26% 0.005 286)", "oklch(34% 0.005 286)", "oklch(48% 0.005 286)", "oklch(64% 0.005 286)", "oklch(80% 0.004 286)", "oklch(95% 0.003 286)"] },
-      "matte-light": { "role": "neutral", "displayName": "Studio Matte (light)", "canonical": "#ececf0", "cssVar": "--pe-matte" },
-      "surface": { "role": "neutral", "displayName": "Floating Surface", "canonical": "rgba(38, 38, 42, 0.94)", "cssVar": "--pe-surface" },
-      "surface-light": { "role": "neutral", "displayName": "Floating Surface (light)", "canonical": "rgba(255, 255, 255, 0.95)", "cssVar": "--pe-surface" },
-      "surface-solid": { "role": "neutral", "displayName": "Solid Sheet", "canonical": "#26262a", "cssVar": "--pe-surface-solid", "tonalRamp": ["oklch(16% 0.005 286)", "oklch(22% 0.005 286)", "oklch(27% 0.006 286)", "oklch(35% 0.006 286)", "oklch(50% 0.006 286)", "oklch(66% 0.005 286)", "oklch(82% 0.004 286)", "oklch(96% 0.003 286)"] },
-      "surface-solid-light": { "role": "neutral", "displayName": "Solid Sheet (light)", "canonical": "#ffffff", "cssVar": "--pe-surface-solid" },
-      "surface-2": { "role": "neutral", "displayName": "Raised Segment", "canonical": "#2f2f34", "cssVar": "--pe-surface-2" },
-      "surface-2-light": { "role": "neutral", "displayName": "Raised Segment (light)", "canonical": "#f2f2f6", "cssVar": "--pe-surface-2" },
-      "border": { "role": "neutral", "displayName": "Hairline", "canonical": "rgba(255, 255, 255, 0.1)", "cssVar": "--pe-border" },
-      "separator": { "role": "neutral", "displayName": "Separator", "canonical": "rgba(255, 255, 255, 0.1)", "cssVar": "--pe-separator" },
-      "fill": { "role": "neutral", "displayName": "Fill", "canonical": "rgba(118, 118, 128, 0.24)", "cssVar": "--pe-fill" },
-      "fill-2": { "role": "neutral", "displayName": "Quiet Fill", "canonical": "rgba(118, 118, 128, 0.16)", "cssVar": "--pe-fill-2" },
-      "hover": { "role": "neutral", "displayName": "Hover Wash", "canonical": "rgba(255, 255, 255, 0.08)", "cssVar": "--pe-hover" },
-      "press": { "role": "neutral", "displayName": "Press Wash", "canonical": "rgba(255, 255, 255, 0.14)", "cssVar": "--pe-press" },
-      "label": { "role": "neutral", "displayName": "Label", "canonical": "rgba(255, 255, 255, 0.92)", "cssVar": "--pe-label" },
-      "label-2": { "role": "neutral", "displayName": "Secondary Label", "canonical": "rgba(235, 235, 245, 0.68)", "cssVar": "--pe-label-2" },
-      "label-3": { "role": "neutral", "displayName": "Tertiary Label (disabled)", "canonical": "rgba(235, 235, 245, 0.46)", "cssVar": "--pe-label-3" },
-      "check-a": { "role": "neutral", "displayName": "Checker Light Cell", "canonical": "#3a3a3e", "cssVar": "--pe-check-a" },
-      "check-b": { "role": "neutral", "displayName": "Checker Dark Cell", "canonical": "#303034", "cssVar": "--pe-check-b" },
-      "mark": { "role": "neutral", "displayName": "Corner Mark", "canonical": "rgba(255, 255, 255, 0.36)", "cssVar": "--pe-mark" },
-      "artboard-shadow": { "role": "neutral", "displayName": "Artboard Shadow", "canonical": "rgba(0, 0, 0, 0.5)", "cssVar": "--pe-artboard-shadow-color" }
+      "accent": {
+        "role": "primary",
+        "displayName": "System Blue (indicator)",
+        "canonical": "#0a84ff",
+        "cssVar": "--pe-accent",
+        "tonalRamp": [
+          "oklch(22% 0.06 255)",
+          "oklch(32% 0.10 255)",
+          "oklch(42% 0.15 255)",
+          "oklch(52% 0.19 255)",
+          "oklch(62% 0.20 255)",
+          "oklch(72% 0.14 255)",
+          "oklch(83% 0.08 255)",
+          "oklch(94% 0.03 255)"
+        ]
+      },
+      "accent-light": {
+        "role": "primary",
+        "displayName": "System Blue (indicator, light)",
+        "canonical": "#007aff",
+        "cssVar": "--pe-accent"
+      },
+      "accent-fill": {
+        "role": "primary",
+        "displayName": "Deep System Blue (fill)",
+        "canonical": "#0062cc",
+        "cssVar": "--pe-accent-fill",
+        "tonalRamp": [
+          "oklch(20% 0.06 257)",
+          "oklch(29% 0.10 257)",
+          "oklch(38% 0.14 257)",
+          "oklch(50% 0.18 257)",
+          "oklch(60% 0.18 257)",
+          "oklch(70% 0.13 257)",
+          "oklch(82% 0.07 257)",
+          "oklch(94% 0.02 257)"
+        ]
+      },
+      "accent-fill-hover": {
+        "role": "primary",
+        "displayName": "Deep System Blue (hover)",
+        "canonical": "#0a6fe0",
+        "cssVar": "--pe-accent-fill-hover"
+      },
+      "accent-fill-hover-light": {
+        "role": "primary",
+        "displayName": "Deep System Blue (hover, light)",
+        "canonical": "#0055b3",
+        "cssVar": "--pe-accent-fill-hover"
+      },
+      "accent-tint": {
+        "role": "primary",
+        "displayName": "Blue Tint",
+        "canonical": "rgba(10, 132, 255, 0.22)",
+        "cssVar": "--pe-accent-tint"
+      },
+      "on-accent": {
+        "role": "primary",
+        "displayName": "On Blue",
+        "canonical": "#ffffff",
+        "cssVar": "--pe-on-accent"
+      },
+      "success": {
+        "role": "secondary",
+        "displayName": "System Green (switch on)",
+        "canonical": "#30d158",
+        "cssVar": "--pe-success",
+        "tonalRamp": [
+          "oklch(22% 0.05 148)",
+          "oklch(32% 0.09 148)",
+          "oklch(44% 0.13 148)",
+          "oklch(56% 0.16 148)",
+          "oklch(68% 0.18 148)",
+          "oklch(77% 0.17 148)",
+          "oklch(86% 0.10 148)",
+          "oklch(95% 0.04 148)"
+        ]
+      },
+      "success-light": {
+        "role": "secondary",
+        "displayName": "System Green (light)",
+        "canonical": "#248a3d",
+        "cssVar": "--pe-success"
+      },
+      "danger": {
+        "role": "tertiary",
+        "displayName": "System Red (danger)",
+        "canonical": "#ff6961",
+        "cssVar": "--pe-danger",
+        "tonalRamp": [
+          "oklch(22% 0.06 25)",
+          "oklch(32% 0.11 25)",
+          "oklch(44% 0.17 25)",
+          "oklch(55% 0.21 25)",
+          "oklch(64% 0.20 25)",
+          "oklch(72% 0.16 25)",
+          "oklch(83% 0.09 25)",
+          "oklch(94% 0.03 25)"
+        ]
+      },
+      "danger-light": {
+        "role": "tertiary",
+        "displayName": "System Red (light)",
+        "canonical": "#d70015",
+        "cssVar": "--pe-danger"
+      },
+      "matte": {
+        "role": "neutral",
+        "displayName": "Studio Matte",
+        "canonical": "#161618",
+        "cssVar": "--pe-matte",
+        "tonalRamp": [
+          "oklch(15% 0.004 286)",
+          "oklch(20% 0.004 286)",
+          "oklch(26% 0.005 286)",
+          "oklch(34% 0.005 286)",
+          "oklch(48% 0.005 286)",
+          "oklch(64% 0.005 286)",
+          "oklch(80% 0.004 286)",
+          "oklch(95% 0.003 286)"
+        ]
+      },
+      "matte-light": {
+        "role": "neutral",
+        "displayName": "Studio Matte (light)",
+        "canonical": "#ececf0",
+        "cssVar": "--pe-matte"
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Floating Surface",
+        "canonical": "rgba(38, 38, 42, 0.94)",
+        "cssVar": "--pe-surface"
+      },
+      "surface-light": {
+        "role": "neutral",
+        "displayName": "Floating Surface (light)",
+        "canonical": "rgba(255, 255, 255, 0.95)",
+        "cssVar": "--pe-surface"
+      },
+      "surface-solid": {
+        "role": "neutral",
+        "displayName": "Solid Sheet",
+        "canonical": "#26262a",
+        "cssVar": "--pe-surface-solid",
+        "tonalRamp": [
+          "oklch(16% 0.005 286)",
+          "oklch(22% 0.005 286)",
+          "oklch(27% 0.006 286)",
+          "oklch(35% 0.006 286)",
+          "oklch(50% 0.006 286)",
+          "oklch(66% 0.005 286)",
+          "oklch(82% 0.004 286)",
+          "oklch(96% 0.003 286)"
+        ]
+      },
+      "surface-solid-light": {
+        "role": "neutral",
+        "displayName": "Solid Sheet (light)",
+        "canonical": "#ffffff",
+        "cssVar": "--pe-surface-solid"
+      },
+      "surface-2": {
+        "role": "neutral",
+        "displayName": "Raised Segment",
+        "canonical": "#2f2f34",
+        "cssVar": "--pe-surface-2"
+      },
+      "surface-2-light": {
+        "role": "neutral",
+        "displayName": "Raised Segment (light)",
+        "canonical": "#f2f2f6",
+        "cssVar": "--pe-surface-2"
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "rgba(255, 255, 255, 0.1)",
+        "cssVar": "--pe-border"
+      },
+      "separator": {
+        "role": "neutral",
+        "displayName": "Separator",
+        "canonical": "rgba(255, 255, 255, 0.1)",
+        "cssVar": "--pe-separator"
+      },
+      "fill": {
+        "role": "neutral",
+        "displayName": "Fill",
+        "canonical": "rgba(118, 118, 128, 0.24)",
+        "cssVar": "--pe-fill"
+      },
+      "fill-2": {
+        "role": "neutral",
+        "displayName": "Quiet Fill",
+        "canonical": "rgba(118, 118, 128, 0.16)",
+        "cssVar": "--pe-fill-2"
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover Wash",
+        "canonical": "rgba(255, 255, 255, 0.08)",
+        "cssVar": "--pe-hover"
+      },
+      "press": {
+        "role": "neutral",
+        "displayName": "Press Wash",
+        "canonical": "rgba(255, 255, 255, 0.14)",
+        "cssVar": "--pe-press"
+      },
+      "label": {
+        "role": "neutral",
+        "displayName": "Label",
+        "canonical": "rgba(255, 255, 255, 0.92)",
+        "cssVar": "--pe-label"
+      },
+      "label-2": {
+        "role": "neutral",
+        "displayName": "Secondary Label",
+        "canonical": "rgba(235, 235, 245, 0.68)",
+        "cssVar": "--pe-label-2"
+      },
+      "label-3": {
+        "role": "neutral",
+        "displayName": "Tertiary Label (disabled)",
+        "canonical": "rgba(235, 235, 245, 0.46)",
+        "cssVar": "--pe-label-3"
+      },
+      "check-a": {
+        "role": "neutral",
+        "displayName": "Paper (light cell)",
+        "canonical": "#e4e4e9",
+        "cssVar": "--pe-check-a"
+      },
+      "check-b": {
+        "role": "neutral",
+        "displayName": "Paper (dark cell)",
+        "canonical": "#dbdbe1",
+        "cssVar": "--pe-check-b"
+      },
+      "artboard-shadow": {
+        "role": "neutral",
+        "displayName": "Artboard Shadow",
+        "canonical": "rgba(0, 0, 0, 0.5)",
+        "cssVar": "--pe-artboard-shadow-color"
+      },
+      "grid": {
+        "role": "neutral",
+        "displayName": "Pixel Grid",
+        "canonical": "rgba(0, 0, 0, 0.09)",
+        "cssVar": "--pe-grid"
+      },
+      "tip": {
+        "role": "neutral",
+        "displayName": "Tooltip Plate",
+        "canonical": "#3d3d43",
+        "cssVar": "--pe-tip"
+      }
     },
     "typographyMeta": {
-      "title": { "displayName": "Title", "purpose": "Dialog titles only." },
-      "label": { "displayName": "Label", "purpose": "Tool name, document title, labelled buttons, panel titles, values." },
-      "body": { "displayName": "Body", "purpose": "Controls, menu items, fields, hints; the host default (font: 400 13px/18px)." },
-      "label-small": { "displayName": "Label Small", "purpose": "Zoom percentage, colour-popover section titles, shortcut-sheet headings." },
-      "caption": { "displayName": "Caption", "purpose": "Layer opacity sub-line and frame numbers." }
+      "title": {
+        "displayName": "Title",
+        "purpose": "Dialog titles only."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Tool name, document title, labelled buttons, panel titles, values."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Controls, menu items, fields, hints; the host default (font: 400 13px/18px)."
+      },
+      "label-small": {
+        "displayName": "Label Small",
+        "purpose": "Zoom percentage, colour-popover section titles, shortcut-sheet headings."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Layer opacity sub-line and frame numbers."
+      }
     },
     "shadows": [
-      { "name": "float", "value": "0 8px 28px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.32)", "light": "0 8px 28px rgba(20, 20, 50, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)", "cssVar": "--pe-shadow", "purpose": "Every floating group (bars, rail, zoom, timeline, panels) and notices." },
-      { "name": "pop", "value": "0 18px 50px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35)", "light": "0 18px 50px rgba(20, 20, 50, 0.2), 0 2px 6px rgba(0, 0, 0, 0.1)", "cssVar": "--pe-shadow-pop", "purpose": "Popovers, menus and dialogs above the floating layer." },
-      { "name": "artboard", "value": "canvas shadowBlur 36px, shadowOffsetY 10px, colour --pe-artboard-shadow-color", "purpose": "The artwork's single resting shadow on the matte, drawn in the viewport canvas." },
-      { "name": "raised-segment", "value": "0 1px 3px rgba(0, 0, 0, 0.25), 0 0 0 0.5px var(--pe-border)", "light": "0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px var(--pe-border)", "purpose": "Selected segment of a segmented control." },
-      { "name": "swatch-ring", "value": "inset 0 0 0 1px rgba(235, 235, 245, 0.42)", "light": "inset 0 0 0 1px rgba(60, 60, 67, 0.36)", "cssVar": "--pe-swatch-ring", "purpose": "Hairline keeping any swatch colour visible; selection adds 0 0 0 2px surface-solid, 0 0 0 4px accent." }
+      {
+        "name": "float",
+        "value": "0 8px 28px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.32)",
+        "light": "0 8px 28px rgba(20, 20, 50, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)",
+        "cssVar": "--pe-shadow",
+        "purpose": "Every floating group (bars, rail, zoom, timeline, panels) and notices."
+      },
+      {
+        "name": "pop",
+        "value": "0 18px 50px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35)",
+        "light": "0 18px 50px rgba(20, 20, 50, 0.2), 0 2px 6px rgba(0, 0, 0, 0.1)",
+        "cssVar": "--pe-shadow-pop",
+        "purpose": "Popovers, menus and dialogs above the floating layer."
+      },
+      {
+        "name": "artboard",
+        "value": "canvas shadowBlur 36px, shadowOffsetY 10px, colour --pe-artboard-shadow-color",
+        "purpose": "The artwork's single resting shadow on the matte, drawn in the viewport canvas."
+      },
+      {
+        "name": "raised-segment",
+        "value": "0 1px 3px rgba(0, 0, 0, 0.25), 0 0 0 0.5px var(--pe-border)",
+        "light": "0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px var(--pe-border)",
+        "purpose": "Selected segment of a segmented control."
+      },
+      {
+        "name": "swatch-ring",
+        "value": "inset 0 0 0 1px rgba(235, 235, 245, 0.42)",
+        "light": "inset 0 0 0 1px rgba(60, 60, 67, 0.36)",
+        "cssVar": "--pe-swatch-ring",
+        "purpose": "Hairline keeping any swatch colour visible; selection adds 0 0 0 2px surface-solid, 0 0 0 4px accent."
+      }
     ],
     "motion": [
-      { "name": "ease", "value": "cubic-bezier(0.2, 0, 0, 1)", "cssVar": "--pe-ease", "purpose": "Every UI transition and sheet entrance." },
-      { "name": "duration", "value": "200ms", "cssVar": "--pe-dur", "purpose": "Sheets fading and scaling from 0.98, switch slides, chrome receding while stroking. 0ms under prefers-reduced-motion." },
-      { "name": "pe-in", "value": "opacity 0 to 1, scale 0.98 to 1", "purpose": "Popovers, menus, dialogs, notices, timeline." },
-      { "name": "pe-grow", "value": "scale 0.98 to 1", "purpose": "Panels." },
-      { "name": "recede", "value": "floating chrome opacity 0.5 while stroking", "purpose": "Keeps the artwork in focus during a stroke." }
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.2, 0, 0, 1)",
+        "cssVar": "--pe-ease",
+        "purpose": "Every UI transition and sheet entrance."
+      },
+      {
+        "name": "duration",
+        "value": "200ms",
+        "cssVar": "--pe-dur",
+        "purpose": "Sheets fading and scaling from 0.98, switch slides, chrome receding while stroking. 0ms under prefers-reduced-motion."
+      },
+      {
+        "name": "pe-in",
+        "value": "opacity 0 to 1, scale 0.98 to 1",
+        "purpose": "Popovers, menus, dialogs, notices, timeline."
+      },
+      {
+        "name": "pe-grow",
+        "value": "scale 0.98 to 1",
+        "purpose": "Panels."
+      },
+      {
+        "name": "recede",
+        "value": "floating chrome opacity 0.5 while stroking",
+        "purpose": "Keeps the artwork in focus during a stroke."
+      }
     ],
     "breakpoints": [
-      { "name": "container-wide", "value": "max-width: 1000px (container pe)", "purpose": "Top-right labels collapse to icons; tool hints hide." },
-      { "name": "container-compact", "value": "max-width: 640px (container pe)", "purpose": "Bottom tool dock, options above it, full-width panel and timeline sheets, zoom top-right." },
-      { "name": "container-tiny", "value": "max-width: 640px and max-height: 520px (container pe)", "purpose": "Zoom capsule hides." },
-      { "name": "container-narrow", "value": "max-width: 440px (container pe)", "purpose": "Document title collapses to a glyph." },
-      { "name": "container-short", "value": "max-height: 520px (container pe)", "purpose": "Shorter spectrum, scrolling palette." },
-      { "name": "coarse-pointer", "value": "pointer: coarse", "purpose": "44px controls and tools, 36px swatches, 44px menu rows, larger switch." }
+      {
+        "name": "container-wide",
+        "value": "max-width: 1000px (container pe)",
+        "purpose": "Top-right labels collapse to icons; tool hints hide."
+      },
+      {
+        "name": "container-compact",
+        "value": "max-width: 640px (container pe)",
+        "purpose": "Bottom tool dock, options above it, full-width panel and timeline sheets, zoom top-right."
+      },
+      {
+        "name": "container-tiny",
+        "value": "max-width: 640px and max-height: 520px (container pe)",
+        "purpose": "Zoom capsule hides."
+      },
+      {
+        "name": "container-narrow",
+        "value": "max-width: 440px (container pe)",
+        "purpose": "Document title collapses to a glyph."
+      },
+      {
+        "name": "container-short",
+        "value": "max-height: 520px (container pe)",
+        "purpose": "Shorter spectrum, scrolling palette."
+      },
+      {
+        "name": "coarse-pointer",
+        "value": "pointer: coarse",
+        "purpose": "44px controls and tools, 36px swatches, 44px menu rows, larger switch."
+      }
     ]
   },
   "components": [
@@ -150,7 +464,7 @@
   ],
   "narrative": {
     "northStar": "The Quiet Studio",
-    "overview": "The artwork rests on a full-bleed neutral matte, and every control floats above it in a few near-opaque groups, after the conventions of Apple's pro editors on Mac and iPad: one tool column on the left, the active tool's name and options in a capsule at the top centre, document and history top-left, toggled panels and the single primary action top-right, zoom bottom-right. Nothing is docked to an edge. The chrome is deliberately colourless so that the only saturated thing on screen is the user's pixels, plus one system blue that marks what is selected, focused, or the one action to take.\n\nDensity is desktop-pro and compact (13px type, 32px controls, 12px insets from the host edge) and grows to Apple's 44pt minimum on coarse pointers. The same chrome runs full-window and inside a host's box down to 320x320; it adapts with container queries, never viewport media queries, because the editor lives in someone else's page. Every token is a `--pe-` custom property on the host element so integrators can retheme it without piercing the shadow root. Dark is the default theme; light and auto (follows the OS) are first-class.\n\nThe world refuses generic SaaS chrome: no cards on cards, no decorative gradients, no glass blur, no uppercase micro-labels, no Apple assets (SF Symbols and SF Pro files are never shipped; the system stack resolves to SF only where the OS provides it).",
+    "overview": "The artwork is a bright sheet of pixel paper resting on a full-bleed neutral matte. A few near-opaque groups float above it: tools on the left, the palette at the bottom, the active tool's one main option at the top centre, the document top-left, panels and Export top-right, zoom bottom-right. Nothing is docked to an edge. The chrome is colourless, so the only colour on screen is the user's palette and their drawing, plus one blue that marks what is selected, focused, or the one action to take.\n\nMinimal means few controls at a time, not fewer features. Immersive means the paper is the brightest and most important thing on screen in both themes. See DESIGN.md for the full iteration 6 description; the component snippets in this sidecar date from iteration 2 and were not regenerated.",
     "keyCharacteristics": [
       "Full-bleed neutral matte; artboard centred with a soft resting shadow and crop-style corner marks.",
       "Floating capsules and a circular tool rail; panels, popovers and dialogs are solid sheets.",
@@ -160,14 +474,46 @@
       "Chrome recedes to 50% opacity while a stroke is in progress."
     ],
     "rules": [
-      { "name": "The One Blue Rule", "body": "Blue means selected, focused, or the one primary action, and nothing else. Use the indicator blue for rings and outlines; use the deep fill whenever text or an icon sits on it.", "section": "colors" },
-      { "name": "The Signal Colour Rule", "body": "Green appears only on a switch that is on; red appears only for danger and errors. Neither is decoration.", "section": "colors" },
-      { "name": "The Colourless Chrome Rule", "body": "The matte and surfaces stay neutral grey; the artwork owns chroma. Do not tint the chrome toward a brand hue.", "section": "colors" },
-      { "name": "The Weight-Not-Size Rule", "body": "Hierarchy comes from weight (400 vs 600) and label tier (`label` / `label-2`), within a 11 to 15px band. No size above 15px appears in the chrome.", "section": "typography" },
-      { "name": "The Sentence Case Rule", "body": "Every label, title and menu item is sentence case. No uppercase, no tracking-widened micro-labels.", "section": "typography" },
-      { "name": "The Near-Opaque Rule", "body": "Floating groups are 94 to 95% opaque with no blur; panels, popovers, menus and dialogs are fully solid. Depth comes from shadow and hairline, never from frosted glass.", "section": "elevation" },
-      { "name": "The Recede Rule", "body": "While a stroke is in progress, all floating chrome fades to 50% and stops taking pointer events, so the artwork owns attention.", "section": "elevation" },
-      { "name": "The Concentric Rule", "body": "An inner radius equals the outer radius minus the padding between them. Never put a sharper corner inside a softer one at a different centre.", "section": "shapes" }
+      {
+        "name": "The One Blue Rule",
+        "body": "Blue means selected, focused, or the one primary action, and nothing else. Use the indicator blue for rings and outlines; use the deep fill whenever text or an icon sits on it.",
+        "section": "colors"
+      },
+      {
+        "name": "The Signal Colour Rule",
+        "body": "Green appears only on a switch that is on; red appears only for danger and errors. Neither is decoration.",
+        "section": "colors"
+      },
+      {
+        "name": "The Colourless Chrome Rule",
+        "body": "The matte and surfaces stay neutral grey; the artwork owns chroma. Do not tint the chrome toward a brand hue.",
+        "section": "colors"
+      },
+      {
+        "name": "The Weight-Not-Size Rule",
+        "body": "Hierarchy comes from weight (400 vs 600) and label tier (`label` / `label-2`), within a 11 to 15px band. No size above 15px appears in the chrome.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sentence Case Rule",
+        "body": "Every label, title and menu item is sentence case. No uppercase, no tracking-widened micro-labels.",
+        "section": "typography"
+      },
+      {
+        "name": "The Near-Opaque Rule",
+        "body": "Floating groups are 94 to 95% opaque with no blur; panels, popovers, menus and dialogs are fully solid. Depth comes from shadow and hairline, never from frosted glass.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Recede Rule",
+        "body": "While a stroke is in progress, all floating chrome fades to 50% and stops taking pointer events, so the artwork owns attention.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Concentric Rule",
+        "body": "An inner radius equals the outer radius minus the padding between them. Never put a sharper corner inside a softer one at a different centre.",
+        "section": "shapes"
+      }
     ],
     "dos": [
       "**Do** keep the artwork the most saturated thing on screen; chrome stays on the neutral matte and surfaces.",

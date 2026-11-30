@@ -1,6 +1,8 @@
-# Design system — "Studio"
+# Design system — "Pixel paper"
 
-Canvas first, controls that float. The artwork rests on a full-bleed neutral matte; a few near-opaque groups carry every control. Source of truth: `src/ui/styles.ts`. Rationale: [ADR-0008](../architecture/adr/0008-studio-redesign.md), [debate](iteration2-debate.md), [research](../research/apple-design-research.md).
+> Updated for iteration 6. The full, current description is [DESIGN.md](../../DESIGN.md); this page is the short token reference for integrators.
+
+Canvas first, controls that float. The artwork is a bright sheet of pixel paper on a full-bleed neutral matte; a few near-opaque groups carry every control. Source of truth: `src/ui/styles.ts`. Rationale: [ADR-0008](../architecture/adr/0008-studio-redesign.md), [debate](iteration2-debate.md), [research](../research/apple-design-research.md).
 
 ## Theming
 
@@ -28,8 +30,11 @@ pixel-editor {
 | `--pe-accent-fill` | `#0062cc` | `#0062cc` | Active tool, selected layer, primary button (white text ≥ 5.5:1) |
 | `--pe-success` | `#30d158` | `#248a3d` | Switch "on" only |
 | `--pe-danger` | `#ff6961` | `#d70015` | Errors only |
-| `--pe-check-a/b` | `#3a3a3e`/`#303034` | `#fff`/`#e9e9ee` | Transparency checkerboard |
-| `--pe-mark` | white 36 % | black 32 % | Artboard corner marks |
+| `--pe-check-a/b` | `#e4e4e9`/`#dbdbe1` | `#fff`/`#f0f0f4` | The paper: transparency checkerboard, light in both themes |
+| `--pe-grid` | black 9 % | black 7 % | Pixel grid lines |
+| `--pe-tip` / `--pe-on-tip` | `#3d3d43` / white 94 % | `#26262b` / `#fff` | Tooltips |
+
+`--pe-mark` (artboard corner marks) was removed in iteration 6 with the marks themselves; setting it has no effect.
 
 One accent, one meaning: blue marks what is selected or focused and the single primary action, and nothing else.
 
@@ -56,7 +61,7 @@ Sentence case everywhere, with no uppercase micro-labels. Numerals are tabular.
 | Bars, zoom, timeline | Capsules (radius 999) |
 | Panels, popovers | 14 px radius; dialogs 16 px |
 | Controls inside panels | 8 px radius; segmented 9/7 px (concentric) |
-| Swatches | 28 px circles (36 px coarse) with a hairline ring |
+| Swatches | 28 px circles (44 px coarse) with a hairline ring; palette-bar swatches are 22 px dots in 30 px targets (`--pe-quick-dot`, `--pe-quick`; 30 / 44 px coarse) |
 
 ## Depth & materials
 

@@ -297,6 +297,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .doc-btn .doc-glyph { display: none; }
 .doc-btn .doc-glyph svg { width: 18px; height: 18px; color: var(--pe-label); }
 .bar button:not(.primary):not(.doc-btn) { border-radius: 999px; }
+.app:not(.has-history) .bar.lead .hist { display: none; }
 
 /* tool rail */
 .rail {
@@ -604,6 +605,8 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
   .rail button[aria-pressed="true"] svg { animation: pe-pop 300ms var(--pe-ease); }
   .quick .swatch.picked::before { animation: pe-pop 300ms var(--pe-ease); }
   .well.changed .a { animation: pe-pop 300ms var(--pe-ease); }
+  /* Undo and Redo arrive with the first edit. */
+  .app.has-history .bar.lead button.hist { animation: pe-in 260ms var(--pe-spring); }
   /* First run: the cue under the paper breathes twice, then rests. It is visible from the first frame. */
   .start-hint { animation: pe-breathe 2.6s ease-in-out 900ms 2; }
   .stage[data-art-room="low"] .start-hint { animation: pe-hint-leave 600ms var(--pe-ease) 4s forwards; }

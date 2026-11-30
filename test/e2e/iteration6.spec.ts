@@ -86,6 +86,29 @@ test.describe("iteration 6: first run", () => {
     await expect(ed.getByRole("menuitem", { name: "Fit to window" })).toBeVisible();
   });
 
+  test("Undo, Redo and Fit appear when they have something to do", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    const undo = ed.getByRole("button", { name: "Undo" });
+    const fit = ed.getByRole("button", { name: "Fit to window" });
+    await expect(undo).toBeHidden();
+    await expect(fit).toBeHidden();
+    await click(page, 2, 2);
+    await expect(undo).toBeVisible();
+    await undo.click();
+    // They stay once the drawing has history, enabled or not.
+    await expect(undo).toBeVisible();
+    await expect(undo).toBeDisabled();
+    await expect(ed.getByRole("button", { name: /^Redo/ })).toBeEnabled();
+    await page.keyboard.press("+");
+    await expect(fit).toBeVisible();
+    await fit.click();
+    await expect(fit).toBeHidden();
+    // A new drawing starts clean again.
+    await page.evaluate(() => (document.querySelector("pixel-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(16, 16));
+    await expect(undo).toBeHidden();
+  });
+
   test("zoom reads as a multiplier", async ({ page }) => {
     await openApp(page);
     const zoom = shadow(page).locator(".zoom-btn");
@@ -271,5 +294,67 @@ test.describe("iteration 6: embed API", () => {
     expect(r.mirrorYAfterBadCalls).toBe(false);
     // The interface follows: the mirror set from the API shows in the options bar.
     await expect(shadow(page).getByRole("toolbar", { name: "Tool options" }).getByRole("button", { name: "Mirror left–right" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+test.describe("iteration 6: engine fixes that need a page", () => {
+  test("shortcuts keep working after Undo disables itself under the pointer", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    await click(page, 2, 2);
+    await ed.getByRole("button", { name: /^Undo/ }).click(); // the only step: Undo is now disabled
+    expect((await pixelAt(page, 2, 2))[3]).toBe(0);
+    // Focus stayed inside the editor (on Redo or the canvas, by engine), not on the page:
+    // the shortcuts still work, each time a history button disables itself.
+    const inEditor = () => page.evaluate(() => document.activeElement?.tagName);
+    expect(await inEditor()).toBe("PIXEL-EDITOR");
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    expect((await pixelAt(page, 2, 2))[3]).toBe(255);
+    expect(await inEditor()).toBe("PIXEL-EDITOR");
+    await page.keyboard.press("ControlOrMeta+z");
+    expect((await pixelAt(page, 2, 2))[3]).toBe(0);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    expect((await pixelAt(page, 2, 2))[3]).toBe(255);
+  });
+
+  test("saving in the middle of a stroke saves what the history holds, and stays unsaved", async ({ page }) => {
+    await openApp(page);
+    // A second editor with a host save, laid over the page.
+    await page.evaluate(async () => {
+      const el = document.createElement("pixel-editor") as HTMLElement & { options: object; ready: Promise<void> };
+      el.id = "host-ed";
+      el.style.cssText = "position:fixed;inset:0;z-index:50;height:100vh";
+      const w = window as unknown as { saved: string[] };
+      w.saved = [];
+      el.options = { width: 8, height: 8, onSave: async (r: { project: Blob }) => void w.saved.push(await r.project.text()) };
+      document.body.append(el);
+      await el.ready;
+    });
+    const canvas = page.locator("#host-ed .stage canvas");
+    const box = (await canvas.boundingBox())!;
+    const at = async (x: number, y: number) => page.evaluate(([px, py]) => {
+      const c = document.querySelector("#host-ed")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+      const [panX, panY, zoom, dpr] = c.dataset.view!.split(",").map(Number) as [number, number, number, number];
+      const r = c.getBoundingClientRect();
+      return { x: r.left + (panX + (px + 0.5) * zoom) / dpr, y: r.top + (panY + (py + 0.5) * zoom) / dpr };
+    }, [x, y] as const);
+    expect(box.width).toBeGreaterThan(100);
+    const a = await at(1, 1);
+    const b = await at(5, 1);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 4 });
+    // Save while the button is still down.
+    const r = await page.evaluate(async () => {
+      const el = document.querySelector("#host-ed") as unknown as { save(): Promise<boolean>; dirty: boolean };
+      const ok = await el.save();
+      return { ok, dirtyDuring: el.dirty, saved: (window as unknown as { saved: string[] }).saved[0]! };
+    });
+    await page.mouse.up();
+    expect(r.ok).toBe(true);
+    // The file holds no part of the unfinished stroke (no cel data at all)…
+    expect(JSON.parse(r.saved).cels ?? []).toEqual([]);
+    // …and once the stroke lands, the editor knows it has unsaved work.
+    expect(await page.evaluate(() => (document.querySelector("#host-ed") as unknown as { dirty: boolean }).dirty)).toBe(true);
   });
 });

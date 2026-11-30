@@ -570,6 +570,7 @@ export class PixelDocument {
 
   setFrameDuration(id: string, ms: number): void {
     const f = this.frame(id);
+    if (!Number.isFinite(ms)) return; // NaN would pass the clamp and reach the GIF encoder as a zero delay
     const v = Math.max(10, Math.min(10000, Math.round(ms)));
     if (!f || f.duration === v) return;
     const prev = f.duration;
