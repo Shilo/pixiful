@@ -100,7 +100,7 @@ async function start(): Promise<void> {
   el.options = {
     title: saved?.title ?? "Untitled",
     project: saved?.project,
-    saveLabel: "Save",
+    saveLabel: "Save project", // a file you can open again later; Export makes the picture
     saveButton: false, // recovery protects work; ⌘S / the Document menu save; Export is the primary action
     projectDownload: false, // Save already writes the project file
     onSaveStart: () => {

@@ -149,6 +149,29 @@ test.describe("iteration 6: animation", () => {
   });
 });
 
+test.describe("iteration 6: layers", () => {
+  test("layer thumbnails survive selecting, hiding and renaming a layer", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    await drawLine(page, [4, 4], [12, 4]);
+    await page.keyboard.press("Shift+n"); // second layer: the panel opens
+    const painted = () => page.evaluate(() => [...document.querySelector("pixel-editor")!.shadowRoot!.querySelectorAll<HTMLCanvasElement>(".layer .thumb")].map((t) => {
+      const d = t.getContext("2d")!.getImageData(0, 0, t.width, t.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
+      return n;
+    }));
+    await expect.poll(painted).toEqual([0, 9]);
+    // Each of these rebuilds the list; the drawn layer's thumbnail must be painted again.
+    await ed.getByRole("button", { name: /^Layer 1/ }).click();
+    await expect.poll(painted).toEqual([0, 9]);
+    await ed.getByRole("button", { name: "Hide Layer 2" }).click();
+    await expect.poll(painted).toEqual([0, 9]);
+    await ed.getByRole("button", { name: "Lock Layer 1" }).click();
+    await expect.poll(painted).toEqual([0, 9]);
+  });
+});
+
 test.describe("iteration 6: compact hosts", () => {
   test.use({ viewport: { width: 390, height: 800 } });
 

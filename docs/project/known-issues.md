@@ -1,6 +1,6 @@
 # Known issues and future work
 
-The design-and-build loop stopped after iteration 5, at the owner's cap. This page lists what was knowingly left, with the reason, so the next person can pick it up. Decisions and evidence for each item are in `docs/iterations/iteration-*/decisions.md`.
+This page lists what was knowingly left, with the reason, so the next person can pick it up. It was last re-judged item by item in iteration 6 (2026-11-30); what that pass closed is listed at the end. Decisions and evidence are in `docs/iterations/iteration-*/decisions.md`.
 
 ## Not verified on real hardware
 
@@ -18,11 +18,11 @@ Everything below was exercised only in Playwright emulation on Windows (Chromium
 |---|---|---|
 | Playback | 1024² × 8 layers × 64 frames can skip frames during playback, worst in WebKit. Composited frames are cached (up to 64 MiB), which covers typical sprite sizes. | A real fix pre-composites in a worker; too large for the final iteration. |
 | Memory | Documents are dense: each layer × frame is a full buffer. Projects over the 512 MiB budget are refused with a clear `MemoryBudgetError`. | Sparse copy-on-write tiles are an architecture change. |
-| Compact options bar | On phones the options bar shows mirror and pixel-perfect as icons (each has an accessible name and title; the Options popover is labelled). Labelling the bar itself (`Pencil · size · Options`) was proposed. | Changes the compact layout everywhere; not re-verifiable across the device matrix within the cap. |
-| Embed API | Mirror, pixel-perfect, fill mode and shape kind can be read (`getState()`) but not set from the API. | Needs a deliberate settings API. |
 | Strict CSP | Browsers without constructable stylesheets fall back to a `<style>` element, which needs `style-src 'unsafe-inline'`. GIF encoding off the main thread needs `worker-src blob:`; without it encoding runs on the main thread. | All target browsers support constructable stylesheets. |
 | Very large screens | On ultrawide and 4K displays the chrome sits at the far corners; there is no UI-scale option. | Works correctly; a density option is polish. |
-| Help | Help is native `title` tooltips plus the shortcuts sheet; there are no custom tooltips or long-press help on touch. | Polish. |
+| Help on touch | Tooltips need a hover or keyboard focus. Touch has the plain labels in the Options popover and the shortcuts sheet, but no long-press help on icon buttons. | A long press on a tool would compete with drawing gestures; needs a design of its own. |
+| Palette bar on short wide hosts | Under 460 px tall (560 px with the timeline) the swatches step back and only the colour well shows, in the rail. | No room for a bottom bar; the colour popover still has every colour. |
+| Touch undo gesture | The two-finger and three-finger taps were tested with synthetic touches in Chromium only. | Needs real devices (see above). |
 
 ## Host controller (added after iteration 5)
 
@@ -38,15 +38,27 @@ Covered by unit, end-to-end and integration tests in emulation only. See [host-c
 
 ## Deferred polish (design)
 
-- The "Filled" toggle reuses the Fill tool's bucket glyph.
 - Corner radii are not fully concentric in a few nested controls.
 - The layer opacity knob sits close to the sheet edge on touch.
 - On wide-but-short embeds the rail sits 8 px under the options capsule.
-- The colour well swatches overlap more than intended.
-- DESIGN.md tokens have drifted slightly from the shipped `--pe-*` values; `src/ui/styles.ts` is the source of truth.
+- Motion uses fixed curves with a small overshoot, not interruptible springs.
 
 ## Future features (not defects)
 
-Selection add/subtract; image and selection scaling; palette lock and recent colours; dither and outline tools; frame tags and sprite-sheet JSON; sprite-sheet import and tiled preview; touch paths for grid and rulers; undo/redo rows that name the action; the document title in the browser tab; an explanation of pixel-perfect; a fingers-navigate-only mode once a pen is seen.
+Selection add/subtract; image and selection scaling; palette lock and recent colours; dither and outline tools; frame tags and sprite-sheet JSON; sprite-sheet import and tiled preview; touch paths for grid and rulers; a fingers-navigate-only mode once a pen is seen; a "welcome back" notice when recovery restores a drawing; a UI-scale option for very large screens.
 
 **Rejected:** Lospec (or any) network palette import. The editor makes no network requests of its own.
+
+## Closed in iteration 6
+
+| Item | How |
+|---|---|
+| Compact options bar showed unlabelled icons | Options open in a popover with a label and one explanation line each. |
+| Embed API could not set mirror, pixel-perfect, fill mode or filled shapes | `setToolOptions()`; `getState()` reports the same keys. |
+| Help was native `title` tooltips | Custom tooltips with name, shortcut and one plain line; no `title` attributes remain on controls. |
+| "Filled" reused the bucket glyph | Its own icon (a solid square). |
+| Colour well swatches overlapped too much | The well was redrawn for the palette bar. |
+| DESIGN.md had drifted | Rewritten from `src/ui/styles.ts`. |
+| Undo and redo rows did not name the action | They do (menu rows and tooltips). |
+| The browser tab did not show the document title | It does, with a dot for unsaved work. |
+| Pixel-perfect had no explanation | "Clean lines", with one line that explains it. |

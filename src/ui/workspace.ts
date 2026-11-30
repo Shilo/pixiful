@@ -1339,6 +1339,8 @@ export class Workspace {
         });
         e.layerList.append(li);
       });
+      // The rows (and their thumbnail canvases) are new: every one needs painting, not only edited layers.
+      this.staleLayerThumbs.all = true;
       this.queueThumbs();
     }
     // Opacity of the active layer: mounted once, updated in place so a

@@ -91,9 +91,11 @@ test.describe("screens", () => {
     await page.mouse.move(box.x + box.width / 2 + 30, box.y + box.height / 2 - 40);
     await page.waitForTimeout(250); // let thumbnails and the stepped popover hinge settle
     await page.screenshot({ path: `${OUT}/02-artwork.png` });
+    // Duplicate the frame twice (a new frame is blank), then add a layer: the sprite stays in view.
+    await page.keyboard.press("Shift+Alt+n");
+    await page.keyboard.press("Shift+Alt+n");
     await page.keyboard.press("Shift+n");
-    await page.keyboard.press("Alt+n");
-    await page.keyboard.press("Alt+n");
+    await ed.getByRole("button", { name: /^Image/ }).click();
     await page.keyboard.press("m");
     await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.2);
     await page.mouse.down();

@@ -173,7 +173,10 @@ export const STYLES = /* css */ `
   .anchor-grid button { width: 44px !important; height: 44px !important; }
   dialog .presets button, dialog .seg button { height: 44px !important; min-width: 44px !important; }
 }
-@media (prefers-reduced-motion: reduce) { :host { --pe-dur: 0ms; } }
+@media (prefers-reduced-motion: reduce) {
+  :host { --pe-dur: 0ms; }
+  .tip, .stage[data-art-room="low"] .start-hint { animation-duration: 1ms !important; }
+}
 /* Reduced transparency / increased contrast: fully opaque, stronger edges */
 @media (prefers-reduced-transparency: reduce) { :host { --pe-surface: var(--pe-surface-solid); --pe-blur: none; } }
 @media (prefers-contrast: more) {
@@ -213,7 +216,7 @@ button.labelled { font-weight: 600; padding: 0 12px 0 10px; }
 button.primary { background: var(--pe-accent-fill); color: var(--pe-on-accent); font-weight: 600; padding: 0 14px; border-radius: 999px; }
 button.labelled.primary { padding: 0 14px 0 12px; }
 /* Export fills in once there is something to export. */
-.export-btn { transition: background-color 320ms var(--pe-ease), color 320ms var(--pe-ease); }
+@media (prefers-reduced-motion: no-preference) { .export-btn { transition: background-color 320ms var(--pe-ease), color 320ms var(--pe-ease); } }
 button.primary:hover:not(:disabled) { background: var(--pe-accent-fill-hover); }
 button.secondary { background: var(--pe-fill); font-weight: 600; padding: 0 14px; border-radius: 999px; }
 button.danger { color: var(--pe-danger); }
