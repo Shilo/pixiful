@@ -1,14 +1,14 @@
 # Test results
 
-Latest full run: 2026-11-30, after merging iteration 6 into `main` and the follow-up fixes (onion skin off by default, palette policy, settle order, collapsed dock) (which also carries host-controller review rounds 1 and 2 and the hidden source maps; see [host-controller.md](../architecture/host-controller.md)). Iteration 6 records: ([decisions](../iterations/iteration-6/decisions.md), [engineering](../iterations/iteration-6/engineering.md), [review](../iterations/iteration-6/review.md)). Environment: Windows 11, Node 25, and Playwright with Chromium, Firefox and WebKit. One command ran everything in the table: `npm run test:all` (with `PE_TEST_PORT_BASE=4417`, so the run could not meet another checkout's test server).
+Latest full run: 2026-11-30, on `fix/pixeldoll-dogfood-00200d2` after the PixelDoll dogfood fixes (bounded transforms, short-host layout, one Undo rule, host Save control). Earlier records: (which also carries host-controller review rounds 1 and 2 and the hidden source maps; see [host-controller.md](../architecture/host-controller.md)). Iteration 6 records: ([decisions](../iterations/iteration-6/decisions.md), [engineering](../iterations/iteration-6/engineering.md), [review](../iterations/iteration-6/review.md)). Environment: Windows 11, Node 25, and Playwright with Chromium, Firefox and WebKit. One command ran everything in the table: `npm run test:all` (with `PE_TEST_PORT_BASE=4417`, so the run could not meet another checkout's test server).
 
 | Layer | Command | Result |
 |---|---|---|
 | Typecheck (strict) | `npm run typecheck` | clean |
-| Unit (Vitest) | `npm test` | 139 passed (9 files) |
+| Unit (Vitest) | `npm test` | 146 passed (10 files) |
 | Build (library and app) | `npm run build` | ok |
-| Size budget | `npm run size` | Loader 2.91 KiB of 3 KiB. Editor chunk 57.82 KiB of 60 KiB. First interaction 77.69 KiB of 80 KiB (soft targets). GIF encoder not in the initial graph. |
-| End-to-end, 3 engines, including axe | `npm run test:e2e` | 261 passed, 24 skipped |
+| Size budget | `npm run size` | Loader 2.91 KiB of 3 KiB. Editor chunk 59.41 KiB of 60 KiB. First interaction 79.29 KiB of 80 KiB (soft targets). GIF encoder not in the initial graph. |
+| End-to-end, 3 engines, including axe | `npm run test:e2e` | 310 passed, 26 skipped |
 | Device matrix (profiles × base, panels and rotation × 3 engines) | `npm run test:devices` | 261 passed, 36 skipped, **retries: 0** |
 | Clean-install integration | `npm run test:integration` | 21 passed, plus the Node import check of the root and `/core` entries and a check that no packaged file carries a `sourceMappingURL` comment. |
 
@@ -33,6 +33,10 @@ The clean-install run covers these consumers:
 - the host-controller example (bundled TypeScript with `checkJs`);
 - a static page;
 - the same host logic as a no-build page with an import map.
+
+## PixelDoll dogfood fixes
+
+`test/unit/pixeldoll-fixes.test.ts` and `test/e2e/pixeldoll-fixes.spec.ts` (three engines) cover the four regressions from PixelDoll's dogfood of `00200d2`. The compact-embed cases check every visible control as a real click target, the artwork at least 95% clear of controls, and no group outside the editor, at 425 × 142, 273 × 221, 320 × 240, 280 × 280 and 665 × 420, cold and after live resizes.
 
 ## Host controller coverage
 
