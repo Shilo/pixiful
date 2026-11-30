@@ -48,6 +48,10 @@ async function start(): Promise<void> {
     }
     const id = session.id;
     writing = (async () => {
+      // Yield first: a write that ends without awaiting (nothing dirty yet, e.g. right after New) would
+      // otherwise run its finally before this assignment, leave `writing` set to a settled promise and
+      // queue every later write forever, so recovery silently stopped for the rest of the session.
+      await null;
       try {
         if (!el.dirty) return;
         const seq = editSeq;

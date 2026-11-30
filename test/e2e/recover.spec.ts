@@ -58,3 +58,26 @@ test("the previous drawing can be recovered from the Document menu, and swapped 
   await expect.poll(() => pixelAt(page, 10, 10).then((p) => p[3])).toBe(255);
   expect(errors).toEqual([]);
 });
+
+test("recovery keeps working after New: an edit made after the new drawing's first (clean) write is stored", async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(() => (document.querySelector("pixel-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(32, 32));
+  await page.waitForTimeout(600); // the clean write after New runs (nothing dirty yet) and must not block later writes
+  await click(page, 7, 7);
+  const projectHasInk = () => page.evaluate(() => new Promise<boolean>((resolve) => {
+    const req = indexedDB.open("pixel-editor");
+    req.onupgradeneeded = () => req.transaction?.abort();
+    req.onerror = () => resolve(false);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("autosave")) return (db.close(), resolve(false));
+      const get = db.transaction("autosave").objectStore("autosave").get("current");
+      get.onsuccess = () => {
+        resolve(!!get.result && (get.result as { project: string }).project.includes('"cels":[{'));
+        db.close();
+      };
+      get.onerror = () => (db.close(), resolve(false));
+    };
+  }));
+  await expect.poll(projectHasInk, { timeout: 10_000 }).toBe(true);
+});
