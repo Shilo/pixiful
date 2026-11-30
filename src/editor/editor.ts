@@ -107,7 +107,8 @@ export class Editor {
   floating: Floating | null = null;
   /** Pixel under the pointer, or null when outside the canvas. */
   hover: { x: number; y: number } | null = null;
-  onionSkin = false;
+  /** On by default: it only draws once there are two frames, so a new frame keeps the last one in view. */
+  onionSkin = true;
   /** Drawing in progress (UI recedes). */
   stroking = false;
 
@@ -761,6 +762,8 @@ export class Editor {
   private pick(x: number, y: number, secondary: boolean): void {
     if (x < 0 || y < 0 || x >= this.doc.width || y >= this.doc.height) return;
     const c = this.doc.compositePixel(this.activeFrameId, x, y);
+    // An empty pixel is not a colour: picking it would turn the pencil into an invisible eraser.
+    if (c >>> 24 === 0) return;
     if ((secondary ? this.secondary : this.primary) === c) return;
     if (secondary) this.setSecondary(c);
     else this.setPrimary(c);

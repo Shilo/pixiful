@@ -142,6 +142,14 @@ async function start(): Promise<void> {
     editSeq = 0;
     schedule();
   });
+  // The browser tab names the drawing (and marks unsaved work), like a document window.
+  const syncTabTitle = () => {
+    const title = el.info?.title ?? "Untitled";
+    document.title = `${el.dirty ? "• " : ""}${title} · Pixel Editor`;
+  };
+  for (const type of ["documentchange", "dirtychange"]) el.addEventListener(type, () => setTimeout(syncTabTitle));
+  el.addEventListener("pe-title", syncTabTitle);
+  syncTabTitle();
   document.body.classList.add("ready");
   el.focus();
   window.addEventListener("beforeunload", (e) => {

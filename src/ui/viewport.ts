@@ -116,7 +116,14 @@ export class Viewport {
   /** True while a pen's eraser end (or eraser button) drives a temporary Eraser. */
   private penEraser = false;
   private panning: { x: number; y: number; px: number; py: number } | null = null;
-  private pinch: { dist: number; zoom: number; cx: number; cy: number } | null = null;
+  private pinch: { dist: number; zoom: number; cx: number; cy: number; sx: number; sy: number; active: boolean } | null = null;
+  /**
+   * A touch gesture with two or more fingers that has not moved yet: when every
+   * finger lifts quickly it was a tap (two fingers undo, three redo).
+   */
+  private multiTap: { fingers: number; start: number; moved: boolean } | null = null;
+  /** Called for a quick tap with two or three fingers (touch only). */
+  onMultiTap: ((fingers: number) => void) | null = null;
   private drawingPointer: number | null = null;
   /** Pointer type of the stroke in progress (a pen owns the canvas until it lifts). */
   private drawingType = "";
@@ -577,7 +584,9 @@ export class Viewport {
     const z = this.zoom;
     const dw = doc.width * z;
     const dh = doc.height * z;
+    // One computed-style read per frame; every token below comes from it.
     const css = getComputedStyle(this.stage);
+    this.css = css;
     const bed = css.backgroundColor || "#555";
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
@@ -596,15 +605,15 @@ export class Viewport {
     if (x1 > x0 && y1 > y0) {
       // Soft artboard shadow, like a sheet resting on the matte.
       ctx.save();
-      ctx.shadowColor = cssVar(this.stage, "--pe-artboard-shadow-color", "rgba(0,0,0,0.38)");
+      ctx.shadowColor = this.token("--pe-artboard-shadow-color", "rgba(0,0,0,0.38)");
       ctx.shadowBlur = 36 * this.dpr;
       ctx.shadowOffsetY = 10 * this.dpr;
-      ctx.fillStyle = cssVar(this.stage, "--pe-check-a", "#ccc");
+      ctx.fillStyle = this.token("--pe-check-a", "#ccc");
       ctx.fillRect(this.panX, this.panY, dw, dh);
       ctx.restore();
-      ctx.fillStyle = cssVar(this.stage, "--pe-check-a", "#ccc");
+      ctx.fillStyle = this.token("--pe-check-a", "#ccc");
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-      ctx.fillStyle = cssVar(this.stage, "--pe-check-b", "#aaa");
+      ctx.fillStyle = this.token("--pe-check-b", "#aaa");
       const startCx = Math.floor((x0 - this.panX) / cell);
       const startCy = Math.floor((y0 - this.panY) / cell);
       for (let cy = startCy; this.panY + cy * cell < y1; cy++) {
@@ -616,14 +625,16 @@ export class Viewport {
           ctx.fillRect(rx, ry, Math.min(px + cell, x1) - rx, Math.min(py + cell, y1) - ry);
         }
       }
-      ctx.drawImage(this.compCanvas, this.panX, this.panY, dw, dh);
+      // Onion skin sits under the current frame: neighbours show through empty pixels
+      // only, so the frame being drawn always keeps its true colours.
       const onion = this.onion();
       if (onion) ctx.drawImage(onion, this.panX, this.panY, dw, dh);
+      ctx.drawImage(this.compCanvas, this.panX, this.panY, dw, dh);
     }
 
     // Pixel grid once pixels are big enough to read individually.
     if (gridOn) {
-      ctx.fillStyle = cssVar(this.stage, "--pe-grid", "rgba(0, 0, 0, 0.18)");
+      ctx.fillStyle = this.token("--pe-grid", "rgba(0, 0, 0, 0.18)");
       const gx0 = Math.max(0, Math.floor(-this.panX / z));
       const gx1 = Math.min(doc.width, Math.ceil((W - this.panX) / z));
       const gy0 = Math.max(0, Math.floor(-this.panY / z));
@@ -632,7 +643,6 @@ export class Viewport {
       for (let y = gy0 + 1; y < gy1; y++) ctx.fillRect(Math.max(x0, 0), this.panY + y * z, x1 - x0, 1);
     }
 
-    this.drawCornerMarks(dw, dh);
     this.canvas.dataset.view = `${this.panX},${this.panY},${this.zoom},${this.dpr},${W},${H}`;
     // The first-run caption sits under the artboard when there is room for it.
     const artX = `${Math.round((this.panX + dw / 2) / this.dpr)}px`;
@@ -696,7 +706,7 @@ export class Viewport {
     if (!["pencil", "eraser", "fill", "shape"].includes(this.editor.tool)) return;
     const ctx = this.ctx;
     ctx.save();
-    ctx.strokeStyle = cssVar(this.stage, "--pe-accent", "#0a84ff");
+    ctx.strokeStyle = this.token("--pe-accent", "#0a84ff");
     ctx.lineWidth = Math.max(1, Math.round(this.dpr));
     ctx.setLineDash([6 * this.dpr, 4 * this.dpr]);
     ctx.beginPath();
@@ -712,24 +722,6 @@ export class Viewport {
     }
     ctx.stroke();
     ctx.restore();
-  }
-
-  /** Quiet crop-style marks just outside the artboard corners. */
-  private drawCornerMarks(dw: number, dh: number): void {
-    const ctx = this.ctx;
-    const d = this.dpr;
-    const gap = Math.round(6 * d);
-    const len = Math.round(12 * d);
-    const t = Math.max(1, Math.round(d));
-    ctx.fillStyle = cssVar(this.stage, "--pe-mark", "rgba(255,255,255,0.35)");
-    const x0 = this.panX - gap - t;
-    const y0 = this.panY - gap - t;
-    const x1 = this.panX + dw + gap;
-    const y1 = this.panY + dh + gap;
-    for (const [x, y, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]] as const) {
-      ctx.fillRect(sx > 0 ? x : x - len + t, y, len, t);
-      ctx.fillRect(x, sy > 0 ? y : y - len + t, t, len);
-    }
   }
 
   private drawSelection(): void {
@@ -813,12 +805,12 @@ export class Viewport {
     const RX = this.insetX; // side strip width (device px)
     const W = this.canvas.width;
     const H = this.canvas.height;
-    const shell = cssVar(this.stage, "--pe-surface-solid", "#26262a");
-    const shell2 = cssVar(this.stage, "--pe-fill-2", "rgba(118,118,128,0.16)");
-    const rule = cssVar(this.stage, "--pe-separator", "rgba(255,255,255,0.1)");
-    const ink = cssVar(this.stage, "--pe-label-3", "#999");
-    const current = cssVar(this.stage, "--pe-accent-fill", "#0062cc");
-    const currentInk = cssVar(this.stage, "--pe-on-accent", "#fff");
+    const shell = this.token("--pe-surface-solid", "#26262a");
+    const shell2 = this.token("--pe-fill-2", "rgba(118,118,128,0.16)");
+    const rule = this.token("--pe-separator", "rgba(255,255,255,0.1)");
+    const ink = this.token("--pe-label-3", "#999");
+    const current = this.token("--pe-accent-fill", "#0062cc");
+    const currentInk = this.token("--pe-on-accent", "#fff");
     const hair = Math.max(1, Math.round(dpr));
     ctx.fillStyle = shell;
     ctx.fillRect(0, 0, W, RY);
@@ -832,7 +824,7 @@ export class Viewport {
     while (step * z < 40 * dpr) step *= 2;
     const cells = z >= 6 * dpr; // one cell per pixel once a cell is countable
     const fontPx = Math.round(10 * dpr);
-    ctx.font = `600 ${fontPx}px ${getComputedStyle(this.stage).fontFamily}`;
+    ctx.font = `600 ${fontPx}px ${(this.css ?? getComputedStyle(this.stage)).fontFamily}`;
     ctx.textBaseline = "middle";
 
     const hover = this.editor.hover;
@@ -962,6 +954,7 @@ export class Viewport {
         if (this.drawingType === "touch") this.drawingPointer = null;
         this.pointers.clear();
         this.pinch = null;
+        this.multiTap = null;
         this.pendingTap = null;
       }
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
@@ -978,15 +971,15 @@ export class Viewport {
         const a = touches[0]!;
         const b = touches[1]!;
         const r = c.getBoundingClientRect();
-        this.pinch = {
-          dist: Math.hypot(a.x - b.x, a.y - b.y),
-          zoom: this.zoom,
-          cx: ((a.x + b.x) / 2 - r.left) * this.dpr,
-          cy: ((a.y + b.y) / 2 - r.top) * this.dpr,
-        };
+        const cx = ((a.x + b.x) / 2 - r.left) * this.dpr;
+        const cy = ((a.y + b.y) / 2 - r.top) * this.dpr;
+        this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: this.zoom, cx, cy, sx: cx, sy: cy, active: false };
+        this.multiTap = { fingers: 2, start: e.timeStamp, moved: false };
         return;
       }
       if (this.pointers.size > 1) {
+        // A third finger joins a two-finger tap (three fingers redo).
+        if (e.pointerType === "touch" && this.multiTap && touches.length === this.pointers.size) this.multiTap.fingers = Math.max(this.multiTap.fingers, touches.length);
         // Never start a stroke or pan while more than one pointer is down; a second pointer ends a host gesture.
         this.cancelHostGesture("second-pointer");
         return;
@@ -1048,6 +1041,16 @@ export class Viewport {
         const r = c.getBoundingClientRect();
         const cx = ((a.x + b.x) / 2 - r.left) * this.dpr;
         const cy = ((a.y + b.y) / 2 - r.top) * this.dpr;
+        if (!this.pinch.active) {
+          // Resting fingers wobble: the view moves only once the gesture clearly has (so a tap stays a tap).
+          const slop = 8 * this.dpr;
+          const spread = Math.abs(Math.hypot(a.x - b.x, a.y - b.y) - this.pinch.dist) * this.dpr;
+          if (Math.hypot(cx - this.pinch.sx, cy - this.pinch.sy) < slop && spread < slop) return;
+          this.pinch.active = true;
+          if (this.multiTap) this.multiTap.moved = true;
+          this.pinch.cx = cx;
+          this.pinch.cy = cy;
+        }
         this.panBy(cx - this.pinch.cx, cy - this.pinch.cy);
         this.pinch.cx = cx;
         this.pinch.cy = cy;
@@ -1111,6 +1114,11 @@ export class Viewport {
         }
       }
       if (this.pointers.size < 2) this.pinch = null;
+      const tapGesture = this.multiTap;
+      if (tapGesture && this.pointers.size === 0) {
+        this.multiTap = null;
+        if (!cancel && !tapGesture.moved && e.timeStamp - tapGesture.start < 400) this.onMultiTap?.(tapGesture.fingers);
+      } else if (tapGesture && cancel) this.multiTap = null;
       if (this.panning && this.pointers.size === 0) {
         this.panning = null;
         delete this.stage.dataset.cursor;
@@ -1170,6 +1178,13 @@ export class Viewport {
 
   private pinchAccum = 0;
 
+  /** Computed style of the stage for the frame being drawn. */
+  private css: CSSStyleDeclaration | null = null;
+
+  private token(name: string, fallback: string): string {
+    return (this.css ?? getComputedStyle(this.stage)).getPropertyValue(name).trim() || fallback;
+  }
+
   destroy(): void {
     this.cancelHostGesture("teardown");
     this.interaction = null;
@@ -1190,6 +1205,3 @@ function nearestLevel(z: number): number {
   return best;
 }
 
-function cssVar(el: HTMLElement, name: string, fallback: string): string {
-  return getComputedStyle(el).getPropertyValue(name).trim() || fallback;
-}
