@@ -170,7 +170,8 @@ test.describe("4. host Save control and file actions", () => {
 });
 
 test.describe("2. compact embeds: fit and hit targets", () => {
-  test("full chrome with Save, Close and two frames keeps the artwork visible and every control reachable, cold and on resize", async ({ page }) => {
+  /** A PixelDoll-like host: full chrome, host Save, Close, two frames, in a sized box. */
+  async function openCompact(page: Page, docW = 32, docH = 32, frames = 2) {
     const { readFileSync } = await import("node:fs");
     const { join, resolve } = await import("node:path");
     const repo = resolve(import.meta.dirname, "../..");
@@ -182,44 +183,160 @@ test.describe("2. compact embeds: fit and hit targets", () => {
 <style>body{margin:0} #box{width:425px;height:142px}</style><div id=box></div>
 <script type=module>
 import { createPixelEditor } from "./lib/index.js";
-const el = await createPixelEditor(document.querySelector("#box"), { width: 32, height: 32, saveLabel: "Save", onSave: () => {}, onClose: () => {} });
+const W = ${docW}, H = ${docH};
+const el = await createPixelEditor(document.querySelector("#box"), { width: W, height: H, saveLabel: "Save", onSave: () => {}, onClose: () => {} });
 const c = await el.getController();
-const px = new Uint8ClampedArray(32 * 32 * 4); for (let i = 0; i < 32 * 32; i++) px.set([200, 80, 40, 255], i * 4);
-c.load({ width: 32, height: 32, layers: [{ key: "a" }], frames: [{ key: "1" }, { key: "2" }], cels: [{ layer: "a", frame: "1", width: 32, height: 32, data: px }], policy: { preset: "fixed-structure" } });
+const px = new Uint8ClampedArray(W * H * 4); for (let i = 0; i < W * H; i++) px.set([200, 80, 40, 255], i * 4);
+c.load({ width: W, height: H, layers: [{ key: "a" }], frames: Array.from({ length: ${frames} }, (_, i) => ({ key: String(i) })), cels: [{ layer: "a", frame: "0", width: W, height: H, data: px }], policy: { preset: "fixed-structure" } });
 c.setSaveControl({ visible: true, label: "Save" });
 window.ready = true;
 </script>` }));
     await page.goto("compact/index.html");
     await page.waitForFunction(() => (window as unknown as { ready: boolean }).ready);
-    const check = async (w: number, hgt: number, label: string) => {
-      await page.evaluate(([bw, bh]) => ((document.querySelector("#box") as HTMLElement).style.cssText = `width:${bw}px;height:${bh}px`), [w, hgt] as const);
-      await page.waitForTimeout(400);
-      const r = await page.evaluate(() => {
-        const el = document.querySelector("pixel-editor")!;
-        const root = el.shadowRoot!;
-        const host = el.getBoundingClientRect();
-        const at = (b: DOMRect) => root.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) as HTMLElement | null;
-        const canvas = root.querySelector(".stage canvas") as HTMLCanvasElement;
-        const [panX, panY, zoom, dpr] = canvas.dataset.view!.split(",").map(Number) as number[];
-        const cr = canvas.getBoundingClientRect();
-        const ax = cr.left + (panX! + 16 * zoom!) / dpr!;
-        const ay = cr.top + (panY! + 16 * zoom!) / dpr!;
-        const art = root.elementFromPoint(ax, ay) as HTMLElement | null;
-        const save = root.querySelector(".save-btn") as HTMLElement;
-        const close = root.querySelector('[aria-label="Close editor"]') as HTMLElement;
-        return {
-          artOnCanvas: art === canvas && ax >= host.left && ax <= host.right && ay >= host.top && ay <= host.bottom,
-          save: at(save.getBoundingClientRect()) === save,
-          close: !!close && at(close.getBoundingClientRect())?.closest('[aria-label="Close editor"]') === close,
-        };
+  }
+
+  /**
+   * At the box size: the artwork is fully on the canvas and clear of controls (sampled on a grid),
+   * every visible control's centre hit-tests as itself, and no visible group leaves the editor.
+   */
+  async function check(page: Page, w: number, hgt: number, label: string) {
+    await page.evaluate(([bw, bh]) => ((document.querySelector("#box") as HTMLElement).style.cssText = `width:${bw}px;height:${bh}px`), [w, hgt] as const);
+    await page.waitForTimeout(450);
+    const r = await page.evaluate(() => {
+      const el = document.querySelector("pixel-editor")!;
+      const root = el.shadowRoot!;
+      const host = el.getBoundingClientRect();
+      const canvas = root.querySelector(".stage canvas") as HTMLCanvasElement;
+      const [panX, panY, zoom, dpr, , , ] = canvas.dataset.view!.split(",").map(Number) as number[];
+      const cr = canvas.getBoundingClientRect();
+      const doc = (canvas.getAttribute("aria-label") ?? "").match(/(\d+) by (\d+)/)!;
+      const dw = Number(doc[1]) * zoom! / dpr!;
+      const dh = Number(doc[2]) * zoom! / dpr!;
+      const x0 = cr.left + panX! / dpr!;
+      const y0 = cr.top + panY! / dpr!;
+      let total = 0;
+      let clear = 0;
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+        const x = x0 + ((i + 0.5) / 8) * dw;
+        const y = y0 + ((j + 0.5) / 8) * dh;
+        total++;
+        if (x >= host.left && x <= host.right && y >= host.top && y <= host.bottom && root.elementFromPoint(x, y) === canvas) clear++;
+      }
+      const buttons = [...root.querySelectorAll<HTMLElement>(".app > .float button")].filter((b) => {
+        const s = getComputedStyle(b);
+        const rect = b.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && s.visibility !== "hidden" && !b.closest("[hidden]") && !b.closest(".frame-list") && !b.closest(".quick");
       });
-      expect(r, label).toEqual({ artOnCanvas: true, save: true, close: true });
-    };
-    await check(425, 142, "cold 425×142 (844×390 landscape panel)");
-    await check(665, 420, "grow to 665×420");
-    await check(273, 221, "shrink to 273×221 (320×568 portrait panel)");
-    await check(665, 420, "grow again");
-    await check(425, 142, "shrink to 425×142");
-    await check(320, 240, "320×240");
+      const blocked = buttons.filter((b) => {
+        const rect = b.getBoundingClientRect();
+        const hit = root.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        return !(hit === b || b.contains(hit));
+      }).map((b) => b.getAttribute("aria-label") ?? b.textContent);
+      const outside = [...root.querySelectorAll<HTMLElement>(".app > .float")].filter((g) => !g.hidden && getComputedStyle(g).display !== "none" && g.offsetWidth).filter((g) => {
+        const b = g.getBoundingClientRect();
+        return b.top < host.top - 1 || b.left < host.left - 1 || b.bottom > host.bottom + 1 || b.right > host.right + 1;
+      }).map((g) => g.className);
+      const names = buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent ?? "");
+      return { artClear: clear / total, blocked, outside, names };
+    });
+    expect(r.artClear, `${label}: artwork clear of controls`).toBeGreaterThanOrEqual(0.95);
+    expect(r.blocked, `${label}: controls covered`).toEqual([]);
+    expect(r.outside, `${label}: groups outside the editor`).toEqual([]);
+    for (const name of ["Save", "Close editor"]) expect(r.names, `${label}: ${name} reachable`).toContain(name);
+    return r.names;
+  }
+
+  test("cold opens and live resizes in both directions keep the artwork clear and every control reachable", async ({ page }) => {
+    await openCompact(page);
+    await check(page, 425, 142, "cold 425×142 (the 844×390 landscape panel)");
+    await check(page, 665, 420, "grow to 665×420");
+    await check(page, 273, 221, "shrink to 273×221 (the 320×568 portrait panel)");
+    await check(page, 665, 420, "grow again");
+    await check(page, 425, 142, "shrink to 425×142");
+    await check(page, 320, 240, "320×240");
+  });
+
+  test("pressing Animate on a host too short for the timeline never brings back the overlap, and says why", async ({ page }) => {
+    await openCompact(page);
+    await check(page, 425, 142, "before Animate");
+    const ed = page.locator("pixel-editor");
+    for (const _ of [0, 1]) {
+      await ed.getByRole("button", { name: "Animate" }).click();
+      await check(page, 425, 142, "after Animate");
+    }
+    await expect(ed.locator(".notice")).toContainText("No room for the timeline");
+    await check(page, 665, 420, "grown: the timeline returns");
+    await expect(ed.locator(".timeline")).toBeVisible();
+  });
+
+  test("tool options stay reachable on very short compact hosts", async ({ page }) => {
+    await openCompact(page);
+    for (const [w, hgt] of [[425, 142], [425, 200]] as const) {
+      const names = await check(page, w, hgt, `${w}×${hgt}`);
+      expect(names, `${w}×${hgt}: Tool options`).toContain("Tool options");
+    }
+  });
+
+  test("a wide document is fitted beside the dock, not under it (128×32 at 273×142)", async ({ page }) => {
+    await openCompact(page, 128, 32);
+    await check(page, 273, 142, "128×32 at 273×142");
+  });
+
+  test("a 280×280 embed with two frames keeps its timeline", async ({ page }) => {
+    await openCompact(page);
+    await check(page, 280, 280, "280×280");
+    await expect(page.locator("pixel-editor").locator(".timeline")).toBeVisible();
+  });
+});
+
+test.describe("review of 9da84d8", () => {
+  test("Save is refused (not silently put back) while an overhanging block floats", async ({ page }) => {
+    await openApp(page);
+    await loadBounded(page, `window.__saves = 0; c.subscribe((e) => { if (e.type === "save-requested") window.__saves++; }); c.setTool("move"); c.setSaveControl({ visible: true });`);
+    await page.locator("pixel-editor").getByRole("button", { name: /Rotate/ }).first().click();
+    await page.locator("pixel-editor .stage canvas").focus();
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect(page.locator("pixel-editor .notice")).toContainText("Place the selection inside the piece");
+    expect(await page.evaluate(() => (window as unknown as { __saves: number }).__saves)).toBe(0);
+    // The block is still floating: Escape puts it back, then Save is sent.
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __saves: number }).__saves)).toBe(1);
+    expect(await opaque(page)).toBe(4);
+  });
+
+  test("Redo waits while a block floats", async ({ page }) => {
+    await openApp(page);
+    await loadBounded(page, `c.execute({ type: "draft", label: "Right wrist", set: { wrist: { x: 2 } } }); c.undo(); c.setTool("move");`);
+    await page.locator("pixel-editor").getByRole("button", { name: /Rotate/ }).first().click(); // overhangs: floating
+    await page.locator("pixel-editor .stage canvas").focus();
+    await page.keyboard.press("ControlOrMeta+Shift+z"); // redo: ignored while floating
+    expect(await ctl(page, `return c.getDraft("wrist");`)).toEqual({ x: 1 });
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(live(page)).toHaveText(/Selection put back/);
+    expect(await opaque(page)).toBe(4);
+  });
+
+  test("Undo of a floating paste says 'Paste cancelled'", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "a synthetic Ctrl+V only fires a paste event in Chromium");
+    await openApp(page);
+    await loadBounded(page, `c.setTool("move");`);
+    await page.locator("pixel-editor .stage canvas").focus();
+    await page.keyboard.press("ControlOrMeta+c");
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect.poll(() => ctl(page, "return c.getState().dirty;")).toBe(true);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(live(page)).toHaveText(/Paste cancelled/);
+  });
+
+  test("a successful acknowledgeSaved ends 'Saving…' even if the host forgets setSaveState", async ({ page }) => {
+    await openApp(page);
+    await loadBounded(page, `c.setSaveControl({ visible: true }); c.execute({ type: "draft", label: "x", set: { a: 1 } });`);
+    await ctl(page, `window.__snap = c.capture(); c.setSaveState({ status: "saving" }); return null;`);
+    await expect(page.locator("pixel-editor .save-btn")).toBeDisabled();
+    await ctl(page, `c.acknowledgeSaved(window.__snap.token); return null;`);
+    await expect(page.locator("pixel-editor .save-btn")).toBeEnabled();
+    await ctl(page, `c.setSaveState({ status: "saving" }); c.load({ width: 4, height: 4, layers: [{ key: "a" }], frames: [{ key: "1" }] }); return null;`);
+    await expect(page.locator("pixel-editor .save-btn")).toBeEnabled(); // a new session starts idle
   });
 });

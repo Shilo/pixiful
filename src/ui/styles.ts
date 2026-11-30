@@ -659,6 +659,12 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .app.sheet-covers .bar.ctx, .app.sheet-covers .palette { display: none !important; }
 /* Tight compact hosts: the dock shows the current tool (pressing it opens all tools) and shares its row with the colours. */
 .app.tools-collapsed .rail > button[data-tool]:not([data-current]), .app.tools-collapsed .rail .rule { display: none; }
+/* A host too short for the timeline: it steps back until the host grows (measured; see layoutChrome). */
+.app.tl-off .timeline { display: none; }
+/* Very short compact hosts: the current tool, the colour well and Options stay at the bottom left; the artwork takes the room beside them. */
+.app.short .quick { display: none; }
+.app.short .palette { right: auto; }
+.app.short .bar.ctx { display: none !important; }
 .app.tools-collapsed .rail { left: var(--pe-edge-l) !important; right: auto !important; margin: 0 !important; transform: none !important; flex-wrap: nowrap !important; width: auto !important; }
 .tools-pop { display: grid; grid-template-columns: repeat(4, var(--pe-tool)); gap: 4px; padding: 6px; }
 .tools-pop button { width: var(--pe-tool); height: var(--pe-tool); border-radius: 50%; }

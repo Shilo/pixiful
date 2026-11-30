@@ -27,7 +27,7 @@ export interface ControllerHost {
   togglePlay(): void;
   stopPlay(): void;
   readonly isPlaying: boolean;
-  setHostSaveControl(control: { visible: boolean; label: string | null }): void;
+  setHostSaveControl(control: { visible: boolean; label: string | null } | null): void;
   setHostSaveState(status: "idle" | "saving" | "saved" | "error", message?: string): void;
   historyOptions(): { maxBytes: number };
   announce(text: string): void;
@@ -145,6 +145,7 @@ export class HostController implements HostEditorController {
   dispose(): void {
     if (this.disposed) return;
     this.cancelGesture("teardown");
+    this.host.setHostSaveState("idle");
     this.interaction = null;
     for (const d of [...this.overlayDisposers]) d();
     this.overlayDisposers.clear();
@@ -293,6 +294,7 @@ export class HostController implements HostEditorController {
     this.cancelGesture("document");
     this.host.stopPlay();
     this.host.adoptDocument(doc, typeof input.title === "string" ? input.title : "Untitled");
+    this.host.setHostSaveState("idle"); // a pending save of the previous session never disables this one
     if (input.target) {
       ed.setActiveLayer(layerId.get(input.target.layer)!);
       ed.setActiveFrame(frameId.get(input.target.frame)!);
@@ -625,6 +627,8 @@ export class HostController implements HostEditorController {
     ss.acked = order;
     // An unreachable revision (trimmed away, or replaced by a branch) leaves the document dirty.
     doc.history.markSaved(info.revision);
+    // A successful acknowledgement ends a pending "saving" state (a host need not also call setSaveState).
+    this.host.setHostSaveState("idle");
     this.emit({ type: "saved", token, dirty: ed.dirty });
     return Object.freeze({ status: "saved" as const, dirty: ed.dirty });
   }
@@ -665,9 +669,10 @@ export class HostController implements HostEditorController {
     this.host.stopPlay();
   }
 
-  setSaveControl(control: { visible?: boolean; label?: string }): void {
+  setSaveControl(control: { visible?: boolean; label?: string } | null): void {
     this.live();
-    if (!control || typeof control !== "object") throw new TypeError("setSaveControl() takes { visible, label }.");
+    if (control === null) return this.host.setHostSaveControl(null); // back to the `onSave` default
+    if (typeof control !== "object") throw new TypeError("setSaveControl() takes { visible, label } or null.");
     if (control.visible !== undefined && typeof control.visible !== "boolean") throw new TypeError("visible must be true or false.");
     if (control.label !== undefined && (typeof control.label !== "string" || !control.label.trim() || control.label.length > 40)) {
       throw new TypeError("label must be 1 to 40 characters.");

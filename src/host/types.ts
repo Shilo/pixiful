@@ -396,10 +396,13 @@ export interface HostEditorController {
    * Shows the editor's own Save button (visible defaults to true) with an optional label. In a host
    * session it sends `save-requested`, exactly like Ctrl/⌘+S and the Document menu's Save row.
    */
-  setSaveControl(control: { visible?: boolean; label?: string }): void;
+  setSaveControl(control: { visible?: boolean; label?: string } | null): void;
   /**
    * Reflects the host's save in the editor: "saving" disables Save (and further requests) and shows
    * "Saving…"; "saved" and "error" show a notice (the message, or a default) and enable Save for retry.
+   * A successful `acknowledgeSaved()`, a `load()` and disposal also return the state to "idle", so a
+   * forgotten "saving" can never disable Save for the next session. Pass null to `setSaveControl` to
+   * return to the `onSave` default.
    */
   setSaveState(state: { status: "idle" | "saving" | "saved" | "error"; message?: string }): void;
 

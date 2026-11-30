@@ -383,20 +383,17 @@ export class Viewport {
   fit(ignoreBottom = false): void {
     const { width, height } = this.editor.doc;
     let a = this.area(ignoreBottom);
+    // The chrome left no usable room (a host far below the practical minimum): fit over the bottom
+    // controls instead. A fit always sets zoom and pan; it never keeps a view from another size.
+    const least = 24 * this.dpr;
+    if (!ignoreBottom && (a.w < least || a.h < least)) {
+      ignoreBottom = true;
+      a = this.area(true);
+    }
     // 16 px breathing room, shrinking to 4 px when the space is tight.
-    let margin = Math.min(32, Math.max(8, Math.min(a.w, a.h) * 0.06)) * this.dpr;
-    // A tiny host whose chrome leaves no room: fit over the bottom controls, then over the whole
-    // canvas, rather than keeping a stale view (which could leave the artwork off-canvas).
-    if (a.w - margin < 8 * this.dpr || a.h - margin < 8 * this.dpr) {
-      if (!ignoreBottom) return this.fit(true);
-      a = { x: 0, y: 0, w: this.canvas.width, h: this.canvas.height };
-      this.lastInsets = { top: 0, right: 0, bottom: 0, left: 0 };
-      this.fitWhole = true;
-      margin = Math.min(8 * this.dpr, Math.min(a.w, a.h) * 0.06);
-    } else this.fitWhole = false;
-    const availW = a.w - margin;
-    const availH = a.h - margin;
-    if (availW <= 0 || availH <= 0) return;
+    const margin = Math.min(32, Math.max(8, Math.min(a.w, a.h) * 0.06)) * this.dpr;
+    const availW = Math.max(this.dpr, a.w - margin);
+    const availH = Math.max(this.dpr, a.h - margin);
     let z = LEVELS[0]!;
     for (const l of LEVELS) if (width * l <= availW && height * l <= availH) z = l;
     // Larger than every crisp level allows: use the exact fractional fit.
@@ -420,12 +417,9 @@ export class Viewport {
   /** Set when the last fit had to overlap the bottom controls (tiny hosts); centring uses the same area. */
   private fitOverBottom = false;
 
-  /** Set when the last fit had to ignore all chrome (the host is smaller than the chrome). */
-  private fitWhole = false;
-
   center(): void {
     const { width, height } = this.editor.doc;
-    const a = this.fitWhole ? { x: 0, y: 0, w: this.canvas.width, h: this.canvas.height } : this.area(this.fitOverBottom);
+    const a = this.area(this.fitOverBottom);
     this.panX = Math.round(a.x + (a.w - width * this.zoom) / 2);
     this.panY = Math.round(a.y + (a.h - height * this.zoom) / 2);
     this.request();
@@ -754,7 +748,7 @@ export class Viewport {
     const ed = this.editor;
     const f = ed.floating;
     if (!f || !ed.floatingOverhangs) return;
-    const b = ed.doc.writeBounds(ed.activeLayerId, ed.activeFrameId);
+    const b = ed.floatingBounds();
     const ctx = this.ctx;
     const z = this.zoom;
     ctx.save();

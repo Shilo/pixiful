@@ -37,8 +37,9 @@ interface Clip {
 }
 
 controller.setClips(clips: readonly Clip[] | null): void;    // null restores whole-document behaviour
-controller.setActiveClip(key: string | null): void;           // null: no clip, e.g. while on Standing
+controller.setActiveClip(key: string | null, occurrence?: number): void; // null: no clip, e.g. on Standing
 controller.getState().activeClip: string | null;
+controller.getState().activeOccurrence: number | null;       // index into the active clip
 event { type: "clip"; key: string | null; occurrence: number | null }
 ```
 
@@ -46,7 +47,9 @@ event { type: "clip"; key: string | null; occurrence: number | null }
 - **Filmstrip:** shows that clip's occurrences in order, with their labels. A repeated source frame shows once per occurrence, marked as the same source. Selecting a tile sets the edit target's frame to that occurrence's `frameId` and keeps the layer.
 - **Stepping** (`,` and `.`) moves between occurrences of the active clip only, and wraps within it.
 - **Playback** plays the clip's occurrences with their durations; the display cursor is the occurrence index. Pause returns to the edit target, as now.
-- **Onion skin neighbours** are the previous and next occurrences in the clip. With no active clip there are none: the onion skin draws nothing.
+- **Onion skin neighbours** are the previous and next occurrences in the clip. If both are the same source frame (A → B → A, at B) it is drawn once. The current occurrence's own source frame is never ghosted. While clips are set and none is active, the onion skin draws nothing. With `setClips(null)`, today's whole-document behaviour applies.
+- **The occurrence is state.** A repeated source frame has several tiles, so `getState().activeOccurrence` and the `clip` event carry the occurrence index. The filmstrip, the playing-frame mark and the thumbnail cache key tiles by occurrence, not by frame id (today they key by frame id).
+- **Leaving the clip.** `setTarget()` to a frame that is not in the active clip sets the active clip to `null` (a `clip` event says so). While no clip is active, `,` and `.` do nothing. Returning is the host's call (`setActiveClip`), for example on the way back from Standing.
 - **Frames outside every clip** (Standing, other facings) are reachable only by `setTarget()` or a host control, never by stepping or playback.
 
 **Edits are unchanged:**
@@ -64,22 +67,23 @@ event { type: "clip"; key: string | null; occurrence: number | null }
 interface HostToolButton {
   /** Accessible name and tooltip title, e.g. "Joints". */
   label: string;
-  /** SVG markup, 24 × 24 viewBox, currentColor; sanitised by the editor (paths only). */
-  icon: string;
+  /** Icon as SVG path data (`d` strings) on a 24 × 24 viewBox, drawn with currentColor. The editor builds the
+   *  elements itself with createElementNS: no host markup ever reaches innerHTML, so nothing needs sanitising. */
+  icon: readonly string[];
   /** Optional single-letter shortcut, e.g. "J"; refused if it clashes with a built-in key. */
   key?: string;
   /** Optional one-line tooltip description. */
   about?: string;
 }
 
-controller.setHostToolButton(button: HostToolButton | null, interaction: ViewportInteraction): void;
+controller.setHostTools(tools: ReadonlyArray<{ button: HostToolButton; interaction: ViewportInteraction }>): void;
 ```
 
 **Behaviour:**
 - **The button joins the rail** after the built-in tools, and joins the compact dock and the tools popover as well. It is pressed while that interaction is active.
 - **Selecting it** is the same as `setInteraction(interaction)`. Selecting a built-in tool deactivates it, as now.
 - **Its shortcut** follows the same canvas-focus rule as the other tool keys.
-- **The rail's collapsed state** (`tools-collapsed`, `data-current`) treats it as the current tool while active.
+- **The rail's collapsed state** (`tools-collapsed`): while a host tool is active, its button carries `data-current`, not the editor's own tool, so the collapsed dock shows the host tool.
 - **Policy:** the host button is never filtered by `tools`, because the host owns it.
 
 **What stays host-owned:** the inspector (named selection, numeric entry and nudges), labels for individual guides, and the overlay. The editor only provides the entry point and its active state.
@@ -97,7 +101,18 @@ These need a decision before implementation; challenge them.
 1. Should a clip-scoped Move range be a first-class option (`clip.moveRange`) rather than going through `moveGroup`? `moveGroup` already works and keeps one mechanism; a range option is clearer for users. Recommendation: keep `moveGroup` until the PixelDoll integration shows it is awkward.
 2. Should occurrence-specific durations be editable from the native timeline? Recommendation: no. In a host session, durations belong to the host's clip definition; `capabilities.timing` stays off.
 3. Mirrored occurrences: should the filmstrip draw a mirrored tile (a flipped display) when the source is shared? Recommendation: a label only, at first. A mirrored display needs the host compositor, through `setDisplay`.
-4. Several host tools: is one host button enough (Joints)? Recommendation: support an array from the start, because the cost is the same.
+4. Several host tools: **decided, an array from the start** (`setHostTools`). The cost is the same, and both sessions agreed.
+
+## 3a. Review record
+
+The iteration 6 session challenged the first draft. Adopted:
+- the occurrence index in state and events, with tiles keyed by occurrence;
+- the behaviour when the target leaves the clip;
+- drawing a repeated neighbour once;
+- keeping `setClips(null)` as the whole-document behaviour;
+- an icon as path data rather than sanitised SVG;
+- several host tools;
+- `data-current` on the active host tool.
 
 ## 4. Size
 

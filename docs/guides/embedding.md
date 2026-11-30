@@ -186,13 +186,18 @@ const ack = ctl.acknowledgeSaved(snap.token);       // "saved" | "superseded" | 
 
 The element is `display: block` and fills its own box; give it (or its container) a height. It adapts its layout to its own size with container queries and measurement: below 1000 px the Layers, Animate and Export labels become icons; at 640 px and below the tools move to a bottom dock with the palette row above it, tool options open from one Options button, and panels become full-width sheets; below 440 px the document title collapses. On short or tiny hosts the dock shows only the current tool and shares one row with the colours. All chrome stays inside the element.
 
-**Short hosts.** The artwork always ends up fitted and on the canvas, including after a live resize in either direction.
-- **Under 300 px tall,** the timeline does not open by itself. It returns when the host grows, unless the user closed it. A timeline the user opens with Animate stays open.
-- **Compact hosts (640 px wide or less) under 220 px tall** put the colour well in the tool dock instead of a colour row.
+**Short hosts.** The layout measures the room left for the artwork rather than using fixed breakpoints. The artwork always keeps at least 48 px of height clear of the chrome, and it is always fitted and on the canvas, including after a live resize in either direction.
+- **The timeline** steps back while there is not enough room for it, whoever opened it. It returns when the host grows. Pressing Animate there shows a notice instead of covering the artwork.
+- **On very short compact hosts** (640 px wide or less), the swatch strip steps back. The current tool, the colour well and Tool options stay at the bottom left, and the artwork sits beside them.
 
-**Recommended minimum for full chrome:** about 320 × 300 with the timeline, or 280 × 240 without. Smaller hosts work, but the artwork is fitted over the remaining chrome. For a panel under about 200 px tall, give the editor more room, or use `chrome="minimal"` or `chrome="none"` with your own controls.
+**Tested minimums for full chrome** (with Save and Close, measured with a mouse pointer; touch sizes are larger):
+- 320 × 300 with the timeline;
+- 280 × 200 without it;
+- wide hosts (over 640 px) need at least 180 px of height, because the tool rail can overflow below that (a known issue).
 
-The e2e suite checks the artwork, Save and Close as real click targets at 425 × 142, 273 × 221, 320 × 240 and 665 × 420, including live resizes.
+Down to 273 × 142 nothing overlaps and the artwork stays visible, but that is not a size for editing. For panels that short, give the editor more room, or use `chrome="minimal"` or `chrome="none"` with your own controls.
+
+The e2e suite checks, in Chromium, Firefox and WebKit, that every visible control is a real click target, that the artwork is clear of controls, and that no group leaves the editor. It covers 425 × 142, 273 × 221, 320 × 240, 280 × 280 and 665 × 420, cold and after live resizes, with Animate pressed on a short host and with a 128 × 32 document.
 
 ## Theming
 

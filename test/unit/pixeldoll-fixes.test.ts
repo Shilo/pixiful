@@ -110,3 +110,18 @@ describe("1. transforms respect the piece's write boundary", () => {
     expect(editor.doc.history.size).toBe(0);
   });
 });
+
+describe("review of 9da84d8: transform edge cases", () => {
+  it("a paste larger than its piece says at once that it can only be cancelled", async () => {
+    const { editor, events, flush } = bounded();
+    const { PixelBuffer } = await import("../../src/core/index.js");
+    const big = new PixelBuffer(6, 6);
+    big.data.fill(0xff0000ff);
+    editor.paste(big, { x: 2, y: 3 });
+    await flush();
+    expect(events.some((e) => e.type === "refused" && /larger than the piece/.test(e.reason.message))).toBe(true);
+    expect(editor.placeFloating()).toBe(false);
+    editor.cancelFloating();
+    expect(editor.doc.history.size).toBe(0);
+  });
+});

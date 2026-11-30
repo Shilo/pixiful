@@ -174,7 +174,7 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 | `readCel(address)` | Detached committed copy of a cel's native rectangle: `{ x, y, width, height, data, status, writable }`. `data` is straight-alpha RGBA, row-major, width × height × 4. `status` is `content`, `transparent` or `unallocated`. Returns `undefined` for unknown addresses. |
 | `execute(command, expected?)` | `translate`, `write`, `draft` or `transaction`. All-or-nothing; returns `{ ok: true, changed, token, sequence }` or `{ ok: false, reason }`. With `expected`, refused as `stale` unless the state still matches that token. |
 | `getDraft(key)` | A host draft record (frozen JSON). |
-| `undo()`, `redo()` | One shared timeline for pixels, structure and drafts. |
+| `undo()`, `redo()` | One shared timeline for pixels, structure and drafts. If something is live (a host gesture, a stroke, a floating block), `undo()` only cancels it and returns `{ ok: true, changed: false }`; the gesture gets `cancel("undo")` once. `redo()` does nothing while anything is live. |
 
 ### Saving
 
@@ -192,8 +192,8 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 | `fit()`, `saveView()`, `restoreView(view)` | Fit, then park and restore target, zoom and pan. |
 | `play()`, `pause()` | Playback moves the display cursor only. Pausing returns to the edit target. |
 | `setOnionSkin(on)` | Shows neighbouring frames faintly under the frame being edited. Off by default; the session keeps the choice across a re-insert. `getState().onionSkin` reports it. |
-| `setSaveControl({ visible?, label? })` | Shows the editor's own Save button (no `onSave` needed). In a host session it sends `save-requested`, like Ctrl/⌘+S and the Document menu's Save row. |
-| `setSaveState({ status, message? })` | `"saving"` disables Save, shows "Saving…" and stops further requests. `"saved"` and `"error"` show a notice (your message or a default) and enable Save for a retry. `"idle"` resets. |
+| `setSaveControl({ visible?, label? } or null)` | Shows the editor's own Save button (no `onSave` needed). In a host session it sends `save-requested`, like Ctrl/⌘+S and the Document menu's Save row. `null` returns to the `onSave` default. Save is refused, with a notice, while a floating block overhangs its piece. |
+| `setSaveState({ status, message? })` | `"saving"` disables Save, shows "Saving…" and stops further requests. `"saved"` and `"error"` show a notice (your message or a default) and enable Save for a retry. `"idle"` resets. A successful `acknowledgeSaved()`, a `load()` and disposal also return it to `"idle"`. |
 | `setDisplay(source or null)`, `invalidateDisplay()` | Show a host picture (`render(frameId)` returning `{ width, height, data }`) instead of the source. It is read-only, and the Eyedropper samples source pixels. |
 | `addOverlay({ render }, { order })`, `invalidateOverlays()` | Passive drawing on the canvas in a saved context, using `documentToCanvas`. Returns a disposer. |
 | `setInteraction(tool or null)` | One active host tool: `{ label, cursor?, begin(sample, ctx), hover?, keydown? }`. `begin` returns a gesture or nothing. A gesture gets `update(samples)` and exactly one `commit` or `cancel(reason)`. |

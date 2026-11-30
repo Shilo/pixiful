@@ -39,10 +39,11 @@ const TOOLS: ToolDef[] = [
   { id: "move", name: "Move", key: "V", icon: "move", about: "Slide your drawing around" },
 ];
 
-/** Hosts shorter than this (CSS px) do not open the timeline by themselves; the artwork keeps the room. */
-const TIMELINE_MIN_HEIGHT = 300;
-/** Compact hosts shorter than this put the colour well in the tool dock instead of a colour row. */
-const COLOURS_MIN_HEIGHT = 220;
+/**
+ * Height (CSS px) the artwork always keeps clear of the chrome. Measured, not a breakpoint: below it
+ * the layout sheds the timeline (class tl-off, until the host grows), then the swatches (class short).
+ */
+const MIN_ART = 48;
 
 const SIZE_PRESETS = [16, 32, 64, 128];
 
@@ -324,16 +325,19 @@ export class Workspace {
     const a = this.app.getBoundingClientRect();
     if (!a.width || !a.height) return ins;
     const compact = a.width <= 640;
+    // Very short compact hosts keep the tool and the colour well at the bottom left: the artwork sits beside them.
+    const beside = this.app.classList.contains("short");
     for (const el of this.app.querySelectorAll<HTMLElement>(compact ? ":scope > .float:not(.panel)" : ":scope > .float")) {
       if (el.hidden || getComputedStyle(el).display === "none") continue;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) continue;
       // Each group reserves an explicit edge (inferring it from position fails on short hosts).
       const edge: "top" | "right" | "bottom" | "left" =
-        el.matches(".rail") ? (compact ? "bottom" : "left")
+        el.matches(".rail") ? (compact && !beside ? "bottom" : "left")
+        : el.matches(".palette") ? (beside ? "left" : "bottom")
         : el.matches(".bar.ctx, .options-more") ? (compact ? "bottom" : "top")
         : el.matches(".zoombar") ? (compact ? "top" : "bottom")
-        : el.matches(".timeline, .palette") ? "bottom"
+        : el.matches(".timeline") ? "bottom"
         : el.matches(".panel") ? "right"
         : "top";
       const extent = edge === "top" ? r.bottom - a.top : edge === "bottom" ? a.bottom - r.top : edge === "left" ? r.right - a.left : a.right - r.left;
@@ -371,30 +375,11 @@ export class Workspace {
     app.classList.toggle("animating", this.framesOpen);
     app.classList.toggle("ctx-live", !!(this.editor.selection || this.editor.floating));
     // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
-    app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "sheet-covers", "tools-collapsed", "pal-off", "tl-compact");
+    app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "sheet-covers", "tools-collapsed", "pal-off", "tl-compact", "tl-off", "short");
     for (const v of ["--pe-pal-x", "--pe-pal-max", "--pe-pal-b", "--pe-pal-l", "--pe-ctx-b", "--pe-tl-b", "--pe-tl-left", "--pe-tl-right", "--pe-rail-top", "--pe-rail-shift"]) app.style.removeProperty(v);
     e.optionsMore.hidden = true;
     if (e.well.parentElement !== e.palette) e.palette.prepend(e.well);
     const ar = app.getBoundingClientRect();
-    // Short hosts (see docs/guides/embedding.md, "Sizing"): a timeline the editor opened by itself
-    // steps back below TIMELINE_MIN_HEIGHT and returns when there is room again; the user's own
-    // choice is kept. Below COLOURS_MIN_HEIGHT the colour row joins the tool dock.
-    if (this.framesOpen && this.framesAuto && ar.height < TIMELINE_MIN_HEIGHT) {
-      this.framesOpen = false;
-      e.frames.hidden = true;
-      app.classList.remove("animating");
-      e.animateBtn.setAttribute("aria-pressed", "false");
-      this.stopPlay();
-    } else if (!this.framesOpen && !this.framesDismissed && ar.height >= TIMELINE_MIN_HEIGHT && this.editor.doc.frames.length > 1) {
-      // Room again (or a cold open on a short host that has since grown): the timeline returns.
-      this.framesOpen = true;
-      this.framesAuto = true;
-      e.frames.hidden = false;
-      app.classList.add("animating");
-      e.animateBtn.setAttribute("aria-pressed", "true");
-      this.lastFramesKey = "";
-      this.renderFrames();
-    }
     const rail = e.rail;
     const pal = e.palette;
     const tl = e.frames;
@@ -429,21 +414,20 @@ export class Workspace {
       // Keep the timeline clear of an open Layers panel.
       if (this.drawerOpen && !e.drawer.hidden) app.style.setProperty("--pe-tl-right", px(ar.right - e.drawer.getBoundingClientRect().left + 12));
     } else {
-      if (ar.height < COLOURS_MIN_HEIGHT) {
-        app.classList.add("pal-off");
-        rail.append(e.well);
-      }
       // Compact stack, bottom to top: dock, palette row, selection actions, timeline.
       const tool = rail.querySelector<HTMLElement>("button[data-tool]")?.offsetHeight || 44;
       let single = rail.offsetHeight > tool + 24; // the dock would wrap onto two rows
+      const lead = app.querySelector<HTMLElement>(".bar.lead")!;
+      const top = (lead.offsetHeight ? lead.getBoundingClientRect().bottom - ar.top : 0) + 8;
       if (!single) {
-        const lead = app.querySelector<HTMLElement>(".bar.lead")!;
-        const top = (lead.offsetHeight ? lead.getBoundingClientRect().bottom - ar.top : 0) + 8;
         const bottom = ar.bottom - rail.getBoundingClientRect().top + 8 + pal.offsetHeight + 8;
         // Two rows would squeeze the artwork: tools and colours share one row instead.
         if (ar.height - top - bottom < Math.max(140, ar.height * 0.45)) single = true;
       }
       if (single) app.classList.add("tools-collapsed");
+      // Even one row leaves the artwork less than MIN_ART of height: the swatches step back (the well
+      // still opens every colour, Options stays) and the artwork takes the room beside them.
+      if (single && ar.height - top - (ar.bottom - rail.getBoundingClientRect().top + 8) < MIN_ART) app.classList.add("short");
       const rb = rail.getBoundingClientRect();
       if (single) {
         app.style.setProperty("--pe-pal-l", px(rb.right - ar.left + 8));
@@ -491,6 +475,17 @@ export class Workspace {
     }
     // The timeline drops its secondary controls (they stay in Frame actions) when it would overflow.
     if (this.framesOpen && tl.scrollWidth > tl.clientWidth + 1) app.classList.add("tl-compact");
+    // The timeline never takes the artwork's last room, whoever opened it, and never reaches the top
+    // bars: on a host this short it steps back (presentation only) until the host grows.
+    if (this.framesOpen) {
+      const ins = this.measureInsets();
+      if (ar.height - ins.top - ins.bottom < MIN_ART) {
+        app.classList.add("tl-off");
+        app.classList.remove("animating");
+      }
+    }
+    const tlShown = this.framesOpen && !app.classList.contains("tl-off");
+    e.animateBtn.setAttribute("aria-pressed", String(tlShown));
 
     if (!compact && !app.classList.contains("pal-off")) {
       // The palette bar sits under the middle of the artwork, between the rail and the zoom control.
@@ -498,7 +493,7 @@ export class Workspace {
       const zoom = app.querySelector<HTMLElement>(".zoombar")!;
       const lo = rail.getBoundingClientRect().right - ar.left + 12;
       let hi = ar.width - 12;
-      if (this.framesOpen) {
+      if (tlShown) {
         app.style.setProperty("--pe-pal-b", px(ar.bottom - tl.getBoundingClientRect().top + 8));
         if (this.drawerOpen && !e.drawer.hidden) hi = e.drawer.getBoundingClientRect().left - ar.left - 12;
       } else if (zoom.offsetWidth) hi = zoom.getBoundingClientRect().left - ar.left - 12;
@@ -516,8 +511,8 @@ export class Workspace {
         const tops = els.filter((el) => !el.hidden && el.offsetHeight && getComputedStyle(el).display !== "none").map((el) => el.getBoundingClientRect().top);
         return tops.length ? Math.min(...tops) - top - 8 : Infinity;
       };
-      let room = roomAbove(this.framesOpen ? [tl] : [ctx, pal, rail]);
-      if (room < 112 && !this.framesOpen) {
+      let room = roomAbove(tlShown ? [tl] : [ctx, pal, rail]);
+      if (room < 112 && !tlShown) {
         // Too short for the sheet above the colours: they step back while Layers is open.
         app.classList.add("sheet-covers");
         room = roomAbove([rail]);
@@ -538,8 +533,6 @@ export class Workspace {
   }
 
   private lastCompact: boolean | null = null;
-  /** The timeline was opened by the editor (not the user): it steps back on a host too short for it. */
-  private framesAuto = false;
 
   /** Re-places the open popover (host resize, rotation, chrome changes). */
   private repositionPopover: (() => void) | null = null;
@@ -637,7 +630,10 @@ export class Workspace {
     e.layersBtn.addEventListener("click", () => this.toggleDrawer());
     e.animateBtn.addEventListener("click", () => {
       this.toggleFrames();
-      this.framesAuto = false; // the user's own choice: kept even on a short host
+      // The timeline is open but the host is too short to show it (class tl-off): say so.
+      requestAnimationFrame(() => {
+        if (this.framesOpen && this.app.classList.contains("tl-off")) this.notify("No room for the timeline at this size. Make the editor taller to see it.");
+      });
     });
 
     const host = this.root.host as HTMLElement;
@@ -1011,14 +1007,10 @@ export class Workspace {
     this.renderStatus();
     // The layers panel opens by itself the first time a second layer exists.
     if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.toggleDrawer(true, false);
-    // The timeline opens by itself once there are frames, but only where it leaves room for the artwork.
-    if (doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed && this.app.clientHeight >= TIMELINE_MIN_HEIGHT) {
-      this.toggleFrames(true);
-      this.framesAuto = true;
-    }
+    if (doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.toggleFrames(true);
     e.layersBtn.setAttribute("aria-pressed", String(this.drawerOpen));
     e.layersBtn.dataset.tip = tip("Layers", undefined, doc.layers.length > 1 ? `${doc.layers.length} layers · stack parts of your drawing` : "Stack parts of your drawing");
-    e.animateBtn.setAttribute("aria-pressed", String(this.framesOpen));
+    e.animateBtn.setAttribute("aria-pressed", String(this.framesOpen && !this.app.classList.contains("tl-off")));
     e.onionBtn.setAttribute("aria-pressed", String(ed.onionSkin));
     this.describeTips();
   }
@@ -1486,8 +1478,9 @@ export class Workspace {
       return "cancelled";
     }
     if (ed.floating) {
-      ed.undo(); // puts the floating pixels back
-      this.announce("Selection put back");
+      const pasted = !ed.floating.lifted;
+      ed.undo(); // puts the floating pixels back (a paste was never in the cel)
+      this.announce(pasted ? "Paste cancelled" : "Selection put back");
       return "cancelled";
     }
     if (ed.stroking) {
@@ -1505,7 +1498,8 @@ export class Workspace {
   /** Redo; ignored while something is live (a stroke, a drag or a host gesture comes first). */
   redoAnnounced(): "redone" | "nothing" {
     const ed = this.editor;
-    if (this.viewport.gestureActive || ed.stroking) return "nothing";
+    // A floating block is live too: Redo would first have to place (or put back) it.
+    if (this.viewport.gestureActive || ed.stroking || ed.floating) return "nothing";
     const label = ed.doc.history.redoLabel;
     if (!label) return "nothing";
     ed.redo();
@@ -2870,7 +2864,7 @@ export class Workspace {
   }
 
   /** Shows or hides the native Save button and sets its label (host controller). */
-  setHostSaveControl(control: { visible: boolean; label: string | null }): void {
+  setHostSaveControl(control: { visible: boolean; label: string | null } | null): void {
     this.hostSaveControl = control;
     this.queueRender();
   }
@@ -2904,6 +2898,12 @@ export class Workspace {
       // While the host reports a save in progress, a second request is not sent.
       if (this.hostSaveStatus === "saving") {
         this.announce("Already saving");
+        return false;
+      }
+      // A floating block that would clip is never saved clipped, nor silently put back: the user
+      // places or cancels it first.
+      if (this.editor.floatingOverhangs) {
+        this.editor.events.emit("refused", { code: "clipped", message: "Place the selection inside the piece, or press Escape to cancel it, then save." });
         return false;
       }
       this.editor.commitFloating();

@@ -35,6 +35,7 @@ Covered by unit, end-to-end and integration tests in emulation only. See [host-c
 | Working-set size | Cels are full document-size buffers; a whole-character projection must be bounded by the host before `load`. | Sparse storage is an architecture change (see Memory above). |
 | Durable history | Undo history, draft records and tokens are session-local; reloading restores saved pixels and drafts only. | Persistence and conflict handling are the host's. |
 | Tooltip after a policy change | If a policy change hides a tool button while the pointer rests on it, its tooltip stays until the pointer moves. | Needs a policy change mid-hover; harmless and self-correcting. |
+| Wide, very short hosts | Over 640 px wide and under about 180 px tall, the vertical tool rail can run off the bottom edge. | Older than iteration 6; documented as the tested minimum for wide hosts. |
 | Host tool keys | A host tool can claim keys only while the canvas has focus. | Global shortcut ownership would conflict with the host page. |
 
 ## Deferred polish (design)

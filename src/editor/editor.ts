@@ -986,7 +986,7 @@ export class Editor {
   get floatingOverhangs(): boolean {
     const f = this.floating;
     if (!f || !this.doc.host) return false;
-    const b = this.doc.writeBounds(this.activeLayerId, this.activeFrameId);
+    const b = this.floatingBounds();
     const { buffer } = f;
     for (let y = 0; y < buffer.height; y++) {
       const ty = y + f.y;
@@ -997,6 +997,31 @@ export class Editor {
       }
     }
     return false;
+  }
+
+  /** The write boundary of the cel the floating block belongs to (its open edit's own address). */
+  floatingBounds(): Rect {
+    return this.doc.writeBounds(this.edit?.layerId ?? this.activeLayerId, this.edit?.frameId ?? this.activeFrameId);
+  }
+
+  /** Host sessions: the floating block's visible pixels span more than its piece, so no position fits. */
+  private get floatingNeverFits(): boolean {
+    const f = this.floating;
+    if (!f || !this.doc.host) return false;
+    const b = this.floatingBounds();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let y = 0; y < f.buffer.height; y++) for (let x = 0; x < f.buffer.width; x++) {
+      if (!(f.buffer.data[y * f.buffer.width + x]! >>> 24)) continue;
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+    return x1 >= x0 && (x1 - x0 + 1 > b.w || y1 - y0 + 1 > b.h);
+  }
+
+  /** Says at once when a floating block can never be placed in its piece (it can only be cancelled). */
+  private warnIfNeverFits(): void {
+    if (this.floatingNeverFits) {
+      this.events.emit("refused", { code: "clipped", message: "This is larger than the piece, so it cannot be placed here. Press Escape to cancel." });
+    }
   }
 
   /**
@@ -1078,7 +1103,10 @@ export class Editor {
     // turning it. Both stay floating; everything else is placed at once.
     const inside = this.doc.host ? !this.floatingOverhangs : f.x >= 0 && f.y >= 0 && f.x + f.buffer.width <= this.doc.width && f.y + f.buffer.height <= this.doc.height;
     if (!wasFloating && inside) this.commitFloating();
-    else this.syncDirty();
+    else {
+      this.syncDirty();
+      this.warnIfNeverFits();
+    }
     this.events.emit("state", undefined);
   }
 
@@ -1154,6 +1182,7 @@ export class Editor {
     this.selection = selectionFromFloating(this.doc.width, this.doc.height, this.floating);
     this.renderFloating();
     this.syncDirty();
+    this.warnIfNeverFits();
     this.events.emit("state", undefined);
   }
 
