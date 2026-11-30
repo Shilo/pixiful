@@ -431,3 +431,11 @@ test.describe("review fixes", () => {
     expect(await screenPixel(page, 14, 12)).toEqual(before);
   });
 });
+
+test("a gesture whose target changes inside begin() is cancelled once and never commits", async ({ page }) => {
+  await openHost(page);
+  await withCtl(page, `window.__log = []; const m = c.mapping(); c.setInteraction({ label: "Hop", begin() { c.setTarget({ layerId: m.layers["back-arm"], frameId: m.frames["walk-1"] }); return { update() {}, commit() { window.__log.push("commit"); }, cancel(r) { window.__log.push("cancel:" + r); } }; } }); return null;`);
+  const p = await clientOf(page, 5, 5);
+  await page.mouse.click(p.x, p.y);
+  expect(await page.evaluate(() => (window as unknown as { __log: string[] }).__log)).toEqual(["cancel:target-change"]);
+});

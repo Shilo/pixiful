@@ -205,6 +205,13 @@ export class PixelDocument {
     return this.cels.has(PixelDocument.key(layerId, frameId));
   }
 
+  /** Whether the cel is allocated in committed state (a cel created by an open, uncommitted edit is not). */
+  hasCommittedCel(layerId: string, frameId: string): boolean {
+    if (!this.hasCel(layerId, frameId)) return false;
+    for (const e of this.openEdits) if (e.layerId === layerId && e.frameId === frameId && e.createdCel) return false;
+    return true;
+  }
+
   layer(id: string): Layer | undefined {
     return this.layers.find((l) => l.id === id);
   }
@@ -932,7 +939,7 @@ export class CelEdit {
   /** Where the edit came from, for the committed-change feed. */
   origin: "user" | "host" = "user";
   /** True when this edit allocated the cel (it was never drawn before). */
-  private readonly allocated: boolean;
+  readonly createdCel: boolean;
 
   constructor(
     private readonly doc: PixelDocument,
@@ -942,7 +949,7 @@ export class CelEdit {
   ) {
     const refusal = doc.writeRefusal(layerId, frameId);
     if (refusal) doc.refuseWith(refusal);
-    this.allocated = !doc.hasCel(layerId, frameId);
+    this.createdCel = !doc.hasCel(layerId, frameId);
     this.buffer = doc.cel(layerId, frameId);
     this.before = this.buffer.data.slice();
     const b = doc.writeBounds(layerId, frameId);
@@ -1054,6 +1061,9 @@ export class CelEdit {
     const dirty = bounds;
     const changes: ChangeSummary[] = [{ kind: "pixels", layerId, frameId, rect: { ...dirty } }];
     try {
+      // The policy may have changed since the stroke began: check the target again before it commits.
+      const refusal = doc.writeRefusal(layerId, frameId);
+      if (refusal) doc.refuseWith(refusal);
       doc.preflight({
         label: this.label,
         origin: this.origin,
@@ -1068,7 +1078,7 @@ export class CelEdit {
       if (err instanceof Error && err.name === "EditRefusedError") return false;
       throw err;
     }
-    const fresh = this.allocated;
+    const fresh = this.createdCel;
     const apply = (which: "before" | "after") => {
       // Never resurrect a cel of a deleted layer or frame, and never write into
       // a buffer of a different size (resize/crop entries restore whole cels).
@@ -1106,7 +1116,7 @@ export class CelEdit {
 
   /** An edit that created its cel and changed nothing leaves the cel unallocated, as it found it. */
   private releaseIfFresh(): void {
-    if (!this.allocated || this.doc.peekCel(this.layerId, this.frameId) !== this.buffer) return;
+    if (!this.createdCel || this.doc.peekCel(this.layerId, this.frameId) !== this.buffer) return;
     if (this.buffer.isEmpty()) this.doc._dropCel(this.layerId, this.frameId);
   }
 }

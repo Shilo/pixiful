@@ -181,6 +181,9 @@ export class HostController implements HostEditorController {
   load(input: HostSessionInput): HostSessionMapping {
     this.live();
     const ed = this.host.editor;
+    if (this.applying || ed.doc.mutating) {
+      throw refusedError({ code: "busy", message: "load() cannot run while a change is being checked or applied." });
+    }
     const fail = (r: Refusal): never => {
       throw refusedError(r);
     };
@@ -445,7 +448,7 @@ export class HostController implements HostEditorController {
   private copyCel(doc: PixelDocument, layerId: string, frameId: string): SourceCelCopy {
     const r = doc.writeBounds(layerId, frameId);
     const data = doc.readRect(layerId, frameId, r, { committed: true });
-    const allocated = doc.hasCel(layerId, frameId);
+    const allocated = doc.hasCommittedCel(layerId, frameId);
     let any = false;
     for (let i = 0; i < data.length && !any; i++) if (data[i] !== 0) any = true;
     const refusal = doc.writeRefusal(layerId, frameId);
@@ -490,6 +493,8 @@ export class HostController implements HostEditorController {
       if (info.revision !== doc.history.revision) return refusal({ code: "stale", message: "The document changed since that token was taken." });
     }
     if (this.applying || doc.mutating) return refusal({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." });
+    // Settling runs host callbacks; if they replaced the document, this command was meant for the old one.
+    if (ed.doc !== doc) return refusal({ code: "stale", message: "The document was replaced before this command could apply." });
     const before = doc.history.sequence;
     this.applying = true;
     ed.quietRefusals = true;
@@ -577,7 +582,7 @@ export class HostController implements HostEditorController {
     const cels: SourceCelCopy[] = [];
     for (const l of doc.layers) {
       for (const f of doc.frames) {
-        if (!doc.hasCel(l.id, f.id) && !doc.host?.bounds.has(PixelDocument.key(l.id, f.id))) continue;
+        if (!doc.hasCommittedCel(l.id, f.id) && !doc.host?.bounds.has(PixelDocument.key(l.id, f.id))) continue;
         cels.push(this.copyCel(doc, l.id, f.id));
       }
     }

@@ -472,3 +472,43 @@ describe("review fixes", () => {
     expect(editor.doc.history.size).toBe(0);
   });
 });
+
+describe("review round 2", () => {
+  it("a stroke whose cel becomes protected before release is rolled back", () => {
+    const { ctl, editor, A, ids } = setup();
+    editor.setTool("pencil");
+    editor.pointerDown(P(15, 4));
+    ctl.setPolicy({ ...probePolicy(ids), writable: () => "Locked by the app." });
+    editor.pointerUp(P(15, 4));
+    expect(editor.doc.history.size).toBe(0);
+    expect([...ctl.readCel(A("front", "walk-1"))!.data]).toEqual([...frontData()]);
+  });
+
+  it("load() from inside preflight is refused; the command reports the refusal and the session is unchanged", () => {
+    const { ctl, A } = setup(false);
+    const session = ctl.getState().sessionId;
+    ctl.setPolicy({ preflight: () => void ctl.load(sessionInput()) });
+    const r = ctl.execute({ type: "write", cels: [{ ...A("front", "walk-1"), x: 13, y: 3, width: 1, height: 1, data: new Uint8ClampedArray([1, 2, 3, 255]) }] });
+    expect(!r.ok && r.reason.code).toBe("busy");
+    expect(ctl.getState().sessionId).toBe(session);
+    expect(ctl.getState().canUndo).toBe(false);
+  });
+
+  it("a capture during an open stroke reports the committed allocation state", () => {
+    const { ctl, editor, A } = setup(false);
+    const cel = A("back", "standing");
+    ctl.setTarget(cel);
+    editor.setTool("pencil");
+    const before = ctl.capture();
+    editor.pointerDown(P(3, 6));
+    const during = ctl.capture();
+    const readDuring = ctl.readCel(cel)!.status;
+    editor.cancelStroke();
+    const after = ctl.capture();
+    // An undeclared, never-committed cel is absent from every capture (it was "transparent" mid-stroke before the fix).
+    const status = (s: typeof before) => s.cels.find((c) => c.address.layerId === cel.layerId && c.address.frameId === cel.frameId)?.status;
+    expect([status(before), status(during), status(after)]).toEqual([undefined, undefined, undefined]);
+    expect(readDuring).toBe("unallocated");
+    expect(ctl.readCel(cel)!.status).toBe("unallocated");
+  });
+});

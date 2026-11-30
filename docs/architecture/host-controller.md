@@ -242,6 +242,15 @@ An independent review of `3430f6b` returned "not ready" with four blockers and s
 | `__proto__` keys vanished from the mapping and captured drafts | Mappings and drafts are built from own properties |
 | A window-wide error suppressor; overlay state could leak | Removed; refusals are handled where they arise; overlay `save()` calls are unwound |
 
+**Re-check of `a06d95d`** ("ready with changes"). The reviewer re-ran the gate and replayed the original scenarios, which passed, and found four more edge cases, fixed in the next commit:
+
+| Finding | Fix |
+|---|---|
+| A stroke committed after its cel became protected mid-stroke | Write permission is checked again when a stroke commits; a refused stroke rolls back |
+| A gesture whose target changed inside `begin()` still committed | After `begin()`, the session, target and playback state are compared; a stale gesture gets one `cancel` (`target-change`, `document` or `playback`) |
+| `load()` called from preflight let a command report success for the replaced session | Replacing the document while a change is checked or applied is refused with `busy`; a command re-checks the document after settling |
+| A capture during an open stroke reported a never-committed cel as `transparent` | Captures and `readCel` use committed allocation state as well as committed bytes |
+
 **Not changed, by decision:** tokens stay opaque in-memory objects (persist your own baselines). `PixelDocument.host` and the other session bookkeeping on `/core` are internal, not part of the supported contract. The Studio dogfood remains a separate task.
 
 ## 7. For the PixelDoll integration session

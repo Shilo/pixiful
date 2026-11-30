@@ -1007,12 +1007,18 @@ export class Viewport {
         // The host tool owns primary input; a declined pointer stays inert (never falls through to Pencil).
         if (e.button !== 0) return;
         const binding = this.interaction;
+        const ed = this.editor;
+        const context = (): string => `${ed.doc.sessionId}|${ed.activeLayerId}/${ed.activeFrameId}|${ed.playing}`;
+        const before = context();
         let gesture: ViewportGesture | undefined;
         this.safe(() => (gesture = binding.begin(this.sample(e)) ?? undefined));
         const claimed = gesture as ViewportGesture | undefined;
-        if (claimed && (this.interaction !== binding || this.editor.hostTool === null)) {
+        if (claimed && (this.interaction !== binding || ed.hostTool === null)) {
           // The tool was removed or replaced inside begin(): the gesture ends here, once.
           this.safe(() => claimed.cancel("tool-change"));
+        } else if (claimed && context() !== before) {
+          // The document, target or playback changed inside begin(): the gesture belongs to the old context.
+          this.safe(() => claimed.cancel(ed.doc.sessionId !== before.split("|")[0] ? "document" : ed.playing ? "playback" : "target-change"));
         } else if (claimed) this.hostGesture = { pointerId: e.pointerId, gesture: claimed };
         // A declined contact stays tracked (inert), so a second finger can still start a pinch.
         this.request();

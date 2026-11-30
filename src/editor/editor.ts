@@ -9,6 +9,7 @@ import {
   type CelEdit, type Color, type Rect, type DocChange, type CelAddress,
 } from "../core/index.js";
 import { EditRefusedError, type Refusal } from "../errors.js";
+import { refusedError } from "../core/session.js";
 import { Emitter } from "./emitter.js";
 
 export type { ToolId } from "../types.js";
@@ -140,6 +141,10 @@ export class Editor {
   // ------------------------------------------------------------------ document
 
   setDocument(doc: PixelDocument): void {
+    // Never replace the document while a change to it is being checked or applied (e.g. from a preflight callback).
+    if (this.doc?.mutating) {
+      throw refusedError({ code: "busy", message: "The document cannot be replaced while a change is being checked or applied." });
+    }
     this.commitFloating();
     this.cancelStroke();
     this.unsubscribe?.();
