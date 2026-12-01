@@ -497,7 +497,7 @@ export interface HostEditorController {
    * Shows the editor's own Save button (visible defaults to true) with an optional label. In a host
    * session it sends `save-requested`, exactly like Ctrl/⌘+S and the Document menu's Save row.
    * Supply a localized `compactLabel` for constrained layouts. The full `label` remains the
-   * accessible name and tooltip. Both labels may be up to 40 characters.
+   * accessible name and tooltip. The full label allows 160 characters, the compact label 40.
    */
   setSaveControl(control: { visible?: boolean; label?: string; compactLabel?: string } | null): void;
   /**
