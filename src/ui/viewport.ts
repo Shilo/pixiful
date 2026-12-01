@@ -1077,8 +1077,7 @@ export class Viewport {
       const eraserEnd = e.pointerType === "pen" && (e.button === 5 || (e.buttons & 32) !== 0);
       if (e.button !== 0 && e.button !== 2 && !eraserEnd) return;
       if (eraserEnd && this.editor.tool !== "eraser") {
-        this.editor.holdTool("eraser");
-        this.penEraser = this.editor.isHolding;
+        this.penEraser = this.editor.holdTool("eraser");
       }
       if (e.pointerType === "touch" && (this.editor.tool === "fill" || this.editor.tool === "picker")) {
         this.pendingTap = { id: e.pointerId, input: this.input(e) };

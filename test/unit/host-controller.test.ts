@@ -462,7 +462,10 @@ describe("review fixes", () => {
     expect(ctl.getState()).toMatchObject({ tool: "hand", selectedTool: "move" });
     editor.releaseTool();
     expect(ctl.getState()).toMatchObject({ tool: "move", selectedTool: "move" });
+    editor.holdTool("hand");
+    expect(editor.holdTool("eraser")).toBe(false);
     editor.setTool("hand");
+    editor.releaseTool();
     expect(ctl.getState()).toMatchObject({ tool: "hand", selectedTool: "hand" });
   });
 

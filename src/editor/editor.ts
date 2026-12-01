@@ -430,7 +430,7 @@ export class Editor {
       return false;
     }
     if (this.hostTool !== null) this.setHostTool(null);
-    if (tool === this.tool) return true;
+    if (tool === this.tool && this.heldTool === null) return true;
     this.cancelStroke();
     if (tool !== "move" && tool !== "select") this.commitFloating();
     this.tool = tool;
@@ -441,12 +441,13 @@ export class Editor {
   }
 
   /** Temporarily switch tools while a key is held. */
-  holdTool(tool: ToolId): void {
-    if (this.stroking || this.tool === tool || !this.toolAllowed(tool) || this.hostTool !== null) return;
+  holdTool(tool: ToolId): boolean {
+    if (this.stroking || this.heldTool !== null || this.tool === tool || !this.toolAllowed(tool) || this.hostTool !== null) return false;
     this.releasePending = false;
     this.heldTool = this.tool;
     this.tool = tool;
     this.events.emit("state", undefined);
+    return true;
   }
 
   releaseTool(): void {

@@ -800,7 +800,8 @@ export class Workspace {
     });
     const keydown = (ev: KeyboardEvent) => this.onKey(ev);
     const keyup = (ev: KeyboardEvent) => {
-      if (ev.key === " " || ev.key === "Alt") ed.releaseTool();
+      if (ev.key === " " && ed.tool === "hand") ed.releaseTool();
+      if (ev.key === "Alt" && ed.tool === "picker") ed.releaseTool();
     };
     host.addEventListener("keydown", keydown);
     host.addEventListener("keyup", keyup);
