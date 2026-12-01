@@ -22,7 +22,7 @@ Proposed launch targets, 22 November 2026.
 
 ## Sustained Move
 
-Run `npm run test:e2e -- --config test/perf/playwright.config.ts -g 'sustained Move'` after building the package. The fixture dispatches 20 arrow keydowns in each direction at a target interval of 25 ms against 32 sparse 128 × 128 cels. It verifies exact pixels, atomic clipping refusal, repeated timeline thumbnails, and a separate Undo step for each nudge.
+Run `npm run test:e2e -- --config test/perf/playwright.config.ts -g 'sustained Move'` after building the package. The fixture dispatches 20 arrow keydowns in each direction at a target interval of 25 ms against 32 sparse 128 × 128 cels. It verifies exact pixels, silent group clamping, repeated timeline thumbnails, and a separate Undo step for each nudge.
 
 | Chromium headless measurement | Previous | Compact Move |
 | --- | ---: | ---: |

@@ -84,7 +84,7 @@ export class Viewport {
    * Space (CSS px) taken by floating chrome on each side. Fit and centre keep
    * the artwork clear of it; the canvas itself still spans the whole stage.
    */
-  getInsets: () => { top: number; right: number; bottom: number; left: number } = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
+  getInsets: (ignoreBottom?: boolean) => { top: number; right: number; bottom: number; left: number } = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
   onPan: ((dx: number, dy: number) => void) | null = null;
 
   private ctx: CanvasRenderingContext2D;
@@ -376,8 +376,7 @@ export class Viewport {
   /** Largest crisp zoom at which the whole document fits, centred. */
   /** Area (device px) available for the artwork, clear of rulers and floating chrome. */
   private area(ignoreBottom = false): { x: number; y: number; w: number; h: number } {
-    const i = { ...this.getInsets() };
-    if (ignoreBottom) i.bottom = Math.min(i.bottom, 8);
+    const i = this.getInsets(ignoreBottom);
     this.lastInsets = i;
     const d = this.dpr;
     const x = Math.max(this.insetX, i.left * d);
@@ -395,10 +394,9 @@ export class Viewport {
       ignoreBottom = true;
       a = this.area(true);
     }
-    // 16 px breathing room, shrinking to 4 px when the space is tight.
-    const margin = Math.min(32, Math.max(8, Math.min(a.w, a.h) * 0.06)) * this.dpr;
-    const availW = Math.max(this.dpr, a.w - margin);
-    const availH = Math.max(this.dpr, a.h - margin);
+    // Workspace insets already include the artwork gutter.
+    const availW = Math.max(this.dpr, a.w);
+    const availH = Math.max(this.dpr, a.h);
     let z = LEVELS[0]!;
     for (const l of LEVELS) if (width * l <= availW && height * l <= availH) z = l;
     // Larger than every crisp level allows: use the exact fractional fit.

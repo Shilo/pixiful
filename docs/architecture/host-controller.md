@@ -154,6 +154,7 @@ Hidden chrome does not bypass it. The parts of a policy:
 - **File actions in a host session.** Save (Ctrl/⌘+S, `element.save()`) emits `save-requested`. It never downloads and never marks the document saved: a project file holds neither draft records nor keys. Open, New, Canvas size and Export are checked before any file chooser or dialog opens. An image `open()` that is still loading when the host calls `load()` is dropped and never replaces the new session.
 - **`writable(address)`** protects cels. They stay visible and pickable.
 - **`preflight(proposal)`** sees the label, origin and addressed changes of every proposed change, and `proposal.readProposed(address)` gives the proposed native RGBA of each changed cel, for example to enforce approved shades. It runs synchronously, before history or draft state changes, and must be fast and free of side effects.
+- **`previewPaint(proposal)`** optionally checks each built-in pencil, eraser, shape or fill update before it appears. It uses the same proposal format and synchronous callback contract as preflight. A refused first update leaves the canvas untouched. A refusal later in a stroke keeps its last approved pixels. Commit preflight still checks the final state.
 - **`moveGroup(target)`** names the cels that Move translates together with the target.
 
 Refusals are typed `{ code, message, address? }`. The UI shows `message` as a notice, except for refusals of controller calls, which go back to the host only. Chrome options (`chrome="minimal"` and so on) control presentation; policy controls what is allowed.
@@ -162,7 +163,7 @@ Refusals are typed `{ code, message, address? }`. The UI shows `message` as a no
 
 - **Layer order and cel translation are different operations.** Layer order changes stacking. Move translates pixels within one cel, for one layer in one frame, or within the policy's group.
 - **In a host session**, the Move tool with no selection previews the drag as an offset while keeping every original pixel. On release it applies one checked translation. Keyboard nudges use the same command.
-- **Clipping.** A visible pixel (alpha > 0) that would leave its cel's boundary refuses the whole move with `clipped`. Fully transparent words that land outside are dropped, and vacated pixels become `0,0,0,0`. Untouched pixels and other cels are never rewritten.
+- **Clipping.** Interactive whole-cel drag and arrow nudges stop at the shared boundary of their move group. An explicit host translation that would push any visible pixel outside its cel is refused with `clipped` unless clipping is allowed. Fully transparent words that land outside are dropped, and vacated pixels become `0,0,0,0`. Untouched pixels and other cels are never rewritten.
 - **Duplicate addresses** are refused. A zero delta, or content that is already all zero, is a no-op.
 - **Selections.** Moving a selection, and the standalone Move with its floating paste, are unchanged. Standalone Move may still clip at the canvas edge, as before.
 - **Floating pixels and transforms in a host session.** Floating pixels come from a selection being moved, a paste, or a flip or rotate. They are never placed with a visible pixel outside the cel's write boundary:

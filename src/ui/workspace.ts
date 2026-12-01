@@ -173,9 +173,8 @@ export class Workspace {
     this.build();
     this.viewport = new Viewport(this.editor, this.els.canvas, this.els.stage);
     this.viewport.onViewChange = () => this.renderStatus();
-    // Keep the artwork clear of the floating chrome when fitting.
     // Keep the artwork clear of whatever floating chrome is actually on screen.
-    this.viewport.getInsets = () => this.measureInsets();
+    this.viewport.getInsets = (ignoreBottom) => this.measureInsets(ignoreBottom);
     this.layoutChrome();
     this.viewport.fit();
     // Any change in the host or in a floating group's size re-runs layout and,
@@ -270,7 +269,7 @@ export class Workspace {
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
-    e.hostStatus = h("div", { class: "float host-status", hidden: true, "aria-hidden": "true" });
+    e.hostStatus = h("div", { class: "host-status", hidden: true, "aria-hidden": "true" });
     e.hostStatusLive = h("div", { class: "sr-only", role: "status", "aria-atomic": "true" });
 
     // Tool rail.
@@ -314,7 +313,7 @@ export class Workspace {
 
     // Stage
     e.canvas = h("canvas", { tabindex: 0, "aria-label": canvasLabel(32, 32), role: "application", "aria-roledescription": "drawing canvas" });
-    e.notice = h("div", { class: "notice", role: "status", hidden: true });
+    e.notice = h("div", { class: "notice", "aria-hidden": "true", hidden: true });
     // The first-run cue: a full line under the paper, or two words on it when there is no room below.
     e.startHint = h("div", { class: "start-hint", "aria-hidden": "true" },
       h("span", { class: "long" }, (this.opts.chrome ?? "full") !== "full" ? "Draw anywhere"
@@ -389,10 +388,11 @@ export class Workspace {
     );
 
     e.exitFocus = h("button", { type: "button", class: "float exit-focus", hidden: true, onclick: () => this.setFocusMode(false) }, "Show controls");
-    e.live = h("div", { class: "sr-only", "aria-live": "polite" });
+    e.live = h("div", { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true" });
     e.tip = h("div", { class: "tip", "aria-hidden": "true", hidden: true });
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
-    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.hostStatus, e.rail, e.palette, e.stage, e.drawer, e.frames, zoombar, e.notice, e.exitFocus, e.live, e.hostStatusLive, e.tip);
+    const feedback = h("div", { class: "feedback" }, e.hostStatus, e.notice);
+    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, e.drawer, e.frames, zoombar, feedback, e.exitFocus, e.live, e.hostStatusLive, e.tip);
     this.root.append(style, this.app);
   }
 
@@ -401,8 +401,11 @@ export class Workspace {
    * it occupies, so fitting never puts the artwork underneath a control.
    * Panels and popovers are excluded: they are temporary and may overlap.
    */
-  private measureInsets(): { top: number; right: number; bottom: number; left: number } {
-    const ins = { top: 8, right: 8, bottom: 8, left: 8 };
+  private measureInsets(ignoreBottom = false): { top: number; right: number; bottom: number; left: number } {
+    const padding = 4;
+    const style = getComputedStyle(this.app);
+    const safe = (side: string) => Number.parseFloat(style.getPropertyValue(`--pe-safe-${side}`)) || 0;
+    const ins = { top: safe("t") + padding, right: safe("r") + padding, bottom: safe("b") + padding, left: safe("l") + padding };
     if (this.app.dataset.chrome === "none") return ins;
     const a = this.app.getBoundingClientRect();
     if (!a.width || !a.height) return ins;
@@ -422,8 +425,9 @@ export class Workspace {
         : el.matches(".timeline") ? "bottom"
         : el.matches(".panel") ? "right"
         : "top";
+      if (ignoreBottom && edge === "bottom") continue;
       const extent = edge === "top" ? r.bottom - a.top : edge === "bottom" ? a.bottom - r.top : edge === "left" ? r.right - a.left : a.right - r.left;
-      ins[edge] = Math.max(ins[edge], extent + 8);
+      ins[edge] = Math.max(ins[edge], extent + padding);
     }
     return ins;
   }
@@ -460,7 +464,7 @@ export class Workspace {
     // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
     app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "sheet-covers", "tools-collapsed", "pal-off", "tl-compact", "tl-off", "short");
     for (const v of ["--pe-pal-x", "--pe-pal-max", "--pe-pal-b", "--pe-pal-l", "--pe-ctx-b", "--pe-tl-b", "--pe-tl-left", "--pe-tl-right", "--pe-rail-top", "--pe-rail-shift"]) app.style.removeProperty(v);
-    for (const v of ["--pe-host-ctx-top", "--pe-host-status-top", "--pe-protected-bottom", "--pe-save-max"]) app.style.removeProperty(v);
+    for (const v of ["--pe-host-ctx-top", "--pe-protected-bottom", "--pe-save-max"]) app.style.removeProperty(v);
     this.protectedChromeBottom = 0;
     if (e.well.parentElement !== e.palette) e.palette.prepend(e.well);
     const ar = app.getBoundingClientRect();
@@ -493,23 +497,20 @@ export class Workspace {
     const bottomOf = (...groups: HTMLElement[]) => Math.max(0, ...groups.filter((group) => group.offsetHeight).map((group) => group.getBoundingClientRect().bottom - ar.top));
     const hostBar = e.hostControls;
     hostBar.style.removeProperty("top");
-    const hostStatus = e.hostStatus;
-    const hostTop = !!(hostBar.offsetHeight || hostStatus.offsetHeight);
+    const hostTop = !!hostBar.offsetHeight;
     const sidesBottom = bottomOf(lead, trail);
     if (hostBar.offsetHeight && (hit(hostBar, lead) || hit(hostBar, trail))) {
       hostBar.style.top = px(sidesBottom + gap);
     }
-    const selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
-    const placeStatus = () => {
-      const bottom = Math.max(selectorsBottom, !compact ? bottomOf(ctx, e.optionsMore) : 0);
-      app.style.setProperty("--pe-host-status-top", px(bottom + gap));
-      this.protectedChromeBottom = Math.max(bottom, bottomOf(hostStatus)) + gap;
+    const protectTopControls = (bottom: number) => {
+      this.protectedChromeBottom = bottom + gap;
       app.style.setProperty("--pe-protected-bottom", px(this.protectedChromeBottom));
     };
+    const selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
     // Reserve the selector row before sizing the compact dock or the wide options.
     if (hostTop) {
-      if (hostBar.offsetHeight) app.style.setProperty("--pe-host-ctx-top", px(selectorsBottom + gap));
-      placeStatus();
+      app.style.setProperty("--pe-host-ctx-top", px(selectorsBottom + gap));
+      protectTopControls(selectorsBottom);
     }
 
     if (!compact) {
@@ -570,7 +571,6 @@ export class Workspace {
     if (!compact) {
       gap = 12; // the options capsule keeps the full gutter from its neighbours
       if (hit(ctx, lead) || hit(ctx, trail)) app.classList.add("ctx-below");
-      if (hostTop) placeStatus();
       // Options that do not fit show icons only; still too wide, or the artwork squeezed
       // under ~112 px (wide-but-short hosts): they move into an Options popover.
       if (ctx.scrollWidth > ctx.clientWidth + 1) app.classList.add("ctx-icons");
@@ -578,9 +578,9 @@ export class Workspace {
       const ins = this.measureInsets();
       if (ctxOverflow || ar.height - ins.top - ins.bottom < Math.max(112, ar.height * 0.5)) {
         app.classList.add("ctx-collapsed");
-        if (hostTop) placeStatus();
       }
       // The rail never slides under the top groups on short hosts.
+      if (hostTop) protectTopControls(Math.max(selectorsBottom, bottomOf(ctx, e.optionsMore)));
       const below = hostTop ? this.protectedChromeBottom + 4 : bottomOf(lead, ctx, e.optionsMore) + 12;
       if (rail.getBoundingClientRect().top - ar.top < below) {
         app.style.setProperty("--pe-rail-top", px(below));
@@ -634,6 +634,9 @@ export class Workspace {
       if (Number.isFinite(room)) e.drawer.style.maxHeight = `${Math.max(112, room)}px`;
       else e.drawer.style.removeProperty("max-height");
     } else e.drawer.style.removeProperty("max-height");
+    // Feedback follows the top controls without contributing to their bounds.
+    const feedbackTop = compact ? bottomOf(app.querySelector<HTMLElement>(".zoombar")!) : bottomOf(ctx, e.optionsMore);
+    app.style.setProperty("--pe-feedback-top", px(Math.max(selectorsBottom, feedbackTop, bottomOf(e.exitFocus)) + 4));
     this.syncQuickFade();
     if (`${app.className}|${e.well.parentElement === e.rail}` !== before) queueMicrotask(() => this.viewport.refit());
     const anchor = this.popoverAnchor;
@@ -668,7 +671,7 @@ export class Workspace {
    * it says why it cannot show, and the timeline returns when the host grows.
    */
   private toggleTimelineByUser(): void {
-    const noRoom = "No room for the timeline at this size. Make the editor taller to see it.";
+    const noRoom = "No room for the timeline. Make the editor taller.";
     if (this.framesOpen && this.app.classList.contains("tl-off")) {
       this.notify(noRoom);
       return;
@@ -1039,13 +1042,20 @@ export class Workspace {
       return handled(() => {
         const h = ed.hover!;
         const p = { x: h.x + 0.5, y: h.y + 0.5, button: 0, shift: ev.shiftKey, alt: false, ctrl: false };
-        if (twoStep) {
-          if (!ed.stroking) ed.pointerDown(p); // first endpoint
-          else ed.pointerUp(p); // second endpoint
-        } else {
-          ed.pointerDown(p);
-          ed.pointerUp(p);
+        let refused = false;
+        const off = ed.events.on("refused", () => { refused = true; });
+        try {
+          if (twoStep) {
+            if (!ed.stroking) ed.pointerDown(p); // first endpoint
+            else ed.pointerUp(p); // second endpoint
+          } else {
+            ed.pointerDown(p);
+            ed.pointerUp(p);
+          }
+        } finally {
+          off();
         }
+        if (refused || (ed.tool === "shape" && ed.paintRejected)) return;
         this.announce(twoStep && ed.stroking ? `Start at ${h.x}, ${h.y}. Move and press Enter to finish.` : ed.tool === "select" ? (ed.selection ? `Selected ${ed.selection.bounds?.w ?? ""} by ${ed.selection.bounds?.h ?? ""}` : "Nothing selected") : `Applied at ${h.x}, ${h.y}`);
       });
     }
@@ -1073,7 +1083,7 @@ export class Workspace {
         this.kbdCursor = true;
         ed.setHover({ x, y });
         if (ed.stroking && twoStep) ed.pointerMove({ x: x + 0.5, y: y + 0.5, button: 0, shift: ev.shiftKey, alt: false, ctrl: false });
-        this.announce(`${x}, ${y}`);
+        if (ed.tool !== "shape" || !ed.paintRejected) this.announce(`${x}, ${y}`);
       });
     }
     if (ev.key.startsWith("Arrow") && (ed.selection || ed.tool === "move")) {
@@ -1310,8 +1320,13 @@ export class Workspace {
 
   /** Replaces the host's chrome without replacing corresponding controls. */
   private setHostChrome(chrome: HostChrome | null, matchesTool: () => boolean): void {
+    const previous = this.hostChrome;
+    // Handler refreshes and status updates should never refit or reposition the canvas.
+    const layout = (value: HostChrome | null) => JSON.stringify([
+      value?.controls, value?.toolOptions?.controls, value?.toolOptions?.details,
+    ]);
+    const layoutChanged = previous?.toolOptions?.tool !== chrome?.toolOptions?.tool || layout(previous) !== layout(chrome);
     this.hostChrome = chrome;
-    this.hostChromeChanged = true;
     this.matchesHostTool = matchesTool;
     this.hostControls.update(chrome?.controls);
     this.els.hostControls.hidden = !chrome?.controls?.length;
@@ -1320,7 +1335,12 @@ export class Workspace {
     this.els.hostStatus.dataset.tone = chrome?.status?.tone ?? "info";
     if (this.els.hostStatus.textContent !== text) this.els.hostStatus.textContent = text;
     if (this.els.hostStatusLive.textContent !== text) this.els.hostStatusLive.textContent = text;
-    this.queueRender();
+    if (layoutChanged) {
+      this.hostChromeChanged = true;
+      this.queueRender();
+    } else if (chrome?.toolOptions?.controls) {
+      this.renderOptions();
+    }
   }
 
   private lastOptionsKey = "";
@@ -2047,7 +2067,7 @@ export class Workspace {
     n.textContent = message;
     n.dataset.tone = tone;
     n.hidden = false;
-    this.els.live.textContent = message;
+    this.announce(message);
     clearTimeout(this.noticeTimer);
     this.noticeTimer = window.setTimeout(() => (n.hidden = true), tone === "error" ? 6000 : 2600);
   }
@@ -2985,7 +3005,7 @@ export class Workspace {
         { label: "Cancel", run: () => {} },
         { label: multi ? "Copy this frame" : "Copy image", run: async () => {
           const ok = await copyImageToClipboard(flattenFrame(doc, this.editor.activeFrameId, Number(scale.value)));
-          this.notify(ok ? "Copied. Paste it anywhere." : "This browser does not allow copying images. Use Download.", ok ? "info" : "error");
+          this.notify(ok ? "Image copied" : "Could not copy the image. Use Download.", ok ? "info" : "error");
         } },
         { label: "Download", primary: true, run: async () => {
           const format = fmt.value as "png" | "gif" | "spritesheet";
@@ -3295,7 +3315,7 @@ export class Workspace {
   setHostSaveState(status: "idle" | "saving" | "saved" | "error", message?: string): void {
     this.hostSaveStatus = status;
     if (status === "saved") this.notify(message ?? "Saved");
-    if (status === "error") this.notify(message ?? "Could not save. Your work is still here — try again.", "error");
+    if (status === "error") this.notify(message ?? "Could not save. Try again.", "error");
     this.renderSaveButton();
   }
 
@@ -3360,7 +3380,7 @@ export class Workspace {
       this.notify("Saved");
       return true;
     } catch (e) {
-      this.notify(`Could not save: ${e instanceof Error ? e.message : String(e)}. Your work is still here — try again.`, "error");
+      this.notify(`Could not save. Try again. ${e instanceof Error ? e.message : String(e)}`, "error");
       return false;
     } finally {
       this.saving = false;
@@ -3391,7 +3411,7 @@ export class Workspace {
         const buf = await decodeImage(file);
         this.editor.paste(buf, { x: 0, y: 0 });
         if (buf.width > this.editor.doc.width || buf.height > this.editor.doc.height) {
-          this.notify(`That picture (${buf.width} × ${buf.height}) is bigger than your canvas. The edges are trimmed when you place it.`);
+          this.notify(`The ${buf.width} × ${buf.height} image extends past the canvas. Placing it trims the edges.`);
         }
       } else {
         this.editor.paste();

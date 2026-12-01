@@ -520,7 +520,7 @@ test.describe("iteration 6 merge, peer review", () => {
 
 type NativeChromeFixture = {
   controller: import("../../src/index.js").HostEditorController;
-  refresh(updated?: boolean, toolControls?: "paired" | "disabled" | "removed"): void;
+  refresh(updated?: boolean, toolControls?: "paired" | "disabled" | "removed", status?: string): void;
   reconnect(): Promise<boolean>;
   calls: string[];
 };
@@ -572,7 +572,7 @@ async function openNativeChrome(page: Page, status?: string) {
     };
     controller.setHostTools([{ button: { label: "Adjust joints", icon: ["M4 12h16"] }, interaction }]);
 
-    const refresh: NativeChromeFixture["refresh"] = (updated = false, toolControls) => {
+    const refresh: NativeChromeFixture["refresh"] = (updated = false, toolControls, feedback = status) => {
       controller.setHostChrome({
         controls: [
           {
@@ -607,7 +607,7 @@ async function openNativeChrome(page: Page, status?: string) {
           }] : [])],
           details: Array.from({ length: 40 }, (_, index) => "Joint " + (index + 1) + " · x 12, y 15"),
         },
-        ...(status ? { status: { text: status } } : {}),
+        ...(feedback ? { status: { text: feedback } } : {}),
       });
     };
     const reconnect = async () => {
@@ -638,6 +638,121 @@ async function chooseNativeTool(editor: Locator, name: string, current: string) 
 }
 
 test.describe("native host chrome", () => {
+  for (const { layout, width, height, hasTouch } of [
+    { layout: "desktop", width: 1440, height: 900, hasTouch: false },
+    { layout: "compact portrait", width: 320, height: 568, hasTouch: true },
+    { layout: "short landscape", width: 844, height: 390, hasTouch: true },
+  ]) {
+    test.describe(layout, () => {
+      test.use({ viewport: { width, height }, hasTouch });
+
+      test("feedback preserves canvas, artboard and toolbar geometry", async ({ page }) => {
+        const editor = await openNativeChrome(page);
+        const canvas = editor.getByRole("application");
+        const status = editor.getByRole("status");
+        const hostFeedback = editor.locator(".host-status");
+        const geometry = async () => {
+          await settle(page);
+          return canvas.evaluate((element: HTMLCanvasElement) => {
+            const { controller } = window.nativeChrome;
+            const { width, height, zoom } = controller.getState();
+            const root = element.getRootNode() as ShadowRoot;
+            const toolbars = root.querySelectorAll("[role=toolbar], .host-controls, .options-more");
+            return {
+              canvas: element.getBoundingClientRect().toJSON(),
+              backingSize: [element.width, element.height],
+              artboard: {
+                start: controller.documentToClient({ x: 0, y: 0 }),
+                end: controller.documentToClient({ x: width, y: height }),
+                zoom,
+              },
+              toolbars: [...toolbars].map((bar) => bar.getBoundingClientRect().toJSON()),
+            };
+          });
+        };
+        const receivesCanvasInput = (feedback: Locator) => feedback.evaluate((element) => {
+          const { left, top, width, height } = element.getBoundingClientRect();
+          const root = element.getRootNode() as ShadowRoot;
+          return root.elementFromPoint(left + width / 2, top + height / 2) === root.querySelector(".stage canvas");
+        });
+        const setStatus = (text: string) => page.evaluate((text) => {
+          window.nativeChrome.refresh(false, undefined, text);
+        }, text);
+        const showStatus = async (text: string) => {
+          await setStatus(text);
+          await expect(hostFeedback).toBeVisible();
+          await expect(hostFeedback).toHaveText(text);
+          await expect(status.filter({ hasText: text })).toHaveText(text);
+          expect(await receivesCanvasInput(hostFeedback)).toBe(true);
+        };
+
+        const fitted = await geometry();
+        expect(fitted.canvas).toMatchObject({ x: 0, y: 0, width, height });
+        expect(fitted.artboard.start.x).toBeGreaterThanOrEqual(0);
+        expect(fitted.artboard.start.y).toBeGreaterThanOrEqual(0);
+        expect(fitted.artboard.end.x).toBeLessThanOrEqual(width);
+        expect(fitted.artboard.end.y).toBeLessThanOrEqual(height);
+
+        const longStatus = "The standing reference is ready. Joint adjustments apply to the current frame only, and the artwork in the other frames stays in its current position.";
+        for (const text of ["Reference ready", longStatus]) {
+          await showStatus(text);
+          expect(await geometry()).toEqual(fitted);
+          if (height <= 440) expect((await hostFeedback.boundingBox())!.x).toBeGreaterThanOrEqual(fitted.artboard.end.x);
+        }
+        await setStatus("");
+        await expect(hostFeedback).toBeHidden();
+        await expect(status.filter({ hasText: longStatus })).toHaveCount(0);
+        expect(await geometry()).toEqual(fitted);
+
+        await canvas.press("=");
+        const zoomed = await geometry();
+        expect(zoomed.artboard.zoom).toBeGreaterThan(fitted.artboard.zoom);
+        const center = await clientOf(page, 16, 16);
+        await page.mouse.move(center.x, center.y);
+        await page.mouse.down({ button: "middle" });
+        await page.mouse.move(center.x + 24, center.y + 16, { steps: 3 });
+        await page.mouse.up({ button: "middle" });
+        const adjusted = await geometry();
+        expect(adjusted.artboard.start.x).toBeGreaterThan(zoomed.artboard.start.x);
+        expect(adjusted.artboard.start.y).toBeGreaterThan(zoomed.artboard.start.y);
+        await showStatus(longStatus);
+        expect(await geometry()).toEqual(adjusted);
+
+        await page.evaluate(() => window.nativeChrome.controller.fit());
+        const refitted = await geometry();
+        const save = editor.getByRole("button", { name: "Save changes" });
+        await save.click();
+        expect(await nativeChromeCalls(page)).toEqual(["save"]);
+        const saveError = "Could not save the current frame. Try again.";
+        await page.evaluate((message) => {
+          window.nativeChrome.controller.setSaveState({ status: "error", message });
+        }, saveError);
+        const notice = editor.locator(".notice");
+        await expect(notice).toBeVisible();
+        await expect(notice).toHaveText(saveError);
+        await expect(editor.locator('[role="status"], [aria-live="polite"]').filter({ hasText: saveError })).toHaveText(saveError);
+        expect(await receivesCanvasInput(notice)).toBe(true);
+        expect(await geometry()).toEqual(refitted);
+        await save.click({ trial: true });
+        await editor.getByRole("combobox", { name: "Direction" }).click({ trial: true });
+      });
+    });
+  }
+
+  test("keyboard paint rejection announces the reason instead of success", async ({ page }) => {
+    const editor = await openNativeChrome(page);
+    await page.evaluate(() => {
+      const { controller } = window.nativeChrome;
+      controller.setTool("pencil");
+      controller.setPolicy({ preset: "fixed-structure", previewPaint: () => "Choose an approved shade." });
+    });
+    const canvas = editor.getByRole("application");
+    await canvas.press("Enter");
+    await canvas.press("Enter");
+    await expect(editor.getByRole("status").filter({ hasText: "Choose an approved shade." })).toHaveText("Choose an approved shade.");
+    expect(await page.evaluate(() => window.nativeChrome.controller.getState().canUndo)).toBe(false);
+  });
+
   test("named selectors route the user's changes alongside the native Close action", async ({ page }) => {
     const editor = await openNativeChrome(page);
     const move = editor.getByRole("combobox", { name: "Move", exact: true });

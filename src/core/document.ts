@@ -345,8 +345,17 @@ export class PixelDocument {
 
   /** Runs the host's preflight check; throws (and reports) EditRefusedError when it refuses. */
   preflight(proposal: Omit<EditProposal, "readProposed"> & { readProposed?: EditProposal["readProposed"] }): void {
-    const fn = this.host?.policy.preflight;
-    if (!fn) return;
+    const reason = this.checkPolicy("preflight", proposal);
+    if (reason) this.refuseWith(reason);
+  }
+
+  /** Checks a proposal without publishing a refusal while a preview is still staged. */
+  checkPolicy(
+    kind: "preflight" | "previewPaint",
+    proposal: Omit<EditProposal, "readProposed"> & { readProposed?: EditProposal["readProposed"] },
+  ): Refusal | null {
+    const fn = this.host?.policy[kind];
+    if (!fn) return null;
     this.preflightDepth++;
     let v: string | null;
     try {
@@ -354,7 +363,7 @@ export class PixelDocument {
     } finally {
       this.preflightDepth--;
     }
-    if (v !== null) this.refuseWith({ code: "preflight", message: v || "The app did not allow this change." });
+    return v === null ? null : { code: "preflight", message: v || "The app did not allow this change." };
   }
 
   /** Native rectangle of a cel with `patch` laid over its current pixels (for preflight). */
@@ -756,6 +765,64 @@ export class PixelDocument {
     if (bytes > this.history.limitBytes) this.refuseWith({ code: "budget", message: "This change is too large to keep undoable. Change fewer or smaller cels at once." });
   }
 
+  /** The common offset range that keeps every visible pixel in its native cel. */
+  translationLimits(targets: readonly CelAddress[]): { minX: number; maxX: number; minY: number; maxY: number } {
+    let minX = -Infinity, maxX = Infinity, minY = -Infinity, maxY = Infinity;
+    for (const { layerId, frameId } of targets) {
+      const cel = this.peekCel(layerId, frameId);
+      if (!cel) continue;
+      const b = this.writeBounds(layerId, frameId);
+      const right = b.x + b.w - 1;
+      const bottom = b.y + b.h - 1;
+      const { data, width } = cel;
+      for (let y = b.y; y <= bottom; y++) {
+        const row = y * width;
+        let left = b.x;
+        while (left <= right && !(data[row + left]! >>> 24)) left++;
+        if (left > right) continue;
+        let last = right;
+        while (last > left && !(data[row + last]! >>> 24)) last--;
+        minX = Math.max(minX, b.x - left);
+        maxX = Math.min(maxX, right - last);
+        minY = Math.max(minY, b.y - y);
+        maxY = Math.min(maxY, bottom - y);
+      }
+    }
+    return { minX, maxX, minY, maxY };
+  }
+
+  /** Fits a keyboard step by looking only at the strips it could push outside. */
+  clampNudge(targets: readonly CelAddress[], dx: number, dy: number): [number, number] {
+    for (const { layerId, frameId } of targets) {
+      if (!dx && !dy) break;
+      const cel = this.peekCel(layerId, frameId);
+      if (!cel) continue;
+      const b = this.writeBounds(layerId, frameId);
+      const { data, width } = cel;
+      const xStep = Math.sign(dx);
+      const yStep = Math.sign(dy);
+      const xEdge = dx > 0 ? b.x + b.w - 1 : b.x;
+      const yEdge = dy > 0 ? b.y + b.h - 1 : b.y;
+      horizontal: for (let room = 0; room < Math.min(Math.abs(dx), b.w); room++) {
+        const x = xEdge - room * xStep;
+        for (let y = b.y; y < b.y + b.h; y++) {
+          if (!(data[y * width + x]! >>> 24)) continue;
+          dx = room * xStep;
+          break horizontal;
+        }
+      }
+      vertical: for (let room = 0; room < Math.min(Math.abs(dy), b.h); room++) {
+        const row = (yEdge - room * yStep) * width;
+        for (let x = b.x; x < b.x + b.w; x++) {
+          if (!(data[row + x]! >>> 24)) continue;
+          dy = room * yStep;
+          break vertical;
+        }
+      }
+    }
+    return [dx, dy];
+  }
+
   /**
    * Moves the whole content of one or more cels by an integer number of
    * document pixels, inside each cel's write boundary. Every member is checked
@@ -1014,6 +1081,7 @@ export class CelEdit {
   private readonly tilesX: number;
   private tiles = new Set<number>();
   private bounds: Rect | null = null;
+  private stagedPaint: { rect: Rect | null } | null = null;
   private done = false;
   /** Write boundary when smaller than the cel (host sessions); pixels outside it are kept. */
   private readonly limit: Rect | null;
@@ -1067,7 +1135,7 @@ export class CelEdit {
       const outer = r;
       r = clipRect({ x: Math.max(outer.x, lim.x), y: Math.max(outer.y, lim.y), w: Math.min(outer.x + outer.w, lim.x + lim.w) - Math.max(outer.x, lim.x), h: Math.min(outer.y + outer.h, lim.y + lim.h) - Math.max(outer.y, lim.y) }, this.buffer.width, this.buffer.height);
       if (r.w < 1 || r.h < 1) {
-        this.doc.emit({ type: "pixels", layerId: this.layerId, frameId: this.frameId, rect: outer });
+        if (!this.stagedPaint) this.emitPixels(outer);
         return;
       }
     }
@@ -1077,7 +1145,56 @@ export class CelEdit {
     const ty1 = Math.floor((r.y + r.h - 1) / PATCH_TILE);
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) this.tiles.add(ty * this.tilesX + tx);
     this.bounds = unionRect(this.bounds, r);
-    this.doc.emit({ type: "pixels", layerId: this.layerId, frameId: this.frameId, rect: r });
+    this.emitPixels(r);
+  }
+
+  private emitPixels(rect: Rect): void {
+    if (this.stagedPaint) this.stagedPaint.rect = unionRect(this.stagedPaint.rect, rect);
+    else this.doc.emit({ type: "pixels", layerId: this.layerId, frameId: this.frameId, rect });
+  }
+
+  /** Applies an input sample while withholding pixel events until the host accepts it. */
+  previewPaint(update: () => void): Refusal | null {
+    const { doc, layerId, frameId } = this;
+    if (!doc.host?.policy.previewPaint) {
+      update();
+      return null;
+    }
+    const native = doc.writeBounds(layerId, frameId);
+    const before = this.buffer.read(native);
+    const previousBounds = this.bounds;
+    const previousTiles = new Set(this.tiles);
+    const staged: { rect: Rect | null } = { rect: null };
+    this.stagedPaint = staged;
+    let accepted = false;
+    try {
+      update();
+      const rect = staged.rect;
+      if (rect) {
+        const refusal = doc.checkPolicy("previewPaint", this.pixelProposal(rect));
+        if (refusal) return refusal;
+      }
+      accepted = true;
+    } finally {
+      this.stagedPaint = null;
+      if (!accepted) {
+        this.buffer.write(native, before);
+        this.bounds = previousBounds;
+        this.tiles = previousTiles;
+      }
+    }
+    if (staged.rect) this.emitPixels(staged.rect);
+    return null;
+  }
+
+  private pixelProposal(rect: Rect) {
+    const { doc, layerId, frameId } = this;
+    return {
+      label: this.label,
+      origin: this.origin,
+      changes: [{ kind: "pixels", layerId, frameId, rect: { ...rect } }],
+      readProposed: (a) => (a?.layerId === layerId && a?.frameId === frameId ? doc.proposedRect(layerId, frameId) : undefined),
+    } satisfies EditProposal;
   }
 
   private tileRect(t: number): Rect {
@@ -1097,7 +1214,7 @@ export class CelEdit {
         this.buffer.data.set(this.before.subarray(s, s + r.w), s);
       }
     }
-    this.doc.emit({ type: "pixels", layerId: this.layerId, frameId: this.frameId, rect: this.bounds });
+    this.emitPixels(this.bounds);
     this.tiles.clear();
     this.bounds = null;
   }
@@ -1140,17 +1257,12 @@ export class CelEdit {
     }
     const { doc, layerId, frameId } = this;
     const dirty = bounds;
-    const changes: ChangeSummary[] = [{ kind: "pixels", layerId, frameId, rect: { ...dirty } }];
+    const proposal = this.pixelProposal(dirty);
     try {
       // The policy may have changed since the stroke began: check the target again before it commits.
       const refusal = doc.writeRefusal(layerId, frameId);
       if (refusal) doc.refuseWith(refusal);
-      doc.preflight({
-        label: this.label,
-        origin: this.origin,
-        changes,
-        readProposed: (a) => (a?.layerId === layerId && a?.frameId === frameId ? doc.proposedRect(layerId, frameId) : undefined),
-      });
+      doc.preflight(proposal);
     } catch (err) {
       // Refused: put the pixels back (and the cel's allocation state) and record nothing.
       for (const p of patches) this.buffer.write(p.r, p.before);
@@ -1178,7 +1290,7 @@ export class CelEdit {
     doc.history.push({
       label: this.label,
       origin: this.origin,
-      changes,
+      changes: proposal.changes,
       bytes: patches.reduce((n, p) => n + p.before.byteLength * 2 + 48, 96),
       undo: () => apply("before"),
       redo: () => apply("after"),

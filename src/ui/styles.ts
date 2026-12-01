@@ -305,12 +305,10 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .app:not(.has-history) .bar.lead .hist { display: none; }
 
 /* Host-supplied controls use the same floating capsule and native fields. */
-.host-controls, .host-status {
+.host-controls {
   left: calc(50% + (var(--pe-safe-l) - var(--pe-safe-r)) / 2);
   transform: translateX(-50%);
   max-width: calc(100% - var(--pe-edge-l) - var(--pe-edge-r));
-}
-.host-controls {
   width: max-content; height: auto; min-height: calc(var(--pe-ctl) + 12px); padding-block: 5px;
   flex-wrap: wrap; justify-content: center; gap: 4px 6px; border-radius: 24px;
 }
@@ -333,18 +331,8 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .host-options-full { display: flex; flex-wrap: wrap; gap: 4px; }
 .host-options-full .host-select { width: 100%; justify-content: space-between; min-height: calc(var(--pe-ctl) + 8px); padding: 2px 4px 2px 10px; }
 .host-options-full .host-select .select-box { max-width: 65%; }
-.host-option-details, .host-status { overflow-wrap: anywhere; }
+.host-option-details { overflow-wrap: anywhere; }
 .host-option-details p { margin: 4px 10px 8px; color: var(--pe-label-2); }
-.host-status {
-  top: var(--pe-host-status-top);
-  width: max-content;
-  max-width: min(56ch, 100% - var(--pe-edge-l) - var(--pe-edge-r));
-  padding: 6px 12px;
-  border-radius: var(--pe-r-ctl);
-  background: var(--pe-surface-solid);
-  z-index: 3;
-}
-.host-status[data-tone="error"] { color: var(--pe-danger); }
 
 /* tool rail */
 .rail {
@@ -484,19 +472,26 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .timeline .ms input { width: 64px; height: 28px; }
 
 
-/* notices */
-.notice {
-  position: absolute; left: 50%; top: calc(var(--pe-gap) * 2 + var(--pe-ctl) + 14px); transform: translateX(-50%);
-  max-width: min(520px, calc(100% - 32px));
-  padding: 8px 16px; border-radius: 999px;
-  background: var(--pe-surface-solid); box-shadow: var(--pe-shadow); border: 0.5px solid var(--pe-border);
-  font-weight: 500; pointer-events: none; z-index: 5;
-  animation: pe-in var(--pe-dur) var(--pe-ease);
+/* One feedback slot over the matte, below controls, sheets and menus. */
+.feedback {
+  position: absolute; left: var(--pe-edge-l); right: var(--pe-edge-r);
+  top: max(var(--pe-edge-t), var(--pe-feedback-top, 0px));
+  display: grid; justify-items: center; pointer-events: none; z-index: 1;
 }
-.notice[data-tone="error"] { color: var(--pe-danger); }
-.app:has(.host-status:not([hidden]), .host-controls:not([hidden])) .notice {
-  top: max(calc(var(--pe-edge-t) + var(--pe-ctl) + 20px), var(--pe-protected-bottom, 0px));
+.feedback > * {
+  max-width: min(48ch, 100%); padding: 3px 8px; border-radius: var(--pe-r-ctl);
+  background: var(--pe-surface-solid); border: 0.5px solid var(--pe-border);
+  color: var(--pe-label-2); font-size: 12px; line-height: 16px;
+  overflow-wrap: anywhere; text-align: center;
 }
+/* Short layouts put the message beside the artwork when the Layers panel is closed. */
+@container pe (min-width: 641px) and (max-height: 440px) {
+  .app:not(:has(.panel:not([hidden]))) .feedback { justify-items: end; }
+  .app:not(:has(.panel:not([hidden]))) .feedback > * { max-width: min(34ch, 36%); }
+}
+.feedback > [data-tone="error"] { color: var(--pe-danger); }
+.feedback:has(.notice:not([hidden])) .host-status { display: none; }
+.notice { animation: pe-fade var(--pe-dur) var(--pe-ease); }
 .exit-focus { left: 50%; top: var(--pe-edge-t); transform: translateX(-50%); border-radius: 999px; padding: 0 16px; font-weight: 600; }
 
 /* recede while drawing */
@@ -735,7 +730,10 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .options-more[aria-expanded="true"] { background: var(--pe-fill); }
 
 /* ---------------------------------------------------------------- chrome modes */
-.app[data-chrome="minimal"] .bar:not(.ctx), .app[data-chrome="minimal"] .host-status { display: none; }
+.app[data-chrome="minimal"] .bar:not(.ctx),
+.app[data-chrome="minimal"] .host-status,
+.app[data-chrome="none"] .host-status,
+.app.focus-mode .host-status { display: none; }
 .app[data-chrome="none"] .float { display: none; }
 
 /* ---------------------------------------------------------------- compact hosts (embeds, phones) */
@@ -790,12 +788,12 @@ button.toggle svg { width: 18px; height: 18px; }
   .timeline .compact-only { display: inline-flex; }
   .timeline .frame-list { flex: 1 1 auto; }
 }
-.app:has(.host-status:not([hidden]), .host-controls:not([hidden])) .panel {
+.app:has(.host-controls:not([hidden])) .panel {
   top: max(calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px), var(--pe-protected-bottom, 0px));
   max-height: calc(100% - var(--pe-protected-bottom, 0px) - var(--pe-edge-b));
 }
 @container pe (max-width: 640px) {
-  .app:has(.host-status:not([hidden]), .host-controls:not([hidden])) .zoombar {
+  .app:has(.host-controls:not([hidden])) .zoombar {
     top: max(calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px), var(--pe-protected-bottom, 0px));
   }
 }

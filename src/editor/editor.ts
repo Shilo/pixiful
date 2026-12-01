@@ -148,6 +148,9 @@ export class Editor {
   /** Pixel-perfect bookkeeping: how many retained stamps of this stroke cover each destination pixel. */
   private ink = new Map<number, number>();
   private strokeColor: Color = 0;
+  private paintRefused = false;
+
+  get paintRejected(): boolean { return this.paintRefused; }
   private dragOffset: { x: number; y: number } | null = null;
   private clipboard: PixelBuffer | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -171,7 +174,15 @@ export class Editor {
   /** While true, refusals are reported to the controller but not shown as notices (the host presents them). */
   quietRefusals = false;
   /** Whole-cel Move in progress (host sessions): one preview edit per moved cel. */
-  private celMove: { edits: CelEdit[]; targets: CelAddress[]; sx: number; sy: number; dx: number; dy: number } | null = null;
+  private celMove: {
+    edits: CelEdit[];
+    targets: CelAddress[];
+    limits: ReturnType<PixelDocument["translationLimits"]>;
+    sx: number;
+    sy: number;
+    dx: number;
+    dy: number;
+  } | null = null;
 
   constructor(doc?: PixelDocument) {
     this.setDocument(doc ?? new PixelDocument({ width: 32, height: 32 }));
@@ -638,6 +649,7 @@ export class Editor {
     this.last = { x, y };
     this.lastShapeInput = null; // a new gesture never previews toward the last one's end point
     this.strokeColor = p.button === 2 ? this.secondary : this.primary;
+    this.paintRefused = false;
     switch (this.tool) {
       case "pencil":
       case "eraser": {
@@ -647,7 +659,10 @@ export class Editor {
         this.trail = [[x, y]];
         this.ink.clear();
         this.stroking = true;
-        this.stamp(x, y);
+        if (!this.previewPaint(this.edit, () => this.stamp(x, y))) {
+          this.cancelStroke();
+          return;
+        }
         break;
       }
       case "shape": {
@@ -656,33 +671,18 @@ export class Editor {
         const label = { line: "Line", rect: "Rectangle", ellipse: "Ellipse" }[this.settings.shapeKind];
         this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, label);
         this.stroking = true;
-        this.drawShape(x, y, p);
+        if (!this.previewPaint(this.edit, () => this.drawShape(x, y, p))) {
+          this.cancelStroke();
+          return;
+        }
         break;
       }
       case "fill": {
         if (!this.canPaint()) return;
         this.commitFloating();
         const edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Fill");
-        for (const [fx, fy] of this.mirrored(x, y)) {
-          const rect = floodFill(edit.buffer, fx, fy, this.strokeColor, {
-            global: this.settings.fillGlobal || p.shift,
-            mask: this.selection?.mask ?? null,
-          });
-          if (rect) {
-            // Transparency lock: transparent pixels stay transparent.
-            if (this.alphaLocked) {
-              const w = edit.buffer.width;
-              for (let yy = rect.y; yy < rect.y + rect.h; yy++) {
-                for (let xx = rect.x; xx < rect.x + rect.w; xx++) {
-                  const j = yy * w + xx;
-                  if (edit.original[j]! >>> 24 === 0) edit.buffer.data[j] = edit.original[j]!;
-                }
-              }
-            }
-            edit.touch(rect);
-          }
-        }
-        edit.commit();
+        if (this.previewPaint(edit, () => this.fill(edit, x, y, p))) edit.commit();
+        else edit.cancel();
         break;
       }
       case "picker":
@@ -725,7 +725,7 @@ export class Editor {
 
   pointerMove(p: PointerInput): void {
     this.setHover(p);
-    if (!this.stroking || !this.start || !this.last) return;
+    if (!this.stroking || !this.start || !this.last || (this.paintRefused && this.tool !== "shape")) return;
     const x = Math.floor(p.x);
     const y = Math.floor(p.y);
     switch (this.tool) {
@@ -734,19 +734,20 @@ export class Editor {
         if (x === this.last.x && y === this.last.y) return;
         const from = this.last;
         let skipFirst = true;
-        line(from.x, from.y, x, y, (px, py) => {
-          if (skipFirst) {
-            skipFirst = false;
-            return;
-          }
-          this.continueStroke(px, py);
+        this.previewPaint(this.edit!, () => {
+          line(from.x, from.y, x, y, (px, py) => {
+            if (skipFirst) {
+              skipFirst = false;
+              return;
+            }
+            this.continueStroke(px, py);
+          });
         });
         break;
       }
       case "shape":
         this.lastShapeInput = p;
-        this.edit?.restore();
-        this.drawShape(x, y, p);
+        this.previewShape(p);
         break;
       case "picker":
         this.pick(x, y, this.pickSecondary);
@@ -776,10 +777,7 @@ export class Editor {
       return;
     }
     // Shapes commit exactly what the release position and modifiers describe.
-    if (this.tool === "shape" && this.edit && p) {
-      this.edit.restore();
-      this.drawShape(Math.floor(p.x), Math.floor(p.y), p);
-    }
+    if (this.tool === "shape" && p) this.previewShape(p);
     this.stroking = false;
     if (this.celMove) this.finishCelMove();
     if ((this.tool === "pencil" || this.tool === "eraser" || this.tool === "shape") && this.edit) {
@@ -808,8 +806,56 @@ export class Editor {
     if (!this.stroking || this.tool !== "shape" || !this.edit || !this.start) return;
     const p = this.lastShapeInput ?? { x: this.start.x + 0.5, y: this.start.y + 0.5, button: 0, shift: false, alt: false, ctrl: false };
     this.lastShapeInput = { ...p, ...mods };
-    this.edit.restore();
-    this.drawShape(Math.floor(p.x), Math.floor(p.y), this.lastShapeInput);
+    this.previewShape(this.lastShapeInput);
+  }
+
+  private previewShape(p: PointerInput): void {
+    const edit = this.edit;
+    if (!edit) return;
+    this.previewPaint(edit, () => {
+      edit.restore();
+      this.drawShape(Math.floor(p.x), Math.floor(p.y), p);
+    });
+  }
+
+  private previewPaint(edit: CelEdit, update: () => void): boolean {
+    try {
+      const refusal = edit.previewPaint(update);
+      if (!refusal) {
+        this.paintRefused = false;
+        return true;
+      }
+      // Keep earlier accepted pixels. Shapes can try again at another endpoint.
+      const firstRefusal = !this.paintRefused;
+      this.paintRefused = true;
+      if (firstRefusal) this.events.emit("refused", refusal);
+      return false;
+    } catch (err) {
+      edit.cancel();
+      if (edit === this.edit) this.cancelStroke();
+      throw err;
+    }
+  }
+
+  private fill(edit: CelEdit, x: number, y: number, p: PointerInput): void {
+    for (const [fx, fy] of this.mirrored(x, y)) {
+      const rect = floodFill(edit.buffer, fx, fy, this.strokeColor, {
+        global: this.settings.fillGlobal || p.shift,
+        mask: this.selection?.mask ?? null,
+      });
+      if (!rect) continue;
+      // Transparency lock: transparent pixels stay transparent.
+      if (this.alphaLocked) {
+        const w = edit.buffer.width;
+        for (let yy = rect.y; yy < rect.y + rect.h; yy++) {
+          for (let xx = rect.x; xx < rect.x + rect.w; xx++) {
+            const j = yy * w + xx;
+            if (edit.original[j]! >>> 24 === 0) edit.buffer.data[j] = edit.original[j]!;
+          }
+        }
+      }
+      edit.touch(rect);
+    }
   }
 
   /** Abandon an in-progress stroke (Escape, pointer cancel). */
@@ -1000,14 +1046,18 @@ export class Editor {
       }
     }
     const edits = targets.filter((t) => this.doc.hasCel(t.layerId, t.frameId)).map((t) => this.doc.beginEdit(t.layerId, t.frameId, "Move"));
-    this.celMove = { edits, targets, sx: x, sy: y, dx: 0, dy: 0 };
+    this.celMove = { edits, targets, limits: this.doc.translationLimits(targets), sx: x, sy: y, dx: 0, dy: 0 };
     this.stroking = true;
   }
 
   /** Shows the moved cels at an offset; the original pixels stay in each edit, so dragging back loses nothing. */
   private previewCelMove(dx: number, dy: number): void {
     const m = this.celMove;
-    if (!m || (m.dx === dx && m.dy === dy)) return;
+    if (!m) return;
+    const { minX, maxX, minY, maxY } = m.limits;
+    dx = clampInt(dx, minX, maxX);
+    dy = clampInt(dy, minY, maxY);
+    if (m.dx === dx && m.dy === dy) return;
     m.dx = dx;
     m.dy = dy;
     for (const e of m.edits) {
@@ -1143,8 +1193,10 @@ export class Editor {
     if (this.stroking || !this.canPaint()) return;
     if (this.doc.host && !this.floating && !this.selection) {
       // Host sessions move the whole cel (and its move group) as one checked step.
+      const targets = this.moveTargets();
+      const [safeDx, safeDy] = this.doc.clampNudge(targets, dx, dy);
       try {
-        this.doc.translateCels(this.moveTargets(), dx, dy, { label: "Move" });
+        this.doc.translateCels(targets, safeDx, safeDy, { label: "Move" });
       } catch (err) {
         if (!(err instanceof EditRefusedError)) throw err; // already reported as "refused"
       }

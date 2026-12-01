@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import { SHADE, VARIANT, BODY, backData, bodyData, composeDisplay, frontData, harness, probePolicy, sessionInput, W } from "./host-fixture.js";
 import { toHex, rgba } from "../../src/core/index.js";
+import type { EditProposal } from "../../src/index.js";
 
 const P = (x: number, y: number) => ({ x: x + 0.5, y: y + 0.5, button: 0, shift: false, alt: false, ctrl: false });
 
@@ -90,6 +91,81 @@ describe("probe 1: source and display", () => {
     expect(at(front.data, 4, 2, 1)).toEqual([9, 9, 9, 255]);
     expect(editor.doc.peekCel(A("front", "walk-1").layerId, A("front", "walk-1").frameId)!.get(15, 1)).toBe(0);
   });
+
+  it("refuses disallowed paint on pointer down before the canvas sees a preview", async () => {
+    const { ctl, editor, ids, A, events, flush } = setup();
+    const address = A("front", "walk-1");
+    const check = (proposal: EditProposal) => {
+      const cel = proposal.readProposed(address);
+      if (cel && at(cel.data, cel.width, 2, 1)[0] === 250) return "Choose an approved shade.";
+    };
+    ctl.setPolicy({ ...probePolicy(ids), previewPaint: check, preflight: check });
+    const seen: number[] = [];
+    editor.events.on("pixels", () => seen.push(editor.doc.peekCel(address.layerId, address.frameId)!.get(15, 4)));
+    editor.setSecondary(rgba(250, 0, 0));
+    const input = { ...P(15, 4), button: 2 };
+    editor.pointerDown(input);
+    expect(editor.stroking).toBe(false);
+    expect(seen).toEqual([]);
+    expect(editor.doc.peekCel(address.layerId, address.frameId)!.get(15, 4)).toBe(0);
+    await flush();
+    expect(events.filter((e) => e.type === "refused").map((e) => e.reason.message)).toEqual(["Choose an approved shade."]);
+    editor.pointerUp(input);
+    expect(editor.doc.history.size).toBe(0);
+  });
+
+  it("keeps the last allowed erase preview if a later update would empty the cel", async () => {
+    const { ctl, editor, A, events, flush } = setup();
+    const address = A("front", "walk-1");
+    const data = new Uint8ClampedArray(frontData().length);
+    data.set(SHADE, (1 * 4 + 1) * 4);
+    data.set(SHADE, (1 * 4 + 2) * 4);
+    ctl.execute({ type: "write", cels: [{ ...address, x: 13, y: 3, width: 4, height: 6, data }] });
+    const check = (proposal: EditProposal) => {
+      const cel = proposal.readProposed(address);
+      if (cel && !cel.data.some((byte, index) => index % 4 === 3 && byte > 0)) return "Keep at least one pixel.";
+    };
+    ctl.setPolicy({ previewPaint: check, preflight: check });
+    editor.setTool("eraser");
+    editor.pointerDown(P(14, 4));
+    editor.pointerMove(P(15, 4));
+    const buffer = editor.doc.peekCel(address.layerId, address.frameId)!;
+    expect(buffer.get(14, 4)).toBe(0);
+    expect(buffer.get(15, 4)).toBe(rgba(...SHADE));
+    editor.pointerUp(P(15, 4));
+    expect(at(ctl.readCel(address)!.data, 4, 1, 1)).toEqual([0, 0, 0, 0]);
+    expect(at(ctl.readCel(address)!.data, 4, 2, 1)).toEqual([...SHADE]);
+    await flush();
+    expect(events.filter((e) => e.type === "refused").map((e) => e.reason.message)).toEqual(["Keep at least one pixel."]);
+    ctl.undo();
+    expect(ctl.readCel(address)!.data).toEqual(data);
+    editor.pointerDown(P(14, 4));
+    editor.cancelStroke();
+    expect(ctl.readCel(address)!.data).toEqual(data);
+  });
+
+  it("lets a shape return to an allowed endpoint after a refused preview", () => {
+    const { ctl, editor, A } = setup();
+    const address = A("front", "walk-1");
+    const paint = rgba(250, 0, 0);
+    const check = (proposal: EditProposal) => {
+      const cel = proposal.readProposed(address);
+      if (cel && at(cel.data, cel.width, 3, 2)[0] === 250) return "This pixel is reserved.";
+    };
+    ctl.setPolicy({ previewPaint: check, preflight: check });
+    editor.setPrimary(paint);
+    editor.setTool("shape");
+    editor.updateSettings({ shapeKind: "line", size: 1 });
+    const live = editor.doc.peekCel(address.layerId, address.frameId)!;
+    editor.pointerDown(P(13, 5));
+    editor.pointerMove(P(16, 5));
+    expect(live.get(16, 5)).not.toBe(paint);
+    editor.pointerMove(P(15, 5));
+    expect(live.get(15, 5)).toBe(paint);
+    editor.pointerUp(P(15, 5));
+    expect(at(ctl.readCel(address)!.data, 4, 2, 2)).toEqual([250, 0, 0, 255]);
+    expect(editor.doc.history.size).toBe(1);
+  });
 });
 
 describe("probe 2: Move of offset parts", () => {
@@ -136,7 +212,7 @@ describe("probe 2: Move of offset parts", () => {
     const { ctl, editor, A } = setup();
     editor.setTool("move");
     editor.pointerDown(P(14, 5));
-    editor.pointerMove(P(19, 5)); // far right: the preview clips the front part
+    editor.pointerMove(P(19, 5)); // the front part is already at its right edge
     editor.pointerMove(P(14, 9));
     editor.pointerMove(P(14, 6)); // back inside: one pixel down
     editor.pointerUp(P(14, 6));
@@ -148,14 +224,36 @@ describe("probe 2: Move of offset parts", () => {
     expect(editor.doc.history.size).toBe(1);
   });
 
-  it("a drag that ends clipped is refused and leaves the original bytes", () => {
-    const { ctl, editor, A } = setup();
+  it("clamps a drag at the shared edge before preview and commits the fitting axis", async () => {
+    const { ctl, editor, A, events, flush } = setup();
     editor.setTool("move");
     editor.pointerDown(P(14, 5));
-    editor.pointerMove(P(16, 5));
-    editor.pointerUp(P(16, 5));
-    expect([...ctl.readCel(A("front", "walk-1"))!.data]).toEqual([...frontData()]);
-    expect(editor.doc.history.size).toBe(0);
+    editor.pointerMove(P(16, 8));
+    const front = A("front", "walk-1");
+    const back = A("back", "walk-1");
+    expect(editor.doc.peekCel(front.layerId, front.frameId)!.get(16, 6)).toBe(rgba(255, 255, 255));
+    expect(editor.doc.peekCel(back.layerId, back.frameId)!.get(2, 7)).toBe(rgba(10, 200, 30, 128));
+    editor.pointerUp(P(16, 8));
+    expect(at(ctl.readCel(front)!.data, 4, 3, 3)).toEqual([255, 255, 255, 255]);
+    expect(at(ctl.readCel(back)!.data, 5, 0, 2)).toEqual([10, 200, 30, 128]);
+    expect(editor.doc.history.size).toBe(1);
+    await flush();
+    expect(events.some((e) => e.type === "refused")).toBe(false);
+    expect(events.filter((e) => e.type === "commit")).toHaveLength(1);
+  });
+
+  it("clamps an accelerated nudge and leaves repeated nudges at the edge quiet", async () => {
+    const { ctl, editor, A, events, flush } = setup();
+    editor.setTool("move");
+    editor.nudge(0, 8);
+    expect(at(ctl.readCel(A("front", "walk-1"))!.data, 4, 3, 3)).toEqual([255, 255, 255, 255]);
+    expect(at(ctl.readCel(A("back", "walk-1"))!.data, 5, 0, 2)).toEqual([10, 200, 30, 128]);
+    editor.nudge(0, 1);
+    editor.nudge(1, 0);
+    editor.nudge(1, 0);
+    expect(editor.doc.history.size).toBe(1);
+    await flush();
+    expect(events.some((e) => e.type === "refused")).toBe(false);
   });
 });
 

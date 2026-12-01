@@ -70,6 +70,13 @@ export interface EditPolicy {
    */
   preflight?: (proposal: EditProposal) => boolean | string | void;
   /**
+   * Optional synchronous check of built-in brush, eraser, shape and fill updates
+   * before they become visible. Keep it fast and free of side effects; it can
+   * run on each pointer sample. A refusal keeps the last accepted preview.
+   * Use preflight for constraints that must hold for every committed change.
+   */
+  previewPaint?: EditPolicy["preflight"];
+  /**
    * The cels the Move tool translates together with the edit target (for
    * example every part of one item). The target itself is always included.
    */

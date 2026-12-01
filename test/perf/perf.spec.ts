@@ -276,7 +276,7 @@ test("interaction: sustained Move keyboard repeat across a sparse host clip", as
     );
     for (let i = 0; i < 3; i++) dispatch("ArrowRight", { repeat: true });
     await settle();
-    const afterRefusals = checkPixels(steps);
+    const atEdge = checkPixels(steps);
     const left = await measure("ArrowLeft");
     const reversed = checkPixels(0);
     const reversedThumbs = await waitForThumbs((images) =>
@@ -295,13 +295,9 @@ test("interaction: sustained Move keyboard repeat across a sparse host clip", as
       wholeGroup: event.changes.flatMap((change) => change.kind === "pixels" && change.layerId === ids.layers.gear ? [change.frameId] : []).sort().join() === expectedFrames
         && event.changes.length === frameCount,
     }] : []);
-    const last = group.at(-1)!;
-    const refusals = events.flatMap((event) => event.type === "refused" ? [{
-      code: event.reason.code,
-      lastCel: event.reason.address?.frameId === last.frameId && event.reason.address.layerId === last.layerId,
-    }] : []);
+    const refusals = events.filter((event) => event.type === "refused");
     return {
-      size, frameCount, repeatMs, steps, right, left, moved, afterRefusals, reversed, undo, commits, refusals,
+      size, frameCount, repeatMs, steps, right, left, moved, atEdge, reversed, undo, commits, refusals,
       contextUnchanged: equal(controller.readCel({ layerId: ids.layers.context!, frameId: group[0]!.frameId })!.data, context.data),
       thumbnails: {
         occurrences: originalThumbs.length,
@@ -323,10 +319,10 @@ test("interaction: sustained Move keyboard repeat across a sparse host clip", as
   };
   expect([report.right.handled, report.left.handled]).toEqual([report.steps, report.steps]);
   expect([report.right.framesMs.length > 0, report.left.framesMs.length > 0]).toEqual([true, true]);
-  expect([report.moved, report.afterRefusals, report.reversed, ...report.undo]).toEqual([[], [], [], [], []]);
+  expect([report.moved, report.atEdge, report.reversed, ...report.undo]).toEqual([[], [], [], [], []]);
   expect(report.contextUnchanged).toBe(true);
   expect(report.thumbnails).toEqual({ occurrences: 2, updated: true, reversed: true });
-  expect(report.refusals).toEqual(Array.from({ length: 3 }, () => ({ code: "clipped", lastCel: true })));
+  expect(report.refusals).toEqual([]);
   expect(report.commits).toEqual([
     ...Array.from({ length: 2 * report.steps }, () => ({ origin: "user", label: "Move", wholeGroup: true })),
     ...Array.from({ length: 2 }, () => ({ origin: "undo", label: "Move", wholeGroup: true })),
