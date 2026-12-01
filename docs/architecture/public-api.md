@@ -205,6 +205,10 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 | `setClips(clips or null)` | Scopes the filmstrip, `,` and `.`, playback and onion skin to host clips: `{ key, name, occurrences: [{ frameId, duration?, label? }] }`, with repeated frames allowed. When no registered clip is active, the filmstrip steps out of the way for the artwork. `null` restores the whole document. View state: separate from Undo and cleared by `load`. |
 | `setActiveClip(key or null, occurrence?)` | Makes a clip active and moves the target to a position in it (by default the target's own, or the first). `getState()` reports `activeClip`, `activeOccurrence` and `displayOccurrence`. `setTarget()` outside the clip ends it. |
 
+An editable reflection maps coordinates to the canonical cel. Save, undo and host reads address
+that cel. Hosts can store independent artwork for a reflected facing by keeping that ownership in
+the saved document and consulting it in `editable(target)` after reopening.
+
 ### Native host chrome
 
 Use `setHostChrome({ controls, timelineControls, fitLabel, renameLayers, toolOptions, status })` with full chrome. Each property is optional. `controls` appear in the top chrome. `timelineControls` replace the clip label and stay available when playback is collapsed or there is no active clip. Native selects use the longest choice when space allows. Set `renameLayers: false` when the host owns layer names. `fullscreen: { enterLabel, exitLabel }` adds browser fullscreen to the Document menu. `paintPalette` overrides the visible paint choices and samples the active cel with the Eyedropper. It does not mutate the document palette or history. A localized `fitLabel` adds a persistent Fit button to the main toolbar. It recenters the artwork and restores fitted zoom, like pressing 0 or double middle-clicking the canvas. Use `onClose` and `setSaveControl()` for the editor's own Close and Save actions.
