@@ -6,7 +6,7 @@ import {
   ALL_CAPABILITIES, CAPABILITY_LABEL, PRESET_CAPABILITIES, policyVerdict, refuse,
   type Capabilities, type CelAddress, type EditProposal, type HostSessionState,
 } from "./session.js";
-import type { Refusal } from "../errors.js";
+import { EditRefusedError, type Refusal } from "../errors.js";
 
 export interface Layer {
   readonly id: string;
@@ -1083,6 +1083,7 @@ export class CelEdit {
   private bounds: Rect | null = null;
   private stagedPaint: { rect: Rect | null } | null = null;
   private done = false;
+  private rejected = false;
   /** Write boundary when smaller than the cel (host sessions); pixels outside it are kept. */
   private readonly limit: Rect | null;
   /** Where the edit came from, for the committed-change feed. */
@@ -1109,6 +1110,10 @@ export class CelEdit {
 
   get dirtyRect(): Rect | null {
     return this.bounds;
+  }
+
+  get commitRefused(): boolean {
+    return this.rejected;
   }
 
   /** Read-only view of the cel as it was when the edit began. */
@@ -1268,7 +1273,10 @@ export class CelEdit {
       for (const p of patches) this.buffer.write(p.r, p.before);
       this.releaseIfFresh();
       doc.emit({ type: "pixels", layerId, frameId, rect: dirty });
-      if (err instanceof Error && err.name === "EditRefusedError") return false;
+      if (err instanceof EditRefusedError) {
+        this.rejected = true;
+        return false;
+      }
       throw err;
     }
     const fresh = this.createdCel;

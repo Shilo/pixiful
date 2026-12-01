@@ -566,6 +566,10 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
     var(--pe-surface-solid);
 }
 .menu { display: flex; flex-direction: column; min-width: 220px; }
+.menu-note {
+  box-sizing: border-box; max-inline-size: 34ch; padding: 5px 10px;
+  color: var(--pe-label-2); font-size: 12px; line-height: 1.35; overflow-wrap: anywhere;
+}
 .menu button { justify-content: flex-start; width: 100%; height: 30px; padding: 0 10px; gap: 10px; border-radius: 7px; }
 .menu button svg { width: 18px; height: 18px; color: var(--pe-label-2); }
 .menu button:disabled svg { color: var(--pe-label-3); }

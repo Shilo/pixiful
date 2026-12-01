@@ -1,8 +1,9 @@
 /** Regressions for iteration 6 (docs/iterations/iteration-6/decisions.md and engineering.md). */
 import { expect, test, type Page } from "@playwright/test";
+import type { EditorState } from "../../src/types.js";
 import { click, docToClient, drawLine, openApp, pixelAt, shadow } from "./helpers.js";
 
-type Ed = HTMLElement & { getState(): { primary: string; mirrorX: boolean } | null; exportImage(o?: object): Promise<Blob> };
+type Ed = HTMLElement & { getState(): EditorState | null; exportImage(o?: object): Promise<Blob> };
 const state = (page: Page) => page.evaluate(() => (document.querySelector("pixel-editor") as unknown as Ed).getState());
 
 test.describe("iteration 6: first run", () => {
@@ -285,6 +286,42 @@ test.describe("iteration 6: compact hosts", () => {
 
 test.describe("iteration 6: touch", () => {
   test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+
+  test("deferred touch taps cancel when their tool or frame changes", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "split touch contacts are driven through the Chromium DevTools protocol");
+    await openApp(page);
+    const ed = shadow(page);
+    await ed.locator(".stage canvas").focus();
+    const cdp = await page.context().newCDPSession(page);
+    const startTap = async () => {
+      const { x, y } = await docToClient(page, 5, 5);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: Math.round(x), y: Math.round(y) }] });
+    };
+    const endTap = () => cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    await page.keyboard.down("Alt");
+    expect((await state(page))!.tool).toBe("picker");
+    await startTap();
+    await page.keyboard.up("Alt");
+    expect((await state(page))!.tool).toBe("pencil");
+    await endTap();
+    expect((await pixelAt(page, 5, 5))[3]).toBe(0);
+
+    await page.keyboard.press("Alt+n");
+    const currentFrame = ed.locator(".frame.frame-current .num");
+    await expect(currentFrame).toHaveText("2");
+    await page.keyboard.press("g");
+    expect((await state(page))!.tool).toBe("fill");
+    await startTap();
+    await page.keyboard.press(",");
+    await expect(currentFrame).toHaveText("1");
+    await endTap();
+    expect((await pixelAt(page, 5, 5))[3]).toBe(0);
+
+    const { x, y } = await docToClient(page, 5, 5);
+    await page.touchscreen.tap(x, y);
+    expect((await pixelAt(page, 5, 5))[3]).toBe(255);
+  });
 
   test("a two-finger tap undoes and a three-finger tap redoes", async ({ page, browserName }) => {
     test.skip(browserName !== "chromium", "multi-touch is driven through the Chromium DevTools protocol");

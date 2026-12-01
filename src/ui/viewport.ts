@@ -128,9 +128,15 @@ export class Viewport {
   private drawingPointer: number | null = null;
   /** Pointer type of the stroke in progress (a pen owns the canvas until it lifts). */
   private drawingType = "";
-  /** A one-finger Fill or Eyedropper tap waits for pointer-up, so a second finger can still claim a pinch. */
   private lastInsets = { top: 0, right: 0, bottom: 0, left: 0 };
-  private pendingTap: { id: number; input: PointerInput } | null = null;
+  /** A one-finger Fill or Eyedropper tap waits for pointer-up, so a second finger can still claim a pinch. */
+  private pendingTap: {
+    id: number;
+    input: PointerInput;
+    tool: "fill" | "picker";
+    layerId: string;
+    frameId: string;
+  } | null = null;
   private fitted = false;
   private lastZoom = 0;
   /** True once the user zoomed or panned; until then resizes keep the art fitted. */
@@ -193,12 +199,14 @@ export class Viewport {
         this.invalidate(rect);
       }),
       editor.events.on("display", () => {
+        this.invalidatePendingTap();
         this.onionCanvas = null;
         this.invalidate(null);
       }),
       editor.events.on("overlay", () => this.request()),
       editor.events.on("history", () => this.playCache?.clear()),
       editor.events.on("frame", () => {
+        this.invalidatePendingTap();
         this.onionCanvas = null;
         this.invalidate(null);
       }),
@@ -208,10 +216,12 @@ export class Viewport {
         this.invalidate(null);
       }),
       editor.events.on("state", () => {
+        this.invalidatePendingTap();
         this.syncAnts();
         this.request();
       }),
       editor.events.on("document", () => {
+        this.pendingTap = null;
         this.playCache?.clear();
         this.allocComposite();
         this.fitted = false;
@@ -1015,6 +1025,14 @@ export class Viewport {
     return { x: p.x, y: p.y, button: e.button === 2 ? 2 : 0, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey };
   }
 
+  private invalidatePendingTap(): void {
+    const tap = this.pendingTap;
+    if (!tap) return;
+    const ed = this.editor;
+    if (ed.playing || ed.stroking || ed.hostTool !== null || ed.tool !== tap.tool ||
+        ed.activeLayerId !== tap.layerId || ed.activeFrameId !== tap.frameId) this.pendingTap = null;
+  }
+
   private bindInput(): void {
     const c = this.canvas;
     const on = <K extends keyof HTMLElementEventMap>(t: K, fn: (e: HTMLElementEventMap[K]) => void, opts?: AddEventListenerOptions) => {
@@ -1042,10 +1060,10 @@ export class Viewport {
       }
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType, t: e.timeStamp, x0: e.clientX, y0: e.clientY });
       c.setPointerCapture(e.pointerId);
-        const touches = [...this.pointers.values()].filter((q) => q.type === "touch");
+      const touches = [...this.pointers.values()].filter((q) => q.type === "touch");
+      if (this.pointers.size > 1) this.pendingTap = null;
       if (e.pointerType === "touch" && touches.length === 2 && this.pointers.size === 2) {
         // Second finger: abandon any stroke or one-finger pan and start pinch-zoom (only ever from two touches).
-        this.pendingTap = null;
         if (this.panning) {
           this.panning = null;
           delete this.stage.dataset.cursor;
@@ -1114,8 +1132,9 @@ export class Viewport {
       if (eraserEnd && this.editor.tool !== "eraser") {
         this.penEraser = this.editor.holdTool("eraser");
       }
-      if (e.pointerType === "touch" && (this.editor.tool === "fill" || this.editor.tool === "picker")) {
-        this.pendingTap = { id: e.pointerId, input: this.input(e) };
+      const ed = this.editor;
+      if (e.pointerType === "touch" && (ed.tool === "fill" || ed.tool === "picker")) {
+        this.pendingTap = { id: e.pointerId, input: this.input(e), tool: ed.tool, layerId: ed.activeLayerId, frameId: ed.activeFrameId };
         return;
       }
       this.drawingPointer = e.pointerId;
@@ -1212,6 +1231,7 @@ export class Viewport {
       }
       if (!this.pointers.has(e.pointerId) && this.drawingPointer !== e.pointerId) return; // an ignored contact
       this.pointers.delete(e.pointerId);
+      this.invalidatePendingTap();
       const tap = this.pendingTap;
       if (tap && tap.id === e.pointerId) {
         this.pendingTap = null;

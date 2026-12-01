@@ -1149,13 +1149,13 @@ export class Editor {
   }
 
   /** Lift the selected pixels (or the whole layer) into a floating buffer. */
-  private lift(): void {
+  private lift(label = "Move selection"): void {
     const sel = this.selection ?? (() => {
       const bounds = this.doc.peekCel(this.activeLayerId, this.activeFrameId)?.contentBounds();
       return bounds ? Selection.rect(this.doc.width, this.doc.height, bounds) : null;
     })();
     if (!sel) return;
-    this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Move");
+    this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, label);
     const buffer = sel.extract(this.edit.buffer);
     const b = sel.bounds;
     const mask = new PixelBuffer(b.w, b.h);
@@ -1287,8 +1287,7 @@ export class Editor {
       this.events.emit("refused", { code: "clipped", message: "Part of the selection is outside this piece. Move it inside, or press Escape to cancel." });
       return false;
     }
-    this.commitFloating();
-    return true;
+    return this.commitFloating();
   }
 
   /**
@@ -1296,12 +1295,12 @@ export class Editor {
    * by host commands. A block that would clip outside its piece (host sessions) is never placed
    * clipped: it is put back where it came from, so no pixel is lost.
    */
-  commitFloating(): void {
-    if (!this.floating) return;
+  commitFloating(): boolean {
+    if (!this.floating) return true;
     if (this.floatingOverhangs) {
       this.cancelFloating();
       this.events.emit("refused", { code: "clipped", message: "The selection did not fit this piece, so it was put back." });
-      return;
+      return false;
     }
     const edit = this.edit;
     this.edit = null;
@@ -1311,6 +1310,7 @@ export class Editor {
     this.syncDirty();
     this.events.emit("overlay", undefined);
     this.events.emit("state", undefined);
+    return !edit?.commitRefused;
   }
 
   cancelFloating(): void {
@@ -1335,7 +1335,7 @@ export class Editor {
     if (this.stroking || !this.canPaint()) return;
     if (!this.selection && !this.floating && !this.toolAllowed("move")) return this.refuseTool("move");
     const wasFloating = this.floating !== null;
-    if (!this.floating) this.lift();
+    if (!this.floating) this.lift(kind === "flipH" ? "Flip horizontally" : kind === "flipV" ? "Flip vertically" : "Rotate");
     const f = this.floating;
     if (!f) return;
     const fn = kind === "flipH" ? flipHorizontal : kind === "flipV" ? flipVertical : rotateClockwise;

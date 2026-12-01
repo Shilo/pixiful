@@ -867,6 +867,13 @@ test.describe("native host chrome", () => {
           await expect(notice).toBeHidden();
           expect(await geometry()).toEqual(withSaveIndicator);
         }
+        await editor.locator(".doc-btn").click();
+        const menu = editor.getByRole("menu");
+        const draftNote = menu.getByText("Recovery draft available.", { exact: true });
+        await expect(draftNote).toBeVisible();
+        await expect(menu.getByRole("menuitem", { name: "Recovery draft available." })).toHaveCount(0);
+        await expect(editor.locator(".pop")).toBeInViewport({ ratio: 1 });
+        await menu.getByRole("menuitem", { name: /Shortcuts and gestures/ }).click({ trial: true });
       });
     });
   }

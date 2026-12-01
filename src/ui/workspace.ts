@@ -1169,7 +1169,7 @@ export class Workspace {
     }
     // Focus mode hides all chrome. (Not on Tab: that would trap keyboard users.)
     if (k === "f" && !ev.shiftKey && !ev.altKey && !this.hostChrome?.timelineControls?.length) return handled(() => this.setFocusMode(!this.app.classList.contains("focus-mode")));
-    if (k === "o" && !ev.shiftKey && !ev.altKey) return handled(() => ed.setOnionSkin(!ed.onionSkin));
+    if (k === "o" && !ev.shiftKey && !ev.altKey && !this.viewport.hasDisplay) return handled(() => ed.setOnionSkin(!ed.onionSkin));
     if (ev.key === "?" || (ev.shiftKey && k === "/")) return handled(() => this.openShortcuts());
   }
 
@@ -1290,6 +1290,7 @@ export class Workspace {
     e.layersBtn.setAttribute("aria-pressed", String(this.drawerOpen));
     e.layersBtn.dataset.tip = tip("Layers", undefined, doc.layers.length > 1 ? `${doc.layers.length} layers · stack parts of your drawing` : "Stack parts of your drawing");
     e.animateBtn.setAttribute("aria-pressed", String(this.timelineShown));
+    e.onionBtn.hidden = this.viewport.hasDisplay;
     e.onionBtn.setAttribute("aria-pressed", String(ed.onionSkin));
     this.describeTips();
   }
@@ -2283,7 +2284,7 @@ export class Workspace {
       if ((placement === "above" || placement === "below") && !content.classList.contains("colors")) {
         // A tall popover keeps its own anchor clear too, so a second tap can close it.
         const above = r.top - minTop - 6;
-        const below = maxBottom - r.bottom - 6;
+        const below = maxBottom - Math.max(minTop, r.bottom + 6);
         const preferred = placement === "above" ? above : below;
         pop.style.maxHeight = `${Math.max(0, room)}px`;
         if (pop.offsetHeight > preferred && (placement === "above" ? below > above : above > below)) {
@@ -2385,13 +2386,17 @@ export class Workspace {
     focusables()[0]?.focus();
   }
 
-  private menu(anchor: HTMLElement, items: Array<{ label: string; icon?: IconName; kbd?: string; run: () => void; disabled?: boolean } | "sep">, placement?: Placement): void {
+  private menu(anchor: HTMLElement, items: Array<{ label: string; icon?: IconName; kbd?: string; run: () => void; disabled?: boolean } | { note: string } | "sep">, placement?: Placement): void {
     const m = h("div", { class: "menu", role: "menu" });
     // Never a leading, trailing or doubled separator.
     items = items.filter((it, i, a) => it !== "sep" || (i > 0 && i < a.length - 1 && a[i - 1] !== "sep"));
     for (const it of items) {
       if (it === "sep") {
         m.append(h("hr"));
+        continue;
+      }
+      if ("note" in it) {
+        m.append(h("div", { class: "menu-note" }, it.note));
         continue;
       }
       m.append(
@@ -2449,7 +2454,7 @@ export class Workspace {
     this.menu(this.els.docBtn, [
       ...[this.hostSaveControl?.feedback === "button" && this.hostSaveMessage, this.hostSaveControl?.detail]
         .filter((message): message is string => !!message)
-        .map((label) => ({ label, disabled: true, run: () => {} })),
+        .map((note) => ({ note })),
       // Actions the host policy refuses are not offered at all (rather than shown disabled).
       ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as IconName, kbd: `${mod}${alt}N`, run: () => this.openNewDialog() }),
       ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as IconName, kbd: `${mod}O`, run: () => void this.openFromPicker() }),
@@ -2511,7 +2516,7 @@ export class Workspace {
       "sep",
       { label: v.grid ? "Hide pixel grid" : "Show pixel grid", kbd: `${mod}'`, run: () => this.toggleGrid() },
       { label: v.showRulers ? "Hide rulers" : "Show rulers", run: () => { v.showRulers = !v.showRulers; v.center(); this.renderCoords(); } },
-      { label: this.editor.onionSkin ? "Hide onion skin" : "Show onion skin", kbd: "O", run: () => this.editor.setOnionSkin(!this.editor.onionSkin) },
+      ...(!v.hasDisplay ? [{ label: this.editor.onionSkin ? "Hide onion skin" : "Show onion skin", kbd: "O", run: () => this.editor.setOnionSkin(!this.editor.onionSkin) }] : []),
       ...(!this.hostChrome?.timelineControls?.length ? [{ label: "Hide controls", kbd: "F", run: () => this.setFocusMode(true) }] : []),
     ]);
   }
@@ -2777,7 +2782,7 @@ export class Workspace {
     return [
       ...(hidden(this.els.prevFrame) ? [{ label: "Previous frame", icon: "prev" as const, kbd: ",", run: () => ed.stepFrame(-1) }] : []),
       ...(hidden(this.els.nextFrame) ? [{ label: "Next frame", icon: "next" as const, kbd: ".", run: () => ed.stepFrame(1) }] : []),
-      ...(hidden(this.els.onionBtn) ? [{ label: ed.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion" as const, kbd: "O", run: () => ed.setOnionSkin(!ed.onionSkin) }] : []),
+      ...(!this.viewport.hasDisplay && hidden(this.els.onionBtn) ? [{ label: ed.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion" as const, kbd: "O", run: () => ed.setOnionSkin(!ed.onionSkin) }] : []),
       ...(doc.can("timing") && hidden(this.els.frameDuration) ? [{ label: "Frame duration…", run: () => this.openDurationDialog() }] : []),
       ...(doc.can("frames") ? [
         ...(hidden(inline("Duplicate frame")) ? [{ label: "Duplicate frame", kbd: `${shift}${alt}N`, run: () => ed.addFrame(true) }] : []),
@@ -3214,7 +3219,7 @@ export class Workspace {
         ...row(doc.can("frames"), "Duplicate frame", `${shift}${alt}N`),
         ...row(this.timelineAvailable, "Previous / next frame", ", / ."),
         ...row(this.timelineAvailable, "Play / pause", "Enter"),
-        ...row(this.timelineAvailable, "Onion skin", "O"),
+        ...row(this.timelineAvailable && !this.viewport.hasDisplay, "Onion skin", "O"),
       ]],
       ["File", [
         ...row(doc.can("replaceDocument"), "New", `${mod}${alt}N`),
@@ -3556,7 +3561,7 @@ export class Workspace {
         this.editor.events.emit("refused", { code: "clipped", message: "Place the selection inside the piece, or press Escape to cancel it, then save." });
         return false;
       }
-      this.editor.commitFloating();
+      if (!this.editor.commitFloating()) return false;
       this.editor.events.emit("saverequest", undefined);
       return false;
     }
