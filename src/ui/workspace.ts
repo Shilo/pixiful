@@ -2568,7 +2568,7 @@ export class Workspace {
     const pin = h("button", {
       type: "button",
       class: "icon pin",
-      html: icon("palette"),
+      html: icon("pin"),
       onclick: () => {
         this.colorsPinned = !this.colorsPinned;
         sync();
@@ -2660,8 +2660,8 @@ export class Workspace {
       tSecondary.setAttribute("aria-checked", String(which === "secondary"));
       whichLabel.textContent = which === "primary" ? "Main colour" : "Second colour";
       pin.setAttribute("aria-pressed", String(this.colorsPinned));
-      pin.setAttribute("aria-label", this.colorsPinned ? "Unpin colours" : "Keep colours open");
-      pin.dataset.tip = this.colorsPinned ? "Let it close" : tip("Keep open", undefined, "Stays open while you draw");
+      pin.setAttribute("aria-label", "Pin colours");
+      pin.dataset.tip = this.colorsPinned ? "Unpin colours" : tip("Pin colours", undefined, "Stays open while you draw");
       const cur = current();
       let tabbable = false;
       for (const b of grid.querySelectorAll<HTMLElement>(".swatch")) {
@@ -3527,12 +3527,11 @@ export class Workspace {
     const shortcut = `${mod}S`;
     btn.setAttribute("aria-description", [shortcut, detail].filter(Boolean).join(". "));
     const indicator = this.els.saveIndicator;
-    indicator.hidden = !inline;
     const visualState = this.hostSaveStatus;
+    indicator.hidden = !inline || visualState === "idle";
     if (indicator.dataset.state !== visualState) {
       indicator.dataset.state = visualState;
-      const glyph = visualState === "saved" ? "check" : visualState === "error" ? "close" : "file";
-      indicator.innerHTML = pending ? "" : icon(glyph);
+      indicator.innerHTML = visualState === "saved" ? icon("check") : visualState === "error" ? icon("close") : "";
     }
     if (this.els.saveText.textContent !== text) this.els.saveText.textContent = text;
     if (this.els.saveCompactText.textContent !== (compact ?? "")) this.els.saveCompactText.textContent = compact ?? "";

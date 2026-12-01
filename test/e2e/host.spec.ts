@@ -840,16 +840,18 @@ test.describe("native host chrome", () => {
         });
         await expect(notice).toBeHidden({ timeout: 8000 });
         const withSaveIndicator = await geometry();
-        const centered = () => save.evaluate((button) => {
-          const label = [...button.querySelectorAll<HTMLElement>(".save-text, .save-compact-text")]
-            .find((element) => element.getClientRects().length)!;
+        const centered = (selector: string) => save.evaluate((button, selector) => {
+          const face = [...button.querySelectorAll<HTMLElement>(selector)]
+            .find((element) => element.getClientRects().length && getComputedStyle(element).visibility === "visible")!;
           const midpoint = (element: Element) => {
             const rect = element.getBoundingClientRect();
             return rect.left + rect.width / 2;
           };
-          return Math.abs(midpoint(button) - midpoint(label));
-        });
-        expect(await centered()).toBeLessThan(1);
+          return Math.abs(midpoint(button) - midpoint(face));
+        }, selector);
+        const indicator = save.locator(".save-indicator");
+        await expect(indicator).toBeHidden();
+        expect(await centered(".save-text, .save-compact-text")).toBeLessThan(1);
         for (const state of ["saving", "saved", "error"] as const) {
           const description = state === "saving" ? "Saving…" : state === "saved" ? "Saved" : saveError;
           await page.evaluate(({ state, description }) => {
@@ -860,6 +862,8 @@ test.describe("native host chrome", () => {
           }, { state, description });
           await expect(save).toHaveAccessibleDescription(new RegExp("S\\. " + description.replace(".", "\\.") + " Recovery draft available\\."));
           await expect(save).toHaveAttribute("aria-busy", String(state === "saving"));
+          await expect(indicator).toBeVisible();
+          expect(await centered(".save-indicator")).toBeLessThan(1);
           await expect(notice).toBeHidden();
           expect(await geometry()).toEqual(withSaveIndicator);
         }
@@ -903,9 +907,14 @@ test.describe("native host chrome", () => {
     for (const dropdown of [animation, facing]) {
       const style = await dropdown.evaluate((field) => {
         const { appearance, alignItems } = getComputedStyle(field);
-        return { appearance, alignItems };
+        const fieldRect = field.getBoundingClientRect();
+        const arrowRect = field.parentElement!.querySelector(".chev")!.getBoundingClientRect();
+        const alignment = fieldRect.top + fieldRect.height / 2 - (arrowRect.top + arrowRect.height / 2);
+        return { appearance, alignItems, height: fieldRect.height, alignment };
       });
       if (style.appearance === "base-select") expect(style.alignItems).toBe("center");
+      expect(style.height).toBe(28);
+      expect(Math.abs(style.alignment)).toBeLessThan(1);
     }
 
     const canvas = editor.getByRole("application");

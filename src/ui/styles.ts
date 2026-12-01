@@ -485,7 +485,16 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .timeline-context .host-select { flex: 0 1 auto; min-width: 0; }
 .timeline-context .host-control-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .timeline-context .select-box { min-width: 0; max-width: 100%; }
-.timeline-context select { max-width: 100%; text-overflow: ellipsis; }
+.timeline-context .select-box select {
+  height: 28px;
+  padding-block: 0; padding-inline: 9px 24px; line-height: 1.25;
+  max-width: 100%; text-overflow: ellipsis;
+}
+.timeline-context .select-box .chev { inset-inline: auto 6px; }
+.timeline-context .select-box .chev svg { width: 14px; height: 14px; }
+@media (pointer: coarse) {
+  .timeline-context .select-box select { height: var(--pe-ctl); }
+}
 .timeline-context option { background: var(--pe-surface-solid); color: var(--pe-label); }
 @supports (appearance: base-select) {
   .timeline-context select, .timeline-context select::picker(select) { appearance: base-select; }
@@ -738,15 +747,13 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .app.save-compact .save-btn:has(.save-compact-text:not([hidden])) .save-text { display: none; }
 .app.save-compact .save-compact-text:not([hidden]) { display: inline; }
 .bar.trail:has(.save-btn:not([hidden])) { height: auto; min-height: calc(var(--pe-ctl) + 12px); padding-block: 5px; }
-.save-btn { white-space: nowrap; }
-.save-btn:has(.save-indicator:not([hidden])) { display: inline-grid; place-items: center; }
-.save-btn:has(.save-indicator:not([hidden])) > span { grid-area: 1 / 1; }
-.save-btn:has(.save-indicator:not([hidden]):not([data-state="idle"])) :is(.save-text, .save-compact-text) { visibility: hidden; }
+.save-btn { position: relative; white-space: nowrap; }
+.save-btn:has(.save-indicator:not([hidden])) :is(.save-text, .save-compact-text) { visibility: hidden; }
 .save-indicator:not([hidden]) {
-  display: inline-grid; place-items: center; flex: none; inline-size: 16px; block-size: 16px;
+  position: absolute; inset: 0; margin: auto; pointer-events: none;
+  display: grid; place-items: center; inline-size: 16px; block-size: 16px;
 }
 .save-indicator .icon { width: 16px; height: 16px; }
-.save-indicator[data-state="idle"] { visibility: hidden; }
 .save-indicator[data-state="saving"]::before {
   content: ""; width: 12px; height: 12px; border: 1.5px solid currentColor; border-inline-end-color: transparent;
   border-radius: 50%; animation: pe-save-spin .7s linear infinite;
