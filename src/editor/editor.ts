@@ -159,6 +159,23 @@ export class Editor {
   playFrameId: string | null = null;
   /** Set while a host-supplied composite is displayed: painting is refused, picking samples source pixels. */
   displayReadOnly: string | null = null;
+  /** Native horizontal interval reflected in an editable host display. Raster history stays in source coordinates. */
+  displayReflection: Readonly<{ x: number; width: number }> | null = null;
+
+  /** Converts a horizontal pixel edge between the source and its displayed position. */
+  rasterEdgeX(x: number): number {
+    const bounds = this.displayReflection;
+    return bounds ? 2 * bounds.x + bounds.width - x : x;
+  }
+
+  /** Converts a column between the source and its displayed position. */
+  rasterPixelX(x: number): number {
+    return this.rasterEdgeX(x + 0.5) - 0.5;
+  }
+
+  rasterDeltaX(dx: number): number {
+    return this.displayReflection ? -dx : dx;
+  }
   /** Label of the active host tool, or null when a built-in tool is active. */
   hostTool: string | null = null;
   /**
@@ -643,7 +660,7 @@ export class Editor {
     // One gate for every route into a built-in tool (pointer, keyboard Enter, pen eraser end):
     // never while a host tool owns the canvas, during playback, or for a tool the policy disallows.
     if (!this.builtInInputAllowed()) return;
-    const x = Math.floor(p.x);
+    const x = this.rasterPixelX(Math.floor(p.x));
     const y = Math.floor(p.y);
     this.start = { x, y };
     this.last = { x, y };
@@ -726,7 +743,7 @@ export class Editor {
   pointerMove(p: PointerInput): void {
     this.setHover(p);
     if (!this.stroking || !this.start || !this.last || (this.paintRefused && this.tool !== "shape")) return;
-    const x = Math.floor(p.x);
+    const x = this.rasterPixelX(Math.floor(p.x));
     const y = Math.floor(p.y);
     switch (this.tool) {
       case "pencil":
@@ -804,7 +821,7 @@ export class Editor {
   /** Re-draws an in-progress shape when Shift/Alt change without pointer movement. */
   updateModifiers(mods: { shift: boolean; alt: boolean }): void {
     if (!this.stroking || this.tool !== "shape" || !this.edit || !this.start) return;
-    const p = this.lastShapeInput ?? { x: this.start.x + 0.5, y: this.start.y + 0.5, button: 0, shift: false, alt: false, ctrl: false };
+    const p = this.lastShapeInput ?? { x: this.rasterPixelX(this.start.x) + 0.5, y: this.start.y + 0.5, button: 0, shift: false, alt: false, ctrl: false };
     this.lastShapeInput = { ...p, ...mods };
     this.previewShape(this.lastShapeInput);
   }
@@ -814,7 +831,7 @@ export class Editor {
     if (!edit) return;
     this.previewPaint(edit, () => {
       edit.restore();
-      this.drawShape(Math.floor(p.x), Math.floor(p.y), p);
+      this.drawShape(this.rasterPixelX(Math.floor(p.x)), Math.floor(p.y), p);
     });
   }
 
@@ -1011,7 +1028,11 @@ export class Editor {
 
   private pick(x: number, y: number, secondary: boolean): void {
     if (x < 0 || y < 0 || x >= this.doc.width || y >= this.doc.height) return;
-    const c = this.doc.compositePixel(this.activeFrameId, x, y);
+    // A reflected display can place other cels on different axes. Sample the editable source
+    // cel so that a picked colour belongs to the pixel being edited.
+    const c = this.displayReflection
+      ? (this.doc.peekCel(this.activeLayerId, this.activeFrameId)?.get(x, y) ?? 0)
+      : this.doc.compositePixel(this.activeFrameId, x, y);
     // An empty pixel is not a colour: picking it would turn the pencil into an invisible eraser.
     if (c >>> 24 === 0) return;
     if ((secondary ? this.secondary : this.primary) === c) return;
@@ -1191,6 +1212,7 @@ export class Editor {
 
   nudge(dx: number, dy: number): void {
     if (this.stroking || !this.canPaint()) return;
+    dx = this.rasterDeltaX(dx);
     if (this.doc.host && !this.floating && !this.selection) {
       // Host sessions move the whole cel (and its move group) as one checked step.
       const targets = this.moveTargets();

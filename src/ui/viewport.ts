@@ -48,7 +48,7 @@ export interface ViewportInteractionBinding {
   cursor?: string;
 }
 
-/** Host-supplied picture shown instead of the source composite (read-only presentation). */
+/** Host-supplied picture shown instead of the default source composite. */
 export interface ViewportDisplay {
   render(frameId: string): { width: number; height: number; data: Uint8ClampedArray | Uint8Array };
 }
@@ -257,8 +257,51 @@ export class Viewport {
     this.invalidate(null);
   }
 
+  /** Ends raster input before a host display or target change, including a deferred touch tap. */
+  cancelRasterGesture(): void {
+    this.pendingTap = null;
+    this.drawingPointer = null;
+    this.drawingType = "";
+    this.editor.cancelStroke();
+    if (this.penEraser) {
+      this.penEraser = false;
+      this.editor.releaseTool();
+    }
+  }
+
   get hasDisplay(): boolean {
     return this.display !== null;
+  }
+
+  /** Samples the same displayed composite used by the canvas for the filmstrip. */
+  sampleDisplay(frameId: string, width: number, height: number): Uint8ClampedArray<ArrayBuffer> | undefined {
+    const picture = this.displayPicture(frameId);
+    if (!picture) return;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      const sy = Math.floor(((y + 0.5) * picture.height) / height);
+      for (let x = 0; x < width; x++) {
+        const sx = Math.floor(((x + 0.5) * picture.width) / width);
+        const from = (sy * picture.width + sx) * 4;
+        const to = (y * width + x) * 4;
+        for (let channel = 0; channel < 4; channel++) pixels[to + channel] = picture.data[from + channel]!;
+      }
+    }
+    return pixels;
+  }
+
+  private displayPicture(frameId: string): ReturnType<ViewportDisplay["render"]> | undefined {
+    if (!this.display) return;
+    const { width, height } = this.editor.doc;
+    try {
+      const picture = this.display.render(frameId);
+      if (picture.width !== width || picture.height !== height || picture.data.length !== width * height * 4) {
+        throw new RangeError(`The display picture must be ${width}×${height} RGBA (${width * height * 4} bytes).`);
+      }
+      return picture;
+    } catch (error) {
+      this.onHostError?.(error);
+    }
   }
 
   addOverlay(entry: ViewportOverlayEntry): () => void {
@@ -520,25 +563,14 @@ export class Viewport {
   private updateComposite(): void {
     const doc = this.editor.doc;
     if (this.comp.width !== doc.width || this.comp.height !== doc.height) this.allocComposite();
-    if (this.display && this.dirtyAll) {
-      let shown = false;
-      try {
-        const pic = this.display.render(this.editor.displayFrameId);
-        if (pic.width !== doc.width || pic.height !== doc.height || pic.data.length !== doc.width * doc.height * 4) {
-          throw new RangeError(`The display picture must be ${doc.width}×${doc.height} RGBA (${doc.width * doc.height * 4} bytes).`);
-        }
-        this.comp.bytes().set(pic.data);
-        this.compCtx.putImageData(this.compImage, 0, 0);
-        shown = true;
-      } catch (err) {
-        this.onHostError?.(err);
-      }
-      if (shown) {
-        this.dirtyAll = false;
-        this.dirtyRect = null;
-        this.onionCanvas = null;
-        return;
-      }
+    const picture = this.dirtyAll && this.displayPicture(this.editor.displayFrameId);
+    if (picture) {
+      this.comp.bytes().set(picture.data);
+      this.compCtx.putImageData(this.compImage, 0, 0);
+      this.dirtyAll = false;
+      this.dirtyRect = null;
+      this.onionCanvas = null;
+      return;
     }
     if (this.dirtyAll) {
       const id = this.editor.displayFrameId;
@@ -727,7 +759,7 @@ export class Viewport {
     ctx.setLineDash([6 * this.dpr, 4 * this.dpr]);
     ctx.beginPath();
     if (s.mirrorX) {
-      const x = Math.round(this.panX + dw / 2) + 0.5;
+      const x = Math.round(this.panX + this.editor.rasterEdgeX(this.editor.doc.width / 2) * this.zoom) + 0.5;
       ctx.moveTo(x, this.panY - 8 * this.dpr);
       ctx.lineTo(x, this.panY + dh + 8 * this.dpr);
     }
@@ -762,7 +794,7 @@ export class Viewport {
         const tx = x + f.x;
         if (tx >= b.x && ty >= b.y && tx < b.x + b.w && ty < b.y + b.h) continue;
         ctx.fillStyle = toHex(c);
-        ctx.fillRect(this.panX + tx * z, this.panY + ty * z, z, z);
+        ctx.fillRect(this.panX + ed.rasterPixelX(tx) * z, this.panY + ty * z, z, z);
       }
     }
     ctx.restore();
@@ -775,8 +807,8 @@ export class Viewport {
     const z = this.zoom;
     ctx.beginPath();
     for (const [ax, ay, bx, by] of sel.edges()) {
-      ctx.moveTo(this.panX + ax * z + 0.5, this.panY + ay * z + 0.5);
-      ctx.lineTo(this.panX + bx * z + 0.5, this.panY + by * z + 0.5);
+      ctx.moveTo(this.panX + this.editor.rasterEdgeX(ax) * z + 0.5, this.panY + ay * z + 0.5);
+      ctx.lineTo(this.panX + this.editor.rasterEdgeX(bx) * z + 0.5, this.panY + by * z + 0.5);
     }
     const dash = Math.max(3, Math.round(4 * this.dpr));
     ctx.lineWidth = Math.max(1, Math.round(this.dpr));
@@ -794,8 +826,9 @@ export class Viewport {
     const ed = this.editor;
     const h = ed.hover;
     if (!h || ed.hostTool !== null || ed.tool === "hand" || ed.tool === "move" || ed.tool === "select") return;
-    const fp = ed.footprint();
-    if (!fp) return;
+    const sourceFootprint = ed.footprint();
+    if (!sourceFootprint) return;
+    const fp = ed.displayReflection ? sourceFootprint.map(([dx, dy]) => [ed.rasterDeltaX(dx), dy] as const) : sourceFootprint;
     // Off the paper there is nothing to preview: no stray outline follows the pointer across the matte.
     if (!fp.some(([dx, dy]) => h.x + dx >= 0 && h.y + dy >= 0 && h.x + dx < ed.doc.width && h.y + dy < ed.doc.height)) return;
     const ctx = this.ctx;

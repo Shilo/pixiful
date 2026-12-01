@@ -646,6 +646,60 @@ test.describe("native host chrome", () => {
     test.describe(layout, () => {
       test.use({ viewport: { width, height }, hasTouch });
 
+      test("artwork controls fit beside tool options and the first stroke keeps its position", async ({ page }) => {
+        const editor = await openNativeChrome(page);
+        await page.evaluate(() => {
+          const { controller } = window.nativeChrome;
+          controller.setTool("pencil");
+          controller.setHostChrome({
+            controls: [
+              { id: "artwork", kind: "select", label: "Artwork", value: "walk",
+                options: [{ value: "walk", label: "Walk" }], onChange: () => {} },
+              { id: "facing", kind: "select", label: "Facing", value: "south",
+                options: [{ value: "south", label: "South" }], onChange: () => {} },
+            ],
+          });
+        });
+        await settle(page);
+
+        const selectors = editor.locator(".host-controls");
+        const options = editor.locator(".bar.ctx:visible, .options-more:visible");
+        const artwork = editor.getByRole("combobox", { name: "Artwork" });
+        const facing = editor.getByRole("combobox", { name: "Facing" });
+        await artwork.click({ trial: true });
+        await facing.click({ trial: true });
+        if (width > 640) {
+          const selectorBox = (await selectors.boundingBox())!;
+          const optionsBox = (await options.boundingBox())!;
+          expect(Math.abs(selectorBox.y - optionsBox.y)).toBeLessThan(1);
+          expect(optionsBox.x).toBeGreaterThan(selectorBox.x + selectorBox.width);
+          await expect(options).toBeInViewport({ ratio: 1 });
+        } else {
+          await expect(options).toHaveCount(0);
+          await expect(editor.getByRole("button", { name: "Tool options" })).toBeVisible();
+        }
+
+        const geometry = () => page.evaluate(() => {
+          const { controller } = window.nativeChrome;
+          const { width, height, zoom } = controller.getState();
+          const root = document.querySelector("pixel-editor")!.shadowRoot!;
+          return {
+            lead: root.querySelector(".bar.lead")!.getBoundingClientRect().toJSON(),
+            selectors: root.querySelector(".host-controls")!.getBoundingClientRect().toJSON(),
+            start: controller.documentToClient({ x: 0, y: 0 }),
+            end: controller.documentToClient({ x: width, y: height }),
+            zoom,
+          };
+        });
+        const before = await geometry();
+        expect(await page.evaluate(() => window.nativeChrome.controller.getState().canUndo)).toBe(false);
+        const point = await clientOf(page, 16.5, 16.5);
+        await page.mouse.click(point.x, point.y);
+        await expect.poll(() => page.evaluate(() => window.nativeChrome.controller.getState().canUndo)).toBe(true);
+        await settle(page);
+        expect(await geometry()).toEqual(before);
+      });
+
       test("feedback preserves canvas, artboard and toolbar geometry", async ({ page }) => {
         const editor = await openNativeChrome(page);
         const canvas = editor.getByRole("application");
@@ -735,6 +789,27 @@ test.describe("native host chrome", () => {
         expect(await geometry()).toEqual(refitted);
         await save.click({ trial: true });
         await editor.getByRole("combobox", { name: "Direction" }).click({ trial: true });
+
+        await page.evaluate(() => {
+          const { controller } = window.nativeChrome;
+          controller.setSaveState({ status: "idle" });
+          controller.setSaveControl({ label: "Save changes", compactLabel: "Save", feedback: "button" });
+        });
+        await expect(notice).toBeHidden({ timeout: 8000 });
+        const withSaveIndicator = await geometry();
+        for (const state of ["saving", "saved", "error"] as const) {
+          const description = state === "saving" ? "Saving…" : state === "saved" ? "Saved" : saveError;
+          await page.evaluate(({ state, description }) => {
+            window.nativeChrome.controller.setSaveControl({
+              label: "Save changes", compactLabel: "Save", feedback: "button", detail: "Recovery draft available.",
+            });
+            window.nativeChrome.controller.setSaveState({ status: state, message: description });
+          }, { state, description });
+          await expect(save).toHaveAccessibleDescription(new RegExp("S\\. " + description.replace(".", "\\.") + " Recovery draft available\\."));
+          await expect(save).toHaveAttribute("aria-busy", String(state === "saving"));
+          await expect(notice).toBeHidden();
+          expect(await geometry()).toEqual(withSaveIndicator);
+        }
       });
     });
   }
@@ -886,7 +961,7 @@ test.describe("native host chrome", () => {
       await expect(editor.locator(".timeline")).toBeHidden();
       await page.setViewportSize({ width: 844, height: 390 });
       await chooseNativeTool(editor, "Adjust joints", "Pencil");
-      const trigger = editor.getByRole("button", { name: "Tool options", exact: true });
+      const trigger = editor.getByRole("button", { name: /^(Tool|More) options$/ });
       await expect(trigger).toBeInViewport({ ratio: 1 });
       await trigger.tap();
       const options = editor.getByRole("dialog", { name: "Tool options" });
@@ -901,12 +976,16 @@ test.describe("native host chrome", () => {
         const bounds = await options.boundingBox();
         return !!bounds && (bounds.x >= right || bounds.x + bounds.width <= left);
       }).toBe(true);
+      const inline = editor.getByRole("toolbar", { name: "Tool options" }).getByRole("button", { name: "Snap to pixels" });
       const snap = options.getByRole("button", { name: "Snap to pixels" });
-      await expect(snap).toBeFocused();
-      await snap.tap();
+      if (await snap.isVisible()) {
+        await expect(snap).toBeFocused();
+        await snap.tap();
+      }
       await trigger.tap();
       await expect(options).toHaveCount(0);
       await expect(trigger).toBeFocused();
+      if (await inline.isVisible()) await inline.tap();
       expect(await nativeChromeCalls(page)).toEqual(["snap"]);
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.evaluate(() => window.nativeChrome.controller.setActiveClip("walk"));

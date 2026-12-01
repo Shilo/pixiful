@@ -28,7 +28,7 @@ export interface ControllerHost {
   togglePlay(): void;
   stopPlay(): void;
   readonly isPlaying: boolean;
-  setHostSaveControl(control: { visible: boolean; label: string | null; compactLabel: string | null } | null): void;
+  setHostSaveControl(control: { visible: boolean; label: string | null; compactLabel: string | null; feedback?: "button"; detail?: string } | null): void;
   setHostSaveState(status: "idle" | "saving" | "saved" | "error", message?: string): void;
   setHostTools(tools: HostToolEntry[]): void;
   setHostChrome(chrome: HostChrome | null, matchesTool: () => boolean): void;
@@ -89,6 +89,13 @@ export class HostController implements HostEditorController {
     const on = <T>(off: T) => this.disposers.push(off as unknown as () => void);
     on(ed.events.on("document", (doc) => {
       this.cancelGesture("document");
+      if (this.display?.editable) {
+        host.viewport.cancelRasterGesture();
+        this.display = null;
+        ed.displayReadOnly = null;
+        ed.displayReflection = null;
+        host.viewport.setDisplay(null);
+      }
       this.bindDocument(doc);
       this.emit({ type: "document", sessionId: doc.sessionId });
       this.emitTargetIfChanged();
@@ -169,7 +176,10 @@ export class HostController implements HostEditorController {
     this.interaction = null;
     for (const d of [...this.overlayDisposers]) d();
     this.overlayDisposers.clear();
-    const doc = this.host.editor.doc;
+    const ed = this.host.editor;
+    ed.displayReadOnly = null;
+    ed.displayReflection = null;
+    const doc = ed.doc;
     if (doc.history.onTransition === this.onTransition) doc.history.onTransition = null;
     for (const d of this.disposers) d();
     this.disposers = [];
@@ -363,7 +373,13 @@ export class HostController implements HostEditorController {
     this.lastTarget = k;
     this.cancelGesture("target-change");
     const ed = this.host.editor;
-    this.emit({ type: "target", target: { layerId: ed.activeLayerId, frameId: ed.activeFrameId } });
+    const target = { layerId: ed.activeLayerId, frameId: ed.activeFrameId };
+    if (this.display?.editable) {
+      this.host.viewport.cancelRasterGesture();
+      this.updateDisplayEdit();
+      this.host.viewport.invalidate(null);
+    }
+    this.emit({ type: "target", target });
   }
 
   getState(): HostEditorState {
@@ -452,7 +468,7 @@ export class HostController implements HostEditorController {
       throw refusedError({ code: "unknown-address", message: "That layer or frame is not in the current document.", ...(address ? { address } : {}) });
     }
     this.cancelGesture("target-change");
-    ed.cancelStroke();
+    this.host.viewport.cancelRasterGesture();
     ed.setActiveFrame(address.frameId);
     ed.setActiveLayer(address.layerId);
   }
@@ -470,16 +486,25 @@ export class HostController implements HostEditorController {
 
   readCel(address: CelAddress): SourceCelCopy | undefined {
     this.live();
-    const doc = this.host.editor.doc;
     this.requireSettled("readCel()");
-    if (!address || !doc.layer(address.layerId) || !doc.frame(address.frameId)) return undefined;
-    return this.copyCel(doc, address.layerId, address.frameId);
+    return this.readSourceCel(address, true);
   }
 
-  private copyCel(doc: PixelDocument, layerId: string, frameId: string): SourceCelCopy {
+  readDisplayCel(address: CelAddress): SourceCelCopy | undefined {
+    this.live();
+    return this.readSourceCel(address, false);
+  }
+
+  private readSourceCel(address: CelAddress, committed: boolean): SourceCelCopy | undefined {
+    const doc = this.host.editor.doc;
+    if (!address || !doc.layer(address.layerId) || !doc.frame(address.frameId)) return undefined;
+    return this.copyCel(doc, address.layerId, address.frameId, committed);
+  }
+
+  private copyCel(doc: PixelDocument, layerId: string, frameId: string, committed = true): SourceCelCopy {
     const r = doc.writeBounds(layerId, frameId);
-    const data = doc.readRect(layerId, frameId, r, { committed: true });
-    const allocated = doc.hasCommittedCel(layerId, frameId);
+    const data = doc.readRect(layerId, frameId, r, { committed });
+    const allocated = committed ? doc.hasCommittedCel(layerId, frameId) : doc.hasCel(layerId, frameId);
     let any = false;
     for (let i = 0; i < data.length && !any; i++) if (data[i] !== 0) any = true;
     const refusal = doc.writeRefusal(layerId, frameId);
@@ -664,14 +689,40 @@ export class HostController implements HostEditorController {
   setDisplay(source: DisplaySource | null): void {
     this.live();
     if (source !== null && (typeof source !== "object" || typeof source.render !== "function")) throw new TypeError("A display source needs a render(frameId) function.");
+    if (source?.editable !== undefined && typeof source.editable !== "function") throw new TypeError("Display editable must be a function.");
     const ed = this.host.editor;
     this.cancelGesture("tool-change");
-    ed.cancelStroke();
+    this.host.viewport.cancelRasterGesture();
     ed.commitFloating();
     this.display = source;
-    ed.displayReadOnly = source ? (source.readOnlyMessage ?? "") : null;
+    this.updateDisplayEdit();
     this.host.viewport.setDisplay(source ? { render: (frameId) => source.render(frameId) } : null);
     ed.events.emit("state", undefined);
+  }
+
+  private updateDisplayEdit(): void {
+    const ed = this.host.editor;
+    const source = this.display;
+    ed.displayReadOnly = source ? (source.readOnlyMessage ?? "") : null;
+    ed.displayReflection = null;
+    if (!source?.editable) return;
+
+    const target = { layerId: ed.activeLayerId, frameId: ed.activeFrameId };
+    try {
+      const edit = source.editable(Object.freeze(target));
+      if (!edit) return;
+      const reflectX = edit.reflectX;
+      if (reflectX !== undefined) {
+        const bounds = ed.doc.writeBounds(target.layerId, target.frameId);
+        if (reflectX.x !== bounds.x || reflectX.width !== bounds.w) {
+          throw new RangeError("Editable display reflection must match the active cel's native x and width.");
+        }
+        ed.displayReflection = { x: reflectX.x, width: reflectX.width };
+      }
+      ed.displayReadOnly = null;
+    } catch (err) {
+      reportListenerError(err);
+    }
   }
 
   invalidateDisplay(): void {
@@ -716,7 +767,7 @@ export class HostController implements HostEditorController {
     return this.host.dismissTransient?.() ?? false;
   }
 
-  setSaveControl(control: { visible?: boolean; label?: string; compactLabel?: string } | null): void {
+  setSaveControl(control: { visible?: boolean; label?: string; compactLabel?: string; feedback?: "button"; detail?: string } | null): void {
     this.live();
     if (control === null) return this.host.setHostSaveControl(null); // back to the `onSave` default
     if (typeof control !== "object") throw new TypeError("setSaveControl() takes { visible, label, compactLabel } or null.");
@@ -728,7 +779,11 @@ export class HostController implements HostEditorController {
         throw new TypeError(`${field} must be 1 to ${limit} characters.`);
       }
     }
+    if (control.feedback !== undefined && control.feedback !== "button") throw new TypeError('feedback must be "button".');
+    if (control.detail !== undefined && typeof control.detail !== "string") throw new TypeError("detail must be a string.");
     this.host.setHostSaveControl({
+      feedback: control.feedback,
+      detail: control.detail,
       visible: control.visible ?? true,
       label: control.label ?? null,
       compactLabel: control.compactLabel ?? null,

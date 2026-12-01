@@ -61,6 +61,7 @@ export function sessionInput(extra: Partial<HostSessionInput> = {}): HostSession
 
 /** Viewport stand-in for DOM-free tests (zoom 8, no pan). */
 export class FakeViewport {
+  constructor(private readonly editor: Editor) {}
   zoom = 8;
   dpr = 1;
   panX = 0;
@@ -95,6 +96,9 @@ export class FakeViewport {
   setDisplay(d: unknown) {
     this.displayed = d;
   }
+  cancelRasterGesture() {
+    this.editor.cancelStroke();
+  }
   invalidate() {}
   request() {}
   addOverlay() {
@@ -111,7 +115,7 @@ export class FakeViewport {
 
 export function harness() {
   const editor = new Editor(new PixelDocument({ width: 8, height: 8 }));
-  const viewport = new FakeViewport();
+  const viewport = new FakeViewport(editor);
   let playing = false;
   /** Playback position (the workspace's timer is replaced by `advance()`). */
   let cursor = 0;

@@ -78,6 +78,85 @@ describe("probe 1: source and display", () => {
     expect(at(composeDisplay(ctl, A("front", "walk-1").frameId), W, 15, 4)).toEqual([...VARIANT]);
   });
 
+  it("edits reflected native cels in one canonical history across both presentations", () => {
+    const { ctl, editor, ids, A } = setup();
+    const address = A("front", "walk-1");
+    const other = A("front", "walk-2");
+    const original = ctl.readCel(address)!.data;
+    const paint = [200, 40, 120, 255] as const;
+    const sourcePixel = (x: number, y: number) => at(ctl.readCel(address)!.data, 4, x, y);
+    const livePixel = (x: number, y: number) => at(ctl.readDisplayCel(address)!.data, 4, x, y);
+    const display = {
+      render: (frameId: string) => ({ width: W, height: 14, data: composeDisplay(ctl, frameId) }),
+    };
+    let reflected = true;
+    ctl.setDisplay({
+      ...display,
+      editable: (target) => target.layerId === address.layerId
+        ? target.frameId === address.frameId && reflected ? { reflectX: { x: 13, width: 4 } } : {}
+        : null,
+    });
+    editor.setTool("pencil");
+    editor.setPrimary(rgba(...paint));
+    editor.updateSettings({ pixelPerfect: false });
+    editor.pointerDown(P(12, 3)); // one column past the native rectangle
+    editor.pointerMove(P(13, 3)); // displayed left edge maps to source right edge
+    expect(livePixel(3, 0)).toEqual([...paint]);
+    expect(sourcePixel(3, 0)).toEqual([0, 0, 0, 0]);
+    ctl.readDisplayCel(address)!.data.fill(0);
+    expect(livePixel(3, 0)).toEqual([...paint]);
+    expect(editor.doc.peekCel(address.layerId, address.frameId)!.get(17, 3)).toBe(0);
+    editor.pointerUp(P(13, 3));
+    expect(sourcePixel(3, 0)).toEqual([...paint]);
+
+    editor.setTool("picker");
+    editor.setPrimary(0);
+    editor.pointerDown(P(13, 3));
+    editor.pointerUp();
+    expect(editor.primary).toBe(rgba(...paint));
+
+    editor.setTool("eraser");
+    editor.pointerDown(P(13, 3));
+    editor.pointerUp();
+    expect(sourcePixel(3, 0)).toEqual([0, 0, 0, 0]);
+    ctl.undo();
+    expect(sourcePixel(3, 0)).toEqual([...paint]);
+
+    ctl.setPolicy({ ...probePolicy(ids), moveGroup: undefined });
+    editor.setTool("move");
+    editor.pointerDown(P(13, 3));
+    editor.pointerMove(P(16, 3)); // visual right, clipped to one source pixel left
+    expect(livePixel(2, 0)).toEqual([...paint]);
+    expect(sourcePixel(3, 0)).toEqual([...paint]);
+    editor.pointerUp();
+    expect(sourcePixel(2, 0)).toEqual([...paint]);
+    editor.nudge(-1, 0); // visual left, one source pixel right
+    expect(sourcePixel(3, 0)).toEqual([...paint]);
+
+    editor.setTool("pencil");
+    editor.pointerDown(P(14, 3));
+    expect(livePixel(2, 0)).toEqual([...paint]);
+    ctl.setTarget(other); // the old reflected stroke cannot finish on the next target
+    editor.pointerUp();
+    expect(sourcePixel(2, 0)).toEqual([0, 0, 0, 0]);
+    editor.pointerDown(P(13, 3)); // identity display for this frame
+    editor.pointerUp();
+    expect(at(ctl.readCel(other)!.data, 4, 0, 0)).toEqual([...paint]);
+    expect(at(ctl.readCel(other)!.data, 4, 3, 0)).toEqual([0, 0, 0, 0]);
+
+    reflected = false;
+    ctl.setTarget(address);
+    ctl.undo(); // undo the identity-facing edit on the other frame
+    ctl.undo(); // undo the keyboard move in the reflected view
+    expect(sourcePixel(2, 0)).toEqual([...paint]);
+    ctl.undo(); // undo the reflected drag
+    expect(sourcePixel(3, 0)).toEqual([...paint]);
+    ctl.undo(); // undo the reflected paint
+    expect(ctl.readCel(address)!.data).toEqual(original);
+    ctl.redo();
+    expect(sourcePixel(3, 0)).toEqual([...paint]);
+  });
+
   it("painting stays inside the cel's native boundary", () => {
     const { ctl, editor, A } = setup();
     editor.setPrimary(rgba(9, 9, 9));

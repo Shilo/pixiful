@@ -437,11 +437,17 @@ export interface PassiveOverlay {
   render(context: OverlayRenderContext): void;
 }
 
-/** A host-supplied picture shown instead of the editable source (read-only presentation). */
+/** A host-supplied picture shown instead of the default source composite. */
 export interface DisplaySource {
   /** Shown when the user tries to paint (default: "This view is a preview. Switch to the source artwork to draw."). */
   readonly readOnlyMessage?: string;
-  /** Straight-alpha RGBA of the document size for a frame. Called again after `invalidateDisplay()` and every commit, undo or redo. */
+  /**
+   * Opts the active target into built-in raster editing. Return null to keep the view read-only,
+   * {} for source coordinates, or reflectX for a horizontally reflected native cel. The interval
+   * must match the target cel's document-space x and width. Called on installation and target changes.
+   */
+  editable?(target: CelAddress): { readonly reflectX?: { readonly x: number; readonly width: number } } | null;
+  /** Straight-alpha RGBA of the document size for a frame. Use `readDisplayCel()` to include live raster edits. */
   render(frameId: string): Readonly<{ width: number; height: number; data: Uint8Array | Uint8ClampedArray }>;
 }
 
@@ -471,6 +477,8 @@ export interface HostEditorController {
 
   // source I/O
   readCel(address: CelAddress): SourceCelCopy | undefined;
+  /** Detached canonical cel pixels for display, including any live raster preview. */
+  readDisplayCel(address: CelAddress): SourceCelCopy | undefined;
   getDraft(key: string): unknown;
   execute(command: HostEditorCommand, expected?: SnapshotToken): CommandResult;
   undo(): CommandResult;
@@ -498,11 +506,13 @@ export interface HostEditorController {
    * session it sends `save-requested`, exactly like Ctrl/⌘+S and the Document menu's Save row.
    * Supply a localized `compactLabel` for constrained layouts. The full `label` remains the
    * accessible name and tooltip. The full label allows 160 characters, the compact label 40.
+   * Use feedback: "button" to display save status on the control and announce it without a toast.
+   * The optional detail appears in the Save tooltip, accessible description, and Document menu.
    */
-  setSaveControl(control: { visible?: boolean; label?: string; compactLabel?: string } | null): void;
+  setSaveControl(control: { visible?: boolean; label?: string; compactLabel?: string; feedback?: "button"; detail?: string } | null): void;
   /**
    * Reflects the host's save in the editor: "saving" disables Save (and further requests) and shows
-   * "Saving…"; "saved" and "error" show a notice (the message, or a default) and enable Save for retry.
+   * pending feedback. Saved and error states disclose the message and enable Save again.
    * A successful `acknowledgeSaved()`, a `load()` and disposal also return the state to "idle", so a
    * forgotten "saving" can never disable Save for the next session. Pass null to `setSaveControl` to
    * return to the `onSave` default.

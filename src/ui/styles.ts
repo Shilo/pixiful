@@ -289,7 +289,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .bar.trail { right: var(--pe-edge-r); }
 .bar.trail .close-btn { flex: none; }
 .native-options { display: contents; }
-.bar.ctx { top: var(--pe-host-ctx-top, var(--pe-edge-t)); left: 50%; transform: translateX(-50%); padding: 0 8px 0 16px; gap: 8px; max-width: calc(100% - 2 * var(--pe-gap)); overflow-x: auto; scrollbar-width: none; }
+.bar.ctx { top: var(--pe-host-ctx-top, var(--pe-edge-t)); left: var(--pe-host-ctx-x, 50%); transform: translateX(-50%); padding: 0 8px 0 16px; gap: 8px; max-width: calc(100% - 2 * var(--pe-gap)); overflow-x: auto; scrollbar-width: none; }
 .bar.ctx:empty { display: none; }
 .bar.ctx:has(.host-options-inline:not([hidden])) { width: max-content; }
 .bar.ctx .tool-name { font-weight: 600; white-space: nowrap; }
@@ -302,7 +302,10 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .doc-btn .doc-glyph { display: none; }
 .doc-btn .doc-glyph svg { width: 18px; height: 18px; color: var(--pe-label); }
 .bar button:not(.primary):not(.doc-btn) { border-radius: 999px; }
-.app:not(.has-history) .bar.lead .hist { display: none; }
+.app:not(.has-history, [data-host-session]) .bar.lead .hist { display: none; }
+/* Host controls and the canvas keep their positions when history first becomes available. */
+.app[data-host-session]:not(.has-history) .bar.lead .hist { visibility: hidden; }
+:where(.app[data-host-session]) .bar.trail button.export-btn { padding: 0 14px 0 12px; }
 
 /* Host-supplied controls use the same floating capsule and native fields. */
 .host-controls {
@@ -701,6 +704,17 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .app.save-compact .save-compact-text:not([hidden]) { display: inline; }
 .bar.trail:has(.save-btn:not([hidden])) { height: auto; min-height: calc(var(--pe-ctl) + 12px); padding-block: 5px; }
 .save-btn { white-space: nowrap; }
+.save-indicator:not([hidden]) {
+  display: inline-grid; place-items: center; flex: none; inline-size: 16px; block-size: 16px;
+}
+.save-indicator .icon { width: 16px; height: 16px; }
+.save-indicator[data-state="idle"] { visibility: hidden; }
+.save-indicator[data-state="saving"]::before {
+  content: ""; width: 12px; height: 12px; border: 1.5px solid currentColor; border-inline-end-color: transparent;
+  border-radius: 50%; animation: pe-save-spin .7s linear infinite;
+}
+@keyframes pe-save-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .save-indicator[data-state="saving"]::before { animation: none; } }
 .app.save-wrap .save-btn {
   height: auto; min-height: var(--pe-ctl); max-width: var(--pe-save-max); padding-block: 4px;
   white-space: normal; overflow-wrap: anywhere;
@@ -709,7 +723,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .app.tightest .bar.trail .export-btn { padding: 0; width: var(--pe-ctl); }
 .app.tightest .bar.trail .sep { display: none; }
 /* Wide but short hosts: the options collapse into one Options button at the top centre. */
-.options-more { display: none; border-radius: 999px; font-weight: 600; padding: 0 14px 0 10px; left: 50%; transform: translateX(-50%); top: var(--pe-host-ctx-top, var(--pe-edge-t)); }
+.options-more { display: none; border-radius: 999px; font-weight: 600; padding: 0 14px 0 10px; left: var(--pe-host-ctx-x, 50%); transform: translateX(-50%); top: var(--pe-host-ctx-top, var(--pe-edge-t)); }
 .app.ctx-collapsed .options-more { display: inline-flex; }
 .app.ctx-collapsed .bar.ctx { display: none; }
 /* A compact Layers sheet with no room above the colours covers them while it is open. */
@@ -726,7 +740,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .tools-pop { display: grid; grid-template-columns: repeat(4, var(--pe-tool)); gap: 4px; padding: 6px; }
 .tools-pop button { width: var(--pe-tool); height: var(--pe-tool); border-radius: 50%; }
 .tools-pop button[aria-pressed="true"] { background: var(--pe-accent-fill); color: var(--pe-on-accent); }
-.options-more { height: calc(var(--pe-ctl) + 12px); padding: 0 18px 0 14px; }
+.options-more { width: max-content; height: calc(var(--pe-ctl) + 12px); padding: 0 18px 0 14px; }
 .options-more[aria-expanded="true"] { background: var(--pe-fill); }
 
 /* ---------------------------------------------------------------- chrome modes */
@@ -736,6 +750,10 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .app.focus-mode .host-status { display: none; }
 .app[data-chrome="none"] .float { display: none; }
 
+/* Measure hosted options at their natural width even when positioned off centre. */
+@container pe (width > 640px) {
+  .app:has(.host-controls:not([hidden])) .bar.ctx { width: max-content; }
+}
 /* ---------------------------------------------------------------- compact hosts (embeds, phones) */
 @container pe (max-width: 1000px) {
   .bar.trail button.labelled .label-text { display: none; }

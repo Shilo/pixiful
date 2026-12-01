@@ -35,7 +35,7 @@ const TOOLS: ToolDef[] = [
   { id: "pencil", name: "Pencil", key: "B", icon: "pencil", about: "Draw one pixel at a time" },
   { id: "eraser", name: "Eraser", key: "E", icon: "eraser", about: "Rub pixels out" },
   { id: "fill", name: "Fill", key: "G", icon: "fill", about: "Fill an area with your colour" },
-  { id: "picker", name: "Eyedropper", key: "I", icon: "picker", about: "Pick up a colour from your drawing" },
+  { id: "picker", name: "Eyedropper", key: "I", icon: "picker", about: "Pick a colour from the canvas. Right-click for the secondary colour." },
   { id: "shape", name: "Shapes", key: "U", icon: "shape", about: "Lines, rectangles and ovals" },
   { id: "select", name: "Select", key: "M", icon: "select", about: "Mark part of your drawing to move or change it" },
   { id: "move", name: "Move", key: "V", icon: "move", about: "Slide your drawing around" },
@@ -104,6 +104,7 @@ export class Workspace {
     hostOptions: HTMLDivElement;
     saveText: HTMLSpanElement;
     saveCompactText: HTMLSpanElement;
+    saveIndicator: HTMLSpanElement;
     hostControls: HTMLDivElement;
     hostStatus: HTMLDivElement;
     hostStatusLive: HTMLDivElement;
@@ -258,7 +259,8 @@ export class Workspace {
     // setSaveControl() in a host session, where it requests the host's save.
     e.saveText = h("span", { class: "save-text" }, this.opts.saveLabel ?? "Save");
     e.saveCompactText = h("span", { class: "save-compact-text", hidden: true });
-    e.saveBtn = h("button", { type: "button", class: "primary save-btn", hidden: !hostSaves, onclick: () => void this.save() }, e.saveText, e.saveCompactText);
+    e.saveIndicator = h("span", { class: "save-indicator", hidden: true, "aria-hidden": "true" });
+    e.saveBtn = h("button", { type: "button", class: "primary save-btn", hidden: !hostSaves, onclick: () => void this.save() }, e.saveText, e.saveCompactText, e.saveIndicator);
     const closeLabel = this.opts.closeLabel ?? "Close editor";
     const closeBtn = this.opts.onClose ? iconBtn("close", closeLabel, closeLabel.replaceAll("|", "/"), () => this.opts.onClose?.(), { class: "icon close-btn" }) : null;
     // When space is tight, Animate steps back into the Document menu first; Redo next.
@@ -464,7 +466,7 @@ export class Workspace {
     // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
     app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "sheet-covers", "tools-collapsed", "pal-off", "tl-compact", "tl-off", "short");
     for (const v of ["--pe-pal-x", "--pe-pal-max", "--pe-pal-b", "--pe-pal-l", "--pe-ctx-b", "--pe-tl-b", "--pe-tl-left", "--pe-tl-right", "--pe-rail-top", "--pe-rail-shift"]) app.style.removeProperty(v);
-    for (const v of ["--pe-host-ctx-top", "--pe-protected-bottom", "--pe-save-max"]) app.style.removeProperty(v);
+    for (const v of ["--pe-host-ctx-top", "--pe-host-ctx-x", "--pe-protected-bottom", "--pe-save-max"]) app.style.removeProperty(v);
     this.protectedChromeBottom = 0;
     if (e.well.parentElement !== e.palette) e.palette.prepend(e.well);
     const ar = app.getBoundingClientRect();
@@ -496,17 +498,19 @@ export class Workspace {
     }
     const bottomOf = (...groups: HTMLElement[]) => Math.max(0, ...groups.filter((group) => group.offsetHeight).map((group) => group.getBoundingClientRect().bottom - ar.top));
     const hostBar = e.hostControls;
+    hostBar.style.removeProperty("left");
     hostBar.style.removeProperty("top");
     const hostTop = !!hostBar.offsetHeight;
+    const hostBounds = hostBar.getBoundingClientRect();
     const sidesBottom = bottomOf(lead, trail);
-    if (hostBar.offsetHeight && (hit(hostBar, lead) || hit(hostBar, trail))) {
+    if (hostTop && (hit(hostBar, lead) || hit(hostBar, trail))) {
       hostBar.style.top = px(sidesBottom + gap);
     }
     const protectTopControls = (bottom: number) => {
       this.protectedChromeBottom = bottom + gap;
       app.style.setProperty("--pe-protected-bottom", px(this.protectedChromeBottom));
     };
-    const selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
+    let selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
     // Reserve the selector row before sizing the compact dock or the wide options.
     if (hostTop) {
       app.style.setProperty("--pe-host-ctx-top", px(selectorsBottom + gap));
@@ -575,9 +579,43 @@ export class Workspace {
       // under ~112 px (wide-but-short hosts): they move into an Options popover.
       if (ctx.scrollWidth > ctx.clientWidth + 1) app.classList.add("ctx-icons");
       const ctxOverflow = ctx.scrollWidth > ctx.clientWidth + 1;
+      const stackedHostTop = hostBar.style.top;
+      // Keep the two editing groups together between the side bars, or on one row below them.
+      const placeHostOptions = (options: HTMLElement): void => {
+        const width = options.getBoundingClientRect().width;
+        const combined = hostBounds.width + gap + width;
+        const style = getComputedStyle(app);
+        const edge = (side: "l" | "r") => (Number.parseFloat(style.getPropertyValue(`--pe-safe-${side}`)) || 0)
+          + (Number.parseFloat(style.getPropertyValue("--pe-gap")) || 0);
+        const left = edge("l");
+        const right = ar.width - edge("r");
+        if (width && combined <= right - left) {
+          const rowLeft = lead.offsetWidth ? lead.getBoundingClientRect().right - ar.left + gap : left;
+          const rowRight = trail.offsetWidth ? trail.getBoundingClientRect().left - ar.left - gap : right;
+          const fitsFirstRow = combined <= rowRight - rowLeft;
+          const min = fitsFirstRow ? rowLeft : left;
+          const max = (fitsFirstRow ? rowRight : right) - combined;
+          const start = Math.max(min, Math.min(max, (left + right - combined) / 2));
+          const top = fitsFirstRow ? hostBounds.top - ar.top : sidesBottom + gap;
+          hostBar.style.left = `${start + hostBounds.width / 2}px`;
+          hostBar.style.top = `${top}px`;
+          app.style.setProperty("--pe-host-ctx-x", `${start + hostBounds.width + gap + width / 2}px`);
+          app.style.setProperty("--pe-host-ctx-top", `${top}px`);
+          selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
+        } else {
+          // Keep the stacked rows when both groups need the full safe width.
+          hostBar.style.removeProperty("left");
+          hostBar.style.top = stackedHostTop;
+          selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
+          app.style.removeProperty("--pe-host-ctx-x");
+          app.style.setProperty("--pe-host-ctx-top", px(selectorsBottom + 8));
+        }
+      };
+      if (hostTop && !ctxOverflow) placeHostOptions(ctx);
       const ins = this.measureInsets();
       if (ctxOverflow || ar.height - ins.top - ins.bottom < Math.max(112, ar.height * 0.5)) {
         app.classList.add("ctx-collapsed");
+        if (hostTop) placeHostOptions(e.optionsMore);
       }
       // The rail never slides under the top groups on short hosts.
       if (hostTop) protectTopControls(Math.max(selectorsBottom, bottomOf(ctx, e.optionsMore)));
@@ -1444,7 +1482,7 @@ export class Workspace {
         more = true;
         break;
       case "picker":
-        o.append(hint(ed.isHolding ? "Release to go back" : matchMedia("(pointer: coarse)").matches ? "Tap your drawing to pick up a colour" : "Click picks your colour · right-click picks the second colour"));
+        if (full) o.append(hint("Pick a colour from the canvas."));
         break;
       case "shape":
         o.append(...row("Shape", this.seg("Shape", s.shapeKind, [
@@ -1960,7 +1998,7 @@ export class Workspace {
       }
       for (const [id, canvases] of canvasesByFrame) {
         if (!doc.frame(id)) continue;
-        const image = new ImageData(doc.sample(id, tw, th), tw, th);
+        const image = new ImageData(this.viewport.sampleDisplay(id, tw, th) ?? doc.sample(id, tw, th), tw, th);
         for (const canvas of canvases) this.paintThumb(canvas, image);
       }
       this.staleFrameThumbs = { all: false, ids: new Set() };
@@ -2305,6 +2343,9 @@ export class Workspace {
     const zoomGone = gone(this.app.querySelector(".zoombar"));
     const row = <T>(show: boolean, item: T): T[] => (show ? [item] : []);
     this.menu(this.els.docBtn, [
+      ...[this.hostSaveControl?.feedback === "button" && this.hostSaveMessage, this.hostSaveControl?.detail]
+        .filter((message): message is string => !!message)
+        .map((label) => ({ label, disabled: true, run: () => {} })),
       // Actions the host policy refuses are not offered at all (rather than shown disabled).
       ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as IconName, kbd: `${mod}${alt}N`, run: () => this.openNewDialog() }),
       ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as IconName, kbd: `${mod}O`, run: () => void this.openFromPicker() }),
@@ -3292,9 +3333,10 @@ export class Workspace {
   }
 
   /** Host session Save button: set by controller.setSaveControl(); null leaves the `onSave` default. */
-  private hostSaveControl: { visible: boolean; label: string | null; compactLabel: string | null } | null = null;
+  private hostSaveControl: { visible: boolean; label: string | null; compactLabel: string | null; feedback?: "button"; detail?: string } | null = null;
   /** Host session Save state: set by controller.setSaveState(). */
   hostSaveStatus: "idle" | "saving" | "saved" | "error" = "idle";
+  private hostSaveMessage = "";
 
   private get saveShown(): boolean {
     if (this.hostSaveControl) return this.hostSaveControl.visible;
@@ -3306,7 +3348,7 @@ export class Workspace {
   }
 
   /** Shows or hides the native Save button and sets its label (host controller). */
-  setHostSaveControl(control: { visible: boolean; label: string | null; compactLabel: string | null } | null): void {
+  setHostSaveControl(control: { visible: boolean; label: string | null; compactLabel: string | null; feedback?: "button"; detail?: string } | null): void {
     this.hostSaveControl = control;
     this.queueRender();
   }
@@ -3314,8 +3356,12 @@ export class Workspace {
   /** Reflects the host's save in the native Save button: pending, saved or failed (host controller). */
   setHostSaveState(status: "idle" | "saving" | "saved" | "error", message?: string): void {
     this.hostSaveStatus = status;
-    if (status === "saved") this.notify(message ?? "Saved");
-    if (status === "error") this.notify(message ?? "Could not save. Try again.", "error");
+    this.hostSaveMessage = message ?? (status === "saved" ? "Saved" : status === "error" ? "Could not save. Try again." : status === "saving" ? "Saving…" : "");
+    if (this.hostSaveControl?.feedback === "button") {
+      if (this.hostSaveMessage) this.announce(this.hostSaveMessage);
+    } else if (status === "saved" || status === "error") {
+      this.notify(this.hostSaveMessage, status === "error" ? "error" : "info");
+    }
     this.renderSaveButton();
   }
 
@@ -3325,16 +3371,30 @@ export class Workspace {
     btn.hidden = !this.saveShown;
     if (this.saving) return; // the standalone onSave flow shows its own pending state
     const pending = this.hostSaveStatus === "saving";
-    btn.disabled = pending;
+    const inline = this.hostSaveControl?.feedback === "button";
+    btn.disabled = pending && !inline;
+    if (pending && inline) btn.setAttribute("aria-disabled", "true");
+    else btn.removeAttribute("aria-disabled");
     btn.setAttribute("aria-busy", String(pending));
     const label = this.saveLabel;
-    const text = pending ? "Saving…" : label;
-    const compact = pending ? null : this.hostSaveControl?.compactLabel;
+    const text = pending && !inline ? "Saving…" : label;
+    const compact = pending && !inline ? null : this.hostSaveControl?.compactLabel;
+    const detail = [inline && this.hostSaveMessage, this.hostSaveControl?.detail].filter(Boolean).join(" ");
+    const shortcut = `${mod}S`;
+    btn.setAttribute("aria-description", [shortcut, detail].filter(Boolean).join(". "));
+    const indicator = this.els.saveIndicator;
+    indicator.hidden = !inline;
+    const visualState = this.hostSaveStatus === "idle" && this.hostSaveControl?.detail ? "draft" : this.hostSaveStatus;
+    if (indicator.dataset.state !== visualState) {
+      indicator.dataset.state = visualState;
+      const glyph = visualState === "saved" ? "check" : visualState === "error" ? "close" : "file";
+      indicator.innerHTML = pending ? "" : icon(glyph);
+    }
     if (this.els.saveText.textContent !== text) this.els.saveText.textContent = text;
     if (this.els.saveCompactText.textContent !== (compact ?? "")) this.els.saveCompactText.textContent = compact ?? "";
     this.els.saveCompactText.hidden = !compact;
     btn.setAttribute("aria-label", text);
-    btn.dataset.tip = tip(label.replaceAll("|", "/"), `${mod}S`);
+    btn.dataset.tip = tip(label.replaceAll("|", "/"), shortcut, detail.replaceAll("|", "/"));
   }
 
   async save(): Promise<boolean> {
@@ -3541,7 +3601,10 @@ export class Workspace {
       });
       // Removed while loading: hand back a disposed controller (its methods throw InvalidStateError).
       if (this.destroyed) ctl.dispose();
-      else this.hostController = ctl;
+      else {
+        this.hostController = ctl;
+        this.app.dataset.hostSession = "";
+      }
       return ctl;
     });
     return this.hostControllerLoading;
