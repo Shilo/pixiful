@@ -2,6 +2,34 @@
 import { expect, test } from "@playwright/test";
 import { click, openApp, pixelAt } from "./helpers.js";
 
+test("ignores recovery records without a session ID or edit sequence", async ({ page }) => {
+  await openApp(page);
+  await page.evaluate(async () => {
+    const editor = document.querySelector("pixel-editor") as HTMLElement & { getProject(): Promise<Blob> };
+    const project = await (await editor.getProject()).text();
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("pixel-editor", 2);
+      request.onupgradeneeded = () => request.result.createObjectStore("autosave");
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction("autosave", "readwrite");
+        const store = transaction.objectStore("autosave");
+        const saved = { title: "Obsolete drawing", project, savedAt: Date.now() };
+        store.put({ ...saved, seq: 1 }, "current");
+        store.put({ ...saved, docId: "obsolete" }, "previous");
+        transaction.oncomplete = () => { database.close(); resolve(); };
+        transaction.onabort = () => { database.close(); reject(transaction.error); };
+      };
+    });
+  });
+  await page.reload();
+  const editor = page.locator("pixel-editor");
+  await expect(editor.locator(".doc-btn")).toHaveAccessibleName(/Untitled/);
+  await editor.locator(".doc-btn").click();
+  await expect(editor.getByRole("menuitem", { name: /Recover previous drawing/ })).toHaveCount(0);
+});
+
 test("the previous drawing can be recovered from the Document menu, and swapped back", async ({ page }) => {
   const { errors } = await openApp(page);
   const ed = page.locator("pixel-editor");

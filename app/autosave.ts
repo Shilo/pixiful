@@ -14,7 +14,17 @@ export interface Autosave {
   project: string;
   savedAt: number;
   /** Edit sequence number the snapshot was taken at (monotonic within a session). */
-  seq?: number;
+  seq: number;
+}
+
+function recoveryRecord(value: unknown): Autosave | null {
+  if (typeof value !== "object" || value === null) return null;
+  const record = value as Partial<Autosave>;
+  if (typeof record.docId !== "string" || !record.docId ||
+      typeof record.title !== "string" || typeof record.project !== "string" ||
+      typeof record.savedAt !== "number" || !Number.isFinite(record.savedAt) ||
+      typeof record.seq !== "number" || !Number.isSafeInteger(record.seq) || record.seq < 0) return null;
+  return record as Autosave;
 }
 
 function open(): Promise<IDBDatabase> {
@@ -48,14 +58,14 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
   }
 }
 
-export const loadAutosave = async (): Promise<Autosave | null> => ((await tx<Autosave>("readonly", (s) => s.get(KEY))) as Autosave | undefined) ?? null;
+export const loadAutosave = async (): Promise<Autosave | null> => recoveryRecord(await tx("readonly", (s) => s.get(KEY)));
 
 /** Stores the current document; keeps the record it replaces (if from another document) as "previous". */
 export async function storeAutosave(v: Autosave): Promise<void> {
   await tx("readwrite", (s) => {
     const get = s.get(KEY);
     get.onsuccess = () => {
-      const prev = get.result as Autosave | undefined;
+      const prev = recoveryRecord(get.result);
       if (prev && prev.docId !== v.docId) s.put(prev, PREVIOUS);
       s.put(v, KEY);
     };
@@ -63,7 +73,7 @@ export async function storeAutosave(v: Autosave): Promise<void> {
 }
 
 /** The previous drawing's record, if any (the one replaced when another drawing was started or opened). */
-export const loadPrevious = async (): Promise<Autosave | null> => ((await tx<Autosave>("readonly", (s) => s.get(PREVIOUS))) as Autosave | undefined) ?? null;
+export const loadPrevious = async (): Promise<Autosave | null> => recoveryRecord(await tx("readonly", (s) => s.get(PREVIOUS)));
 
 /**
  * Swaps the current and previous records in one transaction and resolves with
@@ -77,10 +87,10 @@ export async function swapWithPrevious(): Promise<Autosave | null> {
     const cur = s.get(KEY);
     const prev = s.get(PREVIOUS);
     prev.onsuccess = () => {
-      const p = prev.result as Autosave | undefined;
+      const p = recoveryRecord(prev.result);
       if (!p) return;
       recovered = p;
-      const c = cur.result as Autosave | undefined;
+      const c = recoveryRecord(cur.result);
       s.put(p, KEY);
       if (c) s.put(c, PREVIOUS);
       else s.delete(PREVIOUS);
@@ -97,8 +107,8 @@ export async function clearAutosave(docId: string, seq = Infinity): Promise<void
   await tx("readwrite", (s) => {
     const get = s.get(KEY);
     get.onsuccess = () => {
-      const rec = get.result as Autosave | undefined;
-      if (rec?.docId === docId && (rec.seq ?? 0) <= seq) s.delete(KEY);
+      const rec = recoveryRecord(get.result);
+      if (rec?.docId === docId && rec.seq <= seq) s.delete(KEY);
     };
   });
 }

@@ -24,7 +24,7 @@ async function start(): Promise<void> {
   el.setAttribute("theme", "auto");
   el.setAttribute("safe-area", "");
   const saved = await loadAutosave().catch(() => null);
-  if (saved) session.id = saved.docId ?? session.id;
+  if (saved) session.id = saved.docId;
   /** The drawing replaced when another one was started or opened (offered in the Document menu). */
   let previous: Autosave | null = await loadPrevious().catch(() => null);
   const refreshPrevious = async () => {
@@ -147,7 +147,7 @@ async function start(): Promise<void> {
     el.setAttribute("name", rec.title);
     // Continue the recovered drawing's own recovery record (set after documentchange gave a new id).
     session = { id: rec.docId, handle: null, pendingHandle: null };
-    editSeq = rec.seq ?? 0;
+    editSeq = rec.seq;
     await refreshPrevious();
   };
   document.addEventListener("visibilitychange", () => {
