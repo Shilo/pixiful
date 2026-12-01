@@ -183,6 +183,8 @@ export interface HostEditorState {
   readonly playing: boolean;
   /** Active built-in tool (kept while a host tool is active). */
   readonly tool: ToolId;
+  /** Selected built-in tool, excluding temporary keyboard and pen shortcuts. */
+  readonly selectedTool: ToolId;
   /** Label of the active host tool, or null. */
   readonly hostTool: string | null;
   /** `source`: the editable source composite; `display`: a host picture (read-only). */

@@ -469,6 +469,11 @@ export class Editor {
     return this.heldTool !== null;
   }
 
+  /** The tool selected in the workspace, before any held shortcut. */
+  get selectedTool(): ToolId {
+    return this.heldTool ?? this.tool;
+  }
+
   updateSettings(patch: Partial<ToolSettings>): void {
     Object.assign(this.settings, patch);
     this.settings.size = clampInt(this.settings.size, 1, 64);

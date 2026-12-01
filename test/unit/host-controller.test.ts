@@ -455,6 +455,17 @@ describe("review fixes", () => {
     expect(ids.layers.front).toBeTruthy();
   });
 
+  it("reports the selected tool separately from a held shortcut", () => {
+    const { ctl, editor } = setup();
+    editor.setTool("move");
+    editor.holdTool("hand");
+    expect(ctl.getState()).toMatchObject({ tool: "hand", selectedTool: "move" });
+    editor.releaseTool();
+    expect(ctl.getState()).toMatchObject({ tool: "move", selectedTool: "move" });
+    editor.setTool("hand");
+    expect(ctl.getState()).toMatchObject({ tool: "hand", selectedTool: "hand" });
+  });
+
   it("built-in input is inert while a host tool is active, during playback, and for a disallowed pen eraser", () => {
     const { ctl, editor } = setup();
     editor.setTool("pencil");

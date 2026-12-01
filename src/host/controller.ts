@@ -383,6 +383,7 @@ export class HostController implements HostEditorController {
       displayFrameId: ed.displayFrameId,
       playing: ed.playing,
       tool: ed.tool,
+      selectedTool: ed.selectedTool,
       hostTool: ed.hostTool,
       presentation: this.display ? "display" : "source",
       capabilities: Object.freeze(caps),
