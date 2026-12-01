@@ -489,6 +489,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .timeline-context option { background: var(--pe-surface-solid); color: var(--pe-label); }
 @supports (appearance: base-select) {
   .timeline-context select, .timeline-context select::picker(select) { appearance: base-select; }
+  .timeline-context select { align-items: center; }
   .timeline-context select::picker-icon { display: none; }
   .timeline-context select::picker(select) {
     border: 1px solid var(--pe-border); border-radius: var(--pe-r-panel);
@@ -738,6 +739,9 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 .app.save-compact .save-compact-text:not([hidden]) { display: inline; }
 .bar.trail:has(.save-btn:not([hidden])) { height: auto; min-height: calc(var(--pe-ctl) + 12px); padding-block: 5px; }
 .save-btn { white-space: nowrap; }
+.save-btn:has(.save-indicator:not([hidden])) { display: inline-grid; place-items: center; }
+.save-btn:has(.save-indicator:not([hidden])) > span { grid-area: 1 / 1; }
+.save-btn:has(.save-indicator:not([hidden]):not([data-state="idle"])) :is(.save-text, .save-compact-text) { visibility: hidden; }
 .save-indicator:not([hidden]) {
   display: inline-grid; place-items: center; flex: none; inline-size: 16px; block-size: 16px;
 }

@@ -638,6 +638,49 @@ async function chooseNativeTool(editor: Locator, name: string, current: string) 
 }
 
 test.describe("native host chrome", () => {
+  test("switching layers retains their thumbnail canvases and keyboard focus", async ({ page }) => {
+    const editor = await openNativeChrome(page);
+    await page.evaluate(() => window.nativeChrome.controller.load({
+      width: 32,
+      height: 32,
+      layers: [{ key: "body", name: "Body" }, { key: "coat", name: "Coat" }],
+      frames: [{ key: "walk" }],
+      policy: { preset: "fixed-structure" },
+    }));
+    const thumbs = editor.locator(".layer-list canvas");
+    const layers = editor.getByRole("list", { name: "Layers" });
+    if (!(await layers.isVisible())) await editor.getByRole("button", { name: "Layers", exact: true }).click();
+    await expect(thumbs).toHaveCount(2);
+    const original = await thumbs.elementHandles();
+    const body = layers.getByRole("button", { name: "Body", exact: true });
+    const coat = layers.getByRole("button", { name: "Coat", exact: true });
+    await body.click();
+    await expect(body).toHaveAttribute("aria-current", "true");
+    await body.press("ArrowUp");
+    await expect(coat).toBeFocused();
+    await expect(coat).toHaveAttribute("aria-current", "true");
+    await expect(body).not.toHaveAttribute("aria-current", "true");
+    expect(await thumbs.evaluateAll((nodes, oldNodes) => nodes.every((node, index) => node === oldNodes[index]), original)).toBe(true);
+  });
+
+  test("fullscreen keeps the modal editor visible", async ({ page }) => {
+    const editor = await openNativeChrome(page);
+    test.skip(!(await page.evaluate(() => document.fullscreenEnabled)), "Fullscreen is unavailable");
+    await page.evaluate(() => window.nativeChrome.controller.setHostChrome({
+      fullscreen: { enterLabel: "Enter full screen", exitLabel: "Exit full screen" },
+    }));
+    const documentMenu = editor.locator(".doc-btn");
+    await documentMenu.click();
+    await editor.getByRole("menuitem", { name: "Enter full screen" }).click();
+    await expect.poll(() => editor.evaluate((el) => document.fullscreenElement === el)).toBe(true);
+    await expect(editor.getByRole("button", { name: "Close animation editor" })).toBeInViewport();
+    await documentMenu.click();
+    await editor.getByRole("menuitem", { name: "Exit full screen" }).click();
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
+    await expect(editor).toBeVisible();
+    expect(await nativeChromeCalls(page)).toEqual([]);
+  });
+
   for (const { layout, width, height, hasTouch } of [
     { layout: "desktop", width: 1440, height: 900, hasTouch: false },
     { layout: "compact portrait", width: 320, height: 568, hasTouch: true },
@@ -797,6 +840,16 @@ test.describe("native host chrome", () => {
         });
         await expect(notice).toBeHidden({ timeout: 8000 });
         const withSaveIndicator = await geometry();
+        const centered = () => save.evaluate((button) => {
+          const label = [...button.querySelectorAll<HTMLElement>(".save-text, .save-compact-text")]
+            .find((element) => element.getClientRects().length)!;
+          const midpoint = (element: Element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.left + rect.width / 2;
+          };
+          return Math.abs(midpoint(button) - midpoint(label));
+        });
+        expect(await centered()).toBeLessThan(1);
         for (const state of ["saving", "saved", "error"] as const) {
           const description = state === "saving" ? "Saving…" : state === "saved" ? "Saved" : saveError;
           await page.evaluate(({ state, description }) => {
@@ -847,6 +900,13 @@ test.describe("native host chrome", () => {
     await expect(editor.getByRole("spinbutton", { name: "Frame duration in milliseconds" })).toHaveCount(0);
     await expect(animation).toBeInViewport({ ratio: 1 });
     await expect(facing).toBeInViewport({ ratio: 1 });
+    for (const dropdown of [animation, facing]) {
+      const style = await dropdown.evaluate((field) => {
+        const { appearance, alignItems } = getComputedStyle(field);
+        return { appearance, alignItems };
+      });
+      if (style.appearance === "base-select") expect(style.alignItems).toBe("center");
+    }
 
     const canvas = editor.getByRole("application");
     await fit.click();

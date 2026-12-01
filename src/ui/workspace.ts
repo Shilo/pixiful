@@ -792,6 +792,7 @@ export class Workspace {
     e.canvas.setAttribute("aria-label", canvasLabel(ed.doc.width, ed.doc.height));
     sub(ed.events.on("document", () => {
       this.drawerTouched = false;
+      this.lastLayersKey = "";
       this.stopPlay();
       this.queueRender();
     }));
@@ -1695,7 +1696,7 @@ export class Workspace {
     const e = this.els;
     const structural = doc.can("layers");
     const rename = this.hostChrome?.renameLayers !== false && doc.can("layerProperties");
-    const key = JSON.stringify([doc.layers, ed.activeLayerId, doc.width, doc.height, structural, rename]);
+    const key = JSON.stringify([doc.layers, doc.width, doc.height, structural, rename]);
     if (key !== this.lastLayersKey) {
       this.lastLayersKey = key;
       // Keep keyboard focus on the same control across the rebuild.
@@ -1712,7 +1713,7 @@ export class Workspace {
         const li = h(
           "li",
           {
-            class: `layer${layer.visible ? "" : " hidden-layer"}${layer.id === ed.activeLayerId ? " selected" : ""}`,
+            class: `layer${layer.visible ? "" : " hidden-layer"}`,
             draggable: String(structural),
             "data-id": layer.id,
           },
@@ -1722,7 +1723,6 @@ export class Workspace {
               type: "button",
               class: "layer-select",
               "data-key": `${layer.id}:select`,
-              "aria-current": layer.id === ed.activeLayerId ? "true" : undefined,
               "data-tip": tip(layer.name, undefined, [rename && "Double-click or Enter renames", structural && "Drag to reorder"].filter(Boolean).join(" · ")),
             },
             thumb,
@@ -1795,6 +1795,14 @@ export class Workspace {
       // The rows (and their thumbnail canvases) are new: every one needs painting, not only edited layers.
       this.staleLayerThumbs.all = true;
       this.queueThumbs();
+    }
+    const selected = e.layerList.querySelector(".layer.selected");
+    const target = e.layerList.querySelector(`.layer[data-id="${CSS.escape(ed.activeLayerId)}"]`);
+    if (selected !== target) {
+      selected?.classList.remove("selected");
+      selected?.querySelector(".layer-select")?.removeAttribute("aria-current");
+      target?.classList.add("selected");
+      target?.querySelector(".layer-select")?.setAttribute("aria-current", "true");
     }
     // Opacity of the active layer: mounted once, updated in place so a
     // keyboard or pointer adjustment never loses focus mid-gesture.
@@ -2434,7 +2442,8 @@ export class Workspace {
     const gone = (el: Element | null) => !el || getComputedStyle(el).display === "none" || !!el.closest("[hidden]") || getComputedStyle(el.parentElement!).display === "none";
     const zoomGone = gone(this.app.querySelector(".zoombar"));
     const fullscreen = this.hostChrome?.fullscreen;
-    const canFullscreen = !!fullscreen && !!document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === "function";
+    const fullscreenTarget = this.root.host;
+    const canFullscreen = !!fullscreen && !!document.fullscreenEnabled && typeof fullscreenTarget.requestFullscreen === "function";
     const fullscreenLabel = fullscreen && (document.fullscreenElement ? fullscreen.exitLabel : fullscreen.enterLabel);
     const row = <T>(show: boolean, item: T): T[] => (show ? [item] : []);
     this.menu(this.els.docBtn, [
@@ -2457,7 +2466,7 @@ export class Workspace {
       ...row(canFullscreen, {
         label: fullscreenLabel || "Full screen", icon: "fit" as const,
         run: () => {
-          const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+          const change = document.fullscreenElement ? document.exitFullscreen() : fullscreenTarget.requestFullscreen();
           void change.catch((error) => this.notify(error instanceof Error ? error.message : String(error), "error"));
         },
       }),
