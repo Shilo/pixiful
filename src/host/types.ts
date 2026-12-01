@@ -41,6 +41,10 @@ export interface HostChrome {
   readonly timelineControls?: readonly HostChromeControl[];
   /** Label for a persistent Fit button in the main toolbar. */
   readonly fitLabel?: string;
+  /** Adds the browser fullscreen toggle to the Document menu where supported. */
+  readonly fullscreen?: { readonly enterLabel: string; readonly exitLabel: string };
+  /** Native paint colours for the current edit target. Omit to display the document palette. */
+  readonly paintPalette?: readonly string[];
   /** Set false when layer names belong to the host. Other layer properties still follow policy. */
   readonly renameLayers?: boolean;
   /** Options for the given built-in tool or interaction. Omit tool to match any active host interaction. */

@@ -1025,12 +1025,14 @@ export class Editor {
   }
 
   private pickSecondary = false;
+  /** Host choices use source colours for the active cel, including recolourable layers. */
+  paintPalette: readonly Color[] | null = null;
 
   private pick(x: number, y: number, secondary: boolean): void {
     if (x < 0 || y < 0 || x >= this.doc.width || y >= this.doc.height) return;
     // A reflected display can place other cels on different axes. Sample the editable source
     // cel so that a picked colour belongs to the pixel being edited.
-    const c = this.displayReflection
+    const c = this.displayReflection || this.paintPalette !== null
       ? (this.doc.peekCel(this.activeLayerId, this.activeFrameId)?.get(x, y) ?? 0)
       : this.doc.compositePixel(this.activeFrameId, x, y);
     // An empty pixel is not a colour: picking it would turn the pencil into an invisible eraser.

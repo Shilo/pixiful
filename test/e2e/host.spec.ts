@@ -823,6 +823,7 @@ test.describe("native host chrome", () => {
       controller.setActiveClip("walk");
       controller.setHostChrome({
         fitLabel: "Fit artwork",
+        paintPalette: ["#e06050", "#173477"],
         timelineControls: [
           { id: "animation", kind: "select", label: "Animation", value: "walk",
             options: [{ value: "walk", label: "Walk" }, { value: "long", label: "Long cross punch" }], onChange: () => {} },
@@ -838,6 +839,9 @@ test.describe("native host chrome", () => {
     await expect(filmstrip).toBeVisible();
     await expect(editor.locator(".host-controls")).toBeHidden();
     await expect(editor.locator(".clip-name")).toBeHidden();
+    await expect(editor.locator(".quick .swatch")).toHaveCount(2);
+    await expect(editor.locator(".quick .swatch").first()).toHaveAttribute("data-hex", "#e06050");
+    await expect(editor.getByRole("button", { name: "Frame actions" })).toBeHidden();
     await expect(editor.getByRole("button", { name: /^(New|Duplicate|Delete) frame$/ })).toHaveCount(0);
     await expect(editor.getByRole("spinbutton", { name: "Frame duration in milliseconds" })).toHaveCount(0);
     await expect(animation).toBeInViewport({ ratio: 1 });
@@ -877,6 +881,15 @@ test.describe("native host chrome", () => {
     await expect(animation).toBeVisible();
     await timeline.click();
     await expect(filmstrip).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 568 });
+    const overflow = editor.getByRole("button", { name: "Frame actions" });
+    await overflow.click();
+    const menu = editor.getByRole("menu");
+    await expect(menu.getByRole("menuitem")).toHaveCount(3);
+    await expect(menu.getByRole("menuitem", { name: /^(Previous|Next) frame/ })).toHaveCount(2);
+    await expect(menu.getByRole("menuitem", { name: /onion skin/i })).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1280, height: 800 });
     await animation.focus();
     await page.evaluate(() => window.nativeChrome.controller.setActiveClip(null));
     await expect(animation).toBeFocused();

@@ -137,6 +137,7 @@ export class Workspace {
     prevFrame: HTMLButtonElement;
     nextFrame: HTMLButtonElement;
     frameDuration: HTMLInputElement;
+    frameActions: HTMLButtonElement;
     playBtn: HTMLButtonElement;
     onionBtn: HTMLButtonElement;
     coords: HTMLSpanElement;
@@ -368,8 +369,8 @@ export class Workspace {
     e.frameDuration = h("input", { type: "number", min: 10, max: 10000, step: 10, "aria-label": "Frame duration in milliseconds", "data-tip": tip("Frame time", undefined, "How long this frame shows, in milliseconds") });
     e.frameDuration.addEventListener("change", () => this.attempt(() => this.editor.doc.setFrameDuration(this.editor.activeFrameId, Number(e.frameDuration.value))));
     const wide = <T extends HTMLElement>(el: T) => (el.classList.add("wide-only"), el);
-    const frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
-    frameActions.classList.add("compact-only");
+    const frameActions = e.frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
+    frameActions.hidden = true;
     frameActions.addEventListener("click", () => this.openFrameMenu(frameActions));
     e.prevFrame = iconBtn("prev", "Previous frame", tip("Previous frame", ","), () => this.editor.stepFrame(-1));
     e.nextFrame = iconBtn("next", "Next frame", tip("Next frame", "."), () => this.editor.stepFrame(1));
@@ -633,7 +634,10 @@ export class Workspace {
       }
     }
     // The timeline drops its secondary controls (they stay in Frame actions) when it would overflow.
+    // The action menu is only needed for commands displaced by compact layout or absent inline.
+    e.frameActions.hidden = !this.editor.doc.can("frames") && !compact;
     if (timelineOpen && tl.scrollWidth > tl.clientWidth + 1) app.classList.add("tl-compact");
+    if (app.classList.contains("tl-compact")) e.frameActions.hidden = false;
     // The timeline never takes the artwork's last room, whoever opened it, and never reaches the top
     // bars: on a host this short it steps back (presentation only) until the host grows.
     if (timelineOpen) {
@@ -684,6 +688,8 @@ export class Workspace {
     const feedbackTop = compact ? bottomOf(app.querySelector<HTMLElement>(".zoombar")!) : bottomOf(ctx, e.optionsMore);
     app.style.setProperty("--pe-feedback-top", px(Math.max(selectorsBottom, feedbackTop, bottomOf(e.exitFocus)) + 4));
     this.syncQuickFade();
+    if (tlShown && e.frameList.clientWidth !== this.lastFrameListWidth) this.revealFrame();
+    this.lastFrameListWidth = e.frameList.clientWidth;
     if (`${app.className}|${e.well.parentElement === e.rail}` !== before) queueMicrotask(() => this.viewport.refit());
     const anchor = this.popoverAnchor;
     if (hostTop && anchor && !anchor.offsetWidth) {
@@ -1176,7 +1182,7 @@ export class Workspace {
     const chromeChanged = this.hostChromeChanged;
     this.hostChromeChanged = false;
     queueMicrotask(() => {
-      if (this.destroyed) return;
+      if (this.destroyed || this.editor.stroking) return;
       this.layoutChrome();
       // A label or value can move a bar without changing its outer size.
       if (chromeChanged) this.viewport.refit();
@@ -1379,12 +1385,23 @@ export class Workspace {
   /** Replaces the host's chrome without replacing corresponding controls. */
   private setHostChrome(chrome: HostChrome | null, matchesTool: () => boolean): void {
     const previous = this.hostChrome;
+    const valuePalette = (value: HostChrome | null) => value?.paintPalette?.join(",");
     // Handler refreshes and status updates should never refit or reposition the canvas.
     const layout = (value: HostChrome | null) => JSON.stringify([
       value?.controls, value?.timelineControls, value?.fitLabel, value?.renameLayers, value?.toolOptions?.controls, value?.toolOptions?.details,
     ]);
     const layoutChanged = previous?.toolOptions?.tool !== chrome?.toolOptions?.tool || layout(previous) !== layout(chrome);
     this.hostChrome = chrome;
+    if (valuePalette(previous) !== valuePalette(chrome)) {
+      const colors = chrome?.paintPalette?.map(parseHex).filter((color): color is Color => color !== null);
+      const ed = this.editor;
+      ed.paintPalette = colors ?? null;
+      if (colors?.length) {
+        if (!colors.includes(ed.primary)) ed.setPrimary(colors[0]!);
+        if (!colors.includes(ed.secondary)) ed.setSecondary(colors[0]!);
+      }
+      this.queueRender();
+    }
     this.matchesHostTool = matchesTool;
     this.hostControls.update(chrome?.controls);
     this.els.hostControls.hidden = !chrome?.controls?.length;
@@ -1564,13 +1581,17 @@ export class Workspace {
 
   private lastPaletteKey = "";
 
+  private get paintColors(): readonly Color[] {
+    return this.editor.paintPalette ?? this.editor.doc.palette;
+  }
+
   private renderColors(): void {
     const ed = this.editor;
     const e = this.els;
     e.wellA.style.setProperty("--c", toHex(ed.primary));
     e.wellB.style.setProperty("--c", toHex(ed.secondary));
     e.well.setAttribute("aria-label", `Colours: primary ${toHex(ed.primary)}, secondary ${toHex(ed.secondary)}`);
-    const key = ed.doc.palette.join(",") + "|" + ed.primary + "|" + ed.secondary;
+    const key = this.paintColors.join(",") + "|" + ed.primary + "|" + ed.secondary;
     if (key === this.lastPaletteKey) return;
     if (this.lastPaletteKey && !this.lastPaletteKey.endsWith(`|${ed.primary}|${ed.secondary}`)) {
       // The well answers a new colour with a small pop (CSS; nothing under reduced motion).
@@ -1590,13 +1611,13 @@ export class Workspace {
   private renderQuick(): void {
     const ed = this.editor;
     const q = this.els.quick;
-    const key = ed.doc.palette.join(",");
+    const key = this.paintColors.join(",");
     if (key !== this.quickKey) {
       this.quickKey = key;
       const active = this.root.activeElement as HTMLElement | null;
       const focusedHex = active && q.contains(active) ? active.dataset.hex : undefined;
       clear(q);
-      for (const c of ed.doc.palette) {
+      for (const c of this.paintColors) {
         const hex = toHex(c);
         const b = h("button", { type: "button", class: "swatch checks", role: "option", "data-hex": hex, "aria-label": hex, style: `--c:${hex}` });
         b.addEventListener("click", () => {
@@ -1872,6 +1893,17 @@ export class Workspace {
     input.addEventListener("blur", () => finish(true));
   }
 
+  private revealFrame(tile = this.els.frameList.querySelector<HTMLElement>(".frame-current")): void {
+    const list = this.els.frameList;
+    if (!tile || !list.clientWidth) return;
+    const track = list.getBoundingClientRect();
+    const frame = tile.getBoundingClientRect();
+    if (frame.left < track.left || frame.right > track.right + 1) {
+      list.scrollLeft += (frame.left + frame.right - track.left - track.right) / 2;
+    }
+  }
+
+  private lastFrameListWidth = 0;
   private lastFramesKey = "";
 
   private renderFrames(): void {
@@ -1910,10 +1942,8 @@ export class Workspace {
         t.setAttribute("aria-selected", String(on));
         t.tabIndex = on ? 0 : -1;
         if (on) {
-          const list = e.frameList;
-          const l = t.offsetLeft;
-          if (l < list.scrollLeft || l + t.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = l - (list.clientWidth - t.offsetWidth) / 2;
-          if (list.contains(this.root.activeElement)) t.focus({ preventScroll: true });
+          this.revealFrame(t);
+          if (e.frameList.contains(this.root.activeElement)) t.focus({ preventScroll: true });
         }
       }
       return;
@@ -1956,8 +1986,7 @@ export class Workspace {
       });
       e.frameList.append(btn);
     });
-    const cur = e.frameList.querySelector<HTMLElement>(".frame-current");
-    if (cur) e.frameList.scrollLeft = cur.offsetLeft - (e.frameList.clientWidth - cur.offsetWidth) / 2;
+    this.revealFrame();
     this.queueThumbs();
   }
 
@@ -2371,6 +2400,9 @@ export class Workspace {
     // Rows that repeat a control already on screen appear only when that control is hidden.
     const gone = (el: Element | null) => !el || getComputedStyle(el).display === "none" || !!el.closest("[hidden]") || getComputedStyle(el.parentElement!).display === "none";
     const zoomGone = gone(this.app.querySelector(".zoombar"));
+    const fullscreen = this.hostChrome?.fullscreen;
+    const canFullscreen = !!fullscreen && !!document.fullscreenEnabled && typeof document.documentElement.requestFullscreen === "function";
+    const fullscreenLabel = fullscreen && (document.fullscreenElement ? fullscreen.exitLabel : fullscreen.enterLabel);
     const row = <T>(show: boolean, item: T): T[] => (show ? [item] : []);
     this.menu(this.els.docBtn, [
       ...[this.hostSaveControl?.feedback === "button" && this.hostSaveMessage, this.hostSaveControl?.detail]
@@ -2389,7 +2421,14 @@ export class Workspace {
       ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop" as IconName, kbd: `${doc.width} × ${doc.height}`, run: () => this.openResizeDialog() }),
       ...row(doc.can("export"), { label: "Export…", icon: "share" as IconName, kbd: `${mod}${shift}E`, run: () => this.openExportDialog() }),
       "sep",
-      ...row(zoomGone && !this.hostChrome?.fitLabel, { label: "Fit to window", icon: "fit" as IconName, kbd: "0", run: () => this.viewport.fit() }),
+      ...row(canFullscreen, {
+        label: fullscreenLabel || "Full screen", icon: "fit" as const,
+        run: () => {
+          const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+          void change.catch((error) => this.notify(error instanceof Error ? error.message : String(error), "error"));
+        },
+      }),
+      ...row(zoomGone && !this.hostChrome?.fitLabel && !canFullscreen, { label: "Fit to window", icon: "fit" as IconName, kbd: "0", run: () => this.viewport.fit() }),
       ...row(gone(this.els.layersBtn), { label: this.drawerOpen ? "Hide layers" : "Show layers", icon: "layers" as IconName, run: () => this.toggleDrawer() }),
       ...row(this.timelineAvailable && gone(this.els.animateBtn), { label: this.timelineShown ? "Hide timeline" : "Show timeline", icon: "frames" as IconName, run: () => this.toggleTimelineByUser() }),
       ...row(zoomGone, { label: "View options", icon: "grid" as IconName, run: () => this.openViewMenu(this.els.docBtn) }),
@@ -2516,7 +2555,7 @@ export class Workspace {
     const buildSwatches = () => {
       const focusedHex = (this.root.activeElement as HTMLElement | null)?.closest?.(".swatches") ? (this.root.activeElement as HTMLElement).dataset.hex : undefined;
       clear(grid);
-      ed.doc.palette.forEach((c, i) => {
+      this.paintColors.forEach((c, i) => {
         const b = h("button", {
           type: "button",
           class: "swatch checks",
@@ -2566,7 +2605,7 @@ export class Workspace {
 
     /** Patches everything in place: no element the user is touching is ever replaced. */
     const sync = () => {
-      const key = ed.doc.palette.join(",");
+      const key = this.paintColors.join(",");
       if (key !== paletteKey) {
         paletteKey = key;
         buildSwatches();
@@ -2689,16 +2728,18 @@ export class Workspace {
   private openFrameMenu(anchor: HTMLElement): void {
     const ed = this.editor;
     const doc = ed.doc;
+    const hidden = (el: HTMLElement) => !el.getClientRects().length;
+    const inline = (label: string) => this.els.frames.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
     this.menu(anchor, [
-      { label: "Previous frame", icon: "prev", kbd: ",", run: () => ed.stepFrame(-1) },
-      { label: "Next frame", icon: "next", kbd: ".", run: () => ed.stepFrame(1) },
-      { label: ed.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion", kbd: "O", run: () => ed.setOnionSkin(!ed.onionSkin) },
-      ...(doc.can("timing") ? [{ label: "Frame duration…", run: () => this.openDurationDialog() }] : []),
+      ...(hidden(this.els.prevFrame) ? [{ label: "Previous frame", icon: "prev" as const, kbd: ",", run: () => ed.stepFrame(-1) }] : []),
+      ...(hidden(this.els.nextFrame) ? [{ label: "Next frame", icon: "next" as const, kbd: ".", run: () => ed.stepFrame(1) }] : []),
+      ...(hidden(this.els.onionBtn) ? [{ label: ed.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion" as const, kbd: "O", run: () => ed.setOnionSkin(!ed.onionSkin) }] : []),
+      ...(doc.can("timing") && hidden(this.els.frameDuration) ? [{ label: "Frame duration…", run: () => this.openDurationDialog() }] : []),
       ...(doc.can("frames") ? [
-        { label: "Duplicate frame", kbd: `${shift}${alt}N`, run: () => ed.addFrame(true) },
+        ...(hidden(inline("Duplicate frame")) ? [{ label: "Duplicate frame", kbd: `${shift}${alt}N`, run: () => ed.addFrame(true) }] : []),
         { label: "Move earlier", disabled: doc.frameIndex(ed.activeFrameId) <= 0, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) - 1) },
         { label: "Move later", disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
-        { label: "Delete frame", disabled: doc.frames.length <= 1, run: () => doc.removeFrame(ed.activeFrameId) },
+        ...(hidden(inline("Delete frame")) ? [{ label: "Delete frame", disabled: doc.frames.length <= 1, run: () => doc.removeFrame(ed.activeFrameId) }] : []),
       ] : []),
     ], "above");
   }
@@ -3436,7 +3477,7 @@ export class Workspace {
     btn.setAttribute("aria-description", [shortcut, detail].filter(Boolean).join(". "));
     const indicator = this.els.saveIndicator;
     indicator.hidden = !inline;
-    const visualState = this.hostSaveStatus === "idle" && this.hostSaveControl?.detail ? "draft" : this.hostSaveStatus;
+    const visualState = this.hostSaveStatus;
     if (indicator.dataset.state !== visualState) {
       indicator.dataset.state = visualState;
       const glyph = visualState === "saved" ? "check" : visualState === "error" ? "close" : "file";

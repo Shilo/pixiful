@@ -408,7 +408,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
   border-radius: var(--pe-r-panel);
   background: var(--pe-surface-solid);
   -webkit-backdrop-filter: none; backdrop-filter: none;
-  animation: pe-grow var(--pe-dur) var(--pe-spring);
+  animation: pe-fade var(--pe-dur) var(--pe-spring);
 }
 @keyframes pe-grow { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
 .panel header { display: flex; align-items: center; gap: 2px; padding: 8px 8px 4px 14px; }
@@ -453,7 +453,7 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
   margin-inline: auto;
   display: flex; align-items: center; gap: 4px;
   height: 76px; padding: 0 10px; border-radius: 20px;
-  animation: pe-grow var(--pe-dur) var(--pe-ease);
+  animation: pe-fade var(--pe-dur) var(--pe-ease);
 }
 .app.animating .zoombar { display: none; }
 .timeline button.icon { border-radius: 999px; }
@@ -474,6 +474,18 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .timeline-context .host-control-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .timeline-context .select-box { min-width: 0; max-width: 100%; }
 .timeline-context select { max-width: 100%; text-overflow: ellipsis; }
+.timeline-context option { background: var(--pe-surface-solid); color: var(--pe-label); }
+@supports (appearance: base-select) {
+  .timeline-context select, .timeline-context select::picker(select) { appearance: base-select; }
+  .timeline-context select::picker-icon { display: none; }
+  .timeline-context select::picker(select) {
+    border: 1px solid var(--pe-border); border-radius: var(--pe-r-panel);
+    background: var(--pe-surface-solid); color: var(--pe-label); box-shadow: var(--pe-shadow-pop);
+    margin-block: 4px; padding: 4px;
+  }
+  .timeline-context option { padding: 8px 12px; border-radius: var(--pe-r-control); }
+  .timeline-context option:is(:hover, :focus-visible) { background: var(--pe-fill); }
+}
 .timeline.context-only { height: auto; padding: 5px 8px; }
 .timeline.context-only > :not(.timeline-context),
 .app.tl-off .timeline:has(.timeline-context:not([hidden])) > :not(.timeline-context) { display: none; }
