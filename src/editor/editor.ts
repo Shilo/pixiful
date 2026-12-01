@@ -247,6 +247,7 @@ export class Editor {
     this.activeFrameId = doc.frames[0]!.id;
     this.selection = null;
     this.floating = null;
+    this.implicitTransformSelection = false;
     this.unsubscribe = doc.subscribe((c) => this.onDocChange(c));
     doc.history.onChange = () => this.onHistory();
     this.wasDirty = this.dirty;
@@ -1178,6 +1179,7 @@ export class Editor {
   }
 
   private floatingSource: Selection | null = null;
+  private implicitTransformSelection = false;
 
   private renderFloating(): void {
     const e = this.edit;
@@ -1306,6 +1308,8 @@ export class Editor {
     this.edit = null;
     this.floating = null;
     this.floatingSource = null;
+    if (this.implicitTransformSelection) this.selection = null;
+    this.implicitTransformSelection = false;
     edit?.commit();
     this.syncDirty();
     this.events.emit("overlay", undefined);
@@ -1321,7 +1325,8 @@ export class Editor {
     const src = this.floatingSource;
     this.floating = null;
     this.floatingSource = null;
-    this.selection = lifted ? src : this.preFloatSelection;
+    this.selection = this.implicitTransformSelection ? null : lifted ? src : this.preFloatSelection;
+    this.implicitTransformSelection = false;
     // Undo in the middle of a drag: the drag is over too.
     this.stroking = false;
     this.dragOffset = null;
@@ -1335,7 +1340,11 @@ export class Editor {
     if (this.stroking || !this.canPaint()) return;
     if (!this.selection && !this.floating && !this.toolAllowed("move")) return this.refuseTool("move");
     const wasFloating = this.floating !== null;
-    if (!this.floating) this.lift(kind === "flipH" ? "Flip horizontally" : kind === "flipV" ? "Flip vertically" : "Rotate");
+    if (!this.floating) {
+      const wholeLayer = !this.selection;
+      this.lift(kind === "flipH" ? "Flip horizontally" : kind === "flipV" ? "Flip vertically" : "Rotate");
+      this.implicitTransformSelection = wholeLayer && this.floating !== null;
+    }
     const f = this.floating;
     if (!f) return;
     const fn = kind === "flipH" ? flipHorizontal : kind === "flipV" ? flipVertical : rotateClockwise;
