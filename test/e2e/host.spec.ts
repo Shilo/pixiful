@@ -841,6 +841,7 @@ test.describe("native host chrome", () => {
     await expect(editor.locator(".clip-name")).toBeHidden();
     await expect(editor.locator(".quick .swatch")).toHaveCount(2);
     await expect(editor.locator(".quick .swatch").first()).toHaveAttribute("data-hex", "#e06050");
+    await expect(editor.locator(".well")).toHaveAttribute("aria-label", "Colours: primary #173477, secondary #e06050");
     await expect(editor.getByRole("button", { name: "Frame actions" })).toBeHidden();
     await expect(editor.getByRole("button", { name: /^(New|Duplicate|Delete) frame$/ })).toHaveCount(0);
     await expect(editor.getByRole("spinbutton", { name: "Frame duration in milliseconds" })).toHaveCount(0);
@@ -855,6 +856,12 @@ test.describe("native host chrome", () => {
       return { origin: c.documentToClient({ x: 0, y: 0 }), zoom: c.getState().zoom };
     });
     const fitted = await geometry();
+    await page.evaluate(() => window.nativeChrome.controller.setTool("move"));
+    await settle(page);
+    expect(await geometry()).toEqual(fitted);
+    await page.evaluate(() => window.nativeChrome.controller.setTool("pencil"));
+    await settle(page);
+    expect(await geometry()).toEqual(fitted);
     await canvas.press("=");
     const center = await clientOf(page, 16, 16);
     await page.mouse.move(center.x, center.y);
@@ -888,8 +895,9 @@ test.describe("native host chrome", () => {
     await expect(menu.getByRole("menuitem")).toHaveCount(3);
     await expect(menu.getByRole("menuitem", { name: /^(Previous|Next) frame/ })).toHaveCount(2);
     await expect(menu.getByRole("menuitem", { name: /onion skin/i })).toHaveCount(1);
-    await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(overflow).toBeHidden();
+    await expect(menu).toBeHidden();
     await animation.focus();
     await page.evaluate(() => window.nativeChrome.controller.setActiveClip(null));
     await expect(animation).toBeFocused();

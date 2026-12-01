@@ -5,7 +5,7 @@
  */
 import {
   PixelDocument, deserializeProject, parseHex, parsePaletteText, paletteToHexText,
-  projectToJSON, spritesheet, sheetColumns, MAX_EXPORT_AXIS, MAX_EXPORT_PIXELS, flattenFrame, toHex, collectColors, DEFAULT_PALETTE, PROJECT_EXTENSION, type Color, type Anchor,
+  red, green, blue, projectToJSON, spritesheet, sheetColumns, MAX_EXPORT_AXIS, MAX_EXPORT_PIXELS, flattenFrame, toHex, collectColors, DEFAULT_PALETTE, PROJECT_EXTENSION, type Color, type Anchor,
 } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
@@ -196,7 +196,7 @@ export class Workspace {
       const sizes = [...this.app.querySelectorAll<HTMLElement>(":scope > .float")].map((f) => `${f.offsetWidth}x${f.offsetHeight}`).join();
       if (sizes !== lastSizes) {
         lastSizes = sizes;
-        this.viewport.refit();
+        this.refitChrome();
       }
     };
     const ro = new ResizeObserver((entries) => {
@@ -205,7 +205,7 @@ export class Workspace {
       frame = requestAnimationFrame(() => {
         frame = 0;
         pass();
-        this.viewport.refit();
+        this.refitChrome();
       });
     });
     ro.observe(this.app);
@@ -406,6 +406,23 @@ export class Workspace {
     this.root.append(style, this.app);
   }
 
+  private fittedChromeKey = "";
+
+  private refitChrome(): void {
+    if (this.hostChrome?.timelineControls?.length) {
+      // Editors embedded with persistent selectors keep the same artboard during edits and tool
+      // changes. Refit when the host size or the persistent panel layout changes.
+      const key = [
+        this.app.clientWidth, this.app.clientHeight,
+        this.drawerOpen, this.framesOpen, this.timelineAvailable,
+        this.editor.doc.width, this.editor.doc.height,
+      ].join("/");
+      if (key === this.fittedChromeKey) return;
+      this.fittedChromeKey = key;
+    } else this.fittedChromeKey = "";
+    this.viewport.refit();
+  }
+
   /**
    * Measures where each floating group sits and returns how much of each edge
    * it occupies, so fitting never puts the artwork underneath a control.
@@ -466,7 +483,7 @@ export class Workspace {
     // Crossing the compact boundary moves groups without resizing them: refit once layout settles.
     if (compact !== this.lastCompact) {
       this.lastCompact = compact;
-      requestAnimationFrame(() => requestAnimationFrame(() => this.viewport.refit()));
+      requestAnimationFrame(() => requestAnimationFrame(() => this.refitChrome()));
     }
     const timelineOpen = this.framesOpen && this.timelineAvailable;
     app.classList.toggle("animating", timelineOpen);
@@ -633,11 +650,10 @@ export class Workspace {
         app.style.setProperty("--pe-rail-shift", "none");
       }
     }
-    // The timeline drops its secondary controls (they stay in Frame actions) when it would overflow.
-    // The action menu is only needed for commands displaced by compact layout or absent inline.
-    e.frameActions.hidden = !this.editor.doc.can("frames") && !compact;
+    // Measure the inline controls, then determine which actions still need a menu.
+    e.frameActions.hidden = !timelineOpen || !this.frameMenuItems().length;
     if (timelineOpen && tl.scrollWidth > tl.clientWidth + 1) app.classList.add("tl-compact");
-    if (app.classList.contains("tl-compact")) e.frameActions.hidden = false;
+    e.frameActions.hidden = !timelineOpen || !this.frameMenuItems().length;
     // The timeline never takes the artwork's last room, whoever opened it, and never reaches the top
     // bars: on a host this short it steps back (presentation only) until the host grows.
     if (timelineOpen) {
@@ -648,6 +664,13 @@ export class Workspace {
       }
     }
     const tlShown = timelineOpen && !app.classList.contains("tl-off");
+    if (this.popoverAnchor === e.frameActions) {
+      const labels = this.frameMenuItems().map(({ label }) => label).join("|");
+      if (!tlShown || e.frameActions.hidden || labels !== this.openFrameMenuLabels) {
+        this.closePopover();
+        (tlShown ? e.playBtn : e.animateBtn).focus({ preventScroll: true });
+      }
+    }
     const timelineBarShown = tlShown || !e.timelineControls.hidden;
     e.animateBtn.setAttribute("aria-pressed", String(tlShown));
 
@@ -690,7 +713,7 @@ export class Workspace {
     this.syncQuickFade();
     if (tlShown && e.frameList.clientWidth !== this.lastFrameListWidth) this.revealFrame();
     this.lastFrameListWidth = e.frameList.clientWidth;
-    if (`${app.className}|${e.well.parentElement === e.rail}` !== before) queueMicrotask(() => this.viewport.refit());
+    if (`${app.className}|${e.well.parentElement === e.rail}` !== before) queueMicrotask(() => this.refitChrome());
     const anchor = this.popoverAnchor;
     if (hostTop && anchor && !anchor.offsetWidth) {
       const focused = this.popover?.contains(this.root.activeElement);
@@ -740,7 +763,7 @@ export class Workspace {
   setFocusMode(on: boolean): void {
     this.app.classList.toggle("focus-mode", on);
     this.els.exitFocus.hidden = !on;
-    this.viewport.refit();
+    this.refitChrome();
     if (!on) this.focus();
   }
 
@@ -1185,7 +1208,7 @@ export class Workspace {
       if (this.destroyed || this.editor.stroking) return;
       this.layoutChrome();
       // A label or value can move a bar without changing its outer size.
-      if (chromeChanged) this.viewport.refit();
+      if (chromeChanged) this.refitChrome();
     });
     const ed = this.editor;
     const doc = ed.doc;
@@ -1259,7 +1282,7 @@ export class Workspace {
       queueMicrotask(() => {
         if (this.destroyed) return;
         this.layoutChrome();
-        this.viewport.refit();
+        this.refitChrome();
       });
     }
     if (timelineAvailable && doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.toggleFrames(true);
@@ -1377,6 +1400,7 @@ export class Workspace {
   private timelineControls!: HostChromeControls;
   private hostOptionControls!: HostChromeControls;
   private protectedChromeBottom = 0;
+  private paintPaletteSession: string | undefined;
 
   private get activeHostOptions(): HostChrome["toolOptions"] {
     return this.matchesHostTool() ? this.hostChrome?.toolOptions : undefined;
@@ -1392,13 +1416,22 @@ export class Workspace {
     ]);
     const layoutChanged = previous?.toolOptions?.tool !== chrome?.toolOptions?.tool || layout(previous) !== layout(chrome);
     this.hostChrome = chrome;
-    if (valuePalette(previous) !== valuePalette(chrome)) {
+    const ed = this.editor;
+    const newPalette = this.paintPaletteSession !== ed.doc.sessionId;
+    if (valuePalette(previous) !== valuePalette(chrome) || (chrome?.paintPalette?.length && newPalette)) {
       const colors = chrome?.paintPalette?.map(parseHex).filter((color): color is Color => color !== null);
-      const ed = this.editor;
       ed.paintPalette = colors ?? null;
       if (colors?.length) {
-        if (!colors.includes(ed.primary)) ed.setPrimary(colors[0]!);
-        if (!colors.includes(ed.secondary)) ed.setSecondary(colors[0]!);
+        const brightness = (color: Color) => 2126 * red(color) + 7152 * green(color) + 722 * blue(color);
+        let darkest = colors[0]!;
+        let lightest = darkest;
+        for (const color of colors) {
+          if (brightness(color) < brightness(darkest)) darkest = color;
+          if (brightness(color) > brightness(lightest)) lightest = color;
+        }
+        if (newPalette || !colors.includes(ed.primary)) ed.setPrimary(darkest);
+        if (newPalette || !colors.includes(ed.secondary)) ed.setSecondary(lightest);
+        this.paintPaletteSession = ed.doc.sessionId;
       }
       this.queueRender();
     }
@@ -2076,7 +2109,7 @@ export class Workspace {
     if (open && this.framesOpen && this.oneSheet) this.toggleFrames(false);
     this.drawerOpen = open;
     this.els.drawer.hidden = !open;
-    queueMicrotask(() => this.viewport.refit());
+    queueMicrotask(() => this.refitChrome());
     this.els.layersBtn.setAttribute("aria-pressed", String(open));
     if (open) {
       this.lastLayersKey = "";
@@ -2090,7 +2123,7 @@ export class Workspace {
     this.framesOpen = open;
     this.app.classList.toggle("animating", open);
     queueMicrotask(() => this.layoutChrome());
-    queueMicrotask(() => this.viewport.refit());
+    queueMicrotask(() => this.refitChrome());
     if (!open) this.framesDismissed = true;
     this.syncTimelineBar();
     this.els.animateBtn.setAttribute("aria-pressed", String(open));
@@ -2725,12 +2758,14 @@ export class Workspace {
     if (!box.contains(this.root.activeElement)) box.focus({ preventScroll: true });
   }
 
-  private openFrameMenu(anchor: HTMLElement): void {
+  private openFrameMenuLabels = "";
+
+  private frameMenuItems() {
     const ed = this.editor;
     const doc = ed.doc;
     const hidden = (el: HTMLElement) => !el.getClientRects().length;
     const inline = (label: string) => this.els.frames.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
-    this.menu(anchor, [
+    return [
       ...(hidden(this.els.prevFrame) ? [{ label: "Previous frame", icon: "prev" as const, kbd: ",", run: () => ed.stepFrame(-1) }] : []),
       ...(hidden(this.els.nextFrame) ? [{ label: "Next frame", icon: "next" as const, kbd: ".", run: () => ed.stepFrame(1) }] : []),
       ...(hidden(this.els.onionBtn) ? [{ label: ed.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion" as const, kbd: "O", run: () => ed.setOnionSkin(!ed.onionSkin) }] : []),
@@ -2741,7 +2776,14 @@ export class Workspace {
         { label: "Move later", disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
         ...(hidden(inline("Delete frame")) ? [{ label: "Delete frame", disabled: doc.frames.length <= 1, run: () => doc.removeFrame(ed.activeFrameId) }] : []),
       ] : []),
-    ], "above");
+    ];
+  }
+
+  private openFrameMenu(anchor: HTMLElement): void {
+    const items = this.frameMenuItems();
+    if (!items.length) return;
+    this.openFrameMenuLabels = items.map(({ label }) => label).join("|");
+    this.menu(anchor, items, "above");
   }
 
   private openOpacityDialog(): void {

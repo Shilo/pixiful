@@ -305,6 +305,18 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .app:not(.has-history, [data-host-session]) .bar.lead .hist { display: none; }
 /* Host controls and the canvas keep their positions when history first becomes available. */
 .app[data-host-session]:not(.has-history) .bar.lead .hist { visibility: hidden; }
+/* Reserve the history space for fit, but paint only the document pill until history exists. */
+.app[data-host-session]:not(.has-history) .bar.lead {
+  background: transparent; border-color: transparent; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none;
+}
+.app[data-host-session]:not(.has-history) .bar.lead .doc-btn { position: relative; pointer-events: auto; }
+.app[data-host-session]:not(.has-history) .bar.lead .doc-btn::before {
+  content: ""; position: absolute; inset: -6.5px; z-index: -1;
+  background: var(--pe-surface); border: 0.5px solid var(--pe-border);
+  -webkit-backdrop-filter: var(--pe-blur); backdrop-filter: var(--pe-blur);
+  box-shadow: var(--pe-shadow); border-radius: inherit; pointer-events: none;
+}
 :where(.app[data-host-session]) .bar.trail button.export-btn { padding: 0 14px 0 12px; }
 
 /* Host-supplied controls use the same floating capsule and native fields. */
