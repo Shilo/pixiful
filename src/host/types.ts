@@ -37,6 +37,12 @@ export interface HostChromeSelect {
 export interface HostChrome {
   /** Persistent controls in the top chrome, including on compact hosts. */
   readonly controls?: readonly HostChromeControl[];
+  /** Controls replacing the clip label and remaining available when playback is hidden. */
+  readonly timelineControls?: readonly HostChromeControl[];
+  /** Label for a persistent Fit button in the main toolbar. */
+  readonly fitLabel?: string;
+  /** Set false when layer names belong to the host. Other layer properties still follow policy. */
+  readonly renameLayers?: boolean;
   /** Options for the given built-in tool or interaction. Omit tool to match any active host interaction. */
   readonly toolOptions?: {
     readonly tool?: ViewportInteraction | ToolId;

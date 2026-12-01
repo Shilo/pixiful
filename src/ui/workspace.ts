@@ -106,6 +106,8 @@ export class Workspace {
     saveCompactText: HTMLSpanElement;
     saveIndicator: HTMLSpanElement;
     hostControls: HTMLDivElement;
+    timelineControls: HTMLDivElement;
+    toolbarFit: HTMLButtonElement;
     hostStatus: HTMLDivElement;
     hostStatusLive: HTMLDivElement;
     zoom: HTMLButtonElement;
@@ -267,7 +269,9 @@ export class Workspace {
     e.animateBtn.classList.add("opt");
     if (hostSaves) e.exportBtn.classList.add("opt");
     e.redo.classList.add("opt2");
-    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.layersBtn, e.animateBtn, h("span", { class: "sep" }), e.exportBtn, e.saveBtn, closeBtn);
+    e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
+    e.toolbarFit.hidden = true;
+    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.layersBtn, e.animateBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
@@ -348,7 +352,7 @@ export class Workspace {
         "header",
         {},
         h("h2", {}, "Layers"),
-        iconBtn("plus", "New layer", tip("New layer", `${shift}N`), () => this.editor.addLayer()),
+        iconBtn("plus", "New layer", tip("New layer", `${shift}N`), () => this.editor.addLayer(), { "data-requires": "layers" }),
         iconBtn("more", "Layer actions", "Layer actions", undefined, { "aria-haspopup": "menu" }),
         iconBtn("close", "Close layers", "Close", () => this.toggleDrawer(false)),
       ),
@@ -371,6 +375,8 @@ export class Workspace {
     e.nextFrame = iconBtn("next", "Next frame", tip("Next frame", "."), () => this.editor.stepFrame(1));
     // The active host clip's name (controller.setClips); hidden without clips.
     e.clipName = h("span", { class: "clip-name", hidden: true });
+    e.timelineControls = h("div", { class: "timeline-context", hidden: true });
+    this.timelineControls = new HostChromeControls(e.timelineControls);
     e.frames = h(
       "section",
       { class: "float timeline", "aria-label": "Animation", hidden: true },
@@ -380,12 +386,13 @@ export class Workspace {
       wide(e.onionBtn),
       wide(h("span", { class: "sep" })),
       wide(e.clipName),
+      e.timelineControls,
       e.frameList,
-      iconBtn("plus", "New frame", tip("New frame", `${alt}N`), () => this.editor.addFrame(false)),
-      wide(iconBtn("duplicate", "Duplicate frame", tip("Duplicate frame", `${shift}${alt}N`), () => this.editor.addFrame(true))),
-      wide(iconBtn("trash", "Delete frame", "Delete frame", () => this.editor.doc.removeFrame(this.editor.activeFrameId))),
-      wide(h("span", { class: "sep" })),
-      wide(h("label", { class: "ms" }, h("span", { class: "sr-only" }, "Duration"), e.frameDuration, "ms")),
+      iconBtn("plus", "New frame", tip("New frame", `${alt}N`), () => this.editor.addFrame(false), { "data-requires": "frames" }),
+      wide(iconBtn("duplicate", "Duplicate frame", tip("Duplicate frame", `${shift}${alt}N`), () => this.editor.addFrame(true), { "data-requires": "frames" })),
+      wide(iconBtn("trash", "Delete frame", "Delete frame", () => this.editor.doc.removeFrame(this.editor.activeFrameId), { "data-requires": "frames" })),
+      wide(h("span", { class: "sep", "data-requires": "timing" })),
+      wide(h("label", { class: "ms", "data-requires": "timing" }, h("span", { class: "sr-only" }, "Duration"), e.frameDuration, "ms")),
       frameActions,
     );
 
@@ -637,6 +644,7 @@ export class Workspace {
       }
     }
     const tlShown = timelineOpen && !app.classList.contains("tl-off");
+    const timelineBarShown = tlShown || !e.timelineControls.hidden;
     e.animateBtn.setAttribute("aria-pressed", String(tlShown));
 
     if (!compact && !app.classList.contains("pal-off")) {
@@ -645,7 +653,7 @@ export class Workspace {
       const zoom = app.querySelector<HTMLElement>(".zoombar")!;
       const lo = rail.getBoundingClientRect().right - ar.left + 12;
       let hi = ar.width - 12;
-      if (tlShown) {
+      if (timelineBarShown) {
         app.style.setProperty("--pe-pal-b", px(ar.bottom - tl.getBoundingClientRect().top + 8));
         if (this.drawerOpen && !e.drawer.hidden) hi = e.drawer.getBoundingClientRect().left - ar.left - 12;
       } else if (zoom.offsetWidth) hi = zoom.getBoundingClientRect().left - ar.left - 12;
@@ -663,13 +671,13 @@ export class Workspace {
         const tops = els.filter((el) => !el.hidden && el.offsetHeight && getComputedStyle(el).display !== "none").map((el) => el.getBoundingClientRect().top);
         return tops.length ? Math.min(...tops) - top - 8 : Infinity;
       };
-      let room = roomAbove(tlShown ? [tl] : [ctx, pal, rail]);
-      if (room < 112 && !tlShown) {
+      let room = roomAbove(timelineBarShown ? [tl] : [ctx, pal, rail]);
+      if (room < 112 && !timelineBarShown) {
         // Too short for the sheet above the colours: they step back while Layers is open.
         app.classList.add("sheet-covers");
         room = roomAbove([rail]);
       }
-      if (Number.isFinite(room)) e.drawer.style.maxHeight = `${Math.max(112, room)}px`;
+      if (Number.isFinite(room)) e.drawer.style.maxHeight = `${Math.max(timelineBarShown ? 0 : 112, room)}px`;
       else e.drawer.style.removeProperty("max-height");
     } else e.drawer.style.removeProperty("max-height");
     // Feedback follows the top controls without contributing to their bounds.
@@ -862,14 +870,14 @@ export class Workspace {
     st.addEventListener("dragover", (ev) => {
       if (![...(ev.dataTransfer?.types ?? [])].includes("Files")) return;
       ev.preventDefault();
-      st.classList.add("dragging");
+      if (this.editor.doc.can("replaceDocument")) st.classList.add("dragging");
     });
     st.addEventListener("dragleave", () => st.classList.remove("dragging"));
     st.addEventListener("drop", (ev) => {
       ev.preventDefault();
       st.classList.remove("dragging");
       const file = ev.dataTransfer?.files?.[0];
-      if (file) void this.openFile(file);
+      if (file && this.editor.doc.can("replaceDocument")) void this.openFile(file);
     });
     this.els.canvas.addEventListener("pointermove", () => (this.kbdCursor = false));
     const scheme = matchMedia("(prefers-color-scheme: dark)");
@@ -1130,7 +1138,7 @@ export class Workspace {
       return handled(() => ed.nudge(d[0]!, d[1]!));
     }
     // Focus mode hides all chrome. (Not on Tab: that would trap keyboard users.)
-    if (k === "f" && !ev.shiftKey && !ev.altKey) return handled(() => this.setFocusMode(!this.app.classList.contains("focus-mode")));
+    if (k === "f" && !ev.shiftKey && !ev.altKey && !this.hostChrome?.timelineControls?.length) return handled(() => this.setFocusMode(!this.app.classList.contains("focus-mode")));
     if (k === "o" && !ev.shiftKey && !ev.altKey) return handled(() => ed.setOnionSkin(!ed.onionSkin));
     if (ev.key === "?" || (ev.shiftKey && k === "/")) return handled(() => this.openShortcuts());
   }
@@ -1202,11 +1210,15 @@ export class Workspace {
       this.app.dispatchEvent(new CustomEvent("pe-title", { detail: this.title, bubbles: true, composed: true }));
     }
     e.docBtn.setAttribute("aria-label", `Document: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
-    e.docBtn.dataset.tip = tip(this.title, undefined, ed.dirty ? "Not saved yet · new, open, save and resize" : "New, open, save and resize");
+    e.docBtn.dataset.tip = tip(this.title, undefined, ed.doc.can("replaceDocument") ? (ed.dirty ? "Not saved yet · new, open, save and resize" : "New, open, save and resize") : "Editor commands and recovery");
     // Export becomes the filled primary button once there is something to export.
     if (e.exportBtn.classList.contains("export-btn")) e.exportBtn.classList.toggle("primary", this.hasArt && !this.saveShown);
     // File actions follow the host policy: an action the policy refuses is not offered.
     e.exportBtn.hidden = !ed.doc.can("export");
+    for (const control of this.app.querySelectorAll<HTMLElement>("[data-requires]")) {
+      const capability = control.dataset.requires as "layers" | "frames" | "timing";
+      control.hidden = !ed.doc.can(capability);
+    }
     e.exportBtn.classList.toggle("opt", this.saveShown);
     this.renderSaveButton();
     // A host tool with a native button (controller.setHostTools) is current while its interaction is active.
@@ -1237,7 +1249,7 @@ export class Workspace {
     const timelineAvailable = this.timelineAvailable;
     if (e.animateBtn.hidden === timelineAvailable) {
       e.animateBtn.hidden = !timelineAvailable;
-      e.frames.hidden = !timelineAvailable || !this.framesOpen;
+      this.syncTimelineBar();
       queueMicrotask(() => {
         if (this.destroyed) return;
         this.layoutChrome();
@@ -1272,7 +1284,7 @@ export class Workspace {
   private renderStatus(): void {
     const z = zoomLabel(this.viewport.cssZoom);
     // Fit is offered only when the view is not already fitted.
-    const adjusted = this.viewport.getView().userAdjusted;
+    const adjusted = !this.hostChrome?.fitLabel && this.viewport.getView().userAdjusted;
     if (this.els.fit.hidden === adjusted) {
       if (!adjusted && this.root.activeElement === this.els.fit) this.els.zoom.focus();
       this.els.fit.hidden = !adjusted;
@@ -1348,7 +1360,15 @@ export class Workspace {
 
   private hostChrome: HostChrome | null = null;
   private matchesHostTool = () => false;
+  private syncTimelineBar(): void {
+    const hasContext = !this.els.timelineControls.hidden;
+    const open = this.timelineAvailable && this.framesOpen;
+    this.els.frames.hidden = !open && !hasContext;
+    this.els.frames.classList.toggle("context-only", !open && hasContext);
+  }
+
   private hostControls!: HostChromeControls;
+  private timelineControls!: HostChromeControls;
   private hostOptionControls!: HostChromeControls;
   private protectedChromeBottom = 0;
 
@@ -1361,13 +1381,21 @@ export class Workspace {
     const previous = this.hostChrome;
     // Handler refreshes and status updates should never refit or reposition the canvas.
     const layout = (value: HostChrome | null) => JSON.stringify([
-      value?.controls, value?.toolOptions?.controls, value?.toolOptions?.details,
+      value?.controls, value?.timelineControls, value?.fitLabel, value?.renameLayers, value?.toolOptions?.controls, value?.toolOptions?.details,
     ]);
     const layoutChanged = previous?.toolOptions?.tool !== chrome?.toolOptions?.tool || layout(previous) !== layout(chrome);
     this.hostChrome = chrome;
     this.matchesHostTool = matchesTool;
     this.hostControls.update(chrome?.controls);
     this.els.hostControls.hidden = !chrome?.controls?.length;
+    this.timelineControls.update(chrome?.timelineControls);
+    this.els.timelineControls.hidden = !chrome?.timelineControls?.length;
+    this.syncTimelineBar();
+    this.els.toolbarFit.hidden = !chrome?.fitLabel;
+    if (chrome?.fitLabel) {
+      this.els.toolbarFit.setAttribute("aria-label", chrome.fitLabel);
+      this.els.toolbarFit.dataset.tip = tip(chrome.fitLabel.replaceAll("|", "/"), "0");
+    }
     const text = chrome?.status?.text ?? "";
     this.els.hostStatus.hidden = !text;
     this.els.hostStatus.dataset.tone = chrome?.status?.tone ?? "info";
@@ -1611,7 +1639,9 @@ export class Workspace {
     const ed = this.editor;
     const doc = ed.doc;
     const e = this.els;
-    const key = JSON.stringify([doc.layers, ed.activeLayerId, doc.width, doc.height]);
+    const structural = doc.can("layers");
+    const rename = this.hostChrome?.renameLayers !== false && doc.can("layerProperties");
+    const key = JSON.stringify([doc.layers, ed.activeLayerId, doc.width, doc.height, structural, rename]);
     if (key !== this.lastLayersKey) {
       this.lastLayersKey = key;
       // Keep keyboard focus on the same control across the rebuild.
@@ -1629,7 +1659,7 @@ export class Workspace {
           "li",
           {
             class: `layer${layer.visible ? "" : " hidden-layer"}${layer.id === ed.activeLayerId ? " selected" : ""}`,
-            draggable: "true",
+            draggable: String(structural),
             "data-id": layer.id,
           },
           h(
@@ -1639,7 +1669,7 @@ export class Workspace {
               class: "layer-select",
               "data-key": `${layer.id}:select`,
               "aria-current": layer.id === ed.activeLayerId ? "true" : undefined,
-              "data-tip": tip(layer.name, undefined, "Double-click or Enter renames · drag to reorder"),
+              "data-tip": tip(layer.name, undefined, [rename && "Double-click or Enter renames", structural && "Drag to reorder"].filter(Boolean).join(" · ")),
             },
             thumb,
             h("span", { class: "text" }, name, h("span", { class: "sub" }, layer.locked ? "Locked" : !layer.visible ? "Hidden" : layer.alphaLocked ? "Transparency locked" : layer.opacity < 1 ? `${Math.round(layer.opacity * 100)}%` : "")),
@@ -1679,19 +1709,19 @@ export class Workspace {
             ev.preventDefault();
             ev.stopPropagation();
             const delta = ev.key === "ArrowUp" ? 1 : -1;
-            if (ev.altKey) this.attempt(() => doc.moveLayer(layer.id, idx + delta));
+            if (ev.altKey && structural) this.attempt(() => doc.moveLayer(layer.id, idx + delta));
             else {
               const next = doc.layers[idx + delta];
               if (next) ed.setActiveLayer(next.id);
             }
             queueMicrotask(() => (e.layerList.querySelector(".layer.selected .layer-select") as HTMLElement | null)?.focus());
-          } else if (ev.key === "F2" || ev.key === "Enter") {
+          } else if (rename && (ev.key === "F2" || ev.key === "Enter")) {
             ev.preventDefault();
             ev.stopPropagation();
             this.renameLayer(name, layer.id);
           }
         });
-        name.addEventListener("dblclick", () => this.renameLayer(name, layer.id));
+        if (rename) name.addEventListener("dblclick", () => this.renameLayer(name, layer.id));
         li.addEventListener("dragstart", (ev) => {
           ev.dataTransfer?.setData("text/x-layer", layer.id);
           if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
@@ -1701,7 +1731,7 @@ export class Workspace {
         });
         li.addEventListener("drop", (ev) => {
           const id = ev.dataTransfer?.getData("text/x-layer");
-          if (!id) return;
+          if (!structural || !id) return;
           ev.preventDefault();
           ev.stopPropagation();
           this.attempt(() => doc.moveLayer(id, doc.layerIndex(layer.id)));
@@ -1864,11 +1894,11 @@ export class Workspace {
       : doc.frames.map((f, i) => ({ id: f.id, occ: null, label: String(i + 1), name: `Frame ${i + 1}`, repeat: false }));
     const isCurrent = (t: { id: string; occ: number | null }) => (t.occ !== null ? t.occ === ed.activeOccurrence : t.id === ed.activeFrameId);
     const noClip = clipped && !clip;
-    e.clipName.hidden = !clipped;
+    e.clipName.hidden = !clipped || !e.timelineControls.hidden;
     e.clipName.textContent = clipped ? (clip?.name ?? "No clip") : "";
     e.frameList.setAttribute("aria-label", clipped ? (clip ? `${clip.name}: frames` : "No clip") : "Frames");
     for (const b of [e.prevFrame, e.nextFrame, e.playBtn]) b.disabled = noClip;
-    const key = JSON.stringify([clipped, clip?.key, tiles.map((t) => [t.id, t.label, t.name]), doc.frames.map((f) => f.id), doc.width, doc.height]);
+    const key = JSON.stringify([clipped, clip?.key, tiles.map((t) => [t.id, t.label, t.name]), doc.frames.map((f) => f.id), doc.width, doc.height, doc.can("frames")]);
     const active = doc.frame(ed.activeFrameId);
     if (active && this.root.activeElement !== e.frameDuration) e.frameDuration.value = String(active.duration);
     if (key === this.lastFramesKey) {
@@ -1908,13 +1938,13 @@ export class Workspace {
           "data-id": tile.id,
           ...(tile.occ !== null ? { "data-occ": String(tile.occ) } : {}),
           onclick: () => (tile.occ !== null ? ed.selectOccurrence(tile.occ) : ed.setActiveFrame(tile.id)),
-          draggable: String(tile.occ === null),
+          draggable: String(tile.occ === null && doc.can("frames")),
         },
         c,
         h("span", { class: "num" }, tile.label),
       );
       // Reordering is for the document's own frames; a clip's order is the host's.
-      if (tile.occ !== null) return void e.frameList.append(btn);
+      if (tile.occ !== null || !doc.can("frames")) return void e.frameList.append(btn);
       const f = { id: tile.id };
       btn.addEventListener("dragstart", (ev) => ev.dataTransfer?.setData("text/x-frame", f.id));
       btn.addEventListener("dragover", (ev) => {
@@ -2033,7 +2063,7 @@ export class Workspace {
     queueMicrotask(() => this.layoutChrome());
     queueMicrotask(() => this.viewport.refit());
     if (!open) this.framesDismissed = true;
-    this.els.frames.hidden = !open || !this.timelineAvailable;
+    this.syncTimelineBar();
     this.els.animateBtn.setAttribute("aria-pressed", String(open));
     if (open) {
       this.lastFramesKey = "";
@@ -2349,17 +2379,17 @@ export class Workspace {
       // Actions the host policy refuses are not offered at all (rather than shown disabled).
       ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as IconName, kbd: `${mod}${alt}N`, run: () => this.openNewDialog() }),
       ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as IconName, kbd: `${mod}O`, run: () => void this.openFromPicker() }),
-      { label: this.saveLabel, icon: "save", kbd: `${mod}S`, disabled: this.hostSaveStatus === "saving", run: () => void this.save() },
+      ...row(!this.hostChrome?.timelineControls?.length || gone(this.els.saveBtn), { label: this.saveLabel, icon: "save" as const, kbd: `${mod}S`, disabled: this.hostSaveStatus === "saving", run: () => void this.save() }),
       ...row(!!this.opts.onSave && this.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download" as IconName, run: () => void this.downloadProject() }),
       "sep",
       ...row(this.hasHistory && gone(this.els.undo), { label: doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", icon: "undo" as IconName, kbd: `${mod}Z`, disabled: !doc.history.canUndo && !ed.floating, run: () => this.undoAnnounced() }),
       ...row(this.hasHistory && gone(this.els.redo), { label: doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", icon: "redo" as IconName, kbd: `${mod}${shift}Z`, disabled: !doc.history.canRedo, run: () => this.redoAnnounced() }),
       "sep",
-      { label: "Rename…", icon: "pencil", run: () => this.openRenameDialog() },
+      ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => this.openRenameDialog() }),
       ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop" as IconName, kbd: `${doc.width} × ${doc.height}`, run: () => this.openResizeDialog() }),
       ...row(doc.can("export"), { label: "Export…", icon: "share" as IconName, kbd: `${mod}${shift}E`, run: () => this.openExportDialog() }),
       "sep",
-      ...row(zoomGone, { label: "Fit to window", icon: "fit" as IconName, kbd: "0", run: () => this.viewport.fit() }),
+      ...row(zoomGone && !this.hostChrome?.fitLabel, { label: "Fit to window", icon: "fit" as IconName, kbd: "0", run: () => this.viewport.fit() }),
       ...row(gone(this.els.layersBtn), { label: this.drawerOpen ? "Hide layers" : "Show layers", icon: "layers" as IconName, run: () => this.toggleDrawer() }),
       ...row(this.timelineAvailable && gone(this.els.animateBtn), { label: this.timelineShown ? "Hide timeline" : "Show timeline", icon: "frames" as IconName, run: () => this.toggleTimelineByUser() }),
       ...row(zoomGone, { label: "View options", icon: "grid" as IconName, run: () => this.openViewMenu(this.els.docBtn) }),
@@ -2395,13 +2425,13 @@ export class Workspace {
     this.menu(anchor, [
       { label: "Zoom in", kbd: "+", run: () => v.zoomStep(1) },
       { label: "Zoom out", kbd: "−", run: () => v.zoomStep(-1) },
-      { label: "Fit to window", kbd: "0", run: () => v.fit() },
+      ...(!this.hostChrome?.fitLabel ? [{ label: "Fit to window", kbd: "0", run: () => v.fit() }] : []),
       { label: "Actual size (1×)", kbd: "1", run: () => v.actualSize() },
       "sep",
       { label: v.grid ? "Hide pixel grid" : "Show pixel grid", kbd: `${mod}'`, run: () => this.toggleGrid() },
       { label: v.showRulers ? "Hide rulers" : "Show rulers", run: () => { v.showRulers = !v.showRulers; v.center(); this.renderCoords(); } },
       { label: this.editor.onionSkin ? "Hide onion skin" : "Show onion skin", kbd: "O", run: () => this.editor.setOnionSkin(!this.editor.onionSkin) },
-      { label: "Hide controls", kbd: "F", run: () => this.setFocusMode(true) },
+      ...(!this.hostChrome?.timelineControls?.length ? [{ label: "Hide controls", kbd: "F", run: () => this.setFocusMode(true) }] : []),
     ]);
   }
 
@@ -2520,7 +2550,8 @@ export class Workspace {
         if (!ed.doc.palette.includes(c)) ed.doc.setPalette([...ed.doc.palette, c], "Add colour");
       },
     });
-    const paletteMenu = h("button", { type: "button", "aria-label": "Palette actions", "aria-haspopup": "menu", html: icon("more") });
+    const fixedHostPalette = !!this.hostChrome?.timelineControls?.length && !ed.doc.can("palette");
+    const paletteMenu = h("button", { type: "button", hidden: fixedHostPalette, "aria-label": "Palette actions", "aria-haspopup": "menu", html: icon("more") });
     paletteMenu.addEventListener("click", () => this.openPaletteMenu(paletteMenu));
 
     const picker = createColorPicker(current(), (c) => set(c));
@@ -2529,7 +2560,7 @@ export class Workspace {
       { class: "colors-body" },
       h("div", { class: "section-title" }, h("span", {}, "Palette"), h("span", { class: "title-actions" }, add, paletteMenu)),
       h("div", { class: "palette-row" }, grid),
-      picker.el,
+      fixedHostPalette ? null : picker.el,
     );
     const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colours" }, header, scroller);
 
@@ -2662,12 +2693,13 @@ export class Workspace {
       { label: "Previous frame", icon: "prev", kbd: ",", run: () => ed.stepFrame(-1) },
       { label: "Next frame", icon: "next", kbd: ".", run: () => ed.stepFrame(1) },
       { label: ed.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion", kbd: "O", run: () => ed.setOnionSkin(!ed.onionSkin) },
-      { label: "Duplicate frame", icon: "duplicate", kbd: `${shift}${alt}N`, run: () => ed.addFrame(true) },
-      { label: "Frame duration…", icon: "sliders", run: () => this.openDurationDialog() },
-      { label: "Move earlier", disabled: doc.frameIndex(ed.activeFrameId) <= 0, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) - 1) },
-      { label: "Move later", disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
-      "sep",
-      { label: "Delete frame", icon: "trash", disabled: doc.frames.length <= 1, run: () => doc.removeFrame(ed.activeFrameId) },
+      ...(doc.can("timing") ? [{ label: "Frame duration…", run: () => this.openDurationDialog() }] : []),
+      ...(doc.can("frames") ? [
+        { label: "Duplicate frame", kbd: `${shift}${alt}N`, run: () => ed.addFrame(true) },
+        { label: "Move earlier", disabled: doc.frameIndex(ed.activeFrameId) <= 0, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) - 1) },
+        { label: "Move later", disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
+        { label: "Delete frame", disabled: doc.frames.length <= 1, run: () => doc.removeFrame(ed.activeFrameId) },
+      ] : []),
     ], "above");
   }
 
@@ -2704,23 +2736,23 @@ export class Workspace {
     const doc = ed.doc;
     const idx = doc.layerIndex(ed.activeLayerId);
     this.menu(anchor, [
-      { label: "Rename", run: () => {
+      ...(this.hostChrome?.renameLayers !== false && doc.can("layerProperties") ? [{ label: "Rename", run: () => {
         const el = this.els.layerList.querySelector(".layer.selected .name") as HTMLElement | null;
         if (el) this.renameLayer(el, ed.activeLayerId);
-      } },
-      { label: "Duplicate", run: () => this.duplicateLayer() },
+      } }] : []),
       { label: "Opacity…", run: () => this.openOpacityDialog() },
       { label: doc.layer(ed.activeLayerId)?.alphaLocked ? "Unlock transparency" : "Lock transparency", run: () => {
         const l = doc.layer(ed.activeLayerId)!;
         doc.updateLayer(l.id, { alphaLocked: !l.alphaLocked }, l.alphaLocked ? "Unlock transparency" : "Lock transparency");
         this.announce(doc.layer(l.id)?.alphaLocked ? "Transparency locked" : "Transparency unlocked");
       } },
-      "sep",
-      { label: "Move up", disabled: idx >= doc.layers.length - 1, run: () => doc.moveLayer(ed.activeLayerId, idx + 1) },
-      { label: "Move down", disabled: idx <= 0, run: () => doc.moveLayer(ed.activeLayerId, idx - 1) },
-      { label: "Merge with layer below", disabled: idx <= 0, run: () => doc.mergeDown(ed.activeLayerId) },
-      "sep",
-      { label: "Delete layer", disabled: doc.layers.length <= 1, run: () => doc.removeLayer(ed.activeLayerId) },
+      ...(doc.can("layers") ? [
+        { label: "Duplicate", run: () => this.duplicateLayer() },
+        { label: "Move up", disabled: idx >= doc.layers.length - 1, run: () => doc.moveLayer(ed.activeLayerId, idx + 1) },
+        { label: "Move down", disabled: idx <= 0, run: () => doc.moveLayer(ed.activeLayerId, idx - 1) },
+        { label: "Merge with layer below", disabled: idx <= 0, run: () => doc.mergeDown(ed.activeLayerId) },
+        { label: "Delete layer", disabled: doc.layers.length <= 1, run: () => doc.removeLayer(ed.activeLayerId) },
+      ] : []),
     ]);
   }
 
@@ -3071,19 +3103,38 @@ export class Workspace {
   }
 
   openShortcuts(): void {
+    const ed = this.editor;
+    const doc = ed.doc;
+    const row = (visible: boolean, label: string, keys: string): Array<[string, string]> => visible ? [[label, keys]] : [];
     const rows: Array<[string, Array<[string, string]>]> = [
       ["Touch", [["Zoom", "Pinch"], ["Move the view", "Two-finger drag"], ["Undo", "Two-finger tap"], ["Redo", "Three-finger tap"], ["Cancel a stroke", "Add a second finger"], ["Pen", "Draws; your palm is ignored"]]],
-      ["Tools", [["Pencil", "B"], ["Eraser", "E"], ["Fill", "G"], ["Eyedropper", "I"], ["Rectangle / oval", `U / ${shift}U`], ["Line", "L"], ["Select", "M"], ["Select by colour", "W"], ["Move", "V"], ["Move the view (hold)", "Space"], ["Pick a colour (hold)", alt.replace("+", "")]]],
-      ["Drawing", [["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`], ["Brush size", "[ ]"], ["Swap the two colours", "X"], ["Draw with the second colour", "Right-click"], ["Straight or square shape", `${shift.replace("+", "")} drag`], ["Mirror left–right", `${shift}S`], ["Draw with the keyboard", "Arrows, then Enter"]]],
-      ["Selection", [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Select everything else", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Erase selection", "Delete"]]],
-      ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit to window", "0"], ["Actual size", "1"], ["Pixel grid", `${mod}'`], ["Hide controls", "F"]]],
-      ["Layers and frames", [["New layer", `${shift}N`], ["New frame", `${alt}N`], ["Duplicate frame", `${shift}${alt}N`], ["Previous / next frame", ", / ."], ["Play / pause", "Enter"], ["Onion skin", "O"]]],
-      ["File", [["New", `${mod}${alt}N`], ["Open", `${mod}O`], ["Save project", `${mod}S`], ["Export", `${mod}${shift}E`]]],
+      ["Tools", [
+        ...TOOLS.filter(({ id }) => ed.toolAllowed(id)).map(({ name, key }): [string, string] => [name, key]),
+        ...this.hostTools.flatMap(({ label, key }) => row(!!key, label, key ?? "")),
+        ["Move the view (hold)", "Space"], ["Pick a colour (hold)", alt.replace("+", "")],
+      ]],
+      ["Drawing", [["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`], ["Brush size", "[ ]"], ["Swap the two colours", "X"], ["Draw with the second colour", "Right-click"], ...row(ed.toolAllowed("shape"), "Straight or square shape", `${shift.replace("+", "")} drag`), ["Mirror left–right", `${shift}S`], ["Draw with the keyboard", "Arrows, then Enter"]]],
+      ["Selection", ed.toolAllowed("select") ? [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Select everything else", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Erase selection", "Delete"]] : []],
+      ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit to window", "0 / double middle-click"], ["Actual size", "1"], ["Pixel grid", `${mod}'`], ...row(!this.hostChrome?.timelineControls?.length, "Hide controls", "F")]],
+      ["Layers and frames", [
+        ...row(doc.can("layers"), "New layer", `${shift}N`),
+        ...row(doc.can("frames"), "New frame", `${alt}N`),
+        ...row(doc.can("frames"), "Duplicate frame", `${shift}${alt}N`),
+        ...row(this.timelineAvailable, "Previous / next frame", ", / ."),
+        ...row(this.timelineAvailable, "Play / pause", "Enter"),
+        ...row(this.timelineAvailable, "Onion skin", "O"),
+      ]],
+      ["File", [
+        ...row(doc.can("replaceDocument"), "New", `${mod}${alt}N`),
+        ...row(doc.can("replaceDocument"), "Open", `${mod}O`),
+        ["Save", `${mod}S`],
+        ...row(doc.can("export"), "Export", `${mod}${shift}E`),
+      ]],
     ];
     const coarse = matchMedia("(any-pointer: coarse)").matches;
     const sheet = h("div", { class: "sheet" });
     for (const [group, items] of rows) {
-      if (group === "Touch" && !coarse) continue;
+      if (!items.length || (group === "Touch" && !coarse)) continue;
       sheet.append(h("section", {}, h("h3", {}, group), ...items.map(([a, b]) => h("div", {}, h("span", {}, a), h("kbd", {}, b)))));
     }
     const d = this.dialog("Shortcuts and gestures", sheet, [{ label: "Done", primary: true, run: () => {} }]);
@@ -3306,6 +3357,7 @@ export class Workspace {
    */
   setHostTools(tools: HostToolEntry[]): void {
     if (this.destroyed) return;
+    if (this.popover?.querySelector(".tools-pop")) this.dismissTransient();
     this.hostTools = tools;
     const rail = this.els.rail;
     for (const el of rail.querySelectorAll("[data-host-tool], .host-rule")) el.remove();

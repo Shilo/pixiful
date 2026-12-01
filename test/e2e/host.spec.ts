@@ -814,6 +814,81 @@ test.describe("native host chrome", () => {
     });
   }
 
+  test("timeline selectors, fitted view and fixed structure stay usable", async ({ page }) => {
+    const editor = await openNativeChrome(page);
+    await page.evaluate(() => {
+      const { controller } = window.nativeChrome;
+      const occurrences = controller.getState().frames.map(({ id }) => ({ frameId: id }));
+      controller.setClips([{ key: "walk", name: "Walk · South", occurrences }]);
+      controller.setActiveClip("walk");
+      controller.setHostChrome({
+        fitLabel: "Fit artwork",
+        timelineControls: [
+          { id: "animation", kind: "select", label: "Animation", value: "walk",
+            options: [{ value: "walk", label: "Walk" }, { value: "long", label: "Long cross punch" }], onChange: () => {} },
+          { id: "facing", kind: "select", label: "Facing", value: "south",
+            options: [{ value: "south", label: "South" }, { value: "north-east", label: "North-east" }], onChange: () => {} },
+        ],
+      });
+    });
+    const animation = editor.getByRole("combobox", { name: "Animation" });
+    const facing = editor.getByRole("combobox", { name: "Facing" });
+    const fit = editor.getByRole("button", { name: "Fit artwork" });
+    const filmstrip = editor.getByRole("listbox", { name: "Walk · South: frames" });
+    await expect(filmstrip).toBeVisible();
+    await expect(editor.locator(".host-controls")).toBeHidden();
+    await expect(editor.locator(".clip-name")).toBeHidden();
+    await expect(editor.getByRole("button", { name: /^(New|Duplicate|Delete) frame$/ })).toHaveCount(0);
+    await expect(editor.getByRole("spinbutton", { name: "Frame duration in milliseconds" })).toHaveCount(0);
+    await expect(animation).toBeInViewport({ ratio: 1 });
+    await expect(facing).toBeInViewport({ ratio: 1 });
+
+    const canvas = editor.getByRole("application");
+    await fit.click();
+    await settle(page);
+    const geometry = () => page.evaluate(() => {
+      const c = window.nativeChrome.controller;
+      return { origin: c.documentToClient({ x: 0, y: 0 }), zoom: c.getState().zoom };
+    });
+    const fitted = await geometry();
+    await canvas.press("=");
+    const center = await clientOf(page, 16, 16);
+    await page.mouse.move(center.x, center.y);
+    await page.mouse.down({ button: "middle" });
+    await page.mouse.move(center.x + 20, center.y + 10);
+    await page.mouse.up({ button: "middle" });
+    const adjusted = await geometry();
+    expect(adjusted).not.toEqual(fitted);
+    await page.mouse.click(center.x, center.y, { button: "middle" });
+    expect(await geometry()).toEqual(adjusted);
+    await page.mouse.click(center.x, center.y, { button: "middle" });
+    await expect.poll(geometry).toEqual(fitted);
+
+    await page.mouse.click(center.x, center.y, { button: "middle" });
+    await page.mouse.wheel(0, -100);
+    await expect.poll(geometry).not.toEqual(fitted);
+    const afterWheel = await geometry();
+    await page.mouse.click(center.x, center.y, { button: "middle" });
+    expect(await geometry()).toEqual(afterWheel);
+
+    const timeline = editor.getByRole("button", { name: "Animate", exact: true });
+    await timeline.click();
+    await expect(filmstrip).toBeHidden();
+    await expect(animation).toBeVisible();
+    await timeline.click();
+    await expect(filmstrip).toBeVisible();
+    await animation.focus();
+    await page.evaluate(() => window.nativeChrome.controller.setActiveClip(null));
+    await expect(animation).toBeFocused();
+    await expect(filmstrip).toBeHidden();
+    for (const [width, height] of [[320, 568], [844, 390]]) {
+      await page.setViewportSize({ width: width!, height: height! });
+      await expect(animation).toBeInViewport({ ratio: 1 });
+      await expect(facing).toBeInViewport({ ratio: 1 });
+      await expect(fit).toBeInViewport({ ratio: 1 });
+    }
+  });
+
   test("keyboard paint rejection announces the reason instead of success", async ({ page }) => {
     const editor = await openNativeChrome(page);
     await page.evaluate(() => {

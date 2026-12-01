@@ -1458,6 +1458,7 @@ export class Editor {
   // ------------------------------------------------------------------ layers & frames
 
   addLayer(): void {
+    this.doc.requireCapability("layers");
     this.commitFloating();
     const idx = this.doc.layerIndex(this.activeLayerId) + 1;
     const l = this.doc.addLayer(undefined, idx);
@@ -1466,6 +1467,7 @@ export class Editor {
   }
 
   addFrame(duplicate = true): void {
+    this.doc.requireCapability("frames");
     this.commitFloating();
     const idx = this.doc.frameIndex(this.activeFrameId);
     const f = this.doc.addFrame(idx, duplicate ? this.activeFrameId : undefined);

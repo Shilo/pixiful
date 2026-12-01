@@ -115,7 +115,8 @@ export class Viewport {
   private pointers = new Map<number, { x: number; y: number; type: string; t: number; x0: number; y0: number }>();
   /** True while a pen's eraser end (or eraser button) drives a temporary Eraser. */
   private penEraser = false;
-  private panning: { x: number; y: number; px: number; py: number } | null = null;
+  private panning: { x: number; y: number; px: number; py: number; middle: boolean; moved: boolean } | null = null;
+  private middleClick: { x: number; y: number; time: number } | null = null;
   private pinch: { dist: number; zoom: number; cx: number; cy: number; sx: number; sy: number; active: boolean } | null = null;
   /**
    * A touch gesture with two or more fingers that has not moved yet: when every
@@ -478,6 +479,7 @@ export class Viewport {
 
   /** Sets zoom keeping the document point under (ax, ay) device px fixed. */
   setZoom(z: number, ax = this.canvas.width / 2, ay = this.canvas.height / 2): void {
+    this.middleClick = null;
     z = Math.max(LEVELS[0]!, Math.min(LEVELS.at(-1)!, z));
     if (z === this.zoom) return;
     const docX = (ax - this.panX) / this.zoom;
@@ -1021,9 +1023,11 @@ export class Viewport {
     };
 
     on("contextmenu", (e) => e.preventDefault());
+    on("auxclick", (e) => { if (e.button === 1) e.preventDefault(); });
 
     on("pointerdown", (e) => {
       c.focus({ preventScroll: true });
+      if (e.button !== 1) this.middleClick = null;
       // Palm rejection: while a pen is drawing, touch contacts are ignored.
       if (e.pointerType === "touch" && this.drawingType === "pen") return;
       if (e.pointerType === "pen") {
@@ -1073,7 +1077,7 @@ export class Viewport {
       }
       if (e.button === 1 || this.editor.tool === "hand") {
         e.preventDefault();
-        this.panning = { x: e.clientX, y: e.clientY, px: this.panX, py: this.panY };
+        this.panning = { x: e.clientX, y: e.clientY, px: this.panX, py: this.panY, middle: e.button === 1, moved: false };
         this.stage.dataset.cursor = "grabbing";
         return;
       }
@@ -1160,6 +1164,10 @@ export class Viewport {
         return;
       }
       if (this.panning) {
+        const pan = this.panning;
+        if (pan.middle && !pan.moved && Math.hypot(e.clientX - pan.x, e.clientY - pan.y) < 1) return;
+        pan.moved = true;
+        this.middleClick = null;
         this.panX = Math.round(this.panning.px + (e.clientX - this.panning.x) * this.dpr);
         this.panY = Math.round(this.panning.py + (e.clientY - this.panning.y) * this.dpr);
         this.fitted = true;
@@ -1223,9 +1231,18 @@ export class Viewport {
         if (!cancel && !tapGesture.moved && e.timeStamp - tapGesture.start < 400) this.onMultiTap?.(tapGesture.fingers);
       } else if (tapGesture && cancel) this.multiTap = null;
       if (this.panning && this.pointers.size === 0) {
+        const pan = this.panning;
         this.panning = null;
         delete this.stage.dataset.cursor;
-        this.onViewChange?.();
+        const click = pan.middle && !pan.moved && !cancel &&
+          Math.hypot(e.clientX - pan.x, e.clientY - pan.y) < 1;
+        const previous = this.middleClick;
+        this.middleClick = click ? { x: e.clientX, y: e.clientY, time: e.timeStamp } : null;
+        if (click && previous && e.timeStamp - previous.time <= 400 &&
+            Math.hypot(e.clientX - previous.x, e.clientY - previous.y) < 6) {
+          this.middleClick = null;
+          this.fit();
+        } else this.onViewChange?.();
       }
       if (this.drawingPointer === e.pointerId) {
         this.drawingPointer = null;
@@ -1257,6 +1274,7 @@ export class Viewport {
       "wheel",
       (e) => {
         e.preventDefault();
+        this.middleClick = null;
         const r = c.getBoundingClientRect();
         const ax = (e.clientX - r.left) * this.dpr;
         const ay = (e.clientY - r.top) * this.dpr;

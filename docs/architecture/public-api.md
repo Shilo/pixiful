@@ -207,7 +207,7 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 
 ### Native host chrome
 
-Use `setHostChrome({ controls, toolOptions, status })` with full chrome. Each property is optional. `controls` appear in the top chrome on wide and compact hosts. Put workspace choices like a source or facing there. Use `onClose` and `setSaveControl()` for the editor's own Close and Save actions.
+Use `setHostChrome({ controls, timelineControls, fitLabel, renameLayers, toolOptions, status })` with full chrome. Each property is optional. `controls` appear in the top chrome. `timelineControls` replace the clip label and stay available when playback is collapsed or there is no active clip. Native selects use the longest choice when space allows. Set `renameLayers: false` when the host owns layer names. A localized `fitLabel` adds a persistent Fit button to the main toolbar. It recenters the artwork and restores fitted zoom, like pressing 0 or double middle-clicking the canvas. Use `onClose` and `setSaveControl()` for the editor's own Close and Save actions.
 
 A control is either a native select with `{ id, kind: "select", label, value, options, onChange, disabled? }` or a button with `{ id, kind: "button", label, onClick, disabled?, pressed?, icon? }`. Select options have `{ value, label, disabled? }` and must have unique values. Buttons show their label and can include a stock editor icon (`IconName`). Set `pressed` for a toggle. Use plain text for labels and values.
 

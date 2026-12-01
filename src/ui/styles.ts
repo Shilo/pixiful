@@ -469,6 +469,16 @@ input[type="range"] { accent-color: var(--pe-accent); width: 120px; height: var(
 .frame.frame-playing { outline: 2px solid var(--pe-accent); outline-offset: 1px; }
 /* Host clips: the clip's name before its positions; a position repeating an earlier frame is marked in its number. */
 .timeline .clip-name { flex: none; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--pe-label-2); padding: 0 4px; }
+.timeline-context:not([hidden]) { display: flex; gap: 4px; flex: none; max-width: 100%; }
+.timeline-context .host-select { flex: 0 1 auto; min-width: 0; }
+.timeline-context .host-control-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.timeline-context .select-box { min-width: 0; max-width: 100%; }
+.timeline-context select { max-width: 100%; text-overflow: ellipsis; }
+.timeline.context-only { height: auto; padding: 5px 8px; }
+.timeline.context-only > :not(.timeline-context),
+.app.tl-off .timeline:has(.timeline-context:not([hidden])) > :not(.timeline-context) { display: none; }
+.app.tl-compact .timeline:has(.timeline-context:not([hidden])) { flex-wrap: wrap; height: auto; padding-block: 4px; }
+.app.tl-compact .timeline-context { flex-basis: 100%; justify-content: center; order: -1; }
 .timeline .clip-name[hidden] { display: none; }
 .frame.frame-repeat .num { font-style: italic; }
 .timeline .ms { display: flex; align-items: center; gap: 6px; color: var(--pe-label-2); white-space: nowrap; }
@@ -731,7 +741,8 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pe-surface
 /* Tight compact hosts: the dock shows the current tool (pressing it opens all tools) and shares its row with the colours. */
 .app.tools-collapsed .rail > button[data-tool]:not([data-current]), .app.tools-collapsed .rail > button[data-host-tool]:not([data-current]), .app.tools-collapsed .rail .rule { display: none; }
 /* A host too short for the timeline: it steps back until the host grows (measured; see layoutChrome). */
-.app.tl-off .timeline { display: none; }
+.app.tl-off .timeline:not(:has(.timeline-context:not([hidden]))) { display: none; }
+.app.tl-off .timeline:has(.timeline-context:not([hidden])) { height: auto; padding: 5px 8px; }
 /* Very short compact hosts: the current tool, the colour well and Options stay at the bottom left; the artwork takes the room beside them. */
 .app.short .quick { display: none; }
 .app.short .palette { right: auto; }
@@ -795,6 +806,7 @@ button.toggle svg { width: 18px; height: 18px; }
   .zoombar { top: calc(var(--pe-edge-t) + var(--pe-gap) + var(--pe-ctl) + 12px); bottom: auto; }
   .zoombar .coords { display: none; }
   .pop:has(.options-pop) { max-width: calc(100% - 16px); }
+  .app:has(.timeline-context:not([hidden])) .layer-list { min-height: 0; }
   .panel { left: var(--pe-gap); right: var(--pe-gap); width: auto; z-index: 4; max-height: calc(100% - (var(--pe-gap) * 5 + var(--pe-ctl) * 2 + var(--pe-tool) + 30px)); }
   .timeline {
     /* Never wider than the host: a long filmstrip scrolls inside it. */

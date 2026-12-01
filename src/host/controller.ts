@@ -742,7 +742,7 @@ export class HostController implements HostEditorController {
 
   setHostChrome(chrome: HostChrome | null): void {
     this.live();
-    for (const controls of [chrome?.controls, chrome?.toolOptions?.controls]) {
+    for (const controls of [chrome?.controls, chrome?.timelineControls, chrome?.toolOptions?.controls]) {
       if (!controls) continue;
       const ids = new Set<string>();
       for (const control of controls) {
