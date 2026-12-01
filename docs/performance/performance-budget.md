@@ -19,3 +19,15 @@ Proposed launch targets, 22 November 2026.
 - Use a plugged-in 60 Hz reference laptop with an Intel Core i5-8250U-class CPU, integrated graphics and 8 GiB RAM for stable Chrome and Firefox. Use an Apple Silicon Mac at 60 Hz for stable Safari. Record hardware, OS and browser versions and report results per browser and device. Use at least 30 cold starts, 100 isolated strokes and 300 recomposites after warmup. Confirm readiness with a successful scripted stroke, and use frame capture for startup presentation. Include a touch smoke test on iOS Safari.
 - Assert the history cap after commit, undo, redo and branch creation. Evict whole operations from the oldest end on commit. If a single successful operation exceeds the entire cap, clear the history chain and expose that outcome through the editor state. Track peak in-flight capture separately from retained history.
 - Run solid and comb fills in browser traces alongside large-cel, long-diagonal and dense animation edits. Use the same fixtures when deciding whether a worker or a renderer change improves latency.
+
+## Sustained Move
+
+Run `npm run test:e2e -- --config test/perf/playwright.config.ts -g 'sustained Move'` after building the package. The fixture dispatches 20 arrow keydowns in each direction at a target interval of 25 ms against 32 sparse 128 × 128 cels. It verifies exact pixels, atomic clipping refusal, repeated timeline thumbnails, and a separate Undo step for each nudge.
+
+| Chromium headless measurement | Previous | Compact Move |
+| --- | ---: | ---: |
+| Median right-arrow dispatch | 2.2 ms | 0.6 ms |
+| Median left-arrow dispatch | 2.6 ms | 0.6 ms |
+| 95th-percentile animation-frame interval | 33.3 ms | 16.7–16.8 ms |
+
+The baseline was the `84e4dce` package. These intervals measure animation callbacks on one workstation. Device refresh rates, OS keyboard repeat, and input-to-displayed-pixel latency require separate measurement.

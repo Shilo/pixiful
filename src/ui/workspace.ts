@@ -1893,12 +1893,12 @@ export class Workspace {
     return [Math.max(1, Math.round(w * s)), Math.max(1, Math.round(hh * s))];
   }
 
-  private paintThumb(canvas: HTMLCanvasElement, data: Uint8ClampedArray<ArrayBuffer>, tw: number, th: number): void {
-    if (canvas.width !== tw || canvas.height !== th) {
-      canvas.width = tw;
-      canvas.height = th;
+  private paintThumb(canvas: HTMLCanvasElement, image: ImageData): void {
+    if (canvas.width !== image.width || canvas.height !== image.height) {
+      canvas.width = image.width;
+      canvas.height = image.height;
     }
-    canvas.getContext("2d")!.putImageData(new ImageData(data, tw, th), 0, 0);
+    canvas.getContext("2d")!.putImageData(image, 0, 0);
   }
 
   private markThumbs(frameId: string, layerId: string | null | undefined, rect: unknown): void {
@@ -1921,15 +1921,27 @@ export class Workspace {
       const st = this.staleLayerThumbs;
       for (const c of this.els.layerList.querySelectorAll<HTMLCanvasElement>("canvas[data-layer]")) {
         const id = c.dataset.layer!;
-        if (doc.layer(id) && (st.all || st.ids.has(id))) this.paintThumb(c, doc.sample(active, tw, th, id), tw, th);
+        if (doc.layer(id) && (st.all || st.ids.has(id))) {
+          this.paintThumb(c, new ImageData(doc.sample(active, tw, th, id), tw, th));
+        }
       }
       this.staleLayerThumbs = { all: false, ids: new Set() };
     }
     if (this.framesOpen) {
       const st = this.staleFrameThumbs;
-      for (const c of this.els.frameList.querySelectorAll<HTMLCanvasElement>("canvas[data-frame]")) {
-        const id = c.dataset.frame!;
-        if (doc.frame(id) && (st.all || st.ids.has(id))) this.paintThumb(c, doc.sample(id, tw, th), tw, th);
+      // Clip positions can share a source frame. Paint them from one sample.
+      const canvasesByFrame = new Map<string, HTMLCanvasElement[]>();
+      for (const canvas of this.els.frameList.querySelectorAll<HTMLCanvasElement>("canvas[data-frame]")) {
+        const id = canvas.dataset.frame!;
+        if (!st.all && !st.ids.has(id)) continue;
+        const canvases = canvasesByFrame.get(id);
+        if (canvases) canvases.push(canvas);
+        else canvasesByFrame.set(id, [canvas]);
+      }
+      for (const [id, canvases] of canvasesByFrame) {
+        if (!doc.frame(id)) continue;
+        const image = new ImageData(doc.sample(id, tw, th), tw, th);
+        for (const canvas of canvases) this.paintThumb(canvas, image);
       }
       this.staleFrameThumbs = { all: false, ids: new Set() };
     }

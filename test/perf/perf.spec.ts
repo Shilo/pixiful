@@ -166,6 +166,173 @@ test("interaction: pointer stroke on a 1024×1024, 8-layer document", async ({ p
   (results.interaction as Record<string, unknown>).undo_stroke_ms = Math.round(undoMs * 100) / 100;
 });
 
+test("interaction: sustained Move keyboard repeat across a sparse host clip", async ({ page, browserName }) => {
+  await page.goto("healthz");
+  const report = await page.evaluate(async () => {
+    const modulePath = "/lib/index.js";
+    const { createPixelEditor }: typeof import("../../src/index.js") = await import(modulePath);
+    const size = 128;
+    const frameCount = 32;
+    const steps = 20;
+    const repeatMs = 25;
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;inset:0";
+    document.body.replaceChildren(host);
+    // Keep all steps undoable even with the original full-cel patches.
+    const editor = await createPixelEditor(host, { historyLimitMB: 192 });
+    const controller = await editor.getController();
+    const frames = Array.from({ length: frameCount }, (_, index) => ({ key: `walk-${index}` }));
+    const sprite = (index: number, shift = 0) => {
+      const width = index === frameCount - 1 ? size - 8 : size;
+      const x = size - width;
+      const data = new Uint8ClampedArray(width * size * 4);
+      for (let y = 48; y < 64; y++) {
+        for (let px = 32; px < 52; px++) data.set([index + 20, px, y, 255], (y * width + px + shift) * 4);
+      }
+      if (x) data.set([20, 220, 100, 255], (64 * width + width - 1 - steps + shift) * 4);
+      return { x, width, height: size, data };
+    };
+    const context = sprite(0);
+    const ids = controller.load({
+      width: size,
+      height: size,
+      layers: [{ key: "context" }, { key: "gear" }],
+      frames,
+      cels: [
+        ...frames.map(({ key }, index) => ({ layer: "gear", frame: key, ...sprite(index) })),
+        { layer: "context", frame: frames[0]!.key, ...context },
+      ],
+      policy: { preset: "fixed-structure" },
+    });
+    const group = frames.map(({ key }) => ({ layerId: ids.layers.gear!, frameId: ids.frames[key]! }));
+    controller.setPolicy({ preset: "fixed-structure", moveGroup: () => group });
+    const occurrences = group.flatMap(({ frameId }, index) => index % 2 ? [{ frameId }] : [{ frameId }, { frameId }]);
+    controller.setClips([{ key: "walk", name: "Walk", occurrences }]);
+    controller.setActiveClip("walk");
+    controller.setTool("move");
+    const canvas = editor.shadowRoot!.querySelector<HTMLCanvasElement>(".stage canvas")!;
+    canvas.focus();
+    const events: import("../../src/index.js").HostEditorEvent[] = [];
+    controller.subscribe((event) => {
+      if (event.type === "commit" || event.type === "refused") events.push(event);
+    });
+
+    const settle = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const dispatch = (key: string, options: KeyboardEventInit) => {
+      return !canvas.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, composed: true, cancelable: true, ...options }));
+    };
+    const measure = async (key: string) => {
+      const dispatchMs: number[] = [];
+      const framesMs: number[] = [];
+      let last = await new Promise<number>(requestAnimationFrame);
+      const sampleFrame = (now: number) => {
+        framesMs.push(now - last);
+        last = now;
+        raf = requestAnimationFrame(sampleFrame);
+      };
+      let raf = requestAnimationFrame(sampleFrame);
+      const start = performance.now();
+      let handled = 0;
+      try {
+        for (let i = 0; i < steps; i++) {
+          // In-page cadence keeps runner round-trips out of both timing series.
+          const deadline = start + (i + 1) * repeatMs;
+          await new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, deadline - performance.now())));
+          const before = performance.now();
+          if (dispatch(key, { repeat: i > 0 })) handled++;
+          dispatchMs.push(performance.now() - before);
+        }
+        await settle();
+      } finally {
+        cancelAnimationFrame(raf);
+      }
+      return { handled, dispatchMs, framesMs, wallMs: performance.now() - start };
+    };
+    const equal = (actual: Uint8ClampedArray, expected: Uint8ClampedArray) =>
+      actual.length === expected.length && actual.every((byte, index) => byte === expected[index]);
+    const checkPixels = (shift: number) => group.flatMap((address, index) => {
+      const actual = controller.readCel(address)!;
+      const expected = sprite(index, shift);
+      return actual.x === expected.x && actual.width === expected.width && equal(actual.data, expected.data) ? [] : [index];
+    });
+    const thumbs = () => [...editor.shadowRoot!.querySelectorAll<HTMLCanvasElement>(".frame-list canvas[data-frame]")]
+      .filter((thumbnail) => thumbnail.dataset.frame === group[0]!.frameId)
+      .map((thumbnail) => thumbnail.getContext("2d")!.getImageData(0, 0, thumbnail.width, thumbnail.height).data);
+
+    const waitForThumbs = async (ready: (thumbnails: Uint8ClampedArray[]) => boolean) => {
+      const deadline = performance.now() + 1000;
+      let current = thumbs();
+      while (!ready(current) && performance.now() < deadline) {
+        await new Promise<number>(requestAnimationFrame);
+        current = thumbs();
+      }
+      return current;
+    };
+    const originalThumbs = await waitForThumbs((images) => images.length === 2 && images.every((data) => data.some((byte) => byte > 0)));
+    const right = await measure("ArrowRight");
+    const moved = checkPixels(steps);
+    const movedThumbs = await waitForThumbs((images) =>
+      images.length === 2 && images.every((data, index) => !!originalThumbs[index] && !equal(data, originalThumbs[index]!)) && equal(images[0]!, images[1]!)
+    );
+    for (let i = 0; i < 3; i++) dispatch("ArrowRight", { repeat: true });
+    await settle();
+    const afterRefusals = checkPixels(steps);
+    const left = await measure("ArrowLeft");
+    const reversed = checkPixels(0);
+    const reversedThumbs = await waitForThumbs((images) =>
+      images.length === 2 && images.every((data, index) => !!originalThumbs[index] && equal(data, originalThumbs[index]!))
+    );
+    const undo = [1, 2].map((shift) => {
+      dispatch("z", { ctrlKey: true });
+      return checkPixels(shift);
+    });
+    await settle();
+
+    const expectedFrames = group.map(({ frameId }) => frameId).sort().join();
+    const commits = events.flatMap((event) => event.type === "commit" ? [{
+      origin: event.origin,
+      label: event.label,
+      wholeGroup: event.changes.flatMap((change) => change.kind === "pixels" && change.layerId === ids.layers.gear ? [change.frameId] : []).sort().join() === expectedFrames
+        && event.changes.length === frameCount,
+    }] : []);
+    const last = group.at(-1)!;
+    const refusals = events.flatMap((event) => event.type === "refused" ? [{
+      code: event.reason.code,
+      lastCel: event.reason.address?.frameId === last.frameId && event.reason.address.layerId === last.layerId,
+    }] : []);
+    return {
+      size, frameCount, repeatMs, steps, right, left, moved, afterRefusals, reversed, undo, commits, refusals,
+      contextUnchanged: equal(controller.readCel({ layerId: ids.layers.context!, frameId: group[0]!.frameId })!.data, context.data),
+      thumbnails: {
+        occurrences: originalThumbs.length,
+        updated: movedThumbs.length === 2 && movedThumbs.every((data, index) => !!originalThumbs[index] && !equal(data, originalThumbs[index]!)) && equal(movedThumbs[0]!, movedThumbs[1]!),
+        reversed: reversedThumbs.length === 2 && reversedThumbs.every((data, index) => !!originalThumbs[index] && equal(data, originalThumbs[index]!)),
+      },
+    };
+  });
+  const timing = (samples: number[]) => {
+    const sorted = [...samples].sort((a, b) => a - b);
+    const percentile = (q: number) => sorted[Math.ceil(sorted.length * q) - 1] ?? null;
+    return { samples: sorted.length, p50_ms: percentile(0.5), p95_ms: percentile(0.95), max_ms: percentile(1) };
+  };
+  const summarize = (run: typeof report.right) => ({ wall_ms: run.wallMs, dispatch: timing(run.dispatchMs), frame_interval: timing(run.framesMs) });
+  results.moveKeyboardRepeat = {
+    note: `${browserName}, headless; browser keydown dispatch and requestAnimationFrame intervals`,
+    size: report.size, cels: report.frameCount, steps_per_direction: report.steps, target_repeat_interval_ms: report.repeatMs,
+    right: summarize(report.right), left: summarize(report.left),
+  };
+  expect([report.right.handled, report.left.handled]).toEqual([report.steps, report.steps]);
+  expect([report.right.framesMs.length > 0, report.left.framesMs.length > 0]).toEqual([true, true]);
+  expect([report.moved, report.afterRefusals, report.reversed, ...report.undo]).toEqual([[], [], [], [], []]);
+  expect(report.contextUnchanged).toBe(true);
+  expect(report.thumbnails).toEqual({ occurrences: 2, updated: true, reversed: true });
+  expect(report.refusals).toEqual(Array.from({ length: 3 }, () => ({ code: "clipped", lastCel: true })));
+  expect(report.commits).toEqual([
+    ...Array.from({ length: 2 * report.steps }, () => ({ origin: "user", label: "Move", wholeGroup: true })),
+    ...Array.from({ length: 2 }, () => ({ origin: "undo", label: "Move", wholeGroup: true })),
+  ]);
+});
+
 test("memory: long session of 500 strokes stays within budget", async ({ page, browserName }) => {
   test.skip(browserName !== "chromium", "performance.memory is Chromium-only");
   await page.goto("lib/");

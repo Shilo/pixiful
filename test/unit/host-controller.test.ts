@@ -1,6 +1,6 @@
 /** Host controller contract: identity, history, save tokens, policy, validation and events. */
 import { describe, expect, it } from "vitest";
-import { harness, probePolicy, sessionInput, frontData, backData } from "./host-fixture.js";
+import { harness, probePolicy, sessionInput, frontData, backData, rgbaBlock } from "./host-fixture.js";
 import { History, PixelDocument, rgba } from "../../src/core/index.js";
 import { EditRefusedError } from "../../src/errors.js";
 
@@ -228,6 +228,54 @@ describe("command validation", () => {
     expect(ctl.execute({ type: "draft", label: "same", set: { guides: g } }).ok).toBe(true);
     await flush();
     expect(events.some((e) => e.type === "commit")).toBe(false);
+  });
+
+  it("translates hidden RGB and keeps native preflight copies detached from each other and history", () => {
+    const { ctl } = harness();
+    const hidden = [19, 37, 52, 0];
+    const opaque = [25, 50, 75, 255];
+    const nativeData = (x: number, y: number, clippedHidden: boolean) => rgbaBlock(6, 4, (px, py) => {
+      if (px === x && py === y) return hidden;
+      if (px === x + 1 && py === y) return opaque;
+      if (clippedHidden && px === 5 && py === 3) return hidden;
+      return null;
+    });
+    const before = [nativeData(0, 0, true), nativeData(1, 1, false)];
+    const after = [nativeData(1, 0, false), nativeData(2, 1, false)];
+    const ids = ctl.load({
+      width: 12,
+      height: 9,
+      layers: [{ key: "gear" }],
+      frames: [{ key: "a" }, { key: "b" }, { key: "empty" }],
+      cels: before.map((data, index) => ({ layer: "gear", frame: index ? "b" : "a", x: 3, y: 2, width: 6, height: 4, data })),
+    });
+    const targets = ["a", "b", "empty"].map((key) => ({ layerId: ids.layers.gear!, frameId: ids.frames[key]! }));
+    const retained: Uint8ClampedArray[] = [];
+    ctl.setPolicy({
+      preflight(proposal) {
+        expect(proposal.changes).toHaveLength(2);
+        expect(proposal.readProposed(targets[2]!)).toBeUndefined();
+        for (const [index, address] of targets.slice(0, 2).entries()) {
+          const first = proposal.readProposed(address)!;
+          expect(first).toEqual({ x: 3, y: 2, width: 6, height: 4, data: after[index] });
+          first.data.fill(255);
+          const second = proposal.readProposed(address)!;
+          expect(second.data).toEqual(after[index]);
+          retained.push(second.data);
+        }
+      },
+    });
+
+    const read = () => targets.slice(0, 2).map((address) => ctl.readCel(address)!.data);
+    expect(ctl.execute({ type: "translate", cels: targets, dx: 1, dy: 0 })).toMatchObject({ ok: true, changed: true });
+    expect(read()).toEqual(after);
+    expect(ctl.readCel(targets[2]!)!.status).toBe("unallocated");
+    ctl.undo();
+    expect(read()).toEqual(before);
+    expect(retained).toEqual(after);
+    retained.forEach((data) => data.fill(255));
+    ctl.redo();
+    expect(read()).toEqual(after);
   });
 
   it("a transaction is one undo step, all or nothing", () => {

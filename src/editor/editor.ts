@@ -1015,16 +1015,21 @@ export class Editor {
       const W = e.buffer.width;
       const d = e.buffer.data;
       const o = e.original;
-      for (let y = r.y; y < r.y + r.h; y++) d.fill(0, y * W + r.x, y * W + r.x + r.w);
-      for (let y = r.y; y < r.y + r.h; y++) {
-        const ty = y + dy;
-        if (ty < r.y || ty >= r.y + r.h) continue;
-        for (let x = r.x; x < r.x + r.w; x++) {
-          const tx = x + dx;
-          if (tx < r.x || tx >= r.x + r.w) continue;
-          const c = o[y * W + x]!;
-          if (c) d[ty * W + tx] = c;
+      const right = r.x + r.w;
+      const bottom = r.y + r.h;
+      const left = Math.max(r.x, r.x + dx);
+      const end = Math.min(right, right + dx);
+      for (let y = r.y; y < bottom; y++) {
+        const row = y * W;
+        const sy = y - dy;
+        if (left >= end || sy < r.y || sy >= bottom) {
+          d.fill(0, row + r.x, row + right);
+          continue;
         }
+        const source = sy * W - dx;
+        d.fill(0, row + r.x, row + left);
+        d.set(o.subarray(source + left, source + end), row + left);
+        d.fill(0, row + end, row + right);
       }
       e.touch(r);
     }

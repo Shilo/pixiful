@@ -171,13 +171,34 @@ export class PixelDocument {
   sample(frameId: string, tw: number, th: number, layerId?: string): Uint8ClampedArray<ArrayBuffer> {
     const out = new Uint8ClampedArray(tw * th * 4);
     const view = new Uint32Array(out.buffer);
-    const cel = layerId ? this.cels.get(PixelDocument.key(layerId, frameId))?.data : undefined;
+    const cel = layerId ? this.peekCel(layerId, frameId)?.data : undefined;
     if (layerId && !cel) return out;
+
+    // Resolve the visible cels once for the thumbnail.
+    const sources: Array<{ data: Uint32Array; opacity: number }> = [];
+    if (!cel) {
+      for (const layer of this.layers) {
+        if (!layer.visible || layer.opacity <= 0) continue;
+        const buffer = this.peekCel(layer.id, frameId);
+        if (buffer) sources.push({ data: buffer.data, opacity: layer.opacity });
+      }
+      if (!sources.length) return out;
+    }
+
     for (let y = 0; y < th; y++) {
       const sy = Math.min(this.height - 1, Math.floor(((y + 0.5) * this.height) / th));
       for (let x = 0; x < tw; x++) {
         const sx = Math.min(this.width - 1, Math.floor(((x + 0.5) * this.width) / tw));
-        view[y * tw + x] = cel ? cel[sy * this.width + sx]! : this.compositePixel(frameId, sx, sy);
+        const i = sy * this.width + sx;
+        let color = 0;
+        if (cel) color = cel[i]!;
+        else {
+          for (const source of sources) {
+            const pixel = source.data[i]!;
+            if (pixel) color = blendOver(color, pixel, source.opacity);
+          }
+        }
+        view[y * tw + x] = color;
       }
     }
     return out;
@@ -339,21 +360,33 @@ export class PixelDocument {
   /** Native rectangle of a cel with `patch` laid over its current pixels (for preflight). */
   proposedRect(layerId: string, frameId: string, patch?: { r: Rect; after: Uint32Array }): { x: number; y: number; width: number; height: number; data: Uint8ClampedArray } {
     const b = this.writeBounds(layerId, frameId);
+    if (patch && patch.r.x === b.x && patch.r.y === b.y && patch.r.w === b.w && patch.r.h === b.h) {
+      return { x: b.x, y: b.y, width: b.w, height: b.h, data: new Uint8ClampedArray(patch.after.slice().buffer) };
+    }
     const data = this.readRect(layerId, frameId, b);
     if (patch) {
       const view = new Uint32Array(data.buffer);
-      for (let y = 0; y < patch.r.h; y++) for (let x = 0; x < patch.r.w; x++) {
-        const tx = patch.r.x + x - b.x;
-        const ty = patch.r.y + y - b.y;
-        if (tx >= 0 && ty >= 0 && tx < b.w && ty < b.h) view[ty * b.w + tx] = patch.after[y * patch.r.w + x]!;
+      const { r, after } = patch;
+      const left = Math.max(b.x, r.x);
+      const right = Math.min(b.x + b.w, r.x + r.w);
+      if (left < right) {
+        const top = Math.max(b.y, r.y);
+        const bottom = Math.min(b.y + b.h, r.y + r.h);
+        for (let y = top; y < bottom; y++) {
+          const start = (y - r.y) * r.w + left - r.x;
+          view.set(after.subarray(start, start + right - left), (y - b.y) * b.w + left - b.x);
+        }
       }
     }
     return { x: b.x, y: b.y, width: b.w, height: b.h, data };
   }
 
   private planReader(plans: Array<{ layerId: string; frameId: string; r: Rect; after: Uint32Array }>): EditProposal["readProposed"] {
-    return (a) => {
-      const p = plans.find((q) => q.layerId === a?.layerId && q.frameId === a?.frameId);
+    let index: Map<string, (typeof plans)[number]> | undefined;
+    return (address) => {
+      if (!address) return undefined;
+      index ??= new Map(plans.map((p) => [PixelDocument.key(p.layerId, p.frameId), p]));
+      const p = index.get(PixelDocument.key(address.layerId, address.frameId));
       return p ? this.proposedRect(p.layerId, p.frameId, p) : undefined;
     };
   }
@@ -742,27 +775,56 @@ export class PixelDocument {
     for (const t of targets) {
       const cel = this.peekCel(t.layerId, t.frameId);
       if (!cel) continue;
-      const r = this.writeBounds(t.layerId, t.frameId);
-      const before = cel.read(r);
-      const after = new Uint32Array(before.length);
-      let changed = false;
-      for (let y = 0; y < r.h; y++) {
-        for (let x = 0; x < r.w; x++) {
-          const c = before[y * r.w + x]!;
-          if (c === 0) continue;
-          const tx = x + dx;
-          const ty = y + dy;
-          if (tx < 0 || ty < 0 || tx >= r.w || ty >= r.h) {
-            if (c >>> 24 !== 0 && !opts.allowClipping) {
+      const bounds = this.writeBounds(t.layerId, t.frameId);
+      const right = bounds.x + bounds.w;
+      const bottom = bounds.y + bounds.h;
+      // Only source pixels with destinations inside this rectangle can survive.
+      const fromLeft = Math.max(bounds.x, bounds.x - dx);
+      const fromTop = Math.max(bounds.y, bounds.y - dy);
+      const fromRight = Math.min(right, right - dx);
+      const fromBottom = Math.min(bottom, bottom - dy);
+      let minX = right, minY = bottom, maxX = -1, maxY = -1;
+      const { data, width } = cel;
+      const checkClipping = !opts.allowClipping;
+      for (let y = bounds.y; y < bottom; y++) {
+        const row = y * width;
+        let left = bounds.x;
+        while (left < right && data[row + left] === 0) left++;
+        if (left === right) continue;
+        let last = right - 1;
+        while (last > left && data[row + last] === 0) last--;
+        if (checkClipping && (left < fromLeft || last >= fromRight || y < fromTop || y >= fromBottom)) {
+          const endsOutside = y < fromTop || y >= fromBottom || fromLeft >= fromRight;
+          for (let x = left; x <= last; x++) {
+            if (!endsOutside && x >= fromLeft && x < fromRight) x = fromRight;
+            if (x > last) break;
+            if (data[row + x]! >>> 24) {
               this.refuseWith({ code: "clipped", message: "That move would push pixels outside this part's area. Nothing was moved.", address: { layerId: t.layerId, frameId: t.frameId } });
             }
-            continue;
           }
-          after[ty * r.w + tx] = c;
+        }
+        if (left < minX) minX = left;
+        if (last > maxX) maxX = last;
+        if (y < minY) minY = y;
+        maxY = y;
+      }
+      if (maxX < minX) continue;
+      const old = { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+      const x0 = Math.max(minX, fromLeft);
+      const y0 = Math.max(minY, fromTop);
+      const x1 = Math.min(maxX + 1, fromRight);
+      const y1 = Math.min(maxY + 1, fromBottom);
+      const survives = x0 < x1 && y0 < y1;
+      const r = survives ? unionRect(old, { x: x0 + dx, y: y0 + dy, w: x1 - x0, h: y1 - y0 }) : old;
+      const before = cel.read(r);
+      const after = new Uint32Array(before.length);
+      if (survives) {
+        for (let y = y0; y < y1; y++) {
+          const row = y * width;
+          after.set(data.subarray(row + x0, row + x1), (y + dy - r.y) * r.w + x0 + dx - r.x);
         }
       }
-      for (let i = 0; i < after.length && !changed; i++) if (after[i] !== before[i]) changed = true;
-      if (changed) plans.push({ layerId: t.layerId, frameId: t.frameId, r, before, after });
+      plans.push({ layerId: t.layerId, frameId: t.frameId, r, before, after });
     }
     if (!plans.length) return null;
     const bytes = plans.reduce((n, p) => n + p.before.byteLength * 2 + 48, 96);

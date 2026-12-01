@@ -377,8 +377,8 @@ export class HostController implements HostEditorController {
       sessionId: doc.sessionId,
       width: doc.width,
       height: doc.height,
-      layers: Object.freeze(doc.layers.map((l) => this.layerInfo(l.id))),
-      frames: Object.freeze(doc.frames.map((f) => this.frameInfo(f.id))),
+      layers: Object.freeze(doc.layers.map((l) => this.layerInfo(doc, l))),
+      frames: Object.freeze(doc.frames.map((f) => this.frameInfo(doc, f))),
       target: Object.freeze({ layerId: ed.activeLayerId, frameId: ed.activeFrameId }),
       displayFrameId: ed.displayFrameId,
       playing: ed.playing,
@@ -402,16 +402,12 @@ export class HostController implements HostEditorController {
     } satisfies HostEditorState);
   }
 
-  private layerInfo(id: string): HostLayerInfo {
-    const doc = this.host.editor.doc;
-    const l = doc.layer(id)!;
-    return Object.freeze({ id, key: doc.host?.layerKeys.get(id) ?? null, name: l.name, visible: l.visible, opacity: l.opacity, locked: l.locked });
+  private layerInfo(doc: PixelDocument, l: PixelDocument["layers"][number]): HostLayerInfo {
+    return Object.freeze({ id: l.id, key: doc.host?.layerKeys.get(l.id) ?? null, name: l.name, visible: l.visible, opacity: l.opacity, locked: l.locked });
   }
 
-  private frameInfo(id: string): HostFrameInfo {
-    const doc = this.host.editor.doc;
-    const f = doc.frame(id)!;
-    return Object.freeze({ id, key: doc.host?.frameKeys.get(id) ?? null, duration: f.duration });
+  private frameInfo(doc: PixelDocument, f: PixelDocument["frames"][number]): HostFrameInfo {
+    return Object.freeze({ id: f.id, key: doc.host?.frameKeys.get(f.id) ?? null, duration: f.duration });
   }
 
   /**
@@ -629,8 +625,8 @@ export class HostController implements HostEditorController {
       sequence: doc.history.sequence,
       width: doc.width,
       height: doc.height,
-      layers: Object.freeze(doc.layers.map((l) => this.layerInfo(l.id))),
-      frames: Object.freeze(doc.frames.map((f) => this.frameInfo(f.id))),
+      layers: Object.freeze(doc.layers.map((l) => this.layerInfo(doc, l))),
+      frames: Object.freeze(doc.frames.map((f) => this.frameInfo(doc, f))),
       cels: Object.freeze(cels),
       drafts: Object.freeze(drafts),
     });
