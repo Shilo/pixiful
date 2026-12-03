@@ -34,6 +34,7 @@
     "build": "npm run build:lib && npm run build:app",
     "build:lib": "vite build --config vite.lib.config.ts && tsc -p tsconfig.build.json",
     "build:app": "vite build --config vite.app.config.ts",
+    "prepare": "node scripts/prepare.mjs",
     "preview": "vite preview --config vite.app.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
