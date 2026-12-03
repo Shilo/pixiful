@@ -1,8 +1,16 @@
 import { defineConfig } from "vite";
-import { readFileSync } from "node:fs";
 import { offlineApp } from "./app/pwa-build.js";
+import { countVersion } from "./scripts/release-plan.mjs";
 
-const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+// Releases stamp their version; other builds show the version they would get, marked -dev
+// ("dev" alone in a shallow clone, which cannot count its history).
+function devVersion(): string {
+  try {
+    return `${countVersion(process.cwd()).version}-dev`;
+  } catch {
+    return "dev";
+  }
+}
 
 // Relative base: the built app works from any sub-path (GitHub Pages
 // project sites live at /<repo>/) without rebuilding.
@@ -10,7 +18,7 @@ export default defineConfig({
   root: "app",
   base: process.env.BASE_PATH ?? "./",
   publicDir: "public",
-  define: { __PIXIFUL_VERSION__: JSON.stringify(process.env.PIXIFUL_RELEASE_VERSION || `${version}-dev`) },
+  define: { __PIXIFUL_VERSION__: JSON.stringify(process.env.PIXIFUL_RELEASE_VERSION || devVersion()) },
   plugins: [offlineApp()],
   build: {
     outDir: "../dist-app",

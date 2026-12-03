@@ -3,9 +3,11 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
+import { formatVersion } from "../../scripts/release-plan.mjs";
 
 const script = resolve("scripts/release-plan.mjs");
 let repo: string;
+let n = 0;
 const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: "pipe" }).trim();
 
 beforeEach(() => {
@@ -17,90 +19,93 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
-function source(version: string) {
-  writeFileSync(join(repo, "package.json"), JSON.stringify({ version }));
-  git("add", "package.json");
-  git("commit", "--allow-empty", "-m", `Source ${version}`);
+/** Commits a change to a shipped file (counts) or to a docs file (does not). */
+function commit(kind: "shipped" | "docs" = "shipped") {
+  mkdirSync(join(repo, "src"), { recursive: true });
+  writeFileSync(join(repo, kind === "shipped" ? "src/index.ts" : "notes.md"), `// ${++n}`);
+  git("add", ".");
+  git("commit", "-m", `${kind} ${n}`);
   return git("rev-parse", "HEAD");
 }
 
-function snapshot(version: string) {
+/** Publishes the current commit as the workflow does: a snapshot commit with dist, tagged vX.Y.Z. */
+function release(version: string) {
   git("switch", "--detach");
   writeFileSync(join(repo, "package.json"), JSON.stringify({ version }));
-  mkdirSync(join(repo, "dist"));
+  mkdirSync(join(repo, "dist"), { recursive: true });
   writeFileSync(join(repo, "dist/index.js"), "export {};");
   writeFileSync(join(repo, "dist/core.js"), "export {};");
   git("add", ".");
-  git("commit", "-m", `Snapshot ${version}`);
+  git("commit", "-m", `Release v${version}`);
   git("update-ref", `refs/tags/v${version}`, "HEAD");
   git("switch", "main");
 }
 
-function plan(before = "") {
+function plan() {
   const result = execFileSync(process.execPath, [script], {
-    cwd: repo, encoding: "utf8", stdio: "pipe", env: { ...process.env, GITHUB_OUTPUT: "", PUSH_BEFORE: before },
+    cwd: repo, encoding: "utf8", stdio: "pipe", env: { ...process.env, GITHUB_OUTPUT: "" },
   });
   return Object.fromEntries(result.trim().split("\n").map((line) => line.split("=")));
 }
 
-test("starts at the declared series and ignores non-release tags", () => {
-  const sha = source("0.1.0");
-  git("update-ref", "refs/tags/sprite-editor-prototype", sha);
-  expect(plan()).toEqual({ source: sha, version: "0.1.0", previousSource: "", existing: "false" });
+test("formats the commit count like PixelDoll: patch 0-99, minor 0-9, major unbounded", () => {
+  expect(formatVersion(1)).toBe("0.0.1");
+  expect(formatVersion(99)).toBe("0.0.99");
+  expect(formatVersion(100)).toBe("0.1.0");
+  expect(formatVersion(1234)).toBe("1.2.34");
+  expect(formatVersion(12000)).toBe("12.0.0");
 });
 
-test("reuses a partially published tag and bumps the next source's patch without rollover", () => {
-  const sha = source("0.1.0");
-  snapshot("0.1.99");
-  expect(plan()).toEqual({ source: sha, version: "0.1.99", previousSource: "", existing: "true" });
-  writeFileSync(join(repo, "vite.app.config.ts"), "// changed app config");
-  git("add", "vite.app.config.ts");
-  expect(planAfterSource("0.1.0")).toMatchObject({ version: "0.1.100", previousSource: sha, existing: "false" });
+test("the version is the number of commits that changed what ships", () => {
+  commit();
+  commit("docs");
+  const sha = commit();
+  git("update-ref", "refs/tags/sprite-editor-prototype", sha); // non-release tags are ignored
+  expect(plan()).toEqual({ source: sha, version: "0.0.2", previousSource: "", existing: "false" });
 });
 
-test("skips docs-only pushes and checks for unreleased shipped changes across pushes", () => {
-  const first = source("0.1.0");
-  writeFileSync(join(repo, "notes.md"), "Docs");
-  git("add", "notes.md");
-  source("0.1.0");
-  expect(plan(first).version).toBe("");
-
-  snapshot("0.1.0");
-  writeFileSync(join(repo, "notes.md"), "More docs");
-  git("add", "notes.md");
-  source("0.1.0");
+test("a docs-only push after a release publishes nothing; the next shipped change does", () => {
+  const first = commit();
+  release("0.0.1");
+  commit("docs");
   expect(plan().version).toBe("");
-
-  writeFileSync(join(repo, "vite.app.config.ts"), "// changed app config");
-  git("add", "vite.app.config.ts");
-  const changed = source("0.1.0");
-  writeFileSync(join(repo, "notes.md"), "Even more docs");
-  git("add", "notes.md");
-  source("0.1.0");
-  expect(plan(changed).version).toBe("0.1.1");
+  const next = commit();
+  expect(plan()).toEqual({ source: next, version: "0.0.2", previousSource: first, existing: "false" });
 });
 
-test("starts a new minor or major series at patch zero and will not publish an older queued source", () => {
-  const old = source("0.1.0");
-  snapshot("0.1.4");
-  expect(planAfterSource("0.2.0")).toMatchObject({ version: "0.2.0", previousSource: old });
-  snapshot("0.2.0");
-  expect(planAfterSource("1.0.0")).toMatchObject({ version: "1.0.0" });
-  snapshot("1.0.0");
+test("several shipped commits in one push give one release numbered by its tip", () => {
+  commit();
+  release("0.0.1");
+  commit();
+  commit();
+  expect(plan().version).toBe("0.0.3");
+});
+
+test("a rerun after the tag was pushed resumes that release", () => {
+  const first = commit();
+  release("0.0.1");
+  const sha = commit();
+  release("0.0.2");
+  expect(plan()).toEqual({ source: sha, version: "0.0.2", previousSource: first, existing: "true" });
+});
+
+test("an older queued source never publishes over a newer release", () => {
+  const old = commit();
+  commit();
+  release("0.0.2");
   git("switch", "--detach", old);
   expect(plan().version).toBe("");
 });
 
-test("rejects source versions that would lower the series or set a patch manually", () => {
-  source("1.0.0");
-  snapshot("1.0.0");
-  source("0.2.0");
-  expect(plan).toThrow("is older than");
-  source("1.0.2");
-  expect(plan).toThrow("major.minor.0 series");
+test("refuses a shallow clone, which would count too few commits", () => {
+  commit();
+  commit();
+  const clone = mkdtempSync(join(tmpdir(), "pixiful-release-shallow-"));
+  try {
+    execFileSync("git", ["clone", "-q", "--depth", "1", `file://${repo.replace(/\\/g, "/")}`, clone], { stdio: "pipe" });
+    expect(() => execFileSync(process.execPath, [script], { cwd: clone, stdio: "pipe", env: { ...process.env, GITHUB_OUTPUT: "" } }))
+      .toThrow(/full git history/);
+  } finally {
+    rmSync(clone, { recursive: true, force: true });
+  }
 });
-
-function planAfterSource(version: string) {
-  source(version);
-  return plan();
-}

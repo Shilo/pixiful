@@ -2,57 +2,67 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
-const releaseInputs = [
+// The version is automatic, as in PixelDoll (app/version.ts there): it is the number of commits that changed what
+// ships, written as major.minor.patch (1234 -> 1.2.34). Nobody edits a version by hand.
+// What ships: the library and app sources, their build config and package files, and the workflows that build them.
+// Only ever add paths: removing one lowers the count, and with it the next version.
+export const releaseInputs = [
   "src", "app", "package.json", "package-lock.json", "vite.app.config.ts", "vite.lib.config.ts",
   "tsconfig.json", "tsconfig.build.json", "scripts/prepare.mjs", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
+  ".github/workflows/ci.yml", ".github/workflows/pages.yml",
 ];
+const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 
-export function planRelease(cwd, revision = "HEAD", before = "") {
+/** The commit count as major.minor.patch: patch 0-99, minor 0-9, major unbounded (1234 -> 1.2.34). */
+export const formatVersion = (n) => `${Math.floor(n / 1000)}.${Math.floor(n / 100) % 10}.${n % 100}`;
+
+/** Counts the commits that changed what ships, up to and including `revision`. */
+export function countVersion(cwd, revision = "HEAD") {
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  // A shallow clone (actions/checkout's default) counts only the commits it has.
+  if (git("rev-parse", "--is-shallow-repository") !== "false") throw new Error("version: full git history needed (fetch-depth: 0)");
+  const commit = git("rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`);
+  // Whether a commit counts depends on that commit alone, so new commits never lower the count: --full-history walks
+  // both sides of every merge, and --no-merges skips merges, which only combine counted commits.
+  const count = Number(git("rev-list", "--count", "--full-history", "--no-merges", commit, "--", ...releaseInputs));
+  if (!count) throw new Error("version: no commits touch the release inputs");
+  return { commit, count, version: formatVersion(count) };
+}
+
+const compare = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+};
+
+export function planRelease(cwd, revision = "HEAD") {
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-  const source = git("rev-parse", "--verify", `${revision}^{commit}`);
-  const tags = git("tag", "--list", "v*", "--sort=-version:refname").split("\n")
-    .filter((tag) => versionPattern.test(tag.slice(1)));
-  const declared = JSON.parse(git("show", `${source}:package.json`)).version;
-  if (!versionPattern.test(declared) || !declared.endsWith(".0")) {
-    throw new Error("Set the source package version to the desired major.minor.0 series.");
-  }
-  const [latest, previous] = tags;
-  const skip = { source, version: "", previousSource: "", existing: false };
-  const shippedChanges = (base) => git("diff", "--name-only", "--no-renames", base, source, "--", ...releaseInputs) !== "";
-  if (!latest) {
-    if (before && !/^0+$/.test(before) && !shippedChanges(before)) return skip;
-    return { ...skip, version: declared };
-  }
-
-  const releaseSource = (tag) => {
+  const { commit: source, version } = countVersion(cwd, revision);
+  const tags = git("tag", "--list", "v*").split("\n").map((tag) => tag.slice(1)).filter((v) => versionPattern.test(v))
+    .sort(compare).reverse();
+  const releaseSource = (v) => {
+    const tag = `v${v}`;
     const parents = git("rev-list", "--parents", "-1", tag).split(" ").slice(1);
-    const version = JSON.parse(git("show", `${tag}:package.json`)).version;
     git("cat-file", "-e", `${tag}:dist/index.js`);
     git("cat-file", "-e", `${tag}:dist/core.js`);
-    if (parents.length !== 1 || `v${version}` !== tag) throw new Error(`Invalid release snapshot ${tag}`);
+    if (parents.length !== 1 || JSON.parse(git("show", `${tag}:package.json`)).version !== v) {
+      throw new Error(`Invalid release snapshot ${tag}`);
+    }
     return parents[0];
   };
-  const lastSource = releaseSource(latest);
-  if (lastSource === source) {
-    return { source, version: latest.slice(1), previousSource: previous ? releaseSource(previous) : "", existing: true };
+  const skip = { source, version: "", previousSource: "", existing: false };
+  // A rerun of a release whose tag was already pushed resumes it.
+  if (tags.includes(version) && releaseSource(version) === source) {
+    const previous = tags.find((v) => compare(v, version) < 0);
+    return { source, version, previousSource: previous ? releaseSource(previous) : "", existing: true };
   }
-  const common = git("merge-base", lastSource, source);
-  if (common === source) return skip;
-  if (common !== lastSource) throw new Error(`Release ${latest} is outside this source history.`);
-  if (!shippedChanges(lastSource)) return skip;
-
-  const [major, minor] = declared.split(".").map(BigInt);
-  const [lastMajor, lastMinor, lastPatch] = latest.slice(1).split(".").map(BigInt);
-  if (major < lastMajor || (major === lastMajor && minor < lastMinor)) {
-    throw new Error(`Source release series ${major}.${minor} is older than ${latest}.`);
-  }
-  const version = major === lastMajor && minor === lastMinor ? `${major}.${minor}.${lastPatch + 1n}` : declared;
-  return { source, version, previousSource: lastSource, existing: false };
+  // Same count as a release: nothing shipped changed (a docs-only push). Lower: an older queued source.
+  const latest = tags[0];
+  if (latest && compare(version, latest) <= 0) return skip;
+  return { source, version, previousSource: latest ? releaseSource(latest) : "", existing: false };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const plan = planRelease(process.cwd(), "HEAD", process.env.PUSH_BEFORE);
+  const plan = planRelease(process.cwd(), "HEAD");
   const output = Object.entries(plan).map(([key, value]) => `${key}=${value}`).join("\n") + "\n";
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output);
   console.log(output.trimEnd());
