@@ -113,7 +113,7 @@ First time: `npx playwright install chromium firefox webkit`.
 - Product: [PRODUCT.md](PRODUCT.md) · Design: [principles](docs/design/design-principles.md), [design system](docs/design/design-system.md), [layout decision](docs/design/workspace-layout.md), [DESIGN.md](DESIGN.md)
 - Architecture: [overview](docs/architecture/architecture.md), [ADRs](docs/architecture/adr/), [public API](docs/architecture/public-api.md), [host controller](docs/architecture/host-controller.md)
 - Research: [competitive analysis](docs/research/competitive-analysis.md), [UX research](docs/research/ux-research.md), [technology comparison](docs/research/technology-comparison.md), [licence audit](docs/research/license-audit.md)
-- Quality: [testing strategy](docs/testing/testing-strategy.md), [test results](docs/testing/test-results.md), [performance budget](docs/performance/performance-budget.md), [accessibility](docs/testing/accessibility.md), [known issues](docs/project/known-issues.md), [to do](docs/project/todo.md)
+- Quality: [testing strategy](docs/testing/testing-strategy.md), [test results](docs/testing/test-results.md), [performance budget](docs/performance/performance-budget.md), [accessibility](docs/testing/accessibility.md), [known issues](docs/project/known-issues.md), [task board](https://github.com/users/Shilo/projects/9)
 - Naming: [product name and feature naming](docs/project/naming.md) · Apps using it: [used by](docs/project/used-by.md)
 
 ## Licence

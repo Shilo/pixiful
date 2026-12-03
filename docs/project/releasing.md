@@ -46,3 +46,22 @@ The workflow deploys the exact tested `dist-app/` artifact after the library rel
 Open the standalone app over HTTPS. On a browser that offers installation, use its install or add-to-home-screen command. The app caches its HTML, icons and executable files, including lazy editor and GIF code, once the first download finishes. The service worker checks file hashes during installation so a partial deployment leaves the previous version available. Host pages that embed the library manage their own offline support.
 
 When an update is ready, Pixiful asks you to save your work, close all its tabs and installed windows, then reopen it. The browser activates the update after the old version's tabs close, so they can keep loading their own cached files, even offline. Save an editable `.pxproj` file before closing if you need a copy you can open again. The update preserves IndexedDB recovery, and undo history is tied to the open editing session.
+
+## Publishing to npm (later)
+
+**Owner decision (2026-12-03):** install from GitHub release tags for now. Register on npm only when there is a reason: outside developers start embedding Pixiful, someone asks for `npm install pixiful`, or someone else registers a similar name. The [board](https://github.com/users/Shilo/projects/9) tracks it as "Register Pixiful on the npm registry" in Later.
+
+What npm adds over GitHub installs:
+- Search on npmjs.com.
+- Version ranges, so `npm update`, `npm outdated`, Dependabot and Renovate see new versions.
+- The CDN URLs `unpkg.com/pixiful` and `cdn.jsdelivr.net/npm/pixiful`.
+- Holding the short name. `pixiful` was free on 2026-12-03; if someone else takes it, the fallback is `@shilo/pixiful`.
+
+Steps:
+1. Create an npm account with two-factor authentication, then run `npm view pixiful` to confirm the name is still free.
+2. In `package.json`, remove `"private": true`.
+3. Add the publish step to the release workflow, using npm trusted publishing (GitHub OIDC), so no token is stored.
+4. Publish from the same tag the GitHub release uses, so both carry the same version.
+5. Swap the GitHub install lines for `npm install pixiful` in the README, the embedding guide, `public-api.md` and the examples. Keep the GitHub form as an alternative.
+
+**Not GitHub Packages.** Its npm registry needs a token even for public packages, and it forces the scoped name `@shilo/pixiful`.

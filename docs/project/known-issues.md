@@ -1,6 +1,6 @@
 # Known issues and future work
 
-This page lists what was knowingly left, with the reason, so the next person can pick it up. It was last re-judged item by item in iteration 6 (2026-11-30); what that pass closed is listed at the end. Decisions and evidence are in `docs/iterations/iteration-*/decisions.md`.
+This page lists what was knowingly left, with the reason, so the next person can pick it up. It was last re-judged item by item in iteration 6 (2026-11-30); what that pass closed is listed at the end. Decisions and evidence are in `docs/iterations/iteration-*/decisions.md`. Planned and deferred work is on the [task board](https://github.com/users/Shilo/projects/9).
 
 ## Not verified on real hardware
 
@@ -50,6 +50,19 @@ Covered by unit, end-to-end and integration tests in emulation only. See [host-c
 Selection add/subtract; image and selection scaling; palette lock and recent colours; dither and outline tools; frame tags and sprite-sheet JSON; sprite-sheet import and tiled preview; touch paths for grid and rulers; a fingers-navigate-only mode once a pen is seen; a "welcome back" notice when recovery restores a drawing; a UI-scale option for very large screens.
 
 **Rejected:** Lospec (or any) network palette import. The editor makes no network requests of its own.
+
+## Deliberate behavior
+
+- Export stays filled blue after undoing back to an empty canvas (R11).
+- There is no element-level onion-skin option for drop-in embeds; the host controller has one.
+
+## Tooling
+
+- Node 25 is outside Vitest's declared engine range: npm warns, and the tests pass.
+- Test servers never reuse a running server. Concurrent runs in two checkouts need `PE_TEST_PORT_BASE` (see [playwright.config.ts](../../playwright.config.ts)).
+- The Firefox 512 MiB budget test in `iteration3.spec.ts` is sensitive to machine load.
+- `scripts/review-shots.mjs` needs the dev server on port 5173.
+- Screenshots are not kept in the repository. Tests still write them locally; past ones remain in the git history. The design mockups under `mockups/` stay.
 
 ## Closed in iteration 6
 

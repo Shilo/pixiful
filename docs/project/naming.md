@@ -4,7 +4,7 @@ How the product is named, how its features are named, and the research behind bo
 
 ## 1. Product name: Pixiful
 
-**Decision (owner, 2026-12-03):** the product is called **Pixiful** for now. It replaced the codename "pixeldoll" and the working title "Pixel Editor" on 2026-12-03 (see [to do](todo.md) §1). It is a working name until the clearance steps in section 3 are done; nothing has been published or registered under it.
+**Decision (owner, 2026-12-03):** the product is called **Pixiful** for now. It replaced the codename "pixeldoll" and the working title "Pixel Editor" on 2026-12-03. It is a working name until the clearance steps in section 3 are done; nothing has been published or registered under it.
 
 - **Meaning:** "pixel" + "-ful", as in beautiful or playful. A friendly, casual name for an editor that should feel inviting rather than like a pro tool.
 - **Say it:** PIX-ih-ful (three syllables, stress on the first).
@@ -12,8 +12,8 @@ How the product is named, how its features are named, and the research behind bo
   - **Pixiful** in prose and in the UI.
   - **pixiful** in code, package names, URLs and file names.
   - Not PixiFul, PIXIFUL (except in trademark filings), Pixi-ful or Pixelful.
-- **Package:** `pixiful`. It is installed from GitHub release tags for now, not the npm registry ([to do](todo.md) §2 has the npm plan). `pixiful` and `@shilo/pixiful` were both free on npm on 2026-12-03.
-- **Branded public names (owner, 2026-12-03):** the default element tag is `<pixiful-editor>`, theme tokens are `--pixiful-*`, and the element's internal bubbling events are `pixiful-*`. The exported functions and types keep descriptive names (`createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, `editImage`): the package name `pixiful` already brands them. Storage identifiers keep their old names so saved data still opens: the project format `pixel-editor-project` and the autosave database `pixel-editor` (see [to do](todo.md) §1).
+- **Package:** `pixiful`. It is installed from GitHub release tags for now, not the npm registry ([releasing](releasing.md#publishing-to-npm-later) has the npm plan). `pixiful` and `@shilo/pixiful` were both free on npm on 2026-12-03.
+- **Branded public names (owner, 2026-12-03):** the default element tag is `<pixiful-editor>`, theme tokens are `--pixiful-*`, and the element's internal bubbling events are `pixiful-*`. The exported functions and types keep descriptive names (`createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, `editImage`): the package name `pixiful` already brands them. Storage identifiers keep their old names so saved data still opens: the project format `pixel-editor-project` and the autosave database `pixel-editor`.
 
 ### How it was chosen
 
@@ -27,7 +27,7 @@ How the product is named, how its features are named, and the research behind bo
 
 **The `naming` skill from cofoundy/brand-skills.** The brainstorm ran in Claude Code with the `naming` skill from [cofoundy/brand-skills](https://github.com/cofoundy/brand-skills), open-source brand skills for AI agents (name, identity, voice and brand book). It was invoked as `/naming`. On 2026-12-03 it was loaded from `.claude/skills/naming/` in this checkout; that folder is no longer there, so install the collection again from the repository before running it. Its process:
 
-1. **Brief.** Write a naming brief from the product's own documents (`PRODUCT.md`, the README, [to do](todo.md)) before generating any names. The brief covers what the product does, who it is for, its tone, its competitors, its platforms and its off-limits words.
+1. **Brief.** Write a naming brief from the product's own documents (`PRODUCT.md`, the README, the [task board](https://github.com/users/Shilo/projects/9)) before generating any names. The brief covers what the product does, who it is for, its tone, its competitors, its platforms and its off-limits words.
 2. **Metaphors.** Explore metaphor territories (what else in the world works like this product) instead of synonyms.
 3. **Candidates and filter.** Generate 30 to 50 candidates, then cut them against an anti-pattern list. The list rejects suffix slop such as -ly and -ify, meaningless blends, thesaurus words and category-plus-modifier names.
 4. **Availability gate.** Before any name is shown, check:
@@ -98,7 +98,7 @@ Handles free on 2026-12-03:
 
 Cheap steps worth doing early, because they start a public record of the name in use:
 - ~~Register pixiful.app~~ Done 2026-12-03. Consider pixiful.dev for the npm and embed docs.
-- Publish to the npm registry to hold the name (see [to do](todo.md) §2).
+- Publish to the npm registry to hold the name (see [releasing](releasing.md#publishing-to-npm-later)).
 - Optionally buy pixiful.com.
 
 This page is research, not legal advice.
