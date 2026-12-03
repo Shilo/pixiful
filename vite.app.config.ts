@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import { offlineApp } from "./app/pwa-build.js";
 import { countVersion } from "./scripts/release-plan.mjs";
+import { minifyCssLiterals } from "./scripts/minify-css.mjs";
 
 // Releases stamp their version; other builds show the version they would get, marked -dev
 // ("dev" alone in a shallow clone, which cannot count its history).
@@ -19,7 +20,7 @@ export default defineConfig({
   base: process.env.BASE_PATH ?? "./",
   publicDir: "public",
   define: { __PIXIFUL_VERSION__: JSON.stringify(process.env.PIXIFUL_RELEASE_VERSION || devVersion()) },
-  plugins: [offlineApp()],
+  plugins: [offlineApp(), minifyCssLiterals()],
   build: {
     outDir: "../dist-app",
     emptyOutDir: true,

@@ -1,7 +1,9 @@
 import { defineConfig } from "vite";
+import { minifyCssLiterals } from "./scripts/minify-css.mjs";
 
 export default defineConfig({
   publicDir: false,
+  plugins: [minifyCssLiterals()],
   build: {
     outDir: "dist",
     emptyOutDir: true,

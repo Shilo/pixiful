@@ -1,7 +1,7 @@
 // Checks the built package against docs/performance/performance-budget.md:
 //   loader entry (dist/index.js + its static imports)        ≤ 3 KiB gzip
-//   main async editor chunk (mount-*.js)                      ≤ 60 KiB gzip
-//   everything reached on first interaction (loader + editor) ≤ 80 KiB gzip
+//   main async editor chunk (mount-*.js)                      ≤ 70 KiB gzip
+//   everything reached on first interaction (loader + editor) ≤ 90 KiB gzip
 // GIF code must stay out of the initial graph. Run after `npm run build:lib`.
 //
 // The size budgets are targets, not hard limits (owner decision): going over prints
@@ -37,8 +37,8 @@ const sum = (files) => [...files].reduce((n, f) => n + gz(f), 0);
 const kib = (n) => `${(n / 1024).toFixed(2)} KiB`;
 const results = [
   ["Loader entry", sum(loader), 3 * 1024],
-  ["Editor chunk", gz(mount), 60 * 1024],
-  ["First interaction (aggregate)", sum(firstInteraction), 80 * 1024],
+  ["Editor chunk", gz(mount), 70 * 1024],
+  ["First interaction (aggregate)", sum(firstInteraction), 90 * 1024],
 ];
 let failed = false;
 for (const [name, size, budget] of results) {

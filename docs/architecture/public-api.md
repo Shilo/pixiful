@@ -4,7 +4,7 @@ Package name `pixiful`, installed from GitHub (`npm install github:Shilo/pixiful
 
 | Entry | Size (gzip) | Contents |
 |---|---|---|
-| `pixiful` | ≈3.0 KiB with its shared error chunk | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, error classes, types (including the host controller types). Loads the editor chunk (≈51 KiB, plus `core.js`) on first use, and the host controller chunk (≈6.8 kB) only on `getController()`. |
+| `pixiful` | ≈3.0 KiB with its shared error chunk | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, error classes, types (including the host controller types). Loads the editor chunk (≈67 KiB, plus `core.js`) on first use, and the host controller chunk (≈9 KiB) only on `getController()`. |
 | `pixiful/core` | ≈16.9 KB | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`, checked edits (`translateCels`, `writeCels`, `setDrafts`) and edit policy (`fixedStructure`). Works in workers and Node. |
 
 Sizes are checked by `npm run size` against the [performance budget](../performance/performance-budget.md).
