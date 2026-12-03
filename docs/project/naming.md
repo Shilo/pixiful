@@ -81,9 +81,11 @@ What was found:
 | PIXELFY (US, class 42, reg. 5002479) | Markinton lists it cancelled on 2023-02-03 because its 6-year maintenance declaration was never filed; Justia looks stale. Confirm with the USPTO's own record. Pixelfy.io (AI product-photo editing) is live but is a different word. |
 | Pixilart, Google Pixel, Pixar | They share only "pix", which is effectively generic here. Not realistic conflicts. |
 
+**Owned:** pixiful.app, bought by the owner on 2026-12-03. It is the planned home of the standalone app.
+
 Handles free on 2026-12-03:
 - npm: `pixiful` and `@shilo/pixiful`.
-- Domains: pixiful.app, .dev, .io, .art and .studio.
+- Domains: pixiful.dev, .io, .art and .studio.
 - Taken: the `pixiful` GitHub account (an empty personal account) and pixiful.com (for sale).
 
 ## 3. Before commercial use
@@ -95,7 +97,7 @@ Handles free on 2026-12-03:
 5. If selling outside the US, check EUIPO, the UK IPO and WIPO.
 
 Cheap steps worth doing early, because they start a public record of the name in use:
-- Register pixiful.app or pixiful.dev.
+- ~~Register pixiful.app~~ Done 2026-12-03. Consider pixiful.dev for the npm and embed docs.
 - Publish the npm package.
 - Optionally buy pixiful.com.
 
