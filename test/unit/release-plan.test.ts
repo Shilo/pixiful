@@ -38,7 +38,7 @@ function snapshot(version: string) {
 
 function plan(before = "") {
   const result = execFileSync(process.execPath, [script], {
-    cwd: repo, encoding: "utf8", stdio: "pipe", env: { ...process.env, PUSH_BEFORE: before },
+    cwd: repo, encoding: "utf8", stdio: "pipe", env: { ...process.env, GITHUB_OUTPUT: "", PUSH_BEFORE: before },
   });
   return Object.fromEntries(result.trim().split("\n").map((line) => line.split("=")));
 }

@@ -55,5 +55,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const plan = planRelease(process.cwd(), "HEAD", process.env.PUSH_BEFORE);
   const output = Object.entries(plan).map(([key, value]) => `${key}=${value}`).join("\n") + "\n";
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output);
-  else console.log(output.trimEnd());
+  console.log(output.trimEnd());
 }
