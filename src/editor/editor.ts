@@ -85,6 +85,7 @@ export interface EditorEvents extends Record<string, unknown> {
 /** One position in a host clip: the source frame it shows (repeats allowed), with playback overrides. */
 export interface ClipOccurrence {
   readonly frameId: string;
+  readonly alternateFrameId?: string;
   /** Milliseconds for this position in playback (the frame's own duration otherwise). */
   readonly duration?: number;
   /** Short filmstrip label (the position number otherwise). */
@@ -394,17 +395,26 @@ export class Editor {
 
   /** The position of a frame in a clip, preferring `prefer` when it shows that frame. */
   private occurrenceOf(clip: Clip, frameId: string, prefer: number | null): number | null {
-    if (prefer !== null && clip.occurrences[prefer]?.frameId === frameId) return prefer;
-    const i = clip.occurrences.findIndex((o) => o.frameId === frameId);
+    const matches = (o: ClipOccurrence | undefined) =>
+      o?.frameId === frameId || o?.alternateFrameId === frameId;
+    if (prefer !== null && matches(clip.occurrences[prefer])) return prefer;
+    const i = clip.occurrences.findIndex(matches);
     return i < 0 ? null : i;
   }
 
-  /** Drops positions whose frame was removed, then clips left empty. */
+  /** Drops positions whose primary frame was removed, then clips left empty. */
   private pruneClips(): void {
     if (!this.clips) return;
     const live = (o: ClipOccurrence) => !!this.doc.frame(o.frameId);
-    if (this.clips.every((c) => c.occurrences.every(live))) return;
-    const pruned = this.clips.map((c) => Object.freeze({ ...c, occurrences: Object.freeze(c.occurrences.filter(live)) })).filter((c) => c.occurrences.length);
+    const alternateLive = (o: ClipOccurrence) =>
+      o.alternateFrameId === undefined || !!this.doc.frame(o.alternateFrameId);
+    if (this.clips.every((c) => c.occurrences.every((o) => live(o) && alternateLive(o)))) return;
+    const pruned = this.clips.map((c) => {
+      const occurrences = c.occurrences.filter(live).map((o) =>
+        alternateLive(o) ? o : Object.freeze({ ...o, alternateFrameId: undefined }),
+      );
+      return Object.freeze({ ...c, occurrences: Object.freeze(occurrences) });
+    }).filter((c) => c.occurrences.length);
     this.setClips(Object.freeze(pruned));
   }
 
@@ -419,13 +429,14 @@ export class Editor {
    * frame both before and after is drawn once. Clips set but none active: none.
    */
   onionNeighbours(): Array<[string, number]> {
-    const cur = this.activeFrameId;
+    let cur = this.activeFrameId;
     let prev: string | undefined;
     let next: string | undefined;
     if (this.clips) {
       const c = this.activeClip;
       const i = this.activeOccurrence;
       if (!c || i === null) return [];
+      cur = c.occurrences[i]?.frameId ?? cur;
       prev = c.occurrences[i - 1]?.frameId;
       next = c.occurrences[i + 1]?.frameId;
     } else {

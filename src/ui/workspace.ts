@@ -2065,15 +2065,24 @@ export class Workspace {
       this.staleLayerThumbs.all = true;
       this.staleFrameThumbs.all = true;
     } else {
-      if (frameId === this.editor.activeFrameId) this.staleLayerThumbs.ids.add(layerId);
+      const { activeClip, activeOccurrence } = this.editor;
+      const current = activeOccurrence === null ? undefined : activeClip?.occurrences[activeOccurrence];
+      if (frameId === this.editor.activeFrameId || frameId === current?.frameId || frameId === current?.alternateFrameId) {
+        this.staleLayerThumbs.ids.add(layerId);
+      }
       this.staleFrameThumbs.ids.add(frameId);
+      const primary = frameId === current?.frameId
+        ? undefined
+        : activeClip?.occurrences.find(({ alternateFrameId }) => alternateFrameId === frameId)?.frameId;
+      if (primary) this.staleFrameThumbs.ids.add(primary);
     }
     this.queueThumbs();
   }
 
   private drawThumbs(): void {
     const doc = this.editor.doc;
-    const active = this.editor.activeFrameId;
+    const { activeFrameId, activeClip, activeOccurrence } = this.editor;
+    const position = activeOccurrence === null ? undefined : activeClip?.occurrences[activeOccurrence];
     const [tw, th] = this.thumbSize();
     // A panel's staleness is cleared only when that panel was actually drawn.
     if (this.drawerOpen) {
@@ -2081,7 +2090,11 @@ export class Workspace {
       for (const c of this.els.layerList.querySelectorAll<HTMLCanvasElement>("canvas[data-layer]")) {
         const id = c.dataset.layer!;
         if (doc.layer(id) && (st.all || st.ids.has(id))) {
-          this.paintThumb(c, new ImageData(doc.sample(active, tw, th, id), tw, th));
+          const alternate = position?.alternateFrameId;
+          const frame = alternate && doc.host?.bounds.has(PixelDocument.key(id, alternate))
+            ? alternate
+            : position?.frameId ?? activeFrameId;
+          this.paintThumb(c, new ImageData(doc.sample(frame, tw, th, id), tw, th));
         }
       }
       this.staleLayerThumbs = { all: false, ids: new Set() };

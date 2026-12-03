@@ -30,6 +30,26 @@ function working() {
 const name = (F: Record<string, string>, id: string) => Object.keys(F).find((k) => F[k] === id);
 
 describe("clips: stepping", () => {
+  it("keeps the exact repeated position when targeting alternate artwork", () => {
+    const { ctl, editor, F, L, at } = working();
+    ctl.setClips([{
+      key: "walk",
+      name: "Walk",
+      occurrences: [
+        { frameId: F.b, alternateFrameId: F.a },
+        { frameId: F.c },
+        { frameId: F.b, alternateFrameId: F.a },
+      ],
+    }]);
+    ctl.setActiveClip("walk", 2);
+    ctl.setTarget({ frameId: F.a, layerId: L });
+    expect(at()).toEqual({ frame: F.a, occ: 2 });
+    ctl.setTarget({ frameId: F.b, layerId: L });
+    expect(at()).toEqual({ frame: F.b, occ: 2 });
+    editor.stepFrame(-1);
+    expect(at()).toEqual({ frame: F.c, occ: 1 });
+  });
+
   it("steps through the active clip's positions only, wrapping within it, and visits a repeated frame at each position", () => {
     const { ctl, editor, F, at } = working();
     ctl.setActiveClip("walk");

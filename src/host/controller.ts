@@ -831,9 +831,17 @@ export class HostController implements HostEditorController {
             const at = `Clip "${key}" position ${oi + 1}`;
             if (!o || typeof o !== "object" || typeof o.frameId !== "string") throw refusedError(invalid(`${at} needs a frameId.`));
             if (!ed.doc.frame(o.frameId)) throw refusedError({ code: "unknown-address", message: `${at}: frame "${o.frameId}" is not in the current document.` });
+            if (o.alternateFrameId !== undefined && (typeof o.alternateFrameId !== "string" || !ed.doc.frame(o.alternateFrameId))) {
+              throw refusedError({ code: "unknown-address", message: `${at}: alternateFrameId is not in the current document.` });
+            }
             if (o.duration !== undefined && (!Number.isFinite(o.duration) || o.duration < 1 || o.duration > 65_535)) throw refusedError(invalid(`${at}: duration must be 1 to 65535 milliseconds.`));
             if (o.label !== undefined && (typeof o.label !== "string" || o.label.length > 40)) throw refusedError(invalid(`${at}: label must be at most 40 characters.`));
-            return Object.freeze({ frameId: o.frameId, ...(o.duration !== undefined ? { duration: Math.round(o.duration) } : {}), ...(o.label !== undefined ? { label: o.label } : {}) });
+            return Object.freeze({
+              frameId: o.frameId,
+              ...(o.alternateFrameId !== undefined ? { alternateFrameId: o.alternateFrameId } : {}),
+              ...(o.duration !== undefined ? { duration: Math.round(o.duration) } : {}),
+              ...(o.label !== undefined ? { label: o.label } : {}),
+            });
           })),
         });
       }));

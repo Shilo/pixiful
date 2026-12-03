@@ -227,6 +227,8 @@ export interface HostEditorState {
 export interface ClipOccurrence {
   /** The source frame shown (a runtime id from `mapping()`). The same frame may appear at several positions. */
   readonly frameId: string;
+  /** Optional second native frame for editable layers in the same playback position. */
+  readonly alternateFrameId?: string;
   /** Milliseconds for this position in playback (overrides the frame's own duration, for playback only). */
   readonly duration?: number;
   /** Short filmstrip label, e.g. "3" or "3 (mirrored)"; the position number otherwise. */
