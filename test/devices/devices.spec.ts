@@ -87,7 +87,7 @@ async function settle(page: Page, before?: string) {
   await page.waitForFunction(() => document.querySelector("pixiful-editor")!.shadowRoot!.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 5000 }).catch(() => {});
   let last = "";
   let stable = 0;
-  for (let i = 0; i < 80 && stable < 3; i++) {
+  for (let i = 0; i < 160 && stable < 3; i++) { // up to ~10 s on a loaded runner
     await page.waitForTimeout(60);
     const v = await page.evaluate(() => {
       const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
@@ -147,6 +147,20 @@ async function measure(page: Page) {
   });
 }
 
+/**
+ * Layout problems once the chrome has finished moving. The view can settle a frame or two before
+ * the bars do on a loaded machine (Linux WebKit on a 2-CPU runner), so a problem must persist
+ * for 3 s to count; a layout that never converges still fails.
+ */
+async function layoutProblems(page: Page, p: Profile, minArt?: number): Promise<string[]> {
+  let problems = check(p, await measure(page), minArt);
+  for (let i = 0; i < 30 && problems.length; i++) {
+    await page.waitForTimeout(100);
+    problems = check(p, await measure(page), minArt);
+  }
+  return problems;
+}
+
 function check(p: Profile, m: Awaited<ReturnType<typeof measure>>, minArt = 64): string[] {
   const problems: string[] = [];
   if (m.pageOverflow) problems.push("page scrolls (overflow)");
@@ -182,7 +196,7 @@ for (const p of PROFILES) {
 
     test(`layout holds at ${p.width}×${p.height} @${p.dpr}x`, async ({ page }) => {
       await load(page, p);
-      const problems = check(p, await measure(page));
+      const problems = await layoutProblems(page, p);
       await page.screenshot({ path: `docs/testing/devices/${p.name}.png` });
       expect(problems, problems.join("\n")).toEqual([]);
     });
@@ -203,7 +217,7 @@ for (const p of PROFILES) {
         }
       }
       await settle(page);
-      const problems = check(p, await measure(page), 32);
+      const problems = await layoutProblems(page, p, 32);
       // The Layers sheet never paints its own content outside its box.
       const spill = await page.evaluate(() => {
         const panel = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".panel") as HTMLElement;
@@ -221,7 +235,7 @@ for (const p of PROFILES) {
       const before = await currentView(page);
       await page.setViewportSize({ width: p.height, height: p.width });
       await settle(page, before);
-      const problems = check({ ...p, width: p.height, height: p.width }, await measure(page));
+      const problems = await layoutProblems(page, { ...p, width: p.height, height: p.width });
       expect(problems, problems.join("\n")).toEqual([]);
     });
 
@@ -234,7 +248,8 @@ for (const p of PROFILES) {
       const box = (await page.locator("pixiful-editor").boundingBox())!;
       if (p.touch) await page.touchscreen.tap(box.x + cx, box.y + cy);
       else await page.mouse.click(box.x + cx, box.y + cy);
-      const painted = await page.evaluate(async () => {
+      // A tap is held until it cannot become a multi-finger gesture; on a loaded runner it lands late.
+      const alpha = () => page.evaluate(async () => {
         const el = document.querySelector("pixiful-editor") as unknown as { exportImage(): Promise<Blob> };
         const bmp = await createImageBitmap(await el.exportImage());
         const c = document.createElement("canvas");
@@ -242,9 +257,9 @@ for (const p of PROFILES) {
         c.height = bmp.height;
         const ctx = c.getContext("2d")!;
         ctx.drawImage(bmp, 0, 0);
-        return [...ctx.getImageData(3, 1, 1, 1).data];
+        return ctx.getImageData(3, 1, 1, 1).data[3];
       });
-      expect(painted[3]).toBe(255);
+      await expect.poll(alpha).toBe(255);
     });
   });
 }

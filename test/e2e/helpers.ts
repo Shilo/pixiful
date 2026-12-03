@@ -26,6 +26,9 @@ export async function openApp(page: Page, opts: { keepStorage?: boolean } = {}) 
 export async function docToClient(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
   // The viewport publishes its geometry (device px) on the canvas: panX,panY,zoom,dpr.
   await page.waitForFunction(() => !!document.querySelector("pixiful-editor")?.shadowRoot?.querySelector(".stage canvas")?.getAttribute("data-view"));
+  // The view is published when the viewport draws. Wait two frames so a change made just before
+  // (a new document, a refit after a panel opens) is not read stale; Linux WebKit draws late.
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   return page.evaluate(([px, py]) => {
     const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
     const [panX, panY, zoom, dpr] = canvas.dataset.view!.split(",").map(Number) as [number, number, number, number];

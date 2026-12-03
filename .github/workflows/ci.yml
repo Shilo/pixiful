@@ -76,9 +76,15 @@ jobs:
           - suite: E2E (WebKit)
             browsers: webkit
             command: npm run test:e2e -- --project=webkit
-          - suite: Devices
-            browsers: chromium firefox webkit
-            command: npm run test:devices
+          - suite: Devices (Chromium)
+            browsers: chromium
+            command: npm run test:devices -- --project=chromium
+          - suite: Devices (Firefox)
+            browsers: firefox
+            command: npm run test:devices -- --project=firefox
+          - suite: Devices (WebKit)
+            browsers: webkit
+            command: npm run test:devices -- --project=webkit
           - suite: Integration
             browsers: chromium firefox webkit
             command: npm run test:integration
