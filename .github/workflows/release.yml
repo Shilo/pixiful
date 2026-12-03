@@ -1,17 +1,22 @@
 name: Release
 
-# Publishes a GitHub Release for a version tag. Tags are made automatically by
-# "CI, release and Pages"; a Release is the owner's choice (Actions > Release > Run workflow).
+# Weekly GitHub Release of the newest version tag that is live on Pages (tags and deploys are made per
+# shipped push by "CI, release and Pages"). Deterministic notes from commit subjects; no API keys.
+# Kept separate from pages.yml: GitHub disables a scheduled workflow after 60 days without repository
+# activity, and that must never stop deploys. If it happens, re-enable "Release" in the Actions tab.
 on:
+  schedule:
+    - cron: "17 15 * * 5" # Fridays 15:17 UTC
   workflow_dispatch:
     inputs:
-      tag:
-        description: Version tag to release (empty = the newest vX.Y.Z tag)
-        type: string
-        default: ""
+      dry_run:
+        description: Print the plan and notes without publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  deployments: read
 
 concurrency:
   group: pixiful-github-release
@@ -27,36 +32,49 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Publish the GitHub Release
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.1
+      - name: Find the live Pages build and the released tags
+        id: state
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          versions=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
-          tag="${TAG:-$(printf '%s\n' "$versions" | tail -n 1)}"
-          printf '%s\n' "$versions" | grep -qx "$tag" || { echo "::error::$tag is not a version tag."; exit 1; }
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "::notice::$tag is already released."
-            exit 0
-          fi
-          # Each tag is a snapshot commit whose only parent is the tested source commit.
-          source=$(git rev-parse "$tag^1")
-          # Notes: shipped and other commits since the newest earlier tag that has a Release.
-          previous=""
-          released=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
-          for v in $(printf '%s\n' "$versions" | sort -rV); do
-            if [ "$(printf '%s\n' "$v" "$tag" | sort -V | head -n 1)" = "$v" ] && [ "$v" != "$tag" ] && printf '%s\n' "$released" | grep -qx "$v"; then
-              previous="$v"; break
+          live=""
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&per_page=30" --jq '.[].id'); do
+            state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""')
+            if [ "$state" = success ]; then
+              live=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id" --jq .sha)
+              break
             fi
           done
-          range="$source"
-          if [ -n "$previous" ]; then range="$(git rev-parse "$previous^1")..$source"; fi
-          git log --no-merges -100 --format='- %s (`%h`)' "$range" > "$RUNNER_TEMP/notes.md"
-          printf '\n[Source commit](%s/%s/commit/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$source" >> "$RUNNER_TEMP/notes.md"
-          newest=$(printf '%s\n' "$versions" | tail -n 1)
-          latest=false
-          newest_released=$(printf '%s\n' "$released" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
-          if [ -z "$newest_released" ] || [ "$(printf '%s\n' "$newest_released" "$tag" | sort -V | tail -n 1)" = "$tag" ]; then latest=true; fi
-          gh release create "$tag" --verify-tag --latest="$latest" --title "Pixiful $tag" --notes-file "$RUNNER_TEMP/notes.md"
-          echo "Released $tag (newest tag: $newest)."
+          echo "live=$live" >> "$GITHUB_OUTPUT"
+          {
+            echo 'released<<EOF'
+            gh release list --limit 1000 --json tagName --jq '.[].tagName'
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+      - name: Plan the release and write its notes
+        id: plan
+        env:
+          LIVE_SOURCE: ${{ steps.state.outputs.live }}
+          RELEASED: ${{ steps.state.outputs.released }}
+          NOTES_FILE: ${{ runner.temp }}/notes.md
+        run: node scripts/release-notes.mjs
+      - name: Report
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          REASON: ${{ steps.plan.outputs.reason }}
+        run: |
+          if [ -z "$TAG" ]; then echo "No release: $REASON" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          { echo "## Pixiful $TAG"; echo; cat "$RUNNER_TEMP/notes.md"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the GitHub Release
+        if: steps.plan.outputs.tag != '' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "::notice::$TAG is already released."; exit 0; fi
+          gh release create "$TAG" --verify-tag --latest --title "Pixiful $TAG" --notes-file "$RUNNER_TEMP/notes.md"
