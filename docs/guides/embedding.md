@@ -1,6 +1,6 @@
 # Embedding guide
 
-Five ways to put the editor in your app, from least to most code. Working versions of each live in [`examples/`](../../examples/) and are tested from a clean install on every integration run.
+Five ways to put Pixiful in your app, from least to most code. Working versions of each live in [`examples/`](../../examples/) and are tested from a clean install on every integration run.
 
 ## 1. Edit one image, get the result back
 

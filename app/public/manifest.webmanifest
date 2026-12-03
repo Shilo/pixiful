@@ -1,6 +1,7 @@
 {
   "name": "Pixiful",
   "short_name": "Pixiful",
+  "description": "A fast, minimalist pixel-art editor for the browser that shows only the controls you need.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

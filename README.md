@@ -1,8 +1,10 @@
 # Pixiful
 
-A minimalist, canvas-first pixel art editor for the browser — and the same editor as a tiny, framework-free component you can drop into any web app.
+**Full of pixels, not tools.** A fast, minimalist pixel-art editor for the browser that shows only the controls you need, and embeds in any web app as a web component.
 
-> Pixiful was called "pixeldoll" while it had no name; see [naming](docs/project/naming.md). Nothing has been published yet, and the repository directory still has the old name.
+[pixiful.app](https://pixiful.app) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md)
+
+> The npm package `pixiful` is not published yet. Until it is, build it from this repository (see [Run the standalone editor](#run-the-standalone-editor)).
 
 ## What it does
 
