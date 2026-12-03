@@ -261,3 +261,72 @@ These came from the first, metaphor-led round and were not ranked.
 | Gingham | The checkered pattern behind transparent pixels |
 | Quadrille | Squared graph paper |
 | Pegboard | The board used for fuse-bead pixel art |
+
+## 6. Tagline, description and GitHub topics
+
+**Decision (owner, 2026-12-03).** Used in the README, the GitHub repository description (without the bold), `package.json`, the app's meta description and the web manifest:
+
+> **Full of pixels, not tools.** A fast, minimalist pixel-art editor for the browser that shows only the controls you need, and embeds in any web app as a web component.
+
+### Why this wording
+
+The wording follows the usual advice for repository descriptions and product one-liners:
+- Say what the project is and who it is for, in searchable category words.
+- After the category, give one concrete differentiator. "Easy" or "intuitive" do not count.
+- Keep the catchphrase under 15 words.
+
+Sources:
+- [Thenlie's readme guide](https://github.com/Thenlie/readme-generator/blob/main/readme-guide.md)
+- [the arXiv study of GitHub descriptions](https://arxiv.org/abs/2110.13283)
+- [Lenny's Newsletter on April Dunford's positioning](https://www.lennysnewsletter.com/p/positioning)
+- [GitHub repository search](https://docs.github.com/en/search-github/searching-on-github/searching-for-repositories)
+
+What each part does:
+- **Catchphrase:** carries the feeling and plays on the name. It replaces a dense, tool-heavy editor with a canvas.
+- **"A fast, minimalist pixel-art editor for the browser":** the category and search words come first, because search results show only the start.
+- **"that shows only the controls you need":** the one differentiator. It is concrete and answers "not tools".
+- **"embeds in any web app as a web component":** the second audience, developers.
+
+**Rejected drafts:**
+- "Draw your first sprite in seconds…" led with a promise and buried the category.
+- "an editor that explains itself" was vague.
+- "A canvas full of pixels, not tools" does not read cleanly, because "full of" also applies to "tools".
+
+### GitHub topics
+
+GitHub allows 20 topics and always shows them in alphabetical order. They were picked for relevance, then checked against how many public repositories use each one. The counts come from GitHub repository search on 2026-12-03; the popular choice won whenever two topics overlapped.
+
+| Group | Topic | Repositories |
+|---|---|---|
+| What it is | `pixel-art` | 9,552 |
+| | `image-editor` | 1,405 |
+| | `sprite-editor` | 158 |
+| | `pixel-art-editor` | 91 |
+| What you make | `animation` | 22,976 |
+| | `gamedev` | 16,707 |
+| | `gif` | 3,191 |
+| | `drawing` | 3,008 |
+| | `sprites` | 1,039 |
+| | `spritesheet` | 701 |
+| How it runs and embeds | `canvas` | 21,116 |
+| | `browser` | 13,046 |
+| | `zero-dependency` | 7,059 |
+| | `widget` | 6,070 |
+| | `web-components` | 3,915 |
+| | `embeddable` | 453 |
+| Goals | `simple` | 7,939 |
+| | `lightweight` | 6,367 |
+| | `minimal` | 4,645 |
+| | `fast` | 3,462 |
+
+**Choices between overlapping topics:**
+- `web-components` (3,915) over `web-component` (1,159).
+- `minimal` (4,645) over `minimalist` (2,449).
+- `gamedev` (16,707) over `game-development`, which has more repositories (43,332) but repeats `gamedev`.
+
+**Left out:**
+- `javascript` and `typescript`: GitHub already shows the language.
+- `pixel-editor`: repeats `pixel-art-editor`.
+- `open-source`: carries little meaning.
+- `pwa`: the app has a manifest but no offline service worker.
+- `framework-agnostic`, `aseprite` and `library`: lower value than the topics kept.
