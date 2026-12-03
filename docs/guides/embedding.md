@@ -198,9 +198,11 @@ When nothing is open or live in the editor, Escape is left to the host, for exam
 
 ## Packages and deployment
 
-- **Bundlers (Vite, webpack, Rollup and others).** Install the package. Import `pixiful` for the element and the controller types, and `pixiful/core` for DOM-free code. Lazy chunks resolve relative to the entry, so no copy step or asset configuration is needed.
-- **No build step.** Serve the package's whole `dist/` folder (including `chunks/`, `assets/` and the worker) with relative paths and JavaScript MIME types. Then import `./vendor/pixel-editor/index.js`, or name it in an import map as `examples/static-site/host.html` does.
-- **Local tarball.** The package is not published yet. `npm pack` produces an installable tarball; `scripts/integration.mjs` installs it into fresh example apps.
+Pixiful is installed from GitHub release tags, not from the npm registry (see [to do](../project/todo.md) for the npm plan). Each release tag contains the built `dist/` folder.
+
+- **Bundlers (Vite, webpack, Rollup and others).** Install a release: `npm install github:Shilo/pixiful#vX.Y.Z`. Import `pixiful` for the element and the controller types, and `pixiful/core` for DOM-free code. Lazy chunks resolve relative to the entry, so no copy step or asset configuration is needed.
+- **No build step.** Load a release from the jsDelivr CDN, which serves GitHub tags: `https://cdn.jsdelivr.net/gh/Shilo/pixiful@vX.Y.Z/dist/index.js`. Or serve the package's whole `dist/` folder (including `chunks/`, `assets/` and the worker) with relative paths and JavaScript MIME types. Then import `./vendor/pixel-editor/index.js`, or name it in an import map as `examples/static-site/host.html` does.
+- **Local tarball.** `npm pack` in a checkout produces an installable tarball; `scripts/integration.mjs` installs it into fresh example apps.
 
 ## Sizing
 

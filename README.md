@@ -4,7 +4,7 @@
 
 [pixiful.app](https://pixiful.app) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md)
 
-> The npm package `pixiful` is not published yet. Until it is, build it from this repository (see [Run the standalone editor](#run-the-standalone-editor)).
+> Pixiful is installed from GitHub, not the npm registry. The first release is not tagged yet; until it is, build it from this repository (see [Run the standalone editor](#run-the-standalone-editor)).
 
 ## What it does
 
@@ -20,9 +20,13 @@
 
 ## Use it in your app
 
+Install a tagged release from GitHub (npm, pnpm and Yarn all accept this form):
+
 ```sh
-npm install pixiful   # not yet published
+npm install github:Shilo/pixiful#vX.Y.Z   # replace vX.Y.Z with a release tag
 ```
+
+The import name is `pixiful` either way. Pages without a build step can load a release from the jsDelivr CDN instead; see the [embedding guide](docs/guides/embedding.md#packages-and-deployment).
 
 The one-call version — opens a full-screen editor and gives you the result:
 

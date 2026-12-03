@@ -1,6 +1,6 @@
 # Public API
 
-Package name `pixiful` (not yet published). ESM only. Zero runtime dependencies.
+Package name `pixiful`, installed from GitHub release tags (`npm install github:Shilo/pixiful#vX.Y.Z`); not on the npm registry. ESM only. Zero runtime dependencies.
 
 | Entry | Size (gzip) | Contents |
 |---|---|---|

@@ -10,7 +10,7 @@ Open work after the iteration 6 merge, agreed between the two maintainer session
 - **Product name:** the README title, the app's `<title>`, tab text and web manifest, the save-dialog file type ("Pixiful project"), PRODUCT.md, DESIGN.md, `.impeccable/design.json` and the current docs.
 - **Package:** `pixiful` (unscoped), replacing `@pixeldoll/editor`. This covers `package.json`, the lockfile, every example's imports and `package.json`, `scripts/integration.mjs` (tarball `pixiful.tgz`), the README, `public-api.md`, `embedding.md` and ADR 0006.
 
-If the owner prefers the scoped name `@shilo/pixiful`, replace `pixiful` in the same files. Both were free on npm on 2026-12-03; check again before publishing.
+The package is installed from GitHub, not the npm registry; see §2.
 
 **Kept on purpose:**
 - The `<pixel-editor>` tag and the `--pe-*` token prefix are public API. Keep them unless the owner wants them renamed.
@@ -24,11 +24,35 @@ If the owner prefers the scoped name `@shilo/pixiful`, replace `pixiful` in the 
 
 Licence (MIT) and `private: true` stay as they are until the owner decides on publishing.
 
-## 2. PixelDoll re-verification: handed to the PixelDoll session
+## 2. Register Pixiful on the npm registry (later, not now)
+
+**Owner decision (2026-12-03):** install from GitHub release tags for now. Register on npm only when there is a reason.
+
+**Do it when any of these happens:**
+- Outside developers start embedding Pixiful.
+- Someone asks for `npm install pixiful`.
+- Someone else registers a similar name.
+
+**What npm adds over GitHub installs:**
+- Search on npmjs.com.
+- Version ranges, so `npm update`, `npm outdated`, Dependabot and Renovate see new versions.
+- The CDN URLs `unpkg.com/pixiful` and `cdn.jsdelivr.net/npm/pixiful`.
+- Holding the short name. `pixiful` was free on 2026-12-03; if someone else takes it, the fallback is `@shilo/pixiful`.
+
+**Steps:**
+1. Create an npm account with two-factor authentication, then run `npm view pixiful` to confirm the name is still free.
+2. In `package.json`, remove `"private": true`.
+3. Add the publish step to the release workflow, using npm trusted publishing (GitHub OIDC), so no token is stored.
+4. Publish from the same tag the GitHub release uses, so both carry the same version.
+5. Swap the GitHub install lines for `npm install pixiful` in the README, the embedding guide, `public-api.md` and the examples. Keep the GitHub form as an alternative.
+
+**Not GitHub Packages.** Its npm registry needs a token even for public packages, and it forces the scoped name `@shilo/pixiful`.
+
+## 3. PixelDoll re-verification: handed to the PixelDoll session
 
 Not tracked here. The re-check of PixelDoll against current `main` (the Studio dogfood and PixelDoll's stock build guard) is with the PixelDoll session. Its brief is section 15 of `docs/handoffs/iteration-6-branch-handoff.md` (gitignored, in the main checkout). Its findings come back to this repository as new work.
 
-## 3. Real devices and assistive technology
+## 4. Real devices and assistive technology
 
 Never done; everything so far is browser emulation.
 - **Apple:** Safari on macOS and iOS, and an Apple Pencil.
@@ -41,7 +65,7 @@ Never done; everything so far is browser emulation.
 
 Multi-touch is tested in Chromium only.
 
-## 4. Smaller follow-ups
+## 5. Smaller follow-ups
 
 **Docs:**
 - Older design docs and `.impeccable/design.json` describe the iteration 2 layout.
@@ -72,7 +96,7 @@ Multi-touch is tested in Chromium only.
 - The performance suite was last re-run in Chromium only.
 - `npm run size` no longer fails the gate (soft targets). Record the three sizes at each release or pack so growth stays visible.
 
-## 5. Known design limits
+## 6. Known design limits
 
 Unchanged by iteration 6. Reasons and details are in [known issues](known-issues.md). They matter for PixelDoll later.
 - **Dense cel storage.** Every layer of every frame is a full canvas buffer, within a 512 MiB budget. A host must bound its working set before `load` (for example the current clip or facing plus its context).
@@ -83,14 +107,14 @@ Unchanged by iteration 6. Reasons and details are in [known issues](known-issues
 - **Strict CSP:** without constructable stylesheets the editor needs `style-src 'unsafe-inline'`; the GIF worker needs `worker-src blob:` (otherwise it encodes on the main thread).
 - **A host tool's keys** work only while the canvas has focus.
 
-## 6. Tooling
+## 7. Tooling
 
 - Node 25 is outside Vitest's declared engine range (npm warns; tests pass).
 - Test servers no longer reuse a running server. Concurrent runs in two checkouts need `PE_TEST_PORT_BASE`.
 - The Firefox 512 MiB budget test in `iteration3.spec.ts` is sensitive to machine load.
 - `scripts/review-shots.mjs` needs the dev server on port 5173.
 
-## 7. Housekeeping
+## 8. Housekeeping
 
 - **Iteration 6 branch and worktree:** the branch `claude/fable-5-2-review-49d374` is deleted (fully merged). Its worktree (`.claude/worktrees/fable-5-2-review-49d374`) is removed when the iteration 6 session is archived.
 - **Screenshots are no longer kept in the repository.** Tests still write them locally; past ones remain in the git history. The design mockups under `mockups/` stay.

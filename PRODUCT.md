@@ -15,7 +15,7 @@ delegated: the handoff leaves stack selection to the team, requiring evidence-ba
 ## Users
 
 1. **Pixel artists and hobbyists** who open the standalone editor in a browser to make sprites, icons, tiles and short loops. Many are beginners who have never used a pixel editor; some are experienced Aseprite users who expect familiar shortcuts.
-2. **Web developers** who install the npm package so their own users can edit an image inside the developer's application (avatar editors, game-asset tools, CMS image fields, classroom tools) without a backend or account.
+2. **Web developers** who install the package (from GitHub) so their own users can edit an image inside the developer's application (avatar editors, game-asset tools, CMS image fields, classroom tools) without a backend or account.
 
 ## Product Purpose
 
