@@ -19,7 +19,7 @@ spends nothing; real-device and assistive-technology checks are what agents cann
 | Project | `Shilo` user project 9, public, linked to `Shilo/pixiful` |
 | Status | Ready (approved, top is next), Progress, Done, Later (deferred) |
 | Origin | `AI`, set by `board.mjs add`, so agent-created cards are told apart from the maintainer's |
-| Views | Roadmap (board layout, view 2), the link the CLI prints |
+| Views | Roadmap (board layout, view 3), showing Title, Status and Origin; the link the CLI prints. The API can create a view with chosen fields but cannot edit one, so a view missing a field is replaced, not fixed. |
 | Cards | Draft issues. GitHub Issues stay for user reports; an issue can still be added to the board from GitHub. |
 
 ## Why the policy uses requested outcomes

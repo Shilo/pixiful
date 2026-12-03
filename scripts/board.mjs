@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 const OWNER = "Shilo";
 const NUMBER = 9;
 const URL = `https://github.com/users/${OWNER}/projects/${NUMBER}`;
-const VIEW = 2; // the Roadmap board view
+const VIEW = 3; // the Roadmap board view, which shows the Origin field
 const USAGE = `Usage: node scripts/board.mjs list [status|archived] | show <card> | add <title> [--body b] [--status s] | move <card> <status> | edit <card> [--title t] [--body b] | archive <card>\nBoard: ${URL}`;
 
 const fail = (msg) => {
