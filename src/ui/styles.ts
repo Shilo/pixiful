@@ -853,8 +853,6 @@ button.toggle svg { width: 18px; height: 18px; }
     bottom: var(--pixiful-tl-b, calc(var(--pixiful-edge-b) + 2 * (var(--pixiful-gap) + var(--pixiful-tool) + 8px)));
     height: auto; padding: 4px 6px;
   }
-  .timeline .wide-only { display: none; }
-  .timeline .compact-only { display: inline-flex; }
   .timeline .frame-list { flex: 1 1 auto; }
 }
 .app:has(.host-controls:not([hidden])) .panel {

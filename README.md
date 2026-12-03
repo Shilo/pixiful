@@ -72,7 +72,7 @@ Apps that own their structure and storage can drive the same editor through a ty
 
 See [host controller](docs/architecture/host-controller.md) and [`examples/host-controller/`](examples/host-controller/).
 
-- **Loads only when needed:** the entry is ≈3 KiB gzip; the editor (≈67 KiB gzip plus the ≈18 KiB core, zero runtime dependencies) downloads when an editor is first shown, and the host controller (≈9 KiB) only when asked for.
+- **Loads only when needed:** the entry is ≈3 KiB gzip; the editor (≈62 KiB gzip plus the ≈16 KiB core, zero runtime dependencies) downloads when an editor is first shown, and the host controller (≈8 KiB) only when asked for.
 - **No backend, no account:** your app owns storage; the editor only fetches image URLs you give it.
 - **Works anywhere:** vanilla JS, TypeScript, React, Vue, Svelte, static pages. Styles are isolated in Shadow DOM; theme with `--pixiful-*` CSS variables.
 
