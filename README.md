@@ -1,8 +1,8 @@
-# Pixel Editor (working title)
+# Pixiful
 
 A minimalist, canvas-first pixel art editor for the browser — and the same editor as a tiny, framework-free component you can drop into any web app.
 
-> "pixeldoll" is a temporary codename. The product, the package (`@pixeldoll/editor`) and the repository directory will be renamed; see [to do](docs/project/todo.md). Nothing has been published.
+> Pixiful was called "pixeldoll" while it had no name; see [naming](docs/project/naming.md). Nothing has been published yet, and the repository directory still has the old name.
 
 ## What it does
 
@@ -19,13 +19,13 @@ A minimalist, canvas-first pixel art editor for the browser — and the same edi
 ## Use it in your app
 
 ```sh
-npm install @pixeldoll/editor   # placeholder name; not yet published
+npm install pixiful   # not yet published
 ```
 
 The one-call version — opens a full-screen editor and gives you the result:
 
 ```js
-import { editImage } from "@pixeldoll/editor";
+import { editImage } from "pixiful";
 
 const result = await editImage(imageUrlOrBlob, { saveLabel: "Use this image" });
 if (result) await upload(result.png);   // null if the user closed it
@@ -34,7 +34,7 @@ if (result) await upload(result.png);   // null if the user closed it
 Embedded in your own layout, with your own storage:
 
 ```js
-import { createPixelEditor } from "@pixeldoll/editor";
+import { createPixelEditor } from "pixiful";
 
 const editor = await createPixelEditor(document.querySelector("#panel"), {
   width: 32,
@@ -48,7 +48,7 @@ Or as plain HTML:
 ```html
 <pixel-editor src="sprite.png" save-label="Save" theme="light"></pixel-editor>
 <script type="module">
-  import { definePixelEditor } from "@pixeldoll/editor";
+  import { definePixelEditor } from "pixiful";
   definePixelEditor();
   document.querySelector("pixel-editor").addEventListener("save", (e) => {
     e.detail.waitUntil(upload(e.detail.png));

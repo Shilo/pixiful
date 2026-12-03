@@ -1,5 +1,5 @@
 // Embeds the editor in a panel with host-owned persistence and typed API use.
-import { createPixelEditor, type PixelEditorElement, type SaveResult } from "@pixeldoll/editor";
+import { createPixelEditor, type PixelEditorElement, type SaveResult } from "pixiful";
 
 const KEY = "ts-example-project";
 const state = document.querySelector<HTMLParagraphElement>("#state")!;

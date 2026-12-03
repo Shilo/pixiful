@@ -1,18 +1,18 @@
 # Public API
 
-Package name `@pixeldoll/editor` is a placeholder until the product is named. ESM only. Zero runtime dependencies.
+Package name `pixiful` (not yet published). ESM only. Zero runtime dependencies.
 
 | Entry | Size (gzip) | Contents |
 |---|---|---|
-| `@pixeldoll/editor` | ≈3.0 KiB with its shared error chunk | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, error classes, types (including the host controller types). Loads the editor chunk (≈51 KiB, plus `core.js`) on first use, and the host controller chunk (≈6.8 kB) only on `getController()`. |
-| `@pixeldoll/editor/core` | ≈16.9 KB | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`, checked edits (`translateCels`, `writeCels`, `setDrafts`) and edit policy (`fixedStructure`). Works in workers and Node. |
+| `pixiful` | ≈3.0 KiB with its shared error chunk | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, error classes, types (including the host controller types). Loads the editor chunk (≈51 KiB, plus `core.js`) on first use, and the host controller chunk (≈6.8 kB) only on `getController()`. |
+| `pixiful/core` | ≈16.9 KB | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`, checked edits (`translateCels`, `writeCels`, `setDrafts`) and edit policy (`fixedStructure`). Works in workers and Node. |
 
 Sizes are checked by `npm run size` against the [performance budget](../performance/performance-budget.md).
 
 ## 1. One-call editing — `editImage`
 
 ```js
-import { editImage } from "@pixeldoll/editor";
+import { editImage } from "pixiful";
 
 const result = await editImage(imageUrlOrBlob, { title: "Avatar", saveLabel: "Use this avatar" });
 if (result) await upload(result.png);   // null if the user closed without saving
@@ -23,7 +23,7 @@ Opens a full-viewport modal editor, resolves once with the `SaveResult` when the
 ## 2. Embedded editor — `createPixelEditor`
 
 ```ts
-import { createPixelEditor } from "@pixeldoll/editor";
+import { createPixelEditor } from "pixiful";
 
 const editor = await createPixelEditor(document.querySelector("#panel")!, {
   width: 32, height: 32,
@@ -37,7 +37,7 @@ Creates a `<pixel-editor>` filling the container (give the container a height) a
 
 ```html
 <script type="module">
-  import { definePixelEditor } from "@pixeldoll/editor";
+  import { definePixelEditor } from "pixiful";
   definePixelEditor();               // or definePixelEditor("my-sprite-editor")
 </script>
 <pixel-editor src="/sprite.png" save-label="Save" theme="light"></pixel-editor>

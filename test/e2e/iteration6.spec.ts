@@ -373,15 +373,15 @@ test.describe("iteration 6: touch", () => {
 test.describe("iteration 6: standalone app", () => {
   test("the browser tab names the drawing", async ({ page }) => {
     await openApp(page);
-    await expect(page).toHaveTitle("Untitled · Pixel Editor");
+    await expect(page).toHaveTitle("Untitled · Pixiful");
     await click(page, 1, 1);
-    await expect(page).toHaveTitle("• Untitled · Pixel Editor");
+    await expect(page).toHaveTitle("• Untitled · Pixiful");
     const ed = shadow(page);
     await ed.locator(".doc-btn").click();
     await ed.getByRole("menuitem", { name: "Rename…" }).click();
     await ed.getByRole("textbox", { name: "Name" }).fill("Heart");
     await page.keyboard.press("Enter");
-    await expect(page).toHaveTitle("• Heart · Pixel Editor");
+    await expect(page).toHaveTitle("• Heart · Pixiful");
   });
 });
 

@@ -1,6 +1,6 @@
 {
-  "name": "Pixel Editor",
-  "short_name": "Pixel Editor",
+  "name": "Pixiful",
+  "short_name": "Pixiful",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

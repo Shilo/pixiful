@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build --base ./" },
   "dependencies": {
-    "@pixeldoll/editor": "file:../../pixeldoll-editor.tgz",
+    "pixiful": "file:../../pixiful.tgz",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

@@ -1,6 +1,6 @@
 # Technology comparison
 
-22 November 2026. PixelDoll ships as a static GitHub Pages app and an MIT-licensed npm package. The two builds share a DOM-free document engine. Browser support below comes from published implementation and release documentation. The timings come from local Node runs.
+22 November 2026. The editor (now Pixiful; then the codename pixeldoll) ships as a static GitHub Pages app and an MIT-licensed npm package. The two builds share a DOM-free document engine. Browser support below comes from published implementation and release documentation. The timings come from local Node runs.
 
 ## Browser support
 

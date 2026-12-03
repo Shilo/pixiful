@@ -12,7 +12,7 @@ test.describe("standalone editor", () => {
     await ed.locator(".doc-btn").click();
     await expect(ed.getByRole("menuitem", { name: /Canvas size/ })).toContainText("32 × 32");
     await page.keyboard.press("Escape");
-    await expect(page).toHaveTitle(/Pixel Editor/);
+    await expect(page).toHaveTitle(/Pixiful/);
     await expectNoErrors(errors);
   });
 

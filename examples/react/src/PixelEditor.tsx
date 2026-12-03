@@ -1,7 +1,7 @@
 // A thin React wrapper around the framework-free element. Options are set
 // once on mount; callbacks go through a ref so they always see fresh props.
 import { useEffect, useRef, type CSSProperties } from "react";
-import { definePixelEditor, type PixelEditorElement, type PixelEditorOptions } from "@pixeldoll/editor";
+import { definePixelEditor, type PixelEditorElement, type PixelEditorOptions } from "pixiful";
 
 definePixelEditor();
 

@@ -119,7 +119,7 @@ async function start(): Promise<void> {
       if (picker && !session.handle && !session.pendingHandle) {
         session.pendingHandle = picker({
           suggestedName: fileName(el.info?.title ?? "Untitled"),
-          types: [{ description: "Pixel editor project", accept: { "application/json": [".pxproj"] } }],
+          types: [{ description: "Pixiful project", accept: { "application/json": [".pxproj"] } }],
         }).catch(() => null);
       }
     },
@@ -169,7 +169,7 @@ async function start(): Promise<void> {
   // The browser tab names the drawing (and marks unsaved work), like a document window.
   const syncTabTitle = () => {
     const title = el.info?.title ?? "Untitled";
-    document.title = `${el.dirty ? "• " : ""}${title} · Pixel Editor`;
+    document.title = `${el.dirty ? "• " : ""}${title} · Pixiful`;
   };
   for (const type of ["documentchange", "dirtychange"]) el.addEventListener(type, () => setTimeout(syncTabTitle));
   el.addEventListener("pe-title", syncTabTitle);

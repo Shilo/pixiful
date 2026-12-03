@@ -2,17 +2,25 @@
 
 Open work after the iteration 6 merge, agreed between the two maintainer sessions and the owner on 2026-11-30. Ranked; the top item comes first. Smaller known limits, with their reasons, are in [known issues](known-issues.md).
 
-## 1. Rename the product, the package and the repository directory
+## 1. Rename the repository directory (product and package renamed to Pixiful)
 
-**Name chosen (owner, 2026-12-03): Pixiful.** It is a working name until the trademark clearance steps are done. The research, spelling rules and feature-naming rules are in [naming](naming.md). The rename below has not been done yet.
+**Name chosen (owner, 2026-12-03): Pixiful.** It is a working name until the trademark clearance steps are done. The research, spelling rules and feature-naming rules are in [naming](naming.md).
 
-"pixeldoll" is a temporary codename. If the package needs an author or company scope, it is the owner's name: `@shilo/pixiful`. The plain `pixiful` was also free on npm on 2026-12-03. Check both again before publishing.
+**Done on 2026-12-03:**
+- **Product name:** the README title, the app's `<title>`, tab text and web manifest, the save-dialog file type ("Pixiful project"), PRODUCT.md, DESIGN.md, `.impeccable/design.json` and the current docs.
+- **Package:** `pixiful` (unscoped), replacing `@pixeldoll/editor`. This covers `package.json`, the lockfile, every example's imports and `package.json`, `scripts/integration.mjs` (tarball `pixiful.tgz`), the README, `public-api.md`, `embedding.md` and ADR 0006.
 
-When the name is chosen, change:
-- **Product name:** the README title, the standalone app's title and tab text ("Pixel Editor"), `<title>` in `app/index.html`, PRODUCT.md, DESIGN.md and the docs that say "pixeldoll" or "Pixel Editor".
-- **Package:** `name` in `package.json` (now `@pixeldoll/editor`); every import in `examples/`, `scripts/integration.mjs` (the tarball is renamed to `pixeldoll-editor.tgz`), `test/integration/`, the examples' `package.json` files, the README, `docs/architecture/public-api.md` and `docs/guides/embedding.md`.
+If the owner prefers the scoped name `@shilo/pixiful`, replace `pixiful` in the same files. Both were free on npm on 2026-12-03; check again before publishing.
+
+**Kept on purpose:**
+- The `<pixel-editor>` tag and the `--pe-*` token prefix are public API. Keep them unless the owner wants them renamed.
+- The project file format (`pixel-editor-project`, `.pxproj`) and the autosave database name (`pixel-editor`) stay, so existing files and local recovery keep working.
+- The embedded dialog's default label "Pixel editor" stays generic, because the editor is a guest in host apps ([naming](naming.md) §4 rule 7).
+- "PixelDoll" (capitalised) is a separate host app that embeds this editor, not the old codename. Its mentions and the `pixeldoll-fixes` tests stay.
+- Dated records in `docs/iterations/` and `docs/handoffs/` keep the names used at the time.
+
+**Still to do:**
 - **Repository directory:** `pixeldoll-image-editor` on disk. Watch the paths that other sessions and handoffs use: the PixelDoll handoffs, `docs/handoffs/`, worktrees under `.claude/worktrees/`, and the user's Claude memory folder for this project.
-- **Default element tag** `pixel-editor` and token prefix `--pe-`: keep them unless the owner wants them renamed. Both are public API.
 
 Licence (MIT) and `private: true` stay as they are until the owner decides on publishing.
 

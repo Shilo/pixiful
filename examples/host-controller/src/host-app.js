@@ -9,14 +9,14 @@
  * editor's Undo), a preview presentation, playback, Undo/Redo and Save.
  * Every pixel is synthetic.
  */
-import { createPixelEditor, EditRefusedError } from "@pixeldoll/editor";
+import { createPixelEditor, EditRefusedError } from "pixiful";
 
-/** @typedef {import("@pixeldoll/editor").HostEditorController} HostEditorController */
-/** @typedef {import("@pixeldoll/editor").HostEditorState} HostEditorState */
-/** @typedef {import("@pixeldoll/editor").HostSessionInput} HostSessionInput */
-/** @typedef {import("@pixeldoll/editor").HostCelInput} HostCelInput */
-/** @typedef {import("@pixeldoll/editor").ViewportInteraction} ViewportInteraction */
-/** @typedef {import("@pixeldoll/editor").GestureContext} GestureContext */
+/** @typedef {import("pixiful").HostEditorController} HostEditorController */
+/** @typedef {import("pixiful").HostEditorState} HostEditorState */
+/** @typedef {import("pixiful").HostSessionInput} HostSessionInput */
+/** @typedef {import("pixiful").HostCelInput} HostCelInput */
+/** @typedef {import("pixiful").ViewportInteraction} ViewportInteraction */
+/** @typedef {import("pixiful").GestureContext} GestureContext */
 /** @typedef {{ id: string; name: string; x: number; y: number }} Guide */
 
 const STORAGE_KEY = "host-controller-example";
@@ -151,7 +151,7 @@ export async function startHostExample(root) {
    * One reversible host edit per completed guide change. A drag passes the token from when it
    * began, so it is refused if anything changed the document meanwhile.
    * @param {string} id @param {number} x @param {number} y
-   * @param {import("@pixeldoll/editor").SnapshotToken} [expected]
+   * @param {import("pixiful").SnapshotToken} [expected]
    */
   const setGuide = (id, x, y, expected) => {
     const g = guides().find((q) => q.id === id);
@@ -341,7 +341,7 @@ export async function startHostExample(root) {
   // Standing reference: park the frame/layer/view, visit the reference with the Guides tool, come back.
   /** @type {HTMLButtonElement} */
   const refBtn = $("#reference");
-  /** @type {import("@pixeldoll/editor").ParkedView | null} */
+  /** @type {import("pixiful").ParkedView | null} */
   let parked = null;
   refBtn.addEventListener("click", () => {
     if (parked) {

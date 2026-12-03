@@ -4,7 +4,7 @@
  * on demand (dynamic import) when an editor is first shown.
  *
  * @example
- * import { editImage } from "@pixeldoll/editor";
+ * import { editImage } from "pixiful";
  * const result = await editImage(blob);           // opens a full-screen editor
  * if (result) await upload(result.png);           // null when the user closed it
  */

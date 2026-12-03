@@ -1,6 +1,6 @@
 // Bundled TypeScript entry. The host logic lives in host-app.js so the
 // no-build static example can run the very same file.
-import type { HostEditorController, HostEditorEvent } from "@pixeldoll/editor";
+import type { HostEditorController, HostEditorEvent } from "pixiful";
 import { startHostExample } from "./host-app.js";
 
 const { ctl } = await startHostExample(document);

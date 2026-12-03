@@ -1,5 +1,5 @@
 ---
-name: Pixel editor (codename pixeldoll)
+name: Pixiful
 description: A bright sheet of pixel paper and a box of colours. A few quiet controls float above the artwork and show only what the moment needs.
 colors:
   matte: "#161618"
@@ -205,7 +205,7 @@ components:
     rounded: "{rounded.segment-inner}"
 ---
 
-# Design System: Pixel editor (codename pixeldoll)
+# Design System: Pixiful
 
 `src/ui/styles.ts` is the source of truth for every token. This page describes what ships after iteration 6.
 

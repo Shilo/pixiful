@@ -26,7 +26,7 @@ run("npm run build:lib");
 run(`npm pack --pack-destination "${work}"`);
 const tgz = readdirSync(work).find((f) => f.endsWith(".tgz"));
 if (!tgz) throw new Error("npm pack produced no tarball");
-renameSync(join(work, tgz), join(work, "pixeldoll-editor.tgz"));
+renameSync(join(work, tgz), join(work, "pixiful.tgz"));
 
 const examples = ["vanilla-js", "typescript", "react", "host-controller"];
 mkdirSync(join(work, "examples"));
@@ -40,10 +40,10 @@ for (const name of examples) {
 
 // Node: the root entry imports without a DOM and without side effects; /core runs with no DOM globals.
 const nodeCheck = [
-  'const root = await import("@pixeldoll/editor");',
+  'const root = await import("pixiful");',
   'if (typeof root.createPixelEditor !== "function" || typeof root.EditRefusedError !== "function") throw new Error("root exports missing");',
   'if (typeof globalThis.customElements !== "undefined") throw new Error("unexpected DOM");',
-  'const core = await import("@pixeldoll/editor/core");',
+  'const core = await import("pixiful/core");',
   'const doc = new core.PixelDocument({ width: 4, height: 4 });',
   'doc.host = { layerKeys: new Map(), frameKeys: new Map(), bounds: new Map(), policy: core.fixedStructure(), ackSequence: 0 };',
   'let refused = false; try { doc.addLayer(); } catch (e) { refused = e.name === "EditRefusedError"; }',
@@ -55,7 +55,7 @@ cpSync(join(work, "node-check.mjs"), join(work, "examples", "vanilla-js", "node-
 run("node node-check.mjs", join(work, "examples", "vanilla-js"));
 
 // Distribution guard: no shipped file (including the inlined GIF worker) may carry a sourceMappingURL comment.
-const installed = join(work, "examples", "vanilla-js", "node_modules", "@pixeldoll", "editor", "dist");
+const installed = join(work, "examples", "vanilla-js", "node_modules", "pixiful", "dist");
 const withComment = readdirSync(installed, { recursive: true })
   .map(String)
   .filter((f) => /\.(js|mjs|css)$/.test(f) && readFileSync(join(installed, f), "utf8").includes("sourceMappingURL"));
@@ -66,7 +66,7 @@ console.log("no sourceMappingURL comments in the package");
 // published tarball alone is enough. The host example's shared logic runs here too.
 const staticDir = join(work, "examples", "static-site");
 cpSync(join(repo, "examples", "static-site"), staticDir, { recursive: true });
-cpSync(join(work, "examples", "vanilla-js", "node_modules", "@pixeldoll", "editor", "dist"), join(staticDir, "vendor", "pixel-editor"), { recursive: true });
+cpSync(join(work, "examples", "vanilla-js", "node_modules", "pixiful", "dist"), join(staticDir, "vendor", "pixel-editor"), { recursive: true });
 cpSync(join(repo, "examples", "host-controller", "src", "host-app.js"), join(staticDir, "host-app.js"));
 cpSync(join(repo, "examples", "host-controller", "src", "host.css"), join(staticDir, "host.css"));
 

@@ -1,6 +1,6 @@
 // The whole integration: one import, one call. The editor code is only
 // downloaded when the button is pressed.
-import { editImage } from "@pixeldoll/editor";
+import { editImage } from "pixiful";
 
 const status = document.querySelector("#status");
 

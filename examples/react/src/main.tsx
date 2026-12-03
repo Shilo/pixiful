@@ -1,6 +1,6 @@
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { SaveResult } from "@pixeldoll/editor";
+import type { SaveResult } from "pixiful";
 import { PixelEditor } from "./PixelEditor.js";
 
 function App() {

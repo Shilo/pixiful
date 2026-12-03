@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build --base ./" },
-  "dependencies": { "@pixeldoll/editor": "file:../../pixeldoll-editor.tgz" },
+  "dependencies": { "pixiful": "file:../../pixiful.tgz" },
   "devDependencies": { "typescript": "7.0.2", "vite": "8.3.8" }
 }

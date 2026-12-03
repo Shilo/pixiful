@@ -4,7 +4,7 @@ How the product is named, how its features are named, and the research behind bo
 
 ## 1. Product name: Pixiful
 
-**Decision (owner, 2026-12-03):** the product is called **Pixiful** for now. It replaces the codename "pixeldoll" and the working title "Pixel Editor". It is a working name until the clearance steps in section 3 are done; nothing has been published or registered under it.
+**Decision (owner, 2026-12-03):** the product is called **Pixiful** for now. It replaced the codename "pixeldoll" and the working title "Pixel Editor" on 2026-12-03 (see [to do](todo.md) §1). It is a working name until the clearance steps in section 3 are done; nothing has been published or registered under it.
 
 - **Meaning:** "pixel" + "-ful", as in beautiful or playful. A friendly, casual name for an editor that should feel inviting rather than like a pro tool.
 - **Say it:** PIX-ih-ful (three syllables, stress on the first).

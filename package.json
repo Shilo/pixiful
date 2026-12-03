@@ -1,5 +1,5 @@
 {
-  "name": "@pixeldoll/editor",
+  "name": "pixiful",
   "version": "0.1.0",
   "private": true,
   "description": "A minimalist, canvas-first pixel art editor. Standalone web app and embeddable, framework-free web component.",

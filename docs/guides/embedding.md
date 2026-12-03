@@ -5,7 +5,7 @@ Five ways to put the editor in your app, from least to most code. Working versio
 ## 1. Edit one image, get the result back
 
 ```js
-import { editImage } from "@pixeldoll/editor";
+import { editImage } from "pixiful";
 
 button.onclick = async () => {
   const result = await editImage(currentImage.src, { title: "Avatar", saveLabel: "Use this avatar" });
@@ -22,7 +22,7 @@ button.onclick = async () => {
 ## 2. A persistent editor in your layout
 
 ```ts
-import { createPixelEditor } from "@pixeldoll/editor";
+import { createPixelEditor } from "pixiful";
 
 const container = document.querySelector("#editor")!;   // give it a height
 const editor = await createPixelEditor(container, {
@@ -74,7 +74,7 @@ The element works in any framework that renders DOM. Set `options` before the el
 ```vue
 <script setup>
 import { onMounted, ref } from "vue";
-import { definePixelEditor } from "@pixeldoll/editor";
+import { definePixelEditor } from "pixiful";
 definePixelEditor();
 const el = ref();
 onMounted(() => el.value.addEventListener("dirtychange", (e) => (dirty.value = e.detail.dirty)));
@@ -91,7 +91,7 @@ const dirty = ref(false);
 
 ```svelte
 <script>
-  import { definePixelEditor } from "@pixeldoll/editor";
+  import { definePixelEditor } from "pixiful";
   definePixelEditor();
 </script>
 <pixel-editor src="/sprite.png" save-label="Save" on:save={(e) => e.detail.waitUntil(save(e.detail))} style="height:480px" />
@@ -108,7 +108,7 @@ Use this when your app owns the structure (which layers and frames exist), the s
 | A drawing surface with the editor's own UI | `createPixelEditor` / `<pixel-editor>` |
 | The same UI, but fixed structure, protected layers and your own save | `getController()` plus `load` and a policy, with `chrome="full"` or `"minimal"` |
 | Your own toolbar and panels around a bare canvas | `getController()` with `chrome="none"` |
-| Pixel algorithms with no DOM (workers, Node, tests) | `@pixeldoll/editor/core` |
+| Pixel algorithms with no DOM (workers, Node, tests) | `pixiful/core` |
 
 The full walkthrough is [`examples/host-controller/`](../../examples/host-controller/). It is generic and uses synthetic pixels. It shows:
 - a short host toolbar and frame and layer pickers;
@@ -198,7 +198,7 @@ When nothing is open or live in the editor, Escape is left to the host, for exam
 
 ## Packages and deployment
 
-- **Bundlers (Vite, webpack, Rollup and others).** Install the package. Import `@pixeldoll/editor` for the element and the controller types, and `@pixeldoll/editor/core` for DOM-free code. Lazy chunks resolve relative to the entry, so no copy step or asset configuration is needed.
+- **Bundlers (Vite, webpack, Rollup and others).** Install the package. Import `pixiful` for the element and the controller types, and `pixiful/core` for DOM-free code. Lazy chunks resolve relative to the entry, so no copy step or asset configuration is needed.
 - **No build step.** Serve the package's whole `dist/` folder (including `chunks/`, `assets/` and the worker) with relative paths and JavaScript MIME types. Then import `./vendor/pixel-editor/index.js`, or name it in an import map as `examples/static-site/host.html` does.
 - **Local tarball.** The package is not published yet. `npm pack` produces an installable tarball; `scripts/integration.mjs` installs it into fresh example apps.
 
@@ -238,7 +238,7 @@ A URL passed as `image` or to `open()` is fetched by the browser, so the image s
 
 ## Server-side rendering
 
-Importing `@pixeldoll/editor` is safe on the server (no DOM access at import time). Call `definePixelEditor()` / `createPixelEditor()` on the client only.
+Importing `pixiful` is safe on the server (no DOM access at import time). Call `definePixelEditor()` / `createPixelEditor()` on the client only.
 
 ## Content Security Policy
 
