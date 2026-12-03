@@ -40,7 +40,7 @@ test("installs under the Pages subpath and opens and exports GIFs offline", asyn
   await offline.keyboard.press("Alt+n");
   await click(offline, 5, 5);
   const header = await offline.evaluate(async () => {
-    const editor = document.querySelector("pixel-editor") as unknown as { exportImage(options: object): Promise<Blob> };
+    const editor = document.querySelector("pixiful-editor") as unknown as { exportImage(options: object): Promise<Blob> };
     const gif = await editor.exportImage({ format: "gif" });
     return gif.slice(0, 6).text();
   });

@@ -120,14 +120,14 @@ test("Static no-build page: lazy GIF worker runs and the library leaves service 
   });
   page.on("request", (request) => scripts.push(request.url()));
   await page.goto("static-site/");
-  await expect(page.locator("pixel-editor .stage canvas")).toBeVisible();
+  await expect(page.locator("pixiful-editor .stage canvas")).toBeVisible();
   expect(scripts.some((url) => url.includes("/chunks/mount-"))).toBe(true);
   expect(scripts.some((url) => url.includes("/chunks/gif-encode-"))).toBe(false);
   await drawInEditor(page);
   await page.keyboard.press("Alt+n");
   await drawInEditor(page);
   const result = await page.evaluate(async () => {
-    const editor = document.querySelector("pixel-editor") as unknown as { exportImage(options: object): Promise<Blob> };
+    const editor = document.querySelector("pixiful-editor") as unknown as { exportImage(options: object): Promise<Blob> };
     const gif = await editor.exportImage({ format: "gif" });
     const stats = (window as unknown as { pixifulTestStats: { registrations: number; workerReplies: number } }).pixifulTestStats;
     return { header: await gif.slice(0, 6).text(), registrations: stats.registrations, workerReplies: stats.workerReplies };
