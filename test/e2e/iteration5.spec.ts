@@ -1,16 +1,27 @@
 /** Regressions for iteration 5 (docs/iterations/iteration-5/decisions.md). */
 import { expect, test } from "@playwright/test";
+import type { PixelEditorElement } from "../../src/index.js";
 import { click, openApp, shadow } from "./helpers.js";
 
 test.describe("iteration 5", () => {
   test("state is unavailable while the initial image is still loading", async ({ page }) => {
-    await openApp(page);
+    // Use an embed outside the standalone worker's scope so routing can hold the image request.
+    await page.route("**/held-image-host", (route) => route.fulfill({
+      contentType: "text/html",
+      body: '<script type="module">import { definePixelEditor } from "/lib/index.js"; definePixelEditor();</script>',
+    }));
     await page.route("**/held.png", () => {}); // never answers
-    const r = await page.evaluate(async () => {
-      const el = document.createElement("pixiful-editor") as HTMLElement & { options: object; getState(): unknown; setBrushSize(n: number): void };
+    await page.goto("/held-image-host");
+    const request = page.waitForRequest("**/held.png");
+    await page.evaluate(async () => {
+      await customElements.whenDefined("pixiful-editor");
+      const el = document.createElement("pixiful-editor") as PixelEditorElement;
       el.options = { image: "/held.png" };
       document.body.append(el);
-      await new Promise((res) => setTimeout(res, 400));
+    });
+    await request;
+    const r = await page.evaluate(() => {
+      const el = document.querySelector<PixelEditorElement>("pixiful-editor")!;
       const state = el.getState();
       let err = "";
       try {
@@ -18,7 +29,6 @@ test.describe("iteration 5", () => {
       } catch (e) {
         err = (e as Error).name;
       }
-      el.remove();
       return { state, err };
     });
     expect(r).toEqual({ state: null, err: "InvalidStateError" });

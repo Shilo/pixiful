@@ -9,14 +9,15 @@ export async function openApp(page: Page, opts: { keepStorage?: boolean } = {}) 
   page.on("console", (m) => {
     if (m.type() === "error") errors.push(m.text());
   });
-  await page.goto(APP);
   if (!opts.keepStorage) {
+    // Clear recovery before booting the app or starting its service worker.
+    await page.goto("/healthz");
     await page.evaluate(() => new Promise<void>((r) => {
       const req = indexedDB.deleteDatabase("pixel-editor");
       req.onsuccess = req.onerror = req.onblocked = () => r();
     }));
-    await page.goto(APP);
   }
+  await page.goto(APP);
   await page.waitForFunction(() => document.body.classList.contains("ready"));
   return { errors };
 }
