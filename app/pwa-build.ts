@@ -11,7 +11,7 @@ export function writeOfflineWorker(directory: string): void {
   const files = readdirSync(root, { recursive: true, withFileTypes: true })
     .filter((file) => file.isFile())
     .map((file) => relative(root, join(file.parentPath, file.name)).replaceAll("\\", "/"))
-    .filter((file) => file !== "CNAME" && file !== "sw.js" && !file.endsWith(".map"))
+    .filter((file) => file !== "sw.js" && !file.endsWith(".map"))
     .sort();
   if (!files.includes("index.html")) throw new Error("The offline app needs index.html");
   const inventory = JSON.stringify(files.map((file) => [file, sha256(readFileSync(join(root, file)))]));

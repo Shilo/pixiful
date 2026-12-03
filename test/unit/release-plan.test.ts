@@ -36,8 +36,10 @@ function snapshot(version: string) {
   git("switch", "main");
 }
 
-function plan() {
-  const result = execFileSync(process.execPath, [script], { cwd: repo, encoding: "utf8", stdio: "pipe" });
+function plan(before = "") {
+  const result = execFileSync(process.execPath, [script], {
+    cwd: repo, encoding: "utf8", stdio: "pipe", env: { ...process.env, PUSH_BEFORE: before },
+  });
   return Object.fromEntries(result.trim().split("\n").map((line) => line.split("=")));
 }
 
@@ -51,7 +53,31 @@ test("reuses a partially published tag and bumps the next source's patch without
   const sha = source("0.1.0");
   snapshot("0.1.99");
   expect(plan()).toEqual({ source: sha, version: "0.1.99", previousSource: "", existing: "true" });
+  writeFileSync(join(repo, "vite.app.config.ts"), "// changed app config");
+  git("add", "vite.app.config.ts");
   expect(planAfterSource("0.1.0")).toMatchObject({ version: "0.1.100", previousSource: sha, existing: "false" });
+});
+
+test("skips docs-only pushes and checks for unreleased shipped changes across pushes", () => {
+  const first = source("0.1.0");
+  writeFileSync(join(repo, "notes.md"), "Docs");
+  git("add", "notes.md");
+  source("0.1.0");
+  expect(plan(first).version).toBe("");
+
+  snapshot("0.1.0");
+  writeFileSync(join(repo, "notes.md"), "More docs");
+  git("add", "notes.md");
+  source("0.1.0");
+  expect(plan().version).toBe("");
+
+  writeFileSync(join(repo, "vite.app.config.ts"), "// changed app config");
+  git("add", "vite.app.config.ts");
+  const changed = source("0.1.0");
+  writeFileSync(join(repo, "notes.md"), "Even more docs");
+  git("add", "notes.md");
+  source("0.1.0");
+  expect(plan(changed).version).toBe("0.1.1");
 });
 
 test("starts a new minor or major series at patch zero and will not publish an older queued source", () => {

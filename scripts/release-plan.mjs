@@ -3,8 +3,12 @@ import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+const releaseInputs = [
+  "src", "app", "package.json", "package-lock.json", "vite.app.config.ts", "vite.lib.config.ts",
+  "tsconfig.json", "tsconfig.build.json", "scripts/prepare.mjs", "README.md", "LICENSE",
+];
 
-export function planRelease(cwd, revision = "HEAD") {
+export function planRelease(cwd, revision = "HEAD", before = "") {
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
   const source = git("rev-parse", "--verify", `${revision}^{commit}`);
   const tags = git("tag", "--list", "v*", "--sort=-version:refname").split("\n")
@@ -14,7 +18,12 @@ export function planRelease(cwd, revision = "HEAD") {
     throw new Error("Set the source package version to the desired major.minor.0 series.");
   }
   const [latest, previous] = tags;
-  if (!latest) return { source, version: declared, previousSource: "", existing: false };
+  const skip = { source, version: "", previousSource: "", existing: false };
+  const shippedChanges = (base) => git("diff", "--name-only", "--no-renames", base, source, "--", ...releaseInputs) !== "";
+  if (!latest) {
+    if (before && !/^0+$/.test(before) && !shippedChanges(before)) return skip;
+    return { ...skip, version: declared };
+  }
 
   const releaseSource = (tag) => {
     const parents = git("rev-list", "--parents", "-1", tag).split(" ").slice(1);
@@ -29,8 +38,9 @@ export function planRelease(cwd, revision = "HEAD") {
     return { source, version: latest.slice(1), previousSource: previous ? releaseSource(previous) : "", existing: true };
   }
   const common = git("merge-base", lastSource, source);
-  if (common === source) return { source, version: "", previousSource: "", existing: false };
+  if (common === source) return skip;
   if (common !== lastSource) throw new Error(`Release ${latest} is outside this source history.`);
+  if (!shippedChanges(lastSource)) return skip;
 
   const [major, minor] = declared.split(".").map(BigInt);
   const [lastMajor, lastMinor, lastPatch] = latest.slice(1).split(".").map(BigInt);
@@ -42,7 +52,7 @@ export function planRelease(cwd, revision = "HEAD") {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const plan = planRelease(process.cwd());
+  const plan = planRelease(process.cwd(), "HEAD", process.env.PUSH_BEFORE);
   const output = Object.entries(plan).map(([key, value]) => `${key}=${value}`).join("\n") + "\n";
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, output);
   else console.log(output.trimEnd());

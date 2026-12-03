@@ -10,7 +10,7 @@ export default defineConfig({
   root: "app",
   base: process.env.BASE_PATH ?? "./",
   publicDir: "public",
-  define: { __PIXIFUL_VERSION__: JSON.stringify(version) },
+  define: { __PIXIFUL_VERSION__: JSON.stringify(process.env.PIXIFUL_RELEASE_VERSION || `${version}-dev`) },
   plugins: [offlineApp()],
   build: {
     outDir: "../dist-app",

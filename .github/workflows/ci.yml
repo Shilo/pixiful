@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ""
+    outputs:
+      build_artifact:
+        value: ${{ jobs.build.outputs.build_artifact }}
+      pages_artifact:
+        value: ${{ jobs.build.outputs.pages_artifact }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pixiful-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      build_artifact: pixiful-build-${{ github.run_attempt }}
+      pages_artifact: github-pages-${{ github.run_attempt }}
+    env:
+      PIXIFUL_RELEASE_VERSION: ${{ inputs.version || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.1
+          cache: npm
+      - name: Stamp the build version
+        if: env.PIXIFUL_RELEASE_VERSION != ''
+        run: npm version "$PIXIFUL_RELEASE_VERSION" --no-git-tag-version --allow-same-version
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run size
+      - name: Archive both builds for browser tests
+        run: tar -czf pixiful-build.tar.gz dist dist-app package.json package-lock.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pixiful-build-${{ github.run_attempt }}
+          path: pixiful-build.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: env.PIXIFUL_RELEASE_VERSION != ''
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: dist-app
+
+  browser:
+    name: ${{ matrix.suite }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: E2E (Chromium)
+            browsers: chromium
+            command: npm run test:e2e -- --project=chromium
+          - suite: E2E (Firefox)
+            browsers: firefox
+            command: npm run test:e2e -- --project=firefox
+          - suite: E2E (WebKit)
+            browsers: webkit
+            command: npm run test:e2e -- --project=webkit
+          - suite: Devices
+            browsers: chromium firefox webkit
+            command: npm run test:devices
+          - suite: Integration
+            browsers: chromium firefox webkit
+            command: npm run test:integration
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.1
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.build.outputs.build_artifact }}
+      - run: tar -xzf pixiful-build.tar.gz
+      - run: npx playwright install --with-deps ${{ matrix.browsers }}
+      - run: ${{ matrix.command }}
