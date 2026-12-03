@@ -246,8 +246,10 @@ test.describe("iteration 6: layers", () => {
     // Each of these rebuilds the list; the drawn layer's thumbnail must be painted again.
     await ed.getByRole("button", { name: /^Layer 1/ }).click();
     await expect.poll(painted).toEqual([0, 9]);
+    await ed.locator(".layer").filter({ hasText: "Layer 2" }).hover();
     await ed.getByRole("button", { name: "Hide Layer 2" }).click();
     await expect.poll(painted).toEqual([0, 9]);
+    await ed.locator(".layer").filter({ hasText: "Layer 1" }).hover();
     await ed.getByRole("button", { name: "Lock Layer 1" }).click();
     await expect.poll(painted).toEqual([0, 9]);
   });

@@ -160,7 +160,7 @@ components:
     backgroundColor: "{colors.surface-solid}"
     textColor: "{colors.label}"
     rounded: "{rounded.panel}"
-    width: "272px"
+    width: "208px"
   dialog:
     backgroundColor: "{colors.surface-solid}"
     textColor: "{colors.label}"
@@ -294,27 +294,29 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 ## Layout
 
-Canvas first: the stage fills the host and the paper is fitted inside the insets left by the chrome. Floating groups sit 12px from the host edge.
+Canvas first: the stage fills the host and the paper is fitted into the room the chrome leaves, placed among the floating groups rather than inside bands cut off each edge. It keeps the same 12px from the host edge as the groups and 8px from each group, and takes the largest whole zoom (whole CSS pixels on whole-ratio screens; exact below 1×) that sits as near the centre as it can. A group that opens clear of the paper (Layers beside it) leaves it exactly where it was; the tool-options row is reserved whole, so switching tools never moves it. On compact hosts the Layers sheet is dodged too, unless that would shrink the paper below half its zoom or 128px, when the sheet covers it in place. Floating groups sit 12px from the host edge.
 
 Wide hosts (more than 640px):
 - Top-left capsule: Document (title, unsaved dot, chevron). Undo and Redo join it with the first edit and then stay.
-- Top-centre capsule: the active tool's name, its main option, any option that is switched on, and More options.
-- Top-right capsule: Layers, Animate, separator, Export, Save (hosts only).
+- Top-centre capsule: the active tool's name, its main option, any option that is switched on, and More options. When it would touch a side capsule it slides along the top row, as near the centre as it fits.
+- Top-right capsule: Animate, Layers, separator, Export, Save (hosts only).
 - Left, vertically centred: the tool rail (seven circular tools, one rule between the drawing tools and the rest).
-- Bottom centre: the palette bar (colour well, up to twelve swatches, more by scrolling). It sits under the middle of the paper and keeps clear of the rail and the zoom capsule. With the timeline open it sits above the timeline.
+- Bottom centre: the palette bar (colour well, up to twelve swatches, more by scrolling). It sits under the middle of the paper and keeps clear of the rail and the zoom capsule. With the timeline open the two share the bottom row when both fit (colours on the left, the timeline on the right, the pair centred together under the paper); otherwise the palette bar sits above the timeline, both centred on the same line (nudged only as far as the wider timeline needs).
 - Bottom-right: zoom capsule (minus, multiplier, plus). Fit shows in it while the view is not the fitted one, and goes again after a fit. The pointer position joins it while rulers are on.
-- Layers opens below the top-right capsule, 272px wide. The timeline is a 76px capsule at the bottom centre.
-- Hosts under 460px tall (560px with the timeline): the palette bar steps back and the colour well joins the rail.
+- Layers opens below the top-right capsule, 208px wide (288px on touch, where Hide and Lock stay on screen beside a larger thumbnail): wide enough for most layer names ("Character outline" fits whole). It has no close button; the Layers button closes it. Its header and opacity row are as tall as a bar. Each row is a frame tile's thumbnail with 2px around it (40px); with a mouse, Hide and Lock show while the pointer or focus is on the row, or while they are switched on (always on touch). A name too long for its room fades out at its end, like the swatch strip. The timeline is a capsule at the bottom centre, exactly as tall as the palette bar.
+- Hosts under 460px tall (520px with the timeline): the palette bar steps back and the colour well joins the rail.
 
 Compact hosts (640px or less): a bottom stack, bottom to top:
-1. The tool dock.
+1. The timeline, when open.
 2. The palette row: colour well, a scrolling swatch strip, the Options button.
-3. Selection actions, only while a selection is active.
-4. The timeline, when open.
+3. The tool dock.
+4. Selection actions, only while a selection is active.
+
+Tool options stay in the top row, between the side capsules, whenever they fit there (with labels, else icons only); the Options button then steps back. Only when the top row has no room do they open from the Options button.
 
 When two rows would squeeze the paper, or the dock would wrap, the dock shows only the current tool (pressing it opens all tools) and shares one row with the palette. Zoom moves under the top bars and hides on phones and tiny hosts (pinch and the Document menu cover it).
 
-Measured rules, in order: side groups shed secondary buttons into the Document menu when they would collide (`tight` to `tiniest`); the options capsule drops to a second row (`ctx-below`), then shows icons only (`ctx-icons`), then collapses to one Options button (`ctx-collapsed`) on wide-but-short hosts.
+Measured rules, in order: side groups shed secondary buttons into the Document menu when they would collide (`tight` to `tiniest`); the options capsule slides along the top row, then shows icons only there, then drops to a second row (`ctx-below`), then shows icons only (`ctx-icons`), then collapses to one Options button (`ctx-collapsed`) on wide-but-short hosts.
 
 Chrome modes for hosts: `minimal` hides the top bars (the options, rail and palette stay), `none` hides all floating chrome. "Hide controls" (F) leaves only a "Show controls" capsule.
 
@@ -338,7 +340,7 @@ The chrome floats on soft two-layer ambient shadows and a 0.5px hairline. The ca
 
 ## Shapes
 
-Round, concentric geometry. Bars, the palette bar, the zoom capsule, notices and every button inside a bar are capsules. Tool buttons, the colour well and swatches are circles. Sheets step up with size: controls 8px, rows and tooltips 10px, the export stage 12px, panels and popovers 14px, dialogs 16px, the timeline 20px. Nested shapes are concentric. Edges are 0.5px hairlines.
+Round, concentric geometry. Bars, the palette bar, the zoom capsule, notices and every button inside a bar are capsules. Tool buttons, the colour well and swatches are circles. Sheets step up with size: controls 8px, rows and tooltips 10px, the export stage 12px, panels and popovers 14px, dialogs 16px. The timeline is a capsule like the palette bar. Every bar is equally thick: each horizontal bar (document, tool options, panels and Export, colours, timeline, zoom, the compact dock) is one control plus 12px tall (44px, 56px on touch), and the vertical tool rail is exactly that wide. Only the Layers panel is larger. Nested shapes are concentric. Edges are 0.5px hairlines.
 
 ## Motion
 
@@ -387,7 +389,7 @@ A solid plate (`tip`), 10px radius, 12px text: name in 600, the shortcut dimmed,
 `surface-solid`, 14px radius, float shadow. Rows are 52px with a 38px thumbnail on paper, a name and a caption. The selected row takes the blue tint.
 
 ### Timeline
-A floating 76px capsule with transport icons, 50x60 frame tiles and a frame-time field. The current frame gets the blue tint and ring. Onion skin is off by default; when the user turns it on (O, the timeline button or the View menu) it is drawn under the current frame, so the frame being drawn keeps its true colours.
+A floating capsule as tall as the palette bar (44px, 56px on touch), with transport icons, frame tiles and a frame-time field. A frame tile is its thumbnail edge to edge, 4px taller than a control (36px, 48px on touch), with the frame number on a small dark badge in the bottom-left corner, which reads on any thumbnail. The current frame gets a 2px blue ring, and its badge turns the same blue and tucks into the ring's corner; the frame on screen during playback gets an outline. Onion skin is off by default; when the user turns it on (O, the timeline button or the View menu) it is drawn under the current frame, so the frame being drawn keeps its true colours.
 
 ### Menus and popovers
 - **Popover:** `surface-solid`, 14px radius, pop shadow, anchored to its control. The colour popover opens above the well; kept open (pinned), it steps aside into the matte beside the paper when there is room.

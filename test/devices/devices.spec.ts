@@ -161,6 +161,54 @@ async function layoutProblems(page: Page, p: Profile, minArt?: number): Promise<
   return problems;
 }
 
+/**
+ * Every floating bar is equally thick: a horizontal bar's height, the vertical rail's width.
+ * A bar wrapped onto more rows (a narrow dock, a two-column rail, a filmstrip with host selectors) is skipped.
+ */
+async function thicknessProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const sr = document.querySelector("pixiful-editor")!.shadowRoot!;
+    const bars = [...sr.querySelectorAll<HTMLElement>(".bar.lead, .bar.trail, .bar.ctx, .options-more, .rail, .palette, .timeline, .zoombar")]
+      .filter((el) => el.offsetWidth && getComputedStyle(el).display !== "none")
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const vertical = getComputedStyle(el).flexDirection === "column";
+        return { name: el.getAttribute("aria-label") ?? el.className, t: vertical ? r.width : r.height };
+      });
+    const thinnest = bars.reduce((a, b) => (b.t < a.t ? b : a));
+    return bars.filter((b) => b.t < thinnest.t * 1.5 && Math.abs(b.t - thinnest.t) > 0.5).map((b) => `${b.name} is ${b.t.toFixed(1)}px thick, ${thinnest.name} ${thinnest.t.toFixed(1)}px`);
+  });
+}
+
+/**
+ * The Layers panel matches the rest of the chrome: its header and opacity row are as tall as a bar,
+ * its thumbnails are the timeline's frame-tile size, each row is a thumbnail with 2px around it, and a
+ * layer name keeps room beside the thumbnail and any Hide and Lock buttons on screen.
+ */
+async function layerPanelProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const sr = document.querySelector("pixiful-editor")!.shadowRoot!;
+    const panel = sr.querySelector<HTMLElement>(".panel");
+    if (!panel || panel.hidden || !panel.offsetHeight) return [];
+    const bar = sr.querySelector<HTMLElement>(".bar.lead")!.getBoundingClientRect().height;
+    const ctl = parseFloat(getComputedStyle(sr.host).getPropertyValue("--pixiful-ctl"));
+    const out: string[] = [];
+    const h = (el: Element | null) => (el ? el.getBoundingClientRect().height : 0);
+    const header = h(panel.querySelector("header"));
+    if (Math.abs(header - bar) > 0.5) out.push(`Layers header is ${header}px tall, bars ${bar}px`);
+    const props = panel.querySelector<HTMLElement>(".layer-props");
+    if (props?.offsetHeight && Math.abs(h(props) - bar) > 1) out.push(`Layers opacity row is ${h(props)}px tall, bars ${bar}px`);
+    for (const row of panel.querySelectorAll<HTMLElement>(".layer")) {
+      const thumb = row.querySelector(".thumb")!.getBoundingClientRect();
+      if (Math.abs(thumb.width - (ctl + 4)) > 0.5) out.push(`layer thumbnail is ${thumb.width}px, frame tiles ${ctl + 4}px`);
+      if (Math.abs(h(row) - (ctl + 8)) > 0.5) out.push(`layer row is ${h(row)}px tall, not ${ctl + 8}px`);
+      const name = row.querySelector(".name")!.getBoundingClientRect().width;
+      if (name < 72) out.push(`layer name has only ${Math.round(name)}px`);
+    }
+    return out;
+  });
+}
+
 function check(p: Profile, m: Awaited<ReturnType<typeof measure>>, minArt = 64): string[] {
   const problems: string[] = [];
   if (m.pageOverflow) problems.push("page scrolls (overflow)");
@@ -196,7 +244,7 @@ for (const p of PROFILES) {
 
     test(`layout holds at ${p.width}×${p.height} @${p.dpr}x`, async ({ page }) => {
       await load(page, p);
-      const problems = await layoutProblems(page, p);
+      const problems = [...await layoutProblems(page, p), ...await thicknessProblems(page)];
       await page.screenshot({ path: `docs/testing/devices/${p.name}.png` });
       expect(problems, problems.join("\n")).toEqual([]);
     });
@@ -217,7 +265,7 @@ for (const p of PROFILES) {
         }
       }
       await settle(page);
-      const problems = await layoutProblems(page, p, 32);
+      const problems = [...await layoutProblems(page, p, 32), ...await thicknessProblems(page), ...await layerPanelProblems(page)];
       // The Layers sheet never paints its own content outside its box.
       const spill = await page.evaluate(() => {
         const panel = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".panel") as HTMLElement;

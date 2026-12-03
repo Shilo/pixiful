@@ -16,6 +16,7 @@ import type { HostChrome } from "../host/types.js";
 import { HostChromeControls, selectBox } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
 import { STYLES } from "./styles.js";
+import type { FitRoom } from "./fit.js";
 import { Viewport } from "./viewport.js";
 
 /** A colour as people say it: "Transparent" for an empty colour, which paints as the eraser does. */
@@ -49,6 +50,8 @@ const TOOLS: ToolDef[] = [
  * the layout sheds the timeline (class tl-off, until the host grows), then the swatches (class short).
  */
 const MIN_ART = 48;
+/** CSS px the fitted artwork keeps from each floating group (the gap between stacked groups). */
+const ART_CLEARANCE = 8;
 
 const SIZE_PRESETS = [16, 32, 64, 128];
 
@@ -181,7 +184,7 @@ export class Workspace {
     this.viewport = new Viewport(this.editor, this.els.canvas, this.els.stage);
     this.viewport.onViewChange = () => this.renderStatus();
     // Keep the artwork clear of whatever floating chrome is actually on screen.
-    this.viewport.getInsets = (ignoreBottom) => this.measureInsets(ignoreBottom);
+    this.viewport.getRoom = (ignoreBottom, ignoreSheet) => this.measureRoom(ignoreBottom, ignoreSheet);
     this.layoutChrome();
     this.viewport.fit();
     // Any change in the host or in a floating group's size re-runs layout and,
@@ -275,7 +278,7 @@ export class Workspace {
     e.redo.classList.add("opt2");
     e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
     e.toolbarFit.hidden = true;
-    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.layersBtn, e.animateBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
+    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.animateBtn, e.layersBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
@@ -358,7 +361,6 @@ export class Workspace {
         h("h2", {}, "Layers"),
         iconBtn("plus", "New layer", tip("New layer", `${shift}N`), () => this.editor.addLayer(), { "data-requires": "layers" }),
         iconBtn("more", "Layer actions", "Layer actions", undefined, { "aria-haspopup": "menu" }),
-        iconBtn("close", "Close layers", "Close", () => this.toggleDrawer(false)),
       ),
       e.layerList,
       e.layerProps,
@@ -410,8 +412,16 @@ export class Workspace {
   }
 
   private fittedChromeKey = "";
+  /** A chrome change arrived mid-stroke or mid-gesture: refit once it ends (the next render). */
+  private refitPending = false;
 
   private refitChrome(): void {
+    // Never move the artwork under a pointer that is drawing or selecting (a selection shows its actions).
+    if (this.editor.stroking || this.viewport.gestureActive) {
+      this.refitPending = true;
+      return;
+    }
+    this.refitPending = false;
     if (this.hostChrome?.timelineControls?.length) {
       // Editors embedded with persistent selectors keep the same artboard during edits and tool
       // changes. Refit when the host size or the persistent panel layout changes.
@@ -420,42 +430,58 @@ export class Workspace {
         this.drawerOpen, this.framesOpen, this.timelineAvailable,
         this.editor.doc.width, this.editor.doc.height,
       ].join("/");
-      if (key === this.fittedChromeKey) return;
+      // Same layout: keep the artboard, unless a persistent control has grown over it.
+      if (key === this.fittedChromeKey && this.viewport.fitStillClear()) return;
       this.fittedChromeKey = key;
     } else this.fittedChromeKey = "";
     this.viewport.refit();
   }
 
   /**
-   * Measures where each floating group sits and returns how much of each edge
-   * it occupies, so fitting never puts the artwork underneath a control.
-   * Panels and popovers are excluded: they are temporary and may overlap.
+   * The floating groups on screen, each with the edge it belongs to (inferring that from position
+   * fails on short hosts). Compact Layers is excluded unless `sheet`: it spans the host, so as a
+   * band it would leave no room, but the artwork can still be placed clear of it.
    */
-  private measureInsets(ignoreBottom = false): { top: number; right: number; bottom: number; left: number } {
-    const padding = 4;
-    const style = getComputedStyle(this.app);
-    const safe = (side: string) => Number.parseFloat(style.getPropertyValue(`--pixiful-safe-${side}`)) || 0;
-    const ins = { top: safe("t") + padding, right: safe("r") + padding, bottom: safe("b") + padding, left: safe("l") + padding };
-    if (this.app.dataset.chrome === "none") return ins;
-    const a = this.app.getBoundingClientRect();
-    if (!a.width || !a.height) return ins;
-    const compact = a.width <= 640;
+  private chromeGroups(sheet = false): Array<{ edge: "top" | "right" | "bottom" | "left"; r: DOMRect; row: boolean }> {
+    if (this.app.dataset.chrome === "none") return [];
+    const compact = this.app.clientWidth <= 640;
     // Very short compact hosts keep the tool and the colour well at the bottom left: the artwork sits beside them.
     const beside = this.app.classList.contains("short");
-    for (const el of this.app.querySelectorAll<HTMLElement>(compact ? ":scope > .float:not(.panel)" : ":scope > .float")) {
+    // Compact tool options that fit the top row sit there, like the wide options bar.
+    const ctxTop = !compact || this.app.classList.contains("ctx-top");
+    const out: Array<{ edge: "top" | "right" | "bottom" | "left"; r: DOMRect; row: boolean }> = [];
+    for (const el of this.app.querySelectorAll<HTMLElement>(compact && !sheet ? ":scope > .float:not(.panel)" : ":scope > .float")) {
       if (el.hidden || getComputedStyle(el).display === "none") continue;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) continue;
-      // Each group reserves an explicit edge (inferring it from position fails on short hosts).
       const edge: "top" | "right" | "bottom" | "left" =
         el.matches(".rail") ? (compact && !beside ? "bottom" : "left")
         : el.matches(".palette") ? (beside ? "left" : "bottom")
-        : el.matches(".bar.ctx, .options-more") ? (compact ? "bottom" : "top")
+        : el.matches(".bar.ctx, .options-more") ? (ctxTop ? "top" : "bottom")
         : el.matches(".zoombar") ? (compact ? "top" : "bottom")
         : el.matches(".timeline") ? "bottom"
         : el.matches(".panel") ? "right"
         : "top";
-      if (ignoreBottom && edge === "bottom") continue;
+      // On wide hosts the options bar changes width with every tool (host selectors with their values):
+      // it reserves its row. Compact selection actions in the bottom stack stay a rectangle.
+      out.push({ edge, r, row: ctxTop && el.matches(".bar.ctx, .options-more, .host-controls") });
+    }
+    return out;
+  }
+
+  /**
+   * How much of each edge the floating groups occupy, as if each reserved a whole band. Layout
+   * uses it to judge whether the chrome leaves the artwork enough room; fitting uses
+   * `measureRoom`, which works around the groups instead.
+   */
+  private measureInsets(): { top: number; right: number; bottom: number; left: number } {
+    const padding = 4;
+    const style = getComputedStyle(this.app);
+    const safe = (side: string) => Number.parseFloat(style.getPropertyValue(`--pixiful-safe-${side}`)) || 0;
+    const ins = { top: safe("t") + padding, right: safe("r") + padding, bottom: safe("b") + padding, left: safe("l") + padding };
+    const a = this.app.getBoundingClientRect();
+    if (!a.width || !a.height) return ins;
+    for (const { edge, r } of this.chromeGroups()) {
       const extent = edge === "top" ? r.bottom - a.top : edge === "bottom" ? a.bottom - r.top : edge === "left" ? r.right - a.left : a.right - r.left;
       ins[edge] = Math.max(ins[edge], extent + padding);
     }
@@ -463,20 +489,43 @@ export class Workspace {
   }
 
   /**
+   * The room the artwork may fill (CSS px, relative to the stage): the host less the same edge
+   * gutter the floating groups keep, and each group grown by a small clearance. The artwork is
+   * placed among the groups, not inside a band cut off each edge, so it uses the room beside them.
+   */
+  private measureRoom(ignoreBottom = false, ignoreSheet = false): FitRoom {
+    const style = getComputedStyle(this.app);
+    const gap = Number.parseFloat(style.getPropertyValue("--pixiful-gap")) || 0;
+    const edge = (side: string) => (Number.parseFloat(style.getPropertyValue(`--pixiful-safe-${side}`)) || 0) + gap;
+    const a = this.app.getBoundingClientRect();
+    const bounds = { x0: edge("l"), y0: edge("t"), x1: a.width - edge("r"), y1: a.height - edge("b") };
+    const obstacles = this.chromeGroups(!ignoreSheet)
+      .filter((g) => !(ignoreBottom && g.edge === "bottom"))
+      .map(({ r, row }) => ({
+        x0: row ? 0 : r.left - a.left - ART_CLEARANCE, y0: r.top - a.top - ART_CLEARANCE,
+        x1: row ? a.width : r.right - a.left + ART_CLEARANCE, y1: r.bottom - a.top + ART_CLEARANCE,
+      }));
+    return { bounds, obstacles };
+  }
+
+  /**
    * Places the floating groups by measurement rather than fixed breakpoints.
    *
    * Wide hosts: tools in a rail on the left, the palette bar at the bottom
-   * centre, tool options at the top centre. The options drop to a second row
-   * when they would touch the side groups, and the side groups shed secondary
+   * centre, tool options at the top centre. The options slide along the top
+   * row while they fit between the side groups, and only then drop to a second
+   * row; the side groups shed secondary
    * buttons (still in the Document menu) when they would touch each other.
    * On short wide hosts the palette bar steps back and the colour well joins
    * the rail.
    *
-   * Compact hosts (640 px wide or less): a bottom stack. Tools in a dock, the
-   * palette row above it, selection actions above that while a selection is
-   * active, and the timeline on top. When the stack would squeeze the artwork
-   * or the dock would wrap, the dock shows only the current tool and shares
-   * one row with the palette.
+   * Compact hosts (640 px wide or less): a bottom stack. The timeline at the
+   * bottom, the palette row above it, tools in a dock above that, and
+   * selection actions on top while a selection is active. Tool options stay in
+   * the top row while they fit between the side groups; otherwise they open
+   * from the palette's Options button. When the stack would squeeze the
+   * artwork or the dock would wrap, the dock shows only the current tool and
+   * shares one row with the palette.
    */
   private layoutChrome(): void {
     const app = this.app;
@@ -492,8 +541,8 @@ export class Workspace {
     app.classList.toggle("animating", timelineOpen);
     app.classList.toggle("ctx-live", !!(this.editor.selection || this.editor.floating));
     // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
-    app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "sheet-covers", "tools-collapsed", "pal-off", "tl-compact", "tl-off", "short");
-    for (const v of ["--pixiful-pal-x", "--pixiful-pal-max", "--pixiful-pal-b", "--pixiful-pal-l", "--pixiful-ctx-b", "--pixiful-tl-b", "--pixiful-tl-left", "--pixiful-tl-right", "--pixiful-rail-top", "--pixiful-rail-shift"]) app.style.removeProperty(v);
+    app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "sheet-covers", "tools-collapsed", "pal-off", "tl-compact", "tl-off", "short", "ctx-top");
+    for (const v of ["--pixiful-pal-x", "--pixiful-pal-max", "--pixiful-pal-b", "--pixiful-pal-l", "--pixiful-ctx-b", "--pixiful-tl-b", "--pixiful-tl-left", "--pixiful-tl-right", "--pixiful-rail-top", "--pixiful-rail-shift", "--pixiful-rail-b"]) app.style.removeProperty(v);
     for (const v of ["--pixiful-host-ctx-top", "--pixiful-host-ctx-x", "--pixiful-protected-bottom", "--pixiful-save-max"]) app.style.removeProperty(v);
     this.protectedChromeBottom = 0;
     if (e.well.parentElement !== e.palette) e.palette.prepend(e.well);
@@ -503,6 +552,8 @@ export class Workspace {
     const tl = e.frames;
     const ctx = e.options;
     const px = (n: number) => `${Math.round(n)}px`;
+    /** Compact hosts: positions the bottom stack from what is shown now (set below; rerun when that changes). */
+    let stackCompact = (): void => {};
 
     let gap = 8;
     const hit = (a: Element, b: Element) => {
@@ -538,6 +589,16 @@ export class Workspace {
       this.protectedChromeBottom = bottom + gap;
       app.style.setProperty("--pixiful-protected-bottom", px(this.protectedChromeBottom));
     };
+    // Tool options slide along the top row, as near its centre as they can, while they fit
+    // whole between the side groups (with the full gutter either side).
+    const fitCtxInRow = (): boolean => {
+      const width = Math.max(ctx.offsetWidth, ctx.scrollWidth);
+      const rowLeft = lead.offsetWidth ? lead.getBoundingClientRect().right - ar.left + 12 : 12;
+      const rowRight = trail.offsetWidth ? trail.getBoundingClientRect().left - ar.left - 12 : ar.width - 12;
+      if (!width || width > rowRight - rowLeft) return false;
+      app.style.setProperty("--pixiful-host-ctx-x", px(Math.max(rowLeft + width / 2, Math.min(rowRight - width / 2, ar.width / 2))));
+      return true;
+    };
     let selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
     // Reserve the selector row before sizing the compact dock or the wide options.
     if (hostTop) {
@@ -547,7 +608,7 @@ export class Workspace {
 
     if (!compact) {
       // Short hosts have no room for a bottom bar: the colour well joins the rail.
-      if (ar.height < (timelineOpen ? 560 : 460)) {
+      if (ar.height < (timelineOpen ? 520 : 460)) {
         app.classList.add("pal-off");
         rail.append(e.well);
       }
@@ -570,39 +631,61 @@ export class Workspace {
       }
       const rr = rail.getBoundingClientRect();
       app.style.setProperty("--pixiful-tl-left", px(rr.right - ar.left + 12));
-      // Keep the timeline clear of an open Layers panel.
-      if (this.drawerOpen && !e.drawer.hidden) app.style.setProperty("--pixiful-tl-right", px(ar.right - e.drawer.getBoundingClientRect().left + 12));
+      // Keep the timeline clear of an open Layers panel that reaches down to it.
+      if (this.drawerReaches(tl.getBoundingClientRect().top)) app.style.setProperty("--pixiful-tl-right", px(ar.right - e.drawer.getBoundingClientRect().left + 12));
     } else {
-      // Compact stack, bottom to top: dock, palette row, selection actions, timeline.
+      // Tool options keep the top row when they fit there (labels first, then icons only).
+      if (!hostTop) {
+        app.classList.add("ctx-top");
+        if (!fitCtxInRow()) {
+          app.classList.add("ctx-icons");
+          if (!fitCtxInRow()) app.classList.remove("ctx-top", "ctx-icons");
+        }
+      }
+      // Compact stack, bottom to top: timeline, palette row, dock, selection actions.
       const tool = rail.querySelector<HTMLElement>("button[data-tool]")?.offsetHeight || 44;
-      let single = rail.offsetHeight > tool + 24; // the dock would wrap onto two rows
+      const single = rail.offsetHeight > tool + 24; // the dock would wrap onto two rows
       const top = hostTop ? this.protectedChromeBottom : sidesBottom + 8;
-      if (!single) {
-        const bottom = ar.bottom - rail.getBoundingClientRect().top + 8 + pal.offsetHeight + 8;
+      const base = ar.bottom - rail.getBoundingClientRect().bottom; // the bottom gutter
+      let collapse = single;
+      if (!collapse) {
+        const bottom = base + rail.offsetHeight + 8 + pal.offsetHeight + 8;
         // Two rows would squeeze the artwork: tools and colours share one row instead.
         const timeline = hostTop && timelineOpen ? tl.offsetHeight + 8 : 0;
-        if (ar.height - top - bottom - timeline < Math.max(140, ar.height * 0.45)) single = true;
+        if (ar.height - top - bottom - timeline < Math.max(140, ar.height * 0.45)) collapse = true;
       }
-      if (single) app.classList.add("tools-collapsed");
+      if (collapse) app.classList.add("tools-collapsed");
       // Even one row leaves the artwork less than MIN_ART of height: the swatches step back (the well
       // still opens every colour, Options stays) and the artwork takes the room beside them.
-      if (single && ar.height - top - (ar.bottom - rail.getBoundingClientRect().top + 8) < MIN_ART) app.classList.add("short");
-      const rb = rail.getBoundingClientRect();
-      if (single) {
-        app.style.setProperty("--pixiful-pal-l", px(rb.right - ar.left + 8));
-        app.style.setProperty("--pixiful-pal-b", px(ar.bottom - rb.bottom));
-      } else app.style.setProperty("--pixiful-pal-b", px(ar.bottom - rb.top + 8));
+      if (collapse && ar.height - top - (base + rail.offsetHeight + 8) < MIN_ART) app.classList.add("short");
+      stackCompact = () => {
+        const shown = (el: HTMLElement) => !!el.offsetHeight && getComputedStyle(el).display !== "none";
+        const tlRow = shown(tl) ? tl.offsetHeight + 8 : 0;
+        app.style.setProperty("--pixiful-tl-b", px(base));
+        app.style.setProperty("--pixiful-pal-b", px(base + tlRow));
+        if (collapse) {
+          app.style.setProperty("--pixiful-rail-b", px(base + tlRow));
+          app.style.setProperty("--pixiful-pal-l", px(rail.getBoundingClientRect().right - ar.left + 8));
+        } else app.style.setProperty("--pixiful-rail-b", px(base + tlRow + (shown(pal) ? pal.offsetHeight + 8 : 0)));
+        const stackTop = ar.bottom - Math.min(rail.getBoundingClientRect().top, shown(pal) ? pal.getBoundingClientRect().top : Infinity);
+        app.style.setProperty("--pixiful-ctx-b", px(stackTop + 8));
+      };
+      stackCompact();
       // Selection actions that do not fit keep Erase, Deselect and Done; the rest stay in Options.
-      if (ctx.scrollWidth > ctx.clientWidth + 1) app.classList.add("ctx-tight");
-      let stackTop = ar.bottom - Math.min(rb.top, pal.offsetHeight ? pal.getBoundingClientRect().top : rb.top);
-      app.style.setProperty("--pixiful-ctx-b", px(stackTop + 8));
-      if (ctx.offsetHeight) stackTop += 8 + ctx.offsetHeight;
-      app.style.setProperty("--pixiful-tl-b", px(stackTop + 8));
+      if (!app.classList.contains("ctx-top") && ctx.scrollWidth > ctx.clientWidth + 1) app.classList.add("ctx-tight");
     }
 
     if (!compact) {
       gap = 12; // the options capsule keeps the full gutter from its neighbours
-      if (hit(ctx, lead) || hit(ctx, trail)) app.classList.add("ctx-below");
+      if ((hit(ctx, lead) || hit(ctx, trail)) && (hostTop || !fitCtxInRow())) {
+        // Not even beside the side groups: icons only, if that fits the top row; else the row below.
+        if (!hostTop) app.classList.add("ctx-icons");
+        if (hostTop || !fitCtxInRow()) {
+          app.classList.remove("ctx-icons");
+          app.style.removeProperty("--pixiful-host-ctx-x");
+          app.classList.add("ctx-below");
+        }
+      }
       // Options that do not fit show icons only; still too wide, or the artwork squeezed
       // under ~112 px (wide-but-short hosts): they move into an Options popover.
       if (ctx.scrollWidth > ctx.clientWidth + 1) app.classList.add("ctx-icons");
@@ -667,6 +750,7 @@ export class Workspace {
       }
     }
     const tlShown = timelineOpen && !app.classList.contains("tl-off");
+    stackCompact();
     if (this.popoverAnchor === e.frameActions) {
       const labels = this.frameMenuItems().map(({ label }) => label).join("|");
       if (!tlShown || e.frameActions.hidden || labels !== this.openFrameMenuLabels) {
@@ -683,15 +767,47 @@ export class Workspace {
       const zoom = app.querySelector<HTMLElement>(".zoombar")!;
       const lo = rail.getBoundingClientRect().right - ar.left + 12;
       let hi = ar.width - 12;
+      // The artwork centres on the middle of the room, whichever groups are open.
+      const { bounds } = this.measureRoom();
+      let mid = (bounds.x0 + bounds.x1) / 2;
+      // With room for both, the colours and the timeline share the bottom row (colours first),
+      // centred together under the artwork: the timeline no longer takes a row of its own.
+      let shared = false;
       if (timelineBarShown) {
+        const tr = tl.getBoundingClientRect();
+        const rowHi = this.drawerReaches(tr.top) ? e.drawer.getBoundingClientRect().left - ar.left - 12 : hi;
+        const total = tr.width + 12 + pal.offsetWidth;
+        if (tr.width && total <= rowHi - lo) {
+          const start = Math.max(lo, Math.min(rowHi - total, mid - total / 2));
+          const tlStart = start + pal.offsetWidth + 12;
+          app.style.setProperty("--pixiful-tl-left", px(tlStart));
+          app.style.setProperty("--pixiful-tl-right", px(ar.width - tlStart - tr.width));
+          app.style.setProperty("--pixiful-pal-b", px(ar.bottom - tr.bottom + (tr.height - pal.offsetHeight) / 2));
+          app.style.setProperty("--pixiful-pal-max", px(pal.offsetWidth));
+          app.style.setProperty("--pixiful-pal-x", px(start + pal.offsetWidth / 2));
+          shared = true;
+        }
+      }
+      if (shared) {
+        // Placed above.
+      } else if (timelineBarShown) {
+        // Stacked: the colours above the timeline, both centred on the artwork.
+        const tr = tl.getBoundingClientRect();
+        const tlHi = this.drawerReaches(tr.top) ? e.drawer.getBoundingClientRect().left - ar.left - 12 : ar.width - 12;
+        const tw = Math.min(tr.width, tlHi - lo);
+        // One centre for both, nudged only as far as the wider timeline needs.
+        mid = Math.max(lo + tw / 2, Math.min(tlHi - tw / 2, mid));
+        const tlStart = mid - tw / 2;
+        app.style.setProperty("--pixiful-tl-left", px(tlStart));
+        app.style.setProperty("--pixiful-tl-right", px(ar.width - tlStart - tw));
         app.style.setProperty("--pixiful-pal-b", px(ar.bottom - tl.getBoundingClientRect().top + 8));
-        if (this.drawerOpen && !e.drawer.hidden) hi = e.drawer.getBoundingClientRect().left - ar.left - 12;
+        if (this.drawerReaches(tl.getBoundingClientRect().top - 8 - pal.offsetHeight)) hi = e.drawer.getBoundingClientRect().left - ar.left - 12;
       } else if (zoom.offsetWidth) hi = zoom.getBoundingClientRect().left - ar.left - 12;
-      const w = Math.max(0, Math.min(pal.offsetWidth, hi - lo));
-      const ins = this.measureInsets();
-      const mid = (ins.left + ar.width - ins.right) / 2;
-      app.style.setProperty("--pixiful-pal-max", px(w));
-      app.style.setProperty("--pixiful-pal-x", px(Math.max(lo + w / 2, Math.min(hi - w / 2, mid))));
+      if (!shared) {
+        const w = Math.max(0, Math.min(pal.offsetWidth, hi - lo));
+        app.style.setProperty("--pixiful-pal-max", px(w));
+        app.style.setProperty("--pixiful-pal-x", px(Math.max(lo + w / 2, Math.min(hi - w / 2, mid))));
+      }
     }
 
     // Compact hosts: the Layers sheet ends above whatever sits below it.
@@ -701,11 +817,13 @@ export class Workspace {
         const tops = els.filter((el) => !el.hidden && el.offsetHeight && getComputedStyle(el).display !== "none").map((el) => el.getBoundingClientRect().top);
         return tops.length ? Math.min(...tops) - top - 8 : Infinity;
       };
-      let room = roomAbove(timelineBarShown ? [tl] : [ctx, pal, rail]);
+      const stack = [pal, rail, tl, ...(app.classList.contains("ctx-top") ? [] : [ctx])];
+      let room = roomAbove(stack);
       if (room < 112 && !timelineBarShown) {
         // Too short for the sheet above the colours: they step back while Layers is open.
         app.classList.add("sheet-covers");
-        room = roomAbove([rail]);
+        stackCompact();
+        room = roomAbove(stack);
       }
       if (Number.isFinite(room)) e.drawer.style.maxHeight = `${Math.max(timelineBarShown ? 0 : 112, room)}px`;
       else e.drawer.style.removeProperty("max-height");
@@ -727,6 +845,12 @@ export class Workspace {
         else this.focus();
       }
     } else this.repositionPopover?.();
+  }
+
+  /** The open Layers panel comes within the gutter of `top` (a group below it must keep clear of it). */
+  private drawerReaches(top: number): boolean {
+    const d = this.els.drawer;
+    return this.drawerOpen && !d.hidden && !!d.offsetHeight && d.getBoundingClientRect().bottom + 12 > top;
   }
 
   /** Marks which ends of the swatch strip continue off the edge (CSS fades them). */
@@ -1212,7 +1336,7 @@ export class Workspace {
       if (this.destroyed || this.editor.stroking) return;
       this.layoutChrome();
       // A label or value can move a bar without changing its outer size.
-      if (chromeChanged) this.refitChrome();
+      if (chromeChanged || this.refitPending) this.refitChrome();
     });
     const ed = this.editor;
     const doc = ed.doc;
@@ -1717,7 +1841,7 @@ export class Workspace {
         const li = h(
           "li",
           {
-            class: `layer${layer.visible ? "" : " hidden-layer"}`,
+            class: `layer${layer.visible ? "" : " hidden-layer"}${layer.locked ? " locked-layer" : ""}`,
             draggable: String(structural),
             "data-id": layer.id,
           },
@@ -2016,7 +2140,7 @@ export class Workspace {
           draggable: String(tile.occ === null && doc.can("frames")),
         },
         c,
-        h("span", { class: "num" }, tile.label),
+        h("span", { class: "num" }, h("span", {}, tile.label)),
       );
       // Reordering is for the document's own frames; a clip's order is the host's.
       if (tile.occ !== null || !doc.can("frames")) return void e.frameList.append(btn);
@@ -2134,7 +2258,11 @@ export class Workspace {
     if (open && this.framesOpen && this.oneSheet) this.toggleFrames(false);
     this.drawerOpen = open;
     this.els.drawer.hidden = !open;
-    queueMicrotask(() => this.refitChrome());
+    // Lay out first, so the fit sees the settled sheet, timeline and palette.
+    queueMicrotask(() => {
+      this.layoutChrome();
+      this.refitChrome();
+    });
     this.els.layersBtn.setAttribute("aria-pressed", String(open));
     if (open) {
       this.lastLayersKey = "";

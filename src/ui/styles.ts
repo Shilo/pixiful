@@ -159,7 +159,8 @@ export const STYLES = /* css */ `
 }
 /* Touch and pen: Apple's 44 pt minimum */
 @media (pointer: coarse) {
-  :host { --pixiful-ctl: 44px; --pixiful-tool: 44px; --pixiful-swatch: 44px; --pixiful-quick: 44px; --pixiful-quick-dot: 30px; font-size: 15px; }
+  /* Touch rows keep Hide and Lock on screen and a larger thumbnail: the panel widens to keep the names' room. */
+  :host { --pixiful-panel-w: 288px; --pixiful-ctl: 44px; --pixiful-tool: 44px; --pixiful-swatch: 44px; --pixiful-quick: 44px; --pixiful-quick-dot: 30px; font-size: 15px; }
   .colors .target { width: 44px !important; height: 44px !important; }
   .colors .section-title button { height: 44px !important; min-width: 44px !important; }
   .hue, .alpha { height: 28px !important; border-radius: 14px !important; }
@@ -168,6 +169,7 @@ export const STYLES = /* css */ `
   .knob { width: 24px !important; height: 24px !important; margin: -12px 0 0 -12px !important; }
   input[type="range"] { height: 44px; }
   .timeline .ms input { height: 44px !important; }
+  .frame .num { font-size: 11px; line-height: 14px; }
   .menu .kbd { display: none; }
   .anchor-grid { grid-template-columns: repeat(3, 44px) !important; }
   .anchor-grid button { width: 44px !important; height: 44px !important; }
@@ -289,7 +291,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .bar.trail { right: var(--pixiful-edge-r); }
 .bar.trail .close-btn { flex: none; }
 .native-options { display: contents; }
-.bar.ctx { top: var(--pixiful-host-ctx-top, var(--pixiful-edge-t)); left: var(--pixiful-host-ctx-x, 50%); transform: translateX(-50%); padding: 0 8px 0 16px; gap: 8px; max-width: calc(100% - 2 * var(--pixiful-gap)); overflow-x: auto; scrollbar-width: none; }
+.bar.ctx { top: var(--pixiful-host-ctx-top, var(--pixiful-edge-t)); left: var(--pixiful-host-ctx-x, 50%); transform: translateX(-50%); padding: 0 8px 0 16px; gap: 8px; width: max-content; max-width: calc(100% - 2 * var(--pixiful-gap)); overflow-x: auto; scrollbar-width: none; }
 .bar.ctx:empty { display: none; }
 .bar.ctx:has(.host-options-inline:not([hidden])) { width: max-content; }
 .bar.ctx .tool-name { font-weight: 600; white-space: nowrap; }
@@ -353,7 +355,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .rail {
   left: var(--pixiful-edge-l); top: var(--pixiful-rail-top, 50%); transform: var(--pixiful-rail-shift, translateY(-50%));
   display: flex; flex-direction: column; align-items: center; gap: 4px;
-  padding: 6px; border-radius: calc(var(--pixiful-tool) / 2 + 6px);
+  /* As thick as every bar (border included): a column exactly as wide as a bar is tall. */
+  width: calc(var(--pixiful-ctl) + 12px); padding: calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2) 0; border-radius: calc((var(--pixiful-ctl) + 12px) / 2);
   max-height: calc(100% - 2 * (var(--pixiful-ctl) + 12px) - 4 * var(--pixiful-gap));
   overflow-y: auto; scrollbar-width: none;
 }
@@ -361,7 +364,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .rail button svg { width: 21px; height: 21px; }
 .rail button[aria-pressed="true"] { background: var(--pixiful-accent-fill); color: var(--pixiful-on-accent); }
 .rail .rule { width: 22px; height: 1px; background: var(--pixiful-separator); margin: 3px 0; flex: none; }
-.app.rail-2col .rail { display: grid; grid-template-columns: repeat(var(--pixiful-rail-cols, 2), var(--pixiful-tool)); gap: 4px; border-radius: 22px; overflow: visible; max-height: none; }
+.app.rail-2col .rail { display: grid; grid-template-columns: repeat(var(--pixiful-rail-cols, 2), var(--pixiful-tool)); gap: 4px; width: auto; padding: calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2); border-radius: calc((var(--pixiful-ctl) + 12px) / 2); overflow: visible; max-height: none; }
 .app.rail-2col .rail .rule { display: none; }
 /* Colour well: the colour you draw with, large, with the second colour tucked behind it. */
 .well { position: relative; width: var(--pixiful-tool); height: var(--pixiful-tool); min-width: 0; padding: 0; border-radius: 50%; flex: none; }
@@ -415,7 +418,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 /* panels */
 .panel {
   right: var(--pixiful-edge-r); top: calc(var(--pixiful-edge-t) + var(--pixiful-gap) + var(--pixiful-ctl) + 12px);
-  width: 272px; max-height: calc(100% - (var(--pixiful-gap) * 4 + var(--pixiful-ctl) * 2 + 20px));
+  width: var(--pixiful-panel-w, 208px); max-height: calc(100% - (var(--pixiful-gap) * 4 + var(--pixiful-ctl) * 2 + 20px));
   display: flex; flex-direction: column; overflow: hidden;
   border-radius: var(--pixiful-r-panel);
   background: var(--pixiful-surface-solid);
@@ -423,7 +426,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   animation: pe-fade var(--pixiful-dur) var(--pixiful-spring);
 }
 @keyframes pe-grow { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
-.panel header { display: flex; align-items: center; gap: 2px; padding: 8px 8px 4px 14px; }
+/* The header is a bar: as tall as every bar, its buttons the same distance from the edge. */
+.panel header { display: flex; align-items: center; gap: 2px; flex: none; height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px 0 14px; }
 .panel h2 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; }
 .panel header button { border-radius: 999px; }
 .panel footer { display: flex; align-items: center; gap: 2px; padding: 6px 8px 8px; border-top: 0.5px solid var(--pixiful-separator); }
@@ -431,18 +435,25 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 @keyframes pe-in { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
 @keyframes pe-pop { 0% { scale: 1; } 40% { scale: 1.22; } 100% { scale: 1; } }
 
-.layer-list { list-style: none; margin: 0; padding: 2px 6px 6px; overflow-y: auto; flex: 1 1 auto; min-height: 56px; }
-.layer { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px; border-radius: 10px; padding-right: 4px; }
+.layer-list { list-style: none; margin: 0; padding: 0 6px 6px; overflow-y: auto; flex: 1 1 auto; min-height: 56px; }
+.layer { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px; border-radius: 10px; padding-right: 2px; }
 .layer + .layer { margin-top: 2px; }
 .layer:hover { background: var(--pixiful-hover); }
 .layer.selected { background: var(--pixiful-accent-tint); }
 .layer.selected .name { color: var(--pixiful-label); }
-.layer-select { justify-content: flex-start; gap: 10px; height: 52px; padding: 0 6px; min-width: 0; text-align: left; border-radius: 10px; }
+/* A row is a frame tile's thumbnail with 2px around it, so the two panels' previews match. */
+.layer-select { justify-content: flex-start; gap: 8px; height: calc(var(--pixiful-ctl) + 8px); padding: 0 2px; min-width: 0; text-align: left; border-radius: 10px; }
 .layer-select:hover:not(:disabled), .layer-select:active:not(:disabled) { background: transparent; }
 .thumb, .frame canvas, .timeline .preview { background-color: var(--pixiful-check-a); background-image: conic-gradient(var(--pixiful-check-b) 25%, transparent 0 50%, var(--pixiful-check-b) 0 75%, transparent 0); background-size: 8px 8px; }
-.layer .thumb { flex: none; width: 38px; height: 38px; border-radius: 7px; image-rendering: pixelated; object-fit: contain; box-shadow: inset 0 0 0 0.5px var(--pixiful-border); }
-.layer .text { display: flex; flex-direction: column; min-width: 0; }
-.layer .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer .thumb { flex: none; width: calc(var(--pixiful-ctl) + 4px); height: calc(var(--pixiful-ctl) + 4px); border-radius: 8px; image-rendering: pixelated; object-fit: contain; }
+.layer .text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+/* A long name fades out at its end, like the swatch strip, rather than cutting to an ellipsis. */
+.layer .name { font-weight: 500; overflow: hidden; white-space: nowrap; mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
+.layer .name:has(input) { mask-image: none; }
+/* With a mouse, Hide and Lock show while the pointer is on the row or focus is in it, or while switched on. */
+@media (hover: hover) and (pointer: fine) {
+  .layer:not(:hover, :focus-within, .hidden-layer, .locked-layer) button.icon { display: none; }
+}
 .layer .sub { font-size: 11px; line-height: 14px; color: var(--pixiful-label-2); }
 .layer .name input { width: 100%; height: 24px; }
 .layer button.icon { width: 32px; height: 32px; border-radius: 8px; color: var(--pixiful-label-2); }
@@ -452,10 +463,10 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 
 @media (pointer: coarse) { .layer button.icon { width: 44px; height: 44px; } }
 .layer.hidden-layer .thumb, .layer.hidden-layer .name { opacity: 0.5; }
-.layer-props { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 0.5px solid var(--pixiful-separator); }
+.layer-props { flex: none; display: flex; align-items: center; gap: 10px; min-height: calc(var(--pixiful-ctl) + 12px); padding: 0 14px; border-top: 0.5px solid var(--pixiful-separator); }
 /* Short hosts: opacity stays in reach through the layer row; the list keeps its room. (After the base rule: same specificity.) */
 @container pe (max-height: 420px) { .layer-props { display: none; } }
-.layer-props input[type="range"] { flex: 1; width: auto; }
+.layer-props input[type="range"] { flex: 1; width: auto; min-width: 0; }
 .layer-props output { width: 4ch; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* timeline */
@@ -464,19 +475,30 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   width: fit-content; max-width: min(760px, calc(100% - var(--pixiful-tl-left, var(--pixiful-edge-l)) - var(--pixiful-tl-right, var(--pixiful-edge-r))));
   margin-inline: auto;
   display: flex; align-items: center; gap: 4px;
-  height: 76px; padding: 0 10px; border-radius: 20px;
+  /* The palette bar's height: the two share the bottom row. */
+  height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px; border-radius: 999px;
   animation: pe-fade var(--pixiful-dur) var(--pixiful-ease);
 }
 .app.animating .zoombar { display: none; }
 .timeline button.icon { border-radius: 999px; }
 .timeline > button, .timeline > label { flex: none; }
 .timeline .preview { width: 52px; height: 52px; border-radius: 10px; image-rendering: pixelated; flex: none; }
-.frame-list { display: flex; align-items: center; gap: 4px; overflow-x: auto; min-width: 0; padding: 4px 2px; scrollbar-width: none; }
-.frame { flex: none; width: 50px; height: 60px; padding: 4px; display: grid; grid-template-rows: 1fr 14px; gap: 2px; justify-items: center; border-radius: 10px; }
-.frame canvas { width: 38px; height: 38px; border-radius: 5px; image-rendering: pixelated; object-fit: contain; }
-.frame .num { font-size: 11px; line-height: 14px; color: var(--pixiful-label-2); }
-.frame.frame-current { background: var(--pixiful-accent-tint); box-shadow: inset 0 0 0 1.5px var(--pixiful-accent); }
-.frame.frame-current .num { color: var(--pixiful-label); font-weight: 600; }
+/* The list fills the capsule's height, so a tile's focus and playing outlines have room inside its scroller. */
+.frame-list { display: flex; align-items: center; align-self: stretch; gap: 4px; overflow-x: auto; min-width: 0; padding: 0 3px; scrollbar-width: none; }
+/* A frame tile is its thumbnail, edge to edge, with the number on a badge in the bottom corner. */
+.frame { position: relative; flex: none; width: calc(var(--pixiful-ctl) + 4px); height: calc(var(--pixiful-ctl) + 4px); min-width: 0; padding: 0; border-radius: 8px; }
+.frame canvas { display: block; width: 100%; height: 100%; border-radius: inherit; image-rendering: pixelated; object-fit: contain; }
+.frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+@media (hover: hover) { .frame:hover:not(.frame-current)::after { box-shadow: inset 0 0 0 1.5px var(--pixiful-label-3); } }
+.frame .num {
+  position: absolute; left: 2px; bottom: 2px; z-index: 1; max-width: calc(100% - 4px); padding: 0 3px; border-radius: 4px;
+  font-size: 10px; font-weight: 600; line-height: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+  background: rgb(23 23 25 / 0.86); color: #fff;
+}
+/* The current frame: a blue ring, and its badge in the same blue tucked into the ring's corner, so the two read as one. */
+.frame.frame-current::after { box-shadow: inset 0 0 0 2px var(--pixiful-accent); }
+.frame .num > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.frame.frame-current .num { left: 0; bottom: 0; max-width: 100%; padding: 0 3px 2px 5px; border-radius: 0 4px 0 8px; background: var(--pixiful-accent); color: var(--pixiful-on-accent); }
 /* The frame on screen during playback; the edit frame keeps its own highlight. */
 .frame.frame-playing { outline: 2px solid var(--pixiful-accent); outline-offset: 1px; }
 /* Host clips: the clip's name before its positions; a position repeating an earlier frame is marked in its number. */
@@ -508,7 +530,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   .timeline-context option { padding: 8px 12px; border-radius: var(--pixiful-r-control); }
   .timeline-context option:is(:hover, :focus-visible) { background: var(--pixiful-fill); }
 }
-.timeline.context-only { height: auto; padding: 5px 8px; }
+.timeline.context-only { padding: 0 8px; }
 .timeline.context-only > :not(.timeline-context),
 .app.tl-off .timeline:has(.timeline-context:not([hidden])) > :not(.timeline-context) { display: none; }
 .app.tl-compact .timeline:has(.timeline-context:not([hidden])) { flex-wrap: wrap; height: auto; padding-block: 4px; }
@@ -743,7 +765,8 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 /* Side groups shed secondary buttons (also in the Document menu) when they would collide. */
 .app.tight .bar.trail .opt, .app.tight .bar.lead .opt { display: none; }
 .app.tl-compact .timeline .wide-only { display: none; }
-.timeline .frame-list { flex: 1 1 auto; min-width: 56px; }
+/* At least one whole tile (and its focus room): a single frame leaves no gap before New frame. */
+.timeline .frame-list { flex: 1 1 auto; min-width: calc(var(--pixiful-ctl) + 10px); }
 .app.tighter .bar.lead .opt2, .app.tighter .bar.lead .sep { display: none; }
 /* Smallest touch embeds: Layers steps back into the Document menu (Show layers). */
 .app.tiniest .bar.trail .layers-btn { display: none; }
@@ -781,7 +804,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 .app.tools-collapsed .rail > button[data-tool]:not([data-current]), .app.tools-collapsed .rail > button[data-host-tool]:not([data-current]), .app.tools-collapsed .rail .rule { display: none; }
 /* A host too short for the timeline: it steps back until the host grows (measured; see layoutChrome). */
 .app.tl-off .timeline:not(:has(.timeline-context:not([hidden]))) { display: none; }
-.app.tl-off .timeline:has(.timeline-context:not([hidden])) { height: auto; padding: 5px 8px; }
+.app.tl-off .timeline:has(.timeline-context:not([hidden])) { padding: 0 8px; }
 /* Very short compact hosts: the current tool, the colour well and Options stay at the bottom left; the artwork takes the room beside them. */
 .app.short .quick { display: none; }
 .app.short .palette { right: auto; }
@@ -819,21 +842,22 @@ button.toggle svg { width: 18px; height: 18px; }
 .app.ctx-icons .bar.ctx button.toggle { padding: 0; width: var(--pixiful-ctl); }
 @container pe (max-width: 640px) {
   /* A bottom stack: tools in a dock, colours in a row above it, selection actions above that. */
-  .rail { top: auto; bottom: var(--pixiful-edge-b); left: 50%; transform: translateX(-50%); flex-direction: row; max-width: calc(100% - 2 * var(--pixiful-gap)); max-height: none; overflow-x: auto; overflow-y: hidden; border-radius: 999px; }
-  .rail { gap: 0; padding: 4px; }
+  .rail { top: auto; bottom: var(--pixiful-rail-b, var(--pixiful-edge-b)); left: 50%; transform: translateX(-50%); flex-direction: row; max-width: calc(100% - 2 * var(--pixiful-gap)); max-height: none; overflow-x: auto; overflow-y: hidden; border-radius: 999px; }
+  .rail { gap: 0; width: auto; min-height: calc(var(--pixiful-ctl) + 12px); padding: 0 calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2); }
   .rail .rule { display: none; }
   .palette {
     left: var(--pixiful-pal-l, var(--pixiful-edge-l)); right: var(--pixiful-edge-r); translate: none; max-width: none;
-    bottom: var(--pixiful-pal-b, calc(var(--pixiful-edge-b) + var(--pixiful-gap) + var(--pixiful-tool) + 8px));
-    height: calc(var(--pixiful-tool) + 10px); padding: 0 4px;
+    bottom: var(--pixiful-pal-b, calc(var(--pixiful-edge-b) + var(--pixiful-gap) + var(--pixiful-ctl) + 12px));
+    height: calc(var(--pixiful-ctl) + 12px); padding: 0 4px;
   }
   .quick { flex: 1 1 0; max-width: none; }
-  .quick-options { display: inline-flex; flex: none; border-radius: 999px; color: var(--pixiful-label-2); }
+  /* Tool options that fit the top row (.ctx-top) stay there; otherwise they open from Options. */
+  .app:not(.ctx-top) .quick-options { display: inline-flex; flex: none; border-radius: 999px; color: var(--pixiful-label-2); }
   .quick-options[aria-expanded="true"] { background: var(--pixiful-fill); color: var(--pixiful-label); }
   /* Tool options open from the Options button; the bar itself shows only while a selection is active. */
-  .bar.ctx { display: none; top: auto; bottom: var(--pixiful-ctx-b, calc(var(--pixiful-edge-b) + 2 * (var(--pixiful-gap) + var(--pixiful-tool) + 8px))); padding: 0 6px; gap: 2px; }
-  .app.ctx-live .bar.ctx { display: flex; }
-  .bar.ctx .tool-name, .bar.ctx .tool-name + .sep, .bar.ctx .seg, .bar.ctx .value, .bar.ctx .ctx-more, .bar.ctx .native-options > button.icon, .bar.ctx .native-options > button.toggle, .bar.ctx .native-options > .sep, .bar.ctx .host-options-inline { display: none; }
+  .app:not(.ctx-top) .bar.ctx { display: none; top: auto; bottom: var(--pixiful-ctx-b, calc(var(--pixiful-edge-b) + 2 * (var(--pixiful-gap) + var(--pixiful-ctl) + 12px))); padding: 0 6px; gap: 2px; }
+  .app.ctx-live:not(.ctx-top) .bar.ctx { display: flex; }
+  .app:not(.ctx-top) .bar.ctx :is(.tool-name, .tool-name + .sep, .seg, .value, .ctx-more, .native-options > button.icon, .native-options > button.toggle, .native-options > .sep, .host-options-inline) { display: none; }
   .app.ctx-tight .bar.ctx .acts .xf { display: none; }
   /* The colour popover becomes a bottom sheet. */
   .pop:has(.colors) { left: 12px !important; right: 12px !important; top: auto !important; bottom: var(--pixiful-edge-b) !important; width: auto !important; border-radius: 20px; max-height: 60%; overflow: auto; overscroll-behavior: contain; }
@@ -850,8 +874,8 @@ button.toggle svg { width: 18px; height: 18px; }
   .timeline {
     /* Never wider than the host: a long filmstrip scrolls inside it. */
     left: var(--pixiful-gap); right: var(--pixiful-gap); transform: none; max-width: calc(100% - 2 * var(--pixiful-gap)); z-index: 4;
-    bottom: var(--pixiful-tl-b, calc(var(--pixiful-edge-b) + 2 * (var(--pixiful-gap) + var(--pixiful-tool) + 8px)));
-    height: auto; padding: 4px 6px;
+    bottom: var(--pixiful-tl-b, var(--pixiful-edge-b));
+    height: auto; min-height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px; border-radius: calc((var(--pixiful-ctl) + 12px) / 2);
   }
   .timeline .frame-list { flex: 1 1 auto; }
 }
@@ -875,7 +899,7 @@ button.toggle svg { width: 18px; height: 18px; }
 /* Phones: pinch zooms and Fit lives in the Document menu, so the zoom capsule steps back. */
 @media (pointer: coarse) { @container pe (max-width: 640px) { .zoombar { display: none; } } }
 @container pe (max-width: 360px) {
-  .rail { flex-wrap: wrap; justify-content: center; overflow: visible; padding: 2px; left: var(--pixiful-safe-l); right: var(--pixiful-safe-r); transform: none; margin-inline: auto; width: fit-content; max-width: calc(100% - 4px - var(--pixiful-safe-l) - var(--pixiful-safe-r)); border-radius: 24px; }
+  .rail { flex-wrap: wrap; justify-content: center; align-content: center; overflow: visible; padding: 1px calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2); left: var(--pixiful-safe-l); right: var(--pixiful-safe-r); transform: none; margin-inline: auto; width: fit-content; max-width: calc(100% - 4px - var(--pixiful-safe-l) - var(--pixiful-safe-r)); border-radius: 24px; }
 }
 @container pe (max-width: 440px) {
   .save-btn:has(.save-compact-text:not([hidden])) .save-text { display: none; }

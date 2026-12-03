@@ -97,6 +97,8 @@ test.describe("standalone editor", () => {
     await pickColor(page, "#c24a3f");
     await click(page, 1, 1);
     expect(await pixelAt(page, 1, 1)).toEqual([0xc2, 0x4a, 0x3f, 255]);
+    // With a mouse, a row shows Hide and Lock while the pointer is on it.
+    await ed.locator(".layer").filter({ hasText: "Layer 2" }).hover();
     await ed.getByRole("button", { name: "Hide Layer 2" }).click();
     expect(await pixelAt(page, 1, 1)).toEqual([0x14, 0x12, 0x1c, 255]);
     await page.keyboard.press("ControlOrMeta+z");
@@ -176,6 +178,7 @@ test.describe("standalone editor", () => {
   test("locked layer refuses drawing with a clear notice", async ({ page }) => {
     await openApp(page);
     await shadow(page).getByRole("button", { name: "Layers", exact: true }).click();
+    await shadow(page).locator(".layer").filter({ hasText: "Layer 1" }).hover();
     await shadow(page).getByRole("button", { name: "Lock Layer 1" }).click();
     await click(page, 3, 3);
     await expect(shadow(page).locator(".notice")).toContainText("locked");
