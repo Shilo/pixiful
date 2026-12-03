@@ -25,7 +25,7 @@ How the product is named, how its features are named, and the research behind bo
 
 ### Tools used
 
-**The `naming` agent skill.** The brainstorm ran in Claude Code with a skill called `naming`, invoked as `/naming`. On 2026-12-03 it was loaded from `.claude/skills/naming/` in this checkout; that folder is no longer there, so reinstall the skill before running it again. Its process:
+**The `naming` skill from cofoundy/brand-skills.** The brainstorm ran in Claude Code with the `naming` skill from [cofoundy/brand-skills](https://github.com/cofoundy/brand-skills), open-source brand skills for AI agents (name, identity, voice and brand book). It was invoked as `/naming`. On 2026-12-03 it was loaded from `.claude/skills/naming/` in this checkout; that folder is no longer there, so install the collection again from the repository before running it. Its process:
 
 1. **Brief.** Write a naming brief from the product's own documents (`PRODUCT.md`, the README, [to do](todo.md)) before generating any names. The brief covers what the product does, who it is for, its tone, its competitors, its platforms and its off-limits words.
 2. **Metaphors.** Explore metaphor territories (what else in the world works like this product) instead of synonyms.
