@@ -52,11 +52,11 @@ const editor = await createPixelEditor(document.querySelector("#panel"), {
 Or as plain HTML:
 
 ```html
-<pixel-editor src="sprite.png" save-label="Save" theme="light"></pixel-editor>
+<pixiful-editor src="sprite.png" save-label="Save" theme="light"></pixiful-editor>
 <script type="module">
   import { definePixelEditor } from "pixiful";
   definePixelEditor();
-  document.querySelector("pixel-editor").addEventListener("save", (e) => {
+  document.querySelector("pixiful-editor").addEventListener("save", (e) => {
     e.detail.waitUntil(upload(e.detail.png));
   });
 </script>
@@ -74,7 +74,7 @@ See [host controller](docs/architecture/host-controller.md) and [`examples/host-
 
 - **Loads only when needed:** the entry is ≈3 KiB gzip; the editor (≈51 KiB gzip plus the ≈17 KB core, zero runtime dependencies) downloads when an editor is first shown, and the host controller (≈7 kB) only when asked for.
 - **No backend, no account:** your app owns storage; the editor only fetches image URLs you give it.
-- **Works anywhere:** vanilla JS, TypeScript, React, Vue, Svelte, static pages. Styles are isolated in Shadow DOM; theme with `--pe-*` CSS variables.
+- **Works anywhere:** vanilla JS, TypeScript, React, Vue, Svelte, static pages. Styles are isolated in Shadow DOM; theme with `--pixiful-*` CSS variables.
 
 Guides: [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md) · [Examples](examples/)
 

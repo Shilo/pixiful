@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-export const APP = "pixel-editor/";
+export const APP = "pixiful/";
 
 /** Opens the standalone app with a clean autosave slot and waits until ready. */
 export async function openApp(page: Page, opts: { keepStorage?: boolean } = {}) {
@@ -24,9 +24,9 @@ export async function openApp(page: Page, opts: { keepStorage?: boolean } = {}) 
 /** Client coordinates of the centre of document pixel (x, y). */
 export async function docToClient(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
   // The viewport publishes its geometry (device px) on the canvas: panX,panY,zoom,dpr.
-  await page.waitForFunction(() => !!document.querySelector("pixel-editor")?.shadowRoot?.querySelector(".stage canvas")?.getAttribute("data-view"));
+  await page.waitForFunction(() => !!document.querySelector("pixiful-editor")?.shadowRoot?.querySelector(".stage canvas")?.getAttribute("data-view"));
   return page.evaluate(([px, py]) => {
-    const canvas = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
     const [panX, panY, zoom, dpr] = canvas.dataset.view!.split(",").map(Number) as [number, number, number, number];
     const r = canvas.getBoundingClientRect();
     return { x: r.left + (panX + (px + 0.5) * zoom) / dpr, y: r.top + (panY + (py + 0.5) * zoom) / dpr };
@@ -36,7 +36,7 @@ export async function docToClient(page: Page, x: number, y: number): Promise<{ x
 /** RGBA of a pixel in the flattened current frame, via the public export API. */
 export async function pixelAt(page: Page, x: number, y: number): Promise<[number, number, number, number]> {
   return page.evaluate(async ([px, py]) => {
-    const el = document.querySelector("pixel-editor") as unknown as { exportImage(): Promise<Blob> };
+    const el = document.querySelector("pixiful-editor") as unknown as { exportImage(): Promise<Blob> };
     const bmp = await createImageBitmap(await el.exportImage(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     const c = document.createElement("canvas");
     c.width = bmp.width;
@@ -49,7 +49,7 @@ export async function pixelAt(page: Page, x: number, y: number): Promise<[number
 
 /** Picks a palette colour through the colour popover (as a user would). */
 export async function pickColor(page: Page, hex: string) {
-  const ed = page.locator("pixel-editor");
+  const ed = page.locator("pixiful-editor");
   await ed.locator(".well").click();
   await ed.locator(`.swatches [aria-label="${hex}"]`).click();
   await page.keyboard.press("Escape");
@@ -70,7 +70,7 @@ export async function click(page: Page, x: number, y: number) {
 }
 
 export function shadow(page: Page) {
-  return page.locator("pixel-editor");
+  return page.locator("pixiful-editor");
 }
 
 export async function expectNoErrors(errors: string[]) {

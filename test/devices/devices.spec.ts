@@ -56,26 +56,26 @@ export const PROFILES: Profile[] = [
 ];
 
 async function load(page: Page, p: Profile) {
-  await page.goto("pixel-editor/");
+  await page.goto("pixiful/");
   await page.evaluate(() => new Promise<void>((r) => {
     const q = indexedDB.deleteDatabase("pixel-editor");
     q.onsuccess = q.onerror = q.onblocked = () => r();
   }));
-  await page.goto("pixel-editor/");
+  await page.goto("pixiful/");
   await page.waitForFunction(() => document.body.classList.contains("ready"));
-  if (p.theme) await page.evaluate((t) => document.querySelector("pixel-editor")!.setAttribute("theme", t), p.theme);
+  if (p.theme) await page.evaluate((t) => document.querySelector("pixiful-editor")!.setAttribute("theme", t), p.theme);
   // Sample sprite so artwork coverage can be judged.
   await page.evaluate(async () => {
     const w = 32;
     const data = new Uint8ClampedArray(w * w * 4);
     for (let y = 4; y < 28; y++) for (let x = 6; x < 26; x++) data.set([(x * 9) & 255, (y * 7) & 255, 160, 255], (y * w + x) * 4);
-    await (document.querySelector("pixel-editor") as unknown as { open(i: ImageData): Promise<void> }).open(new ImageData(data, w, w));
+    await (document.querySelector("pixiful-editor") as unknown as { open(i: ImageData): Promise<void> }).open(new ImageData(data, w, w));
   });
   await settle(page);
 }
 
 /** Waits until the fitted geometry stops changing (layout + refit settle). */
-const currentView = (page: Page) => page.evaluate(() => document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas")!.getAttribute("data-view") ?? "");
+const currentView = (page: Page) => page.evaluate(() => document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas")!.getAttribute("data-view") ?? "");
 
 /**
  * Waits until the published geometry is current: animations done, the canvas
@@ -84,13 +84,13 @@ const currentView = (page: Page) => page.evaluate(() => document.querySelector("
  */
 async function settle(page: Page, before?: string) {
   // Entry animations scale controls (0.98 to 1); measure only once they have finished.
-  await page.waitForFunction(() => document.querySelector("pixel-editor")!.shadowRoot!.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector("pixiful-editor")!.shadowRoot!.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 5000 }).catch(() => {});
   let last = "";
   let stable = 0;
   for (let i = 0; i < 80 && stable < 3; i++) {
     await page.waitForTimeout(60);
     const v = await page.evaluate(() => {
-      const c = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+      const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
       const view = c.getAttribute("data-view") ?? "";
       const [, , , dpr, pw, ph] = view.split(",").map(Number);
       // Current only when the backing store matches the CSS box and the published view was drawn at that size.
@@ -109,7 +109,7 @@ type Box = { x: number; y: number; w: number; h: number; name: string };
 
 async function measure(page: Page) {
   return page.evaluate(() => {
-    const root = document.querySelector("pixel-editor")!.shadowRoot!;
+    const root = document.querySelector("pixiful-editor")!.shadowRoot!;
     const app = root.querySelector(".app") as HTMLElement;
     const a = app.getBoundingClientRect();
     const rel = (r: DOMRect, name: string) => ({ x: r.left - a.left, y: r.top - a.top, w: r.width, h: r.height, name });
@@ -121,7 +121,7 @@ async function measure(page: Page) {
     const floats = [...root.querySelectorAll(".float")].filter(visible).map((el) => rel(el.getBoundingClientRect(), (el as HTMLElement).className));
     const canvas = root.querySelector(".stage canvas") as HTMLCanvasElement;
     const [panX, panY, zoom, dpr] = canvas.dataset.view!.split(",").map(Number) as [number, number, number, number];
-    const info = (document.querySelector("pixel-editor") as unknown as { info: { width: number; height: number } }).info;
+    const info = (document.querySelector("pixiful-editor") as unknown as { info: { width: number; height: number } }).info;
     const art = { x: panX / dpr, y: panY / dpr, w: (info.width * zoom) / dpr, h: (info.height * zoom) / dpr, name: "artwork" };
     const targets = [...root.querySelectorAll(".float button, .float input")].filter(visible).map((b) => {
       const r = b.getBoundingClientRect();
@@ -192,7 +192,7 @@ for (const p of PROFILES) {
       // Second layer opens Layers on roomy hosts; second frame opens the timeline.
       await page.keyboard.press("Shift+n");
       await page.keyboard.press("Alt+n");
-      const root = page.locator("pixel-editor");
+      const root = page.locator("pixiful-editor");
       if (await root.locator(".panel").isHidden()) {
         const btn = root.getByRole("button", { name: "Layers", exact: true });
         if (await btn.isVisible()) await btn.click();
@@ -206,7 +206,7 @@ for (const p of PROFILES) {
       const problems = check(p, await measure(page), 32);
       // The Layers sheet never paints its own content outside its box.
       const spill = await page.evaluate(() => {
-        const panel = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".panel") as HTMLElement;
+        const panel = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".panel") as HTMLElement;
         return panel.hidden ? 0 : panel.scrollHeight - panel.clientHeight;
       });
       if (spill > 1) problems.push(`Layers panel content overflows its box by ${spill}px`);
@@ -231,11 +231,11 @@ for (const p of PROFILES) {
       // The centre of document pixel (3, 1): robust to engines that truncate tap coordinates.
       const cx = m.art.x + (m.art.w * 3.5) / 32;
       const cy = m.art.y + (m.art.h * 1.5) / 32;
-      const box = (await page.locator("pixel-editor").boundingBox())!;
+      const box = (await page.locator("pixiful-editor").boundingBox())!;
       if (p.touch) await page.touchscreen.tap(box.x + cx, box.y + cy);
       else await page.mouse.click(box.x + cx, box.y + cy);
       const painted = await page.evaluate(async () => {
-        const el = document.querySelector("pixel-editor") as unknown as { exportImage(): Promise<Blob> };
+        const el = document.querySelector("pixiful-editor") as unknown as { exportImage(): Promise<Blob> };
         const bmp = await createImageBitmap(await el.exportImage());
         const c = document.createElement("canvas");
         c.width = bmp.width;

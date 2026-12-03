@@ -8,7 +8,7 @@ The library now has three surfaces. Each one builds on the previous one.
 
 | Surface | For | Entry |
 |---|---|---|
-| Drop-in embed | Apps that want an editor and a saved image or project | `editImage`, `createPixelEditor`, `<pixel-editor>`. Unchanged. |
+| Drop-in embed | Apps that want an editor and a saved image or project | `editImage`, `createPixelEditor`, `<pixiful-editor>`. Unchanged. |
 | Host controller | Apps with their own shell, structure, storage and save flow | `await editor.getController()` |
 | Viewport hooks | Apps that add a tool or a passive overlay to the same canvas | `controller.setInteraction()`, `controller.addOverlay()`, `controller.setDisplay()` |
 

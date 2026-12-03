@@ -113,7 +113,7 @@ test.describe("standalone editor", () => {
     await expect(ed.locator(".frame")).toHaveCount(2);
     await click(page, 5, 5);
     const header = await page.evaluate(async () => {
-      const el = document.querySelector("pixel-editor") as unknown as { exportImage(o: object): Promise<Blob> };
+      const el = document.querySelector("pixiful-editor") as unknown as { exportImage(o: object): Promise<Blob> };
       const b = await el.exportImage({ format: "gif" });
       return new TextDecoder().decode(new Uint8Array(await b.arrayBuffer()).slice(0, 6));
     });
@@ -139,7 +139,7 @@ test.describe("standalone editor", () => {
     await page.keyboard.press("Shift+n");
     await page.keyboard.press("Alt+n");
     const info = await page.evaluate(async () => {
-      const el = document.querySelector("pixel-editor") as unknown as {
+      const el = document.querySelector("pixiful-editor") as unknown as {
         getProject(): Promise<Blob>; loadProject(b: Blob): Promise<void>; newDocument(w: number, h: number): Promise<void>; info: { layers: number; frames: number };
       };
       const p = await el.getProject();

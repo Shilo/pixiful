@@ -28,7 +28,7 @@ export type {
 export type { IconName } from "./ui/icons.js";
 export type { ToolId, ToolAlias, EditorState, ToolOptions } from "./types.js";
 
-export const DEFAULT_TAG = "pixel-editor";
+export const DEFAULT_TAG = "pixiful-editor";
 
 /**
  * Registers the custom element. Idempotent; call once before using the tag
@@ -39,7 +39,7 @@ export function definePixelEditor(tagName: string = DEFAULT_TAG): typeof PixelEd
   const existing = customElements.get(tagName);
   if (existing) {
     if (existing === PixelEditorElement || existing.prototype instanceof PixelEditorElement) return existing as typeof PixelEditorElement;
-    throw new Error(`<${tagName}> is already defined by other code on this page. Register the editor under another name: definePixelEditor("my-pixel-editor").`);
+    throw new Error(`<${tagName}> is already defined by other code on this page. Register the editor under another name: definePixelEditor("my-editor").`);
   }
   // A subclass per tag lets one page register the element under several names.
   const ctor = tagName === DEFAULT_TAG ? PixelEditorElement : class extends PixelEditorElement {};

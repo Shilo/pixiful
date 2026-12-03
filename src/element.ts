@@ -1,5 +1,5 @@
 /**
- * `<pixel-editor>` custom element. This file is deliberately tiny: the
+ * `<pixiful-editor>` custom element. This file is deliberately tiny: the
  * editor engine and UI are fetched with a dynamic import the first time an
  * element connects, so hosts pay nothing until the editor is shown.
  */
@@ -10,7 +10,7 @@ import type { HostEditorController } from "./host/types.js";
 
 export type SaveDetail = SaveResult & { waitUntil(promise: Promise<unknown>): void };
 
-/** Events dispatched by `<pixel-editor>`. */
+/** Events dispatched by `<pixiful-editor>`. */
 export interface PixelEditorEventMap {
   ready: CustomEvent<void>;
   save: CustomEvent<SaveDetail>;
@@ -195,7 +195,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
   private async workspace(): Promise<Workspace> {
     if (this.ws) return this.ws;
     const ws = this.loading ? await this.loading : null;
-    if (!ws) throw new Error("<pixel-editor> must be connected to the document first.");
+    if (!ws) throw new Error("<pixiful-editor> must be connected to the document first.");
     return ws;
   }
 

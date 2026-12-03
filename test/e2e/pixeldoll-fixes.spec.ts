@@ -8,7 +8,7 @@ import { openApp } from "./helpers.js";
 type Ctl = Record<string, (...a: unknown[]) => unknown>;
 
 function ctl<T>(page: Page, body: string): Promise<T> {
-  return page.evaluate(`(async () => { const c = await document.querySelector("pixel-editor").getController(); ${body} })()`) as Promise<T>;
+  return page.evaluate(`(async () => { const c = await document.querySelector("pixiful-editor").getController(); ${body} })()`) as Promise<T>;
 }
 
 /** A host session like PixelDoll's: a 10×10 document, a writable 4×4 piece at (2,3) with four opaque pixels on its bottom row. */
@@ -27,7 +27,7 @@ async function loadBounded(page: Page, extra = "") {
 }
 
 const opaque = (page: Page) => ctl<number>(page, `const m = c.mapping(); const d = c.readCel({ layerId: m.layers.gear, frameId: m.frames.f1 }).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n;`);
-const live = (page: Page) => page.locator("pixel-editor").locator(".sr-only[aria-live]");
+const live = (page: Page) => page.locator("pixiful-editor").locator(".sr-only[aria-live]");
 async function client(page: Page, x: number, y: number) {
   return ctl<{ x: number; y: number }>(page, `return c.documentToClient({ x: ${x}, y: ${y} });`);
 }
@@ -50,13 +50,13 @@ test.describe("1. bounded transforms", () => {
     await openApp(page);
     await loadBounded(page, `c.setTool("move");`);
     const seq = await ctl<number>(page, "return c.getState().sequence;");
-    await page.locator("pixel-editor .stage canvas").focus();
-    await page.locator("pixel-editor").getByRole("button", { name: /Rotate/ }).first().click();
+    await page.locator("pixiful-editor .stage canvas").focus();
+    await page.locator("pixiful-editor").getByRole("button", { name: /Rotate/ }).first().click();
     expect(await ctl<number>(page, "return c.getState().sequence;")).toBe(seq); // nothing committed
     expect(await opaque(page)).toBe(4);
-    await page.locator("pixel-editor .stage canvas").focus();
+    await page.locator("pixiful-editor .stage canvas").focus();
     await page.keyboard.press("Enter"); // explicit placement: refused, still floating
-    await expect(page.locator("pixel-editor .notice")).toContainText("outside this piece");
+    await expect(page.locator("pixiful-editor .notice")).toContainText("outside this piece");
     expect(await ctl<number>(page, "return c.getState().sequence;")).toBe(seq);
     await page.keyboard.press("Escape");
     expect(await opaque(page)).toBe(4);
@@ -66,7 +66,7 @@ test.describe("1. bounded transforms", () => {
   test("a tool change while an overhanging block floats puts it back, never clips it", async ({ page }) => {
     await openApp(page);
     await loadBounded(page, `c.setTool("move");`);
-    await page.locator("pixel-editor").getByRole("button", { name: /Rotate/ }).first().click();
+    await page.locator("pixiful-editor").getByRole("button", { name: /Rotate/ }).first().click();
     await ctl(page, `c.setTool("pencil"); return null;`);
     expect(await opaque(page)).toBe(4);
     expect(await ctl<boolean>(page, "return c.getState().canUndo;")).toBe(false);
@@ -84,7 +84,7 @@ test.describe("3. one Undo rule for live gestures", () => {
         cancel(r) { window.__log.push("cancel:" + r); },
       }; } });`);
     const a = await client(page, 5, 5);
-    await page.locator("pixel-editor .stage canvas").focus();
+    await page.locator("pixiful-editor .stage canvas").focus();
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
     await page.mouse.move(a.x + 20, a.y + 10, { steps: 3 });
@@ -115,7 +115,7 @@ test.describe("3. one Undo rule for live gestures", () => {
     expect(await page.evaluate(() => (window as unknown as { __log: string[] }).__log)).toEqual(["cancel:undo"]);
     expect(await ctl(page, `return c.getDraft("wrist");`)).toEqual({ x: 2 });
     // With nothing live, the toolbar's Undo undoes.
-    await page.locator("pixel-editor").getByRole("button", { name: "Undo", exact: true }).click();
+    await page.locator("pixiful-editor").getByRole("button", { name: "Undo", exact: true }).click();
     expect(await ctl(page, `return c.getDraft("wrist");`)).toEqual({ x: 1 });
   });
 
@@ -124,7 +124,7 @@ test.describe("3. one Undo rule for live gestures", () => {
     await loadBounded(page, `c.execute({ type: "draft", label: "Right wrist", set: { wrist: { x: 2 } } }); c.setTool("pencil");`);
     const a = await client(page, 3.5, 4.5);
     const b = await client(page, 4.5, 4.5);
-    await page.locator("pixel-editor .stage canvas").focus();
+    await page.locator("pixiful-editor .stage canvas").focus();
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 2 });
@@ -146,7 +146,7 @@ test.describe("4. host Save control and file actions", () => {
       window.__saves = 0;
       c.subscribe((e) => { if (e.type === "save-requested") window.__saves++; });
       c.setSaveControl({ visible: true, label: "Save to Studio" });`);
-    const ed = page.locator("pixel-editor");
+    const ed = page.locator("pixiful-editor");
     const save = ed.getByRole("button", { name: "Save to Studio" });
     await expect(save).toBeVisible();
     await save.click();
@@ -154,7 +154,7 @@ test.describe("4. host Save control and file actions", () => {
     await ctl(page, `c.setSaveState({ status: "saving" }); return null;`);
     await expect(ed.locator(".save-btn")).toHaveText("Saving…");
     await expect(ed.locator(".save-btn")).toBeDisabled();
-    await page.locator("pixel-editor .stage canvas").focus();
+    await page.locator("pixiful-editor .stage canvas").focus();
     await page.keyboard.press("ControlOrMeta+s"); // no second request while saving
     await page.waitForTimeout(100);
     expect(await page.evaluate(() => (window as unknown as { __saves: number }).__saves)).toBe(1);
@@ -172,7 +172,7 @@ test.describe("4. host Save control and file actions", () => {
   test("under fixed structure, Export and the file and structure rows are not offered", async ({ page }) => {
     await openApp(page);
     await loadBounded(page, `c.setSaveControl({ visible: true });`);
-    const ed = page.locator("pixel-editor");
+    const ed = page.locator("pixiful-editor");
     await expect(ed.getByRole("button", { name: "Export", exact: true })).toBeHidden();
     await ed.locator(".doc-btn").click();
     for (const name of [/^New/, /^Open/, /^Canvas size/, /^Export/, /Download project file/]) {
@@ -224,7 +224,7 @@ window.ready = true;
     await page.evaluate(([bw, bh]) => ((document.querySelector("#box") as HTMLElement).style.cssText = `width:${bw}px;height:${bh}px`), [w, hgt] as const);
     await page.waitForTimeout(450);
     const r = await page.evaluate(() => {
-      const el = document.querySelector("pixel-editor")!;
+      const el = document.querySelector("pixiful-editor")!;
       const root = el.shadowRoot!;
       const host = el.getBoundingClientRect();
       const canvas = root.querySelector(".stage canvas") as HTMLCanvasElement;
@@ -282,7 +282,7 @@ window.ready = true;
   test("pressing Animate on a host too short for the timeline never brings back the overlap, and says why", async ({ page }) => {
     await openCompact(page);
     await check(page, 425, 142, "before Animate");
-    const ed = page.locator("pixel-editor");
+    const ed = page.locator("pixiful-editor");
     for (const _ of [0, 1]) {
       await ed.getByRole("button", { name: "Animate" }).click();
       await check(page, 425, 142, "after Animate");
@@ -295,7 +295,7 @@ window.ready = true;
   test("pressing Animate while the timeline is hidden for room never dismisses it: the notice shows on the first press and it returns", async ({ page }) => {
     await openCompact(page);
     await check(page, 425, 142, "cold, timeline stepped back");
-    const ed = page.locator("pixel-editor");
+    const ed = page.locator("pixiful-editor");
     await ed.getByRole("button", { name: "Animate" }).click(); // case B: one press
     await expect(ed.locator(".notice")).toContainText("No room for the timeline");
     await check(page, 425, 400, "grown");
@@ -319,7 +319,7 @@ window.ready = true;
   test("a 280×280 embed with two frames keeps its timeline", async ({ page }) => {
     await openCompact(page);
     await check(page, 280, 280, "280×280");
-    await expect(page.locator("pixel-editor").locator(".timeline")).toBeVisible();
+    await expect(page.locator("pixiful-editor").locator(".timeline")).toBeVisible();
   });
 });
 
@@ -327,10 +327,10 @@ test.describe("review of 9da84d8", () => {
   test("Save is refused (not silently put back) while an overhanging block floats", async ({ page }) => {
     await openApp(page);
     await loadBounded(page, `window.__saves = 0; c.subscribe((e) => { if (e.type === "save-requested") window.__saves++; }); c.setTool("move"); c.setSaveControl({ visible: true });`);
-    await page.locator("pixel-editor").getByRole("button", { name: /Rotate/ }).first().click();
-    await page.locator("pixel-editor .stage canvas").focus();
+    await page.locator("pixiful-editor").getByRole("button", { name: /Rotate/ }).first().click();
+    await page.locator("pixiful-editor .stage canvas").focus();
     await page.keyboard.press("ControlOrMeta+s");
-    await expect(page.locator("pixel-editor .notice")).toContainText("Place the selection inside the piece");
+    await expect(page.locator("pixiful-editor .notice")).toContainText("Place the selection inside the piece");
     expect(await page.evaluate(() => (window as unknown as { __saves: number }).__saves)).toBe(0);
     // The block is still floating: Escape puts it back, then Save is sent.
     await page.keyboard.press("Escape");
@@ -342,8 +342,8 @@ test.describe("review of 9da84d8", () => {
   test("Redo waits while a block floats", async ({ page }) => {
     await openApp(page);
     await loadBounded(page, `c.execute({ type: "draft", label: "Right wrist", set: { wrist: { x: 2 } } }); c.undo(); c.setTool("move");`);
-    await page.locator("pixel-editor").getByRole("button", { name: /Rotate/ }).first().click(); // overhangs: floating
-    await page.locator("pixel-editor .stage canvas").focus();
+    await page.locator("pixiful-editor").getByRole("button", { name: /Rotate/ }).first().click(); // overhangs: floating
+    await page.locator("pixiful-editor .stage canvas").focus();
     await page.keyboard.press("ControlOrMeta+Shift+z"); // redo: ignored while floating
     expect(await ctl(page, `return c.getDraft("wrist");`)).toEqual({ x: 1 });
     await page.keyboard.press("ControlOrMeta+z");
@@ -355,7 +355,7 @@ test.describe("review of 9da84d8", () => {
     test.skip(browserName !== "chromium", "a synthetic Ctrl+V only fires a paste event in Chromium");
     await openApp(page);
     await loadBounded(page, `c.setTool("move");`);
-    await page.locator("pixel-editor .stage canvas").focus();
+    await page.locator("pixiful-editor .stage canvas").focus();
     await page.keyboard.press("ControlOrMeta+c");
     await page.keyboard.press("ControlOrMeta+v");
     await expect.poll(() => ctl(page, "return c.getState().dirty;")).toBe(true);
@@ -367,11 +367,11 @@ test.describe("review of 9da84d8", () => {
     await openApp(page);
     await loadBounded(page, `c.setSaveControl({ visible: true }); c.execute({ type: "draft", label: "x", set: { a: 1 } });`);
     await ctl(page, `window.__snap = c.capture(); c.setSaveState({ status: "saving" }); return null;`);
-    await expect(page.locator("pixel-editor .save-btn")).toBeDisabled();
+    await expect(page.locator("pixiful-editor .save-btn")).toBeDisabled();
     await ctl(page, `c.acknowledgeSaved(window.__snap.token); return null;`);
-    await expect(page.locator("pixel-editor .save-btn")).toBeEnabled();
+    await expect(page.locator("pixiful-editor .save-btn")).toBeEnabled();
     await ctl(page, `c.setSaveState({ status: "saving" }); c.load({ width: 4, height: 4, layers: [{ key: "a" }], frames: [{ key: "1" }] }); return null;`);
-    await expect(page.locator("pixel-editor .save-btn")).toBeEnabled(); // a new session starts idle
+    await expect(page.locator("pixiful-editor .save-btn")).toBeEnabled(); // a new session starts idle
   });
 });
 
@@ -411,7 +411,7 @@ window.ready = true;
 
   test("Escape closes the editor's Document menu and nothing else; focus returns to its button", async ({ page }) => {
     const { errors } = await openInDialog(page);
-    const ed = page.locator("pixel-editor");
+    const ed = page.locator("pixiful-editor");
     await ed.locator(".doc-btn").click();
     await expect(ed.getByRole("menuitem", { name: /^Save/ })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -424,7 +424,7 @@ window.ready = true;
 
   test("Escape in an editor popover or field is consumed; with nothing open in the editor, Escape reaches the host", async ({ page }) => {
     const { errors } = await openInDialog(page);
-    const ed = page.locator("pixel-editor");
+    const ed = page.locator("pixiful-editor");
     // A field inside the colour popover: one Escape closes the popover (focus returns to the well).
     await ed.locator(".well").first().click();
     await ed.locator(".pop input").first().focus();
@@ -442,7 +442,7 @@ window.ready = true;
     await page.mouse.up();
     expect(await sheetOpen(page)).toBe(true);
     // Nothing open or live in the editor: Escape is the host's (its dialog may close).
-    await page.locator("pixel-editor .stage canvas").focus();
+    await page.locator("pixiful-editor .stage canvas").focus();
     await page.keyboard.press("Escape");
     expect(await page.evaluate(() => (window as unknown as { cancels: number }).cancels)).toBe(1);
     expect(errors).toEqual([]);
@@ -490,7 +490,7 @@ window.ready = true;
 </script>` }));
     await page.goto("studio/index.html");
     await page.waitForFunction(() => (window as unknown as { ready: boolean }).ready);
-    const save = page.locator("pixel-editor").locator(".save-btn");
+    const save = page.locator("pixiful-editor").locator(".save-btn");
     for (const [width, height] of [[1440, 900], [844, 390], [320, 568], [1440, 900], [844, 390]] as const) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(400);

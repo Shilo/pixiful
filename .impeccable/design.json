@@ -8,7 +8,7 @@
         "role": "primary",
         "displayName": "System Blue (indicator)",
         "canonical": "#0a84ff",
-        "cssVar": "--pe-accent",
+        "cssVar": "--pixiful-accent",
         "tonalRamp": [
           "oklch(22% 0.06 255)",
           "oklch(32% 0.10 255)",
@@ -24,13 +24,13 @@
         "role": "primary",
         "displayName": "System Blue (indicator, light)",
         "canonical": "#007aff",
-        "cssVar": "--pe-accent"
+        "cssVar": "--pixiful-accent"
       },
       "accent-fill": {
         "role": "primary",
         "displayName": "Deep System Blue (fill)",
         "canonical": "#0062cc",
-        "cssVar": "--pe-accent-fill",
+        "cssVar": "--pixiful-accent-fill",
         "tonalRamp": [
           "oklch(20% 0.06 257)",
           "oklch(29% 0.10 257)",
@@ -46,31 +46,31 @@
         "role": "primary",
         "displayName": "Deep System Blue (hover)",
         "canonical": "#0a6fe0",
-        "cssVar": "--pe-accent-fill-hover"
+        "cssVar": "--pixiful-accent-fill-hover"
       },
       "accent-fill-hover-light": {
         "role": "primary",
         "displayName": "Deep System Blue (hover, light)",
         "canonical": "#0055b3",
-        "cssVar": "--pe-accent-fill-hover"
+        "cssVar": "--pixiful-accent-fill-hover"
       },
       "accent-tint": {
         "role": "primary",
         "displayName": "Blue Tint",
         "canonical": "rgba(10, 132, 255, 0.22)",
-        "cssVar": "--pe-accent-tint"
+        "cssVar": "--pixiful-accent-tint"
       },
       "on-accent": {
         "role": "primary",
         "displayName": "On Blue",
         "canonical": "#ffffff",
-        "cssVar": "--pe-on-accent"
+        "cssVar": "--pixiful-on-accent"
       },
       "success": {
         "role": "secondary",
         "displayName": "System Green (switch on)",
         "canonical": "#30d158",
-        "cssVar": "--pe-success",
+        "cssVar": "--pixiful-success",
         "tonalRamp": [
           "oklch(22% 0.05 148)",
           "oklch(32% 0.09 148)",
@@ -86,13 +86,13 @@
         "role": "secondary",
         "displayName": "System Green (light)",
         "canonical": "#248a3d",
-        "cssVar": "--pe-success"
+        "cssVar": "--pixiful-success"
       },
       "danger": {
         "role": "tertiary",
         "displayName": "System Red (danger)",
         "canonical": "#ff6961",
-        "cssVar": "--pe-danger",
+        "cssVar": "--pixiful-danger",
         "tonalRamp": [
           "oklch(22% 0.06 25)",
           "oklch(32% 0.11 25)",
@@ -108,13 +108,13 @@
         "role": "tertiary",
         "displayName": "System Red (light)",
         "canonical": "#d70015",
-        "cssVar": "--pe-danger"
+        "cssVar": "--pixiful-danger"
       },
       "matte": {
         "role": "neutral",
         "displayName": "Studio Matte",
         "canonical": "#161618",
-        "cssVar": "--pe-matte",
+        "cssVar": "--pixiful-matte",
         "tonalRamp": [
           "oklch(15% 0.004 286)",
           "oklch(20% 0.004 286)",
@@ -130,25 +130,25 @@
         "role": "neutral",
         "displayName": "Studio Matte (light)",
         "canonical": "#ececf0",
-        "cssVar": "--pe-matte"
+        "cssVar": "--pixiful-matte"
       },
       "surface": {
         "role": "neutral",
         "displayName": "Floating Surface",
         "canonical": "rgba(38, 38, 42, 0.94)",
-        "cssVar": "--pe-surface"
+        "cssVar": "--pixiful-surface"
       },
       "surface-light": {
         "role": "neutral",
         "displayName": "Floating Surface (light)",
         "canonical": "rgba(255, 255, 255, 0.95)",
-        "cssVar": "--pe-surface"
+        "cssVar": "--pixiful-surface"
       },
       "surface-solid": {
         "role": "neutral",
         "displayName": "Solid Sheet",
         "canonical": "#26262a",
-        "cssVar": "--pe-surface-solid",
+        "cssVar": "--pixiful-surface-solid",
         "tonalRamp": [
           "oklch(16% 0.005 286)",
           "oklch(22% 0.005 286)",
@@ -164,103 +164,103 @@
         "role": "neutral",
         "displayName": "Solid Sheet (light)",
         "canonical": "#ffffff",
-        "cssVar": "--pe-surface-solid"
+        "cssVar": "--pixiful-surface-solid"
       },
       "surface-2": {
         "role": "neutral",
         "displayName": "Raised Segment",
         "canonical": "#2f2f34",
-        "cssVar": "--pe-surface-2"
+        "cssVar": "--pixiful-surface-2"
       },
       "surface-2-light": {
         "role": "neutral",
         "displayName": "Raised Segment (light)",
         "canonical": "#f2f2f6",
-        "cssVar": "--pe-surface-2"
+        "cssVar": "--pixiful-surface-2"
       },
       "border": {
         "role": "neutral",
         "displayName": "Hairline",
         "canonical": "rgba(255, 255, 255, 0.1)",
-        "cssVar": "--pe-border"
+        "cssVar": "--pixiful-border"
       },
       "separator": {
         "role": "neutral",
         "displayName": "Separator",
         "canonical": "rgba(255, 255, 255, 0.1)",
-        "cssVar": "--pe-separator"
+        "cssVar": "--pixiful-separator"
       },
       "fill": {
         "role": "neutral",
         "displayName": "Fill",
         "canonical": "rgba(118, 118, 128, 0.24)",
-        "cssVar": "--pe-fill"
+        "cssVar": "--pixiful-fill"
       },
       "fill-2": {
         "role": "neutral",
         "displayName": "Quiet Fill",
         "canonical": "rgba(118, 118, 128, 0.16)",
-        "cssVar": "--pe-fill-2"
+        "cssVar": "--pixiful-fill-2"
       },
       "hover": {
         "role": "neutral",
         "displayName": "Hover Wash",
         "canonical": "rgba(255, 255, 255, 0.08)",
-        "cssVar": "--pe-hover"
+        "cssVar": "--pixiful-hover"
       },
       "press": {
         "role": "neutral",
         "displayName": "Press Wash",
         "canonical": "rgba(255, 255, 255, 0.14)",
-        "cssVar": "--pe-press"
+        "cssVar": "--pixiful-press"
       },
       "label": {
         "role": "neutral",
         "displayName": "Label",
         "canonical": "rgba(255, 255, 255, 0.92)",
-        "cssVar": "--pe-label"
+        "cssVar": "--pixiful-label"
       },
       "label-2": {
         "role": "neutral",
         "displayName": "Secondary Label",
         "canonical": "rgba(235, 235, 245, 0.68)",
-        "cssVar": "--pe-label-2"
+        "cssVar": "--pixiful-label-2"
       },
       "label-3": {
         "role": "neutral",
         "displayName": "Tertiary Label (disabled)",
         "canonical": "rgba(235, 235, 245, 0.46)",
-        "cssVar": "--pe-label-3"
+        "cssVar": "--pixiful-label-3"
       },
       "check-a": {
         "role": "neutral",
         "displayName": "Paper (light cell)",
         "canonical": "#e4e4e9",
-        "cssVar": "--pe-check-a"
+        "cssVar": "--pixiful-check-a"
       },
       "check-b": {
         "role": "neutral",
         "displayName": "Paper (dark cell)",
         "canonical": "#dbdbe1",
-        "cssVar": "--pe-check-b"
+        "cssVar": "--pixiful-check-b"
       },
       "artboard-shadow": {
         "role": "neutral",
         "displayName": "Artboard Shadow",
         "canonical": "rgba(0, 0, 0, 0.5)",
-        "cssVar": "--pe-artboard-shadow-color"
+        "cssVar": "--pixiful-artboard-shadow-color"
       },
       "grid": {
         "role": "neutral",
         "displayName": "Pixel Grid",
         "canonical": "rgba(0, 0, 0, 0.09)",
-        "cssVar": "--pe-grid"
+        "cssVar": "--pixiful-grid"
       },
       "tip": {
         "role": "neutral",
         "displayName": "Tooltip Plate",
         "canonical": "#3d3d43",
-        "cssVar": "--pe-tip"
+        "cssVar": "--pixiful-tip"
       }
     },
     "typographyMeta": {
@@ -290,32 +290,32 @@
         "name": "float",
         "value": "0 8px 28px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.32)",
         "light": "0 8px 28px rgba(20, 20, 50, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08)",
-        "cssVar": "--pe-shadow",
+        "cssVar": "--pixiful-shadow",
         "purpose": "Every floating group (bars, rail, zoom, timeline, panels) and notices."
       },
       {
         "name": "pop",
         "value": "0 18px 50px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35)",
         "light": "0 18px 50px rgba(20, 20, 50, 0.2), 0 2px 6px rgba(0, 0, 0, 0.1)",
-        "cssVar": "--pe-shadow-pop",
+        "cssVar": "--pixiful-shadow-pop",
         "purpose": "Popovers, menus and dialogs above the floating layer."
       },
       {
         "name": "artboard",
-        "value": "canvas shadowBlur 36px, shadowOffsetY 10px, colour --pe-artboard-shadow-color",
+        "value": "canvas shadowBlur 36px, shadowOffsetY 10px, colour --pixiful-artboard-shadow-color",
         "purpose": "The artwork's single resting shadow on the matte, drawn in the viewport canvas."
       },
       {
         "name": "raised-segment",
-        "value": "0 1px 3px rgba(0, 0, 0, 0.25), 0 0 0 0.5px var(--pe-border)",
-        "light": "0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px var(--pe-border)",
+        "value": "0 1px 3px rgba(0, 0, 0, 0.25), 0 0 0 0.5px var(--pixiful-border)",
+        "light": "0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px var(--pixiful-border)",
         "purpose": "Selected segment of a segmented control."
       },
       {
         "name": "swatch-ring",
         "value": "inset 0 0 0 1px rgba(235, 235, 245, 0.42)",
         "light": "inset 0 0 0 1px rgba(60, 60, 67, 0.36)",
-        "cssVar": "--pe-swatch-ring",
+        "cssVar": "--pixiful-swatch-ring",
         "purpose": "Hairline keeping any swatch colour visible; selection adds 0 0 0 2px surface-solid, 0 0 0 4px accent."
       }
     ],
@@ -323,13 +323,13 @@
       {
         "name": "ease",
         "value": "cubic-bezier(0.2, 0, 0, 1)",
-        "cssVar": "--pe-ease",
+        "cssVar": "--pixiful-ease",
         "purpose": "Every UI transition and sheet entrance."
       },
       {
         "name": "duration",
         "value": "200ms",
-        "cssVar": "--pe-dur",
+        "cssVar": "--pixiful-dur",
         "purpose": "Sheets fading and scaling from 0.98, switch slides, chrome receding while stroking. 0ms under prefers-reduced-motion."
       },
       {
@@ -520,9 +520,9 @@
       "**Do** use `accent` (#0a84ff / #007aff) for rings, outlines and indicators, and `accent-fill` (#0062cc) for any filled state that carries text or an icon.",
       "**Do** make every bar a capsule and every tool and swatch a circle; keep nested radii concentric.",
       "**Do** give every floating group a 0.5px hairline and the float shadow, and every popover, menu and dialog the pop shadow on a solid sheet.",
-      "**Do** size controls from `--pe-ctl` and `--pe-tool` (32/40px, 44px on coarse pointers) and inset groups 12px from the host edge.",
+      "**Do** size controls from `--pixiful-ctl` and `--pixiful-tool` (32/40px, 44px on coarse pointers) and inset groups 12px from the host edge.",
       "**Do** adapt with container queries on the editor's box, and shed secondary buttons into the Document menu before letting groups collide.",
-      "**Do** expose any new colour, size or radius as a `--pe-` custom property on the host, with dark, light and auto values.",
+      "**Do** expose any new colour, size or radius as a `--pixiful-` custom property on the host, with dark, light and auto values.",
       "**Do** use Lucide line icons at 1.75px stroke; draw new icons on the same grid.",
       "**Do** fade floating chrome to 50% while a stroke is in progress, and set every duration to 0 under reduced motion."
     ],

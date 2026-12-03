@@ -7,20 +7,20 @@
     <style>
       body { margin: 0; font: 14px system-ui, sans-serif; }
       header { padding: 12px 16px; }
-      pixel-editor { display: block; height: 70vh; }
+      pixiful-editor { display: block; height: 70vh; }
     </style>
   </head>
   <body>
     <header>
-      <strong>Static page.</strong> No bundler: the package's <code>dist/</code> folder is copied to <code>./vendor/pixel-editor/</code>.
+      <strong>Static page.</strong> No bundler: the package's <code>dist/</code> folder is copied to <code>./vendor/pixiful/</code>.
       <span id="log" role="status"></span>
     </header>
     <!-- Declarative use: save-label shows a Save button; the `save` event carries the result. -->
-    <pixel-editor width="32" height="32" name="Tile" save-label="Save tile" theme="light"></pixel-editor>
+    <pixiful-editor width="32" height="32" name="Tile" save-label="Save tile" theme="light"></pixiful-editor>
     <script type="module">
-      import { definePixelEditor } from "./vendor/pixel-editor/index.js";
+      import { definePixelEditor } from "./vendor/pixiful/index.js";
       definePixelEditor();
-      const el = document.querySelector("pixel-editor");
+      const el = document.querySelector("pixiful-editor");
       el.addEventListener("save", (e) => {
         // The host persists however it likes; waitUntil keeps the editor in its saving state.
         e.detail.waitUntil(

@@ -12,8 +12,8 @@ const types: Record<string, string> = { ".js": "text/javascript", ".css": "text/
 
 async function openHost(page: Page) {
   const errors: string[] = [];
-  await page.route("**/examples/static-site/vendor/pixel-editor/**", (route) => {
-    const rel = new URL(route.request().url()).pathname.split("/vendor/pixel-editor/")[1]!;
+  await page.route("**/examples/static-site/vendor/pixiful/**", (route) => {
+    const rel = new URL(route.request().url()).pathname.split("/vendor/pixiful/")[1]!;
     const ext = rel.slice(rel.lastIndexOf("."));
     route.fulfill({ body: readFileSync(join(repo, "dist", rel)), contentType: types[ext] ?? "application/octet-stream" });
   });
@@ -36,7 +36,7 @@ const settle = (page: Page) => page.evaluate(() => new Promise<void>((r) => requ
 
 /** Runs code with the controller (`c`) in the page. */
 function withCtl<T>(page: Page, fn: string): Promise<T> {
-  return page.evaluate(`(async () => { const c = await document.querySelector("pixel-editor").getController(); ${fn} })()`) as Promise<T>;
+  return page.evaluate(`(async () => { const c = await document.querySelector("pixiful-editor").getController(); ${fn} })()`) as Promise<T>;
 }
 
 const state = (page: Page) => withCtl<{ sequence: number; target: { layerId: string; frameId: string }; displayFrameId: string; playing: boolean; undoLabel: string | null; zoom: number; hostTool: string | null }>(page, "return c.getState();");
@@ -47,7 +47,7 @@ const clientOf = (page: Page, x: number, y: number) => withCtl<{ x: number; y: n
 async function screenPixel(page: Page, x: number, y: number): Promise<number[]> {
   await settle(page);
   return page.evaluate(([px, py]) => {
-    const canvas = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
     const [panX, panY, zoom] = canvas.dataset.view!.split(",").map(Number) as [number, number, number];
     const cx = Math.floor(panX + (px + 0.5) * zoom);
     const cy = Math.floor(panY + (py + 0.5) * zoom);
@@ -118,7 +118,7 @@ test.describe("host controller example", () => {
     await page.getByRole("group", { name: "Choose a guide" }).getByRole("button", { name: "Back hand" }).click();
     const back = await guide(page, "hand-back");
     // Zoom in twice and pan; the overlay and hit testing use the same transform.
-    const canvas = page.locator("pixel-editor .stage canvas");
+    const canvas = page.locator("pixiful-editor .stage canvas");
     await canvas.focus();
     await page.keyboard.press("+");
     await page.keyboard.press("+");
@@ -146,7 +146,7 @@ test.describe("host controller example", () => {
 
   test("standing reference visit: nudge a guide, come back to the same target and zoom", async ({ page }) => {
     await openHost(page);
-    const canvas = page.locator("pixel-editor .stage canvas");
+    const canvas = page.locator("pixiful-editor .stage canvas");
     await canvas.focus();
     await page.keyboard.press("+");
     const before = await state(page);
@@ -193,13 +193,13 @@ test.describe("host controller example", () => {
   test("fixed structure and replacement are refused from keyboard, drop and element methods", async ({ page }) => {
     const { errors } = await openHost(page);
     const seq = (await state(page)).sequence;
-    const canvas = page.locator("pixel-editor .stage canvas");
+    const canvas = page.locator("pixiful-editor .stage canvas");
     await canvas.focus();
     await page.keyboard.press("Shift+N"); // new layer
     await page.keyboard.press("Alt+N"); // new frame
     await page.keyboard.press("g"); // Fill is not allowed
     const refused = await page.evaluate(async () => {
-      const el = document.querySelector("pixel-editor") as unknown as { open(s: unknown): Promise<void>; newDocument(): Promise<void>; setTool(t: string): void };
+      const el = document.querySelector("pixiful-editor") as unknown as { open(s: unknown): Promise<void>; newDocument(): Promise<void>; setTool(t: string): void };
       const out: string[] = [];
       for (const f of [() => el.open(new ImageData(2, 2)), () => el.newDocument(), async () => el.setTool("fill")]) {
         try {
@@ -212,7 +212,7 @@ test.describe("host controller example", () => {
       // A dropped file is refused too.
       const dt = new DataTransfer();
       dt.items.add(new File([new Uint8Array([137, 80, 78, 71])], "x.png", { type: "image/png" }));
-      const stage = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage")!;
+      const stage = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage")!;
       stage.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
       return out;
     });
@@ -247,7 +247,7 @@ test.describe("host controller example", () => {
     await page.getByRole("button", { name: "Hip" }).click();
     await page.getByRole("button", { name: "Nudge right" }).click();
     const result = await page.evaluate(async () => {
-      const el = document.querySelector("pixel-editor") as unknown as HTMLElement & { getController(): Promise<{ active: boolean; getState(): { sessionId: string; canUndo: boolean } }> };
+      const el = document.querySelector("pixiful-editor") as unknown as HTMLElement & { getController(): Promise<{ active: boolean; getState(): { sessionId: string; canUndo: boolean } }> };
       const old = await el.getController();
       const session = old.getState().sessionId;
       const parent = el.parentElement!;
@@ -276,7 +276,7 @@ test.describe("host tool gesture lifecycle", () => {
     await page.mouse.up();
     // A built-in tool shortcut (B = Pencil) mid-drag: the host tool ends and the release does not paint.
     await page.getByRole("button", { name: "Guides" }).click();
-    await page.locator("pixel-editor .stage canvas").focus();
+    await page.locator("pixiful-editor .stage canvas").focus();
     await dragDoc(page, [hip.x, hip.y], [hip.x + 3, hip.y], { release: false });
     await page.keyboard.press("b");
     await page.mouse.up();
@@ -327,17 +327,17 @@ test.describe("review fixes", () => {
     page.on("filechooser", () => choosers++);
     await page.getByRole("button", { name: "Hip" }).click();
     await page.getByRole("button", { name: "Nudge right" }).click();
-    await page.locator("pixel-editor .stage canvas").focus();
+    await page.locator("pixiful-editor .stage canvas").focus();
     await page.keyboard.press("ControlOrMeta+s");
     await expect(page.locator("#status")).toContainText("Saved to this browser's local storage");
-    await page.locator("pixel-editor .stage canvas").focus();
+    await page.locator("pixiful-editor .stage canvas").focus();
     await page.keyboard.press("ControlOrMeta+o");
     await page.keyboard.press("ControlOrMeta+Shift+e");
     await page.keyboard.press("ControlOrMeta+Alt+n");
     await page.waitForTimeout(300);
     expect(downloads).toBe(0);
     expect(choosers).toBe(0);
-    expect(await page.locator("pixel-editor").evaluate((el) => el.shadowRoot!.querySelectorAll("dialog[open]").length)).toBe(0);
+    expect(await page.locator("pixiful-editor").evaluate((el) => el.shadowRoot!.querySelectorAll("dialog[open]").length)).toBe(0);
     expect(errors).toEqual([]);
   });
 
@@ -354,7 +354,7 @@ test.describe("review fixes", () => {
       await route.fulfill({ body: Buffer.from(png), contentType: "image/png" });
     });
     const result = await page.evaluate(async () => {
-      const el = document.querySelector("pixel-editor") as unknown as { open(s: string): Promise<void>; getController(): Promise<{ setPolicy(p: unknown): void; load(i: unknown): { sessionId: string }; getState(): { sessionId: string; width: number } }> };
+      const el = document.querySelector("pixiful-editor") as unknown as { open(s: string): Promise<void>; getController(): Promise<{ setPolicy(p: unknown): void; load(i: unknown): { sessionId: string }; getState(): { sessionId: string; width: number } }> };
       const c = await el.getController();
       c.setPolicy(null); // replacement allowed when the open starts
       const pending = el.open(new URL("slow.png", location.href).href).catch((e) => String(e));
@@ -370,7 +370,7 @@ test.describe("review fixes", () => {
     const seq = (await state(page)).sequence;
     await page.getByRole("button", { name: "Pencil" }).click();
     await page.getByRole("button", { name: "Guides" }).click();
-    const canvas = page.locator("pixel-editor .stage canvas");
+    const canvas = page.locator("pixiful-editor .stage canvas");
     await canvas.focus();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Enter");
@@ -453,7 +453,7 @@ test("the packaged library exports a GIF through its inlined worker (no sourceMa
   });
   const { errors } = await openHost(page);
   const out = await page.evaluate(async () => {
-    const el = document.querySelector("pixel-editor") as unknown as { exportImage(o: { format: string }): Promise<Blob> };
+    const el = document.querySelector("pixiful-editor") as unknown as { exportImage(o: { format: string }): Promise<Blob> };
     const b = await el.exportImage({ format: "gif" });
     const head = new TextDecoder().decode(new Uint8Array(await b.slice(0, 6).arrayBuffer()));
     return { head, size: b.size, workers: (window as unknown as { __workers: number }).__workers };
@@ -467,13 +467,13 @@ test("the packaged library exports a GIF through its inlined worker (no sourceMa
 test("with a fixed palette, Alt-clicking a swatch shows a notice and throws nothing", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto("pixel-editor/");
+  await page.goto("pixiful/");
   await page.waitForFunction(() => document.body.classList.contains("ready"));
   await page.evaluate(async () => {
-    const el = document.querySelector("pixel-editor") as unknown as { getController(): Promise<{ setPolicy(p: unknown): void }> };
+    const el = document.querySelector("pixiful-editor") as unknown as { getController(): Promise<{ setPolicy(p: unknown): void }> };
     (await el.getController()).setPolicy({ capabilities: { palette: false } });
   });
-  const ed = page.locator("pixel-editor");
+  const ed = page.locator("pixiful-editor");
   await ed.locator(".well").first().click();
   const swatch = ed.locator(".swatches .swatch[data-hex]").first();
   await swatch.click({ modifiers: ["Alt"] });
@@ -484,12 +484,12 @@ test("with a fixed palette, Alt-clicking a swatch shows a notice and throws noth
 test.describe("iteration 6 merge, peer review", () => {
   test("a collapsed dock still shows the editor's tool while a host tool is active, and it opens the tool list", async ({ page }) => {
     await page.setViewportSize({ width: 280, height: 280 });
-    await page.goto("pixel-editor/");
+    await page.goto("pixiful/");
     await page.waitForFunction(() => document.body.classList.contains("ready"));
-    const ed = page.locator("pixel-editor");
+    const ed = page.locator("pixiful-editor");
     await expect(ed.locator(".app")).toHaveClass(/tools-collapsed/);
     await page.evaluate(async () => {
-      const el = document.querySelector("pixel-editor") as unknown as { getController(): Promise<{ setInteraction(i: unknown): void }> };
+      const el = document.querySelector("pixiful-editor") as unknown as { getController(): Promise<{ setInteraction(i: unknown): void }> };
       (await el.getController()).setInteraction({ label: "Guides", begin: () => undefined });
     });
     const visible = ed.locator(".rail > button[data-tool]:visible");
@@ -499,13 +499,13 @@ test.describe("iteration 6 merge, peer review", () => {
   });
 
   test("a fixed palette hides the actions it would refuse", async ({ page }) => {
-    await page.goto("pixel-editor/");
+    await page.goto("pixiful/");
     await page.waitForFunction(() => document.body.classList.contains("ready"));
     await page.evaluate(async () => {
-      const el = document.querySelector("pixel-editor") as unknown as { getController(): Promise<{ setPolicy(p: unknown): void }> };
+      const el = document.querySelector("pixiful-editor") as unknown as { getController(): Promise<{ setPolicy(p: unknown): void }> };
       (await el.getController()).setPolicy({ capabilities: { palette: false } });
     });
-    const ed = page.locator("pixel-editor");
+    const ed = page.locator("pixiful-editor");
     await ed.locator(".well").first().click();
     await expect(ed.locator(".swatch.add")).toBeHidden();
     await expect(ed.locator(".swatches .swatch[data-hex]").first()).not.toHaveAttribute("data-tip", /removes it/);
@@ -514,7 +514,7 @@ test.describe("iteration 6 merge, peer review", () => {
   test("the editor's first-run cue never shows in a host session", async ({ page }) => {
     await openHost(page);
     await withCtl(page, `c.load({ width: 8, height: 8, layers: [{ key: "a" }], frames: [{ key: "1" }] }); return null;`);
-    await expect(page.locator("pixel-editor").locator(".start-hint")).toBeHidden();
+    await expect(page.locator("pixiful-editor").locator(".start-hint")).toBeHidden();
   });
 });
 
@@ -624,7 +624,7 @@ async function openNativeChrome(page: Page, status?: string) {
     window.nativeChrome = { controller, refresh, reconnect, calls };
     refresh();
   }, status);
-  const editor = page.locator("pixel-editor");
+  const editor = page.locator("pixiful-editor");
   await expect(editor.getByRole("combobox", { name: "Direction" })).toBeVisible();
   return editor;
 }
@@ -725,7 +725,7 @@ test.describe("native host chrome", () => {
         const geometry = () => page.evaluate(() => {
           const { controller } = window.nativeChrome;
           const { width, height, zoom } = controller.getState();
-          const root = document.querySelector("pixel-editor")!.shadowRoot!;
+          const root = document.querySelector("pixiful-editor")!.shadowRoot!;
           return {
             lead: root.querySelector(".bar.lead")!.getBoundingClientRect().toJSON(),
             selectors: root.querySelector(".host-controls")!.getBoundingClientRect().toJSON(),
@@ -1071,9 +1071,9 @@ test.describe("native host chrome", () => {
             { id: "mirror", kind: "button", label, icon: "flipH", onClick: () => { calls.push("mirror"); } },
           ],
         });
-        const app = document.querySelector("pixel-editor")!.shadowRoot!.querySelector<HTMLElement>(".app")!;
-        app.style.setProperty("--pe-safe-l", "12px");
-        app.style.setProperty("--pe-safe-r", "10px");
+        const app = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector<HTMLElement>(".app")!;
+        app.style.setProperty("--pixiful-safe-l", "12px");
+        app.style.setProperty("--pixiful-safe-r", "10px");
       }, label);
       const controls = editor.locator(".host-controls");
       const mirror = controls.getByRole("button", { name: label });
@@ -1307,8 +1307,8 @@ test.describe("native host chrome", () => {
   });
 
   test("standalone editor keeps its usual chrome without host configuration", async ({ page }) => {
-    await page.goto("pixel-editor/");
-    const editor = page.locator("pixel-editor");
+    await page.goto("pixiful/");
+    const editor = page.locator("pixiful-editor");
     await expect(editor.getByRole("toolbar", { name: "Document" })).toBeVisible();
     await expect(editor.getByRole("button", { name: "Export" })).toBeVisible();
     await expect(editor.getByRole("button", { name: /Close/ })).toHaveCount(0);

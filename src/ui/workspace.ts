@@ -431,7 +431,7 @@ export class Workspace {
   private measureInsets(ignoreBottom = false): { top: number; right: number; bottom: number; left: number } {
     const padding = 4;
     const style = getComputedStyle(this.app);
-    const safe = (side: string) => Number.parseFloat(style.getPropertyValue(`--pe-safe-${side}`)) || 0;
+    const safe = (side: string) => Number.parseFloat(style.getPropertyValue(`--pixiful-safe-${side}`)) || 0;
     const ins = { top: safe("t") + padding, right: safe("r") + padding, bottom: safe("b") + padding, left: safe("l") + padding };
     if (this.app.dataset.chrome === "none") return ins;
     const a = this.app.getBoundingClientRect();
@@ -490,8 +490,8 @@ export class Workspace {
     app.classList.toggle("ctx-live", !!(this.editor.selection || this.editor.floating));
     // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
     app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "sheet-covers", "tools-collapsed", "pal-off", "tl-compact", "tl-off", "short");
-    for (const v of ["--pe-pal-x", "--pe-pal-max", "--pe-pal-b", "--pe-pal-l", "--pe-ctx-b", "--pe-tl-b", "--pe-tl-left", "--pe-tl-right", "--pe-rail-top", "--pe-rail-shift"]) app.style.removeProperty(v);
-    for (const v of ["--pe-host-ctx-top", "--pe-host-ctx-x", "--pe-protected-bottom", "--pe-save-max"]) app.style.removeProperty(v);
+    for (const v of ["--pixiful-pal-x", "--pixiful-pal-max", "--pixiful-pal-b", "--pixiful-pal-l", "--pixiful-ctx-b", "--pixiful-tl-b", "--pixiful-tl-left", "--pixiful-tl-right", "--pixiful-rail-top", "--pixiful-rail-shift"]) app.style.removeProperty(v);
+    for (const v of ["--pixiful-host-ctx-top", "--pixiful-host-ctx-x", "--pixiful-protected-bottom", "--pixiful-save-max"]) app.style.removeProperty(v);
     this.protectedChromeBottom = 0;
     if (e.well.parentElement !== e.palette) e.palette.prepend(e.well);
     const ar = app.getBoundingClientRect();
@@ -518,7 +518,7 @@ export class Workspace {
     if (save && !save.hidden && hit(lead, trail)) {
       const room = trail.getBoundingClientRect().right - lead.getBoundingClientRect().right - gap;
       const otherWidth = trail.offsetWidth - save.offsetWidth;
-      app.style.setProperty("--pe-save-max", px(Math.floor(room - otherWidth - 1)));
+      app.style.setProperty("--pixiful-save-max", px(Math.floor(room - otherWidth - 1)));
       app.classList.add("save-wrap");
     }
     const bottomOf = (...groups: HTMLElement[]) => Math.max(0, ...groups.filter((group) => group.offsetHeight).map((group) => group.getBoundingClientRect().bottom - ar.top));
@@ -533,12 +533,12 @@ export class Workspace {
     }
     const protectTopControls = (bottom: number) => {
       this.protectedChromeBottom = bottom + gap;
-      app.style.setProperty("--pe-protected-bottom", px(this.protectedChromeBottom));
+      app.style.setProperty("--pixiful-protected-bottom", px(this.protectedChromeBottom));
     };
     let selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
     // Reserve the selector row before sizing the compact dock or the wide options.
     if (hostTop) {
-      app.style.setProperty("--pe-host-ctx-top", px(selectorsBottom + gap));
+      app.style.setProperty("--pixiful-host-ctx-top", px(selectorsBottom + gap));
       protectTopControls(selectorsBottom);
     }
 
@@ -558,17 +558,17 @@ export class Workspace {
       if (cols === 1 && rail.scrollHeight > rail.clientHeight + 1) cols = 2;
       if (cols > 1) {
         app.classList.add("rail-2col");
-        app.style.setProperty("--pe-rail-cols", String(cols));
+        app.style.setProperty("--pixiful-rail-cols", String(cols));
         // Verify after layout; add a column while anything is still cut off.
         while (cols < 4 && rail.getBoundingClientRect().height > room + 16) {
           cols++;
-          app.style.setProperty("--pe-rail-cols", String(cols));
+          app.style.setProperty("--pixiful-rail-cols", String(cols));
         }
       }
       const rr = rail.getBoundingClientRect();
-      app.style.setProperty("--pe-tl-left", px(rr.right - ar.left + 12));
+      app.style.setProperty("--pixiful-tl-left", px(rr.right - ar.left + 12));
       // Keep the timeline clear of an open Layers panel.
-      if (this.drawerOpen && !e.drawer.hidden) app.style.setProperty("--pe-tl-right", px(ar.right - e.drawer.getBoundingClientRect().left + 12));
+      if (this.drawerOpen && !e.drawer.hidden) app.style.setProperty("--pixiful-tl-right", px(ar.right - e.drawer.getBoundingClientRect().left + 12));
     } else {
       // Compact stack, bottom to top: dock, palette row, selection actions, timeline.
       const tool = rail.querySelector<HTMLElement>("button[data-tool]")?.offsetHeight || 44;
@@ -586,15 +586,15 @@ export class Workspace {
       if (single && ar.height - top - (ar.bottom - rail.getBoundingClientRect().top + 8) < MIN_ART) app.classList.add("short");
       const rb = rail.getBoundingClientRect();
       if (single) {
-        app.style.setProperty("--pe-pal-l", px(rb.right - ar.left + 8));
-        app.style.setProperty("--pe-pal-b", px(ar.bottom - rb.bottom));
-      } else app.style.setProperty("--pe-pal-b", px(ar.bottom - rb.top + 8));
+        app.style.setProperty("--pixiful-pal-l", px(rb.right - ar.left + 8));
+        app.style.setProperty("--pixiful-pal-b", px(ar.bottom - rb.bottom));
+      } else app.style.setProperty("--pixiful-pal-b", px(ar.bottom - rb.top + 8));
       // Selection actions that do not fit keep Erase, Deselect and Done; the rest stay in Options.
       if (ctx.scrollWidth > ctx.clientWidth + 1) app.classList.add("ctx-tight");
       let stackTop = ar.bottom - Math.min(rb.top, pal.offsetHeight ? pal.getBoundingClientRect().top : rb.top);
-      app.style.setProperty("--pe-ctx-b", px(stackTop + 8));
+      app.style.setProperty("--pixiful-ctx-b", px(stackTop + 8));
       if (ctx.offsetHeight) stackTop += 8 + ctx.offsetHeight;
-      app.style.setProperty("--pe-tl-b", px(stackTop + 8));
+      app.style.setProperty("--pixiful-tl-b", px(stackTop + 8));
     }
 
     if (!compact) {
@@ -610,8 +610,8 @@ export class Workspace {
         const width = options.getBoundingClientRect().width;
         const combined = hostBounds.width + gap + width;
         const style = getComputedStyle(app);
-        const edge = (side: "l" | "r") => (Number.parseFloat(style.getPropertyValue(`--pe-safe-${side}`)) || 0)
-          + (Number.parseFloat(style.getPropertyValue("--pe-gap")) || 0);
+        const edge = (side: "l" | "r") => (Number.parseFloat(style.getPropertyValue(`--pixiful-safe-${side}`)) || 0)
+          + (Number.parseFloat(style.getPropertyValue("--pixiful-gap")) || 0);
         const left = edge("l");
         const right = ar.width - edge("r");
         if (width && combined <= right - left) {
@@ -624,16 +624,16 @@ export class Workspace {
           const top = fitsFirstRow ? hostBounds.top - ar.top : sidesBottom + gap;
           hostBar.style.left = `${start + hostBounds.width / 2}px`;
           hostBar.style.top = `${top}px`;
-          app.style.setProperty("--pe-host-ctx-x", `${start + hostBounds.width + gap + width / 2}px`);
-          app.style.setProperty("--pe-host-ctx-top", `${top}px`);
+          app.style.setProperty("--pixiful-host-ctx-x", `${start + hostBounds.width + gap + width / 2}px`);
+          app.style.setProperty("--pixiful-host-ctx-top", `${top}px`);
           selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
         } else {
           // Keep the stacked rows when both groups need the full safe width.
           hostBar.style.removeProperty("left");
           hostBar.style.top = stackedHostTop;
           selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
-          app.style.removeProperty("--pe-host-ctx-x");
-          app.style.setProperty("--pe-host-ctx-top", px(selectorsBottom + 8));
+          app.style.removeProperty("--pixiful-host-ctx-x");
+          app.style.setProperty("--pixiful-host-ctx-top", px(selectorsBottom + 8));
         }
       };
       if (hostTop && !ctxOverflow) placeHostOptions(ctx);
@@ -646,8 +646,8 @@ export class Workspace {
       if (hostTop) protectTopControls(Math.max(selectorsBottom, bottomOf(ctx, e.optionsMore)));
       const below = hostTop ? this.protectedChromeBottom + 4 : bottomOf(lead, ctx, e.optionsMore) + 12;
       if (rail.getBoundingClientRect().top - ar.top < below) {
-        app.style.setProperty("--pe-rail-top", px(below));
-        app.style.setProperty("--pe-rail-shift", "none");
+        app.style.setProperty("--pixiful-rail-top", px(below));
+        app.style.setProperty("--pixiful-rail-shift", "none");
       }
     }
     // Measure the inline controls, then determine which actions still need a menu.
@@ -681,14 +681,14 @@ export class Workspace {
       const lo = rail.getBoundingClientRect().right - ar.left + 12;
       let hi = ar.width - 12;
       if (timelineBarShown) {
-        app.style.setProperty("--pe-pal-b", px(ar.bottom - tl.getBoundingClientRect().top + 8));
+        app.style.setProperty("--pixiful-pal-b", px(ar.bottom - tl.getBoundingClientRect().top + 8));
         if (this.drawerOpen && !e.drawer.hidden) hi = e.drawer.getBoundingClientRect().left - ar.left - 12;
       } else if (zoom.offsetWidth) hi = zoom.getBoundingClientRect().left - ar.left - 12;
       const w = Math.max(0, Math.min(pal.offsetWidth, hi - lo));
       const ins = this.measureInsets();
       const mid = (ins.left + ar.width - ins.right) / 2;
-      app.style.setProperty("--pe-pal-max", px(w));
-      app.style.setProperty("--pe-pal-x", px(Math.max(lo + w / 2, Math.min(hi - w / 2, mid))));
+      app.style.setProperty("--pixiful-pal-max", px(w));
+      app.style.setProperty("--pixiful-pal-x", px(Math.max(lo + w / 2, Math.min(hi - w / 2, mid))));
     }
 
     // Compact hosts: the Layers sheet ends above whatever sits below it.
@@ -709,7 +709,7 @@ export class Workspace {
     } else e.drawer.style.removeProperty("max-height");
     // Feedback follows the top controls without contributing to their bounds.
     const feedbackTop = compact ? bottomOf(app.querySelector<HTMLElement>(".zoombar")!) : bottomOf(ctx, e.optionsMore);
-    app.style.setProperty("--pe-feedback-top", px(Math.max(selectorsBottom, feedbackTop, bottomOf(e.exitFocus)) + 4));
+    app.style.setProperty("--pixiful-feedback-top", px(Math.max(selectorsBottom, feedbackTop, bottomOf(e.exitFocus)) + 4));
     this.syncQuickFade();
     if (tlShown && e.frameList.clientWidth !== this.lastFrameListWidth) this.revealFrame();
     this.lastFrameListWidth = e.frameList.clientWidth;
@@ -853,7 +853,7 @@ export class Workspace {
     sub(ed.events.on("dirty", (d) => {
       e.dirtyDot.hidden = !d;
       this.callHost(() => this.opts.onDirtyChange?.(d));
-      this.app.dispatchEvent(new CustomEvent("pe-dirty", { detail: d, bubbles: true, composed: true }));
+      this.app.dispatchEvent(new CustomEvent("pixiful-dirty", { detail: d, bubbles: true, composed: true }));
     }));
 
     roving(e.frameList, ".frame");
@@ -914,7 +914,7 @@ export class Workspace {
     const onScheme = () => this.refreshTheme();
     scheme.addEventListener("change", onScheme);
     this.disposers.push(() => scheme.removeEventListener("change", onScheme));
-    this.app.addEventListener("pe-error", (ev) => {
+    this.app.addEventListener("pixiful-error", (ev) => {
       const err = (ev as CustomEvent).detail;
       if (err instanceof EditRefusedError) return; // already shown
       this.notify(err instanceof Error ? err.message : String(err), "error");
@@ -1237,7 +1237,7 @@ export class Workspace {
     if (this.title !== this.shownTitle) {
       // The standalone app mirrors the name in the browser tab.
       this.shownTitle = this.title;
-      this.app.dispatchEvent(new CustomEvent("pe-title", { detail: this.title, bubbles: true, composed: true }));
+      this.app.dispatchEvent(new CustomEvent("pixiful-title", { detail: this.title, bubbles: true, composed: true }));
     }
     e.docBtn.setAttribute("aria-label", `Document: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
     e.docBtn.dataset.tip = tip(this.title, undefined, ed.doc.can("replaceDocument") ? (ed.dirty ? "Not saved yet · new, open, save and resize" : "New, open, save and resize") : "Editor commands and recovery");
@@ -2272,8 +2272,8 @@ export class Workspace {
     if (placement === "art-side") {
       const artLeft = this.viewport.toClient(0, 0).x - box.left;
       const artRight = this.viewport.toClient(this.editor.doc.width, 0).x - box.left;
-      const safeLeft = (Number.parseFloat(safe.getPropertyValue("--pe-safe-l")) || 0) + 12;
-      const safeRight = vw - (Number.parseFloat(safe.getPropertyValue("--pe-safe-r")) || 0) - 12;
+      const safeLeft = (Number.parseFloat(safe.getPropertyValue("--pixiful-safe-l")) || 0) + 12;
+      const safeRight = vw - (Number.parseFloat(safe.getPropertyValue("--pixiful-safe-r")) || 0) - 12;
       const drawer = this.els.drawer;
       const rightEdge = drawer.offsetWidth ? Math.min(safeRight, drawer.getBoundingClientRect().left - box.left - 8) : safeRight;
       const rail = this.els.rail;
@@ -2291,7 +2291,7 @@ export class Workspace {
     // A tall popover scrolls below them, including in a short landscape embed.
     const minTop = Math.max(8, this.protectedChromeBottom);
     if (this.protectedChromeBottom) {
-      const safeBottom = Number.parseFloat(safe.getPropertyValue("--pe-safe-b")) || 0;
+      const safeBottom = Number.parseFloat(safe.getPropertyValue("--pixiful-safe-b")) || 0;
       const maxBottom = vh - safeBottom - 12;
       let room = maxBottom - minTop;
       if ((placement === "above" || placement === "below") && !content.classList.contains("colors")) {
@@ -2982,7 +2982,7 @@ export class Workspace {
     if (!this.editor.dirty) return true;
     return new Promise((resolve) => {
       let answered = false;
-      const d = this.dialog("Discard unsaved changes?", h("p", { style: "margin:0;color:var(--pe-label-2)" }, `“${this.title}” has changes that are not saved.`), [
+      const d = this.dialog("Discard unsaved changes?", h("p", { style: "margin:0;color:var(--pixiful-label-2)" }, `“${this.title}” has changes that are not saved.`), [
         { label: "Keep editing", run: () => { answered = true; resolve(false); } },
         { label: "Discard", danger: true, run: () => { answered = true; resolve(true); } },
       ]);
@@ -3020,7 +3020,7 @@ export class Workspace {
     this.dialog(
       "New drawing",
       h("div", { style: "display:grid;gap:10px" },
-        h("div", { class: "row" }, h("span", {}, "Size"), f.wi, h("span", {}, "×"), f.hi, h("span", { style: "color:var(--pe-label-2)" }, "px")),
+        h("div", { class: "row" }, h("span", {}, "Size"), f.wi, h("span", {}, "×"), f.hi, h("span", { style: "color:var(--pixiful-label-2)" }, "px")),
         presets,
         h("div", { class: "row" }, h("span", {}, "Background"), selectBox(bgSel))),
       [
@@ -3066,7 +3066,7 @@ export class Workspace {
       h("div", { style: "display:grid;gap:10px" },
         h("div", { class: "row" }, h("span", {}, "Size"), f.wi, h("span", {}, "×"), f.hi),
         h("div", { class: "row" }, h("span", {}, "Keep art at"), grid),
-        h("p", { style: "margin:0;color:var(--pe-label-2)" }, "Adds or trims space around your drawing. Your pixels stay the same size.")),
+        h("p", { style: "margin:0;color:var(--pixiful-label-2)" }, "Adds or trims space around your drawing. Your pixels stay the same size.")),
       [
         { label: "Cancel", run: () => {} },
         { label: "Apply", primary: true, run: () => {
@@ -3814,7 +3814,7 @@ function adoptStyles(root: ShadowRoot): Node {
       sharedSheet = sheet;
     }
     if (!root.adoptedStyleSheets.includes(sharedSheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sharedSheet];
-    return document.createComment(" pixel-editor styles are adopted ");
+    return document.createComment(" pixiful-editor styles are adopted ");
   } catch {
     return h("style", {}, STYLES);
   }

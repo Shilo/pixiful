@@ -31,16 +31,16 @@ const editor = await createPixelEditor(document.querySelector("#panel")!, {
 });
 ```
 
-Creates a `<pixel-editor>` filling the container (give the container a height) and resolves when ready.
+Creates a `<pixiful-editor>` filling the container (give the container a height) and resolves when ready.
 
-## 3. Custom element — `<pixel-editor>`
+## 3. Custom element — `<pixiful-editor>`
 
 ```html
 <script type="module">
   import { definePixelEditor } from "pixiful";
   definePixelEditor();               // or definePixelEditor("my-sprite-editor")
 </script>
-<pixel-editor src="/sprite.png" save-label="Save" theme="light"></pixel-editor>
+<pixiful-editor src="/sprite.png" save-label="Save" theme="light"></pixiful-editor>
 ```
 
 ### Attributes
@@ -132,10 +132,10 @@ interface SaveResult {
 
 ## 6. Theming
 
-Every visual token is a CSS custom property on the host, prefixed `--pe-`, so hosts can restyle without piercing the shadow root:
+Every visual token is a CSS custom property on the host, prefixed `--pixiful-`, so hosts can restyle without piercing the shadow root:
 
 ```css
-pixel-editor { --pe-accent: #ff375f; --pe-accent-fill: #c9184a; --pe-font: "Inter", sans-serif; }
+pixiful-editor { --pixiful-accent: #ff375f; --pixiful-accent-fill: #c9184a; --pixiful-font: "Inter", sans-serif; }
 ```
 
 The full token list is in [DESIGN.md](../../DESIGN.md). Theme changes (the `theme` attribute, or token changes followed by a theme change) apply at runtime without reloading.

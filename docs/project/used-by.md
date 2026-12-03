@@ -24,7 +24,7 @@ Add a row with:
 - **What it is:** one sentence.
 - **How it uses Pixiful:** one of
   - `editImage` (one call, full-screen),
-  - `createPixelEditor` or `<pixel-editor>` (embedded),
+  - `createPixelEditor` or `<pixiful-editor>` (embedded),
   - the host controller,
   - the standalone app.
 

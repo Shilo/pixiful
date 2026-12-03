@@ -19,7 +19,7 @@ const run = (cmd, cwd = repo) => {
   execSync(cmd, { cwd, stdio: "inherit", env: { ...process.env, npm_config_audit: "false", npm_config_fund: "false" } });
 };
 
-const work = mkdtempSync(join(tmpdir(), "pixel-editor-integration-"));
+const work = mkdtempSync(join(tmpdir(), "pixiful-integration-"));
 console.log(`Working directory: ${work}`);
 
 run("npm run build:lib");
@@ -66,7 +66,7 @@ console.log("no sourceMappingURL comments in the package");
 // published tarball alone is enough. The host example's shared logic runs here too.
 const staticDir = join(work, "examples", "static-site");
 cpSync(join(repo, "examples", "static-site"), staticDir, { recursive: true });
-cpSync(join(work, "examples", "vanilla-js", "node_modules", "pixiful", "dist"), join(staticDir, "vendor", "pixel-editor"), { recursive: true });
+cpSync(join(work, "examples", "vanilla-js", "node_modules", "pixiful", "dist"), join(staticDir, "vendor", "pixiful"), { recursive: true });
 cpSync(join(repo, "examples", "host-controller", "src", "host-app.js"), join(staticDir, "host-app.js"));
 cpSync(join(repo, "examples", "host-controller", "src", "host.css"), join(staticDir, "host.css"));
 

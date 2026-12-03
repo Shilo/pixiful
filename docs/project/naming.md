@@ -13,7 +13,7 @@ How the product is named, how its features are named, and the research behind bo
   - **pixiful** in code, package names, URLs and file names.
   - Not PixiFul, PIXIFUL (except in trademark filings), Pixi-ful or Pixelful.
 - **Package:** `pixiful`. It is installed from GitHub release tags for now, not the npm registry ([to do](todo.md) §2 has the npm plan). `pixiful` and `@shilo/pixiful` were both free on npm on 2026-12-03.
-- **Public API that keeps its name:** the `<pixel-editor>` element tag and the `--pe-*` CSS token prefix stay as they are unless the owner decides otherwise (see [to do](todo.md) §1).
+- **Branded public names (owner, 2026-12-03):** the default element tag is `<pixiful-editor>`, theme tokens are `--pixiful-*`, and the element's internal bubbling events are `pixiful-*`. The exported functions and types keep descriptive names (`createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, `editImage`): the package name `pixiful` already brands them. Storage identifiers keep their old names so saved data still opens: the project format `pixel-editor-project` and the autosave database `pixel-editor` (see [to do](todo.md) §1).
 
 ### How it was chosen
 

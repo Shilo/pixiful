@@ -53,11 +53,11 @@ Remove it with `editor.remove()`; the editor tears down its listeners, timers an
 Copy the package's `dist/` folder next to your page (or serve it from your CDN):
 
 ```html
-<pixel-editor width="32" height="32" name="Tile" save-label="Save tile"></pixel-editor>
+<pixiful-editor width="32" height="32" name="Tile" save-label="Save tile"></pixiful-editor>
 <script type="module">
-  import { definePixelEditor } from "./vendor/pixel-editor/index.js";
+  import { definePixelEditor } from "./vendor/pixiful/index.js";
   definePixelEditor();
-  document.querySelector("pixel-editor").addEventListener("save", (e) => {
+  document.querySelector("pixiful-editor").addEventListener("save", (e) => {
     e.detail.waitUntil(fetch("/tiles/1", { method: "PUT", body: e.detail.png }));
   });
 </script>
@@ -81,11 +81,11 @@ onMounted(() => el.value.addEventListener("dirtychange", (e) => (dirty.value = e
 const dirty = ref(false);
 </script>
 <template>
-  <pixel-editor ref="el" src="/sprite.png" save-label="Save" @save="(e) => e.detail.waitUntil(save(e.detail))" style="height: 480px" />
+  <pixiful-editor ref="el" src="/sprite.png" save-label="Save" @save="(e) => e.detail.waitUntil(save(e.detail))" style="height: 480px" />
 </template>
 ```
 
-(Configure Vue to treat `pixel-editor` as a custom element: `compilerOptions.isCustomElement = (tag) => tag === "pixel-editor"`.)
+(Configure Vue to treat `pixiful-editor` as a custom element: `compilerOptions.isCustomElement = (tag) => tag === "pixiful-editor"`.)
 
 **Svelte**
 
@@ -94,7 +94,7 @@ const dirty = ref(false);
   import { definePixelEditor } from "pixiful";
   definePixelEditor();
 </script>
-<pixel-editor src="/sprite.png" save-label="Save" on:save={(e) => e.detail.waitUntil(save(e.detail))} style="height:480px" />
+<pixiful-editor src="/sprite.png" save-label="Save" on:save={(e) => e.detail.waitUntil(save(e.detail))} style="height:480px" />
 ```
 
 Vue and Svelte snippets follow those frameworks' documented custom-element support; they are not part of the automated integration suite (vanilla, TypeScript, React and static pages are).
@@ -105,7 +105,7 @@ Use this when your app owns the structure (which layers and frames exist), the s
 
 | You need | Use |
 |---|---|
-| A drawing surface with the editor's own UI | `createPixelEditor` / `<pixel-editor>` |
+| A drawing surface with the editor's own UI | `createPixelEditor` / `<pixiful-editor>` |
 | The same UI, but fixed structure, protected layers and your own save | `getController()` plus `load` and a policy, with `chrome="full"` or `"minimal"` |
 | Your own toolbar and panels around a bare canvas | `getController()` with `chrome="none"` |
 | Pixel algorithms with no DOM (workers, Node, tests) | `pixiful/core` |
@@ -201,7 +201,7 @@ When nothing is open or live in the editor, Escape is left to the host, for exam
 Pixiful is installed from GitHub release tags, not from the npm registry (see [to do](../project/todo.md) for the npm plan). Each release tag contains the built `dist/` folder.
 
 - **Bundlers (Vite, webpack, Rollup and others).** Install a release: `npm install github:Shilo/pixiful#vX.Y.Z`. Import `pixiful` for the element and the controller types, and `pixiful/core` for DOM-free code. Lazy chunks resolve relative to the entry, so no copy step or asset configuration is needed.
-- **No build step.** Load a release from the jsDelivr CDN, which serves GitHub tags: `https://cdn.jsdelivr.net/gh/Shilo/pixiful@vX.Y.Z/dist/index.js`. Or serve the package's whole `dist/` folder (including `chunks/`, `assets/` and the worker) with relative paths and JavaScript MIME types. Then import `./vendor/pixel-editor/index.js`, or name it in an import map as `examples/static-site/host.html` does.
+- **No build step.** Load a release from the jsDelivr CDN, which serves GitHub tags: `https://cdn.jsdelivr.net/gh/Shilo/pixiful@vX.Y.Z/dist/index.js`. Or serve the package's whole `dist/` folder (including `chunks/`, `assets/` and the worker) with relative paths and JavaScript MIME types. Then import `./vendor/pixiful/index.js`, or name it in an import map as `examples/static-site/host.html` does.
 - **Local tarball.** `npm pack` in a checkout produces an installable tarball; `scripts/integration.mjs` installs it into fresh example apps.
 
 ## Sizing
@@ -224,11 +224,11 @@ The e2e suite checks, in Chromium, Firefox and WebKit, that every visible contro
 ## Theming
 
 ```css
-pixel-editor {
-  --pe-accent: #ff375f;           /* selection, focus */
-  --pe-accent-fill: #c9184a;      /* filled buttons; keep ≥ 4.5:1 with white */
-  --pe-matte: #101418;            /* stage behind the artwork */
-  --pe-font: "Inter", system-ui;  /* UI font (the editor ships none) */
+pixiful-editor {
+  --pixiful-accent: #ff375f;           /* selection, focus */
+  --pixiful-accent-fill: #c9184a;      /* filled buttons; keep ≥ 4.5:1 with white */
+  --pixiful-matte: #101418;            /* stage behind the artwork */
+  --pixiful-font: "Inter", system-ui;  /* UI font (the editor ships none) */
 }
 ```
 

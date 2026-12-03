@@ -1,5 +1,5 @@
 /**
- * Standalone app: the same <pixel-editor> a host app embeds, full-window,
+ * Standalone app: the same <pixiful-editor> a host app embeds, full-window,
  * with local recovery (IndexedDB) and file-based save.
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
@@ -20,7 +20,7 @@ function fileName(title: string): string {
 
 async function start(): Promise<void> {
   definePixelEditor();
-  const el = document.createElement("pixel-editor") as PixelEditorElement;
+  const el = document.createElement("pixiful-editor") as PixelEditorElement;
   el.setAttribute("theme", "auto");
   el.setAttribute("safe-area", "");
   const saved = await loadAutosave().catch(() => null);
@@ -172,7 +172,7 @@ async function start(): Promise<void> {
     document.title = `${el.dirty ? "• " : ""}${title} · Pixiful`;
   };
   for (const type of ["documentchange", "dirtychange"]) el.addEventListener(type, () => setTimeout(syncTabTitle));
-  el.addEventListener("pe-title", syncTabTitle);
+  el.addEventListener("pixiful-title", syncTabTitle);
   syncTabTitle();
   document.body.classList.add("ready");
   el.focus();

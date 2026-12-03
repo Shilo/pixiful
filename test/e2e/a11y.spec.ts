@@ -8,7 +8,7 @@ test.describe("accessibility", () => {
   for (const theme of ["dark", "light"] as const) {
     test(`no WCAG A/AA violations in the main workspace (${theme})`, async ({ page }) => {
       await openApp(page);
-      await page.evaluate((t) => document.querySelector("pixel-editor")!.setAttribute("theme", t), theme);
+      await page.evaluate((t) => document.querySelector("pixiful-editor")!.setAttribute("theme", t), theme);
       await page.keyboard.press("Shift+n"); // opens the layers drawer
       await page.keyboard.press("Alt+n"); // opens the frames strip
       const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
@@ -56,7 +56,7 @@ test.describe("accessibility", () => {
   test("reduced motion disables animation", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openApp(page);
-    const step = await page.evaluate(() => getComputedStyle(document.querySelector("pixel-editor")!).getPropertyValue("--pe-dur").trim());
+    const step = await page.evaluate(() => getComputedStyle(document.querySelector("pixiful-editor")!).getPropertyValue("--pixiful-dur").trim());
     expect(step).toBe("0ms");
   });
 });

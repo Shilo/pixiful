@@ -28,19 +28,19 @@ test.describe("iteration 3", () => {
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.press("ControlOrMeta+c");
     await page.evaluate(async () => {
-      const el = document.querySelector("pixel-editor") as unknown as { exportImage(): Promise<Blob>; getProject(): Promise<Blob> };
+      const el = document.querySelector("pixiful-editor") as unknown as { exportImage(): Promise<Blob>; getProject(): Promise<Blob> };
       // A paste via the internal clipboard; then reads must not place it.
       await el.exportImage();
       await el.getProject();
     });
     await expect(ed.locator(".app")).toBeVisible();
-    expect(await page.evaluate(() => (document.querySelector("pixel-editor") as unknown as { dirty: boolean }).dirty)).toBe(true);
+    expect(await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { dirty: boolean }).dirty)).toBe(true);
   });
 
   test("C4: export options are validated", async ({ page }) => {
     await openApp(page);
     const errors = await page.evaluate(async () => {
-      const el = document.querySelector("pixel-editor") as unknown as { exportImage(o: object): Promise<Blob> };
+      const el = document.querySelector("pixiful-editor") as unknown as { exportImage(o: object): Promise<Blob> };
       const msgs: string[] = [];
       for (const o of [{ format: "bogus" }, { scale: Number.NaN }, { scale: 0 }, { frame: 5 }]) {
         try {
@@ -75,14 +75,14 @@ test.describe("iteration 3", () => {
   test("C3: an over-budget frame duplication is refused with a message", async ({ page }) => {
     await openApp(page);
     await page.evaluate(async () => {
-      const el = document.querySelector("pixel-editor") as unknown as { newDocument(w: number, h: number): Promise<void> };
+      const el = document.querySelector("pixiful-editor") as unknown as { newDocument(w: number, h: number): Promise<void> };
       await el.newDocument(4096, 4096); // 64 MiB per cel
     });
     // 8 layers × 64 MiB would exceed the 512 MiB budget on the 8th allocation.
     // Paint well inside the canvas: a stroke that changes nothing no longer keeps its cel allocated.
     // Focus the editor first and wait for each layer, so no Shift+N is lost to focus timing.
     await shadow(page).locator(".stage canvas").focus();
-    const layers = () => page.evaluate(() => (document.querySelector("pixel-editor") as unknown as { info: { layers: number } }).info.layers);
+    const layers = () => page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { info: { layers: number } }).info.layers);
     for (let i = 0; i < 9; i++) {
       await page.keyboard.press("Shift+n");
       await expect.poll(layers).toBe(i + 2);

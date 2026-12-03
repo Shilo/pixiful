@@ -4,7 +4,7 @@ import type { EditorState } from "../../src/types.js";
 import { click, docToClient, drawLine, openApp, pixelAt, shadow } from "./helpers.js";
 
 type Ed = HTMLElement & { getState(): EditorState | null; exportImage(o?: object): Promise<Blob> };
-const state = (page: Page) => page.evaluate(() => (document.querySelector("pixel-editor") as unknown as Ed).getState());
+const state = (page: Page) => page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as Ed).getState());
 
 test.describe("iteration 6: first run", () => {
   test("the palette bar puts colours one click away", async ({ page }) => {
@@ -55,7 +55,7 @@ test.describe("iteration 6: first run", () => {
     await expect(pop).toBeVisible();
     // "Smaller brush" is disabled at 1 px: focus lands on the first control that can take it.
     await expect(pop.getByRole("button", { name: "Larger brush" })).toBeFocused();
-    const inside = () => page.evaluate(() => !!document.querySelector("pixel-editor")!.shadowRoot!.activeElement?.closest(".options-pop"));
+    const inside = () => page.evaluate(() => !!document.querySelector("pixiful-editor")!.shadowRoot!.activeElement?.closest(".options-pop"));
     for (let i = 0; i < 6; i++) {
       await page.keyboard.press("Tab");
       expect(await inside()).toBe(true);
@@ -88,10 +88,10 @@ test.describe("iteration 6: first run", () => {
     await expect(shadow(page).getByRole("dialog", { name: "Export" })).toBeVisible();
     // No pause between the two keys.
     await page.evaluate(() => {
-      const d = document.querySelector("pixel-editor")!.shadowRoot!.querySelector("dialog")!;
+      const d = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector("dialog")!;
       const key = (k: string, target: Element) => target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true, cancelable: true }));
       key("Escape", d);
-      key("u", document.querySelector("pixel-editor")!.shadowRoot!.activeElement ?? d);
+      key("u", document.querySelector("pixiful-editor")!.shadowRoot!.activeElement ?? d);
     });
     expect((await state(page) as unknown as { tool: string }).tool).toBe("shape");
     // Opened from the keyboard on the canvas, the dialog returns focus there, not to the last thing clicked.
@@ -160,7 +160,7 @@ test.describe("iteration 6: first run", () => {
     await fit.click();
     await expect(fit).toBeHidden();
     // A new drawing starts clean again.
-    await page.evaluate(() => (document.querySelector("pixel-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(16, 16));
+    await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(16, 16));
     await expect(undo).toBeHidden();
   });
 
@@ -190,7 +190,7 @@ test.describe("iteration 6: export", () => {
     expect(size).toEqual([256, 256]);
     // The API default is unchanged: 1×.
     const api = await page.evaluate(async () => {
-      const bmp = await createImageBitmap(await (document.querySelector("pixel-editor") as unknown as Ed).exportImage());
+      const bmp = await createImageBitmap(await (document.querySelector("pixiful-editor") as unknown as Ed).exportImage());
       return bmp.width;
     });
     expect(api).toBe(32);
@@ -211,7 +211,7 @@ test.describe("iteration 6: animation", () => {
     const screen = async (x: number, y: number) => {
       const p = await docToClient(page, x, y);
       return page.evaluate(([cx, cy]) => {
-        const c = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+        const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
         const r = c.getBoundingClientRect();
         const k = c.width / r.width;
         return [...c.getContext("2d")!.getImageData(Math.round((cx - r.left) * k), Math.round((cy - r.top) * k), 1, 1).data];
@@ -236,7 +236,7 @@ test.describe("iteration 6: layers", () => {
     const ed = shadow(page);
     await drawLine(page, [4, 4], [12, 4]);
     await page.keyboard.press("Shift+n"); // second layer: the panel opens
-    const painted = () => page.evaluate(() => [...document.querySelector("pixel-editor")!.shadowRoot!.querySelectorAll<HTMLCanvasElement>(".layer .thumb")].map((t) => {
+    const painted = () => page.evaluate(() => [...document.querySelector("pixiful-editor")!.shadowRoot!.querySelectorAll<HTMLCanvasElement>(".layer .thumb")].map((t) => {
       const d = t.getContext("2d")!.getImageData(0, 0, t.width, t.height).data;
       let n = 0;
       for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
@@ -276,7 +276,7 @@ test.describe("iteration 6: compact hosts", () => {
 
   test('chrome="minimal" keeps the colours in reach on a narrow host', async ({ page }) => {
     await openApp(page);
-    await page.evaluate(() => document.querySelector("pixel-editor")!.setAttribute("chrome", "minimal"));
+    await page.evaluate(() => document.querySelector("pixiful-editor")!.setAttribute("chrome", "minimal"));
     const ed = shadow(page);
     await expect(ed.locator(".well")).toBeVisible();
     await ed.getByRole("option", { name: "#4fa34a" }).click();
@@ -336,7 +336,7 @@ test.describe("iteration 6: touch", () => {
       // CDP adds new points on touchMove only when they appear with a touchStart; send the full set as a start too.
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
     };
-    const view = () => page.evaluate(() => document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".stage canvas")!.getAttribute("data-view"));
+    const view = () => page.evaluate(() => document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas")!.getAttribute("data-view"));
     const before = await view();
     await tap(2);
     await expect.poll(async () => (await pixelAt(page, 5, 5))[3]).toBe(0);
@@ -389,7 +389,7 @@ test.describe("iteration 6: embed API", () => {
   test("setToolOptions sets what getState reports, and refuses bad input whole", async ({ page }) => {
     await openApp(page);
     const r = await page.evaluate(() => {
-      const el = document.querySelector("pixel-editor") as unknown as { getState(): Record<string, unknown>; setToolOptions(o: object): void };
+      const el = document.querySelector("pixiful-editor") as unknown as { getState(): Record<string, unknown>; setToolOptions(o: object): void };
       el.setToolOptions({ mirrorX: true, pixelPerfect: false, fillMode: "everywhere", shapeFilled: true, brushShape: "round" });
       const after = el.getState();
       const errors: string[] = [];
@@ -422,10 +422,10 @@ test.describe("iteration 6: engine fixes that need a page", () => {
     // Focus stayed inside the editor (on Redo or the canvas, by engine), not on the page:
     // the shortcuts still work, each time a history button disables itself.
     const inEditor = () => page.evaluate(() => document.activeElement?.tagName);
-    expect(await inEditor()).toBe("PIXEL-EDITOR");
+    expect(await inEditor()).toBe("PIXIFUL-EDITOR");
     await page.keyboard.press("ControlOrMeta+Shift+z");
     expect((await pixelAt(page, 2, 2))[3]).toBe(255);
-    expect(await inEditor()).toBe("PIXEL-EDITOR");
+    expect(await inEditor()).toBe("PIXIFUL-EDITOR");
     await page.keyboard.press("ControlOrMeta+z");
     expect((await pixelAt(page, 2, 2))[3]).toBe(0);
     await page.keyboard.press("ControlOrMeta+Shift+z");
@@ -436,7 +436,7 @@ test.describe("iteration 6: engine fixes that need a page", () => {
     await openApp(page);
     // A second editor with a host save, laid over the page.
     await page.evaluate(async () => {
-      const el = document.createElement("pixel-editor") as HTMLElement & { options: object; ready: Promise<void> };
+      const el = document.createElement("pixiful-editor") as HTMLElement & { options: object; ready: Promise<void> };
       el.id = "host-ed";
       el.style.cssText = "position:fixed;inset:0;z-index:50;height:100vh";
       const w = window as unknown as { saved: string[] };

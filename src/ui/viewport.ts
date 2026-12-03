@@ -664,15 +664,15 @@ export class Viewport {
     if (x1 > x0 && y1 > y0) {
       // Soft artboard shadow, like a sheet resting on the matte.
       ctx.save();
-      ctx.shadowColor = this.token("--pe-artboard-shadow-color", "rgba(0,0,0,0.38)");
+      ctx.shadowColor = this.token("--pixiful-artboard-shadow-color", "rgba(0,0,0,0.38)");
       ctx.shadowBlur = 36 * this.dpr;
       ctx.shadowOffsetY = 10 * this.dpr;
-      ctx.fillStyle = this.token("--pe-check-a", "#ccc");
+      ctx.fillStyle = this.token("--pixiful-check-a", "#ccc");
       ctx.fillRect(this.panX, this.panY, dw, dh);
       ctx.restore();
-      ctx.fillStyle = this.token("--pe-check-a", "#ccc");
+      ctx.fillStyle = this.token("--pixiful-check-a", "#ccc");
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-      ctx.fillStyle = this.token("--pe-check-b", "#aaa");
+      ctx.fillStyle = this.token("--pixiful-check-b", "#aaa");
       const startCx = Math.floor((x0 - this.panX) / cell);
       const startCy = Math.floor((y0 - this.panY) / cell);
       for (let cy = startCy; this.panY + cy * cell < y1; cy++) {
@@ -693,7 +693,7 @@ export class Viewport {
 
     // Pixel grid once pixels are big enough to read individually.
     if (gridOn) {
-      ctx.fillStyle = this.token("--pe-grid", "rgba(0, 0, 0, 0.18)");
+      ctx.fillStyle = this.token("--pixiful-grid", "rgba(0, 0, 0, 0.18)");
       const gx0 = Math.max(0, Math.floor(-this.panX / z));
       const gx1 = Math.min(doc.width, Math.ceil((W - this.panX) / z));
       const gy0 = Math.max(0, Math.floor(-this.panY / z));
@@ -708,8 +708,8 @@ export class Viewport {
     const artBottom = `${Math.round((this.panY + dh) / this.dpr)}px`;
     const room = (H - (this.panY + dh)) / this.dpr - this.lastInsets.bottom; // insets cached by the last fit, not measured per frame
     const st = this.stage.style;
-    if (st.getPropertyValue("--pe-art-x") !== artX) st.setProperty("--pe-art-x", artX);
-    if (st.getPropertyValue("--pe-art-bottom") !== artBottom) st.setProperty("--pe-art-bottom", artBottom);
+    if (st.getPropertyValue("--pixiful-art-x") !== artX) st.setProperty("--pixiful-art-x", artX);
+    if (st.getPropertyValue("--pixiful-art-bottom") !== artBottom) st.setProperty("--pixiful-art-bottom", artBottom);
     const low = room < 40 || this.panX < 0 || this.panX + dw > W ? "low" : "ok";
     if (this.stage.dataset.artRoom !== low) this.stage.dataset.artRoom = low;
 
@@ -766,7 +766,7 @@ export class Viewport {
     if (!["pencil", "eraser", "fill", "shape"].includes(this.editor.tool)) return;
     const ctx = this.ctx;
     ctx.save();
-    ctx.strokeStyle = this.token("--pe-accent", "#0a84ff");
+    ctx.strokeStyle = this.token("--pixiful-accent", "#0a84ff");
     ctx.lineWidth = Math.max(1, Math.round(this.dpr));
     ctx.setLineDash([6 * this.dpr, 4 * this.dpr]);
     ctx.beginPath();
@@ -896,12 +896,12 @@ export class Viewport {
     const RX = this.insetX; // side strip width (device px)
     const W = this.canvas.width;
     const H = this.canvas.height;
-    const shell = this.token("--pe-surface-solid", "#26262a");
-    const shell2 = this.token("--pe-fill-2", "rgba(118,118,128,0.16)");
-    const rule = this.token("--pe-separator", "rgba(255,255,255,0.1)");
-    const ink = this.token("--pe-label-3", "#999");
-    const current = this.token("--pe-accent-fill", "#0062cc");
-    const currentInk = this.token("--pe-on-accent", "#fff");
+    const shell = this.token("--pixiful-surface-solid", "#26262a");
+    const shell2 = this.token("--pixiful-fill-2", "rgba(118,118,128,0.16)");
+    const rule = this.token("--pixiful-separator", "rgba(255,255,255,0.1)");
+    const ink = this.token("--pixiful-label-3", "#999");
+    const current = this.token("--pixiful-accent-fill", "#0062cc");
+    const currentInk = this.token("--pixiful-on-accent", "#fff");
     const hair = Math.max(1, Math.round(dpr));
     ctx.fillStyle = shell;
     ctx.fillRect(0, 0, W, RY);

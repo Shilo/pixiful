@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-/** Draw one pixel in the middle of the editor canvas found inside `pixel-editor`. */
+/** Draw one pixel in the middle of the editor canvas found inside `pixiful-editor`. */
 async function drawInEditor(page: Page) {
-  const canvas = page.locator("pixel-editor .stage canvas");
+  const canvas = page.locator("pixiful-editor .stage canvas");
   await expect(canvas).toBeVisible();
   const box = (await canvas.boundingBox())!;
   const cx = box.x + box.width / 2 + 8;
@@ -29,12 +29,12 @@ test("vanilla JS: editor chunk is lazy; editImage resolves with the saved PNG", 
   const before = scripts.length;
   expect(scripts.some((s) => /mount/.test(s))).toBe(false); // nothing heavy loaded yet
   await page.getByRole("button", { name: "Edit avatar" }).click();
-  await expect(page.locator("pixel-editor")).toBeVisible();
+  await expect(page.locator("pixiful-editor")).toBeVisible();
   expect(scripts.length).toBeGreaterThan(before); // editor chunk fetched on demand
   await drawInEditor(page);
-  await page.locator("pixel-editor").getByRole("button", { name: "Use this avatar" }).click();
+  await page.locator("pixiful-editor").getByRole("button", { name: "Use this avatar" }).click();
   await expect(page.locator("#status")).toHaveText("Saved 16×16 avatar.");
-  await expect(page.locator("pixel-editor")).toHaveCount(0); // released after closing
+  await expect(page.locator("pixiful-editor")).toHaveCount(0); // released after closing
   expect(await page.evaluate(() => localStorage.getItem("avatar")?.startsWith("data:image/png"))).toBe(true);
   expect(errors).toEqual([]);
 });
@@ -42,7 +42,7 @@ test("vanilla JS: editor chunk is lazy; editImage resolves with the saved PNG", 
 test("vanilla JS: closing without saving resolves null", async ({ page }) => {
   await page.goto("vanilla-js/");
   await page.getByRole("button", { name: "Edit avatar" }).click();
-  await page.locator("pixel-editor").getByRole("button", { name: "Close editor" }).click();
+  await page.locator("pixiful-editor").getByRole("button", { name: "Close editor" }).click();
   await expect(page.locator("#status")).toHaveText("Edit cancelled.");
 });
 
@@ -56,11 +56,11 @@ test("TypeScript: host-owned project persistence survives reload", async ({ page
   await expect(page.locator("#state")).toContainText("All changes saved");
   await page.reload();
   await expect(page.locator("#state")).toHaveText("Ready");
-  const info = await page.evaluate(() => (document.querySelector("pixel-editor") as unknown as { info: { width: number } }).info);
+  const info = await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { info: { width: number } }).info);
   expect(info.width).toBe(24);
   // the restored project contains the drawn pixels
   const hasInk = await page.evaluate(async () => {
-    const el = document.querySelector("pixel-editor") as unknown as { exportImage(): Promise<Blob> };
+    const el = document.querySelector("pixiful-editor") as unknown as { exportImage(): Promise<Blob> };
     const bmp = await createImageBitmap(await el.exportImage());
     const c = document.createElement("canvas");
     c.width = bmp.width;
@@ -79,11 +79,11 @@ test("React: wrapper mounts, reports dirty state and uploads", async ({ page }) 
   await expect(page.locator("main > p[role=status]")).toHaveText("Up to date");
   await drawInEditor(page);
   await expect(page.locator("main > p[role=status]")).toHaveText("Unsaved changes");
-  await page.locator("pixel-editor").getByRole("button", { name: "Upload" }).click();
+  await page.locator("pixiful-editor").getByRole("button", { name: "Upload" }).click();
   await expect(page.getByRole("img", { name: "Uploaded icon" })).toBeVisible();
   await expect(page.locator("main > p[role=status]")).toHaveText("Up to date");
   // StrictMode mounts effects twice: exactly one editor must remain
-  await expect(page.locator("pixel-editor")).toHaveCount(1);
+  await expect(page.locator("pixiful-editor")).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
@@ -91,7 +91,7 @@ test("Static no-build page: declarative element and save event", async ({ page }
   const errors = trackErrors(page);
   await page.goto("static-site/");
   await drawInEditor(page);
-  await page.locator("pixel-editor").getByRole("button", { name: "Save tile" }).click();
+  await page.locator("pixiful-editor").getByRole("button", { name: "Save tile" }).click();
   await expect(page.locator("#log")).toContainText("byte PNG");
   // Host page styles do not leak in, and editor styles do not leak out.
   const bodyFont = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
@@ -110,7 +110,7 @@ async function exerciseHostExample(page: Page, path: string) {
   const errors = trackErrors(page);
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.ready === "true");
-  const ctl = (fn: string) => page.evaluate(`(async () => { const c = await document.querySelector("pixel-editor").getController(); ${fn} })()`);
+  const ctl = (fn: string) => page.evaluate(`(async () => { const c = await document.querySelector("pixiful-editor").getController(); ${fn} })()`);
   const hip = (await ctl(`return c.getDraft("guides").find((g) => g.id === "hip");`)) as { x: number; y: number };
   // Drag a guide with the host tool.
   await page.getByRole("button", { name: "Guides" }).click();
@@ -142,5 +142,5 @@ test("Host controller example (no-build static page with an import map): same ho
   const scripts: string[] = [];
   page.on("request", (r) => r.resourceType() === "script" && scripts.push(r.url()));
   await exerciseHostExample(page, "static-site/host.html");
-  expect(scripts.some((s) => /vendor\/pixel-editor\/chunks\/mount-/.test(s))).toBe(true); // lazy chunk loaded from the copied package
+  expect(scripts.some((s) => /vendor\/pixiful\/chunks\/mount-/.test(s))).toBe(true); // lazy chunk loaded from the copied package
 });

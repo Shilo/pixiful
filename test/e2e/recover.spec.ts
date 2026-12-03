@@ -5,7 +5,7 @@ import { click, openApp, pixelAt } from "./helpers.js";
 test("ignores recovery records without a session ID or edit sequence", async ({ page }) => {
   await openApp(page);
   await page.evaluate(async () => {
-    const editor = document.querySelector("pixel-editor") as HTMLElement & { getProject(): Promise<Blob> };
+    const editor = document.querySelector("pixiful-editor") as HTMLElement & { getProject(): Promise<Blob> };
     const project = await (await editor.getProject()).text();
     await new Promise<void>((resolve, reject) => {
       const request = indexedDB.open("pixel-editor", 2);
@@ -24,7 +24,7 @@ test("ignores recovery records without a session ID or edit sequence", async ({ 
     });
   });
   await page.reload();
-  const editor = page.locator("pixel-editor");
+  const editor = page.locator("pixiful-editor");
   await expect(editor.locator(".doc-btn")).toHaveAccessibleName(/Untitled/);
   await editor.locator(".doc-btn").click();
   await expect(editor.getByRole("menuitem", { name: /Recover previous drawing/ })).toHaveCount(0);
@@ -32,7 +32,7 @@ test("ignores recovery records without a session ID or edit sequence", async ({ 
 
 test("the previous drawing can be recovered from the Document menu, and swapped back", async ({ page }) => {
   const { errors } = await openApp(page);
-  const ed = page.locator("pixel-editor");
+  const ed = page.locator("pixiful-editor");
   const menu = () => ed.locator(".doc-btn").click();
   // Drawing A: one pixel, then a new drawing B with a pixel elsewhere.
   await click(page, 3, 3);
@@ -60,7 +60,7 @@ test("the previous drawing can be recovered from the Document menu, and swapped 
     };
   }), key);
   await expect.poll(stored, { timeout: 10_000 }).toBe(true);
-  await page.evaluate(() => (document.querySelector("pixel-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(32, 32));
+  await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(32, 32));
   await click(page, 10, 10);
   // Drawing B's first recovery write moves A into "previous" (IndexedDB can be slow under load).
   await expect.poll(() => stored("previous"), { timeout: 15_000 }).toBe(true);
@@ -89,7 +89,7 @@ test("the previous drawing can be recovered from the Document menu, and swapped 
 
 test("recovery keeps working after New: an edit made after the new drawing's first (clean) write is stored", async ({ page }) => {
   await openApp(page);
-  await page.evaluate(() => (document.querySelector("pixel-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(32, 32));
+  await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(32, 32));
   await page.waitForTimeout(600); // the clean write after New runs (nothing dirty yet) and must not block later writes
   await click(page, 7, 7);
   const projectHasInk = () => page.evaluate(() => new Promise<boolean>((resolve) => {

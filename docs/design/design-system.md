@@ -9,10 +9,10 @@ Canvas first, controls that float. The artwork is a bright sheet of pixel paper 
 Every token is a CSS custom property on the host element, so integrators can restyle without piercing the shadow root:
 
 ```css
-pixel-editor {
-  --pe-accent: #ff375f;          /* indicators, focus */
-  --pe-accent-fill: #c9184a;     /* filled buttons (keep ≥ 4.5:1 with white) */
-  --pe-font: "Inter", system-ui;
+pixiful-editor {
+  --pixiful-accent: #ff375f;          /* indicators, focus */
+  --pixiful-accent-fill: #c9184a;     /* filled buttons (keep ≥ 4.5:1 with white) */
+  --pixiful-font: "Inter", system-ui;
 }
 ```
 
@@ -22,19 +22,19 @@ pixel-editor {
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
-| `--pe-matte` | `#161618` | `#ececf0` | Stage behind the artboard |
-| `--pe-surface` | `rgba(38,38,42,.94)` | `rgba(255,255,255,.95)` | Floating bars, rail, timeline |
-| `--pe-surface-solid` | `#26262a` | `#ffffff` | Panels, popovers, menus, dialogs |
-| `--pe-label` / `-2` / `-3` | white 92 / 68 / 46 % | black 88 %, `#3c3c43` 78 / 56 % | Primary / secondary / tertiary text |
-| `--pe-accent` | `#0a84ff` | `#007aff` | Focus rings, selection outlines, current frame |
-| `--pe-accent-fill` | `#0062cc` | `#0062cc` | Active tool, selected layer, primary button (white text ≥ 5.5:1) |
-| `--pe-success` | `#30d158` | `#248a3d` | Switch "on" only |
-| `--pe-danger` | `#ff6961` | `#d70015` | Errors only |
-| `--pe-check-a/b` | `#e4e4e9`/`#dbdbe1` | `#fff`/`#f0f0f4` | The paper: transparency checkerboard, light in both themes |
-| `--pe-grid` | black 9 % | black 7 % | Pixel grid lines |
-| `--pe-tip` / `--pe-on-tip` | `#3d3d43` / white 94 % | `#26262b` / `#fff` | Tooltips |
+| `--pixiful-matte` | `#161618` | `#ececf0` | Stage behind the artboard |
+| `--pixiful-surface` | `rgba(38,38,42,.94)` | `rgba(255,255,255,.95)` | Floating bars, rail, timeline |
+| `--pixiful-surface-solid` | `#26262a` | `#ffffff` | Panels, popovers, menus, dialogs |
+| `--pixiful-label` / `-2` / `-3` | white 92 / 68 / 46 % | black 88 %, `#3c3c43` 78 / 56 % | Primary / secondary / tertiary text |
+| `--pixiful-accent` | `#0a84ff` | `#007aff` | Focus rings, selection outlines, current frame |
+| `--pixiful-accent-fill` | `#0062cc` | `#0062cc` | Active tool, selected layer, primary button (white text ≥ 5.5:1) |
+| `--pixiful-success` | `#30d158` | `#248a3d` | Switch "on" only |
+| `--pixiful-danger` | `#ff6961` | `#d70015` | Errors only |
+| `--pixiful-check-a/b` | `#e4e4e9`/`#dbdbe1` | `#fff`/`#f0f0f4` | The paper: transparency checkerboard, light in both themes |
+| `--pixiful-grid` | black 9 % | black 7 % | Pixel grid lines |
+| `--pixiful-tip` / `--pixiful-on-tip` | `#3d3d43` / white 94 % | `#26262b` / `#fff` | Tooltips |
 
-`--pe-mark` (artboard corner marks) was removed in iteration 6 with the marks themselves; setting it has no effect.
+`--pixiful-mark` (artboard corner marks) was removed in iteration 6 with the marks themselves; setting it has no effect.
 
 One accent, one meaning: blue marks what is selected or focused and the single primary action, and nothing else.
 
@@ -61,7 +61,7 @@ Sentence case everywhere, with no uppercase micro-labels. Numerals are tabular.
 | Bars, zoom, timeline | Capsules (radius 999) |
 | Panels, popovers | 14 px radius; dialogs 16 px |
 | Controls inside panels | 8 px radius; segmented 9/7 px (concentric) |
-| Swatches | 28 px circles (44 px coarse) with a hairline ring; palette-bar swatches are 22 px dots in 30 px targets (`--pe-quick-dot`, `--pe-quick`; 30 / 44 px coarse) |
+| Swatches | 28 px circles (44 px coarse) with a hairline ring; palette-bar swatches are 22 px dots in 30 px targets (`--pixiful-quick-dot`, `--pixiful-quick`; 30 / 44 px coarse) |
 
 ## Depth & materials
 

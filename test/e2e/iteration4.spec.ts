@@ -15,13 +15,13 @@ test.describe("iteration 4", () => {
     await openApp(page);
     const r = await page.evaluate(async () => {
       const out: string[] = [];
-      const fresh = document.createElement("pixel-editor") as unknown as El;
+      const fresh = document.createElement("pixiful-editor") as unknown as El;
       try {
         fresh.setTool("move");
       } catch (e) {
         out.push((e as DOMException).name);
       }
-      const el = document.querySelector("pixel-editor") as unknown as El;
+      const el = document.querySelector("pixiful-editor") as unknown as El;
       for (const f of [() => el.setColor("#abcdef", "typo"), () => el.setBrushSize(Number.NaN), () => el.setBrushSize(65), () => el.setTool("lasso")]) {
         try {
           f();
@@ -40,7 +40,7 @@ test.describe("iteration 4", () => {
   test("detaching during the initial load settles ready", async ({ page }) => {
     await openApp(page);
     const name = await page.evaluate(async () => {
-      const el = document.createElement("pixel-editor") as unknown as El & { options: object };
+      const el = document.createElement("pixiful-editor") as unknown as El & { options: object };
       el.options = { image: "/never-responds.png" };
       document.body.append(el);
       await new Promise((r) => setTimeout(r, 50));
@@ -128,7 +128,7 @@ test.describe("iteration 4", () => {
   test("setTool accepts the documented shape and selection aliases", async ({ page }) => {
     await openApp(page);
     const tools = await page.evaluate(() => {
-      const el = document.querySelector("pixel-editor") as unknown as El;
+      const el = document.querySelector("pixiful-editor") as unknown as El;
       return ["line", "rect", "ellipse", "wand"].map((t) => {
         el.setTool(t);
         return el.getState()!.tool;

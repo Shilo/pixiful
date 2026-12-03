@@ -26,7 +26,7 @@ test("startup: loader, lazy chunk and first paint", async ({ page }) => {
   page.on("response", async (r) => {
     if (r.request().resourceType() === "script") bytes[new URL(r.url()).pathname.split("/").pop()!] = (await r.body()).length;
   });
-  await page.goto("pixel-editor/");
+  await page.goto("pixiful/");
   await page.waitForFunction(() => document.body.classList.contains("ready"));
   const t = await page.evaluate(() => {
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
@@ -113,16 +113,16 @@ test("engine micro-benchmarks", async ({ page }) => {
 });
 
 test("interaction: pointer stroke on a 1024×1024, 8-layer document", async ({ page, browserName }) => {
-  await page.goto("pixel-editor/");
+  await page.goto("pixiful/");
   await page.waitForFunction(() => document.body.classList.contains("ready"));
   await page.evaluate(async () => {
-    const el = document.querySelector("pixel-editor") as unknown as { open(i: ImageData): Promise<void> };
+    const el = document.querySelector("pixiful-editor") as unknown as { open(i: ImageData): Promise<void> };
     const data = new Uint8ClampedArray(1024 * 1024 * 4);
     for (let i = 0; i < data.length; i += 4) data.set([i & 255, (i >> 8) & 255, 120, 255], i);
     await el.open(new ImageData(data, 1024, 1024));
   });
   for (let i = 0; i < 7; i++) await page.keyboard.press("Shift+n");
-  const canvas = page.locator("pixel-editor .stage canvas");
+  const canvas = page.locator("pixiful-editor .stage canvas");
   const box = (await canvas.boundingBox())!;
   // Measure main-thread time per pointermove including the resulting frame.
   await page.evaluate(() => {
@@ -158,7 +158,7 @@ test("interaction: pointer stroke on a 1024×1024, 8-layer document", async ({ p
   if (browserName !== "webkit") expect(frames.length).toBeGreaterThan(5); // headless WebKit throttles rAF
   // undo of the whole stroke must be fast
   const undoMs = await page.evaluate(() => {
-    const el = document.querySelector("pixel-editor") as unknown as { undo(): void };
+    const el = document.querySelector("pixiful-editor") as unknown as { undo(): void };
     const t = performance.now();
     el.undo();
     return performance.now() - t;

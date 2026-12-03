@@ -1,4 +1,4 @@
-// Tiny static server for e2e: the app under /pixel-editor/ (GitHub Pages
+// Tiny static server for e2e: the app under /pixiful/ (GitHub Pages
 // project-site layout), the library under /lib/, examples under /examples/.
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -7,7 +7,7 @@ import { extname, join, normalize, resolve } from "node:path";
 const port = Number(process.argv[2] ?? 4317);
 const root = resolve(import.meta.dirname, "../..");
 const mounts = [
-  ["/pixel-editor/", join(root, "dist-app")],
+  ["/pixiful/", join(root, "dist-app")],
   ["/lib/", join(root, "dist")],
   ["/examples/", join(root, "examples")],
 ];

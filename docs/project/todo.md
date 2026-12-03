@@ -13,7 +13,7 @@ Open work after the iteration 6 merge, agreed between the two maintainer session
 The package is installed from GitHub, not the npm registry; see §2.
 
 **Kept on purpose:**
-- The `<pixel-editor>` tag and the `--pe-*` token prefix are public API. Keep them unless the owner wants them renamed.
+- The default tag became `<pixiful-editor>` and the tokens `--pixiful-*` (owner, 2026-12-03). The exported function and type names stay descriptive; see [naming](naming.md) §1.
 - The project file format (`pixel-editor-project`, `.pxproj`) and the autosave database name (`pixel-editor`) stay, so existing files and local recovery keep working.
 - The embedded dialog's default label "Pixel editor" stays generic, because the editor is a guest in host apps ([naming](naming.md) §4 rule 7).
 - "PixelDoll" (capitalised) is a separate host app that embeds this editor, not the old codename. Its mentions and the `pixeldoll-fixes` tests stay.

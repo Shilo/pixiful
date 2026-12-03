@@ -222,7 +222,7 @@ Two words decide every choice:
 
 The tone is casual and friendly. The craft is professional: precise geometry, real contrast, no decoration.
 
-Density is compact on fine pointers (13px type, 32px controls, 12px insets) and grows to 44px targets on coarse pointers. The same chrome runs full-window and inside a host's box down to 280x280. It adapts with container queries on the editor's own box and a measured layout, never viewport media queries, because the editor lives in someone else's page. Every token is a `--pe-` custom property on the host element, so integrators can retheme it without piercing the shadow root. Dark is the default theme; light and auto (follows the OS) are first-class.
+Density is compact on fine pointers (13px type, 32px controls, 12px insets) and grows to 44px targets on coarse pointers. The same chrome runs full-window and inside a host's box down to 280x280. It adapts with container queries on the editor's own box and a measured layout, never viewport media queries, because the editor lives in someone else's page. Every token is a `--pixiful-` custom property on the host element, so integrators can retheme it without piercing the shadow root. Dark is the default theme; light and auto (follows the OS) are first-class.
 
 The world refuses generic SaaS chrome: no cards on cards, no decorative gradients, no glass blur, no uppercase micro-labels, no Apple assets (the system font stack resolves to SF only where the OS provides it).
 
@@ -325,11 +325,11 @@ Coarse pointers raise controls and tools to 44px, palette-bar swatches to 44px t
 The chrome floats on soft two-layer ambient shadows and a 0.5px hairline. The canvas carries one soft drawn shadow that makes the paper read as a sheet on the matte. There is no backdrop blur. `prefers-reduced-transparency` and `prefers-contrast: more` swap every surface to its solid value; high contrast also strengthens borders and raises `label-2` to `label`.
 
 ### Shadow Vocabulary
-- **Float** (`--pe-shadow`): every floating group, notice and tooltip.
-- **Pop** (`--pe-shadow-pop`): popovers, menus and dialogs.
+- **Float** (`--pixiful-shadow`): every floating group, notice and tooltip.
+- **Pop** (`--pixiful-shadow-pop`): popovers, menus and dialogs.
 - **Artboard** (canvas shadow, blur 36px, offset-y 10px, `artboard-shadow`): the paper's single resting shadow.
 - **Raised segment**: the selected segment of a segmented control.
-- **Swatch ring** (`--pe-swatch-ring`): a hairline that keeps any swatch colour visible on any surface; selection adds a 2px surface gap and a 4px accent ring.
+- **Swatch ring** (`--pixiful-swatch-ring`): a hairline that keeps any swatch colour visible on any surface; selection adds a 2px surface gap and a 4px accent ring.
 
 ### Named Rules
 **The Near-Opaque Rule.** Floating groups are 94 to 95% opaque with no blur; sheets are solid.
@@ -346,7 +346,7 @@ Motion answers the person and then stops. All of it is off under `prefers-reduce
 
 - **Press:** icon buttons, tools, segments, the well and frame tiles scale to 0.92 while pressed (140ms).
 - **Pop:** the icon of a newly active tool, a picked swatch and the colour well when its colour changes scale to 1.22 and back (300ms).
-- **Settle:** panels, popovers, menus and dialogs fade and scale in from 0.96 with a small overshoot (`--pe-spring`, 200ms). A switch thumb slides with the same curve.
+- **Settle:** panels, popovers, menus and dialogs fade and scale in from 0.96 with a small overshoot (`--pixiful-spring`, 200ms). A switch thumb slides with the same curve.
 - **Breathe:** the first-run cue under the paper dims twice, then rests. It is fully visible from the first frame.
 - **Recede:** the chrome fades while drawing (see the Recede Rule).
 - Export's change from plain to filled blue takes 320ms.
@@ -425,7 +425,7 @@ Lucide (ISC), vendored: 24-unit grid, 1.75px stroke, round caps and joins. One i
 - **Do** use `accent` for rings and indicators and `accent-fill` for filled states that carry text or an icon.
 - **Do** give every control a `data-tip` (name, shortcut, one plain line) and an accessible name.
 - **Do** adapt with container queries and measurement on the editor's box.
-- **Do** expose any new colour, size or radius as a `--pe-` custom property with dark, light and auto values.
+- **Do** expose any new colour, size or radius as a `--pixiful-` custom property with dark, light and auto values.
 - **Do** set every duration to 0 under reduced motion.
 
 ### Don't:

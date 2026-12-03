@@ -30,7 +30,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
 }
 
 function reportError(el: Element, err: unknown): void {
-  el.dispatchEvent(new CustomEvent("pe-error", { detail: err, bubbles: true, composed: true }));
+  el.dispatchEvent(new CustomEvent("pixiful-error", { detail: err, bubbles: true, composed: true }));
 }
 
 export function clear(el: ParentNode): void {

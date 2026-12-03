@@ -8,5 +8,5 @@ These come from PRODUCT.md, the live research (ux-research.md), the Apple design
 4. **Instant and exact.** Integer device-pixel zoom; no blur; strokes rasterised between samples so fast movement never gaps; the brush footprint is previewed on the canvas before you click; undo is one keystroke and never surprises.
 5. **Familiar hands, fewer surprises.** Aseprite-style single-key tools (B, E, G, I, U, M, V), right-click for the second colour, Alt for a temporary eyedropper, Space to pan, wheel to zoom at the cursor. No confirmation dialogs except before discarding unsaved work.
 6. **Explain refusals.** Drawing on a locked or hidden layer shows why and how to fix it. Errors say what happened and what to do next; saving failures keep the work dirty.
-7. **A guest in someone else's app.** Shadow DOM, `--pe-` tokens for theming, container queries (adapts to its box, not the window), no globals, no network, host-owned data.
+7. **A guest in someone else's app.** Shadow DOM, `--pixiful-` tokens for theming, container queries (adapts to its box, not the window), no globals, no network, host-owned data.
 8. **Motion explains, never decorates.** Panels and popovers fade and scale in 200 ms; nothing animates while painting or zooming; reduced motion turns it all off.

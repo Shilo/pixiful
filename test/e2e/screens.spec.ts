@@ -68,7 +68,7 @@ async function loadSample(page: Page, frames = 1) {
           data.set([c[0]!, c[1]!, c[2]!, 255], (y * w + x) * 4);
         }),
       );
-      const el = document.querySelector("pixel-editor") as unknown as { open(i: ImageData): Promise<void> };
+      const el = document.querySelector("pixiful-editor") as unknown as { open(i: ImageData): Promise<void> };
       await el.open(new ImageData(data, w, h));
       void frameCount;
     },
@@ -125,7 +125,7 @@ test.describe("screens", () => {
   test("light theme and compact embed", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await openApp(page);
-    await page.evaluate(() => document.querySelector("pixel-editor")!.setAttribute("theme", "light"));
+    await page.evaluate(() => document.querySelector("pixiful-editor")!.setAttribute("theme", "light"));
     await loadSample(page);
     await page.waitForTimeout(250); // let thumbnails and the stepped popover hinge settle
     await page.screenshot({ path: `${OUT}/08-light-theme.png` });

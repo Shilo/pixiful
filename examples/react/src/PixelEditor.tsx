@@ -13,7 +13,7 @@ export function PixelEditor(props: Props) {
   latest.current = props;
 
   useEffect(() => {
-    const el = document.createElement("pixel-editor") as PixelEditorElement;
+    const el = document.createElement("pixiful-editor") as PixelEditorElement;
     const { style: _style, onReady: _onReady, ...opts } = latest.current;
     el.options = {
       ...opts,

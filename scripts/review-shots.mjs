@@ -35,7 +35,7 @@ async function open(size, theme) {
   await page.goto(BASE);
   await page.waitForFunction(() => document.body.classList.contains("ready"));
   await page.waitForTimeout(350);
-  return { ctx, page, ed: page.locator("pixel-editor") };
+  return { ctx, page, ed: page.locator("pixiful-editor") };
 }
 
 const shot = async (page, name) => {

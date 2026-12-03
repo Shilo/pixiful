@@ -6,7 +6,7 @@ One engine, three distribution surfaces. Everything the user edits lives in a DO
  host page / standalone app
         │  import { editImage, createPixelEditor, definePixelEditor }   ← dist/index.js  (≈2 KB gzip, no side effects)
         ▼
- <pixel-editor>  (src/element.ts)  — custom element shell, public methods, events
+ <pixiful-editor>  (src/element.ts)  — custom element shell, public methods, events
         │  dynamic import() on first connect
         ▼
  src/ui/mount.ts → Workspace (src/ui/workspace.ts)                      ← lazy chunk (≈32 KB gzip, engine + UI)

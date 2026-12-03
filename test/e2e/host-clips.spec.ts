@@ -62,7 +62,7 @@ const state = (page: Page) => page.evaluate(() => {
   const name = (id: string) => Object.keys(w.F).find((k) => w.F[k] === id);
   return { frame: name(s.target.frameId), occ: s.activeOccurrence as number | null, clip: s.activeClip as string | null, shown: name(s.displayFrameId), shownOcc: s.displayOccurrence as number | null, playing: s.playing as boolean, hostTool: s.hostTool as string | null };
 });
-const ed = (page: Page) => page.locator("pixel-editor");
+const ed = (page: Page) => page.locator("pixiful-editor");
 
 test.describe("scoped clips", () => {
   test("the filmstrip shows the active clip's positions, a repeated frame once per position, under the clip's name", async ({ page }) => {
@@ -100,7 +100,7 @@ test.describe("scoped clips", () => {
     await page.evaluate(() => {
       const w = window as unknown as W & { marks: Array<{ tiles: string[]; occ: unknown }> };
       w.marks = [];
-      const list = document.querySelector("pixel-editor")!.shadowRoot!.querySelector(".frame-list")!;
+      const list = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".frame-list")!;
       new MutationObserver(() => {
         const tiles = [...list.querySelectorAll<HTMLElement>(".frame.frame-playing")].map((t) => t.dataset.occ!);
         w.marks.push({ tiles, occ: w.c.getState().displayOccurrence });
