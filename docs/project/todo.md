@@ -28,7 +28,7 @@ Licence (MIT) and `private: true` stay as they are until the owner decides on pu
 
 **Owner decision (2026-12-03):** install from GitHub release tags for now. Register on npm only when there is a reason.
 
-See [releasing](releasing.md) for versioned GitHub builds, Pages setup and lockfile updates. The remaining launch task is to configure Pages and the custom domain in GitHub.
+See [releasing](releasing.md) for versioned GitHub builds, Pages setup and lockfile updates. Pages serves https://pixiful.app with HTTPS (set up 2026-12-03).
 
 **Do it when any of these happens:**
 - Outside developers start embedding Pixiful.
