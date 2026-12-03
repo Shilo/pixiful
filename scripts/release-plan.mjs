@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 const versionPattern = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const releaseInputs = [
   "src", "app", "package.json", "package-lock.json", "vite.app.config.ts", "vite.lib.config.ts",
-  "tsconfig.json", "tsconfig.build.json", "scripts/prepare.mjs", "README.md", "LICENSE",
+  "tsconfig.json", "tsconfig.build.json", "scripts/prepare.mjs", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
 ];
 
 export function planRelease(cwd, revision = "HEAD", before = "") {
