@@ -39,6 +39,18 @@ self.addEventListener("activate", (event) => {
   })());
 });
 
+// "Update now" from a tab: activate at once when it is the only Pixiful window. Another window
+// would lose the old build's files mid-session, so that tab is asked to close the others first.
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "update-now") return;
+  event.waitUntil((async () => {
+    const windows = (await self.clients.matchAll({ type: "window", includeUncontrolled: true }))
+      .filter((client) => client.url.startsWith(scope));
+    if (windows.length > 1) event.source?.postMessage({ type: "update-blocked", tabs: windows.length });
+    else await self.skipWaiting();
+  })());
+});
+
 async function serve(url, hash) {
   try {
     const cache = await caches.open(cacheName);

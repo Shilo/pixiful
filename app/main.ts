@@ -42,6 +42,8 @@ async function start(): Promise<void> {
   /** Everything one save needs, captured when it starts (the document may be replaced meanwhile). */
   type SaveContext = { session: typeof session; seq: number };
   let saveCtx: SaveContext | null = null;
+  /** An update is backing up or reloading: the recovery record must stay exactly as confirmed. */
+  let updateLock = false;
   const writeRecovery = async () => {
     if (writing) {
       queued = true;
@@ -128,7 +130,8 @@ async function start(): Promise<void> {
       const ctx = saveCtx ?? { session, seq: editSeq };
       saveCtx = null;
       await saveToDisk(result, ctx.session);
-      await clearAutosave(ctx.session.id, ctx.seq).catch(() => {});
+      // A save finishing during an update keeps the backup the reload will restore.
+      if (!updateLock) await clearAutosave(ctx.session.id, ctx.seq).catch(() => {});
       // Edits made during the save keep their recovery record fresh.
       if (ctx.session === session && editSeq > ctx.seq) schedule();
     },
@@ -180,10 +183,42 @@ async function start(): Promise<void> {
   syncTabTitle();
   document.body.classList.add("ready");
   el.focus();
+  let releasing = false;
   window.addEventListener("beforeunload", (e) => {
-    if (el.dirty) e.preventDefault();
+    if (el.dirty && !releasing) e.preventDefault();
   });
-  void startOfflineApp();
+  void startOfflineApp({
+    // Applying an update reloads the page. The drawing is stored even when it was saved to a file,
+    // so it reopens on the canvas, and the reload happens only once the stored copy reads back intact.
+    backup: async () => {
+      // Stop input first: no edit can land between the snapshot and the reload.
+      el.inert = true;
+      updateLock = true;
+      const retry = "Save your work (Ctrl+S), then update.";
+      clearTimeout(timer);
+      while (writing) await writing;
+      try {
+        const id = session.id;
+        const seq = editSeq;
+        const project = await (await el.getProject()).text();
+        if (id !== session.id || seq !== editSeq) return { ok: false, reason: "The drawing changed during the backup. Try again." };
+        await storeAutosave({ docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq });
+        // Read it back: only a record that matches byte for byte counts as a backup.
+        const stored = await loadAutosave();
+        const intact = stored?.docId === id && stored.seq === seq && stored.project === project;
+        return intact ? { ok: true } : { ok: false, reason: `Couldn’t confirm a backup of your drawing. ${retry}` };
+      } catch {
+        return { ok: false, reason: `Couldn’t back up your drawing. ${retry}` };
+      }
+    },
+    unlock: () => {
+      el.inert = false;
+      updateLock = false;
+    },
+    release: () => {
+      releasing = true;
+    },
+  });
 }
 
 void start();

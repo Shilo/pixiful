@@ -47,7 +47,7 @@ test("installs under the Pages subpath and opens and exports GIFs offline", asyn
   expect(header).toBe("GIF89a");
 });
 
-test("an incomplete update is rejected and a complete update waits for both tabs to close", async ({ page, context }) => {
+test("an incomplete update is rejected and Update now applies a complete one once it is the last tab", async ({ page, context }) => {
   const initial = resolve("dist-app");
   const next = mkdtempSync(join(tmpdir(), "pixiful-update-"));
   const index = join(next, "index.html");
@@ -115,18 +115,39 @@ test("an incomplete update is rejected and a complete update waits for both tabs
     await expect(page.getByText("Update ready.")).toBeVisible();
     await expect(page.locator("body")).not.toHaveAttribute("data-updated");
     expect(await pixelAt(page, 4, 4)).toEqual(ink);
-    await page.getByRole("button", { name: "Later" }).click();
-    await expect(page.locator("#update-notice")).toBeHidden();
-    await page.close();
-    await other.reload();
+
+    await other.reload(); // a refresh alone keeps the old build
     await expect(other.locator("body")).not.toHaveAttribute("data-updated");
+    await expect(other.getByText("Update ready.")).toBeVisible();
+    await other.getByRole("button", { name: "Later" }).click();
+    await expect(other.locator("#update-notice")).toBeHidden();
+
+    // Another open tab would lose the old build's files, so it has to close first.
+    await page.getByRole("button", { name: "Update now" }).click();
+    await expect(page.getByText("Close your other Pixiful tab or window, then update.")).toBeVisible();
+    await expect(page.locator("body")).not.toHaveAttribute("data-updated");
+    expect(await page.evaluate(() => (document.querySelector("pixiful-editor") as HTMLElement).inert)).toBe(false);
     await other.close();
 
-    const reopened = await context.newPage();
-    await reopened.goto(url);
-    await expect(reopened.locator("body")).toHaveAttribute("data-updated", "true");
-    await reopened.waitForFunction(() => document.body.classList.contains("ready"));
-    expect(await pixelAt(reopened, 4, 4)).toEqual(ink);
+    // A backup that cannot be written stops the update before the new version activates.
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      (window as unknown as { restorePut: () => void }).restorePut = () => { IDBObjectStore.prototype.put = put; };
+      IDBObjectStore.prototype.put = () => { throw new DOMException("Quota exceeded", "QuotaExceededError"); };
+    });
+    await page.getByRole("button", { name: "Update now" }).click();
+    await expect(page.getByText("Couldn’t back up your drawing. Save your work (Ctrl+S), then update.")).toBeVisible();
+    expect(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting)).toBe(true);
+    expect(await page.evaluate(() => (document.querySelector("pixiful-editor") as HTMLElement).inert)).toBe(false);
+    await expect(page.locator("body")).not.toHaveAttribute("data-updated");
+    await page.evaluate(() => (window as unknown as { restorePut: () => void }).restorePut());
+
+    // The drawing has unsaved edits: the reload must neither prompt nor lose them.
+    await page.getByRole("button", { name: "Update now" }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-updated", "true");
+    await page.waitForFunction(() => document.body.classList.contains("ready"));
+    expect(await pixelAt(page, 4, 4)).toEqual(ink);
+    await expect(page.locator("#update-notice")).toBeHidden();
   } finally {
     server.close();
     rmSync(next, { recursive: true, force: true });
