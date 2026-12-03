@@ -4,7 +4,7 @@
 
 [pixiful.app](https://pixiful.app) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md)
 
-> Pixiful is installed from GitHub, not the npm registry. The first release is not tagged yet; until it is, build it from this repository (see [Run the standalone editor](#run-the-standalone-editor)).
+> Install Pixiful from a [GitHub Release](https://github.com/Shilo/pixiful/releases). To follow development, use `npm install github:Shilo/pixiful#main`.
 
 ## What it does
 
@@ -26,7 +26,7 @@ Install a tagged release from GitHub (npm, pnpm and Yarn all accept this form):
 npm install github:Shilo/pixiful#vX.Y.Z   # replace vX.Y.Z with a release tag
 ```
 
-The import name is `pixiful` either way. Pages without a build step can load a release from the jsDelivr CDN instead; see the [embedding guide](docs/guides/embedding.md#packages-and-deployment).
+The import name is `pixiful`. Pages without a build step can load a pinned release from jsDelivr. See the [embedding guide](docs/guides/embedding.md#packages-and-deployment).
 
 The one-call version — opens a full-screen editor and gives you the result:
 
@@ -92,7 +92,7 @@ npm run dev          # http://localhost:5173
 npm run build        # library → dist/, standalone app → dist-app/
 ```
 
-`dist-app/` is a static site with relative asset paths, so it works from any sub-path such as `https://<user>.github.io/<repo>/`. A GitHub Pages workflow is prepared in `.github/workflows/pages.yml` (manual trigger only; not run).
+`dist-app/` is a static site with relative asset paths, so it also works from a subpath such as `https://<user>.github.io/<repo>/`. Once Pages is configured, passing builds from `main` publish the library and deploy the standalone editor to `pixiful.app`. The standalone app can be installed from your browser and opened offline after it downloads. See [releasing](docs/project/releasing.md).
 
 ## Development
 

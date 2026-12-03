@@ -198,10 +198,10 @@ When nothing is open or live in the editor, Escape is left to the host, for exam
 
 ## Packages and deployment
 
-Pixiful is installed from GitHub release tags, not from the npm registry (see [to do](../project/todo.md) for the npm plan). Each release tag contains the built `dist/` folder.
+Pixiful is available through GitHub. Each release tag contains the built `dist/` folder. See [releasing](../project/releasing.md#installing-and-updating-pixiful) for source refs, lockfiles and updating.
 
 - **Bundlers (Vite, webpack, Rollup and others).** Install a release: `npm install github:Shilo/pixiful#vX.Y.Z`. Import `pixiful` for the element and the controller types, and `pixiful/core` for DOM-free code. Lazy chunks resolve relative to the entry, so no copy step or asset configuration is needed.
-- **No build step.** Load a release from the jsDelivr CDN, which serves GitHub tags: `https://cdn.jsdelivr.net/gh/Shilo/pixiful@vX.Y.Z/dist/index.js`. Or serve the package's whole `dist/` folder (including `chunks/`, `assets/` and the worker) with relative paths and JavaScript MIME types. Then import `./vendor/pixiful/index.js`, or name it in an import map as `examples/static-site/host.html` does.
+- **No build step.** Load a release from the jsDelivr CDN, which serves GitHub tags: `https://cdn.jsdelivr.net/gh/Shilo/pixiful@vX.Y.Z/dist/index.js`. Or serve the package's whole `dist/` folder with relative paths and JavaScript MIME types. The GIF encoder is a lazy chunk with an inline worker. Import `./vendor/pixiful/index.js`, or name it in an import map as `examples/static-site/host.html` does.
 - **Local tarball.** `npm pack` in a checkout produces an installable tarball; `scripts/integration.mjs` installs it into fresh example apps.
 
 ## Sizing

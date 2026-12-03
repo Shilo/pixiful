@@ -1,45 +1,158 @@
-# Deploys the standalone editor to GitHub Pages.
-# Prepared but NOT yet enabled: the repository is local-only. To publish,
-# push to GitHub, set Settings → Pages → Source to "GitHub Actions", then run
-# this workflow manually (it never runs on push).
-name: Deploy to GitHub Pages
+name: CI, release and Pages
 
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
+# Queue main runs through publishing and deployment so they share one version sequence.
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pixiful-${{ github.ref }}
+  queue: max
 
 jobs:
-  build:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      library_artifact: pixiful-library-${{ github.run_attempt }}
+      pages_artifact: github-pages-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 24
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.1
           cache: npm
+      - name: Choose the version for this source commit
+        id: plan
+        if: github.repository == 'Shilo/pixiful' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: node scripts/release-plan.mjs
+      - name: Stamp the build version
+        if: steps.plan.outputs.version != ''
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: npm version "$VERSION" --no-git-tag-version --allow-same-version
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      # Relative asset paths: the build works at https://<user>.github.io/<repo>/ without a base path.
-      - run: npm run build:app
-      - uses: actions/upload-pages-artifact@v3
+      - run: npm run build
+      - run: npm run size
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run test:e2e
+      - run: npm run test:devices
+      - run: npm run test:integration
+      - name: Package the verified library for Git installs
+        if: steps.plan.outputs.version != ''
+        run: |
+          npm pkg delete scripts.build scripts.prepare
+          tar -czf pixiful-library.tar.gz dist package.json package-lock.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.plan.outputs.version != ''
         with:
+          name: pixiful-library-${{ github.run_attempt }}
+          path: pixiful-library.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: steps.plan.outputs.version != ''
+        with:
+          name: github-pages-${{ github.run_attempt }}
           path: dist-app
 
-  deploy:
-    needs: build
+  release:
+    needs: verify
+    if: needs.verify.outputs.version != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      deploy: ${{ steps.publish.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.22.1
+      - name: Recheck the version before publishing
+        id: plan
+        run: node scripts/release-plan.mjs
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.plan.outputs.version != '' && steps.plan.outputs.existing == 'false'
+        with:
+          name: ${{ needs.verify.outputs.library_artifact }}
+      - name: Publish the tested source and library
+        id: publish
+        if: steps.plan.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          VERIFIED_VERSION: ${{ needs.verify.outputs.version }}
+          EXISTING: ${{ steps.plan.outputs.existing }}
+          PREVIOUS_SOURCE: ${{ steps.plan.outputs.previousSource }}
+        run: |
+          set -euo pipefail
+          test "$VERSION" = "$VERIFIED_VERSION"
+          tag="v$VERSION"
+          if [ "$EXISTING" = false ]; then
+            tar -xzf pixiful-library.tar.gz
+            test -f dist/index.js && test -f dist/core.js
+            test "$(node -p 'require("./package.json").version')" = "$VERSION"
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add package.json package-lock.json
+            git add --force dist
+            git commit -m "Release Pixiful $tag"
+            git push origin "HEAD:refs/tags/$tag"
+          fi
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            range="$GITHUB_SHA"
+            if [ -n "$PREVIOUS_SOURCE" ]; then range="$PREVIOUS_SOURCE..$GITHUB_SHA"; fi
+            git log --no-merges -60 --format='- %s (`%h`)' "$range" > "$RUNNER_TEMP/release-notes.md"
+            printf '\n[Source commit](%s/%s/commit/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> "$RUNNER_TEMP/release-notes.md"
+            gh release create "$tag" --verify-tag --latest --title "Pixiful $tag" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+          echo 'deploy=true' >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: [verify, release]
+    if: needs.release.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Keep retries from rolling back the site
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          tag="v$RELEASE_VERSION"
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ "$latest" = "$tag" ]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          elif [ "$(printf '%s\n' "$latest" "$tag" | sort -V | tail -n 1)" = "$latest" ]; then
+            echo "::notice::Skipping $tag because $latest has superseded it."
+          else
+            echo "::error::Expected $tag to be the latest release, found $latest."
+            exit 1
+          fi
       - id: deployment
-        uses: actions/deploy-pages@v4
+        if: steps.latest.outputs.deploy == 'true'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: ${{ needs.verify.outputs.pages_artifact }}
