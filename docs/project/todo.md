@@ -4,9 +4,9 @@ Open work after the iteration 6 merge, agreed between the two maintainer session
 
 ## 1. Rename the product, the package and the repository directory
 
-**Owner decision pending: the owner will choose the name.**
+**Name chosen (owner, 2026-12-03): Pixiful.** It is a working name until the trademark clearance steps are done. The research, spelling rules and feature-naming rules are in [naming](naming.md). The rename below has not been done yet.
 
-"pixeldoll" is a temporary codename. The new name will not be based on it. If the package needs an author or company scope, it is the owner's name, for example `@shilo/<name>`. Check that the name and scope are free on npm first.
+"pixeldoll" is a temporary codename. If the package needs an author or company scope, it is the owner's name: `@shilo/pixiful`. The plain `pixiful` was also free on npm on 2026-12-03. Check both again before publishing.
 
 When the name is chosen, change:
 - **Product name:** the README title, the standalone app's title and tab text ("Pixel Editor"), `<title>` in `app/index.html`, PRODUCT.md, DESIGN.md and the docs that say "pixeldoll" or "Pixel Editor".
