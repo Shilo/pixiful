@@ -475,7 +475,7 @@ test("with a fixed palette, Alt-clicking a swatch shows a notice and throws noth
   });
   const ed = page.locator("pixiful-editor");
   await ed.locator(".well").first().click();
-  const swatch = ed.locator(".swatches .swatch[data-hex]").first();
+  const swatch = ed.locator(".swatches .swatch[data-hex]:not(.clear)").first();
   await swatch.click({ modifiers: ["Alt"] });
   await expect(ed.locator(".notice")).toContainText("palette is fixed");
   expect(errors).toEqual([]);
@@ -508,7 +508,7 @@ test.describe("iteration 6 merge, peer review", () => {
     const ed = page.locator("pixiful-editor");
     await ed.locator(".well").first().click();
     await expect(ed.locator(".swatch.add")).toBeHidden();
-    await expect(ed.locator(".swatches .swatch[data-hex]").first()).not.toHaveAttribute("data-tip", /removes it/);
+    await expect(ed.locator(".swatches .swatch[data-hex]:not(.clear)").first()).not.toHaveAttribute("data-tip", /removes it/);
   });
 
   test("the editor's first-run cue never shows in a host session", async ({ page }) => {

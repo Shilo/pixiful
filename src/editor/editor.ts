@@ -677,14 +677,18 @@ export class Editor {
     this.start = { x, y };
     this.last = { x, y };
     this.lastShapeInput = null; // a new gesture never previews toward the last one's end point
-    this.strokeColor = p.button === 2 ? this.secondary : this.primary;
+    const chosen = p.button === 2 ? this.secondary : this.primary;
+    // A fully transparent colour paints as the eraser does: it leaves empty pixels (0), never an
+    // invisible pixel that still carries the colour's red, green and blue.
+    const erasing = chosen >>> 24 === 0;
+    this.strokeColor = erasing ? TRANSPARENT : chosen;
     this.paintRefused = false;
     switch (this.tool) {
       case "pencil":
       case "eraser": {
         if (!this.canPaint()) return;
         this.commitFloating();
-        this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, this.tool === "pencil" ? "Draw" : "Erase");
+        this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, this.tool === "pencil" && !erasing ? "Draw" : "Erase");
         this.trail = [[x, y]];
         this.ink.clear();
         this.stroking = true;
@@ -709,7 +713,7 @@ export class Editor {
       case "fill": {
         if (!this.canPaint()) return;
         this.commitFloating();
-        const edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Fill");
+        const edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, erasing ? "Erase" : "Fill");
         if (this.previewPaint(edit, () => this.fill(edit, x, y, p))) edit.commit();
         else edit.cancel();
         break;

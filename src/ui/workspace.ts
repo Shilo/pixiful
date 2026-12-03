@@ -5,7 +5,7 @@
  */
 import {
   PixelDocument, deserializeProject, parseHex, parsePaletteText, paletteToHexText,
-  red, green, blue, projectToJSON, spritesheet, sheetColumns, MAX_EXPORT_AXIS, MAX_EXPORT_PIXELS, flattenFrame, toHex, collectColors, DEFAULT_PALETTE, PROJECT_EXTENSION, type Color, type Anchor,
+  red, green, blue, TRANSPARENT, projectToJSON, spritesheet, sheetColumns, MAX_EXPORT_AXIS, MAX_EXPORT_PIXELS, flattenFrame, toHex, collectColors, DEFAULT_PALETTE, PROJECT_EXTENSION, type Color, type Anchor,
 } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
@@ -17,6 +17,9 @@ import { HostChromeControls, selectBox } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
 import { STYLES } from "./styles.js";
 import { Viewport } from "./viewport.js";
+
+/** A colour as people say it: "Transparent" for an empty colour, which paints as the eraser does. */
+const colorName = (c: Color): string => (c >>> 24 === 0 ? "Transparent" : toHex(c));
 
 interface ToolDef {
   id: ToolId;
@@ -1432,7 +1435,7 @@ export class Workspace {
           if (brightness(color) > brightness(lightest)) lightest = color;
         }
         if (newPalette || !colors.includes(ed.primary)) ed.setPrimary(darkest);
-        if (newPalette || !colors.includes(ed.secondary)) ed.setSecondary(lightest);
+        if (newPalette || (!colors.includes(ed.secondary) && !(ed.secondary === TRANSPARENT && ed.toolAllowed("eraser")))) ed.setSecondary(lightest);
         this.paintPaletteSession = ed.doc.sessionId;
       }
       this.queueRender();
@@ -1625,7 +1628,7 @@ export class Workspace {
     const e = this.els;
     e.wellA.style.setProperty("--c", toHex(ed.primary));
     e.wellB.style.setProperty("--c", toHex(ed.secondary));
-    e.well.setAttribute("aria-label", `Colours: primary ${toHex(ed.primary)}, secondary ${toHex(ed.secondary)}`);
+    e.well.setAttribute("aria-label", `Colours: primary ${colorName(ed.primary)}, secondary ${colorName(ed.secondary)}`);
     const key = this.paintColors.join(",") + "|" + ed.primary + "|" + ed.secondary;
     if (key === this.lastPaletteKey) return;
     if (this.lastPaletteKey && !this.lastPaletteKey.endsWith(`|${ed.primary}|${ed.secondary}`)) {
@@ -2615,6 +2618,26 @@ export class Workspace {
     const buildSwatches = () => {
       const focusedHex = (this.root.activeElement as HTMLElement | null)?.closest?.(".swatches") ? (this.root.activeElement as HTMLElement).dataset.hex : undefined;
       clear(grid);
+      // Transparent: not a palette colour but a way to erase with any drawing tool, most usefully
+      // as the second colour so right-click erases. Offered only where the eraser is allowed.
+      if (ed.toolAllowed("eraser")) {
+        const clearSwatch = h("button", {
+          type: "button",
+          class: "swatch checks clear",
+          role: "option",
+          "data-hex": toHex(TRANSPARENT),
+          "aria-label": "Transparent",
+          "aria-description": "Erases as you draw",
+          "data-tip": tip("Transparent", undefined, "Erases as you draw. Right-click to make it the second colour"),
+          style: `--c:${toHex(TRANSPARENT)}`,
+        });
+        clearSwatch.addEventListener("click", () => set(TRANSPARENT));
+        clearSwatch.addEventListener("contextmenu", (ev) => {
+          ev.preventDefault();
+          ed.setSecondary(TRANSPARENT);
+        });
+        grid.append(clearSwatch);
+      }
       this.paintColors.forEach((c, i) => {
         const b = h("button", {
           type: "button",
@@ -2646,7 +2669,7 @@ export class Workspace {
       html: icon("plus"),
       onclick: () => {
         const c = current();
-        if (!ed.doc.palette.includes(c)) ed.doc.setPalette([...ed.doc.palette, c], "Add colour");
+        if (c >>> 24 !== 0 && !ed.doc.palette.includes(c)) ed.doc.setPalette([...ed.doc.palette, c], "Add colour");
       },
     });
     const fixedHostPalette = !!this.hostChrome?.timelineControls?.length && !ed.doc.can("palette");
@@ -2672,11 +2695,12 @@ export class Workspace {
       }
       tPrimary.style.setProperty("--c", toHex(ed.primary));
       tSecondary.style.setProperty("--c", toHex(ed.secondary));
-      tPrimary.setAttribute("aria-label", `Main colour ${toHex(ed.primary)}`);
-      tSecondary.setAttribute("aria-label", `Second colour ${toHex(ed.secondary)}`);
+      tPrimary.setAttribute("aria-label", `Main colour ${colorName(ed.primary)}`);
+      tSecondary.setAttribute("aria-label", `Second colour ${colorName(ed.secondary)}`);
       tPrimary.setAttribute("aria-checked", String(which === "primary"));
       tSecondary.setAttribute("aria-checked", String(which === "secondary"));
       whichLabel.textContent = which === "primary" ? "Main colour" : "Second colour";
+      add.disabled = current() >>> 24 === 0; // the empty colour is not a palette colour
       pin.setAttribute("aria-pressed", String(this.colorsPinned));
       pin.setAttribute("aria-label", "Pin colours");
       pin.dataset.tip = this.colorsPinned ? "Unpin colours" : tip("Pin colours", undefined, "Stays open while you draw");

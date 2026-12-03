@@ -53,6 +53,43 @@ describe("Editor tools", () => {
     expect(cel().get(2, 2)).toBe(0);
   });
 
+  it("a transparent second colour makes right-click erase exactly as the eraser does", () => {
+    const { ed, cel } = setup();
+    ed.updateSettings({ pixelPerfect: false });
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(5, 0));
+    ed.pointerUp();
+    // Alpha 0 with leftover RGB (as the opacity slider can leave it) must not write hidden colour data.
+    ed.setSecondary(rgba(255, 0, 0, 0));
+    ed.pointerDown(P(1, 0, { button: 2 }));
+    ed.pointerMove(P(2, 0, { button: 2 }));
+    ed.pointerUp();
+    expect(cel().get(1, 0)).toBe(0);
+    expect(cel().get(2, 0)).toBe(0);
+    expect(cel().get(3, 0)).toBe(red);
+    expect(ed.doc.history.undoLabel).toBe("Erase");
+    // Left-click still draws the main colour.
+    ed.pointerDown(P(1, 0));
+    ed.pointerUp();
+    expect(cel().get(1, 0)).toBe(red);
+    // Shapes and fill clear too.
+    ed.setSecondary(0);
+    ed.setTool("shape");
+    ed.updateSettings({ shapeKind: "line" });
+    ed.pointerDown(P(0, 0, { button: 2 }));
+    ed.pointerMove(P(1, 0, { button: 2 }));
+    ed.pointerUp(P(1, 0, { button: 2 }));
+    expect(cel().get(0, 0)).toBe(0);
+    expect(cel().get(1, 0)).toBe(0);
+    ed.setTool("fill");
+    ed.pointerDown(P(4, 0, { button: 2 }));
+    ed.pointerUp();
+    expect(cel().get(3, 0)).toBe(0);
+    expect(cel().get(5, 0)).toBe(0);
+    expect(ed.doc.history.undoLabel).toBe("Erase");
+    expect(cel().data.every((c) => c === 0)).toBe(true);
+  });
+
   it("shape tool previews then commits a single rectangle", () => {
     const { ed, cel } = setup();
     ed.setTool("shape");
