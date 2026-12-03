@@ -1,6 +1,6 @@
 {
   "name": "pixiful",
-  "version": "0.0.0",
+  "version": "0.0.78",
   "private": true,
   "description": "Full of pixels, not tools. A fast, minimalist pixel-art editor for the browser that shows only the controls you need, and embeds in any web app as a web component.",
   "keywords": [
@@ -48,10 +48,8 @@
   },
   "scripts": {
     "dev": "vite --config vite.app.config.ts",
-    "build": "npm run build:lib && npm run build:app",
     "build:lib": "vite build --config vite.lib.config.ts && tsc -p tsconfig.build.json",
     "build:app": "vite build --config vite.app.config.ts",
-    "prepare": "node scripts/prepare.mjs",
     "preview": "vite preview --config vite.app.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
