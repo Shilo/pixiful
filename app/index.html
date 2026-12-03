@@ -9,6 +9,7 @@
     <meta name="description" content="Full of pixels, not tools. A fast, minimalist pixel-art editor for the browser that shows only the controls you need. Layers, animation, GIF export. Free and open source." />
     <title>Pixiful</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <style>
       html, body { margin: 0; height: 100%; background: #161618; overscroll-behavior: none; }
@@ -18,11 +19,21 @@
       pixiful-editor { position: fixed; inset: 0; height: 100dvh; }
       .boot { position: fixed; inset: 0; display: grid; place-items: center; color: rgba(235,235,245,.6); font: 13px -apple-system, system-ui, sans-serif; }
       body.ready .boot { display: none; }
+      .update-notice { position: fixed; z-index: 9; inset: auto 0 max(72px, env(safe-area-inset-bottom)) 0; margin-inline: auto; width: fit-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 12px; box-sizing: border-box; padding: 6px 10px 6px 14px; border-radius: 14px; background: #26262a; color: #fff; font: 13px/18px system-ui, sans-serif; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+      .update-notice[hidden] { display: none; }
+      .update-notice button { min-height: 32px; min-width: 44px; padding: 0 10px; border: 0; border-radius: 999px; background: #414147; color: inherit; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+      .update-notice button:focus-visible { outline: 2px solid #0a84ff; outline-offset: 2px; }
+      @media (pointer: coarse) { .update-notice button { min-height: 44px; } }
+      @media (prefers-color-scheme: light) { .update-notice { background: #fff; color: #202024; } .update-notice button { background: #f2f2f6; } }
       noscript { position: fixed; inset: 0; display: grid; place-items: center; color: #eee; font: 14px system-ui, sans-serif; }
     </style>
   </head>
   <body>
     <div class="boot" aria-hidden="true">Loading…</div>
+    <div id="update-notice" class="update-notice" hidden>
+      <span role="status"><strong>Update ready.</strong> Save your work, close all Pixiful tabs and windows, then reopen the app.</span>
+      <button type="button">Later</button>
+    </div>
     <noscript>This editor needs JavaScript.</noscript>
     <script type="module" src="./main.ts"></script>
   </body>

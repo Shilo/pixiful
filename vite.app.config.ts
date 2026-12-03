@@ -1,4 +1,8 @@
 import { defineConfig } from "vite";
+import { readFileSync } from "node:fs";
+import { offlineApp } from "./app/pwa-build.js";
+
+const { version } = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8"));
 
 // Relative base: the built app works from any sub-path (GitHub Pages
 // project sites live at /<repo>/) without rebuilding.
@@ -6,6 +10,8 @@ export default defineConfig({
   root: "app",
   base: process.env.BASE_PATH ?? "./",
   publicDir: "public",
+  define: { __PIXIFUL_VERSION__: JSON.stringify(version) },
+  plugins: [offlineApp()],
   build: {
     outDir: "../dist-app",
     emptyOutDir: true,
