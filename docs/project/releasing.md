@@ -6,22 +6,24 @@ The [CI workflow](../../.github/workflows/ci.yml) checks pull requests and is re
 
 **Versioning is automatic, as in PixelDoll.** The version is the number of commits that changed what ships, written as major.minor.patch: patch 0–99, minor 0–9, major unbounded, so commit 1,234 is `1.2.34`. Nobody edits a version: `package.json` keeps `0.0.0` in the source, and the workflow stamps the counted version into the release. The list of shipped paths is `releaseInputs` in [`scripts/release-plan.mjs`](../../scripts/release-plan.mjs). Only ever add paths to it, because removing one lowers the count. The count needs the full git history, so the workflow checks out with `fetch-depth: 0`.
 
-CI builds both outputs with the chosen version, then runs the browser suites in parallel. The workflow saves `dist/` and the versioned package files in a new commit whose only parent is the tested source commit. The immutable `vX.Y.Z` tag points to that snapshot, and `main` stays free of build output. npm treats either `prepare` or `build` as a Git-install build trigger, so the snapshot omits both and ships ready to install. To rebuild a tag checkout, run `npm run build:lib` and `npm run build:app` after installing dependencies. The GitHub Release uses commit subjects for notes. The Document menu shows the release version on Pages. Other builds show the version they would get with a `-dev` suffix, or `dev` in a shallow clone.
+CI builds both outputs with the chosen version, then runs the browser suites in parallel. The workflow saves `dist/` and the versioned package files in a new commit whose only parent is the tested source commit. The immutable `vX.Y.Z` tag points to that snapshot, and `main` stays free of build output. npm treats either `prepare` or `build` as a Git-install build trigger, so the snapshot omits both and ships ready to install. To rebuild a tag checkout, run `npm run build:lib` and `npm run build:app` after installing dependencies. The Document menu shows the release version on Pages. Other builds show the version they would get with a `-dev` suffix, or `dev` in a shallow clone.
 
-Main runs queue through deployment. If a newer source has already shipped, a late run for an ancestor verifies the source without publishing or rolling back the site. If a run stops after the tag is pushed, rerun its failed jobs or dispatch the workflow on the same `main` revision while it is current. It reuses the existing tag and resumes publishing or deploying. Keep published tags fixed. A new Pages deploy can be retried independently while its artifact is available. If GitHub refuses a tag for an older source that changed workflow files, run the workflow for the current `main` revision.
+**Tags are automatic; GitHub Releases are your choice.** Every shipped push that passes the checks gets a `vX.Y.Z` tag and a Pages deploy. Tags notify nobody. To announce a version, run **Actions → Release → Run workflow**, or `gh workflow run release.yml` (optionally `-f tag=vX.Y.Z`). It publishes a GitHub Release for the newest tag, or the one you name, with the commit subjects since your previous Release as notes. Release numbers skip versions between announcements; that is expected.
+
+Main runs queue through deployment. If a newer source has already shipped, a late run for an ancestor verifies the source without publishing or rolling back the site. If a run stops after the tag is pushed, rerun its failed jobs or dispatch the workflow on the same `main` revision while it is current. It reuses the existing tag and resumes deploying. Keep published tags fixed. A new Pages deploy can be retried independently while its artifact is available. If GitHub refuses a tag for an older source that changed workflow files, run the workflow for the current `main` revision.
 
 ## Installing and updating Pixiful
 
-To pin a release, substitute a published version for `vX.Y.Z` and commit the resulting dependency manifest and lockfile.
+To pin a version, substitute a version tag for `vX.Y.Z` and commit the resulting dependency manifest and lockfile.
 
 ```sh
 npm install github:Shilo/pixiful#vX.Y.Z
 ```
 
-To update to the latest published release, resolve the exact tag first. With the GitHub CLI in a POSIX shell:
+To update to the newest version, resolve its exact tag first (use `releases/latest` instead for the newest announced Release). With the GitHub CLI in a POSIX shell:
 
 ```sh
-tag=$(gh api repos/Shilo/pixiful/releases/latest --jq .tag_name)
+tag=$(gh api --paginate repos/Shilo/pixiful/tags --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
 npm install "github:Shilo/pixiful#$tag"
 ```
 

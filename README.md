@@ -4,7 +4,7 @@
 
 [pixiful.app](https://pixiful.app) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md)
 
-> Install Pixiful from a [GitHub Release](https://github.com/Shilo/pixiful/releases). To follow development, use `npm install github:Shilo/pixiful#main`.
+> Install Pixiful from a [version tag](https://github.com/Shilo/pixiful/tags). To follow development, use `npm install github:Shilo/pixiful#main`.
 
 ## What it does
 
@@ -20,10 +20,10 @@
 
 ## Use it in your app
 
-Install a tagged release from GitHub (npm, pnpm and Yarn all accept this form):
+Install a version tag from GitHub (npm, pnpm and Yarn all accept this form):
 
 ```sh
-npm install github:Shilo/pixiful#vX.Y.Z   # replace vX.Y.Z with a release tag
+npm install github:Shilo/pixiful#vX.Y.Z   # replace vX.Y.Z with a version tag
 ```
 
 The import name is `pixiful`. Pages without a build step can load a pinned release from jsDelivr. See the [embedding guide](docs/guides/embedding.md#packages-and-deployment).
