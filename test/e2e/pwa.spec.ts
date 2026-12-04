@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { writeOfflineWorker } from "../../app/pwa-build.js";
@@ -13,22 +13,127 @@ async function waitForControl(page: Page, url: string) {
   await page.waitForFunction(() => document.body.classList.contains("ready") && !!navigator.serviceWorker.controller);
 }
 
-test("installs under the Pages subpath and opens and exports GIFs offline", async ({ page, context }) => {
+const ready = (page: Page) => page.waitForFunction(() => document.body.classList.contains("ready"));
+const buildOf = (page: Page) => page.locator("body").getAttribute("data-build");
+
+/** Asks the browser to look for a new build; resolves with what became of the download. */
+const findUpdate = (page: Page) => page.evaluate(async () => {
+  const reg = await navigator.serviceWorker.ready;
+  const outcome = new Promise<ServiceWorkerState>((resolve) => {
+    reg.addEventListener("updatefound", () => {
+      const worker = reg.installing!;
+      worker.addEventListener("statechange", () => {
+        if (worker.state === "activated" || worker.state === "redundant") resolve(worker.state);
+      });
+    }, { once: true });
+  });
+  await reg.update().catch(() => {});
+  return outcome;
+});
+
+/** True once the drawing's recovery record holds edits (the app writes it 250 ms after an edit). */
+const recovered = (page: Page) => page.evaluate(() => new Promise<boolean>((resolve) => {
+  const request = indexedDB.open("pixel-editor", 2);
+  request.onerror = () => resolve(false);
+  request.onsuccess = () => {
+    const db = request.result;
+    const read = db.transaction("autosave").objectStore("autosave").get("current");
+    read.onsuccess = () => { db.close(); resolve(!!read.result?.seq); };
+    read.onerror = () => { db.close(); resolve(false); };
+  };
+}));
+
+/** The build caches the worker currently keeps. */
+const buildCaches = (page: Page) => page.evaluate(async () => (await caches.keys()).filter((name) => name.startsWith("pixiful:")).length);
+
+const exportGif = (page: Page) => page.evaluate(async () => {
+  const editor = document.querySelector("pixiful-editor") as unknown as { exportImage(options: object): Promise<Blob> };
+  return (await editor.exportImage({ format: "gif" })).slice(0, 6).text();
+});
+
+const types: Record<string, string> = {
+  ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png",
+  ".ico": "image/x-icon", ".webmanifest": "application/manifest+json",
+};
+
+interface Build { dir: string; tag: string }
+
+/**
+ * A copy of the built app as a separate release: its page says data-build="<tag>", every script gets a
+ * name of its own (like a real release, whose file names change with their content), and its worker
+ * reports `version`. `worker` replaces the worker's source (an older release's).
+ */
+function makeBuild(tag: string, version: string, worker?: string): Build {
+  const dir = mkdtempSync(join(tmpdir(), `pixiful-${tag}-`));
+  cpSync(resolve("dist-app"), dir, { recursive: true });
+  const index = join(dir, "index.html");
+  writeFileSync(index, readFileSync(index, "utf8").replace("<body>", `<body data-build="${tag}">`));
+  const assets = join(dir, "assets");
+  const scripts = readdirSync(assets).filter((name) => name.endsWith(".js"));
+  const renamed = new Map(scripts.map((name) => [name, name.replace(/\.js$/, `-${tag}.js`)]));
+  for (const [from, to] of renamed) renameSync(join(assets, from), join(assets, to));
+  for (const file of [index, ...[...renamed.values()].map((name) => join(assets, name))]) {
+    let text = readFileSync(file, "utf8");
+    for (const [from, to] of renamed) text = text.replaceAll(`/${from}`, `/${to}`);
+    writeFileSync(file, text);
+  }
+  writeOfflineWorker(dir, { version, source: worker });
+  return { dir, tag };
+}
+
+/** Serves one build at a time. `partial` serves another build's index.html (a half-finished CDN rollout). */
+function releaseServer(first: Build) {
+  const state: { build: Build; partial: Build | null } = { build: first, partial: null };
+  const builds = [first];
+  const server: Server = createServer((req, res) => {
+    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    if (!path.startsWith(`/${APP}`)) return res.writeHead(404).end();
+    const file = path.slice(APP.length + 1) || "index.html";
+    const root = state.partial && file === "index.html" ? state.partial.dir : state.build.dir;
+    try {
+      const bytes = readFileSync(join(root, file));
+      res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" }).end(bytes);
+    } catch {
+      res.writeHead(404).end();
+    }
+  }).listen(0);
+  return {
+    state,
+    /** The server now has only this build's files. */
+    deploy(build: Build) {
+      builds.push(build);
+      state.build = build;
+    },
+    async url() {
+      if (!server.listening) await new Promise<void>((done) => server.once("listening", done));
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("No test server port");
+      return `http://localhost:${address.port}/${APP}`;
+    },
+    close() {
+      server.close();
+      for (const build of builds) rmSync(build.dir, { recursive: true, force: true });
+    },
+  };
+}
+
+test("installs under the Pages subpath with file handling, and opens and exports GIFs offline", async ({ page, context }) => {
   await waitForControl(page, APP);
   const manifest = await page.evaluate(async () => {
     const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!;
     const manifest = await (await fetch(link.href)).json();
-    return { start: new URL(manifest.start_url, link.href).pathname, icons: manifest.icons, display: manifest.display };
+    return { start: new URL(manifest.start_url, link.href).pathname, icons: manifest.icons, display: manifest.display, handlers: manifest.file_handlers };
   });
   expect(manifest.start).toBe(`/${APP}`);
   expect(manifest.display).toBe("standalone");
   expect(manifest.icons.map((icon: { sizes: string; purpose: string }) => [icon.sizes, icon.purpose])).toEqual([
     ["192x192", "any"], ["512x512", "any"], ["512x512", "maskable"],
   ]);
+  expect(Object.values(manifest.handlers[0].accept).flat()).toEqual([".pxproj", ".png", ".gif", ".jpg", ".jpeg", ".webp"]);
   await context.setOffline(true);
   const offline = await context.newPage();
   await offline.goto(page.url());
-  await offline.waitForFunction(() => document.body.classList.contains("ready"));
+  await ready(offline);
   for (const icon of manifest.icons) {
     const size = await offline.evaluate(async (path) => {
       const img = await createImageBitmap(await (await fetch(path)).blob());
@@ -39,97 +144,51 @@ test("installs under the Pages subpath and opens and exports GIFs offline", asyn
   await click(offline, 4, 4);
   await offline.keyboard.press("Alt+n");
   await click(offline, 5, 5);
-  const header = await offline.evaluate(async () => {
-    const editor = document.querySelector("pixiful-editor") as unknown as { exportImage(options: object): Promise<Blob> };
-    const gif = await editor.exportImage({ format: "gif" });
-    return gif.slice(0, 6).text();
-  });
-  expect(header).toBe("GIF89a");
+  expect(await exportGif(offline)).toBe("GIF89a");
 });
 
-test("an incomplete update is rejected and Update now applies a complete one once it is the last tab", async ({ page, context }) => {
-  const initial = resolve("dist-app");
-  const next = mkdtempSync(join(tmpdir(), "pixiful-update-"));
-  const index = join(next, "index.html");
-  cpSync(initial, next, { recursive: true });
-  writeFileSync(index, readFileSync(index, "utf8").replace("<body>", '<body data-updated="true">'));
-  writeOfflineWorker(next);
-  let build = initial;
-  let partial = false;
-  const types: Record<string, string> = { ".js": "text/javascript", ".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
-  const server = createServer((req, res) => {
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
-    if (!path.startsWith(`/${APP}`)) return res.writeHead(404).end();
-    const file = path.slice(APP.length + 1) || "index.html";
-    const root = partial && file === "index.html" ? initial : build;
-    try {
-      const bytes = readFileSync(join(root, file));
-      res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" }).end(bytes);
-    } catch {
-      res.writeHead(404).end();
-    }
-  }).listen(0);
+test("a partial deploy never activates; an untouched app then updates by itself", async ({ page }) => {
+  const a = makeBuild("a", "1.0.0");
+  const release = releaseServer(a);
   try {
-    await new Promise<void>((ready) => server.once("listening", ready));
-    const address = server.address();
-    if (!address || typeof address === "string") throw new Error("No test server port");
-    const url = `http://localhost:${address.port}/${APP}`;
+    const url = await release.url();
     await waitForControl(page, url);
-    const other = await context.newPage();
-    await other.goto(url);
-    build = next;
-    partial = true;
-    const installUpdate = () => page.evaluate(async () => {
-      const reg = await navigator.serviceWorker.ready;
-      const outcome = new Promise<ServiceWorkerState>((resolve) => {
-        reg.addEventListener("updatefound", () => {
-          const worker = reg.installing!;
-          worker.addEventListener("statechange", () => {
-            if (worker.state === "installed" || worker.state === "redundant") resolve(worker.state);
-          });
-        }, { once: true });
-      });
-      await reg.update().catch(() => {});
-      return outcome;
-    });
-    expect(await installUpdate()).toBe("redundant");
+    release.deploy(makeBuild("b", "1.0.1"));
+    release.state.partial = a; // the new worker with the old page: its hash does not match
+    expect(await findUpdate(page)).toBe("redundant");
     await expect(page.locator("#update-notice")).toBeHidden();
+    expect(await buildOf(page)).toBe("a");
 
-    partial = false;
-    await page.bringToFront();
+    // Nobody has touched the app since it opened: reloading loses nothing, so it just happens.
+    release.state.partial = null;
+    await page.reload();
+    await ready(page);
+    void findUpdate(page).catch(() => {}); // the app reloads itself while this waits
+    await expect(page.locator("body")).toHaveAttribute("data-build", "b");
+    await ready(page);
+    await expect(page.locator("#update-notice")).toBeHidden();
+  } finally {
+    release.close();
+  }
+});
+
+test("a busy app asks; a failed backup never reloads; Update now keeps the drawing", async ({ page }) => {
+  const release = releaseServer(makeBuild("a", "1.0.0"));
+  try {
+    const url = await release.url();
+    await waitForControl(page, url);
     await click(page, 4, 4);
     const ink = await pixelAt(page, 4, 4);
     expect(ink[3]).toBe(255);
-    await expect.poll(() => page.evaluate(() => new Promise<boolean>((resolve) => {
-      const request = indexedDB.open("pixel-editor", 2);
-      request.onerror = () => resolve(false);
-      request.onsuccess = () => {
-        const db = request.result;
-        const read = db.transaction("autosave").objectStore("autosave").get("current");
-        read.onsuccess = () => { db.close(); resolve(!!read.result?.seq); };
-        read.onerror = () => { db.close(); resolve(false); };
-      };
-    }))).toBe(true);
-    // Returning to the tab can already have started the successful retry.
-    await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update().catch(() => {}); });
-    await expect(page.getByText("Update ready.")).toBeVisible();
-    await expect(page.locator("body")).not.toHaveAttribute("data-updated");
-    expect(await pixelAt(page, 4, 4)).toEqual(ink);
+    await expect.poll(() => recovered(page)).toBe(true);
+    await click(page, 6, 6); // unsaved: leaving would normally ask first
 
-    await other.reload(); // a refresh alone keeps the old build
-    await expect(other.locator("body")).not.toHaveAttribute("data-updated");
-    await expect(other.getByText("Update ready.")).toBeVisible();
-    await other.getByRole("button", { name: "Later" }).click();
-    await expect(other.locator("#update-notice")).toBeHidden();
+    release.deploy(makeBuild("b", "1.0.1"));
+    expect(await findUpdate(page)).toBe("activated");
+    await expect(page.getByText("Pixiful 1.0.1 is ready.")).toBeVisible();
+    expect(await buildOf(page)).toBe("a");
 
-    // Another open tab would lose the old build's files, so it has to close first.
-    await page.getByRole("button", { name: "Update now" }).click();
-    await expect(page.getByText("Close your other Pixiful tab or window, then update.")).toBeVisible();
-    await expect(page.locator("body")).not.toHaveAttribute("data-updated");
-    expect(await page.evaluate(() => (document.querySelector("pixiful-editor") as HTMLElement).inert)).toBe(false);
-    await other.close();
-
-    // A backup that cannot be written stops the update before the new version activates.
+    // A backup that cannot be written stops the update: no reload, and editing resumes.
     await page.evaluate(() => {
       const put = IDBObjectStore.prototype.put;
       (window as unknown as { restorePut: () => void }).restorePut = () => { IDBObjectStore.prototype.put = put; };
@@ -137,19 +196,129 @@ test("an incomplete update is rejected and Update now applies a complete one onc
     });
     await page.getByRole("button", { name: "Update now" }).click();
     await expect(page.getByText("Couldn’t back up your drawing. Save your work (Ctrl+S), then update.")).toBeVisible();
-    expect(await page.evaluate(async () => !!(await navigator.serviceWorker.getRegistration())?.waiting)).toBe(true);
+    await page.waitForTimeout(500);
+    expect(await buildOf(page)).toBe("a");
     expect(await page.evaluate(() => (document.querySelector("pixiful-editor") as HTMLElement).inert)).toBe(false);
-    await expect(page.locator("body")).not.toHaveAttribute("data-updated");
     await page.evaluate(() => (window as unknown as { restorePut: () => void }).restorePut());
 
-    // The drawing has unsaved edits: the reload must neither prompt nor lose them.
+    const dialogs: string[] = [];
+    page.on("dialog", (dialog) => { dialogs.push(dialog.type()); void dialog.dismiss(); });
     await page.getByRole("button", { name: "Update now" }).click();
-    await expect(page.locator("body")).toHaveAttribute("data-updated", "true");
-    await page.waitForFunction(() => document.body.classList.contains("ready"));
+    await expect(page.locator("body")).toHaveAttribute("data-build", "b");
+    await ready(page);
+    expect(dialogs).toEqual([]);
     expect(await pixelAt(page, 4, 4)).toEqual(ink);
+    expect((await pixelAt(page, 6, 6))[3]).toBe(255);
     await expect(page.locator("#update-notice")).toBeHidden();
   } finally {
-    server.close();
-    rmSync(next, { recursive: true, force: true });
+    release.close();
   }
+});
+
+test("a tab two builds behind keeps its lazy files until it closes; new windows start on the newest", async ({ page, context }) => {
+  test.setTimeout(60_000);
+  const release = releaseServer(makeBuild("a", "1.0.0"));
+  try {
+    const url = await release.url();
+    await waitForControl(page, url);
+    await click(page, 4, 4); // busy: this tab stays on its build and asks
+
+    release.deploy(makeBuild("b", "1.0.1"));
+    expect(await findUpdate(page)).toBe("activated");
+    await expect(page.getByText("Pixiful 1.0.1 is ready.")).toBeVisible();
+    await page.getByRole("button", { name: "Later" }).click();
+    await expect(page.locator("#update-notice")).toBeHidden();
+
+    release.deploy(makeBuild("c", "1.0.2"));
+    expect(await findUpdate(page)).toBe("activated");
+    await expect(page.getByText("Pixiful 1.0.2 is ready.")).toBeVisible();
+    expect(await buildOf(page)).toBe("a");
+
+    // The server has only build c now. This tab's GIF encoder comes from build a's kept files.
+    expect(await exportGif(page)).toBe("GIF89a");
+
+    const fresh = await context.newPage();
+    await fresh.goto(url);
+    await ready(fresh);
+    expect(await buildOf(fresh)).toBe("c");
+    await expect(fresh.locator("#update-notice")).toBeHidden();
+    // Build b has no window left; build a stays for the open tab.
+    await expect.poll(() => buildCaches(fresh)).toBe(2);
+
+    await page.close();
+    await fresh.reload();
+    await ready(fresh);
+    await expect.poll(() => buildCaches(fresh)).toBe(1);
+  } finally {
+    release.close();
+  }
+});
+
+test("a tab whose build cannot ask for updates is freed by a plain refresh", async ({ page }) => {
+  test.setTimeout(60_000);
+  // This page's own update code is switched off, like v0.0.82's, which only told people to close every window.
+  await page.addInitScript(() => {
+    const container = ServiceWorkerContainer.prototype;
+    const original = { register: container.register, postMessage: ServiceWorker.prototype.postMessage };
+    (window as unknown as { original: typeof original }).original = original;
+    container.register = () => new Promise(() => {});
+    container.getRegistration = () => Promise.resolve(undefined);
+    container.addEventListener = () => {};
+    ServiceWorker.prototype.postMessage = () => {};
+  });
+  const legacy = readFileSync(resolve("test/e2e/fixtures/pwa-worker-0.0.82.js"), "utf8");
+  const release = releaseServer(makeBuild("old", "0.0.82", legacy));
+  try {
+    const url = await release.url();
+    await page.goto(url);
+    await page.evaluate(async () => {
+      const { original } = window as unknown as { original: { register: ServiceWorkerContainer["register"] } };
+      await original.register.call(navigator.serviceWorker, "sw.js", { updateViaCache: "none" });
+      await navigator.serviceWorker.ready;
+    });
+    await page.reload();
+    await page.waitForFunction(() => document.body.classList.contains("ready") && !!navigator.serviceWorker.controller);
+    expect(await buildOf(page)).toBe("old");
+
+    release.deploy(makeBuild("new", "1.0.1"));
+    // The refresh still shows the old build: the old worker answers it. The browser's update check on that
+    // navigation installs the new build, which activates by itself.
+    await page.reload();
+    await ready(page);
+    const active = () => page.evaluate(() => new Promise<string | null>((resolve) => {
+      const { original } = window as unknown as { original: { postMessage: (this: ServiceWorker, message: unknown, transfer: Transferable[]) => void } };
+      const channel = new MessageChannel();
+      channel.port1.onmessage = (event) => resolve(event.data?.version ?? null);
+      setTimeout(() => resolve(null), 500);
+      navigator.serviceWorker.ready.then((reg) => original.postMessage.call(reg.active!, { type: "version" }, [channel.port2]));
+    }));
+    await expect.poll(active, { timeout: 20_000 }).toBe("1.0.1");
+    await page.reload();
+    await ready(page);
+    expect(await buildOf(page)).toBe("new");
+    // No window runs the old build any more: its files go once the replaced page has closed.
+    await expect.poll(() => buildCaches(page), { timeout: 10_000 }).toBe(1);
+  } finally {
+    release.close();
+  }
+});
+
+test("files opened with the installed app open in the editor", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium browsers open files with installed web apps (File Handling API).");
+  await page.addInitScript(() => {
+    const canvas = new OffscreenCanvas(3, 2);
+    canvas.getContext("2d")!.fillRect(0, 0, 1, 1);
+    const file = canvas.convertToBlob({ type: "image/png" }).then((blob) => new File([blob], "tiny-sprite.png", { type: "image/png" }));
+    // Chromium has its own (read-only) launchQueue: replace it with one that delivers a file.
+    Object.defineProperty(window, "launchQueue", {
+      configurable: true,
+      value: { setConsumer: (consumer: (params: object) => void) => consumer({ files: [{ name: "tiny-sprite.png", getFile: () => file }] }) },
+    });
+  });
+  await page.goto(APP);
+  await ready(page);
+  await expect.poll(() => page.evaluate(() => {
+    const info = (document.querySelector("pixiful-editor") as unknown as { info: { width: number; height: number; title: string } | null }).info;
+    return info && `${info.width}x${info.height} ${info.title}`;
+  })).toBe("3x2 tiny-sprite");
 });

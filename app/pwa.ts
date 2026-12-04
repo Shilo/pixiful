@@ -1,3 +1,16 @@
+/**
+ * Offline support and updates for the standalone app.
+ *
+ * A new build downloads in the background, is verified, and takes over the worker at once (see
+ * pwa-worker.js). A page already open keeps running its own build, whose files the worker keeps, until
+ * it reloads. This page reloads into the new build only when doing so loses nothing:
+ * 1. before the editor starts, when a downloaded build is still waiting (nothing is open yet);
+ * 2. by itself, while the app is untouched since launch (no input, no document opened) and the tab is
+ *    hidden or was opened moments ago;
+ * 3. when the person chooses Update now in the notice ("Pixiful 0.0.84 is ready").
+ * Cases 2 and 3 first lock the editor, back the drawing up to local recovery and read it back, then
+ * back it up again just before reloading. Any failure unlocks the editor and the notice says why.
+ */
 declare const __PIXIFUL_VERSION__: string;
 
 export const appVersion = __PIXIFUL_VERSION__;
@@ -16,126 +29,244 @@ export interface UpdateHooks {
   unlock(): void;
   /** Lets the coming reload skip the unsaved-work prompt. */
   release(): void;
+  /** True while nothing would be lost by reloading: no input and no document change since launch. */
+  untouched(): boolean;
 }
 
+/** How long after launch an untouched, visible app may still reload into an update by itself. */
+export const QUIET_UPDATE_MS = 10_000;
+const RELOAD_MARK = "pixiful:update-reload";
 const READY = "Reloading keeps your drawing but clears undo history.";
 
+const enabled = () => import.meta.env.PROD && window.isSecureContext && !!navigator.serviceWorker;
+const base = () => new URL(import.meta.env.BASE_URL, document.baseURI);
+
+function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  return Promise.race([promise, new Promise<undefined>((resolve) => setTimeout(resolve, ms))]);
+}
+
+/** A second update reload within a minute means the last one did not take: never loop. */
+function markReload(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(RELOAD_MARK));
+    if (Date.now() - last < 60_000) return false;
+    sessionStorage.setItem(RELOAD_MARK, String(Date.now()));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Asks a downloaded build to take over and resolves true once it is the active one. */
+function activate(worker: ServiceWorker, ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const done = (ok: boolean) => {
+      clearTimeout(timer);
+      worker.removeEventListener("statechange", changed);
+      resolve(ok);
+    };
+    const changed = () => {
+      if (worker.state === "activated") done(true);
+      else if (worker.state === "redundant") done(false);
+    };
+    const timer = setTimeout(() => done(false), ms);
+    worker.addEventListener("statechange", changed);
+    try {
+      worker.postMessage({ type: "update-now" });
+    } catch {
+      done(false);
+    }
+    changed();
+  });
+}
+
+/** The version a worker serves, or undefined for a worker from before workers reported it. */
+async function versionOf(worker: ServiceWorker | null | undefined): Promise<string | undefined> {
+  if (!worker) return undefined;
+  const channel = new MessageChannel();
+  const reply = new Promise<string | undefined>((resolve) => {
+    channel.port1.onmessage = (event) => resolve(typeof event.data?.version === "string" ? event.data.version : undefined);
+  });
+  try {
+    worker.postMessage({ type: "version" }, [channel.port2]);
+  } catch {
+    return undefined;
+  }
+  return within(reply, 1000);
+}
+
+/**
+ * Applies a build that finished downloading during an earlier visit, before the editor starts.
+ * Nothing is open yet, so nothing can be lost. Resolves true when the page is reloading (the caller
+ * stops starting). Never delays startup by more than a moment.
+ */
+export async function applyUpdateBeforeStart(): Promise<boolean> {
+  if (!enabled()) return false;
+  try {
+    const registration = await within(navigator.serviceWorker.getRegistration(base().href), 1000);
+    // A first install also passes through "waiting" for a moment; only a build replacing another one is an update.
+    const waiting = registration?.active ? registration.waiting : null;
+    if (!waiting || !markReload()) return false;
+    if (!(await activate(waiting, 3000))) return false;
+    location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
-  if (!import.meta.env.PROD || !window.isSecureContext || !navigator.serviceWorker) return;
-  const base = new URL(import.meta.env.BASE_URL, document.baseURI);
+  if (!enabled()) return;
   const serviceWorker = navigator.serviceWorker;
   const notice = document.querySelector<HTMLElement>("#update-notice");
+  const title = notice?.querySelector<HTMLElement>("[data-title]");
   const detail = notice?.querySelector<HTMLElement>("[data-detail]");
   const updateButton = notice?.querySelector<HTMLButtonElement>("[data-action=update]");
+  const launchedAt = performance.now();
+  const controlledAtLaunch = !!serviceWorker.controller;
+  /** A newer build took over the worker after this page started: this page runs an older one. */
+  let stale = false;
+  let registration: ServiceWorkerRegistration | undefined;
+  /** What Later dismissed: a waiting worker, or the controller this page is stale against. */
   let dismissed: ServiceWorker | null = null;
   let updating = false;
+  let reloading = false;
+  let shown: ServiceWorker | null = null;
 
   const say = (text: string) => {
     if (detail) detail.textContent = text;
   };
+  const waiting = () => (registration?.active ? registration.waiting : null);
+  /** The worker serving the update this page has not loaded yet. */
+  const pending = () => waiting() ?? (stale ? serviceWorker.controller : null);
+  const quiet = () => hooks.untouched() && (document.visibilityState === "hidden" || performance.now() - launchedAt < QUIET_UPDATE_MS);
 
-  try {
-    const register = () => serviceWorker.register(new URL("sw.js", base), { updateViaCache: "none" });
-    let registration = await register().catch(() => undefined);
-    /** The new version is active: this tab must reload, after a confirmed backup. */
-    let activated = false;
-    const showUpdate = () => {
-      const waiting = registration?.waiting;
-      const hidden = !updating && !activated && (!waiting || waiting === dismissed);
-      if (notice && notice.hidden !== hidden) {
-        notice.hidden = hidden;
-        if (!hidden) say(READY);
-      }
-    };
-    const watch = () => registration?.installing?.addEventListener("statechange", showUpdate);
-    const observe = () => {
-      registration?.addEventListener("updatefound", watch);
-      watch();
-      showUpdate();
-    };
-    let stalled = 0;
-    const settle = (text: string) => {
-      clearTimeout(stalled);
-      updating = false;
-      hooks.unlock();
-      if (updateButton) updateButton.disabled = false;
-      say(text);
-    };
-    /** Reloads only after a second backup, taken now, was confirmed. Otherwise the tab stays as it is. */
-    const reload = async () => {
-      clearTimeout(stalled);
-      updating = true;
-      if (updateButton) updateButton.disabled = true;
-      say("Backing up your drawing…");
-      const backup = await hooks.backup();
-      if (!backup.ok) return settle(`Pixiful updated, but this tab did not reload. ${backup.reason}`);
-      hooks.release();
-      location.reload();
-    };
-
-    // The new worker answers only when this is the last Pixiful tab: activating it under another
-    // tab would remove the files that tab still loads, and its unsaved work has no recovery slot.
-    serviceWorker.addEventListener("message", (event) => {
-      const data = event.data as { type?: string; tabs?: number } | null;
-      if (data?.type === "update-blocked" && updating && !activated) {
-        const others = (data.tabs ?? 2) - 1;
-        settle(`Close your other Pixiful ${others === 1 ? "tab or window" : "tabs and windows"}, then update.`);
-      }
-    });
-    updateButton?.addEventListener("click", async () => {
-      if (updating) return;
-      if (activated) return void reload();
-      const waiting = registration?.waiting;
-      if (!waiting) return;
-      updating = true;
-      updateButton.disabled = true;
-      say("Backing up your drawing…");
-      const backup = await hooks.backup();
-      if (!backup.ok) return settle(backup.reason);
-      say("Updating…");
-      waiting.addEventListener("statechange", () => {
-        if (waiting.state === "activated") {
-          activated = true;
-          void reload();
-        } else if (waiting.state === "redundant" && !activated) {
-          settle("The update failed. Try again later.");
-        }
+  const show = (worker: ServiceWorker) => {
+    if (!notice) return;
+    if (shown !== worker) {
+      shown = worker;
+      if (title) title.textContent = "Update ready.";
+      say(READY);
+      void versionOf(worker).then((version) => {
+        if (version && shown === worker && title) title.textContent = `Pixiful ${version} is ready.`;
       });
-      // A worker that never answers must not leave the editor locked.
-      stalled = window.setTimeout(() => {
-        if (!activated) settle("The update did not start. Try again.");
-      }, 15_000);
-      waiting.postMessage({ type: "update-now" });
-    });
-    notice?.querySelector("[data-action=later]")?.addEventListener("click", () => {
-      if (updating || activated) return;
-      dismissed = registration?.waiting ?? null;
-      showUpdate();
-    });
-    observe();
+    }
+    notice.hidden = false;
+  };
+  const refresh = () => {
+    if (updating || reloading) return;
+    const worker = pending();
+    if (!worker) {
+      if (notice) notice.hidden = true;
+      return;
+    }
+    if (quiet()) return void apply(true);
+    if (worker === dismissed) {
+      if (notice) notice.hidden = true;
+    } else show(worker);
+  };
 
-    let checking = false;
-    const check = async () => {
-      if (checking || document.visibilityState !== "visible" || !navigator.onLine) return;
-      checking = true;
-      try {
-        if (registration) await registration.update();
-        else {
-          registration = await register();
-          observe();
-        }
-      } catch {
-        // Existing edits and the previous offline build remain available.
-      } finally {
-        checking = false;
-        showUpdate();
-      }
-    };
-    document.addEventListener("visibilitychange", () => void check());
-    window.addEventListener("online", () => void check());
-    window.setInterval(() => void check(), 60 * 60 * 1000);
-    serviceWorker.addEventListener("controllerchange", showUpdate);
-  } catch {
-    // Optional offline support must not interrupt the editor.
-  }
+  let stalled = 0;
+  /** The update stopped before reloading: editing resumes and the notice says why. */
+  const settle = (text: string) => {
+    clearTimeout(stalled);
+    updating = false;
+    hooks.unlock();
+    if (updateButton) updateButton.disabled = false;
+    const worker = pending();
+    if (worker) show(worker);
+    say(text);
+  };
+
+  /** Backs up, activates a waiting build, backs up again, and reloads only if both backups were confirmed. */
+  const apply = async (automatic: boolean) => {
+    if (updating || reloading) return;
+    if (automatic && !markReload()) return; // the last update reload did not take: ask instead
+    updating = true;
+    if (updateButton) updateButton.disabled = true;
+    say("Backing up your drawing…");
+    const first = await hooks.backup();
+    if (!first.ok) return settle(first.reason);
+    const worker = waiting();
+    if (worker) {
+      say("Updating…");
+      // A worker that never answers must not leave the editor locked.
+      const started = await new Promise<boolean>((resolve) => {
+        stalled = window.setTimeout(() => resolve(false), 15_000);
+        void activate(worker, 15_000).then(resolve);
+      });
+      clearTimeout(stalled);
+      if (!started) return settle("The update did not start. Try again.");
+    }
+    say("Backing up your drawing…");
+    const second = await hooks.backup();
+    if (!second.ok) return settle(`Pixiful updated, but this tab did not reload. ${second.reason}`);
+    if (!automatic) markReload();
+    reloading = true;
+    hooks.release();
+    location.reload();
+  };
+
+  updateButton?.addEventListener("click", () => void apply(false));
+  notice?.querySelector("[data-action=later]")?.addEventListener("click", () => {
+    if (updating || reloading) return;
+    dismissed = pending();
+    refresh();
+  });
+
+  /** Tells the worker which build this window runs, so that build's files stay while it is open. */
+  const report = (worker: ServiceWorker | null | undefined) => {
+    try {
+      worker?.postMessage({ type: "client-build", entry: import.meta.url });
+    } catch {
+      // Without a lease the worker keeps every older build; nothing is lost.
+    }
+  };
+  serviceWorker.addEventListener("controllerchange", () => {
+    report(serviceWorker.controller);
+    // Our own reload follows by itself. Otherwise a newer build took over this older page.
+    if (reloading || !controlledAtLaunch) return;
+    stale = true;
+    refresh();
+  });
+
+  const watch = () => {
+    const worker = registration?.installing;
+    worker?.addEventListener("statechange", refresh);
+  };
+  const observe = (r: ServiceWorkerRegistration) => {
+    registration = r;
+    r.addEventListener("updatefound", watch);
+    watch();
+    refresh();
+  };
+  let checking = false;
+  const check = async () => {
+    if (checking || !navigator.onLine) return;
+    checking = true;
+    try {
+      if (registration) await registration.update();
+      else observe(await serviceWorker.register(new URL("sw.js", base()), { updateViaCache: "none" }));
+    } catch {
+      // Existing edits and the previous offline build remain available.
+    } finally {
+      checking = false;
+      refresh();
+    }
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void check();
+    refresh(); // hiding an untouched app is a moment to update quietly
+  });
+  window.addEventListener("online", () => void check());
+  window.setInterval(() => {
+    if (document.visibilityState === "visible") void check();
+  }, 60 * 60 * 1000);
+  // The quiet window after launch closes by itself; an update found later asks.
+  window.setTimeout(refresh, QUIET_UPDATE_MS + 50);
+  await check();
+  void serviceWorker.ready.then((r) => report(r.active)).catch(() => {});
+
+  // Installed apps keep their offline files and drawings when the device runs low on space.
+  if (matchMedia("(display-mode: standalone)").matches) void navigator.storage?.persist?.().catch(() => {});
 }

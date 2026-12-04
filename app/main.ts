@@ -4,10 +4,20 @@
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
 import { clearAutosave, loadAutosave, loadPrevious, storeAutosave, swapWithPrevious, type Autosave } from "./autosave.js";
-import { appVersion, startOfflineApp } from "./pwa.js";
+import { appVersion, applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
 
 type SaveFileHandle = { createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }>; name: string };
 type SavePicker = (opts: unknown) => Promise<SaveFileHandle>;
+type InstallPrompt = Event & { prompt(): Promise<void> };
+type LaunchQueue = { setConsumer(consumer: (params: { files: ReadonlyArray<FileSystemFileHandle> }) => void): void };
+declare global {
+  interface Window {
+    /** The browser's install offer, kept by the inline script in index.html. */
+    pixifulInstall?: InstallPrompt;
+    /** Files opened with the installed app (File Handling API). */
+    launchQueue?: LaunchQueue;
+  }
+}
 
 const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -19,7 +29,17 @@ function fileName(title: string): string {
   return `${title.replace(/[\\/:*?"<>|]+/g, "-") || "untitled"}.pxproj`;
 }
 
+/** Inputs that mean the person has started using this launch (an update reload could now interrupt them). */
+const INPUTS = ["pointerdown", "keydown", "wheel", "touchstart", "drop", "paste"] as const;
+
 async function start(): Promise<void> {
+  // A build downloaded during an earlier visit is applied before anything opens, so it costs nothing.
+  if (await applyUpdateBeforeStart()) return;
+  let touched = false;
+  const touch = (event: Event) => {
+    if (event.isTrusted) touched = true;
+  };
+  for (const type of INPUTS) window.addEventListener(type, touch, { capture: true, passive: true });
   definePixelEditor();
   const el = document.createElement("pixiful-editor") as PixelEditorElement;
   el.setAttribute("theme", "auto");
@@ -81,14 +101,15 @@ async function start(): Promise<void> {
     clearTimeout(timer);
     timer = window.setTimeout(() => void writeRecovery(), 250);
   };
-  const alertRecovery = () => {
+  const alertMessage = (text: string) => {
     const bar = document.createElement("div");
     bar.className = "recovery-warning";
     bar.setAttribute("role", "alert");
-    bar.textContent = "Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.";
+    bar.textContent = text;
     document.body.append(bar);
     setTimeout(() => bar.remove(), 8000);
   };
+  const alertRecovery = () => alertMessage("Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.");
 
   // ---------------------------------------------------------------- save
   const saveToDisk = async (result: SaveResult, s: typeof session): Promise<void> => {
@@ -142,8 +163,14 @@ async function start(): Promise<void> {
     // "Recover the previous drawing": swaps it with the current one, so it can be swapped back the same way.
     documentMenuItems: () => [
       ...(previous ? [{ label: `Recover previous drawing (“${previous.title}”)`, run: () => recoverPrevious() }] : []),
+      ...(window.pixifulInstall ? [{ label: "Install Pixiful as an app", run: () => install() }] : []),
       { label: `Pixiful ${appVersion}`, disabled: true, run: () => {} },
     ],
+  };
+  const install = async (): Promise<void> => {
+    const offer = window.pixifulInstall;
+    window.pixifulInstall = undefined; // the browser's offer works once
+    await offer?.prompt();
   };
   const recoverPrevious = async (): Promise<void> => {
     clearTimeout(timer);
@@ -169,6 +196,7 @@ async function start(): Promise<void> {
   // A new or opened document is a new session: never save B over A's file.
   // (Subscribed after the initial load, so restoring recovery keeps its identity.)
   el.addEventListener("documentchange", () => {
+    touched = true;
     session = { id: newId(), handle: null, pendingHandle: null };
     editSeq = 0;
     schedule();
@@ -187,7 +215,22 @@ async function start(): Promise<void> {
   window.addEventListener("beforeunload", (e) => {
     if (el.dirty && !releasing) e.preventDefault();
   });
+  // Files opened with the installed app ("Open with Pixiful", or dropped on its icon).
+  window.launchQueue?.setConsumer(async ({ files }) => {
+    const handle = files[0];
+    if (!handle) return;
+    try {
+      const file = await handle.getFile();
+      await el.open(file); // the replaced drawing stays recoverable (Document menu)
+      el.setAttribute("name", file.name.replace(/.(pxproj|json|png|gif|jpe?g|webp)$/i, "") || "Untitled");
+      // Save writes back to a project file opened this way (after documentchange started the new session).
+      if (/.pxproj$/i.test(file.name)) setTimeout(() => (session.handle = handle as unknown as SaveFileHandle));
+    } catch {
+      alertMessage(`Pixiful couldn’t open “${handle.name}”.`);
+    }
+  });
   void startOfflineApp({
+    untouched: () => !touched,
     // Applying an update reloads the page. The drawing is stored even when it was saved to a file,
     // so it reopens on the canvas, and the reload happens only once the stored copy reads back intact.
     backup: async () => {

@@ -11,6 +11,11 @@
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
+    <script>
+      // The browser offers installing once, early: keep the offer for the Document menu's Install item.
+      addEventListener("beforeinstallprompt", (event) => { event.preventDefault(); window.pixifulInstall = event; });
+      addEventListener("appinstalled", () => { window.pixifulInstall = undefined; });
+    </script>
     <style>
       html, body { margin: 0; height: 100%; background: #161618; overscroll-behavior: none; }
       @media (prefers-color-scheme: light) { html, body { background: #ececf0; } .boot { color: rgba(60,60,67,.7) !important; } }
@@ -34,7 +39,7 @@
   <body>
     <div class="boot" aria-hidden="true">Loading…</div>
     <div id="update-notice" class="update-notice" hidden>
-      <span role="status"><strong>Update ready.</strong> <span data-detail></span></span>
+      <span role="status"><strong data-title>Update ready.</strong> <span data-detail></span></span>
       <button type="button" data-action="update">Update now</button>
       <button type="button" data-action="later">Later</button>
     </div>
