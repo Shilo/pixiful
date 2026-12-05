@@ -608,8 +608,17 @@ test.describe("View on compact and embedded editors", () => {
     await expect(embedded).toHaveText(fitted!);
     await expect(embedded).toBeFocused();
 
+    // The second bottom row only fits the zoom beside the timeline while its
+    // label is short: the fitted label grows with the host font and would make
+    // the row full, folding the zoom into Colors (the documented fallback).
+    await embedded.press("Enter");
+    await editor.getByRole("menuitem", { name: /^Actual size/ }).click();
+    await expect(embedded).toHaveText("1×");
+
     await page.setViewportSize({ width: 640, height: 660 });
     await expect(embedded).toBeHidden();
+    await expect(standalone).toBeVisible();
+    await expect(standalone).toHaveText("1×");
     await expect(standalone).toBeFocused();
     expect((await bar.boundingBox())!.y).toBe((await editor.getByRole("region", { name: "Animate" }).boundingBox())!.y);
   });
