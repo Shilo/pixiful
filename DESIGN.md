@@ -40,10 +40,6 @@ colors:
   danger-light: "#d70015"
   success: "#30d158"
   success-light: "#248a3d"
-  preview-check-a: "#e4e4e9"
-  preview-check-a-light: "#ffffff"
-  preview-check-b: "#dbdbe1"
-  preview-check-b-light: "#f0f0f4"
   canvas-check-a: "#53535a"
   canvas-check-a-light: "#ffffff"
   canvas-check-b: "#49494f"
@@ -259,7 +255,7 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 ### Neutral
 - **Matte** (`matte`): the full-bleed stage behind the paper; also the app background.
-- **Paper**: a low-contrast checker under the artwork. Checks span 8 artwork pixels at normal editing zoom. Smaller sprites use smaller checks where there is room, and the checks grow in artwork pixels when zoomed far out. Layers and Animate thumbnails share the palette and scale the artwork-aligned checks to fit each thumbnail.
+- **Paper**: a low-contrast checker under the artwork. Checks span 8 artwork pixels at normal editing zoom. Small sprites use smaller checks, and the checks grow in artwork pixels when the canvas is zoomed far out. Layers, Animate, and Export use the same colors and scale the artwork-aligned checker to the preview. Color and opacity controls use those colors with a fixed checker size.
 - **Pixel Grid** (`grid`): optional hairlines between pixels at editing zoom. The grid starts off.
 - **Floating Surface** (`surface`): capsule bars, tool rail, palette bar, zoom capsule, timeline. Near-opaque (94 to 95%), no blur.
 - **Solid Sheet** (`surface-solid`): panels, popovers, menus, dialogs, notices, ruler strips, and the gap ring around the color well.

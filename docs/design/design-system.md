@@ -30,8 +30,7 @@ pixiful-editor {
 | `--pixiful-accent-fill` | `#0062cc` | `#0062cc` | Active tool, selected layer, primary button (white text ≥ 5.5:1) |
 | `--pixiful-success` | `#30d158` | `#248a3d` | Switch "on" only |
 | `--pixiful-danger` | `#ff6961` | `#d70015` | Errors only |
-| `--pixiful-canvas-check-a/b` | `#53535a`/`#49494f` | `#fff`/`#f0f0f4` | Artwork, layer and frame transparency in Match theme |
-| `--pixiful-preview-check-a/b` | `#e4e4e9`/`#dbdbe1` | `#fff`/`#f0f0f4` | Transparency in the export preview |
+| `--pixiful-canvas-check-a/b` | `#53535a`/`#49494f` | `#fff`/`#f0f0f4` | Shared transparency colors for artwork previews and color controls in Match theme |
 | `--pixiful-canvas-edge` | white 16% | `rgba(30,30,70,.22)` | Hairline outside the artwork |
 | `--pixiful-grid` | white 16% | black 7% | Optional pixel grid lines |
 | `--pixiful-tip` / `--pixiful-on-tip` | `#3d3d43` / white 94 % | `#26262b` / `#fff` | Tooltips |

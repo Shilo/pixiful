@@ -22,7 +22,8 @@ import { createPanelAction } from "./panel-action.js";
 import { STYLES } from "./styles.js";
 import { fitInSafeArea, place, type Box, type FitRoom } from "./fit.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
-import { checkerStep, Viewport, type CanvasBackdrop } from "./viewport.js";
+import { checkerStep, paintArtworkPreview } from "./transparency.js";
+import { Viewport } from "./viewport.js";
 
 declare const __PIXIFUL_VERSION__: string;
 
@@ -2055,7 +2056,7 @@ export class Workspace {
       });
       clear(e.layerList);
       [...doc.layers].reverse().forEach((layer) => {
-        const thumb = h("canvas", { class: "thumb", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-layer": layer.id });
+        const thumb = h("canvas", { class: "thumb artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-layer": layer.id });
         const name = h("span", { class: "name" }, layer.name);
         const state = [layer.locked ? "Locked" : "", layer.visible ? "" : "Hidden"].filter(Boolean).join(" · ");
         const caption = state || (layer.alphaLocked ? "Transparency locked" : layer.opacity < 1 ? `${Math.round(layer.opacity * 100)}%` : "");
@@ -2360,7 +2361,7 @@ export class Workspace {
     if (hadFocus) queueMicrotask(() => (e.frameList.querySelector(".frame-current") as HTMLElement | null)?.focus());
     clear(e.frameList);
     tiles.forEach((tile, i) => {
-      const c = h("canvas", { width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-frame": tile.id });
+      const c = h("canvas", { class: "artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-frame": tile.id });
       const on = isCurrent(tile);
       const btn = h(
         "button",
@@ -2416,14 +2417,6 @@ export class Workspace {
     return [Math.max(1, Math.round(w * s)), Math.max(1, Math.round(hh * s))];
   }
 
-  private paintThumb(canvas: HTMLCanvasElement, image: ImageData): void {
-    if (canvas.width !== image.width || canvas.height !== image.height) {
-      canvas.width = image.width;
-      canvas.height = image.height;
-    }
-    canvas.getContext("2d")!.putImageData(image, 0, 0);
-  }
-
   private markThumbs(frameId: string, layerId: string | null | undefined, rect: unknown): void {
     if (!rect || !layerId) {
       this.staleLayerThumbs.all = true;
@@ -2449,10 +2442,8 @@ export class Workspace {
     const position = activeOccurrence === null ? undefined : activeClip?.occurrences[activeOccurrence];
     const [tw, th] = this.thumbSize();
     const side = Math.max(doc.width, doc.height);
-    const tile = checkerStep(doc.width, doc.height) * 2;
     this.app.style.setProperty("--pixiful-thumb-width", `${100 * doc.width / side}%`);
     this.app.style.setProperty("--pixiful-thumb-height", `${100 * doc.height / side}%`);
-    this.app.style.setProperty("--pixiful-thumb-check", `${100 * tile / doc.width}% ${100 * tile / doc.height}%`);
     // A panel's staleness is cleared only when that panel was actually drawn.
     if (this.drawerOpen) {
       const st = this.staleLayerThumbs;
@@ -2463,7 +2454,7 @@ export class Workspace {
           const frame = alternate && doc.host?.bounds.has(PixelDocument.key(id, alternate))
             ? alternate
             : position?.frameId ?? activeFrameId;
-          this.paintThumb(c, new ImageData(doc.sample(frame, tw, th, id), tw, th));
+          paintArtworkPreview(c, new ImageData(doc.sample(frame, tw, th, id), tw, th), doc.width, doc.height);
         }
       }
       this.staleLayerThumbs = { all: false, ids: new Set() };
@@ -2482,7 +2473,7 @@ export class Workspace {
       for (const [id, canvases] of canvasesByFrame) {
         if (!doc.frame(id)) continue;
         const image = new ImageData(this.viewport.sampleDisplay(id, tw, th) ?? doc.sample(id, tw, th), tw, th);
-        for (const canvas of canvases) this.paintThumb(canvas, image);
+        for (const canvas of canvases) paintArtworkPreview(canvas, image, doc.width, doc.height);
       }
       this.staleFrameThumbs = { all: false, ids: new Set() };
     }
@@ -2577,9 +2568,9 @@ export class Workspace {
   }
 
   /** Changes only this editor instance's transparency backdrop; artwork, history and saves are untouched. */
-  private setBackdrop(mode: CanvasBackdrop): void {
+  private setBackdrop(mode: "theme" | "light" | "dark"): void {
     this.app.dataset.canvasBackdrop = mode;
-    this.viewport.setBackdrop(mode);
+    this.viewport.request();
     this.announce(`Canvas background ${mode === "theme" ? "follows the theme" : mode}`);
   }
 
@@ -2999,7 +2990,7 @@ export class Workspace {
   }
 
   private backgroundItems(): MenuItem[] {
-    const mode = this.viewport.backdrop;
+    const mode = this.app.dataset.canvasBackdrop ?? "theme";
     return [
       { label: "Match theme", icon: "theme", checked: mode === "theme", run: () => this.setBackdrop("theme") },
       { label: "Light", icon: "sun", checked: mode === "light", run: () => this.setBackdrop("light") },
@@ -3681,14 +3672,11 @@ export class Workspace {
     });
     upd();
     // What will be saved, shown large: this frame, the animation playing, or the whole sheet.
-    const preview = h("canvas", { class: "export-preview", width: doc.width, height: doc.height, "aria-hidden": "true" });
+    const preview = h("canvas", { class: "export-preview artwork-checker", width: doc.width, height: doc.height, "aria-hidden": "true" });
     let previewTimer = 0;
-    const show = (buf: { width: number; height: number; bytes(): Uint8ClampedArray<ArrayBuffer> }) => {
-      if (preview.width !== buf.width || preview.height !== buf.height) {
-        preview.width = buf.width;
-        preview.height = buf.height;
-      }
-      preview.getContext("2d")!.putImageData(new ImageData(buf.bytes(), buf.width, buf.height), 0, 0);
+    const cell = checkerStep(doc.width, doc.height);
+    const show = (buf: ReturnType<typeof flattenFrame>) => {
+      paintArtworkPreview(preview, new ImageData(buf.bytes(), buf.width, buf.height), buf.width, buf.height, cell);
       // Whole-number enlargement up to about 168 px, so preview pixels are all the same size.
       const long = Math.max(buf.width, buf.height);
       const k = long <= 168 ? Math.floor(168 / long) : 168 / long;
@@ -4255,12 +4243,7 @@ export class Workspace {
 
   /** Re-reads theme tokens and repaints (after a theme change at runtime). */
   refreshTheme(): void {
-    requestAnimationFrame(() => {
-      this.viewport.invalidate(null);
-      this.staleLayerThumbs.all = true;
-      this.staleFrameThumbs.all = true;
-      this.queueThumbs();
-    });
+    this.viewport.request();
   }
 
   setChrome(chrome: string): void {

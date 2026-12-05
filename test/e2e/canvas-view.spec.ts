@@ -176,6 +176,61 @@ test.describe("transparency backdrop and pixel grid", () => {
       }
     }
   });
+
+  test("PNG, animated GIF and sprite sheet previews share the artwork checker", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    await editor.evaluate((node) => (node as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(6, 4));
+    await click(page, 2, 2);
+    await editor.getByRole("button", { name: "Animate", exact: true }).click();
+    await editor.getByRole("button", { name: "New frame", exact: true }).click();
+    await click(page, 2, 2);
+
+    for (const [mode, base, alternate] of [
+      ["Dark", "rgb(83, 83, 90)", "rgb(73, 73, 79)"],
+      ["Light", "rgb(255, 255, 255)", "rgb(240, 240, 244)"],
+    ] as const) {
+      await background(page, mode);
+      await editor.getByRole("button", { name: "Export", exact: true }).click();
+      const dialog = editor.getByRole("dialog", { name: "Export" });
+      const preview = dialog.locator(".export-preview");
+      const format = dialog.getByRole("combobox", { name: "Format" });
+      for (const [value, width] of [["png", 6], ["gif", 6], ["spritesheet", 12]] as const) {
+        await format.selectOption(value);
+        await expect(preview).toHaveAttribute("width", String(width));
+        await expect(preview).toHaveAttribute("height", "4");
+        await expect(preview).toHaveCSS("background-color", base);
+        await expect(preview).toHaveCSS("background-image", new RegExp(alternate.replace(/[()]/g, "\\$&")));
+        // A 6×4 frame uses 2-pixel cells, including when laid out on the wider sheet.
+        await expect.poll(async () => Number.parseFloat(await preview.evaluate((c) => getComputedStyle(c).backgroundSize))).toBeCloseTo(400 / width, 3);
+        expect(await preview.evaluate((c) => (c as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, 1, 1).data[3])).toBe(0);
+      }
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
+  });
+
+  test("color and opacity previews use the same checker as the artwork", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    await editor.evaluate((node) => {
+      node.style.setProperty("--pixiful-check-a", "#123456");
+      node.style.setProperty("--pixiful-check-b", "#654321");
+      node.setAttribute("theme", "dark");
+    });
+    await settle(page);
+    expect(await sampleDoc(page, 4, 4)).toEqual([18, 52, 86, 255]);
+    const swatch = editor.locator(".quick .swatch").first();
+    expect(await swatch.evaluate((node) => getComputedStyle(node, "::before").backgroundImage)).toContain("rgb(101, 67, 33)");
+    await editor.locator(".well").click();
+    for (const surface of [".well .a", ".colors .target", ".colors .swatch.checks", ".preview-chip", ".alpha"]) {
+      const checker = editor.locator(surface).first();
+      await expect(checker).toHaveCSS("background-color", "rgb(18, 52, 86)");
+      const image = await checker.evaluate((node) => getComputedStyle(node).backgroundImage);
+      expect(image).toContain("linear-gradient(");
+      expect(image).toContain("conic-gradient(rgb(101, 67, 33)");
+    }
+  });
 });
 
 test.describe("View on compact and embedded editors", () => {

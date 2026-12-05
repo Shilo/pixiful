@@ -1,0 +1,45 @@
+import type { Rect } from "../core/index.js";
+
+/** Size of a checker cell in artwork pixels. Tiny sprites still show both tones. */
+export function checkerStep(width: number, height: number): number {
+  return Math.min(8, Math.max(1, Math.floor(Math.min(width, height) / 2)));
+}
+
+/** Draw only the visible part of an artwork-aligned checker on the viewport. */
+export function paintChecker(
+  ctx: CanvasRenderingContext2D, visible: Rect, originX: number, originY: number,
+  cell: number, base: string, alternate: string,
+): void {
+  const { x, y, w, h } = visible;
+  const right = x + w;
+  const bottom = y + h;
+  ctx.fillStyle = base;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = alternate;
+  const startCol = Math.floor((x - originX) / cell);
+  const startRow = Math.floor((y - originY) / cell);
+  for (let row = startRow; originY + row * cell < bottom; row++) {
+    const top = originY + row * cell;
+    const clippedTop = Math.max(top, y);
+    const height = Math.min(top + cell, bottom) - clippedTop;
+    for (let col = startCol + ((startCol + row) & 1 ? 0 : 1); originX + col * cell < right; col += 2) {
+      const left = originX + col * cell;
+      const clippedLeft = Math.max(left, x);
+      ctx.fillRect(clippedLeft, clippedTop, Math.min(left + cell, right) - clippedLeft, height);
+    }
+  }
+}
+
+/** Keep preview pixels transparent. CSS scales the checker with the original artwork, even when sampled. */
+export function paintArtworkPreview(
+  canvas: HTMLCanvasElement, image: ImageData, artworkWidth: number, artworkHeight: number,
+  cell = checkerStep(artworkWidth, artworkHeight),
+): void {
+  if (canvas.width !== image.width || canvas.height !== image.height) {
+    canvas.width = image.width;
+    canvas.height = image.height;
+  }
+  canvas.getContext("2d")!.putImageData(image, 0, 0);
+  const tile = cell * 2;
+  canvas.style.setProperty("--pixiful-checker-size", `${100 * tile / artworkWidth}% ${100 * tile / artworkHeight}%`);
+}

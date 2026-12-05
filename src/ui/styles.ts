@@ -45,9 +45,6 @@ export const STYLES = /* css */ `
   --pixiful-on-accent: #ffffff;
   --pixiful-danger: #ff6961;
   --pixiful-success: #30d158;
-  /* Shared checker overrides apply to previews and to the canvas in Match theme. */
-  --pixiful-preview-check-a: var(--pixiful-check-a, #e4e4e9);
-  --pixiful-preview-check-b: var(--pixiful-check-b, #dbdbe1);
   --pixiful-grid: rgba(255, 255, 255, 0.16);
   --pixiful-artboard-shadow-color: rgba(0, 0, 0, 0.55);
   /* canvas: what shows through transparent artwork (theme, or the fixed light/dark choices) */
@@ -121,8 +118,6 @@ export const STYLES = /* css */ `
   --pixiful-accent-tint: rgba(0, 122, 255, 0.14);
   --pixiful-danger: #d70015;
   --pixiful-success: #248a3d;
-  --pixiful-preview-check-a: var(--pixiful-check-a, #ffffff);
-  --pixiful-preview-check-b: var(--pixiful-check-b, #f0f0f4);
   --pixiful-grid: rgba(0, 0, 0, 0.07);
   --pixiful-artboard-shadow-color: rgba(30, 30, 70, 0.18);
   --pixiful-canvas-check-a: var(--pixiful-check-a, var(--pixiful-canvas-light-a));
@@ -158,8 +153,6 @@ export const STYLES = /* css */ `
     --pixiful-accent-tint: rgba(0, 122, 255, 0.14);
     --pixiful-danger: #d70015;
     --pixiful-success: #248a3d;
-    --pixiful-preview-check-a: var(--pixiful-check-a, #ffffff);
-    --pixiful-preview-check-b: var(--pixiful-check-b, #f0f0f4);
     --pixiful-grid: rgba(0, 0, 0, 0.07);
     --pixiful-artboard-shadow-color: rgba(30, 30, 70, 0.18);
     --pixiful-canvas-check-a: var(--pixiful-check-a, var(--pixiful-canvas-light-a));
@@ -270,6 +263,21 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
    The grid follows the surface it sits on, not just the editor theme. */
 .app[data-canvas-backdrop="light"] { --pixiful-canvas-check-a: var(--pixiful-canvas-light-a); --pixiful-canvas-check-b: var(--pixiful-canvas-light-b); --pixiful-grid: rgba(0, 0, 0, 0.09); }
 .app[data-canvas-backdrop="dark"] { --pixiful-canvas-check-a: var(--pixiful-canvas-dark-a); --pixiful-canvas-check-b: var(--pixiful-canvas-dark-b); --pixiful-grid: rgba(255, 255, 255, 0.16); }
+.app {
+  --pixiful-checker-image: conic-gradient(var(--pixiful-canvas-check-b) 25%, transparent 0 50%, var(--pixiful-canvas-check-b) 0 75%, transparent 0);
+}
+.artwork-checker, .checks, .quick .swatch::before, .alpha {
+  background-color: var(--pixiful-canvas-check-a);
+}
+.artwork-checker {
+  background-image: var(--pixiful-checker-image);
+  background-size: var(--pixiful-checker-size);
+  image-rendering: pixelated;
+}
+.checks, .quick .swatch::before, .alpha {
+  background-image: var(--pixiful-checker-overlay, linear-gradient(var(--c), var(--c))), var(--pixiful-checker-image);
+  background-size: 100% 100%, 10px 10px;
+}
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .stage canvas:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--pixiful-accent); }
 .drop {
@@ -414,7 +422,6 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .quick .swatch { width: var(--pixiful-quick); height: calc(var(--pixiful-ctl) + 8px); border-radius: 999px; flex: none; background: none; box-shadow: none; }
 .quick .swatch::before {
   content: ""; width: var(--pixiful-quick-dot); height: var(--pixiful-quick-dot); border-radius: 50%;
-  background-image: linear-gradient(var(--c), var(--c)), conic-gradient(#c8c8cc 25%, #fff 0 50%, #c8c8cc 0 75%, #fff 0); background-size: 100% 100%, 10px 10px;
   box-shadow: var(--pixiful-swatch-ring);
 }
 @media (hover: hover) {
@@ -426,7 +433,6 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .quick .swatch[aria-selected="true"] { box-shadow: none; }
 .quick .swatch[aria-selected="true"]::before { box-shadow: var(--pixiful-swatch-ring), 0 0 0 2px var(--pixiful-surface-solid), 0 0 0 4px var(--pixiful-accent); }
 .quick-options { display: none; }
-.checks { background-image: linear-gradient(var(--c), var(--c)), conic-gradient(#c8c8cc 25%, #fff 0 50%, #c8c8cc 0 75%, #fff 0); background-size: 100% 100%, 10px 10px; }
 
 /* zoom */
 .zoombar { right: var(--pixiful-edge-r); bottom: var(--pixiful-edge-b); display: flex; align-items: center; width: max-content; height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px; border-radius: 999px; }
@@ -496,10 +502,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .thumb-box { display: flex; align-items: center; justify-content: center; flex: none; width: calc(var(--pixiful-ctl) + 4px); height: calc(var(--pixiful-ctl) + 4px); border-radius: 8px; }
 .thumb, .frame canvas {
   display: block; width: var(--pixiful-thumb-width, 100%); height: var(--pixiful-thumb-height, 100%);
-  border-radius: inherit; image-rendering: pixelated;
-  background-color: var(--pixiful-canvas-check-a);
-  background-image: conic-gradient(var(--pixiful-canvas-check-b) 25%, transparent 0 50%, var(--pixiful-canvas-check-b) 0 75%, transparent 0);
-  background-size: var(--pixiful-thumb-check);
+  border-radius: inherit;
 }
 .layer .text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 /* A long name fades out at its end, like the swatch strip, rather than cutting to an ellipsis. */
@@ -551,7 +554,6 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 }
 .timeline button.icon { border-radius: 999px; }
 .timeline > button, .timeline > label { flex: none; }
-.timeline .preview { width: 52px; height: 52px; border-radius: 10px; image-rendering: pixelated; flex: none; }
 /* The list fills the capsule's height, so a tile's focus and playing outlines have room inside its scroller. */
 .frame-list { display: flex; align-items: center; align-self: stretch; gap: 4px; overflow-x: auto; min-width: 0; padding: 0 3px; scrollbar-width: none; }
 /* A frame tile is its thumbnail, edge to edge, with the number on a badge in the bottom corner. */
@@ -757,7 +759,7 @@ dialog .presets button[aria-pressed="true"] { background: var(--pixiful-accent-t
   background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--h) 100% 50%)); }
 .hue, .alpha { position: relative; height: 16px; border-radius: 8px; cursor: ew-resize; touch-action: none; }
 .hue { background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
-.alpha { background-image: linear-gradient(to right, transparent, var(--opaque)), conic-gradient(#ccc 25%, #fff 0 50%, #ccc 0 75%, #fff 0); background-size: 100% 100%, 10px 10px; }
+.alpha { --pixiful-checker-overlay: linear-gradient(to right, transparent, var(--opaque)); }
 .knob { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 0.5px rgba(0,0,0,.4), 0 1px 4px rgba(0,0,0,.4); pointer-events: none; }
 .hue .knob, .alpha .knob { top: 50%; }
 .picker .row { display: flex; gap: 8px; align-items: center; }
@@ -817,8 +819,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 /* ---------------------------------------------------------------- export preview */
 .export-stage { display: grid; place-items: center; min-height: 120px; padding: 16px; border-radius: 12px; background: var(--pixiful-fill-2); }
 .export-preview {
-  max-width: 100%; image-rendering: pixelated; border-radius: 3px;
-  background-color: var(--pixiful-preview-check-a); background-image: conic-gradient(var(--pixiful-preview-check-b) 25%, transparent 0 50%, var(--pixiful-preview-check-b) 0 75%, transparent 0); background-size: 12px 12px;
+  max-width: 100%; border-radius: 3px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
 }
 
@@ -844,10 +845,10 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
   button.primary { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   input, select { border: 1px solid ButtonText; }
   /* Color controls must show real colors; states use system colors. */
-  .swatch, .well .a, .well .b, .colors .target, .sv, .hue, .alpha, .preview-chip, .thumb, .frame canvas, .stage canvas { forced-color-adjust: none; }
+  .artwork-checker, .checks, .quick .swatch::before, .sv, .hue, .alpha, .stage canvas { forced-color-adjust: none; }
   .rail button[aria-pressed="true"], .seg button[aria-checked="true"], .layer.selected, .frame.frame-current,
   .swatch[aria-selected="true"], .colors .target[aria-checked="true"], button[aria-pressed="true"] { outline: 3px solid Highlight; outline-offset: 1px; }
-  .quick .swatch::before, .sw, .export-preview { forced-color-adjust: none; }
+  .sw { forced-color-adjust: none; }
   .op-switch[aria-checked="true"] .sw { background: Highlight; }
   .tip { border: 1px solid CanvasText; }
   .float, .pop, .menu, dialog { border: 1px solid CanvasText; }

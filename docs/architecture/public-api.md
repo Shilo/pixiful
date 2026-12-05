@@ -140,7 +140,7 @@ pixiful-editor { --pixiful-accent: #ff375f; --pixiful-accent-fill: #c9184a; --pi
 
 The full token list is in [DESIGN.md](../../DESIGN.md). Theme changes (the `theme` attribute, or token changes followed by a theme change) apply at runtime without reloading.
 
-The View menu lets users choose a transparency background and show pixel grid lines. The Background submenu applies to the canvas and the Layers and Animate thumbnails. These settings belong to the mounted editor instance and are independent of document history, exports and host saves. The `--pixiful-check-a` and `--pixiful-check-b` overrides apply to the export preview and to the canvas and thumbnails in Match theme.
+The View menu lets users choose a transparency background and show pixel grid lines. The Background submenu applies to the canvas, Layers and Animate thumbnails, Export preview, and color and opacity controls. Pixel grid lines are a canvas guide. These settings belong to the mounted editor instance and are independent of document history, exported pixels, and host saves. The `--pixiful-check-a` and `--pixiful-check-b` overrides set the shared colors in Match theme.
 
 ## 8. Host controller
 
