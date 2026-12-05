@@ -131,9 +131,23 @@ test.describe("standalone editor", () => {
     await handle.press("ArrowRight");
     await expect(handle).toHaveAttribute("aria-valuenow", "292");
     await handle.press("Home");
-    await expect(handle).toHaveAttribute("aria-valuenow", "184");
+    await expect(handle).toHaveAttribute("aria-valuenow", "136");
+    await page.mouse.move(6, 100);
+    const row = panel.locator(".layer").first();
+    const name = row.getByRole("button", { name: "Layer 1", exact: true });
+    await expect(name.locator(".thumb")).toBeInViewport();
+    await expect(row.getByRole("button", { name: "Hide Layer 1" })).toBeInViewport();
+    await expect(row.getByRole("button", { name: "Lock Layer 1" })).toBeInViewport();
+    await expect(name.locator(".text")).toHaveCSS("clip-path", "inset(50%)");
+    await name.press("F2");
+    const rename = row.getByRole("textbox", { name: "Layer name" });
+    await expect(rename).toBeFocused();
+    await rename.fill("Outline");
+    await rename.press("Enter");
+    await expect(row.getByRole("button", { name: "Outline", exact: true })).toBeFocused();
     await handle.press("End");
     await expect(handle).toHaveAttribute("aria-valuenow", "480");
+    await expect(row.locator(".text")).toHaveCSS("clip-path", "none");
     await toggle.click();
     await expect(panel).toBeHidden();
     await toggle.click();
@@ -161,6 +175,12 @@ test.describe("standalone editor", () => {
       const after = (await panel.boundingBox())!;
       expect(after.width).toBeLessThan(before.width);
       expect(after.x + after.width).toBeCloseTo(before.x + before.width);
+      await expect(handle).toHaveAttribute("aria-valuenow", "178");
+      const row = panel.locator(".layer").first();
+      await expect(row.locator(".text")).toHaveCSS("clip-path", "inset(50%)");
+      await expect(row.locator(".thumb")).toBeInViewport();
+      await expect(row.getByRole("button", { name: /^Hide / })).toBeInViewport();
+      await expect(row.getByRole("button", { name: /^Lock / })).toBeInViewport();
     });
   });
 

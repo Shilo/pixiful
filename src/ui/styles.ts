@@ -437,9 +437,11 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 
 /* panels */
 .panel {
+  --pixiful-layer-rail-w: calc(3 * var(--pixiful-ctl) + 40px);
+  container: layers / inline-size;
   right: var(--pixiful-edge-r); top: calc(var(--pixiful-edge-t) + var(--pixiful-gap) + var(--pixiful-ctl) + 12px);
   width: var(--pixiful-panel-width, var(--pixiful-panel-w, 208px));
-  min-width: var(--pixiful-panel-min-w, 184px); max-width: min(var(--pixiful-panel-max-w, 480px), 50cqw);
+  min-width: var(--pixiful-panel-min-w, var(--pixiful-layer-rail-w)); max-width: min(var(--pixiful-panel-max-w, 480px), 50cqw);
   max-height: calc(100% - (var(--pixiful-gap) * 4 + var(--pixiful-ctl) * 2 + 20px));
   display: flex; flex-direction: column; overflow: hidden;
   border-radius: var(--pixiful-r-panel);
@@ -457,7 +459,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   .panel:not(:hover) .panel-resize:not(:focus-visible, .resizing)::after { opacity: 0; }
 }
 @media (pointer: coarse) {
-  .panel { min-width: var(--pixiful-panel-min-w, 248px); }
+  .panel { --pixiful-layer-rail-w: calc(3 * var(--pixiful-ctl) + 46px); }
   .panel-resize { width: 14px; }
 }
 @keyframes pe-grow { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
@@ -503,6 +505,20 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 @container pe (max-height: 420px) { .layer-props { display: none; } }
 .layer-props input[type="range"] { flex: 1; width: auto; min-width: 0; }
 .layer-props output { width: 4ch; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* At rail widths, the row is a thumbnail and two controls. Keep the text available to assistive technology. */
+@container layers (max-width: 184px) {
+  .layer-list { scrollbar-width: thin; }
+  .layer { position: relative; }
+  .layer:not(:hover, :focus-within) button.icon { display: inline-flex; }
+  .layer .text:not(:has(input)) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .layer:has(.text input) { padding-bottom: 28px; }
+  .layer .text:has(input) { position: absolute; inset: auto 2px 2px; }
+  .layer .text:has(input) .sub, .layer-props { display: none; }
+  @media (pointer: coarse) { .layer-list { padding-left: 12px; } }
+}
 
 /* timeline */
 .timeline {
@@ -911,7 +927,7 @@ button.toggle svg { width: 18px; height: 18px; }
     .panel {
       --pixiful-sheet-w: calc(100cqw - 2 * var(--pixiful-gap));
       left: auto; width: var(--pixiful-panel-width, var(--pixiful-sheet-w));
-      min-width: min(var(--pixiful-panel-min-w, 224px), var(--pixiful-sheet-w)); max-width: var(--pixiful-sheet-w);
+      min-width: min(var(--pixiful-panel-min-w, var(--pixiful-layer-rail-w)), var(--pixiful-sheet-w)); max-width: var(--pixiful-sheet-w);
     }
     .panel-resize { display: grid; }
   }
