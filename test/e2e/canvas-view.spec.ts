@@ -303,8 +303,11 @@ test.describe("View on compact and embedded editors", () => {
     await expect(activeLayer).toBeFocused();
     await page.keyboard.press("Escape");
 
+    // Test Animate with its own layout so Layers cannot consume the launcher lane.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await editor.locator('[data-panel-shortcut="layers"]').click();
     await update(null);
-    await page.setViewportSize({ width: 425, height: 142 });
+    await page.setViewportSize({ width: 390, height: 142 });
     await editor.getByRole("button", { name: "Open Animate panel" }).click();
     const animate = editor.getByRole("dialog", { name: "Animate" });
     await expect(animate.locator(".frame-current")).toBeFocused();

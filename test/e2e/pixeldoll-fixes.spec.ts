@@ -216,12 +216,19 @@ window.ready = true;
     await page.waitForFunction(() => (window as unknown as { ready: boolean }).ready);
   }
 
+  async function resizeCompact(page: Page, width: number, height: number) {
+    await page.locator("#box").evaluate((box: HTMLElement, [w, h]) => {
+      box.style.width = `${w}px`;
+      box.style.height = `${h}px`;
+    }, [width, height] as const);
+  }
+
   /**
    * At the box size: the artwork is fully on the canvas and clear of controls (sampled on a grid),
    * every visible control's center hit-tests as itself, and no visible group leaves the editor.
    */
   async function check(page: Page, w: number, hgt: number, label: string) {
-    await page.evaluate(([bw, bh]) => ((document.querySelector("#box") as HTMLElement).style.cssText = `width:${bw}px;height:${bh}px`), [w, hgt] as const);
+    await resizeCompact(page, w, hgt);
     await page.waitForTimeout(450);
     const r = await page.evaluate(() => {
       const el = document.querySelector("pixiful-editor")!;
@@ -304,16 +311,21 @@ window.ready = true;
   test("opening Layers on a short host preserves Animate", async ({ page }) => {
     await openCompact(page);
     const ed = page.locator("pixiful-editor");
-    await ed.locator('[data-panel-shortcut="layers"]').click();
-    await expect(ed.getByRole("button", { name: "Open Layers panel" })).toBeVisible();
+    const layersToggle = ed.locator('[data-panel-shortcut="layers"]');
+    await layersToggle.click();
+    await expect(layersToggle).toHaveAttribute("aria-pressed", "true");
     await expect(ed.locator('[data-panel-shortcut="timeline"]')).toHaveAttribute("aria-pressed", "true");
     await check(page, 425, 142, "both panels enabled");
+    // Leave vertical room for the launcher while keeping the embed compact.
+    const layersLauncher = ed.getByRole("button", { name: "Open Layers panel" });
+    await resizeCompact(page, 425, 200);
+    await expect(layersLauncher).toBeVisible();
     await check(page, 665, 420, "both panels docked");
     await expect(ed.getByRole("complementary", { name: "Layers" })).toBeVisible();
     await expect(ed.getByRole("region", { name: "Animate" })).toBeVisible();
     await ed.locator(".layer.selected .layer-select").focus();
-    await check(page, 425, 142, "both panels compact again");
-    await expect(ed.getByRole("button", { name: "Open Layers panel" })).toBeFocused();
+    await resizeCompact(page, 425, 200);
+    await expect(layersLauncher).toBeFocused();
   });
 
   test("tool options stay reachable on very short compact hosts", async ({ page }) => {

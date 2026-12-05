@@ -55,12 +55,18 @@ test.describe("standalone editor", () => {
 
   test("right button paints the secondary color; eraser and fill work", async ({ page }) => {
     await openApp(page);
+    const ed = shadow(page);
+    const canvas = ed.getByRole("application");
+    // Keep the pixel positions fixed while switching tools changes the floating controls.
+    await canvas.press("-");
     await drawLine(page, [0, 0], [0, 3], "right"); // secondary = white
     expect(await pixelAt(page, 0, 1)).toEqual([255, 255, 255, 255]);
-    await page.keyboard.press("e");
+    await canvas.press("e");
+    await expect(ed.getByRole("button", { name: "Eraser", exact: true })).toHaveAttribute("aria-pressed", "true");
     await click(page, 0, 1);
     expect(await pixelAt(page, 0, 1)).toEqual([0, 0, 0, 0]);
-    await page.keyboard.press("g");
+    await canvas.press("g");
+    await expect(ed.getByRole("button", { name: "Fill", exact: true })).toHaveAttribute("aria-pressed", "true");
     await click(page, 20, 20);
     // default primary is near-black #14121c
     expect(await pixelAt(page, 31, 31)).toEqual([0x14, 0x12, 0x1c, 255]);

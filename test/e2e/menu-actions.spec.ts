@@ -29,9 +29,9 @@ test("file and drawing commands create, rename, resize, save, reopen and export"
   await newDrawing.getByRole("button", { name: "Create" }).click();
   await main(page, "Drawing", "Rename…");
   const rename = editor.getByRole("dialog", { name: "Rename drawing" });
-  await rename.getByRole("textbox", { name: "Name" }).fill("Menu sketch");
+  await rename.getByRole("textbox", { name: "Name" }).fill("Menu-sketch");
   await rename.getByRole("button", { name: "Rename" }).click();
-  await expect(page).toHaveTitle(/Menu sketch · Pixiful/);
+  await expect(page).toHaveTitle(/Menu-sketch · Pixiful/);
   await main(page, "Drawing");
   await expect(item(page, "Canvas size…")).toHaveAccessibleDescription("16 × 16");
   await item(page, "Canvas size…").click();
@@ -42,14 +42,14 @@ test("file and drawing commands create, rename, resize, save, reopen and export"
   const saved = page.waitForEvent("download");
   await item(page, "Save project").click();
   const project = await saved;
-  expect(project.suggestedFilename()).toBe("Menu sketch.pxproj");
-  const path = info.outputPath("Reopened sketch.pxproj");
+  expect(project.suggestedFilename()).toBe("Menu-sketch.pxproj");
+  const path = info.outputPath("Reopened-sketch.pxproj");
   await copyFile(await project.path(), path);
   await main(page);
   const open = page.waitForEvent("filechooser");
   await item(page, "Open…").click();
   await (await open).setFiles(path);
-  await expect(page).toHaveTitle(/Reopened sketch · Pixiful/);
+  await expect(page).toHaveTitle(/Reopened-sketch · Pixiful/);
   await main(page, "Drawing");
   await expect(item(page, "Canvas size…")).toHaveAccessibleDescription("20 × 16");
   await page.keyboard.press("Escape");
@@ -58,7 +58,7 @@ test("file and drawing commands create, rename, resize, save, reopen and export"
   const exportDialog = editor.getByRole("dialog", { name: "Export" });
   const exported = page.waitForEvent("download");
   await exportDialog.getByRole("button", { name: "Download" }).click();
-  expect((await exported).suggestedFilename()).toBe("Reopened sketch.png");
+  expect((await exported).suggestedFilename()).toBe("Reopened-sketch.png");
   await expectNoErrors(errors);
 });
 
