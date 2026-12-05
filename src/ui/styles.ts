@@ -431,9 +431,11 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .checks { background-image: linear-gradient(var(--c), var(--c)), conic-gradient(#c8c8cc 25%, #fff 0 50%, #c8c8cc 0 75%, #fff 0); background-size: 100% 100%, 10px 10px; }
 
 /* zoom */
-.zoombar { right: var(--pixiful-edge-r); bottom: var(--pixiful-edge-b); display: flex; align-items: center; height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px; border-radius: 999px; }
+.zoombar { right: var(--pixiful-edge-r); bottom: var(--pixiful-edge-b); display: flex; align-items: center; width: max-content; height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px; border-radius: 999px; }
 .zoombar button { border-radius: 999px; }
-.zoombar .zoom-btn { font-weight: 600; font-size: 12px; }
+.zoom-btn, .palette-zoom { font-weight: 600; font-size: 12px; }
+.palette-zoom { flex: none; border-radius: 999px; color: var(--pixiful-label-2); }
+.palette-zoom[aria-expanded="true"] { background: var(--pixiful-fill); color: var(--pixiful-label); }
 .zoombar .coords { color: var(--pixiful-label-2); font-size: 12px; padding: 0 8px; min-width: 76px; text-align: center; }
 .zoombar:not([data-density="full"]) .coords,
 .zoombar:is([data-density="no-fit"], [data-density="compact"]) > button:last-child,
@@ -986,7 +988,7 @@ button.toggle svg { width: 18px; height: 18px; }
 
 .app[data-chrome="full"].tools-off .rail,
 .app[data-chrome="full"].colors-off :is(.well, .palette),
-.app[data-chrome="full"].zoom-off .zoombar,
+.app[data-chrome="full"].zoom-off :is(.zoombar, .palette-zoom),
 .app[data-chrome="full"].options-off :is(.tool-options-trigger, .host-options-inline, .native-options > :not(.acts, .primary)),
 .app[data-chrome="full"].options-off:not(.ctx-live) .bar.ctx { display: none; }
 @container pe (max-width: 640px) {

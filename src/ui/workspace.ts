@@ -123,6 +123,8 @@ export class Workspace {
     hostStatusLive: HTMLDivElement;
     zoom: HTMLButtonElement;
     zoomLabel: HTMLSpanElement;
+    paletteZoom: HTMLButtonElement;
+    paletteZoomLabel: HTMLSpanElement;
     fit: HTMLButtonElement;
     layersBtn: HTMLButtonElement;
     animateBtn: HTMLButtonElement;
@@ -229,6 +231,7 @@ export class Workspace {
     });
     ro.observe(this.app);
     for (const f of this.app.querySelectorAll(":scope > .float")) ro.observe(f);
+    ro.observe(this.els.paletteZoom);
     this.disposers.push(() => {
       ro.disconnect();
       cancelAnimationFrame(frame);
@@ -359,12 +362,17 @@ export class Workspace {
     e.stage = h("main", { class: "stage" }, e.canvas, e.startHint, h("div", { class: "drop" }, "Drop an image or project to open it"));
 
     // Zoom
-    e.zoomLabel = h("span", { class: "zoom-value" });
-    e.zoom = dropdownButton({
-      class: "zoom-btn",
+    const zoomButton = (className: string, label: HTMLSpanElement) => dropdownButton({
+      class: className,
       "aria-haspopup": "menu",
       "data-tip": tip("Zoom", undefined, "Zoom in, zoom out, fit or show actual size"),
-    }, e.zoomLabel);
+    }, label);
+    e.zoomLabel = h("span", { class: "zoom-value" });
+    e.zoom = zoomButton("zoom-btn", e.zoomLabel);
+    e.paletteZoomLabel = h("span", { class: "zoom-value" });
+    e.paletteZoom = zoomButton("palette-zoom", e.paletteZoomLabel);
+    e.paletteZoom.hidden = true;
+    e.palette.append(e.paletteZoom);
     e.coords = h("span", { class: "coords", "aria-label": "Pointer position", hidden: true });
     const zoombar = e.zoomBar = h(
       "div",
@@ -538,33 +546,52 @@ export class Workspace {
     return { bounds, obstacles };
   }
 
-  private layoutZoom(): void {
-    const zoom = this.els.zoomBar;
-    if (!zoom.offsetHeight) return;
-    const focused = this.root.activeElement as HTMLElement | null;
+  private layoutZoom(ar: DOMRect, focused: Element | null): void {
+    const e = this.els;
+    const zoom = e.zoomBar;
+    if (!zoom.offsetHeight) {
+      e.paletteZoom.style.removeProperty("position");
+      return;
+    }
     const { bounds, obstacles } = this.measureRoom(false, false, zoom);
     const height = zoom.offsetHeight;
-    const y = bounds.y1 - height;
+    // Try the bottom edge and the next occupied bottom row, in that order.
+    const nextRow = Math.max(-Infinity, ...this.chromeGroups(false, zoom)
+      .filter(({ edge, r }) => edge === "bottom" && r.bottom - ar.top <= bounds.y1 - height)
+      .map(({ r }) => r.bottom - ar.top));
     let position: ReturnType<typeof place> = null;
-    for (const density of ["full", "no-coords", "no-fit", "compact"] as const) {
-      zoom.dataset.density = density;
-      const width = zoom.offsetWidth;
-      const x = bounds.x1 - width;
-      position = place({ bounds: { ...bounds, x0: Math.max(bounds.x0, x), y0: Math.max(bounds.y0, y) }, obstacles }, width, height, x + width / 2, y + height / 2);
+    let width = 0;
+    for (const bottom of [bounds.y1, nextRow]) {
+      if (bottom - height < bounds.y0) continue;
+      const row = { ...bounds, y0: bottom - height, y1: bottom };
+      for (const density of ["full", "no-coords", "no-fit", "compact"] as const) {
+        zoom.dataset.density = density;
+        width = zoom.getBoundingClientRect().width;
+        position = place({ bounds: row, obstacles }, width, height, row.x1 - width / 2, bottom - height / 2);
+        if (position) break;
+      }
       if (position) break;
     }
-    const width = zoom.offsetWidth;
-    position ??= place({ bounds, obstacles }, width, height, bounds.x1 - width / 2, y + height / 2);
+    e.paletteZoom.style.removeProperty("position");
+    e.paletteZoom.hidden = !!position || !e.palette.offsetHeight;
+    if (!e.paletteZoom.hidden && (e.palette.scrollWidth > e.palette.clientWidth || e.paletteZoom.getBoundingClientRect().right > ar.right)) {
+      e.paletteZoom.hidden = true;
+    }
     zoom.hidden = !position;
     if (position) {
-      zoom.style.right = `${this.app.clientWidth - position.x - width}px`;
-      zoom.style.bottom = `${this.app.clientHeight - position.y - height}px`;
+      zoom.style.right = `${ar.width - position.x - width}px`;
+      zoom.style.bottom = `${ar.height - position.y - height}px`;
     }
-    if (focused && zoom.contains(focused) && !focused.offsetWidth) {
-      const target = position ? this.els.zoom : this.els.docBtn;
-      if (target.offsetWidth) target.focus({ preventScroll: true });
-      else this.focus();
+    if (focused instanceof HTMLElement && (zoom.contains(focused) || focused === e.paletteZoom)) {
+      if (!focused.offsetWidth) this.focusZoomControl();
     }
+  }
+
+  private focusZoomControl(): void {
+    const { zoom, paletteZoom, docBtn } = this.els;
+    const target = [zoom, paletteZoom, docBtn].find((button) => button.offsetWidth);
+    if (target) target.focus({ preventScroll: true });
+    else this.focus();
   }
 
   /**
@@ -589,6 +616,7 @@ export class Workspace {
   private layoutChrome(): void {
     const app = this.app;
     const e = this.els;
+    const focused = this.root.activeElement;
     const before = `${app.className}|${e.well.parentElement === e.rail}`;
     const compact = app.clientWidth <= 640;
     app.classList.toggle("file-compact", app.clientWidth <= 440);
@@ -612,6 +640,8 @@ export class Workspace {
     const tl = e.frames;
     const ctx = e.options;
     const zoom = e.zoomBar;
+    // Measure the palette without its Zoom button in the flow, keeping the button focusable.
+    e.paletteZoom.style.position = "absolute";
     zoom.hidden = false;
     zoom.dataset.density = "full";
     zoom.style.removeProperty("right");
@@ -895,7 +925,7 @@ export class Workspace {
       if (Number.isFinite(room)) e.drawer.style.maxHeight = `${Math.max(timelineBarShown ? 0 : 112, room)}px`;
       else e.drawer.style.removeProperty("max-height");
     } else e.drawer.style.removeProperty("max-height");
-    this.layoutZoom();
+    this.layoutZoom(ar, focused);
     // Feedback follows the top controls without contributing to their bounds.
     const feedbackTop = Math.max(bottomOf(ctx, e.optionsMore), zoom.offsetTop < ar.height / 2 ? bottomOf(zoom) : 0);
     app.style.setProperty("--pixiful-feedback-top", px(Math.max(selectorsBottom, feedbackTop, bottomOf(e.exitMinimalFocus)) + 4));
@@ -904,11 +934,13 @@ export class Workspace {
     this.lastFrameListWidth = e.frameList.clientWidth;
     if (`${app.className}|${e.well.parentElement === e.rail}` !== before) queueMicrotask(() => this.refitChrome());
     const anchor = this.popoverAnchor;
-    if (anchor && !anchor.offsetWidth && (hostTop || anchor === e.zoom)) {
-      const focused = this.popover?.contains(this.root.activeElement);
+    const zoomAnchor = anchor === e.zoom || anchor === e.paletteZoom;
+    if (anchor && !anchor.offsetWidth && (hostTop || zoomAnchor)) {
+      const menuFocused = this.popover?.contains(this.root.activeElement);
       this.closePopover();
-      if (focused) {
-        const options = (anchor === e.zoom ? [e.docBtn] : [e.toolOptionsTrigger, e.optionsMore, e.quickOptions]).find((button) => button.offsetWidth);
+      if (menuFocused && zoomAnchor) this.focusZoomControl();
+      else if (menuFocused) {
+        const options = [e.toolOptionsTrigger, e.optionsMore, e.quickOptions].find((button) => button.offsetWidth);
         if (options) options.focus();
         else this.focus();
       }
@@ -1064,6 +1096,7 @@ export class Workspace {
     roving(e.frameList, ".frame");
     this.bindPopoverButton(e.docBtn, () => this.openDocMenu());
     this.bindPopoverButton(e.zoom, () => this.menu(e.zoom, this.zoomItems(), undefined, "Zoom"));
+    this.bindPopoverButton(e.paletteZoom, () => this.menu(e.paletteZoom, this.zoomItems(), undefined, "Zoom"));
 
     const host = this.root.host as HTMLElement;
     // Re-rendering a panel can remove the focused button, which would drop
@@ -1523,8 +1556,11 @@ export class Workspace {
       if (!adjusted && this.root.activeElement === this.els.fit) this.els.zoom.focus();
       this.els.fit.hidden = !adjusted;
     }
-    this.els.zoomLabel.textContent = z;
-    this.els.zoom.setAttribute("aria-label", `Zoom: ${z}`);
+    const e = this.els;
+    e.zoomLabel.textContent = z;
+    e.paletteZoomLabel.textContent = z;
+    e.zoom.setAttribute("aria-label", `Zoom: ${z}`);
+    e.paletteZoom.setAttribute("aria-label", `Zoom: ${z}`);
     this.renderCoords();
   }
 
