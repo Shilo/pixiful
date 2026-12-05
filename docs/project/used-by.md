@@ -9,7 +9,7 @@ Applications that embed or ship Pixiful. Listing them shows what the editor has 
 
 | App | What it is | How it uses Pixiful | Links |
 |---|---|---|---|
-| **PixelDoll** | Dresses up 2D game characters by layering swappable equipment over them (paper dolling). Equipment layers are generated with PixelLab AI, aligned frame by frame, and exported to game engines. Not an official PixelLab app. | Through the [host controller](../architecture/host-controller.md): PixelDoll loads its own layers and frames, sets an edit policy and keeps its own storage. Studio opens Pixiful in its Frame Editor dialog. Its adapter is described in [host-controller.md](../architecture/host-controller.md) §7. | [Repository](https://github.com/Shilo/PixelDoll) · [pixeldoll.app](https://pixeldoll.app/) |
+| **PixelDoll** | Dresses up 2D game characters by layering swappable equipment over them (paper dolling). Equipment layers are generated with PixelLab AI, aligned frame by frame, and exported to game engines. Not an official PixelLab app. | Through the [host controller](../architecture/host-controller.md): PixelDoll loads its own layers and frames, sets an edit policy and keeps its own storage. Studio opens Pixiful in its Image Editor dialog. Its adapter is described in [host-controller.md](../architecture/host-controller.md) §7. | [Repository](https://github.com/Shilo/PixelDoll) · [pixeldoll.app](https://pixeldoll.app/) |
 
 PixelDoll is also where the codename "pixeldoll" came from; the two are separate products. Its dogfood testing produced the `pixeldoll-fixes` regression tests in `test/unit/` and `test/e2e/`. The open re-check of PixelDoll against current `main` is with the PixelDoll session; its findings come back here as new board cards.
 
