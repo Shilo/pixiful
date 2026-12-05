@@ -35,10 +35,18 @@ Pixiful is a free, open-source (MIT), client-only TypeScript library and standal
 ## Commands
 
 - Checks: npm run typecheck and npm test; end-to-end tests need npm run build:app first, and npm run size needs npm run build:lib. README.md lists every suite. Skip them all for docs-only changes.
-- Another checkout or session may be testing on this machine: start Playwright suites with PE_TEST_PORT_BASE set to a free port (for example 4417), or the run can fail to start or meet another checkout's server.
+- Give each concurrent Playwright run a free `PE_TEST_PORT_BASE` and its own results directory. Pass `--output <dir>` to Playwright. When running in the same checkout, use a reporter such as `--reporter=list` to avoid sharing the default HTML report directory.
+- Reproduce CI-only failures against the production build with CI's operating system, Node, and Playwright browser versions when available. Match the failing test and use the logs to narrow the cause. Keep geometry and timing assertions tied to the behavior they cover.
+
+## Deployment
+
+- Keep work local until publication is separately authorized. After an authorized push to `main`, follow CI for the exact pushed commit and address failures before publishing more changes.
+- When a Pages deployment is expected, confirm it succeeded, verify the expected version in a fresh browser session, and exercise the affected workflow on the live site. Report local checks, CI, and live verification separately. See [Releasing Pixiful](docs/project/releasing.md#verifying-a-push-to-main).
 
 ## Rules
 
+- Search for existing logic before adding a helper or duplicating behavior. Fix the root cause where callers share it and preserve the behavior of unaffected callers.
+- Decide how to verify a behavior change before editing. Reproduce bugs first and use the smallest existing check that proves the fix, or add a focused regression test if needed. Keep assertions that cover intended behavior. If a test's assumption is wrong, correct it and explain why.
 - Use American English.
 - Follow the Git Conventional Commits standard for every commit.
 - Never revert, stash, reformat or commit changes you did not make; the owner and other agents work in this tree.
