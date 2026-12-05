@@ -72,9 +72,13 @@ export function openMenu(
           const height = edge.bottom - edge.top;
           if (room + 1 < width || height < Math.min(panel.menu.scrollHeight, 110)) return false;
           panel.menu.style.maxHeight = `${height}px`;
+          // Lay out from the fractional layout boxes: offsetWidth/offsetLeft are
+          // rounded to whole pixels, which left the child overlapping its parent
+          // by more than the intended 1px on sub-pixel menu widths in WebKit.
+          const stackBox = stack.getBoundingClientRect();
           const top = Math.max(edge.top, Math.min(rowBox.top - 7, edge.bottom - panel.menu.offsetHeight));
-          panel.menu.style.top = `${top - stack.getBoundingClientRect().top}px`;
-          panel.menu.style.left = `${menu.offsetLeft + (right ? menu.offsetWidth - 1 : 1 - width)}px`;
+          panel.menu.style.top = `${top - stackBox.top}px`;
+          panel.menu.style.left = `${parentBox.left - stackBox.left + (right ? parentBox.width - 1 : 1 - width)}px`;
           return true;
         };
         if (place()) {

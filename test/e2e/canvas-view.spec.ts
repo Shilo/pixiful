@@ -408,7 +408,7 @@ test.describe("View on compact and embedded editors", () => {
     await openApp(page);
     const editor = shadow(page);
     const menu = editor.getByRole("menu");
-    const zoom = editor.locator(".zoom-btn");
+    const zoom = editor.getByRole("button", { name: /^Zoom: / });
     await editor.locator(".doc-btn").click();
     await expect(menu.getByRole("menuitem").nth(0)).toHaveText(/Open/);
     await expect(menu.getByRole("menuitem").nth(1)).toHaveText(/New/);
@@ -565,6 +565,53 @@ test.describe("View on compact and embedded editors", () => {
     await page.keyboard.press("f");
     await expect(restore).toBeHidden();
     await expect(canvas).toBeFocused();
+  });
+
+  test("zoom uses the second bottom row before folding into Colors", async ({ page }) => {
+    await page.setViewportSize({ width: 500, height: 660 });
+    await openApp(page);
+    const editor = shadow(page);
+    const colors = editor.getByRole("toolbar", { name: "Colors" });
+    const tools = editor.getByRole("toolbar", { name: "Tools" });
+    const bar = editor.getByRole("toolbar", { name: "View" });
+    const standalone = bar.getByRole("button", { name: /^Zoom: / });
+    const embedded = colors.getByRole("button", { name: /^Zoom: / });
+    const animate = editor.getByRole("button", { name: "Animate", exact: true });
+
+    await expect(bar).toBeVisible();
+    await expect(embedded).toBeHidden();
+    expect((await bar.boundingBox())!.y).toBe((await tools.boundingBox())!.y);
+    expect((await bar.boundingBox())!.y).toBeLessThan((await colors.boundingBox())!.y);
+
+    await animate.click();
+    await expect(editor.getByRole("region", { name: "Animate" })).toBeVisible();
+    await expect(bar).toBeHidden();
+    await expect(embedded).toBeVisible();
+    const paletteBox = (await colors.boundingBox())!;
+    const buttonBox = (await embedded.boundingBox())!;
+    expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(paletteBox.x + paletteBox.width);
+    await editor.getByRole("button", { name: "Panels", exact: true }).click();
+    const zoomToggle = editor.getByRole("menuitemcheckbox", { name: "Zoom", exact: true });
+    await zoomToggle.click();
+    await expect(embedded).toBeHidden();
+    await expect(colors).toBeVisible();
+    await zoomToggle.click();
+    await page.keyboard.press("Escape");
+    await expect(embedded).toBeVisible();
+
+    const fitted = await embedded.textContent();
+    await embedded.press("Enter");
+    await editor.getByRole("menuitem", { name: /^Actual size/ }).click();
+    await expect(embedded).toHaveText("1×");
+    await embedded.press("Enter");
+    await editor.getByRole("menuitem", { name: /^Fit to window/ }).click();
+    await expect(embedded).toHaveText(fitted!);
+    await expect(embedded).toBeFocused();
+
+    await page.setViewportSize({ width: 640, height: 660 });
+    await expect(embedded).toBeHidden();
+    await expect(standalone).toBeFocused();
+    expect((await bar.boundingBox())!.y).toBe((await editor.getByRole("region", { name: "Animate" }).boundingBox())!.y);
   });
 
   test("panel switches are independent and Hide controls keeps the Main menu reachable", async ({ page }) => {

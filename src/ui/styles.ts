@@ -429,22 +429,31 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .checks { background-image: linear-gradient(var(--c), var(--c)), conic-gradient(#c8c8cc 25%, #fff 0 50%, #c8c8cc 0 75%, #fff 0); background-size: 100% 100%, 10px 10px; }
 
 /* zoom */
-.zoombar { right: var(--pixiful-edge-r); bottom: var(--pixiful-edge-b); display: flex; align-items: center; height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px; border-radius: 999px; }
+.zoombar { right: var(--pixiful-edge-r); bottom: var(--pixiful-edge-b); display: flex; align-items: center; width: max-content; height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px; border-radius: 999px; }
 .zoombar button { border-radius: 999px; }
-.zoombar .zoom-btn { font-weight: 600; font-size: 12px; }
+.zoom-btn, .palette-zoom { font-weight: 600; font-size: 12px; }
+.palette-zoom { flex: none; border-radius: 999px; color: var(--pixiful-label-2); }
+.palette-zoom[aria-expanded="true"] { background: var(--pixiful-fill); color: var(--pixiful-label); }
 .zoombar .zoom-value { min-inline-size: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
 .zoombar .coords { color: var(--pixiful-label-2); font-size: 12px; padding: 0 8px; min-width: 76px; text-align: center; }
 .zoombar:not([data-density="full"]) .coords,
 .zoombar:is([data-density="no-fit"], [data-density="compact"]) > button:last-child,
 .zoombar[data-density="compact"] > button:not(.zoom-btn) { display: none; }
+@container pe (max-width: 640px) {
+  .zoombar[data-density="compact"] { padding-inline: 4px; }
+  .zoombar[data-density="compact"] .zoom-btn { padding-inline: 2px; }
+  .zoombar[data-density="compact"] .zoom-value { min-inline-size: 0; }
+}
 
 /* panels */
 .panel {
-  --pixiful-layer-rail-w: calc(3 * var(--pixiful-ctl) + 40px);
+  /* One thumbnail and two actions, plus row spacing, panel borders, and a scrollbar. */
+  --pixiful-layer-min-w: calc(3 * var(--pixiful-ctl) + 36px);
+  --pixiful-layer-icon-size: 17px;
   container: layers / inline-size;
   right: var(--pixiful-edge-r); top: calc(var(--pixiful-edge-t) + var(--pixiful-gap) + var(--pixiful-ctl) + 12px);
   width: var(--pixiful-panel-width, var(--pixiful-panel-w, 208px));
-  min-width: var(--pixiful-panel-min-w, var(--pixiful-layer-rail-w)); max-width: min(var(--pixiful-panel-max-w, 480px), 50cqw);
+  min-width: var(--pixiful-panel-min-w, var(--pixiful-layer-min-w)); max-width: min(var(--pixiful-panel-max-w, 480px), 50cqw);
   max-height: calc(100% - (var(--pixiful-gap) * 4 + var(--pixiful-ctl) * 2 + 20px));
   display: flex; flex-direction: column; overflow: hidden;
   border-radius: var(--pixiful-r-panel);
@@ -462,7 +471,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   .panel:not(:hover) .panel-resize:not(:focus-visible, .resizing)::after { opacity: 0; }
 }
 @media (pointer: coarse) {
-  .panel { --pixiful-layer-rail-w: calc(3 * var(--pixiful-ctl) + 46px); }
+  .panel { --pixiful-layer-min-w: calc(3 * var(--pixiful-ctl) + 42px); }
   .panel-resize { width: 14px; }
 }
 @keyframes pe-grow { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
@@ -503,7 +512,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .layer .sub { font-size: 11px; line-height: 14px; color: var(--pixiful-label-2); }
 .layer .name input { width: 100%; height: 24px; }
 .layer button.icon { width: 32px; height: 32px; border-radius: 8px; color: var(--pixiful-label-2); }
-.layer button.icon svg { width: 17px; height: 17px; }
+.layer button.icon svg { width: var(--pixiful-layer-icon-size); height: var(--pixiful-layer-icon-size); }
 .layer button.icon[aria-pressed] { background: transparent; }
 .layer button.icon[aria-pressed="true"] { color: inherit; }
 
@@ -515,18 +524,19 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .layer-props input[type="range"] { flex: 1; width: auto; min-width: 0; }
 .layer-props output { width: 4ch; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* At rail widths, the row is a thumbnail and two controls. Keep the text available to assistive technology. */
-@container layers (max-width: 184px) {
-  .layer-list { scrollbar-width: thin; }
-  .layer { position: relative; }
-  .layer:not(:hover, :focus-within) button.icon { display: inline-flex; }
+/* Reserve the action columns even while their buttons are hidden, so the thumbnail stays put. */
+@container layers (max-width: 175px) {
+  .layer-list { padding-inline: 5px 3px; scrollbar-width: thin; }
+  .layer { position: relative; grid-template-columns: minmax(0, 1fr) repeat(2, var(--pixiful-ctl)); padding-right: 0; }
+  /* The lock glyph sits 1.5px in from its SVG edge at this size. */
+  .layer-select { justify-content: flex-end; padding: 0 calc((var(--pixiful-ctl) - var(--pixiful-layer-icon-size)) / 2 + 1.5px) 0 0; }
+  .layer .thumb-box { justify-content: flex-end; }
   .layer .text:not(:has(input)) {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
   .layer:has(.text input) { padding-bottom: 28px; }
   .layer .text:has(input) { position: absolute; inset: auto 2px 2px; }
-  .layer .text:has(input) .sub, .layer-props { display: none; }
-  @media (pointer: coarse) { .layer-list { padding-left: 12px; } }
+  .layer .text:has(input) .sub { display: none; }
 }
 
 /* timeline */
@@ -898,8 +908,6 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 @container pe (max-width: 300px) and (max-height: 200px) {
   .panel-chip .panel-chip-label { display: none; }
   .app.short .quick-options .dropdown-chevron, .zoombar[data-density="compact"] .dropdown-chevron { display: none; }
-  .zoombar[data-density="compact"] .zoom-value { min-inline-size: 0; }
-  .zoombar[data-density="compact"] .zoom-btn { padding-inline: 3px; }
 }
 .app > .float[data-launcher],
 .app.ctx-live > .float.bar.ctx[data-launcher] { display: none; }
@@ -1006,7 +1014,7 @@ button.toggle svg { width: 18px; height: 18px; }
     .panel {
       --pixiful-sheet-w: calc(100cqw - var(--pixiful-edge-l) - var(--pixiful-edge-r));
       left: auto; width: var(--pixiful-panel-width, var(--pixiful-sheet-w));
-      min-width: min(var(--pixiful-panel-min-w, var(--pixiful-layer-rail-w)), var(--pixiful-sheet-w)); max-width: var(--pixiful-sheet-w);
+      min-width: min(var(--pixiful-panel-min-w, var(--pixiful-layer-min-w)), var(--pixiful-sheet-w)); max-width: var(--pixiful-sheet-w);
     }
     .panel-resize { display: grid; }
   }
@@ -1035,7 +1043,7 @@ button.toggle svg { width: 18px; height: 18px; }
 
 .app[data-chrome="full"].tools-off .rail,
 .app[data-chrome="full"].colors-off :is(.well, .palette),
-.app[data-chrome="full"].zoom-off .zoombar,
+.app[data-chrome="full"].zoom-off :is(.zoombar, .palette-zoom),
 .app[data-chrome="full"].options-off :is(.tool-options-trigger, .host-options-inline, .native-options > :not(.acts, .primary)),
 .app[data-chrome="full"].options-off .options-more,
 .app[data-chrome="full"].options-off:not(.ctx-live) .bar.ctx { display: none; }

@@ -119,6 +119,8 @@ export class Workspace {
     hostStatusLive: HTMLDivElement;
     zoom: HTMLButtonElement;
     zoomLabel: HTMLSpanElement;
+    paletteZoom: HTMLButtonElement;
+    paletteZoomLabel: HTMLSpanElement;
     fit: HTMLButtonElement;
     layersBtn: HTMLButtonElement;
     animateBtn: HTMLButtonElement;
@@ -229,6 +231,7 @@ export class Workspace {
     });
     ro.observe(this.app);
     for (const f of this.app.querySelectorAll(":scope > .float")) ro.observe(f);
+    ro.observe(this.els.paletteZoom);
     this.disposers.push(() => {
       ro.disconnect();
       cancelAnimationFrame(frame);
@@ -359,12 +362,17 @@ export class Workspace {
     e.stage = h("main", { class: "stage" }, e.canvas, e.startHint, h("div", { class: "drop" }, "Drop an image or project to open it"));
 
     // Zoom
-    e.zoomLabel = h("span", { class: "zoom-value" });
-    e.zoom = dropdownButton({
-      class: "zoom-btn",
+    const zoomButton = (className: string, label: HTMLSpanElement) => dropdownButton({
+      class: className,
       "aria-haspopup": "menu",
       "data-tip": tip("Zoom", undefined, "Zoom in, zoom out, fit or show actual size"),
-    }, e.zoomLabel);
+    }, label);
+    e.zoomLabel = h("span", { class: "zoom-value" });
+    e.zoom = zoomButton("zoom-btn", e.zoomLabel);
+    e.paletteZoomLabel = h("span", { class: "zoom-value" });
+    e.paletteZoom = zoomButton("palette-zoom", e.paletteZoomLabel);
+    e.paletteZoom.hidden = true;
+    e.palette.append(e.paletteZoom);
     e.coords = h("span", { class: "coords", "aria-label": "Pointer position", hidden: true });
     const zoombar = e.zoomBar = h(
       "div",
@@ -578,6 +586,7 @@ export class Workspace {
     const focused = this.root.activeElement as HTMLElement | null;
     const fallbacks = ["tl-compact", "tools-collapsed", "short", "layers-launcher", "timeline-launcher"];
     let feasible = false;
+    let foldZoom = false;
     for (let i = 0; i <= fallbacks.length; i++) {
       const variant = fallbacks.slice(0, i);
       placed.clear();
@@ -675,15 +684,29 @@ export class Workspace {
         const at = dock(room, { ...dims, width }, "bottom", mid, y - dims.height);
         add(e.options, at);
       }
+      foldZoom = false;
       if (visible(zoom)) {
         let at: Box | null = null;
-        for (const density of ["full", "no-coords", "no-fit", "compact"]) {
-          zoom.dataset.density = density;
-          at = bottom(zoom, bounds.y1, bounds.x1);
-          if (at?.x1 === bounds.x1) break;
-          at = null;
+        const nextRow = Math.max(-Infinity, ...[e.rail, e.palette, frames, e.options]
+          .map((el) => placed.get(el)?.y1 ?? Infinity)
+          .filter((edge) => edge <= bounds.y1 - zoom.offsetHeight));
+        for (const edge of compact ? [bounds.y1, nextRow] : [bounds.y1]) {
+          if (edge - zoom.offsetHeight < bounds.y0) continue;
+          for (const density of ["full", "no-coords", "no-fit", "compact"]) {
+            zoom.dataset.density = density;
+            at = bottom(zoom, edge, bounds.x1);
+            if (at && (compact || at.x1 === bounds.x1)) break;
+            at = null;
+          }
+          if (at) break;
         }
-        if (!at) {
+        const paletteBox = placed.get(e.palette);
+        if (!at && compact && paletteBox) {
+          e.paletteZoom.hidden = false;
+          const paletteMin = e.palette.offsetWidth - e.quick.offsetWidth + e.paletteZoom.offsetWidth + 2;
+          foldZoom = paletteMin <= paletteBox.x1 - paletteBox.x0;
+        }
+        if (!at && !foldZoom) {
           // The sides of a tall compact host are narrow, but keep full controls
           // when a wide host has a free lane above the bottom row.
           if (!compact) zoom.dataset.density = "full";
@@ -694,7 +717,7 @@ export class Workspace {
             at ??= dock(room, size(zoom), "top", bounds.x1);
           }
         }
-        ok = add(zoom, at) && ok;
+        ok = (foldZoom || add(zoom, at)) && ok;
       }
       if (layers) {
         const dims = size(drawer);
@@ -721,7 +744,11 @@ export class Workspace {
     }
 
     const selectionNeedsDock = ctxBottom && !placed.has(e.options);
-    if (!feasible || (selectionNeedsDock && !visible(e.quickOptions) && !visible(e.optionsMore))) {
+    const overflow = !feasible || (selectionNeedsDock && !visible(e.quickOptions) && !visible(e.optionsMore));
+    zoom.hidden = foldZoom && !overflow;
+    e.paletteZoom.hidden = !zoom.hidden;
+    e.paletteZoom.style.removeProperty("position");
+    if (overflow) {
       this.useOverflow();
       return;
     }
@@ -734,7 +761,14 @@ export class Workspace {
       if (panel === e.drawer) panel.style.maxHeight = (rect.y1 - rect.y0) + "px";
     }
     for (const [panel, chip] of this.panelChips) this.syncPanelChip(panel, chip, placed.has(chip));
-    if (focused && zoom.contains(focused) && !focused.offsetWidth) e.zoom.focus({ preventScroll: true });
+    if (focused && (zoom.contains(focused) || focused === e.paletteZoom) && !focused.offsetWidth) this.focusZoomControl();
+  }
+
+  private focusZoomControl(): void {
+    const { zoom, paletteZoom } = this.els;
+    const target = [zoom, paletteZoom].find((button) => button.offsetWidth);
+    if (target) target.focus({ preventScroll: true });
+    else this.focus();
   }
 
   private layoutChrome(): void {
@@ -772,6 +806,9 @@ export class Workspace {
     const ar = app.getBoundingClientRect();
     const ctx = e.options;
     const zoom = e.zoomBar;
+    // Measure the palette without its Zoom button in the flow, keeping focus on it if open.
+    e.paletteZoom.style.position = "absolute";
+    zoom.hidden = false;
     zoom.dataset.density = "full";
     const px = (n: number) => Math.round(n) + "px";
 
@@ -924,11 +961,13 @@ export class Workspace {
     this.lastFrameListWidth = e.frameList.clientWidth;
     if (app.className !== before) queueMicrotask(() => this.refitChrome());
     const anchor = this.popoverAnchor;
-    if (anchor && !anchor.offsetWidth && (hostTop || anchor === e.zoom)) {
-      const focused = this.popover?.contains(this.root.activeElement);
+    const zoomAnchor = anchor === e.zoom || anchor === e.paletteZoom;
+    if (anchor && !anchor.offsetWidth && (hostTop || zoomAnchor)) {
+      const menuFocused = this.popover?.contains(this.root.activeElement);
       this.closePopover();
-      if (focused) {
-        const options = (anchor === e.zoom ? [e.docBtn] : [e.toolOptionsTrigger, e.optionsMore, e.quickOptions]).find((button) => button.offsetWidth);
+      if (menuFocused && zoomAnchor) this.focusZoomControl();
+      else if (menuFocused) {
+        const options = [e.toolOptionsTrigger, e.optionsMore, e.quickOptions].find((button) => button.offsetWidth);
         if (options) options.focus();
         else this.focus();
       }
@@ -1111,6 +1150,7 @@ export class Workspace {
     roving(e.frameList, ".frame");
     this.bindPopoverButton(e.docBtn, () => this.openDocMenu());
     this.bindPopoverButton(e.zoom, () => this.menu(e.zoom, this.zoomItems(), undefined, "Zoom"));
+    this.bindPopoverButton(e.paletteZoom, () => this.menu(e.paletteZoom, this.zoomItems(), undefined, "Zoom"));
 
     const host = this.root.host as HTMLElement;
     // Re-rendering a panel can remove the focused button, which would drop
@@ -1574,8 +1614,11 @@ export class Workspace {
       if (!adjusted && this.root.activeElement === this.els.fit) this.els.zoom.focus();
       this.els.fit.hidden = !adjusted;
     }
-    this.els.zoomLabel.textContent = z;
-    this.els.zoom.setAttribute("aria-label", `Zoom: ${z}`);
+    const e = this.els;
+    e.zoomLabel.textContent = z;
+    e.paletteZoomLabel.textContent = z;
+    e.zoom.setAttribute("aria-label", `Zoom: ${z}`);
+    e.paletteZoom.setAttribute("aria-label", `Zoom: ${z}`);
     if (fitChanged) queueMicrotask(() => {
       if (this.destroyed) return;
       this.layoutChrome();
@@ -2854,6 +2897,7 @@ export class Workspace {
         ...extra.filter((item) => item.section === "app"),
         ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: "Pixiful.app", icon: "website", href: "https://pixiful.app/" }),
         { label: "GitHub source", icon: "github", href: "https://github.com/Shilo/pixiful" },
+        "sep",
         { label: "Report a problem", icon: "bug", href: "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml" },
       ] },
     ], undefined, "Main");

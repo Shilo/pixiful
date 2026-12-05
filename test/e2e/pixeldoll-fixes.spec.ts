@@ -281,7 +281,7 @@ window.ready = true;
 
   test("short hosts keep Animate enabled and expose the live timeline from its launcher", async ({ page }) => {
     await openCompact(page);
-    await check(page, 425, 142, "Animate enabled");
+    await check(page, 390, 142, "Animate enabled");
     const ed = page.locator("pixiful-editor");
     const toggle = ed.locator('[data-panel-shortcut="timeline"]');
     const launcher = ed.getByRole("button", { name: "Open Animate panel" });
