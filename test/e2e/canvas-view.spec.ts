@@ -206,10 +206,11 @@ test.describe("View on compact and embedded editors", () => {
     await editor.getByRole("button", { name: "Layers", exact: true }).click();
     const panel = editor.getByRole("complementary", { name: "Layers" });
     await expect(panel.getByRole("slider", { name: "Layer opacity" })).toBeVisible();
-    await editor.evaluate(async (el) => {
+    const setPolicy = (capabilities: { layerProperties: boolean; layers?: boolean }) => editor.evaluate(async (el, caps) => {
       const controller = await (el as unknown as { getController(): Promise<{ setPolicy(p: unknown): void }> }).getController();
-      controller.setPolicy({ capabilities: { layerProperties: false } });
-    });
+      controller.setPolicy({ capabilities: caps });
+    }, capabilities);
+    await setPolicy({ layerProperties: false });
     await expect(panel.getByRole("slider", { name: "Layer opacity" })).toBeHidden();
     await expect(panel.getByRole("button", { name: "Layer 1", exact: true })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Hide Layer 1" })).toHaveCount(0);
@@ -217,6 +218,48 @@ test.describe("View on compact and embedded editors", () => {
     await panel.getByRole("button", { name: "Layer actions" }).click();
     await expect(editor.getByRole("menuitem", { name: "Duplicate", exact: true })).toBeVisible();
     await expect(editor.getByRole("menuitem", { name: /^(Rename|Opacity…|Lock transparency)$/ })).toHaveCount(0);
+    await setPolicy({ layerProperties: false, layers: false });
+    await expect(editor.getByRole("menu")).toBeHidden();
+    await expect(panel.getByRole("button", { name: "Layer actions" })).toBeHidden();
+    await expect(panel.getByRole("button", { name: "Layer 1", exact: true })).toBeVisible();
+  });
+
+  test("host updates keep a launcher open until its panel needs to dock inline", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openApp(page);
+    const editor = shadow(page);
+    const canvas = editor.getByRole("application");
+    await canvas.press("Alt+n");
+    await canvas.press("Shift+n");
+    const update = (slot: "controls" | "timelineControls" | null, value = "a") => editor.evaluate(async (el, { slot, value }) => {
+      const controller = await (el as unknown as { getController(): Promise<{ setHostChrome(c: unknown): void }> }).getController();
+      controller.setHostChrome(slot && { [slot]: [{ id: "state", kind: "select", label: "State", value,
+        options: [{ value: "a", label: "A" }, { value: "b", label: "B" }], onChange: () => {} }] });
+    }, { slot, value });
+
+    await page.setViewportSize({ width: 425, height: 200 });
+    await update("controls");
+    await editor.getByRole("button", { name: "Open Layers panel" }).click();
+    const layers = editor.getByRole("dialog", { name: "Layers" });
+    const activeLayer = layers.locator(".layer.selected .layer-select");
+    await expect(activeLayer).toBeFocused();
+    await update("controls", "b");
+    await expect(editor.getByRole("combobox", { name: "State" })).toHaveValue("b");
+    await settle(page);
+    await expect(layers).toBeVisible();
+    await expect(activeLayer).toBeFocused();
+    await page.keyboard.press("Escape");
+
+    await update(null);
+    await page.setViewportSize({ width: 425, height: 142 });
+    await editor.getByRole("button", { name: "Open Animate panel" }).click();
+    const animate = editor.getByRole("dialog", { name: "Animate" });
+    await expect(animate.locator(".frame-current")).toBeFocused();
+    await update("timelineControls");
+    await expect(animate).toBeHidden();
+    const timeline = editor.getByRole("region", { name: "Animate" });
+    await expect(timeline.getByRole("combobox", { name: "State" })).toBeVisible();
+    await expect(timeline.locator(".frame-current")).toBeFocused();
   });
 
   test("keyboard zoom keeps the brush preview under a stationary pointer", async ({ page }) => {

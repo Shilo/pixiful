@@ -70,6 +70,8 @@ Built with plain DOM and the `h()` helper in an open Shadow root. The Editor emi
 
 For a standalone workspace panel, build its live controls with `createSidePanel` or a feature-owned element and register one `PanelDefinition` during workspace construction. The registration supplies its label, icon, initial visibility, and surface. It can also supply a minimum usable height, preferred alignment along the right dock, a focus target, and feature actions. The workspace generates the visibility menus and launcher, observes the mounted panel's size, and adds toolbar shortcuts for panels that start closed. Docking preserves the enabled state, and the launcher and overflow dock move the existing element so its controls retain their state. Animate owns its shared bottom row with Colors. The [Inspector browser fixture](../../test/e2e/fixtures/panel-probe.ts) shows the extension path through the internal workspace constructor.
 
+The feature creates its initial content when it builds the surface. The registration's `changed` hook runs on subsequent visibility changes. The workspace reevaluates `available` when it renders editor state or receives a host chrome update.
+
 ## Public surface (`src/index.ts`, `src/element.ts`)
 
 See [public-api.md](public-api.md). The entry module is side-effect free and SSR-safe (no DOM access at import time; `HTMLElement` is shimmed when absent). The element registers only when `definePixelEditor()` is called. The heavy chunk loads the first time an element connects.

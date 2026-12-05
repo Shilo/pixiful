@@ -141,6 +141,7 @@ export class Workspace {
     canvas: HTMLCanvasElement;
     notice: HTMLDivElement;
     drawer: HTMLElement;
+    layerActions: HTMLButtonElement;
     layerList: HTMLUListElement;
     layerProps: HTMLDivElement;
     frames: HTMLElement;
@@ -379,16 +380,13 @@ export class Workspace {
     // Layers panel
     e.layerList = h("ul", { class: "layer-list", "aria-label": "Layers" });
     e.layerProps = h("div", { class: "layer-props" });
+    const layerActions = e.layerActions = iconBtn("more", "Layer actions", "Layer actions", undefined, { "aria-haspopup": "menu" });
     const drawer = createSidePanel("layers-panel", LAYERS_PANEL.label,
-      [
-        actions.newLayer.button,
-        iconBtn("more", "Layer actions", "Layer actions", undefined, { "aria-haspopup": "menu" }),
-      ],
+      [actions.newLayer.button, layerActions],
       e.layerList,
       e.layerProps,
     );
     e.drawer = drawer.element;
-    const layerActions = e.drawer.querySelector<HTMLElement>('[aria-label="Layer actions"]')!;
     this.bindPopoverButton(layerActions, () => this.openLayerMenu(layerActions));
 
     // Timeline
@@ -814,13 +812,16 @@ export class Workspace {
   private layoutChrome(reconsiderLauncher = false): void {
     const app = this.app;
     const e = this.els;
+    let restorePanelFocus: PanelSurface | undefined;
     if (this.panelPopover) {
       const { panel, size } = this.panelPopover;
-      const eligible = panel.enabled && panel.available && !this.focusMode && panel.canUseLauncher;
+      const shown = panel.enabled && panel.available && !this.focusMode;
+      const eligible = shown && panel.canUseLauncher;
       if (!reconsiderLauncher && eligible && size === [app.clientWidth, app.clientHeight].join("/")) return;
       const focused = !!this.root.activeElement && !!this.popover?.contains(this.root.activeElement);
       while (this.popover) this.closePopover();
       if (focused && eligible) panel.chip?.focus({ preventScroll: true });
+      else if (focused && shown) restorePanelFocus = panel.definition.surface;
       else if (focused) this.focus();
     }
     const focused = this.root.activeElement as HTMLElement | null;
@@ -986,6 +987,11 @@ export class Workspace {
     }
     this.layoutPanels(compact);
     if (focused?.offsetWidth && !this.root.activeElement) focused.focus({ preventScroll: true });
+    if (restorePanelFocus) {
+      const target = restorePanelFocus.focusTarget?.();
+      if (target?.offsetWidth) target.focus({ preventScroll: true });
+      else this.focus();
+    }
     if (!e.overflow.hidden) e.overflow.scrollTop = scrolled;
     e.frameList.scrollLeft = frameScroll;
     e.quick.scrollLeft = paletteScroll;
@@ -1541,7 +1547,7 @@ export class Workspace {
     this.hostChromeChanged = false;
     queueMicrotask(() => {
       if (this.destroyed || this.editor.stroking) return;
-      this.layoutChrome(chromeChanged);
+      this.layoutChrome();
       // A label or value can move a bar without changing its outer size.
       if (chromeChanged || this.refitPending) this.refitChrome();
     });
@@ -2147,6 +2153,12 @@ export class Workspace {
       target?.classList.add("selected");
       target?.querySelector(".layer-select")?.setAttribute("aria-current", "true");
     }
+    e.layerActions.hidden = !structural && !editable;
+    if (e.layerActions.hidden && this.popoverAnchor === e.layerActions) {
+      const menuFocused = this.popover?.contains(this.root.activeElement);
+      this.closePopover();
+      if (menuFocused) target?.querySelector<HTMLElement>(".layer-select")?.focus({ preventScroll: true });
+    }
     // Opacity of the active layer: mounted once, updated in place so a
     // keyboard or pointer adjustment never loses focus mid-gesture.
     e.layerProps.hidden = !editable;
@@ -2674,13 +2686,12 @@ export class Workspace {
       const safeLeft = (Number.parseFloat(safe.getPropertyValue("--pixiful-safe-l")) || 0) + 12;
       const safeRight = vw - (Number.parseFloat(safe.getPropertyValue("--pixiful-safe-r")) || 0) - 12;
       const rail = this.els.rail;
-      let leftEdge = rail.offsetWidth ? Math.max(safeLeft, rail.getBoundingClientRect().right - box.left + 8) : safeLeft;
+      const leftEdge = rail.offsetWidth ? Math.max(safeLeft, rail.getBoundingClientRect().right - box.left + 8) : safeLeft;
       let rightEdge = safeRight;
       for (const { panel: registration, surface } of this.dockablePanels) {
         if (registration.definition.kind !== "side" || !surface.element.offsetWidth) continue;
         const panel = surface.element.getBoundingClientRect();
-        if (panel.left + panel.width / 2 >= box.left + vw / 2) rightEdge = Math.min(rightEdge, panel.left - box.left - 8);
-        else leftEdge = Math.max(leftEdge, panel.right - box.left + 8);
+        rightEdge = Math.min(rightEdge, panel.left - box.left - 8);
       }
       const leftEnd = Math.min(artLeft, r.left) - 12;
       const rightRoom = rightEdge - Math.max(artRight, r.right) - 12;
@@ -3375,8 +3386,8 @@ export class Workspace {
           this.announce(doc.layer(l.id)?.alphaLocked ? "Transparency locked" : "Transparency unlocked");
         } },
       ] : []),
-      "sep",
       ...(doc.can("layers") ? [
+        ...(doc.can("layerProperties") ? ["sep" as const] : []),
         { label: "Duplicate", icon: "duplicate" as const, run: () => this.duplicateLayer() },
         { label: "Move up", icon: "up" as const, disabled: idx >= doc.layers.length - 1, run: () => doc.moveLayer(ed.activeLayerId, idx + 1) },
         { label: "Move down", icon: "down" as const, disabled: idx <= 0, run: () => doc.moveLayer(ed.activeLayerId, idx - 1) },
@@ -3388,7 +3399,8 @@ export class Workspace {
   }
 
   private openLayerMenu(anchor: HTMLElement): void {
-    this.menu(anchor, this.layerMenuItems());
+    const items = this.layerMenuItems();
+    if (items.length) this.menu(anchor, items);
   }
 
   // ================================================================== dialogs
