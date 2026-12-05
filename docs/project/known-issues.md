@@ -21,7 +21,7 @@ Everything below was exercised only in Playwright emulation on Windows (Chromium
 | Strict CSP | Browsers without constructable stylesheets fall back to a `<style>` element, which needs `style-src 'unsafe-inline'`. GIF encoding off the main thread needs `worker-src blob:`; without it encoding runs on the main thread. | All target browsers support constructable stylesheets. |
 | Very large screens | On ultrawide and 4K displays the chrome sits at the far corners; there is no UI-scale option. | Works correctly; a density option is polish. |
 | Help on touch | Tooltips need a hover or keyboard focus. Touch has the plain labels in the Options popover and the shortcuts sheet, but no long-press help on icon buttons. | A long press on a tool would compete with drawing gestures; needs a design of its own. |
-| Palette bar on short wide hosts | Under 460 px tall (560 px with the timeline) the swatches step back and only the color well shows, in the rail. | No room for a bottom bar; the color popover still has every color. |
+| Very small embeds | When the controls and artwork cannot share the host box, enabled panels can use a launcher or a scrollable controls dock. | The available CSS pixels limit how many full-size controls fit at once. |
 | Touch undo gesture | The two-finger and three-finger taps were tested with synthetic touches in Chromium only. | Needs real devices (see above). |
 
 ## Host controller (added after iteration 5)
@@ -35,7 +35,6 @@ Covered by unit, end-to-end and integration tests in emulation only. See [host-c
 | Working-set size | Cels are full document-size buffers; a whole-character projection must be bounded by the host before `load`. | Sparse storage is an architecture change (see Memory above). |
 | Durable history | Undo history, draft records and tokens are session-local; reloading restores saved pixels and drafts only. | Persistence and conflict handling are the host's. |
 | Tooltip after a policy change | If a policy change hides a tool button while the pointer rests on it, its tooltip stays until the pointer moves. | Needs a policy change mid-hover; harmless and self-correcting. |
-| Wide, very short hosts | Over 640 px wide and under about 180 px tall, the vertical tool rail can run off the bottom edge. | Older than iteration 6; documented as the tested minimum for wide hosts. |
 | Host tool keys | A host tool can claim keys only while the canvas has focus. | Global shortcut ownership would conflict with the host page. |
 
 ## Deferred polish (design)

@@ -374,11 +374,10 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 
 /* tool rail */
 .rail {
-  left: var(--pixiful-edge-l); top: var(--pixiful-rail-top, 50%); transform: var(--pixiful-rail-shift, translateY(-50%));
+  left: var(--pixiful-edge-l); top: 50%; transform: translateY(-50%);
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   /* As thick as every bar (border included): a column exactly as wide as a bar is tall. */
   width: calc(var(--pixiful-ctl) + 12px); padding: calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2) 0; border-radius: calc((var(--pixiful-ctl) + 12px) / 2);
-  max-height: calc(100% - 2 * (var(--pixiful-ctl) + 12px) - 4 * var(--pixiful-gap));
   overflow-y: auto; scrollbar-width: none;
 }
 .rail button { width: var(--pixiful-tool); height: var(--pixiful-tool); min-width: 0; padding: 0; border-radius: 50%; flex: none; }
@@ -396,12 +395,10 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 
 /* palette bar */
 .palette {
-  left: var(--pixiful-pal-x, 50%); bottom: var(--pixiful-pal-b, var(--pixiful-edge-b)); translate: -50% 0;
+  left: 50%; bottom: var(--pixiful-edge-b); translate: -50% 0;
   display: flex; align-items: center; gap: 2px;
   height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px 0 2px; border-radius: 999px;
-  max-width: var(--pixiful-pal-max, none);
 }
-.app.pal-off .palette { display: none; }
 .quick {
   display: flex; align-items: center; flex: 0 1 auto; min-width: 0;
   max-width: calc(12 * var(--pixiful-quick));
@@ -532,8 +529,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 
 /* timeline */
 .timeline {
-  left: var(--pixiful-tl-left, var(--pixiful-edge-l)); right: var(--pixiful-tl-right, var(--pixiful-edge-r)); bottom: var(--pixiful-edge-b);
-  width: fit-content; max-width: min(760px, calc(100% - var(--pixiful-tl-left, var(--pixiful-edge-l)) - var(--pixiful-tl-right, var(--pixiful-edge-r))));
+  left: var(--pixiful-edge-l); right: var(--pixiful-edge-r); bottom: var(--pixiful-edge-b);
+  width: fit-content; max-width: min(760px, calc(100% - var(--pixiful-edge-l) - var(--pixiful-edge-r)));
   margin-inline: auto;
   display: flex; align-items: center; gap: 4px;
   /* The palette bar's height: the two share the bottom row. */
@@ -588,8 +585,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   .timeline-context option:is(:hover, :focus-visible) { background: var(--pixiful-fill); }
 }
 .timeline.context-only { padding: 0 8px; }
-.timeline.context-only > :not(.timeline-context),
-.app.tl-off .timeline:has(.timeline-context:not([hidden])) > :not(.timeline-context) { display: none; }
+.timeline.context-only > :not(.timeline-context) { display: none; }
 .app.tl-compact .timeline:has(.timeline-context:not([hidden])) { flex-wrap: wrap; height: auto; padding-block: 4px; }
 .app.tl-compact .timeline-context { flex-basis: 100%; justify-content: center; order: -1; }
 .timeline .clip-name[hidden] { display: none; }
@@ -601,7 +597,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 /* One feedback slot over the matte, below controls, sheets and menus. */
 .feedback {
   position: absolute; left: var(--pixiful-edge-l); right: var(--pixiful-edge-r);
-  top: max(var(--pixiful-edge-t), var(--pixiful-feedback-top, 0px));
+  top: calc(max(var(--pixiful-edge-t), var(--pixiful-feedback-top, 0px)) + var(--pixiful-feedback-shift, 0px));
   display: grid; justify-items: center; pointer-events: none; z-index: 1;
 }
 .feedback > * {
@@ -882,19 +878,67 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 /* Wide but short hosts: the options collapse into one Options button at the top center. */
 .options-more { display: none; border-radius: 999px; left: var(--pixiful-host-ctx-x, 50%); transform: translateX(-50%); top: var(--pixiful-host-ctx-top, var(--pixiful-edge-t)); }
 .app.ctx-collapsed .options-more { display: inline-flex; }
-.app.ctx-collapsed .bar.ctx { display: none; }
-/* A compact Layers sheet with no room above the colors covers them while it is open. */
-.app.sheet-covers .bar.ctx, .app.sheet-covers .palette { display: none !important; }
+.app.ctx-collapsed:not(.ctx-live) .bar.ctx { display: none; }
 /* Tight compact hosts: the dock shows the current tool (pressing it opens all tools) and shares its row with the colors. */
 .app.tools-collapsed .rail > button[data-tool]:not([data-current]), .app.tools-collapsed .rail > button[data-host-tool]:not([data-current]), .app.tools-collapsed .rail .rule { display: none; }
-/* A host too short for the timeline: it steps back until the host grows (measured; see layoutChrome). */
-.app.tl-off .timeline:not(:has(.timeline-context:not([hidden]))) { display: none; }
-.app.tl-off .timeline:has(.timeline-context:not([hidden])) { padding: 0 8px; }
-/* Very short compact hosts: the current tool, the color well and Options stay at the bottom left; the artwork takes the room beside them. */
 .app.short .quick { display: none; }
-.app.short .palette { right: auto; }
-.app.short .bar.ctx { display: none !important; }
-.app.tools-collapsed .rail { left: var(--pixiful-edge-l) !important; right: auto !important; margin: 0 !important; transform: none !important; flex-wrap: nowrap !important; width: auto !important; }
+.app.short .palette { right: auto; width: max-content; }
+.app.tools-collapsed .rail {
+  right: auto; margin: 0; transform: none; flex-wrap: nowrap; width: auto;
+}
+.app.tools-collapsed.rail-2col .rail { grid-template-columns: auto; }
+.panel-chip {
+  width: max-content; height: calc(var(--pixiful-ctl) + 12px);
+  padding-inline: 10px; border-radius: 999px; visibility: hidden; pointer-events: none;
+}
+.panel-chip > span { display: inline-flex; }
+.panel-chip[data-docked] { visibility: visible; pointer-events: auto; }
+@container pe (max-width: 300px) and (max-height: 200px) {
+  .panel-chip .panel-chip-label { display: none; }
+  .app.short .quick-options .dropdown-chevron, .zoombar[data-density="compact"] .dropdown-chevron { display: none; }
+}
+.app > .float[data-launcher],
+.app.ctx-live > .float.bar.ctx[data-launcher] { display: none; }
+.app > .float[data-docked] {
+  inset: auto; left: var(--pixiful-dock-x); top: var(--pixiful-dock-y);
+  margin: 0; transform: none; translate: none;
+  width: var(--pixiful-dock-width);
+}
+@container pe (width > 640px) {
+  .app > .panel[data-docked] {
+    left: auto; right: var(--pixiful-edge-r);
+    width: var(--pixiful-panel-width, var(--pixiful-panel-w, 208px));
+  }
+}
+.app > .panel[data-docked] .layer-list { min-height: 0; }
+.app > .panel:not([data-docked]) { max-height: none; }
+.dock-overflow {
+  inset: auto var(--pixiful-edge-r) var(--pixiful-edge-b) var(--pixiful-edge-l);
+  display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; gap: 8px;
+  max-height: min(60%, calc(100% - var(--pixiful-edge-t) - var(--pixiful-edge-b)));
+  overflow: auto; overscroll-behavior: contain; padding: 6px; border-radius: 16px;
+}
+.dock-overflow > .float {
+  position: static; translate: none; transform: none; margin: 0;
+  max-width: 100%; flex: none;
+}
+.dock-overflow > .palette { width: max-content; }
+.dock-overflow > .panel { max-height: none; min-width: 0; }
+.dock-overflow .panel-resize { display: none; }
+@media (pointer: coarse) {
+  @container pe (width <= 640px) {
+    .app > .panel[data-docked] {
+      left: auto; right: var(--pixiful-gap);
+      width: var(--pixiful-panel-width, var(--pixiful-sheet-w));
+    }
+  }
+}
+.panel-chip-content > .float {
+  position: relative; inset: auto; translate: none; transform: none;
+  max-height: none; max-width: min(100%, calc(100cqw - 32px)); margin: 0;
+}
+.panel-chip-content > .timeline { height: auto; min-height: calc(var(--pixiful-ctl) + 12px); }
+.panel-chip-content .panel-resize { display: none; }
 .tools-pop { display: grid; grid-template-columns: repeat(4, var(--pixiful-tool)); gap: 4px; padding: 6px; }
 .tools-pop button { width: var(--pixiful-tool); height: var(--pixiful-tool); border-radius: 50%; }
 .tools-pop button[aria-pressed="true"] { background: var(--pixiful-accent-fill); color: var(--pixiful-on-accent); }
@@ -925,12 +969,12 @@ button.toggle svg { width: 18px; height: 18px; }
 .app.ctx-icons .bar.ctx button.toggle { padding: 0; width: var(--pixiful-ctl); }
 @container pe (max-width: 640px) {
   /* A bottom stack: tools in a dock, colors in a row above it, selection actions above that. */
-  .rail { top: auto; bottom: var(--pixiful-rail-b, var(--pixiful-edge-b)); left: 50%; transform: translateX(-50%); flex-direction: row; max-width: calc(100% - 2 * var(--pixiful-gap)); max-height: none; overflow-x: auto; overflow-y: hidden; border-radius: 999px; }
+  .rail { top: auto; bottom: var(--pixiful-edge-b); left: 50%; transform: translateX(-50%); flex-direction: row; max-width: calc(100% - 2 * var(--pixiful-gap)); max-height: none; overflow-x: auto; overflow-y: hidden; border-radius: 999px; }
   .rail { gap: 0; width: auto; min-height: calc(var(--pixiful-ctl) + 12px); padding: 0 calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2); }
   .rail .rule { display: none; }
   .palette {
-    left: var(--pixiful-pal-l, var(--pixiful-edge-l)); right: var(--pixiful-edge-r); translate: none; max-width: none;
-    bottom: var(--pixiful-pal-b, calc(var(--pixiful-edge-b) + var(--pixiful-gap) + var(--pixiful-ctl) + 12px));
+    left: var(--pixiful-edge-l); right: var(--pixiful-edge-r); translate: none; max-width: none;
+    bottom: var(--pixiful-edge-b);
     height: calc(var(--pixiful-ctl) + 12px); padding: 0 4px;
   }
   .quick { flex: 1 1 0; max-width: none; }
@@ -938,7 +982,7 @@ button.toggle svg { width: 18px; height: 18px; }
   .app:not(.ctx-top) .quick-options { display: inline-flex; flex: none; border-radius: 999px; color: var(--pixiful-label-2); }
   .quick-options[aria-expanded="true"] { background: var(--pixiful-fill); color: var(--pixiful-label); }
   /* Tool options open from the Options button; the bar itself shows only while a selection is active. */
-  .app:not(.ctx-top) .bar.ctx { display: none; top: auto; bottom: var(--pixiful-ctx-b, calc(var(--pixiful-edge-b) + 2 * (var(--pixiful-gap) + var(--pixiful-ctl) + 12px))); padding: 0 6px; gap: 2px; }
+  .app:not(.ctx-top) .bar.ctx { display: none; top: auto; bottom: var(--pixiful-edge-b); padding: 0 6px; gap: 2px; }
   .app.ctx-live:not(.ctx-top) .bar.ctx { display: flex; }
   .app:not(.ctx-top) .bar.ctx :is(.tool-options-trigger, .seg, .value, .native-options > button.icon, .native-options > button.toggle, .native-options > .sep, .host-options-inline) { display: none; }
   .app.ctx-tight .bar.ctx .acts .xf { display: none; }
@@ -964,12 +1008,12 @@ button.toggle svg { width: 18px; height: 18px; }
   .timeline {
     /* Never wider than the host: a long filmstrip scrolls inside it. */
     left: var(--pixiful-gap); right: var(--pixiful-gap); transform: none; max-width: calc(100% - 2 * var(--pixiful-gap)); z-index: 4;
-    bottom: var(--pixiful-tl-b, var(--pixiful-edge-b));
+    bottom: var(--pixiful-edge-b);
     height: auto; min-height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px; border-radius: calc((var(--pixiful-ctl) + 12px) / 2);
   }
   .timeline .frame-list { flex: 1 1 auto; }
 }
-.app:has(.host-controls:not([hidden])) .panel {
+.app:has(.host-controls:not([hidden])) > .panel:not([data-docked]) {
   top: max(calc(var(--pixiful-edge-t) + var(--pixiful-gap) + var(--pixiful-ctl) + 12px), var(--pixiful-protected-bottom, 0px));
   max-height: calc(100% - var(--pixiful-protected-bottom, 0px) - var(--pixiful-edge-b));
 }
@@ -988,8 +1032,12 @@ button.toggle svg { width: 18px; height: 18px; }
 .app[data-chrome="full"].colors-off :is(.well, .palette),
 .app[data-chrome="full"].zoom-off .zoombar,
 .app[data-chrome="full"].options-off :is(.tool-options-trigger, .host-options-inline, .native-options > :not(.acts, .primary)),
+.app[data-chrome="full"].options-off .options-more,
 .app[data-chrome="full"].options-off:not(.ctx-live) .bar.ctx { display: none; }
 @container pe (max-width: 640px) {
   .app[data-chrome="full"].colors-off:not(.ctx-top, .options-off, .focus-mode) .options-more { display: inline-flex; }
+}
+.app > .float.bar.ctx[data-docked] {
+  inset: auto; left: var(--pixiful-dock-x); top: var(--pixiful-dock-y);
 }
 `;

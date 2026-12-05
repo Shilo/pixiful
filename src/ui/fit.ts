@@ -1,14 +1,4 @@
-/**
- * Fitting the artwork into the room the floating chrome leaves.
- *
- * The chrome is a handful of rectangles floating over the stage. Rather than
- * reserving a whole edge for each (which wastes the room beside them, and moves
- * the artwork whenever any group appears), the artwork is placed directly among
- * them: the largest crisp zoom at which it clears every group, as close to the
- * centre of the stage as that zoom allows. A group that opens away from the
- * artwork therefore leaves it exactly where it was.
- */
-
+/** Rectangle geometry shared by panel docking and artwork fitting. */
 /** An axis-aligned rectangle: left, top, right, bottom. */
 export interface Box {
   x0: number;
@@ -33,7 +23,7 @@ const overlaps =(x: number, y: number, w: number, h: number, o: Box): boolean =>
  * whose centre is nearest (`cx`, `cy`), or null when there is none.
  *
  * Distance is measured as a share of the room's width and height, the same
- * measure `fitInRoom` scores by. The free positions form a union of
+ * relative measure on both axes. The free positions form a union of
  * rectangles, so the nearest one has each coordinate either at the ideal value
  * or on one of the edges an obstacle or the bounds impose: those are the only
  * candidates tried.
@@ -72,64 +62,6 @@ export function place(room: FitRoom, w: number, h: number, cx: number, cy: numbe
 }
 
 /**
- * The largest zoom from `levels` (ascending) at which a `width` × `height`
- * document fits the room, with its position. Fitting is monotonic (a smaller
- * artwork fits wherever a larger one did), so the levels are bisected. When
- * not even the smallest level fits, an exact fractional zoom is found instead.
- */
-export function fitInRoom(
-  room: FitRoom, width: number, height: number, levels: readonly number[], cx: number, cy: number,
-): { zoom: number; x: number; y: number } | null {
-  const at = (z: number) => place(room, Math.ceil(width * z), Math.ceil(height * z), cx, cy);
-  let lo = 0;
-  let hi = levels.length - 1;
-  let top = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (at(levels[mid]!)) {
-      top = mid;
-      lo = mid + 1;
-    } else hi = mid - 1;
-  }
-  let found: { zoom: number; x: number; y: number } | null = null;
-  if (top >= 0) {
-    // The largest zoom may only fit pushed far off centre (a tall sprite squeezed between toolbars).
-    // A smaller zoom that sits nearer the centre wins when it scores higher: zoom, less the same
-    // share of it as the share of the room the artwork is pushed aside. A score never exceeds its
-    // zoom, so the scan stops once no smaller level could win. Adding a group can only lower a
-    // level's score, so a fit the group does not touch keeps winning: the artwork stays put.
-    const rw = Math.max(1, room.bounds.x1 - room.bounds.x0);
-    const rh = Math.max(1, room.bounds.y1 - room.bounds.y0);
-    let bestScore = -Infinity;
-    for (let i = top; i >= 0 && levels[i]! > bestScore; i--) {
-      const z = levels[i]!;
-      const p = at(z)!;
-      // The same measure `place` minimised: the drawn box's centre against the ideal, as a share of the room.
-      const off = Math.hypot((p.x + Math.ceil(width * z) / 2 - cx) / rw, (p.y + Math.ceil(height * z) / 2 - cy) / rh);
-      const score = z * (1 - off);
-      if (score > bestScore + 1e-9) {
-        bestScore = score;
-        found = { zoom: z, ...p };
-      }
-    }
-    return found;
-  }
-  // Below the smallest level nothing is crisp anyway: bisect the exact fractional zoom (a document
-  // larger than the host) so it uses all the room rather than dropping to a halving step.
-  let zlo = 0;
-  let zhi = levels[0] ?? 1;
-  for (let i = 0; i < 24; i++) {
-    const z = (zlo + zhi) / 2;
-    const p = at(z);
-    if (p) {
-      zlo = z;
-      found = { zoom: z, ...p };
-    } else zhi = z;
-  }
-  return found;
-}
-
-/**
  * Zoom levels a fit may land on (device px per document px, ascending): every
  * multiple of `step` up to `max`, all crisp for pixel art. Below the first the fit is exact.
  * With `step` set to a whole device pixel ratio, document pixels also land on whole CSS
@@ -139,4 +71,48 @@ export function fitLevels(max: number, step = 1): number[] {
   const out: number[] = [];
   for (let z = step; z <= Math.max(step, max); z += step) out.push(z);
   return out;
+}
+
+/** Pick a clear rectangle by the artwork it can hold, then center inside it. */
+export function fitInSafeArea(
+  { bounds: b, obstacles }: FitRoom, width: number, height: number, levels: readonly number[],
+): { zoom: number; x: number; y: number; area: Box } | null {
+  if (b.x1 <= b.x0 || b.y1 <= b.y0) return null;
+  const xs = [...new Set([b.x0, b.x1, ...obstacles.flatMap((o) => [o.x0, o.x1])
+    .filter((x) => x > b.x0 && x < b.x1)])].sort((a, b) => a - b);
+  const sorted = [...obstacles].sort((a, b) => a.y0 - b.y0);
+  const centerX = (b.x0 + b.x1) / 2;
+  const centerY = (b.y0 + b.y1) / 2;
+  let best: ReturnType<typeof fitInSafeArea> = null;
+  let bestZoom = 0;
+  let bestDistance = Infinity;
+  let bestArea = 0;
+  const consider = (x0: number, y0: number, x1: number, y1: number) => {
+    if (y1 <= y0) return;
+    const limit = Math.min((x1 - x0) / width, (y1 - y0) / height);
+    const zoom = levels.findLast((z) => z <= limit) ?? limit;
+    const cx = (x0 + x1) / 2;
+    const cy = (y0 + y1) / 2;
+    const distance = Math.hypot((cx - centerX) / (b.x1 - b.x0), (cy - centerY) / (b.y1 - b.y0));
+    const area = (x1 - x0) * (y1 - y0);
+    if (zoom < bestZoom || (zoom === bestZoom && (distance > bestDistance || (distance === bestDistance && area <= bestArea)))) return;
+    bestZoom = zoom;
+    bestDistance = distance;
+    bestArea = area;
+    best = { zoom, x: Math.round(cx - width * zoom / 2), y: Math.round(cy - height * zoom / 2), area: { x0, y0, x1, y1 } };
+  };
+  // Each maximal empty rectangle ends at a host or obstacle edge. For every
+  // horizontal span, walk the free vertical intervals between obstacles.
+  for (const [i, x0] of xs.entries()) {
+    for (const x1 of xs.slice(i + 1)) {
+      let y = b.y0;
+      for (const o of sorted) {
+        if (o.x0 >= x1 || o.x1 <= x0 || o.y1 <= y || o.y0 >= b.y1) continue;
+        consider(x0, y, x1, o.y0);
+        y = Math.max(y, o.y1);
+      }
+      consider(x0, y, x1, b.y1);
+    }
+  }
+  return best;
 }

@@ -1,15 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
+import { docToClient } from "../e2e/helpers.js";
 
-/** Draw one pixel in the middle of the editor canvas found inside `pixiful-editor`. */
+/** Draw inside the fitted artwork, which can be offset by the editor's panels. */
 async function drawInEditor(page: Page) {
-  const canvas = page.locator("pixiful-editor .stage canvas");
-  await expect(canvas).toBeVisible();
-  const box = (await canvas.boundingBox())!;
-  const cx = box.x + box.width / 2 + 8;
-  const cy = box.y + box.height / 2 + 8;
-  await page.mouse.move(cx, cy);
+  const { width, height } = await page.locator("pixiful-editor").evaluate((el) =>
+    (el as unknown as { info: { width: number; height: number } }).info);
+  const x = Math.floor(width / 2);
+  const y = Math.floor(height / 2);
+  const start = await docToClient(page, x, y);
+  const end = await docToClient(page, Math.min(x + 2, width - 1), y);
+  await page.mouse.move(start.x, start.y);
   await page.mouse.down();
-  await page.mouse.move(cx + 40, cy + 10, { steps: 6 });
+  await page.mouse.move(end.x, end.y, { steps: 6 });
   await page.mouse.up();
 }
 

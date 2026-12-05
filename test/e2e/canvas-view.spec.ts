@@ -347,6 +347,38 @@ test.describe("View on compact and embedded editors", () => {
     await expect(editor.getByRole("menuitem", { name: /^Zoom in/ })).toBeVisible();
   });
 
+  test("the bottom row uses space below a rail that ends above it", async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 800 });
+    await openApp(page);
+    const editor = shadow(page);
+    await editor.getByRole("button", { name: "Animate", exact: true }).click();
+    const palette = editor.getByRole("toolbar", { name: "Colors", exact: true });
+    const timeline = editor.getByRole("region", { name: "Animate" });
+    const rail = editor.getByRole("toolbar", { name: "Tools", exact: true });
+    const geometry = async () => {
+      const [colors, frames, tools] = await Promise.all([palette.boundingBox(), timeline.boundingBox(), rail.boundingBox()]);
+      return { colors: colors!, frames: frames!, tools: tools! };
+    };
+    await expect.poll(async () => {
+      const { colors, frames } = await geometry();
+      return Math.abs(colors.y - frames.y);
+    }).toBeLessThan(1);
+    const { colors, tools } = await geometry();
+    expect(colors.x).toBeLessThan(tools.x + tools.width);
+    expect(colors.y).toBeGreaterThan(tools.y + tools.height);
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(async () => {
+      const { colors, frames } = await geometry();
+      return Math.abs(colors.y - frames.y);
+    }).toBeLessThan(1);
+
+    await page.setViewportSize({ width: 1280, height: 470 });
+    await expect(palette).toBeVisible();
+    await expect(timeline).toBeVisible();
+    await expect(palette.locator(".quick")).toBeVisible();
+  });
+
   test("panel switches are independent and Hide controls keeps the Main menu reachable", async ({ page }) => {
     await page.setViewportSize({ width: 480, height: 420 });
     await openApp(page);

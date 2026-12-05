@@ -6,7 +6,7 @@
  */
 import { PixelBuffer, alpha, toHex, type Rect } from "../core/index.js";
 import type { Editor, PointerInput } from "../editor/editor.js";
-import { fitInRoom, fitLevels, place, type Box, type FitRoom } from "./fit.js";
+import { fitInSafeArea, fitLevels, place, type Box, type FitRoom } from "./fit.js";
 
 /** Zoom levels in device pixels per document pixel. */
 const LEVELS = [0.125, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
@@ -23,7 +23,6 @@ export type CanvasBackdrop = "theme" | "light" | "dark";
 const RULER_Y = 18;
 const RULER_X = 26;
 /** CSS px: below this on both sides, a fit lets a temporary sheet cover the artwork rather than dodge it. */
-const SHEET_MIN_ART = 128;
 /** CSS px: the widest the first-run caption under the artwork gets (its longest text, with room to spare). */
 const CAPTION_WIDTH = 320;
 
@@ -103,7 +102,7 @@ export class Viewport {
    * itself still spans the whole stage. `ignoreBottom` drops the bottom controls (tiny hosts) and
    * `ignoreSheet` a temporary sheet that may cover the artwork when dodging it leaves too little.
    */
-  getRoom: ((ignoreBottom?: boolean, ignoreSheet?: boolean) => FitRoom) | null = null;
+  getRoom: (() => FitRoom) | null = null;
   onPan: ((dx: number, dy: number) => void) | null = null;
 
   private ctx: CanvasRenderingContext2D;
@@ -460,11 +459,11 @@ export class Viewport {
   }
 
   /** Room (device px) for the artwork, clear of rulers and floating chrome. */
-  private room(ignoreBottom = false, ignoreSheet = false): FitRoom {
+  private room(): FitRoom {
     const d = this.dpr;
     const W = this.canvas.width;
     const H = this.canvas.height;
-    const css = this.getRoom?.(ignoreBottom, ignoreSheet) ?? { bounds: { x0: 0, y0: 0, x1: W / d, y1: H / d }, obstacles: [] };
+    const css = this.getRoom?.() ?? { bounds: { x0: 0, y0: 0, x1: W / d, y1: H / d }, obstacles: [] };
     // Bounds round inwards and groups outwards, so the artwork never touches either.
     const b = css.bounds;
     const bounds: Box = {
@@ -482,47 +481,10 @@ export class Viewport {
     return { cx: (r.bounds.x0 + r.bounds.x1) / 2, cy: (r.bounds.y0 + r.bounds.y1) / 2 };
   }
 
-  /**
-   * Largest crisp zoom at which the whole document clears the chrome, as near the centre as it can
-   * sit. A group that opens away from the artwork leaves it where it was.
-   */
-  fit(ignoreBottom = false): void {
+  /** Fit and center the artwork in the clear rectangle left by the panels. */
+  fit(): void {
     const { width, height } = this.editor.doc;
-    // Cap the initial magnification so tiny sprites are not absurdly large.
-    const cap = nearestLevel(40 * this.dpr);
-    // Whole CSS zooms on whole device pixel ratios; whole device zooms (still crisp) on fractional ones.
-    const levels = fitLevels(cap, Number.isInteger(this.dpr) ? this.dpr : 1);
-    const solve = (over: boolean, sheet: boolean) => {
-      const room = this.room(over, sheet);
-      const { cx, cy } = Viewport.middle(room);
-      return fitInRoom(room, width, height, levels, cx, cy);
-    };
-    // Smaller than `px` CSS px on both sides, short of the magnification cap.
-    const under = (f: ReturnType<typeof solve>, px: number) =>
-      !f || (f.zoom < cap && width * f.zoom < px * this.dpr && height * f.zoom < px * this.dpr);
-    let ignoreSheet = false;
-    let best = solve(ignoreBottom, false);
-    // Dodging a temporary sheet (compact Layers) would shrink the artwork to a thumbnail, or to less
-    // than half its size: let the sheet cover it instead, where it was.
-    const covered = solve(ignoreBottom, true);
-    if (covered && (!best || covered.zoom > best.zoom)) {
-      if (under(best, SHEET_MIN_ART) || best!.zoom < covered.zoom / 2) {
-        best = covered;
-        ignoreSheet = true;
-      }
-    }
-    // The chrome left no usable room (a host far below the practical minimum): fit over the bottom
-    // controls instead. A fit always sets zoom and pan; it never keeps a view from another size.
-    if (!ignoreBottom && under(best, 24)) {
-      const over = solve(true, ignoreSheet);
-      if (over && (!best || over.zoom > best.zoom)) {
-        best = over;
-        ignoreBottom = true;
-      }
-    }
-    this.room(ignoreBottom, ignoreSheet); // centring and drawing read the room this fit used
-    this.fitOverBottom = ignoreBottom;
-    this.fitOverSheet = ignoreSheet;
+    const best = fitInSafeArea(this.room(), width, height, this.fitZoomLevels());
     if (best) {
       this.zoom = best.zoom;
       this.panX = best.x;
@@ -540,6 +502,10 @@ export class Viewport {
     this.onViewChange?.();
   }
 
+  fitZoomLevels(dpr = this.dpr): number[] {
+    return fitLevels(nearestLevel(40 * dpr), Number.isInteger(dpr) ? dpr : 1);
+  }
+
   /** Re-fits only if the user has not zoomed or panned themselves. */
   refit(): void {
     if (!this.userAdjusted) this.fit();
@@ -550,7 +516,7 @@ export class Viewport {
   fitStillClear(): boolean {
     if (this.userAdjusted) return true;
     const { width, height } = this.editor.doc;
-    const r = this.room(this.fitOverBottom, this.fitOverSheet);
+    const r = this.room();
     const x = this.panX;
     const y = this.panY;
     const w = Math.ceil(width * this.zoom);
@@ -559,19 +525,16 @@ export class Viewport {
       && r.obstacles.every((o) => !(x < o.x1 && x + w > o.x0 && y < o.y1 && y + h > o.y0));
   }
 
-  /** Set when the last fit had to overlap the bottom controls (tiny hosts); centring uses the same area. */
-  private fitOverBottom = false;
-  /** Set when the last fit let a temporary sheet cover the artwork; centring uses the same area. */
-  private fitOverSheet = false;
-
-  /** Places the artwork at the current zoom where it clears the chrome nearest the centre. */
+  /** Centers at the current zoom in the same clear region used by Fit. */
   center(): void {
     const { width, height } = this.editor.doc;
-    const room = this.room(this.fitOverBottom, this.fitOverSheet);
+    const room = this.room();
     const { cx, cy } = Viewport.middle(room);
     const w = Math.ceil(width * this.zoom);
     const h = Math.ceil(height * this.zoom);
-    const p = place(room, w, h, cx, cy) ?? { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2) };
+    const centered = fitInSafeArea(room, width, height, [this.zoom]);
+    const p = centered?.zoom === this.zoom ? centered
+      : place(room, w, h, cx, cy) ?? { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2) };
     this.panX = p.x;
     this.panY = p.y;
     this.request();

@@ -279,28 +279,41 @@ window.ready = true;
     expect(await loopErrors(page)).toEqual([]);
   });
 
-  test("pressing Animate on a host too short for the timeline never brings back the overlap, and says why", async ({ page }) => {
+  test("short hosts keep Animate enabled and expose the live timeline from its launcher", async ({ page }) => {
     await openCompact(page);
-    await check(page, 425, 142, "before Animate");
+    await check(page, 425, 142, "Animate enabled");
     const ed = page.locator("pixiful-editor");
-    for (const _ of [0, 1]) {
-      await ed.getByRole("button", { name: "Animate" }).click();
-      await check(page, 425, 142, "after Animate");
-    }
-    await expect(ed.locator(".notice")).toContainText("No room for the Animate panel");
-    await check(page, 665, 420, "grown: the timeline returns");
-    await expect(ed.locator(".timeline")).toBeVisible();
+    const toggle = ed.locator('[data-panel-shortcut="timeline"]');
+    const launcher = ed.getByRole("button", { name: "Open Animate panel" });
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await launcher.click();
+    const dialog = ed.getByRole("dialog", { name: "Animate" });
+    await expect(dialog.getByRole("listbox", { name: "Frames" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(launcher).toBeFocused();
+
+    await toggle.click();
+    await expect(launcher).toBeHidden();
+    await toggle.click();
+    await expect(launcher).toBeVisible();
+    await check(page, 665, 420, "grown");
+    await expect(ed.getByRole("region", { name: "Animate" })).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
   });
 
-  test("pressing Animate while the timeline is hidden for room never dismisses it: the notice shows on the first press and it returns", async ({ page }) => {
+  test("opening Layers on a short host preserves Animate", async ({ page }) => {
     await openCompact(page);
-    await check(page, 425, 142, "cold, timeline stepped back");
     const ed = page.locator("pixiful-editor");
-    await ed.getByRole("button", { name: "Animate" }).click(); // case B: one press
-    await expect(ed.locator(".notice")).toContainText("No room for the Animate panel");
-    await check(page, 425, 400, "grown");
-    await expect(ed.locator(".timeline")).toBeVisible();
-    await expect(ed.getByRole("button", { name: "Animate" })).toHaveAttribute("aria-pressed", "true");
+    await ed.locator('[data-panel-shortcut="layers"]').click();
+    await expect(ed.getByRole("button", { name: "Open Layers panel" })).toBeVisible();
+    await expect(ed.locator('[data-panel-shortcut="timeline"]')).toHaveAttribute("aria-pressed", "true");
+    await check(page, 425, 142, "both panels enabled");
+    await check(page, 665, 420, "both panels docked");
+    await expect(ed.getByRole("complementary", { name: "Layers" })).toBeVisible();
+    await expect(ed.getByRole("region", { name: "Animate" })).toBeVisible();
+    await ed.locator(".layer.selected .layer-select").focus();
+    await check(page, 425, 142, "both panels compact again");
+    await expect(ed.getByRole("button", { name: "Open Layers panel" })).toBeFocused();
   });
 
   test("tool options stay reachable on very short compact hosts", async ({ page }) => {
@@ -309,6 +322,19 @@ window.ready = true;
       const names = await check(page, w, hgt, `${w}×${hgt}`);
       expect(names, `${w}×${hgt}: Tool options`).toContain("Tool options");
     }
+  });
+
+  test("selection actions stay reachable when the inline bar cannot dock", async ({ page }) => {
+    await openCompact(page);
+    const ed = page.locator("pixiful-editor");
+    await ed.locator("canvas[data-view]").focus();
+    await page.keyboard.press("ControlOrMeta+a");
+    await check(page, 560, 142, "selection with no inline lane");
+    await expect(ed.getByRole("toolbar", { name: "Tool options", exact: true })).toBeHidden();
+    await ed.locator(".palette").getByRole("button", { name: "Tool options" }).click();
+    const options = ed.getByRole("dialog", { name: "Tool options" });
+    await options.getByRole("button", { name: "Deselect", exact: true }).click();
+    await expect(options.getByRole("button", { name: "Deselect", exact: true })).toBeHidden();
   });
 
   test("a wide document is fitted beside the dock, not under it (128×32 at 273×142)", async ({ page }) => {

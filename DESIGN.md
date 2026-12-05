@@ -300,7 +300,7 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 ## Layout
 
-Canvas first: the stage fills the host and the paper is fitted into the room the chrome leaves, placed among the floating groups rather than inside bands cut off each edge. It keeps the same 12px from the host edge as the groups and 8px from each group, and takes the largest whole zoom (whole CSS pixels on whole-ratio screens; exact below 1×) that sits as near the center as it can. A group that opens clear of the paper (Layers beside it) leaves it exactly where it was; the tool-options row is reserved whole, so switching tools never moves it. On compact hosts the Layers sheet is dodged too, unless that would shrink the paper below half its zoom or 128px, when the sheet covers it in place. Floating groups sit 12px from the host edge.
+The stage fills the host. Fit uses the rectangles occupied by the visible controls to choose a clear region and centers the artwork within it at the largest crisp zoom that fits. It keeps 8px around floating controls and includes display cutout insets in the host gutter. Manual zoom and pan stay in effect until the user fits the artwork again.
 
 Wide hosts (more than 640px):
 - Top-left capsule: Document (title, unsaved dot, chevron). Undo and Redo join it with the first edit and then stay.
@@ -310,7 +310,6 @@ Wide hosts (more than 640px):
 - Bottom center: the palette bar (color well, up to twelve swatches, more by scrolling). It sits under the middle of the paper and keeps clear of the rail and the zoom capsule. With the timeline open the two share the bottom row when both fit (colors on the left, the timeline on the right, the pair centered together under the paper); otherwise the palette bar sits above the timeline, both centered on the same line (nudged only as far as the wider timeline needs).
 - Bottom-right: zoom capsule (minus, multiplier, plus). Press the multiplier to open Zoom. Fit shows in it while the view is not the fitted one, and goes again after a fit. The pointer position joins it while rulers are on.
 - Layers opens below the top-right capsule at 208px wide (288px with a coarse pointer). Drag its left edge to change its width, or focus the handle and use Left and Right. The right edge stays in place. The grip appears on panel hover or keyboard focus, and stays visible on touch. On compact hosts, Layers starts as a full-width sheet with resizing available on touch. The Layers button opens and closes it. Its header and opacity row are as tall as a bar. A layer caption shows “Locked · Hidden” when both states apply. Hide and Lock appear on hover or focus with a fine pointer and stay in view on touch. A name too long for its room fades out at its end, like the swatch strip. At its narrowest, Layers shows each thumbnail beside its two action buttons. Names and captions return as the panel widens, and opacity remains available from Layer actions. The timeline is a capsule at the bottom center, exactly as tall as the palette bar.
-- Hosts under 460px tall (520px with the timeline): the palette bar steps back and the color well joins the rail.
 
 Compact hosts (640px or less): a bottom stack, bottom to top:
 1. The timeline, when open.
@@ -321,6 +320,8 @@ Compact hosts (640px or less): a bottom stack, bottom to top:
 Tool options stay in the top row, between the side capsules, whenever they fit there (with labels, else icons only); the Options button then steps back. Only when the top row has no room do they open from the Options button.
 
 When two rows would squeeze the paper, or the dock would wrap, the dock shows only the current tool (pressing it opens all tools) and shares one row with the palette. Zoom fits around the other controls, starting at the bottom right. The readout can stand alone and still opens the full Zoom menu.
+
+Docking checks the rectangles that intersect a panel's preferred position. Enabled panels can switch to a compact presentation as the host shrinks. Layers and Animate can use launchers that open their live controls. A scrollable controls dock provides access in hosts too short for separate docks.
 
 Measured rules, in order: side groups shed secondary buttons into the Document menu when they would collide (`tight` to `tiniest`); the options capsule slides along the top row, then shows icons only there, then drops to a second row (`ctx-below`), then shows icons only (`ctx-icons`), then collapses to one Options button (`ctx-collapsed`) on wide-but-short hosts.
 

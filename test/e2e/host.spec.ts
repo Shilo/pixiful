@@ -681,6 +681,16 @@ test.describe("native host chrome", () => {
     expect(await nativeChromeCalls(page)).toEqual([]);
   });
 
+  test("a very short host keeps Main menu and native selectors reachable", async ({ page }) => {
+    await page.setViewportSize({ width: 425, height: 142 });
+    const editor = await openNativeChrome(page);
+    await editor.locator(".doc-btn").click();
+    await expect(editor.getByRole("menu", { name: "Main", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await editor.getByRole("combobox", { name: "Direction" }).selectOption("north");
+    await expect.poll(() => nativeChromeCalls(page)).toContain("direction:north");
+  });
+
   for (const { layout, width, height, hasTouch } of [
     { layout: "desktop", width: 1440, height: 900, hasTouch: false },
     { layout: "compact portrait", width: 320, height: 568, hasTouch: true },
