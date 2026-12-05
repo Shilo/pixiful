@@ -192,7 +192,7 @@ test.describe("View on compact and embedded editors", () => {
       await editor.getByRole("button", { name: /^Zoom: / }).click();
       await editor.getByRole("menuitem", { name, exact: true }).click();
     };
-    await choose("Fit to Whole Pixels");
+    await choose("Fit to whole pixels");
     await expect.poll(scale).toBe(Math.floor(exact));
 
     await page.setViewportSize({ width: 960, height: 829 });
@@ -203,7 +203,7 @@ test.describe("View on compact and embedded editors", () => {
     expect(Number.isInteger(await scale())).toBe(false);
   });
 
-  test("Fit to Whole Pixels keeps the full artwork visible when it needs a fractional scale", async ({ page }) => {
+  test("Fit to whole pixels keeps the full artwork visible when it needs a fractional scale", async ({ page }) => {
     await page.setViewportSize({ width: 431, height: 580 });
     await openApp(page);
     const editor = shadow(page);
@@ -217,7 +217,7 @@ test.describe("View on compact and embedded editors", () => {
     const exact = await scale();
     expect(exact).toBeLessThan(1);
     await editor.getByRole("button", { name: /^Zoom: / }).click();
-    await editor.getByRole("menuitem", { name: "Fit to Whole Pixels" }).click();
+    await editor.getByRole("menuitem", { name: "Fit to whole pixels" }).click();
     await expect(editor.locator(".notice")).toHaveText("Whole pixels need more room. Showing the full artwork.");
     await expect.poll(scale).toBe(exact);
   });
@@ -370,6 +370,10 @@ test.describe("View on compact and embedded editors", () => {
     const submenu = (await menu.boundingBox())!;
     expect([submenu.x, submenu.y, submenu.width]).toEqual([original.x, original.y, original.width]);
     const zoomLabels = await menu.getByRole("menuitem").allTextContents();
+    const fitIcons = () => Promise.all(["Fit to window", "Fit to whole pixels", "Actual size (1×)"].map((name) =>
+      menu.getByRole("menuitem", { name, exact: true }).locator(".menu-icon svg").innerHTML()));
+    const zoomIcons = await fitIcons();
+    expect(new Set(zoomIcons).size).toBe(3);
     await page.keyboard.press("ArrowLeft");
     await expect(menu.getByRole("menuitem", { name: "Zoom", exact: true })).toBeFocused();
     await page.keyboard.press("Escape");
@@ -392,6 +396,7 @@ test.describe("View on compact and embedded editors", () => {
 
     await zoom.click();
     expect(await menu.getByRole("menuitem").allTextContents()).toEqual(zoomLabels.slice(1));
+    expect(await fitIcons()).toEqual(zoomIcons);
   });
 
   test("a short host reaches the same controls through Menu > View", async ({ page }) => {
