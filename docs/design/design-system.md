@@ -83,29 +83,31 @@ Floating groups are 94–95 % opaque with a 20 px backdrop blur, a 0.5 px hairli
 
 ## Menu inventory
 
+Use the [menu design guidelines](menu-guidelines.md) for changes to this inventory. The [menu review](menu-review.md) shows the recommended order and wording alongside the audited source.
+
 The top-left drawing button opens the main menu at every layout size. The order below is the display order. Groups are separated by a single divider when both groups have commands.
 
 | Menu | Groups in order |
 |---|---|
-| **Main** | Open, New, Save, Export → host full screen, recovery and host document actions, when supplied → Edit, Drawing, View, Layers, Animate, Palette → Shortcuts and gestures, Pixiful with build version |
-| **Edit** | Undo, Redo, with the available history action named → Cut, Copy → Select all, Deselect |
-| **Drawing** | Rename, Canvas size, Download project file |
-| **View** | Zoom → Background, pixel grid, rulers → Panels, Hide controls |
-| **View → Zoom** | Zoom in, Zoom out → Fit to window, Actual size |
+| **Main** | New, Open, Save, optional Download project file, Export → host document actions and standalone recovery → Edit, Drawing, View, registered panel groups, Palette → Help |
+| **Edit** | Undo, Redo, with the available history action named → Cut, Copy → Select all, Select everything else, Deselect → Erase selection |
+| **Drawing** | Rename, Canvas size |
+| **View** | Zoom → Background, Pixel grid, Rulers → Panels, host full screen, Hide/Show controls |
+| **View → Zoom** | Zoom in, Zoom out → Fit, Fit to whole pixels, Actual size |
 | **View → Background** | Match theme, Light, Dark, with a checkmark on the active choice |
-| **View → Panels** | Tools, Tool options, Colors, Zoom, Layers, Animate |
-| **Layers** | Show or hide Layers, New layer → Rename, Opacity, Lock or unlock transparency → Duplicate, Move up, Move down, Merge with layer below → Delete layer |
-| **Animate** | Show or hide Animate panel, Play or Pause, New frame → Previous frame, Next frame, onion skin → Frame duration, Duplicate frame, Move earlier, Move later → Delete frame |
-| **Palette** | Load palette, Save palette → Colors used in image, Default palette |
-| **Pixiful** | Install Pixiful as an app when available, Pixiful.app when on another site, GitHub source, Report a problem |
+| **View → Panels** | Available default-on panels → available default-off panels |
+| **Layers** | New layer, Duplicate layer → Rename, Opacity → Draw only on existing pixels → Move up, Move down → Merge with layer below, Delete layer |
+| **Animate** | Play or Pause, Previous frame, Next frame → Onion skin → New frame, Duplicate frame, Frame duration → Move earlier, Move later → Delete frame |
+| **Palette** | Load palette, Save palette → Replace with artwork colors, Restore default palette |
+| **Help** | Pixiful build version → Pixiful.app when on another site, Source code on GitHub → app actions, including Install Pixiful when offered → Shortcuts and gestures, Report a problem |
 
-The **zoom readout** opens the Zoom group. **Layer actions** opens active-layer commands from Rename through Delete. **Frame actions** offers the active frame's reordering and any transport, onion skin, duration, duplication or deletion controls that overflow the timeline. **Palette actions** opens the Palette group. A host's document capabilities govern which commands appear. History and position-dependent commands show disabled when the current drawing cannot use them.
+The **zoom readout** opens the Zoom group, including when folded into Colors. **Layer actions** and **Frame actions** use the Main commands in the same order, omitting actions already available inline. **Palette actions** shares the Palette group. External links have a trailing arrow and an accessible new-tab description. A host's document capabilities govern which commands appear. History and position-dependent commands show disabled when the current drawing cannot use them.
 
 Tool choices and controls with live values stay in their own popovers. The collapsed tool dock shows the available drawing and host tools. Tool Options contains brush size, tip, Clean lines and mirrors for Pencil; size, tip and mirrors for Eraser; area or everywhere and mirrors for Fill; shape, Filled and mirrors for Shapes; box or same color for Select. Eyedropper, Move and Hand offer contextual guidance. Selection controls offer flips, rotation, crop, erase, deselect and placement as applicable. The color picker contains color targets, swap, pin, swatches, add color, palette actions, saturation/value, hue, opacity and hex.
 
 Direct project actions keep common work one step away. Sections make the remaining commands predictable across sizes. A submenu opens beside its parent on click or after a short mouse hover when there is room inside the editor. In tight spaces and on touch, activation replaces the parent at the same position with a Back row. Returning restores focus to the parent item. Keyboard navigation supports arrows, Home, End, letter search and Escape. Zoom, Background and Panels group the related commands under View. [Apple menu guidance](https://developer.apple.com/design/human-interface-guidelines/menus) · [GNOME menu guidance](https://developer.gnome.org/hig/patterns/controls/menus.html) · [Microsoft menu guidance](https://learn.microsoft.com/en-us/windows/win32/uxguide/cmd-menus) · [WAI-ARIA menu keyboard pattern](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/)
 
-View → Panels and the top-right Panels button open the same checkboxes, which stay open for multiple changes. Everyday drawing controls come first, followed by the panels that start closed. The top-right bar gives those panels shortcuts in the same order. The tool icon opens its detailed options, and Palette actions keeps the color panel visible when there is room. Hide controls temporarily clears the workspace and replaces the document name and history buttons with the Main menu and Show controls icons. Showing the controls restores the previous panel choices. Host Save, Close and selectors stay reachable. Report a problem opens Pixiful's GitHub issue form.
+View → Panels and the top-right Panels button open the same checkboxes, which stay open for multiple changes. Panels use registration defaults for ordering, with a divider when both default groups have available rows. The top-right bar gives those panels shortcuts in the same order. The tool icon opens its detailed options, and Palette actions keeps the color panel visible when there is room. Hide controls temporarily clears the workspace and replaces the document name and history buttons with the Main menu and Show controls icons. Showing the controls restores the previous panel choices. Host Save, Close and selectors stay reachable. Report a problem opens Pixiful's GitHub issue form.
 
 ## Icons
 

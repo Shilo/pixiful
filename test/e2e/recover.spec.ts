@@ -1,4 +1,4 @@
-/** Standalone app: "Recover previous drawing" in the Document menu (iteration 6 follow-up, owner decision). */
+/** Standalone app: "Recover" in the Document menu (iteration 6 follow-up, owner decision). */
 import { expect, test } from "@playwright/test";
 import { click, openApp, pixelAt } from "./helpers.js";
 
@@ -27,7 +27,7 @@ test("ignores recovery records without a session ID or edit sequence", async ({ 
   const editor = page.locator("pixiful-editor");
   await expect(editor.locator(".doc-btn")).toHaveAccessibleName(/Untitled/);
   await editor.locator(".doc-btn").click();
-  await expect(editor.getByRole("menuitem", { name: /Recover previous drawing/ })).toHaveCount(0);
+  await expect(editor.getByRole("menuitem", { name: /^Recover “/ })).toHaveCount(0);
 });
 
 test("the previous drawing can be recovered from the Document menu, and swapped back", async ({ page }) => {
@@ -66,23 +66,23 @@ test("the previous drawing can be recovered from the Document menu, and swapped 
   await expect.poll(() => stored("previous"), { timeout: 15_000 }).toBe(true);
   await expect.poll(async () => {
     await menu();
-    const n = await ed.getByRole("menuitem", { name: /Recover previous drawing/ }).count();
+    const n = await ed.getByRole("menuitem", { name: /^Recover “/ }).count();
     await page.keyboard.press("Escape");
     return n;
   }, { timeout: 10_000 }).toBe(1);
   // Recover A.
   await menu();
-  await ed.getByRole("menuitem", { name: /Recover previous drawing/ }).click();
+  await ed.getByRole("menuitem", { name: /^Recover “/ }).click();
   await expect.poll(() => pixelAt(page, 3, 3).then((p) => p[3])).toBe(255);
   expect((await pixelAt(page, 10, 10))[3]).toBe(0);
   // B is now the previous drawing: recover it back.
   await expect.poll(async () => {
     await menu();
-    const n = await ed.getByRole("menuitem", { name: /Recover previous drawing/ }).count();
+    const n = await ed.getByRole("menuitem", { name: /^Recover “/ }).count();
     if (!n) await page.keyboard.press("Escape");
     return n;
   }, { timeout: 10_000 }).toBe(1);
-  await ed.getByRole("menuitem", { name: /Recover previous drawing/ }).click();
+  await ed.getByRole("menuitem", { name: /^Recover “/ }).click();
   await expect.poll(() => pixelAt(page, 10, 10).then((p) => p[3])).toBe(255);
   expect(errors).toEqual([]);
 });

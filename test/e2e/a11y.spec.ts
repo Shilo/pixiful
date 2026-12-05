@@ -43,8 +43,9 @@ test.describe("accessibility", () => {
     }
     await menu.getByRole("menuitem", { name: "Back to View" }).click();
     await menu.getByRole("menuitem", { name: "Back to Main" }).click();
-    await menu.getByRole("menuitem", { name: /^Pixiful/ }).click();
-    await expect(menu).toHaveAccessibleName(/^Pixiful/);
+    await menu.getByRole("menuitem", { name: "Help", exact: true }).click();
+    await expect(menu).toHaveAccessibleName("Help");
+    await expect(menu).toHaveAccessibleDescription(/^Pixiful/);
     const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
     expect(result.violations.map(({ id }) => id)).toEqual([]);
   });

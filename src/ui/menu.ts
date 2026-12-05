@@ -3,8 +3,8 @@ import { icon, type IconName } from "./icons.js";
 
 type Row = { label: string; icon: IconName };
 export type MenuItem =
-  | (Row & { run: () => unknown; disabled?: boolean; checked?: boolean; checkbox?: () => boolean; kbd?: string; panelBack?: boolean })
-  | (Row & { items: MenuItem[] })
+  | (Row & { run: () => unknown; disabled?: boolean; checked?: boolean; checkbox?: () => boolean; kbd?: string; value?: string; panelBack?: boolean })
+  | (Row & { items: MenuItem[]; description?: string })
   | (Row & { href: string })
   | { note: string }
   | "sep";
@@ -25,8 +25,8 @@ export function openMenu(
   type Parent = { back: () => void; name: string };
   type Direction = "left" | "right";
 
-  function level(entries: MenuItem[], name: string, parent?: Parent, direction?: Direction) {
-    const menu = h("div", { class: "menu", role: "menu", "aria-label": name });
+  function level(entries: MenuItem[], name: string, parent?: Parent, direction?: Direction, description?: string) {
+    const menu = h("div", { class: "menu", role: "menu", "aria-label": name, "aria-description": description });
     const rows: HTMLElement[] = [];
     const refreshChecks: Array<() => void> = [];
     let child: { row: HTMLElement; panel: ReturnType<typeof level>; place: () => boolean; drill: boolean } | undefined;
@@ -59,7 +59,7 @@ export function openMenu(
       const rect = menu.getBoundingClientRect();
       const nextDirection = direction ?? (limits.right - rect.right >= rect.left - limits.left ? "right" : "left");
       if (hover.matches && !touch && !menu.classList.contains("menu-drill")) {
-        const panel = level(item.items, item.label, { name, back: () => removeChild(true) }, nextDirection);
+        const panel = level(item.items, item.label, { name, back: () => removeChild(true) }, nextDirection, item.description);
         panel.menu.classList.add("menu-child");
         stack.append(panel.menu);
         const place = () => {
@@ -93,7 +93,7 @@ export function openMenu(
       if (fromHover) { removeChild(); return; }
 
       removeChild();
-      const panel = level(item.items, item.label, { name, back: () => removeChild(true) });
+      const panel = level(item.items, item.label, { name, back: () => removeChild(true) }, undefined, item.description);
       panel.menu.classList.add("menu-child", "menu-drill");
       const place = () => {
         panel.menu.style.left = menu.style.left || "0px";
@@ -110,12 +110,15 @@ export function openMenu(
       panel.focus();
     }
 
-    const add = (item: Row, run: (event: Event) => void, attrs: Record<string, string | undefined> = {}, hint?: string, href?: string) => {
-      const common = { role: "menuitem", tabindex: -1, "aria-description": hint, ...attrs, onclick: run };
+    const add = (item: Row, run: (event: Event) => void, attrs: Record<string, string | undefined> = {},
+      { kbd, value, href }: { kbd?: string; value?: string; href?: string } = {}) => {
+      const common = { role: "menuitem", tabindex: -1, "aria-description": href ? "Opens in a new tab" : value ?? kbd, ...attrs, onclick: run };
       const children = [
         h("span", { class: "menu-icon", html: icon(item.icon) }),
         h("span", { class: "menu-label" }, item.label),
-        hint ? h("span", { class: "kbd", "aria-hidden": "true" }, hint) : null,
+        kbd ? h("span", { class: "kbd", "aria-hidden": "true" }, kbd) : null,
+        value ? h("span", { class: "menu-value", "aria-hidden": "true" }, value) : null,
+        href ? h("span", { class: "menu-external", html: icon("externalLink") }) : null,
         attrs["aria-haspopup"] ? h("span", { class: "submenu-chevron", html: icon("chevronDown") }) : null,
         attrs["aria-checked"] !== undefined ? h("span", { class: "menu-check", html: icon("check") }) : null,
       ];
@@ -152,7 +155,7 @@ export function openMenu(
           { "aria-haspopup": "menu", "aria-expanded": "false" });
       } else if ("href" in item) {
         // Keep the link connected until its native new-tab action runs.
-        add(item, () => { setTimeout(() => { if (stack.isConnected) close(); }); }, {}, undefined, item.href);
+        add(item, () => { setTimeout(() => { if (stack.isConnected) close(); }); }, {}, { href: item.href });
       } else {
         const radio = item.checked !== undefined;
         const checkbox = item.checkbox;
@@ -169,7 +172,7 @@ export function openMenu(
           "aria-checked": checkbox ? String(checkbox()) : radio ? String(item.checked) : undefined,
           "aria-disabled": item.disabled ? "true" : undefined,
           class: item.panelBack ? "menu-back panel-back" : undefined,
-        }, item.kbd);
+        }, item);
         if (checkbox) refreshChecks.push(() => row.setAttribute("aria-checked", String(checkbox())));
       }
     }

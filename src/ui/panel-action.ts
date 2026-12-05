@@ -9,13 +9,13 @@ interface PanelAction {
   about?: string;
   allowed?: () => boolean;
   disabled?: () => boolean;
-  menuLabel?: () => string;
+  checkbox?: () => boolean;
   run: () => unknown;
 }
 
 /** One action can be used in a panel, its overflow menu, and the Main menu. */
 export function createPanelAction(action: PanelAction) {
-  const { label, icon: glyph, run, kbd, about, allowed, disabled, menuLabel } = action;
+  const { label, icon: glyph, run, kbd, about, allowed, disabled, checkbox } = action;
   const button = h("button", { type: "button", class: "icon", "aria-label": label,
     "data-tip": tip(label, kbd, about), html: icon(glyph), onclick: () => run() });
   const sync = () => {
@@ -24,7 +24,7 @@ export function createPanelAction(action: PanelAction) {
   };
   const items = (overflowOnly = false): Extract<MenuItem, { run: () => unknown }>[] => {
     if ((allowed && !allowed()) || (overflowOnly && button.getClientRects().length)) return [];
-    return [{ label: menuLabel?.() ?? label, icon: glyph, kbd, disabled: disabled?.(), run }];
+    return [{ label, icon: glyph, kbd, disabled: disabled?.(), checkbox, run }];
   };
   return { button, sync, items };
 }

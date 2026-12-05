@@ -191,11 +191,11 @@ test.describe("iteration 6: first run", () => {
     await expect(ed.getByRole("menuitem", { name: /^Redo/ })).toBeVisible();
     await page.keyboard.press("Escape");
     await ed.getByRole("menuitem", { name: "Animate", exact: true }).click();
-    await expect(ed.getByRole("menuitem", { name: "Show Animate panel" })).toBeVisible();
+    await expect(ed.getByRole("menuitem", { name: "New frame", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await ed.getByRole("menuitem", { name: "View", exact: true }).click();
     await ed.getByRole("menuitem", { name: "Zoom", exact: true }).click();
-    await expect(ed.getByRole("menuitem", { name: "Fit to window" })).toBeVisible();
+    await expect(ed.getByRole("menuitem", { name: "Fit", exact: true })).toBeVisible();
   });
 
   test("Undo, Redo and Fit appear when they have something to do", async ({ page }) => {

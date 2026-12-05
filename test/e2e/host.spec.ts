@@ -671,10 +671,12 @@ test.describe("native host chrome", () => {
     }));
     const documentMenu = editor.locator(".doc-btn");
     await documentMenu.click();
+    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
     await editor.getByRole("menuitem", { name: "Enter full screen" }).click();
     await expect.poll(() => editor.evaluate((el) => document.fullscreenElement === el)).toBe(true);
     await expect(editor.getByRole("button", { name: "Close animation editor" })).toBeInViewport();
     await documentMenu.click();
+    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
     await editor.getByRole("menuitem", { name: "Exit full screen" }).click();
     await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
     await expect(editor).toBeVisible();
@@ -887,7 +889,7 @@ test.describe("native host chrome", () => {
         await expect(draftNote).toBeVisible();
         await expect(menu.getByRole("menuitem", { name: "Recovery draft available." })).toHaveCount(0);
         await expect(editor.locator(".pop")).toBeInViewport({ ratio: 1 });
-        await menu.getByRole("menuitem", { name: /Shortcuts and gestures/ }).click({ trial: true });
+        await menu.getByRole("menuitem", { name: "Help", exact: true }).click({ trial: true });
       });
     });
   }
@@ -1028,9 +1030,9 @@ test.describe("native host chrome", () => {
     const overflow = editor.getByRole("button", { name: "Frame actions" });
     await overflow.click();
     const menu = editor.getByRole("menu");
-    await expect(menu.getByRole("menuitem")).toHaveCount(3);
+    await expect(menu.getByRole("menuitem")).toHaveCount(2);
     await expect(menu.getByRole("menuitem", { name: /^(Previous|Next) frame/ })).toHaveCount(2);
-    await expect(menu.getByRole("menuitem", { name: /onion skin/i })).toHaveCount(1);
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Onion skin", exact: true })).toHaveCount(1);
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(overflow).toBeHidden();
     await expect(menu).toBeHidden();

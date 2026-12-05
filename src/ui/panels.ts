@@ -32,7 +32,6 @@ interface PanelInfo {
   available?: () => boolean;
   changed?: (enabled: boolean, user: boolean) => void;
   menu?: () => MenuItem[];
-  toggleLabel?: (enabled: boolean) => string;
 }
 
 /** Standalone panels can be registered when constructing the internal workspace. */

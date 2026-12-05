@@ -80,15 +80,14 @@ test.describe("transparency backdrop and pixel grid", () => {
     await page.evaluate(() => document.querySelector("pixiful-editor")!.setAttribute("theme", "dark"));
     await settle(page);
     let menu = await openView(page);
-    await expect(menu.getByRole("menuitem", { name: "Show pixel grid" })).toBeVisible();
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Pixel grid", checked: false })).toBeVisible();
     await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
-    await menu.getByRole("menuitem", { name: "Show pixel grid" }).click();
+    await menu.getByRole("menuitemcheckbox", { name: "Pixel grid", checked: false }).click();
     await settle(page);
 
     const line = await sampleEdge(page, 1, 4);
     expect(line[0]!).toBeGreaterThan(DARK_A[0]!);
 
-    menu = await openView(page);
     const backgroundRow = menu.getByRole("menuitem", { name: "Background", exact: true });
     await backgroundRow.press("ArrowRight");
     const matched = menu.getByRole("menuitemradio", { name: "Match theme", checked: true });
@@ -102,16 +101,15 @@ test.describe("transparency backdrop and pixel grid", () => {
     expect((await sampleEdge(page, 1, 4))[0]).toBeLessThan(LIGHT_A[0]!);
 
     menu = await openView(page);
-    await expect(menu.getByRole("menuitem", { name: "Hide pixel grid" })).toBeVisible();
-    await menu.getByRole("menuitem", { name: "Hide pixel grid" }).click();
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Pixel grid", checked: true })).toBeVisible();
+    await menu.getByRole("menuitemcheckbox", { name: "Pixel grid", checked: true }).click();
     await settle(page);
     expect(await sampleEdge(page, 1, 4)).toEqual(LIGHT_A);
 
-    menu = await openView(page);
     await menu.getByRole("menuitem", { name: "Zoom", exact: true }).click();
     await menu.getByRole("menuitem", { name: /Actual size/ }).click();
     menu = await openView(page);
-    await menu.getByRole("menuitem", { name: "Show pixel grid" }).click();
+    await menu.getByRole("menuitemcheckbox", { name: "Pixel grid", checked: false }).click();
     await expect(shadow(page).locator(".notice")).toHaveText("Zoom in to see the pixel grid");
   });
 
@@ -271,8 +269,8 @@ test.describe("View on compact and embedded editors", () => {
     await expect(panel.getByRole("button", { name: "Hide Layer 1" })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Lock Layer 1" })).toHaveCount(0);
     await panel.getByRole("button", { name: "Layer actions" }).click();
-    await expect(editor.getByRole("menuitem", { name: "Duplicate", exact: true })).toBeVisible();
-    await expect(editor.getByRole("menuitem", { name: /^(Rename|Opacity…|Lock transparency)$/ })).toHaveCount(0);
+    await expect(editor.getByRole("menuitem", { name: "Duplicate layer", exact: true })).toBeVisible();
+    await expect(editor.getByRole("menuitem", { name: /^(Rename|Opacity…|Draw only on existing pixels)$/ })).toHaveCount(0);
     await setPolicy({ layerProperties: false, layers: false });
     await expect(editor.getByRole("menu")).toBeHidden();
     await expect(panel.getByRole("button", { name: "Layer actions" })).toBeHidden();
@@ -399,7 +397,7 @@ test.describe("View on compact and embedded editors", () => {
     await page.setViewportSize({ width: 960, height: 829 });
     const whole = Math.floor(exact + 48 * await page.evaluate(() => devicePixelRatio) / 32);
     await expect.poll(scale).toBe(whole);
-    await choose("Fit to window");
+    await choose("Fit");
     await expect.poll(scale).toBeGreaterThan(whole);
     expect(Number.isInteger(await scale())).toBe(false);
   });
@@ -536,34 +534,34 @@ test.describe("View on compact and embedded editors", () => {
     await page.waitForFunction(() => document.body.classList.contains("ready"));
     const editor = shadow(page);
     await editor.locator(".doc-btn").click();
-    await editor.getByRole("menuitem", { name: /^Pixiful/ }).click();
-    await expect(editor.getByRole("menuitem", { name: "GitHub source" })).toBeVisible();
+    await editor.getByRole("menuitem", { name: "Help", exact: true }).click();
+    await expect(editor.getByRole("menuitem", { name: "Source code on GitHub" })).toBeVisible();
     await expect(editor.getByRole("menuitem", { name: "Pixiful.app" })).toHaveCount(0);
   });
 
-  test("the main and panel menus share Zoom and the version opens app actions", async ({ page }) => {
+  test("the main and panel menus share Zoom and Help groups app actions", async ({ page }) => {
     await page.setViewportSize({ width: 440, height: 680 });
     await openApp(page);
     const editor = shadow(page);
     const menu = editor.getByRole("menu");
     const zoom = editor.getByRole("button", { name: /^Zoom: / });
     await editor.locator(".doc-btn").click();
-    await expect(menu.getByRole("menuitem").nth(0)).toHaveText(/Open/);
-    await expect(menu.getByRole("menuitem").nth(1)).toHaveText(/New/);
+    await expect(menu.getByRole("menuitem").nth(0)).toHaveText(/New/);
+    await expect(menu.getByRole("menuitem").nth(1)).toHaveText(/Open/);
     await expect(menu.getByRole("menuitem").nth(2)).toHaveText(/Save/);
     await expect(menu.getByRole("menuitem").nth(3)).toHaveText(/Export/);
     await expect(menu.locator(".menu-icon svg")).toHaveCount(await menu.getByRole("menuitem").count());
+    const original = (await menu.boundingBox())!;
+    await menu.getByRole("menuitem", { name: "View", exact: true }).press("ArrowRight");
     const offset = await menu.evaluate((list) => {
       const center = (element: Element) => {
         const { x, width } = element.getBoundingClientRect();
         return x + width / 2;
       };
-      const shortcut = [...list.querySelectorAll(".kbd")].find((key) => key.textContent === "?")!;
+      const shortcut = [...list.querySelectorAll(".kbd")].find((key) => key.textContent === "F")!;
       return center(shortcut) - center(list.querySelector(".submenu-chevron")!);
     });
     expect(Math.abs(offset)).toBeLessThan(0.5);
-    const original = (await menu.boundingBox())!;
-    await menu.getByRole("menuitem", { name: "View", exact: true }).press("ArrowRight");
     await expect(menu.getByRole("menuitem", { name: "Back to Main", exact: true })).toBeVisible();
     const view = (await menu.boundingBox())!;
     expect([view.x, view.y, view.width]).toEqual([original.x, original.y, original.width]);
@@ -571,7 +569,7 @@ test.describe("View on compact and embedded editors", () => {
     const submenu = (await menu.boundingBox())!;
     expect([submenu.x, submenu.y, submenu.width]).toEqual([original.x, original.y, original.width]);
     const zoomLabels = await menu.getByRole("menuitem").allTextContents();
-    const fitIcons = () => Promise.all(["Fit to window", "Fit to whole pixels", "Actual size (1×)"].map((name) =>
+    const fitIcons = () => Promise.all(["Fit", "Fit to whole pixels", "Actual size (1×)"].map((name) =>
       menu.getByRole("menuitem", { name, exact: true }).locator(".menu-icon svg").innerHTML()));
     const zoomIcons = await fitIcons();
     expect(new Set(zoomIcons).size).toBe(3);
@@ -585,13 +583,13 @@ test.describe("View on compact and embedded editors", () => {
     // The standalone provider is read when the main menu opens.
     await page.keyboard.press("Escape");
     await editor.locator(".doc-btn").click();
-    await menu.getByRole("menuitem", { name: /^Pixiful (?:\d+\.\d+\.\d+|dev)/ }).click();
+    await menu.getByRole("menuitem", { name: "Help", exact: true }).click();
     await expect(menu.getByRole("menuitem", { name: "Pixiful.app", exact: true })).toHaveAttribute("href", "https://pixiful.app/");
-    const github = menu.getByRole("menuitem", { name: "GitHub source", exact: true });
+    const github = menu.getByRole("menuitem", { name: "Source code on GitHub", exact: true });
     await expect(github).toHaveAttribute("href", "https://github.com/Shilo/pixiful");
-    await expect(github.locator("svg path")).toHaveAttribute("fill", "currentColor");
+    await expect(github.locator(".menu-icon svg path")).toHaveAttribute("fill", "currentColor");
     await expect(menu.getByRole("menuitem", { name: "Report a problem" })).toHaveAttribute("href", "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml");
-    await menu.getByRole("menuitem", { name: "Install Pixiful as an app" }).click();
+    await menu.getByRole("menuitem", { name: "Install Pixiful…" }).click();
     expect(await page.evaluate(() => Reflect.get(window, "installOffered"))).toBe(true);
     await expect(editor.locator(".doc-btn")).toBeFocused();
 
@@ -742,7 +740,7 @@ test.describe("View on compact and embedded editors", () => {
     await editor.getByRole("menuitem", { name: /^Actual size/ }).click();
     await expect(embedded).toHaveText("1×");
     await embedded.press("Enter");
-    await editor.getByRole("menuitem", { name: /^Fit to window/ }).click();
+    await editor.getByRole("menuitem", { name: "Fit", exact: true }).click();
     await expect(embedded).toHaveText(fitted!);
     await expect(embedded).toBeFocused();
 
@@ -876,7 +874,11 @@ window.ready = true;
 
     await page.locator(two).locator(".doc-btn").click();
     const otherMenu = page.locator(two).getByRole("menu");
-    await otherMenu.getByRole("menuitem", { name: /^Pixiful/ }).click();
+    const download = page.waitForEvent("download");
+    await otherMenu.getByRole("menuitem", { name: "Download project file", exact: true }).click();
+    expect((await download).suggestedFilename()).toBe("Untitled.pxproj");
+    await page.locator(two).locator(".doc-btn").click();
+    await otherMenu.getByRole("menuitem", { name: "Help", exact: true }).click();
     await expect(otherMenu.getByRole("menuitem", { name: "Pixiful.app", exact: true })).toHaveAttribute("href", "https://pixiful.app/");
     await expect(otherMenu.getByRole("menuitem", { name: /Install/ })).toHaveCount(0);
 

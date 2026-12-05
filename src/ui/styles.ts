@@ -690,11 +690,13 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .menu svg { width: 18px; height: 18px; color: var(--pixiful-label-2); }
 .menu [aria-disabled="true"] { color: var(--pixiful-label-3); cursor: default; }
 .menu :is(button, a):is(:hover:not([aria-disabled="true"]), :focus-visible, [aria-expanded="true"]) { background: var(--pixiful-accent-fill); color: var(--pixiful-on-accent); outline: none; }
-.menu :is(button, a):is(:hover:not([aria-disabled="true"]), :focus-visible, [aria-expanded="true"]) :is(svg, .kbd) { color: inherit; }
+.menu :is(button, a):is(:hover:not([aria-disabled="true"]), :focus-visible, [aria-expanded="true"]) :is(svg, .kbd, .menu-value) { color: inherit; }
 .menu-icon { flex: none; display: flex; width: 18px; }
 .menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu .kbd { flex: none; min-inline-size: 18px; margin-inline-start: auto; text-align: center; color: var(--pixiful-label-2); font-size: 12px; }
-.submenu-chevron, .menu-check { flex: none; display: flex; margin-inline-start: auto; }
+.menu-value { flex: none; margin-inline-start: auto; color: var(--pixiful-label-2); font-variant-numeric: tabular-nums; }
+.submenu-chevron, .menu-check, .menu-external { flex: none; display: flex; margin-inline-start: auto; }
+.menu-external svg { width: 14px; height: 14px; }
 .submenu-chevron { transform: rotate(-90deg); }
 .menu-back .menu-icon { transform: rotate(90deg); }
 .menu .panel-back { display: none; }

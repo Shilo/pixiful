@@ -619,7 +619,7 @@ export class Editor {
     this.events.emit("refused", { code: "tool-disabled", message: `The ${tool} tool is not available in this editor.` });
   }
 
-  private selectionAllowed(): boolean {
+  selectionAllowed(): boolean {
     return this.hostTool === null && !this.playing && (this.toolAllowed("select") || this.toolAllowed("move"));
   }
 

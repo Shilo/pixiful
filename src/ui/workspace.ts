@@ -295,7 +295,7 @@ export class Workspace {
     e.saveBtn = h("button", { type: "button", class: "primary save-btn", hidden: !hostSaves, onclick: () => void this.save() }, e.saveText, e.saveCompactText, e.saveIndicator);
     const closeLabel = this.opts.closeLabel ?? "Close editor";
     const closeBtn = this.opts.onClose ? iconBtn("close", closeLabel, closeLabel.replaceAll("|", "/"), () => this.opts.onClose?.(), { class: "icon close-btn" }) : null;
-    // When space is tight, Animate steps back into the Document menu first; Redo next.
+    // When space is tight, panel shortcuts yield to the shared Panels menu.
     if (hostSaves) e.exportBtn.classList.add("opt");
     e.redo.classList.add("opt2");
     e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
@@ -458,7 +458,6 @@ export class Workspace {
           this.fitLayerPanelOnce();
         }
       },
-      toggleLabel: (open) => open ? "Hide layers" : "Show layers",
       menu: () => this.layersPanelItems(),
     });
     this.registerPanel({
@@ -1000,7 +999,7 @@ export class Workspace {
     e.frameList.scrollLeft = frameScroll;
     e.quick.scrollLeft = paletteScroll;
     if (this.popoverAnchor === e.frameActions) {
-      const labels = this.frameMenuItems().map((item) => typeof item === "string" ? item : item.label).join("|");
+      const labels = this.frameMenuItems().map((item) => typeof item === "string" ? item : "label" in item ? item.label : item.note).join("|");
       if (e.frameActions.hidden || labels !== this.openFrameMenuLabels) {
         this.closePopover();
         const shortcut = this.panels.get(ANIMATE_PANEL.id)?.shortcut;
@@ -2062,7 +2061,7 @@ export class Workspace {
         const thumb = h("canvas", { class: "thumb artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-layer": layer.id });
         const name = h("span", { class: "name" }, layer.name);
         const state = [layer.locked ? "Locked" : "", layer.visible ? "" : "Hidden"].filter(Boolean).join(" · ");
-        const caption = state || (layer.alphaLocked ? "Transparency locked" : layer.opacity < 1 ? `${Math.round(layer.opacity * 100)}%` : "");
+        const caption = state || (layer.alphaLocked ? "Draw only on existing pixels" : layer.opacity < 1 ? `${Math.round(layer.opacity * 100)}%` : "");
         const li = h(
           "li",
           {
@@ -2895,19 +2894,18 @@ export class Workspace {
     const extra = this.hostMenuItems();
     const row = (show: boolean, item: MenuItem): MenuItem[] => show ? [item] : [];
     const version = typeof __PIXIFUL_VERSION__ === "string" ? __PIXIFUL_VERSION__ : "";
+    const build = version ? `Pixiful ${version}` : "Pixiful";
+    const canSelect = ed.selectionAllowed();
     this.menu(this.els.docBtn, [
       ...[this.hostSaveControl?.feedback === "button" && this.hostSaveMessage, this.hostSaveControl?.detail]
         .filter((message): message is string => !!message)
         .map((note) => ({ note })),
-      ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as const, kbd: `${mod}O`, run: () => this.openFromPicker() }),
       ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as const, kbd: `${mod}${alt}N`, run: () => this.openNewDialog() }),
+      ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as const, kbd: `${mod}O`, run: () => this.openFromPicker() }),
       { label: this.saveLabel, icon: "save", kbd: `${mod}S`, disabled: this.hostSaveStatus === "saving", run: () => this.save() },
+      ...row(!!this.opts.onSave && this.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download", run: () => this.downloadProject() }),
       ...row(doc.can("export"), { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => this.openExportDialog() }),
       "sep",
-      ...row(canFullscreen, { label: fullscreenLabel || "Full screen", icon: "fit", run: async () => {
-        if (document.fullscreenElement) await document.exitFullscreen();
-        else await fullscreenTarget.requestFullscreen();
-      } }),
       ...extra.filter((item) => item.section !== "app"),
       "sep",
       { label: "Edit", icon: "pencil", items: [
@@ -2917,60 +2915,68 @@ export class Workspace {
         { label: "Cut", icon: "cut", kbd: `${mod}X`, disabled: !ed.selection && !ed.floating, run: () => this.cut() },
         { label: "Copy", icon: "duplicate", kbd: `${mod}C`, run: () => this.copy() },
         "sep",
-        ...row(ed.toolAllowed("select"), { label: "Select all", icon: "select", kbd: `${mod}A`, run: () => ed.selectAll() }),
-        ...row(!!ed.selection, { label: "Deselect", icon: "close", kbd: `${mod}D`, run: () => ed.deselect() }),
+        ...row(canSelect, { label: "Select all", icon: "select", kbd: `${mod}A`, run: () => ed.selectAll() }),
+        ...row(canSelect, { label: "Select everything else", icon: "select", kbd: `${shift}I`, disabled: !ed.selection, run: () => ed.invertSelection() }),
+        ...row(canSelect || !!ed.selection, { label: "Deselect", icon: "close", kbd: `${mod}D`, disabled: !ed.selection, run: () => ed.deselect() }),
+        "sep",
+        ...row(canSelect || !!ed.selection || !!ed.floating, { label: "Erase selection", icon: "trash", kbd: "Delete",
+          disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
       ] },
       { label: "Drawing", icon: "file", items: [
         ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => this.openRenameDialog() }),
-        ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop" as const, kbd: `${doc.width} × ${doc.height}`, run: () => this.openResizeDialog() }),
-        ...row(!!this.opts.onSave && this.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download" as const, run: () => this.downloadProject() }),
+        ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop", value: `${doc.width} × ${doc.height}`, run: () => this.openResizeDialog() }),
       ] },
       { label: "View", icon: "eye", items: [
         { label: "Zoom", icon: "zoom", items: this.zoomItems() },
         "sep",
         { label: "Background", icon: "contrast", items: this.backgroundItems() },
-        { label: this.viewport.grid ? "Hide pixel grid" : "Show pixel grid", icon: "grid", kbd: `${mod}'`, run: () => this.toggleGrid() },
-        { label: this.viewport.showRulers ? "Hide rulers" : "Show rulers", icon: "ruler", run: () => {
+        { label: "Pixel grid", icon: "grid", kbd: `${mod}'`, checkbox: () => this.viewport.grid, run: () => this.toggleGrid() },
+        { label: "Rulers", icon: "ruler", checkbox: () => this.viewport.showRulers, run: () => {
           this.viewport.showRulers = !this.viewport.showRulers;
           this.viewport.center();
           this.renderCoords();
         } },
         "sep",
         ...row(!this.focusMode, { label: PANELS_MENU_LABEL, icon: "panels", items: this.panelVisibilityItems() }),
+        ...row(canFullscreen, { label: fullscreenLabel || (document.fullscreenElement ? "Exit full screen" : "Enter full screen"), icon: "fit", run: async () => {
+          if (document.fullscreenElement) await document.exitFullscreen();
+          else await fullscreenTarget.requestFullscreen();
+        } }),
         { label: this.focusMode ? "Show controls" : "Hide controls", icon: this.focusMode ? "panels" : "eyeOff", kbd: "F", run: () => this.setFocusMode(!this.focusMode) },
       ] },
       ...this.panelMenus(),
       { label: "Palette", icon: "palette", items: this.paletteMenuItems() },
       "sep",
-      { label: "Shortcuts and gestures", icon: "keyboard", kbd: "?", run: () => this.openShortcuts() },
-      { label: version ? `Pixiful ${version}` : "Pixiful", icon: "help", items: [
-        ...extra.filter((item) => item.section === "app"),
-        ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: "Pixiful.app", icon: "website", href: "https://pixiful.app/" }),
-        { label: "GitHub source", icon: "github", href: "https://github.com/Shilo/pixiful" },
+      { label: "Help", icon: "help", description: build, items: [
+        { note: build },
         "sep",
+        ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: "Pixiful.app", icon: "website", href: "https://pixiful.app/" }),
+        { label: "Source code on GitHub", icon: "github", href: "https://github.com/Shilo/pixiful" },
+        "sep",
+        ...extra.filter((item) => item.section === "app"),
+        "sep",
+        { label: "Shortcuts and gestures", icon: "keyboard", kbd: "?", run: () => this.openShortcuts() },
         { label: "Report a problem", icon: "bug", href: "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml" },
       ] },
     ], undefined, "Main");
   }
 
   private panelVisibilityItems(): MenuItem[] {
-    return [...this.panels.values()].filter((panel) => panel.available)
-      .sort((a, b) => Number(!!b.definition.defaultVisible) - Number(!!a.definition.defaultVisible))
-      .map((panel) => {
-        const { id, label, icon } = panel.definition;
-        return { label, icon, checkbox: () => panel.enabled, run: () => this.togglePanel(id) };
-      });
+    const defaultOn: MenuItem[] = [];
+    const defaultOff: MenuItem[] = [];
+    for (const panel of this.panels.values()) {
+      if (!panel.available) continue;
+      const { id, label, icon, defaultVisible } = panel.definition;
+      (defaultVisible ? defaultOn : defaultOff).push({ label, icon, checkbox: () => panel.enabled, run: () => this.togglePanel(id) });
+    }
+    return [...defaultOn, ...(defaultOn.length && defaultOff.length ? ["sep" as const] : []), ...defaultOff];
   }
 
   private panelMenus(): MenuItem[] {
     return [...this.panels.values()].flatMap((panel): MenuItem[] => {
-      const { id, label, icon, menu, toggleLabel } = panel.definition;
+      const { label, icon, menu } = panel.definition;
       if (!panel.available || !menu) return [];
-      const name = toggleLabel?.(panel.enabled) ?? `${panel.enabled ? "Hide" : "Show"} ${label} panel`;
-      return [{ label, icon, items: [
-        { label: name, icon: panel.enabled ? "eyeOff" : "eye", run: () => this.togglePanel(id) },
-        ...menu(),
-      ] }];
+      return [{ label, icon, items: menu() }];
     });
   }
 
@@ -2999,7 +3005,7 @@ export class Workspace {
       { label: "Zoom in", icon: "plus", kbd: "+", run: () => v.zoomStep(1) },
       { label: "Zoom out", icon: "minus", kbd: "−", run: () => v.zoomStep(-1) },
       "sep",
-      { label: this.hostChrome?.fitLabel || "Fit to window", icon: "fit", kbd: "0", run: () => v.fit() },
+      { label: this.hostChrome?.fitLabel || "Fit", icon: "fit", kbd: "0", run: () => v.fit() },
       { label: "Fit to whole pixels", icon: "wholePixels", run: () => {
         v.fit("whole-pixels");
         if (v.getView().zoom < 1) this.notify("Whole pixels need more room. Showing the full artwork.");
@@ -3022,16 +3028,20 @@ export class Workspace {
     const ed = this.editor;
     return [
         { label: "Load palette…", icon: "folder", disabled: !ed.doc.can("palette"), run: () => void this.loadPalette() },
-        { label: "Save palette (.hex)", icon: "download", run: () => downloadBlob(new Blob([paletteToHexText(ed.doc.palette)], { type: "text/plain" }), `${sanitizeFilename(this.title)}.hex`) },
+        { label: "Save palette", icon: "download", run: () => {
+          const filename = `${sanitizeFilename(this.title)}.hex`;
+          downloadBlob(new Blob([paletteToHexText(ed.doc.palette)], { type: "text/plain" }), filename);
+          this.notify(`Saved palette as ${filename}`);
+        } },
         "sep",
-        { label: "Colors used in image", icon: "picker", disabled: !ed.doc.can("palette"), run: () => {
+        { label: "Replace with artwork colors", icon: "picker", disabled: !ed.doc.can("palette"), run: () => {
           const datas: Uint32Array[] = [];
           for (const l of ed.doc.layers) for (const f of ed.doc.frames) if (ed.doc.hasCel(l.id, f.id)) datas.push(ed.doc.cel(l.id, f.id).data);
           const colors = collectColors(datas, 256);
           if (colors.length) ed.doc.setPalette(colors, "Palette from image");
           else this.notify("The image has no colors yet.");
         } },
-        { label: "Default palette", icon: "rotate", disabled: !ed.doc.can("palette"), run: () => ed.doc.setPalette(DEFAULT_PALETTE, "Reset palette") },
+        { label: "Restore default palette", icon: "rotate", disabled: !ed.doc.can("palette"), run: () => ed.doc.setPalette(DEFAULT_PALETTE, "Reset palette") },
     ];
   }
 
@@ -3305,47 +3315,46 @@ export class Workspace {
       previousFrame: createPanelAction({ label: "Previous frame", icon: "prev", kbd: ",", run: () => ed.stepFrame(-1) }),
       nextFrame: createPanelAction({ label: "Next frame", icon: "next", kbd: ".", run: () => ed.stepFrame(1) }),
       onion: createPanelAction({ label: "Onion skin", icon: "onion", kbd: "O", about: "Show the frames before and after, faintly",
-        allowed: () => !this.viewport.hasDisplay, menuLabel: () => ed.onionSkin ? "Hide onion skin" : "Show onion skin",
+        allowed: () => !this.viewport.hasDisplay, checkbox: () => ed.onionSkin,
         run: () => ed.setOnionSkin(!ed.onionSkin) }),
     };
   }
 
-  private layersPanelItems(): MenuItem[] {
-    return [...this.panelActions.newLayer.items(), "sep", ...this.layerMenuItems()];
-  }
-
-  private animatePanelItems(): MenuItem[] {
-    const ed = this.editor;
-    return [
-      { label: ed.playing ? "Pause" : "Play", icon: ed.playing ? "pause" : "play", disabled: ed.playSequence().length < 2, run: () => this.togglePlay() },
-      ...this.panelActions.newFrame.items(), "sep", ...this.frameMenuItems(false),
-    ];
-  }
-
-  private frameMenuItems(overflowOnly = true) {
+  private animatePanelItems(overflowOnly = false): MenuItem[] {
     const ed = this.editor;
     const doc = ed.doc;
-    const { previousFrame, nextFrame, onion, duplicateFrame, deleteFrame } = this.panelActions;
-    const transport = [
-      ...previousFrame.items(overflowOnly), ...nextFrame.items(overflowOnly), ...onion.items(overflowOnly),
-    ];
-    const edits = [
-      ...(doc.can("timing") && (!overflowOnly || !this.els.frameDuration.getClientRects().length)
-        ? [{ label: "Frame duration…", icon: "duration" as const, run: () => this.openDurationDialog() }] : []),
-      ...duplicateFrame.items(overflowOnly),
-      ...(doc.can("frames") ? [
+    const { previousFrame, nextFrame, onion, newFrame, duplicateFrame, deleteFrame } = this.panelActions;
+    const groups: MenuItem[][] = [
+      [
+        ...(!overflowOnly ? [{
+          label: ed.playing ? "Pause" : "Play", icon: ed.playing ? "pause" as const : "play" as const,
+          disabled: !ed.playing && ed.playSequence().length < 2, run: () => this.togglePlay(),
+        }] : []),
+        ...previousFrame.items(overflowOnly), ...nextFrame.items(overflowOnly),
+      ],
+      onion.items(overflowOnly),
+      [
+        ...(!overflowOnly ? newFrame.items() : []), ...duplicateFrame.items(overflowOnly),
+        ...(doc.can("timing") && (!overflowOnly || !this.els.frameDuration.getClientRects().length)
+          ? [{ label: "Frame duration…", icon: "duration" as const, run: () => this.openDurationDialog() }] : []),
+      ],
+      doc.can("frames") ? [
         { label: "Move earlier", icon: "prev" as const, disabled: doc.frameIndex(ed.activeFrameId) <= 0, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) - 1) },
         { label: "Move later", icon: "next" as const, disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
-      ] : []),
+      ] : [],
+      deleteFrame.items(overflowOnly),
     ];
-    const removal = deleteFrame.items(overflowOnly);
-    return [transport, edits, removal].filter((group) => group.length).flatMap((group, index) => index ? ["sep" as const, ...group] : group);
+    return groups.filter((group) => group.length).flatMap((group, index) => index ? ["sep" as const, ...group] : group);
+  }
+
+  private frameMenuItems(): MenuItem[] {
+    return this.animatePanelItems(true);
   }
 
   private openFrameMenu(anchor: HTMLElement): void {
     const items = this.frameMenuItems();
     if (!items.length) return;
-    this.openFrameMenuLabels = items.map((item) => typeof item === "string" ? item : item.label).join("|");
+    this.openFrameMenuLabels = items.map((item) => typeof item === "string" ? item : "label" in item ? item.label : item.note).join("|");
     this.menu(anchor, items, "above");
   }
 
@@ -3379,38 +3388,46 @@ export class Workspace {
     this.editor.doc.setFrameDuration(id, ms);
   }
 
-  private layerMenuItems(): MenuItem[] {
+  private layersPanelItems(overflowOnly = false): MenuItem[] {
     const ed = this.editor;
     const doc = ed.doc;
     const idx = doc.layerIndex(ed.activeLayerId);
-    return [
-      ...(this.canRenameLayers() ? [{ label: "Rename", icon: "pencil" as const, run: () => {
-        if (!this.drawerOpen) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
-        const el = this.els.layerList.querySelector(".layer.selected .name") as HTMLElement | null;
-        if (el) this.renameLayer(el, ed.activeLayerId);
-      } }] : []),
-      ...(doc.can("layerProperties") ? [
-        { label: "Opacity…", icon: "sliders" as const, run: () => this.openOpacityDialog() },
-        { label: ed.activeLayer.alphaLocked ? "Unlock transparency" : "Lock transparency", icon: ed.activeLayer.alphaLocked ? "unlock" as const : "lock" as const, run: () => {
+    const structural = doc.can("layers");
+    const editable = doc.can("layerProperties");
+    const groups: MenuItem[][] = [
+      [
+        ...this.panelActions.newLayer.items(overflowOnly),
+        ...(structural ? [{ label: "Duplicate layer", icon: "duplicate" as const, run: () => this.duplicateLayer() }] : []),
+      ],
+      [
+        ...(this.canRenameLayers() ? [{ label: "Rename", icon: "pencil" as const, run: () => {
+          if (!this.drawerOpen) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
+          const el = this.els.layerList.querySelector(".layer.selected .name") as HTMLElement | null;
+          if (el) this.renameLayer(el, ed.activeLayerId);
+        } }] : []),
+        ...(editable ? [{ label: "Opacity…", icon: "sliders" as const, run: () => this.openOpacityDialog() }] : []),
+      ],
+      editable ? [
+        { label: "Draw only on existing pixels", icon: "lock", checkbox: () => !!ed.activeLayer.alphaLocked, run: () => {
           const l = ed.activeLayer;
           doc.updateLayer(l.id, { alphaLocked: !l.alphaLocked }, l.alphaLocked ? "Unlock transparency" : "Lock transparency");
-          this.announce(doc.layer(l.id)?.alphaLocked ? "Transparency locked" : "Transparency unlocked");
+          this.announce(doc.layer(l.id)?.alphaLocked ? "Draw only on existing pixels is on" : "Draw only on existing pixels is off");
         } },
-      ] : []),
-      ...(doc.can("layers") ? [
-        ...(doc.can("layerProperties") ? ["sep" as const] : []),
-        { label: "Duplicate", icon: "duplicate" as const, run: () => this.duplicateLayer() },
+      ] : [],
+      structural ? [
         { label: "Move up", icon: "up" as const, disabled: idx >= doc.layers.length - 1, run: () => doc.moveLayer(ed.activeLayerId, idx + 1) },
         { label: "Move down", icon: "down" as const, disabled: idx <= 0, run: () => doc.moveLayer(ed.activeLayerId, idx - 1) },
+      ] : [],
+      structural ? [
         { label: "Merge with layer below", icon: "merge" as const, disabled: idx <= 0, run: () => doc.mergeDown(ed.activeLayerId) },
-        "sep" as const,
         { label: "Delete layer", icon: "trash" as const, disabled: doc.layers.length <= 1, run: () => { doc.removeLayer(ed.activeLayerId); } },
-      ] : []),
+      ] : [],
     ];
+    return groups.filter((group) => group.length).flatMap((group, index) => index ? ["sep" as const, ...group] : group);
   }
 
   private openLayerMenu(anchor: HTMLElement): void {
-    const items = this.layerMenuItems();
+    const items = this.layersPanelItems(true);
     if (items.length) this.menu(anchor, items);
   }
 
@@ -3585,7 +3602,10 @@ export class Workspace {
 
   private openRenameDialog(): void {
     const input = h("input", { type: "text", value: this.title, "aria-label": "Name", maxlength: 80, style: "width:100%" });
-    this.dialog("Rename", input, [
+    this.dialog("Rename drawing", h("div", {},
+      input,
+      h("p", { class: "muted" }, "This changes the name in Pixiful. Any existing file keeps its filename."),
+    ), [
       { label: "Cancel", run: () => {} },
       { label: "Rename", primary: true, run: () => {
         const v = input.value.trim();
@@ -4156,7 +4176,9 @@ export class Workspace {
     const buf = this.editor.copy();
     if (buf) {
       // The editor clipboard is ready now. A delayed system write must not replace a newer notice.
-      this.notify(this.editor.selection ? "Copied selection" : "Copied layer");
+      const { doc, activeFrameId, floating, selection } = this.editor;
+      this.notify(floating ? "Copied floating pixels" : selection ? "Copied selection"
+        : doc.frames.length > 1 ? `Copied layer, frame ${doc.frameIndex(activeFrameId) + 1}` : "Copied layer");
       await copyImageToClipboard(buf);
     }
   }

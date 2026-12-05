@@ -395,9 +395,10 @@ A solid plate (`tip`), 10px radius, 12px text: name in 600, the shortcut dimmed,
 A floating capsule as tall as the palette bar (44px, 56px on touch), with transport icons, frame tiles and a frame-time field. A frame tile is its thumbnail edge to edge, 4px taller than a control (36px, 48px on touch), with the frame number on a small dark badge in the bottom-left corner, which reads on any thumbnail. The current frame gets a 2px blue ring, and its badge turns the same blue and tucks into the ring's corner; the frame on screen during playback gets an outline. Onion skin is off by default. Turn it on with O, the timeline control or the Animate menu to show neighboring frames beneath the current frame.
 
 ### Menus and popovers
+- **Menu design:** Follow the [menu design guidelines](docs/design/menu-guidelines.md) when naming, ordering, grouping, or adding commands.
 - **Popover:** `surface-solid`, 14px radius, pop shadow, anchored to its control. The color popover opens above the well; kept open (pinned), it steps aside into the matte beside the paper when there is room.
 - **Menu rows:** 30px (44px coarse), with an 18px leading icon. Shortcuts, submenu chevrons and selection checkmarks occupy the trailing edge. Single-key shortcuts are centered in the same width as a chevron. Hover and focus fill the row deep blue.
-- **Main menu:** Open, New, Save and Export come first. Edit, Drawing, View, Layers, Animate and Palette group related commands. Pixiful's version opens the app submenu. Panel menus share the relevant commands and their focus behavior. A menu taller than its host scrolls. See the [menu inventory](docs/design/design-system.md#menu-inventory).
+- **Main menu:** New, Open, Save and Export lead the menu. Edit, Drawing, View, registered panel groups and Palette organize commands. Panel context menus use the same command groups. Help contains the build version, shortcuts, and external links. A menu taller than its host scrolls. See the [menu inventory](docs/design/design-system.md#menu-inventory).
 
 ### Dialogs
 Sheet-like, `surface-solid`, 16px radius, pop shadow, up to 420px inside a scrim local to the editor host. Rows: a `label-2` label (min 64px) then the control. Actions are capsules, right-aligned, wrapping on narrow hosts.

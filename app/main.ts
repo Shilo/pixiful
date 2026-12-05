@@ -101,15 +101,16 @@ async function start(): Promise<void> {
     clearTimeout(timer);
     timer = window.setTimeout(() => void writeRecovery(), 250);
   };
-  const alertMessage = (text: string) => {
+  const showMessage = (text: string, role: "alert" | "status" = "alert") => {
     const bar = document.createElement("div");
     bar.className = "recovery-warning";
-    bar.setAttribute("role", "alert");
+    bar.setAttribute("role", role);
     bar.textContent = text;
     document.body.append(bar);
     setTimeout(() => bar.remove(), 8000);
   };
-  const alertRecovery = () => alertMessage("Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.");
+  const alertRecovery = () => showMessage("Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.");
+  const recoverLabel = (title: string) => title.trim() ? `Recover “${title}”` : "Recover previous project";
 
   // ---------------------------------------------------------------- save
   const saveToDisk = async (result: SaveResult, s: typeof session): Promise<void> => {
@@ -160,10 +161,10 @@ async function start(): Promise<void> {
       editSeq++;
       schedule();
     },
-    // "Recover the previous drawing": swaps it with the current one, so it can be swapped back the same way.
+    // Recovery swaps the previous project with the current recovery record.
     documentMenuItems: () => [
-      ...(previous ? [{ label: `Recover previous drawing (“${previous.title}”)`, icon: "rotate" as const, run: () => recoverPrevious() }] : []),
-      ...(window.pixifulInstall ? [{ label: "Install Pixiful as an app", icon: "download" as const, section: "app" as const, run: () => install() }] : []),
+      ...(previous ? [{ label: recoverLabel(previous.title), icon: "rotate" as const, run: () => recoverPrevious() }] : []),
+      ...(window.pixifulInstall ? [{ label: "Install Pixiful…", icon: "download" as const, section: "app" as const, run: () => install() }] : []),
     ],
   };
   const install = async (): Promise<void> => {
@@ -182,6 +183,8 @@ async function start(): Promise<void> {
     session = { id: rec.docId, handle: null, pendingHandle: null };
     editSeq = rec.seq;
     await refreshPrevious();
+    const recovered = rec.title.trim() ? `Recovered “${rec.title}”.` : "Recovered your previous project.";
+    showMessage(previous ? `${recovered} Choose ${recoverLabel(previous.title)} to switch back.` : recovered, "status");
   };
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") void writeRecovery();
@@ -225,7 +228,7 @@ async function start(): Promise<void> {
       // Save writes back to a project file opened this way (after documentchange started the new session).
       if (/.pxproj$/i.test(file.name)) setTimeout(() => (session.handle = handle as unknown as SaveFileHandle));
     } catch {
-      alertMessage(`Pixiful couldn’t open “${handle.name}”.`);
+      showMessage(`Pixiful couldn’t open “${handle.name}”.`);
     }
   });
   void startOfflineApp({

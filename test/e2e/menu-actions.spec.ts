@@ -1,0 +1,262 @@
+import { copyFile, writeFile } from "node:fs/promises";
+import { expect, test, type Page } from "@playwright/test";
+import { click, expectNoErrors, openApp, pixelAt, shadow } from "./helpers.js";
+
+const item = (page: Page, name: string) => shadow(page).getByRole("menuitem", { name, exact: true });
+const checkbox = (page: Page, name: string) => shadow(page).getByRole("menuitemcheckbox", { name, exact: true });
+
+async function main(page: Page, ...path: string[]) {
+  await shadow(page).locator(".doc-btn").click();
+  for (const name of path) await item(page, name).click();
+}
+
+async function enableFileInjection(page: Page, browserName: string) {
+  if (browserName !== "firefox") return;
+  // Headless Firefox cancels its native picker before Playwright can inject the selected file.
+  await page.addInitScript(() => document.addEventListener("cancel", (event) => {
+    if (event.target instanceof HTMLInputElement && event.target.type === "file") event.stopPropagation();
+  }, true));
+}
+
+test("file and drawing commands create, rename, resize, save, reopen and export", async ({ page, browserName }, info) => {
+  await enableFileInjection(page, browserName);
+  await page.addInitScript(() => Object.defineProperty(window, "showSaveFilePicker", { value: undefined }));
+  const { errors } = await openApp(page);
+  const editor = shadow(page);
+  await main(page, "New…");
+  const newDrawing = editor.getByRole("dialog", { name: "New drawing" });
+  await newDrawing.getByRole("button", { name: "16 × 16" }).click();
+  await newDrawing.getByRole("button", { name: "Create" }).click();
+  await main(page, "Drawing", "Rename…");
+  const rename = editor.getByRole("dialog", { name: "Rename drawing" });
+  await rename.getByRole("textbox", { name: "Name" }).fill("Menu sketch");
+  await rename.getByRole("button", { name: "Rename" }).click();
+  await expect(page).toHaveTitle(/Menu sketch · Pixiful/);
+  await main(page, "Drawing");
+  await expect(item(page, "Canvas size…")).toHaveAccessibleDescription("16 × 16");
+  await item(page, "Canvas size…").click();
+  const resize = editor.getByRole("dialog", { name: "Canvas size" });
+  await resize.getByRole("spinbutton", { name: "Width in pixels" }).fill("20");
+  await resize.getByRole("button", { name: "Apply" }).click();
+  await main(page);
+  const saved = page.waitForEvent("download");
+  await item(page, "Save project").click();
+  const project = await saved;
+  expect(project.suggestedFilename()).toBe("Menu sketch.pxproj");
+  const path = info.outputPath("Reopened sketch.pxproj");
+  await copyFile(await project.path(), path);
+  await main(page);
+  const open = page.waitForEvent("filechooser");
+  await item(page, "Open…").click();
+  await (await open).setFiles(path);
+  await expect(page).toHaveTitle(/Reopened sketch · Pixiful/);
+  await main(page, "Drawing");
+  await expect(item(page, "Canvas size…")).toHaveAccessibleDescription("20 × 16");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await main(page, "Export…");
+  const exportDialog = editor.getByRole("dialog", { name: "Export" });
+  const exported = page.waitForEvent("download");
+  await exportDialog.getByRole("button", { name: "Download" }).click();
+  expect((await exported).suggestedFilename()).toBe("Reopened sketch.png");
+  await expectNoErrors(errors);
+});
+
+test("Edit applies selection and history commands to the current pixels", async ({ page }) => {
+  await openApp(page);
+  const editor = shadow(page);
+  await click(page, 5, 5);
+  await main(page, "Edit");
+  for (const command of ["Cut", "Deselect", "Select everything else", "Erase selection"]) {
+    await expect(item(page, command)).toBeDisabled();
+  }
+  await item(page, "Copy").click();
+  await expect(editor.locator(".notice")).toHaveText("Copied layer");
+  await main(page, "Edit", "Select all");
+  await main(page, "Edit", "Copy");
+  await expect(editor.locator(".notice")).toHaveText("Copied selection");
+  await main(page, "Edit", "Cut");
+  expect((await pixelAt(page, 5, 5))[3]).toBe(0);
+  await main(page, "Edit");
+  await editor.getByRole("menuitem", { name: /^Undo/ }).click();
+  expect((await pixelAt(page, 5, 5))[3]).toBe(255);
+  await main(page, "Edit");
+  await editor.getByRole("menuitem", { name: /^Redo/ }).click();
+  expect((await pixelAt(page, 5, 5))[3]).toBe(0);
+  await click(page, 5, 5);
+  await main(page, "Edit", "Select all");
+  await main(page, "Edit", "Deselect");
+  await main(page, "Edit");
+  await expect(item(page, "Erase selection")).toBeDisabled();
+  await item(page, "Select all").click();
+  await main(page, "Edit", "Select everything else");
+  await main(page, "Edit");
+  await expect(item(page, "Erase selection")).toBeDisabled();
+  await item(page, "Select all").click();
+  await main(page, "Edit", "Erase selection");
+  expect((await pixelAt(page, 5, 5))[3]).toBe(0);
+});
+
+test("Layers and Frame actions run shared commands and preserve ordering", async ({ page, browserName }, info) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  const { errors } = await openApp(page);
+  const editor = shadow(page);
+  await main(page, "Layers", "New layer");
+  const layerPanel = editor.getByRole("complementary", { name: "Layers" });
+  const layerActions = layerPanel.getByRole("button", { name: "Layer actions" });
+  await expect(layerPanel.locator(".layer")).toHaveCount(2);
+  await layerActions.click();
+  await expect(item(page, "New layer")).toHaveCount(0);
+  if (browserName === "chromium") await page.screenshot({ path: info.outputPath("layer-actions.png") });
+  await item(page, "Rename").click();
+  await layerPanel.getByRole("textbox", { name: "Layer name" }).fill("Ink");
+  await layerPanel.getByRole("textbox", { name: "Layer name" }).press("Enter");
+  await main(page, "Layers", "Duplicate layer");
+  await expect(layerPanel.locator(".layer")).toHaveCount(3);
+  await layerActions.click();
+  await item(page, "Opacity…").click();
+  const opacity = editor.getByRole("dialog", { name: "Layer opacity" });
+  await opacity.getByRole("slider").fill("65");
+  await opacity.getByRole("button", { name: "Set" }).click();
+  await layerActions.click();
+  await checkbox(page, "Draw only on existing pixels").click();
+  await expect(checkbox(page, "Draw only on existing pixels")).toBeChecked();
+  await page.keyboard.press("Escape");
+  await main(page, "Layers");
+  await expect(checkbox(page, "Draw only on existing pixels")).toBeChecked();
+  await item(page, "Move down").click();
+  await main(page, "Layers", "Move up");
+  await layerActions.click();
+  await item(page, "Merge with layer below").click();
+  await expect(layerPanel.locator(".layer")).toHaveCount(2);
+  await main(page, "Layers", "Delete layer");
+  await expect(layerPanel.locator(".layer")).toHaveCount(1);
+  await main(page, "Layers");
+  await expect(item(page, "Delete layer")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+
+  await main(page, "Animate", "New frame");
+  const frameList = editor.getByRole("listbox", { name: "Frames" });
+  await expect(frameList.getByRole("option")).toHaveCount(2);
+  await main(page, "Animate", "Duplicate frame");
+  await expect(frameList.getByRole("option")).toHaveCount(3);
+  await main(page, "Animate", "Previous frame");
+  await expect(frameList.getByRole("option", { selected: true })).toHaveAccessibleName(/2/);
+  await main(page, "Animate", "Next frame");
+  await expect(frameList.getByRole("option", { selected: true })).toHaveAccessibleName(/3/);
+  await main(page, "Animate");
+  await checkbox(page, "Onion skin").click();
+  await expect(checkbox(page, "Onion skin")).toBeChecked();
+  await item(page, "Play").click();
+  await main(page, "Animate", "Pause");
+  await frameList.getByRole("option", { name: "Frame 3", exact: true }).click();
+  await main(page, "Animate", "Frame duration…");
+  const duration = editor.getByRole("dialog", { name: "Frame duration" });
+  await duration.getByRole("spinbutton").fill("250");
+  await duration.getByRole("button", { name: "Set" }).click();
+  const frameActions = editor.getByRole("button", { name: "Frame actions" });
+  await frameActions.click();
+  if (browserName === "chromium") await page.screenshot({ path: info.outputPath("frame-actions.png") });
+  await item(page, "Move earlier").click();
+  await frameActions.click();
+  await item(page, "Move later").click();
+  await main(page, "Animate", "Delete frame");
+  await expect(frameList.getByRole("option")).toHaveCount(2);
+  await expectNoErrors(errors);
+});
+
+test("Panels groups follow defaults and View and Help stay within a narrow editor", async ({ page, browserName }, info) => {
+  await page.setViewportSize({ width: 390, height: 660 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { errors } = await openApp(page);
+  const editor = shadow(page);
+  await editor.evaluate((el) => el.setAttribute("theme", "light"));
+  const panels = editor.getByRole("menu", { name: "Panels", exact: true });
+  await editor.getByRole("button", { name: "Panels", exact: true }).click();
+  const rows = () => panels.evaluate((menu) => Array.from(menu.children).map((el) =>
+    el.matches("hr") ? "|" : el.querySelector(".menu-label")?.textContent));
+  const expected = ["Tools", "Tool options", "Colors", "Zoom", "|", "Layers", "Animate"];
+  expect(await rows()).toEqual(expected);
+  for (const name of ["Tools", "Tool options", "Colors", "Zoom", "Layers", "Animate"]) {
+    const toggle = checkbox(page, name);
+    const before = await toggle.getAttribute("aria-checked");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", before === "true" ? "false" : "true");
+    expect(await rows()).toEqual(expected);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", before!);
+  }
+  await page.keyboard.press("Escape");
+  await main(page, "View");
+  await checkbox(page, "Rulers").click();
+  await expect(checkbox(page, "Rulers")).toBeChecked();
+  await checkbox(page, "Rulers").click();
+  await expect(checkbox(page, "Rulers")).not.toBeChecked();
+  await item(page, "Panels").click();
+  const fromMain = await rows();
+  expect(fromMain[0] === "Back to View" ? fromMain.slice(2) : fromMain).toEqual(expected);
+  await expect(panels).toBeInViewport({ ratio: 1 });
+  if (browserName === "chromium") await page.screenshot({ path: info.outputPath("panels-light.png") });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await item(page, "Help").click();
+  const help = editor.getByRole("menu", { name: "Help", exact: true });
+  await expect(help).toHaveAccessibleDescription(/^Pixiful/);
+  await expect(help).toBeInViewport({ ratio: 1 });
+  for (const name of ["Pixiful.app", "Source code on GitHub", "Report a problem"]) {
+    const link = item(page, name);
+    await expect(link).toHaveAccessibleDescription("Opens in a new tab");
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link.locator(".menu-external svg")).toBeVisible();
+  }
+  if (browserName === "chromium") await page.screenshot({ path: info.outputPath("help-light.png") });
+  await item(page, "Shortcuts and gestures").click();
+  await expect(editor.getByRole("dialog", { name: "Shortcuts and gestures" })).toBeVisible();
+  await expectNoErrors(errors);
+});
+
+test("Zoom commands change the same view from Main and the readout", async ({ page }) => {
+  await openApp(page);
+  const editor = shadow(page);
+  const readout = editor.getByRole("button", { name: /^Zoom:/ });
+  await main(page, "View", "Zoom", "Actual size (1×)");
+  await expect(readout).toHaveText("1×");
+  await readout.click();
+  await item(page, "Zoom in").click();
+  await expect(readout).not.toHaveText("1×");
+  await main(page, "View", "Zoom", "Zoom out");
+  await expect(readout).toHaveText("1×");
+  await readout.click();
+  await item(page, "Fit").click();
+  await expect(readout).not.toHaveText("1×");
+});
+
+test("Palette actions share file and replacement commands with Main", async ({ page, browserName }, info) => {
+  await enableFileInjection(page, browserName);
+  const { errors } = await openApp(page);
+  const editor = shadow(page);
+  await click(page, 5, 5);
+  const path = info.outputPath("sample.hex");
+  await writeFile(path, "#FF7700\n#009955\n");
+  await editor.locator(".well").click();
+  await editor.getByRole("button", { name: "Palette actions" }).click();
+  const picker = page.waitForEvent("filechooser");
+  await item(page, "Load palette…").click();
+  await (await picker).setFiles(path);
+  await expect(editor.locator(".notice")).toHaveText("Loaded 2 colors");
+  await main(page, "Palette");
+  const download = page.waitForEvent("download");
+  await item(page, "Save palette").click();
+  expect((await download).suggestedFilename()).toBe("Untitled.hex");
+  await expect(editor.locator(".notice")).toHaveText("Saved palette as Untitled.hex");
+  await main(page, "Palette", "Replace with artwork colors");
+  const paletteSize = () => editor.evaluate(async (el) => {
+    const blob = await (el as unknown as { getProject(): Promise<Blob> }).getProject();
+    return (JSON.parse(await blob.text()) as { palette: string[] }).palette.length;
+  });
+  expect(await paletteSize()).toBe(1);
+  await main(page, "Palette", "Restore default palette");
+  expect(await paletteSize()).toBeGreaterThan(2);
+  await expectNoErrors(errors);
+});
