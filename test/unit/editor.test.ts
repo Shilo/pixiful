@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Editor } from "../../src/editor/editor.js";
-import { PixelDocument, rgba, Selection } from "../../src/core/index.js";
+import { PixelBuffer, PixelDocument, rgba, Selection } from "../../src/core/index.js";
 
 const red = rgba(255, 0, 0);
 const P = (x: number, y: number, extra: Partial<{ button: number; shift: boolean; alt: boolean }> = {}) => ({
@@ -174,6 +174,26 @@ describe("Editor tools", () => {
     expect(ed.floating).toBeNull();
     expect(cel().get(5, 5)).toBe(red);
     expect(cel().get(0, 0)).toBe(red);
+  });
+
+  it("copies and pastes pixels in display order across a reflected view", () => {
+    const { ed, cel } = setup(8, 8);
+    const blue = rgba(0, 0, 255);
+    const source = new PixelBuffer(2, 1);
+    source.set(0, 0, red);
+    source.set(1, 0, blue);
+    ed.displayReflection = { x: 1, width: 6 };
+    ed.paste(source, { x: 2, y: 3 });
+    expect(ed.commitFloating()).toBe(true);
+    expect(cel().get(4, 3)).toBe(blue);
+    expect(cel().get(5, 3)).toBe(red);
+    ed.setSelection(Selection.rect(8, 8, { x: 4, y: 3, w: 2, h: 1 }));
+    expect([...(ed.copy()?.data ?? [])]).toEqual([red, blue]);
+    ed.displayReflection = null;
+    ed.paste(undefined, { x: 0, y: 0 });
+    expect(ed.commitFloating()).toBe(true);
+    expect(cel().get(0, 0)).toBe(red);
+    expect(cel().get(1, 0)).toBe(blue);
   });
 
   it("flip transforms the selection in place", () => {

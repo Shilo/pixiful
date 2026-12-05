@@ -50,6 +50,8 @@ export interface HostChrome {
   /** Options for the given built-in tool or interaction. Omit tool to match any active host interaction. */
   readonly toolOptions?: {
     readonly tool?: ViewportInteraction | ToolId;
+    /** Hide options that apply only to a whole layer while a pixel selection is active. */
+    readonly wholeLayerOnly?: boolean;
     readonly controls?: readonly HostChromeControl[];
     readonly details?: readonly string[];
   };

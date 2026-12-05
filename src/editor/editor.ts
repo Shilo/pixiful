@@ -1417,9 +1417,15 @@ export class Editor {
   /** Copies selection (or whole layer) pixels; returns the copied buffer. */
   copy(): PixelBuffer | null {
     const cel = this.readCel();
-    const buf = this.floating ? this.floating.buffer.clone() : this.selection ? this.selection.extract(cel) : cel.clone();
-    this.clipboard = buf;
-    return buf;
+    const bounds = this.floatingBounds();
+    const buf = this.floating
+      ? this.floating.buffer.clone()
+      : this.selection
+        ? this.selection.extract(cel)
+        : new PixelBuffer(bounds.w, bounds.h, cel.read(bounds));
+    // Clipboard pixels are in display order so pasting into another view preserves their orientation.
+    this.clipboard = this.displayReflection ? flipHorizontal(buf) : buf;
+    return this.clipboard;
   }
 
   /** Cuts the selected pixels. With nothing selected it does nothing (and says so): it never empties a layer by surprise. */
@@ -1449,12 +1455,15 @@ export class Editor {
     this.commitFloating();
     this.preFloatSelection = this.selection;
     if (this.tool !== "move" && this.tool !== "select") this.setTool("move");
-    const x = at?.x ?? Math.max(0, Math.floor((this.doc.width - buf.width) / 2));
-    const y = at?.y ?? Math.max(0, Math.floor((this.doc.height - buf.height) / 2));
+    const bounds = this.floatingBounds();
+    const x = at?.x ?? bounds.x + Math.max(0, Math.floor((bounds.w - buf.width) / 2));
+    const y = at?.y ?? bounds.y + Math.max(0, Math.floor((bounds.h - buf.height) / 2));
     this.edit = this.doc.beginEdit(this.activeLayerId, this.activeFrameId, "Paste");
     const mask = new PixelBuffer(buf.width, buf.height);
     mask.data.fill(1);
-    this.floating = { buffer: buf.clone(), mask, x, y, lifted: false };
+    const sourceX = this.displayReflection ? this.rasterEdgeX(x + buf.width) : x;
+    const buffer = this.displayReflection ? flipHorizontal(buf) : buf.clone();
+    this.floating = { buffer, mask, x: sourceX, y, lifted: false };
     this.selection = selectionFromFloating(this.doc.width, this.doc.height, this.floating);
     this.renderFloating();
     this.syncDirty();
