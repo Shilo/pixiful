@@ -36,6 +36,9 @@ test("the previous drawing can be recovered from the Document menu, and swapped 
   const menu = () => ed.locator(".doc-btn").click();
   const recoveryStatus = page.locator('.recovery-warning[role="status"]');
   await expect(recoveryStatus).toHaveText("");
+  const canvas = ed.getByRole("application");
+  // Use a manual zoom so auto-fit cannot move the target between reading and clicking it.
+  await canvas.press("-");
   // Drawing A: one pixel, then a new drawing B with a pixel elsewhere.
   await click(page, 3, 3);
   // Wait until drawing A's recovery record is stored (written 250 ms after an edit).
@@ -63,7 +66,9 @@ test("the previous drawing can be recovered from the Document menu, and swapped 
   }), key);
   await expect.poll(stored, { timeout: 10_000 }).toBe(true);
   await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(32, 32));
+  await canvas.press("-");
   await click(page, 10, 10);
+  expect((await pixelAt(page, 10, 10))[3], "Drawing B's pixel before recovery").toBe(255);
   // Drawing B's first recovery write moves A into "previous" (IndexedDB can be slow under load).
   await expect.poll(() => stored("previous"), { timeout: 15_000 }).toBe(true);
   await expect.poll(async () => {
