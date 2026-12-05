@@ -15,6 +15,7 @@ import { alt, clear, h, mod, shift } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls, selectBox } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
+import { createSidePanel } from "./side-panel.js";
 import { STYLES } from "./styles.js";
 import type { FitRoom } from "./fit.js";
 import { Viewport, type CanvasBackdrop } from "./viewport.js";
@@ -136,6 +137,7 @@ export class Workspace {
     canvas: HTMLCanvasElement;
     notice: HTMLDivElement;
     drawer: HTMLElement;
+    syncDrawerResize: () => void;
     layerList: HTMLUListElement;
     layerProps: HTMLDivElement;
     frames: HTMLElement;
@@ -200,6 +202,7 @@ export class Workspace {
     let frame = 0;
     const pass = () => {
       this.layoutChrome();
+      this.els.syncDrawerResize();
       const sizes = [...this.app.querySelectorAll<HTMLElement>(":scope > .float")].map((f) => `${f.offsetWidth}x${f.offsetHeight}`).join();
       if (sizes !== lastSizes) {
         lastSizes = sizes;
@@ -359,19 +362,16 @@ export class Workspace {
     // Layers panel
     e.layerList = h("ul", { class: "layer-list", "aria-label": "Layers" });
     e.layerProps = h("div", { class: "layer-props" });
-    e.drawer = h(
-      "aside",
-      { class: "float panel", "aria-label": "Layers", hidden: true },
-      h(
-        "header",
-        {},
-        h("h2", {}, "Layers"),
+    const drawer = createSidePanel("layers-panel", "Layers",
+      [
         iconBtn("plus", "New layer", tip("New layer", `${shift}N`), () => this.editor.addLayer(), { "data-requires": "layers" }),
         iconBtn("more", "Layer actions", "Layer actions", undefined, { "aria-haspopup": "menu" }),
-      ),
+      ],
       e.layerList,
       e.layerProps,
     );
+    e.drawer = drawer.element;
+    e.syncDrawerResize = drawer.syncResizeHandle;
     e.drawer.querySelector('[aria-label="Layer actions"]')!.addEventListener("click", (ev) => this.openLayerMenu(ev.currentTarget as HTMLElement));
 
     // Timeline
@@ -434,7 +434,7 @@ export class Workspace {
       // changes. Refit when the host size or the persistent panel layout changes.
       const key = [
         this.app.clientWidth, this.app.clientHeight,
-        this.drawerOpen, this.framesOpen, this.timelineAvailable,
+        this.drawerOpen, this.els.drawer.offsetWidth, this.framesOpen, this.timelineAvailable,
         this.editor.doc.width, this.editor.doc.height,
       ].join("/");
       // Same layout: keep the artboard, unless a persistent control has grown over it.
@@ -1845,10 +1845,12 @@ export class Workspace {
       [...doc.layers].reverse().forEach((layer) => {
         const thumb = h("canvas", { class: "thumb", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-layer": layer.id });
         const name = h("span", { class: "name" }, layer.name);
+        const state = [layer.locked ? "Locked" : "", layer.visible ? "" : "Hidden"].filter(Boolean).join(" · ");
+        const caption = state || (layer.alphaLocked ? "Transparency locked" : layer.opacity < 1 ? `${Math.round(layer.opacity * 100)}%` : "");
         const li = h(
           "li",
           {
-            class: `layer${layer.visible ? "" : " hidden-layer"}${layer.locked ? " locked-layer" : ""}`,
+            class: `layer${layer.visible ? "" : " hidden-layer"}`,
             draggable: String(structural),
             "data-id": layer.id,
           },
@@ -1861,7 +1863,7 @@ export class Workspace {
               "data-tip": tip(layer.name, undefined, [rename && "Double-click or Enter renames", structural && "Drag to reorder"].filter(Boolean).join(" · ")),
             },
             thumb,
-            h("span", { class: "text" }, name, h("span", { class: "sub" }, layer.locked ? "Locked" : !layer.visible ? "Hidden" : layer.alphaLocked ? "Transparency locked" : layer.opacity < 1 ? `${Math.round(layer.opacity * 100)}%` : "")),
+            h("span", { class: "text" }, name, h("span", { class: "sub" }, caption)),
           ),
           h("button", {
             type: "button",

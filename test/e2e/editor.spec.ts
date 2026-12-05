@@ -105,6 +105,83 @@ test.describe("standalone editor", () => {
     expect(await pixelAt(page, 1, 1)).toEqual([0xc2, 0x4a, 0x3f, 255]);
   });
 
+  test("layers: resize the left edge by pointer and keyboard", async ({ page }) => {
+    const { errors } = await openApp(page);
+    const ed = shadow(page);
+    const toggle = ed.getByRole("button", { name: "Layers", exact: true });
+    const panel = ed.getByRole("complementary", { name: "Layers" });
+    const handle = panel.getByRole("separator", { name: "Layers width" });
+    await toggle.click();
+    await expect(handle).toHaveAttribute("aria-valuenow", "208");
+    const gripOpacity = () => handle.evaluate((el) => getComputedStyle(el, "::after").opacity);
+    expect(await gripOpacity()).toBe("0");
+    await panel.getByRole("heading", { name: "Layers" }).hover();
+    expect(await gripOpacity()).toBe("1");
+    const before = (await panel.boundingBox())!;
+    const grip = (await handle.boundingBox())!;
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 100, y, { steps: 4 });
+    await page.mouse.up();
+    const after = (await panel.boundingBox())!;
+    expect(after.width).toBeCloseTo(before.width + 100);
+    expect(after.x + after.width).toBeCloseTo(before.x + before.width);
+    await handle.press("ArrowRight");
+    await expect(handle).toHaveAttribute("aria-valuenow", "292");
+    await handle.press("Home");
+    await expect(handle).toHaveAttribute("aria-valuenow", "184");
+    await handle.press("End");
+    await expect(handle).toHaveAttribute("aria-valuenow", "480");
+    await toggle.click();
+    await expect(panel).toBeHidden();
+    await toggle.click();
+    await expect(handle).toHaveAttribute("aria-valuenow", "480");
+    await page.setViewportSize({ width: 600, height: 700 });
+    await expect(panel).toBeVisible();
+    await expect(handle).toBeHidden();
+    expect((await panel.boundingBox())!.width).toBeGreaterThan(480);
+    await expectNoErrors(errors);
+  });
+
+  test.describe("touch Layers panel", () => {
+    test.use({ hasTouch: true, viewport: { width: 500, height: 700 } });
+
+    test("layers: the compact touch sheet keeps its resize grip visible", async ({ page }) => {
+      await openApp(page);
+      const ed = shadow(page);
+      const panel = ed.getByRole("complementary", { name: "Layers" });
+      if (!(await panel.isVisible())) await ed.getByRole("button", { name: "Layers", exact: true }).tap();
+      const handle = panel.getByRole("separator", { name: "Layers width" });
+      await expect(handle).toBeVisible();
+      expect(await handle.evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("1");
+      const before = (await panel.boundingBox())!;
+      await handle.press("Home");
+      const after = (await panel.boundingBox())!;
+      expect(after.width).toBeLessThan(before.width);
+      expect(after.x + after.width).toBeCloseTo(before.x + before.width);
+    });
+  });
+
+  test("layers: show both states while keeping actions contextual", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    await ed.getByRole("button", { name: "Layers", exact: true }).click();
+    const row = ed.locator(".layer").first();
+    await row.hover();
+    await row.getByRole("button", { name: /^Hide / }).click();
+    await expect(row.locator(".sub")).toHaveText("Hidden");
+    await row.getByRole("button", { name: /^Lock / }).click();
+    await expect(row.locator(".sub")).toHaveText("Locked · Hidden");
+    await ed.getByRole("heading", { name: "Layers" }).click();
+    await expect(row.getByRole("button", { name: /^Unlock /, includeHidden: true })).toBeHidden();
+    await expect(row.getByRole("button", { name: /^Show /, includeHidden: true })).toBeHidden();
+    await row.locator(".layer-select").focus();
+    await expect(row.getByRole("button", { name: /^Unlock / })).toBeVisible();
+    await expect(row.getByRole("button", { name: /^Show / })).toBeVisible();
+  });
+
   test("animation: frames strip appears with a second frame; GIF export", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);

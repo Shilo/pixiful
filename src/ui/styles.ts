@@ -438,12 +438,27 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 /* panels */
 .panel {
   right: var(--pixiful-edge-r); top: calc(var(--pixiful-edge-t) + var(--pixiful-gap) + var(--pixiful-ctl) + 12px);
-  width: var(--pixiful-panel-w, 208px); max-height: calc(100% - (var(--pixiful-gap) * 4 + var(--pixiful-ctl) * 2 + 20px));
+  width: var(--pixiful-panel-width, var(--pixiful-panel-w, 208px));
+  min-width: var(--pixiful-panel-min-w, 184px); max-width: min(var(--pixiful-panel-max-w, 480px), 50cqw);
+  max-height: calc(100% - (var(--pixiful-gap) * 4 + var(--pixiful-ctl) * 2 + 20px));
   display: flex; flex-direction: column; overflow: hidden;
   border-radius: var(--pixiful-r-panel);
   background: var(--pixiful-surface-solid);
   -webkit-backdrop-filter: none; backdrop-filter: none;
   animation: pe-fade var(--pixiful-dur) var(--pixiful-spring);
+}
+.panel-resize {
+  position: absolute; inset: 12px auto 12px 0; width: 8px; z-index: 1;
+  display: grid; place-items: center; cursor: ew-resize; touch-action: none; outline-offset: -2px;
+}
+.panel-resize::after { content: ""; width: 2px; height: 24px; border-radius: 999px; background: var(--pixiful-label-3); }
+.panel-resize:is(:hover, :focus-visible, .resizing)::after { background: var(--pixiful-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .panel:not(:hover) .panel-resize:not(:focus-visible, .resizing)::after { opacity: 0; }
+}
+@media (pointer: coarse) {
+  .panel { min-width: var(--pixiful-panel-min-w, 248px); }
+  .panel-resize { width: 14px; }
 }
 @keyframes pe-grow { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
 /* The header is a bar: as tall as every bar, its buttons the same distance from the edge. */
@@ -462,7 +477,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .layer.selected { background: var(--pixiful-accent-tint); }
 .layer.selected .name { color: var(--pixiful-label); }
 /* A row is a frame tile's thumbnail with 2px around it, so the two panels' previews match. */
-.layer-select { justify-content: flex-start; gap: 8px; height: calc(var(--pixiful-ctl) + 8px); padding: 0 2px; min-width: 0; text-align: left; border-radius: 10px; }
+.layer-select { justify-content: flex-start; gap: 8px; height: auto; min-height: calc(var(--pixiful-ctl) + 8px); padding: 0 2px; min-width: 0; text-align: left; border-radius: 10px; }
 .layer-select:hover:not(:disabled), .layer-select:active:not(:disabled) { background: transparent; }
 .thumb, .frame canvas, .timeline .preview { background-color: var(--pixiful-preview-check-a); background-image: conic-gradient(var(--pixiful-preview-check-b) 25%, transparent 0 50%, var(--pixiful-preview-check-b) 0 75%, transparent 0); background-size: 8px 8px; }
 .layer .thumb { flex: none; width: calc(var(--pixiful-ctl) + 4px); height: calc(var(--pixiful-ctl) + 4px); border-radius: 8px; image-rendering: pixelated; object-fit: contain; }
@@ -470,9 +485,9 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 /* A long name fades out at its end, like the swatch strip, rather than cutting to an ellipsis. */
 .layer .name { font-weight: 500; overflow: hidden; white-space: nowrap; mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
 .layer .name:has(input) { mask-image: none; }
-/* With a mouse, Hide and Lock show while the pointer is on the row or focus is in it, or while switched on. */
+/* With a mouse, captions show the state while the controls wait for hover or focus. */
 @media (hover: hover) and (pointer: fine) {
-  .layer:not(:hover, :focus-within, .hidden-layer, .locked-layer) button.icon { display: none; }
+  .layer:not(:hover, :focus-within) button.icon { display: none; }
 }
 .layer .sub { font-size: 11px; line-height: 14px; color: var(--pixiful-label-2); }
 .layer .name input { width: 100%; height: 24px; }
@@ -890,7 +905,16 @@ button.toggle svg { width: 18px; height: 18px; }
   .zoombar .coords { display: none; }
   .pop:has(.options-pop) { max-width: calc(100% - 16px); }
   .app:has(.timeline-context:not([hidden])) .layer-list { min-height: 0; }
-  .panel { left: var(--pixiful-gap); right: var(--pixiful-gap); width: auto; z-index: 4; max-height: calc(100% - (var(--pixiful-gap) * 5 + var(--pixiful-ctl) * 2 + var(--pixiful-tool) + 30px)); }
+  .panel { left: var(--pixiful-gap); right: var(--pixiful-gap); width: auto; min-width: 0; max-width: none; z-index: 4; max-height: calc(100% - (var(--pixiful-gap) * 5 + var(--pixiful-ctl) * 2 + var(--pixiful-tool) + 30px)); }
+  .panel-resize { display: none; }
+  @media (pointer: coarse) {
+    .panel {
+      --pixiful-sheet-w: calc(100cqw - 2 * var(--pixiful-gap));
+      left: auto; width: var(--pixiful-panel-width, var(--pixiful-sheet-w));
+      min-width: min(var(--pixiful-panel-min-w, 224px), var(--pixiful-sheet-w)); max-width: var(--pixiful-sheet-w);
+    }
+    .panel-resize { display: grid; }
+  }
   .timeline {
     /* Never wider than the host: a long filmstrip scrolls inside it. */
     left: var(--pixiful-gap); right: var(--pixiful-gap); transform: none; max-width: calc(100% - 2 * var(--pixiful-gap)); z-index: 4;
