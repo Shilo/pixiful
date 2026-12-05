@@ -3791,8 +3791,9 @@ export class Workspace {
   private async copy(): Promise<void> {
     const buf = this.editor.copy();
     if (buf) {
-      await copyImageToClipboard(buf);
+      // The editor clipboard is ready now. A delayed system write must not replace a newer notice.
       this.notify(this.editor.selection ? "Copied selection" : "Copied layer");
+      await copyImageToClipboard(buf);
     }
   }
 
