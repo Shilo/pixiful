@@ -68,7 +68,7 @@ describe("GIF encoder", () => {
     const g = decodeGif(encodeGif(w, h, [{ data: d, duration: 100 }]));
     for (let i = 0; i < d.length; i++) expect(g.color(0, i)).toBe(d[i]);
   });
-  it("quantises more than 256 colours", () => {
+  it("quantises more than 256 colors", () => {
     const d = new Uint32Array(1024);
     for (let i = 0; i < d.length; i++) d[i] = rgba(i & 255, (i >> 2) & 255, 100);
     const g = decodeGif(encodeGif(32, 32, [{ data: d, duration: 100 }]));
@@ -97,7 +97,7 @@ describe("selection and transforms", () => {
     expect(ex.get(1, 1)).toBe(red);
     expect(s.edges().length).toBe(8);
   });
-  it("magic wand selects contiguous colour", () => {
+  it("magic wand selects contiguous color", () => {
     const b = new PixelBuffer(3, 1);
     b.set(2, 0, red);
     const s = Selection.wand(b, 0, 0)!;

@@ -73,12 +73,12 @@ Creates a `<pixiful-editor>` filling the container (give the container a height)
 | `undo()`, `redo()`, `focus()` | |
 | `getState()` | `{ tool, shapeKind, selectMode, primary, secondary, brushSize, mirrorX, mirrorY, pixelPerfect, fillMode, shapeFilled, brushShape }`, or `null` until the initial load settles. |
 | `setTool(tool)` | Select a tool by id (`pencil`, `eraser`, `fill`, `picker`, `line`, `rect`, `ellipse`, `select`, `wand`, `move`, `hand`). |
-| `setColor(hex, which?)` | Set the `primary` (default) or `secondary` colour. |
+| `setColor(hex, which?)` | Set the `primary` (default) or `secondary` color. |
 | `setBrushSize(size)` | Brush size in pixels (1–64). |
 | `setToolOptions(options)` | Set any of `mirrorX`, `mirrorY`, `pixelPerfect`, `shapeFilled` (booleans), `fillMode` (`"area"` or `"everywhere"`) and `brushShape` (`"square"` or `"round"`). Keys left out keep their value. Throws `RangeError` for an unknown key or value and `TypeError` for a wrong type; nothing changes when it throws. |
 | `getController()` | `Promise<HostEditorController>`: the [host controller](#8-host-controller) for this mount. Resolves after `ready`. |
 
-The setters throw `InvalidStateError` (a `DOMException`) when called before `ready` resolves, and `RangeError` (or `TypeError` for a malformed hex colour) for invalid input. Nothing changes when they throw.
+The setters throw `InvalidStateError` (a `DOMException`) when called before `ready` resolves, and `RangeError` (or `TypeError` for a malformed hex color) for invalid input. Nothing changes when they throw.
 
 ### Errors
 
@@ -102,7 +102,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `image` | `ImageSource` | — |
 | `project` | `Blob \| string \| object` | — (takes precedence over `image`) |
 | `width`, `height` | `number` (1–4096) | 32 |
-| `palette` | `string[]` (hex) | built-in 24-colour palette |
+| `palette` | `string[]` (hex) | built-in 24-color palette |
 | `title` | `string` | `"Untitled"` |
 | `theme` | `"dark" \| "light" \| "auto"` | `"dark"` |
 | `chrome` | `"full" \| "minimal" \| "none"` | `"full"` |
@@ -110,8 +110,8 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `onSave` | `(r: SaveResult) => void \| Promise<void>` | — (button hidden without it) |
 | `onSaveStart` | `() => void` | — called synchronously when a user-initiated save starts, inside the click's user activation (e.g. to open `showSaveFilePicker`) |
 | `saveButton` | `boolean` | `true` — show the Save button when `onSave` is set; ⌘/Ctrl+S and the Document menu still save |
-| `projectDownload` | `boolean` | `true` — show "Download project file" in the Document menu |
-| `documentMenuItems` | `() => Array<{ label, run, disabled? }>` | — extra Document-menu rows, read each time the menu opens (the standalone app uses it for "Recover previous drawing") |
+| `projectDownload` | `boolean` | `true` — show "Download project file" in Drawing |
+| `documentMenuItems` | `() => Array<{ label, run, disabled?, section?, icon? }>` | — extra main-menu rows, read each time the menu opens. Use `section: "app"` for Pixiful submenu actions. An omitted icon uses the ellipsis. |
 | `onClose` | `() => void` | — (button hidden without it) |
 | `closeLabel` | `string` | `"Close editor"` (accessible name and tooltip) |
 | `onChange` | `() => void` | — called after every edit/undo/redo; debounce before heavy work |
@@ -140,7 +140,7 @@ pixiful-editor { --pixiful-accent: #ff375f; --pixiful-accent-fill: #c9184a; --pi
 
 The full token list is in [DESIGN.md](../../DESIGN.md). Theme changes (the `theme` attribute, or token changes followed by a theme change) apply at runtime without reloading.
 
-The View menu lets users choose a transparency background and show pixel grid lines. These settings belong to the mounted editor instance. They are independent of document history, exports and host saves. The `--pixiful-check-a` and `--pixiful-check-b` overrides apply to previews and to the canvas in Match theme.
+The View menu lets users choose a transparency background and show pixel grid lines. The Background submenu applies to the canvas and the Layers and Animate thumbnails. These settings belong to the mounted editor instance and are independent of document history, exports and host saves. The `--pixiful-check-a` and `--pixiful-check-b` overrides apply to the export preview and to the canvas and thumbnails in Match theme.
 
 ## 8. Host controller
 

@@ -16,8 +16,8 @@ export const W = 20;
 export const H = 14;
 
 /** Straight RGBA helpers. */
-export const SHADE = [51, 102, 204, 255] as const; // the source shade the display recolours
-export const VARIANT = [204, 51, 102, 255] as const; // its recoloured variant
+export const SHADE = [51, 102, 204, 255] as const; // the source shade the display recolors
+export const VARIANT = [204, 51, 102, 255] as const; // its recolored variant
 export const BODY = [120, 90, 60, 255] as const;
 export const HALF = [10, 200, 30, 128] as const; // translucent
 
@@ -175,7 +175,7 @@ export function probePolicy(ids: { readonly layers: Readonly<Record<string, stri
   });
 }
 
-/** Simple generic compositor: source layers over each other, SHADE recoloured to VARIANT, one front pixel occluded by the body colour. */
+/** Simple generic compositor: source layers over each other, SHADE recolored to VARIANT, one front pixel occluded by the body color. */
 export function composeDisplay(ctl: HostController, frameId: string): Uint8ClampedArray {
   const st = ctl.getState();
   const out = new Uint8ClampedArray(st.width * st.height * 4);

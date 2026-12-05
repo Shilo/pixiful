@@ -43,7 +43,7 @@ export interface HostChrome {
   readonly fitLabel?: string;
   /** Adds the browser fullscreen toggle to the Document menu where supported. */
   readonly fullscreen?: { readonly enterLabel: string; readonly exitLabel: string };
-  /** Native paint colours for the current edit target. Omit to display the document palette. */
+  /** Native paint colors for the current edit target. Omit to display the document palette. */
   readonly paintPalette?: readonly string[];
   /** Set false when layer names belong to the host. Other layer properties still follow policy. */
   readonly renameLayers?: boolean;

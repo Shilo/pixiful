@@ -32,7 +32,7 @@ describe("defaults", () => {
     expect(new Editor(new PixelDocument({ width: 4, height: 4 })).onionSkin).toBe(false);
   });
 
-  it("the default palette leads with twelve distinct basics, starting with the ink and the paper colour", () => {
+  it("the default palette leads with twelve distinct basics, starting with the ink and the paper color", () => {
     expect(DEFAULT_PALETTE.length).toBe(24);
     expect(new Set(DEFAULT_PALETTE).size).toBe(24);
     expect(DEFAULT_PALETTE.slice(0, 2).map(toHex)).toEqual(["#14121c", "#ffffff"]);

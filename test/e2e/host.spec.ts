@@ -43,7 +43,7 @@ const state = (page: Page) => withCtl<{ sequence: number; target: { layerId: str
 const guide = (page: Page, id: string) => withCtl<{ x: number; y: number }>(page, `return c.getDraft("guides").find((g) => g.id === "${id}");`);
 const clientOf = (page: Page, x: number, y: number) => withCtl<{ x: number; y: number }>(page, `return c.documentToClient({ x: ${x}, y: ${y} });`);
 
-/** RGBA on screen at the centre of document pixel (x, y), read from the editor's canvas. */
+/** RGBA on screen at the center of document pixel (x, y), read from the editor's canvas. */
 async function screenPixel(page: Page, x: number, y: number): Promise<number[]> {
   await settle(page);
   return page.evaluate(([px, py]) => {
@@ -79,7 +79,7 @@ test.describe("host controller example", () => {
     await page.getByRole("button", { name: "Show source artwork" }).click();
     await dragDoc(page, [20, 14], [22, 14]);
     expect((await state(page)).sequence).toBe(seq + 1);
-    // The preview recomposes from the edited source; the source itself holds the exact colour.
+    // The preview recomposes from the edited source; the source itself holds the exact color.
     await page.getByRole("button", { name: "Show preview" }).click();
     expect(await screenPixel(page, 14, 12)).toEqual([46, 158, 107, 255]);
     expect(errors).toEqual([]);
@@ -878,6 +878,27 @@ test.describe("native host chrome", () => {
     });
   }
 
+  test("Hide controls retains the host's Save, Close and timeline selector", async ({ page }) => {
+    await page.setViewportSize({ width: 500, height: 520 });
+    const editor = await openNativeChrome(page);
+    await page.evaluate(() => window.nativeChrome.controller.setHostChrome({
+      timelineControls: [{ id: "clip", kind: "select", label: "Clip", value: "walk", options: [{ value: "walk", label: "Walk" }], onChange: () => {} }],
+    }));
+    const doc = editor.locator(".doc-btn");
+    await doc.press("f");
+    await expect(editor.getByRole("button", { name: "Show controls" })).toBeVisible();
+    await expect(doc).toBeFocused();
+    await expect(doc).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Save changes" })).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Close animation editor" })).toBeVisible();
+    await expect(editor.getByRole("combobox", { name: "Clip" })).toBeVisible();
+    await expect(editor.locator(".rail")).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(doc).toBeFocused();
+    await expect(editor.locator(".rail")).toBeVisible();
+    expect(await page.evaluate(() => window.nativeChrome.calls)).not.toContain("cancel");
+  });
+
   test("timeline selectors, fitted view and fixed structure stay usable", async ({ page }) => {
     const editor = await openNativeChrome(page);
     await page.evaluate(() => {
@@ -905,7 +926,7 @@ test.describe("native host chrome", () => {
     await expect(editor.locator(".clip-name")).toBeHidden();
     await expect(editor.locator(".quick .swatch")).toHaveCount(2);
     await expect(editor.locator(".quick .swatch").first()).toHaveAttribute("data-hex", "#e06050");
-    await expect(editor.locator(".well")).toHaveAttribute("aria-label", "Colours: primary #173477, secondary #e06050");
+    await expect(editor.locator(".well")).toHaveAttribute("aria-label", "Colors: primary #173477, secondary #e06050");
     await expect(editor.getByRole("button", { name: "Frame actions" })).toBeHidden();
     await expect(editor.getByRole("button", { name: /^(New|Duplicate|Delete) frame$/ })).toHaveCount(0);
     await expect(editor.getByRole("spinbutton", { name: "Frame duration in milliseconds" })).toHaveCount(0);
@@ -915,13 +936,15 @@ test.describe("native host chrome", () => {
       const style = await dropdown.evaluate((field) => {
         const { appearance, alignItems } = getComputedStyle(field);
         const fieldRect = field.getBoundingClientRect();
-        const arrowRect = field.parentElement!.querySelector(".chev")!.getBoundingClientRect();
+        const arrowRect = field.parentElement!.querySelector(".dropdown-chevron svg")!.getBoundingClientRect();
         const alignment = fieldRect.top + fieldRect.height / 2 - (arrowRect.top + arrowRect.height / 2);
-        return { appearance, alignItems, height: fieldRect.height, alignment };
+        return { appearance, alignItems, height: fieldRect.height, alignment, chevronSize: arrowRect.width, inset: fieldRect.right - arrowRect.right };
       });
       if (style.appearance === "base-select") expect(style.alignItems).toBe("center");
       expect(style.height).toBe(28);
       expect(Math.abs(style.alignment)).toBeLessThan(1);
+      expect(style.chevronSize).toBe(14);
+      expect(style.inset).toBeCloseTo(6);
     }
 
     const canvas = editor.getByRole("application");

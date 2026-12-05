@@ -7,7 +7,7 @@ test.describe("iteration 3", () => {
     await openApp(page);
     const canvas = shadow(page).locator(".stage canvas");
     await canvas.focus();
-    await page.keyboard.press("ArrowRight"); // activates the crosshair at the centre (16,16)
+    await page.keyboard.press("ArrowRight"); // activates the crosshair at the center (16,16)
     await page.keyboard.press("ArrowRight"); // 17,16
     await page.keyboard.press("Enter");
     expect((await pixelAt(page, 17, 16))[3]).toBe(255);

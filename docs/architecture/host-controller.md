@@ -49,7 +49,7 @@ The back parts in `walk-1` and `walk-2` start with identical RGBA.
 
 | Scenario | Result |
 |---|---|
-| **1. Source and display.** Ingest keys and read each cel back exactly, with offset and alpha. Show a composite that recolours a shade and hides one pixel. Switch to source, pick the shade, paint it. Undo and Redo, then recompose. | **Pass.** Reads match the input byte for byte. While the composite is shown it is read-only, so painting is refused and nothing enters history. In source, the Eyedropper picks `#3366cc` and the saved cel holds that exact colour, while the recomposed display shows the variant. Undo and Redo recompose the display. The e2e test reads the screen through one transform and gets `#3366cc` in source and the variant in preview at the same client point. |
+| **1. Source and display.** Ingest keys and read each cel back exactly, with offset and alpha. Show a composite that recolors a shade and hides one pixel. Switch to source, pick the shade, paint it. Undo and Redo, then recompose. | **Pass.** Reads match the input byte for byte. While the composite is shown it is read-only, so painting is refused and nothing enters history. In source, the Eyedropper picks `#3366cc` and the saved cel holds that exact color, while the recomposed display shows the variant. Undo and Redo recompose the display. The e2e test reads the screen through one transform and gets `#3366cc` in source and the variant in preview at the same client point. |
 | **2. Move with offsets.** Move a front/back pair one pixel. Try a move that fits the document but clips one native part. Drag past the edge and back. | **Pass.** After the move, native size and offset are unchanged and the content is shifted exactly. The clipping move is refused as a whole with `code: "clipped"`, naming the front part. All bytes stay equal, history is unchanged and no commit event fires. Dragging past the edge and back loses no pixels: the preview keeps the originals until release. |
 | **3. One timeline.** Move one cel, paint another, and move a marker on the protected reference. Undo and Redo all three. Play and pause; visit the reference and return. | **Pass.** Undo and Redo replay the three edits in chronological order. Pausing playback returns the display to the edit target. Visiting the reference and returning restores target, zoom and pan. The reference raster stays byte-identical. |
 | **4. Fallback.** | Not needed. Native cels fit the common integer projection: a full-size cel buffer plus a per-cel write boundary. Source and host display share one transform. |
@@ -131,7 +131,7 @@ The committed-change feed records each transition before any observer runs. An `
 - **Allocation.** A refused or undone change that had created a cel leaves it `unallocated` again, not `transparent`.
 - **Structural changes and pending edits.** Duplicate layer or frame, and Delete layer or frame, run in this order: capability, preflight, settle open edits, then capture. A paste that its settle refuses never reaches a copy or an Undo set, and a refused structural change leaves a floating selection untouched.
 
-### 4.4 Presentation and colour
+### 4.4 Presentation and color
 
 - **`setDisplay({ render(frameId) })`** shows a host picture of the document size through the same transform. It is redrawn after every commit, Undo and Redo, and on `invalidateDisplay()`. While a display is shown:
   - painting tools are refused with `display-read-only`;
@@ -307,7 +307,7 @@ It found one packaging issue: the inlined GIF worker carried a `sourceMappingURL
 - **Saving.** Use `capture()`, then the host save, then `acknowledgeSaved(token)`, and check `status`. Never acknowledge a token from before a `document` event. Order the durable write itself: check the stored baseline inside the storage transaction, so an older, slower save can never overwrite a newer one. Listen for `save-requested` to handle Ctrl/⌘+S.
 - **Policy.** Use `preset: "fixed-structure"` with `capabilities: { layerProperties: false, palette: false }` and an explicit `tools` list. Use `preflight` with `readProposed` for approved shades and body-region rules. Keep `writable`, `moveGroup` and `preflight` fast, synchronous and free of side effects.
 - **Working set.** Load the current clip or facing plus the context it needs. As a reference point, 128×128 × 20 layers × 8 facings × 8 clips × 12 cells is about 960 MiB, over the 512 MiB budget.
-- **Scope.** Recoloured preview, occlusion and tuck rules belong in the host compositor passed to `setDisplay`. That view is read-only, and the Eyedropper samples source.
+- **Scope.** Recolored preview, occlusion and tuck rules belong in the host compositor passed to `setDisplay`. That view is read-only, and the Eyedropper samples source.
 - **Not provided:**
   - linked cels sharing one source across frames (a clip may show one frame at several positions, but `mirror` relations and a mirrored display are the adapter's job);
   - a writable "as worn" view;

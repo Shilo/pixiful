@@ -276,10 +276,10 @@ export class HostController implements HostEditorController {
     }
     let palette: Color[] = ed.doc.palette;
     if (input.palette !== undefined) {
-      if (!Array.isArray(input.palette)) fail(invalid("`palette` must be an array of hex colours."));
+      if (!Array.isArray(input.palette)) fail(invalid("`palette` must be an array of hex colors."));
       palette = input.palette.map((h) => {
         const c = parseHex(h);
-        if (c === null) fail(invalid(`"${String(h)}" is not a hex colour.`));
+        if (c === null) fail(invalid(`"${String(h)}" is not a hex color.`));
         return c!;
       });
       if (!palette.length) palette = DEFAULT_PALETTE;

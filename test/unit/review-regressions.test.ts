@@ -161,7 +161,7 @@ describe("engineering review regressions", () => {
     expect(ed.doc.history.size).toBe(1);
   });
 
-  it("E20: secondary eyedropper drags keep setting the secondary colour", () => {
+  it("E20: secondary eyedropper drags keep setting the secondary color", () => {
     const ed = setup();
     ed.doc.cel(ed.activeLayerId, ed.activeFrameId).set(2, 2, blue);
     ed.setTool("picker");

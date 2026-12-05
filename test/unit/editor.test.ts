@@ -40,7 +40,7 @@ describe("Editor tools", () => {
     expect(cel().get(1, 1)).toBe(red);
   });
 
-  it("right button paints with the secondary colour; eraser clears", () => {
+  it("right button paints with the secondary color; eraser clears", () => {
     const { ed, cel } = setup();
     const blue = rgba(0, 0, 255);
     ed.setSecondary(blue);
@@ -53,12 +53,12 @@ describe("Editor tools", () => {
     expect(cel().get(2, 2)).toBe(0);
   });
 
-  it("a transparent second colour makes right-click erase exactly as the eraser does", () => {
+  it("a transparent second color makes right-click erase exactly as the eraser does", () => {
     const { ed, cel } = setup();
     ed.pointerDown(P(0, 0));
     ed.pointerMove(P(5, 0));
     ed.pointerUp();
-    // Alpha 0 with leftover RGB (as the opacity slider can leave it) must not write hidden colour data.
+    // Alpha 0 with leftover RGB (as the opacity slider can leave it) must not write hidden color data.
     ed.setSecondary(rgba(255, 0, 0, 0));
     ed.pointerDown(P(1, 0, { button: 2 }));
     ed.pointerMove(P(2, 0, { button: 2 }));
@@ -67,7 +67,7 @@ describe("Editor tools", () => {
     expect(cel().get(2, 0)).toBe(0);
     expect(cel().get(3, 0)).toBe(red);
     expect(ed.doc.history.undoLabel).toBe("Erase");
-    // Left-click still draws the main colour.
+    // Left-click still draws the main color.
     ed.pointerDown(P(1, 0));
     ed.pointerUp();
     expect(cel().get(1, 0)).toBe(red);

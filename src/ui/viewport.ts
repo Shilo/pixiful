@@ -10,8 +10,10 @@ import { fitInRoom, fitLevels, place, type Box, type FitRoom } from "./fit.js";
 
 /** Zoom levels in device pixels per document pixel. */
 const LEVELS = [0.125, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
-/** Transparency checker cell in artwork pixels; below 1× it grows in whole multiples of this. */
-const CHECKER_STEP = 8;
+/** Checker size in artwork pixels, with smaller checks for tiny documents. */
+export function checkerStep(width: number, height: number): number {
+  return Math.min(8, Math.max(1, Math.floor(Math.min(width, height) / 2)));
+}
 /** CSS px: the smallest a checker cell may look when the artwork is zoomed out. */
 const CHECKER_MIN_CSS = 8;
 
@@ -178,7 +180,6 @@ export class Viewport {
     opts: ViewportOptions = {},
   ) {
     this.showRulers = opts.showRulers ?? false;
-    this.stage.dataset.canvasBackdrop = this.backdrop;
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) throw new Error("Canvas 2D is not available.");
     this.ctx = ctx;
@@ -254,7 +255,6 @@ export class Viewport {
   /** Sets the transparency backdrop for this viewport only and repaints. */
   setBackdrop(mode: CanvasBackdrop): void {
     this.backdrop = mode;
-    this.stage.dataset.canvasBackdrop = mode;
     this.request();
   }
 
@@ -768,9 +768,7 @@ export class Viewport {
     // check on small sprites. At low magnification the cell grows by whole multiples to
     // keep the pattern readable and bound the number of squares that need painting.
     const gridOn = this.grid && this.pixelGridReadable;
-    // A tiny document still gets a check rather than one flat plate: its cell is half its
-    // shortest side, up to eight artwork pixels.
-    const step = Math.min(CHECKER_STEP, Math.max(1, Math.floor(Math.min(doc.width, doc.height) / 2)));
+    const step = checkerStep(doc.width, doc.height);
     const cellDoc = step * Math.max(1, Math.ceil((CHECKER_MIN_CSS * this.dpr) / (step * z)));
     const cell = cellDoc * z;
     const x0 = Math.max(0, this.panX);
@@ -802,7 +800,7 @@ export class Viewport {
         }
       }
       // Onion skin sits under the current frame: neighbours show through empty pixels
-      // only, so the frame being drawn always keeps its true colours.
+      // only, so the frame being drawn always keeps its true colors.
       const onion = this.onion();
       if (onion) ctx.drawImage(onion, this.panX, this.panY, dw, dh);
       ctx.drawImage(this.compCanvas, this.panX, this.panY, dw, dh);
@@ -984,7 +982,7 @@ export class Viewport {
       }
       ctx.globalAlpha = 1;
     }
-    // Outline of the footprint, two-tone so it reads on any colour.
+    // Outline of the footprint, two-tone so it reads on any color.
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -1011,7 +1009,7 @@ export class Viewport {
    * Draft rulers. Like a weaving draft's threading strip (above) and
    * treadling strip (beside), each document column and row gets its own
    * cell once cells are big enough to count; the hovered column and row are
-   * filled with the "current" colour and carry their coordinate.
+   * filled with the "current" color and carry their coordinate.
    */
   private drawRulers(): void {
     const ctx = this.ctx;

@@ -258,7 +258,7 @@ export async function startHostExample(root) {
 
   // ---------------------------------------------------------------- preview presentation
 
-  /** Simple generic compositor: visible layers over each other, shirt recoloured to the team colour. */
+  /** Simple generic compositor: visible layers over each other, shirt recolored to the team color. */
   const preview_ = {
     readOnlyMessage: "Preview is read-only. Switch to Source artwork to draw.",
     /** @param {string} frameId */

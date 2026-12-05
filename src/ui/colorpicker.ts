@@ -3,7 +3,7 @@ import { h } from "./dom.js";
 
 export interface ColorPicker {
   readonly el: HTMLElement;
-  /** Shows a colour chosen elsewhere, without disturbing an active drag or a hex draft. */
+  /** Shows a color chosen elsewhere, without disturbing an active drag or a hex draft. */
   set(c: Color): void;
 }
 
@@ -22,7 +22,7 @@ export function createColorPicker(initial: Color, onChange: (c: Color) => void):
   const sv = h("div", { class: "sv", role: "slider", "aria-label": "Saturation and brightness", tabindex: 0 }, svKnob);
   const hue = h("div", { class: "hue", role: "slider", "aria-label": "Hue", "aria-valuemin": 0, "aria-valuemax": 360, tabindex: 0 }, hueKnob);
   const alphaBar = h("div", { class: "alpha", role: "slider", "aria-label": "Opacity", "aria-valuemin": 0, "aria-valuemax": 255, tabindex: 0 }, alphaKnob);
-  const hex = h("input", { type: "text", "aria-label": "Hex colour", spellcheck: "false", autocomplete: "off", maxlength: 9 });
+  const hex = h("input", { type: "text", "aria-label": "Hex color", spellcheck: "false", autocomplete: "off", maxlength: 9 });
   const error = h("span", { class: "sr-only", role: "status" });
   const chip = h("div", { class: "preview-chip checks" });
 
@@ -118,7 +118,7 @@ export function createColorPicker(initial: Color, onChange: (c: Color) => void):
     if (c === null || (!complete && !final)) {
       if (final) {
         hex.setAttribute("aria-invalid", "true");
-        error.textContent = "Enter a valid hex colour.";
+        error.textContent = "Enter a valid hex color.";
       }
       return;
     }

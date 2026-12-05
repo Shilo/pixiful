@@ -218,7 +218,7 @@ window.ready = true;
 
   /**
    * At the box size: the artwork is fully on the canvas and clear of controls (sampled on a grid),
-   * every visible control's centre hit-tests as itself, and no visible group leaves the editor.
+   * every visible control's center hit-tests as itself, and no visible group leaves the editor.
    */
   async function check(page: Page, w: number, hgt: number, label: string) {
     await page.evaluate(([bw, bh]) => ((document.querySelector("#box") as HTMLElement).style.cssText = `width:${bw}px;height:${bh}px`), [w, hgt] as const);
@@ -287,7 +287,7 @@ window.ready = true;
       await ed.getByRole("button", { name: "Animate" }).click();
       await check(page, 425, 142, "after Animate");
     }
-    await expect(ed.locator(".notice")).toContainText("No room for the timeline");
+    await expect(ed.locator(".notice")).toContainText("No room for the Animate panel");
     await check(page, 665, 420, "grown: the timeline returns");
     await expect(ed.locator(".timeline")).toBeVisible();
   });
@@ -297,7 +297,7 @@ window.ready = true;
     await check(page, 425, 142, "cold, timeline stepped back");
     const ed = page.locator("pixiful-editor");
     await ed.getByRole("button", { name: "Animate" }).click(); // case B: one press
-    await expect(ed.locator(".notice")).toContainText("No room for the timeline");
+    await expect(ed.locator(".notice")).toContainText("No room for the Animate panel");
     await check(page, 425, 400, "grown");
     await expect(ed.locator(".timeline")).toBeVisible();
     await expect(ed.getByRole("button", { name: "Animate" })).toHaveAttribute("aria-pressed", "true");
@@ -425,7 +425,7 @@ window.ready = true;
   test("Escape in an editor popover or field is consumed; with nothing open in the editor, Escape reaches the host", async ({ page }) => {
     const { errors } = await openInDialog(page);
     const ed = page.locator("pixiful-editor");
-    // A field inside the colour popover: one Escape closes the popover (focus returns to the well).
+    // A field inside the color popover: one Escape closes the popover (focus returns to the well).
     await ed.locator(".well").first().click();
     await ed.locator(".pop input").first().focus();
     await page.keyboard.press("Escape");

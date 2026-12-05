@@ -261,6 +261,7 @@ for (const p of PROFILES) {
         else {
           // The smallest hosts move Layers into the Document menu.
           await root.locator(".doc-btn").click();
+          await root.getByRole("menuitem", { name: "Layers", exact: true }).click();
           await root.getByRole("menuitem", { name: "Show layers" }).click();
         }
       }

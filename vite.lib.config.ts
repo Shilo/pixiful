@@ -1,7 +1,18 @@
 import { defineConfig } from "vite";
 import { minifyCssLiterals } from "./scripts/minify-css.mjs";
+import { countVersion } from "./scripts/release-plan.mjs";
+
+let version = process.env.PIXIFUL_RELEASE_VERSION;
+if (!version) {
+  try {
+    version = `${countVersion(process.cwd()).version}-dev`;
+  } catch {
+    version = "dev";
+  }
+}
 
 export default defineConfig({
+  define: { __PIXIFUL_VERSION__: JSON.stringify(version) },
   publicDir: false,
   plugins: [minifyCssLiterals()],
   build: {

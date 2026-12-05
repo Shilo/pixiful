@@ -115,7 +115,7 @@ Features are named by [Product Principle 6](../../PRODUCT.md), *Plain words*: ev
 2. **Everyday words first.**
    - "Box", not "Rectangle" (for Select).
    - "Oval", not "Ellipse".
-   - "Main colour / Second colour", not "Primary / Secondary".
+   - "Main color / Second color", not "Primary / Secondary".
 3. **Keep a standard word when it already is plain.** Export, Undo, Layers, Frames and Fill stay as they are, because every app uses them. Don't rename just to be different; for example, Export was not renamed to "Save image".
 4. **A technical term may stay if a plain line explains it.** "Onion skin" is the name the craft uses, so it keeps the label. Its hint reads "Show the frames before and after, faintly".
 5. **Say exactly which thing an action touches.**
@@ -129,7 +129,7 @@ Features are named by [Product Principle 6](../../PRODUCT.md), *Plain words*: ev
    - Actions are verbs ("Erase selection"); things and modes are nouns ("Onion skin").
    - A trailing "…" only when the control opens a dialog that asks for more ("Export…").
    - Scale as a multiplier ("20×", not "2000%").
-   - The UI uses British spelling ("colour"), matching the existing interface.
+   - The UI uses British spelling ("color"), matching the existing interface.
 9. **UI words and API words may differ.** The public API and host controller use precise terms developers expect, such as `cel`, `layer`, `frame`, `RGBA` and `policy`. The UI does not show those terms unless a plain line explains them. When they differ, record the pair in the glossary below.
 
 ### Checklist for a new feature name
@@ -147,8 +147,8 @@ Features are named by [Product Principle 6](../../PRODUCT.md), *Plain words*: ev
 |---|---|---|---|
 | Clean lines | Removes the extra corner pixels as you draw | pixel-perfect stroke | Pixel-perfect |
 | This area / Everywhere | Fill only the touching area, or every matching pixel | contiguous / global fill | Contiguous |
-| Box / Same colour | Selection shapes | rectangle / colour selection | Rectangle select, Magic wand |
-| Main colour / Second colour | Left-click and right-click colours | primary / secondary colour | Foreground / Background |
+| Box / Same color | Selection shapes | rectangle / color selection | Rectangle select, Magic wand |
+| Main color / Second color | Left-click and right-click colors | primary / secondary color | Foreground / Background |
 | Merge with layer below | | merge down | Merge Down |
 | Onion skin | Show the frames before and after, faintly | onion skin | Onion skin |
 | New drawing | | new document | New sprite |

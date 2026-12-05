@@ -1,3 +1,5 @@
+import { icon } from "./icons.js";
+
 type Attrs = Record<string, string | number | boolean | null | undefined | EventListener>;
 type Child = Node | string | null | undefined | false;
 
@@ -35,6 +37,16 @@ function reportError(el: Element, err: unknown): void {
 
 export function clear(el: ParentNode): void {
   while (el.firstChild) el.firstChild.remove();
+}
+
+export function dropdownChevron(): HTMLElement {
+  return h("span", { class: "dropdown-chevron", "aria-hidden": "true", html: icon("chevronDown") });
+}
+
+export function dropdownButton(attrs: Attrs & { class?: string }, ...content: Child[]): HTMLButtonElement {
+  const { class: className, ...rest } = attrs;
+  return h("button", { type: "button", ...rest, class: className ? `dropdown-trigger ${className}` : "dropdown-trigger" },
+    h("span", { class: "dropdown-content" }, content), dropdownChevron());
 }
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);

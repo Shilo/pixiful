@@ -1,10 +1,10 @@
 import type { HostChromeButton, HostChromeControl, HostChromeSelect } from "../host/types.js";
-import { h } from "./dom.js";
+import { dropdownChevron, h } from "./dom.js";
 import { icon } from "./icons.js";
 
 /** Wraps a native select so it carries the same chevron as the rest of the UI. */
 export function selectBox(select: HTMLSelectElement): HTMLElement {
-  return h("span", { class: "select-box" }, select, h("span", { class: "chev", html: icon("chevronDown") }));
+  return h("span", { class: "select-box" }, select, dropdownChevron());
 }
 
 type Entry = {

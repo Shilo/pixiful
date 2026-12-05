@@ -51,7 +51,7 @@ describe("probe 1: source and display", () => {
     const display = { render: (f: string) => ({ width: W, height: 14, data: composeDisplay(ctl, f) }) };
     ctl.setDisplay(display);
     const shown = composeDisplay(ctl, A("front", "walk-1").frameId);
-    expect(at(shown, W, 14, 4)).toEqual([...VARIANT]); // recoloured
+    expect(at(shown, W, 14, 4)).toEqual([...VARIANT]); // recolored
     expect(at(shown, W, 14, 7)).toEqual([...BODY]); // occluded
     // The display is read-only: painting is refused with no history change.
     const seq = ctl.getState().sequence;

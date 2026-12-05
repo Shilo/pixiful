@@ -9,11 +9,11 @@
 ## What it does
 
 - **Draw:** pencil (pixel-perfect 1 px strokes, square/round brushes), eraser, fill (connected or every matching pixel), eyedropper, line/rectangle/ellipse (outline or filled, Shift to constrain, Alt from centre).
-- **Select and transform:** rectangle and same-colour selection, move with mouse or arrow keys, flip, rotate, crop to selection, cut/copy/paste (including images from the system clipboard).
-- **Simple first:** you can draw the moment it opens. A bright sheet of pixel paper, a row of colours under it, and a few quiet controls that show only what you need; everything else has a plain name and a one-line explanation when you ask for it. Light and dark themes, 44 px touch targets, two-finger tap to undo.
+- **Select and transform:** rectangle and same-color selection, move with mouse or arrow keys, flip, rotate, crop to selection, cut/copy/paste (including images from the system clipboard).
+- **Simple first:** you can draw the moment it opens. A bright sheet of pixel paper, a row of colors under it, and a few quiet controls that show only what you need; everything else has a plain name and a one-line explanation when you ask for it. Light and dark themes, 44 px touch targets, two-finger tap to undo.
 - **Layers:** add, duplicate, delete, rename, reorder (drag or Alt+↑/↓), show/hide, lock, opacity, merge down.
 - **Animation:** frames, duplicate, reorder, per-frame timing, playback, live preview, onion skin; export animated GIF or a sprite sheet.
-- **Colour:** primary/secondary colours (right-click paints the secondary), HSV picker with alpha and hex, editable palette, load `.hex` and GIMP `.gpl` palettes and save `.hex`, palette from image.
+- **Color:** primary/secondary colors (right-click paints the secondary), HSV picker with alpha and hex, editable palette, load `.hex` and GIMP `.gpl` palettes and save `.hex`, palette from image.
 - **Files:** open PNG, GIF, JPEG, WebP (or drop them on the canvas); export PNG/GIF/sheet at 1–64× nearest-neighbour scale (within the browser's image limits); editable project files that keep layers and frames; autosave in the standalone app.
 - **Unlimited-feeling undo** with a memory budget: every action, including layer and frame changes.
 - **Keyboard first:** Aseprite-style shortcuts; press `?` in the editor for the full sheet.

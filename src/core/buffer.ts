@@ -7,7 +7,7 @@ export interface Rect {
   h: number;
 }
 
-/** A width×height grid of packed RGBA colours. */
+/** A width×height grid of packed RGBA colors. */
 export class PixelBuffer {
   readonly width: number;
   readonly height: number;

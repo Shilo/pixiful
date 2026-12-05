@@ -9,7 +9,7 @@ const JOINT_ICON = ["M12 3v5", "M12 16v5", "M3 12h5", "M16 12h5", "M9 12a3 3 0 1
 
 /**
  * A PixelDoll-like working set: frames a–e, Walk = b, c, b, d (b repeats), Punch = e, a = Standing outside
- * every clip. Each frame has a distinct opaque colour so the canvas shows which frame is on screen.
+ * every clip. Each frame has a distinct opaque color so the canvas shows which frame is on screen.
  */
 async function open(page: Page, box = "width:100vw;height:100vh") {
   const errors: string[] = [];
@@ -28,13 +28,13 @@ async function open(page: Page, box = "width:100vw;height:100vh") {
 import { createPixelEditor } from "./lib/index.js";
 const el = await createPixelEditor(document.querySelector("#box"), { width: 8, height: 8, onClose: () => {} });
 const c = await el.getController();
-const colours = { a: [0, 0, 0], b: [200, 40, 40], c: [40, 200, 40], d: [40, 40, 200], e: [200, 200, 40] };
-const cels = Object.entries(colours).map(([k, rgb]) => {
+const colors = { a: [0, 0, 0], b: [200, 40, 40], c: [40, 200, 40], d: [40, 40, 200], e: [200, 200, 40] };
+const cels = Object.entries(colors).map(([k, rgb]) => {
   const data = new Uint8ClampedArray(8 * 8 * 4);
   for (let i = 0; i < 64; i++) data.set([...rgb, 255], i * 4);
   return { layer: "gear", frame: k, width: 8, height: 8, data };
 });
-const ids = c.load({ width: 8, height: 8, layers: [{ key: "gear" }], frames: Object.keys(colours).map((key) => ({ key, duration: 120 })), cels, policy: { preset: "fixed-structure" } });
+const ids = c.load({ width: 8, height: 8, layers: [{ key: "gear" }], frames: Object.keys(colors).map((key) => ({ key, duration: 120 })), cels, policy: { preset: "fixed-structure" } });
 const F = ids.frames;
 window.F = F;
 window.L = ids.layers.gear;
@@ -132,7 +132,7 @@ test.describe("scoped clips", () => {
     await open(page);
     await ed(page).locator(".frame-list .frame").nth(2).click();
     expect(await state(page)).toMatchObject({ frame: "b", occ: 2 });
-    // Paint one pixel at (3, 3) with the Pencil (the default colour, not frame b's red).
+    // Paint one pixel at (3, 3) with the Pencil (the default color, not frame b's red).
     await page.evaluate(() => (window as unknown as { c: { setTool(t: string): void } }).c.setTool("pencil"));
     const p = await page.evaluate(() => (window as unknown as { c: { documentToClient(p: { x: number; y: number }): { x: number; y: number } } }).c.documentToClient({ x: 3.5, y: 3.5 }));
     await page.mouse.click(p.x, p.y);
@@ -194,7 +194,7 @@ test.describe("scoped clips", () => {
   });
 });
 
-/** The Joints button, wherever the rail puts it; its centre must hit-test as itself. */
+/** The Joints button, wherever the rail puts it; its center must hit-test as itself. */
 async function jointsReachable(page: Page) {
   const b = ed(page).locator(".rail button[data-host-tool]");
   await expect(b).toBeVisible();

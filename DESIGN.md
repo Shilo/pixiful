@@ -1,6 +1,6 @@
 ---
 name: Pixiful
-description: A sheet of pixel paper and a box of colours. A few quiet controls float above the artwork and show only what the moment needs.
+description: A sheet of pixel paper and a box of colors. A few quiet controls float above the artwork and show only what the moment needs.
 colors:
   matte: "#161618"
   matte-light: "#ececf0"
@@ -217,9 +217,9 @@ components:
 
 ## Overview
 
-**Creative North Star: "Pixel paper and a box of colours"**
+**Creative North Star: "Pixel paper and a box of colors"**
 
-The artwork rests on a sheet of pixel paper, framed by a full-bleed neutral matte. A few near-opaque groups float above it: tools on the left, the palette at the bottom, the active tool's one main option at the top centre, the document top-left, panels and Export top-right, zoom bottom-right. Nothing is docked to an edge. The chrome is colourless, so the only colour on screen is the user's palette and their drawing, plus one blue that marks what is selected, focused, or the one action to take (and two signal colours used only as signals: green for a switch that is on, red for danger).
+The artwork rests on a sheet of pixel paper, framed by a full-bleed neutral matte. A few near-opaque groups float above it: tools on the left, the palette at the bottom, the active tool's one main option at the top center, the document top-left, panels and Export top-right, zoom bottom-right. Nothing is docked to an edge. The chrome is colorless, so the only color on screen is the user's palette and their drawing, plus one blue that marks what is selected, focused, or the one action to take (and two signal colors used only as signals: green for a switch that is on, red for danger).
 
 Two words decide every choice:
 
@@ -233,9 +233,9 @@ Density is compact on fine pointers (13px type, 32px controls, 12px insets) and 
 The world refuses generic SaaS chrome: no cards on cards, no decorative gradients, no glass blur, no uppercase micro-labels, no Apple assets (the system font stack resolves to SF only where the OS provides it).
 
 **Key characteristics:**
-- Transparency uses a soft two-tone checker. View offers theme-matched, light and dark backgrounds, and an optional pixel grid. The canvas has a subtle edge and a soft shadow.
-- A palette bar: the colour well and the palette's swatches are always on screen.
-- Tool options in two levels: the bar shows the tool's name and one main option; "More options" opens a labelled popover.
+- Transparency uses a soft two-tone checker. View → Background offers Match theme, Light and Dark. View also has an optional pixel grid. The canvas has a subtle edge and a soft shadow.
+- A palette bar: the color well and the palette's swatches are always on screen.
+- Tool options in two levels: the bar shows the tool icon and one main option. The icon opens the full options popover.
 - Floating capsules and a circular tool rail; panels, popovers and dialogs are solid sheets.
 - One system-blue accent in two strengths. Export fills blue only once there is something to export.
 - System font, 13px, hierarchy by weight (400/600), tabular numerals, sentence case, plain words.
@@ -244,7 +244,7 @@ The world refuses generic SaaS chrome: no cards on cards, no decorative gradient
 
 ## Colors
 
-A near-achromatic chrome in which a single blue carries all meaning. The palette and the artwork supply all other colour.
+A near-achromatic chrome in which a single blue carries all meaning. The palette and the artwork supply all other color.
 
 ### Primary
 - **System Blue (indicator)** (`accent`, light `accent-light`): focus rings (2px outline), the selected-swatch ring, the current-frame ring, the drop-zone dash, the range-slider accent, the mirror guide lines on the canvas. Never behind text.
@@ -259,10 +259,10 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 ### Neutral
 - **Matte** (`matte`): the full-bleed stage behind the paper; also the app background.
-- **Paper**: a low-contrast checker under the artwork. Checks span 8 artwork pixels at normal editing zoom. Smaller sprites use smaller checks where there is room, and the checks grow in artwork pixels when zoomed far out. The small previews have their own checker styling.
+- **Paper**: a low-contrast checker under the artwork. Checks span 8 artwork pixels at normal editing zoom. Smaller sprites use smaller checks where there is room, and the checks grow in artwork pixels when zoomed far out. Layers and Animate thumbnails share the palette and scale the artwork-aligned checks to fit each thumbnail.
 - **Pixel Grid** (`grid`): optional hairlines between pixels at editing zoom. The grid starts off.
 - **Floating Surface** (`surface`): capsule bars, tool rail, palette bar, zoom capsule, timeline. Near-opaque (94 to 95%), no blur.
-- **Solid Sheet** (`surface-solid`): panels, popovers, menus, dialogs, notices, ruler strips, and the gap ring around the colour well.
+- **Solid Sheet** (`surface-solid`): panels, popovers, menus, dialogs, notices, ruler strips, and the gap ring around the color well.
 - **Raised Segment** (`seg-on`): the selected segment of a segmented control.
 - **Hairline** (`border`) and **Separator** (`separator`): 0.5px edges on floating groups and sheets; dividers in bars.
 - **Fills** (`fill`, `fill-2`): `fill` for pressed toggles, secondary buttons and the off-switch track; `fill-2` for fields, segmented tracks, preset chips and the export preview's stage.
@@ -274,9 +274,9 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 ### Named Rules
 **The One Blue Rule.** Blue means selected, focused, or the one primary action, and nothing else.
 
-**The Signal Colour Rule.** Green appears only on a switch that is on; red only for danger and errors.
+**The Signal Color Rule.** Green appears only on a switch that is on; red only for danger and errors.
 
-**The Colourless Chrome Rule.** The matte and surfaces stay neutral grey. The only chroma in the chrome is the user's own palette in the palette bar.
+**The Colorless Chrome Rule.** The matte and surfaces stay neutral gray. The only chroma in the chrome is the user's own palette in the palette bar.
 
 **Artboard contrast.** The transparency background follows the editor theme until the artist chooses light or dark in View. Background and grid choices affect only the editing view.
 
@@ -286,7 +286,7 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 ### Hierarchy
 - **Title** (600, 15px, 20px): dialog titles only.
-- **Label** (600, 13px, 18px): the tool name in the options bar and popover, the document title, labelled buttons, panel titles, stepper values.
+- **Label** (600, 13px, 18px): the tool name in the options bar and popover, the document title, labeled buttons, panel titles, stepper values.
 - **Body** (400, 13px, 18px): controls, menu items, field text, hints. Option labels and layer names step to 500.
 - **Label Small** (600, 12px): the zoom readout, section titles, shortcut-sheet group headings, tooltip names.
 - **Caption** (400, 11 to 12px, 14 to 16px): option explanations, tooltip descriptions, layer sub-lines, frame numbers.
@@ -296,31 +296,31 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 **The Sentence Case Rule.** Every label, title and menu item is sentence case.
 
-**The Plain Words Rule.** Labels use everyday words: "Clean lines", "Mirror left–right", "This area / Everywhere", "Box / Same colour", "New drawing", "Hide controls". A technical term may follow in the explanation ("pixel-perfect"), never lead. Zoom and export size use the same word: a multiplier ("20×", "8×").
+**The Plain Words Rule.** Labels use everyday words: "Clean lines", "Mirror left–right", "This area / Everywhere", "Box / Same color", "New drawing", "Hide controls". A technical term may follow in the explanation ("pixel-perfect"), never lead. Zoom and export size use the same word: a multiplier ("20×", "8×").
 
 ## Layout
 
-Canvas first: the stage fills the host and the paper is fitted into the room the chrome leaves, placed among the floating groups rather than inside bands cut off each edge. It keeps the same 12px from the host edge as the groups and 8px from each group, and takes the largest whole zoom (whole CSS pixels on whole-ratio screens; exact below 1×) that sits as near the centre as it can. A group that opens clear of the paper (Layers beside it) leaves it exactly where it was; the tool-options row is reserved whole, so switching tools never moves it. On compact hosts the Layers sheet is dodged too, unless that would shrink the paper below half its zoom or 128px, when the sheet covers it in place. Floating groups sit 12px from the host edge.
+Canvas first: the stage fills the host and the paper is fitted into the room the chrome leaves, placed among the floating groups rather than inside bands cut off each edge. It keeps the same 12px from the host edge as the groups and 8px from each group, and takes the largest whole zoom (whole CSS pixels on whole-ratio screens; exact below 1×) that sits as near the center as it can. A group that opens clear of the paper (Layers beside it) leaves it exactly where it was; the tool-options row is reserved whole, so switching tools never moves it. On compact hosts the Layers sheet is dodged too, unless that would shrink the paper below half its zoom or 128px, when the sheet covers it in place. Floating groups sit 12px from the host edge.
 
 Wide hosts (more than 640px):
 - Top-left capsule: Document (title, unsaved dot, chevron). Undo and Redo join it with the first edit and then stay.
-- Top-centre capsule: the active tool's name, its main option, any option that is switched on, and More options. When it would touch a side capsule it slides along the top row, as near the centre as it fits.
-- Top-right capsule: Animate, Layers, separator, Export, Save (hosts only).
-- Left, vertically centred: the tool rail (seven circular tools, one rule between the drawing tools and the rest).
-- Bottom centre: the palette bar (colour well, up to twelve swatches, more by scrolling). It sits under the middle of the paper and keeps clear of the rail and the zoom capsule. With the timeline open the two share the bottom row when both fit (colours on the left, the timeline on the right, the pair centred together under the paper); otherwise the palette bar sits above the timeline, both centred on the same line (nudged only as far as the wider timeline needs).
-- Bottom-right: zoom capsule (minus, multiplier, plus). Press the multiplier to open View. Fit shows in it while the view is not the fitted one, and goes again after a fit. The pointer position joins it while rulers are on.
+- Top-center capsule: the active tool icon, its main option, and any option that is switched on. The icon's chevron opens the full options. When the capsule would touch a side capsule it slides along the top row, as near the center as it fits.
+- Top-right capsule: Layers, Animate, Panels, separator, Export, Save (hosts only).
+- Left, vertically centered: the tool rail (seven circular tools, one rule between the drawing tools and the rest).
+- Bottom center: the palette bar (color well, up to twelve swatches, more by scrolling). It sits under the middle of the paper and keeps clear of the rail and the zoom capsule. With the timeline open the two share the bottom row when both fit (colors on the left, the timeline on the right, the pair centered together under the paper); otherwise the palette bar sits above the timeline, both centered on the same line (nudged only as far as the wider timeline needs).
+- Bottom-right: zoom capsule (minus, multiplier, plus). Press the multiplier to open Zoom. Fit shows in it while the view is not the fitted one, and goes again after a fit. The pointer position joins it while rulers are on.
 - Layers opens below the top-right capsule at 208px wide (288px with a coarse pointer). Drag its left edge to change its width, or focus the handle and use Left and Right. The right edge stays in place. The grip appears on panel hover or keyboard focus, and stays visible on touch. On compact hosts, Layers starts as a full-width sheet with resizing available on touch. The Layers button opens and closes it. Its header and opacity row are as tall as a bar. A layer caption shows “Locked · Hidden” when both states apply. Hide and Lock appear on hover or focus with a fine pointer and stay in view on touch. A name too long for its room fades out at its end, like the swatch strip. At its narrowest, Layers shows each thumbnail beside its two action buttons. Names and captions return as the panel widens, and opacity remains available from Layer actions. The timeline is a capsule at the bottom center, exactly as tall as the palette bar.
-- Hosts under 460px tall (520px with the timeline): the palette bar steps back and the colour well joins the rail.
+- Hosts under 460px tall (520px with the timeline): the palette bar steps back and the color well joins the rail.
 
 Compact hosts (640px or less): a bottom stack, bottom to top:
 1. The timeline, when open.
-2. The palette row: colour well, a scrolling swatch strip, the Options button.
+2. The palette row: color well, a scrolling swatch strip, the Options button.
 3. The tool dock.
 4. Selection actions, only while a selection is active.
 
 Tool options stay in the top row, between the side capsules, whenever they fit there (with labels, else icons only); the Options button then steps back. Only when the top row has no room do they open from the Options button.
 
-When two rows would squeeze the paper, or the dock would wrap, the dock shows only the current tool (pressing it opens all tools) and shares one row with the palette. Zoom moves under the top bars and hides on phones and tiny hosts (pinch and the Document menu cover it).
+When two rows would squeeze the paper, or the dock would wrap, the dock shows only the current tool (pressing it opens all tools) and shares one row with the palette. Zoom fits around the other controls, starting at the bottom right. The readout can stand alone and still opens the full Zoom menu.
 
 Measured rules, in order: side groups shed secondary buttons into the Document menu when they would collide (`tight` to `tiniest`); the options capsule slides along the top row, then shows icons only there, then drops to a second row (`ctx-below`), then shows icons only (`ctx-icons`), then collapses to one Options button (`ctx-collapsed`) on wide-but-short hosts.
 
@@ -337,7 +337,7 @@ The chrome floats on soft two-layer ambient shadows and a 0.5px hairline. The ca
 - **Pop** (`--pixiful-shadow-pop`): popovers, menus and dialogs.
 - **Artboard** (canvas shadow, blur 36px, offset-y 10px, `artboard-shadow`): the paper's single resting shadow.
 - **Raised segment**: the selected segment of a segmented control.
-- **Swatch ring** (`--pixiful-swatch-ring`): a hairline that keeps any swatch colour visible on any surface; selection adds a 2px surface gap and a 4px accent ring.
+- **Swatch ring** (`--pixiful-swatch-ring`): a hairline that keeps any swatch color visible on any surface; selection adds a 2px surface gap and a 4px accent ring.
 
 ### Named Rules
 **The Near-Opaque Rule.** Floating groups are 94 to 95% opaque with no blur; sheets are solid.
@@ -346,14 +346,14 @@ The chrome floats on soft two-layer ambient shadows and a 0.5px hairline. The ca
 
 ## Shapes
 
-Round, concentric geometry. Bars, the palette bar, the zoom capsule, notices and every button inside a bar are capsules. Tool buttons, the colour well and swatches are circles. Sheets step up with size: controls 8px, rows and tooltips 10px, the export stage 12px, panels and popovers 14px, dialogs 16px. The timeline is a capsule like the palette bar. Every bar is equally thick: each horizontal bar (document, tool options, panels and Export, colours, timeline, zoom, the compact dock) is one control plus 12px tall (44px, 56px on touch), and the vertical tool rail is exactly that wide. Only the Layers panel is larger. Nested shapes are concentric. Edges are 0.5px hairlines.
+Round, concentric geometry. Bars, the palette bar, the zoom capsule, notices and every button inside a bar are capsules. Tool buttons, the color well and swatches are circles. Sheets step up with size: controls 8px, rows and tooltips 10px, the export stage 12px, panels and popovers 14px, dialogs 16px. The timeline is a capsule like the palette bar. Every bar is equally thick: each horizontal bar (document, tool options, panels and Export, colors, timeline, zoom, the compact dock) is one control plus 12px tall (44px, 56px on touch), and the vertical tool rail is exactly that wide. Only the Layers panel is larger. Nested shapes are concentric. Edges are 0.5px hairlines.
 
 ## Motion
 
 Motion answers the person and then stops. All of it is off under `prefers-reduced-motion`.
 
 - **Press:** icon buttons, tools, segments, the well and frame tiles scale to 0.92 while pressed (140ms).
-- **Pop:** the icon of a newly active tool, a picked swatch and the colour well when its colour changes scale to 1.22 and back (300ms).
+- **Pop:** the icon of a newly active tool, a picked swatch and the color well when its color changes scale to 1.22 and back (300ms).
 - **Settle:** panels, popovers, menus and dialogs fade and scale in from 0.96 with a small overshoot (`--pixiful-spring`, 200ms). A switch thumb slides with the same curve.
 - **Breathe:** the first-run cue under the paper dims twice, then rests. It is fully visible from the first frame.
 - **Recede:** the chrome fades while drawing (see the Recede Rule).
@@ -373,13 +373,13 @@ Motion answers the person and then stops. All of it is off under `prefers-reduce
 A vertical floating capsule, 6px padding, 4px gap; 40px circular tools with 21px icons. The selected tool fills deep blue. On compact hosts it is a horizontal dock.
 
 ### Palette bar (signature)
-- **Colour well:** a 40px button showing the main colour as a large circle with the second colour tucked behind it. It opens the colour popover.
-- **Swatch strip:** the document palette in order. Each swatch is a 30px-wide target with a 22px dot (44 / 30 on touch). The current colour carries the accent ring. Click picks the main colour; right-click picks the second colour. The strip is a listbox with one tab stop. Where it continues off the edge it fades.
+- **Color well:** a 40px button showing the main color as a large circle with the second color tucked behind it. It opens the color popover.
+- **Swatch strip:** the document palette in order. Each swatch is a 30px-wide target with a 22px dot (44 / 30 on touch). The current color carries the accent ring. Click picks the main color; right-click picks the second color. The strip is a listbox with one tab stop. Where it continues off the edge it fades.
 - **Options button** (compact hosts only): opens the tool options popover.
 - The default palette is ordered like a box of crayons: twelve basics first, then twelve shades.
 
 ### Tool options
-- **Bar:** tool name (600), separator, the main option (size stepper, shape or mode segments), a chip for each mirror that is on, selection actions when a selection exists, and More options. Clean lines starts off and lives in the popover.
+- **Bar:** tool icon with a chevron, separator, the main option (size stepper, shape or mode segments), a chip for each enabled mirror, and selection actions when a selection exists. Clean lines starts off and lives in the popover.
 - **Popover:** the tool name, then every option as a row. Steppers and segments sit to the right of a 500-weight label. On/off options are switch rows: label, one explanation line in `label-2`, and a 38x22 switch (`fill` off, `success` on).
 - A selection adds its actions (flip, rotate, crop, erase, Deselect, Done) to whatever tool is active.
 
@@ -388,26 +388,26 @@ A solid plate (`tip`), 10px radius, 12px text: name in 600, the shortcut dimmed,
 
 ### Segmented control and fields
 - **Segmented:** `fill-2` track, 2px padding; the checked segment rises on `seg-on`.
-- **Field:** borderless, `fill-2` background, 8px radius, 32px tall, tabular numerals. Selects get a 16px chevron.
+- **Field:** borderless, `fill-2` background, 8px radius, 32px tall, tabular numerals. Selects use the same trailing 14px chevron as dropdown buttons.
 - **Range:** native slider with the indicator blue.
 
 ### Panels and lists (Layers)
 `surface-solid`, 14px radius, float shadow. Rows are at least 40px high (52px on touch) with a frame-sized thumbnail, a name and room for a caption. The selected row takes the blue tint.
 
-### Timeline
-A floating capsule as tall as the palette bar (44px, 56px on touch), with transport icons, frame tiles and a frame-time field. A frame tile is its thumbnail edge to edge, 4px taller than a control (36px, 48px on touch), with the frame number on a small dark badge in the bottom-left corner, which reads on any thumbnail. The current frame gets a 2px blue ring, and its badge turns the same blue and tucks into the ring's corner; the frame on screen during playback gets an outline. Onion skin is off by default; when the user turns it on (O, the timeline button or the View menu) it is drawn under the current frame, so the frame being drawn keeps its true colours.
+### Animate
+A floating capsule as tall as the palette bar (44px, 56px on touch), with transport icons, frame tiles and a frame-time field. A frame tile is its thumbnail edge to edge, 4px taller than a control (36px, 48px on touch), with the frame number on a small dark badge in the bottom-left corner, which reads on any thumbnail. The current frame gets a 2px blue ring, and its badge turns the same blue and tucks into the ring's corner; the frame on screen during playback gets an outline. Onion skin is off by default. Turn it on with O, the timeline control or the Animate menu to show neighboring frames beneath the current frame.
 
 ### Menus and popovers
-- **Popover:** `surface-solid`, 14px radius, pop shadow, anchored to its control. The colour popover opens above the well; kept open (pinned), it steps aside into the matte beside the paper when there is room.
-- **Menu rows:** 30px (44px coarse), 18px icon, right-aligned shortcut text; hover and focus fill the row deep blue.
-- **Document menu:** shows only what is not already on screen. Undo, Redo, Show layers and Show timeline appear when their buttons are hidden; Fit and View options appear when the whole zoom capsule is hidden. A menu taller than its host scrolls, with a soft shadow at the edge it continues past.
+- **Popover:** `surface-solid`, 14px radius, pop shadow, anchored to its control. The color popover opens above the well; kept open (pinned), it steps aside into the matte beside the paper when there is room.
+- **Menu rows:** 30px (44px coarse), with an 18px leading icon. Shortcuts, submenu chevrons and selection checkmarks occupy the trailing edge. Single-key shortcuts are centered in the same width as a chevron. Hover and focus fill the row deep blue.
+- **Main menu:** Open, New, Save and Export come first. Edit, Drawing, View, Layers, Animate and Palette group related commands. Pixiful's version opens the app submenu. Panel menus share the relevant commands and their focus behavior. A menu taller than its host scrolls. See the [menu inventory](docs/design/design-system.md#menu-inventory).
 
 ### Dialogs
 Sheet-like, `surface-solid`, 16px radius, pop shadow, up to 420px inside a scrim local to the editor host. Rows: a `label-2` label (min 64px) then the control. Actions are capsules, right-aligned, wrapping on narrow hosts.
 - **Export:** a preview on a `fill-2` stage (this frame, the animation playing, or the whole sheet), a size segment (1×, 2×, 4×, 8×, Custom) that starts at the largest size within 512px, the resulting pixel size, and the file name.
 
-### Colour popover
-Main and second colour targets, swap, keep open; the palette grid; a 132px saturation/value field, hue and opacity strips, a preview chip and a hex field.
+### Color popover
+Main and second color targets, swap, keep open; the palette grid; a 132px saturation/value field, hue and opacity strips, a preview chip and a hex field.
 
 ### Notices
 A capsule on `surface-solid` below the top bars; errors turn the text `danger`.
@@ -428,12 +428,12 @@ Lucide (ISC), vendored: 24-unit grid, 1.75px stroke, round caps and joins. One i
 - **Do** keep the artwork boundary visible in both themes.
 - **Do** show one main option per tool in the bar, and give every other option a label and one plain line in the popover.
 - **Do** show a mirror in the bar while it is on, so a setting that changes every stroke is never out of sight.
-- **Do** show in menus only what is not already on screen.
+- **Do** keep main-menu paths stable as toolbar controls adapt to the host.
 - **Do** let a control arrive when it has something to do: Undo and Redo after the first edit (they then stay), Fit while the view is not fitted.
 - **Do** use `accent` for rings and indicators and `accent-fill` for filled states that carry text or an icon.
 - **Do** give every control a `data-tip` (name, shortcut, one plain line) and an accessible name.
 - **Do** adapt with container queries and measurement on the editor's box.
-- **Do** expose any new colour, size or radius as a `--pixiful-` custom property with dark, light and auto values.
+- **Do** expose any new color, size or radius as a `--pixiful-` custom property with dark, light and auto values.
 - **Do** set every duration to 0 under reduced motion.
 
 ### Don't:

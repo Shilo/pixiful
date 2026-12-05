@@ -3,11 +3,11 @@ import { expect, test } from "@playwright/test";
 import { click, openApp, pixelAt, shadow } from "./helpers.js";
 
 test.describe("round-3 review regressions", () => {
-  test("#1 typing a hex value keeps focus and commits the full colour", async ({ page }) => {
+  test("#1 typing a hex value keeps focus and commits the full color", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);
     await ed.locator(".well").click();
-    const hex = ed.getByRole("textbox", { name: "Hex colour" });
+    const hex = ed.getByRole("textbox", { name: "Hex color" });
     await hex.fill("");
     await hex.pressSequentially("#12abef");
     await expect(hex).toBeFocused();

@@ -1,5 +1,5 @@
 /**
- * Colours are packed 32-bit integers laid out to match a little-endian
+ * Colors are packed 32-bit integers laid out to match a little-endian
  * `Uint32Array` view over RGBA bytes (`ImageData.data`): 0xAABBGGRR.
  * Every browser engine we target is little-endian; `assertLittleEndian`
  * guards the assumption at startup.

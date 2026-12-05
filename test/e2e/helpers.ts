@@ -22,7 +22,7 @@ export async function openApp(page: Page, opts: { keepStorage?: boolean } = {}) 
   return { errors };
 }
 
-/** Client coordinates of the centre of document pixel (x, y). */
+/** Client coordinates of the center of document pixel (x, y). */
 export async function docToClient(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
   // The viewport publishes its geometry (device px) on the canvas: panX,panY,zoom,dpr.
   await page.waitForFunction(() => !!document.querySelector("pixiful-editor")?.shadowRoot?.querySelector(".stage canvas")?.getAttribute("data-view"));
@@ -51,7 +51,7 @@ export async function pixelAt(page: Page, x: number, y: number): Promise<[number
   }, [x, y] as const);
 }
 
-/** Picks a palette colour through the colour popover (as a user would). */
+/** Picks a palette color through the color popover (as a user would). */
 export async function pickColor(page: Page, hex: string) {
   const ed = page.locator("pixiful-editor");
   await ed.locator(".well").click();

@@ -1,4 +1,5 @@
 import type { ProjectFile } from "./core/project.js";
+import type { IconName } from "./ui/icons.js";
 
 /** Anything the editor can open as an image. */
 export type ImageSource = Blob | File | string | URL | ImageBitmap | HTMLImageElement | HTMLCanvasElement | ImageData;
@@ -61,10 +62,10 @@ export interface PixelEditorOptions {
   projectDownload?: boolean;
   /**
    * Extra rows for the Document menu, read each time the menu opens (return an
-   * empty array to show none). For app-level actions such as "Recover the
-   * previous drawing". A row whose `run` throws shows the error as a notice.
+   * empty array to show none). Use `section: "app"` for an action in the
+   * Pixiful submenu. A row whose `run` throws shows the error as a notice.
    */
-  documentMenuItems?: () => ReadonlyArray<{ label: string; run: () => void | Promise<void>; disabled?: boolean }>;
+  documentMenuItems?: () => ReadonlyArray<{ label: string; run: () => void | Promise<void>; disabled?: boolean; section?: "app"; icon?: IconName }>;
   /** Called after every edit, undo or redo, and on rename (debounce it before doing heavy work). */
   onChange?: () => void;
   /** Called when the document is replaced (new, open, project load). */
@@ -88,7 +89,7 @@ export interface ToolOptions {
   mirrorY: boolean;
   /** Drop the extra corner pixel of 1 px pencil strokes ("Clean lines" in the UI). */
   pixelPerfect: boolean;
-  /** Fill tool: the clicked area only, or every pixel of that colour. */
+  /** Fill tool: the clicked area only, or every pixel of that color. */
   fillMode: "area" | "everywhere";
   /** Rectangle and oval shapes are drawn filled. */
   shapeFilled: boolean;

@@ -209,7 +209,7 @@ export class PixelDocument {
     return this.cels.get(PixelDocument.key(layerId, frameId));
   }
 
-  /** Composited colour of one pixel of a frame (visible layers only), without allocating. */
+  /** Composited color of one pixel of a frame (visible layers only), without allocating. */
   compositePixel(frameId: string, x: number, y: number): Color {
     if (x < 0 || y < 0 || x >= this.width || y >= this.height) return 0;
     const i = y * this.width + x;

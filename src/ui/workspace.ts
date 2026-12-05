@@ -11,16 +11,20 @@ import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { createColorPicker } from "./colorpicker.js";
-import { alt, clear, h, mod, shift } from "./dom.js";
+import { alt, clear, dropdownButton, h, mod, shift } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls, selectBox } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
+import { openMenu, type MenuItem } from "./menu.js";
+import { ANIMATE_PANEL, PANELS, PANELS_MENU_LABEL } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
 import { STYLES } from "./styles.js";
-import type { FitRoom } from "./fit.js";
-import { Viewport, type CanvasBackdrop } from "./viewport.js";
+import { place, type FitRoom } from "./fit.js";
+import { checkerStep, Viewport, type CanvasBackdrop } from "./viewport.js";
 
-/** A colour as people say it: "Transparent" for an empty colour, which paints as the eraser does. */
+declare const __PIXIFUL_VERSION__: string;
+
+/** A color as people say it: "Transparent" for an empty color, which paints as the eraser does. */
 const colorName = (c: Color): string => (c >>> 24 === 0 ? "Transparent" : toHex(c));
 
 interface ToolDef {
@@ -39,8 +43,8 @@ import { refusedError } from "../core/session.js";
 const TOOLS: ToolDef[] = [
   { id: "pencil", name: "Pencil", key: "B", icon: "pencil", about: "Draw one pixel at a time" },
   { id: "eraser", name: "Eraser", key: "E", icon: "eraser", about: "Rub pixels out" },
-  { id: "fill", name: "Fill", key: "G", icon: "fill", about: "Fill an area with your colour" },
-  { id: "picker", name: "Eyedropper", key: "I", icon: "picker", about: "Pick a colour from the canvas. Right-click for the secondary colour." },
+  { id: "fill", name: "Fill", key: "G", icon: "fill", about: "Fill an area with your color" },
+  { id: "picker", name: "Eyedropper", key: "I", icon: "picker", about: "Pick a color from the canvas. Right-click for the secondary color." },
   { id: "shape", name: "Shapes", key: "U", icon: "shape", about: "Lines, rectangles and ovals" },
   { id: "select", name: "Select", key: "M", icon: "select", about: "Mark part of your drawing to move or change it" },
   { id: "move", name: "Move", key: "V", icon: "move", about: "Slide your drawing around" },
@@ -122,13 +126,15 @@ export class Workspace {
     fit: HTMLButtonElement;
     layersBtn: HTMLButtonElement;
     animateBtn: HTMLButtonElement;
+    panelsBtn: HTMLButtonElement;
     saveBtn: HTMLButtonElement | null;
     rail: HTMLElement;
     exportBtn: HTMLButtonElement;
     palette: HTMLElement;
     quick: HTMLDivElement;
     quickOptions: HTMLButtonElement;
-    ctxMore: HTMLButtonElement;
+    zoomBar: HTMLDivElement;
+    toolOptionsTrigger: HTMLButtonElement;
     tip: HTMLDivElement;
     well: HTMLButtonElement;
     wellA: HTMLSpanElement;
@@ -151,13 +157,14 @@ export class Workspace {
     onionBtn: HTMLButtonElement;
     coords: HTMLSpanElement;
     exitFocus: HTMLButtonElement;
+    exitMinimalFocus: HTMLButtonElement;
     startHint: HTMLDivElement;
     optionsMore: HTMLButtonElement;
     live: HTMLDivElement;
   };
-  private drawerOpen = false;
+  private drawerOpen = PANELS.find((panel) => panel.id === "layers")!.defaultVisible;
   private drawerTouched = false;
-  private framesOpen = false;
+  private framesOpen: boolean = ANIMATE_PANEL.defaultVisible;
   private get timelineAvailable(): boolean {
     return this.editor.clips === null || this.editor.activeClip !== null;
   }
@@ -167,6 +174,8 @@ export class Workspace {
   /** The control the open popover belongs to. */
   private popoverAnchor: HTMLElement | null = null;
   private popoverCleanup: (() => void) | null = null;
+  private popoverKeepOpen: (() => boolean) | undefined;
+  private restoreParentPopover: (() => void) | null = null;
   private saving = false;
   private disposers: Array<() => void> = [];
   private renderQueued = false;
@@ -239,35 +248,47 @@ export class Workspace {
     // Leading group: the document and its history.
     e.docName = h("span", { class: "name" }, this.title);
     e.dirtyDot = h("span", { class: "dot", hidden: true });
-    e.docBtn = h("button", { type: "button", class: "doc-btn", "aria-haspopup": "menu", "data-tip": tip("Document", undefined, "New, open, save and resize") }, h("span", { class: "doc-glyph", html: icon("file") }), e.docName, e.dirtyDot, h("span", { html: icon("chevronDown") }));
+    e.docBtn = dropdownButton({ class: "doc-btn", "aria-haspopup": "menu", "data-tip": tip("Main menu", undefined, "Project actions, editing and view options") },
+      h("span", { class: "file-menu-glyph", html: icon("menu") }), e.docName, e.dirtyDot);
     e.undo = iconBtn("undo", "Undo", tip("Undo", `${mod}Z`), () => this.undoAnnounced());
     e.redo = iconBtn("redo", "Redo", tip("Redo", `${mod}${shift}Z`), () => this.redoAnnounced());
     // Undo and Redo join the bar with the first edit: before it there is nothing to undo.
     e.undo.classList.add("hist");
     e.redo.classList.add("hist");
-    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, h("span", { class: "sep hist" }), e.undo, e.redo);
+    e.exitFocus = iconBtn("panels", "Show controls", tip("Show controls", "F"), () => this.setFocusMode(false));
+    e.exitFocus.hidden = true;
+    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, h("span", { class: "sep hist" }), e.undo, e.redo, e.exitFocus);
 
-    // Centre group: the active tool, named, with its main option.
+    // Active tool and its main option. Each layout uses the same options trigger.
+    const toolOptionsButton = (className: string) => {
+      const button = dropdownButton({ class: `${className} tool-options-trigger`, "aria-haspopup": "dialog", "aria-label": "Tool options" },
+        h("span", { class: "tool-glyph" }));
+      this.bindPopoverButton(button, () => this.openOptionsPopover(button));
+      return button;
+    };
     e.nativeOptions = h("div", { class: "native-options" });
     e.hostOptions = h("div", { class: "host-options-inline", hidden: true });
     this.hostOptionControls = new HostChromeControls(e.hostOptions);
-    e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": "Tool options" }, e.nativeOptions, e.hostOptions);
-    e.optionsMore = h("button", { type: "button", class: "float options-more", "aria-haspopup": "dialog", "aria-label": "Tool options" }, h("span", { html: icon("sliders") }), h("span", {}, "Options"));
-    e.optionsMore.addEventListener("click", () => this.openOptionsPopover(e.optionsMore));
-    e.ctxMore = h("button", { type: "button", class: "icon ctx-more", "aria-label": "More options", "aria-haspopup": "dialog", "data-tip": "More options", html: icon("more") });
-    e.ctxMore.addEventListener("click", () => this.openOptionsPopover(e.ctxMore));
+    e.toolOptionsTrigger = toolOptionsButton("icon");
+    e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": "Tool options" }, e.toolOptionsTrigger, e.nativeOptions, e.hostOptions);
+    e.optionsMore = toolOptionsButton("float options-more");
 
     // Trailing group: panels and the one primary action.
-    e.layersBtn = h("button", { type: "button", class: "labelled layers-btn", "aria-pressed": "false", "aria-label": "Layers", "data-tip": tip("Layers", undefined, "Stack parts of your drawing"), html: icon("layers") }, h("span", { class: "label-text" }, "Layers"));
-    e.animateBtn = h("button", { type: "button", class: "labelled", "aria-pressed": "false", "aria-label": "Animate", "data-tip": tip("Animate", undefined, "Add frames and play them"), html: icon("frames") }, h("span", { class: "label-text" }, "Animate"));
+    const panelButtons = PANELS.map((panel) => {
+      const label = panel.label;
+      const button = iconBtn(panel.icon, label, label, () => {
+        if (panel.id === "timeline") this.toggleTimelineByUser();
+        else this.togglePanel(panel.id);
+      }, { "data-panel-shortcut": panel.id, "aria-pressed": String(panel.defaultVisible), class: "icon panel-shortcut" });
+      if (panel.id === "layers") e.layersBtn = button;
+      if (panel.id === "timeline") e.animateBtn = button;
+      return button;
+    });
+    e.panelsBtn = iconBtn("more", PANELS_MENU_LABEL, tip(PANELS_MENU_LABEL, undefined, "Choose which panels are visible"), undefined, { "aria-haspopup": "menu" });
+    this.bindPopoverButton(e.panelsBtn, () => this.menu(e.panelsBtn, this.panelVisibilityItems(), "below"));
     const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
     // Export is the standalone editor's primary action, but only once there is something to export.
-    e.exportBtn = h(
-      "button",
-      { type: "button", class: hostSaves ? "labelled" : "labelled export-btn", "data-tip": tip("Export", `${mod}${shift}E`, "Download or copy your picture"), "aria-label": "Export", onclick: () => this.openExportDialog() },
-      h("span", { html: icon("share") }),
-      h("span", { class: "label-text" }, "Export"),
-    );
+    e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, "Download or copy your picture"), () => this.openExportDialog(), { class: hostSaves ? "icon" : "icon export-btn" });
     // Always built: shown by the `onSave` option (standalone hosts) or by the host controller's
     // setSaveControl() in a host session, where it requests the host's save.
     e.saveText = h("span", { class: "save-text" }, this.opts.saveLabel ?? "Save");
@@ -277,12 +298,11 @@ export class Workspace {
     const closeLabel = this.opts.closeLabel ?? "Close editor";
     const closeBtn = this.opts.onClose ? iconBtn("close", closeLabel, closeLabel.replaceAll("|", "/"), () => this.opts.onClose?.(), { class: "icon close-btn" }) : null;
     // When space is tight, Animate steps back into the Document menu first; Redo next.
-    e.animateBtn.classList.add("opt");
     if (hostSaves) e.exportBtn.classList.add("opt");
     e.redo.classList.add("opt2");
     e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
     e.toolbarFit.hidden = true;
-    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.animateBtn, e.layersBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
+    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, panelButtons.filter((_, i) => !PANELS[i]!.defaultVisible), e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
@@ -303,18 +323,18 @@ export class Workspace {
           html: icon(t.icon),
           onclick: (ev: Event) => {
             // Narrowest hosts show only the current tool: pressing it opens the full set.
-            if (this.app.classList.contains("tools-collapsed") && this.editor.tool === t.id) return this.openToolsPopover(ev.currentTarget as HTMLElement);
+            if (this.app.classList.contains("tools-collapsed") && this.editor.tool === t.id) return this.toggleToolsPopover(ev.currentTarget as HTMLElement);
             this.editor.setTool(t.id);
           },
         }),
       );
     }
 
-    // Palette bar: the current colour and the palette's swatches, always in reach.
+    // Palette bar: the current color and the palette's swatches, always in reach.
     e.wellB = h("span", { class: "b checks" });
     e.wellA = h("span", { class: "a checks" });
-    e.well = h("button", { type: "button", class: "well", "aria-label": "Colours", "aria-haspopup": "dialog", "data-tip": tip("Colours", "X swaps", "Mix any colour and edit the palette") }, e.wellB, e.wellA);
-    e.well.addEventListener("click", () => this.openColors("primary"));
+    e.well = h("button", { type: "button", class: "well", "aria-label": "Colors", "aria-haspopup": "dialog", "data-tip": tip("Colors", "X swaps", "Mix any color and edit the palette") }, e.wellB, e.wellA);
+    this.bindPopoverButton(e.well, () => this.openColors("primary"));
     e.quick = h("div", { class: "quick", role: "listbox", "aria-label": "Palette", "aria-orientation": "horizontal" });
     roving(e.quick, ".swatch");
     // A mouse wheel moves along the strip.
@@ -324,9 +344,8 @@ export class Workspace {
       e.quick.scrollLeft += ev.deltaY;
     }, { passive: false });
     e.quick.addEventListener("scroll", () => this.syncQuickFade(), { passive: true });
-    e.quickOptions = h("button", { type: "button", class: "icon quick-options", "aria-label": "Tool options", "aria-haspopup": "dialog", "data-tip": "Tool options", html: icon("sliders") });
-    e.quickOptions.addEventListener("click", () => this.openOptionsPopover(e.quickOptions));
-    e.palette = h("div", { class: "float palette", role: "toolbar", "aria-label": "Colours" }, e.well, e.quick, e.quickOptions);
+    e.quickOptions = toolOptionsButton("icon quick-options");
+    e.palette = h("div", { class: "float palette", role: "toolbar", "aria-label": "Colors" }, e.well, e.quick, e.quickOptions);
 
     // Stage
     e.canvas = h("canvas", { tabindex: 0, "aria-label": canvasLabel(32, 32), role: "application", "aria-roledescription": "drawing canvas" });
@@ -341,14 +360,13 @@ export class Workspace {
 
     // Zoom
     e.zoomLabel = h("span", { class: "zoom-value" });
-    e.zoom = h("button", {
-      type: "button",
+    e.zoom = dropdownButton({
       class: "zoom-btn",
       "aria-haspopup": "menu",
-      "data-tip": tip("View", undefined, "Zoom, canvas background and guides"),
-    }, e.zoomLabel, h("span", { class: "zoom-chevron", "aria-hidden": "true", html: icon("chevronDown") }));
+      "data-tip": tip("Zoom", undefined, "Zoom in, zoom out, fit or show actual size"),
+    }, e.zoomLabel);
     e.coords = h("span", { class: "coords", "aria-label": "Pointer position", hidden: true });
-    const zoombar = h(
+    const zoombar = e.zoomBar = h(
       "div",
       { class: "float zoombar", role: "toolbar", "aria-label": "View" },
       e.coords,
@@ -372,7 +390,9 @@ export class Workspace {
     );
     e.drawer = drawer.element;
     e.syncDrawerResize = drawer.syncResizeHandle;
-    e.drawer.querySelector('[aria-label="Layer actions"]')!.addEventListener("click", (ev) => this.openLayerMenu(ev.currentTarget as HTMLElement));
+    e.drawer.hidden = !this.drawerOpen;
+    const layerActions = e.drawer.querySelector<HTMLElement>('[aria-label="Layer actions"]')!;
+    this.bindPopoverButton(layerActions, () => this.openLayerMenu(layerActions));
 
     // Timeline
     e.playBtn = iconBtn("play", "Play", tip("Play", "Enter"), () => this.togglePlay());
@@ -383,7 +403,7 @@ export class Workspace {
     const wide = <T extends HTMLElement>(el: T) => (el.classList.add("wide-only"), el);
     const frameActions = e.frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
     frameActions.hidden = true;
-    frameActions.addEventListener("click", () => this.openFrameMenu(frameActions));
+    this.bindPopoverButton(frameActions, () => this.openFrameMenu(frameActions));
     e.prevFrame = iconBtn("prev", "Previous frame", tip("Previous frame", ","), () => this.editor.stepFrame(-1));
     e.nextFrame = iconBtn("next", "Next frame", tip("Next frame", "."), () => this.editor.stepFrame(1));
     // The active host clip's name (controller.setClips); hidden without clips.
@@ -392,7 +412,7 @@ export class Workspace {
     this.timelineControls = new HostChromeControls(e.timelineControls);
     e.frames = h(
       "section",
-      { class: "float timeline", "aria-label": "Animation", hidden: true },
+      { class: "float timeline", "aria-label": ANIMATE_PANEL.label, hidden: !this.framesOpen },
       wide(e.prevFrame),
       e.playBtn,
       wide(e.nextFrame),
@@ -409,12 +429,15 @@ export class Workspace {
       frameActions,
     );
 
-    e.exitFocus = h("button", { type: "button", class: "float exit-focus", hidden: true, onclick: () => this.setFocusMode(false) }, "Show controls");
+    e.exitMinimalFocus = h("button", { type: "button", class: "float exit-focus", hidden: true, onclick: () => this.setFocusMode(false) }, "Show controls");
     e.live = h("div", { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true" });
     e.tip = h("div", { class: "tip", "aria-hidden": "true", hidden: true });
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
     const feedback = h("div", { class: "feedback" }, e.hostStatus, e.notice);
-    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, e.drawer, e.frames, zoombar, feedback, e.exitFocus, e.live, e.hostStatusLive, e.tip);
+    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, e.drawer, e.frames, zoombar, feedback, e.exitMinimalFocus, e.live, e.hostStatusLive, e.tip);
+    for (const panel of PANELS) {
+      this.app.classList.toggle(`${panel.id}-off`, !panel.defaultVisible && panel.id !== "layers" && panel.id !== "timeline");
+    }
     this.root.append(style, this.app);
   }
 
@@ -449,23 +472,23 @@ export class Workspace {
    * fails on short hosts). Compact Layers is excluded unless `sheet`: it spans the host, so as a
    * band it would leave no room, but the artwork can still be placed clear of it.
    */
-  private chromeGroups(sheet = false): Array<{ edge: "top" | "right" | "bottom" | "left"; r: DOMRect; row: boolean }> {
+  private chromeGroups(sheet = false, exclude?: HTMLElement): Array<{ edge: "top" | "right" | "bottom" | "left"; r: DOMRect; row: boolean }> {
     if (this.app.dataset.chrome === "none") return [];
     const compact = this.app.clientWidth <= 640;
-    // Very short compact hosts keep the tool and the colour well at the bottom left: the artwork sits beside them.
+    // Very short compact hosts keep the tool and the color well at the bottom left: the artwork sits beside them.
     const beside = this.app.classList.contains("short");
     // Compact tool options that fit the top row sit there, like the wide options bar.
     const ctxTop = !compact || this.app.classList.contains("ctx-top");
     const out: Array<{ edge: "top" | "right" | "bottom" | "left"; r: DOMRect; row: boolean }> = [];
     for (const el of this.app.querySelectorAll<HTMLElement>(compact && !sheet ? ":scope > .float:not(.panel)" : ":scope > .float")) {
-      if (el.hidden || getComputedStyle(el).display === "none") continue;
+      if (el === exclude || el.hidden || getComputedStyle(el).display === "none") continue;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) continue;
       const edge: "top" | "right" | "bottom" | "left" =
         el.matches(".rail") ? (compact && !beside ? "bottom" : "left")
         : el.matches(".palette") ? (beside ? "left" : "bottom")
         : el.matches(".bar.ctx, .options-more") ? (ctxTop ? "top" : "bottom")
-        : el.matches(".zoombar") ? (compact ? "top" : "bottom")
+        : el === this.els.zoomBar ? (el.offsetTop < this.app.clientHeight / 2 ? "top" : "bottom")
         : el.matches(".timeline") ? "bottom"
         : el.matches(".panel") ? "right"
         : "top";
@@ -488,7 +511,7 @@ export class Workspace {
     const ins = { top: safe("t") + padding, right: safe("r") + padding, bottom: safe("b") + padding, left: safe("l") + padding };
     const a = this.app.getBoundingClientRect();
     if (!a.width || !a.height) return ins;
-    for (const { edge, r } of this.chromeGroups()) {
+    for (const { edge, r } of this.chromeGroups(false, this.els.zoomBar)) {
       const extent = edge === "top" ? r.bottom - a.top : edge === "bottom" ? a.bottom - r.top : edge === "left" ? r.right - a.left : a.right - r.left;
       ins[edge] = Math.max(ins[edge], extent + padding);
     }
@@ -500,13 +523,13 @@ export class Workspace {
    * gutter the floating groups keep, and each group grown by a small clearance. The artwork is
    * placed among the groups, not inside a band cut off each edge, so it uses the room beside them.
    */
-  private measureRoom(ignoreBottom = false, ignoreSheet = false): FitRoom {
+  private measureRoom(ignoreBottom = false, ignoreSheet = false, exclude?: HTMLElement): FitRoom {
     const style = getComputedStyle(this.app);
     const gap = Number.parseFloat(style.getPropertyValue("--pixiful-gap")) || 0;
     const edge = (side: string) => (Number.parseFloat(style.getPropertyValue(`--pixiful-safe-${side}`)) || 0) + gap;
     const a = this.app.getBoundingClientRect();
     const bounds = { x0: edge("l"), y0: edge("t"), x1: a.width - edge("r"), y1: a.height - edge("b") };
-    const obstacles = this.chromeGroups(!ignoreSheet)
+    const obstacles = this.chromeGroups(!ignoreSheet, exclude)
       .filter((g) => !(ignoreBottom && g.edge === "bottom"))
       .map(({ r, row }) => ({
         x0: row ? 0 : r.left - a.left - ART_CLEARANCE, y0: r.top - a.top - ART_CLEARANCE,
@@ -515,15 +538,44 @@ export class Workspace {
     return { bounds, obstacles };
   }
 
+  private layoutZoom(): void {
+    const zoom = this.els.zoomBar;
+    if (!zoom.offsetHeight) return;
+    const focused = this.root.activeElement as HTMLElement | null;
+    const { bounds, obstacles } = this.measureRoom(false, false, zoom);
+    const height = zoom.offsetHeight;
+    const y = bounds.y1 - height;
+    let position: ReturnType<typeof place> = null;
+    for (const density of ["full", "no-coords", "no-fit", "compact"] as const) {
+      zoom.dataset.density = density;
+      const width = zoom.offsetWidth;
+      const x = bounds.x1 - width;
+      position = place({ bounds: { ...bounds, x0: Math.max(bounds.x0, x), y0: Math.max(bounds.y0, y) }, obstacles }, width, height, x + width / 2, y + height / 2);
+      if (position) break;
+    }
+    const width = zoom.offsetWidth;
+    position ??= place({ bounds, obstacles }, width, height, bounds.x1 - width / 2, y + height / 2);
+    zoom.hidden = !position;
+    if (position) {
+      zoom.style.right = `${this.app.clientWidth - position.x - width}px`;
+      zoom.style.bottom = `${this.app.clientHeight - position.y - height}px`;
+    }
+    if (focused && zoom.contains(focused) && !focused.offsetWidth) {
+      const target = position ? this.els.zoom : this.els.docBtn;
+      if (target.offsetWidth) target.focus({ preventScroll: true });
+      else this.focus();
+    }
+  }
+
   /**
    * Places the floating groups by measurement rather than fixed breakpoints.
    *
    * Wide hosts: tools in a rail on the left, the palette bar at the bottom
-   * centre, tool options at the top centre. The options slide along the top
+   * center, tool options at the top center. The options slide along the top
    * row while they fit between the side groups, and only then drop to a second
    * row; the side groups shed secondary
    * buttons (still in the Document menu) when they would touch each other.
-   * On short wide hosts the palette bar steps back and the colour well joins
+   * On short wide hosts the palette bar steps back and the color well joins
    * the rail.
    *
    * Compact hosts (640 px wide or less): a bottom stack. The timeline at the
@@ -539,12 +591,13 @@ export class Workspace {
     const e = this.els;
     const before = `${app.className}|${e.well.parentElement === e.rail}`;
     const compact = app.clientWidth <= 640;
+    app.classList.toggle("file-compact", app.clientWidth <= 440);
     // Crossing the compact boundary moves groups without resizing them: refit once layout settles.
     if (compact !== this.lastCompact) {
       this.lastCompact = compact;
       requestAnimationFrame(() => requestAnimationFrame(() => this.refitChrome()));
     }
-    const timelineOpen = this.framesOpen && this.timelineAvailable;
+    const timelineOpen = this.framesOpen && this.timelineAvailable && !this.focusMode;
     app.classList.toggle("animating", timelineOpen);
     app.classList.toggle("ctx-live", !!(this.editor.selection || this.editor.floating));
     // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
@@ -558,6 +611,11 @@ export class Workspace {
     const pal = e.palette;
     const tl = e.frames;
     const ctx = e.options;
+    const zoom = e.zoomBar;
+    zoom.hidden = false;
+    zoom.dataset.density = "full";
+    zoom.style.removeProperty("right");
+    zoom.style.removeProperty("bottom");
     const px = (n: number) => `${Math.round(n)}px`;
     /** Compact hosts: positions the bottom stack from what is shown now (set below; rerun when that changes). */
     let stackCompact = (): void => {};
@@ -596,7 +654,7 @@ export class Workspace {
       this.protectedChromeBottom = bottom + gap;
       app.style.setProperty("--pixiful-protected-bottom", px(this.protectedChromeBottom));
     };
-    // Tool options slide along the top row, as near its centre as they can, while they fit
+    // Tool options slide along the top row, as near its center as they can, while they fit
     // whole between the side groups (with the full gutter either side).
     const fitCtxInRow = (): boolean => {
       const width = Math.max(ctx.offsetWidth, ctx.scrollWidth);
@@ -614,8 +672,8 @@ export class Workspace {
     }
 
     if (!compact) {
-      // Short hosts have no room for a bottom bar: the colour well joins the rail.
-      if (ar.height < (timelineOpen ? 520 : 460)) {
+      // Short hosts have no room for a bottom bar: the color well joins the rail.
+      if (rail.offsetWidth && this.panelVisible("colors") && ar.height < (timelineOpen ? 520 : 460)) {
         app.classList.add("pal-off");
         rail.append(e.well);
       }
@@ -637,7 +695,7 @@ export class Workspace {
         }
       }
       const rr = rail.getBoundingClientRect();
-      app.style.setProperty("--pixiful-tl-left", px(rr.right - ar.left + 12));
+      if (rr.width) app.style.setProperty("--pixiful-tl-left", px(rr.right - ar.left + 12));
       // Keep the timeline clear of an open Layers panel that reaches down to it.
       if (this.drawerReaches(tl.getBoundingClientRect().top)) app.style.setProperty("--pixiful-tl-right", px(ar.right - e.drawer.getBoundingClientRect().left + 12));
     } else {
@@ -653,17 +711,17 @@ export class Workspace {
       const tool = rail.querySelector<HTMLElement>("button[data-tool]")?.offsetHeight || 44;
       const single = rail.offsetHeight > tool + 24; // the dock would wrap onto two rows
       const top = hostTop ? this.protectedChromeBottom : sidesBottom + 8;
-      const base = ar.bottom - rail.getBoundingClientRect().bottom; // the bottom gutter
+      const base = rail.offsetHeight ? ar.bottom - rail.getBoundingClientRect().bottom : Number.parseFloat(getComputedStyle(rail).bottom) || 12;
       let collapse = single;
       if (!collapse) {
         const bottom = base + rail.offsetHeight + 8 + pal.offsetHeight + 8;
-        // Two rows would squeeze the artwork: tools and colours share one row instead.
+        // Two rows would squeeze the artwork: tools and colors share one row instead.
         const timeline = hostTop && timelineOpen ? tl.offsetHeight + 8 : 0;
         if (ar.height - top - bottom - timeline < Math.max(140, ar.height * 0.45)) collapse = true;
       }
       if (collapse) app.classList.add("tools-collapsed");
       // Even one row leaves the artwork less than MIN_ART of height: the swatches step back (the well
-      // still opens every colour, Options stays) and the artwork takes the room beside them.
+      // still opens every color, Options stays) and the artwork takes the room beside them.
       if (collapse && ar.height - top - (base + rail.offsetHeight + 8) < MIN_ART) app.classList.add("short");
       stackCompact = () => {
         const shown = (el: HTMLElement) => !!el.offsetHeight && getComputedStyle(el).display !== "none";
@@ -672,11 +730,14 @@ export class Workspace {
         app.style.setProperty("--pixiful-pal-b", px(base + tlRow));
         if (collapse) {
           app.style.setProperty("--pixiful-rail-b", px(base + tlRow));
-          app.style.setProperty("--pixiful-pal-l", px(rail.getBoundingClientRect().right - ar.left + 8));
+          if (shown(rail)) app.style.setProperty("--pixiful-pal-l", px(rail.getBoundingClientRect().right - ar.left + 8));
         } else app.style.setProperty("--pixiful-rail-b", px(base + tlRow + (shown(pal) ? pal.offsetHeight + 8 : 0)));
-        const stackTop = ar.bottom - Math.min(rail.getBoundingClientRect().top, shown(pal) ? pal.getBoundingClientRect().top : Infinity);
+        const stackTop = ar.bottom - Math.min(shown(rail) ? rail.getBoundingClientRect().top : Infinity, shown(pal) ? pal.getBoundingClientRect().top : Infinity, shown(tl) ? tl.getBoundingClientRect().top : Infinity, ar.bottom - base);
         app.style.setProperty("--pixiful-ctx-b", px(stackTop + 8));
       };
+      if (app.matches('[data-chrome="full"].colors-off:not(.ctx-top)')) {
+        app.style.setProperty("--pixiful-host-ctx-top", px(selectorsBottom + gap));
+      }
       stackCompact();
       // Selection actions that do not fit keep Erase, Deselect and Done; the rest stay in Options.
       if (!app.classList.contains("ctx-top") && ctx.scrollWidth > ctx.clientWidth + 1) app.classList.add("ctx-tight");
@@ -759,10 +820,10 @@ export class Workspace {
     const tlShown = timelineOpen && !app.classList.contains("tl-off");
     stackCompact();
     if (this.popoverAnchor === e.frameActions) {
-      const labels = this.frameMenuItems().map(({ label }) => label).join("|");
+      const labels = this.frameMenuItems().map((item) => typeof item === "string" ? item : item.label).join("|");
       if (!tlShown || e.frameActions.hidden || labels !== this.openFrameMenuLabels) {
         this.closePopover();
-        (tlShown ? e.playBtn : e.animateBtn).focus({ preventScroll: true });
+        (tlShown ? e.playBtn : e.animateBtn.offsetWidth ? e.animateBtn : e.panelsBtn).focus({ preventScroll: true });
       }
     }
     const timelineBarShown = tlShown || !e.timelineControls.hidden;
@@ -770,15 +831,14 @@ export class Workspace {
 
     if (!compact && !app.classList.contains("pal-off")) {
       // The palette bar sits under the middle of the artwork, between the rail and the zoom control.
-      // It keeps its full width before it keeps its centring.
-      const zoom = app.querySelector<HTMLElement>(".zoombar")!;
-      const lo = rail.getBoundingClientRect().right - ar.left + 12;
+      // It keeps its full width before it keeps its centering.
       let hi = ar.width - 12;
-      // The artwork centres on the middle of the room, whichever groups are open.
+      // The artwork centers on the middle of the room, whichever groups are open.
       const { bounds } = this.measureRoom();
+      const lo = rail.offsetWidth ? rail.getBoundingClientRect().right - ar.left + 12 : bounds.x0;
       let mid = (bounds.x0 + bounds.x1) / 2;
-      // With room for both, the colours and the timeline share the bottom row (colours first),
-      // centred together under the artwork: the timeline no longer takes a row of its own.
+      // With room for both, the colors and the timeline share the bottom row (colors first),
+      // centered together under the artwork: the timeline no longer takes a row of its own.
       let shared = false;
       if (timelineBarShown) {
         const tr = tl.getBoundingClientRect();
@@ -798,11 +858,11 @@ export class Workspace {
       if (shared) {
         // Placed above.
       } else if (timelineBarShown) {
-        // Stacked: the colours above the timeline, both centred on the artwork.
+        // Stacked: the colors above the timeline, both centered on the artwork.
         const tr = tl.getBoundingClientRect();
         const tlHi = this.drawerReaches(tr.top) ? e.drawer.getBoundingClientRect().left - ar.left - 12 : ar.width - 12;
         const tw = Math.min(tr.width, tlHi - lo);
-        // One centre for both, nudged only as far as the wider timeline needs.
+        // One center for both, nudged only as far as the wider timeline needs.
         mid = Math.max(lo + tw / 2, Math.min(tlHi - tw / 2, mid));
         const tlStart = mid - tw / 2;
         app.style.setProperty("--pixiful-tl-left", px(tlStart));
@@ -827,7 +887,7 @@ export class Workspace {
       const stack = [pal, rail, tl, ...(app.classList.contains("ctx-top") ? [] : [ctx])];
       let room = roomAbove(stack);
       if (room < 112 && !timelineBarShown) {
-        // Too short for the sheet above the colours: they step back while Layers is open.
+        // Too short for the sheet above the colors: they step back while Layers is open.
         app.classList.add("sheet-covers");
         stackCompact();
         room = roomAbove(stack);
@@ -835,19 +895,20 @@ export class Workspace {
       if (Number.isFinite(room)) e.drawer.style.maxHeight = `${Math.max(timelineBarShown ? 0 : 112, room)}px`;
       else e.drawer.style.removeProperty("max-height");
     } else e.drawer.style.removeProperty("max-height");
+    this.layoutZoom();
     // Feedback follows the top controls without contributing to their bounds.
-    const feedbackTop = compact ? bottomOf(app.querySelector<HTMLElement>(".zoombar")!) : bottomOf(ctx, e.optionsMore);
-    app.style.setProperty("--pixiful-feedback-top", px(Math.max(selectorsBottom, feedbackTop, bottomOf(e.exitFocus)) + 4));
+    const feedbackTop = Math.max(bottomOf(ctx, e.optionsMore), zoom.offsetTop < ar.height / 2 ? bottomOf(zoom) : 0);
+    app.style.setProperty("--pixiful-feedback-top", px(Math.max(selectorsBottom, feedbackTop, bottomOf(e.exitMinimalFocus)) + 4));
     this.syncQuickFade();
     if (tlShown && e.frameList.clientWidth !== this.lastFrameListWidth) this.revealFrame();
     this.lastFrameListWidth = e.frameList.clientWidth;
     if (`${app.className}|${e.well.parentElement === e.rail}` !== before) queueMicrotask(() => this.refitChrome());
     const anchor = this.popoverAnchor;
-    if (hostTop && anchor && !anchor.offsetWidth) {
+    if (anchor && !anchor.offsetWidth && (hostTop || anchor === e.zoom)) {
       const focused = this.popover?.contains(this.root.activeElement);
       this.closePopover();
       if (focused) {
-        const options = [e.ctxMore, e.optionsMore, e.quickOptions].find((button) => button.offsetWidth);
+        const options = (anchor === e.zoom ? [e.docBtn] : [e.toolOptionsTrigger, e.optionsMore, e.quickOptions]).find((button) => button.offsetWidth);
         if (options) options.focus();
         else this.focus();
       }
@@ -871,7 +932,7 @@ export class Workspace {
 
   /** The timeline is open and on screen (not stepped back for lack of room, class tl-off). */
   private get timelineShown(): boolean {
-    return this.timelineAvailable && this.framesOpen && !this.app.classList.contains("tl-off");
+    return !this.focusMode && this.timelineAvailable && this.framesOpen && !this.app.classList.contains("tl-off");
   }
 
   /**
@@ -880,7 +941,7 @@ export class Workspace {
    * it says why it cannot show, and the timeline returns when the host grows.
    */
   private toggleTimelineByUser(): void {
-    const noRoom = "No room for the timeline. Make the editor taller.";
+    const noRoom = `No room for the ${ANIMATE_PANEL.label} panel. Make the editor taller.`;
     if (this.framesOpen && this.app.classList.contains("tl-off")) {
       this.notify(noRoom);
       return;
@@ -894,11 +955,21 @@ export class Workspace {
   /** Re-places the open popover (host resize, rotation, chrome changes). */
   private repositionPopover: (() => void) | null = null;
 
+  private get focusMode(): boolean {
+    return this.app.classList.contains("focus-mode");
+  }
+
   setFocusMode(on: boolean): void {
+    if (on) while (this.popover) this.closePopover();
     this.app.classList.toggle("focus-mode", on);
     this.els.exitFocus.hidden = !on;
+    this.els.exitMinimalFocus.hidden = !on;
+    this.syncTimelineBar();
+    this.layoutChrome();
     this.refitChrome();
-    if (!on) this.focus();
+    const target = this.els.docBtn;
+    if (target.offsetWidth) target.focus({ preventScroll: true });
+    else this.focus();
   }
 
   // ================================================================== binding
@@ -991,10 +1062,8 @@ export class Workspace {
     }));
 
     roving(e.frameList, ".frame");
-    e.docBtn.addEventListener("click", () => this.openDocMenu());
-    e.zoom.addEventListener("click", () => this.openViewMenu());
-    e.layersBtn.addEventListener("click", () => this.toggleDrawer());
-    e.animateBtn.addEventListener("click", () => this.toggleTimelineByUser());
+    this.bindPopoverButton(e.docBtn, () => this.openDocMenu());
+    this.bindPopoverButton(e.zoom, () => this.menu(e.zoom, this.zoomItems(), undefined, "Zoom"));
 
     const host = this.root.host as HTMLElement;
     // Re-rendering a panel can remove the focused button, which would drop
@@ -1239,7 +1308,7 @@ export class Workspace {
     const twoStep = ed.tool === "shape" || (ed.tool === "select" && ed.settings.selectMode === "rect");
     const onCanvas = this.root.activeElement === this.els.canvas;
     if (ev.key === "Enter" && onCanvas && paintTool && !this.kbdCursor && !ed.floating) {
-      // The first Enter shows the crosshair (at the centre) rather than doing nothing.
+      // The first Enter shows the crosshair (at the center) rather than doing nothing.
       return handled(() => {
         const x = ed.doc.width >> 1;
         const y = ed.doc.height >> 1;
@@ -1278,7 +1347,7 @@ export class Workspace {
       if (ed.stroking) return handled(() => ed.cancelStroke());
       if (ed.floating) return handled(() => ed.cancelFloating());
       if (ed.selection) return handled(() => ed.deselect());
-      if (this.app.classList.contains("focus-mode")) return handled(() => this.setFocusMode(false));
+      if (this.focusMode) return handled(() => this.setFocusMode(false));
       return;
     }
     if (ev.key === "Delete" || ev.key === "Backspace") return handled(() => ed.deleteSelection());
@@ -1302,7 +1371,7 @@ export class Workspace {
       return handled(() => ed.nudge(d[0]!, d[1]!));
     }
     // Focus mode hides all chrome. (Not on Tab: that would trap keyboard users.)
-    if (k === "f" && !ev.shiftKey && !ev.altKey && !this.hostChrome?.timelineControls?.length) return handled(() => this.setFocusMode(!this.app.classList.contains("focus-mode")));
+    if (k === "f" && !ev.shiftKey && !ev.altKey && this.app.dataset.chrome !== "none") return handled(() => this.setFocusMode(!this.focusMode));
     if (k === "o" && !ev.shiftKey && !ev.altKey && !this.viewport.hasDisplay) return handled(() => ed.setOnionSkin(!ed.onionSkin));
     if (ev.key === "?" || (ev.shiftKey && k === "/")) return handled(() => this.openShortcuts());
   }
@@ -1373,7 +1442,7 @@ export class Workspace {
       this.shownTitle = this.title;
       this.app.dispatchEvent(new CustomEvent("pixiful-title", { detail: this.title, bubbles: true, composed: true }));
     }
-    e.docBtn.setAttribute("aria-label", `Document: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
+    e.docBtn.setAttribute("aria-label", `Main menu: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
     e.docBtn.dataset.tip = tip(this.title, undefined, ed.doc.can("replaceDocument") ? (ed.dirty ? "Not saved yet · new, open, save and resize" : "New, open, save and resize") : "Editor commands and recovery");
     // Export becomes the filled primary button once there is something to export.
     if (e.exportBtn.classList.contains("export-btn")) e.exportBtn.classList.toggle("primary", this.hasArt && !this.saveShown);
@@ -1455,7 +1524,7 @@ export class Workspace {
       this.els.fit.hidden = !adjusted;
     }
     this.els.zoomLabel.textContent = z;
-    this.els.zoom.setAttribute("aria-label", `View: zoom ${z}`);
+    this.els.zoom.setAttribute("aria-label", `Zoom: ${z}`);
     this.renderCoords();
   }
 
@@ -1513,7 +1582,7 @@ export class Workspace {
     );
   }
 
-  /** A labelled switch with one plain line of explanation (options popover). */
+  /** A labeled switch with one plain line of explanation (options popover). */
   private switchRow(label: string, about: string, on: boolean, set: (v: boolean) => void): HTMLElement {
     return h(
       "button",
@@ -1527,7 +1596,7 @@ export class Workspace {
   private matchesHostTool = () => false;
   private syncTimelineBar(): void {
     const hasContext = !this.els.timelineControls.hidden;
-    const open = this.timelineAvailable && this.framesOpen;
+    const open = this.timelineAvailable && this.framesOpen && !this.focusMode;
     this.els.frames.hidden = !open && !hasContext;
     this.els.frames.classList.toggle("context-only", !open && hasContext);
   }
@@ -1607,11 +1676,20 @@ export class Workspace {
     const s = ed.settings;
     const host = this.activeHostOptions;
     const hostName = host && ed.hostTool ? ed.hostTool : null;
-    const key = JSON.stringify([ed.tool, hostName, s, !!ed.selection, !!ed.floating, ed.isHolding, !!host?.details?.length]);
+    const activeHostTool = this.hostTools.find((tool) => tool.active());
+    const activeTool = TOOLS.find((tool) => tool.id === ed.tool);
+    const key = JSON.stringify([ed.tool, hostName, activeHostTool?.label, activeHostTool?.icon, s, !!ed.selection, !!ed.floating, ed.isHolding, !!host?.details?.length]);
     const changed = key !== this.lastOptionsKey;
     if (changed) {
       this.lastOptionsKey = key;
-      this.fillOptions(this.els.nativeOptions, false, hostName, !!host?.details?.length);
+      const label = activeHostTool?.label ?? activeTool?.name ?? "Hand";
+      for (const button of [this.els.toolOptionsTrigger, this.els.optionsMore, this.els.quickOptions]) {
+        const glyph = button.querySelector(".tool-glyph")!;
+        if (activeHostTool) glyph.replaceChildren(hostIcon(activeHostTool.icon));
+        else glyph.innerHTML = icon(activeTool?.icon ?? "hand");
+        button.dataset.tip = tip("Tool options", undefined, label.replaceAll("|", "/"));
+      }
+      this.fillOptions(this.els.nativeOptions, false, hostName);
     }
     if (host || this.els.hostOptions.childElementCount) {
       this.hostOptionControls.update(host?.controls);
@@ -1626,13 +1704,13 @@ export class Workspace {
   /**
    * Builds the active tool's options into `o`, keeping keyboard focus on the same control.
    *
-   * The bar (`full` false) shows the tool's name and its one main option, plus any
-   * option that is switched on and a More button. The popover (`full` true) shows
+   * The bar (`full` false) shows the main option and any option that is
+   * switched on. The popover (`full` true) shows
    * every option with a label and a line of explanation.
    */
-  private fillOptions(o: HTMLElement, full: boolean, hostName: string | null, extra = false): void {
+  private fillOptions(o: HTMLElement, full: boolean, hostName: string | null): void {
     if (hostName !== null) {
-      o.replaceChildren(h("span", { class: "tool-name" }, hostName), ...(!full && extra ? [this.els.ctxMore] : []));
+      o.replaceChildren(...(full ? [h("span", { class: "tool-name" }, hostName)] : []));
       return;
     }
     const ed = this.editor;
@@ -1647,10 +1725,10 @@ export class Workspace {
     }
     clear(o);
     const toolName = ed.tool === "hand" ? "Hand" : (TOOLS.find((t) => t.id === ed.tool)?.name ?? ed.tool);
-    o.append(h("span", { class: "tool-name" }, toolName));
+    if (full) o.append(h("span", { class: "tool-name" }, toolName));
     const sep = () => h("span", { class: "sep" });
     const hint = (text: string) => h("span", { class: "hint" }, text);
-    /** A labelled row in the popover; inline in the bar. */
+    /** A labeled row in the popover; inline in the bar. */
     const row = (label: string, ...controls: HTMLElement[]) => (full ? [h("div", { class: "op-row" }, h("span", { class: "op-label" }, label), h("span", { class: "op-ctl" }, ...controls))] : [sep(), ...controls]);
     /** An action: icon in the bar, icon and words in the popover. */
     const act = (n: IconName, title: string, fn: () => void, cls = "") =>
@@ -1674,7 +1752,6 @@ export class Workspace {
       if (s.mirrorY) out.push(this.toggle("Mirror top–bottom", true, y, "flipH"));
       return out.length ? [sep(), ...out] : [];
     };
-    let more = false; // whether the popover holds options the bar does not show
     switch (ed.tool) {
       case "pencil":
         o.append(...row("Size", ...this.sizeControl(s.size, (n) => ed.updateSettings({ size: n }))));
@@ -1683,24 +1760,21 @@ export class Workspace {
           o.append(this.switchRow("Clean lines", s.size === 1 ? "Removes the extra corner pixels as you draw (pixel-perfect)" : "Works with a 1 px pencil", s.pixelPerfect, (v) => ed.updateSettings({ pixelPerfect: v })));
         }
         o.append(...mirrors());
-        more = true;
         break;
       case "eraser":
         o.append(...row("Size", ...this.sizeControl(s.eraserSize, (n) => ed.updateSettings({ eraserSize: n }))));
         if (full && s.eraserSize > 2) o.append(...row("Tip", this.seg("Tip", s.shape, tips, (v) => ed.updateSettings({ shape: v }))));
         o.append(...mirrors());
-        more = true;
         break;
       case "fill":
         o.append(...row("Fill", this.seg("Fill", s.fillGlobal ? "global" : "contiguous", [
           { value: "contiguous", text: "This area", title: "Fill the area you click" },
-          { value: "global", text: "Everywhere", title: "Fill every pixel of that colour" },
+          { value: "global", text: "Everywhere", title: "Fill every pixel of that color" },
         ], (v) => ed.updateSettings({ fillGlobal: v === "global" }))));
         o.append(...mirrors());
-        more = true;
         break;
       case "picker":
-        if (full) o.append(hint("Pick a colour from the canvas."));
+        if (full) o.append(hint("Pick a color from the canvas."));
         break;
       case "shape":
         o.append(...row("Shape", this.seg("Shape", s.shapeKind, [
@@ -1709,16 +1783,15 @@ export class Workspace {
           { value: "ellipse", icon: "ellipse", title: `Oval (${shift}U)` },
         ], (v) => ed.updateSettings({ shapeKind: v }))));
         if (s.shapeKind !== "line") {
-          if (full) o.append(this.switchRow("Filled", "Fills the shape with your colour", s.shapeFilled, (v) => ed.updateSettings({ shapeFilled: v })));
+          if (full) o.append(this.switchRow("Filled", "Fills the shape with your color", s.shapeFilled, (v) => ed.updateSettings({ shapeFilled: v })));
           else o.append(this.toggle("Filled", s.shapeFilled, (v) => ed.updateSettings({ shapeFilled: v }), "filled"));
         }
         o.append(...mirrors());
-        more = true;
         break;
       case "select":
         o.append(...row("Select", this.seg("Selection mode", s.selectMode, [
           { value: "rect", text: "Box", title: "Drag a box (M)" },
-          { value: "wand", text: "Same colour", title: "Click a colour to select it (W)" },
+          { value: "wand", text: "Same color", title: "Click a color to select it (W)" },
         ], (v) => ed.updateSettings({ selectMode: v }))));
         break;
       case "move":
@@ -1748,8 +1821,6 @@ export class Workspace {
       if (actions.childElementCount) o.append(...(full ? [] : [sep()]), actions);
       if (ed.floating) o.append(...(full ? [] : [sep()]), h("button", { type: "button", class: "primary", onclick: () => void ed.placeFloating() }, "Done"));
     }
-    // One More button for the life of the bar: it stays the popover's anchor while options re-render.
-    if ((more || extra) && !full) o.append(this.els.ctxMore);
   }
 
   private lastPaletteKey = "";
@@ -1763,11 +1834,11 @@ export class Workspace {
     const e = this.els;
     e.wellA.style.setProperty("--c", toHex(ed.primary));
     e.wellB.style.setProperty("--c", toHex(ed.secondary));
-    e.well.setAttribute("aria-label", `Colours: primary ${colorName(ed.primary)}, secondary ${colorName(ed.secondary)}`);
+    e.well.setAttribute("aria-label", `Colors: primary ${colorName(ed.primary)}, secondary ${colorName(ed.secondary)}`);
     const key = this.paintColors.join(",") + "|" + ed.primary + "|" + ed.secondary;
     if (key === this.lastPaletteKey) return;
     if (this.lastPaletteKey && !this.lastPaletteKey.endsWith(`|${ed.primary}|${ed.secondary}`)) {
-      // The well answers a new colour with a small pop (CSS; nothing under reduced motion).
+      // The well answers a new color with a small pop (CSS; nothing under reduced motion).
       e.well.classList.remove("changed");
       void e.well.offsetWidth;
       e.well.classList.add("changed");
@@ -1780,7 +1851,7 @@ export class Workspace {
 
   private quickKey = "";
 
-  /** The swatch strip in the palette bar: the document palette, with the current colour ringed. */
+  /** The swatch strip in the palette bar: the document palette, with the current color ringed. */
   private renderQuick(): void {
     const ed = this.editor;
     const q = this.els.quick;
@@ -1817,14 +1888,14 @@ export class Workspace {
       if (sel && !tabbable) tabbable = b;
     }
     if (!tabbable && q.firstElementChild) (q.firstElementChild as HTMLElement).tabIndex = 0;
-    // Keep the current colour in view when the strip scrolls (never scrolls the host page).
+    // Keep the current color in view when the strip scrolls (never scrolls the host page).
     if (tabbable && q.clientWidth && q.scrollWidth > q.clientWidth) {
       const l = tabbable.offsetLeft - q.offsetLeft;
       if (l < q.scrollLeft || l + tabbable.offsetWidth > q.scrollLeft + q.clientWidth) q.scrollLeft = l - (q.clientWidth - tabbable.offsetWidth) / 2;
     }
   }
 
-  /** Re-renders the open colour popover, if any. */
+  /** Re-renders the open color popover, if any. */
   private colorsRefresh: (() => void) | null = null;
 
   private lastLayersKey = "";
@@ -1866,7 +1937,7 @@ export class Workspace {
               "data-key": `${layer.id}:select`,
               "data-tip": tip(layer.name, undefined, [rename && "Double-click or Enter renames", structural && "Drag to reorder"].filter(Boolean).join(" · ")),
             },
-            thumb,
+            h("span", { class: "thumb-box" }, thumb),
             h("span", { class: "text" }, name, h("span", { class: "sub" }, caption)),
           ),
           h("button", {
@@ -2224,6 +2295,11 @@ export class Workspace {
     const { activeFrameId, activeClip, activeOccurrence } = this.editor;
     const position = activeOccurrence === null ? undefined : activeClip?.occurrences[activeOccurrence];
     const [tw, th] = this.thumbSize();
+    const side = Math.max(doc.width, doc.height);
+    const tile = checkerStep(doc.width, doc.height) * 2;
+    this.app.style.setProperty("--pixiful-thumb-width", `${100 * doc.width / side}%`);
+    this.app.style.setProperty("--pixiful-thumb-height", `${100 * doc.height / side}%`);
+    this.app.style.setProperty("--pixiful-thumb-check", `${100 * tile / doc.width}% ${100 * tile / doc.height}%`);
     // A panel's staleness is cleared only when that panel was actually drawn.
     if (this.drawerOpen) {
       const st = this.staleLayerThumbs;
@@ -2362,6 +2438,7 @@ export class Workspace {
 
   /** Changes only this editor instance's transparency backdrop; artwork, history and saves are untouched. */
   private setBackdrop(mode: CanvasBackdrop): void {
+    this.app.dataset.canvasBackdrop = mode;
     this.viewport.setBackdrop(mode);
     this.announce(`Canvas background ${mode === "theme" ? "follows the theme" : mode}`);
   }
@@ -2393,24 +2470,56 @@ export class Workspace {
   }
 
   private closePopover(): void {
+    const restore = this.restoreParentPopover;
+    this.restoreParentPopover = null;
     this.repositionPopover = null;
     this.optionsPopRefresh = null;
+    this.popoverKeepOpen = undefined;
     this.popoverAnchor?.setAttribute("aria-expanded", "false");
     this.popoverAnchor = null;
     this.popoverCleanup?.();
     this.popoverCleanup = null;
     this.popover?.remove();
     this.popover = null;
+    restore?.();
+  }
+
+  private bindPopoverButton(button: HTMLElement, open: () => void): void {
+    button.setAttribute("aria-expanded", "false");
+    button.addEventListener("click", () => this.togglePopover(button, open));
+  }
+
+  private togglePopover(button: HTMLElement, open: () => void): void {
+    if (this.popoverAnchor === button) this.dismissTransient();
+    else open();
   }
 
   private openPopover(anchor: HTMLElement, content: HTMLElement, where: Placement | (() => Placement) = "below", keepOpen?: () => boolean): void {
-    this.closePopover();
-    const pop = h("div", { class: "pop" }, content);
+    const parent = !this.restoreParentPopover && this.popover?.contains(anchor) ? this.popover : null;
+    const parentPlace = parent ? this.repositionPopover : null;
+    if (parent) {
+      const { popoverAnchor, popoverCleanup, popoverKeepOpen, optionsPopRefresh } = this;
+      this.restoreParentPopover = () => {
+        parent.inert = false;
+        this.popover = parent;
+        this.popoverAnchor = popoverAnchor;
+        this.popoverCleanup = popoverCleanup;
+        this.popoverKeepOpen = popoverKeepOpen;
+        this.optionsPopRefresh = optionsPopRefresh;
+        this.repositionPopover = parentPlace;
+      };
+    } else while (this.popover) this.closePopover();
+    const pop = h("div", { class: content.classList.contains("menu-stack") ? "pop menu-host" : "pop" }, content);
     this.app.append(pop);
     // `.app` is a size container, so it is the containing block for fixed
     // descendants: position relative to it, not the viewport. This keeps
     // popovers correct when the editor is embedded anywhere on a page.
     const place = () => {
+    if (parent) {
+      parentPlace?.();
+      this.placePanelMenu(parent, pop, anchor);
+      return;
+    }
     let placement = typeof where === "function" ? where() : where;
     const box = this.app.getBoundingClientRect();
     const a = anchor.getBoundingClientRect();
@@ -2459,6 +2568,7 @@ export class Workspace {
       }
       pop.style.maxHeight = `${Math.max(0, room)}px`;
     } else pop.style.removeProperty("max-height");
+    if (pop.classList.contains("menu-host")) pop.style.setProperty("--pixiful-menu-max-height", pop.style.maxHeight);
     const pr = { width: pop.offsetWidth, height: pop.offsetHeight };
     let left: number;
     let top: number;
@@ -2479,13 +2589,13 @@ export class Workspace {
     if (placement === "aside" || placement === "art-side") {
       /* placed above */
     } else if (placement === "beside") {
-      // To the right of a vertical toolbar, centred on the anchor.
+      // To the right of a vertical toolbar, centered on the anchor.
       left = Math.min(r.right + 10, vw - pr.width - 8);
       top = Math.min(Math.max(8, (r.top + r.bottom) / 2 - pr.height / 2), vh - pr.height - 8);
     } else {
       left = Math.min(Math.max(8, r.left), vw - pr.width - 8);
       top = placement === "below" ? r.bottom + 6 : r.top - pr.height - 6;
-      // A popover above the palette bar is centred on its control.
+      // A popover above the palette bar is centered on its control.
       if (placement === "above" && this.els.palette.contains(anchor) && vw > 640) left = Math.min(Math.max(8, (r.left + r.right) / 2 - pr.width / 2), vw - pr.width - 8);
       if (top + pr.height > vh - 8) top = r.top - pr.height - 6;
       if (top < 8) top = Math.min(vh - pr.height - 8, r.bottom + 6);
@@ -2513,9 +2623,13 @@ export class Workspace {
     this.describeTips(pop);
     this.popover = pop;
     this.popoverAnchor = anchor;
+    this.popoverKeepOpen = keepOpen;
     const onDown = (ev: PointerEvent) => {
+      if (this.popover !== pop) return;
       const path = ev.composedPath();
-      if (!path.includes(pop) && !path.includes(anchor) && !keepOpen?.()) this.closePopover();
+      if (path.includes(pop) || path.includes(anchor) || keepOpen?.()) return;
+      this.closePopover();
+      if (parent && !path.includes(parent) && !path.includes(this.popoverAnchor!) && !this.popoverKeepOpen?.()) this.closePopover();
     };
     const focusables = () => popoverFocusables(pop);
     const onKey = (ev: KeyboardEvent) => {
@@ -2551,173 +2665,212 @@ export class Workspace {
     focusables()[0]?.focus();
   }
 
-  private menu(anchor: HTMLElement, items: Array<{ label: string; icon?: IconName; kbd?: string; run: () => void; disabled?: boolean; checked?: boolean } | { note: string } | "sep">, placement?: Placement): void {
-    const m = h("div", { class: "menu", role: "menu" });
-    // Never a leading, trailing or doubled separator.
-    items = items.filter((it, i, a) => it !== "sep" || (i > 0 && i < a.length - 1 && a[i - 1] !== "sep"));
-    for (const it of items) {
-      if (it === "sep") {
-        m.append(h("hr"));
-        continue;
-      }
-      if ("note" in it) {
-        m.append(h("div", { class: "menu-note" }, it.note));
-        continue;
-      }
-      const radio = it.checked !== undefined;
-      const glyph = it.checked ? "check" : it.icon;
-      m.append(
-        h(
-          "button",
-          {
-            type: "button",
-            role: radio ? "menuitemradio" : "menuitem",
-            "aria-checked": radio ? String(it.checked) : undefined,
-            disabled: it.disabled,
-            onclick: () => {
-              this.closePopover();
-              if (radio) anchor.focus({ preventScroll: true });
-              try {
-                it.run();
-              } catch (err) {
-                if (!(err instanceof EditRefusedError)) this.notify(err instanceof Error ? err.message : String(err), "error");
-              }
-            },
-          },
-          glyph ? h("span", { html: icon(glyph) }) : h("span", { style: "width:18px;flex:none" }),
-          it.label,
-          it.kbd ? h("span", { class: "kbd" }, it.kbd) : null,
-        ),
-      );
-    }
-    m.addEventListener("keydown", (ev) => {
-      if (ev.key === "Tab") {
-        ev.preventDefault();
-        ev.stopPropagation();
-        this.closePopover();
-        anchor.focus();
-        return;
-      }
-      const btns = [...m.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-      const i = btns.indexOf(this.root.activeElement as HTMLButtonElement);
-      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
-        ev.preventDefault();
-        ev.stopPropagation();
-        btns[(i + (ev.key === "ArrowDown" ? 1 : -1) + btns.length) % btns.length]?.focus();
-      }
+  private placePanelMenu(parent: HTMLElement, menu: HTMLElement, anchor: HTMLElement): void {
+    const app = this.app.getBoundingClientRect();
+    const panel = parent.getBoundingClientRect();
+    const trigger = anchor.getBoundingClientRect();
+    const left = Math.max(8, 8 - app.left);
+    const top = Math.max(8, 8 - app.top, this.protectedChromeBottom);
+    const right = Math.min(app.width, window.innerWidth - app.left) - 8;
+    const bottom = Math.min(app.height, window.innerHeight - app.top) - 8;
+    const backFocused = this.root.activeElement?.classList.contains("panel-back");
+    menu.classList.remove("menu-replaces-panel");
+    menu.style.maxHeight = `${Math.max(0, bottom - top)}px`;
+    menu.style.setProperty("--pixiful-menu-max-height", menu.style.maxHeight);
+    const { offsetWidth: width, offsetHeight: height } = menu;
+    const x = Math.max(left, Math.min(right - width, trigger.left - app.left));
+    const y = Math.max(top, Math.min(bottom - height, trigger.top - app.top));
+    const positions = [
+      { x: panel.right - app.left + 8, y },
+      { x: panel.left - app.left - width - 8, y },
+      { x, y: panel.top - app.top - height - 8 },
+      { x, y: panel.bottom - app.top + 8 },
+    ];
+    const fit = positions.find((p) => p.x >= left && p.y >= top && p.x + width <= right && p.y + height <= bottom);
+    parent.inert = !fit;
+    menu.classList.toggle("menu-replaces-panel", !fit);
+    const menuTop = fit?.y ?? Math.max(top, Math.min(panel.top - app.top, bottom - menu.offsetHeight));
+    menu.style.left = `${fit?.x ?? Math.max(left, Math.min(right - width, panel.left - app.left))}px`;
+    menu.style.top = `${menuTop}px`;
+    menu.style.maxHeight = `${Math.max(0, bottom - menuTop)}px`;
+    menu.style.setProperty("--pixiful-menu-max-height", menu.style.maxHeight);
+    if (fit && backFocused) menu.querySelector<HTMLElement>('[role="menuitem"]:not(.panel-back)')?.focus({ preventScroll: true });
+  }
+
+  private menu(anchor: HTMLElement, items: MenuItem[], placement?: Placement, label = anchor.getAttribute("aria-label") ?? "Menu"): void {
+    openMenu(items, label, (content, reflow) => {
+      this.openPopover(anchor, content, placement);
+      const place = this.repositionPopover;
+      this.repositionPopover = () => {
+        place?.();
+        reflow();
+      };
+    }, () => {
+      this.closePopover();
+      if (anchor.getClientRects().length) anchor.focus({ preventScroll: true });
+    }, (error) => {
+      if (!(error instanceof EditRefusedError)) this.notify(error instanceof Error ? error.message : String(error), "error");
+    }, () => {
+      const box = this.app.getBoundingClientRect();
+      const left = Math.max(0, box.left) + 8;
+      const top = Math.max(8, box.top + Math.max(8, this.protectedChromeBottom));
+      return new DOMRect(left, top,
+        Math.min(window.innerWidth, box.right) - 8 - left,
+        Math.min(window.innerHeight, box.bottom) - 8 - top);
     });
-    this.openPopover(anchor, m, placement);
   }
 
   private openDocMenu(): void {
     const ed = this.editor;
     const doc = ed.doc;
-    // Rows that repeat a control already on screen appear only when that control is hidden.
-    const gone = (el: Element | null) => !el || getComputedStyle(el).display === "none" || !!el.closest("[hidden]") || getComputedStyle(el.parentElement!).display === "none";
-    const zoomGone = gone(this.app.querySelector(".zoombar"));
     const fullscreen = this.hostChrome?.fullscreen;
     const fullscreenTarget = this.root.host;
     const canFullscreen = !!fullscreen && !!document.fullscreenEnabled && typeof fullscreenTarget.requestFullscreen === "function";
     const fullscreenLabel = fullscreen && (document.fullscreenElement ? fullscreen.exitLabel : fullscreen.enterLabel);
-    const row = <T>(show: boolean, item: T): T[] => (show ? [item] : []);
+    const extra = this.hostMenuItems();
+    const row = (show: boolean, item: MenuItem): MenuItem[] => show ? [item] : [];
+    const version = typeof __PIXIFUL_VERSION__ === "string" ? __PIXIFUL_VERSION__ : "";
     this.menu(this.els.docBtn, [
       ...[this.hostSaveControl?.feedback === "button" && this.hostSaveMessage, this.hostSaveControl?.detail]
         .filter((message): message is string => !!message)
         .map((note) => ({ note })),
-      // Actions the host policy refuses are not offered at all (rather than shown disabled).
-      ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as IconName, kbd: `${mod}${alt}N`, run: () => this.openNewDialog() }),
-      ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as IconName, kbd: `${mod}O`, run: () => void this.openFromPicker() }),
-      ...row(!this.hostChrome?.timelineControls?.length || gone(this.els.saveBtn), { label: this.saveLabel, icon: "save" as const, kbd: `${mod}S`, disabled: this.hostSaveStatus === "saving", run: () => void this.save() }),
-      ...row(!!this.opts.onSave && this.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download" as IconName, run: () => void this.downloadProject() }),
+      ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as const, kbd: `${mod}O`, run: () => this.openFromPicker() }),
+      ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as const, kbd: `${mod}${alt}N`, run: () => this.openNewDialog() }),
+      { label: this.saveLabel, icon: "save", kbd: `${mod}S`, disabled: this.hostSaveStatus === "saving", run: () => this.save() },
+      ...row(doc.can("export"), { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => this.openExportDialog() }),
       "sep",
-      ...row(this.hasHistory && gone(this.els.undo), { label: doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", icon: "undo" as IconName, kbd: `${mod}Z`, disabled: !doc.history.canUndo && !ed.floating, run: () => this.undoAnnounced() }),
-      ...row(this.hasHistory && gone(this.els.redo), { label: doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", icon: "redo" as IconName, kbd: `${mod}${shift}Z`, disabled: !doc.history.canRedo, run: () => this.redoAnnounced() }),
+      ...row(canFullscreen, { label: fullscreenLabel || "Full screen", icon: "fit", run: async () => {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await fullscreenTarget.requestFullscreen();
+      } }),
+      ...extra.filter((item) => item.section !== "app"),
       "sep",
-      ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => this.openRenameDialog() }),
-      ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop" as IconName, kbd: `${doc.width} × ${doc.height}`, run: () => this.openResizeDialog() }),
-      ...row(doc.can("export"), { label: "Export…", icon: "share" as IconName, kbd: `${mod}${shift}E`, run: () => this.openExportDialog() }),
+      { label: "Edit", icon: "pencil", items: [
+        { label: doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", icon: "undo", kbd: `${mod}Z`, disabled: !doc.history.canUndo && !ed.floating, run: () => this.undoAnnounced() },
+        { label: doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", icon: "redo", kbd: `${mod}${shift}Z`, disabled: !doc.history.canRedo, run: () => this.redoAnnounced() },
+        "sep",
+        { label: "Cut", icon: "cut", kbd: `${mod}X`, disabled: !ed.selection && !ed.floating, run: () => this.cut() },
+        { label: "Copy", icon: "duplicate", kbd: `${mod}C`, run: () => this.copy() },
+        "sep",
+        ...row(ed.toolAllowed("select"), { label: "Select all", icon: "select", kbd: `${mod}A`, run: () => ed.selectAll() }),
+        ...row(!!ed.selection, { label: "Deselect", icon: "close", kbd: `${mod}D`, run: () => ed.deselect() }),
+      ] },
+      { label: "Drawing", icon: "file", items: [
+        ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => this.openRenameDialog() }),
+        ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop" as const, kbd: `${doc.width} × ${doc.height}`, run: () => this.openResizeDialog() }),
+        ...row(!!this.opts.onSave && this.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download" as const, run: () => this.downloadProject() }),
+      ] },
+      { label: "View", icon: "eye", items: [
+        { label: "Zoom", icon: "zoom", items: this.zoomItems() },
+        "sep",
+        { label: "Background", icon: "contrast", items: this.backgroundItems() },
+        { label: this.viewport.grid ? "Hide pixel grid" : "Show pixel grid", icon: "grid", kbd: `${mod}'`, run: () => this.toggleGrid() },
+        { label: this.viewport.showRulers ? "Hide rulers" : "Show rulers", icon: "ruler", run: () => {
+          this.viewport.showRulers = !this.viewport.showRulers;
+          this.viewport.center();
+          this.renderCoords();
+        } },
+        "sep",
+        ...row(!this.focusMode, { label: PANELS_MENU_LABEL, icon: "panels", items: this.panelVisibilityItems() }),
+        { label: this.focusMode ? "Show controls" : "Hide controls", icon: this.focusMode ? "panels" : "eyeOff", kbd: "F", run: () => this.setFocusMode(!this.focusMode) },
+      ] },
+      { label: "Layers", icon: "layers", items: [
+        { label: this.drawerOpen ? "Hide layers" : "Show layers", icon: this.drawerOpen ? "eyeOff" : "eye", run: () => this.toggleDrawer() },
+        ...row(doc.can("layers"), { label: "New layer", icon: "plus", kbd: `${shift}N`, run: () => { ed.addLayer(); } }),
+        "sep",
+        ...this.layerMenuItems(),
+      ] },
+      ...row(this.timelineAvailable, { label: ANIMATE_PANEL.label, icon: ANIMATE_PANEL.icon, items: [
+        { label: `${this.timelineShown ? "Hide" : "Show"} ${ANIMATE_PANEL.label} panel`, icon: this.timelineShown ? "eyeOff" : "eye", run: () => this.toggleTimelineByUser() },
+        { label: ed.playing ? "Pause" : "Play", icon: ed.playing ? "pause" : "play", disabled: ed.playSequence().length < 2, run: () => this.togglePlay() },
+        ...row(doc.can("frames"), { label: "New frame", icon: "plus", kbd: `${alt}N`, run: () => { ed.addFrame(false); } }),
+        "sep",
+        ...this.frameMenuItems(false),
+      ] }),
+      { label: "Palette", icon: "palette", items: this.paletteMenuItems() },
       "sep",
-      ...row(canFullscreen, {
-        label: fullscreenLabel || "Full screen", icon: "fit" as const,
-        run: () => {
-          const change = document.fullscreenElement ? document.exitFullscreen() : fullscreenTarget.requestFullscreen();
-          void change.catch((error) => this.notify(error instanceof Error ? error.message : String(error), "error"));
-        },
-      }),
-      ...row(zoomGone && !this.hostChrome?.fitLabel && !canFullscreen, { label: "Fit to window", icon: "fit" as IconName, kbd: "0", run: () => this.viewport.fit() }),
-      ...row(gone(this.els.layersBtn), { label: this.drawerOpen ? "Hide layers" : "Show layers", icon: "layers" as IconName, run: () => this.toggleDrawer() }),
-      ...row(this.timelineAvailable && gone(this.els.animateBtn), { label: this.timelineShown ? "Hide timeline" : "Show timeline", icon: "frames" as IconName, run: () => this.toggleTimelineByUser() }),
-      ...row(zoomGone, { label: "View options", icon: "grid" as IconName, run: () => this.openViewMenu(this.els.docBtn) }),
-      "sep",
-      ...this.hostMenuItems(),
-      "sep",
-      { label: "Shortcuts and gestures", icon: "keyboard" as IconName, kbd: "?", run: () => this.openShortcuts() },
-    ]);
+      { label: "Shortcuts and gestures", icon: "keyboard", kbd: "?", run: () => this.openShortcuts() },
+      { label: version ? `Pixiful ${version}` : "Pixiful", icon: "help", items: [
+        ...extra.filter((item) => item.section === "app"),
+        ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: "Pixiful.app", icon: "website", href: "https://pixiful.app/" }),
+        { label: "GitHub source", icon: "github", href: "https://github.com/Shilo/pixiful" },
+        { label: "Report a problem", icon: "bug", href: "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml" },
+      ] },
+    ], undefined, "Main");
   }
 
-  /** The host's own Document-menu rows (`documentMenuItems`); a host that throws shows nothing extra. */
-  private hostMenuItems(): Array<{ label: string; run: () => void; disabled?: boolean }> {
-    let items: ReturnType<NonNullable<PixelEditorOptions["documentMenuItems"]>> = [];
-    try {
-      items = this.opts.documentMenuItems?.() ?? [];
-    } catch (err) {
-      this.callHost(() => {
-        throw err;
-      });
-    }
-    return items.map((it) => ({
-      label: String(it.label),
-      disabled: !!it.disabled,
-      run: () => {
-        const r = it.run();
-        if (r instanceof Promise) r.catch((err: unknown) => this.notify(err instanceof Error ? err.message : String(err), "error"));
-      },
+  private panelVisibilityItems(): MenuItem[] {
+    return PANELS.filter(({ id }) => id !== "timeline" || this.timelineAvailable).map(({ id, label, icon }) => ({
+      label, icon, checkbox: () => this.panelVisible(id), run: () => this.togglePanel(id),
     }));
   }
 
-  private openViewMenu(anchor: HTMLElement = this.els.zoom): void {
-    const v = this.viewport;
-    this.menu(anchor, [
-      { label: "Zoom in", kbd: "+", run: () => v.zoomStep(1) },
-      { label: "Zoom out", kbd: "−", run: () => v.zoomStep(-1) },
-      ...(!this.hostChrome?.fitLabel ? [{ label: "Fit to window", kbd: "0", run: () => v.fit() }] : []),
-      { label: "Actual size (1×)", kbd: "1", run: () => v.actualSize() },
-      "sep",
-      { label: v.grid ? "Hide pixel grid" : "Show pixel grid", kbd: `${mod}'`, run: () => this.toggleGrid() },
-      { label: v.showRulers ? "Hide rulers" : "Show rulers", run: () => { v.showRulers = !v.showRulers; v.center(); this.renderCoords(); } },
-      ...(!v.hasDisplay ? [{ label: this.editor.onionSkin ? "Hide onion skin" : "Show onion skin", kbd: "O", run: () => this.editor.setOnionSkin(!this.editor.onionSkin) }] : []),
-      "sep",
-      { label: "Background: match theme", checked: v.backdrop === "theme", run: () => this.setBackdrop("theme") },
-      { label: "Background: light", checked: v.backdrop === "light", run: () => this.setBackdrop("light") },
-      { label: "Background: dark", checked: v.backdrop === "dark", run: () => this.setBackdrop("dark") },
-      ...(!this.hostChrome?.timelineControls?.length ? ["sep" as const, { label: "Hide controls", kbd: "F", run: () => this.setFocusMode(true) }] : []),
-    ]);
+  private panelVisible(id: (typeof PANELS)[number]["id"]): boolean {
+    if (id === "layers") return this.drawerOpen;
+    if (id === "timeline") return this.framesOpen;
+    return !this.app.classList.contains(`${id}-off`);
   }
 
-  private openPaletteMenu(anchor: HTMLElement): void {
+  private togglePanel(id: (typeof PANELS)[number]["id"]): void {
+    if (id === "layers") return this.toggleDrawer();
+    if (id === "timeline") return this.toggleFrames();
+    const hidden = this.app.classList.toggle(`${id}-off`);
+    this.app.querySelector(`[data-panel-shortcut="${id}"]`)?.setAttribute("aria-pressed", String(!hidden));
+    this.layoutChrome();
+    this.refitChrome();
+  }
+
+  /** Host rows are refreshed each time the main menu opens. */
+  private hostMenuItems(): Array<{ label: string; icon: IconName; run: () => void | Promise<void>; disabled?: boolean; section?: "app" }> {
+    try {
+      return (this.opts.documentMenuItems?.() ?? []).map((item) => ({ ...item, label: String(item.label), icon: item.icon ?? "more", run: () => item.run() }));
+    } catch (err) {
+      this.callHost(() => { throw err; });
+      return [];
+    }
+  }
+
+  private zoomItems(): MenuItem[] {
+    const v = this.viewport;
+    return [
+      { label: "Zoom in", icon: "plus", kbd: "+", run: () => v.zoomStep(1) },
+      { label: "Zoom out", icon: "minus", kbd: "−", run: () => v.zoomStep(-1) },
+      "sep",
+      { label: this.hostChrome?.fitLabel || "Fit to window", icon: "fit", kbd: "0", run: () => v.fit() },
+      { label: "Actual size (1×)", icon: "rect", kbd: "1", run: () => v.actualSize() },
+    ];
+  }
+
+  private backgroundItems(): MenuItem[] {
+    const mode = this.viewport.backdrop;
+    return [
+      { label: "Match theme", icon: "theme", checked: mode === "theme", run: () => this.setBackdrop("theme") },
+      { label: "Light", icon: "sun", checked: mode === "light", run: () => this.setBackdrop("light") },
+      { label: "Dark", icon: "moon", checked: mode === "dark", run: () => this.setBackdrop("dark") },
+    ];
+  }
+
+  private paletteMenuItems(): MenuItem[] {
     const ed = this.editor;
-    this.menu(
-      anchor,
-      [
+    return [
         { label: "Load palette…", icon: "folder", disabled: !ed.doc.can("palette"), run: () => void this.loadPalette() },
         { label: "Save palette (.hex)", icon: "download", run: () => downloadBlob(new Blob([paletteToHexText(ed.doc.palette)], { type: "text/plain" }), `${sanitizeFilename(this.title)}.hex`) },
-        { label: "Colours used in image", disabled: !ed.doc.can("palette"), run: () => {
+        "sep",
+        { label: "Colors used in image", icon: "picker", disabled: !ed.doc.can("palette"), run: () => {
           const datas: Uint32Array[] = [];
           for (const l of ed.doc.layers) for (const f of ed.doc.frames) if (ed.doc.hasCel(l.id, f.id)) datas.push(ed.doc.cel(l.id, f.id).data);
           const colors = collectColors(datas, 256);
           if (colors.length) ed.doc.setPalette(colors, "Palette from image");
-          else this.notify("The image has no colours yet.");
+          else this.notify("The image has no colors yet.");
         } },
-        { label: "Default palette", disabled: !ed.doc.can("palette"), run: () => ed.doc.setPalette(DEFAULT_PALETTE, "Reset palette") },
-      ],
-      "above",
-    );
+        { label: "Default palette", icon: "rotate", disabled: !ed.doc.can("palette"), run: () => ed.doc.setPalette(DEFAULT_PALETTE, "Reset palette") },
+    ];
   }
 
   private colorsPinned = false;
 
   /**
-   * The colour popover: primary/secondary targets, the palette, and a picker.
+   * The color popover: primary/secondary targets, the palette, and a picker.
    * It can be pinned open for palette work.
    */
   openColors(initial: "primary" | "secondary"): void {
@@ -2733,15 +2886,15 @@ export class Workspace {
         class: "target checks",
         role: "radio",
         "data-which": w,
-        "data-tip": tip(label, undefined, w === "primary" ? "The colour you draw with" : "Right-click draws with this one"),
+        "data-tip": tip(label, undefined, w === "primary" ? "The color you draw with" : "Right-click draws with this one"),
         onclick: () => {
           which = w;
           sync();
           picker.set(current());
         },
       });
-    const tPrimary = target("primary", "Main colour");
-    const tSecondary = target("secondary", "Second colour");
+    const tPrimary = target("primary", "Main color");
+    const tSecondary = target("secondary", "Second color");
     const whichLabel = h("span", { class: "which" });
     const pin = h("button", {
       type: "button",
@@ -2755,12 +2908,12 @@ export class Workspace {
     });
     const header = h(
       "div",
-      { class: "targets", role: "radiogroup", "aria-label": "Colour to edit" },
+      { class: "targets", role: "radiogroup", "aria-label": "Color to edit" },
       tPrimary,
       tSecondary,
       whichLabel,
       h("span", { class: "grow" }),
-      h("button", { type: "button", class: "icon", "aria-label": "Swap colours", "data-tip": tip("Swap the two colours", "X"), html: icon("swap"), onclick: () => ed.swapColors() }),
+      h("button", { type: "button", class: "icon", "aria-label": "Swap colors", "data-tip": tip("Swap the two colors", "X"), html: icon("swap"), onclick: () => ed.swapColors() }),
       pin,
       h("button", { type: "button", class: "sheet-done", onclick: () => {
         this.closePopover();
@@ -2775,8 +2928,8 @@ export class Workspace {
     const buildSwatches = () => {
       const focusedHex = (this.root.activeElement as HTMLElement | null)?.closest?.(".swatches") ? (this.root.activeElement as HTMLElement).dataset.hex : undefined;
       clear(grid);
-      // Transparent: not a palette colour but a way to erase with any drawing tool, most usefully
-      // as the second colour so right-click erases. Offered only where the eraser is allowed.
+      // Transparent: not a palette color but a way to erase with any drawing tool, most usefully
+      // as the second color so right-click erases. Offered only where the eraser is allowed.
       if (ed.toolAllowed("eraser")) {
         const clearSwatch = h("button", {
           type: "button",
@@ -2785,7 +2938,7 @@ export class Workspace {
           "data-hex": toHex(TRANSPARENT),
           "aria-label": "Transparent",
           "aria-description": "Erases as you draw",
-          "data-tip": tip("Transparent", undefined, "Erases as you draw. Right-click to make it the second colour"),
+          "data-tip": tip("Transparent", undefined, "Erases as you draw. Right-click to make it the second color"),
           style: `--c:${toHex(TRANSPARENT)}`,
         });
         clearSwatch.addEventListener("click", () => set(TRANSPARENT));
@@ -2806,7 +2959,7 @@ export class Workspace {
           style: `--c:${toHex(c)}`,
         });
         b.addEventListener("click", (ev) => {
-          if (ev.altKey) this.attempt(() => ed.doc.setPalette(ed.doc.palette.filter((_, j) => j !== i), "Remove colour"));
+          if (ev.altKey) this.attempt(() => ed.doc.setPalette(ed.doc.palette.filter((_, j) => j !== i), "Remove color"));
           else set(c);
         });
         b.addEventListener("contextmenu", (ev) => {
@@ -2821,17 +2974,20 @@ export class Workspace {
       type: "button",
       hidden: !ed.doc.can("palette"), // never offer an action the policy refuses
       class: "swatch add",
-      "aria-label": "Add this colour to the palette",
-      "data-tip": "Add this colour to the palette",
+      "aria-label": "Add this color to the palette",
+      "data-tip": "Add this color to the palette",
       html: icon("plus"),
       onclick: () => {
         const c = current();
-        if (c >>> 24 !== 0 && !ed.doc.palette.includes(c)) ed.doc.setPalette([...ed.doc.palette, c], "Add colour");
+        if (c >>> 24 !== 0 && !ed.doc.palette.includes(c)) ed.doc.setPalette([...ed.doc.palette, c], "Add color");
       },
     });
     const fixedHostPalette = !!this.hostChrome?.timelineControls?.length && !ed.doc.can("palette");
     const paletteMenu = h("button", { type: "button", hidden: fixedHostPalette, "aria-label": "Palette actions", "aria-haspopup": "menu", html: icon("more") });
-    paletteMenu.addEventListener("click", () => this.openPaletteMenu(paletteMenu));
+    this.bindPopoverButton(paletteMenu, () => this.menu(paletteMenu, [
+      { label: "Back to Colors", icon: "chevronDown", panelBack: true, run: () => {} },
+      ...this.paletteMenuItems(),
+    ], "above", "Palette"));
 
     const picker = createColorPicker(current(), (c) => set(c));
     const scroller = h(
@@ -2841,7 +2997,7 @@ export class Workspace {
       h("div", { class: "palette-row" }, grid),
       fixedHostPalette ? null : picker.el,
     );
-    const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colours" }, header, scroller);
+    const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colors" }, header, scroller);
 
     /** Patches everything in place: no element the user is touching is ever replaced. */
     const sync = () => {
@@ -2852,15 +3008,15 @@ export class Workspace {
       }
       tPrimary.style.setProperty("--c", toHex(ed.primary));
       tSecondary.style.setProperty("--c", toHex(ed.secondary));
-      tPrimary.setAttribute("aria-label", `Main colour ${colorName(ed.primary)}`);
-      tSecondary.setAttribute("aria-label", `Second colour ${colorName(ed.secondary)}`);
+      tPrimary.setAttribute("aria-label", `Main color ${colorName(ed.primary)}`);
+      tSecondary.setAttribute("aria-label", `Second color ${colorName(ed.secondary)}`);
       tPrimary.setAttribute("aria-checked", String(which === "primary"));
       tSecondary.setAttribute("aria-checked", String(which === "secondary"));
-      whichLabel.textContent = which === "primary" ? "Main colour" : "Second colour";
-      add.disabled = current() >>> 24 === 0; // the empty colour is not a palette colour
+      whichLabel.textContent = which === "primary" ? "Main color" : "Second color";
+      add.disabled = current() >>> 24 === 0; // the empty color is not a palette color
       pin.setAttribute("aria-pressed", String(this.colorsPinned));
-      pin.setAttribute("aria-label", "Pin colours");
-      pin.dataset.tip = this.colorsPinned ? "Unpin colours" : tip("Pin colours", undefined, "Stays open while you draw");
+      pin.setAttribute("aria-label", "Pin colors");
+      pin.dataset.tip = this.colorsPinned ? "Unpin colors" : tip("Pin colors", undefined, "Stays open while you draw");
       const cur = current();
       let tabbable = false;
       for (const b of grid.querySelectorAll<HTMLElement>(".swatch")) {
@@ -2882,6 +3038,10 @@ export class Workspace {
   }
 
   /** Narrowest hosts: every tool in a popover above the single-tool dock. */
+  private toggleToolsPopover(anchor: HTMLElement): void {
+    this.togglePopover(anchor, () => this.openToolsPopover(anchor));
+  }
+
   private openToolsPopover(anchor: HTMLElement): void {
     const box = h("div", { class: "tools-pop", role: "toolbar", "aria-label": "Tools" });
     for (const t of TOOLS.filter((x) => this.editor.toolAllowed(x.id))) {
@@ -2916,12 +3076,8 @@ export class Workspace {
     this.openPopover(anchor, box, "above");
   }
 
-  /** Every option of the active tool, labelled, in a popover (More in the bar; Options on compact hosts). */
+  /** Every option of the active tool, labeled, in a popover (More in the bar; Options on compact hosts). */
   private openOptionsPopover(anchor: HTMLElement): void {
-    if (this.popoverAnchor === anchor) {
-      this.dismissTransient();
-      return;
-    }
     const box = h("div", { class: "options-pop", role: "dialog", "aria-label": "Tool options", tabindex: -1 });
     const native = h("div", { class: "native-options" });
     const controls = new HostChromeControls(h("div", { class: "host-options-full" }));
@@ -2937,7 +3093,7 @@ export class Workspace {
         nativeKey = this.lastOptionsKey;
         this.fillOptions(native, true, options ? this.editor.hostTool : null);
       }
-      controls.update(anchor === this.els.ctxMore ? [] : options?.controls);
+      controls.update(anchor === this.els.toolOptionsTrigger ? [] : options?.controls);
       const lines = options?.details ?? [];
       while (details.children.length > lines.length) details.lastElementChild?.remove();
       lines.forEach((text, i) => {
@@ -2968,29 +3124,34 @@ export class Workspace {
 
   private openFrameMenuLabels = "";
 
-  private frameMenuItems() {
+  private frameMenuItems(overflowOnly = true) {
     const ed = this.editor;
     const doc = ed.doc;
-    const hidden = (el: HTMLElement) => !el.getClientRects().length;
+    const hidden = (el: HTMLElement) => !overflowOnly || !el.getClientRects().length;
     const inline = (label: string) => this.els.frames.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
-    return [
+    const transport = [
       ...(hidden(this.els.prevFrame) ? [{ label: "Previous frame", icon: "prev" as const, kbd: ",", run: () => ed.stepFrame(-1) }] : []),
       ...(hidden(this.els.nextFrame) ? [{ label: "Next frame", icon: "next" as const, kbd: ".", run: () => ed.stepFrame(1) }] : []),
       ...(!this.viewport.hasDisplay && hidden(this.els.onionBtn) ? [{ label: ed.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion" as const, kbd: "O", run: () => ed.setOnionSkin(!ed.onionSkin) }] : []),
-      ...(doc.can("timing") && hidden(this.els.frameDuration) ? [{ label: "Frame duration…", run: () => this.openDurationDialog() }] : []),
+    ];
+    const edits = [
+      ...(doc.can("timing") && hidden(this.els.frameDuration) ? [{ label: "Frame duration…", icon: "duration" as const, run: () => this.openDurationDialog() }] : []),
       ...(doc.can("frames") ? [
-        ...(hidden(inline("Duplicate frame")) ? [{ label: "Duplicate frame", kbd: `${shift}${alt}N`, run: () => ed.addFrame(true) }] : []),
-        { label: "Move earlier", disabled: doc.frameIndex(ed.activeFrameId) <= 0, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) - 1) },
-        { label: "Move later", disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
-        ...(hidden(inline("Delete frame")) ? [{ label: "Delete frame", disabled: doc.frames.length <= 1, run: () => doc.removeFrame(ed.activeFrameId) }] : []),
+        ...(hidden(inline("Duplicate frame")) ? [{ label: "Duplicate frame", icon: "duplicate" as const, kbd: `${shift}${alt}N`, run: () => ed.addFrame(true) }] : []),
+        { label: "Move earlier", icon: "prev" as const, disabled: doc.frameIndex(ed.activeFrameId) <= 0, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) - 1) },
+        { label: "Move later", icon: "next" as const, disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
       ] : []),
     ];
+    const removal = doc.can("frames") && hidden(inline("Delete frame"))
+      ? [{ label: "Delete frame", icon: "trash" as const, disabled: doc.frames.length <= 1, run: () => doc.removeFrame(ed.activeFrameId) }]
+      : [];
+    return [transport, edits, removal].filter((group) => group.length).flatMap((group, index) => index ? ["sep" as const, ...group] : group);
   }
 
   private openFrameMenu(anchor: HTMLElement): void {
     const items = this.frameMenuItems();
     if (!items.length) return;
-    this.openFrameMenuLabels = items.map(({ label }) => label).join("|");
+    this.openFrameMenuLabels = items.map((item) => typeof item === "string" ? item : item.label).join("|");
     this.menu(anchor, items, "above");
   }
 
@@ -3022,29 +3183,36 @@ export class Workspace {
     ]);
   }
 
-  private openLayerMenu(anchor: HTMLElement): void {
+  private layerMenuItems(): MenuItem[] {
     const ed = this.editor;
     const doc = ed.doc;
     const idx = doc.layerIndex(ed.activeLayerId);
-    this.menu(anchor, [
-      ...(this.hostChrome?.renameLayers !== false && doc.can("layerProperties") ? [{ label: "Rename", run: () => {
+    return [
+      ...(this.hostChrome?.renameLayers !== false && doc.can("layerProperties") ? [{ label: "Rename", icon: "pencil" as const, run: () => {
+        if (!this.drawerOpen) this.toggleDrawer(true, false);
         const el = this.els.layerList.querySelector(".layer.selected .name") as HTMLElement | null;
         if (el) this.renameLayer(el, ed.activeLayerId);
       } }] : []),
-      { label: "Opacity…", run: () => this.openOpacityDialog() },
-      { label: doc.layer(ed.activeLayerId)?.alphaLocked ? "Unlock transparency" : "Lock transparency", run: () => {
+      { label: "Opacity…", icon: "sliders", run: () => this.openOpacityDialog() },
+      { label: doc.layer(ed.activeLayerId)?.alphaLocked ? "Unlock transparency" : "Lock transparency", icon: doc.layer(ed.activeLayerId)?.alphaLocked ? "unlock" : "lock", run: () => {
         const l = doc.layer(ed.activeLayerId)!;
         doc.updateLayer(l.id, { alphaLocked: !l.alphaLocked }, l.alphaLocked ? "Unlock transparency" : "Lock transparency");
         this.announce(doc.layer(l.id)?.alphaLocked ? "Transparency locked" : "Transparency unlocked");
       } },
+      "sep",
       ...(doc.can("layers") ? [
-        { label: "Duplicate", run: () => this.duplicateLayer() },
-        { label: "Move up", disabled: idx >= doc.layers.length - 1, run: () => doc.moveLayer(ed.activeLayerId, idx + 1) },
-        { label: "Move down", disabled: idx <= 0, run: () => doc.moveLayer(ed.activeLayerId, idx - 1) },
-        { label: "Merge with layer below", disabled: idx <= 0, run: () => doc.mergeDown(ed.activeLayerId) },
-        { label: "Delete layer", disabled: doc.layers.length <= 1, run: () => doc.removeLayer(ed.activeLayerId) },
+        { label: "Duplicate", icon: "duplicate" as const, run: () => this.duplicateLayer() },
+        { label: "Move up", icon: "up" as const, disabled: idx >= doc.layers.length - 1, run: () => doc.moveLayer(ed.activeLayerId, idx + 1) },
+        { label: "Move down", icon: "down" as const, disabled: idx <= 0, run: () => doc.moveLayer(ed.activeLayerId, idx - 1) },
+        { label: "Merge with layer below", icon: "merge" as const, disabled: idx <= 0, run: () => doc.mergeDown(ed.activeLayerId) },
+        "sep" as const,
+        { label: "Delete layer", icon: "trash" as const, disabled: doc.layers.length <= 1, run: () => { doc.removeLayer(ed.activeLayerId); } },
       ] : []),
-    ]);
+    ];
+  }
+
+  private openLayerMenu(anchor: HTMLElement): void {
+    this.menu(anchor, this.layerMenuItems());
   }
 
   // ================================================================== dialogs
@@ -3197,7 +3365,7 @@ export class Workspace {
     f.wi.addEventListener("input", syncPresets);
     f.hi.addEventListener("input", syncPresets);
     queueMicrotask(syncPresets);
-    const bgSel = h("select", { "aria-label": "Background" }, h("option", { value: "transparent" }, "Transparent"), h("option", { value: "white" }, "White"), h("option", { value: "secondary" }, "Second colour"));
+    const bgSel = h("select", { "aria-label": "Background" }, h("option", { value: "transparent" }, "Transparent"), h("option", { value: "white" }, "White"), h("option", { value: "secondary" }, "Second color"));
     this.dialog(
       "New drawing",
       h("div", { style: "display:grid;gap:10px" },
@@ -3239,7 +3407,7 @@ export class Workspace {
     const anchors: Anchor[] = ["nw", "n", "ne", "w", "c", "e", "sw", "s", "se"];
     const grid = h("div", { class: "anchor-grid", role: "radiogroup", "aria-label": "Anchor" });
     const paint = () => grid.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.a === anchor)));
-    const names: Record<Anchor, string> = { nw: "Top left", n: "Top", ne: "Top right", w: "Left", c: "Centre", e: "Right", sw: "Bottom left", s: "Bottom", se: "Bottom right" };
+    const names: Record<Anchor, string> = { nw: "Top left", n: "Top", ne: "Top right", w: "Left", c: "Center", e: "Right", sw: "Bottom left", s: "Bottom", se: "Bottom right" };
     for (const a of anchors) grid.append(h("button", { type: "button", role: "radio", "data-a": a, "aria-label": names[a], "data-tip": names[a], onclick: () => { anchor = a; paint(); } }));
     paint();
     this.dialog(
@@ -3402,9 +3570,9 @@ export class Workspace {
       ["Tools", [
         ...TOOLS.filter(({ id }) => ed.toolAllowed(id)).map(({ name, key }): [string, string] => [name, key]),
         ...this.hostTools.flatMap(({ label, key }) => row(!!key, label, key ?? "")),
-        ["Move the view (hold)", "Space"], ["Pick a colour (hold)", alt.replace("+", "")],
+        ["Move the view (hold)", "Space"], ["Pick a color (hold)", alt.replace("+", "")],
       ]],
-      ["Drawing", [["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`], ["Brush size", "[ ]"], ["Swap the two colours", "X"], ["Draw with the second colour", "Right-click"], ...row(ed.toolAllowed("shape"), "Straight or square shape", `${shift.replace("+", "")} drag`), ["Mirror left–right", `${shift}S`], ["Draw with the keyboard", "Arrows, then Enter"]]],
+      ["Drawing", [["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`], ["Brush size", "[ ]"], ["Swap the two colors", "X"], ["Draw with the second color", "Right-click"], ...row(ed.toolAllowed("shape"), "Straight or square shape", `${shift.replace("+", "")} drag`), ["Mirror left–right", `${shift}S`], ["Draw with the keyboard", "Arrows, then Enter"]]],
       ["Selection", ed.toolAllowed("select") ? [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Select everything else", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Erase selection", "Delete"]] : []],
       ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit to window", "0 / double middle-click"], ["Actual size", "1"], ["Pixel grid", `${mod}'`], ...row(!this.hostChrome?.timelineControls?.length, "Hide controls", "F")]],
       ["Layers and frames", [
@@ -3527,9 +3695,9 @@ export class Workspace {
     const file = await pickFile(".hex,.gpl,.txt,text/plain");
     if (!file) return;
     const colors = parsePaletteText(await file.text());
-    if (!colors.length) return this.notify("That file has no colours we can read. Try a .hex or .gpl palette file.", "error");
+    if (!colors.length) return this.notify("That file has no colors we can read. Try a .hex or .gpl palette file.", "error");
     this.editor.doc.setPalette(colors, "Load palette");
-    this.notify(`Loaded ${colors.length} colours`);
+    this.notify(`Loaded ${colors.length} colors`);
   }
 
   async exportImage(opts: ExportOptions = {}, source?: PixelDocument, frameId?: string): Promise<Blob> {
@@ -3652,7 +3820,7 @@ export class Workspace {
     this.hostTools = tools;
     const rail = this.els.rail;
     for (const el of rail.querySelectorAll("[data-host-tool], .host-rule")) el.remove();
-    // Short hosts move the colour well into the rail, at its end: host tools stay before it.
+    // Short hosts move the color well into the rail, at its end: host tools stay before it.
     const before = this.els.well.parentElement === rail ? this.els.well : null;
     if (tools.length) rail.insertBefore(h("span", { class: "rule host-rule", role: "separator" }), before);
     tools.forEach((t, i) => {
@@ -3664,7 +3832,7 @@ export class Workspace {
         "data-tip": hostTip(t),
         onclick: (ev: Event) => {
           // As with the built-in tools: in a collapsed dock, pressing the current tool opens the full set.
-          if (this.app.classList.contains("tools-collapsed") && t.active()) return this.openToolsPopover(ev.currentTarget as HTMLElement);
+          if (this.app.classList.contains("tools-collapsed") && t.active()) return this.toggleToolsPopover(ev.currentTarget as HTMLElement);
           this.callHost(() => t.select());
         },
       });
@@ -3894,7 +4062,7 @@ export class Workspace {
 
   setColor(hex: string, which: "primary" | "secondary"): void {
     const c = parseHex(hex);
-    if (c === null) throw new TypeError(`"${hex}" is not a hex colour.`);
+    if (c === null) throw new TypeError(`"${hex}" is not a hex color.`);
     if (which === "primary") this.editor.setPrimary(c);
     else this.editor.setSecondary(c);
   }

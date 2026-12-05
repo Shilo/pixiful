@@ -39,6 +39,7 @@ Pixiful is a free, open-source (MIT), client-only TypeScript library and standal
 
 ## Rules
 
+- Use American English.
 - Follow the Git Conventional Commits standard for every commit.
 - Never revert, stash, reformat or commit changes you did not make; the owner and other agents work in this tree.
 - Report what you verified, what failed and what you skipped; never claim a check you did not run.

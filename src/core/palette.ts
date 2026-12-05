@@ -1,7 +1,7 @@
 import { parseHex, rgba, type Color } from "./color.js";
 
 /**
- * The default palette: 24 colours authored for this project (not taken from
+ * The default palette: 24 colors authored for this project (not taken from
  * any published palette). Ordered like a box of crayons: the twelve basics
  * first (they are the swatches a beginner sees on screen), then twelve
  * darker and lighter shades of them.
@@ -18,7 +18,7 @@ export const DEFAULT_PALETTE: Color[] = HEX.map((h) => parseHex(h)!);
 export const DEFAULT_FOREGROUND: Color = rgba(20, 18, 28);
 export const DEFAULT_BACKGROUND: Color = rgba(255, 255, 255);
 
-/** Parses a GIMP .gpl palette or a plain list of hex colours (one per line, e.g. Lospec .hex). */
+/** Parses a GIMP .gpl palette or a plain list of hex colors (one per line, e.g. Lospec .hex). */
 export function parsePaletteText(text: string): Color[] {
   const out: Color[] = [];
   for (const raw of text.split(/\r?\n/)) {
@@ -43,7 +43,7 @@ export function dedupe(colors: Color[]): Color[] {
   return [...new Set(colors)];
 }
 
-/** Every distinct opaque-or-translucent colour used in a set of buffers (ignores fully transparent). */
+/** Every distinct opaque-or-translucent color used in a set of buffers (ignores fully transparent). */
 export function collectColors(datas: Iterable<Uint32Array>, limit = 4096): Color[] {
   const seen = new Set<Color>();
   for (const d of datas) {

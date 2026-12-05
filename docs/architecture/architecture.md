@@ -11,7 +11,7 @@ One engine, three distribution surfaces. Everything the user edits lives in a DO
         ▼
  src/ui/mount.ts → Workspace (src/ui/workspace.ts)                      ← lazy chunk (≈32 KB gzip, engine + UI)
         ├─ Viewport (src/ui/viewport.ts)   Canvas 2D renderer + pointer/wheel/pinch input
-        ├─ panels, menus, dialogs, colour picker, icons, styles (Shadow DOM)
+        ├─ panels, menus, dialogs, color picker, icons, styles (Shadow DOM)
         └─ Editor (src/editor/editor.ts)   tools, selection, floating pixels, clipboard; UI-agnostic
                  └─ core (src/core/*)      document, raster, history, project format, GIF   ← also exported as dist/core.js
 ```
@@ -20,7 +20,7 @@ One engine, three distribution surfaces. Everything the user edits lives in a DO
 
 | Module | Knows about | Does not know about |
 |---|---|---|
-| `src/core` | Typed arrays, colour math, documents, history | DOM, canvas, events from the UI |
+| `src/core` | Typed arrays, color math, documents, history | DOM, canvas, events from the UI |
 | `src/editor` | Core + abstract pointer input in document coordinates | DOM, rendering |
 | `src/io/browser.ts` | Browser image decode/encode, clipboard, downloads | Editor state |
 | `src/ui` | DOM, Canvas 2D, Shadow DOM, the Editor | Host persistence |
@@ -32,7 +32,7 @@ The standalone app consumes the same public element as any host. There is no sec
 ## Document model (`src/core/document.ts`)
 
 - `PixelDocument` has fixed `width × height`, ordered `layers` (bottom → top: id, name, visible, locked, opacity) and `frames` (id, duration ms), and a sparse map of **cels** keyed `layerId/frameId`. A cel is a `PixelBuffer`: one `Uint32Array` of packed RGBA (`0xAABBGGRR`, matching a little-endian view of `ImageData`). Cels are created on first access, so empty layer × frame pairs cost nothing.
-- Colours are straight (non-premultiplied) RGBA. Compositing is source-over with layer opacity, done in JS so the output is exact and identical across browsers (`composite()`), optionally limited to a dirty rectangle.
+- Colors are straight (non-premultiplied) RGBA. Compositing is source-over with layer opacity, done in JS so the output is exact and identical across browsers (`composite()`), optionally limited to a dirty rectangle.
 - Every mutation is a method that applies the change and records a reversible `Command`. Pixel edits go through `CelEdit`.
 
 ## History (`src/core/history.ts`, `CelEdit`)
@@ -47,12 +47,12 @@ Measured: 500 strokes on a 512² four-layer document retain 4.4 MB; undoing a lo
 
 ## Editor controller (`src/editor/editor.ts`)
 
-Owns tool state, primary/secondary colours, the active layer and frame, the selection mask, and the floating block used by move and paste. Input arrives as `PointerInput` in fractional document coordinates. Highlights:
+Owns tool state, primary/secondary colors, the active layer and frame, the selection mask, and the floating block used by move and paste. Input arrives as `PointerInput` in fractional document coordinates. Highlights:
 
 - Pencil and eraser rasterise Bresenham segments between pointer samples (and coalesced events), so fast strokes never gap. Optional pixel-perfect mode removes L-corner pixels from 1 px strokes.
 - Shapes: line (Shift snaps to 45°), rectangle and ellipse (Zingl's integer algorithm, Shift = square/circle, Alt = from centre), outline or filled.
 - Fill: exact-match scanline fill, contiguous or global, clipped by the selection mask.
-- Selection is a per-pixel mask plus bounds (rectangle or same-colour "wand"). Moving lifts pixels into a floating buffer with its own mask; the whole move, nudge, flip or rotate commits as one undo step; Esc cancels.
+- Selection is a per-pixel mask plus bounds (rectangle or same-color "wand"). Moving lifts pixels into a floating buffer with its own mask; the whole move, nudge, flip or rotate commits as one undo step; Esc cancels.
 - Locked or hidden layers refuse edits with a visible explanation instead of failing silently.
 
 ## Rendering (`src/ui/viewport.ts`)
@@ -60,7 +60,7 @@ Owns tool state, primary/secondary colours, the active layer and frame, the sele
 - The active frame is composited at 1× into a `PixelBuffer` that backs an `ImageData`; only dirty rectangles are recomposited and uploaded with `putImageData`.
 - That 1× canvas is drawn to the screen canvas with smoothing disabled at **integer device pixels per document pixel** (zoom levels are chosen in device pixels; pan is rounded to device pixels). Every document pixel is therefore exactly the same size and edges are crisp at any DPR.
 - Overlays (checkerboard, onion skin, pixel grid, selection "ants", the brush-footprint preview, and the draft rulers) are drawn in screen space each frame; frames are requested with `requestAnimationFrame` only when something changed.
-- Input: Pointer Events with pointer capture and `getCoalescedEvents`; right button paints the secondary colour; middle button or Space pans; wheel zooms around the cursor for mouse wheels and pans for trackpad scrolls; pinch zooms on trackpads and touch.
+- Input: Pointer Events with pointer capture and `getCoalescedEvents`; right button paints the secondary color; middle button or Space pans; wheel zooms around the cursor for mouse wheels and pans for trackpad scrolls; pinch zooms on trackpads and touch.
 
 See ADR-0003 for why Canvas 2D (not WebGL/WebGPU) and ADR-0005 for the measured trade-off.
 

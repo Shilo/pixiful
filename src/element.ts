@@ -247,7 +247,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     this.ws?.undoAnnounced();
   }
 
-  /** Current tool, colours, brush size and tool options (for hosts driving `chrome="none"`), or `null` before `ready`. */
+  /** Current tool, colors, brush size and tool options (for hosts driving `chrome="none"`), or `null` before `ready`. */
   getState(): EditorState | null {
     return this.initialized ? (this.ws?.state() ?? null) : null;
   }
@@ -263,9 +263,9 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     this.live().setTool(tool);
   }
 
-  /** Sets the primary (default) or secondary colour from a hex string (#rgb, #rrggbb or #rrggbbaa). */
+  /** Sets the primary (default) or secondary color from a hex string (#rgb, #rrggbb or #rrggbbaa). */
   setColor(hex: string, which: "primary" | "secondary" = "primary"): void {
-    if (which !== "primary" && which !== "secondary") throw new RangeError(`Colour target must be "primary" or "secondary", not "${String(which)}".`);
+    if (which !== "primary" && which !== "secondary") throw new RangeError(`Color target must be "primary" or "secondary", not "${String(which)}".`);
     this.live().setColor(hex, which);
   }
 

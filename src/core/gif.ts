@@ -2,8 +2,8 @@
  * Minimal animated GIF89a encoder for pixel art. Independent implementation
  * of the public GIF89a specification (W3C/CompuServe, 1990).
  *
- * Pixel art rarely exceeds 255 colours, so the common path is lossless: one
- * global palette built from the exact colours used. Larger colour counts fall
+ * Pixel art rarely exceeds 255 colors, so the common path is lossless: one
+ * global palette built from the exact colors used. Larger color counts fall
  * back to median-cut quantisation. Pixels with alpha < 128 become transparent
  * (GIF has 1-bit transparency).
  */
@@ -74,7 +74,7 @@ export function encodeGif(width: number, height: number, frames: GifFrame[], opt
   out.u8(0x80 | 0x70 | (sizeBits - 1));
   out.u8(0); // background index
   out.u8(0); // aspect
-  // Global colour table (index 0 = transparent slot when needed)
+  // Global color table (index 0 = transparent slot when needed)
   const table = new Uint8Array(tableSize * 3);
   palette.forEach((c, i) => {
     const j = (i + (hasTransparent ? 1 : 0)) * 3;
@@ -225,7 +225,7 @@ class ByteWriter {
   }
 }
 
-/** Median-cut quantisation of 0xBBGGRR colours. */
+/** Median-cut quantisation of 0xBBGGRR colors. */
 export function medianCut(colors: number[], max: number): number[] {
   type Box = number[];
   const ch = (c: number, i: number) => (c >>> (i * 8)) & 255;

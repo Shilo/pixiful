@@ -20,11 +20,11 @@ Status: accepted, 2026-11-22. Supersedes the visual parts of ADR-0004 (layout) a
 
 **Decision.** Use the merged Studio layout described in the debate's Round 3:
 - **Top:** three capsules (Document and history; the active tool, named, with its options; Layers, Animate and the single primary action).
-- **Tools:** a vertical tool rail with a colour well on roomy hosts, becoming a bottom dock below 640 px.
+- **Tools:** a vertical tool rail with a color well on roomy hosts, becoming a bottom dock below 640 px.
 - **Panels:** a solid Layers panel, and a floating timeline only in animate mode.
 - **Zoom:** a zoom capsule with Fit.
-- **Colour:** a colour popover (Primary/Secondary, palette, spectrum, hex) that can be pinned.
-- **Look:** system font, a vendored Lucide icon subset (ISC), Apple system colours, 44 px targets on coarse pointers.
+- **Color:** a color popover (Primary/Secondary, palette, spectrum, hex) that can be pinned.
+- **Look:** system font, a vendored Lucide icon subset (ISC), Apple system colors, 44 px targets on coarse pointers.
 - **Removed:** rulers (now off by default, available from the View menu).
 
 **Consequences.** Theme tokens were renamed. `--pe-current`, `--pe-shell` and `--pe-bed` are replaced by `--pe-accent`, `--pe-surface` and `--pe-matte`; see `docs/design/design-system.md`. The package now carries third-party icon path data, with notices in THIRD_PARTY_NOTICES.md.

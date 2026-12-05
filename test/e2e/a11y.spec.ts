@@ -28,6 +28,27 @@ test.describe("accessibility", () => {
     expect(r.violations.map((v) => v.id + " :: " + v.nodes.slice(0, 3).map((n) => n.target.join(" ") + " " + (n.any[0]?.message ?? "")).join(" || "))).toEqual([]);
   });
 
+  test("main, background and app menus have accessible labels and roles", async ({ page }) => {
+    await page.setViewportSize({ width: 440, height: 680 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openApp(page);
+    const ed = shadow(page);
+    const menu = ed.getByRole("menu");
+    await ed.locator(".doc-btn").click();
+    for (const name of ["Main", "View", "Background"]) {
+      if (name !== "Main") await menu.getByRole("menuitem", { name, exact: true }).click();
+      await expect(menu).toHaveAccessibleName(name);
+      const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+      expect(result.violations.map(({ id }) => id)).toEqual([]);
+    }
+    await menu.getByRole("menuitem", { name: "Back to View" }).click();
+    await menu.getByRole("menuitem", { name: "Back to Main" }).click();
+    await menu.getByRole("menuitem", { name: /^Pixiful/ }).click();
+    await expect(menu).toHaveAccessibleName(/^Pixiful/);
+    const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(result.violations.map(({ id }) => id)).toEqual([]);
+  });
+
   test("every control is reachable and named from the keyboard", async ({ page }) => {
     await openApp(page);
     // start tabbing from a probe placed before the editor, as a host page would
@@ -48,7 +69,7 @@ test.describe("accessibility", () => {
       });
       names.add(name);
     }
-    for (const n of ["Document", "Pencil", "Eraser", "Fill", "Eyedropper", "Shapes", "Select", "Move", "Colours", "Layers", "Animate", "Export", "Zoom in", "View"]) { // iteration 6: Fit joins the zoom bar once the view has moved
+    for (const n of ["Main menu", "Pencil", "Eraser", "Fill", "Eyedropper", "Shapes", "Select", "Move", "Colors", "Layers", "Animate", "Export", "Zoom in", "Zoom:"]) { // Fit joins the zoom bar once the view has moved
       expect([...names].some((x) => x.startsWith(n)), `${n} reachable by Tab; saw: ${[...names].join(" | ")}`).toBe(true);
     }
   });

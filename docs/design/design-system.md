@@ -18,7 +18,7 @@ pixiful-editor {
 
 `theme="dark"` (default), `"light"`, or `"auto"` (follows `prefers-color-scheme`).
 
-## Colour
+## Color
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
@@ -30,8 +30,8 @@ pixiful-editor {
 | `--pixiful-accent-fill` | `#0062cc` | `#0062cc` | Active tool, selected layer, primary button (white text ≥ 5.5:1) |
 | `--pixiful-success` | `#30d158` | `#248a3d` | Switch "on" only |
 | `--pixiful-danger` | `#ff6961` | `#d70015` | Errors only |
-| `--pixiful-canvas-check-a/b` | `#53535a`/`#49494f` | `#fff`/`#f0f0f4` | Artwork transparency in Match theme |
-| `--pixiful-preview-check-a/b` | `#e4e4e9`/`#dbdbe1` | `#fff`/`#f0f0f4` | Transparency in layer, frame and export previews |
+| `--pixiful-canvas-check-a/b` | `#53535a`/`#49494f` | `#fff`/`#f0f0f4` | Artwork, layer and frame transparency in Match theme |
+| `--pixiful-preview-check-a/b` | `#e4e4e9`/`#dbdbe1` | `#fff`/`#f0f0f4` | Transparency in the export preview |
 | `--pixiful-canvas-edge` | white 16% | `rgba(30,30,70,.22)` | Hairline outside the artwork |
 | `--pixiful-grid` | white 16% | black 7% | Optional pixel grid lines |
 | `--pixiful-tip` / `--pixiful-on-tip` | `#3d3d43` / white 94 % | `#26262b` / `#fff` | Tooltips |
@@ -71,20 +71,46 @@ Floating groups are 94–95 % opaque with a 20 px backdrop blur, a 0.5 px hairli
 
 ## Components
 
-- **Bars:** Document (title, unsaved dot, chevron) · Undo/Redo; the named tool capsule; Layers · Animate · Export… · (Save).
-- **Tool rail:** circular tool buttons; the selected tool is filled with the accent; a colour well sits at the end.
+- **Bars:** File (title, unsaved dot, chevron) · Undo/Redo; the active tool icon and options; Layers · Animate · Panels · Export · (Save). Dropdown buttons use a 14 px trailing chevron and a 4 px gap after text or icons.
+- **Tool rail:** circular tool buttons; the selected tool is filled with the accent; a color well sits at the end.
 - **Segmented control:** iOS style, with the selected segment raised on a surface.
 - **Switch:** iOS style, green when on.
 - **Stepper:** for integer values (− 4 px +).
-- **Colour popover:** Primary/Secondary targets, swap, pin, the palette grid with add and actions, then spectrum, hue, alpha and hex.
+- **Color popover:** Primary/Secondary targets, swap, pin, the palette grid with add and actions, then spectrum, hue, alpha and hex.
 - **Layers panel:** rows with a thumbnail, name and opacity/state, plus visibility and lock; the active row is filled with the accent.
-- **Timeline:** live preview, transport, onion skin, frame tiles (the current one ringed in the accent), add/delete and duration.
-- **Menus:** 30 px rows (44 px coarse) with an accent-filled hover/focus row and right-aligned shortcuts.
+- **Animate:** live preview, transport, onion skin, frame tiles (the current one ringed in the accent), add/delete and duration.
+- **Menus:** 30 px rows (44 px coarse), a leading icon, and a shared trailing column for shortcuts, chevrons and checkmarks. Hover and focus fill the row with the accent.
 - **Dialogs:** sheet-like, with pill actions; the primary action is filled.
+
+## Menu inventory
+
+The top-left drawing button opens the main menu at every layout size. The order below is the display order. Groups are separated by a single divider when both groups have commands.
+
+| Menu | Groups in order |
+|---|---|
+| **Main** | Open, New, Save, Export → host full screen, recovery and host document actions, when supplied → Edit, Drawing, View, Layers, Animate, Palette → Shortcuts and gestures, Pixiful with build version |
+| **Edit** | Undo, Redo, with the available history action named → Cut, Copy → Select all, Deselect |
+| **Drawing** | Rename, Canvas size, Download project file |
+| **View** | Zoom → Background, pixel grid, rulers → Panels, Hide controls |
+| **View → Zoom** | Zoom in, Zoom out → Fit to window, Actual size |
+| **View → Background** | Match theme, Light, Dark, with a checkmark on the active choice |
+| **View → Panels** | Tools, Tool options, Colors, Zoom, Layers, Animate |
+| **Layers** | Show or hide Layers, New layer → Rename, Opacity, Lock or unlock transparency → Duplicate, Move up, Move down, Merge with layer below → Delete layer |
+| **Animate** | Show or hide Animate panel, Play or Pause, New frame → Previous frame, Next frame, onion skin → Frame duration, Duplicate frame, Move earlier, Move later → Delete frame |
+| **Palette** | Load palette, Save palette → Colors used in image, Default palette |
+| **Pixiful** | Install Pixiful as an app when available, Pixiful.app when on another site, GitHub source, Report a problem |
+
+The **zoom readout** opens the Zoom group. **Layer actions** opens active-layer commands from Rename through Delete. **Frame actions** offers the active frame's reordering and any transport, onion skin, duration, duplication or deletion controls that overflow the timeline. **Palette actions** opens the Palette group. A host's document capabilities govern which commands appear. History and position-dependent commands show disabled when the current drawing cannot use them.
+
+Tool choices and controls with live values stay in their own popovers. The collapsed tool dock shows the available drawing and host tools. Tool Options contains brush size, tip, Clean lines and mirrors for Pencil; size, tip and mirrors for Eraser; area or everywhere and mirrors for Fill; shape, Filled and mirrors for Shapes; box or same color for Select. Eyedropper, Move and Hand offer contextual guidance. Selection controls offer flips, rotation, crop, erase, deselect and placement as applicable. The color picker contains color targets, swap, pin, swatches, add color, palette actions, saturation/value, hue, opacity and hex.
+
+Direct project actions keep common work one step away. Sections make the remaining commands predictable across sizes. A submenu opens beside its parent on click or after a short mouse hover when there is room inside the editor. In tight spaces and on touch, activation replaces the parent at the same position with a Back row. Returning restores focus to the parent item. Keyboard navigation supports arrows, Home, End, letter search and Escape. Zoom, Background and Panels group the related commands under View. [Apple menu guidance](https://developer.apple.com/design/human-interface-guidelines/menus) · [GNOME menu guidance](https://developer.gnome.org/hig/patterns/controls/menus.html) · [Microsoft menu guidance](https://learn.microsoft.com/en-us/windows/win32/uxguide/cmd-menus) · [WAI-ARIA menu keyboard pattern](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/)
+
+View → Panels and the top-right Panels button open the same checkboxes, which stay open for multiple changes. Everyday drawing controls come first, followed by the panels that start closed. The top-right bar gives those panels shortcuts in the same order. The tool icon opens its detailed options, and Palette actions keeps the color panel visible when there is room. Hide controls temporarily clears the workspace and replaces the document name and history buttons with the Main menu and Show controls icons. Showing the controls restores the previous panel choices. Host Save, Close and selectors stay reachable. Report a problem opens Pixiful's GitHub issue form.
 
 ## Icons
 
-59 Lucide icons (ISC), 24-unit grid, 1.75 px stroke, round caps, drawn at 20–21 px. Generated into `src/ui/icons.ts` by `scripts/vendor-icons.mjs`. SF Symbols are not used: they are licensed for Apple platforms only.
+Lucide icons (ISC), 24-unit grid, 1.75 px stroke, round caps. Generated into `src/ui/icons.ts` by `scripts/vendor-icons.mjs`.
 
 ## Motion
 
@@ -92,7 +118,6 @@ Panels, popovers and dialogs fade and scale from 0.98 in 200 ms with `cubic-bezi
 
 ## Layout rules (container queries, not viewport)
 
-- ≥ 1000 px wide: labelled Layers and Animate buttons; hints show in the tool capsule.
-- < 1000 px: those labels collapse to icons and hints hide.
-- < 640 px: tools become a bottom dock with the tool capsule above it; panels become full-width sheets; zoom moves to the top right.
-- < 440 px: the document title collapses to its menu chevron.
+- < 1000 px: tool capsule hints hide.
+- < 640 px: tools become a bottom dock with the tool capsule above it and panels become full-width sheets. Zoom starts at the bottom right and fits around the visible controls. It drops the coordinates, Fit, and then the step buttons as room runs out. The readout opens the full Zoom menu.
+- ≤ 440 px: File becomes the same hamburger button used in Hide controls.

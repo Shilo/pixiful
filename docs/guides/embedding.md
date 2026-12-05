@@ -206,11 +206,11 @@ Pixiful is available through GitHub. Each release tag contains the built `dist/`
 
 ## Sizing
 
-The element is `display: block` and fills its own box; give it (or its container) a height. It adapts its layout to its own size with container queries and measurement: below 1000 px the Layers, Animate and Export labels become icons; at 640 px and below the tools move to a bottom dock with the palette row above it, tool options open from one Options button, and panels become full-width sheets; below 440 px the document title collapses. On short or tiny hosts the dock shows only the current tool and shares one row with the colours. All chrome stays inside the element.
+The element is `display: block` and fills its own box; give it (or its container) a height. It adapts its layout to its own size with container queries and measurement: below 1000 px the Layers, Animate and Export labels become icons; at 640 px and below the tools move to a bottom dock with the palette row above it, tool options open from one Options button, and panels become full-width sheets; below 440 px the document title collapses. On short or tiny hosts the dock shows only the current tool and shares one row with the colors. All chrome stays inside the element.
 
 **Short hosts.** The layout measures the room left for the artwork rather than using fixed breakpoints. The artwork always keeps at least 48 px of height clear of the chrome, and it is always fitted and on the canvas, including after a live resize in either direction.
 - **The timeline** steps back while there is not enough room for it, whoever opened it. It returns when the host grows. Pressing Animate there shows a notice instead of covering the artwork.
-- **On very short compact hosts** (640 px wide or less), the swatch strip steps back. The current tool, the colour well and Tool options stay at the bottom left, and the artwork sits beside them.
+- **On very short compact hosts** (640 px wide or less), the swatch strip steps back. The current tool, the color well and Tool options stay at the bottom left, and the artwork sits beside them.
 
 **Tested minimums for full chrome** (with Save and Close, measured with a mouse pointer; touch sizes are larger):
 - 320 × 300 with the timeline;

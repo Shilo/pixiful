@@ -42,7 +42,7 @@ export interface EditProposal {
   /**
    * The proposed pixels of an addressed cel, as they would be committed: its
    * native rectangle (document space) and straight RGBA bytes. Undefined for
-   * cels this proposal does not change. Use it to validate colours or regions.
+   * cels this proposal does not change. Use it to validate colors or regions.
    */
   readProposed(address: CelAddress): Readonly<{ x: number; y: number; width: number; height: number; data: Uint8ClampedArray }> | undefined;
 }

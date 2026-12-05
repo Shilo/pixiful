@@ -22,10 +22,10 @@ export class Selection {
     return Selection.rect(width, height, { x: 0, y: 0, w: width, h: height })!;
   }
 
-  /** Contiguous same-colour region ("magic wand"). */
+  /** Contiguous same-color region ("magic wand"). */
   static wand(buf: PixelBuffer, x: number, y: number, global = false): Selection | null {
     if (!buf.inBounds(x, y)) return null;
-    // Flood a scratch copy with a sentinel colour and read back where it landed.
+    // Flood a scratch copy with a sentinel color and read back where it landed.
     const scratch = buf.clone();
     const target = scratch.get(x, y);
     const sentinel = target === 1 ? 2 : 1;

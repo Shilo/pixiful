@@ -7,7 +7,7 @@ type Ed = HTMLElement & { getState(): EditorState | null; exportImage(o?: object
 const state = (page: Page) => page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as Ed).getState());
 
 test.describe("iteration 6: first run", () => {
-  test("the palette bar puts colours one click away", async ({ page }) => {
+  test("the palette bar puts colors one click away", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);
     const strip = ed.getByRole("listbox", { name: "Palette" });
@@ -23,14 +23,16 @@ test.describe("iteration 6: first run", () => {
     expect((await state(page))!.primary).toBe("#ec8a4b");
   });
 
-  test("tool options show one main option; the rest are labelled in More options", async ({ page }) => {
+  test("the active tool icon opens its full options", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);
     const bar = ed.getByRole("toolbar", { name: "Tool options" });
-    await expect(bar).toContainText("Pencil");
+    await expect(bar).not.toContainText("Pencil");
+    const trigger = bar.getByRole("button", { name: "Tool options" });
+    await expect(trigger.locator(".dropdown-chevron")).toBeVisible();
     await expect(bar.getByRole("button", { name: /Mirror/ })).toHaveCount(0);
     await expect(bar.getByText("Clean lines")).toHaveCount(0);
-    await bar.getByRole("button", { name: "More options" }).click();
+    await trigger.click();
     const pop = ed.getByRole("dialog", { name: "Tool options" });
     const cleanLines = pop.getByRole("switch", { name: "Clean lines" });
     await expect(cleanLines).toHaveAttribute("aria-checked", "false");
@@ -49,10 +51,10 @@ test.describe("iteration 6: first run", () => {
     await expect(bar.getByRole("button", { name: /Mirror/ })).toHaveCount(0);
   });
 
-  test("More options takes keyboard focus and keeps Tab inside until it closes", async ({ page }) => {
+  test("the tool options trigger moves focus into the popover and restores it on Escape", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);
-    const more = ed.getByRole("button", { name: "More options" });
+    const more = ed.getByRole("button", { name: "Tool options", exact: true });
     await more.focus();
     await page.keyboard.press("Enter");
     const pop = ed.getByRole("dialog", { name: "Tool options" });
@@ -74,6 +76,49 @@ test.describe("iteration 6: first run", () => {
     await expect(more).toBeFocused();
   });
 
+  test("panel menu buttons close their own menus on a second click", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    for (const [panel, actions] of [["Layers", "Layer actions"], ["Animate", "Frame actions"]]) {
+      await editor.getByRole("button", { name: panel, exact: true }).click();
+      const trigger = editor.getByRole("button", { name: actions, exact: true });
+      const menu = editor.getByRole("menu", { name: actions, exact: true });
+      await trigger.click();
+      await expect(menu).toBeVisible();
+      await expect(trigger).toBeVisible();
+      await trigger.click();
+      await expect(menu).toBeHidden();
+      await expect(trigger).toBeVisible();
+    }
+  });
+
+  test("Palette actions stays beside Colors when it fits and returns to Colors when it doesn't", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openApp(page);
+    const editor = shadow(page);
+    const colors = editor.getByRole("dialog", { name: "Colors", exact: true });
+    const trigger = colors.getByRole("button", { name: "Palette actions" });
+    const palette = editor.getByRole("menu", { name: "Palette", exact: true });
+    await editor.getByRole("button", { name: /^Colors:/ }).click();
+    await trigger.click();
+    await expect(palette).toBeVisible();
+    await expect(colors).toBeVisible();
+    await trigger.click();
+    await expect(palette).toBeHidden();
+    await expect(colors).toBeVisible();
+
+    await page.setViewportSize({ width: 320, height: 240 });
+    await trigger.click();
+    const back = palette.getByRole("menuitem", { name: "Back to Colors" });
+    await expect(back).toBeVisible();
+    await expect(colors).toBeHidden();
+    await expect(palette.getByRole("menuitem", { name: "Default palette" })).toBeInViewport({ ratio: 1 });
+    await back.click();
+    await expect(palette).toBeHidden();
+    await expect(colors).toBeVisible();
+    await expect(trigger).toBeFocused();
+  });
+
   test("segments are named by the words they show", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);
@@ -81,7 +126,7 @@ test.describe("iteration 6: first run", () => {
     await expect(ed.getByRole("radio", { name: "This area" })).toHaveAttribute("aria-checked", "true");
     await ed.getByRole("radio", { name: "Everywhere" }).click();
     await page.keyboard.press("m");
-    await expect(ed.getByRole("radio", { name: "Same colour" })).toBeVisible();
+    await expect(ed.getByRole("radio", { name: "Same color" })).toBeVisible();
   });
 
   test("a key typed straight after a dialog closes reaches the editor", async ({ page }) => {
@@ -119,29 +164,37 @@ test.describe("iteration 6: first run", () => {
     await expect(tip).toBeVisible();
     await expect(tip).toContainText("Fill");
     await expect(tip).toContainText("G");
-    await expect(tip).toContainText("Fill an area with your colour");
+    await expect(tip).toContainText("Fill an area with your color");
     // No native tooltip doubles it, and assistive technology gets the same shortcut and line.
     expect(await ed.locator("[title]").count()).toBe(0);
-    await expect(ed.getByRole("button", { name: "Fill", exact: true })).toHaveAttribute("aria-description", "G. Fill an area with your colour");
+    await expect(ed.getByRole("button", { name: "Fill", exact: true })).toHaveAttribute("aria-description", "G. Fill an area with your color");
     await page.mouse.move(700, 450);
     await expect(tip).toBeHidden();
   });
 
-  test("the Document menu lists only what is not already on screen", async ({ page }) => {
+  test("the main menu groups commands consistently as the toolbars adapt", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);
     await click(page, 2, 2);
     await ed.locator(".doc-btn").click();
     await expect(ed.getByRole("menuitem", { name: /^Undo/ })).toHaveCount(0);
     await expect(ed.getByRole("menuitem", { name: "Show layers" })).toHaveCount(0);
-    await expect(ed.getByRole("menuitem", { name: "Fit to window" })).toHaveCount(0);
+    await ed.getByRole("menuitem", { name: "Edit", exact: true }).click();
+    await expect(ed.getByRole("menuitem", { name: /^Undo/ })).toBeEnabled();
     await page.keyboard.press("Escape");
-    // A narrow host hides Redo, Animate and the zoom control: their rows come back.
+    await page.keyboard.press("Escape");
+    // The controls move out of the bars on narrow hosts. The menu paths stay the same.
     await page.setViewportSize({ width: 240, height: 520 });
     await expect(ed.getByRole("button", { name: "Redo" })).toBeHidden();
     await ed.locator(".doc-btn").click();
+    await ed.getByRole("menuitem", { name: "Edit", exact: true }).click();
     await expect(ed.getByRole("menuitem", { name: /^Redo/ })).toBeVisible();
-    await expect(ed.getByRole("menuitem", { name: "Show timeline" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await ed.getByRole("menuitem", { name: "Animate", exact: true }).click();
+    await expect(ed.getByRole("menuitem", { name: "Show Animate panel" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await ed.getByRole("menuitem", { name: "View", exact: true }).click();
+    await ed.getByRole("menuitem", { name: "Zoom", exact: true }).click();
     await expect(ed.getByRole("menuitem", { name: "Fit to window" })).toBeVisible();
   });
 
@@ -226,7 +279,7 @@ test.describe("iteration 6: animation", () => {
     const ghost = await screen(6, 4);
     const empty = await screen(20, 20);
     expect(ghost).not.toEqual(empty);
-    // …and a pixel drawn on this frame over it keeps its exact colour.
+    // …and a pixel drawn on this frame over it keeps its exact color.
     await ed.getByRole("option", { name: "#2f56a8" }).click();
     await click(page, 6, 4);
     await page.mouse.move(5, 5);
@@ -268,7 +321,7 @@ test.describe("iteration 6: compact hosts", () => {
     const bar = ed.getByRole("toolbar", { name: "Tool options" });
     await expect(bar).toBeHidden();
     await expect(ed.locator(".well")).toBeVisible();
-    await ed.getByRole("toolbar", { name: "Colours" }).getByRole("button", { name: "Tool options" }).click();
+    await ed.getByRole("toolbar", { name: "Colors" }).getByRole("button", { name: "Tool options" }).click();
     const pop = ed.getByRole("dialog", { name: "Tool options" });
     await expect(pop.getByRole("button", { name: "Larger brush" })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -280,7 +333,7 @@ test.describe("iteration 6: compact hosts", () => {
     await expect(bar).toBeHidden();
   });
 
-  test('chrome="minimal" keeps the colours in reach on a narrow host', async ({ page }) => {
+  test('chrome="minimal" keeps the colors in reach on a narrow host', async ({ page }) => {
     await openApp(page);
     await page.evaluate(() => document.querySelector("pixiful-editor")!.setAttribute("chrome", "minimal"));
     const ed = shadow(page);
@@ -384,6 +437,7 @@ test.describe("iteration 6: standalone app", () => {
     await expect(page).toHaveTitle("• Untitled · Pixiful");
     const ed = shadow(page);
     await ed.locator(".doc-btn").click();
+    await ed.getByRole("menuitem", { name: "Drawing", exact: true }).click();
     await ed.getByRole("menuitem", { name: "Rename…" }).click();
     await ed.getByRole("textbox", { name: "Name" }).fill("Heart");
     await page.keyboard.press("Enter");

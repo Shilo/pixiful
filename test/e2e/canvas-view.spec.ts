@@ -39,8 +39,17 @@ async function sampleEdge(page: Page, x: number, y: number, host = "pixiful-edit
 }
 
 async function openView(page: Page) {
-  await shadow(page).locator(".zoom-btn").click();
-  return shadow(page).getByRole("menu");
+  const editor = shadow(page);
+  const menu = editor.getByRole("menu");
+  await editor.locator(".doc-btn").click();
+  await menu.getByRole("menuitem", { name: "View", exact: true }).click();
+  return menu;
+}
+
+async function background(page: Page, name: "Match theme" | "Light" | "Dark") {
+  const menu = await openView(page);
+  await menu.getByRole("menuitem", { name: "Background", exact: true }).click();
+  await menu.getByRole("menuitemradio", { name, exact: true }).click();
 }
 
 test.describe("transparency backdrop and pixel grid", () => {
@@ -56,13 +65,13 @@ test.describe("transparency backdrop and pixel grid", () => {
     expect(await sampleDoc(page, 4, 12)).toEqual(DARK_B);
     expect(await sampleDoc(page, 12, 12)).toEqual(DARK_A);
 
-    // A doc-pixel boundary inside a checker cell still carries that cell's colour.
+    // A doc-pixel boundary inside a checker cell still carries that cell's color.
     expect(await sampleEdge(page, 1, 4)).toEqual(DARK_A);
 
-    // The readout carries a small chevron so View is discoverable but the label stays the zoom.
+    // The readout opens the same Zoom commands found under View.
     const zoom = shadow(page).locator(".zoom-btn");
-    await expect(zoom).toHaveAttribute("aria-label", /^View: zoom /);
-    await expect(zoom.locator(".zoom-chevron svg")).toBeVisible();
+    await expect(zoom).toHaveAttribute("aria-label", /^Zoom: /);
+    await expect(zoom.locator(".dropdown-chevron svg")).toBeVisible();
     await expect(zoom).toHaveText(/^\d+(\.\d)?×$/);
   });
 
@@ -72,7 +81,7 @@ test.describe("transparency backdrop and pixel grid", () => {
     await settle(page);
     let menu = await openView(page);
     await expect(menu.getByRole("menuitem", { name: "Show pixel grid" })).toBeVisible();
-    await expect(menu.getByRole("menuitemradio", { name: "Background: match theme", checked: true })).toBeVisible();
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
     await menu.getByRole("menuitem", { name: "Show pixel grid" }).click();
     await settle(page);
 
@@ -80,19 +89,26 @@ test.describe("transparency backdrop and pixel grid", () => {
     expect(line[0]!).toBeGreaterThan(DARK_A[0]!);
 
     menu = await openView(page);
-    await menu.getByRole("menuitemradio", { name: "Background: light", checked: false }).press("Enter");
-    await expect(shadow(page).locator(".zoom-btn")).toBeFocused();
+    const backgroundRow = menu.getByRole("menuitem", { name: "Background", exact: true });
+    await backgroundRow.press("ArrowRight");
+    const matched = menu.getByRole("menuitemradio", { name: "Match theme", checked: true });
+    await expect(matched).toBeFocused();
+    await matched.press("Escape");
+    await expect(backgroundRow).toBeFocused();
+    await backgroundRow.press("Enter");
+    await menu.getByRole("menuitemradio", { name: "Light", checked: false }).press("Enter");
+    await expect(shadow(page).locator(".doc-btn")).toBeFocused();
     await settle(page);
     expect((await sampleEdge(page, 1, 4))[0]).toBeLessThan(LIGHT_A[0]!);
 
     menu = await openView(page);
-    await expect(menu.getByRole("menuitemradio", { name: "Background: light", checked: true })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Hide pixel grid" })).toBeVisible();
     await menu.getByRole("menuitem", { name: "Hide pixel grid" }).click();
     await settle(page);
     expect(await sampleEdge(page, 1, 4)).toEqual(LIGHT_A);
 
     menu = await openView(page);
+    await menu.getByRole("menuitem", { name: "Zoom", exact: true }).click();
     await menu.getByRole("menuitem", { name: /Actual size/ }).click();
     menu = await openView(page);
     await menu.getByRole("menuitem", { name: "Show pixel grid" }).click();
@@ -104,8 +120,7 @@ test.describe("transparency backdrop and pixel grid", () => {
     await click(page, 3, 3);
     await settle(page);
 
-    let menu = await openView(page);
-    await menu.getByRole("menuitemradio", { name: "Background: light" }).click();
+    await background(page, "Light");
     await settle(page);
     expect(await sampleDoc(page, 4, 4)).toEqual(LIGHT_A);
     expect(await sampleDoc(page, 12, 4)).toEqual(LIGHT_B);
@@ -115,14 +130,12 @@ test.describe("transparency backdrop and pixel grid", () => {
     await settle(page);
     expect(await sampleDoc(page, 4, 4)).toEqual(LIGHT_A);
 
-    menu = await openView(page);
-    await menu.getByRole("menuitemradio", { name: "Background: dark" }).click();
+    await background(page, "Dark");
     await settle(page);
     expect(await sampleDoc(page, 4, 4)).toEqual(DARK_A);
     expect(await sampleDoc(page, 12, 4)).toEqual(DARK_B);
 
-    menu = await openView(page);
-    await menu.getByRole("menuitemradio", { name: "Background: match theme" }).click();
+    await background(page, "Match theme");
     await settle(page);
     expect(await sampleDoc(page, 4, 4)).toEqual(LIGHT_A);
 
@@ -141,22 +154,268 @@ test.describe("transparency backdrop and pixel grid", () => {
     // History is still ordinary document history.
     await expect(shadow(page).getByRole("button", { name: /^Undo/ })).toBeEnabled();
   });
+
+  test("Layers and Animate follow the canvas checker colors and artwork dimensions", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    await editor.evaluate((node) => (node as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(32, 16));
+    await editor.getByRole("button", { name: "Layers", exact: true }).click();
+    await editor.getByRole("button", { name: "Animate", exact: true }).click();
+    const thumbs = [editor.locator(".thumb").first(), editor.locator(".frame canvas").first()];
+    for (const [mode, a, b] of [
+      ["Light", "rgb(255, 255, 255)", "rgb(240, 240, 244)"],
+      ["Dark", "rgb(83, 83, 90)", "rgb(73, 73, 79)"],
+    ] as const) {
+      await background(page, mode);
+      for (const thumb of thumbs) {
+        await expect(thumb).toHaveCSS("background-color", a);
+        await expect(thumb).toHaveCSS("background-image", new RegExp(b.replace(/[()]/g, "\\$&")));
+        await expect(thumb).toHaveCSS("background-size", "50% 100%");
+        const { width, height } = (await thumb.boundingBox())!;
+        expect(width).toBeCloseTo(height * 2);
+      }
+    }
+  });
 });
 
 test.describe("View on compact and embedded editors", () => {
-  test("a short host reaches the same controls through Document > View options", async ({ page }) => {
+  test("dropdown chevrons align and compact File uses the same hamburger as Hide controls", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    const doc = editor.locator(".doc-btn");
+    const geometry = (trigger: typeof doc) => trigger.evaluate((button) => {
+      const bounds = button.getBoundingClientRect();
+      const content = button.querySelector(".dropdown-content")!.getBoundingClientRect();
+      const arrow = button.querySelector(".dropdown-chevron svg")!.getBoundingClientRect();
+      return { width: Math.round(arrow.width), height: Math.round(arrow.height), inset: Math.round(bounds.right - arrow.right),
+        offset: Math.round(arrow.top + arrow.height / 2 - (bounds.top + bounds.height / 2)), gap: Math.round(arrow.left - content.right) };
+    });
+    const expected = { width: 14, height: 14, inset: 6, offset: 0, gap: 4 };
+    for (const trigger of [doc, editor.locator(".tool-options-trigger:visible"), editor.locator(".zoom-btn")]) {
+      expect(await geometry(trigger)).toEqual(expected);
+    }
+
+    await click(page, 3, 3);
+    await expect(doc.locator(".dot")).toBeVisible();
+    expect(await geometry(doc)).toEqual(expected);
+    await page.setViewportSize({ width: 420, height: 680 });
+    const hamburger = doc.locator(".file-menu-glyph");
+    await expect(hamburger).toBeVisible();
+    await expect(doc.locator(".dropdown-chevron")).toBeHidden();
+    await expect(doc.locator(".dot")).toBeVisible();
+    await doc.click();
+    await expect(editor.getByRole("menu", { name: "Main", exact: true })).toBeVisible();
+    await doc.click();
+    await expect(editor.getByRole("menu", { name: "Main", exact: true })).toBeHidden();
+    const size = (await doc.boundingBox())!.width;
+    await doc.press("f");
+    await expect(hamburger).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Show controls" })).toBeVisible();
+    expect((await doc.boundingBox())!.width).toBe(size);
+  });
+
+  test("wide menus cascade on hover and keep their parents open", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    const main = editor.getByRole("menu", { name: "Main", exact: true });
+    const view = editor.getByRole("menu", { name: "View", exact: true });
+    const backdrop = editor.getByRole("menu", { name: "Background", exact: true });
+    const viewRow = main.getByRole("menuitem", { name: "View", exact: true });
+    const backgroundRow = view.getByRole("menuitem", { name: "Background", exact: true });
+    await editor.locator(".doc-btn").click();
+    const original = await main.boundingBox();
+    await viewRow.hover();
+    await expect(viewRow).toHaveAttribute("aria-expanded", "true");
+    await expect(view).toBeVisible();
+    await backgroundRow.hover();
+    await expect(backdrop).toBeVisible();
+    await expect(view).toBeVisible();
+    expect(await main.boundingBox()).toEqual(original);
+    const viewBox = (await view.boundingBox())!;
+    expect(viewBox.x).toBeGreaterThanOrEqual(original!.x + original!.width - 1);
+    expect((await backdrop.boundingBox())!.x).toBeGreaterThanOrEqual(viewBox.x + viewBox.width - 1);
+    await expect(backdrop.getByRole("menuitem", { name: /Back to/ })).toHaveCount(0);
+
+    await backgroundRow.press("ArrowRight");
+    await expect(backdrop.getByRole("menuitemradio", { name: "Match theme" })).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(backgroundRow).toBeFocused();
+    await expect(backdrop).toHaveCount(0);
+    await main.getByRole("menuitem", { name: "Edit", exact: true }).hover();
+    await expect(editor.getByRole("menu", { name: "Edit", exact: true })).toBeVisible();
+    await expect(view).toHaveCount(0);
+    await page.setViewportSize({ width: 440, height: 680 });
+    await expect(editor.getByRole("menu")).toHaveCount(1);
+    await expect(main.getByRole("menuitem", { name: "Edit", exact: true })).toBeFocused();
+  });
+
+  test("the official site skips its own link in the Pixiful menu", async ({ page, baseURL }) => {
+    await page.route("https://pixiful.app/**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      await route.fulfill({ response: await route.fetch({ url: new URL(pathname, baseURL).href }) });
+    });
+    await page.goto("https://pixiful.app/pixiful/");
+    await page.waitForFunction(() => document.body.classList.contains("ready"));
+    const editor = shadow(page);
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: /^Pixiful/ }).click();
+    await expect(editor.getByRole("menuitem", { name: "GitHub source" })).toBeVisible();
+    await expect(editor.getByRole("menuitem", { name: "Pixiful.app" })).toHaveCount(0);
+  });
+
+  test("the main and panel menus share Zoom and the version opens app actions", async ({ page }) => {
+    await page.setViewportSize({ width: 440, height: 680 });
+    await openApp(page);
+    const editor = shadow(page);
+    const menu = editor.getByRole("menu");
+    const zoom = editor.locator(".zoom-btn");
+    await editor.locator(".doc-btn").click();
+    await expect(menu.getByRole("menuitem").nth(0)).toHaveText(/Open/);
+    await expect(menu.getByRole("menuitem").nth(1)).toHaveText(/New/);
+    await expect(menu.getByRole("menuitem").nth(2)).toHaveText(/Save/);
+    await expect(menu.getByRole("menuitem").nth(3)).toHaveText(/Export/);
+    await expect(menu.locator(".menu-icon svg")).toHaveCount(await menu.getByRole("menuitem").count());
+    const offset = await menu.evaluate((list) => {
+      const center = (element: Element) => {
+        const { x, width } = element.getBoundingClientRect();
+        return x + width / 2;
+      };
+      const shortcut = [...list.querySelectorAll(".kbd")].find((key) => key.textContent === "?")!;
+      return center(shortcut) - center(list.querySelector(".submenu-chevron")!);
+    });
+    expect(Math.abs(offset)).toBeLessThan(0.5);
+    const original = (await menu.boundingBox())!;
+    await menu.getByRole("menuitem", { name: "View", exact: true }).press("ArrowRight");
+    await expect(menu.getByRole("menuitem", { name: "Back to Main", exact: true })).toBeVisible();
+    const view = (await menu.boundingBox())!;
+    expect([view.x, view.y, view.width]).toEqual([original.x, original.y, original.width]);
+    await menu.getByRole("menuitem", { name: "Zoom", exact: true }).press("ArrowRight");
+    const submenu = (await menu.boundingBox())!;
+    expect([submenu.x, submenu.y, submenu.width]).toEqual([original.x, original.y, original.width]);
+    const zoomLabels = await menu.getByRole("menuitem").allTextContents();
+    await page.keyboard.press("ArrowLeft");
+    await expect(menu.getByRole("menuitem", { name: "Zoom", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menu.getByRole("menuitem", { name: "View", exact: true })).toBeFocused();
+    await page.evaluate(() => {
+      Object.assign(window, { pixifulInstall: { prompt: () => Object.assign(window, { installOffered: true }) } });
+    });
+    // The standalone provider is read when the main menu opens.
+    await page.keyboard.press("Escape");
+    await editor.locator(".doc-btn").click();
+    await menu.getByRole("menuitem", { name: /^Pixiful (?:\d+\.\d+\.\d+|dev)/ }).click();
+    await expect(menu.getByRole("menuitem", { name: "Pixiful.app", exact: true })).toHaveAttribute("href", "https://pixiful.app/");
+    const github = menu.getByRole("menuitem", { name: "GitHub source", exact: true });
+    await expect(github).toHaveAttribute("href", "https://github.com/Shilo/pixiful");
+    await expect(github.locator("svg path")).toHaveAttribute("fill", "currentColor");
+    await expect(menu.getByRole("menuitem", { name: "Report a problem" })).toHaveAttribute("href", "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml");
+    await menu.getByRole("menuitem", { name: "Install Pixiful as an app" }).click();
+    expect(await page.evaluate(() => Reflect.get(window, "installOffered"))).toBe(true);
+    await expect(editor.locator(".doc-btn")).toBeFocused();
+
+    await zoom.click();
+    expect(await menu.getByRole("menuitem").allTextContents()).toEqual(zoomLabels.slice(1));
+  });
+
+  test("a short host reaches the same controls through Menu > View", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 240 });
     await openApp(page);
-    await expect(shadow(page).locator(".zoombar")).toBeHidden();
+    await expect(shadow(page).getByRole("button", { name: /^Zoom: / })).toBeVisible();
 
     await shadow(page).locator(".doc-btn").click();
     const docMenu = shadow(page).getByRole("menu");
-    await docMenu.getByRole("menuitem", { name: "View options" }).click();
-    const viewMenu = shadow(page).getByRole("menu");
-    await viewMenu.getByRole("menuitemradio", { name: "Background: dark" }).click();
+    await docMenu.getByRole("menuitem", { name: "View", exact: true }).click();
+    await docMenu.getByRole("menuitem", { name: "Background", exact: true }).click();
+    await docMenu.getByRole("menuitemradio", { name: "Dark", exact: true }).click();
     await settle(page);
 
     expect(await sampleDoc(page, 4, 4)).toEqual(DARK_A);
+  });
+
+  test("zoom keeps its readout beside the compact timeline", async ({ page }) => {
+    await page.setViewportSize({ width: 410, height: 660 });
+    await openApp(page);
+    const editor = shadow(page);
+    await editor.getByRole("button", { name: "Animate", exact: true }).click();
+    const timeline = editor.getByRole("region", { name: "Animate" });
+    const zoom = editor.getByRole("toolbar", { name: "View" });
+    await expect(timeline).toBeVisible();
+    await expect(zoom).toHaveAttribute("data-density", "compact");
+    const [bar, frames] = await Promise.all([zoom.boundingBox(), timeline.boundingBox()]);
+    expect(bar!.x).toBeGreaterThanOrEqual(frames!.x + frames!.width);
+    await zoom.getByRole("button", { name: /^Zoom: / }).click();
+    await expect(editor.getByRole("menuitem", { name: /^Zoom in/ })).toBeVisible();
+  });
+
+  test("panel switches are independent and Hide controls keeps the Main menu reachable", async ({ page }) => {
+    await page.setViewportSize({ width: 480, height: 420 });
+    await openApp(page);
+    const editor = shadow(page);
+    const doc = editor.locator(".doc-btn");
+    await click(page, 3, 3);
+    const badge = doc.locator(".dot");
+    const badgeStyle = () => badge.evaluate((node) => {
+      const { width, height, backgroundColor } = getComputedStyle(node);
+      return { width, height, backgroundColor };
+    });
+    const regularBadge = await badgeStyle();
+    const panels = editor.getByRole("menu", { name: "Panels", exact: true });
+    const colors = panels.getByRole("menuitemcheckbox", { name: "Colors" });
+    await doc.click();
+    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
+    await editor.getByRole("menuitem", { name: "Panels", exact: true }).click();
+    await expect(colors).toHaveAttribute("aria-checked", "true");
+    await colors.click();
+    await expect(colors).toHaveAttribute("aria-checked", "false");
+    await expect(editor.locator(".well")).toBeHidden();
+    await expect(editor.getByRole("toolbar", { name: "Colors" })).toBeHidden();
+    await expect(editor.getByRole("button", { name: "Tool options", exact: true })).toBeVisible();
+    await panels.getByRole("menuitemcheckbox", { name: "Tools", exact: true }).click();
+    await expect(editor.locator(".rail")).toBeHidden();
+    await panels.getByRole("menuitemcheckbox", { name: "Zoom", exact: true }).click();
+    await expect(editor.locator(".zoombar")).toBeHidden();
+    await page.keyboard.press("Escape");
+    await editor.getByRole("menuitem", { name: "Hide controls" }).click();
+    const restore = editor.getByRole("button", { name: "Show controls", exact: true });
+    await expect(restore).toBeVisible();
+    await expect(doc).toBeFocused();
+    expect(await badgeStyle()).toEqual(regularBadge);
+    await expect(doc).toBeVisible();
+    await expect(doc.locator(".name")).toBeHidden();
+    await doc.click();
+    await expect(editor.getByRole("menu", { name: "Main" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await restore.click();
+    await expect(doc).toBeFocused();
+    await expect(editor.locator(".rail")).toBeHidden();
+    await expect(editor.locator(".zoombar")).toBeHidden();
+  });
+
+  test("both Panels menus list the default-visible panels first and the toolbar puts Layers before Animate", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    const output = editor.getByRole("toolbar", { name: "Panels and output" });
+    const shortcuts = output.locator("[data-panel-shortcut]");
+    const order = ["Tools", "Tool options", "Colors", "Zoom", "Layers", "Animate"];
+    expect(await shortcuts.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))))
+      .toEqual(["Layers", "Animate"]);
+    await expect(output.getByRole("button", { name: "Export" })).toHaveText("");
+    const panelsButton = output.getByRole("button", { name: "Panels", exact: true });
+    const menu = editor.getByRole("menu", { name: "Panels", exact: true });
+    const rows = menu.getByRole("menuitemcheckbox");
+    await panelsButton.click();
+    await expect(rows.locator(".menu-label")).toHaveText(order);
+    expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-checked"))))
+      .toEqual(["true", "true", "true", "true", "false", "false"]);
+    await menu.getByRole("menuitemcheckbox", { name: "Colors", exact: true }).click();
+    await panelsButton.click();
+    await expect(menu).toBeHidden();
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
+    await editor.getByRole("menuitem", { name: "Panels", exact: true }).click();
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Colors", exact: true })).toHaveAttribute("aria-checked", "false");
+    await expect(rows.locator(".menu-label")).toHaveText(order);
+    await expect(shortcuts).toHaveCount(2);
   });
 
   test("two embeds keep their own backdrop, and a host's export stays transparent", async ({ page }) => {
@@ -190,13 +449,20 @@ window.ready = true;
 
     await page.locator(one).locator(".doc-btn").click();
     const menu = page.locator(one).getByRole("menu");
-    await menu.getByRole("menuitem", { name: "View options" }).click();
-    await page.locator(one).getByRole("menu").getByRole("menuitemradio", { name: "Background: light" }).click();
+    await menu.getByRole("menuitem", { name: "View", exact: true }).click();
+    await menu.getByRole("menuitem", { name: "Background", exact: true }).click();
+    await menu.getByRole("menuitemradio", { name: "Light", exact: true }).click();
     await settle(page);
 
     expect(await sampleDoc(page, 4, 4, one)).toEqual(LIGHT_A);
     // The sibling instance is untouched by another editor's view state.
     expect(await sampleDoc(page, 4, 4, two)).toEqual(DARK_A);
+
+    await page.locator(two).locator(".doc-btn").click();
+    const otherMenu = page.locator(two).getByRole("menu");
+    await otherMenu.getByRole("menuitem", { name: /^Pixiful/ }).click();
+    await expect(otherMenu.getByRole("menuitem", { name: "Pixiful.app", exact: true })).toHaveAttribute("href", "https://pixiful.app/");
+    await expect(otherMenu.getByRole("menuitem", { name: /Install/ })).toHaveCount(0);
 
     // A blank transparent document still exports fully transparent, whatever the backdrop.
     const alpha = await page.evaluate(async (hostSel) => {

@@ -170,7 +170,7 @@ export function brushFootprint(size: number, shape: "square" | "round"): Array<[
 }
 
 export interface FillOptions {
-  /** Fill every pixel of the start colour, not only the connected region. */
+  /** Fill every pixel of the start color, not only the connected region. */
   global?: boolean;
   /** Optional mask restricting which pixels may change (1 = editable). */
   mask?: Uint8Array | null;

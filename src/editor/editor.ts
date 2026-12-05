@@ -52,7 +52,7 @@ export interface PointerInput {
 }
 
 export interface EditorEvents extends Record<string, unknown> {
-  /** Any state the UI shows changed (tool, colours, layers, history...). */
+  /** Any state the UI shows changed (tool, colors, layers, history...). */
   state: void;
   /** Pixels changed in a region of a frame (layerId null = whole frame/structure). */
   pixels: { frameId: string; rect: Rect | null; layerId?: string | null };
@@ -678,8 +678,8 @@ export class Editor {
     this.last = { x, y };
     this.lastShapeInput = null; // a new gesture never previews toward the last one's end point
     const chosen = p.button === 2 ? this.secondary : this.primary;
-    // A fully transparent colour paints as the eraser does: it leaves empty pixels (0), never an
-    // invisible pixel that still carries the colour's red, green and blue.
+    // A fully transparent color paints as the eraser does: it leaves empty pixels (0), never an
+    // invisible pixel that still carries the color's red, green and blue.
     const erasing = chosen >>> 24 === 0;
     this.strokeColor = erasing ? TRANSPARENT : chosen;
     this.paintRefused = false;
@@ -1041,17 +1041,17 @@ export class Editor {
   }
 
   private pickSecondary = false;
-  /** Host choices use source colours for the active cel, including recolourable layers. */
+  /** Host choices use source colors for the active cel, including recolorable layers. */
   paintPalette: readonly Color[] | null = null;
 
   private pick(x: number, y: number, secondary: boolean): void {
     if (x < 0 || y < 0 || x >= this.doc.width || y >= this.doc.height) return;
     // A reflected display can place other cels on different axes. Sample the editable source
-    // cel so that a picked colour belongs to the pixel being edited.
+    // cel so that a picked color belongs to the pixel being edited.
     const c = this.displayReflection || this.paintPalette !== null
       ? (this.doc.peekCel(this.activeLayerId, this.activeFrameId)?.get(x, y) ?? 0)
       : this.doc.compositePixel(this.activeFrameId, x, y);
-    // An empty pixel is not a colour: picking it would turn the pencil into an invisible eraser.
+    // An empty pixel is not a color: picking it would turn the pencil into an invisible eraser.
     if (c >>> 24 === 0) return;
     if ((secondary ? this.secondary : this.primary) === c) return;
     if (secondary) this.setSecondary(c);

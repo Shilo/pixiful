@@ -10,6 +10,7 @@ test.describe("standalone editor", () => {
     const zoom = parseInt((await ed.locator(".zoom-btn").textContent())!, 10);
     expect(zoom).toBeGreaterThanOrEqual(12); // fills the stage, not a postage stamp
     await ed.locator(".doc-btn").click();
+    await ed.getByRole("menuitem", { name: "Drawing", exact: true }).click();
     await expect(ed.getByRole("menuitem", { name: /Canvas size/ })).toContainText("32 × 32");
     await page.keyboard.press("Escape");
     await expect(page).toHaveTitle(/Pixiful/);
@@ -32,7 +33,7 @@ test.describe("standalone editor", () => {
     await expectNoErrors(errors);
   });
 
-  test("right button paints the secondary colour; eraser and fill work", async ({ page }) => {
+  test("right button paints the secondary color; eraser and fill work", async ({ page }) => {
     await openApp(page);
     await drawLine(page, [0, 0], [0, 3], "right"); // secondary = white
     expect(await pixelAt(page, 0, 1)).toEqual([255, 255, 255, 255]);
@@ -45,7 +46,7 @@ test.describe("standalone editor", () => {
     expect(await pixelAt(page, 31, 31)).toEqual([0x14, 0x12, 0x1c, 255]);
   });
 
-  test("eyedropper picks a colour and Alt temporarily switches to it", async ({ page }) => {
+  test("eyedropper picks a color and Alt temporarily switches to it", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);
     await pickColor(page, "#4fa34a");
@@ -291,17 +292,17 @@ test.describe("standalone editor", () => {
     const clear = ed.locator(".swatches").getByRole("option", { name: "Transparent" });
     await expect(clear).toBeVisible();
     await clear.click({ button: "right" });
-    await expect(ed.getByRole("radio", { name: "Second colour Transparent" })).toBeVisible();
-    // Transparent is a way to erase, not a palette colour: it cannot be added to the palette.
-    await ed.getByRole("radio", { name: "Second colour Transparent" }).click();
-    await expect(ed.getByRole("button", { name: "Add this colour to the palette" })).toBeDisabled();
+    await expect(ed.getByRole("radio", { name: "Second color Transparent" })).toBeVisible();
+    // Transparent is a way to erase, not a palette color: it cannot be added to the palette.
+    await ed.getByRole("radio", { name: "Second color Transparent" }).click();
+    await expect(ed.getByRole("button", { name: "Add this color to the palette" })).toBeDisabled();
     await page.keyboard.press("Escape");
-    await expect(ed.locator(".well")).toHaveAttribute("aria-label", "Colours: primary #14121c, secondary Transparent");
+    await expect(ed.locator(".well")).toHaveAttribute("aria-label", "Colors: primary #14121c, secondary Transparent");
     await drawLine(page, [5, 4], [9, 4], "right");
     for (const x of [5, 7, 9]) expect(await pixelAt(page, x, 4)).toEqual([0, 0, 0, 0]);
     expect((await pixelAt(page, 4, 4))[3]).toBe(255);
     expect((await pixelAt(page, 10, 4))[3]).toBe(255);
-    // Left-click still draws the main colour.
+    // Left-click still draws the main color.
     await click(page, 7, 4);
     expect((await pixelAt(page, 7, 4))[3]).toBe(255);
     await expectNoErrors(errors);

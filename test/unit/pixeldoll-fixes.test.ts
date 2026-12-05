@@ -11,7 +11,7 @@ const P = (x: number, y: number) => ({ x: x + 0.5, y: y + 0.5, button: 0, shift:
 function bounded() {
   const h = harness();
   const row = new Uint8ClampedArray(4 * 4 * 4);
-  for (let x = 0; x < 4; x++) row.set([200, 40 + x * 50, 40, 255], (3 * 4 + x) * 4); // four distinct colours
+  for (let x = 0; x < 4; x++) row.set([200, 40 + x * 50, 40, 255], (3 * 4 + x) * 4); // four distinct colors
   const ids = h.ctl.load({
     width: 10, height: 10,
     layers: [{ key: "gear" }], frames: [{ key: "f1" }],

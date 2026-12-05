@@ -86,7 +86,7 @@ for (const theme of ["dark", "light"]) {
     }
     if (theme === "dark" || size === "desktop") {
       if (await tryClick(ed.locator(".well"))) {
-        await shot(page, `${size}-${theme}-3-colours`);
+        await shot(page, `${size}-${theme}-3-colors`);
         await page.keyboard.press("Escape");
       }
       if (await tryClick(ed.locator(".doc-btn"))) {

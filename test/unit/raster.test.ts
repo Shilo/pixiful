@@ -112,7 +112,7 @@ describe("floodFill", () => {
     floodFill(b, 0, 0, blue, { mask: new Uint8Array([1, 1, 0, 1]) });
     expect([...b.data]).toEqual([blue, blue, 0, 0]);
   });
-  it("returns null when colour already matches", () => {
+  it("returns null when color already matches", () => {
     expect(floodFill(new PixelBuffer(2, 2), 0, 0, 0)).toBeNull();
   });
 });

@@ -4,7 +4,7 @@
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
 import { clearAutosave, loadAutosave, loadPrevious, storeAutosave, swapWithPrevious, type Autosave } from "./autosave.js";
-import { appVersion, applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
+import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
 
 type SaveFileHandle = { createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }>; name: string };
 type SavePicker = (opts: unknown) => Promise<SaveFileHandle>;
@@ -162,9 +162,8 @@ async function start(): Promise<void> {
     },
     // "Recover the previous drawing": swaps it with the current one, so it can be swapped back the same way.
     documentMenuItems: () => [
-      ...(previous ? [{ label: `Recover previous drawing (“${previous.title}”)`, run: () => recoverPrevious() }] : []),
-      ...(window.pixifulInstall ? [{ label: "Install Pixiful as an app", run: () => install() }] : []),
-      { label: `Pixiful ${appVersion}`, disabled: true, run: () => {} },
+      ...(previous ? [{ label: `Recover previous drawing (“${previous.title}”)`, icon: "rotate" as const, run: () => recoverPrevious() }] : []),
+      ...(window.pixifulInstall ? [{ label: "Install Pixiful as an app", icon: "download" as const, section: "app" as const, run: () => install() }] : []),
     ],
   };
   const install = async (): Promise<void> => {
