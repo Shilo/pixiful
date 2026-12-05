@@ -39,6 +39,10 @@ export function clear(el: ParentNode): void {
   while (el.firstChild) el.firstChild.remove();
 }
 
+export function tip(name: string, key?: string, about?: string): string {
+  return [name, key ?? "", about ?? ""].join("|").replace(/\|+$/, "");
+}
+
 export function dropdownChevron(): HTMLElement {
   return h("span", { class: "dropdown-chevron", "aria-hidden": "true", html: icon("chevronDown") });
 }

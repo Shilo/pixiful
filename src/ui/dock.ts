@@ -31,6 +31,15 @@ export function dockInOrder(room: FitRoom, size: Size, preferences: readonly Doc
   return null;
 }
 
+/** Fit the visible part of a scrollable panel, keeping enough room for its controls. */
+export function dockScrollable(room: FitRoom, preferred: Size, minimumHeight: number, alignment: number): Box | null {
+  const width = Math.min(preferred.width, room.bounds.x1 - room.bounds.x0);
+  const anchor = dock(room, { width, height: minimumHeight }, "right", alignment);
+  if (!anchor) return null;
+  const height = heightAt(room, width, anchor.x0, anchor.y0);
+  return { ...anchor, y1: anchor.y0 + Math.min(height, Math.max(minimumHeight, preferred.height)) };
+}
+
 /** The height available to a vertically scrollable panel at its preferred origin. */
 export function heightAt({ bounds, obstacles }: FitRoom, width: number, left: number, top: number): number {
   let bottom = bounds.y1;

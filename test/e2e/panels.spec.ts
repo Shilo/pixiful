@@ -1,0 +1,141 @@
+import { expect, test } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+import { build } from "vite";
+import { shadow } from "./helpers.js";
+
+let entryFile: string;
+const modules = new Map<string, string>();
+
+test.beforeAll(async () => {
+  const entry = fileURLToPath(new URL("./fixtures/panel-probe.ts", import.meta.url));
+  const result = await build({ configFile: false, logLevel: "error", build: {
+    write: false, target: "es2022", lib: { entry, formats: ["es"] },
+  } });
+  const bundle = Array.isArray(result) ? result[0]! : result;
+  if (!("output" in bundle)) throw new Error("Expected a panel probe bundle");
+  for (const file of bundle.output) {
+    if (file.type !== "chunk") continue;
+    modules.set(file.fileName, file.code);
+    if (file.isEntry) entryFile = file.fileName;
+  }
+});
+
+test("one registration connects a new panel to both menus, docking, and its live launcher", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/panel-probe/*.js", (route) => {
+    const fileName = new URL(route.request().url()).pathname.split("/").at(-1)!;
+    return route.fulfill({ contentType: "text/javascript", body: modules.get(fileName)! });
+  });
+  await page.route("**/panel-probe.html", (route) => route.fulfill({ contentType: "text/html", body: `<!doctype html>
+    <style>body{margin:0} pixiful-editor{display:block;width:100vw;height:100vh}</style>
+    <pixiful-editor></pixiful-editor><script type="module" src="/panel-probe/${entryFile}"></script>` }));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/panel-probe.html");
+  const editor = shadow(page);
+  await expect(editor).toHaveAttribute("data-ready", "");
+  const shortcut = editor.getByRole("button", { name: "Inspector", exact: true });
+  const panel = editor.getByRole("complementary", { name: "Inspector" });
+  const launcher = editor.getByRole("button", { name: "Open Inspector panel" });
+  const note = editor.getByRole("textbox", { name: "Inspector note" });
+  await expect(shortcut).toHaveAttribute("aria-pressed", "false");
+  await editor.getByRole("button", { name: "Panels", exact: true }).click();
+  const item = editor.getByRole("menuitemcheckbox", { name: "Inspector" });
+  await item.click();
+  await expect(item).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await expect(shortcut).toHaveAttribute("aria-pressed", "true");
+  await expect(panel).toHaveAttribute("data-docked", "");
+  await expect(launcher).toBeHidden();
+  await note.fill("Keep this field");
+  const layersToggle = editor.getByRole("button", { name: "Layers", exact: true });
+  await layersToggle.click();
+  const layers = editor.getByRole("complementary", { name: "Layers" });
+  await expect(layers).toHaveAttribute("data-docked", "");
+  await expect.poll(() => panel.evaluate((el) => {
+    const app = el.closest(".app")!;
+    const rect = el.getBoundingClientRect();
+    const collides = (left: number, top: number, right: number, bottom: number) =>
+      rect.left < right && rect.right > left && rect.top < bottom && rect.bottom > top;
+    const canvas = app.querySelector<HTMLCanvasElement>(".stage canvas")!;
+    const [panX, panY, zoom, dpr] = canvas.dataset.view!.split(",").map(Number) as [number, number, number, number];
+    const stage = canvas.getBoundingClientRect();
+    return !collides(stage.left + panX / dpr, stage.top + panY / dpr,
+      stage.left + (panX + 32 * zoom) / dpr, stage.top + (panY + 32 * zoom) / dpr)
+      && [...app.querySelectorAll<HTMLElement>(":scope > .float")].every((other) => {
+        if (other === el || !other.offsetHeight || getComputedStyle(other).visibility === "hidden") return true;
+        const b = other.getBoundingClientRect();
+        return !collides(b.left, b.top, b.right, b.bottom);
+      });
+  })).toBe(true);
+  await layersToggle.click();
+  await expect(layers).toBeHidden();
+
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "View", exact: true }).press("ArrowRight");
+  await editor.getByRole("menuitem", { name: "Panels", exact: true }).press("ArrowRight");
+  await expect(item).toHaveAttribute("aria-checked", "true");
+  await item.click();
+  await expect(shortcut).toHaveAttribute("aria-pressed", "false");
+  await expect(panel).toBeHidden();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await shortcut.click();
+  await expect(panel).toBeVisible();
+
+  const canvas = editor.getByRole("application");
+  await canvas.press("f");
+  await expect(panel).toBeHidden();
+  await page.keyboard.press("f");
+  await expect(panel).toBeVisible();
+  await expect(shortcut).toHaveAttribute("aria-pressed", "true");
+
+  await page.setViewportSize({ width: 425, height: 142 });
+  await expect(launcher).toBeVisible();
+  await expect(panel).toBeHidden();
+  await launcher.press("Enter");
+  await expect(editor.getByRole("dialog", { name: "Inspector" })).toBeVisible();
+  await expect(note).toBeFocused();
+  await expect(note).toHaveValue("Keep this field");
+  await page.keyboard.press("Escape");
+  await expect(launcher).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(panel).toHaveAttribute("data-docked", "");
+  await expect(note).toBeFocused();
+  await expect(note).toHaveValue("Keep this field");
+
+  await page.setViewportSize({ width: 200, height: 100 });
+  const overflow = editor.getByRole("region", { name: "Workspace controls" });
+  await expect(overflow.getByRole("textbox", { name: "Inspector note" })).toHaveValue("Keep this field");
+  await expect(note).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(overflow).toBeHidden();
+  await expect(panel).toHaveAttribute("data-docked", "");
+  await expect(note).toHaveValue("Keep this field");
+  await expect(note).toBeFocused();
+
+  const setAvailable = (available: boolean) => editor.evaluate((host, value) => {
+    host.toggleAttribute("data-inspector-unavailable", !value);
+    host.dispatchEvent(new Event("availabilitychange"));
+  }, available);
+  await page.setViewportSize({ width: 425, height: 142 });
+  await launcher.press("Enter");
+  await expect(note).toBeFocused();
+  await setAvailable(false);
+  await expect(editor.getByRole("dialog", { name: "Inspector" })).toBeHidden();
+  await expect(shortcut).toBeHidden();
+  await expect(launcher).toBeHidden();
+  await editor.getByRole("button", { name: "Panels", exact: true }).click();
+  await expect(item).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await setAvailable(true);
+  await expect(shortcut).toHaveAttribute("aria-pressed", "true");
+  await expect(launcher).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "Inspector", exact: true }).press("ArrowRight");
+  await editor.getByRole("menuitem", { name: "Clear note", exact: true }).click();
+  await expect(note).toHaveValue("");
+  expect(errors).toEqual([]);
+});

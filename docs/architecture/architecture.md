@@ -66,7 +66,9 @@ See ADR-0003 for why Canvas 2D (not WebGL/WebGPU) and ADR-0005 for the measured 
 
 ## UI (`src/ui/workspace.ts`)
 
-Built with a 20-line `h()` helper and plain DOM in an open Shadow root. State flows one way: the Editor emits `state`, `pixels`, `overlay`, `history`, `dirty`, `notice`; the workspace re-renders the affected panel in a microtask and skips work when a panel's input key is unchanged. Layout is a CSS grid that collapses with a container query (the editor adapts to its host box, not the window).
+Built with plain DOM and the `h()` helper in an open Shadow root. The Editor emits `state`, `pixels`, `overlay`, `history`, `dirty`, and `notice`. The workspace re-renders in a microtask and skips work when a panel's input key is unchanged. Container queries adapt individual controls to the host box. The workspace docks groups by their measured rectangles.
+
+For a standalone workspace panel, build its live controls with `createSidePanel` or a feature-owned element and register one `PanelDefinition` during workspace construction. The registration supplies its label, icon, initial visibility, and surface. It can also supply a minimum usable height, preferred alignment along the right dock, a focus target, and feature actions. The workspace generates the visibility menus and launcher, observes the mounted panel's size, and adds toolbar shortcuts for panels that start closed. Docking preserves the enabled state, and the launcher and overflow dock move the existing element so its controls retain their state. Animate owns its shared bottom row with Colors. The [Inspector browser fixture](../../test/e2e/fixtures/panel-probe.ts) shows the extension path through the internal workspace constructor.
 
 ## Public surface (`src/index.ts`, `src/element.ts`)
 

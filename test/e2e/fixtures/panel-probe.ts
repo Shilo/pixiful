@@ -1,0 +1,24 @@
+import { h } from "../../../src/ui/dom.js";
+import type { PanelDefinition } from "../../../src/ui/panels.js";
+import { createSidePanel } from "../../../src/ui/side-panel.js";
+import { Workspace } from "../../../src/ui/workspace.js";
+
+function createInspector(available: () => boolean): PanelDefinition {
+  const note = h("input", { "aria-label": "Inspector note" });
+  const content = h("div", { style: "min-height: 44px; padding: 6px; overflow: auto" }, note);
+  const inspector = createSidePanel("inspector-panel", "Inspector", [], content);
+  return {
+    id: "inspector", label: "Inspector", icon: "sliders", available,
+    surface: {
+      ...inspector,
+      minimumHeight: () => inspector.element.querySelector("header")!.offsetHeight + 44,
+      focusTarget: () => note,
+    },
+    menu: () => [{ label: "Clear note", icon: "trash", run: () => { note.value = ""; } }],
+  };
+}
+
+const host = document.querySelector("pixiful-editor")!;
+const workspace = new Workspace(host.attachShadow({ mode: "open" }), {}, [createInspector(() => !host.hasAttribute("data-inspector-unavailable"))]);
+host.addEventListener("availabilitychange", () => workspace.editor.events.emit("state", undefined));
+host.setAttribute("data-ready", "");

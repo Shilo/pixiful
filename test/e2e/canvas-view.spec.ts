@@ -179,6 +179,46 @@ test.describe("transparency backdrop and pixel grid", () => {
 });
 
 test.describe("View on compact and embedded editors", () => {
+  test("inline and menu frame duration share validation and update the same frame", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    await editor.getByRole("button", { name: "Animate", exact: true }).click();
+    await expect(editor.getByRole("button", { name: "Delete frame", exact: true })).toBeDisabled();
+    const inline = editor.getByRole("spinbutton", { name: "Frame duration in milliseconds" });
+    const original = await inline.inputValue();
+    await inline.fill("5");
+    await inline.press("Tab");
+    await expect(inline).toHaveValue(original);
+    await expect(editor.locator(".notice")).toHaveText("Enter a duration from 10 to 10000 ms.");
+
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "Animate", exact: true }).press("ArrowRight");
+    await editor.getByRole("menuitem", { name: "Frame duration…" }).click();
+    const dialog = editor.getByRole("dialog", { name: "Frame duration" });
+    await dialog.getByRole("spinbutton").fill("250");
+    await dialog.getByRole("button", { name: "Set", exact: true }).click();
+    await expect(inline).toHaveValue("250");
+  });
+
+  test("Layers keeps selection available while layer property edits are refused by policy", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    await editor.getByRole("button", { name: "Layers", exact: true }).click();
+    const panel = editor.getByRole("complementary", { name: "Layers" });
+    await expect(panel.getByRole("slider", { name: "Layer opacity" })).toBeVisible();
+    await editor.evaluate(async (el) => {
+      const controller = await (el as unknown as { getController(): Promise<{ setPolicy(p: unknown): void }> }).getController();
+      controller.setPolicy({ capabilities: { layerProperties: false } });
+    });
+    await expect(panel.getByRole("slider", { name: "Layer opacity" })).toBeHidden();
+    await expect(panel.getByRole("button", { name: "Layer 1", exact: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Hide Layer 1" })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Lock Layer 1" })).toHaveCount(0);
+    await panel.getByRole("button", { name: "Layer actions" }).click();
+    await expect(editor.getByRole("menuitem", { name: "Duplicate", exact: true })).toBeVisible();
+    await expect(editor.getByRole("menuitem", { name: /^(Rename|Opacity…|Lock transparency)$/ })).toHaveCount(0);
+  });
+
   test("keyboard zoom keeps the brush preview under a stationary pointer", async ({ page }) => {
     await openApp(page);
     const canvas = shadow(page).locator(".stage canvas");

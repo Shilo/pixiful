@@ -913,6 +913,29 @@ test.describe("native host chrome", () => {
     expect(await page.evaluate(() => window.nativeChrome.calls)).not.toContain("cancel");
   });
 
+  test("host timeline and layer growth preserve a fitted view when the canvas is clear", async ({ page }) => {
+    const editor = await openNativeChrome(page);
+    await page.evaluate(() => {
+      const { controller } = window.nativeChrome;
+      controller.setPolicy(null);
+      controller.setHostChrome({ timelineControls: [
+        { id: "clip", kind: "select", label: "Clip", value: "walk", options: [{ value: "walk", label: "Walk" }], onChange: () => {} },
+      ] });
+    });
+    await editor.getByRole("button", { name: "Layers", exact: true }).click();
+    const canvas = editor.getByRole("application");
+    const layers = editor.getByRole("complementary", { name: "Layers" });
+    await expect(layers).toBeVisible();
+    await settle(page);
+    const view = await canvas.getAttribute("data-view");
+    await editor.getByRole("button", { name: "New frame", exact: true }).click();
+    await expect(editor.getByRole("option", { name: "Frame 3" })).toBeVisible();
+    await layers.getByRole("button", { name: "New layer", exact: true }).click();
+    await expect(layers.locator(".layer")).toHaveCount(2);
+    await settle(page);
+    await expect(canvas).toHaveAttribute("data-view", view!);
+  });
+
   test("timeline selectors, fitted view and fixed structure stay usable", async ({ page }) => {
     const editor = await openNativeChrome(page);
     await page.evaluate(() => {

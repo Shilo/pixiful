@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fitInSafeArea, place, type FitRoom } from "../../src/ui/fit.js";
-import { dock, padded } from "../../src/ui/dock.js";
+import { dock, dockInOrder, dockScrollable, padded } from "../../src/ui/dock.js";
 
 const box = (x0: number, y0: number, x1: number, y1: number) => ({ x0, y0, x1, y1 });
 const clear = (room: FitRoom, x: number, y: number, w: number, h: number) =>
@@ -22,6 +22,22 @@ describe("docking", () => {
     expect(fitInSafeArea(room, 32, 32)).toEqual({
       zoom: 250 / 32, x: 115, y: 0, area: box(80, 0, 400, 250),
     });
+  });
+
+  it("tries the next preferred edge when the first is blocked", () => {
+    const room = { bounds: box(0, 0, 200, 180), obstacles: [box(150, 0, 200, 180)] };
+    const size = { width: 50, height: 40 };
+    expect(dockInOrder(room, size, [
+      { edge: "right", alignment: 0 }, { edge: "left", alignment: 0 },
+    ])).toEqual(box(0, 0, 50, 40));
+  });
+
+  it("clamps a scrollable panel to the lane and rejects a lane below its minimum", () => {
+    const room = { bounds: box(0, 0, 200, 180), obstacles: [box(120, 110, 200, 180)] };
+    const preferred = { width: 80, height: 145 };
+    expect(dockScrollable(room, preferred, 60, 0)).toEqual(box(120, 0, 200, 110));
+    expect(dockScrollable(room, preferred, 111, 0)).toBeNull();
+    expect(preferred.height).toBe(145);
   });
 });
 

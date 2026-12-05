@@ -11,16 +11,17 @@ import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { createColorPicker } from "./colorpicker.js";
-import { alt, clear, dropdownButton, h, mod, shift } from "./dom.js";
+import { alt, clear, dropdownButton, h, mod, shift, tip } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls, selectBox } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
 import { openMenu, type MenuItem } from "./menu.js";
-import { ANIMATE_PANEL, PANELS, PANELS_MENU_LABEL } from "./panels.js";
+import { ANIMATE_PANEL, LAYERS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
+import { createPanelAction } from "./panel-action.js";
 import { STYLES } from "./styles.js";
 import { fitInSafeArea, place, type Box, type FitRoom } from "./fit.js";
-import { dock, dockInOrder, heightAt, padded } from "./dock.js";
+import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
 import { checkerStep, Viewport, type CanvasBackdrop } from "./viewport.js";
 
 declare const __PIXIFUL_VERSION__: string;
@@ -122,8 +123,6 @@ export class Workspace {
     paletteZoom: HTMLButtonElement;
     paletteZoomLabel: HTMLSpanElement;
     fit: HTMLButtonElement;
-    layersBtn: HTMLButtonElement;
-    animateBtn: HTMLButtonElement;
     panelsBtn: HTMLButtonElement;
     saveBtn: HTMLButtonElement | null;
     rail: HTMLElement;
@@ -142,7 +141,6 @@ export class Workspace {
     canvas: HTMLCanvasElement;
     notice: HTMLDivElement;
     drawer: HTMLElement;
-    syncDrawerResize: () => void;
     layerList: HTMLUListElement;
     layerProps: HTMLDivElement;
     frames: HTMLElement;
@@ -161,12 +159,14 @@ export class Workspace {
     optionsMore: HTMLButtonElement;
     live: HTMLDivElement;
   };
-  private drawerOpen = PANELS.find((panel) => panel.id === "layers")!.defaultVisible;
-  private readonly panelChips = new Map<HTMLElement, HTMLButtonElement>();
-  private readonly overflowSlots = new Map<HTMLElement, Comment>();
-  private panelPopoverSize = "";
+  private readonly panels = new Map<string, PanelRegistration>();
+  private panelActions!: ReturnType<Workspace["createPanelActions"]>;
+  private readonly dockablePanels: Array<{ panel: PanelRegistration; surface: PanelSurface; chip: HTMLButtonElement }> = [];
+  private readonly overflowRestores: Array<() => void> = [];
+  private panelPopover: { panel: PanelRegistration; size: string } | null = null;
   private drawerTouched = false;
-  private framesOpen: boolean = ANIMATE_PANEL.defaultVisible;
+  private get drawerOpen(): boolean { return this.panelVisible(LAYERS_PANEL.id); }
+  private get framesOpen(): boolean { return this.panelVisible(ANIMATE_PANEL.id); }
   private get timelineAvailable(): boolean {
     return this.editor.clips === null || this.editor.activeClip !== null;
   }
@@ -183,7 +183,7 @@ export class Workspace {
   private renderQueued = false;
   private thumbsQueued = false;
 
-  constructor(root: ShadowRoot, opts: PixelEditorOptions) {
+  constructor(root: ShadowRoot, opts: PixelEditorOptions, panels: readonly PanelDefinition[] = []) {
     this.root = root;
     this.opts = opts;
     this.title = opts.title ?? "Untitled";
@@ -194,7 +194,7 @@ export class Workspace {
       history: { maxBytes: (opts.historyLimitMB ?? 128) * 1024 * 1024 },
     });
     this.editor = new Editor(doc);
-    this.build();
+    this.build(panels);
     this.viewport = new Viewport(this.editor, this.els.canvas, this.els.stage);
     this.viewport.onViewChange = () => this.renderStatus();
     // Keep the artwork clear of whatever floating chrome is actually on screen.
@@ -213,7 +213,7 @@ export class Workspace {
     let frame = 0;
     const pass = () => {
       this.layoutChrome();
-      this.els.syncDrawerResize();
+      for (const { surface } of this.dockablePanels) surface.syncResizeHandle?.();
       const sizes = [...this.app.querySelectorAll<HTMLElement>(":scope > .float")].map((f) => `${f.offsetWidth}x${f.offsetHeight}`).join();
       if (sizes !== lastSizes) {
         lastSizes = sizes;
@@ -242,11 +242,12 @@ export class Workspace {
 
   // ================================================================== build
 
-  private build(): void {
+  private build(panels: readonly PanelDefinition[]): void {
     const style = adoptStyles(this.root);
     const e = this.els;
     const iconBtn = (name: IconName, label: string, tipText: string, onclick?: () => void, extra: Record<string, string> = {}) =>
       h("button", { type: "button", class: "icon", "aria-label": label, "data-tip": tipText, html: icon(name), onclick, ...extra });
+    const actions = this.panelActions = this.createPanelActions();
 
     // Leading group: the document and its history.
     e.docName = h("span", { class: "name" }, this.title);
@@ -277,16 +278,6 @@ export class Workspace {
     e.optionsMore = toolOptionsButton("float options-more");
 
     // Trailing group: panels and the one primary action.
-    const panelButtons = PANELS.map((panel) => {
-      const label = panel.label;
-      const button = iconBtn(panel.icon, label, label, () => {
-        if (panel.id === "timeline") this.toggleTimelineByUser();
-        else this.togglePanel(panel.id);
-      }, { "data-panel-shortcut": panel.id, "aria-pressed": String(panel.defaultVisible), class: "icon panel-shortcut" });
-      if (panel.id === "layers") e.layersBtn = button;
-      if (panel.id === "timeline") e.animateBtn = button;
-      return button;
-    });
     e.panelsBtn = iconBtn("more", PANELS_MENU_LABEL, tip(PANELS_MENU_LABEL, undefined, "Choose which panels are visible"), undefined, { "aria-haspopup": "menu" });
     this.bindPopoverButton(e.panelsBtn, () => this.menu(e.panelsBtn, this.panelVisibilityItems(), "below"));
     const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
@@ -305,7 +296,7 @@ export class Workspace {
     e.redo.classList.add("opt2");
     e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
     e.toolbarFit.hidden = true;
-    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, panelButtons.filter((_, i) => !PANELS[i]!.defaultVisible), e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
+    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
@@ -388,39 +379,42 @@ export class Workspace {
     // Layers panel
     e.layerList = h("ul", { class: "layer-list", "aria-label": "Layers" });
     e.layerProps = h("div", { class: "layer-props" });
-    const drawer = createSidePanel("layers-panel", "Layers",
+    const drawer = createSidePanel("layers-panel", LAYERS_PANEL.label,
       [
-        iconBtn("plus", "New layer", tip("New layer", `${shift}N`), () => this.editor.addLayer(), { "data-requires": "layers" }),
+        actions.newLayer.button,
         iconBtn("more", "Layer actions", "Layer actions", undefined, { "aria-haspopup": "menu" }),
       ],
       e.layerList,
       e.layerProps,
     );
     e.drawer = drawer.element;
-    e.syncDrawerResize = drawer.syncResizeHandle;
-    e.drawer.hidden = !this.drawerOpen;
     const layerActions = e.drawer.querySelector<HTMLElement>('[aria-label="Layer actions"]')!;
     this.bindPopoverButton(layerActions, () => this.openLayerMenu(layerActions));
 
     // Timeline
     e.playBtn = iconBtn("play", "Play", tip("Play", "Enter"), () => this.togglePlay());
-    e.onionBtn = iconBtn("onion", "Onion skin", tip("Onion skin", "O", "Show the frames before and after, faintly"), () => this.editor.setOnionSkin(!this.editor.onionSkin), { "aria-pressed": "false" });
+    e.onionBtn = actions.onion.button;
+    e.onionBtn.setAttribute("aria-pressed", "false");
     e.frameList = h("div", { class: "frame-list", role: "listbox", "aria-label": "Frames", "aria-orientation": "horizontal" });
     e.frameDuration = h("input", { type: "number", min: 10, max: 10000, step: 10, "aria-label": "Frame duration in milliseconds", "data-tip": tip("Frame time", undefined, "How long this frame shows, in milliseconds") });
-    e.frameDuration.addEventListener("change", () => this.attempt(() => this.editor.doc.setFrameDuration(this.editor.activeFrameId, Number(e.frameDuration.value))));
+    e.frameDuration.addEventListener("change", () => {
+      const id = this.editor.activeFrameId;
+      this.attempt(() => this.setFrameDuration(id, e.frameDuration.value));
+      e.frameDuration.value = String(this.editor.doc.frame(id)?.duration ?? "");
+    });
     const wide = <T extends HTMLElement>(el: T) => (el.classList.add("wide-only"), el);
     const frameActions = e.frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
     frameActions.hidden = true;
     this.bindPopoverButton(frameActions, () => this.openFrameMenu(frameActions));
-    e.prevFrame = iconBtn("prev", "Previous frame", tip("Previous frame", ","), () => this.editor.stepFrame(-1));
-    e.nextFrame = iconBtn("next", "Next frame", tip("Next frame", "."), () => this.editor.stepFrame(1));
+    e.prevFrame = actions.previousFrame.button;
+    e.nextFrame = actions.nextFrame.button;
     // The active host clip's name (controller.setClips); hidden without clips.
     e.clipName = h("span", { class: "clip-name", hidden: true });
     e.timelineControls = h("div", { class: "timeline-context", hidden: true });
     this.timelineControls = new HostChromeControls(e.timelineControls);
     e.frames = h(
       "section",
-      { class: "float timeline", "aria-label": ANIMATE_PANEL.label, hidden: !this.framesOpen },
+      { class: "float timeline", "aria-label": ANIMATE_PANEL.label, hidden: true },
       wide(e.prevFrame),
       e.playBtn,
       wide(e.nextFrame),
@@ -429,9 +423,9 @@ export class Workspace {
       wide(e.clipName),
       e.timelineControls,
       e.frameList,
-      iconBtn("plus", "New frame", tip("New frame", `${alt}N`), () => this.editor.addFrame(false), { "data-requires": "frames" }),
-      wide(iconBtn("duplicate", "Duplicate frame", tip("Duplicate frame", `${shift}${alt}N`), () => this.editor.addFrame(true), { "data-requires": "frames" })),
-      wide(iconBtn("trash", "Delete frame", "Delete frame", () => this.editor.doc.removeFrame(this.editor.activeFrameId), { "data-requires": "frames" })),
+      actions.newFrame.button,
+      wide(actions.duplicateFrame.button),
+      wide(actions.deleteFrame.button),
       wide(h("span", { class: "sep", "data-requires": "timing" })),
       wide(h("label", { class: "ms", "data-requires": "timing" }, h("span", { class: "sr-only" }, "Duration"), e.frameDuration, "ms")),
       frameActions,
@@ -443,18 +437,66 @@ export class Workspace {
     e.overflow = h("div", { class: "float dock-overflow", role: "region", "aria-label": "Workspace controls", tabindex: 0, hidden: true });
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
     const feedback = h("div", { class: "feedback" }, e.hostStatus, e.notice);
-    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, e.drawer, e.frames, zoombar, e.overflow, feedback, e.exitMinimalFocus, e.live, e.hostStatusLive, e.tip);
-    for (const [panel, label, glyph] of [[e.drawer, "Layers", "layers"], [e.frames, ANIMATE_PANEL.label, "frames"]] as const) {
-      const chip = h("button", { type: "button", class: "float panel-chip", "aria-haspopup": "dialog", "aria-label": `Open ${label} panel` },
-        h("span", { html: icon(glyph), "aria-hidden": "true" }), h("span", { class: "panel-chip-label" }, label));
-      this.bindPopoverButton(chip, () => this.openPanelChip(panel, chip, label));
-      this.panelChips.set(panel, chip);
-      panel.after(chip);
-    }
-    for (const panel of PANELS) {
-      this.app.classList.toggle(`${panel.id}-off`, !panel.defaultVisible && panel.id !== "layers" && panel.id !== "timeline");
-    }
+    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, feedback, e.exitMinimalFocus, e.live, e.hostStatusLive, e.tip);
+    for (const toolbar of TOOLBARS) this.registerPanel(toolbar);
+    this.registerPanel({
+      ...LAYERS_PANEL,
+      kind: "side",
+      surface: {
+        ...drawer,
+        minimumHeight: () => e.drawer.querySelector("header")!.offsetHeight
+          + Math.max(40, e.layerList.querySelector<HTMLElement>(".layer")?.offsetHeight ?? 0),
+        focusTarget: () => e.layerList.querySelector(".layer.selected .layer-select"),
+      },
+      changed: (open, user) => {
+        if (user) this.drawerTouched = true;
+        if (open) {
+          this.lastLayersKey = "";
+          this.staleLayerThumbs.all = true;
+          this.renderLayers();
+        }
+      },
+      toggleLabel: (open) => open ? "Hide layers" : "Show layers",
+      menu: () => this.layersPanelItems(),
+    });
+    this.registerPanel({
+      ...ANIMATE_PANEL,
+      kind: "animate",
+      available: () => this.timelineAvailable,
+      present: (open) => this.presentTimeline(open),
+      canUseLauncher: () => !!e.timelineControls.hidden,
+      changed: (open, user) => {
+        if (!open && user) this.framesDismissed = true;
+        if (open) {
+          this.lastFramesKey = "";
+          this.staleFrameThumbs.all = true;
+          this.renderFrames();
+        } else this.stopPlay();
+      },
+      surface: {
+        element: e.frames,
+        focusTarget: () => e.frameList.querySelector(".frame-current"),
+      },
+      menu: () => this.animatePanelItems(),
+    });
+    for (const definition of panels) this.registerPanel({ ...definition, kind: "side" });
     this.root.append(style, this.app);
+  }
+
+  private registerPanel(definition: WorkspacePanel): void {
+    const { id, surface, label } = definition;
+    if (this.panels.has(id)) throw new Error(`Panel is already registered: ${id}`);
+    const panel = new PanelRegistration(definition, () => this.togglePanel(id));
+    this.panels.set(id, panel);
+    if (panel.shortcut) this.els.panelsBtn.before(panel.shortcut);
+    if (surface && panel.chip) {
+      const chip = panel.chip;
+      surface.element.classList.add("float");
+      this.els.zoomBar.before(surface.element, chip);
+      this.dockablePanels.push({ panel, surface, chip });
+      this.bindPopoverButton(chip, () => this.openPanelChip(panel, surface, chip, label));
+    }
+    panel.sync(this.app, this.focusMode);
   }
 
   private fittedChromeKey = "";
@@ -473,7 +515,9 @@ export class Workspace {
       // changes. Refit when the host size or the persistent panel layout changes.
       const key = [
         this.app.clientWidth, this.app.clientHeight,
-        this.drawerOpen, this.els.drawer.offsetWidth, this.framesOpen, this.timelineAvailable,
+        ...this.dockablePanels.flatMap(({ panel, surface }) =>
+          [panel.enabled, panel.available, panel.definition.kind === "side" && surface.element.hasAttribute("data-docked")
+            ? surface.element.offsetWidth : 0]),
         this.editor.doc.width, this.editor.doc.height,
       ].join("/");
       // Same layout: keep the artboard, unless a persistent control has grown over it.
@@ -509,19 +553,20 @@ export class Workspace {
     return Number.parseFloat(getComputedStyle(this.app).getPropertyValue("--pixiful-panel-gap")) || 0;
   }
 
-  private syncPanelChip(panel: HTMLElement, chip: HTMLButtonElement, use: boolean): void {
+  private syncPanelChip(surface: PanelSurface, chip: HTMLButtonElement, use: boolean): void {
+    const panel = surface.element;
     const focused = this.root.activeElement;
     panel.toggleAttribute("data-launcher", use);
     if (use && panel.contains(focused)) chip.focus({ preventScroll: true });
     if (!use && focused === chip) {
-      const target = panel.querySelector<HTMLElement>(".layer.selected .layer-select, .frame-current") ?? popoverFocusables(panel)[0];
+      const target = surface.focusTarget?.() ?? popoverFocusables(panel)[0];
       target?.focus({ preventScroll: true });
     }
   }
 
   private restoreOverflow(): void {
-    for (const [panel, slot] of this.overflowSlots) slot.replaceWith(panel);
-    this.overflowSlots.clear();
+    for (const restore of this.overflowRestores) restore();
+    this.overflowRestores.length = 0;
     this.els.overflow.hidden = true;
   }
 
@@ -530,29 +575,28 @@ export class Workspace {
     const overflow = this.els.overflow;
     for (const panel of this.app.querySelectorAll<HTMLElement>(":scope > .float:not(.panel-chip, .dock-overflow)")) {
       if (!panel.offsetHeight) continue;
-      const slot = document.createComment(" panel dock ");
-      panel.before(slot);
-      this.overflowSlots.set(panel, slot);
-      overflow.append(panel);
+      this.overflowRestores.push(movePanel(panel, overflow));
     }
     overflow.hidden = false;
   }
 
-  private openPanelChip(panel: HTMLElement, chip: HTMLButtonElement, label: string): void {
+  private openPanelChip(registration: PanelRegistration, surface: PanelSurface, chip: HTMLButtonElement, label: string): void {
+    const panel = surface.element;
     const container = h("div", { class: "panel-chip-content", role: "dialog", "aria-label": label });
     // Keep the real controls, including their listeners and selection state.
     delete panel.dataset.launcher;
     delete panel.dataset.docked;
     panel.style.removeProperty("max-height");
-    container.append(panel);
-    this.panelPopoverSize = [this.app.clientWidth, this.app.clientHeight].join("/");
+    const restore = movePanel(panel, container);
     this.openPopover(chip, container, "panel");
+    this.panelPopover = { panel: registration, size: [this.app.clientWidth, this.app.clientHeight].join("/") };
+    surface.focusTarget?.()?.focus({ preventScroll: true });
     const cleanup = this.popoverCleanup;
     this.popoverCleanup = () => {
       cleanup?.();
-      chip.before(panel);
+      restore();
       panel.dataset.launcher = "";
-      this.panelPopoverSize = "";
+      this.panelPopover = null;
     };
   }
 
@@ -566,7 +610,8 @@ export class Workspace {
     const size = (el: HTMLElement) => ({ width: el.offsetWidth, height: el.offsetHeight });
     const ctxBottom = compact && !app.classList.contains("ctx-top") && visible(e.options);
     const fixed = this.chromeRects(new Set([
-      e.rail, e.palette, e.frames, e.drawer, e.zoomBar, ...this.panelChips.values(), ...(ctxBottom ? [e.options] : []),
+      e.rail, e.palette, e.zoomBar, ...this.dockablePanels.flatMap(({ surface, chip }) => [surface.element, chip]),
+      ...(ctxBottom ? [e.options] : []),
     ]));
     const { width, height } = this.editor.doc;
     const minArt = MIN_ART * Math.min(width, height) / Math.max(width, height);
@@ -584,15 +629,20 @@ export class Workspace {
     };
     const zoom = e.zoomBar;
     const focused = this.root.activeElement as HTMLElement | null;
-    const fallbacks = ["tl-compact", "tools-collapsed", "short", "layers-launcher", "timeline-launcher"];
+    const fallbacks = ["tl-compact", "tools-collapsed", "short"];
+    // Keep Animate's transport and host controls inline while standalone panels can use their launchers.
+    const launcherCandidates = this.dockablePanels.filter(({ panel, surface }) => visible(surface.element) && panel.canUseLauncher)
+      .sort((a, b) => Number(a.panel.definition.kind === "animate") - Number(b.panel.definition.kind === "animate"));
+    const animateChip = this.panels.get(ANIMATE_PANEL.id)!.chip!;
     let feasible = false;
     let foldZoom = false;
-    for (let i = 0; i <= fallbacks.length; i++) {
+    for (let i = 0; i <= fallbacks.length + launcherCandidates.length; i++) {
       const variant = fallbacks.slice(0, i);
+      const chips = launcherCandidates.slice(0, Math.max(0, i - fallbacks.length)).map(({ chip }) => chip);
       placed.clear();
       room.obstacles = fixed.map((r) => padded(r, gap));
       app.classList.remove("rail-2col");
-      for (const cls of ["tl-compact", "tools-collapsed", "short"]) app.classList.toggle(cls, variant.includes(cls));
+      for (const cls of fallbacks) app.classList.toggle(cls, variant.includes(cls));
       const toolsSmall = variant.includes("tools-collapsed");
       const colorsSmall = variant.includes("short");
       e.frameActions.hidden = !this.timelineShown || !this.frameMenuItems().length;
@@ -602,13 +652,9 @@ export class Workspace {
       }
       const palette = visible(e.palette);
       const rail = visible(e.rail);
-      const animate = visible(e.frames) || e.frames.hasAttribute("data-launcher");
-      const layers = visible(e.drawer) || e.drawer.hasAttribute("data-launcher");
-      const layerChip = this.panelChips.get(e.drawer)!;
-      const animateChip = this.panelChips.get(e.frames)!;
+      const animate = visible(e.frames);
       // Launchers are measured even before they take the place of a docked panel.
-      const frames = variant.includes("timeline-launcher") && e.timelineControls.hidden ? animateChip : e.frames;
-      const drawer = variant.includes("layers-launcher") ? layerChip : e.drawer;
+      const frames = chips.includes(animateChip) ? animateChip : e.frames;
       let ok = true;
       let y = bounds.y1;
       if (rail && !compact && !toolsSmall) {
@@ -719,24 +765,15 @@ export class Workspace {
         }
         ok = (foldZoom || add(zoom, at)) && ok;
       }
-      if (layers) {
-        const dims = size(drawer);
-        let at: Box | null;
-        if (drawer === layerChip) {
-          at = dockInOrder(room, dims, [
-            { edge: "right", alignment: bounds.y0 },
-            { edge: "top", alignment: bounds.x1 },
-            { edge: "bottom", alignment: bounds.x1 },
-          ]);
-        } else {
-          const width = Math.min(dims.width, bounds.x1 - bounds.x0);
-          const minimum = drawer.querySelector("header")!.offsetHeight
-            + Math.max(40, e.layerList.querySelector<HTMLElement>(".layer")?.offsetHeight ?? 0);
-          const anchor = dock(room, { width, height: minimum }, "right", bounds.y0);
-          const h = anchor && heightAt(room, width, anchor.x0, anchor.y0);
-          at = anchor && h ? { ...anchor, y1: anchor.y0 + Math.min(h, Math.max(minimum, dims.height)) } : null;
+      for (const { panel, surface, chip } of this.dockablePanels) {
+        if (panel.definition.kind !== "side" || !visible(surface.element)) continue;
+        if (chips.includes(chip)) {
+          ok = add(chip, dockInOrder(room, size(chip), sidePanelLauncherDocks(bounds))) && ok;
+          continue;
         }
-        ok = add(drawer, at) && ok;
+        const dims = size(surface.element);
+        const minimum = surface.minimumHeight?.() ?? dims.height;
+        ok = add(surface.element, dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0)) && ok;
       }
       feasible = ok;
       const fit = fitInSafeArea(room, width, height);
@@ -758,9 +795,12 @@ export class Workspace {
       panel.style.setProperty("--pixiful-dock-x", rect.x0 + "px");
       panel.style.setProperty("--pixiful-dock-y", rect.y0 + "px");
       panel.style.setProperty("--pixiful-dock-width", (rect.x1 - rect.x0) + "px");
-      if (panel === e.drawer) panel.style.maxHeight = (rect.y1 - rect.y0) + "px";
     }
-    for (const [panel, chip] of this.panelChips) this.syncPanelChip(panel, chip, placed.has(chip));
+    for (const { panel, surface, chip } of this.dockablePanels) {
+      const rect = placed.get(surface.element);
+      if (rect && panel.definition.kind === "side") surface.element.style.maxHeight = `${rect.y1 - rect.y0}px`;
+      this.syncPanelChip(surface, chip, placed.has(chip));
+    }
     if (focused && (zoom.contains(focused) || focused === e.paletteZoom) && !focused.offsetWidth) this.focusZoomControl();
   }
 
@@ -771,14 +811,17 @@ export class Workspace {
     else this.focus();
   }
 
-  private layoutChrome(): void {
+  private layoutChrome(reconsiderLauncher = false): void {
     const app = this.app;
     const e = this.els;
-    if (this.panelPopoverSize) {
-      if (this.panelPopoverSize === [app.clientWidth, app.clientHeight].join("/")) return;
-      const chip = [...this.panelChips.values()].find((el) => el.getAttribute("aria-expanded") === "true");
+    if (this.panelPopover) {
+      const { panel, size } = this.panelPopover;
+      const eligible = panel.enabled && panel.available && !this.focusMode && panel.canUseLauncher;
+      if (!reconsiderLauncher && eligible && size === [app.clientWidth, app.clientHeight].join("/")) return;
+      const focused = !!this.root.activeElement && !!this.popover?.contains(this.root.activeElement);
       while (this.popover) this.closePopover();
-      chip?.focus({ preventScroll: true });
+      if (focused && eligible) panel.chip?.focus({ preventScroll: true });
+      else if (focused) this.focus();
     }
     const focused = this.root.activeElement as HTMLElement | null;
     const scrolled = e.overflow.scrollTop;
@@ -802,7 +845,9 @@ export class Workspace {
     for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-launcher]")) delete panel.dataset.launcher;
     for (const v of ["--pixiful-host-ctx-top", "--pixiful-host-ctx-x", "--pixiful-protected-bottom", "--pixiful-save-max"]) app.style.removeProperty(v);
     this.protectedChromeBottom = 0;
-    e.drawer.style.removeProperty("max-height");
+    for (const { panel, surface } of this.dockablePanels) {
+      if (panel.definition.kind === "side") surface.element.style.removeProperty("max-height");
+    }
     const ar = app.getBoundingClientRect();
     const ctx = e.options;
     const zoom = e.zoomBar;
@@ -948,10 +993,10 @@ export class Workspace {
       const labels = this.frameMenuItems().map((item) => typeof item === "string" ? item : item.label).join("|");
       if (e.frameActions.hidden || labels !== this.openFrameMenuLabels) {
         this.closePopover();
-        (e.playBtn.offsetWidth ? e.playBtn : e.animateBtn.offsetWidth ? e.animateBtn : e.panelsBtn).focus({ preventScroll: true });
+        const shortcut = this.panels.get(ANIMATE_PANEL.id)?.shortcut;
+        (e.playBtn.offsetWidth ? e.playBtn : shortcut?.offsetWidth ? shortcut : e.panelsBtn).focus({ preventScroll: true });
       }
     }
-    e.animateBtn.setAttribute("aria-pressed", String(timelineOpen));
     // Feedback follows the top controls without contributing to their bounds.
     const feedbackTop = Math.max(bottomOf(ctx, e.optionsMore), zoom.offsetTop < ar.height / 2 ? bottomOf(zoom) : 0);
     app.style.setProperty("--pixiful-feedback-top", px(Math.max(selectorsBottom, feedbackTop, bottomOf(e.exitMinimalFocus)) + 4));
@@ -1019,10 +1064,6 @@ export class Workspace {
     return !this.focusMode && this.timelineAvailable && this.framesOpen;
   }
 
-  private toggleTimelineByUser(): void {
-    this.toggleFrames();
-  }
-
   /** Re-places the open popover (host resize, rotation, chrome changes). */
   private repositionPopover: (() => void) | null = null;
 
@@ -1036,7 +1077,7 @@ export class Workspace {
     this.app.classList.toggle("focus-mode", on);
     this.els.exitFocus.hidden = !on;
     this.els.exitMinimalFocus.hidden = !on;
-    this.syncTimelineBar();
+    this.syncPanels();
     this.layoutChrome();
     this.refitChrome();
     // Keep the current focus unless toggling the controls took it away.
@@ -1500,7 +1541,7 @@ export class Workspace {
     this.hostChromeChanged = false;
     queueMicrotask(() => {
       if (this.destroyed || this.editor.stroking) return;
-      this.layoutChrome();
+      this.layoutChrome(chromeChanged);
       // A label or value can move a bar without changing its outer size.
       if (chromeChanged || this.refitPending) this.refitChrome();
     });
@@ -1542,6 +1583,7 @@ export class Workspace {
       const capability = control.dataset.requires as "layers" | "frames" | "timing";
       control.hidden = !ed.doc.can(capability);
     }
+    for (const action of Object.values(this.panelActions)) action.sync();
     e.exportBtn.classList.toggle("opt", this.saveShown);
     this.renderSaveButton();
     // A host tool with a native button (controller.setHostTools) is current while its interaction is active.
@@ -1568,22 +1610,11 @@ export class Workspace {
     this.renderFrames();
     this.renderStatus();
     // The layers panel opens by itself the first time a second layer exists.
-    if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.toggleDrawer(true, false);
-    const timelineAvailable = this.timelineAvailable;
-    if (e.animateBtn.hidden === timelineAvailable) {
-      e.animateBtn.hidden = !timelineAvailable;
-      this.syncTimelineBar();
-      queueMicrotask(() => {
-        if (this.destroyed) return;
-        this.layoutChrome();
-        this.refitChrome();
-      });
-    }
-    if (timelineAvailable && doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.toggleFrames(true);
-    e.layersBtn.setAttribute("aria-pressed", String(this.drawerOpen));
-    e.layersBtn.dataset.tip = tip("Layers", undefined, doc.layers.length > 1 ? `${doc.layers.length} layers · stack parts of your drawing` : "Stack parts of your drawing");
-    e.animateBtn.setAttribute("aria-pressed", String(this.timelineShown));
-    e.onionBtn.hidden = this.viewport.hasDisplay;
+    if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
+    if (this.timelineAvailable && doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.setPanelEnabled(ANIMATE_PANEL.id, true, false);
+    if (this.syncPanels()) this.queuePanelLayout();
+    this.panels.get(LAYERS_PANEL.id)!.shortcut!.dataset.tip = tip(LAYERS_PANEL.label, undefined,
+      doc.layers.length > 1 ? `${doc.layers.length} layers · stack parts of your drawing` : "Stack parts of your drawing");
     e.onionBtn.setAttribute("aria-pressed", String(ed.onionSkin));
     this.describeTips();
   }
@@ -1693,9 +1724,8 @@ export class Workspace {
 
   private hostChrome: HostChrome | null = null;
   private matchesHostTool = () => false;
-  private syncTimelineBar(): void {
+  private presentTimeline(open: boolean): void {
     const hasContext = !this.els.timelineControls.hidden;
-    const open = this.timelineAvailable && this.framesOpen && !this.focusMode;
     this.els.frames.hidden = !open && !hasContext;
     this.els.frames.classList.toggle("context-only", !open && hasContext);
   }
@@ -1748,7 +1778,7 @@ export class Workspace {
     this.els.hostControls.hidden = !chrome?.controls?.length;
     this.timelineControls.update(chrome?.timelineControls);
     this.els.timelineControls.hidden = !chrome?.timelineControls?.length;
-    this.syncTimelineBar();
+    this.syncPanels();
     this.els.toolbarFit.hidden = !chrome?.fitLabel;
     if (chrome?.fitLabel) {
       this.els.toolbarFit.setAttribute("aria-label", chrome.fitLabel);
@@ -2005,8 +2035,9 @@ export class Workspace {
     const doc = ed.doc;
     const e = this.els;
     const structural = doc.can("layers");
-    const rename = this.hostChrome?.renameLayers !== false && doc.can("layerProperties");
-    const key = JSON.stringify([doc.layers, doc.width, doc.height, structural, rename]);
+    const editable = doc.can("layerProperties");
+    const rename = this.canRenameLayers();
+    const key = JSON.stringify([doc.layers, doc.width, doc.height, structural, editable, rename]);
     if (key !== this.lastLayersKey) {
       this.lastLayersKey = key;
       // Keep keyboard focus on the same control across the rebuild.
@@ -2040,7 +2071,7 @@ export class Workspace {
             h("span", { class: "thumb-box" }, thumb),
             h("span", { class: "text" }, name, h("span", { class: "sub" }, caption)),
           ),
-          h("button", {
+          editable ? h("button", {
             type: "button",
             class: "icon",
             "data-key": `${layer.id}:eye`,
@@ -2051,8 +2082,8 @@ export class Workspace {
               ev.stopPropagation();
               doc.updateLayer(layer.id, { visible: !layer.visible }, layer.visible ? "Hide layer" : "Show layer");
             },
-          }),
-          h("button", {
+          }) : null,
+          editable ? h("button", {
             type: "button",
             class: "icon",
             "data-key": `${layer.id}:lock`,
@@ -2065,7 +2096,7 @@ export class Workspace {
               ev.stopPropagation();
               doc.updateLayer(layer.id, { locked: !layer.locked }, layer.locked ? "Unlock layer" : "Lock layer");
             },
-          }),
+          }) : null,
         );
         li.addEventListener("click", () => ed.setActiveLayer(layer.id));
         li.querySelector(".layer-select")!.addEventListener("keydown", (rawEv) => {
@@ -2118,6 +2149,8 @@ export class Workspace {
     }
     // Opacity of the active layer: mounted once, updated in place so a
     // keyboard or pointer adjustment never loses focus mid-gesture.
+    e.layerProps.hidden = !editable;
+    if (!editable) return;
     const layer = ed.activeLayer;
     if (!this.opacityRange) {
       const range = h("input", { type: "range", min: 0, max: 100, "aria-label": "Layer opacity" });
@@ -2133,7 +2166,7 @@ export class Workspace {
       });
       range.addEventListener("change", () => {
         const id = editing ?? this.editor.activeLayerId;
-        this.attempt(() => this.editor.doc.updateLayer(id, { opacity: Number(range.value) / 100 }, "Layer opacity"));
+        this.attempt(() => this.setLayerOpacity(this.editor.doc, id, range.value));
         if (this.root.activeElement !== range) editing = null;
       });
       e.layerProps.append(h("span", { class: "muted" }, "Opacity"), range, out);
@@ -2142,6 +2175,14 @@ export class Workspace {
     }
     if (this.root.activeElement !== this.opacityRange) this.opacityRange.value = String(Math.round(layer.opacity * 100));
     this.opacityOut!.textContent = `${this.opacityRange.value}%`;
+  }
+
+  private canRenameLayers(): boolean {
+    return this.hostChrome?.renameLayers !== false && this.editor.doc.can("layerProperties");
+  }
+
+  private setLayerOpacity(doc: PixelDocument, id: string, value: string): void {
+    doc.updateLayer(id, { opacity: Number(value) / 100 }, "Layer opacity");
   }
 
   private opacityRange: HTMLInputElement | null = null;
@@ -2437,38 +2478,32 @@ export class Workspace {
 
   // ================================================================== panels
 
-  toggleDrawer(open = !this.drawerOpen, user = true): void {
-    if (user) this.drawerTouched = true;
-    this.drawerOpen = open;
-    this.els.drawer.hidden = !open;
-    // Lay out first, so the fit sees the settled sheet, timeline and palette.
+  private queuePanelLayout(): void {
+    if (this.panelLayoutQueued) return;
+    this.panelLayoutQueued = true;
     queueMicrotask(() => {
-      this.layoutChrome();
+      this.panelLayoutQueued = false;
+      if (this.destroyed) return;
+      this.layoutChrome(true);
       this.refitChrome();
     });
-    this.els.layersBtn.setAttribute("aria-pressed", String(open));
-    if (open) {
-      this.lastLayersKey = "";
-      this.staleLayerThumbs.all = true;
-      this.renderLayers();
-    }
   }
 
-  toggleFrames(open = !this.framesOpen): void {
-    this.framesOpen = open;
-    this.app.classList.toggle("animating", open);
-    queueMicrotask(() => this.layoutChrome());
-    queueMicrotask(() => this.refitChrome());
-    if (!open) this.framesDismissed = true;
-    this.syncTimelineBar();
-    this.els.animateBtn.setAttribute("aria-pressed", String(open));
-    if (open) {
-      this.lastFramesKey = "";
-      this.staleFrameThumbs.all = true;
-      this.renderFrames();
-    } else {
-      this.stopPlay();
-    }
+  private panelLayoutQueued = false;
+
+  private syncPanels(): boolean {
+    let changed = false;
+    for (const panel of this.panels.values()) changed = panel.sync(this.app, this.focusMode) || changed;
+    return changed;
+  }
+
+  private setPanelEnabled(id: string, enabled: boolean, user = true): void {
+    const panel = this.panels.get(id)!;
+    if (panel.enabled === enabled) return;
+    panel.enabled = enabled;
+    panel.sync(this.app, this.focusMode);
+    panel.definition.changed?.(enabled, user);
+    this.queuePanelLayout();
   }
 
   togglePlay(): void {
@@ -2638,10 +2673,15 @@ export class Workspace {
       const artRight = this.viewport.toClient(this.editor.doc.width, 0).x - box.left;
       const safeLeft = (Number.parseFloat(safe.getPropertyValue("--pixiful-safe-l")) || 0) + 12;
       const safeRight = vw - (Number.parseFloat(safe.getPropertyValue("--pixiful-safe-r")) || 0) - 12;
-      const drawer = this.els.drawer;
-      const rightEdge = drawer.offsetWidth ? Math.min(safeRight, drawer.getBoundingClientRect().left - box.left - 8) : safeRight;
       const rail = this.els.rail;
-      const leftEdge = rail.offsetWidth ? Math.max(safeLeft, rail.getBoundingClientRect().right - box.left + 8) : safeLeft;
+      let leftEdge = rail.offsetWidth ? Math.max(safeLeft, rail.getBoundingClientRect().right - box.left + 8) : safeLeft;
+      let rightEdge = safeRight;
+      for (const { panel: registration, surface } of this.dockablePanels) {
+        if (registration.definition.kind !== "side" || !surface.element.offsetWidth) continue;
+        const panel = surface.element.getBoundingClientRect();
+        if (panel.left + panel.width / 2 >= box.left + vw / 2) rightEdge = Math.min(rightEdge, panel.left - box.left - 8);
+        else leftEdge = Math.max(leftEdge, panel.right - box.left + 8);
+      }
       const leftEnd = Math.min(artLeft, r.left) - 12;
       const rightRoom = rightEdge - Math.max(artRight, r.right) - 12;
       const leftRoom = leftEnd - leftEdge;
@@ -2877,19 +2917,7 @@ export class Workspace {
         ...row(!this.focusMode, { label: PANELS_MENU_LABEL, icon: "panels", items: this.panelVisibilityItems() }),
         { label: this.focusMode ? "Show controls" : "Hide controls", icon: this.focusMode ? "panels" : "eyeOff", kbd: "F", run: () => this.setFocusMode(!this.focusMode) },
       ] },
-      { label: "Layers", icon: "layers", items: [
-        { label: this.drawerOpen ? "Hide layers" : "Show layers", icon: this.drawerOpen ? "eyeOff" : "eye", run: () => this.toggleDrawer() },
-        ...row(doc.can("layers"), { label: "New layer", icon: "plus", kbd: `${shift}N`, run: () => { ed.addLayer(); } }),
-        "sep",
-        ...this.layerMenuItems(),
-      ] },
-      ...row(this.timelineAvailable, { label: ANIMATE_PANEL.label, icon: ANIMATE_PANEL.icon, items: [
-        { label: `${this.timelineShown ? "Hide" : "Show"} ${ANIMATE_PANEL.label} panel`, icon: this.timelineShown ? "eyeOff" : "eye", run: () => this.toggleTimelineByUser() },
-        { label: ed.playing ? "Pause" : "Play", icon: ed.playing ? "pause" : "play", disabled: ed.playSequence().length < 2, run: () => this.togglePlay() },
-        ...row(doc.can("frames"), { label: "New frame", icon: "plus", kbd: `${alt}N`, run: () => { ed.addFrame(false); } }),
-        "sep",
-        ...this.frameMenuItems(false),
-      ] }),
+      ...this.panelMenus(),
       { label: "Palette", icon: "palette", items: this.paletteMenuItems() },
       "sep",
       { label: "Shortcuts and gestures", icon: "keyboard", kbd: "?", run: () => this.openShortcuts() },
@@ -2904,24 +2932,33 @@ export class Workspace {
   }
 
   private panelVisibilityItems(): MenuItem[] {
-    return PANELS.filter(({ id }) => id !== "timeline" || this.timelineAvailable).map(({ id, label, icon }) => ({
-      label, icon, checkbox: () => this.panelVisible(id), run: () => this.togglePanel(id),
-    }));
+    return [...this.panels.values()].filter((panel) => panel.available)
+      .sort((a, b) => Number(!!b.definition.defaultVisible) - Number(!!a.definition.defaultVisible))
+      .map((panel) => {
+        const { id, label, icon } = panel.definition;
+        return { label, icon, checkbox: () => panel.enabled, run: () => this.togglePanel(id) };
+      });
   }
 
-  private panelVisible(id: (typeof PANELS)[number]["id"]): boolean {
-    if (id === "layers") return this.drawerOpen;
-    if (id === "timeline") return this.framesOpen;
-    return !this.app.classList.contains(`${id}-off`);
+  private panelMenus(): MenuItem[] {
+    return [...this.panels.values()].flatMap((panel): MenuItem[] => {
+      const { id, label, icon, menu, toggleLabel } = panel.definition;
+      if (!panel.available || !menu) return [];
+      const name = toggleLabel?.(panel.enabled) ?? `${panel.enabled ? "Hide" : "Show"} ${label} panel`;
+      return [{ label, icon, items: [
+        { label: name, icon: panel.enabled ? "eyeOff" : "eye", run: () => this.togglePanel(id) },
+        ...menu(),
+      ] }];
+    });
   }
 
-  private togglePanel(id: (typeof PANELS)[number]["id"]): void {
-    if (id === "layers") return this.toggleDrawer();
-    if (id === "timeline") return this.toggleFrames();
-    const hidden = this.app.classList.toggle(`${id}-off`);
-    this.app.querySelector(`[data-panel-shortcut="${id}"]`)?.setAttribute("aria-pressed", String(!hidden));
-    this.layoutChrome();
-    this.refitChrome();
+  private panelVisible(id: string): boolean {
+    return this.panels.get(id)?.enabled ?? false;
+  }
+
+  private togglePanel(id: string): void {
+    const panel = this.panels.get(id);
+    if (panel?.available) this.setPanelEnabled(id, !panel.enabled);
   }
 
   /** Host rows are refreshed each time the main menu opens. */
@@ -3233,27 +3270,53 @@ export class Workspace {
 
   private openFrameMenuLabels = "";
 
+  private createPanelActions() {
+    const ed = this.editor;
+    const layers = () => ed.doc.can("layers");
+    const frames = () => ed.doc.can("frames");
+    return {
+      newLayer: createPanelAction({ label: "New layer", icon: "plus", kbd: `${shift}N`, allowed: layers, run: () => ed.addLayer() }),
+      newFrame: createPanelAction({ label: "New frame", icon: "plus", kbd: `${alt}N`, allowed: frames, run: () => ed.addFrame(false) }),
+      duplicateFrame: createPanelAction({ label: "Duplicate frame", icon: "duplicate", kbd: `${shift}${alt}N`, allowed: frames, run: () => ed.addFrame(true) }),
+      deleteFrame: createPanelAction({ label: "Delete frame", icon: "trash", allowed: frames, disabled: () => ed.doc.frames.length <= 1,
+        run: () => ed.doc.removeFrame(ed.activeFrameId) }),
+      previousFrame: createPanelAction({ label: "Previous frame", icon: "prev", kbd: ",", run: () => ed.stepFrame(-1) }),
+      nextFrame: createPanelAction({ label: "Next frame", icon: "next", kbd: ".", run: () => ed.stepFrame(1) }),
+      onion: createPanelAction({ label: "Onion skin", icon: "onion", kbd: "O", about: "Show the frames before and after, faintly",
+        allowed: () => !this.viewport.hasDisplay, menuLabel: () => ed.onionSkin ? "Hide onion skin" : "Show onion skin",
+        run: () => ed.setOnionSkin(!ed.onionSkin) }),
+    };
+  }
+
+  private layersPanelItems(): MenuItem[] {
+    return [...this.panelActions.newLayer.items(), "sep", ...this.layerMenuItems()];
+  }
+
+  private animatePanelItems(): MenuItem[] {
+    const ed = this.editor;
+    return [
+      { label: ed.playing ? "Pause" : "Play", icon: ed.playing ? "pause" : "play", disabled: ed.playSequence().length < 2, run: () => this.togglePlay() },
+      ...this.panelActions.newFrame.items(), "sep", ...this.frameMenuItems(false),
+    ];
+  }
+
   private frameMenuItems(overflowOnly = true) {
     const ed = this.editor;
     const doc = ed.doc;
-    const hidden = (el: HTMLElement) => !overflowOnly || !el.getClientRects().length;
-    const inline = (label: string) => this.els.frames.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+    const { previousFrame, nextFrame, onion, duplicateFrame, deleteFrame } = this.panelActions;
     const transport = [
-      ...(hidden(this.els.prevFrame) ? [{ label: "Previous frame", icon: "prev" as const, kbd: ",", run: () => ed.stepFrame(-1) }] : []),
-      ...(hidden(this.els.nextFrame) ? [{ label: "Next frame", icon: "next" as const, kbd: ".", run: () => ed.stepFrame(1) }] : []),
-      ...(!this.viewport.hasDisplay && hidden(this.els.onionBtn) ? [{ label: ed.onionSkin ? "Hide onion skin" : "Show onion skin", icon: "onion" as const, kbd: "O", run: () => ed.setOnionSkin(!ed.onionSkin) }] : []),
+      ...previousFrame.items(overflowOnly), ...nextFrame.items(overflowOnly), ...onion.items(overflowOnly),
     ];
     const edits = [
-      ...(doc.can("timing") && hidden(this.els.frameDuration) ? [{ label: "Frame duration…", icon: "duration" as const, run: () => this.openDurationDialog() }] : []),
+      ...(doc.can("timing") && (!overflowOnly || !this.els.frameDuration.getClientRects().length)
+        ? [{ label: "Frame duration…", icon: "duration" as const, run: () => this.openDurationDialog() }] : []),
+      ...duplicateFrame.items(overflowOnly),
       ...(doc.can("frames") ? [
-        ...(hidden(inline("Duplicate frame")) ? [{ label: "Duplicate frame", icon: "duplicate" as const, kbd: `${shift}${alt}N`, run: () => ed.addFrame(true) }] : []),
         { label: "Move earlier", icon: "prev" as const, disabled: doc.frameIndex(ed.activeFrameId) <= 0, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) - 1) },
         { label: "Move later", icon: "next" as const, disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
       ] : []),
     ];
-    const removal = doc.can("frames") && hidden(inline("Delete frame"))
-      ? [{ label: "Delete frame", icon: "trash" as const, disabled: doc.frames.length <= 1, run: () => doc.removeFrame(ed.activeFrameId) }]
-      : [];
+    const removal = deleteFrame.items(overflowOnly);
     return [transport, edits, removal].filter((group) => group.length).flatMap((group, index) => index ? ["sep" as const, ...group] : group);
   }
 
@@ -3274,7 +3337,7 @@ export class Workspace {
     range.addEventListener("input", () => (out.textContent = `${range.value}%`));
     this.dialog("Layer opacity", h("div", { class: "row" }, h("span", {}, l.name), range, out), [
       { label: "Cancel", run: () => {} },
-      { label: "Set", primary: true, run: () => doc.updateLayer(l.id, { opacity: Number(range.value) / 100 }, "Layer opacity") },
+      { label: "Set", primary: true, run: () => this.setLayerOpacity(doc, l.id, range.value) },
     ]);
   }
 
@@ -3284,12 +3347,14 @@ export class Workspace {
     const input = h("input", { type: "number", min: 10, max: 10000, step: 10, value: f.duration, "aria-label": "Duration in milliseconds" });
     this.dialog("Frame duration", h("div", { class: "row" }, h("span", {}, "Duration"), input, h("span", { class: "muted" }, "ms")), [
       { label: "Cancel", run: () => {} },
-      { label: "Set", primary: true, run: () => {
-        const v = Number(input.value);
-        if (!Number.isFinite(v) || v < 10 || v > 10000) throw new Error("Enter a duration from 10 to 10000 ms.");
-        this.editor.doc.setFrameDuration(f.id, v);
-      } },
+      { label: "Set", primary: true, run: () => this.setFrameDuration(f.id, input.value) },
     ]);
+  }
+
+  private setFrameDuration(id: string, value: string): void {
+    const ms = Number(value);
+    if (!Number.isFinite(ms) || ms < 10 || ms > 10000) throw new Error("Enter a duration from 10 to 10000 ms.");
+    this.editor.doc.setFrameDuration(id, ms);
   }
 
   private layerMenuItems(): MenuItem[] {
@@ -3297,17 +3362,19 @@ export class Workspace {
     const doc = ed.doc;
     const idx = doc.layerIndex(ed.activeLayerId);
     return [
-      ...(this.hostChrome?.renameLayers !== false && doc.can("layerProperties") ? [{ label: "Rename", icon: "pencil" as const, run: () => {
-        if (!this.drawerOpen) this.toggleDrawer(true, false);
+      ...(this.canRenameLayers() ? [{ label: "Rename", icon: "pencil" as const, run: () => {
+        if (!this.drawerOpen) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
         const el = this.els.layerList.querySelector(".layer.selected .name") as HTMLElement | null;
         if (el) this.renameLayer(el, ed.activeLayerId);
       } }] : []),
-      { label: "Opacity…", icon: "sliders", run: () => this.openOpacityDialog() },
-      { label: doc.layer(ed.activeLayerId)?.alphaLocked ? "Unlock transparency" : "Lock transparency", icon: doc.layer(ed.activeLayerId)?.alphaLocked ? "unlock" : "lock", run: () => {
-        const l = doc.layer(ed.activeLayerId)!;
-        doc.updateLayer(l.id, { alphaLocked: !l.alphaLocked }, l.alphaLocked ? "Unlock transparency" : "Lock transparency");
-        this.announce(doc.layer(l.id)?.alphaLocked ? "Transparency locked" : "Transparency unlocked");
-      } },
+      ...(doc.can("layerProperties") ? [
+        { label: "Opacity…", icon: "sliders" as const, run: () => this.openOpacityDialog() },
+        { label: ed.activeLayer.alphaLocked ? "Unlock transparency" : "Lock transparency", icon: ed.activeLayer.alphaLocked ? "unlock" as const : "lock" as const, run: () => {
+          const l = ed.activeLayer;
+          doc.updateLayer(l.id, { alphaLocked: !l.alphaLocked }, l.alphaLocked ? "Unlock transparency" : "Lock transparency");
+          this.announce(doc.layer(l.id)?.alphaLocked ? "Transparency locked" : "Transparency unlocked");
+        } },
+      ] : []),
       "sep",
       ...(doc.can("layers") ? [
         { label: "Duplicate", icon: "duplicate" as const, run: () => this.duplicateLayer() },
@@ -3717,8 +3784,7 @@ export class Workspace {
     this.openGeneration++;
     const doc = new PixelDocument({ width, height, palette: this.editor.doc.palette, background, history: this.historyOptions });
     this.title = "Untitled";
-    this.framesDismissed = false;
-    this.toggleFrames(false);
+    this.setPanelEnabled(ANIMATE_PANEL.id, false, false);
     this.framesDismissed = false;
     this.editor.setDocument(doc);
   }
@@ -3793,8 +3859,7 @@ export class Workspace {
   }
 
   private setDoc(doc: PixelDocument): void {
-    this.framesDismissed = false;
-    this.toggleFrames(false);
+    this.setPanelEnabled(ANIMATE_PANEL.id, false, false);
     this.framesDismissed = false;
     this.editor.setDocument(doc);
   }
@@ -4254,10 +4319,6 @@ function popoverFocusables(container: HTMLElement): HTMLElement[] {
 type Placement = "below" | "above" | "beside" | "aside" | "art-side" | "panel";
 
 /** Tooltip text for `data-tip`: name, optional shortcut and optional one-line description. */
-function tip(name: string, key?: string, about?: string): string {
-  return [name, key ?? "", about ?? ""].join("|").replace(/\|+$/, "");
-}
-
 let sharedSheet: CSSStyleSheet | null = null;
 
 /**
