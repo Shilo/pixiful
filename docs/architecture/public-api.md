@@ -140,6 +140,8 @@ pixiful-editor { --pixiful-accent: #ff375f; --pixiful-accent-fill: #c9184a; --pi
 
 The full token list is in [DESIGN.md](../../DESIGN.md). Theme changes (the `theme` attribute, or token changes followed by a theme change) apply at runtime without reloading.
 
+The View menu lets users choose a transparency background and show pixel grid lines. These settings belong to the mounted editor instance. They are independent of document history, exports and host saves. The `--pixiful-check-a` and `--pixiful-check-b` overrides apply to previews and to the canvas in Match theme.
+
 ## 8. Host controller
 
 For apps with their own shell, storage and structure. The design, the feasibility probe and the full contracts are in [host-controller.md](host-controller.md).

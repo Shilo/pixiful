@@ -32,7 +32,11 @@ test.describe("iteration 6: first run", () => {
     await expect(bar.getByText("Clean lines")).toHaveCount(0);
     await bar.getByRole("button", { name: "More options" }).click();
     const pop = ed.getByRole("dialog", { name: "Tool options" });
-    await expect(pop.getByRole("switch", { name: "Clean lines" })).toHaveAttribute("aria-checked", "true");
+    const cleanLines = pop.getByRole("switch", { name: "Clean lines" });
+    await expect(cleanLines).toHaveAttribute("aria-checked", "false");
+    await cleanLines.click();
+    await expect(cleanLines).toHaveAttribute("aria-checked", "true");
+    expect((await state(page))!.pixelPerfect).toBe(true);
     await expect(pop).toContainText("Draws the same on both sides");
     await pop.getByRole("switch", { name: "Mirror left–right" }).click();
     expect((await state(page))!.mirrorX).toBe(true);

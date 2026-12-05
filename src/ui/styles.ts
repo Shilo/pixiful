@@ -45,11 +45,19 @@ export const STYLES = /* css */ `
   --pixiful-on-accent: #ffffff;
   --pixiful-danger: #ff6961;
   --pixiful-success: #30d158;
-  /* canvas: the paper is light in both themes, so the drawing looks the same in each */
-  --pixiful-check-a: #e4e4e9;
-  --pixiful-check-b: #dbdbe1;
-  --pixiful-grid: rgba(0, 0, 0, 0.09);
+  /* Shared checker overrides apply to previews and to the canvas in Match theme. */
+  --pixiful-preview-check-a: var(--pixiful-check-a, #e4e4e9);
+  --pixiful-preview-check-b: var(--pixiful-check-b, #dbdbe1);
+  --pixiful-grid: rgba(255, 255, 255, 0.16);
   --pixiful-artboard-shadow-color: rgba(0, 0, 0, 0.55);
+  /* canvas: what shows through transparent artwork (theme, or the fixed light/dark choices) */
+  --pixiful-canvas-check-a: var(--pixiful-check-a, var(--pixiful-canvas-dark-a));
+  --pixiful-canvas-check-b: var(--pixiful-check-b, var(--pixiful-canvas-dark-b));
+  --pixiful-canvas-edge: rgba(255, 255, 255, 0.16);
+  --pixiful-canvas-light-a: #ffffff;
+  --pixiful-canvas-light-b: #f0f0f4;
+  --pixiful-canvas-dark-a: #53535a;
+  --pixiful-canvas-dark-b: #49494f;
   /* tooltips */
   --pixiful-tip: #3d3d43;
   --pixiful-on-tip: rgba(255, 255, 255, 0.94);
@@ -112,10 +120,13 @@ export const STYLES = /* css */ `
   --pixiful-accent-tint: rgba(0, 122, 255, 0.14);
   --pixiful-danger: #d70015;
   --pixiful-success: #248a3d;
-  --pixiful-check-a: #ffffff;
-  --pixiful-check-b: #f0f0f4;
+  --pixiful-preview-check-a: var(--pixiful-check-a, #ffffff);
+  --pixiful-preview-check-b: var(--pixiful-check-b, #f0f0f4);
   --pixiful-grid: rgba(0, 0, 0, 0.07);
   --pixiful-artboard-shadow-color: rgba(30, 30, 70, 0.18);
+  --pixiful-canvas-check-a: var(--pixiful-check-a, var(--pixiful-canvas-light-a));
+  --pixiful-canvas-check-b: var(--pixiful-check-b, var(--pixiful-canvas-light-b));
+  --pixiful-canvas-edge: rgba(30, 30, 70, 0.22);
   --pixiful-tip: #26262b;
   --pixiful-on-tip: #ffffff;
   --pixiful-swatch-ring: inset 0 0 0 1px rgba(60, 60, 67, 0.6);
@@ -146,10 +157,13 @@ export const STYLES = /* css */ `
     --pixiful-accent-tint: rgba(0, 122, 255, 0.14);
     --pixiful-danger: #d70015;
     --pixiful-success: #248a3d;
-    --pixiful-check-a: #ffffff;
-    --pixiful-check-b: #f0f0f4;
+    --pixiful-preview-check-a: var(--pixiful-check-a, #ffffff);
+    --pixiful-preview-check-b: var(--pixiful-check-b, #f0f0f4);
     --pixiful-grid: rgba(0, 0, 0, 0.07);
     --pixiful-artboard-shadow-color: rgba(30, 30, 70, 0.18);
+    --pixiful-canvas-check-a: var(--pixiful-check-a, var(--pixiful-canvas-light-a));
+    --pixiful-canvas-check-b: var(--pixiful-check-b, var(--pixiful-canvas-light-b));
+    --pixiful-canvas-edge: rgba(30, 30, 70, 0.22);
     --pixiful-tip: #26262b;
     --pixiful-on-tip: #ffffff;
     --pixiful-swatch-ring: inset 0 0 0 1px rgba(60, 60, 67, 0.6);
@@ -247,6 +261,10 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 
 /* ---------------------------------------------------------------- stage */
 .stage { position: absolute; inset: 0; z-index: 0; touch-action: none; background: var(--pixiful-matte); }
+/* A fixed light or dark backdrop for transparent artwork; "theme" keeps the theme tokens.
+   The grid follows the surface it sits on, not just the editor theme. */
+.stage[data-canvas-backdrop="light"] { --pixiful-canvas-check-a: var(--pixiful-canvas-light-a); --pixiful-canvas-check-b: var(--pixiful-canvas-light-b); --pixiful-grid: rgba(0, 0, 0, 0.09); }
+.stage[data-canvas-backdrop="dark"] { --pixiful-canvas-check-a: var(--pixiful-canvas-dark-a); --pixiful-canvas-check-b: var(--pixiful-canvas-dark-b); --pixiful-grid: rgba(255, 255, 255, 0.16); }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .stage canvas:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--pixiful-accent); }
 .drop {
@@ -412,7 +430,9 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 /* zoom */
 .zoombar { right: var(--pixiful-edge-r); bottom: var(--pixiful-edge-b); display: flex; align-items: center; height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px; border-radius: 999px; }
 .zoombar button { border-radius: 999px; }
-.zoombar .zoom-btn { min-width: 52px; font-weight: 600; font-size: 12px; }
+.zoombar .zoom-btn { min-width: 58px; padding: 0 7px 0 10px; gap: 3px; font-weight: 600; font-size: 12px; }
+.zoombar .zoom-btn .zoom-chevron { display: inline-flex; color: var(--pixiful-label-2); }
+.zoombar .zoom-btn .zoom-chevron svg { width: 13px; height: 13px; }
 .zoombar .coords { color: var(--pixiful-label-2); font-size: 12px; padding: 0 8px; min-width: 76px; text-align: center; }
 
 /* panels */
@@ -444,7 +464,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 /* A row is a frame tile's thumbnail with 2px around it, so the two panels' previews match. */
 .layer-select { justify-content: flex-start; gap: 8px; height: calc(var(--pixiful-ctl) + 8px); padding: 0 2px; min-width: 0; text-align: left; border-radius: 10px; }
 .layer-select:hover:not(:disabled), .layer-select:active:not(:disabled) { background: transparent; }
-.thumb, .frame canvas, .timeline .preview { background-color: var(--pixiful-check-a); background-image: conic-gradient(var(--pixiful-check-b) 25%, transparent 0 50%, var(--pixiful-check-b) 0 75%, transparent 0); background-size: 8px 8px; }
+.thumb, .frame canvas, .timeline .preview { background-color: var(--pixiful-preview-check-a); background-image: conic-gradient(var(--pixiful-preview-check-b) 25%, transparent 0 50%, var(--pixiful-preview-check-b) 0 75%, transparent 0); background-size: 8px 8px; }
 .layer .thumb { flex: none; width: calc(var(--pixiful-ctl) + 4px); height: calc(var(--pixiful-ctl) + 4px); border-radius: 8px; image-rendering: pixelated; object-fit: contain; }
 .layer .text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 /* A long name fades out at its end, like the swatch strip, rather than cutting to an ellipsis. */
@@ -723,7 +743,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 .export-stage { display: grid; place-items: center; min-height: 120px; padding: 16px; border-radius: 12px; background: var(--pixiful-fill-2); }
 .export-preview {
   max-width: 100%; image-rendering: pixelated; border-radius: 3px;
-  background-color: var(--pixiful-check-a); background-image: conic-gradient(var(--pixiful-check-b) 25%, transparent 0 50%, var(--pixiful-check-b) 0 75%, transparent 0); background-size: 12px 12px;
+  background-color: var(--pixiful-preview-check-a); background-image: conic-gradient(var(--pixiful-preview-check-b) 25%, transparent 0 50%, var(--pixiful-preview-check-b) 0 75%, transparent 0); background-size: 12px 12px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
 }
 

@@ -15,11 +15,11 @@ Iteration 6 (2026-11-30): the owner re-opened the look and set a new intent: sim
 
 ## Direction contract
 
-THESIS: A bright sheet of pixel paper and a box of colours. The artwork rests on a neutral matte; a few quiet groups float above it and show only what the moment needs. It refuses the category default of a cockpit of panels, and it refuses colourful chrome: the only colour is the user's palette and their drawing.
+THESIS: A sheet of pixel paper and a box of colours. The artwork rests on a neutral matte, with a few quiet groups floating above it. The user's palette and drawing supply the colour.
 
-OWN-WORLD: Neutral near-black matte (#161618) / light grey (#ececf0). Paper that is light in both themes (dark #e4e4e9 / #dbdbe1, light #ffffff / #f0f0f4) with a fine pixel grid and one soft shadow. Near-opaque floating surfaces with hairline borders; one system-blue accent (indicators #0a84ff / #007aff, fills #0062cc behind white text); green only for on-switches; red only for danger. Capsule bars, circular tools and swatches, 14px sheets; system font 13px, 600 labels, tabular numerals; Lucide 1.75px line icons. Plain words everywhere.
+OWN-WORLD: Neutral near-black matte (#161618) / light grey (#ececf0). A coarse transparency checker follows the theme, with light and dark choices in View. A subtle edge and one soft shadow frame the artboard. Pixel grid lines are opt-in. Near-opaque floating surfaces have hairline borders. System blue marks focus and selection, green marks enabled switches, and red marks danger. Capsule bars, circular tools and swatches, 14px sheets, system font 13px, 600 labels, tabular numerals and Lucide 1.75px line icons.
 
-STORY: The visitor sees a bright empty sheet, a pencil already selected and a row of colours under the paper. They pick a colour and draw at once. The tool's name and one option sit at the top; everything else has a name and a one-line explanation when they ask for it. Layers, frames and export are named buttons that wait until they are wanted; Export turns blue after the first mark.
+STORY: The visitor sees an empty sheet, a pencil already selected and a row of colours under the paper. They pick a colour and draw at once. The tool's name and one option sit at the top. Layers, frames and export are named buttons that wait until they are wanted. Export turns blue after the first mark.
 
 FIRST VIEWPORT: Paper centred and fitted, with a breathing one-line cue under it. Top-left capsule: Document | Undo Redo. Top-centre capsule: "Pencil | - 1 px + | More". Top-right capsule: Layers, Animate | Export (plain until there is art). Left: tool rail (seven tools). Bottom centre: palette bar (colour well + twelve swatches). Bottom-right: zoom (- 20x + fit). Compact hosts: tool dock at the bottom, palette row above it, Options button at the end of the palette row.
 

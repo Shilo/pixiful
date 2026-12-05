@@ -15,9 +15,8 @@ function setup(w = 16, h = 16) {
 }
 
 describe("Editor tools", () => {
-  it("pencil draws a continuous stroke as one undo step", () => {
+  it("pencil draws a continuous stroke as one undo step, keeping corners by default", () => {
     const { ed, cel } = setup();
-    ed.updateSettings({ pixelPerfect: false });
     ed.pointerDown(P(0, 0));
     ed.pointerMove(P(5, 0));
     ed.pointerMove(P(5, 3));
@@ -29,8 +28,9 @@ describe("Editor tools", () => {
     expect(cel().isEmpty()).toBe(true);
   });
 
-  it("pixel-perfect removes L-corners from 1px strokes", () => {
+  it("Clean lines opt-in removes L-corners from 1px strokes", () => {
     const { ed, cel } = setup();
+    ed.updateSettings({ pixelPerfect: true });
     ed.pointerDown(P(0, 0));
     ed.pointerMove(P(1, 0));
     ed.pointerMove(P(1, 1));
@@ -55,7 +55,6 @@ describe("Editor tools", () => {
 
   it("a transparent second colour makes right-click erase exactly as the eraser does", () => {
     const { ed, cel } = setup();
-    ed.updateSettings({ pixelPerfect: false });
     ed.pointerDown(P(0, 0));
     ed.pointerMove(P(5, 0));
     ed.pointerUp();

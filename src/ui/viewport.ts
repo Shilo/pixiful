@@ -10,6 +10,13 @@ import { fitInRoom, fitLevels, place, type Box, type FitRoom } from "./fit.js";
 
 /** Zoom levels in device pixels per document pixel. */
 const LEVELS = [0.125, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
+/** Transparency checker cell in artwork pixels; below 1× it grows in whole multiples of this. */
+const CHECKER_STEP = 8;
+/** CSS px: the smallest a checker cell may look when the artwork is zoomed out. */
+const CHECKER_MIN_CSS = 8;
+
+/** Which surface shows through transparent artwork: the editor theme, or a fixed light/dark. */
+export type CanvasBackdrop = "theme" | "light" | "dark";
 /** Ruler sizes in css px: threading strip height and treadling strip width. */
 const RULER_Y = 18;
 const RULER_X = 26;
@@ -82,7 +89,10 @@ export class Viewport {
   /** Device-pixel position of the document origin inside the canvas. */
   panX = 0;
   panY = 0;
-  grid = true;
+  /** Pixel grid: off by default, so a drawing reads first and per-pixel lines are opt-in. */
+  grid = false;
+  /** Local to this viewport (never saved with the document or sent to a host). */
+  backdrop: CanvasBackdrop = "theme";
   showRulers: boolean;
   onViewChange: (() => void) | null = null;
   /**
@@ -168,6 +178,7 @@ export class Viewport {
     opts: ViewportOptions = {},
   ) {
     this.showRulers = opts.showRulers ?? false;
+    this.stage.dataset.canvasBackdrop = this.backdrop;
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) throw new Error("Canvas 2D is not available.");
     this.ctx = ctx;
@@ -240,10 +251,21 @@ export class Viewport {
     this.resize();
   }
 
+  /** Sets the transparency backdrop for this viewport only and repaints. */
+  setBackdrop(mode: CanvasBackdrop): void {
+    this.backdrop = mode;
+    this.stage.dataset.canvasBackdrop = mode;
+    this.request();
+  }
+
   // ------------------------------------------------------------------ geometry
 
   get cssZoom(): number {
     return this.zoom / this.dpr;
+  }
+
+  get pixelGridReadable(): boolean {
+    return this.zoom >= 6 * Math.max(1, this.dpr * 0.75);
   }
 
   private get insetX(): number {
@@ -741,27 +763,33 @@ export class Viewport {
     ctx.fillStyle = bed;
     ctx.fillRect(0, 0, W, H);
 
-    // Transparency checkerboard: 8 css px cells aligned to the document origin;
-    // with the pixel grid showing, cells snap to whole pixels so the two never beat.
-    const base = Math.max(2, Math.round(8 * this.dpr));
-    const gridOn = this.grid && z >= 6 * Math.max(1, this.dpr * 0.75);
-    const cell = gridOn ? z * Math.max(1, Math.round(base / z)) : base;
+    // Transparency checker: cells of a whole number of artwork pixels, anchored to the
+    // document origin and independent of the pixel grid. Eight artwork pixels gives a coarse
+    // check on small sprites. At low magnification the cell grows by whole multiples to
+    // keep the pattern readable and bound the number of squares that need painting.
+    const gridOn = this.grid && this.pixelGridReadable;
+    // A tiny document still gets a check rather than one flat plate: its cell is half its
+    // shortest side, up to eight artwork pixels.
+    const step = Math.min(CHECKER_STEP, Math.max(1, Math.floor(Math.min(doc.width, doc.height) / 2)));
+    const cellDoc = step * Math.max(1, Math.ceil((CHECKER_MIN_CSS * this.dpr) / (step * z)));
+    const cell = cellDoc * z;
     const x0 = Math.max(0, this.panX);
     const y0 = Math.max(0, this.panY);
     const x1 = Math.min(W, this.panX + dw);
     const y1 = Math.min(H, this.panY + dh);
     if (x1 > x0 && y1 > y0) {
+      const paper = this.token("--pixiful-canvas-check-a", "#ccc");
       // Soft artboard shadow, like a sheet resting on the matte.
       ctx.save();
       ctx.shadowColor = this.token("--pixiful-artboard-shadow-color", "rgba(0,0,0,0.38)");
       ctx.shadowBlur = 36 * this.dpr;
       ctx.shadowOffsetY = 10 * this.dpr;
-      ctx.fillStyle = this.token("--pixiful-check-a", "#ccc");
+      ctx.fillStyle = paper;
       ctx.fillRect(this.panX, this.panY, dw, dh);
       ctx.restore();
-      ctx.fillStyle = this.token("--pixiful-check-a", "#ccc");
+      ctx.fillStyle = paper;
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-      ctx.fillStyle = this.token("--pixiful-check-b", "#aaa");
+      ctx.fillStyle = this.token("--pixiful-canvas-check-b", "#aaa");
       const startCx = Math.floor((x0 - this.panX) / cell);
       const startCy = Math.floor((y0 - this.panY) / cell);
       for (let cy = startCy; this.panY + cy * cell < y1; cy++) {
@@ -789,6 +817,15 @@ export class Viewport {
       const gy1 = Math.min(doc.height, Math.ceil((H - this.panY) / z));
       for (let x = gx0 + 1; x < gx1; x++) ctx.fillRect(this.panX + x * z, Math.max(y0, 0), 1, y1 - y0);
       for (let y = gy0 + 1; y < gy1; y++) ctx.fillRect(Math.max(x0, 0), this.panY + y * z, x1 - x0, 1);
+    }
+
+    // A hairline outside the artwork marks the canvas edge without covering its pixels.
+    if (x1 > x0 && y1 > y0) {
+      const edge = Math.max(1, Math.round(this.dpr * 0.5));
+      ctx.strokeStyle = this.token("--pixiful-canvas-edge", "rgba(0, 0, 0, 0.18)");
+      ctx.lineWidth = edge;
+      ctx.setLineDash([]);
+      ctx.strokeRect(this.panX - edge / 2, this.panY - edge / 2, dw + edge, dh + edge);
     }
 
     this.canvas.dataset.view = `${this.panX},${this.panY},${this.zoom},${this.dpr},${W},${H}`;

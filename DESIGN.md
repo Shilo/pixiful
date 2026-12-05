@@ -1,6 +1,6 @@
 ---
 name: Pixiful
-description: A bright sheet of pixel paper and a box of colours. A few quiet controls float above the artwork and show only what the moment needs.
+description: A sheet of pixel paper and a box of colours. A few quiet controls float above the artwork and show only what the moment needs.
 colors:
   matte: "#161618"
   matte-light: "#ececf0"
@@ -40,11 +40,17 @@ colors:
   danger-light: "#d70015"
   success: "#30d158"
   success-light: "#248a3d"
-  check-a: "#e4e4e9"
-  check-a-light: "#ffffff"
-  check-b: "#dbdbe1"
-  check-b-light: "#f0f0f4"
-  grid: "rgba(0, 0, 0, 0.09)"
+  preview-check-a: "#e4e4e9"
+  preview-check-a-light: "#ffffff"
+  preview-check-b: "#dbdbe1"
+  preview-check-b-light: "#f0f0f4"
+  canvas-check-a: "#53535a"
+  canvas-check-a-light: "#ffffff"
+  canvas-check-b: "#49494f"
+  canvas-check-b-light: "#f0f0f4"
+  canvas-edge: "rgba(255, 255, 255, 0.16)"
+  canvas-edge-light: "rgba(30, 30, 70, 0.22)"
+  grid: "rgba(255, 255, 255, 0.16)"
   grid-light: "rgba(0, 0, 0, 0.07)"
   tip: "#3d3d43"
   tip-light: "#26262b"
@@ -213,12 +219,12 @@ components:
 
 **Creative North Star: "Pixel paper and a box of colours"**
 
-The artwork is a bright sheet of pixel paper resting on a full-bleed neutral matte. A few near-opaque groups float above it: tools on the left, the palette at the bottom, the active tool's one main option at the top centre, the document top-left, panels and Export top-right, zoom bottom-right. Nothing is docked to an edge. The chrome is colourless, so the only colour on screen is the user's palette and their drawing, plus one blue that marks what is selected, focused, or the one action to take (and two signal colours used only as signals: green for a switch that is on, red for danger).
+The artwork rests on a sheet of pixel paper, framed by a full-bleed neutral matte. A few near-opaque groups float above it: tools on the left, the palette at the bottom, the active tool's one main option at the top centre, the document top-left, panels and Export top-right, zoom bottom-right. Nothing is docked to an edge. The chrome is colourless, so the only colour on screen is the user's palette and their drawing, plus one blue that marks what is selected, focused, or the one action to take (and two signal colours used only as signals: green for a switch that is on, red for danger).
 
 Two words decide every choice:
 
 - **Minimal** means few controls at a time, not fewer features. Each moment shows what it needs. The rest is one step away and has a name and a one-line explanation when it appears.
-- **Immersive** means the paper is the brightest and most important thing on screen in both themes. The chrome recedes while a stroke is in progress. Motion answers the person; the canvas itself never animates.
+- **Immersive** means the artwork has a clear place on screen in both themes. The chrome recedes while a stroke is in progress. Motion answers the person; the canvas itself never animates.
 
 The tone is casual and friendly. The craft is professional: precise geometry, real contrast, no decoration.
 
@@ -227,7 +233,7 @@ Density is compact on fine pointers (13px type, 32px controls, 12px insets) and 
 The world refuses generic SaaS chrome: no cards on cards, no decorative gradients, no glass blur, no uppercase micro-labels, no Apple assets (the system font stack resolves to SF only where the OS provides it).
 
 **Key characteristics:**
-- Light paper in both themes: a soft two-tone checker (transparency) with a fine pixel grid once pixels are countable, and one soft shadow. No crop marks.
+- Transparency uses a soft two-tone checker. View offers theme-matched, light and dark backgrounds, and an optional pixel grid. The canvas has a subtle edge and a soft shadow.
 - A palette bar: the colour well and the palette's swatches are always on screen.
 - Tool options in two levels: the bar shows the tool's name and one main option; "More options" opens a labelled popover.
 - Floating capsules and a circular tool rail; panels, popovers and dialogs are solid sheets.
@@ -253,8 +259,8 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 ### Neutral
 - **Matte** (`matte`): the full-bleed stage behind the paper; also the app background.
-- **Paper** (`check-a`, `check-b`): the artboard's two checker tones. Light in both themes (dark theme `#e4e4e9` / `#dbdbe1`, light theme `#ffffff` / `#f0f0f4`), so a drawing looks the same in each and dark inks are always visible. Also behind layer thumbnails, frame tiles and the export preview.
-- **Pixel Grid** (`grid`): hairlines between pixels once a pixel is at least about 6 screen px.
+- **Paper**: a low-contrast checker under the artwork. Checks span 8 artwork pixels at normal editing zoom. Smaller sprites use smaller checks where there is room, and the checks grow in artwork pixels when zoomed far out. The small previews have their own checker styling.
+- **Pixel Grid** (`grid`): optional hairlines between pixels at editing zoom. The grid starts off.
 - **Floating Surface** (`surface`): capsule bars, tool rail, palette bar, zoom capsule, timeline. Near-opaque (94 to 95%), no blur.
 - **Solid Sheet** (`surface-solid`): panels, popovers, menus, dialogs, notices, ruler strips, and the gap ring around the colour well.
 - **Raised Segment** (`seg-on`): the selected segment of a segmented control.
@@ -263,7 +269,7 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 - **State washes** (`hover`, `press`): hover (only where the device can hover) and press backgrounds on plain buttons.
 - **Labels** (`label`, `label-2`, `label-3`): primary text; secondary text (hints, explanations, captions); disabled controls.
 - **Tooltip** (`tip`, `on-tip`): a solid plate darker or lighter than the surface, so it reads as a different layer.
-- **Artboard Shadow** (`artboard-shadow`): the single canvas-drawn shadow under the paper.
+- **Artboard Edge and Shadow**: a hairline just outside the artwork and a canvas-drawn shadow beneath it.
 
 ### Named Rules
 **The One Blue Rule.** Blue means selected, focused, or the one primary action, and nothing else.
@@ -272,7 +278,7 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 **The Colourless Chrome Rule.** The matte and surfaces stay neutral grey. The only chroma in the chrome is the user's own palette in the palette bar.
 
-**The Same Paper Rule.** The paper is light in both themes. Never darken it to match a dark theme: the drawing must look the same everywhere.
+**Artboard contrast.** The transparency background follows the editor theme until the artist chooses light or dark in View. Background and grid choices affect only the editing view.
 
 ## Typography
 
@@ -302,7 +308,7 @@ Wide hosts (more than 640px):
 - Top-right capsule: Animate, Layers, separator, Export, Save (hosts only).
 - Left, vertically centred: the tool rail (seven circular tools, one rule between the drawing tools and the rest).
 - Bottom centre: the palette bar (colour well, up to twelve swatches, more by scrolling). It sits under the middle of the paper and keeps clear of the rail and the zoom capsule. With the timeline open the two share the bottom row when both fit (colours on the left, the timeline on the right, the pair centred together under the paper); otherwise the palette bar sits above the timeline, both centred on the same line (nudged only as far as the wider timeline needs).
-- Bottom-right: zoom capsule (minus, multiplier, plus). Fit shows in it while the view is not the fitted one, and goes again after a fit. The pointer position joins it while rulers are on.
+- Bottom-right: zoom capsule (minus, multiplier, plus). Press the multiplier to open View. Fit shows in it while the view is not the fitted one, and goes again after a fit. The pointer position joins it while rulers are on.
 - Layers opens below the top-right capsule, 208px wide (288px on touch, where Hide and Lock stay on screen beside a larger thumbnail): wide enough for most layer names ("Character outline" fits whole). It has no close button; the Layers button closes it. Its header and opacity row are as tall as a bar. Each row is a frame tile's thumbnail with 2px around it (40px); with a mouse, Hide and Lock show while the pointer or focus is on the row, or while they are switched on (always on touch). A name too long for its room fades out at its end, like the swatch strip. The timeline is a capsule at the bottom centre, exactly as tall as the palette bar.
 - Hosts under 460px tall (520px with the timeline): the palette bar steps back and the colour well joins the rail.
 
@@ -373,7 +379,7 @@ A vertical floating capsule, 6px padding, 4px gap; 40px circular tools with 21px
 - The default palette is ordered like a box of crayons: twelve basics first, then twelve shades.
 
 ### Tool options
-- **Bar:** tool name (600), separator, the main option (size stepper, shape or mode segments), a chip for each mirror that is on, selection actions when a selection exists, and More options. Clean lines is on by default and lives in the popover only.
+- **Bar:** tool name (600), separator, the main option (size stepper, shape or mode segments), a chip for each mirror that is on, selection actions when a selection exists, and More options. Clean lines starts off and lives in the popover.
 - **Popover:** the tool name, then every option as a row. Steppers and segments sit to the right of a 500-weight label. On/off options are switch rows: label, one explanation line in `label-2`, and a 38x22 switch (`fill` off, `success` on).
 - A selection adds its actions (flip, rotate, crop, erase, Deselect, Done) to whatever tool is active.
 
@@ -419,7 +425,7 @@ Lucide (ISC), vendored: 24-unit grid, 1.75px stroke, round caps and joins. One i
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep the paper light in both themes and the brightest surface on screen.
+- **Do** keep the artwork boundary visible in both themes.
 - **Do** show one main option per tool in the bar, and give every other option a label and one plain line in the popover.
 - **Do** show a mirror in the bar while it is on, so a setting that changes every stroke is never out of sight.
 - **Do** show in menus only what is not already on screen.
@@ -431,7 +437,6 @@ Lucide (ISC), vendored: 24-unit grid, 1.75px stroke, round caps and joins. One i
 - **Do** set every duration to 0 under reduced motion.
 
 ### Don't:
-- **Don't** darken the paper for the dark theme, or tint the chrome toward a hue.
 - **Don't** show a control to someone who has not drawn yet unless they need it to draw.
 - **Don't** use tool jargon as a label when a plain word exists.
 - **Don't** use green or red for anything but the switch on-state and danger.

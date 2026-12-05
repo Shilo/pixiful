@@ -17,7 +17,7 @@ import { HostChromeControls, selectBox } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
 import { STYLES } from "./styles.js";
 import type { FitRoom } from "./fit.js";
-import { Viewport } from "./viewport.js";
+import { Viewport, type CanvasBackdrop } from "./viewport.js";
 
 /** A colour as people say it: "Transparent" for an empty colour, which paints as the eraser does. */
 const colorName = (c: Color): string => (c >>> 24 === 0 ? "Transparent" : toHex(c));
@@ -117,6 +117,7 @@ export class Workspace {
     hostStatus: HTMLDivElement;
     hostStatusLive: HTMLDivElement;
     zoom: HTMLButtonElement;
+    zoomLabel: HTMLSpanElement;
     fit: HTMLButtonElement;
     layersBtn: HTMLButtonElement;
     animateBtn: HTMLButtonElement;
@@ -336,7 +337,13 @@ export class Workspace {
     e.stage = h("main", { class: "stage" }, e.canvas, e.startHint, h("div", { class: "drop" }, "Drop an image or project to open it"));
 
     // Zoom
-    e.zoom = h("button", { type: "button", class: "zoom-btn", "aria-haspopup": "menu", "data-tip": tip("View", undefined, "Zoom, grid and rulers") });
+    e.zoomLabel = h("span", { class: "zoom-value" });
+    e.zoom = h("button", {
+      type: "button",
+      class: "zoom-btn",
+      "aria-haspopup": "menu",
+      "data-tip": tip("View", undefined, "Zoom, canvas background and guides"),
+    }, e.zoomLabel, h("span", { class: "zoom-chevron", "aria-hidden": "true", html: icon("chevronDown") }));
     e.coords = h("span", { class: "coords", "aria-label": "Pointer position", hidden: true });
     const zoombar = h(
       "div",
@@ -1447,7 +1454,7 @@ export class Workspace {
       if (!adjusted && this.root.activeElement === this.els.fit) this.els.zoom.focus();
       this.els.fit.hidden = !adjusted;
     }
-    this.els.zoom.textContent = z;
+    this.els.zoomLabel.textContent = z;
     this.els.zoom.setAttribute("aria-label", `View: zoom ${z}`);
     this.renderCoords();
   }
@@ -2343,6 +2350,14 @@ export class Workspace {
   private toggleGrid(): void {
     this.viewport.grid = !this.viewport.grid;
     this.viewport.request();
+    if (this.viewport.grid && !this.viewport.pixelGridReadable) this.notify("Zoom in to see the pixel grid");
+    else this.announce(this.viewport.grid ? "Pixel grid on" : "Pixel grid off");
+  }
+
+  /** Changes only this editor instance's transparency backdrop; artwork, history and saves are untouched. */
+  private setBackdrop(mode: CanvasBackdrop): void {
+    this.viewport.setBackdrop(mode);
+    this.announce(`Canvas background ${mode === "theme" ? "follows the theme" : mode}`);
   }
 
   notify(message: string, tone: "info" | "error" = "info"): void {
@@ -2530,7 +2545,7 @@ export class Workspace {
     focusables()[0]?.focus();
   }
 
-  private menu(anchor: HTMLElement, items: Array<{ label: string; icon?: IconName; kbd?: string; run: () => void; disabled?: boolean } | { note: string } | "sep">, placement?: Placement): void {
+  private menu(anchor: HTMLElement, items: Array<{ label: string; icon?: IconName; kbd?: string; run: () => void; disabled?: boolean; checked?: boolean } | { note: string } | "sep">, placement?: Placement): void {
     const m = h("div", { class: "menu", role: "menu" });
     // Never a leading, trailing or doubled separator.
     items = items.filter((it, i, a) => it !== "sep" || (i > 0 && i < a.length - 1 && a[i - 1] !== "sep"));
@@ -2543,15 +2558,19 @@ export class Workspace {
         m.append(h("div", { class: "menu-note" }, it.note));
         continue;
       }
+      const radio = it.checked !== undefined;
+      const glyph = it.checked ? "check" : it.icon;
       m.append(
         h(
           "button",
           {
             type: "button",
-            role: "menuitem",
+            role: radio ? "menuitemradio" : "menuitem",
+            "aria-checked": radio ? String(it.checked) : undefined,
             disabled: it.disabled,
             onclick: () => {
               this.closePopover();
+              if (radio) anchor.focus({ preventScroll: true });
               try {
                 it.run();
               } catch (err) {
@@ -2559,7 +2578,7 @@ export class Workspace {
               }
             },
           },
-          it.icon ? h("span", { html: icon(it.icon) }) : h("span", { style: "width:18px;flex:none" }),
+          glyph ? h("span", { html: icon(glyph) }) : h("span", { style: "width:18px;flex:none" }),
           it.label,
           it.kbd ? h("span", { class: "kbd" }, it.kbd) : null,
         ),
@@ -2661,7 +2680,11 @@ export class Workspace {
       { label: v.grid ? "Hide pixel grid" : "Show pixel grid", kbd: `${mod}'`, run: () => this.toggleGrid() },
       { label: v.showRulers ? "Hide rulers" : "Show rulers", run: () => { v.showRulers = !v.showRulers; v.center(); this.renderCoords(); } },
       ...(!v.hasDisplay ? [{ label: this.editor.onionSkin ? "Hide onion skin" : "Show onion skin", kbd: "O", run: () => this.editor.setOnionSkin(!this.editor.onionSkin) }] : []),
-      ...(!this.hostChrome?.timelineControls?.length ? [{ label: "Hide controls", kbd: "F", run: () => this.setFocusMode(true) }] : []),
+      "sep",
+      { label: "Background: match theme", checked: v.backdrop === "theme", run: () => this.setBackdrop("theme") },
+      { label: "Background: light", checked: v.backdrop === "light", run: () => this.setBackdrop("light") },
+      { label: "Background: dark", checked: v.backdrop === "dark", run: () => this.setBackdrop("dark") },
+      ...(!this.hostChrome?.timelineControls?.length ? ["sep" as const, { label: "Hide controls", kbd: "F", run: () => this.setFocusMode(true) }] : []),
     ]);
   }
 

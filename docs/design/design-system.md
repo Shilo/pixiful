@@ -2,7 +2,7 @@
 
 > Updated for iteration 6. The full, current description is [DESIGN.md](../../DESIGN.md); this page is the short token reference for integrators.
 
-Canvas first, controls that float. The artwork is a bright sheet of pixel paper on a full-bleed neutral matte; a few near-opaque groups carry every control. Source of truth: `src/ui/styles.ts`. Rationale: [ADR-0008](../architecture/adr/0008-studio-redesign.md), [debate](iteration2-debate.md), [research](../research/apple-design-research.md).
+The artwork rests on a sheet of pixel paper on a full-bleed neutral matte. A few near-opaque groups carry the controls. See [styles.ts](../../src/ui/styles.ts) for the current tokens and [ADR-0008](../architecture/adr/0008-studio-redesign.md) for the layout rationale.
 
 ## Theming
 
@@ -30,8 +30,10 @@ pixiful-editor {
 | `--pixiful-accent-fill` | `#0062cc` | `#0062cc` | Active tool, selected layer, primary button (white text ≥ 5.5:1) |
 | `--pixiful-success` | `#30d158` | `#248a3d` | Switch "on" only |
 | `--pixiful-danger` | `#ff6961` | `#d70015` | Errors only |
-| `--pixiful-check-a/b` | `#e4e4e9`/`#dbdbe1` | `#fff`/`#f0f0f4` | The paper: transparency checkerboard, light in both themes |
-| `--pixiful-grid` | black 9 % | black 7 % | Pixel grid lines |
+| `--pixiful-canvas-check-a/b` | `#53535a`/`#49494f` | `#fff`/`#f0f0f4` | Artwork transparency in Match theme |
+| `--pixiful-preview-check-a/b` | `#e4e4e9`/`#dbdbe1` | `#fff`/`#f0f0f4` | Transparency in layer, frame and export previews |
+| `--pixiful-canvas-edge` | white 16% | `rgba(30,30,70,.22)` | Hairline outside the artwork |
+| `--pixiful-grid` | white 16% | black 7% | Optional pixel grid lines |
 | `--pixiful-tip` / `--pixiful-on-tip` | `#3d3d43` / white 94 % | `#26262b` / `#fff` | Tooltips |
 
 `--pixiful-mark` (artboard corner marks) was removed in iteration 6 with the marks themselves; setting it has no effect.

@@ -117,7 +117,7 @@ export class Editor {
   settings: ToolSettings = {
     size: 1,
     shape: "square",
-    pixelPerfect: true,
+    pixelPerfect: false,
     eraserSize: 1,
     fillGlobal: false,
     shapeKind: "rect",
