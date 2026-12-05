@@ -20,6 +20,8 @@
       html, body { margin: 0; height: 100%; background: #161618; overscroll-behavior: none; }
       @media (prefers-color-scheme: light) { html, body { background: #ececf0; } .boot { color: rgba(60,60,67,.7) !important; } }
       .recovery-warning { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 10; padding: 10px 16px; border-radius: 12px; background: #2c2c30; color: #fff; font: 500 13px -apple-system, system-ui, sans-serif; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+      .recovery-warning[role="status"] { pointer-events: none; }
+      .recovery-warning:empty { padding: 0; box-shadow: none; }
       body { display: block; }
       pixiful-editor { position: fixed; inset: 0; height: 100dvh; }
       .boot { position: fixed; inset: 0; display: grid; place-items: center; color: rgba(235,235,245,.6); font: 13px -apple-system, system-ui, sans-serif; }

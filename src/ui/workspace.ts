@@ -2896,6 +2896,7 @@ export class Workspace {
     const version = typeof __PIXIFUL_VERSION__ === "string" ? __PIXIFUL_VERSION__ : "";
     const build = version ? `Pixiful ${version}` : "Pixiful";
     const canSelect = ed.selectionAllowed();
+    const selectionTools = ed.toolAllowed("select") || ed.toolAllowed("move");
     this.menu(this.els.docBtn, [
       ...[this.hostSaveControl?.feedback === "button" && this.hostSaveMessage, this.hostSaveControl?.detail]
         .filter((message): message is string => !!message)
@@ -2915,11 +2916,12 @@ export class Workspace {
         { label: "Cut", icon: "cut", kbd: `${mod}X`, disabled: !ed.selection && !ed.floating, run: () => this.cut() },
         { label: "Copy", icon: "duplicate", kbd: `${mod}C`, run: () => this.copy() },
         "sep",
-        ...row(canSelect, { label: "Select all", icon: "select", kbd: `${mod}A`, run: () => ed.selectAll() }),
-        ...row(canSelect, { label: "Select everything else", icon: "select", kbd: `${shift}I`, disabled: !ed.selection, run: () => ed.invertSelection() }),
-        ...row(canSelect || !!ed.selection, { label: "Deselect", icon: "close", kbd: `${mod}D`, disabled: !ed.selection, run: () => ed.deselect() }),
+        ...row(selectionTools, { label: "Select all", icon: "select", kbd: `${mod}A`, disabled: !canSelect, run: () => ed.selectAll() }),
+        ...row(selectionTools, { label: "Select everything else", icon: "select", kbd: `${shift}I`,
+          disabled: !canSelect || !ed.selection, run: () => ed.invertSelection() }),
+        ...row(selectionTools || !!ed.selection, { label: "Deselect", icon: "close", kbd: `${mod}D`, disabled: !ed.selection, run: () => ed.deselect() }),
         "sep",
-        ...row(canSelect || !!ed.selection || !!ed.floating, { label: "Erase selection", icon: "trash", kbd: "Delete",
+        ...row(selectionTools || !!ed.selection || !!ed.floating, { label: "Erase selection", icon: "trash", kbd: "Delete",
           disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
       ] },
       { label: "Drawing", icon: "file", items: [
@@ -3400,17 +3402,13 @@ export class Workspace {
         ...(structural ? [{ label: "Duplicate layer", icon: "duplicate" as const, run: () => this.duplicateLayer() }] : []),
       ],
       [
-        ...(this.canRenameLayers() ? [{ label: "Rename", icon: "pencil" as const, run: () => {
-          if (!this.drawerOpen) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
-          const el = this.els.layerList.querySelector(".layer.selected .name") as HTMLElement | null;
-          if (el) this.renameLayer(el, ed.activeLayerId);
-        } }] : []),
+        ...(this.canRenameLayers() ? [{ label: "Rename", icon: "pencil" as const, run: () => this.renameActiveLayerFromMenu() }] : []),
         ...(editable ? [{ label: "Opacity…", icon: "sliders" as const, run: () => this.openOpacityDialog() }] : []),
       ],
       editable ? [
-        { label: "Draw only on existing pixels", icon: "lock", checkbox: () => !!ed.activeLayer.alphaLocked, run: () => {
+        { label: "Draw only on existing pixels", icon: "lock", checkbox: () => !!ed.activeLayer.alphaLocked, closeOnSelect: true, run: () => {
           const l = ed.activeLayer;
-          doc.updateLayer(l.id, { alphaLocked: !l.alphaLocked }, l.alphaLocked ? "Unlock transparency" : "Lock transparency");
+          doc.updateLayer(l.id, { alphaLocked: !l.alphaLocked }, l.alphaLocked ? "Allow drawing on empty pixels" : "Draw only on existing pixels");
           this.announce(doc.layer(l.id)?.alphaLocked ? "Draw only on existing pixels is on" : "Draw only on existing pixels is off");
         } },
       ] : [],
@@ -3429,6 +3427,33 @@ export class Workspace {
   private openLayerMenu(anchor: HTMLElement): void {
     const items = this.layersPanelItems(true);
     if (items.length) this.menu(anchor, items);
+  }
+
+  private renameActiveLayerFromMenu(): void {
+    const { doc, activeLayerId } = this.editor;
+    if (!this.drawerOpen && !this.focusMode) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
+    // Panel layout runs in a microtask and may replace the visible drawer with a launcher.
+    queueMicrotask(() => {
+      if (this.destroyed || this.editor.doc !== doc || !this.canRenameLayers()) return;
+      const layer = doc.layer(activeLayerId);
+      if (!layer) return;
+      const name = this.els.layerList.querySelector<HTMLElement>(".layer.selected .name");
+      if (this.editor.activeLayerId === activeLayerId && name?.getClientRects().length) {
+        this.renameLayer(name, activeLayerId);
+        return;
+      }
+      const input = h("input", { type: "text", value: layer.name, "aria-label": "Layer name", maxlength: 64 });
+      this.dialog("Rename layer", input, [
+        { label: "Cancel", run: () => {} },
+        { label: "Rename", primary: true, run: () => {
+          const value = input.value.trim();
+          if (this.editor.doc !== doc || !this.canRenameLayers() || !doc.layer(activeLayerId)) return;
+          if (value && value !== layer.name) doc.updateLayer(activeLayerId, { name: value }, "Rename layer");
+        } },
+      ]);
+      input.focus({ preventScroll: true });
+      input.select();
+    });
   }
 
   // ================================================================== dialogs

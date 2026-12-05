@@ -257,12 +257,28 @@ for (const p of PROFILES) {
       const root = page.locator("pixiful-editor");
       if (await root.locator(".panel").isHidden()) {
         const btn = root.getByRole("button", { name: "Layers", exact: true });
-        if (await btn.isVisible()) await btn.click();
-        else {
-          // The smallest hosts move Layers into the Document menu.
+        const launcher = root.getByRole("button", { name: "Open Layers panel" });
+        if (!(await launcher.isVisible()) && await btn.isVisible()) await btn.click();
+        else if (!(await launcher.isVisible())) {
+          // The smallest hosts reach panel visibility through View → Panels.
           await root.locator(".doc-btn").click();
-          await root.getByRole("menuitem", { name: "Layers", exact: true }).click();
-          await root.getByRole("menuitem", { name: "Show layers" }).click();
+          await root.getByRole("menuitem", { name: "View", exact: true }).click();
+          await root.getByRole("menuitem", { name: "Panels", exact: true }).click();
+          const layers = root.getByRole("menuitemcheckbox", { name: "Layers", exact: true });
+          if (await layers.getAttribute("aria-checked") !== "true") await layers.click();
+          await page.keyboard.press("Escape");
+          await page.keyboard.press("Escape");
+          await page.keyboard.press("Escape");
+        }
+        await settle(page);
+        if (await launcher.isVisible()) {
+          await launcher.click();
+          const overlay = root.getByRole("dialog", { name: "Layers", exact: true });
+          await expect(overlay).toBeInViewport({ ratio: 1 });
+          await expect(overlay.getByRole("button", { name: "New layer" })).toBeVisible();
+          // The launched panel intentionally overlays the docked controls.
+          await page.keyboard.press("Escape");
+          await expect(overlay).toBeHidden();
         }
       }
       await settle(page);

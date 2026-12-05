@@ -101,14 +101,20 @@ async function start(): Promise<void> {
     clearTimeout(timer);
     timer = window.setTimeout(() => void writeRecovery(), 250);
   };
-  const showMessage = (text: string, role: "alert" | "status" = "alert") => {
+  const showMessage = (text: string) => {
     const bar = document.createElement("div");
     bar.className = "recovery-warning";
-    bar.setAttribute("role", role);
+    bar.setAttribute("role", "alert");
     bar.textContent = text;
     document.body.append(bar);
     setTimeout(() => bar.remove(), 8000);
   };
+  const recoveryStatus = document.createElement("div");
+  recoveryStatus.className = "recovery-warning";
+  recoveryStatus.setAttribute("role", "status");
+  recoveryStatus.setAttribute("aria-atomic", "true");
+  document.body.append(recoveryStatus);
+  let recoveryStatusTimer: number;
   const alertRecovery = () => showMessage("Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.");
   const recoverLabel = (title: string) => title.trim() ? `Recover “${title}”` : "Recover previous project";
 
@@ -184,7 +190,9 @@ async function start(): Promise<void> {
     editSeq = rec.seq;
     await refreshPrevious();
     const recovered = rec.title.trim() ? `Recovered “${rec.title}”.` : "Recovered your previous project.";
-    showMessage(previous ? `${recovered} Choose ${recoverLabel(previous.title)} to switch back.` : recovered, "status");
+    recoveryStatus.textContent = previous ? `${recovered} Choose ${recoverLabel(previous.title)} to switch back.` : recovered;
+    clearTimeout(recoveryStatusTimer);
+    recoveryStatusTimer = window.setTimeout(() => { recoveryStatus.textContent = ""; }, 8000);
   };
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") void writeRecovery();

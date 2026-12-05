@@ -3,7 +3,7 @@ import { icon, type IconName } from "./icons.js";
 
 type Row = { label: string; icon: IconName };
 export type MenuItem =
-  | (Row & { run: () => unknown; disabled?: boolean; checked?: boolean; checkbox?: () => boolean; kbd?: string; value?: string; panelBack?: boolean })
+  | (Row & { run: () => unknown; disabled?: boolean; checked?: boolean; checkbox?: () => boolean; closeOnSelect?: boolean; kbd?: string; value?: string; panelBack?: boolean })
   | (Row & { items: MenuItem[]; description?: string })
   | (Row & { href: string })
   | { note: string }
@@ -159,12 +159,13 @@ export function openMenu(
       } else {
         const radio = item.checked !== undefined;
         const checkbox = item.checkbox;
+        const staysOpen = checkbox && !item.closeOnSelect;
         const row = add(item, () => {
           if (item.disabled) return;
-          if (!checkbox) close();
+          if (!staysOpen) close();
           try {
             const result = item.run();
-            if (checkbox) refreshChecks.forEach((refresh) => refresh());
+            if (staysOpen) refreshChecks.forEach((refresh) => refresh());
             if (result instanceof Promise) void result.catch(onError);
           } catch (error) { onError(error); }
         }, {

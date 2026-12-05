@@ -110,7 +110,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `onSave` | `(r: SaveResult) => void \| Promise<void>` | — (button hidden without it) |
 | `onSaveStart` | `() => void` | — called synchronously when a user-initiated save starts, inside the click's user activation (e.g. to open `showSaveFilePicker`) |
 | `saveButton` | `boolean` | `true` — show the Save button when `onSave` is set; ⌘/Ctrl+S and the Document menu still save |
-| `projectDownload` | `boolean` | `true` — show "Download project file" in Drawing |
+| `projectDownload` | `boolean` | `true` — show "Download project file" in Main when the host supplies `onSave` and allows export |
 | `documentMenuItems` | `() => Array<{ label, run, disabled?, section?, icon? }>` | — extra main-menu rows, read each time the menu opens. Use `section: "app"` for Help submenu actions. An omitted icon uses the ellipsis. |
 | `onClose` | `() => void` | — (button hidden without it) |
 | `closeLabel` | `string` | `"Close editor"` (accessible name and tooltip) |

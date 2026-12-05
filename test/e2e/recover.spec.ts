@@ -27,13 +27,15 @@ test("ignores recovery records without a session ID or edit sequence", async ({ 
   const editor = page.locator("pixiful-editor");
   await expect(editor.locator(".doc-btn")).toHaveAccessibleName(/Untitled/);
   await editor.locator(".doc-btn").click();
-  await expect(editor.getByRole("menuitem", { name: /^Recover “/ })).toHaveCount(0);
+  await expect(editor.getByRole("menuitem", { name: /^Recover / })).toHaveCount(0);
 });
 
 test("the previous drawing can be recovered from the Document menu, and swapped back", async ({ page }) => {
   const { errors } = await openApp(page);
   const ed = page.locator("pixiful-editor");
   const menu = () => ed.locator(".doc-btn").click();
+  const recoveryStatus = page.locator('.recovery-warning[role="status"]');
+  await expect(recoveryStatus).toHaveText("");
   // Drawing A: one pixel, then a new drawing B with a pixel elsewhere.
   await click(page, 3, 3);
   // Wait until drawing A's recovery record is stored (written 250 ms after an edit).
@@ -73,6 +75,7 @@ test("the previous drawing can be recovered from the Document menu, and swapped 
   // Recover A.
   await menu();
   await ed.getByRole("menuitem", { name: /^Recover “/ }).click();
+  await expect(recoveryStatus).toHaveText("Recovered “Untitled”. Choose Recover “Untitled” to switch back.");
   await expect.poll(() => pixelAt(page, 3, 3).then((p) => p[3])).toBe(255);
   expect((await pixelAt(page, 10, 10))[3]).toBe(0);
   // B is now the previous drawing: recover it back.

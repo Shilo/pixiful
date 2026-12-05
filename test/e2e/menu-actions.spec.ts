@@ -97,7 +97,7 @@ test("Edit applies selection and history commands to the current pixels", async 
   expect((await pixelAt(page, 5, 5))[3]).toBe(0);
 });
 
-test("Layers and Frame actions run shared commands and preserve ordering", async ({ page, browserName }, info) => {
+test("Layers runs shared commands and refreshes history after changing transparency", async ({ page, browserName }, info) => {
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   const { errors } = await openApp(page);
   const editor = shadow(page);
@@ -118,9 +118,12 @@ test("Layers and Frame actions run shared commands and preserve ordering", async
   const opacity = editor.getByRole("dialog", { name: "Layer opacity" });
   await opacity.getByRole("slider").fill("65");
   await opacity.getByRole("button", { name: "Set" }).click();
-  await layerActions.click();
+  await main(page, "Layers");
   await checkbox(page, "Draw only on existing pixels").click();
-  await expect(checkbox(page, "Draw only on existing pixels")).toBeChecked();
+  await expect(editor.getByRole("menu")).toHaveCount(0);
+  await main(page, "Edit");
+  await expect(item(page, "Undo Draw only on existing pixels")).toBeEnabled();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await main(page, "Layers");
   await expect(checkbox(page, "Draw only on existing pixels")).toBeChecked();
@@ -135,7 +138,13 @@ test("Layers and Frame actions run shared commands and preserve ordering", async
   await expect(item(page, "Delete layer")).toBeDisabled();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
+  await expectNoErrors(errors);
+});
 
+test("Animate and Frame actions share editing commands and keep Edit rows stable during playback", async ({ page, browserName }, info) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  const { errors } = await openApp(page);
+  const editor = shadow(page);
   await main(page, "Animate", "New frame");
   const frameList = editor.getByRole("listbox", { name: "Frames" });
   await expect(frameList.getByRole("option")).toHaveCount(2);
@@ -149,6 +158,12 @@ test("Layers and Frame actions run shared commands and preserve ordering", async
   await checkbox(page, "Onion skin").click();
   await expect(checkbox(page, "Onion skin")).toBeChecked();
   await item(page, "Play").click();
+  await main(page, "Edit");
+  for (const command of ["Select all", "Select everything else", "Deselect", "Erase selection"]) {
+    await expect(item(page, command)).toBeDisabled();
+  }
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
   await main(page, "Animate", "Pause");
   await frameList.getByRole("option", { name: "Frame 3", exact: true }).click();
   await main(page, "Animate", "Frame duration…");
@@ -202,7 +217,7 @@ test("Panels groups follow defaults and View and Help stay within a narrow edito
   await page.keyboard.press("Escape");
   await item(page, "Help").click();
   const help = editor.getByRole("menu", { name: "Help", exact: true });
-  await expect(help).toHaveAccessibleDescription(/^Pixiful/);
+  await expect(help).toHaveAccessibleDescription(/^Pixiful (?:\d+\.\d+\.\d+|dev)/);
   await expect(help).toBeInViewport({ ratio: 1 });
   for (const name of ["Pixiful.app", "Source code on GitHub", "Report a problem"]) {
     const link = item(page, name);
@@ -230,6 +245,22 @@ test("Zoom commands change the same view from Main and the readout", async ({ pa
   await readout.click();
   await item(page, "Fit").click();
   await expect(readout).not.toHaveText("1×");
+});
+
+test("Main can rename a layer when a short editor puts Layers behind a launcher", async ({ page }) => {
+  await page.setViewportSize({ width: 425, height: 142 });
+  await openApp(page);
+  const editor = shadow(page);
+  await main(page, "Layers", "Rename");
+  const dialog = editor.getByRole("dialog", { name: "Rename layer" });
+  const input = dialog.getByRole("textbox", { name: "Layer name" });
+  await expect(input).toBeFocused();
+  await input.fill("Short layout");
+  await dialog.getByRole("button", { name: "Rename" }).click();
+  await expect(dialog).toBeHidden();
+  const launcher = editor.getByRole("button", { name: "Open Layers panel" });
+  await launcher.click();
+  await expect(editor.getByRole("dialog", { name: "Layers" }).getByText("Short layout", { exact: true })).toBeVisible();
 });
 
 test("Palette actions share file and replacement commands with Main", async ({ page, browserName }, info) => {
