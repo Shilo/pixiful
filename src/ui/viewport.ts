@@ -7,18 +7,12 @@
 import { PixelBuffer, alpha, toHex, type Rect } from "../core/index.js";
 import type { Editor, PointerInput } from "../editor/editor.js";
 import { fitInRoom, fitLevels, place, type Box, type FitRoom } from "./fit.js";
+import { checkerStep, paintChecker } from "./transparency.js";
 
 /** Zoom levels in device pixels per document pixel. */
 const LEVELS = [0.125, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
-/** Checker size in artwork pixels, with smaller checks for tiny documents. */
-export function checkerStep(width: number, height: number): number {
-  return Math.min(8, Math.max(1, Math.floor(Math.min(width, height) / 2)));
-}
 /** CSS px: the smallest a checker cell may look when the artwork is zoomed out. */
 const CHECKER_MIN_CSS = 8;
-
-/** Which surface shows through transparent artwork: the editor theme, or a fixed light/dark. */
-export type CanvasBackdrop = "theme" | "light" | "dark";
 /** Ruler sizes in css px: threading strip height and treadling strip width. */
 const RULER_Y = 18;
 const RULER_X = 26;
@@ -94,7 +88,6 @@ export class Viewport {
   /** Pixel grid: off by default, so a drawing reads first and per-pixel lines are opt-in. */
   grid = false;
   /** Local to this viewport (never saved with the document or sent to a host). */
-  backdrop: CanvasBackdrop = "theme";
   showRulers: boolean;
   onViewChange: (() => void) | null = null;
   /**
@@ -250,12 +243,6 @@ export class Viewport {
     ];
     this.disposers.push(...off);
     this.resize();
-  }
-
-  /** Sets the transparency backdrop for this viewport only and repaints. */
-  setBackdrop(mode: CanvasBackdrop): void {
-    this.backdrop = mode;
-    this.request();
   }
 
   // ------------------------------------------------------------------ geometry
@@ -785,20 +772,8 @@ export class Viewport {
       ctx.fillStyle = paper;
       ctx.fillRect(this.panX, this.panY, dw, dh);
       ctx.restore();
-      ctx.fillStyle = paper;
-      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
-      ctx.fillStyle = this.token("--pixiful-canvas-check-b", "#aaa");
-      const startCx = Math.floor((x0 - this.panX) / cell);
-      const startCy = Math.floor((y0 - this.panY) / cell);
-      for (let cy = startCy; this.panY + cy * cell < y1; cy++) {
-        for (let cx = startCx + ((startCx + cy) & 1 ? 0 : 1); this.panX + cx * cell < x1; cx += 2) {
-          const px = this.panX + cx * cell;
-          const py = this.panY + cy * cell;
-          const rx = Math.max(px, x0);
-          const ry = Math.max(py, y0);
-          ctx.fillRect(rx, ry, Math.min(px + cell, x1) - rx, Math.min(py + cell, y1) - ry);
-        }
-      }
+      paintChecker(ctx, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, this.panX, this.panY,
+        cell, paper, this.token("--pixiful-canvas-check-b", "#aaa"));
       // Onion skin sits under the current frame: neighbours show through empty pixels
       // only, so the frame being drawn always keeps its true colors.
       const onion = this.onion();
