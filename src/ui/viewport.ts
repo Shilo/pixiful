@@ -144,6 +144,7 @@ export class Viewport {
   private antsTimer = 0;
   private ro: ResizeObserver;
   private pointers = new Map<number, { x: number; y: number; type: string; t: number; x0: number; y0: number }>();
+  private hoverClient: { x: number; y: number } | null = null;
   /** True while a pen's eraser end (or eraser button) drives a temporary Eraser. */
   private penEraser = false;
   private panning: { x: number; y: number; px: number; py: number; middle: boolean; moved: boolean } | null = null;
@@ -614,6 +615,12 @@ export class Viewport {
     // From an exact fit, step to the next manual zoom level in that direction.
     const next = dir > 0 ? LEVELS.find((l) => l > this.zoom + 1e-6) : [...LEVELS].reverse().find((l) => l < this.zoom - 1e-6);
     if (next !== undefined) this.setZoom(next, ax, ay);
+  }
+
+  /** Reprojects the stationary pointer after a keyboard zoom changes the view. */
+  refreshPointerHover(): void {
+    const pointer = this.hoverClient;
+    if (pointer) this.editor.setHover(this.toDoc(pointer.x, pointer.y));
   }
 
   panBy(dx: number, dy: number): void {
@@ -1253,6 +1260,7 @@ export class Viewport {
     });
 
     on("pointermove", (e) => {
+      this.hoverClient = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY };
       const tracked = this.pointers.get(e.pointerId);
       if (tracked) {
         tracked.x = e.clientX;
@@ -1386,6 +1394,7 @@ export class Viewport {
       if (this.drawingPointer === e.pointerId || this.hostGesture?.pointerId === e.pointerId || this.pointers.has(e.pointerId)) end(e, true, "capture-lost");
     });
     on("pointerleave", () => {
+      this.hoverClient = null;
       if (this.drawingPointer === null) this.editor.setHover(null);
       if (!this.hostGesture && this.interaction?.hover) {
         const binding = this.interaction;

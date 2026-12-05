@@ -4,7 +4,7 @@
  * the artwork, its export, history, or a host's save.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { openApp, click, pixelAt, shadow } from "./helpers.js";
+import { openApp, click, docToClient, pixelAt, shadow } from "./helpers.js";
 
 const DARK_A = [0x53, 0x53, 0x5a, 255];
 const DARK_B = [0x49, 0x49, 0x4f, 255];
@@ -179,6 +179,31 @@ test.describe("transparency backdrop and pixel grid", () => {
 });
 
 test.describe("View on compact and embedded editors", () => {
+  test("keyboard zoom keeps the brush preview under a stationary pointer", async ({ page }) => {
+    await openApp(page);
+    const canvas = shadow(page).locator(".stage canvas");
+    await canvas.focus();
+    const pointer = await docToClient(page, 9, 11);
+    await page.mouse.move(pointer.x, pointer.y);
+    const cellUnderPointer = () => canvas.evaluate((el: HTMLCanvasElement, p) => {
+      const [panX, panY, zoom, dpr] = el.dataset.view!.split(",").map(Number) as [number, number, number, number];
+      const bounds = el.getBoundingClientRect();
+      return [Math.floor(((p.x - bounds.left) * dpr - panX) / zoom),
+        Math.floor(((p.y - bounds.top) * dpr - panY) / zoom)] as const;
+    }, pointer);
+    await settle(page);
+    let cell = await cellUnderPointer();
+    const preview = await sampleDoc(page, ...cell);
+    for (const key of ["+", "-"]) {
+      await page.keyboard.press(key);
+      await settle(page);
+      const next = await cellUnderPointer();
+      expect(next).not.toEqual(cell);
+      expect(await sampleDoc(page, ...next)).toEqual(preview);
+      cell = next;
+    }
+  });
+
   test("zoom buttons return to the same origin after stepping below 1×", async ({ page }) => {
     await page.setViewportSize({ width: 961, height: 781 });
     await openApp(page);

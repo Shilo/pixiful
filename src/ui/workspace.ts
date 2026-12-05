@@ -1342,8 +1342,11 @@ export class Workspace {
         else ed.updateSettings({ size: ed.settings.size + d });
       });
     }
-    if (k === "+" || k === "=") return handled(() => (this.viewport.zoomStep(1), this.announceZoom()));
-    if (k === "-" || k === "_") return handled(() => (this.viewport.zoomStep(-1), this.announceZoom()));
+    if (k === "+" || k === "=" || k === "-" || k === "_") return handled(() => {
+      this.viewport.zoomStep(k === "+" || k === "=" ? 1 : -1);
+      if (!this.kbdCursor) this.viewport.refreshPointerHover();
+      this.announceZoom();
+    });
     if (k === "0") return handled(() => (this.viewport.fit(), this.announceZoom()));
     if (k === "1") return handled(() => (this.viewport.actualSize(), this.announceZoom()));
     if (k === ",") return handled(() => ed.stepFrame(-1));
