@@ -520,6 +520,28 @@ test.describe("View on compact and embedded editors", () => {
     await expect(palette.locator(".quick")).toBeVisible();
   });
 
+  test("F preserves canvas focus and returns to the canvas if a focused control is hidden", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    const canvas = editor.locator(".stage canvas");
+    const restore = editor.getByRole("button", { name: "Show controls", exact: true });
+    await canvas.focus();
+    await page.keyboard.press("f");
+    await expect(restore).toBeVisible();
+    await expect(canvas).toBeFocused();
+    await page.keyboard.press("f");
+    await expect(restore).toBeHidden();
+    await expect(canvas).toBeFocused();
+
+    await editor.getByRole("button", { name: "Zoom in", exact: true }).focus();
+    await page.keyboard.press("f");
+    await expect(restore).toBeVisible();
+    await expect(canvas).toBeFocused();
+    await page.keyboard.press("f");
+    await expect(restore).toBeHidden();
+    await expect(canvas).toBeFocused();
+  });
+
   test("panel switches are independent and Hide controls keeps the Main menu reachable", async ({ page }) => {
     await page.setViewportSize({ width: 480, height: 420 });
     await openApp(page);
@@ -558,8 +580,10 @@ test.describe("View on compact and embedded editors", () => {
     await doc.click();
     await expect(editor.getByRole("menu", { name: "Main" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await restore.click();
-    await expect(doc).toBeFocused();
+    await restore.focus();
+    await page.keyboard.press("Enter");
+    await expect(restore).toBeHidden();
+    await expect(editor.locator(".stage canvas")).toBeFocused();
     await expect(editor.locator(".rail")).toBeHidden();
     await expect(editor.locator(".zoombar")).toBeHidden();
   });

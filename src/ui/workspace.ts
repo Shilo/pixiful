@@ -992,6 +992,7 @@ export class Workspace {
   }
 
   setFocusMode(on: boolean): void {
+    const focused = this.root.activeElement;
     if (on) while (this.popover) this.closePopover();
     this.app.classList.toggle("focus-mode", on);
     this.els.exitFocus.hidden = !on;
@@ -999,9 +1000,9 @@ export class Workspace {
     this.syncTimelineBar();
     this.layoutChrome();
     this.refitChrome();
-    const target = this.els.docBtn;
-    if (target.offsetWidth) target.focus({ preventScroll: true });
-    else this.focus();
+    // Keep the current focus unless toggling the controls took it away.
+    const active = this.root.activeElement;
+    if (focused && (!active || (active === focused && !focused.getClientRects().length))) this.focus();
   }
 
   // ================================================================== binding
