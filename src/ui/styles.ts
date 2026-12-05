@@ -936,7 +936,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
   max-width: 100%; flex: none;
 }
 .dock-overflow > .palette { width: max-content; }
-.dock-overflow > .panel { max-height: none; min-width: 0; }
+.dock-overflow > .panel { width: min(100%, var(--pixiful-panel-width, var(--pixiful-panel-w, 208px))); max-height: none; min-width: 0; }
 .dock-overflow .panel-resize { display: none; }
 @media (pointer: coarse) {
   @container pe (width <= 640px) {
@@ -950,6 +950,8 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
   position: relative; inset: auto; translate: none; transform: none;
   max-height: none; max-width: min(100%, calc(100cqw - 32px)); margin: 0;
 }
+/* An inline-size container has no intrinsic content width in a shrink-to-fit popover. */
+.panel-chip-content > .panel { width: var(--pixiful-panel-width, var(--pixiful-panel-w, 208px)); min-width: 0; }
 .panel-chip-content > .timeline { height: auto; min-height: calc(var(--pixiful-ctl) + 12px); }
 .panel-chip-content .panel-resize { display: none; }
 .tools-pop { display: grid; grid-template-columns: repeat(4, var(--pixiful-tool)); gap: 4px; padding: 6px; }

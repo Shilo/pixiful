@@ -98,6 +98,7 @@ test("one registration connects a new panel to both menus, docking, and its live
   await expect(editor.getByRole("dialog", { name: "Inspector" })).toBeVisible();
   await expect(note).toBeFocused();
   await expect(note).toHaveValue("Keep this field");
+  await note.click();
   await page.keyboard.press("Escape");
   await expect(launcher).toBeFocused();
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -105,15 +106,25 @@ test("one registration connects a new panel to both menus, docking, and its live
   await expect(note).toBeFocused();
   await expect(note).toHaveValue("Keep this field");
 
+  await layersToggle.click();
+  await expect(layers).toBeVisible();
+  await note.focus();
   await page.setViewportSize({ width: 200, height: 100 });
   const overflow = editor.getByRole("region", { name: "Workspace controls" });
   await expect(overflow.getByRole("textbox", { name: "Inspector note" })).toHaveValue("Keep this field");
   await expect(note).toBeFocused();
+  const overflowLayers = overflow.getByRole("complementary", { name: "Layers" });
+  await expect.poll(async () => (await overflowLayers.boundingBox())?.width ?? 0).toBeGreaterThan(130);
+  await overflowLayers.getByRole("button", { name: "New layer" }).click();
+  await expect(overflowLayers.locator(".layer")).toHaveCount(2);
+  await note.focus();
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(overflow).toBeHidden();
   await expect(panel).toHaveAttribute("data-docked", "");
   await expect(note).toHaveValue("Keep this field");
   await expect(note).toBeFocused();
+  await layersToggle.click();
+  await expect(layers).toBeHidden();
 
   const setAvailable = (available: boolean) => editor.evaluate((host, value) => {
     host.toggleAttribute("data-inspector-unavailable", !value);
