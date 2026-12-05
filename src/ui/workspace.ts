@@ -1565,12 +1565,18 @@ export class Workspace {
     const z = zoomLabel(this.viewport.cssZoom);
     // Fit is offered only when the view is not already fitted.
     const adjusted = !this.hostChrome?.fitLabel && this.viewport.getView().userAdjusted;
-    if (this.els.fit.hidden === adjusted) {
+    const fitChanged = this.els.fit.hidden === adjusted;
+    if (fitChanged) {
       if (!adjusted && this.root.activeElement === this.els.fit) this.els.zoom.focus();
       this.els.fit.hidden = !adjusted;
     }
     this.els.zoomLabel.textContent = z;
     this.els.zoom.setAttribute("aria-label", `Zoom: ${z}`);
+    if (fitChanged) queueMicrotask(() => {
+      if (this.destroyed) return;
+      this.layoutChrome();
+      if (!adjusted) this.refitChrome();
+    });
     this.renderCoords();
   }
 

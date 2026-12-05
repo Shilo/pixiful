@@ -381,6 +381,27 @@ test.describe("View on compact and embedded editors", () => {
     await expect(editor.getByRole("menuitem", { name: /^Zoom in/ })).toBeVisible();
   });
 
+  test("Zoom grows to contain Fit when the view is adjusted", async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 781 });
+    await openApp(page);
+    const editor = shadow(page);
+    const zoom = editor.getByRole("toolbar", { name: "View" });
+    const fit = zoom.getByRole("button", { name: "Fit to window" });
+    const width = async () => (await zoom.boundingBox())!.width;
+    await expect(fit).toBeHidden();
+    const fittedWidth = await width();
+    await editor.locator(".stage canvas").press("=");
+    await expect(fit).toBeVisible();
+    await expect.poll(width).toBeGreaterThan(fittedWidth);
+    await expect.poll(async () => {
+      const [capsule, button] = await Promise.all([zoom.boundingBox(), fit.boundingBox()]);
+      return capsule!.x + capsule!.width - button!.x - button!.width;
+    }).toBeGreaterThanOrEqual(6);
+    await fit.click();
+    await expect(fit).toBeHidden();
+    await expect.poll(width).toBeCloseTo(fittedWidth, 0);
+  });
+
   test("the bottom row uses space below a rail that ends above it", async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 800 });
     await openApp(page);

@@ -908,6 +908,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
   margin: 0; transform: none; translate: none;
   width: var(--pixiful-dock-width);
 }
+.app > .zoombar[data-docked] { width: max-content; }
 @container pe (width > 640px) {
   .app > .panel[data-docked] {
     left: auto; right: var(--pixiful-edge-r);
