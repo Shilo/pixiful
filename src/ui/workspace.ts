@@ -167,6 +167,7 @@ export class Workspace {
   };
   private drawerOpen = PANELS.find((panel) => panel.id === "layers")!.defaultVisible;
   private drawerTouched = false;
+  private drawerInitialFit = false;
   private framesOpen: boolean = ANIMATE_PANEL.defaultVisible;
   private get timelineAvailable(): boolean {
     return this.editor.clips === null || this.editor.activeClip !== null;
@@ -213,6 +214,7 @@ export class Workspace {
     let lastSizes = "";
     let frame = 0;
     const pass = () => {
+      this.fitLayerPanelOnce();
       this.layoutChrome();
       this.els.syncDrawerResize();
       const sizes = [...this.app.querySelectorAll<HTMLElement>(":scope > .float")].map((f) => `${f.offsetWidth}x${f.offsetHeight}`).join();
@@ -2384,7 +2386,25 @@ export class Workspace {
       this.lastLayersKey = "";
       this.staleLayerThumbs.all = true;
       this.renderLayers();
+      this.fitLayerPanelOnce();
     }
+  }
+
+  private fitLayerPanelOnce(): void {
+    const { drawer, layerList } = this.els;
+    if (!this.drawerOpen || this.drawerInitialFit || !layerList.firstElementChild) return;
+    const preferredWidth = drawer.offsetWidth;
+    if (!preferredWidth) return;
+    drawer.dataset.measuringLayers = "";
+    let rowWidth = 0;
+    for (const row of layerList.children) rowWidth = Math.max(rowWidth, (row as HTMLElement).offsetWidth);
+    const { paddingLeft, paddingRight } = getComputedStyle(layerList);
+    const chrome = drawer.offsetWidth - layerList.clientWidth + parseFloat(paddingLeft) + parseFloat(paddingRight);
+    delete drawer.dataset.measuringLayers;
+    // Names are hidden at a container width of 175px. Allow for the panel border.
+    const fitWidth = Math.min(preferredWidth, Math.max(178, Math.ceil(rowWidth + chrome)));
+    drawer.style.setProperty("--pixiful-panel-fit-w", `${fitWidth}px`);
+    this.drawerInitialFit = true;
   }
 
   toggleFrames(open = !this.framesOpen): void {
