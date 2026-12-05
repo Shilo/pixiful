@@ -97,9 +97,12 @@ export interface OverlayFrame {
 export class Viewport {
   /** Device pixels per document pixel. */
   zoom = 8;
-  /** Device-pixel position of the document origin inside the canvas. */
-  panX = 0;
-  panY = 0;
+  // Keep the view transform precise so zooming back in cannot magnify rounding errors.
+  private originX = 0;
+  private originY = 0;
+  /** The rendered origin, aligned to device pixels for drawing and hit testing. */
+  get panX(): number { return Math.round(this.originX); }
+  get panY(): number { return Math.round(this.originY); }
   /** Pixel grid: off by default, so a drawing reads first and per-pixel lines are opt-in. */
   grid = false;
   /** Local to this viewport (never saved with the document or sent to a host). */
@@ -167,7 +170,6 @@ export class Viewport {
     frameId: string;
   } | null = null;
   private fitted = false;
-  private lastZoom = 0;
   /** True once the user zoomed or panned; until then resizes keep the art fitted. */
   private userAdjusted = false;
   private fitMode: FitMode = "exact";
@@ -432,18 +434,19 @@ export class Viewport {
     const w = Math.max(1, Math.round(r.width * dpr));
     const h = Math.max(1, Math.round(r.height * dpr));
     const changedDpr = dpr !== this.dpr;
+    const previousZoom = this.zoom;
     if (changedDpr && this.userAdjusted) this.zoom *= dpr / this.dpr;
     this.dpr = dpr;
     if (changedDpr || this.canvas.width !== w || this.canvas.height !== h) {
       // Keep the document point at the centre of the view where it was.
-      const cx = (this.canvas.width / 2 - this.panX) / (this.lastZoom || this.zoom);
-      const cy = (this.canvas.height / 2 - this.panY) / (this.lastZoom || this.zoom);
+      const cx = (this.canvas.width / 2 - this.originX) / previousZoom;
+      const cy = (this.canvas.height / 2 - this.originY) / previousZoom;
       this.canvas.width = w;
       this.canvas.height = h;
       if (!this.userAdjusted) this.fit(this.fitMode);
       else {
-        this.panX = Math.round(w / 2 - cx * this.zoom);
-        this.panY = Math.round(h / 2 - cy * this.zoom);
+        this.originX = w / 2 - cx * this.zoom;
+        this.originY = h / 2 - cy * this.zoom;
         // A user-adjusted view may not leave the artwork off-canvas after the host shrinks.
         const { width: dw, height: dh } = this.editor.doc;
         const ax = this.panX + (dw * this.zoom) / 2;
@@ -455,11 +458,9 @@ export class Viewport {
         cancelAnimationFrame(this.frameReq);
         this.frameReq = 0;
       }
-      this.lastZoom = this.zoom;
       this.draw();
       return;
     }
-    this.lastZoom = this.zoom;
     this.request();
   }
 
@@ -496,13 +497,13 @@ export class Viewport {
     }
     if (best) {
       this.zoom = best.zoom;
-      this.panX = best.x;
-      this.panY = best.y;
+      this.originX = best.x;
+      this.originY = best.y;
     } else {
       // Not even a sliver of room: centre on the stage at the smallest zoom.
       this.zoom = LEVELS[0]!;
-      this.panX = Math.round((this.canvas.width - width * this.zoom) / 2);
-      this.panY = Math.round((this.canvas.height - height * this.zoom) / 2);
+      this.originX = (this.canvas.width - width * this.zoom) / 2;
+      this.originY = (this.canvas.height - height * this.zoom) / 2;
     }
     // Before reporting: listeners must see the fitted state.
     this.fitted = true;
@@ -541,8 +542,8 @@ export class Viewport {
     const centered = fitInSafeArea(room, width, height, this.zoom);
     const p = centered?.zoom === this.zoom ? centered
       : place(room, w, h, cx, cy) ?? { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2) };
-    this.panX = p.x;
-    this.panY = p.y;
+    this.originX = p.x;
+    this.originY = p.y;
     this.request();
     this.onViewChange?.();
   }
@@ -575,13 +576,13 @@ export class Viewport {
     // A fitted artboard can sit to one side of the stage. The first keyboard or
     // toolbar step zooms around the artboard, while pointer zoom uses its anchor.
     const { width, height } = this.editor.doc;
-    const x = ax ?? (this.userAdjusted ? this.canvas.width / 2 : this.panX + width * this.zoom / 2);
-    const y = ay ?? (this.userAdjusted ? this.canvas.height / 2 : this.panY + height * this.zoom / 2);
-    const docX = (x - this.panX) / this.zoom;
-    const docY = (y - this.panY) / this.zoom;
+    const x = ax ?? (this.userAdjusted ? this.canvas.width / 2 : this.originX + width * this.zoom / 2);
+    const y = ay ?? (this.userAdjusted ? this.canvas.height / 2 : this.originY + height * this.zoom / 2);
+    const docX = (x - this.originX) / this.zoom;
+    const docY = (y - this.originY) / this.zoom;
     this.zoom = z;
-    this.panX = Math.round(x - docX * z);
-    this.panY = Math.round(y - docY * z);
+    this.originX = x - docX * z;
+    this.originY = y - docY * z;
     this.fitted = true;
     this.userAdjusted = true;
     this.request();
@@ -590,7 +591,7 @@ export class Viewport {
 
   /** The view as zoom (device px per document px), pan (device px) and device pixel ratio. */
   getView(): ViewState {
-    return { zoom: this.zoom, panX: this.panX, panY: this.panY, dpr: this.dpr, userAdjusted: this.userAdjusted, fitMode: this.fitMode };
+    return { zoom: this.zoom, panX: this.originX, panY: this.originY, dpr: this.dpr, userAdjusted: this.userAdjusted, fitMode: this.fitMode };
   }
 
   /** Restores a view from `getView()`, converting it if the device pixel ratio changed since. */
@@ -601,8 +602,8 @@ export class Viewport {
     }
     const k = this.dpr / v.dpr;
     this.zoom = v.zoom * k;
-    this.panX = Math.round(v.panX * k);
-    this.panY = Math.round(v.panY * k);
+    this.originX = v.panX * k;
+    this.originY = v.panY * k;
     this.fitted = true;
     this.userAdjusted = true;
     this.request();
@@ -616,8 +617,8 @@ export class Viewport {
   }
 
   panBy(dx: number, dy: number): void {
-    this.panX = Math.round(this.panX + dx);
-    this.panY = Math.round(this.panY + dy);
+    this.originX += dx;
+    this.originY += dy;
     this.fitted = true;
     const first = !this.userAdjusted;
     this.userAdjusted = true;
@@ -1193,7 +1194,7 @@ export class Viewport {
       }
       if (e.button === 1 || this.editor.tool === "hand") {
         e.preventDefault();
-        this.panning = { x: e.clientX, y: e.clientY, px: this.panX, py: this.panY, middle: e.button === 1, moved: false };
+        this.panning = { x: e.clientX, y: e.clientY, px: this.originX, py: this.originY, middle: e.button === 1, moved: false };
         this.stage.dataset.cursor = "grabbing";
         return;
       }
@@ -1289,8 +1290,8 @@ export class Viewport {
         if (pan.middle && !pan.moved && Math.hypot(e.clientX - pan.x, e.clientY - pan.y) < 1) return;
         pan.moved = true;
         this.middleClick = null;
-        this.panX = Math.round(this.panning.px + (e.clientX - this.panning.x) * this.dpr);
-        this.panY = Math.round(this.panning.py + (e.clientY - this.panning.y) * this.dpr);
+        this.originX = this.panning.px + (e.clientX - this.panning.x) * this.dpr;
+        this.originY = this.panning.py + (e.clientY - this.panning.y) * this.dpr;
         this.fitted = true;
         const first = !this.userAdjusted;
         this.userAdjusted = true;

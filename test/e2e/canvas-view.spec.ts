@@ -179,6 +179,44 @@ test.describe("transparency backdrop and pixel grid", () => {
 });
 
 test.describe("View on compact and embedded editors", () => {
+  test("zoom buttons return to the same origin after stepping below 1×", async ({ page }) => {
+    await page.setViewportSize({ width: 961, height: 781 });
+    await openApp(page);
+    const editor = shadow(page);
+    const canvas = editor.locator(".stage canvas");
+    const view = () => canvas.evaluate((el: HTMLCanvasElement) => {
+      const [x, y, zoom] = el.dataset.view!.split(",").map(Number) as [number, number, number];
+      return { x, y, zoom };
+    });
+    await settle(page);
+    const fitted = await view();
+    const fit = editor.getByRole("button", { name: "Fit to window", exact: true });
+    const zoomIn = editor.getByRole("button", { name: "Zoom in", exact: true });
+    const zoomOut = editor.getByRole("button", { name: "Zoom out", exact: true });
+    const stepTo = async (target: number) => {
+      let { zoom } = await view();
+      while (zoom !== target) {
+        const previous = zoom;
+        await (zoom < target ? zoomIn : zoomOut).click();
+        await settle(page);
+        ({ zoom } = await view());
+        expect(Math.abs(zoom - target)).toBeLessThan(Math.abs(previous - target));
+      }
+    };
+
+    await stepTo(1);
+    await stepTo(20);
+    const fromActualSize = await view();
+    await fit.click();
+    await settle(page);
+    expect(await view()).toEqual(fitted);
+    await stepTo(0.125);
+    await stepTo(20);
+    const fromMinimum = await view();
+    expect(Math.abs(fromMinimum.x - fromActualSize.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(fromMinimum.y - fromActualSize.y)).toBeLessThanOrEqual(1);
+  });
+
   test("the Zoom menu can fit to whole device pixels and return to exact Fit", async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 781 });
     await openApp(page);
