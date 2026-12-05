@@ -1,5 +1,21 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { click, drawLine, expectNoErrors, openApp, pickColor, pixelAt, shadow } from "./helpers.js";
+
+async function expectEvenLayerSpacing(row: Locator): Promise<void> {
+  const gaps = await row.evaluate((el) => {
+    const thumb = el.querySelector(".thumb")!.getBoundingClientRect();
+    const [eye, lock] = [...el.querySelectorAll<SVGSVGElement>("button.icon svg")].map((svg) => {
+      const box = svg.getBBox();
+      const bounds = svg.getBoundingClientRect();
+      const scale = bounds.width / svg.viewBox.baseVal.width;
+      const stroke = Number(svg.getAttribute("stroke-width")) * scale / 2;
+      return { left: bounds.left + box.x * scale - stroke, right: bounds.left + (box.x + box.width) * scale + stroke };
+    });
+    return [eye!.left - thumb.right, lock!.left - eye!.right];
+  });
+  expect(gaps[0]).toBeGreaterThan(0);
+  expect(Math.abs(gaps[0]! - gaps[1]!)).toBeLessThan(1);
+}
 
 test.describe("standalone editor", () => {
   test("opens straight into a fitted blank 32×32 canvas", async ({ page }) => {
@@ -132,7 +148,7 @@ test.describe("standalone editor", () => {
     await handle.press("ArrowRight");
     await expect(handle).toHaveAttribute("aria-valuenow", "292");
     await handle.press("Home");
-    await expect(handle).toHaveAttribute("aria-valuenow", "140");
+    await expect(handle).toHaveAttribute("aria-valuenow", "132");
     await page.mouse.move(6, 100);
     const row = panel.locator(".layer").first();
     const thumb = row.locator(".thumb");
@@ -143,10 +159,12 @@ test.describe("standalone editor", () => {
     await row.hover();
     await expect(actions.nth(0)).toBeInViewport({ ratio: 1 });
     await expect(actions.nth(1)).toBeInViewport({ ratio: 1 });
-    const thumbBounds = (await thumb.boundingBox())!;
-    expect(thumbBounds.x + thumbBounds.width).toBeLessThanOrEqual((await actions.nth(0).boundingBox())!.x);
+    await expectEvenLayerSpacing(row);
+    await expect(row.getByRole("button", { name: "Layer 1", exact: true })).toBeVisible();
+    await expect(row.locator(".text")).toHaveCSS("clip-path", "inset(50%)");
     await handle.press("End");
     await expect(handle).toHaveAttribute("aria-valuenow", "480");
+    await expect(row.locator(".text")).toHaveCSS("clip-path", "none");
     await toggle.click();
     await expect(panel).toBeHidden();
     await toggle.click();
@@ -174,11 +192,13 @@ test.describe("standalone editor", () => {
       const after = (await panel.boundingBox())!;
       expect(after.width).toBeLessThan(before.width);
       expect(after.x + after.width).toBeCloseTo(before.x + before.width);
-      await expect(handle).toHaveAttribute("aria-valuenow", "178");
+      await expect(handle).toHaveAttribute("aria-valuenow", "174");
       const row = panel.locator(".layer").first();
       await expect(row.locator(".thumb")).toBeInViewport({ ratio: 1 });
       await expect(row.getByRole("button", { name: /^Hide / })).toBeInViewport({ ratio: 1 });
       await expect(row.getByRole("button", { name: /^Lock / })).toBeInViewport({ ratio: 1 });
+      await expect(row.locator(".text")).toHaveCSS("clip-path", "inset(50%)");
+      await expectEvenLayerSpacing(row);
     });
   });
 

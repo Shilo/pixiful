@@ -442,7 +442,9 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 /* panels */
 .panel {
   /* One thumbnail and two actions, plus row spacing, panel borders, and a scrollbar. */
-  --pixiful-layer-min-w: calc(3 * var(--pixiful-ctl) + 44px);
+  --pixiful-layer-min-w: calc(3 * var(--pixiful-ctl) + 36px);
+  --pixiful-layer-icon-size: 17px;
+  container: layers / inline-size;
   right: var(--pixiful-edge-r); top: calc(var(--pixiful-edge-t) + var(--pixiful-gap) + var(--pixiful-ctl) + 12px);
   width: var(--pixiful-panel-width, var(--pixiful-panel-w, 208px));
   min-width: var(--pixiful-panel-min-w, var(--pixiful-layer-min-w)); max-width: min(var(--pixiful-panel-max-w, 480px), 50cqw);
@@ -463,7 +465,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   .panel:not(:hover) .panel-resize:not(:focus-visible, .resizing)::after { opacity: 0; }
 }
 @media (pointer: coarse) {
-  .panel { --pixiful-layer-min-w: calc(3 * var(--pixiful-ctl) + 46px); }
+  .panel { --pixiful-layer-min-w: calc(3 * var(--pixiful-ctl) + 42px); }
   .panel-resize { width: 14px; }
 }
 @keyframes pe-grow { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
@@ -504,7 +506,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .layer .sub { font-size: 11px; line-height: 14px; color: var(--pixiful-label-2); }
 .layer .name input { width: 100%; height: 24px; }
 .layer button.icon { width: 32px; height: 32px; border-radius: 8px; color: var(--pixiful-label-2); }
-.layer button.icon svg { width: 17px; height: 17px; }
+.layer button.icon svg { width: var(--pixiful-layer-icon-size); height: var(--pixiful-layer-icon-size); }
 .layer button.icon[aria-pressed] { background: transparent; }
 .layer button.icon[aria-pressed="true"] { color: inherit; }
 
@@ -515,6 +517,21 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 @container pe (max-height: 420px) { .layer-props { display: none; } }
 .layer-props input[type="range"] { flex: 1; width: auto; min-width: 0; }
 .layer-props output { width: 4ch; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Reserve the action columns even while their buttons are hidden, so the thumbnail stays put. */
+@container layers (max-width: 175px) {
+  .layer-list { padding-inline: 5px 3px; scrollbar-width: thin; }
+  .layer { position: relative; grid-template-columns: minmax(0, 1fr) repeat(2, var(--pixiful-ctl)); padding-right: 0; }
+  /* The lock glyph sits 1.5px in from its SVG edge at this size. */
+  .layer-select { justify-content: flex-end; padding: 0 calc((var(--pixiful-ctl) - var(--pixiful-layer-icon-size)) / 2 + 1.5px) 0 0; }
+  .layer .thumb-box { justify-content: flex-end; }
+  .layer .text:not(:has(input)) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .layer:has(.text input) { padding-bottom: 28px; }
+  .layer .text:has(input) { position: absolute; inset: auto 2px 2px; }
+  .layer .text:has(input) .sub { display: none; }
+}
 
 /* timeline */
 .timeline {
