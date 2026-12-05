@@ -225,17 +225,17 @@ window.ready = true;
 
   /**
    * At the box size: the artwork is fully on the canvas and clear of controls (sampled on a grid),
-   * every visible control's center hit-tests as itself, and no visible group leaves the editor.
+   * every visible control's center hit-tests as itself after scrolling if needed,
+   * and no visible group leaves the editor.
    */
   async function check(page: Page, w: number, hgt: number, label: string) {
     await resizeCompact(page, w, hgt);
-    await page.waitForTimeout(450);
-    const r = await page.evaluate(() => {
+    const measure = () => page.evaluate(() => {
       const el = document.querySelector("pixiful-editor")!;
       const root = el.shadowRoot!;
       const host = el.getBoundingClientRect();
       const canvas = root.querySelector(".stage canvas") as HTMLCanvasElement;
-      const [panX, panY, zoom, dpr, , , ] = canvas.dataset.view!.split(",").map(Number) as number[];
+      const [panX, panY, zoom, dpr, viewWidth, viewHeight] = canvas.dataset.view!.split(",").map(Number) as number[];
       const cr = canvas.getBoundingClientRect();
       const doc = (canvas.getAttribute("aria-label") ?? "").match(/(\d+) by (\d+)/)!;
       const dw = Number(doc[1]) * zoom! / dpr!;
@@ -255,23 +255,43 @@ window.ready = true;
         const rect = b.getBoundingClientRect();
         return rect.width > 0 && rect.height > 0 && s.visibility !== "hidden" && !b.closest("[hidden]") && !b.closest(".frame-list") && !b.closest(".quick");
       });
+      const overflow = root.querySelector<HTMLElement>(".dock-overflow:not([hidden])");
+      const scrollTop = overflow?.scrollTop ?? 0;
+      const scrollLeft = overflow?.scrollLeft ?? 0;
       const blocked = buttons.filter((b) => {
+        // A short host can put the same controls in a scrollable dock.
+        if (overflow?.contains(b)) {
+          const dock = overflow.getBoundingClientRect();
+          const button = b.getBoundingClientRect();
+          overflow.scrollTop += button.top + button.height / 2 - dock.top - overflow.clientHeight / 2;
+          overflow.scrollLeft += button.left + button.width / 2 - dock.left - overflow.clientWidth / 2;
+        }
         const rect = b.getBoundingClientRect();
         const hit = root.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
         return !(hit === b || b.contains(hit));
       }).map((b) => b.getAttribute("aria-label") ?? b.textContent);
+      if (overflow) {
+        overflow.scrollTop = scrollTop;
+        overflow.scrollLeft = scrollLeft;
+      }
       const outside = [...root.querySelectorAll<HTMLElement>(".app > .float")].filter((g) => !g.hidden && getComputedStyle(g).display !== "none" && g.offsetWidth).filter((g) => {
         const b = g.getBoundingClientRect();
         return b.top < host.top - 1 || b.left < host.left - 1 || b.bottom > host.bottom + 1 || b.right > host.right + 1;
       }).map((g) => g.className);
       const names = buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent ?? "");
-      return { artClear: clear / total, blocked, outside, names };
+      return { artClear: clear / total, blocked, outside, names, size: [viewWidth! / dpr!, viewHeight! / dpr!] };
     });
-    expect(r.artClear, `${label}: artwork clear of controls`).toBeGreaterThanOrEqual(0.95);
-    expect(r.blocked, `${label}: controls covered`).toEqual([]);
-    expect(r.outside, `${label}: groups outside the editor`).toEqual([]);
-    for (const name of ["Save", "Close editor"]) expect(r.names, `${label}: ${name} reachable`).toContain(name);
-    return r.names;
+    let names: string[] = [];
+    await expect(async () => {
+      const r = await measure();
+      expect(r.size, `${label}: canvas view matches the host`).toEqual([w, hgt]);
+      expect(r.artClear, `${label}: artwork clear of controls`).toBeGreaterThanOrEqual(0.95);
+      expect(r.blocked, `${label}: controls covered`).toEqual([]);
+      expect(r.outside, `${label}: groups outside the editor`).toEqual([]);
+      for (const name of ["Save", "Close editor"]) expect(r.names, `${label}: ${name} reachable`).toContain(name);
+      names = r.names;
+    }).toPass({ timeout: 3_000 });
+    return names;
   }
 
   test("cold opens and live resizes in both directions keep the artwork clear and every control reachable", async ({ page }) => {
@@ -316,6 +336,7 @@ window.ready = true;
     await expect(layersToggle).toHaveAttribute("aria-pressed", "true");
     await expect(ed.locator('[data-panel-shortcut="timeline"]')).toHaveAttribute("aria-pressed", "true");
     await check(page, 425, 142, "both panels enabled");
+    await check(page, 390, 142, "both panels in a narrower host");
     // Leave vertical room for the launcher while keeping the embed compact.
     const layersLauncher = ed.getByRole("button", { name: "Open Layers panel" });
     await resizeCompact(page, 425, 200);
