@@ -61,21 +61,9 @@ export function place(room: FitRoom, w: number, h: number, cx: number, cy: numbe
   return best;
 }
 
-/**
- * Zoom levels a fit may land on (device px per document px, ascending): every
- * multiple of `step` up to `max`, all crisp for pixel art. Below the first the fit is exact.
- * With `step` set to a whole device pixel ratio, document pixels also land on whole CSS
- * pixels, so pointer positions and the zoom label stay whole.
- */
-export function fitLevels(max: number, step = 1): number[] {
-  const out: number[] = [];
-  for (let z = step; z <= Math.max(step, max); z += step) out.push(z);
-  return out;
-}
-
 /** Pick a clear rectangle by the artwork it can hold, then center inside it. */
 export function fitInSafeArea(
-  { bounds: b, obstacles }: FitRoom, width: number, height: number, levels: readonly number[],
+  { bounds: b, obstacles }: FitRoom, width: number, height: number, maxZoom = Infinity,
 ): { zoom: number; x: number; y: number; area: Box } | null {
   if (b.x1 <= b.x0 || b.y1 <= b.y0) return null;
   const xs = [...new Set([b.x0, b.x1, ...obstacles.flatMap((o) => [o.x0, o.x1])
@@ -89,8 +77,7 @@ export function fitInSafeArea(
   let bestArea = 0;
   const consider = (x0: number, y0: number, x1: number, y1: number) => {
     if (y1 <= y0) return;
-    const limit = Math.min((x1 - x0) / width, (y1 - y0) / height);
-    const zoom = levels.findLast((z) => z <= limit) ?? limit;
+    const zoom = Math.min(maxZoom, (x1 - x0) / width, (y1 - y0) / height);
     const cx = (x0 + x1) / 2;
     const cy = (y0 + y1) / 2;
     const distance = Math.hypot((cx - centerX) / (b.x1 - b.x0), (cy - centerY) / (b.y1 - b.y0));

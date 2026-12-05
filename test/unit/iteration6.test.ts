@@ -47,7 +47,7 @@ describe("zoom label", () => {
     expect(zoomLabel(20)).toBe("20×");
     expect(zoomLabel(1)).toBe("1×");
     expect(zoomLabel(0.5)).toBe("0.5×");
-    expect(zoomLabel(13.333)).toBe("13×");
+    expect(zoomLabel(13.333)).toBe("13.3×");
     expect(zoomLabel(2.6667)).toBe("2.7×");
   });
 });

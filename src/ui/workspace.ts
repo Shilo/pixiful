@@ -19,7 +19,7 @@ import { openMenu, type MenuItem } from "./menu.js";
 import { ANIMATE_PANEL, PANELS, PANELS_MENU_LABEL } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
 import { STYLES } from "./styles.js";
-import { fitInSafeArea, type Box, type FitRoom } from "./fit.js";
+import { fitInSafeArea, place, type Box, type FitRoom } from "./fit.js";
 import { dock, dockInOrder, heightAt, padded } from "./dock.js";
 import { checkerStep, Viewport, type CanvasBackdrop } from "./viewport.js";
 
@@ -53,8 +53,6 @@ const TOOLS: ToolDef[] = [
 
 /** Preferred minimum fitted artwork size, in CSS px. */
 const MIN_ART = 48;
-/** CSS px the fitted artwork keeps from each floating group (the gap between stacked groups). */
-const ART_CLEARANCE = 8;
 
 const SIZE_PRESETS = [16, 32, 64, 128];
 
@@ -495,7 +493,12 @@ export class Workspace {
   }
 
   private measureRoom(): FitRoom {
-    return { bounds: this.chromeBounds(), obstacles: this.chromeRects().map((r) => padded(r, ART_CLEARANCE)) };
+    const gap = this.panelGap();
+    return { bounds: this.chromeBounds(), obstacles: this.chromeRects().map((r) => padded(r, gap)) };
+  }
+
+  private panelGap(): number {
+    return Number.parseFloat(getComputedStyle(this.app).getPropertyValue("--pixiful-panel-gap")) || 0;
   }
 
   private syncPanelChip(panel: HTMLElement, chip: HTMLButtonElement, use: boolean): void {
@@ -550,7 +553,7 @@ export class Workspace {
     const { app, els: e } = this;
     const bounds = this.chromeBounds();
     const mid = (bounds.x0 + bounds.x1) / 2;
-    const gap = 8;
+    const gap = this.panelGap();
     const visible = (el: HTMLElement) => !!(el.offsetWidth && el.offsetHeight);
     const size = (el: HTMLElement) => ({ width: el.offsetWidth, height: el.offsetHeight });
     const ctxBottom = compact && !app.classList.contains("ctx-top") && visible(e.options);
@@ -713,9 +716,7 @@ export class Workspace {
         ok = add(drawer, at) && ok;
       }
       feasible = ok;
-      const dpr = window.devicePixelRatio || 1;
-      const levels = this.viewport.fitZoomLevels(dpr).map((level) => level / dpr);
-      const fit = fitInSafeArea(room, width, height, levels);
+      const fit = fitInSafeArea(room, width, height);
       if (ok && fit && fit.zoom * Math.min(width, height) >= minArt) break;
     }
 
@@ -938,13 +939,28 @@ export class Workspace {
     const { hostStatus, notice } = this.els;
     const feedback = hostStatus.parentElement!;
     feedback.style.removeProperty("--pixiful-feedback-shift");
+    feedback.style.removeProperty("--pixiful-feedback-shift-x");
     const shown = notice.hidden ? hostStatus : notice;
     if (shown.hidden) return;
     const a = this.app.getBoundingClientRect();
     const r = shown.getBoundingClientRect();
     const top = r.top - a.top;
     let y = top;
-    const obstacles = this.chromeRects().sort((a, b) => a.y0 - b.y0);
+    const obstacles = this.chromeRects();
+    if (a.width > 640 && a.height <= 440) {
+      const { width, height } = this.editor.doc;
+      const start = this.viewport.toClient(0, 0);
+      const end = this.viewport.toClient(width, height);
+      const artwork = { x0: start.x - a.left, y0: start.y - a.top, x1: end.x - a.left, y1: end.y - a.top };
+      const position = place({ bounds: this.chromeBounds(), obstacles: [...obstacles, artwork].map((box) => padded(box, 4)) },
+        Math.ceil(r.width), Math.ceil(r.height), r.left - a.left + r.width / 2, top + r.height / 2);
+      if (position) {
+        feedback.style.setProperty("--pixiful-feedback-shift", (position.y - top) + "px");
+        feedback.style.setProperty("--pixiful-feedback-shift-x", (position.x - r.left + a.left) + "px");
+        return;
+      }
+    }
+    obstacles.sort((a, b) => a.y0 - b.y0);
     for (const o of obstacles) {
       if (o.x0 < r.right - a.left && o.x1 > r.left - a.left && o.y0 < y + r.height && o.y1 > y) y = o.y1 + 4;
     }
@@ -4242,7 +4258,8 @@ export function maxExportScale(doc: PixelDocument, format: "png" | "gif" | "spri
 
 /** Zoom as a multiplier of actual size ("20×", "0.5×"): the same words the export scale uses. */
 export function zoomLabel(cssZoom: number): string {
-  const z = cssZoom >= 10 ? Math.round(cssZoom) : Math.round(cssZoom * 10) / 10;
+  const precision = cssZoom < 0.1 ? 100 : 10;
+  const z = Math.round(cssZoom * precision) / precision;
   return `${z}×`;
 }
 

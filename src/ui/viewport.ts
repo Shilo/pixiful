@@ -6,7 +6,7 @@
  */
 import { PixelBuffer, alpha, toHex, type Rect } from "../core/index.js";
 import type { Editor, PointerInput } from "../editor/editor.js";
-import { fitInSafeArea, fitLevels, place, type Box, type FitRoom } from "./fit.js";
+import { fitInSafeArea, place, type Box, type FitRoom } from "./fit.js";
 
 /** Zoom levels in device pixels per document pixel. */
 const LEVELS = [0.125, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
@@ -420,16 +420,10 @@ export class Viewport {
     const r = this.stage.getBoundingClientRect();
     const w = Math.max(1, Math.round(r.width * dpr));
     const h = Math.max(1, Math.round(r.height * dpr));
-    if (dpr !== this.dpr && this.fitted) {
-      // keep the same CSS zoom across DPR changes
-      const css = this.zoom / this.dpr;
-      this.dpr = dpr;
-      // A whole zoom stays whole (21× at 1 dppx is 42 at 2); anything else snaps to a level.
-      const z = Math.max(LEVELS[0]!, Math.min(LEVELS.at(-1)!, css * dpr));
-      this.zoom = Number.isInteger(z) ? z : nearestLevel(z);
-    }
+    const changedDpr = dpr !== this.dpr;
+    if (changedDpr && this.userAdjusted) this.zoom *= dpr / this.dpr;
     this.dpr = dpr;
-    if (this.canvas.width !== w || this.canvas.height !== h) {
+    if (changedDpr || this.canvas.width !== w || this.canvas.height !== h) {
       // Keep the document point at the centre of the view where it was.
       const cx = (this.canvas.width / 2 - this.panX) / (this.lastZoom || this.zoom);
       const cy = (this.canvas.height / 2 - this.panY) / (this.lastZoom || this.zoom);
@@ -484,7 +478,7 @@ export class Viewport {
   /** Fit and center the artwork in the clear rectangle left by the panels. */
   fit(): void {
     const { width, height } = this.editor.doc;
-    const best = fitInSafeArea(this.room(), width, height, this.fitZoomLevels());
+    const best = fitInSafeArea(this.room(), width, height);
     if (best) {
       this.zoom = best.zoom;
       this.panX = best.x;
@@ -500,10 +494,6 @@ export class Viewport {
     this.userAdjusted = false;
     this.request();
     this.onViewChange?.();
-  }
-
-  fitZoomLevels(dpr = this.dpr): number[] {
-    return fitLevels(nearestLevel(40 * dpr), Number.isInteger(dpr) ? dpr : 1);
   }
 
   /** Re-fits only if the user has not zoomed or panned themselves. */
@@ -532,7 +522,7 @@ export class Viewport {
     const { cx, cy } = Viewport.middle(room);
     const w = Math.ceil(width * this.zoom);
     const h = Math.ceil(height * this.zoom);
-    const centered = fitInSafeArea(room, width, height, [this.zoom]);
+    const centered = fitInSafeArea(room, width, height, this.zoom);
     const p = centered?.zoom === this.zoom ? centered
       : place(room, w, h, cx, cy) ?? { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2) };
     this.panX = p.x;
@@ -562,15 +552,20 @@ export class Viewport {
   }
 
   /** Sets zoom keeping the document point under (ax, ay) device px fixed. */
-  setZoom(z: number, ax = this.canvas.width / 2, ay = this.canvas.height / 2): void {
+  setZoom(z: number, ax?: number, ay?: number): void {
     this.middleClick = null;
     z = Math.max(LEVELS[0]!, Math.min(LEVELS.at(-1)!, z));
     if (z === this.zoom) return;
-    const docX = (ax - this.panX) / this.zoom;
-    const docY = (ay - this.panY) / this.zoom;
+    // A fitted artboard can sit to one side of the stage. The first keyboard or
+    // toolbar step zooms around the artboard, while pointer zoom uses its anchor.
+    const { width, height } = this.editor.doc;
+    const x = ax ?? (this.userAdjusted ? this.canvas.width / 2 : this.panX + width * this.zoom / 2);
+    const y = ay ?? (this.userAdjusted ? this.canvas.height / 2 : this.panY + height * this.zoom / 2);
+    const docX = (x - this.panX) / this.zoom;
+    const docY = (y - this.panY) / this.zoom;
     this.zoom = z;
-    this.panX = Math.round(ax - docX * z);
-    this.panY = Math.round(ay - docY * z);
+    this.panX = Math.round(x - docX * z);
+    this.panY = Math.round(y - docY * z);
     this.fitted = true;
     this.userAdjusted = true;
     this.request();
@@ -589,7 +584,7 @@ export class Viewport {
       return;
     }
     const k = this.dpr / v.dpr;
-    this.zoom = Math.max(LEVELS[0]!, Math.min(LEVELS.at(-1)!, v.zoom * k));
+    this.zoom = v.zoom * k;
     this.panX = Math.round(v.panX * k);
     this.panY = Math.round(v.panY * k);
     this.fitted = true;
@@ -599,7 +594,7 @@ export class Viewport {
   }
 
   zoomStep(dir: 1 | -1, ax?: number, ay?: number): void {
-    // A fit may sit between levels (21×): step to the next level in that direction.
+    // From an exact fit, step to the next manual zoom level in that direction.
     const next = dir > 0 ? LEVELS.find((l) => l > this.zoom + 1e-6) : [...LEVELS].reverse().find((l) => l < this.zoom - 1e-6);
     if (next !== undefined) this.setZoom(next, ax, ay);
   }

@@ -804,7 +804,11 @@ test.describe("native host chrome", () => {
         for (const text of ["Reference ready", longStatus]) {
           await showStatus(text);
           expect(await geometry()).toEqual(fitted);
-          if (height <= 440) expect((await hostFeedback.boundingBox())!.x).toBeGreaterThanOrEqual(fitted.artboard.end.x);
+          if (height <= 440) {
+            const { x, y, width, height } = (await hostFeedback.boundingBox())!;
+            const { start, end } = fitted.artboard;
+            expect(x >= end.x || x + width <= start.x || y >= end.y || y + height <= start.y).toBe(true);
+          }
         }
         await setStatus("");
         await expect(hostFeedback).toBeHidden();

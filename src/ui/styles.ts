@@ -69,6 +69,7 @@ export const STYLES = /* css */ `
   --pixiful-blur: none; /* surfaces are near-opaque; blur over a live canvas would cost frames for no visible effect */
   /* geometry */
   --pixiful-gap: 12px;
+  --pixiful-panel-gap: 8px;
   /* safe areas (notch, home indicator): opt-in via the safe-area attribute */
   --pixiful-safe-t: 0px; --pixiful-safe-r: 0px; --pixiful-safe-b: 0px; --pixiful-safe-l: 0px;
   --pixiful-edge-t: calc(var(--pixiful-gap) + var(--pixiful-safe-t));
@@ -431,6 +432,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .zoombar { right: var(--pixiful-edge-r); bottom: var(--pixiful-edge-b); display: flex; align-items: center; height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px; border-radius: 999px; }
 .zoombar button { border-radius: 999px; }
 .zoombar .zoom-btn { font-weight: 600; font-size: 12px; }
+.zoombar .zoom-value { min-inline-size: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
 .zoombar .coords { color: var(--pixiful-label-2); font-size: 12px; padding: 0 8px; min-width: 76px; text-align: center; }
 .zoombar:not([data-density="full"]) .coords,
 .zoombar:is([data-density="no-fit"], [data-density="compact"]) > button:last-child,
@@ -604,7 +606,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   max-width: min(48ch, 100%); padding: 3px 8px; border-radius: var(--pixiful-r-ctl);
   background: var(--pixiful-surface-solid); border: 0.5px solid var(--pixiful-border);
   color: var(--pixiful-label-2); font-size: 12px; line-height: 16px;
-  overflow-wrap: anywhere; text-align: center;
+  overflow-wrap: anywhere; text-align: center; translate: var(--pixiful-feedback-shift-x, 0px) 0;
 }
 /* Short layouts put the message beside the artwork when the Layers panel is closed. */
 @container pe (min-width: 641px) and (max-height: 440px) {
@@ -896,6 +898,8 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 @container pe (max-width: 300px) and (max-height: 200px) {
   .panel-chip .panel-chip-label { display: none; }
   .app.short .quick-options .dropdown-chevron, .zoombar[data-density="compact"] .dropdown-chevron { display: none; }
+  .zoombar[data-density="compact"] .zoom-value { min-inline-size: 0; }
+  .zoombar[data-density="compact"] .zoom-btn { padding-inline: 3px; }
 }
 .app > .float[data-launcher],
 .app.ctx-live > .float.bar.ctx[data-launcher] { display: none; }
@@ -928,7 +932,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 @media (pointer: coarse) {
   @container pe (width <= 640px) {
     .app > .panel[data-docked] {
-      left: auto; right: var(--pixiful-gap);
+      left: auto; right: var(--pixiful-edge-r);
       width: var(--pixiful-panel-width, var(--pixiful-sheet-w));
     }
   }
@@ -995,11 +999,11 @@ button.toggle svg { width: 18px; height: 18px; }
   .pop:has(.colors) .colors, .pop:has(.colors) .colors-body { grid-template-columns: minmax(0, 1fr); min-width: 0; }
   .pop:has(.options-pop) { max-width: calc(100% - 16px); }
   .app:has(.timeline-context:not([hidden])) .layer-list { min-height: 0; }
-  .panel { left: var(--pixiful-gap); right: var(--pixiful-gap); width: auto; min-width: 0; max-width: none; z-index: 4; max-height: calc(100% - (var(--pixiful-gap) * 5 + var(--pixiful-ctl) * 2 + var(--pixiful-tool) + 30px)); }
+  .panel { left: var(--pixiful-edge-l); right: var(--pixiful-edge-r); width: auto; min-width: 0; max-width: none; z-index: 4; max-height: calc(100% - (var(--pixiful-gap) * 5 + var(--pixiful-ctl) * 2 + var(--pixiful-tool) + 30px)); }
   .panel-resize { display: none; }
   @media (pointer: coarse) {
     .panel {
-      --pixiful-sheet-w: calc(100cqw - 2 * var(--pixiful-gap));
+      --pixiful-sheet-w: calc(100cqw - var(--pixiful-edge-l) - var(--pixiful-edge-r));
       left: auto; width: var(--pixiful-panel-width, var(--pixiful-sheet-w));
       min-width: min(var(--pixiful-panel-min-w, var(--pixiful-layer-rail-w)), var(--pixiful-sheet-w)); max-width: var(--pixiful-sheet-w);
     }

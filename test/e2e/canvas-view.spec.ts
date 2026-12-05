@@ -179,6 +179,40 @@ test.describe("transparency backdrop and pixel grid", () => {
 });
 
 test.describe("View on compact and embedded editors", () => {
+  test("Fit fills the limiting axis and keeps the shared host and panel padding", async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 781 });
+    await openApp(page);
+    const editor = shadow(page);
+    const canvas = editor.locator(".stage canvas");
+    await canvas.press("0");
+    await settle(page);
+    const fitted = () => canvas.evaluate((el: HTMLCanvasElement) => {
+      const [x, y, zoom, dpr] = el.dataset.view!.split(",").map(Number) as [number, number, number, number];
+      const root = el.getRootNode() as ShadowRoot;
+      const stage = el.getBoundingClientRect();
+      return { x: x / dpr, y: y / dpr, size: 32 * zoom / dpr, dpr,
+        top: root.querySelector(".bar.ctx")!.getBoundingClientRect().bottom - stage.top,
+        bottom: root.querySelector(".palette")!.getBoundingClientRect().top - stage.top };
+    });
+    const view = await fitted();
+    expect(view.y - view.top).toBeGreaterThanOrEqual(8 - 1 / view.dpr);
+    expect(view.bottom - view.y - view.size).toBeGreaterThanOrEqual(8 - 1 / view.dpr);
+    expect(Math.abs(view.bottom - view.top - 16 - view.size)).toBeLessThanOrEqual(2 / view.dpr);
+    expect(view.size / 32 % 1).not.toBe(0);
+
+    await editor.evaluate((host: HTMLElement) => {
+      host.setAttribute("chrome", "none");
+      host.style.setProperty("--pixiful-safe-l", "19px");
+      host.style.setProperty("--pixiful-safe-r", "11px");
+    });
+    await page.setViewportSize({ width: 431, height: 680 });
+    await canvas.press("0");
+    await settle(page);
+    const safe = await fitted();
+    expect(Math.abs(safe.x - 31)).toBeLessThanOrEqual(1 / safe.dpr);
+    expect(Math.abs(safe.size - 377)).toBeLessThanOrEqual(2 / safe.dpr);
+  });
+
   test("dropdown chevrons align and compact File uses the same hamburger as Hide controls", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);

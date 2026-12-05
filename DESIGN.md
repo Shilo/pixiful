@@ -300,7 +300,7 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 ## Layout
 
-The stage fills the host. Fit uses the rectangles occupied by the visible controls to choose a clear region and centers the artwork within it at the largest crisp zoom that fits. It keeps 8px around floating controls and includes display cutout insets in the host gutter. Manual zoom and pan stay in effect until the user fits the artwork again.
+The stage fills the host. Fit centers the artwork at the exact scale that fills the available space on its limiting axis. It uses the same 12px host gutter and display cutout insets as the panels, plus the standard 8px clearance around floating controls. Fractional scales use nearest-neighbor rendering. Manual zoom controls still step through presets.
 
 Wide hosts (more than 640px):
 - Top-left capsule: Document (title, unsaved dot, chevron). Undo and Redo join it with the first edit and then stay.

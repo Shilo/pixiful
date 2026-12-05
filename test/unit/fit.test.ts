@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitInSafeArea, fitLevels, place, type FitRoom } from "../../src/ui/fit.js";
+import { fitInSafeArea, place, type FitRoom } from "../../src/ui/fit.js";
 import { dock, padded } from "../../src/ui/dock.js";
 
 const box = (x0: number, y0: number, x1: number, y1: number) => ({ x0, y0, x1, y1 });
@@ -17,10 +17,10 @@ describe("docking", () => {
     expect(dock({ bounds, obstacles: [tallRail] }, row, "bottom", 480)).toBeNull();
   });
 
-  it("centers crisp artwork in the rectangle selected around the actual panels", () => {
+  it("centers artwork in the rectangle selected around the actual panels", () => {
     const room = { bounds: box(0, 0, 400, 300), obstacles: [box(0, 0, 80, 300), box(80, 250, 400, 300)] };
-    expect(fitInSafeArea(room, 32, 32, fitLevels(40))).toEqual({
-      zoom: 7, x: 128, y: 13, area: box(80, 0, 400, 250),
+    expect(fitInSafeArea(room, 32, 32)).toEqual({
+      zoom: 250 / 32, x: 115, y: 0, area: box(80, 0, 400, 250),
     });
   });
 });
@@ -50,48 +50,44 @@ describe("place", () => {
 });
 
 describe("fitInSafeArea", () => {
-  const levels = fitLevels(40);
-
-  it("uses any whole zoom, not only the zoom presets", () => {
-    // 32 px fits 21 times into 680, where the presets would stop at 20.
+  it("uses an exact fractional scale at the limiting edge", () => {
     const room = { bounds: box(0, 0, 1000, 680), obstacles: [] };
-    expect(fitInSafeArea(room, 32, 32, levels)?.zoom).toBe(21);
+    expect(fitInSafeArea(room, 32, 32)?.zoom).toBe(21.25);
+    expect(fitInSafeArea(room, 1, 1)?.zoom).toBe(680);
   });
 
-  it("on a whole device pixel ratio, fits whole CSS zooms so pixels land on CSS pixels", () => {
-    expect(fitLevels(9, 2)).toEqual([2, 4, 6, 8]);
-    // 2 dppx: 32 px fits 23.5 times into 1504 device px; the fit takes 23 (46 device px), not 47.
+  it("can center without changing the current magnification", () => {
     const room = { bounds: box(0, 0, 1504, 1504), obstacles: [] };
-    expect(fitInSafeArea(room, 32, 32, fitLevels(80, 2))?.zoom).toBe(46);
+    expect(fitInSafeArea(room, 32, 32, 46)).toMatchObject({ zoom: 46, x: 16, y: 16 });
   });
 
   it("uses the room beside a group instead of a whole band", () => {
     // A panel in the top right corner does not shrink an artwork centred clear of it.
     const room = { bounds: box(0, 0, 1000, 700), obstacles: [box(900, 0, 1000, 200)] };
-    const free = fitInSafeArea({ ...room, obstacles: [] }, 32, 32, levels)!;
-    const withPanel = fitInSafeArea(room, 32, 32, levels)!;
+    const free = fitInSafeArea({ ...room, obstacles: [] }, 32, 32)!;
+    const withPanel = fitInSafeArea(room, 32, 32)!;
     expect(withPanel.zoom).toBe(free.zoom);
   });
 
   it("never overlaps an obstacle", () => {
     const room = { bounds: box(12, 12, 1268, 788), obstacles: [box(4, 228, 74, 573), box(426, 652, 854, 796), box(513, 4, 767, 64), box(4, 4, 134, 64), box(959, 4, 1276, 64)] };
     for (const [w, h] of [[32, 32], [64, 32], [16, 64], [400, 240], [1500, 900]] as const) {
-      const f = fitInSafeArea(room, w, h, levels)!;
-      expect(clear(room, f.x, f.y, Math.ceil(w * f.zoom), Math.ceil(h * f.zoom))).toBe(true);
+      const f = fitInSafeArea(room, w, h)!;
+      expect(clear(room, f.x, f.y, w * f.zoom, h * f.zoom)).toBe(true);
     }
   });
 
   it("uses the larger clear rectangle for a tall document", () => {
     const room = { bounds: box(0, 0, 1000, 800), obstacles: [box(200, 0, 1000, 100), box(200, 700, 1000, 800)] };
-    const f = fitInSafeArea(room, 10, 40, levels)!;
+    const f = fitInSafeArea(room, 10, 40)!;
     expect(f).toEqual({ zoom: 20, x: 0, y: 0, area: box(0, 0, 200, 800) });
   });
 
   it("fits exactly below 1× and returns null when there is no room", () => {
     const room = { bounds: box(0, 0, 366, 500), obstacles: [] };
-    const f = fitInSafeArea(room, 1500, 900, levels)!;
+    const f = fitInSafeArea(room, 1500, 900)!;
     expect(f.zoom).toBeGreaterThan(0.24);
     expect(f.zoom).toBeLessThan(0.245);
-    expect(fitInSafeArea({ bounds: box(0, 0, 0, 0), obstacles: [] }, 8, 8, levels)).toBeNull();
+    expect(fitInSafeArea({ bounds: box(0, 0, 0, 0), obstacles: [] }, 8, 8)).toBeNull();
   });
 });
