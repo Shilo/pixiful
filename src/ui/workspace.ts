@@ -2794,6 +2794,7 @@ export class Workspace {
         ...extra.filter((item) => item.section === "app"),
         ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: "Pixiful.app", icon: "website", href: "https://pixiful.app/" }),
         { label: "GitHub source", icon: "github", href: "https://github.com/Shilo/pixiful" },
+        "sep",
         { label: "Report a problem", icon: "bug", href: "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml" },
       ] },
     ], undefined, "Main");
