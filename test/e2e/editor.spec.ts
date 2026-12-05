@@ -1,6 +1,10 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { click, drawLine, expectNoErrors, openApp, pickColor, pixelAt, shadow } from "./helpers.js";
 
+function layerActionPositions(row: Locator): Promise<number[]> {
+  return row.locator("button.icon").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().right));
+}
+
 async function expectEvenLayerSpacing(row: Locator): Promise<void> {
   const gaps = await row.evaluate((el) => {
     const thumb = el.querySelector(".thumb")!.getBoundingClientRect();
@@ -129,7 +133,7 @@ test.describe("standalone editor", () => {
     const panel = ed.getByRole("complementary", { name: "Layers" });
     const handle = panel.getByRole("separator", { name: "Layers width" });
     await toggle.click();
-    await expect(handle).toHaveAttribute("aria-valuenow", "208");
+    await expect(handle).toHaveAttribute("aria-valuenow", /^\d+$/);
     const gripOpacity = () => handle.evaluate((el) => getComputedStyle(el, "::after").opacity);
     expect(await gripOpacity()).toBe("0");
     await panel.getByRole("heading", { name: "Layers" }).hover();
@@ -146,11 +150,13 @@ test.describe("standalone editor", () => {
     expect(after.width).toBeCloseTo(before.width + 100);
     expect(after.x + after.width).toBeCloseTo(before.x + before.width);
     await handle.press("ArrowRight");
-    await expect(handle).toHaveAttribute("aria-valuenow", "292");
+    await expect(handle).toHaveAttribute("aria-valuenow", String(Math.round(after.width) - 16));
+    const row = panel.locator(".layer").first();
+    await row.hover();
+    const wideActions = await layerActionPositions(row);
     await handle.press("Home");
     await expect(handle).toHaveAttribute("aria-valuenow", "132");
     await page.mouse.move(6, 100);
-    const row = panel.locator(".layer").first();
     const thumb = row.locator(".thumb");
     const actions = row.locator("button.icon");
     await expect(thumb).toBeInViewport({ ratio: 1 });
@@ -159,6 +165,7 @@ test.describe("standalone editor", () => {
     await row.hover();
     await expect(actions.nth(0)).toBeInViewport({ ratio: 1 });
     await expect(actions.nth(1)).toBeInViewport({ ratio: 1 });
+    expect(await layerActionPositions(row)).toEqual(wideActions);
     await expectEvenLayerSpacing(row);
     await expect(row.getByRole("button", { name: "Layer 1", exact: true })).toBeVisible();
     await expect(row.locator(".text")).toHaveCSS("clip-path", "inset(50%)");
@@ -172,9 +179,57 @@ test.describe("standalone editor", () => {
     await page.setViewportSize({ width: 600, height: 700 });
     await expect(panel).toBeVisible();
     await expect(handle).toBeHidden();
-    expect((await panel.boundingBox())!.width).toBeGreaterThan(480);
+    expect((await panel.boundingBox())!.width).toBeCloseTo(480);
     await expectNoErrors(errors);
   });
+
+  for (const [viewportWidth, cap, longest] of [
+    [800, 204, "Character outline with detail"],
+    [500, 260, "Actor pose"],
+  ] as const) {
+    test(`layers: fit the longest name once at ${viewportWidth}px`, async ({ page }) => {
+      await page.setViewportSize({ width: viewportWidth, height: 700 });
+      await openApp(page);
+      const ed = shadow(page);
+      const toggle = ed.getByRole("button", { name: "Layers", exact: true });
+      const panel = ed.getByRole("complementary", { name: "Layers" });
+      await ed.evaluate(async (el, { cap, longest }) => {
+        const editor = el as HTMLElement & { getProject(): Promise<Blob>; loadProject(project: object): Promise<void> };
+        editor.style.setProperty("--pixiful-panel-initial-max-w", `${cap}px`);
+        const project = await (await editor.getProject()).text().then((text) => JSON.parse(text));
+        project.layers = [
+          { ...project.layers[0], id: "long", name: longest },
+          { ...project.layers[0], id: "short", name: "Ink" },
+        ];
+        await editor.loadProject(project);
+      }, { cap, longest });
+      await expect(panel).toBeHidden();
+      await toggle.click();
+      const width = (await panel.boundingBox())!.width;
+      const row = panel.locator(".layer").last();
+      await row.hover();
+      const nameFits = await row.locator(".name").evaluate((el) => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return text.getBoundingClientRect().width <= el.clientWidth - 15;
+      });
+      if (viewportWidth === 800) {
+        expect(width).toBeCloseTo(cap);
+        expect(nameFits).toBe(false);
+      } else {
+        expect(width).toBeLessThan(cap);
+        expect(nameFits).toBe(true);
+      }
+      await row.getByRole("button", { name: longest, exact: true }).press("F2");
+      const rename = row.getByRole("textbox", { name: "Layer name" });
+      await rename.fill(viewportWidth === 800 ? "Base" : "Character outline with detail");
+      await rename.press("Enter");
+      await ed.evaluate((el) => (el as HTMLElement).style.setProperty("--pixiful-panel-initial-max-w", "180px"));
+      await toggle.click();
+      await toggle.click();
+      expect((await panel.boundingBox())!.width).toBeCloseTo(width);
+    });
+  }
 
   test.describe("touch Layers panel", () => {
     test.use({ hasTouch: true, viewport: { width: 500, height: 700 } });
@@ -187,13 +242,22 @@ test.describe("standalone editor", () => {
       const handle = panel.getByRole("separator", { name: "Layers width" });
       await expect(handle).toBeVisible();
       expect(await handle.evaluate((el) => getComputedStyle(el, "::after").opacity)).toBe("1");
+      const initialWidth = (await panel.boundingBox())!.width;
+      expect(initialWidth).toBeLessThan(288);
+      const add = panel.getByRole("button", { name: "New layer" });
+      for (let i = 0; i < 14; i++) await add.tap();
+      const list = panel.getByRole("list", { name: "Layers" });
+      expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      const row = list.locator(".layer").first();
+      const wideActions = await layerActionPositions(row);
       const before = (await panel.boundingBox())!;
+      expect(before.width).toBeCloseTo(initialWidth);
       await handle.press("Home");
       const after = (await panel.boundingBox())!;
       expect(after.width).toBeLessThan(before.width);
       expect(after.x + after.width).toBeCloseTo(before.x + before.width);
       await expect(handle).toHaveAttribute("aria-valuenow", "174");
-      const row = panel.locator(".layer").first();
+      expect(await layerActionPositions(row)).toEqual(wideActions);
       await expect(row.locator(".thumb")).toBeInViewport({ ratio: 1 });
       await expect(row.getByRole("button", { name: /^Hide / })).toBeInViewport({ ratio: 1 });
       await expect(row.getByRole("button", { name: /^Lock / })).toBeInViewport({ ratio: 1 });

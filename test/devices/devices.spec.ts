@@ -202,8 +202,8 @@ async function layerPanelProblems(page: Page): Promise<string[]> {
       const thumb = row.querySelector(".thumb")!.getBoundingClientRect();
       if (Math.abs(thumb.width - (ctl + 4)) > 0.5) out.push(`layer thumbnail is ${thumb.width}px, frame tiles ${ctl + 4}px`);
       if (Math.abs(h(row) - (ctl + 8)) > 0.5) out.push(`layer row is ${h(row)}px tall, not ${ctl + 8}px`);
-      const name = row.querySelector(".name")!.getBoundingClientRect().width;
-      if (name < 72) out.push(`layer name has only ${Math.round(name)}px`);
+      const name = row.querySelector<HTMLElement>(".name")!;
+      if (name.scrollWidth > name.clientWidth) out.push(`layer name overflows its ${name.clientWidth}px slot`);
     }
     return out;
   });

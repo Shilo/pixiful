@@ -456,9 +456,11 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   /* One thumbnail and two actions, plus row spacing, panel borders, and a scrollbar. */
   --pixiful-layer-min-w: calc(3 * var(--pixiful-ctl) + 36px);
   --pixiful-layer-icon-size: 17px;
+  --pixiful-panel-preferred-w: var(--pixiful-panel-initial-max-w, var(--pixiful-panel-w, 208px));
+  --pixiful-panel-effective-w: var(--pixiful-panel-width, var(--pixiful-panel-fit-w, var(--pixiful-panel-preferred-w)));
   container: layers / inline-size;
   right: var(--pixiful-edge-r); top: calc(var(--pixiful-edge-t) + var(--pixiful-gap) + var(--pixiful-ctl) + 12px);
-  width: var(--pixiful-panel-width, var(--pixiful-panel-w, 208px));
+  width: var(--pixiful-panel-effective-w);
   min-width: var(--pixiful-panel-min-w, var(--pixiful-layer-min-w)); max-width: min(var(--pixiful-panel-max-w, 480px), 50cqw);
   max-height: calc(100% - (var(--pixiful-gap) * 4 + var(--pixiful-ctl) * 2 + 20px));
   display: flex; flex-direction: column; overflow: hidden;
@@ -490,8 +492,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 @keyframes pe-in { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
 @keyframes pe-pop { 0% { scale: 1; } 40% { scale: 1.22; } 100% { scale: 1; } }
 
-.layer-list { list-style: none; margin: 0; padding: 0 6px 6px; overflow-y: auto; flex: 1 1 auto; min-height: 56px; }
-.layer { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px; border-radius: 10px; padding-right: 2px; }
+.layer-list { list-style: none; margin: 0; padding: 0 3px 6px 6px; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; flex: 1 1 auto; min-height: 56px; }
+.layer { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px; border-radius: 10px; }
 .layer + .layer { margin-top: 2px; }
 .layer:hover { background: var(--pixiful-hover); }
 .layer.selected { background: var(--pixiful-accent-tint); }
@@ -527,10 +529,17 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .layer-props input[type="range"] { flex: 1; width: auto; min-width: 0; }
 .layer-props output { width: 4ch; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 
+/* Measure names with both action columns and the name's 16px fade in the width budget. */
+.panel[data-measuring-layers] { container-type: normal; }
+.panel[data-measuring-layers] .layer-list { overflow-x: hidden; }
+.panel[data-measuring-layers] .layer {
+  width: max-content; grid-template-columns: max-content repeat(2, var(--pixiful-ctl)); padding-right: 16px;
+}
+.panel[data-measuring-layers] .layer .sub { display: none; }
+
 /* Reserve the action columns even while their buttons are hidden, so the thumbnail stays put. */
 @container layers (max-width: 175px) {
-  .layer-list { padding-inline: 5px 3px; scrollbar-width: thin; }
-  .layer { position: relative; grid-template-columns: minmax(0, 1fr) repeat(2, var(--pixiful-ctl)); padding-right: 0; }
+  .layer { position: relative; grid-template-columns: minmax(0, 1fr) repeat(2, var(--pixiful-ctl)); }
   /* The lock glyph sits 1.5px in from its SVG edge at this size. */
   .layer-select { justify-content: flex-end; padding: 0 calc((var(--pixiful-ctl) - var(--pixiful-layer-icon-size)) / 2 + 1.5px) 0 0; }
   .layer .thumb-box { justify-content: flex-end; }
@@ -918,11 +927,9 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
   width: var(--pixiful-dock-width);
 }
 .app > .zoombar[data-docked] { width: max-content; }
-@container pe (width > 640px) {
-  .app > .panel[data-docked] {
-    left: auto; right: var(--pixiful-edge-r);
-    width: var(--pixiful-panel-width, var(--pixiful-panel-w, 208px));
-  }
+.app > .panel[data-docked] {
+  left: auto; right: var(--pixiful-edge-r);
+  width: var(--pixiful-panel-effective-w);
 }
 .app > .panel[data-docked] .layer-list { min-height: 0; }
 .app > .panel:not([data-docked]) { max-height: none; }
@@ -937,22 +944,14 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
   max-width: 100%; flex: none;
 }
 .dock-overflow > .palette { width: max-content; }
-.dock-overflow > .panel { width: min(100%, var(--pixiful-panel-width, var(--pixiful-panel-w, 208px))); max-height: none; min-width: 0; }
+.dock-overflow > .panel { width: min(100%, var(--pixiful-panel-effective-w)); max-height: none; min-width: 0; }
 .dock-overflow .panel-resize { display: none; }
-@media (pointer: coarse) {
-  @container pe (width <= 640px) {
-    .app > .panel[data-docked] {
-      left: auto; right: var(--pixiful-edge-r);
-      width: var(--pixiful-panel-width, var(--pixiful-sheet-w));
-    }
-  }
-}
 .panel-chip-content > .float {
   position: relative; inset: auto; translate: none; transform: none;
   max-height: none; max-width: min(100%, calc(100cqw - 32px)); margin: 0;
 }
 /* An inline-size container has no intrinsic content width in a shrink-to-fit popover. */
-.panel-chip-content > .panel { width: var(--pixiful-panel-width, var(--pixiful-panel-w, 208px)); min-width: 0; }
+.panel-chip-content > .panel { width: var(--pixiful-panel-effective-w); min-width: 0; }
 .panel-chip-content > .timeline { height: auto; min-height: calc(var(--pixiful-ctl) + 12px); }
 .panel-chip-content .panel-resize { display: none; }
 .tools-pop { display: grid; grid-template-columns: repeat(4, var(--pixiful-tool)); gap: 4px; padding: 6px; }
@@ -1011,16 +1010,14 @@ button.toggle svg { width: 18px; height: 18px; }
   .pop:has(.colors) .colors, .pop:has(.colors) .colors-body { grid-template-columns: minmax(0, 1fr); min-width: 0; }
   .pop:has(.options-pop) { max-width: calc(100% - 16px); }
   .app:has(.timeline-context:not([hidden])) .layer-list { min-height: 0; }
-  .panel { left: var(--pixiful-edge-l); right: var(--pixiful-edge-r); width: auto; min-width: 0; max-width: none; z-index: 4; max-height: calc(100% - (var(--pixiful-gap) * 5 + var(--pixiful-ctl) * 2 + var(--pixiful-tool) + 30px)); }
-  .panel-resize { display: none; }
-  @media (pointer: coarse) {
-    .panel {
-      --pixiful-sheet-w: calc(100cqw - var(--pixiful-edge-l) - var(--pixiful-edge-r));
-      left: auto; width: var(--pixiful-panel-width, var(--pixiful-sheet-w));
-      min-width: min(var(--pixiful-panel-min-w, var(--pixiful-layer-min-w)), var(--pixiful-sheet-w)); max-width: var(--pixiful-sheet-w);
-    }
-    .panel-resize { display: grid; }
+  .panel {
+    --pixiful-sheet-w: calc(100cqw - var(--pixiful-edge-l) - var(--pixiful-edge-r));
+    z-index: 4;
+    min-width: min(var(--pixiful-panel-min-w, var(--pixiful-layer-min-w)), var(--pixiful-sheet-w)); max-width: var(--pixiful-sheet-w);
+    max-height: calc(100% - (var(--pixiful-gap) * 5 + var(--pixiful-ctl) * 2 + var(--pixiful-tool) + 30px));
   }
+  .panel-resize { display: none; }
+  @media (pointer: coarse) { .panel-resize { display: grid; } }
   .timeline {
     /* Never wider than the host: a long filmstrip scrolls inside it. */
     left: var(--pixiful-gap); right: var(--pixiful-gap); transform: none; max-width: calc(100% - 2 * var(--pixiful-gap)); z-index: 4;
