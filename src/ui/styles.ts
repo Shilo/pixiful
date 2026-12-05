@@ -694,6 +694,8 @@ dialog .presets button[aria-pressed="true"] { background: var(--pixiful-accent-t
 .section-title .title-actions { display: inline-flex; gap: 2px; }
 @container pe (max-height: 520px) {
   .sv { height: 96px; }
+}
+@container pe (max-height: 520px) or (max-width: 640px) {
   .palette-row .swatches { max-height: 112px; overflow-y: auto; }
 }
 .colors .targets { display: flex; align-items: center; gap: 10px; }

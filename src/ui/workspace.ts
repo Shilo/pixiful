@@ -1539,7 +1539,11 @@ export class Workspace {
   private paintPaletteSession: string | undefined;
 
   private get activeHostOptions(): HostChrome["toolOptions"] {
-    return this.matchesHostTool() ? this.hostChrome?.toolOptions : undefined;
+    const options = this.hostChrome?.toolOptions;
+    if (!this.matchesHostTool() || (options?.wholeLayerOnly && (this.editor.selection || this.editor.floating))) {
+      return undefined;
+    }
+    return options;
   }
 
   /** Replaces the host's chrome without replacing corresponding controls. */
@@ -1548,7 +1552,7 @@ export class Workspace {
     const valuePalette = (value: HostChrome | null) => value?.paintPalette?.join(",");
     // Handler refreshes and status updates should never refit or reposition the canvas.
     const layout = (value: HostChrome | null) => JSON.stringify([
-      value?.controls, value?.timelineControls, value?.fitLabel, value?.renameLayers, value?.toolOptions?.controls, value?.toolOptions?.details,
+      value?.controls, value?.timelineControls, value?.fitLabel, value?.renameLayers, value?.toolOptions?.controls, value?.toolOptions?.details, value?.toolOptions?.wholeLayerOnly,
     ]);
     const layoutChanged = previous?.toolOptions?.tool !== chrome?.toolOptions?.tool || layout(previous) !== layout(chrome);
     this.hostChrome = chrome;
@@ -3789,8 +3793,9 @@ export class Workspace {
   private async copy(): Promise<void> {
     const buf = this.editor.copy();
     if (buf) {
-      await copyImageToClipboard(buf);
+      // The editor clipboard is ready now. A delayed system write must not replace a newer notice.
       this.notify(this.editor.selection ? "Copied selection" : "Copied layer");
+      await copyImageToClipboard(buf);
     }
   }
 
@@ -3807,7 +3812,7 @@ export class Workspace {
     try {
       if (file) {
         const buf = await decodeImage(file);
-        this.editor.paste(buf, { x: 0, y: 0 });
+        this.editor.paste(buf, this.editor.doc.host ? undefined : { x: 0, y: 0 });
         if (buf.width > this.editor.doc.width || buf.height > this.editor.doc.height) {
           this.notify(`The ${buf.width} × ${buf.height} image extends past the canvas. Placing it trims the edges.`);
         }

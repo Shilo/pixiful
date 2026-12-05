@@ -460,6 +460,28 @@ describe("review fixes", () => {
     expect(ctl.readCel(cel)!.status).toBe("unallocated");
   });
 
+  it("copies an offset host piece in display order and pastes it within the destination piece", () => {
+    const { ctl, editor, A } = setup(false);
+    const size = ctl.getState();
+    ctl.setDisplay({
+      editable: () => ({ reflectX: { x: 13, width: 4 } }),
+      render: () => ({ width: size.width, height: size.height, data: new Uint8ClampedArray(size.width * size.height * 4) }),
+    });
+    const copied = editor.copy()!;
+    expect([copied.width, copied.height]).toEqual([4, 6]);
+    expect(copied.get(0, 2)).toBe(rgba(255, 255, 255));
+    ctl.setTarget(A("front", "walk-2"));
+    editor.paste();
+    expect(editor.commitFloating()).toBe(true);
+    expect(ctl.readCel(A("front", "walk-2"))!.data).toEqual(frontData());
+
+    ctl.setDisplay(null);
+    editor.paste();
+    expect(editor.commitFloating()).toBe(true);
+    const { layerId, frameId } = A("front", "walk-2");
+    expect(editor.doc.cel(layerId, frameId).get(13, 5)).toBe(rgba(255, 255, 255));
+  });
+
   it("the expected token is checked after a pending paste is settled", () => {
     const { ctl, editor, A } = setup();
     editor.setTool("move");
