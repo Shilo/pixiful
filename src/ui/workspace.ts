@@ -2893,6 +2893,11 @@ export class Workspace {
       { label: "Zoom out", icon: "minus", kbd: "−", run: () => v.zoomStep(-1) },
       "sep",
       { label: this.hostChrome?.fitLabel || "Fit to window", icon: "fit", kbd: "0", run: () => v.fit() },
+      { label: "Fit to Whole Pixels", icon: "fit", run: () => {
+        v.fit("whole-pixels");
+        if (v.getView().zoom < 1) this.notify("Whole pixels need more room. Showing the full artwork.");
+        else this.announceZoom();
+      } },
       { label: "Actual size (1×)", icon: "rect", kbd: "1", run: () => v.actualSize() },
     ];
   }

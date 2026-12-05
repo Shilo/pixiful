@@ -179,6 +179,49 @@ test.describe("transparency backdrop and pixel grid", () => {
 });
 
 test.describe("View on compact and embedded editors", () => {
+  test("the Zoom menu can fit to whole device pixels and return to exact Fit", async ({ page }) => {
+    await page.setViewportSize({ width: 960, height: 781 });
+    await openApp(page);
+    const editor = shadow(page);
+    const canvas = editor.locator(".stage canvas");
+    await settle(page);
+    const scale = () => canvas.evaluate((el: HTMLCanvasElement) => Number(el.dataset.view!.split(",")[2]));
+    const exact = await scale();
+    expect(Number.isInteger(exact)).toBe(false);
+    const choose = async (name: string) => {
+      await editor.getByRole("button", { name: /^Zoom: / }).click();
+      await editor.getByRole("menuitem", { name, exact: true }).click();
+    };
+    await choose("Fit to Whole Pixels");
+    await expect.poll(scale).toBe(Math.floor(exact));
+
+    await page.setViewportSize({ width: 960, height: 829 });
+    const whole = Math.floor(exact + 48 * await page.evaluate(() => devicePixelRatio) / 32);
+    await expect.poll(scale).toBe(whole);
+    await choose("Fit to window");
+    await expect.poll(scale).toBeGreaterThan(whole);
+    expect(Number.isInteger(await scale())).toBe(false);
+  });
+
+  test("Fit to Whole Pixels keeps the full artwork visible when it needs a fractional scale", async ({ page }) => {
+    await page.setViewportSize({ width: 431, height: 580 });
+    await openApp(page);
+    const editor = shadow(page);
+    await editor.evaluate(async (host) => {
+      const image = new ImageData(1024, 1024);
+      await (host as unknown as { open(image: ImageData): Promise<void> }).open(image);
+    });
+    await settle(page);
+    const canvas = editor.locator(".stage canvas");
+    const scale = () => canvas.evaluate((el: HTMLCanvasElement) => Number(el.dataset.view!.split(",")[2]));
+    const exact = await scale();
+    expect(exact).toBeLessThan(1);
+    await editor.getByRole("button", { name: /^Zoom: / }).click();
+    await editor.getByRole("menuitem", { name: "Fit to Whole Pixels" }).click();
+    await expect(editor.locator(".notice")).toHaveText("Whole pixels need more room. Showing the full artwork.");
+    await expect.poll(scale).toBe(exact);
+  });
+
   test("Fit fills the limiting axis and keeps the shared host and panel padding", async ({ page }) => {
     await page.setViewportSize({ width: 960, height: 781 });
     await openApp(page);

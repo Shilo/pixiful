@@ -10,6 +10,16 @@ import { fitInSafeArea, place, type Box, type FitRoom } from "./fit.js";
 
 /** Zoom levels in device pixels per document pixel. */
 const LEVELS = [0.125, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
+
+type FitMode = "exact" | "whole-pixels";
+interface ViewState {
+  zoom: number;
+  panX: number;
+  panY: number;
+  dpr: number;
+  userAdjusted: boolean;
+  fitMode: FitMode;
+}
 /** Checker size in artwork pixels, with smaller checks for tiny documents. */
 export function checkerStep(width: number, height: number): number {
   return Math.min(8, Math.max(1, Math.floor(Math.min(width, height) / 2)));
@@ -160,6 +170,7 @@ export class Viewport {
   private lastZoom = 0;
   /** True once the user zoomed or panned; until then resizes keep the art fitted. */
   private userAdjusted = false;
+  private fitMode: FitMode = "exact";
   private disposers: Array<() => void> = [];
   private dprCleanup: (() => void) | null = null;
   /** Host presentation: when set, the canvas shows this picture instead of the source composite. */
@@ -429,7 +440,7 @@ export class Viewport {
       const cy = (this.canvas.height / 2 - this.panY) / (this.lastZoom || this.zoom);
       this.canvas.width = w;
       this.canvas.height = h;
-      if (!this.userAdjusted) this.fit();
+      if (!this.userAdjusted) this.fit(this.fitMode);
       else {
         this.panX = Math.round(w / 2 - cx * this.zoom);
         this.panY = Math.round(h / 2 - cy * this.zoom);
@@ -476,9 +487,13 @@ export class Viewport {
   }
 
   /** Fit and center the artwork in the clear rectangle left by the panels. */
-  fit(): void {
+  fit(mode: FitMode = "exact"): void {
     const { width, height } = this.editor.doc;
-    const best = fitInSafeArea(this.room(), width, height);
+    const room = this.room();
+    let best = fitInSafeArea(room, width, height);
+    if (mode === "whole-pixels" && best && best.zoom >= 1 && !Number.isInteger(best.zoom)) {
+      best = fitInSafeArea(room, width, height, Math.floor(best.zoom));
+    }
     if (best) {
       this.zoom = best.zoom;
       this.panX = best.x;
@@ -492,13 +507,14 @@ export class Viewport {
     // Before reporting: listeners must see the fitted state.
     this.fitted = true;
     this.userAdjusted = false;
+    this.fitMode = mode;
     this.request();
     this.onViewChange?.();
   }
 
   /** Re-fits only if the user has not zoomed or panned themselves. */
   refit(): void {
-    if (!this.userAdjusted) this.fit();
+    if (!this.userAdjusted) this.fit(this.fitMode);
     else this.request();
   }
 
@@ -573,14 +589,14 @@ export class Viewport {
   }
 
   /** The view as zoom (device px per document px), pan (device px) and device pixel ratio. */
-  getView(): { zoom: number; panX: number; panY: number; dpr: number; userAdjusted: boolean } {
-    return { zoom: this.zoom, panX: this.panX, panY: this.panY, dpr: this.dpr, userAdjusted: this.userAdjusted };
+  getView(): ViewState {
+    return { zoom: this.zoom, panX: this.panX, panY: this.panY, dpr: this.dpr, userAdjusted: this.userAdjusted, fitMode: this.fitMode };
   }
 
   /** Restores a view from `getView()`, converting it if the device pixel ratio changed since. */
-  setView(v: { zoom: number; panX: number; panY: number; dpr: number; userAdjusted: boolean }): void {
+  setView(v: ViewState): void {
     if (!v.userAdjusted) {
-      this.fit();
+      this.fit(v.fitMode);
       return;
     }
     const k = this.dpr / v.dpr;
