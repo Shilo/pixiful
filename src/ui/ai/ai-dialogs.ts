@@ -67,7 +67,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   const has = new Map<string, boolean>();
   await Promise.all(defs.map(async (d) => has.set(d.id, await runtime.hasKey(d).catch(() => false))));
   const persistence: readonly AiKeyPersistence[] = options.storage?.persistence ?? (options.storage ? ["session"] : []);
-  let current = ctx.initial && defs.includes(ctx.initial) ? ctx.initial : defs.find((d) => has.get(d.id)) ?? defs[0]!;
+  let current = defs.find((d) => d === ctx.initial) ?? defs.find((d) => has.get(d.id)) ?? defs[0]!;
   const statuses = new Map<string, Status>();
   // A checked key shows what the account has left ("$27.39 credits"), which says it's ready.
   const status = (d: AiProviderDefinition): Status => statuses.get(d.id)

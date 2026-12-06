@@ -66,7 +66,7 @@ const GB = { colors: ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"], strict: true 
 
 describe.skipIf(!SECRET || process.env.PIXELLAB_LIVE_ALL !== "1")("PixelLab live, every path", () => {
   const p = createPixelLabProvider(SECRET);
-  const base = { prompt: "red health potion bottle with cork", size: { width: 32, height: 32 }, background: "transparent" as const, count: 1, seed: 7 };
+  const base = { prompt: "red health potion bottle with cork", size: { width: 32, height: 32 }, background: "transparent" as const, count: 1 };
 
   async function step(name: string, req: Partial<AiRequest> & { model?: string }, out: Expect) {
     if (want.size && !want.has(name)) return;
@@ -98,7 +98,7 @@ describe.skipIf(!SECRET || process.env.PIXELLAB_LIVE_ALL !== "1")("PixelLab live
 
   const one = { w: 32, h: 32, frames: 1, fit: "exact" } as const;
 
-  it("balance", async () => console.log(`live: balance ${(await p.verify!(AbortSignal.timeout(30_000)))?.summary}`));
+  it("balance", async () => console.log(`live: balance ${(await p.verify!({ signal: AbortSignal.timeout(30_000), fetch }))?.summary}`));
 
   // Pixel art
   it("pixen create", () => step("pixen-create", {}, one));
@@ -164,5 +164,5 @@ describe.skipIf(!SECRET || process.env.PIXELLAB_LIVE_ALL !== "1")("PixelLab live
     expect(calls.some((c) => /^DELETE \/background-jobs\/<id> 200$/.test(c))).toBe(true);
   });
 
-  it("balance after", async () => console.log(`live: balance ${(await p.verify!(AbortSignal.timeout(30_000)))?.summary}; reported $${spent.toFixed(4)}`));
+  it("balance after", async () => console.log(`live: balance ${(await p.verify!({ signal: AbortSignal.timeout(30_000), fetch }))?.summary}; reported $${spent.toFixed(4)}`));
 });

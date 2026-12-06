@@ -6,10 +6,6 @@
  */
 import type { AiCost, AiErrorCode, AiModelInfo, AiRequest } from "./types.js";
 
-
-/** The page's fetch, called through globalThis so it stays bound. */
-export const pageFetch = (f?: typeof fetch): typeof fetch => f ?? ((i, init) => globalThis.fetch(i, init));
-
 /** A token count as an AiCost, with who bills it. */
 export const tokenCost = (total: unknown, note: string): AiCost =>
   typeof total === "number" ? { units: { amount: total, unit: "tokens" }, note } : { note };

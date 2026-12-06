@@ -7,7 +7,7 @@
  * Never run; `npm run typecheck` covers them.
  */
 import { AiError, fail, http, poll, type HttpOptions } from "../../src/ai/http.js";
-import type { AiModelInfo, AiOptionInfo, AiOutputImage, AiProvider, AiProviderDefinition, AiRaster, AiRequest, AiRunContext } from "../../src/index.js";
+import type { AiModelInfo, AiOptionInfo, AiOutputImage, AiProvider, AiProviderDefinition, AiRaster, AiReadContext, AiRequest, AiRunContext } from "../../src/index.js";
 
 // ── a hosted pixel service, called through the host's own proxy ──
 
@@ -70,14 +70,14 @@ export function localDiffusion(base = "http://127.0.0.1:7860"): AiProviderDefini
     origin: new URL(base).host,
     auth: "none",
     connect: async (): Promise<AiProvider> => {
-      // models() and verify() get the editor's fetch, so tests can inject one.
-      const get = async <T>(path: string, signal: AbortSignal, f: typeof fetch = fetch): Promise<T> => (await http<T>({ fetch: f }, base + path, { signal })).body;
+      // models() and verify() get the editor's fetch and signal, so tests can inject one.
+      const get = async <T>(path: string, { signal, fetch }: AiReadContext): Promise<T> => (await http<T>({ fetch }, base + path, { signal })).body;
       return {
-        async verify(signal, ctx) {
-          await get("/sdapi/v1/options", signal, ctx?.fetch);
+        async verify(ctx) {
+          await get("/sdapi/v1/options", ctx);
         },
-        async models(signal, ctx) {
-          const models = await get<{ title: string; model_name: string }[]>("/sdapi/v1/sd-models", signal, ctx?.fetch);
+        async models(ctx) {
+          const models = await get<{ title: string; model_name: string }[]>("/sdapi/v1/sd-models", ctx);
           const steps: AiOptionInfo = { id: "steps", label: "Steps", type: "number", min: 1, max: 80, step: 1, default: 20 };
           return models.map((m): AiModelInfo => ({ id: m.title, label: m.model_name, kind: "image", edit: "mask", palette: "hint", maxCount: 8, options: [steps], timeoutMs: 600_000 }));
         },
@@ -149,9 +149,9 @@ export function acmePixels(): AiProviderDefinition {
           id: "sprite-1", label: "Sprite", kind: "pixel", edit: "source", transparency: "native",
           palette: "hint", limits: { maxWidth: 128, maxHeight: 128 }, costHint: "≈ $0.01 per image",
         }],
-        async verify(signal, ctx) {
-          // The editor passes its fetch (hosts and tests inject one); fall back to the page's.
-          const res = await (ctx?.fetch ?? fetch)(`${api}/account`, { headers: auth, signal });
+        async verify({ signal, fetch }) {
+          // Always the editor's fetch, never the global one: hosts and tests inject it.
+          const res = await fetch(`${api}/account`, { headers: auth, signal });
           if (res.status === 401) throw new AiError("auth", "Acme didn't accept the key.", { status: 401 });
           return { summary: `${(await res.json()).credits} credits` };
         },

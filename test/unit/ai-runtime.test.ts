@@ -4,7 +4,7 @@ import { PixelDocument, rgba, Selection } from "../../src/core/index.js";
 import { AiRuntime, failureMessage, type AiStartParams } from "../../src/ai/ai-runtime.js";
 import { createCodec } from "../../src/ai/ai-codec.js";
 import { AiError } from "../../src/ai/ai-http.js";
-import type { AiActivity, AiOptions, AiStorage } from "../../src/ai/types.js";
+import type { AiActivity, AiOptions, AiReadContext, AiStorage } from "../../src/ai/types.js";
 import { fakeProvider, pixelModel, solid, type FakeProvider } from "./fixtures/ai/fake-provider.js";
 
 const KEY = "sk-TESTKEY-DO-NOT-LEAK-0123456789";
@@ -395,14 +395,14 @@ describe("forward compatibility and defaults", () => {
     expect(fake.runs[0]!.count).toBe(1);
   });
 
-  it("passes the editor's fetch to models() and verify()", async () => {
+  it("passes the editor's fetch and a signal to models() and verify()", async () => {
     const seen: unknown[] = [];
     const fake = fakeProvider();
     const def = {
       ...fake.definition,
       connect: async () => ({
-        models: (_s: AbortSignal, c?: { fetch: typeof fetch }) => (seen.push(c?.fetch), [pixelModel]),
-        verify: async (_s: AbortSignal, c?: { fetch: typeof fetch }) => void seen.push(c?.fetch),
+        models: (c: AiReadContext) => (seen.push(c.fetch, c.signal instanceof AbortSignal), [pixelModel]),
+        verify: async (c: AiReadContext) => void seen.push(c.fetch, c.signal instanceof AbortSignal),
         run: async () => ({ images: [] }),
       }),
     };
@@ -411,7 +411,7 @@ describe("forward compatibility and defaults", () => {
     const rt = new AiRuntime({ editor: ed, codec, fetch: f, options: { providers: [def] } });
     await rt.saveKey(def, KEY, "session");
     await rt.models(def);
-    expect(seen).toEqual([f, f]);
+    expect(seen).toEqual([f, true, f, true]);
   });
 });
 

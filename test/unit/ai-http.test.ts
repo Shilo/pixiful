@@ -188,7 +188,7 @@ describe("pixiful/ai entry", () => {
     expect(defs[2]!.notice![0]).toMatch(/SynthID/);
     expect(entry.openAi().key?.format?.test("sk-proj-abcdefghijklmnopqrstuvwxyz")).toBe(true);
     expect(entry.openAi({ baseURL: "https://llm.example.com/v1", id: "acme", label: "Acme" })).toMatchObject({ id: "acme", label: "Acme", origin: "llm.example.com" });
-    await expect(entry.pixelLab().connect(null)).rejects.toMatchObject({ code: "auth" });
+    expect(entry.pixelLab().auth).toBe("key");
     expect(f).not.toHaveBeenCalled();
     f.mockRestore();
     expect(entry.isAiError(new entry.AiError("auth", "x"))).toBe(true);

@@ -22,14 +22,14 @@ const seen: unknown[] = [];
 async function run(over: Partial<AiRequest>, ...responses: Parameters<typeof queue>) {
   const f = fakeFetch(queue(...responses));
   const { ctx, codec, progress } = context(f);
-  const result = await createOpenAiProvider(KEY, { fetch: f }).run(req(over), ctx);
+  const result = await createOpenAiProvider(KEY).run(req(over), ctx);
   seen.push(result.sentPrompt, result.warnings, ...f.calls.map((c) => c.url));
   return { result, calls: f.calls, codec, progress };
 }
 async function failure(over: Partial<AiRequest>, ...responses: Parameters<typeof queue>) {
   const f = fakeFetch(queue(...responses));
   const { ctx } = context(f);
-  const error = (await createOpenAiProvider(KEY, { fetch: f }).run(req(over), ctx).catch((e) => e)) as AiFailure;
+  const error = (await createOpenAiProvider(KEY).run(req(over), ctx).catch((e) => e)) as AiFailure;
   seen.push(error.message, error.detail, ...f.calls.map((c) => c.url));
   return error;
 }
@@ -53,7 +53,7 @@ describe("OpenAI models", () => {
         }),
       ),
     );
-    const models = await createOpenAiProvider(KEY, { fetch: f }).models(signal);
+    const models = await createOpenAiProvider(KEY).models({ signal, fetch: f });
     expect(models.map((m) => m.id)).toEqual(["gpt-image-2.5-flare", "gpt-image-2", "gpt-image-3"]);
     expect(models[0]).toMatchObject({ kind: "image", edit: "mask", transparency: "native", palette: "hint" });
     expect(models[1]!.transparency).toBe("none");
@@ -63,7 +63,7 @@ describe("OpenAI models", () => {
 
   it("lists every model a compatible service names, never the GPT Image seeds, and reports a bad key", async () => {
     const svc = fakeFetch(queue(json(200, { data: [{ id: "flux" }, { id: "gpt-image-2" }, { id: 7 }] })));
-    const models = await createOpenAiProvider(KEY, { fetch: svc, baseURL: "https://llm.example.com/v1/" }).models(signal);
+    const models = await createOpenAiProvider(KEY, { baseURL: "https://llm.example.com/v1/" }).models({ signal, fetch: svc });
     expect(models.map((m) => m.id)).toEqual(["flux", "gpt-image-2"]);
     expect(models[0]).toMatchObject({ label: "flux", kind: "image", edit: "source" });
     expect(models[0]!.options).toBeUndefined();
@@ -72,15 +72,15 @@ describe("OpenAI models", () => {
     expect(svc.calls[0]!.url).toBe("https://llm.example.com/v1/models");
     // A list failure is reported, not papered over with OpenAI's own models.
     const down = fakeFetch(queue(json(404, { error: { message: "no list" } })));
-    await expect(createOpenAiProvider(KEY, { fetch: down, baseURL: "https://llm.example.com/v1" }).models(signal)).rejects.toMatchObject({ code: "unsupported" });
+    await expect(createOpenAiProvider(KEY, { baseURL: "https://llm.example.com/v1" }).models({ signal, fetch: down })).rejects.toMatchObject({ code: "unsupported" });
     const bad = fakeFetch(queue(json(401, { error: { message: "Incorrect API key provided: sk-TESTK***6789", code: "invalid_api_key" } })));
-    await expect(createOpenAiProvider(KEY, { fetch: bad }).models(signal)).rejects.toMatchObject({ code: "auth" });
-    await expect(createOpenAiProvider(KEY, { fetch: fakeFetch(queue(json(401, {}))) }).verify!(signal)).rejects.toMatchObject({ code: "auth" });
+    await expect(createOpenAiProvider(KEY).models({ signal, fetch: bad })).rejects.toMatchObject({ code: "auth" });
+    await expect(createOpenAiProvider(KEY).verify!({ signal, fetch: fakeFetch(queue(json(401, {}))) })).rejects.toMatchObject({ code: "auth" });
   });
 
   it("offers the models the app names instead of reading the list", async () => {
     const f = fakeFetch(queue());
-    const models = await createOpenAiProvider(KEY, { fetch: f, baseURL: "http://localhost:8080/v1", models: ["sdxl", { id: "flux", label: "Flux", maxCount: 2 }] }).models(signal);
+    const models = await createOpenAiProvider(KEY, { baseURL: "http://localhost:8080/v1", models: ["sdxl", { id: "flux", label: "Flux", maxCount: 2 }] }).models({ signal, fetch: f });
     expect(models).toMatchObject([{ id: "sdxl", label: "sdxl" }, { id: "flux", label: "Flux", maxCount: 2, kind: "image" }]);
     expect(f.calls).toHaveLength(0);
   });
@@ -183,7 +183,7 @@ describe("OpenAI-compatible services", () => {
   async function compat(over: Partial<AiRequest>, ...responses: Parameters<typeof queue>) {
     const f = fakeFetch(queue(...responses));
     const { ctx } = context(f);
-    const result = await createOpenAiProvider(KEY, { fetch: f, baseURL: COMPAT, label: "Acme" }).run(req({ model: "flux", ...over }), ctx);
+    const result = await createOpenAiProvider(KEY, { baseURL: COMPAT, label: "Acme" }).run(req({ model: "flux", ...over }), ctx);
     return { result, calls: f.calls };
   }
 
@@ -254,17 +254,17 @@ describe("OpenAI-compatible services (round 3)", () => {
   it("verifies a key without GET /models when the app names the models", async () => {
     for (const status of [404, 405]) {
       const f = fakeFetch(queue(json(status, { error: { message: "Not Found" } })));
-      await expect(createOpenAiProvider(KEY, { fetch: f, baseURL: COMPAT_URL, models: ["flux"] }).verify!(signal)).resolves.toEqual({});
+      await expect(createOpenAiProvider(KEY, { baseURL: COMPAT_URL, models: ["flux"] }).verify!({ signal, fetch: f })).resolves.toEqual({});
     }
     const bad = fakeFetch(queue(json(401, { error: { message: "bad key" } })));
-    await expect(createOpenAiProvider(KEY, { fetch: bad, baseURL: COMPAT_URL, models: ["flux"] }).verify!(signal)).rejects.toMatchObject({ code: "auth" });
+    await expect(createOpenAiProvider(KEY, { baseURL: COMPAT_URL, models: ["flux"] }).verify!({ signal, fetch: bad })).rejects.toMatchObject({ code: "auth" });
     const denied = fakeFetch(queue(json(403, { error: { message: "nope" } })));
-    await expect(createOpenAiProvider(KEY, { fetch: denied, baseURL: COMPAT_URL, models: ["flux"] }).verify!(signal)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(createOpenAiProvider(KEY, { baseURL: COMPAT_URL, models: ["flux"] }).verify!({ signal, fetch: denied })).rejects.toMatchObject({ code: "forbidden" });
     const down = fakeFetch(queue(new TypeError("Failed to fetch")));
-    await expect(createOpenAiProvider(KEY, { fetch: down, baseURL: COMPAT_URL, models: ["flux"] }).verify!(signal)).rejects.toMatchObject({ code: "network" });
+    await expect(createOpenAiProvider(KEY, { baseURL: COMPAT_URL, models: ["flux"] }).verify!({ signal, fetch: down })).rejects.toMatchObject({ code: "network" });
     // Without named models the list is the check, so a missing list still fails.
     const none = fakeFetch(queue(json(404, {})));
-    await expect(createOpenAiProvider(KEY, { fetch: none, baseURL: COMPAT_URL }).verify!(signal)).rejects.toMatchObject({ code: "unsupported" });
+    await expect(createOpenAiProvider(KEY, { baseURL: COMPAT_URL }).verify!({ signal, fetch: none })).rejects.toMatchObject({ code: "unsupported" });
   });
 
   it("names a compatible service by its host when the app gives no label", async () => {
@@ -273,7 +273,20 @@ describe("OpenAI-compatible services (round 3)", () => {
     expect(entry.openAi().label).toBe("OpenAI");
     const f = fakeFetch(queue(json(200, { data: [{ b64_json: pngHeader(1024, 1024) }], usage: { total_tokens: 10 } })));
     const { ctx } = context(f);
-    const result = await createOpenAiProvider(KEY, { fetch: f, baseURL: "http://localhost:8080/v1" }).run(req({ model: "flux" }), ctx);
+    const result = await createOpenAiProvider(KEY, { baseURL: "http://localhost:8080/v1" }).run(req({ model: "flux" }), ctx);
     expect(result.cost?.note).toBe("Billed by localhost:8080");
+  });
+
+  it("auth none: a keyless service gets no key field and no Authorization header, and needs a baseURL", async () => {
+    expect(() => entry.openAi({ auth: "none" })).toThrow(TypeError);
+    const def = entry.openAi({ baseURL: "http://127.0.0.1:8080/v1", auth: "none", models: ["flux"] });
+    expect(def).toMatchObject({ auth: "none", origin: "127.0.0.1:8080" });
+    expect(def.key).toBeUndefined();
+    if (def.auth !== "none") return expect.unreachable();
+    const provider = await def.connect();
+    const f = fakeFetch(queue(json(200, { data: [{ b64_json: pngHeader(1024, 1024) }] })));
+    await provider.run(req({ model: "flux" }), context(f).ctx);
+    expect(f.calls[0]!.url).toBe("http://127.0.0.1:8080/v1/images/generations");
+    expect(f.calls[0]!.headers.authorization).toBeUndefined();
   });
 });

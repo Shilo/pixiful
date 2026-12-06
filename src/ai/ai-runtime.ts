@@ -12,8 +12,8 @@ import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel }
 import { AiError, isAiError, redact } from "./ai-error.js";
 import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js";
 import type {
-  AiAccount, AiActionInfo, AiActivity, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence,
-  AiLimits, AiMask, AiModelInfo, AiOptions, AiProgress, AiProvenance, AiProvider, AiProviderDefinition, AiRaster, AiRequest,
+  AiAccount, AiActionInfo, AiActivity, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence, AiKeyProviderDefinition,
+  AiLimits, AiMask, AiModelInfo, AiOptions, AiProgress, AiProvenance, AiProvider, AiProviderDefinition, AiRaster, AiReadContext, AiRequest,
   AiOptionInfo, AiResult, AiScope, AiWarning,
 } from "./types.js";
 
@@ -269,7 +269,7 @@ export class AiRuntime {
 
   /** The provider's free account check, its summary bounded. */
   private async verify(def: AiProviderDefinition, provider: AiProvider, key: string | null): Promise<AiAccount | void> {
-    const a = await this.free(def, key, (s) => (provider.verify ? provider.verify(s, { fetch: this.fetchFn }) : Promise.resolve()));
+    const a = await this.free(def, key, (x) => (provider.verify ? provider.verify(x) : Promise.resolve()));
     return a ? tidy(a) : a;
   }
 
@@ -292,7 +292,7 @@ export class AiRuntime {
     if (def.key?.format && !def.key.format.test(k)) throw fail("auth", `That doesn't look like a ${def.label} key.`);
     let provider: AiProvider;
     try {
-      provider = await def.connect(k);
+      provider = await (def as AiKeyProviderDefinition).connect(k);
     } catch (e) {
       throw this.failure(e, def, k, null);
     }
@@ -323,7 +323,7 @@ export class AiRuntime {
   async models(def: AiProviderDefinition): Promise<readonly AiModelInfo[]> {
     const { provider, key } = await this.connect(def);
     const c = this.connections.get(def.id);
-    const list = c?.models ?? this.free(def, key, async (s) => known(await provider.models(s, { fetch: this.fetchFn })));
+    const list = c?.models ?? this.free(def, key, async (x) => known(await provider.models(x)));
     if (c) c.models = list;
     list.catch(() => c && c.models === list && delete c.models);
     const allow = this.options.allow?.model;
@@ -356,7 +356,8 @@ export class AiRuntime {
     if (def.auth === "key" && !key) throw fail("auth", `Add a ${def.label} key in AI providers to start.`);
     let c = this.connections.get(def.id);
     if (!c || c.key !== key) {
-      const entry: Connection = { key, provider: (async () => def.connect(key))() };
+      // A key provider gets its key (checked above); a keyless one ignores the null.
+      const entry: Connection = { key, provider: (async () => (def.connect as (key: string | null) => Promise<AiProvider>)(key))() };
       entry.provider.catch(() => this.connections.get(def.id) === entry && this.connections.delete(def.id));
       this.connections.set(def.id, (c = entry));
     }
@@ -369,13 +370,13 @@ export class AiRuntime {
   }
 
   /** Runs a free read with its own timeout, aborted on destroy; failures are classified. */
-  private async free<T>(def: AiProviderDefinition, key: string | null, fn: (s: AbortSignal) => Promise<T>): Promise<T> {
+  private async free<T>(def: AiProviderDefinition, key: string | null, fn: (x: AiReadContext) => Promise<T>): Promise<T> {
     const c = new AbortController();
     const timer = setTimeout(() => c.abort(), CHECK_TIMEOUT);
     const onDestroy = () => c.abort();
     this.life.signal.addEventListener("abort", onDestroy);
     try {
-      return await fn(c.signal);
+      return await fn({ signal: c.signal, fetch: this.fetchFn });
     } catch (e) {
       throw this.failure(e, def, key, c.signal.aborted ? (this.life.signal.aborted ? "cancelled" : "timeout") : null);
     } finally {

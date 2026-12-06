@@ -38,7 +38,7 @@ describe("cost beside Generate", () => {
   });
 
   it("only PixelLab's expensive runs (Pro, the Pro actions, Convert to pixel art on Pro and a long animation) show their cost", async () => {
-    const shown = (await createPixelLabProvider("k").models(new AbortController().signal)).flatMap((m) => [[m.label, m.costHint] as const, ...(m.actions ?? []).map((a) => [a.label, a.costHint] as const)])
+    const shown = (await createPixelLabProvider("k").models({ signal: new AbortController().signal, fetch: fetch })).flatMap((m) => [[m.label, m.costHint] as const, ...(m.actions ?? []).map((a) => [a.label, a.costHint] as const)])
       .filter(([, hint]) => visibleCost(undefined, hint)).map(([label]) => label);
     expect([...new Set(shown)].sort()).toEqual([
       "Convert to pixel art", "Copy this frame's look to all frames", "Draw in this style", "Edit all frames", "Fill in between", "Make a long animation", "Pixel art Pro",
@@ -48,7 +48,7 @@ describe("cost beside Generate", () => {
 
 describe("PixelLab style words (R10)", () => {
   it("names the choices as an artist would and still sends the API values", async () => {
-    const pixelArt = (await createPixelLabProvider("k").models(new AbortController().signal)).find((m) => m.id === "pixel-art")!;
+    const pixelArt = (await createPixelLabProvider("k").models({ signal: new AbortController().signal, fetch: fetch })).find((m) => m.id === "pixel-art")!;
     const words = Object.fromEntries((pixelArt.options ?? []).map((o) => [o.id, o.choices?.map((c) => `${c.value}=${c.label}`)]));
     expect(words.outline).toEqual(["=Automatic", "single color black outline=Black outline", "single color outline=Colored outline", "selective outline=Soft outline", "lineless=No outline"]);
     expect(words.detail).toEqual(["=Automatic", "low detail=Simple", "medium detail=Medium", "highly detailed=Detailed"]);

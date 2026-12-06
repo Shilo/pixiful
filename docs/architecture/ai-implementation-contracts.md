@@ -39,14 +39,14 @@ There is no message table in the transport: adapters throw an empty message for 
 
 ```ts
 export function pixelLab(opts?: { baseURL?: string }): AiProviderDefinition;   // id "pixellab", auth "key"
-export function openAi(opts?: { baseURL?: string; id?: string; label?: string; models?: (string | Partial<AiModelInfo> & { id: string })[] }): AiProviderDefinition; // id "openai"
+export function openAi(opts?: { baseURL?: string; id?: string; label?: string; models?: (string | Partial<AiModelInfo> & { id: string })[]; auth?: "key" | "none" }): AiProviderDefinition; // id "openai"
 export function gemini(opts?: { baseURL?: string }): AiProviderDefinition;     // id "gemini"
 export { AiError, isAiError } from "./ai-error.js";
 export type * from "./types.js";
-// connect(key) = (await import("./providers/pixellab.js")).createPixelLabProvider(key!, opts)
+// connect(key) = (await import("./providers/pixellab.js")).createPixelLabProvider(key, opts)
 ```
 
-Provider modules export `createPixelLabProvider(key: string, opts?: { baseURL?: string; fetch? }): AiProvider`, `createOpenAiProvider(key, opts?: OpenAiOptions)` (`baseURL?`, `label?`, `models?`, `fetch?`) and `createGeminiProvider(key, opts?)`. Every `baseURL` goes through `baseUrl()`: https (http only on localhost), no query, fragment or credentials, normalized to origin and path without a trailing slash. `openAi({ baseURL })` without a `label` uses the base URL's host as its label.
+Provider modules export `createPixelLabProvider(key: string, opts?: { baseURL?: string }): AiProvider`, `createOpenAiProvider(key: string | null, opts?: OpenAiOptions)` (`baseURL?`, `label?`, `models?`; a null key sends no `Authorization`, for `openAi({ auth: "none" })`) and `createGeminiProvider(key, opts?)`. Every `baseURL` goes through `baseUrl()`: https (http only on localhost), no query, fragment or credentials, normalized to origin and path without a trailing slash. `openAi({ baseURL })` without a `label` uses the base URL's host as its label.
 
 OpenAI with `baseURL` (a compatible service): `models()` returns every id from `GET /models`, or `opts.models`, and never the GPT Image seeds; a failed list is thrown. With `opts.models`, `verify()` ignores a list failure coded `unsupported`, `invalid` or `bad-response` (a service without `GET /models`) and rethrows the rest. Gemini's `models()` falls back to its seeds on `forbidden`, and its `verify()` accepts `forbidden`. `gpt-image-*` ids get `quality`, `output_format`, `background` (native-transparency models only) and `image[]`; other ids get `size: "1024x1024"`, `response_format: "b64_json"`, `image`, and `edit: "source"`. OpenAI and Gemini box-downscale sources over 1024 px (`fitSource`) before the integer upscale; the mask is shrunk the same way (`fitMask`).
 
@@ -120,10 +120,10 @@ export class AiRuntime {
   readonly busy: boolean;
   definitions(): readonly AiProviderDefinition[];          // options.providers resolved now; a throw or non-array → []; entries without a string id and label, a bad id or an unknown auth hidden
   hasKey(def: AiProviderDefinition): Promise<boolean>;     // auth "host" or "none" → true
-  saveKey(def: AiProviderDefinition, key: string, persistence: AiKeyPersistence): Promise<AiAccount | void>; // connect + verify(signal, { fetch }), store on success, set preference "ready" = "1"; throws AiFailure (a throwing storage.setKey → "unavailable", "… accepted the key, but Pixiful couldn't save it here.")
+  saveKey(def: AiProviderDefinition, key: string, persistence: AiKeyPersistence): Promise<AiAccount | void>; // connect(key) + verify({ signal, fetch }), store on success, set preference "ready" = "1"; throws AiFailure (a throwing storage.setKey → "unavailable", "… accepted the key, but Pixiful couldn't save it here.")
   removeKey(def: AiProviderDefinition): Promise<void>;
   account(def: AiProviderDefinition): Promise<AiAccount | void>;  // verify with the saved key
-  models(def: AiProviderDefinition): Promise<readonly AiModelInfo[]>; // provider.models(signal, { fetch }), unknown enum values hidden (known()), allow.model applied
+  models(def: AiProviderDefinition): Promise<readonly AiModelInfo[]>; // provider.models({ signal, fetch }), unknown enum values hidden (known()), allow.model applied
   needsNotice(def: AiProviderDefinition): Promise<boolean>; // false when options.notice === false or already accepted
   acceptNotice(def: AiProviderDefinition): Promise<void>;
   getPreference(name: string): Promise<string | null>;     // storage or in-memory fallback

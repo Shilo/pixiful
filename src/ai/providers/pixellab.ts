@@ -438,7 +438,7 @@ function frameLimit(pad: Size, n: number, tiers: readonly number[]): void {
 
 // ───────── provider ─────────
 
-export function createPixelLabProvider(key: string, opts: { baseURL?: string; fetch?: typeof fetch } = {}): AiProvider {
+export function createPixelLabProvider(key: string, opts: { baseURL?: string } = {}): AiProvider {
   const base = baseUrl(opts.baseURL ?? "https://api.pixellab.ai/v2");
   const headers = { authorization: `Bearer ${key}` };
 
@@ -505,15 +505,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       return this.r.background === "transparent";
     }
 
-    seed(): { seed?: number } {
-      return typeof this.r.seed === "number" ? { seed: this.r.seed } : {};
-    }
-
-    /** Pro Flash takes a whole seed ≥ 0. */
-    flashSeed() {
-      return { seed: Math.max(0, Math.floor(this.r.seed ?? 0)) };
-    }
-
     source(): AiRaster {
       if (!this.r.source) throw fail("unsupported", "This needs an image to work on.");
       return this.r.source;
@@ -555,7 +546,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           no_background: this.transparent,
           ...(color ? { color_image: color } : {}),
           ...style(r, ["outline", "detail", "view", "direction"]),
-          ...this.seed(),
         });
       }
       if (r.palette?.strict) this.warn("palette", "PixelLab can lock the palette only up to 400×400; Pixiful matched the colors afterwards.");
@@ -569,7 +559,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         image_size: pad,
         no_background: this.transparent && area,
         ...style(r, ["outline", "detail", "view", "direction"]),
-        ...this.seed(),
       });
     }
 
@@ -587,7 +576,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         no_background: this.transparent,
         ...(color ? { color_image: color } : {}),
         ...style(r, ["outline", "detail", "view", "direction"]),
-        ...this.seed(),
       });
     }
 
@@ -598,7 +586,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         image: await this.b64(this.source(), pad),
         description: this.r.prompt,
         no_background: this.transparent,
-        ...this.seed(),
       });
     }
 
@@ -607,6 +594,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
     async proFlash(): Promise<AiResult> {
       const r = this.r;
       within(r.size, 256);
+      // Pro Flash takes a whole seed ≥ 0; core never chooses one, so it always gets 0.
       if (!r.source) {
         const pad = padSize(r.size, 16, 4);
         return this.post("create-image-pro-flash", pad, {
@@ -614,7 +602,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           image_size: pad,
           no_background: this.transparent,
           ...this.palette(),
-          ...this.flashSeed(),
+          seed: 0,
         });
       }
       const pad = padSize(r.size, 32, 4);
@@ -625,7 +613,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           mask_image: await this.mask(pad),
           description: r.prompt,
           no_background: this.transparent,
-          ...this.flashSeed(),
+          seed: 0,
         });
       return this.post("edit-image-pro-flash", pad, {
         image,
@@ -633,7 +621,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         description: r.prompt,
         no_background: this.transparent,
         ...(opt<boolean>(r, "keepColors", false) && { use_color_palette_correction: true }),
-        ...this.flashSeed(),
+        seed: 0,
       });
     }
 
@@ -650,7 +638,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         image_size: pad,
         no_background: this.transparent,
         ...(palette.target_palette ? { ...palette, style_options: { color_palette: false } } : {}),
-        ...this.seed(),
       });
     }
 
@@ -662,7 +649,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         inpainting_image: await this.sized(this.source(), pad),
         mask_image: { image: await this.mask(pad), size: pad },
         no_background: this.transparent,
-        ...this.seed(),
       });
     }
 
@@ -679,7 +665,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         image_size: pad,
         description,
         no_background: this.transparent,
-        ...this.seed(),
       });
     }
 
@@ -699,7 +684,8 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
               image: await this.b64(this.source()),
               ...(r.prompt && { description: r.prompt }),
               ...this.palette(),
-              ...(flash ? this.flashSeed() : this.seed()),
+              // Pro Flash takes a whole seed ≥ 0 (see proFlash()).
+              ...(flash && { seed: 0 }),
             }, "resample");
           }
           within(s, 2048);
@@ -715,7 +701,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
             fixer,
             // Faithful mode starts from the source, at the top of the spec's useful 100–300 range.
             ...(fixer && { init_image_strength: 300 }),
-            ...this.seed(),
           }, out.width !== s.width || out.height !== s.height ? "resample" : undefined);
         }
         case "remove-background": {
@@ -725,7 +710,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
             image_size: s,
             background_removal_task: opt(r, "complex", false) ? "remove_complex_background" : "remove_simple_background",
             ...(r.prompt ? { text: r.prompt } : {}),
-            ...this.seed(),
           });
         }
         case "reduce-colors":
@@ -779,7 +763,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
             target_size: target,
             no_background: this.transparent,
             ...(color ? { color_image: color } : {}),
-            ...this.seed(),
           }, "exact");
         }
         case "rotate": {
@@ -797,7 +780,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
             from_view: opt(r, "fromView", "side"),
             to_view: opt(r, "toView", "side"),
             ...(color ? { color_image: color } : {}),
-            ...this.seed(),
           });
         }
         case "rotations": {
@@ -807,7 +789,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
             first_frame_direction: opt(r, "from", "south"),
             ...(r.prompt ? { description: r.prompt } : {}),
             no_background: this.transparent,
-            ...this.seed(),
           });
         }
         case "animate":
@@ -830,14 +811,12 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
               frame_count: frames,
               no_background: this.transparent,
               ...style(r, ["direction", "view"]),
-              ...this.seed(),
             }, undefined, own)
             : await this.post("animate-with-text-v3", s, {
               first_frame,
               action: r.prompt,
               frame_count: frames,
               no_background: this.transparent,
-              ...this.seed(),
             });
           // Both jobs answer with first_frame unchanged, then frame_count new frames; the source is already the current frame.
           return res.images.length > frames ? { ...res, images: res.images.slice(-frames) } : res;
@@ -853,7 +832,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
               description: r.prompt,
               no_background: this.transparent,
               ...this.palette(),
-              ...this.seed(),
             },
             "resample",
           );
@@ -883,7 +861,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
             image_size: pad,
             no_background: this.transparent,
             ...this.palette(),
-            ...this.seed(),
           });
         }
         case "fill-between": {
@@ -899,7 +876,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
             image_size: pad,
             no_background: this.transparent,
             ...this.palette(),
-            ...this.seed(),
           });
         }
         case "copy-look": {
@@ -921,7 +897,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
             no_background: this.transparent,
             ...(r.prompt && { additional_instructions: r.prompt }),
             ...this.palette(),
-            ...this.seed(),
           });
           if (res.images.length < send.length) throw fail("bad-response");
           // One image per frame, in order; this frame stays as it was.
@@ -1011,12 +986,8 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
   return {
     models: () => MODELS,
 
-    async verify(signal, ctx) {
-      const { body } = await http<{ credits?: { usd?: number }; subscription?: { generations?: number } }>(
-        conn(ctx?.fetch ?? opts.fetch ?? ((i, init) => globalThis.fetch(i, init))),
-        `${base}/balance`,
-        { headers, signal },
-      );
+    async verify({ signal, fetch }) {
+      const { body } = await http<{ credits?: { usd?: number }; subscription?: { generations?: number } }>(conn(fetch), `${base}/balance`, { headers, signal });
       const parts: string[] = [];
       if (typeof body.credits?.usd === "number") parts.push(`$${body.credits.usd.toFixed(2)} credits`);
       const g = body.subscription?.generations;

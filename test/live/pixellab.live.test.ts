@@ -52,11 +52,10 @@ describe.skipIf(!SECRET)("PixelLab live", () => {
     size: { width: 32, height: 32 },
     background: "transparent",
     count: 1,
-    seed: 42,
   };
 
   it("verifies the key with /balance", async () => {
-    const account = await safe(provider.verify!(AbortSignal.timeout(30_000)));
+    const account = await safe(provider.verify!({ signal: AbortSignal.timeout(30_000), fetch }));
     expect(account?.summary).toMatch(/credits/);
     console.log(`live: balance ${account?.summary}`);
   });
@@ -74,7 +73,7 @@ describe.skipIf(!SECRET)("PixelLab live", () => {
     const mask = new Uint8Array(32 * 32);
     for (let y = 0; y < 12; y++) for (let x = 8; x < 24; x++) mask[y * 32 + x] = 1;
     const result = await safe(
-      provider.run({ ...base, prompt: "red potion with a golden star stopper", source: disc(), mask: { width: 32, height: 32, data: mask }, seed: 3 }, ctx()),
+      provider.run({ ...base, prompt: "red potion with a golden star stopper", source: disc(), mask: { width: 32, height: 32, data: mask } }, ctx()),
     );
     const png = await info(result.images[0]!);
     expect([png.width, png.height]).toEqual([32, 32]);
@@ -85,7 +84,7 @@ describe.skipIf(!SECRET)("PixelLab live", () => {
   it("rejects a bad key without echoing it", async () => {
     const bad = `pl-BADKEY-${Date.now()}-do-not-echo`;
     const e = (await createPixelLabProvider(bad)
-      .verify!(AbortSignal.timeout(30_000))
+      .verify!({ signal: AbortSignal.timeout(30_000), fetch })
       .catch((x: unknown) => x)) as { code?: string; status?: number; message?: string; detail?: string };
     expect(e.code).toBe("auth");
     expect(e.status).toBe(401);

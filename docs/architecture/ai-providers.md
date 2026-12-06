@@ -51,8 +51,27 @@ Round-4 port changes (6 December 2026), from the API challenge ([public-api §9]
 31. **The AI SDK bridge never hides other providers.** A model with a spec version the bridge doesn't know still yields a definition; its `connect` throws `unsupported`, so only that row breaks, visibly. `fromAiSdkImageModel((key) => model, { ..., origin })` is a BYOK form (`auth: "key"`) that builds the model from the user's key when the provider connects.
 32. **Progress.** `AiProgress.fraction` is clamped to 0–1; a value that is not a number is dropped.
 33. **Action hints for PixelLab's newer endpoints.** `AiActionInfo` gains `insert: "between"` (only the current and next frame are sent; the result frames go between them; refused on the last frame), `commit: "new-layer"` (Keep defaults to a new layer), `maxPromptLength` (overrides the model's) and `group` (`"Fix"`, `"Redraw"` or `"Frames"` in the More list). `AiRequest.current` is the index of the person's frame in `frames`.
+34. **One context for every provider call.** `models(ctx)` and `verify(ctx)` take a required `AiReadContext`, `{ signal, fetch }`, and `run(request, ctx)` takes `AiRunContext`, which extends it with `codec` and `progress`. A provider never needs the page's global `fetch`, so the built-in factories no longer take a `fetch` option. `estimate` is gone: nothing called it.
+35. **`connect` matches `auth`.** `AiProviderDefinition` is a union: `auth: "key"` definitions have `connect(key: string)`, and `"host"` and `"none"` definitions have `connect()`, so TypeScript catches a host provider that waits for a key, or a BYOK provider that forgets it.
+36. **No request seed.** `AiRequest.seed` is removed: the editor never set it. A provider may still return `AiOutputImage.seed`, which is recorded in the kept result's provenance. PixelLab's Pro Flash sends `seed: 0` itself, because that endpoint needs one.
+37. **Keyless OpenAI-compatible servers.** `openAi({ baseURL, auth: "none" })` skips the key dialog and sends no `Authorization` header; without `baseURL` it throws. Compatible means the OpenAI Images API (`/images/generations`, `/images/edits`, `GET /models`); OpenRouter's `/api/v1/images` is not supported this way.
+38. **Stored prompts.** The `prompts` preference (the last 20 prompts sent, a JSON array) holds the person's own words; `AiStorage` documents that hosts should store it no more durably than keys, or not at all.
 
-### Breaking changes in this round
+### Breaking changes in round 4
+
+The port stays experimental until 1.0, so round 4 breaks code written against rounds 2 and 3:
+
+- `models(signal, ctx?)` and `verify?(signal, ctx?)` are now `models(ctx)` and `verify?(ctx)` with a required `{ signal, fetch }` (ruling 34). Use `ctx.fetch`, never the global one.
+- `AiProvider.estimate` is removed.
+- `AiProviderDefinition` is a union on `auth`: `"key"` has `connect(key: string)`, `"host"` and `"none"` have `connect()`; `connect(null)` no longer type-checks (ruling 35). The parts are exported as `AiProviderDefinitionBase`, `AiKeyProviderDefinition` and `AiKeylessProviderDefinition`.
+- `AiRequest.seed` is removed (ruling 36).
+- `createOpenAiProvider`, `createGeminiProvider` and `createPixelLabProvider` no longer take a `fetch` option; the editor's fetch arrives in every context. `createOpenAiProvider(null, …)` makes a keyless provider.
+- `fromAiSdkImageModel()` no longer throws at creation for an unknown spec version; `connect` rejects with `unsupported` instead (ruling 31). Its host form returns `AiKeylessProviderDefinition` and its BYOK form `AiKeyProviderDefinition`.
+- A provider error with an unknown code now reaches `onActivity` as `unavailable` (ruling 29), and provider text, links and progress are bounded (rulings 30 and 32).
+
+Additions in round 4, not breaking: `http(…, { as: "blob" })` and `credentials` (ruling 27), `openAi({ auth: "none" })` (ruling 37), the BYOK form of the AI SDK bridge (ruling 31) and the action hints (ruling 33).
+
+### Breaking changes in rounds 2 and 3
 
 The AI port is experimental until 1.0 ([public-api §7](public-api.md#7-stability)); these changes from rounds 2 and 3 break code written against the first port:
 
@@ -88,7 +107,7 @@ The AI port is experimental until 1.0 ([public-api §7](public-api.md#7-stabilit
    ▼
  AiRuntime (src/ai/ai-runtime.ts)
    1. capture   { doc, sessionId, layerId, frameId, scope, window, mask, source } — commitFloating() first
-   2. request   AiRequest { model, prompt, size, source?, mask?, background, palette?, count, seed? }
+   2. request   AiRequest { model, prompt, size, source?, mask?, background, palette?, count }
    3. guard     model limits, prompt length, host allow-list  → refuse before any paid call
    4. run       provider.run(request, ctx{ signal(user ∪ timeout ∪ destroy), progress, fetch, codec })
    │                │  provider: choose endpoint, pad/upscale, encode mask, wrap prompt, POST, poll, DELETE on abort
@@ -218,7 +237,6 @@ export interface AiRequest {
   /** #rrggbb. strict = the document palette must win (core snaps afterwards in any case). */
   readonly palette?: { readonly colors: readonly string[]; readonly strict: boolean };
   readonly count: number;                      // 1 ≤ count ≤ maxCount; v1 UI sends 1
-  readonly seed?: number;
   readonly options?: Readonly<Record<string, boolean | number | string>>;
 }
 
@@ -226,7 +244,7 @@ export interface AiOutputImage {
   readonly image: Blob | AiRaster;             // PNG/WebP/JPEG blob or raw pixels
   /** "exact": already `size` (the provider padded and cropped back itself). "resample": any size; core fits it. */
   readonly fit: "exact" | "resample";
-  readonly seed?: number;
+  readonly seed?: number;                      // recorded in the kept result's provenance
 }
 export interface AiCost {
   readonly usd?: number;                       // only when the provider reports money (PixelLab usage.usd)
@@ -259,9 +277,11 @@ export interface AiCodec {
   decode(b: Blob): Promise<AiRaster>;
   crop(r: AiRaster, x: number, y: number, w: number, h: number): AiRaster;
 }
-export interface AiRunContext {
+export interface AiReadContext {
   readonly signal: AbortSignal;                // user Stop ∪ timeout ∪ workspace destroy
   readonly fetch: typeof fetch;                // always set; tests inject
+}
+export interface AiRunContext extends AiReadContext {
   readonly codec: AiCodec;
   progress(p: AiProgress): void;
 }
@@ -270,28 +290,33 @@ export interface AiRunContext {
 export interface AiAccount { readonly summary?: string }  // "$24.21 credits" — shown in the key dialog
 export interface AiProvider {
   /** Static data, or a free read (e.g. filter GET /v1/models). Must not bill. */
-  models(signal: AbortSignal): readonly AiModelInfo[] | Promise<readonly AiModelInfo[]>;
+  models(ctx: AiReadContext): readonly AiModelInfo[] | Promise<readonly AiModelInfo[]>;
   /** Free key check. Resolves with account info or throws AiError("auth"). */
-  verify?(signal: AbortSignal): Promise<AiAccount | void>;
-  /** Free pre-run estimate when the provider exposes one; otherwise omit. */
-  estimate?(request: AiRequest, signal: AbortSignal): Promise<AiCost | undefined>;
+  verify?(ctx: AiReadContext): Promise<AiAccount | void>;
   /** The paid call. Must honor ctx.signal, cancel remote jobs on abort, never retry a submit. */
   run(request: AiRequest, ctx: AiRunContext): Promise<AiResult>;
 }
 
 // ───────── how a host or app offers a provider ─────────
-export interface AiProviderDefinition {
+export interface AiProviderDefinitionBase {
   readonly id: string;                         // stable, /^[a-z0-9-]{1,32}$/
   readonly label: string;                      // "PixelLab", "PixelLab via PixelDoll"
   readonly origin: string;                     // shown before the first send: "api.pixellab.ai", or the host's name
-  readonly auth: "key" | "host";
-  readonly key?: { readonly label?: string; readonly getUrl?: string; readonly format?: RegExp };  // auth "key" only
   readonly links?: { readonly terms?: string; readonly privacy?: string; readonly console?: string };
   readonly notice?: readonly string[];         // provider-specific lines for the first-send notice (§9.2)
   readonly costLabel?: string;                 // "Uses PixelDoll credits"; overrides cost display
-  /** Lazily import and construct. `key` is null for auth "host". Must not make network requests. */
-  connect(key: string | null): Promise<AiProvider>;
 }
+/** Lazily import and construct in `connect`. Must not make network requests. */
+export interface AiKeyProviderDefinition extends AiProviderDefinitionBase {
+  readonly auth: "key";
+  readonly key?: { readonly label?: string; readonly getUrl?: string; readonly format?: RegExp };
+  connect(key: string): Promise<AiProvider>;
+}
+export interface AiKeylessProviderDefinition extends AiProviderDefinitionBase {
+  readonly auth: "host" | "none";             // the host holds the credentials, or there are none
+  connect(): Promise<AiProvider>;
+}
+export type AiProviderDefinition = AiKeyProviderDefinition | AiKeylessProviderDefinition;
 
 // ───────── host options (PixelEditorOptions.ai) ─────────
 export type AiScope = "create" | "selection" | "layer";
@@ -609,17 +634,17 @@ The key dialog ("AI providers", the only other modal):
 Shown once per provider origin, before the first paid call. "Send" is recorded with `setPreference("notice:<id>", "1")`. It is skipped when the host sets `notice: false`.
 
 > **Send to {label}?**
-> Your prompt and the pixels in {scope, e.g. "the selection (24×18)"} go directly from this browser to **{origin}** using your key. Pixiful has no server and never receives them. {label} bills your account, and its terms apply to what you send and get back. Pixiful is not affiliated with {label}.
+> Your words, your colors and the part of the picture being changed go straight from this browser to **{origin}**, never to Pixiful. {label} bills your account, and its terms apply. Pixiful isn't affiliated with {label}.
 > {definition.notice lines}
 > [Cancel] [Send]
 
 Provider lines:
 
-- **PixelLab:** "PixelLab may keep a copy in your PixelLab account."
+- **PixelLab:** "PixelLab may keep a copy in your account, and Pixel art Pro Flash and Pro may save results to your PixelLab gallery."
 - **OpenAI:** "OpenAI may keep requests for a limited time to check for abuse."
 - **Gemini:** "Google adds an invisible SynthID watermark to generated images. On the free tier, Google may use what you send to improve its products." (**Verify** the current Gemini API terms before shipping.)
 
-For a host provider, the generic paragraph becomes: "Your prompt and the pixels in {scope} go to {origin}." The host's `notice` string replaces it, and `notice: false` removes it.
+"its terms" links to `links.terms` when the definition has one. For a host or keyless provider, the generic paragraph becomes: "Your words, your colors and the part of the picture being changed go to **{origin}**." The host's `notice` string replaces it, and `notice: false` removes it.
 
 The "AI providers" dialog shows, under the list: "Pixiful is not affiliated with these providers. Each provider's terms and privacy policy apply." Each row carries its links. Provider names appear as plain text: no logos and no implied endorsement.
 

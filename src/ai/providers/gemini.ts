@@ -7,8 +7,8 @@
 import { baseUrl } from "../ai-error.js";
 import { fail, http, redact, type HttpFailure, type HttpOptions } from "../ai-http.js";
 import { chooseRatio, fitSource, RATIOS } from "../ai-image.js";
-import { listOr, pageFetch, pixelPrompt, tokenCost } from "../ai-shared.js";
-import type { AiModelInfo, AiProvider, AiRequest, AiResult } from "../types.js";
+import { listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
+import type { AiModelInfo, AiProvider, AiReadContext, AiRequest, AiResult } from "../types.js";
 
 const WIDE = [...RATIOS, "1:4", "4:1", "1:8", "8:1"] as const;
 
@@ -54,18 +54,18 @@ interface GenerateResponse {
   modelVersion?: string;
 }
 
-export function createGeminiProvider(key: string, opts: { baseURL?: string; fetch?: typeof fetch } = {}): AiProvider {
+export function createGeminiProvider(key: string, opts: { baseURL?: string } = {}): AiProvider {
   const base = baseUrl(opts.baseURL ?? "https://generativelanguage.googleapis.com/v1beta");
   const headers = { "x-goog-api-key": key };
   const conn = (f: typeof fetch): HttpOptions => ({ fetch: f, key, mapError });
-  const list = (signal: AbortSignal, f?: typeof fetch) =>
-    http<{ models?: { name?: unknown; supportedGenerationMethods?: unknown }[] }>(conn(pageFetch(f ?? opts.fetch)), `${base}/models?pageSize=1000`, { headers, signal });
+  const list = ({ signal, fetch }: AiReadContext) =>
+    http<{ models?: { name?: unknown; supportedGenerationMethods?: unknown }[] }>(conn(fetch), `${base}/models?pageSize=1000`, { headers, signal });
 
   return {
-    models(signal, ctx) {
+    models(ctx) {
       // A key restricted from ListModels (403) can still generate: then the known models are offered.
       return listOr(async () => {
-        const { body } = await list(signal, ctx?.fetch);
+        const { body } = await list(ctx);
         const listed = (body.models ?? []).map((m) => ({
           id: typeof m.name === "string" ? m.name.replace(/^models\//, "") : "",
           methods: Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [],
@@ -78,9 +78,9 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string; fetc
       }, () => SEEDS.map(info), ["auth", "cancelled"]);
     },
 
-    async verify(signal, ctx) {
+    async verify(ctx) {
       try {
-        await list(signal, ctx?.fetch);
+        await list(ctx);
       } catch (e) {
         // Google answers a bad key with API_KEY_INVALID (auth). A 403 that only blocks listing still lets
         // the key generate; a project without the API, or a key limited to websites, never can.

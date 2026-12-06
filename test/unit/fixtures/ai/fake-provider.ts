@@ -2,7 +2,7 @@
  * A test-only AI provider: records every call, answers with a scripted
  * result or error, and can hang until its signal aborts.
  */
-import type { AiModelInfo, AiProvider, AiProviderDefinition, AiRaster, AiRequest, AiResult, AiRunContext } from "../../../../src/ai/types.js";
+import type { AiKeyProviderDefinition, AiModelInfo, AiProvider, AiProviderDefinition, AiRaster, AiRequest, AiResult, AiRunContext } from "../../../../src/ai/types.js";
 
 export const pixelModel: AiModelInfo = {
   id: "pixel", label: "Pixel", kind: "pixel", edit: "mask", transparency: "native", palette: "enforce",
@@ -35,7 +35,8 @@ export interface FakeScript {
 }
 
 export interface FakeProvider {
-  definition: AiProviderDefinition;
+  /** Typed as a key definition so tests can swap connect; `def` may still make it host or none. */
+  definition: AiKeyProviderDefinition;
   runs: AiRequest[];
   contexts: AiRunContext[];
   verifies: number;
@@ -69,6 +70,6 @@ export function fakeProvider(script: FakeScript = {}, def: Partial<AiProviderDef
       return provider;
     },
     ...def,
-  };
+  } as AiKeyProviderDefinition;
   return fake;
 }

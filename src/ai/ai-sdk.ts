@@ -7,7 +7,7 @@
  */
 import { AiError } from "./ai-error.js";
 import { chooseRatio, fitMask, fitSource } from "./ai-image.js";
-import type { AiErrorCode, AiModelInfo, AiProvider, AiProviderDefinition, AiWarning } from "./types.js";
+import type { AiErrorCode, AiModelInfo, AiKeylessProviderDefinition, AiKeyProviderDefinition, AiProvider, AiProviderDefinition, AiWarning } from "./types.js";
 
 export interface AiSdkFile {
   type: "file";
@@ -74,7 +74,7 @@ function warning(w: unknown): AiWarning {
 export interface AiSdkKeyInfo extends AiSdkBridgeInfo {
   /** Shown before the first send, for example "fal.run". */
   origin: string;
-  key?: AiProviderDefinition["key"];
+  key?: AiKeyProviderDefinition["key"];
   links?: AiProviderDefinition["links"];
 }
 
@@ -84,8 +84,8 @@ export interface AiSdkKeyInfo extends AiSdkBridgeInfo {
  * model is built from it when the provider connects (auth "key"). A spec version this bridge doesn't
  * know fails at connect as "unsupported", so only this provider is affected.
  */
-export function fromAiSdkImageModel(model: (key: string) => AiSdkImageModelLike, info: AiSdkKeyInfo): AiProviderDefinition;
-export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: AiSdkBridgeInfo): AiProviderDefinition;
+export function fromAiSdkImageModel(model: (key: string) => AiSdkImageModelLike, info: AiSdkKeyInfo): AiKeyProviderDefinition;
+export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: AiSdkBridgeInfo): AiKeylessProviderDefinition;
 export function fromAiSdkImageModel(source: AiSdkImageModelLike | ((key: string) => AiSdkImageModelLike), info: AiSdkBridgeInfo & Partial<AiSdkKeyInfo>): AiProviderDefinition {
   const keyed = typeof source === "function";
   const provider = (model: AiSdkImageModelLike): AiProvider => {
@@ -114,7 +114,7 @@ export function fromAiSdkImageModel(source: AiSdkImageModelLike | ((key: string)
             n: req.count,
             size: info.size?.({ width: w, height: h }),
             aspectRatio: info.size ? undefined : (chooseRatio(w, h) as `${number}:${number}`),
-            seed: req.seed,
+            seed: undefined,
             ...(files && { files }),
             ...(mask && { mask }),
             providerOptions: info.providerOptions ?? {},

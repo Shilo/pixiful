@@ -1,24 +1,24 @@
 /**
  * OpenAI Images adapter (https://api.openai.com/v1, Bearer auth), or any
- * OpenAI-compatible service through `baseURL`. Raw fetch, no dependencies.
+ * service that implements the OpenAI Images API (POST /images/generations and
+ * /images/edits) through `baseURL`, with or without a key. Raw fetch, no dependencies.
  * General image models: the adapter asks for pixel art in words, and core
  * resamples, snaps and clips. See docs/architecture/ai-providers.md §4.2.
  */
 import { baseUrl } from "../ai-error.js";
 import { fail, http, type HttpFailure, type HttpOptions } from "../ai-http.js";
 import { fitMask, fitSource, type Size } from "../ai-image.js";
-import { listOr, pageFetch, pixelPrompt, tokenCost } from "../ai-shared.js";
-import type { AiModelInfo, AiOptionInfo, AiProvider, AiRequest, AiResult, AiRunContext } from "../types.js";
+import { listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
+import type { AiModelInfo, AiOptionInfo, AiProvider, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
 import { chooseSize } from "./openai-util.js";
 
 export interface OpenAiOptions {
-  /** An OpenAI-compatible service (https, or http on localhost only). Every model it lists is offered. */
+  /** A service that implements the OpenAI Images API (https, or http on localhost only). Every model it lists is offered. */
   readonly baseURL?: string;
   /** Shown in messages and cost notes. Default "OpenAI", or the host of `baseURL`. */
   readonly label?: string;
   /** The models to offer instead of reading GET /models: ids, or ids with overrides. */
   readonly models?: readonly (string | (Partial<AiModelInfo> & { readonly id: string }))[];
-  readonly fetch?: typeof fetch;
 }
 
 const QUALITY: AiOptionInfo = {
@@ -81,26 +81,27 @@ const seedOf = (id: string): Seed =>
   SEEDS.find((s) => s.id === id) ??
   (isGpt(id) ? { id, label: id.replace(/^gpt-image-/, "GPT Image ").replace(/-/g, " "), transparent: false } : { id, label: id, transparent: false });
 
-export function createOpenAiProvider(key: string, opts: OpenAiOptions = {}): AiProvider {
+/** `key` null: a service that takes no key (a local server); no Authorization header is sent. */
+export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {}): AiProvider {
   const compat = !!opts.baseURL;
   const base = baseUrl(opts.baseURL ?? "https://api.openai.com/v1");
   const label = opts.label ?? (compat ? new URL(base).host : "OpenAI");
   const billed = compat ? undefined : label;
-  const headers = { authorization: `Bearer ${key}` };
+  const headers: Record<string, string> = key ? { authorization: `Bearer ${key}` } : {};
   const conn = (f: typeof fetch): HttpOptions => ({ fetch: f, key, mapError });
 
-  const list = async (signal: AbortSignal, f?: typeof fetch) =>
-    ((await http<{ data?: { id?: unknown }[] }>(conn(pageFetch(f ?? opts.fetch)), `${base}/models`, { headers, signal })).body.data ?? [])
+  const list = async ({ signal, fetch }: AiReadContext) =>
+    ((await http<{ data?: { id?: unknown }[] }>(conn(fetch), `${base}/models`, { headers, signal })).body.data ?? [])
       .map((m) => m.id)
       .filter((id): id is string => typeof id === "string");
 
   return {
-    async models(signal, ctx) {
+    async models(ctx) {
       if (opts.models) return opts.models.map((m) => (typeof m === "string" ? info(seedOf(m), billed) : { ...info(seedOf(m.id), billed), ...m }));
       // A compatible service: every model it lists, never OpenAI's own seeds; a failure is reported.
-      if (compat) return (await list(signal, ctx?.fetch)).map((id) => info(seedOf(id)));
+      if (compat) return (await list(ctx)).map((id) => info(seedOf(id)));
       return listOr(async () => {
-        const ids = new Set(await list(signal, ctx?.fetch));
+        const ids = new Set(await list(ctx));
         const known = SEEDS.filter((s) => ids.has(s.id));
         // Newer family members the seed table doesn't know yet (skip dated snapshots).
         const extra = [...ids]
@@ -112,9 +113,9 @@ export function createOpenAiProvider(key: string, opts: OpenAiOptions = {}): AiP
       }, () => SEEDS.map((s) => info(s, billed)));
     },
 
-    async verify(signal, ctx) {
+    async verify(ctx) {
       try {
-        await list(signal, ctx?.fetch);
+        await list(ctx);
       } catch (e) {
         // With the models named by the app, a service without GET /models still has a usable key.
         const code = (e as { code?: unknown })?.code;

@@ -157,7 +157,6 @@ export interface AiRequest {
   readonly palette?: { readonly colors: readonly string[]; readonly strict: boolean };
   /** 1 ≤ count ≤ maxCount. */
   readonly count: number;
-  readonly seed?: number;
   readonly options?: Readonly<Record<string, boolean | number | string>>;
 }
 
@@ -169,6 +168,7 @@ export interface AiOutputImage {
    * Default: "exact" when the image is the target size, else "resample".
    */
   readonly fit?: "exact" | "resample";
+  /** The seed the provider used, when it reports one; recorded in the commit's provenance. */
   readonly seed?: number;
 }
 
@@ -203,7 +203,7 @@ export interface AiProgress {
   readonly stage: "sending" | "queued" | "running" | "receiving";
   readonly queuePosition?: number;
   readonly etaSeconds?: number;
-  /** Only when trustworthy. */
+  /** 0–1, only when trustworthy. Core clamps it and drops a value that isn't a number. */
   readonly fraction?: number;
 }
 
@@ -223,11 +223,16 @@ export interface AiCodec {
   crop(r: AiRaster, x: number, y: number, w: number, h: number): AiRaster;
 }
 
-export interface AiRunContext {
-  /** User Stop ∪ timeout ∪ workspace destroy. */
+/** What the runtime passes to every provider call. */
+export interface AiReadContext {
+  /** A run: user Stop ∪ timeout ∪ workspace destroy. A free read: its own timeout ∪ destroy. */
   readonly signal: AbortSignal;
-  /** Always set; tests inject. */
+  /** The editor's fetch. Always set; use it, never the global one (hosts and tests inject one). */
   readonly fetch: typeof fetch;
+}
+
+/** What the runtime passes to `run`: the read context plus the codec and progress. */
+export interface AiRunContext extends AiReadContext {
   readonly codec: AiCodec;
   progress(p: AiProgress): void;
 }
@@ -239,40 +244,26 @@ export interface AiAccount {
   readonly summary?: string;
 }
 
-/** What the runtime passes to the free reads (`models`, `verify`). */
-export interface AiReadContext {
-  /** The editor's fetch; tests inject one. */
-  readonly fetch: typeof fetch;
-}
-
 export interface AiProvider {
   /** Static data, or a free read. Must not bill. */
-  models(signal: AbortSignal, ctx?: AiReadContext): readonly AiModelInfo[] | Promise<readonly AiModelInfo[]>;
+  models(ctx: AiReadContext): readonly AiModelInfo[] | Promise<readonly AiModelInfo[]>;
   /** Free key check. Resolves with account info or throws an AiFailure with code "auth". */
-  verify?(signal: AbortSignal, ctx?: AiReadContext): Promise<AiAccount | void>;
-  /** Free pre-run estimate when the provider exposes one. */
-  estimate?(request: AiRequest, signal: AbortSignal): Promise<AiCost | undefined>;
+  verify?(ctx: AiReadContext): Promise<AiAccount | void>;
   /** The paid call. Must honor ctx.signal, cancel remote jobs on abort, never retry a submit. */
   run(request: AiRequest, ctx: AiRunContext): Promise<AiResult>;
 }
 
 // ───────── how a host or app offers a provider ─────────
 
-export interface AiProviderDefinition {
+/** What every provider definition has, whatever its `auth`. */
+export interface AiProviderDefinitionBase {
   /** Stable, /^[a-z0-9-]{1,32}$/. */
   readonly id: string;
   /** "PixelLab", "PixelLab via PixelDoll". */
   readonly label: string;
   /** Shown before the first send: "api.pixellab.ai", or the host's name. */
   readonly origin: string;
-  /**
-   * "key": the user pastes a key. "host": the host app holds the credentials. "none": no key at all
-   * (for example a local server). Only "key" asks for a key; a provider with another value is used
-   * once Edit › Generate with AI finds it (or `ready: true` shows the tool at start-up).
-   */
-  readonly auth: "key" | "host" | "none";
-  /** auth "key" only. */
-  readonly key?: { readonly label?: string; readonly getUrl?: string; readonly format?: RegExp };
+  /** https only; any other link is dropped. */
   readonly links?: { readonly terms?: string; readonly privacy?: string; readonly console?: string };
   /** Provider-specific lines for the first-send notice. */
   readonly notice?: readonly string[];
@@ -280,9 +271,30 @@ export interface AiProviderDefinition {
   readonly costLabel?: string;
   /** One line for the setup dialog, for example "Made for pixel art". */
   readonly tagline?: string;
-  /** Lazily import and construct. `key` is null unless auth is "key". Must not make network requests. */
-  connect(key: string | null): Promise<AiProvider>;
 }
+
+/** The user pastes a key, which the editor checks (`verify`) and keeps through `AiStorage`. */
+export interface AiKeyProviderDefinition extends AiProviderDefinitionBase {
+  readonly auth: "key";
+  /** `getUrl` must be https. */
+  readonly key?: { readonly label?: string; readonly getUrl?: string; readonly format?: RegExp };
+  /** Lazily import and construct with the user's key. Must not make network requests. */
+  connect(key: string): Promise<AiProvider>;
+}
+
+/**
+ * "host": the host app holds the credentials. "none": no key at all (for example a local server).
+ * Such a provider is used once Edit › Generate with AI finds it (or `ready: true` shows the tool at start-up).
+ */
+export interface AiKeylessProviderDefinition extends AiProviderDefinitionBase {
+  readonly auth: "host" | "none";
+  readonly key?: undefined;
+  /** Lazily import and construct. Must not make network requests. */
+  connect(): Promise<AiProvider>;
+}
+
+/** How a host or app offers a provider; `connect` takes the key only when `auth` is "key". */
+export type AiProviderDefinition = AiKeyProviderDefinition | AiKeylessProviderDefinition;
 
 // ───────── host options (PixelEditorOptions.ai) ─────────
 
@@ -296,7 +308,11 @@ export interface AiStorage {
   removeKey(providerId: string): void | Promise<void>;
   /** Choices offered in the key dialog; the first is the default. Default ["session"]. */
   readonly persistence?: readonly AiKeyPersistence[];
-  /** Names: "model", "notice:<providerId>", "palette", "ready" (set to "1" after the first key check succeeds). */
+  /**
+   * Names: "model", "notice:<providerId>", "palette", "ready" (set to "1" after the first key check
+   * succeeds) and "prompts": the person's last 20 sent prompts, as a JSON array of strings (↑ and
+   * Recent). "prompts" holds user text: store it no more durably than the key, or not at all.
+   */
   getPreference?(name: string): string | null | Promise<string | null>;
   setPreference?(name: string, value: string | null): void | Promise<void>;
 }

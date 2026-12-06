@@ -26,14 +26,14 @@ const seen: unknown[] = [];
 async function run(over: Partial<AiRequest>, ...responses: Parameters<typeof queue>) {
   const f = fakeFetch(queue(...responses));
   const { ctx } = context(f);
-  const result = await createGeminiProvider(KEY, { fetch: f }).run(req(over), ctx);
+  const result = await createGeminiProvider(KEY).run(req(over), ctx);
   seen.push(result.sentPrompt, ...f.calls.map((c) => c.url));
   return { result, calls: f.calls };
 }
 async function failure(over: Partial<AiRequest>, ...responses: Parameters<typeof queue>) {
   const f = fakeFetch(queue(...responses));
   const { ctx } = context(f);
-  const error = (await createGeminiProvider(KEY, { fetch: f }).run(req(over), ctx).catch((e) => e)) as AiFailure;
+  const error = (await createGeminiProvider(KEY).run(req(over), ctx).catch((e) => e)) as AiFailure;
   seen.push(error.message, error.detail, ...f.calls.map((c) => c.url));
   return error;
 }
@@ -41,7 +41,7 @@ async function failure(over: Partial<AiRequest>, ...responses: Parameters<typeof
 describe("Gemini models", () => {
   it("filters the seeds by GET /models with the key in a header", async () => {
     const f = fakeFetch(queue(json(200, { models: [{ name: "models/gemini-2.5-flash-image" }, { name: "models/gemini-3-pro-image" }, { name: "models/gemini-2.5-pro" }] })));
-    const models = await createGeminiProvider(KEY, { fetch: f }).models(signal);
+    const models = await createGeminiProvider(KEY).models({ signal, fetch: f });
     expect(models.map((m) => m.id)).toEqual(["gemini-3-pro-image", "gemini-2.5-flash-image"]);
     expect(models[0]).toMatchObject({ kind: "image", edit: "source", palette: "hint" });
     // Defaults: one image per call, no native transparency.
@@ -60,18 +60,18 @@ describe("Gemini models", () => {
         { name: "models/gemini-4-pro", supportedGenerationMethods: ["generateContent"] },
       ],
     };
-    const models = await createGeminiProvider(KEY, { fetch: fakeFetch(queue(json(200, list))) }).models(signal);
+    const models = await createGeminiProvider(KEY).models({ signal, fetch: fakeFetch(queue(json(200, list))) });
     expect(models.map((m) => m.id)).toEqual(["gemini-4-flash-image"]);
     expect(models[0]).toMatchObject({ kind: "image", edit: "source" });
-    const none = await createGeminiProvider(KEY, { fetch: fakeFetch(queue(json(200, { models: [{ name: "models/gemini-4-pro" }] }))) }).models(signal);
+    const none = await createGeminiProvider(KEY).models({ signal, fetch: fakeFetch(queue(json(200, { models: [{ name: "models/gemini-4-pro" }] }))) });
     expect(none.map((m) => m.id)).toContain("gemini-nano-banana-2.1");
   });
 
   it("falls back to the seeds silently, but reports a bad key", async () => {
-    const down = await createGeminiProvider(KEY, { fetch: fakeFetch(queue(new TypeError("Failed to fetch"))) }).models(signal);
+    const down = await createGeminiProvider(KEY).models({ signal, fetch: fakeFetch(queue(new TypeError("Failed to fetch"))) });
     expect(down.map((m) => m.id)).toContain("gemini-3.1-flash-image");
     const bad = json(400, { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT", details: [{ reason: "API_KEY_INVALID" }] } });
-    await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(bad)) }).models(signal)).rejects.toMatchObject({ code: "auth" });
+    await expect(createGeminiProvider(KEY).models({ signal, fetch: fakeFetch(queue(bad)) })).rejects.toMatchObject({ code: "auth" });
   });
 
   it("chooses the closest supported aspect ratio", () => {
@@ -150,21 +150,21 @@ describe("Gemini run", () => {
 describe("Gemini listing with a restricted key (round 3)", () => {
   const denied = () => json(403, { error: { code: 403, message: "Method doesn't allow unregistered callers.", status: "PERMISSION_DENIED" } });
   it("falls back to the known models when the key may not list them, and the check still passes", async () => {
-    const models = await createGeminiProvider(KEY, { fetch: fakeFetch(queue(denied())) }).models(signal);
+    const models = await createGeminiProvider(KEY).models({ signal, fetch: fakeFetch(queue(denied())) });
     expect(models.map((m) => m.id)).toContain("gemini-nano-banana-2.1");
-    await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(denied())) }).verify!(signal)).resolves.toEqual({});
+    await expect(createGeminiProvider(KEY).verify!({ signal, fetch: fakeFetch(queue(denied())) })).resolves.toEqual({});
   });
 
   it("fails the check, with the fix, when the project lacks the API or the key is limited to websites", async () => {
     const off = () => json(403, { error: { code: 403, message: "Generative Language API has not been used in project 1 before or it is disabled.", status: "PERMISSION_DENIED", details: [{ reason: "SERVICE_DISABLED" }] } });
     const web = () => json(403, { error: { code: 403, message: "Requests from referer <empty> are blocked.", status: "PERMISSION_DENIED", details: [{ reason: "API_KEY_HTTP_REFERRER_BLOCKED" }] } });
-    await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(off())) }).verify!(signal)).rejects.toMatchObject({ code: "forbidden", message: "Turn on the Gemini API for this key." });
-    await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(web())) }).verify!(signal)).rejects.toMatchObject({ code: "forbidden", message: "Use a key without website limits." });
+    await expect(createGeminiProvider(KEY).verify!({ signal, fetch: fakeFetch(queue(off())) })).rejects.toMatchObject({ code: "forbidden", message: "Turn on the Gemini API for this key." });
+    await expect(createGeminiProvider(KEY).verify!({ signal, fetch: fakeFetch(queue(web())) })).rejects.toMatchObject({ code: "forbidden", message: "Use a key without website limits." });
   });
 
   it("still reports a bad key from both", async () => {
     const bad = () => json(400, { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT", details: [{ reason: "API_KEY_INVALID" }] } });
-    await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(bad())) }).models(signal)).rejects.toMatchObject({ code: "auth" });
-    await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(bad())) }).verify!(signal)).rejects.toMatchObject({ code: "auth" });
+    await expect(createGeminiProvider(KEY).models({ signal, fetch: fakeFetch(queue(bad())) })).rejects.toMatchObject({ code: "auth" });
+    await expect(createGeminiProvider(KEY).verify!({ signal, fetch: fakeFetch(queue(bad())) })).rejects.toMatchObject({ code: "auth" });
   });
 });

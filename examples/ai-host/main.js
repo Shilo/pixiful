@@ -116,7 +116,7 @@ const patterns = {
           throw new AiError("refused", "Refused.", { detail: "The demo refuses prompts that contain the word “fail”." });
         }
         const words = req.prompt.toLowerCase();
-        const seed = req.seed ?? Math.floor(Math.random() * 1000);
+        const seed = Math.floor(Math.random() * 1000);
         const kind = PATTERNS.find((p) => words.includes(p.replace(/s$/, ""))) ?? PATTERNS[seed % PATTERNS.length];
         ctx.progress({ stage: "receiving" });
         return {

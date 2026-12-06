@@ -34,7 +34,7 @@ afterAll(() => {
 async function run(over: Partial<AiRequest>, ...responses: Parameters<typeof queue>) {
   const f = fakeFetch(queue(...responses));
   const { ctx, progress, codec } = context(f);
-  const p = createPixelLabProvider(KEY, { fetch: f }).run(req(over), ctx);
+  const p = createPixelLabProvider(KEY).run(req(over), ctx);
   try {
     const result = await settle(p);
     seen.push(result.warnings, result.sentPrompt);
@@ -48,7 +48,7 @@ async function run(over: Partial<AiRequest>, ...responses: Parameters<typeof que
 async function failure(over: Partial<AiRequest>, ...responses: Parameters<typeof queue>): Promise<{ error: AiFailure; calls: Call[] }> {
   const f = fakeFetch(queue(...responses));
   const { ctx } = context(f);
-  const error = (await settle(createPixelLabProvider(KEY, { fetch: f }).run(req(over), ctx)).then(
+  const error = (await settle(createPixelLabProvider(KEY).run(req(over), ctx)).then(
     () => expect.unreachable("should fail"),
     (e: AiFailure) => e,
   )) as AiFailure;
@@ -65,7 +65,7 @@ afterEach(() => vi.useRealTimers());
 
 describe("PixelLab models", () => {
   it("declares three models with limits and the shared action list", () => {
-    const models = createPixelLabProvider(KEY).models(new AbortController().signal) as readonly any[];
+    const models = createPixelLabProvider(KEY).models({ signal: new AbortController().signal, fetch: fetch }) as readonly any[];
     expect(models.map((m) => m.id)).toEqual(["pixel-art", "pixel-art-pro-flash", "pixel-art-pro"]);
     expect(models.map((m) => m.label)).toEqual(["Pixel art", "Pixel art Pro Flash", "Pixel art Pro"]);
     // An unmasked Pixel art edit goes up to 256 (edit-image-pixen); the legacy masked inpaint refuses above 200 itself.
@@ -137,7 +137,7 @@ describe("PixelLab models", () => {
 describe("PixelLab verify", () => {
   it("reads the balance with safe fetch defaults", async () => {
     const f = fakeFetch(queue(json(200, { credits: { type: "usd", usd: 24.2147 }, subscription: { type: "generations", status: "active", generations: 0, total: 10000 } })));
-    const account = await createPixelLabProvider(KEY, { fetch: f }).verify!(new AbortController().signal);
+    const account = await createPixelLabProvider(KEY).verify!({ signal: new AbortController().signal, fetch: f });
     expect(account).toEqual({ summary: "$24.21 credits · 0 generations left" });
     const c = f.calls[0]!;
     expect(c.url).toBe(`${BASE}/balance`);
@@ -148,7 +148,7 @@ describe("PixelLab verify", () => {
 
   it("throws auth on 401 without echoing the key", async () => {
     const f = fakeFetch(queue(json(401, { detail: `Invalid API token ${KEY}` })));
-    const e = (await createPixelLabProvider(KEY, { fetch: f }).verify!(new AbortController().signal).catch((x) => x)) as AiFailure;
+    const e = (await createPixelLabProvider(KEY).verify!({ signal: new AbortController().signal, fetch: f }).catch((x) => x)) as AiFailure;
     expect(e.code).toBe("auth");
     expect(e.status).toBe(401);
     expect(e.detail).toBe("Invalid API token ••••");
@@ -158,7 +158,7 @@ describe("PixelLab verify", () => {
 
 describe("PixelLab Pixel art", () => {
   it("creates with pixen at 32×32 (golden body)", async () => {
-    const { result, calls, progress } = await run({ seed: 42, options: { outline: "single color black outline", detail: "" } }, syncOk());
+    const { result, calls, progress } = await run({ options: { outline: "single color black outline", detail: "" } }, syncOk());
     expect(calls).toHaveLength(1);
     expect(endpoint(calls[0])).toBe("/create-image-pixen");
     expect(calls[0]!.method).toBe("POST");
@@ -168,7 +168,6 @@ describe("PixelLab Pixel art", () => {
       image_size: { width: 32, height: 32 },
       no_background: true,
       outline: "single color black outline",
-      seed: 42,
     });
     expect(result.images).toHaveLength(1);
     expect(result.images[0]!.fit).toBe("exact");
@@ -258,7 +257,7 @@ describe("PixelLab Pixel art", () => {
 
   it("edits the whole source with the edit-image-pixen job and reports the queue", async () => {
     const { calls, result, progress } = await run(
-      { size: { width: 32, height: 32 }, source: raster(32, 32), seed: 5 },
+      { size: { width: 32, height: 32 }, source: raster(32, 32) },
       submitted(),
       processing({ type: "connected", queue_position: 2, estimated_wait_seconds: 30, progress: 0.1 }),
       processing({ type: "message_progress", queue_position: 0, progress: 0.4 }),
@@ -274,7 +273,6 @@ describe("PixelLab Pixel art", () => {
       image: { type: "base64", base64: expect.any(String), format: "png" },
       description: "red health potion",
       no_background: true,
-      seed: 5,
     });
     expect(result.images).toHaveLength(1);
     expect(result.cost).toEqual({ usd: 0.00699 });
@@ -291,7 +289,7 @@ describe("PixelLab Pixel art", () => {
       return replies[i]!;
     });
     const { ctx } = context(f);
-    await settle(createPixelLabProvider(KEY, { fetch: f }).run(req({ source: raster(32, 32) }), ctx), 250);
+    await settle(createPixelLabProvider(KEY).run(req({ source: raster(32, 32) }), ctx), 250);
     expect(times.slice(1).map((t, i) => t - times[i]!)).toEqual([2000, 3000, 4500, 6750, 8000, 8000, 8000]);
   });
 
@@ -328,7 +326,7 @@ describe("PixelLab Pixel art", () => {
     const ac = new AbortController();
     const f = fakeFetch((c) => (c.method === "DELETE" ? json(200, {}) : c.url.endsWith("/edit-image-pixen") ? submitted() : processing({ queue_position: 1 })));
     const { ctx } = context(f, ac.signal);
-    const p = createPixelLabProvider(KEY, { fetch: f }).run(req({ source: raster(32, 32) }), ctx);
+    const p = createPixelLabProvider(KEY).run(req({ source: raster(32, 32) }), ctx);
     p.catch(() => {});
     await vi.advanceTimersByTimeAsync(2100);
     ac.abort();
@@ -404,7 +402,7 @@ describe("PixelLab Pro", () => {
   it("returns every generate-image-v2 candidate", async () => {
     const images = Array.from({ length: 64 }, () => ({ type: "base64", width: 32, height: 32, base64: SLIME_32 }));
     const { calls, result } = await run(
-      { model: "pixel-art-pro", palette: { colors: ["#081820", "#346856"], strict: true }, seed: 11 },
+      { model: "pixel-art-pro", palette: { colors: ["#081820", "#346856"], strict: true } },
       submitted(),
       completed({ images }, usd(0.08214)),
     );
@@ -415,7 +413,6 @@ describe("PixelLab Pro", () => {
       no_background: true,
       target_palette: { colors: ["#081820", "#346856"] },
       style_options: { color_palette: false },
-      seed: 11,
     });
     expect(result.images).toHaveLength(64);
   });
@@ -536,14 +533,14 @@ describe("PixelLab actions", () => {
     const frames = [raster(32, 32), raster(32, 32), raster(32, 32)];
     const palette = { colors: ["#000000", "#ffffff"], strict: true };
     const { calls, result } = await run(
-      { action: "edit-frames", prompt: "red cape", frames, current: 1, palette, seed: 3 },
+      { action: "edit-frames", prompt: "red cape", frames, current: 1, palette },
       submitted(),
       completed({ images: frames.map(() => ({ base64: POTION_32 })) }),
     );
     expect(endpoint(calls[0])).toBe("/edit-animation-v2");
     const b = body(calls[0]);
-    expect(Object.keys(b).sort()).toEqual(["description", "frames", "image_size", "no_background", "seed", "target_palette"]);
-    expect(b).toMatchObject({ description: "red cape", image_size: { width: 32, height: 32 }, no_background: true, target_palette: { colors: ["#000000", "#ffffff"] }, seed: 3 });
+    expect(Object.keys(b).sort()).toEqual(["description", "frames", "image_size", "no_background", "target_palette"]);
+    expect(b).toMatchObject({ description: "red cape", image_size: { width: 32, height: 32 }, no_background: true, target_palette: { colors: ["#000000", "#ffffff"] } });
     expect(b.frames).toHaveLength(3);
     expect(b.frames[0]).toEqual({ image: { type: "base64", base64: expect.any(String), format: "png" }, size: { width: 32, height: 32 } });
     expect(result.images).toHaveLength(3);
@@ -599,7 +596,7 @@ describe("PixelLab round-4 actions", () => {
   it("Make a long animation: animate-pixminimax, frames in steps of 4, the echoed first frame dropped", async () => {
     const images = [{ base64: POTION_32 }, ...Array.from({ length: 12 }, () => ({ base64: STAR_32 }))];
     const { calls, result } = await run(
-      { ...src, action: "animate-long", prompt: "swinging a sword", options: { frames: 13, direction: "east", view: "" }, seed: 9 },
+      { ...src, action: "animate-long", prompt: "swinging a sword", options: { frames: 13, direction: "east", view: "" } },
       submitted(),
       completed({ images }),
     );
@@ -610,7 +607,6 @@ describe("PixelLab round-4 actions", () => {
       frame_count: 12,
       no_background: true,
       direction: "east",
-      seed: 9,
     });
     expect(result.images).toHaveLength(12);
     expect(Buffer.from(await (result.images[0]!.image as Blob).arrayBuffer()).toString("base64")).toBe(STAR_32);
@@ -810,13 +806,12 @@ describe("PixelLab round-4 actions", () => {
 
   it("Convert to pixel art follows the model: image-to-pixelart-pro and -pro-flash choose the size", async () => {
     const palette = { colors: ["#000000", "#ffffff"], strict: true };
-    const pro = await run({ ...src, model: "pixel-art-pro", action: "pixelate", prompt: "soft shading", palette, options: { maxColors: "4" }, seed: 4 }, submitted(), completed({ image: { base64: pngHeader(16, 16) } }));
+    const pro = await run({ ...src, model: "pixel-art-pro", action: "pixelate", prompt: "soft shading", palette, options: { maxColors: "4" } }, submitted(), completed({ image: { base64: pngHeader(16, 16) } }));
     expect(endpoint(pro.calls[0])).toBe("/image-to-pixelart-pro");
     expect(body(pro.calls[0])).toEqual({
       image: { type: "base64", base64: expect.any(String), format: "png" },
       description: "soft shading",
       target_palette: { colors: ["#000000", "#ffffff"], max_colors: 4 },
-      seed: 4,
     });
     expect(pro.result.images[0]!.fit).toBe("resample");
     const flash = await run({ ...src, model: "pixel-art-pro-flash", action: "pixelate" }, submitted(), completed({ images: [{ base64: pngHeader(16, 16) }] }));
