@@ -83,7 +83,7 @@ test.describe("accessibility", () => {
     expect(step).toBe("0ms");
   });
   test("the Generate tool: setup, the notice and every prompt bar state have no violations", async ({ page }) => {
-    test.slow(); // seven full axe passes
+    test.slow(); // nine full axe passes
     let hold = true;
     let status = 200;
     await mockProviders(page, (req) => {
@@ -107,6 +107,11 @@ test.describe("accessibility", () => {
     await check("setup");
     await setUpKey(page, "PixelLab", "pl-test-a11y-0000");
     await check("idle");
+    // A press in the empty field lists examples (R1).
+    await prompt(page).click();
+    await expect(ed.getByRole("listbox", { name: "Try one" })).toBeVisible();
+    await check("examples");
+    await prompt(page).press("Escape");
     // Saving the key accepted the notice; forget that so the notice itself is checked too.
     await page.evaluate(() => localStorage.removeItem("pixiful:ai:notice:pixellab"));
     await generate(page, "a frog");
@@ -121,6 +126,10 @@ test.describe("accessibility", () => {
     await generate(page, "a frog");
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     await check("results");
+    // Two results: the Results strip (R3).
+    await ed.getByRole("button", { name: "Try again" }).click();
+    await expect(ed.getByRole("listbox", { name: "Results" }).getByRole("option")).toHaveCount(2);
+    await check("result strip");
     await ed.getByRole("button", { name: "Tool options" }).first().click();
     await check("model popover");
     await page.keyboard.press("Escape");

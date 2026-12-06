@@ -551,3 +551,194 @@ test.describe("app storage", () => {
     await expect(e.getByText("Add a key to start.")).toBeVisible();
   });
 });
+
+// ─────────────────────────────────────────────── round 3: help around the prompt and the results
+
+/** The stage canvas's pixel over document pixel (x, y), as drawn (the preview included). */
+async function probe(page: Page, x: number, y: number): Promise<number[]> {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  return page.evaluate(([px, py]: [number, number]) => {
+    const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    const [panX, panY, zoom] = c.dataset.view!.split(",").map(Number) as [number, number, number];
+    return [...c.getContext("2d")!.getImageData(Math.floor(panX + (px + 0.5) * zoom), Math.floor(panY + (py + 0.5) * zoom), 1, 1).data];
+  }, [x, y] as [number, number]);
+}
+
+async function dragDoc(page: Page, from: [number, number], to: [number, number]): Promise<void> {
+  const a = await docToClient(page, ...from);
+  const b = await docToClient(page, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+test.describe("help around the prompt and the results", () => {
+  test("a press in the empty field lists examples; Enter fills without sending; sent prompts come back as Recent and with ↑", async ({ page }) => {
+    await hostPage(page, "examples");
+    await openTool(page);
+    const field = prompt(page);
+    const examples = ed(page).getByRole("listbox", { name: "Try one" });
+    await expect(examples).toHaveCount(0);
+    await field.click();
+    await expect(examples.getByRole("option")).toHaveText(["a red potion bottle", "a knight with a sword, side view", "a treasure chest, top-down"]);
+    await expect(field).toHaveAttribute("aria-controls", "ai-suggest-list");
+    await field.press("ArrowDown");
+    await field.press("ArrowDown");
+    await expect(field).toHaveAttribute("aria-activedescendant", "ai-suggest-1");
+    await field.press("Enter");
+    await expect(field).toHaveValue("a knight with a sword, side view");
+    await expect(examples).toHaveCount(0);
+    await expect(field).toBeFocused();
+    expect(await W<number>(page, "window.runs.length")).toBe(0);
+    await field.press("Enter");
+    await keepBtn(page).click();
+    // The editor focuses the words after Keep: no list opens over the canvas by itself.
+    await expect(field).toBeFocused();
+    await expect(ed(page).locator(".ai-suggest")).toHaveCount(0);
+    await field.fill("");
+    const recent = ed(page).getByRole("listbox", { name: "Recent" });
+    await expect(recent.getByRole("option")).toHaveText(["a knight with a sword, side view"]);
+    await field.press("Escape");
+    await expect(recent).toHaveCount(0);
+    await expect(field).toBeFocused();
+    await field.press("ArrowUp");
+    await expect(field).toHaveValue("a knight with a sword, side view");
+    await field.press("ArrowDown");
+    await expect(field).toHaveValue("");
+    // ↓ in the empty field opens the list again; a press on a prompt fills the field.
+    await field.press("ArrowDown");
+    await recent.getByRole("option").first().click();
+    await expect(field).toHaveValue("a knight with a sword, side view");
+    await expect(field).toBeFocused();
+    expect(await W<number>(page, "window.runs.length")).toBe(1);
+  });
+
+  test("two results show a Results strip that pages; hold \\ or press and hold to see the picture before", async ({ page }) => {
+    await hostPage(page, "strip");
+    await openTool(page);
+    await generate(page, "a gem");
+    await expect(keepBtn(page)).toBeVisible();
+    const strip = ed(page).getByRole("listbox", { name: "Results" });
+    const pill = ed(page).locator(".ai-pill");
+    await expect(strip).toHaveCount(0);
+    await expect(pill).toHaveText("Enter to keep · Esc to discard · Hold \\ to compare");
+    // The result (snapped to the palette) covers the empty canvas.
+    const shown = await probe(page, 10, 10);
+    expect(shown[3]).toBe(255);
+    await canvas(page).focus();
+    await page.keyboard.down("\\");
+    await expect(pill).toHaveText("Before");
+    expect(await probe(page, 10, 10)).not.toEqual(shown);
+    await page.keyboard.up("\\");
+    await expect(pill).toHaveText(/^Enter to keep/);
+    expect(await probe(page, 10, 10)).toEqual(shown);
+    await ed(page).getByRole("button", { name: "Try again" }).click();
+    await expect(strip.getByRole("option")).toHaveCount(2);
+    await expect(strip.getByRole("option", { name: "Result 2" })).toHaveAttribute("aria-selected", "true");
+    await strip.getByRole("option", { name: "Result 1" }).click();
+    await expect(ed(page).locator(".ai-count")).toHaveText("1 of 2");
+    await expect(strip.getByRole("option", { name: "Result 1" })).toHaveAttribute("aria-selected", "true");
+    await strip.getByRole("option", { name: "Result 1" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(ed(page).locator(".ai-count")).toHaveText("2 of 2");
+    await expect(strip.getByRole("option", { name: "Result 2" })).toBeFocused();
+    // Press and hold the count (the touch idiom; a mouse works too).
+    const count = (await ed(page).locator(".ai-count").boundingBox())!;
+    await page.mouse.move(count.x + count.width / 2, count.y + count.height / 2);
+    await page.mouse.down();
+    await expect(pill).toHaveText("Before");
+    await page.mouse.up();
+    await expect(pill).toHaveText(/^Enter to keep/);
+    await expect(ed(page).locator(".ai-count")).toHaveText("2 of 2");
+    // Enter in the strip keeps the one shown.
+    await strip.getByRole("option", { name: "Result 2" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(keepBtn(page)).toBeHidden();
+    await expect(strip).toHaveCount(0);
+    expect((await project(page)).layers).toBe(2);
+  });
+
+  test("an expensive model or a host cost label shows the cost on Generate; a cheap one keeps it in the tooltip", async ({ page }) => {
+    await hostPage(page, "cost-cheap", { ai: `(window.model.costHint = "≈ $0.01 per image", ${DEFAULT_AI})` });
+    await openTool(page);
+    await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate");
+    await expect(ed(page).locator(".ai-go")).toHaveAttribute("data-tip", /≈ \$0\.01 per image/);
+    await hostPage(page, "cost-pro", { ai: `(window.model.costHint = "≈ $0.08–0.15 per run", ${DEFAULT_AI})` });
+    await openTool(page);
+    const go = ed(page).locator(".ai-go");
+    await expect(go).toHaveAccessibleName("Generate, ≈ $0.08–0.15");
+    await expect(go).toHaveText("Generate · ≈ $0.08–0.15");
+    await hostPage(page, "cost-host", { ai: `{ providers: [Object.assign(makeProvider(), { costLabel: "Uses 1 credit" })], notice: false }` });
+    await openTool(page);
+    await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate, Uses 1 credit");
+  });
+
+  test("prompt-free extras run on one click; frame actions hide when the host takes no frames; the chip names the extras", async ({ page }) => {
+    await hostPage(page, "extras", {
+      ai: `(window.model.actions = [
+        { id: "reduce-colors", label: "Reduce colors", description: "Fewer colors.", input: "image", prompt: "none", output: "image", costHint: "≈ $0.005",
+          options: [{ id: "colors", label: "Colors", type: "number", min: 2, max: 64, step: 1, default: 16 }] },
+        { id: "animate", label: "Make it move", description: "Adds frames.", input: "image", prompt: "required", output: "frames" },
+        { id: "resize", label: "Redraw at a new size", description: "Redraws it.", input: "image", prompt: "required", output: "image" },
+      ], { providers: [makeProvider()], notice: false, allow: { commit: ["new-layer"] } })`,
+    });
+    await canvas(page).focus();
+    await page.keyboard.press("b");
+    await drawLine(page, [4, 4], [12, 12]);
+    await openTool(page);
+    // The chip's tip names the extras that apply here (no frames: this host keeps no frame results).
+    await expect(ed(page).locator(".ai-chip")).toHaveAttribute("data-tip", /\nModel, options and more: reduce colors, redraw at a new size$/);
+    await ed(page).getByRole("button", { name: "Tool options" }).first().click();
+    await ed(page).getByRole("button", { name: "More" }).click();
+    await expect(ed(page).getByRole("radio", { name: "Make it move" })).toHaveCount(0);
+    const row = ed(page).getByRole("radio", { name: "Reduce colors" });
+    await expect(row).toContainText("Runs now · ≈ $0.005");
+    await row.click();
+    await expect(keepBtn(page)).toBeVisible();
+    await expect(ed(page).locator(".options-pop")).toHaveCount(0);
+    expect(await W<string[]>(page, "window.runs.map((r) => r.prompt)")).toEqual([""]);
+    // A row that needs words is still chosen first, then described.
+    await ed(page).getByRole("button", { name: "Discard" }).click();
+    await ed(page).getByRole("button", { name: "Tool options" }).first().click();
+    await ed(page).getByRole("button", { name: "More" }).click();
+    await ed(page).getByRole("radio", { name: "Redraw at a new size" }).click();
+    await page.keyboard.press("Escape");
+    expect(await W<number>(page, "window.runs.length")).toBe(1);
+  });
+
+  test("the box size shows in the placeholder, and a box over the model's limit is refused before sending", async ({ page }) => {
+    await hostPage(page, "limits", { ai: `(window.model.editLimits = { maxWidth: 8, maxHeight: 8 }, ${DEFAULT_AI})` });
+    await canvas(page).focus();
+    await page.keyboard.press("b");
+    await drawLine(page, [2, 2], [20, 20]);
+    await openTool(page);
+    await dragDoc(page, [2, 2], [13, 13]);
+    await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box (12 × 12)");
+    await expect(ed(page).locator(".ai-status.ai-limit")).toHaveText("Area too large");
+    await expect(ed(page).locator(".ai-pill")).toHaveText("Demo can change at most 8×8 pixels at once. Select a smaller area.");
+    expect(await W<number>(page, "window.runs.length")).toBe(0);
+    await canvas(page).focus();
+    await page.keyboard.press("Escape");
+    await dragDoc(page, [2, 2], [5, 5]);
+    await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box (4 × 4)");
+    await expect(ed(page).locator(".ai-status.ai-limit")).toHaveCount(0);
+    await generate(page, "a hat");
+    await expect(keepBtn(page)).toBeVisible();
+  });
+
+  test("a refusal adds one wording tip under the artwork; typing clears it", async ({ page }) => {
+    await hostPage(page, "tip", {
+      ai: `{ providers: [Object.assign(makeProvider(), { async connect() { return { models: () => [window.model],
+        run: () => Promise.reject({ name: "AiError", code: "refused", message: "Demo declined this prompt." }) }; } })], notice: false }`,
+    });
+    await openTool(page);
+    await generate(page, "x");
+    await expect(ed(page).locator(".ai-status.ai-error")).toContainText("Demo declined this prompt.");
+    const pill = ed(page).locator(".ai-pill");
+    await expect(pill).toHaveText("Try naming the object and a color, for example “a blue shield”.");
+    await prompt(page).press("End");
+    await page.keyboard.type("y");
+    await expect(pill).not.toHaveText(/Try naming/);
+  });
+});

@@ -1,0 +1,55 @@
+/**
+ * The Generate tool's pure hints (src/ui/ai/ai-hints.ts): the prompt history
+ * kept through AiStorage (R2) and the cost shown beside Generate (R6).
+ */
+import { describe, expect, it } from "vitest";
+import { HISTORY_MAX, readHistory, remember, visibleCost } from "../../src/ui/ai/ai-hints.js";
+import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
+
+describe("prompt history", () => {
+  it("keeps sent prompts newest first, without repeats, up to the cap", () => {
+    let h: string[] = [];
+    for (const p of ["a cat", "a dog", "  a cat  ", "", "   "]) h = remember(h, p);
+    expect(h).toEqual(["a cat", "a dog"]);
+    for (let i = 0; i < HISTORY_MAX + 5; i++) h = remember(h, `p${i}`);
+    expect(h).toHaveLength(HISTORY_MAX);
+    expect(h[0]).toBe(`p${HISTORY_MAX + 4}`);
+  });
+
+  it("reads back what it stored, and anything unreadable as an empty history", () => {
+    const saved = JSON.stringify(remember(remember([], "a"), "b"));
+    expect(readHistory(saved)).toEqual(["b", "a"]);
+    for (const bad of [null, undefined, "", "{", "{}", "42", "null"]) expect(readHistory(bad)).toEqual([]);
+    expect(readHistory(JSON.stringify(["ok", 3, null, " ", "fine"]))).toEqual(["ok", "fine"]);
+    expect(readHistory(JSON.stringify(Array.from({ length: 50 }, (_, i) => `x${i}`)))).toHaveLength(HISTORY_MAX);
+  });
+});
+
+describe("cost beside Generate", () => {
+  it("shows a host's label always, and a provider estimate only from $0.05 up", () => {
+    expect(visibleCost("Uses 1 PixelDoll credit", "≈ $0.001")).toBe("Uses 1 PixelDoll credit");
+    expect(visibleCost(undefined, "≈ $0.08–0.15 per run")).toBe("≈ $0.08–0.15");
+    expect(visibleCost(undefined, "≈ $0.02–0.04 per image")).toBeNull();
+    expect(visibleCost(undefined, "≈ $0.006–0.01 per image")).toBeNull();
+    expect(visibleCost(undefined, "≈ $0.02 and up")).toBeNull();
+    expect(visibleCost(undefined, "$0.05")).toBe("$0.05");
+    expect(visibleCost(undefined, "Billed by Google")).toBeNull();
+    expect(visibleCost(undefined, undefined)).toBeNull();
+  });
+
+  it("only PixelLab's expensive runs (Pro, Draw in this style, Edit all frames) show their cost", async () => {
+    const shown = (await createPixelLabProvider("k").models(new AbortController().signal)).flatMap((m) => [[m.label, m.costHint] as const, ...(m.actions ?? []).map((a) => [a.label, a.costHint] as const)])
+      .filter(([, hint]) => visibleCost(undefined, hint)).map(([label]) => label);
+    expect([...new Set(shown)].sort()).toEqual(["Draw in this style", "Edit all frames", "Pixel art Pro"]);
+  });
+});
+
+describe("PixelLab style words (R10)", () => {
+  it("names the choices as an artist would and still sends the API values", async () => {
+    const pixelArt = (await createPixelLabProvider("k").models(new AbortController().signal)).find((m) => m.id === "pixel-art")!;
+    const words = Object.fromEntries((pixelArt.options ?? []).map((o) => [o.id, o.choices?.map((c) => `${c.value}=${c.label}`)]));
+    expect(words.outline).toEqual(["=Automatic", "single color black outline=Black outline", "single color outline=Colored outline", "selective outline=Soft outline", "lineless=No outline"]);
+    expect(words.detail).toEqual(["=Automatic", "low detail=Simple", "medium detail=Medium", "highly detailed=Detailed"]);
+    expect(words.view).toEqual(["=Automatic", "side=Side", "low top-down=Top-down", "high top-down=High top-down"]);
+  });
+});

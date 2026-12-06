@@ -211,7 +211,8 @@ test.describe("Generate tool", () => {
     const before = await flat(page);
     await setUpKey(page, "PixelLab", KEY);
     await dragBox(page, [14, 4], [22, 12]);
-    await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box");
+    // The placeholder says the box's size (R9).
+    await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box (9 × 9)");
     await generate(page, "a red hat", "send");
     await shadow(page).getByRole("button", { name: "Keep" }).click();
     expect(generations(seen).map((s) => s.path)).toEqual(["api.pixellab.ai/v2/inpaint"]);
@@ -303,7 +304,7 @@ test.describe("Generate tool", () => {
     await page.keyboard.press("Escape");
     await generate(page, "walking");
     await expect(ed.locator(".ai-count")).toHaveText("4 frames");
-    await expect(ed.locator(".ai-pill")).toHaveText("Enter to add frames · Esc to discard");
+    await expect(ed.locator(".ai-pill")).toHaveText(/^Enter to add frames · Esc to discard( · Hold \\ to compare)?$/);
     // ‹ › step through the frames (the loop stops on the one shown).
     await ed.getByRole("button", { name: "Next frame" }).click();
     await expect(ed.locator(".ai-count")).toHaveText("Frame 2 of 4");
@@ -548,10 +549,18 @@ test.describe("Generate tool: guards and recovery", () => {
     // The chip names the model; where it sends and the cost are in its tooltip.
     await expect(ed.locator(".ai-chip")).toHaveText("Pixel art Pro");
     await expect(ed.locator(".ai-chip")).toHaveAttribute("data-tip", /Sends to PixelLab/);
+    // Pro costs 10–25 times the default: the price is on Generate itself (R6).
+    await expect(ed.locator(".ai-go")).toHaveAccessibleName("Generate, ≈ $0.08–0.15");
     await generate(page, "a knight");
     await expect(ed.locator(".ai-count")).toHaveText("1 of 3");
     await ed.getByRole("button", { name: "Next result" }).click();
     await expect(ed.locator(".ai-count")).toHaveText("2 of 3");
+    // Every candidate is a thumbnail in the Results strip (R3).
+    const strip = ed.getByRole("listbox", { name: "Results" });
+    await expect(strip.getByRole("option")).toHaveCount(3);
+    await expect(strip.getByRole("option", { name: "Result 2" })).toHaveAttribute("aria-selected", "true");
+    await strip.getByRole("option", { name: "Result 3" }).click();
+    await expect(ed.locator(".ai-count")).toHaveText("3 of 3");
   });
 
   test("Discard can be undone from its toast; Esc in the prompt moves to the canvas first", async ({ page }) => {
@@ -661,8 +670,11 @@ test.describe("Generate tool: guards and recovery", () => {
     await setUpKey(page, "PixelLab", KEY);
     await generate(page, "a gem", "send");
     await ed.getByRole("button", { name: "Discard" }).click();
+    // Sent prompts are kept for ↑ and Recent (R2), and the dialog says so.
+    expect(await page.evaluate(() => localStorage.getItem("pixiful:ai:prompts"))).toBe(JSON.stringify(["a gem"]));
     await ed.getByRole("button", { name: "Tool options" }).first().click();
     await ed.getByRole("button", { name: "AI providers…" }).click();
+    await expect(dialog).toContainText("Anyone using this browser profile can use the key and see your recent prompts.");
     // Turn off asks once more, in place.
     await dialog.getByRole("button", { name: "Turn off AI" }).click();
     await expect(dialog).toBeVisible();
@@ -702,5 +714,56 @@ window.ready = true;
     await expect(tool).toHaveAttribute("aria-pressed", "true");
     await expect(prompt(page)).toBeFocused();
     expect(await tool.getAttribute("data-tip")).not.toMatch(/\|P\|/i);
+  });
+});
+
+test.describe("Generate tool: retry and style words", () => {
+  test.skip(({ browserName }) => browserName !== "chromium", "mocked network flows run once");
+
+  test("a rate limit offers Try again with a countdown, then sends the same request again", async ({ page }) => {
+    let limited = true;
+    const seen = await mockProviders(page, (req) => req.method === "POST" && limited
+      ? { status: 429, json: { detail: "slow down" }, headers: { "retry-after": "2", "access-control-expose-headers": "retry-after" } }
+      : defaultReply(req));
+    await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+    await openApp(page);
+    await setUpKey(page, "PixelLab", KEY);
+    const ed = shadow(page);
+    await generate(page, "a cat");
+    const again = ed.locator(".ai-bar .ai-again");
+    await expect(again).toHaveAccessibleName(/^Try again in [12] s$/);
+    await expect(again).toBeDisabled();
+    limited = false;
+    await expect(again).toHaveAccessibleName("Try again", { timeout: 5000 });
+    await expect(again).toBeEnabled();
+    await again.click();
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    const posts = generations(seen);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]!.body).toBe(posts[0]!.body);
+  });
+
+  test("PixelLab's style choices read as an artist would; a changed one shows as a bar chip that resets", async ({ page }) => {
+    const seen = await mockProviders(page);
+    await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+    await openApp(page);
+    await setUpKey(page, "PixelLab", KEY);
+    const ed = shadow(page);
+    await ed.getByRole("button", { name: "Tool options" }).first().click();
+    await ed.locator("#ai-options").click();
+    const outline = ed.getByRole("combobox", { name: "Outline" });
+    await expect(outline.locator("option")).toHaveText(["Automatic", "Black outline", "Colored outline", "Soft outline", "No outline"]);
+    await outline.selectOption({ label: "No outline" });
+    await ed.getByRole("combobox", { name: "View" }).selectOption({ label: "Side" });
+    await page.keyboard.press("Escape");
+    const chip = ed.getByRole("group", { name: "Options: No outline, Side" });
+    await expect(chip).toHaveText("No outline · Side");
+    await generate(page, "a cat");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    const body = JSON.parse(generations(seen)[0]!.body) as { outline?: string; view?: string };
+    expect([body.outline, body.view]).toEqual(["lineless", "side"]);
+    await ed.getByRole("button", { name: "Discard" }).click();
+    await chip.getByRole("button", { name: "Reset options" }).click();
+    await expect(chip).toHaveCount(0);
   });
 });
