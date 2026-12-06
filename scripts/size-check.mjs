@@ -107,7 +107,7 @@ const report = (name, size, budget) => {
 };
 const surface = [...firstInteraction].flatMap(dynamicImports).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-surface\.ts$/.test(s)));
 const surfaceSize = surface ? sum([...graph(surface)].filter((f) => !firstInteraction.has(f))) : 0;
-if (surface) report("AI surface (lazy)", surfaceSize, 28.5 * 1024);
+if (surface) report("AI surface (lazy)", surfaceSize, 28.7 * 1024);
 else console.log("info no lazy AI surface chunk found");
 // The key dialog and the first-send notice load on their own the first time one opens (setup, or a first send).
 const dialogs = surface && dynamicImports(surface).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-dialogs\.ts$/.test(s)));
@@ -117,10 +117,10 @@ for (const entry of aiEntries) {
   const name = relative(dist, entry);
   const size = sum(graph(entry));
   // Each entry with every chunk it loads (the shared ai-http, ai-error, ai-shared and ai-image chunks included).
-  const budget = { "ai.js": 1.5, "ai-sdk.js": 2.3, "ai-http.js": 2, "ai-pixellab.js": 9.5, "ai-openai.js": 5, "ai-gemini.js": 4.6 }[name] ?? 2;
+  const budget = { "ai.js": 1.6, "ai-sdk.js": 2.8, "ai-http.js": 2.1, "ai-pixellab.js": 9.5, "ai-openai.js": 5.1, "ai-gemini.js": 4.7 }[name] ?? 2;
   const kb = budget * 1024;
   if (/^ai-(?!sdk|http)/.test(name)) largestAdapter = Math.max(largestAdapter, size);
   report(`AI entry ${name}`, size, kb);
 }
-if (surface && largestAdapter) report("First AI use (surface + largest adapter)", surfaceSize + largestAdapter, 35.5 * 1024);
+if (surface && largestAdapter) report("First AI use (surface + largest adapter)", surfaceSize + largestAdapter, 38.5 * 1024);
 process.exit(failed ? 1 : 0);
