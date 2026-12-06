@@ -206,6 +206,49 @@ When nothing is open or live in the editor, Escape is left to the host, for exam
 - Your app owns keys, storage, the meaning of draft records, any preview compositor, and every button and inspector around the canvas.
 - `chrome` controls what is shown. The policy controls what is allowed, everywhere: pointer, keyboard, paste, drop, menus, element methods and controller calls.
 
+## AI (optional)
+
+AI is off in every embed until you pass the `ai` option. Without it the editor shows no AI controls, loads no AI code and makes no AI requests. With it, the user gets **Edit › Generate with AI…** and a **Generate** tool (shortcut P): describe a picture, preview the results, and keep one as a single undo step. The full API is in [public-api.md §9](../architecture/public-api.md#9-ai-providers-optional).
+
+Pick one of three set-ups, or mix them in one `providers` list (each row says who bills):
+
+| You want | List |
+|---|---|
+| Users bring their own PixelLab, OpenAI or Gemini key | `pixelLab()`, `openAi()`, `gemini()` from `pixiful/ai`, plus an `AiStorage` for the keys |
+| Your server holds the key and bills your users your way | Your own definition with `auth: "host"`; its `run` calls your endpoint |
+| Any [Vercel AI SDK](https://ai-sdk.dev) image model you already use | `fromAiSdkImageModel(model, { id, label })` from `pixiful/ai/ai-sdk` |
+
+```ts
+import { createPixelEditor } from "pixiful";
+
+const editor = await createPixelEditor(container, {
+  ai: {
+    ready: false,                                // true shows Generate at start-up without loading anything
+    load: async () => {
+      const { pixelLab, openAi, gemini } = await import("pixiful/ai");
+      return { providers: [pixelLab(), openAi(), gemini()], storage: myKeyStore };
+    },
+  },
+});
+```
+
+The `{ ready, load }` form keeps provider code out of your first load: `load` runs when the user first opens AI. A host-run provider (`auth: "host"`) shows Generate at start-up when passed as a plain object; with the thunk form, set `ready: true` for it. [`examples/ai-host/`](../../examples/ai-host/) is a no-build page with a host provider that runs in the page itself, with no network and no key.
+
+**Keys are your job.** The editor never stores a key. It holds one in memory while the editor is open, and persists it only through the `AiStorage` you pass: `getKey`, `setKey(id, key, persistence)` and `removeKey`. `persistence` lists what the key dialog offers (`"session"`, `"device"` or both); offer `"device"` only if your origin serves no untrusted content or third-party scripts, because any script on the page can read a stored key. Without `storage`, keys and preferences last until the editor is removed. Keys never enter the project, exports, autosave, URLs or `onActivity`.
+
+**Privacy and billing.**
+- Requests go from the user's browser straight to the provider's `origin`, or to your endpoint for a host provider. Pixiful has no server in between.
+- What is sent: the prompt, and, when the user edits, the pixels of the selection or the whole picture, plus the palette colors. Nothing else from the document.
+- Bring-your-own-key providers bill the user's account under that provider's terms. For a host provider you bill, so set `costLabel` (for example "Uses Studio credits") and report costs in `AiResult.cost` if you want them shown.
+- Generated images can resemble existing work, and some providers keep copies or watermark results. Each built-in definition lists its own terms, privacy link and notice lines.
+- `onActivity` reports each run's start, result, error, cancel and commit, with provenance (provider, model, prompt, seed, cost, time) for the results the user keeps. It never receives keys or pixels.
+
+**The first-send notice.** Before the first request to each provider, the editor asks **Send to {label}?** and says what goes where, who bills and that Pixiful is not affiliated with the provider. The answer is remembered through `setPreference("notice:<id>", "1")`. If your app already shows its own notice and terms, pass `notice: false` to remove it. A string replaces the editor's generic paragraph; the provider's own lines still follow.
+
+**Limits and policy.** `allow.scopes` (`create`, `selection`, `layer`), `allow.commit` (`new-layer`, `replace`), `allow.actions` and `allow.model(providerId, model)` restrict what AI may do. Your controller policy still applies to every result: a `fixed-structure` document never gets a new layer from AI, and `writable` and `preflight` can refuse a commit like any edit. Requests above a model's size limits are refused before anything is sent or billed.
+
+**Content Security Policy.** Add each provider origin you list to `connect-src`, as described under [Content Security Policy](#content-security-policy).
+
 ## Packages and deployment
 
 Pixiful is available through GitHub. Each release tag contains the built `dist/` folder. See [releasing](../project/releasing.md#installing-and-updating-pixiful) for source refs, lockfiles and updating.
