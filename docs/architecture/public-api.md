@@ -11,6 +11,8 @@ Sizes are checked by `npm run size` against the [performance budget](../performa
 
 Import `pixifulVersion` from `pixiful` to read the version of the loaded editor synchronously, including when a cached host bundle is running. Pixiful stamps the string into the JavaScript at build time. Release builds match the package version. The Help menu uses this value by default. Hosts can set `displayVersion` to customize the Help label while `pixifulVersion` continues to report the loaded build.
 
+Activating the version row in Help copies `Pixiful <running version>` as plain text, followed by any nonblank lines from `hostBuildDetails`. Supply only public build metadata, such as the running host version and a public commit link. The editor uses the supplied lines and has no need to collect host or user data. The copied Pixiful version comes from `pixifulVersion` even when `displayVersion` customizes the row.
+
 ## 1. One-call editing — `editImage`
 
 ```js
@@ -111,6 +113,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `theme` | `"dark" \| "light" \| "auto"` | `"dark"` |
 | `chrome` | `"full" \| "minimal" \| "none"` | `"full"` |
 | `displayVersion` | `string` | `pixifulVersion` — version shown in Help |
+| `hostBuildDetails` | `readonly string[]` | — optional public build details appended when copying the version in Help |
 | `saveLabel` | `string` | `"Save"` |
 | `onSave` | `(r: SaveResult) => void \| Promise<void>` | — (button hidden without it) |
 | `onSaveStart` | `() => void` | — called synchronously when a user-initiated save starts, inside the click's user activation (e.g. to open `showSaveFilePicker`) |

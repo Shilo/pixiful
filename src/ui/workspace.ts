@@ -3182,8 +3182,15 @@ export class Workspace {
       { label: "Palette", icon: "palette", items: this.paletteMenuItems() },
       "sep",
       { label: "Help", icon: "help", description: build, items: [
-        { note: build },
-        "sep",
+        { label: build, icon: "wholePixels", actionIcon: "duplicate", description: "Copy version details", run: async () => {
+          const hostDetails = this.opts.hostBuildDetails?.map((line) => line.trim()).filter(Boolean) ?? [];
+          try {
+            await navigator.clipboard.writeText([`Pixiful ${pixifulVersion}`, ...hostDetails].join("\n"));
+            this.notify("Version details copied.");
+          } catch {
+            this.notify("Could not copy version details.", "error");
+          }
+        } },
         ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: "Pixiful.app website", icon: "website", href: "https://pixiful.app/" }),
         { label: "Source code on GitHub", icon: "github", href: "https://github.com/Shilo/pixiful" },
         "sep",

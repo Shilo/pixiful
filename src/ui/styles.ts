@@ -683,8 +683,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .menu-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu .kbd { flex: none; min-inline-size: 18px; margin-inline-start: auto; text-align: center; color: var(--pixiful-label-2); font-size: 12px; }
 .menu-value { flex: none; margin-inline-start: auto; color: var(--pixiful-label-2); font-variant-numeric: tabular-nums; }
-.submenu-chevron, .menu-check, .menu-external { flex: none; display: flex; margin-inline-start: auto; }
-.menu-external svg { width: 14px; height: 14px; }
+.submenu-chevron, .menu-check, .menu-external, .menu-action-icon { flex: none; display: flex; margin-inline-start: auto; }
+.menu-external svg, .menu-action-icon svg { width: 14px; height: 14px; }
 .submenu-chevron { transform: rotate(-90deg); }
 .menu-back .menu-icon { transform: rotate(90deg); }
 .menu .panel-back { display: none; }

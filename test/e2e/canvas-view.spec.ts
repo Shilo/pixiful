@@ -592,7 +592,10 @@ test.describe("View on compact and embedded editors", () => {
     await expect(github).toHaveAttribute("href", "https://github.com/Shilo/pixiful");
     await expect(github.locator(".menu-icon svg path")).toHaveAttribute("fill", "currentColor");
     await expect(menu.getByRole("menuitem", { name: "Report a problem" })).toHaveAttribute("href", "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml");
-    await menu.getByRole("menuitem", { name: "Install Pixiful…" }).click();
+    const install = menu.getByRole("menuitem", { name: "Install Pixiful…" });
+    expect(await install.evaluate((row) => [row.previousElementSibling?.tagName, row.nextElementSibling?.tagName]))
+      .toEqual(["HR", "HR"]);
+    await install.click();
     expect(await page.evaluate(() => Reflect.get(window, "installOffered"))).toBe(true);
     await expect(editor.locator(".doc-btn")).toBeFocused();
 

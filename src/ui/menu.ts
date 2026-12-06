@@ -3,7 +3,7 @@ import { icon, type IconName } from "./icons.js";
 
 type Row = { label: string; icon: IconName };
 export type MenuItem =
-  | (Row & { run: () => unknown; disabled?: boolean; checked?: boolean; checkbox?: () => boolean; closeOnSelect?: boolean; kbd?: string; value?: string; panelBack?: boolean; attention?: string })
+  | (Row & { run: () => unknown; disabled?: boolean; checked?: boolean; checkbox?: () => boolean; closeOnSelect?: boolean; kbd?: string; value?: string; panelBack?: boolean; attention?: string; actionIcon?: IconName; description?: string })
   | (Row & { items: MenuItem[]; description?: string })
   | (Row & { href: string })
   | { note: string }
@@ -111,8 +111,10 @@ export function openMenu(
     }
 
     const add = (item: Row, run: (event: Event) => void, attrs: Record<string, string | undefined> = {},
-      { kbd, value, href, attention }: { kbd?: string; value?: string; href?: string; attention?: string } = {}) => {
-      const common = { role: "menuitem", tabindex: -1, "aria-description": href ? "Opens in a new tab" : attention ?? value ?? kbd, ...attrs, onclick: run };
+      { kbd, value, href, attention, actionIcon, description }: {
+        kbd?: string; value?: string; href?: string; attention?: string; actionIcon?: IconName; description?: string;
+      } = {}) => {
+      const common = { role: "menuitem", tabindex: -1, "aria-description": href ? "Opens in a new tab" : description ?? attention ?? value ?? kbd, ...attrs, onclick: run };
       const children = [
         h("span", { class: "menu-icon", html: icon(item.icon) }),
         h("span", { class: "menu-label" }, item.label),
@@ -120,6 +122,7 @@ export function openMenu(
         value ? h("span", { class: "menu-value", "aria-hidden": "true" }, value) : null,
         attention ? h("span", { class: "recovery-badge", "aria-hidden": "true" }) : null,
         href ? h("span", { class: "menu-external", html: icon("externalLink") }) : null,
+        actionIcon ? h("span", { class: "menu-action-icon", html: icon(actionIcon) }) : null,
         attrs["aria-haspopup"] ? h("span", { class: "submenu-chevron", html: icon("chevronDown") }) : null,
         attrs["aria-checked"] !== undefined ? h("span", { class: "menu-check", html: icon("check") }) : null,
       ];

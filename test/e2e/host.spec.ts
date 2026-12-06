@@ -10,7 +10,12 @@ import { join, resolve } from "node:path";
 const repo = resolve(import.meta.dirname, "../..");
 const types: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".map": "application/json" };
 
-test("embedded Help uses the running build version unless the host overrides it", async ({ page }) => {
+test("Help copies the running build and optional host details", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (text: string) => Reflect.set(window, "copiedBuildDetails", text) },
+    });
+  });
   await page.goto("healthz");
   const modulePath = "/lib/index.js";
   const version = await page.evaluate(async (path) => {
@@ -19,17 +24,26 @@ test("embedded Help uses the running build version unless the host overrides it"
   }, modulePath);
   expect(version).toBeTruthy();
   for (const displayVersion of [undefined, "Sprite Tools 2.1"]) {
-    await page.evaluate(async ({ modulePath, displayVersion }) => {
+    const hostBuildDetails = displayVersion ? ["Sprite Tools 2.1", "", "https://example.com/commit/abc"] : undefined;
+    await page.evaluate(async ({ modulePath, displayVersion, hostBuildDetails }) => {
       const { createPixelEditor }: typeof import("../../src/index.js") = await import(modulePath);
       document.body.replaceChildren();
       document.body.style.height = "100vh";
-      await createPixelEditor(document.body, { displayVersion });
-    }, { modulePath, displayVersion });
+      await createPixelEditor(document.body, { displayVersion, hostBuildDetails });
+    }, { modulePath, displayVersion, hostBuildDetails });
     const editor = page.locator("pixiful-editor");
     await editor.locator(".doc-btn").click();
     await editor.getByRole("menuitem", { name: "Help", exact: true }).click();
-    await expect(editor.getByRole("menu", { name: "Help" }).locator(".menu-note"))
-      .toHaveText(`Pixiful ${displayVersion ?? version}`);
+    const help = editor.getByRole("menu", { name: "Help" });
+    const versionRow = help.getByRole("menuitem", { name: `Pixiful ${displayVersion ?? version}`, exact: true });
+    await expect(versionRow).toHaveAccessibleDescription("Copy version details");
+    await expect(versionRow.locator(".menu-icon svg")).toBeVisible();
+    await expect(versionRow.locator(".menu-action-icon svg")).toBeVisible();
+    await expect(help.getByRole("separator")).toHaveCount(1);
+    await versionRow.press("Enter");
+    expect(await page.evaluate(() => Reflect.get(window, "copiedBuildDetails")))
+      .toBe([`Pixiful ${version}`, ...(hostBuildDetails?.filter(Boolean) ?? [])].join("\n"));
+    await expect(editor.locator(".notice")).toHaveText("Version details copied.");
   }
   expect(await page.evaluate(async (path) => (await import(path)).pixifulVersion, modulePath)).toBe(version);
   await page.goto("pixiful/");
@@ -37,7 +51,16 @@ test("embedded Help uses the running build version unless the host overrides it"
   const standalone = page.locator("pixiful-editor");
   await standalone.locator(".doc-btn").click();
   await standalone.getByRole("menuitem", { name: "Help", exact: true }).click();
-  await expect(standalone.getByRole("menu", { name: "Help" }).locator(".menu-note")).toHaveText(`Pixiful ${version}`);
+  const standaloneHelp = standalone.getByRole("menu", { name: "Help" });
+  await standaloneHelp.getByRole("menuitem", { name: `Pixiful ${version}`, exact: true }).click();
+  expect(await page.evaluate(() => Reflect.get(window, "copiedBuildDetails"))).toBe(`Pixiful ${version}`);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new DOMException("Blocked", "NotAllowedError"); };
+  });
+  await standalone.locator(".doc-btn").click();
+  await standalone.getByRole("menuitem", { name: "Help", exact: true }).click();
+  await standaloneHelp.getByRole("menuitem", { name: `Pixiful ${version}`, exact: true }).click();
+  await expect(standalone.locator(".notice")).toHaveText("Could not copy version details.");
 });
 
 test("a fixed-structure host previews and downloads exactly one supplied image", async ({ page }) => {
