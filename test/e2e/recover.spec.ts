@@ -137,8 +137,8 @@ test("recovery keeps working after New: an edit made after the new drawing's fir
 });
 
 
-async function seedPrevious(page: Page, withCurrent = false, previousProject?: string) {
-  await page.evaluate(async ({ withCurrent, previousProject }) => {
+async function seedPrevious(page: Page, withCurrent = false, previousProject?: string, currentNeedsFileSave?: boolean) {
+  await page.evaluate(async ({ withCurrent, previousProject, currentNeedsFileSave }) => {
     const editor = document.querySelector("pixiful-editor") as HTMLElement & { getProject(): Promise<Blob> };
     const project = await (await editor.getProject()).text();
     await new Promise<void>((resolve, reject) => {
@@ -152,14 +152,79 @@ async function seedPrevious(page: Page, withCurrent = false, previousProject?: s
           docId: "previous", seq: 1, savedAt: Date.now(), title: "Earlier drawing", project: previousProject ?? project,
         }, "previous");
         if (withCurrent) store.put({
-          docId: "current", seq: 1, savedAt: Date.now(), title: "Latest drawing", project,
+          docId: "current", seq: 1, savedAt: Date.now(), title: "Latest drawing", project, needsFileSave: currentNeedsFileSave,
         }, "current");
         transaction.oncomplete = () => { db.close(); resolve(); };
         transaction.onabort = () => { db.close(); reject(transaction.error); };
       };
     });
-  }, { withCurrent, previousProject });
+  }, { withCurrent, previousProject, currentNeedsFileSave });
 }
+
+for (const unsaved of [true, false]) {
+  test(`startup restores a ${unsaved ? "dirty recovery copy" : "clean update backup"} with the right save protection`, async ({ page }) => {
+    await page.addInitScript(() => Reflect.deleteProperty(window, "showSaveFilePicker"));
+    await openApp(page);
+    await seedPrevious(page, true, undefined, unsaved);
+    await openApp(page, { keepStorage: true });
+    const editor = page.locator("pixiful-editor");
+    const menu = editor.locator(".doc-btn");
+    const preventsClose = () => page.evaluate(() => {
+      const event = new Event("beforeunload", { cancelable: true });
+      return !window.dispatchEvent(event);
+    });
+    await expect(page).toHaveTitle(`${unsaved ? "• " : ""}Latest drawing · Pixiful`);
+    await expect(menu.locator(".dot")).toBeVisible({ visible: unsaved });
+    expect(await preventsClose()).toBe(unsaved);
+    if (!unsaved) return;
+
+    await menu.click();
+    await editor.getByRole("menuitem", { name: "New…" }).click();
+    await editor.getByRole("button", { name: "Create" }).click();
+    await expect(editor.getByRole("dialog", { name: "Discard unsaved changes?" })).toBeVisible();
+    await editor.getByRole("button", { name: "Keep editing" }).click();
+    await page.keyboard.press("Escape");
+    await menu.click();
+    const download = page.waitForEvent("download");
+    await editor.getByRole("menuitem", { name: "Save project" }).click();
+    expect((await download).suggestedFilename()).toBe("Latest drawing.pxproj");
+    await expect(page).toHaveTitle("Latest drawing · Pixiful");
+    expect(await preventsClose()).toBe(false);
+  });
+}
+
+test("opening an unsaved recovery copy in a second tab leaves the first tab's autosave working", async ({ page, context }) => {
+  await openApp(page);
+  const snapshot = (target: Page) => target.evaluate(() => new Promise<{ seq: number; savedAt: number } | undefined>((resolve, reject) => {
+    const request = indexedDB.open("pixel-editor", 2);
+    request.onupgradeneeded = () => request.result.createObjectStore("autosave");
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const query = db.transaction("autosave").objectStore("autosave").get("current");
+      query.onsuccess = () => { db.close(); resolve(query.result); };
+      query.onerror = () => { db.close(); reject(query.error); };
+    };
+  }));
+  await page.locator("pixiful-editor").getByRole("application").press("-");
+  await click(page, 6, 6);
+  await expect.poll(async () => (await snapshot(page))?.seq).toBe(1);
+  const original = await snapshot(page);
+  const peer = await context.newPage();
+  await openApp(peer, { keepStorage: true });
+  await expect(peer).toHaveTitle("• Untitled · Pixiful");
+  await peer.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Reflect.deleteProperty(document, "visibilityState");
+  });
+  // A spurious change notification would schedule a write after the autosave debounce.
+  await peer.waitForTimeout(400);
+  expect(await snapshot(peer)).toEqual(original);
+  await peer.close();
+  await click(page, 9, 9);
+  await expect.poll(async () => (await snapshot(page))?.seq).toBe(2);
+});
 
 test("a new untouched canvas can recover the drawing it just replaced", async ({ page }) => {
   await openApp(page);
@@ -173,7 +238,7 @@ test("a new untouched canvas can recover the drawing it just replaced", async ({
   const recovery = editor.getByRole("dialog", { name: "Recover work" });
   await recovery.getByRole("radio", { name: /Latest drawing/ }).check();
   await recovery.getByRole("button", { name: "Recover", exact: true }).click();
-  await expect(page).toHaveTitle(/Latest drawing · Pixiful/);
+  await expect(page).toHaveTitle("• Latest drawing · Pixiful");
 });
 
 test("a changed recovery record never replaces the active drawing", async ({ page }) => {
@@ -274,6 +339,55 @@ test("an unreadable recovery copy is kept and explained without replacing the dr
   await expect(recover).toBeDisabled();
   await expect(recover).toHaveAccessibleDescription("This recovery copy could not be read.");
   await expect(page).toHaveTitle(/Latest drawing · Pixiful/);
+});
+
+test("an embedded recovery notice leaves the badge until the exact drafts are seen", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 550 });
+  await openApp(page);
+  await page.evaluate(async () => {
+    const editor = document.querySelector<import("../../src/element.js").PixelEditorElement>("pixiful-editor")!;
+    const host = document.createElement("pixiful-editor") as typeof editor;
+    const seen = new Set<string>();
+    const drafts = [{ id: "draft", title: "Draft" }, { id: "stale", title: "Stale", unavailable: "Artwork changed" }];
+    host.options = { recovery: {
+      list: () => drafts.map((draft) => ({ ...draft, attention: !seen.has(draft.id) })),
+      recover: async () => { throw new Error("Choosing a record must not apply it"); },
+      acknowledge: (ids) => {
+        for (const id of ids) seen.add(id);
+        host.dataset.acknowledged = [...seen].join(",");
+      },
+    } };
+    host.addEventListener("test-new-draft", () => {
+      drafts.push({ id: "new", title: "Another draft" });
+      host.refreshRecoveryAttention();
+    });
+    editor.replaceWith(host);
+    await host.ready;
+    host.refreshRecoveryAttention();
+  });
+  const editor = page.locator("pixiful-editor");
+  const main = editor.locator(".doc-btn");
+  const notice = editor.locator(".recovery-notice");
+  const row = editor.getByRole("menuitem", { name: "Recover work…" });
+  await expect(notice.getByRole("button", { name: "View recovery copies" })).toBeVisible();
+  await expect(main).toHaveAccessibleDescription("Recoverable work is available.");
+  await notice.getByRole("button", { name: "Dismiss recovery notice" }).click();
+  await expect(notice).toBeHidden();
+  await expect(main).toBeFocused();
+  await main.click();
+  await expect(row).toHaveAccessibleDescription("Recoverable work is available.");
+  await expect(editor).not.toHaveAttribute("data-acknowledged");
+  await row.click();
+  const dialog = editor.getByRole("dialog", { name: "Recover work" });
+  await expect(dialog).toBeVisible();
+  await expect(editor).toHaveAttribute("data-acknowledged", "draft");
+  await editor.dispatchEvent("test-new-draft");
+  await expect(dialog.getByRole("radio", { name: "Another draft" })).toBeVisible();
+  await expect(editor).toHaveAttribute("data-acknowledged", "draft,new");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(main.locator(".recovery-badge")).toBeHidden();
+  await main.click();
+  await expect(row.locator(".recovery-badge")).toHaveCount(0);
 });
 
 test("embedded recovery handles a changing block and keeps discard confirmation keyboard-safe", async ({ page, browserName }) => {

@@ -234,6 +234,16 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     this.ws?.editor.markSaved();
   }
 
+  /** Mark recovered work as needing a save without creating an undo step. */
+  markUnsaved(): void {
+    this.ws?.editor.markUnsaved();
+  }
+
+  /** Refresh badges and the passive notice after host recovery metadata changes. */
+  refreshRecoveryAttention(): void {
+    this.ws?.refreshRecoveryAttention();
+  }
+
   get dirty(): boolean {
     return this.ws?.editor.dirty ?? false;
   }

@@ -37,11 +37,15 @@ export interface RecoveryEntry {
   details?: string;
   /** A record-specific reason it cannot be recovered. It can still be selected for discard. */
   unavailable?: string;
+  /** An unseen, recoverable revision that warrants a passive notice. */
+  attention?: boolean;
 }
 
 export interface RecoveryProvider {
   /** Cached metadata, read when Main opens and while the chooser is visible. Return [] when there are no records. */
   list: () => readonly RecoveryEntry[];
+  /** Called with the exact attention revisions shown when the chooser opens. */
+  acknowledge?: (ids: readonly string[]) => void;
   /** Read-only preview of this exact revision. Include original dimensions when sampling down a PNG. */
   preview?: (id: string, signal: AbortSignal) => Promise<Blob | { png: Blob; width: number; height: number } | null>;
   locale?: () => string;
@@ -55,7 +59,7 @@ export interface RecoveryProvider {
   discardBlocked?: () => string | undefined;
   /** Optional context shown once above the list. */
   description?: string | (() => string);
-  labels?: Partial<Record<"title" | "recover" | "cancel" | "discard" | "discardTitle" | "confirmDiscard" | "discardWarning" | "empty" | "changed" | "preview" | "previewUnavailable", string>>;
+  labels?: Partial<Record<"title" | "recover" | "cancel" | "discard" | "discardTitle" | "confirmDiscard" | "discardWarning" | "empty" | "changed" | "preview" | "previewUnavailable" | "attention" | "viewDrafts" | "dismiss", string>>;
 }
 
 export interface PixelEditorOptions {

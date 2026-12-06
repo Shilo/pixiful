@@ -17,6 +17,8 @@ export interface Autosave {
   savedAt: number;
   /** Edit sequence number the snapshot was taken at (monotonic within a session). */
   seq: number;
+  /** False when the snapshot was made solely to reopen a saved drawing after an update. */
+  needsFileSave?: boolean;
 }
 
 function recoveryRecord(value: unknown): Autosave | null {
@@ -25,13 +27,15 @@ function recoveryRecord(value: unknown): Autosave | null {
   if (typeof record.docId !== "string" || !record.docId ||
       typeof record.title !== "string" || typeof record.project !== "string" ||
       typeof record.savedAt !== "number" || !Number.isFinite(new Date(record.savedAt).getTime()) ||
-      typeof record.seq !== "number" || !Number.isSafeInteger(record.seq) || record.seq < 0) return null;
+      typeof record.seq !== "number" || !Number.isSafeInteger(record.seq) || record.seq < 0 ||
+      (record.needsFileSave !== undefined && typeof record.needsFileSave !== "boolean")) return null;
   return record as Autosave;
 }
 
 function sameRecord(record: Autosave, expected: Autosave | null): boolean {
   return !!expected && record.docId === expected.docId && record.seq === expected.seq &&
-    record.savedAt === expected.savedAt && record.project === expected.project && record.title === expected.title;
+    record.savedAt === expected.savedAt && record.project === expected.project && record.title === expected.title &&
+    record.needsFileSave === expected.needsFileSave;
 }
 
 function open(): Promise<IDBDatabase> {

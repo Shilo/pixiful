@@ -21,6 +21,7 @@ declare global {
 
 const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const needsFileSave = (record: Autosave) => record.needsFileSave ?? record.seq > 0;
 
 /** Everything tied to one document: its file handle and its recovery identity. */
 let session = { id: newId(), handle: null as SaveFileHandle | null, pendingHandle: null as Promise<SaveFileHandle | null> | null };
@@ -83,9 +84,10 @@ async function start(): Promise<void> {
       try {
         if (!el.dirty) return;
         const seq = editSeq;
+        if (lastStored?.docId === id && lastStored.seq === seq) return;
         const project = await (await el.getProject()).text();
         if (id !== session.id) return; // document replaced meanwhile: stale write
-        const record = { docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq };
+        const record = { docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq, needsFileSave: true };
         await storeAutosave(record, lastStored);
         if (id === session.id) lastStored = record;
         void refreshPrevious(); // storing may have moved another drawing into "previous"
@@ -233,6 +235,7 @@ async function start(): Promise<void> {
       throw new Error("The recovery copy has changed. Choose a record again.");
     recovering = true;
     clearTimeout(timer);
+    let restored = false;
     try {
       while (movingPrevious) await movingPrevious;
       await writing;
@@ -249,7 +252,7 @@ async function start(): Promise<void> {
       }
       const project = await (await el.getProject()).text();
       const rec = await swapWithPrevious(expected, {
-        docId: active.id, seq, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(),
+        docId: active.id, seq, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), needsFileSave: el.dirty,
       }, lastStored, stillCurrent);
       if (rec === "peer-change") {
         throw new Error(el.dirty
@@ -263,6 +266,8 @@ async function start(): Promise<void> {
       session = { id: rec.docId, handle: null, pendingHandle: null };
       lastStored = rec;
       editSeq = rec.seq;
+      if (needsFileSave(rec)) el.markUnsaved();
+      restored = true;
       const recovered = rec.title.trim() ? `Recovered “${rec.title}”.` : "Recovered your previous drawing.";
       showRecoveryConflict(false);
       recoveryStatus.textContent = `${recovered} Use Recover work to switch back.`;
@@ -271,7 +276,7 @@ async function start(): Promise<void> {
     } finally {
       await refreshPrevious();
       recovering = false;
-      if (el.dirty) schedule();
+      if (!restored && el.dirty) schedule();
     }
   };
   document.addEventListener("visibilitychange", () => {
@@ -282,7 +287,8 @@ async function start(): Promise<void> {
   main.style.display = "contents";
   main.append(el);
   document.body.prepend(main);
-  await el.ready.catch(() => {});
+  const restored = await el.ready.then(() => saved, () => null);
+  if (restored && needsFileSave(restored)) el.markUnsaved();
   // A new or opened document is a new session: never save B over A's file.
   // (Subscribed after the initial load, so restoring recovery keeps its identity.)
   el.addEventListener("documentchange", () => {
@@ -347,12 +353,13 @@ async function start(): Promise<void> {
         const seq = editSeq;
         const project = await (await el.getProject()).text();
         if (id !== session.id || seq !== editSeq) return { ok: false, reason: "The drawing changed during the backup. Try again." };
-        const record = { docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq };
+        const record = { docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq, needsFileSave: el.dirty };
         await storeAutosave(record, lastStored);
         lastStored = record;
         // Read it back: only a record that matches byte for byte counts as a backup.
         const stored = await loadAutosave();
-        const intact = stored?.docId === id && stored.seq === seq && stored.project === project;
+        const intact = stored?.docId === id && stored.seq === seq && stored.project === project &&
+          stored.needsFileSave === record.needsFileSave;
         return intact ? { ok: true } : { ok: false, reason: `Couldn’t confirm a backup of your drawing. ${retry}` };
       } catch {
         return { ok: false, reason: `Couldn’t back up your drawing. ${retry}` };

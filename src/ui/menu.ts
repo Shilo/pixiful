@@ -3,7 +3,7 @@ import { icon, type IconName } from "./icons.js";
 
 type Row = { label: string; icon: IconName };
 export type MenuItem =
-  | (Row & { run: () => unknown; disabled?: boolean; checked?: boolean; checkbox?: () => boolean; closeOnSelect?: boolean; kbd?: string; value?: string; panelBack?: boolean })
+  | (Row & { run: () => unknown; disabled?: boolean; checked?: boolean; checkbox?: () => boolean; closeOnSelect?: boolean; kbd?: string; value?: string; panelBack?: boolean; attention?: string })
   | (Row & { items: MenuItem[]; description?: string })
   | (Row & { href: string })
   | { note: string }
@@ -111,13 +111,14 @@ export function openMenu(
     }
 
     const add = (item: Row, run: (event: Event) => void, attrs: Record<string, string | undefined> = {},
-      { kbd, value, href }: { kbd?: string; value?: string; href?: string } = {}) => {
-      const common = { role: "menuitem", tabindex: -1, "aria-description": href ? "Opens in a new tab" : value ?? kbd, ...attrs, onclick: run };
+      { kbd, value, href, attention }: { kbd?: string; value?: string; href?: string; attention?: string } = {}) => {
+      const common = { role: "menuitem", tabindex: -1, "aria-description": href ? "Opens in a new tab" : attention ?? value ?? kbd, ...attrs, onclick: run };
       const children = [
         h("span", { class: "menu-icon", html: icon(item.icon) }),
         h("span", { class: "menu-label" }, item.label),
         kbd ? h("span", { class: "kbd", "aria-hidden": "true" }, kbd) : null,
         value ? h("span", { class: "menu-value", "aria-hidden": "true" }, value) : null,
+        attention ? h("span", { class: "recovery-badge", "aria-hidden": "true" }) : null,
         href ? h("span", { class: "menu-external", html: icon("externalLink") }) : null,
         attrs["aria-haspopup"] ? h("span", { class: "submenu-chevron", html: icon("chevronDown") }) : null,
         attrs["aria-checked"] !== undefined ? h("span", { class: "menu-check", html: icon("check") }) : null,

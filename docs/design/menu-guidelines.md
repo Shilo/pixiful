@@ -32,7 +32,8 @@ A person should be able to predict where a command lives, what it affects, and w
 - Use existing edit details to distinguish entries. If timestamps collide, distinguish those rows in both the list and confirmation. When the selected revision changes, ask the user to select again before acting.
 - Show one artwork preview for the selected revision. Add small thumbnails for multiple choices and prioritize the list in short embeds. Use local time alone for today and a short date with local time for older entries. Add seconds only when they distinguish choices.
 - Source previews from the exact stored revision. Keep the record usable without one. A preview can show one representative artwork frame and does not replace the record's scope or status.
-- Opening the chooser is read-only. Any recover action must revalidate its exact record and protect current work. Standalone storage and embedded storage remain app-owned.
+- Opening the chooser acknowledges the displayed recovery notifications. Any recover action must revalidate its exact record and protect current work. Standalone storage and embedded storage remain app-owned.
+- Use a hollow badge on Main and Recover work for eligible, unseen drafts. A passive notice can lead directly to the chooser once per editor opening. Opening Main or dismissing the notice leaves the badge visible. Use the ordinary unsaved dot when automatically restored work is already on the canvas.
 - A focused record selects work. Recover and Discard require their own action. Host Back and Escape cancel confirmation first and leave pending actions visible until they settle.
 
 ## Review every change

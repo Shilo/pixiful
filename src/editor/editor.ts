@@ -304,6 +304,12 @@ export class Editor {
     this.doc.history.markSaved(revision);
   }
 
+  markUnsaved(): void {
+    this.doc.history.markUnsaved();
+    this.syncDirty();
+    this.events.emit("state", undefined);
+  }
+
   get activeLayer() {
     return this.doc.layer(this.activeLayerId)!;
   }

@@ -70,6 +70,8 @@ Creates a `<pixiful-editor>` filling the container (give the container a height)
 | `getProject()` | Editable project as a JSON `Blob`. |
 | `save()` | Runs the save flow; resolves `true` on success. |
 | `markSaved()` | Clears the unsaved flag (e.g. after you persisted `getProject()` yourself). |
+| `markUnsaved()` | Marks a loaded snapshot as needing a save without adding an undo step. |
+| `refreshRecoveryAttention()` | Updates the recovery badges and passive notice after host recovery metadata changes. |
 | `dirty` | `true` when there are unsaved changes. |
 | `info` | `{ width, height, layers, frames, dirty, title }` or `null` before ready. |
 | `undo()`, `redo()`, `focus()` | |
@@ -115,7 +117,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `saveButton` | `boolean` | `true` — show the Save button when `onSave` is set; ⌘/Ctrl+S and the Document menu still save |
 | `projectDownload` | `boolean` | `true` — show "Download project file" in Main when the host supplies `onSave` and allows export |
 | `documentMenuItems` | `() => Array<{ label, run, disabled?, section?, icon? }>` | — extra main-menu rows, read each time the menu opens. Use `section: "app"` for Help submenu actions. An omitted icon uses the ellipsis. |
-| `recovery` | `RecoveryProvider` | — shared Recover work chooser. Provide cached metadata via `list()` and exact-revision actions via `recover(id)` and optional `discard(id)`. Reject an action when the record changed or current work cannot be protected. Optional `preview(id, signal)` reads a small image for that exact revision. `savedAt` and `locale()` support compact local timestamps. Optional `blocked()` and `discardBlocked()` explain temporary unavailability. `description` adds context above the list, and `labels` overrides displayed strings. |
+| `recovery` | `RecoveryProvider` | — shared Recover work chooser. Provide cached metadata via `list()` and exact-revision actions via `recover(id)` and optional `discard(id)`. Reject an action when the record changed or current work cannot be protected. Optional `preview(id, signal)` reads a small image for that exact revision. `savedAt` and `locale()` support compact local timestamps. Optional `blocked()` and `discardBlocked()` explain temporary unavailability. `description` adds context above the list, and `labels` overrides displayed strings. To show recovery attention in full chrome, flag eligible unseen entries with `attention`, provide `acknowledge(ids)` to mark the shown revisions as seen, and call `refreshRecoveryAttention()` after updating the host's cached entries. |
 | `onClose` | `() => void` | — (button hidden without it) |
 | `closeLabel` | `string` | `"Close editor"` (accessible name and tooltip) |
 | `onChange` | `() => void` | — called after every edit/undo/redo; debounce before heavy work |

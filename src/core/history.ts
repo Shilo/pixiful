@@ -254,6 +254,11 @@ export class History {
     this.onChange?.();
   }
 
+  /** A recovered snapshot has no saved revision in its new undo history. */
+  markUnsaved(): void {
+    this.savedAt = -1;
+  }
+
   clear(): void {
     this.undoStack = [];
     this.redoStack = [];

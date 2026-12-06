@@ -329,6 +329,9 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .doc-btn { position: relative; font-weight: 600; max-width: 26ch; border-radius: 999px; }
 .doc-btn .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-btn .dot { position: absolute; inset-block-start: 5px; inset-inline-end: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--pixiful-label-3); }
+.recovery-badge { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 2px solid currentColor; }
+.doc-btn .recovery-badge { position: absolute; inset-block-start: 0; inset-inline-start: 4px; translate: 0 -2px; }
+.menu .recovery-badge { margin-inline-start: auto; }
 .file-menu-glyph { display: none; color: var(--pixiful-label-2); }
 .file-menu-glyph svg.icon { width: 16px; height: 16px; }
 .app:is(.file-compact, .focus-mode) .doc-btn { width: var(--pixiful-ctl); padding: 0; }
@@ -618,6 +621,11 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 }
 .feedback > [data-tone="error"] { color: var(--pixiful-danger); }
 .feedback:has(.notice:not([hidden])) .host-status { display: none; }
+.feedback:has(.notice:not([hidden]), .host-status:not([hidden])) .recovery-notice { display: none; }
+.recovery-notice:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; }
+.recovery-notice button { pointer-events: auto; min-height: 28px; padding: 2px 5px; color: var(--pixiful-label); font: inherit; }
+.recovery-notice button:first-of-type { text-decoration: underline; }
+.recovery-notice button svg { width: 14px; height: 14px; display: block; }
 .notice { animation: pe-fade var(--pixiful-dur) var(--pixiful-ease); }
 .exit-focus { left: 50%; top: var(--pixiful-edge-t); transform: translateX(-50%); border-radius: 999px; padding: 0 16px; font-weight: 600; }
 

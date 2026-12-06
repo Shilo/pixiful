@@ -105,6 +105,8 @@ export class Workspace {
   private app!: HTMLDivElement;
   private els = {} as {
     docBtn: HTMLButtonElement;
+    recoveryBadge: HTMLSpanElement;
+    recoveryNotice: HTMLDivElement;
     docName: HTMLSpanElement;
     dirtyDot: HTMLSpanElement;
     undo: HTMLButtonElement;
@@ -257,8 +259,9 @@ export class Workspace {
     // Leading group: the document and its history.
     e.docName = h("span", { class: "name" }, this.title);
     e.dirtyDot = h("span", { class: "dot", hidden: true });
+    e.recoveryBadge = h("span", { class: "recovery-badge", hidden: true, "aria-hidden": "true" });
     e.docBtn = dropdownButton({ class: "doc-btn", "aria-haspopup": "menu", "data-tip": tip("Main menu", undefined, "Project actions, editing and view options") },
-      h("span", { class: "file-menu-glyph", html: icon("menu") }), e.docName, e.dirtyDot);
+      h("span", { class: "file-menu-glyph", html: icon("menu") }), e.recoveryBadge, e.docName, e.dirtyDot);
     e.undo = iconBtn("undo", "Undo", tip("Undo", `${mod}Z`), () => this.undoAnnounced());
     e.redo = iconBtn("redo", "Redo", tip("Redo", `${mod}${shift}Z`), () => this.redoAnnounced());
     // Undo and Redo join the bar with the first edit: before it there is nothing to undo.
@@ -438,7 +441,8 @@ export class Workspace {
     e.tip = h("div", { class: "tip", "aria-hidden": "true", hidden: true });
     e.overflow = h("div", { class: "float dock-overflow", role: "region", "aria-label": "Workspace controls", tabindex: 0, hidden: true });
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
-    const feedback = h("div", { class: "feedback" }, e.hostStatus, e.notice);
+    e.recoveryNotice = h("div", { class: "recovery-notice", hidden: true });
+    const feedback = h("div", { class: "feedback" }, e.hostStatus, e.notice, e.recoveryNotice);
     this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, feedback, e.exitMinimalFocus, e.live, e.hostStatusLive, e.tip);
     for (const toolbar of TOOLBARS) this.registerPanel(toolbar);
     this.registerPanel({
@@ -1030,11 +1034,11 @@ export class Workspace {
   }
 
   private layoutFeedback(): void {
-    const { hostStatus, notice } = this.els;
+    const { hostStatus, notice, recoveryNotice } = this.els;
     const feedback = hostStatus.parentElement!;
     feedback.style.removeProperty("--pixiful-feedback-shift");
     feedback.style.removeProperty("--pixiful-feedback-shift-x");
-    const shown = notice.hidden ? hostStatus : notice;
+    const shown = notice.hidden ? (hostStatus.hidden ? recoveryNotice : hostStatus) : notice;
     if (shown.hidden) return;
     const a = this.app.getBoundingClientRect();
     const r = shown.getBoundingClientRect();
@@ -2897,6 +2901,40 @@ export class Workspace {
     });
   }
 
+  private recoveryNoticeShown = false;
+
+  refreshRecoveryAttention(): void {
+    const provider = this.opts.recovery;
+    if (!provider?.acknowledge || (this.opts.chrome ?? "full") !== "full") return;
+    const { docBtn, recoveryBadge, recoveryNotice } = this.els;
+    const pending = provider.list().some((entry) => entry.attention && !entry.unavailable);
+    const text = provider.labels?.attention ?? "Recoverable work is available.";
+    recoveryBadge.hidden = !pending;
+    if (pending) docBtn.setAttribute("aria-description", text);
+    else docBtn.removeAttribute("aria-description");
+    if (!pending) recoveryNotice.hidden = true;
+    else if (!this.recoveryNoticeShown) {
+      this.recoveryNoticeShown = true;
+      recoveryNotice.replaceChildren(
+        h("span", { id: "recovery-notice-message" }, text),
+        h("button", { type: "button", onclick: () => {
+          docBtn.focus({ preventScroll: true });
+          this.openRecovery(provider);
+        } }, provider.labels?.viewDrafts ?? "View recovery copies"),
+        h("button", { type: "button", "aria-label": provider.labels?.dismiss ?? "Dismiss recovery notice",
+          "aria-describedby": "recovery-notice-message", html: icon("close"),
+          onclick: () => {
+            docBtn.focus({ preventScroll: true });
+            recoveryNotice.hidden = true;
+            this.layoutFeedback();
+          } }),
+      );
+      recoveryNotice.hidden = false;
+      this.announce(text);
+    }
+    this.layoutFeedback();
+  }
+
   private openDocMenu(): void {
     const ed = this.editor;
     const doc = ed.doc;
@@ -2909,6 +2947,8 @@ export class Workspace {
     const build = `Pixiful ${this.opts.displayVersion || pixifulVersion}`;
     const canSelect = ed.selectionAllowed();
     const selectionTools = ed.toolAllowed("select") || ed.toolAllowed("move");
+    const recovery = this.opts.recovery;
+    const recoveryEntries = recovery?.list() ?? [];
     this.menu(this.els.docBtn, [
       ...[this.hostSaveControl?.feedback === "button" && this.hostSaveMessage, this.hostSaveControl?.detail]
         .filter((message): message is string => !!message)
@@ -2920,11 +2960,13 @@ export class Workspace {
       ...row(doc.can("export"), { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => this.openExportDialog() }),
       "sep",
       ...extra.filter((item) => item.section !== "app"),
-      ...row(!!this.opts.recovery?.list().length, {
-        label: this.opts.recovery?.labels?.title ?? "Recover work…",
+      ...row(recoveryEntries.length > 0, {
+        label: recovery?.labels?.title ?? "Recover work…",
         icon: "history",
+        attention: recovery?.acknowledge && recoveryEntries.some((entry) => entry.attention && !entry.unavailable)
+          ? recovery.labels?.attention ?? "Recoverable work is available." : undefined,
         run: () => {
-          if (this.opts.recovery) this.openRecovery(this.opts.recovery);
+          if (recovery) this.openRecovery(recovery);
         },
       }),
       "sep",
@@ -3824,6 +3866,13 @@ export class Workspace {
     cancelButton = buttons.pop()!;
     discardButton = buttons.pop();
     update();
+    const acknowledge = (records: readonly RecoveryEntry[]) => {
+      const seen = records.filter((entry) => entry.attention && !entry.unavailable).map((entry) => entry.id);
+      if (!seen.length || !provider.acknowledge) return;
+      provider.acknowledge(seen);
+      this.refreshRecoveryAttention();
+    };
+    acknowledge(rendered);
     // A host operation can finish even while this editor-local dialog is open.
     refresh = window.setInterval(() => {
       if (busy) return;
@@ -3842,6 +3891,7 @@ export class Workspace {
         }
       }
       update(records);
+      acknowledge(records);
     }, 250);
   }
 
