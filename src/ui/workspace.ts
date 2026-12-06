@@ -5,7 +5,7 @@
  */
 import type { RecoveryEntry, RecoveryProvider, DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { recoveryTimes } from "./recovery-time.js";
-import { PixelDocument, deserializeProject, parseHex, parsePaletteText, paletteToHexText, red, green, blue, TRANSPARENT, projectToJSON, spritesheet, sheetColumns, flattenFrame, toHex, collectColors, DEFAULT_PALETTE, PROJECT_EXTENSION, type Color, type Anchor, type Layer } from "../core/index.js";
+import { PixelDocument, deserializeProject, parseHex, parsePaletteText, paletteToHexText, red, green, blue, TRANSPARENT, projectToJSON, spritesheet, sheetColumns, flattenFrame, toHex, collectColors, DEFAULT_PALETTE, PROJECT_EXTENSION, type Color, type Layer } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename, imageDownloadBasename } from "../io/browser.js";
 import { ASEPRITE_ACCEPT, ASEPRITE_EXTENSION, asepriteBytes, isAsepriteBlob, isAsepriteName, isAsepriteUrl, openAseprite, saveAseprite } from "../io/formats.js";
@@ -28,7 +28,8 @@ import { KeyedList, type KeyedRow } from "./keyed.js";
 import type { HostController } from "../host/controller.js";
 import { EditRefusedError } from "../errors.js";
 import { refusedError } from "../core/session.js";
-import { colorName, imageDownloadFormats, TOOLS, MIN_ART, SIZE_PRESETS, RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon, type FrameTile, popoverFocusables, type Placement, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel, lockEscape } from "./workspace-shared.js";
+import { colorName, imageDownloadFormats, TOOLS, MIN_ART, RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon, type FrameTile, popoverFocusables, type Placement, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel, lockEscape } from "./workspace-shared.js";
+import * as Dialogs from "./dialogs.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -1484,7 +1485,7 @@ export class Workspace {
       if (k === "s") return handled(() => void this.save());
       if (k === "e" && ev.shiftKey) return handled(() => this.openExportDialog());
       if (k === "o") return handled(() => void this.openFromPicker());
-      if (k === "n" && ev.altKey) return handled(() => this.openNewDialog());
+      if (k === "n" && ev.altKey) return handled(() => Dialogs.openNewDialog(this));
       if (k === "a") return handled(() => ed.selectAll());
       if (k === "d") return handled(() => ed.deselect());
       if (k === "c") return handled(() => void this.copy());
@@ -1610,7 +1611,7 @@ export class Workspace {
     // Focus mode hides all chrome. (Not on Tab: that would trap keyboard users.)
     if (k === "f" && !ev.shiftKey && !ev.altKey && this.app.dataset.chrome !== "none") return handled(() => this.setFocusMode(!this.focusMode));
     if (k === "o" && !ev.shiftKey && !ev.altKey && !this.viewport.hasDisplay) return handled(() => ed.setOnionSkin(!ed.onionSkin));
-    if (ev.key === "?" || (ev.shiftKey && k === "/")) return handled(() => this.openShortcuts());
+    if (ev.key === "?" || (ev.shiftKey && k === "/")) return handled(() => Dialogs.openShortcuts(this));
   }
 
   // ================================================================== render
@@ -3167,7 +3168,7 @@ export class Workspace {
       ...[this.hostSaveControl?.feedback === "button" && this.hostSaveMessage, this.hostSaveControl?.detail]
         .filter((message): message is string => !!message)
         .map((note) => ({ note })),
-      ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as const, kbd: `${mod}${alt}N`, run: () => this.openNewDialog() }),
+      ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as const, kbd: `${mod}${alt}N`, run: () => Dialogs.openNewDialog(this) }),
       ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as const, kbd: `${mod}O`, run: () => this.openFromPicker() }),
       { label: this.saveLabel, icon: "save", kbd: `${mod}S`, disabled: this.hostSaveStatus === "saving", run: () => this.save() },
       ...row(!!this.opts.onSave && this.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download", run: () => this.downloadProject() }),
@@ -3200,8 +3201,8 @@ export class Workspace {
           disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
       ] },
       { label: "Drawing", icon: "file", items: [
-        ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => this.openRenameDialog() }),
-        ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop", value: `${doc.width} × ${doc.height}`, run: () => this.openResizeDialog() }),
+        ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => Dialogs.openRenameDialog(this) }),
+        ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop", value: `${doc.width} × ${doc.height}`, run: () => Dialogs.openResizeDialog(this) }),
       ] },
       { label: "View", icon: "eye", items: [
         { label: "Zoom", icon: "zoom", items: this.zoomItems() },
@@ -3239,7 +3240,7 @@ export class Workspace {
         "sep",
         ...extra.filter((item) => item.section === "app"),
         "sep",
-        { label: "Shortcuts and gestures", icon: "keyboard", kbd: "?", run: () => this.openShortcuts() },
+        { label: "Shortcuts and gestures", icon: "keyboard", kbd: "?", run: () => Dialogs.openShortcuts(this) },
         { label: "Report a problem", icon: "bug", href: "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml" },
       ] },
     ], undefined, "Main");
@@ -3700,7 +3701,7 @@ export class Workspace {
     const range = h("input", { type: "range", min: 0, max: 100, value: v, "aria-label": "Layer opacity" });
     const out = h("output", { class: "muted" }, `${v}%`);
     range.addEventListener("input", () => (out.textContent = `${range.value}%`));
-    this.dialog("Layer opacity", h("div", { class: "row" }, h("span", {}, l.name), range, out), [
+    Dialogs.dialog(this, "Layer opacity", h("div", { class: "row" }, h("span", {}, l.name), range, out), [
       { label: "Cancel", run: () => {} },
       { label: "Set", primary: true, run: () => this.setLayerOpacity(doc, l.id, range.value) },
     ]);
@@ -3710,7 +3711,7 @@ export class Workspace {
     const f = this.editor.doc.frame(this.editor.activeFrameId);
     if (!f) return;
     const input = h("input", { type: "number", min: 10, max: 10000, step: 10, value: f.duration, "aria-label": "Duration in milliseconds" });
-    this.dialog("Frame duration", h("div", { class: "row" }, h("span", {}, "Duration"), input, h("span", { class: "muted" }, "ms")), [
+    Dialogs.dialog(this, "Frame duration", h("div", { class: "row" }, h("span", {}, "Duration"), input, h("span", { class: "muted" }, "ms")), [
       { label: "Cancel", run: () => {} },
       { label: "Set", primary: true, run: () => this.setFrameDuration(f.id, input.value) },
     ]);
@@ -3775,7 +3776,7 @@ export class Workspace {
         return;
       }
       const input = h("input", { type: "text", value: layer.name, "aria-label": "Layer name", maxlength: 64 });
-      this.dialog("Rename layer", input, [
+      Dialogs.dialog(this, "Rename layer", input, [
         { label: "Cancel", run: () => {} },
         { label: "Rename", primary: true, run: () => {
           const value = input.value.trim();
@@ -3789,128 +3790,6 @@ export class Workspace {
   }
 
   // ================================================================== dialogs
-
-  dialog(title: string, body: HTMLElement, actions: Array<{ label: string; primary?: boolean; danger?: boolean; run: (event: MouseEvent) => boolean | void | Promise<boolean | void> }>,
-    options?: { focus?: (dialog: HTMLDialogElement) => HTMLElement | null | undefined; busy?: () => boolean;
-      pendingFocus?: () => HTMLElement; onEscape?: () => boolean; onClose?: () => void }): HTMLDialogElement {
-    this.closePopover();
-    const titleId = `pe-dlg-${++this.dialogCount}`;
-    const d = h("dialog", { "aria-labelledby": titleId, "aria-modal": "true", tabindex: -1 });
-    const form = h("form", { method: "dialog" });
-    if (options) form.addEventListener("submit", (event) => event.preventDefault());
-    // Host-local modal: the scrim and dialog live inside the editor, so an
-    // embedded editor never covers or freezes the host page. Everything else
-    // in the editor becomes inert while it is open.
-    const scrim = h("div", { class: "scrim" }, d);
-    // Safari does not focus buttons on click, so fall back to the last pressed control.
-    const active = this.root.activeElement as HTMLElement | null;
-    const invoker = active && active !== this.els.canvas ? active : (this.lastPressed ?? active);
-    const madeInert: HTMLElement[] = [];
-    for (const el of this.app.children) {
-      if (el instanceof HTMLElement && !el.inert && el !== scrim && !el.classList.contains("sr-only")) {
-        el.inert = true;
-        madeInert.push(el);
-      }
-    }
-    const err = h("div", { class: "error-text", role: "alert" });
-    form.append(
-      h("h2", { id: titleId }, title),
-      h("div", { class: "body" }, body, err),
-      h(
-        "div",
-        { class: "actions" },
-        ...actions.map((a) =>
-          h("button", {
-            // Recovery sets its own focus. An implicit Enter submit would bypass the action button.
-            type: a.primary && !options ? "submit" : "button",
-            class: a.primary ? "primary" : a.danger ? "danger" : "btn",
-            autofocus: a.primary && !options ? true : undefined,
-            onclick: async (ev: Event) => {
-              ev.preventDefault();
-              const btn = ev.currentTarget as HTMLButtonElement;
-              if (btn.dataset.busy || options?.busy?.() || btn.getAttribute("aria-disabled") === "true") return;
-              err.textContent = "";
-              btn.dataset.busy = "1";
-              if (a.primary) {
-                // No double submits while work is pending. Focus moves to Cancel first, so Escape
-                // still reaches the dialog (a disabled focused button drops focus to <body>).
-                if (this.root.activeElement === btn) (options?.pendingFocus?.() ?? d.querySelector<HTMLElement>(".actions button:not(.primary)") ?? d).focus();
-                btn.disabled = true;
-              }
-              try {
-                const keep = await a.run(ev as MouseEvent);
-                if (keep !== false) closeNow();
-              } catch (e) {
-                // A cancelled dialog has nothing left to report.
-                if (d.open && !(e instanceof DOMException && e.name === "AbortError")) err.textContent = e instanceof Error ? e.message : String(e);
-              } finally {
-                delete btn.dataset.busy;
-                btn.disabled = false;
-              }
-            },
-          }, a.label),
-        ),
-      ),
-    );
-    d.append(form);
-    d.addEventListener("keydown", (ev) => {
-      ev.stopPropagation();
-      if (ev.key === "Tab") {
-        // Keep keyboard focus inside the dialog (the host page itself stays usable).
-        const items = [...d.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex='-1'])")]
-          .filter((item) => item.getClientRects().length)
-          .filter((item) => item instanceof HTMLInputElement && item.type === "radio"
-            ? item.checked || !d.querySelector('input[type="radio"]:checked')
-            : true);
-        if (!items.length) return;
-        const first = items[0]!;
-        const last = items[items.length - 1]!;
-        const cur = this.root.activeElement;
-        if (ev.shiftKey && (cur === first || !d.contains(cur))) {
-          ev.preventDefault();
-          last.focus();
-        } else if (!ev.shiftKey && (cur === last || !d.contains(cur))) {
-          ev.preventDefault();
-          first.focus();
-        }
-        return;
-      }
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        dismiss(false);
-      }
-    });
-    let settled = false;
-    const settle = () => {
-      if (settled) return;
-      settled = true;
-      options?.onClose?.();
-      this.transientDialogs.delete(dismiss);
-      // Closing the dialog by any route (Cancel, Escape, teardown) cancels its pending work.
-      this.exportAbort?.abort();
-      scrim.remove();
-      for (const el of madeInert) el.inert = false;
-      // Return focus to whatever opened the dialog (or the canvas).
-      const back = invoker && invoker.isConnected && !invoker.closest("[inert]") ? invoker : this.els.canvas;
-      back.focus({ preventScroll: true });
-    };
-    // The close event arrives a task later. Settling at once means a key typed straight after
-    // Escape reaches the editor instead of the dialog that just closed.
-    const closeNow = () => {
-      d.close();
-      settle();
-    };
-    const dismiss = (force: boolean) => {
-      if (force || (!options?.busy?.() && !options?.onEscape?.())) closeNow();
-    };
-    d.addEventListener("close", settle);
-    this.app.append(scrim);
-    d.show();
-    this.transientDialogs.add(dismiss);
-    (options?.focus?.(d) ?? d.querySelector<HTMLElement>("[autofocus]"))?.focus({ preventScroll: true });
-    d.scrollTop = 0;
-    return d;
-  }
 
   openRecovery(provider: RecoveryProvider): void {
     const labels = {
@@ -4072,7 +3951,7 @@ export class Workspace {
     };
 
     render();
-    const d = this.dialog(dialogTitle, body, [
+    const d = Dialogs.dialog(this, dialogTitle, body, [
       ...(provider.discard ? [{ label: labels.discard, danger: true, run: (event: MouseEvent) => {
         if (provider.discardBlocked?.()) return false;
         const record = selectedEntry();
@@ -4166,108 +4045,12 @@ export class Workspace {
     }, 250);
   }
 
-  async confirmDiscard(): Promise<boolean> {
-    if (!this.editor.dirty) return true;
-    return new Promise((resolve) => {
-      let answered = false;
-      const d = this.dialog("Discard unsaved changes?", h("p", { style: "margin:0;color:var(--pixiful-label-2)" }, `“${this.title}” has changes that are not saved.`), [
-        { label: "Keep editing", run: () => { answered = true; resolve(false); } },
-        { label: "Discard", danger: true, run: () => { answered = true; resolve(true); } },
-      ]);
-      d.addEventListener("close", () => { if (!answered) resolve(false); });
-    });
-  }
-
-  sizeFields(w: number, hgt: number) {
-    const wi = h("input", { type: "number", min: 1, max: 4096, value: w, "aria-label": "Width in pixels", required: true });
-    const hi = h("input", { type: "number", min: 1, max: 4096, value: hgt, "aria-label": "Height in pixels", required: true });
-    const read = () => {
-      const W = Number(wi.value);
-      const H = Number(hi.value);
-      if (!Number.isInteger(W) || !Number.isInteger(H) || W < 1 || H < 1 || W > 4096 || H > 4096) {
-        throw new Error("Width and height must be whole numbers from 1 to 4096.");
-      }
-      return [W, H] as const;
-    };
-    return { wi, hi, read };
-  }
-
   openNewDialog(): void {
-    if (!this.allowed("replaceDocument")) return;
-    const doc = this.editor.doc;
-    const f = this.sizeFields(doc.width, doc.height);
-    const presets = h("div", { class: "presets" }, ...SIZE_PRESETS.map((n) => h("button", { type: "button", "data-n": n, "aria-pressed": "false", onclick: () => { f.wi.value = String(n); f.hi.value = String(n); syncPresets(); } }, `${n} × ${n}`)));
-    // The preset matching the fields reads as selected.
-    const syncPresets = () => {
-      for (const b of presets.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String(f.wi.value === b.dataset.n && f.hi.value === b.dataset.n));
-    };
-    f.wi.addEventListener("input", syncPresets);
-    f.hi.addEventListener("input", syncPresets);
-    queueMicrotask(syncPresets);
-    const bgSel = h("select", { "aria-label": "Background" }, h("option", { value: "transparent" }, "Transparent"), h("option", { value: "white" }, "White"), h("option", { value: "secondary" }, "Second color"));
-    this.dialog(
-      "New drawing",
-      h("div", { style: "display:grid;gap:10px" },
-        h("div", { class: "row" }, h("span", {}, "Size"), f.wi, h("span", {}, "×"), f.hi, h("span", { style: "color:var(--pixiful-label-2)" }, "px")),
-        presets,
-        h("div", { class: "row" }, h("span", {}, "Background"), selectBox(bgSel))),
-      [
-        { label: "Cancel", run: () => {} },
-        { label: "Create", primary: true, run: async () => {
-          const [W, H] = f.read();
-          if (!(await this.confirmDiscard())) return false;
-          const bg = bgSel.value === "white" ? 0xffffffff : bgSel.value === "secondary" ? this.editor.secondary : undefined;
-          this.newDocument(W, H, bg);
-        } },
-      ],
-    );
-  }
-
-  openRenameDialog(): void {
-    const input = h("input", { type: "text", value: this.title, "aria-label": "Name", maxlength: 80, style: "width:100%" });
-    this.dialog("Rename drawing", h("div", {},
-      input,
-      h("p", { class: "muted" }, "This changes the name in Pixiful. Any existing file keeps its filename."),
-    ), [
-      { label: "Cancel", run: () => {} },
-      { label: "Rename", primary: true, run: () => {
-        const v = input.value.trim();
-        if (!v) throw new Error("Give your drawing a name.");
-        this.title = v;
-        this.queueRender();
-        this.opts.onChange?.();
-      } },
-    ]);
-    queueMicrotask(() => input.select());
+    return Dialogs.openNewDialog(this);
   }
 
   openResizeDialog(): void {
-    if (!this.allowed("canvasSize")) return;
-    const doc = this.editor.doc;
-    const f = this.sizeFields(doc.width, doc.height);
-    let anchor: Anchor = "c";
-    const anchors: Anchor[] = ["nw", "n", "ne", "w", "c", "e", "sw", "s", "se"];
-    const grid = h("div", { class: "anchor-grid", role: "radiogroup", "aria-label": "Anchor" });
-    const paint = () => grid.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.a === anchor)));
-    const names: Record<Anchor, string> = { nw: "Top left", n: "Top", ne: "Top right", w: "Left", c: "Center", e: "Right", sw: "Bottom left", s: "Bottom", se: "Bottom right" };
-    for (const a of anchors) grid.append(h("button", { type: "button", role: "radio", "data-a": a, "aria-label": names[a], "data-tip": names[a], onclick: () => { anchor = a; paint(); } }));
-    paint();
-    this.dialog(
-      "Canvas size",
-      h("div", { style: "display:grid;gap:10px" },
-        h("div", { class: "row" }, h("span", {}, "Size"), f.wi, h("span", {}, "×"), f.hi),
-        h("div", { class: "row" }, h("span", {}, "Keep art at"), grid),
-        h("p", { style: "margin:0;color:var(--pixiful-label-2)" }, "Adds or trims space around your drawing. Your pixels stay the same size.")),
-      [
-        { label: "Cancel", run: () => {} },
-        { label: "Apply", primary: true, run: () => {
-          const [W, H] = f.read();
-          this.editor.commitFloating();
-          this.editor.doc.resize(W, H, anchor);
-          this.viewport.fit();
-        } },
-      ],
-    );
+    return Dialogs.openResizeDialog(this);
   }
 
   get canOpenExport(): boolean {
@@ -4286,7 +4069,7 @@ export class Workspace {
     const nameRow = h("label", { class: "row host-image-name", hidden: true }, h("span", {}, "Name"), name, suffix);
     let url: string | undefined;
     let file: { blob: Blob; extension: string } | undefined;
-    const dialog = this.dialog("Export",
+    const dialog = Dialogs.dialog(this, "Export",
       h("div", { class: "host-image-export" },
         scope, h("div", { class: "export-stage" }, status, preview), details, nameRow),
       [
@@ -4454,7 +4237,7 @@ export class Workspace {
     };
     paintPreview();
     fmt.addEventListener("change", paintPreview);
-    const exportDialog = this.dialog(
+    const exportDialog = Dialogs.dialog(this,
       "Export",
       h("div", { style: "display:grid;gap:10px" },
         h("div", { class: "export-stage" }, preview),
@@ -4495,43 +4278,7 @@ export class Workspace {
   }
 
   openShortcuts(): void {
-    const ed = this.editor;
-    const doc = ed.doc;
-    const row = (visible: boolean, label: string, keys: string): Array<[string, string]> => visible ? [[label, keys]] : [];
-    const rows: Array<[string, Array<[string, string]>]> = [
-      ["Touch", [["Zoom", "Pinch"], ["Move the view", "Two-finger drag"], ["Undo", "Two-finger tap"], ["Redo", "Three-finger tap"], ["Cancel a stroke", "Add a second finger"], ["Pen", "Draws; your palm is ignored"]]],
-      ["Tools", [
-        ...TOOLS.filter(({ id }) => ed.toolAllowed(id)).map(({ name, key }): [string, string] => [name, key]),
-        ...this.hostTools.flatMap(({ label, key }) => row(!!key, label, key ?? "")),
-        ["Move the view (hold)", "Space"], ["Pick a color (hold)", alt.replace("+", "")],
-      ]],
-      ["Drawing", [["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`], ["Brush size", "[ ]"], ["Swap the two colors", "X"], ["Draw with the second color", "Right-click"], ...row(ed.toolAllowed("shape"), "Straight or square shape", `${shift.replace("+", "")} drag`), ["Mirror left–right", `${shift}S`], ["Draw with the keyboard", "Arrows, then Enter"]]],
-      ["Selection", ed.toolAllowed("select") ? [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Select everything else", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Erase selection", "Delete"]] : []],
-      ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit to window", "0 / double middle-click"], ["Actual size", "1"], ["Pixel grid", `${mod}'`], ...row(this.fullscreenItems().length > 0, "Full screen", isMac ? "⌃⌘F" : "F11"), ...row(!this.hostChrome?.timelineControls?.length, "Hide controls", "F")]],
-      ["Layers and frames", [
-        ...row(doc.can("layers"), "New layer", `${shift}N`),
-        ...row(doc.can("frames"), "New frame", `${alt}N`),
-        ...row(doc.can("frames"), "Duplicate frame", `${shift}${alt}N`),
-        ...row(this.timelineAvailable, "Previous / next frame", ", / ."),
-        ...row(this.timelineAvailable, "Play / pause", "Enter"),
-        ...row(this.timelineAvailable && !this.viewport.hasDisplay, "Onion skin", "O"),
-      ]],
-      ["File", [
-        ...row(doc.can("replaceDocument"), "New", `${mod}${alt}N`),
-        ...row(doc.can("replaceDocument"), "Open", `${mod}O`),
-        ["Save", `${mod}S`],
-        ...row(this.canOpenExport, "Export", `${mod}${shift}E`),
-      ]],
-    ];
-    const coarse = matchMedia("(any-pointer: coarse)").matches;
-    const sheet = h("div", { class: "sheet" });
-    for (const [group, items] of rows) {
-      if (!items.length || (group === "Touch" && !coarse)) continue;
-      sheet.append(h("section", {}, h("h3", {}, group), ...items.map(([a, b]) => h("div", {}, h("span", {}, a), h("kbd", {}, b)))));
-    }
-    const d = this.dialog("Shortcuts and gestures", sheet, [{ label: "Done", primary: true, run: () => {} }]);
-    d.classList.add("wide");
-    d.scrollTop = 0;
+    return Dialogs.openShortcuts(this);
   }
 
   // ================================================================== file operations
@@ -4561,7 +4308,7 @@ export class Workspace {
       }
       return;
     }
-    if (!(await this.confirmDiscard())) return;
+    if (!(await Dialogs.confirmDiscard(this))) return;
     try {
       await this.open(file);
       this.title = file.name.replace(/\.(pxproj|json|png|gif|jpe?g|webp|aseprite|ase)$/i, "") || "Untitled";
