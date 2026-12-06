@@ -268,7 +268,7 @@ export class AiRuntime {
         this.tidied.set(d, t = Object.create(d, {
           ...text,
           links: get(() => d.links && Object.fromEntries(Object.entries(d.links).filter(([, u]) => https(u)))),
-          key: get(() => d.key && { ...d.key, getUrl: https(d.key.getUrl) ? d.key.getUrl : undefined }),
+          key: get(() => d.key && { ...d.key, getUrl: https(d.key.getUrl) ? d.key.getUrl : undefined, ...(typeof d.key.label === "string" && { label: bound(d.key.label, 60) }) }),
           notice: get(() => d.notice?.map((n) => bound(n, 300))),
           connect: { value: (key?: string) => (d.connect as (key?: string) => Promise<AiProvider>).call(d, ...(d.auth === "key" ? [key] : [])), enumerable: true },
         }) as AiProviderDefinition);
@@ -937,6 +937,9 @@ function sub<T, I>(o: T, k: keyof T, ok: (x: I) => boolean, fix: (x: I) => I): T
 }
 
 const option = (o: AiOptionInfo) => entry(o) && fits(o, ["type"]);
+/** A choice with a string value and label; others are dropped. */
+const choiceOk = (c: unknown) => !!c && typeof c === "object" && typeof (c as { value?: unknown }).value === "string" && typeof (c as { label?: unknown }).label === "string";
+const tidyOption = (o: AiOptionInfo) => sub(tidy(o), "choices", choiceOk, tidy);
 
 /**
  * Forward compatibility: models, actions and options with an enum value this version doesn't
@@ -946,6 +949,6 @@ const option = (o: AiOptionInfo) => entry(o) && fits(o, ["type"]);
  */
 export function known(models: readonly AiModelInfo[]): AiModelInfo[] {
   return (Array.isArray(models) ? models : []).filter((m) => entry(m) && fits(m, ["kind", "edit", "transparency", "palette"])).map((m) =>
-    sub(sub(tidy(m), "actions", (a: AiActionInfo) => entry(a) && fits(a, ["input", "prompt", "output", "insert", "size"]) && [undefined, "keep"].includes(a.palette), (a) => sub(tidy(a), "options", option, tidy)),
-      "options", option, tidy));
+    sub(sub(tidy(m), "actions", (a: AiActionInfo) => entry(a) && fits(a, ["input", "prompt", "output", "insert", "size"]) && [undefined, "keep"].includes(a.palette), (a) => sub(tidy(a), "options", option, tidyOption)),
+      "options", option, tidyOption));
 }

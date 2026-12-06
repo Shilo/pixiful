@@ -632,3 +632,22 @@ describe("malformed provider results", () => {
     expect(events.at(-1)).toMatchObject({ type: "error", code: "unavailable" });
   });
 });
+
+describe("provider choice and key text", () => {
+  it("bounds choice labels, drops malformed choices and bounds the key's label", async () => {
+    const { known } = await import("../../src/ai/ai-runtime.js");
+    const model = {
+      id: "m", label: "M", kind: "pixel", edit: "none",
+      options: [{ id: "o", label: "O", type: "choice", choices: [{ value: "a", label: `${"x".repeat(80)}\u202e` }, { value: "b" }, null, { label: "no value" }, { value: "c", label: "Fine" }] }],
+    };
+    const choices = known([model as never])[0]!.options![0]!.choices!;
+    expect(choices.map((c) => c.value)).toEqual(["a", "c"]);
+    expect(choices[0]!.label.length).toBeLessThanOrEqual(60);
+    expect(choices[0]!.label).not.toMatch(/\u202e/);
+    const fake = fakeProvider({}, { key: { label: `${"k".repeat(90)}\u202e` } } as never);
+    const rt = new AiRuntime({ editor: new Editor(new PixelDocument({ width: 8, height: 8 })), codec, options: { providers: [fake.definition] } });
+    const label = rt.definitions()[0]!.key!.label!;
+    expect(label.length).toBeLessThanOrEqual(60);
+    expect(label).not.toMatch(/\u202e/);
+  });
+});
