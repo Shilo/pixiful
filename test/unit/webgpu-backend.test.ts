@@ -275,6 +275,7 @@ describe("WebGPU backend", () => {
       [fakeGpu({ failDevice: true }).gpu, {}, "unsupported"],
       [fakeGpu({ fallback: true }).gpu, {}, "caveat"],
       [fakeGpu({ maxTexture: 4096 }).gpu, { docWidth: 4097 }, "texture-size"],
+      [fakeGpu({ maxTexture: 4096 }).gpu, { screenWidth: 5120, screenHeight: 2880 }, "texture-size"],
       [null, {}, "unsupported"],
     ] as const) {
       const { registry, done } = create(gpu, over);
@@ -285,6 +286,22 @@ describe("WebGPU backend", () => {
     const { registry, done } = create(fakeGpu({ fallback: true }).gpu, { refuseFallback: false });
     await expect(done).resolves.toMatchObject({ kind: "webgpu" });
     expect(registry.users.size).toBe(1);
+  });
+
+  it("a creation that fails midway leaves nothing behind: no configured canvas, no device use", async () => {
+    const { host, state } = fakeDom();
+    const f = fakeGpu();
+    const registry = deviceRegistry({});
+    await acquireDevice({}, f.gpu, registry); // the device exists; make its next buffer fail
+    const device = f.devices[0]!;
+    device.createBuffer = () => {
+      throw new Error("out of memory");
+    };
+    await expect(createWebGPU(host, () => ({}) as CanvasRenderingContext2D, { refuseFallback: true, docWidth: 16, docHeight: 8, gpu: f.gpu, registry }))
+      .rejects.toMatchObject({ reason: "unsupported" });
+    expect(state.configured).toBeNull();
+    expect(state.inserted).toBe(0);
+    expect(registry.users.size).toBe(1); // only the other owner
   });
 
   it("draws opaque, uploads dirty rectangles, skips unchanged frames and never waits for the GPU", async () => {

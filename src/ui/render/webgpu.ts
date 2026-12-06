@@ -231,14 +231,17 @@ export interface WebGPUOptions {
   /** The document size the backend must be able to show. */
   docWidth: number;
   docHeight: number;
+  /** The screen size (device px): the canvas texture and the lookup must fit as well. */
+  screenWidth?: number;
+  screenHeight?: number;
   gpu?: GPU | null;
   registry?: DeviceRegistry;
 }
 
 /**
  * Creates the WebGPU backend once the shared device and its pipeline are ready. Rejects with a
- * `BackendRefused` (unsupported, caveat for a refused fallback adapter, texture-size, lost) and
- * holds no device use then.
+ * `BackendRefused` (unsupported, caveat for a refused fallback adapter, texture-size for a document
+ * or screen past `maxTextureDimension2D`, lost) and then holds nothing: no device use, no canvas.
  */
 export async function createWebGPU(host: BackendHost, vector: () => CanvasRenderingContext2D, opts: WebGPUOptions): Promise<WebGPUBackend> {
   const reg = opts.registry ?? deviceRegistry();
@@ -246,7 +249,9 @@ export async function createWebGPU(host: BackendHost, vector: () => CanvasRender
   try {
     const shared = await acquireDevice(owner, opts.gpu === undefined ? webgpuApi() : opts.gpu, reg);
     if (opts.refuseFallback && shared.fallback) throw new BackendRefused("webgpu", "caveat");
-    if (!fitsTexture(shared.maxTexture, opts.docWidth, opts.docHeight)) throw new BackendRefused("webgpu", "texture-size");
+    if (!fitsTexture(shared.maxTexture, opts.docWidth, opts.docHeight) || !fitsTexture(shared.maxTexture, opts.screenWidth ?? 0, opts.screenHeight ?? 0)) {
+      throw new BackendRefused("webgpu", "texture-size");
+    }
     let lost = false;
     void shared.device.lost.then(() => (lost = true));
     const pipeline = await pipelineAsync(shared.device, shared.format);
@@ -312,13 +317,21 @@ export class WebGPUBackend implements GpuBackend {
     layer.attachShadow({ mode: "closed" }).append(canvas);
     const context = canvas.getContext("webgpu") as GPUCanvasContext | null;
     if (!context) throw new BackendRefused("webgpu", "unsupported");
-    context.configure({ device, format: shared.format, alphaMode: "opaque", colorSpace: "srgb", usage: TEX_RENDER });
+    const made: Array<GPUBuffer | GPUTexture> = [];
+    try {
+      context.configure({ device, format: shared.format, alphaMode: "opaque", colorSpace: "srgb", usage: TEX_RENDER });
+      made.push((this.ubo = device.createBuffer({ size: UNIFORM_BYTES, usage: BUF_UNIFORM | BUF_COPY_DST })));
+      made.push((this.empty = device.createTexture({ size: [1, 1], format: "rgba8unorm", usage: TEX_BINDING })));
+      made.push((this.emptyInt = device.createTexture({ size: [1, 1], format: "r32sint", usage: TEX_BINDING })));
+    } catch (error) {
+      // Nothing is left behind: createWebGPU releases the device use.
+      for (const r of made) r.destroy();
+      context.unconfigure();
+      throw error;
+    }
     this.layer = layer;
     this.canvas = canvas;
     this.context = context;
-    this.ubo = device.createBuffer({ size: UNIFORM_BYTES, usage: BUF_UNIFORM | BUF_COPY_DST });
-    this.empty = device.createTexture({ size: [1, 1], format: "rgba8unorm", usage: TEX_BINDING });
-    this.emptyInt = device.createTexture({ size: [1, 1], format: "r32sint", usage: TEX_BINDING });
     void device.lost.then(() => {
       if (this.destroyed) return;
       this.lost = true;

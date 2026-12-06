@@ -96,6 +96,8 @@ export class Viewport {
   private readonly webgpuLoss = new LossPolicy();
   /** Why WebGPU is not in use (diagnostics), or null. */
   webgpuRefusal: Refusal | null = null;
+  /** The editor drew with WebGPU when the page was hidden: it goes straight back to it when shown. */
+  private resumeWebGPU = false;
   /** The page is hidden: the backends and their caches are released until it is shown. */
   private suspended = false;
   /** Why the GPU backend is not in use (diagnostics), or null. */
@@ -278,6 +280,7 @@ export class Viewport {
     this.webgpuJob.start(
       () => import("./render/webgpu.js").then((m) => m.createWebGPU({ canvas: this.canvas, stage: this.stage }, () => this.canvas.getContext("2d")!, {
         refuseFallback: this.preference === "auto", docWidth: doc.width, docHeight: doc.height,
+        screenWidth: this.view.width, screenHeight: this.view.height,
       })),
       (gpu) => this.adoptWebGPU(gpu),
       (error) => {
@@ -295,7 +298,7 @@ export class Viewport {
    */
   private adoptWebGPU(gpu: GpuBackend): void {
     const { width, height } = this.editor.doc;
-    const fits = gpu.fits(width, height);
+    const fits = gpu.fits(width, height) && gpu.fits(this.view.width, this.view.height);
     this.webgpuLoss.onRestored();
     if (!fits || !this.wantsWebGPU() || !this.webgpuLoss.take(document.visibilityState !== "hidden")) {
       if (!fits) this.webgpuRefusal = "texture-size";
@@ -357,6 +360,22 @@ export class Viewport {
     } else if (!gpu || gpu.kind !== "webgpu") this.tryGpu();
   }
 
+  /**
+   * The screen (device px) must fit WebGPU's maximum texture size too (its canvas texture and
+   * lookup): demote when it grows past it, try again when it shrinks back.
+   */
+  private checkScreenFit(): void {
+    const gpu = this.gpu;
+    const { width, height } = this.view;
+    if (gpu?.kind === "webgpu" && this.backend === gpu && !gpu.fits(width, height)) {
+      this.webgpuRefusal = "texture-size";
+      this.gpu = null;
+      const next = (this.gpuAllowed && this.loss.take(true) ? this.createGpu() : null) ?? this.makeCanvas2D();
+      this.install(next);
+      gpu.destroy();
+    } else if (gpu?.kind !== "webgpu" && this.webgpuRefusal === "texture-size") this.startWebGPU();
+  }
+
   /** The page was hidden: release the GPU context, the backend caches and the playback cache. */
   private suspend(): void {
     if (this.suspended || this.destroyed) return;
@@ -367,6 +386,7 @@ export class Viewport {
       this.frameReq = 0;
     }
     this.source.clearKept(this.backend);
+    this.resumeWebGPU = this.gpu?.kind === "webgpu" && this.backend === this.gpu;
     if (this.backend !== this.gpu) this.backend.destroy();
     this.gpu?.destroy();
     this.gpu = null;
@@ -377,7 +397,11 @@ export class Viewport {
   private resume(): void {
     if (!this.suspended || this.destroyed) return;
     this.suspended = false;
-    const gpu = this.gpuAllowed && this.loss.take(true) ? this.createGpu() : null;
+    // An editor that drew with WebGPU gets WebGPU back, with Canvas 2D standing in until its device
+    // is ready: it takes no WebGL context that an editor drawing with WebGL 2 before may want back.
+    const webgpu = this.resumeWebGPU;
+    this.resumeWebGPU = false;
+    const gpu = !webgpu && this.gpuAllowed && this.loss.take(true) ? this.createGpu() : null;
     this.install(gpu ?? this.makeCanvas2D());
     this.startWebGPU();
   }
@@ -541,6 +565,7 @@ export class Viewport {
       this.canvas.height = h;
     }
     this.backend.resize(w, h);
+    this.checkScreenFit();
     // Resizing clears the bitmap: repaint in this same frame, so no blank frame is presented.
     if (this.frameReq) {
       cancelAnimationFrame(this.frameReq);

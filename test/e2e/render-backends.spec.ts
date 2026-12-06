@@ -334,4 +334,18 @@ test("auto: editors past the WebGL budget of two use WebGPU, which has no contex
   expect(kinds.filter((k) => k === "webgl2").length).toBe(2);
   expect(kinds.slice(0, 2)).toEqual(["webgl2", "webgl2"]);
   expect(await liveContexts(page)).toBe(2);
+
+  // A hidden page releases every backend and the shared device; showing it gives each editor
+  // back what it drew with (WebGPU editors take no WebGL context on the way back).
+  const setHidden = (hidden: boolean) => page.evaluate((hidden) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
+  await setHidden(true);
+  expect(await liveContexts(page)).toBe(0);
+  expect(await page.evaluate(() => (globalThis as unknown as Record<symbol, { request: unknown } | undefined>)[Symbol.for("pixiful.webgpu-device")]?.request ?? null)).toBeNull();
+  await setHidden(false);
+  await expect.poll(async () => (await all()).filter((k) => k === "webgpu").length).toBe(4);
+  expect(await all()).toEqual(kinds);
+  expect(await liveContexts(page)).toBe(2);
 });
