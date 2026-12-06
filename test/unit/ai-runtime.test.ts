@@ -279,3 +279,12 @@ describe("failureMessage", () => {
     expect(failureMessage({ code: "stale", message: "The canvas size changed while the AI was working." }, "P")).toContain("canvas size");
   });
 });
+
+describe("missing key", () => {
+  it("asks for a key without calling the provider", async () => {
+    const { rt, params, fake, storage } = setup();
+    await storage.removeKey("fake");
+    await expect(rt.start(params()).done).rejects.toMatchObject({ code: "auth", message: "Add a Fake key in AI providers to start." });
+    expect(fake.runs.length).toBe(0);
+  });
+});

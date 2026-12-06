@@ -519,7 +519,8 @@ export class AiRuntime {
       try {
         ({ provider, key } = await this.connect(def));
       } catch (e) {
-        throw this.failure(e, P, key, null);
+        // "Add a key" stays as written; anything else thrown while connecting is classified.
+        throw isAiError(e) && e.code === "auth" ? e : this.failure(e, P, key, null);
       }
       if (why) return aborted;
       let result: AiResult;
