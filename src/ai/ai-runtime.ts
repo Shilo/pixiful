@@ -255,14 +255,22 @@ export class AiRuntime {
     }
     // Entries that aren't objects with a string id and label are dropped, never thrown on.
     return (Array.isArray(list) ? (list as AiProviderDefinition[]) : []).filter((d) => entry(d) && /^[a-z0-9-]{1,32}$/.test(d.id) && KNOWN_AUTH.includes(d.auth)).map((d) => {
-      // Bounded text and https links only; the same object each time, so identity holds.
+      // A view, the same object each time so identity holds: bounded text and https links only, read
+      // from the host's object when used (a later change to its label shows), and its own connect
+      // called on it, so a class instance keeps its methods and private fields.
       let t = this.tidied.get(d);
-      if (!t) this.tidied.set(d, t = tidy({
-        ...d,
-        links: d.links && Object.fromEntries(Object.entries(d.links).filter(([, u]) => https(u))),
-        key: d.key && { ...d.key, getUrl: https(d.key.getUrl) ? d.key.getUrl : undefined },
-        notice: d.notice?.map((n) => bound(n, 300)),
-      } as AiProviderDefinition));
+      if (!t) {
+        const get = (read: () => unknown): PropertyDescriptor => ({ get: read, enumerable: true });
+        const text: Record<string, PropertyDescriptor> = {};
+        for (const k in LIMITS) text[k] = get(() => { const v = (d as unknown as Record<string, unknown>)[k]; return typeof v === "string" ? bound(v, LIMITS[k]!) : v; });
+        this.tidied.set(d, t = Object.create(d, {
+          ...text,
+          links: get(() => d.links && Object.fromEntries(Object.entries(d.links).filter(([, u]) => https(u)))),
+          key: get(() => d.key && { ...d.key, getUrl: https(d.key.getUrl) ? d.key.getUrl : undefined }),
+          notice: get(() => d.notice?.map((n) => bound(n, 300))),
+          connect: { value: (key?: string) => (d.connect as (key?: string) => Promise<AiProvider>).call(d, ...(d.auth === "key" ? [key] : [])), enumerable: true },
+        }) as AiProviderDefinition);
+      }
       return t;
     });
   }

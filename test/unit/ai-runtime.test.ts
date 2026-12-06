@@ -579,3 +579,31 @@ describe("PixelLab box edits through the runtime", () => {
     expect(urls.filter((u) => !u.endsWith("/balance")).map((u) => new URL(u).pathname)).toEqual(["/v2/inpaint"]);
   });
 });
+
+describe("host definitions", () => {
+  it("keeps a class-based provider's methods and private state, and follows later changes to its text", async () => {
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    class Studio {
+      readonly id = "studio";
+      label = "Studio";
+      origin = "studio.example";
+      readonly auth = "host" as const;
+      costLabel = "1 credit";
+      #token = "t";
+      async connect() {
+        const token = this.#token;
+        return { models: () => [{ id: "m", label: token, kind: "pixel" as const, edit: "none" as const }], run: async () => ({ images: [] }) };
+      }
+    }
+    const studio = new Studio();
+    const rt = new AiRuntime({ editor: ed, codec, options: { providers: [studio as never] } });
+    const def = rt.definitions()[0]!;
+    expect((await rt.models(def)).map((m) => m.label)).toEqual(["t"]);
+    studio.label = "Studio Pro";
+    studio.costLabel = "2 credits";
+    expect(rt.definitions()[0]).toBe(def);
+    expect([def.label, def.costLabel]).toEqual(["Studio Pro", "2 credits"]);
+    studio.label = "x".repeat(80);
+    expect(rt.definitions()[0]!.label.length).toBeLessThanOrEqual(60);
+  });
+});
