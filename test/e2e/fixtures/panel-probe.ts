@@ -26,3 +26,5 @@ const workspace = new Workspace(host.attachShadow({ mode: "open" }), {}, [
 ]);
 host.addEventListener("availabilitychange", () => workspace.editor.events.emit("state", undefined));
 host.setAttribute("data-ready", "");
+// Tests reach the workspace to observe its internal scheduling.
+(window as unknown as { probeWorkspace: Workspace }).probeWorkspace = workspace;

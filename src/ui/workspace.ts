@@ -932,6 +932,7 @@ export class Workspace {
   }
 
   private layoutChrome(reconsiderLauncher = false): void {
+    this.lastLayoutKey = this.layoutKey();
     const app = this.app;
     const e = this.els;
     const layersUsedLauncher = e.drawer.hasAttribute("data-launcher") || this.panelPopover?.panel.definition.id === LAYERS_PANEL.id;
@@ -1125,7 +1126,7 @@ export class Workspace {
     e.frameList.scrollLeft = frameScroll;
     e.quick.scrollLeft = paletteScroll;
     if (this.popoverAnchor === e.frameActions) {
-      const labels = this.frameMenuItems().map((item) => typeof item === "string" ? item : "label" in item ? item.label : item.note).join("|");
+      const labels = this.frameMenuLabels();
       if (e.frameActions.hidden || labels !== this.openFrameMenuLabels) {
         this.closePopover();
         const shortcut = this.panels.get(ANIMATE_PANEL.id)?.shortcut;
@@ -1704,17 +1705,72 @@ export class Workspace {
     this.els.canvas.focus({ preventScroll: true });
   }
 
+  /** Layout work asked for in this task. One microtask runs it, however many changes asked. */
+  private layoutRequest: { always: boolean; refit: boolean; refitIfPending: boolean; reconsiderLauncher: boolean } | null = null;
+  /** The layout inputs the chrome was last laid out with (see layoutKey). */
+  private lastLayoutKey = "";
+
+  /**
+   * Lays out the chrome at the end of the current task. `always: false` (a render) lays out only
+   * when an input in layoutKey() changed; observers and explicit chrome changes always lay out.
+   */
+  private requestLayout(opts: { always?: boolean; refit?: boolean; refitIfPending?: boolean; reconsiderLauncher?: boolean } = {}): void {
+    const queued = this.layoutRequest;
+    const r = this.layoutRequest ??= { always: false, refit: false, refitIfPending: false, reconsiderLauncher: false };
+    r.always ||= opts.always ?? true;
+    r.refit ||= !!opts.refit;
+    r.refitIfPending ||= !!opts.refitIfPending;
+    r.reconsiderLauncher ||= !!opts.reconsiderLauncher;
+    if (!queued) queueMicrotask(() => this.flushLayout());
+  }
+
+  private flushLayout(): void {
+    const r = this.layoutRequest;
+    this.layoutRequest = null;
+    if (!r || this.destroyed) return;
+    if (r.always || this.layoutKey() !== this.lastLayoutKey) this.layoutChrome(r.reconsiderLauncher);
+    // Nothing moved the chrome, but an open popover's content may have changed size.
+    else this.repositionPopover?.();
+    if (r.refit || (r.refitIfPending && this.refitPending)) this.refitChrome();
+  }
+
+  /**
+   * Everything outside the observers' reach that can change how the chrome is laid out: the bars'
+   * content and labels, which groups and panels are shown, and the editor state layout reads.
+   * Colors, the active layer or frame, history labels and stroke progress are deliberately absent.
+   * A group whose size changes for any other reason is still caught by the ResizeObserver.
+   */
+  private layoutKey(): string {
+    const ed = this.editor;
+    const doc = ed.doc;
+    const e = this.els;
+    const save = e.saveBtn;
+    const timeline = this.timelineShown;
+    return JSON.stringify([
+      this.title, ed.dirty, this.hasHistory, this.app.dataset.chrome, this.focusMode,
+      this.lastOptionsKey, e.options.childElementCount, e.nativeOptions.childElementCount, e.hostOptions.childElementCount,
+      save && [save.hidden, e.saveText.textContent, e.saveCompactText.textContent, e.saveIndicator.hidden],
+      e.exportBtn.hidden, e.exportBtn.className,
+      ed.tool, ed.hostTool, !!(ed.selection || ed.floating), TOOLS.map((t) => ed.toolAllowed(t.id)), this.hostTools.length,
+      [...this.panels.values()].map((p) => [p.enabled, p.available, p.canUseLauncher]), !!this.panelPopover,
+      timeline, this.timelineAvailable, timeline && this.frameMenuItems().length, e.clipName.hidden, e.clipName.textContent,
+      doc.width, doc.height, doc.layers.length, doc.frames.length, this.paintColors.length,
+      doc.can("layers"), doc.can("frames"), doc.can("timing"), e.layerActions.hidden, e.layerProps.hidden,
+      e.recoveryBadge.hidden, e.startHint.hidden, e.fit.hidden, e.coords.hidden,
+      this.popoverAnchor === e.frameActions ? this.frameMenuLabels() : null,
+    ]);
+  }
+
   private render(): void {
     queueMicrotask(() => this.restoreFocus());
     this.app.classList.toggle("stroking", this.editor.stroking);
     const chromeChanged = this.hostChromeChanged;
     this.hostChromeChanged = false;
-    queueMicrotask(() => {
-      if (this.destroyed || this.editor.stroking) return;
-      this.layoutChrome();
-      // A label or value can move a bar without changing its outer size.
-      if (chromeChanged || this.refitPending) this.refitChrome();
-    });
+    // A label or value can move a bar without changing its outer size: a host chrome change
+    // always lays out and refits. Otherwise layout waits for the stroke and runs only when a
+    // layout input changed.
+    if (chromeChanged) this.requestLayout({ refit: true });
+    else if (!this.editor.stroking) this.requestLayout({ always: false, refitIfPending: true });
     const ed = this.editor;
     const doc = ed.doc;
     const e = this.els;
@@ -1820,11 +1876,7 @@ export class Workspace {
     e.paletteZoomLabel.textContent = z;
     e.zoom.setAttribute("aria-label", `Zoom: ${z}`);
     e.paletteZoom.setAttribute("aria-label", `Zoom: ${z}`);
-    if (fitChanged) queueMicrotask(() => {
-      if (this.destroyed) return;
-      this.layoutChrome();
-      if (!adjusted) this.refitChrome();
-    });
+    if (fitChanged) this.requestLayout({ refit: !adjusted });
     this.renderCoords();
   }
 
@@ -1834,7 +1886,7 @@ export class Workspace {
     const on = this.viewport.showRulers;
     if (c.hidden === on) {
       c.hidden = !on;
-      queueMicrotask(() => this.layoutChrome());
+      this.requestLayout();
     }
     if (!on) return;
     const h = this.editor.hover;
@@ -2714,17 +2766,8 @@ export class Workspace {
   // ================================================================== panels
 
   private queuePanelLayout(): void {
-    if (this.panelLayoutQueued) return;
-    this.panelLayoutQueued = true;
-    queueMicrotask(() => {
-      this.panelLayoutQueued = false;
-      if (this.destroyed) return;
-      this.layoutChrome(true);
-      this.refitChrome();
-    });
+    this.requestLayout({ refit: true, reconsiderLauncher: true });
   }
-
-  private panelLayoutQueued = false;
 
   private syncPanels(): boolean {
     let changed = false;
@@ -3624,6 +3667,10 @@ export class Workspace {
 
   private openFrameMenuLabels = "";
 
+  private frameMenuLabels(items = this.frameMenuItems()): string {
+    return items.map((item) => typeof item === "string" ? item : "label" in item ? item.label : item.note).join("|");
+  }
+
   private createPanelActions() {
     const ed = this.editor;
     const layers = () => ed.doc.can("layers");
@@ -3676,7 +3723,7 @@ export class Workspace {
   private openFrameMenu(anchor: HTMLElement): void {
     const items = this.frameMenuItems();
     if (!items.length) return;
-    this.openFrameMenuLabels = items.map((item) => typeof item === "string" ? item : "label" in item ? item.label : item.note).join("|");
+    this.openFrameMenuLabels = this.frameMenuLabels(items);
     this.menu(anchor, items, "above");
   }
 
@@ -4778,7 +4825,7 @@ export class Workspace {
       rail.insertBefore(b, before);
     });
     this.render();
-    queueMicrotask(() => this.layoutChrome());
+    this.requestLayout();
   }
 
   /** Host session Save button: set by controller.setSaveControl(); null leaves the `onSave` default. */
