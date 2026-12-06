@@ -1,4 +1,5 @@
 /** zlib (RFC 1950) streams through the browser's built-in compression. */
+import { pipeBytes } from "../../core/codec.js";
 import { AsepriteFormatError } from "./errors.js";
 
 type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
@@ -35,24 +36,9 @@ export async function inflate(data: Uint8Array, expected: number): Promise<Uint8
   return out;
 }
 
+
+/** Deflates in slices that yield to the event loop (src/core/codec.ts), so a large sprite never freezes input. */
 export async function deflate(data: Uint8Array): Promise<Uint8Array> {
   if (typeof CompressionStream === "undefined") throw new Error("This browser cannot write Aseprite files (no CompressionStream).");
-  const stream = new CompressionStream("deflate") as unknown as Pair;
-  const writer = stream.writable.getWriter();
-  const written = writer.write(data as Uint8Array<ArrayBuffer>).then(() => writer.close());
-  const chunks: Uint8Array[] = [];
-  const reader = stream.readable.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-  }
-  await written;
-  const out = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
-  let o = 0;
-  for (const c of chunks) {
-    out.set(c, o);
-    o += c.length;
-  }
-  return out;
+  return pipeBytes(data, new CompressionStream("deflate") as unknown as Pair);
 }

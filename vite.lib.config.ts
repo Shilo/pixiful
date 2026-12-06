@@ -5,7 +5,7 @@ import { buildIdentity } from "./scripts/release-plan.mjs";
 const { version, commit } = buildIdentity(process.cwd());
 
 export default defineConfig({
-  define: { __PIXIFUL_VERSION__: JSON.stringify(version), __PIXIFUL_COMMIT__: JSON.stringify(commit ?? null) },
+  define: { __PIXIFUL_VERSION__: JSON.stringify(version), __PIXIFUL_COMMIT__: JSON.stringify(commit ?? null), __PIXIFUL_LIB__: "true" },
   publicDir: false,
   plugins: [minifyCssLiterals()],
   build: {

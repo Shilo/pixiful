@@ -4,7 +4,7 @@
 import { paletteToHexText, TRANSPARENT, toHex, collectColors, DEFAULT_PALETTE, type Color } from "../core/index.js";
 import { downloadBlob, sanitizeFilename } from "../io/browser.js";
 import { createColorPicker } from "./colorpicker.js";
-import { alt, clear, dropdownButton, h, setTip, tip } from "./dom.js";
+import { alt, clear, dropdownButton, h, setAttr, setProp, setStyle, setText, setTip, tip } from "./dom.js";
 import { icon } from "./icons.js";
 import type { MenuItem } from "./menu.js";
 import { colorName, roving } from "./workspace-shared.js";
@@ -17,9 +17,9 @@ import * as Layout from "./layout.js";
 export function renderColors(ws: Workspace): void {
   const ed = ws.editor;
   const e = ws.els;
-  e.wellA.style.setProperty("--c", toHex(ed.primary));
-  e.wellB.style.setProperty("--c", toHex(ed.secondary));
-  e.well.setAttribute("aria-label", `Colors: primary ${colorName(ed.primary)}, secondary ${colorName(ed.secondary)}`);
+  setStyle(e.wellA, "--c", toHex(ed.primary));
+  setStyle(e.wellB, "--c", toHex(ed.secondary));
+  setAttr(e.well, "aria-label", `Colors: primary ${colorName(ed.primary)}, secondary ${colorName(ed.secondary)}`);
   const key = ws.paintColors.join(",") + "|" + ed.primary + "|" + ed.secondary;
   if (key === ws.lastPaletteKey) return;
   if (ws.lastPaletteKey && !ws.lastPaletteKey.endsWith(`|${ed.primary}|${ed.secondary}`)) {
@@ -62,20 +62,34 @@ export function renderQuick(ws: Workspace): void {
     }
     if (focusedHex) (q.querySelector(`[data-hex="${focusedHex}"]`) as HTMLElement | null)?.focus();
   }
-  const cur = toHex(ed.primary);
-  let tabbable: HTMLElement | null = null;
-  for (const b of q.querySelectorAll<HTMLElement>(".swatch")) {
-    const sel = b.dataset.hex === cur;
-    b.setAttribute("aria-selected", String(sel));
-    b.tabIndex = sel && !tabbable ? 0 : -1;
-    if (sel && !tabbable) tabbable = b;
-  }
-  if (!tabbable && q.firstElementChild) (q.firstElementChild as HTMLElement).tabIndex = 0;
+  const tabbable = selectSwatch(q, toHex(ed.primary));
   // Keep the current color in view when the strip scrolls (never scrolls the host page).
   if (tabbable && q.clientWidth && q.scrollWidth > q.clientWidth) {
     const l = tabbable.offsetLeft - q.offsetLeft;
     if (l < q.scrollLeft || l + tabbable.offsetWidth > q.scrollLeft + q.clientWidth) q.scrollLeft = l - (q.clientWidth - tabbable.offsetWidth) / 2;
   }
+}
+
+/**
+ * Marks the swatches of a color as selected, with a roving tab stop on the first of them (the
+ * first swatch when none is). Only the swatches whose state changes are written. Returns the
+ * first selected swatch.
+ */
+function selectSwatch(list: HTMLElement, hex: string): HTMLElement | null {
+  const swatches = list.querySelectorAll<HTMLElement>(".swatch");
+  let selected: HTMLElement | null = null;
+  for (const b of swatches) {
+    if (b.dataset.hex === hex) {
+      selected = b;
+      break;
+    }
+  }
+  const stop = selected ?? (list.firstElementChild as HTMLElement | null);
+  for (const b of swatches) {
+    setAttr(b, "aria-selected", String(b.dataset.hex === hex));
+    setAttr(b, "tabindex", b === stop ? "0" : "-1");
+  }
+  return selected;
 }
 
 /**
@@ -220,26 +234,19 @@ export function openColors(ws: Workspace, initial: "primary" | "secondary"): voi
       paletteKey = key;
       buildSwatches();
     }
-    tPrimary.style.setProperty("--c", toHex(ed.primary));
-    tSecondary.style.setProperty("--c", toHex(ed.secondary));
-    tPrimary.setAttribute("aria-label", `Main color ${colorName(ed.primary)}`);
-    tSecondary.setAttribute("aria-label", `Second color ${colorName(ed.secondary)}`);
-    tPrimary.setAttribute("aria-checked", String(which === "primary"));
-    tSecondary.setAttribute("aria-checked", String(which === "secondary"));
-    whichLabel.textContent = which === "primary" ? "Main color" : "Second color";
-    add.disabled = current() >>> 24 === 0; // the empty color is not a palette color
-    pin.setAttribute("aria-pressed", String(ws.colorsPinned));
-    pin.setAttribute("aria-label", "Pin colors");
+    setStyle(tPrimary, "--c", toHex(ed.primary));
+    setStyle(tSecondary, "--c", toHex(ed.secondary));
+    setAttr(tPrimary, "aria-label", `Main color ${colorName(ed.primary)}`);
+    setAttr(tSecondary, "aria-label", `Second color ${colorName(ed.secondary)}`);
+    setAttr(tPrimary, "aria-checked", String(which === "primary"));
+    setAttr(tSecondary, "aria-checked", String(which === "secondary"));
+    setText(whichLabel, which === "primary" ? "Main color" : "Second color");
+    setProp(add, "disabled", current() >>> 24 === 0); // the empty color is not a palette color
+    setAttr(pin, "aria-pressed", String(ws.colorsPinned));
+    setAttr(pin, "aria-label", "Pin colors");
     setTip(pin, ws.colorsPinned ? "Unpin colors" : tip("Pin colors", undefined, "Stays open while you draw"));
     const cur = current();
-    let tabbable = false;
-    for (const b of grid.querySelectorAll<HTMLElement>(".swatch")) {
-      const sel = b.dataset.hex === toHex(cur);
-      b.setAttribute("aria-selected", String(sel));
-      b.tabIndex = sel && !tabbable ? 0 : -1;
-      if (sel) tabbable = true;
-    }
-    if (!tabbable && grid.firstElementChild) (grid.firstElementChild as HTMLElement).tabIndex = 0;
+    selectSwatch(grid, toHex(cur));
     picker.set(cur);
   };
   sync();

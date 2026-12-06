@@ -11,7 +11,7 @@ import { defineUiVariant, loadLib, libUrl, mountEditor, nextFrame, nextTask, poi
 
 export const RES = { 1080: [1920, 1080], 2160: [3840, 2160] };
 
-function fill(data, w, h, layer, frame) {
+export function fill(data, w, h, layer, frame) {
   let s = (0x9e3779b9 ^ (layer * 7919 + frame * 104729)) >>> 0;
   for (let y = 0, i = 0; y < h; y++) {
     for (let x = 0; x < w; x++, i++) {

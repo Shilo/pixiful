@@ -1,7 +1,7 @@
 /**
  * The Animate panel: keyed frame tiles, playback, frame menu and frame timing.
  */
-import { clear, h } from "./dom.js";
+import { clear, h, setAttr, setProp, setText, toggleClass } from "./dom.js";
 import { icon } from "./icons.js";
 import type { MenuItem } from "./menu.js";
 import { KeyedList, type KeyedRow } from "./keyed.js";
@@ -13,8 +13,8 @@ import * as Thumbnails from "./thumbnails.js";
 
 export function presentTimeline(ws: Workspace, open: boolean): void {
   const hasContext = !ws.els.timelineControls.hidden;
-  ws.els.frames.hidden = !open && !hasContext;
-  ws.els.frames.classList.toggle("context-only", !open && hasContext);
+  setProp(ws.els.frames, "hidden", !open && !hasContext);
+  toggleClass(ws.els.frames, "context-only", !open && hasContext);
 }
 
 export function revealFrame(ws: Workspace, tile = ws.els.frameList.querySelector<HTMLElement>(".frame-current")): void {
@@ -46,12 +46,12 @@ export function renderFrames(ws: Workspace): void {
     : doc.frames.map((f, i) => ({ id: f.id, occ: null, label: String(i + 1), name: `Frame ${i + 1}`, repeat: false }));
   const isCurrent = (t: { id: string; occ: number | null }) => (t.occ !== null ? t.occ === ed.activeOccurrence : t.id === ed.activeFrameId);
   const noClip = clipped && !clip;
-  e.clipName.hidden = !clipped || !e.timelineControls.hidden;
-  e.clipName.textContent = clipped ? (clip?.name ?? "No clip") : "";
-  e.frameList.setAttribute("aria-label", clipped ? (clip ? `${clip.name}: frames` : "No clip") : "Frames");
-  for (const b of [e.prevFrame, e.nextFrame, e.playBtn]) b.disabled = noClip;
+  setProp(e.clipName, "hidden", !clipped || !e.timelineControls.hidden);
+  setText(e.clipName, clipped ? (clip?.name ?? "No clip") : "");
+  setAttr(e.frameList, "aria-label", clipped ? (clip ? `${clip.name}: frames` : "No clip") : "Frames");
+  for (const b of [e.prevFrame, e.nextFrame, e.playBtn]) setProp(b, "disabled", noClip);
   const active = doc.frame(ed.activeFrameId);
-  if (active && ws.root.activeElement !== e.frameDuration) e.frameDuration.value = String(active.duration);
+  if (active && ws.root.activeElement !== e.frameDuration) setProp(e.frameDuration, "value", String(active.duration));
   // Every tile is built from these: a change rebuilds them all (the document event clears the key).
   const key = JSON.stringify([clipped, doc.width, doc.height, doc.can("frames")]);
   const hadFocus = !!ws.root.activeElement && e.frameList.contains(ws.root.activeElement);
@@ -129,9 +129,9 @@ export function frameTile(ws: Workspace, tile: FrameTile, current: boolean): Key
     node: btn,
     update: (next, i) => {
       index = i;
-      if (btn.getAttribute("aria-label") !== next.name) btn.setAttribute("aria-label", next.name);
-      if (label.textContent !== next.label) label.textContent = next.label;
-      btn.classList.toggle("frame-repeat", next.repeat);
+      setAttr(btn, "aria-label", next.name);
+      setText(label, next.label);
+      toggleClass(btn, "frame-repeat", next.repeat);
     },
   };
 }

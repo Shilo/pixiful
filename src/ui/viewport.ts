@@ -20,7 +20,7 @@ import type { Rect } from "../core/index.js";
 import type { Editor } from "../editor/editor.js";
 import type { FitRoom } from "./fit.js";
 import {
-  backendChain, backOff, contextRegistry, LossPolicy, PendingBackend, rendererOverride, storedRenderer, wantsWebGPU,
+  backendChain, backOff, contextRegistry, effectiveRenderer, endBackOff, LossPolicy, PendingBackend, storedRenderer, wantsWebGPU,
   type BackendKind, type GpuBackend, type Refusal, type RenderBackend, type RendererPreference,
 } from "./render/backend.js";
 import { Canvas2DBackend } from "./render/canvas2d.js";
@@ -55,8 +55,17 @@ function idleBackend(vector: () => CanvasRenderingContext2D): RenderBackend {
 
 export interface ViewportOptions {
   showRulers?: boolean;
-  /** Render backend preference; the `?pixiful-renderer=` page parameter overrides it. */
+  /**
+   * Render backend preference. The `?pixiful-renderer=` page parameter overrides it; a
+   * `pixiful-renderer` `localStorage` entry replaces only `auto` (or no preference).
+   */
   renderer?: RendererPreference;
+  /**
+   * Names this editor in the page-wide WebGL context registry across its own re-creation (the
+   * element's shadow root survives a re-insert), so back-off after an eviction does not take the
+   * GPU away from an editor that already had it. Defaults to the canvas.
+   */
+  contextKey?: object;
 }
 
 export class Viewport {
@@ -83,8 +92,8 @@ export class Viewport {
   private backend: RenderBackend;
   private readonly preference: RendererPreference;
   /**
-   * The GPU backend while it holds a context: active, or (WebGL 2) standing by after a loss until a
-   * restore. WebGPU is never kept standing by: a lost device is replaced by a new one.
+   * The GPU backend while it holds a context: active, or standing by after a loss until a restore
+   * (WebGL 2) or while the screen is too large for it. A lost WebGPU device is replaced, not kept.
    */
   private gpu: GpuBackend | null = null;
   /** WebGL 2 may be used: wanted, available and the top canvas is a transparent layer. */
@@ -96,10 +105,13 @@ export class Viewport {
   private readonly webgpuLoss = new LossPolicy();
   /** Why WebGPU is not in use (diagnostics), or null. */
   webgpuRefusal: Refusal | null = null;
-  /** The editor drew with WebGPU when the page was hidden: it goes straight back to it when shown. */
+  /** The editor drew with WebGPU when it was suspended: it goes straight back to it on resume. */
   private resumeWebGPU = false;
-  /** The page is hidden: the backends and their caches are released until it is shown. */
+  /** The page is hidden or the stage has no size: the backends and their caches are released until it shows. */
   private suspended = false;
+  /** The stage has no size (`display: none` on it or an ancestor). */
+  private zeroSize = false;
+  private readonly contextKey: object;
   /** Why the GPU backend is not in use (diagnostics), or null. */
   gpuRefusal: Refusal | null = null;
   private readonly loss = new LossPolicy();
@@ -130,20 +142,26 @@ export class Viewport {
     this.view.height = canvas.height;
     this.source = new FrameSource(editor);
     this.vector = new VectorPass(editor);
-    this.preference = rendererOverride(globalThis.location?.search, storedRenderer()) ?? opts.renderer ?? "auto";
+    this.preference = effectiveRenderer(opts.renderer, globalThis.location?.search, storedRenderer());
+    this.contextKey = opts.contextKey ?? canvas;
     this.gpuAllowed = backendChain(this.preference).includes("webgl2") && typeof WebGL2RenderingContext !== "undefined";
-    const gpu = this.gpuAllowed ? this.createGpu() : null;
-    // WebGPU: explicit, or `auto` once WebGL 2 was refused. It loads in the background while the
-    // next backend of the chain draws, and swaps in when ready.
+    // A hidden page or a stage without size takes no context until it shows.
+    const box = stage.getBoundingClientRect();
+    this.zeroSize = box.width === 0 || box.height === 0;
+    const asleep = this.zeroSize || document.visibilityState === "hidden";
+    const gpu = this.gpuAllowed && !asleep ? this.createGpu() : null;
+    // WebGPU: explicit, or `auto` once WebGL 2 was refused (or may be, for an editor still asleep).
+    // It loads in the background while the next backend of the chain draws, and swaps in when ready.
     const webgpu = wantsWebGPU(this.preference, gpu ? "webgl2" : "canvas2d", hasWebGPU());
+    if (!webgpu && !hasWebGPU()) this.webgpuGivenUp = true;
     // Over a GPU canvas the top canvas is a transparent vector layer, and a context's alpha cannot
     // change later. Take it transparent when a GPU backend runs or may run (WebGPU once ready, WebGL 2
-    // once the document fits; Canvas 2D standing in paints an opaque bed on it); otherwise keep
-    // today's opaque canvas.
-    if (gpu || webgpu || this.gpuRefusal === "texture-size") canvas.getContext("2d", { alpha: true });
+    // once the document or the page fits it; Canvas 2D standing in paints an opaque bed on it);
+    // otherwise keep today's opaque canvas.
+    if (gpu || webgpu || (this.gpuAllowed && (asleep || this.gpuRefusal === "texture-size"))) canvas.getContext("2d", { alpha: true });
     else this.gpuAllowed = false;
-    if (!webgpu && !hasWebGPU()) this.webgpuGivenUp = true;
-    this.backend = gpu ?? this.makeCanvas2D();
+    this.suspended = asleep;
+    this.backend = asleep ? idleBackend(() => this.canvas.getContext("2d")!) : gpu ?? this.makeCanvas2D();
     this.source.alloc(this.backend);
     stage.dataset.renderer = this.backend.kind;
     (canvas as unknown as Record<symbol, unknown>)[READ_SCREEN] = (x: number, y: number, w: number, h: number) => this.readScreen(x, y, w, h);
@@ -217,7 +235,7 @@ export class Viewport {
     this.disposers.push(...off);
     // A hidden page sheds the GPU context and the render caches; they are rebuilt from the JS
     // composite when it is shown again (mobile browsers kill background tabs by memory footprint).
-    const onVisibility = () => (document.visibilityState === "hidden" ? this.suspend() : this.resume());
+    const onVisibility = () => this.syncSuspend();
     document.addEventListener("visibilitychange", onVisibility);
     this.disposers.push(() => document.removeEventListener("visibilitychange", onVisibility));
     this.resize();
@@ -238,7 +256,7 @@ export class Viewport {
     const doc = this.editor.doc;
     try {
       const gpu = new WebGL2Backend({ canvas: this.canvas, stage: this.stage }, () => this.canvas.getContext("2d")!, {
-        refuseCaveat: this.preference === "auto", registry: contextRegistry(), docWidth: doc.width, docHeight: doc.height,
+        refuseCaveat: this.preference === "auto", registry: contextRegistry(), docWidth: doc.width, docHeight: doc.height, key: this.contextKey,
       });
       gpu.onLost = () => this.gpuLost();
       gpu.onRestored = () => {
@@ -255,12 +273,20 @@ export class Viewport {
 
   /** Swaps to the GPU backend when it may be used now (after a restore, or a document that fits again). */
   private tryGpu(): void {
-    if (this.destroyed || this.suspended || document.visibilityState === "hidden") return;
-    if (this.gpuAllowed && !(this.gpu && this.backend === this.gpu) && this.loss.take(true)) {
-      const gpu = this.gpu ?? this.createGpu();
-      if (gpu) this.swap(gpu);
-    }
+    this.tryWebGL2();
     this.startWebGPU();
+  }
+
+  private tryWebGL2(): void {
+    if (this.destroyed || this.suspended || !this.gpuAllowed || document.visibilityState === "hidden") return;
+    if (this.gpu && this.backend === this.gpu) return;
+    const afterLoss = this.loss.lost;
+    if (!this.loss.take(true)) return;
+    const gpu = this.gpu ?? this.createGpu();
+    if (!gpu) return;
+    this.swap(gpu);
+    // A restored context draws again: the page is no longer short of contexts.
+    if (afterLoss && this.backend === gpu) endBackOff(contextRegistry());
   }
 
   /** True when this editor should be on WebGPU now: explicit, or `auto` without WebGL 2. */
@@ -280,7 +306,6 @@ export class Viewport {
     this.webgpuJob.start(
       () => import("./render/webgpu.js").then((m) => m.createWebGPU({ canvas: this.canvas, stage: this.stage }, () => this.canvas.getContext("2d")!, {
         refuseFallback: this.preference === "auto", docWidth: doc.width, docHeight: doc.height,
-        screenWidth: this.view.width, screenHeight: this.view.height,
       })),
       (gpu) => this.adoptWebGPU(gpu),
       (error) => {
@@ -294,11 +319,12 @@ export class Viewport {
 
   /**
    * WebGPU is ready: it becomes the active backend and draws in this same task (no blank frame),
-   * then the backend that stood in is freed (its canvas, caches and any WebGL context).
+   * then the backend that stood in is freed (its canvas, caches and any WebGL context). A screen
+   * too large for it leaves it standing by under Canvas 2D (`install`, `checkGpuScreen`).
    */
   private adoptWebGPU(gpu: GpuBackend): void {
     const { width, height } = this.editor.doc;
-    const fits = gpu.fits(width, height) && gpu.fits(this.view.width, this.view.height);
+    const fits = gpu.fits(width, height);
     this.webgpuLoss.onRestored();
     if (!fits || !this.wantsWebGPU() || !this.webgpuLoss.take(document.visibilityState !== "hidden")) {
       if (!fits) this.webgpuRefusal = "texture-size";
@@ -324,16 +350,15 @@ export class Viewport {
     this.webgpuLoss.onLost();
     this.webgpuRefusal = "lost";
     this.gpu = null;
-    const next = (this.gpuAllowed && this.loss.take(true) ? this.createGpu() : null) ?? this.makeCanvas2D();
-    if (this.backend === gpu) this.install(next);
+    if (this.backend === gpu) this.install((this.gpuAllowed && this.loss.take(true) ? this.createGpu() : null) ?? this.makeCanvas2D());
     gpu.destroy();
     if (this.webgpuLoss.exhausted) this.webgpuGivenUp = true;
     else this.startWebGPU();
   }
 
   /**
-   * A context loss we did not cause (eviction, GPU reset): Canvas 2D takes over at once, the page
-   * stops giving new editors a context, and the GPU backend is dropped when out of retries.
+   * A context loss we did not cause (eviction, GPU reset): Canvas 2D takes over at once, editors
+   * that never had a context get none for a while, and the GPU backend is dropped when out of retries.
    */
   private gpuLost(): void {
     this.loss.onLost();
@@ -361,39 +386,54 @@ export class Viewport {
   }
 
   /**
-   * The screen (device px) must fit WebGPU's maximum texture size too (its canvas texture and
-   * lookup): demote when it grows past it, try again when it shrinks back.
+   * The GPU cannot show a screen this large (its texture or viewport limit, or the browser gave a
+   * smaller drawing buffer): Canvas 2D shows it, and the GPU backend takes over again once it fits.
+   * Returns true when it swapped (and so drew).
    */
-  private checkScreenFit(): void {
+  private checkGpuScreen(): boolean {
     const gpu = this.gpu;
-    const { width, height } = this.view;
-    if (gpu?.kind === "webgpu" && this.backend === gpu && !gpu.fits(width, height)) {
-      this.webgpuRefusal = "texture-size";
-      this.gpu = null;
-      const next = (this.gpuAllowed && this.loss.take(true) ? this.createGpu() : null) ?? this.makeCanvas2D();
-      this.install(next);
-      gpu.destroy();
-    } else if (gpu?.kind !== "webgpu" && this.webgpuRefusal === "texture-size") this.startWebGPU();
+    if (!gpu || this.suspended) return false;
+    const { width: w, height: h } = this.view;
+    if (this.backend === gpu && !gpu.fitsScreen(w, h)) {
+      this.gpuRefusal = "screen-size";
+      this.swap(this.makeCanvas2D());
+      return true;
+    }
+    if (this.backend !== gpu && this.gpuRefusal === "screen-size" && gpu.fitsScreen(w, h)) {
+      this.gpuRefusal = null;
+      this.swap(gpu);
+      return true;
+    }
+    return false;
   }
 
-  /** The page was hidden: release the GPU context, the backend caches and the playback cache. */
+  /** Suspends or resumes to match the page's visibility and the stage's size; true while suspended or when it resumed. */
+  private syncSuspend(): boolean {
+    const want = this.zeroSize || document.visibilityState === "hidden";
+    if (want === this.suspended || this.destroyed) return want;
+    if (want) this.suspend();
+    else this.resume();
+    return true;
+  }
+
+  /** The page was hidden or the stage lost its size: release the GPU context, the backend caches and the playback cache. */
   private suspend(): void {
     if (this.suspended || this.destroyed) return;
     this.suspended = true;
     this.webgpuJob.cancel();
+    this.resumeWebGPU = this.gpu?.kind === "webgpu";
     if (this.frameReq) {
       cancelAnimationFrame(this.frameReq);
       this.frameReq = 0;
     }
     this.source.clearKept(this.backend);
-    this.resumeWebGPU = this.gpu?.kind === "webgpu" && this.backend === this.gpu;
     if (this.backend !== this.gpu) this.backend.destroy();
     this.gpu?.destroy();
     this.gpu = null;
     this.backend = idleBackend(() => this.canvas.getContext("2d")!);
   }
 
-  /** The page is shown again: recreate the backend and draw at once from the JS composite. */
+  /** Shown again: recreate the backend and draw at once from the JS composite. */
   private resume(): void {
     if (!this.suspended || this.destroyed) return;
     this.suspended = false;
@@ -420,9 +460,18 @@ export class Viewport {
   }
 
   private install(next: RenderBackend): void {
-    this.backend = next;
-    if (next === this.gpu) this.gpu.setVisible(true);
     const { width: w, height: h } = this.view;
+    if (next === this.gpu) {
+      this.gpu.setVisible(true);
+      next.resize(w, h);
+      if (!this.gpu.fitsScreen(w, h)) {
+        // Too large a screen for it (or the browser clamped the drawing buffer): Canvas 2D shows it.
+        this.gpuRefusal = "screen-size";
+        this.gpu.setVisible(false);
+        next = this.makeCanvas2D();
+      }
+    }
+    this.backend = next;
     if (!next.sharesTopCanvas) {
       this.canvas.width = w;
       this.canvas.height = h;
@@ -555,7 +604,11 @@ export class Viewport {
     const r = this.stage.getBoundingClientRect();
     const w = Math.max(1, Math.round(r.width * dpr));
     const h = Math.max(1, Math.round(r.height * dpr));
-    if (!this.view.resize(w, h, dpr)) {
+    this.zeroSize = r.width === 0 || r.height === 0;
+    const changed = this.view.resize(w, h, dpr);
+    // Suspended (hidden page, no size), or just resumed and drawn at this size.
+    if (this.syncSuspend()) return;
+    if (!changed) {
       this.request();
       return;
     }
@@ -565,7 +618,8 @@ export class Viewport {
       this.canvas.height = h;
     }
     this.backend.resize(w, h);
-    this.checkScreenFit();
+    // A screen too large for the GPU (or fitting again) swaps backends, which draws.
+    if (this.checkGpuScreen()) return;
     // Resizing clears the bitmap: repaint in this same frame, so no blank frame is presented.
     if (this.frameReq) {
       cancelAnimationFrame(this.frameReq);

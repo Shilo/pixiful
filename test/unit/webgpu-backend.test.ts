@@ -276,7 +276,6 @@ describe("WebGPU backend", () => {
       [fakeGpu({ failDevice: true }).gpu, {}, "unsupported"],
       [fakeGpu({ fallback: true }).gpu, {}, "caveat"],
       [fakeGpu({ maxTexture: 4096 }).gpu, { docWidth: 4097 }, "texture-size"],
-      [fakeGpu({ maxTexture: 4096 }).gpu, { screenWidth: 5120, screenHeight: 2880 }, "texture-size"],
       [null, {}, "unsupported"],
     ] as const) {
       const { registry, done } = create(gpu, over);
@@ -314,6 +313,8 @@ describe("WebGPU backend", () => {
     expect(state.configured).toMatchObject({ alphaMode: "opaque", format: "bgra8unorm" });
     expect(gpu.fits(16384, 1)).toBe(true);
     expect(gpu.fits(16385, 1)).toBe(false);
+    expect(gpu.fitsScreen(16384, 9000)).toBe(true);
+    expect(gpu.fitsScreen(1, 16385)).toBe(false);
     const bytes = new Uint8ClampedArray(16 * 8 * 4).map((_, i) => i & 255);
     gpu.resize(200, 100);
     gpu.setArt(bytes, 16, 8);

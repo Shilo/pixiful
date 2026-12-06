@@ -2,7 +2,7 @@
  * Host-provided chrome: host controls, tool options and status, host tool buttons and the host Save control.
  */
 import { parseHex, red, green, blue, TRANSPARENT, type Color } from "../core/index.js";
-import { h, mod, setTip, tip } from "./dom.js";
+import { h, mod, setAttr, setData, setProp, setText, setTip, tip } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
 import { icon } from "./icons.js";
 import { RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon } from "./workspace-shared.js";
@@ -42,19 +42,19 @@ export function setHostChrome(ws: Workspace, chrome: HostChrome | null, matchesT
   }
   ws.matchesHostTool = matchesTool;
   ws.hostControls.update(chrome?.controls);
-  ws.els.hostControls.hidden = !chrome?.controls?.length;
+  setProp(ws.els.hostControls, "hidden", !chrome?.controls?.length);
   ws.timelineControls.update(chrome?.timelineControls);
-  ws.els.timelineControls.hidden = !chrome?.timelineControls?.length;
+  setProp(ws.els.timelineControls, "hidden", !chrome?.timelineControls?.length);
   ws.syncPanels();
-  ws.els.toolbarFit.hidden = !chrome?.fitLabel;
+  setProp(ws.els.toolbarFit, "hidden", !chrome?.fitLabel);
   if (chrome?.fitLabel) {
-    ws.els.toolbarFit.setAttribute("aria-label", chrome.fitLabel);
+    setAttr(ws.els.toolbarFit, "aria-label", chrome.fitLabel);
     setTip(ws.els.toolbarFit, tip(chrome.fitLabel.replaceAll("|", "/"), "0"));
   }
   const text = chrome?.status?.text ?? "";
-  ws.els.hostStatus.dataset.tone = chrome?.status?.tone ?? "info";
-  if (ws.els.hostStatus.textContent !== text) ws.els.hostStatus.textContent = text;
-  if (ws.els.hostStatusLive.textContent !== text) ws.els.hostStatusLive.textContent = text;
+  setData(ws.els.hostStatus, "tone", chrome?.status?.tone ?? "info");
+  setText(ws.els.hostStatus, text);
+  setText(ws.els.hostStatusLive, text);
   if (text) ws.hostToast.show();
   else ws.hostToast.hide();
   if (layoutChanged) {
@@ -106,14 +106,13 @@ export function setHostTools(ws: Workspace, tools: HostToolEntry[]): void {
 export function renderSaveButton(ws: Workspace): void {
   const btn = ws.els.saveBtn;
   if (!btn) return;
-  btn.hidden = !ws.saveShown;
+  setProp(btn, "hidden", !ws.saveShown);
   if (ws.saving) return; // the standalone onSave flow shows its own pending state
   const pending = ws.hostSaveStatus === "saving";
   const inline = ws.hostSaveControl?.feedback === "button";
-  btn.disabled = pending && !inline;
-  if (pending && inline) btn.setAttribute("aria-disabled", "true");
-  else btn.removeAttribute("aria-disabled");
-  btn.setAttribute("aria-busy", String(pending));
+  setProp(btn, "disabled", pending && !inline);
+  setAttr(btn, "aria-disabled", pending && inline ? "true" : null);
+  setAttr(btn, "aria-busy", String(pending));
   const label = ws.saveLabel;
   const text = pending && !inline ? "Saving…" : label;
   const compact = pending && !inline ? null : ws.hostSaveControl?.compactLabel;
@@ -121,17 +120,16 @@ export function renderSaveButton(ws: Workspace): void {
   const shortcut = `${mod}S`;
   const indicator = ws.els.saveIndicator;
   const visualState = ws.hostSaveStatus;
-  indicator.hidden = !inline || visualState === "idle";
-  if (indicator.dataset.state !== visualState) {
-    indicator.dataset.state = visualState;
+  setProp(indicator, "hidden", !inline || visualState === "idle");
+  if (setData(indicator, "state", visualState)) {
     indicator.innerHTML = visualState === "saved" ? icon("check") : visualState === "error" ? icon("close") : "";
   }
-  if (ws.els.saveText.textContent !== text) ws.els.saveText.textContent = text;
-  if (ws.els.saveCompactText.textContent !== (compact ?? "")) ws.els.saveCompactText.textContent = compact ?? "";
-  ws.els.saveCompactText.hidden = !compact;
-  btn.setAttribute("aria-label", text);
+  setText(ws.els.saveText, text);
+  setText(ws.els.saveCompactText, compact ?? "");
+  setProp(ws.els.saveCompactText, "hidden", !compact);
+  setAttr(btn, "aria-label", text);
   setTip(btn, tip(label.replaceAll("|", "/"), shortcut, detail.replaceAll("|", "/")));
-  btn.setAttribute("aria-description", [shortcut, detail].filter(Boolean).join(". "));
+  setAttr(btn, "aria-description", [shortcut, detail].filter(Boolean).join(". "));
 }
 
 /** Shows or hides the native Save button and sets its label (host controller). */

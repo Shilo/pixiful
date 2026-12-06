@@ -21,7 +21,7 @@
  */
 import type { Rect } from "../../core/index.js";
 import { BackendRefused, fitsTexture, softwareRenderer, type BackendHost, type GpuBackend, type OnionLayer } from "./backend.js";
-import { deviceMap, mapKey, packUniforms } from "./gpu-shared.js";
+import { DeviceMap, packUniforms } from "./gpu-shared.js";
 import { samePixels, type FramePlan } from "./plan.js";
 
 // WebGPU flag values (the GPU* namespaces are absent where WebGPU is, e.g. Node tests).
@@ -232,9 +232,6 @@ export interface WebGPUOptions {
   /** The document size the backend must be able to show. */
   docWidth: number;
   docHeight: number;
-  /** The screen size (device px): the canvas texture and the lookup must fit as well. */
-  screenWidth?: number;
-  screenHeight?: number;
   gpu?: GPU | null;
   registry?: DeviceRegistry;
 }
@@ -242,7 +239,8 @@ export interface WebGPUOptions {
 /**
  * Creates the WebGPU backend once the shared device and its pipeline are ready. Rejects with a
  * `BackendRefused` (unsupported, caveat for a refused fallback adapter, texture-size for a document
- * or screen past `maxTextureDimension2D`, lost) and then holds nothing: no device use, no canvas.
+ * past `maxTextureDimension2D`, lost) and then holds nothing: no device use, no canvas. A screen
+ * past it is the façade's to handle (`fitsScreen`: Canvas 2D shows it while WebGPU stands by).
  */
 export async function createWebGPU(host: BackendHost, vector: () => CanvasRenderingContext2D, opts: WebGPUOptions): Promise<WebGPUBackend> {
   const reg = opts.registry ?? deviceRegistry();
@@ -250,9 +248,7 @@ export async function createWebGPU(host: BackendHost, vector: () => CanvasRender
   try {
     const shared = await acquireDevice(owner, opts.gpu === undefined ? webgpuApi() : opts.gpu, reg);
     if (opts.refuseFallback && shared.fallback) throw new BackendRefused("webgpu", "caveat");
-    if (!fitsTexture(shared.maxTexture, opts.docWidth, opts.docHeight) || !fitsTexture(shared.maxTexture, opts.screenWidth ?? 0, opts.screenHeight ?? 0)) {
-      throw new BackendRefused("webgpu", "texture-size");
-    }
+    if (!fitsTexture(shared.maxTexture, opts.docWidth, opts.docHeight)) throw new BackendRefused("webgpu", "texture-size");
     let lost = false;
     void shared.device.lost.then(() => (lost = true));
     const pipeline = await pipelineAsync(shared.device, shared.format);
@@ -287,7 +283,7 @@ export class WebGPUBackend implements GpuBackend {
   private onion: GPUTexture[] = [];
   private onionAlpha: number[] = [];
   private map: GPUTexture | null = null;
-  private mapKey = "";
+  private readonly lookup = new DeviceMap();
   private kept = new Map<string, GPUTexture>();
   private bytes: Uint8ClampedArray | null = null;
   private docW = 0;
@@ -348,6 +344,11 @@ export class WebGPUBackend implements GpuBackend {
     return fitsTexture(this.maxTextureSize, width, height);
   }
 
+  /** The canvas texture and the lookup (as wide as the longer side) are limited per side alike. */
+  fitsScreen(width: number, height: number): boolean {
+    return fitsTexture(this.maxTextureSize, width, height);
+  }
+
   private texture(width: number, height: number, usage = TEX_BINDING | TEX_COPY_DST | TEX_COPY_SRC): GPUTexture {
     return this.device.createTexture({ size: [width, height], format: "rgba8unorm", usage });
   }
@@ -362,7 +363,7 @@ export class WebGPUBackend implements GpuBackend {
     this.onion = [];
     this.onionAlpha = [];
     this.kept.clear();
-    this.mapKey = "";
+    this.lookup.reset();
     this.docW = this.docH = 0;
     this.plan = null;
     this.dirty = true;
@@ -471,12 +472,10 @@ export class WebGPUBackend implements GpuBackend {
     if (shown !== this.art) this.show(this.art);
   }
 
-  /** The column and row lookup (`deviceMap`), uploaded when the view changes. */
+  /** The column and row lookup (`DeviceMap`), uploaded when the view changes. */
   private updateMap(p: FramePlan): void {
-    const key = mapKey(p);
-    if (key === this.mapKey) return;
-    this.mapKey = key;
-    const { width, data } = deviceMap(p);
+    if (this.lookup.update(p) === "same" && this.map) return;
+    const { width, data } = this.lookup;
     if (!this.map || this.map.width < width) {
       this.map?.destroy();
       this.map = this.device.createTexture({ size: [width, 2], format: "r32sint", usage: TEX_BINDING | TEX_COPY_DST });

@@ -3,7 +3,8 @@ import { defineConfig, devices } from "@playwright/test";
 // PE_TEST_PORT_BASE moves every suite's port (two checkouts can then test at once).
 const PORT = Number(process.env.PE_TEST_PORT_BASE ?? 4317);
 // PE_RENDERER=webgl2 (or canvas2d, auto) runs the suite with that render backend on every editor of
-// the app origin, through the `pixiful-renderer` localStorage override (docs/architecture/public-api.md).
+// the app origin that sets no explicit `renderer`, through the `pixiful-renderer` localStorage
+// override (docs/architecture/public-api.md).
 const RENDERER = process.env.PE_RENDERER;
 const storageState = RENDERER
   ? { cookies: [], origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: "pixiful-renderer", value: RENDERER }] }] }

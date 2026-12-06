@@ -1,7 +1,7 @@
 /**
  * Tooltips: a control's data-tip shows beside it after a short hover, or at once on keyboard focus.
  */
-import { clear, h, tip } from "./dom.js";
+import { clear, h, setProp, setStyle, tip } from "./dom.js";
 import type { Workspace } from "./workspace.js";
 
 /**
@@ -19,7 +19,7 @@ export function bindTips(ws: Workspace): void {
     clearTimeout(timer);
     if (shown) lastHide = performance.now();
     shown = null;
-    el.hidden = true;
+    setProp(el, "hidden", true);
   };
   const show = (target: HTMLElement) => {
     const [name, key, about] = (target.dataset.tip ?? "").split("|");
@@ -28,7 +28,7 @@ export function bindTips(ws: Workspace): void {
     el.append(h("span", { class: "tip-name" }, name));
     if (key) el.append(h("kbd", {}, key));
     if (about) el.append(h("span", { class: "tip-about" }, about));
-    el.hidden = false;
+    setProp(el, "hidden", false);
     const box = app.getBoundingClientRect();
     const a = target.getBoundingClientRect();
     const w = el.offsetWidth;
@@ -44,8 +44,8 @@ export function bindTips(ws: Workspace): void {
       y = a.bottom - box.top + 8;
       if (y + hh > box.height - 8) y = a.top - box.top - hh - 8;
     }
-    el.style.left = `${Math.round(Math.max(8, Math.min(box.width - w - 8, x)))}px`;
-    el.style.top = `${Math.round(Math.max(8, Math.min(box.height - hh - 8, y)))}px`;
+    setStyle(el, "left", `${Math.round(Math.max(8, Math.min(box.width - w - 8, x)))}px`);
+    setStyle(el, "top", `${Math.round(Math.max(8, Math.min(box.height - hh - 8, y)))}px`);
     shown = target;
   };
   const find = (ev: Event) => ((ev.composedPath()[0] as HTMLElement | undefined)?.closest?.("[data-tip]") as HTMLElement | null) ?? null;

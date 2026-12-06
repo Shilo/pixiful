@@ -1,5 +1,5 @@
 import { alpha, fromHsv, parseHex, toHex, toHsv, withAlpha, type Color, type Hsv } from "../core/index.js";
-import { h } from "./dom.js";
+import { h, setAttr, setProp, setStyle, setText } from "./dom.js";
 
 export interface ColorPicker {
   readonly el: HTMLElement;
@@ -29,19 +29,19 @@ export function createColorPicker(initial: Color, onChange: (c: Color) => void):
   const current = () => fromHsv(hsv, a);
   const paint = (syncHex: boolean) => {
     const c = current();
-    sv.style.setProperty("--h", String(Math.round(hsv.h)));
-    svKnob.style.left = `${hsv.s * 100}%`;
-    svKnob.style.top = `${(1 - hsv.v) * 100}%`;
-    hueKnob.style.left = `${(hsv.h / 360) * 100}%`;
-    alphaKnob.style.left = `${(a / 255) * 100}%`;
-    alphaBar.style.setProperty("--opaque", toHex(withAlpha(c, 255)));
-    chip.style.setProperty("--c", toHex(c));
-    hue.setAttribute("aria-valuenow", String(Math.round(hsv.h)));
-    alphaBar.setAttribute("aria-valuenow", String(a));
-    sv.setAttribute("aria-valuetext", `saturation ${Math.round(hsv.s * 100)}%, brightness ${Math.round(hsv.v * 100)}%`);
+    setStyle(sv, "--h", String(Math.round(hsv.h)));
+    setStyle(svKnob, "left", `${hsv.s * 100}%`);
+    setStyle(svKnob, "top", `${(1 - hsv.v) * 100}%`);
+    setStyle(hueKnob, "left", `${(hsv.h / 360) * 100}%`);
+    setStyle(alphaKnob, "left", `${(a / 255) * 100}%`);
+    setStyle(alphaBar, "--opaque", toHex(withAlpha(c, 255)));
+    setStyle(chip, "--c", toHex(c));
+    setAttr(hue, "aria-valuenow", String(Math.round(hsv.h)));
+    setAttr(alphaBar, "aria-valuenow", String(a));
+    setAttr(sv, "aria-valuetext", `saturation ${Math.round(hsv.s * 100)}%, brightness ${Math.round(hsv.v * 100)}%`);
     if (syncHex) {
-      hex.value = toHex(c);
-      hex.removeAttribute("aria-invalid");
+      setProp(hex, "value", toHex(c));
+      setAttr(hex, "aria-invalid", null);
     }
   };
   const emit = () => {
@@ -125,8 +125,8 @@ export function createColorPicker(initial: Color, onChange: (c: Color) => void):
     const next = toHsv(c);
     hsv = next.s === 0 ? { ...next, h: hsv.h } : next; // keep hue for greys
     a = alpha(c);
-    hex.removeAttribute("aria-invalid");
-    error.textContent = "";
+    setAttr(hex, "aria-invalid", null);
+    setText(error, "");
     paint(final);
     onChange(current());
   };

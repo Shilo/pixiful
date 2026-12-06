@@ -10,7 +10,7 @@
  * the mode on or off lays out directly (setZenMode), and layoutChrome
  * reclassifies the groups and reapplies the peek after every pass.
  */
-import { h } from "./dom.js";
+import { h, setAttr, setData, setProp, setStyle } from "./dom.js";
 import type { MenuItem } from "./menu.js";
 import * as Popovers from "./popovers.js";
 import * as Layout from "./layout.js";
@@ -148,9 +148,9 @@ export function setZenMode(ws: Workspace, on: boolean): void {
   }
   closeZenPeek(ws, false);
   ws.app.classList.toggle("zen-mode", on);
-  ws.els.exitZen.hidden = !on;
-  ws.els.exitMinimalZen.hidden = !on;
-  ws.els.zenBtn.setAttribute("aria-pressed", String(on));
+  setProp(ws.els.exitZen, "hidden", !on);
+  setProp(ws.els.exitMinimalZen, "hidden", !on);
+  setAttr(ws.els.zenBtn, "aria-pressed", String(on));
   ws.syncPanels();
   ws.layoutChrome();
   Layout.refitChrome(ws);
@@ -208,7 +208,6 @@ export function classifyZenGroups(ws: Workspace): void {
   const zen = ws.zen;
   const groups = new Map<HTMLElement, ReadonlySet<ZenEdge>>();
   const touching = new Map<HTMLElement, ZenEdge[]>();
-  for (const el of zen.groups.keys()) delete el.dataset.zenEdges;
   if (ws.zenMode) {
     const bounds = Layout.chromeBounds(ws);
     const origin = ws.app.getBoundingClientRect();
@@ -243,8 +242,10 @@ export function classifyZenGroups(ws: Workspace): void {
     const edges = groups.get(el)!;
     const all = new Set([...edges, ...extra.filter((edge) => !primary.has(edge))]);
     groups.set(el, all);
-    el.dataset.zenEdges = [...all].join(" ");
+    setData(el, "zenEdges", [...all].join(" "));
   }
+  // Groups that left zen mode (or the chrome) drop their edges.
+  for (const el of zen.groups.keys()) if (!groups.has(el)) setData(el, "zenEdges", undefined);
   zen.handleEdges = primary;
   zen.groups = groups;
   const before = zen.flashFrom;
@@ -273,23 +274,23 @@ function placeZenHandles(ws: Workspace): void {
     const edge = handle.dataset.edge as ZenEdge;
     const horizontal = edge === "top" || edge === "bottom";
     const spans = [...zen.groups].filter(([, edges]) => edges.has(edge)).map(([el]) => el.getBoundingClientRect());
-    handle.hidden = !ws.zenMode || !spans.length || !zen.handleEdges.has(edge);
+    setProp(handle, "hidden", !ws.zenMode || !spans.length || !zen.handleEdges.has(edge));
     if (handle.hidden) continue;
     const lo = Math.min(...spans.map((r) => horizontal ? r.left : r.top));
     const hi = Math.max(...spans.map((r) => horizontal ? r.right : r.bottom));
     const open = zen.peek.has(edge);
-    handle.setAttribute("aria-label", `${open ? "Hide" : "Show"} the ${edge} controls`);
+    setAttr(handle, "aria-label", `${open ? "Hide" : "Show"} the ${edge} controls`);
     if (open) {
       // An open handle rides just past its groups, like a sheet's grabber, so a tap closes them.
       const inset = edge === "top" ? Math.max(...spans.map((r) => r.bottom)) - origin.top
         : edge === "bottom" ? origin.bottom - Math.min(...spans.map((r) => r.top))
         : edge === "left" ? Math.max(...spans.map((r) => r.right)) - origin.left
         : origin.right - Math.min(...spans.map((r) => r.left));
-      handle.style.setProperty("--pixiful-zen-inset", `${Math.round(inset)}px`);
-      handle.style.setProperty("--pixiful-zen-at", `${Math.round((lo + hi) / 2 - (horizontal ? origin.left : origin.top))}px`);
+      setStyle(handle, "--pixiful-zen-inset", `${Math.round(inset)}px`);
+      setStyle(handle, "--pixiful-zen-at", `${Math.round((lo + hi) / 2 - (horizontal ? origin.left : origin.top))}px`);
       continue;
     }
-    handle.style.removeProperty("--pixiful-zen-inset");
+    setStyle(handle, "--pixiful-zen-inset", null);
     const size = horizontal ? ws.app.clientWidth : ws.app.clientHeight;
     const start = horizontal ? origin.left : origin.top;
     // Free stretches along the edge: the handle avoids the corners' kept controls.
@@ -308,7 +309,7 @@ function placeZenHandles(ws: Workspace): void {
       const p = Math.max(x0, Math.min(x1, want));
       if (Math.abs(p - want) < best) [best, at] = [Math.abs(p - want), p];
     }
-    handle.style.setProperty("--pixiful-zen-at", `${Math.round(at - start)}px`);
+    setStyle(handle, "--pixiful-zen-at", `${Math.round(at - start)}px`);
   }
 }
 
@@ -321,11 +322,10 @@ export function applyZenPeek(ws: Workspace): void {
     el.toggleAttribute("data-zen-shown", shown);
   }
   for (const handle of ws.els.zenHandles) {
-    handle.setAttribute("aria-expanded", String(zen.peek.has(handle.dataset.edge as ZenEdge)));
+    setAttr(handle, "aria-expanded", String(zen.peek.has(handle.dataset.edge as ZenEdge)));
   }
   placeZenHandles(ws);
-  if (zen.peek.size) ws.app.dataset.zenPeek = [...zen.peek].join(" ");
-  else delete ws.app.dataset.zenPeek;
+  setData(ws.app, "zenPeek", zen.peek.size ? [...zen.peek].join(" ") : undefined);
   // Focus never stays on a control that just faded out.
   const focused = ws.root.activeElement;
   if (focused && zenConcealed(ws, focused) && !ws.popover?.contains(focused)) ws.focus();

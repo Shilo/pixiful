@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { LEVELS, ViewModel, nearestLevel } from "../../src/ui/render/view-model.js";
 import { checkerCellDoc, gridReadable, makePlan, readPixelTheme, samePixels, visibleArt, type PixelTheme, type PlanInput } from "../../src/ui/render/plan.js";
 import {
-  acquireContext, AVAILABLE_BACKENDS, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
-  fitsTexture, LOSS_RETRIES, softwareRenderer, LossPolicy, parseRenderer, releaseContext, rendererOverride, type BackendKind,
+  acquireContext, AVAILABLE_BACKENDS, BACKOFF_QUIET_MS, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
+  effectiveRenderer, endBackOff, fitsTexture, genericRenderer, LOSS_RETRIES, softwareRenderer, LossPolicy, parseRenderer, releaseContext,
+  rendererOverride, type BackendKind,
 } from "../../src/ui/render/backend.js";
 import { FrameSource, sliceBudget } from "../../src/ui/render/frame-source.js";
 import { Canvas2DBackend } from "../../src/ui/render/canvas2d.js";
@@ -212,6 +213,23 @@ describe("backend selection", () => {
     expect(rendererOverride(undefined, "metal")).toBeUndefined();
     expect(parseRenderer("webgpu")).toBe("webgpu");
   });
+
+  it("lets a host's explicit renderer beat the stored override, but not the URL parameter", () => {
+    expect(effectiveRenderer("canvas2d", "", "webgl2")).toBe("canvas2d");
+    expect(effectiveRenderer("auto", "", "webgl2")).toBe("webgl2");
+    expect(effectiveRenderer(undefined, "", "webgl2")).toBe("webgl2");
+    expect(effectiveRenderer(undefined, "", null)).toBe("auto");
+    expect(effectiveRenderer("canvas2d", "?pixiful-renderer=webgl2", null)).toBe("webgl2");
+    expect(effectiveRenderer("webgl2", "?pixiful-renderer=metal", "canvas2d")).toBe("webgl2");
+  });
+
+  it("asks for the unmasked renderer only when RENDERER names no GPU", () => {
+    expect(genericRenderer("WebKit WebGL")).toBe(true);
+    expect(genericRenderer("Mozilla")).toBe(true);
+    expect(genericRenderer("")).toBe(true);
+    expect(genericRenderer("ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11 vs_5_0 ps_5_0), or similar")).toBe(false);
+    expect(genericRenderer("Apple GPU")).toBe(false);
+  });
 });
 
 describe("page-wide WebGL context registry", () => {
@@ -241,10 +259,43 @@ describe("page-wide WebGL context registry", () => {
   it("backs off after an eviction: no new contexts, existing owners keep theirs", () => {
     const reg = contextRegistry({});
     const [a, b] = [{}, {}];
-    expect(acquireContext(a, reg)).toBe(true);
-    backOff(reg);
-    expect(acquireContext(a, reg)).toBe(true);
-    expect(acquireContext(b, reg)).toBe(false);
+    expect(acquireContext(a, reg, a, 0)).toBe(true);
+    backOff(reg, 0);
+    expect(acquireContext(a, reg, a, 1)).toBe(true);
+    expect(acquireContext(b, reg, b, 1)).toBe(false);
+  });
+
+  it("gives an editor that held a context one again while backing off (hidden page, re-insert)", () => {
+    const reg = contextRegistry({});
+    const editor = {};
+    const [first, second, stranger] = [{}, {}, {}];
+    expect(acquireContext(first, reg, editor, 0)).toBe(true);
+    backOff(reg, 10);
+    releaseContext(first, reg); // the page was hidden, or the element removed
+    expect(acquireContext(second, reg, editor, 20)).toBe(true); // shown again, or re-inserted
+    expect(acquireContext(stranger, reg, stranger, 20)).toBe(false);
+    // Back-off never overrides the budget.
+    reg.budget = 1;
+    releaseContext(second, reg);
+    expect(acquireContext({}, reg, {}, 20)).toBe(false);
+  });
+
+  it("ends the back-off after a restore or a quiet period", () => {
+    const reg = contextRegistry({});
+    backOff(reg, 1000);
+    expect(acquireContext({}, reg, {}, 1000 + BACKOFF_QUIET_MS - 1)).toBe(false);
+    expect(acquireContext({}, reg, {}, 1000 + BACKOFF_QUIET_MS)).toBe(true);
+    expect(reg.backoff).toBe(false);
+    backOff(reg, 5000);
+    endBackOff(reg);
+    expect(acquireContext({}, reg, {}, 5001)).toBe(true);
+  });
+
+  it("accepts a registry a host created with only budget, live and backoff", () => {
+    const scope = { [CONTEXT_REGISTRY_KEY]: { budget: 1, live: new Set(), backoff: true } };
+    const reg = contextRegistry(scope);
+    expect(acquireContext({}, reg, {}, 0)).toBe(true); // no backoffAt: the back-off is long over
+    expect(reg.held).toBeInstanceOf(WeakSet);
   });
 });
 

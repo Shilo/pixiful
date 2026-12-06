@@ -16,8 +16,8 @@
  * docs/research/stack-refactor/11-webgl2-backend.md.
  */
 import type { Rect } from "../../core/index.js";
-import { acquireContext, BackendRefused, fitsTexture, releaseContext, softwareRenderer, type BackendHost, type ContextRegistry, type GpuBackend, type OnionLayer } from "./backend.js";
-import { deviceMap, mapKey, packUniforms } from "./gpu-shared.js";
+import { acquireContext, BackendRefused, fitsTexture, genericRenderer, releaseContext, softwareRenderer, type BackendHost, type ContextRegistry, type GpuBackend, type OnionLayer } from "./backend.js";
+import { DeviceMap, packUniforms } from "./gpu-shared.js";
 import { samePixels, type FramePlan } from "./plan.js";
 
 const VS = `#version 300 es
@@ -36,9 +36,9 @@ void main(){
 vec2 pan=u[0].zw,D=u[1].xy;float z=u[1].z;
 ivec2 p=ivec2(int(gl_FragCoord.x+u[10].x),int(u[10].y-gl_FragCoord.y));vec2 c=vec2(p)+.5;
 ivec2 d=ivec2(texelFetch(map,ivec2(p.x,0),0).r,texelFetch(map,ivec2(p.y,1),0).r);
-vec3 col=u[4].rgb;
+vec3 col=u[4].rgb*u[4].a;
 if(d.x>=0&&d.y>=0){
-ivec2 k=d/int(u[1].w);col=((k.x+k.y)&1)==0?u[5].rgb:u[6].rgb;
+ivec2 k=d/int(u[1].w);vec4 ch=((k.x+k.y)&1)==0?u[5]:u[6];col=mix(col,ch.rgb,ch.a);
 if(u[2].y>0.){vec4 n=texelFetch(on0,d,0);col=mix(col,n.rgb,n.a*u[2].y);}
 if(u[3].y>0.){vec4 n=texelFetch(on1,d,0);col=mix(col,n.rgb,n.a*u[3].y);}
 vec4 a=texelFetch(art,d,0);col=mix(col,a.rgb,a.a);
@@ -59,6 +59,8 @@ export interface WebGL2Options {
   /** The document size the backend must be able to show. */
   docWidth: number;
   docHeight: number;
+  /** Names the editor across re-created backends, for the registry's back-off (default: this backend). */
+  key?: object;
 }
 
 export class WebGL2Backend implements GpuBackend {
@@ -76,13 +78,16 @@ export class WebGL2Backend implements GpuBackend {
   private readonly uniforms = new Float32Array(44);
   private loc: WebGLUniformLocation | null = null;
   private art: WebGLTexture | null = null;
-  /** The texture shown as the artwork: `art`, or a kept playback frame. */
-  private shown: WebGLTexture | null = null;
   private onion: WebGLTexture[] = [];
   private onionAlpha: number[] = [];
   private empty: WebGLTexture | null = null;
   private map: WebGLTexture | null = null;
-  private mapKey = "";
+  /** The device-pixel lookup rows (`gpu-shared.ts`). */
+  private readonly lookup = new DeviceMap();
+  /** The largest drawing buffer this context shows: texture and viewport limits per side. */
+  private readonly maxScreen: [number, number];
+  /** The area of a drawing buffer the browser clamped (browsers clamp by area as well as by side). */
+  private maxArea = Infinity;
   private kept = new Map<string, WebGLTexture>();
   private fbo: [WebGLFramebuffer | null, WebGLFramebuffer | null] = [null, null];
   private bytes: Uint8ClampedArray | null = null;
@@ -98,7 +103,7 @@ export class WebGL2Backend implements GpuBackend {
   constructor(host: BackendHost, vector: () => CanvasRenderingContext2D, opts: WebGL2Options) {
     this.vector = vector;
     this.registry = opts.registry;
-    if (!acquireContext(this, opts.registry)) throw new BackendRefused("webgl2", "budget");
+    if (!acquireContext(this, opts.registry, opts.key ?? this)) throw new BackendRefused("webgl2", "budget");
     const layer = document.createElement("div");
     layer.setAttribute("aria-hidden", "true");
     layer.style.cssText = "position:absolute;inset:0;z-index:-1;pointer-events:none";
@@ -114,20 +119,25 @@ export class WebGL2Backend implements GpuBackend {
       throw new BackendRefused("webgl2", typeof WebGL2RenderingContext === "undefined" || !opts.refuseCaveat ? "unsupported" : "caveat");
     }
     this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+    const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as ArrayLike<number> | null;
+    // The lookup texture is as wide as the longer screen side, so the texture size bounds both.
+    this.maxScreen = [Math.min(this.maxTextureSize, viewport?.[0] ?? Infinity), Math.min(this.maxTextureSize, viewport?.[1] ?? Infinity)];
     this.layer = layer;
     this.canvas = canvas;
     this.gl = gl;
-    // Some browsers (headless Chromium on SwiftShader) do not report software rendering as a
-    // major performance caveat: refuse it by name for `auto` too.
-    const info = opts.refuseCaveat && gl.getExtension("WEBGL_debug_renderer_info");
-    const refusal = info && softwareRenderer(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)))
-      ? "caveat"
-      : !this.fits(opts.docWidth, opts.docHeight) ? "texture-size" : null;
-    if (refusal) {
+    try {
+      // Some browsers (headless Chromium on SwiftShader) do not report software rendering as a
+      // major performance caveat: refuse it by name for `auto` too.
+      const refusal = opts.refuseCaveat && softwareRenderer(this.rendererName())
+        ? "caveat"
+        : !this.fits(opts.docWidth, opts.docHeight) ? "texture-size" : null;
+      if (refusal) throw new BackendRefused("webgl2", refusal);
+      this.init();
+    } catch (error) {
+      // Free the context and the budget slot before reporting why.
       this.destroy();
-      throw new BackendRefused("webgl2", refusal);
+      throw error;
     }
-    this.init();
     host.canvas.after(layer);
     const listen = (type: string, fn: (e: Event) => void) => {
       canvas.addEventListener(type, fn);
@@ -148,6 +158,19 @@ export class WebGL2Backend implements GpuBackend {
 
   fits(width: number, height: number): boolean {
     return fitsTexture(this.maxTextureSize, width, height);
+  }
+
+  fitsScreen(width: number, height: number): boolean {
+    return width <= this.maxScreen[0] && height <= this.maxScreen[1] && width * height <= this.maxArea;
+  }
+
+  /** The GPU's name: `RENDERER`, or the unmasked one where `RENDERER` is generic (Chromium). */
+  private rendererName(): string {
+    const gl = this.gl;
+    const name = String(gl.getParameter(gl.RENDERER) ?? "");
+    if (!genericRenderer(name)) return name;
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    return info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL) ?? "") : name;
   }
 
   private texture(unit: number): WebGLTexture {
@@ -194,11 +217,11 @@ export class WebGL2Backend implements GpuBackend {
 
   /** Drops every texture reference (the context is gone or rebuilt): the façade re-uploads. */
   private forget(): void {
-    this.art = this.shown = null;
+    this.art = null;
     this.onion = [];
     this.onionAlpha = [];
     this.kept.clear();
-    this.mapKey = "";
+    this.lookup.reset();
     this.docW = this.docH = 0;
     this.plan = null;
     this.dirty = true;
@@ -208,6 +231,12 @@ export class WebGL2Backend implements GpuBackend {
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
     this.dirty = true;
+    // A browser may give a smaller drawing buffer than asked (memory limits): remember the limit,
+    // so `fitsScreen` turns false and the façade shows this screen with Canvas 2D.
+    const gl = this.gl;
+    if (this.lost || gl.isContextLost()) return;
+    const given = gl.drawingBufferWidth * gl.drawingBufferHeight;
+    if (given < width * height) this.maxArea = Math.min(this.maxArea, given);
   }
 
   setVisible(on: boolean): void {
@@ -229,7 +258,6 @@ export class WebGL2Backend implements GpuBackend {
       this.docW = width;
       this.docH = height;
     }
-    this.shown = this.art;
     this.dirty = true;
   }
 
@@ -249,25 +277,43 @@ export class WebGL2Backend implements GpuBackend {
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-    this.shown = this.art;
     this.dirty = true;
   }
 
   setOnion(layers: readonly OnionLayer[] | null): void {
     const gl = this.gl;
-    for (const t of this.onion) gl.deleteTexture(t);
-    this.onion = [];
-    this.onionAlpha = [];
-    this.dirty = true;
-    if (!layers || this.lost) return;
     // The editor shows at most two neighbours (previous, next); they blend in order under the art.
-    for (const { bytes, alpha } of layers.slice(0, 2)) {
-      const t = this.texture(1 + this.onion.length);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, this.docW, this.docH);
+    const want = layers && !this.lost ? Math.min(2, layers.length) : 0;
+    // Textures are document-sized (setArt drops them on a new size): reuse what is there.
+    for (const t of this.onion.splice(want)) gl.deleteTexture(t);
+    this.onionAlpha.length = 0;
+    this.dirty = true;
+    for (let i = 0; i < want; i++) {
+      const { bytes, alpha } = layers![i]!;
+      let t = this.onion[i];
+      if (t) {
+        gl.activeTexture(gl.TEXTURE1 + i);
+        gl.bindTexture(gl.TEXTURE_2D, t);
+      } else {
+        t = this.texture(1 + i);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, this.docW, this.docH);
+        this.onion.push(t);
+      }
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.docW, this.docH, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
-      this.onion.push(t);
       this.onionAlpha.push(alpha);
     }
+  }
+
+  /** Copies one document-sized texture into another on the GPU. */
+  private copy(from: WebGLTexture, to: WebGLTexture): void {
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fbo[0]);
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, from, 0);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.fbo[1]);
+    gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to, 0);
+    gl.blitFramebuffer(0, 0, this.docW, this.docH, 0, 0, this.docW, this.docH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
   }
 
   keepFrame(id: string): boolean {
@@ -276,13 +322,7 @@ export class WebGL2Backend implements GpuBackend {
     const t = this.texture(4);
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, this.docW, this.docH);
     // Copy on the GPU: no second upload of the frame.
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fbo[0]);
-    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.art, 0);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, this.fbo[1]);
-    gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
-    gl.blitFramebuffer(0, 0, this.docW, this.docH, 0, 0, this.docW, this.docH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    this.copy(this.art, t);
     const old = this.kept.get(id);
     if (old) gl.deleteTexture(old);
     this.kept.set(id, t);
@@ -291,8 +331,10 @@ export class WebGL2Backend implements GpuBackend {
 
   showFrame(id: string): boolean {
     const t = this.kept.get(id);
-    if (!t || this.lost) return false;
-    this.shown = t;
+    if (!t || this.lost || !this.art) return false;
+    // Into the artwork texture, as Canvas 2D copies into its composite: a later dirty-rectangle
+    // upload then lands on the frame shown, not on whatever was uploaded before.
+    this.copy(t, this.art);
     this.dirty = true;
     return true;
   }
@@ -300,22 +342,19 @@ export class WebGL2Backend implements GpuBackend {
   dropFrames(): void {
     for (const t of this.kept.values()) this.gl.deleteTexture(t);
     this.kept.clear();
-    if (this.shown !== this.art) {
-      this.shown = this.art;
-      this.dirty = true;
-    }
   }
 
-  /** The column and row lookup (`deviceMap`), uploaded when the view changes. */
+  /** The column and row lookup (`DeviceMap`), uploaded when the view changes. */
   private updateMap(p: FramePlan): void {
-    const key = mapKey(p);
-    if (key === this.mapKey) return;
-    this.mapKey = key;
-    const { width, data } = deviceMap(p);
+    const change = this.lookup.update(p);
+    if (change === "same") return;
+    const { width: w, data } = this.lookup;
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, this.map);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32I, width, 2, 0, gl.RED_INTEGER, gl.INT, data);
+    // Pan and zoom only rewrite the rows; the texture is reallocated on a new screen size.
+    if (change === "fresh") gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32I, w, 2, 0, gl.RED_INTEGER, gl.INT, data);
+    else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, 2, gl.RED_INTEGER, gl.INT, data);
   }
 
   drawPixels(plan: FramePlan): void {
@@ -325,6 +364,12 @@ export class WebGL2Backend implements GpuBackend {
     this.plan = plan;
     this.dirty = false;
     this.render(plan);
+  }
+
+  private bind(unit: number, tex: WebGLTexture | null | undefined): void {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex ?? this.empty);
   }
 
   /** Draws the plan to the bound framebuffer, whose pixel (0, 0) is screen column `x0`, row `rowEnd - 1`. */
@@ -337,14 +382,10 @@ export class WebGL2Backend implements GpuBackend {
     u[41] = rowEnd;
     gl.viewport(0, 0, width, height);
     gl.uniform4fv(this.loc, u);
-    const bind = (unit: number, tex: WebGLTexture | null | undefined) => {
-      gl.activeTexture(gl.TEXTURE0 + unit);
-      gl.bindTexture(gl.TEXTURE_2D, tex ?? this.empty);
-    };
-    bind(0, this.shown);
-    bind(1, this.onion[0]);
-    bind(2, this.onion[1]);
-    bind(3, this.map);
+    this.bind(0, this.art);
+    this.bind(1, this.onion[0]);
+    this.bind(2, this.onion[1]);
+    this.bind(3, this.map);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 

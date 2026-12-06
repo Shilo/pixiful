@@ -117,6 +117,27 @@ describe("FrameSource", () => {
     expect(log).toEqual(["onion 1"]);
   });
 
+  it("finishes a recomposite in progress before a new backend adopts the composite (no torn frame)", () => {
+    const { source, b } = setup();
+    while (source.update(b) !== "all");
+    source.invalidate(null);
+    expect(source.update(b)).toBeNull(); // half-way: the old picture stays on screen
+    expect(source.busy).toBe(true);
+    const next = recorder();
+    source.adopt(next.b);
+    expect(source.busy).toBe(false);
+    expect(next.log).toEqual(["setArt 64x256", "all"]);
+  });
+
+  it("lets a fresh document's band-by-band reveal continue on an adopting backend", () => {
+    const { source, b } = setup();
+    source.update(b);
+    const next = recorder();
+    source.adopt(next.b);
+    expect(source.busy).toBe(true);
+    expect(next.log).toEqual(["setArt 64x256", "all"]);
+  });
+
   it("rejects a host picture of the wrong size and reports it", () => {
     const { source, b } = setup();
     const errors: unknown[] = [];

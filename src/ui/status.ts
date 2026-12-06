@@ -1,7 +1,7 @@
 /**
  * The zoom and status bar, the View menu's zoom and background items, and the grid toggle.
  */
-import { h } from "./dom.js";
+import { h, setAttr, setText } from "./dom.js";
 import { icon } from "./icons.js";
 import type { MenuItem } from "./menu.js";
 import { zoomLabel } from "./workspace-shared.js";
@@ -18,10 +18,10 @@ export function renderStatus(ws: Workspace): void {
     ws.els.fit.hidden = !adjusted;
   }
   const e = ws.els;
-  e.zoomLabel.textContent = z;
-  e.paletteZoomLabel.textContent = z;
-  e.zoom.setAttribute("aria-label", `Zoom: ${z}`);
-  e.paletteZoom.setAttribute("aria-label", `Zoom: ${z}`);
+  setText(e.zoomLabel, z);
+  setText(e.paletteZoomLabel, z);
+  setAttr(e.zoom, "aria-label", `Zoom: ${z}`);
+  setAttr(e.paletteZoom, "aria-label", `Zoom: ${z}`);
   if (fitChanged) Layout.requestLayout(ws, { refit: !adjusted });
   renderCoords(ws);
 }
@@ -38,7 +38,7 @@ export function renderCoords(ws: Workspace): void {
   const h = ws.editor.hover;
   const doc = ws.editor.doc;
   const inside = h && h.x >= 0 && h.y >= 0 && h.x < doc.width && h.y < doc.height;
-  c.textContent = inside ? `${h.x}, ${h.y}` : `${doc.width} × ${doc.height}`;
+  setText(c, inside ? `${h.x}, ${h.y}` : `${doc.width} × ${doc.height}`);
 }
 
 export function zoomItems(ws: Workspace): MenuItem[] {
