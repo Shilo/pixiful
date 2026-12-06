@@ -139,6 +139,18 @@ function normalOver(dst: Uint32Array, src: Uint32Array, w: number, r: Rect, opac
   }
 }
 
+/** Writes one normal layer over a transparent backdrop into `dst` over `r`, without reading `dst`. */
+function normalFirst(dst: Uint32Array, src: Uint32Array, w: number, r: Rect, opacity: number): void {
+  const { mode, over0 } = normalTable(opacity);
+  for (let y = r.y, yEnd = r.y + r.h; y < yEnd; y++) {
+    for (let i = y * w + r.x, end = i + r.w; i < end; i++) {
+      const s = src[i]!;
+      const m = mode[s >>> 24]!;
+      dst[i] = m === COPY ? s : s === 0 || m === SKIP ? 0 : (s & 0xffffff) | over0[s >>> 24]!;
+    }
+  }
+}
+
 /** Folds one blend-mode layer onto `dst` over `r`. */
 function blendOverRect(dst: Uint32Array, src: Uint32Array, w: number, r: Rect, blend: BlendFunction, opacity: number): void {
   const op255 = Math.round(opacity * 255);
@@ -168,4 +180,17 @@ export function compositeOnto(dst: Uint32Array, w: number, r: Rect, sources: rea
     if (s.blend) blendOverRect(dst, s.data, w, r, s.blend, s.opacity);
     else normalOver(dst, s.data, w, r, s.opacity);
   }
+}
+
+/** Composites `sources` (bottom to top) into `dst` over `r`, replacing what `r` held. */
+export function compositeInto(dst: Uint32Array, w: number, r: Rect, sources: readonly CompositeSource[]): void {
+  const first = sources.findIndex((s) => s.opacity > 0);
+  const base = sources[first];
+  if (!base || base.blend) {
+    for (let y = r.y; y < r.y + r.h; y++) dst.fill(0, y * w + r.x, y * w + r.x + r.w);
+    compositeOnto(dst, w, r, sources);
+    return;
+  }
+  normalFirst(dst, base.data, w, r, base.opacity);
+  compositeOnto(dst, w, r, sources.slice(first + 1));
 }

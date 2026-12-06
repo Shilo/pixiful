@@ -1,6 +1,6 @@
 import { PixelBuffer, clipRect, unionRect, type Rect } from "./buffer.js";
 import { blendOver, type Color } from "./color.js";
-import { compositeOnto, type CompositeSource } from "./composite.js";
+import { compositeInto, type CompositeSource } from "./composite.js";
 import { History, type ChangeSummary, type Command, type HistoryOptions } from "./history.js";
 import { DEFAULT_PALETTE } from "./palette.js";
 import {
@@ -319,8 +319,7 @@ export class PixelDocument {
     const r = rect ? clipRect(rect, this.width, this.height) : { x: 0, y: 0, w: this.width, h: this.height };
     const w = this.width;
     const dst = target.data;
-    for (let y = r.y; y < r.y + r.h; y++) dst.fill(0, y * w + r.x, y * w + r.x + r.w);
-    compositeOnto(dst, w, r, this.compositeSources(frameId, opts.includeHidden));
+    compositeInto(dst, w, r, this.compositeSources(frameId, opts.includeHidden));
     return target;
   }
 
