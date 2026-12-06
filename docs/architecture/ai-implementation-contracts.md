@@ -46,9 +46,9 @@ export type * from "./types.js";
 // connect(key) = (await import("./providers/pixellab.js")).createPixelLabProvider(key!, opts)
 ```
 
-Provider modules export `createPixelLabProvider(key: string, opts?: { baseURL?: string; fetch? }): AiProvider`, `createOpenAiProvider(key, opts?: OpenAiOptions)` (`baseURL?`, `label?`, `models?`, `fetch?`) and `createGeminiProvider(key, opts?)`. Every `baseURL` goes through `baseUrl()`.
+Provider modules export `createPixelLabProvider(key: string, opts?: { baseURL?: string; fetch? }): AiProvider`, `createOpenAiProvider(key, opts?: OpenAiOptions)` (`baseURL?`, `label?`, `models?`, `fetch?`) and `createGeminiProvider(key, opts?)`. Every `baseURL` goes through `baseUrl()`: https (http only on localhost), no query, fragment or credentials, normalized to origin and path without a trailing slash. `openAi({ baseURL })` without a `label` uses the base URL's host as its label.
 
-OpenAI with `baseURL` (a compatible service): `models()` returns every id from `GET /models`, or `opts.models`, and never the GPT Image seeds; a failed list is thrown. `gpt-image-*` ids get `quality`, `output_format`, `background` (native-transparency models only) and `image[]`; other ids get `size: "1024x1024"`, `response_format: "b64_json"`, `image`, and `edit: "source"`. OpenAI and Gemini box-downscale sources over 1024 px (`fitSource`) before the integer upscale; the mask is shrunk the same way (`fitMask`).
+OpenAI with `baseURL` (a compatible service): `models()` returns every id from `GET /models`, or `opts.models`, and never the GPT Image seeds; a failed list is thrown. With `opts.models`, `verify()` ignores a list failure coded `unsupported`, `invalid` or `bad-response` (a service without `GET /models`) and rethrows the rest. Gemini's `models()` falls back to its seeds on `forbidden`, and its `verify()` accepts `forbidden`. `gpt-image-*` ids get `quality`, `output_format`, `background` (native-transparency models only) and `image[]`; other ids get `size: "1024x1024"`, `response_format: "b64_json"`, `image`, and `edit: "source"`. OpenAI and Gemini box-downscale sources over 1024 px (`fitSource`) before the integer upscale; the mask is shrunk the same way (`fitMask`).
 
 ## `src/ai/ai-codec.ts` (Core)
 
@@ -118,7 +118,7 @@ export type AiCommitResult =
 export class AiRuntime {
   constructor(init: AiRuntimeInit);
   readonly busy: boolean;
-  definitions(): readonly AiProviderDefinition[];          // options.providers resolved now; a throw → []; unknown auth hidden
+  definitions(): readonly AiProviderDefinition[];          // options.providers resolved now; a throw or non-array → []; entries without a string id and label, a bad id or an unknown auth hidden
   hasKey(def: AiProviderDefinition): Promise<boolean>;     // auth "host" or "none" → true
   saveKey(def: AiProviderDefinition, key: string, persistence: AiKeyPersistence): Promise<AiAccount | void>; // connect + verify(signal, { fetch }), store on success, set preference "ready" = "1"; throws AiFailure (a throwing storage.setKey → "unavailable", "… accepted the key, but Pixiful couldn't save it here.")
   removeKey(def: AiProviderDefinition): Promise<void>;
@@ -132,7 +132,7 @@ export class AiRuntime {
   check(params: AiStartParams): AiFailure | null;          // free guard: empty prompt, length, too-large, busy, unsupported, allow
   start(params: AiStartParams, onProgress?: (p: AiProgress & { elapsedMs: number }) => void): AiRunHandle;
   repalette(outcome: AiRunOutcome, palette: "document" | "keep"): Promise<AiRunOutcome>; // no network
-  commit(outcome: AiRunOutcome, index: number, mode?: AiCommit | "frames"): AiCommitResult; // one undo step; without a mode, the first of outcome.commitModes still allowed now (a deleted target layer falls back to new-layer)
+  commit(outcome: AiRunOutcome, index: number, mode?: AiCommit | "frames"): AiCommitResult; // one undo step; without a mode, the first of outcome.commitModes still allowed now (a deleted target layer falls back to new-layer; with no mode left, `stale` "The layer this result was for was deleted.")
   destroy(): void;                                         // aborts runs (remote DELETE), drops providers and keys
 }
 
@@ -140,9 +140,9 @@ export function failureMessage(f: { code: string; message?: string; retryAfterMs
 export function known(models: readonly AiModelInfo[]): AiModelInfo[]; // forward compatibility filter
 ```
 
-Failure messages: for `unsupported`, `too-large`, `invalid`, `refused`, `quota` and `forbidden`, a provider `AiError` with a non-empty message shows that message (redacted); otherwise, and for every other code, `failureMessage()` writes it. `detail` keeps the provider's raw text (its message when it has no detail). Anything thrown is turned into text safely (a prototype-less object or a throwing `toString` becomes "Unknown error").
+Failure messages: for `unsupported`, `too-large`, `invalid`, `refused`, `quota` and `forbidden`, a provider `AiError` with a non-empty message shows that message, redacted, then cut to its first line and at most about 200 characters (at a word, with "…"); a message that is empty or looks like markup (`/<[a-z!\/]/i`) gets `failureMessage()` instead, as does every other code. `detail` keeps the provider's raw text (its message when it has no detail), redacted and then clipped to 500 characters. Anything thrown is turned into text safely (a prototype-less object or a throwing `toString` becomes "Unknown error").
 
-Defaults the runtime applies: `maxCount` 1, `transparency` "none" (core keys out the background), `palette` "none" (not strict), `fit` "exact" when the image is the target size, else "resample"; a non-finite `count` is 1. Forward compatibility: models, actions and options with unknown enum values, and definitions with an unknown `auth`, are hidden; `check()` refuses an unknown model as `unsupported`. `allow.commit` may list `"frames"`; a list without it makes frame-output actions refused (`policy`) before any request.
+Defaults the runtime applies: `maxCount` 1, `transparency` "none" (core keys out the background), `palette` "none" (not strict), `fit` "exact" when the image is the target size, else "resample"; a non-finite `count` is 1. Forward compatibility: models, actions and options with unknown enum values, and definitions with an unknown `auth`, are hidden; malformed entries (no string `id` and `label`) are dropped and `actions` or `options` that are not arrays read as empty, so `models()` never fails with a `TypeError` (which would read as `network`); `check()` refuses an unknown model as `unsupported`. `allow.commit` may list `"frames"`; a list without it makes frame-output actions refused (`policy`) before any request.
 
 `stop()` and `destroy()` reject `done` with code `cancelled`. A stale result (§6.3) rejects with `stale` and the §6.3 message. The runtime calls `options.onActivity` for start, result, error, cancel and commit.
 

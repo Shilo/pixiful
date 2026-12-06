@@ -24,6 +24,26 @@ Round-2 rulings (orchestrator, 6 December 2026). The AI port is **experimental u
 13. **Start-up visibility without eager work.** The editor no longer resolves `providers()` or reads storage at start-up (about 110 B of eager code). The Generate tool shows when `ready` is true, or after Edit › Generate with AI resolves the providers and finds a usable one (`auth` `"host"` or `"none"`, or a saved key); otherwise that row opens setup.
 14. **OpenAI-compatible services and sources.** `openAi({ baseURL, id, label, models? })` offers every id the service lists (or `models`), never the GPT Image seeds; GPT Image fields go only to `gpt-image-*` ids, others get `response_format: "b64_json"` and `image`. Every `baseURL` must be https (http only on localhost). OpenAI, Gemini and the AI SDK bridge box-downscale sources over 1024 px (§15.10). The bridge sends the nearest common aspect ratio, or `info.size(target)` when given, never the raw document size.
 
+Round-3 fixes (6 December 2026), from the review of the round-2 port:
+
+15. **Compatible services and base URLs.** A `baseURL` with a query, a fragment or credentials throws; the URL is normalized (origin and path, no trailing slash). Without a `label`, a compatible service is named by its host (`llm.example.com`), never "OpenAI". With `models` given, `verify()` accepts a service that has no `GET /models` (404, 405, another 4xx or a non-JSON reply) and still reports `auth`, `forbidden` and network failures.
+16. **Gemini keys that may not list models.** A 403 from `GET /models` falls back to the seed models, and Check accepts the key; a bad key (`API_KEY_INVALID`) is still `auth`.
+17. **Provider text is bounded.** A provider's own message (ruling 11) is shown as its first line, at most about 200 characters (cut at a word, with "…"), and the standard text replaces it when it is empty or looks like markup. `detail` is clipped to 500 characters after redaction, for every error the runtime classifies.
+18. **Malformed provider data degrades.** Definitions that are not objects or lack a string `id` or `label` are hidden. A model list that is not an array reads as empty; models, actions and options without a string `id` and `label`, and `actions` or `options` that are not arrays, are dropped, so a broken list is never reported as a network error.
+19. **Transport.** `http()` calls the given `fetch` unbound, so `{ fetch: window.fetch }` works in browsers. The AI SDK bridge maps status 402 to `quota`, 404 to `unsupported` and 413 to `too-large`, like `http()`, and leaves redaction and clipping of its `detail` to the runtime.
+20. **Keep with the target layer gone.** When the captured layer was deleted and no other commit mode is allowed, Keep reports `stale` ("The layer this result was for was deleted.") rather than a policy refusal.
+
+### Breaking changes in this round
+
+The AI port is experimental until 1.0 ([public-api §7](public-api.md#7-stability)); these changes from rounds 2 and 3 break code written against the first port:
+
+- `AiModelInfo.output` is now `kind` (`"pixel"` | `"image"`).
+- `fail()`, `sleep()` and `poll()` no longer take a provider label; the runtime writes every message from the code.
+- A host provider (`auth: "host"`) no longer shows the Generate tool at start-up by itself: pass `ready: true`, or the tool appears after Edit › Generate with AI finds it (ruling 13).
+- `allow.commit` without `"frames"` now hides frame-output actions and refuses them before any request.
+- The AI SDK bridge no longer sends the document size as `size` when `info.model.limits` is set, and sends the nearest common `aspectRatio` rather than the exact reduced ratio; pass `info.size(target)` for a model that takes exact sizes.
+- A `baseURL` with a query, fragment or credentials now throws, and `openAi({ baseURL })` without a `label` is named by the service's host.
+
 
 ## 0. Decisions in one screen
 
@@ -345,6 +365,7 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
 
 - **Models:** seeds `gemini-nano-banana-2.1`, `gemini-3.1-flash-image` (deprecated in its favor), `gemini-3.1-flash-lite-image`, `gemini-3-pro-image` and `gemini-2.5-flash-image` (shutdown 15 March 2027), confirmed against Google's model and deprecation pages on 6 December 2026, filtered by a free `GET /v1beta/models` (CORS verified 6 December 2026: the preflight from `https://pixiful.app` allows `x-goog-api-key`, and an invalid key returns a readable 400). If the list loads but holds no seed, the listed `*image*` models that support `generateContent` are offered instead. Google now recommends its Interactions API, but `generateContent` remains supported, so v1 keeps it. All: `output "image"`, `edit "source"` (no mask), `transparency "none"`, `palette "hint"`, `maxCount 1`.
 - **Request:** `POST /models/{id}:generateContent` with `{ contents: [{ parts: [{ text }, { inline_data: { mime_type: "image/png", data } }?] }], generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } } }`. The aspect ratio is the supported value closest to the target. The source is upscaled as for OpenAI, with no padding. The prompt is wrapped as for OpenAI and always asks for a plain background when `background === "transparent"`.
+- **Restricted keys:** a key that may not call `GET /models` (403) still gets the seed models, and `verify()` accepts it; `API_KEY_INVALID` stays `auth`.
 - **Response:** take the first `candidates[0].content.parts[].inlineData`. A `promptFeedback.blockReason` or `finishReason` in `SAFETY`, `IMAGE_SAFETY` or `PROHIBITED_CONTENT` → refused. No image part → bad-response, with the text part kept as `detail`. `usageMetadata.totalTokenCount` → token units.
 - **Notice line:** "Google adds an invisible SynthID watermark to every generated image."
 
@@ -376,6 +397,7 @@ export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: {
   - `edit` is `"none"` for v2 models (no `files`), otherwise `"source"`. It becomes `"mask"` only if `info.mask` is set. Overrule: the research's sketch sent the mask whenever possible, but the mask convention per SDK provider is unverified, and core clips anyway.
   - `size` is sent only when the host passes `info.size(target)`. Otherwise the nearest common `aspectRatio` (shared with the Gemini adapter) is sent; the raw document size never is (ruling 14).
   - Results come back without `fit` (core infers it). There is no progress.
+  - A thrown `statusCode` maps to 400/422 `invalid`, 401 `auth`, 402 `quota`, 403 `forbidden`, 404 `unsupported`, 413 `too-large`, 429 `rate-limit` or other 5xx `unavailable`; anything else is rethrown for the runtime to classify.
   - The AI SDK's own `maxRetries` does not apply, because `doGenerate` is called directly.
 
 ## 5. Normalization (core, `ai-normalize.ts`)

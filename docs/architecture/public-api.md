@@ -301,9 +301,9 @@ How a host or the app offers one provider. Plain data plus a lazy `connect`.
 | `openAi()` | `{ baseURL?, id?, label?, models? }` | GPT Image, or an OpenAI-compatible service (below). |
 | `gemini()` | `{ baseURL? }` | Gemini image models. The key goes in the `x-goog-api-key` header, never the URL. |
 
-Every `baseURL` must be `https://`, or `http://` on `localhost`, `127.0.0.1` or `[::1]`; anything else throws when the definition is created, because the key would travel in clear text. The origin shown before the first send is the base URL's host.
+Every `baseURL` must be `https://`, or `http://` on `localhost`, `127.0.0.1` or `[::1]`; anything else throws when the definition is created, because the key would travel in clear text. A query, a fragment or credentials in it also throw. The origin shown before the first send is the base URL's host.
 
-**OpenAI-compatible services.** `openAi({ baseURL, id, label, models? })` sends the same Images API requests to another service. Give it its own `id` and `label`; the OpenAI links, key format and notice line are left out, and cost notes say "Billed by {label}". The model list is every id the service's `GET /models` returns, or the `models` you pass (ids, or `{ id, ...AiModelInfo overrides }`, for example `{ id: "flux", label: "Flux", maxCount: 4 }`); OpenAI's own model list is never offered for such a service, and a failed list is reported. Models whose id starts with `gpt-image-` get the GPT Image fields (`quality`, `background`, `output_format`, `image[]`) and sizes; any other model gets `size: "1024x1024"`, `response_format: "b64_json"` and a single `image` field for edits, and edits without a mask (`edit: "source"`) unless you override it.
+**OpenAI-compatible services.** `openAi({ baseURL, id, label, models? })` sends the same Images API requests to another service. Give it its own `id` and `label` (without a `label` it is named by the base URL's host); the OpenAI links, key format and notice line are left out, and cost notes say "Billed by {label}". The model list is every id the service's `GET /models` returns, or the `models` you pass (ids, or `{ id, ...AiModelInfo overrides }`, for example `{ id: "flux", label: "Flux", maxCount: 4 }`); OpenAI's own model list is never offered for such a service, and a failed list is reported. With `models` given, the key check doesn't need `GET /models`: a service without it is accepted, while a rejected key is still reported. Models whose id starts with `gpt-image-` get the GPT Image fields (`quality`, `background`, `output_format`, `image[]`) and sizes; any other model gets `size: "1024x1024"`, `response_format: "b64_json"` and a single `image` field for edits, and edits without a mask (`edit: "source"`) unless you override it.
 
 ```ts
 openAi({ baseURL: "http://localhost:8080/v1", id: "local", label: "LocalAI", models: ["sdxl"] });
@@ -355,7 +355,7 @@ Each `AiOutputImage` is `{ image: Blob | AiRaster, fit?: "exact" | "resample", s
 
 Throw `new AiError(code, message, { status?, retryAfterMs?, detail? })` from `pixiful/ai` or `pixiful/ai/http`. `isAiError(e)` is duck-typed on `name === "AiError"` plus string `code` and `message`, so a provider can throw a plain object of that shape without importing anything.
 
-Codes: `auth`, `forbidden`, `quota`, `rate-limit`, `refused`, `too-large`, `unsupported`, `invalid`, `network`, `timeout`, `cancelled`, `unavailable` and `bad-response`. The editor shows its own plain message for each code, naming the provider (for example "Your Acme account is out of credit…"). For `unsupported`, `too-large`, `invalid`, `refused`, `quota` and `forbidden`, a non-empty `message` is shown instead (redacted), because the provider can often say exactly what to change ("Rotate works on up to 128×128 pixels."); keep it to one short sentence the person can act on, and leave it empty (`""`) to get the standard text. Raw provider text belongs in `detail`, which appears only behind **Details**; for the other codes the message also goes there. Anything else a provider throws is classified: an `AbortError` becomes `cancelled` (or `timeout`), a `TypeError` becomes `network` and anything else becomes `unavailable`. The key is redacted from every message, detail and warning. Paid calls are never retried automatically.
+Codes: `auth`, `forbidden`, `quota`, `rate-limit`, `refused`, `too-large`, `unsupported`, `invalid`, `network`, `timeout`, `cancelled`, `unavailable` and `bad-response`. The editor shows its own plain message for each code, naming the provider (for example "Your Acme account is out of credit…"). For `unsupported`, `too-large`, `invalid`, `refused`, `quota` and `forbidden`, a non-empty `message` is shown instead (redacted, first line only, cut to about 200 characters; markup is ignored), because the provider can often say exactly what to change ("Rotate works on up to 128×128 pixels."); keep it to one short sentence the person can act on, and leave it empty (`""`) to get the standard text. Raw provider text belongs in `detail` (clipped to 500 characters), which appears only behind **Details**; for the other codes the message also goes there. Anything else a provider throws is classified: an `AbortError` becomes `cancelled` (or `timeout`), a `TypeError` becomes `network` and anything else becomes `unavailable`. The key is redacted from every message, detail and warning. Paid calls are never retried automatically.
 
 ### `AiActivity`
 
@@ -460,20 +460,33 @@ Third-party providers can use the transport the built-in adapters use. `pixiful/
 | `AiError`, `isAiError`, `redact(text, key?)` | As above; `redact` removes the key and common secret shapes. |
 
 ```ts
-import { fail, http, poll } from "pixiful/ai/http";
+import type { AiProvider } from "pixiful";
+import { fail, http, poll, type HttpOptions } from "pixiful/ai/http";
 
-async run(req, ctx) {
-  const o = { fetch: ctx.fetch, key, mapError: (body, init) => (init.status === 402 ? fail("quota", "", init) : undefined) };
-  const { body } = await http(o, `${api}/jobs`, { headers: auth, json: { prompt: req.prompt }, signal: ctx.signal });
-  const job = await poll({
-    signal: ctx.signal,
-    read: async () => (await http(o, `${api}/jobs/${body.id}`, { headers: auth, signal: ctx.signal })).body,
-    settled: (j) => j.status !== "running",
-    cancel: () => http(o, `${api}/jobs/${body.id}`, { method: "DELETE", headers: auth }),
-  });
-  return { images: job.images.map((b64) => ({ image: ctx.codec.blob(b64) })) };
+interface Job { id: string; status: "running" | "done" | "failed"; images?: string[] }
+
+export function jobsProvider(api: string, key: string): AiProvider {
+  const auth = { authorization: `Bearer ${key}` };
+  return {
+    models: () => [{ id: "sprite", label: "Sprite", kind: "pixel", edit: "none" }],
+    async run(req, ctx) {
+      // Always the editor's fetch (ctx.fetch), never the global one: hosts and tests inject it.
+      const o: HttpOptions = { fetch: ctx.fetch, key, mapError: (_body, init) => (init.status === 402 ? fail("quota", "", init) : undefined) };
+      const { body } = await http<Job>(o, `${api}/jobs`, { headers: auth, json: { prompt: req.prompt }, signal: ctx.signal });
+      const job = await poll({
+        signal: ctx.signal,
+        read: async () => (await http<Job>(o, `${api}/jobs/${body.id}`, { headers: auth, signal: ctx.signal })).body,
+        settled: (j) => j.status !== "running",
+        cancel: () => http(o, `${api}/jobs/${body.id}`, { method: "DELETE", headers: auth }),
+      });
+      if (job.status === "failed" || !job.images?.length) throw fail("bad-response");
+      return { images: job.images.map((b64) => ({ image: ctx.codec.blob(b64) })) };
+    },
+  };
 }
 ```
+
+This example and the provider written from scratch below are compiled by `npm run typecheck` (`test/types/third-party-providers.ts`); keep them in step.
 
 The helpers make no assumptions about the provider: no label, no message table. The subpath is about 1.9 KiB gzip and shares its chunk with the built-in adapters.
 
@@ -519,8 +532,9 @@ export function acmePixels(): AiProviderDefinition {
           id: "sprite-1", label: "Sprite", kind: "pixel", edit: "source", transparency: "native",
           palette: "hint", limits: { maxWidth: 128, maxHeight: 128 }, costHint: "≈ $0.01 per image",
         }],
-        async verify(signal) {
-          const res = await fetch(`${api}/account`, { headers: auth, signal });
+        async verify(signal, ctx) {
+          // The editor passes its fetch (hosts and tests inject one); fall back to the page's.
+          const res = await (ctx?.fetch ?? fetch)(`${api}/account`, { headers: auth, signal });
           if (res.status === 401) throw new AiError("auth", "Acme didn't accept the key.", { status: 401 });
           return { summary: `${(await res.json()).credits} credits` };
         },
