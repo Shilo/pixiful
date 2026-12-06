@@ -39,6 +39,17 @@ for (const name of examples) {
       'export const version: string = pixifulVersion;',
       'export const details: string = pixifulVersionDetails;',
     ].join("\n"));
+    // The AI subpaths resolve with types under the consumer's strict settings.
+    writeFileSync(join(dir, "src", "ai-check.ts"), [
+      'import { pixelLab, openAi, gemini, isAiError } from "pixiful/ai";',
+      'import type { AiOptions, AiProviderDefinition } from "pixiful/ai";',
+      'import { fromAiSdkImageModel } from "pixiful/ai/ai-sdk";',
+      'import type { PixelEditorOptions } from "pixiful";',
+      'const providers: AiProviderDefinition[] = [pixelLab(), openAi(), gemini()];',
+      'export const ai: AiOptions = { providers };',
+      'export const options: PixelEditorOptions = { ai };',
+      'export const checks = [isAiError, fromAiSdkImageModel] as const;',
+    ].join("\n"));
   }
   run("npm install --no-audit --no-fund", dir);
   run("npm run build", dir);
@@ -57,6 +68,14 @@ const nodeCheck = [
   'doc.host = { layerKeys: new Map(), frameKeys: new Map(), bounds: new Map(), policy: core.fixedStructure(), ackSequence: 0 };',
   'let refused = false; try { doc.addLayer(); } catch (e) { refused = e.name === "EditRefusedError"; }',
   'if (!refused) throw new Error("policy not enforced in /core");',
+  'const ai = await import("pixiful/ai");',
+  'const defs = [ai.pixelLab(), ai.openAi(), ai.gemini()];',
+  'if (defs.map((d) => d.id).join() !== "pixellab,openai,gemini" || typeof ai.isAiError !== "function") throw new Error("pixiful/ai exports missing");',
+  'const lab = await import("pixiful/ai/pixellab");',
+  'if (typeof lab.createPixelLabProvider !== "function") throw new Error("pixiful/ai/pixellab exports missing");',
+  'const sdk = await import("pixiful/ai/ai-sdk");',
+  'if (typeof sdk.fromAiSdkImageModel !== "function") throw new Error("pixiful/ai/ai-sdk exports missing");',
+  'if (typeof globalThis.customElements !== "undefined") throw new Error("AI entries touched the DOM");',
   'console.log("node import ok");',
 ].join(" ");
 writeFileSync(join(work, "node-check.mjs"), nodeCheck);
