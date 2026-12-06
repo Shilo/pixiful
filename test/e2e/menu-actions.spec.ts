@@ -219,7 +219,7 @@ test("Panels groups follow defaults and View and Help stay within a narrow edito
   const help = editor.getByRole("menu", { name: "Help", exact: true });
   await expect(help).toHaveAccessibleDescription(/^Pixiful (?:\d+\.\d+\.\d+|dev)/);
   await expect(help).toBeInViewport({ ratio: 1 });
-  for (const name of ["Pixiful.app", "Source code on GitHub", "Report a problem"]) {
+  for (const name of ["Pixiful.app website", "Source code on GitHub", "Report a problem"]) {
     const link = item(page, name);
     await expect(link).toHaveAccessibleDescription("Opens in a new tab");
     await expect(link).toHaveAttribute("target", "_blank");

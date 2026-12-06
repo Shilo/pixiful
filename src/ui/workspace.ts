@@ -2950,7 +2950,7 @@ export class Workspace {
       { label: "Help", icon: "help", description: build, items: [
         { note: build },
         "sep",
-        ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: "Pixiful.app", icon: "website", href: "https://pixiful.app/" }),
+        ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: "Pixiful.app website", icon: "website", href: "https://pixiful.app/" }),
         { label: "Source code on GitHub", icon: "github", href: "https://github.com/Shilo/pixiful" },
         "sep",
         ...extra.filter((item) => item.section === "app"),
