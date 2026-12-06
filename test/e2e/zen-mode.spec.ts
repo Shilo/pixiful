@@ -463,6 +463,40 @@ test.describe("zen mode on desktop", () => {
     await page.keyboard.press("Escape");
     await expect(colors).toBeHidden();
     expect(await peek(editor)).toBe("");
+
+    // The top handle skips the controls that never hid (Main menu, Exit).
+    await editor.locator('.zen-handle[data-edge="top"]').focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => peek(editor)).toBe("top");
+    const focused = await editor.evaluate((el) => {
+      const a = el.shadowRoot!.activeElement as HTMLElement | null;
+      return { kept: !!a?.closest(".doc-btn, .zen-exit"), group: a?.closest(".app > .float")?.getAttribute("aria-label") ?? "" };
+    });
+    expect(focused.kept).toBe(false);
+    expect(focused.group).not.toBe("");
+    // A keyboard peek follows focus: once focus leaves its groups, it goes.
+    await editor.locator(".stage canvas").focus();
+    await expect.poll(() => peek(editor), { timeout: 3000 }).toBe("");
+  });
+
+  test("a peek left behind by a resize leaves", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    await editor.locator(".bar.trail").getByRole("button", { name: "Layers", exact: true }).click();
+    await editor.locator(".stage canvas").focus();
+    await page.keyboard.press("f");
+    await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeHidden();
+    const { width, height } = page.viewportSize()!;
+    await page.mouse.move(700, height / 2);
+    await page.mouse.move(width - 4, height / 2);
+    await expect.poll(() => peek(editor)).toBe("right");
+    // Over the Layers panel, in its band.
+    await page.mouse.move(width - 60, height / 2);
+    await page.waitForTimeout(800);
+    expect(await peek(editor)).toBe("right");
+    // The window widens under a still pointer: the right edge and its band move away from it.
+    await page.setViewportSize({ width: width + 400, height });
+    await expect.poll(() => peek(editor), { timeout: 3000 }).toBe("");
   });
 
   test("a middle-button pan keeps the peek; a press to draw ends it", async ({ page }) => {
@@ -538,6 +572,12 @@ test.describe("zen mode inside a page", () => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.waitForTimeout(700);
     expect(await peek(editor)).toBe("");
+    // A top peek from elsewhere on the edge brings Tool options a row lower, clear of Exit.
+    await page.mouse.move(250, 340);
+    await page.mouse.move(250, 84);
+    await expect.poll(() => peek(editor)).toContain("top");
+    const options = (await editor.getByRole("toolbar", { name: "Tool options" }).boundingBox())!;
+    expect(options.y).toBeGreaterThanOrEqual(box.y + box.height);
     await exit.click();
     await expect(rail).toBeVisible();
   });

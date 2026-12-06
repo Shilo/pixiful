@@ -572,9 +572,13 @@ export class Workspace {
       // Pointer taps are read from the press itself; click covers the keyboard (Enter, Space).
       onclick: (ev: Event) => {
         if ((ev as MouseEvent).detail !== 0) return;
-        const opening = !this.zenPeek.has(edge);
-        this.toggleZenEdge(edge);
-        if (opening) this.focusZenEdge(edge);
+        if (this.zenPeek.has(edge)) {
+          this.closeZenEdge(edge);
+          return;
+        }
+        // Opened from the keyboard, the edge stays while focus is in it (not sticky like a tap).
+        this.openZenPeek([edge], false);
+        this.focusZenEdge(edge);
       },
     }));
     e.live = h("div", { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true" });
@@ -1194,6 +1198,8 @@ export class Workspace {
     this.classifyZenGroups();
     app.removeAttribute("data-zen-measure");
     this.applyZenPeek();
+    // The layout may have moved the bands away from where the pointer last was.
+    this.updateZenHide();
     if (focused?.offsetWidth && !this.root.activeElement) focused.focus({ preventScroll: true });
     else if (focused && !focused.offsetWidth && (zoom.contains(focused) || focused === e.paletteZoom || focused.matches(".colors-zoom"))) {
       this.focusZoomControl();
@@ -1867,10 +1873,13 @@ export class Workspace {
 
   /** Keyboard: opening an edge moves focus to its first control, so Tab continues there. */
   private focusZenEdge(edge: ZenEdge): void {
-    for (const [el, edges] of this.zenGroups) {
-      if (!edges.has(edge) || !el.hasAttribute("data-zen-shown")) continue;
+    // Groups that were hidden come first; within the side bars, only what the peek brought back.
+    const groups = [...this.zenGroups].filter(([el, edges]) => edges.has(edge) && el.hasAttribute("data-zen-shown")).map(([el]) => el)
+      .sort((a, b) => Number(a.matches(".lead, .trail")) - Number(b.matches(".lead, .trail")));
+    for (const el of groups) {
       const target = [...el.querySelectorAll<HTMLElement>("button, input, select, [tabindex]")]
-        .find((c) => !c.matches(":disabled, [hidden], [tabindex='-1']") && c.getClientRects().length > 0);
+        .find((c) => !c.matches(":disabled, [hidden], [tabindex='-1']") && c.getClientRects().length > 0
+          && !c.closest(".doc-btn, .zen-exit, .save-btn, .close-btn, " + ZEN_KEEP));
       if (target) {
         this.zenKeyboard = true;
         target.focus();

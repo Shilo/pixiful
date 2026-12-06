@@ -648,6 +648,10 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .app.zen-mode:not([data-zen-measure]) > .bar.trail:not([data-zen-shown]) > :not(.save-btn, .close-btn) { display: none !important; }
 .app.zen-mode > .bar.trail:not([data-zen-shown]):not(:has(> :is(.save-btn, .close-btn):not([hidden]))) { visibility: hidden; opacity: 0; pointer-events: none; }
 .app.zen-mode > [data-zen-shown] { z-index: 3; }
+/* Minimal chrome keeps Exit zen mode at the top centre, where Tool options dock: in zen mode
+   a top-docked options bar peeks one row lower so it never covers Exit. (A bottom-docked one
+   is anchored by bottom, where the margin does nothing.) */
+.app[data-chrome="minimal"].zen-mode > .bar.ctx { margin-top: calc(var(--pixiful-ctl) + var(--pixiful-gap)); }
 .app.zen-mode[data-zen-idle] > :is(.bar.lead, .bar.trail, .exit-zen):not([data-zen-shown], :hover, :focus-within) {
   opacity: 0.35; transition: opacity 600ms var(--pixiful-ease);
 }
