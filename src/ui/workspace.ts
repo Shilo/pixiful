@@ -454,12 +454,15 @@ export class Workspace {
     const zoombar = e.zoomBar = h(
       "div",
       { class: "float zoombar", role: "toolbar", "aria-label": "View" },
+      // Fit leads the bar so its appearance grows the right-anchored bar leftward
+      // without shifting the zoom buttons.
+      (e.fit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit())),
       e.coords,
       iconBtn("minus", "Zoom out", tip("Zoom out", "−"), () => this.viewport.zoomStep(-1)),
       e.zoom,
       iconBtn("plus", "Zoom in", tip("Zoom in", "+"), () => this.viewport.zoomStep(1)),
-      (e.fit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit())),
     );
+    e.fit.classList.add("zoom-fit");
     e.fit.hidden = true; // appears once the view has been zoomed or moved
 
     // Layers panel

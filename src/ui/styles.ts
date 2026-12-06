@@ -448,7 +448,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .zoombar .zoom-value { min-inline-size: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
 .zoombar .coords { color: var(--pixiful-label-2); font-size: 12px; padding: 0 8px; min-width: 76px; text-align: center; }
 .zoombar:not([data-density="full"]) .coords,
-.zoombar:is([data-density="no-fit"], [data-density="compact"]) > button:last-child,
+.zoombar:is([data-density="no-fit"], [data-density="compact"]) > .zoom-fit,
 .zoombar[data-density="compact"] > button:not(.zoom-btn) { display: none; }
 @container pe (max-width: 640px) {
   .zoombar[data-density="compact"] { padding-inline: 4px; }
