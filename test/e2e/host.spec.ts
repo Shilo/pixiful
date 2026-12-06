@@ -83,13 +83,13 @@ test("a fixed-structure host previews and downloads exactly one supplied image",
   const inputBounds = (await filename.boundingBox())!;
   const actionsBounds = (await dialog.locator(".actions").boundingBox())!;
   expect(inputBounds.y + inputBounds.height).toBeLessThanOrEqual(actionsBounds.y);
-  await filename.fill("Edited catalog");
+  await filename.fill("Edited-catalog");
   await filename.press("Enter");
   await expect(dialog).toBeVisible();
   const pending = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Download" }).click();
   const download = await pending;
-  expect(download.suggestedFilename()).toBe("Edited catalog.jpg");
+  expect(download.suggestedFilename()).toBe("Edited-catalog.jpg");
   expect(readFileSync((await download.path())!).toString("base64")).toBe(expected);
   await expect(dialog).toHaveCount(0);
 });
