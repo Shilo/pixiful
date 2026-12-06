@@ -7,6 +7,7 @@ import { icon } from "./icons.js";
 import type { MenuItem } from "./menu.js";
 import { LAYERS_PANEL } from "./panels.js";
 import { KeyedList, type KeyedRow } from "./keyed.js";
+import { Part } from "./render-plan.js";
 import * as Dialogs from "./dialogs.js";
 import * as Popovers from "./popovers.js";
 import type { Workspace } from "./workspace.js";
@@ -95,7 +96,11 @@ export function renderLayers(ws: Workspace): void {
     const begin = () => (editing ??= ws.editor.activeLayerId);
     range.addEventListener("pointerdown", begin);
     range.addEventListener("focus", begin);
-    range.addEventListener("blur", () => (editing = null));
+    range.addEventListener("blur", () => {
+      editing = null;
+      // Renders skip the value while it has focus: show the active layer's opacity now.
+      ws.queueRender(Part.layers);
+    });
     range.addEventListener("input", () => {
       begin();
       updateOpacityReadout(ws, range, out);

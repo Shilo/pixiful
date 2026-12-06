@@ -347,6 +347,8 @@ export class Workspace {
       this.attempt(() => FramesPanel.setFrameDuration(this, id, e.frameDuration.value));
       e.frameDuration.value = String(this.editor.doc.frame(id)?.duration ?? "");
     });
+    // Renders skip the value while it has focus: show the active frame's duration on the way out.
+    e.frameDuration.addEventListener("blur", () => this.queueRender(Part.frames));
     const wide = <T extends HTMLElement>(el: T) => (el.classList.add("wide-only"), el);
     const frameActions = e.frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
     frameActions.hidden = true;
