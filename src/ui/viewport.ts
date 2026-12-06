@@ -5,6 +5,7 @@
  * pixel, so every pixel is the same size and edges stay crisp.
  */
 import { PixelBuffer, alpha, toHex, type Rect } from "../core/index.js";
+import { Compositor } from "../core/compositor.js";
 import type { Editor, PointerInput } from "../editor/editor.js";
 import { findSafeArea, fitInArea, fitScale, place, positionInArea, type Box, type FitRoom } from "./fit.js";
 import { checkerStep, paintChecker } from "./transparency.js";
@@ -113,6 +114,14 @@ export class Viewport {
 
   private ctx: CanvasRenderingContext2D;
   private comp: PixelBuffer;
+  /** Composites the shown frame, caching what lets redraws of large documents read less. */
+  private compositor: Compositor;
+  /** A full recomposite in progress (see continueRecomposite). */
+  private recomposite: { frameId: string; row: number } | null = null;
+  /** True until the composite canvas first shows a complete picture of this document. */
+  private compFresh = true;
+  /** Time a full recomposite may take per animation frame before it continues in the next. */
+  private static readonly RECOMPOSITE_BUDGET_MS = 12;
   private compCanvas: HTMLCanvasElement;
   private compCtx: CanvasRenderingContext2D;
   private compImage: ImageData;
@@ -193,6 +202,7 @@ export class Viewport {
     this.compCtx = this.compCanvas.getContext("2d", { willReadFrequently: false })!;
     this.comp = new PixelBuffer(1, 1);
     this.compImage = new ImageData(1, 1);
+    this.compositor = new Compositor(editor.doc);
     this.allocComposite();
 
     this.ro = new ResizeObserver(() => this.resize());
@@ -249,6 +259,8 @@ export class Viewport {
       editor.events.on("document", () => {
         this.pendingTap = null;
         this.playCache?.clear();
+        this.compositor.dispose();
+        this.compositor = new Compositor(editor.doc);
         this.allocComposite();
         this.fitted = false;
         this.fit();
@@ -653,6 +665,8 @@ export class Viewport {
     this.compImage = new ImageData(this.comp.bytes(), width, height);
     this.compCanvas.width = width;
     this.compCanvas.height = height;
+    this.compFresh = true;
+    this.recomposite = null;
     this.onionCanvas = null;
     this.dirtyAll = true;
     this.request();
@@ -679,6 +693,11 @@ export class Viewport {
 
   private updateComposite(): void {
     const doc = this.editor.doc;
+    if (this.compositor.doc !== doc) {
+      this.compositor.dispose();
+      this.compositor = new Compositor(doc);
+      this.dirtyAll = true;
+    }
     if (this.comp.width !== doc.width || this.comp.height !== doc.height) this.allocComposite();
     const picture = this.dirtyAll && this.displayPicture(this.editor.displayFrameId);
     if (picture) {
@@ -686,34 +705,72 @@ export class Viewport {
       this.compCtx.putImageData(this.compImage, 0, 0);
       this.dirtyAll = false;
       this.dirtyRect = null;
+      this.recomposite = null;
       this.onionCanvas = null;
       return;
     }
     if (this.dirtyAll) {
       const id = this.editor.displayFrameId;
       const cached = this.playCache?.get(id);
+      this.recomposite = null;
       if (cached) {
         this.compCtx.clearRect(0, 0, doc.width, doc.height);
         this.compCtx.drawImage(cached, 0, 0);
-      } else {
-        doc.composite(id, this.comp);
+      } else if (this.playCache) {
+        // Playback composites whole frames: a frame spread over several would never finish.
+        this.compositor.composite(id, this.comp, undefined, null);
         this.compCtx.putImageData(this.compImage, 0, 0);
-        if (this.playCache && (this.playCache.size + 1) * doc.width * doc.height * 4 <= Viewport.PLAY_CACHE_BYTES) {
+        if ((this.playCache.size + 1) * doc.width * doc.height * 4 <= Viewport.PLAY_CACHE_BYTES) {
           const c = document.createElement("canvas");
           c.width = doc.width;
           c.height = doc.height;
           c.getContext("2d")!.drawImage(this.compCanvas, 0, 0);
           this.playCache.set(id, c);
         }
-      }
+      } else this.recomposite = { frameId: id, row: 0 };
       this.onionCanvas = null;
-    } else if (this.dirtyRect) {
+      this.dirtyAll = false;
+    }
+    if (this.dirtyRect) {
+      // Rows a recomposite has not reached yet are redone by it anyway, so the rect is composited now.
       const r = this.dirtyRect;
-      doc.composite(this.editor.displayFrameId, this.comp, r);
+      this.compositor.composite(this.editor.displayFrameId, this.comp, r, this.compositeSplit());
       this.compCtx.putImageData(this.compImage, 0, 0, r.x, r.y, r.w, r.h);
     }
-    this.dirtyAll = false;
     this.dirtyRect = null;
+    if (this.recomposite) this.continueRecomposite();
+  }
+
+  /**
+   * Advances a full recomposite by bands of rows until about RECOMPOSITE_BUDGET_MS
+   * is spent, and asks for another frame until it is done, so recomposing a large
+   * many-layer document never blocks input for longer than one band. The screen
+   * keeps the previous picture until the new one is complete (no tearing between
+   * frames); a freshly opened document is revealed band by band instead.
+   */
+  private continueRecomposite(): void {
+    const job = this.recomposite!;
+    const { width: W, height: H } = this.comp;
+    const band = 64;
+    const start = job.row;
+    const deadline = performance.now() + Viewport.RECOMPOSITE_BUDGET_MS;
+    do {
+      this.compositor.composite(job.frameId, this.comp, { x: 0, y: job.row, w: W, h: Math.min(band, H - job.row) }, this.compositeSplit());
+      job.row += band;
+    } while (job.row < H && performance.now() < deadline);
+    if (job.row >= H) {
+      this.recomposite = null;
+      this.compFresh = false;
+      this.compCtx.putImageData(this.compImage, 0, 0);
+    } else {
+      if (this.compFresh) this.compCtx.putImageData(this.compImage, 0, 0, 0, start, W, job.row - start);
+      this.request();
+    }
+  }
+
+  /** The layer the compositor keeps the layers below of: the active one, except during playback. */
+  private compositeSplit(): string | null {
+    return this.playCache ? null : this.editor.activeLayerId;
   }
 
   private onion(): HTMLCanvasElement | null {
@@ -1451,6 +1508,7 @@ export class Viewport {
     this.dprCleanup?.();
     for (const d of this.disposers) d();
     this.disposers = [];
+    this.compositor.dispose();
   }
 }
 
