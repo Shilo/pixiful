@@ -26,7 +26,7 @@ Each cell lists rows in display order. A vertical bar is a divider. Brackets ind
 | **Animate** | Show/Hide Animate panel · Play/Pause · New frame \| Previous frame · Next frame · Show/Hide onion skin \| Frame duration… · Duplicate frame · Move earlier · Move later \| Delete frame | Play/Pause · Previous frame · Next frame \| Onion skin ✓ \| New frame · Duplicate frame · Frame duration… \| Move earlier · Move later \| Delete frame |
 | **Other registered panel groups** | [Show/Hide panel] · registered commands | Registered commands, in their panel's order |
 | **Palette** | Load palette… · Save palette (.hex) \| Colors used in image · Default palette | Load palette… · Save palette \| Replace with artwork colors · Restore default palette |
-| **Pixiful → Help** | [app actions, including install] · [Pixiful.app] · GitHub source \| Report a problem | Pixiful [version] [(short hash)] as information \| [Pixiful.app ↗] · Source code on GitHub ↗ \| [Install Pixiful… and other app actions] \| Shortcuts and gestures · Report a problem ↗ |
+| **Pixiful → Help** | [app actions, including install] · [Pixiful.app] · GitHub source \| Report a problem | Pixiful [version] [(short hash)] as information \| [Pixiful.app website ↗] · Source code on GitHub ↗ \| [Install Pixiful… and other app actions] \| Shortcuts and gestures · Report a problem ↗ |
 
 The tick represents a checkbox, not a checked state. Background uses three radio choices. The full screen row, where offered, uses the host-supplied label. The exact Help website check remains `!/^(www\.)?pixiful\.app$/.test(location.hostname)`.
 

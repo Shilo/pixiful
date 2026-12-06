@@ -539,7 +539,7 @@ test.describe("View on compact and embedded editors", () => {
     await editor.locator(".doc-btn").click();
     await editor.getByRole("menuitem", { name: "Help", exact: true }).click();
     await expect(editor.getByRole("menuitem", { name: "Source code on GitHub" })).toBeVisible();
-    await expect(editor.getByRole("menuitem", { name: "Pixiful.app" })).toHaveCount(0);
+    await expect(editor.getByRole("menuitem", { name: "Pixiful.app website" })).toHaveCount(0);
   });
 
   test("the main and panel menus share Zoom and Help groups app actions", async ({ page }) => {
@@ -587,7 +587,7 @@ test.describe("View on compact and embedded editors", () => {
     await page.keyboard.press("Escape");
     await editor.locator(".doc-btn").click();
     await menu.getByRole("menuitem", { name: "Help", exact: true }).click();
-    await expect(menu.getByRole("menuitem", { name: "Pixiful.app", exact: true })).toHaveAttribute("href", "https://pixiful.app/");
+    await expect(menu.getByRole("menuitem", { name: "Pixiful.app website", exact: true })).toHaveAttribute("href", "https://pixiful.app/");
     const github = menu.getByRole("menuitem", { name: "Source code on GitHub", exact: true });
     await expect(github).toHaveAttribute("href", "https://github.com/Shilo/pixiful");
     await expect(github.locator(".menu-icon svg path")).toHaveAttribute("fill", "currentColor");
@@ -882,7 +882,7 @@ window.ready = true;
     expect((await download).suggestedFilename()).toBe("Untitled.pxproj");
     await page.locator(two).locator(".doc-btn").click();
     await otherMenu.getByRole("menuitem", { name: "Help", exact: true }).click();
-    await expect(otherMenu.getByRole("menuitem", { name: "Pixiful.app", exact: true })).toHaveAttribute("href", "https://pixiful.app/");
+    await expect(otherMenu.getByRole("menuitem", { name: "Pixiful.app website", exact: true })).toHaveAttribute("href", "https://pixiful.app/");
     await expect(otherMenu.getByRole("menuitem", { name: /Install/ })).toHaveCount(0);
 
     // A blank transparent document still exports fully transparent, whatever the backdrop.

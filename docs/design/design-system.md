@@ -99,7 +99,7 @@ The top-left drawing button opens the main menu at every layout size. The order 
 | **Layers** | New layer, Duplicate layer → Rename, Opacity → Draw only on existing pixels → Move up, Move down → Merge with layer below, Delete layer |
 | **Animate** | Play or Pause, Previous frame, Next frame → Onion skin → New frame, Duplicate frame, Frame duration → Move earlier, Move later → Delete frame |
 | **Palette** | Load palette, Save palette → Replace with artwork colors, Restore default palette |
-| **Help** | Pixiful build version → Pixiful.app when on another site, Source code on GitHub → app actions, including Install Pixiful when offered → Shortcuts and gestures, Report a problem |
+| **Help** | Pixiful build version → Pixiful.app website when on another site, Source code on GitHub → app actions, including Install Pixiful when offered → Shortcuts and gestures, Report a problem |
 
 The **zoom readout** opens the Zoom group, including when folded into Colors. **Layer actions** and **Frame actions** use the Main commands in the same order, omitting actions already available inline. **Palette actions** shares the Palette group. External links have a trailing arrow and an accessible new-tab description. A host's document capabilities govern which commands appear. History and position-dependent commands show disabled when the current drawing cannot use them.
 
