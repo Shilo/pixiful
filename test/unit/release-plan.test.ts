@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
-import { formatVersion } from "../../scripts/release-plan.mjs";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { buildVersion, formatVersion } from "../../scripts/release-plan.mjs";
 
 const script = resolve("scripts/release-plan.mjs");
 let repo: string;
@@ -54,6 +54,23 @@ test("formats the commit count like PixelDoll: patch 0-99, minor 0-9, major unbo
   expect(formatVersion(100)).toBe("0.1.0");
   expect(formatVersion(1234)).toBe("1.2.34");
   expect(formatVersion(12000)).toBe("12.0.0");
+});
+
+test("builds identify the release package or the archived source revision", () => {
+  vi.stubEnv("PIXIFUL_RELEASE_VERSION", "");
+  try {
+    const archive = join(repo, "archive");
+    mkdirSync(archive);
+    const manifest = join(archive, "package.json");
+    const revision = "0123456789abcdef0123456789abcdef01234567";
+    writeFileSync(join(archive, ".git-archive-revision"), revision);
+    writeFileSync(manifest, JSON.stringify({ version: "0.0.0" }));
+    expect(buildVersion(archive)).toBe("dev (0123456789ab)");
+    writeFileSync(manifest, JSON.stringify({ version: "0.0.42" }));
+    expect(buildVersion(archive)).toBe("0.0.42");
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 test("the version is the number of commits that changed what ships", () => {

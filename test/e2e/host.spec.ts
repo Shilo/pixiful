@@ -10,6 +10,36 @@ import { join, resolve } from "node:path";
 const repo = resolve(import.meta.dirname, "../..");
 const types: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".map": "application/json" };
 
+test("embedded Help uses the running build version unless the host overrides it", async ({ page }) => {
+  await page.goto("healthz");
+  const modulePath = "/lib/index.js";
+  const version = await page.evaluate(async (path) => {
+    const editor: typeof import("../../src/index.js") = await import(path);
+    return editor.pixifulVersion;
+  }, modulePath);
+  expect(version).toBeTruthy();
+  for (const displayVersion of [undefined, "Sprite Tools 2.1"]) {
+    await page.evaluate(async ({ modulePath, displayVersion }) => {
+      const { createPixelEditor }: typeof import("../../src/index.js") = await import(modulePath);
+      document.body.replaceChildren();
+      document.body.style.height = "100vh";
+      await createPixelEditor(document.body, { displayVersion });
+    }, { modulePath, displayVersion });
+    const editor = page.locator("pixiful-editor");
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "Help", exact: true }).click();
+    await expect(editor.getByRole("menu", { name: "Help" }).locator(".menu-note"))
+      .toHaveText(`Pixiful ${displayVersion ?? version}`);
+  }
+  expect(await page.evaluate(async (path) => (await import(path)).pixifulVersion, modulePath)).toBe(version);
+  await page.goto("pixiful/");
+  await page.waitForFunction(() => document.body.classList.contains("ready"));
+  const standalone = page.locator("pixiful-editor");
+  await standalone.locator(".doc-btn").click();
+  await standalone.getByRole("menuitem", { name: "Help", exact: true }).click();
+  await expect(standalone.getByRole("menu", { name: "Help" }).locator(".menu-note")).toHaveText(`Pixiful ${version}`);
+});
+
 async function openHost(page: Page) {
   const errors: string[] = [];
   await page.route("**/examples/static-site/vendor/pixiful/**", (route) => {

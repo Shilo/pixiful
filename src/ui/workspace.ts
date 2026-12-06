@@ -10,6 +10,7 @@ import {
 import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
+import { pixifulVersion } from "../version.js";
 import { createColorPicker } from "./colorpicker.js";
 import { alt, clear, dropdownButton, h, mod, shift, tip } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
@@ -24,8 +25,6 @@ import { fitInSafeArea, place, type Box, type FitRoom } from "./fit.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
 import { checkerStep, paintArtworkPreview } from "./transparency.js";
 import { Viewport } from "./viewport.js";
-
-declare const __PIXIFUL_VERSION__: string;
 
 /** A color as people say it: "Transparent" for an empty color, which paints as the eraser does. */
 const colorName = (c: Color): string => (c >>> 24 === 0 ? "Transparent" : toHex(c));
@@ -2893,8 +2892,7 @@ export class Workspace {
     const fullscreenLabel = fullscreen && (document.fullscreenElement ? fullscreen.exitLabel : fullscreen.enterLabel);
     const extra = this.hostMenuItems();
     const row = (show: boolean, item: MenuItem): MenuItem[] => show ? [item] : [];
-    const version = typeof __PIXIFUL_VERSION__ === "string" ? __PIXIFUL_VERSION__ : "";
-    const build = version ? `Pixiful ${version}` : "Pixiful";
+    const build = `Pixiful ${this.opts.displayVersion || pixifulVersion}`;
     const canSelect = ed.selectionAllowed();
     const selectionTools = ed.toolAllowed("select") || ed.toolAllowed("move");
     this.menu(this.els.docBtn, [

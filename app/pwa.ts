@@ -11,9 +11,7 @@
  * Cases 2 and 3 first lock the editor, back the drawing up to local recovery and read it back, then
  * back it up again just before reloading. Any failure unlocks the editor and the notice says why.
  */
-declare const __PIXIFUL_VERSION__: string;
-
-export const appVersion = __PIXIFUL_VERSION__;
+export { pixifulVersion as appVersion } from "../src/version.js";
 
 /** A backup either succeeded and was read back intact, or names why the update must wait. */
 export type Backup = { ok: true } | { ok: false; reason: string };

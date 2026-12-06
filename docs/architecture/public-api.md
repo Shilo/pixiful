@@ -9,6 +9,8 @@ Package name `pixiful`, installed from GitHub (`npm install github:Shilo/pixiful
 
 Sizes are checked by `npm run size` against the [performance budget](../performance/performance-budget.md).
 
+Import `pixifulVersion` from `pixiful` to read the version of the loaded editor synchronously, including when a cached host bundle is running. Pixiful stamps the string into the JavaScript at build time. Release builds match the package version. The Help menu uses this value by default. Hosts can set `displayVersion` to customize the Help label while `pixifulVersion` continues to report the loaded build.
+
 ## 1. One-call editing — `editImage`
 
 ```js
@@ -106,6 +108,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `title` | `string` | `"Untitled"` |
 | `theme` | `"dark" \| "light" \| "auto"` | `"dark"` |
 | `chrome` | `"full" \| "minimal" \| "none"` | `"full"` |
+| `displayVersion` | `string` | `pixifulVersion` — version shown in Help |
 | `saveLabel` | `string` | `"Save"` |
 | `onSave` | `(r: SaveResult) => void \| Promise<void>` | — (button hidden without it) |
 | `onSaveStart` | `() => void` | — called synchronously when a user-initiated save starts, inside the click's user activation (e.g. to open `showSaveFilePicker`) |

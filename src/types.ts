@@ -39,6 +39,8 @@ export interface PixelEditorOptions {
   title?: string;
   theme?: Theme;
   chrome?: Chrome;
+  /** Overrides the version label in Help. Defaults to the Pixiful build version. */
+  displayVersion?: string;
   /** Label of the save button (default "Save"). Shown only when `onSave` is set. */
   saveLabel?: string;
   /**

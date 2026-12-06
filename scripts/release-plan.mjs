@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // The version is automatic, as in PixelDoll (app/version.ts there): it is the number of commits that changed what
@@ -27,6 +28,34 @@ export function countVersion(cwd, revision = "HEAD") {
   const count = Number(git("rev-list", "--count", "--full-history", "--no-merges", commit, "--", ...releaseInputs));
   if (!count) throw new Error("version: no commits touch the release inputs");
   return { commit, count, version: formatVersion(count) };
+}
+
+/** The version embedded in the standalone and library builds. */
+export function buildVersion(cwd) {
+  if (process.env.PIXIFUL_RELEASE_VERSION) return process.env.PIXIFUL_RELEASE_VERSION;
+  const { version } = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
+  if (version !== "0.0.0") return version;
+
+  // npm can install a GitHub source ref from an archive without any Git history.
+  const archiveRevision = join(cwd, ".git-archive-revision");
+  if (existsSync(archiveRevision)) {
+    const revision = readFileSync(archiveRevision, "utf8").trim();
+    if (/^[a-f0-9]{40}$/.test(revision)) return `dev (${revision.slice(0, 12)})`;
+  }
+  if (!existsSync(join(cwd, ".git"))) return "dev";
+
+  try {
+    return `${countVersion(cwd).version}-dev`;
+  } catch {
+    try {
+      const revision = execFileSync("git", ["rev-parse", "--short=12", "HEAD"], {
+        cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+      return `dev (${revision})`;
+    } catch {
+      return "dev";
+    }
+  }
 }
 
 const compare = (a, b) => {
