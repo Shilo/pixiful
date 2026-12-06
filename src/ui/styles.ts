@@ -448,7 +448,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .zoombar .zoom-value { min-inline-size: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
 .zoombar .coords { color: var(--pixiful-label-2); font-size: 12px; padding: 0 8px; min-width: 76px; text-align: center; }
 .zoombar:not([data-density="full"]) .coords,
-.zoombar:is([data-density="no-fit"], [data-density="compact"]) > button:last-child,
+.zoombar:is([data-density="no-fit"], [data-density="compact"]) > .zoom-fit,
 .zoombar[data-density="compact"] > button:not(.zoom-btn) { display: none; }
 @container pe (max-width: 640px) {
   .zoombar[data-density="compact"] { padding-inline: 4px; }
@@ -1003,6 +1003,9 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 }
 /* An inline-size container has no intrinsic content width in a shrink-to-fit popover. */
 .panel-chip-content > .panel { width: var(--pixiful-panel-effective-w); min-width: 0; }
+/* Subtract the popover's padding and border so Layers owns the scroll. */
+.panel-chip-content > #layers-panel { max-height: calc(var(--pixiful-panel-pop-max-height) - 14px); }
+.panel-chip-content .layer-list { min-height: 0; }
 .panel-chip-content > .timeline { height: auto; min-height: calc(var(--pixiful-ctl) + 12px); }
 .panel-chip-content .panel-resize { display: none; }
 .tools-pop { display: grid; grid-template-columns: repeat(4, var(--pixiful-tool)); gap: 4px; padding: 6px; }
