@@ -426,7 +426,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       const pad = padSize(s, 16, 4, 32);
       if (pad.width * pad.height > 262_144) throw tooLarge(512, 512);
       const area = pad.width * pad.height <= 65_536;
-      if (this.transparent && !area) this.warn("background", "PixelLab can't make the background transparent at this size, so Pixiful removed it instead.");
+      if (this.transparent && !area) this.warn("background", "PixelLab can't make the background transparent at this size.");
       return this.post("create-image-pixen", pad, {
         description: r.prompt,
         image_size: pad,
