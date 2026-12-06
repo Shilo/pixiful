@@ -29,6 +29,7 @@ import { placeToast, standaloneToastLanes, Toast } from "./toast.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
 import { artworkCheckerSize, checkerStep, paintArtworkPreview } from "./transparency.js";
 import { Viewport } from "./viewport.js";
+import { KeyedList, type KeyedRow } from "./keyed.js";
 
 /** A color as people say it: "Transparent" for an empty color, which paints as the eraser does. */
 const colorName = (c: Color): string => (c >>> 24 === 0 ? "Transparent" : toHex(c));
@@ -101,6 +102,15 @@ function hostIcon(paths: readonly string[]): SVGSVGElement {
     svg.append(p);
   }
   return svg;
+}
+
+/** A filmstrip tile: a document frame, or a position (occurrence) of the active clip. */
+interface FrameTile {
+  id: string;
+  occ: number | null;
+  label: string;
+  name: string;
+  repeat: boolean;
 }
 
 export class Workspace {
@@ -539,8 +549,9 @@ export class Workspace {
       changed: (open, user) => {
         if (user) this.drawerTouched = true;
         if (open) {
-          this.lastLayersKey = "";
+          // Thumbnails are not painted while the panel is closed: paint them all now.
           this.staleLayerThumbs.all = true;
+          this.queueThumbs();
           this.renderLayers();
           this.fitLayerPanelOnce();
           this.queueLayerReveal();
@@ -557,8 +568,8 @@ export class Workspace {
       changed: (open, user) => {
         if (!open && user) this.framesDismissed = true;
         if (open) {
-          this.lastFramesKey = "";
           this.staleFrameThumbs.all = true;
+          this.queueThumbs();
           this.renderFrames();
         } else this.stopPlay();
       },
@@ -1289,6 +1300,7 @@ export class Workspace {
     sub(ed.events.on("document", () => {
       this.drawerTouched = false;
       this.lastLayersKey = "";
+      this.lastFramesKey = "";
       this.stopPlay();
       this.queueRender();
     }));
@@ -2240,7 +2252,6 @@ export class Workspace {
   private lastLayerPropertiesKey = "";
   private lastActiveLayerId = "";
   private layerRevealFrame = 0;
-  private readonly layerRowUpdates = new Map<string, (layer: Layer) => void>();
 
   private queueLayerReveal(): void {
     if (!this.drawerOpen || this.focusMode || this.layerRevealFrame) return;
@@ -2263,6 +2274,9 @@ export class Workspace {
     });
   }
 
+  /** The layer rows (newest on top), keyed by layer: a row and its thumbnail live as long as its layer. */
+  private layerRows: KeyedList<Layer> | null = null;
+
   private renderLayers(): void {
     const ed = this.editor;
     const doc = ed.doc;
@@ -2270,8 +2284,10 @@ export class Workspace {
     const structural = doc.can("layers");
     const editable = doc.can("layerProperties");
     const rename = this.canRenameLayers();
-    const key = JSON.stringify([doc.layers.map((layer) => layer.id), doc.width, doc.height, structural, editable, rename]);
-    if (key !== this.lastLayersKey) {
+    // Every row is built from these: a change rebuilds them all (the document event clears the key).
+    const key = JSON.stringify([doc.width, doc.height, structural, editable, rename]);
+    let rows = this.layerRows;
+    if (key !== this.lastLayersKey || !rows) {
       this.lastLayersKey = key;
       // Keep keyboard focus on the same control across the rebuild.
       const focused = this.root.activeElement as HTMLElement | null;
@@ -2279,134 +2295,18 @@ export class Workspace {
       queueMicrotask(() => {
         if (refocus) (e.layerList.querySelector(`[data-key="${refocus}"]`) as HTMLElement | null)?.focus();
       });
+      rows?.reset();
       clear(e.layerList);
-      this.layerRowUpdates.clear();
+      rows = this.layerRows = new KeyedList(e.layerList, (layer) => layer.id, (layer) => this.layerRow(layer.id, structural, editable, rename));
       this.lastLayerPropertiesKey = "";
-      [...doc.layers].reverse().forEach((layer) => {
-        const thumb = h("canvas", { class: "thumb artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-layer": layer.id });
-        const name = h("span", { class: "name" });
-        const caption = h("span", { class: "sub" });
-        const text = h("span", { class: "text" }, name, caption);
-        const select = h("button", {
-          type: "button",
-          class: "layer-select",
-          "data-key": `${layer.id}:select`,
-        }, h("span", { class: "thumb-box" }, thumb), text);
-        const eye = editable ? h("button", {
-          type: "button",
-          class: "icon",
-          "data-key": `${layer.id}:eye`,
-          onclick: (ev: Event) => {
-            ev.stopPropagation();
-            const current = doc.layer(layer.id);
-            if (current) doc.updateLayer(current.id, { visible: !current.visible }, current.visible ? "Hide layer" : "Show layer");
-          },
-        }) : null;
-        const lock = editable ? h("button", {
-          type: "button",
-          class: "icon",
-          "data-key": `${layer.id}:lock`,
-          onclick: (ev: Event) => {
-            ev.stopPropagation();
-            const current = doc.layer(layer.id);
-            if (current) doc.updateLayer(current.id, { locked: !current.locked }, current.locked ? "Unlock layer" : "Lock layer");
-          },
-        }) : null;
-        const li = h("li", { class: "layer", draggable: String(structural), "data-id": layer.id }, select, eye, lock);
-        const selectDetails = [rename && "Double-click or Enter renames", structural && "Drag to reorder"].filter(Boolean).join(" · ");
-        this.layerRowUpdates.set(layer.id, (current) => {
-          const { name: title, visible, locked, alphaLocked, opacity } = current;
-          li.classList.toggle("hidden-layer", !visible);
-          if (!name.firstElementChild && name.textContent !== title) name.textContent = title;
-          setTip(select, tip(title, undefined, selectDetails));
-          const state = [locked ? "Locked" : "", visible ? "" : "Hidden"].filter(Boolean).join(" · ");
-          const sub = state || (alphaLocked ? "Draw only on existing pixels" : opacity < 1 ? `${Math.round(opacity * 100)}%` : "");
-          if (caption.textContent !== sub) caption.textContent = sub;
-          const eyeLabel = `${visible ? "Hide" : "Show"} ${title}`;
-          if (eye && eye.getAttribute("aria-label") !== eyeLabel) {
-            eye.setAttribute("aria-label", eyeLabel);
-            setTip(eye, visible ? "Hide" : "Show");
-            eye.innerHTML = icon(visible ? "eye" : "eyeOff");
-          }
-          const lockLabel = `${locked ? "Unlock" : "Lock"} ${title}`;
-          if (lock && lock.getAttribute("aria-label") !== lockLabel) {
-            lock.setAttribute("aria-label", lockLabel);
-            lock.setAttribute("aria-pressed", String(locked));
-            setTip(lock, locked ? "Unlock" : tip("Lock", undefined, "Protect this layer from changes"));
-            lock.innerHTML = icon(locked ? "lock" : "unlock");
-          }
-        });
-        li.addEventListener("click", () => ed.setActiveLayer(layer.id));
-        select.addEventListener("keydown", (ev) => {
-          const idx = doc.layerIndex(layer.id);
-          if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
-            ev.preventDefault();
-            ev.stopPropagation();
-            const delta = ev.key === "ArrowUp" ? 1 : -1;
-            if (ev.altKey && structural) this.attempt(() => doc.moveLayer(layer.id, idx + delta));
-            else {
-              const next = doc.layers[idx + delta];
-              if (next) ed.setActiveLayer(next.id);
-            }
-            queueMicrotask(() => (e.layerList.querySelector(".layer.selected .layer-select") as HTMLElement | null)?.focus());
-          } else if (rename && (ev.key === "F2" || ev.key === "Enter")) {
-            ev.preventDefault();
-            ev.stopPropagation();
-            this.renameLayer(name, layer.id);
-          }
-        });
-        if (rename) {
-          const startRename = () => {
-            if (!name.firstElementChild) this.renameLayer(name, layer.id);
-          };
-          text.addEventListener("dblclick", startRename);
-          // Touch-generated clicks are reported as mouse clicks in WebKit, and
-          // some engines never send dblclick for touch. Count completed taps.
-          let touchPress = false;
-          let lastTap: { time: number; x: number; y: number } | undefined;
-          text.addEventListener("pointerdown", (ev) => {
-            touchPress = ev.pointerType === "touch" && ev.isPrimary;
-          });
-          text.addEventListener("pointercancel", () => {
-            touchPress = false;
-            lastTap = undefined;
-          });
-          text.addEventListener("click", (ev) => {
-            const tap = touchPress && ev.detail > 0 && !name.firstElementChild;
-            touchPress = false;
-            const previous = lastTap;
-            lastTap = tap ? { time: ev.timeStamp, x: ev.clientX, y: ev.clientY } : undefined;
-            if (lastTap && previous && lastTap.time - previous.time <= 350
-                && Math.hypot(lastTap.x - previous.x, lastTap.y - previous.y) <= 24) {
-              lastTap = undefined;
-              startRename();
-            }
-          });
-        }
-        li.addEventListener("dragstart", (ev) => {
-          ev.dataTransfer?.setData("text/x-layer", layer.id);
-          if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
-        });
-        li.addEventListener("dragover", (ev) => {
-          if ([...(ev.dataTransfer?.types ?? [])].includes("text/x-layer")) ev.preventDefault();
-        });
-        li.addEventListener("drop", (ev) => {
-          const id = ev.dataTransfer?.getData("text/x-layer");
-          if (!structural || !id) return;
-          ev.preventDefault();
-          ev.stopPropagation();
-          this.attempt(() => doc.moveLayer(id, doc.layerIndex(layer.id)));
-        });
-        e.layerList.append(li);
-      });
-      // The rows (and their thumbnail canvases) are new: every one needs painting, not only edited layers.
-      this.staleLayerThumbs.all = true;
-      this.queueThumbs();
     }
     const propertiesKey = JSON.stringify(doc.layers);
     if (propertiesKey !== this.lastLayerPropertiesKey) {
       this.lastLayerPropertiesKey = propertiesKey;
-      for (const layer of doc.layers) this.layerRowUpdates.get(layer.id)?.(layer);
+      const created = rows.update([...doc.layers].reverse());
+      // A new row's thumbnail is blank: paint it. Rows that stay keep theirs.
+      for (const id of created) this.staleLayerThumbs.ids.add(id);
+      if (created.length) this.queueThumbs();
     }
     const selected = e.layerList.querySelector(".layer.selected");
     const target = e.layerList.querySelector(`.layer[data-id="${CSS.escape(ed.activeLayerId)}"]`);
@@ -2454,6 +2354,130 @@ export class Workspace {
     }
     if (this.root.activeElement !== this.opacityRange) this.opacityRange.value = String(Math.round(layer.opacity * 100));
     this.updateOpacityReadout(this.opacityRange, this.opacityOut!);
+  }
+
+  /** One layer row: select (with thumbnail and name), visibility and lock. */
+  private layerRow(layerId: string, structural: boolean, editable: boolean, rename: boolean): KeyedRow<Layer> {
+    const ed = this.editor;
+    const doc = ed.doc;
+    const e = this.els;
+    const thumb = h("canvas", { class: "thumb artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-layer": layerId });
+    const name = h("span", { class: "name" });
+    const caption = h("span", { class: "sub" });
+    const text = h("span", { class: "text" }, name, caption);
+    const select = h("button", {
+      type: "button",
+      class: "layer-select",
+      "data-key": `${layerId}:select`,
+    }, h("span", { class: "thumb-box" }, thumb), text);
+    const eye = editable ? h("button", {
+      type: "button",
+      class: "icon",
+      "data-key": `${layerId}:eye`,
+      onclick: (ev: Event) => {
+        ev.stopPropagation();
+        const current = doc.layer(layerId);
+        if (current) doc.updateLayer(current.id, { visible: !current.visible }, current.visible ? "Hide layer" : "Show layer");
+      },
+    }) : null;
+    const lock = editable ? h("button", {
+      type: "button",
+      class: "icon",
+      "data-key": `${layerId}:lock`,
+      onclick: (ev: Event) => {
+        ev.stopPropagation();
+        const current = doc.layer(layerId);
+        if (current) doc.updateLayer(current.id, { locked: !current.locked }, current.locked ? "Unlock layer" : "Lock layer");
+      },
+    }) : null;
+    const li = h("li", { class: "layer", draggable: String(structural), "data-id": layerId }, select, eye, lock);
+    const selectDetails = [rename && "Double-click or Enter renames", structural && "Drag to reorder"].filter(Boolean).join(" · ");
+    li.addEventListener("click", () => ed.setActiveLayer(layerId));
+    select.addEventListener("keydown", (ev) => {
+      const idx = doc.layerIndex(layerId);
+      if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const delta = ev.key === "ArrowUp" ? 1 : -1;
+        if (ev.altKey && structural) this.attempt(() => doc.moveLayer(layerId, idx + delta));
+        else {
+          const next = doc.layers[idx + delta];
+          if (next) ed.setActiveLayer(next.id);
+        }
+        queueMicrotask(() => (e.layerList.querySelector(".layer.selected .layer-select") as HTMLElement | null)?.focus());
+      } else if (rename && (ev.key === "F2" || ev.key === "Enter")) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.renameLayer(name, layerId);
+      }
+    });
+    if (rename) {
+      const startRename = () => {
+        if (!name.firstElementChild) this.renameLayer(name, layerId);
+      };
+      text.addEventListener("dblclick", startRename);
+      // Touch-generated clicks are reported as mouse clicks in WebKit, and
+      // some engines never send dblclick for touch. Count completed taps.
+      let touchPress = false;
+      let lastTap: { time: number; x: number; y: number } | undefined;
+      text.addEventListener("pointerdown", (ev) => {
+        touchPress = ev.pointerType === "touch" && ev.isPrimary;
+      });
+      text.addEventListener("pointercancel", () => {
+        touchPress = false;
+        lastTap = undefined;
+      });
+      text.addEventListener("click", (ev) => {
+        const tap = touchPress && ev.detail > 0 && !name.firstElementChild;
+        touchPress = false;
+        const previous = lastTap;
+        lastTap = tap ? { time: ev.timeStamp, x: ev.clientX, y: ev.clientY } : undefined;
+        if (lastTap && previous && lastTap.time - previous.time <= 350
+            && Math.hypot(lastTap.x - previous.x, lastTap.y - previous.y) <= 24) {
+          lastTap = undefined;
+          startRename();
+        }
+      });
+    }
+    li.addEventListener("dragstart", (ev) => {
+      ev.dataTransfer?.setData("text/x-layer", layerId);
+      if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
+    });
+    li.addEventListener("dragover", (ev) => {
+      if ([...(ev.dataTransfer?.types ?? [])].includes("text/x-layer")) ev.preventDefault();
+    });
+    li.addEventListener("drop", (ev) => {
+      const id = ev.dataTransfer?.getData("text/x-layer");
+      if (!structural || !id) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.attempt(() => doc.moveLayer(id, doc.layerIndex(layerId)));
+    });
+    return {
+      node: li,
+      update: (current) => {
+        const { name: title, visible, locked, alphaLocked, opacity } = current;
+        li.classList.toggle("hidden-layer", !visible);
+        if (!name.firstElementChild && name.textContent !== title) name.textContent = title;
+        setTip(select, tip(title, undefined, selectDetails));
+        const state = [locked ? "Locked" : "", visible ? "" : "Hidden"].filter(Boolean).join(" · ");
+        const sub = state || (alphaLocked ? "Draw only on existing pixels" : opacity < 1 ? `${Math.round(opacity * 100)}%` : "");
+        if (caption.textContent !== sub) caption.textContent = sub;
+        const eyeLabel = `${visible ? "Hide" : "Show"} ${title}`;
+        if (eye && eye.getAttribute("aria-label") !== eyeLabel) {
+          eye.setAttribute("aria-label", eyeLabel);
+          setTip(eye, visible ? "Hide" : "Show");
+          eye.innerHTML = icon(visible ? "eye" : "eyeOff");
+        }
+        const lockLabel = `${locked ? "Unlock" : "Lock"} ${title}`;
+        if (lock && lock.getAttribute("aria-label") !== lockLabel) {
+          lock.setAttribute("aria-label", lockLabel);
+          lock.setAttribute("aria-pressed", String(locked));
+          setTip(lock, locked ? "Unlock" : tip("Lock", undefined, "Protect this layer from changes"));
+          lock.innerHTML = icon(locked ? "lock" : "unlock");
+        }
+      },
+    };
   }
 
   private updateOpacityReadout(range: HTMLInputElement, out: HTMLOutputElement): void {
@@ -2591,9 +2615,8 @@ export class Workspace {
     // has a tile per position, and each tile edits that source frame. With clips but none active, none.
     const clipped = ed.clips !== null;
     const clip = ed.activeClip;
-    type Tile = { id: string; occ: number | null; label: string; name: string; repeat: boolean };
-    const tiles: Tile[] = clipped
-      ? (clip?.occurrences ?? []).flatMap((o, i, all): Tile[] => {
+    const tiles: FrameTile[] = clipped
+      ? (clip?.occurrences ?? []).flatMap((o, i, all): FrameTile[] => {
           if (!doc.frame(o.frameId)) return [];
           const first = all.findIndex((x) => x.frameId === o.frameId);
           const label = o.label ?? String(i + 1);
@@ -2607,64 +2630,94 @@ export class Workspace {
     e.clipName.textContent = clipped ? (clip?.name ?? "No clip") : "";
     e.frameList.setAttribute("aria-label", clipped ? (clip ? `${clip.name}: frames` : "No clip") : "Frames");
     for (const b of [e.prevFrame, e.nextFrame, e.playBtn]) b.disabled = noClip;
-    const key = JSON.stringify([clipped, clip?.key, tiles.map((t) => [t.id, t.label, t.name]), doc.frames.map((f) => f.id), doc.width, doc.height, doc.can("frames")]);
     const active = doc.frame(ed.activeFrameId);
     if (active && this.root.activeElement !== e.frameDuration) e.frameDuration.value = String(active.duration);
-    if (key === this.lastFramesKey) {
-      // Same frames: only the selection moved. Patch tiles in place.
-      for (const t of e.frameList.querySelectorAll<HTMLElement>(".frame")) {
-        const on = isCurrent({ id: t.dataset.id!, occ: t.dataset.occ !== undefined ? Number(t.dataset.occ) : null });
-        if (t.classList.contains("frame-current") === on) continue;
-        t.classList.toggle("frame-current", on);
-        t.setAttribute("aria-selected", String(on));
-        t.tabIndex = on ? 0 : -1;
-        if (on) {
-          this.revealFrame(t);
-          if (e.frameList.contains(this.root.activeElement)) t.focus({ preventScroll: true });
-        }
-      }
-      return;
-    }
-    this.lastFramesKey = key;
-    this.staleFrameThumbs.all = true;
+    // Every tile is built from these: a change rebuilds them all (the document event clears the key).
+    const key = JSON.stringify([clipped, doc.width, doc.height, doc.can("frames")]);
     const hadFocus = !!this.root.activeElement && e.frameList.contains(this.root.activeElement);
-    if (hadFocus) queueMicrotask(() => (e.frameList.querySelector(".frame-current") as HTMLElement | null)?.focus());
-    clear(e.frameList);
-    tiles.forEach((tile, i) => {
-      const c = h("canvas", { class: "artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-frame": tile.id });
-      const on = isCurrent(tile);
-      const btn = h(
-        "button",
-        {
-          type: "button",
-          class: `frame${on ? " frame-current" : ""}${tile.repeat ? " frame-repeat" : ""}`,
-          role: "option",
-          "aria-selected": String(on),
-          tabindex: on ? 0 : -1,
-          "aria-label": tile.name,
-          "data-id": tile.id,
-          ...(tile.occ !== null ? { "data-occ": String(tile.occ) } : {}),
-          onclick: () => (tile.occ !== null ? ed.selectOccurrence(tile.occ) : ed.setActiveFrame(tile.id)),
-          draggable: String(tile.occ === null && doc.can("frames")),
-        },
-        c,
-        h("span", { class: "num" }, h("span", {}, tile.label)),
-      );
-      // Reordering is for the document's own frames; a clip's order is the host's.
-      if (tile.occ !== null || !doc.can("frames")) return void e.frameList.append(btn);
-      const f = { id: tile.id };
-      btn.addEventListener("dragstart", (ev) => ev.dataTransfer?.setData("text/x-frame", f.id));
+    let list = this.frameTiles;
+    if (key !== this.lastFramesKey || !list) {
+      this.lastFramesKey = key;
+      this.lastTilesKey = "";
+      list?.reset();
+      clear(e.frameList);
+      list = this.frameTiles = new KeyedList(e.frameList, (t) => `${t.occ ?? ""}:${t.id}`, (t) => this.frameTile(t, isCurrent(t)));
+    }
+    const tilesKey = JSON.stringify(tiles);
+    const moved = tilesKey !== this.lastTilesKey;
+    if (moved) {
+      this.lastTilesKey = tilesKey;
+      const created = new Set(list.update(tiles));
+      // A new tile's thumbnail is blank: paint it. Tiles that stay keep theirs.
+      for (const t of tiles) if (created.has(`${t.occ ?? ""}:${t.id}`)) this.staleFrameThumbs.ids.add(t.id);
+      if (created.size) this.queueThumbs();
+    }
+    // The selection: patch tiles in place.
+    for (const t of e.frameList.querySelectorAll<HTMLElement>(".frame")) {
+      const on = isCurrent({ id: t.dataset.id!, occ: t.dataset.occ !== undefined ? Number(t.dataset.occ) : null });
+      if (t.classList.contains("frame-current") === on) continue;
+      t.classList.toggle("frame-current", on);
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      if (on) {
+        this.revealFrame(t);
+        if (e.frameList.contains(this.root.activeElement)) t.focus({ preventScroll: true });
+      }
+    }
+    if (!moved) return;
+    this.revealFrame();
+    // The focused tile went with its frame: focus stays in the strip, on the current tile.
+    if (hadFocus && !e.frameList.contains(this.root.activeElement)) e.frameList.querySelector<HTMLElement>(".frame-current")?.focus();
+  }
+
+  /** The frame tiles, keyed by position and frame: a tile and its thumbnail live as long as both stay. */
+  private frameTiles: KeyedList<FrameTile> | null = null;
+  private lastTilesKey = "";
+
+  /** One filmstrip tile: a frame, or a position of the active clip. */
+  private frameTile(tile: FrameTile, current: boolean): KeyedRow<FrameTile> {
+    const ed = this.editor;
+    const doc = ed.doc;
+    const c = h("canvas", { class: "artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-frame": tile.id });
+    const label = h("span", {}, tile.label);
+    const btn = h(
+      "button",
+      {
+        type: "button",
+        class: `frame${current ? " frame-current" : ""}${tile.repeat ? " frame-repeat" : ""}`,
+        role: "option",
+        "aria-selected": String(current),
+        tabindex: current ? 0 : -1,
+        "aria-label": tile.name,
+        "data-id": tile.id,
+        ...(tile.occ !== null ? { "data-occ": String(tile.occ) } : {}),
+        onclick: () => (tile.occ !== null ? ed.selectOccurrence(tile.occ) : ed.setActiveFrame(tile.id)),
+        draggable: String(tile.occ === null && doc.can("frames")),
+      },
+      c,
+      h("span", { class: "num" }, label),
+    );
+    let index = 0;
+    // Reordering is for the document's own frames; a clip's order is the host's.
+    if (tile.occ === null && doc.can("frames")) {
+      btn.addEventListener("dragstart", (ev) => ev.dataTransfer?.setData("text/x-frame", tile.id));
       btn.addEventListener("dragover", (ev) => {
         if ([...(ev.dataTransfer?.types ?? [])].includes("text/x-frame")) ev.preventDefault();
       });
       btn.addEventListener("drop", (ev) => {
         const id = ev.dataTransfer?.getData("text/x-frame");
-        if (id) this.attempt(() => doc.moveFrame(id, i));
+        if (id) this.attempt(() => doc.moveFrame(id, index));
       });
-      e.frameList.append(btn);
-    });
-    this.revealFrame();
-    this.queueThumbs();
+    }
+    return {
+      node: btn,
+      update: (next, i) => {
+        index = i;
+        if (btn.getAttribute("aria-label") !== next.name) btn.setAttribute("aria-label", next.name);
+        if (label.textContent !== next.label) label.textContent = next.label;
+        btn.classList.toggle("frame-repeat", next.repeat);
+      },
+    };
   }
 
   private queueThumbs(): void {
