@@ -1,5 +1,5 @@
 import type { HostChromeButton, HostChromeControl, HostChromeSelect } from "../host/types.js";
-import { dropdownChevron, h } from "./dom.js";
+import { dropdownChevron, h, setAttr, setProp, setText } from "./dom.js";
 import { icon } from "./icons.js";
 
 /** Wraps a native select so it carries the same chevron as the rest of the UI. */
@@ -13,18 +13,14 @@ type Entry = {
   update(control: HostChromeControl): void;
 };
 
-function updateLabel(el: HTMLElement, label: string): void {
-  if (el.textContent !== label) el.textContent = label;
-}
-
 function updateOptions(select: HTMLSelectElement, options: HostChromeSelect["options"]): void {
   const oldOptions = new Map([...select.options].map((option) => [option.value, option]));
   let next = select.firstElementChild;
   for (const { label, value, disabled } of options) {
     const option = oldOptions.get(value) ?? h("option", { value });
     oldOptions.delete(value);
-    updateLabel(option, label);
-    if (option.disabled !== !!disabled) option.disabled = !!disabled;
+    setText(option, label);
+    setProp(option, "disabled", !!disabled);
     if (option === next) next = next.nextElementSibling;
     else select.insertBefore(option, next);
   }
@@ -53,13 +49,11 @@ function selectEntry(initial: HostChromeSelect): Entry {
     update(next) {
       if (next.kind !== "select") return;
       control = next;
-      updateLabel(label, next.label);
-      if (field.getAttribute("aria-label") !== next.label) {
-        field.setAttribute("aria-label", next.label);
-      }
-      field.disabled = !!next.disabled;
+      setText(label, next.label);
+      setAttr(field, "aria-label", next.label);
+      setProp(field, "disabled", !!next.disabled);
       updateOptions(field, next.options);
-      if (field.value !== next.value) field.value = next.value;
+      setProp(field, "value", next.value);
     },
   };
 }
@@ -76,20 +70,14 @@ function buttonEntry(initial: HostChromeButton): Entry {
     update(next) {
       if (next.kind !== "button") return;
       control = next;
-      if (label.textContent !== next.label) {
-        label.textContent = next.label;
-      }
+      setText(label, next.label);
       if (iconName !== next.icon) {
         iconName = next.icon;
         glyph.hidden = !iconName;
         glyph.innerHTML = iconName ? icon(iconName) : "";
       }
-      if (field.disabled !== !!next.disabled) field.disabled = !!next.disabled;
-      const pressed = next.pressed === undefined ? null : String(next.pressed);
-      if (field.getAttribute("aria-pressed") !== pressed) {
-        if (pressed === null) field.removeAttribute("aria-pressed");
-        else field.setAttribute("aria-pressed", pressed);
-      }
+      setProp(field, "disabled", !!next.disabled);
+      setAttr(field, "aria-pressed", next.pressed === undefined ? null : String(next.pressed));
     },
   };
 }

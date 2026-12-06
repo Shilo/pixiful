@@ -1,7 +1,7 @@
 /**
  * Tool options: the options bar, its controls, the Options popover and the tools popover.
  */
-import { clear, h, mod, setTip, shift, tip } from "./dom.js";
+import { clear, h, mod, setProp, setText, setTip, shift, tip } from "./dom.js";
 import { HostChromeControls } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
 import type { Box } from "./fit.js";
@@ -70,17 +70,21 @@ export function renderOptions(ws: Workspace): void {
   if (changed) {
     ws.lastOptionsKey = key;
     const label = activeHostTool?.label ?? activeTool?.name ?? "Hand";
+    // A settings or selection change keeps the glyph: it is redrawn only when the tool's icon changes.
+    const glyphKey = activeHostTool ? activeHostTool.icon : activeTool?.icon ?? "hand";
+    const redraw = glyphKey !== ws.shownToolGlyph;
+    ws.shownToolGlyph = glyphKey;
     for (const button of [ws.els.toolOptionsTrigger, ws.els.optionsMore, ws.els.quickOptions]) {
       const glyph = button.querySelector(".tool-glyph")!;
-      if (activeHostTool) glyph.replaceChildren(hostIcon(activeHostTool.icon));
-      else glyph.innerHTML = icon(activeTool?.icon ?? "hand");
+      if (redraw && activeHostTool) glyph.replaceChildren(hostIcon(activeHostTool.icon));
+      else if (redraw) glyph.innerHTML = icon(activeTool?.icon ?? "hand");
       setTip(button, tip("Tool options", undefined, label.replaceAll("|", "/")));
     }
     fillOptions(ws, ws.els.nativeOptions, false, hostName);
   }
   if (host || ws.els.hostOptions.childElementCount) {
     ws.hostOptionControls.update(host?.controls);
-    ws.els.hostOptions.hidden = !host?.controls?.length;
+    setProp(ws.els.hostOptions, "hidden", !host?.controls?.length);
   }
   ws.optionsPopRefresh?.();
 }
@@ -268,7 +272,7 @@ export function openOptionsPopover(ws: Workspace, anchor: HTMLElement): void {
     while (details.children.length > lines.length) details.lastElementChild?.remove();
     lines.forEach((text, i) => {
       const line = details.children[i] ?? details.appendChild(h("p"));
-      if (line.textContent !== text) line.textContent = text;
+      setText(line, text);
     });
     if (index < 0) return;
     const current = popoverFocusables(box);

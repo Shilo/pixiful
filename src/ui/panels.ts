@@ -1,4 +1,4 @@
-import { h } from "./dom.js";
+import { h, setAttr, setProp } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
 import type { Box } from "./fit.js";
 import type { DockPreference } from "./dock.js";
@@ -89,13 +89,13 @@ export class PanelRegistration {
     const changed = available !== this.wasAvailable;
     this.wasAvailable = available;
     if (this.shortcut) {
-      this.shortcut.hidden = !available;
-      this.shortcut.setAttribute("aria-pressed", String(available && this.enabled));
+      setProp(this.shortcut, "hidden", !available);
+      setAttr(this.shortcut, "aria-pressed", String(available && this.enabled));
     }
     const enabled = available && this.enabled;
     switch (this.definition.kind) {
       case "animate": this.definition.present(enabled && !collapseTimeline); break;
-      case "side": this.definition.surface.element.hidden = !enabled; break;
+      case "side": setProp(this.definition.surface.element, "hidden", !enabled); break;
       case "toolbar": app.classList.toggle(`${id}-off`, !enabled); break;
     }
     return changed;
