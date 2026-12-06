@@ -152,7 +152,7 @@ Features are named by [Product Principle 6](../../PRODUCT.md), *Plain words*: ev
 | Merge with layer below | | merge down | Merge Down |
 | Onion skin | Show the frames before and after, faintly | onion skin | Onion skin |
 | New drawing | | new document | New sprite |
-| Hide controls | | focus mode | Zen / Focus mode |
+| Zen mode | Hide the controls; point at an edge to bring them back. Kept as the craft term by rule 4 ([zen mode](../design/zen-mode.md)) | zen mode | Zen mode (VS Code, Excalidraw, Pixelorama), Full screen (Procreate), Canvas only (Krita) |
 | Save project | Keeps layers and frames | native project file | Save (.aseprite) |
 | Export… | PNG, GIF or sprite sheet | export | Export |
 | (a layer's image in one frame) | | cel | Cel |

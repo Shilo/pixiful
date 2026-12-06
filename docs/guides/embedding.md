@@ -197,7 +197,7 @@ const ack = ctl.acknowledgeSaved(snap.token);       // "saved" | "superseded" | 
 - closing one of its menus, popovers or dialogs;
 - leaving a field;
 - cancelling a gesture, stroke, floating selection or selection;
-- leaving Hide controls.
+- closing a zen mode peek, or leaving zen mode.
 
 When nothing is open or live in the editor, Escape is left to the host, for example to close its sheet. Focus returns to the control that opened the closed menu.
 

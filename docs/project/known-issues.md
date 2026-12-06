@@ -23,6 +23,8 @@ Everything below was exercised only in Playwright emulation on Windows (Chromium
 | Help on touch | Tooltips need a hover or keyboard focus. Touch has the plain labels in the Options popover and the shortcuts sheet, but no long-press help on icon buttons. | A long press on a tool would compete with drawing gestures; needs a design of its own. |
 | Very small embeds | When the controls and artwork cannot share the host box, enabled panels can use a launcher or a scrollable controls dock. | The available CSS pixels limit how many full-size controls fit at once. |
 | Touch undo gesture | The two-finger and three-finger taps were tested with synthetic touches in Chromium only. | Needs real devices (see above). |
+| Zen mode, keyboard | Opening an edge from its handle focuses the first control there, but Tab follows document order: the artwork sits between Colors and Zoom, so tabbing out of Colors lands on the artwork and closes the bottom edge before Zoom. Top-edge bars before Tool options are reached with Shift+Tab. | Zoom has shortcuts (+, −, 0, 1). Reordering the groups in the DOM changes the normal Tab order for everyone. |
+| Zen mode, devices | Edge handles against the iOS home indicator and Safari's bottom bar, Android back swipes near the side handles, and Apple Pencil hover were tested only in emulation. | Needs real devices. |
 
 ## Aseprite files
 

@@ -1112,7 +1112,7 @@ test.describe("native host chrome", () => {
     });
   }
 
-  test("Hide controls retains the host's Save, Close and timeline selector", async ({ page }) => {
+  test("zen mode retains the host's Save, Close and timeline selector", async ({ page }) => {
     await page.setViewportSize({ width: 500, height: 520 });
     const editor = await openNativeChrome(page);
     await page.evaluate(() => window.nativeChrome.controller.setHostChrome({
@@ -1120,7 +1120,7 @@ test.describe("native host chrome", () => {
     }));
     const doc = editor.locator(".doc-btn");
     await doc.press("f");
-    await expect(editor.getByRole("button", { name: "Show controls" })).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Exit zen mode" })).toBeVisible();
     await expect(doc).toBeFocused();
     await expect(doc).toBeVisible();
     await expect(editor.getByRole("button", { name: "Save changes" })).toBeVisible();

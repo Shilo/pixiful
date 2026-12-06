@@ -145,10 +145,10 @@ export class Viewport {
   private pinch: { dist: number; zoom: number; cx: number; cy: number; sx: number; sy: number; active: boolean } | null = null;
   /**
    * A touch gesture with two or more fingers that has not moved yet: when every
-   * finger lifts quickly it was a tap (two fingers undo, three redo).
+   * finger lifts quickly it was a tap (two fingers undo, three redo, four toggle zen mode).
    */
   private multiTap: { fingers: number; start: number; moved: boolean } | null = null;
-  /** Called for a quick tap with two or three fingers (touch only). */
+  /** Called for a quick tap with two or more fingers (touch only). */
   onMultiTap: ((fingers: number) => void) | null = null;
   private drawingPointer: number | null = null;
   /** Pointer type of the stroke in progress (a pen owns the canvas until it lifts). */
