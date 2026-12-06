@@ -1,0 +1,680 @@
+/**
+ * The AI runtime: provider connections and keys, scope inference, capture,
+ * the free guard, one run at a time with Stop/timeout/destroy, error
+ * classification, normalization, stale checks and the one-step commit.
+ * Loaded lazily with the AI surface; see docs/architecture/ai-implementation-contracts.md.
+ */
+import { toHex } from "../core/color.js";
+import type { PixelDocument } from "../core/document.js";
+import type { Editor } from "../editor/editor.js";
+import { browserCodec } from "./ai-codec.js";
+import { commitFrames, commitNewLayer, commitReplace, generatedName } from "./ai-commit.js";
+import { AiError, isAiError, redact } from "./ai-http.js";
+import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js";
+import type {
+  AiAccount, AiActionInfo, AiActivity, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence,
+  AiLimits, AiMask, AiModelInfo, AiOptions, AiProgress, AiProvenance, AiProvider, AiProviderDefinition, AiRaster, AiRequest,
+  AiResult, AiScope, AiWarning,
+} from "./types.js";
+
+export interface AiRuntimeInit {
+  /** The runtime always reads `editor.doc` at call time. */
+  editor: Editor;
+  /** Already resolved (thunk loaded). */
+  options: AiOptions;
+  /** Default: the canvas codec over src/io/browser.ts. */
+  codec?: AiCodec;
+  /** Default: globalThis.fetch bound to globalThis. */
+  fetch?: typeof fetch;
+  /** Tests. */
+  now?: () => number;
+}
+
+export interface AiTarget {
+  /** Inferred (selection > layer with pixels > create) unless overridden. */
+  readonly scope: AiScope;
+  /** Document pixels. */
+  readonly window: { x: number; y: number; width: number; height: number };
+  /** The window and mask come from the selection. */
+  readonly selection: boolean;
+  /** Any visible pixel in the window. */
+  readonly hasPixels: boolean;
+  readonly frameCount: number;
+}
+
+export interface AiStartParams {
+  provider: AiProviderDefinition;
+  model: AiModelInfo;
+  prompt: string;
+  action?: AiActionInfo;
+  options?: Readonly<Record<string, boolean | number | string>>;
+  /** Override the inferred scope (scope menu). */
+  scope?: AiScope;
+  /** Default 1. */
+  count?: number;
+  /** Default "document". */
+  palette?: "document" | "keep";
+}
+
+/** Normalized, already sized to the window (or to the action's option size). */
+export interface AiCandidate {
+  readonly raster: AiRaster;
+}
+
+export interface AiRunOutcome {
+  readonly runId: string;
+  readonly provider: AiProviderDefinition;
+  readonly model: AiModelInfo;
+  readonly action?: AiActionInfo;
+  /** As captured. */
+  readonly target: AiTarget;
+  /** Output "frames": one per frame, in order. */
+  readonly candidates: readonly AiCandidate[];
+  readonly output: "image" | "frames";
+  readonly cost?: AiCost;
+  readonly warnings: readonly AiWarning[];
+  /** Allowed now; the first is the default. */
+  readonly commitModes: readonly (AiCommit | "frames")[];
+  readonly provenance: AiProvenance;
+  readonly palette: "document" | "keep";
+}
+
+/** An AiFailure whose code may also be a core refusal. */
+export interface AiRuntimeFailure extends Omit<AiFailure, "code"> {
+  readonly code: AiErrorCode | AiCoreRefusal;
+}
+
+export interface AiRunHandle {
+  readonly runId: string;
+  /** Rejects with an AiRuntimeFailure (plain-English message). */
+  readonly done: Promise<AiRunOutcome>;
+  stop(): void;
+}
+
+export type AiCommitResult =
+  | { ok: true; layerId: string; frameIds: readonly string[]; label: string }
+  | { ok: false; code: AiCoreRefusal; message: string };
+
+/** The §10 text for a failure code. */
+export function failureMessage(
+  f: { code: string; message?: string; retryAfterMs?: number; detail?: string },
+  p: string,
+  extra: { model?: string; limit?: { width: number; height: number } } = {},
+): string {
+  const secs = f.retryAfterMs ? Math.ceil(f.retryAfterMs / 1000) : 0;
+  const detail = f.detail ? ` ${f.detail}` : "";
+  switch (f.code) {
+    case "auth": return `${p} didn't accept the key. Check it in AI providers.`;
+    case "forbidden": return `Your ${p} account can't use this model yet.${detail}`;
+    case "quota": return `Your ${p} account is out of credit. Add credit in your ${p} account, then try again.`;
+    case "rate-limit": return `${p} is busy or you've hit its rate limit. Try again${secs ? ` in ${secs} seconds` : " later"}.`;
+    case "refused": return `${p} declined this prompt or image. Try different words.`;
+    case "too-large":
+      return extra.limit
+        ? `${p} can change at most ${extra.limit.width}×${extra.limit.height} pixels at once. Select a smaller area.`
+        : `${p} can't change an area this large at once. Select a smaller area.`;
+    case "unsupported": return `${extra.model ?? "This model"} can't do this. Choose another model.`;
+    case "invalid": return `${p} rejected the request. This is likely a Pixiful bug.${f.detail ? ` Details: ${f.detail}` : ""}`;
+    case "network": return `Couldn't reach ${p}. Check your connection; if this keeps happening, check your key in AI providers.`;
+    case "timeout": return `${p} took too long and Pixiful stopped waiting. ${p} may still bill for this request.`;
+    case "cancelled": return `Stopped. ${p} may still bill for this request.`;
+    case "bad-response": return `${p} didn't return an image. Try again or rephrase.`;
+    case "stale": return f.message || STALE_DOC;
+    case "policy": return f.message || "This app did not allow this change.";
+    case "memory": return f.message || "This change would use too much memory.";
+    case "busy": return "Already generating";
+    case "empty": return "The result was empty inside the selection. Try another.";
+    default: return `${p} had a problem. Try again later.`;
+  }
+}
+
+const STALE_DOC = "Pixiful discarded the AI result because a different drawing is open.";
+const STALE_SIZE = "The canvas size changed while the AI was working.";
+const STALE_FRAME = "The frame this AI result was for was deleted.";
+const DEFAULT_TIMEOUT = 120_000;
+const CHECK_TIMEOUT = 30_000;
+
+function fail(code: AiErrorCode | AiCoreRefusal, message: string, init: { status?: number; retryAfterMs?: number; detail?: string } = {}): AiError {
+  return new AiError(code as AiErrorCode, message, init);
+}
+
+type Rect = { x: number; y: number; w: number; h: number };
+type Window = AiTarget["window"];
+
+/** One axis of the selection window: bounds plus margin, clamped to the document, shrunk to `max` margin first. */
+function axis(b0: number, bl: number, docLen: number, margin: number, max?: number): [number, number] {
+  let lo = Math.max(0, b0 - margin);
+  let hi = Math.min(docLen, b0 + bl + margin);
+  if (max && hi - lo > max && bl <= max) {
+    lo = Math.max(lo, Math.min(b0 - ((max - bl) >> 1), hi - max));
+    hi = lo + max;
+  }
+  return [lo, hi - lo];
+}
+
+function anyPixel(px: Uint32Array, stride: number, r: Rect): boolean {
+  for (let y = r.y; y < r.y + r.h; y++) for (let i = y * stride + r.x, end = i + r.w; i < end; i++) if (px[i]! >>> 24) return true;
+  return false;
+}
+
+const hasClear = (r: AiRaster) => pixels(r).some((c) => c >>> 24 < 255);
+
+interface Plan {
+  scope: AiScope;
+  target: AiTarget;
+  limits?: AiLimits;
+  prompt: string;
+  count: number;
+  needsSource: boolean;
+}
+
+/** What a run captured, kept for repalette and commit; never leaves the runtime. */
+interface RunRecord {
+  doc: PixelDocument;
+  sessionId: string;
+  width: number;
+  height: number;
+  layerId: string;
+  frameId: string;
+  /** Action input "frames": the frames written back into. */
+  frames?: string[];
+  scope: AiScope;
+  window: Window;
+  mask?: AiMask;
+  /** Selection scope: the visible pixels the result is compared with for "changes only". */
+  source?: AiRaster;
+  /** Normalized results before palette snapping. */
+  base: AiRaster[];
+  seeds: (number | undefined)[];
+  label: string;
+  resized: boolean;
+}
+
+interface Connection {
+  key: string | null;
+  provider: Promise<AiProvider>;
+  models?: Promise<readonly AiModelInfo[]>;
+}
+
+export class AiRuntime {
+  private readonly editor: Editor;
+  private readonly options: AiOptions;
+  private readonly codec: AiCodec;
+  private readonly fetchFn: typeof fetch;
+  private readonly now: () => number;
+  private readonly life = new AbortController();
+  private readonly connections = new Map<string, Connection>();
+  private readonly memoryKeys = new Map<string, string>();
+  private readonly memoryPrefs = new Map<string, string | null>();
+  private readonly records = new WeakMap<AiRunOutcome, RunRecord>();
+  private active: { runId: string; abort(why: "stop" | "timeout" | "destroy"): void } | null = null;
+  private seq = 0;
+
+  constructor(init: AiRuntimeInit) {
+    this.editor = init.editor;
+    this.options = init.options;
+    this.codec = init.codec ?? browserCodec();
+    this.fetchFn = init.fetch ?? ((input, opts) => globalThis.fetch(input, opts));
+    this.now = init.now ?? Date.now;
+  }
+
+  get busy(): boolean {
+    return this.active !== null;
+  }
+
+  definitions(): readonly AiProviderDefinition[] {
+    const p = this.options.providers;
+    return (typeof p === "function" ? p() : p).filter((d) => /^[a-z0-9-]{1,32}$/.test(d.id));
+  }
+
+  // ───────── keys, notice and preferences ─────────
+
+  private async readKey(def: AiProviderDefinition): Promise<string | null> {
+    if (def.auth === "host") return null;
+    const s = this.options.storage;
+    return (s ? await s.getKey(def.id) : this.memoryKeys.get(def.id)) || null;
+  }
+
+  async hasKey(def: AiProviderDefinition): Promise<boolean> {
+    return def.auth === "host" || !!(await this.readKey(def));
+  }
+
+  /** Connect and verify, then store the key and mark AI ready. Throws an AiFailure. */
+  async saveKey(def: AiProviderDefinition, key: string, persistence: AiKeyPersistence): Promise<AiAccount | void> {
+    const k = key.trim();
+    if (!k) throw fail("auth", "Paste a key first.");
+    if (def.key?.format && !def.key.format.test(k)) throw fail("auth", `That doesn't look like a ${def.label} key.`);
+    const provider = await def.connect(k);
+    const account = await this.free(def, k, (s) => (provider.verify ? provider.verify(s) : Promise.resolve()));
+    const s = this.options.storage;
+    if (s) await s.setKey(def.id, k, persistence);
+    else this.memoryKeys.set(def.id, k);
+    this.connections.set(def.id, { key: k, provider: Promise.resolve(provider) });
+    await this.setPreference("ready", "1");
+    return account;
+  }
+
+  async removeKey(def: AiProviderDefinition): Promise<void> {
+    this.connections.delete(def.id);
+    this.memoryKeys.delete(def.id);
+    await this.options.storage?.removeKey(def.id);
+  }
+
+  async account(def: AiProviderDefinition): Promise<AiAccount | void> {
+    const { provider, key } = await this.connect(def);
+    return this.free(def, key, (s) => (provider.verify ? provider.verify(s) : Promise.resolve()));
+  }
+
+  async models(def: AiProviderDefinition): Promise<readonly AiModelInfo[]> {
+    const { provider, key } = await this.connect(def);
+    const c = this.connections.get(def.id);
+    const list = c?.models ?? this.free(def, key, async (s) => provider.models(s));
+    if (c) c.models = list;
+    list.catch(() => c && c.models === list && delete c.models);
+    const allow = this.options.allow?.model;
+    const models = await list;
+    return allow ? models.filter((m) => allow(def.id, m)) : models;
+  }
+
+  async needsNotice(def: AiProviderDefinition): Promise<boolean> {
+    return this.options.notice !== false && (await this.getPreference(`notice:${def.id}`)) !== "1";
+  }
+
+  async acceptNotice(def: AiProviderDefinition): Promise<void> {
+    await this.setPreference(`notice:${def.id}`, "1");
+  }
+
+  async getPreference(name: string): Promise<string | null> {
+    const s = this.options.storage;
+    return (s?.getPreference ? await s.getPreference(name) : this.memoryPrefs.get(name)) ?? null;
+  }
+
+  async setPreference(name: string, value: string | null): Promise<void> {
+    const s = this.options.storage;
+    if (s?.setPreference) await s.setPreference(name, value);
+    else this.memoryPrefs.set(name, value);
+  }
+
+  /** The connected provider, cached per definition id + key. Throws "auth" without a key. */
+  private async connect(def: AiProviderDefinition): Promise<{ provider: AiProvider; key: string | null }> {
+    const key = await this.readKey(def);
+    if (def.auth === "key" && !key) throw fail("auth", `Add a ${def.label} key in AI providers to start.`);
+    let c = this.connections.get(def.id);
+    if (!c || c.key !== key) {
+      const entry: Connection = { key, provider: def.connect(key) };
+      entry.provider.catch(() => this.connections.get(def.id) === entry && this.connections.delete(def.id));
+      this.connections.set(def.id, (c = entry));
+    }
+    return { provider: await c.provider, key };
+  }
+
+  /** Runs a free read with its own timeout, aborted on destroy; failures are classified. */
+  private async free<T>(def: AiProviderDefinition, key: string | null, fn: (s: AbortSignal) => Promise<T>): Promise<T> {
+    const c = new AbortController();
+    const timer = setTimeout(() => c.abort(), CHECK_TIMEOUT);
+    const onDestroy = () => c.abort();
+    this.life.signal.addEventListener("abort", onDestroy);
+    try {
+      return await fn(c.signal);
+    } catch (e) {
+      throw this.failure(e, def.label, key, c.signal.aborted ? (this.life.signal.aborted ? "cancelled" : "timeout") : null);
+    } finally {
+      clearTimeout(timer);
+      this.life.signal.removeEventListener("abort", onDestroy);
+    }
+  }
+
+  /** §10 classification of anything a provider throws (without the verify step). */
+  private failure(e: unknown, label: string, key: string | null, aborted: "cancelled" | "timeout" | null, extra: Parameters<typeof failureMessage>[2] = {}): AiError {
+    const name = (e as { name?: unknown })?.name;
+    let code: AiErrorCode;
+    let init: { status?: number; retryAfterMs?: number; detail?: string } = {};
+    if (aborted) code = aborted;
+    else if (isAiError(e)) {
+      code = e.code;
+      const detail = e.detail ?? e.message;
+      init = { ...(e.status !== undefined && { status: e.status }), ...(e.retryAfterMs !== undefined && { retryAfterMs: e.retryAfterMs }), ...(detail && { detail: redact(detail, key) }) };
+    } else if (name === "AbortError") code = "cancelled";
+    else if (e instanceof TypeError || name === "TypeError") code = "network";
+    else {
+      code = "unavailable";
+      init = { detail: redact(String(e), key) };
+    }
+    const shown = code === "forbidden" || code === "invalid" ? init.detail : undefined;
+    const message = failureMessage({ code, ...(init.retryAfterMs !== undefined && { retryAfterMs: init.retryAfterMs }), ...(shown && { detail: shown }) }, label, extra);
+    return fail(code, redact(message, key), init);
+  }
+
+  // ───────── target and guard ─────────
+
+  private inferScope(): AiScope {
+    const ed = this.editor;
+    if (ed.selection) return "selection";
+    const cel = ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId);
+    return cel && anyPixel(cel.data, cel.width, { x: 0, y: 0, w: cel.width, h: cel.height }) ? "layer" : "create";
+  }
+
+  /** The scope and window Generate would use now. Pixel-model limits shrink the selection margin first. */
+  target(scope: AiScope = this.inferScope(), limits?: AiLimits): AiTarget {
+    const ed = this.editor;
+    const doc = ed.doc;
+    const sel = scope === "layer" ? null : ed.selection;
+    let window: Window = { x: 0, y: 0, width: doc.width, height: doc.height };
+    if (sel) {
+      const b = sel.bounds;
+      const m = scope === "selection" ? Math.max(4, Math.min(64, Math.round(0.5 * Math.max(b.w, b.h)))) : 0;
+      const [x, width] = axis(b.x, b.w, doc.width, m, limits?.maxWidth);
+      const [y, height] = axis(b.y, b.h, doc.height, m, limits?.maxHeight);
+      window = { x, y, width, height };
+    }
+    const r = { x: window.x, y: window.y, w: window.width, h: window.height };
+    const hasPixels = doc.layers.some((l) => {
+      const cel = l.visible && l.opacity > 0 ? doc.peekCel(l.id, ed.activeFrameId) : undefined;
+      return !!cel && anyPixel(cel.data, cel.width, r);
+    });
+    return { scope, window, selection: !!sel, hasPixels, frameCount: doc.frames.length };
+  }
+
+  /** The commit modes a scope allows under the host's options and policy. */
+  private modes(scope: AiScope, output: "image" | "frames", action: AiActionInfo | undefined, layerExists: boolean): (AiCommit | "frames")[] {
+    const doc = this.editor.doc;
+    if (output === "frames") return action?.input === "frames" || doc.can("frames") ? ["frames"] : [];
+    const allowed = this.options.allow?.commit;
+    const order: AiCommit[] = scope === "layer" ? ["replace", "new-layer"] : ["new-layer", "replace"];
+    return order.filter((m) => (!allowed || allowed.includes(m)) && (m === "new-layer" ? doc.can("layers") : layerExists && action?.size !== "options"));
+  }
+
+  private prepare(p: AiStartParams): { plan: Plan } | { failure: AiError } {
+    const P = p.provider.label;
+    const no = (code: AiErrorCode | AiCoreRefusal, message: string) => ({ failure: fail(code, message) });
+    if (this.life.signal.aborted) return no("cancelled", "This editor was closed.");
+    if (this.active) return no("busy", failureMessage({ code: "busy" }, P));
+    const allow = this.options.allow ?? {};
+    if (!this.definitions().some((d) => d.id === p.provider.id)) return no("policy", `${P} isn't available here right now.`);
+    if (allow.model && !allow.model(p.provider.id, p.model)) return no("policy", "This app doesn't allow this model.");
+    const action = p.action;
+    if (action) {
+      if (allow.actions === false) return no("policy", "This app doesn't allow AI actions.");
+      if (!p.model.actions?.some((a) => a.id === action.id)) return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: p.model.label }));
+    }
+    const scope = p.scope ?? this.inferScope();
+    if (allow.scopes && !allow.scopes.includes(scope)) return no("policy", "This app doesn't allow AI to change this area.");
+    const prompt = p.prompt.trim();
+    if ((action?.prompt ?? "required") === "required" && !prompt) return no("invalid", "Describe what you want first.");
+    const maxLength = p.model.maxPromptLength ?? 1000;
+    if (prompt.length > maxLength) return no("invalid", `Use at most ${maxLength} characters.`);
+    const needsSource = action ? action.input === "image" : scope !== "create";
+    if (!action && needsSource && p.model.edit === "none") return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: p.model.label }));
+    const limits = action?.limits ?? (p.model.output === "pixel" ? (needsSource ? p.model.editLimits ?? p.model.limits : p.model.limits) : undefined);
+    const target = this.target(scope, limits);
+    const { width, height } = target.window;
+    if (limits && (width > limits.maxWidth || height > limits.maxHeight || (limits.maxArea && width * height > limits.maxArea))) {
+      return no("too-large", failureMessage({ code: "too-large" }, P, { limit: { width: limits.maxWidth, height: limits.maxHeight } }));
+    }
+    if (limits?.minSide && Math.min(width, height) < limits.minSide) return no("too-large", `${P} needs an area at least ${limits.minSide} pixels across. Select a larger area.`);
+    if (action?.input === "image" && !target.hasPixels) return no("empty", "There's nothing here to change. Draw something first.");
+    const ed = this.editor;
+    if (!this.modes(scope, action?.output ?? "image", action, !!ed.doc.layer(ed.activeLayerId)).length) return no("policy", "This app doesn't allow AI to change this drawing.");
+    const count = Math.max(1, Math.min(Math.max(1, p.model.maxCount), Math.floor(p.count ?? 1)));
+    return { plan: { scope, target, ...(limits && { limits }), prompt, count, needsSource } };
+  }
+
+  /** The free guard: null when `start` would send the request. */
+  check(params: AiStartParams): AiRuntimeFailure | null {
+    const r = this.prepare(params);
+    return "failure" in r ? r.failure : null;
+  }
+
+  // ───────── run ─────────
+
+  start(params: AiStartParams, onProgress?: (p: AiProgress & { elapsedMs: number }) => void): AiRunHandle {
+    const runId = `ai-${(++this.seq).toString(36)}-${this.now().toString(36)}`;
+    const ed = this.editor;
+    ed.cancelStroke();
+    ed.commitFloating();
+    const prep = this.prepare(params);
+    if ("failure" in prep) return { runId, done: Promise.reject(prep.failure), stop() {} };
+    const { plan } = prep;
+    const { provider: def, model, action } = params;
+    const P = def.label;
+    const doc = ed.doc;
+    const win = plan.target.window;
+    const rect = { x: win.x, y: win.y, w: win.width, h: win.height };
+    const frameId = ed.activeFrameId;
+    const layerId = ed.activeLayerId;
+
+    // Capture: the only pixels that leave the editor.
+    let mask: AiMask | undefined;
+    const sel = plan.target.selection ? ed.selection : null;
+    if (sel) {
+      const data = new Uint8Array(win.width * win.height);
+      for (let y = 0; y < win.height; y++) data.set(sel.mask.subarray((win.y + y) * sel.width + win.x, (win.y + y) * sel.width + win.x + win.width), y * win.width);
+      mask = { width: win.width, height: win.height, data };
+    }
+    let source: AiRaster | undefined;
+    if (plan.needsSource) {
+      source = plan.scope === "layer"
+        ? { width: win.width, height: win.height, data: doc.readRect(layerId, frameId, rect, { committed: true }) }
+        : { width: win.width, height: win.height, data: new Uint8ClampedArray(doc.composite(frameId).read(rect).buffer) };
+    }
+    const frameIds = action?.input === "frames" ? doc.frames.map((f) => f.id) : undefined;
+    const frames = frameIds?.map((id) => ({ width: win.width, height: win.height, data: doc.readRect(layerId, id, rect, { committed: true }) }));
+    const opaque = (source && !hasClear(source)) || (frames && !frames.some(hasClear));
+    const paletteMode = params.palette ?? "document";
+    const colors = [...new Set((ed.paintPalette ?? doc.palette).filter((c) => c >>> 24).map((c) => toHex((c | 0xff000000) >>> 0)))];
+    const request: AiRequest = {
+      model: model.id,
+      prompt: plan.prompt,
+      ...(action && { action: action.id }),
+      size: { width: win.width, height: win.height },
+      ...(source && { source }),
+      ...(source && mask && model.edit === "mask" && { mask }),
+      ...(frames && { frames }),
+      background: opaque ? "opaque" : "transparent",
+      ...(paletteMode === "document" && colors.length && { palette: { colors, strict: model.palette === "enforce" } }),
+      count: plan.count,
+      ...(params.options && { options: params.options }),
+    };
+    const optSize = action?.size === "options" ? { width: Number(params.options?.width) || 0, height: Number(params.options?.height) || 0 } : null;
+    const size = optSize && optSize.width > 0 && optSize.height > 0 ? optSize : request.size;
+    const resized = size !== request.size;
+    const record: RunRecord = {
+      doc, sessionId: doc.sessionId, width: doc.width, height: doc.height, layerId, frameId,
+      ...(frameIds && { frames: frameIds }), scope: plan.scope, window: win,
+      ...(mask && !resized && { mask }), ...(plan.scope === "selection" && source && !resized && { source }),
+      base: [], seeds: [], label: generatedName(plan.prompt || action?.label || ""), resized,
+    };
+
+    // Stop ∪ timeout ∪ destroy, composed by hand.
+    const ctrl = new AbortController();
+    let why: "stop" | "timeout" | "destroy" | null = null;
+    let rejectAbort!: (e: unknown) => void;
+    const aborted = new Promise<never>((_, reject) => (rejectAbort = reject));
+    const abort = (reason: "stop" | "timeout" | "destroy") => {
+      if (why) return;
+      why = reason;
+      ctrl.abort();
+      rejectAbort(fail(reason === "timeout" ? "timeout" : "cancelled", failureMessage({ code: reason === "timeout" ? "timeout" : "cancelled" }, P)));
+    };
+    const timer = setTimeout(() => abort("timeout"), action?.timeoutMs ?? model.timeoutMs ?? DEFAULT_TIMEOUT);
+    const onDestroy = () => abort("destroy");
+    this.life.signal.addEventListener("abort", onDestroy);
+    this.active = { runId, abort };
+
+    const started = this.now();
+    const progress = (pr: AiProgress) => {
+      if (why) return;
+      try {
+        onProgress?.({ ...pr, elapsedMs: this.now() - started });
+      } catch {
+        // The surface's progress callback never stops a run.
+      }
+    };
+    this.emit({ type: "start", runId, provider: def.id, model: model.id, scope: plan.scope, ...(action && { action: action.id }) });
+    progress({ stage: "sending" });
+
+    const work = (async (): Promise<AiRunOutcome> => {
+      let key: string | null = null;
+      let provider: AiProvider;
+      try {
+        ({ provider, key } = await this.connect(def));
+      } catch (e) {
+        throw this.failure(e, P, key, null);
+      }
+      if (why) return aborted;
+      let result: AiResult;
+      try {
+        // The one paid call. Never retried.
+        result = await provider.run(request, { signal: ctrl.signal, fetch: this.fetchFn, codec: this.codec, progress });
+      } catch (e) {
+        if (why) return aborted;
+        const extra = { model: model.label, ...(plan.limits && { limit: { width: plan.limits.maxWidth, height: plan.limits.maxHeight } }) };
+        const f = this.failure(e, P, key, null, extra);
+        if (f.code === "network" && provider.verify) {
+          try {
+            await this.free(def, key, (s) => provider.verify!(s));
+          } catch (v) {
+            if (isAiError(v) && v.code === "auth") throw v;
+          }
+        }
+        throw f;
+      }
+      if (why) return aborted;
+      progress({ stage: "receiving" });
+      const output = action?.output ?? "image";
+      const images = result?.images ?? [];
+      if (!images.length) throw fail("bad-response", failureMessage({ code: "bad-response" }, P));
+      const warnings: AiWarning[] = (result.warnings ?? []).map((w) => ({ code: w.code, message: redact(w.message, key) }));
+      for (const img of output === "frames" ? images : images.slice(0, plan.count)) {
+        let r: AiRaster;
+        try {
+          r = img.image instanceof Blob ? await this.codec.decode(img.image) : img.image;
+          if (!(r.width > 0 && r.height > 0 && r.data.length === r.width * r.height * 4)) throw new Error("size");
+        } catch {
+          throw fail("bad-response", failureMessage({ code: "bad-response" }, P));
+        }
+        if (why) return aborted;
+        const n = normalize(r, {
+          width: size.width, height: size.height, fit: img.fit, transparent: request.background === "transparent",
+          keyAlways: model.transparency === "none", ...(record.mask && { mask: record.mask }), label: P,
+        });
+        for (const w of n.warnings) if (!warnings.some((x) => x.code === w.code)) warnings.push(w);
+        record.base.push(n.raster);
+        record.seeds.push(img.seed);
+      }
+      const stale = this.staleReason(record);
+      if (stale) throw fail("stale", stale);
+      const outcome: AiRunOutcome = {
+        runId, provider: def, model, ...(action && { action }), target: plan.target,
+        candidates: this.snap(record.base, paletteMode), output,
+        ...(result.cost && { cost: result.cost }), warnings,
+        commitModes: this.modes(plan.scope, output, action, !!doc.layer(layerId)),
+        provenance: {
+          provider: def.id, model: result.model ?? model.id, prompt: plan.prompt,
+          ...(result.sentPrompt && { sentPrompt: redact(result.sentPrompt, key) }), ...(action && { action: action.id }),
+          ...(record.seeds[0] !== undefined && { seed: record.seeds[0] }), ...(result.cost && { cost: result.cost }),
+          createdAt: new Date(this.now()).toISOString(),
+        },
+        palette: paletteMode,
+      };
+      this.records.set(outcome, record);
+      return outcome;
+    })();
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      this.life.signal.removeEventListener("abort", onDestroy);
+      if (this.active?.runId === runId) this.active = null;
+    };
+    const done = Promise.race([work, aborted]).then(
+      (outcome) => {
+        cleanup();
+        this.emit({ type: "result", runId, images: outcome.candidates.length, ...(outcome.cost && { cost: outcome.cost }), warnings: outcome.warnings });
+        return outcome;
+      },
+      (e: AiError) => {
+        cleanup();
+        this.emit(e.code === "cancelled" ? { type: "cancel", runId } : { type: "error", runId, code: e.code });
+        throw e;
+      },
+    );
+    return { runId, done, stop: () => abort("stop") };
+  }
+
+  private snap(base: readonly AiRaster[], mode: "document" | "keep"): AiCandidate[] {
+    const ed = this.editor;
+    const palette = ed.paintPalette ?? ed.doc.palette;
+    return base.map((r) => ({ raster: mode === "document" ? snapToPalette(r, palette) : r }));
+  }
+
+  private staleReason(rec: RunRecord): string | null {
+    const doc = this.editor.doc;
+    if (doc !== rec.doc || doc.sessionId !== rec.sessionId) return STALE_DOC;
+    if (doc.width !== rec.width || doc.height !== rec.height) return STALE_SIZE;
+    if (!doc.frame(rec.frameId) || rec.frames?.some((id) => !doc.frame(id))) return STALE_FRAME;
+    return null;
+  }
+
+  /** Re-snaps the results to the palette (or keeps their colors). No network. */
+  async repalette(outcome: AiRunOutcome, palette: "document" | "keep"): Promise<AiRunOutcome> {
+    const rec = this.records.get(outcome);
+    if (!rec) throw fail("stale", "This result is no longer available.");
+    const next: AiRunOutcome = { ...outcome, candidates: this.snap(rec.base, palette), palette };
+    this.records.set(next, rec);
+    return next;
+  }
+
+  /** Keeps one result (or the frame sequence) as one undo step. */
+  commit(outcome: AiRunOutcome, index: number, mode?: AiCommit | "frames"): AiCommitResult {
+    const rec = this.records.get(outcome);
+    if (!rec) return { ok: false, code: "stale", message: "This result is no longer available." };
+    const stale = this.staleReason(rec);
+    if (stale) return { ok: false, code: "stale", message: stale };
+    const ed = this.editor;
+    const allowed = this.modes(rec.scope, outcome.output, outcome.action, true);
+    const m = mode ?? outcome.commitModes[0] ?? allowed[0];
+    if (!m || !allowed.includes(m)) {
+      const message = m === "new-layer" && !ed.doc.can("layers") ? "This app doesn't allow new layers here." : "This app doesn't allow AI to change this drawing.";
+      return { ok: false, code: "policy", message };
+    }
+    const t = { layerId: rec.layerId, frameId: rec.frameId, x: rec.window.x, y: rec.window.y, label: rec.label };
+    const c = outcome.candidates[index];
+    let res: AiCommitResult;
+    if (m === "frames") res = commitFrames(ed, t, outcome.candidates.map((x) => x.raster), { ...(rec.frames && { into: rec.frames }), ...(rec.mask && { mask: rec.mask }) });
+    else if (!c) return { ok: false, code: "empty", message: failureMessage({ code: "empty" }, "") };
+    else if (m === "new-layer") res = commitNewLayer(ed, t, rec.source ? changesOnly(c.raster, rec.source) : c.raster);
+    else res = commitReplace(ed, t, c.raster, rec.mask ?? (rec.scope === "create" ? alphaMask(c.raster) : undefined));
+    if (res.ok) {
+      const seed = rec.seeds[m === "frames" ? 0 : index];
+      const provenance: AiProvenance = { ...outcome.provenance, ...(seed !== undefined && { seed }) };
+      this.emit({ type: "commit", runId: outcome.runId, mode: m, layerId: res.layerId, frameIds: res.frameIds, label: res.label, provenance });
+    }
+    return res;
+  }
+
+  /** Aborts every run (providers cancel remote jobs), drops providers and in-memory keys. */
+  destroy(): void {
+    this.life.abort();
+    this.active?.abort("destroy");
+    this.active = null;
+    this.connections.clear();
+    this.memoryKeys.clear();
+  }
+
+  private emit(e: AiActivity): void {
+    try {
+      this.options.onActivity?.(e);
+    } catch (err) {
+      // Reported, never allowed to break the run.
+      (globalThis as { reportError?: (e: unknown) => void }).reportError?.(err);
+    }
+  }
+}
+
+/** Create scope written into an existing layer: only where the result has pixels. */
+function alphaMask(r: AiRaster): AiMask {
+  const px = pixels(r);
+  const data = new Uint8Array(px.length);
+  for (let i = 0; i < px.length; i++) data[i] = px[i]! >>> 24 ? 1 : 0;
+  return { width: r.width, height: r.height, data };
+}

@@ -56,7 +56,7 @@ export function encodeGif(width: number, height: number, frames: GifFrame[], opt
     lookup = (rgb) => {
       let idx = cache.get(rgb);
       if (idx === undefined) {
-        idx = nearest(palette, rgb) + offset;
+        idx = nearestColor(palette, rgb) + offset;
         cache.set(rgb, idx);
       }
       return idx;
@@ -280,7 +280,8 @@ export function medianCut(colors: number[], max: number): number[] {
   });
 }
 
-function nearest(palette: number[], rgb: number): number {
+/** Index of the palette entry (0xBBGGRR) closest to `rgb` (0xBBGGRR), by weighted RGB distance. */
+export function nearestColor(palette: readonly number[], rgb: number): number {
   let best = 0;
   let bestD = Infinity;
   const r = rgb & 255;

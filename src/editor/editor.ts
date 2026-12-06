@@ -646,7 +646,7 @@ export class Editor {
     this.events.emit("overlay", undefined);
   }
 
-  private canPaint(): boolean {
+  canPaint(): boolean {
     if (this.hostTool !== null) return false;
     if (this.playing) {
       this.events.emit("refused", { code: "playback", message: "Pause playback to edit." });

@@ -1,0 +1,281 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Editor } from "../../src/editor/editor.js";
+import { PixelDocument, rgba, Selection } from "../../src/core/index.js";
+import { AiRuntime, failureMessage, type AiStartParams } from "../../src/ai/ai-runtime.js";
+import { createCodec } from "../../src/ai/ai-codec.js";
+import { AiError } from "../../src/ai/ai-http.js";
+import type { AiActivity, AiOptions, AiStorage } from "../../src/ai/types.js";
+import { fakeProvider, pixelModel, solid, type FakeProvider } from "./fixtures/ai/fake-provider.js";
+
+const KEY = "sk-TESTKEY-DO-NOT-LEAK-0123456789";
+const RED = rgba(255, 0, 0);
+const BLUE = rgba(0, 0, 255);
+
+const codec = createCodec({
+  encodePng: async () => new Blob([]),
+  decodeImage: async () => solid(1, 1, [0, 0, 0, 255]),
+});
+
+function setup(script: Parameters<typeof fakeProvider>[0] = {}, options: Partial<AiOptions> = {}, size = 16) {
+  const fake = fakeProvider(script);
+  const ed = new Editor(new PixelDocument({ width: size, height: size, palette: [RED, BLUE] }));
+  const events: AiActivity[] = [];
+  const fetchSpy = vi.fn();
+  const storage: AiStorage = (() => {
+    const keys = new Map<string, string>();
+    const prefs = new Map<string, string | null>();
+    return {
+      getKey: (id) => keys.get(id) ?? null,
+      setKey: (id, k) => void keys.set(id, k),
+      removeKey: (id) => void keys.delete(id),
+      getPreference: (n) => prefs.get(n) ?? null,
+      setPreference: (n, v) => void prefs.set(n, v),
+    };
+  })();
+  void storage.setKey("fake", KEY, "session");
+  const rt = new AiRuntime({
+    editor: ed, codec, fetch: fetchSpy as unknown as typeof fetch,
+    options: { providers: [fake.definition], storage, onActivity: (e) => void events.push(e), ...options },
+  });
+  const params = (extra: Partial<AiStartParams> = {}): AiStartParams => ({ provider: fake.definition, model: pixelModel, prompt: "a red hat", ...extra });
+  return { fake, ed, rt, events, fetchSpy, storage, params };
+}
+
+const subjectData = (w: number, h: number) => {
+  const d = solid(w, h, [250, 5, 5, 255]).data;
+  d.fill(0, 0, 4);
+  return d;
+};
+const paint = (ed: Editor, x: number, y: number, c = BLUE) => ed.doc.cel(ed.activeLayerId, ed.activeFrameId).set(x, y, c);
+
+afterEach(() => vi.useRealTimers());
+
+describe("target inference", () => {
+  it("is create on an empty layer, layer with pixels, selection with a box", () => {
+    const { ed, rt } = setup();
+    expect(rt.target()).toMatchObject({ scope: "create", window: { x: 0, y: 0, width: 16, height: 16 }, hasPixels: false });
+    paint(ed, 1, 1);
+    expect(rt.target().scope).toBe("layer");
+    ed.setSelection(Selection.rect(16, 16, { x: 6, y: 6, w: 2, h: 2 }));
+    const t = rt.target();
+    expect(t.scope).toBe("selection");
+    // margin clamp(round(0.5 × 2), 4, 64) = 4
+    expect(t.window).toEqual({ x: 2, y: 2, width: 10, height: 10 });
+  });
+
+  it("shrinks the margin first to fit a pixel model's limit", () => {
+    const { ed, rt } = setup({}, {}, 64);
+    ed.setSelection(Selection.rect(64, 64, { x: 20, y: 20, w: 20, h: 20 }));
+    expect(rt.target("selection", { maxWidth: 24, maxHeight: 24 }).window).toEqual({ x: 18, y: 18, width: 24, height: 24 });
+  });
+});
+
+describe("guard", () => {
+  it("refuses too-large before any paid call or fetch", async () => {
+    const { rt, params, fake, fetchSpy } = setup({}, {}, 128);
+    const f = rt.check(params());
+    expect(f?.code).toBe("too-large");
+    expect(f?.message).toBe("Fake can change at most 64×64 pixels at once. Select a smaller area.");
+    await expect(rt.start(params()).done).rejects.toMatchObject({ code: "too-large" });
+    expect(fake.runs.length).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("refuses an empty prompt, a long prompt and a disallowed scope", () => {
+    const { rt, params } = setup();
+    expect(rt.check(params({ prompt: "  " }))?.message).toBe("Describe what you want first.");
+    expect(rt.check(params({ prompt: "x".repeat(1001) }))?.message).toBe("Use at most 1000 characters.");
+    expect(rt.check(params())).toBeNull();
+    const limited = setup({}, { allow: { scopes: ["selection"] } });
+    expect(limited.rt.check(limited.params())?.code).toBe("policy");
+  });
+
+  it("refuses a second run as busy", async () => {
+    const { rt, params } = setup({ hang: true });
+    const h = rt.start(params());
+    expect(rt.busy).toBe(true);
+    expect(rt.check(params())?.code).toBe("busy");
+    h.stop();
+    await h.done.catch(() => {});
+    expect(rt.busy).toBe(false);
+  });
+});
+
+describe("runs", () => {
+  it("creates, normalizes and commits a new layer with provenance and no key in activity", async () => {
+    const { rt, ed, params, fake, events } = setup();
+    const progress: number[] = [];
+    const out = await rt.start(params(), (p) => progress.push(p.elapsedMs)).done;
+    expect(fake.runs[0]).toMatchObject({ model: "pixel", prompt: "a red hat", size: { width: 16, height: 16 }, background: "transparent", count: 1 });
+    expect(fake.runs[0]!.source).toBeUndefined();
+    expect(fake.runs[0]!.palette?.strict).toBe(true);
+    expect(fake.contexts[0]!.signal.aborted).toBe(false);
+    expect(progress.length).toBeGreaterThan(0);
+    expect(out.commitModes).toEqual(["new-layer", "replace"]);
+    const r = rt.commit(out, 0);
+    expect(r.ok).toBe(true);
+    expect(ed.doc.layers.length).toBe(2);
+    expect(ed.doc.history.size).toBe(1);
+    expect(events.map((e) => e.type)).toEqual(["start", "result", "commit"]);
+    const commit = events[2] as Extract<AiActivity, { type: "commit" }>;
+    expect(commit.provenance).toMatchObject({ provider: "fake", model: "pixel", prompt: "a red hat" });
+    expect(JSON.stringify(events)).not.toContain(KEY);
+  });
+
+  it("sends the selection's visible pixels and mask, and keeps only the changes", async () => {
+    const { rt, ed, params, fake } = setup({
+      result: (req) => {
+        // Return the source with one pixel changed inside the mask.
+        const data = req.source!.data.slice();
+        data.set([255, 0, 0, 255], (5 * req.size.width + 5) * 4);
+        return { images: [{ image: { width: req.size.width, height: req.size.height, data }, fit: "exact" }] };
+      },
+    });
+    for (let x = 0; x < 16; x++) paint(ed, x, 8);
+    ed.setSelection(Selection.rect(16, 16, { x: 6, y: 6, w: 4, h: 4 }));
+    const out = await rt.start(params()).done;
+    const req = fake.runs[0]!;
+    expect(req.source).toBeDefined();
+    expect(req.mask?.data.filter(Boolean).length).toBe(16);
+    expect(out.target.scope).toBe("selection");
+    const r = rt.commit(out, 0);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const cel = ed.doc.cel(r.layerId, ed.activeFrameId);
+    const win = out.target.window;
+    expect(cel.get(win.x + 5, win.y + 5)).toBe(RED);
+    // Unchanged pixels inside the box stay transparent on the new layer.
+    let opaque = 0;
+    for (const c of cel.data) if (c) opaque++;
+    expect(opaque).toBe(1);
+  });
+
+  it("replaces the whole layer by default when it has pixels", async () => {
+    const { rt, ed, params } = setup();
+    paint(ed, 0, 0);
+    const out = await rt.start(params({ model: { ...pixelModel, editLimits: undefined } })).done;
+    expect(out.commitModes[0]).toBe("replace");
+    expect(rt.commit(out, 0).ok).toBe(true);
+    expect(ed.doc.layers.length).toBe(1);
+    expect(ed.doc.cel(ed.activeLayerId, ed.activeFrameId).get(3, 3)).toBe(RED);
+  });
+
+  it("re-snaps results without a request", async () => {
+    const { rt, params, fake } = setup({ result: (req) => ({ images: [{ image: { width: req.size.width, height: req.size.height, data: subjectData(req.size.width, req.size.height) }, fit: "exact" }] }) });
+    const out = await rt.start(params()).done;
+    expect(new Uint32Array(out.candidates[0]!.raster.data.buffer)[1]).toBe(RED);
+    const kept = await rt.repalette(out, "keep");
+    expect(new Uint32Array(kept.candidates[0]!.raster.data.buffer)[1]).toBe(rgba(250, 5, 5));
+    expect(fake.runs.length).toBe(1);
+    expect(rt.commit(kept, 0).ok).toBe(true);
+  });
+
+  it("discards a result when a different drawing is open", async () => {
+    const { rt, ed, params, events } = setup();
+    const h = rt.start(params());
+    // The provider answers after the drawing was replaced.
+    ed.setDocument(new PixelDocument({ width: 16, height: 16 }));
+    await expect(h.done).rejects.toMatchObject({ code: "stale", message: "Pixiful discarded the AI result because a different drawing is open." });
+    expect(events.at(-1)).toMatchObject({ type: "error", code: "stale" });
+  });
+
+  it("stops: rejects cancelled, aborts the provider signal and emits cancel", async () => {
+    const { rt, params, fake, events } = setup({ hang: true });
+    const h = rt.start(params());
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    h.stop();
+    await expect(h.done).rejects.toMatchObject({ code: "cancelled", message: "Stopped. Fake may still bill for this request." });
+    expect(fake.contexts[0]!.signal.aborted).toBe(true);
+    expect(events.at(-1)).toEqual({ type: "cancel", runId: h.runId });
+  });
+
+  it("destroy aborts the run", async () => {
+    const { rt, params, fake } = setup({ hang: true });
+    const h = rt.start(params());
+    await new Promise((r) => setTimeout(r, 0));
+    rt.destroy();
+    await expect(h.done).rejects.toMatchObject({ code: "cancelled" });
+    expect(fake.contexts[0]!.signal.aborted).toBe(true);
+    expect(rt.busy).toBe(false);
+  });
+
+  it("times out", async () => {
+    vi.useFakeTimers();
+    const { rt, params } = setup({ hang: true });
+    const h = rt.start(params({ model: { ...pixelModel, timeoutMs: 1000 } }));
+    const done = expect(h.done).rejects.toMatchObject({ code: "timeout" });
+    await vi.advanceTimersByTimeAsync(1001);
+    await done;
+  });
+
+  it("turns a TypeError into auth when the free key check fails, and never retries the paid call", async () => {
+    const { rt, params, fake } = setup({ error: new TypeError("Failed to fetch"), verifyError: new AiError("auth", `bad key ${KEY}`) });
+    const err = await rt.start(params()).done.catch((e) => e);
+    expect(err.code).toBe("auth");
+    expect(err.message).toBe("Fake didn't accept the key. Check it in AI providers.");
+    expect(JSON.stringify({ ...err, message: err.message })).not.toContain(KEY);
+    expect(fake.runs.length).toBe(1);
+    expect(fake.verifies).toBe(1);
+  });
+
+  it("keeps network when the key check passes", async () => {
+    const { rt, params, fake } = setup({ error: new TypeError("Failed to fetch") });
+    await expect(rt.start(params()).done).rejects.toMatchObject({ code: "network" });
+    expect(fake.runs.length).toBe(1);
+  });
+
+  it("classifies provider errors and unknown throws, redacting the key", async () => {
+    const a = setup({ error: new AiError("rate-limit", "slow down", { status: 429, retryAfterMs: 3000 }) });
+    await expect(a.rt.start(a.params()).done).rejects.toMatchObject({ code: "rate-limit", message: "Fake is busy or you've hit its rate limit. Try again in 3 seconds.", retryAfterMs: 3000 });
+    const b = setup({ error: new Error(`boom Bearer ${KEY}`) });
+    const e = await b.rt.start(b.params()).done.catch((x) => x);
+    expect(e.code).toBe("unavailable");
+    expect(e.detail).not.toContain(KEY);
+    expect(a.fake.runs.length + b.fake.runs.length).toBe(2);
+  });
+});
+
+describe("keys and preferences", () => {
+  it("saveKey verifies, stores and marks ready; memory fallback without storage", async () => {
+    const fake: FakeProvider = fakeProvider();
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    const rt = new AiRuntime({ editor: ed, codec, options: { providers: [fake.definition] } });
+    expect(await rt.hasKey(fake.definition)).toBe(false);
+    await expect(rt.models(fake.definition)).rejects.toMatchObject({ code: "auth" });
+    expect(await rt.saveKey(fake.definition, ` ${KEY} `, "session")).toEqual({ summary: "$1.00 credits" });
+    expect(await rt.hasKey(fake.definition)).toBe(true);
+    expect(await rt.getPreference("ready")).toBe("1");
+    expect(await rt.needsNotice(fake.definition)).toBe(true);
+    await rt.acceptNotice(fake.definition);
+    expect(await rt.needsNotice(fake.definition)).toBe(false);
+    await rt.models(fake.definition);
+    await rt.models(fake.definition);
+    expect(fake.connects).toEqual([KEY]);
+    rt.destroy();
+    expect(await rt.hasKey(fake.definition)).toBe(false);
+  });
+
+  it("saveKey stores nothing when the check fails", async () => {
+    const { rt, fake, storage } = setup({ verifyError: new AiError("auth", "no") });
+    await storage.removeKey("fake");
+    await expect(rt.saveKey(fake.definition, "bad", "device")).rejects.toMatchObject({ code: "auth" });
+    expect(await rt.hasKey(fake.definition)).toBe(false);
+    expect(await rt.getPreference("ready")).toBeNull();
+  });
+
+  it("applies allow.model and the host notice switch", async () => {
+    const { rt, fake } = setup({ models: [pixelModel, { ...pixelModel, id: "other" }] }, { allow: { model: (_, m) => m.id === "pixel" }, notice: false });
+    expect((await rt.models(fake.definition)).map((m) => m.id)).toEqual(["pixel"]);
+    expect(await rt.needsNotice(fake.definition)).toBe(false);
+  });
+});
+
+describe("failureMessage", () => {
+  it("writes the §10 text", () => {
+    expect(failureMessage({ code: "quota" }, "PixelLab")).toBe("Your PixelLab account is out of credit. Add credit in your PixelLab account, then try again.");
+    expect(failureMessage({ code: "rate-limit" }, "P")).toBe("P is busy or you've hit its rate limit. Try again later.");
+    expect(failureMessage({ code: "unsupported" }, "P", { model: "Pixel art" })).toBe("Pixel art can't do this. Choose another model.");
+    expect(failureMessage({ code: "stale", message: "The canvas size changed while the AI was working." }, "P")).toContain("canvas size");
+  });
+});

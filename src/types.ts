@@ -1,5 +1,6 @@
 import type { ProjectFile } from "./core/project.js";
 import type { IconName } from "./ui/icons.js";
+import type { AiEditorOption } from "./ai/types.js";
 
 /** Anything the editor can open as an image. */
 export type ImageSource = Blob | File | string | URL | ImageBitmap | HTMLImageElement | HTMLCanvasElement | ImageData;
@@ -138,6 +139,12 @@ export interface PixelEditorOptions {
   onDirtyChange?: (dirty: boolean) => void;
   /** Upper bound for undo memory in megabytes (default 128). */
   historyLimitMB?: number;
+  /**
+   * AI generation with providers the host or app chooses (types from `pixiful`, providers from
+   * `pixiful/ai`). Absent: no AI controls and no AI requests. A `{ ready?, load }` thunk keeps
+   * provider code out of the page until first use.
+   */
+  ai?: AiEditorOption;
 }
 
 /** Tool ids accepted by `setTool` and reported by `getState`. */

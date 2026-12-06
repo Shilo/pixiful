@@ -27,6 +27,11 @@ export type {
   Clip, ClipOccurrence, HostTool, HostToolButton, HostChrome, HostChromeControl, HostChromeButton, HostChromeSelect,
 } from "./host/types.js";
 export type { IconName } from "./ui/icons.js";
+export type {
+  AiRaster, AiMask, AiLimits, AiOptionInfo, AiActionInfo, AiModelInfo, AiRequest, AiOutputImage, AiCost, AiWarning, AiResult,
+  AiProgress, AiCodec, AiRunContext, AiAccount, AiProvider, AiProviderDefinition, AiScope, AiCommit, AiKeyPersistence, AiStorage,
+  AiProvenance, AiErrorCode, AiCoreRefusal, AiFailure, AiActivity, AiOptions, AiEditorOption,
+} from "./ai/types.js";
 export type { ToolId, ToolAlias, EditorState, ToolOptions } from "./types.js";
 
 export const DEFAULT_TAG = "pixiful-editor";
