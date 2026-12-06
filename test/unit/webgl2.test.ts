@@ -144,6 +144,16 @@ describe("WebGL2Backend", () => {
     expect(backend.fitsScreen(3000, 1000)).toBe(true);
   });
 
+  it("treats a clamp that shrinks both sides as an area limit, so a smaller but taller screen fits again", () => {
+    const { backend } = create();
+    // Firefox-style: 4000×1200 asked, about 3650×1095 given (same aspect, capped area).
+    fake.drawingBufferWidth = 3650;
+    fake.drawingBufferHeight = 1095;
+    backend.resize(4000, 1200);
+    expect(backend.fitsScreen(4000, 1200)).toBe(false);
+    expect(backend.fitsScreen(2700, 1200)).toBe(true);
+  });
+
   it("rewrites the lookup rows in place on pan and zoom, reallocating only for a new screen size", () => {
     const { backend } = create();
     backend.resize(200, 100);

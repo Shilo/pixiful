@@ -120,8 +120,10 @@ export class WebGL2Backend implements GpuBackend {
   /** The lookup rows (reused while the screen size holds) and the texture width they were allocated at. */
   private mapData = new Int32Array(0);
   private mapW = 0;
-  /** The largest drawing buffer this context shows (texture and viewport limits, lowered when the browser clamps). */
+  /** The largest drawing buffer this context shows: texture and viewport limits per side. */
   private readonly maxScreen: [number, number];
+  /** The area of a drawing buffer the browser clamped (browsers clamp by area as well as by side). */
+  private maxArea = Infinity;
   private kept = new Map<string, WebGLTexture>();
   private fbo: [WebGLFramebuffer | null, WebGLFramebuffer | null] = [null, null];
   private bytes: Uint8ClampedArray | null = null;
@@ -195,7 +197,7 @@ export class WebGL2Backend implements GpuBackend {
   }
 
   fitsScreen(width: number, height: number): boolean {
-    return width <= this.maxScreen[0] && height <= this.maxScreen[1];
+    return width <= this.maxScreen[0] && height <= this.maxScreen[1] && width * height <= this.maxArea;
   }
 
   /** The GPU's name: `RENDERER`, or the unmasked one where `RENDERER` is generic (Chromium). */
@@ -270,8 +272,8 @@ export class WebGL2Backend implements GpuBackend {
     // so `fitsScreen` turns false and the façade shows this screen with Canvas 2D.
     const gl = this.gl;
     if (this.lost || gl.isContextLost()) return;
-    if (gl.drawingBufferWidth < width) this.maxScreen[0] = Math.min(this.maxScreen[0], gl.drawingBufferWidth);
-    if (gl.drawingBufferHeight < height) this.maxScreen[1] = Math.min(this.maxScreen[1], gl.drawingBufferHeight);
+    const given = gl.drawingBufferWidth * gl.drawingBufferHeight;
+    if (given < width * height) this.maxArea = Math.min(this.maxArea, given);
   }
 
   setVisible(on: boolean): void {
