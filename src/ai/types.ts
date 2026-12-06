@@ -1,0 +1,347 @@
+/**
+ * The AI provider port. Types only: this module has zero runtime bytes.
+ *
+ * Core decides WHAT (scope, size, source pixels, mask, background, palette,
+ * count); a provider decides HOW (endpoint, padding, mask encoding, prompt
+ * wrapping, job polling, cancellation). No vendor is named here.
+ * See docs/architecture/ai-providers.md.
+ */
+
+// ───────── pixels ─────────
+
+/** Straight (non-premultiplied) RGBA, row-major; the same layout as a cel write. */
+export interface AiRaster {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8ClampedArray;
+}
+
+/** One byte per pixel, width × height; 1 = may change. Always the same size as the request. */
+export interface AiMask {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array;
+}
+
+// ───────── what a model can do (data, not code) ─────────
+
+export interface AiLimits {
+  readonly maxWidth: number;
+  readonly maxHeight: number;
+  readonly maxArea?: number;
+  readonly minSide?: number;
+}
+
+export interface AiOptionInfo {
+  readonly id: string;
+  readonly label: string;
+  readonly type: "boolean" | "number" | "choice" | "text";
+  readonly choices?: readonly { readonly value: string; readonly label: string }[];
+  readonly min?: number;
+  readonly max?: number;
+  readonly step?: number;
+  readonly default?: boolean | number | string;
+  /** One plain sentence shown under the control. */
+  readonly hint?: string;
+}
+
+/**
+ * A one-shot action a model offers beyond create / edit (for example
+ * "Remove background", "Animate"). Listed under "More" in the Generate tool's
+ * menu. Core never names actions; it reads these fields.
+ */
+export interface AiActionInfo {
+  readonly id: string;
+  readonly label: string;
+  /** One plain sentence shown in the menu. */
+  readonly description?: string;
+  /**
+   * What the action reads: "none" (prompt only), "image" (the scope's pixels as
+   * `source`), or "frames" (the active layer in every frame as `frames`).
+   */
+  readonly input: "none" | "image" | "frames";
+  /** "required", "optional" or "none" (the prompt field is hidden). */
+  readonly prompt: "required" | "optional" | "none";
+  /** Placeholder for the prompt field while this action is chosen. */
+  readonly promptHint?: string;
+  /**
+   * What comes back: "image" (one picture for the scope; candidates if several)
+   * or "frames" (an ordered sequence committed as new frames, or written into
+   * the existing frames for input "frames").
+   */
+  readonly output: "image" | "frames";
+  /**
+   * Output size rule. "same" = the request size; "options" = the action reads
+   * `width`/`height` from its options (for example Resize). Default "same".
+   */
+  readonly size?: "same" | "options";
+  readonly limits?: AiLimits;
+  readonly options?: readonly AiOptionInfo[];
+  readonly costHint?: string;
+  /** Overrides the model's timeout. */
+  readonly timeoutMs?: number;
+}
+
+export interface AiModelInfo {
+  /** Sent to the provider; unique within the provider. */
+  readonly id: string;
+  /** "Pixel art", "GPT Image", "Nano Banana". */
+  readonly label: string;
+  /** One line shown in the picker. */
+  readonly description?: string;
+  /** "pixel": returns a real pixel grid at (about) the requested size. "image": a general model; core resamples. */
+  readonly output: "pixel" | "image";
+  /** Accepts a source image. "mask": also honors a mask natively. Core clips to the mask in every case. */
+  readonly edit: "none" | "source" | "mask";
+  /** "none" → core keys out a plain background when transparency is wanted. */
+  readonly transparency: "native" | "none";
+  readonly palette: "enforce" | "hint" | "none";
+  /** Pixel models: the largest create in document pixels. Core refuses larger before paying. */
+  readonly limits?: AiLimits;
+  /** Pixel models: the largest edit (source/mask) window, when stricter than `limits`. */
+  readonly editLimits?: AiLimits;
+  /** Images per call. */
+  readonly maxCount: number;
+  /** Default 1000. */
+  readonly maxPromptLength?: number;
+  readonly actions?: readonly AiActionInfo[];
+  /** Advanced settings, behind the Options disclosure. */
+  readonly options?: readonly AiOptionInfo[];
+  /** Display text only, for example "≈ $0.01 per image"; never a promise. */
+  readonly costHint?: string;
+  /** Default 120 000 (sync); adapters with jobs declare 600 000. */
+  readonly timeoutMs?: number;
+}
+
+// ───────── request / result ─────────
+
+export interface AiRequest {
+  readonly model: string;
+  /** The user's words, trimmed, ≤ maxPromptLength. May be empty for actions whose prompt is "none"/"optional". */
+  readonly prompt: string;
+  /** An AiActionInfo.id. */
+  readonly action?: string;
+  /** Target in document pixels. `source` and `mask` match it exactly. */
+  readonly size: { readonly width: number; readonly height: number };
+  readonly source?: AiRaster;
+  readonly mask?: AiMask;
+  /** Action input "frames": the active layer in each frame, in order, each `size`. */
+  readonly frames?: readonly AiRaster[];
+  /** "transparent": empty pixels wanted around the subject. "opaque": fill the frame. */
+  readonly background: "transparent" | "opaque";
+  /** #rrggbb. strict = the document palette must win (core snaps afterwards in any case). */
+  readonly palette?: { readonly colors: readonly string[]; readonly strict: boolean };
+  /** 1 ≤ count ≤ maxCount. */
+  readonly count: number;
+  readonly seed?: number;
+  readonly options?: Readonly<Record<string, boolean | number | string>>;
+}
+
+export interface AiOutputImage {
+  /** PNG/WebP/JPEG blob or raw pixels. */
+  readonly image: Blob | AiRaster;
+  /** "exact": already the target size. "resample": any size; core fits it. */
+  readonly fit: "exact" | "resample";
+  readonly seed?: number;
+}
+
+export interface AiCost {
+  /** Only when the provider reports money. */
+  readonly usd?: number;
+  /** "generations", "tokens". */
+  readonly units?: { readonly amount: number; readonly unit: string };
+  readonly estimated?: boolean;
+  /** "Billed by OpenAI". */
+  readonly note?: string;
+}
+
+/** Plain English; shown with the result. */
+export interface AiWarning {
+  readonly code: string;
+  readonly message: string;
+}
+
+export interface AiResult {
+  /** ≥ 1 image (candidates, or ordered frames for output "frames"), or the provider throws "bad-response". */
+  readonly images: readonly AiOutputImage[];
+  /** The model that actually answered. */
+  readonly model?: string;
+  readonly cost?: AiCost;
+  readonly warnings?: readonly AiWarning[];
+  /** The exact text sent, when the adapter wrapped the prompt. */
+  readonly sentPrompt?: string;
+}
+
+export interface AiProgress {
+  readonly stage: "sending" | "queued" | "running" | "receiving";
+  readonly queuePosition?: number;
+  readonly etaSeconds?: number;
+  /** Only when trustworthy. */
+  readonly fraction?: number;
+}
+
+// ───────── execution context the runtime gives every provider ─────────
+
+export interface AiCodec {
+  /** Nearest-neighbor ×scale, then centered on a transparent pad when given. */
+  png(r: AiRaster, o?: { scale?: number; pad?: { width: number; height: number } }): Promise<Blob>;
+  maskPng(
+    m: AiMask,
+    o: { change: "white" | "transparent"; scale?: number; pad?: { width: number; height: number } },
+  ): Promise<Blob>;
+  /** Raw base64, no data: prefix. */
+  base64(b: Blob): Promise<string>;
+  blob(base64: string, type?: string): Blob;
+  decode(b: Blob): Promise<AiRaster>;
+  crop(r: AiRaster, x: number, y: number, w: number, h: number): AiRaster;
+}
+
+export interface AiRunContext {
+  /** User Stop ∪ timeout ∪ workspace destroy. */
+  readonly signal: AbortSignal;
+  /** Always set; tests inject. */
+  readonly fetch: typeof fetch;
+  readonly codec: AiCodec;
+  progress(p: AiProgress): void;
+}
+
+// ───────── a connected provider ─────────
+
+/** For example "$24.21 credits" — shown in the key dialog. */
+export interface AiAccount {
+  readonly summary?: string;
+}
+
+export interface AiProvider {
+  /** Static data, or a free read. Must not bill. */
+  models(signal: AbortSignal): readonly AiModelInfo[] | Promise<readonly AiModelInfo[]>;
+  /** Free key check. Resolves with account info or throws an AiFailure with code "auth". */
+  verify?(signal: AbortSignal): Promise<AiAccount | void>;
+  /** Free pre-run estimate when the provider exposes one. */
+  estimate?(request: AiRequest, signal: AbortSignal): Promise<AiCost | undefined>;
+  /** The paid call. Must honor ctx.signal, cancel remote jobs on abort, never retry a submit. */
+  run(request: AiRequest, ctx: AiRunContext): Promise<AiResult>;
+}
+
+// ───────── how a host or app offers a provider ─────────
+
+export interface AiProviderDefinition {
+  /** Stable, /^[a-z0-9-]{1,32}$/. */
+  readonly id: string;
+  /** "PixelLab", "PixelLab via PixelDoll". */
+  readonly label: string;
+  /** Shown before the first send: "api.pixellab.ai", or the host's name. */
+  readonly origin: string;
+  readonly auth: "key" | "host";
+  /** auth "key" only. */
+  readonly key?: { readonly label?: string; readonly getUrl?: string; readonly format?: RegExp };
+  readonly links?: { readonly terms?: string; readonly privacy?: string; readonly console?: string };
+  /** Provider-specific lines for the first-send notice. */
+  readonly notice?: readonly string[];
+  /** "Uses PixelDoll credits"; overrides cost display. */
+  readonly costLabel?: string;
+  /** One line for the setup dialog, for example "Made for pixel art". */
+  readonly tagline?: string;
+  /** Lazily import and construct. `key` is null for auth "host". Must not make network requests. */
+  connect(key: string | null): Promise<AiProvider>;
+}
+
+// ───────── host options (PixelEditorOptions.ai) ─────────
+
+export type AiScope = "create" | "selection" | "layer";
+export type AiCommit = "new-layer" | "replace";
+export type AiKeyPersistence = "session" | "device";
+
+export interface AiStorage {
+  getKey(providerId: string): string | null | Promise<string | null>;
+  setKey(providerId: string, key: string, persistence: AiKeyPersistence): void | Promise<void>;
+  removeKey(providerId: string): void | Promise<void>;
+  /** Choices offered in the key dialog; the first is the default. Default ["session"]. */
+  readonly persistence?: readonly AiKeyPersistence[];
+  /** Names: "model", "notice:<providerId>", "palette", "ready". */
+  getPreference?(name: string): string | null | Promise<string | null>;
+  setPreference?(name: string, value: string | null): void | Promise<void>;
+}
+
+export interface AiProvenance {
+  readonly provider: string;
+  readonly model: string;
+  readonly prompt: string;
+  readonly sentPrompt?: string;
+  readonly action?: string;
+  readonly seed?: number;
+  readonly cost?: AiCost;
+  /** ISO 8601. */
+  readonly createdAt: string;
+}
+
+export type AiErrorCode =
+  | "auth"
+  | "forbidden"
+  | "quota"
+  | "rate-limit"
+  | "refused"
+  | "too-large"
+  | "unsupported"
+  | "invalid"
+  | "network"
+  | "timeout"
+  | "cancelled"
+  | "unavailable"
+  | "bad-response";
+
+export type AiCoreRefusal = "stale" | "policy" | "memory" | "busy" | "empty";
+
+export interface AiFailure {
+  readonly code: AiErrorCode;
+  /** User-facing, already redacted. */
+  readonly message: string;
+  readonly status?: number;
+  readonly retryAfterMs?: number;
+  /** Redacted provider text for "Details"; never shown by default. */
+  readonly detail?: string;
+}
+
+export type AiActivity =
+  | { readonly type: "start"; readonly runId: string; readonly provider: string; readonly model: string; readonly scope: AiScope; readonly action?: string }
+  | { readonly type: "result"; readonly runId: string; readonly images: number; readonly cost?: AiCost; readonly warnings: readonly AiWarning[] }
+  | { readonly type: "error"; readonly runId: string; readonly code: AiErrorCode | AiCoreRefusal }
+  | { readonly type: "cancel"; readonly runId: string }
+  | {
+      readonly type: "commit";
+      readonly runId: string;
+      readonly mode: AiCommit | "frames";
+      readonly layerId: string;
+      readonly frameIds: readonly string[];
+      readonly label: string;
+      readonly provenance: AiProvenance;
+    };
+
+export interface AiOptions {
+  /** Read each time the AI surface opens or the menu renders. Return [] to hide AI for now. */
+  readonly providers: readonly AiProviderDefinition[] | (() => readonly AiProviderDefinition[]);
+  /** Where keys and AI preferences persist. Absent → memory only, for the life of this editor. */
+  readonly storage?: AiStorage;
+  readonly allow?: {
+    /** Default all. */
+    readonly scopes?: readonly AiScope[];
+    /** Default both. */
+    readonly commit?: readonly AiCommit[];
+    /** Provider-declared actions (the "More" list). Default true. */
+    readonly actions?: boolean;
+    model?(providerId: string, model: AiModelInfo): boolean;
+  };
+  readonly defaultModel?: { readonly provider: string; readonly model: string };
+  /** false: the host shows its own notice and terms. A string replaces Pixiful's generic paragraph. */
+  readonly notice?: false | string;
+  /** Lifecycle and provenance. Never receives keys or pixels. A throw is reported and ignored. */
+  onActivity?(event: AiActivity): void;
+}
+
+/**
+ * `PixelEditorOptions.ai`. A thunk lets the app load provider code lazily.
+ * `ready` is a synchronous hint: true shows the Generate tool at start-up
+ * without resolving the thunk (a host provider, or a key saved earlier).
+ * Without it the tool appears once setup succeeds.
+ */
+export type AiEditorOption = AiOptions | { readonly ready?: boolean; readonly load: () => Promise<AiOptions> };

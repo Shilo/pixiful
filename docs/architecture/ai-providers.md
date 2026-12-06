@@ -1,0 +1,723 @@
+# AI providers: architecture spec
+
+Status: **final spec for implementation**, 6 December 2026. Pending owner decisions are listed in §15. This page supersedes the interface sketch in [tech-stack.md §5](../research/ai/tech-stack.md#5-recommended-architecture) and the "port (shape, not final)" on the board card *Let the host choose the AI provider*. Evidence comes from the research in `docs/research/ai/`: [codebase-integration.md](../research/ai/codebase-integration.md), [tech-stack.md](../research/ai/tech-stack.md), [pixellab-api.md](../research/ai/pixellab-api.md) and [ux-research.md](../research/ai/ux-research.md). Line references are at `24057bf`.
+
+## Rulings that amend this spec (orchestrator, 6 December 2026)
+
+The UX decision ([ux-decision.md](../research/ai/ux-decision.md)) and this spec were written in parallel. Where they disagree, and where the owner widened the scope afterwards, these rulings win. `src/ai/types.ts` is the binding contract and already reflects them.
+
+1. **Entry is the Generate tool, not a selection action.** §11 is replaced by ux-decision §4–5: when AI is off, one Edit-menu row ("Generate with AI…") opens setup; when AI is on, a Generate tool appears at the end of the rail (shortcut **P**) and the options bar becomes the prompt. There is no selection action in v1. The tool is visible when the `ai` option is a thunk with `ready: true`, when any listed provider has `auth: "host"`, or when `storage.getPreference("ready") === "1"`; the app sets `ready` after the first successful key check.
+2. **The owner asked for every PixelLab feature that fits one open document.** PixelLab exposes three models and a full action list, all as data, so the bar never grows: *Pixel art* (pixen, pixflux with a strict palette, `/inpaint`, `edit-image-pixen`), *Pixel art Pro Flash* (create, edit and inpaint up to 256 px, saves to the user's PixelLab gallery, stated in its description) and *Pixel art Pro* (`generate-image-v2` with many candidates, `inpaint-v3`). Actions under "More": Convert to pixel art, Remove background, Reduce colors, Clean up, Unzoom, Resize, Rotate, 8 directions (frames), Animate (frames), Match style, Edit all frames (frames in, frames out). Characters, tilesets, maps and other server-side library assets stay out. The silent Pro Flash fallback stays rejected; Pro Flash is a visible model choice.
+3. **Actions can return frames.** `AiActionInfo` carries `input` (`none` | `image` | `frames`), `prompt` (`required` | `optional` | `none`), `output` (`image` | `frames`) and `size` (`same` | `options`). Commit mode `frames` inserts the frames after the current frame (or writes into the existing frames for `input: "frames"`) in one undo step.
+4. **Keys: "Remember on this device" is checked by default** in the standalone app (UX ruling over §8.2). The owner's first rule is simplicity, and a key that disappears with the tab breaks the visible Generate tool on the next visit. The dialog states the trade-off in one line, Remove is always one click, and the origin stays single-purpose (§9.1).
+5. **Keep after a box edit adds a layer holding only the changed pixels** (UX §6); a whole-layer edit replaces (this spec §6.1); create adds a layer.
+6. **PixelLab is wired into the app now.** The owner asked for native PixelLab support and live testing with their own key. §9.3's email to PixelLab is recorded as an owner follow-up, not a blocker.
+7. **The AI SDK bridge type test uses local declarations** of the `ImageModelV2`–`V4` shapes copied from `@ai-sdk/provider` (Apache-2.0, credited in a comment), so no new devDependency is needed.
+
+## 0. Decisions in one screen
+
+1. **One port, owned by Pixiful, with no vendor names in it.** It contains types only (`src/ai/types.ts`) and has zero runtime bytes. Providers are plain objects. There is no registry, no loader and no plugin system.
+2. **Core decides *what*, the provider decides *how*.** Core chooses the scope, the target size, the source pixels, the mask, the background, the palette and the count. The provider chooses the endpoint, padding, upscaling, mask encoding, prompt wrapping, polling and cancellation. The port has **no `operation` enum**: the mode follows from which inputs are present (§3.1).
+3. **Core normalizes every result once** (key out the background, fit to size, threshold alpha, snap to the palette, clip to the mask), then commits it as **one undo step** through `writeCels` or `CelEdit`. Host policy therefore always applies.
+4. **Built-in adapters for PixelLab, OpenAI and Gemini.** Each is one file of raw `fetch` with no dependencies, about 1–1.5 KiB gzip, and loads lazily. Host providers (`auth: "host"`) are equals and use the same port.
+5. **No AI SDK runtime.** A structural bridge, `fromAiSdkImageModel()`, ships in v1 on its own subpath `pixiful/ai/ai-sdk`. It never imports the SDK, so no other entry pays for it. It is built last and does not block anything.
+6. **The editor never stores anything.** Keys and preferences go through an optional host-supplied `AiStorage`. Without one, they live in memory for the life of the workspace. The standalone app supplies `sessionStorage` by default and `localStorage` only behind "Remember on this device".
+7. **Near-zero eager bytes.** The editor chunk gains only a menu row, a selection action, a shortcut, one `import()` and a destroy hook, budgeted at ≤ 0.5 KiB gzip. A size check **fails the build** if any module under `src/ai/` or `src/ui/ai/` reaches the first-interaction graph.
+8. **No automatic retries of paid calls.** Free, idempotent reads (job polls, the key check) may be retried. Nothing loops over `count`.
+9. **No new capability flag and no project-format change in v1.** A host enables AI by passing `ai` and restricts it through `ai.allow`. Provenance goes to the host through `onActivity`. Storing provenance in the project file is a separate card.
+
+## 1. Data flow
+
+```
+ user: Generate (selection action / Edit menu / shortcut)          [eager: ~0.4 KiB in mount chunk]
+   │  import("./ai/ai-surface.js")                                  [lazy UI chunk]
+   ▼
+ AiSurface (src/ui/ai/)  ── resolves options.ai (object or async thunk)
+   │  first use of a provider: key dialog (auth:"key") ─► AiStorage.setKey (host/app owns storage)
+   │  first send to a provider: notice dialog ─► AiStorage.setPreference("notice:<id>")
+   ▼
+ AiRuntime (src/ai/ai-runtime.ts)
+   1. capture   { doc, sessionId, layerId, frameId, scope, window, mask, source } — commitFloating() first
+   2. request   AiRequest { model, prompt, size, source?, mask?, background, palette?, count, seed? }
+   3. guard     model limits, prompt length, host allow-list  → refuse before any paid call
+   4. run       provider.run(request, ctx{ signal(user ∪ timeout ∪ destroy), progress, fetch, codec })
+   │                │  provider: choose endpoint, pad/upscale, encode mask, wrap prompt, POST, poll, DELETE on abort
+   │                ▼
+   │             AiResult { images[{image, fit}], cost?, warnings?, sentPrompt? }
+   5. normalize  decode → key background → fit (crop/resample) → binary alpha → palette snap → clip to mask
+   6. stale?     doc identity, layer/frame existence, canvas size  → discard or fall back
+   7. preview    candidate strip + viewport overlay (no history)
+   8. commit     Done → one undo step: new layer (batch addLayer+writeCels, origin "user") or replace (CelEdit through mask)
+   9. report     onActivity({ type: "commit", provenance })  — no key, no pixels
+```
+
+## 2. Module layout and chunking
+
+| Path | Contents | Loaded |
+|---|---|---|
+| `src/ai/types.ts` | The whole public port (§3). Types only. | Never: erased |
+| `src/ai/index.ts` | **Entry `pixiful/ai`**: the `pixelLab()`, `openAi()` and `gemini()` definition factories (each `connect` is an `import()`), `AiError`, `isAiError`. Target ≤ 0.6 KiB. | When a host or the app imports it |
+| `src/ai/providers/pixellab.ts` | **Entry `pixiful/ai/pixellab`**: `createPixelLabProvider(key, opts?)`. Target ≤ 1.5 KiB. | On first use of that provider |
+| `src/ai/providers/openai.ts` | **Entry `pixiful/ai/openai`**: `createOpenAiProvider(key, opts?)` with an optional `baseURL`. Target ≤ 1.5 KiB. | Same |
+| `src/ai/providers/gemini.ts` | **Entry `pixiful/ai/gemini`**: `createGeminiProvider(key, opts?)`. Target ≤ 1.2 KiB. | Same |
+| `src/ai/ai-sdk.ts` | **Entry `pixiful/ai/ai-sdk`**: `fromAiSdkImageModel()`. Target ≤ 0.6 KiB. | Only when a host imports it |
+| `src/ai/ai-http.ts` | Shared by the adapters: `request()` (fetch defaults, status → `AiError` mapping, `redact()`), `AiError`. | Shared lazy chunk `ai-http-*` |
+| `src/ai/ai-codec.ts` | `createCodec()` (PNG and mask encoding, base64, scale and pad), built over the `encodePng`/`decodeImage` passed in from `src/io/browser.ts`. | In the UI chunk; reaches adapters through `ctx.codec` |
+| `src/ai/ai-runtime.ts` | `AiRuntime`: provider connection cache, capture, guard, run, timeout, stale check, `onActivity`. | Lazy UI chunk |
+| `src/ai/ai-normalize.ts` | The pure pipeline over `PixelBuffer` (§5). No DOM. | Lazy UI chunk |
+| `src/ai/ai-commit.ts` | `commitNewLayer()` and `commitReplace()` (§6.2). | Lazy UI chunk |
+| `src/ui/ai/ai-surface.ts` | The lazy entry the workspace imports: prompt bar or compact sheet, candidate strip, overlay. | Lazy UI chunk `ai-surface-*` |
+| `src/ui/ai/ai-dialogs.ts` | Key dialog ("AI providers") and first-send notice, built on `Workspace.dialog`. | Lazy UI chunk |
+| `src/ui/ai/ai-styles.ts` | CSS adopted as a second constructable stylesheet, so it stays out of `STYLES`. | Lazy UI chunk |
+| `app/ai-storage.ts` | The standalone app's `AiStorage` (§8.2). | App only, loaded inside the `ai` thunk |
+
+Rules:
+
+- `src/ui/workspace.ts` and `src/types.ts` may use `import type` from `src/ai/types.ts`. **No eager module may import a value from `src/ai/` or `src/ui/ai/`.** If eager code and AI code both import a module, Rolldown hoists it into the eager chunk ([codebase-integration §1.2](../research/ai/codebase-integration.md#12-how-scriptssize-checkmjs-measures)). Keep every AI-only helper under `src/ai/`.
+- **The mount chunk never imports a provider.** Vendor code is reached only through `AiProviderDefinition.connect`, which the host or the app supplies. The editor bundle stays vendor-neutral.
+- Adapters import only `ai-http.ts` and the types. They must not import `core.js` or the mount chunk, so a host can import `pixiful/ai/pixellab` without loading the editor. Image work goes through `ctx.codec`.
+- The editor changes stay tiny. `Editor.canPaint` becomes public by dropping `private`, which costs 0 bytes. The commit code lives in `ai-commit.ts`, not in `Editor`. Overrule: the research put `replaceSelection` and `addLayerWithPixels` in the eager `Editor`.
+- In `src/core/gif.ts`, export the existing private `nearest()` as `nearestColor`, so palette snapping reuses it (AGENTS.md: reuse existing logic). It costs a few bytes in `core.js`.
+
+`vite.lib.config.ts`:
+
+```ts
+entry: {
+  index: "src/index.ts", core: "src/core/index.ts", version: "src/version.ts",
+  ai: "src/ai/index.ts", "ai-pixellab": "src/ai/providers/pixellab.ts",
+  "ai-openai": "src/ai/providers/openai.ts", "ai-gemini": "src/ai/providers/gemini.ts", "ai-sdk": "src/ai/ai-sdk.ts",
+},
+```
+
+`package.json` `exports` (types come from `tsc -p tsconfig.build.json`, which mirrors `src/`):
+
+```jsonc
+"./ai":          { "types": "./dist/ai/index.d.ts",              "import": "./dist/ai.js" },
+"./ai/pixellab": { "types": "./dist/ai/providers/pixellab.d.ts", "import": "./dist/ai-pixellab.js" },
+"./ai/openai":   { "types": "./dist/ai/providers/openai.d.ts",   "import": "./dist/ai-openai.js" },
+"./ai/gemini":   { "types": "./dist/ai/providers/gemini.d.ts",   "import": "./dist/ai-gemini.js" },
+"./ai/ai-sdk":   { "types": "./dist/ai/ai-sdk.d.ts",             "import": "./dist/ai-sdk.js" },
+```
+
+`src/index.ts` adds **type-only** exports of everything in §3, and the loader stays byte-identical. `PixelEditorOptions` gains `ai?: AiOptions | (() => Promise<AiOptions>)`.
+
+## 3. The port (`src/ai/types.ts`)
+
+### 3.1 Why there is no `operation` field
+
+The UX decision is no verb chips: scope is inferred and there is one adaptive Generate button ([ux-research §8.3](../research/ai/ux-research.md#83-the-prompt-bar-desktop)). An `operation: generate | edit | inpaint` enum would push a UI verb into every provider, and different providers would need different verbs, which is how PixelLab ended up with about 50 tools. The request carries **inputs** instead:
+
+| Inputs present | Meaning | PixelLab picks | OpenAI picks | Gemini picks |
+|---|---|---|---|---|
+| no `source` | create `size` from the prompt | `palette.strict` → `create-image-pixflux` (≤ 400/side), else `create-image-pixen` (sides padded to multiples of 4, area ≤ 512²) | `POST /images/generations` | `generateContent` with text |
+| `source`, no `mask` | change the whole source | `edit-image-pixen` job (≤ 256/side, padded to multiples of 4) | `POST /images/edits` with `image[]` | `generateContent` with text and an image part |
+| `source` + `mask` | change only the masked pixels | `POST /inpaint` (≤ 200/side; white = change) | `/images/edits` with `mask` (alpha 0 = change) | same as the row above, with no mask sent; core clips (§5) |
+| `action` set | a one-shot action declared by the model | e.g. `pixelate` → `image-to-pixelart`, `remove-background` → `remove-background` | none in v1 | none in v1 |
+
+Actions extend the vocabulary **from the provider side**, as data on `AiModelInfo.actions`. Core never names them. The UI lists them under "Other actions" in the scope menu.
+
+### 3.2 Interfaces
+
+```ts
+// ───────── pixels ─────────
+/** Straight (non-premultiplied) RGBA, row-major; the same layout as CelWrite.data. */
+export interface AiRaster { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
+/** One byte per pixel, width × height; 1 = may change. Always the same size as the request. */
+export interface AiMask { readonly width: number; readonly height: number; readonly data: Uint8Array }
+
+// ───────── what a model can do (data, not code) ─────────
+export interface AiModelInfo {
+  readonly id: string;                         // sent to the provider; unique within the provider
+  readonly label: string;                      // "Pixel art", "GPT Image", "Nano Banana"
+  readonly description?: string;               // one line shown in the picker
+  /** "pixel": returns a real pixel grid at (about) the requested size. "image": a general image model; core resamples. */
+  readonly output: "pixel" | "image";
+  /** Accepts a source image. "mask": also honors a mask natively. Core clips to the mask in every case. */
+  readonly edit: "none" | "source" | "mask";
+  readonly transparency: "native" | "none";    // "none" → core keys out a plain background when transparency is wanted
+  readonly palette: "enforce" | "hint" | "none";
+  /** Pixel models only: the largest source and output in document pixels. Core refuses larger edits before paying. */
+  readonly limits?: { readonly maxWidth: number; readonly maxHeight: number; readonly maxArea?: number; readonly minSide?: number };
+  readonly maxCount: number;                   // images per call
+  readonly maxPromptLength?: number;           // default 1000
+  readonly actions?: readonly AiActionInfo[];
+  readonly options?: readonly AiOptionInfo[];  // advanced settings (seed, guidance…), behind the Options disclosure
+  readonly costHint?: string;                  // display text only, e.g. "≈ $0.01 per image"; never a promise
+  readonly timeoutMs?: number;                 // default 120 000 (sync) — adapters with jobs declare 600 000
+}
+export interface AiActionInfo { readonly id: string; readonly label: string; readonly needsSource: boolean; readonly needsPrompt: boolean }
+export interface AiOptionInfo {
+  readonly id: string; readonly label: string;
+  readonly type: "boolean" | "number" | "choice";
+  readonly choices?: readonly { value: string; label: string }[];
+  readonly min?: number; readonly max?: number; readonly default?: boolean | number | string;
+}
+
+// ───────── request / result ─────────
+export interface AiRequest {
+  readonly model: string;
+  readonly prompt: string;                     // the user's words, trimmed, ≤ maxPromptLength
+  readonly action?: string;                    // an AiActionInfo.id
+  /** Target in document pixels. `source` and `mask` match it exactly. */
+  readonly size: { readonly width: number; readonly height: number };
+  readonly source?: AiRaster;
+  readonly mask?: AiMask;
+  /** "transparent": empty pixels wanted around the subject. "opaque": fill the frame. */
+  readonly background: "transparent" | "opaque";
+  /** #rrggbb. strict = the document palette must win (core snaps afterwards in any case). */
+  readonly palette?: { readonly colors: readonly string[]; readonly strict: boolean };
+  readonly count: number;                      // 1 ≤ count ≤ maxCount; v1 UI sends 1
+  readonly seed?: number;
+  readonly options?: Readonly<Record<string, boolean | number | string>>;
+}
+
+export interface AiOutputImage {
+  readonly image: Blob | AiRaster;             // PNG/WebP/JPEG blob or raw pixels
+  /** "exact": already `size` (the provider padded and cropped back itself). "resample": any size; core fits it. */
+  readonly fit: "exact" | "resample";
+  readonly seed?: number;
+}
+export interface AiCost {
+  readonly usd?: number;                       // only when the provider reports money (PixelLab usage.usd)
+  readonly units?: { readonly amount: number; readonly unit: string };  // "generations", "tokens"
+  readonly estimated?: boolean;
+  readonly note?: string;                      // "Billed by OpenAI"
+}
+export interface AiWarning { readonly code: string; readonly message: string }  // plain English, shown on the strip
+export interface AiResult {
+  readonly images: readonly AiOutputImage[];   // ≥ 1, or the provider throws "bad-response"
+  readonly model?: string;                     // the model that actually answered
+  readonly cost?: AiCost;
+  readonly warnings?: readonly AiWarning[];
+  readonly sentPrompt?: string;                // the exact text sent, when the adapter wrapped the prompt
+}
+
+export interface AiProgress {
+  readonly stage: "sending" | "queued" | "running" | "receiving";
+  readonly queuePosition?: number;
+  readonly etaSeconds?: number;
+  readonly fraction?: number;                  // only when trustworthy; PixelLab's is not (omit it)
+}
+
+// ───────── execution context the runtime gives every provider ─────────
+export interface AiCodec {
+  png(r: AiRaster, o?: { scale?: number; pad?: { width: number; height: number } }): Promise<Blob>;   // nearest-neighbor ×scale, centered transparent pad
+  maskPng(m: AiMask, o: { change: "white" | "transparent"; scale?: number; pad?: { width: number; height: number } }): Promise<Blob>;
+  base64(b: Blob): Promise<string>;            // raw base64, no data: prefix
+  blob(base64: string, type?: string): Blob;
+  decode(b: Blob): Promise<AiRaster>;
+  crop(r: AiRaster, x: number, y: number, w: number, h: number): AiRaster;
+}
+export interface AiRunContext {
+  readonly signal: AbortSignal;                // user Stop ∪ timeout ∪ workspace destroy
+  readonly fetch: typeof fetch;                // always set; tests inject
+  readonly codec: AiCodec;
+  progress(p: AiProgress): void;
+}
+
+// ───────── a connected provider ─────────
+export interface AiAccount { readonly summary?: string }  // "$24.21 credits" — shown in the key dialog
+export interface AiProvider {
+  /** Static data, or a free read (e.g. filter GET /v1/models). Must not bill. */
+  models(signal: AbortSignal): readonly AiModelInfo[] | Promise<readonly AiModelInfo[]>;
+  /** Free key check. Resolves with account info or throws AiError("auth"). */
+  verify?(signal: AbortSignal): Promise<AiAccount | void>;
+  /** Free pre-run estimate when the provider exposes one; otherwise omit. */
+  estimate?(request: AiRequest, signal: AbortSignal): Promise<AiCost | undefined>;
+  /** The paid call. Must honor ctx.signal, cancel remote jobs on abort, never retry a submit. */
+  run(request: AiRequest, ctx: AiRunContext): Promise<AiResult>;
+}
+
+// ───────── how a host or app offers a provider ─────────
+export interface AiProviderDefinition {
+  readonly id: string;                         // stable, /^[a-z0-9-]{1,32}$/
+  readonly label: string;                      // "PixelLab", "PixelLab via PixelDoll"
+  readonly origin: string;                     // shown before the first send: "api.pixellab.ai", or the host's name
+  readonly auth: "key" | "host";
+  readonly key?: { readonly label?: string; readonly getUrl?: string; readonly format?: RegExp };  // auth "key" only
+  readonly links?: { readonly terms?: string; readonly privacy?: string; readonly console?: string };
+  readonly notice?: readonly string[];         // provider-specific lines for the first-send notice (§9.2)
+  readonly costLabel?: string;                 // "Uses PixelDoll credits"; overrides cost display
+  /** Lazily import and construct. `key` is null for auth "host". Must not make network requests. */
+  connect(key: string | null): Promise<AiProvider>;
+}
+
+// ───────── host options (PixelEditorOptions.ai) ─────────
+export type AiScope = "create" | "selection" | "layer";
+export type AiCommit = "new-layer" | "replace";
+export interface AiOptions {
+  /** Read each time the AI surface opens or the menu renders. Return [] to hide AI for now. */
+  providers: readonly AiProviderDefinition[] | (() => readonly AiProviderDefinition[]);
+  /** Where keys and AI preferences persist. Absent → memory only, for the life of this editor. */
+  storage?: AiStorage;
+  allow?: {
+    readonly scopes?: readonly AiScope[];      // default all
+    readonly commit?: readonly AiCommit[];     // default both
+    readonly actions?: boolean;                // default true
+    model?(providerId: string, model: AiModelInfo): boolean;
+  };
+  readonly defaultModel?: { readonly provider: string; readonly model: string };
+  /** false: the host shows its own notice and terms. A string replaces Pixiful's generic paragraph. */
+  readonly notice?: false | string;
+  /** Lifecycle and provenance. Never receives keys or pixels. A throw is reported and ignored. */
+  onActivity?(event: AiActivity): void;
+}
+export type AiKeyPersistence = "session" | "device";
+export interface AiStorage {
+  getKey(providerId: string): string | null | Promise<string | null>;
+  setKey(providerId: string, key: string, persistence: AiKeyPersistence): void | Promise<void>;
+  removeKey(providerId: string): void | Promise<void>;
+  /** Choices offered in the key dialog; the first is the default. Default ["session"]. */
+  readonly persistence?: readonly AiKeyPersistence[];
+  getPreference?(name: string): string | null | Promise<string | null>;   // "model", "notice:<providerId>", "palette"
+  setPreference?(name: string, value: string | null): void | Promise<void>;
+}
+export interface AiProvenance {
+  readonly provider: string; readonly model: string; readonly prompt: string; readonly sentPrompt?: string;
+  readonly action?: string; readonly seed?: number; readonly cost?: AiCost; readonly createdAt: string; // ISO
+}
+export type AiActivity =
+  | { type: "start"; runId: string; provider: string; model: string; scope: AiScope }
+  | { type: "result"; runId: string; images: number; cost?: AiCost; warnings: readonly AiWarning[] }
+  | { type: "error"; runId: string; code: AiErrorCode | AiCoreRefusal }
+  | { type: "cancel"; runId: string }
+  | { type: "commit"; runId: string; mode: AiCommit; layerId: string; frameId: string; label: string; provenance: AiProvenance };
+
+// ───────── errors ─────────
+export type AiErrorCode = "auth" | "forbidden" | "quota" | "rate-limit" | "refused" | "too-large" | "unsupported"
+  | "invalid" | "network" | "timeout" | "cancelled" | "unavailable" | "bad-response";
+export type AiCoreRefusal = "stale" | "policy" | "memory" | "busy" | "empty";
+export interface AiFailure {
+  readonly code: AiErrorCode;
+  readonly message: string;                    // user-facing, already redacted
+  readonly status?: number;
+  readonly retryAfterMs?: number;
+  readonly detail?: string;                    // redacted provider text for "Details"; never shown by default
+}
+// Runtime (src/ai/ai-http.ts, re-exported by pixiful/ai):
+//   class AiError extends Error implements AiFailure { name = "AiError" }
+//   isAiError(e): e is AiFailure   — duck-typed on name + code, so third parties need no import
+```
+
+### 3.3 Contract rules (normative)
+
+- `connect` is pure construction with no network. `models` and `verify` are free reads. Only `run` may bill.
+- `run` resolves with at least one image, or throws an `AiFailure`. It never retries a submit. It may retry a **free, idempotent read** (a job poll) up to 3 times with backoff on `network` or 5xx, because the job is already paid for.
+- On `ctx.signal` abort, a provider with a remote job sends `DELETE` best effort, without the aborted signal and without `keepalive`, then throws `cancelled`.
+- `fit: "exact"` means the provider padded to its size step and cropped back itself. If an "exact" image has the wrong size, core treats it as `"resample"` and adds a warning.
+- A provider must not keep `request.source` or `mask` after `run` settles, must not log, and must not put the key in a URL, an error, a warning or `sentPrompt`.
+- Every string a provider returns (labels, warnings, messages) is rendered with `textContent`. Never as HTML.
+
+## 4. The three built-in adapters
+
+Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentials: "omit"`, `cache: "no-store"`, `redirect: "error"`, `referrerPolicy: "no-referrer"`. JSON bodies only, except OpenAI edits, which are multipart. Never attach a `Request`, `Headers` or init object to an error, because they carry the key.
+
+### 4.1 PixelLab (`api.pixellab.ai/v2`, `Authorization: Bearer`)
+
+- **Models (static data):** one, `pixel-art` ("Pixel art"): `output "pixel"`, `edit "mask"`, `transparency "native"`, `palette "enforce"`, `limits { maxWidth: 400, maxHeight: 400 }` for create and **200** for masked edits (core reads the stricter limit; see below), `maxCount 1`, `timeoutMs 600000`. Actions: `pixelate` ("Convert to pixel art"; `image-to-pixelart`, needs a source, no prompt) and `remove-background` (≤ 400², needs a source). Pro, Pro Flash and Animate are v1.1, as separate models with their own cost hints.
+- **Size handling (HOW):** pixen pads the requested size to multiples of 4, squares it below 32, crops back and returns `fit: "exact"`. If the target exceeds the endpoint maximum (pixen area > 512², pixflux > 400), the adapter generates at the largest size with the same aspect, returns `fit: "resample"` and warns: "PixelLab made this at W×H; Pixiful scaled it up." `no_background` is sent only when the area is ≤ 65,536. Otherwise the adapter warns, and core keys out the background.
+- **Masked edit:** `/inpaint` (≤ 200 per side) with `inpainting_image`, `mask_image` (`ctx.codec.maskPng(mask, { change: "white" })`) and `color_image` (a 1×N strip of the palette) when one is set. **Pro Flash is not used as a silent fallback:** it costs about 3×, saves to the user's PixelLab gallery and has a different privacy footprint. Over 200 px the adapter throws `too-large`. Overrule: the research suggested an automatic Pro Flash fallback.
+- **Jobs:** detect a job by `background_job_id`, not by status code. Poll `GET /background-jobs/{id}` at 2 s, then ×1.5 up to 8 s. Report `queue_position` and `estimated_wait_seconds`, never `progress`. Read results as `last_response.images ?? [last_response.image]` as base64, **never `image_url`** (it has no CORS). Charge: the final job's `usage`.
+- **Cost:** `usage.type === "usd"` → `{ usd }`; `"generations"` → `{ units: { amount, unit: "generations" } }`. `verify` = `GET /balance`, which yields "$24.21 credits · 0 generations left". `estimate` is omitted in v1, because `/pro-flash/cost` covers only Pro Flash.
+- **Errors:** 401 → auth, 402 → quota, 400/422 → `invalid` (keep `detail[0].msg` in `detail`), 429/529 → rate-limit, 5xx → unavailable.
+
+### 4.2 OpenAI (`api.openai.com/v1`, `Authorization: Bearer`, optional `baseURL` for compatible services)
+
+- **Models:** seed data plus a live filter. `models()` calls `GET /v1/models` (a free read, and its 401 is readable) and keeps ids matching `/^gpt-image-/` that also appear in the seed table. Unknown `gpt-image-*` ids get default capabilities: `output "image"`, `edit "mask"`, `transparency "native"`, `palette "hint"`, `maxCount 4` (the UI sends 1), sizes `1024x1024`, `1536x1024`, `1024x1536`. **Confirm exact ids at implementation time.** The research reports that `gpt-image-1` was retired in October 2026, so no id is hard-coded as the default. The default is the first seed id the key can access.
+- **Create:** `POST /images/generations` with JSON `{ model, prompt, n, size, quality: "low"|"medium"|"high" (option, default "medium"), background: "transparent"|"opaque", output_format: "png" }`. Pick the size whose aspect is closest to the target.
+- **Edit:** `POST /images/edits` (multipart). The source is upscaled by an integer factor so the longest side is ≤ 1024 (box-downscaled first if it is larger), then padded, transparent and centered, onto the chosen canvas. The mask uses the same transform with `change: "transparent"` and must be a PNG with alpha. The adapter crops the content box back out of the result and returns `fit: "resample"`.
+- **Prompt wrapping:** `"{prompt}\n\nPixel art, {w}×{h} pixels, hard edges, no anti-aliasing, flat colors[, only these colors: …][, plain single-color background]."` It is recorded as `sentPrompt`, so provenance shows exactly what was sent.
+- **Cost:** `usage` tokens → `{ units: { amount: total_tokens, unit: "tokens" }, note: "Billed by OpenAI" }`. **No USD figures**, because prices churn and a stale price is worse than none.
+- **Errors:** a 401 on a POST carries no CORS headers, so it arrives as `TypeError`. The runtime then calls `verify()` once (free) to turn `network` into `auth` when the key is bad (§10). Other mappings: `moderation_blocked` → refused; 403 organization verification → forbidden; 429 with `insufficient_quota` → quota; other 429s → rate-limit.
+
+### 4.3 Gemini (`generativelanguage.googleapis.com/v1beta`, header `x-goog-api-key`, never `?key=`)
+
+- **Models:** seeds `gemini-2.5-flash-image`, `gemini-3.1-flash-image-preview` and `gemini-3-pro-image-preview`, filtered by a free `GET /v1beta/models` (**CORS for this GET is unverified; test it**). All: `output "image"`, `edit "source"` (no mask), `transparency "none"`, `palette "hint"`, `maxCount 1`.
+- **Request:** `POST /models/{id}:generateContent` with `{ contents: [{ parts: [{ text }, { inline_data: { mime_type: "image/png", data } }?] }], generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } } }`. The aspect ratio is the supported value closest to the target. The source is upscaled as for OpenAI, with no padding. The prompt is wrapped as for OpenAI and always asks for a plain background when `background === "transparent"`.
+- **Response:** take the first `candidates[0].content.parts[].inlineData`. A `promptFeedback.blockReason` or `finishReason` in `SAFETY`, `IMAGE_SAFETY` or `PROHIBITED_CONTENT` → refused. No image part → bad-response, with the text part kept as `detail`. `usageMetadata.totalTokenCount` → token units.
+- **Notice line:** "Google adds an invisible SynthID watermark to every generated image."
+
+### 4.4 AI SDK bridge (`pixiful/ai/ai-sdk`)
+
+```ts
+export interface AiSdkImageModelLike {                    // structural mirror; never imports "ai"
+  readonly specificationVersion: "v2" | "v3" | "v4";
+  readonly provider: string; readonly modelId: string;
+  readonly maxImagesPerCall?: number | unknown;
+  doGenerate(o: {
+    prompt: string; n: number; size: `${number}x${number}` | undefined; aspectRatio: `${number}:${number}` | undefined;
+    seed: number | undefined; files?: { type: "file"; mediaType: string; data: Uint8Array }[]; mask?: { type: "file"; mediaType: string; data: Uint8Array };
+    providerOptions: Record<string, Record<string, unknown>>; abortSignal?: AbortSignal; headers?: Record<string, string | undefined>;
+  }): PromiseLike<{ images: string[] | Uint8Array[]; warnings: unknown[]; usage?: { totalTokens?: number } }>;
+}
+export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: {
+  id: string; label: string; origin?: string; model?: Partial<AiModelInfo>;
+  mask?: "transparent" | "white";              // opt in only when the host knows the model's convention
+  providerOptions?: Record<string, Record<string, unknown>>;
+}): AiProviderDefinition;                        // auth "host": the key lives in the host's SDK instance
+```
+
+**Decision: ship it in v1, on its own subpath, built last.**
+
+- **Why it is worth it:** it answers the owner's AI SDK question at zero cost to everyone who doesn't use it. It turns "any AI SDK image provider" (fal, xAI, Together and community providers) into a one-line host integration. And it is about 60 lines.
+- **Churn:** a new spec version arrives about every 6 months. The mirror accepts `v2` to `v4` and **throws at creation** for any other version ("This AI SDK image model uses spec vN. Update Pixiful."), so a mismatch is loud, never silent. A type-level test compiles real `ImageModelV2`, `V3` and `V4` values against the mirror (§12.1).
+- **Behavior:**
+  - `edit` is `"none"` for v2 models (no `files`), otherwise `"source"`. It becomes `"mask"` only if `info.mask` is set. Overrule: the research's sketch sent the mask whenever possible, but the mask convention per SDK provider is unverified, and core clips anyway.
+  - `size` is sent only if `info.model.limits` or explicit sizes exist. Otherwise `aspectRatio` is sent.
+  - Results come back as `fit: "resample"`. There is no progress.
+  - The AI SDK's own `maxRetries` does not apply, because `doGenerate` is called directly.
+
+## 5. Normalization (core, `ai-normalize.ts`)
+
+Core always runs the same pipeline, whichever provider produced the result. It works on `PixelBuffer` and is pure, so it can be unit-tested in Node.
+
+| # | Step | Rule |
+|---|---|---|
+| 0 | Decode | `decodeImage(blob)` (refuses > 4096 or > 256 MB). A raster is used as is. |
+| 1 | Key out the background | Only if `background === "transparent"` and (`transparency === "none"`, or the result has no pixel with alpha < 255). Done **at full resolution, before resampling**. Take the most common border color (RGB quantized to 5 bits). If ≥ 60% of border pixels lie within RGB distance 24 of it, flood-fill from every matching border pixel with tolerance 24 and set alpha 0. Otherwise leave it and warn "No plain background to remove". |
+| 2 | Fit | `exact` at the target size → skip. Otherwise crop to the target aspect, centered, then **downscale by dominant color**: for each target pixel, the most frequent quantized color in its source block. Alpha is decided by block majority, and ties go to the color nearest the block mean. **Upscale by nearest neighbor** when the result is smaller. This keeps flat pixel-art blocks crisp where an average would blur them. |
+| 3 | Alpha | Threshold at 128 → 0 or 255. |
+| 4 | Palette | `"document"` (default when `output === "image"` or `palette.strict`): snap each opaque pixel to `editor.paintPalette ?? doc.palette` with `nearestColor` (the weighted RGB from `gif.ts`). `"limit N"`: `medianCut` and then snap. `"keep"`: skip. The strip has a one-tap toggle. The palette itself never changes as a side effect. |
+| 5 | Clip | If `mask` is set, pixels outside the mask become alpha 0 for `new-layer` and are left untouched for `replace`. **This runs for every provider, including those that mask natively.** OpenAI masks are known to leak, and the cost is one pass. |
+
+- Candidates are stored **as PNG blobs** (at most 6 per scope) and decoded on preview, so a 2048² candidate does not hold 16 MB of raw pixels.
+- Normalization runs on the main thread. At 1024² input it takes a few milliseconds. A worker is rejected (§14).
+
+## 6. Scope, capture, commit
+
+### 6.1 What core sends (WHAT)
+
+| State at Generate | Scope | `size` (window) | `source` | `mask` | `background` | Default commit |
+|---|---|---|---|---|---|---|
+| Selection exists | `selection` | Selection bounds plus a margin of `clamp(round(0.5·max(bw,bh)), 4, 64)`, clamped to the document. Pixel models are also clamped to `limits`, shrinking the margin first. | The **visible composite** of the frame in the window (the model needs context) | The selection, cropped to the window | `transparent` if the source has any alpha < 255, else `opaque` | `new-layer` holding only the masked pixels |
+| No selection, active layer has pixels | `layer` | The whole document | The active layer's cel (`readRect` with `committed: true`) | none | as above | **`replace`**, one undo step, previewed first. Overrule: the UX default of a new layer would show the old layer through the new layer's transparent areas. |
+| No selection, empty layer, or the user picks "New layer" | `create` | The whole document (or the selection bounds, if chosen from the scope menu) | none | none | `transparent` | `new-layer` |
+
+- **Before capture:** `editor.cancelStroke()`, then `editor.commitFloating()`. A pending Move becomes its own earlier undo step and never leaks into the request.
+- **Guard (free, before the paid call):**
+  - prompt empty (unless an action does not need one) → disabled with a reason;
+  - prompt longer than `maxPromptLength`;
+  - pixel model and the window exceeds `limits` → `too-large`, which names the limit;
+  - `allow` filters;
+  - one run already active → `busy`.
+- **Captured:** the `doc` object, `doc.sessionId`, `layerId`, `frameId`, `{ width, height }` of the document, the window, a mask copy and a source copy. These copies are the only pixels that leave the editor, and they are released when the run settles.
+
+### 6.2 Commit (one undo step, policy-checked)
+
+- **`new-layer`** (`commitNewLayer`):
+  1. Call `cancelStroke()` and `commitFloating()` again, then check `doc.can("layers")`.
+  2. In `doc.batch(label, …)`, call `addLayer(uniqueName, index above the captured layer, or the top if it is gone)`, then `writeCels([{ layerId, frameId, x, y, width, height, data }], { label, origin: "user" })`.
+  3. If every pixel is transparent, write nothing → `empty`.
+  4. Set `activeLayerId` and emit `state`.
+- **`replace`** (`commitReplace`):
+  1. Check `editor.canPaint()`, then `doc.beginEdit(layerId, frameId, label)`.
+  2. Write the result through the mask (or over the whole window for `layer` scope) **onto the current cel**, not the captured copy. This keeps edits the user made during the run outside the mask.
+  3. Call `touch(window)`, then `commit()`. If `commitRefused`, the result is `policy`.
+- **Names:** the label and the layer name are both "Generated: «first 4 words, ≤ 24 chars»", made unique the way `uniqueLayerName` does.
+- **Host policy:** under `fixed-structure` (`layers: false`), `new-layer` is unavailable. The surface offers `replace` only, or explains: "This app doesn't allow new layers here." Write boundaries, `writable` and `preflight` apply through `writeCels` and `CelEdit`. A refusal keeps the candidates and shows the refusal's own reason.
+- **Budgets:** `MemoryBudgetError` or an oversize history group → `memory`. The batch reverts and the candidates are kept.
+
+### 6.3 Stale results
+
+Checked when the results arrive and again at Done:
+
+| Change since capture | Behavior |
+|---|---|
+| `editor.doc !== captured.doc`: New, Open, project load or a host `load()` | Discard the run. Toast: "Pixiful discarded the AI result because a different drawing is open." Code `stale`. |
+| Document width or height changed (resize, crop) | Discard (`stale`): "The canvas size changed while the AI was working." |
+| Target frame deleted | Discard (`stale`). |
+| Target layer deleted | `new-layer`: insert at the top. `replace`: unavailable, so offer New layer. |
+| Pixels changed under the window | Allowed. A new layer never overwrites anything, and `replace` writes onto current pixels only inside the mask. |
+| Workspace destroyed (element removed or re-inserted, `editImage` closed) | `Workspace.destroy()` calls `aiSurface?.destroy()`: abort all runs (PixelLab sends `DELETE`), drop connected providers and keys, and remove overlays. |
+
+## 7. Progress, cancellation, timeouts, cost
+
+- **One run per editor.** The surface shows the stage, elapsed seconds, the queue position or ETA when known, and **Stop**.
+- **The signal is composed manually** (`AbortController` plus listeners) from Stop, the timeout (`model.timeoutMs`) and destroy. Do not depend on `AbortSignal.any`.
+- **Messages after aborting:**
+  - user Stop → "Stopped. {Provider} may still bill for this request." For a PixelLab job that was still queued: "Stopped before it started; PixelLab doesn't bill queued jobs."
+  - timeout → `timeout`, with the same billing caveat.
+- **Cost display:**
+  - **Before the click:** the host's `costLabel`, or the model's `costHint`, or "Billed by {Provider}".
+  - **After the result:** `AiCost` formatted as "$0.006", "1 generation" or "4,160 tokens · billed by OpenAI".
+  - There is no per-run confirmation dialog (principle 5). The first-send notice is the only modal.
+- **No automatic retries.** A rate-limit message shows `retryAfterMs` when known. "Try another" is an explicit, paid click.
+
+## 8. Host API and the standalone app
+
+### 8.1 Hosts
+
+```ts
+import { createPixelEditor } from "pixiful";
+// Host-run provider (PixelDoll): no key in the page, the host's own quotas and costs.
+const pixelDollLab: AiProviderDefinition = {
+  id: "pixeldoll-pixellab", label: "PixelLab via PixelDoll", origin: "PixelDoll", auth: "host",
+  costLabel: "Uses PixelDoll credits", notice: [],
+  connect: async () => ({
+    models: () => [{ id: "pixel-art", label: "Pixel art", output: "pixel", edit: "mask", transparency: "native",
+                     palette: "enforce", limits: { maxWidth: 200, maxHeight: 200 }, maxCount: 1 }],
+    run: (req, ctx) => myServer.generate(req, ctx.signal),   // returns AiResult
+  }),
+};
+await createPixelEditor(el, { ai: {
+  providers: () => (session.aiAllowed ? [pixelDollLab] : []),   // re-read on open: per-session control without new methods
+  allow: { scopes: ["selection", "create"], commit: ["replace"] },
+  notice: false,                                                // PixelDoll's own terms cover it
+  onActivity: (e) => { if (e.type === "commit") provenance.save(e.layerId, e.provenance); },
+}});
+```
+
+- **No AI by default in embeds.** Without `ai`, the editor shows no row, no action and no shortcut, and makes zero bytes of AI requests. This overrules the UX proposal of a `capabilities.ai` policy flag: presence of `ai` is the switch, and `providers()` returning `[]` turns it off per session.
+- **BYOK in an embed** is enabled only when the host lists an `auth: "key"` definition (for example `pixelLab()` from `pixiful/ai`). To disable user keys, don't list any. Host and user keys can coexist in one list by design, because they are separate definitions with separate labels. Overrule: the UX research said "never mix". Mixing is harmless when each row says who bills.
+- **Restricting models:** `allow.model(providerId, model)`. **Restricting what AI may change:** `allow.scopes` and `allow.commit`. The host's `EditPolicy` still applies on top.
+- **Chrome:**
+  - `"full"`: Edit menu row, selection action and shortcut.
+  - `"minimal"`: selection action and shortcut only.
+  - `"none"`: no AI surface. Such hosts call providers themselves and write through `controller.execute({ type: "transaction" … })`.
+- **No new element or controller method in v1.** The thunk covers runtime changes, and the loader stays under 3 KiB. Add `controller.setAi()` only if a host needs push updates.
+
+### 8.2 Standalone app (`app/main.ts`)
+
+```ts
+el.options = { /* … */,
+  ai: async () => {
+    const [{ pixelLab, openAi, gemini }, { appAiStorage }] = await Promise.all([import("../src/ai/index.js"), import("./ai-storage.js")]);
+    return { providers: [pixelLab(), openAi(), gemini()], storage: appAiStorage };
+  },
+};
+```
+
+`app/ai-storage.ts`:
+
+- `persistence: ["session", "device"]`, where `"session"` is the default.
+- `"session"` → `sessionStorage["pixiful:ai-key:<id>"]`. This survives the PWA's update reload in the same tab and dies with the tab.
+- `"device"` → `localStorage`, and removes the session copy. It is offered only as the unchecked "Remember on this device" option.
+- `getKey` checks the session copy first, then the device copy. `removeKey` clears both.
+- Preferences (`model`, `notice:<id>`, `palette`) go to `localStorage["pixiful:ai:<name>"]`. They are not secret.
+- No IndexedDB. The autosave and recovery databases never see AI data.
+
+The key dialog ("AI providers", the only other modal):
+
+- one row per definition, with a status: *Not set*, *Checking…*, *Ready · $24.21 credits* or *Rejected*;
+- the flow is paste → **Check** (`verify`) → Save;
+- **Remove**, plus "Get a key" (`key.getUrl`), Terms and Privacy links;
+- the input is `type="password"`, `autocomplete="off"` and `spellcheck="false"`, and sits in no `<form action>`. It is cleared after saving. A saved key is displayed only as "••••" plus its last 4 characters.
+
+## 9. Keys, network and legal notice
+
+### 9.1 Key handling rules
+
+| Rule | How it is enforced |
+|---|---|
+| The editor stores nothing | Keys live only in `AiRuntime`'s connected-provider closures, are never reachable from element or controller state, and are dropped on destroy. Persistence happens only through the host or app `AiStorage`. |
+| Never in URLs | Gemini uses `x-goog-api-key`. Keys are never accepted from query strings or `postMessage`. A unit test asserts that every request URL in the adapter fixtures is key-free. |
+| Never in project files, exports, autosave or recovery | The document model has no AI fields in v1. E2E: save the project, export, read IndexedDB, and assert the key's marker string is absent. |
+| Never echoed | `redact(text, key)` runs on every message, `detail` and warning. It removes the literal key and the patterns `Bearer\s+\S+`, `sk-[\w-]{16,}`, `AIza[\w-]{30,}` and `x-goog-api-key\S*`. Errors never hold a `Request` or `Headers` object. There is no `console` logging in `src/ai/`, and a lint test greps for it. |
+| XSS | Any script running in the page can read the key, whatever the storage, because it can wrap `fetch`. Mitigations: everything renders through `textContent` (`h()`'s `html:` only takes vendored icons), keys are never in attributes, `localStorage` needs an explicit opt-in, and the standalone origin `pixiful.app` must stay single-purpose (no user content, no third-party scripts, no other apps on the origin). |
+| Service worker | `app/pwa-worker.js` already ignores non-GET requests and cross-origin GETs fall through (`:163-181`). Add an explicit first line, `if (url.origin !== self.location.origin) return;`, so job polls and `/v1/models` can never be cached, even if the scope logic changes. E2E asserts that `caches` holds no provider URL. |
+| Host CSP | Document in `docs/project/known-issues.md` and the embedding guide: `connect-src https://api.pixellab.ai https://api.openai.com https://generativelanguage.googleapis.com` (only those used), plus the host's own endpoint for `auth: "host"`. The lazy AI CSS uses constructable stylesheets, so it needs no `unsafe-inline`. |
+| Standalone CSP (recommended follow-up) | A `<meta http-equiv="Content-Security-Policy">` in `app/index.html` with that `connect-src` and `img-src 'self' blob: data:` limits where an injected script could send a key. It needs its own e2e pass; it is not a blocker. |
+
+### 9.2 First-send notice
+
+Shown once per provider origin, before the first paid call. "Send" is recorded with `setPreference("notice:<id>", "1")`. It is skipped when the host sets `notice: false`.
+
+> **Send to {label}?**
+> Your prompt and the pixels in {scope, e.g. "the selection (24×18)"} go directly from this browser to **{origin}** using your key. Pixiful has no server and never receives them. {label} bills your account, and its terms apply to what you send and get back. Pixiful is not affiliated with {label}.
+> {definition.notice lines}
+> [Cancel] [Send]
+
+Provider lines:
+
+- **PixelLab:** "PixelLab may keep a copy in your PixelLab account."
+- **OpenAI:** "OpenAI may keep requests for a limited time to check for abuse."
+- **Gemini:** "Google adds an invisible SynthID watermark to generated images. On the free tier, Google may use what you send to improve its products." (**Verify** the current Gemini API terms before shipping.)
+
+For a host provider, the generic paragraph becomes: "Your prompt and the pixels in {scope} go to {origin}." The host's `notice` string replaces it, and `notice: false` removes it.
+
+The "AI providers" dialog shows, under the list: "Pixiful is not affiliated with these providers. Each provider's terms and privacy policy apply." Each row carries its links. Provider names appear as plain text: no logos and no implied endorsement.
+
+### 9.3 Legal prerequisites (owner)
+
+- **PixelLab terms §2.2** ask developers building "your own service" to contact PixelLab. Before the built-in PixelLab adapter is enabled on pixiful.app, email support@pixellab.ai. Describe it as client-only BYOK, with no relay, resale, key custody or Pixiful account, and ask about naming "PixelLab" in the picker. The adapter code and tests can land before the reply. The app wiring (`pixelLab()` in `app/main.ts`) waits for it. Hosts that call PixelLab with their own agreement are unaffected.
+- **OpenAI:** the key-safety guidance warns developers against shipping *their own* key in client code. Here the user's own key is entered by the user, which is the accepted BYOK pattern. The notice makes billing and data flow explicit.
+- **Google:** Gemini API Additional Terms (minimum age, free-tier data use, any regional limits on the unpaid tier). Verify, and reflect them in the Gemini notice line.
+- **Output rights** come from each vendor, not Pixiful. PixelLab forbids using outputs to train other models. README, "AI providers" section: "Generated images can resemble existing work; you are responsible for how you use them."
+- **Design-principle amendments** (with the code, not before):
+  - Principle 7: "…no globals, **no network of its own: the editor only fetches image URLs the host passes in and, when the user asks, calls an AI provider the user or host configured**, host-owned data."
+  - Principle 5: "No confirmation dialogs except before discarding unsaved work **or before the first request to each AI provider**."
+  - `known-issues.md:52`: "The editor makes no network requests of its own; AI requests go only to a provider the user or host configured."
+
+## 10. Error taxonomy
+
+The runtime classifies anything a provider throws:
+
+1. A duck-typed `AiFailure` is used as is.
+2. `AbortError` becomes `cancelled`, or `timeout` when the timeout fired.
+3. `TypeError` becomes `network`. If the provider has `verify`, it is called once, and an `auth` result replaces `network`.
+4. Anything else becomes `unavailable`, with its redacted `String(e)` as `detail`.
+
+| Code | Typical source | Message shown (`{P}` = provider label) |
+|---|---|---|
+| `auth` | 401, failed `verify` | "{P} didn't accept the key. Check it in AI providers." |
+| `forbidden` | 403, organization not verified, model not enabled | "Your {P} account can't use this model yet. {detail}" |
+| `quota` | PixelLab 402, OpenAI `insufficient_quota` | "Your {P} account is out of credit. Add credit in your {P} account, then try again." |
+| `rate-limit` | 429, 529 | "{P} is busy or you've hit its rate limit. Try again in {n} seconds." (omit the time if unknown) |
+| `refused` | Content policy or safety block | "{P} declined this prompt or image. Try different words." |
+| `too-large` | Guard or adapter | "{P} can change at most {W}×{H} pixels at once. Select a smaller area." |
+| `unsupported` | Missing model capability | "{model} can't do this. Choose another model." |
+| `invalid` | 400, 422 | "{P} rejected the request. This is likely a Pixiful bug. Details: {detail}" |
+| `network` | `TypeError`, CORS, offline | "Couldn't reach {P}. Check your connection; if this keeps happening, check your key in AI providers." |
+| `timeout` | Run exceeded `timeoutMs` | "{P} took too long and Pixiful stopped waiting. {P} may still bill for this request." |
+| `cancelled` | Stop | "Stopped. {P} may still bill for this request." |
+| `unavailable` | 5xx, unknown | "{P} had a problem. Try again later." |
+| `bad-response` | No image, undecodable | "{P} didn't return an image. Try again or rephrase." |
+| `stale` (core) | §6.3 | As in §6.3 |
+| `policy` (core) | Host refusal, locked or hidden layer | The refusal's own reason (the existing `refused` toast) |
+| `memory` (core) | Memory or history budget | The existing `MemoryBudgetError` message |
+| `busy` (core) | A second run | Generate is disabled, with the tooltip "Already generating" |
+| `empty` (core) | Result fully transparent after clipping | "The result was empty inside the selection. Try another." |
+
+Messages never include the key, request headers or URLs that contain parameters. `detail` is hidden behind a "Details" disclosure.
+
+## 11. Eager integration (the only bytes in the editor chunk)
+
+1. `Workspace` keeps `aiSurface?: AiSurface` (type-only import) and `loadAi()`, which runs `import("../ui/ai/ai-surface.js")` once and passes a small `AiHost` object: `{ editor, viewport, root, app, notify, announce, dialog, openPopover, options: this.opts.ai }`, following the `ControllerHost` pattern.
+2. Edit menu row "Generate…" (shown when `opts.ai` is set).
+3. A selection action "Generate…" (shown when a selection exists and `opts.ai` is set).
+4. The shortcut. **Not ⇧⌘A**, because it conflicts with `selectAll` at `workspace.ts:1551` and with Chrome's tab search. The UX card chooses the key after an audit.
+5. `destroy()` calls `aiSurface?.destroy()`.
+
+Target: ≤ 0.5 KiB gzip added to `mount-*.js`, measured as a before/after delta in the PR.
+
+## 12. Testing plan
+
+### 12.1 Unit (Vitest, Node)
+
+- **Adapters:** `test/unit/ai-pixellab.test.ts`, `ai-openai.test.ts`, `ai-gemini.test.ts` with an **injected `fetch`** and a fake `ctx.codec` (Node has no canvas). Fixtures are recorded, sanitized responses under `test/unit/fixtures/ai/`, with base64 PNG data taken from the 32×32 samples in the research scratchpad. They assert:
+  - endpoint choice per input combination (§3.1);
+  - golden request bodies (padding to multiples of 4, mask polarity, `no_background` area rule, palette strip, prompt wrapping);
+  - result parsing (`images ?? [image]`, ignoring `image_url`, Gemini `inlineData`);
+  - cost mapping;
+  - the full error table (§10);
+  - job polling with fake timers: queue then progress then done, poll retry on 503, no retry on submit;
+  - **abort sends `DELETE`** with the auth header and without the aborted signal.
+- **Security:** the key marker `sk-TESTKEY-DO-NOT-LEAK-0123456789` (or the vendor-shaped equivalent) must be absent from every URL, error `message`, `detail`, warning and `sentPrompt` across all fixtures. The `redact()` patterns are tested directly. A grep test finds no `console.` in `src/ai/**`.
+- **Normalization** (`ai-normalize.test.ts`, pure):
+  - background keying: plain border keyed, busy border warns, a subject touching the border stays;
+  - dominant-color downscale on synthetic 8×-scaled art, which must round-trip exactly;
+  - nearest-neighbor upscale;
+  - alpha threshold;
+  - palette snap through `nearestColor`;
+  - mask clip for both commit modes;
+  - an "exact" image with the wrong size becomes resample plus a warning.
+- **Commit and runtime** (Editor harness, `test/unit/ai-commit.test.ts`):
+  - one history entry for each mode, with exact undo and redo;
+  - a pending floating block becomes its own earlier step;
+  - `fixed-structure` → `new-layer` is refused and `replace` works;
+  - `writable` and `preflight` refusals keep the candidates;
+  - an all-transparent result writes nothing;
+  - stale document, deleted frame and deleted layer (§6.3);
+  - `destroy` aborts;
+  - `origin: "user"` in the host commit feed;
+  - the guard refuses `too-large` with no `fetch` call;
+  - `TypeError` plus a failing `verify` → `auth`.
+- **Bridge types:** `test/types/ai-sdk-bridge.ts` compiles under `npm run typecheck`. It assigns declared `ImageModelV2`, `V3` and `V4` values from `@ai-sdk/provider` to `AiSdkImageModelLike`. This needs a **types-only devDependency** (Apache-2.0, never bundled) and **owner approval** to install. Runtime test: an unknown `specificationVersion` throws.
+
+### 12.2 End-to-end (Playwright, `test/e2e/ai.spec.ts`)
+
+- **Setup:**
+  - `test.use({ serviceWorkers: "block" })`;
+  - routes for `https://api.pixellab.ai/**`, `https://api.openai.com/**` and `https://generativelanguage.googleapis.com/**`;
+  - **`OPTIONS` answered** with `Access-Control-Allow-Origin` (reflected), `-Methods` and `-Headers` (`authorization, content-type, x-goog-api-key`), and every response carries ACAO;
+  - one negative case leaves ACAO off an OpenAI 401 and expects the `network` → `verify` → `auth` path.
+- **Run with:** `npm run build:app` first; each concurrent run gets its own `PE_TEST_PORT_BASE`, `--output` and `--reporter=list`.
+- **Cases:**
+  - Empty state: no `ai` option means no row, no action and **no request to any provider origin** (route spy).
+  - Key dialog: paste → Check → Save. Session by default; "Remember on this device" writes `localStorage` only when checked; Remove clears both.
+  - Notice: shown once per provider; Cancel sends nothing.
+  - Create (PixelLab sync) → candidate → Done → one new layer; Undo removes it.
+  - Selection edit (PixelLab inpaint, OpenAI edit): pixels outside the selection are byte-identical after Done.
+  - Gemini: background keyed out, warning shown, SynthID line in the notice.
+  - PixelLab job: queue position shown, then Stop → `DELETE /background-jobs/{id}` observed, then the Stop message.
+  - Errors: 402, 429 and a safety block each show their §10 message.
+  - Stale: New document during a slow route → result discarded with a toast.
+  - Host: a fixed-structure host page under `/lib/` with an `auth: "host"` provider. Replace only, a preflight refusal shown, `onActivity` commit received with provenance and no key field.
+  - Key leak sweep: after a run, the key marker is absent from every request URL, `console` messages, downloaded project JSON, exported PNG metadata, IndexedDB contents and `caches`.
+  - Compact 280×280 host: sheet layout and Stop reachable.
+- **Accessibility:** add the prompt bar (idle, running, results, error), the key dialog and the notice to `test/e2e/a11y.spec.ts`.
+- **Integration** (`scripts/integration.mjs`): the strict TypeScript consumer imports `pixiful/ai`, `pixiful/ai/pixellab` and `pixiful/ai/ai-sdk` from the packed tarball, and a Node import of `pixiful/ai` does not touch the DOM at import time.
+
+### 12.3 Live smoke test (opt-in, never in CI)
+
+- `test/live/pixellab.live.test.ts` runs through a new `vitest.live.config.ts` and `npm run test:live`. It uses `describe.skipIf(!process.env.PIXELLAB_SECRET)`.
+- Calls: `GET /balance`, one `create-image-pixen` at 32×32 (about $0.006), then one deliberately bad key whose error must not contain it.
+- It asserts a 32×32 RGBA image and that `usage` was parsed.
+- The secret is read once into a local variable. It is **never logged, never in snapshot or reporter output and never in a test title.** On failure, only `code` and `status` are printed.
+- An OpenAI or Gemini equivalent (`OPENAI_SECRET`, `GEMINI_SECRET`) follows the same rules. It closes the open success-path CORS question for OpenAI (§15), and must run from a real browser origin, not Node, to prove CORS.
+
+## 13. Size plan
+
+| Part | Target (gzip) | Enforcement |
+|---|---|---|
+| Loader (`index.js`) | Unchanged (types only) | Existing ≤ 3 KiB check |
+| Eager delta in `mount-*.js` | ≤ 0.5 KiB | PR before/after; existing soft editor target |
+| AI surface chunk (UI, runtime, normalize, commit, codec, styles) | ≤ 12 KiB | New soft target "AI surface (lazy)" |
+| Each adapter entry (`ai-pixellab.js`, …) including `ai-http` | ≤ 2 KiB | New soft target per entry |
+| First AI use (surface plus one adapter) | ≤ 14 KiB | Reported |
+| `ai-sdk.js` | ≤ 0.8 KiB | Reported |
+
+Additions to `scripts/size-check.mjs`:
+
+1. **Hard check:** for every file in `firstInteraction`, read `<file>.map`. If any `sources` entry matches `/src[\\/](ai|ui[\\/]ai)[\\/]/`, print `FAIL AI code is in the initial graph`. This is the same technique as the existing GIF codec report, and it is robust to chunk naming.
+2. **Hard check:** the static graph of each `dist/ai-*.js` entry must not contain a `mount-*` chunk or `core.js`, so adapters stay standalone.
+3. **Report:** the lazy AI surface is the `dynamicImports(mount)` entry whose map lists `src/ui/ai/ai-surface.ts`. Report `sum(graph(aiSurface) − firstInteraction)` as "AI surface (lazy)", and each `dist/ai*.js` graph as "AI adapter …".
+
+The PWA precaches the AI chunks (`app/pwa-build.ts:18-25`). That is acceptable for offline use, and the total is reported in release notes.
+
+## 14. Rejected alternatives
+
+| Alternative | Why rejected |
+|---|---|
+| Vercel AI SDK runtime (lazy) | About 139 KiB on first use against about 1.5 KiB for Pixiful's own adapters. It adds seven transitive runtime packages, breaking ADR-0001. It retries paid calls by default (`maxRetries: 2`) and always bundles the gateway. It has no PixelLab provider, no progress, no jobs and no palette or cost concepts ([tech-stack §1–2](../research/ai/tech-stack.md)). |
+| TanStack AI | 107 KiB for OpenAI alone (it wraps the `openai` SDK), and has no PixelLab support. |
+| `operation: generate | edit | inpaint` in the port | It puts a UI verb inside providers, and the UX rejects verb chips. The inputs present already determine the mode, and provider-declared `actions` cover the rest. |
+| Provider registry, global plugin loader or catalog URL | `PRODUCT.md` excludes plugins, and [host-controller §1](host-controller.md#1-decision) rejected a registry. Plain objects in `options` suffice. |
+| A Pixiful relay, proxy or backend | The owner rules it out permanently. All three v1 providers are browser-callable ([tech-stack §3](../research/ai/tech-stack.md#3-can-each-provider-be-called-directly-from-the-browser)). |
+| PixelLab MCP from the browser | JSON-RPC and SSE framing, a 158-tool surface, and no gain over REST. MCP belongs to hosts and agents. |
+| `capabilities.ai` policy flag | A public `Capabilities` change for something `ai` presence and `providers()` already control. |
+| Keys inside the editor's storage, IndexedDB, URL import or `postMessage` | They break the persistence boundary and widen exposure. Storage is the host's or the app's job. |
+| `localStorage` by default | Persists the key on shared machines and in profile backups. It is opt-in only. |
+| Automatic retries, or looping calls to reach `count` | Silent spend. "Try another" is explicit. |
+| Silent Pro Flash fallback for 201–256 px inpaints | About 3× the cost and saves to the user's gallery. That must be a visible model choice. |
+| Fetching PixelLab `image_url` | No CORS, so it would taint the canvas. Use base64 instead. |
+| Provenance in the project format (v1) | A format version bump and a migration. Hosts get it through `onActivity` now; a separate card covers the file format. |
+| Commit helpers in the eager `Editor` | They would cost eager bytes for a lazy feature. Making `canPaint` public costs 0 bytes. |
+| Normalization in a worker | Inputs are ≤ about 1536², so the cost is milliseconds, while a worker adds an inline-worker chunk and `worker-src` CSP friction. |
+| Imagen | Its API is shut down, according to the AI SDK changelog. |
+| Retro Diffusion, Replicate and BFL as built-ins (v1) | Not part of the owner's v1 set. Replicate and BFL send no CORS headers, and Retro Diffusion allowlists only localhost. Hosts can add them as `auth: "host"` providers, or through the bridge. |
+| Streaming partial images (OpenAI `partial_images`) | v1.1. It needs SSE parsing and a preview path. |
+
+## 15. Open risks and verification debt
+
+1. **OpenAI success path from a browser:** the preflight is verified, but a successful keyed response is not. One keyed call from the pixiful.app console is needed ([tech-stack §3](../research/ai/tech-stack.md#the-definitive-answer-for-the-v1-core-set)). CORS has regressed twice before, so the release checklist gets a 60-second keyed smoke test.
+2. **Gemini `GET /v1beta/models` CORS:** unverified. If it fails, `models()` falls back to the seed list and `verify` uses a minimal `countTokens` call instead.
+3. **PixelLab §2.2 permission** blocks the app wiring (§9.3). **Needs decision.**
+4. **Gemini terms** (free-tier data use, age, any regional limits): verify the notice line.
+5. **Model churn:** OpenAI and Gemini ids change monthly. The seed tables are data, filtered by a live list. Budget a quarterly check.
+6. **AI SDK spec v5** will break the bridge loudly (by design). Updating it is one file plus the type test.
+7. **Same-origin exposure:** anything ever served on `pixiful.app` can read remembered keys. Keep the origin single-purpose, and consider the meta CSP (§9.1).
+8. **OpenAI mask leakage and general-model pixel quality:** core clipping and dominant-color resampling contain them, but quality on 16–32 px targets is unproven. Compare against PixelLab with fixed prompts before marketing OpenAI or Gemini as "pixel art".
+9. **Best-effort `DELETE`:** if the tab closes mid-job, PixelLab may finish and bill the job. The Stop message already says so.
+10. **Large documents:** a 2048² `replace` scope sends up to 16 MB of raw pixels, encoded as PNG and upscaled for general models. Downscale the source to ≤ 1024 for `output: "image"` models (done in the adapters) and keep pixel models within `limits`. Watch memory on mobile.
+11. **Shortcut and discoverability:** owned by the UX card. This spec reserves no key.
+12. **Devices:** the compact sheet with an on-screen keyboard needs real hardware.
+
+## 16. Build order
+
+1. Write `types.ts`, the runtime, normalization, commit and the eager hooks with a **test-only fake provider**. Add size-check guards and unit tests.
+2. Build the host provider path (`auth: "host"`), with an e2e host page, as the card's "prove the host path first".
+3. Build the PixelLab adapter, then OpenAI, then Gemini, each with fixtures, mocks and an e2e case.
+4. Wire the standalone app (`app/ai-storage.ts`, key dialog, notice), with PixelLab gated on §9.3.
+5. Build the AI SDK bridge, its type test and the integration import.
+6. Update the docs: public-api §4 (`ai` row) and a new §9, embedding guide (CSP), known-issues, the design-principle amendments and a README "AI providers" section.

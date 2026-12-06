@@ -1,0 +1,408 @@
+# AI in Pixiful: the UX decision
+
+Status: decision proposal, 2026-12-06. This is the adversarial review of two candidate designs for the board card **Add an AI prompt surface to the editor**. Design A is [ux-research.md §8](ux-research.md#8-recommendation-for-pixiful). Design B is the orchestrator's counter-proposal, a Generate tool. The final spec is a hybrid built mostly on B. It is written so an implementer can build it without asking further questions. Owner approval is still needed: it adds an eighth rail tool, though only for people who turn AI on.
+
+Inputs: PRODUCT.md, [design principles](../../design/design-principles.md), [workspace layout](../../design/workspace-layout.md), [menu guidelines](../../design/menu-guidelines.md), [ux-research.md](ux-research.md), [tech-stack.md §3](tech-stack.md#3-can-each-provider-be-called-directly-from-the-browser) and [codebase-integration.md](codebase-integration.md). I also tested the running app at 800×600 and at 280×280, with the Select tool, the selection actions, the main menu, the compact tool picker and the compact options popover.
+
+---
+
+## 1. What the live app taught me (facts that decide this)
+
+1. **The options bar has one meaning: it shows what the current tool does.** In the code (`fillOptions`, `src/ui/workspace.ts`), the bar shows the tool's main option and any option that is switched on. The ▾ popover on the tool glyph shows every option. Selection actions (flip, rotate, crop, erase) appear only for Select and Move. Deselect × appears for any tool while a selection exists. There is no other bar state today.
+2. **Edit is a submenu.** "Edit › Generate…" is therefore *two* clicks deep (Main ▾ → Edit → row). Design A's only way to create on an empty canvas is that path.
+3. **A selection survives tool switches.** `setTool` commits a floating block, but it does not deselect. A box drawn with Select is still there when another tool is picked.
+4. **At 280×280 there is no options bar and no rail.** The rail collapses to one tool button that opens a **4-column picker grid**. Seven tools leave one empty cell, so an eighth fills the grid exactly. The tool options become a glyph ▾ in the bottom dock, which opens a popover. Selection actions float as a small group just above the dock. Any AI surface for compact must live in that "above the dock" slot. A swapped options bar cannot be used, because there isn't one.
+5. **Free single-letter shortcuts.** `RESERVED_KEYS = "abcdefghilmnosuvwxyz"`, so the free letters are J, K, P, Q, R and T. PixelDoll already uses **J** (Joints host tool). R and T are Aseprite's Blur and Text, and Aseprite habits matter here. **P** is unused in `onKey`, is not a browser shortcut on its own (Ctrl+P is), and is a mnemonic for *prompt*.
+6. **Ctrl/⌘+Shift+A is taken twice.** Pixiful's `k === "a"` branch ignores Shift and selects all. Chrome also uses that chord for tab search. Any chord on A is out.
+
+---
+
+## 2. First-use stories, walked through both designs
+
+**Story 1: "I have no key yet."**
+- A: Main ▾ → Edit → "Generate with AI…" → setup dialog.
+- B: the same row, the same dialog.
+- Tie. Both cost one menu row when AI is off, and nothing in embeds.
+
+**Story 2: "Make me a sword sprite" on an empty 32×32 canvas, key already set.**
+- A: there is no selection, so no selection action. The user must know Main ▾ → Edit → Generate…, or the shortcut. The options bar then swaps into a prompt bar with a scope chip reading "New layer, 32×32". The user types and clicks Generate. A result floats, and Done commits it.
+- B: the Generate tool sits in the rail, visible. The user clicks it, the bar shows a prompt field, and they type "a sword", press Enter, then click Keep.
+- **B wins clearly.** In A the most common first request (create from nothing) has the most hidden entry.
+
+**Story 3: "Add a hat to my character."**
+- A: press M and drag a box over the head. The selection actions gain "Generate…". Click it, and the bar swaps (the flip and rotate buttons vanish). Type, then Generate.
+- B: click Generate (or press P), drag a box over the head, type "a red wizard hat", press Enter.
+- **B is one concept shorter.** A user who already made a box with Select keeps it, because selections survive tool switches. They just click Generate.
+- Both designs need the AI to *see the character*. Otherwise the hat is generated blind. B as written ("empty area → create") would get this wrong when the box covers empty space above the head. The spec below fixes the rule.
+
+**Story 4: "That's not right, try again / go back to drawing."**
+- A: Esc must first close results, then the bar, then the selection: three Escape layers plus a × that means "close the bar". The options bar no longer reflects the current tool, so pressing B for Pencil while the bar is open has to define an exit.
+- B: press B. The Pencil's options appear, as they do for every tool, and the prompt waits in the Generate tool for when the user comes back. Nothing new to learn.
+
+---
+
+## 3. Verdict: a hybrid, mostly B
+
+| Question | A (action + swapped bar) | B (Generate tool) | Decision |
+|---|---|---|---|
+| New concepts for the user | Prompt bar *mode* over the options bar, its × and open/closed state, scope chip, thumbnail strip, floating Done | One tool | **B** |
+| Consistency with Pixiful idioms | Breaks "the options bar shows the current tool" | Same as Shapes and Select: pick a tool, drag, set its options in the bar | **B** |
+| Discoverability once on | Hidden behind a selection or a two-level menu | Visible in the rail, with a tooltip and a shortcut | **B** |
+| Chrome when off | One Edit row (plus a View toggle) | One Edit row | Tie; the View toggle is dropped (§4.1) |
+| Chrome when on | None permanent | One rail button | A, but on is the user's explicit choice |
+| Compact 280×280 | Bottom sheet replacing the dock (new surface) | 8th cell in the existing picker grid, plus a prompt group in the existing selection-actions slot | **B** |
+| Esc and tool switching | New layered rules | Existing rules (field Esc blurs; canvas Esc cancels, then deselects) | **B** |
+| Implementation cost | New bar state, Escape layering, selection action, strip, bottom sheet | One rail entry, an options branch and the Select box gesture reused; see §9 | **B** |
+| Respects "seven tools always on screen" | Yes | Adds an 8th *only after opt-in*, exactly as host tools already do | A, with the principle amended |
+
+**Taken from A:**
+- the one-row off state;
+- embeds show nothing unless the host opts in;
+- one result per run, with Try again;
+- Enter/Esc mirroring the floating block;
+- plain error copy;
+- the provider and model chip in the bar.
+
+**Taken from B:**
+- the tool;
+- the options bar *is* the prompt bar;
+- the canvas box is the scope (no scope chip);
+- no verb chips;
+- prompts survive tool switches.
+
+**Rejected from both:**
+- A's selection action "Generate…" (redundant once the tool exists and selections persist);
+- A's View › Show AI features (a row to hide a row);
+- A's thumbnail strip (‹ › arrows do the job in 64 px);
+- A's Animate "Generate frames…" (out of v1);
+- B's "area with pixels → edit, empty area → create" (wrong for Story 3, see §5.2).
+
+---
+
+## 4. Entry points
+
+### 4.1 AI off (no key and no host provider)
+
+- **Standalone:** one row in **Main ▾ › Edit**, in its own group placed *before* the "Erase selection" group (destructive rows stay last):
+  `Generate with AI…` (no shortcut shown). It opens the **setup dialog** (§8).
+- **Embedded:** nothing, unless the host passes `options.ai` (§10). Without it, no row, no tool and no shortcut.
+- No badge, no first-run promotion, no sparkle, no View toggle. The whole cost is one menu row inside a submenu. A switch to hide a single submenu row adds a concept to save one line. If AI later grows more off-state chrome, revisit this.
+
+### 4.2 AI on (a key is set, or the host supplies a provider)
+
+1. **The Generate tool**, the last button in the rail. It sits after Move and before any host tools.
+   - Icon: the vendored `wand` (Lucide wand-sparkles). Not the `global` sparkles, so it reads as a tool rather than a promotion.
+   - Tooltip: `Generate | P | Describe something and let AI draw it`.
+   - Shortcut **P**. If a host tool already claims P, the host wins and Generate shows no letter. P is *not* added to `RESERVED_KEYS`, because that would break hosts while AI is off.
+2. **Main ▾ › Edit › `Generate with AI…`** stays in the same place and keeps the same label. It now shows `P` and **selects the Generate tool**, so a path learned during setup keeps working (menu guidelines: stable paths).
+3. **Shortcuts sheet:** a row "Generate with AI: P" under the tools group.
+
+There is no selection action and no toolbar or document-bar button.
+
+---
+
+## 5. The Generate tool
+
+### 5.1 Canvas gesture = scope
+
+- **Drag** draws a box. It is the *same* rectangular selection the Select tool's Box mode makes (same marquee, same keyboard crosshair: arrows, then Enter twice). A box made with Select earlier, or with Select all or Same color, is used as is, including irregular selections, which act as a mask.
+- **No box** means the whole picture.
+- Esc on the canvas deselects, which returns to "whole picture". This is the existing Escape order.
+- Shift-drag makes a square (as Shapes does). Arrow-key nudging of a box works as it does today.
+
+### 5.2 What gets sent (inferred, never asked)
+
+- **The picture is "empty"** when every visible layer of the current frame is fully transparent. Then the operation is **create**. The result size is the box size, or the document size when there is no box.
+- **Otherwise the operation is change**, *even if the box covers empty pixels*. The AI receives the flattened visible picture (what the user sees) plus the box as the area it may change.
+  - Mask-capable models: PixelLab inpaint, OpenAI edits with a mask.
+  - Gemini has no mask, so it gets the whole picture and the prompt, and Pixiful keeps only the pixels inside the box.
+  - This is what makes "add a hat" fit the character.
+- Create always asks for a transparent background (natively where supported; Pixiful keys out a flat background otherwise).
+- An empty prompt is never sent. Pressing Generate with an empty field focuses it and shows the hint "Describe what you want first." The button is not disabled.
+
+### 5.3 The options bar (desktop and roomy embeds)
+
+The layout follows the existing rule: [tool glyph ▾] [main controls] [| deselect ×].
+
+```
+Idle, no box, empty canvas
+┌──────────────────────────────────────────────────────────────────────────┐
+│ [✦ ▾] │ [ Describe what to draw…                    ] [PixelLab ▾] [Generate] │
+└──────────────────────────────────────────────────────────────────────────┘
+
+Idle, with a box
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ [✦ ▾] │ [ Describe what goes in the box…            ] [PixelLab ▾] [Generate] │ ✕ │
+└────────────────────────────────────────────────────────────────────────────────┘
+                                                                     (✕ = existing Deselect)
+
+Generating
+┌──────────────────────────────────────────────────────────────────────────┐
+│ [✦ ▾] │  a red wizard hat                     ◌ Drawing… 12 s       [Stop] │
+└──────────────────────────────────────────────────────────────────────────┘
+
+Results (Generate becomes Keep; the field stays editable)
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│ [✦ ▾] │ [ a red wizard hat               ] [‹ 2 of 3 ›] [Try again] [Discard] [Keep] │
+└──────────────────────────────────────────────────────────────────────────────────┘
+
+Error (inline, replaces the status; the field is kept)
+┌──────────────────────────────────────────────────────────────────────────┐
+│ [✦ ▾] │ [ a red wizard hat ]   ⚠ PixelLab rejected the key.  [Fix key]  [Generate] │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Prompt field:** a single line of about 240–360 px that grows with the bar. It is a plain `<input>`, so existing field rules apply: keys go to the field, and Esc blurs it. **Enter = Generate** while idle, and Enter = Keep in the results state if the field is unchanged. If the text was edited, Enter generates a new result into the same set.
+- **Placeholder** (this is how the scope is explained, with no chip):
+  - empty canvas, no box → `Describe what to draw`
+  - drawing, no box → `Describe a change to the whole picture`
+  - any box → `Describe what goes in the box`
+- **Model chip** (`[PixelLab ▾]`). This is the tool's "main option", like Size for Pencil.
+  - It stays in v1 for one reason: it shows *who receives the data and who bills you*. That is a trust surface, not a power-user control.
+  - The label is the provider name only. The model name appears in the menu.
+  - Hidden below about 700 px wide; the picker is still in the ▾ popover.
+- **Generate** is the bar's single primary (blue) button.
+- **Generating:**
+  - The field turns read-only, and the status reads `Drawing… N s`. It uses elapsed seconds because providers give no reliable progress. If an adapter reports a fraction, it switches to a determinate bar.
+  - **Stop** aborts the request and cancels PixelLab background jobs. The toast says: `Stopped. PixelLab may still charge for it.` Use the provider's name.
+  - Esc does *not* stop, because a stopped request can still cost money and loses the result.
+- **Results** are described in §6.
+
+### 5.4 The ▾ popover (all options, the existing "full" options pattern)
+
+```
+┌ Generate ─────────────────────────────────┐
+│ Model                                     │
+│  ● PixelLab · Pixel art (Pixflux)         │
+│    Pixel-native · billed by PixelLab      │
+│  ○ PixelLab · Pro                         │
+│  ○ OpenAI · GPT Image mini                │
+│    Converted to pixels · billed by OpenAI │
+│  ○ Gemini · Nano Banana                   │
+│    Converted to pixels · billed by Google │
+│ ───────────────────────────────────────── │
+│ Colors   [ My palette | Its own colors ]  │
+│          Uses only colors in your palette │
+│ ───────────────────────────────────────── │
+│ AI settings…                              │
+└───────────────────────────────────────────┘
+```
+
+- Model rows are radio rows, grouped by provider, with one muted fact line.
+- Only providers with a key (or the host's provider) appear. "AI settings…" adds the others.
+- **Colors** is a two-way segmented control, following the Fill tool's "This area | Everywhere" pattern.
+  - Default **My palette**: results are snapped to the document palette. PixelLab gets it natively as `target_palette`.
+  - **Its own colors** keeps up to 16 colors (`medianCut`) and does *not* change the palette.
+  - Switching re-processes the results already on screen locally, with no new request. That is the "is snapping visible?" answer: one click away, never in the bar, and the preview always shows exactly what Keep will write.
+  - Bar rule: like Mirror, the bar shows the option only when it is not the default. Its own colors shows a small `Own colors` toggle chip in the bar while it is on, so the state is never hidden.
+- "AI settings…" opens the setup dialog (§8). It is hidden when a host supplies the provider.
+- If the provider reported a cost for the last result, a muted line reads: `Last result: about $0.01, billed by PixelLab.` There is no cost display anywhere else in v1.
+
+---
+
+## 6. Results, preview, commit and undo
+
+- **One result per run.** **Try again** reruns the same prompt and adds a result. Editing the prompt and pressing Generate also adds to the same set, so results with different wording can be compared. The cap is 8; the oldest drops off.
+- **‹ 2 of 3 ›** steps through the results, and so do the ← and → keys while the canvas has focus.
+- **Preview:** the current result is drawn over its area as a viewport overlay. This is integration option 1, with no history entry while previewing. The rest of the canvas stays visible, and the box marquee stays on.
+  - The canvas hint pill (the existing `start-hint` slot) shows `Enter to keep · Esc to discard`. This mirrors the floating block's "Enter to place · Esc to cancel".
+  - While results exist, dragging on the canvas does nothing and the pill flashes the same hint. Deselect × is hidden, so the area cannot change under the result.
+- **Keep** (Enter):
+  - One undo step, labeled `Generate "a red wizard hat"`. It adds a **new layer above the active layer**, named after the first three words of the prompt (`a red wizard`).
+  - Pixels are written only inside the area. **Pixels identical to the snapshot are left transparent**, so the hat layer holds just the hat.
+    - Exact with PixelLab inpaint, which preserves pixels outside the mask.
+    - Noisier with converted models; that is accepted.
+  - The new layer becomes active. The results set is cleared, and the prompt text stays (selected) for the next idea.
+  - Undo removes the layer. It does *not* restore the results, to keep v1 simple.
+- **Discard** (Esc on the canvas, or the Discard button) clears the set. The prompt text stays. Every result was a paid request, so Discard is a button, Esc is the floating-block convention, and Stop is never on Esc.
+- **No layers capability** (e.g. a host with `fixed-structure`): Keep writes into the active layer through the area mask as one step (copy `Editor.deleteSelection`'s edit pattern). The label stays **Keep**. If the active layer is locked, hidden or outside the host's write boundary, the existing refusal message appears and nothing is lost.
+- **Switching tools** with results or a running job:
+  - Nothing is lost. The preview hides, and the job keeps running.
+  - The Generate rail button shows a small progress ring while a job runs, then a dot when a result is ready.
+  - The live region announces `AI result ready`. Coming back to Generate restores the preview.
+  - Drawing in between is allowed. Keep still uses the area and frame captured at submit.
+  - If the document was replaced or the target frame was deleted, the result is dropped with the toast `The drawing changed, so the AI result was dropped.`
+- **Provenance:** the new layer stores `{ prompt, provider, model }` in the project file. It is shown in the layer's details later; that UI is out of v1, but the data is written in v1.
+
+---
+
+## 7. States, summarized
+
+| State | Rail | Bar | Canvas |
+|---|---|---|---|
+| Off | No Generate button | n/a | n/a (one Edit row) |
+| Idle | Generate button | Field + model chip + Generate | Box or whole picture; pill: `Drag to choose where` while there is no box |
+| Generating | Progress ring on the button | Read-only field, `Drawing… N s`, Stop | Box stays and can't change |
+| Results | Dot when another tool is active | Field, ‹ n of m ›, Try again, Discard, Keep | Overlay preview; pill: `Enter to keep · Esc to discard` |
+| Error | – | Inline message + one action; Generate stays | Unchanged |
+| Key missing or removed while on | Button stays | Bar shows `Add a key to start.` [Add key] | – |
+
+**Error copy** (plain words, provider named, one next step):
+
+| Cause | Message | Action |
+|---|---|---|
+| 401 / invalid key | `PixelLab rejected the key.` | `Fix key` |
+| OpenAI opaque `TypeError` (see tech-stack §3) | `OpenAI refused the request. Check the key, or try again later.` | `Fix key` |
+| Out of credit / 402 / quota | `Your OpenAI account is out of credit.` | `Open OpenAI` ↗ |
+| 429 | `PixelLab is busy. Try again in a minute.` | `Try again` |
+| Area too small or large | `PixelLab can change 16 to 200 pixels across at once. Draw a smaller box.` | – |
+| Network | `Couldn't reach Gemini. Check your connection.` | `Try again` |
+| Content refusal | `Gemini declined this prompt. Try different words.` | – |
+
+Generate is never disabled without a visible reason.
+
+---
+
+## 8. Key setup dialog (standalone only)
+
+This uses the existing modal `dialog()`. It is the only modal in the feature. It opens from Edit › Generate with AI… while AI is off, from "AI settings…" and from "Fix key" or "Add key".
+
+```
+┌ Generate with AI ─────────────────────────────────────────── ✕ ┐
+│ Describe something and AI draws it into a new layer.           │
+│ Use your own account with one of these services:               │
+│                                                                │
+│  ● PixelLab      Made for pixel art           Get a key ↗      │
+│  ○ OpenAI        GPT Image                    Get a key ↗      │
+│  ○ Google Gemini Nano Banana                  Get a key ↗      │
+│                                                                │
+│  Key  [ ••••••••••••••••••••••••••••••• ] [Paste]              │
+│  ☑ Remember on this device                                     │
+│    Anyone using this browser profile can use the key.          │
+│                                                                │
+│  ⓘ Pixiful has no server. When you generate, your description  │
+│    and your picture go straight from this browser to           │
+│    api.pixellab.ai. PixelLab charges your account.             │
+│                                                                │
+│                                   [Cancel]  [Check and save]   │
+└────────────────────────────────────────────────────────────────┘
+```
+
+- **Provider radios:** PixelLab first, as the pixel-native and recommended choice. Picking a provider updates the notice text (origin, who charges). For Gemini it adds: `Google adds an invisible SynthID watermark to images.`
+- **Key field:** `type=password`, autocomplete off, never in URLs.
+- **Remember on this device:**
+  - Checked by default (localStorage, owned by the *app*, not `src/ui`).
+  - Unchecked keeps the key for this tab only (sessionStorage).
+  - The muted line states the risk.
+- **Check and save** validates the key:
+  - OpenAI: `GET /v1/models`.
+  - PixelLab: `GET /balance`.
+  - Gemini: a models list call.
+  - While it checks, the button reads `Checking…`.
+  - On failure the dialog stays open with an inline message: `That key didn't work with PixelLab.`
+- **On success:**
+  - The dialog closes.
+  - The Generate tool appears in the rail with a single 200 ms reveal (no motion under reduced motion) and **is selected**.
+  - The prompt field is focused.
+  - Toast: `AI is ready. Generate is at the end of your tools (P).`
+  - The user is now one sentence away from Story 2.
+- **The first-send notice is this dialog.** Saving a key in it counts as accepting the notice for that provider's origin, so there is no second dialog before the first request. A provider added later goes through the same dialog, so the same notice is shown.
+- **Existing keys:** when the dialog is reopened, each provider row with a key shows `Saved · ends in …a9F2` and a `Remove` link. A footer link, **Turn off AI**, removes all keys from this device and returns to the off state (one Edit row). This is the global off switch; it needs no View toggle.
+
+---
+
+## 9. Compact layout (≤ 640 px, down to 280×280)
+
+```
+280 × 280, Generate tool active, idle            280 × 280, results
+┌────────────────────────────┐                   ┌────────────────────────────┐
+│ (≡)        (◇  ···  │ ⇪)   │                   │ (≡)        (◇  ···  │ ⇪)   │
+│         ┌──────┐           │                   │         ┌──────┐           │
+│         │ art  │           │                   │         │ hat  │           │
+│         └──────┘           │                   │         └──────┘           │
+│ ( Describe what to dr… [➤] )│                  │ (‹2/3› [↻] [Discard] [Keep])│
+│ (✦)  (●○  ◉  ◐   ✦▾   4×▾) │                   │ (✦)  (●○  ◉  ◐   ✦▾   4×▾) │
+└────────────────────────────┘                   └────────────────────────────┘
+```
+
+- **Tool:** the 8th cell of the compact tool picker grid (4×2, which completes the grid).
+- **Prompt group:** the existing selection-actions slot just above the dock holds `[ field ][➤ Generate]`. The ➤ icon button is 44 px on coarse pointers, with the accessible name "Generate". The field takes the rest of the width.
+- **Generating:** the slot shows `◌ 12 s [Stop]`.
+- **Results:** the slot shows `‹ 2/3 ›  [↻ Try again]  [Discard]  [Keep]`. Try again is icon-only with an accessible name.
+- **Model, Colors and AI settings** live in the dock's tool-options popover (the glyph ▾), exactly as other tools' options do at this size.
+- **On-screen keyboard:** while the field is focused on a coarse pointer, the dock hides and the prompt group sits on the keyboard's top edge (`visualViewport`), then it restores on blur. This needs a real-phone check, so the card should carry **"Needs device:"** for it.
+- **Deselect** in compact: Esc, or the tool-options popover. The slot is too narrow for an extra ×.
+
+---
+
+## 10. Host apps and overrides (PixelDoll and others)
+
+- `options.ai` (shape per codebase-integration §4.2) turns AI on in an embed. Without it, embeds show nothing: no row, no tool, no key UI.
+- **Host-supplied provider** (`auth: 'host'`, e.g. PixelDoll's server-side PixelLab):
+  - the Generate tool and the Edit row appear directly;
+  - **there is no key dialog, no "AI settings…" and no "Turn off AI"**;
+  - the model chip shows the host's label (e.g. `PixelLab`), and its tooltip shows `via PixelDoll`;
+  - the host's `notice` string, if given, is shown once in a small dialog before the first send, with `Cancel` and `Continue`. With `notice: false` the host shows its own notice, and Pixiful shows none.
+- **Host overrides in v1:**
+  - `providers` (one or more);
+  - `notice`;
+  - `costLabel` (replaces "billed by X" with, e.g., `Uses 1 PixelDoll credit`);
+  - `colors: 'palette' | 'own'` (fixes the Colors control and hides it).
+  - A host never mixes in user keys: when a host supplies providers, user BYOK is unavailable in that embed.
+- **Policy:**
+  - Commits go through `writeCels` or `CelEdit` with `origin: "user"`, so write boundaries and host preflight apply.
+  - Under `fixed-structure`, Keep writes into the active layer (§6).
+  - The Generate tool is hidden if the policy's tool list excludes `select`, because it needs the Select gesture.
+- **Key conflicts:** a host tool keyed P keeps P; Generate shows no letter.
+
+---
+
+## 11. Implementation notes (where B is cheaper than it looks)
+
+- **No public `ToolId` change in v1.**
+  - The Generate tool is a workspace-level mode on top of the editor's `select` tool in Box mode: `this.aiToolActive = true`, and `ed.tool === "select"`.
+  - The drag, crosshair, Escape and selection behavior are then exactly the Select tool's, with no editor change.
+  - `renderOptions` and `fillOptions` gain one branch: `aiToolActive` builds the bar or popover from the lazy AI chunk's renderer.
+  - The rail renders one more button, using the `hostTools` button path, but built by Pixiful.
+  - Selecting any other tool clears `aiToolActive`.
+  - Side effect to document: `getState().tool` reports `"select"` while Generate is active.
+  - Promoting Generate to a real `ToolId` is a later public API change, if ever needed.
+- **Lazy chunk:** the bar renderer, results controller, adapters, normalization and setup dialog body all load on the first selection of the tool or on the Edit row (`import("../ai/…")`). Eager cost: the rail-button stub, the Edit row, the `p` key branch and the `aiToolActive` flag. Add the "AI stays out of the initial graph" size check.
+- **Preview** is a viewport overlay. **Keep** is one `doc.batch` (`addLayer` plus `writeCels`), after `ed.commitFloating()` and settle. Abort jobs in `Workspace.destroy`. Capture `doc.sessionId`, frame and layer IDs at submit.
+- **Rough size:**
+  - about 40–60 eager lines;
+  - about 400–600 lazy lines (bar, results, overlay, commit, dialog);
+  - adapters per tech-stack §5.
+  - A's swapped-bar state, Escape layering and bottom sheet would be strictly more.
+
+---
+
+## 12. Keyboard summary
+
+| Key | Where | Action |
+|---|---|---|
+| P | anywhere outside fields | Select the Generate tool |
+| Enter | prompt field, idle | Generate |
+| Enter | field unchanged, or canvas, with results | Keep |
+| Esc | field | Leave the field (existing) |
+| Esc | canvas with results | Discard results |
+| Esc | canvas, idle, with a box | Deselect, so the area becomes the whole picture (existing) |
+| ← / → | canvas, with results | Previous or next result |
+| Tab | bar | Field → model chip → Generate (or the results buttons) |
+
+There is no chord. ⇧⌘A is excluded (Select all and Chrome tab search), as is Ctrl+G (find next in browsers).
+
+---
+
+## 13. Deliberately out of v1
+
+- Animate: "Generate frames…" and any PixelLab animation, character, tileset or rotation endpoints. These get their own card later.
+- Verb chips and extra one-shot actions (Remove background, Convert to pixel art, Clean up). They can be added later as rows in the ▾ popover, never as a chip row.
+- Thumbnail strip, side-by-side multi-model compare, batch counts above 1, an Auto model.
+- Seed, negative prompt, guidance and other advanced settings.
+- Moving or transforming the preview before Keep. Instead, Keep, then use Move.
+- Undo bringing results back; "Replace in layer" as a user choice (it is used only when layers are off).
+- Cost estimates before sending, and balance display.
+- A chat or assistant that edits the canvas.
+- A View › Show AI features toggle (Turn off AI covers it).
+- A selection action or toolbar button.
+
+---
+
+## 14. Risks and how to falsify this decision
+
+1. **"Eight tools" amendment.** design-principles.md item 2 says seven tools are always visible. The amendment reads: *an eighth appears only after the user turns AI on (or the host supplies a provider).* This needs owner approval.
+2. **Off-state discoverability.** One row two levels deep is the price of zero chrome. Test: five first-time users are told "use AI to make a sword". Measure the time to reach the setup dialog. If most fail within 30 s, move the off-state row to the top level of Main (after Export) rather than adding a button.
+3. **Inference.** "Any visible pixel → change" could surprise someone who wants a fresh object beside their art. The prompt usually carries the intent ("a separate tree"), and the new-layer commit keeps it reversible. Watch for this in testing.
+4. **Esc discards paid results.** Keep it consistent with floating paste unless testing shows accidental loss. The fallback is to make Esc hide the preview, with Discard only by button.
+5. **Compact keyboard overlap** needs a real device (§9).
