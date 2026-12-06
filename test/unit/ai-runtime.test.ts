@@ -607,3 +607,28 @@ describe("host definitions", () => {
     expect(rt.definitions()[0]!.label.length).toBeLessThanOrEqual(60);
   });
 });
+
+describe("malformed provider results", () => {
+  const host = (run: () => Promise<unknown>) => {
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    const events: AiActivity[] = [];
+    const model = { id: "m", label: "M", kind: "pixel" as const, edit: "none" as const };
+    const def = { id: "acme", label: "Acme", origin: "acme.example", auth: "host" as const, connect: async () => ({ models: () => [model], run }) };
+    const rt = new AiRuntime({ editor: ed, codec, options: { providers: [def as never], onActivity: (e) => void events.push(e) } });
+    return { rt, events, start: () => rt.start({ provider: rt.definitions()[0]!, model, prompt: "x" }).done };
+  };
+  const image = { image: { width: 8, height: 8, data: new Uint8ClampedArray(256).fill(255) } };
+
+  it("keeps a run whose warnings are malformed, reading them as plain text", async () => {
+    const { start, events } = host(async () => ({ images: [image], warnings: [{ code: "x" }, null, "odd", { code: "y", message: 42 }] }));
+    const out = await start();
+    expect(out.warnings).toEqual([{ code: "x", message: "" }, { code: "y", message: "42" }]);
+    expect(events.map((e) => e.type)).toEqual(["start", "result"]);
+  });
+
+  it("reports anything else that breaks after the provider answered as unavailable", async () => {
+    const { start, events } = host(async () => ({ get images(): never { throw new RangeError("boom"); } }));
+    await expect(start()).rejects.toMatchObject({ code: "unavailable" });
+    expect(events.at(-1)).toMatchObject({ type: "error", code: "unavailable" });
+  });
+});

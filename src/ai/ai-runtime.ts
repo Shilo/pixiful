@@ -616,11 +616,13 @@ export class AiRuntime {
     this.emit({ type: "start", runId, provider: def.id, model: model.id, scope: plan.scope, ...(action && { action: action.id }) });
     progress({ stage: "sending" });
 
+    let usedKey: string | null = null;
     const work = (async (): Promise<AiRunOutcome> => {
       let key: string | null = null;
       let provider: AiProvider;
       try {
         ({ provider, key } = await this.connect(def));
+        usedKey = key;
       } catch (e) {
         // "Add a key" stays as written; anything else thrown while connecting is classified.
         throw isAiError(e) && e.code === "auth" ? e : this.failure(e, def, key, null);
@@ -648,7 +650,9 @@ export class AiRuntime {
       const output = action?.output ?? "image";
       const images = result?.images ?? [];
       if (!images.length) throw fail("bad-response", failureMessage({ code: "bad-response" }, P));
-      const warnings: AiWarning[] = (result.warnings ?? []).map((w) => ({ code: w.code, message: bound(redact(w.message, key), 200) }));
+      // Warnings that aren't objects are dropped; anything else is read as plain text.
+      const warnings: AiWarning[] = (Array.isArray(result.warnings) ? result.warnings : []).flatMap((w: Partial<AiWarning> | null) =>
+        w && typeof w === "object" ? [{ code: String(w.code ?? ""), message: bound(redact(String(w.message ?? ""), key), 200) }] : []);
       let tried = 0;
       let keyed = 0;
       // Every image the one call returned is kept (Pro answers small sizes with many at one price).
@@ -707,8 +711,10 @@ export class AiRuntime {
         this.emit({ type: "result", runId, images: outcome.candidates.length, ...(outcome.cost && { cost: outcome.cost }), warnings: outcome.warnings });
         return outcome;
       },
-      (e: AiError) => {
+      (x: unknown) => {
         cleanup();
+        // Anything not already classified broke after the provider answered: unavailable, with the text under Details.
+        const e = isAiError(x) ? x : fail("unavailable", failureMessage({ code: "unavailable" }, P), { detail: clip(text(x), usedKey) });
         this.emit(e.code === "cancelled" ? { type: "cancel", runId } : { type: "error", runId, code: e.code });
         throw e;
       },
