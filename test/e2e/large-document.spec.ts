@@ -64,21 +64,24 @@ async function watchUntilShown(page: Page, want: number[][], timeout = 30_000): 
     const el = document.querySelector("pixiful-editor")!;
     const canvas = el.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
     // Composited screen pixels whatever the render backend (see screenAt in helpers.ts).
-    const read = (canvas as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray>)[Symbol.for("pixiful.readScreen")]!;
+    // WebGPU reads back asynchronously: its pixels are those of the frame the read was taken in.
+    const read = (canvas as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray | Promise<Uint8ClampedArray>>)[Symbol.for("pixiful.readScreen")]!;
     let last = performance.now(), longest = 0, torn = 0;
     const start = last;
     const tick = (now: number) => {
       longest = Math.max(longest, now - last);
       last = now;
       const [panX, panY, zoom] = canvas.dataset.view!.split(",").map(Number) as [number, number, number];
-      const hits = points.map(([x, y], i) => {
-        const got = read(Math.floor(panX + (x + 0.5) * zoom), Math.floor(panY + (y + 0.5) * zoom), 1, 1);
-        return want[i]!.every((v, c) => v === got[c]);
-      });
-      if (hits.every(Boolean)) return done({ longest, torn, shown: true });
-      if (hits.some(Boolean)) torn++;
-      if (now - start > timeout) return done({ longest, torn, shown: false });
-      requestAnimationFrame(tick);
+      const reads = points.map(([x, y]) => read(Math.floor(panX + (x + 0.5) * zoom), Math.floor(panY + (y + 0.5) * zoom), 1, 1));
+      const judge = (got: Uint8ClampedArray[]) => {
+        const hits = got.map((px, i) => want[i]!.every((v, c) => v === px[c]));
+        if (hits.every(Boolean)) return done({ longest, torn, shown: true });
+        if (hits.some(Boolean)) torn++;
+        if (now - start > timeout) return done({ longest, torn, shown: false });
+        requestAnimationFrame(tick);
+      };
+      if (reads.some((r) => r instanceof Promise)) void Promise.all(reads).then(judge);
+      else judge(reads as Uint8ClampedArray[]);
     };
     requestAnimationFrame(tick);
   }), [POINTS, want, timeout] as const);

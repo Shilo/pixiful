@@ -1,9 +1,13 @@
 /**
- * Render backends: the WebGL 2 backend shows the artwork with the hit-testing pixel mapping at
- * every zoom and device pixel ratio, demotes to Canvas 2D on a context loss and comes back after a
- * restore (at most twice), and the page-wide context budget sends extra editors to Canvas 2D.
- * Each test forces `?pixiful-renderer=webgl2`, which accepts software rendering, so it runs on
- * headless SwiftShader too.
+ * Render backends: the GPU backends (WebGL 2, WebGPU) show the artwork with the hit-testing pixel
+ * mapping at every zoom and device pixel ratio; WebGL 2 demotes to Canvas 2D on a context loss and
+ * comes back after a restore (at most twice), and the page-wide context budget sends extra editors
+ * to Canvas 2D, or to WebGPU where the page has a hardware adapter. WebGPU swaps in once its device
+ * is ready, demotes to the next backend on a device loss and comes back with a new device (at most
+ * twice). Each test forces `?pixiful-renderer=<backend>`, which accepts software rendering, so the
+ * WebGL 2 tests run on headless SwiftShader too. The WebGPU tests skip where the browser cannot
+ * create a device (Playwright's Chromium on Windows, headless Firefox and WebKit); run them with
+ * PE_EDGE=1 --project=msedge (playwright.config.ts).
  */
 import { expect, test, type Page } from "@playwright/test";
 import { openApp, rendererOf, shadow } from "./helpers.js";
@@ -12,7 +16,7 @@ const W = 61, H = 47;
 
 /** Opens the app on a given renderer with a 61×47 test document: 40% opaque, 25% translucent, 35% transparent. */
 async function openWith(page: Page, renderer: string) {
-  await openApp(page);
+  const app = await openApp(page);
   await page.goto(`pixiful/?pixiful-renderer=${renderer}`);
   await page.waitForFunction(() => document.body.classList.contains("ready"));
   await page.evaluate(async ([w, h]) => {
@@ -29,25 +33,29 @@ async function openWith(page: Page, renderer: string) {
     (await el.getController()).load({ width: w, height: h, layers: [{ key: "l" }], frames: [{ key: "f" }], cels: [{ layer: "l", frame: "f", width: w, height: h, data }], target: { layer: "l", frame: "f" } });
   }, [W, H] as const);
   await settle(page);
+  return app;
 }
 
 async function settle(page: Page) {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
 }
 
+/** The screen readback hook (WebGPU answers with a promise). */
+type ReadScreen = (x: number, y: number, w: number, h: number) => Uint8ClampedArray | Promise<Uint8ClampedArray>;
+
 /**
  * Reads the whole visible artwork through the screen readback hook and checks every device pixel
  * whose document pixel (by the hit-testing formula) is opaque: it must show that pixel's exact color.
  */
 async function opaqueMismatches(page: Page): Promise<{ zoom: number; checked: number; wrong: number }> {
-  return page.evaluate(([w, h]) => {
+  return page.evaluate(async ([w, h]) => {
     const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
     const [panX, panY, zoom, , cw, ch] = canvas.dataset.view!.split(",").map(Number) as number[];
     const art = (window as unknown as { testArt: number[] }).testArt;
     const x0 = Math.max(0, Math.floor(panX!)), y0 = Math.max(0, Math.floor(panY!));
     const x1 = Math.min(cw!, Math.ceil(panX! + w * zoom!)), y1 = Math.min(ch!, Math.ceil(panY! + h * zoom!));
-    const read = (canvas as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray>)[Symbol.for("pixiful.readScreen")]!;
-    const px = read(x0, y0, x1 - x0, y1 - y0);
+    const read = (canvas as unknown as Record<symbol, ReadScreen>)[Symbol.for("pixiful.readScreen")]!;
+    const px = await read(x0, y0, x1 - x0, y1 - y0);
     let checked = 0, wrong = 0;
     for (let y = y0; y < y1; y++) {
       const dy = Math.floor((y + 0.5 - panY!) / zoom!);
@@ -66,33 +74,86 @@ async function opaqueMismatches(page: Page): Promise<{ zoom: number; checked: nu
   }, [W, H] as const);
 }
 
+/** The artwork, and it with a margin around it (edge hairline, shadow), as the screen shows it. */
+async function screenBoxes(page: Page): Promise<{ view: string; art: string; around: string }> {
+  return page.evaluate(async ([w, h]) => {
+    const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    const [panX, panY, zoom, , cw, ch] = canvas.dataset.view!.split(",").map(Number) as number[];
+    const read = (canvas as unknown as Record<symbol, ReadScreen>)[Symbol.for("pixiful.readScreen")]!;
+    const box = async (m: number) => {
+      const x0 = Math.max(0, Math.floor(panX! - m)), y0 = Math.max(0, Math.floor(panY! - m));
+      const x1 = Math.min(cw!, Math.ceil(panX! + w * zoom! + m)), y1 = Math.min(ch!, Math.ceil(panY! + h * zoom! + m));
+      // As a string: a megabyte of numbers is slow to send as JSON.
+      const px = await read(x0, y0, x1 - x0, y1 - y0);
+      let out = "";
+      for (let i = 0; i < px.length; i += 8192) out += String.fromCharCode(...px.subarray(i, i + 8192));
+      return out;
+    };
+    return { view: canvas.dataset.view!, art: await box(0), around: await box(24) };
+  }, [W, H] as const);
+}
+
+/** The largest channel difference between two screen boxes (255 when their sizes differ). */
+function worst(a: string, b: string) {
+  let m = a.length === b.length ? 0 : 255;
+  for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a.charCodeAt(i) - b.charCodeAt(i)));
+  return m;
+}
+
 async function webgl2Available(page: Page) {
   return page.evaluate(() => !!document.createElement("canvas").getContext("webgl2"));
 }
 
-for (const dpr of [1, 1.5, 2]) {
-  test.describe(`WebGL 2 pixel mapping at DPR ${dpr}`, () => {
-    test.use({ deviceScaleFactor: dpr });
-    test("opaque artwork is exact under the hit-testing mapping at fractional and integer zoom", async ({ page }) => {
-      await openWith(page, "webgl2");
-      test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
-      expect(await rendererOf(page)).toBe("webgl2");
-      // The top canvas stays the only `.stage canvas`: the GPU canvas is in a closed shadow root.
-      expect(await shadow(page).locator(".stage canvas").count()).toBe(1);
-      const zooms = new Set<number>();
-      for (let step = 0; step < 3; step++) {
-        const r = await opaqueMismatches(page);
-        zooms.add(r.zoom);
-        expect(r.checked).toBeGreaterThan(100);
-        expect(r, `zoom ${r.zoom}`).toMatchObject({ wrong: 0 });
-        await shadow(page).locator(".stage canvas").press("=");
-        await settle(page);
-      }
-      // The fitted view is fractional; the zoom steps land on whole levels.
-      expect([...zooms].some((z) => !Number.isInteger(z))).toBe(true);
-      expect([...zooms].some((z) => Number.isInteger(z))).toBe(true);
-    });
+/** True when this browser can create a WebGPU device (Playwright's Chromium on Windows cannot). */
+async function webgpuAvailable(page: Page) {
+  return page.evaluate(async () => {
+    try {
+      const adapter = await navigator.gpu?.requestAdapter();
+      const device = await adapter?.requestDevice();
+      device?.destroy();
+      return !!device;
+    } catch {
+      return false;
+    }
   });
+}
+
+/** Opens the app on `renderer`; for WebGPU, skips without a device and waits for the swap. */
+async function openOn(page: Page, renderer: "webgl2" | "webgpu") {
+  const app = await openWith(page, renderer);
+  if (renderer === "webgl2") test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
+  else {
+    test.skip(!(await webgpuAvailable(page)), "No WebGPU device in this browser (run with PE_EDGE=1 --project=msedge).");
+    await expect.poll(() => rendererOf(page)).toBe("webgpu");
+    await settle(page);
+  }
+  return app;
+}
+
+for (const renderer of ["webgl2", "webgpu"] as const) {
+  for (const dpr of [1, 1.5, 2]) {
+    test.describe(`${renderer} pixel mapping at DPR ${dpr}`, () => {
+      test.use({ deviceScaleFactor: dpr });
+      test("opaque artwork is exact under the hit-testing mapping at fractional and integer zoom", async ({ page }) => {
+        await openOn(page, renderer);
+        expect(await rendererOf(page)).toBe(renderer);
+        // The top canvas stays the only `.stage canvas`: the GPU canvas is in a closed shadow root.
+        expect(await shadow(page).locator(".stage canvas").count()).toBe(1);
+        const zooms = new Set<number>();
+        for (let step = 0; step < 3; step++) {
+          const r = await opaqueMismatches(page);
+          zooms.add(r.zoom);
+          expect(r.checked).toBeGreaterThan(100);
+          expect(r, `zoom ${r.zoom}`).toMatchObject({ wrong: 0 });
+          await shadow(page).locator(".stage canvas").press("=");
+          await settle(page);
+        }
+        // The fitted view is fractional; the zoom steps land on whole levels.
+        expect([...zooms].some((z) => !Number.isInteger(z))).toBe(true);
+        expect([...zooms].some((z) => Number.isInteger(z))).toBe(true);
+      });
+    });
+  }
 }
 
 test("WebGL 2 and Canvas 2D show the same screen at integer zoom", async ({ browser }) => {
@@ -104,38 +165,45 @@ test("WebGL 2 and Canvas 2D show the same screen at integer zoom", async ({ brow
     expect(await rendererOf(page)).toBe(renderer);
     await shadow(page).locator(".stage canvas").press("=");
     await settle(page);
-    shots.push(await page.evaluate(([w, h]) => {
-      const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-      const [panX, panY, zoom, , cw, ch] = canvas.dataset.view!.split(",").map(Number) as number[];
-      const read = (canvas as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray>)[Symbol.for("pixiful.readScreen")]!;
-      // The artwork, and it with a margin around it (edge hairline, shadow), within the canvas.
-      const box = (m: number) => {
-        const x0 = Math.max(0, panX! - m), y0 = Math.max(0, panY! - m);
-        const x1 = Math.min(cw!, panX! + w * zoom! + m), y1 = Math.min(ch!, panY! + h * zoom! + m);
-        // As a string: a megabyte of numbers is slow to send as JSON.
-        const px = read(x0, y0, x1 - x0, y1 - y0);
-        let out = "";
-        for (let i = 0; i < px.length; i += 8192) out += String.fromCharCode(...px.subarray(i, i + 8192));
-        return out;
-      };
-      return { view: canvas.dataset.view!, art: box(0), around: box(24) };
-    }, [W, H] as const));
+    shots.push(await screenBoxes(page));
     await page.close();
   }
   const [gpu, cpu] = shots as [typeof shots[0], typeof shots[0]];
   expect(Number(gpu.view.split(",")[2]) % 1).toBe(0);
   expect(gpu.view).toBe(cpu.view);
-  const worst = (a: string, b: string) => {
-    let m = a.length === b.length ? 0 : 255;
-    for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a.charCodeAt(i) - b.charCodeAt(i)));
-    return m;
-  };
   // On the artwork, opaque and transparent pixels match exactly and translucent ones over the
   // checker within 2 (GPU float blending against the browsers' 8-bit premultiplied 2D blending:
   // 1 in Chromium, 2 in Firefox, see 05-render-benchmarks.md).
   expect(worst(gpu.art, cpu.art)).toBeLessThanOrEqual(2);
   // Around it, the analytic shadow approximates Canvas 2D's blurred one closely.
   expect(worst(gpu.around, cpu.around)).toBeLessThanOrEqual(4);
+});
+
+test("WebGPU and WebGL 2 show the same screen at fractional and integer zoom", async ({ browser }) => {
+  const shots: Array<Array<{ view: string; art: string; around: string }>> = [];
+  for (const renderer of ["webgpu", "webgl2"] as const) {
+    const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
+    await openOn(page, renderer);
+    expect(await rendererOf(page)).toBe(renderer);
+    // Grid on, so its lines are compared too; the fitted (fractional) view, then two whole levels.
+    await shadow(page).locator(".stage canvas").press("#");
+    const views = [];
+    for (let step = 0; step < 3; step++) {
+      await settle(page);
+      views.push(await screenBoxes(page));
+      await shadow(page).locator(".stage canvas").press("=");
+    }
+    shots.push(views);
+    await page.close();
+  }
+  const [gpu, gl] = shots as [typeof shots[0], typeof shots[0]];
+  for (let i = 0; i < gpu.length; i++) {
+    expect(gpu[i]!.view).toBe(gl[i]!.view);
+    // The same shader and uniforms on two GPU APIs: at most 1 apart (float rounding of the
+    // translucent blends and the analytic shadow).
+    expect(worst(gpu[i]!.art, gl[i]!.art), gpu[i]!.view).toBeLessThanOrEqual(1);
+    expect(worst(gpu[i]!.around, gl[i]!.around), gpu[i]!.view).toBeLessThanOrEqual(1);
+  }
 });
 
 /** Captures every WebGL 2 context the page creates, so a test can lose and restore one. */
@@ -182,10 +250,9 @@ test("a lost WebGL context demotes to Canvas 2D at once and comes back after a r
   }
 });
 
-test("editors beyond the page budget of two WebGL contexts draw with Canvas 2D", async ({ page }) => {
-  await openWith(page, "webgl2");
-  test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
-  const add = (id: string) => page.evaluate(async (id) => {
+/** Adds a small editor to the page (renderer from the page override, else auto). */
+async function addEditor(page: Page, id: string) {
+  await page.evaluate(async (id) => {
     const el = document.createElement("pixiful-editor") as HTMLElement & { options: object; ready: Promise<void> };
     el.id = id;
     el.style.cssText = "position:fixed;left:0;top:0;width:300px;height:200px;z-index:50";
@@ -193,14 +260,78 @@ test("editors beyond the page budget of two WebGL contexts draw with Canvas 2D",
     document.body.append(el);
     await el.ready;
   }, id);
-  await add("second");
-  await add("third");
+}
+
+/** Live WebGL contexts in the page-wide budget. */
+function liveContexts(page: Page) {
+  return page.evaluate(() => (globalThis as unknown as Record<symbol, { live: Set<object> } | undefined>)[Symbol.for("pixiful.webgl-contexts")]?.live.size ?? 0);
+}
+
+test("editors beyond the page budget of two WebGL contexts draw with Canvas 2D", async ({ page }) => {
+  await openWith(page, "webgl2");
+  test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
+  await addEditor(page, "second");
+  await addEditor(page, "third");
   expect(await rendererOf(page)).toBe("webgl2");
   expect(await rendererOf(page, "#second")).toBe("webgl2");
   expect(await rendererOf(page, "#third")).toBe("canvas2d");
   // A disconnected editor frees its context for the next one.
   await page.evaluate(() => document.querySelector("#second")!.remove());
   await settle(page);
-  await add("fourth");
+  await addEditor(page, "fourth");
   expect(await rendererOf(page, "#fourth")).toBe("webgl2");
+});
+
+test("WebGPU swaps in for its stand-in and frees it", async ({ page }) => {
+  await openWith(page, "webgpu");
+  test.skip(!(await webgpuAvailable(page)), "No WebGPU device in this browser.");
+  await expect.poll(() => rendererOf(page)).toBe("webgpu");
+  // A second editor: WebGL 2 (or Canvas 2D) draws until WebGPU is ready on the shared device.
+  await addEditor(page, "second");
+  await expect.poll(() => rendererOf(page, "#second")).toBe("webgpu");
+  const layers = await page.evaluate(() => ["pixiful-editor", "#second"].map((sel) =>
+    // GPU canvases sit in `z-index: -1` layers after the top canvas: only WebGPU's is left.
+    document.querySelector(sel)!.shadowRoot!.querySelectorAll('.stage > [style*="z-index: -1"]').length));
+  expect(layers).toEqual([1, 1]);
+  // Neither editor holds a WebGL context once WebGPU draws.
+  expect(await liveContexts(page)).toBe(0);
+  // The first editor still shows its artwork exactly after the second one joined the device.
+  expect((await opaqueMismatches(page)).wrong).toBe(0);
+});
+
+test("a lost WebGPU device demotes to WebGL 2 at once and comes back with a new device, twice", async ({ page }) => {
+  await openOn(page, "webgpu");
+  const loseDevice = () => page.evaluate(async () => {
+    const reg = (globalThis as unknown as Record<symbol, { request: Promise<{ device: GPUDevice }> | null }>)[Symbol.for("pixiful.webgpu-device")]!;
+    (await reg.request!).device.destroy();
+  });
+  for (let round = 0; round < 3; round++) {
+    await loseDevice();
+    await expect.poll(() => rendererOf(page)).not.toBe("webgpu");
+    expect(await rendererOf(page)).toBe("webgl2");
+    await settle(page);
+    expect((await opaqueMismatches(page)).wrong).toBe(0);
+    // Two new devices bring WebGPU back; after the third loss the editor stays on WebGL 2.
+    if (round < 2) await expect.poll(() => rendererOf(page)).toBe("webgpu");
+    else {
+      await page.waitForTimeout(500);
+      expect(await rendererOf(page)).toBe("webgl2");
+    }
+    await settle(page);
+    expect((await opaqueMismatches(page)).wrong).toBe(0);
+  }
+});
+
+test("auto: editors past the WebGL budget of two use WebGPU, which has no context cap", async ({ page }) => {
+  await openWith(page, "auto");
+  test.skip(!(await webgpuAvailable(page)), "No WebGPU device in this browser.");
+  // Auto refuses software rendering: this needs a hardware WebGL 2 and a hardware WebGPU adapter.
+  test.skip(await rendererOf(page) !== "webgl2", "No hardware WebGL 2 in this browser.");
+  for (const id of ["e2", "e3", "e4", "e5", "e6"]) await addEditor(page, id);
+  const all = () => Promise.all([rendererOf(page), ...["#e2", "#e3", "#e4", "#e5", "#e6"].map((id) => rendererOf(page, id))]);
+  await expect.poll(async () => (await all()).filter((k) => k === "webgpu").length).toBe(4);
+  const kinds = await all();
+  expect(kinds.filter((k) => k === "webgl2").length).toBe(2);
+  expect(kinds.slice(0, 2)).toEqual(["webgl2", "webgl2"]);
+  expect(await liveContexts(page)).toBe(2);
 });

@@ -9,9 +9,8 @@ const storageState = RENDERER
   ? { cookies: [], origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: "pixiful-renderer", value: RENDERER }] }] }
   : undefined;
 // PE_GPU=hardware asks headless Chromium for the real GPU instead of SwiftShader (bench/browser/run.mjs --gpu).
-const gpuArgs = process.env.PE_GPU === "hardware"
-  ? ["--enable-gpu", "--ignore-gpu-blocklist", ...(process.platform === "win32" ? ["--use-angle=d3d11"] : process.platform === "darwin" ? ["--use-angle=metal"] : ["--use-angle=vulkan", "--enable-features=Vulkan"])]
-  : [];
+const hardwareArgs = ["--enable-gpu", "--ignore-gpu-blocklist", ...(process.platform === "win32" ? ["--use-angle=d3d11"] : process.platform === "darwin" ? ["--use-angle=metal"] : ["--use-angle=vulkan", "--enable-features=Vulkan"])];
+const gpuArgs = process.env.PE_GPU === "hardware" ? hardwareArgs : [];
 
 export default defineConfig({
   testDir: "test/e2e",
@@ -36,5 +35,10 @@ export default defineConfig({
     { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, launchOptions: { args: gpuArgs } } },
     { name: "firefox", use: { ...devices["Desktop Firefox"], viewport: { width: 1440, height: 900 } } },
     { name: "webkit", use: { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 } } },
+    // PE_EDGE=1 adds installed Microsoft Edge on the real GPU: Playwright's Chromium cannot create a
+    // WebGPU device on Windows, branded Edge can (docs/research/stack-refactor/15-webgpu-backend.md).
+    ...(process.env.PE_EDGE
+      ? [{ name: "msedge", use: { ...devices["Desktop Edge"], channel: "msedge", viewport: { width: 1440, height: 900 }, launchOptions: { args: [...hardwareArgs, "--enable-unsafe-webgpu"] } } }]
+      : []),
   ],
 });

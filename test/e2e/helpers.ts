@@ -88,14 +88,15 @@ export async function expectNoErrors(errors: string[]) {
  * of document pixel (x, y), its top-left edge (where grid lines fall), or device pixel (x, y).
  */
 export async function screenAt(page: Page, x: number, y: number, opts: { host?: string; at?: "center" | "edge" | "device" } = {}): Promise<number[]> {
-  return page.evaluate(([hostSel, px, py, at]) => {
+  return page.evaluate(async ([hostSel, px, py, at]) => {
     const canvas = document.querySelector(hostSel)!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
     const [panX, panY, zoom] = canvas.dataset.view!.split(",").map(Number) as [number, number, number];
     const k = at === "center" ? 0.5 : 0;
     const dx = at === "device" ? px : Math.floor(panX + (px + k) * zoom);
     const dy = at === "device" ? py : Math.floor(panY + (py + k) * zoom);
-    const read = (canvas as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray>)[Symbol.for("pixiful.readScreen")]!;
-    return [...read(dx, dy, 1, 1)];
+    // WebGPU reads back asynchronously (a promise); the other backends return the pixels.
+    const read = (canvas as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray | Promise<Uint8ClampedArray>>)[Symbol.for("pixiful.readScreen")]!;
+    return [...(await read(dx, dy, 1, 1))];
   }, [opts.host ?? "pixiful-editor", x, y, opts.at ?? "center"] as const);
 }
 
