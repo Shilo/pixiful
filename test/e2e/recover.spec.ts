@@ -681,3 +681,31 @@ test("the autosave still stores on the page when workers cannot start", async ({
   expect((await record(page))!.docId).toBe(first.docId);
   expect(errors).toEqual([]);
 });
+
+test("leaving the page stores pending edits at once: hidden, pagehide and freeze", async ({ page }) => {
+  await openApp(page);
+  await page.locator("pixiful-editor").getByRole("application").press("-");
+  // Drop the 250 ms autosave debounce: from now on only leaving the page can store an edit.
+  await page.evaluate(() => {
+    const native = window.setTimeout;
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => ms === 250 ? 0 : native(fn, ms, ...args)) as typeof setTimeout;
+  });
+  await click(page, 3, 3);
+  await page.waitForTimeout(800);
+  expect(await record(page)).toBeUndefined();
+  const leave = [
+    () => page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Reflect.deleteProperty(document, "visibilityState");
+    }),
+    () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))),
+    () => page.evaluate(() => document.dispatchEvent(new Event("freeze"))),
+  ];
+  for (const [i, event] of leave.entries()) {
+    if (i) await click(page, 3 + i, 3);
+    await event();
+    await expect.poll(async () => (await record(page))?.seq, { timeout: 10_000 }).toBe(i + 1);
+    expect((await record(page))!.project).toContain('"cels":[{');
+  }
+});

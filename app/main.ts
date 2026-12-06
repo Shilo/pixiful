@@ -299,9 +299,18 @@ async function start(): Promise<void> {
       if (!restored && el.dirty) schedule();
     }
   };
+  // Leaving the page (switching apps on a phone, another tab, closing or freezing it) stores pending
+  // edits now instead of after the debounce, which a hidden or frozen page may never reach. The
+  // write starts and the page goes on: nothing here waits for it.
+  const flush = () => {
+    clearTimeout(timer);
+    void writeRecovery(); // returns at once when the stored record is current
+  };
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") void writeRecovery();
+    if (document.visibilityState === "hidden") flush();
   });
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("freeze", flush);
   // The app owns the page landmark; embedders own theirs.
   const main = document.createElement("main");
   main.style.display = "contents";
