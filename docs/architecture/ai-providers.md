@@ -489,9 +489,9 @@ el.options = { /* … */,
 
 `app/ai-storage.ts`:
 
-- `persistence: ["session", "device"]`, where `"session"` is the default.
+- `persistence: ["device", "session"]`, where `"device"` is the default (Ruling 4).
 - `"session"` → `sessionStorage["pixiful:ai-key:<id>"]`. This survives the PWA's update reload in the same tab and dies with the tab.
-- `"device"` → `localStorage`, and removes the session copy. It is offered only as the unchecked "Remember on this device" option.
+- `"device"` → `localStorage`, and removes the session copy. It is the checked-by-default "Remember on this device" option; unchecking it keeps the key for this tab only.
 - `getKey` checks the session copy first, then the device copy. `removeKey` clears both.
 - Preferences (`model`, `notice:<id>`, `palette`) go to `localStorage["pixiful:ai:<name>"]`. They are not secret.
 - No IndexedDB. The autosave and recovery databases never see AI data.
@@ -539,7 +539,7 @@ The "AI providers" dialog shows, under the list: "Pixiful is not affiliated with
 
 ### 9.3 Legal prerequisites (owner)
 
-- **PixelLab terms §2.2** ask developers building "your own service" to contact PixelLab. Before the built-in PixelLab adapter is enabled on pixiful.app, email support@pixellab.ai. Describe it as client-only BYOK, with no relay, resale, key custody or Pixiful account, and ask about naming "PixelLab" in the picker. The adapter code and tests can land before the reply. The app wiring (`pixelLab()` in `app/main.ts`) waits for it. Hosts that call PixelLab with their own agreement are unaffected.
+- **PixelLab terms §2.2** ask developers building "your own service" to contact PixelLab. Before the built-in PixelLab adapter is enabled on pixiful.app, email support@pixellab.ai. Describe it as client-only BYOK, with no relay, resale, key custody or Pixiful account, and ask about naming "PixelLab" in the picker. Per Ruling 6 the owner asked for native PixelLab support, so `pixelLab()` is wired into `app/main.ts` in the branch; the email is an **owner follow-up before the next public deployment** of pixiful.app, not a code blocker. Hosts that call PixelLab with their own agreement are unaffected.
 - **OpenAI:** the key-safety guidance warns developers against shipping *their own* key in client code. Here the user's own key is entered by the user, which is the accepted BYOK pattern. The notice makes billing and data flow explicit.
 - **Google:** Gemini API Additional Terms (minimum age, free-tier data use, any regional limits on the unpaid tier). Verify, and reflect them in the Gemini notice line.
 - **Output rights** come from each vendor, not Pixiful. PixelLab forbids using outputs to train other models. README, "AI providers" section: "Generated images can resemble existing work; you are responsible for how you use them."
@@ -702,7 +702,7 @@ The PWA precaches the AI chunks (`app/pwa-build.ts:18-25`). That is acceptable f
 
 1. **OpenAI success path from a browser:** the preflight is verified, but a successful keyed response is not. One keyed call from the pixiful.app console is needed ([tech-stack §3](../research/ai/tech-stack.md#the-definitive-answer-for-the-v1-core-set)). CORS has regressed twice before, so the release checklist gets a 60-second keyed smoke test.
 2. **Gemini `GET /v1beta/models` CORS:** verified on 6 December 2026 (preflight allowed; an invalid key's 400 is readable). If it ever fails, `models()` falls back to the seed list.
-3. **PixelLab §2.2 permission** blocks the app wiring (§9.3). **Needs decision.**
+3. **PixelLab §2.2 permission:** the owner should email PixelLab before the next public deployment of pixiful.app (§9.3, Ruling 6). The code is wired.
 4. **Gemini terms** (free-tier data use, age, any regional limits): verify the notice line.
 5. **Model churn:** OpenAI and Gemini ids change monthly. The seed tables are data, filtered by a live list. Budget a quarterly check.
 6. **AI SDK spec v5** will break the bridge loudly (by design). Updating it is one file plus the type test.

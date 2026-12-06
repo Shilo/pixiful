@@ -444,7 +444,9 @@ await createPixelEditor(container, {
 import { createOpenAI } from "@ai-sdk/openai";
 import { fromAiSdkImageModel } from "pixiful/ai/ai-sdk";
 
-const openai = createOpenAI({ apiKey: await getKeyFromMyBackend() });
+// Never ship your own organization's key to visitors' browsers. Either let each
+// user paste their own key, or point the SDK at your own proxy that holds the key.
+const openai = createOpenAI({ baseURL: "https://my-app.example/api/openai/v1", apiKey: "unused" });
 const gptImage = fromAiSdkImageModel(openai.image("gpt-image-2"), {
   id: "sdk-openai",
   label: "GPT Image (AI SDK)",
@@ -455,7 +457,7 @@ const gptImage = fromAiSdkImageModel(openai.image("gpt-image-2"), {
 await createPixelEditor(container, { ai: { providers: [gptImage] } });
 ```
 
-The bridge sends an aspect ratio, unless you set `model.limits`, in which case it sends the exact target size. v3 and v4 models receive the source as a PNG file and can edit; v2 models can only create. Set `mask: "white"` or `"transparent"` only when you know the model's mask convention. `providerOptions` passes through. Results are resampled by the editor, warnings are shown, and token usage is reported as cost. The SDK's own retries do not apply, because the bridge calls `doGenerate` directly.
+The bridge sends an aspect ratio, unless you set `model.limits`, in which case it sends the exact target size. v3 and v4 models receive the source as a PNG file and can edit; v2 models can only create. Set `mask: "white"` or `"transparent"` only when you know the model's mask convention. `providerOptions` passes through. Results are resampled by the editor, warnings are shown, and token usage is reported as cost. The SDK's own retries do not apply, because the bridge calls `doGenerate` directly. The SDK does its own fetching, so Pixiful's request hygiene (no cookies, no referrer, redirects refused) does not apply to it; configure the SDK if you need that.
 
 **A third-party provider from scratch.** No dependency on the SDK or on Pixiful's adapters; only `AiError` is imported, and even that is optional:
 

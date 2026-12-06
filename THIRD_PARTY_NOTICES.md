@@ -26,6 +26,10 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 Some Lucide icons derive from Feather (MIT License, Copyright (c) 2013–2023 Cole Bemis). ISC and MIT are compatible with this project's MIT licence; the notices above must travel with redistributions.
 
+## AI SDK type declarations (test only)
+
+`test/types/ai-sdk-bridge.ts` contains trimmed, modified copies of the `ImageModelV2`, `ImageModelV3` and `ImageModelV4` type declarations from [`@ai-sdk/provider`](https://github.com/vercel/ai) 4.0.40, Copyright Vercel, Inc., licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). They are used only to type-check Pixiful's AI SDK bridge, are not part of the published package or the app, and carry no runtime code.
+
 Apple's SF Symbols and SF Pro are **not** included: their licences restrict use to Apple platforms. The UI uses the system font stack (`-apple-system`, `system-ui`, …), which renders SF on Apple devices without shipping it.
 
 ## GitHub Octicons
