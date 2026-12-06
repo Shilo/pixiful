@@ -7,6 +7,7 @@ import { selectBox } from "./host-chrome.js";
 import { TOOLS, SIZE_PRESETS } from "./workspace-shared.js";
 import type { Workspace } from "./workspace.js";
 import * as Popovers from "./popovers.js";
+import * as MainMenu from "./main-menu.js";
 
 export function dialog(ws: Workspace, title: string, body: HTMLElement, actions: Array<{ label: string; primary?: boolean; danger?: boolean; run: (event: MouseEvent) => boolean | void | Promise<boolean | void> }>,
   options?: { focus?: (dialog: HTMLDialogElement) => HTMLElement | null | undefined; busy?: () => boolean;
@@ -247,7 +248,7 @@ export function openShortcuts(ws: Workspace): void {
     ]],
     ["Drawing", [["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`], ["Brush size", "[ ]"], ["Swap the two colors", "X"], ["Draw with the second color", "Right-click"], ...row(ed.toolAllowed("shape"), "Straight or square shape", `${shift.replace("+", "")} drag`), ["Mirror left–right", `${shift}S`], ["Draw with the keyboard", "Arrows, then Enter"]]],
     ["Selection", ed.toolAllowed("select") ? [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Select everything else", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Erase selection", "Delete"]] : []],
-    ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit to window", "0 / double middle-click"], ["Actual size", "1"], ["Pixel grid", `${mod}'`], ...row(ws.fullscreenItems().length > 0, "Full screen", isMac ? "⌃⌘F" : "F11"), ...row(!ws.hostChrome?.timelineControls?.length, "Hide controls", "F")]],
+    ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit to window", "0 / double middle-click"], ["Actual size", "1"], ["Pixel grid", `${mod}'`], ...row(MainMenu.fullscreenItems(ws).length > 0, "Full screen", isMac ? "⌃⌘F" : "F11"), ...row(!ws.hostChrome?.timelineControls?.length, "Hide controls", "F")]],
     ["Layers and frames", [
       ...row(doc.can("layers"), "New layer", `${shift}N`),
       ...row(doc.can("frames"), "New frame", `${alt}N`),

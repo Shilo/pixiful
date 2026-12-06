@@ -8,14 +8,13 @@ import { PixelDocument, deserializeProject, parseHex, parsePaletteText, paletteT
 import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
 import { ASEPRITE_ACCEPT, asepriteBytes, isAsepriteBlob, isAsepriteName, isAsepriteUrl, openAseprite, saveAseprite } from "../io/formats.js";
-import { pixifulVersion, pixifulVersionDetails } from "../version.js";
 import { createColorPicker } from "./colorpicker.js";
-import { alt, clear, dropdownButton, h, isMac, mod, setTip, shift, tip } from "./dom.js";
+import { alt, clear, dropdownButton, h, mod, setTip, shift, tip } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
 import type { MenuItem } from "./menu.js";
-import { ANIMATE_PANEL, LAYERS_PANEL, OUTPUT_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
+import { ANIMATE_PANEL, LAYERS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { findSafeArea, fitScale, type Box, type FitRoom } from "./fit.js";
@@ -27,11 +26,12 @@ import { KeyedList, type KeyedRow } from "./keyed.js";
 import type { HostController } from "../host/controller.js";
 import { EditRefusedError } from "../errors.js";
 import { refusedError } from "../core/session.js";
-import { colorName, TOOLS, MIN_ART, RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon, type FrameTile, popoverFocusables, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel, lockEscape } from "./workspace-shared.js";
+import { colorName, TOOLS, MIN_ART, RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon, type FrameTile, popoverFocusables, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import * as ExportDialog from "./export-dialog.js";
 import * as RecoveryDialog from "./recovery-dialog.js";
 import * as Popovers from "./popovers.js";
+import * as MainMenu from "./main-menu.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -302,7 +302,7 @@ export class Workspace {
 
     // Trailing group: panels and the one primary action.
     e.panelsBtn = iconBtn("more", PANELS_MENU_LABEL, tip(PANELS_MENU_LABEL, undefined, "Choose which panels are visible"), undefined, { "aria-haspopup": "menu" });
-    Popovers.bindPopoverButton(this, e.panelsBtn, () => Popovers.menu(this, e.panelsBtn, this.panelVisibilityItems("toolbar"), "below"));
+    Popovers.bindPopoverButton(this, e.panelsBtn, () => Popovers.menu(this, e.panelsBtn, MainMenu.panelVisibilityItems(this, "toolbar"), "below"));
     const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
     // Export is the standalone editor's primary action, but only once there is something to export.
     e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => ExportDialog.openExportDialog(this), { class: hostSaves ? "icon" : "icon export-btn" });
@@ -1298,7 +1298,7 @@ export class Workspace {
     }));
 
     roving(e.frameList, ".frame");
-    Popovers.bindPopoverButton(this, e.docBtn, () => this.openDocMenu());
+    Popovers.bindPopoverButton(this, e.docBtn, () => MainMenu.openDocMenu(this));
     Popovers.bindPopoverButton(this, e.zoom, () => Popovers.menu(this, e.zoom, this.zoomItems(), undefined, "Zoom"));
     Popovers.bindPopoverButton(this, e.paletteZoom, () => Popovers.menu(this, e.paletteZoom, this.zoomItems(), undefined, "Zoom"));
 
@@ -2849,158 +2849,6 @@ export class Workspace {
     return RecoveryDialog.refreshRecoveryAttention(this);
   }
 
-  openDocMenu(): void {
-    const ed = this.editor;
-    const doc = ed.doc;
-    const extra = this.hostMenuItems();
-    const row = (show: boolean, item: MenuItem): MenuItem[] => show ? [item] : [];
-    const build = `Pixiful ${this.opts.displayVersion || pixifulVersion}`;
-    const canSelect = ed.selectionAllowed();
-    const selectionTools = ed.toolAllowed("select") || ed.toolAllowed("move");
-    const recovery = this.opts.recovery;
-    const recoveryEntries = recovery?.list() ?? [];
-    Popovers.menu(this, this.els.docBtn, [
-      ...[this.hostSaveControl?.feedback === "button" && this.hostSaveMessage, this.hostSaveControl?.detail]
-        .filter((message): message is string => !!message)
-        .map((note) => ({ note })),
-      ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as const, kbd: `${mod}${alt}N`, run: () => Dialogs.openNewDialog(this) }),
-      ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as const, kbd: `${mod}O`, run: () => this.openFromPicker() }),
-      { label: this.saveLabel, icon: "save", kbd: `${mod}S`, disabled: this.hostSaveStatus === "saving", run: () => this.save() },
-      ...row(!!this.opts.onSave && this.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download", run: () => this.downloadProject() }),
-      ...row(this.canOpenExport, { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => ExportDialog.openExportDialog(this) }),
-      "sep",
-      ...extra.filter((item) => item.section !== "app"),
-      ...row(recoveryEntries.length > 0, {
-        label: recovery?.labels?.title ?? "Recover work…",
-        icon: "history",
-        attention: recovery?.acknowledge && recoveryEntries.some((entry) => entry.attention && !entry.unavailable)
-          ? recovery.labels?.attention ?? "Recoverable work is available." : undefined,
-        run: () => {
-          if (recovery) RecoveryDialog.openRecovery(this, recovery);
-        },
-      }),
-      "sep",
-      { label: "Edit", icon: "pencil", items: [
-        { label: doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", icon: "undo", kbd: `${mod}Z`, disabled: !doc.history.canUndo && !ed.floating, run: () => this.undoAnnounced() },
-        { label: doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", icon: "redo", kbd: `${mod}${shift}Z`, disabled: !doc.history.canRedo, run: () => this.redoAnnounced() },
-        "sep",
-        { label: "Cut", icon: "cut", kbd: `${mod}X`, disabled: !ed.selection && !ed.floating, run: () => this.cut() },
-        { label: "Copy", icon: "duplicate", kbd: `${mod}C`, run: () => this.copy() },
-        "sep",
-        ...row(selectionTools, { label: "Select all", icon: "select", kbd: `${mod}A`, disabled: !canSelect, run: () => ed.selectAll() }),
-        ...row(selectionTools, { label: "Select everything else", icon: "select", kbd: `${shift}I`,
-          disabled: !canSelect || !ed.selection, run: () => ed.invertSelection() }),
-        ...row(selectionTools || !!ed.selection, { label: "Deselect", icon: "close", kbd: `${mod}D`, disabled: !ed.selection, run: () => ed.deselect() }),
-        "sep",
-        ...row(selectionTools || !!ed.selection || !!ed.floating, { label: "Erase selection", icon: "trash", kbd: "Delete",
-          disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
-      ] },
-      { label: "Drawing", icon: "file", items: [
-        ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => Dialogs.openRenameDialog(this) }),
-        ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop", value: `${doc.width} × ${doc.height}`, run: () => Dialogs.openResizeDialog(this) }),
-      ] },
-      { label: "View", icon: "eye", items: [
-        { label: "Zoom", icon: "zoom", items: this.zoomItems() },
-        "sep",
-        { label: "Background", icon: "contrast", items: this.backgroundItems() },
-        { label: "Pixel grid", icon: "grid", kbd: `${mod}'`, checkbox: () => this.viewport.grid, run: () => this.toggleGrid() },
-        { label: "Rulers", icon: "ruler", checkbox: () => this.viewport.showRulers, run: () => {
-          this.viewport.showRulers = !this.viewport.showRulers;
-          this.viewport.center();
-          this.renderCoords();
-        } },
-        "sep",
-        ...row(!this.focusMode, { label: PANELS_MENU_LABEL, icon: "panels", items: this.panelVisibilityItems("main") }),
-        ...this.fullscreenItems(),
-        { label: this.focusMode ? "Show controls" : "Hide controls", icon: this.focusMode ? "panels" : "eyeOff", kbd: "F", run: () => this.setFocusMode(!this.focusMode) },
-      ] },
-      ...this.panelMenus(),
-      { label: "Palette", icon: "palette", items: this.paletteMenuItems() },
-      "sep",
-      { label: "Help", icon: "help", description: build, items: [
-        { label: build, icon: "wholePixels", actionIcon: "duplicate", description: "Copy version details", run: async () => {
-          const hostDetails = this.opts.hostBuildDetails?.map((line) => line.trim()).filter(Boolean) ?? [];
-          const lines = this.opts.hostBuildDetailsPosition === "before"
-            ? [...hostDetails, pixifulVersionDetails]
-            : [pixifulVersionDetails, ...hostDetails];
-          try {
-            await navigator.clipboard.writeText(lines.join("\n"));
-            this.notify("Version details copied.");
-          } catch {
-            this.notify("Could not copy version details.", "error");
-          }
-        } },
-        ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: "Pixiful.app website", icon: "website", href: "https://pixiful.app/" }),
-        { label: "Source code on GitHub", icon: "github", href: "https://github.com/Shilo/pixiful" },
-        "sep",
-        ...extra.filter((item) => item.section === "app"),
-        "sep",
-        { label: "Shortcuts and gestures", icon: "keyboard", kbd: "?", run: () => Dialogs.openShortcuts(this) },
-        { label: "Report a problem", icon: "bug", href: "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml" },
-      ] },
-    ], undefined, "Main");
-  }
-
-  /**
-   * Enter or exit full screen. Page full screen (Fullscreen API) can be left
-   * from here; browser full screen (F11, ⌃⌘F) matches display-mode but cannot
-   * be left by script, so the row names the key instead.
-   */
-  fullscreenItems(): MenuItem[] {
-    const host = this.hostChrome?.fullscreen;
-    const mode = this.opts.fullscreen ?? "editor";
-    if (mode === false) return [];
-    const target = mode === "page" ? document.documentElement : this.root.host;
-    const page = !!document.fullscreenElement;
-    const browser = !page && matchMedia("(display-mode: fullscreen)").matches;
-    const supported = !!document.fullscreenEnabled && typeof target.requestFullscreen === "function";
-    if (!supported && !browser) return [];
-    const on = page || browser;
-    const key = isMac ? "⌃⌘F" : "F11";
-    return [{
-      label: on ? host?.exitLabel || "Exit full screen" : host?.enterLabel || "Enter full screen",
-      icon: on ? "exitFullscreen" : "fullscreen",
-      kbd: key,
-      run: async () => {
-        if (page) await document.exitFullscreen();
-        else if (browser) this.notify(`Press ${key} to exit full screen.`);
-        else {
-          await target.requestFullscreen({ navigationUI: "hide" });
-          lockEscape();
-        }
-      },
-    }];
-  }
-
-  panelVisibilityItems(source: "main" | "toolbar"): MenuItem[] {
-    const defaultOn: MenuItem[] = [];
-    const defaultOff: MenuItem[] = [];
-    for (const panel of this.panels.values()) {
-      if (!panel.available) continue;
-      const { id, label, icon, defaultVisible } = panel.definition;
-      // The bar that owns this menu cannot hide itself: its own button (and the
-      // menu anchored to it) would disappear. The Main menu stays available.
-      const self = source === "toolbar" && id === OUTPUT_PANEL.id;
-      (defaultVisible ? defaultOn : defaultOff).push({
-        label,
-        icon,
-        checkbox: () => panel.enabled,
-        disabled: self,
-        description: self ? "Use View → Panels in the Main menu to hide this bar." : undefined,
-        run: () => this.togglePanel(id),
-      });
-    }
-    return [...defaultOn, ...(defaultOn.length && defaultOff.length ? ["sep" as const] : []), ...defaultOff];
-  }
-
-  panelMenus(): MenuItem[] {
-    return [...this.panels.values()].flatMap((panel): MenuItem[] => {
-      const { label, icon, menu } = panel.definition;
-      if (!panel.available || !menu) return [];
-      return [{ label, icon, items: menu() }];
-    });
-  }
-
   panelVisible(id: string): boolean {
     return this.panels.get(id)?.enabled ?? false;
   }
@@ -3008,16 +2856,6 @@ export class Workspace {
   togglePanel(id: string): void {
     const panel = this.panels.get(id);
     if (panel?.available) this.setPanelEnabled(id, !panel.enabled);
-  }
-
-  /** Host rows are refreshed each time the main menu opens. */
-  hostMenuItems(): Array<{ label: string; icon: IconName; run: () => void | Promise<void>; disabled?: boolean; section?: "app" }> {
-    try {
-      return (this.opts.documentMenuItems?.() ?? []).map((item) => ({ ...item, label: String(item.label), icon: item.icon ?? "more", run: () => item.run() }));
-    } catch (err) {
-      this.callHost(() => { throw err; });
-      return [];
-    }
   }
 
   zoomItems(): MenuItem[] {
