@@ -28,9 +28,13 @@
         position: fixed; z-index: 9;
         inset-inline: calc(var(--pixiful-toast-gap) + env(safe-area-inset-left)) calc(var(--pixiful-toast-gap) + env(safe-area-inset-right));
         bottom: calc(var(--pixiful-toast-gap) + env(safe-area-inset-bottom));
-        margin-inline: auto; width: fit-content;
-        max-width: calc(100% - 2 * var(--pixiful-toast-gap) - env(safe-area-inset-left) - env(safe-area-inset-right));
         display: flex; flex-direction: column; align-items: center; gap: var(--pixiful-toast-gap); pointer-events: none;
+      }
+      #update-notice { max-width: min(24rem, 100%); }
+      #update-notice [role=status] { min-width: 0; }
+      @media (max-height: 240px) {
+        /* Keep the actions reachable when the message wraps in a short window. */
+        #update-notice [role=status] { max-block-size: 2lh; overflow: auto; pointer-events: auto; }
       }
       .standalone-feedback .recovery-warning { max-width: 100%; }
       .standalone-feedback .recovery-warning:has(> .toast[hidden]) { position: absolute; }
@@ -41,7 +45,7 @@
     <div class="boot" aria-hidden="true">Loading…</div>
     <div class="standalone-feedback toast-lane">
       <div id="update-notice" hidden>
-        <span role="status"><strong data-title>Update ready.</strong> <span data-detail></span></span>
+        <span role="status" tabindex="0"><strong data-title>Update ready.</strong> <span data-detail></span></span>
         <button type="button" data-action="update" data-primary>Update now</button>
         <button type="button" data-action="later">Later</button>
       </div>

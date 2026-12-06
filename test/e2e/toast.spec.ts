@@ -118,9 +118,14 @@ test("prioritizes the update action in a short viewport and restores the other t
   await page.clock.install();
   await page.setViewportSize({ width: 320, height: 200 });
   await openApp(page);
+  // Wider text metrics can wrap the update message onto a third line.
+  await page.addStyleTag({ content: "#update-notice { letter-spacing: 2px; }" });
   const before = await view(page);
   await showUpdate(page, "Couldn’t back up your drawing. Save your work (Ctrl+S), then update.");
   await expect.poll(() => clearsDocks(update(page))).toBe(true);
+  const updateStatus = update(page).getByRole("status");
+  await updateStatus.press("End");
+  await expect.poll(() => updateStatus.evaluate((status) => status.scrollTop)).toBeGreaterThan(0);
   await message(page, "Could not save. This project is too large for the available storage.", true);
   await expect(notice(page)).toContainText("Could not save.");
   const lanesAreSeparate = () => editor(page).evaluate((host) => {
