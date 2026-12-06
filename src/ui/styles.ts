@@ -1,3 +1,5 @@
+import { TOAST_STYLES } from "./toast.js";
+
 /**
  * "Pixel paper" — the editor's design system (iteration 6, grown from the
  * iteration 2 "Studio").
@@ -11,7 +13,7 @@
  * Tokens are CSS custom properties prefixed `--pixiful-` so hosts can theme the
  * editor from outside its shadow root.
  */
-export const STYLES = /* css */ `
+export const STYLES = TOAST_STYLES + /* css */ `
 :host {
   display: block;
   position: relative;
@@ -620,25 +622,9 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   top: calc(max(var(--pixiful-edge-t), var(--pixiful-feedback-top, 0px)) + var(--pixiful-feedback-shift, 0px));
   display: grid; justify-items: center; pointer-events: none; z-index: 1;
 }
-.feedback > * {
-  max-width: min(48ch, 100%); padding: 3px 8px; border-radius: var(--pixiful-r-ctl);
-  background: var(--pixiful-surface-solid); border: 0.5px solid var(--pixiful-border);
-  color: var(--pixiful-label-2); font-size: 12px; line-height: 16px;
-  overflow-wrap: anywhere; text-align: center; translate: var(--pixiful-feedback-shift-x, 0px) 0;
-}
-/* Short layouts put the message beside the artwork when the Layers panel is closed. */
-@container pe (min-width: 641px) and (max-height: 440px) {
-  .app:not(:has(.panel:not([hidden]))) .feedback { justify-items: end; }
-  .app:not(:has(.panel:not([hidden]))) .feedback > * { max-width: min(34ch, 36%); }
-}
-.feedback > [data-tone="error"] { color: var(--pixiful-danger); }
+.feedback > .toast { translate: var(--pixiful-feedback-shift-x, 0px) 0; }
 .feedback:has(.notice:not([hidden])) .host-status { display: none; }
 .feedback:has(.notice:not([hidden]), .host-status:not([hidden])) .recovery-notice { display: none; }
-.recovery-notice:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; }
-.recovery-notice button { pointer-events: auto; min-height: 28px; padding: 2px 5px; color: var(--pixiful-label); font: inherit; }
-.recovery-notice button:first-of-type { text-decoration: underline; }
-.recovery-notice button svg { width: 14px; height: 14px; display: block; }
-.notice { animation: pe-fade var(--pixiful-dur) var(--pixiful-ease); }
 .exit-focus { left: 50%; top: var(--pixiful-edge-t); transform: translateX(-50%); border-radius: 999px; padding: 0 16px; font-weight: 600; }
 
 /* recede while drawing */

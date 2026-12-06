@@ -19,31 +19,30 @@
     <style>
       html, body { margin: 0; height: 100%; background: #161618; overscroll-behavior: none; }
       @media (prefers-color-scheme: light) { html, body { background: #ececf0; } .boot { color: rgba(60,60,67,.7) !important; } }
-      .recovery-warning { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 10; padding: 10px 16px; border-radius: 12px; background: #2c2c30; color: #fff; font: 500 13px -apple-system, system-ui, sans-serif; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
-      .recovery-warning[role="status"] { pointer-events: none; }
-      .recovery-warning:empty { padding: 0; box-shadow: none; }
       body { display: block; }
       pixiful-editor { position: fixed; inset: 0; height: 100dvh; }
       .boot { position: fixed; inset: 0; display: grid; place-items: center; color: rgba(235,235,245,.6); font: 13px -apple-system, system-ui, sans-serif; }
       body.ready .boot { display: none; }
-      .update-notice { position: fixed; z-index: 9; inset: auto 0 max(72px, env(safe-area-inset-bottom)) 0; margin-inline: auto; width: fit-content; max-width: calc(100% - 24px); display: flex; align-items: center; gap: 12px; box-sizing: border-box; padding: 6px 10px 6px 14px; border-radius: 14px; background: #26262a; color: #fff; font: 13px/18px system-ui, sans-serif; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
-      .update-notice[hidden] { display: none; }
-      .update-notice button { flex: none; min-height: 32px; min-width: 44px; padding: 0 10px; border: 0; border-radius: 999px; background: #414147; color: inherit; font: 600 13px system-ui, sans-serif; cursor: pointer; }
-      .update-notice button + button { margin-left: -6px; }
-      .update-notice [data-action=update] { background: #0a84ff; color: #fff; }
-      .update-notice button:disabled { opacity: .5; cursor: default; }
-      .update-notice button:focus-visible { outline: 2px solid #0a84ff; outline-offset: 2px; }
-      @media (pointer: coarse) { .update-notice button { min-height: 44px; } }
-      @media (prefers-color-scheme: light) { .update-notice { background: #fff; color: #202024; } .update-notice button { background: #f2f2f6; } .update-notice [data-action=update] { background: #0a84ff; color: #fff; } }
+      :root { color-scheme: light dark; }
+      .standalone-feedback {
+        position: fixed; z-index: 9; inset-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+        bottom: max(72px, env(safe-area-inset-bottom));
+        margin-inline: auto; width: fit-content;
+        max-width: calc(100% - max(12px, env(safe-area-inset-left)) - max(12px, env(safe-area-inset-right)));
+        display: flex; flex-direction: column; align-items: center; pointer-events: none;
+      }
+      .standalone-feedback .toast:not([hidden]) { margin-block-start: 6px; }
       noscript { position: fixed; inset: 0; display: grid; place-items: center; color: #eee; font: 14px system-ui, sans-serif; }
     </style>
   </head>
   <body>
     <div class="boot" aria-hidden="true">Loading…</div>
-    <div id="update-notice" class="update-notice" hidden>
-      <span role="status"><strong data-title>Update ready.</strong> <span data-detail></span></span>
-      <button type="button" data-action="update">Update now</button>
-      <button type="button" data-action="later">Later</button>
+    <div class="standalone-feedback">
+      <div id="update-notice" hidden>
+        <span role="status"><strong data-title>Update ready.</strong> <span data-detail></span></span>
+        <button type="button" data-action="update" data-primary>Update now</button>
+        <button type="button" data-action="later">Later</button>
+      </div>
     </div>
     <noscript>This editor needs JavaScript.</noscript>
     <script type="module" src="./main.ts"></script>

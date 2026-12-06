@@ -3,6 +3,7 @@
  * with local recovery (IndexedDB) and file-based save.
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
+import { Toast, TOAST_STYLES } from "../src/ui/toast.js";
 import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave } from "./autosave.js";
 import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
 
@@ -36,6 +37,9 @@ const INPUTS = ["pointerdown", "keydown", "wheel", "touchstart", "drop", "paste"
 async function start(): Promise<void> {
   // A build downloaded during an earlier visit is applied before anything opens, so it costs nothing.
   if (await applyUpdateBeforeStart()) return;
+  const toastSheet = new CSSStyleSheet();
+  toastSheet.replaceSync(TOAST_STYLES);
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, toastSheet];
   let touched = false;
   const touch = (event: Event) => {
     if (event.isTrusted) touched = true;
@@ -115,28 +119,28 @@ async function start(): Promise<void> {
     clearTimeout(timer);
     timer = window.setTimeout(() => void writeRecovery(), 250);
   };
+  const recoveryAlert = new Toast(document.createElement("div"));
+  recoveryAlert.element.setAttribute("role", "alert");
+  recoveryAlert.element.dataset.tone = "error";
+  const recoveryToast = new Toast(document.createElement("div"));
   const showMessage = (text: string) => {
-    const bar = document.createElement("div");
-    bar.className = "recovery-warning";
-    bar.setAttribute("role", "alert");
-    bar.textContent = text;
-    document.body.append(bar);
-    setTimeout(() => bar.remove(), 8000);
+    recoveryAlert.element.textContent = text;
+    recoveryAlert.show(8000);
   };
   const recoveryStatus = document.createElement("div");
   recoveryStatus.className = "recovery-warning";
   recoveryStatus.setAttribute("role", "status");
   recoveryStatus.setAttribute("aria-atomic", "true");
-  document.body.append(recoveryStatus);
-  let recoveryStatusTimer: number;
+  recoveryStatus.append(recoveryToast.element);
+  document.querySelector(".standalone-feedback")!.append(recoveryAlert.element, recoveryStatus);
   let peerConflict = false;
   const showRecoveryConflict = (active: boolean) => {
     if (peerConflict === active) return;
     peerConflict = active;
-    clearTimeout(recoveryStatusTimer);
-    recoveryStatus.textContent = active
-      ? "Another tab changed the recovery copy. Save your drawing to a project file, then reload Pixiful to resume local recovery."
-      : "";
+    if (active) {
+      recoveryToast.element.textContent = "Another tab changed the recovery copy. Save your drawing to a project file, then reload Pixiful to resume local recovery.";
+      recoveryToast.show();
+    } else recoveryToast.hide();
   };
   const alertRecovery = () => showMessage("Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.");
   const recoveryId = (record: Autosave) => JSON.stringify([record.docId, record.seq, record.savedAt]);
@@ -270,9 +274,8 @@ async function start(): Promise<void> {
       restored = true;
       const recovered = rec.title.trim() ? `Recovered “${rec.title}”.` : "Recovered your previous drawing.";
       showRecoveryConflict(false);
-      recoveryStatus.textContent = `${recovered} Use Recover work to switch back.`;
-      clearTimeout(recoveryStatusTimer);
-      recoveryStatusTimer = window.setTimeout(() => { recoveryStatus.textContent = ""; }, 8000);
+      recoveryToast.element.textContent = `${recovered} Use Recover work to switch back.`;
+      recoveryToast.show(8000);
     } finally {
       await refreshPrevious();
       recovering = false;

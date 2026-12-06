@@ -72,6 +72,10 @@ For a standalone workspace panel, build its live controls with `createSidePanel`
 
 The feature creates its initial content when it builds the surface. The registration's `changed` hook runs on subsequent visibility changes. The workspace reevaluates `available` when it renders editor state or receives a host chrome update.
 
+### Toasts
+
+Use the shared `Toast` in `src/ui/toast.ts` for editor feedback and standalone messages, including recovery and update prompts. Toasts float above the canvas in a separate overlay. Position them against the editor bounds and visible controls. Pointer input passes through the message surface, and buttons receive input where they are drawn. Keep toast elements out of the floating groups used by docking and Fit so showing, resizing, or dismissing a toast leaves the artwork safe area and viewport transform unchanged.
+
 ### Artwork safe area and Fit
 
 The workspace measures visible floating groups in stage-relative CSS pixels. The outer gutter and display insets bound the room, and the panel gap expands each obstruction. Docking uses every group. Artwork measurement and the docking planner's minimum-artwork check use the same filtering rule. A registered surface with `artwork: "overlay"` can cover fitted artwork while continuing to clear other panels. It still receives pointer input over the part of the canvas it covers. Reserving space is the default. Docked launcher buttons and the shared overflow dock reserve space, and an opened panel dialog can cover the artwork.

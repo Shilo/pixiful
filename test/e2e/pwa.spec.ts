@@ -241,12 +241,24 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
     expect(ink[3]).toBe(255);
     await expect.poll(() => recovered(page)).toBe(true);
     await click(page, 6, 6); // unsaved: leaving would normally ask first
+    const geometry = () => page.locator("pixiful-editor").evaluate(async (host: import("../../src/element.js").PixelEditorElement) => {
+      const controller = await host.getController();
+      const { width, height, zoom } = controller.getState();
+      return {
+        canvas: host.shadowRoot!.querySelector(".stage canvas")!.getBoundingClientRect().toJSON(),
+        start: controller.documentToClient({ x: 0, y: 0 }),
+        end: controller.documentToClient({ x: width, y: height }),
+        zoom,
+      };
+    });
+    const beforeUpdate = await geometry();
 
     release.deploy(makeBuild("b", "1.0.1"));
     expect(await findUpdate(page)).toBe("activated");
     const status = page.locator("#update-notice").getByRole("status");
     await expect(status).toBeVisible();
     await expect(status).toHaveText("Version 1.0.1 ready");
+    expect(await geometry()).toEqual(beforeUpdate);
     expect(await buildOf(page)).toBe("a");
 
     // A backup that cannot be written stops the update: no reload, and editing resumes.
@@ -257,6 +269,7 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
     });
     await page.getByRole("button", { name: "Update now" }).click();
     await expect(page.getByText("Couldn’t back up your drawing. Save your work (Ctrl+S), then update.")).toBeVisible();
+    expect(await geometry()).toEqual(beforeUpdate);
     await page.waitForTimeout(500);
     expect(await buildOf(page)).toBe("a");
     expect(await page.evaluate(() => (document.querySelector("pixiful-editor") as HTMLElement).inert)).toBe(false);

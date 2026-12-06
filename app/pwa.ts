@@ -11,6 +11,7 @@
  * Cases 2 and 3 first lock the editor, back the drawing up to local recovery and read it back, then
  * back it up again just before reloading. Any failure unlocks the editor and the notice says why.
  */
+import { Toast } from "../src/ui/toast.js";
 export { pixifulVersion as appVersion } from "../src/version.js";
 
 /** A backup either succeeded and was read back intact, or names why the update must wait. */
@@ -116,7 +117,8 @@ export async function applyUpdateBeforeStart(): Promise<boolean> {
 export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
   if (!enabled()) return;
   const serviceWorker = navigator.serviceWorker;
-  const notice = document.querySelector<HTMLElement>("#update-notice");
+  const notice = document.querySelector<HTMLDivElement>("#update-notice");
+  const toast = notice && new Toast(notice);
   const title = notice?.querySelector<HTMLElement>("[data-title]");
   const detail = notice?.querySelector<HTMLElement>("[data-detail]");
   const updateButton = notice?.querySelector<HTMLButtonElement>("[data-action=update]");
@@ -149,18 +151,18 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
         if (version && shown === worker && title) title.textContent = `Version ${version} ready`;
       });
     }
-    notice.hidden = false;
+    toast?.show();
   };
   const refresh = () => {
     if (updating || reloading) return;
     const worker = pending();
     if (!worker) {
-      if (notice) notice.hidden = true;
+      toast?.hide();
       return;
     }
     if (quiet()) return void apply(true);
     if (worker === dismissed) {
-      if (notice) notice.hidden = true;
+      toast?.hide();
     } else show(worker);
   };
 

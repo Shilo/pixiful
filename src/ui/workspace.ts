@@ -24,6 +24,7 @@ import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { STYLES } from "./styles.js";
 import { findSafeArea, fitScale, place, type Box, type FitRoom } from "./fit.js";
+import { Toast } from "./toast.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
 import { artworkCheckerSize, checkerStep, paintArtworkPreview } from "./transparency.js";
 import { Viewport } from "./viewport.js";
@@ -177,7 +178,9 @@ export class Workspace {
     return this.editor.clips === null || this.editor.activeClip !== null;
   }
   private playing = 0;
-  private noticeTimer = 0;
+  private readonly noticeToast = new Toast(h("div", { class: "notice", "aria-hidden": "true" }), () => this.layoutFeedback());
+  private readonly recoveryToast = new Toast(h("div", { class: "recovery-notice" }), () => this.layoutFeedback());
+  private readonly hostToast = new Toast(h("div", { class: "host-status", "aria-hidden": "true" }), () => this.layoutFeedback());
   private popover: HTMLElement | null = null;
   /** The control the open popover belongs to. */
   private popoverAnchor: HTMLElement | null = null;
@@ -363,7 +366,7 @@ export class Workspace {
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
-    e.hostStatus = h("div", { class: "host-status", hidden: true, "aria-hidden": "true" });
+    e.hostStatus = this.hostToast.element;
     e.hostStatusLive = h("div", { class: "sr-only", role: "status", "aria-atomic": "true" });
 
     // Tool rail.
@@ -406,7 +409,7 @@ export class Workspace {
 
     // Stage
     e.canvas = h("canvas", { tabindex: 0, "aria-label": canvasLabel(32, 32), role: "application", "aria-roledescription": "drawing canvas" });
-    e.notice = h("div", { class: "notice", "aria-hidden": "true", hidden: true });
+    e.notice = this.noticeToast.element;
     // The first-run cue: a full line under the paper, or two words on it when there is no room below.
     e.startHint = h("div", { class: "start-hint", "aria-hidden": "true" },
       h("span", { class: "long" }, (this.opts.chrome ?? "full") !== "full" ? "Draw anywhere"
@@ -496,7 +499,7 @@ export class Workspace {
     e.tip = h("div", { class: "tip", "aria-hidden": "true", hidden: true });
     e.overflow = h("div", { class: "float dock-overflow", role: "region", "aria-label": "Workspace controls", tabindex: 0, hidden: true });
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
-    e.recoveryNotice = h("div", { class: "recovery-notice", hidden: true });
+    e.recoveryNotice = this.recoveryToast.element;
     const feedback = h("div", { class: "feedback" }, e.hostStatus, e.notice, e.recoveryNotice);
     this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, feedback, e.exitMinimalFocus, e.live, e.hostStatusLive, e.tip);
     for (const toolbar of TOOLBARS) this.registerPanel(toolbar);
@@ -1130,27 +1133,15 @@ export class Workspace {
     if (shown.hidden) return;
     const a = this.app.getBoundingClientRect();
     const r = shown.getBoundingClientRect();
-    const top = r.top - a.top;
-    let y = top;
-    const obstacles = [...this.chromeRects().values()];
-    if (a.width > 640 && a.height <= 440) {
-      const { width, height } = this.editor.doc;
-      const start = this.viewport.toClient(0, 0);
-      const end = this.viewport.toClient(width, height);
-      const artwork = { x0: start.x - a.left, y0: start.y - a.top, x1: end.x - a.left, y1: end.y - a.top };
-      const position = place({ bounds: this.chromeBounds(), obstacles: [...obstacles, artwork].map((box) => padded(box, 4)) },
-        Math.ceil(r.width), Math.ceil(r.height), r.left - a.left + r.width / 2, top + r.height / 2);
-      if (position) {
-        feedback.style.setProperty("--pixiful-feedback-shift", (position.y - top) + "px");
-        feedback.style.setProperty("--pixiful-feedback-shift-x", (position.x - r.left + a.left) + "px");
-        return;
-      }
-    }
-    obstacles.sort((a, b) => a.y0 - b.y0);
-    for (const o of obstacles) {
-      if (o.x0 < r.right - a.left && o.x1 > r.left - a.left && o.y0 < y + r.height && o.y1 > y) y = o.y1 + 4;
-    }
-    if (y + r.height <= a.height) feedback.style.setProperty("--pixiful-feedback-shift", (y - top) + "px");
+    const x = r.left - a.left;
+    const y = r.top - a.top;
+    // Place feedback against the controls. Artwork fitting never measures this overlay.
+    const bounds = this.chromeBounds();
+    const obstacles = [...this.chromeRects().values()].map((box) => padded(box, 4));
+    const position = place({ bounds, obstacles }, Math.ceil(r.width), Math.ceil(r.height), x + r.width / 2, y + r.height / 2);
+    const top = position?.y ?? Math.max(bounds.y0, Math.min(y, bounds.y1 - r.height));
+    feedback.style.setProperty("--pixiful-feedback-shift", (top - y) + "px");
+    if (position) feedback.style.setProperty("--pixiful-feedback-shift-x", (position.x - x) + "px");
   }
 
   /** Marks which ends of the swatch strip continue off the edge (CSS fades them). */
@@ -1893,11 +1884,11 @@ export class Workspace {
       this.els.toolbarFit.dataset.tip = tip(chrome.fitLabel.replaceAll("|", "/"), "0");
     }
     const text = chrome?.status?.text ?? "";
-    this.els.hostStatus.hidden = !text;
     this.els.hostStatus.dataset.tone = chrome?.status?.tone ?? "info";
     if (this.els.hostStatus.textContent !== text) this.els.hostStatus.textContent = text;
     if (this.els.hostStatusLive.textContent !== text) this.els.hostStatusLive.textContent = text;
-    this.layoutFeedback();
+    if (text) this.hostToast.show();
+    else this.hostToast.hide();
     if (layoutChanged) {
       this.hostChromeChanged = true;
       this.queueRender();
@@ -2737,10 +2728,8 @@ export class Workspace {
     const n = this.els.notice;
     n.textContent = message;
     n.dataset.tone = tone;
-    n.hidden = false;
     this.announce(message);
-    clearTimeout(this.noticeTimer);
-    this.noticeTimer = window.setTimeout(() => (n.hidden = true), tone === "error" ? 6000 : 2600);
+    this.noticeToast.show(tone === "error" ? 6000 : 2600);
   }
 
   // ================================================================== popovers & menus
@@ -3035,7 +3024,7 @@ export class Workspace {
     recoveryBadge.hidden = !pending;
     if (pending) docBtn.setAttribute("aria-description", text);
     else docBtn.removeAttribute("aria-description");
-    if (!pending) recoveryNotice.hidden = true;
+    if (!pending) this.recoveryToast.hide();
     else if (!this.recoveryNoticeShown) {
       this.recoveryNoticeShown = true;
       recoveryNotice.replaceChildren(
@@ -3048,14 +3037,12 @@ export class Workspace {
           "aria-describedby": "recovery-notice-message", html: icon("close"),
           onclick: () => {
             docBtn.focus({ preventScroll: true });
-            recoveryNotice.hidden = true;
-            this.layoutFeedback();
+            this.recoveryToast.hide();
           } }),
       );
-      recoveryNotice.hidden = false;
+      this.recoveryToast.show();
       this.announce(text);
     }
-    this.layoutFeedback();
   }
 
   private openDocMenu(): void {
@@ -4817,7 +4804,7 @@ export class Workspace {
     this.hostController?.dispose();
     this.hostController = null;
     this.stopPlay();
-    clearTimeout(this.noticeTimer);
+    this.noticeToast.hide();
     while (this.dismissTransient(true)) { /* Close from the innermost surface out. */ }
     for (const d of this.disposers) d();
     this.viewport.destroy();

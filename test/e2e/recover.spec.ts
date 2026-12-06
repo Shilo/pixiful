@@ -348,15 +348,20 @@ test("an embedded recovery notice leaves the badge until the exact drafts are se
     const editor = document.querySelector<import("../../src/element.js").PixelEditorElement>("pixiful-editor")!;
     const host = document.createElement("pixiful-editor") as typeof editor;
     const seen = new Set<string>();
+    let attention = false;
     const drafts = [{ id: "draft", title: "Draft" }, { id: "stale", title: "Stale", unavailable: "Artwork changed" }];
     host.options = { recovery: {
-      list: () => drafts.map((draft) => ({ ...draft, attention: !seen.has(draft.id) })),
+      list: () => drafts.map((draft) => ({ ...draft, attention: attention && !seen.has(draft.id) })),
       recover: async () => { throw new Error("Choosing a record must not apply it"); },
       acknowledge: (ids) => {
         for (const id of ids) seen.add(id);
         host.dataset.acknowledged = [...seen].join(",");
       },
     } };
+    host.addEventListener("test-show-recovery", () => {
+      attention = true;
+      host.refreshRecoveryAttention();
+    });
     host.addEventListener("test-new-draft", () => {
       drafts.push({ id: "new", title: "Another draft" });
       host.refreshRecoveryAttention();
@@ -369,10 +374,27 @@ test("an embedded recovery notice leaves the badge until the exact drafts are se
   const main = editor.locator(".doc-btn");
   const notice = editor.locator(".recovery-notice");
   const row = editor.getByRole("menuitem", { name: "Recover work…" });
+  const geometry = () => editor.evaluate(async (host: import("../../src/element.js").PixelEditorElement) => {
+    const controller = await host.getController();
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const { width, height, zoom } = controller.getState();
+    return {
+      canvas: host.shadowRoot!.querySelector(".stage canvas")!.getBoundingClientRect().toJSON(),
+      start: controller.documentToClient({ x: 0, y: 0 }),
+      end: controller.documentToClient({ x: width, y: height }),
+      zoom,
+    };
+  });
+  const before = await geometry();
+  await editor.dispatchEvent("test-show-recovery");
   await expect(notice.getByRole("button", { name: "View recovery copies" })).toBeVisible();
+  expect(await geometry()).toEqual(before);
+  await editor.evaluate(async (host: import("../../src/element.js").PixelEditorElement) => (await host.getController()).fit());
+  expect(await geometry()).toEqual(before);
   await expect(main).toHaveAccessibleDescription("Recoverable work is available.");
   await notice.getByRole("button", { name: "Dismiss recovery notice" }).click();
   await expect(notice).toBeHidden();
+  expect(await geometry()).toEqual(before);
   await expect(main).toBeFocused();
   await main.click();
   await expect(row).toHaveAccessibleDescription("Recoverable work is available.");
