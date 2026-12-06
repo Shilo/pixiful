@@ -17,12 +17,69 @@ export interface Layer {
   alphaLocked?: boolean;
   /** 0..1 */
   opacity: number;
+  /**
+   * How the layer mixes with the layers below it (absent means normal). Set by
+   * imported files such as Aseprite's; Pixiful offers no control for it.
+   */
+  blend?: BlendMode;
+  /** Where an imported layer came from in its source file (see `PixelDocument.origin`). Copied with the layer. */
+  origin?: SourceRef;
 }
 
 export interface Frame {
   readonly id: string;
   /** Display time in milliseconds. */
   duration: number;
+  /** Where an imported frame came from in its source file. Copied with the frame. */
+  origin?: SourceRef;
+}
+
+/** Layer blend modes (Aseprite's set). */
+export type BlendMode =
+  | "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten" | "color-dodge" | "color-burn"
+  | "hard-light" | "soft-light" | "difference" | "exclusion" | "hue" | "saturation" | "color" | "luminosity"
+  | "addition" | "subtract" | "divide";
+export const BLEND_MODES: readonly BlendMode[] = [
+  "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
+  "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
+  "addition", "subtract", "divide",
+];
+/** Blends `src` onto `backdrop` with an extra opacity of 0..255. */
+export type BlendFunction = (backdrop: Color, src: Color, opacity: number) => Color;
+
+let blenders: Readonly<Record<BlendMode, BlendFunction>> | null = null;
+/** Installed by the lazy blend module (`core/blend.ts`); until then every layer composites as normal. */
+export function installBlendModes(table: Readonly<Record<BlendMode, BlendFunction>>): void {
+  blenders = table;
+}
+/** Loads the blend modes when a document needs them; resolves at once when it does not. */
+export async function ensureBlendModes(layers: readonly Pick<Layer, "blend">[]): Promise<void> {
+  if (!blenders && layers.some((l) => l.blend && l.blend !== "normal")) await import("./blend.js");
+}
+/** The blend function of a layer, or null for normal (Pixiful's own source-over). */
+function blenderOf(layer: Layer): BlendFunction | null {
+  return layer.blend && layer.blend !== "normal" ? blenders?.[layer.blend] ?? null : null;
+}
+
+/**
+ * A pointer into an imported file: the index of the layer (or frame) it was read
+ * from, and for layers split out by z-order the cel's z offset, or that the
+ * layer is a group composited into one image. The format's own module reads it
+ * on save to keep what Pixiful does not edit.
+ */
+export interface SourceRef {
+  readonly index: number;
+  readonly z?: number;
+  readonly baked?: true;
+}
+
+/** The file an imported document came from, kept so saving back can preserve what Pixiful does not edit. */
+export interface DocumentOrigin {
+  readonly format: "aseprite";
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  /** Where the source canvas's top-left corner now is, after resizes and crops. */
+  readonly dx: number;
+  readonly dy: number;
 }
 
 export type LayerPropertyChange = "appearance" | "metadata";
@@ -78,6 +135,8 @@ export class PixelDocument {
   host: HostSessionState | null = null;
   /** Host draft records (detached, frozen values), changed only through `setDrafts`, so Undo covers them. */
   private draftRecords = new Map<string, unknown>();
+  /** The imported file this document came from, if any (kept for saving back to that format). */
+  origin: DocumentOrigin | null = null;
   /** Called with every refused edit (after nothing was changed). */
   onRefusal: ((r: Refusal) => void) | null = null;
   private preflightDepth = 0;
@@ -152,6 +211,7 @@ export class PixelDocument {
   snapshot(opts: { committed?: boolean } = {}): PixelDocument {
     const copy = new PixelDocument({ width: this.width, height: this.height, palette: this.palette, history: { maxBytes: 0 } });
     copy._restore(this.layers.map((l) => ({ ...l })), this.frames.map((f) => ({ ...f })));
+    copy.origin = this.origin;
     copy.draftRecords = new Map(this.draftRecords);
     for (const [k, b] of this.cels) {
       const [l, f] = k.split("/") as [string, string];
@@ -177,12 +237,12 @@ export class PixelDocument {
     if (layerId && !cel) return out;
 
     // Resolve the visible cels once for the thumbnail.
-    const sources: Array<{ data: Uint32Array; opacity: number }> = [];
+    const sources: Array<{ data: Uint32Array; opacity: number; blend: BlendFunction | null }> = [];
     if (!cel) {
       for (const layer of this.layers) {
         if (!layer.visible || layer.opacity <= 0) continue;
         const buffer = this.peekCel(layer.id, frameId);
-        if (buffer) sources.push({ data: buffer.data, opacity: layer.opacity });
+        if (buffer) sources.push({ data: buffer.data, opacity: layer.opacity, blend: blenderOf(layer) });
       }
       if (!sources.length) return out;
     }
@@ -197,7 +257,7 @@ export class PixelDocument {
         else {
           for (const source of sources) {
             const pixel = source.data[i]!;
-            if (pixel) color = blendOver(color, pixel, source.opacity);
+            if (pixel) color = source.blend ? source.blend(color, pixel, Math.round(source.opacity * 255)) : blendOver(color, pixel, source.opacity);
           }
         }
         view[y * tw + x] = color;
@@ -219,7 +279,8 @@ export class PixelDocument {
     for (const layer of this.layers) {
       if (!layer.visible || layer.opacity <= 0) continue;
       const s = this.cels.get(PixelDocument.key(layer.id, frameId))?.data[i];
-      if (s) c = blendOver(c, s, layer.opacity);
+      const blend = blenderOf(layer);
+      if (s) c = blend ? blend(c, s, Math.round(layer.opacity * 255)) : blendOver(c, s, layer.opacity);
     }
     return c;
   }
@@ -264,6 +325,14 @@ export class PixelDocument {
       const src = this.cels.get(k)?.data;
       if (!src) continue;
       const op = layer.opacity;
+      const blend = blenderOf(layer);
+      if (blend) {
+        const op255 = Math.round(op * 255);
+        for (let y = r.y; y < r.y + r.h; y++) {
+          for (let i = y * w + r.x, end = i + r.w; i < end; i++) if (src[i]) dst[i] = blend(dst[i]!, src[i]!, op255);
+        }
+        continue;
+      }
       for (let y = r.y; y < r.y + r.h; y++) {
         let i = y * w + r.x;
         const end = i + r.w;
@@ -528,6 +597,8 @@ export class PixelDocument {
     // layers into the merged pixels, then give the result full opacity.
     const lowOp = lower.visible ? lower.opacity : 0;
     const upOp = upper.visible ? upper.opacity : 0;
+    // The upper layer's blend mode is applied against the lower layer's pixels (as Aseprite's Merge Down does).
+    const upBlend = blenderOf(upper);
     const merged = frames.map((fid) => {
       const out = new PixelBuffer(this.width, this.height);
       const lo = this.cels.get(PixelDocument.key(lower.id, fid))?.data;
@@ -535,7 +606,7 @@ export class PixelDocument {
       for (let i = 0; i < out.data.length; i++) {
         let c = 0;
         if (lo && lo[i]) c = blendOver(0, lo[i]!, lowOp);
-        if (up && up[i]) c = blendOver(c, up[i]!, upOp);
+        if (up && up[i]) c = upBlend ? upBlend(c, up[i]!, Math.round(upOp * 255)) : blendOver(c, up[i]!, upOp);
         out.data[i] = c;
       }
       return [fid, out] as const;
@@ -578,7 +649,7 @@ export class PixelDocument {
   addFrame(afterIndex = this.frames.length - 1, duplicateFrom?: string): Frame {
     this.requireCapability("frames");
     const src = duplicateFrom ? this.frame(duplicateFrom) : undefined;
-    const frame: Frame = { id: nextId("f"), duration: src?.duration ?? this.frames[afterIndex]?.duration ?? 100 };
+    const frame: Frame = { id: nextId("f"), duration: src?.duration ?? this.frames[afterIndex]?.duration ?? 100, ...(src?.origin ? { origin: src.origin } : {}) };
     const celBytes = this.width * this.height * 4;
     const estimate = src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).length * celBytes : 0;
     if (src) this.assertBudget(estimate, "Duplicating this frame");
@@ -686,13 +757,16 @@ export class PixelDocument {
     const oy = Math.round((height - oldH) * ay);
     const newCels = new Map<string, PixelBuffer>();
     for (const [k, b] of oldCels) newCels.set(k, translateInto(b, width, height, ox, oy));
-    const apply = (w: number, h: number, cels: Map<string, PixelBuffer>) => {
+    const oldOrigin = this.origin;
+    const newOrigin = oldOrigin && { ...oldOrigin, dx: oldOrigin.dx + ox, dy: oldOrigin.dy + oy };
+    const apply = (w: number, h: number, cels: Map<string, PixelBuffer>, origin = oldOrigin) => {
       this.width = w;
       this.height = h;
       this.cels = new Map(cels);
+      this.origin = origin;
       this.emit({ type: "resize" });
     };
-    apply(width, height, newCels);
+    apply(width, height, newCels, newOrigin);
     let bytes = 64;
     for (const b of oldCels.values()) bytes += b.data.byteLength;
     for (const b of newCels.values()) bytes += b.data.byteLength;
@@ -700,7 +774,7 @@ export class PixelDocument {
       label: "Resize canvas",
       bytes,
       changes: [{ kind: "structure" }],
-      redo: () => apply(width, height, newCels),
+      redo: () => apply(width, height, newCels, newOrigin),
       undo: () => apply(oldW, oldH, oldCels),
     });
   }
@@ -717,18 +791,21 @@ export class PixelDocument {
     const oldCels = new Map(this.cels);
     const newCels = new Map<string, PixelBuffer>();
     for (const [k, b] of oldCels) newCels.set(k, new PixelBuffer(r.w, r.h, b.read(r)));
-    const apply = (w: number, h: number, cels: Map<string, PixelBuffer>) => {
+    const oldOrigin = this.origin;
+    const newOrigin = oldOrigin && { ...oldOrigin, dx: oldOrigin.dx - r.x, dy: oldOrigin.dy - r.y };
+    const apply = (w: number, h: number, cels: Map<string, PixelBuffer>, origin = oldOrigin) => {
       this.width = w;
       this.height = h;
       this.cels = new Map(cels);
+      this.origin = origin;
       this.emit({ type: "resize" });
     };
-    apply(r.w, r.h, newCels);
+    apply(r.w, r.h, newCels, newOrigin);
     this.history.push({
       label: "Crop",
       changes: [{ kind: "structure" }],
       bytes: (oldW * oldH + r.w * r.h) * 4 * oldCels.size,
-      redo: () => apply(r.w, r.h, newCels),
+      redo: () => apply(r.w, r.h, newCels, newOrigin),
       undo: () => apply(oldW, oldH, oldCels),
     });
   }
