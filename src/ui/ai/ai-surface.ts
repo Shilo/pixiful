@@ -14,9 +14,11 @@ import type {
 } from "../../ai/types.js";
 import { AiRuntime, failureMessage, type AiRunHandle, type AiRunOutcome, type AiStartParams } from "../../ai/ai-runtime.js";
 import { h, tip } from "../dom.js";
+import { blendOver } from "../../core/color.js";
+import { Selection } from "../../core/selection.js";
+import { checkerStep, paintChecker } from "../transparency.js";
 import { Toast } from "../toast.js";
 import { icon } from "../icons.js";
-import { confirmNotice, openSetup } from "./ai-dialogs.js";
 import { readHistory, remember, visibleCost } from "./ai-hints.js";
 import type { Suggest } from "./ai-suggest.js";
 import type { Strip } from "./ai-strip.js";
@@ -64,6 +66,8 @@ export interface AiSurface {
   activate(on: boolean): void;
   /** Setup from Edit › Generate with AI… or P: the "Generate with AI" dialog. */
   setup(): void;
+  /** The Generate keys, for the shortcut sheet. */
+  shortcuts(): Array<[string, string]>;
   destroy(): void;
 }
 
@@ -88,6 +92,11 @@ const WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const HINT_MS = 5000;
 /** How long a press on the count, the hint or a result must last to show the picture before. */
 const HOLD_MS = 350;
+/** A touch screen, as the editor tells (no hover, a coarse pointer): no key names in hints. */
+const touch = () => matchMedia("(pointer: coarse)").matches;
+/** The key dialog and the first-send notice: needed once, so they load on their own the first time one opens. */
+const dialogs = () => import("./ai-dialogs.js");
+
 /** The tip after a refusal or an empty result. */
 const WORDING_TIP = "Try naming the object and a color, for example “a blue shield”.";
 
@@ -175,7 +184,8 @@ class Surface implements AiSurface {
   private placeholderFrame = 0;
   private readonly disposers: Array<() => void> = [];
   private overlayOff: (() => void) | null = null;
-  private previewCache: { raster: unknown; canvas: HTMLCanvasElement } | null = null;
+  /** `paper`: the canvas is the layer stack with the result inserted, drawn on fresh paper. */
+  private previewCache: { raster: unknown; canvas: HTMLCanvasElement; paper: boolean } | null = null;
   private pop: HTMLElement | null = null;
   /** The options bar has no room (tiny hosts): the bar itself leads the ▾ popover. */
   private barInPop = false;
@@ -202,6 +212,18 @@ class Surface implements AiSurface {
   /** The box or picture is outside the model's limits: the refusal Generate would give, before it is pressed. */
   private limit: string | null = null;
   private retryTimer = 0;
+  /** Each action's own words; "" is Draw from words (create, box and edit share it). */
+  private readonly drafts = new Map<string, string>();
+  /** What the field would change now ("box", "layer"…): a new one clears words already sent. */
+  private scopeKey = "";
+  /** The layer each result was captured from: its preview sits where Keep puts it. */
+  private readonly sources = new WeakMap<AiRunOutcome, string>();
+  /** The area a run works on, outlined while it runs (a box shows its own outline). */
+  private runBox: { x: number; y: number; width: number; height: number } | null = null;
+  private outlineOff: (() => void) | null = null;
+  private outlineTimer = 0;
+  /** ids for aria-describedby in the popover. */
+  private ids = 0;
 
   readonly bar: HTMLDivElement;
   readonly input: HTMLInputElement;
@@ -246,13 +268,11 @@ class Surface implements AiSurface {
       // What is typed becomes the draft ↓ comes back to; an emptied field lists again.
       this.historyAt = -1;
       if (!this.input.value) this.suggestDismissed = false;
-      if (this.problem?.tip) {
-        this.problem.tip = undefined;
-        this.syncPill();
-      }
-      if (this.hint) {
-        this.hint = null;
+      // A changed prompt is a new request: the last failure no longer applies.
+      if (this.problem || this.hint) {
+        this.problem = this.hint = null;
         this.renderBar();
+        this.syncPill();
       }
       this.syncSuggest();
     });
@@ -367,7 +387,8 @@ class Surface implements AiSurface {
 
   setup(initial?: AiProviderDefinition, title = "Generate with AI"): void {
     void this.ready.then((rt) => {
-      if (!rt || !this.options) return;
+      const options = this.options;
+      if (!rt || !options) return;
       // Edit › Generate with AI while the tool is hidden: a usable provider (host, no key, or a saved key) just turns it on.
       if (!initial && this.catalog.length && this.host.rail()?.hidden !== false) {
         this.host.setShown(true, true);
@@ -381,8 +402,8 @@ class Surface implements AiSurface {
         setTimeout(() => this.focusPrompt(), 0);
         return;
       }
-      void openSetup({
-        host: this.host, runtime: rt, options: this.options, accounts: this.accounts, initial, title,
+      void dialogs().then(({ openSetup }) => openSetup({
+        host: this.host, runtime: rt, options, accounts: this.accounts, initial, title,
         saved: async (def) => {
           const first = !this.catalog.length;
           await this.refresh();
@@ -397,7 +418,7 @@ class Surface implements AiSurface {
             const button = this.host.rail();
             button?.classList.add("ai-reveal");
             button?.addEventListener("animationend", () => button.classList.remove("ai-reveal"), { once: true });
-            this.host.notify("AI is ready. Generate is at the end of your tools (P).");
+            this.host.notify(`AI is ready. Generate is at the end of your tools${touch() ? "" : " (P)"}.`);
           }
           this.renderAll();
           // The dialog returns focus to its opener as it closes; the prompt takes it after.
@@ -416,7 +437,7 @@ class Surface implements AiSurface {
           this.host.setShown(false, false);
           this.host.notify("AI is off. Edit › Generate with AI turns it on again.");
         },
-      }).catch((e: unknown) => this.host.notify(e instanceof Error ? e.message : String(e), "error"));
+      })).catch((e: unknown) => this.host.notify(e instanceof Error ? e.message : String(e), "error"));
     });
   }
 
@@ -431,6 +452,7 @@ class Surface implements AiSurface {
     if (changed) {
       this.resetModelValues();
       this.lastParams = null;
+      this.problem = this.hint = null;
     }
     if (this.action && !choice.model.actions?.some((a) => a.id === this.action!.id)) this.setAction(null);
     void this.runtime?.setPreference("model", `${choice.def.id}/${choice.model.id}`).catch(() => {});
@@ -438,6 +460,13 @@ class Surface implements AiSurface {
   }
 
   private setAction(action: AiActionInfo | null): void {
+    if (this.action !== action) {
+      // Each action keeps its own words: one with a prompt of its own starts empty, with its own placeholder.
+      this.drafts.set(this.action?.id ?? "", this.input.value);
+      this.input.value = this.drafts.get(action?.id ?? "") ?? "";
+      this.problem = this.hint = null;
+      this.historyAt = -1;
+    }
     this.action = action;
     this.values = {};
     for (const o of action?.options ?? []) if (o.default !== undefined) this.values[o.id] = o.default;
@@ -465,7 +494,12 @@ class Surface implements AiSurface {
       if (this.runtime && this.phase === "idle") void this.refresh().then(() => this.renderAll());
       const ed = this.host.editor;
       // Pixel events come per stroke step: the target rescan waits for a pause.
-      this.activeOff.push(ed.events.on("state", () => this.queuePlaceholder()), ed.events.on("pixels", () => this.queuePlaceholder(250)));
+      // Undo and Redo change what the field would change, and the layers a preview sits among.
+      const changed = (delay = 0) => () => {
+        this.previewCache = null;
+        this.queuePlaceholder(delay);
+      };
+      this.activeOff.push(ed.events.on("state", changed()), ed.events.on("history", changed()), ed.events.on("pixels", changed(250)));
       if (this.dragHintUntil < 0) {
         this.dragHintUntil = performance.now() + HINT_MS;
         const t = setTimeout(() => this.syncPill(), HINT_MS + 20);
@@ -531,7 +565,7 @@ class Surface implements AiSurface {
       if (refused) return this.fail(refused, params), null;
       // A store that can't be read asks again; one that can't be written only means asking next time.
       if (await rt.needsNotice(params.provider).catch(() => true)) {
-        if (!(await confirmNotice(this.host, this.options!, params.provider))) return null;
+        if (!(await (await dialogs()).confirmNotice(this.host, this.options!, params.provider))) return null;
         await rt.acceptNotice(params.provider).catch(() => {});
       }
     } catch (e) {
@@ -540,15 +574,29 @@ class Surface implements AiSurface {
     return { rt, params };
   }
 
-  /** What Generate sends now with these words. */
-  private params(choice: Choice, prompt: string): AiStartParams {
-    const scope = this.scope();
+  /** What Generate sends now with these words (or what `a` would send, with its defaults). */
+  private params(choice: Choice, prompt: string, a = this.action): AiStartParams {
+    const scope = a ? undefined : this.scope();
+    const values = a === this.action ? this.values : Object.fromEntries((a?.options ?? []).flatMap((o) => o.default === undefined ? [] : [[o.id, o.default]]));
     return {
-      provider: choice.def, model: choice.model, prompt: this.promptMode() === "none" ? "" : prompt, palette: this.palette,
+      provider: choice.def, model: choice.model, prompt: a?.prompt === "none" ? "" : prompt, palette: this.palette,
       ...(scope && { scope }),
-      ...(this.action ? { action: this.action, options: { ...this.values } }
+      ...(a ? { action: a, options: { ...values } }
         : Object.keys(this.modelValues).length ? { options: { ...this.modelValues } } : {}),
     };
+  }
+
+  /** Why `a` can't run on this canvas or box (its limits, or nothing to change), before it is pressed. */
+  private refusal(a: AiActionInfo): string | null {
+    const rt = this.runtime;
+    const c = this.choice;
+    if (!rt || !c || this.phase !== "idle") return null;
+    try {
+      const f = rt.check(this.params(c, "x", a));
+      return f && (f.code === "too-large" || f.code === "empty") ? f.message : null;
+    } catch {
+      return null;
+    }
   }
 
   private async generate(again: boolean): Promise<void> {
@@ -567,6 +615,14 @@ class Surface implements AiSurface {
     this.problem = null;
     this.hint = null;
     this.lastParams = params;
+    // Where the result will land: the layer it is captured from, and the area outlined while it runs.
+    const layerId = this.host.editor.activeLayerId;
+    try {
+      const t = rt.target(params.scope);
+      this.runBox = t.selection ? null : t.window;
+    } catch {
+      this.runBox = null;
+    }
     let handle: AiRunHandle;
     try {
       handle = rt.start(params, (p) => {
@@ -585,10 +641,12 @@ class Surface implements AiSurface {
     this.phase = "running";
     this.timer = window.setInterval(() => this.renderBar(), 1000);
     this.host.announce(`Generating with ${params.provider.label}`);
+    this.syncPreview();
     this.renderAll();
     try {
       const outcome = await handle.done;
       if (this.run !== run || this.destroyed) return;
+      this.sources.set(outcome, layerId);
       const added = outcome.output === "frames" ? [{ outcome, index: 0 }] : outcome.candidates.map((_, index) => ({ outcome, index }));
       this.entries = [...this.entries, ...added].slice(-MAX_RESULTS);
       this.at = Math.max(0, this.entries.length - added.length);
@@ -743,17 +801,22 @@ class Surface implements AiSurface {
       this.host.notify(r.message, "error");
       return;
     }
+    // It went another way than asked (a layer changed meanwhile): said once, like a result's warnings.
+    if (r.warning) this.host.notify(r.warning);
+    // The words are in Recent and ↑; the next box or picture starts with its own placeholder.
+    this.input.value = "";
     this.setAction(null);
     this.clearResults();
-    this.host.announce(r.label);
-    this.focusPrompt();
+    this.host.announce(r.warning ? `${r.label}. ${r.warning}` : r.label);
+    // Focus goes back to the drawing, as after any tool's commit, so Ctrl+Z undoes the Keep.
+    this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
   }
 
   private discard(): void {
     if (this.phase !== "results") return;
     // Paid results are one click from coming back.
+    // The action stays picked, to change its options or words and run it again.
     const kept = { entries: this.entries, at: this.at, resultPrompt: this.resultPrompt };
-    this.setAction(null);
     this.clearResults();
     this.discarded = kept;
     this.hideOffer = this.offer("Results discarded", "Undo", () => this.restoreDiscarded());
@@ -835,11 +898,37 @@ class Surface implements AiSurface {
       this.overlayOff = null;
       clearTimeout(this.loopTimer);
     } else if (show) this.host.viewport.request();
+    const outline = this.active && this.phase === "running" && !!this.runBox;
+    if (outline && !this.outlineOff) this.outlineOff = this.host.viewport.addOverlay({ order: 41, seq: 0, render: (v) => this.drawOutline(v) });
+    else if (!outline && this.outlineOff) {
+      this.outlineOff();
+      this.outlineOff = null;
+      clearTimeout(this.outlineTimer);
+    }
     this.syncPill();
     this.syncRail();
   }
 
-  private drawPreview(v: { ctx: CanvasRenderingContext2D; zoom: number; panX: number; panY: number }): void {
+  /** Marching ants around the area a run works on, like the selection's own outline. */
+  private drawOutline(v: { ctx: CanvasRenderingContext2D; zoom: number; dpr: number; panX: number; panY: number }): void {
+    const b = this.runBox;
+    clearTimeout(this.outlineTimer);
+    if (!b) return;
+    const ctx = v.ctx;
+    const dash = Math.max(3, Math.round(4 * v.dpr));
+    const rect = [v.panX + b.x * v.zoom + 0.5, v.panY + b.y * v.zoom + 0.5, b.width * v.zoom - 1, b.height * v.zoom - 1] as const;
+    ctx.lineWidth = Math.max(1, Math.round(v.dpr));
+    ctx.strokeStyle = "#14121c";
+    ctx.strokeRect(...rect);
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    ctx.setLineDash([dash, dash]);
+    ctx.lineDashOffset = still ? 0 : -(Math.floor(performance.now() / 240) % 2) * dash;
+    ctx.strokeStyle = "#fff";
+    ctx.strokeRect(...rect);
+    if (!still) this.outlineTimer = window.setTimeout(() => this.host.viewport.request(), 240);
+  }
+
+  private drawPreview(v: { ctx: CanvasRenderingContext2D; zoom: number; dpr: number; panX: number; panY: number }): void {
     const e = this.entries[this.at];
     clearTimeout(this.loopTimer);
     if (!e || this.comparing) return;
@@ -856,12 +945,60 @@ class Surface implements AiSurface {
     }
     const raster = e.outcome.candidates[index]?.raster;
     if (!raster) return;
-    if (this.previewCache?.raster !== raster) this.previewCache = { raster, canvas: rasterCanvas(raster) };
     const w = e.outcome.target.window;
     // A result of another size (Resize) sits centered on the window, as Keep places it.
     const x = w.x + ((w.width - raster.width) >> 1), y = w.y + ((w.height - raster.height) >> 1);
+    if (this.previewCache?.raster !== raster) {
+      const stack = this.stacked(e, raster, x, y);
+      this.previewCache = { raster, canvas: stack ?? rasterCanvas(raster), paper: !!stack };
+    }
+    if (this.previewCache.paper) {
+      // The stack replaces what is drawn there, so the paper (the checker, as the viewport draws it) goes first.
+      const doc = this.host.editor.doc;
+      const css = getComputedStyle(this.host.stage);
+      const tone = (name: string, d: string) => css.getPropertyValue(name).trim() || d;
+      const step = checkerStep(doc.width, doc.height);
+      const x0 = Math.max(0, x), y0 = Math.max(0, y);
+      const w = Math.min(doc.width, x + raster.width) - x0, hh = Math.min(doc.height, y + raster.height) - y0;
+      if (w > 0 && hh > 0) {
+        paintChecker(v.ctx, { x: v.panX + x0 * v.zoom, y: v.panY + y0 * v.zoom, w: w * v.zoom, h: hh * v.zoom }, v.panX, v.panY,
+          step * Math.max(1, Math.ceil((8 * v.dpr) / (step * v.zoom))) * v.zoom, tone("--pixiful-canvas-check-a", "#ccc"), tone("--pixiful-canvas-check-b", "#aaa"));
+      }
+    }
     v.ctx.imageSmoothingEnabled = false;
     v.ctx.drawImage(this.previewCache.canvas, v.panX + x * v.zoom, v.panY + y * v.zoom, raster.width * v.zoom, raster.height * v.zoom);
+  }
+
+  /**
+   * The preview where Keep puts it: a result made from the picture as seen goes on top (null: drawn as
+   * is); one made from a layer sits at that layer, above it as a new layer or in its place, under
+   * the layers above it. Returns the stack in the result's rectangle with the result inserted.
+   */
+  private stacked(e: Entry, raster: { width: number; height: number; data: ArrayLike<number> }, x: number, y: number): HTMLCanvasElement | null {
+    const o = e.outcome;
+    const doc = this.host.editor.doc;
+    const at = this.sources.get(o);
+    const picture = (o.action ? o.action.input === "image" : o.target.scope !== "create") && o.target.scope !== "layer";
+    if (!at || picture || !doc.layer(at)) return null;
+    const replace = o.commitModes[0] !== "new-layer";
+    const { width, height } = raster;
+    const out = new Uint32Array(width * height);
+    const src = new Uint32Array(Uint8ClampedArray.from(raster.data).buffer);
+    for (const l of doc.layers) {
+      const cel = l.visible && l.opacity > 0 ? doc.peekCel(l.id, this.host.editor.activeFrameId)?.data : undefined;
+      const mine = l.id === at;
+      for (let row = 0; row < height; row++) {
+        for (let col = 0; col < width; col++) {
+          const dx = x + col, dy = y + row, i = row * width + col;
+          if (dx < 0 || dy < 0 || dx >= doc.width || dy >= doc.height) continue;
+          // A replace clears the layer under the result; a new layer goes right above it.
+          const c = mine && replace ? 0 : cel?.[dy * doc.width + dx] ?? 0;
+          if (c) out[i] = blendOver(out[i]!, c, l.opacity);
+          if (mine && src[i]) out[i] = blendOver(out[i]!, src[i]!, replace ? (l.visible ? l.opacity : 0) : 1);
+        }
+      }
+    }
+    return rasterCanvas({ width, height, data: new Uint8ClampedArray(out.buffer) });
   }
 
   private syncPill(): void {
@@ -873,6 +1010,8 @@ class Surface implements AiSurface {
     let compare = false;
     if (results) {
       if (this.comparing) text = "Before";
+      // Touch has no Enter or Esc: Keep and Discard are in the bar; the hint offers what only it can do.
+      else if (touch()) text = "Hold here to compare";
       else {
         text = `Enter to ${this.keepLabel() === "Add frames" ? "add frames" : "keep"} · Esc to discard`;
         compare = true;
@@ -887,10 +1026,11 @@ class Surface implements AiSurface {
     // Results can be held (touch: press and hold the hint to see the picture before).
     if (results) this.pill.dataset.hold = "";
     else delete this.pill.dataset.hold;
-    const key = `${text}${compare}`;
-    if (!text || this.pill.dataset.key === key) return;
+    // A hidden pill keeps no old words (a tip that no longer applies is gone, not just out of sight).
+    const key = text ? `${text}${compare}` : "";
+    if (this.pill.dataset.key === key) return;
     this.pill.dataset.key = key;
-    this.pill.replaceChildren(text, compare ? h("span", { class: "ai-wide" }, ` · Hold ${matchMedia("(pointer: coarse)").matches ? "here" : "\\"} to compare`) : "");
+    this.pill.replaceChildren(text ?? "", compare ? h("span", { class: "ai-wide" }, " · Hold \\ to compare") : "");
   }
 
   private flashPill(): void {
@@ -928,16 +1068,26 @@ class Surface implements AiSurface {
 
   private syncPlaceholder(): void {
     let text = this.action?.promptHint;
-    if (!text && this.runtime) {
+    let key = "";
+    if (this.runtime) {
       try {
         const t = this.runtime.target();
-        const scope = this.scope() ?? t.scope;
+        const scope = (this.action ? undefined : this.scope()) ?? t.scope;
         const box = this.host.editor.selection?.bounds;
-        text = t.selection ? `Describe what goes in the box${box ? ` (${box.w} × ${box.h})` : ""}` : scope === "layer" ? "Describe a change to this layer"
+        key = t.selection ? "box" : scope;
+        text ??= t.selection ? `Describe what goes in the box${box ? ` (${box.w} × ${box.h})` : ""}` : scope === "layer" ? "Describe a change to this layer"
           : scope === "create" ? "Describe what to draw" : "Describe a change to the whole picture";
       } catch {
-        text = "Describe what to draw";
+        text ??= "Describe what to draw";
       }
+    }
+    // Something else to change: the last failure no longer applies, and words already sent make way for the new placeholder.
+    if (key !== this.scopeKey && this.phase === "idle") {
+      if (this.scopeKey) {
+        this.problem = this.hint = null;
+        if (!this.action && this.history.includes(this.input.value.trim())) this.input.value = "";
+      }
+      this.scopeKey = key;
     }
     text ??= "Describe what to draw";
     if (this.promptMode() === "optional" && !/optional/i.test(text)) text += " (optional)";
@@ -976,7 +1126,7 @@ class Surface implements AiSurface {
    */
   private scope(): AiScope | undefined {
     const rt = this.runtime;
-    if (!rt || this.action || this.choice?.model.edit === "none") return undefined;
+    if (!rt || this.choice?.model.edit === "none") return undefined;
     try {
       const t = rt.target();
       return t.scope === "create" && t.hasPixels ? "selection" : undefined;
@@ -1010,7 +1160,9 @@ class Surface implements AiSurface {
         });
         watch.observe(ctx);
       }
-      this.moreOpen = this.optionsOpen = this.otherOpen = false;
+      // More stays as it was left this session; Other models opens on a model chosen from it.
+      this.optionsOpen = false;
+      this.otherOpen = this.catalog.some((c) => c.def === this.choice?.def && c.models.indexOf(this.choice.model) > 0);
       this.pop = h("div", { class: "ai-pop" });
       o.replaceChildren(this.pop);
       this.renderPop();
@@ -1051,7 +1203,8 @@ class Surface implements AiSurface {
     if (this.shownPhase === "idle" && phase !== "idle" && this.pop?.isConnected && !this.barInPop) this.host.closePopover();
     this.shownPhase = phase;
     const a = this.action;
-    this.act.hidden = !a || noKey || phase !== "idle";
+    // The chip stays while it runs: the bar says what is running (its × waits until it's done).
+    this.act.hidden = !a || noKey || phase === "results";
     if (a && !this.act.hidden && this.act.dataset.id !== a.id) {
       this.act.dataset.id = a.id;
       this.act.setAttribute("aria-label", `Action: ${a.label}`);
@@ -1061,6 +1214,9 @@ class Surface implements AiSurface {
     } else if (!a) delete this.act.dataset.id;
     this.syncPlaceholder();
     this.syncLimit();
+    // A rebuilt control keeps focus (‹ › go on paging with the arrow keys).
+    const focused = this.root().activeElement as HTMLElement | null;
+    const refocus = focused && focused !== this.input && this.rest.contains(focused) ? focused.getAttribute("aria-label") ?? focused.textContent : null;
     const parts: Array<HTMLElement | null> = [];
     const status = (text: string, cls = "", lead?: HTMLElement) => h("span", { class: `ai-status ${cls}`.trim(), title: text }, lead ?? null, h("span", {}, text));
     const verb = this.action?.label ?? "Generate";
@@ -1070,6 +1226,8 @@ class Surface implements AiSurface {
       const b = h("button", { type: "button", class: "primary ai-go", "aria-label": cost ? `${verb}, ${cost}` : verb, onclick: () => void this.generate(false), html: icon("up") },
         h("span", { class: "ai-label" }, verb, cost ? h("span", { class: "ai-price" }, ` · ${cost}`) : null));
       b.dataset.tip = tip(verb, "Enter", this.costLine());
+      // Compact layouts show Generate as a round button: the price stands beside it.
+      parts.push(cost ? h("span", { class: "ai-fee", "aria-hidden": "true" }, cost) : null);
       return b;
     };
     const chip = () => {
@@ -1113,12 +1271,14 @@ class Surface implements AiSurface {
     } else if (phase === "running") {
       const run = this.run;
       const seconds = run ? Math.floor((performance.now() - run.started) / 1000) : 0;
+      // Elapsed time only (no invented ETA): "14 s", then "1:12" for long Pro jobs.
+      const time = seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
       const p = run?.progress;
-      const text = p?.stage === "queued" && p.queuePosition ? `${ordinal(p.queuePosition)} in line · ${seconds} s`
-        : p?.stage === "queued" ? `Waiting in line… ${seconds} s`
+      const text = p?.stage === "queued" && p.queuePosition ? `${ordinal(p.queuePosition)} in line · ${time}`
+        : p?.stage === "queued" ? `Waiting in line… ${time}`
         : p?.fraction !== undefined ? `Drawing… ${Math.round(p.fraction * 100)}%`
         : p?.stage === "sending" && seconds < 1 ? "Sending…"
-        : `Drawing… ${seconds} s`;
+        : `Drawing… ${time}`;
       parts.push(status(text, "", h("span", { class: "ai-spin", "aria-hidden": "true" })));
       parts.push(this.button("Stop", "secondary ai-stop", () => this.stop()));
     } else if (phase === "results") {
@@ -1152,24 +1312,67 @@ class Surface implements AiSurface {
             "data-tip": tip("Try again", undefined, "Send the same request again"), onclick: () => void this.generate(true), html: icon("rotate") },
           h("span", { class: "ai-label" }, label)));
         } else if (p.fix === "console") parts.push(h("a", { class: "ai-plain", href: p.def.links!.console!, target: "_blank", rel: "noopener noreferrer" }, `Open ${p.def.label}`));
-        if (p.detail) parts.push(this.button("Details", "ai-plain", () => this.showDetails(p)));
+        if (p.code === "too-large") parts.push(this.sizeFix());
+        else if (p.detail) parts.push(this.button("Details", "ai-plain", () => this.showDetails(p)));
       } else if (this.limit) {
         // Said before Generate is pressed; the hint under the artwork has the whole sentence.
-        parts.push(status(/at least/.test(this.limit) ? "Area too small" : "Area too large", "ai-error ai-limit", h("span", { html: WARN, "aria-hidden": "true" })));
+        const small = /at least/.test(this.limit);
+        parts.push(status(small ? "Area too small" : "Area too large", "ai-error ai-limit", h("span", { html: WARN, "aria-hidden": "true" })));
         parts[parts.length - 1]!.title = this.limit;
+        if (!small) parts.push(this.sizeFix());
       }
       if (this.palette === "keep") {
         parts.push(h("button", { type: "button", class: "toggle ai-own", "aria-pressed": "true", "aria-label": "Its own colors",
           "data-tip": tip("Its own colors", undefined, "Results keep their colors. Press to use your palette."),
           onclick: () => void this.setPalette("document") }, h("span", { html: icon("palette") }), h("span", { class: "label-text" }, "Own colors")));
       }
-      parts.push(this.styleChip(), chip(), go(), deselect());
+      parts.push(this.styleChip(), chip());
+      parts.push(go(), deselect());
     }
     this.rest.replaceChildren(...parts.filter((x): x is HTMLElement => !!x));
+    if (refocus) [...this.rest.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === refocus)?.focus({ preventScroll: true });
     this.host.describe(this.bar);
     this.host.layout();
     this.syncSuggest();
     this.syncStrip();
+  }
+
+  /**
+   * One click past a box or picture that's too large: another model whose limits fit, else
+   * shrinking the box to the largest size the model takes.
+   */
+  private sizeFix(): HTMLElement | null {
+    const rt = this.runtime;
+    const c = this.choice;
+    if (!rt || !c) return null;
+    const words = this.input.value.trim() || "x";
+    for (const { def, models } of this.catalog) {
+      for (const model of models) {
+        const a = this.action && model.actions?.find((x) => x.id === this.action!.id);
+        if (model === c.model || (this.action && !a)) continue;
+        let fits = false;
+        try {
+          fits = !rt.check(this.params({ def, model }, words, a || null));
+        } catch { /* not this one */ }
+        if (fits) return this.button(`Use ${model.label}`, "ai-plain ai-fix", () => this.choose({ def, model }));
+      }
+    }
+    const ed = this.host.editor;
+    const b = ed.selection?.bounds;
+    const limit = this.action?.limits ?? c.model.editLimits ?? c.model.limits;
+    if (!b || !limit) return null;
+    let w = Math.min(b.w, limit.maxWidth), hh = Math.min(b.h, limit.maxHeight);
+    if (limit.maxArea && w * hh > limit.maxArea) {
+      const k = Math.sqrt(limit.maxArea / (w * hh));
+      w = Math.floor(w * k);
+      hh = Math.floor(hh * k);
+    }
+    if (w === b.w && hh === b.h) return null;
+    return this.button(`Shrink box to ${w} × ${hh}`, "ai-plain ai-fix", () => {
+      ed.setSelection(Selection.rect(ed.doc.width, ed.doc.height, { x: b.x + ((b.w - w) >> 1), y: b.y + ((b.h - hh) >> 1), w, h: hh }));
+      this.problem = null;
+      this.renderBar();
+    });
   }
 
   /** Model options changed from their defaults, as one chip ("Side · No outline ×"); × puts them back. */
@@ -1312,11 +1515,20 @@ class Surface implements AiSurface {
     const focusedId = focused && pop.contains(focused) ? focused.id : "";
     const rt = this.runtime;
     const out: Array<HTMLElement | null> = [h("span", { class: "tool-name" }, "Generate")];
-    const radio = (label: string, checked: boolean, about: string | undefined, facts: string | undefined, run: () => void) =>
-      h("button", { type: "button", class: "ai-row", role: "radio", "aria-checked": String(checked), "aria-label": label, onclick: run },
-        h("span", { class: "ai-row-text" }, h("span", { class: "ai-row-label" }, label),
-          about ? h("span", { class: "ai-row-about" }, about) : null, facts ? h("span", { class: "ai-row-facts ai-cost" }, facts) : null),
-        h("span", { class: "ai-check", html: icon("check") }));
+    /** A model or action row; its description and price (or why it can't run) are its accessible description. */
+    const radio = (label: string, checked: boolean, about: string | undefined, facts: string | HTMLElement | null | undefined, run: () => void, why?: string | null) => {
+      const said: string[] = [];
+      const line = (cls: string, text: string | HTMLElement | null | undefined) => {
+        if (!text) return null;
+        const id = `ai-d${++this.ids}`;
+        said.push(id);
+        return h("span", { class: cls, id }, text);
+      };
+      const text = h("span", { class: "ai-row-text" }, h("span", { class: "ai-row-label" }, label), line("ai-row-about", about), line("ai-row-facts", why ?? facts));
+      return h("button", { type: "button", class: "ai-row", role: "radio", "aria-checked": String(checked), "aria-label": label,
+        ...(said.length && { "aria-describedby": said.join(" ") }), ...(why && { "aria-disabled": "true" }),
+        onclick: () => (why ? this.host.announce(why) : run()) }, text, h("span", { class: "ai-check", html: icon("check") }));
+    };
     if (!rt) out.push(h("p", { class: "ai-note" }, "Getting ready…"));
     else if (!this.catalog.length) out.push(h("p", { class: "ai-note" }, this.broken[0]?.text ?? (this.hostOnly ? "AI isn't available right now." : "Add a key to start.")));
     else {
@@ -1325,16 +1537,14 @@ class Surface implements AiSurface {
       const row = (def: AiProviderDefinition, m: AiModelInfo) => {
         const facts = h("span", {}, [m.kind === "pixel" ? "Made as pixel art" : "Converted to pixels", m.edit !== "none" ? "edits a selection" : null].filter(Boolean).join(" · ") + " · ",
           h("span", { class: "ai-cost" }, def.costLabel ?? m.costHint ?? `Billed by ${def.label}`));
-        const b = radio(this.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, this.choice?.def === def && this.choice.model === m, m.description, undefined,
+        return radio(this.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, this.choice?.def === def && this.choice.model === m, m.description, facts,
           () => this.choose({ def, model: m }));
-        b.querySelector(".ai-row-text")!.append(h("span", { class: "ai-row-facts" }, facts));
-        return b;
       };
-      // Each provider's first model is the one to use; the rest (and why) are one fold away.
+      // Each provider's first model is the one to use; the rest (and why) are one fold away. The order never changes.
       const other: Array<{ def: AiProviderDefinition; m: AiModelInfo }> = [];
       for (const { def, models } of this.catalog) {
         models.forEach((m, i) => {
-          if (i === 0 || (this.choice?.def === def && this.choice.model === m)) group.append(row(def, m));
+          if (i === 0) group.append(row(def, m));
           else other.push({ def, m });
         });
       }
@@ -1343,7 +1553,8 @@ class Surface implements AiSurface {
         const open = this.otherOpen;
         out.push(h("button", { type: "button", class: "ai-more", id: "ai-other", "aria-expanded": String(open),
           onclick: () => { this.otherOpen = !open; this.renderPop(); } },
-          h("span", { class: "ai-row-text" }, h("span", { class: "ai-row-label", id: "ai-other-label" }, "Other models")),
+          h("span", { class: "ai-row-text" }, h("span", { class: "ai-row-label", id: "ai-other-label" }, "Other models"),
+            !open && other.some((x) => x.m === this.choice?.model) ? h("span", { class: "ai-row-about" }, this.choice!.model.label) : null),
           h("span", { class: "ai-more-chevron", html: icon("chevronDown") })));
         if (open) {
           const more = h("div", { role: "radiogroup", "aria-labelledby": "ai-other-label", class: "ai-pop" });
@@ -1390,9 +1601,10 @@ class Surface implements AiSurface {
           list.append(h("div", { class: "ai-group", "aria-hidden": "true" }, name));
           for (const a of members) {
             // Nothing to describe: the row runs at once (Stop still stops it); its options stay here to change and Try again.
+            // One this canvas or box can't take says why instead, and does nothing.
             const now = a.prompt === "none";
             list.append(radio(a.label, this.action?.id === a.id, a.description, now ? `Runs now${a.costHint ? ` · ${a.costHint}` : ""}` : a.costHint,
-              () => (now ? this.runNow(a) : this.pickAction(a))));
+              () => (now ? this.runNow(a) : this.pickAction(a)), this.refusal(a)));
             if (this.action?.id === a.id && a.options?.length) list.append(this.optionControls(a.options, this.values));
           }
         }
@@ -1417,6 +1629,8 @@ class Surface implements AiSurface {
     // The rebuilt popover keeps focus on the same control (the folds have ids, not labels).
     if (focusedId) pop.querySelector<HTMLElement>(`#${focusedId}`)?.focus();
     else if (focusedLabel) [...pop.querySelectorAll<HTMLElement>("[aria-label]")].find((el) => el.getAttribute("aria-label") === focusedLabel)?.focus();
+    // Grown or shrunk: placed again inside the window (it flips or scrolls instead of running off it).
+    this.host.layout();
   }
 
   /** A prompt-free action, run on one click with its current options. */
@@ -1456,7 +1670,8 @@ class Surface implements AiSurface {
       }
       let control: HTMLElement;
       if (o.type === "choice" && o.choices) {
-        if (o.choices.length <= 3) {
+        // Up to three short choices side by side; longer words ("High top-down") get a menu, never a wrapped button.
+        if (o.choices.length <= 3 && o.choices.reduce((n, c) => n + c.label.length, 0) <= 18) {
           control = h("div", { class: "seg", role: "radiogroup", "aria-label": o.label }, ...o.choices.map((c) =>
             h("button", { type: "button", role: "radio", "aria-checked": String(c.value === value), "aria-label": c.label, onclick: () => (set(c.value), this.renderPop()) }, c.label)));
         } else {
@@ -1480,6 +1695,10 @@ class Surface implements AiSurface {
     return box;
   }
 
+  shortcuts(): Array<[string, string]> {
+    return [["Generate / keep", "Enter"], ["Discard", "Esc"], ["Previous / next result", "← / →"], ["See the picture before (hold)", "\\"]];
+  }
+
   destroy(): void {
     this.destroyed = true;
     clearInterval(this.timer);
@@ -1496,6 +1715,8 @@ class Surface implements AiSurface {
     for (const off of this.activeOff.splice(0)) off();
     this.overlayOff?.();
     this.overlayOff = null;
+    this.outlineOff?.();
+    clearTimeout(this.outlineTimer);
     this.run = null;
     // Aborts running jobs (PixelLab gets its DELETE) and drops connected providers and keys.
     this.runtime?.destroy();

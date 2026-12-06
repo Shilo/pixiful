@@ -1039,7 +1039,9 @@ button.toggle svg { width: 18px; height: 18px; }
 @container pe (max-width: 640px) {
   /* A bottom stack: tools in a dock, colors in a row above it, selection actions above that. */
   .rail { top: auto; bottom: var(--pixiful-edge-b); left: 50%; transform: translateX(-50%); flex-direction: row; max-width: calc(100% - 2 * var(--pixiful-gap)); max-height: none; overflow-x: auto; overflow-y: hidden; border-radius: 999px; }
-  .rail { gap: 0; width: auto; min-height: calc(var(--pixiful-ctl) + 12px); padding: 0 calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2); }
+  .rail { gap: 0; width: max-content; min-height: calc(var(--pixiful-ctl) + 12px); padding: 0 calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2); }
+  /* A dock a little too wide (Generate added at 375 px) narrows its buttons rather than cutting off the last. */
+  .rail > button { flex: 0 1 auto; min-width: 34px; }
   .rail .rule { display: none; }
   .palette {
     left: var(--pixiful-edge-l); right: var(--pixiful-edge-r); translate: none; max-width: none;

@@ -36,15 +36,17 @@ type KeptStorage = { unsaved?(providerId: string): boolean };
 
 /**
  * What leaves the editor, in the words of both the setup dialog and the first-send notice
- * (ai-providers §9.2): accurate for every scope and action.
+ * (ai-providers §9.2), in about 40 plain words: what is sent, to whom, who bills, whose terms.
  */
 function noticeText(def: AiProviderDefinition, options: AiOptions): HTMLElement {
   if (typeof options.notice === "string") return h("p", {}, options.notice);
-  const what = "Your words, your colors and the pixels being changed (the area you chose plus a margin around it, the layer, or the whole picture — every frame for Edit all frames) go";
+  const what = "Your words, your colors and the part of the picture being changed go";
   const origin = h("b", {}, def.origin);
+  const terms = def.links?.terms;
   return def.auth !== "key" ? h("p", {}, `${what} to `, origin, ".")
-    : h("p", {}, `${what} directly from this browser to `, origin,
-      ` using your key. Pixiful has no server and never receives them. ${def.label} bills your account, and its terms apply to what you send and get back. Pixiful is not affiliated with ${def.label}.`);
+    : h("p", {}, `${what} straight from this browser to `, origin, `, never to Pixiful. ${def.label} bills your account, and `,
+      terms ? h("a", { href: terms, target: "_blank", rel: "noopener noreferrer" }, "its terms") : "its terms",
+      ` apply. Pixiful isn't affiliated with ${def.label}.`);
 }
 
 /** Masked display of a saved key: "ends in …a9F2" (never more than four characters). */
@@ -67,8 +69,9 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   const persistence: readonly AiKeyPersistence[] = options.storage?.persistence ?? (options.storage ? ["session"] : []);
   let current = ctx.initial && defs.includes(ctx.initial) ? ctx.initial : defs.find((d) => has.get(d.id)) ?? defs[0]!;
   const statuses = new Map<string, Status>();
+  // A checked key shows what the account has left ("$27.39 credits"), which says it's ready.
   const status = (d: AiProviderDefinition): Status => statuses.get(d.id)
-    ?? (has.get(d.id) ? { state: ctx.accounts.has(d.id) ? "ready" : "saved", text: ctx.accounts.get(d.id) ? `Ready · ${ctx.accounts.get(d.id)}` : "Ready" } : { state: "unset", text: "Not set" });
+    ?? (has.get(d.id) ? { state: ctx.accounts.has(d.id) ? "ready" : "saved", text: ctx.accounts.get(d.id) || "Ready" } : { state: "unset", text: "Not set" });
 
   const list = h("fieldset", { class: "ai-providers" }, h("legend", { class: "sr-only" }, "Service"));
   const rowStatus = new Map<string, HTMLElement>();
@@ -117,12 +120,20 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   const kept = h("p", { class: "ai-kept", role: "status", hidden: true }, "Couldn't save on this device; kept for this tab.");
   let removing = false;
   let dialog: HTMLDialogElement | null = null;
-  /** With a key saved and nothing new typed, the main button just closes. */
+  /** With a key saved and nothing new typed, the main button is the one way to close (Done); else Cancel and Check and save. */
   const syncPrimary = () => {
     const button = dialog?.querySelector<HTMLButtonElement>(".actions .primary");
-    if (button && !checking) button.textContent = has.get(current.id) && !input.value.trim() ? "Done" : "Check and save";
+    const done = has.get(current.id) && !input.value.trim();
+    if (button && !checking) button.textContent = done ? "Done" : "Check and save";
+    const cancel = button?.previousElementSibling as HTMLElement | null | undefined;
+    if (cancel && !cancel.classList.contains("danger")) cancel.hidden = !!done;
   };
-  input.addEventListener("input", syncPrimary);
+  input.addEventListener("input", () => {
+    syncPrimary();
+    // "Paste an API key first." no longer applies once something is typed.
+    const err = dialog?.querySelector(".error-text");
+    if (err) err.textContent = "";
+  });
 
   const renderKey = async () => {
     const d = current;
@@ -177,8 +188,9 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     ctx.accounts.clear();
     ctx.off();
   };
+  // The intro is for setting AI up; AI providers (from the popover) goes straight to the services.
   const body = h("div", { class: "ai-setup" },
-    h("p", { class: "ai-intro" }, "Describe something and AI draws it. Undo brings back what was there."),
+    ctx.title === "AI providers" ? null : h("p", { class: "ai-intro" }, "Describe something and AI draws it. Undo brings back what was there."),
     list, keyArea, where);
   let checking = false;
   await renderKey();
@@ -202,7 +214,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   };
   dialog = host.dialog(ctx.title, body, [
     ...(anyKey() ? [off] : []),
-    { label: "Close", run: () => {} },
+    { label: "Cancel", run: () => {} },
     { label: "Check and save", primary: true, run: async () => {
       const d = current;
       const key = input.value.trim();

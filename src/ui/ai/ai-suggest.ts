@@ -32,6 +32,7 @@ export function createSuggest(app: HTMLElement, input: HTMLInputElement, pick: (
   const highlight = (i: number) => {
     at = i;
     items().forEach((el, n) => el.setAttribute("aria-selected", String(n === at)));
+    if (at >= 0) items()[at]?.scrollIntoView({ block: "nearest" });
     if (at >= 0) input.setAttribute("aria-activedescendant", `ai-suggest-${at}`);
     else input.removeAttribute("aria-activedescendant");
   };
@@ -54,7 +55,17 @@ export function createSuggest(app: HTMLElement, input: HTMLInputElement, pick: (
     if (!box.isConnected) return;
     const r = input.getBoundingClientRect();
     box.style.minWidth = `${r.width}px`;
+    box.style.maxHeight = box.style.overflowY = "";
     placeBeside(box, app, r, false);
+    // Never over a message in the toast lane (a short window): the list scrolls in the room left.
+    const lane = app.querySelector<HTMLElement>(".feedback");
+    const l = lane && [...lane.children].some((c) => (c as HTMLElement).offsetHeight) ? lane.getBoundingClientRect() : null;
+    const b = box.getBoundingClientRect();
+    if (l && b.top < l.bottom + 8 && b.bottom > l.top) {
+      box.style.maxHeight = `${Math.max(64, b.bottom - l.bottom - 8)}px`;
+      // Clipped, not a scroll region: ↓ brings a hidden example into view.
+      box.style.overflowY = "hidden";
+    }
   };
   return {
     show(what) {

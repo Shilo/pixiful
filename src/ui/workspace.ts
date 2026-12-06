@@ -2959,10 +2959,14 @@ export class Workspace {
     }
     // The workspace controls remain reachable while a non-modal popover is open.
     // A tall popover scrolls below them, including in a short landscape embed.
+    // Tool options (which can grow, like Generate's More) always get the room measured, and flip or scroll.
     const minTop = Math.max(8, this.protectedChromeBottom);
-    if (this.protectedChromeBottom) {
+    if (this.protectedChromeBottom || content.classList.contains("options-pop")) {
       const safeBottom = Number.parseFloat(safe.getPropertyValue("--pixiful-safe-b")) || 0;
-      const maxBottom = vh - safeBottom - 12;
+      let maxBottom = vh - safeBottom - 12;
+      // Below the anchor, it stops short of the timeline.
+      const tl = this.els.frames.getBoundingClientRect();
+      if (tl.height && tl.top - box.top > r.bottom) maxBottom = Math.min(maxBottom, tl.top - box.top - 8);
       let room = maxBottom - minTop;
       if ((placement === "above" || placement === "below") && !content.classList.contains("colors")) {
         // A tall popover keeps its own anchor clear too, so a second tap can close it.
@@ -4507,6 +4511,7 @@ export class Workspace {
         ...row(this.timelineAvailable, "Play / pause", "Enter"),
         ...row(this.timelineAvailable && !this.viewport.hasDisplay, "Onion skin", "O"),
       ]],
+      ...(this.ai && this.aiShown ? [["Generate", this.ai.shortcuts()] as [string, Array<[string, string]>]] : []),
       ["File", [
         ...row(doc.can("replaceDocument"), "New", `${mod}${alt}N`),
         ...row(doc.can("replaceDocument"), "Open", `${mod}O`),
@@ -5010,6 +5015,8 @@ export class Workspace {
   private aiWas = false;
   /** The Generate tool is in the rail: AI is ready (a host provider, a saved key, or setup succeeded). */
   private aiShown = false;
+  /** The tool before Generate, for Turn off AI. */
+  private aiFrom: ToolId = "pencil";
 
   private get aiOpt(): AiEditorOption | undefined {
     return (this.opts as { ai?: AiEditorOption }).ai;
@@ -5049,12 +5056,17 @@ export class Workspace {
     if (this.destroyed) return;
     this.aiShown = on;
     if (select) this.setAi();
-    else if (!on) this.aiOn = false;
+    else if (!on && this.aiOn) {
+      // Turned off: back to the tool used before Generate, not the Select it runs on.
+      this.aiOn = false;
+      this.editor.setTool(this.aiFrom);
+    }
     this.render();
     queueMicrotask(() => this.layoutChrome());
   }
 
   private setAi(): void {
+    if (!this.aiOn) this.aiFrom = this.editor.tool;
     this.aiOn = this.editor.setTool("select");
     this.editor.updateSettings({ selectMode: "rect" });
     this.queueRender();
