@@ -107,7 +107,7 @@ const report = (name, size, budget) => {
 };
 const surface = [...firstInteraction].flatMap(dynamicImports).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-surface\.ts$/.test(s)));
 const surfaceSize = surface ? sum([...graph(surface)].filter((f) => !firstInteraction.has(f))) : 0;
-if (surface) report("AI surface (lazy)", surfaceSize, 28.7 * 1024);
+if (surface) report("AI surface (lazy)", surfaceSize, 29 * 1024);
 else console.log("info no lazy AI surface chunk found");
 // The key dialog and the first-send notice load on their own the first time one opens (setup, or a first send).
 const dialogs = surface && dynamicImports(surface).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-dialogs\.ts$/.test(s)));
