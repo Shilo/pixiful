@@ -5,6 +5,7 @@
  * base64-encoded. Empty cels are omitted.
  */
 import { PixelBuffer } from "./buffer.js";
+import { fromBase64 as decodeBase64, pipeBytes, StreamLimitError, toBase64 } from "./codec.js";
 import { parseHex, toHex } from "./color.js";
 import { BLEND_MODES, MAX_SIZE, PixelDocument, ensureBlendModes, type DocumentOrigin, type Frame, type Layer, type SourceRef } from "./document.js";
 import type { HistoryOptions } from "./history.js";
@@ -156,7 +157,12 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
     let bytes = fromBase64(cel.data);
     if (cel.encoding === "deflate-raw+base64") bytes = await decompress(bytes, expected);
     if (bytes.length !== expected) fail("A cel in this project is damaged (unexpected size).");
-    doc._setCel(layer, frame, new PixelBuffer(width, height, new Uint32Array(bytes.buffer, bytes.byteOffset, width * height).slice()));
+    // Decoded buffers are fresh and exactly one cel long: adopt them instead of copying 4 bytes per pixel again.
+    const { buffer } = bytes;
+    const px = buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && buffer.byteLength === expected
+      ? new Uint32Array(buffer)
+      : new Uint32Array(bytes.buffer, bytes.byteOffset, width * height).slice();
+    doc._setCel(layer, frame, new PixelBuffer(width, height, px));
   }
   doc.history.clear();
   return doc;
@@ -175,67 +181,27 @@ function sourceRef(v: unknown): SourceRef | undefined {
 
 const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1);
 
-async function pipe(
-  data: Uint8Array,
-  stream: { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> },
-  maxBytes = Infinity,
-): Promise<Uint8Array> {
-  const writer = stream.writable.getWriter();
-  // Both sides are observed so a corrupt stream never leaves an unhandled rejection.
-  const written = writer.write(data as Uint8Array<ArrayBuffer>).then(() => writer.close()).catch(() => {});
-  const chunks: Uint8Array[] = [];
-  const reader = stream.readable.getReader();
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => {});
-      await written;
-      throw new ProjectFormatError("A cel in this project is damaged (it expands beyond its size).");
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
-  let o = 0;
-  for (const c of chunks) {
-    out.set(c, o);
-    o += c.length;
-  }
-  return out;
-}
+type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
 
 async function compress(data: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === "undefined") return null;
-  return pipe(data, new CompressionStream("deflate-raw") as unknown as { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> });
+  return pipeBytes(data, new CompressionStream("deflate-raw") as unknown as Pair);
 }
 
-async function decompress(data: Uint8Array, maxBytes: number): Promise<Uint8Array> {
+async function decompress(data: Uint8Array, expected: number): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") throw new ProjectFormatError("This browser cannot decompress project data.");
   try {
-    return await pipe(data, new DecompressionStream("deflate-raw") as unknown as { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> }, maxBytes);
+    return await pipeBytes(data, new DecompressionStream("deflate-raw") as unknown as Pair, { expected });
   } catch (e) {
-    if (e instanceof ProjectFormatError) throw e;
+    if (e instanceof StreamLimitError) throw new ProjectFormatError("A cel in this project is damaged (it expands beyond its size).");
     throw new ProjectFormatError("A cel in this project is damaged (could not decompress).");
   }
 }
 
-function toBase64(bytes: Uint8Array): string {
-  let s = "";
-  const CHUNK = 0x8000;
-  for (let i = 0; i < bytes.length; i += CHUNK) s += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  return btoa(s);
-}
-
 function fromBase64(b64: string): Uint8Array {
-  let s: string;
   try {
-    s = atob(b64);
+    return decodeBase64(b64);
   } catch {
     throw new ProjectFormatError("A cel in this project is damaged (invalid base64).");
   }
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-  return out;
 }
