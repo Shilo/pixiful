@@ -12,7 +12,7 @@ import {
 
 // ------------------------------------------------------------ fakes
 
-interface Log { calls: string[] }
+interface Log { calls: string[]; data?: Uint8Array[] }
 
 function fakeTexture(log: Log, name: string, width = 1, height = 1) {
   return { name, width, height, destroyed: false, destroy() { this.destroyed = true; log.calls.push(`destroy ${name}`); }, createView: () => ({ of: name }) };
@@ -54,7 +54,8 @@ function fakeDevice(max: number, log: Log) {
       finish: () => ({}),
     }),
     queue: {
-      writeTexture: (dst: { origin?: number[] }, _data: unknown, layout: { offset?: number; bytesPerRow: number }, size: number[]) =>
+      writeTexture: (dst: { origin?: number[] }, data: Uint8Array, layout: { offset?: number; bytesPerRow: number }, size: number[]) =>
+        (log.data ??= []).push(new Uint8Array(data.buffer, data.byteOffset + (layout.offset ?? 0), layout.bytesPerRow * size[1]!).slice()) &&
         log.calls.push(`writeTexture ${dst.origin?.join(",") ?? "0,0"} offset ${layout.offset ?? 0} row ${layout.bytesPerRow} size ${size.join("x")}`),
       writeBuffer: () => log.calls.push("writeBuffer"),
       submit: () => log.calls.push("submit"),
@@ -313,15 +314,20 @@ describe("WebGPU backend", () => {
     expect(state.configured).toMatchObject({ alphaMode: "opaque", format: "bgra8unorm" });
     expect(gpu.fits(16384, 1)).toBe(true);
     expect(gpu.fits(16385, 1)).toBe(false);
-    const bytes = new Uint8ClampedArray(16 * 8 * 4);
+    const bytes = new Uint8ClampedArray(16 * 8 * 4).map((_, i) => i & 255);
     gpu.resize(200, 100);
     gpu.setArt(bytes, 16, 8);
     gpu.uploadArt(null);
     gpu.uploadArt({ x: 3, y: 2, w: 4, h: 5 });
     const log = f.log.calls;
     expect(log.filter((c) => c.startsWith("writeTexture") && c.includes("size 16x8"))).toEqual(["writeTexture 0,0 offset 0 row 64 size 16x8"]);
-    // The rectangle straight out of the full-width buffer.
-    expect(log).toContain(`writeTexture 3,2 offset ${(2 * 16 + 3) * 4} row 64 size 4x5`);
+    // A narrow rectangle is packed (writeTexture would copy the full-width rows in between).
+    expect(log).toContain("writeTexture 3,2 offset 0 row 16 size 4x5");
+    const packed = f.log.data!.at(-1)!;
+    for (let y = 0; y < 5; y++) for (let i = 0; i < 16; i++) expect(packed[y * 16 + i]).toBe(bytes[((2 + y) * 16 + 3) * 4 + i]);
+    // Whole rows come straight out of the full-width buffer.
+    gpu.uploadArt({ x: 0, y: 6, w: 16, h: 2 });
+    expect(log).toContain(`writeTexture 0,6 offset ${6 * 16 * 4} row 64 size 16x2`);
     log.length = 0;
     gpu.drawPixels(plan());
     expect(log.filter((c) => c === "draw")).toHaveLength(1);

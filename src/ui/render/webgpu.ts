@@ -30,6 +30,7 @@ const BUF_MAP_READ = 0x01, BUF_COPY_DST = 0x08, BUF_UNIFORM = 0x40;
 const STAGE_FRAGMENT = 0x2;
 const MAP_READ = 0x1;
 const UNIFORM_BYTES = 11 * 16;
+const SCRATCH_MAX = 4 << 20;
 
 // The WebGL 2 shader in WGSL (see webgl2.ts for the uniform layout). u[10].xy is the screen pixel
 // of the target's top-left pixel: (0, 0) on screen, the rectangle's corner for a readback.
@@ -297,6 +298,8 @@ export class WebGPUBackend implements GpuBackend {
   private plan: FramePlan | null = null;
   private dirty = true;
   private readback: GPURenderPipeline | null = null;
+  /** Packs narrow dirty rectangles for `writeTexture` (grown as needed, kept between strokes). */
+  private scratch = new Uint8Array(0);
 
   constructor(
     host: BackendHost,
@@ -406,8 +409,23 @@ export class WebGPUBackend implements GpuBackend {
     const w = this.docW;
     const r = rect ?? { x: 0, y: 0, w, h: this.docH };
     if (r.w <= 0 || r.h <= 0) return;
-    // The dirty rectangle straight out of the full-width buffer: no JS copy, no row alignment rule.
-    this.device.queue.writeTexture({ texture: this.art, origin: [r.x, r.y] }, bytes as Uint8ClampedArray<ArrayBuffer>, { offset: (r.y * w + r.x) * 4, bytesPerRow: w * 4 }, [r.w, r.h]);
+    const row = r.w * 4;
+    if (r.w === w || r.h === 1) {
+      // Whole rows, or one row: straight out of the full-width buffer, no JS copy.
+      this.device.queue.writeTexture({ texture: this.art, origin: [r.x, r.y] }, bytes as Uint8ClampedArray<ArrayBuffer>, { offset: (r.y * w + r.x) * 4, bytesPerRow: w * 4 }, [r.w, r.h]);
+    } else {
+      // A narrow rectangle (a brush stroke): writeTexture copies every byte from the first to the
+      // last texel it reads, full-width rows included, so pack just the rectangle first.
+      // Kept between strokes up to 4 MiB; larger rectangles get a buffer of their own.
+      const size = row * r.h;
+      if (this.scratch.length < size && size <= SCRATCH_MAX) this.scratch = new Uint8Array(Math.min(SCRATCH_MAX, Math.max(size, this.scratch.length * 2)));
+      const packed = size <= SCRATCH_MAX ? this.scratch : new Uint8Array(size);
+      for (let y = 0; y < r.h; y++) {
+        const from = ((r.y + y) * w + r.x) * 4;
+        packed.set(bytes.subarray(from, from + row), y * row);
+      }
+      this.device.queue.writeTexture({ texture: this.art, origin: [r.x, r.y] }, packed as Uint8Array<ArrayBuffer>, { bytesPerRow: row }, [r.w, r.h]);
+    }
     this.show(this.art);
   }
 
@@ -549,6 +567,7 @@ export class WebGPUBackend implements GpuBackend {
     this.destroyed = true;
     this.forget();
     this.bytes = null;
+    this.scratch = new Uint8Array(0);
     try {
       this.context.unconfigure();
     } catch {
