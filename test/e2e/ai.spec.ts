@@ -223,7 +223,7 @@ test.describe("Generate tool", () => {
     await ed.getByRole("radio", { name: "Animate" }).click();
     await page.keyboard.press("Escape");
     await generate(page, "walking");
-    await expect(ed.getByText("4 frames")).toBeVisible();
+    await expect(ed.locator(".ai-count")).toHaveText("4 frames");
     const frames = (await project(page)).frames;
     await ed.getByRole("button", { name: "Add frames" }).click();
     await expect.poll(async () => (await project(page)).frames).toBe(frames + 4);
@@ -345,5 +345,215 @@ test.describe("Generate tool", () => {
     await setUpKey(page, "PixelLab", KEY);
     expect(seen.length).toBeGreaterThan(0);
     for (const r of seen) expect(PROVIDERS.test(r.url) && !r.url.includes(KEY)).toBe(true);
+  });
+});
+
+test.describe("Generate tool: guards and recovery", () => {
+  test.skip(({ browserName }) => browserName !== "chromium", "mocked network flows run once");
+
+  /** Set up PixelLab with the first-send notice already accepted. */
+  async function ready(page: Page, handle?: Parameters<typeof mockProviders>[1]): Promise<Seen[]> {
+    const seen = await mockProviders(page, handle);
+    await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+    await openApp(page);
+    await setUpKey(page, "PixelLab", KEY);
+    return seen;
+  }
+
+  test("a double Enter starts one run, and a held Enter can't accept the notice unread", async ({ page }) => {
+    const seen = await mockProviders(page, async (req) => {
+      if (req.method === "POST") await new Promise((r) => setTimeout(r, 300));
+      return defaultReply(req);
+    });
+    await openApp(page);
+    await setUpKey(page, "PixelLab", KEY);
+    const ed = shadow(page);
+    await prompt(page).fill("a sword");
+    await prompt(page).press("Enter");
+    const notice = ed.getByRole("dialog", { name: "Send to PixelLab?" });
+    await expect(notice).toBeVisible();
+    // Send has focus, but the second press of a double Enter (and a held key) is ignored.
+    await page.keyboard.press("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(notice).toBeVisible();
+    expect(generations(seen)).toEqual([]);
+    await expect(notice).toContainText("Your prompt and, when you change part of the picture, the pixels in and around that area go directly");
+    await notice.getByRole("button", { name: "Send" }).click();
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await ed.getByRole("button", { name: "Discard" }).click();
+    // Notice accepted: two quick Enters still make one request.
+    await prompt(page).fill("a shield");
+    await prompt(page).press("Enter");
+    await prompt(page).press("Enter");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(generations(seen)).toHaveLength(2);
+  });
+
+  test("Pro keeps every image it returns: ‹ 1 of 3 ›", async ({ page }) => {
+    await ready(page, (req) => {
+      if (req.path.endsWith("/generate-image-v2")) return { json: { background_job_id: "pro" } };
+      if (req.path.endsWith("/background-jobs/pro")) return { json: { status: "completed", last_response: { images: [0, 1, 2].map(() => ({ type: "base64", base64: sprite(32, 32) })) } } };
+      return defaultReply(req);
+    });
+    const ed = shadow(page);
+    await ed.getByRole("button", { name: "Tool options" }).first().click();
+    await ed.getByRole("radio", { name: "Pixel art Pro", exact: true }).click();
+    await page.keyboard.press("Escape");
+    // The chip names the model; the provider is in its tooltip.
+    await expect(ed.locator(".ai-chip")).toHaveText("Pixel art Pro");
+    await expect(ed.locator(".ai-chip")).toHaveAttribute("data-tip", /PixelLab/);
+    await generate(page, "a knight");
+    await expect(ed.locator(".ai-count")).toHaveText("1 of 3");
+    await ed.getByRole("button", { name: "Next result" }).click();
+    await expect(ed.locator(".ai-count")).toHaveText("2 of 3");
+  });
+
+  test("Discard can be undone from its toast; Esc in the prompt moves to the canvas first", async ({ page }) => {
+    await ready(page);
+    const ed = shadow(page);
+    await generate(page, "a gem");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await prompt(page).press("Escape");
+    await expect(ed.locator(".stage canvas")).toBeFocused();
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeHidden();
+    const toast = ed.locator(".ai-offer");
+    await expect(toast).toContainText("Results discarded");
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await expect(ed.locator(".ai-count")).toHaveText("1 of 1");
+    await ed.getByRole("button", { name: "Keep" }).click();
+    await expect.poll(async () => (await project(page)).layers).toBe(2);
+  });
+
+  test("Keep on a layer locked meanwhile refuses once and changes nothing", async ({ page }) => {
+    await mockProviders(page, (req) => {
+      if (req.path.endsWith("/edit-image-pixen")) return { json: { background_job_id: "edit" } };
+      if (req.path.endsWith("/background-jobs/edit")) return { json: { status: "completed", last_response: { images: [{ type: "base64", base64: sprite(32, 32) }] } } };
+      return defaultReply(req);
+    });
+    await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+    await openApp(page);
+    await drawSomething(page);
+    await setUpKey(page, "PixelLab", KEY);
+    const ed = shadow(page);
+    await generate(page, "make it blue");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    const before = await flat(page);
+    const panel = ed.getByRole("complementary", { name: "Layers" });
+    if (!(await panel.isVisible())) await ed.getByRole("button", { name: "Layers", exact: true }).click();
+    const row = panel.locator(".layer").first();
+    await row.hover();
+    await row.getByRole("button", { name: /^Lock / }).click();
+    // Count every message the workspace is asked to show (the editor's refusal and the surface's both go there).
+    await page.evaluate(async () => {
+      const ws = await (document.querySelector("pixiful-editor") as unknown as { workspace(): Promise<{ notify(...a: unknown[]): void }> }).workspace();
+      const w = window as unknown as { shown: string[] };
+      w.shown = [];
+      const notify = ws.notify.bind(ws);
+      ws.notify = (...a: unknown[]) => (w.shown.push(String(a[0])), notify(...a));
+    });
+    await ed.getByRole("button", { name: "Keep" }).click();
+    await expect(ed.locator(".toast:not([hidden])").filter({ hasText: "is locked" })).toHaveCount(1);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual(["“Layer 1” is locked. Unlock it in Layers to draw."]);
+    expect((await flat(page)).data).toEqual(before.data);
+  });
+
+  test("a box edit under an opaque layer lands above it, so it shows", async ({ page }) => {
+    await ready(page);
+    const ed = shadow(page);
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("b");
+    await drawLine(page, [2, 8], [30, 8]);
+    const panel = ed.getByRole("complementary", { name: "Layers" });
+    if (!(await panel.isVisible())) await ed.getByRole("button", { name: "Layers", exact: true }).click();
+    await panel.getByRole("button", { name: "New layer", exact: true }).click();
+    await drawLine(page, [2, 8], [30, 8]);
+    // Back to the bottom layer, then a box over pixels the top layer covers.
+    await panel.locator(".layer").filter({ hasText: "Layer 1" }).locator(".thumb").click();
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("p");
+    await dragBox(page, [4, 4], [12, 12]);
+    await generate(page, "a red hat");
+    await ed.getByRole("button", { name: "Keep" }).click();
+    await expect.poll(async () => (await project(page)).layers).toBe(3);
+    const names = JSON.parse((await project(page)).text).layers.map((l: { name: string }) => l.name);
+    expect(names.at(-1)).toMatch(/^Generated/);
+  });
+
+  test("touch presses on the canvas can't move the box while results wait", async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true, serviceWorkers: "block" });
+    const page = await context.newPage();
+    await ready(page);
+    const ed = shadow(page);
+    await dragBox(page, [4, 4], [12, 12]);
+    await generate(page, "a red hat");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    const p = await docToClient(page, 24, 24);
+    await page.touchscreen.tap(p.x, p.y);
+    await expect(ed.locator(".ai-pill")).toHaveClass(/ai-flash/);
+    await expect(ed.locator(".ai-count")).toHaveText("1 of 1");
+    await ed.getByRole("button", { name: "Keep" }).click();
+    // The box was not dropped by the tap: Keep wrote inside it only.
+    const px = await flat(page);
+    expect(px.data[(24 * 32 + 24) * 4 + 3]).toBe(0);
+    await context.close();
+  });
+
+  test("a key with impossible characters is refused before any request; Turn off AI forgets everything", async ({ page }) => {
+    const seen = await mockProviders(page);
+    await openApp(page);
+    await openGenerateRow(page);
+    const ed = shadow(page);
+    const dialog = ed.getByRole("dialog", { name: "AI providers" });
+    await dialog.locator('input[type="password"]').fill("pl test “key”");
+    await dialog.getByRole("button", { name: "Check and save" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("That key has characters that can't be right. Paste it again.");
+    expect(seen).toEqual([]);
+    await expect(dialog.getByRole("button", { name: "Turn off AI" })).toHaveCount(0);
+    await setUpKey(page, "PixelLab", KEY);
+    await generate(page, "a gem", "send");
+    await ed.getByRole("button", { name: "Discard" }).click();
+    await ed.getByRole("button", { name: "Tool options" }).first().click();
+    await ed.getByRole("button", { name: "AI providers…" }).click();
+    await dialog.getByRole("button", { name: "Turn off AI" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(ed.locator('[data-tool="generate"]')).toBeHidden();
+    const left = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("pixiful:ai")));
+    expect(left).toEqual([]);
+  });
+});
+
+test.describe("Generate tool in a host", () => {
+  test.skip(({ browserName }) => browserName !== "chromium", "mocked network flows run once");
+
+  test("host-run only, loaded lazily: Edit turns the tool on with no dialog; a host tool on P keeps P", async ({ page }) => {
+    await page.route("**/ai-host-p/index.html", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><meta charset=utf-8><style>body{margin:0} #box{width:1000px;height:680px}</style><div id=box></div>
+<script type=module>
+import { createPixelEditor } from "/lib/index.js";
+const provider = { id: "demo", label: "Demo", origin: "this page", auth: "host", async connect() { return {
+  models: () => [{ id: "m", label: "Demo model", output: "pixel", edit: "source", transparency: "native", palette: "enforce", maxCount: 1 }],
+  async run(req) { return { images: [{ image: { width: req.size.width, height: req.size.height, data: new Uint8ClampedArray(req.size.width * req.size.height * 4).fill(255) }, fit: "exact" }] }; },
+} } };
+window.el = await createPixelEditor(document.querySelector("#box"), { width: 16, height: 16, ai: { ready: false, load: async () => ({ providers: [provider], notice: false }) } });
+const c = await window.el.getController();
+c.setHostTools([{ button: { label: "Pins", icon: ["M12 3v18"], key: "P", about: "Place pins" }, interaction: { label: "Pins", cursor: "crosshair", begin: () => {} } }]);
+window.ready = true;
+</script>`,
+    }));
+    await page.goto("ai-host-p/index.html");
+    await page.waitForFunction(() => (window as unknown as { ready?: boolean }).ready);
+    const ed = shadow(page);
+    await openGenerateRow(page);
+    await expect(ed.getByRole("dialog")).toHaveCount(0);
+    const tool = ed.locator('.rail [data-tool="generate"]');
+    await expect(tool).toHaveAttribute("aria-pressed", "true");
+    await expect(prompt(page)).toBeFocused();
+    expect(await tool.getAttribute("data-tip")).not.toMatch(/\|P\|/i);
   });
 });
