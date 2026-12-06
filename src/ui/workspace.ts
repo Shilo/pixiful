@@ -699,13 +699,15 @@ export class Workspace {
   render(): void {
     queueMicrotask(() => this.restoreFocus());
     this.app.classList.toggle("stroking", this.editor.stroking);
-    const chromeChanged = this.hostChromeChanged;
-    this.hostChromeChanged = false;
     // A label or value can move a bar without changing its outer size: a host chrome change
-    // always lays out and refits. Otherwise layout waits for the stroke and runs only when a
-    // layout input changed.
-    if (chromeChanged) Layout.requestLayout(this, { refit: true });
-    else if (!this.editor.stroking) Layout.requestLayout(this, { always: false, refitIfPending: true });
+    // always lays out and refits. Otherwise layout runs only when a layout input changed.
+    // Neither moves the chrome during a stroke: a host chrome change stays pending until the
+    // render that ends the stroke.
+    if (!this.editor.stroking) {
+      if (this.hostChromeChanged) Layout.requestLayout(this, { refit: true });
+      else Layout.requestLayout(this, { always: false, refitIfPending: true });
+      this.hostChromeChanged = false;
+    }
     const ed = this.editor;
     const doc = ed.doc;
     const e = this.els;
