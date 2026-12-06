@@ -12,7 +12,7 @@ const MAP = {
   plus: "plus", minus: "minus", trash: "trash-2", duplicate: "copy", play: "play", pause: "pause", prev: "skip-back",
   next: "skip-forward", onion: "ghost", grid: "grid-3x3", download: "download", share: "share", more: "ellipsis",
   close: "x", chevronDown: "chevron-down", flipH: "flip-horizontal-2", flipV: "flip-vertical-2", rotate: "rotate-cw",
-  crop: "crop", merge: "merge", frames: "film", help: "circle-help", fit: "maximize", check: "check",
+  crop: "crop", merge: "merge", frames: "film", help: "circle-help", fit: "maximize", fullscreen: "maximize-2", exitFullscreen: "minimize-2", check: "check",
   wholePixels: "grid-2x2", actualSize: "square-dot",
   folder: "folder-open", save: "save", palette: "palette", pin: "pin", sun: "sun", moon: "moon", swap: "arrow-left-right",
   sliders: "sliders-horizontal", image: "image", ruler: "ruler", keyboard: "keyboard", file: "file",

@@ -41,7 +41,7 @@ export interface HostChrome {
   readonly timelineControls?: readonly HostChromeControl[];
   /** Label for a persistent Fit button in the main toolbar. */
   readonly fitLabel?: string;
-  /** Adds the browser fullscreen toggle to the Document menu where supported. */
+  /** Localized labels for Enter/Exit full screen in Main → View. */
   readonly fullscreen?: { readonly enterLabel: string; readonly exitLabel: string };
   /** Native paint colors for the current edit target. Omit to display the document palette. */
   readonly paintPalette?: readonly string[];

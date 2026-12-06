@@ -174,6 +174,7 @@ async function start(): Promise<void> {
     saveLabel: "Save project", // a file you can open again later; Export makes the picture
     saveButton: false, // recovery protects work; ⌘S / the Document menu save; Export is the primary action
     projectDownload: false, // Save already writes the project file
+    fullscreen: "page", // keep app notices visible; phones and tablets have no F11
     onSaveStart: () => {
       // The snapshot about to be saved includes at least these edits, of this session.
       saveCtx = { session, seq: editSeq };

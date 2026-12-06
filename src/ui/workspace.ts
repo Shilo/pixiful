@@ -14,7 +14,7 @@ import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromCl
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { pixifulVersion, pixifulVersionDetails } from "../version.js";
 import { createColorPicker } from "./colorpicker.js";
-import { alt, clear, dropdownButton, h, mod, shift, tip } from "./dom.js";
+import { alt, clear, dropdownButton, h, isMac, mod, shift, tip } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls, selectBox } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
@@ -3109,10 +3109,6 @@ export class Workspace {
   private openDocMenu(): void {
     const ed = this.editor;
     const doc = ed.doc;
-    const fullscreen = this.hostChrome?.fullscreen;
-    const fullscreenTarget = this.root.host;
-    const canFullscreen = !!fullscreen && !!document.fullscreenEnabled && typeof fullscreenTarget.requestFullscreen === "function";
-    const fullscreenLabel = fullscreen && (document.fullscreenElement ? fullscreen.exitLabel : fullscreen.enterLabel);
     const extra = this.hostMenuItems();
     const row = (show: boolean, item: MenuItem): MenuItem[] => show ? [item] : [];
     const build = `Pixiful ${this.opts.displayVersion || pixifulVersion}`;
@@ -3172,10 +3168,7 @@ export class Workspace {
         } },
         "sep",
         ...row(!this.focusMode, { label: PANELS_MENU_LABEL, icon: "panels", items: this.panelVisibilityItems() }),
-        ...row(canFullscreen, { label: fullscreenLabel || (document.fullscreenElement ? "Exit full screen" : "Enter full screen"), icon: "fit", run: async () => {
-          if (document.fullscreenElement) await document.exitFullscreen();
-          else await fullscreenTarget.requestFullscreen();
-        } }),
+        ...this.fullscreenItems(),
         { label: this.focusMode ? "Show controls" : "Hide controls", icon: this.focusMode ? "panels" : "eyeOff", kbd: "F", run: () => this.setFocusMode(!this.focusMode) },
       ] },
       ...this.panelMenus(),
@@ -3203,6 +3196,37 @@ export class Workspace {
         { label: "Report a problem", icon: "bug", href: "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml" },
       ] },
     ], undefined, "Main");
+  }
+
+  /**
+   * Enter or exit full screen. Page full screen (Fullscreen API) can be left
+   * from here; browser full screen (F11, ⌃⌘F) matches display-mode but cannot
+   * be left by script, so the row names the key instead.
+   */
+  private fullscreenItems(): MenuItem[] {
+    const host = this.hostChrome?.fullscreen;
+    const mode = this.opts.fullscreen ?? "editor";
+    if (mode === false) return [];
+    const target = mode === "page" ? document.documentElement : this.root.host;
+    const page = !!document.fullscreenElement;
+    const browser = !page && matchMedia("(display-mode: fullscreen)").matches;
+    const supported = !!document.fullscreenEnabled && typeof target.requestFullscreen === "function";
+    if (!supported && !browser) return [];
+    const on = page || browser;
+    const key = isMac ? "⌃⌘F" : "F11";
+    return [{
+      label: on ? host?.exitLabel || "Exit full screen" : host?.enterLabel || "Enter full screen",
+      icon: on ? "exitFullscreen" : "fullscreen",
+      kbd: key,
+      run: async () => {
+        if (page) await document.exitFullscreen();
+        else if (browser) this.notify(`Press ${key} to exit full screen.`);
+        else {
+          await target.requestFullscreen({ navigationUI: "hide" });
+          lockEscape();
+        }
+      },
+    }];
   }
 
   private panelVisibilityItems(): MenuItem[] {
@@ -4406,7 +4430,7 @@ export class Workspace {
       ]],
       ["Drawing", [["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`], ["Brush size", "[ ]"], ["Swap the two colors", "X"], ["Draw with the second color", "Right-click"], ...row(ed.toolAllowed("shape"), "Straight or square shape", `${shift.replace("+", "")} drag`), ["Mirror left–right", `${shift}S`], ["Draw with the keyboard", "Arrows, then Enter"]]],
       ["Selection", ed.toolAllowed("select") ? [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Select everything else", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Erase selection", "Delete"]] : []],
-      ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit to window", "0 / double middle-click"], ["Actual size", "1"], ["Pixel grid", `${mod}'`], ...row(!this.hostChrome?.timelineControls?.length, "Hide controls", "F")]],
+      ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit to window", "0 / double middle-click"], ["Actual size", "1"], ["Pixel grid", `${mod}'`], ...row(this.fullscreenItems().length > 0, "Full screen", isMac ? "⌃⌘F" : "F11"), ...row(!this.hostChrome?.timelineControls?.length, "Hide controls", "F")]],
       ["Layers and frames", [
         ...row(doc.can("layers"), "New layer", `${shift}N`),
         ...row(doc.can("frames"), "New frame", `${alt}N`),
@@ -5052,4 +5076,24 @@ export function defaultExportScale(doc: PixelDocument, format: "png" | "gif" | "
 
 function canvasLabel(w: number, hgt: number): string {
   return `Canvas, ${w} by ${hgt} pixels. Arrow keys move the crosshair, Enter applies the tool.`;
+}
+
+type KeyboardLock = { lock(keys: string[]): Promise<void>; unlock(): void };
+
+/**
+ * Esc cancels and closes menus, so in Chromium hold Esc to leave page full
+ * screen instead of losing it on every tap. Other browsers ignore this.
+ */
+function lockEscape(): void {
+  const keyboard = (navigator as Navigator & { keyboard?: Partial<KeyboardLock> }).keyboard;
+  if (!keyboard?.lock || !keyboard.unlock) return;
+  keyboard.lock(["Escape"]).then(() => {
+    const release = () => {
+      if (document.fullscreenElement) return;
+      document.removeEventListener("fullscreenchange", release);
+      keyboard.unlock?.();
+    };
+    document.addEventListener("fullscreenchange", release);
+    release();
+  }, () => {});
 }

@@ -113,6 +113,13 @@ export interface PixelEditorOptions {
   saveButton?: boolean;
   /** Show "Download project file" in the Document menu (default true; the standalone app turns it off because its Save writes the project file). */
   projectDownload?: boolean;
+  /**
+   * What Enter full screen in Main → View fills: the editor element (default),
+   * the whole page (the standalone app), or false to leave the row out. The row
+   * appears only where the browser allows full screen, and also reflects F11
+   * browser full screen.
+   */
+  fullscreen?: "editor" | "page" | false;
   /** Opt in to a host-supplied image preview in place of interactive Export. Capture the image before awaiting any work. */
   imageDownload?: { prepare(signal: AbortSignal): HostImageDownload | Promise<HostImageDownload> };
   /**

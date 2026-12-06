@@ -92,7 +92,7 @@ The top-left drawing button opens the main menu at every layout size. The order 
 | **Main** | New, Open, Save, optional Download project file, Export → host document actions and standalone recovery → Edit, Drawing, View, registered panel groups, Palette → Help |
 | **Edit** | Undo, Redo, with the available history action named → Cut, Copy → Select all, Select everything else, Deselect → Erase selection |
 | **Drawing** | Rename, Canvas size |
-| **View** | Zoom → Background, Pixel grid, Rulers → Panels, host full screen, Hide/Show controls |
+| **View** | Zoom → Background, Pixel grid, Rulers → Panels, Enter/Exit full screen, Hide/Show controls |
 | **View → Zoom** | Zoom in, Zoom out → Fit, Fit to whole pixels, Actual size |
 | **View → Background** | Match theme, Light, Dark, with a checkmark on the active choice |
 | **View → Panels** | Available default-on panels → available default-off panels |
