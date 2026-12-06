@@ -151,9 +151,13 @@ export class FrameSource {
    */
   adopt(backend: RenderBackend): void {
     this.bind(backend);
-    backend.uploadArt(null);
     this.onionValid = false;
     this.kept?.clear();
+    // A recomposite that keeps the old picture on screen has half-written the composite: finish
+    // it now (it uploads the whole picture and its onion) rather than show a torn frame. A fresh
+    // document's reveal shows its bands anyway, so it just continues.
+    if (this.recomposite && !this.compFresh) this.continueRecomposite(backend, Infinity);
+    else backend.uploadArt(null);
   }
 
   /** Unions a document rectangle into the pending update; null marks everything. */

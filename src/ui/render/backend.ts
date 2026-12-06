@@ -81,6 +81,11 @@ export interface RenderBackend {
 export interface GpuBackend extends RenderBackend {
   /** True when a document of this size fits its maximum texture size. */
   fits(width: number, height: number): boolean;
+  /**
+   * True when a screen (drawing buffer) of this many device px fits: within the maximum texture
+   * and viewport size, and not clamped by the browser when last sized.
+   */
+  fitsScreen(width: number, height: number): boolean;
   /** Shows its canvas, or hides it and frees its screen-sized buffer while Canvas 2D stands in. */
   setVisible(on: boolean): void;
   /**
@@ -107,7 +112,7 @@ const FALLBACK_CHAIN: readonly BackendKind[] = ["webgpu", "webgl2", "canvas2d"];
 const AUTO_ORDER: readonly BackendKind[] = ["webgl2", "webgpu", "canvas2d"];
 
 /** Why a GPU backend was not used. */
-export type Refusal = "unsupported" | "caveat" | "texture-size" | "budget" | "lost";
+export type Refusal = "unsupported" | "caveat" | "texture-size" | "screen-size" | "budget" | "lost";
 
 /**
  * The fallback chain for a preference: `auto` gives the auto order; an explicit backend gives itself
@@ -137,6 +142,15 @@ export function fitsTexture(max: number, width: number, height: number): boolean
   return width <= max && height <= max;
 }
 
+/**
+ * True for a renderer string that names no GPU: Chromium's `RENDERER` ("WebKit WebGL") and older
+ * Firefox's ("Mozilla"). Only then is `WEBGL_debug_renderer_info` worth asking for (Firefox
+ * deprecates it with a console warning and reports the sanitized name in `RENDERER` itself).
+ */
+export function genericRenderer(name: string): boolean {
+  return /^\s*((webkit )?webgl( 2(\.0)?)?|mozilla)?\s*$/i.test(name);
+}
+
 /** True for a WebGL renderer string of a software rasterizer (SwiftShader, llvmpipe, WARP). */
 export function softwareRenderer(name: string): boolean {
   return /swiftshader|llvmpipe|softpipe|lavapipe|basic render|software/i.test(name);
@@ -154,14 +168,25 @@ export const DEFAULT_CONTEXT_BUDGET = 2;
 /**
  * The page-wide registry of live WebGL contexts. It is stored on `globalThis` under a
  * `Symbol.for` key, so every copy of Pixiful on the page (separate bundles, versions) shares it.
- * A host may lower or raise `budget` before mounting editors.
+ * A host may lower or raise `budget` before mounting editors. The optional fields are added on
+ * first use, so a registry a host created as `{ budget, live, backoff }` works.
  */
 export interface ContextRegistry {
   budget: number;
   readonly live: Set<object>;
-  /** Set after a context was lost that Pixiful did not release (an eviction signal): no new contexts this session. */
+  /**
+   * Set after a context was lost that Pixiful did not release (an eviction signal): editors that
+   * never held a context get none until a restore succeeds or `BACKOFF_QUIET_MS` pass quietly.
+   */
   backoff: boolean;
+  /** When the last eviction signal came (`performance.now()` ms). */
+  backoffAt?: number;
+  /** Editors (by a key that outlives a re-insert) that held a context: back-off does not apply to them. */
+  held?: WeakSet<object>;
 }
+
+/** How long after the last eviction signal editors that never held a context keep using Canvas 2D. */
+export const BACKOFF_QUIET_MS = 60_000;
 
 export const CONTEXT_REGISTRY_KEY = Symbol.for("pixiful.webgl-contexts");
 
@@ -175,11 +200,21 @@ export function contextRegistry(scope: object = globalThis): ContextRegistry {
   return reg;
 }
 
-/** Takes one context slot for `owner`; false when the page budget is spent. Idempotent. */
-export function acquireContext(owner: object, reg: ContextRegistry = contextRegistry()): boolean {
+const clock = (): number => globalThis.performance?.now() ?? Date.now();
+
+/**
+ * Takes one context slot for `owner`; false when the page budget is spent, or while backing off
+ * for an editor that never held one. `key` names the editor across its own re-creation (a hidden
+ * page or a re-insert builds a new backend); it defaults to `owner`. Idempotent.
+ */
+export function acquireContext(owner: object, reg: ContextRegistry = contextRegistry(), key: object = owner, now: number = clock()): boolean {
   if (reg.live.has(owner)) return true;
-  if (reg.backoff || reg.live.size >= reg.budget) return false;
+  if (reg.live.size >= reg.budget) return false;
+  if (reg.backoff && now - (reg.backoffAt ?? -Infinity) >= BACKOFF_QUIET_MS) reg.backoff = false;
+  const held = (reg.held ??= new WeakSet());
+  if (reg.backoff && !held.has(key)) return false;
   reg.live.add(owner);
+  held.add(key);
   return true;
 }
 
@@ -187,9 +222,15 @@ export function releaseContext(owner: object, reg: ContextRegistry = contextRegi
   reg.live.delete(owner);
 }
 
-/** Records an eviction signal: editors mounted later on this page use Canvas 2D. */
-export function backOff(reg: ContextRegistry = contextRegistry()): void {
+/** Records an eviction signal: editors that never held a context use Canvas 2D for a while. */
+export function backOff(reg: ContextRegistry = contextRegistry(), now: number = clock()): void {
   reg.backoff = true;
+  reg.backoffAt = now;
+}
+
+/** A lost context was restored and drawn with again: the page is no longer short of contexts. */
+export function endBackOff(reg: ContextRegistry = contextRegistry()): void {
+  reg.backoff = false;
 }
 
 // ------------------------------------------------------------ context loss
@@ -246,6 +287,18 @@ export function rendererOverride(search: string | undefined, stored?: string | n
   } catch {
     return;
   }
+}
+
+/**
+ * The preference an editor uses. The URL parameter (an explicit support switch for one page load)
+ * beats everything; a host's explicit `option` beats the `localStorage` entry, which only replaces
+ * `auto` or a missing option.
+ */
+export function effectiveRenderer(option: RendererPreference | undefined, search: string | undefined, stored?: string | null): RendererPreference {
+  const fromUrl = rendererOverride(search, null);
+  if (fromUrl) return fromUrl;
+  if (option && option !== "auto") return option;
+  return parseRenderer(stored) ?? "auto";
 }
 
 /** Reads `localStorage["pixiful-renderer"]`, or null where storage is unavailable. */
