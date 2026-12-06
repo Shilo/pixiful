@@ -33,6 +33,15 @@ Round-3 fixes (6 December 2026), from the review of the round-2 port:
 19. **Transport.** `http()` calls the given `fetch` unbound, so `{ fetch: window.fetch }` works in browsers. The AI SDK bridge maps status 402 to `quota`, 404 to `unsupported` and 413 to `too-large`, like `http()`, and leaves redaction and clipping of its `detail` to the runtime.
 20. **Keep with the target layer gone.** When the captured layer was deleted and no other commit mode is allowed, Keep reports `stale` ("The layer this result was for was deleted.") rather than a policy refusal.
 
+Round-3 runtime fixes from the live PixelLab run (6 December 2026):
+
+21. **Background warnings are truthful.** A provider that can't make a transparent background warns with code `background`, stating only its limit ("PixelLab can't make the background transparent at this size."); core finishes the sentence with what its key-out did: ", so Pixiful removed it instead.", ", so it was kept." (no plain background, as in a full scene) or ", so Pixiful removed it where it could." (some of several images). A trailing ", so …" clause in the provider's text is replaced.
+22. **Results from the whole picture go above it.** When the source is the visible picture (an image action with no layer scope, or a box edit), a kept new layer goes above the topmost visible layer with pixels in the window, so it is above every layer it came from. A result from one layer goes directly above that layer. New frames made from the whole picture start blank, so no copy of the art covers the result.
+23. **No prompt for actions without one.** An action whose `prompt` is `"none"` sends `prompt: ""` and records `provenance.prompt` as `""`, whatever the field still holds. A new layer from an action without words is named after the action ("Remove background"), like its undo step.
+24. **Keep never overwrites what the person drew during the run.** The target layer's pixels in the window are captured at submit when a commit could overwrite them (`replace`, Edit all frames). If any pixel that commit would write has changed, Keep puts the result on a new layer instead (across the same frames for Edit all frames) and returns `warning`: "The layer changed while the AI was working, so the result went on a new layer." With new layers not allowed, Keep is refused as `stale`: "The layer changed while the AI was working, so Pixiful didn't replace it."
+25. **New frames are appended.** Frames output that adds frames goes after the last frame, never into the middle of an animation, and the first new frame is selected.
+26. **Minimum area.** `limits.minArea` is the smallest width × height a provider accepts; smaller areas are refused as `too-large` before paying.
+
 ### Breaking changes in this round
 
 The AI port is experimental until 1.0 ([public-api §7](public-api.md#7-stability)); these changes from rounds 2 and 3 break code written against the first port:
@@ -408,7 +417,7 @@ Core always runs the same pipeline, whichever provider produced the result. It w
 | # | Step | Rule |
 |---|---|---|
 | 0 | Decode | `decodeImage(blob)` (refuses > 4096 or > 256 MB). A raster is used as is. |
-| 1 | Key out the background | Only if `background === "transparent"` and (`transparency === "none"`, or the result has no pixel with alpha < 255). Done **at full resolution, before resampling**. Take the most common border color (RGB quantized to 5 bits). If ≥ 60% of border pixels lie within RGB distance 24 of it, flood-fill from every matching border pixel with tolerance 24 and set alpha 0. Otherwise leave it and warn "No plain background to remove". |
+| 1 | Key out the background | Only if `background === "transparent"` and (`transparency === "none"`, or the result has no pixel with alpha < 255). Done **at full resolution, before resampling**. Take the most common border color (RGB quantized to 5 bits). If ≥ 60% of border pixels lie within RGB distance 24 of it, flood-fill from every matching border pixel with tolerance 24 and set alpha 0. Otherwise leave it and warn "No plain background to remove", or, when the provider warned `background`, finish its sentence with ", so it was kept." (ruling 21). |
 | 2 | Fit | `exact` at the target size → skip. Otherwise crop to the target aspect, centered, then **downscale by dominant color**: for each target pixel, the most frequent quantized color in its source block. Alpha is decided by block majority, and ties go to the color nearest the block mean. **Upscale by nearest neighbor** when the result is smaller. This keeps flat pixel-art blocks crisp where an average would blur them. |
 | 3 | Alpha | Threshold at 128 → 0 or 255. |
 | 4 | Palette | `"document"` (default when `output === "image"` or `palette.strict`): snap each opaque pixel to `editor.paintPalette ?? doc.palette` with `nearestColor` (the weighted RGB from `gif.ts`). `"limit N"`: `medianCut` and then snap. `"keep"`: skip. The strip has a one-tap toggle. The palette itself never changes as a side effect. |
@@ -440,14 +449,15 @@ Core always runs the same pipeline, whichever provider produced the result. It w
 
 - **`new-layer`** (`commitNewLayer`):
   1. Call `cancelStroke()` and `commitFloating()` again, then check `doc.can("layers")`.
-  2. In `doc.batch(label, …)`, call `addLayer(uniqueName, index above the captured layer, or the top if it is gone)`, then `writeCels([{ layerId, frameId, x, y, width, height, data }], { label, origin: "user" })`.
+  2. In `doc.batch(label, …)`, call `addLayer(uniqueName, index above the captured layer, or the top if it is gone)`, then `writeCels([{ layerId, frameId, x, y, width, height, data }], { label, origin: "user" })`. A result made from the visible picture goes above the topmost visible layer with pixels in the window instead (ruling 22).
   3. If every pixel is transparent, write nothing → `empty`.
   4. Set `activeLayerId` and emit `state`.
 - **`replace`** (`commitReplace`):
   1. Check `editor.canPaint()`, then `doc.beginEdit(layerId, frameId, label)`.
   2. Write the result through the mask (or over the whole window for `layer` scope) **onto the current cel**, not the captured copy. This keeps edits the user made during the run outside the mask.
   3. Call `touch(window)`, then `commit()`. If `commitRefused`, the result is `policy`.
-- **Names:** the label and the layer name are both "Generated: «first 4 words, ≤ 24 chars»", made unique the way `uniqueLayerName` does.
+- **`frames`** (`commitFrames`): Edit all frames writes into the captured frames; otherwise new frames are appended after the last frame, each a copy of the captured frame (blank when the source was the visible picture), with the result in the captured layer.
+- **Names:** the label and the layer name are both "Generated: «first 4 words, ≤ 24 chars»", made unique the way `uniqueLayerName` does. An action run without words uses the action's label for both.
 - **Host policy:** under `fixed-structure` (`layers: false`), `new-layer` is unavailable. The surface offers `replace` only, or explains: "This app doesn't allow new layers here." Write boundaries, `writable` and `preflight` apply through `writeCels` and `CelEdit`. A refusal keeps the candidates and shows the refusal's own reason.
 - **Budgets:** `MemoryBudgetError` or an oversize history group → `memory`. The batch reverts and the candidates are kept.
 
@@ -461,7 +471,7 @@ Checked when the results arrive and again at Done:
 | Document width or height changed (resize, crop) | Discard (`stale`): "The canvas size changed while the AI was working." |
 | Target frame deleted | Discard (`stale`). |
 | Target layer deleted | `new-layer`: insert at the top. `replace`: unavailable, so offer New layer. |
-| Pixels changed under the window | Allowed. A new layer never overwrites anything, and `replace` writes onto current pixels only inside the mask. |
+| Pixels changed under the window | Allowed. A new layer never overwrites anything, and `replace` writes onto current pixels only inside the mask. If a pixel `replace` or Edit all frames would write changed, the result goes on a new layer with a warning, or is refused as `stale` when new layers aren't allowed (ruling 24). |
 | Workspace destroyed (element removed or re-inserted, `editImage` closed) | `Workspace.destroy()` calls `aiSurface?.destroy()`: abort all runs (PixelLab sends `DELETE`), drop connected providers and keys, and remove overlays. |
 
 ## 7. Progress, cancellation, timeouts, cost

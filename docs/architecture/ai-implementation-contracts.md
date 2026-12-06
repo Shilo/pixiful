@@ -112,7 +112,7 @@ export interface AiRunHandle {
 }
 
 export type AiCommitResult =
-  | { ok: true; layerId: string; frameIds: readonly string[]; label: string }
+  | { ok: true; layerId: string; frameIds: readonly string[]; label: string; warning?: string } // warning: shown once (a changed target kept as a new layer)
   | { ok: false; code: AiCoreRefusal; message: string };
 
 export class AiRuntime {
@@ -132,7 +132,7 @@ export class AiRuntime {
   check(params: AiStartParams): AiFailure | null;          // free guard: empty prompt, length, too-large, busy, unsupported, allow
   start(params: AiStartParams, onProgress?: (p: AiProgress & { elapsedMs: number }) => void): AiRunHandle;
   repalette(outcome: AiRunOutcome, palette: "document" | "keep"): Promise<AiRunOutcome>; // no network
-  commit(outcome: AiRunOutcome, index: number, mode?: AiCommit | "frames"): AiCommitResult; // one undo step; without a mode, the first of outcome.commitModes still allowed now (a deleted target layer falls back to new-layer; with no mode left, `stale` "The layer this result was for was deleted.")
+  commit(outcome: AiRunOutcome, index: number, mode?: AiCommit | "frames"): AiCommitResult; // one undo step; without a mode, the first of outcome.commitModes still allowed now (a deleted target layer falls back to new-layer; with no mode left, `stale` "The layer this result was for was deleted."). A replace or Edit all frames whose target pixels changed since submit goes on a new layer with `warning`, or is refused as `stale` without new layers (ai-providers.md ruling 24)
   destroy(): void;                                         // aborts runs (remote DELETE), drops providers and keys
 }
 
@@ -143,6 +143,8 @@ export function known(models: readonly AiModelInfo[]): AiModelInfo[]; // forward
 Failure messages: for `unsupported`, `too-large`, `invalid`, `refused`, `quota` and `forbidden`, a provider `AiError` with a non-empty message shows that message, redacted, then cut to its first line and at most about 200 characters (at a word, with "…"); a message that is empty or looks like markup (`/<[a-z!\/]/i`) gets `failureMessage()` instead, as does every other code. `detail` keeps the provider's raw text (its message when it has no detail), redacted and then clipped to 500 characters. Anything thrown is turned into text safely (a prototype-less object or a throwing `toString` becomes "Unknown error").
 
 Defaults the runtime applies: `maxCount` 1, `transparency` "none" (core keys out the background), `palette` "none" (not strict), `fit` "exact" when the image is the target size, else "resample"; a non-finite `count` is 1. Forward compatibility: models, actions and options with unknown enum values, and definitions with an unknown `auth`, are hidden; malformed entries (no string `id` and `label`) are dropped and `actions` or `options` that are not arrays read as empty, so `models()` never fails with a `TypeError` (which would read as `network`); `check()` refuses an unknown model as `unsupported`. `allow.commit` may list `"frames"`; a list without it makes frame-output actions refused (`policy`) before any request.
+
+Commit placement and names (ai-providers.md rulings 22–25): a new layer from the visible picture goes above the topmost visible layer with pixels in the window, one from a single layer directly above it; added frames are appended after the last frame (blank when made from the visible picture) and the first is selected; an action whose `prompt` is `"none"` sends and records `""`, and without words the layer and undo step take the action's label. A provider `background` warning is finished by core with what key-out did (ruling 21).
 
 `stop()` and `destroy()` reject `done` with code `cancelled`. A stale result (§6.3) rejects with `stale` and the §6.3 message. The runtime calls `options.onActivity` for start, result, error, cancel and commit.
 
