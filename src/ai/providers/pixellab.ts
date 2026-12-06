@@ -349,7 +349,7 @@ const MODELS: readonly AiModelInfo[] = [
     transparency: "native",
     palette: "enforce",
     limits: { maxWidth: 768, maxHeight: 768, maxArea: 262_144 },
-    // An unmasked edit goes up to 256; a masked one (legacy inpaint) is refused above 200 before paying.
+    // An edit goes up to 256: a box inpaints the 200 × 200 around it (legacy inpaint), or uses the unmasked edit when larger.
     editLimits: { maxWidth: 256, maxHeight: 256 },
     maxPromptLength: 500,
     actions: ACTIONS,
@@ -412,6 +412,14 @@ function style(r: AiRequest, keys: readonly string[]): Record<string, string> {
     if (typeof v === "string" && v) out[k] = v;
   }
   return out;
+}
+
+/** A `w` × `h` copy of `r` from (x, y), `n` values per pixel. */
+function cut(r: { width: number; data: ArrayLike<number> }, x: number, y: number, w: number, h: number, n: number) {
+  const data = new Uint8ClampedArray(w * h * n);
+  const from = r.data as Uint8ClampedArray;
+  for (let row = 0; row < h; row++) data.set(from.subarray(((y + row) * r.width + x) * n, ((y + row) * r.width + x + w) * n), row * w * n);
+  return { width: w, height: h, data };
 }
 
 const tooLarge = (w: number, h: number) =>
@@ -521,7 +529,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       if (r.frames) throw fail("unsupported");
       switch (r.model) {
         case "pixel-art":
-          return r.source ? (r.mask ? this.inpaint() : this.editPixen()) : this.create();
+          return r.source ? (r.mask ? this.masked() : this.editPixen()) : this.create();
         case "pixel-art-pro-flash":
           return this.proFlash();
         case "pixel-art-pro":
@@ -560,6 +568,44 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         no_background: this.transparent && area,
         ...style(r, ["outline", "detail", "view", "direction"]),
       });
+    }
+
+    /**
+     * A box edit. `/inpaint` takes at most 200 × 200: a larger window (the box plus its margin) sends only
+     * the 200 × 200 around the box and puts the answer back in the window; a box larger than that goes to
+     * the unmasked edit, which core clips to the box.
+     */
+    async masked(): Promise<AiResult> {
+      const r = this.r;
+      const { width: W, height: H } = r.size;
+      if (W <= 200 && H <= 200) return this.inpaint();
+      const m = r.mask!;
+      let x0 = W, y0 = H, x1 = -1, y1 = -1;
+      for (let y = 0; y < m.height; y++) {
+        for (let x = 0; x < m.width; x++) {
+          if (!m.data[y * m.width + x]) continue;
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x);
+          y0 = Math.min(y0, y);
+          y1 = Math.max(y1, y);
+        }
+      }
+      if (x1 < 0 || x1 - x0 >= 200 || y1 - y0 >= 200) return this.editPixen();
+      const w = Math.min(200, W), h = Math.min(200, H);
+      // Centered on the box, inside the window.
+      const x = clamp(((x0 + x1 + 1 - w) >> 1), 0, W - w), y = clamp(((y0 + y1 + 1 - h) >> 1), 0, H - h);
+      const src = this.source();
+      const part = new Run({ ...r, size: { width: w, height: h }, source: cut(src, x, y, w, h, 4), mask: { width: w, height: h, data: new Uint8Array(cut(m, x, y, w, h, 1).data.buffer) } }, this.ctx);
+      const res = await part.inpaint();
+      const images: AiOutputImage[] = [];
+      for (const img of res.images) {
+        const got = img.image instanceof Blob ? await this.ctx.codec.decode(img.image) : img.image;
+        if (got.width !== w || got.height !== h) throw fail("bad-response");
+        const out = new Uint8ClampedArray(src.data);
+        for (let row = 0; row < h; row++) out.set(got.data.subarray(row * w * 4, (row + 1) * w * 4), ((y + row) * W + x) * 4);
+        images.push({ image: { width: W, height: H, data: out }, fit: "exact" });
+      }
+      return { ...res, images };
     }
 
     /** Legacy `/inpaint`, kept because it costs a third of the Pro Flash inpaint and takes a forced palette. */

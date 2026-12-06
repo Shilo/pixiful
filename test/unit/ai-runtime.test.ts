@@ -544,3 +544,24 @@ describe("round 4: provider text, codes and progress", () => {
     expect(account && account.summary).not.toMatch(/‮/);
   });
 });
+
+describe("PixelLab box edits through the runtime", () => {
+  it("a 120 × 120 box in a 400 × 400 drawing passes the check and is inpainted, not refused for its margin", async () => {
+    const { pixelLab } = await import("../../src/ai/index.js");
+    const def = pixelLab();
+    const ed = new Editor(new PixelDocument({ width: 400, height: 400 }));
+    paint(ed, 150, 150);
+    ed.setSelection(Selection.rect(400, 400, { x: 140, y: 140, w: 120, h: 120 }));
+    const urls: string[] = [];
+    const f = (async (u: string) => {
+      urls.push(String(u));
+      return new Response(JSON.stringify({ usage: { type: "usd", usd: 0.0075 }, image: { type: "base64", base64: "AA==" } }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    const rt = new AiRuntime({ editor: ed, codec, fetch: f, options: { providers: [def] } });
+    await rt.saveKey(def, KEY, "session");
+    const m = (await rt.models(def))[0]!;
+    expect(rt.check({ provider: def, model: m, prompt: "a red hat" })).toBeNull();
+    await rt.start({ provider: def, model: m, prompt: "a red hat" }).done.catch(() => {});
+    expect(urls.filter((u) => !u.endsWith("/balance")).map((u) => new URL(u).pathname)).toEqual(["/v2/inpaint"]);
+  });
+});

@@ -68,7 +68,7 @@ describe("PixelLab models", () => {
     const models = createPixelLabProvider(KEY).models({ signal: new AbortController().signal, fetch: fetch }) as readonly any[];
     expect(models.map((m) => m.id)).toEqual(["pixel-art", "pixel-art-pro-flash", "pixel-art-pro"]);
     expect(models.map((m) => m.label)).toEqual(["Pixel art", "Pixel art Pro Flash", "Pixel art Pro"]);
-    // An unmasked Pixel art edit goes up to 256 (edit-image-pixen); the legacy masked inpaint refuses above 200 itself.
+    // A Pixel art edit goes up to 256: a box inpaints the 200 × 200 around it, or uses edit-image-pixen when larger.
     expect(models[0].editLimits).toEqual({ maxWidth: 256, maxHeight: 256 });
     expect(models[1].description).toMatch(/PixelLab gallery/);
     expect(models[2].maxCount).toBe(64);
@@ -248,11 +248,35 @@ describe("PixelLab Pixel art", () => {
     expect(result.cost).toEqual({ usd: 0.00753 });
   });
 
-  it("refuses a masked edit over 200 before any request", async () => {
-    const { error, calls } = await failure({ size: { width: 201, height: 100 }, source: raster(201, 100), mask: fullMask(201, 100) });
+  it("inpaints a box in a window over 200 by sending only the 200 × 200 around the box, and puts it back", async () => {
+    // A 120 × 120 box at (60, 60) in a 240 × 240 window (the box plus its margin).
+    const mask = { width: 240, height: 240, data: new Uint8Array(240 * 240) };
+    for (let y = 60; y < 180; y++) mask.data.fill(1, y * 240 + 60, y * 240 + 180);
+    const source = raster(240, 240);
+    source.data.fill(7);
+    const { calls, result, codec } = await run({ size: { width: 240, height: 240 }, source, mask }, syncOk(pngHeader(200, 200), 0.00753));
+    expect(endpoint(calls[0])).toBe("/inpaint");
+    const b = body(calls[0]);
+    expect(b.image_size).toEqual({ width: 200, height: 200 });
+    expect(readFake(b.inpainting_image.base64).png).toMatchObject({ width: 200, height: 200 });
+    expect(readFake(b.mask_image.base64).mask).toMatchObject({ width: 200, height: 200, change: "white" });
+    expect(codec.crops).toEqual([]);
+    const img = result.images[0]!;
+    expect(img.fit).toBe("exact");
+    const r = img.image as { width: number; height: number; data: Uint8ClampedArray };
+    expect([r.width, r.height]).toEqual([240, 240]);
+    // Outside the part sent, the window keeps its source pixels; inside, the result's.
+    expect(r.data[0]).toBe(7);
+    expect(r.data[(120 * 240 + 120) * 4]).toBe(0);
+    expect(result.cost).toEqual({ usd: 0.00753 });
+  });
+
+  it("edits a box too large for inpaint with the unmasked edit (core clips it to the box), and refuses over 256", async () => {
+    const { calls } = await run({ size: { width: 240, height: 240 }, source: raster(240, 240), mask: fullMask(240, 240) }, submitted(), completed({ image: { type: "base64", base64: pngHeader(240, 240) } }));
+    expect(endpoint(calls[0])).toBe("/edit-image-pixen");
+    const { error, calls: none } = await failure({ size: { width: 257, height: 100 }, source: raster(257, 100), mask: fullMask(257, 100) });
     expect(error.code).toBe("too-large");
-    expect(error.message).toMatch(/200×200/);
-    expect(calls).toHaveLength(0);
+    expect(none).toHaveLength(0);
   });
 
   it("edits the whole source with the edit-image-pixen job and reports the queue", async () => {
@@ -845,12 +869,11 @@ describe("PixelLab round-4 actions", () => {
     expect(body(plain.calls[0]).use_color_palette_correction).toBeUndefined();
   });
 
-  it("Pixel art edits without a mask up to 256 (bug A4), and refuses a masked one above 200 itself", async () => {
+  it("Pixel art edits without a mask up to 256 (bug A4); a box wider than inpaint's 200 uses that edit too", async () => {
     const ed = await run({ size: { width: 256, height: 200 }, source: raster(256, 200) }, submitted(), completed({ image: { base64: pngHeader(256, 200) } }));
     expect(endpoint(ed.calls[0])).toBe("/edit-image-pixen");
-    const masked = await failure({ size: { width: 256, height: 200 }, source: raster(256, 200), mask: fullMask(256, 200) });
-    expect(masked.error.code).toBe("too-large");
-    expect(masked.calls).toHaveLength(0);
+    const masked = await run({ size: { width: 256, height: 200 }, source: raster(256, 200), mask: fullMask(256, 200) }, submitted(), completed({ image: { base64: pngHeader(256, 200) } }));
+    expect(endpoint(masked.calls[0])).toBe("/edit-image-pixen");
   });
 });
 
