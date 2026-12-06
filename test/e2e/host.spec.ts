@@ -80,6 +80,9 @@ test("a fixed-structure host previews and downloads exactly one supplied image",
   await expect(dialog.getByRole("button", { name: "Copy image" })).toHaveCount(0);
   const filename = dialog.getByRole("textbox", { name: "File name" });
   await expect(filename).toHaveValue(suggested);
+  const inputBounds = (await filename.boundingBox())!;
+  const actionsBounds = (await dialog.locator(".actions").boundingBox())!;
+  expect(inputBounds.y + inputBounds.height).toBeLessThanOrEqual(actionsBounds.y);
   await filename.fill("Edited catalog");
   await filename.press("Enter");
   await expect(dialog).toBeVisible();

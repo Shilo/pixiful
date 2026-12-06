@@ -865,8 +865,15 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 }
 .host-image-export { display: grid; gap: 10px; }
 .host-image-export p { margin: 0; overflow-wrap: anywhere; }
-.host-image-export img { height: auto; max-height: 168px; }
-.host-image-name input { flex: 1; min-width: 0; }
+.host-image-export img { width: var(--host-image-preview-width); height: auto; }
+.host-image-export .host-image-name { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+.host-image-export .host-image-name > span:first-child { min-width: 0; }
+@container (max-height: 460px) {
+  .host-image-export .export-stage { min-height: 96px; padding: 12px; }
+  .host-image-export img {
+    width: min(var(--host-image-preview-width), calc(112px * var(--host-image-preview-ratio)));
+  }
+}
 
 /* ---------------------------------------------------------------- motion */
 /* Controls answer a press; sheets settle; a picked color pops. Nothing on the canvas animates. */

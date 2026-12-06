@@ -4229,7 +4229,8 @@ export class Workspace {
         const { naturalWidth: width, naturalHeight: height } = preview;
         const long = Math.max(width, height);
         const scale = long <= 168 ? Math.floor(168 / long) : 168 / long;
-        preview.style.width = `${Math.max(1, Math.round(width * scale))}px`;
+        preview.style.setProperty("--host-image-preview-width", `${Math.max(1, Math.round(width * scale))}px`);
+        preview.style.setProperty("--host-image-preview-ratio", String(width / height));
         preview.style.setProperty("--pixiful-checker-size", artworkCheckerSize(width, height));
         file = { blob, extension: format.extension };
         name.value = imageDownloadBasename(filename.trim().replace(format.suffix, ""), format.extension);
