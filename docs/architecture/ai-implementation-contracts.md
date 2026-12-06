@@ -7,32 +7,48 @@ Status: binding for the implementation team, 6 December 2026. Read with [ai-prov
 | Stream | Owns (creates and edits) |
 |---|---|
 | **Core** | `src/ai/ai-codec.ts`, `src/ai/ai-normalize.ts`, `src/ai/ai-commit.ts`, `src/ai/ai-runtime.ts`, `src/ai/ai-sdk.ts`, `src/types.ts` (the `ai` option), `src/index.ts` (type exports), `src/core/gif.ts` (`nearestColor` export), `src/editor/editor.ts` (`canPaint` public, minimal additions), `vite.lib.config.ts`, `package.json` (exports only), `scripts/size-check.mjs`, `test/unit/ai-normalize.test.ts`, `ai-commit.test.ts`, `ai-runtime.test.ts`, `ai-sdk.test.ts`, `test/types/ai-sdk-bridge.ts`, `test/unit/fixtures/ai/fake-provider.ts` |
-| **Providers** | `src/ai/ai-http.ts` (extend; keep `AiError`, `isAiError`, `redact` signatures), `src/ai/index.ts`, `src/ai/providers/pixellab.ts`, `openai.ts`, `gemini.ts`, `test/unit/ai-pixellab.test.ts`, `ai-openai.test.ts`, `ai-gemini.test.ts`, `ai-http.test.ts`, `test/unit/fixtures/ai/*` (except the fake provider), `test/live/*`, `vitest.live.config.ts`, the `test:live` script in `package.json` |
+| **Providers** | `src/ai/ai-http.ts` (extend; keep `AiError`, `isAiError`, `redact` signatures), `src/ai/http.ts` (entry `pixiful/ai/http`), `src/ai/ai-shared.ts`, `src/ai/ai-image.ts`, `src/ai/providers/*-util.ts`, `src/ai/index.ts`, `src/ai/providers/pixellab.ts`, `openai.ts`, `gemini.ts`, `test/unit/ai-pixellab.test.ts`, `ai-openai.test.ts`, `ai-gemini.test.ts`, `ai-http.test.ts`, `test/unit/fixtures/ai/*` (except the fake provider), `test/live/*`, `vitest.live.config.ts`, the `test:live` script in `package.json` |
 | **UI** | `src/ui/ai/*` (surface, dialogs, styles, overlay), the eager hooks in `src/ui/workspace.ts` and `src/ui/icons.ts`, `app/main.ts`, `app/ai-storage.ts`, `app/pwa-worker.js` (cross-origin bail-out), `test/e2e/ai.spec.ts`, AI cases in `test/e2e/a11y.spec.ts` |
 
 Everyone: no `console.` in `src/ai/**` or `src/ui/ai/**`; no eager module imports a value from `src/ai/` or `src/ui/ai/` (type imports are fine); American English; plain words in UI text.
 
-## `src/ai/ai-http.ts` (exists)
+## `src/ai/ai-error.ts` and `src/ai/ai-http.ts` (exist; public as `pixiful/ai/http`)
 
 ```ts
+// ai-error.ts (also reached by pixiful/ai)
 export class AiError extends Error implements AiFailure { constructor(code: AiErrorCode, message: string, init?: { status?: number; retryAfterMs?: number; detail?: string }) }
 export function isAiError(e: unknown): e is AiFailure;
 export function redact(text: string, key?: string | null): string;
-// Providers stream adds its transport helper here.
+export function baseUrl(url: string): string; // trailing slashes trimmed; throws unless https or http on localhost/127.0.0.1/[::1]
+
+// ai-http.ts — entry src/ai/http.ts re-exports http, poll, sleep, fail, AiError, isAiError, redact and the types
+export interface HttpFailure { status: number; detail: string; retryAfterMs?: number }
+export interface HttpOptions { fetch: typeof fetch; key?: string | null; mapError?(body: unknown, init: HttpFailure): AiError | undefined }
+export function fail(code: AiErrorCode, message?: string, init?: { status?; retryAfterMs?; detail? }): AiError; // "" = standard text
+export function http<T>(o: HttpOptions, url: string, r?: HttpRequest): Promise<{ status: number; body: T }>;
+export function poll<J>(o: PollOptions<J>): Promise<J>;   // no label: messages come from the runtime
+export function sleep(ms: number, signal: AbortSignal): Promise<void>;
+export function statusCode(status: number): AiErrorCode; // internal
+export function retryAfter(value: string | null | undefined, now?: number): number | undefined; // internal
+export function errorText(body: unknown): string;        // internal
 ```
+
+There is no message table in the transport: adapters throw an empty message for the standard text, or one short curated sentence; raw provider text goes in `detail`. Non-entry helpers that tests import directly: `ai-shared.ts` (`pageFetch`, `tokenCost`, `listOr` model-list fallback, `pixelPrompt`), `ai-image.ts` (`RATIOS`, `chooseRatio`, `fitSource` ≤ 1024 px box-downscale or integer upscale, `fitMask`), `providers/openai-util.ts` (`chooseSize`) and `providers/pixellab-util.ts` (`padSize`, `toCost`). Adapter entries export only their `create…Provider`.
 
 ## `src/ai/index.ts` (entry `pixiful/ai`, Providers stream)
 
 ```ts
 export function pixelLab(opts?: { baseURL?: string }): AiProviderDefinition;   // id "pixellab", auth "key"
-export function openAi(opts?: { baseURL?: string; id?: string; label?: string }): AiProviderDefinition; // id "openai"
+export function openAi(opts?: { baseURL?: string; id?: string; label?: string; models?: (string | Partial<AiModelInfo> & { id: string })[] }): AiProviderDefinition; // id "openai"
 export function gemini(opts?: { baseURL?: string }): AiProviderDefinition;     // id "gemini"
-export { AiError, isAiError } from "./ai-http.js";
+export { AiError, isAiError } from "./ai-error.js";
 export type * from "./types.js";
 // connect(key) = (await import("./providers/pixellab.js")).createPixelLabProvider(key!, opts)
 ```
 
-Provider modules export `createPixelLabProvider(key: string, opts?: { baseURL?: string }): AiProvider`, `createOpenAiProvider(key, opts?)` and `createGeminiProvider(key, opts?)`.
+Provider modules export `createPixelLabProvider(key: string, opts?: { baseURL?: string; fetch? }): AiProvider`, `createOpenAiProvider(key, opts?: OpenAiOptions)` (`baseURL?`, `label?`, `models?`, `fetch?`) and `createGeminiProvider(key, opts?)`. Every `baseURL` goes through `baseUrl()`.
+
+OpenAI with `baseURL` (a compatible service): `models()` returns every id from `GET /models`, or `opts.models`, and never the GPT Image seeds; a failed list is thrown. `gpt-image-*` ids get `quality`, `output_format`, `background` (native-transparency models only) and `image[]`; other ids get `size: "1024x1024"`, `response_format: "b64_json"`, `image`, and `edit: "source"`. OpenAI and Gemini box-downscale sources over 1024 px (`fitSource`) before the integer upscale; the mask is shrunk the same way (`fitMask`).
 
 ## `src/ai/ai-codec.ts` (Core)
 
@@ -102,12 +118,12 @@ export type AiCommitResult =
 export class AiRuntime {
   constructor(init: AiRuntimeInit);
   readonly busy: boolean;
-  definitions(): readonly AiProviderDefinition[];          // options.providers resolved now
-  hasKey(def: AiProviderDefinition): Promise<boolean>;     // auth "host" → true
-  saveKey(def: AiProviderDefinition, key: string, persistence: AiKeyPersistence): Promise<AiAccount | void>; // connect + verify, store on success, set preference "ready" = "1"; throws AiFailure
+  definitions(): readonly AiProviderDefinition[];          // options.providers resolved now; a throw → []; unknown auth hidden
+  hasKey(def: AiProviderDefinition): Promise<boolean>;     // auth "host" or "none" → true
+  saveKey(def: AiProviderDefinition, key: string, persistence: AiKeyPersistence): Promise<AiAccount | void>; // connect + verify(signal, { fetch }), store on success, set preference "ready" = "1"; throws AiFailure (a throwing storage.setKey → "unavailable", "… accepted the key, but Pixiful couldn't save it here.")
   removeKey(def: AiProviderDefinition): Promise<void>;
   account(def: AiProviderDefinition): Promise<AiAccount | void>;  // verify with the saved key
-  models(def: AiProviderDefinition): Promise<readonly AiModelInfo[]>; // allow.model applied
+  models(def: AiProviderDefinition): Promise<readonly AiModelInfo[]>; // provider.models(signal, { fetch }), unknown enum values hidden (known()), allow.model applied
   needsNotice(def: AiProviderDefinition): Promise<boolean>; // false when options.notice === false or already accepted
   acceptNotice(def: AiProviderDefinition): Promise<void>;
   getPreference(name: string): Promise<string | null>;     // storage or in-memory fallback
@@ -116,12 +132,17 @@ export class AiRuntime {
   check(params: AiStartParams): AiFailure | null;          // free guard: empty prompt, length, too-large, busy, unsupported, allow
   start(params: AiStartParams, onProgress?: (p: AiProgress & { elapsedMs: number }) => void): AiRunHandle;
   repalette(outcome: AiRunOutcome, palette: "document" | "keep"): Promise<AiRunOutcome>; // no network
-  commit(outcome: AiRunOutcome, index: number, mode?: AiCommit | "frames"): AiCommitResult; // one undo step
+  commit(outcome: AiRunOutcome, index: number, mode?: AiCommit | "frames"): AiCommitResult; // one undo step; without a mode, the first of outcome.commitModes still allowed now (a deleted target layer falls back to new-layer)
   destroy(): void;                                         // aborts runs (remote DELETE), drops providers and keys
 }
 
 export function failureMessage(f: { code: string; message?: string; retryAfterMs?: number }, providerLabel: string, extra?: { model?: string; limit?: { width: number; height: number } }): string; // §10 text
+export function known(models: readonly AiModelInfo[]): AiModelInfo[]; // forward compatibility filter
 ```
+
+Failure messages: for `unsupported`, `too-large`, `invalid`, `refused`, `quota` and `forbidden`, a provider `AiError` with a non-empty message shows that message (redacted); otherwise, and for every other code, `failureMessage()` writes it. `detail` keeps the provider's raw text (its message when it has no detail). Anything thrown is turned into text safely (a prototype-less object or a throwing `toString` becomes "Unknown error").
+
+Defaults the runtime applies: `maxCount` 1, `transparency` "none" (core keys out the background), `palette` "none" (not strict), `fit` "exact" when the image is the target size, else "resample"; a non-finite `count` is 1. Forward compatibility: models, actions and options with unknown enum values, and definitions with an unknown `auth`, are hidden; `check()` refuses an unknown model as `unsupported`. `allow.commit` may list `"frames"`; a list without it makes frame-output actions refused (`policy`) before any request.
 
 `stop()` and `destroy()` reject `done` with code `cancelled`. A stale result (§6.3) rejects with `stale` and the §6.3 message. The runtime calls `options.onActivity` for start, result, error, cancel and commit.
 

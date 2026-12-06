@@ -6,11 +6,12 @@ Package name `pixiful`, installed from GitHub (`npm install github:Shilo/pixiful
 |---|---|---|
 | `pixiful` | ≈3.0 KiB with its shared error chunk | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, error classes, types (including the host controller types). Loads the editor chunk (≈62 KiB, plus `core.js`) on first use, and the host controller chunk (≈8 KiB) only on `getController()`. |
 | `pixiful/core` | ≈16 KiB | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`, checked edits (`translateCels`, `writeCels`, `setDrafts`) and edit policy (`fixedStructure`). Works in workers and Node. |
-| `pixiful/ai` | ≈1.2 KiB | Definitions of the built-in AI providers (`pixelLab()`, `openAi()`, `gemini()`), `AiError`, `isAiError` and every AI type. Each definition imports its adapter only when it connects. See [§9](#9-ai-providers-optional). |
-| `pixiful/ai/pixellab`, `pixiful/ai/openai`, `pixiful/ai/gemini` | ≈7.5, ≈4.1 and ≈3.9 KiB, each with the shared HTTP chunk | `createPixelLabProvider`, `createOpenAiProvider`, `createGeminiProvider`: the raw adapters, for hosts that call a provider themselves. They never load the editor. |
-| `pixiful/ai/ai-sdk` | ≈1.5 KiB | `fromAiSdkImageModel()`: wraps a [Vercel AI SDK](https://ai-sdk.dev) image model as a provider without importing the SDK. |
+| `pixiful/ai` | ≈1.4 KiB | Definitions of the built-in AI providers (`pixelLab()`, `openAi()`, `gemini()`), `AiError`, `isAiError` and every AI type. Each definition imports its adapter only when it connects. See [§9](#9-ai-providers-optional). |
+| `pixiful/ai/pixellab`, `pixiful/ai/openai`, `pixiful/ai/gemini` | ≈7.2, ≈4.8 and ≈4.4 KiB, each with the shared HTTP chunk | `createPixelLabProvider`, `createOpenAiProvider`, `createGeminiProvider`: the raw adapters, for hosts that call a provider themselves. They never load the editor. |
+| `pixiful/ai/http` | ≈1.9 KiB | `http`, `poll`, `sleep`, `fail`, `AiError`, `isAiError`, `redact`: the transport helpers the adapters use, for third-party providers. See [§9](#writing-a-provider-pixifulaihttp). |
+| `pixiful/ai/ai-sdk` | ≈2.2 KiB | `fromAiSdkImageModel()`: wraps a [Vercel AI SDK](https://ai-sdk.dev) image model as a provider without importing the SDK. |
 
-Sizes are checked by `npm run size` against the [performance budget](../performance/performance-budget.md). The AI types are also exported, type-only, from `pixiful`. The editor's AI interface (≈21 KiB) is a lazy chunk that loads the first time the user opens AI; without the `ai` option it never loads.
+Sizes are checked by `npm run size` against the [performance budget](../performance/performance-budget.md). The AI types are also exported, type-only, from `pixiful`. The editor's AI interface (≈24 KiB) is a lazy chunk that loads the first time the user opens AI; without the `ai` option it never loads.
 
 Import `pixifulVersion` from `pixiful` to read the version of the loaded editor synchronously, including when a cached host bundle is running. Pixiful stamps the string into the JavaScript at build time. Release builds match the package version. The Help menu uses this value by default. Hosts can set `displayVersion` to customize the Help label while `pixifulVersion` continues to report the loaded build.
 
@@ -249,18 +250,15 @@ In a host session, the user's Save never downloads a file or calls `onSave`: it 
 
 AI is off unless the host passes `ai`. With it, the editor shows an Edit-menu row, **Generate with AI…**, and, once a provider is ready, a **Generate** tool at the end of the tool rail (shortcut P). The user describes a picture; the result is previewed, snapped to the palette and kept as one undo step. Pixiful never runs a server and never stores keys itself: requests go from the browser to the provider you list, and keys go through your `AiStorage`. The design and the rules each provider must follow are in [ai-providers.md](ai-providers.md); embedding concerns (CSP, privacy, billing) are in the [embedding guide](../guides/embedding.md#ai-optional).
 
+The AI port is **experimental until 1.0**: names and shapes may still change in a minor release, and each change is listed in the release notes (see §7).
+
 ### `AiEditorOption`
 
-`PixelEditorOptions.ai` is either an `AiOptions` object or a thunk `{ ready?: boolean, load: () => Promise<AiOptions> }`. The thunk keeps provider code and your key store out of the first load: `load` runs the first time the user opens AI.
+`PixelEditorOptions.ai` is either an `AiOptions` object (optionally with `ready`) or a loader `{ ready?: boolean, load: () => Promise<AiOptions> }`. The editor tells them apart by shape: an object without `providers` and with a `load` function is a loader. The loader keeps provider code and your key store out of the first load: `load` runs the first time the user opens AI.
 
-When the Generate tool appears at start-up:
+The Generate tool appears at start-up only when `ready` is `true` (either form). The editor resolves nothing and reads no storage for this, so pass what you know: a host provider is always ready, and after a key passes its check the editor sets the preference `ready` to `"1"`, which you can read synchronously from your own storage on the next visit (the standalone app does).
 
-| Form | Generate shows at start-up when |
-|---|---|
-| Object | any listed provider has `auth: "host"`, or `storage.getPreference("ready")` returns `"1"` (the editor sets it after the first key passes its check). |
-| Thunk | `ready` is `true`. `load` is not called for this check. |
-
-Otherwise the Edit row opens the **AI providers** dialog, where the user pastes a key for one of the `auth: "key"` providers. After a key passes its check, the tool appears. With a thunk that lists only `auth: "host"` providers, set `ready: true`: there is no key to set up, so the tool cannot appear any other way.
+Otherwise the Edit row (**Generate with AI…**, or P) resolves the providers. If one is usable (`auth: "host"` or `"none"`, or `"key"` with a saved key), the tool appears and is selected. If not, the row opens the **Generate with AI** setup dialog, where the user pastes a key for one of the `auth: "key"` providers; after the key passes its check, the tool appears.
 
 ### `AiOptions`
 
@@ -269,14 +267,14 @@ Otherwise the Edit row opens the **AI providers** dialog, where the user pastes 
 | `providers` | `AiProviderDefinition[]` or `() => AiProviderDefinition[]` | Required. The function form is read each time the AI interface opens or the menu renders; return `[]` to hide AI for now. Definitions whose `id` does not match `/^[a-z0-9-]{1,32}$/` are ignored. |
 | `storage` | `AiStorage` | Where keys and AI preferences persist. Absent: memory only, for the life of this editor. |
 | `allow.scopes` | `("create" \| "selection" \| "layer")[]` | What AI may change. Default all. The scope is inferred: `selection` when there is a selection, `layer` when the active cel has pixels, otherwise `create`. |
-| `allow.commit` | `("new-layer" \| "replace")[]` | How a kept image may be committed. Default both. Your edit policy still applies on top (for example `fixed-structure` refuses `new-layer`). Actions that return frames are governed by the policy's `frames` capability, not by this list. |
+| `allow.commit` | `("new-layer" \| "replace" \| "frames")[]` | How a kept result may be committed. Default all three. A list without `"frames"` hides actions that return frames and refuses them before any request. Your edit policy still applies on top (for example `fixed-structure` refuses `new-layer`, and new frames need the policy's `frames` capability). |
 | `allow.actions` | `boolean` | Whether provider-declared actions (the **More** list, for example Remove background) are offered. Default `true`. |
 | `allow.model(providerId, model)` | `(string, AiModelInfo) => boolean` | Hides models from the picker and refuses them at run time. |
 | `defaultModel` | `{ provider, model }` | The first choice when the user has no saved choice. |
 | `notice` | `false \| string` | The first-send notice (below). `false` removes it; you show your own notice and terms. A string replaces Pixiful's generic paragraph; the provider's own `notice` lines still follow it. |
 | `onActivity(event)` | `(AiActivity) => void` | Lifecycle and provenance reports. Never receives keys or pixels. A throw is passed to `reportError` and ignored. |
 
-**First-send notice.** Before the first request to each provider (by `id`), the editor asks **Send to {label}?** and names what is sent (the prompt, and the pixels of the selection or the whole picture when they are sent). For `auth: "key"`, it says the request goes directly from the browser using the user's key, that the provider bills the user's account and that Pixiful is not affiliated with it. For `auth: "host"`, it says only that the prompt (and pixels) go to the definition's `origin`. Send records the preference `notice:<id>` as `"1"`; Cancel sends nothing.
+**First-send notice.** Before the first request to each provider (by `id`), the editor asks **Send to {label}?** and names what is sent (the prompt, and the pixels of the selection or the whole picture when they are sent). For `auth: "key"`, it says the request goes directly from the browser using the user's key, that the provider bills the user's account and that Pixiful is not affiliated with it. For `auth: "host"` and `"none"`, it says only that the prompt (and pixels) go to the definition's `origin`. Send records the preference `notice:<id>` as `"1"`; Cancel sends nothing.
 
 ### `AiProviderDefinition`
 
@@ -287,7 +285,7 @@ How a host or the app offers one provider. Plain data plus a lazy `connect`.
 | `id` | Stable, `/^[a-z0-9-]{1,32}$/`. Keys and preferences are stored under it. |
 | `label` | Shown in the picker, the notice and messages: "PixelLab", "PixelLab via PixelDoll". |
 | `origin` | Shown in the notice: a host name such as `api.pixellab.ai`, or your app's name. |
-| `auth` | `"key"`: the user pastes a key in the AI providers dialog, and `connect` receives it. `"host"`: no key in the editor; `connect` receives `null`, and your code (often your server) holds the credentials. |
+| `auth` | `"key"`: the user pastes a key in the setup dialog, and `connect` receives it. `"host"`: no key in the editor; `connect` receives `null`, and your code (often your server) holds the credentials. `"none"`: no key at all, for example a server on the user's own machine; `connect` receives `null`. Only `"key"` providers appear in the setup dialog. |
 | `key` | `auth: "key"` only: `{ label?, getUrl?, format? }`. `getUrl` adds a "Get a key" link; `format` is a `RegExp` checked before the key check. |
 | `links` | `{ terms?, privacy?, console? }`. Terms and Privacy show in the key dialog; `console` is offered when an account runs out of credit. |
 | `notice` | Extra lines for the first-send notice. |
@@ -299,11 +297,19 @@ How a host or the app offers one provider. Plain data plus a lazy `connect`.
 
 | Factory | Options | Notes |
 |---|---|---|
-| `pixelLab()` | `{ baseURL? }` | PixelLab's pixel-art models and actions (Remove background, Convert to pixel art, Animate, 8 directions and more). |
-| `openAi()` | `{ baseURL?, id?, label? }` | GPT Image. With `baseURL` it targets an OpenAI-compatible service: give it its own `id` and `label`; the OpenAI links, key format and notice line are then left out. |
+| `pixelLab()` | `{ baseURL? }` | PixelLab's pixel-art models and actions (Remove background, Convert to pixel art, Make it move, Turn to 8 directions and more). |
+| `openAi()` | `{ baseURL?, id?, label?, models? }` | GPT Image, or an OpenAI-compatible service (below). |
 | `gemini()` | `{ baseURL? }` | Gemini image models. The key goes in the `x-goog-api-key` header, never the URL. |
 
-General image models (`output: "image"`) are converted to pixels by the editor: it keys out a plain background when transparency is wanted, resamples to the target size and snaps to the palette.
+Every `baseURL` must be `https://`, or `http://` on `localhost`, `127.0.0.1` or `[::1]`; anything else throws when the definition is created, because the key would travel in clear text. The origin shown before the first send is the base URL's host.
+
+**OpenAI-compatible services.** `openAi({ baseURL, id, label, models? })` sends the same Images API requests to another service. Give it its own `id` and `label`; the OpenAI links, key format and notice line are left out, and cost notes say "Billed by {label}". The model list is every id the service's `GET /models` returns, or the `models` you pass (ids, or `{ id, ...AiModelInfo overrides }`, for example `{ id: "flux", label: "Flux", maxCount: 4 }`); OpenAI's own model list is never offered for such a service, and a failed list is reported. Models whose id starts with `gpt-image-` get the GPT Image fields (`quality`, `background`, `output_format`, `image[]`) and sizes; any other model gets `size: "1024x1024"`, `response_format: "b64_json"` and a single `image` field for edits, and edits without a mask (`edit: "source"`) unless you override it.
+
+```ts
+openAi({ baseURL: "http://localhost:8080/v1", id: "local", label: "LocalAI", models: ["sdxl"] });
+```
+
+General image models (`kind: "image"`) are converted to pixels by the editor: it keys out a plain background when transparency is wanted, resamples to the target size and snaps to the palette. Sources larger than 1024 pixels on a side are box-downscaled (each box keeps its most common color) before the built-in OpenAI and Gemini adapters and the AI SDK bridge send them.
 
 ### `AiStorage`
 
@@ -312,10 +318,10 @@ Your key and preference store. Every method may return a promise.
 | Member | Meaning |
 |---|---|
 | `getKey(providerId)` | The saved key, or `null`. |
-| `setKey(providerId, key, persistence)` | Called after the key passes its check. `persistence` is `"session"` or `"device"`. |
+| `setKey(providerId, key, persistence)` | Called after the key passes its check. `persistence` is `"session"` or `"device"`. If it throws, the dialog says the key was accepted but couldn't be saved here (code `unavailable`), and nothing is marked ready. |
 | `removeKey(providerId)` | Called by Remove in the key dialog. |
 | `persistence` | The choices the key dialog offers; the first is the default. With both, a "Remember on this device" checkbox appears, checked when `"device"` is first. With one, the dialog states how long the key is kept. Default `["session"]`. |
-| `getPreference(name)`, `setPreference(name, value)` | Optional. Non-secret names: `model` (`"<provider>/<model>"`), `notice:<providerId>`, `palette` (`"keep"` or `null`) and `ready`. Without them, preferences last for the life of the editor. |
+| `getPreference(name)`, `setPreference(name, value)` | Optional. Non-secret names: `model` (`"<provider>/<model>"`), `notice:<providerId>`, `palette` (`"keep"` or `null`) and `ready` (`"1"` after a key first passes its check; read it yourself to pass `ready` next time). Without them, preferences last for the life of the editor. |
 
 The editor holds keys only in memory, inside the connected provider, and drops them when the element is destroyed. They never enter the project, exports, autosave, URLs or `onActivity`.
 
@@ -325,16 +331,18 @@ What `connect` returns. Core decides *what* to make (scope, size, source pixels,
 
 | Member | Meaning |
 |---|---|
-| `models(signal)` | The models offered, as `AiModelInfo` data (static, or a free read). Must not bill. |
-| `verify?(signal)` | Optional free key check, run by **Check** in the key dialog. Resolve with `{ summary? }` (for example "$24.21 credits") or throw an `AiError` with code `"auth"`. After a `network` failure, the editor calls it once to tell a bad key from a dropped connection. |
+| `models(signal, ctx?)` | The models offered, as `AiModelInfo` data (static, or a free read). Must not bill. `ctx.fetch` is the editor's fetch; use it for the read (tests inject one). |
+| `verify?(signal, ctx?)` | Optional free key check (`ctx` as for `models`), run by **Check** in the key dialog. Resolve with `{ summary? }` (for example "$24.21 credits") or throw an `AiError` with code `"auth"`. After a `network` failure, the editor calls it once to tell a bad key from a dropped connection. |
 | `estimate?(request, signal)` | Optional free pre-run estimate. Declared for future use; the editor does not call it yet. |
 | `run(request, ctx)` | The paid call. Resolve with `AiResult` (`images`, and optional `model`, `cost`, `warnings`, `sentPrompt`). Honor `ctx.signal`, cancel remote jobs when it aborts, and never retry a submit. |
 
-`AiModelInfo` describes a model: `id`, `label`, `description?`, `output` (`"pixel"` for a real pixel grid, `"image"` for a general model), `edit` (`"none"`, `"source"` or `"mask"`), `transparency` (`"native"` or `"none"`), `palette` (`"enforce"`, `"hint"` or `"none"`), `limits?` and `editLimits?` (largest create and edit window in document pixels; larger requests are refused before any call), `maxCount`, `maxPromptLength?` (default 1000), `actions?`, `options?` (advanced settings shown behind Options), `costHint?` (display text only) and `timeoutMs?` (default 120 000). An `AiActionInfo` adds a one-shot action under **More**, with its `input` (`"none"`, `"image"` or `"frames"`), `prompt` (`"required"`, `"optional"` or `"none"`), `output` (`"image"` or `"frames"`) and optional `size`, `limits`, `options`, `costHint` and `timeoutMs`.
+`AiModelInfo` describes a model: `id`, `label`, `description?`, `kind` (`"pixel"` for a real pixel grid, `"image"` for a general model), `edit` (`"none"`, `"source"` or `"mask"`), `transparency?` (`"native"` or `"none"`, default `"none"`), `palette?` (`"enforce"`, `"hint"` or `"none"`, default `"none"`), `limits?` and `editLimits?` (largest create and edit window in document pixels; larger requests are refused before any call), `maxCount?` (images per call, default 1), `maxPromptLength?` (default 1000), `actions?`, `options?` (advanced settings shown behind Options), `costHint?` (display text only) and `timeoutMs?` (default 120 000). An `AiActionInfo` adds a one-shot action under **More**, with its `input` (`"none"`, `"image"` or `"frames"`), `prompt` (`"required"`, `"optional"` or `"none"`), `output` (`"image"` or `"frames"`) and optional `size`, `limits`, `options`, `costHint` and `timeoutMs`.
 
 `AiRequest` carries `model`, `prompt`, `action?`, `size`, `source?` (straight RGBA, exactly `size`), `mask?` (one byte per pixel, 1 = may change; sent only to `edit: "mask"` models), `frames?`, `background` (`"transparent"` or `"opaque"`), `palette?` (`{ colors: "#rrggbb"[], strict }`), `count`, `seed?` and `options?`. There is no operation field: no `source` means create, `source` means edit, and `action` names a declared action. The Generate tool asks for one image per run; **Try another** runs again.
 
-Each `AiOutputImage` is `{ image: Blob | AiRaster, fit: "exact" | "resample", seed? }`. Use `"exact"` when the image already has the target size and `"resample"` otherwise. Core clips every result to the mask, so a provider that cannot honor a mask can ignore it.
+**Forward compatibility.** The editor hides any model, action or option whose enum-typed fields (`kind`, `edit`, `transparency`, `palette`; an action's `input`, `prompt`, `output`, `size`; an option's `type`) hold a value it doesn't know, and any definition with an unknown `auth`. A provider written for a newer Pixiful therefore offers fewer choices in an older one instead of breaking it; give such a provider at least one model this version understands.
+
+Each `AiOutputImage` is `{ image: Blob | AiRaster, fit?: "exact" | "resample", seed? }`. Without `fit`, the editor treats the image as `"exact"` when it already has the target size and resamples it otherwise; say `"resample"` explicitly for a general model that may happen to return the target size. Core clips every result to the mask, so a provider that cannot honor a mask can ignore it.
 
 `AiRunContext` gives every run:
 
@@ -345,9 +353,9 @@ Each `AiOutputImage` is `{ image: Blob | AiRaster, fit: "exact" | "resample", se
 
 ### Errors: `AiError` and `isAiError`
 
-Throw `new AiError(code, message, { status?, retryAfterMs?, detail? })` from `pixiful/ai`. `isAiError(e)` is duck-typed on `name === "AiError"` plus string `code` and `message`, so a provider can throw a plain object of that shape without importing anything.
+Throw `new AiError(code, message, { status?, retryAfterMs?, detail? })` from `pixiful/ai` or `pixiful/ai/http`. `isAiError(e)` is duck-typed on `name === "AiError"` plus string `code` and `message`, so a provider can throw a plain object of that shape without importing anything.
 
-Codes: `auth`, `forbidden`, `quota`, `rate-limit`, `refused`, `too-large`, `unsupported`, `invalid`, `network`, `timeout`, `cancelled`, `unavailable` and `bad-response`. The editor shows its own plain message for each code, naming the provider (for example "Your Acme account is out of credit…"), and puts your message or `detail` behind **Details**. Anything else a provider throws is classified: an `AbortError` becomes `cancelled` (or `timeout`), a `TypeError` becomes `network` and anything else becomes `unavailable`. The key is redacted from every message, detail and warning. Paid calls are never retried automatically.
+Codes: `auth`, `forbidden`, `quota`, `rate-limit`, `refused`, `too-large`, `unsupported`, `invalid`, `network`, `timeout`, `cancelled`, `unavailable` and `bad-response`. The editor shows its own plain message for each code, naming the provider (for example "Your Acme account is out of credit…"). For `unsupported`, `too-large`, `invalid`, `refused`, `quota` and `forbidden`, a non-empty `message` is shown instead (redacted), because the provider can often say exactly what to change ("Rotate works on up to 128×128 pixels."); keep it to one short sentence the person can act on, and leave it empty (`""`) to get the standard text. Raw provider text belongs in `detail`, which appears only behind **Details**; for the other codes the message also goes there. Anything else a provider throws is classified: an `AbortError` becomes `cancelled` (or `timeout`), a `TypeError` becomes `network` and anything else becomes `unavailable`. The key is redacted from every message, detail and warning. Paid calls are never retried automatically.
 
 ### `AiActivity`
 
@@ -419,8 +427,8 @@ const studio: AiProviderDefinition = {
       if (mask) body.append("mask", await ctx.codec.maskPng(mask, { change: "white" }));
       ctx.progress({ stage: "running" });
       const res = await ctx.fetch("/api/ai/run", { method: "POST", body, signal: ctx.signal });
-      if (res.status === 402) throw new AiError("quota", "Out of Studio credits.", { status: 402 });
-      if (!res.ok) throw new AiError("unavailable", "Studio AI failed.", { status: res.status, detail: await res.text() });
+      if (res.status === 402) throw new AiError("quota", "Your Studio plan is out of AI credits. Top up in Studio › Billing.", { status: 402 });
+      if (!res.ok) throw new AiError("unavailable", "", { status: res.status, detail: await res.text() });
       return { images: [{ image: await res.blob(), fit: "resample" }] };
     },
   }),
@@ -428,7 +436,8 @@ const studio: AiProviderDefinition = {
 
 await createPixelEditor(container, {
   ai: {
-    providers: [studio],                       // a host provider: Generate shows at start-up
+    ready: true,                               // a host provider: Generate shows at start-up
+    providers: [studio],
     allow: { scopes: ["create", "selection"], commit: ["new-layer"], actions: false },
     notice: false,                             // your app already showed its own terms
     onActivity(e) {
@@ -437,6 +446,36 @@ await createPixelEditor(container, {
   },
 });
 ```
+
+### Writing a provider: `pixiful/ai/http`
+
+Third-party providers can use the transport the built-in adapters use. `pixiful/ai/http` exports:
+
+| Export | What it does |
+|---|---|
+| `http(o, url, r?)` | One request with safe defaults (no cookies, no cache, redirects refused, no referrer). `o` is `{ fetch, key?, mapError? }`; `r` is `{ method?, headers?, json?, form?, signal? }`. Resolves `{ status, body }` with the parsed JSON of a 2xx reply. Otherwise throws an `AiError` from the status (401 `auth`, 402 `quota`, 403 `forbidden`, 413 `too-large`, 429/529 `rate-limit`, other 4xx `invalid`, else `unavailable`), with an empty message, the reply's text in `detail`, Retry-After in `retryAfterMs`, and the `key` redacted. `mapError(body, init)` can return a better `AiError` first; pass `init` straight to `fail()`. |
+| `poll({ signal, read, settled, tick?, cancel, first?, max?, retries? })` | Polls a paid job: waits 2 s, then ×1.5 up to 8 s; retries a failed read (network or `unavailable`) up to 3 times; on abort calls `cancel()` once and throws `cancelled`. |
+| `sleep(ms, signal)` | Resolves after `ms`, or throws `cancelled` when the signal aborts. |
+| `fail(code, message?, init?)` | `new AiError(code, message ?? "", init)`: an empty message means "show the standard text". |
+| `AiError`, `isAiError`, `redact(text, key?)` | As above; `redact` removes the key and common secret shapes. |
+
+```ts
+import { fail, http, poll } from "pixiful/ai/http";
+
+async run(req, ctx) {
+  const o = { fetch: ctx.fetch, key, mapError: (body, init) => (init.status === 402 ? fail("quota", "", init) : undefined) };
+  const { body } = await http(o, `${api}/jobs`, { headers: auth, json: { prompt: req.prompt }, signal: ctx.signal });
+  const job = await poll({
+    signal: ctx.signal,
+    read: async () => (await http(o, `${api}/jobs/${body.id}`, { headers: auth, signal: ctx.signal })).body,
+    settled: (j) => j.status !== "running",
+    cancel: () => http(o, `${api}/jobs/${body.id}`, { method: "DELETE", headers: auth }),
+  });
+  return { images: job.images.map((b64) => ({ image: ctx.codec.blob(b64) })) };
+}
+```
+
+The helpers make no assumptions about the provider: no label, no message table. The subpath is about 1.9 KiB gzip and shares its chunk with the built-in adapters.
 
 **A Vercel AI SDK image model.** The bridge is structural: Pixiful never imports the SDK, and the key stays in your SDK instance, so the definition is `auth: "host"`. It accepts image model specification `v2` to `v4` and throws at creation for any other version.
 
@@ -457,9 +496,9 @@ const gptImage = fromAiSdkImageModel(openai.image("gpt-image-2"), {
 await createPixelEditor(container, { ai: { providers: [gptImage] } });
 ```
 
-The bridge sends an aspect ratio, unless you set `model.limits`, in which case it sends the exact target size. v3 and v4 models receive the source as a PNG file and can edit; v2 models can only create. Set `mask: "white"` or `"transparent"` only when you know the model's mask convention. `providerOptions` passes through. Results are resampled by the editor, warnings are shown, and token usage is reported as cost. The SDK's own retries do not apply, because the bridge calls `doGenerate` directly. The SDK does its own fetching, so Pixiful's request hygiene (no cookies, no referrer, redirects refused) does not apply to it; configure the SDK if you need that.
+The bridge sends the nearest common aspect ratio (1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9 or 21:9), never the raw document size. For a model that takes exact sizes, pass `size: (target) => \`${w}x${h}\`` to choose the size yourself; the bridge then sends `size` and no ratio. Sources over 1024 pixels on a side are box-downscaled first. v3 and v4 models receive the source as a PNG file and can edit; v2 models can only create. Set `mask: "white"` or `"transparent"` only when you know the model's mask convention. `providerOptions` passes through. Results are resampled by the editor, warnings are shown, and token usage is reported as cost. The SDK's own retries do not apply, because the bridge calls `doGenerate` directly. The SDK does its own fetching, so Pixiful's request hygiene (no cookies, no referrer, redirects refused) does not apply to it; configure the SDK if you need that.
 
-**A third-party provider from scratch.** No dependency on the SDK or on Pixiful's adapters; only `AiError` is imported, and even that is optional:
+**A third-party provider from scratch.** No dependency on the SDK or on Pixiful's adapters; only `AiError` is imported, and even that is optional (`pixiful/ai/http`, above, saves the status mapping and redaction):
 
 ```ts
 import { AiError, type AiProviderDefinition } from "pixiful/ai";
@@ -477,8 +516,8 @@ export function acmePixels(): AiProviderDefinition {
       const auth = { authorization: `Bearer ${key}` };
       return {
         models: () => [{
-          id: "sprite-1", label: "Sprite", output: "pixel", edit: "source", transparency: "native",
-          palette: "hint", maxCount: 1, limits: { maxWidth: 128, maxHeight: 128 }, costHint: "≈ $0.01 per image",
+          id: "sprite-1", label: "Sprite", kind: "pixel", edit: "source", transparency: "native",
+          palette: "hint", limits: { maxWidth: 128, maxHeight: 128 }, costHint: "≈ $0.01 per image",
         }],
         async verify(signal) {
           const res = await fetch(`${api}/account`, { headers: auth, signal });
@@ -497,9 +536,9 @@ export function acmePixels(): AiProviderDefinition {
             }),
             signal: ctx.signal,                // Stop, timeout and destroy abort the request
           });
-          if (res.status === 402) throw new AiError("quota", "Out of credit.", { status: 402 });
-          if (res.status === 429) throw new AiError("rate-limit", "Too many requests.", { status: 429 });
-          if (!res.ok) throw new AiError(res.status >= 500 ? "unavailable" : "invalid", "Acme failed.", { status: res.status, detail: await res.text() });
+          if (res.status === 402) throw new AiError("quota", "", { status: 402 });            // standard text
+          if (res.status === 429) throw new AiError("rate-limit", "", { status: 429 });
+          if (!res.ok) throw new AiError(res.status >= 500 ? "unavailable" : "invalid", "", { status: res.status, detail: await res.text() });
           ctx.progress({ stage: "receiving" });
           const out = await res.json();       // { png: base64, seed }
           return {
@@ -517,4 +556,4 @@ A provider that runs a long remote job reports `{ stage: "queued", queuePosition
 
 ## 7. Stability
 
-The public contract is this document plus the exported TypeScript types. Anything under `chunks/`, `ui/`, `editor/` and `io/` in `dist/` is internal and may change in any release. The project format carries a version number; newer editors open older projects, and older editors refuse newer projects with a clear message.
+The public contract is this document plus the exported TypeScript types. Exception: the AI port (§9: `PixelEditorOptions.ai`, the `Ai*` types and the `pixiful/ai`, `pixiful/ai/http`, `pixiful/ai/pixellab`, `pixiful/ai/openai`, `pixiful/ai/gemini` and `pixiful/ai/ai-sdk` subpaths) is **experimental until 1.0**: it may change in a minor release, always with a note in the release notes. Anything under `chunks/`, `ui/`, `editor/` and `io/` in `dist/` is internal and may change in any release. The project format carries a version number; newer editors open older projects, and older editors refuse newer projects with a clear message.

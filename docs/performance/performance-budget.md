@@ -17,6 +17,24 @@ Proposed launch targets, 22 November 2026.
 | Full 256×256, eight-layer composite | ≤4 ms p95 per invalidated frame | Use eight visible, nonblank layers with a mix of opaque and translucent pixels. Time blending plus the 1× `ImageData` upload into the detached canvas. Force full invalidation even if dirty updates are available and measure presentation separately. Four milliseconds uses about a quarter of the 16.7 ms frame interval. |
 | Undo and redo history | ≤32 MiB (33,554,432 bytes) of retained payload and ≤2,000 retained operations per editor | Count owned history pixel buffers and structural-command payload across both stacks, including retained deleted cels and counting shared buffers once. The entry ceiling also bounds per-command metadata. The 500 compact benchmark strokes held about 1.23 MiB. A full 1024×1024 before/after patch consumes 8 MiB, so four such pixel payloads alone could fill the cap. |
 
+## AI
+
+Set 6 December 2026 from a production build (`npm run build:lib`, then `npm run size`), at what the AI work reaches plus a little headroom, so growth still shows as `OVER`. Every AI byte is lazy except the eager hooks; the size check always enforces (it is not a soft target) that no module under `src/ai/` or `src/ui/ai/` reaches the first-interaction graph and that no `dist/ai*.js` entry loads the editor. Each entry is measured with every chunk it loads.
+
+| Metric | Measured | Target | Rationale |
+| --- | ---: | ---: | --- |
+| Eager delta (editor chunk, AI hooks only) | ≈1.35 KiB | ≤1.25 KiB (not checked by the script) | The Edit row, the rail button, P, one `import()`, the explicit surface host and destroy. Start-up no longer resolves `providers()` or reads storage (about 0.11 KiB saved); the rest of the round-2 growth is the typed surface host. Measured against the same build without AI (84,172 B → 85,555 B). |
+| AI surface (lazy, with the runtime) | 24.25 KiB | ≤25 KiB | The prompt bar, results, dialogs, styles, runtime, normalization and commit. Loads on first use only. |
+| `pixiful/ai` (`ai.js`) | 1.39 KiB | ≤1.5 KiB | The three definitions, `AiError` and the base-URL check. Imported by the app inside its `ai` loader. |
+| `pixiful/ai/pixellab` | 7.18 KiB | ≤7.5 KiB | Three models and eleven actions as data, plus the shared transport. |
+| `pixiful/ai/openai` | 4.83 KiB | ≤5 KiB | GPT Image and OpenAI-compatible services, the ≤1024 px source fit. |
+| `pixiful/ai/gemini` | 4.40 KiB | ≤4.6 KiB | Shares `ai-http`, `ai-shared` and `ai-image` with OpenAI. |
+| `pixiful/ai/http` | 1.86 KiB | ≤2 KiB | The transport for third-party providers; the same chunk the adapters load. |
+| `pixiful/ai/ai-sdk` | 2.20 KiB | ≤2.3 KiB | The bridge plus `ai-image` (common ratios, box downscale) and `ai-error`. |
+| First AI use (surface + largest adapter) | 31.43 KiB | ≤32 KiB | What the first PixelLab run downloads; about 26 ms at the reference connection. |
+
+Cuts already made: no message table in the transport (the runtime owns every message), shared modules for code the adapters duplicated (`ai-shared.ts`: fetch default, token cost, model-list fallback, prompt wording; `ai-image.ts`: ratios and source fit), PixelLab and OpenAI test helpers moved out of the entries, and `mapError` receiving a ready `init`. Not worth it: splitting PixelLab's action data (about 1.5 KiB, needed on first use anyway) and dropping the bridge's downscale (0.6 KiB, but a 4096² source would otherwise go out whole).
+
 ## Check the budgets
 
 - Gzip each emitted resource independently with the same compressor and settings (Node `gzipSync`, level 9). Inspect the emitted static import graph and use a network trace to verify split points for both the Pages-subpath app and an installed package fixture. Count startup styles and shared assets in the editor aggregate when the editor needs them to become interactive.

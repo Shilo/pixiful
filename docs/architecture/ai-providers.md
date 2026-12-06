@@ -6,13 +6,24 @@ Status: **final spec for implementation**, 6 December 2026. Pending owner decisi
 
 The UX decision ([ux-decision.md](../research/ai/ux-decision.md)) and this spec were written in parallel. Where they disagree, and where the owner widened the scope afterwards, these rulings win. `src/ai/types.ts` is the binding contract and already reflects them.
 
-1. **Entry is the Generate tool, not a selection action.** §11 is replaced by ux-decision §4–5: when AI is off, one Edit-menu row ("Generate with AI…") opens setup; when AI is on, a Generate tool appears at the end of the rail (shortcut **P**) and the options bar becomes the prompt. There is no selection action in v1. The tool is visible when the `ai` option is a thunk with `ready: true`, when any listed provider has `auth: "host"`, or when `storage.getPreference("ready") === "1"`; the app sets `ready` after the first successful key check.
+1. **Entry is the Generate tool, not a selection action.** §11 is replaced by ux-decision §4–5: when AI is off, one Edit-menu row ("Generate with AI…") opens setup; when AI is on, a Generate tool appears at the end of the rail (shortcut **P**) and the options bar becomes the prompt. There is no selection action in v1. The tool is visible at start-up only when the `ai` option (either form) has `ready: true` (amended by ruling 13); the app sets `ready` from its own flag after the first successful key check.
 2. **The owner asked for every PixelLab feature that fits one open document.** PixelLab exposes three models and a full action list, all as data, so the bar never grows: *Pixel art* (pixen, pixflux with a strict palette, `/inpaint`, `edit-image-pixen`), *Pixel art Pro Flash* (create, edit and inpaint up to 256 px, saves to the user's PixelLab gallery, stated in its description) and *Pixel art Pro* (`generate-image-v2` with many candidates, `inpaint-v3`). Actions under "More": Convert to pixel art, Remove background, Reduce colors, Clean up, Unzoom, Resize, Rotate, 8 directions (frames), Animate (frames), Match style, Edit all frames (frames in, frames out). Characters, tilesets, maps and other server-side library assets stay out. The silent Pro Flash fallback stays rejected; Pro Flash is a visible model choice.
 3. **Actions can return frames.** `AiActionInfo` carries `input` (`none` | `image` | `frames`), `prompt` (`required` | `optional` | `none`), `output` (`image` | `frames`) and `size` (`same` | `options`). Commit mode `frames` inserts the frames after the current frame (or writes into the existing frames for `input: "frames"`) in one undo step.
 4. **Keys: "Remember on this device" is checked by default** in the standalone app (UX ruling over §8.2). The owner's first rule is simplicity, and a key that disappears with the tab breaks the visible Generate tool on the next visit. The dialog states the trade-off in one line, Remove is always one click, and the origin stays single-purpose (§9.1).
 5. **Keep after a box edit adds a layer holding only the changed pixels** (UX §6); a whole-layer edit replaces (this spec §6.1); create adds a layer.
 6. **PixelLab is wired into the app now.** The owner asked for native PixelLab support and live testing with their own key. §9.3's email to PixelLab is recorded as an owner follow-up, not a blocker.
 7. **The AI SDK bridge type test uses local declarations** of the `ImageModelV2`–`V4` shapes copied from `@ai-sdk/provider` (Apache-2.0, credited in a comment), so no new devDependency is needed.
+
+Round-2 rulings (orchestrator, 6 December 2026). The AI port is **experimental until 1.0** ([public-api §7](public-api.md#7-stability)).
+
+8. **Port names and defaults.** `AiModelInfo.output` is renamed `kind` (`"pixel"` | `"image"`); `transparency`, `palette` and `maxCount` are optional (defaults `"none"`, `"none"`, 1); `AiOutputImage.fit` is optional (exact when the image is the target size, else resample). `models()` and `verify()` take an optional second argument `{ fetch }`. `allow.commit` may list `"frames"`; a list without it refuses frame-output actions before any request.
+9. **Forward compatibility.** The runtime hides models, actions and options whose enum-typed fields hold a value it doesn't recognize, and definitions with an unknown `auth`, so a provider written for a newer Pixiful degrades instead of breaking.
+10. **`auth: "none"`** for providers with no key at all (a local server). `connect` receives `null`; the setup dialog lists only `auth: "key"` providers.
+11. **Provider messages reach the user.** For `unsupported`, `too-large`, `invalid`, `refused`, `quota` and `forbidden`, a non-empty provider `AiError` message is shown (redacted) instead of the §10 text; raw provider text stays in `detail`. The transport has no message table: adapters throw `""` (standard text) or one short curated sentence.
+12. **Transport is public** as `pixiful/ai/http` (`http`, `poll`, `sleep`, `fail`, `AiError`, `isAiError`, `redact`). Helpers that only tests need are no longer exported from the adapter entries (`ai-shared.ts`, `ai-image.ts`, `providers/*-util.ts`).
+13. **Start-up visibility without eager work.** The editor no longer resolves `providers()` or reads storage at start-up (about 110 B of eager code). The Generate tool shows when `ready` is true, or after Edit › Generate with AI resolves the providers and finds a usable one (`auth` `"host"` or `"none"`, or a saved key); otherwise that row opens setup.
+14. **OpenAI-compatible services and sources.** `openAi({ baseURL, id, label, models? })` offers every id the service lists (or `models`), never the GPT Image seeds; GPT Image fields go only to `gpt-image-*` ids, others get `response_format: "b64_json"` and `image`. Every `baseURL` must be https (http only on localhost). OpenAI, Gemini and the AI SDK bridge box-downscale sources over 1024 px (§15.10). The bridge sends the nearest common aspect ratio, or `info.size(target)` when given, never the raw document size.
+
 
 ## 0. Decisions in one screen
 
@@ -363,8 +374,8 @@ export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: {
 - **Churn:** a new spec version arrives about every 6 months. The mirror accepts `v2` to `v4` and **throws at creation** for any other version ("This AI SDK image model uses spec vN. Update Pixiful."), so a mismatch is loud, never silent. A type-level test compiles real `ImageModelV2`, `V3` and `V4` values against the mirror (§12.1).
 - **Behavior:**
   - `edit` is `"none"` for v2 models (no `files`), otherwise `"source"`. It becomes `"mask"` only if `info.mask` is set. Overrule: the research's sketch sent the mask whenever possible, but the mask convention per SDK provider is unverified, and core clips anyway.
-  - `size` is sent only if `info.model.limits` or explicit sizes exist. Otherwise `aspectRatio` is sent.
-  - Results come back as `fit: "resample"`. There is no progress.
+  - `size` is sent only when the host passes `info.size(target)`. Otherwise the nearest common `aspectRatio` (shared with the Gemini adapter) is sent; the raw document size never is (ruling 14).
+  - Results come back without `fit` (core infers it). There is no progress.
   - The AI SDK's own `maxRetries` does not apply, because `doGenerate` is called directly.
 
 ## 5. Normalization (core, `ai-normalize.ts`)
@@ -709,7 +720,7 @@ The PWA precaches the AI chunks (`app/pwa-build.ts:18-25`). That is acceptable f
 7. **Same-origin exposure:** anything ever served on `pixiful.app` can read remembered keys. Keep the origin single-purpose, and consider the meta CSP (§9.1).
 8. **OpenAI mask leakage and general-model pixel quality:** core clipping and dominant-color resampling contain them, but quality on 16–32 px targets is unproven. Compare against PixelLab with fixed prompts before marketing OpenAI or Gemini as "pixel art".
 9. **Best-effort `DELETE`:** if the tab closes mid-job, PixelLab may finish and bill the job. The Stop message already says so.
-10. **Large documents:** a 2048² `replace` scope sends up to 16 MB of raw pixels, encoded as PNG and upscaled for general models. Downscale the source to ≤ 1024 for `output: "image"` models (done in the adapters) and keep pixel models within `limits`. Watch memory on mobile.
+10. **Large documents:** a 2048² `replace` scope sends up to 16 MB of raw pixels, encoded as PNG and upscaled for general models. Downscale the source to ≤ 1024 for `kind: "image"` models (done: `fitSource` in the OpenAI and Gemini adapters and the AI SDK bridge, tested with a 2048² source) and keep pixel models within `limits`. Watch memory on mobile.
 11. **Shortcut and discoverability:** owned by the UX card. This spec reserves no key.
 12. **Devices:** the compact sheet with an on-screen keyboard needs real hardware.
 
