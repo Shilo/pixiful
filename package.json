@@ -48,6 +48,26 @@
       "types": "./dist/version.d.ts",
       "import": "./dist/version.js"
     },
+    "./ai": {
+      "types": "./dist/ai/index.d.ts",
+      "import": "./dist/ai.js"
+    },
+    "./ai/pixellab": {
+      "types": "./dist/ai/providers/pixellab.d.ts",
+      "import": "./dist/ai-pixellab.js"
+    },
+    "./ai/openai": {
+      "types": "./dist/ai/providers/openai.d.ts",
+      "import": "./dist/ai-openai.js"
+    },
+    "./ai/gemini": {
+      "types": "./dist/ai/providers/gemini.d.ts",
+      "import": "./dist/ai-gemini.js"
+    },
+    "./ai/ai-sdk": {
+      "types": "./dist/ai/ai-sdk.d.ts",
+      "import": "./dist/ai-sdk.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {

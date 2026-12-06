@@ -4,10 +4,14 @@
 //   everything reached on first interaction (loader + editor) ≤ 84 KiB gzip
 // The lazy GIF encoder module must stay out of the initial graph. Run after `npm run build:lib`.
 //
+// AI (docs/architecture/ai-providers.md §13): no module under src/ai/ or src/ui/ai/ may reach the
+// first-interaction graph, and the dist/ai*.js entries must not load the editor (mount or core);
+// both are always enforced. The lazy AI surface and each AI entry are reported against soft targets.
+//
 // The size budgets are targets, not hard limits (owner decision): going over prints
 // "OVER" so the growth is visible and deliberate, but does not fail the build. Pass
 // --strict to fail on any budget. Keeping the GIF encoder module lazy is always enforced.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
@@ -68,4 +72,44 @@ for (const f of firstInteraction) {
     console.log(`info GIF codec (src/core/gif.ts) ships inside ${relative(dist, f).replace(/\\/g, "/")}, the shared core entry`);
   }
 }
+
+// ───────── AI ─────────
+const sourcesOf = (f) => {
+  try { return JSON.parse(read(`${f}.map`)).sources; } catch { return []; }
+};
+const AI_SOURCE = /src[\\/](ai|ui[\\/]ai)[\\/]/;
+const aiInInitial = [...firstInteraction].filter((f) => sourcesOf(f).some((s) => AI_SOURCE.test(s)));
+if (aiInInitial.length) {
+  failed = true;
+  console.log(`FAIL AI code is in the initial graph (${aiInInitial.map((f) => relative(dist, f).replace(/\\/g, "/")).join(", ")})`);
+} else console.log("ok   AI code (src/ai, src/ui/ai) stays out of the initial graph");
+const aiEntries = readdirSync(dist).filter((f) => /^ai(-[\w-]+)?\.js$/.test(f)).map((f) => join(dist, f));
+const coreEntry = join(dist, "core.js");
+for (const entry of aiEntries) {
+  const name = relative(dist, entry);
+  const loadsEditor = [...graph(entry)].some((f) => f === coreEntry || /mount-/.test(f));
+  if (loadsEditor) {
+    failed = true;
+    console.log(`FAIL ${name} loads the editor (mount or core chunk)`);
+  }
+}
+if (aiEntries.length) console.log(`ok   ${aiEntries.length} AI entries checked for editor imports`);
+const report = (name, size, budget) => {
+  const ok = size <= budget;
+  if (!ok && strict) failed = true;
+  console.log(`${ok ? "ok  " : strict ? "FAIL" : "OVER"} ${name}: ${kib(size)} (${size} B) of ${kib(budget)} target${ok ? "" : ` (+${kib(size - budget)})`}`);
+};
+const surface = [...firstInteraction].flatMap(dynamicImports).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-surface\.ts$/.test(s)));
+const surfaceSize = surface ? sum([...graph(surface)].filter((f) => !firstInteraction.has(f))) : 0;
+if (surface) report("AI surface (lazy)", surfaceSize, 12 * 1024);
+else console.log("info no lazy AI surface chunk found");
+let largestAdapter = 0;
+for (const entry of aiEntries) {
+  const name = relative(dist, entry);
+  const size = sum(graph(entry));
+  const budget = name === "ai.js" ? 0.6 * 1024 : name === "ai-sdk.js" ? 0.8 * 1024 : 2 * 1024;
+  if (/^ai-(?!sdk)/.test(name)) largestAdapter = Math.max(largestAdapter, size);
+  report(`AI entry ${name}`, size, budget);
+}
+if (surface && largestAdapter) report("First AI use (surface + largest adapter)", surfaceSize + largestAdapter, 14 * 1024);
 process.exit(failed ? 1 : 0);
