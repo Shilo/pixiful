@@ -2,7 +2,8 @@
 // Setup loads the built app (dist-app or ?app=) in a same-origin iframe with an empty recovery
 // database and opens a full-coverage project (res, layers) through el.loadProject. Each sample
 // makes one pencil click; the app schedules its recovery write, serializes the project and stores
-// it. IDBObjectStore.put is wrapped to see the record "current" commit.
+// it. IDBObjectStore.put is wrapped to see the record "current" commit; builds that store from the
+// recovery worker are seen through its reply, which it sends once the transaction has committed.
 // Params: res (default 2160), layers (default 1), metric = latency | gap.
 //   latency  sample = click -> recovery transaction committed (includes the app's debounce)
 //   gap      sample = longest animation-frame interval in the iframe during that window: how long
@@ -34,6 +35,18 @@ export async function setup(params, ctx) {
       });
     }
     return req;
+  };
+  // Builds that store from the recovery worker (app/recovery-writer.ts): its reply follows the commit.
+  const NativeWorker = win.Worker;
+  win.Worker = class extends NativeWorker {
+    constructor(url, opts) {
+      super(url, opts);
+      if (opts?.name !== "pixiful-recovery") return;
+      const putAt = performance.now();
+      this.addEventListener("message", (e) => {
+        if (e.data?.ok && typeof e.data.chars === "number") commits.push({ putAt, chars: e.data.chars, committedAt: performance.now() });
+      });
+    }
   };
   const loafs = [];
   try {
