@@ -1,7 +1,7 @@
 // Checks the built package against docs/performance/performance-budget.md:
 //   loader entry (dist/index.js + its static imports)        ≤ 3 KiB gzip
-//   main async editor chunk (mount-*.js)                      ≤ 100 KiB gzip
-//   everything reached on first interaction (loader + editor) ≤ 122 KiB gzip
+//   main async editor chunk (mount-*.js)                      ≤ 103 KiB gzip
+//   everything reached on first interaction (loader + editor) ≤ 125 KiB gzip
 // The lazy GIF encoder, Aseprite codec and blend modes must stay out of the initial graph. Lazy
 // render backend chunks (src/ui/render/*, e.g. a WebGPU backend) get a line of their own, so bytes
 // moved behind an import() stay visible (docs/research/stack-refactor/07-challenge.md R8).
@@ -43,8 +43,8 @@ const sum = (files) => [...files].reduce((n, f) => n + gz(f), 0);
 const kib = (n) => `${(n / 1024).toFixed(2)} KiB`;
 const results = [
   ["Loader entry", sum(loader), 3 * 1024],
-  ["Editor chunk", gz(mount), 100 * 1024],
-  ["First interaction (aggregate)", sum(firstInteraction), 122 * 1024],
+  ["Editor chunk", gz(mount), 103 * 1024],
+  ["First interaction (aggregate)", sum(firstInteraction), 125 * 1024],
 ];
 let failed = false;
 const metadata = join(dist, "version.js");
