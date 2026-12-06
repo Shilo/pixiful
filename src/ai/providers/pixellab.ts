@@ -51,21 +51,29 @@ type Job = {
 
 // ───────── model and action data ─────────
 
-const choice = (id: string, label: string, values: readonly string[], hint?: string, def = ""): AiOptionInfo => ({
+/** A choice is an API value, or an API value with the words an artist would use for it. */
+type Pick = string | readonly [value: string, label: string];
+
+const choice = (id: string, label: string, values: readonly Pick[], hint?: string, def = ""): AiOptionInfo => ({
   id,
   label,
   type: "choice",
   default: def,
-  choices: [...(def ? [] : [{ value: "", label: "Automatic" }]), ...values.map((v) => ({ value: v, label: v[0]!.toUpperCase() + v.slice(1) }))],
+  choices: [...(def ? [] : [{ value: "", label: "Automatic" }]), ...values.map((v) => typeof v === "string"
+    ? { value: v, label: v[0]!.toUpperCase() + v.slice(1) }
+    : { value: v[0], label: v[1] })],
   ...(hint ? { hint } : {}),
 });
 
 const DIRECTIONS = ["south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west"] as const;
-const VIEWS = ["side", "low top-down", "high top-down"] as const;
+const VIEWS: readonly Pick[] = [["side", "Side"], ["low top-down", "Top-down"], ["high top-down", "High top-down"]];
 
 const STYLE: readonly AiOptionInfo[] = [
-  choice("outline", "Outline", ["single color black outline", "single color outline", "selective outline", "lineless"]),
-  choice("detail", "Detail", ["low detail", "medium detail", "highly detailed"]),
+  choice("outline", "Outline", [
+    ["single color black outline", "Black outline"], ["single color outline", "Colored outline"],
+    ["selective outline", "Soft outline"], ["lineless", "No outline"],
+  ]),
+  choice("detail", "Detail", [["low detail", "Simple"], ["medium detail", "Medium"], ["highly detailed", "Detailed"]]),
   choice("view", "View", VIEWS, "The camera angle."),
   choice("direction", "Facing", DIRECTIONS, "Which way the subject faces."),
 ];
