@@ -5,13 +5,38 @@
  * not go. Every provider request is mocked (ai-helpers.ts).
  */
 import { expect, test, type Page } from "@playwright/test";
-import { defaultReply, flat, generate, mockProviders, openGenerateRow, project, prompt, PROVIDERS, setUpKey, sprite, type Seen } from "./ai-helpers.js";
+import { defaultReply, flat, generate, keyField, mockProviders, openGenerateRow, project, prompt, PROVIDERS, setUpKey, setupDialog, sprite, type Seen } from "./ai-helpers.js";
 import { docToClient, drawLine, openApp, shadow } from "./helpers.js";
 
 test.use({ serviceWorkers: "block" });
 
 const KEY = "pl-test-KEYMARKER-1234";
 const generations = (seen: Seen[]) => seen.filter((s) => s.method === "POST");
+
+/** The last undo step's label (what Edit › Undo names). */
+async function undoLabel(page: Page): Promise<string | undefined> {
+  return page.evaluate(async () => {
+    const ws = await (document.querySelector("pixiful-editor") as unknown as { workspace(): Promise<{ editor: { doc: { history: { undoStack: { label: string }[] } } } }> }).workspace();
+    return ws.editor.doc.history.undoStack.at(-1)?.label;
+  });
+}
+
+/** A PixelLab key saved by an earlier version, before setup accepted the notice: the notice still shows. */
+async function savedKeyWithoutNotice(page: Page): Promise<void> {
+  await page.addInitScript((k) => {
+    localStorage.setItem("pixiful:ai:ready", "1");
+    localStorage.setItem("pixiful:ai-key:pixellab", k);
+  }, KEY);
+}
+
+/** Tool options ▾ › Other models › a model. */
+async function pickModel(page: Page, name: string): Promise<void> {
+  const ed = shadow(page);
+  await ed.getByRole("button", { name: "Tool options" }).first().click();
+  await ed.getByRole("button", { name: "Other models" }).click();
+  await ed.getByRole("radio", { name, exact: true }).click();
+  await page.keyboard.press("Escape");
+}
 
 async function dragBox(page: Page, from: [number, number], to: [number, number]): Promise<void> {
   const a = await docToClient(page, ...from);
@@ -68,14 +93,29 @@ test.describe("Generate tool", () => {
     await expect(ed.locator('[data-tool="generate"]')).toBeHidden();
     // Nothing AI-related is fetched before the person asks for it.
     expect(seen).toEqual([]);
+    // Before setup, P opens it (the shortcut is discoverable), titled for what it does.
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("p");
+    const dialog = ed.getByRole("dialog", { name: "Generate with AI" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("Describe something and AI draws it. Undo brings back what was there.");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
     await openGenerateRow(page);
-    const dialog = ed.getByRole("dialog", { name: "AI providers" });
     await expect(dialog.getByRole("radio", { name: /PixelLab/ })).toBeChecked();
     await expect(dialog.getByRole("checkbox", { name: "Remember on this device" })).toBeChecked();
-    const input = dialog.locator('input[type="password"]');
+    // The full first-send notice is in the dialog: saving a key accepts it.
+    await expect(dialog).toContainText("Your words, your colors and the pixels being changed");
+    await expect(dialog.getByText("API key", { exact: true })).toBeVisible();
+    const input = keyField(page);
     await expect(input).toHaveAttribute("autocomplete", "off");
     await expect(input).toHaveAttribute("spellcheck", "false");
+    // A text field drawn as dots: no "Save password?" offer for the key.
+    await expect(input).toHaveAttribute("type", "text");
+    expect(await input.evaluate((el) => getComputedStyle(el).getPropertyValue("-webkit-text-security"))).toBe("disc");
+    for (const opt of ["data-1p-ignore", "data-lpignore", "data-bwignore"]) await expect(input).toHaveAttribute(opt);
     await setUpKey(page, "PixelLab", KEY);
+    expect(await page.evaluate(() => localStorage.getItem("pixiful:ai:notice:pixellab"))).toBe("1");
     expect(seen.map((s) => `${s.method} ${s.path}`)).toEqual(["GET api.pixellab.ai/v2/balance"]);
     expect(seen[0]!.headers.authorization).toBe(`Bearer ${KEY}`);
     await expect(prompt(page)).toBeFocused();
@@ -90,39 +130,55 @@ test.describe("Generate tool", () => {
     // Reopening the dialog shows the saved key masked.
     await ed.getByRole("button", { name: "Tool options" }).first().click();
     await ed.getByRole("button", { name: "AI providers…" }).click();
-    await expect(dialog.getByText("Saved · ends in …1234")).toBeVisible();
-    await expect(dialog.getByText(KEY)).toHaveCount(0);
-    await expect(dialog.getByText("Ready · $24.21 credits")).toBeVisible();
+    const providers = ed.getByRole("dialog", { name: "AI providers" });
+    await expect(providers.getByText("Saved · ends in …1234")).toBeVisible();
+    await expect(providers.getByText(KEY)).toHaveCount(0);
+    await expect(providers.getByText("Ready · $24.21 credits")).toBeVisible();
+    // Nothing typed: the main button just closes.
+    await expect(providers.getByRole("button", { name: "Done" })).toBeVisible();
+    await keyField(page).fill("x");
+    await expect(providers.getByRole("button", { name: "Check and save" })).toBeVisible();
+    await keyField(page).fill("");
+    await providers.getByRole("button", { name: "Done" }).click();
+    await expect(providers).toBeHidden();
+    // The shortcut sheet lists it.
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("Shift+?");
+    await expect(ed.getByRole("dialog").filter({ hasText: "Generate with AI" })).toBeVisible();
   });
 
   test("a rejected key keeps the dialog open with a plain message", async ({ page }) => {
     await mockProviders(page, (req) => (req.path.endsWith("/balance") ? { status: 401, json: { detail: "Invalid token" } } : defaultReply(req)));
     await openApp(page);
     await openGenerateRow(page);
-    const dialog = shadow(page).getByRole("dialog", { name: "AI providers" });
-    await dialog.locator('input[type="password"]').fill(KEY);
+    const dialog = setupDialog(page);
+    await keyField(page).fill(KEY);
     await dialog.getByRole("button", { name: "Check and save" }).click();
-    await expect(dialog.getByRole("alert")).toHaveText("That key didn't work with PixelLab.");
+    await expect(dialog.getByRole("alert")).toHaveText("That API key didn't work with PixelLab.");
     await expect(dialog.getByText("Rejected")).toBeVisible();
     await expect(shadow(page).locator('[data-tool="generate"]')).toBeHidden();
   });
 
   test("the notice shows once; Cancel sends nothing; create, Keep adds one layer and Undo removes it", async ({ page }) => {
     const seen = await mockProviders(page);
+    await savedKeyWithoutNotice(page);
     await openApp(page);
-    await setUpKey(page, "PixelLab", KEY);
     const ed = shadow(page);
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("p");
     await prompt(page).fill("a sword");
     await prompt(page).press("Enter");
     const notice = ed.getByRole("dialog", { name: "Send to PixelLab?" });
     await expect(notice).toContainText("api.pixellab.ai");
     await expect(notice).toContainText("Pixiful is not affiliated with PixelLab");
+    await expect(notice).toContainText("Your words, your colors and the pixels being changed (the area you chose plus a margin around it, the layer, or the whole picture — every frame for Edit all frames) go directly from this browser to api.pixellab.ai");
     await notice.getByRole("button", { name: "Cancel" }).click();
     await expect(notice).toBeHidden();
     expect(generations(seen)).toEqual([]);
     await generate(page, "a sword", "send");
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
-    await expect(ed.locator(".ai-count")).toBeVisible();
+    // One result: no ‹ 1 of 1 ›.
+    await expect(ed.locator(".ai-nav")).toHaveCount(0);
     expect(generations(seen).map((s) => s.path)).toEqual(["api.pixellab.ai/v2/create-image-pixflux"]);
     expect(JSON.parse(generations(seen)[0]!.body)).toMatchObject({ description: "a sword", no_background: true });
     // The preview is not in the document yet.
@@ -132,6 +188,7 @@ test.describe("Generate tool", () => {
     await expect(ed.getByRole("button", { name: "Keep" })).toBeHidden();
     expect((await project(page)).layers).toBe(2);
     await expect(ed.locator(".layer").filter({ hasText: "Generated: a sword" })).toHaveCount(1);
+    expect(await undoLabel(page)).toBe("Generate “a sword”");
     const px = await flat(page);
     expect(px.data[(16 * 32 + 16) * 4 + 3]).toBe(255);
     // Second run: no notice this time.
@@ -182,9 +239,7 @@ test.describe("Generate tool", () => {
     await openApp(page);
     await setUpKey(page, "PixelLab", KEY);
     const ed = shadow(page);
-    await ed.getByRole("button", { name: "Tool options" }).first().click();
-    await ed.getByRole("radio", { name: "Pixel art Pro", exact: true }).click();
-    await page.keyboard.press("Escape");
+    await pickModel(page, "Pixel art Pro");
     await generate(page, "a knight", "send");
     await expect(ed.locator(".ai-status").getByText(/2nd in line/)).toBeVisible();
     await expect(ed.locator('[data-tool="generate"]')).toHaveAttribute("data-ai-state", "running");
@@ -195,7 +250,7 @@ test.describe("Generate tool", () => {
     await expect(ed.locator('[data-tool="generate"]')).not.toHaveAttribute("data-ai-state", "running");
   });
 
-  test("More › Remove background and Animate (frames) adapt the bar and commit", async ({ page }) => {
+  test("More › Remove background and Make it move (frames) adapt the bar and commit", async ({ page }) => {
     const seen = await mockProviders(page, (req) => {
       if (req.path.endsWith("/remove-background")) return { json: { image: { type: "base64", base64: sprite(32, 32) } } };
       if (req.path.endsWith("/animate-with-text-v3")) return { json: { background_job_id: "anim" } };
@@ -205,28 +260,81 @@ test.describe("Generate tool", () => {
       return defaultReply(req);
     });
     await openApp(page);
-    await drawSomething(page);
     await setUpKey(page, "PixelLab", KEY);
     const ed = shadow(page);
     const options = ed.getByRole("button", { name: "Tool options" }).first();
+    // An empty canvas has nothing for More to change: no list at all.
+    await options.click();
+    await expect(ed.getByRole("radio", { name: "Pixel art", exact: true })).toBeVisible();
+    await expect(ed.getByRole("button", { name: "More" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await drawSomething(page);
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("p");
     await options.click();
     await ed.getByRole("button", { name: "More" }).click();
+    const pop = ed.locator(".options-pop");
+    // Grouped by what they do; Edit all frames needs frames to edit.
+    for (const heading of ["Fix", "Redraw", "Frames"]) await expect(pop.locator(".ai-group", { hasText: heading })).toHaveCount(1);
+    await expect(ed.getByRole("radio", { name: "Make it move" })).toBeVisible();
+    await expect(ed.getByRole("radio", { name: "Edit all frames" })).toHaveCount(0);
     await ed.getByRole("radio", { name: "Remove background" }).click();
     await page.keyboard.press("Escape");
+    // The picked action shows as a chip before the prompt; × goes back to words.
+    await expect(ed.getByRole("group", { name: "Action: Remove background" })).toBeVisible();
     await expect(prompt(page)).toHaveAttribute("placeholder", /optional/);
     await ed.getByRole("button", { name: "Remove background" }).click();
-    await ed.getByRole("dialog", { name: "Send to PixelLab?" }).getByRole("button", { name: "Send" }).click();
     await ed.getByRole("button", { name: "Keep" }).click();
     expect(generations(seen).at(-1)!.path).toBe("api.pixellab.ai/v2/remove-background");
+    expect(await undoLabel(page)).toBe("Remove background");
+    // Keep goes back to plain Draw from words.
+    await expect(ed.getByRole("group", { name: /^Action:/ })).toBeHidden();
+    await expect(ed.locator(".ai-go")).toHaveAccessibleName("Generate");
 
     await options.click();
-    await ed.getByRole("radio", { name: "Animate" }).click();
+    await ed.getByRole("button", { name: "More" }).click();
+    await ed.getByRole("radio", { name: "Make it move" }).click();
+    await page.keyboard.press("Escape");
+    await ed.getByRole("group", { name: "Action: Make it move" }).getByRole("button", { name: "Clear" }).click();
+    await expect(ed.getByRole("group", { name: /^Action:/ })).toBeHidden();
+    await options.click();
+    await ed.getByRole("button", { name: "More" }).click();
+    await ed.getByRole("radio", { name: "Make it move" }).click();
     await page.keyboard.press("Escape");
     await generate(page, "walking");
     await expect(ed.locator(".ai-count")).toHaveText("4 frames");
+    await expect(ed.locator(".ai-pill")).toHaveText("Enter to add frames · Esc to discard");
+    // ‹ › step through the frames (the loop stops on the one shown).
+    await ed.getByRole("button", { name: "Next frame" }).click();
+    await expect(ed.locator(".ai-count")).toHaveText("Frame 2 of 4");
     const frames = (await project(page)).frames;
     await ed.getByRole("button", { name: "Add frames" }).click();
     await expect.poll(async () => (await project(page)).frames).toBe(frames + 4);
+  });
+
+  test("scope: a change to this layer, or to the whole picture from an empty layer over art", async ({ page }) => {
+    const seen = await mockProviders(page, (req) => {
+      if (req.path.endsWith("/edit-image-pixen")) return { json: { background_job_id: "edit" } };
+      if (req.path.endsWith("/background-jobs/edit")) return { json: { status: "completed", last_response: { images: [{ type: "base64", base64: sprite(32, 32) }] } } };
+      return defaultReply(req);
+    });
+    await openApp(page);
+    await drawSomething(page);
+    await setUpKey(page, "PixelLab", KEY);
+    const ed = shadow(page);
+    await expect(prompt(page)).toHaveAttribute("placeholder", "Describe a change to this layer");
+    const panel = ed.getByRole("complementary", { name: "Layers" });
+    if (!(await panel.isVisible())) await ed.getByRole("button", { name: "Layers", exact: true }).click();
+    await panel.getByRole("button", { name: "New layer", exact: true }).click();
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("p");
+    await expect(prompt(page)).toHaveAttribute("placeholder", "Describe a change to the whole picture");
+    await generate(page, "make it night");
+    await ed.getByRole("button", { name: "Keep" }).click();
+    // The picture as seen went out, and the change came back as a new layer.
+    const sent = generations(seen).at(-1)!;
+    expect(sent.path).toBe("api.pixellab.ai/v2/edit-image-pixen");
+    await expect.poll(async () => (await project(page)).layers).toBe(3);
   });
 
   test("OpenAI and Gemini create; Gemini's flat background is keyed out", async ({ page }) => {
@@ -264,7 +372,11 @@ test.describe("Generate tool", () => {
     const ed = shadow(page);
     await generate(page, "a cat", "send");
     await expect(ed.locator(".ai-status.ai-error")).toContainText("Your PixelLab account is out of credit.");
-    await expect(ed.getByRole("link", { name: "Open PixelLab" })).toBeVisible();
+    // The full message is in the toast lane; the bar keeps a short line.
+    await expect(ed.locator(".toast").filter({ hasText: "Your PixelLab account is out of credit." })).toBeVisible();
+    const link = ed.getByRole("link", { name: "Open PixelLab" });
+    await expect(link).toBeVisible();
+    expect(await link.evaluate((el) => [getComputedStyle(el).textDecorationLine, getComputedStyle(el).whiteSpace])).toEqual(["none", "nowrap"]);
     status = 429;
     await generate(page, "a cat");
     await expect(ed.locator(".ai-status.ai-error")).toContainText("PixelLab is busy or you've hit its rate limit.");
@@ -289,6 +401,32 @@ test.describe("Generate tool", () => {
     });
     expect(exported).not.toContain("KEYMARKER");
     expect(seen.every((r) => !r.url.includes("KEYMARKER"))).toBe(true);
+    // Autosave and recovery (IndexedDB) never hold the key, and no provider response is cached.
+    await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).length)).toBeGreaterThan(0);
+    await page.waitForTimeout(1500);
+    const stored = await page.evaluate(async () => {
+      const text = async (v: unknown): Promise<string> => {
+        if (v instanceof Blob) return new TextDecoder("latin1").decode(await v.arrayBuffer());
+        if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) return new TextDecoder("latin1").decode(v as ArrayBuffer);
+        if (v && typeof v === "object") return (await Promise.all(Object.values(v).map(text))).join("|");
+        return String(v);
+      };
+      let out = "";
+      for (const { name } of await indexedDB.databases()) {
+        const db = await new Promise<IDBDatabase>((res, rej) => { const r = indexedDB.open(name!); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+        for (const store of db.objectStoreNames) {
+          const all = await new Promise<unknown[]>((res, rej) => { const r = db.transaction(store).objectStore(store).getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+          out += await text(all);
+        }
+        db.close();
+      }
+      const cached: string[] = [];
+      for (const name of await caches.keys()) for (const req of await (await caches.open(name)).keys()) cached.push(req.url);
+      return { out, cached };
+    });
+    expect(stored.out.length).toBeGreaterThan(0);
+    expect(stored.out).not.toContain("KEYMARKER");
+    expect(stored.cached.filter((u) => PROVIDERS.test(u))).toEqual([]);
     // Remembered: the device copy replaces the tab copy.
     await shadow(page).getByRole("button", { name: "Tool options" }).first().click();
     await shadow(page).getByRole("button", { name: "AI providers…" }).click();
@@ -309,9 +447,11 @@ test.describe("Generate tool", () => {
     // AI was set up before, but this browser has no key: the bar offers to add one.
     await expect(ed.getByText("Add a key to start.")).toBeVisible();
     await ed.getByRole("button", { name: "Add key" }).click();
-    const dialog = ed.getByRole("dialog", { name: "AI providers" });
+    const dialog = ed.getByRole("dialog", { name: "Generate with AI" });
     await expect(dialog).toBeVisible();
-    await dialog.locator('input[type="password"]').fill(KEY);
+    // A short window: the actions scroll with the text instead of covering it.
+    expect(await dialog.locator(".actions").evaluate((el) => getComputedStyle(el).position)).toBe("static");
+    await keyField(page).fill(KEY);
     await dialog.getByRole("button", { name: "Check and save" }).click();
     await expect(dialog).toBeHidden();
     const field = prompt(page);
@@ -331,7 +471,7 @@ test.describe("Generate tool", () => {
     await expect(ed.locator(".ai-bar")).toHaveAttribute("data-phase", "results");
     const keep = ed.getByRole("button", { name: "Keep" });
     if (!(await keep.isVisible())) await ed.locator(".quick-options").click();
-    await expect(ed.locator(".options-pop .ai-bar, .bar.ctx .ai-bar")).toContainText("1 of 1");
+    await expect(ed.locator(".options-pop .ai-bar, .bar.ctx .ai-bar").getByRole("button", { name: "Discard" })).toBeVisible();
     const keepBox = (await keep.boundingBox())!;
     expect(keepBox.x + keepBox.width).toBeLessThanOrEqual(280);
     expect(keepBox.y + keepBox.height).toBeLessThanOrEqual(280);
@@ -365,9 +505,11 @@ test.describe("Generate tool: guards and recovery", () => {
       if (req.method === "POST") await new Promise((r) => setTimeout(r, 300));
       return defaultReply(req);
     });
+    await savedKeyWithoutNotice(page);
     await openApp(page);
-    await setUpKey(page, "PixelLab", KEY);
     const ed = shadow(page);
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("p");
     await prompt(page).fill("a sword");
     await prompt(page).press("Enter");
     const notice = ed.getByRole("dialog", { name: "Send to PixelLab?" });
@@ -378,7 +520,7 @@ test.describe("Generate tool: guards and recovery", () => {
     await page.keyboard.up("Enter");
     await expect(notice).toBeVisible();
     expect(generations(seen)).toEqual([]);
-    await expect(notice).toContainText("Your prompt and, when you change part of the picture, the pixels in and around that area go directly");
+    await expect(notice).toContainText("Your words, your colors and the pixels being changed");
     await notice.getByRole("button", { name: "Send" }).click();
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     await ed.getByRole("button", { name: "Discard" }).click();
@@ -398,12 +540,14 @@ test.describe("Generate tool: guards and recovery", () => {
       return defaultReply(req);
     });
     const ed = shadow(page);
+    // Each provider's first model shows; the rest are folded under Other models.
     await ed.getByRole("button", { name: "Tool options" }).first().click();
-    await ed.getByRole("radio", { name: "Pixel art Pro", exact: true }).click();
+    await expect(ed.getByRole("radio", { name: "Pixel art Pro", exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    // The chip names the model; the provider is in its tooltip.
+    await pickModel(page, "Pixel art Pro");
+    // The chip names the model; where it sends and the cost are in its tooltip.
     await expect(ed.locator(".ai-chip")).toHaveText("Pixel art Pro");
-    await expect(ed.locator(".ai-chip")).toHaveAttribute("data-tip", /PixelLab/);
+    await expect(ed.locator(".ai-chip")).toHaveAttribute("data-tip", /Sends to PixelLab/);
     await generate(page, "a knight");
     await expect(ed.locator(".ai-count")).toHaveText("1 of 3");
     await ed.getByRole("button", { name: "Next result" }).click();
@@ -423,7 +567,7 @@ test.describe("Generate tool: guards and recovery", () => {
     const toast = ed.locator(".ai-offer");
     await expect(toast).toContainText("Results discarded");
     await toast.getByRole("button", { name: "Undo" }).click();
-    await expect(ed.locator(".ai-count")).toHaveText("1 of 1");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     await ed.getByRole("button", { name: "Keep" }).click();
     await expect.poll(async () => (await project(page)).layers).toBe(2);
   });
@@ -495,7 +639,7 @@ test.describe("Generate tool: guards and recovery", () => {
     const p = await docToClient(page, 24, 24);
     await page.touchscreen.tap(p.x, p.y);
     await expect(ed.locator(".ai-pill")).toHaveClass(/ai-flash/);
-    await expect(ed.locator(".ai-count")).toHaveText("1 of 1");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     await ed.getByRole("button", { name: "Keep" }).click();
     // The box was not dropped by the tap: Keep wrote inside it only.
     const px = await flat(page);
@@ -508,8 +652,8 @@ test.describe("Generate tool: guards and recovery", () => {
     await openApp(page);
     await openGenerateRow(page);
     const ed = shadow(page);
-    const dialog = ed.getByRole("dialog", { name: "AI providers" });
-    await dialog.locator('input[type="password"]').fill("pl test “key”");
+    const dialog = setupDialog(page);
+    await keyField(page).fill("pl test “key”");
     await dialog.getByRole("button", { name: "Check and save" }).click();
     await expect(dialog.getByRole("alert")).toHaveText("That key has characters that can't be right. Paste it again.");
     expect(seen).toEqual([]);
@@ -519,7 +663,10 @@ test.describe("Generate tool: guards and recovery", () => {
     await ed.getByRole("button", { name: "Discard" }).click();
     await ed.getByRole("button", { name: "Tool options" }).first().click();
     await ed.getByRole("button", { name: "AI providers…" }).click();
+    // Turn off asks once more, in place.
     await dialog.getByRole("button", { name: "Turn off AI" }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Remove keys and turn off?" }).click();
     await expect(dialog).toBeHidden();
     await expect(ed.locator('[data-tool="generate"]')).toBeHidden();
     const left = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("pixiful:ai")));

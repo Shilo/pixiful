@@ -130,14 +130,24 @@ export async function openGenerateRow(page: Page): Promise<void> {
   await ed.getByRole("menuitem", { name: /Generate with AI/ }).click();
 }
 
+/** The setup dialog: "Generate with AI" when it sets AI up, "AI providers" from the popover. */
+export function setupDialog(page: Page) {
+  return shadow(page).getByRole("dialog", { name: /^(Generate with AI|AI providers)$/ });
+}
+
+/** The key field (a text field drawn as dots, or a password field where the browser can't). */
+export function keyField(page: Page) {
+  return setupDialog(page).locator(".ai-key-field");
+}
+
 /** Setup: choose a provider, paste a key, check and save. The Generate tool is then selected. */
 export async function setUpKey(page: Page, provider: "PixelLab" | "OpenAI" | "Gemini", key: string, remember = true): Promise<void> {
   const ed = shadow(page);
-  const dialog = ed.getByRole("dialog", { name: "AI providers" });
+  const dialog = setupDialog(page);
   if (!(await dialog.isVisible())) await openGenerateRow(page);
   await expect(dialog).toBeVisible();
   await dialog.getByRole("radio", { name: new RegExp(provider) }).check();
-  await dialog.locator('input[type="password"]').fill(key);
+  await keyField(page).fill(key);
   const box = dialog.getByRole("checkbox", { name: "Remember on this device" });
   if ((await box.isChecked()) !== remember) await box.click();
   await dialog.getByRole("button", { name: "Check and save" }).click();
@@ -149,14 +159,18 @@ export function prompt(page: Page) {
   return shadow(page).getByRole("textbox", { name: "What to draw" });
 }
 
-/** Types a prompt, presses Enter and answers the first-send notice when it shows. */
+/**
+ * Types a prompt and presses Enter. "send" answers the first-send notice if it shows (saving a key
+ * in setup accepts it, so after setUpKey it usually doesn't).
+ */
 export async function generate(page: Page, words: string, notice: "send" | "none" = "none"): Promise<void> {
   await prompt(page).fill(words);
   await prompt(page).press("Enter");
   if (notice === "send") {
-    const d = shadow(page).getByRole("dialog", { name: /^Send to / });
-    await expect(d).toBeVisible();
-    await d.getByRole("button", { name: "Send" }).click();
+    const ed = shadow(page);
+    const d = ed.getByRole("dialog", { name: /^Send to / });
+    await expect(d.or(ed.locator('.ai-bar:not([data-phase="idle"]), .ai-status.ai-error')).first()).toBeVisible();
+    if (await d.isVisible()) await d.getByRole("button", { name: "Send" }).click();
   }
 }
 

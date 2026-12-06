@@ -103,10 +103,12 @@ test.describe("accessibility", () => {
       expect(r.violations.map((v) => `${where}: ${v.id} :: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ") + " " + (n.any[0]?.message ?? "")).join(" || ")}`)).toEqual([]);
     };
     await openGenerateRow(page);
-    await expect(ed.getByRole("dialog", { name: "AI providers" })).toBeVisible();
+    await expect(ed.getByRole("dialog", { name: "Generate with AI" })).toBeVisible();
     await check("setup");
     await setUpKey(page, "PixelLab", "pl-test-a11y-0000");
     await check("idle");
+    // Saving the key accepted the notice; forget that so the notice itself is checked too.
+    await page.evaluate(() => localStorage.removeItem("pixiful:ai:notice:pixellab"));
     await generate(page, "a frog");
     const notice = ed.getByRole("dialog", { name: "Send to PixelLab?" });
     await expect(notice).toBeVisible();
