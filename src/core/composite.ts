@@ -101,7 +101,11 @@ function normalOver(dst: Uint32Array, src: Uint32Array, w: number, r: Rect, opac
   for (let y = r.y, yEnd = r.y + r.h; y < yEnd; y++) {
     for (let i = y * w + r.x, end = i + r.w; i < end; i++) {
       const s = src[i]!;
-      if (s === 0) continue;
+      if (s === 0) {
+        // Skip transparent runs eight pixels per test.
+        while (i + 8 < end && (src[i + 1]! | src[i + 2]! | src[i + 3]! | src[i + 4]! | src[i + 5]! | src[i + 6]! | src[i + 7]! | src[i + 8]!) === 0) i += 8;
+        continue;
+      }
       const a = s >>> 24;
       const m = mode[a]!;
       if (m === COPY) {
@@ -142,7 +146,10 @@ function blendOverRect(dst: Uint32Array, src: Uint32Array, w: number, r: Rect, b
   for (let y = r.y, yEnd = r.y + r.h; y < yEnd; y++) {
     for (let i = y * w + r.x, end = i + r.w; i < end; i++) {
       const s = src[i]!;
-      if (s === 0) continue;
+      if (s === 0) {
+        while (i + 8 < end && (src[i + 1]! | src[i + 2]! | src[i + 3]! | src[i + 4]! | src[i + 5]! | src[i + 6]! | src[i + 7]! | src[i + 8]!) === 0) i += 8;
+        continue;
+      }
       const d = dst[i]!;
       if (fast && d >>> 24 === 0) dst[i] = (s & 0xffffff) | fast[s >>> 24]!;
       else dst[i] = blend(d, s, op255);
