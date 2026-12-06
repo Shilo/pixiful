@@ -648,30 +648,24 @@ export class Editor {
 
   canPaint(): boolean {
     if (this.hostTool !== null) return false;
-    if (this.playing) {
-      this.events.emit("refused", { code: "playback", message: "Pause playback to edit." });
-      return false;
-    }
-    if (this.displayReadOnly !== null) {
-      const message = this.displayReadOnly || "This view is a preview. Switch to the source artwork to draw.";
-      this.events.emit("refused", { code: "display-read-only", message });
-      return false;
-    }
-    const refusal = this.doc.writeRefusal(this.activeLayerId, this.activeFrameId);
-    if (refusal) {
-      this.events.emit("refused", refusal);
-      return false;
-    }
-    const layer = this.activeLayer;
-    if (layer.locked) {
-      this.events.emit("notice", { message: `“${layer.name}” is locked. Unlock it in Layers to draw.`, tone: "info" });
-      return false;
-    }
-    if (!layer.visible) {
-      this.events.emit("notice", { message: `“${layer.name}” is hidden. Show it to draw.`, tone: "info" });
-      return false;
-    }
-    return true;
+    const r = this.paintRefusal();
+    if (r && "code" in r) this.events.emit("refused", r);
+    else if (r) this.events.emit("notice", { message: r.message, tone: "info" });
+    return !r;
+  }
+
+  /**
+   * Why a cel (the active one by default) can't be painted now, or null. Reports nothing:
+   * a `Refusal` comes from playback, a preview display or policy; a bare message means a locked or hidden layer.
+   */
+  paintRefusal(layerId = this.activeLayerId, frameId = this.activeFrameId): Refusal | { message: string } | null {
+    if (this.playing) return { code: "playback", message: "Pause playback to edit." };
+    if (this.displayReadOnly !== null) return { code: "display-read-only", message: this.displayReadOnly || "This view is a preview. Switch to the source artwork to draw." };
+    const refusal = this.doc.writeRefusal(layerId, frameId);
+    if (refusal) return refusal;
+    const layer = this.doc.layer(layerId)!;
+    if (layer.locked) return { message: `“${layer.name}” is locked. Unlock it in Layers to draw.` };
+    return layer.visible ? null : { message: `“${layer.name}” is hidden. Show it to draw.` };
   }
 
   pointerDown(p: PointerInput): void {

@@ -114,8 +114,10 @@ export function failureMessage(
         ? `${p} can change at most ${extra.limit.width}×${extra.limit.height} pixels at once. Select a smaller area.`
         : `${p} can't change an area this large at once. Select a smaller area.`;
     case "unsupported": return `${extra.model ?? "This model"} can't do this. Choose another model.`;
-    case "invalid": return `${p} rejected the request. This is likely a Pixiful bug.${f.detail ? ` Details: ${f.detail}` : ""}`;
-    case "network": return `Couldn't reach ${p}. Check your connection; if this keeps happening, check your key in AI providers.`;
+    // The raw reply stays under Details; the person gets something they can act on.
+    case "invalid": return `${p} couldn't process this request. Try different words or another model.`;
+    // Only OpenAI answers a bad key without CORS headers, which looks like a dropped connection.
+    case "network": return `Couldn't reach ${p}. Check your connection${/openai/i.test(p) ? "; if this keeps happening, check your key in AI providers" : ""}.`;
     case "timeout": return `${p} took too long and Pixiful stopped waiting. ${p} may still bill for this request.`;
     case "cancelled": return `Stopped. ${p} may still bill for this request.`;
     case "bad-response": return `${p} didn't return an image. Try again or rephrase.`;
@@ -350,7 +352,7 @@ export class AiRuntime {
       code = "unavailable";
       init = { detail: redact(String(e), key) };
     }
-    const shown = code === "forbidden" || code === "invalid" ? init.detail : undefined;
+    const shown = code === "forbidden" ? init.detail : undefined;
     const message = failureMessage({ code, ...(init.retryAfterMs !== undefined && { retryAfterMs: init.retryAfterMs }), ...(shown && { detail: shown }) }, label, extra);
     return fail(code, redact(message, key), init);
   }
@@ -556,7 +558,8 @@ export class AiRuntime {
       const images = result?.images ?? [];
       if (!images.length) throw fail("bad-response", failureMessage({ code: "bad-response" }, P));
       const warnings: AiWarning[] = (result.warnings ?? []).map((w) => ({ code: w.code, message: redact(w.message, key) }));
-      for (const img of output === "frames" ? images : images.slice(0, plan.count)) {
+      // Every image the one call returned is kept (Pro answers small sizes with many at one price).
+      for (const img of images) {
         let r: AiRaster;
         try {
           r = img.image instanceof Blob ? await this.codec.decode(img.image) : img.image;
@@ -648,12 +651,14 @@ export class AiRuntime {
       const message = m === "new-layer" && !ed.doc.can("layers") ? "This app doesn't allow new layers here." : "This app doesn't allow AI to change this drawing.";
       return { ok: false, code: "policy", message };
     }
-    const t = { layerId: rec.layerId, frameId: rec.frameId, x: rec.window.x, y: rec.window.y, label: rec.label };
     const c = outcome.candidates[index];
+    // A result of another size (Resize) is centered on the window, as the preview shows it.
+    const w = rec.window, r = c?.raster;
+    const t = { layerId: rec.layerId, frameId: rec.frameId, x: w.x + (r ? (w.width - r.width) >> 1 : 0), y: w.y + (r ? (w.height - r.height) >> 1 : 0), label: rec.label };
     let res: AiCommitResult;
     if (m === "frames") res = commitFrames(ed, t, outcome.candidates.map((x) => x.raster), { ...(rec.frames && { into: rec.frames }), ...(rec.mask && { mask: rec.mask }) });
     else if (!c) return { ok: false, code: "empty", message: failureMessage({ code: "empty" }, "") };
-    else if (m === "new-layer") res = commitNewLayer(ed, t, rec.source ? changesOnly(c.raster, rec.source) : c.raster);
+    else if (m === "new-layer") res = commitNewLayer(ed, { ...t, layerId: this.coverLayer(rec) }, rec.source ? changesOnly(c.raster, rec.source) : c.raster);
     else res = commitReplace(ed, t, c.raster, rec.mask ?? (rec.scope === "create" ? alphaMask(c.raster) : undefined));
     if (res.ok) {
       const seed = rec.seeds[m === "frames" ? 0 : index];
@@ -661,6 +666,22 @@ export class AiRuntime {
       this.emit({ type: "commit", runId: outcome.runId, mode: m, layerId: res.layerId, frameIds: res.frameIds, label: res.label, provenance });
     }
     return res;
+  }
+
+  /**
+   * The layer a new result layer goes above: the captured one, or, for a box edit (made from the
+   * picture as seen), the topmost visible layer with pixels in the box, so the change is never hidden.
+   */
+  private coverLayer(rec: RunRecord): string {
+    const doc = this.editor.doc;
+    if (!rec.source || !doc.layer(rec.layerId)) return rec.layerId;
+    const r = { x: rec.window.x, y: rec.window.y, w: rec.window.width, h: rec.window.height };
+    for (let i = doc.layers.length - 1; i > doc.layerIndex(rec.layerId); i--) {
+      const l = doc.layers[i]!;
+      const cel = l.visible && l.opacity > 0 ? doc.peekCel(l.id, rec.frameId) : undefined;
+      if (cel && anyPixel(cel.data, cel.width, r)) return l.id;
+    }
+    return rec.layerId;
   }
 
   /** Aborts every run (providers cancel remote jobs), drops providers and in-memory keys. */

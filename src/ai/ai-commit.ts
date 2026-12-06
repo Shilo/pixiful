@@ -32,8 +32,13 @@ export function generatedName(text: string): string {
   return `Generated: ${short || "image"}`;
 }
 
-/** Runs `fn`, turning budget, busy and policy errors into refusals (the batch has already reverted). */
-function guarded(fn: () => AiCommitResult): AiCommitResult {
+/**
+ * Runs `fn`, turning budget, busy and policy errors into refusals (the batch has already reverted).
+ * The editor's own refusal notices stay quiet meanwhile: the caller shows the returned message once.
+ */
+function guarded(editor: Editor, fn: () => AiCommitResult): AiCommitResult {
+  const quiet = editor.quietRefusals;
+  editor.quietRefusals = true;
   try {
     return fn();
   } catch (e) {
@@ -46,6 +51,8 @@ function guarded(fn: () => AiCommitResult): AiCommitResult {
       return { ok: false, code: reason?.code === "budget" ? "memory" : "policy", message: reason?.message || message };
     }
     throw e;
+  } finally {
+    editor.quietRefusals = quiet;
   }
 }
 
@@ -103,7 +110,7 @@ function uniqueName(editor: Editor, base: string): string {
 
 /** Adds a layer above the captured one (or on top when it is gone) holding the result. */
 export function commitNewLayer(editor: Editor, t: CommitTarget, r: AiRaster): AiCommitResult {
-  return guarded(() => {
+  return guarded(editor, () => {
     const pending = settle(editor);
     if (pending) return pending;
     const doc = editor.doc;
@@ -124,31 +131,12 @@ export function commitNewLayer(editor: Editor, t: CommitTarget, r: AiRaster): Ai
   });
 }
 
-/** Whether the captured cel may be painted, with the same checks as a brush stroke. */
-function paintable(editor: Editor, layerId: string, frameId: string): boolean {
-  if (!editor.canPaint()) return false;
-  if (editor.activeLayerId === layerId && editor.activeFrameId === frameId) return true;
-  const doc = editor.doc;
-  const refusal = doc.writeRefusal(layerId, frameId);
-  if (refusal) {
-    editor.events.emit("refused", refusal);
-    return false;
-  }
-  const layer = doc.layer(layerId)!;
-  if (layer.locked || !layer.visible) {
-    editor.events.emit("notice", { message: `“${layer.name}” is ${layer.locked ? "locked" : "hidden"}.`, tone: "info" });
-    return false;
-  }
-  return true;
-}
-
-/** Why the captured cel may not be painted (the editor's own reason), or null when it may. */
+/**
+ * Why the CAPTURED cel may not be painted (a brush stroke's checks, for that cel rather than
+ * the active one), or null. Emits nothing, so the caller reports the reason exactly once.
+ */
 function paintRefusal(editor: Editor, layerId: string, frameId: string): string | null {
-  let said = "";
-  const off = [editor.events.on("refused", (x) => void (said ||= x.message)), editor.events.on("notice", (x) => void (said ||= x.message))];
-  const ok = paintable(editor, layerId, frameId);
-  for (const f of off) f();
-  return ok ? null : said || "This layer can't be changed right now.";
+  return editor.paintRefusal(layerId, frameId)?.message ?? null;
 }
 
 /**
@@ -156,7 +144,7 @@ function paintRefusal(editor: Editor, layerId: string, frameId: string): string 
  * mask when given (else over the whole raster), as one CelEdit.
  */
 export function commitReplace(editor: Editor, t: CommitTarget, r: AiRaster, mask?: AiMask): AiCommitResult {
-  return guarded(() => {
+  return guarded(editor, () => {
     const pending = settle(editor);
     if (pending) return pending;
     const doc = editor.doc;
@@ -194,7 +182,7 @@ export function commitReplace(editor: Editor, t: CommitTarget, r: AiRaster, mask
  * captured layer. Inside the mask only, when one is given.
  */
 export function commitFrames(editor: Editor, t: CommitTarget, rasters: readonly AiRaster[], opts: { into?: readonly string[]; mask?: AiMask } = {}): AiCommitResult {
-  return guarded(() => {
+  return guarded(editor, () => {
     const pending = settle(editor);
     if (pending) return pending;
     const doc = editor.doc;
