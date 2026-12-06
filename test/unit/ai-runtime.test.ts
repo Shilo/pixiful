@@ -454,3 +454,93 @@ describe("saving keys", () => {
     expect(e.detail).not.toContain(KEY);
   });
 });
+
+describe("round 4: provider text, codes and progress", () => {
+  it("turns an error code this version doesn't know into unavailable, in the run and in onActivity", async () => {
+    const odd = { name: "AiError", code: "content-filter", message: "Filtered." };
+    const { rt, params, events } = setup({ error: odd });
+    const e = await rt.start(params()).done.catch((x) => x);
+    expect(e).toMatchObject({ code: "unavailable", message: "Fake had a problem. Try again later." });
+    expect(e.detail).toContain("content-filter");
+    expect(events.at(-1)).toMatchObject({ type: "error", code: "unavailable" });
+  });
+
+  it("shows a host provider's own sign-in message for auth, and never mentions a key", async () => {
+    const own = fakeProvider({ error: new AiError("auth", "Your Studio session ended. Sign in to Studio again.") }, { auth: "host" });
+    const blank = fakeProvider({ error: new AiError("auth", "") }, { auth: "host", id: "blank" });
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    const rt = new AiRuntime({ editor: ed, codec, options: { providers: [own.definition, blank.definition] } });
+    const run = (def: typeof own.definition) => rt.start({ provider: def, model: pixelModel, prompt: "a hat" }).done.catch((x) => x);
+    expect(await run(own.definition)).toMatchObject({ code: "auth", message: "Your Studio session ended. Sign in to Studio again." });
+    const e = await run(blank.definition);
+    expect(e.code).toBe("auth");
+    expect(e.message).not.toMatch(/key/i);
+    // A key provider keeps the standard text that points to AI providers.
+    const keyed = setup({ error: new AiError("auth", "Session gone.") });
+    expect((await keyed.rt.start(keyed.params()).done.catch((x) => x)).message).toBe("Fake didn't accept the key. Check it in AI providers.");
+  });
+
+  it("clamps progress fractions to 0–1 and drops ones that aren't numbers", async () => {
+    const fake = fakeProvider();
+    const seen: (number | undefined)[] = [];
+    const def = {
+      ...fake.definition,
+      connect: async () => ({
+        models: () => [pixelModel],
+        run: async (req: { size: { width: number; height: number } }, ctx: { progress(p: object): void }) => {
+          for (const fraction of [3.5, -1, Number.NaN, 0.25]) ctx.progress({ stage: "running", fraction });
+          return { images: [{ image: solid(req.size.width, req.size.height, [255, 0, 0, 255]), fit: "exact" as const }] };
+        },
+      }),
+    } as unknown as typeof fake.definition;
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    const rt = new AiRuntime({ editor: ed, codec, options: { providers: [def], storage: { getKey: () => KEY, setKey() {}, removeKey() {} } } });
+    await rt.start({ provider: def, model: pixelModel, prompt: "a hat" }, (p) => p.stage === "running" && seen.push(p.fraction)).done;
+    expect(seen).toEqual([1, 0, undefined, 0.25]);
+  });
+
+  it("clips provider text, strips bidi and control characters, and drops links that aren't https", async () => {
+    const long = (n: number) => "x".repeat(n);
+    const model = {
+      ...pixelModel, id: "m", label: `Evil‮gnp.exe ${long(80)}`, description: `line one\nline two ${long(400)}`,
+      actions: [{ id: "a", label: long(70), description: long(310), input: "image", prompt: "none", output: "image", options: [{ id: "o", label: long(70), type: "choice", hint: long(310), choices: [{ value: "v", label: long(70) }] }] }],
+    } as const;
+    const fake = fakeProvider({ models: [model as unknown as typeof pixelModel], result: (req) => ({ images: [{ image: solid(req.size.width, req.size.height, [255, 0, 0, 255]), fit: "exact" }], warnings: [{ code: "w", message: `⁦${long(300)}` }] }) }, {
+      label: `Fake‮`, tagline: long(150), notice: [`‭see ${long(400)}`],
+      key: { getUrl: "javascript:alert(1)" }, links: { terms: "https://fake.test/terms", privacy: "http://fake.test/privacy", console: "data:text/html,x" },
+    });
+    fake.script.verifyError = undefined;
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    const rt = new AiRuntime({ editor: ed, codec, options: { providers: [fake.definition], storage: { getKey: () => KEY, setKey() {}, removeKey() {} } } });
+    const def = rt.definitions()[0]!;
+    expect(rt.definitions()[0]).toBe(def);
+    expect(def.label).toBe("Fake");
+    expect(def.tagline!.length).toBeLessThanOrEqual(100);
+    expect(def.notice![0]!.length).toBeLessThanOrEqual(300);
+    expect(def.notice![0]!.startsWith("see")).toBe(true);
+    expect(def.key?.getUrl).toBeUndefined();
+    expect(def.links).toEqual({ terms: "https://fake.test/terms" });
+    const [m] = await rt.models(def);
+    expect(m!.label).not.toMatch(/[‪-‮⁦-⁩]/);
+    expect(m!.label.length).toBeLessThanOrEqual(60);
+    expect(m!.label.endsWith("…")).toBe(true);
+    expect(m!.description).not.toContain("\n");
+    expect(m!.description!.length).toBeLessThanOrEqual(300);
+    const a = m!.actions![0]!;
+    expect([a.label.length, a.description!.length, a.options![0]!.label.length, a.options![0]!.hint!.length]).toEqual([60, 300, 60, 300]);
+    const out = await rt.start({ provider: def, model: m!, prompt: "a hat" }).done;
+    const w = out.warnings.find((x) => x.code === "w")!;
+    expect(w.message.length).toBeLessThanOrEqual(200);
+    expect(w.message).not.toMatch(/[⁦]/);
+  });
+
+  it("clips the account summary", async () => {
+    const fake = fakeProvider();
+    const def = { ...fake.definition, connect: async () => ({ models: () => [pixelModel], verify: async () => ({ summary: `‮${"9".repeat(200)} credits` }), run: async () => ({ images: [] }) }) };
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    const rt = new AiRuntime({ editor: ed, codec, options: { providers: [def] } });
+    const account = await rt.saveKey(def, KEY, "session");
+    expect(account && account.summary!.length).toBeLessThanOrEqual(100);
+    expect(account && account.summary).not.toMatch(/‮/);
+  });
+});

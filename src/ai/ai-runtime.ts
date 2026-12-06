@@ -103,11 +103,12 @@ export type AiCommitResult =
 export function failureMessage(
   f: { code: string; message?: string; retryAfterMs?: number; detail?: string },
   p: string,
-  extra: { model?: string; limit?: { width: number; height: number } } = {},
+  extra: { model?: string; limit?: { width: number; height: number }; keyless?: boolean } = {},
 ): string {
   const secs = f.retryAfterMs ? Math.ceil(f.retryAfterMs / 1000) : 0;
   switch (f.code) {
-    case "auth": return `${p} didn't accept the key. Check it in AI providers.`;
+    // A host or keyless provider has no key to check: its own message, else this.
+    case "auth": return extra.keyless ? `${p} needs you to sign in again.` : `${p} didn't accept the key. Check it in AI providers.`;
     case "forbidden": return `Your ${p} account can't use this model yet.`;
     case "quota": return `Your ${p} account is out of credit. Add credit in your ${p} account, then try again.`;
     case "rate-limit": return `${p} is busy or you've hit its rate limit. Try again${secs ? ` in ${secs} seconds` : " later"}.`;
@@ -227,6 +228,7 @@ export class AiRuntime {
   private readonly memoryKeys = new Map<string, string>();
   private readonly memoryPrefs = new Map<string, string | null>();
   private readonly records = new WeakMap<AiRunOutcome, RunRecord>();
+  private readonly tidied = new WeakMap<AiProviderDefinition, AiProviderDefinition>();
   private active: { runId: string; abort(why: "stop" | "timeout" | "destroy"): void } | null = null;
   private seq = 0;
 
@@ -252,7 +254,23 @@ export class AiRuntime {
       // A host's list that throws hides AI for now, like [].
     }
     // Entries that aren't objects with a string id and label are dropped, never thrown on.
-    return (Array.isArray(list) ? (list as AiProviderDefinition[]) : []).filter((d) => entry(d) && /^[a-z0-9-]{1,32}$/.test(d.id) && KNOWN_AUTH.includes(d.auth));
+    return (Array.isArray(list) ? (list as AiProviderDefinition[]) : []).filter((d) => entry(d) && /^[a-z0-9-]{1,32}$/.test(d.id) && KNOWN_AUTH.includes(d.auth)).map((d) => {
+      // Bounded text and https links only; the same object each time, so identity holds.
+      let t = this.tidied.get(d);
+      if (!t) this.tidied.set(d, t = tidy({
+        ...d,
+        links: d.links && Object.fromEntries(Object.entries(d.links).filter(([, u]) => https(u))),
+        key: d.key && { ...d.key, getUrl: https(d.key.getUrl) ? d.key.getUrl : undefined },
+        notice: d.notice?.map((n) => bound(n, 300)),
+      } as AiProviderDefinition));
+      return t;
+    });
+  }
+
+  /** The provider's free account check, its summary bounded. */
+  private async verify(def: AiProviderDefinition, provider: AiProvider, key: string | null): Promise<AiAccount | void> {
+    const a = await this.free(def, key, (s) => (provider.verify ? provider.verify(s, { fetch: this.fetchFn }) : Promise.resolve()));
+    return a ? tidy(a) : a;
   }
 
   // ───────── keys, notice and preferences ─────────
@@ -276,9 +294,9 @@ export class AiRuntime {
     try {
       provider = await def.connect(k);
     } catch (e) {
-      throw this.failure(e, def.label, k, null);
+      throw this.failure(e, def, k, null);
     }
-    const account = await this.free(def, k, (s) => (provider.verify ? provider.verify(s, { fetch: this.fetchFn }) : Promise.resolve()));
+    const account = await this.verify(def, provider, k);
     const s = this.options.storage;
     try {
       if (s) await s.setKey(def.id, k, persistence);
@@ -299,7 +317,7 @@ export class AiRuntime {
 
   async account(def: AiProviderDefinition): Promise<AiAccount | void> {
     const { provider, key } = await this.connect(def);
-    return this.free(def, key, (s) => (provider.verify ? provider.verify(s, { fetch: this.fetchFn }) : Promise.resolve()));
+    return this.verify(def, provider, key);
   }
 
   async models(def: AiProviderDefinition): Promise<readonly AiModelInfo[]> {
@@ -346,7 +364,7 @@ export class AiRuntime {
       return { provider: await c.provider, key };
     } catch (e) {
       // Classified here, while the key is known, so a thrown message never carries it.
-      throw this.failure(e, def.label, key, null);
+      throw this.failure(e, def, key, null);
     }
   }
 
@@ -359,7 +377,7 @@ export class AiRuntime {
     try {
       return await fn(c.signal);
     } catch (e) {
-      throw this.failure(e, def.label, key, c.signal.aborted ? (this.life.signal.aborted ? "cancelled" : "timeout") : null);
+      throw this.failure(e, def, key, c.signal.aborted ? (this.life.signal.aborted ? "cancelled" : "timeout") : null);
     } finally {
       clearTimeout(timer);
       this.life.signal.removeEventListener("abort", onDestroy);
@@ -367,14 +385,17 @@ export class AiRuntime {
   }
 
   /** §10 classification of anything a provider throws (without the verify step). */
-  private failure(e: unknown, label: string, key: string | null, aborted: "cancelled" | "timeout" | null, extra: Parameters<typeof failureMessage>[2] = {}): AiError {
+  private failure(e: unknown, def: AiProviderDefinition, key: string | null, aborted: "cancelled" | "timeout" | null, extra: Parameters<typeof failureMessage>[2] = {}): AiError {
     const name = (e as { name?: unknown })?.name;
+    const keyless = def.auth !== "key";
     let code: AiErrorCode;
     let init: { status?: number; retryAfterMs?: number; detail?: string } = {};
     if (aborted) code = aborted;
     else if (isAiError(e)) {
-      code = e.code;
-      const detail = e.detail || e.message;
+      // An unknown code keeps the onActivity union true; the original goes under Details.
+      // A code is known when failureMessage has words for it (an AiErrorCode or a core refusal).
+      code = failureMessage(e, "") !== failureMessage({ code: "" }, "") ? e.code : "unavailable";
+      const detail = (code !== e.code ? `${e.code}: ` : "") + (e.detail || e.message);
       init = { ...(e.status !== undefined && { status: e.status }), ...(e.retryAfterMs !== undefined && { retryAfterMs: e.retryAfterMs }), ...(detail && { detail: clip(detail, key) }) };
     } else if (name === "AbortError") code = "cancelled";
     else if (e instanceof TypeError || name === "TypeError") code = "network";
@@ -383,8 +404,9 @@ export class AiRuntime {
       init = { detail: clip(text(e), key) };
     }
     // A provider's own short message wins for codes where it can say more than the standard text.
-    const own = SPECIFIC.includes(code) && isAiError(e) ? short(redact(e.message, key)) : "";
-    const message = own || failureMessage({ code, ...(init.retryAfterMs !== undefined && { retryAfterMs: init.retryAfterMs }) }, label, extra);
+    // For a host provider, so does its sign-in message: there is no key to fix.
+    const own = (SPECIFIC.includes(code) || (keyless && code === "auth")) && isAiError(e) && code === e.code ? short(redact(e.message, key)) : "";
+    const message = own || failureMessage({ code, ...(init.retryAfterMs !== undefined && { retryAfterMs: init.retryAfterMs }) }, def.label, { ...extra, keyless });
     return fail(code, redact(message, key), init);
   }
 
@@ -567,10 +589,11 @@ export class AiRuntime {
     this.active = { runId, abort };
 
     const started = this.now();
-    const progress = (pr: AiProgress) => {
+    const progress = ({ fraction: f, ...pr }: AiProgress) => {
       if (why) return;
       try {
-        onProgress?.({ ...pr, elapsedMs: this.now() - started });
+        // A fraction outside 0–1 (or not a number) never reaches the bar as "350%".
+        onProgress?.({ ...pr, fraction: f! >= 0 ? Math.min(1, f!) : f! < 0 ? 0 : undefined, elapsedMs: this.now() - started });
       } catch {
         // The surface's progress callback never stops a run.
       }
@@ -585,7 +608,7 @@ export class AiRuntime {
         ({ provider, key } = await this.connect(def));
       } catch (e) {
         // "Add a key" stays as written; anything else thrown while connecting is classified.
-        throw isAiError(e) && e.code === "auth" ? e : this.failure(e, P, key, null);
+        throw isAiError(e) && e.code === "auth" ? e : this.failure(e, def, key, null);
       }
       if (why) return aborted;
       let result: AiResult;
@@ -595,10 +618,10 @@ export class AiRuntime {
       } catch (e) {
         if (why) return aborted;
         const extra = { model: model.label, ...(plan.limits && { limit: { width: plan.limits.maxWidth, height: plan.limits.maxHeight } }) };
-        const f = this.failure(e, P, key, null, extra);
+        const f = this.failure(e, def, key, null, extra);
         if (f.code === "network" && provider.verify) {
           try {
-            await this.free(def, key, (s) => provider.verify!(s, { fetch: this.fetchFn }));
+            await this.verify(def, provider, key);
           } catch (v) {
             if (isAiError(v) && v.code === "auth") throw v;
           }
@@ -610,7 +633,7 @@ export class AiRuntime {
       const output = action?.output ?? "image";
       const images = result?.images ?? [];
       if (!images.length) throw fail("bad-response", failureMessage({ code: "bad-response" }, P));
-      const warnings: AiWarning[] = (result.warnings ?? []).map((w) => ({ code: w.code, message: redact(w.message, key) }));
+      const warnings: AiWarning[] = (result.warnings ?? []).map((w) => ({ code: w.code, message: bound(redact(w.message, key), 200) }));
       let tried = 0;
       let keyed = 0;
       // Every image the one call returned is kept (Pro answers small sizes with many at one price).
@@ -806,7 +829,7 @@ const clip = (s: string, key: string | null) => redact(s, key).slice(0, 500);
  * word, with an ellipsis), or "" when it is empty or looks like markup (an HTML error page).
  */
 function short(s: string): string {
-  const line = s.trim().split(/\r?\n/, 1)[0]!.trim();
+  const line = s.trim().split(/\r?\n/, 1)[0]!.replace(CONTROL, " ").trim();
   if (!line || /<[a-z!\/]/i.test(line)) return "";
   if (line.length <= 200) return line;
   const cut = line.slice(0, 200);
@@ -843,12 +866,41 @@ const fits = (o: object, keys: readonly string[]) => keys.every((k) => ENUMS[k]!
 const entry = (o: unknown): boolean =>
   !!o && typeof o === "object" && typeof (o as { id?: unknown }).id === "string" && typeof (o as { label?: unknown }).label === "string";
 
-/** The entries of a provider's list that pass `ok`; undefined when it had none, empty when it isn't an array. */
-const keep = <T>(list: readonly T[] | undefined, ok: (x: T) => boolean): T[] | undefined =>
-  list === undefined ? undefined : Array.isArray(list) ? list.filter(ok) : [];
+/** Control characters, and bidirectional overrides and isolates that could reorder the editor's own words. */
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g;
 
-/** True when keep() dropped nothing. */
-const whole = (kept: readonly unknown[] | undefined, list: unknown) => kept === undefined || (Array.isArray(list) && kept.length === list.length);
+/** Provider text as one bounded line: control and bidi characters as spaces, at most `max` characters. */
+function bound(s: string, max: number): string {
+  const t = s.replace(CONTROL, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+}
+
+/** The longest text each provider-written field may show. */
+const LIMITS: Record<string, number> = { label: 60, origin: 100, tagline: 100, costLabel: 100, costHint: 100, summary: 100, description: 300, promptHint: 300, hint: 300 };
+
+/** `o` with its text fields bounded; `o` itself when none changed. */
+function tidy<T>(o: T): T {
+  let out = o;
+  for (const k in LIMITS) {
+    const v = (o as Record<string, unknown>)[k];
+    const t = typeof v === "string" ? bound(v, LIMITS[k]!) : v;
+    if (t !== v) out = { ...out, [k]: t };
+  }
+  return out;
+}
+
+const https = (u: unknown): u is string => typeof u === "string" && /^https:\/\//i.test(u);
+
+/**
+ * `o` with its list `k` filtered by `ok` and each kept entry passed through `fix`; `o` itself when
+ * nothing changed. A list that isn't an array becomes empty, so a broken list never reads as a crash.
+ */
+function sub<T, I>(o: T, k: keyof T, ok: (x: I) => boolean, fix: (x: I) => I): T {
+  const list = o[k] as unknown;
+  if (list === undefined) return o;
+  const kept = Array.isArray(list) ? (list as I[]).filter(ok).map(fix) : [];
+  return Array.isArray(list) && kept.length === list.length && kept.every((x, i) => x === list[i]) ? o : { ...o, [k]: kept };
+}
 
 const option = (o: AiOptionInfo) => entry(o) && fits(o, ["type"]);
 
@@ -856,19 +908,10 @@ const option = (o: AiOptionInfo) => entry(o) && fits(o, ["type"]);
  * Forward compatibility: models, actions and options with an enum value this version doesn't
  * recognize are hidden, so a provider written for a newer Pixiful offers fewer choices instead of
  * breaking. Malformed entries and lists are dropped the same way, so a broken list never reads as
- * a crash (or a network error). Unchanged models keep their identity.
+ * a crash (or a network error). Text is bounded (`tidy`). Unchanged models keep their identity.
  */
 export function known(models: readonly AiModelInfo[]): AiModelInfo[] {
-  const out: AiModelInfo[] = [];
-  for (const m of Array.isArray(models) ? models : []) {
-    if (!entry(m) || !fits(m, ["kind", "edit", "transparency", "palette"])) continue;
-    const actions = keep<AiActionInfo>(m.actions, (a) => entry(a) && fits(a, ["input", "prompt", "output", "insert", "size"]))?.map((a) => {
-      const o = keep(a.options, option);
-      return whole(o, a.options) ? a : { ...a, options: o };
-    });
-    const options = keep(m.options, option);
-    const same = whole(actions, m.actions) && actions?.every((a, i) => a === m.actions![i]) !== false && whole(options, m.options);
-    out.push(same ? m : { ...m, ...(actions && { actions }), ...(options && { options }) });
-  }
-  return out;
+  return (Array.isArray(models) ? models : []).filter((m) => entry(m) && fits(m, ["kind", "edit", "transparency", "palette"])).map((m) =>
+    sub(sub(tidy(m), "actions", (a: AiActionInfo) => entry(a) && fits(a, ["input", "prompt", "output", "insert", "size"]), (a) => sub(tidy(a), "options", option, tidy)),
+      "options", option, tidy));
 }

@@ -741,4 +741,15 @@ test.describe("help around the prompt and the results", () => {
     await page.keyboard.type("y");
     await expect(pill).not.toHaveText(/Try naming/);
   });
+
+  test("a host provider's sign-in failure shows its own words and no Fix key", async ({ page }) => {
+    await hostPage(page, "host-auth", {
+      ai: `{ providers: [Object.assign(makeProvider(), { async connect() { return { models: () => [window.model],
+        run: () => Promise.reject({ name: "AiError", code: "auth", message: "Your Demo session ended. Sign in again." }) }; } })], notice: false }`,
+    });
+    await openTool(page);
+    await generate(page, "a hat");
+    await expect(ed(page).locator(".ai-status.ai-error")).toContainText("Your Demo session ended. Sign in again.");
+    await expect(ed(page).getByRole("button", { name: "Fix key" })).toHaveCount(0);
+  });
 });

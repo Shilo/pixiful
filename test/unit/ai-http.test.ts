@@ -151,6 +151,13 @@ describe("redaction and prompt wrapping", () => {
     expect(redact(`k=${KEY} Bearer abc AIza${"x".repeat(35)}`, KEY)).not.toMatch(/TESTKEY|Bearer abc|AIza/);
   });
 
+  it("redacts fal, Replicate, Hugging Face and xAI key shapes", () => {
+    const text = "Authorization: Key 1a2b3c4d-5e6f-7a8b:9c0d1e2f3a4b5c6d r8_abcdefghijklmnopqrstuvwx hf_abcdefghijklmnopqrstuvwx xai-abcdefghijklmnopqrstuvwx";
+    expect(redact(text)).toBe("Authorization: •••• •••• •••• ••••");
+    // Ordinary words stay.
+    expect(redact("Your key expired. Key not found.")).toBe("Your key expired. Key not found.");
+  });
+
   it("wraps prompts for general image models", () => {
     const r = { model: "m", prompt: "a cat", size: { width: 32, height: 24 }, background: "transparent" as const, count: 1, palette: { colors: ["#000000", "#ffffff"], strict: false } };
     expect(pixelPrompt(r, true)).toBe(

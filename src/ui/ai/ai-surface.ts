@@ -691,7 +691,8 @@ class Surface implements AiSurface {
     // Runtime failures already carry the plain §10 message; anything else gets one here.
     const text = f.message || failureMessage({ code: f.code ?? "unavailable", retryAfterMs: f.retryAfterMs },
       params.provider.label, { model: model.label, ...(limit && { limit: { width: limit.maxWidth, height: limit.maxHeight } }) });
-    const fix = f.code === "auth" ? "key" as const
+    // A host provider has no key to fix: its own message says what to do.
+    const fix = f.code === "auth" && params.provider.auth === "key" ? "key" as const
       : f.code === "quota" && params.provider.links?.console ? "console" as const
       : ["rate-limit", "network", "timeout", "unavailable", "bad-response"].includes(f.code ?? "") ? "retry" as const : undefined;
     const tip = ran && params.prompt && ["refused", "empty", "bad-response"].includes(f.code ?? "") ? WORDING_TIP : undefined;
@@ -1263,7 +1264,7 @@ class Surface implements AiSurface {
       const broken = this.broken[0];
       if (broken) {
         parts.push(status(broken.text, "ai-error", h("span", { html: WARN, "aria-hidden": "true" })));
-        if (!this.hostOnly) parts.push(this.button("Fix key", "ai-plain", () => this.setup(broken.def, "AI providers")));
+        if (broken.def.auth === "key") parts.push(this.button("Fix key", "ai-plain", () => this.setup(broken.def, "AI providers")));
       } else {
         parts.push(status(this.hostOnly ? "AI isn't available right now." : "Add a key to start."));
         if (!this.hostOnly) parts.push(this.button("Add key", "primary", () => this.setup()));
