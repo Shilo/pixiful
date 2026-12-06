@@ -1,5 +1,6 @@
 import { PixelBuffer, clipRect, unionRect, type Rect } from "./buffer.js";
 import { blendOver, type Color } from "./color.js";
+import { compositeInto, type CompositeSource } from "./composite.js";
 import { History, type ChangeSummary, type Command, type HistoryOptions } from "./history.js";
 import { DEFAULT_PALETTE } from "./palette.js";
 import {
@@ -318,33 +319,19 @@ export class PixelDocument {
     const r = rect ? clipRect(rect, this.width, this.height) : { x: 0, y: 0, w: this.width, h: this.height };
     const w = this.width;
     const dst = target.data;
-    for (let y = r.y; y < r.y + r.h; y++) dst.fill(0, y * w + r.x, y * w + r.x + r.w);
-    for (const layer of this.layers) {
-      if ((!layer.visible && !opts.includeHidden) || layer.opacity <= 0) continue;
-      const k = PixelDocument.key(layer.id, frameId);
-      const src = this.cels.get(k)?.data;
-      if (!src) continue;
-      const op = layer.opacity;
-      const blend = blenderOf(layer);
-      if (blend) {
-        const op255 = Math.round(op * 255);
-        for (let y = r.y; y < r.y + r.h; y++) {
-          for (let i = y * w + r.x, end = i + r.w; i < end; i++) if (src[i]) dst[i] = blend(dst[i]!, src[i]!, op255);
-        }
-        continue;
-      }
-      for (let y = r.y; y < r.y + r.h; y++) {
-        let i = y * w + r.x;
-        const end = i + r.w;
-        for (; i < end; i++) {
-          const s = src[i]!;
-          if (s === 0) continue;
-          if (op >= 1 && s >>> 24 === 255) dst[i] = s;
-          else dst[i] = blendOver(dst[i]!, s, op);
-        }
-      }
-    }
+    compositeInto(dst, w, r, this.compositeSources(frameId, opts.includeHidden));
     return target;
+  }
+
+  /** @internal The cels `composite` folds for a frame, bottom to top: visible (or all) layers with pixels and opacity. */
+  compositeSources(frameId: string, includeHidden = false): Array<CompositeSource & { readonly layer: Layer }> {
+    const out: Array<CompositeSource & { layer: Layer }> = [];
+    for (const layer of this.layers) {
+      if ((!layer.visible && !includeHidden) || layer.opacity <= 0) continue;
+      const data = this.cels.get(PixelDocument.key(layer.id, frameId))?.data;
+      if (data) out.push({ layer, data, opacity: layer.opacity, blend: blenderOf(layer) });
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------- pixel edits

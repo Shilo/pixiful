@@ -399,6 +399,8 @@ export class Viewport {
     this.vector.draw(backend.vectorContext(), {
       zoom: v.zoom, dpr: v.dpr, panX, panY, width: W, height: H, insetX: v.insetX, insetY: v.insetY, showRulers: v.showRulers,
     }, this.style);
+    // A time-sliced recomposite continues in the next frame.
+    if (source.busy) this.request();
   }
 
   private syncAnts(): void {
@@ -425,6 +427,7 @@ export class Viewport {
     this.dprCleanup?.();
     for (const d of this.disposers) d();
     this.disposers = [];
+    this.source.dispose();
     this.backend.destroy();
   }
 }

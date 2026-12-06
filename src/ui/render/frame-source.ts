@@ -1,10 +1,15 @@
 /**
- * Where the displayed pixels come from: the JS composite of the displayed frame (only dirty
- * rectangles are recomposited), a host display picture, or a kept playback frame; plus the onion
- * neighbours. It owns the composite `PixelBuffer`, the source of truth that every backend uploads
- * from, and needs no DOM.
+ * Where the displayed pixels come from: the JS composite of the displayed frame, a host display
+ * picture, or a kept playback frame; plus the onion neighbours. It owns the composite
+ * `PixelBuffer`, the source of truth that every backend uploads from, and needs no DOM.
+ *
+ * Composites go through the caching `Compositor`. Dirty rectangles are recomposited at once; a full
+ * recomposite is time-sliced into bands of rows (about RECOMPOSITE_BUDGET_MS per frame), and the
+ * backend keeps the previous picture until the new one is complete, so frames never tear. A freshly
+ * opened document is revealed band by band instead.
  */
 import { PixelBuffer, type Rect } from "../../core/index.js";
+import { Compositor } from "../../core/compositor.js";
 import type { Editor } from "../../editor/editor.js";
 import type { LayerStack, OnionLayer, RenderBackend } from "./backend.js";
 import { unionRect } from "./plan.js";
@@ -31,9 +36,25 @@ export class FrameSource {
   private onionValid = false;
   /** The backend holds the current composite (false after `setArt`, a context loss or a new backend). */
   private bound = false;
+  /** Composites the shown frame, caching what lets redraws of large documents read less. */
+  private compositor: Compositor;
+  /** A full recomposite in progress (see continueRecomposite). */
+  private recomposite: { frameId: string; row: number } | null = null;
+  /** True until the backend first shows a complete picture of this document. */
+  private compFresh = true;
+  /** Time a full recomposite may take per animation frame before it continues in the next. */
+  static readonly RECOMPOSITE_BUDGET_MS = 12;
+  static readonly RECOMPOSITE_BAND = 64;
   onHostError: ((err: unknown) => void) | null = null;
 
-  constructor(private readonly editor: Editor) {}
+  constructor(private readonly editor: Editor, private readonly now: () => number = () => performance.now()) {
+    this.compositor = new Compositor(editor.doc);
+  }
+
+  /** True while a time-sliced recomposite still needs frames. */
+  get busy(): boolean {
+    return this.recomposite !== null;
+  }
 
   get playing(): boolean {
     return this.kept !== null;
@@ -118,10 +139,22 @@ export class FrameSource {
     }
   }
 
+  /** A new document gets a new compositor; everything is dirty. */
+  private syncDoc(): void {
+    const doc = this.editor.doc;
+    if (this.compositor.doc === doc) return;
+    this.compositor.dispose();
+    this.compositor = new Compositor(doc);
+    this.dirtyAll = true;
+  }
+
   /** Reallocates the composite at the document size (a new document); everything is dirty. */
   alloc(backend: RenderBackend | null): void {
+    this.syncDoc();
     const { width, height } = this.editor.doc;
     this.comp = new PixelBuffer(width, height);
+    this.compFresh = true;
+    this.recomposite = null;
     this.bound = false;
     this.onionValid = false;
     this.dirtyAll = true;
@@ -135,11 +168,13 @@ export class FrameSource {
   }
 
   /**
-   * Brings the backend's artwork up to date: a host picture, a kept playback frame, a full
-   * recomposite, or the dirty rectangle only. Returns what changed (in document px).
+   * Brings the backend's artwork up to date: a host picture, a kept playback frame, the dirty
+   * rectangle, and the next bands of a full recomposite. Returns what changed on screen (in
+   * document px); call again in the next frame while `busy`.
    */
   update(backend: RenderBackend): ArtChange {
     const doc = this.editor.doc;
+    this.syncDoc();
     if (this.comp.width !== doc.width || this.comp.height !== doc.height) this.alloc(backend);
     if (!this.bound) {
       this.bind(backend);
@@ -151,29 +186,78 @@ export class FrameSource {
       backend.uploadArt(null);
       this.dirtyAll = false;
       this.dirtyRect = null;
+      this.recomposite = null;
       this.onionValid = false;
       return "all";
     }
     let change: ArtChange = null;
     if (this.dirtyAll) {
       const id = this.editor.displayFrameId;
-      if (!(this.kept?.has(id) && backend.showFrame?.(id))) {
-        doc.composite(id, this.comp);
-        backend.uploadArt(null);
-        const k = this.kept;
-        if (k && !k.has(id) && (k.size + 1) * doc.width * doc.height * 4 <= FrameSource.PLAY_CACHE_BYTES && backend.keepFrame?.(id)) k.add(id);
-      }
+      this.recomposite = null;
+      const k = this.kept;
+      if (k) {
+        if (!(k.has(id) && backend.showFrame?.(id))) {
+          // Playback composites whole frames: a frame spread over several would never finish.
+          this.compositor.composite(id, this.comp, undefined, null);
+          backend.uploadArt(null);
+          if (!k.has(id) && (k.size + 1) * doc.width * doc.height * 4 <= FrameSource.PLAY_CACHE_BYTES && backend.keepFrame?.(id)) k.add(id);
+        }
+        change = "all";
+      } else this.recomposite = { frameId: id, row: 0 };
       this.onionValid = false;
-      change = "all";
-    } else if (this.dirtyRect) {
-      const r = this.dirtyRect;
-      doc.composite(this.editor.displayFrameId, this.comp, r);
-      backend.uploadArt(r);
-      change = r;
+      this.dirtyAll = false;
     }
-    this.dirtyAll = false;
+    if (this.dirtyRect) {
+      // Rows a recomposite has not reached yet are redone by it anyway, so the rect is composited now.
+      const r = this.dirtyRect;
+      this.compositor.composite(this.editor.displayFrameId, this.comp, r, this.split());
+      backend.uploadArt(r);
+      if (change !== "all") change = r;
+    }
     this.dirtyRect = null;
+    if (this.recomposite) {
+      const band = this.continueRecomposite(backend);
+      if (band === "all") change = "all";
+      else if (band && change !== "all") change = change ? unionRect(change, band) : band;
+    }
     return change;
+  }
+
+  /**
+   * Advances a full recomposite by bands of rows until about RECOMPOSITE_BUDGET_MS is spent, so
+   * recompositing a large many-layer document never blocks input for longer than one band. The
+   * backend gets the whole picture when it is complete, or the new bands of a fresh document.
+   */
+  private continueRecomposite(backend: RenderBackend): ArtChange {
+    const job = this.recomposite!;
+    const { width: W, height: H } = this.comp;
+    const band = FrameSource.RECOMPOSITE_BAND;
+    const start = job.row;
+    const deadline = this.now() + FrameSource.RECOMPOSITE_BUDGET_MS;
+    do {
+      this.compositor.composite(job.frameId, this.comp, { x: 0, y: job.row, w: W, h: Math.min(band, H - job.row) }, this.split());
+      job.row += band;
+    } while (job.row < H && this.now() < deadline);
+    if (job.row >= H) {
+      this.recomposite = null;
+      this.compFresh = false;
+      backend.uploadArt(null);
+      return "all";
+    }
+    if (!this.compFresh) return null;
+    const rows = { x: 0, y: start, w: W, h: job.row - start };
+    backend.uploadArt(rows);
+    return rows;
+  }
+
+  /** The layer the compositor keeps the layers below of: the active one, except during playback. */
+  private split(): string | null {
+    return this.kept ? null : this.editor.activeLayerId;
+  }
+
+  dispose(): void {
+    this.compositor.dispose();
+    this.recomposite = null;
   }
 
   /** True when the onion skin shows under this frame. */

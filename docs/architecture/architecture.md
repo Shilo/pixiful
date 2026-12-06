@@ -58,6 +58,7 @@ Owns tool state, primary/secondary colors, the active layer and frame, the selec
 ## Rendering (`src/ui/viewport.ts`)
 
 - The active frame is composited at 1× into a `PixelBuffer` that backs an `ImageData`; only dirty rectangles are recomposited and uploaded with `putImageData`.
+- The viewport composites through `Compositor` (`src/core/compositor.ts`), which gives the same bytes as `PixelDocument.composite` but keeps per-cel 64 × 64 tile summaries (empty, opaque, mixed) and the composite of the layers below the active layer, invalidated by document change events. A full recomposite runs in 64-row bands of about 12 ms per animation frame; the previous picture stays up until the new one is complete. See [compositor performance](../performance/compositor.md).
 - That 1× canvas is drawn to the screen canvas with smoothing disabled. Zoom and pan use device pixels, and the rendered origin is rounded to a device pixel. Fit can use a fractional zoom to fill the available space. Fit to whole pixels uses an integer scale whenever the artwork is large enough.
 - Overlays (checkerboard, onion skin, pixel grid, selection "ants", the brush-footprint preview, and the draft rulers) are drawn in screen space each frame; frames are requested with `requestAnimationFrame` only when something changed.
 - Input: Pointer Events with pointer capture and `getCoalescedEvents`; right button paints the secondary color; middle button or Space pans; wheel zooms around the cursor for mouse wheels and pans for trackpad scrolls; pinch zooms on trackpads and touch.
