@@ -115,6 +115,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `saveButton` | `boolean` | `true` — show the Save button when `onSave` is set; ⌘/Ctrl+S and the Document menu still save |
 | `projectDownload` | `boolean` | `true` — show "Download project file" in Main when the host supplies `onSave` and allows export |
 | `documentMenuItems` | `() => Array<{ label, run, disabled?, section?, icon? }>` | — extra main-menu rows, read each time the menu opens. Use `section: "app"` for Help submenu actions. An omitted icon uses the ellipsis. |
+| `recovery` | `RecoveryProvider` | — shared Recover work chooser. Provide cached metadata via `list()` and exact-revision actions via `recover(id)` and optional `discard(id)`. Reject an action when the record changed or current work cannot be protected. Optional `preview(id, signal)` reads a small image for that exact revision. `savedAt` and `locale()` support compact local timestamps. Optional `blocked()` and `discardBlocked()` explain temporary unavailability. `description` adds context above the list, and `labels` overrides displayed strings. |
 | `onClose` | `() => void` | — (button hidden without it) |
 | `closeLabel` | `string` | `"Close editor"` (accessible name and tooltip) |
 | `onChange` | `() => void` | — called after every edit/undo/redo; debounce before heavy work |

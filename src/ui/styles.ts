@@ -709,6 +709,46 @@ dialog .row > span:first-child { min-width: 64px; color: var(--pixiful-label-2);
 dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 12px 20px 20px; position: sticky; bottom: 0; background: var(--pixiful-surface-solid); }
 dialog .actions button { border-radius: 999px; padding: 0 16px; white-space: nowrap; }
 dialog .actions button:not(.primary) { background: var(--pixiful-fill); font-weight: 500; }
+.recovery-body { display: grid; gap: 10px; min-width: 0; }
+.recovery-preview { display: grid; place-items: center; }
+.recovery-artwork {
+  container-type: size;
+  display: grid; place-items: center; inline-size: 36px; block-size: 36px; background: var(--pixiful-matte);
+  flex: none; overflow: hidden; border-radius: var(--pixiful-r-ctl); border: 1px solid var(--pixiful-border);
+}
+.recovery-preview .recovery-artwork { inline-size: 100%; block-size: 144px; }
+.recovery-artwork img {
+  display: block; inline-size: min(100cqw, calc(100cqh * var(--pixiful-recovery-image-ratio)));
+  block-size: auto; aspect-ratio: var(--pixiful-recovery-image-ratio);
+}
+.recovery-preview-unavailable { padding: 4px 8px; border-radius: var(--pixiful-r-ctl); background: var(--pixiful-surface-solid); color: var(--pixiful-label-2); }
+@container (max-height: 460px) {
+  .recovery-preview .recovery-artwork { block-size: 92px; }
+  .recovery-multiple .recovery-preview { display: none; }
+}
+.recovery-description, .recovery-reason, .recovery-confirmation p { margin: 0; color: var(--pixiful-label-2); }
+.recovery-description:empty, .recovery-reason:empty, .recovery-entry-details:empty { display: none; }
+.recovery-list { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; }
+.recovery-entry {
+  display: flex; align-items: center; gap: 10px; min-height: 44px;
+  padding: 6px 8px; border-radius: var(--pixiful-r-ctl); cursor: pointer;
+}
+.recovery-entry:has(input:checked) { background: var(--pixiful-accent-tint); }
+.recovery-entry:has(input:focus-visible) { outline: 2px solid var(--pixiful-accent); outline-offset: -2px; }
+.recovery-entry input { flex: none; margin: 0; accent-color: var(--pixiful-accent); }
+.recovery-entry-copy { min-width: 0; display: grid; overflow-wrap: anywhere; }
+.recovery-entry-title { font-weight: 600; }
+.recovery-entry-details { font-size: 12px; color: var(--pixiful-label-2); }
+.recovery-confirmation { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.recovery-dialog .actions button.danger {
+  margin-inline-end: auto; color: var(--pixiful-danger); background: transparent;
+  box-shadow: inset 0 0 0 1px var(--pixiful-border);
+}
+.recovery-dialog .actions button[aria-disabled="true"] { opacity: .55; cursor: default; }
+@container (max-width: 360px) {
+  .recovery-dialog .actions button.danger { flex: 1 0 100%; margin: 0; }
+}
+.recovery-dialog .actions button.danger:last-child { flex: 0 0 auto; margin: 0; }
 dialog .presets { display: flex; flex-wrap: wrap; gap: 6px; }
 dialog .presets button { background: var(--pixiful-fill-2); height: 32px; padding: 0 12px; border-radius: 999px; font-variant-numeric: tabular-nums; }
 dialog .presets button[aria-pressed="true"] { background: var(--pixiful-accent-tint); color: var(--pixiful-accent); font-weight: 600; }

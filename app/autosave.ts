@@ -7,6 +7,8 @@ const STORE = "autosave";
 const KEY = "current";
 const PREVIOUS = "previous";
 
+export class RecoveryConflict extends Error {}
+
 export interface Autosave {
   /** Identifies the document session the record belongs to. */
   docId: string;
@@ -22,9 +24,14 @@ function recoveryRecord(value: unknown): Autosave | null {
   const record = value as Partial<Autosave>;
   if (typeof record.docId !== "string" || !record.docId ||
       typeof record.title !== "string" || typeof record.project !== "string" ||
-      typeof record.savedAt !== "number" || !Number.isFinite(record.savedAt) ||
+      typeof record.savedAt !== "number" || !Number.isFinite(new Date(record.savedAt).getTime()) ||
       typeof record.seq !== "number" || !Number.isSafeInteger(record.seq) || record.seq < 0) return null;
   return record as Autosave;
+}
+
+function sameRecord(record: Autosave, expected: Autosave | null): boolean {
+  return !!expected && record.docId === expected.docId && record.seq === expected.seq &&
+    record.savedAt === expected.savedAt && record.project === expected.project && record.title === expected.title;
 }
 
 function open(): Promise<IDBDatabase> {
@@ -50,7 +57,6 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
       const req = fn(t.objectStore(STORE));
       if (req) req.onsuccess = () => (result = req.result);
       t.oncomplete = () => resolve(result);
-      t.onerror = () => reject(t.error);
       t.onabort = () => reject(t.error ?? new Error("Recovery write aborted"));
     });
   } finally {
@@ -61,39 +67,60 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
 export const loadAutosave = async (): Promise<Autosave | null> => recoveryRecord(await tx("readonly", (s) => s.get(KEY)));
 
 /** Stores the current document; keeps the record it replaces (if from another document) as "previous". */
-export async function storeAutosave(v: Autosave): Promise<void> {
+export async function storeAutosave(v: Autosave, expected: Autosave | null): Promise<void> {
+  let stored = false;
   await tx("readwrite", (s) => {
     const get = s.get(KEY);
     get.onsuccess = () => {
       const prev = recoveryRecord(get.result);
+      if (prev?.docId === v.docId && !sameRecord(prev, expected)) return;
       if (prev && prev.docId !== v.docId) s.put(prev, PREVIOUS);
       s.put(v, KEY);
+      stored = true;
     };
   });
+  if (!stored) throw new RecoveryConflict("Another tab changed this recovery copy.");
 }
 
 /** The previous drawing's record, if any (the one replaced when another drawing was started or opened). */
 export const loadPrevious = async (): Promise<Autosave | null> => recoveryRecord(await tx("readonly", (s) => s.get(PREVIOUS)));
 
-/**
- * Swaps the current and previous records in one transaction and resolves with
- * the record that is now current (the recovered drawing), or null when there
- * is no previous drawing. Recovering is therefore reversible: the drawing it
- * replaces becomes the previous one.
- */
-export async function swapWithPrevious(): Promise<Autosave | null> {
-  let recovered: Autosave | null = null;
+/** A clean new canvas still replaces the previous session's recovery copy. */
+export async function moveToPrevious(docId: string, seq: number): Promise<void> {
   await tx("readwrite", (s) => {
-    const cur = s.get(KEY);
+    const get = s.get(KEY);
+    get.onsuccess = () => {
+      const record = recoveryRecord(get.result);
+      if (record?.docId !== docId || record.seq > seq) return;
+      s.put(record, PREVIOUS);
+      s.delete(KEY);
+    };
+  });
+}
+
+/** Save the drawing currently on the canvas and recover the exact selected record in one transaction. */
+export async function swapWithPrevious(
+  expected: Autosave, current: Autosave, expectedCurrent: Autosave | null, stillCurrent: () => boolean,
+): Promise<Autosave | "peer-change" | null> {
+  let recovered: Autosave | "peer-change" | null = null;
+  await tx("readwrite", (s) => {
     const prev = s.get(PREVIOUS);
     prev.onsuccess = () => {
-      const p = recoveryRecord(prev.result);
-      if (!p) return;
-      recovered = p;
-      const c = recoveryRecord(cur.result);
-      s.put(p, KEY);
-      if (c) s.put(c, PREVIOUS);
-      else s.delete(PREVIOUS);
+      const record = recoveryRecord(prev.result);
+      if (!record || !sameRecord(record, expected) || !stillCurrent()) return;
+      const active = s.get(KEY);
+      active.onsuccess = () => {
+        const stored = recoveryRecord(active.result);
+        // Another tab can have committed a separate drawing or newer edits.
+        if (!stillCurrent()) return;
+        if (stored && !sameRecord(stored, expectedCurrent)) {
+          recovered = "peer-change";
+          return;
+        }
+        recovered = record;
+        s.put(record, KEY);
+        s.put(current, PREVIOUS);
+      };
     };
   });
   return recovered;
@@ -103,12 +130,12 @@ export async function swapWithPrevious(): Promise<Autosave | null> {
  * Clears the record only if it still belongs to `docId` and is no newer than the
  * saved snapshot (`seq`), so edits made while a save was in flight are never erased.
  */
-export async function clearAutosave(docId: string, seq = Infinity): Promise<void> {
+export async function clearAutosave(docId: string, seq: number, expected: Autosave | null): Promise<void> {
   await tx("readwrite", (s) => {
     const get = s.get(KEY);
     get.onsuccess = () => {
       const rec = recoveryRecord(get.result);
-      if (rec?.docId === docId && rec.seq <= seq) s.delete(KEY);
+      if (rec?.docId === docId && rec.seq <= seq && sameRecord(rec, expected)) s.delete(KEY);
     };
   });
 }

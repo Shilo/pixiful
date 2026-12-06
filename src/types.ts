@@ -25,6 +25,39 @@ export interface SaveResult {
   title: string;
 }
 
+export interface RecoveryEntry {
+  /** Stable identity of the exact stored snapshot, including its revision. */
+  id: string;
+  title: string;
+  /** Local timestamp in epoch milliseconds. Leave title empty to use it as the row title. */
+  savedAt?: number;
+  /** False if storage guarantees there is no preview for this revision. */
+  hasPreview?: boolean;
+  /** Localized details such as the last edit time or the record's scope. */
+  details?: string;
+  /** A record-specific reason it cannot be recovered. It can still be selected for discard. */
+  unavailable?: string;
+}
+
+export interface RecoveryProvider {
+  /** Cached metadata, read when Main opens and while the chooser is visible. Return [] when there are no records. */
+  list: () => readonly RecoveryEntry[];
+  /** Read-only preview of this exact revision. Include original dimensions when sampling down a PNG. */
+  preview?: (id: string, signal: AbortSignal) => Promise<Blob | { png: Blob; width: number; height: number } | null>;
+  locale?: () => string;
+  /** Protect current work and revalidate the exact record before applying it. Reject on failure. */
+  recover: (id: string) => Promise<void>;
+  /** Remove the exact record after confirmation. Reject on failure. */
+  discard?: (id: string) => Promise<void>;
+  /** Localized reason recovery is temporarily blocked for every record. */
+  blocked?: () => string | undefined;
+  /** Localized reason discard is temporarily blocked, independently of recovery. */
+  discardBlocked?: () => string | undefined;
+  /** Optional context shown once above the list. */
+  description?: string | (() => string);
+  labels?: Partial<Record<"title" | "recover" | "cancel" | "discard" | "discardTitle" | "confirmDiscard" | "discardWarning" | "empty" | "changed" | "preview" | "previewUnavailable", string>>;
+}
+
 export interface PixelEditorOptions {
   /** Image to open on start. */
   image?: ImageSource;
@@ -68,6 +101,8 @@ export interface PixelEditorOptions {
    * Pixiful submenu. A row whose `run` throws shows the error as a notice.
    */
   documentMenuItems?: () => ReadonlyArray<{ label: string; run: () => void | Promise<void>; disabled?: boolean; section?: "app"; icon?: IconName }>;
+  /** Opt-in recovery chooser. The provider owns storage and the recovery policy. */
+  recovery?: RecoveryProvider;
   /** Called after every edit, undo or redo, and on rename (debounce it before doing heavy work). */
   onChange?: () => void;
   /** Called when the document is replaced (new, open, project load). */

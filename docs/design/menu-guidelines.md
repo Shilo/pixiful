@@ -25,6 +25,16 @@ A person should be able to predict where a command lives, what it affects, and w
 - Keep custom host actions and labels working. Keep a host's Save distinct from downloading a project file and exporting artwork. Display save progress or errors as status, with accessible feedback. Use a single line of build information when it helps identify the product or version.
 - Preserve navigation by mouse, touch, and keyboard. A narrow menu should scroll within the editor and give a named way back. Support arrow navigation, Escape, visible focus, text search by initial letter, and focus return to the trigger or a sensible successor. Check that toggles expose their state and that every action works without hover. Give common tasks a visible path. Gesture modifiers and tool-local shortcuts can live in the shortcut sheet.
 
+## Recovery
+
+- Main shows one **Recover work…** command when recovery records exist. Put dates, scope, and compatibility details inside the chooser. Use one history icon on the command and plain selectable rows in the list.
+- Use one row per record, newest first. A muted subtitle can distinguish records by time and scope. Keep an out-of-date draft selectable for confirmed discard when the host supports it, with a reason recovery is unavailable.
+- Use existing edit details to distinguish entries. If timestamps collide, distinguish those rows in both the list and confirmation. When the selected revision changes, ask the user to select again before acting.
+- Show one artwork preview for the selected revision. Add small thumbnails for multiple choices and prioritize the list in short embeds. Use local time alone for today and a short date with local time for older entries. Add seconds only when they distinguish choices.
+- Source previews from the exact stored revision. Keep the record usable without one. A preview can show one representative artwork frame and does not replace the record's scope or status.
+- Opening the chooser is read-only. Any recover action must revalidate its exact record and protect current work. Standalone storage and embedded storage remain app-owned.
+- A focused record selects work. Recover and Discard require their own action. Host Back and Escape cancel confirmation first and leave pending actions visible until they settle.
+
 ## Review every change
 
 For each row, record its current and proposed path, position and neighbors, exact effect and target, and availability. Challenge the label without reading its tooltip. Challenge the placement by asking where a first-time user would look and whether a second entry saves meaningful work. Confirm the printed shortcut invokes the same action in the context it advertises. Document focus-sensitive bindings in the shortcut sheet.

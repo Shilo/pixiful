@@ -3,7 +3,7 @@
  * with local recovery (IndexedDB) and file-based save.
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
-import { clearAutosave, loadAutosave, loadPrevious, storeAutosave, swapWithPrevious, type Autosave } from "./autosave.js";
+import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave } from "./autosave.js";
 import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
 
 type SaveFileHandle = { createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }>; name: string };
@@ -45,6 +45,7 @@ async function start(): Promise<void> {
   el.setAttribute("theme", "auto");
   el.setAttribute("safe-area", "");
   const saved = await loadAutosave().catch(() => null);
+  let lastStored = saved;
   if (saved) session.id = saved.docId;
   /** The drawing replaced when another one was started or opened (offered in the Document menu). */
   let previous: Autosave | null = await loadPrevious().catch(() => null);
@@ -55,6 +56,7 @@ async function start(): Promise<void> {
   // ---------------------------------------------------------------- recovery writer
   let timer = 0;
   let writing: Promise<void> | null = null;
+  let movingPrevious: Promise<void> | undefined;
   let queued = false;
   let recoveryOk = true;
   /** Counts edits; recovery records and saves are tagged with it. */
@@ -64,7 +66,10 @@ async function start(): Promise<void> {
   let saveCtx: SaveContext | null = null;
   /** An update is backing up or reloading: the recovery record must stay exactly as confirmed. */
   let updateLock = false;
+  let recovering = false;
   const writeRecovery = async () => {
+    while (movingPrevious) await movingPrevious;
+    if (recovering) return;
     if (writing) {
       queued = true;
       return writing;
@@ -80,13 +85,20 @@ async function start(): Promise<void> {
         const seq = editSeq;
         const project = await (await el.getProject()).text();
         if (id !== session.id) return; // document replaced meanwhile: stale write
-        await storeAutosave({ docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq });
+        const record = { docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq };
+        await storeAutosave(record, lastStored);
+        if (id === session.id) lastStored = record;
         void refreshPrevious(); // storing may have moved another drawing into "previous"
         if (!recoveryOk) el.dispatchEvent(new CustomEvent("recovery", { detail: { ok: true } }));
         recoveryOk = true;
-      } catch {
-        if (recoveryOk) alertRecovery();
-        recoveryOk = false;
+        if (id === session.id) showRecoveryConflict(false);
+      } catch (error) {
+        if (id !== session.id) return;
+        if (error instanceof RecoveryConflict) showRecoveryConflict(true);
+        else {
+          if (recoveryOk) alertRecovery();
+          recoveryOk = false;
+        }
       } finally {
         writing = null;
         if (queued) {
@@ -115,8 +127,18 @@ async function start(): Promise<void> {
   recoveryStatus.setAttribute("aria-atomic", "true");
   document.body.append(recoveryStatus);
   let recoveryStatusTimer: number;
+  let peerConflict = false;
+  const showRecoveryConflict = (active: boolean) => {
+    if (peerConflict === active) return;
+    peerConflict = active;
+    clearTimeout(recoveryStatusTimer);
+    recoveryStatus.textContent = active
+      ? "Another tab changed the recovery copy. Save your drawing to a project file, then reload Pixiful to resume local recovery."
+      : "";
+  };
   const alertRecovery = () => showMessage("Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.");
-  const recoverLabel = (title: string) => title.trim() ? `Recover “${title}”` : "Recover previous project";
+  const recoveryId = (record: Autosave) => JSON.stringify([record.docId, record.seq, record.savedAt]);
+  let unreadableRecovery: string | undefined;
 
   // ---------------------------------------------------------------- save
   const saveToDisk = async (result: SaveResult, s: typeof session): Promise<void> => {
@@ -158,8 +180,9 @@ async function start(): Promise<void> {
       const ctx = saveCtx ?? { session, seq: editSeq };
       saveCtx = null;
       await saveToDisk(result, ctx.session);
+      if (ctx.session === session && editSeq === ctx.seq) showRecoveryConflict(false);
       // A save finishing during an update keeps the backup the reload will restore.
-      if (!updateLock) await clearAutosave(ctx.session.id, ctx.seq).catch(() => {});
+      if (!updateLock) await clearAutosave(ctx.session.id, ctx.seq, lastStored).catch(() => {});
       // Edits made during the save keep their recovery record fresh.
       if (ctx.session === session && editSeq > ctx.seq) schedule();
     },
@@ -167,9 +190,34 @@ async function start(): Promise<void> {
       editSeq++;
       schedule();
     },
-    // Recovery swaps the previous project with the current recovery record.
+    recovery: {
+      list: () => previous ? [{
+        id: recoveryId(previous),
+        title: previous.title.trim() || "Untitled",
+        savedAt: previous.savedAt,
+        unavailable: recoveryId(previous) === unreadableRecovery ? "This recovery copy could not be read." : undefined,
+      }] : [],
+      description: "Recovering replaces the drawing on the canvas. You can switch back until you start or open another drawing.",
+      preview: async (id, signal) => {
+        const record = previous;
+        if (!record || recoveryId(record) !== id) return null;
+        const [{ deserializeProject }, { scaleNearest }, { encodePng }] = await Promise.all([
+          import("../src/core/project.js"), import("../src/core/selection.js"), import("../src/io/browser.js"),
+        ]);
+        signal.throwIfAborted();
+        const project = await deserializeProject(record.project);
+        signal.throwIfAborted();
+        if (previous !== record) return null;
+        const pixels = project.composite(project.frames[0]!.id);
+        const scale = Math.min(1, 192 / Math.max(pixels.width, pixels.height));
+        const png = await encodePng(scale === 1 ? pixels : scaleNearest(pixels,
+          Math.max(1, Math.round(pixels.width * scale)), Math.max(1, Math.round(pixels.height * scale))));
+        return { png, width: pixels.width, height: pixels.height };
+      },
+      blocked: () => updateLock || recovering ? "Wait for the current operation to finish." : undefined,
+      recover: (id) => recoverPrevious(id),
+    },
     documentMenuItems: () => [
-      ...(previous ? [{ label: recoverLabel(previous.title), icon: "rotate" as const, run: () => recoverPrevious() }] : []),
       ...(window.pixifulInstall ? [{ label: "Install Pixiful…", icon: "download" as const, section: "app" as const, run: () => install() }] : []),
     ],
   };
@@ -178,21 +226,53 @@ async function start(): Promise<void> {
     window.pixifulInstall = undefined; // the browser's offer works once
     await offer?.prompt();
   };
-  const recoverPrevious = async (): Promise<void> => {
+  const recoverPrevious = async (id: string): Promise<void> => {
+    const expected = previous;
+    if (recovering || updateLock) throw new Error("Wait for the current operation to finish.");
+    if (!expected || recoveryId(expected) !== id)
+      throw new Error("The recovery copy has changed. Choose a record again.");
+    recovering = true;
     clearTimeout(timer);
-    await writeRecovery(); // the current drawing's latest edits are safe in recovery first
-    const rec = await swapWithPrevious();
-    if (!rec) return;
-    await el.loadProject(rec.project);
-    el.setAttribute("name", rec.title);
-    // Continue the recovered drawing's own recovery record (set after documentchange gave a new id).
-    session = { id: rec.docId, handle: null, pendingHandle: null };
-    editSeq = rec.seq;
-    await refreshPrevious();
-    const recovered = rec.title.trim() ? `Recovered “${rec.title}”.` : "Recovered your previous project.";
-    recoveryStatus.textContent = previous ? `${recovered} Choose ${recoverLabel(previous.title)} to switch back.` : recovered;
-    clearTimeout(recoveryStatusTimer);
-    recoveryStatusTimer = window.setTimeout(() => { recoveryStatus.textContent = ""; }, 8000);
+    try {
+      while (movingPrevious) await movingPrevious;
+      await writing;
+      const active = session;
+      const seq = editSeq;
+      const stillCurrent = () => session === active && editSeq === seq && !updateLock;
+      // Check the saved project before changing IndexedDB or the canvas.
+      const { deserializeProject } = await import("../src/core/project.js");
+      try {
+        await deserializeProject(expected.project);
+      } catch {
+        unreadableRecovery = id;
+        throw new Error("Pixiful kept the recovery copy and left your drawing unchanged.");
+      }
+      const project = await (await el.getProject()).text();
+      const rec = await swapWithPrevious(expected, {
+        docId: active.id, seq, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(),
+      }, lastStored, stillCurrent);
+      if (rec === "peer-change") {
+        throw new Error(el.dirty
+          ? "The current recovery copy has changed in another tab. Save your drawing to a project file before reloading Pixiful."
+          : "The current recovery copy has changed in another tab. Reload Pixiful to see the latest work.");
+      }
+      if (!rec) throw new Error("The recovery copy or current drawing has changed. Try again.");
+      await el.loadProject(rec.project);
+      el.setAttribute("name", rec.title);
+      // Continue its own recovery record after documentchange initializes a new session.
+      session = { id: rec.docId, handle: null, pendingHandle: null };
+      lastStored = rec;
+      editSeq = rec.seq;
+      const recovered = rec.title.trim() ? `Recovered “${rec.title}”.` : "Recovered your previous drawing.";
+      showRecoveryConflict(false);
+      recoveryStatus.textContent = `${recovered} Use Recover work to switch back.`;
+      clearTimeout(recoveryStatusTimer);
+      recoveryStatusTimer = window.setTimeout(() => { recoveryStatus.textContent = ""; }, 8000);
+    } finally {
+      await refreshPrevious();
+      recovering = false;
+      if (el.dirty) schedule();
+    }
   };
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") void writeRecovery();
@@ -207,8 +287,19 @@ async function start(): Promise<void> {
   // (Subscribed after the initial load, so restoring recovery keeps its identity.)
   el.addEventListener("documentchange", () => {
     touched = true;
+    const { id } = session;
+    const seq = editSeq;
     session = { id: newId(), handle: null, pendingHandle: null };
+    showRecoveryConflict(false);
+    lastStored = null;
     editSeq = 0;
+    if (recovering) return;
+    const move = Promise.all([movingPrevious, writing]).then(async () => {
+      await moveToPrevious(id, seq);
+      await refreshPrevious();
+    }).catch(() => { if (recoveryOk) alertRecovery(); recoveryOk = false; });
+    movingPrevious = move;
+    void move.then(() => { if (movingPrevious === move) movingPrevious = undefined; });
     schedule();
   });
   // The browser tab names the drawing (and marks unsaved work), like a document window.
@@ -249,13 +340,16 @@ async function start(): Promise<void> {
       updateLock = true;
       const retry = "Save your work (Ctrl+S), then update.";
       clearTimeout(timer);
+      while (movingPrevious) await movingPrevious;
       while (writing) await writing;
       try {
         const id = session.id;
         const seq = editSeq;
         const project = await (await el.getProject()).text();
         if (id !== session.id || seq !== editSeq) return { ok: false, reason: "The drawing changed during the backup. Try again." };
-        await storeAutosave({ docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq });
+        const record = { docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq };
+        await storeAutosave(record, lastStored);
+        lastStored = record;
         // Read it back: only a record that matches byte for byte counts as a backup.
         const stored = await loadAutosave();
         const intact = stored?.docId === id && stored.seq === seq && stored.project === project;

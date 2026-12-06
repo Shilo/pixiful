@@ -5,6 +5,11 @@ export function checkerStep(width: number, height: number): number {
   return Math.min(8, Math.max(1, Math.floor(Math.min(width, height) / 2)));
 }
 
+export function artworkCheckerSize(width: number, height: number, cell = checkerStep(width, height)): string {
+  const tile = cell * 2;
+  return `${100 * tile / width}% ${100 * tile / height}%`;
+}
+
 /** Draw only the visible part of an artwork-aligned checker on the viewport. */
 export function paintChecker(
   ctx: CanvasRenderingContext2D, visible: Rect, originX: number, originY: number,
@@ -40,6 +45,5 @@ export function paintArtworkPreview(
     canvas.height = image.height;
   }
   canvas.getContext("2d")!.putImageData(image, 0, 0);
-  const tile = cell * 2;
-  canvas.style.setProperty("--pixiful-checker-size", `${100 * tile / artworkWidth}% ${100 * tile / artworkHeight}%`);
+  canvas.style.setProperty("--pixiful-checker-size", artworkCheckerSize(artworkWidth, artworkHeight, cell));
 }
