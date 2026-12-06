@@ -32,13 +32,17 @@ interface Seed {
   readonly id: string;
   readonly label: string;
   readonly transparent: boolean;
-  /** Accepts any WIDTHxHEIGHT divisible by 16 with an aspect between 1:3 and 3:1. */
+  /** Accepts any WIDTHxHEIGHT: sides multiples of 16, aspect 1:3 to 3:1, 655,360 to 8,294,400 pixels. */
   readonly flexible?: boolean;
 }
 
 /**
- * Current GPT Image models (December 2026, from the API reference). Data, not
- * code: `models()` keeps the ones the key can see. gpt-image-1 was shut down.
+ * Current GPT Image models, checked 6 December 2026 against
+ * developers.openai.com/api/docs/models, /models/{id}, /deprecations and the
+ * images reference. 2.6: transparency and custom sizes are not in the
+ * reference, so the adapter uses fixed sizes and core keys out the background.
+ * gpt-image-2 is deprecated (shutdown 10 February 2027; transparency in preview).
+ * gpt-image-1 (23 October 2026), gpt-image-1.5 and gpt-image-1-mini (1 December 2026) are shut down.
  */
 const SEEDS: readonly Seed[] = [
   { id: "gpt-image-2.6-sunburst", label: "GPT Image 2.6 Sunburst", transparent: false },
@@ -46,9 +50,10 @@ const SEEDS: readonly Seed[] = [
   { id: "gpt-image-2.5-sunburst", label: "GPT Image 2.5 Sunburst", transparent: true, flexible: true },
   { id: "gpt-image-2.5-flare", label: "GPT Image 2.5 Flare", transparent: true, flexible: true },
   { id: "gpt-image-2", label: "GPT Image 2", transparent: false, flexible: true },
-  { id: "gpt-image-1.5", label: "GPT Image 1.5", transparent: true },
-  { id: "gpt-image-1-mini", label: "GPT Image 1 Mini", transparent: true },
 ];
+
+/** Shut down: never offered even if a list still names them. */
+const RETIRED = /^gpt-image-1(\.5|-mini)?$/;
 
 const info = (s: Seed): AiModelInfo => ({
   id: s.id,
@@ -67,12 +72,12 @@ const info = (s: Seed): AiModelInfo => ({
 const seedOf = (id: string): Seed =>
   SEEDS.find((s) => s.id === id) ?? { id, label: id.replace(/^gpt-image-/, "GPT Image ").replace(/-/g, " "), transparent: false };
 
-/** The supported size closest in aspect ratio to the target. */
+/** The supported size closest in aspect ratio to the target (flexible: about 1024² pixels, sides multiples of 16). */
 export function chooseSize(target: Size, flexible = false): Size {
   const want = Math.min(3, Math.max(1 / 3, target.width / target.height));
   if (flexible) {
-    const r16 = (n: number) => Math.max(16, Math.round(n / 16) * 16);
-    return want >= 1 ? { width: 1024, height: r16(1024 / want) } : { width: r16(1024 * want), height: 1024 };
+    const r16 = (n: number) => Math.round(n / 16) * 16;
+    return { width: r16(1024 * Math.sqrt(want)), height: r16(1024 / Math.sqrt(want)) };
   }
   let best = FIXED[0]!;
   for (const s of FIXED) if (Math.abs(Math.log(s.width / s.height / want)) < Math.abs(Math.log(best.width / best.height / want))) best = s;
@@ -102,7 +107,7 @@ export function createOpenAiProvider(key: string, opts: { baseURL?: string; fetc
       const known = SEEDS.filter((s) => ids.has(s.id)).map(info);
       // Newer family members the seed table doesn't know yet (skip dated snapshots).
       const extra = [...ids]
-        .filter((id) => /^gpt-image-/.test(id) && !/-\d{4}-\d{2}-\d{2}$/.test(id) && id !== "gpt-image-1" && !SEEDS.some((s) => s.id === id))
+        .filter((id) => /^gpt-image-/.test(id) && !/-\d{4}-\d{2}-\d{2}$/.test(id) && !RETIRED.test(id) && !SEEDS.some((s) => s.id === id))
         .sort()
         .map((id) => info(seedOf(id)));
       const all = [...known, ...extra];
