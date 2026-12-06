@@ -1,0 +1,108 @@
+
+## tool switch: 91.0 records/op, 46.7 redundant
+    6.65  (4.75 redundant)  button[tool][aria-pressed]
+    3.50  (0.00 redundant)  span.zoom-value childList
+    3.50  (3.50 redundant)  div.app[class]
+    3.50  (0.00 redundant)  div.float.rail[data-docked]
+    3.50  (0.00 redundant)  div.float.palette[data-docked]
+    3.50  (0.00 redundant)  aside.float.panel[data-docked]
+    3.50  (0.00 redundant)  div.float.zoombar[data-docked]
+    3.50  (0.00 redundant)  aside.float.panel[style]
+    3.50  (0.00 redundant)  button.dropdown-trigger.palette-zoom[style]
+    3.50  (3.50 redundant)  div.float.zoombar[data-density]
+    3.30  (0.00 redundant)  div.native-options childList
+    2.85  (0.00 redundant)  span.tool-glyph childList
+
+## color change: 109.0 records/op, 84.2 redundant
+   24.00  (22.00 redundant)  button.swatch.checks[swatch][aria-selected]
+   24.00  (22.00 redundant)  button.swatch.checks[swatch][tabindex]
+    7.00  (7.00 redundant)  button[tool][aria-pressed]
+    2.00  (0.10 redundant)  button.swatch.checks[swatch][class]
+    2.00  (2.00 redundant)  button.icon.hist[disabled]
+    2.00  (2.00 redundant)  button.icon.hist[data-tip]
+    2.00  (0.05 redundant)  button.well.changed[class]
+    2.00  (0.00 redundant)  span.zoom-value childList
+    2.00  (2.00 redundant)  button.icon.panel-shortcut[aria-pressed]
+    2.00  (2.00 redundant)  div.app[class]
+    2.00  (0.00 redundant)  div.float.rail[data-docked]
+    2.00  (0.00 redundant)  div.float.palette[data-docked]
+
+## same color: 58.0 records/op, 41.0 redundant
+    7.00  (7.00 redundant)  button[tool][aria-pressed]
+    2.00  (0.00 redundant)  button.swatch.checks[swatch][class]
+    2.00  (2.00 redundant)  button.icon.hist[disabled]
+    2.00  (2.00 redundant)  button.icon.hist[data-tip]
+    2.00  (0.00 redundant)  span.zoom-value childList
+    2.00  (2.00 redundant)  button.icon.panel-shortcut[aria-pressed]
+    2.00  (2.00 redundant)  div.app[class]
+    2.00  (0.00 redundant)  div.float.rail[data-docked]
+    2.00  (0.00 redundant)  div.float.palette[data-docked]
+    2.00  (0.00 redundant)  aside.float.panel[data-docked]
+    2.00  (0.00 redundant)  div.float.zoombar[data-docked]
+    2.00  (0.00 redundant)  aside.float.panel[style]
+
+## pencil stroke: 60.5 records/op, 42.5 redundant
+    7.00  (7.00 redundant)  button[tool][aria-pressed]
+    2.15  (2.10 redundant)  div.app.has-history[class]
+    2.10  (0.00 redundant)  span.zoom-value childList
+    2.10  (0.00 redundant)  div.float.rail[data-docked]
+    2.10  (0.00 redundant)  div.float.palette[data-docked]
+    2.10  (0.00 redundant)  aside.float.panel[data-docked]
+    2.10  (0.00 redundant)  div.float.zoombar[data-docked]
+    2.10  (0.00 redundant)  aside.float.panel[style]
+    2.10  (0.00 redundant)  button.dropdown-trigger.palette-zoom[style]
+    2.10  (2.10 redundant)  div.float.zoombar[data-density]
+    2.00  (2.00 redundant)  div.start-hint[hidden]
+    2.00  (1.95 redundant)  button.icon.hist[data-tip]
+
+## layer select (32): 60.0 records/op, 41.0 redundant
+    7.00  (7.00 redundant)  button[tool][aria-pressed]
+    2.00  (2.00 redundant)  button.icon.hist[disabled]
+    2.00  (2.00 redundant)  button.icon.hist[data-tip]
+    2.00  (0.00 redundant)  button.layer-select[aria-current]
+    2.00  (0.00 redundant)  span.zoom-value childList
+    2.00  (2.00 redundant)  button.icon.panel-shortcut[aria-pressed]
+    2.00  (2.00 redundant)  div.app[class]
+    2.00  (0.00 redundant)  div.float.rail[data-docked]
+    2.00  (0.00 redundant)  div.float.palette[data-docked]
+    2.00  (0.00 redundant)  aside.float.panel[data-docked]
+    2.00  (0.00 redundant)  div.float.zoombar[data-docked]
+    2.00  (0.00 redundant)  aside.float.panel[style]
+
+## layer toggle (32): 93.5 records/op, 72.3 redundant
+   32.00  (32.00 redundant)  button.layer-select[data-tip]
+    7.00  (7.00 redundant)  button[tool][aria-pressed]
+    2.15  (2.10 redundant)  div.app.has-history[class]
+    2.10  (0.00 redundant)  span.zoom-value childList
+    2.10  (0.00 redundant)  div.float.rail[data-docked]
+    2.10  (0.00 redundant)  div.float.palette[data-docked]
+    2.10  (0.00 redundant)  aside.float.panel[data-docked]
+    2.10  (0.00 redundant)  div.float.zoombar[data-docked]
+    2.10  (0.00 redundant)  aside.float.panel[style]
+    2.10  (0.00 redundant)  button.dropdown-trigger.palette-zoom[style]
+    2.10  (2.10 redundant)  div.float.zoombar[data-density]
+    2.00  (1.85 redundant)  button.icon.hist[data-tip]
+
+## frame step (64): 63.0 records/op, 38.0 redundant
+    7.00  (7.00 redundant)  button[tool][aria-pressed]
+    6.00  (0.00 redundant)  div.float.zoombar[data-density]
+    2.00  (2.00 redundant)  button.icon.hist[disabled]
+    2.00  (2.00 redundant)  button.icon.hist[data-tip]
+    2.00  (0.00 redundant)  span.zoom-value childList
+    2.00  (2.00 redundant)  button.icon.panel-shortcut[aria-pressed]
+    2.00  (2.00 redundant)  div.app.animating[class]
+    2.00  (0.00 redundant)  div.float.rail[data-docked]
+    2.00  (0.00 redundant)  div.float.palette[data-docked]
+    2.00  (0.00 redundant)  section.float.timeline[data-docked]
+    2.00  (0.00 redundant)  div.float.zoombar[data-docked]
+    2.00  (0.00 redundant)  button.dropdown-trigger.palette-zoom[style]
+
+## host status: 12.0 records/op, 6.0 redundant
+    4.00  (0.00 redundant)  div.feedback.toast-lane[style]
+    2.00  (2.00 redundant)  button.icon.panel-shortcut[aria-pressed]
+    1.00  (1.00 redundant)  div.timeline-context[hidden]
+    1.00  (1.00 redundant)  section.float.timeline[hidden]
+    1.00  (1.00 redundant)  button.icon[hidden]
+    1.00  (1.00 redundant)  div.host-status.toast[data-tone]
+    1.00  (0.00 redundant)  div.host-status.toast childList
+    1.00  (0.00 redundant)  div.sr-only childList
