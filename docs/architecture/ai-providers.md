@@ -365,12 +365,42 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
 
 ### 4.1 PixelLab (`api.pixellab.ai/v2`, `Authorization: Bearer`)
 
-- **Models (static data):** one, `pixel-art` ("Pixel art"): `output "pixel"`, `edit "mask"`, `transparency "native"`, `palette "enforce"`, `limits { maxWidth: 400, maxHeight: 400 }` for create and **200** for masked edits (core reads the stricter limit; see below), `maxCount 1`, `timeoutMs 600000`. Actions: `pixelate` ("Convert to pixel art"; `image-to-pixelart`, needs a source, no prompt) and `remove-background` (≤ 400², needs a source). Pro, Pro Flash and Animate are v1.1, as separate models with their own cost hints.
-- **Size handling (HOW):** pixen pads the requested size to multiples of 4, squares it below 32, crops back and returns `fit: "exact"`. If the target exceeds the endpoint maximum (pixen area > 512², pixflux > 400), the adapter generates at the largest size with the same aspect, returns `fit: "resample"` and warns: "PixelLab made this at W×H; Pixiful scaled it up." `no_background` is sent only when the area is ≤ 65,536. Otherwise the adapter warns, and core keys out the background.
+- **Models (static data):** three, all `kind "pixel"`, `edit "mask"`, `transparency "native"`, `palette "enforce"`, `timeoutMs 600000`.
+  - `pixel-art` ("Pixel art"): create ≤ 768 per side and ≤ 262,144 px in all, edits ≤ 256 (a masked edit ≤ 200, refused by the adapter before paying), prompt ≤ 500. Options: Outline, Detail, View, Facing.
+  - `pixel-art-pro-flash` ("Pixel art Pro Flash"): ≤ 256, prompt ≤ 2000. Options: Color limit (`target_palette.max_colors`, create) and Keep its colors (`use_color_palette_correction`, edit).
+  - `pixel-art-pro` ("Pixel art Pro"): create ≤ 792×688 and ≤ 262,144 px, edits ≤ 512, `maxCount 64`, prompt ≤ 2000. Option: Color limit.
+- **Actions (the same list on every model; Convert to pixel art follows the model):**
+
+  | Id | Label | Group | In → out | Prompt | Endpoint | Limits |
+  |---|---|---|---|---|---|---|
+  | `remove-background` | Remove background | Fix | image → image | none | `remove-background` | ≤ 400 |
+  | `pixelate` | Convert to pixel art | Fix | image → image | none (Pixel art), optional style hint (Pro, Pro Flash) | `image-to-pixelart`; `image-to-pixelart-pro`, `-pro-flash` (size chosen by PixelLab, `fit: "resample"`) | ≤ 2048 |
+  | `animate` | Make it move | Frames | image → frames (appended) | required, ≤ 1000 | `animate-with-text-v3` | ≤ 256, w·h·frames ≤ 524,288 |
+  | `animate-long` | Make a long animation | Frames | image → frames (appended), 4–40 | required, ≤ 1000 | `animate-pixminimax` (beta). A 402 or 403 shows PixelLab's own words. | ≤ 256 |
+  | `rotations` | Turn to 8 directions | Frames | image → 8 frames | optional | `generate-8-rotations-v3` | ≤ 256 |
+  | `rotate` | Rotate | Redraw | image → image | none | `rotate` (legacy) | ≤ 128, square 16/32/64/128 |
+  | `resize` | Redraw at a new size | Redraw | image → image (`size: "options"`) | required | `resize` | 16–200 |
+  | `reduce-colors` | Reduce colors | Fix | image → image | none | `reduce-colors` (count, automatic or `palette_image`) | ≤ 262,144 px |
+  | `clean-up` | Clean up | Fix | image → image | none | `correct-pixelart` | ≤ 1,048,576 px |
+  | `unzoom` | Fix upscaled pixel art | Fix | image → image (resample) | none | `unzoom` (`quantize`) | 65,536–4,194,304 px, sides ≥ 32 |
+  | `match-style` | Draw in this style | Redraw | image → image (resample) | required | `generate-with-style-v2` | ≤ 512 |
+  | `normal-map` | Make a normal map | Redraw | image → image, `commit: "new-layer"` | none | `normal-map` | 8–512 |
+  | `edit-frames` | Edit all frames | Frames | frames → frames (written back) | required | `edit-animation-v2` (2–16 frames: 16 ≤ 64 px, 9 ≤ 80, 4 ≤ 256); a lone frame `edit-images-v2` | ≤ 256 |
+  | `fill-between` | Fill in between | Frames | 2 keyframes → frames inserted between (`insert: "between"`) | required, ≤ 500 | `interpolation-v2` (14 frames ≤ 64 px, 2 above) | ≤ 128 |
+  | `copy-look` | Copy this frame's look to all frames | Frames | frames → frames (written back; this frame unchanged) | optional | `transfer-outfit-v2` (this frame is the reference; 15 others ≤ 64 px, 8 ≤ 80, 3 ≤ 256) | ≤ 256 |
+  | `reduce-colors-frames` | Reduce colors in all frames | Frames | frames → frames (one shared palette) | none | `reduce-colors` | ≤ 262,144 px across all frames |
+
+- **Size handling (HOW):** pixen pads the requested size to multiples of 4, squares it below 32, crops back and returns `fit: "exact"`. A target over an endpoint's maximum (pixen area > 512², Pro beyond its aspect limits, Pro Flash > 256) is **refused with `too-large` before any request**, never generated smaller and scaled up: refusing before paying is the rule. `no_background` is sent only when the area is ≤ 65,536. Otherwise the adapter warns, and core keys out the background.
+- **Palettes:** `target_palette.colors` is sent only with 2–256 colors (the API's range); otherwise it is left out and core snaps afterwards. The Color limit (2–64) is sent as `target_palette.max_colors` on its own or with the colors. Legacy endpoints get `color_image`, a 1×N strip of the palette.
 - **Masked edit:** `/inpaint` (≤ 200 per side) with `inpainting_image`, `mask_image` (`ctx.codec.maskPng(mask, { change: "white" })`) and `color_image` (a 1×N strip of the palette) when one is set. **Pro Flash is not used as a silent fallback:** it costs about 3×, saves to the user's PixelLab gallery and has a different privacy footprint. Over 200 px the adapter throws `too-large`. Overrule: the research suggested an automatic Pro Flash fallback.
+- **Legacy endpoints kept (PixelLab marks them LEGACY; none is deprecated in the schema or scheduled for removal):**
+  - `POST /inpaint`: the Pixel art masked edit, at about a third of the Pro Flash inpaint's price and with a forced palette. Fallback if it goes: `inpaint-image-pro-flash` (5 gen) or `inpaint-v3` (Pro).
+  - `POST /create-image-pixflux`: the Pixel art create with a strict palette up to 400 px, the only cheap create with an exact palette. Fallback: pixen, with core snapping to the palette (what sizes over 400 already do, with a warning).
+  - `POST /rotate`: Rotate, kept while it works. Fallback: `generate-8-rotations-v3`, keeping the one frame wanted (≤ 256, no square rule, `ceil(w·h·8/65536)` gen).
+- **Not covered, on purpose:** characters, objects and their libraries, tilesets, rooms, UI asset templates, VFX (results are download links saved to PixelLab), music and sound effects, fonts, talking GIFs and lip sync, portrait ↔ sprite (`portrait-character-pro`) and `generate-ui-v2` (niche, cost undocumented), "Improve my prompt" (`enhance_prompt` rewrites the person's words out of sight), the 8-direction `view` (the spec uses it only with `direction_images`) and API v1. See [the coverage table](../research/ai/pixellab-api.md#coverage-of-the-v2-api).
 - **Jobs:** detect a job by `background_job_id`, not by status code. Poll `GET /background-jobs/{id}` at 2 s, then ×1.5 up to 8 s. Report `queue_position` and `estimated_wait_seconds`, never `progress`. Read results as `last_response.images ?? [last_response.image]` as base64, **never `image_url`** (it has no CORS). Charge: the final job's `usage`.
 - **Cost:** `usage.type === "usd"` → `{ usd }`; `"generations"` → `{ units: { amount, unit: "generations" } }`. `verify` = `GET /balance`, which yields "$24.21 credits · 0 generations left". `estimate` is omitted in v1, because `/pro-flash/cost` covers only Pro Flash.
-- **Errors:** 401 → auth, 402 → quota, 400/422 → `invalid` (keep `detail[0].msg` in `detail`), 429/529 → rate-limit, 5xx → unavailable.
+- **Errors:** 401 → auth, 402 → quota, 403 → forbidden, 400/422 → `invalid` (keep `detail[0].msg` in `detail`), 429/529 → rate-limit, 5xx → unavailable. Make a long animation alone passes PixelLab's 402/403 text through as the message (≤ 200 characters, redacted), because its refusal names the plan it needs.
 
 ### 4.2 OpenAI (`api.openai.com/v1`, `Authorization: Bearer`, optional `baseURL` for compatible services)
 

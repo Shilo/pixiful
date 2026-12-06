@@ -80,11 +80,21 @@ Costs are in **generations** (subscription units) from the MCP guide, with **USD
 | Rotate (8 directions) | `POST /generate-8-rotations-v3` | **job 200** | ≤ 256 | `first_frame_direction`, `direction_images` | $0.029–0.038 | – |
 | Animate | `POST /animate-with-text-v3` | **job 200** | ≤ 256×256; w×h×frames ≤ 524,288 | `first_frame`, optional `last_frame`, `action`, `frame_count` 4–16 (even), `no_background` | ceil(w·h·frames / 65536) gen; $0.022 at 32×32×4 | 30–180 s |
 | Animate (legacy) | `POST /animate-with-text` | sync 200 | **64×64 only** | `reference_image`, `color_image`, `inpainting_images`, `mask_images` | $0.016 (4 frames) | – |
+| Animate, long (beta) | `POST /animate-pixminimax` | job | ≤ 256; `frame_count` 4–40 in steps of 4 | `description` ≤ 1000; optional `direction`, `view`, `subject_description`, `initial_pose`, `last_frame`, `drift_threshold`; answers `frame_count + 1` images, the first being the input unchanged | 1 gen (4–8 frames at 64 px) to 6 gen (40 frames); may need a paid tier | 1–5 min (spec) |
+| Edit animation (Pro) | `POST /edit-animation-v2` | job 202 | frames 16–256; 2–16 frames: 16 at ≤ 64 px, 9 at ≤ 80, 4 at ≤ 256 | `frames: [{ image, size }]`, `image_size`, `target_palette`; keeps the frames consistent with each other | 10/15/25 gen | – |
+| Fill in between (Pro) | `POST /interpolation-v2` | job 202 | `image_size` 16–128 | `start_image`, `end_image` as `{ image, size }`, `action` ≤ 500, `target_palette`; returns only the in-betweens: **14 frames at ≤ 64 px, 2 above** | 10 gen ≤ 128 px ($0.08), 15, 25 (by the keyframes' size) | – |
+| Copy a look to frames (Pro) | `POST /transfer-outfit-v2` | job 202 | `image_size` 32–256; 2–16 frames besides the reference: 15 at ≤ 64 px, 8 at ≤ 80, 3 at ≤ 256 | `reference_image`, `frames` as `{ image, size }`, `additional_instructions`, `target_palette` | 10/15/25 gen | – |
+| Normal map | `POST /normal-map` | job 202 | 8–512 per side; a strip of ≤ 32 frames | `convention` `opengl`\|`directx`, `mode` `lite`\|`pro`, `kind` (character, object, topdown, side, iso, ui), five tuning numbers; the map is `last_response.image` | Lite 0.1 gen, Pro 0.5 gen | about 1 s (lite) to 60 s |
+| Pixelate (Pro) | `POST /image-to-pixelart-pro` | job 202 | any input (scaled down above 2048); output size picked automatically | `description`, `target_palette` | 20 gen (≈ $0.16) | – |
 | Job status | `GET /background-jobs/{job_id}` | – | – | – | free | – |
 | Cancel job | `DELETE /background-jobs/{job_id}` | – | – | – | free (running work may still bill) | – |
 | Upload | `POST /uploads` (multipart `file`) | sync | any image Pillow reads | returns `{ ref, upload_id, width, height, n_frames, expires_in_days }`; kept 3 days | free | – |
 
 Characters, objects, tilesets, maps, rooms, UI, fonts, music, VFX and portraits are also in the API. They store **server-side assets** in the user's PixelLab library and cost 10–25 generations each. They are out of scope for an editor verb in v1 and were not called.
+
+**Legacy markers.** The interactive docs (https://api.pixellab.ai/v2/docs) draw a LEGACY rule above `create-image-pixflux`, `create-character-with-4-directions`, `animate-with-text-v2`, `rotate`, `edit-image` and `inpaint`. The spec says anything below that rule "has been replaced by something above it", still works, and is not scheduled for removal. Pixiful still calls three of them on purpose; see [Coverage of the v2 API](#coverage-of-the-v2-api).
+
+**`target_palette`** (Pro, Pro Flash and the frame endpoints): `colors` must hold 2–256 hex colors (stated in the field's description, not as `minItems`), and `max_colors` (2–64) caps the colors of each image, with or without `colors`.
 
 ## TypeScript schemas for the v1 endpoints
 
@@ -354,6 +364,21 @@ Response example (job completed, `edit-image-pixen`):
 ```
 
 The raw outputs and request bodies are in the research scratchpad and are not committed. Reusable 32×32 fixtures for mocks were copied outside the repo to `…/scratchpad/pixellab/samples/`: `pixen-potion-32.png`, `pixflux-gb-chest-32.png`, `mask-top-32.png`, `inpaint-proflash-potion-star-32.png`, `edit-pixen-potion-blue-32.png` and `genv2-gb-slime-32.png`.
+
+## Coverage of the v2 API
+
+Audited 6 December 2026 against the live spec (174 operations). Each row is either an action under More or a reason it is left out. The adapter's request bodies are unit-tested field by field, and every captured body was checked against the spec's request schemas (required fields, enums, ranges, lengths, item counts).
+
+| Area | Endpoints | In Pixiful |
+|---|---|---|
+| Create and edit | `create-image-pixen`, `create-image-pro-flash`, `generate-image-v2`, `edit-image-pixen`, `edit-image-pro-flash`, `edit-images-v2`, `inpaint-image-pro-flash`, `inpaint-v3` | The three models. Color limit (`max_colors`) on Pro and Pro Flash. Keep its colors (`use_color_palette_correction`) on the Pro Flash edit; the spec gives the flag no description, so its effect is read from its name. |
+| Legacy, kept on purpose | `inpaint`, `create-image-pixflux`, `rotate` | `inpaint` is the Pixel art masked edit, at about a third of the Pro Flash price and with a forced palette (fallback: `inpaint-image-pro-flash` or `inpaint-v3`). `create-image-pixflux` is the only cheap create with an exact palette (fallback: pixen, then snapping to the palette). `rotate` stays while it works (fallback: `generate-8-rotations-v3`, keeping one frame). |
+| Convert | `image-to-pixelart`, `-pro`, `-pro-flash` | Convert to pixel art, routed by model. Stay close to the original sends `fixer` with `init_image_strength` 300, the top of the spec's useful 100–300 range. |
+| Animation | `animate-with-text-v3`, `animate-pixminimax`, `edit-animation-v2`, `interpolation-v2`, `transfer-outfit-v2` | Make it move, Make a long animation, Edit all frames, Fill in between, Copy this frame's look to all frames. |
+| Rotation | `generate-8-rotations-v3` | Turn to 8 directions. Its `view` is used only with `direction_images`, so Pixiful doesn't offer it. |
+| Utilities | `remove-background`, `reduce-colors`, `correct-pixelart`, `unzoom`, `resize`, `normal-map` | Remove background; Reduce colors (count, automatic or My palette through `palette_image`, dithering strength) and its all-frames version (one shared palette); Clean up; Fix upscaled pixel art (`quantize`); Redraw at a new size; Make a normal map. |
+| Account and jobs | `balance`, `background-jobs` GET/DELETE | Key check, polling, Stop. |
+| Skipped | characters and objects (about 60 operations), tilesets, rooms, UI asset templates, `map-objects`, `create-isometric-tile`, VFX, music, sound effects, fonts, `talking-gif`, `lip-sync`, `vocal-animation`, `save-to-asset`, uploads, the standalone prompt enhancers, `image-to-text`, skeleton animation, `generate-8-rotations-v2`, `portrait-character-pro`, `generate-ui-v2`, `/pro-flash/cost` and `/pro-flash/capabilities`, the other legacy generators and API v1 | Server-side libraries and review flows, results delivered as links, not pixels, or audio. Portrait ↔ sprite and UI elements are niche, and their cost is undocumented. The inline `enhance_prompt` ("Improve my prompt") is skipped too: it rewrites the person's words out of sight. Text output, skeleton poses and a second reference image need core work first. |
 
 ## Costs at a glance
 
