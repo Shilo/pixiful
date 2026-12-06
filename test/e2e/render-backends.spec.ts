@@ -356,14 +356,20 @@ test("WebGPU swaps in for its stand-in and frees it", async ({ page }) => {
 
 test("a lost WebGPU device demotes to WebGL 2 at once and comes back with a new device, twice", async ({ page }) => {
   await openOn(page, "webgpu");
+  // Records every backend the stage shows after the loss: the new device can arrive within a poll.
   const loseDevice = () => page.evaluate(async () => {
+    const w = window as unknown as { shown: string[] };
+    w.shown = [];
+    const stage = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage") as HTMLElement;
+    new MutationObserver(() => w.shown.push(stage.dataset.renderer!)).observe(stage, { attributeFilter: ["data-renderer"] });
     const reg = (globalThis as unknown as Record<symbol, { request: Promise<{ device: GPUDevice }> | null }>)[Symbol.for("pixiful.webgpu-device")]!;
     (await reg.request!).device.destroy();
   });
+  const shown = () => page.evaluate(() => (window as unknown as { shown: string[] }).shown);
   for (let round = 0; round < 3; round++) {
     await loseDevice();
-    await expect.poll(() => rendererOf(page)).not.toBe("webgpu");
-    expect(await rendererOf(page)).toBe("webgl2");
+    // The next backend of the chain takes over first.
+    await expect.poll(async () => (await shown())[0]).toBe("webgl2");
     await settle(page);
     expect((await opaqueMismatches(page)).wrong).toBe(0);
     // Two new devices bring WebGPU back; after the third loss the editor stays on WebGL 2.
