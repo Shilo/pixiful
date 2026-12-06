@@ -3,10 +3,10 @@
  * each `connect` imports its adapter only when the user first uses it, and
  * makes no network request. See docs/architecture/ai-implementation-contracts.md.
  */
-import { AiError } from "./ai-http.js";
+import { AiError } from "./ai-error.js";
 import type { AiProvider, AiProviderDefinition } from "./types.js";
 
-export { AiError, isAiError } from "./ai-http.js";
+export { AiError, isAiError } from "./ai-error.js";
 export type * from "./types.js";
 
 const host = (url: string | undefined, fallback: string) => (url ? new URL(url).host : fallback);
