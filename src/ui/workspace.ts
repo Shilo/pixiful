@@ -10,18 +10,17 @@ import { alt, clear, dropdownButton, h, mod, setTip, shift, tip } from "./dom.js
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
-import { ANIMATE_PANEL, LAYERS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
+import { ANIMATE_PANEL, LAYERS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
-import { findSafeArea, fitScale, type Box, type FitRoom } from "./fit.js";
-import { placeToast, standaloneToastLanes, Toast } from "./toast.js";
-import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
+import { standaloneToastLanes, Toast } from "./toast.js";
+import { dock } from "./dock.js";
 import { Viewport } from "./viewport.js";
 import { KeyedList } from "./keyed.js";
 import type { HostController } from "../host/controller.js";
 import { EditRefusedError } from "../errors.js";
 import { refusedError } from "../core/session.js";
-import { TOOLS, MIN_ART, RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon, type FrameTile, popoverFocusables, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
+import { TOOLS, RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon, type FrameTile, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import * as ExportDialog from "./export-dialog.js";
 import * as RecoveryDialog from "./recovery-dialog.js";
@@ -36,6 +35,7 @@ import * as ColorsPanel from "./colors-panel.js";
 import * as LayersPanel from "./layers-panel.js";
 import * as FramesPanel from "./frames-panel.js";
 import * as Thumbnails from "./thumbnails.js";
+import * as Layout from "./layout.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -125,9 +125,9 @@ export class Workspace {
     return this.editor.clips === null || this.editor.activeClip !== null;
   }
   playing = 0;
-  readonly noticeToast = new Toast(h("div", { class: "notice", "aria-hidden": "true" }), () => this.layoutFeedback());
-  readonly recoveryToast = new Toast(h("div", { class: "recovery-notice" }), () => this.layoutFeedback());
-  readonly hostToast = new Toast(h("div", { class: "host-status", "aria-hidden": "true" }), () => this.layoutFeedback());
+  readonly noticeToast = new Toast(h("div", { class: "notice", "aria-hidden": "true" }), () => Layout.layoutFeedback(this));
+  readonly recoveryToast = new Toast(h("div", { class: "recovery-notice" }), () => Layout.layoutFeedback(this));
+  readonly hostToast = new Toast(h("div", { class: "host-status", "aria-hidden": "true" }), () => Layout.layoutFeedback(this));
   readonly standaloneFeedback: HTMLElement | undefined;
   popover: HTMLElement | null = null;
   /** The control the open popover belongs to. */
@@ -156,16 +156,16 @@ export class Workspace {
     this.viewport = new Viewport(this.editor, this.els.canvas, this.els.stage);
     this.viewport.onViewChange = () => Status.renderStatus(this);
     // Keep the artwork clear of whatever floating chrome is actually on screen.
-    this.viewport.getRoom = () => this.measureRoom();
+    this.viewport.getRoom = () => Layout.measureRoom(this);
     this.layoutChrome();
     this.viewport.fit();
-    this.observeChrome();
-    const feedbackResize = new ResizeObserver(() => this.layoutFeedback());
+    Layout.observeChrome(this);
+    const feedbackResize = new ResizeObserver(() => Layout.layoutFeedback(this));
     feedbackResize.observe(this.els.feedback);
     if (this.standaloneFeedback) {
       feedbackResize.observe(this.standaloneFeedback);
       // A message can change width while the surrounding stack stays the same size.
-      const feedbackContent = new MutationObserver(() => this.layoutFeedback());
+      const feedbackContent = new MutationObserver(() => Layout.layoutFeedback(this));
       feedbackContent.observe(this.standaloneFeedback, {
         subtree: true, childList: true, characterData: true, attributeFilter: ["hidden"],
       });
@@ -174,96 +174,6 @@ export class Workspace {
     this.disposers.push(() => feedbackResize.disconnect());
     this.bind();
     this.render();
-  }
-
-  observeChrome(): void {
-    // Any change in the host or in a floating group's size re-runs layout and,
-    // while the view is still fitted, refits the artwork.
-    // Layout resizes the floating groups. Doing that inside a callback that a group's own resize
-    // triggered makes the browser report "ResizeObserver loop completed with undelivered
-    // notifications" (a Save label change, for example). So only a change of the host box lays
-    // out at once (before paint, so the host never sees a stale layout; the groups are deeper
-    // and are delivered next). A group-only change, and the settle pass some engines need (WebKit
-    // container queries on rotation), run in one coalesced frame.
-    let frame = 0;
-    let layoutNeeded = false;
-    const pass = () => {
-      LayersPanel.fitLayerPanelOnce(this);
-      this.layoutChrome();
-      for (const { surface } of this.dockablePanels) surface.syncResizeHandle?.();
-    };
-    const schedule = (layout: boolean) => {
-      layoutNeeded ||= layout;
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        const needsLayout = layoutNeeded;
-        layoutNeeded = false;
-        if (needsLayout) pass();
-        this.refitChrome();
-      });
-    };
-    const ro = new ResizeObserver((entries) => {
-      if (entries.some((e) => e.target === this.app)) {
-        pass();
-        this.refitChrome();
-      }
-      schedule(true);
-    });
-    ro.observe(this.app);
-    ro.observe(this.els.paletteZoom);
-
-    // Observe the live set. A move can change only an element's position, which ResizeObserver misses.
-    let groups = new Set<HTMLElement>();
-    const attributes = ["style", "class", "hidden", "data-artwork-overlay"];
-    const snapshots = new WeakMap<Node, string>();
-    const snapshot = (el: Element) => JSON.stringify(attributes.map((name) => el.getAttribute(name)));
-    const changes = new MutationObserver((records) => {
-      if (records.some((record) => record.type === "childList") && syncGroups()) {
-        this.fittedChromeKey = "";
-        schedule(true);
-        return;
-      }
-      if (records.some((record) => record.attributeName === "data-artwork-overlay")) {
-        this.fittedChromeKey = "";
-        schedule(true);
-      }
-      // Layout can clear reapplyable styles while measuring. Only react to the settled attributes.
-      const changed = new Set(records.filter((record) => record.type === "attributes").map((record) => record.target as Element));
-      for (const el of changed) {
-        const current = snapshot(el);
-        if (snapshots.get(el) !== current) schedule(false);
-        snapshots.set(el, current);
-      }
-    });
-    const syncGroups = () => {
-      const next = new Set(this.floatingGroups());
-      if (next.size === groups.size && [...next].every((el) => groups.has(el))) return false;
-      for (const el of groups) if (!next.has(el)) ro.unobserve(el);
-      for (const el of next) if (!groups.has(el)) ro.observe(el);
-      groups = next;
-      changes.disconnect();
-      changes.observe(this.app, { childList: true });
-      for (const el of groups) {
-        snapshots.set(el, snapshot(el));
-        changes.observe(el, { attributes: true, attributeFilter: attributes });
-      }
-      return true;
-    };
-    changes.observe(this.app, { childList: true });
-    syncGroups();
-    const settled = (event: Event) => {
-      if (groups.has(event.target as HTMLElement) && (event as TransitionEvent).propertyName !== "opacity") schedule(false);
-    };
-    this.app.addEventListener("transitionend", settled);
-    this.app.addEventListener("animationend", settled);
-    this.disposers.push(() => {
-      this.app.removeEventListener("transitionend", settled);
-      this.app.removeEventListener("animationend", settled);
-      changes.disconnect();
-      ro.disconnect();
-      cancelAnimationFrame(frame);
-    });
   }
 
   // ================================================================== build
@@ -364,7 +274,7 @@ export class Workspace {
       ev.preventDefault();
       e.quick.scrollLeft += ev.deltaY;
     }, { passive: false });
-    e.quick.addEventListener("scroll", () => this.syncQuickFade(), { passive: true });
+    e.quick.addEventListener("scroll", () => Layout.syncQuickFade(this), { passive: true });
     e.quickOptions = toolOptionsButton("icon quick-options");
     e.palette = h("div", { class: "float palette", role: "toolbar", "aria-label": "Colors" }, e.well, e.quick, e.quickOptions);
 
@@ -525,7 +435,7 @@ export class Workspace {
       surface.element.toggleAttribute("data-artwork-overlay", surface.artwork === "overlay");
       this.els.zoomBar.before(surface.element, chip);
       this.dockablePanels.push({ panel, surface, chip });
-      Popovers.bindPopoverButton(this, chip, () => this.openPanelChip(panel, surface, chip, label));
+      Popovers.bindPopoverButton(this, chip, () => Layout.openPanelChip(this, panel, surface, chip, label));
     }
     panel.sync(this.app, this.focusMode);
   }
@@ -534,625 +444,8 @@ export class Workspace {
   /** A chrome change arrived mid-stroke or mid-gesture: refit once it ends (the next render). */
   refitPending = false;
 
-  refitChrome(): void {
-    // Never move the artwork under a pointer that is drawing or selecting (a selection shows its actions).
-    if (this.editor.stroking || this.viewport.gestureActive) {
-      this.refitPending = true;
-      return;
-    }
-    this.refitPending = false;
-    if (this.hostChrome?.timelineControls?.length) {
-      // Editors embedded with persistent selectors keep the same artboard during edits and tool
-      // changes. Refit when the host size or the persistent panel layout changes.
-      const key = [
-        this.app.clientWidth, this.app.clientHeight,
-        ...this.dockablePanels.flatMap(({ panel, surface: { element } }) => {
-          const reserves = panel.definition.kind === "side" && element.hasAttribute("data-docked")
-            && !element.hasAttribute("data-artwork-overlay");
-          return [panel.enabled, panel.available, reserves ? element.offsetWidth : 0, reserves ? element.style.height : ""];
-        }),
-        this.editor.doc.width, this.editor.doc.height,
-      ].join("/");
-      // Same layout: keep the artboard, unless a persistent control has grown over it.
-      if (key === this.fittedChromeKey && this.viewport.fitStillClear()) return;
-      this.fittedChromeKey = key;
-    } else this.fittedChromeKey = "";
-    this.viewport.refit();
-  }
-
-  chromeBounds(): Box {
-    const style = getComputedStyle(this.app);
-    const gap = Number.parseFloat(style.getPropertyValue("--pixiful-gap")) || 0;
-    const edge = (side: string) => (Number.parseFloat(style.getPropertyValue("--pixiful-safe-" + side)) || 0) + gap;
-    return { x0: edge("l"), y0: edge("t"), x1: this.app.clientWidth - edge("r"), y1: this.app.clientHeight - edge("b") };
-  }
-
-  floatingGroups(): NodeListOf<HTMLElement> {
-    return this.app.querySelectorAll<HTMLElement>(":scope > .float");
-  }
-
-  chromeRects(exclude?: ReadonlySet<HTMLElement>): Map<HTMLElement, Box> {
-    const origin = this.app.getBoundingClientRect();
-    const groups = new Map<HTMLElement, Box>();
-    for (const el of this.floatingGroups()) {
-      if (exclude?.has(el) || !el.offsetWidth || !el.offsetHeight || el.matches(".panel-chip:not([data-docked])")
-        || getComputedStyle(el).visibility === "hidden") continue;
-      const r = el.getBoundingClientRect();
-      groups.set(el, { x0: Math.floor(r.left - origin.left), y0: Math.floor(r.top - origin.top),
-        x1: Math.ceil(r.right - origin.left), y1: Math.ceil(r.bottom - origin.top) });
-    }
-    return groups;
-  }
-
-  artworkObstacles(groups: ReadonlyMap<HTMLElement, Box>, gap: number): Box[] {
-    const obstacles: Box[] = [];
-    for (const [element, rect] of groups) {
-      if (!element.hasAttribute("data-artwork-overlay")) obstacles.push(padded(rect, gap));
-    }
-    return obstacles;
-  }
-
-  measureRoom(): FitRoom {
-    const gap = this.panelGap();
-    return { bounds: this.chromeBounds(), obstacles: this.artworkObstacles(this.chromeRects(), gap) };
-  }
-
-  panelGap(): number {
-    return Number.parseFloat(getComputedStyle(this.app).getPropertyValue("--pixiful-panel-gap")) || 0;
-  }
-
-  syncPanelChip(surface: PanelSurface, chip: HTMLButtonElement, use: boolean): void {
-    const panel = surface.element;
-    const focused = this.root.activeElement;
-    panel.toggleAttribute("data-launcher", use);
-    if (use && panel.contains(focused)) chip.focus({ preventScroll: true });
-    if (!use && focused === chip) {
-      const target = surface.focusTarget?.() ?? popoverFocusables(panel)[0];
-      target?.focus({ preventScroll: true });
-    }
-  }
-
-  restoreOverflow(): void {
-    for (const restore of this.overflowRestores) restore();
-    this.overflowRestores.length = 0;
-    this.els.overflow.hidden = true;
-  }
-
-  /** A host shorter than its controls uses a scrollable dock with the same live controls. */
-  useOverflow(): void {
-    const overflow = this.els.overflow;
-    for (const panel of this.app.querySelectorAll<HTMLElement>(":scope > .float:not(.panel-chip, .dock-overflow)")) {
-      if (!panel.offsetHeight) continue;
-      this.overflowRestores.push(movePanel(panel, overflow));
-    }
-    overflow.hidden = false;
-  }
-
-  openPanelChip(registration: PanelRegistration, surface: PanelSurface, chip: HTMLButtonElement, label: string): void {
-    const panel = surface.element;
-    const container = h("div", { class: "panel-chip-content", role: "dialog", "aria-label": label });
-    // Keep the real controls, including their listeners and selection state.
-    delete panel.dataset.launcher;
-    delete panel.dataset.docked;
-    panel.style.removeProperty("max-height");
-    const restore = movePanel(panel, container);
-    Popovers.openPopover(this, chip, container, "panel");
-    this.panelPopover = { panel: registration, size: [this.app.clientWidth, this.app.clientHeight].join("/") };
-    surface.focusTarget?.()?.focus({ preventScroll: true });
-    if (registration.definition.id === LAYERS_PANEL.id) LayersPanel.queueLayerReveal(this);
-    const cleanup = this.popoverCleanup;
-    this.popoverCleanup = () => {
-      cleanup?.();
-      restore();
-      panel.dataset.launcher = "";
-      this.panelPopover = null;
-    };
-  }
-
-  /** Resolve preferred docks against the rectangles actually occupying each lane. */
-  layoutPanels(compact: boolean): void {
-    const { app, els: e } = this;
-    const bounds = this.chromeBounds();
-    const mid = (bounds.x0 + bounds.x1) / 2;
-    const gap = this.panelGap();
-    const visible = (el: HTMLElement) => !!(el.offsetWidth && el.offsetHeight);
-    const size = (el: HTMLElement) => ({ width: el.offsetWidth, height: el.offsetHeight });
-    const ctxBottom = compact && !app.classList.contains("ctx-top") && visible(e.options);
-    const fixedGroups = this.chromeRects(new Set([
-      e.rail, e.palette, e.zoomBar, ...this.dockablePanels.flatMap(({ surface, chip }) => [surface.element, chip]),
-      ...(ctxBottom ? [e.options] : []),
-    ]));
-    const fixed = Array.from(fixedGroups.values(), (rect) => padded(rect, gap));
-    const fixedArtwork = this.artworkObstacles(fixedGroups, gap);
-    const { width, height } = this.editor.doc;
-    const minArt = MIN_ART * Math.min(width, height) / Math.max(width, height);
-    const room: FitRoom = { bounds, obstacles: [] };
-    const placed = new Map<HTMLElement, Box>();
-    const panelMaxHeights = new Map<HTMLElement, number>();
-    const add = (el: HTMLElement, box: Box | null) => {
-      if (!box) return false;
-      placed.set(el, box);
-      room.obstacles.push(padded(box, gap));
-      return true;
-    };
-    const bottom = (el: HTMLElement, y = bounds.y1, align = mid, max = bounds.x1 - bounds.x0) => {
-      const dims = size(el);
-      return dock(room, { ...dims, width: Math.min(dims.width, max) }, "bottom", align, y - dims.height);
-    };
-    const zoom = e.zoomBar;
-    const fallbacks = ["tl-compact", "tools-collapsed", "short"];
-    // Keep Animate's transport and host controls inline while standalone panels can use their launchers.
-    const launcherCandidates = this.dockablePanels.filter(({ panel, surface }) => visible(surface.element) && panel.canUseLauncher)
-      .sort((a, b) => Number(a.panel.definition.kind === "animate") - Number(b.panel.definition.kind === "animate"));
-    const animateChip = this.panels.get(ANIMATE_PANEL.id)!.chip!;
-    let feasible = false;
-    let foldZoom = false;
-    for (let i = 0; i <= fallbacks.length + launcherCandidates.length; i++) {
-      const variant = fallbacks.slice(0, i);
-      const chips = launcherCandidates.slice(0, Math.max(0, i - fallbacks.length)).map(({ chip }) => chip);
-      placed.clear();
-      panelMaxHeights.clear();
-      room.obstacles = [...fixed];
-      app.classList.remove("rail-2col");
-      for (const cls of fallbacks) app.classList.toggle(cls, variant.includes(cls));
-      const toolsSmall = variant.includes("tools-collapsed");
-      const colorsSmall = variant.includes("short");
-      e.frameActions.hidden = !this.timelineShown || !FramesPanel.frameMenuItems(this).length;
-      if (e.frames.scrollWidth > e.frames.clientWidth + 1) {
-        app.classList.add("tl-compact");
-        e.frameActions.hidden = !this.timelineShown || !FramesPanel.frameMenuItems(this).length;
-      }
-      const palette = visible(e.palette);
-      const rail = visible(e.rail);
-      const animate = visible(e.frames);
-      // Launchers are measured even before they take the place of a docked panel.
-      const frames = chips.includes(animateChip) ? animateChip : e.frames;
-      let ok = true;
-      let y = bounds.y1;
-      if (rail && !compact && !toolsSmall) {
-        let at = dock(room, size(e.rail), "left", app.clientHeight / 2);
-        for (let cols = 2; !at && cols <= 4; cols++) {
-          app.classList.add("rail-2col");
-          app.style.setProperty("--pixiful-rail-cols", String(cols));
-          at = dock(room, size(e.rail), "left", app.clientHeight / 2);
-        }
-        ok = add(e.rail, at);
-      }
-      if (rail && compact && !toolsSmall && e.rail.offsetHeight > e.rail.querySelector("button")!.offsetHeight + 24) ok = false;
-      let tw = size(frames);
-      let pw = size(e.palette);
-      let shared = false;
-      if (animate && palette && (!compact || colorsSmall)) {
-        const separation = compact ? gap : 12;
-        const h = Math.max(tw.height, pw.height);
-        const pair = { width: pw.width + separation + tw.width, height: h };
-        zoom.dataset.density = "compact";
-        const leftInset = toolsSmall && rail ? e.rail.offsetWidth + gap : 0;
-        const rightInset = visible(zoom) ? zoom.offsetWidth + gap : 0;
-        const withNeighbors = { ...room, bounds: { ...bounds, x0: bounds.x0 + leftInset, x1: bounds.x1 - rightInset } };
-        let group = (frames === animateChip && dock(withNeighbors, pair, "bottom", mid))
-          || dock(room, pair, "bottom", mid);
-        if (!group && !compact && frames === e.frames && app.clientHeight < app.clientWidth / 2) {
-          // On a short landscape host, keep a row clear for the artwork by
-          // compacting the timeline and letting the swatch strip scroll.
-          const wasCompact = app.classList.contains("tl-compact");
-          app.classList.add("tl-compact");
-          e.frameActions.hidden = !this.timelineShown || !FramesPanel.frameMenuItems(this).length;
-          tw = size(frames);
-          const width = Math.min(pw.width, bounds.x1 - bounds.x0 - separation - tw.width);
-          if (width >= pw.width * 0.7) {
-            group = dock(room, { width: width + separation + tw.width, height: Math.max(tw.height, pw.height) }, "bottom", mid);
-            if (group) pw = { ...pw, width };
-          }
-          if (!group && !wasCompact) {
-            app.classList.remove("tl-compact");
-            e.frameActions.hidden = !this.timelineShown || !FramesPanel.frameMenuItems(this).length;
-          }
-        }
-        if (group) {
-          add(e.palette, { x0: group.x0, x1: group.x0 + pw.width, y0: group.y1 - pw.height, y1: group.y1 });
-          add(frames, { x0: group.x1 - tw.width, x1: group.x1, y0: group.y1 - tw.height, y1: group.y1 });
-          y = group.y0 - gap;
-          shared = true;
-        }
-      }
-      if (!shared) {
-        if (animate) {
-          const t = bottom(frames);
-          ok = add(frames, t) && ok;
-          if (t) y = t.y0 - gap;
-        }
-        if (palette) {
-          const reserve = toolsSmall && rail ? size(e.rail).width + gap : 0;
-          const max = bounds.x1 - bounds.x0 - reserve;
-          const at = bottom(e.palette, y, mid + reserve / 2, max);
-          ok = add(e.palette, at) && ok;
-          if (at && !reserve) y = at.y0 - gap;
-        }
-      }
-      if (rail && (compact || toolsSmall)) {
-        const align = toolsSmall ? bounds.x0 + e.rail.offsetWidth / 2 : mid;
-        const at = bottom(e.rail, y, align) ?? (toolsSmall ? bottom(e.rail, bounds.y1, align) : null);
-        ok = add(e.rail, at) && ok;
-        if (at) y = at.y0 - gap;
-      }
-      if (ctxBottom) {
-        const dims = size(e.options);
-        const width = Math.max(dims.width, e.options.scrollWidth + 2);
-        const at = dock(room, { ...dims, width }, "bottom", mid, y - dims.height);
-        add(e.options, at);
-      }
-      foldZoom = false;
-      if (visible(zoom)) {
-        let at: Box | null = null;
-        const height = zoom.offsetHeight;
-        const bottomPanels = [e.palette, frames, e.options, ...(compact || toolsSmall ? [e.rail] : [])];
-        const nextRow = Math.max(-Infinity, ...bottomPanels
-          .map((el) => placed.get(el)?.y1 ?? Infinity)
-          .filter((edge) => edge <= bounds.y1 - height));
-        // Zoom can share either bottom row. Failure to fit both sends it to Colors.
-        for (const edge of [bounds.y1, nextRow]) {
-          if (edge - height < bounds.y0) continue;
-          for (const density of ["full", "no-coords", "no-fit", "compact"]) {
-            zoom.dataset.density = density;
-            const width = Math.ceil(zoom.getBoundingClientRect().width);
-            at = dock(room, { width, height }, "bottom", bounds.x1, edge - height);
-            if (at) break;
-          }
-          if (at) break;
-        }
-        const paletteBox = placed.get(e.palette);
-        if (at) add(zoom, at);
-        else if (paletteBox) {
-          e.paletteZoom.hidden = false;
-          const paletteMin = e.palette.offsetWidth - e.quick.offsetWidth + e.paletteZoom.offsetWidth + 2;
-          foldZoom = paletteMin <= paletteBox.x1 - paletteBox.x0;
-          if (!foldZoom) {
-            // A palette with few swatches can grow on its own row to fit the button.
-            const obstacles = fixed.concat([...placed]
-              .filter(([panel]) => panel !== e.palette)
-              .map(([, rect]) => padded(rect, gap)));
-            const expanded = dock({ bounds, obstacles }, { width: paletteMin, height: paletteBox.y1 - paletteBox.y0 },
-              "bottom", (paletteBox.x0 + paletteBox.x1) / 2, paletteBox.y0);
-            if (expanded) {
-              room.obstacles = obstacles;
-              foldZoom = add(e.palette, expanded);
-            }
-          }
-        }
-      }
-      for (const { panel, surface, chip } of this.dockablePanels) {
-        if (panel.definition.kind !== "side" || !visible(surface.element)) continue;
-        if (chips.includes(chip)) {
-          ok = add(chip, dockInOrder(room, size(chip), sidePanelLauncherDocks(bounds))) && ok;
-          continue;
-        }
-        const dims = size(surface.element);
-        const minimum = surface.minimumHeight?.() ?? dims.height;
-        const docked = dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0);
-        if (docked) panelMaxHeights.set(surface.element, docked.maxHeight);
-        ok = add(surface.element, docked?.rect ?? null) && ok;
-      }
-      feasible = ok;
-      if (!ok) continue;
-      const area = findSafeArea({ bounds, obstacles: fixedArtwork.concat(this.artworkObstacles(placed, gap)) });
-      if (area && fitScale(area, width, height) * Math.min(width, height) >= minArt) break;
-    }
-
-    const selectionNeedsDock = ctxBottom && !placed.has(e.options);
-    const overflow = !feasible || (selectionNeedsDock && !visible(e.quickOptions) && !visible(e.optionsMore));
-    // In the scrollable dock or a palette too narrow for its button, use the Colors sheet.
-    const zoomInColorsSheet = visible(zoom) && visible(e.palette) && (overflow || (!placed.has(zoom) && !foldZoom));
-    app.toggleAttribute("data-zoom-in-colors", zoomInColorsSheet);
-    zoom.hidden = overflow || !placed.has(zoom);
-    e.paletteZoom.hidden = overflow || !foldZoom;
-    e.paletteZoom.style.removeProperty("position");
-    if (overflow) {
-      this.useOverflow();
-      return;
-    }
-    if (selectionNeedsDock) e.options.dataset.launcher = "";
-    for (const [panel, rect] of placed) {
-      panel.dataset.docked = "";
-      panel.style.setProperty("--pixiful-dock-x", rect.x0 + "px");
-      panel.style.setProperty("--pixiful-dock-y", rect.y0 + "px");
-      panel.style.setProperty("--pixiful-dock-width", (rect.x1 - rect.x0) + "px");
-      const maxHeight = panelMaxHeights.get(panel);
-      if (maxHeight !== undefined) panel.style.maxHeight = `${maxHeight}px`;
-    }
-    for (const { panel, surface, chip } of this.dockablePanels) {
-      this.syncPanelChip(surface, chip, placed.has(chip));
-    }
-  }
-
   layoutChrome(reconsiderLauncher = false): void {
-    this.lastLayoutKey = this.layoutKey();
-    const app = this.app;
-    const e = this.els;
-    const layersUsedLauncher = e.drawer.hasAttribute("data-launcher") || this.panelPopover?.panel.definition.id === LAYERS_PANEL.id;
-    let restorePanelFocus: PanelSurface | undefined;
-    if (this.panelPopover) {
-      const { panel, size } = this.panelPopover;
-      const shown = panel.enabled && panel.available && !this.focusMode;
-      const eligible = shown && panel.canUseLauncher;
-      if (!reconsiderLauncher && eligible && size === [app.clientWidth, app.clientHeight].join("/")) return;
-      const focused = !!this.root.activeElement && !!this.popover?.contains(this.root.activeElement);
-      while (this.popover) Popovers.closePopover(this);
-      if (focused && eligible) panel.chip?.focus({ preventScroll: true });
-      else if (focused && shown) restorePanelFocus = panel.definition.surface;
-      else if (focused) this.focus();
-    }
-    const focused = this.root.activeElement as HTMLElement | null;
-    const scrolled = e.overflow.scrollTop;
-    const layerScroll = e.layerList.scrollTop;
-    const frameScroll = e.frameList.scrollLeft;
-    const paletteScroll = e.quick.scrollLeft;
-    this.restoreOverflow();
-    const before = app.className;
-    const compact = app.clientWidth <= 640;
-    app.classList.toggle("file-compact", app.clientWidth <= 440);
-    // Crossing the compact boundary moves groups without resizing them: refit once layout settles.
-    if (compact !== this.lastCompact) {
-      this.lastCompact = compact;
-      requestAnimationFrame(() => requestAnimationFrame(() => this.refitChrome()));
-    }
-    const timelineOpen = this.framesOpen && this.timelineAvailable && !this.focusMode;
-    app.classList.toggle("animating", timelineOpen);
-    app.classList.toggle("ctx-live", !!(this.editor.selection || this.editor.floating));
-    // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
-    app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "tools-collapsed", "tl-compact", "short", "ctx-top");
-    for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-docked]")) delete panel.dataset.docked;
-    for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-launcher]")) delete panel.dataset.launcher;
-    for (const v of ["--pixiful-host-ctx-top", "--pixiful-host-ctx-x", "--pixiful-protected-bottom", "--pixiful-save-max"]) app.style.removeProperty(v);
-    this.protectedChromeBottom = 0;
-    for (const { panel, surface } of this.dockablePanels) {
-      if (panel.definition.kind === "side") surface.element.style.removeProperty("max-height");
-    }
-    const ar = app.getBoundingClientRect();
-    const ctx = e.options;
-    const zoom = e.zoomBar;
-    // Measure the palette without its Zoom button in the flow, keeping focus on it if open.
-    e.paletteZoom.style.position = "absolute";
-    zoom.hidden = false;
-    zoom.dataset.density = "full";
-    const px = (n: number) => Math.round(n) + "px";
-
-    let gap = 8;
-    const hit = (a: Element, b: Element) => {
-      const r = a.getBoundingClientRect();
-      const s = b.getBoundingClientRect();
-      if (!r.width || !s.width) return false;
-      return r.left < s.right + gap && s.left < r.right + gap && r.top < s.bottom && s.top < r.bottom;
-    };
-    const lead = app.querySelector<HTMLElement>(".bar.lead")!;
-    const trail = app.querySelector<HTMLElement>(".bar.trail")!;
-    for (const cls of ["tight", "tighter", "tightest", "save-compact", "tiniest"]) {
-      if (!hit(lead, trail)) break;
-      app.classList.add(cls);
-    }
-    const save = e.saveBtn;
-    if (save && !save.hidden && hit(lead, trail)) {
-      const room = trail.getBoundingClientRect().right - lead.getBoundingClientRect().right - gap;
-      const otherWidth = trail.offsetWidth - save.offsetWidth;
-      app.style.setProperty("--pixiful-save-max", px(Math.floor(room - otherWidth - 1)));
-      app.classList.add("save-wrap");
-    }
-    const bottomOf = (...groups: HTMLElement[]) => Math.max(0, ...groups.filter((group) => group.offsetHeight).map((group) => group.getBoundingClientRect().bottom - ar.top));
-    const hostBar = e.hostControls;
-    hostBar.style.removeProperty("left");
-    hostBar.style.removeProperty("top");
-    const hostTop = !!hostBar.offsetHeight;
-    const hostBounds = hostBar.getBoundingClientRect();
-    const sidesBottom = bottomOf(lead, trail);
-    if (hostTop && (hit(hostBar, lead) || hit(hostBar, trail))) {
-      hostBar.style.top = px(sidesBottom + gap);
-    }
-    const protectTopControls = (bottom: number) => {
-      this.protectedChromeBottom = bottom + gap;
-      app.style.setProperty("--pixiful-protected-bottom", px(this.protectedChromeBottom));
-    };
-    // Tool options use the same measured lane as other floating groups.
-    const fitCtxInRow = (): boolean => {
-      const width = Math.max(ctx.offsetWidth, ctx.scrollWidth);
-      const height = ctx.offsetHeight;
-      if (!width || !height) return false;
-      const bounds = this.chromeBounds();
-      const obstacles = [lead, trail].filter((bar) => bar.offsetWidth).map((bar) => {
-        const rect = bar.getBoundingClientRect();
-        return padded({ x0: rect.left - ar.left, y0: rect.top - ar.top, x1: rect.right - ar.left, y1: rect.bottom - ar.top }, 12);
-      });
-      const at = dock({ bounds, obstacles }, { width, height }, "top", (bounds.x0 + bounds.x1) / 2);
-      if (!at) return false;
-      app.style.setProperty("--pixiful-host-ctx-x", px(at.x0 + width / 2));
-      return true;
-    };
-    let selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
-    // Reserve the selector row before sizing the compact dock or the wide options.
-    if (hostTop) {
-      app.style.setProperty("--pixiful-host-ctx-top", px(selectorsBottom + gap));
-      protectTopControls(selectorsBottom);
-    }
-
-    if (compact) {
-      // Tool options keep the top row when they fit there (labels first, then icons only).
-      if (!hostTop) {
-        app.classList.add("ctx-top");
-        if (!fitCtxInRow()) {
-          app.classList.add("ctx-icons");
-          if (!fitCtxInRow()) app.classList.remove("ctx-top", "ctx-icons");
-        }
-      }
-      if (!app.classList.contains("ctx-top") && !app.classList.contains("options-off") && !this.panelVisible("colors")) {
-        app.classList.add("ctx-collapsed");
-        app.style.setProperty("--pixiful-host-ctx-top", px(selectorsBottom + gap));
-      }
-      // Selection actions that do not fit keep Erase, Deselect and Done; the rest stay in Options.
-      if (!app.classList.contains("ctx-top") && ctx.scrollWidth > ctx.clientWidth + 1) app.classList.add("ctx-tight");
-    }
-
-    if (!compact) {
-      gap = 12; // the options capsule keeps the full gutter from its neighbours
-      if ((hit(ctx, lead) || hit(ctx, trail)) && (hostTop || !fitCtxInRow())) {
-        // Not even beside the side groups: icons only, if that fits the top row; else the row below.
-        if (!hostTop) app.classList.add("ctx-icons");
-        if (hostTop || !fitCtxInRow()) {
-          app.classList.remove("ctx-icons");
-          app.style.removeProperty("--pixiful-host-ctx-x");
-          app.classList.add("ctx-below");
-        }
-      }
-      // Options that do not fit show icons only; still too wide, or the artwork squeezed
-      // under ~112 px (wide-but-short hosts): they move into an Options popover.
-      if (ctx.scrollWidth > ctx.clientWidth + 1) app.classList.add("ctx-icons");
-      const ctxOverflow = ctx.scrollWidth > ctx.clientWidth + 1;
-      const stackedHostTop = hostBar.style.top;
-      // Keep the two editing groups together between the side bars, or on one row below them.
-      const placeHostOptions = (options: HTMLElement): void => {
-        const width = options.getBoundingClientRect().width;
-        const combined = hostBounds.width + gap + width;
-        const style = getComputedStyle(app);
-        const edge = (side: "l" | "r") => (Number.parseFloat(style.getPropertyValue(`--pixiful-safe-${side}`)) || 0)
-          + (Number.parseFloat(style.getPropertyValue("--pixiful-gap")) || 0);
-        const left = edge("l");
-        const right = ar.width - edge("r");
-        if (width && combined <= right - left) {
-          const rowLeft = lead.offsetWidth ? lead.getBoundingClientRect().right - ar.left + gap : left;
-          const rowRight = trail.offsetWidth ? trail.getBoundingClientRect().left - ar.left - gap : right;
-          const fitsFirstRow = combined <= rowRight - rowLeft;
-          const min = fitsFirstRow ? rowLeft : left;
-          const max = (fitsFirstRow ? rowRight : right) - combined;
-          const start = Math.max(min, Math.min(max, (left + right - combined) / 2));
-          const top = fitsFirstRow ? hostBounds.top - ar.top : sidesBottom + gap;
-          hostBar.style.left = `${start + hostBounds.width / 2}px`;
-          hostBar.style.top = `${top}px`;
-          app.style.setProperty("--pixiful-host-ctx-x", `${start + hostBounds.width + gap + width / 2}px`);
-          app.style.setProperty("--pixiful-host-ctx-top", `${top}px`);
-          selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
-        } else {
-          // Keep the stacked rows when both groups need the full safe width.
-          hostBar.style.removeProperty("left");
-          hostBar.style.top = stackedHostTop;
-          selectorsBottom = Math.max(sidesBottom, bottomOf(hostBar));
-          app.style.removeProperty("--pixiful-host-ctx-x");
-          app.style.setProperty("--pixiful-host-ctx-top", px(selectorsBottom + 8));
-        }
-      };
-      if (hostTop && !ctxOverflow) placeHostOptions(ctx);
-      if (ctxOverflow) {
-        app.classList.add("ctx-collapsed");
-        if (hostTop) placeHostOptions(e.optionsMore);
-      }
-      if (hostTop) protectTopControls(Math.max(selectorsBottom, bottomOf(ctx, e.optionsMore)));
-    }
-    this.layoutPanels(compact);
-    if (focused?.offsetWidth && !this.root.activeElement) focused.focus({ preventScroll: true });
-    else if (focused && !focused.offsetWidth && (zoom.contains(focused) || focused === e.paletteZoom || focused.matches(".colors-zoom"))) {
-      Status.focusZoomControl(this);
-    }
-    if (restorePanelFocus) {
-      const target = restorePanelFocus.focusTarget?.();
-      if (target?.offsetWidth) target.focus({ preventScroll: true });
-      else this.focus();
-    }
-    if (!e.overflow.hidden) e.overflow.scrollTop = scrolled;
-    e.layerList.scrollTop = layerScroll;
-    if (layersUsedLauncher && !e.drawer.hasAttribute("data-launcher")) LayersPanel.queueLayerReveal(this);
-    e.frameList.scrollLeft = frameScroll;
-    e.quick.scrollLeft = paletteScroll;
-    if (this.popoverAnchor === e.frameActions) {
-      const labels = FramesPanel.frameMenuLabels(this);
-      if (e.frameActions.hidden || labels !== this.openFrameMenuLabels) {
-        Popovers.closePopover(this);
-        const shortcut = this.panels.get(ANIMATE_PANEL.id)?.shortcut;
-        (e.playBtn.offsetWidth ? e.playBtn : shortcut?.offsetWidth ? shortcut : e.panelsBtn).focus({ preventScroll: true });
-      }
-    }
-    this.layoutFeedback();
-    this.syncQuickFade();
-    if (timelineOpen && e.frameList.clientWidth !== this.lastFrameListWidth) FramesPanel.revealFrame(this);
-    this.lastFrameListWidth = e.frameList.clientWidth;
-    if (app.className !== before) queueMicrotask(() => this.refitChrome());
-    const anchor = this.popoverAnchor;
-    const zoomAnchor = anchor === e.zoom || anchor === e.paletteZoom || anchor?.matches(".colors-zoom");
-    if (anchor && !anchor.offsetWidth && (hostTop || zoomAnchor)) {
-      const menuFocused = this.popover?.contains(this.root.activeElement);
-      Popovers.closePopover(this);
-      if (menuFocused && zoomAnchor) Status.focusZoomControl(this);
-      else if (menuFocused) {
-        const options = [e.toolOptionsTrigger, e.optionsMore, e.quickOptions].find((button) => button.offsetWidth);
-        if (options) options.focus();
-        else this.focus();
-      }
-    } else this.repositionPopover?.();
-  }
-
-  layoutFeedback(): void {
-    const { feedback } = this.els;
-    const top = [...feedback.children].find((child) => (child as HTMLElement).offsetHeight);
-    const bottom = this.standaloneFeedback;
-    const clearPosition = (lane: HTMLElement) => {
-      lane.style.removeProperty("--pixiful-toast-x");
-      lane.style.removeProperty("--pixiful-toast-y");
-    };
-    if (!top && !bottom?.offsetHeight) {
-      feedback.removeAttribute("data-suppressed");
-      clearPosition(feedback);
-      if (bottom) clearPosition(bottom);
-      return;
-    }
-
-    const stage = this.app.getBoundingClientRect();
-    const style = getComputedStyle(this.app);
-    const gap = Number.parseFloat(getComputedStyle(feedback).getPropertyValue("--pixiful-toast-gap")) || 8;
-    const edge = (side: string) => Number.parseFloat(style.getPropertyValue("--pixiful-safe-" + side)) || 0;
-    const bounds = { x0: edge("l"), y0: edge("t"), x1: this.app.clientWidth - edge("r"), y1: this.app.clientHeight - edge("b") };
-    const docks = [...this.chromeRects().values()];
-    let upperLimit = bounds.y1;
-    const position = (lane: HTMLElement, surfaces: Element[], side: "top" | "bottom"): Box | null => {
-      clearPosition(lane);
-      const rects = surfaces.map((surface) => surface.getBoundingClientRect());
-      const left = Math.min(...rects.map((rect) => rect.left));
-      const top = Math.min(...rects.map((rect) => rect.top));
-      const width = Math.ceil(Math.max(...rects.map((rect) => rect.right)) - left);
-      const height = Math.ceil(Math.max(...rects.map((rect) => rect.bottom)) - top);
-      // When a dock leaves only a tight slot, use less clearance before covering any controls.
-      let box: Box | null;
-      for (let clearance = gap; ; clearance = Math.max(0, clearance - 1)) {
-        const room = padded(bounds, -clearance);
-        room.y1 = Math.min(room.y1, upperLimit);
-        box = placeToast({ bounds: room, obstacles: docks.map((dock) => padded(dock, clearance)) }, width, height, side);
-        if (box || clearance === 0) break;
-      }
-      if (!box && (side === "bottom" || !bottom?.offsetHeight)) {
-        const x0 = Math.max(bounds.x0, (bounds.x0 + bounds.x1 - width) / 2);
-        const y0 = side === "top" ? bounds.y0 + gap : Math.max(bounds.y0, bounds.y1 - gap - height);
-        box = { x0, y0, x1: x0 + width, y1: y0 + height };
-      }
-      if (box) {
-        lane.style.setProperty("--pixiful-toast-x", `${stage.left + box.x0 - left}px`);
-        lane.style.setProperty("--pixiful-toast-y", `${stage.top + box.y0 - top}px`);
-      }
-      return box;
-    };
-    // Persistent app actions get the first slot. Both lanes remain outside artwork measurement.
-    if (bottom?.offsetHeight) {
-      const visible = [...bottom.querySelectorAll<HTMLElement>(".toast")].filter((toast) => toast.offsetHeight);
-      if (visible.length) {
-        const box = position(bottom, visible, "bottom");
-        if (box) upperLimit = box.y0 - gap;
-      }
-    }
-    const suppressed = top && !position(feedback, [top], "top");
-    if (suppressed && feedback.contains(this.root.activeElement)) this.els.docBtn.focus({ preventScroll: true });
-    feedback.toggleAttribute("data-suppressed", Boolean(suppressed));
-    this.noticeToast.defer(Boolean(suppressed && top === this.els.notice));
-  }
-
-  /** Marks which ends of the swatch strip continue off the edge (CSS fades them). */
-  syncQuickFade(): void {
-    const q = this.els.quick;
-    const more = (q.scrollLeft > 1 ? "l" : "") + (q.scrollLeft + q.clientWidth < q.scrollWidth - 1 ? "r" : "");
-    if (q.dataset.more !== more) q.dataset.more = more;
+    return Layout.layoutChrome(this, reconsiderLauncher);
   }
 
   lastCompact: boolean | null = null;
@@ -1176,7 +469,7 @@ export class Workspace {
     this.els.exitMinimalFocus.hidden = !on;
     this.syncPanels();
     this.layoutChrome();
-    this.refitChrome();
+    Layout.refitChrome(this);
     if (!on) LayersPanel.queueLayerReveal(this);
     // Keep the current focus unless toggling the controls took it away.
     const active = this.root.activeElement;
@@ -1402,57 +695,6 @@ export class Workspace {
   /** The layout inputs the chrome was last laid out with (see layoutKey). */
   lastLayoutKey = "";
 
-  /**
-   * Lays out the chrome at the end of the current task. `always: false` (a render) lays out only
-   * when an input in layoutKey() changed; observers and explicit chrome changes always lay out.
-   */
-  requestLayout(opts: { always?: boolean; refit?: boolean; refitIfPending?: boolean; reconsiderLauncher?: boolean } = {}): void {
-    const queued = this.layoutRequest;
-    const r = this.layoutRequest ??= { always: false, refit: false, refitIfPending: false, reconsiderLauncher: false };
-    r.always ||= opts.always ?? true;
-    r.refit ||= !!opts.refit;
-    r.refitIfPending ||= !!opts.refitIfPending;
-    r.reconsiderLauncher ||= !!opts.reconsiderLauncher;
-    if (!queued) queueMicrotask(() => this.flushLayout());
-  }
-
-  flushLayout(): void {
-    const r = this.layoutRequest;
-    this.layoutRequest = null;
-    if (!r || this.destroyed) return;
-    if (r.always || this.layoutKey() !== this.lastLayoutKey) this.layoutChrome(r.reconsiderLauncher);
-    // Nothing moved the chrome, but an open popover's content may have changed size.
-    else this.repositionPopover?.();
-    if (r.refit || (r.refitIfPending && this.refitPending)) this.refitChrome();
-  }
-
-  /**
-   * Everything outside the observers' reach that can change how the chrome is laid out: the bars'
-   * content and labels, which groups and panels are shown, and the editor state layout reads.
-   * Colors, the active layer or frame, history labels and stroke progress are deliberately absent.
-   * A group whose size changes for any other reason is still caught by the ResizeObserver.
-   */
-  layoutKey(): string {
-    const ed = this.editor;
-    const doc = ed.doc;
-    const e = this.els;
-    const save = e.saveBtn;
-    const timeline = this.timelineShown;
-    return JSON.stringify([
-      this.title, ed.dirty, this.hasHistory, this.app.dataset.chrome, this.focusMode,
-      this.lastOptionsKey, e.options.childElementCount, e.nativeOptions.childElementCount, e.hostOptions.childElementCount,
-      save && [save.hidden, e.saveText.textContent, e.saveCompactText.textContent, e.saveIndicator.hidden],
-      e.exportBtn.hidden, e.exportBtn.className,
-      ed.tool, ed.hostTool, !!(ed.selection || ed.floating), TOOLS.map((t) => ed.toolAllowed(t.id)), this.hostTools.length,
-      [...this.panels.values()].map((p) => [p.enabled, p.available, p.canUseLauncher]), !!this.panelPopover,
-      timeline, this.timelineAvailable, timeline && FramesPanel.frameMenuItems(this).length, e.clipName.hidden, e.clipName.textContent,
-      doc.width, doc.height, doc.layers.length, doc.frames.length, this.paintColors.length,
-      doc.can("layers"), doc.can("frames"), doc.can("timing"), e.layerActions.hidden, e.layerProps.hidden,
-      e.recoveryBadge.hidden, e.startHint.hidden, e.fit.hidden, e.coords.hidden,
-      this.popoverAnchor === e.frameActions ? FramesPanel.frameMenuLabels(this) : null,
-    ]);
-  }
-
   render(): void {
     queueMicrotask(() => this.restoreFocus());
     this.app.classList.toggle("stroking", this.editor.stroking);
@@ -1461,8 +703,8 @@ export class Workspace {
     // A label or value can move a bar without changing its outer size: a host chrome change
     // always lays out and refits. Otherwise layout waits for the stroke and runs only when a
     // layout input changed.
-    if (chromeChanged) this.requestLayout({ refit: true });
-    else if (!this.editor.stroking) this.requestLayout({ always: false, refitIfPending: true });
+    if (chromeChanged) Layout.requestLayout(this, { refit: true });
+    else if (!this.editor.stroking) Layout.requestLayout(this, { always: false, refitIfPending: true });
     const ed = this.editor;
     const doc = ed.doc;
     const e = this.els;
@@ -1717,7 +959,7 @@ export class Workspace {
   // ================================================================== panels
 
   queuePanelLayout(): void {
-    this.requestLayout({ refit: true, reconsiderLauncher: true });
+    Layout.requestLayout(this, { refit: true, reconsiderLauncher: true });
   }
 
   syncPanels(): boolean {
@@ -1951,7 +1193,7 @@ export class Workspace {
       rail.insertBefore(b, before);
     });
     this.render();
-    this.requestLayout();
+    Layout.requestLayout(this);
   }
 
   /** Host session Save button: set by controller.setSaveControl(); null leaves the `onSave` default. */

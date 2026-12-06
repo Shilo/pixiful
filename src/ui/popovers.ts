@@ -6,6 +6,7 @@ import { openMenu, type MenuItem } from "./menu.js";
 import { EditRefusedError } from "../errors.js";
 import { popoverFocusables, type Placement } from "./workspace-shared.js";
 import type { Workspace } from "./workspace.js";
+import * as Layout from "./layout.js";
 
 export function dismissTransient(ws: Workspace, force = false): boolean {
   const dialog = [...ws.transientDialogs].at(-1);
@@ -81,7 +82,7 @@ export function openPopover(ws: Workspace, anchor: HTMLElement, content: HTMLEle
   const vh = box.height;
   const safe = getComputedStyle(ws.app);
   if (placement === "panel") {
-    const bounds = ws.chromeBounds();
+    const bounds = Layout.chromeBounds(ws);
     pop.style.maxWidth = (bounds.x1 - bounds.x0) + "px";
     pop.style.maxHeight = (bounds.y1 - bounds.y0) + "px";
     pop.style.setProperty("--pixiful-panel-pop-max-height", pop.style.maxHeight);

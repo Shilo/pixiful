@@ -12,6 +12,7 @@ import * as Popovers from "./popovers.js";
 import * as FileIO from "./file-io.js";
 import * as Status from "./status.js";
 import type { Workspace } from "./workspace.js";
+import * as Layout from "./layout.js";
 
 export function renderColors(ws: Workspace): void {
   const ed = ws.editor;
@@ -29,7 +30,7 @@ export function renderColors(ws: Workspace): void {
   }
   ws.lastPaletteKey = key;
   renderQuick(ws);
-  ws.syncQuickFade();
+  Layout.syncQuickFade(ws);
   ws.colorsRefresh?.();
 }
 

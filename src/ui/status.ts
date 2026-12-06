@@ -6,6 +6,7 @@ import { icon } from "./icons.js";
 import type { MenuItem } from "./menu.js";
 import { zoomLabel } from "./workspace-shared.js";
 import type { Workspace } from "./workspace.js";
+import * as Layout from "./layout.js";
 
 export function renderStatus(ws: Workspace): void {
   const z = zoomLabel(ws.viewport.cssZoom);
@@ -21,7 +22,7 @@ export function renderStatus(ws: Workspace): void {
   e.paletteZoomLabel.textContent = z;
   e.zoom.setAttribute("aria-label", `Zoom: ${z}`);
   e.paletteZoom.setAttribute("aria-label", `Zoom: ${z}`);
-  if (fitChanged) ws.requestLayout({ refit: !adjusted });
+  if (fitChanged) Layout.requestLayout(ws, { refit: !adjusted });
   renderCoords(ws);
 }
 
@@ -31,7 +32,7 @@ export function renderCoords(ws: Workspace): void {
   const on = ws.viewport.showRulers;
   if (c.hidden === on) {
     c.hidden = !on;
-    ws.requestLayout();
+    Layout.requestLayout(ws);
   }
   if (!on) return;
   const h = ws.editor.hover;
