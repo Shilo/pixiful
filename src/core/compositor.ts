@@ -135,6 +135,8 @@ export class Compositor {
     if (r.w < 1 || r.h < 1) return out;
     const sources = doc.compositeSources(frameId);
     const split = this.splitAt(sources, activeLayerId);
+    // Nothing below the active layer, or playback (no active layer): free the cache (a 4K one is 33 MB).
+    if (split === 0) this.below = null;
     const below = split > 0 ? this.belowFor(frameId, sources.slice(0, split)) : null;
     const tilesX = this.tilesX();
     const dst = out.data;

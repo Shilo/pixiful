@@ -138,4 +138,39 @@ describe("Compositor", () => {
       expect(firstDiff(c.composite(f, mine, r).data, referenceComposite(doc, f, ref, r).data, 150), JSON.stringify(r)).toBeNull();
     }
   });
+
+  it("skips a layer with a NaN opacity like a hidden one and refuses to set one", () => {
+    const doc = new PixelDocument({ width: 70, height: 40, history: { maxBytes: 0 } });
+    doc.addLayer();
+    const f = doc.frames[0]!.id;
+    const [bottom, top] = doc.layers;
+    doc.cel(bottom!.id, f).data.fill(0xff336699);
+    // Alpha 0 with color bits: the kernel and the reference must agree on what a skipped layer leaves.
+    doc.cel(top!.id, f).data.fill(0x00abcdef);
+    doc.cel(top!.id, f).data.fill(0x80ff0000, 0, 500);
+    (top as { opacity: number }).opacity = NaN;
+    const mine = new Compositor(doc).composite(f, new PixelBuffer(70, 40), undefined, top!.id);
+    expect(firstDiff(mine.data, doc.composite(f).data, 70)).toBeNull();
+    top!.visible = false;
+    expect(firstDiff(mine.data, referenceComposite(doc, f).data, 70)).toBeNull();
+    expect(firstDiff(mine.data, new Uint32Array(70 * 40).fill(0xff336699), 70)).toBeNull();
+    expect(() => doc.updateLayer(top!.id, { opacity: Number.POSITIVE_INFINITY })).toThrow(RangeError);
+  });
+
+  it("frees the below-active cache when nothing is below the split", () => {
+    const doc = new PixelDocument({ width: 64, height: 64, history: { maxBytes: 0 } });
+    doc.addLayer();
+    const f = doc.frames[0]!.id;
+    for (const l of doc.layers) doc.cel(l.id, f).data.fill(0x80112233);
+    const c = new Compositor(doc);
+    const out = new PixelBuffer(64, 64);
+    const held = () => (c as unknown as { below: unknown }).below !== null;
+    c.composite(f, out, undefined, doc.layers[1]!.id);
+    expect(held()).toBe(true);
+    c.composite(f, out, undefined, null);
+    expect(held()).toBe(false);
+    c.composite(f, out, undefined, doc.layers[1]!.id);
+    c.composite(f, out, undefined, doc.layers[0]!.id);
+    expect(held()).toBe(false);
+  });
 });

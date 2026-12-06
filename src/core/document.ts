@@ -327,7 +327,8 @@ export class PixelDocument {
   compositeSources(frameId: string, includeHidden = false): Array<CompositeSource & { readonly layer: Layer }> {
     const out: Array<CompositeSource & { layer: Layer }> = [];
     for (const layer of this.layers) {
-      if ((!layer.visible && !includeHidden) || layer.opacity <= 0) continue;
+      // `!(opacity > 0)` also skips NaN, which would otherwise reach the kernels.
+      if ((!layer.visible && !includeHidden) || !(layer.opacity > 0)) continue;
       const data = this.cels.get(PixelDocument.key(layer.id, frameId))?.data;
       if (data) out.push({ layer, data, opacity: layer.opacity, blend: blenderOf(layer) });
     }
@@ -624,6 +625,7 @@ export class PixelDocument {
   updateLayer(id: string, patch: Partial<Omit<Layer, "id">>, label = "Layer properties"): void {
     const layer = this.layer(id);
     if (!layer) return;
+    if ("opacity" in patch && !Number.isFinite(patch.opacity)) throw new RangeError("Layer opacity must be a finite number.");
     const prev: Partial<Layer> = {};
     for (const k of Object.keys(patch) as Array<keyof typeof patch>) (prev as Record<string, unknown>)[k] = layer[k];
     if (Object.keys(patch).every((k) => (prev as Record<string, unknown>)[k] === (patch as Record<string, unknown>)[k])) return;
