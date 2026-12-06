@@ -62,20 +62,21 @@ describe("PixelLab models", () => {
     expect(models[1].description).toMatch(/PixelLab gallery/);
     expect(models[2].maxCount).toBe(64);
     expect(models[0].actions.map((a: any) => a.id)).toEqual([
-      "pixelate",
+      // The order people reach for them (the More list shows this order).
       "remove-background",
+      "pixelate",
+      "animate",
+      "rotations",
+      "rotate",
+      "resize",
       "reduce-colors",
       "clean-up",
       "unzoom",
-      "resize",
-      "rotate",
-      "rotations",
-      "animate",
       "match-style",
       "edit-frames",
     ]);
     const frames = models[0].actions.filter((a: any) => a.output === "frames").map((a: any) => a.id);
-    expect(frames).toEqual(["rotations", "animate", "edit-frames"]);
+    expect(frames).toEqual(["animate", "rotations", "edit-frames"]);
     expect(models[0].actions.find((a: any) => a.id === "resize").size).toBe("options");
     expect(models[0].actions.find((a: any) => a.id === "edit-frames").input).toBe("frames");
   });
