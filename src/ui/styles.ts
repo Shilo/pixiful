@@ -1003,6 +1003,9 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 }
 /* An inline-size container has no intrinsic content width in a shrink-to-fit popover. */
 .panel-chip-content > .panel { width: var(--pixiful-panel-effective-w); min-width: 0; }
+/* Subtract the popover's padding and border so Layers owns the scroll. */
+.panel-chip-content > #layers-panel { max-height: calc(var(--pixiful-panel-pop-max-height) - 14px); }
+.panel-chip-content .layer-list { min-height: 0; }
 .panel-chip-content > .timeline { height: auto; min-height: calc(var(--pixiful-ctl) + 12px); }
 .panel-chip-content .panel-resize { display: none; }
 .tools-pop { display: grid; grid-template-columns: repeat(4, var(--pixiful-tool)); gap: 4px; padding: 6px; }
@@ -1098,6 +1101,8 @@ button.toggle svg { width: 18px; height: 18px; }
 .app[data-chrome="full"].options-off :is(.tool-options-trigger, .host-options-inline, .native-options > :not(.acts, .primary)),
 .app[data-chrome="full"].options-off .options-more,
 .app[data-chrome="full"].options-off:not(.ctx-live) .bar.ctx { display: none; }
+/* The top-right capsule owns this menu, so the Main menu is the only way to hide it. */
+.app[data-chrome="full"]:not(.focus-mode).output-off .bar.trail { display: none; }
 @container pe (max-width: 640px) {
   .app[data-chrome="full"].colors-off:not(.ctx-top, .options-off, .focus-mode) .options-more { display: inline-flex; }
 }

@@ -6,6 +6,7 @@ import type { MenuItem } from "./menu.js";
 
 export const ANIMATE_PANEL = { id: "timeline", label: "Animate", icon: "frames" } as const;
 export const LAYERS_PANEL = { id: "layers", label: "Layers", icon: "layers" } as const;
+export const OUTPUT_PANEL = { id: "output", label: "Panels and output", icon: "panelTop" } as const;
 export const PANELS_MENU_LABEL = "Panels";
 
 export const TOOLBARS = [
@@ -13,6 +14,7 @@ export const TOOLBARS = [
   { kind: "toolbar", id: "options", label: "Tool options", icon: "sliders", defaultVisible: true },
   { kind: "toolbar", id: "colors", label: "Colors", icon: "palette", defaultVisible: true },
   { kind: "toolbar", id: "zoom", label: "Zoom", icon: "zoom", defaultVisible: true },
+  { kind: "toolbar", id: OUTPUT_PANEL.id, label: OUTPUT_PANEL.label, icon: OUTPUT_PANEL.icon, defaultVisible: true },
 ] as const;
 
 export interface PanelSurface {

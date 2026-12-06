@@ -796,6 +796,66 @@ async function chooseNativeTool(editor: Locator, name: string, current: string) 
 }
 
 test.describe("native host chrome", () => {
+  for (const [layout, size] of Object.entries({ desktop: { width: 1200, height: 700 }, phone: { width: 390, height: 568 } })) {
+    test(`${layout}: reveals the host's selected layer inside Layers`, async ({ page }) => {
+      const editor = await openNativeChrome(page);
+      await page.setViewportSize(size);
+      const list = editor.getByRole("list", { name: "Layers" });
+      await page.evaluate(() => window.nativeChrome.controller.load({
+        width: 32,
+        height: 32,
+        layers: Array.from({ length: 32 }, (_, i) => ({ key: `layer-${i}`, name: `Layer ${i}` })),
+        frames: [{ key: "first" }, { key: "second" }],
+        target: { layer: "layer-0", frame: "first" },
+        policy: { preset: "fixed-structure" },
+      }));
+      if (layout === "phone") {
+        await expect(list).toBeHidden();
+        await editor.getByRole("button", { name: "Layers", exact: true }).click();
+      }
+      const reveal = async (layer: number) => {
+        const row = list.getByRole("button", { name: `Layer ${layer}`, exact: true });
+        await expect(row).toHaveAttribute("aria-current", "true");
+        await expect.poll(() => row.evaluate((el) => {
+          const list = el.closest(".layer-list")!;
+          const row = el.closest(".layer")!.getBoundingClientRect();
+          const top = list.getBoundingClientRect().top + list.clientTop;
+          return {
+            above: Math.max(0, Math.floor(top - row.top)),
+            below: Math.max(0, Math.floor(row.bottom - top - list.clientHeight)),
+          };
+        })).toEqual({ above: 0, below: 0 });
+        await expect(row).toBeInViewport();
+      };
+      const target = (layer: number, frame: string) => page.evaluate(({ layer, frame }) => {
+        const controller = window.nativeChrome.controller;
+        const { layers, frames } = controller.mapping();
+        controller.setTarget({ layerId: layers[`layer-${layer}`]!, frameId: frames[frame]! });
+      }, { layer, frame });
+      await reveal(0);
+      const facing = editor.getByRole("combobox", { name: "Direction" });
+      await facing.focus();
+      const fit = () => page.evaluate(() => window.nativeChrome.controller.documentToClient({ x: 0, y: 0 }));
+      const before = await fit();
+      await target(31, "first");
+      await reveal(31);
+      await expect(facing).toBeFocused();
+      expect(await fit()).toEqual(before);
+
+      // Browsing a different part of the list should survive a frame-only target change.
+      const scrolled = await list.evaluate((el) => {
+        el.scrollTop = (el.scrollHeight - el.clientHeight) / 2;
+        return el.scrollTop;
+      });
+      expect(scrolled).toBeGreaterThan(0);
+      await target(31, "second");
+      expect(await list.evaluate(async (el) => {
+        await new Promise(requestAnimationFrame);
+        return el.scrollTop;
+      })).toBe(scrolled);
+    });
+  }
+
   test("switching layers retains their thumbnail canvases and keyboard focus", async ({ page }) => {
     const editor = await openNativeChrome(page);
     await page.evaluate(() => window.nativeChrome.controller.load({

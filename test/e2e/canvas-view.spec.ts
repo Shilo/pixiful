@@ -458,6 +458,50 @@ test.describe("View on compact and embedded editors", () => {
     expect(Math.abs(safe.size - 377)).toBeLessThanOrEqual(2 / safe.dpr);
   });
 
+  test("widening Layers leaves fitted artwork alone until it would overlap", async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await openApp(page);
+    const editor = shadow(page);
+    const canvas = editor.locator(".stage canvas");
+    const panel = editor.getByRole("complementary", { name: "Layers" });
+    if (!(await panel.isVisible())) await editor.getByRole("button", { name: "Layers", exact: true }).click();
+    const handle = panel.getByRole("separator", { name: "Layers width" });
+    const view = () => canvas.evaluate((el: HTMLCanvasElement) => {
+      const [x, y, zoom, dpr] = el.dataset.view!.split(",").map(Number) as [number, number, number, number];
+      const stage = el.getBoundingClientRect();
+      return { x: stage.left + x / dpr, y: stage.top + y / dpr, zoom };
+    });
+    const widen = async (by: number) => {
+      const grip = (await handle.boundingBox())!;
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + grip.width / 2 - by, grip.y + grip.height / 2, { steps: 4 });
+      await page.mouse.up();
+      await settle(page);
+    };
+    await settle(page);
+    const before = await view();
+    const size = 32 * before.zoom / (await canvas.evaluate((el: HTMLCanvasElement) => Number(el.dataset.view!.split(",")[3])));
+    // Panels keep this gap from the artwork.
+    const gap = await editor.locator(".app").evaluate((el) => Number.parseFloat(getComputedStyle(el).getPropertyValue("--pixiful-panel-gap")));
+    const clearance = async () => (await panel.boundingBox())!.x - (before.x + size);
+    // Grow Layers to just short of the artwork's gap: neither size nor position may change.
+    const room = await clearance() - gap;
+    expect(room).toBeGreaterThan(20);
+    await widen(Math.floor(room) - 4);
+    expect(await clearance() - gap).toBeGreaterThanOrEqual(0);
+    expect(await clearance() - gap).toBeLessThan(10);
+    await expect.poll(view).toEqual(before);
+    // Into the artwork's old column it slides aside at full size rather than shrinking below Layers.
+    await widen(40);
+    expect(await clearance()).toBeLessThan(0);
+    await expect.poll(async () => (await view()).x).toBeLessThan(before.x);
+    const moved = await view();
+    expect(moved.zoom).toBe(before.zoom);
+    expect(moved.y).toBe(before.y);
+    expect(moved.x + size + gap).toBeLessThanOrEqual((await panel.boundingBox())!.x + 1);
+  });
+
   test("dropdown chevrons align and compact File uses the same hamburger as Hide controls", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
@@ -880,7 +924,7 @@ test.describe("View on compact and embedded editors", () => {
     const editor = shadow(page);
     const output = editor.getByRole("toolbar", { name: "Panels and output" });
     const shortcuts = output.locator("[data-panel-shortcut]");
-    const order = ["Tools", "Tool options", "Colors", "Zoom", "Layers", "Animate"];
+    const order = ["Tools", "Tool options", "Colors", "Zoom", "Panels and output", "Layers", "Animate"];
     expect(await shortcuts.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))))
       .toEqual(["Layers", "Animate"]);
     await expect(output.getByRole("button", { name: "Export" })).toHaveText("");
@@ -890,7 +934,9 @@ test.describe("View on compact and embedded editors", () => {
     await panelsButton.click();
     await expect(rows.locator(".menu-label")).toHaveText(order);
     expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-checked"))))
-      .toEqual(["true", "true", "true", "true", "false", "false"]);
+      .toEqual(["true", "true", "true", "true", "true", "false", "false"]);
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Panels and output", exact: true }))
+      .toHaveAttribute("aria-disabled", "true");
     await menu.getByRole("menuitemcheckbox", { name: "Colors", exact: true }).click();
     await panelsButton.click();
     await expect(menu).toBeHidden();
@@ -900,6 +946,40 @@ test.describe("View on compact and embedded editors", () => {
     await expect(menu.getByRole("menuitemcheckbox", { name: "Colors", exact: true })).toHaveAttribute("aria-checked", "false");
     await expect(rows.locator(".menu-label")).toHaveText(order);
     await expect(shortcuts).toHaveCount(2);
+  });
+
+  test("the top-right bar can be hidden only from the Main menu Panels group", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    const output = editor.getByRole("toolbar", { name: "Panels and output" });
+    const panelsButton = output.getByRole("button", { name: "Panels", exact: true });
+    const toggle = editor.getByRole("menuitemcheckbox", { name: "Panels and output", exact: true });
+
+    // Opened from the bar itself the row is disabled: hiding it would remove the
+    // button that anchors this very menu.
+    await panelsButton.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(toggle).toHaveAttribute("aria-disabled", "true");
+    await expect(toggle).toHaveAccessibleDescription("Use View → Panels in the Main menu to hide this bar.");
+    await toggle.press("Enter");
+    await expect(output).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // The Main menu can hide the whole bar, including its Panels button.
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
+    await editor.getByRole("menuitem", { name: "Panels", exact: true }).click();
+    await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(output).toBeHidden();
+    await expect(panelsButton).toBeHidden();
+
+    // The same submenu brings it back.
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(output).toBeVisible();
+    await expect(panelsButton).toBeVisible();
   });
 
   test("two embeds keep their own backdrop, and a host's export stays transparent", async ({ page }) => {
