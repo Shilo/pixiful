@@ -67,10 +67,11 @@ export interface RenderBackend {
   /** Playback cache: drops every kept frame. */
   dropFrames?(): void;
   /**
-   * Draws the pixel layer. `damage` is the device-px area whose artwork or onion changed since the
-   * last call (null: nothing changed; a backend still repaints what the plan's view or theme changed).
+   * Draws the pixel layer for this plan with the artwork and onion as last uploaded. Called every
+   * frame on the shared canvas; a backend with its own canvas may skip a frame whose plan and
+   * uploads are unchanged. A backend may cache whatever the plan's values leave unchanged.
    */
-  drawPixels(plan: FramePlan, damage: Rect | "all" | null): void;
+  drawPixels(plan: FramePlan): void;
   /** The context the shared vector pass draws on (the top canvas). */
   vectorContext(): CanvasRenderingContext2D;
   destroy(): void;

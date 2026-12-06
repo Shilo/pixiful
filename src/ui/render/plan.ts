@@ -134,19 +134,6 @@ export function samePixels(a: FramePlan | null, b: FramePlan): boolean {
     && ta.shadow === tb.shadow && ta.grid === tb.grid && ta.edge === tb.edge;
 }
 
-/**
- * Device-pixel rectangle that covers a changed document rectangle on screen, padded by one device
- * pixel for the browser's nearest-neighbour rounding at fractional zoom and clamped to the canvas.
- * Null when the change is off screen.
- */
-export function damageRect(p: FramePlan, r: Rect): Rect | null {
-  const x0 = Math.max(0, Math.floor(p.panX + r.x * p.zoom) - 1);
-  const y0 = Math.max(0, Math.floor(p.panY + r.y * p.zoom) - 1);
-  const x1 = Math.min(p.width, Math.ceil(p.panX + (r.x + r.w) * p.zoom) + 1);
-  const y1 = Math.min(p.height, Math.ceil(p.panY + (r.y + r.h) * p.zoom) + 1);
-  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
-}
-
 /** Union of two rectangles. */
 export function unionRect(a: Rect | null, b: Rect): Rect {
   if (!a) return { ...b };

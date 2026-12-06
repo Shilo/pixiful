@@ -19,7 +19,7 @@ import { chooseBackend, rendererOverride, type BackendKind, type RenderBackend, 
 import { Canvas2DBackend } from "./render/canvas2d.js";
 import { FrameSource, type ViewportDisplay } from "./render/frame-source.js";
 import { ViewportInput, type ViewportInteractionBinding } from "./render/input.js";
-import { damageRect, makePlan, readPixelTheme } from "./render/plan.js";
+import { makePlan, readPixelTheme } from "./render/plan.js";
 import { VectorPass, type VectorStyle, type ViewportOverlayEntry } from "./render/vector.js";
 import { nearestLevel, ViewModel, type FitMode, type ViewState } from "./render/view-model.js";
 
@@ -364,8 +364,8 @@ export class Viewport {
   private draw(): void {
     const backend = this.backend;
     const source = this.source;
-    const change = source.update(backend);
-    const onionChanged = source.updateOnion(backend);
+    source.update(backend);
+    source.updateOnion(backend);
     const v = this.view;
     const doc = this.editor.doc;
     const W = v.width;
@@ -380,7 +380,7 @@ export class Viewport {
       width: W, height: H, dpr: v.dpr, zoom: v.zoom, panX, panY, docWidth: doc.width, docHeight: doc.height,
       grid: this.grid, onion: source.onionWanted, theme: readPixelTheme(css.backgroundColor, (n, f) => this.token(n, f)),
     });
-    backend.drawPixels(plan, onionChanged || change === "all" ? "all" : change ? damageRect(plan, change) : null);
+    backend.drawPixels(plan);
 
     const dw = doc.width * v.zoom;
     const dh = doc.height * v.zoom;
