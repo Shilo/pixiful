@@ -23,6 +23,8 @@ Everything below was exercised only in Playwright emulation on Windows (Chromium
 | Help on touch | Tooltips need a hover or keyboard focus. Touch has the plain labels in the Options popover and the shortcuts sheet, but no long-press help on icon buttons. | A long press on a tool would compete with drawing gestures; needs a design of its own. |
 | Very small embeds | When the controls and artwork cannot share the host box, enabled panels can use a launcher or a scrollable controls dock. | The available CSS pixels limit how many full-size controls fit at once. |
 | Touch undo gesture | The two-finger and three-finger taps were tested with synthetic touches in Chromium only. | Needs real devices (see above). |
+| Zen mode, keyboard | Opening an edge from its handle focuses the first control there, but Tab follows document order: the artwork sits between Colors and Zoom, so tabbing out of Colors lands on the artwork and closes the bottom edge before Zoom. Top-edge bars before Tool options are reached with Shift+Tab. | Zoom has shortcuts (+, −, 0, 1). Reordering the groups in the DOM changes the normal Tab order for everyone. |
+| Zen mode, devices | Edge handles against the iOS home indicator and Safari's bottom bar, Android back swipes near the side handles, and Apple Pencil hover were tested only in emulation. | Needs real devices. |
 
 ## Aseprite files
 
@@ -32,13 +34,17 @@ Everything below was exercised only in Playwright emulation on Windows (Chromium
 | Layer opacity is stored in 8 bits, so 50% saves as 128/255. Frame durations are 10 ms to 10 s. | Aseprite's file format. |
 | Groups show as their layers; a group composed as one image (experimental in Aseprite 1.3) opens as one layer and saves back as a group only while unchanged. | Pixiful has no layer groups. |
 | An edited tilemap cel saves its layer as an image layer; the tileset is kept. Pixiful shows the first frame's palette; a sprite with a different palette per frame is saved as RGBA once that palette is edited. | Pixiful has no tile or per-frame palette editing. |
-| Normal-blend layers mix with Pixiful's own blending, which can differ from Aseprite by one step per channel on translucent pixels. | Pixiful's documented compositing. |
+| Normal-blend layers mix with Pixiful's own blending, which can differ from Aseprite by a few steps per channel where translucent pixels mix: most where a cel's opacity and its layer's combine, or where a blend mode such as Color Dodge magnifies a difference below it. | Pixiful's documented compositing, and cel opacity kept in the pixels. |
 | Reference layers open hidden and stay reference layers. | Aseprite never draws them in the sprite. |
-| An indexed or grayscale sprite is saved as RGBA, without a notice, once a drawn color is not in its palette (for example a translucent color, or the transparent entry's color on a normal layer). | The colors could not be kept otherwise. |
+| An indexed or grayscale sprite is saved as RGBA, without a notice, once a drawn color is not in its palette (for example a translucent color, or the transparent entry's color on a normal layer), once a cel drawn at less than full cel opacity is edited (Pixiful keeps cel opacity in the pixels), or once a Background must hold a color its palette lacks (such as the transparent area a canvas resize adds). | The colors could not be kept otherwise. |
+| A Background stays one while it is the bottom layer at full opacity and Normal blend; otherwise it is saved as a normal layer. | Aseprite draws a Background before every other layer and ignores its opacity and blend mode. |
+| A blend value Aseprite keeps for internal use (only a script can set one) draws as Normal, and is saved back while the layer stays Normal. | It is not one of Aseprite's documented blend modes. |
 | A cel split off by z-index stays a separate layer after saving when its look (visibility, opacity, blend) differs from its layer's, when it shares a frame with it, or, with composed groups, when layers were added, removed or moved. | Only then can its z-index place it where Pixiful shows it. |
-| A tag spans from its first to its last remaining frame, so moving frames out of order can widen it. Slice keys follow their source frames. | Pixiful has no tag editing. |
+| A tag spans from its first to its last remaining frame, so moving frames out of order can widen it. Slice keys follow their source frames (a new frame shows the key of the frame before it). | Pixiful has no tag or slice editing. |
 | Old chunks (old slices, masks and paths) are dropped when the file is saved. | Aseprite no longer writes them. |
 | Project files and recovery copies of an opened Aseprite sprite include the original file, so they grow by its size. Saving re-reads it on the main thread. | The original file is what lets everything Pixiful does not show save back unchanged. |
+| A `.pxproj` project saved from an opened Aseprite sprite keeps that sprite, so when it is opened again Save still offers Aseprite first. | The project still holds everything the Aseprite file needs. |
+| Sprites with more than 4,096 frames do not open, and palettes longer than 4,096 colors show their first 4,096 (the rest is saved back while the palette is not edited). | Editor limits. |
 | Without a save file picker (Firefox, Safari), Save downloads an opened Aseprite sprite as `.aseprite`; there is no way to download it as a `.pxproj` project. | The Aseprite file keeps the drawing; a project file would only add Pixiful's own settings. |
 
 ## Host controller (added after iteration 5)

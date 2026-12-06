@@ -347,3 +347,37 @@ do
   layer("C", rgba(255, 255, 0, 255), 2, 0)
   save(s, "z-over-background")
 end
+
+-- Structure Pixiful must keep: a Background with cels at other z-indexes and a frame without a cel,
+-- a layer drawn only at another z-index, and a group holding only an empty group.
+do
+  local s = Sprite(6, 4, ColorMode.RGB)
+  app.command.BackgroundFromLayer()
+  s:newEmptyFrame()
+  s:newEmptyFrame()
+  local bg = s.layers[1]
+  for f = 1, 2 do
+    local i = Image(6, 4, ColorMode.RGB)
+    fill(i, 0, 0, 6, 4, rgba(0, 0, 200 + f * 20, 255))
+    s:newCel(bg, f, i, Point(0, 0)).zIndex = f == 1 and 1 or -2
+  end
+  local moved = s:newLayer()
+  moved.name = "moved"
+  for f = 1, 2 do
+    local i = Image(2, 2, ColorMode.RGB)
+    fill(i, 0, 0, 2, 2, rgba(255, 0, 0, 255))
+    s:newCel(moved, f, i, Point(f, 1)).zIndex = 1
+  end
+  local outer = s:newGroup()
+  outer.name = "outer"
+  local inner = s:newGroup()
+  inner.name = "inner"
+  inner.parent = outer
+  local top = s:newLayer()
+  top.name = "top"
+  local i = Image(3, 1, ColorMode.RGB)
+  fill(i, 0, 0, 3, 1, rgba(0, 255, 0, 255))
+  s:newCel(top, 1, i, Point(2, 2))
+  s:newCel(top, 3, i, Point(0, 0))
+  save(s, "edge-layers")
+end

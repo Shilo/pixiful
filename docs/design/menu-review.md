@@ -18,7 +18,7 @@ Each cell lists rows in display order. A vertical bar is a divider. Brackets ind
 | **Main** | Open… · New… · Save project / host label · Export… \| [Full screen] · [host rows, including Recover previous drawing (“title”)] \| Edit · Drawing · View · [registered panel groups] · Palette \| Shortcuts and gestures · Pixiful [version] | New… · Open… · Save project / host label · [Download project file] · Export… \| [host rows, including Recover “title”] \| Edit · Drawing · View · [registered panel groups] · Palette \| Help |
 | **Edit** | Undo · Redo \| Cut · Copy \| Select all · [Deselect] | Undo · Redo \| Cut · Copy \| Select all · Select everything else · Deselect \| Erase selection |
 | **Drawing** | Rename… · Canvas size… · [Download project file] | Rename… · Canvas size… |
-| **View** | Zoom \| Background · Show/Hide pixel grid · Show/Hide rulers \| [Panels] · Hide/Show controls | Zoom \| Background · Pixel grid ✓ · Rulers ✓ \| [Panels] · [Enter/Exit full screen] · Hide/Show controls |
+| **View** | Zoom \| Background · Show/Hide pixel grid · Show/Hide rulers \| [Panels] · Hide/Show controls | Zoom \| Background · Pixel grid ✓ · Rulers ✓ \| [Panels] · Zen mode ✓ · [Enter/Exit full screen] |
 | **View → Zoom** | Zoom in · Zoom out \| Fit to window · Fit to whole pixels · Actual size (1×) | Zoom in · Zoom out \| Fit · Fit to whole pixels · Actual size (1×) |
 | **View → Background** | Match theme · Light · Dark | Match theme · Light · Dark |
 | **View → Panels** | Tools · Tool options · Colors · Zoom · Layers · [Animate] | Tools ✓ · Tool options ✓ · Colors ✓ · Zoom ✓ \| Layers ✓ · [Animate ✓] (example defaults) |

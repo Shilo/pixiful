@@ -9,7 +9,8 @@ local prefix = app.params["out"]
 local composeBefore = app.preferences.experimental.compose_groups
 app.preferences.experimental.compose_groups = app.params["compose"] == "1"
 local spr = app.open(input)
-if spr.colorMode ~= ColorMode.RGB then app.command.ChangePixelFormat{ format = "rgb" } end
+-- Drawn in the sprite's own color mode: converting it to RGB first would make an indexed
+-- Background's translucent palette colors opaque, which Aseprite does not draw.
 
 local function esc(s) return (s:gsub('\\', '\\\\'):gsub('"', '\\"')) end
 local parts = {}

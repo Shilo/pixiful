@@ -21,6 +21,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
       });
     }
     else if (k === "class") el.className = String(v);
+    else if (k === "data-tip") setTip(el, String(v));
     else if (k === "html") el.innerHTML = String(v);
     // CSSOM, not a style attribute: allowed under a strict style-src policy.
     else if (k === "style") el.style.cssText = String(v);
@@ -41,6 +42,25 @@ export function clear(el: ParentNode): void {
 
 export function tip(name: string, key?: string, about?: string): string {
   return [name, key ?? "", about ?? ""].join("|").replace(/\|+$/, "");
+}
+
+/**
+ * Sets a control's tooltip ("Name|Shortcut|One line") and gives assistive technology what the
+ * tooltip shows sighted users: the shortcut and the line become its accessible description (its
+ * name stays its label). Writes nothing when the tooltip is unchanged.
+ */
+export function setTip(el: HTMLElement, value: string): void {
+  if (el.dataset.tip === value) return;
+  el.dataset.tip = value;
+  describeTip(el);
+}
+
+/** Sets the accessible description a control's tooltip implies (see setTip). */
+export function describeTip(el: HTMLElement): void {
+  const [, key, about] = (el.dataset.tip ?? "").split("|");
+  const text = [key, about].filter(Boolean).join(". ");
+  if (text) el.setAttribute("aria-description", text);
+  else el.removeAttribute("aria-description");
 }
 
 export function dropdownChevron(): HTMLElement {

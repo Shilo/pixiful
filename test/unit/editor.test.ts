@@ -216,3 +216,66 @@ describe("Editor tools", () => {
     expect(flags).toEqual([true, false]);
   });
 });
+
+describe("Editor state events", () => {
+  const counter = (ed: Editor) => {
+    const n = { state: 0, overlay: 0, pixels: 0 };
+    ed.events.on("state", () => n.state++);
+    ed.events.on("overlay", () => n.overlay++);
+    ed.events.on("pixels", () => n.pixels++);
+    return n;
+  };
+
+  it("setters that change nothing emit nothing", () => {
+    const { ed } = setup();
+    ed.setSecondary(rgba(0, 0, 255));
+    ed.updateSettings({ size: 3, mirrorX: true });
+    ed.setOnionSkin(true);
+    const n = counter(ed);
+    ed.setPrimary(red);
+    ed.setSecondary(rgba(0, 0, 255));
+    ed.updateSettings({ size: 3, mirrorX: true });
+    ed.updateSettings({});
+    ed.updateSettings({ size: 3.4 }); // clamps to the current size
+    ed.setOnionSkin(true);
+    ed.setTool(ed.tool);
+    ed.setActiveLayer(ed.activeLayerId);
+    ed.setActiveFrame(ed.activeFrameId);
+    expect(n).toEqual({ state: 0, overlay: 0, pixels: 0 });
+  });
+
+  it("swapping two equal colors emits nothing", () => {
+    const { ed } = setup();
+    ed.setSecondary(red);
+    const n = counter(ed);
+    ed.swapColors();
+    expect(n.state).toBe(0);
+  });
+
+  it("real changes still emit state once", () => {
+    const { ed } = setup();
+    const n = counter(ed);
+    ed.setPrimary(rgba(0, 255, 0));
+    expect(n.state).toBe(1);
+    ed.setSecondary(rgba(0, 255, 0, 128));
+    expect(n.state).toBe(2);
+    ed.swapColors();
+    expect(n.state).toBe(3);
+    ed.updateSettings({ size: 4 });
+    expect([n.state, n.overlay]).toEqual([4, 1]);
+    ed.setOnionSkin(true);
+    expect([n.state, n.pixels]).toEqual([5, 1]);
+  });
+
+  it("a rectangle-select click that clears the selection emits state once", () => {
+    const { ed } = setup();
+    ed.setTool("select");
+    ed.setSelection(Selection.rect(16, 16, { x: 1, y: 1, w: 4, h: 4 }));
+    const n = counter(ed);
+    ed.pointerDown(P(8, 8));
+    const atDown = n.state;
+    ed.pointerUp();
+    expect(ed.selection).toBeNull();
+    expect(n.state - atDown).toBe(1);
+  });
+});

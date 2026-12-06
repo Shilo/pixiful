@@ -288,6 +288,38 @@ test.describe("iteration 6: animation", () => {
 });
 
 test.describe("iteration 6: layers", () => {
+  test("layer rows and frame tiles keep their nodes, focus and thumbnails when others change", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    await drawLine(page, [4, 4], [12, 4]);
+    await page.keyboard.press("Shift+n"); // second layer: the panel opens
+    await ed.getByRole("button", { name: "Animate", exact: true }).click();
+    const painted = (selector: string) => page.evaluate((selector) => [...document.querySelector("pixiful-editor")!.shadowRoot!.querySelectorAll<HTMLCanvasElement>(selector)].map((t) => {
+      const d = t.getContext("2d")!.getImageData(0, 0, t.width, t.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
+      return n;
+    }), selector);
+    await expect.poll(() => painted(".layer .thumb")).toEqual([0, 9]);
+    await expect.poll(() => painted(".frame canvas")).toEqual([9]);
+    const same = await page.evaluateHandle(() => {
+      const root = document.querySelector("pixiful-editor")!.shadowRoot!;
+      const row = root.querySelector('.layer[data-id]:last-child')!;
+      const tile = root.querySelector(".frame")!;
+      return () => ({ row: row.isConnected && root.querySelector(".layer:first-child") === row, tile: tile.isConnected && root.querySelector(".frame") === tile, focused: root.activeElement === row.querySelector(".layer-select") });
+    });
+    // Alt+Up moves the selected bottom layer to the top: its row moves, keeping focus and its thumbnail.
+    await ed.getByRole("button", { name: /^Layer 1/ }).click();
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect.poll(() => same.evaluate((check) => check())).toEqual({ row: true, tile: true, focused: true });
+    expect(await painted(".layer .thumb")).toEqual([9, 0]);
+    // A new frame adds a tile; the first tile keeps its node and its painted thumbnail.
+    await page.keyboard.press("Alt+n");
+    await expect(ed.locator(".frame")).toHaveCount(2);
+    expect((await same.evaluate((check) => check())).tile).toBe(true);
+    expect((await painted(".frame canvas"))[0]).toBe(9);
+  });
+
   test("layer thumbnails survive selecting, hiding and renaming a layer", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);

@@ -522,25 +522,33 @@ export class Editor {
     return this.heldTool ?? this.tool;
   }
 
+  /** Applies a settings patch. A patch that changes nothing (after clamping) emits nothing. */
   updateSettings(patch: Partial<ToolSettings>): void {
-    Object.assign(this.settings, patch);
-    this.settings.size = clampInt(this.settings.size, 1, 64);
-    this.settings.eraserSize = clampInt(this.settings.eraserSize, 1, 64);
+    const s = this.settings;
+    const before = { ...s };
+    Object.assign(s, patch);
+    s.size = clampInt(s.size, 1, 64);
+    s.eraserSize = clampInt(s.eraserSize, 1, 64);
+    if ((Object.keys(s) as Array<keyof ToolSettings>).every((k) => s[k] === before[k])) return;
     this.events.emit("state", undefined);
     this.events.emit("overlay", undefined);
   }
 
+  // Color setters emit only when a value changes, so a repeated choice does not re-render the workspace.
   setPrimary(c: Color): void {
+    if (this.primary === c >>> 0) return;
     this.primary = c >>> 0;
     this.events.emit("state", undefined);
   }
 
   setSecondary(c: Color): void {
+    if (this.secondary === c >>> 0) return;
     this.secondary = c >>> 0;
     this.events.emit("state", undefined);
   }
 
   swapColors(): void {
+    if (this.primary === this.secondary) return;
     [this.primary, this.secondary] = [this.secondary, this.primary];
     this.events.emit("state", undefined);
   }
@@ -585,6 +593,7 @@ export class Editor {
   }
 
   setOnionSkin(on: boolean): void {
+    if (on === this.onionSkin && (!this.doc.host || this.doc.host.onionSkin === on)) return;
     this.onionSkin = on;
     if (this.doc.host) this.doc.host.onionSkin = on;
     this.events.emit("pixels", { frameId: this.activeFrameId, rect: null });
@@ -813,7 +822,6 @@ export class Editor {
       this.stroking = false;
       this.start = null;
       this.setSelection(null);
-      this.events.emit("state", undefined);
       return;
     }
     // Shapes commit exactly what the release position and modifiers describe.

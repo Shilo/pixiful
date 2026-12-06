@@ -200,3 +200,76 @@ test("a panel can grow vertically and opt out of artwork clearance without optin
   await launcher.click();
   await expect(editor.getByRole("dialog", { name: "Inspector" })).toBeVisible();
 });
+
+test("a state change that leaves every layout input alone does not lay out the chrome", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/panel-probe.html");
+  await expect(shadow(page)).toHaveAttribute("data-ready", "");
+  type Probe = { probeWorkspace: { editor: { setPrimary(c: number): void; setTool(t: string): boolean; setActiveFrame(id: string): void }; layoutChrome(...args: unknown[]): void }; layouts: number };
+  await page.evaluate(() => {
+    const w = window as unknown as Probe;
+    const ws = w.probeWorkspace;
+    const layout = ws.layoutChrome;
+    w.layouts = 0;
+    ws.layoutChrome = function (this: unknown, ...args: unknown[]) {
+      w.layouts++;
+      return layout.apply(this, args);
+    };
+  });
+  // Layouts after the change settles (two frames cover the observers' coalesced frame).
+  const layoutsAfter = (change: string) => page.evaluate(async (change) => {
+    const w = window as unknown as Probe;
+    const settle = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await settle();
+    const before = w.layouts;
+    const ed = w.probeWorkspace.editor;
+    if (change === "color") ed.setPrimary(0xff3366cc);
+    else ed.setTool("fill");
+    await settle();
+    return w.layouts - before;
+  }, change);
+  expect(await layoutsAfter("color")).toBe(0);
+  // The tool options bar gets new content: that is a layout input.
+  expect(await layoutsAfter("tool")).toBeGreaterThan(0);
+});
+
+test("a host chrome change during a stroke lays out the chrome when the stroke ends, not before", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/panel-probe.html");
+  await expect(shadow(page)).toHaveAttribute("data-ready", "");
+  type Point = { x: number; y: number; button: number; shift: boolean; alt: boolean; ctrl: boolean };
+  type Probe = { probeWorkspace: {
+    editor: { stroking: boolean; pointerDown(p: Point): void; pointerMove(p: Point): void; pointerUp(p: Point): void };
+    controller(): Promise<{ setHostChrome(chrome: unknown): void }>;
+    layoutChrome(...args: unknown[]): void;
+  }; layouts: number };
+  const result = await page.evaluate(async () => {
+    const w = window as unknown as Probe;
+    const ws = w.probeWorkspace;
+    const controller = await ws.controller();
+    const layout = ws.layoutChrome;
+    w.layouts = 0;
+    ws.layoutChrome = function (this: unknown, ...args: unknown[]) {
+      w.layouts++;
+      return layout.apply(this, args);
+    };
+    const settle = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const at = (x: number): Point => ({ x, y: 2.5, button: 0, shift: false, alt: false, ctrl: false });
+    await settle();
+    ws.editor.pointerDown(at(2.5));
+    await settle();
+    const before = w.layouts;
+    // A host chrome layout change that resizes no group, so no observer lays out on its own.
+    controller.setHostChrome({ renameLayers: true });
+    ws.editor.pointerMove(at(3.5));
+    await settle();
+    const during = w.layouts - before;
+    const stroking = ws.editor.stroking;
+    ws.editor.pointerUp(at(3.5));
+    await settle();
+    return { stroking, during, after: w.layouts - before - during };
+  });
+  expect(result.stroking).toBe(true);
+  expect(result.during).toBe(0);
+  expect(result.after).toBeGreaterThan(0);
+});

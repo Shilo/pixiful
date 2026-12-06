@@ -70,6 +70,8 @@ export class SourcePixels {
 
   /** The tiles of a tileset as RGBA, converted with the given palette. */
   async tileset(id: number, palette: Uint32Array): Promise<Uint32Array[]> {
+    // Only indexed tiles depend on the palette.
+    if (this.file.header.depth !== 8) palette = this.file.frames[0]!.palette;
     const byPalette = this.tiles.get(id) ?? new Map<Uint32Array, Uint32Array[]>();
     this.tiles.set(id, byPalette);
     const hit = byPalette.get(palette);
@@ -141,8 +143,10 @@ export async function drawCel(px: SourcePixels, layer: AseLayer, cel: AseCel, fr
         if (!tile) continue;
         const fx = (t & xm) !== 0, fy = (t & ym) !== 0, fd = (t & dm) !== 0;
         const ox = cx + u * ts.tw, oy = cy + v * ts.th;
-        for (let y = 0; y < ts.th; y++) {
-          for (let x = 0; x < ts.tw; x++) {
+        // Only the part of the tile on the canvas.
+        const ye = Math.min(ts.th, height - oy), xe = Math.min(ts.tw, width - ox);
+        for (let y = Math.max(0, -oy); y < ye; y++) {
+          for (let x = Math.max(0, -ox); x < xe; x++) {
             let sx = fx ? ts.tw - 1 - x : x;
             let sy = fy ? ts.th - 1 - y : y;
             if (fd) [sx, sy] = [sy, sx];
@@ -161,6 +165,12 @@ export async function drawCel(px: SourcePixels, layer: AseLayer, cel: AseCel, fr
   for (let y = ys; y < ye; y++) {
     for (let x = xs; x < xe; x++) put(x0 + x, y0 + y, toRGBA(depth, img, y * cel.w + x, palette, transparentIndex, bg));
   }
+}
+
+/** Whether a layer's cel in a frame belongs to the Pixiful layer for z-index `z` (a Background keeps every cel at 0). */
+export function celShownAt(file: AseFile, layerIndex: number, frame: number, z: number): boolean {
+  if (isBackground(file.layers[layerIndex]!)) return z === 0;
+  return (file.cels.get(celKey(layerIndex, frame))?.z ?? 0) === z;
 }
 
 /**
@@ -183,7 +193,7 @@ export async function layerRaster(px: SourcePixels, layerIndex: number, frame: n
     for (let y = y0; y < y1; y++) out.fill(fill, y * width + x0, y * width + x1);
   }
   const cel = resolveCel(file, layerIndex, frame);
-  if (cel && (z === null || (file.cels.get(celKey(layerIndex, frame))?.z ?? 0) === z)) await drawCel(px, layer, cel, frame, out, width, height, dx, dy, cel.opacity);
+  if (cel && (z === null || celShownAt(file, layerIndex, frame, z))) await drawCel(px, layer, cel, frame, out, width, height, dx, dy, cel.opacity);
   return out;
 }
 

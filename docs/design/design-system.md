@@ -92,7 +92,7 @@ The top-left drawing button opens the main menu at every layout size. The order 
 | **Main** | New, Open, Save, optional Download project file, Export → host document actions and standalone recovery → Edit, Drawing, View, registered panel groups, Palette → Help |
 | **Edit** | Undo, Redo, with the available history action named → Cut, Copy → Select all, Select everything else, Deselect → Erase selection |
 | **Drawing** | Rename, Canvas size |
-| **View** | Zoom → Background, Pixel grid, Rulers → Panels, Enter/Exit full screen, Hide/Show controls |
+| **View** | Zoom → Background, Pixel grid, Rulers → Panels, Zen mode, Enter/Exit full screen |
 | **View → Zoom** | Zoom in, Zoom out → Fit, Fit to whole pixels, Actual size |
 | **View → Background** | Match theme, Light, Dark, with a checkmark on the active choice |
 | **View → Panels** | Available default-on panels → available default-off panels |
@@ -107,7 +107,7 @@ Tool choices and controls with live values stay in their own popovers. The colla
 
 Direct project actions keep common work one step away. Sections make the remaining commands predictable across sizes. A submenu opens beside its parent on click or after a short mouse hover when there is room inside the editor. In tight spaces and on touch, activation replaces the parent at the same position with a Back row. Returning restores focus to the parent item. Keyboard navigation supports arrows, Home, End, letter search and Escape. Zoom, Background and Panels group the related commands under View. [Apple menu guidance](https://developer.apple.com/design/human-interface-guidelines/menus) · [GNOME menu guidance](https://developer.gnome.org/hig/patterns/controls/menus.html) · [Microsoft menu guidance](https://learn.microsoft.com/en-us/windows/win32/uxguide/cmd-menus) · [WAI-ARIA menu keyboard pattern](https://www.w3.org/WAI/ARIA/apg/patterns/menubar/)
 
-View → Panels and the top-right Panels button open the same checkboxes, which stay open for multiple changes. Panels use registration defaults for ordering, with a divider when both default groups have available rows. The top-right bar gives those panels shortcuts in the same order. The bar itself is the **Panels and output** row: its own menu disables that row, so only View → Panels in the Main menu can hide it. The tool icon opens its detailed options, and Palette actions keeps the color panel visible when there is room. Hide controls temporarily clears the workspace and replaces the document name and history buttons with the Main menu and Show controls icons. Showing the controls restores the previous panel choices. Host Save, Close and selectors stay reachable. Report a problem opens Pixiful's GitHub issue form.
+View → Panels and the top-right Panels button open the same checkboxes, which stay open for multiple changes. Panels use registration defaults for ordering, with a divider when both default groups have available rows. The Panels button adds a Zen mode row below them. The top-right bar gives those panels shortcuts in the same order. The bar itself is the **Panels and output** row: its own menu disables that row, so only View → Panels in the Main menu can hide it. The tool icon opens its detailed options, and Palette actions keeps the color panel visible when there is room. [Zen mode](zen-mode.md) (F, the top-right Zen mode button, or a four-finger tap) hides the workspace controls and leaves the Main menu and Exit zen mode icons. The hidden groups return over the artwork when the pointer rests on their edge, or when a touch handle at that edge is tapped or dragged inward, and stay while the pointer is within reach of them. Leaving restores the previous panel choices. Host Save, Close and selectors stay reachable. Report a problem opens Pixiful's GitHub issue form.
 
 ## Icons
 
@@ -115,10 +115,10 @@ Lucide icons (ISC), 24-unit grid, 1.75 px stroke, round caps. Generated into `sr
 
 ## Motion
 
-Panels, popovers and dialogs fade and scale from 0.98 in 200 ms with `cubic-bezier(0.2, 0, 0, 1)`. Switches slide over the same duration. There is no motion on tool switches, painting or zoom. While a stroke is in progress the floating chrome fades to 50 %. Reduced motion sets every duration to 0.
+Panels, popovers and dialogs fade and scale from 0.98 in 200 ms with `cubic-bezier(0.2, 0, 0, 1)`. Switches slide over the same duration. There is no motion on tool switches, painting or zoom. While a stroke is in progress the floating chrome fades to 50 %. In zen mode, hidden groups fade in over 180 ms and out over 240 ms, and the controls that stay rest at 35 % after 2.5 s without pointer movement. Reduced motion sets every duration to 0.
 
 ## Layout rules (container queries, not viewport)
 
 - < 1000 px: tool capsule hints hide.
 - < 640 px: tools become a bottom dock with the tool capsule above it and panels become full-width sheets. Zoom starts at the bottom right and fits around the visible controls. It drops the coordinates, Fit, and then the step buttons as room runs out. The readout opens the full Zoom menu.
-- ≤ 440 px: File becomes the same hamburger button used in Hide controls.
+- ≤ 440 px: File becomes the same hamburger button used in zen mode.

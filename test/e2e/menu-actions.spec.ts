@@ -192,14 +192,15 @@ test("Panels groups follow defaults and View and Help stay within a narrow edito
   const rows = () => panels.evaluate((menu) => Array.from(menu.children).map((el) =>
     el.matches("hr") ? "|" : el.querySelector(".menu-label")?.textContent));
   const expected = ["Tools", "Tool options", "Colors", "Zoom", "Panels and output", "|", "Layers", "Animate"];
-  expect(await rows()).toEqual(expected);
+  // The Panels button adds Zen mode below the panels; View → Panels lists the panels only.
+  expect(await rows()).toEqual([...expected, "|", "Zen mode"]);
   await expect(checkbox(page, "Panels and output")).toHaveAttribute("aria-disabled", "true");
   for (const name of ["Tools", "Tool options", "Colors", "Zoom", "Layers", "Animate"]) {
     const toggle = checkbox(page, name);
     const before = await toggle.getAttribute("aria-checked");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", before === "true" ? "false" : "true");
-    expect(await rows()).toEqual(expected);
+    expect(await rows()).toEqual([...expected, "|", "Zen mode"]);
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", before!);
   }
