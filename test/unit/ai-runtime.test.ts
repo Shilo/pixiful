@@ -75,7 +75,7 @@ describe("guard", () => {
     const { rt, params, fake, fetchSpy } = setup({}, {}, 128);
     const f = rt.check(params());
     expect(f?.code).toBe("too-large");
-    expect(f?.message).toBe("Fake can change at most 64×64 pixels at once. Select a smaller area.");
+    expect(f?.message).toBe("Pixel can change up to 64 × 64 pixels at once. Select a smaller area.");
     await expect(rt.start(params()).done).rejects.toMatchObject({ code: "too-large" });
     expect(fake.runs.length).toBe(0);
     expect(fetchSpy).not.toHaveBeenCalled();

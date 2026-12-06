@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Editor } from "../../src/editor/editor.js";
 import { PixelBuffer, PixelDocument, rgba } from "../../src/core/index.js";
-import { commitFrames, commitNewLayer, commitReplace, generatedName } from "../../src/ai/ai-commit.js";
+import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel } from "../../src/ai/ai-commit.js";
 import type { EditPolicy } from "../../src/core/session.js";
 import { solid } from "./fixtures/ai/fake-provider.js";
 
@@ -186,5 +186,14 @@ describe("generatedName", () => {
     expect(generatedName("a red wizard hat with stars")).toBe("Generated: a red wizard hat");
     expect(generatedName("supercalifragilisticexpialidocious")).toMatch(/^Generated: .{23}…$/);
     expect(generatedName("  ")).toBe("Generated: image");
+    // Long words are cut between words, not inside one (L8).
+    expect(generatedName("a magnificent dragon's lair")).toBe("Generated: a magnificent dragon's…");
+  });
+
+  it("cuts an undo label's words at a word boundary with an ellipsis, and names a wordless action like the rest (L8)", () => {
+    expect(undoLabel("a red wizard hat with stars")).toBe("Generate “a red wizard hat…”");
+    expect(undoLabel("a red hat")).toBe("Generate “a red hat”");
+    expect(undoLabel("", "Remove background")).toBe("Remove background");
+    expect(generatedName("Remove background")).toBe("Generated: Remove background");
   });
 });

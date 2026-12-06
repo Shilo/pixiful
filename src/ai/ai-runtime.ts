@@ -71,6 +71,8 @@ export interface AiRunOutcome {
   /** Output "frames": one per frame, in order. */
   readonly candidates: readonly AiCandidate[];
   readonly output: "image" | "frames";
+  /** Output "frames": how many came back exactly as sent (Copy look's reference) and are left as they were. */
+  readonly unchanged?: number;
   readonly cost?: AiCost;
   readonly warnings: readonly AiWarning[];
   /** Allowed now; the first is the default. */
@@ -115,7 +117,7 @@ export function failureMessage(
     case "refused": return `${p} declined this prompt or image. Try different words.`;
     case "too-large":
       return extra.limit
-        ? `${p} can change at most ${extra.limit.width}×${extra.limit.height} pixels at once. Select a smaller area.`
+        ? `${extra.model ?? p} can change up to ${extra.limit.width} × ${extra.limit.height} pixels at once. Select a smaller area.`
         : `${p} can't change an area this large at once. Select a smaller area.`;
     case "unsupported": return `${extra.model ?? "This model"} can't do this. Choose another model.`;
     // The raw reply stays under Details; the person gets something they can act on.
@@ -169,10 +171,26 @@ function anyPixel(px: Uint32Array, stride: number, r: Rect): boolean {
   return false;
 }
 
+/** The opaque colors in the art sent, in order of first use, at most 256. */
+function ownColors(list: ReadonlyArray<AiRaster | undefined>): number[] {
+  const seen = new Set<number>();
+  for (const r of list) {
+    if (!r) continue;
+    for (const c of pixels(r)) {
+      if (c >>> 24 === 0) continue;
+      seen.add((c | 0xff000000) >>> 0);
+      if (seen.size >= 256) return [...seen];
+    }
+  }
+  return [...seen];
+}
+
 const hasClear = (r: AiRaster) => pixels(r).some((c) => c >>> 24 < 255);
 
 interface Plan {
   scope: AiScope;
+  /** The layer read and written: the active one, or the art an image action moves to (artLayer). */
+  layerId: string;
   target: AiTarget;
   limits?: AiLimits;
   prompt: string;
@@ -203,6 +221,8 @@ interface RunRecord {
   before?: Uint32Array[];
   /** Normalized results before palette snapping. */
   base: AiRaster[];
+  /** The colors of the art that was sent: snapping keeps them besides the palette, so the person's own colors never change (L1). */
+  own: number[];
   seeds: (number | undefined)[];
   /** Input frames: the results the provider handed back as the very frame it was sent (a reference), left as they were. */
   same: boolean[];
@@ -433,6 +453,36 @@ export class AiRuntime {
     return cel && anyPixel(cel.data, cel.width, { x: 0, y: 0, w: cel.width, h: cel.height }) ? "layer" : "create";
   }
 
+  /**
+   * The layer an action that redraws a picture works on when the active layer is empty and there is
+   * no box: the topmost visible layer with pixels in this frame (ruling 39). The run makes it the
+   * active layer and changes it as a layer. Null when the action keeps to the active layer.
+   */
+  artLayer(action?: AiActionInfo): string | null {
+    const ed = this.editor;
+    const doc = ed.doc;
+    if (action?.input !== "image" || action.output !== "image" || this.inferScope() !== "create") return null;
+    for (let i = doc.layers.length - 1; i >= 0; i--) {
+      const l = doc.layers[i]!;
+      const cel = l.visible && l.opacity > 0 ? doc.peekCel(l.id, ed.activeFrameId) : undefined;
+      if (cel && anyPixel(cel.data, cel.width, { x: 0, y: 0, w: cel.width, h: cel.height })) return l.id;
+    }
+    return null;
+  }
+
+  /**
+   * The limits `params` are checked against: the action's, else a pixel model's edit or create
+   * limits. The size fixes and messages use these, so they always agree with check().
+   */
+  limits(p: AiStartParams): AiLimits | undefined {
+    const m = p.model;
+    const scope = p.scope ?? this.inferScope();
+    if (p.action) return p.action.limits;
+    if (m.kind !== "pixel") return undefined;
+    if (scope === "create") return m.limits;
+    return m.editLimits ?? m.limits;
+  }
+
   /** The scope and window Generate would use now. Pixel-model limits shrink the selection margin first. */
   target(scope: AiScope = this.inferScope(), limits?: AiLimits): AiTarget {
     const ed = this.editor;
@@ -460,7 +510,7 @@ export class AiRuntime {
     const allowed = this.options.allow?.commit;
     if (output === "frames") return (!allowed || allowed.includes("frames")) && ((action?.input === "frames" && !action.insert) || doc.can("frames")) ? ["frames"] : [];
     const order: AiCommit[] = scope === "layer" && action?.commit !== "new-layer" ? ["replace", "new-layer"] : ["new-layer", "replace"];
-    return order.filter((m) => (!allowed || allowed.includes(m)) && (m === "new-layer" ? doc.can("layers") : layerExists && action?.size !== "options"));
+    return order.filter((m) => (!allowed || allowed.includes(m)) && (m === "new-layer" ? doc.can("layers") : layerExists));
   }
 
   private prepare(p: AiStartParams): { plan: Plan } | { failure: AiError } {
@@ -477,7 +527,9 @@ export class AiRuntime {
       if (allow.actions === false) return no("policy", "This app doesn't allow AI actions.");
       if (!p.model.actions?.some((a) => a.id === action.id)) return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: p.model.label }));
     }
-    const scope = p.scope ?? this.inferScope();
+    // A picture action over art on an empty layer changes that art's layer (ruling 39).
+    const art = p.scope ? null : this.artLayer(action);
+    const scope = art ? "layer" : p.scope ?? this.inferScope();
     if (allow.scopes && !allow.scopes.includes(scope)) return no("policy", "This app doesn't allow AI to change this area.");
     // An action without a prompt never sends or records one, whatever the field still holds.
     const prompt = action?.prompt === "none" ? "" : p.prompt.trim();
@@ -486,20 +538,18 @@ export class AiRuntime {
     if (prompt.length > maxLength) return no("invalid", `Use at most ${maxLength} characters.`);
     const needsSource = action ? action.input === "image" : scope !== "create";
     if (!action && needsSource && p.model.edit === "none") return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: p.model.label }));
-    const limits = action?.limits ?? (p.model.kind === "pixel" ? (needsSource ? p.model.editLimits ?? p.model.limits : p.model.limits) : undefined);
+    const limits = this.limits({ ...p, scope });
     const target = this.target(scope, limits);
     const { width, height } = target.window;
-    if (limits && (width > limits.maxWidth || height > limits.maxHeight)) {
-      return no("too-large", failureMessage({ code: "too-large" }, P, { limit: { width: limits.maxWidth, height: limits.maxHeight } }));
-    }
-    if (limits?.maxArea && width * height > limits.maxArea) {
-      const side = Math.floor(Math.sqrt(limits.maxArea));
-      return no("too-large", `${P} can change at most ${limits.maxArea.toLocaleString("en-US")} pixels at once, like ${side}×${side}. Select a smaller area.`);
-    }
-    if (limits?.minSide && Math.min(width, height) < limits.minSide) return no("too-large", `${P} needs an area at least ${limits.minSide} pixels across. Select a larger area.`);
-    if (limits?.minArea && width * height < limits.minArea) {
-      const side = Math.ceil(Math.sqrt(limits.minArea));
-      return no("too-large", `${P} needs an area of at least ${side}×${side} pixels. Select a larger area or use a bigger canvas.`);
+    // Named after what has the limit (the action, else the model), with one sentence per kind of limit (ruling 40).
+    const N = action?.label ?? p.model.label;
+    const tooLarge = limits && (width > limits.maxWidth || height > limits.maxHeight) ? `${limits.maxWidth} × ${limits.maxHeight} pixels`
+      : limits?.maxArea && width * height > limits.maxArea ? `${limits.maxArea.toLocaleString("en-US")} pixels, like ${Math.floor(Math.sqrt(limits.maxArea))} × ${Math.floor(Math.sqrt(limits.maxArea))},` : "";
+    if (tooLarge) return no("too-large", `${N} can change up to ${tooLarge} at once. Select a smaller area.`);
+    if (limits && ((limits.minSide && Math.min(width, height) < limits.minSide) || (limits.minArea && width * height < limits.minArea))) {
+      const side = limits.minArea ? Math.ceil(Math.sqrt(limits.minArea)) : 0;
+      const each = limits.minSide ? `${limits.minSide} pixels on each side` : "";
+      return no("too-large", `${N} needs ${side ? `an area of at least ${side} × ${side} pixels${each ? `, and ${each}` : ""}` : `at least ${each}`}. Select a larger area${side ? " or use a bigger canvas" : ""}.`);
     }
     if (action?.input === "image" && !target.hasPixels) return no("empty", "There's nothing here to change. Draw something first.");
     const ed = this.editor;
@@ -507,7 +557,7 @@ export class AiRuntime {
     if (!this.modes(scope, action?.output ?? "image", action, !!ed.doc.layer(ed.activeLayerId)).length) return no("policy", "This app doesn't allow AI to change this drawing.");
     const n = Math.floor(Number(p.count ?? 1));
     const count = Math.max(1, Math.min(Math.max(1, p.model.maxCount ?? 1), Number.isFinite(n) ? n : 1));
-    return { plan: { scope, target, ...(limits && { limits }), prompt, count, needsSource } };
+    return { plan: { scope, layerId: art ?? ed.activeLayerId, target, ...(limits && { limits }), prompt, count, needsSource } };
   }
 
   /** The active frame and the one after it (insert "between"), or undefined on the last frame. */
@@ -539,7 +589,9 @@ export class AiRuntime {
     const win = plan.target.window;
     const rect = { x: win.x, y: win.y, w: win.width, h: win.height };
     const frameId = ed.activeFrameId;
-    const layerId = ed.activeLayerId;
+    // The art's layer becomes the active one, as if the person had picked it (ruling 39).
+    ed.setActiveLayer(plan.layerId);
+    const layerId = plan.layerId;
 
     // Capture: the only pixels that leave the editor.
     let mask: AiMask | undefined;
@@ -576,7 +628,8 @@ export class AiRuntime {
       ...(frames && { frames }),
       ...(frameIds && !action?.insert && { current: frameIds.indexOf(frameId) }),
       background: opaque ? "opaque" : "transparent",
-      ...(paletteMode === "document" && colors.length && { palette: { colors, strict: model.palette === "enforce" } }),
+      // An action that keeps its own colors decides itself whether to use the palette (Reduce colors' My palette), whatever Colors says.
+      ...((paletteMode === "document" || action?.palette === "keep") && colors.length && { palette: { colors, strict: model.palette === "enforce" } }),
       count: plan.count,
       ...(params.options && { options: params.options }),
     };
@@ -588,8 +641,8 @@ export class AiRuntime {
       ...(frameIds && { frames: frameIds }), ...(action?.insert && { insert: true }), scope: plan.scope, window: win,
       ...(mask && !resized && { mask }), ...(plan.scope === "selection" && source && !resized && { source }),
       picture: !!source && plan.scope !== "layer", ...(before && { before }),
-      // Without a prompt, the layer is named after the action ("Remove background").
-      base: [], seeds: [], same: [], label: action && !plan.prompt ? action.label : generatedName(plan.prompt), undo: undoLabel(plan.prompt, action?.label), resized,
+      // Without a prompt, the layer is named after the action ("Generated: Remove background").
+      base: [], own: ownColors([source, ...(frames ?? [])]), seeds: [], same: [], label: generatedName(plan.prompt || action?.label || ""), undo: undoLabel(plan.prompt, action?.label), resized,
     };
 
     // Stop ∪ timeout ∪ destroy, composed by hand.
@@ -699,7 +752,7 @@ export class AiRuntime {
       if (stale) throw fail("stale", stale);
       const outcome: AiRunOutcome = {
         runId, provider: def, model, ...(action && { action }), target: plan.target,
-        candidates: this.snap(record, snapMode), output,
+        candidates: this.snap(record, snapMode), output, unchanged: record.same.filter(Boolean).length,
         ...(result.cost && { cost: result.cost }), warnings,
         commitModes: this.modes(plan.scope, output, action, !!doc.layer(layerId)),
         provenance: {
@@ -739,7 +792,9 @@ export class AiRuntime {
   private snap(rec: RunRecord, mode: "document" | "keep"): AiCandidate[] {
     const ed = this.editor;
     const palette = ed.paintPalette ?? ed.doc.palette;
-    return rec.base.map((r, i) => ({ raster: mode === "document" && !rec.same[i] ? snapToPalette(r, palette) : r }));
+    // The palette, then the sent art's own colors, up to 256.
+    const target = [...new Set([...palette.filter((c) => c >>> 24).map((c) => (c | 0xff000000) >>> 0), ...rec.own])].slice(0, 256);
+    return rec.base.map((r, i) => ({ raster: mode === "document" && !rec.same[i] ? snapToPalette(r, target) : r }));
   }
 
   private staleReason(rec: RunRecord): string | null {
@@ -792,8 +847,13 @@ export class AiRuntime {
     if (moved && into) res = commitNewLayer(ed, { ...t, frames: into }, rasters);
     else if (m === "frames") res = commitFrames(ed, t, rasters, { ...(into && { into }), ...(rec.insert && { after: true }), ...(rec.mask && { mask: rec.mask }), ...(rec.picture && { blank: true }) });
     else if (!c) return { ok: false, code: "empty", message: failureMessage({ code: "empty" }, "") };
-    else if (m === "new-layer" || moved) res = commitNewLayer(ed, { ...t, layerId: this.coverLayer(rec) }, rec.source ? changesOnly(c.raster, rec.source) : c.raster);
-    else res = commitReplace(ed, t, c.raster, writeMask);
+    // A layer of its own kind (a normal map) goes on top of the stack, whole; other new layers sit above their art with the changes only.
+    else if (m === "new-layer" || moved) {
+      const own = outcome.action?.commit === "new-layer" && !moved;
+      res = commitNewLayer(ed, { ...t, layerId: own ? ed.doc.layers[ed.doc.layers.length - 1]!.id : this.coverLayer(rec) }, rec.source && !own ? changesOnly(c.raster, rec.source) : c.raster);
+    }
+    // A redraw at another size replaces what was there: the whole window is cleared first (L3).
+    else res = commitReplace(ed, { ...t, ...(rec.resized && !writeMask && { clear: rec.window }) }, c.raster, writeMask);
     if (res.ok) {
       if (moved) res = { ...res, warning: MOVED };
       const seed = rec.seeds[m === "frames" ? 0 : index];

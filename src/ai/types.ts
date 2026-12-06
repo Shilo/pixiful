@@ -51,6 +51,8 @@ export interface AiOptionInfo {
   readonly default?: boolean | number | string;
   /** One plain sentence shown under the control. */
   readonly hint?: string;
+  /** Shown only while the option `option` (of the same model or action) has one of `values`; an older editor shows it always. */
+  readonly when?: { readonly option: string; readonly values: readonly (boolean | number | string)[] };
 }
 
 /**

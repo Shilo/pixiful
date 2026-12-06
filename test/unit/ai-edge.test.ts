@@ -355,18 +355,37 @@ describe("frames output", () => {
     await expect(h.done).rejects.toMatchObject({ code: "stale" });
   });
 
-  it("Resize (size from options) larger than the window: new layer, centered, clipped to the canvas", async () => {
+  it("Resize (size from options) larger than the window: replaces the layer, centered, clipped to the canvas (L3)", async () => {
     const { rt, ed, params } = setup({ script: { result: (req) => solidResult(Number(req.options?.width), Number(req.options?.height)) } });
     paint(ed, 1, 1);
+    const layer = ed.activeLayerId;
     const out = await rt.start(params({ model: frameModel, action: resizeAction, prompt: "", options: { width: 64, height: 64 } })).done;
     expect(out.candidates[0]!.raster.width).toBe(64);
-    expect(out.commitModes).toEqual(["new-layer"]);
+    expect(out.commitModes).toEqual(["replace", "new-layer"]);
     const r = rt.commit(out, 0);
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(px(ed, 0, 0, r.layerId)).toBe(RED);
-    expect(px(ed, 15, 15, r.layerId)).toBe(RED);
-    expect(rt.commit(out, 0, "replace")).toMatchObject({ ok: false, code: "policy" });
+    expect(r).toMatchObject({ ok: true, layerId: layer });
+    expect(ed.doc.layers).toHaveLength(1);
+    expect(px(ed, 0, 0, layer)).toBe(RED);
+    expect(px(ed, 15, 15, layer)).toBe(RED);
+  });
+
+  it("Resize smaller than the layer replaces all of it, centered, as one undo (L3)", async () => {
+    const { rt, ed, params } = setup({ script: { result: (req) => solidResult(Number(req.options?.width), Number(req.options?.height)) } });
+    for (let i = 0; i < 16; i++) paint(ed, i, i);
+    const layer = ed.activeLayerId;
+    ed.doc.history.clear();
+    const out = await rt.start(params({ model: frameModel, action: resizeAction, prompt: "", options: { width: 8, height: 8 } })).done;
+    const r = rt.commit(out, 0);
+    expect(r).toMatchObject({ ok: true, layerId: layer });
+    expect(ed.doc.layers).toHaveLength(1);
+    // The old art outside the smaller redraw is gone; the redraw sits in the middle.
+    expect(px(ed, 0, 0, layer)).toBe(0);
+    expect(px(ed, 15, 15, layer)).toBe(0);
+    expect(px(ed, 4, 4, layer)).toBe(RED);
+    expect(px(ed, 11, 10, layer)).toBe(RED);
+    expect(ed.doc.history.size).toBe(1);
+    ed.undo();
+    expect(px(ed, 0, 0, layer)).toBe(BLUE);
   });
 });
 
@@ -451,7 +470,7 @@ describe("selection windows and odd shapes", () => {
     const { rt, params, fake } = setup();
     const m = { ...pixelModel, limits: { maxWidth: 64, maxHeight: 64, minArea: 1000 } };
     const f = rt.check(params({ model: m }));
-    expect(f).toMatchObject({ code: "too-large", message: "Fake needs an area of at least 32×32 pixels. Select a larger area or use a bigger canvas." });
+    expect(f).toMatchObject({ code: "too-large", message: "Pixel needs an area of at least 32 × 32 pixels. Select a larger area or use a bigger canvas." });
     await expect(rt.start(params({ model: m })).done).rejects.toMatchObject({ code: "too-large" });
     expect(fake.runs.length).toBe(0);
     expect(rt.check(params({ model: { ...m, limits: { ...m.limits, minArea: 256 } } }))).toBeNull();
@@ -1090,27 +1109,55 @@ describe("live run fixes", () => {
   const outline: AiActionInfo = { id: "outline", label: "Add outline", input: "image", prompt: "optional", output: "image" };
   const actionModel: AiModelInfo = { ...bigModel, actions: [removeBg, outline, animate] };
 
-  it("an action on the whole picture keeps its new layer above the art, named after the action, with no prompt", async () => {
-    const { rt, ed, params, fake, events } = setup({ script: { result: (req) => ({ images: [{ image: req.source!, fit: "exact" }] }) } });
+  it("limits() are the ones check() uses: an action's, else edit limits for a box or layer and create limits for a create (H2)", () => {
+    const { rt, ed, params } = setup();
+    const m: AiModelInfo = { ...bigModel, kind: "pixel", limits: { maxWidth: 64, maxHeight: 64 }, editLimits: { maxWidth: 8, maxHeight: 8 }, actions: [removeBg] };
+    expect(rt.limits(params({ model: m }))).toBe(m.limits);
+    paint(ed, 1, 1);
+    expect(rt.limits(params({ model: m }))).toBe(m.editLimits);
+    expect(rt.check(params({ model: m }))).toMatchObject({ code: "too-large", message: "Pixel can change up to 8 × 8 pixels at once. Select a smaller area." });
+    const limited = { ...removeBg, limits: { maxWidth: 4, maxHeight: 4 } };
+    expect(rt.limits(params({ model: m, action: limited }))).toBe(limited.limits);
+    expect(rt.check(params({ model: { ...m, actions: [limited] }, action: limited, prompt: "" }))?.message).toBe("Remove background can change up to 4 × 4 pixels at once. Select a smaller area.");
+  });
+
+  it("an action over art on an empty layer changes that art's layer in place, made active, as one undo (H1)", async () => {
+    const { rt, ed, params, fake, events } = setup({ script: { result: (req) => solidResult(req.size.width, req.size.height) } });
     // An empty lower layer is active; the art is on the layer above it.
     const lower = ed.activeLayerId;
     ed.addLayer();
     const art = ed.activeLayerId;
     paint(ed, 4, 4, BLUE);
     ed.setActiveLayer(lower);
+    ed.doc.history.clear();
+    expect(rt.artLayer(removeBg)).toBe(art);
     const out = await rt.start(params({ model: actionModel, action: removeBg, prompt: "a red potion bottle with a cork" })).done;
+    expect(ed.activeLayerId).toBe(art);
     expect(fake.runs[0]!.prompt).toBe("");
     expect(fake.runs[0]!.source).toBeDefined();
+    expect(out.target.scope).toBe("layer");
+    expect(out.commitModes[0]).toBe("replace");
     expect(out.provenance.prompt).toBe("");
-    const r = rt.commit(out, 0, "new-layer");
-    expect(r).toMatchObject({ ok: true, label: "Remove background" });
-    if (!r.ok) return;
-    expect(ed.doc.layers.map((l) => l.id)).toEqual([lower, art, r.layerId]);
-    expect(ed.doc.layer(r.layerId)!.name).toBe("Remove background");
-    expect(px(ed, 4, 4, r.layerId)).toBe(BLUE);
+    const r = rt.commit(out, 0);
+    expect(r).toMatchObject({ ok: true, label: "Remove background", layerId: art });
+    expect(ed.doc.layers.map((l) => l.id)).toEqual([lower, art]);
+    expect(px(ed, 4, 4, art)).toBe(RED);
+    expect(ed.doc.history.size).toBe(1);
+    // The activity log names the real scope.
+    expect(events.find((e) => e.type === "start")).toMatchObject({ scope: "layer" });
     const commit = events.find((e) => e.type === "commit") as Extract<AiActivity, { type: "commit" }>;
+    expect(commit).toMatchObject({ mode: "replace" });
     expect(commit.provenance.prompt).toBe("");
     expect(JSON.stringify(events)).not.toContain("potion");
+    // As a new layer, it is named like every result.
+    ed.setActiveLayer(lower);
+    const again = await rt.start(params({ model: actionModel, action: removeBg, prompt: "" })).done;
+    const n = rt.commit(again, 0, "new-layer");
+    expect(n.ok && ed.doc.layer(n.layerId)!.name).toBe("Generated: Remove background");
+    // The topmost visible art is the one used; without an action there is none.
+    ed.setActiveLayer(lower);
+    expect(rt.artLayer(outline)).toBe(n.ok && n.layerId);
+    expect(rt.artLayer(undefined)).toBeNull();
   });
 
   it("an action on one layer keeps its new layer directly above it; an optional prompt left empty names it after the action", async () => {
@@ -1125,7 +1172,7 @@ describe("live run fixes", () => {
     const r = rt.commit(out, 0, "new-layer");
     if (!r.ok) throw new Error(r.message);
     expect(ed.doc.layers.map((l) => l.id)).toEqual([lower, r.layerId, upper]);
-    expect(ed.doc.layer(r.layerId)!.name).toBe("Add outline");
+    expect(ed.doc.layer(r.layerId)!.name).toBe("Generated: Add outline");
     // With words, the layer is named after them.
     ed.setActiveLayer(lower);
     const named = await rt.start(params({ model: actionModel, action: outline, prompt: "thick black line" })).done;
@@ -1299,18 +1346,55 @@ describe("action hints: insert between, current frame, commit and prompt length"
     paint(ed, 3, 3, odd);
     const before = [...ed.doc.cel(ed.activeLayerId, mid).data];
     const out = await rt.start(params({ model: hintModel, action: copyLook, prompt: "" })).done;
+    // The reference came back as sent: one frame fewer is redrawn (L8).
+    expect(out.unchanged).toBe(1);
     const r = rt.commit(out, 0, "frames");
     expect(r.ok && r.frameIds).toEqual([ed.doc.frames[0]!.id, ed.doc.frames[2]!.id]);
     expect([...ed.doc.cel(ed.activeLayerId, mid).data]).toEqual(before);
     expect(px(ed, 5, 5, ed.activeLayerId, ed.doc.frames[0]!.id)).not.toBe(0);
   });
 
-  it("commit new-layer makes Keep default to a new layer on layer scope", async () => {
-    const { rt, ed, params } = setup();
+  it("commit new-layer makes Keep default to a new layer on layer scope, on top of the stack, whole (L7)", async () => {
+    const { rt, ed, params } = setup({ script: { result: (req) => ({ images: [{ image: req.source!, fit: "exact" }] }) } });
+    const art = ed.activeLayerId;
     paint(ed, 1, 1);
+    ed.addLayer();
+    const cover = ed.activeLayerId;
+    paint(ed, 9, 9, RED);
+    ed.setActiveLayer(art);
     const out = await rt.start(params({ model: hintModel, action: normalMap, prompt: "" })).done;
     expect(out.target.scope).toBe("layer");
     expect(out.commitModes).toEqual(["new-layer", "replace"]);
+    const r = rt.commit(out, 0);
+    if (!r.ok) throw new Error(r.message);
+    expect(ed.doc.layers.map((l) => l.id)).toEqual([art, cover, r.layerId]);
+    // The whole map, not only where it differs from the art.
+    expect(px(ed, 1, 1, r.layerId)).toBe(BLUE);
+  });
+
+  it("sends the palette to an action that keeps its own colors even when Colors is Its own colors (L5)", async () => {
+    const { rt, ed, params, fake } = setup();
+    paint(ed, 1, 1);
+    const reduce: AiActionInfo = { id: "reduce", label: "Reduce colors", input: "image", prompt: "none", output: "image", palette: "keep" };
+    await rt.start(params({ model: { ...hintModel, actions: [reduce] }, action: reduce, prompt: "", palette: "keep" })).done;
+    expect(fake.runs[0]!.palette?.colors).toEqual(["#ff0000", "#0000ff"]);
+    // Anything else follows Colors.
+    await rt.start(params({ palette: "keep" })).done;
+    expect(fake.runs[1]!.palette).toBeUndefined();
+  });
+
+  it("snaps to the palette plus the colors already in the art, so the person's own colors stay (L1)", async () => {
+    const OWN = rgba(46, 125, 50);
+    const NEAR = [40, 120, 60, 255] as [number, number, number, number];
+    const { rt, ed, params } = setup({ script: { result: (req) => solidResult(req.size.width, req.size.height, NEAR) } });
+    paint(ed, 3, 3, OWN);
+    const clean: AiActionInfo = { id: "clean", label: "Clean up", input: "image", prompt: "none", output: "image" };
+    const out = await rt.start(params({ model: { ...hintModel, actions: [clean] }, action: clean, prompt: "" })).done;
+    expect(pixels(out.candidates[0]!.raster)[0]).toBe(OWN);
+    // A create has no art: the palette alone.
+    const { rt: rt2, params: p2 } = setup({ script: { result: (req) => solidResult(req.size.width, req.size.height, NEAR) } });
+    const made = await rt2.start(p2()).done;
+    expect([RED, BLUE]).toContain(pixels(made.candidates[0]!.raster)[0]);
   });
 
   it("an action's maxPromptLength overrides the model's", () => {
@@ -1325,7 +1409,7 @@ describe("action hints: insert between, current frame, commit and prompt length"
     const { rt, ed, params } = setup({ width: 600, height: 600 });
     paint(ed, 1, 1);
     expect(rt.check(params({ model: { ...bigModel, actions: [area] }, action: area, prompt: "" }))).toMatchObject({
-      code: "too-large", message: "Fake can change at most 262,144 pixels at once, like 512×512. Select a smaller area.",
+      code: "too-large", message: "Reduce can change up to 262,144 pixels, like 512 × 512, at once. Select a smaller area.",
     });
   });
 

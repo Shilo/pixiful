@@ -21,6 +21,8 @@ export interface CommitTarget {
   readonly label: string;
   /** Layer-name base for a new layer. */
   readonly name?: string;
+  /** Replace: this window is cleared first (a result of another size takes the place of all of it). */
+  readonly clear?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
   /** A new layer across these frames, one raster each (default: the captured frame). */
   readonly frames?: readonly string[];
 }
@@ -29,10 +31,24 @@ const NO_LAYERS = "This app doesn't allow new layers here.";
 const NO_FRAMES = "This app doesn't allow new frames here.";
 const EMPTY = "The result was empty inside the selection. Try another.";
 
-/** The first 4 words, ≤ 24 characters. */
-function shortText(text: string): string {
-  const words = text.trim().split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
-  return words.length > 24 ? `${words.slice(0, 23).trimEnd()}…` : words;
+/**
+ * The first 4 words, ≤ 24 characters, cut between words (inside a word only when the first is longer)
+ * with "…"; `more` also marks words left out after the fourth.
+ */
+function shortText(text: string, more = false): string {
+  const all = text.trim().split(/\s+/).filter(Boolean);
+  const words = all.slice(0, 4);
+  let cut = more && all.length > 4;
+  while (words.length > 1 && words.join(" ").length > 23) {
+    words.pop();
+    cut = true;
+  }
+  let out = words.join(" ");
+  if (out.length > 24) {
+    out = out.slice(0, 23);
+    cut = true;
+  }
+  return cut ? `${out}…` : out;
 }
 
 /** "Generated: a red wizard hat" (first 4 words, ≤ 24 characters). */
@@ -42,7 +58,7 @@ export function generatedName(text: string): string {
 
 /** The undo step: the action's name, or Generate “a red wizard hat”. */
 export function undoLabel(prompt: string, action?: string): string {
-  const short = shortText(prompt);
+  const short = shortText(prompt, true);
   return action ?? (short ? `Generate “${short}”` : "Generate");
 }
 
@@ -177,15 +193,25 @@ export function commitReplace(editor: Editor, t: CommitTarget, r: AiRaster, mask
     const src = pixels(r);
     const e = doc.beginEdit(t.layerId, t.frameId, t.label);
     const dst = e.buffer.data;
-    const x0 = Math.max(0, t.x);
-    const y0 = Math.max(0, t.y);
-    const x1 = Math.min(doc.width, t.x + r.width);
-    const y1 = Math.min(doc.height, t.y + r.height);
+    let x0 = Math.max(0, t.x);
+    let y0 = Math.max(0, t.y);
+    let x1 = Math.min(doc.width, t.x + r.width);
+    let y1 = Math.min(doc.height, t.y + r.height);
+    const c = t.clear;
+    if (c) {
+      for (let y = Math.max(0, c.y); y < Math.min(doc.height, c.y + c.height); y++) dst.fill(0, y * doc.width + Math.max(0, c.x), y * doc.width + Math.min(doc.width, c.x + c.width));
+    }
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
         const i = (y - t.y) * r.width + (x - t.x);
         if (!mask || mask.data[i]) dst[y * doc.width + x] = src[i]!;
       }
+    }
+    if (c) {
+      x0 = Math.max(0, Math.min(x0, c.x));
+      y0 = Math.max(0, Math.min(y0, c.y));
+      x1 = Math.min(doc.width, Math.max(x1, c.x + c.width));
+      y1 = Math.min(doc.height, Math.max(y1, c.y + c.height));
     }
     e.touch({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
     let said = "";
