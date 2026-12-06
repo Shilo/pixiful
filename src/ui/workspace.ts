@@ -4,10 +4,8 @@
  * (open, export, save) used by the custom element and the JS API.
  */
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
-import { PixelDocument, parseHex, paletteToHexText, red, green, blue, TRANSPARENT, toHex, collectColors, DEFAULT_PALETTE, type Color, type Layer } from "../core/index.js";
+import { PixelDocument, parseHex, red, green, blue, TRANSPARENT, toHex, DEFAULT_PALETTE, type Color, type Layer } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
-import { downloadBlob, sanitizeFilename } from "../io/browser.js";
-import { createColorPicker } from "./colorpicker.js";
 import { alt, clear, dropdownButton, h, mod, setTip, shift, tip } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls } from "./host-chrome.js";
@@ -25,7 +23,7 @@ import { KeyedList, type KeyedRow } from "./keyed.js";
 import type { HostController } from "../host/controller.js";
 import { EditRefusedError } from "../errors.js";
 import { refusedError } from "../core/session.js";
-import { colorName, TOOLS, MIN_ART, RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon, type FrameTile, popoverFocusables, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
+import { TOOLS, MIN_ART, RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon, type FrameTile, popoverFocusables, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import * as ExportDialog from "./export-dialog.js";
 import * as RecoveryDialog from "./recovery-dialog.js";
@@ -36,6 +34,7 @@ import * as Keyboard from "./keyboard.js";
 import * as Tooltips from "./tooltips.js";
 import * as Status from "./status.js";
 import * as OptionsBar from "./tool-options.js";
+import * as ColorsPanel from "./colors-panel.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -355,7 +354,7 @@ export class Workspace {
     e.wellB = h("span", { class: "b checks" });
     e.wellA = h("span", { class: "a checks" });
     e.well = h("button", { type: "button", class: "well", "aria-label": "Colors", "aria-haspopup": "dialog", "data-tip": tip("Colors", "X swaps", "Mix any color and edit the palette") }, e.wellB, e.wellA);
-    Popovers.bindPopoverButton(this, e.well, () => this.openColors("primary"));
+    Popovers.bindPopoverButton(this, e.well, () => ColorsPanel.openColors(this, "primary"));
     e.quick = h("div", { class: "quick", role: "listbox", "aria-label": "Palette", "aria-orientation": "horizontal" });
     roving(e.quick, ".swatch");
     // A mouse wheel moves along the strip.
@@ -1524,7 +1523,7 @@ export class Workspace {
     OptionsBar.renderOptions(this);
     // A popover whose control left the screen (the tool changed) closes with it.
     if (this.popover && this.popoverAnchor && !this.popoverAnchor.isConnected) Popovers.closePopover(this);
-    this.renderColors();
+    ColorsPanel.renderColors(this);
     this.renderLayers();
     this.renderFrames();
     Status.renderStatus(this);
@@ -1628,71 +1627,7 @@ export class Workspace {
     return this.editor.paintPalette ?? this.editor.doc.palette;
   }
 
-  renderColors(): void {
-    const ed = this.editor;
-    const e = this.els;
-    e.wellA.style.setProperty("--c", toHex(ed.primary));
-    e.wellB.style.setProperty("--c", toHex(ed.secondary));
-    e.well.setAttribute("aria-label", `Colors: primary ${colorName(ed.primary)}, secondary ${colorName(ed.secondary)}`);
-    const key = this.paintColors.join(",") + "|" + ed.primary + "|" + ed.secondary;
-    if (key === this.lastPaletteKey) return;
-    if (this.lastPaletteKey && !this.lastPaletteKey.endsWith(`|${ed.primary}|${ed.secondary}`)) {
-      // The well answers a new color with a small pop (CSS; nothing under reduced motion).
-      e.well.classList.remove("changed");
-      void e.well.offsetWidth;
-      e.well.classList.add("changed");
-    }
-    this.lastPaletteKey = key;
-    this.renderQuick();
-    this.syncQuickFade();
-    this.colorsRefresh?.();
-  }
-
   quickKey = "";
-
-  /** The swatch strip in the palette bar: the document palette, with the current color ringed. */
-  renderQuick(): void {
-    const ed = this.editor;
-    const q = this.els.quick;
-    const key = this.paintColors.join(",");
-    if (key !== this.quickKey) {
-      this.quickKey = key;
-      const active = this.root.activeElement as HTMLElement | null;
-      const focusedHex = active && q.contains(active) ? active.dataset.hex : undefined;
-      clear(q);
-      for (const c of this.paintColors) {
-        const hex = toHex(c);
-        const b = h("button", { type: "button", class: "swatch checks", role: "option", "data-hex": hex, "aria-label": hex, style: `--c:${hex}` });
-        b.addEventListener("click", () => {
-          ed.setPrimary(c);
-          // A small pop confirms the pick (CSS; nothing happens under reduced motion).
-          b.classList.remove("picked");
-          void b.offsetWidth;
-          b.classList.add("picked");
-        });
-        b.addEventListener("contextmenu", (ev) => {
-          ev.preventDefault();
-          ed.setSecondary(c);
-        });
-        q.append(b);
-      }
-      if (focusedHex) (q.querySelector(`[data-hex="${focusedHex}"]`) as HTMLElement | null)?.focus();
-    }
-    const cur = toHex(ed.primary);
-    let tabbable: HTMLElement | null = null;
-    for (const b of q.querySelectorAll<HTMLElement>(".swatch")) {
-      const sel = b.dataset.hex === cur;
-      b.setAttribute("aria-selected", String(sel));
-      b.tabIndex = sel && !tabbable ? 0 : -1;
-      if (sel && !tabbable) tabbable = b;
-    }
-    if (!tabbable && q.firstElementChild) (q.firstElementChild as HTMLElement).tabIndex = 0;
-    // Keep the current color in view when the strip scrolls (never scrolls the host page).
-    if (tabbable && q.clientWidth && q.scrollWidth > q.clientWidth) {
-      const l = tabbable.offsetLeft - q.offsetLeft;
-      if (l < q.scrollLeft || l + tabbable.offsetWidth > q.scrollLeft + q.clientWidth) q.scrollLeft = l - (q.clientWidth - tabbable.offsetWidth) / 2;
-    }
-  }
 
   /** Re-renders the open color popover, if any. */
   colorsRefresh: (() => void) | null = null;
@@ -2364,27 +2299,6 @@ export class Workspace {
     if (panel?.available) this.setPanelEnabled(id, !panel.enabled);
   }
 
-  paletteMenuItems(): MenuItem[] {
-    const ed = this.editor;
-    return [
-        { label: "Load palette…", icon: "folder", disabled: !ed.doc.can("palette"), run: () => void FileIO.loadPalette(this) },
-        { label: "Save palette", icon: "download", run: () => {
-          const filename = `${sanitizeFilename(this.title)}.hex`;
-          downloadBlob(new Blob([paletteToHexText(ed.doc.palette)], { type: "text/plain" }), filename);
-          this.notify(`Saved palette as ${filename}`);
-        } },
-        "sep",
-        { label: "Replace with artwork colors", icon: "picker", disabled: !ed.doc.can("palette"), run: () => {
-          const datas: Uint32Array[] = [];
-          for (const l of ed.doc.layers) for (const f of ed.doc.frames) if (ed.doc.hasCel(l.id, f.id)) datas.push(ed.doc.cel(l.id, f.id).data);
-          const colors = collectColors(datas, 256);
-          if (colors.length) ed.doc.setPalette(colors, "Palette from image");
-          else this.notify("The image has no colors yet.");
-        } },
-        { label: "Restore default palette", icon: "rotate", disabled: !ed.doc.can("palette"), run: () => ed.doc.setPalette(DEFAULT_PALETTE, "Reset palette") },
-    ];
-  }
-
   colorsPinned = false;
 
   /**
@@ -2392,172 +2306,7 @@ export class Workspace {
    * It can be pinned open for palette work.
    */
   openColors(initial: "primary" | "secondary"): void {
-    const ed = this.editor;
-    let which = initial;
-    const current = () => (which === "primary" ? ed.primary : ed.secondary);
-    const set = (c: Color) => (which === "primary" ? ed.setPrimary(c) : ed.setSecondary(c));
-
-    // Targets: primary / secondary
-    const target = (w: "primary" | "secondary", label: string) =>
-      h("button", {
-        type: "button",
-        class: "target checks",
-        role: "radio",
-        "data-which": w,
-        "data-tip": tip(label, undefined, w === "primary" ? "The color you draw with" : "Right-click draws with this one"),
-        onclick: () => {
-          which = w;
-          sync();
-          picker.set(current());
-        },
-      });
-    const tPrimary = target("primary", "Main color");
-    const tSecondary = target("secondary", "Second color");
-    const whichLabel = h("span", { class: "which" });
-    const pin = h("button", {
-      type: "button",
-      class: "icon pin",
-      html: icon("pin"),
-      onclick: () => {
-        this.colorsPinned = !this.colorsPinned;
-        sync();
-        this.repositionPopover?.(); // pinned, it steps aside so the drawing is clear
-      },
-    });
-    const header = h(
-      "div",
-      { class: "targets", role: "radiogroup", "aria-label": "Color to edit" },
-      tPrimary,
-      tSecondary,
-      whichLabel,
-      h("span", { class: "grow" }),
-      h("button", { type: "button", class: "icon", "aria-label": "Swap colors", "data-tip": tip("Swap the two colors", "X"), html: icon("swap"), onclick: () => ed.swapColors() }),
-      pin,
-      h("button", { type: "button", class: "sheet-done", onclick: () => {
-        Popovers.closePopover(this);
-        this.els.well.focus();
-      } }, "Done"),
-    );
-
-    // Palette: rebuilt only when the palette itself changes.
-    const grid = h("div", { class: "swatches", role: "listbox", "aria-label": "Palette" });
-    roving(grid, ".swatch");
-    let paletteKey = "";
-    const buildSwatches = () => {
-      const focusedHex = (this.root.activeElement as HTMLElement | null)?.closest?.(".swatches") ? (this.root.activeElement as HTMLElement).dataset.hex : undefined;
-      clear(grid);
-      // Transparent: not a palette color but a way to erase with any drawing tool, most usefully
-      // as the second color so right-click erases. Offered only where the eraser is allowed.
-      if (ed.toolAllowed("eraser")) {
-        const clearSwatch = h("button", {
-          type: "button",
-          class: "swatch checks clear",
-          role: "option",
-          "data-hex": toHex(TRANSPARENT),
-          "aria-label": "Transparent",
-          "aria-description": "Erases as you draw",
-          "data-tip": tip("Transparent", undefined, "Erases as you draw. Right-click to make it the second color"),
-          style: `--c:${toHex(TRANSPARENT)}`,
-        });
-        clearSwatch.addEventListener("click", () => set(TRANSPARENT));
-        clearSwatch.addEventListener("contextmenu", (ev) => {
-          ev.preventDefault();
-          ed.setSecondary(TRANSPARENT);
-        });
-        grid.append(clearSwatch);
-      }
-      this.paintColors.forEach((c, i) => {
-        const b = h("button", {
-          type: "button",
-          class: "swatch checks",
-          role: "option",
-          "data-hex": toHex(c),
-          "aria-label": toHex(c),
-          "data-tip": tip(toHex(c), undefined, ed.doc.can("palette") ? `${alt.replace("+", "")}-click removes it from the palette` : undefined),
-          style: `--c:${toHex(c)}`,
-        });
-        b.addEventListener("click", (ev) => {
-          if (ev.altKey) this.attempt(() => ed.doc.setPalette(ed.doc.palette.filter((_, j) => j !== i), "Remove color"));
-          else set(c);
-        });
-        b.addEventListener("contextmenu", (ev) => {
-          ev.preventDefault();
-          ed.setSecondary(c);
-        });
-        grid.append(b);
-      });
-      if (focusedHex) (grid.querySelector(`[data-hex="${focusedHex}"]`) as HTMLElement | null)?.focus();
-    };
-    const add = h("button", {
-      type: "button",
-      hidden: !ed.doc.can("palette"), // never offer an action the policy refuses
-      class: "swatch add",
-      "aria-label": "Add this color to the palette",
-      "data-tip": "Add this color to the palette",
-      html: icon("plus"),
-      onclick: () => {
-        const c = current();
-        if (c >>> 24 !== 0 && !ed.doc.palette.includes(c)) ed.doc.setPalette([...ed.doc.palette, c], "Add color");
-      },
-    });
-    const fixedHostPalette = !!this.hostChrome?.timelineControls?.length && !ed.doc.can("palette");
-    const paletteMenu = h("button", { type: "button", hidden: fixedHostPalette, "aria-label": "Palette actions", "aria-haspopup": "menu", html: icon("more") });
-    Popovers.bindPopoverButton(this, paletteMenu, () => Popovers.menu(this, paletteMenu, [
-      { label: "Back to Colors", icon: "chevronDown", panelBack: true, run: () => {} },
-      ...this.paletteMenuItems(),
-    ], "above", "Palette"));
-
-    const picker = createColorPicker(current(), (c) => set(c));
-    const scroller = h(
-      "div",
-      { class: "colors-body" },
-      h("div", { class: "section-title" }, h("span", {}, "Palette"), h("span", { class: "title-actions" }, add, paletteMenu)),
-      h("div", { class: "palette-row" }, grid),
-      fixedHostPalette ? null : picker.el,
-    );
-    const zoom = dropdownButton({ class: "colors-zoom", "aria-haspopup": "menu" }, "Zoom");
-    Popovers.bindPopoverButton(this, zoom, () => Popovers.menu(this, zoom, [
-      { label: "Back to Colors", icon: "chevronDown", panelBack: true, run: () => {} },
-      ...Status.zoomItems(this),
-    ], "above", "Zoom"));
-    const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colors" }, zoom, header, scroller);
-
-    /** Patches everything in place: no element the user is touching is ever replaced. */
-    const sync = () => {
-      const key = this.paintColors.join(",");
-      if (key !== paletteKey) {
-        paletteKey = key;
-        buildSwatches();
-      }
-      tPrimary.style.setProperty("--c", toHex(ed.primary));
-      tSecondary.style.setProperty("--c", toHex(ed.secondary));
-      tPrimary.setAttribute("aria-label", `Main color ${colorName(ed.primary)}`);
-      tSecondary.setAttribute("aria-label", `Second color ${colorName(ed.secondary)}`);
-      tPrimary.setAttribute("aria-checked", String(which === "primary"));
-      tSecondary.setAttribute("aria-checked", String(which === "secondary"));
-      whichLabel.textContent = which === "primary" ? "Main color" : "Second color";
-      add.disabled = current() >>> 24 === 0; // the empty color is not a palette color
-      pin.setAttribute("aria-pressed", String(this.colorsPinned));
-      pin.setAttribute("aria-label", "Pin colors");
-      setTip(pin, this.colorsPinned ? "Unpin colors" : tip("Pin colors", undefined, "Stays open while you draw"));
-      const cur = current();
-      let tabbable = false;
-      for (const b of grid.querySelectorAll<HTMLElement>(".swatch")) {
-        const sel = b.dataset.hex === toHex(cur);
-        b.setAttribute("aria-selected", String(sel));
-        b.tabIndex = sel && !tabbable ? 0 : -1;
-        if (sel) tabbable = true;
-      }
-      if (!tabbable && grid.firstElementChild) (grid.firstElementChild as HTMLElement).tabIndex = 0;
-      picker.set(cur);
-    };
-    sync();
-    this.colorsRefresh = () => {
-      if (body.isConnected) sync();
-    };
-    // Above the palette bar (beside the rail when the well sits there, on short wide hosts).
-    // Kept open, it steps aside into the matte so the drawing is clear.
-    Popovers.openPopover(this, this.els.well, body, () => (this.els.well.parentElement === this.els.rail ? "beside" : this.colorsPinned ? "aside" : "above"), () => this.colorsPinned);
+    return ColorsPanel.openColors(this, initial);
   }
 
   openFrameMenuLabels = "";

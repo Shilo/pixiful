@@ -14,6 +14,7 @@ import * as Popovers from "./popovers.js";
 import type { Workspace } from "./workspace.js";
 import * as FileIO from "./file-io.js";
 import * as Status from "./status.js";
+import * as ColorsPanel from "./colors-panel.js";
 
 export function openDocMenu(ws: Workspace): void {
   const ed = ws.editor;
@@ -81,7 +82,7 @@ export function openDocMenu(ws: Workspace): void {
       { label: ws.focusMode ? "Show controls" : "Hide controls", icon: ws.focusMode ? "panels" : "eyeOff", kbd: "F", run: () => ws.setFocusMode(!ws.focusMode) },
     ] },
     ...panelMenus(ws),
-    { label: "Palette", icon: "palette", items: ws.paletteMenuItems() },
+    { label: "Palette", icon: "palette", items: ColorsPanel.paletteMenuItems(ws) },
     "sep",
     { label: "Help", icon: "help", description: build, items: [
       { label: build, icon: "wholePixels", actionIcon: "duplicate", description: "Copy version details", run: async () => {
