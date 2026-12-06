@@ -27,9 +27,15 @@ const needsFileSave = (record: Autosave) => record.needsFileSave ?? record.seq >
 /** Everything tied to one document: its file handle and its recovery identity. */
 let session = { id: newId(), handle: null as SaveFileHandle | null, pendingHandle: null as Promise<SaveFileHandle | null> | null };
 
-function fileName(title: string): string {
-  return `${title.replace(/[\\/:*?"<>|]+/g, "-") || "untitled"}.pxproj`;
+type FileFormat = "pixiful" | "aseprite";
+const isAsepriteFile = (name: string) => /\.(aseprite|ase)$/i.test(name);
+
+function fileName(title: string, format: FileFormat): string {
+  return `${title.replace(/[\\/:*?"<>|]+/g, "-") || "untitled"}${format === "aseprite" ? ".aseprite" : ".pxproj"}`;
 }
+
+const PROJECT_TYPE = { description: "Pixiful project", accept: { "application/json": [".pxproj"] } };
+const ASEPRITE_TYPE = { description: "Aseprite sprite", accept: { "application/x-aseprite": [".aseprite", ".ase"] } };
 
 /** Inputs that mean the person has started using this launch (an update reload could now interrupt them). */
 const INPUTS = ["pointerdown", "keydown", "wheel", "touchstart", "drop", "paste"] as const;
@@ -67,7 +73,7 @@ async function start(): Promise<void> {
   /** Counts edits; recovery records and saves are tagged with it. */
   let editSeq = saved?.seq ?? 0; // continue the recovered record's sequence
   /** Everything one save needs, captured when it starts (the document may be replaced meanwhile). */
-  type SaveContext = { session: typeof session; seq: number };
+  type SaveContext = { session: typeof session; seq: number; format: FileFormat };
   let saveCtx: SaveContext | null = null;
   /** An update is backing up or reloading: the recovery record must stay exactly as confirmed. */
   let updateLock = false;
@@ -149,20 +155,24 @@ async function start(): Promise<void> {
   let unreadableRecovery: string | undefined;
 
   // ---------------------------------------------------------------- save
-  const saveToDisk = async (result: SaveResult, s: typeof session): Promise<void> => {
-    const name = fileName(result.title);
+  // A drawing opened from Aseprite saves back to Aseprite; the file chosen decides the format.
+  const saveToDisk = async (result: SaveResult, s: typeof session, format: FileFormat): Promise<void> => {
+    const name = fileName(result.title, format);
     if (picker) {
       // The picker was requested synchronously in onSaveStart, inside the click.
       const handle = s.handle ?? (await s.pendingHandle);
       s.pendingHandle = null;
       if (!handle) throw new Error("Save cancelled");
       s.handle = handle;
+      // Encoded before the file is opened for writing, so a failure leaves the file as it was.
+      const blob = isAsepriteFile(handle.name) ? await result.aseprite() : result.project;
       const w = await handle.createWritable();
-      await w.write(result.project);
+      await w.write(blob);
       await w.close();
       return;
     }
-    const url = URL.createObjectURL(result.project);
+    const blob = format === "aseprite" ? await result.aseprite() : result.project;
+    const url = URL.createObjectURL(blob);
     const a = Object.assign(document.createElement("a"), { href: url, download: name });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
@@ -177,18 +187,19 @@ async function start(): Promise<void> {
     fullscreen: "page", // keep app notices visible; phones and tablets have no F11
     onSaveStart: () => {
       // The snapshot about to be saved includes at least these edits, of this session.
-      saveCtx = { session, seq: editSeq };
+      const format = el.info?.format ?? "pixiful";
+      saveCtx = { session, seq: editSeq, format };
       if (picker && !session.handle && !session.pendingHandle) {
         session.pendingHandle = picker({
-          suggestedName: fileName(el.info?.title ?? "Untitled"),
-          types: [{ description: "Pixiful project", accept: { "application/json": [".pxproj"] } }],
+          suggestedName: fileName(el.info?.title ?? "Untitled", format),
+          types: format === "aseprite" ? [ASEPRITE_TYPE, PROJECT_TYPE] : [PROJECT_TYPE, ASEPRITE_TYPE],
         }).catch(() => null);
       }
     },
     onSave: async (result) => {
-      const ctx = saveCtx ?? { session, seq: editSeq };
+      const ctx = saveCtx ?? { session, seq: editSeq, format: el.info?.format ?? "pixiful" };
       saveCtx = null;
-      await saveToDisk(result, ctx.session);
+      await saveToDisk(result, ctx.session, ctx.format);
       if (ctx.session === session && editSeq === ctx.seq) showRecoveryConflict(false);
       // A save finishing during an update keeps the backup the reload will restore.
       if (!updateLock) await clearAutosave(ctx.session.id, ctx.seq, lastStored).catch(() => {});
@@ -335,9 +346,9 @@ async function start(): Promise<void> {
     try {
       const file = await handle.getFile();
       await el.open(file); // the replaced drawing stays recoverable (Document menu)
-      el.setAttribute("name", file.name.replace(/.(pxproj|json|png|gif|jpe?g|webp)$/i, "") || "Untitled");
-      // Save writes back to a project file opened this way (after documentchange started the new session).
-      if (/.pxproj$/i.test(file.name)) setTimeout(() => (session.handle = handle as unknown as SaveFileHandle));
+      el.setAttribute("name", file.name.replace(/\.(pxproj|json|png|gif|jpe?g|webp|aseprite|ase)$/i, "") || "Untitled");
+      // Save writes back to a project or Aseprite file opened this way (after documentchange started the new session).
+      if (/\.(pxproj|aseprite|ase)$/i.test(file.name)) setTimeout(() => (session.handle = handle as unknown as SaveFileHandle));
     } catch {
       showMessage(`Pixiful couldn’t open “${handle.name}”.`);
     }

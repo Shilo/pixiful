@@ -67,17 +67,17 @@ Creates a `<pixiful-editor>` filling the container (give the container a height)
 |---|---|
 | `options: PixelEditorOptions` | Set **before** connecting the element. |
 | `ready: Promise<void>` | Resolves when the UI has loaded and the initial document is open. |
-| `open(source)` | Open an image: `Blob`/`File`, URL string, `URL`, `ImageData`, `ImageBitmap`, `<img>`, `<canvas>`. Replaces the document. |
+| `open(source)` | Open an image: `Blob`/`File`, URL string, `URL`, `ImageData`, `ImageBitmap`, `<img>`, `<canvas>`. Replaces the document. An Aseprite file (`.aseprite`/`.ase` Blob, File or URL) opens with its layers, frames, durations, blend modes and visibility; see [Aseprite files](#aseprite-files). |
 | `loadProject(project)` | Open a project (`Blob`, JSON string or parsed object). |
 | `newDocument(w, h)` | Blank document. |
-| `exportImage({ format, scale, frame, columns })` | `png` (default, current frame), `gif` (all frames), `spritesheet`. Integer `scale` 1–64, nearest neighbour. `spritesheet` uses one row when that fits the browser's image limits, otherwise a near-square grid; pass `columns` to choose. Pass `signal` (an `AbortSignal`) to cancel a GIF encode. |
+| `exportImage({ format, scale, frame, columns })` | `png` (default, current frame), `gif` (all frames), `spritesheet`, `aseprite` (an editable `.aseprite` sprite; takes no `scale`, `frame` or `columns`). Integer `scale` 1–64, nearest neighbour. `spritesheet` uses one row when that fits the browser's image limits, otherwise a near-square grid; pass `columns` to choose. Pass `signal` (an `AbortSignal`) to cancel a GIF encode. |
 | `getProject()` | Editable project as a JSON `Blob`. |
 | `save()` | Runs the save flow; resolves `true` on success. |
 | `markSaved()` | Clears the unsaved flag (e.g. after you persisted `getProject()` yourself). |
 | `markUnsaved()` | Marks a loaded snapshot as needing a save without adding an undo step. |
 | `refreshRecoveryAttention()` | Updates the recovery badges and passive notice after host recovery metadata changes. |
 | `dirty` | `true` when there are unsaved changes. |
-| `info` | `{ width, height, layers, frames, dirty, title }` or `null` before ready. |
+| `info` | `{ width, height, layers, frames, dirty, title, format }` or `null` before ready. `format` is `aseprite` after opening an Aseprite file, otherwise `pixiful`. |
 | `undo()`, `redo()`, `focus()` | |
 | `getState()` | `{ tool, shapeKind, selectMode, primary, secondary, brushSize, mirrorX, mirrorY, pixelPerfect, fillMode, shapeFilled, brushShape }`, or `null` until the initial load settles. |
 | `setTool(tool)` | Select a tool by id (`pencil`, `eraser`, `fill`, `picker`, `line`, `rect`, `ellipse`, `select`, `wand`, `move`, `hand`). |
@@ -139,10 +139,22 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 interface SaveResult {
   png: Blob;            // flattened current frame
   gif: (() => Promise<Blob>) | null; // encodes the animation on demand, when there is more than one frame
+  aseprite: () => Promise<Blob>; // encodes an .aseprite sprite on demand
   project: Blob;        // editable JSON (layers, frames, palette)
   width: number; height: number; frames: number; layers: number; title: string;
 }
 ```
+
+### Aseprite files
+
+Pixiful opens and saves Aseprite sprites without adding Aseprite's tools. The codec loads only when a file needs it.
+
+- **Opening** shows what Aseprite draws: every layer and frame, frame durations, layer opacity, blend modes and visibility, linked cels, tilemaps, z-index, and indexed or grayscale colors. Groups flatten into their layers; a cel shown at another z-index gets its own layer named like `body (z+1)`; a group Aseprite composes as one image (an experimental setting in Aseprite 1.3) becomes one layer. Reference layers open hidden.
+- **Saving** writes the opened file back with everything Pixiful did not change copied byte for byte: groups, tags, slices, user data, tilesets, color profile and unchanged cels. An untouched file written by Aseprite 1.3 saves identically; older files are written in the current layout. A layer added inside a group stays in it; a cel split off by z-index goes back into its layer with the z-index that keeps it where it is shown. Tags and slices follow frames that are moved, duplicated or deleted, and slices follow canvas resizes and crops. Indexed and grayscale sprites stay that way while every color is in the palette; otherwise the file is saved as RGBA.
+- **New drawings** save as RGBA sprites with their layers, frames, durations and opacity.
+- The project file (`getProject()`) keeps the original Aseprite file, so an autosaved or recovered drawing still saves back to Aseprite in full.
+
+Limits are listed in [known issues](../project/known-issues.md#aseprite-files).
 
 ## 6. Theming
 

@@ -11,6 +11,7 @@ import {
 } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename, imageDownloadBasename } from "../io/browser.js";
+import { ASEPRITE_ACCEPT, ASEPRITE_EXTENSION, asepriteBytes, isAsepriteBlob, isAsepriteName, isAsepriteUrl, openAseprite, saveAseprite } from "../io/formats.js";
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { pixifulVersion, pixifulVersionDetails } from "../version.js";
 import { createColorPicker } from "./colorpicker.js";
@@ -4298,7 +4299,12 @@ export class Workspace {
       h("option", { value: "png" }, multi ? "Picture of this frame (PNG)" : "Picture (PNG)"),
       multi ? h("option", { value: "gif" }, "Animation (GIF)") : null,
       multi ? h("option", { value: "spritesheet" }, "All frames on one sheet (PNG)") : null,
+      // Host documents belong to the host's own format.
+      doc.host ? null : h("option", { value: "aseprite" }, "Aseprite sprite (.aseprite)"),
     );
+    const choices = fmt.options.length > 1;
+    // An Aseprite file keeps the sprite at its own size, with every layer and frame.
+    const isAse = () => fmt.value === "aseprite";
     if (multi) fmt.value = "gif";
     // Scale: 1x, 2x, 4x, 8x or Custom (a number field appears only for Custom).
     // The first export starts at a size that looks sharp when opened elsewhere, not at a tiny 1× image.
@@ -4310,7 +4316,14 @@ export class Workspace {
     const name = h("input", { type: "text", value: sanitizeFilename(this.title), "aria-label": "File name", style: "flex:1" });
     const info = h("output", { class: "muted" });
     const presets = h("div", { class: "seg", role: "radiogroup", "aria-label": "Scale" });
+    const sizeRow = h("div", { class: "row" }, h("span", {}, "Size"), presets, scaleNum);
+    const infoRow = h("div", { class: "row" }, h("span", {}, ""), info);
     const upd = () => {
+      sizeRow.hidden = infoRow.hidden = isAse();
+      if (isAse()) {
+        for (const b of actionBtns) b.disabled = false;
+        return;
+      }
       // Never offer a scale the browser could not allocate.
       const max = Math.max(1, Math.min(64, maxExportScale(doc, fmt.value as "png" | "gif" | "spritesheet")));
       scale.max = scaleNum.max = String(max);
@@ -4349,6 +4362,7 @@ export class Workspace {
     // Leaving the field writes the clamped value back.
     scaleNum.addEventListener("blur", () => queueMicrotask(upd));
     fmt.addEventListener("change", () => {
+      if (isAse()) return upd();
       scale.value = String(startScale(fmt.value));
       custom = ![1, 2, 4, 8].includes(Number(scale.value));
       upd();
@@ -4368,7 +4382,7 @@ export class Workspace {
     };
     const paintPreview = () => {
       clearTimeout(previewTimer);
-      const format = fmt.value as "png" | "gif" | "spritesheet";
+      const format = (isAse() ? (multi ? "gif" : "png") : fmt.value) as "png" | "gif" | "spritesheet";
       if (maxExportScale(doc, format) < 1) return;
       if (format === "spritesheet") return show(spritesheet(doc, { scale: 1 }).image);
       if (format === "gif" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -4388,9 +4402,9 @@ export class Workspace {
       "Export",
       h("div", { style: "display:grid;gap:10px" },
         h("div", { class: "export-stage" }, preview),
-        multi ? h("div", { class: "row" }, h("span", {}, "Save as"), selectBox(fmt)) : null,
-        h("div", { class: "row" }, h("span", {}, "Size"), presets, scaleNum),
-        h("div", { class: "row" }, h("span", {}, ""), info),
+        choices ? h("div", { class: "row" }, h("span", {}, "Save as"), selectBox(fmt)) : null,
+        sizeRow,
+        infoRow,
         h("div", { class: "row" }, h("span", {}, "Name"), name)),
       [
         { label: "Cancel", run: () => {} },
@@ -4399,6 +4413,10 @@ export class Workspace {
           this.notify(ok ? "Image copied" : "Could not copy the image. Use Download.", ok ? "info" : "error");
         } },
         { label: "Download", primary: true, run: async () => {
+          if (isAse()) {
+            const blob = await this.exportImage({ format: "aseprite" });
+            return downloadBlob(blob, `${sanitizeFilename(name.value)}${ASEPRITE_EXTENSION}`);
+          }
           const format = fmt.value as "png" | "gif" | "spritesheet";
           const controller = new AbortController();
           this.exportAbort = controller;
@@ -4474,7 +4492,7 @@ export class Workspace {
 
   async openFromPicker(): Promise<void> {
     if (!this.allowed("replaceDocument")) return; // checked before the file chooser opens
-    const file = await pickFile(`image/png,image/gif,image/jpeg,image/webp,${PROJECT_EXTENSION},application/json,.json`);
+    const file = await pickFile(`image/png,image/gif,image/jpeg,image/webp,${PROJECT_EXTENSION},application/json,.json,${ASEPRITE_ACCEPT}`);
     if (file) await this.openFile(file);
   }
 
@@ -4490,7 +4508,7 @@ export class Workspace {
     if (!(await this.confirmDiscard())) return;
     try {
       await this.open(file);
-      this.title = file.name.replace(/\.(pxproj|json|png|gif|jpe?g|webp)$/i, "") || "Untitled";
+      this.title = file.name.replace(/\.(pxproj|json|png|gif|jpe?g|webp|aseprite|ase)$/i, "") || "Untitled";
       this.queueRender();
     } catch (e) {
       this.notify(e instanceof Error ? e.message : "This file could not be opened.", "error");
@@ -4524,6 +4542,18 @@ export class Workspace {
     }
     if (source instanceof Blob && (source.type === "application/json" || (source instanceof File && /\.(pxproj|json)$/i.test(source.name)))) {
       apply(await deserializeProject(await source.text(), { history }));
+      return;
+    }
+    // A blob: or data: URL names no file type: its bytes tell.
+    if ((typeof source === "string" || source instanceof URL) && /^(blob|data):/i.test(String(source))) {
+      const blob = await fetch(String(source)).then((r) => r.blob(), () => null);
+      if (blob && (await isAsepriteBlob(blob))) source = blob;
+    }
+    // Aseprite sprites keep their layers, frames and timing; the codec loads only for them.
+    if ((source instanceof File && isAsepriteName(source.name)) || (source instanceof Blob && await isAsepriteBlob(source)) || ((typeof source === "string" || source instanceof URL) && isAsepriteUrl(source))) {
+      const bytes = await asepriteBytes(source as Blob | string | URL);
+      if (gen !== this.openGeneration) return;
+      apply(await openAseprite(bytes, { history }));
       return;
     }
     const buf = await decodeImage(source as ImageSource);
@@ -4562,7 +4592,12 @@ export class Workspace {
     const doc = source ?? this.editor.doc;
     // Validate before allocating anything.
     const format = opts.format ?? "png";
-    if (format !== "png" && format !== "gif" && format !== "spritesheet") throw new TypeError(`Unknown export format "${String(format)}". Use "png", "gif" or "spritesheet".`);
+    if (format === "aseprite") {
+      if ((opts.scale ?? 1) !== 1 || opts.frame !== undefined || opts.columns !== undefined) throw new RangeError("An Aseprite file keeps every frame at its own size: scale, frame and columns do not apply.");
+      // A frozen copy: encoding awaits compression while the user may keep drawing.
+      return saveAseprite(source ?? doc.snapshot({ committed: true }));
+    }
+    if (format !== "png" && format !== "gif" && format !== "spritesheet") throw new TypeError(`Unknown export format "${String(format)}". Use "png", "gif", "spritesheet" or "aseprite".`);
     const rawScale = opts.scale ?? 1;
     if (!Number.isInteger(rawScale) || rawScale < 1) throw new RangeError("Export scale must be a whole number of 1 or more.");
     if (opts.columns !== undefined && (!Number.isInteger(opts.columns) || opts.columns < 1 || opts.columns > doc.frames.length)) {
@@ -4648,6 +4683,7 @@ export class Workspace {
       project,
       // Encoded only if the host asks for it.
       gif: snap.frames.length > 1 ? () => this.exportImage({ format: "gif" }, snap) : null,
+      aseprite: () => this.exportImage({ format: "aseprite" }, snap),
       width: snap.width,
       height: snap.height,
       frames: snap.frames.length,
@@ -4853,7 +4889,7 @@ export class Workspace {
 
   info(): DocumentInfo {
     const d = this.editor.doc;
-    return { width: d.width, height: d.height, layers: d.layers.length, frames: d.frames.length, dirty: this.editor.dirty, title: this.title };
+    return { width: d.width, height: d.height, layers: d.layers.length, frames: d.frames.length, dirty: this.editor.dirty, title: this.title, format: d.origin?.format ?? "pixiful" };
   }
 
   focus(): void {
