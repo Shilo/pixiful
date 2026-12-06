@@ -1,7 +1,7 @@
 /** Regressions for iteration 6 (docs/iterations/iteration-6/decisions.md and engineering.md). */
 import { expect, test, type Page } from "@playwright/test";
 import type { EditorState } from "../../src/types.js";
-import { click, docToClient, drawLine, openApp, pixelAt, shadow } from "./helpers.js";
+import { click, docToClient, drawLine, openApp, pixelAt, screenAt, shadow } from "./helpers.js";
 
 type Ed = HTMLElement & { getState(): EditorState | null; exportImage(o?: object): Promise<Blob> };
 const state = (page: Page) => page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as Ed).getState());
@@ -266,13 +266,8 @@ test.describe("iteration 6: animation", () => {
     await onion.click();
     await expect(onion).toHaveAttribute("aria-pressed", "true");
     const screen = async (x: number, y: number) => {
-      const p = await docToClient(page, x, y);
-      return page.evaluate(([cx, cy]) => {
-        const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-        const r = c.getBoundingClientRect();
-        const k = c.width / r.width;
-        return [...c.getContext("2d")!.getImageData(Math.round((cx - r.left) * k), Math.round((cy - r.top) * k), 1, 1).data];
-      }, [p.x, p.y] as const);
+      await docToClient(page, x, y); // waits until the view is drawn
+      return screenAt(page, x, y);
     };
     await page.mouse.move(5, 5);
     // The previous frame shows faintly through the empty pixel…

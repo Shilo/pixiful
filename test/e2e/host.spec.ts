@@ -7,6 +7,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildIdentity } from "../../scripts/release-plan.mjs";
+import { screenAt } from "./helpers.js";
 
 const repo = resolve(import.meta.dirname, "../..");
 const types: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".map": "application/json" };
@@ -204,13 +205,7 @@ const clientOf = (page: Page, x: number, y: number) => withCtl<{ x: number; y: n
 /** RGBA on screen at the center of document pixel (x, y), read from the editor's canvas. */
 async function screenPixel(page: Page, x: number, y: number): Promise<number[]> {
   await settle(page);
-  return page.evaluate(([px, py]) => {
-    const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-    const [panX, panY, zoom] = canvas.dataset.view!.split(",").map(Number) as [number, number, number];
-    const cx = Math.floor(panX + (px + 0.5) * zoom);
-    const cy = Math.floor(panY + (py + 0.5) * zoom);
-    return [...canvas.getContext("2d")!.getImageData(cx, cy, 1, 1).data];
-  }, [x, y] as const);
+  return screenAt(page, x, y);
 }
 
 async function dragDoc(page: Page, from: [number, number], to: [number, number], opts: { steps?: number; release?: boolean } = {}) {

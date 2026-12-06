@@ -63,7 +63,8 @@ async function watchUntilShown(page: Page, want: number[][], timeout = 30_000): 
   return page.evaluate(([points, want, timeout]) => new Promise((done) => {
     const el = document.querySelector("pixiful-editor")!;
     const canvas = el.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-    const ctx = canvas.getContext("2d")!;
+    // Composited screen pixels whatever the render backend (see screenAt in helpers.ts).
+    const read = (canvas as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray>)[Symbol.for("pixiful.readScreen")]!;
     let last = performance.now(), longest = 0, torn = 0;
     const start = last;
     const tick = (now: number) => {
@@ -71,7 +72,7 @@ async function watchUntilShown(page: Page, want: number[][], timeout = 30_000): 
       last = now;
       const [panX, panY, zoom] = canvas.dataset.view!.split(",").map(Number) as [number, number, number];
       const hits = points.map(([x, y], i) => {
-        const got = ctx.getImageData(Math.floor(panX + (x + 0.5) * zoom), Math.floor(panY + (y + 0.5) * zoom), 1, 1).data;
+        const got = read(Math.floor(panX + (x + 0.5) * zoom), Math.floor(panY + (y + 0.5) * zoom), 1, 1);
         return want[i]!.every((v, c) => v === got[c]);
       });
       if (hits.every(Boolean)) return done({ longest, torn, shown: true });

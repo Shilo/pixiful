@@ -4,7 +4,7 @@
  * the artwork, its export, history, or a host's save.
  */
 import { expect, test, type Page } from "@playwright/test";
-import { openApp, click, docToClient, pixelAt, shadow } from "./helpers.js";
+import { openApp, click, docToClient, pixelAt, screenAt, shadow } from "./helpers.js";
 
 const DARK_A = [0x53, 0x53, 0x5a, 255];
 const DARK_B = [0x49, 0x49, 0x4f, 255];
@@ -18,24 +18,12 @@ async function settle(page: Page) {
 
 /** A device-pixel sample from an editor canvas, addressed by document pixel. */
 async function sampleDoc(page: Page, x: number, y: number, host = "pixiful-editor"): Promise<number[]> {
-  return page.evaluate(([hostSel, dx, dy]) => {
-    const canvas = document.querySelector(hostSel)!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-    const [panX, panY, zoom] = canvas.dataset.view!.split(",").map(Number) as [number, number, number, number, number, number];
-    const ctx = canvas.getContext("2d")!;
-    const px = Math.floor(panX! + (dx! + 0.5) * zoom!);
-    const py = Math.floor(panY! + (dy! + 0.5) * zoom!);
-    return [...ctx.getImageData(px, py, 1, 1).data] as number[];
-  }, [host, x, y] as const);
+  return screenAt(page, x, y, { host });
 }
 
 /** A device-pixel sample at an exact document edge (the grid line). */
 async function sampleEdge(page: Page, x: number, y: number, host = "pixiful-editor"): Promise<number[]> {
-  return page.evaluate(([hostSel, dx, dy]) => {
-    const canvas = document.querySelector(hostSel)!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-    const [panX, panY, zoom] = canvas.dataset.view!.split(",").map(Number) as [number, number, number, number, number, number];
-    const ctx = canvas.getContext("2d")!;
-    return [...ctx.getImageData(Math.floor(panX! + dx! * zoom!), Math.floor(panY! + dy! * zoom!), 1, 1).data] as number[];
-  }, [host, x, y] as const);
+  return screenAt(page, x, y, { host, at: "edge" });
 }
 
 async function openView(page: Page) {

@@ -2,6 +2,16 @@ import { defineConfig, devices } from "@playwright/test";
 
 // PE_TEST_PORT_BASE moves every suite's port (two checkouts can then test at once).
 const PORT = Number(process.env.PE_TEST_PORT_BASE ?? 4317);
+// PE_RENDERER=webgl2 (or canvas2d, auto) runs the suite with that render backend on every editor of
+// the app origin, through the `pixiful-renderer` localStorage override (docs/architecture/public-api.md).
+const RENDERER = process.env.PE_RENDERER;
+const storageState = RENDERER
+  ? { cookies: [], origins: [{ origin: `http://localhost:${PORT}`, localStorage: [{ name: "pixiful-renderer", value: RENDERER }] }] }
+  : undefined;
+// PE_GPU=hardware asks headless Chromium for the real GPU instead of SwiftShader (bench/browser/run.mjs --gpu).
+const gpuArgs = process.env.PE_GPU === "hardware"
+  ? ["--enable-gpu", "--ignore-gpu-blocklist", ...(process.platform === "win32" ? ["--use-angle=d3d11"] : process.platform === "darwin" ? ["--use-angle=metal"] : ["--use-angle=vulkan", "--enable-features=Vulkan"])]
+  : [];
 
 export default defineConfig({
   testDir: "test/e2e",
@@ -12,6 +22,7 @@ export default defineConfig({
     baseURL: `http://localhost:${PORT}/`,
     viewport: { width: 1440, height: 900 },
     trace: "retain-on-failure",
+    storageState,
   },
   webServer: {
     // Serves the production build of the app under a GitHub-Pages-style
@@ -22,7 +33,7 @@ export default defineConfig({
     reuseExistingServer: false,
   },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 }, launchOptions: { args: gpuArgs } } },
     { name: "firefox", use: { ...devices["Desktop Firefox"], viewport: { width: 1440, height: 900 } } },
     { name: "webkit", use: { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 } } },
   ],
