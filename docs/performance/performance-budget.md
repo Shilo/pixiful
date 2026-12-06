@@ -24,6 +24,17 @@ Proposed launch targets, 22 November 2026.
 - Assert the history cap after commit, undo, redo and branch creation. Evict whole operations from the oldest end on commit. If a single successful operation exceeds the entire cap, clear the history chain and expose that outcome through the editor state. Track peak in-flight capture separately from retained history.
 - Run solid and comb fills in browser traces alongside large-cel, long-diagonal and dense animation edits. Use the same fixtures when deciding whether a worker or a renderer change improves latency.
 
+## Time to interactive, measured
+
+Measured 6 December 2026 with `bench/browser/scenarios/load-app-cold.mjs` and `load-mount-cold.mjs`. Conditions: Chromium 159 headless on a desktop i7-13700K, the reference connection emulated over CDP, gzip-compressed responses, an empty cache, and CPU throttling standing in for slower devices. These are not the reference-laptop measurements the budget calls for. Details and the before build are in [13-load-paths](../research/stack-refactor/13-load-paths.md).
+
+| Path, 256² document | 1x median / p95 | 4x median / p95 | 6x median / p95 |
+| --- | ---: | ---: | ---: |
+| Standalone app, navigation to first pencil input | 350 / 379 ms | 506 / 629 ms | 626 / 799 ms |
+| Embedded element, mount request to first pencil input | 448 / 465 ms | 604 / 687 ms | 761 / 962 ms |
+
+Every case is inside the 1,500 ms p95 budget. Fetching the editor chunk and its imports in parallel (modulepreload in the app; parallel `import()` in the library) cut the medians by 13–21%.
+
 ## Sustained Move
 
 Run `npm run test:e2e -- --config test/perf/playwright.config.ts -g 'sustained Move'` after building the package. The fixture dispatches 20 arrow keydowns in each direction at a target interval of 25 ms against 32 sparse 128 × 128 cels. It verifies exact pixels, silent group clamping, repeated timeline thumbnails, and a separate Undo step for each nudge.
