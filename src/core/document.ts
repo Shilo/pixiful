@@ -25,9 +25,11 @@ export interface Frame {
   duration: number;
 }
 
+export type LayerPropertyChange = "appearance" | "metadata";
+
 export type DocChange =
   | { type: "pixels"; layerId: string; frameId: string; rect: Rect }
-  | { type: "structure" }
+  | { type: "structure"; layerProperties?: LayerPropertyChange }
   | { type: "palette" }
   | { type: "resize" }
   | { type: "draft"; keys: string[] };
@@ -405,10 +407,11 @@ export class PixelDocument {
     this.cels.delete(PixelDocument.key(layerId, frameId));
   }
 
-  private structural(label: string, apply: () => void, revert: () => void, bytes = 64, cap: keyof Capabilities = "layers"): void {
+  private structural(label: string, apply: () => void, revert: () => void, bytes = 64, cap: keyof Capabilities = "layers", layerProperties?: LayerPropertyChange): void {
     this.requireCapability(cap);
     this.preflight({ label, origin: "user", changes: [{ kind: "structure" }] });
     this.settle();
+    const notify = () => this.emit(layerProperties ? { type: "structure", layerProperties } : { type: "structure" });
     apply();
     this.history.push({
       label,
@@ -416,14 +419,14 @@ export class PixelDocument {
       changes: [{ kind: "structure" }],
       redo: () => {
         apply();
-        this.emit({ type: "structure" });
+        notify();
       },
       undo: () => {
         revert();
-        this.emit({ type: "structure" });
+        notify();
       },
     });
-    this.emit({ type: "structure" });
+    notify();
   }
 
   addLayer(name?: string, index = this.layers.length): Layer {
@@ -566,7 +569,10 @@ export class PixelDocument {
     const prev: Partial<Layer> = {};
     for (const k of Object.keys(patch) as Array<keyof typeof patch>) (prev as Record<string, unknown>)[k] = layer[k];
     if (Object.keys(patch).every((k) => (prev as Record<string, unknown>)[k] === (patch as Record<string, unknown>)[k])) return;
-    this.structural(label, () => Object.assign(layer, patch), () => Object.assign(layer, prev), 64, "layerProperties");
+    const affectsAppearance = ("visible" in patch && patch.visible !== prev.visible) ||
+      ("opacity" in patch && patch.opacity !== prev.opacity);
+    this.structural(label, () => Object.assign(layer, patch), () => Object.assign(layer, prev), 64,
+      "layerProperties", affectsAppearance ? "appearance" : "metadata");
   }
 
   addFrame(afterIndex = this.frames.length - 1, duplicateFrom?: string): Frame {

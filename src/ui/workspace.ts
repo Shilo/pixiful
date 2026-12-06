@@ -5,7 +5,7 @@
  */
 import {
   PixelDocument, deserializeProject, parseHex, parsePaletteText, paletteToHexText,
-  red, green, blue, TRANSPARENT, projectToJSON, spritesheet, sheetColumns, MAX_EXPORT_AXIS, MAX_EXPORT_PIXELS, flattenFrame, toHex, collectColors, DEFAULT_PALETTE, PROJECT_EXTENSION, type Color, type Anchor,
+  red, green, blue, TRANSPARENT, projectToJSON, spritesheet, sheetColumns, MAX_EXPORT_AXIS, MAX_EXPORT_PIXELS, flattenFrame, toHex, collectColors, DEFAULT_PALETTE, PROJECT_EXTENSION, type Color, type Anchor, type Layer,
 } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
@@ -1136,7 +1136,13 @@ export class Workspace {
       this.stopPlay();
       this.queueRender();
     }));
-    sub(ed.events.on("pixels", ({ frameId, layerId, rect }) => this.markThumbs(frameId, layerId, rect)));
+    sub(ed.events.on("pixels", ({ frameId, layerId, rect, layerProperties }) => {
+      if (!layerProperties) this.markThumbs(frameId, layerId, rect);
+      else if (layerProperties === "appearance") {
+        this.staleFrameThumbs.all = true;
+        this.queueThumbs();
+      }
+    }));
     sub(ed.events.on("document", (doc) => {
       this.hasArt = !doc.layers.every((l) => doc.frames.every((f) => !doc.peekCel(l.id, f.id) || doc.peekCel(l.id, f.id)!.isEmpty()));
       this.hasHistory = false;
@@ -2037,6 +2043,8 @@ export class Workspace {
   private colorsRefresh: (() => void) | null = null;
 
   private lastLayersKey = "";
+  private lastLayerPropertiesKey = "";
+  private readonly layerRowUpdates = new Map<string, (layer: Layer) => void>();
 
   private renderLayers(): void {
     const ed = this.editor;
@@ -2045,70 +2053,73 @@ export class Workspace {
     const structural = doc.can("layers");
     const editable = doc.can("layerProperties");
     const rename = this.canRenameLayers();
-    const key = JSON.stringify([doc.layers, doc.width, doc.height, structural, editable, rename]);
+    const key = JSON.stringify([doc.layers.map((layer) => layer.id), doc.width, doc.height, structural, editable, rename]);
     if (key !== this.lastLayersKey) {
       this.lastLayersKey = key;
       // Keep keyboard focus on the same control across the rebuild.
       const focused = this.root.activeElement as HTMLElement | null;
-      const refocus = this.pendingLayerFocus ?? (focused && e.layerList.contains(focused) ? focused.dataset.key : undefined);
-      this.pendingLayerFocus = undefined;
+      const refocus = focused && e.layerList.contains(focused) ? focused.dataset.key : undefined;
       queueMicrotask(() => {
         if (refocus) (e.layerList.querySelector(`[data-key="${refocus}"]`) as HTMLElement | null)?.focus();
       });
       clear(e.layerList);
+      this.layerRowUpdates.clear();
+      this.lastLayerPropertiesKey = "";
       [...doc.layers].reverse().forEach((layer) => {
         const thumb = h("canvas", { class: "thumb artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-layer": layer.id });
-        const name = h("span", { class: "name" }, layer.name);
-        const state = [layer.locked ? "Locked" : "", layer.visible ? "" : "Hidden"].filter(Boolean).join(" · ");
-        const caption = state || (layer.alphaLocked ? "Draw only on existing pixels" : layer.opacity < 1 ? `${Math.round(layer.opacity * 100)}%` : "");
-        const li = h(
-          "li",
-          {
-            class: `layer${layer.visible ? "" : " hidden-layer"}`,
-            draggable: String(structural),
-            "data-id": layer.id,
+        const name = h("span", { class: "name" });
+        const caption = h("span", { class: "sub" });
+        const select = h("button", {
+          type: "button",
+          class: "layer-select",
+          "data-key": `${layer.id}:select`,
+        }, h("span", { class: "thumb-box" }, thumb), h("span", { class: "text" }, name, caption));
+        const eye = editable ? h("button", {
+          type: "button",
+          class: "icon",
+          "data-key": `${layer.id}:eye`,
+          onclick: (ev: Event) => {
+            ev.stopPropagation();
+            const current = doc.layer(layer.id);
+            if (current) doc.updateLayer(current.id, { visible: !current.visible }, current.visible ? "Hide layer" : "Show layer");
           },
-          h(
-            "button",
-            {
-              type: "button",
-              class: "layer-select",
-              "data-key": `${layer.id}:select`,
-              "data-tip": tip(layer.name, undefined, [rename && "Double-click or Enter renames", structural && "Drag to reorder"].filter(Boolean).join(" · ")),
-            },
-            h("span", { class: "thumb-box" }, thumb),
-            h("span", { class: "text" }, name, h("span", { class: "sub" }, caption)),
-          ),
-          editable ? h("button", {
-            type: "button",
-            class: "icon",
-            "data-key": `${layer.id}:eye`,
-            "aria-label": layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`,
-            "data-tip": layer.visible ? "Hide" : "Show",
-            html: icon(layer.visible ? "eye" : "eyeOff"),
-            onclick: (ev: Event) => {
-              ev.stopPropagation();
-              doc.updateLayer(layer.id, { visible: !layer.visible }, layer.visible ? "Hide layer" : "Show layer");
-            },
-          }) : null,
-          editable ? h("button", {
-            type: "button",
-            class: "icon",
-            "data-key": `${layer.id}:lock`,
-            "aria-label": layer.locked ? `Unlock ${layer.name}` : `Lock ${layer.name}`,
-            "data-tip": layer.locked ? "Unlock" : tip("Lock", undefined, "Protect this layer from changes"),
-            "aria-pressed": String(layer.locked),
-            html: icon(layer.locked ? "lock" : "unlock"),
-
-            onclick: (ev: Event) => {
-              ev.stopPropagation();
-              doc.updateLayer(layer.id, { locked: !layer.locked }, layer.locked ? "Unlock layer" : "Lock layer");
-            },
-          }) : null,
-        );
+        }) : null;
+        const lock = editable ? h("button", {
+          type: "button",
+          class: "icon",
+          "data-key": `${layer.id}:lock`,
+          onclick: (ev: Event) => {
+            ev.stopPropagation();
+            const current = doc.layer(layer.id);
+            if (current) doc.updateLayer(current.id, { locked: !current.locked }, current.locked ? "Unlock layer" : "Lock layer");
+          },
+        }) : null;
+        const li = h("li", { class: "layer", draggable: String(structural), "data-id": layer.id }, select, eye, lock);
+        const selectDetails = [rename && "Double-click or Enter renames", structural && "Drag to reorder"].filter(Boolean).join(" · ");
+        this.layerRowUpdates.set(layer.id, (current) => {
+          const { name: title, visible, locked, alphaLocked, opacity } = current;
+          li.classList.toggle("hidden-layer", !visible);
+          if (!name.firstElementChild && name.textContent !== title) name.textContent = title;
+          select.dataset.tip = tip(title, undefined, selectDetails);
+          const state = [locked ? "Locked" : "", visible ? "" : "Hidden"].filter(Boolean).join(" · ");
+          const sub = state || (alphaLocked ? "Draw only on existing pixels" : opacity < 1 ? `${Math.round(opacity * 100)}%` : "");
+          if (caption.textContent !== sub) caption.textContent = sub;
+          const eyeLabel = `${visible ? "Hide" : "Show"} ${title}`;
+          if (eye && eye.getAttribute("aria-label") !== eyeLabel) {
+            eye.setAttribute("aria-label", eyeLabel);
+            eye.dataset.tip = visible ? "Hide" : "Show";
+            eye.innerHTML = icon(visible ? "eye" : "eyeOff");
+          }
+          const lockLabel = `${locked ? "Unlock" : "Lock"} ${title}`;
+          if (lock && lock.getAttribute("aria-label") !== lockLabel) {
+            lock.setAttribute("aria-label", lockLabel);
+            lock.setAttribute("aria-pressed", String(locked));
+            lock.dataset.tip = locked ? "Unlock" : tip("Lock", undefined, "Protect this layer from changes");
+            lock.innerHTML = icon(locked ? "lock" : "unlock");
+          }
+        });
         li.addEventListener("click", () => ed.setActiveLayer(layer.id));
-        li.querySelector(".layer-select")!.addEventListener("keydown", (rawEv) => {
-          const ev = rawEv as KeyboardEvent;
+        select.addEventListener("keydown", (ev) => {
           const idx = doc.layerIndex(layer.id);
           if (ev.key === "ArrowUp" || ev.key === "ArrowDown") {
             ev.preventDefault();
@@ -2146,6 +2157,11 @@ export class Workspace {
       // The rows (and their thumbnail canvases) are new: every one needs painting, not only edited layers.
       this.staleLayerThumbs.all = true;
       this.queueThumbs();
+    }
+    const propertiesKey = JSON.stringify(doc.layers);
+    if (propertiesKey !== this.lastLayerPropertiesKey) {
+      this.lastLayerPropertiesKey = propertiesKey;
+      for (const layer of doc.layers) this.layerRowUpdates.get(layer.id)?.(layer);
     }
     const selected = e.layerList.querySelector(".layer.selected");
     const target = e.layerList.querySelector(`.layer[data-id="${CSS.escape(ed.activeLayerId)}"]`);
@@ -2267,7 +2283,6 @@ export class Workspace {
   private exportAbort: AbortController | null = null;
   private lastPressed: HTMLButtonElement | null = null;
   private opacityOut: HTMLOutputElement | null = null;
-  private pendingLayerFocus: string | undefined;
 
   private renameLayer(nameEl: HTMLElement, id: string): void {
     const doc = this.editor.doc;
@@ -2283,12 +2298,10 @@ export class Workspace {
       if (done) return;
       done = true;
       const v = input.value.trim();
-      this.pendingLayerFocus = `${id}:select`;
+      const focus = this.root.activeElement === input;
       if (commit && v && v !== layer.name) this.attempt(() => doc.updateLayer(id, { name: v }, "Rename layer"));
-      else {
-        this.lastLayersKey = "";
-        this.renderLayers();
-      }
+      nameEl.textContent = layer.name;
+      if (focus) nameEl.closest<HTMLElement>(".layer-select")?.focus();
     };
     input.addEventListener("keydown", (ev) => {
       ev.stopPropagation();

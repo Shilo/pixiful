@@ -6,7 +6,7 @@
 import {
   PixelBuffer, PixelDocument, Selection, TRANSPARENT, brushFootprint, ellipse, floodFill, isLCorner, line,
   rectangle, rectFromPoints, snapLine, flipHorizontal, flipVertical, rotateClockwise, DEFAULT_FOREGROUND, DEFAULT_BACKGROUND,
-  type CelEdit, type Color, type Rect, type DocChange, type CelAddress,
+  type CelEdit, type Color, type Rect, type DocChange, type CelAddress, type LayerPropertyChange,
 } from "../core/index.js";
 import { EditRefusedError, type Refusal } from "../errors.js";
 import { refusedError } from "../core/session.js";
@@ -55,7 +55,7 @@ export interface EditorEvents extends Record<string, unknown> {
   /** Any state the UI shows changed (tool, colors, layers, history...). */
   state: void;
   /** Pixels changed in a region of a frame (layerId null = whole frame/structure). */
-  pixels: { frameId: string; rect: Rect | null; layerId?: string | null };
+  pixels: { frameId: string; rect: Rect | null; layerId?: string | null; layerProperties?: LayerPropertyChange };
   /** The document object was replaced (new / open). */
   document: PixelDocument;
   /** Unsaved-changes flag flipped. */
@@ -273,7 +273,8 @@ export class Editor {
       if (!this.doc.frame(this.activeFrameId)) this.activeFrameId = this.doc.frames.at(-1)!.id;
       if (c.type === "resize") this.selection = null;
       this.pruneClips();
-      this.events.emit("pixels", { frameId: this.activeFrameId, rect: null });
+      const layerProperties = c.type === "structure" ? c.layerProperties : undefined;
+      this.events.emit("pixels", { frameId: this.activeFrameId, rect: null, ...(layerProperties && { layerProperties }) });
     }
     this.events.emit("state", undefined);
   }

@@ -300,15 +300,51 @@ test.describe("iteration 6: layers", () => {
       return n;
     }));
     await expect.poll(painted).toEqual([0, 9]);
-    // Each of these rebuilds the list; the drawn layer's thumbnail must be painted again.
+    await ed.getByRole("button", { name: "Animate", exact: true }).click();
+    const framePainted = () => ed.locator(".frame canvas").first().evaluate((el) => {
+      const canvas = el as HTMLCanvasElement;
+      return canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.some((value, i) => i % 4 === 3 && value > 0);
+    });
+    await expect.poll(framePainted).toBe(true);
+    const probe = await page.evaluateHandle(() => {
+      const root = document.querySelector("pixiful-editor")!.shadowRoot!;
+      const rows = [...root.querySelectorAll(".layer")];
+      let repaints = 0;
+      const canvases = rows.map((row) => row.querySelector("canvas")!);
+      for (const canvas of canvases) {
+        const ctx = canvas.getContext("2d")!;
+        const paint = ctx.putImageData;
+        ctx.putImageData = new Proxy(paint, {
+          apply(target, receiver, args) {
+            repaints++;
+            return Reflect.apply(target, receiver, args);
+          },
+        });
+      }
+      return () => ({
+        mounted: rows.every((row, i) => row.isConnected && row.querySelector("canvas") === canvases[i]),
+        repaints,
+      });
+    });
     await ed.getByRole("button", { name: /^Layer 1/ }).click();
-    await expect.poll(painted).toEqual([0, 9]);
-    await ed.locator(".layer").filter({ hasText: "Layer 2" }).hover();
-    await ed.getByRole("button", { name: "Hide Layer 2" }).click();
-    await expect.poll(painted).toEqual([0, 9]);
-    await ed.locator(".layer").filter({ hasText: "Layer 1" }).hover();
-    await ed.getByRole("button", { name: "Lock Layer 1" }).click();
-    await expect.poll(painted).toEqual([0, 9]);
+    const row = ed.locator(".layer.selected");
+    await row.hover();
+    await row.getByRole("button", { name: "Lock Layer 1" }).click();
+    await expect(row.getByRole("button", { name: "Unlock Layer 1" })).toBeVisible();
+    await row.getByRole("button", { name: "Hide Layer 1" }).click();
+    await expect.poll(framePainted).toBe(false);
+    await row.getByRole("button", { name: "Unlock Layer 1" }).click();
+    await expect(row.getByRole("button", { name: "Lock Layer 1" })).toBeVisible();
+    await row.getByRole("button", { name: "Show Layer 1" }).click();
+    await expect.poll(framePainted).toBe(true);
+    await row.getByRole("button", { name: "Layer 1", exact: true }).press("F2");
+    const rename = row.getByRole("textbox", { name: "Layer name" });
+    await rename.fill("Outline");
+    await rename.press("Enter");
+    await expect(row.getByRole("button", { name: "Outline", exact: true })).toBeFocused();
+    expect(await probe.evaluate((read) => read())).toEqual({ mounted: true, repaints: 0 });
+    await drawLine(page, [4, 6], [12, 6]);
+    await expect.poll(painted).toEqual([0, 18]);
   });
 });
 
