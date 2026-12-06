@@ -1,0 +1,1 @@
+var e=`0.1.45`,t=`Pixiful ${e} (https://github.com/Shilo/pixiful/commit/ca0823c)`;export{e as pixifulVersion,t as pixifulVersionDetails};
