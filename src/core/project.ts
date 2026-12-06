@@ -5,7 +5,7 @@
  * base64-encoded. Empty cels are omitted.
  */
 import { PixelBuffer } from "./buffer.js";
-import { fromBase64 as decodeBase64, pipeBytes, StreamLimitError, toBase64 } from "./codec.js";
+import { fromBase64 as decodeBase64, pipeBytes, StreamLimitError, toBase64, yieldToEventLoop } from "./codec.js";
 import { parseHex, toHex } from "./color.js";
 import { BLEND_MODES, MAX_SIZE, PixelDocument, ensureBlendModes, type DocumentOrigin, type Frame, type Layer, type SourceRef } from "./document.js";
 import type { HistoryOptions } from "./history.js";
@@ -29,8 +29,11 @@ export interface ProjectFile {
   origin?: { format: DocumentOrigin["format"]; dx: number; dy: number; data: string };
 }
 
-export async function serializeProject(doc: PixelDocument): Promise<ProjectFile> {
-  const cels: ProjectFile["cels"] = [];
+type CelOf<T> = { layer: string; frame: string; encoding: ProjectFile["cels"][number]["encoding"]; data: T };
+
+/** The project with each cel's packed bytes passed through `encode` (base64 text, or Blob parts). */
+async function serializeWith<T>(doc: PixelDocument, encode: (bytes: Uint8Array) => T | Promise<T>): Promise<Omit<ProjectFile, "cels"> & { cels: CelOf<T>[] }> {
+  const cels: CelOf<T>[] = [];
   const layerIds = new Set(doc.layers.map((l) => l.id));
   const frameIds = new Set(doc.frames.map((f) => f.id));
   for (const [key, buf] of doc._celEntries()) {
@@ -38,7 +41,7 @@ export async function serializeProject(doc: PixelDocument): Promise<ProjectFile>
     if (!layerIds.has(layer) || !frameIds.has(frame) || buf.isEmpty()) continue;
     const raw = new Uint8Array(buf.data.buffer, buf.data.byteOffset, buf.data.byteLength);
     const packed = await compress(raw);
-    cels.push({ layer, frame, encoding: packed ? "deflate-raw+base64" : "base64", data: toBase64(packed ?? raw) });
+    cels.push({ layer, frame, encoding: packed ? "deflate-raw+base64" : "base64", data: await encode(packed ?? raw) });
   }
   const v2 = !!doc.origin || doc.layers.some((l) => (l.blend && l.blend !== "normal") || l.origin) || doc.frames.some((f) => f.origin);
   return {
@@ -58,8 +61,47 @@ export async function serializeProject(doc: PixelDocument): Promise<ProjectFile>
   };
 }
 
+export async function serializeProject(doc: PixelDocument): Promise<ProjectFile> {
+  return serializeWith(doc, toBase64);
+}
+
 export async function projectToJSON(doc: PixelDocument): Promise<string> {
   return JSON.stringify(await serializeProject(doc));
+}
+
+/** Compressed bytes per base64 slice of a Blob project: a multiple of 3, so slices join without padding. */
+const BLOB_SLICE_BYTES = 3 * 256 * 1024;
+
+/** Base64 of `bytes` as Blob parts, a slice at a time, yielding to the event loop between slices. */
+async function base64Parts(bytes: Uint8Array): Promise<Blob[]> {
+  const parts: Blob[] = [];
+  let last = performance.now();
+  for (let o = 0; o < bytes.length; o += BLOB_SLICE_BYTES) {
+    parts.push(new Blob([toBase64(bytes.subarray(o, Math.min(bytes.length, o + BLOB_SLICE_BYTES)))]));
+    if (performance.now() - last > 8) {
+      await yieldToEventLoop();
+      last = performance.now();
+    }
+  }
+  return parts;
+}
+
+/**
+ * The same bytes as `projectToJSON`, as a Blob assembled from parts. A large project never exists as
+ * one string, so there is no long `JSON.stringify` and no long UTF-8 encode of that string into the
+ * Blob (about 90 ms on the main thread for a 3840x2160 cel, 13-load-paths.md).
+ */
+export async function projectToBlob(doc: PixelDocument): Promise<Blob> {
+  const file = await serializeWith(doc, base64Parts);
+  // "cels":[] appears once: it is a top-level key, and quotes inside string values are escaped.
+  const head = JSON.stringify({ ...file, cels: [] });
+  const at = head.indexOf('"cels":[]');
+  const parts: BlobPart[] = [head.slice(0, at + 8)];
+  file.cels.forEach(({ data, ...cel }, i) => {
+    parts.push(`${i ? "," : ""}${JSON.stringify(cel).slice(0, -1)},"data":"`, ...data, '"}');
+  });
+  parts.push(head.slice(at + 8));
+  return new Blob(parts, { type: PROJECT_MIME });
 }
 
 import { ProjectFormatError } from "../errors.js";

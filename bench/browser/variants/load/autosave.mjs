@@ -7,8 +7,9 @@
 //   latency  sample = click -> recovery transaction committed (includes the app's debounce)
 //   gap      sample = longest animation-frame interval in the iframe during that window: how long
 //            input and painting were blocked (a 60 Hz idle frame is 16.7 ms)
-// metrics: latencyMs, maxGapMs, framesOver50 (intervals over 50 ms), projectChars.
-import { appUrl, clearRecovery, click, dims, layerCount, frameIn, iframe, projectText, settle, taskIn, until, untilPresented } from "./_load.mjs";
+// metrics: latencyMs, maxGapMs, framesOver50 (intervals over 50 ms), projectChars, loaf (long animation
+// frames in the window: start+duration ms from the click, scripts over 5 ms).
+import { appUrl, clearRecovery, click, dims, layerCount, frameIn, iframe, projectText, settle, taskIn, toParentClock, until, untilPresented } from "./_load.mjs";
 
 export const meta = { description: "Standalone app autosave of a large project: latency and input blocking" };
 
@@ -34,10 +35,18 @@ export async function setup(params, ctx) {
     }
     return req;
   };
+  const loafs = [];
+  try {
+    // Reported to the top-level page (same event loop as the iframe), not to the iframe.
+    new PerformanceObserver((l) => loafs.push(...l.getEntries())).observe({ type: "long-animation-frame" });
+  } catch {
+    // Not supported in this browser.
+  }
+  ctx.state.loafs = loafs;
   await el.loadProject(text);
   await untilPresented(el);
   await settle(3);
-  Object.assign(ctx.state, { f, el, win, commits, metric: String(params.metric ?? "latency"), x: 0 });
+  Object.assign(ctx.state, { f, el, win, commits, loafs: ctx.state.loafs, metric: String(params.metric ?? "latency"), x: 0 });
 }
 
 export async function run(n, ctx) {
@@ -65,6 +74,10 @@ export async function run(n, ctx) {
     stop = true;
     await taskIn(s.win);
     const maxGap = Math.max(...gaps);
+    // Long animation frames in the window, with the scripts that ran longest (Chromium only).
+    const lo = (s.loafs ?? []).splice(0).filter((e) => e.startTime + e.duration >= t0);
+    (metrics.loaf ??= []).push(lo.map((e) => `${Math.round(e.startTime - t0)}+${Math.round(e.duration)} ${(e.scripts ?? []).filter((x) => x.duration > 5)
+      .map((x) => `${x.invoker || x.invokerType}@${String(x.sourceURL).split("/").pop()}:${x.sourceFunctionName} ${Math.round(x.duration)}`).join("; ")}`));
     metrics.latencyMs.push(latency);
     metrics.maxGapMs.push(maxGap);
     metrics.framesOver50.push(gaps.filter((g) => g > 50).length);

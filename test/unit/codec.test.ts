@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   fromBase64, fromBase64Portable, pipeBytes, StreamLimitError, STREAM_SLICE_BYTES, toBase64, toBase64Portable,
 } from "../../src/core/codec.js";
-import { PixelDocument, ProjectFormatError, deserializeProject, projectToJSON, serializeProject } from "../../src/core/index.js";
+import { PixelDocument, ProjectFormatError, deserializeProject, projectToBlob, projectToJSON, serializeProject } from "../../src/core/index.js";
 
 type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
 const deflate = () => new CompressionStream("deflate-raw") as unknown as Pair;
@@ -167,5 +167,29 @@ describe("project codec compatibility", () => {
     await expect(deserializeProject(broken(Buffer.alloc(63).toString("base64"), "base64"))).rejects.toThrow(/unexpected size/);
     const bomb = Buffer.from(await pipeBytes(new Uint8Array(4 * 4 * 4 * 50), deflate())).toString("base64");
     await expect(deserializeProject(broken(bomb))).rejects.toThrow(/expands beyond its size/);
+  });
+});
+
+describe("projectToBlob", () => {
+  it("writes exactly the bytes of projectToJSON", async () => {
+    const fixture = readFileSync(join(import.meta.dirname, "..", "fixtures", "project", "v1-before-codec.pxproj"), "utf8");
+    const small = await deserializeProject(fixture);
+    // Names that look like JSON, a blend mode and an imported-file origin (version 2 fields after "cels").
+    small.layers[0]!.name = '"cels":[] \\ "x"';
+    small.layers[1]!.blend = "multiply";
+    small.origin = { format: "aseprite", bytes: new Uint8Array([1, 2, 3, 4, 5]), dx: 1, dy: -2 };
+    // Over 1 MB of compressed bytes per cel: several base64 slices per cel.
+    const big = new PixelDocument({ width: 640, height: 512 });
+    big.addLayer();
+    big.layers.forEach((l, li) => big.cel(l.id, big.frames[0]!.id).data.set(new Uint32Array(bytes(640 * 512 * 4, 21 + li, 0.9).buffer)));
+    const empty = new PixelDocument({ width: 4, height: 4 });
+    for (const doc of [small, big, empty]) {
+      const blob = await projectToBlob(doc);
+      const text = await blob.text();
+      expect(blob.type).toBe("application/json");
+      expect(text).toBe(await projectToJSON(doc));
+      const back = await deserializeProject(text);
+      expect(back.layers.map((l) => l.name)).toEqual(doc.layers.map((l) => l.name));
+    }
   });
 });

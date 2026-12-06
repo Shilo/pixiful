@@ -84,11 +84,12 @@ const SLICE_MS = 8;
 
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
-type Scheduler = { yield?: () => Promise<void> };
-/** Lets pending input, rendering and other tasks run. */
+/**
+ * Lets pending input, rendering and other tasks run: continues in a new ordinary task.
+ * Not `scheduler.yield()`: its continuations run ahead of rendering, so Chromium painted only
+ * after about 100 ms of them (measured: 100 ms frames during a 4K autosave, 13-load-paths.md).
+ */
 export function yieldToEventLoop(): Promise<void> {
-  const s = (globalThis as { scheduler?: Scheduler }).scheduler;
-  if (typeof s?.yield === "function") return s.yield();
   if (typeof MessageChannel !== "undefined") {
     return new Promise((resolve) => {
       const ch = new MessageChannel();
