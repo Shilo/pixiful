@@ -880,7 +880,7 @@ test.describe("View on compact and embedded editors", () => {
     const editor = shadow(page);
     const output = editor.getByRole("toolbar", { name: "Panels and output" });
     const shortcuts = output.locator("[data-panel-shortcut]");
-    const order = ["Tools", "Tool options", "Colors", "Zoom", "Layers", "Animate"];
+    const order = ["Tools", "Tool options", "Colors", "Zoom", "Panels and output", "Layers", "Animate"];
     expect(await shortcuts.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))))
       .toEqual(["Layers", "Animate"]);
     await expect(output.getByRole("button", { name: "Export" })).toHaveText("");
@@ -890,7 +890,9 @@ test.describe("View on compact and embedded editors", () => {
     await panelsButton.click();
     await expect(rows.locator(".menu-label")).toHaveText(order);
     expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-checked"))))
-      .toEqual(["true", "true", "true", "true", "false", "false"]);
+      .toEqual(["true", "true", "true", "true", "true", "false", "false"]);
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Panels and output", exact: true }))
+      .toHaveAttribute("aria-disabled", "true");
     await menu.getByRole("menuitemcheckbox", { name: "Colors", exact: true }).click();
     await panelsButton.click();
     await expect(menu).toBeHidden();
@@ -900,6 +902,40 @@ test.describe("View on compact and embedded editors", () => {
     await expect(menu.getByRole("menuitemcheckbox", { name: "Colors", exact: true })).toHaveAttribute("aria-checked", "false");
     await expect(rows.locator(".menu-label")).toHaveText(order);
     await expect(shortcuts).toHaveCount(2);
+  });
+
+  test("the top-right bar can be hidden only from the Main menu Panels group", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    const output = editor.getByRole("toolbar", { name: "Panels and output" });
+    const panelsButton = output.getByRole("button", { name: "Panels", exact: true });
+    const toggle = editor.getByRole("menuitemcheckbox", { name: "Panels and output", exact: true });
+
+    // Opened from the bar itself the row is disabled: hiding it would remove the
+    // button that anchors this very menu.
+    await panelsButton.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(toggle).toHaveAttribute("aria-disabled", "true");
+    await expect(toggle).toHaveAccessibleDescription("Use View → Panels in the Main menu to hide this bar.");
+    await toggle.press("Enter");
+    await expect(output).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // The Main menu can hide the whole bar, including its Panels button.
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
+    await editor.getByRole("menuitem", { name: "Panels", exact: true }).click();
+    await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "false");
+    await expect(output).toBeHidden();
+    await expect(panelsButton).toBeHidden();
+
+    // The same submenu brings it back.
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(output).toBeVisible();
+    await expect(panelsButton).toBeVisible();
   });
 
   test("two embeds keep their own backdrop, and a host's export stays transparent", async ({ page }) => {

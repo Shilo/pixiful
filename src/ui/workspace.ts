@@ -19,7 +19,7 @@ import type { HostChrome } from "../host/types.js";
 import { HostChromeControls, selectBox } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
 import { openMenu, type MenuItem } from "./menu.js";
-import { ANIMATE_PANEL, LAYERS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
+import { ANIMATE_PANEL, LAYERS_PANEL, OUTPUT_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { STYLES } from "./styles.js";
@@ -365,7 +365,7 @@ export class Workspace {
 
     // Trailing group: panels and the one primary action.
     e.panelsBtn = iconBtn("more", PANELS_MENU_LABEL, tip(PANELS_MENU_LABEL, undefined, "Choose which panels are visible"), undefined, { "aria-haspopup": "menu" });
-    this.bindPopoverButton(e.panelsBtn, () => this.menu(e.panelsBtn, this.panelVisibilityItems(), "below"));
+    this.bindPopoverButton(e.panelsBtn, () => this.menu(e.panelsBtn, this.panelVisibilityItems("toolbar"), "below"));
     const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
     // Export is the standalone editor's primary action, but only once there is something to export.
     e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => this.openExportDialog(), { class: hostSaves ? "icon" : "icon export-btn" });
@@ -3167,7 +3167,7 @@ export class Workspace {
           this.renderCoords();
         } },
         "sep",
-        ...row(!this.focusMode, { label: PANELS_MENU_LABEL, icon: "panels", items: this.panelVisibilityItems() }),
+        ...row(!this.focusMode, { label: PANELS_MENU_LABEL, icon: "panels", items: this.panelVisibilityItems("main") }),
         ...this.fullscreenItems(),
         { label: this.focusMode ? "Show controls" : "Hide controls", icon: this.focusMode ? "panels" : "eyeOff", kbd: "F", run: () => this.setFocusMode(!this.focusMode) },
       ] },
@@ -3229,13 +3229,23 @@ export class Workspace {
     }];
   }
 
-  private panelVisibilityItems(): MenuItem[] {
+  private panelVisibilityItems(source: "main" | "toolbar"): MenuItem[] {
     const defaultOn: MenuItem[] = [];
     const defaultOff: MenuItem[] = [];
     for (const panel of this.panels.values()) {
       if (!panel.available) continue;
       const { id, label, icon, defaultVisible } = panel.definition;
-      (defaultVisible ? defaultOn : defaultOff).push({ label, icon, checkbox: () => panel.enabled, run: () => this.togglePanel(id) });
+      // The bar that owns this menu cannot hide itself: its own button (and the
+      // menu anchored to it) would disappear. The Main menu stays available.
+      const self = source === "toolbar" && id === OUTPUT_PANEL.id;
+      (defaultVisible ? defaultOn : defaultOff).push({
+        label,
+        icon,
+        checkbox: () => panel.enabled,
+        disabled: self,
+        description: self ? "Use View → Panels in the Main menu to hide this bar." : undefined,
+        run: () => this.togglePanel(id),
+      });
     }
     return [...defaultOn, ...(defaultOn.length && defaultOff.length ? ["sep" as const] : []), ...defaultOff];
   }
