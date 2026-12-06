@@ -61,45 +61,66 @@ export function place(room: FitRoom, w: number, h: number, cx: number, cy: numbe
   return best;
 }
 
-/** Pick a clear rectangle by the artwork it can hold, then center inside it. */
-export function fitInSafeArea(
-  { bounds: b, obstacles }: FitRoom, width: number, height: number, maxZoom = Infinity,
-): { zoom: number; x: number; y: number; area: Box } | null {
-  if (b.x1 <= b.x0 || b.y1 <= b.y0) return null;
-  const xs = [...new Set([b.x0, b.x1, ...obstacles.flatMap((o) => [o.x0, o.x1])
+/** Largest panel-free rectangle, with equally large candidates ranked by proximity to center. */
+export function findSafeArea({ bounds: b, obstacles }: FitRoom): Box | null {
+  const roomWidth = b.x1 - b.x0;
+  const roomHeight = b.y1 - b.y0;
+  if (roomWidth <= 0 || roomHeight <= 0) return null;
+  const sorted = obstacles.filter((o) => o.x0 < o.x1 && o.x0 < b.x1 && o.x1 > b.x0
+    && o.y0 < o.y1 && o.y0 < b.y1 && o.y1 > b.y0).sort((a, b) => a.y0 - b.y0);
+  if (!sorted.length) return b;
+  const xs = [...new Set([b.x0, b.x1, ...sorted.flatMap((o) => [o.x0, o.x1])
     .filter((x) => x > b.x0 && x < b.x1)])].sort((a, b) => a - b);
-  const sorted = [...obstacles].sort((a, b) => a.y0 - b.y0);
   const centerX = (b.x0 + b.x1) / 2;
   const centerY = (b.y0 + b.y1) / 2;
-  let best: ReturnType<typeof fitInSafeArea> = null;
-  let bestZoom = 0;
+  let best: Box | null = null;
   let bestDistance = Infinity;
   let bestArea = 0;
   const consider = (x0: number, y0: number, x1: number, y1: number) => {
-    if (y1 <= y0) return;
-    const zoom = Math.min(maxZoom, (x1 - x0) / width, (y1 - y0) / height);
-    const cx = (x0 + x1) / 2;
-    const cy = (y0 + y1) / 2;
-    const distance = Math.hypot((cx - centerX) / (b.x1 - b.x0), (cy - centerY) / (b.y1 - b.y0));
     const area = (x1 - x0) * (y1 - y0);
-    if (zoom < bestZoom || (zoom === bestZoom && (distance > bestDistance || (distance === bestDistance && area <= bestArea)))) return;
-    bestZoom = zoom;
+    if (area <= 0 || area < bestArea) return;
+    const dx = ((x0 + x1) / 2 - centerX) / roomWidth;
+    const dy = ((y0 + y1) / 2 - centerY) / roomHeight;
+    const distance = dx * dx + dy * dy;
+    if (area === bestArea && distance >= bestDistance) return;
     bestDistance = distance;
     bestArea = area;
-    best = { zoom, x: Math.round(cx - width * zoom / 2), y: Math.round(cy - height * zoom / 2), area: { x0, y0, x1, y1 } };
+    best = { x0, y0, x1, y1 };
   };
   // Each maximal empty rectangle ends at a host or obstacle edge. For every
   // horizontal span, walk the free vertical intervals between obstacles.
-  for (const [i, x0] of xs.entries()) {
-    for (const x1 of xs.slice(i + 1)) {
+  for (let i = 0; i < xs.length - 1; i++) {
+    const x0 = xs[i]!;
+    for (let j = xs.length - 1; j > i; j--) {
+      const x1 = xs[j]!;
+      if ((x1 - x0) * roomHeight < bestArea) break;
       let y = b.y0;
       for (const o of sorted) {
-        if (o.x0 >= x1 || o.x1 <= x0 || o.y1 <= y || o.y0 >= b.y1) continue;
+        if (o.x0 >= x1 || o.x1 <= x0 || o.y1 <= y) continue;
         consider(x0, y, x1, o.y0);
-        y = Math.max(y, o.y1);
+        y = o.y1;
+        if (y >= b.y1) break;
       }
       consider(x0, y, x1, b.y1);
     }
   }
   return best;
+}
+
+/** Fit the artwork inside a chosen safe rectangle, preserving its aspect ratio. */
+export function fitInArea(area: Box, width: number, height: number, maxZoom = Infinity,
+  center?: { x: number; y: number }): { zoom: number; x: number; y: number } {
+  const w = area.x1 - area.x0;
+  const h = area.y1 - area.y0;
+  const zoom = Math.min(maxZoom, w / width, h / height);
+  const origin = (start: number, end: number, size: number, target = (start + end) / 2): number => {
+    const last = Math.max(start, end - size);
+    const firstPixel = Math.ceil(start);
+    const lastPixel = Math.floor(last);
+    const desired = target - size / 2;
+    // Clamp to legal device-pixel origins so render-time rounding cannot cross the safe edge.
+    return firstPixel <= lastPixel ? Math.max(firstPixel, Math.min(lastPixel, Math.round(desired)))
+      : Math.max(start, Math.min(last, desired));
+  };
+  return { zoom, x: origin(area.x0, area.x1, width * zoom, center?.x), y: origin(area.y0, area.y1, height * zoom, center?.y) };
 }

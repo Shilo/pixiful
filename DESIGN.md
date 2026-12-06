@@ -296,7 +296,9 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 ## Layout
 
-The stage fills the host. Fit centers the artwork at the exact scale that fills the available space on its limiting axis. It uses the same 12px host gutter and display cutout insets as the panels, plus the standard 8px clearance around floating controls. Fractional scales use nearest-neighbor rendering. The Zoom menu's “Fit to whole pixels” command uses the largest whole-device-pixel scale that fits the artwork. It uses exact Fit when the artwork needs to be smaller than one display pixel per source pixel. Manual zoom controls still step through presets.
+The stage fills the host. Fit finds the largest clear rectangle around the floating controls, favoring the one closest to the center of the inset bounds when areas are equal. The artwork fills the limiting axis and aims for the full stage center on each axis, moving only as far as needed to stay inside the rectangle. The calculation uses the same 12px host gutter and display cutout insets as the panels, plus the standard 8px clearance around floating controls. Fractional scales use nearest-neighbor rendering. The Zoom menu's “Fit to whole pixels” command uses the same positioning with the largest whole-device-pixel scale that fits. It uses exact Fit when the artwork needs to be smaller than one display pixel per source pixel. Manual zoom controls still step through presets.
+
+Panel registration marks the panel as floating chrome. Fit uses the live bounds of visible floating groups directly under the workspace, so a panel needs no fit-specific configuration or assigned edge. Changes to membership, size, and position are batched on animation frames. Menus and open panel dialogs can temporarily cover the artwork.
 
 Wide hosts (more than 640px):
 - Top-left capsule: Document (title, unsaved dot, chevron). Undo and Redo join it with the first edit and then stay.

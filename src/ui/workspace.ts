@@ -21,7 +21,7 @@ import { ANIMATE_PANEL, LAYERS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistra
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { STYLES } from "./styles.js";
-import { fitInSafeArea, place, type Box, type FitRoom } from "./fit.js";
+import { findSafeArea, fitInArea, place, type Box, type FitRoom } from "./fit.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
 import { checkerStep, paintArtworkPreview } from "./transparency.js";
 import { Viewport } from "./viewport.js";
@@ -203,6 +203,12 @@ export class Workspace {
     this.viewport.getRoom = () => this.measureRoom();
     this.layoutChrome();
     this.viewport.fit();
+    this.observeChrome();
+    this.bind();
+    this.render();
+  }
+
+  private observeChrome(): void {
     // Any change in the host or in a floating group's size re-runs layout and,
     // while the view is still fitted, refits the artwork.
     // Layout resizes the floating groups. Doing that inside a callback that a group's own resize
@@ -211,36 +217,81 @@ export class Workspace {
     // out at once (before paint, so the host never sees a stale layout; the groups are deeper
     // and are delivered next). A group-only change, and the settle pass some engines need (WebKit
     // container queries on rotation), run in one coalesced frame.
-    let lastSizes = "";
     let frame = 0;
+    let layoutNeeded = false;
     const pass = () => {
       this.fitLayerPanelOnce();
       this.layoutChrome();
       for (const { surface } of this.dockablePanels) surface.syncResizeHandle?.();
-      const sizes = [...this.app.querySelectorAll<HTMLElement>(":scope > .float")].map((f) => `${f.offsetWidth}x${f.offsetHeight}`).join();
-      if (sizes !== lastSizes) {
-        lastSizes = sizes;
-        this.refitChrome();
-      }
     };
-    const ro = new ResizeObserver((entries) => {
-      if (entries.some((e) => e.target === this.app)) pass();
+    const schedule = (layout: boolean) => {
+      layoutNeeded ||= layout;
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        pass();
+        const needsLayout = layoutNeeded;
+        layoutNeeded = false;
+        if (needsLayout) pass();
         this.refitChrome();
       });
+    };
+    const ro = new ResizeObserver((entries) => {
+      if (entries.some((e) => e.target === this.app)) {
+        pass();
+        this.refitChrome();
+      }
+      schedule(true);
     });
     ro.observe(this.app);
-    for (const f of this.app.querySelectorAll(":scope > .float")) ro.observe(f);
     ro.observe(this.els.paletteZoom);
+
+    // Observe the live set. A move can change only an element's position, which ResizeObserver misses.
+    let groups = new Set<HTMLElement>();
+    const attributes = ["style", "class", "hidden"];
+    const snapshots = new WeakMap<Node, string>();
+    const snapshot = (el: Element) => JSON.stringify(attributes.map((name) => el.getAttribute(name)));
+    const changes = new MutationObserver((records) => {
+      if (records.some((record) => record.type === "childList") && syncGroups()) {
+        this.fittedChromeKey = "";
+        schedule(true);
+        return;
+      }
+      // Layout can clear reapplyable styles while measuring. Only react to the settled attributes.
+      const changed = new Set(records.filter((record) => record.type === "attributes").map((record) => record.target as Element));
+      for (const el of changed) {
+        const current = snapshot(el);
+        if (snapshots.get(el) !== current) schedule(false);
+        snapshots.set(el, current);
+      }
+    });
+    const syncGroups = () => {
+      const next = new Set(this.floatingGroups());
+      if (next.size === groups.size && [...next].every((el) => groups.has(el))) return false;
+      for (const el of groups) if (!next.has(el)) ro.unobserve(el);
+      for (const el of next) if (!groups.has(el)) ro.observe(el);
+      groups = next;
+      changes.disconnect();
+      changes.observe(this.app, { childList: true });
+      for (const el of groups) {
+        snapshots.set(el, snapshot(el));
+        changes.observe(el, { attributes: true, attributeFilter: attributes });
+      }
+      return true;
+    };
+    changes.observe(this.app, { childList: true });
+    syncGroups();
+    const settled = (event: Event) => {
+      if (groups.has(event.target as HTMLElement) && (event as TransitionEvent).propertyName !== "opacity") schedule(false);
+    };
+    this.app.addEventListener("transitionend", settled);
+    this.app.addEventListener("animationend", settled);
     this.disposers.push(() => {
+      this.app.removeEventListener("transitionend", settled);
+      this.app.removeEventListener("animationend", settled);
+      changes.disconnect();
       ro.disconnect();
       cancelAnimationFrame(frame);
     });
-    this.bind();
-    this.render();
   }
 
   // ================================================================== build
@@ -534,10 +585,15 @@ export class Workspace {
     return { x0: edge("l"), y0: edge("t"), x1: this.app.clientWidth - edge("r"), y1: this.app.clientHeight - edge("b") };
   }
 
+  private floatingGroups(): NodeListOf<HTMLElement> {
+    return this.app.querySelectorAll<HTMLElement>(":scope > .float");
+  }
+
   private chromeRects(exclude: ReadonlySet<HTMLElement> = new Set()): Box[] {
     const origin = this.app.getBoundingClientRect();
-    return [...this.app.querySelectorAll<HTMLElement>(":scope > .float")]
-      .filter((el) => !exclude.has(el) && el.offsetWidth && el.offsetHeight && !el.matches(".panel-chip:not([data-docked])"))
+    return [...this.floatingGroups()]
+      .filter((el) => !exclude.has(el) && el.offsetWidth && el.offsetHeight && !el.matches(".panel-chip:not([data-docked])")
+        && getComputedStyle(el).visibility !== "hidden")
       .map((el) => {
         const r = el.getBoundingClientRect();
         return { x0: Math.floor(r.left - origin.left), y0: Math.floor(r.top - origin.top), x1: Math.ceil(r.right - origin.left), y1: Math.ceil(r.bottom - origin.top) };
@@ -779,8 +835,9 @@ export class Workspace {
         ok = add(surface.element, dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0)) && ok;
       }
       feasible = ok;
-      const fit = fitInSafeArea(room, width, height);
-      if (ok && fit && fit.zoom * Math.min(width, height) >= minArt) break;
+      if (!ok) continue;
+      const area = findSafeArea(room);
+      if (area && fitInArea(area, width, height).zoom * Math.min(width, height) >= minArt) break;
     }
 
     const selectionNeedsDock = ctxBottom && !placed.has(e.options);

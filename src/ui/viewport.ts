@@ -6,7 +6,7 @@
  */
 import { PixelBuffer, alpha, toHex, type Rect } from "../core/index.js";
 import type { Editor, PointerInput } from "../editor/editor.js";
-import { fitInSafeArea, place, type Box, type FitRoom } from "./fit.js";
+import { findSafeArea, fitInArea, place, type Box, type FitRoom } from "./fit.js";
 import { checkerStep, paintChecker } from "./transparency.js";
 
 /** Zoom levels in device pixels per document pixel. */
@@ -470,20 +470,26 @@ export class Viewport {
     return room;
   }
 
-  /** The point the artwork is centred on: the middle of the room's bounds. */
-  private static middle(r: FitRoom): { cx: number; cy: number } {
-    return { cx: (r.bounds.x0 + r.bounds.x1) / 2, cy: (r.bounds.y0 + r.bounds.y1) / 2 };
-  }
-
   /** Fit and center the artwork in the clear rectangle left by the panels. */
   fit(mode: FitMode = "exact"): void {
+    this.applyFit(this.room(), mode);
+  }
+
+  private fittedRoom?: { room: FitRoom; width: number; height: number; stageWidth: number; stageHeight: number };
+
+  private get stageCenter(): { x: number; y: number } {
+    return { x: this.canvas.width / 2, y: this.canvas.height / 2 };
+  }
+
+  private applyFit(room: FitRoom, mode: FitMode): void {
     const { width, height } = this.editor.doc;
-    const room = this.room();
-    let best = fitInSafeArea(room, width, height);
-    if (mode === "whole-pixels" && best && best.zoom >= 1 && !Number.isInteger(best.zoom)) {
-      best = fitInSafeArea(room, width, height, Math.floor(best.zoom));
-    }
-    if (best) {
+    this.fittedRoom = { room, width, height, stageWidth: this.canvas.width, stageHeight: this.canvas.height };
+    const area = findSafeArea(room);
+    if (area) {
+      const center = this.stageCenter;
+      const exact = fitInArea(area, width, height, Infinity, center);
+      const best = mode === "whole-pixels" && exact.zoom >= 1 && !Number.isInteger(exact.zoom)
+        ? fitInArea(area, width, height, Math.floor(exact.zoom), center) : exact;
       this.zoom = best.zoom;
       this.originX = best.x;
       this.originY = best.y;
@@ -503,8 +509,20 @@ export class Viewport {
 
   /** Re-fits only if the user has not zoomed or panned themselves. */
   refit(): void {
-    if (!this.userAdjusted) this.fit(this.fitMode);
-    else this.request();
+    if (this.userAdjusted) {
+      this.request();
+      return;
+    }
+    const room = this.room();
+    const previous = this.fittedRoom;
+    const { width, height } = this.editor.doc;
+    const sameBox = (a: Box, b: Box) => a.x0 === b.x0 && a.y0 === b.y0 && a.x1 === b.x1 && a.y1 === b.y1;
+    if (previous && previous.width === width && previous.height === height
+      && previous.stageWidth === this.canvas.width && previous.stageHeight === this.canvas.height
+      && sameBox(previous.room.bounds, room.bounds)
+      && previous.room.obstacles.length === room.obstacles.length
+      && previous.room.obstacles.every((box, i) => sameBox(box, room.obstacles[i]!))) return;
+    this.applyFit(room, this.fitMode);
   }
 
   /** True when the fitted artwork still clears the chrome it was fitted around (measured now). */
@@ -520,14 +538,21 @@ export class Viewport {
       && r.obstacles.every((o) => !(x < o.x1 && x + w > o.x0 && y < o.y1 && y + h > o.y0));
   }
 
-  /** Centers at the current zoom in the same clear region used by Fit. */
+  /** Repositions after ruler insets change, preserving the zoom of an adjusted view. */
   center(): void {
+    if (!this.userAdjusted) {
+      this.fit(this.fitMode);
+      return;
+    }
     const { width, height } = this.editor.doc;
     const room = this.room();
-    const { cx, cy } = Viewport.middle(room);
+    const area = findSafeArea(room);
+    const preferred = area ?? room.bounds;
+    const cx = (preferred.x0 + preferred.x1) / 2;
+    const cy = (preferred.y0 + preferred.y1) / 2;
     const w = Math.ceil(width * this.zoom);
     const h = Math.ceil(height * this.zoom);
-    const centered = fitInSafeArea(room, width, height, this.zoom);
+    const centered = area ? fitInArea(area, width, height, this.zoom) : null;
     const p = centered?.zoom === this.zoom ? centered
       : place(room, w, h, cx, cy) ?? { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2) };
     this.originX = p.x;
