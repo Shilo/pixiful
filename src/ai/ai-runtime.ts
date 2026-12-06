@@ -366,8 +366,11 @@ export class AiRuntime {
     if (def.auth === "key" && !key) throw fail("auth", `Add a ${def.label} key in AI providers to start.`);
     let c = this.connections.get(def.id);
     if (!c || c.key !== key) {
-      // A key provider gets its key (checked above); a keyless one ignores the null.
-      const entry: Connection = { key, provider: (async () => (def.connect as (key: string | null) => Promise<AiProvider>)(key))() };
+      // A key provider gets its key (checked above); a keyless one is called with no argument, as documented.
+      const entry: Connection = {
+        key,
+        provider: (async () => def.auth === "key" ? (def as AiKeyProviderDefinition).connect(key!) : (def.connect as () => Promise<AiProvider>)())(),
+      };
       entry.provider.catch(() => this.connections.get(def.id) === entry && this.connections.delete(def.id));
       this.connections.set(def.id, (c = entry));
     }

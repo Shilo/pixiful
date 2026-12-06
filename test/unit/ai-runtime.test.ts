@@ -430,13 +430,13 @@ describe("forward compatibility and defaults", () => {
 });
 
 describe("auth none", () => {
-  it("needs no key: connects with null and runs", async () => {
+  it("needs no key: connects with no argument, as documented, and runs", async () => {
     const fake = fakeProvider({}, { auth: "none" });
     const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
     const rt = new AiRuntime({ editor: ed, codec, options: { providers: [fake.definition] } });
     expect(await rt.hasKey(fake.definition)).toBe(true);
     await rt.start({ provider: fake.definition, model: pixelModel, prompt: "a hat" }).done;
-    expect(fake.connects).toEqual([null]);
+    expect(fake.connectArgs).toEqual([[]]);
   });
 });
 

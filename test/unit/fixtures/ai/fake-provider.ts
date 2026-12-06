@@ -41,11 +41,13 @@ export interface FakeProvider {
   contexts: AiRunContext[];
   verifies: number;
   connects: (string | null)[];
+  /** Every connect call's full argument list, to tell connect() from connect(null). */
+  connectArgs: unknown[][];
   script: FakeScript;
 }
 
 export function fakeProvider(script: FakeScript = {}, def: Partial<AiProviderDefinition> = {}): FakeProvider {
-  const fake: FakeProvider = { runs: [], contexts: [], verifies: 0, connects: [], script, definition: undefined! };
+  const fake: FakeProvider = { runs: [], contexts: [], verifies: 0, connects: [], connectArgs: [], script, definition: undefined! };
   const provider: AiProvider = {
     models: () => fake.script.models ?? [pixelModel],
     async verify() {
@@ -65,8 +67,10 @@ export function fakeProvider(script: FakeScript = {}, def: Partial<AiProviderDef
   };
   fake.definition = {
     id: "fake", label: "Fake", origin: "fake.test", auth: "key",
-    async connect(key) {
-      fake.connects.push(key);
+    async connect(...args: unknown[]) {
+      const key = args[0] as string | null;
+      fake.connectArgs.push(args);
+      fake.connects.push(key ?? null);
       return provider;
     },
     ...def,
