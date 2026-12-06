@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   fromBase64, fromBase64Portable, pipeBytes, StreamLimitError, STREAM_SLICE_BYTES, toBase64, toBase64Portable,
 } from "../../src/core/codec.js";
+import { JobsCancelled, Lanes } from "../../src/core/codec-offload.js";
 import { PixelDocument, ProjectFormatError, deserializeProject, projectToBlob, projectToJSON, serializeProject } from "../../src/core/index.js";
 
 type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
@@ -167,6 +168,110 @@ describe("project codec compatibility", () => {
     await expect(deserializeProject(broken(Buffer.alloc(63).toString("base64"), "base64"))).rejects.toThrow(/unexpected size/);
     const bomb = Buffer.from(await pipeBytes(new Uint8Array(4 * 4 * 4 * 50), deflate())).toString("base64");
     await expect(deserializeProject(broken(bomb))).rejects.toThrow(/expands beyond its size/);
+  });
+
+  // Review of the round-1 load work (13-load-paths.md, "Round 2").
+  async function twoCels() {
+    const d = new PixelDocument({ width: 4, height: 4 });
+    d.addLayer();
+    for (const l of d.layers) d.cel(l.id, d.frames[0]!.id).data.fill(0xff00ff00);
+    return serializeProject(d);
+  }
+  const damaged = Buffer.from([0xff, 0xff, 0xff, 0xff, 1, 2, 3]).toString("base64");
+
+  it("a damaged cel followed by an invalid one rejects once, with no unhandled rejection", async () => {
+    const file = await twoCels();
+    const unhandled: unknown[] = [];
+    const note = (e: unknown) => unhandled.push(e);
+    process.on("unhandledRejection", note);
+    try {
+      for (const second of [{ encoding: "zzz" }, { data: "@@@@" }, { data: undefined }, { layer: file.cels[0]!.layer }]) {
+        const cels = [{ ...file.cels[0]!, data: damaged }, { ...file.cels[1]!, ...second }];
+        await expect(deserializeProject(JSON.stringify({ ...file, cels }))).rejects.toThrow(ProjectFormatError);
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      process.off("unhandledRejection", note);
+    }
+    expect(unhandled).toEqual([]);
+  });
+
+  it("reports the first damaged cel in file order, as when cels were read one at a time", async () => {
+    const file = await twoCels();
+    const open = (cels: unknown[]) => deserializeProject(JSON.stringify({ ...file, cels }));
+    await expect(open([{ ...file.cels[0]!, data: damaged }, { ...file.cels[1]!, encoding: "zzz" }])).rejects.toThrow(/could not decompress/);
+    await expect(open([{ ...file.cels[0]!, encoding: "zzz" }, { ...file.cels[1]!, data: damaged }])).rejects.toThrow(/unknown encoding/);
+    await expect(open([{ ...file.cels[0]!, data: damaged }, { ...file.cels[1]!, data: "@@@@" }])).rejects.toThrow(/could not decompress/);
+  });
+
+  it("runs at most four compression streams at once, however many cels", async () => {
+    const d = new PixelDocument({ width: 16, height: 16 });
+    for (let i = 1; i < 40; i++) d.addFrame();
+    for (const f of d.frames) d.cel(d.layers[0]!.id, f.id).data.fill(0xff102030);
+    const Native = { c: globalThis.CompressionStream, d: globalThis.DecompressionStream };
+    let live = 0, peak = 0;
+    const counted = <T extends Pair>(stream: T): Pair => {
+      peak = Math.max(peak, ++live);
+      return { writable: stream.writable, readable: stream.readable.pipeThrough(new TransformStream({ flush: () => void live-- })) };
+    };
+    globalThis.CompressionStream = function (f: CompressionFormat) { return counted(new Native.c(f) as unknown as Pair); } as unknown as typeof CompressionStream;
+    globalThis.DecompressionStream = function (f: CompressionFormat) { return counted(new Native.d(f) as unknown as Pair); } as unknown as typeof DecompressionStream;
+    try {
+      const text = await projectToJSON(d);
+      expect(peak).toBeLessThanOrEqual(4);
+      peak = 0;
+      const back = await deserializeProject(text);
+      expect(peak).toBeLessThanOrEqual(4);
+      expect(back.frames.length).toBe(40);
+      expect(back.cel(back.layers[0]!.id, back.frames[39]!.id).data[5]).toBe(0xff102030);
+    } finally {
+      globalThis.CompressionStream = Native.c;
+      globalThis.DecompressionStream = Native.d;
+    }
+  });
+
+  it("saves a document as it was when the save started, even if it is edited meanwhile", async () => {
+    // Large enough for several stream slices, and over the pool threshold.
+    const d = new PixelDocument({ width: 1024, height: 512 });
+    for (let i = 1; i < 6; i++) d.addFrame();
+    for (const f of d.frames) d.cel(d.layers[0]!.id, f.id).data.set(new Uint32Array(bytes(1024 * 512 * 4, 5, 0.5).buffer));
+    const before = d.frames.map((f) => d.cel(d.layers[0]!.id, f.id).data.slice());
+    const saving = projectToJSON(d);
+    for (const f of d.frames) d.cel(d.layers[0]!.id, f.id).data.fill(0xff0000ff);
+    const back = await deserializeProject(await saving);
+    back.frames.forEach((f, i) => expect(Buffer.compare(Buffer.from(back.cel(back.layers[0]!.id, f.id).data.buffer), Buffer.from(before[i]!.buffer))).toBe(0));
+  });
+});
+
+describe("Lanes", () => {
+  it("runs jobs in order with a fixed width, and cancels the ones not started", async () => {
+    const lanes = new Lanes(2);
+    let live = 0, peak = 0;
+    const started: number[] = [];
+    const gates: Array<() => void> = [];
+    const job = (i: number) => lanes.run(async () => {
+      started.push(i);
+      peak = Math.max(peak, ++live);
+      await new Promise<void>((r) => gates.push(r));
+      live--;
+      return i;
+    });
+    const all = [0, 1, 2, 3, 4].map(job);
+    all.forEach((p) => p.catch(() => {}));
+    await new Promise((r) => setTimeout(r));
+    expect(started).toEqual([0, 1]);
+    gates.shift()!();
+    await all[0];
+    await new Promise((r) => setTimeout(r));
+    expect(started).toEqual([0, 1, 2]);
+    lanes.cancel();
+    gates.splice(0).forEach((g) => g());
+    expect(await all[1]).toBe(1);
+    expect(await all[2]).toBe(2);
+    await expect(all[3]).rejects.toThrow(JobsCancelled);
+    await expect(all[4]).rejects.toThrow(JobsCancelled);
+    expect(started).toEqual([0, 1, 2]);
+    expect(peak).toBe(2);
   });
 });
 

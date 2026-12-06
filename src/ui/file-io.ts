@@ -3,6 +3,7 @@
  */
 import type { ExportOptions, ImageSource, SaveResult } from "../types.js";
 import { PixelDocument, deserializeProject, parsePaletteText, projectToBlob, spritesheet, flattenFrame, PROJECT_EXTENSION, type Color } from "../core/index.js";
+import { ownedSnapshot } from "../core/project-owned.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
 import { ASEPRITE_ACCEPT, asepriteBytes, isAsepriteBlob, isAsepriteName, isAsepriteUrl, openAseprite, saveAseprite } from "../io/formats.js";
 import { ANIMATE_PANEL } from "./panels.js";
@@ -147,7 +148,7 @@ export async function exportImage(ws: Workspace, opts: ExportOptions = {}, sourc
 export async function projectBlob(ws: Workspace, source?: PixelDocument): Promise<Blob> {
   // Serialises a frozen copy, so autosave and host reads never place a
   // floating paste and never mix revisions while compression awaits.
-  return projectToBlob(source ?? ws.editor.doc.snapshot({ committed: true }));
+  return projectToBlob(source ?? ownedSnapshot(ws.editor.doc.snapshot({ committed: true })));
 }
 
 export async function downloadProject(ws: Workspace): Promise<void> {
@@ -169,7 +170,7 @@ export async function buildSaveResult(ws: Workspace): Promise<{ result: SaveResu
   const doc = ws.editor.doc;
   const revision = doc.history.revision;
   // Committed pixels only: a stroke still in progress is not part of `revision`, so it must not be in the file.
-  const snap = ws.editor.doc.snapshot({ committed: true });
+  const snap = ownedSnapshot(ws.editor.doc.snapshot({ committed: true }));
   const frameId = ws.editor.activeFrameId;
   const [png, project] = await Promise.all([exportImage(ws, { format: "png" }, snap, frameId), projectBlob(ws, snap)]);
   const result: SaveResult = {

@@ -9,6 +9,17 @@ Package name `pixiful`, installed from GitHub (`npm install github:Shilo/pixiful
 
 Sizes are checked by `npm run size` against the [performance budget](../performance/performance-budget.md).
 
+Project files from `pixiful/core`:
+
+| Function | Result |
+|---|---|
+| `serializeProject(doc)` | The project as a `ProjectFile` object. |
+| `projectToJSON(doc)` | The project as one JSON string. |
+| `projectToBlob(doc)` | The same bytes as `projectToJSON`, as an `application/json` Blob built from parts, so a large project never exists as one string. `getProject()` and Save use it. |
+| `deserializeProject(input, { history? })` | A `PixelDocument` from a JSON string or a parsed `ProjectFile`. Rejects with `ProjectFormatError` naming the first damaged cel in file order. |
+
+The writers compress cels a few at a time and yield to the event loop, and large cels compress in workers. They copy the document's cels when called, so the file holds the document as it was at that moment even if it is edited while the promise is pending.
+
 Import `pixifulVersion` from `pixiful` to read the version of the loaded editor synchronously, including when a cached host bundle is running. Pixiful stamps the string into the JavaScript at build time. Release builds match the package version. The Help menu uses this value by default. Hosts can set `displayVersion` to customize the Help label while `pixifulVersion` continues to report the loaded build.
 
 Activating the version row in Help copies `Pixiful <running version> (<public commit URL>)` as plain text. The URL uses the first seven characters of the build's source SHA and is omitted when the build has no revision metadata. Import `pixifulVersionDetails` to use the same line in a host's About dialog. The copied Pixiful version comes from `pixifulVersion` even when `displayVersion` customizes the row.

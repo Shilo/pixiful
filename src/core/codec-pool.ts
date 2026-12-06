@@ -1,8 +1,10 @@
 /**
- * A small pool of compression workers for large project cels, loaded on first use (a lazy chunk).
- * Several cels deflate or inflate at once on other cores instead of one after another on the UI
- * thread. When workers cannot start (for example a Content Security Policy without
+ * A small pool of compression workers for large project and Aseprite cels, loaded on first use (a
+ * lazy chunk). Several cels deflate or inflate at once on other cores instead of one after another
+ * on the UI thread. When workers cannot start (for example a Content Security Policy without
  * `worker-src blob:`), `run` rejects with PoolUnavailable and the caller uses the main thread.
+ * One worker starts first; the others start only once it has answered, so a policy that refuses
+ * workers costs one violation (and one report), not one per core.
  */
 import CodecWorker from "./codec.worker.ts?worker&inline";
 import type { CodecJob, CodecReply } from "./codec.worker.js";
@@ -26,6 +28,8 @@ const IDLE_MS = 5_000;
 
 let size = 0;
 let broken = false;
+/** A worker has answered here: workers run, so the pool may grow past one. */
+let proven = false;
 const slots: Slot[] = [];
 const queue: Job[] = [];
 let nextId = 1;
@@ -38,7 +42,9 @@ function poolSize(): number {
 
 function fail(slot: Slot, err: unknown): void {
   slot.worker.terminate();
-  slots.splice(slots.indexOf(slot), 1);
+  const at = slots.indexOf(slot);
+  if (at < 0) return; // already removed
+  slots.splice(at, 1);
   // A worker that never answered means workers do not run here: everything queued falls back.
   broken = true;
   const pending = [slot.job, ...queue.splice(0)].filter((j): j is Job & { id: number } => !!j);
@@ -54,13 +60,24 @@ function spawn(): Slot | null {
     return null;
   }
   const slot: Slot = { worker, job: null };
-  worker.onmessage = (e: MessageEvent<CodecReply>) => {
+  worker.onmessage = (e: MessageEvent<CodecReply | null>) => {
+    proven = true;
     const job = slot.job;
     slot.job = null;
-    if (job && e.data.id === job.id) {
-      if (e.data.ok) job.resolve(e.data.bytes);
-      else job.reject(e.data.limit ? new StreamLimitError(e.data.message) : new Error(e.data.message));
+    const reply = e.data;
+    if (job) {
+      // A reply that is not this job's answer (it never should be) still settles the job: on the main thread.
+      if (!reply || reply.id !== job.id) job.reject(new PoolUnavailable("Unexpected reply from a compression worker"));
+      else if (reply.ok) job.resolve(reply.bytes);
+      else job.reject(reply.limit ? new StreamLimitError(reply.message) : new Error(reply.message));
     }
+    pump();
+  };
+  // A reply that cannot be deserialized: that job runs on the main thread; the worker stays.
+  worker.onmessageerror = () => {
+    const job = slot.job;
+    slot.job = null;
+    job?.reject(new PoolUnavailable("A compression worker's reply could not be read"));
     pump();
   };
   worker.onerror = (e) => {
@@ -75,7 +92,7 @@ function pump(): void {
   clearTimeout(idleTimer);
   while (queue.length) {
     let slot = slots.find((s) => !s.job);
-    if (!slot && slots.length < size) slot = spawn() ?? undefined;
+    if (!slot && slots.length < (proven ? size : 1)) slot = spawn() ?? undefined;
     if (!slot) {
       if (broken && !slots.length) for (const j of queue.splice(0)) j.reject(new PoolUnavailable("Compression worker unavailable"));
       return;

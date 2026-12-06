@@ -6,10 +6,11 @@
  */
 import { PixelBuffer } from "./buffer.js";
 import { fromBase64 as decodeBase64, pipeBytes, StreamLimitError, toBase64, yieldToEventLoop } from "./codec.js";
-import { inPool, POOL_MIN_BYTES } from "./codec-offload.js";
+import { inPool, Lanes, POOL_MIN_BYTES } from "./codec-offload.js";
 import { parseHex, toHex } from "./color.js";
 import { BLEND_MODES, MAX_SIZE, PixelDocument, ensureBlendModes, type DocumentOrigin, type Frame, type Layer, type SourceRef } from "./document.js";
 import type { HistoryOptions } from "./history.js";
+import { isOwnedSnapshot } from "./project-owned.js";
 
 export const PROJECT_FORMAT = "pixel-editor-project";
 /** Version 2 adds layer blend modes and imported-file origins; files without them are still written as version 1. */
@@ -37,19 +38,29 @@ async function serializeWith<T>(doc: PixelDocument, encode: (bytes: Uint8Array) 
   const cels: CelOf<T>[] = [];
   const layerIds = new Set(doc.layers.map((l) => l.id));
   const frameIds = new Set(doc.frames.map((f) => f.id));
-  // Every cel starts compressing at once (large ones in workers, see compress); results are written in order.
+  // A few cels compress at once (large ones in workers, see compress); results are written in order.
+  // Compression yields between slices, so cels of a document the caller can still edit are copied now:
+  // the file then holds the document as it was when the save started, never a half-edited cel.
+  const copy = !isOwnedSnapshot(doc);
+  const lanes = new Lanes();
   const jobs: Array<{ layer: string; frame: string; raw: Uint8Array; packed: Promise<Uint8Array | null> }> = [];
   for (const [key, buf] of doc._celEntries()) {
     const [layer, frame] = key.split("/") as [string, string];
     if (!layerIds.has(layer) || !frameIds.has(frame) || buf.isEmpty()) continue;
-    const raw = new Uint8Array(buf.data.buffer, buf.data.byteOffset, buf.data.byteLength);
-    jobs.push({ layer, frame, raw, packed: compress(raw) });
+    const view = new Uint8Array(buf.data.buffer, buf.data.byteOffset, buf.data.byteLength);
+    const raw = copy ? view.slice() : view;
+    const packed = lanes.run(() => compress(raw));
+    packed.catch(() => {}); // awaited in order below; an earlier failure must not leave this one unhandled
+    jobs.push({ layer, frame, raw, packed });
   }
-  // A failed job must not leave the others' rejections unhandled.
-  void Promise.allSettled(jobs.map((j) => j.packed));
-  for (const { layer, frame, raw, packed: pending } of jobs) {
-    const packed = await pending;
-    cels.push({ layer, frame, encoding: packed ? "deflate-raw+base64" : "base64", data: await encode(packed ?? raw) });
+  try {
+    for (const { layer, frame, raw, packed: pending } of jobs) {
+      const packed = await pending;
+      cels.push({ layer, frame, encoding: packed ? "deflate-raw+base64" : "base64", data: await encode(packed ?? raw) });
+    }
+  } catch (e) {
+    lanes.cancel();
+    throw e;
   }
   const v2 = !!doc.origin || doc.layers.some((l) => (l.blend && l.blend !== "normal") || l.origin) || doc.frames.some((f) => f.origin);
   return {
@@ -100,15 +111,14 @@ async function base64Parts(bytes: Uint8Array): Promise<Blob[]> {
  * Blob (about 90 ms on the main thread for a 3840x2160 cel, 13-load-paths.md).
  */
 export async function projectToBlob(doc: PixelDocument): Promise<Blob> {
-  const file = await serializeWith(doc, base64Parts);
-  // "cels":[] appears once: it is a top-level key, and quotes inside string values are escaped.
-  const head = JSON.stringify({ ...file, cels: [] });
-  const at = head.indexOf('"cels":[]');
-  const parts: BlobPart[] = [head.slice(0, at + 8)];
-  file.cels.forEach(({ data, ...cel }, i) => {
+  const { cels, origin, ...head } = await serializeWith(doc, base64Parts);
+  // Written piece by piece in serializeWith's key order (cels after frames, origin last), so the
+  // bytes match JSON.stringify of the whole file.
+  const parts: BlobPart[] = [`${JSON.stringify(head).slice(0, -1)},"cels":[`];
+  cels.forEach(({ data, ...cel }, i) => {
     parts.push(`${i ? "," : ""}${JSON.stringify(cel).slice(0, -1)},"data":"`, ...data, '"}');
   });
-  parts.push(head.slice(at + 8));
+  parts.push(`]${origin ? `,"origin":${JSON.stringify(origin)}` : ""}}`);
   return new Blob(parts, { type: PROJECT_MIME });
 }
 
@@ -195,31 +205,47 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
     }
   }
   const seen = new Set<string>();
-  // Cels are checked and base64-decoded in order; compressed ones then inflate at once (large ones in workers).
-  const decoded: Array<{ layer: string; frame: string; bytes: Promise<Uint8Array> }> = [];
+  // Cels are checked and base64-decoded in order, and a few inflate at once (large ones in workers).
+  // They are then taken in file order, so the first damaged cel decides the error, as when cels were
+  // read one at a time. A cel that fails its checks ends the list: nothing after it is started.
+  const lanes = new Lanes();
+  const decoded: Array<{ layer: string; frame: string; bytes: Promise<Uint8Array> } | { error: unknown }> = [];
   for (const cel of cels) {
     const layer = layerIds.get(String(cel?.layer));
     const frame = frameIds.get(String(cel?.frame));
     if (!layer || !frame) continue;
-    const k = `${layer}/${frame}`;
-    if (seen.has(k)) fail("The project lists the same cel twice.");
-    seen.add(k);
-    if (cel.encoding !== "base64" && cel.encoding !== "deflate-raw+base64") fail("A cel in this project uses an unknown encoding.");
-    if (typeof cel.data !== "string") fail("A cel in this project is damaged (missing data).");
-    const bytes = fromBase64(cel.data);
-    const data = cel.data;
-    decoded.push({ layer, frame, bytes: cel.encoding === "deflate-raw+base64" ? decompress(bytes, expected, () => fromBase64(data)) : Promise.resolve(bytes) });
+    try {
+      const k = `${layer}/${frame}`;
+      if (seen.has(k)) fail("The project lists the same cel twice.");
+      seen.add(k);
+      if (cel.encoding !== "base64" && cel.encoding !== "deflate-raw+base64") fail("A cel in this project uses an unknown encoding.");
+      if (typeof cel.data !== "string") fail("A cel in this project is damaged (missing data).");
+      const raw = fromBase64(cel.data);
+      const data = cel.data;
+      const bytes = cel.encoding === "deflate-raw+base64" ? lanes.run(() => decompress(raw, expected, () => fromBase64(data))) : Promise.resolve(raw);
+      bytes.catch(() => {}); // awaited in order below; an earlier failure must not leave this one unhandled
+      decoded.push({ layer, frame, bytes });
+    } catch (error) {
+      decoded.push({ error });
+      break;
+    }
   }
-  void Promise.allSettled(decoded.map((d) => d.bytes));
-  for (const { layer, frame, bytes: pending } of decoded) {
-    const bytes = await pending;
-    if (bytes.length !== expected) fail("A cel in this project is damaged (unexpected size).");
-    // Decoded buffers are fresh and exactly one cel long: adopt them instead of copying 4 bytes per pixel again.
-    const { buffer } = bytes;
-    const px = buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && buffer.byteLength === expected
-      ? new Uint32Array(buffer)
-      : new Uint32Array(bytes.buffer, bytes.byteOffset, width * height).slice();
-    doc._setCel(layer, frame, new PixelBuffer(width, height, px));
+  try {
+    for (const entry of decoded) {
+      if ("error" in entry) throw entry.error;
+      const { layer, frame } = entry;
+      const bytes = await entry.bytes;
+      if (bytes.length !== expected) fail("A cel in this project is damaged (unexpected size).");
+      // Decoded buffers are fresh and exactly one cel long: adopt them instead of copying 4 bytes per pixel again.
+      const { buffer } = bytes;
+      const px = buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && buffer.byteLength === expected
+        ? new Uint32Array(buffer)
+        : new Uint32Array(bytes.buffer, bytes.byteOffset, width * height).slice();
+      doc._setCel(layer, frame, new PixelBuffer(width, height, px));
+    }
+  } catch (e) {
+    lanes.cancel(); // inflates not yet started never start
+    throw e;
   }
   doc.history.clear();
   return doc;

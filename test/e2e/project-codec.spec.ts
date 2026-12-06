@@ -98,6 +98,30 @@ test("large project cels round-trip on the main thread when workers are refused"
   expect(errors).toEqual([]);
 });
 
+test("under a real CSP that refuses blob: workers, projects round-trip with at most one violation", async ({ page }) => {
+  test.setTimeout(60_000);
+  await watchWorkers(page, false);
+  await page.addInitScript(() => {
+    const w = window as unknown as { __violations: string[] };
+    w.__violations = [];
+    document.addEventListener("securitypolicyviolation", (e) => w.__violations.push(`${e.effectiveDirective} ${e.blockedURI}`));
+  });
+  await page.route("**/pixiful/", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": "worker-src 'self'" } });
+  });
+  const { errors } = await openApp(page);
+  const { same } = await roundTrip(page);
+  expect(same).toEqual([true, true, true]);
+  // A second save once the pool knows workers do not run here.
+  await page.evaluate(async () => (document.querySelector("pixiful-editor") as unknown as { getProject(): Promise<Blob> }).getProject());
+  const violations = await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations);
+  expect(violations.length).toBeLessThanOrEqual(1);
+  // The browser's own report of that one violation is the only console error.
+  expect(errors.filter((e) => !/Content Security Policy|worker-src|CSP/i.test(e))).toEqual([]);
+  expect(errors.length).toBeLessThanOrEqual(1);
+});
+
 /** The same noise layers saved as Aseprite (zlib cels), decoded here and compared pixel for pixel. */
 async function asepriteRoundTrip(page: Page) {
   const { b64, workers } = await page.evaluate(async (size) => {
