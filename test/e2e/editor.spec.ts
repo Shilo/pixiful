@@ -20,14 +20,16 @@ async function expectStableLayerRows(panel: Locator): Promise<void> {
     const offset = () => thumb.getBoundingClientRect().left - el.getBoundingClientRect().left;
     const start = offset();
     const failures: number[] = [];
+    let previousNameWidth = Infinity;
     try {
       for (let width = max; width >= min; width--) {
         el.style.setProperty(property, `${width}px`);
-        if (Math.abs(offset() - start) > 0.5 || name.clientWidth <= 16 ||
+        if (Math.abs(offset() - start) > 0.5 || name.clientWidth > previousNameWidth ||
             getComputedStyle(name.parentElement!).clipPath !== "none" ||
             (action.getBoundingClientRect().width && thumb.getBoundingClientRect().right >= action.getBoundingClientRect().left)) {
           failures.push(width);
         }
+        previousNameWidth = name.clientWidth;
       }
     } finally {
       if (oldValue) el.style.setProperty(property, oldValue);
@@ -199,7 +201,7 @@ test.describe("standalone editor", () => {
     await row.hover();
     const wideActions = await layerActionPositions(row);
     await handle.press("Home");
-    await expect(handle).toHaveAttribute("aria-valuenow", "178");
+    await expect(handle).toHaveAttribute("aria-valuenow", "132");
     await page.mouse.move(6, 100);
     const thumb = row.locator(".thumb");
     const actions = row.locator("button.icon");
@@ -301,7 +303,7 @@ test.describe("standalone editor", () => {
       const after = (await panel.boundingBox())!;
       expect(after.width).toBeLessThan(before.width);
       expect(after.x + after.width).toBeCloseTo(before.x + before.width);
-      await expect(handle).toHaveAttribute("aria-valuenow", "214");
+      await expect(handle).toHaveAttribute("aria-valuenow", "174");
       expect(await layerActionPositions(row)).toEqual(wideActions);
       await expect(row.locator(".thumb")).toBeInViewport({ ratio: 1 });
       await expect(row.getByRole("button", { name: /^Hide / })).toBeInViewport({ ratio: 1 });

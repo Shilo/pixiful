@@ -453,8 +453,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 
 /* panels */
 .panel {
-  /* One thumbnail, a readable name slot, two actions, and the scrollbar gutter. */
-  --pixiful-layer-min-w: calc(3 * var(--pixiful-ctl) + 82px);
+  /* One thumbnail and two actions, plus row spacing and the scrollbar gutter. */
+  --pixiful-layer-min-w: calc(3 * var(--pixiful-ctl) + 36px);
   --pixiful-layer-icon-size: 17px;
   --pixiful-panel-preferred-w: var(--pixiful-panel-initial-max-w, var(--pixiful-panel-w, 208px));
   --pixiful-panel-effective-w: var(--pixiful-panel-width, var(--pixiful-panel-fit-w, var(--pixiful-panel-preferred-w)));
@@ -478,6 +478,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   .panel:not(:hover) .panel-resize:not(:focus-visible, .resizing)::after { opacity: 0; }
 }
 @media (pointer: coarse) {
+  .panel { --pixiful-layer-min-w: calc(3 * var(--pixiful-ctl) + 42px); }
   .panel-resize { width: 14px; }
 }
 @keyframes pe-grow { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
