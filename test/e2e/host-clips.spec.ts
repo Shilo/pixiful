@@ -192,6 +192,41 @@ test.describe("scoped clips", () => {
     expect(await state(page)).toMatchObject({ frame: "b", occ: 0, clip: "walk" });
     await expect(ed(page).locator(".frame-list .frame")).toHaveCount(4);
   });
+
+  test("the docked timeline is laid out again when the active clip gains positions or the host display hides Onion skin", async ({ page }) => {
+    await open(page);
+    // The docked timeline has a fixed width, so only a layout pass changes it. Compare each
+    // change with a layout forced by a 1 px narrower host.
+    const settled = () => ed(page).locator(".app").evaluate(async (app) => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const root = app.getRootNode() as ShadowRoot;
+      return { width: root.querySelector<HTMLElement>(".timeline")!.offsetWidth, tiles: root.querySelector(".frame-list")!.childElementCount };
+    });
+    let hostWidth = 0;
+    const forced = async () => {
+      await page.evaluate((px) => { document.querySelector<HTMLElement>("#box")!.style.width = `calc(100vw - ${px}px)`; }, ++hostWidth);
+      return settled();
+    };
+    // The same clip, key and name, now with 14 positions (as when a host adds frames to a move).
+    await page.evaluate(() => {
+      const w = window as unknown as W & { c: { setClips(c: unknown): void; setActiveClip(k: string): void } };
+      const o = Array.from({ length: 14 }, (_, i) => ({ frameId: [w.F.b, w.F.c, w.F.d][i % 3] }));
+      w.c.setClips([{ key: "walk", name: "Walk · east", occurrences: o }]);
+      w.c.setActiveClip("walk");
+    });
+    const grown = await settled();
+    expect(grown.tiles).toBe(14);
+    expect(grown.width).toBe((await forced()).width);
+    // A host display hides the Onion skin action inside the timeline.
+    const onion = ed(page).locator(".timeline button[aria-label='Onion skin']");
+    await expect(onion).toBeVisible();
+    await page.evaluate(() => (window as unknown as { c: { setDisplay(d: unknown): void } }).c.setDisplay({ render: () => ({ width: 8, height: 8, data: new Uint8ClampedArray(256) }) }));
+    await expect(onion).toBeHidden();
+    expect((await settled()).width).toBe((await forced()).width);
+    await page.evaluate(() => (window as unknown as { c: { setDisplay(d: unknown): void } }).c.setDisplay(null));
+    await expect(onion).toBeVisible();
+    expect((await settled()).width).toBe((await forced()).width);
+  });
 });
 
 /** The Joints button, wherever the rail puts it; its center must hit-test as itself. */

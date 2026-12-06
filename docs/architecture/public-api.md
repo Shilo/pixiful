@@ -114,6 +114,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `title` | `string` | `"Untitled"` |
 | `theme` | `"dark" \| "light" \| "auto"` | `"dark"` |
 | `chrome` | `"full" \| "minimal" \| "none"` | `"full"` |
+| `renderer` | `"auto" \| "canvas2d" \| "webgl2" \| "webgpu"` | `"auto"` — render backend preference, read at mount. Each value falls back along the chain WebGPU → WebGL 2 → Canvas 2D to the first backend this version has and the page supports; this version has only Canvas 2D, so every value draws with it today. For tests and support, the page URL parameter `?pixiful-renderer=<value>` overrides the option for every editor on the page |
 | `displayVersion` | `string` | `pixifulVersion` — version shown in Help |
 | `hostBuildDetails` | `readonly string[]` | — optional public build details appended when copying the version in Help |
 | `hostBuildDetailsPosition` | `"before" \| "after"` | `"after"` — where to place the host lines when copying Help details |
