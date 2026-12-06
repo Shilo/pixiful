@@ -4,7 +4,8 @@
  * `PixelBuffer`, the source of truth that every backend uploads from, and needs no DOM.
  *
  * Composites go through the caching `Compositor`. Dirty rectangles are recomposited at once; a full
- * recomposite is time-sliced into bands of rows (about RECOMPOSITE_BUDGET_MS per frame), and the
+ * recomposite is time-sliced into bands of rows (a share of the measured frame interval, see
+ * `sliceBudget`), and the
  * backend keeps the previous picture until the new one is complete, so frames never tear. A freshly
  * opened document is revealed band by band instead.
  */
@@ -28,6 +29,23 @@ interface Recomposite {
   ran: boolean;
   /** The onion neighbours are part of it (dropped when they change mid-way). */
   onion: boolean;
+}
+
+/** Fraction of the display's frame interval a time-sliced recomposite may spend per frame. */
+export const SLICE_SHARE = 0.6;
+export const SLICE_MIN_MS = 3;
+
+/**
+ * The per-frame budget of a time-sliced recomposite, from recent animation-frame intervals (ms):
+ * a share of the display's frame interval (the shortest recent one, since frames are requested
+ * only on change and gaps span several), clamped to [SLICE_MIN_MS, RECOMPOSITE_BUDGET_MS]. About
+ * 10 ms at 60 Hz and 5 ms at 120 Hz, so a fast display keeps its frame rate.
+ */
+export function sliceBudget(intervals: readonly number[]): number {
+  let shortest = Infinity;
+  for (const t of intervals) if (t >= 2 && t < shortest) shortest = t;
+  const frame = shortest === Infinity ? 1000 / 60 : shortest;
+  return Math.min(FrameSource.RECOMPOSITE_BUDGET_MS, Math.max(SLICE_MIN_MS, frame * SLICE_SHARE));
 }
 
 /** What changed in the artwork with an update: nothing, one document rectangle, or all of it. */
@@ -54,12 +72,25 @@ export class FrameSource {
   /** True until the backend first shows a complete picture of this document. */
   private compFresh = true;
   /** Time a full recomposite may take per animation frame before it continues in the next. */
+  /** The most a recomposite may take per animation frame before it continues in the next. */
   static readonly RECOMPOSITE_BUDGET_MS = 12;
+  /** Recent animation-frame intervals (ms) and the last frame time, for `sliceBudget`. */
+  private intervals: number[] = [];
+  private lastFrame = 0;
   static readonly RECOMPOSITE_BAND = 64;
   onHostError: ((err: unknown) => void) | null = null;
 
   constructor(private readonly editor: Editor, private readonly now: () => number = () => performance.now()) {
     this.compositor = new Compositor(editor.doc);
+  }
+
+  /** Records an animation frame's timestamp (the frame interval sizes recomposite slices). */
+  noteFrame(now: number): void {
+    if (this.lastFrame) {
+      this.intervals.push(now - this.lastFrame);
+      if (this.intervals.length > 16) this.intervals.shift();
+    }
+    this.lastFrame = now;
   }
 
   /** True while a time-sliced recomposite still needs frames. */
@@ -112,6 +143,17 @@ export class FrameSource {
     this.dirtyAll = true;
     // The backend shows nothing now: reveal the recomposite band by band.
     this.compFresh = true;
+  }
+
+  /**
+   * A new backend takes over from one that was showing (a GPU backend ready, or a loss): it gets
+   * the composite as it is, whole, with no recomposite and no band-by-band reveal.
+   */
+  adopt(backend: RenderBackend): void {
+    this.bind(backend);
+    backend.uploadArt(null);
+    this.onionValid = false;
+    this.kept?.clear();
   }
 
   /** Unions a document rectangle into the pending update; null marks everything. */
@@ -219,7 +261,7 @@ export class FrameSource {
       return "all";
     }
     let change: ArtChange = null;
-    let budget = FrameSource.RECOMPOSITE_BUDGET_MS;
+    let budget = sliceBudget(this.intervals);
     if (this.dirtyAll) {
       const id = this.editor.displayFrameId;
       const k = this.kept;

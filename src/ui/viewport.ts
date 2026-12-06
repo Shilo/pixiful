@@ -6,7 +6,9 @@
  * - `FrameSource`: the 1× JS composite (dirty rectangles only), host display pictures, the playback
  *   cache policy and the onion neighbours (no DOM).
  * - `ViewportInput`: pointer, wheel and pinch input and the host interaction lifecycle.
- * - `RenderBackend`: draws the pixel layer (`canvas2d` today; GPU backends plug in behind it).
+ * - `RenderBackend`: draws the pixel layer: `webgl2` on its own canvas under the top one (created
+ *   synchronously at mount, so the first frame is already the GPU one), or `canvas2d` on the top
+ *   canvas itself (the fallback, and the stand-in after a context loss or a too-large document).
  * - `VectorPass`: the shared Canvas 2D overlays (ants, mirror axes, host overlays, cursor, rulers).
  *
  * The façade keeps the frame scheduler, the editor subscriptions, the resize and DPR watchers, the
@@ -15,8 +17,12 @@
 import type { Rect } from "../core/index.js";
 import type { Editor } from "../editor/editor.js";
 import type { FitRoom } from "./fit.js";
-import { chooseBackend, rendererOverride, type BackendKind, type RenderBackend, type RendererPreference } from "./render/backend.js";
+import {
+  backOff, chooseBackend, contextRegistry, LossPolicy, rendererOverride, storedRenderer,
+  type BackendKind, type GpuBackend, type Refusal, type RenderBackend, type RendererPreference,
+} from "./render/backend.js";
 import { Canvas2DBackend } from "./render/canvas2d.js";
+import { WebGL2Backend } from "./render/webgl2.js";
 import { FrameSource, type ViewportDisplay } from "./render/frame-source.js";
 import { ViewportInput, type ViewportInteractionBinding } from "./render/input.js";
 import { makePlan, readPixelTheme } from "./render/plan.js";
@@ -27,6 +33,18 @@ export type { ViewportDisplay } from "./render/frame-source.js";
 export type { ViewportGesture, ViewportInteractionBinding, ViewportSample } from "./render/input.js";
 export type { OverlayFrame, ViewportOverlayEntry } from "./render/vector.js";
 export type { BackendKind, RendererPreference } from "./render/backend.js";
+
+/** Test and diagnostic hook on the top canvas: reads composited screen pixels whatever the backend. */
+export const READ_SCREEN = Symbol.for("pixiful.readScreen");
+
+/** Stands in while the page is hidden: holds no pixels and draws nothing until it is shown again. */
+function idleBackend(vector: () => CanvasRenderingContext2D): RenderBackend {
+  const none = () => {};
+  return {
+    kind: "canvas2d", sharesTopCanvas: true, onLost: null, onRestored: null,
+    resize: none, setArt: none, uploadArt: none, setOnion: none, drawPixels: none, destroy: none, vectorContext: vector,
+  };
+}
 
 export interface ViewportOptions {
   showRulers?: boolean;
@@ -56,6 +74,17 @@ export class Viewport {
   private readonly vector: VectorPass;
   private readonly input: ViewportInput;
   private backend: RenderBackend;
+  private readonly preference: RendererPreference;
+  /** The GPU backend while it holds a context: active, or standing by after a loss until a restore. */
+  private gpu: GpuBackend | null = null;
+  /** The GPU backend may be used: wanted, available and the top canvas is a transparent layer. */
+  private gpuAllowed: boolean;
+  /** The page is hidden: the backends and their caches are released until it is shown. */
+  private suspended = false;
+  /** Why the GPU backend is not in use (diagnostics), or null. */
+  gpuRefusal: Refusal | null = null;
+  private readonly loss = new LossPolicy();
+  private destroyed = false;
   private hostError: ((err: unknown) => void) | null = null;
   private frameReq = 0;
   private antsTimer = 0;
@@ -82,8 +111,18 @@ export class Viewport {
     this.view.height = canvas.height;
     this.source = new FrameSource(editor);
     this.vector = new VectorPass(editor);
-    this.backend = this.createBackend(chooseBackend(rendererOverride(globalThis.location?.search) ?? opts.renderer));
+    this.preference = rendererOverride(globalThis.location?.search, storedRenderer()) ?? opts.renderer ?? "auto";
+    this.gpuAllowed = chooseBackend(this.preference) === "webgl2" && typeof WebGL2RenderingContext !== "undefined";
+    const gpu = this.gpuAllowed ? this.createGpu() : null;
+    // Over a GPU canvas the top canvas is a transparent vector layer, and a context's alpha cannot
+    // change later. Take it transparent when the GPU backend runs or may run once the document fits
+    // (Canvas 2D standing in paints an opaque bed on it); otherwise keep today's opaque canvas.
+    if (gpu || this.gpuRefusal === "texture-size") canvas.getContext("2d", { alpha: true });
+    else this.gpuAllowed = false;
+    this.backend = gpu ?? this.makeCanvas2D();
     this.source.alloc(this.backend);
+    stage.dataset.renderer = this.backend.kind;
+    (canvas as unknown as Record<symbol, unknown>)[READ_SCREEN] = (x: number, y: number, w: number, h: number) => this.readScreen(x, y, w, h);
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(stage);
@@ -148,22 +187,152 @@ export class Viewport {
         this.request();
         this.view.fitted = false;
         this.fit();
+        this.checkGpuFit();
       }),
     ];
     this.disposers.push(...off);
+    // A hidden page sheds the GPU context and the render caches; they are rebuilt from the JS
+    // composite when it is shown again (mobile browsers kill background tabs by memory footprint).
+    const onVisibility = () => (document.visibilityState === "hidden" ? this.suspend() : this.resume());
+    document.addEventListener("visibilitychange", onVisibility);
+    this.disposers.push(() => document.removeEventListener("visibilitychange", onVisibility));
     this.resize();
   }
 
-  private createBackend(kind: BackendKind): RenderBackend {
-    // Only Canvas 2D exists today (see chooseBackend); GPU backends will load with import() and
-    // fall back along backendChain() when creation fails.
-    void kind;
+  private makeCanvas2D(): RenderBackend {
     const backend = new Canvas2DBackend(this.canvas);
     backend.onRestored = () => {
       this.source.rebind();
       this.request();
     };
     return backend;
+  }
+
+  /** Creates the WebGL 2 backend, or records why it cannot be used here (null). */
+  private createGpu(): GpuBackend | null {
+    const doc = this.editor.doc;
+    try {
+      const gpu = new WebGL2Backend({ canvas: this.canvas, stage: this.stage }, () => this.canvas.getContext("2d")!, {
+        refuseCaveat: this.preference === "auto", registry: contextRegistry(), docWidth: doc.width, docHeight: doc.height,
+      });
+      gpu.onLost = () => this.gpuLost();
+      gpu.onRestored = () => {
+        this.loss.onRestored();
+        this.tryGpu();
+      };
+      this.gpuRefusal = null;
+      return (this.gpu = gpu);
+    } catch (error) {
+      this.gpuRefusal = (error as { reason?: Refusal }).reason ?? "unsupported";
+      return null;
+    }
+  }
+
+  /** Swaps to the GPU backend when it may be used now (after a restore, or a document that fits again). */
+  private tryGpu(): void {
+    if (this.destroyed || this.suspended || !this.gpuAllowed || document.visibilityState === "hidden") return;
+    if (this.gpu && this.backend === this.gpu) return;
+    if (!this.loss.take(true)) return;
+    const gpu = this.gpu ?? this.createGpu();
+    if (gpu) this.swap(gpu);
+  }
+
+  /**
+   * A context loss we did not cause (eviction, GPU reset): Canvas 2D takes over at once, the page
+   * stops giving new editors a context, and the GPU backend is dropped when out of retries.
+   */
+  private gpuLost(): void {
+    this.loss.onLost();
+    this.gpuRefusal = "lost";
+    backOff(contextRegistry());
+    if (this.backend === this.gpu) this.swap(this.makeCanvas2D());
+    if (this.loss.exhausted && this.gpu) {
+      this.gpu.destroy();
+      this.gpu = null;
+      this.gpuAllowed = false;
+    }
+  }
+
+  /** A document of another size: demote (and free the context) when it no longer fits a texture; promote when it fits again. */
+  private checkGpuFit(): void {
+    const gpu = this.gpu;
+    const { width, height } = this.editor.doc;
+    if (gpu && this.backend === gpu && !gpu.fits(width, height)) {
+      this.gpuRefusal = "texture-size";
+      this.swap(this.makeCanvas2D());
+      gpu.destroy();
+      this.gpu = null;
+    } else if (!gpu) this.tryGpu();
+  }
+
+  /** The page was hidden: release the GPU context, the backend caches and the playback cache. */
+  private suspend(): void {
+    if (this.suspended || this.destroyed) return;
+    this.suspended = true;
+    if (this.frameReq) {
+      cancelAnimationFrame(this.frameReq);
+      this.frameReq = 0;
+    }
+    this.source.clearKept(this.backend);
+    if (this.backend !== this.gpu) this.backend.destroy();
+    this.gpu?.destroy();
+    this.gpu = null;
+    this.backend = idleBackend(() => this.canvas.getContext("2d")!);
+  }
+
+  /** The page is shown again: recreate the backend and draw at once from the JS composite. */
+  private resume(): void {
+    if (!this.suspended || this.destroyed) return;
+    this.suspended = false;
+    const gpu = this.gpuAllowed && this.loss.take(true) ? this.createGpu() : null;
+    this.install(gpu ?? this.makeCanvas2D());
+  }
+
+  /**
+   * Makes `next` the active backend and draws with it in this same task, so no blank frame is
+   * shown: it gets the current composite as it is (no recomposite) and the current size.
+   */
+  private swap(next: RenderBackend): void {
+    const prev = this.backend;
+    if (prev === next) return;
+    // A replaced Canvas 2D backend frees its caches; a GPU backend stands by for a restore.
+    if (prev === this.gpu) this.gpu.setVisible(false);
+    else prev.destroy();
+    this.install(next);
+  }
+
+  private install(next: RenderBackend): void {
+    this.backend = next;
+    if (next === this.gpu) this.gpu.setVisible(true);
+    const { width: w, height: h } = this.view;
+    if (!next.sharesTopCanvas) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
+    next.resize(w, h);
+    this.source.adopt(next);
+    this.stage.dataset.renderer = next.kind;
+    if (this.frameReq) {
+      cancelAnimationFrame(this.frameReq);
+      this.frameReq = 0;
+    }
+    this.draw();
+  }
+
+  /**
+   * Composited screen pixels (straight RGBA, device px) as the page shows them: the vector layer
+   * over the GPU canvas, or the one Canvas 2D canvas. For tests and diagnostics.
+   */
+  private readScreen(x: number, y: number, w: number, h: number): Uint8ClampedArray {
+    const top = this.backend.vectorContext().getImageData(x, y, w, h).data;
+    if (this.backend !== this.gpu) return top;
+    const under = this.gpu.readPixels(x, y, w, h);
+    for (let i = 0; i < top.length; i += 4) {
+      const a = top[i + 3]! / 255;
+      for (let c = 0; c < 3; c++) top[i + c] = Math.round(top[i + c]! * a + under[i + c]! * (1 - a));
+      top[i + 3] = 255;
+    }
+    return top;
   }
 
   /** The render backend in use. */
@@ -268,6 +437,11 @@ export class Viewport {
       this.request();
       return;
     }
+    // Both canvases are sized here and drawn below, in the same task.
+    if (!this.backend.sharesTopCanvas) {
+      this.canvas.width = w;
+      this.canvas.height = h;
+    }
     this.backend.resize(w, h);
     // Resizing clears the bitmap: repaint in this same frame, so no blank frame is presented.
     if (this.frameReq) {
@@ -349,8 +523,9 @@ export class Viewport {
   /** Schedules one frame (at most one per animation frame). */
   request(): void {
     if (this.frameReq) return;
-    this.frameReq = requestAnimationFrame(() => {
+    this.frameReq = requestAnimationFrame((now) => {
       this.frameReq = 0;
+      this.source.noteFrame(now);
       this.draw();
     });
   }
@@ -366,6 +541,7 @@ export class Viewport {
 
   /** Draws one frame now: pixel layer through the backend, then the shared vector pass. */
   private draw(): void {
+    if (this.suspended) return;
     const backend = this.backend;
     const source = this.source;
     source.update(backend);
@@ -385,6 +561,12 @@ export class Viewport {
       grid: this.grid, onion: source.onionWanted, theme: readPixelTheme(css.backgroundColor, (n, f) => this.token(n, f)),
     });
     backend.drawPixels(plan);
+    const ctx = backend.vectorContext();
+    if (!backend.sharesTopCanvas) {
+      // The top canvas is the transparent vector layer over the GPU canvas.
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+    }
 
     const dw = doc.width * v.zoom;
     const dh = doc.height * v.zoom;
@@ -400,7 +582,7 @@ export class Viewport {
     const low = room < 40 || panX < 0 || panX + dw > W ? "low" : "ok";
     if (this.stage.dataset.artRoom !== low) this.stage.dataset.artRoom = low;
 
-    this.vector.draw(backend.vectorContext(), {
+    this.vector.draw(ctx, {
       zoom: v.zoom, dpr: v.dpr, panX, panY, width: W, height: H, insetX: v.insetX, insetY: v.insetY, showRulers: v.showRulers,
     }, this.style);
     // A time-sliced recomposite continues in the next frame.
@@ -432,6 +614,11 @@ export class Viewport {
     for (const d of this.disposers) d();
     this.disposers = [];
     this.source.dispose();
-    this.backend.destroy();
+    this.destroyed = true;
+    if (this.backend !== this.gpu) this.backend.destroy();
+    // Frees the WebGL context and its slot in the page budget (a reconnect mounts a new viewport).
+    this.gpu?.destroy();
+    this.gpu = null;
+    delete (this.canvas as unknown as Record<symbol, unknown>)[READ_SCREEN];
   }
 }

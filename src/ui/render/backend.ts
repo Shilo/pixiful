@@ -5,9 +5,9 @@
  * element whatever the backend.
  *
  * - `canvas2d` draws the pixel layer on that same top canvas (one opaque canvas, DOM unchanged).
- * - A GPU backend (later: `webgl2`, `webgpu`) owns a second canvas inserted after the top one under
- *   `.stage`, with `pointer-events: none`, `aria-hidden` and a lower z-index; the top canvas then
- *   becomes a transparent vector layer that the façade clears each frame.
+ * - A GPU backend (`webgl2`; later `webgpu`) owns a second canvas inserted after the top one under
+ *   `.stage` (inside an `aria-hidden` layer with `pointer-events: none` and a lower z-index); the top
+ *   canvas then becomes a transparent vector layer that the façade clears each frame.
  *
  * The JS composite (`FrameSource`) stays the source of truth for every pixel: a backend only
  * receives straight-alpha RGBA bytes and never sends any back, so a lost context is rebuilt by
@@ -77,31 +77,153 @@ export interface RenderBackend {
   destroy(): void;
 }
 
+/** A backend that owns a canvas under the top one (`sharesTopCanvas` false). */
+export interface GpuBackend extends RenderBackend {
+  /** True when a document of this size fits its maximum texture size. */
+  fits(width: number, height: number): boolean;
+  /** Shows its canvas, or hides it and frees its screen-sized buffer while Canvas 2D stands in. */
+  setVisible(on: boolean): void;
+  /**
+   * Draws the last plan again and reads device pixels of the pixel layer (opaque RGBA, top row
+   * first) in the same task. For the test and diagnostic screen readback.
+   */
+  readPixels(x: number, y: number, width: number, height: number): Uint8Array;
+}
+
 export interface BackendHost {
   /** The top `.stage canvas`: input, focus, `data-view`, and the vector layer. */
   canvas: HTMLCanvasElement;
   stage: HTMLElement;
 }
 
-/** Backends built into this version. GPU backends join this list (and `AUTO_CHAIN`) when they land. */
-export const AVAILABLE_BACKENDS: readonly BackendKind[] = ["canvas2d"];
-/** What `auto` tries, best first. Canvas 2D is the last resort and always works. */
-const AUTO_CHAIN: readonly BackendKind[] = ["webgpu", "webgl2", "canvas2d"];
+/** Backends built into this version. `webgpu` joins this list when it lands. */
+export const AVAILABLE_BACKENDS: readonly BackendKind[] = ["webgl2", "canvas2d"];
+/** An explicit preference falls back down this chain. Canvas 2D is the last resort and always works. */
+const FALLBACK_CHAIN: readonly BackendKind[] = ["webgpu", "webgl2", "canvas2d"];
+/**
+ * What `auto` tries, best first (provisional, D1 in docs/research/stack-refactor/08-decision.md):
+ * WebGL 2, then WebGPU (one shared device, no context cap) once the WebGL budget is spent.
+ */
+const AUTO_ORDER: readonly BackendKind[] = ["webgl2", "webgpu", "canvas2d"];
+
+/** Why a GPU backend was not used. */
+export type Refusal = "unsupported" | "caveat" | "texture-size" | "budget" | "lost";
 
 /**
- * The fallback chain for a preference: the preferred backend, then what `auto` would try after it,
- * ending with `canvas2d`, limited to the `available` backends (which a caller may further narrow
- * with feature probes). The façade creates the first one that succeeds.
+ * The fallback chain for a preference: `auto` gives the auto order; an explicit backend gives itself
+ * and what follows it in `webgpu → webgl2 → canvas2d`; limited to the `available` backends and
+ * always ending with `canvas2d`.
  */
 export function backendChain(preference: RendererPreference = "auto", available: readonly BackendKind[] = AVAILABLE_BACKENDS): BackendKind[] {
-  const start = preference === "auto" ? 0 : Math.max(0, AUTO_CHAIN.indexOf(preference));
-  const chain = AUTO_CHAIN.slice(start).filter((k) => available.includes(k));
-  return chain.length ? chain : ["canvas2d"];
+  const chain = preference === "auto" ? AUTO_ORDER : FALLBACK_CHAIN.slice(Math.max(0, FALLBACK_CHAIN.indexOf(preference)));
+  const out = chain.filter((k) => available.includes(k));
+  return out.includes("canvas2d") ? out : [...out, "canvas2d"];
 }
 
-/** The backend to create for a preference: the first of its chain. */
-export function chooseBackend(preference: RendererPreference = "auto", available: readonly BackendKind[] = AVAILABLE_BACKENDS): BackendKind {
-  return backendChain(preference, available)[0]!;
+/**
+ * The backend to use for a preference: the first of its chain that `refuse` does not refuse
+ * (`refuse` returns why a backend cannot be used now, or null). Canvas 2D is never refused.
+ */
+export function chooseBackend(
+  preference: RendererPreference = "auto",
+  refuse: (kind: BackendKind) => Refusal | null = () => null,
+  available: readonly BackendKind[] = AVAILABLE_BACKENDS,
+): BackendKind {
+  return backendChain(preference, available).find((k) => k === "canvas2d" || !refuse(k)) ?? "canvas2d";
+}
+
+/** True when a `width` × `height` document fits a GPU texture of at most `max` px per side. */
+export function fitsTexture(max: number, width: number, height: number): boolean {
+  return width <= max && height <= max;
+}
+
+// ------------------------------------------------------------ page-wide context budget
+
+/**
+ * Live WebGL contexts all Pixiful editors on a page may hold together. The browser caps a page at
+ * about 16 (8 reported on some Android devices), host contexts included, and evicts the oldest,
+ * which is usually the host's. Hidden and disconnected editors hold none, so this counts visible ones.
+ */
+export const DEFAULT_CONTEXT_BUDGET = 2;
+
+/**
+ * The page-wide registry of live WebGL contexts. It is stored on `globalThis` under a
+ * `Symbol.for` key, so every copy of Pixiful on the page (separate bundles, versions) shares it.
+ * A host may lower or raise `budget` before mounting editors.
+ */
+export interface ContextRegistry {
+  budget: number;
+  readonly live: Set<object>;
+  /** Set after a context was lost that Pixiful did not release (an eviction signal): no new contexts this session. */
+  backoff: boolean;
+}
+
+export const CONTEXT_REGISTRY_KEY = Symbol.for("pixiful.webgl-contexts");
+
+export function contextRegistry(scope: object = globalThis): ContextRegistry {
+  const holder = scope as Record<symbol, ContextRegistry | undefined>;
+  let reg = holder[CONTEXT_REGISTRY_KEY];
+  if (!reg || !(reg.live instanceof Set)) {
+    reg = { budget: DEFAULT_CONTEXT_BUDGET, live: new Set(), backoff: false };
+    holder[CONTEXT_REGISTRY_KEY] = reg;
+  }
+  return reg;
+}
+
+/** Takes one context slot for `owner`; false when the page budget is spent. Idempotent. */
+export function acquireContext(owner: object, reg: ContextRegistry = contextRegistry()): boolean {
+  if (reg.live.has(owner)) return true;
+  if (reg.backoff || reg.live.size >= reg.budget) return false;
+  reg.live.add(owner);
+  return true;
+}
+
+export function releaseContext(owner: object, reg: ContextRegistry = contextRegistry()): void {
+  reg.live.delete(owner);
+}
+
+/** Records an eviction signal: editors mounted later on this page use Canvas 2D. */
+export function backOff(reg: ContextRegistry = contextRegistry()): void {
+  reg.backoff = true;
+}
+
+// ------------------------------------------------------------ context loss
+
+/** How many times an editor takes its GPU backend back after a context loss and restore. */
+export const LOSS_RETRIES = 2;
+
+/**
+ * Context-loss policy of one editor. A loss demotes to Canvas 2D at once; a restore promotes back
+ * only while the page is visible (a hidden page waits until it is shown), at most `LOSS_RETRIES`
+ * times. After that, or after a loss without a restore, the GPU backend is never used again.
+ */
+export class LossPolicy {
+  lost = false;
+  private restored = false;
+  retriesLeft = LOSS_RETRIES;
+
+  onLost(): void {
+    this.lost = true;
+    this.restored = false;
+  }
+
+  onRestored(): void {
+    if (this.lost) this.restored = true;
+  }
+
+  /** True when the GPU backend may be used now; consumes a retry when it ends a loss. */
+  take(visible: boolean): boolean {
+    if (!this.lost) return true;
+    if (!this.restored || !visible || this.retriesLeft <= 0) return false;
+    this.retriesLeft--;
+    this.lost = this.restored = false;
+    return true;
+  }
+
+  /** True when the GPU backend can never be used again (release its context). */
+  get exhausted(): boolean {
+    return this.lost && this.retriesLeft <= 0;
+  }
 }
 
 /** Reads a renderer preference from a string (option, attribute or `?pixiful-renderer=`); unknown values mean `auto`. */
@@ -109,12 +231,23 @@ export function parseRenderer(value: string | null | undefined): RendererPrefere
   return RENDERER_PREFERENCES.includes(value as RendererPreference) ? (value as RendererPreference) : undefined;
 }
 
-/** The page-wide test and support override `?pixiful-renderer=canvas2d`, when present and valid. */
-export function rendererOverride(search: string | undefined): RendererPreference | undefined {
-  if (!search) return;
+/**
+ * The page-wide test and support override: `?pixiful-renderer=<value>` in the page URL, else a
+ * `pixiful-renderer` entry in `localStorage` (`stored`), when present and valid.
+ */
+export function rendererOverride(search: string | undefined, stored?: string | null): RendererPreference | undefined {
   try {
-    return parseRenderer(new URLSearchParams(search).get("pixiful-renderer"));
+    return parseRenderer(search ? new URLSearchParams(search).get("pixiful-renderer") : null) ?? parseRenderer(stored);
   } catch {
     return;
+  }
+}
+
+/** Reads `localStorage["pixiful-renderer"]`, or null where storage is unavailable. */
+export function storedRenderer(): string | null {
+  try {
+    return globalThis.localStorage?.getItem("pixiful-renderer") ?? null;
+  } catch {
+    return null;
   }
 }

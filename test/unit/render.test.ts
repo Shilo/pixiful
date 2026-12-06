@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { LEVELS, ViewModel, nearestLevel } from "../../src/ui/render/view-model.js";
 import { checkerCellDoc, gridReadable, makePlan, readPixelTheme, samePixels, visibleArt, type PixelTheme, type PlanInput } from "../../src/ui/render/plan.js";
-import { backendChain, chooseBackend, parseRenderer, rendererOverride } from "../../src/ui/render/backend.js";
+import {
+  acquireContext, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
+  fitsTexture, LOSS_RETRIES, LossPolicy, parseRenderer, releaseContext, rendererOverride, type BackendKind,
+} from "../../src/ui/render/backend.js";
+import { FrameSource, sliceBudget } from "../../src/ui/render/frame-source.js";
 import { Canvas2DBackend } from "../../src/ui/render/canvas2d.js";
 
 const THEME: PixelTheme = { bed: "#555", checkA: "#ccc", checkB: "#aaa", shadow: "rgba(0,0,0,0.38)", grid: "rgba(0, 0, 0, 0.18)", edge: "rgba(0, 0, 0, 0.18)" };
@@ -159,23 +163,116 @@ describe("FramePlan", () => {
 });
 
 describe("backend selection", () => {
-  it("falls back to Canvas 2D, the only backend so far", () => {
-    for (const p of ["auto", "canvas2d", "webgl2", "webgpu"] as const) expect(chooseBackend(p)).toBe("canvas2d");
-  });
-
-  it("walks the chain from the preference down to Canvas 2D", () => {
+  it("auto tries WebGL 2, then WebGPU, then Canvas 2D; an explicit backend falls back down webgpu → webgl2 → canvas2d", () => {
     const all = ["webgpu", "webgl2", "canvas2d"] as const;
-    expect(backendChain("auto", all)).toEqual(["webgpu", "webgl2", "canvas2d"]);
+    expect(backendChain("auto", all)).toEqual(["webgl2", "webgpu", "canvas2d"]);
+    expect(backendChain("webgpu", all)).toEqual(["webgpu", "webgl2", "canvas2d"]);
     expect(backendChain("webgl2", all)).toEqual(["webgl2", "canvas2d"]);
     expect(backendChain("canvas2d", all)).toEqual(["canvas2d"]);
     expect(backendChain("webgpu", ["canvas2d", "webgl2"])).toEqual(["webgl2", "canvas2d"]);
+    expect(backendChain("webgl2", [])).toEqual(["canvas2d"]);
   });
 
-  it("reads the page override and ignores unknown values", () => {
+  it("this version has WebGL 2 and Canvas 2D: every preference but canvas2d picks WebGL 2", () => {
+    for (const p of ["auto", "webgl2", "webgpu"] as const) expect(chooseBackend(p)).toBe("webgl2");
+    expect(chooseBackend("canvas2d")).toBe("canvas2d");
+  });
+
+  it("skips a refused GPU backend and never refuses Canvas 2D", () => {
+    const all = ["webgpu", "webgl2", "canvas2d"] as const;
+    const refuse = (gone: BackendKind[]) => (k: BackendKind) => (gone.includes(k) ? "budget" as const : null);
+    expect(chooseBackend("auto", refuse(["webgl2"]), all)).toBe("webgpu");
+    expect(chooseBackend("auto", refuse(["webgl2", "webgpu"]), all)).toBe("canvas2d");
+    expect(chooseBackend("webgpu", refuse(["webgpu"]), all)).toBe("webgl2");
+    expect(chooseBackend("webgl2", () => "caveat", all)).toBe("canvas2d");
+  });
+
+  it("checks the document against the maximum texture size", () => {
+    expect(fitsTexture(4096, 4096, 10)).toBe(true);
+    expect(fitsTexture(4096, 4097, 10)).toBe(false);
+    expect(fitsTexture(4096, 10, 4097)).toBe(false);
+  });
+
+  it("reads the page override, then the stored override, and ignores unknown values", () => {
     expect(rendererOverride("?a=1&pixiful-renderer=canvas2d")).toBe("canvas2d");
     expect(rendererOverride("?pixiful-renderer=metal")).toBeUndefined();
     expect(rendererOverride(undefined)).toBeUndefined();
+    expect(rendererOverride("", "webgl2")).toBe("webgl2");
+    expect(rendererOverride("?pixiful-renderer=canvas2d", "webgl2")).toBe("canvas2d");
+    expect(rendererOverride(undefined, "metal")).toBeUndefined();
     expect(parseRenderer("webgpu")).toBe("webgpu");
+  });
+});
+
+describe("page-wide WebGL context registry", () => {
+  it("is shared through a Symbol.for key, so separate bundles see one registry", () => {
+    const scope = {};
+    const reg = contextRegistry(scope);
+    expect(reg.budget).toBe(DEFAULT_CONTEXT_BUDGET);
+    expect(DEFAULT_CONTEXT_BUDGET).toBe(2);
+    expect((scope as Record<symbol, unknown>)[Symbol.for("pixiful.webgl-contexts")]).toBe(reg);
+    expect(CONTEXT_REGISTRY_KEY).toBe(Symbol.for("pixiful.webgl-contexts"));
+    expect(contextRegistry(scope)).toBe(reg);
+  });
+
+  it("grants up to the budget, is idempotent per owner, and frees a slot on release", () => {
+    const reg = contextRegistry({});
+    const [a, b, c] = [{}, {}, {}];
+    expect(acquireContext(a, reg)).toBe(true);
+    expect(acquireContext(a, reg)).toBe(true);
+    expect(acquireContext(b, reg)).toBe(true);
+    expect(acquireContext(c, reg)).toBe(false);
+    releaseContext(a, reg);
+    expect(acquireContext(c, reg)).toBe(true);
+    reg.budget = 0;
+    expect(acquireContext(a, reg)).toBe(false);
+  });
+
+  it("backs off after an eviction: no new contexts, existing owners keep theirs", () => {
+    const reg = contextRegistry({});
+    const [a, b] = [{}, {}];
+    expect(acquireContext(a, reg)).toBe(true);
+    backOff(reg);
+    expect(acquireContext(a, reg)).toBe(true);
+    expect(acquireContext(b, reg)).toBe(false);
+  });
+});
+
+describe("context loss policy", () => {
+  it("demotes on loss and promotes only after a restore while visible, at most twice", () => {
+    const p = new LossPolicy();
+    expect(p.take(true)).toBe(true);
+    for (let i = 0; i < LOSS_RETRIES; i++) {
+      p.onLost();
+      expect(p.take(true)).toBe(false); // lost, no restore yet
+      p.onRestored();
+      expect(p.take(false)).toBe(false); // hidden: wait until shown
+      expect(p.take(true)).toBe(true);
+      expect(p.take(true)).toBe(true); // in use again, no retry spent
+    }
+    expect(p.exhausted).toBe(false);
+    p.onLost();
+    expect(p.exhausted).toBe(true);
+    p.onRestored();
+    expect(p.take(true)).toBe(false);
+  });
+
+  it("ignores a restore without a loss", () => {
+    const p = new LossPolicy();
+    p.onRestored();
+    expect(p.take(true)).toBe(true);
+    expect(p.retriesLeft).toBe(LOSS_RETRIES);
+  });
+});
+
+describe("recomposite slice budget", () => {
+  it("spends a share of the display's frame interval, clamped", () => {
+    expect(sliceBudget([])).toBeCloseTo(10, 0); // no data: assume 60 Hz
+    expect(sliceBudget([16.7, 33.3, 16.6, 50])).toBeCloseTo(9.96, 1); // 60 Hz with skipped frames
+    expect(sliceBudget([8.3, 8.4, 25])).toBeCloseTo(4.98, 1); // 120 Hz
+    expect(sliceBudget([33.4])).toBe(FrameSource.RECOMPOSITE_BUDGET_MS); // 30 Hz: capped
+    expect(sliceBudget([4.2])).toBe(3); // 240 Hz: floor
+    expect(sliceBudget([0.5, 16.7])).toBeCloseTo(10, 0); // ignores same-frame callbacks
   });
 });
 
