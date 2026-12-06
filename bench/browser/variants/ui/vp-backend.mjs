@@ -1,7 +1,8 @@
-// The real editor's render backends head to head (docs/research/stack-refactor/11-webgl2-backend.md).
-// Pick the backend with a query on the variant name, e.g.
-//   --variants "ui/vp-backend?renderer=canvas2d,ui/vp-backend?renderer=webgl2"
-// It is set through the `pixiful-renderer` localStorage override before the editor mounts.
+// The real editor's render backends head to head (docs/research/stack-refactor/11-webgl2-backend.md,
+// 15-webgpu-backend.md). Pick the backend with a query on the variant name, e.g.
+//   --variants "ui/vp-backend?renderer=canvas2d,ui/vp-backend?renderer=webgl2,ui/vp-backend?renderer=webgpu"
+// It is set through the `pixiful-renderer` localStorage override before the editor mounts. WebGPU
+// starts on its stand-in (WebGL 2) and swaps in when its device is ready; setup waits for the swap.
 // Params: res (1080 | 2160), layers, op:
 //   stroke   one pencil segment per animation frame (pointer moves over the existing image)
 //   overlay  an overlay-only frame per animation frame (what an ants tick or hover costs)
@@ -10,6 +11,10 @@
 //   frame    next animation frame ('.'): time until the new frame is fully on screen
 //   open     switch to another, already built HD document (adoptDocument, the path a re-inserted
 //            element takes): time until it is fully on screen
+//   init     mount a new (default-size) editor: time until the asked backend presents its first
+//            frame, after the swap for WebGPU. Each sample starts without a WebGPU device (the
+//            last one is destroyed), so it includes requesting the device. metrics.first is the
+//            time to the first frame of any backend (the stand-in's for WebGPU).
 // For the per-frame ops a sample is the main-thread work of one frame: from the start of a rAF
 // callback registered before the viewport's to a task after that frame (input, the viewport draw,
 // style, layout, paint record). GPU work runs asynchronously and shows only through the frame
@@ -18,9 +23,30 @@
 import { adoptHd, setupHd } from "./_hd.mjs";
 import { docToClient, key, nextTask, pointer, settle, workspace } from "./_editor.mjs";
 
-export const meta = { description: "Real editor: Canvas 2D vs WebGL 2 backend frames" };
+export const meta = { description: "Real editor: Canvas 2D vs WebGL 2 vs WebGPU backend frames" };
 
 const raf = () => new Promise((r) => requestAnimationFrame(r));
+const rendererOf = (el) => el.shadowRoot.querySelector(".stage")?.dataset.renderer;
+
+/** Waits (animation frames, at most `ms`) until the editor draws with `kind`. */
+async function until(el, kind, ms = 10_000) {
+  const t = performance.now();
+  while (rendererOf(el) !== kind && performance.now() - t < ms) await raf();
+  return rendererOf(el) === kind;
+}
+
+/** Destroys the page's shared WebGPU device, so the next WebGPU editor requests a new one. */
+async function dropDevice() {
+  const reg = globalThis[Symbol.for("pixiful.webgpu-device")];
+  const p = reg?.request;
+  if (!p) return;
+  reg.request = null;
+  try {
+    (await p).device.destroy();
+  } catch {
+    // No device was created.
+  }
+}
 
 export async function setup(params, ctx) {
   const renderer = new URL(import.meta.url).searchParams.get("renderer") ?? "auto";
@@ -29,7 +55,9 @@ export async function setup(params, ctx) {
     s.el.setTool("pencil");
     s.el.setBrushSize(4);
   });
+  if (renderer === "webgpu") await until(s.el, "webgpu");
   localStorage.removeItem("pixiful-renderer");
+  s.renderer = renderer;
   s.vp = workspace(s.el).viewport;
   s.op = params.op ?? "stroke";
   s.res = Number(params.res ?? 1080);
@@ -37,6 +65,12 @@ export async function setup(params, ctx) {
   const got = s.el.shadowRoot.querySelector(".stage").dataset.renderer;
   if (renderer !== "auto" && got !== renderer) throw new Error(`asked for ${renderer}, editor uses ${got}`);
   ctx.state.renderer = got;
+  if (s.op === "init") {
+    // Only the timed editors use the device from here on.
+    s.el.remove();
+    s.el = null;
+    await settle(2);
+  }
   if (s.op === "frame" && s.vp.editor.doc.frames.length < 2) throw new Error("op=frame needs frames>=2");
   if (s.op === "open") {
     // Two documents built up front, so a sample times the open, not building the pixels.
@@ -68,6 +102,33 @@ async function rafLoop(frames, apply) {
   return { work, interval };
 }
 
+/** Mounts a new editor on `renderer`; returns ms to its first frame and to the asked backend presenting. */
+async function mountTimed(root, renderer) {
+  await dropDevice();
+  localStorage.setItem("pixiful-renderer", renderer);
+  const el = document.createElement("pixiful-editor");
+  el.style.cssText = "display:block;width:100%;height:100%";
+  const t = performance.now();
+  root.append(el);
+  await el.ready;
+  localStorage.removeItem("pixiful-renderer");
+  let first = 0;
+  const target = renderer === "auto" ? null : renderer;
+  for (let i = 0; i < 2000; i++) {
+    const view = el.shadowRoot.querySelector(".stage canvas")?.dataset.view;
+    if (view && !first) first = performance.now() - t;
+    if (first && (!target || rendererOf(el) === target)) break;
+    await raf();
+  }
+  if (target && rendererOf(el) !== target) throw new Error(`asked for ${target}, editor uses ${rendererOf(el)}`);
+  // The frame drawn by the asked backend is presented with the next one.
+  await raf();
+  const shown = performance.now() - t;
+  el.remove();
+  await nextTask();
+  return { first, shown };
+}
+
 /** Wall time from `act()` until the picture is complete (no recomposite pending) and presented. */
 async function untilShown(s, act) {
   const t = performance.now();
@@ -82,6 +143,12 @@ export async function run(n, ctx) {
   const s = ctx.state;
   const out = { samples: [], metrics: { interval: [] } };
   for (let k = 0; k < n; k++) {
+    if (s.op === "init") {
+      const r = await mountTimed(ctx.root, s.renderer);
+      out.samples.push(r.shown);
+      (out.metrics.first ??= []).push(r.first);
+      continue;
+    }
     if (s.op === "frame") {
       out.samples.push(await untilShown(s, () => key(s.canvas, ".")));
       continue;
