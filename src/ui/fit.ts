@@ -73,10 +73,14 @@ export interface FitTarget {
    * only when they are equal.
    */
   snap?: (scale: number) => number;
+  /** Room units per CSS pixel (the device pixel ratio when the room is in device pixels); 1 when omitted. */
+  pixel?: number;
 }
 
 /** Share of the largest fit that a more centered fit may give up: well below what anyone can see. */
 const NEAR_FIT = 0.005;
+/** CSS pixels a more centered fit may give up on small artwork, where 0.5% is under a pixel. */
+const NEAR_PIXELS = 2;
 /** Pixels nearer the center a fit must land for each pixel of size it gives up. */
 const CENTER_PER_PIXEL = 10;
 
@@ -85,10 +89,11 @@ const CENTER_PER_PIXEL = 10;
  *
  * With a `target`, the rectangles that fit the artwork largest qualify, so a
  * panel shrinks or moves the artwork only when it would actually overlap it.
- * Fits within NEAR_FIT of the largest (or within one room unit, a device pixel,
- * for tiny artwork) are close enough to compete on centering, so a centered
+ * Fits within NEAR_FIT of the largest, or less than NEAR_PIXELS CSS px short of
+ * it on small artwork, are close enough to compete on centering, so a centered
  * placement is not traded for a sliver of size (684 px pinned against the tool
- * rail over 683 px centered). A smaller one wins only by landing more than
+ * rail over 683 px centered, or 73 px squeezed between the top bars of a
+ * 320×200 embed over 72 px centered below them). A smaller one wins only by landing more than
  * CENTER_PER_PIXEL px nearer the preferred center, in plain distance, for each
  * pixel of its longest side it gives up; any real gain in size still wins.
  * Remaining ties go to the larger fit, then the larger area. Without a target,
@@ -115,7 +120,7 @@ export function findSafeArea({ bounds: b, obstacles }: FitRoom, target?: FitTarg
   const longest = target ? Math.max(target.width, target.height) : 1;
   const snap = target?.snap ?? ((scale: number) => scale);
   const near = target?.snap ? (scale: number, max: number) => scale >= max
-    : (scale: number, max: number) => max - scale < Math.max(1 / longest, max * NEAR_FIT);
+    : (scale: number, max: number) => max - scale < Math.max((NEAR_PIXELS * (target?.pixel ?? 1)) / longest, max * NEAR_FIT);
   type Candidate = { box: Box; scale: number; area: number };
   let candidates: Candidate[] = [];
   let maxScale = 0;
