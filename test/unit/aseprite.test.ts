@@ -254,6 +254,39 @@ describe("Aseprite save after edits", () => {
     expect([view.getInt32(file.slices[0]!.keys[0]!.at + 4, true), view.getInt32(file.slices[0]!.keys[0]!.at + 8, true)]).toEqual([1 + 4 - 1, 1 + 2]);
   });
 
+  it("writes large cels compressed concurrently in their own order, also without workers", async () => {
+    // 2 MiB per cel: over the worker pool's threshold, so these go through deflateLarge (here on this thread).
+    const doc = new PixelDocument({ width: 1024, height: 512 });
+    doc.addLayer("top");
+    doc.addFrame();
+    let seed = 3;
+    for (const layer of doc.layers) {
+      for (const frame of doc.frames) {
+        const e = doc.beginEdit(layer.id, frame.id, "fill");
+        const data = e.buffer.data;
+        for (let i = 0; i < data.length; i++) {
+          seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+          data[i] = i % 5 === 0 ? 0 : ((seed & 1 ? 255 : 80) << 24 | (seed >>> 8)) >>> 0;
+        }
+        e.touch({ x: 0, y: 0, w: 1024, h: 512 });
+        e.commit();
+      }
+    }
+    // A small cel between the large ones is written on this thread in the same loop.
+    const small = doc.beginEdit(doc.layers[1]!.id, doc.frames[1]!.id, "paint");
+    small.buffer.data.fill(0);
+    small.buffer.set(3, 4, rgba(9, 8, 7));
+    small.touch({ x: 0, y: 0, w: 1024, h: 512 });
+    small.commit();
+    const back = await reopen(doc);
+    for (const layer of doc.layers) {
+      for (const frame of doc.frames) {
+        const i = doc.layers.indexOf(layer), f = doc.frames.indexOf(frame);
+        expect([...back.cel(back.layers[i]!.id, back.frames[f]!.id).data].every((v, p) => v === doc.cel(layer.id, frame.id).data[p]), `layer ${i} frame ${f}`).toBe(true);
+      }
+    }
+  });
+
   it("writes a new Pixiful drawing as an RGBA sprite", async () => {
     const doc = new PixelDocument({ width: 7, height: 5 });
     doc.addLayer("ink");

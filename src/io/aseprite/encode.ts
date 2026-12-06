@@ -18,7 +18,7 @@ import {
   type AseCel, type AseFile, type AseLayer, type ChunkGroup, type Range,
 } from "./reader.js";
 import { SourcePixels, blendName, celShownAt, isBackground, ownVisible, renderGroup } from "./render.js";
-import { deflate } from "./zlib.js";
+import { LARGE_CEL_BYTES, deflate, deflateLarge } from "./zlib.js";
 
 class Out {
   buf = new Uint8Array(1 << 16);
@@ -530,6 +530,39 @@ export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
     encoded.clear();
   }
   const promoted = !!file && depth !== file.header.depth;
+  /** The cel written for a record in an output frame (an indexed Background promoted to RGBA is written from its pixels). */
+  const planAt = (rec: LayerRecord, fo: number): CelPlan | null => {
+    const c = rec.cels.get(fo);
+    if (!c) return null;
+    // An indexed Background fills the canvas with its transparent entry, also around a smaller cel:
+    // as RGBA it is written from the pixels Pixiful shows.
+    if (c.kind === "source" && promoted && rec.flags & LAYER_FLAG.background && c.part) {
+      const buffer = doc.peekCel(c.part.id, frames[fo]!.id);
+      return buffer ? { kind: "pixels", buffer, z: c.z, userData: c.data.group, part: c.part } : null;
+    }
+    return c;
+  };
+  type PixelsPlan = Extract<CelPlan, { kind: "pixels" }>;
+  const pixelsOf = (c: PixelsPlan, rec: LayerRecord, fo: number) => encoded.get(c) ?? mapPixels(c, rec, depth, framePalette(fo), ti, W, H)!;
+  const boundsOf = (c: PixelsPlan, rec: LayerRecord) =>
+    (rec.flags & LAYER_FLAG.background) !== 0 ? { x: 0, y: 0, w: W, h: H } : contentBounds(c.buffer);
+  // Large cels start compressing at once, on the worker pool's cores, and are written in order below.
+  type Early = { bounds: { x: number; y: number; w: number; h: number }; packed: Promise<Uint8Array> };
+  const pending = new Map<LayerRecord, Map<number, Early>>();
+  for (let fo = 0; fo < frames.length; fo++) {
+    for (const rec of records) {
+      const c = planAt(rec, fo);
+      if (c?.kind !== "pixels") continue;
+      const bounds = boundsOf(c, rec);
+      if (!bounds || bounds.w * bounds.h * (depth / 8) < LARGE_CEL_BYTES) continue;
+      // Built when a worker takes the job; a buffer already mapped is copied, since the worker detaches it.
+      const packed = deflateLarge(() => encoded.get(c)?.slice() ?? pixelsOf(c, rec, fo));
+      packed.catch(() => {}); // awaited in order below; an earlier failure must not leave this one unhandled
+      const byFrame = pending.get(rec) ?? new Map<number, Early>();
+      byFrame.set(fo, { bounds, packed });
+      pending.set(rec, byFrame);
+    }
+  }
 
   // ------------------------------------------------------------ write
   const out = new Out();
@@ -579,16 +612,9 @@ export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
     }
     // Cels
     for (const rec of records) {
-      let c = rec.cels.get(fo);
+      const c = planAt(rec, fo);
       if (!c) continue;
       const li = layerIndex.get(rec)!;
-      // An indexed Background fills the canvas with its transparent entry, also around a smaller cel:
-      // as RGBA it is written from the pixels Pixiful shows.
-      if (c.kind === "source" && promoted && rec.flags & LAYER_FLAG.background && c.part) {
-        const buffer = doc.peekCel(c.part.id, frames[fo]!.id);
-        if (!buffer) continue;
-        c = { kind: "pixels", buffer, z: c.z, userData: c.data.group, part: c.part };
-      }
       if (c.kind === "source") {
         const seen = emitted.get(rec) ?? new Map<number, number>();
         emitted.set(rec, seen);
@@ -612,15 +638,15 @@ export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
         w.copyCelExtras(file!.bytes, c.data.group, dx, dy);
         continue;
       }
-      const bg = (rec.flags & LAYER_FLAG.background) !== 0;
-      const bounds = bg ? { x: 0, y: 0, w: W, h: H } : contentBounds(c.buffer);
+      const early = pending.get(rec)?.get(fo);
+      const bounds = early?.bounds ?? boundsOf(c, rec);
       if (!bounds) continue;
-      const pixels = encoded.get(c) ?? mapPixels(c, rec, depth, framePalette(fo), ti, W, H)!;
+      const packed = early ? await early.packed : await deflate(pixelsOf(c, rec, fo));
       const at = w.begin(CHUNK.cel);
       celFields(out, li, bounds.x, bounds.y, 255, CEL_TYPE.compressed, c.z);
       out.u16(bounds.w);
       out.u16(bounds.h);
-      out.bytes(await deflate(pixels));
+      out.bytes(packed);
       w.end(at);
       if (c.userData) w.copyUserData(file!.bytes, c.userData);
     }

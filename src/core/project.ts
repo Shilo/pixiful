@@ -6,6 +6,7 @@
  */
 import { PixelBuffer } from "./buffer.js";
 import { fromBase64 as decodeBase64, pipeBytes, StreamLimitError, toBase64, yieldToEventLoop } from "./codec.js";
+import { inPool, POOL_MIN_BYTES } from "./codec-offload.js";
 import { parseHex, toHex } from "./color.js";
 import { BLEND_MODES, MAX_SIZE, PixelDocument, ensureBlendModes, type DocumentOrigin, type Frame, type Layer, type SourceRef } from "./document.js";
 import type { HistoryOptions } from "./history.js";
@@ -238,27 +239,6 @@ function sourceRef(v: unknown): SourceRef | undefined {
 const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1);
 
 type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
-
-/** Cels at least this large (raw bytes; 512x512) compress and inflate in the worker pool when it runs. */
-const POOL_MIN_BYTES = 1 << 20;
-let poolModule: Promise<typeof import("./codec-pool.js") | null> | null = null;
-
-/**
- * Runs a job in the compression worker pool (src/core/codec-pool.ts, loaded on first use). Resolves
- * null when workers are unavailable here, so the caller runs the job on this thread.
- */
-async function inPool(op: "deflate" | "inflate", bytes: () => Uint8Array<ArrayBuffer>, expected?: number): Promise<Uint8Array | null> {
-  if (typeof Worker === "undefined") return null;
-  poolModule ??= import("./codec-pool.js").catch(() => null);
-  const pool = await poolModule;
-  if (!pool) return null;
-  try {
-    return await pool.run(op, bytes, expected);
-  } catch (e) {
-    if (e instanceof pool.PoolUnavailable) return null;
-    throw e;
-  }
-}
 
 async function compress(data: Uint8Array): Promise<Uint8Array | null> {
   if (typeof CompressionStream === "undefined") return null;
