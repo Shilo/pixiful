@@ -64,6 +64,20 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("PixelLab models", () => {
+  it("states prices as the size-dependent ranges measured or listed in docs/research/ai/pixellab-api.md", () => {
+    const models = createPixelLabProvider(KEY).models({ signal: new AbortController().signal, fetch: fetch }) as readonly any[];
+    expect(Object.fromEntries(models.map((m) => [m.id, m.costHint]))).toEqual({
+      "pixel-art": "≈ $0.006–0.02 per image", "pixel-art-pro-flash": "≈ $0.02–0.04 per image", "pixel-art-pro": "≈ $0.08–0.15 per run",
+    });
+    expect(Object.fromEntries(models[0].actions.map((a: any) => [a.id, a.costHint]))).toEqual({
+      "remove-background": "≈ $0.005–0.01", pixelate: "≈ $0.006–0.012", animate: "≈ $0.02–0.18", "animate-long": "≈ $0.01–0.06",
+      rotations: "≈ $0.03–0.04", rotate: "≈ $0.01–0.02", resize: "≈ $0.01–0.02",
+      // 0.1 generation each.
+      "reduce-colors": "≈ $0.001", "clean-up": "≈ $0.001", unzoom: "≈ $0.001", "reduce-colors-frames": "≈ $0.001",
+      "match-style": "≈ $0.08–0.15", "normal-map": "≈ $0.001–0.005", "edit-frames": "≈ $0.08–0.15", "fill-between": "≈ $0.08", "copy-look": "≈ $0.08–0.15",
+    });
+  });
+
   it("declares three models with limits and the shared action list", () => {
     const models = createPixelLabProvider(KEY).models({ signal: new AbortController().signal, fetch: fetch }) as readonly any[];
     expect(models.map((m) => m.id)).toEqual(["pixel-art", "pixel-art-pro-flash", "pixel-art-pro"]);
@@ -113,7 +127,7 @@ describe("PixelLab models", () => {
     expect(a("clean-up").limits).toEqual({ maxWidth: 4096, maxHeight: 4096, maxArea: 1_048_576 });
     expect(a("unzoom").limits).toEqual({ maxWidth: 4096, maxHeight: 4096, maxArea: 4_194_304, minSide: 32, minArea: 65_536 });
     // Convert to pixel art follows the model: Pro and Pro Flash choose the size and take a style hint.
-    expect(a("pixelate", 0)).toMatchObject({ prompt: "none", costHint: "≈ $0.01" });
+    expect(a("pixelate", 0)).toMatchObject({ prompt: "none", costHint: "≈ $0.006–0.012" });
     expect(a("pixelate", 1)).toMatchObject({ prompt: "optional", costHint: "≈ $0.03" });
     expect(a("pixelate", 2)).toMatchObject({ prompt: "optional", costHint: "≈ $0.16" });
     expect(models[1].options.map((o: any) => o.id)).toEqual(["maxColors", "keepColors"]);

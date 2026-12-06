@@ -37,11 +37,11 @@ describe("cost beside Generate", () => {
     expect(visibleCost(undefined, undefined)).toBeNull();
   });
 
-  it("only PixelLab's expensive runs (Pro, the Pro actions, Convert to pixel art on Pro and a long animation) show their cost", async () => {
+  it("only PixelLab's expensive runs (Pro, the Pro actions, Convert to pixel art on Pro and the animations) show their cost", async () => {
     const shown = (await createPixelLabProvider("k").models({ signal: new AbortController().signal, fetch: fetch })).flatMap((m) => [[m.label, m.costHint] as const, ...(m.actions ?? []).map((a) => [a.label, a.costHint] as const)])
       .filter(([, hint]) => visibleCost(undefined, hint)).map(([label]) => label);
     expect([...new Set(shown)].sort()).toEqual([
-      "Convert to pixel art", "Copy this frame's look to all frames", "Draw in this style", "Edit all frames", "Fill in between", "Make a long animation", "Pixel art Pro",
+      "Convert to pixel art", "Copy this frame's look to all frames", "Draw in this style", "Edit all frames", "Fill in between", "Make a long animation", "Make it move", "Pixel art Pro",
     ]);
   });
 });

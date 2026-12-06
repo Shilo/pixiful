@@ -114,7 +114,7 @@ const PIXELATE: AiActionInfo = {
     choice("scale", "Pixel size", [["1", "1 pixel"], ["2", "2 pixels"], ["4", "4 pixels"], ["8", "8 pixels"]], "How many canvas pixels each new pixel covers.", "1"),
     { id: "fixer", label: "Stay close to the original", type: "boolean", default: false },
   ],
-  costHint: "≈ $0.01",
+  costHint: "≈ $0.006–0.012",
 };
 
 /** Pro and Pro Flash: the pixel size is found automatically, and words can steer the style. */
@@ -139,7 +139,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "image",
     limits: { maxWidth: 400, maxHeight: 400 },
     options: [{ id: "complex", label: "Detailed edges", type: "boolean", default: false, hint: "Slower; better for busy backgrounds." }],
-    costHint: "≈ $0.006",
+    costHint: "≈ $0.005–0.01",
   },
   PIXELATE,
   {
@@ -153,7 +153,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "frames",
     limits: { maxWidth: 256, maxHeight: 256 },
     options: [{ id: "frames", label: "Frames", type: "number", min: 4, max: 16, step: 2, default: 8 }],
-    costHint: "≈ $0.02 and up",
+    costHint: "≈ $0.02–0.18",
     timeoutMs: JOB_TIMEOUT,
   },
   {
@@ -168,7 +168,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "frames",
     limits: { maxWidth: 256, maxHeight: 256 },
     options: [{ id: "frames", label: "Frames", type: "number", min: 4, max: 40, step: 4, default: 16 }, FACING, VIEW],
-    costHint: "≈ $0.01–0.05",
+    costHint: "≈ $0.01–0.06",
     timeoutMs: JOB_TIMEOUT,
   },
   {
@@ -181,7 +181,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "frames",
     limits: { maxWidth: 256, maxHeight: 256 },
     options: [choice("from", "Facing now", DIRECTIONS, undefined, "south")],
-    costHint: "≈ $0.02",
+    costHint: "≈ $0.03–0.04",
     timeoutMs: JOB_TIMEOUT,
   },
   {
@@ -198,7 +198,7 @@ const ACTIONS: readonly AiActionInfo[] = [
       choice("fromView", "View now", VIEWS, undefined, "side"),
       choice("toView", "New view", VIEWS, undefined, "side"),
     ],
-    costHint: "≈ $0.01",
+    costHint: "≈ $0.01–0.02",
   },
   {
     id: "resize",
@@ -214,7 +214,7 @@ const ACTIONS: readonly AiActionInfo[] = [
       { id: "width", label: "Width", type: "number", min: 16, max: 200, step: 1, default: 64 },
       { id: "height", label: "Height", type: "number", min: 16, max: 200, step: 1, default: 64 },
     ],
-    costHint: "≈ $0.01",
+    costHint: "≈ $0.01–0.02",
   },
   {
     id: "reduce-colors",
@@ -226,7 +226,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "image",
     limits: byArea(262_144),
     options: REDUCE,
-    costHint: "≈ $0.005",
+    costHint: "≈ $0.001",
   },
   {
     id: "clean-up",
@@ -237,7 +237,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "image",
     limits: byArea(1_048_576),
     options: [choice("strength", "Strength", [["0.1", "Subtle"], ["0.3", "Medium"], ["0.6", "Strong"]], "Stronger redraws more pixels.", "0.1")],
-    costHint: "≈ $0.005",
+    costHint: "≈ $0.001",
   },
   {
     id: "unzoom",
@@ -248,7 +248,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "image",
     limits: byArea(4_194_304, { minSide: 32, minArea: 65_536 }),
     options: [choice("quantize", "Colors", [["0", "Automatic"], ["-1", "Keep all"], "4", "8", "16", "32", "64"], "Keep all keeps every color the scale-down makes.", "0")],
-    costHint: "≈ $0.005",
+    costHint: "≈ $0.001",
   },
   {
     id: "match-style",
@@ -336,7 +336,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "frames",
     limits: byArea(131_072),
     options: REDUCE,
-    costHint: "≈ $0.005",
+    costHint: "≈ $0.001",
   },
 ];
 
@@ -357,7 +357,7 @@ const MODELS: readonly AiModelInfo[] = [
     maxPromptLength: 500,
     actions: ACTIONS,
     options: STYLE,
-    costHint: "≈ $0.006–0.01 per image",
+    costHint: "≈ $0.006–0.02 per image",
     timeoutMs: JOB_TIMEOUT,
   },
   {
