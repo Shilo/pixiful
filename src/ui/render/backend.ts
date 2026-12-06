@@ -84,8 +84,8 @@ export interface GpuBackend extends RenderBackend {
   /** Shows its canvas, or hides it and frees its screen-sized buffer while Canvas 2D stands in. */
   setVisible(on: boolean): void;
   /**
-   * Draws the last plan again and reads device pixels of the pixel layer (opaque RGBA, top row
-   * first) in the same task. For the test and diagnostic screen readback.
+   * Draws the last plan again into an offscreen buffer (nothing new is presented) and reads device
+   * pixels of the pixel layer (opaque RGBA, top row first). For the test and diagnostic readback.
    */
   readPixels(x: number, y: number, width: number, height: number): Uint8Array;
 }

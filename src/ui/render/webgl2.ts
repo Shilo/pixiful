@@ -25,14 +25,15 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
 // u[0] view (W, H, panX, panY)    u[1] doc (docW, docH, zoom, checker cell in doc px)
 // u[2] (grid, onion 0 alpha, edge, shadow sigma)    u[3] (shadow offset y, onion 1 alpha, art visible, 0)
 // u[4..9] bed, checkA, checkB, grid, edge, shadow (0..1 straight RGBA)
+// u[10] (first column, last row + 1) of the target: (0, H) on screen, a sub-rectangle for a readback
 const FS = `#version 300 es
 precision highp float;precision highp int;
-uniform vec4 u[10];uniform highp isampler2D map;uniform sampler2D art,on0,on1;out vec4 o;
+uniform vec4 u[11];uniform highp isampler2D map;uniform sampler2D art,on0,on1;out vec4 o;
 float erf1(float x){float a=.147,x2=x*x;return sign(x)*sqrt(1.-exp(-x2*(1.2732395+a*x2)/(1.+a*x2)));}
 float box(float x,float a,float b,float s){float k=.70710678/s;return .5*(erf1((b-x)*k)-erf1((a-x)*k));}
 void main(){
 vec2 pan=u[0].zw,D=u[1].xy;float z=u[1].z;
-ivec2 p=ivec2(int(gl_FragCoord.x),int(u[0].y-gl_FragCoord.y));vec2 c=vec2(p)+.5;
+ivec2 p=ivec2(int(gl_FragCoord.x+u[10].x),int(u[10].y-gl_FragCoord.y));vec2 c=vec2(p)+.5;
 ivec2 d=ivec2(texelFetch(map,ivec2(p.x,0),0).r,texelFetch(map,ivec2(p.y,1),0).r);
 vec3 col=u[4].rgb;
 if(d.x>=0&&d.y>=0){
@@ -105,7 +106,7 @@ export class WebGL2Backend implements GpuBackend {
   private readonly vector: () => CanvasRenderingContext2D;
   private vectorCtx: CanvasRenderingContext2D | null = null;
   private readonly registry: ContextRegistry;
-  private readonly uniforms = new Float32Array(40);
+  private readonly uniforms = new Float32Array(44);
   private loc: WebGLUniformLocation | null = null;
   private art: WebGLTexture | null = null;
   /** The texture shown as the artwork: `art`, or a kept playback frame. */
@@ -360,7 +361,8 @@ export class WebGL2Backend implements GpuBackend {
     this.render(plan);
   }
 
-  private render(p: FramePlan): void {
+  /** Draws the plan to the bound framebuffer, whose pixel (0, 0) is screen column `x0`, row `rowEnd - 1`. */
+  private render(p: FramePlan, x0 = 0, rowEnd = p.height, width = p.width, height = p.height): void {
     const gl = this.gl;
     this.updateMap(p);
     const u = this.uniforms;
@@ -374,7 +376,9 @@ export class WebGL2Backend implements GpuBackend {
     ]);
     const t = p.theme;
     [t.bed, t.checkA, t.checkB, t.grid, t.edge, t.shadow].forEach((css, i) => u.set(parseColor(css), 16 + i * 4));
-    gl.viewport(0, 0, p.width, p.height);
+    u[40] = x0;
+    u[41] = rowEnd;
+    gl.viewport(0, 0, width, height);
     gl.uniform4fv(this.loc, u);
     const bind = (unit: number, tex: WebGLTexture | null | undefined) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
@@ -391,10 +395,20 @@ export class WebGL2Backend implements GpuBackend {
     const out = new Uint8Array(width * height * 4);
     if (this.lost || !this.plan) return out;
     const gl = this.gl;
-    // The drawing buffer is not preserved after it is shown: draw again and read in this task.
-    this.render(this.plan);
+    // The shown drawing buffer is not preserved, and drawing to it would present a new frame:
+    // draw just the rectangle into an offscreen framebuffer and read that.
+    const fb = gl.createFramebuffer();
+    const rb = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, width, height);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb);
+    this.render(this.plan, x, y + height, width, height);
     const flipped = new Uint8Array(out.length);
-    gl.readPixels(x, this.canvas.height - y - height, width, height, gl.RGBA, gl.UNSIGNED_BYTE, flipped);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, flipped);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(fb);
+    gl.deleteRenderbuffer(rb);
     const row = width * 4;
     for (let r = 0; r < height; r++) out.set(flipped.subarray((height - 1 - r) * row, (height - r) * row), r * row);
     return out;
