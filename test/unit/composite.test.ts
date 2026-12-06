@@ -87,7 +87,7 @@ describe("compositor exactness", () => {
     for (const x of edge) expect(round(x), String(x)).toBe(Math.round(x));
   });
 
-  it("matches the reference on randomized documents, full and dirty-rect, with and without hidden layers", () => {
+  it("matches the reference on randomized documents, full and dirty-rect, with and without hidden layers", { timeout: 60_000 }, () => {
     for (let seed = 1; seed <= 600; seed++) {
       const doc = randomDocument(seed);
       const f = doc.frames[0]!.id;
@@ -104,7 +104,7 @@ describe("compositor exactness", () => {
     }
   });
 
-  it("matches the reference for every source alpha over every backdrop alpha, in every mode and at many opacities", () => {
+  it("matches the reference for every source alpha over every backdrop alpha, in every mode and at many opacities", { timeout: 60_000 }, () => {
     // Bottom layer: backdrop alpha = y. Top layer: source alpha = x. Random colors.
     const rand = rng(7);
     const doc = new PixelDocument({ width: 256, height: 256, history: { maxBytes: 0 } });

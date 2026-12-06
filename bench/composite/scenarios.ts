@@ -104,21 +104,26 @@ function stats(times: number[]): Timing {
   return { median: q(0.5), p95: q(0.95), n: s.length };
 }
 
-/** Runs `fn` until `budgetMs` is spent (at least `min`, at most `max` timed runs) after warmups. */
-export function time(fn: () => void, budgetMs: number, min = 5, max = 60): Timing {
+/**
+ * Times several implementations of the same work, interleaved (A B C A B C ...)
+ * so a change in machine load affects them all alike. Runs rounds until
+ * `budgetMs` is spent (at least `min`, at most `max` rounds) after warmups.
+ */
+export function timeAll(fns: Array<() => void>, budgetMs: number, min = 5, max = 60): Timing[] {
   const t0 = performance.now();
-  fn();
+  for (const fn of fns) fn();
   const first = performance.now() - t0;
-  const warm = first > 200 ? 1 : 3;
-  for (let i = 1; i < warm; i++) fn();
-  const times: number[] = [];
+  if (first < 200) for (let i = 0; i < 2; i++) for (const fn of fns) fn();
+  const times = fns.map(() => [] as number[]);
   const end = performance.now() + budgetMs;
-  while (times.length < max && (times.length < min || performance.now() < end)) {
-    const a = performance.now();
-    fn();
-    times.push(performance.now() - a);
+  for (let n = 0; n < max && (n < min || performance.now() < end); n++) {
+    fns.forEach((fn, j) => {
+      const a = performance.now();
+      fn();
+      times[j]!.push(performance.now() - a);
+    });
   }
-  return stats(times);
+  return times.map(stats);
 }
 
 export interface Row {
@@ -163,12 +168,12 @@ export function run(opts: RunOptions = {}): Row[] {
         const kinds: Array<[string, Rect | undefined]> = [["full", undefined]];
         for (const d of [64, 512]) if (d < w && d < h) kinds.push([`dirty ${d}`, { x: (w - d) >> 1, y: (h - d) >> 1, w: d, h: d }]);
         for (const [kind, rect] of kinds) {
-          for (const [impl, fn] of impls) {
-            const t = time(() => fn(rect), rect ? budget / 3 : budget);
-            const row = { size: `${w}x${h}`, layers, content, kind, impl, ...t };
+          const ts = timeAll(impls.map(([, fn]) => () => fn(rect)), (rect ? budget / 3 : budget) * impls.length);
+          impls.forEach(([impl], j) => {
+            const row = { size: `${w}x${h}`, layers, content, kind, impl, ...ts[j]! };
             rows.push(row);
             opts.log?.(row);
-          }
+          });
         }
       }
     }

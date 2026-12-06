@@ -41,10 +41,15 @@ const BELOW_HALF = 0.49999999999999994;
  */
 export const round = (x: number): number => (x === BELOW_HALF ? 0 : (x + 0.5) | 0);
 
-const SKIP = 0, COPY = 1, BLEND = 2;
+/**
+ * Per source alpha: skip it (no effect), copy it (effective alpha 1), or blend
+ * it. UNIT blends too, and over an opaque backdrop its result alpha
+ * `oa = sa + 1 * (1 - sa)` is exactly 1, so the division by oa drops out.
+ */
+const SKIP = 0, COPY = 1, BLEND = 2, UNIT = 3;
 
 interface NormalTable {
-  /** Per source alpha: SKIP, COPY or BLEND. */
+  /** Per source alpha: SKIP, COPY, BLEND or UNIT. */
   readonly mode: Uint8Array;
   /** (a / 255) * opacity, exactly as `blendOver` computes it. */
   readonly sa: Float64Array;
@@ -67,7 +72,7 @@ function normalTable(opacity: number): NormalTable {
     const s = (a / 255) * opacity;
     sa[a] = s;
     k[a] = 1 - s;
-    mode[a] = s <= 0 ? SKIP : s >= 1 ? COPY : BLEND;
+    mode[a] = s <= 0 ? SKIP : s >= 1 ? COPY : s + DA[255]! * k[a]! === 1 ? UNIT : BLEND;
     over0[a] = (Math.round(s * 255) & 255) << 24;
   }
   t = { mode, sa, k, over0 };
@@ -110,8 +115,17 @@ function normalOver(dst: Uint32Array, src: Uint32Array, w: number, r: Rect, opac
         dst[i] = (s & 0xffffff) | over0[a]!;
         continue;
       }
+      const sa = SA[a]!, k = K[a]!;
+      if (dA === 255 && m === UNIT) {
+        // da = 1, so d * da * k is d * k and oa is 1.
+        const r0 = round((s & 255) * sa + (d & 255) * k);
+        const g0 = round(((s >>> 8) & 255) * sa + ((d >>> 8) & 255) * k);
+        const b0 = round(((s >>> 16) & 255) * sa + ((d >>> 16) & 255) * k);
+        dst[i] = 0xff000000 | ((b0 & 255) << 16) | ((g0 & 255) << 8) | (r0 & 255);
+        continue;
+      }
       // blendOver, inlined: same operations, same order.
-      const sa = SA[a]!, k = K[a]!, da = DA[dA]!;
+      const da = DA[dA]!;
       const oa = sa + da * k;
       const r0 = round(((s & 255) * sa + (d & 255) * da * k) / oa);
       const g0 = round((((s >>> 8) & 255) * sa + ((d >>> 8) & 255) * da * k) / oa);
