@@ -78,7 +78,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   for (const d of defs) {
     const st = h("span", { class: "ai-provider-status" });
     rowStatus.set(d.id, st);
-    const radio = h("input", { type: "radio", name: "ai-provider", value: d.id, checked: d === current });
+    const radio = h("input", { type: "radio", name: "ai-provider", value: d.id, checked: d === current, hidden: defs.length === 1 });
     radio.addEventListener("change", () => {
       if (!radio.checked) return;
       current = d;
@@ -106,6 +106,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     autocomplete: "off", spellcheck: "false", autocapitalize: "off", autocorrect: "off", "aria-describedby": "ai-key-where",
     "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "", "data-form-type": "other",
   });
+  input.setAttribute("aria-errormessage", "ai-key-error");
   const keyLabel = h("label", { class: "ai-key-label" });
   const keyArea = h("div", { class: "ai-key" });
   const remember = h("input", { type: "checkbox", checked: persistence[0] === "device" });
@@ -115,6 +116,13 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     : [h("p", { class: "ai-risk", style: "padding:0;margin:0" }, `${persistence[0] === "device" ? "The key is kept on this device until you remove it."
       : persistence[0] === "session" ? "The key is kept until you close this tab." : "The key is kept until you close this page."} Your recent prompts are kept too.`)];
   const where = h("div", { class: "ai-where", id: "ai-key-where" });
+  /** Why the key wasn't saved, right under the field; the line is kept, so the dialog never jumps. */
+  const keyError = h("p", { class: "ai-key-error", id: "ai-key-error", role: "alert" });
+  const problem = (text: string): false => {
+    keyError.textContent = text;
+    input.setAttribute("aria-invalid", "true");
+    return false;
+  };
   const links = h("p", { class: "ai-links" });
   const saved = h("div", { class: "ai-saved" });
   const kept = h("p", { class: "ai-kept", role: "status", hidden: true }, "Couldn't save on this device; kept for this tab.");
@@ -131,8 +139,8 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   input.addEventListener("input", () => {
     syncPrimary();
     // "Paste an API key first." no longer applies once something is typed.
-    const err = dialog?.querySelector(".error-text");
-    if (err) err.textContent = "";
+    keyError.textContent = "";
+    input.removeAttribute("aria-invalid");
   });
 
   const renderKey = async () => {
@@ -177,7 +185,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
       );
     }
   };
-  keyArea.append(keyLabel, input, saved, kept, ...rememberRow, links);
+  keyArea.append(keyLabel, input, keyError, saved, kept, ...rememberRow, links);
 
   const anyKey = () => defs.some((d) => has.get(d.id));
   /** Every key, the ready flag, the model and color choices, recent prompts and the accepted notices: AI as if never set up. */
@@ -195,48 +203,56 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   let checking = false;
   await renderKey();
 
-  // Turn off AI asks once more in place (no second dialog): a first press arms it for a few seconds.
-  let armed = 0;
-  const off = {
-    label: "Turn off AI", danger: true, run: async (ev: MouseEvent): Promise<boolean | void> => {
-      const button = ev.currentTarget as HTMLButtonElement | null;
-      if (!armed) {
-        if (button) button.textContent = "Remove keys and turn off?";
-        armed = window.setTimeout(() => {
-          armed = 0;
-          if (button) button.textContent = "Turn off AI";
-        }, 4000);
-        return false;
-      }
-      clearTimeout(armed);
-      await turnOff();
-    },
+  // Turn off AI asks once more in place, like Recover work's discard: the dialog says what goes, with Cancel and Turn off.
+  const confirmText = h("p", { class: "ai-confirm", hidden: true },
+    "This removes every saved key, your recent prompts and your AI choices from this browser. Results you kept stay in your drawing.");
+  body.append(confirmText);
+  let confirming = false;
+  const confirm = (on: boolean) => {
+    confirming = on;
+    const heading = dialog!.querySelector("h2");
+    if (heading) heading.textContent = on ? "Turn off AI?" : ctx.title;
+    for (const el of body.children) if (el !== confirmText) (el as HTMLElement).hidden = on;
+    confirmText.hidden = !on;
+    // Only reachable from Turn off AI, so all four are there.
+    const [offButton, cancel, primary, yes] = [...dialog!.querySelectorAll<HTMLButtonElement>(".actions button")] as HTMLButtonElement[];
+    offButton!.hidden = on;
+    primary!.hidden = on;
+    yes!.hidden = !on;
+    if (on) cancel!.hidden = false;
+    else syncPrimary();
+    (on ? cancel : offButton)!.focus();
   };
+  const anyOff = anyKey();
+  const off = { label: "Turn off AI", danger: true, run: (): false => (confirm(true), false) };
+  const button = () => dialog!.querySelector<HTMLButtonElement>(".actions .primary");
   dialog = host.dialog(ctx.title, body, [
-    ...(anyKey() ? [off] : []),
-    { label: "Cancel", run: () => {} },
+    ...(anyOff ? [off] : []),
+    { label: "Cancel", run: () => (confirming ? (confirm(false), false) : undefined) },
     { label: "Check and save", primary: true, run: async () => {
       const d = current;
       const key = input.value.trim();
       if (!key) {
         if (has.get(d.id)) return; // Done: nothing new to check
         input.focus();
-        throw new Error("Paste an API key first.");
+        return problem("Paste an API key first.");
       }
       // Spaces inside, line breaks or curly quotes from a rich-text copy: no service issues keys like that.
       if (!/^[!-~]+$/.test(key)) {
         input.select();
-        throw new Error("That key has characters that can't be right. Paste it again.");
+        return problem("That key has characters that can't be right. Paste it again.");
       }
       if (d.key?.format && !d.key.format.test(key)) {
         input.focus();
-        throw new Error(`That doesn't look like a ${d.label} API key.`);
+        return problem(`That doesn't look like a ${d.label} API key.`);
       }
-      const button = dialog!.querySelector<HTMLButtonElement>(".actions .primary");
+      const b = button();
       checking = true;
-      statuses.set(d.id, { state: "checking", text: "Checking…" });
-      syncStatuses();
-      if (button) button.textContent = "Checking…";
+      // "Checking…" once, on the button, which keeps its width.
+      if (b) {
+        b.style.minWidth = `${b.offsetWidth}px`;
+        b.textContent = "Checking…";
+      }
       try {
         const choice: AiKeyPersistence = rememberRow.length > 1 ? (remember.checked ? "device" : "session") : (persistence[0] ?? "session");
         const account = await runtime.saveKey(d, key, choice);
@@ -258,14 +274,25 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
         syncStatuses();
         input.select();
         const code = (e as { code?: string } | null)?.code;
-        throw new Error(code === "auth" || code === "forbidden" ? `That API key didn't work with ${d.label}.`
+        return problem(code === "auth" || code === "forbidden" ? `That API key didn't work with ${d.label}.`
           : (e as { message?: string } | null)?.message || `Couldn't check the API key with ${d.label}.`);
       } finally {
         checking = false;
+        if (b) b.style.minWidth = "";
         syncPrimary();
       }
     } },
-  ], { focus: () => input, busy: () => checking, pendingFocus: () => input });
+    { label: "Turn off", danger: true, run: async () => {
+      await turnOff();
+    } },
+  ], {
+    // A touch screen opens no keyboard over the choices before a field is pressed (M7).
+    focus: () => (matchMedia("(pointer: coarse)").matches ? null : input), busy: () => checking, pendingFocus: () => input,
+    onEscape: () => (confirming ? (confirm(false), true) : false),
+  });
+  // The confirming Turn off waits until Turn off AI is pressed.
+  const actions = [...dialog.querySelectorAll<HTMLButtonElement>(".actions button")];
+  actions[actions.length - 1]!.hidden = true;
   dialog.classList.add("ai-dialog");
   syncPrimary();
   // Enter in the key field checks it (the dialog's own form never submits).
