@@ -10,7 +10,7 @@ import {
   red, green, blue, TRANSPARENT, projectToJSON, spritesheet, sheetColumns, MAX_EXPORT_AXIS, MAX_EXPORT_PIXELS, flattenFrame, toHex, collectColors, DEFAULT_PALETTE, PROJECT_EXTENSION, type Color, type Anchor, type Layer,
 } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
-import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
+import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename, imageDownloadBasename } from "../io/browser.js";
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { pixifulVersion } from "../version.js";
 import { createColorPicker } from "./colorpicker.js";
@@ -31,6 +31,11 @@ import { Viewport } from "./viewport.js";
 
 /** A color as people say it: "Transparent" for an empty color, which paints as the eraser does. */
 const colorName = (c: Color): string => (c >>> 24 === 0 ? "Transparent" : toHex(c));
+const imageDownloadFormats = new Map([
+  ["image/png", { extension: "png", label: "PNG", suffix: /\.png$/i }],
+  ["image/jpeg", { extension: "jpg", label: "JPEG", suffix: /\.jpe?g$/i }],
+  ["image/webp", { extension: "webp", label: "WebP", suffix: /\.webp$/i }],
+]);
 
 interface ToolDef {
   id: ToolId;
@@ -363,7 +368,7 @@ export class Workspace {
     this.bindPopoverButton(e.panelsBtn, () => this.menu(e.panelsBtn, this.panelVisibilityItems(), "below"));
     const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
     // Export is the standalone editor's primary action, but only once there is something to export.
-    e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, "Download or copy your picture"), () => this.openExportDialog(), { class: hostSaves ? "icon" : "icon export-btn" });
+    e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => this.openExportDialog(), { class: hostSaves ? "icon" : "icon export-btn" });
     // Always built: shown by the `onSave` option (standalone hosts) or by the host controller's
     // setSaveControl() in a host session, where it requests the host's save.
     e.saveText = h("span", { class: "save-text" }, this.opts.saveLabel ?? "Save");
@@ -1283,6 +1288,7 @@ export class Workspace {
       }
     }));
     sub(ed.events.on("document", (doc) => {
+      this.cancelHostImageDownload?.();
       this.hasArt = !doc.layers.every((l) => doc.frames.every((f) => !doc.peekCel(l.id, f.id) || doc.peekCel(l.id, f.id)!.isEmpty()));
       this.hasHistory = false;
       // A host session owns its own guidance: the editor's first-run cue never shows there.
@@ -1731,7 +1737,7 @@ export class Workspace {
     // Export becomes the filled primary button once there is something to export.
     if (e.exportBtn.classList.contains("export-btn")) e.exportBtn.classList.toggle("primary", this.hasArt && !this.saveShown);
     // File actions follow the host policy: an action the policy refuses is not offered.
-    e.exportBtn.hidden = !ed.doc.can("export");
+    e.exportBtn.hidden = !this.canOpenExport;
     for (const control of this.app.querySelectorAll<HTMLElement>("[data-requires]")) {
       const capability = control.dataset.requires as "layers" | "frames" | "timing";
       control.hidden = !ed.doc.can(capability);
@@ -2454,6 +2460,7 @@ export class Workspace {
   }
   /** Cancels an in-flight export (Esc in the export dialog). */
   private exportAbort: AbortController | null = null;
+  private cancelHostImageDownload: (() => void) | null = null;
   private lastPressed: HTMLButtonElement | null = null;
   private opacityOut: HTMLOutputElement | null = null;
 
@@ -3121,7 +3128,7 @@ export class Workspace {
       ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as const, kbd: `${mod}O`, run: () => this.openFromPicker() }),
       { label: this.saveLabel, icon: "save", kbd: `${mod}S`, disabled: this.hostSaveStatus === "saving", run: () => this.save() },
       ...row(!!this.opts.onSave && this.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download", run: () => this.downloadProject() }),
-      ...row(doc.can("export"), { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => this.openExportDialog() }),
+      ...row(this.canOpenExport, { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => this.openExportDialog() }),
       "sep",
       ...extra.filter((item) => item.section !== "app"),
       ...row(recoveryEntries.length > 0, {
@@ -3689,12 +3696,13 @@ export class Workspace {
   // ================================================================== dialogs
 
   private dialog(title: string, body: HTMLElement, actions: Array<{ label: string; primary?: boolean; danger?: boolean; run: (event: MouseEvent) => boolean | void | Promise<boolean | void> }>,
-    options?: { focus: () => HTMLElement | undefined; busy: () => boolean;
-      pendingFocus: () => HTMLElement; onEscape: () => boolean; onClose: () => void }): HTMLDialogElement {
+    options?: { focus?: (dialog: HTMLDialogElement) => HTMLElement | null | undefined; busy?: () => boolean;
+      pendingFocus?: () => HTMLElement; onEscape?: () => boolean; onClose?: () => void }): HTMLDialogElement {
     this.closePopover();
     const titleId = `pe-dlg-${++this.dialogCount}`;
     const d = h("dialog", { "aria-labelledby": titleId, "aria-modal": "true", tabindex: -1 });
     const form = h("form", { method: "dialog" });
+    if (options) form.addEventListener("submit", (event) => event.preventDefault());
     // Host-local modal: the scrim and dialog live inside the editor, so an
     // embedded editor never covers or freezes the host page. Everything else
     // in the editor becomes inert while it is open.
@@ -3725,13 +3733,13 @@ export class Workspace {
             onclick: async (ev: Event) => {
               ev.preventDefault();
               const btn = ev.currentTarget as HTMLButtonElement;
-              if (btn.dataset.busy || options?.busy() || btn.getAttribute("aria-disabled") === "true") return;
+              if (btn.dataset.busy || options?.busy?.() || btn.getAttribute("aria-disabled") === "true") return;
               err.textContent = "";
               btn.dataset.busy = "1";
               if (a.primary) {
                 // No double submits while work is pending. Focus moves to Cancel first, so Escape
                 // still reaches the dialog (a disabled focused button drops focus to <body>).
-                if (this.root.activeElement === btn) (options?.pendingFocus() ?? d.querySelector<HTMLElement>(".actions button:not(.primary)") ?? d).focus();
+                if (this.root.activeElement === btn) (options?.pendingFocus?.() ?? d.querySelector<HTMLElement>(".actions button:not(.primary)") ?? d).focus();
                 btn.disabled = true;
               }
               try {
@@ -3781,7 +3789,7 @@ export class Workspace {
     const settle = () => {
       if (settled) return;
       settled = true;
-      options?.onClose();
+      options?.onClose?.();
       this.transientDialogs.delete(dismiss);
       // Closing the dialog by any route (Cancel, Escape, teardown) cancels its pending work.
       this.exportAbort?.abort();
@@ -3798,14 +3806,14 @@ export class Workspace {
       settle();
     };
     const dismiss = (force: boolean) => {
-      if (force || (!options?.busy() && !options?.onEscape())) closeNow();
+      if (force || (!options?.busy?.() && !options?.onEscape?.())) closeNow();
     };
     d.addEventListener("close", settle);
     this.app.append(scrim);
     this.describeTips(d);
     d.show();
     this.transientDialogs.add(dismiss);
-    (options?.focus() ?? d.querySelector<HTMLElement>("[autofocus]"))?.focus({ preventScroll: true });
+    (options?.focus?.(d) ?? d.querySelector<HTMLElement>("[autofocus]"))?.focus({ preventScroll: true });
     d.scrollTop = 0;
     return d;
   }
@@ -4168,7 +4176,83 @@ export class Workspace {
     );
   }
 
+  private get canOpenExport(): boolean {
+    return !!this.opts.imageDownload || this.editor.doc.can("export");
+  }
+
+  private openHostImageDownload(provider: NonNullable<PixelEditorOptions["imageDownload"]>): void {
+    if (this.cancelHostImageDownload) return;
+    const controller = new AbortController();
+    const status = h("p", { class: "muted", role: "status" }, "Preparing image…");
+    const preview = h("img", { class: "export-preview artwork-checker", alt: "Image to download", hidden: true });
+    const scope = h("p", { hidden: true });
+    const details = h("p", { class: "muted", hidden: true });
+    const name = h("input", { type: "text", "aria-label": "File name" });
+    const suffix = h("span", { class: "muted" });
+    const nameRow = h("label", { class: "row host-image-name", hidden: true }, h("span", {}, "Name"), name, suffix);
+    let url: string | undefined;
+    let file: { blob: Blob; extension: string } | undefined;
+    const dialog = this.dialog("Export",
+      h("div", { class: "host-image-export" },
+        scope, h("div", { class: "export-stage" }, status, preview), details, nameRow),
+      [
+        { label: "Cancel", run: () => {} },
+        { label: "Download", primary: true, run: () => {
+          if (!file || controller.signal.aborted) return false;
+          downloadBlob(file.blob, `${imageDownloadBasename(name.value, file.extension)}.${file.extension}`);
+        } },
+      ], {
+        focus: (dialog) => dialog.querySelector<HTMLElement>(".actions button"),
+        onClose: () => {
+          this.cancelHostImageDownload = null;
+          controller.abort();
+          if (url) URL.revokeObjectURL(url);
+        },
+      });
+    const download = dialog.querySelector<HTMLButtonElement>(".actions .primary")!;
+    download.disabled = true;
+    this.cancelHostImageDownload = () => {
+      controller.abort();
+      dialog.close();
+    };
+
+    void (async () => {
+      try {
+        const { blob, filename, label } = await provider.prepare(controller.signal);
+        if (controller.signal.aborted || !dialog.open) return;
+        const format = imageDownloadFormats.get(blob.type);
+        if (!format) throw new Error("Unsupported image format");
+        url = URL.createObjectURL(blob);
+        preview.src = url;
+        await preview.decode();
+        if (controller.signal.aborted || !dialog.open) return;
+        const { naturalWidth: width, naturalHeight: height } = preview;
+        const long = Math.max(width, height);
+        const scale = long <= 168 ? Math.floor(168 / long) : 168 / long;
+        preview.style.width = `${Math.max(1, Math.round(width * scale))}px`;
+        preview.style.setProperty("--pixiful-checker-size", artworkCheckerSize(width, height));
+        file = { blob, extension: format.extension };
+        name.value = imageDownloadBasename(filename.trim().replace(format.suffix, ""), format.extension);
+        suffix.textContent = `.${format.extension}`;
+        details.textContent = `${format.label} · ${width} × ${height} px`;
+        scope.textContent = label ?? "";
+        scope.hidden = !label;
+        status.hidden = true;
+        preview.hidden = false;
+        details.hidden = false;
+        nameRow.hidden = false;
+        download.disabled = false;
+      } catch {
+        if (controller.signal.aborted || !dialog.open) return;
+        if (url) URL.revokeObjectURL(url);
+        url = undefined;
+        status.textContent = "Could not prepare the image. Close Export and try again.";
+      }
+    })();
+  }
+
   openExportDialog(): void {
+    if (this.opts.imageDownload) return this.openHostImageDownload(this.opts.imageDownload);
     if (!this.allowed("export")) return;
     const doc = this.editor.doc;
     const multi = doc.frames.length > 1;
@@ -4324,7 +4408,7 @@ export class Workspace {
         ...row(doc.can("replaceDocument"), "New", `${mod}${alt}N`),
         ...row(doc.can("replaceDocument"), "Open", `${mod}O`),
         ["Save", `${mod}S`],
-        ...row(doc.can("export"), "Export", `${mod}${shift}E`),
+        ...row(this.canOpenExport, "Export", `${mod}${shift}E`),
       ]],
     ];
     const coarse = matchMedia("(any-pointer: coarse)").matches;

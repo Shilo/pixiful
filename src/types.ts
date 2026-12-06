@@ -62,6 +62,16 @@ export interface RecoveryProvider {
   labels?: Partial<Record<"title" | "recover" | "cancel" | "discard" | "discardTitle" | "confirmDiscard" | "discardWarning" | "empty" | "changed" | "preview" | "previewUnavailable" | "attention" | "viewDrafts" | "dismiss", string>>;
 }
 
+/** One encoded image to preview and download without changing its bytes. */
+export interface HostImageDownload {
+  /** An encoded PNG, JPEG, or WebP image. */
+  blob: Blob;
+  /** Suggested file name, with or without the image extension. */
+  filename: string;
+  /** Optional text identifying the image in the preview. */
+  label?: string;
+}
+
 export interface PixelEditorOptions {
   /** Image to open on start. */
   image?: ImageSource;
@@ -99,6 +109,8 @@ export interface PixelEditorOptions {
   saveButton?: boolean;
   /** Show "Download project file" in the Document menu (default true; the standalone app turns it off because its Save writes the project file). */
   projectDownload?: boolean;
+  /** Opt in to a host-supplied image preview in place of interactive Export. Capture the image before awaiting any work. */
+  imageDownload?: { prepare(signal: AbortSignal): HostImageDownload | Promise<HostImageDownload> };
   /**
    * Extra rows for the Document menu, read each time the menu opens (return an
    * empty array to show none). Use `section: "app"` for an action in the

@@ -863,6 +863,10 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
   max-width: 100%; border-radius: 3px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
 }
+.host-image-export { display: grid; gap: 10px; }
+.host-image-export p { margin: 0; overflow-wrap: anywhere; }
+.host-image-export img { height: auto; max-height: 168px; }
+.host-image-name input { flex: 1; min-width: 0; }
 
 /* ---------------------------------------------------------------- motion */
 /* Controls answer a press; sheets settle; a picked color pops. Nothing on the canvas animates. */

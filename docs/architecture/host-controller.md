@@ -152,12 +152,21 @@ Hidden chrome does not bypass it. The parts of a policy:
 - **`tools`** lists the built-in tools the user may pick. Others are hidden from the tool rail and refused by API calls, shortcuts, the keyboard crosshair and a pen's eraser end. After `load` or `setPolicy`, a disallowed current tool switches to the first allowed one. An empty list (`[]`) leaves navigation (Hand) only.
 - **Built-in input is inert** while a host tool is active and during playback. That covers pointer, keyboard Enter, nudges, paste and selection commands.
 - **File actions in a host session.** Save (Ctrl/⌘+S, `element.save()`) emits `save-requested`. It never downloads and never marks the document saved: a project file holds neither draft records nor keys. Open, New, Canvas size and Export are checked before any file chooser or dialog opens. An image `open()` that is still loading when the host calls `load()` is dropped and never replaces the new session.
+
 - **`writable(address)`** protects cels. They stay visible and pickable.
 - **`preflight(proposal)`** sees the label, origin and addressed changes of every proposed change, and `proposal.readProposed(address)` gives the proposed native RGBA of each changed cel, for example to enforce approved shades. It runs synchronously, before history or draft state changes, and must be fast and free of side effects.
 - **`previewPaint(proposal)`** optionally checks each built-in pencil, eraser, shape or fill update before it appears. It uses the same proposal format and synchronous callback contract as preflight. A refused first update leaves the canvas untouched. A refusal later in a stroke keeps its last approved pixels. Commit preflight still checks the final state.
 - **`moveGroup(target)`** names the cels that Move translates together with the target.
 
 Refusals are typed `{ code, message, address? }`. The UI shows `message` as a notice, except for refusals of controller calls, which go back to the host only. Chrome options (`chrome="minimal"` and so on) control presentation; policy controls what is allowed.
+
+#### Preview a host-supplied image
+
+Set `PixelEditorOptions.imageDownload` before mounting when users need to confirm an image prepared by your application. It replaces the interactive Export dialog, including its menu and shortcut routes. It explicitly enables this download even with `export: false`, which still disables native document export and project downloads. Save, programmatic `exportImage()`, and the host's persistence remain independent. Omit the option to retain the native Export behavior and its policy.
+
+`prepare(signal)` runs once per opening. Capture the pixels and identifying information synchronously, then encode if needed. Return `{ blob, filename, label? }` as a `HostImageDownload`. Supply an encoded PNG, JPEG, or WebP `Blob`, a suggested name, and optionally a short label identifying the image. The dialog previews the same bytes it offers to download and lets the user edit the base name. For example, a host can supply a composite sprite, an approved crop, or a flattened redacted image. The provider only prepares the image. The user's Download action requests the browser download.
+
+Honor the `AbortSignal` when possible. Closing the dialog, replacing the document, or removing the editor cancels pending preparation. A late result is discarded. If preparation or decoding fails, Pixiful shows an error and does not fall back to a document export. Browser download restrictions still apply. For uploads, batches, format choices, or destinations managed by the host, use your own controls and the programmatic APIs.
 
 ### 4.6 Move
 

@@ -40,6 +40,103 @@ test("embedded Help uses the running build version unless the host overrides it"
   await expect(standalone.getByRole("menu", { name: "Help" }).locator(".menu-note")).toHaveText(`Pixiful ${version}`);
 });
 
+test("a fixed-structure host previews and downloads exactly one supplied image", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 390 });
+  await page.goto("healthz");
+  const suggested = `${"🎨".repeat(49)} - Approved crop`;
+  const expected = await page.evaluate(async ({ path, suggested }) => {
+    const { createPixelEditor }: typeof import("../../src/index.js") = await import(path);
+    const canvas = document.createElement("canvas");
+    canvas.width = 2;
+    canvas.height = 3;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "green";
+    ctx.fillRect(0, 0, 2, 3);
+    const encoded = canvas.toDataURL("image/jpeg");
+    const blob = await (await fetch(encoded)).blob();
+    document.body.replaceChildren();
+    document.body.style.height = "100vh";
+    const editor = await createPixelEditor(document.body, {
+      onSave: () => { throw new Error("Export must not save"); },
+      imageDownload: { prepare: () => ({ blob, filename: `${suggested}.jpeg`, label: "Approved crop" }) },
+    });
+    (await editor.getController()).load({ width: 8, height: 8, layers: [{ key: "a" }], frames: [{ key: "1" }], policy: { preset: "fixed-structure" } });
+    return encoded.split(",")[1]!;
+  }, { path: "/lib/index.js", suggested });
+
+  const editor = page.locator("pixiful-editor");
+  await editor.locator(".doc-btn").click();
+  await expect(editor.getByRole("menuitem", { name: "Download project file" })).toHaveCount(0);
+  await editor.getByRole("menuitem", { name: "Export…", exact: true }).click();
+  const dialog = editor.getByRole("dialog", { name: "Export" });
+  await expect(dialog.getByText("Approved crop")).toBeVisible();
+  const preview = dialog.getByRole("img", { name: "Image to download" });
+  await expect(preview).toBeVisible();
+  await expect(dialog.getByText("JPEG · 2 × 3 px")).toBeVisible();
+  expect(await preview.evaluate(async (img) => {
+    const file = await fetch((img as HTMLImageElement).src);
+    return Array.from(new Uint8Array(await file.arrayBuffer()));
+  })).toEqual([...Buffer.from(expected, "base64")]);
+  await expect(dialog.getByRole("button", { name: "Copy image" })).toHaveCount(0);
+  const filename = dialog.getByRole("textbox", { name: "File name" });
+  await expect(filename).toHaveValue(suggested);
+  await filename.fill("Edited catalog");
+  await filename.press("Enter");
+  await expect(dialog).toBeVisible();
+  const pending = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download" }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe("Edited catalog.jpg");
+  expect(readFileSync((await download.path())!).toString("base64")).toBe(expected);
+  await expect(dialog).toHaveCount(0);
+});
+
+test("host image preparation is cancelled on Escape and session replacement", async ({ page }) => {
+  await page.goto("healthz");
+  await page.evaluate(async (path) => {
+    const { createPixelEditor }: typeof import("../../src/index.js") = await import(path);
+    const request = { count: 0, signal: null as AbortSignal | null, resolve: null as ((value: import("../../src/index.js").HostImageDownload) => void) | null };
+    Reflect.set(window, "downloadPreparation", request);
+    document.body.replaceChildren();
+    document.body.style.height = "100vh";
+    await createPixelEditor(document.body, { imageDownload: {
+      prepare: (signal) => {
+        request.count++;
+        request.signal = signal;
+        return new Promise((resolve) => { request.resolve = resolve; });
+      },
+    } });
+  }, "/lib/index.js");
+  const editor = page.locator("pixiful-editor");
+  const toolbar = editor.getByRole("button", { name: "Export", exact: true });
+  const dialog = editor.getByRole("dialog", { name: "Export" });
+  await toolbar.click();
+  await expect(dialog.getByRole("button", { name: "Download" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(toolbar).toBeFocused();
+  expect(await page.evaluate(() => Reflect.get(window, "downloadPreparation").signal.aborted)).toBe(true);
+
+  await toolbar.press("ControlOrMeta+Shift+E");
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, "downloadPreparation").count)).toBe(2);
+  await page.evaluate(async () => {
+    const editor = document.querySelector("pixiful-editor") as import("../../src/index.js").PixelEditorElement;
+    const result = Reflect.get(window, "downloadPreparation");
+    (await editor.getController()).load({ width: 8, height: 8, layers: [{ key: "a" }], frames: [{ key: "1" }] });
+    result.resolve({ blob: new Blob([], { type: "image/png" }), filename: "stale" });
+  });
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => Reflect.get(window, "downloadPreparation").signal.aborted)).toBe(true);
+
+  await toolbar.click();
+  await page.evaluate(() => Reflect.get(window, "downloadPreparation").resolve({ blob: new Blob([], { type: "image/svg+xml" }), filename: "invalid" }));
+  await expect(dialog.getByRole("status")).toContainText("Could not prepare the image");
+  await expect(dialog.getByRole("button", { name: "Download" })).toBeDisabled();
+  await expect(dialog.getByRole("img")).toHaveCount(0);
+});
+
 async function openHost(page: Page) {
   const errors: string[] = [];
   await page.route("**/examples/static-site/vendor/pixiful/**", (route) => {

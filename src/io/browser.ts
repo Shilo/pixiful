@@ -139,3 +139,19 @@ export function pickFile(accept: string): Promise<File | null> {
 export function sanitizeFilename(name: string): string {
   return name.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 80) || "untitled";
 }
+
+/** Keep a supplied name within the usual 255-byte file name limit without cutting a code point. */
+export function imageDownloadBasename(name: string, extension: string): string {
+  let base = name.trim().replace(/[\\/:*?"<>|\u0000-\u001f\u007f-\u009f\ud800-\udfff]+/gu, "-")
+    .replace(/[.\s]+$/u, "");
+  if (/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\s*\.|$)/i.test(base)) base = `_${base}`;
+  const encoder = new TextEncoder();
+  let remaining = 254 - extension.length;
+  let end = 0;
+  for (const character of base) {
+    remaining -= encoder.encode(character).length;
+    if (remaining < 0) break;
+    end += character.length;
+  }
+  return base.slice(0, end).replace(/[.\s]+$/u, "") || "untitled";
+}
