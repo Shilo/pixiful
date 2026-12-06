@@ -120,6 +120,8 @@ The editor never stores data on its own. Hosts receive a `SaveResult` (PNG, GIF 
 
 JSON with `format: "pixel-editor-project"`, a version number, size, palette (hex), layers, frames, and non-empty cels as raw RGBA bytes, `deflate-raw` compressed via `CompressionStream` where available, then base64. Loading validates format, version, sizes and cel lengths and reports human-readable errors. Exported images are never the editable format.
 
+The byte work lives in `src/core/codec.ts`: native `Uint8Array` base64 where the browser has it (a table-based fallback otherwise), and compression streams fed in slices that yield to the event loop, so a large project never holds the main thread for long. Cels of 1 MiB or more compress and inflate in a small worker pool (`src/core/codec-pool.ts`, a lazy chunk with an inlined worker), several at once; when workers cannot start (a CSP without `worker-src blob:`) the same streams run on the main thread. `getProject()` and Save assemble the project Blob from parts (`projectToBlob`), byte-identical to `projectToJSON`. None of this changes the file format. Measurements: [13-load-paths.md](../research/stack-refactor/13-load-paths.md).
+
 ## Testing
 
 See [../testing/testing-strategy.md](../testing/testing-strategy.md).

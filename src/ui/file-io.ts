@@ -2,7 +2,7 @@
  * File operations: new, open, adopt, export, save, project download and the clipboard.
  */
 import type { ExportOptions, ImageSource, SaveResult } from "../types.js";
-import { PixelDocument, deserializeProject, parsePaletteText, projectToJSON, spritesheet, flattenFrame, PROJECT_EXTENSION, type Color } from "../core/index.js";
+import { PixelDocument, deserializeProject, parsePaletteText, projectToBlob, spritesheet, flattenFrame, PROJECT_EXTENSION, type Color } from "../core/index.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
 import { ASEPRITE_ACCEPT, asepriteBytes, isAsepriteBlob, isAsepriteName, isAsepriteUrl, openAseprite, saveAseprite } from "../io/formats.js";
 import { ANIMATE_PANEL } from "./panels.js";
@@ -147,7 +147,7 @@ export async function exportImage(ws: Workspace, opts: ExportOptions = {}, sourc
 export async function projectBlob(ws: Workspace, source?: PixelDocument): Promise<Blob> {
   // Serialises a frozen copy, so autosave and host reads never place a
   // floating paste and never mix revisions while compression awaits.
-  return new Blob([await projectToJSON(source ?? ws.editor.doc.snapshot({ committed: true }))], { type: "application/json" });
+  return projectToBlob(source ?? ws.editor.doc.snapshot({ committed: true }));
 }
 
 export async function downloadProject(ws: Workspace): Promise<void> {

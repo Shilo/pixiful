@@ -10,6 +10,22 @@ import type { HostEditorController } from "./host/types.js";
 
 export type SaveDetail = SaveResult & { waitUntil(promise: Promise<unknown>): void };
 
+/** True in the library build (vite.lib.config.ts), false in the standalone app. */
+declare const __PIXIFUL_LIB__: boolean | undefined;
+
+/**
+ * Library build: the editor chunk imports `core.js`, which the browser would request only once the
+ * editor chunk has arrived and been parsed. Requesting it with the editor chunk saves that round trip
+ * on a cold mount (13-load-paths.md). The app preloads its chunks from index.html instead.
+ */
+function loadEditorChunk(): Promise<typeof import("./ui/mount.js")> {
+  if (typeof __PIXIFUL_LIB__ !== "undefined" && __PIXIFUL_LIB__) {
+    void import("./core/index.js").catch(() => {});
+    void import("./core/project.js").catch(() => {});
+  }
+  return import("./ui/mount.js");
+}
+
 /** Events dispatched by `<pixiful-editor>`. */
 export interface PixelEditorEventMap {
   ready: CustomEvent<void>;
@@ -88,7 +104,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     if (this.readySettled) this.resetReady();
     const gen = ++this.generation;
     const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
-    this.loading = import("./ui/mount.js").then(async ({ mount }) => {
+    this.loading = loadEditorChunk().then(async ({ mount }) => {
       if (gen !== this.generation || !this.isConnected) return null; // detached while loading
       const opts = this.effectiveOptions();
       const ws = mount(root, opts);
