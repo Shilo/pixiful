@@ -1011,14 +1011,16 @@ export class Workspace {
     const ed = this.editor;
     const layers = () => ed.doc.can("layers");
     const frames = () => ed.doc.can("frames");
+    const noClip = () => !!ed.clips && !ed.activeClip;
     return {
       newLayer: createPanelAction({ label: "New layer", icon: "plus", kbd: `${shift}N`, allowed: layers, run: () => ed.addLayer() }),
       newFrame: createPanelAction({ label: "New frame", icon: "plus", kbd: `${alt}N`, allowed: frames, run: () => ed.addFrame(false) }),
       duplicateFrame: createPanelAction({ label: "Duplicate frame", icon: "duplicate", kbd: `${shift}${alt}N`, allowed: frames, run: () => ed.addFrame(true) }),
       deleteFrame: createPanelAction({ label: "Delete frame", icon: "trash", allowed: frames, disabled: () => ed.doc.frames.length <= 1,
         run: () => ed.doc.removeFrame(ed.activeFrameId) }),
-      previousFrame: createPanelAction({ label: "Previous frame", icon: "prev", kbd: ",", run: () => ed.stepFrame(-1) }),
-      nextFrame: createPanelAction({ label: "Next frame", icon: "next", kbd: ".", run: () => ed.stepFrame(1) }),
+      // With host clips but none active there is nothing to step through ("No clip").
+      previousFrame: createPanelAction({ label: "Previous frame", icon: "prev", kbd: ",", disabled: noClip, run: () => ed.stepFrame(-1) }),
+      nextFrame: createPanelAction({ label: "Next frame", icon: "next", kbd: ".", disabled: noClip, run: () => ed.stepFrame(1) }),
       onion: createPanelAction({ label: "Onion skin", icon: "onion", kbd: "O", about: "Show the frames before and after, faintly",
         allowed: () => !this.viewport.hasDisplay, checkbox: () => ed.onionSkin,
         run: () => ed.setOnionSkin(!ed.onionSkin) }),
