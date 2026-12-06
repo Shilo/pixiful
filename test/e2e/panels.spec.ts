@@ -20,16 +20,19 @@ test.beforeAll(async () => {
   }
 });
 
-test("one registration connects a new panel to both menus, docking, and its live launcher", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+test.beforeEach(async ({ page }) => {
   await page.route("**/panel-probe/*.js", (route) => {
     const fileName = new URL(route.request().url()).pathname.split("/").at(-1)!;
     return route.fulfill({ contentType: "text/javascript", body: modules.get(fileName)! });
   });
-  await page.route("**/panel-probe.html", (route) => route.fulfill({ contentType: "text/html", body: `<!doctype html>
+  await page.route(/\/panel-probe\.html(?:\?|$)/, (route) => route.fulfill({ contentType: "text/html", body: `<!doctype html>
     <style>body{margin:0} pixiful-editor{display:block;width:100vw;height:100vh}</style>
     <pixiful-editor></pixiful-editor><script type="module" src="/panel-probe/${entryFile}"></script>` }));
+});
+
+test("one registration connects a new panel to both menus, docking, and its live launcher", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/panel-probe.html");
   const editor = shadow(page);
@@ -149,4 +152,51 @@ test("one registration connects a new panel to both menus, docking, and its live
   await editor.getByRole("menuitem", { name: "Clear note", exact: true }).click();
   await expect(note).toHaveValue("");
   expect(errors).toEqual([]);
+});
+
+test("a panel can grow vertically and opt out of artwork clearance without opting out of docking", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
+  await page.goto("/panel-probe.html?overlay");
+  const editor = shadow(page);
+  const canvas = editor.locator(".stage canvas");
+  const inspector = editor.getByRole("complementary", { name: "Inspector" });
+  const layers = editor.getByRole("complementary", { name: "Layers" });
+  await expect(editor).toHaveAttribute("data-ready", "");
+  await expect.poll(() => canvas.evaluate((el) => {
+    const [, , , dpr, w, h] = (el.getAttribute("data-view") ?? "").split(",").map(Number);
+    return [w! / dpr!, h! / dpr!];
+  })).toEqual([900, 900]);
+  const initial = (await canvas.getAttribute("data-view"))!;
+
+  await editor.getByRole("button", { name: "Inspector", exact: true }).click();
+  await expect(inspector).toHaveAttribute("data-artwork-overlay", "");
+  await expect(inspector).toHaveAttribute("data-docked", "");
+  await inspector.evaluate((el: HTMLElement) => { el.style.height = "420px"; });
+  await expect.poll(async () => (await inspector.boundingBox())?.height).toBeCloseTo(420, 0);
+  await expect(canvas).toHaveAttribute("data-view", initial);
+
+  await inspector.evaluate((el) => el.removeAttribute("data-artwork-overlay"));
+  await expect(canvas).not.toHaveAttribute("data-view", initial);
+  const reserved = (await canvas.getAttribute("data-view"))!;
+  await inspector.evaluate((el: HTMLElement) => { el.style.height = "120px"; });
+  await expect.poll(async () => (await inspector.boundingBox())?.height).toBeCloseTo(120, 0);
+  await expect(canvas).not.toHaveAttribute("data-view", reserved);
+  await inspector.evaluate((el) => el.setAttribute("data-artwork-overlay", ""));
+  await expect(canvas).toHaveAttribute("data-view", initial);
+
+  await editor.getByRole("button", { name: "Layers", exact: true }).click();
+  await inspector.evaluate((el: HTMLElement) => { el.style.height = "420px"; });
+  await expect(layers).toHaveAttribute("data-docked", "");
+  await expect.poll(async () => {
+    const [a, b] = await Promise.all([inspector.boundingBox(), layers.boundingBox()]);
+    return !!a && !!b && (a.y + a.height <= b.y || b.y + b.height <= a.y);
+  }).toBe(true);
+
+  await editor.getByRole("button", { name: "Layers", exact: true }).click();
+  await page.setViewportSize({ width: 425, height: 142 });
+  const launcher = editor.getByRole("button", { name: "Open Inspector panel" });
+  await expect(launcher).toBeVisible();
+  await expect(launcher).not.toHaveAttribute("data-artwork-overlay", "");
+  await launcher.click();
+  await expect(editor.getByRole("dialog", { name: "Inspector" })).toBeVisible();
 });

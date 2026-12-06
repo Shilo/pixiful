@@ -107,12 +107,13 @@ export function findSafeArea({ bounds: b, obstacles }: FitRoom): Box | null {
   return best;
 }
 
-/** Fit the artwork inside a chosen safe rectangle, preserving its aspect ratio. */
-export function fitInArea(area: Box, width: number, height: number, maxZoom = Infinity,
-  center?: { x: number; y: number }): { zoom: number; x: number; y: number } {
-  const w = area.x1 - area.x0;
-  const h = area.y1 - area.y0;
-  const zoom = Math.min(maxZoom, w / width, h / height);
+/** Largest scale that fits both axes without changing the document's aspect ratio. */
+export function fitScale(area: Box, width: number, height: number): number {
+  return Math.min((area.x1 - area.x0) / width, (area.y1 - area.y0) / height);
+}
+
+/** Place a fitted size as close to the preferred center as the area allows. */
+export function positionInArea(area: Box, width: number, height: number, center?: { x: number; y: number }): { x: number; y: number } {
   const origin = (start: number, end: number, size: number, target = (start + end) / 2): number => {
     const last = Math.max(start, end - size);
     const firstPixel = Math.ceil(start);
@@ -122,5 +123,11 @@ export function fitInArea(area: Box, width: number, height: number, maxZoom = In
     return firstPixel <= lastPixel ? Math.max(firstPixel, Math.min(lastPixel, Math.round(desired)))
       : Math.max(start, Math.min(last, desired));
   };
-  return { zoom, x: origin(area.x0, area.x1, width * zoom, center?.x), y: origin(area.y0, area.y1, height * zoom, center?.y) };
+  return { x: origin(area.x0, area.x1, width, center?.x), y: origin(area.y0, area.y1, height, center?.y) };
+}
+
+/** Fit and place artwork in a chosen area at or below the supplied scale. */
+export function fitInArea(area: Box, width: number, height: number, maxZoom = Infinity): { zoom: number; x: number; y: number } {
+  const zoom = Math.min(maxZoom, fitScale(area, width, height));
+  return { zoom, ...positionInArea(area, width * zoom, height * zoom) };
 }

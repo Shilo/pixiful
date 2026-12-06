@@ -32,12 +32,12 @@ export function dockInOrder(room: FitRoom, size: Size, preferences: readonly Doc
 }
 
 /** Fit the visible part of a scrollable panel, keeping enough room for its controls. */
-export function dockScrollable(room: FitRoom, preferred: Size, minimumHeight: number, alignment: number): Box | null {
+export function dockScrollable(room: FitRoom, preferred: Size, minimumHeight: number, alignment: number): { rect: Box; maxHeight: number } | null {
   const width = Math.min(preferred.width, room.bounds.x1 - room.bounds.x0);
   const anchor = dock(room, { width, height: minimumHeight }, "right", alignment);
   if (!anchor) return null;
-  const height = heightAt(room, width, anchor.x0, anchor.y0);
-  return { ...anchor, y1: anchor.y0 + Math.min(height, Math.max(minimumHeight, preferred.height)) };
+  const maxHeight = heightAt(room, width, anchor.x0, anchor.y0);
+  return { rect: { ...anchor, y1: anchor.y0 + Math.min(maxHeight, Math.max(minimumHeight, preferred.height)) }, maxHeight };
 }
 
 /** The height available to a vertically scrollable panel at its preferred origin. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findSafeArea, fitInArea, place, type FitRoom } from "../../src/ui/fit.js";
+import { findSafeArea, fitInArea, fitScale, place, positionInArea, type FitRoom } from "../../src/ui/fit.js";
 import { dock, dockInOrder, dockScrollable, padded } from "../../src/ui/dock.js";
 
 const box = (x0: number, y0: number, x1: number, y1: number) => ({ x0, y0, x1, y1 });
@@ -35,7 +35,8 @@ describe("docking", () => {
   it("clamps a scrollable panel to the lane and rejects a lane below its minimum", () => {
     const room = { bounds: box(0, 0, 200, 180), obstacles: [box(120, 110, 200, 180)] };
     const preferred = { width: 80, height: 145 };
-    expect(dockScrollable(room, preferred, 60, 0)).toEqual(box(120, 0, 200, 110));
+    expect(dockScrollable(room, preferred, 60, 0)).toEqual({ rect: box(120, 0, 200, 110), maxHeight: 110 });
+    expect(dockScrollable(room, { ...preferred, height: 80 }, 60, 0)).toEqual({ rect: box(120, 0, 200, 80), maxHeight: 110 });
     expect(dockScrollable(room, preferred, 111, 0)).toBeNull();
     expect(preferred.height).toBe(145);
   });
@@ -66,6 +67,14 @@ describe("place", () => {
 });
 
 describe("fitInArea", () => {
+  it("keeps safe-area selection, scaling, and preferred placement independent", () => {
+    const area = box(17, 36, 317, 236);
+    const scale = fitScale(area, 32, 32);
+    expect(scale).toBe(6.25);
+    expect(positionInArea(area, 32 * scale, 32 * scale, { x: 125, y: 100 })).toEqual({ x: 25, y: 36 });
+    expect(positionInArea(area, 192, 192, { x: 250, y: 120 })).toEqual({ x: 125, y: 36 });
+  });
+
   it("uses an exact fractional scale at the limiting edge", () => {
     const area = box(0, 0, 1000, 680);
     expect(fitInArea(area, 32, 32)).toEqual({ zoom: 21.25, x: 160, y: 0 });

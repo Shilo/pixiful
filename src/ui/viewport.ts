@@ -6,7 +6,7 @@
  */
 import { PixelBuffer, alpha, toHex, type Rect } from "../core/index.js";
 import type { Editor, PointerInput } from "../editor/editor.js";
-import { findSafeArea, fitInArea, place, type Box, type FitRoom } from "./fit.js";
+import { findSafeArea, fitInArea, fitScale, place, positionInArea, type Box, type FitRoom } from "./fit.js";
 import { checkerStep, paintChecker } from "./transparency.js";
 
 /** Zoom levels in device pixels per document pixel. */
@@ -439,7 +439,7 @@ export class Viewport {
         const { width: dw, height: dh } = this.editor.doc;
         const ax = this.panX + (dw * this.zoom) / 2;
         const ay = this.panY + (dh * this.zoom) / 2;
-        if (ax < 0 || ay < 0 || ax > w || ay > h) this.fit();
+        if (ax < 0 || ay < 0 || ax > w || ay > h) this.fit(this.fitMode);
       }
       // Resizing clears the bitmap: repaint in this same frame, so no blank frame is presented.
       if (this.frameReq) {
@@ -486,13 +486,11 @@ export class Viewport {
     this.fittedRoom = { room, width, height, stageWidth: this.canvas.width, stageHeight: this.canvas.height };
     const area = findSafeArea(room);
     if (area) {
-      const center = this.stageCenter;
-      const exact = fitInArea(area, width, height, Infinity, center);
-      const best = mode === "whole-pixels" && exact.zoom >= 1 && !Number.isInteger(exact.zoom)
-        ? fitInArea(area, width, height, Math.floor(exact.zoom), center) : exact;
-      this.zoom = best.zoom;
-      this.originX = best.x;
-      this.originY = best.y;
+      const exact = fitScale(area, width, height);
+      this.zoom = mode === "whole-pixels" && exact >= 1 ? Math.floor(exact) : exact;
+      const position = positionInArea(area, width * this.zoom, height * this.zoom, this.stageCenter);
+      this.originX = position.x;
+      this.originY = position.y;
     } else {
       // Not even a sliver of room: centre on the stage at the smallest zoom.
       this.zoom = LEVELS[0]!;
@@ -532,8 +530,9 @@ export class Viewport {
     const r = this.room();
     const x = this.panX;
     const y = this.panY;
-    const w = Math.ceil(width * this.zoom);
-    const h = Math.ceil(height * this.zoom);
+    // Fit ratios can multiply back to a hair above an exact device-pixel edge.
+    const w = width * this.zoom - 1e-7;
+    const h = height * this.zoom - 1e-7;
     return x >= r.bounds.x0 && y >= r.bounds.y0 && x + w <= r.bounds.x1 && y + h <= r.bounds.y1
       && r.obstacles.every((o) => !(x < o.x1 && x + w > o.x0 && y < o.y1 && y + h > o.y0));
   }

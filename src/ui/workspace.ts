@@ -21,7 +21,7 @@ import { ANIMATE_PANEL, LAYERS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistra
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { STYLES } from "./styles.js";
-import { findSafeArea, fitInArea, place, type Box, type FitRoom } from "./fit.js";
+import { findSafeArea, fitScale, place, type Box, type FitRoom } from "./fit.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
 import { checkerStep, paintArtworkPreview } from "./transparency.js";
 import { Viewport } from "./viewport.js";
@@ -247,7 +247,7 @@ export class Workspace {
 
     // Observe the live set. A move can change only an element's position, which ResizeObserver misses.
     let groups = new Set<HTMLElement>();
-    const attributes = ["style", "class", "hidden"];
+    const attributes = ["style", "class", "hidden", "data-artwork-overlay"];
     const snapshots = new WeakMap<Node, string>();
     const snapshot = (el: Element) => JSON.stringify(attributes.map((name) => el.getAttribute(name)));
     const changes = new MutationObserver((records) => {
@@ -255,6 +255,10 @@ export class Workspace {
         this.fittedChromeKey = "";
         schedule(true);
         return;
+      }
+      if (records.some((record) => record.attributeName === "data-artwork-overlay")) {
+        this.fittedChromeKey = "";
+        schedule(true);
       }
       // Layout can clear reapplyable styles while measuring. Only react to the settled attributes.
       const changed = new Set(records.filter((record) => record.type === "attributes").map((record) => record.target as Element));
@@ -543,6 +547,7 @@ export class Workspace {
     if (surface && panel.chip) {
       const chip = panel.chip;
       surface.element.classList.add("float");
+      surface.element.toggleAttribute("data-artwork-overlay", surface.artwork === "overlay");
       this.els.zoomBar.before(surface.element, chip);
       this.dockablePanels.push({ panel, surface, chip });
       this.bindPopoverButton(chip, () => this.openPanelChip(panel, surface, chip, label));
@@ -566,9 +571,11 @@ export class Workspace {
       // changes. Refit when the host size or the persistent panel layout changes.
       const key = [
         this.app.clientWidth, this.app.clientHeight,
-        ...this.dockablePanels.flatMap(({ panel, surface }) =>
-          [panel.enabled, panel.available, panel.definition.kind === "side" && surface.element.hasAttribute("data-docked")
-            ? surface.element.offsetWidth : 0]),
+        ...this.dockablePanels.flatMap(({ panel, surface: { element } }) => {
+          const reserves = panel.definition.kind === "side" && element.hasAttribute("data-docked")
+            && !element.hasAttribute("data-artwork-overlay");
+          return [panel.enabled, panel.available, reserves ? element.offsetWidth : 0, reserves ? element.style.height : ""];
+        }),
         this.editor.doc.width, this.editor.doc.height,
       ].join("/");
       // Same layout: keep the artboard, unless a persistent control has grown over it.
@@ -589,20 +596,30 @@ export class Workspace {
     return this.app.querySelectorAll<HTMLElement>(":scope > .float");
   }
 
-  private chromeRects(exclude: ReadonlySet<HTMLElement> = new Set()): Box[] {
+  private chromeRects(exclude?: ReadonlySet<HTMLElement>): Map<HTMLElement, Box> {
     const origin = this.app.getBoundingClientRect();
-    return [...this.floatingGroups()]
-      .filter((el) => !exclude.has(el) && el.offsetWidth && el.offsetHeight && !el.matches(".panel-chip:not([data-docked])")
-        && getComputedStyle(el).visibility !== "hidden")
-      .map((el) => {
-        const r = el.getBoundingClientRect();
-        return { x0: Math.floor(r.left - origin.left), y0: Math.floor(r.top - origin.top), x1: Math.ceil(r.right - origin.left), y1: Math.ceil(r.bottom - origin.top) };
-      });
+    const groups = new Map<HTMLElement, Box>();
+    for (const el of this.floatingGroups()) {
+      if (exclude?.has(el) || !el.offsetWidth || !el.offsetHeight || el.matches(".panel-chip:not([data-docked])")
+        || getComputedStyle(el).visibility === "hidden") continue;
+      const r = el.getBoundingClientRect();
+      groups.set(el, { x0: Math.floor(r.left - origin.left), y0: Math.floor(r.top - origin.top),
+        x1: Math.ceil(r.right - origin.left), y1: Math.ceil(r.bottom - origin.top) });
+    }
+    return groups;
+  }
+
+  private artworkObstacles(groups: ReadonlyMap<HTMLElement, Box>, gap: number): Box[] {
+    const obstacles: Box[] = [];
+    for (const [element, rect] of groups) {
+      if (!element.hasAttribute("data-artwork-overlay")) obstacles.push(padded(rect, gap));
+    }
+    return obstacles;
   }
 
   private measureRoom(): FitRoom {
     const gap = this.panelGap();
-    return { bounds: this.chromeBounds(), obstacles: this.chromeRects().map((r) => padded(r, gap)) };
+    return { bounds: this.chromeBounds(), obstacles: this.artworkObstacles(this.chromeRects(), gap) };
   }
 
   private panelGap(): number {
@@ -665,14 +682,17 @@ export class Workspace {
     const visible = (el: HTMLElement) => !!(el.offsetWidth && el.offsetHeight);
     const size = (el: HTMLElement) => ({ width: el.offsetWidth, height: el.offsetHeight });
     const ctxBottom = compact && !app.classList.contains("ctx-top") && visible(e.options);
-    const fixed = this.chromeRects(new Set([
+    const fixedGroups = this.chromeRects(new Set([
       e.rail, e.palette, e.zoomBar, ...this.dockablePanels.flatMap(({ surface, chip }) => [surface.element, chip]),
       ...(ctxBottom ? [e.options] : []),
-    ])).map((rect) => padded(rect, gap));
+    ]));
+    const fixed = Array.from(fixedGroups.values(), (rect) => padded(rect, gap));
+    const fixedArtwork = this.artworkObstacles(fixedGroups, gap);
     const { width, height } = this.editor.doc;
     const minArt = MIN_ART * Math.min(width, height) / Math.max(width, height);
     const room: FitRoom = { bounds, obstacles: [] };
     const placed = new Map<HTMLElement, Box>();
+    const panelMaxHeights = new Map<HTMLElement, number>();
     const add = (el: HTMLElement, box: Box | null) => {
       if (!box) return false;
       placed.set(el, box);
@@ -695,6 +715,7 @@ export class Workspace {
       const variant = fallbacks.slice(0, i);
       const chips = launcherCandidates.slice(0, Math.max(0, i - fallbacks.length)).map(({ chip }) => chip);
       placed.clear();
+      panelMaxHeights.clear();
       room.obstacles = [...fixed];
       app.classList.remove("rail-2col");
       for (const cls of fallbacks) app.classList.toggle(cls, variant.includes(cls));
@@ -832,12 +853,14 @@ export class Workspace {
         }
         const dims = size(surface.element);
         const minimum = surface.minimumHeight?.() ?? dims.height;
-        ok = add(surface.element, dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0)) && ok;
+        const docked = dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0);
+        if (docked) panelMaxHeights.set(surface.element, docked.maxHeight);
+        ok = add(surface.element, docked?.rect ?? null) && ok;
       }
       feasible = ok;
       if (!ok) continue;
-      const area = findSafeArea(room);
-      if (area && fitInArea(area, width, height).zoom * Math.min(width, height) >= minArt) break;
+      const area = findSafeArea({ bounds, obstacles: fixedArtwork.concat(this.artworkObstacles(placed, gap)) });
+      if (area && fitScale(area, width, height) * Math.min(width, height) >= minArt) break;
     }
 
     const selectionNeedsDock = ctxBottom && !placed.has(e.options);
@@ -858,10 +881,10 @@ export class Workspace {
       panel.style.setProperty("--pixiful-dock-x", rect.x0 + "px");
       panel.style.setProperty("--pixiful-dock-y", rect.y0 + "px");
       panel.style.setProperty("--pixiful-dock-width", (rect.x1 - rect.x0) + "px");
+      const maxHeight = panelMaxHeights.get(panel);
+      if (maxHeight !== undefined) panel.style.maxHeight = `${maxHeight}px`;
     }
     for (const { panel, surface, chip } of this.dockablePanels) {
-      const rect = placed.get(surface.element);
-      if (rect && panel.definition.kind === "side") surface.element.style.maxHeight = `${rect.y1 - rect.y0}px`;
       this.syncPanelChip(surface, chip, placed.has(chip));
     }
   }
@@ -1103,7 +1126,7 @@ export class Workspace {
     const r = shown.getBoundingClientRect();
     const top = r.top - a.top;
     let y = top;
-    const obstacles = this.chromeRects();
+    const obstacles = [...this.chromeRects().values()];
     if (a.width > 640 && a.height <= 440) {
       const { width, height } = this.editor.doc;
       const start = this.viewport.toClient(0, 0);
