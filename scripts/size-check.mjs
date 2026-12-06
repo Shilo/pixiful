@@ -107,7 +107,7 @@ const report = (name, size, budget) => {
 };
 const surface = [...firstInteraction].flatMap(dynamicImports).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-surface\.ts$/.test(s)));
 const surfaceSize = surface ? sum([...graph(surface)].filter((f) => !firstInteraction.has(f))) : 0;
-if (surface) report("AI surface (lazy)", surfaceSize, 25 * 1024);
+if (surface) report("AI surface (lazy)", surfaceSize, 28 * 1024);
 else console.log("info no lazy AI surface chunk found");
 let largestAdapter = 0;
 for (const entry of aiEntries) {
@@ -119,5 +119,5 @@ for (const entry of aiEntries) {
   if (/^ai-(?!sdk|http)/.test(name)) largestAdapter = Math.max(largestAdapter, size);
   report(`AI entry ${name}`, size, kb);
 }
-if (surface && largestAdapter) report("First AI use (surface + largest adapter)", surfaceSize + largestAdapter, 32 * 1024);
+if (surface && largestAdapter) report("First AI use (surface + largest adapter)", surfaceSize + largestAdapter, 35.5 * 1024);
 process.exit(failed ? 1 : 0);

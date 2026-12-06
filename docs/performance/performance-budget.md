@@ -24,14 +24,14 @@ Set 6 December 2026 from a production build (`npm run build:lib`, then `npm run 
 | Metric | Measured | Target | Rationale |
 | --- | ---: | ---: | --- |
 | Eager delta (editor chunk, AI hooks only) | ≈1.35 KiB | ≤1.25 KiB (not checked by the script) | The Edit row, the rail button, P, one `import()`, the explicit surface host and destroy. Start-up no longer resolves `providers()` or reads storage (about 0.11 KiB saved); the rest of the round-2 growth is the typed surface host. Measured against the same build without AI (84,172 B → 85,555 B). |
-| AI surface (lazy, with the runtime) | 24.25 KiB | ≤25 KiB | The prompt bar, results, dialogs, styles, runtime, normalization and commit. Loads on first use only. |
+| AI surface (lazy, with the runtime) | 27.67 KiB | ≤28 KiB | The prompt bar, results, dialogs, styles, runtime, normalization and commit. Loads on first use only. Raised from 25 KiB for the round-3 prompt help (cost on Generate, style words, retry countdown, prompt history, hold to compare, size limits before sending). The starter examples list (`ai-suggest`, about 0.96 KiB) and the result strip (`ai-strip`, about 0.81 KiB) load on their own the first time they show and are not counted here. |
 | `pixiful/ai` (`ai.js`) | 1.39 KiB | ≤1.5 KiB | The three definitions, `AiError` and the base-URL check. Imported by the app inside its `ai` loader. |
-| `pixiful/ai/pixellab` | 7.18 KiB | ≤7.5 KiB | Three models and eleven actions as data, plus the shared transport. |
+| `pixiful/ai/pixellab` | 7.31 KiB | ≤7.5 KiB | Three models and eleven actions as data, plus the shared transport. |
 | `pixiful/ai/openai` | 4.83 KiB | ≤5 KiB | GPT Image and OpenAI-compatible services, the ≤1024 px source fit. |
 | `pixiful/ai/gemini` | 4.40 KiB | ≤4.6 KiB | Shares `ai-http`, `ai-shared` and `ai-image` with OpenAI. |
 | `pixiful/ai/http` | 1.86 KiB | ≤2 KiB | The transport for third-party providers; the same chunk the adapters load. |
 | `pixiful/ai/ai-sdk` | 2.20 KiB | ≤2.3 KiB | The bridge plus `ai-image` (common ratios, box downscale) and `ai-error`. |
-| First AI use (surface + largest adapter) | 31.43 KiB | ≤32 KiB | What the first PixelLab run downloads; about 26 ms at the reference connection. |
+| First AI use (surface + largest adapter) | 34.98 KiB | ≤35.5 KiB | What the first PixelLab run downloads; about 29 ms at the reference connection. |
 
 Cuts already made: no message table in the transport (the runtime owns every message), shared modules for code the adapters duplicated (`ai-shared.ts`: fetch default, token cost, model-list fallback, prompt wording; `ai-image.ts`: ratios and source fit), PixelLab and OpenAI test helpers moved out of the entries, and `mapError` receiving a ready `init`. Not worth it: splitting PixelLab's action data (about 1.5 KiB, needed on first use anyway) and dropping the bridge's downscale (0.6 KiB, but a 4096² source would otherwise go out whole).
 
