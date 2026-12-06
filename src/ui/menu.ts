@@ -1,4 +1,4 @@
-import { h } from "./dom.js";
+import { h, setAttr } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
 
 type Row = { label: string; icon: IconName };
@@ -178,7 +178,7 @@ export function openMenu(
           "aria-disabled": item.disabled ? "true" : undefined,
           class: item.panelBack ? "menu-back panel-back" : undefined,
         }, item);
-        if (checkbox) refreshChecks.push(() => row.setAttribute("aria-checked", String(checkbox())));
+        if (checkbox) refreshChecks.push(() => setAttr(row, "aria-checked", String(checkbox())));
       }
     }
     const first = drill ? 1 : 0;

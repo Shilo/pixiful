@@ -2,7 +2,7 @@
  * The Layers panel: keyed layer rows, opacity, renaming and the layer menu.
  */
 import { PixelDocument, type Layer } from "../core/index.js";
-import { clear, h, setTip, tip } from "./dom.js";
+import { clear, h, setAttr, setProp, setText, setTip, tip, toggleClass } from "./dom.js";
 import { icon } from "./icons.js";
 import type { MenuItem } from "./menu.js";
 import { LAYERS_PANEL } from "./panels.js";
@@ -77,7 +77,7 @@ export function renderLayers(ws: Workspace): void {
     ws.lastActiveLayerId = ed.activeLayerId;
     queueLayerReveal(ws);
   }
-  e.layerActions.hidden = !structural && !editable;
+  setProp(e.layerActions, "hidden", !structural && !editable);
   if (e.layerActions.hidden && ws.popoverAnchor === e.layerActions) {
     const menuFocused = ws.popover?.contains(ws.root.activeElement);
     Popovers.closePopover(ws);
@@ -85,7 +85,7 @@ export function renderLayers(ws: Workspace): void {
   }
   // Opacity of the active layer: mounted once, updated in place so a
   // keyboard or pointer adjustment never loses focus mid-gesture.
-  e.layerProps.hidden = !editable;
+  setProp(e.layerProps, "hidden", !editable);
   if (!editable) return;
   const layer = ed.activeLayer;
   if (!ws.opacityRange) {
@@ -109,7 +109,7 @@ export function renderLayers(ws: Workspace): void {
     ws.opacityRange = range;
     ws.opacityOut = out;
   }
-  if (ws.root.activeElement !== ws.opacityRange) ws.opacityRange.value = String(Math.round(layer.opacity * 100));
+  if (ws.root.activeElement !== ws.opacityRange) setProp(ws.opacityRange, "value", String(Math.round(layer.opacity * 100)));
   updateOpacityReadout(ws, ws.opacityRange, ws.opacityOut!);
 }
 
@@ -214,12 +214,12 @@ export function layerRow(ws: Workspace, layerId: string, structural: boolean, ed
     node: li,
     update: (current) => {
       const { name: title, visible, locked, alphaLocked, opacity } = current;
-      li.classList.toggle("hidden-layer", !visible);
-      if (!name.firstElementChild && name.textContent !== title) name.textContent = title;
+      toggleClass(li, "hidden-layer", !visible);
+      if (!name.firstElementChild) setText(name, title);
       setTip(select, tip(title, undefined, selectDetails));
       const state = [locked ? "Locked" : "", visible ? "" : "Hidden"].filter(Boolean).join(" · ");
       const sub = state || (alphaLocked ? "Draw only on existing pixels" : opacity < 1 ? `${Math.round(opacity * 100)}%` : "");
-      if (caption.textContent !== sub) caption.textContent = sub;
+      setText(caption, sub);
       const eyeLabel = `${visible ? "Hide" : "Show"} ${title}`;
       if (eye && eye.getAttribute("aria-label") !== eyeLabel) {
         eye.setAttribute("aria-label", eyeLabel);
@@ -239,8 +239,8 @@ export function layerRow(ws: Workspace, layerId: string, structural: boolean, ed
 
 export function updateOpacityReadout(ws: Workspace, range: HTMLInputElement, out: HTMLOutputElement): void {
   const percent = `${range.value}%`;
-  if (out.value !== percent) out.value = percent;
-  if (range.getAttribute("aria-valuetext") !== percent) range.setAttribute("aria-valuetext", percent);
+  setProp(out, "value", percent);
+  setAttr(range, "aria-valuetext", percent);
 }
 
 export function canRenameLayers(ws: Workspace): boolean {

@@ -18,7 +18,8 @@ const q = (xs, p) => {
 const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 const f = (x, d = 3) => (Number.isFinite(x) ? (Math.abs(x) >= 100 ? x.toFixed(0) : Math.abs(x) >= 10 ? x.toFixed(1) : x.toPrecision(d)) : "n/a");
 const ci = (c) => `${f(c.estimate)} [${f(c.lo)}, ${f(c.hi)}]`;
-const short = (label) => label.replace(/\?lib=[^ #]*/, "");
+// A frozen build (?lib=/bench/browser/builds/<name>/index.js) is shown by its folder name.
+const short = (label) => label.replace(/\?lib=[^ #]*?builds\/([^/ #]+)\/[^ #]*/, " [$1]").replace(/\?lib=[^ #]*/, "");
 
 const main = [];
 const pace = [];

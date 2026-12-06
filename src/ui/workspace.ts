@@ -6,7 +6,8 @@
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { PixelDocument, parseHex, toHex, DEFAULT_PALETTE, type Color, type Layer } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
-import { alt, clear, dropdownButton, h, mod, setTip, shift, tip } from "./dom.js";
+import { alt, clear, dropdownButton, h, mod, setAttr, setData, setProp, setStyle, setText, setTip, shift, tip, toggleAttr, toggleClass } from "./dom.js";
+import { ALL_PARTS, Part, partsForChange } from "./render-plan.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
@@ -502,8 +503,10 @@ export class Workspace {
       }
     }, true);
     const sub = <T>(off: T) => this.disposers.push(off as unknown as () => void);
-    sub(ed.events.on("state", () => {
-      this.queueRender();
+    // Each editor event renders only the parts it can change (render-plan.ts); one microtask
+    // renders everything asked for in the task.
+    sub(ed.events.on("state", (change) => {
+      this.queueRender(partsForChange(change));
       // Layer and frame counts: announce additions and deletions.
       const nl = ed.doc.layers.length;
       const nf = ed.doc.frames.length;
@@ -552,7 +555,8 @@ export class Workspace {
     }));
     sub(ed.events.on("history", () => {
       FramesPanel.stopPlay(this);
-      this.els.startHint.hidden = true; // the first mark dismisses the hint for good
+      setProp(this.els.startHint, "hidden", true); // the first mark dismisses the hint for good
+      this.queueRender(0); // the history buttons and title
       this.hasArt = true;
     }));
     sub(ed.events.on("overlay", () => Status.renderCoords(this)));
@@ -584,7 +588,7 @@ export class Workspace {
     sub(ed.events.on("display", (id) => {
       for (const b of this.els.frameList.querySelectorAll<HTMLElement>(".frame")) {
         const on = ed.playing && (b.dataset.occ !== undefined ? b.dataset.occ === String(ed.playOccurrence) : b.dataset.id === id);
-        b.classList.toggle("frame-playing", on);
+        toggleClass(b, "frame-playing", on);
       }
     }));
     // A change of clip stops playback where the edit target is.
@@ -592,7 +596,8 @@ export class Workspace {
       if (this.playing) FramesPanel.stopPlay(this, false);
     }));
     sub(ed.events.on("dirty", (d) => {
-      e.dirtyDot.hidden = !d;
+      setProp(e.dirtyDot, "hidden", !d);
+      this.queueRender(0); // the title and Main menu name
       this.callHost(() => this.opts.onDirtyChange?.(d));
       this.app.dispatchEvent(new CustomEvent("pixiful-dirty", { detail: d, bubbles: true, composed: true }));
     }));
@@ -681,14 +686,21 @@ export class Workspace {
     this.queueRender();
   }
 
-  queueRender(): void {
+  /** Asks for a render at the end of this task; `parts` (render-plan.ts) narrows what it updates. */
+  queueRender(parts: number = ALL_PARTS): void {
+    this.renderParts |= parts;
     if (this.renderQueued) return;
     this.renderQueued = true;
     queueMicrotask(() => {
       this.renderQueued = false;
-      this.render();
+      const queued = this.renderParts;
+      this.renderParts = 0;
+      this.render(queued);
     });
   }
+
+  /** Parts asked for by queueRender since the queued render last ran. */
+  renderParts = 0;
 
   hasFocus = false;
 
@@ -705,9 +717,13 @@ export class Workspace {
   /** The layout inputs the chrome was last laid out with (see layoutKey). */
   lastLayoutKey = "";
 
-  render(): void {
+  /**
+   * Brings the UI up to date with the editor. The chrome always follows; `parts` (render-plan.ts)
+   * says which of the rest may have changed. A value that is already shown is not written again.
+   */
+  render(parts: number = ALL_PARTS): void {
     queueMicrotask(() => this.restoreFocus());
-    this.app.classList.toggle("stroking", this.editor.stroking);
+    toggleClass(this.app, "stroking", this.editor.stroking);
     // A label or value can move a bar without changing its outer size: a host chrome change
     // always lays out and refits. Otherwise layout runs only when a layout input changed.
     // Neither moves the chrome during a stroke: a host chrome change stays pending until the
@@ -724,71 +740,73 @@ export class Workspace {
     // Firefox, and with it every shortcut. Focus moves to the other history button, or the canvas.
     const undoOff = !doc.history.canUndo && !ed.floating;
     const redoOff = !doc.history.canRedo;
-    if (!undoOff) e.undo.disabled = false;
-    if (!redoOff) e.redo.disabled = false;
+    if (!undoOff) setProp(e.undo, "disabled", false);
+    if (!redoOff) setProp(e.redo, "disabled", false);
     const focused = this.root.activeElement;
     if ((focused === e.undo && undoOff) || (focused === e.redo && redoOff)) {
       const other = focused === e.undo ? e.redo : e.undo;
       ((other === e.undo ? undoOff : redoOff) ? e.canvas : other).focus({ preventScroll: true });
     }
-    e.undo.disabled = undoOff;
-    e.redo.disabled = redoOff;
+    setProp(e.undo, "disabled", undoOff);
+    setProp(e.redo, "disabled", redoOff);
     // Once this document has history the buttons stay, enabled or not, so nothing jumps about.
     if (!e.undo.disabled || !e.redo.disabled) this.hasHistory = true;
-    this.app.classList.toggle("has-history", this.hasHistory);
+    toggleClass(this.app, "has-history", this.hasHistory);
     setTip(e.undo, tip(doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", `${mod}Z`));
     setTip(e.redo, tip(doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", `${mod}${shift}Z`));
-    e.dirtyDot.hidden = !ed.dirty;
-    e.docName.textContent = this.title;
+    setProp(e.dirtyDot, "hidden", !ed.dirty);
+    setText(e.docName, this.title);
     if (this.title !== this.shownTitle) {
       // The standalone app mirrors the name in the browser tab.
       this.shownTitle = this.title;
       this.app.dispatchEvent(new CustomEvent("pixiful-title", { detail: this.title, bubbles: true, composed: true }));
     }
-    e.docBtn.setAttribute("aria-label", `Main menu: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
+    setAttr(e.docBtn, "aria-label", `Main menu: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
     setTip(e.docBtn, tip(this.title, undefined, ed.doc.can("replaceDocument") ? (ed.dirty ? "Not saved yet · new, open, save and resize" : "New, open, save and resize") : "Editor commands and recovery"));
-    if (this.recoveryAttention && e.docBtn.getAttribute("aria-description") !== this.recoveryAttention) e.docBtn.setAttribute("aria-description", this.recoveryAttention);
+    if (this.recoveryAttention) setAttr(e.docBtn, "aria-description", this.recoveryAttention);
     // Export becomes the filled primary button once there is something to export.
-    if (e.exportBtn.classList.contains("export-btn")) e.exportBtn.classList.toggle("primary", this.hasArt && !this.saveShown);
+    if (e.exportBtn.classList.contains("export-btn")) toggleClass(e.exportBtn, "primary", this.hasArt && !this.saveShown);
     // File actions follow the host policy: an action the policy refuses is not offered.
-    e.exportBtn.hidden = !this.canOpenExport;
+    setProp(e.exportBtn, "hidden", !this.canOpenExport);
     for (const control of this.app.querySelectorAll<HTMLElement>("[data-requires]")) {
       const capability = control.dataset.requires as "layers" | "frames" | "timing";
-      control.hidden = !ed.doc.can(capability);
+      setProp(control, "hidden", !ed.doc.can(capability));
     }
     for (const action of Object.values(this.panelActions)) action.sync();
-    e.exportBtn.classList.toggle("opt", this.saveShown);
+    toggleClass(e.exportBtn, "opt", this.saveShown);
     HostTools.renderSaveButton(this);
-    // A host tool with a native button (controller.setHostTools) is current while its interaction is active.
-    const hostOn = this.hostTools.findIndex((t) => t.active());
-    for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
-      b.setAttribute("aria-pressed", String(ed.hostTool === null && b.dataset.tool === ed.tool));
-      // The editor's own tool, pressed or not: a collapsed dock keeps showing it (and it opens the tool list),
-      // so the dock is never empty while a host tool without a button is active.
-      b.toggleAttribute("data-current", hostOn < 0 && b.dataset.tool === ed.tool);
-      b.hidden = !ed.toolAllowed(b.dataset.tool as ToolId);
+    if (parts & Part.tool) {
+      // A host tool with a native button (controller.setHostTools) is current while its interaction is active.
+      const hostOn = this.hostTools.findIndex((t) => t.active());
+      for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
+        setAttr(b, "aria-pressed", String(ed.hostTool === null && b.dataset.tool === ed.tool));
+        // The editor's own tool, pressed or not: a collapsed dock keeps showing it (and it opens the tool list),
+        // so the dock is never empty while a host tool without a button is active.
+        toggleAttr(b, "data-current", hostOn < 0 && b.dataset.tool === ed.tool);
+        setProp(b, "hidden", !ed.toolAllowed(b.dataset.tool as ToolId));
+      }
+      for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-host-tool]")) {
+        const on = Number(b.dataset.hostTool) === hostOn;
+        setAttr(b, "aria-pressed", String(on));
+        toggleAttr(b, "data-current", on);
+      }
+      setData(e.stage, "tool", ed.hostTool !== null ? "host" : ed.tool);
+      setStyle(e.canvas, "cursor", ed.hostTool !== null ? (this.viewport.interactionCursor ?? "default") : ed.tool === "hand" ? "grab" : ed.tool === "move" ? "move" : "crosshair");
     }
-    for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-host-tool]")) {
-      const on = Number(b.dataset.hostTool) === hostOn;
-      b.setAttribute("aria-pressed", String(on));
-      b.toggleAttribute("data-current", on);
-    }
-    this.els.stage.dataset.tool = ed.hostTool !== null ? "host" : ed.tool;
-    this.els.canvas.style.cursor = ed.hostTool !== null ? (this.viewport.interactionCursor ?? "default") : ed.tool === "hand" ? "grab" : ed.tool === "move" ? "move" : "crosshair";
-    OptionsBar.renderOptions(this);
+    if (parts & Part.options) OptionsBar.renderOptions(this);
     // A popover whose control left the screen (the tool changed) closes with it.
     if (this.popover && this.popoverAnchor && !this.popoverAnchor.isConnected) Popovers.closePopover(this);
-    ColorsPanel.renderColors(this);
-    LayersPanel.renderLayers(this);
-    FramesPanel.renderFrames(this);
-    Status.renderStatus(this);
+    if (parts & Part.colors) ColorsPanel.renderColors(this);
+    if (parts & Part.layers) LayersPanel.renderLayers(this);
+    if (parts & Part.frames) FramesPanel.renderFrames(this);
+    if (parts & Part.status) Status.renderStatus(this);
     // The layers panel opens by itself the first time a second layer exists.
     if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
     if (this.timelineAvailable && doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.setPanelEnabled(ANIMATE_PANEL.id, true, false);
     if (this.syncPanels()) this.queuePanelLayout();
     setTip(this.panels.get(LAYERS_PANEL.id)!.shortcut!, tip(LAYERS_PANEL.label, undefined,
       doc.layers.length > 1 ? `${doc.layers.length} layers · stack parts of your drawing` : "Stack parts of your drawing"));
-    e.onionBtn.setAttribute("aria-pressed", String(ed.onionSkin));
+    setAttr(e.onionBtn, "aria-pressed", String(ed.onionSkin));
   }
 
   framesDismissed = false;
@@ -812,6 +830,8 @@ export class Workspace {
   }
 
   lastOptionsKey = "";
+  /** The icon the tool options buttons show (a tool icon name or a host tool's icon). */
+  shownToolGlyph: unknown = undefined;
   hostChromeChanged = false;
 
   /** Re-renders the tool-options popover, when open. */
