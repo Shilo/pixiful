@@ -35,6 +35,7 @@ import * as FileIO from "./file-io.js";
 import * as Keyboard from "./keyboard.js";
 import * as Tooltips from "./tooltips.js";
 import * as Status from "./status.js";
+import * as OptionsBar from "./tool-options.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -293,7 +294,7 @@ export class Workspace {
     const toolOptionsButton = (className: string) => {
       const button = dropdownButton({ class: `${className} tool-options-trigger`, "aria-haspopup": "dialog", "aria-label": "Tool options" },
         h("span", { class: "tool-glyph" }));
-      Popovers.bindPopoverButton(this, button, () => this.openOptionsPopover(button));
+      Popovers.bindPopoverButton(this, button, () => OptionsBar.openOptionsPopover(this, button));
       return button;
     };
     e.nativeOptions = h("div", { class: "native-options" });
@@ -343,7 +344,7 @@ export class Workspace {
           html: icon(t.icon),
           onclick: (ev: Event) => {
             // Narrowest hosts show only the current tool: pressing it opens the full set.
-            if (this.app.classList.contains("tools-collapsed") && this.editor.tool === t.id) return this.toggleToolsPopover(ev.currentTarget as HTMLElement);
+            if (this.app.classList.contains("tools-collapsed") && this.editor.tool === t.id) return OptionsBar.toggleToolsPopover(this, ev.currentTarget as HTMLElement);
             this.editor.setTool(t.id);
           },
         }),
@@ -1520,7 +1521,7 @@ export class Workspace {
     }
     this.els.stage.dataset.tool = ed.hostTool !== null ? "host" : ed.tool;
     this.els.canvas.style.cursor = ed.hostTool !== null ? (this.viewport.interactionCursor ?? "default") : ed.tool === "hand" ? "grab" : ed.tool === "move" ? "move" : "crosshair";
-    this.renderOptions();
+    OptionsBar.renderOptions(this);
     // A popover whose control left the screen (the tool changed) closes with it.
     if (this.popover && this.popoverAnchor && !this.popoverAnchor.isConnected) Popovers.closePopover(this);
     this.renderColors();
@@ -1538,55 +1539,6 @@ export class Workspace {
 
   framesDismissed = false;
   shownTitle = "";
-
-  seg<T extends string>(label: string, value: T, items: Array<{ value: T; icon?: IconName; text?: string; title: string }>, set: (v: T) => void): HTMLElement {
-    return h(
-      "div",
-      { class: "seg", role: "radiogroup", "aria-label": label },
-      ...items.map((it) =>
-        h("button", {
-          type: "button",
-          role: "radio",
-          "aria-checked": String(it.value === value),
-          // A segment with words is named by its words (label in name); the longer line is its tooltip.
-          "aria-label": it.text ?? it.title.replace(/ \(.*\)$/, ""),
-          "data-tip": it.text ? tip(it.text, (it.title.match(/ \((.*)\)$/) ?? [])[1], it.title.replace(/ \(.*\)$/, "")) : it.title,
-          html: it.icon ? icon(it.icon) : undefined,
-          onclick: () => set(it.value),
-        }, it.text ?? ""),
-      ),
-    );
-  }
-
-  /** Exact stepper for integer brush sizes: − 4 px + */
-  sizeControl(value: number, set: (n: number) => void): HTMLElement[] {
-    const out = h("span", { class: "value", "aria-live": "polite" }, `${value} px`);
-    return [
-      h("button", { type: "button", class: "icon", "aria-label": "Smaller brush", "data-tip": tip("Smaller", "["), html: icon("minus"), disabled: value <= 1, onclick: () => set(value - 1) }),
-      out,
-      h("button", { type: "button", class: "icon", "aria-label": "Larger brush", "data-tip": tip("Larger", "]"), html: icon("plus"), disabled: value >= 64, onclick: () => set(value + 1) }),
-    ];
-  }
-
-  /** A pressed/unpressed option in the bar: icon plus label (icon only when space is short). */
-  toggle(label: string, on: boolean, set: (v: boolean) => void, iconName: IconName = "check"): HTMLElement {
-    return h(
-      "button",
-      { type: "button", class: "toggle", "aria-pressed": String(on), "aria-label": label, "data-key": label, "data-tip": label, onclick: () => set(!on) },
-      h("span", { html: icon(iconName) }),
-      h("span", { class: "label-text" }, label),
-    );
-  }
-
-  /** A labeled switch with one plain line of explanation (options popover). */
-  switchRow(label: string, about: string, on: boolean, set: (v: boolean) => void): HTMLElement {
-    return h(
-      "button",
-      { type: "button", class: "op-switch", role: "switch", "aria-checked": String(on), "aria-label": label, onclick: () => set(!on) },
-      h("span", { class: "op-text" }, h("span", { class: "op-label" }, label), h("span", { class: "op-about" }, about)),
-      h("span", { class: "sw", "aria-hidden": "true" }),
-    );
-  }
 
   hostChrome: HostChrome | null = null;
   matchesHostTool = () => false;
@@ -1660,164 +1612,15 @@ export class Workspace {
       this.hostChromeChanged = true;
       this.queueRender();
     } else if (chrome?.toolOptions?.controls) {
-      this.renderOptions();
+      OptionsBar.renderOptions(this);
     }
   }
 
   lastOptionsKey = "";
   hostChromeChanged = false;
 
-  renderOptions(): void {
-    const ed = this.editor;
-    const s = ed.settings;
-    const host = this.activeHostOptions;
-    const hostName = host && ed.hostTool ? ed.hostTool : null;
-    const activeHostTool = this.hostTools.find((tool) => tool.active());
-    const activeTool = TOOLS.find((tool) => tool.id === ed.tool);
-    const key = JSON.stringify([ed.tool, hostName, activeHostTool?.label, activeHostTool?.icon, s, !!ed.selection, !!ed.floating, ed.isHolding, !!host?.details?.length]);
-    const changed = key !== this.lastOptionsKey;
-    if (changed) {
-      this.lastOptionsKey = key;
-      const label = activeHostTool?.label ?? activeTool?.name ?? "Hand";
-      for (const button of [this.els.toolOptionsTrigger, this.els.optionsMore, this.els.quickOptions]) {
-        const glyph = button.querySelector(".tool-glyph")!;
-        if (activeHostTool) glyph.replaceChildren(hostIcon(activeHostTool.icon));
-        else glyph.innerHTML = icon(activeTool?.icon ?? "hand");
-        setTip(button, tip("Tool options", undefined, label.replaceAll("|", "/")));
-      }
-      this.fillOptions(this.els.nativeOptions, false, hostName);
-    }
-    if (host || this.els.hostOptions.childElementCount) {
-      this.hostOptionControls.update(host?.controls);
-      this.els.hostOptions.hidden = !host?.controls?.length;
-    }
-    this.optionsPopRefresh?.();
-  }
-
   /** Re-renders the tool-options popover, when open. */
   optionsPopRefresh: (() => void) | null = null;
-
-  /**
-   * Builds the active tool's options into `o`, keeping keyboard focus on the same control.
-   *
-   * The bar (`full` false) shows the main option and any option that is
-   * switched on. The popover (`full` true) shows
-   * every option with a label and a line of explanation.
-   */
-  fillOptions(o: HTMLElement, full: boolean, hostName: string | null): void {
-    if (hostName !== null) {
-      o.replaceChildren(...(full ? [h("span", { class: "tool-name" }, hostName)] : []));
-      return;
-    }
-    const ed = this.editor;
-    const s = ed.settings;
-    const focused = this.root.activeElement as HTMLElement | null;
-    const refocus = focused && o.contains(focused) ? focused.getAttribute("aria-label") : null;
-    if (refocus) {
-      queueMicrotask(() => {
-        const next = [...o.querySelectorAll<HTMLElement>("[aria-label]")].find((el) => el.getAttribute("aria-label") === refocus);
-        (next && !(next as HTMLButtonElement).disabled ? next : o.querySelector<HTMLElement>("button:not(:disabled)"))?.focus();
-      });
-    }
-    clear(o);
-    const toolName = ed.tool === "hand" ? "Hand" : (TOOLS.find((t) => t.id === ed.tool)?.name ?? ed.tool);
-    if (full) o.append(h("span", { class: "tool-name" }, toolName));
-    const sep = () => h("span", { class: "sep" });
-    const hint = (text: string) => h("span", { class: "hint" }, text);
-    /** A labeled row in the popover; inline in the bar. */
-    const row = (label: string, ...controls: HTMLElement[]) => (full ? [h("div", { class: "op-row" }, h("span", { class: "op-label" }, label), h("span", { class: "op-ctl" }, ...controls))] : [sep(), ...controls]);
-    /** An action: icon in the bar, icon and words in the popover. */
-    const act = (n: IconName, title: string, fn: () => void, cls = "") =>
-      h("button", { type: "button", class: `${full ? "op-act" : "icon"} ${cls}`.trim(), "aria-label": title.replace(/ \(.*\)$/, ""), "data-tip": full ? undefined : title, html: icon(n), onclick: fn }, full ? h("span", {}, title.replace(/ \(.*\)$/, "")) : null);
-    const tips = [
-      { value: "square" as const, icon: "square" as const, title: "Square tip" },
-      { value: "round" as const, icon: "round" as const, title: "Round tip" },
-    ];
-    const mirrors = (): HTMLElement[] => {
-      const x = () => ed.updateSettings({ mirrorX: !s.mirrorX });
-      const y = () => ed.updateSettings({ mirrorY: !s.mirrorY });
-      if (full) {
-        return [
-          this.switchRow("Mirror left–right", "Draws the same on both sides", s.mirrorX, x),
-          this.switchRow("Mirror top–bottom", "Draws the same above and below", s.mirrorY, y),
-        ];
-      }
-      // In the bar a mirror shows only while it is on, so its state is never hidden.
-      const out: HTMLElement[] = [];
-      if (s.mirrorX) out.push(this.toggle("Mirror left–right", true, x, "flipV"));
-      if (s.mirrorY) out.push(this.toggle("Mirror top–bottom", true, y, "flipH"));
-      return out.length ? [sep(), ...out] : [];
-    };
-    switch (ed.tool) {
-      case "pencil":
-        o.append(...row("Size", ...this.sizeControl(s.size, (n) => ed.updateSettings({ size: n }))));
-        if (full) {
-          if (s.size > 2) o.append(...row("Tip", this.seg("Tip", s.shape, tips, (v) => ed.updateSettings({ shape: v }))));
-          o.append(this.switchRow("Clean lines", s.size === 1 ? "Removes the extra corner pixels as you draw (pixel-perfect)" : "Works with a 1 px pencil", s.pixelPerfect, (v) => ed.updateSettings({ pixelPerfect: v })));
-        }
-        o.append(...mirrors());
-        break;
-      case "eraser":
-        o.append(...row("Size", ...this.sizeControl(s.eraserSize, (n) => ed.updateSettings({ eraserSize: n }))));
-        if (full && s.eraserSize > 2) o.append(...row("Tip", this.seg("Tip", s.shape, tips, (v) => ed.updateSettings({ shape: v }))));
-        o.append(...mirrors());
-        break;
-      case "fill":
-        o.append(...row("Fill", this.seg("Fill", s.fillGlobal ? "global" : "contiguous", [
-          { value: "contiguous", text: "This area", title: "Fill the area you click" },
-          { value: "global", text: "Everywhere", title: "Fill every pixel of that color" },
-        ], (v) => ed.updateSettings({ fillGlobal: v === "global" }))));
-        o.append(...mirrors());
-        break;
-      case "picker":
-        if (full) o.append(hint("Pick a color from the canvas."));
-        break;
-      case "shape":
-        o.append(...row("Shape", this.seg("Shape", s.shapeKind, [
-          { value: "line", icon: "line", title: "Line (L)" },
-          { value: "rect", icon: "rect", title: "Rectangle (U)" },
-          { value: "ellipse", icon: "ellipse", title: `Oval (${shift}U)` },
-        ], (v) => ed.updateSettings({ shapeKind: v }))));
-        if (s.shapeKind !== "line") {
-          if (full) o.append(this.switchRow("Filled", "Fills the shape with your color", s.shapeFilled, (v) => ed.updateSettings({ shapeFilled: v })));
-          else o.append(this.toggle("Filled", s.shapeFilled, (v) => ed.updateSettings({ shapeFilled: v }), "filled"));
-        }
-        o.append(...mirrors());
-        break;
-      case "select":
-        o.append(...row("Select", this.seg("Selection mode", s.selectMode, [
-          { value: "rect", text: "Box", title: "Drag a box (M)" },
-          { value: "wand", text: "Same color", title: "Click a color to select it (W)" },
-        ], (v) => ed.updateSettings({ selectMode: v }))));
-        break;
-      case "move":
-        if (!ed.selection && !ed.floating && full) o.append(hint("Drag to move this layer"));
-        break;
-      case "hand":
-        o.append(hint("Drag to pan"));
-        break;
-    }
-    // Selection actions belong to whatever tool is active: a selection also limits where you can paint.
-    if (ed.selection || ed.floating || ed.tool === "move") {
-      const actions = h("div", { class: full ? "op-acts" : "acts" });
-      if (ed.tool === "select" || ed.tool === "move") {
-        actions.append(
-          act("flipH", "Flip horizontally", () => ed.transform("flipH"), "xf"),
-          act("flipV", "Flip vertically", () => ed.transform("flipV"), "xf"),
-          act("rotate", "Rotate 90°", () => ed.transform("rotate"), "xf"),
-        );
-        if (ed.selection && !ed.floating) {
-          actions.append(
-            act("crop", "Crop to selection", () => ed.cropToSelection(), "xf"),
-            act("trash", "Erase selection (Delete)", () => ed.deleteSelection()),
-          );
-        }
-      }
-      if (ed.selection && !ed.floating) actions.append(act("close", `Deselect (${mod}D)`, () => ed.deselect()));
-      if (actions.childElementCount) o.append(...(full ? [] : [sep()]), actions);
-      if (ed.floating) o.append(...(full ? [] : [sep()]), h("button", { type: "button", class: "primary", onclick: () => void ed.placeFloating() }, "Done"));
-    }
-  }
 
   lastPaletteKey = "";
 
@@ -2757,91 +2560,6 @@ export class Workspace {
     Popovers.openPopover(this, this.els.well, body, () => (this.els.well.parentElement === this.els.rail ? "beside" : this.colorsPinned ? "aside" : "above"), () => this.colorsPinned);
   }
 
-  /** Narrowest hosts: every tool in a popover above the single-tool dock. */
-  toggleToolsPopover(anchor: HTMLElement): void {
-    Popovers.togglePopover(this, anchor, () => this.openToolsPopover(anchor));
-  }
-
-  openToolsPopover(anchor: HTMLElement): void {
-    const box = h("div", { class: "tools-pop", role: "toolbar", "aria-label": "Tools" });
-    for (const t of TOOLS.filter((x) => this.editor.toolAllowed(x.id))) {
-      box.append(h("button", {
-        type: "button",
-        "aria-label": t.name,
-        "aria-pressed": String(this.editor.hostTool === null && this.editor.tool === t.id),
-        "data-tip": tip(t.name, t.key, t.about),
-        html: icon(t.icon),
-        onclick: () => {
-          this.editor.setTool(t.id);
-          Popovers.closePopover(this);
-          anchor.isConnected && this.els.rail.querySelector<HTMLElement>(`[data-tool="${t.id}"]`)?.focus();
-        },
-      }));
-    }
-    this.hostTools.forEach((t, i) => {
-      const b = h("button", {
-        type: "button",
-        "aria-label": t.label,
-        "aria-pressed": String(t.active()),
-        "data-tip": hostTip(t),
-        onclick: () => {
-          this.callHost(() => t.select());
-          Popovers.closePopover(this);
-          anchor.isConnected && this.els.rail.querySelector<HTMLElement>(`[data-host-tool="${i}"]`)?.focus();
-        },
-      });
-      b.append(hostIcon(t.icon));
-      box.append(b);
-    });
-    Popovers.openPopover(this, anchor, box, "above");
-  }
-
-  /** Every option of the active tool, labeled, in a popover (More in the bar; Options on compact hosts). */
-  openOptionsPopover(anchor: HTMLElement): void {
-    const box = h("div", { class: "options-pop", role: "dialog", "aria-label": "Tool options", tabindex: -1 });
-    const native = h("div", { class: "native-options" });
-    const controls = new HostChromeControls(h("div", { class: "host-options-full" }));
-    const details = h("div", { class: "host-option-details" });
-    box.append(native, controls.container, details);
-    let nativeKey = "";
-    const refresh = () => {
-      const focused = this.root.activeElement;
-      const previous = focused && box.contains(focused) ? popoverFocusables(box) : [];
-      const index = previous.findIndex((item) => item === focused);
-      const options = this.activeHostOptions;
-      if (nativeKey !== this.lastOptionsKey) {
-        nativeKey = this.lastOptionsKey;
-        this.fillOptions(native, true, options ? this.editor.hostTool : null);
-      }
-      controls.update(anchor === this.els.toolOptionsTrigger ? [] : options?.controls);
-      const lines = options?.details ?? [];
-      while (details.children.length > lines.length) details.lastElementChild?.remove();
-      lines.forEach((text, i) => {
-        const line = details.children[i] ?? details.appendChild(h("p"));
-        if (line.textContent !== text) line.textContent = text;
-      });
-      if (index < 0) return;
-      const current = popoverFocusables(box);
-      const same = current.find((item) => item === focused);
-      if (same === this.root.activeElement) return;
-      // Prefer the next surviving control, then the previous one. If the host
-      // replaced the whole set, keep the same position where possible.
-      const next = previous.slice(index + 1).find((item) => current.includes(item));
-      const prior = previous.slice(0, index).findLast((item) => current.includes(item));
-      const fallback = next ?? prior ?? current[Math.min(index, current.length - 1)] ?? box;
-      if (same) same.focus({ preventScroll: true });
-      else fallback.focus();
-    };
-    refresh();
-    Popovers.openPopover(this, anchor, box, () => {
-      const view = this.app.getBoundingClientRect();
-      if (this.activeHostOptions && view.width >= 640 && view.height <= 480) return "art-side";
-      return anchor.getBoundingClientRect().top - view.top > view.height / 2 ? "above" : "below";
-    });
-    this.optionsPopRefresh = refresh;
-    if (!box.contains(this.root.activeElement)) box.focus({ preventScroll: true });
-  }
-
   openFrameMenuLabels = "";
 
   frameMenuLabels(items = this.frameMenuItems()): string {
@@ -3142,7 +2860,7 @@ export class Workspace {
         "data-tip": hostTip(t),
         onclick: (ev: Event) => {
           // As with the built-in tools: in a collapsed dock, pressing the current tool opens the full set.
-          if (this.app.classList.contains("tools-collapsed") && t.active()) return this.toggleToolsPopover(ev.currentTarget as HTMLElement);
+          if (this.app.classList.contains("tools-collapsed") && t.active()) return OptionsBar.toggleToolsPopover(this, ev.currentTarget as HTMLElement);
           this.callHost(() => t.select());
         },
       });
