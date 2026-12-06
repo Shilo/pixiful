@@ -70,6 +70,27 @@ test.describe("standalone editor", () => {
     await expectNoErrors(errors);
   });
 
+  test("a control pressed at its resting edge keeps its full hit area while it scales", async ({ page }) => {
+    const { errors } = await openApp(page);
+    const ed = shadow(page);
+    const eraser = ed.getByRole("button", { name: "Eraser", exact: true });
+    const rect = (await eraser.boundingBox())!;
+    // Press inside the resting bottom edge and let the press scale finish before releasing.
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height - 1);
+    await page.mouse.down();
+    await page.waitForTimeout(200);
+    await page.mouse.up();
+    await expect(eraser).toHaveAttribute("aria-pressed", "true");
+    // The hit area does not grow past the resting bounds either.
+    await ed.getByRole("button", { name: "Pencil", exact: true }).click();
+    await page.mouse.move(rect.x - 3, rect.y + rect.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(200);
+    await page.mouse.up();
+    await expect(eraser).toHaveAttribute("aria-pressed", "false");
+    await expectNoErrors(errors);
+  });
+
   test("right button paints the secondary color; eraser and fill work", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);

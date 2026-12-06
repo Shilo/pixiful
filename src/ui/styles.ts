@@ -821,7 +821,15 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 /* Controls answer a press; sheets settle; a picked color pops. Nothing on the canvas animates. */
 @media (prefers-reduced-motion: no-preference) {
   .icon, .rail button, .seg button, .well, .frame, .toggle, .doc-btn { transition: scale 140ms var(--pixiful-ease), background-color 140ms var(--pixiful-ease); }
+  /* The press scales the paint, so a counter-scaled layer keeps the original hit area for mouse and touch. */
+  :is(button.icon, .rail button, .seg button, .well, .frame, .toggle, .doc-btn) { position: relative; }
   .icon:active:not(:disabled), .rail button:active, .seg button:active, .well:active, .frame:active, .toggle:active, .doc-btn:active { scale: 0.92; }
+  :is(button.icon, .rail button, .seg button, .well, .toggle, .doc-btn):active::after,
+  .frame:active::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: auto;
+    /* 1 / 0.92: undo the press scale so the layer covers the control's resting bounds. */
+    scale: 1.0869565217391304;
+  }
   .rail button[aria-pressed="true"] svg { animation: pe-pop 300ms var(--pixiful-ease); }
   .quick .swatch::before { transition: scale 140ms var(--pixiful-ease); }
   .quick .swatch.picked::before { animation: pe-pop 300ms var(--pixiful-ease); }
