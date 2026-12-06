@@ -24,7 +24,7 @@ import { ANIMATE_PANEL, LAYERS_PANEL, OUTPUT_PANEL, PANELS_MENU_LABEL, TOOLBARS,
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { STYLES } from "./styles.js";
-import { findSafeArea, fitScale, type Box, type FitRoom } from "./fit.js";
+import { findSafeArea, fitScale, MIN_ART, type Box, type FitRoom } from "./fit.js";
 import { placeToast, standaloneToastLanes, Toast } from "./toast.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
 import { artworkCheckerSize, checkerStep, paintArtworkPreview } from "./transparency.js";
@@ -60,9 +60,6 @@ const TOOLS: ToolDef[] = [
   { id: "select", name: "Select", key: "M", icon: "select", about: "Mark part of your drawing to move or change it" },
   { id: "move", name: "Move", key: "V", icon: "move", about: "Slide your drawing around" },
 ];
-
-/** Preferred minimum fitted artwork size, in CSS px. */
-const MIN_ART = 48;
 
 /** Zen mode: see docs/design/zen-mode.md for where these numbers come from. */
 type ZenEdge = "top" | "right" | "bottom" | "left";

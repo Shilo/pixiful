@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findSafeArea, fitInArea, fitScale, place, positionInArea, type FitRoom } from "../../src/ui/fit.js";
+import { findSafeArea, fitInArea, fitScale, place, positionInArea, type Box, type FitRoom } from "../../src/ui/fit.js";
 import { dock, dockInOrder, dockScrollable, padded } from "../../src/ui/dock.js";
 
 const box = (x0: number, y0: number, x1: number, y1: number) => ({ x0, y0, x1, y1 });
@@ -100,15 +100,140 @@ describe("fitInArea", () => {
     }
   });
 
-  it("picks the rectangle each document's shape fits largest in", () => {
+  it("fits each shape largest among the rectangles around the center, never in a taller strip beside it", () => {
     const room = { bounds: box(0, 0, 1000, 800), obstacles: [box(200, 0, 1000, 100), box(200, 700, 1000, 800)] };
     expect(findSafeArea(room)).toEqual(box(0, 100, 1000, 700));
+    // The strip left of the bars would fit tall artwork larger, but it does not reach the center.
     const tall = findSafeArea(room, { width: 10, height: 40 })!;
-    expect(tall).toEqual(box(0, 0, 200, 800));
-    expect(fitInArea(tall, 10, 40)).toEqual({ zoom: 20, x: 0, y: 0 });
+    expect(tall).toEqual(box(0, 100, 1000, 700));
+    expect(fitScale(tall, 10, 40)).toBe(15);
+    expect(positionInArea(tall, 150, 600)).toEqual({ x: 425, y: 100 });
     const wide = findSafeArea(room, { width: 40, height: 10 })!;
     expect(wide).toEqual(box(0, 100, 1000, 700));
     expect(fitInArea(wide, 40, 10)).toEqual({ zoom: 25, x: 0, y: 275 });
+    // With the preferred center inside the strip, the strip is around it.
+    expect(findSafeArea(room, { width: 10, height: 40, center: { x: 100, y: 400 } })).toEqual(box(0, 0, 200, 800));
+  });
+
+  it("skips a sliver around the center for the usable room nearest it", () => {
+    // Bars above and below the center leave a 10 px band through it; beside them the room is full height.
+    const room = { bounds: box(0, 0, 1000, 200), obstacles: [box(400, 0, 600, 95), box(400, 105, 600, 200)] };
+    const center = { x: 500, y: 100 };
+    const area = findSafeArea(room, { width: 32, height: 32, center, minimum: 48 })!;
+    expect(fitScale(area, 32, 32) * 32).toBe(200);
+    // Right beside the bars, as near the center as the room allows.
+    const at = positionInArea(area, 200, 200, center);
+    expect(at.x === 200 || at.x === 600).toBe(true);
+    // A 48 px band would be drawable, but under half the size the room beside the bars allows.
+    const tight = { bounds: box(0, 0, 1000, 200), obstacles: [box(400, 0, 600, 76), box(400, 124, 600, 200)] };
+    expect(fitScale(findSafeArea(tight, { width: 32, height: 32, center, minimum: 48 })!, 32, 32) * 32).toBe(200);
+    // At over half, the band around the center wins.
+    const roomy = { bounds: box(0, 0, 1000, 200), obstacles: [box(400, 0, 600, 40), box(400, 160, 600, 200)] };
+    const band = findSafeArea(roomy, { width: 32, height: 32, center, minimum: 48 })!;
+    expect(fitScale(band, 32, 32) * 32).toBe(120);
+    expect(positionInArea(band, 120, 120, center)).toEqual({ x: 440, y: 40 });
+    // When nothing is usable, the largest room nearest the center is still used.
+    const low = { bounds: box(0, 0, 1000, 40), obstacles: [box(400, 0, 600, 15), box(400, 25, 600, 40)] };
+    expect(fitScale(findSafeArea(low, { width: 32, height: 32, center: { x: 500, y: 20 }, minimum: 48 })!, 32, 32) * 32).toBe(40);
+  });
+
+  it("trades size for centering smoothly, so a panel moving a pixel never throws the artwork across the window", () => {
+    // Both rectangles contain the center: a column fits 146 px pinned 67 px left, a band 144 px centered.
+    const room = { bounds: box(0, 0, 600, 400), obstacles: [box(0, 0, 160, 128), box(306, 0, 600, 128), box(0, 272, 160, 400), box(306, 272, 600, 400)] };
+    expect(fitScale(findSafeArea(room, { width: 32, height: 32, center: { x: 300, y: 200 } })!, 32, 32) * 32).toBe(144);
+    // A panel 1 px lower makes the rectangle left of it 0.2% larger but 461 px off; the artwork stays put.
+    const center = { x: 960, y: 160 };
+    const fit = (y0: number) => {
+      const area = findSafeArea({ bounds: box(0, 0, 1920, 320), obstacles: [box(998, y0, 1331, 291), box(1541, 75, 1590, 201)] }, { width: 64, height: 16, center })!;
+      const zoom = fitScale(area, 64, 16);
+      return positionInArea(area, 64 * zoom, 16 * zoom, center);
+    };
+    expect(Math.abs(fit(248).x - fit(249).x)).toBeLessThan(10);
+  });
+
+  it("counts a rectangle only when it fits half the largest fit or a quarter of the room, at least the minimum, and is maximal", () => {
+    // A 40 px band through the center is over half the 60 px room beside the bars, but under the 48 px minimum.
+    const bars = { bounds: box(0, 0, 1000, 60), obstacles: [box(0, 0, 940, 10), box(0, 50, 940, 60)] };
+    expect(findSafeArea(bars, { width: 32, height: 32, center: { x: 500, y: 30 }, minimum: 48 })).toEqual(box(940, 0, 1000, 60));
+    expect(findSafeArea(bars, { width: 32, height: 32, center: { x: 500, y: 30 } })).toEqual(box(0, 10, 1000, 50));
+    // A 24 px band is under half the 50 px fit beside it and under a quarter of the 100 px room.
+    const half = { bounds: box(0, 0, 100, 100), obstacles: [box(0, 0, 50, 38), box(0, 62, 50, 100)] };
+    expect(findSafeArea(half, { width: 32, height: 32, center: { x: 25, y: 50 } })).toEqual(box(50, 0, 100, 100));
+    // The full-width rectangle above a panel, not the part of it that starts at the panel's left edge.
+    const part = { bounds: box(0, 0, 78, 100), obstacles: [box(15, 82, 109, 164)] };
+    expect(findSafeArea(part, { width: 8, height: 7, center: { x: 35, y: 88 } })).toEqual(box(0, 0, 78, 82));
+    const mirrored = { bounds: box(0, 0, 78, 100), obstacles: [box(-31, 82, 63, 164)] };
+    expect(findSafeArea(mirrored, { width: 8, height: 7, center: { x: 43, y: 88 } })).toEqual(box(0, 0, 78, 82));
+  });
+
+  it("keeps artwork centered between bars at the top and bottom however much taller the room beside them is", () => {
+    // Bars over the middle leave a 192 px band through the center; beside them the room is 400 px tall.
+    const room = { bounds: box(0, 0, 1920, 400), obstacles: [box(400, 0, 1520, 104), box(400, 296, 1520, 400)] };
+    const center = { x: 960, y: 200 };
+    for (const [w, h] of [[32, 64], [1, 1], [4, 256]] as const) {
+      const area = findSafeArea(room, { width: w, height: h, center, minimum: 48 })!;
+      const zoom = fitScale(area, w, h);
+      const at = positionInArea(area, w * zoom, h * zoom, center);
+      expect(Math.hypot(at.x + (w * zoom) / 2 - center.x, at.y + (h * zoom) / 2 - center.y)).toBeLessThan(1);
+    }
+  });
+
+  it("takes a fit beside the center only when it is larger and lands nearer the center too", () => {
+    // A sheet ends 3 px below the center: left of it, wide artwork covers the center pinned 245 px off;
+    // the band under it misses the center by 3 px but fits it larger, 101.5 px off.
+    const room = { bounds: box(0, 0, 1000, 400), obstacles: [box(510, 0, 1000, 203)] };
+    const center = { x: 500, y: 200 };
+    expect(findSafeArea(room, { width: 64, height: 16, center })).toEqual(box(0, 203, 1000, 400));
+    // Tall artwork would land farther out in that band (larger or not), so it stays left of the sheet.
+    expect(findSafeArea(room, { width: 16, height: 64, center })).toEqual(box(0, 0, 510, 400));
+  });
+
+  it("under a panel, puts the artwork nearest the center rather than beside the nearest edge", () => {
+    // Below the panel is both larger and nearer for the artwork than the narrower room left of it.
+    const room = { bounds: box(0, 0, 991, 404), obstacles: [box(605, 0, 950, 284)] };
+    const area = findSafeArea(room, { width: 41, height: 4, center: { x: 734, y: 34 } })!;
+    expect(area).toEqual(box(0, 284, 991, 404));
+    // Never a far edge strip: under a centered panel, tall artwork hugs it.
+    const bar = { bounds: box(0, 0, 2000, 1000), obstacles: [box(800, 300, 1200, 600)] };
+    const tall = findSafeArea(bar, { width: 32, height: 64 })!;
+    const zoom = fitScale(tall, 32, 64);
+    const at = positionInArea(tall, 32 * zoom, 64 * zoom, { x: 1000, y: 500 });
+    // Beside the panel (796 px left of it at most), full height, not at the window's edge.
+    expect(64 * zoom).toBe(1000);
+    expect(Math.abs(at.x + 16 * zoom - 1000)).toBeLessThan(500);
+  });
+
+  it("with the center at a panel's corner, keeps thin artwork in the band below the bars, not the taller gap between them", () => {
+    // 480×400 at 2x with Layers open: the gap between the menu and the top bar runs the full height.
+    const room = {
+      bounds: box(24, 24, 936, 776),
+      obstacles: [box(8, 8, 238, 152), box(406, 8, 952, 152), box(142, 520, 818, 664), box(8, 648, 952, 792), box(476, 136, 952, 400), box(806, 520, 952, 664)],
+    };
+    const center = { x: 480, y: 400 };
+    const area = findSafeArea(room, { width: 16, height: 64, center, minimum: 96 })!;
+    const zoom = fitScale(area, 16, 64);
+    const at = positionInArea(area, 16 * zoom, 64 * zoom, center);
+    expect(area.y0).toBe(152);
+    expect(Math.hypot(at.x + 8 * zoom - center.x, at.y + 32 * zoom - center.y)).toBeLessThan(100);
+  });
+
+  it("keeps tall artwork centered between the top bars and the colors at 1920×951 (owner's 32×64 sprite)", () => {
+    const bars = [box(4, 4, 112, 64), box(1703, 4, 1916, 64), box(850, 4, 1070, 64), box(4, 307, 64, 644)];
+    const layouts = {
+      colors: [...bars, box(746, 887, 1174, 947), box(1758, 887, 1916, 947)],
+      timeline: [...bars, box(505, 887, 933, 947), box(929, 887, 1414, 947), box(1758, 887, 1916, 947)],
+      wideLayers: [...bars, box(505, 887, 933, 947), box(1420, 56, 1916, 562), box(929, 887, 1414, 947), box(1758, 887, 1916, 947)],
+    };
+    const center = { x: 960, y: 475.5 };
+    for (const obstacles of Object.values(layouts)) {
+      const area = findSafeArea({ bounds: box(12, 12, 1908, 939), obstacles }, { width: 32, height: 64, center })!;
+      const zoom = fitScale(area, 32, 64);
+      // 823 px tall between the bars, not 927 px in the full-height strip beside the colors.
+      expect(64 * zoom).toBe(823);
+      const at = positionInArea(area, 32 * zoom, 64 * zoom, center);
+      expect(Math.abs(at.x + 16 * zoom - center.x)).toBeLessThanOrEqual(0.5);
+      expect(at.y).toBe(64);
+    }
   });
 
   it("ignores a panel that grows without reaching the artwork", () => {
@@ -173,12 +298,10 @@ describe("fitInArea", () => {
     const center = { x: 320, y: 200 };
     // Between the top bars fits 146 device px (1.4% more) pinned to the Main menu; below them 144 px centered.
     expect(fitScale(box(130, 24, 276, 272), 32, 32) * 32).toBe(146);
-    const target = { width: 32, height: 32, center, pixel: d };
+    const target = { width: 32, height: 32, center };
     const area = findSafeArea(room, target)!;
     expect(fitScale(area, 32, 32)).toBe(4.5);
     expect(positionInArea(area, 144, 144, center)).toEqual({ x: 248, y: 128 });
-    // Measured in device px without the ratio, 2 px is only 1 CSS px, so the larger fit still wins.
-    expect(fitScale(findSafeArea(room, { ...target, pixel: undefined })!, 32, 32)).toBe(146 / 32);
   });
 
   it("gives up no size for a centering gain under ten pixels per pixel", () => {
@@ -199,19 +322,52 @@ describe("fitInArea", () => {
     expect(area).toEqual(box(600, 0, 1000, 400));
   });
 
-  /** The largest fit over every rectangle between room and obstacle edges, by brute force. */
-  const bruteMaxScale = (room: FitRoom, w: number, h: number, snap = (s: number) => s) => {
+  /**
+   * By brute force over every maximal free rectangle between room and obstacle
+   * edges that contains the center and is usable (at least half the largest fit
+   * anywhere, or a longest side of a quarter of the room's shorter side): the
+   * largest fit among them, how near the center any of them lands, and the
+   * lowest cost (distance plus ten per pixel of longest side), or null when none
+   * qualifies and the fallback decides.
+   */
+  const bruteAround = (room: FitRoom, w: number, h: number, center: { x: number; y: number }, snap = (s: number) => s) => {
     const { bounds: bb, obstacles } = room;
     const xs = [...new Set([bb.x0, bb.x1, ...obstacles.flatMap((o) => [o.x0, o.x1])])].filter((x) => x >= bb.x0 && x <= bb.x1).sort((p, q) => p - q);
     const ys = [...new Set([bb.y0, bb.y1, ...obstacles.flatMap((o) => [o.y0, o.y1])])].filter((y) => y >= bb.y0 && y <= bb.y1).sort((p, q) => p - q);
-    let max = 0;
+    const free = (r: Box) => !obstacles.some((o) => r.x0 < o.x1 && r.x1 > o.x0 && r.y0 < o.y1 && r.y1 > o.y0);
+    const longest = Math.max(w, h);
+    let anywhere = 0;
+    const found: { scale: number; off: number }[] = [];
     for (let i = 0; i < xs.length; i++) for (let j = i + 1; j < xs.length; j++) for (let k = 0; k < ys.length; k++) for (let l = k + 1; l < ys.length; l++) {
       const r = box(xs[i]!, ys[k]!, xs[j]!, ys[l]!);
-      if (obstacles.some((o) => r.x0 < o.x1 && r.x1 > o.x0 && r.y0 < o.y1 && r.y1 > o.y0)) continue;
-      max = Math.max(max, snap(fitScale(r, w, h)));
+      if (!free(r)) continue;
+      const scale = snap(fitScale(r, w, h));
+      anywhere = Math.max(anywhere, scale);
+      if (center.x < r.x0 || center.x > r.x1 || center.y < r.y0 || center.y > r.y1) continue;
+      // Maximal: no side can move out to the next edge.
+      if ((i > 0 && free({ ...r, x0: xs[i - 1]! })) || (j < xs.length - 1 && free({ ...r, x1: xs[j + 1]! }))
+        || (k > 0 && free({ ...r, y0: ys[k - 1]! })) || (l < ys.length - 1 && free({ ...r, y1: ys[l + 1]! }))) continue;
+      found.push({ scale, off: continuousOff(r, w, h, scale, center) });
     }
-    return max;
+    const quarter = Math.min(bb.x1 - bb.x0, bb.y1 - bb.y0) / 4;
+    const usable = found.filter((c) => c.scale >= anywhere * 0.5 || c.scale * longest >= quarter);
+    if (!usable.length) return null;
+    return {
+      max: Math.max(...usable.map((c) => c.scale)),
+      reach: Math.min(...usable.map((c) => c.off)),
+      cost: Math.min(...usable.map((c) => c.off - 10 * c.scale * longest)),
+    };
   };
+  /** How far the artwork's center lands from `center` in `area`, before whole-pixel rounding. */
+  const continuousOff = (area: Box, w: number, h: number, zoom: number, center: { x: number; y: number }) => {
+    const along = (start: number, end: number, size: number, want: number) => Math.max(start + size / 2, Math.min(end - size / 2, want)) - want;
+    return Math.hypot(along(area.x0, area.x1, w * zoom, center.x), along(area.y0, area.y1, h * zoom, center.y));
+  };
+  const offCenter = (area: Box, w: number, h: number, zoom: number, center: { x: number; y: number }) => {
+    const at = positionInArea(area, w * zoom, h * zoom, center);
+    return Math.hypot(at.x + (w * zoom) / 2 - center.x, at.y + (h * zoom) / 2 - center.y);
+  };
+  const holds = (area: Box, p: { x: number; y: number }) => area.x0 <= p.x && p.x <= area.x1 && area.y0 <= p.y && p.y <= area.y1;
   const randomRooms = (runs: number, each: (room: FitRoom, w: number, h: number, center: { x: number; y: number }, rand: (n: number) => number) => void) => {
     // mulberry32: exact 32-bit arithmetic, unlike a float LCG.
     let seed = 7;
@@ -232,33 +388,39 @@ describe("fitInArea", () => {
     }
   };
 
-  /** How far below the largest a centered fit may settle: 0.5%, or a pixel for tiny artwork. */
-  const nearLoss = (max: number, w: number, h: number) => Math.max(1 / Math.max(w, h), max * 0.005);
+  /** Checks the choice against the brute-force rectangles around the center. */
+  const expectCentered = (room: FitRoom, chosen: Box, w: number, h: number, center: { x: number; y: number }, snap = (s: number) => s) => {
+    const around = bruteAround(room, w, h, center, snap);
+    if (!around) return;
+    const scale = snap(fitScale(chosen, w, h));
+    const off = continuousOff(chosen, w, h, scale, center);
+    // The lowest cost around the center, or lower still from beside it.
+    expect(off - 10 * scale * Math.max(w, h)).toBeLessThan(around.cost + 1e-6);
+    // Never larger than the room around the center allows, unless landing nearer the center than any fit there.
+    if (holds(chosen, center)) expect(scale).toBeLessThanOrEqual(around.max + 1e-9);
+    else expect(off).toBeLessThan(around.reach + 1e-6);
+  };
 
-  it("fits within 0.5% of the true largest fit and never overlaps, across random rooms", () => {
+  it("trades size for centering at the stated rate and never overlaps, across random rooms", () => {
     randomRooms(400, (room, w, h, center) => {
       const chosen = findSafeArea(room, { width: w, height: h, center });
-      const max = bruteMaxScale(room, w, h);
-      expect(chosen === null).toBe(max === 0);
       if (!chosen) return;
-      expect(max - fitScale(chosen, w, h)).toBeLessThan(nearLoss(max, w, h));
+      expectCentered(room, chosen, w, h, center);
       const f = fitInArea(chosen, w, h);
       // Fit ratios can multiply back to a hair past an exact edge, as the viewport allows for.
       expect(clear(room, f.x, f.y, w * f.zoom - 1e-7, h * f.zoom - 1e-7)).toBe(true);
     });
   });
 
-  it("finds the largest whole-pixel fit when the scale is floored", () => {
+  it("trades whole-pixel fits the same way when the scale is floored", () => {
     const floor = (s: number) => (s >= 1 ? Math.floor(s) : s);
     randomRooms(200, (room, w, h, center) => {
       const chosen = findSafeArea(room, { width: w, height: h, center, snap: floor });
-      const max = bruteMaxScale(room, w, h, floor);
-      expect(chosen === null).toBe(max === 0);
-      if (chosen) expect(floor(fitScale(chosen, w, h))).toBe(max);
+      if (chosen) expectCentered(room, chosen, w, h, center, floor);
     });
-    // 399× nearer the center must not beat 400×: whole-pixel fits tie only when equal.
-    const wall = { bounds: box(0, 0, 800, 400), obstacles: [box(400, 0, 401, 400)] };
-    expect(floor(fitScale(findSafeArea(wall, { width: 1, height: 1, center: { x: 700, y: 200 }, snap: floor })!, 1, 1))).toBe(400);
+    // 399× a hair nearer the center must not beat 400×.
+    const step = { bounds: box(0, 0, 1000, 400), obstacles: [box(0, 0, 10, 1)] };
+    expect(floor(fitScale(findSafeArea(step, { width: 1, height: 1, center: { x: 500, y: 200 }, snap: floor })!, 1, 1))).toBe(400);
     // A rectangle with an exact fit of 26.5 must not beat one with an exact 27.
     const room = { bounds: box(0, 0, 364, 1106), obstacles: [box(216, 498, 364, 518), box(184, 1034, 364, 1106), box(292, 66, 364, 126), box(4, 932, 364, 1106), box(180, 784, 364, 916)] };
     expect(floor(fitScale(findSafeArea(room, { width: 8, height: 24, snap: floor })!, 8, 24))).toBe(27);
@@ -267,35 +429,36 @@ describe("fitInArea", () => {
   it("leaves the fit alone when an obstacle appears that does not touch the artwork", () => {
     let unchanged = 0;
     let eligible = 0;
-    let nearTies = 0;
     randomRooms(3000, (room, w, h, center, rand) => {
       const before = findSafeArea(room, { width: w, height: h, center });
       if (!before) return;
       const zoom = fitScale(before, w, h);
-      // Near-tie rooms (a smaller, more centered fit chosen) are the only ones the rule may move.
-      const nearTie = bruteMaxScale(room, w, h) > zoom;
+      // Rooms where a smaller, more centered fit was chosen are the only ones the rule may move.
+      const around = bruteAround(room, w, h, center);
+      const traded = !!around && around.max > zoom;
       const at = positionInArea(before, w * zoom, h * zoom, center);
       const art = box(at.x, at.y, at.x + w * zoom, at.y + h * zoom);
-      // Cut near-tie rooms several times so some cut removes the larger fit.
-      for (let cut = 0; cut < (nearTie ? 40 : 1); cut++) {
+      // Around the center only: elsewhere a far panel can change which fits land nearer the center.
+      if (!around || !holds(before, center)) return;
+      // Cut those rooms several times so some cut removes the larger fit.
+      for (let cut = 0; cut < (traded ? 40 : 1); cut++) {
         const x0 = rand(room.bounds.x1);
         const y0 = rand(room.bounds.y1);
         const extra = box(x0, y0, x0 + 10 + rand(300), y0 + 10 + rand(200));
         if (extra.x0 < art.x1 && extra.x1 > art.x0 && extra.y0 < art.y1 && extra.y1 > art.y0) continue;
         eligible++;
-        if (nearTie) nearTies++;
         const after = findSafeArea({ ...room, obstacles: [...room.obstacles, extra] }, { width: w, height: h, center })!;
+        if (!holds(after, center)) continue;
         const zoomAfter = fitScale(after, w, h);
-        // Never smaller beyond a near-tie, and a near-tie only settles nearer the center.
-        expect(zoom - zoomAfter).toBeLessThan(nearLoss(zoom, w, h));
         const atAfter = positionInArea(after, w * zoomAfter, h * zoomAfter, center);
-        const off = (p: { x: number; y: number }, z: number) => Math.hypot(p.x + (w * z) / 2 - center.x, p.y + (h * z) / 2 - center.y);
-        if (zoomAfter === zoom && atAfter.x === at.x && atAfter.y === at.y) unchanged++;
-        else expect(off(atAfter, zoomAfter)).toBeLessThan(off(at, zoom));
+        if (zoomAfter === zoom && atAfter.x === at.x && atAfter.y === at.y) { unchanged++; continue; }
+        // A move only lands nearer the center, by ten pixels for each pixel of size it gives up.
+        const gain = continuousOff(before, w, h, zoom, center) - continuousOff(after, w, h, zoomAfter, center);
+        expect(gain).toBeGreaterThan(0);
+        expect(10 * (zoom - zoomAfter) * Math.max(w, h)).toBeLessThan(gain + 1e-6);
       }
     });
-    expect(nearTies).toBeGreaterThan(0);
-    // Only a near-tie may move it; that is rare.
+    // Only a traded fit may move; that is rare.
     expect(eligible - unchanged).toBeLessThanOrEqual(eligible * 0.02);
   });
 

@@ -502,6 +502,31 @@ test.describe("View on compact and embedded editors", () => {
     expect(moved.x + size + gap).toBeLessThanOrEqual((await panel.boundingBox())!.x + 1);
   });
 
+  test("undoing and redoing a canvas resize refits fitted artwork", async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 951 });
+    await openApp(page);
+    const editor = shadow(page);
+    const canvas = editor.locator(".stage canvas");
+    const view = () => canvas.evaluate((el: HTMLCanvasElement) => el.dataset.view!);
+    await settle(page);
+    const original = await view();
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "Drawing", exact: true }).click();
+    await editor.getByRole("menuitem", { name: "Canvas size…", exact: true }).click();
+    const resize = editor.getByRole("dialog", { name: "Canvas size" });
+    await resize.getByRole("spinbutton", { name: "Width in pixels" }).fill("16");
+    await resize.getByRole("spinbutton", { name: "Height in pixels" }).fill("16");
+    await resize.getByRole("button", { name: "Apply" }).click();
+    await settle(page);
+    const resized = await view();
+    expect(resized).not.toBe(original);
+    await canvas.focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(view).toBe(original);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect.poll(view).toBe(resized);
+  });
+
   test("dropdown chevrons align and compact File uses the same hamburger as zen mode", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);

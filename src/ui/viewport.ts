@@ -6,7 +6,7 @@
  */
 import { PixelBuffer, alpha, toHex, type Rect } from "../core/index.js";
 import type { Editor, PointerInput } from "../editor/editor.js";
-import { findSafeArea, fitInArea, fitScale, place, positionInArea, type Box, type FitRoom } from "./fit.js";
+import { findSafeArea, fitScale, MIN_ART, place, positionInArea, type Box, type FitRoom, type FitTarget } from "./fit.js";
 import { checkerStep, paintChecker } from "./transparency.js";
 
 /** Zoom levels in device pixels per document pixel. */
@@ -244,6 +244,9 @@ export class Viewport {
       editor.events.on("state", () => {
         this.invalidatePendingTap();
         this.syncAnts();
+        // Undo and redo can change the canvas size (a resize or crop): a fitted view follows it.
+        const fitted = this.fittedRoom;
+        if (!this.userAdjusted && fitted && (fitted.width !== editor.doc.width || fitted.height !== editor.doc.height)) this.refit();
         this.request();
       }),
       editor.events.on("document", () => {
@@ -481,11 +484,17 @@ export class Viewport {
     return { x: this.canvas.width / 2, y: this.canvas.height / 2 };
   }
 
+  /** The artwork as the safe area is chosen for it: centered on the stage, usable at MIN_ART CSS px. */
+  private fitTarget(): FitTarget {
+    const { width, height } = this.editor.doc;
+    return { width, height, center: this.stageCenter, minimum: MIN_ART * this.dpr };
+  }
+
   private applyFit(room: FitRoom, mode: FitMode): void {
     const { width, height } = this.editor.doc;
     this.fittedRoom = { room, width, height, stageWidth: this.canvas.width, stageHeight: this.canvas.height };
     const snap = mode === "whole-pixels" ? (exact: number) => (exact >= 1 ? Math.floor(exact) : exact) : undefined;
-    const area = findSafeArea(room, { width, height, center: this.stageCenter, snap, pixel: this.dpr });
+    const area = findSafeArea(room, { ...this.fitTarget(), snap });
     if (area) {
       const exact = fitScale(area, width, height);
       this.zoom = snap ? snap(exact) : exact;
@@ -545,16 +554,12 @@ export class Viewport {
       return;
     }
     const { width, height } = this.editor.doc;
-    const room = this.room();
-    const area = findSafeArea(room);
-    const preferred = area ?? room.bounds;
-    const cx = (preferred.x0 + preferred.x1) / 2;
-    const cy = (preferred.y0 + preferred.y1) / 2;
+    // Nearest the stage center that the artwork, at its current zoom, clears the panels:
+    // a smaller view can use a band around the center that a full fit would be too big for.
+    const { x: cx, y: cy } = this.stageCenter;
     const w = Math.ceil(width * this.zoom);
     const h = Math.ceil(height * this.zoom);
-    const centered = area ? fitInArea(area, width, height, this.zoom) : null;
-    const p = centered?.zoom === this.zoom ? centered
-      : place(room, w, h, cx, cy) ?? { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2) };
+    const p = place(this.room(), w, h, cx, cy) ?? { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2) };
     this.originX = p.x;
     this.originY = p.y;
     this.request();
