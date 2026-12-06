@@ -5,7 +5,7 @@ import type { HistoryOptions } from "../../core/history.js";
 import { PROJECT_LIMITS } from "../../core/project.js";
 import { AsepriteFormatError } from "./errors.js";
 import { CEL_TYPE, HEADER_FLAG, LAYER_FLAG, LAYER_TYPE, celKey, parseAseprite, type AseFile } from "./reader.js";
-import { SourcePixels, isBackground, isReference, layerBlend, layerOpacity, layerRaster, needsIsolation, renderGroup, visibleHierarchy } from "./render.js";
+import { SourcePixels, celShownAt, isBackground, isReference, layerBlend, layerOpacity, layerRaster, needsIsolation, renderGroup, visibleHierarchy } from "./render.js";
 
 /** One Pixiful layer read from the file: a layer's cels at one z-index, or a composed group. */
 export interface SourceItem {
@@ -32,13 +32,16 @@ export function sourceItems(file: AseFile): SourceItem[] {
       else for (const c of l.children) visit(c, slot);
       return;
     }
+    // The layer itself always opens, even when every cel is shown at another z-index. A Background
+    // is drawn before every other layer whatever its cels' z-indexes, so it is never split.
+    items.push({ ref: { index: i }, order });
+    if (isBackground(l)) return;
     const zs = new Set<number>();
     for (let f = 0; f < file.frames.length; f++) {
-      const cel = file.cels.get(celKey(i, f));
-      if (cel) zs.add(cel.z);
+      const z = file.cels.get(celKey(i, f))?.z;
+      if (z) zs.add(z);
     }
-    if (!zs.size || zs.has(0)) items.push({ ref: { index: i }, order });
-    for (const z of [...zs].filter((v) => v !== 0).sort((a, b) => a - b)) items.push({ ref: { index: i, z }, order: order + z });
+    for (const z of [...zs].sort((a, b) => a - b)) items.push({ ref: { index: i, z }, order: order + z });
   };
   for (const l of file.layers) if (l.parent < 0) visit(l.index, ++rootOrder);
   // Aseprite draws Background layers in a pass of their own, before every other layer.
@@ -55,6 +58,9 @@ export function loadedVisible(file: AseFile, ref: SourceRef): boolean {
   return visibleHierarchy(file, ref.index) && !isReference(l);
 }
 
+/** Pixiful shows at most this many palette colors; the rest stay in the file while the palette is not edited. */
+export const MAX_PALETTE = 4096;
+
 export const clampDuration = (ms: number) => Math.min(10000, Math.max(10, Math.round(ms)));
 
 /** The layer properties Pixiful shows for an item. */
@@ -69,6 +75,14 @@ export function itemLayer(file: AseFile, ref: SourceRef): Omit<Layer, "id"> {
     ...(blend !== "normal" ? { blend } : {}),
     origin: ref,
   };
+}
+
+/** Whether an item has anything to draw in a source frame (a cel of its own, or an indexed Background's fill). */
+export function itemDraws(file: AseFile, ref: SourceRef, frame: number): boolean {
+  if (ref.baked) return true;
+  const l = file.layers[ref.index]!;
+  if (isBackground(l) && file.header.depth === 8) return true;
+  return file.cels.has(celKey(ref.index, frame)) && celShownAt(file, ref.index, frame, ref.z ?? 0);
 }
 
 /** The pixels Pixiful keeps for an item in one source frame. */
@@ -88,13 +102,7 @@ export async function decodeAseprite(bytes: Uint8Array, opts: { history?: Histor
   const budget = opts.maxLiveBytes ?? DEFAULT_MAX_LIVE_BYTES;
   const celBytes = width * height * 4;
   let cels = 0;
-  for (const it of items) {
-    const z = it.ref.z ?? 0;
-    const bg = !z && (file.layers[it.ref.index]!.flags & LAYER_FLAG.background) !== 0;
-    for (let f = 0; f < file.frames.length; f++) {
-      if (it.ref.baked || bg || file.cels.get(celKey(it.ref.index, f))?.z === z) cels++;
-    }
-  }
+  for (const it of items) for (let f = 0; f < file.frames.length; f++) if (itemDraws(file, it.ref, f)) cels++;
   let unpacked = 0;
   for (const cel of file.cels.values()) if (!cel.root) unpacked += cel.w * cel.h * (cel.type === CEL_TYPE.tilemap ? 4 : file.header.depth / 8);
   for (const ts of file.tilesets.values()) unpacked += ts.tw * ts.th * ts.count * (4 + file.header.depth / 8);
@@ -106,13 +114,14 @@ export async function decodeAseprite(bytes: Uint8Array, opts: { history?: Histor
 
   const layers: Layer[] = items.map((it) => ({ id: PixelDocument.newId("l"), ...itemLayer(file, it.ref) }));
   const frames: Frame[] = file.frames.map((f, i) => ({ id: PixelDocument.newId("f"), duration: clampDuration(f.duration), origin: { index: i } }));
-  const palette = [...file.frames[0]!.palette.subarray(0, 4096)];
+  const palette = [...file.frames[0]!.palette.subarray(0, MAX_PALETTE)];
   const doc = new PixelDocument({ width, height, palette, history: opts.history, maxLiveBytes: opts.maxLiveBytes });
   doc._restore(layers, frames);
   const px = new SourcePixels(file);
   for (let n = 0; n < items.length; n++) {
     const { ref } = items[n]!;
     for (let f = 0; f < frames.length; f++) {
+      if (!itemDraws(file, ref, f)) continue;
       const raster = await itemRaster(px, ref, f, width, height);
       if (raster.some((c) => c !== 0)) doc._setCel(layers[n]!.id, frames[f]!.id, new PixelBuffer(width, height, raster as Uint32Array<ArrayBuffer>));
     }

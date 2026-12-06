@@ -25,11 +25,16 @@ export function isAsepriteUrl(source: string | URL): boolean {
   }
 }
 
-/** True when the Blob starts with an Aseprite header (magic number 0xA5E0 at byte 4). */
+/**
+ * True when the Blob starts with an Aseprite header: magic number 0xA5E0 at byte 4, a color depth
+ * of 8, 16 or 32 bits, and the first frame's magic number 0xF1FA right after the header (the header
+ * magic alone also turns up in some JPEG and WebP files).
+ */
 export async function isAsepriteBlob(blob: Blob): Promise<boolean> {
-  if (blob.size < 128) return false;
-  const head = new Uint8Array(await blob.slice(0, 6).arrayBuffer());
-  return head[4] === 0xe0 && head[5] === 0xa5;
+  if (blob.size < 144) return false;
+  const head = new Uint8Array(await blob.slice(0, 134).arrayBuffer());
+  const depth = head[12]! | (head[13]! << 8);
+  return head[4] === 0xe0 && head[5] === 0xa5 && (depth === 8 || depth === 16 || depth === 32) && head[132] === 0xfa && head[133] === 0xf1;
 }
 
 /** Reads an Aseprite file from a Blob or a URL. */

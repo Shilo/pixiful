@@ -5,6 +5,7 @@ import { PixelDocument, rgba } from "../../src/core/index.js";
 import { parseAseprite } from "../../src/io/aseprite/reader.js";
 import { decodeAseprite } from "../../src/io/aseprite/decode.js";
 import { encodeAseprite } from "../../src/io/aseprite/encode.js";
+import { isAsepriteBlob } from "../../src/io/formats.js";
 
 const dir = join(import.meta.dirname, "..", "fixtures", "aseprite");
 const fixtures = readdirSync(dir).filter((f) => f.endsWith(".aseprite")).map((f) => f.replace(/\.aseprite$/, ""));
@@ -60,6 +61,16 @@ describe("Aseprite import", () => {
   it("splits cels shown at another z-index into their own layer", async () => {
     const doc = await decodeAseprite(read("z-index"));
     expect(doc.layers.map((l) => l.name)).toEqual(["back", "front", "back (z+1)"]);
+  });
+});
+
+describe("Aseprite file recognition", () => {
+  it("recognizes Aseprite files by content, but not images whose bytes 4-5 happen to match", async () => {
+    expect(await isAsepriteBlob(new Blob([read("groups")]))).toBe(true);
+    // A JPEG whose first segment (EXIF) is 0xE0A5 bytes long has Aseprite's magic number at byte 4.
+    const jpeg = new Uint8Array(4096);
+    jpeg.set([0xff, 0xd8, 0xff, 0xe1, 0xe0, 0xa5, 0x45, 0x78, 0x69, 0x66]);
+    expect(await isAsepriteBlob(new Blob([jpeg]))).toBe(false);
   });
 });
 
@@ -134,12 +145,70 @@ describe("Aseprite save after edits", () => {
   });
 
   it("moves z-indexes with a Background that loses its flag", async () => {
-    // Erasing one Background pixel drops its flag, so Aseprite no longer draws it first.
+    // A translucent Background is written as a normal layer, so Aseprite no longer draws it first.
     const doc = await decodeAseprite(read("z-over-background"));
     expect(doc.layers.map((l) => l.name)).toEqual(["Background", "A", "B", "C", "A (z+2)", "B (z+2)"]);
-    paint(doc, 0, 0, 0, 0, 0);
+    doc.updateLayer(doc.layers[0]!.id, { opacity: 0.5 });
     const saved = await encodeAseprite(doc);
     expect(parseAseprite(saved).layers[0]!.flags & 8).toBe(0);
+    expect(composites(await decodeAseprite(saved))).toEqual(composites(doc));
+  });
+
+  it("keeps a layer drawn only at another z-index, and a Background with z-indexes in one piece", async () => {
+    const doc = await decodeAseprite(read("edge-layers"));
+    expect(doc.layers.map((l) => l.name)).toEqual(["Background", "moved", "moved (z+1)", "top"]);
+    // Aseprite draws a Background's pixels as they are, so erasing or resizing keeps it a Background.
+    paint(doc, 0, 0, 0, 0, 0);
+    doc.resize(doc.width + 2, doc.height + 1, "se");
+    const saved = await encodeAseprite(doc);
+    const file = parseAseprite(saved);
+    expect(file.layers.map((l) => [l.name, l.flags & 8])).toEqual([["Background", 8], ["moved", 0], ["outer", 0], ["inner", 0], ["top", 0]]);
+    expect(composites(await decodeAseprite(saved))).toEqual(composites(doc));
+  });
+
+  it("keeps blend values Aseprite uses internally on layers that stay Normal", async () => {
+    const bytes = read("z-index");
+    const file = parseAseprite(bytes);
+    new DataView(bytes.buffer, bytes.byteOffset).setUint16(file.layers[1]!.group.main.start + 16, 0xfffe, true);
+    const doc = await decodeAseprite(bytes);
+    expect(firstDifference(await encodeAseprite(doc), bytes)).toBe(-1);
+    doc.updateLayer(doc.layers[1]!.id, { blend: "screen" });
+    expect(parseAseprite(await encodeAseprite(doc)).layers[1]!.blend).toBe(2);
+  });
+
+  it("moves slice keys with their frames", async () => {
+    const keys = (bytes: Uint8Array) => {
+      const v = new DataView(bytes.buffer, bytes.byteOffset);
+      return parseAseprite(bytes).slices[0]!.keys.map((k) => [k.frame, v.getInt32(k.at + 4, true), v.getUint32(k.at + 12, true)]);
+    };
+    // Source: x=1 in frames 0-1, x=5 from frame 2.
+    const doc = await decodeAseprite(read("slice-keys"));
+    [...doc.frames].forEach((f) => doc.moveFrame(f.id, 0));
+    expect(keys(await encodeAseprite(doc))).toEqual([[0, 5, 2], [2, 1, 2]]);
+    // Frames that show the same key write it once; a new frame shows the key of the frame before it.
+    const late = await decodeAseprite(read("slice-keys"));
+    late.removeFrame(late.frames[0]!.id);
+    late.removeFrame(late.frames[0]!.id);
+    late.moveFrame(late.frames[0]!.id, 1);
+    late.addFrame(1);
+    expect(keys(await encodeAseprite(late))).toEqual([[0, 5, 2]]);
+  });
+
+  it("writes per-frame palettes of different sizes as new palette chunks", async () => {
+    const doc = await decodeAseprite(read("per-frame-palettes"));
+    doc.removeFrame(doc.frames[0]!.id);
+    const saved = await encodeAseprite(doc);
+    const view = new DataView(saved.buffer, saved.byteOffset);
+    const types: number[] = [];
+    for (let p = 128, f = 0; f < view.getUint16(6, true); f++) {
+      for (let q = p + 16, n = 0; n < view.getUint32(p + 12, true); n++) {
+        types.push(view.getUint16(q + 4, true));
+        q += view.getUint32(q, true);
+      }
+      p += view.getUint32(p, true);
+    }
+    // Aseprite reads an old palette chunk into a palette of the header's size: a larger one would overflow it.
+    expect(types).not.toContain(0x0004);
     expect(composites(await decodeAseprite(saved))).toEqual(composites(doc));
   });
 

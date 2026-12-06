@@ -318,6 +318,8 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
               skip += body.u8();
               let n = body.u8();
               if (!n) n = 256;
+              // Old chunks describe at most 256 colors (Aseprite writes them only then).
+              if (skip + n > Math.max(256, palette.length)) fail("This Aseprite file is damaged (its palette is invalid).");
               if (grown === palette) grown = palette.slice();
               if (grown.length < skip + n) {
                 const bigger = new Uint32Array(skip + n);

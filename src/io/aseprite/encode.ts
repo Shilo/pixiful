@@ -12,12 +12,12 @@ import type { PixelBuffer } from "../../core/buffer.js";
 import type { Color } from "../../core/color.js";
 import type { Frame, Layer, PixelDocument, SourceRef } from "../../core/document.js";
 import { BLEND_MODES } from "../../core/document.js";
-import { clampDuration, itemLayer, itemRaster, loadedVisible, sourceItems } from "./decode.js";
+import { MAX_PALETTE, clampDuration, itemLayer, itemRaster, loadedVisible, sourceItems } from "./decode.js";
 import {
   CEL_TYPE, CHUNK, FRAME_MAGIC, HEADER_FLAG, LAYER_FLAG, LAYER_TYPE, MAGIC, celKey, parseAseprite, resolveCel,
   type AseCel, type AseFile, type AseLayer, type ChunkGroup, type Range,
 } from "./reader.js";
-import { SourcePixels, isBackground, ownVisible, renderGroup } from "./render.js";
+import { SourcePixels, blendName, celShownAt, isBackground, ownVisible, renderGroup } from "./render.js";
 import { deflate } from "./zlib.js";
 
 class Out {
@@ -198,28 +198,55 @@ export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
     exact = current.length === expected.length && current.every((k, i) => k === expected[i]);
   }
   // Aseprite draws a Background before every other layer, and stored z-indexes rely on that, so whether
-  // each opened Background keeps its flag (bottom root layer, opaque everywhere, full opacity, normal
-  // blend) is decided before anything is merged.
+  // each opened Background keeps its flag (bottom root layer, full opacity, normal blend, and colors
+  // an indexed Background can hold) is decided before anything is merged.
+  // The translucent palette colors an indexed Background can show (over a clear transparent entry).
+  let clearColors: Set<number> | null = null;
+  if (file?.header.depth === 8) {
+    clearColors = new Set();
+    for (const pal of new Set<ArrayLike<number>>([doc.palette, ...file.frames.map((f) => f.palette)])) {
+      for (let i = 0; i < pal.length; i++) {
+        const c = pal[i]!;
+        if (c >>> 24 === 255) continue;
+        clearColors.add(c);
+      }
+    }
+  }
+  // Frames where the bottom layer still shows its opened Background cel as it was (copied as stored),
+  // on the same canvas: Aseprite fills the whole canvas, also an area a resize added.
+  const bgAsOpened = new Set<Frame>();
+  const bottomRef = doc.layers[0] ? refOf(doc.layers[0]) : undefined;
+  const sameCanvas = !!file && W === file.header.width && H === file.header.height && !dx && !dy;
+  if (clearColors && sameCanvas && bottomRef && !bottomRef.baked && !bottomRef.z && isBackground(file!.layers[bottomRef.index]!)) {
+    for (const [fo, f] of frames.entries()) {
+      const sf = srcFrame[fo]!;
+      if (sf >= 0 && sameImage(await itemRaster(px!, bottomRef, sf, W, H, dx, dy), doc.peekCel(doc.layers[0]!.id, f.id)?.data)) bgAsOpened.add(f);
+    }
+  }
   const keepsBackground = (l: Layer | null): boolean => {
     const r = l ? refOf(l) : undefined;
     const src = r && !r.baked && !r.z ? file!.layers[r.index]! : null;
+    // Aseprite draws a Background's pixels as they are. An indexed one is drawn over its transparent
+    // entry's color, also in frames without a cel, and can only hold palette colors.
+    const fill = (doc.palette[file!.header.transparentIndex] ?? 0) >>> 0;
+    const fits = (c: number) => opaque(c) || (fill >>> 24 ? c === fill : !(c >>> 24) || clearColors!.has(c));
     return !!src && isBackground(src) && src.parent < 0 && l === doc.layers[0] && l.opacity === 1 && (l.blend ?? "normal") === "normal" &&
-      frames.every((f) => doc.peekCel(l.id, f.id)?.data.every(opaque));
+      (!clearColors || frames.every((f) => {
+        if (bgAsOpened.has(f)) return true;
+        const b = doc.peekCel(l.id, f.id);
+        return b ? b.data.every(fits) : fits(0);
+      }));
   };
-  const zKept = exact && doc.layers.every((l) => {
-    const r = refOf(l);
-    return !r || r.baked || !!r.z || !isBackground(file!.layers[r.index]!) || keepsBackground(l);
-  });
-  const canMerge = zKept || (!!file && !(file.header.flags & HEADER_FLAG.composeGroups));
   const sameLook = (a: Layer, b: Layer) => a.visible === b.visible && a.opacity === b.opacity && (a.blend ?? "normal") === (b.blend ?? "normal") && a.locked === b.locked;
-  const merged = new Set<Layer>();
-  const partsOf = new Map<Layer, Array<{ layer: Layer; z: number; ref: SourceRef | undefined }>>();
-  if (file) {
-    const bySource = new Map<number, Layer[]>();
-    for (const l of doc.layers) {
-      const r = refOf(l);
-      if (r && !r.baked) bySource.set(r.index, [...(bySource.get(r.index) ?? []), l]);
-    }
+  const bySource = new Map<number, Layer[]>();
+  for (const l of file ? doc.layers : []) {
+    const r = refOf(l);
+    if (r && !r.baked) bySource.set(r.index, [...(bySource.get(r.index) ?? []), l]);
+  }
+  const mergeParts = (zKept: boolean) => {
+    const canMerge = zKept || (!!file && !(file.header.flags & HEADER_FLAG.composeGroups));
+    const merged = new Set<Layer>();
+    const partsOf = new Map<Layer, Array<{ layer: Layer; z: number; ref: SourceRef | undefined }>>();
     for (const group of bySource.values()) {
       const main = group.find((l) => !l.origin!.z) ?? group[0]!;
       // A layer split by z-index keeps its z only where the order around it is the one we opened.
@@ -238,6 +265,18 @@ export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
       }
       partsOf.set(main, parts);
     }
+    return { merged, partsOf };
+  };
+  let zKept = exact && doc.layers.every((l) => {
+    const r = refOf(l);
+    return !r || r.baked || !!r.z || !isBackground(file!.layers[r.index]!) || keepsBackground(l);
+  });
+  let { merged, partsOf } = mergeParts(zKept);
+  // Stored z-indexes count on every split part going back into its layer: a part written as a layer
+  // of its own moves the layers above it, so then every z is recomputed.
+  if (zKept && doc.layers.some((l) => refOf(l)?.z && !merged.has(l))) {
+    zKept = false;
+    ({ merged, partsOf } = mergeParts(false));
   }
   const entries: Entry[] = [];
   // A new layer joins only the groups shared by the opened layers below and above it.
@@ -306,18 +345,26 @@ export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
     }
     const parent = stack[stack.length - 1]?.record ?? null;
     if (!("main" in e)) {
-      records.push(sourceRecord(file!.layers[e.empty]!, stack.length, parent));
+      const rec = sourceRecord(file!.layers[e.empty]!, stack.length, parent);
+      records.push(rec);
+      // An empty group inside it finds it as its parent.
+      stack.push({ index: e.empty, record: rec });
       continue;
     }
     const { main, ref } = e;
     const src = ref ? file!.layers[ref.index]! : null;
     const loaded = ref ? itemLayer(file!, ref) : null;
+    const blend = main.blend ?? "normal";
+    // A stored blend value Pixiful draws as Normal (one Aseprite keeps for internal use) is written back
+    // while the layer stays Normal; a Background's values are settled at the end, once it is known
+    // whether it stays one.
+    const keepStored = !!src && !!loaded && !isBackground(src);
     const rec: LayerRecord = {
       kind: "leaf", level: stack.length, source: src, pix: main,
       name: loaded && main.name === loaded.name ? src!.name : main.name,
       flags: src ? src.flags : LAYER_FLAG.visible | LAYER_FLAG.editable,
       type: src && src.type !== LAYER_TYPE.group ? src.type : LAYER_TYPE.image,
-      blend: Math.max(0, BLEND_MODES.indexOf(main.blend ?? "normal")),
+      blend: keepStored && blend === (loaded!.blend ?? "normal") && blendName(src!.blend) === blend ? src!.blend : Math.max(0, BLEND_MODES.indexOf(blend)),
       opacity: Math.round(main.opacity * 255),
       tileset: src ? src.tileset : -1,
       uuid: uuidFor(src && !ref?.baked ? src : null),
@@ -339,19 +386,26 @@ export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
     // Cels of this record.
     for (let fo = 0; fo < frames.length; fo++) {
       const fr = frames[fo]!;
+      // A stored cel that shows nothing (off the canvas) gives way to a merged part drawn in that frame.
+      const drawn = e.parts.find((p) => !isEmpty(doc.peekCel(p.layer.id, fr.id)));
       for (const part of e.parts) {
         if (rec.cels.has(fo)) break;
+        if (drawn && part !== drawn) continue;
         const buffer = doc.peekCel(part.layer.id, fr.id);
         const sf = srcFrame[fo]!;
         const raw = part.ref && !part.ref.baked && sf >= 0 ? file!.cels.get(celKey(part.ref.index, sf)) : undefined;
-        const data = raw && raw.z === (part.ref!.z ?? 0) ? resolveCel(file!, part.ref!.index, sf) : undefined;
+        const data = raw && celShownAt(file!, part.ref!.index, sf, part.ref!.z ?? 0) ? resolveCel(file!, part.ref!.index, sf) : undefined;
         if (data && raw) {
           const raster = await itemRaster(px!, part.ref!, sf, W, H, dx, dy);
           if (sameImage(raster, buffer?.data)) {
-            rec.cels.set(fo, { kind: "source", raw, data, z: part.z, layer: file!.layers[part.ref!.index]!, part: part.layer });
+            // A Background's cels keep their stored z while nothing moves (Aseprite ignores it there).
+            const z = zKept && isBackground(file!.layers[part.ref!.index]!) ? raw.z : part.z;
+            rec.cels.set(fo, { kind: "source", raw, data, z, layer: file!.layers[part.ref!.index]!, part: part.layer });
             continue;
           }
         }
+        // A frame without a stored cel that shows what it showed (an indexed Background's fill) stays without one.
+        if (!raw && sf >= 0 && part.ref && !part.ref.baked && !isEmpty(buffer) && sameImage(await itemRaster(px!, part.ref, sf, W, H, dx, dy), buffer!.data)) continue;
         if (!isEmpty(buffer)) {
           rec.cels.set(fo, { kind: "pixels", buffer: buffer!, z: part.z, userData: data?.group ?? null, part: part.layer, ...(data ? { hint: { cel: data, layer: file!.layers[part.ref!.index]! } } : {}) });
         }
@@ -434,16 +488,19 @@ export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
     const visible = rec.pix.visible || (!ancestorsVisible && !!rec.source && ownVisible(rec.source));
     rec.flags = (rec.flags & ~LAYER_FLAG.visible) | (visible ? LAYER_FLAG.visible : 0);
   }
+  // Aseprite ignores a Background's opacity and blend mode: the stored ones stay.
   for (const rec of records) {
     if (rec.pix && rec.flags & LAYER_FLAG.background) {
-      rec.opacity = 255;
-      rec.blend = 0;
+      rec.opacity = rec.source?.opacity ?? 255;
+      rec.blend = rec.source?.blend ?? 0;
     }
   }
 
   // ------------------------------------------------------------ color depth and palette
   const sourcePalette0 = file ? [...file.frames[0]!.palette] : null;
-  const palette: Color[] = doc.palette.length ? [...doc.palette] : [0xff000000];
+  // A palette longer than Pixiful shows is kept whole while the part shown is unchanged.
+  const cut = !!sourcePalette0 && sourcePalette0.length > MAX_PALETTE && doc.palette.length === MAX_PALETTE && doc.palette.every((c, i) => c === sourcePalette0[i]);
+  const palette: Color[] = cut ? sourcePalette0! : doc.palette.length ? [...doc.palette] : [0xff000000];
   const paletteSame = !!sourcePalette0 && sourcePalette0.length === palette.length && sourcePalette0.every((c, i) => c === palette[i]);
   const perFrame = !!file && file.frames.some((f) => f.palette !== file!.frames[0]!.palette && !(f.palette.length === file!.frames[0]!.palette.length && f.palette.every((c, i) => c === file!.frames[0]!.palette[i])));
   const framePalette = (fo: number): Uint32Array | Color[] => (paletteSame && perFrame && srcFrame[fo]! >= 0 ? file!.frames[srcFrame[fo]!]!.palette : palette);
@@ -488,7 +545,8 @@ export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
   records.forEach((r, i) => layerIndex.set(r, i));
   const emitted = new Map<LayerRecord, Map<number, number>>(); // source cel data → first output frame
   let prevPalette: ArrayLike<number> | null = null;
-  const oldPalettes = frames.every((_, fo) => fitsOldChunk(framePalette(fo)));
+  // Aseprite reads an old chunk into a palette of the header's size, so every frame's must have that size.
+  const oldPalettes = frames.every((_, fo) => fitsOldChunk(framePalette(fo)) && framePalette(fo).length === framePalette(0).length);
 
   for (let fo = 0; fo < outFrames; fo++) {
     const frameAt = out.len;
@@ -521,9 +579,16 @@ export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
     }
     // Cels
     for (const rec of records) {
-      const c = rec.cels.get(fo);
+      let c = rec.cels.get(fo);
       if (!c) continue;
       const li = layerIndex.get(rec)!;
+      // An indexed Background fills the canvas with its transparent entry, also around a smaller cel:
+      // as RGBA it is written from the pixels Pixiful shows.
+      if (c.kind === "source" && promoted && rec.flags & LAYER_FLAG.background && c.part) {
+        const buffer = doc.peekCel(c.part.id, frames[fo]!.id);
+        if (!buffer) continue;
+        c = { kind: "pixels", buffer, z: c.z, userData: c.data.group, part: c.part };
+      }
       if (c.kind === "source") {
         const seen = emitted.get(rec) ?? new Map<number, number>();
         emitted.set(rec, seen);
@@ -655,12 +720,18 @@ function mapPixels(c: Extract<CelPlan, { kind: "pixels" }>, rec: LayerRecord, de
   const lookup = new Map<number, number>();
   for (let i = palette.length - 1; i >= 0; i--) if (bg || i !== ti) lookup.set(palette[i]!, i);
   if (bg) lookup.set(palette[ti]!, ti);
+  // On a Background, a transparent pixel takes a fully transparent entry (the transparent one first).
+  let clear: number | undefined;
+  if (bg) {
+    if (ti < palette.length && !(palette[ti]! >>> 24)) clear = ti;
+    else for (let i = 0; i < palette.length && clear === undefined; i++) if (!(palette[i]! >>> 24)) clear = i;
+  }
   const out = new Uint8Array(b.w * b.h);
   for (let y = 0; y < b.h; y++) {
     for (let x = 0; x < b.w; x++) {
       const p = src[(b.y + y) * W + b.x + x]!;
       let idx: number | undefined;
-      if (!(p >>> 24)) idx = bg ? undefined : ti;
+      if (!(p >>> 24)) idx = bg ? lookup.get(p) ?? clear : ti;
       else idx = lookup.get(p);
       if (hint && idx !== undefined) {
         const hx: number = b.x + x - hint.cel.x - hint.dx, hy: number = b.y + y - hint.cel.y - hint.dy;
@@ -770,25 +841,38 @@ function writeTags(w: FrameWriter, out: Out, file: AseFile, srcFrame: number[]):
 function writeSlices(w: FrameWriter, out: Out, file: AseFile, srcFrame: number[], dx: number, dy: number): void {
   const view = new DataView(file.bytes.buffer, file.bytes.byteOffset);
   for (const s of file.slices) {
-    const keys: Array<{ frame: number; at: number; end: number }> = [];
-    s.keys.forEach((k, i) => {
-      const end = s.keys[i + 1]?.at ?? s.group.main.end;
-      const fo = srcFrame.findIndex((sf) => sf >= k.frame);
-      if (fo >= 0 || k.frame === 0) keys.push({ frame: Math.max(0, fo), at: k.at, end });
+    // A key holds from its frame until the next key. Each output frame shows the key its source frame
+    // showed (a new frame the one before it), and a key is written wherever that changes; an empty
+    // key ends the slice where it showed none.
+    const sorted = s.keys.map((k, i) => ({ frame: k.frame, at: k.at, end: s.keys[i + 1]?.at ?? s.group.main.end })).sort((a, b) => a.frame - b.frame);
+    if (!sorted.length) continue;
+    const inEffect = (sf: number) => {
+      let key: (typeof sorted)[number] | null = null;
+      for (const k of sorted) if (k.frame <= sf) key = k;
+      return key;
+    };
+    const list: Array<{ frame: number; key: (typeof sorted)[number] | null }> = [];
+    let prev: (typeof sorted)[number] | null = null;
+    srcFrame.forEach((sf, fo) => {
+      const key = sf >= 0 ? inEffect(sf) : prev;
+      if (key !== prev) list.push({ frame: fo, key });
+      prev = key;
     });
-    const byFrame = new Map<number, (typeof keys)[number]>();
-    for (const k of keys) byFrame.set(k.frame, k);
-    const list = [...byFrame.values()].sort((a, b) => a.frame - b.frame);
-    if (!list.length) continue;
+    if (!list.some((k) => k.key)) continue;
+    const keySize = sorted[0]!.end - sorted[0]!.at;
     const head = s.group.main.start + 6;
     const at = w.begin(CHUNK.slice);
     out.u32(list.length);
-    out.bytes(file.bytes.subarray(head + 4, s.keys[0]?.at ?? s.group.main.end));
-    for (const k of list) {
-      out.u32(k.frame);
-      out.u32(view.getInt32(k.at + 4, true) + dx);
-      out.u32(view.getInt32(k.at + 8, true) + dy);
-      out.bytes(file.bytes.subarray(k.at + 12, k.end));
+    out.bytes(file.bytes.subarray(head + 4, s.keys[0]!.at));
+    for (const { frame, key } of list) {
+      out.u32(frame);
+      if (!key) {
+        out.zeros(keySize - 4);
+        continue;
+      }
+      out.u32(view.getInt32(key.at + 4, true) + dx);
+      out.u32(view.getInt32(key.at + 8, true) + dy);
+      out.bytes(file.bytes.subarray(key.at + 12, key.end));
     }
     w.end(at);
     for (const e of s.group.extras) w.copy(file.bytes, e);
