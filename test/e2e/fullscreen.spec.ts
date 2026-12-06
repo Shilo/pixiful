@@ -38,11 +38,11 @@ test.describe("standalone app", () => {
     const enter = menu.getByRole("menuitem", { name: "Enter full screen" });
     await expect(enter).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Exit full screen" })).toHaveCount(0);
-    // Sits with the workspace commands, after Panels and before Hide controls.
+    // Sits with the workspace commands, after Panels and Zen mode.
     const names = await menu.locator("[role^=menuitem]").evaluateAll((rows) => rows.map((row) => (row.textContent ?? "").trim()));
     const at = names.findIndex((name) => name.startsWith("Enter full screen"));
-    expect(names[at - 1]).toMatch(/^Panels/);
-    expect(names[at + 1]).toMatch(/^Hide controls/);
+    expect(names[at - 2]).toMatch(/^Panels/);
+    expect(names[at - 1]).toMatch(/^Zen mode/);
     await expect(enter.locator(".kbd")).toHaveText(process.platform === "darwin" ? "⌃⌘F" : "F11");
     await enter.click();
     // The whole page is full screen, so app-level notices stay visible.
@@ -128,7 +128,7 @@ test.describe("standalone app", () => {
     await page.addInitScript(() => Object.defineProperty(Document.prototype, "fullscreenEnabled", { get: () => false }));
     await openApp(page);
     const menu = await view(shadow(page));
-    await expect(menu.getByRole("menuitem", { name: "Hide controls" })).toBeVisible();
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Zen mode" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: /full screen/ })).toHaveCount(0);
   });
 });
@@ -166,7 +166,7 @@ test.describe("embedded editor", () => {
   test("leaves the row out when the host turns it off", async ({ page }) => {
     const editor = await embed(page, { fullscreen: false });
     const menu = await view(editor);
-    await expect(menu.getByRole("menuitem", { name: "Hide controls" })).toBeVisible();
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Zen mode" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: /full screen/ })).toHaveCount(0);
   });
 
@@ -177,7 +177,7 @@ test.describe("embedded editor", () => {
     const editor = frame.locator("pixiful-editor");
     await expect(editor.locator(".doc-btn")).toBeVisible({ timeout: 15_000 });
     const menu = await view(editor);
-    await expect(menu.getByRole("menuitem", { name: "Hide controls" })).toBeVisible();
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Zen mode" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: /full screen/ })).toHaveCount(0);
   });
 });

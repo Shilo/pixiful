@@ -81,7 +81,7 @@ export class PanelRegistration {
   get available(): boolean { return this.definition.available?.() ?? true; }
   get canUseLauncher(): boolean { return this.definition.kind !== "animate" || this.definition.canUseLauncher(); }
 
-  sync(app: HTMLElement, focusMode: boolean): boolean {
+  sync(app: HTMLElement, collapseTimeline: boolean): boolean {
     const { id } = this.definition;
     const available = this.available;
     const changed = available !== this.wasAvailable;
@@ -92,7 +92,7 @@ export class PanelRegistration {
     }
     const enabled = available && this.enabled;
     switch (this.definition.kind) {
-      case "animate": this.definition.present(enabled && !focusMode); break;
+      case "animate": this.definition.present(enabled && !collapseTimeline); break;
       case "side": this.definition.surface.element.hidden = !enabled; break;
       case "toolbar": app.classList.toggle(`${id}-off`, !enabled); break;
     }

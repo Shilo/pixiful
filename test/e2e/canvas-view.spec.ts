@@ -458,7 +458,7 @@ test.describe("View on compact and embedded editors", () => {
     expect(Math.abs(safe.size - 377)).toBeLessThanOrEqual(2 / safe.dpr);
   });
 
-  test("dropdown chevrons align and compact File uses the same hamburger as Hide controls", async ({ page }) => {
+  test("dropdown chevrons align and compact File uses the same hamburger as zen mode", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
     const doc = editor.locator(".doc-btn");
@@ -489,7 +489,7 @@ test.describe("View on compact and embedded editors", () => {
     const size = (await doc.boundingBox())!.width;
     await doc.press("f");
     await expect(hamburger).toBeVisible();
-    await expect(editor.getByRole("button", { name: "Show controls" })).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Exit zen mode" })).toBeVisible();
     expect((await doc.boundingBox())!.width).toBe(size);
   });
 
@@ -555,16 +555,13 @@ test.describe("View on compact and embedded editors", () => {
     await expect(menu.getByRole("menuitem").nth(3)).toHaveText(/Export/);
     await expect(menu.locator(".menu-icon svg")).toHaveCount(await menu.getByRole("menuitem").count());
     const original = (await menu.boundingBox())!;
-    await menu.getByRole("menuitem", { name: "View", exact: true }).press("ArrowRight");
+    // Plain rows end their shortcut where the submenu chevrons end.
     const offset = await menu.evaluate((list) => {
-      const center = (element: Element) => {
-        const { x, width } = element.getBoundingClientRect();
-        return x + width / 2;
-      };
-      const shortcut = [...list.querySelectorAll(".kbd")].find((key) => key.textContent === "F")!;
-      return center(shortcut) - center(list.querySelector(".submenu-chevron")!);
+      const shortcut = list.querySelector("[role=menuitem]:not([aria-haspopup]) .kbd")!;
+      return shortcut.getBoundingClientRect().right - list.querySelector(".submenu-chevron")!.getBoundingClientRect().right;
     });
     expect(Math.abs(offset)).toBeLessThan(0.5);
+    await menu.getByRole("menuitem", { name: "View", exact: true }).press("ArrowRight");
     await expect(menu.getByRole("menuitem", { name: "Back to Main", exact: true })).toBeVisible();
     const view = (await menu.boundingBox())!;
     expect([view.x, view.y, view.width]).toEqual([original.x, original.y, original.width]);
@@ -691,7 +688,7 @@ test.describe("View on compact and embedded editors", () => {
     await openApp(page);
     const editor = shadow(page);
     const canvas = editor.locator(".stage canvas");
-    const restore = editor.getByRole("button", { name: "Show controls", exact: true });
+    const restore = editor.getByRole("button", { name: "Exit zen mode", exact: true });
     await canvas.focus();
     await page.keyboard.press("f");
     await expect(restore).toBeVisible();
@@ -829,7 +826,7 @@ test.describe("View on compact and embedded editors", () => {
     await expect(sheet.getByRole("button", { name: "Zoom", exact: true })).toBeFocused();
   });
 
-  test("panel switches are independent and Hide controls keeps the Main menu reachable", async ({ page }) => {
+  test("panel switches are independent and zen mode keeps the Main menu reachable", async ({ page }) => {
     await page.setViewportSize({ width: 480, height: 420 });
     await openApp(page);
     const editor = shadow(page);
@@ -857,8 +854,8 @@ test.describe("View on compact and embedded editors", () => {
     await panels.getByRole("menuitemcheckbox", { name: "Zoom", exact: true }).click();
     await expect(editor.locator(".zoombar")).toBeHidden();
     await page.keyboard.press("Escape");
-    await editor.getByRole("menuitem", { name: "Hide controls" }).click();
-    const restore = editor.getByRole("button", { name: "Show controls", exact: true });
+    await editor.getByRole("menuitemcheckbox", { name: "Zen mode" }).click();
+    const restore = editor.getByRole("button", { name: "Exit zen mode", exact: true });
     await expect(restore).toBeVisible();
     await expect(doc).toBeFocused();
     expect(await badgeStyle()).toEqual(regularBadge);
@@ -888,9 +885,10 @@ test.describe("View on compact and embedded editors", () => {
     const menu = editor.getByRole("menu", { name: "Panels", exact: true });
     const rows = menu.getByRole("menuitemcheckbox");
     await panelsButton.click();
-    await expect(rows.locator(".menu-label")).toHaveText(order);
+    // The Panels button ends with Zen mode, below a divider.
+    await expect(rows.locator(".menu-label")).toHaveText([...order, "Zen mode"]);
     expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-checked"))))
-      .toEqual(["true", "true", "true", "true", "false", "false"]);
+      .toEqual(["true", "true", "true", "true", "false", "false", "false"]);
     await menu.getByRole("menuitemcheckbox", { name: "Colors", exact: true }).click();
     await panelsButton.click();
     await expect(menu).toBeHidden();

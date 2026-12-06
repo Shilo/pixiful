@@ -336,9 +336,9 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .menu .recovery-badge { margin-inline-start: auto; }
 .file-menu-glyph { display: none; color: var(--pixiful-label-2); }
 .file-menu-glyph svg.icon { width: 16px; height: 16px; }
-.app:is(.file-compact, .focus-mode) .doc-btn { width: var(--pixiful-ctl); padding: 0; }
-.app:is(.file-compact, .focus-mode) .doc-btn :is(.name, .dropdown-chevron) { display: none; }
-.app:is(.file-compact, .focus-mode) .file-menu-glyph { display: inline-flex; }
+.app:is(.file-compact, .zen-mode) .doc-btn { width: var(--pixiful-ctl); padding: 0; }
+.app:is(.file-compact, .zen-mode) .doc-btn :is(.name, .dropdown-chevron) { display: none; }
+.app:is(.file-compact, .zen-mode) .file-menu-glyph { display: inline-flex; }
 .bar button:not(.primary):not(.doc-btn) { border-radius: 999px; }
 .app:not(.has-history, [data-host-session]) .bar.lead .hist { display: none; }
 /* Host controls and the canvas keep their positions when history first becomes available. */
@@ -625,19 +625,68 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 }
 .feedback:has(.notice:not([hidden])) .host-status { display: none; }
 .feedback:has(.notice:not([hidden]), .host-status:not([hidden])) .recovery-notice { display: none; }
-.exit-focus { left: 50%; top: var(--pixiful-edge-t); transform: translateX(-50%); border-radius: 999px; padding: 0 16px; font-weight: 600; }
+.exit-zen { left: 50%; top: var(--pixiful-edge-t); transform: translateX(-50%); border-radius: 999px; padding: 0 16px; font-weight: 600; }
 
 /* recede while drawing */
 .float { transition: opacity 160ms var(--pixiful-ease); }
 .app.stroking .float { opacity: 0.5; transition: opacity 240ms var(--pixiful-ease) 350ms; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .float, .app.stroking .float { transition: none; } }
-.app.focus-mode .float:not(.lead, .trail, .host-controls, .timeline.context-only, .exit-focus) { display: none; }
-.app:not([data-chrome="minimal"]) > .exit-focus { display: none; }
-.app.focus-mode .lead .hist,
-.app.focus-mode .trail > :not(.save-btn, .close-btn),
-.app.focus-mode .trail:not(:has(> :is(.save-btn, .close-btn):not([hidden]))) { display: none !important; }
-.app[data-host-session].focus-mode .bar.lead { background: var(--pixiful-surface); border-color: var(--pixiful-border); box-shadow: var(--pixiful-shadow); pointer-events: auto; }
-.app[data-host-session].focus-mode .bar.lead .doc-btn::before { content: none; }
+.app:not([data-chrome="minimal"]) > .exit-zen { display: none; }
+
+/* ---------------------------------------------------------------- zen mode (docs/design/zen-mode.md)
+   Hidden groups keep their docked places (layout measures them) and fade out;
+   a peek marks the groups of one edge [data-zen-shown] and they fade back in
+   over the artwork. The side bars keep their zen controls until they peek. */
+.app.zen-mode > .float:not(.host-controls, .timeline.context-only, .exit-zen) {
+  transition: opacity 180ms var(--pixiful-ease), visibility 0s linear 0s;
+}
+.app.zen-mode > .float:not(.lead, .trail, .host-controls, .timeline.context-only, .exit-zen, [data-zen-shown]) {
+  visibility: hidden; opacity: 0; pointer-events: none;
+  transition: opacity 240ms var(--pixiful-ease), visibility 0s linear 240ms;
+}
+.app.zen-mode:not([data-zen-measure]) > .bar.lead:not([data-zen-shown]) .hist,
+.app.zen-mode:not([data-zen-measure]) > .bar.trail:not([data-zen-shown]) > :not(.save-btn, .close-btn) { display: none !important; }
+.app.zen-mode > .bar.trail:not([data-zen-shown]):not(:has(> :is(.save-btn, .close-btn):not([hidden]))) { visibility: hidden; opacity: 0; pointer-events: none; }
+.app.zen-mode > [data-zen-shown] { z-index: 3; }
+.app.zen-mode[data-zen-idle] > :is(.bar.lead, .bar.trail, .exit-zen):not([data-zen-shown], :hover, :focus-within) {
+  opacity: 0.35; transition: opacity 600ms var(--pixiful-ease);
+}
+.app.stroking.zen-mode > [data-zen-shown] { opacity: 0; pointer-events: none; }
+.zen-exit[hidden] { display: none; }
+/* Touch handles: a tap or a short drag inward brings that edge's controls in (swipes from the
+   screen edge itself belong to the system). 96 × 48 hit area, 36 × 5 pill with a halo for contrast. */
+.zen-handle {
+  display: none; position: absolute; z-index: 3; padding: 0; border: 0; background: none; cursor: pointer;
+  touch-action: none; -webkit-tap-highlight-color: transparent;
+}
+.zen-handle::before {
+  content: ""; position: absolute; inset: 0; margin: auto; border-radius: 999px;
+  background: var(--pixiful-label); opacity: 0.55; box-shadow: 0 0 0 1.5px var(--pixiful-surface-solid);
+}
+.zen-handle:is(:hover, :focus-visible)::before { opacity: 0.8; }
+.zen-handle[data-edge="top"], .zen-handle[data-edge="bottom"] { width: 96px; height: 48px; left: calc(var(--pixiful-zen-at) - 48px); }
+.zen-handle[data-edge="left"], .zen-handle[data-edge="right"] { width: 48px; height: 96px; top: calc(var(--pixiful-zen-at) - 48px); }
+.zen-handle[data-edge="top"] { top: var(--pixiful-zen-inset, var(--pixiful-safe-t)); }
+.zen-handle[data-edge="bottom"] { bottom: var(--pixiful-zen-inset, var(--pixiful-safe-b)); }
+/* Side handles start inside the edge, clear of most of Android's back-swipe zone. */
+.zen-handle[data-edge="left"] { left: var(--pixiful-zen-inset, calc(var(--pixiful-safe-l) + 8px)); }
+.zen-handle[data-edge="right"] { right: var(--pixiful-zen-inset, calc(var(--pixiful-safe-r) + 8px)); }
+.zen-handle:is([data-edge="top"], [data-edge="bottom"])::before { width: 36px; height: 5px; }
+.zen-handle:is([data-edge="left"], [data-edge="right"])::before { width: 5px; height: 36px; }
+.app.stroking > .zen-handle { opacity: 0; pointer-events: none; }
+/* A press racing a pointer reveal reaches the artwork, not a control that just appeared. */
+.app.zen-mode[data-zen-fresh] > [data-zen-shown] { pointer-events: none; }
+@keyframes pixiful-zen-intro { 0%, 100% { opacity: 0.55; } 25%, 75% { opacity: 1; } 50% { opacity: 0.55; } }
+.app[data-zen-intro] > .zen-handle::before { animation: pixiful-zen-intro 1.2s var(--pixiful-ease); }
+@media (prefers-reduced-motion: reduce) {
+  .app.zen-mode > .float { transition: none !important; }
+  .app[data-zen-intro] > .zen-handle::before { animation: none; opacity: 1; }
+}
+@media (any-pointer: coarse) {
+  .app.zen-mode > .zen-handle:not([hidden]) { display: block; }
+}
+.app[data-host-session].zen-mode .bar.lead { background: var(--pixiful-surface); border-color: var(--pixiful-border); box-shadow: var(--pixiful-shadow); pointer-events: auto; }
+.app[data-host-session].zen-mode .bar.lead .doc-btn::before { content: none; }
 
 /* ---------------------------------------------------------------- popovers, menus, dialogs */
 .pop, .menu {
@@ -926,6 +975,8 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 .app.tighter .bar.lead .opt2, .app.tighter .bar.lead .sep { display: none; }
 /* Smallest touch embeds: Layers steps back into the Document menu (Show layers). */
 .app.tiniest .bar.trail .panel-shortcut { display: none; }
+/* Zen mode steps back into the Panels menu (and F) before anything else in the side groups. */
+.app.zen-tight .bar.trail .zen-btn { display: none; }
 .save-compact-text { display: none; }
 .app.save-compact .save-btn:has(.save-compact-text:not([hidden])) .save-text { display: none; }
 .app.save-compact .save-compact-text:not([hidden]) { display: inline; }
@@ -1018,7 +1069,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 .app[data-chrome="minimal"] .bar:not(.ctx),
 .app[data-chrome="minimal"] .host-status,
 .app[data-chrome="none"] .host-status,
-.app.focus-mode .host-status { display: none; }
+.app.zen-mode .host-status { display: none; }
 .app[data-chrome="none"] .float { display: none; }
 
 /* Measure hosted options at their natural width even when positioned off center. */
@@ -1102,7 +1153,7 @@ button.toggle svg { width: 18px; height: 18px; }
 .app[data-chrome="full"].options-off .options-more,
 .app[data-chrome="full"].options-off:not(.ctx-live) .bar.ctx { display: none; }
 @container pe (max-width: 640px) {
-  .app[data-chrome="full"].colors-off:not(.ctx-top, .options-off, .focus-mode) .options-more { display: inline-flex; }
+  .app[data-chrome="full"].colors-off:not(.ctx-top, .options-off) .options-more { display: inline-flex; }
 }
 .app > .float.bar.ctx[data-docked] {
   inset: auto; left: var(--pixiful-dock-x); top: var(--pixiful-dock-y);

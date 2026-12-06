@@ -63,6 +63,47 @@ const TOOLS: ToolDef[] = [
 /** Preferred minimum fitted artwork size, in CSS px. */
 const MIN_ART = 48;
 
+/** Zen mode: see docs/design/zen-mode.md for where these numbers come from. */
+type ZenEdge = "top" | "right" | "bottom" | "left";
+const ZEN_EDGES: readonly ZenEdge[] = ["top", "right", "bottom", "left"];
+/** Groups that stay on screen in zen mode (the leading and trailing bars keep a few controls each). */
+const ZEN_KEEP = ".host-controls, .timeline.context-only, .exit-zen";
+/** A group within this distance of an edge docks against it (corners touch two). */
+const ZEN_TOUCHING = 16;
+/**
+ * The trigger strip along each edge. Only true full screen has walls that stop
+ * the pointer; a windowed browser, a pane or a host page lets it overshoot.
+ */
+const ZEN_WALL_ZONE = 8;
+const ZEN_SOFT_ZONE = 32;
+/** A shown edge stays while the pointer is within its groups' depth plus this margin… */
+const ZEN_BAND = 32;
+/** …capped at this share of the editor, so a wide panel cannot claim the whole canvas. */
+const ZEN_BAND_MAX = 0.5;
+/** The pointer may wander this far from an open menu before the peek counts as left. */
+const ZEN_NEAR = 24;
+const ZEN_DWELL = 250;
+/** Pen hover jitters, so it rests a little longer. */
+const ZEN_PEN_DWELL = 400;
+const ZEN_GRACE = 600;
+/** Leaving through an edge and coming straight back reveals it at once (overshoot). */
+const ZEN_RETURN = 1000;
+const ZEN_RETURN_REACH = 48;
+/** A just-revealed group ignores presses for a moment, so a click racing the reveal draws instead. */
+const ZEN_FRESH = 150;
+/** A touch on the artwork closes the peek unless more fingers join this soon (pinch, undo). */
+const ZEN_TOGETHER = 180;
+const ZEN_IDLE = 2500;
+const ZEN_HINT = 6000;
+/** A group turned on while hidden shows on its edge this long (after any open menu closes), then leaves. */
+const ZEN_BRIEF = 1200;
+/** Touch handle hit area along and across its edge (the visible pill is smaller). */
+const ZEN_HANDLE = 96;
+const ZEN_HANDLE_DEPTH = 48;
+/** Handle drag: inward travel that opens, and the slop below which it is a tap. */
+const ZEN_SWIPE = 16;
+const ZEN_TAP_SLOP = 10;
+
 const SIZE_PRESETS = [16, 32, 64, 128];
 
 /**
@@ -165,8 +206,10 @@ export class Workspace {
     playBtn: HTMLButtonElement;
     onionBtn: HTMLButtonElement;
     coords: HTMLSpanElement;
-    exitFocus: HTMLButtonElement;
-    exitMinimalFocus: HTMLButtonElement;
+    exitZen: HTMLButtonElement;
+    exitMinimalZen: HTMLButtonElement;
+    zenBtn: HTMLButtonElement;
+    zenHandles: HTMLButtonElement[];
     startHint: HTMLDivElement;
     optionsMore: HTMLButtonElement;
     live: HTMLDivElement;
@@ -345,9 +388,9 @@ export class Workspace {
     // Undo and Redo join the bar with the first edit: before it there is nothing to undo.
     e.undo.classList.add("hist");
     e.redo.classList.add("hist");
-    e.exitFocus = iconBtn("panels", "Show controls", tip("Show controls", "F"), () => this.setFocusMode(false));
-    e.exitFocus.hidden = true;
-    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, h("span", { class: "sep hist" }), e.undo, e.redo, e.exitFocus);
+    e.exitZen = iconBtn("scan", "Exit zen mode", tip("Exit zen mode", "F"), () => this.setZenMode(false), { class: "icon zen-exit", "aria-pressed": "true" });
+    e.exitZen.hidden = true;
+    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, h("span", { class: "sep hist" }), e.undo, e.redo, e.exitZen);
 
     // Active tool and its main option. Each layout uses the same options trigger.
     const toolOptionsButton = (className: string) => {
@@ -365,7 +408,7 @@ export class Workspace {
 
     // Trailing group: panels and the one primary action.
     e.panelsBtn = iconBtn("more", PANELS_MENU_LABEL, tip(PANELS_MENU_LABEL, undefined, "Choose which panels are visible"), undefined, { "aria-haspopup": "menu" });
-    this.bindPopoverButton(e.panelsBtn, () => this.menu(e.panelsBtn, this.panelVisibilityItems(), "below"));
+    this.bindPopoverButton(e.panelsBtn, () => this.menu(e.panelsBtn, [...this.panelVisibilityItems(), "sep", this.zenMenuItem()], "below"));
     const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
     // Export is the standalone editor's primary action, but only once there is something to export.
     e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => this.openExportDialog(), { class: hostSaves ? "icon" : "icon export-btn" });
@@ -382,7 +425,9 @@ export class Workspace {
     e.redo.classList.add("opt2");
     e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
     e.toolbarFit.hidden = true;
-    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
+    e.zenBtn = iconBtn("scan", "Zen mode", tip("Zen mode", "F", "Hide the controls. Point at an edge to bring them back."),
+      () => this.setZenMode(!this.zenMode), { class: "icon zen-btn", "aria-pressed": "false" });
+    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.zenBtn, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
@@ -517,14 +562,24 @@ export class Workspace {
       frameActions,
     );
 
-    e.exitMinimalFocus = h("button", { type: "button", class: "float exit-focus", hidden: true, onclick: () => this.setFocusMode(false) }, "Show controls");
+    e.exitMinimalZen = h("button", { type: "button", class: "float exit-zen", hidden: true, onclick: () => this.setZenMode(false) }, "Exit zen mode");
+    const edgeNames: Record<ZenEdge, string> = { top: "top", right: "right", bottom: "bottom", left: "left" };
+    e.zenHandles = ZEN_EDGES.map((edge) => h("button", {
+      type: "button", class: "zen-handle", "data-edge": edge, hidden: true, "aria-expanded": "false",
+      "aria-label": `Show the ${edgeNames[edge]} controls`,
+      onpointerdown: (ev: Event) => this.zenHandleDown(edge, ev as PointerEvent),
+      // Pointer taps are read from the press itself; click covers the keyboard (Enter, Space).
+      onclick: (ev: Event) => {
+        if ((ev as MouseEvent).detail === 0) this.toggleZenEdge(edge);
+      },
+    }));
     e.live = h("div", { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true" });
     e.tip = h("div", { class: "tip", "aria-hidden": "true", hidden: true });
     e.overflow = h("div", { class: "float dock-overflow", role: "region", "aria-label": "Workspace controls", tabindex: 0, hidden: true });
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
     e.recoveryNotice = this.recoveryToast.element;
     e.feedback = h("div", { class: "feedback toast-lane" }, e.hostStatus, e.notice, e.recoveryNotice);
-    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalFocus, e.live, e.hostStatusLive, e.tip);
+    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalZen, ...e.zenHandles, e.live, e.hostStatusLive, e.tip);
     for (const toolbar of TOOLBARS) this.registerPanel(toolbar);
     this.registerPanel({
       ...LAYERS_PANEL,
@@ -576,7 +631,7 @@ export class Workspace {
     if (this.panels.has(id)) throw new Error(`Panel is already registered: ${id}`);
     const panel = new PanelRegistration(definition, () => this.togglePanel(id));
     this.panels.set(id, panel);
-    if (panel.shortcut) this.els.panelsBtn.before(panel.shortcut);
+    if (panel.shortcut) this.els.zenBtn.before(panel.shortcut);
     if (surface && panel.chip) {
       const chip = panel.chip;
       surface.element.classList.add("float");
@@ -585,7 +640,7 @@ export class Workspace {
       this.dockablePanels.push({ panel, surface, chip });
       this.bindPopoverButton(chip, () => this.openPanelChip(panel, surface, chip, label));
     }
-    panel.sync(this.app, this.focusMode);
+    panel.sync(this.app, this.timelineCollapsed);
   }
 
   private fittedChromeKey = "";
@@ -629,15 +684,33 @@ export class Workspace {
     return this.app.querySelectorAll<HTMLElement>(":scope > .float");
   }
 
-  private chromeRects(exclude?: ReadonlySet<HTMLElement>): Map<HTMLElement, Box> {
+  /**
+   * The rectangles of the floating groups. `visible` is what is on screen now.
+   * `layout` also counts groups zen mode hides, which keep their docked places.
+   * `artwork` is what the artwork fits around: in zen mode only the controls
+   * that stay, measured as they rest, so a peek never moves the artwork.
+   */
+  private chromeRects(exclude?: ReadonlySet<HTMLElement>, use: "visible" | "layout" | "artwork" = "visible"): Map<HTMLElement, Box> {
     const origin = this.app.getBoundingClientRect();
     const groups = new Map<HTMLElement, Box>();
+    const zen = this.zenMode;
+    const box = (r: DOMRect): Box => ({ x0: Math.floor(r.left - origin.left), y0: Math.floor(r.top - origin.top),
+      x1: Math.ceil(r.right - origin.left), y1: Math.ceil(r.bottom - origin.top) });
     for (const el of this.floatingGroups()) {
-      if (exclude?.has(el) || !el.offsetWidth || !el.offsetHeight || el.matches(".panel-chip:not([data-docked])")
-        || getComputedStyle(el).visibility === "hidden") continue;
-      const r = el.getBoundingClientRect();
-      groups.set(el, { x0: Math.floor(r.left - origin.left), y0: Math.floor(r.top - origin.top),
-        x1: Math.ceil(r.right - origin.left), y1: Math.ceil(r.bottom - origin.top) });
+      if (exclude?.has(el) || !el.offsetWidth || !el.offsetHeight || el.matches(".panel-chip:not([data-docked])")) continue;
+      if (zen && use === "artwork" && !el.matches(ZEN_KEEP)) {
+        // The side bars rest as their kept controls only.
+        const kept = [...el.querySelectorAll<HTMLElement>(":scope > :is(.doc-btn, .zen-exit, .save-btn, .close-btn)")]
+          .filter((child) => child.offsetWidth).map((child) => child.getBoundingClientRect());
+        if (!kept.length || !el.matches(".bar.lead, .bar.trail")) continue;
+        const r = el.getBoundingClientRect();
+        const pad = (r.height - kept[0]!.height) / 2;
+        groups.set(el, box(new DOMRect(Math.min(...kept.map((k) => k.left)) - pad, r.top,
+          Math.max(...kept.map((k) => k.right)) - Math.min(...kept.map((k) => k.left)) + 2 * pad, r.height)));
+        continue;
+      }
+      if (!(zen && use === "layout") && getComputedStyle(el).visibility === "hidden") continue;
+      groups.set(el, box(el.getBoundingClientRect()));
     }
     return groups;
   }
@@ -652,7 +725,7 @@ export class Workspace {
 
   private measureRoom(): FitRoom {
     const gap = this.panelGap();
-    return { bounds: this.chromeBounds(), obstacles: this.artworkObstacles(this.chromeRects(), gap) };
+    return { bounds: this.chromeBounds(), obstacles: this.artworkObstacles(this.chromeRects(undefined, "artwork"), gap) };
   }
 
   private panelGap(): number {
@@ -719,7 +792,7 @@ export class Workspace {
     const fixedGroups = this.chromeRects(new Set([
       e.rail, e.palette, e.zoomBar, ...this.dockablePanels.flatMap(({ surface, chip }) => [surface.element, chip]),
       ...(ctxBottom ? [e.options] : []),
-    ]));
+    ]), "layout");
     const fixed = Array.from(fixedGroups.values(), (rect) => padded(rect, gap));
     const fixedArtwork = this.artworkObstacles(fixedGroups, gap);
     const { width, height } = this.editor.doc;
@@ -889,6 +962,8 @@ export class Workspace {
         const minimum = surface.minimumHeight?.() ?? dims.height;
         const docked = dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0);
         if (docked) panelMaxHeights.set(surface.element, docked.maxHeight);
+        // Side panels live in the right lane whatever their shape (zen mode reveals them from there).
+        surface.element.dataset.dockEdge = "right";
         ok = add(surface.element, docked?.rect ?? null) && ok;
       }
       feasible = ok;
@@ -937,7 +1012,7 @@ export class Workspace {
     let restorePanelFocus: PanelSurface | undefined;
     if (this.panelPopover) {
       const { panel, size } = this.panelPopover;
-      const shown = panel.enabled && panel.available && !this.focusMode;
+      const shown = panel.enabled && panel.available;
       const eligible = shown && panel.canUseLauncher;
       if (!reconsiderLauncher && eligible && size === [app.clientWidth, app.clientHeight].join("/")) return;
       const focused = !!this.root.activeElement && !!this.popover?.contains(this.root.activeElement);
@@ -953,6 +1028,8 @@ export class Workspace {
     const paletteScroll = e.quick.scrollLeft;
     this.restoreOverflow();
     const before = app.className;
+    // Zen mode lays the groups out as they are outside it, so a peek shows them in place.
+    app.toggleAttribute("data-zen-measure", true);
     const compact = app.clientWidth <= 640;
     app.classList.toggle("file-compact", app.clientWidth <= 440);
     // Crossing the compact boundary moves groups without resizing them: refit once layout settles.
@@ -960,12 +1037,13 @@ export class Workspace {
       this.lastCompact = compact;
       requestAnimationFrame(() => requestAnimationFrame(() => this.refitChrome()));
     }
-    const timelineOpen = this.framesOpen && this.timelineAvailable && !this.focusMode;
+    const timelineOpen = this.timelineShown;
     app.classList.toggle("animating", timelineOpen);
     app.classList.toggle("ctx-live", !!(this.editor.selection || this.editor.floating));
     // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
-    app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "tools-collapsed", "tl-compact", "short", "ctx-top");
+    app.classList.remove("ctx-tight", "ctx-below", "zen-tight", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "tools-collapsed", "tl-compact", "short", "ctx-top");
     for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-docked]")) delete panel.dataset.docked;
+    for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-dock-edge]")) delete panel.dataset.dockEdge;
     for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-launcher]")) delete panel.dataset.launcher;
     for (const v of ["--pixiful-host-ctx-top", "--pixiful-host-ctx-x", "--pixiful-protected-bottom", "--pixiful-save-max"]) app.style.removeProperty(v);
     this.protectedChromeBottom = 0;
@@ -990,7 +1068,7 @@ export class Workspace {
     };
     const lead = app.querySelector<HTMLElement>(".bar.lead")!;
     const trail = app.querySelector<HTMLElement>(".bar.trail")!;
-    for (const cls of ["tight", "tighter", "tightest", "save-compact", "tiniest"]) {
+    for (const cls of ["zen-tight", "tight", "tighter", "tightest", "save-compact", "tiniest"]) {
       if (!hit(lead, trail)) break;
       app.classList.add(cls);
     }
@@ -1109,6 +1187,9 @@ export class Workspace {
       if (hostTop) protectTopControls(Math.max(selectorsBottom, bottomOf(ctx, e.optionsMore)));
     }
     this.layoutPanels(compact);
+    this.classifyZenGroups();
+    app.removeAttribute("data-zen-measure");
+    this.applyZenPeek();
     if (focused?.offsetWidth && !this.root.activeElement) focused.focus({ preventScroll: true });
     else if (focused && !focused.offsetWidth && (zoom.contains(focused) || focused === e.paletteZoom || focused.matches(".colors-zoom"))) {
       this.focusZoomControl();
@@ -1222,29 +1303,568 @@ export class Workspace {
   private lastCompact: boolean | null = null;
 
   private get timelineShown(): boolean {
-    return !this.focusMode && this.timelineAvailable && this.framesOpen;
+    return !this.timelineCollapsed && this.timelineAvailable && this.framesOpen;
   }
 
   /** Re-places the open popover (host resize, rotation, chrome changes). */
   private repositionPopover: (() => void) | null = null;
 
-  private get focusMode(): boolean {
-    return this.app.classList.contains("focus-mode");
+  // ================================================================== zen mode
+  //
+  // Zen mode hides the floating groups but keeps their docked places: a peek
+  // shows them exactly where they live, over the artwork, without a refit.
+  // Groups are mapped to the edges they dock against after every layout, so
+  // panels registered later are revealed from their edge with no extra code.
+  // See docs/design/zen-mode.md.
+
+  private get zenMode(): boolean {
+    return this.app.classList.contains("zen-mode");
   }
 
-  setFocusMode(on: boolean): void {
+  /** A host's timeline selector stays on screen in zen mode, so the strip collapses to it. */
+  private get timelineCollapsed(): boolean {
+    return this.zenMode && !this.els.timelineControls.hidden;
+  }
+
+  /** Edges each hideable group is revealed from, from the last layout. */
+  private zenGroups = new Map<HTMLElement, ReadonlySet<ZenEdge>>();
+  /** Edges with a group docked along them: these get touch handles. */
+  private zenHandleEdges = new Set<ZenEdge>();
+  /** Edges whose groups are showing over the artwork. */
+  private readonly zenPeek = new Set<ZenEdge>();
+  /** A peek opened by a handle (touch) stays until dismissed; a pointer peek follows the pointer. */
+  private zenPeekSticky = false;
+  private zenDwell: { key: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  private readonly zenHideTimers = new Map<ZenEdge, ReturnType<typeof setTimeout>>();
+  private zenIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  private zenFreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private zenIntroTimer: ReturnType<typeof setTimeout> | null = null;
+  /** False after a press until the pointer leaves the edges: a stroke never ends in a peek. */
+  private zenArmed = true;
+  private zenPointer: { x: number; y: number; pen: boolean } | null = null;
+  /** Shown edges the pointer left the editor through: they wait for it to come back. */
+  private zenHeld = new Set<ZenEdge>();
+  /** The edges the pointer last left the editor through, for an overshoot return. */
+  private zenExit: { edges: Set<ZenEdge>; at: number } | null = null;
+  /** Touches down on the editor, and a pending close from a one-finger touch on the artwork. */
+  private readonly zenTouches = new Set<number>();
+  private zenTouchClose: ReturnType<typeof setTimeout> | null = null;
+  /** A handle drag in progress, or one that just ended (its click is not a tap). */
+  /** Groups on screen before a panel was turned on in zen mode; the next layout shows the new ones briefly. */
+  private zenFlashFrom: Set<HTMLElement> | null = null;
+  /** Edges showing briefly after a panel was turned on, and until when (counted once menus close). */
+  private readonly zenBrief = new Set<ZenEdge>();
+  private zenBriefUntil = 0;
+  private zenBriefTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The last input was the keyboard: focus in a shown group keeps it (WCAG 1.4.13). */
+  private zenKeyboard = false;
+  private zenHandleDrag: { id: number; x: number; y: number; t: number; done: boolean; skip: boolean } | null = null;
+
+  setZenMode(on: boolean): void {
+    const was = this.zenMode;
     const focused = this.root.activeElement;
-    if (on) while (this.popover) this.closePopover();
-    this.app.classList.toggle("focus-mode", on);
-    this.els.exitFocus.hidden = !on;
-    this.els.exitMinimalFocus.hidden = !on;
+    // Toggled from a menu: close the whole stack and remember who opened it.
+    const fromMenu = !!focused && !!this.popover?.contains(focused);
+    let opener: HTMLElement | null = null;
+    while (this.popover) {
+      opener = this.popoverAnchor;
+      this.closePopover();
+    }
+    this.closeZenPeek(false);
+    this.app.classList.toggle("zen-mode", on);
+    this.els.exitZen.hidden = !on;
+    this.els.exitMinimalZen.hidden = !on;
+    this.els.zenBtn.setAttribute("aria-pressed", String(on));
     this.syncPanels();
     this.layoutChrome();
     this.refitChrome();
+    this.wakeZen();
     if (!on) this.queueLayerReveal();
+    if (on !== was) {
+      if (on) {
+        const touch = matchMedia("(pointer: coarse)").matches;
+        this.zenHint = touch
+          ? "Zen mode. Tap or swipe a handle for controls. Four-finger tap to exit."
+          : "Zen mode. Point at any edge for controls. F or Esc to exit.";
+        this.notify(this.zenHint, "info", ZEN_HINT);
+        // The handles pulse once so a touch user can find them.
+        if (this.zenIntroTimer) clearTimeout(this.zenIntroTimer);
+        this.app.toggleAttribute("data-zen-intro", true);
+        this.zenIntroTimer = setTimeout(() => {
+          this.zenIntroTimer = null;
+          this.app.removeAttribute("data-zen-intro");
+        }, 1200);
+      } else {
+        this.dismissZenHint();
+        this.announce("Zen mode off");
+      }
+    }
+    // Focus returns to the menu's opener while it stays on screen (the Main menu does).
+    if (fromMenu && opener?.isConnected && opener.getClientRects().length && !this.zenConcealed(opener)) {
+      opener.focus({ preventScroll: true });
+      return;
+    }
     // Keep the current focus unless toggling the controls took it away.
     const active = this.root.activeElement;
-    if (focused && (!active || (active === focused && !focused.getClientRects().length))) this.focus();
+    if (focused && (!active || (active === focused && (!focused.getClientRects().length || this.zenConcealed(focused))))) this.focus();
+  }
+
+  private zenMenuItem(): MenuItem {
+    return { label: "Zen mode", icon: "scan", kbd: "F", checkbox: () => this.zenMode, run: () => this.setZenMode(!this.zenMode) };
+  }
+
+  /** True when the element sits in a group zen mode is hiding right now. */
+  private zenConcealed(el: Element): boolean {
+    // From state, not computed style: a fading group is still visible for a moment.
+    if (!this.zenMode) return false;
+    const group = el.closest<HTMLElement>(".app > .float");
+    if (!group || group.matches(ZEN_KEEP) || group.hasAttribute("data-zen-shown")) return false;
+    // The side bars keep their zen controls.
+    return !group.matches(".bar.lead, .bar.trail") || !el.closest(".doc-btn, .zen-exit, .save-btn, .close-btn");
+  }
+
+  /**
+   * Maps every hideable group to the edges it docks against, measured while the
+   * groups have their full size (during layout): its nearest edge when it
+   * touches none, as a second row does.
+   */
+  private classifyZenGroups(): void {
+    const groups = new Map<HTMLElement, ReadonlySet<ZenEdge>>();
+    const touching = new Map<HTMLElement, ZenEdge[]>();
+    for (const el of this.zenGroups.keys()) delete el.dataset.zenEdges;
+    if (this.zenMode) {
+      const bounds = this.chromeBounds();
+      const origin = this.app.getBoundingClientRect();
+      for (const el of this.floatingGroups()) {
+        if (!el.offsetWidth || !el.offsetHeight || el.matches(ZEN_KEEP) || el.matches(".panel-chip:not([data-docked])")) continue;
+        const r = el.getBoundingClientRect();
+        const distance: Record<ZenEdge, number> = {
+          top: r.top - origin.top - bounds.y0,
+          right: bounds.x1 - (r.right - origin.left),
+          bottom: bounds.y1 - (r.bottom - origin.top),
+          left: r.left - origin.left - bounds.x0,
+        };
+        // A group belongs to the edges it lies along: the full-width Colors row
+        // touches the side edges too, but it is reached from the bottom.
+        // A row stacked above another belongs to the nearest edge it lies along.
+        const along = ZEN_EDGES.filter((edge) => edge === "top" || edge === "bottom" ? r.width >= r.height : r.height >= r.width);
+        let edges = along.filter((edge) => distance[edge] <= ZEN_TOUCHING);
+        if (!edges.length) edges = [along.reduce((a, b) => distance[b] < distance[a] ? b : a)];
+        // A lane the layout docked the group in wins over its shape.
+        const lane = el.dataset.dockEdge as ZenEdge | undefined;
+        if (lane && ZEN_EDGES.includes(lane)) edges = [lane];
+        groups.set(el, new Set(edges));
+        touching.set(el, ZEN_EDGES.filter((edge) => distance[edge] <= ZEN_TOUCHING && !edges.includes(edge)));
+      }
+    }
+    // An edge with nothing docked along it still reveals the corner groups touching it
+    // (the right edge shows the Panels bar and Zoom until a side panel opens). Pointer only:
+    // handles stay on the edges groups dock along.
+    const primary = new Set<ZenEdge>();
+    for (const edges of groups.values()) for (const edge of edges) primary.add(edge);
+    for (const [el, extra] of touching) {
+      const edges = groups.get(el)!;
+      const all = new Set([...edges, ...extra.filter((edge) => !primary.has(edge))]);
+      groups.set(el, all);
+      el.dataset.zenEdges = [...all].join(" ");
+    }
+    this.zenHandleEdges = primary;
+    this.zenGroups = groups;
+    const before = this.zenFlashFrom;
+    this.zenFlashFrom = null;
+    if (before && this.zenMode) {
+      const edges = new Set<ZenEdge>();
+      for (const [el, groupEdges] of groups) if (!before.has(el)) for (const edge of groupEdges) edges.add(edge);
+      if (edges.size) this.showZenBriefly(edges);
+    }
+    for (const edge of [...this.zenPeek]) if (!this.zenEdgeUsed(edge)) this.zenPeek.delete(edge);
+  }
+
+  private zenEdgeUsed(edge: ZenEdge): boolean {
+    for (const edges of this.zenGroups.values()) if (edges.has(edge)) return true;
+    return false;
+  }
+
+  /** Each handle sits mid-way along its edge's groups, clear of the controls that stay. */
+  private placeZenHandles(): void {
+    const origin = this.app.getBoundingClientRect();
+    const kept = [...this.app.querySelectorAll<HTMLElement>(`:scope > :is(${ZEN_KEEP}, .bar.lead, .bar.trail)`)]
+      .filter((el) => el.offsetWidth && getComputedStyle(el).visibility !== "hidden")
+      .map((el) => el.getBoundingClientRect());
+    for (const handle of this.els.zenHandles) {
+      const edge = handle.dataset.edge as ZenEdge;
+      const horizontal = edge === "top" || edge === "bottom";
+      const spans = [...this.zenGroups].filter(([, edges]) => edges.has(edge)).map(([el]) => el.getBoundingClientRect());
+      handle.hidden = !this.zenMode || !spans.length || !this.zenHandleEdges.has(edge);
+      if (handle.hidden) continue;
+      const lo = Math.min(...spans.map((r) => horizontal ? r.left : r.top));
+      const hi = Math.max(...spans.map((r) => horizontal ? r.right : r.bottom));
+      const open = this.zenPeek.has(edge);
+      handle.setAttribute("aria-label", `${open ? "Hide" : "Show"} the ${edge} controls`);
+      if (open) {
+        // An open handle rides just past its groups, like a sheet's grabber, so a tap closes them.
+        const inset = edge === "top" ? Math.max(...spans.map((r) => r.bottom)) - origin.top
+          : edge === "bottom" ? origin.bottom - Math.min(...spans.map((r) => r.top))
+          : edge === "left" ? Math.max(...spans.map((r) => r.right)) - origin.left
+          : origin.right - Math.min(...spans.map((r) => r.left));
+        handle.style.setProperty("--pixiful-zen-inset", `${Math.round(inset)}px`);
+        handle.style.setProperty("--pixiful-zen-at", `${Math.round((lo + hi) / 2 - (horizontal ? origin.left : origin.top))}px`);
+        continue;
+      }
+      handle.style.removeProperty("--pixiful-zen-inset");
+      const size = horizontal ? this.app.clientWidth : this.app.clientHeight;
+      const start = horizontal ? origin.left : origin.top;
+      // Free stretches along the edge: the handle avoids the corners' kept controls.
+      let free: Array<[number, number]> = [[start + ZEN_HANDLE / 2, start + size - ZEN_HANDLE / 2]];
+      for (const r of kept) {
+        const near = edge === "top" ? r.top - origin.top < ZEN_HANDLE * 2 : edge === "bottom" ? origin.bottom - r.bottom < ZEN_HANDLE * 2
+          : edge === "left" ? r.left - origin.left < ZEN_HANDLE * 2 : origin.right - r.right < ZEN_HANDLE * 2;
+        if (!near) continue;
+        const [a, b] = horizontal ? [r.left - ZEN_HANDLE / 2 - 4, r.right + ZEN_HANDLE / 2 + 4] : [r.top - ZEN_HANDLE / 2 - 4, r.bottom + ZEN_HANDLE / 2 + 4];
+        free = free.flatMap(([x0, x1]): Array<[number, number]> => [[x0, Math.min(x1, a)], [Math.max(x0, b), x1]]).filter(([x0, x1]) => x1 >= x0);
+      }
+      const want = (lo + hi) / 2;
+      let at = want;
+      let best = Infinity;
+      for (const [x0, x1] of free) {
+        const p = Math.max(x0, Math.min(x1, want));
+        if (Math.abs(p - want) < best) [best, at] = [Math.abs(p - want), p];
+      }
+      handle.style.setProperty("--pixiful-zen-at", `${Math.round(at - start)}px`);
+    }
+  }
+
+  /** Marks the groups of the peeking edges, and any group whose menu is open. */
+  private applyZenPeek(): void {
+    const anchor = this.popoverAnchor;
+    for (const [el, edges] of this.zenGroups) {
+      const shown = this.zenMode && ([...edges].some((edge) => this.zenPeek.has(edge)) || (!!anchor && el.contains(anchor)));
+      el.toggleAttribute("data-zen-shown", shown);
+    }
+    for (const handle of this.els.zenHandles) {
+      handle.setAttribute("aria-expanded", String(this.zenPeek.has(handle.dataset.edge as ZenEdge)));
+    }
+    this.placeZenHandles();
+    if (this.zenPeek.size) this.app.dataset.zenPeek = [...this.zenPeek].join(" ");
+    else delete this.app.dataset.zenPeek;
+    // Focus never stays on a control that just faded out.
+    const focused = this.root.activeElement;
+    if (focused && this.zenConcealed(focused) && !this.popover?.contains(focused)) this.focus();
+  }
+
+  private openZenPeek(edges: Iterable<ZenEdge>, sticky: boolean): void {
+    const added = [...edges].filter((edge) => this.zenEdgeUsed(edge) && !this.zenPeek.has(edge));
+    this.zenPeekSticky = sticky;
+    for (const edge of edges) this.cancelZenHide(edge);
+    if (!added.length) return;
+    for (const edge of added) this.zenPeek.add(edge);
+    // The entry hint has done its job once the controls come back.
+    this.dismissZenHint();
+    if (!sticky) {
+      // A press racing the reveal lands on the artwork, not on a control that just appeared.
+      if (this.zenFreshTimer) clearTimeout(this.zenFreshTimer);
+      this.app.toggleAttribute("data-zen-fresh", true);
+      this.zenFreshTimer = setTimeout(() => {
+        this.zenFreshTimer = null;
+        this.app.removeAttribute("data-zen-fresh");
+      }, ZEN_FRESH);
+    }
+    this.applyZenPeek();
+  }
+
+  /** Hides every peeking group. Returns whether anything was showing. */
+  private closeZenPeek(apply = true): boolean {
+    this.cancelZenHide();
+    if (this.zenDwell) clearTimeout(this.zenDwell.timer);
+    this.zenDwell = null;
+    if (this.zenTouchClose) clearTimeout(this.zenTouchClose);
+    this.zenTouchClose = null;
+    const had = this.zenPeek.size > 0;
+    this.zenPeek.clear();
+    this.zenHeld.clear();
+    this.zenBrief.clear();
+    if (this.zenBriefTimer) clearTimeout(this.zenBriefTimer);
+    this.zenBriefTimer = null;
+    this.zenPeekSticky = false;
+    if (apply) this.applyZenPeek();
+    return had;
+  }
+
+  /** Hides one edge's groups, leaving any other peeking edge alone. */
+  private closeZenEdge(edge: ZenEdge): void {
+    this.cancelZenHide(edge);
+    if (!this.zenPeek.delete(edge)) return;
+    this.zenHeld.delete(edge);
+    this.zenBrief.delete(edge);
+    if (!this.zenPeek.size) this.zenPeekSticky = false;
+    this.applyZenPeek();
+  }
+
+  /** Shows edges for a moment (a panel just turned on), then lets the usual rules hide them. */
+  private showZenBriefly(edges: Iterable<ZenEdge>): void {
+    for (const edge of edges) if (this.zenEdgeUsed(edge)) this.zenBrief.add(edge);
+    if (!this.zenBrief.size) return;
+    // Classification runs inside layout: reveal once it has finished.
+    queueMicrotask(() => {
+      if (!this.zenMode) return;
+      this.openZenPeek([...this.zenBrief], this.zenPeekSticky);
+      this.startZenBrief();
+    });
+  }
+
+  /** The brief view counts from now, or from when the open menu closes. */
+  private startZenBrief(): void {
+    if (this.zenBriefTimer) clearTimeout(this.zenBriefTimer);
+    this.zenBriefTimer = null;
+    if (!this.zenBrief.size) return;
+    this.zenBriefUntil = performance.now() + ZEN_BRIEF;
+    this.zenBriefTimer = setTimeout(() => {
+      this.zenBriefTimer = null;
+      if (this.popover) return;
+      this.zenBrief.clear();
+      this.updateZenHide();
+    }, ZEN_BRIEF);
+  }
+
+  private cancelZenHide(edge?: ZenEdge): void {
+    for (const [key, timer] of this.zenHideTimers) {
+      if (edge && key !== edge) continue;
+      clearTimeout(timer);
+      this.zenHideTimers.delete(key);
+    }
+  }
+
+  /** Each pointer-peeking edge leaves once nothing has kept it for a moment. */
+  private updateZenHide(): void {
+    if (!this.zenMode || this.zenPeekSticky) return;
+    for (const edge of this.zenPeek) {
+      if (this.zenKeepsEdge(edge)) {
+        this.cancelZenHide(edge);
+        continue;
+      }
+      if (this.zenHideTimers.has(edge)) continue;
+      this.zenHideTimers.set(edge, setTimeout(() => {
+        this.zenHideTimers.delete(edge);
+        if (!this.zenPeekSticky && !this.zenKeepsEdge(edge)) this.closeZenEdge(edge);
+      }, ZEN_GRACE));
+    }
+  }
+
+  /**
+   * An edge stays while a menu is open, while keyboard focus is in one of its groups,
+   * or while the pointer is in its band: from the edge to just past its deepest group,
+   * along the whole edge. A pointer that left the editor through the band holds it.
+   */
+  private zenKeepsEdge(edge: ZenEdge): boolean {
+    if (this.popover) return true;
+    if (this.zenBrief.has(edge) && performance.now() < this.zenBriefUntil) return true;
+    const focused = this.root.activeElement;
+    if (focused && this.zenKeyboard) {
+      const group = focused.closest<HTMLElement>(".app > .float");
+      if (group && this.zenGroups.get(group)?.has(edge)) return true;
+    }
+    const p = this.zenPointer;
+    if (!p) return this.zenHeld.has(edge);
+    return this.zenInBand(edge, p.x, p.y);
+  }
+
+  private zenInBand(edge: ZenEdge, x: number, y: number): boolean {
+    const origin = this.app.getBoundingClientRect();
+    if (x < origin.left || x > origin.right || y < origin.top || y > origin.bottom) return false;
+    const horizontal = edge === "top" || edge === "bottom";
+    let depth = 0;
+    for (const [el, edges] of this.zenGroups) {
+      if (!edges.has(edge)) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width) continue;
+      depth = Math.max(depth, edge === "top" ? r.bottom - origin.top : edge === "bottom" ? origin.bottom - r.top
+        : edge === "left" ? r.right - origin.left : origin.right - r.left);
+    }
+    const band = Math.min(depth + ZEN_BAND, (horizontal ? origin.height : origin.width) * ZEN_BAND_MAX);
+    const inset = edge === "top" ? y - origin.top : edge === "bottom" ? origin.bottom - y : edge === "left" ? x - origin.left : origin.right - x;
+    if (inset <= band) return true;
+    // An open menu reaching past the band keeps it too.
+    for (const el of this.app.querySelectorAll<HTMLElement>(":scope > .pop, :scope > .menu")) {
+      const r = el.getBoundingClientRect();
+      if (r.width && x >= r.left - ZEN_NEAR && x <= r.right + ZEN_NEAR && y >= r.top - ZEN_NEAR && y <= r.bottom + ZEN_NEAR) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The edges whose trigger strip holds this point. The strip is thin only where
+   * the editor meets a real wall (true full screen); everywhere else the pointer
+   * can overshoot, so it is wider.
+   */
+  private zenEdgesAt(x: number, y: number): Set<ZenEdge> {
+    const r = this.app.getBoundingClientRect();
+    const full = !!document.fullscreenElement || matchMedia("(display-mode: fullscreen)").matches;
+    const wall = { top: full && r.top <= 0.5, left: full && r.left <= 0.5, right: full && r.right >= innerWidth - 0.5, bottom: full && r.bottom >= innerHeight - 0.5 };
+    const zone = (edge: ZenEdge) => wall[edge] ? ZEN_WALL_ZONE : ZEN_SOFT_ZONE;
+    const hit = new Set<ZenEdge>();
+    if (y - r.top < zone("top")) hit.add("top");
+    if (r.bottom - y < zone("bottom")) hit.add("bottom");
+    if (x - r.left < zone("left")) hit.add("left");
+    if (r.right - x < zone("right")) hit.add("right");
+    return hit;
+  }
+
+  private zenPointerMove(ev: PointerEvent): void {
+    this.wakeZen();
+    if (!this.zenMode || ev.pointerType === "touch") return;
+    const back = this.zenExit;
+    this.zenExit = null;
+    const last = this.zenPointer;
+    // Pointing again (not a browser's synthetic move in place) hands the peek back to the pointer.
+    if (!last || Math.hypot(ev.clientX - last.x, ev.clientY - last.y) > 2) this.zenKeyboard = false;
+    this.zenPointer = { x: ev.clientX, y: ev.clientY, pen: ev.pointerType === "pen" };
+    this.zenHeld.clear();
+    if (ev.buttons !== 0 || this.editor.stroking || this.viewport.gestureActive) {
+      this.zenArmed = false;
+      if (this.zenDwell) clearTimeout(this.zenDwell.timer);
+      this.zenDwell = null;
+      this.updateZenHide();
+      return;
+    }
+    // Overshoot: the pointer left through an edge and came straight back in through it.
+    if (back && this.zenArmed && performance.now() - back.at <= ZEN_RETURN) {
+      const origin = this.app.getBoundingClientRect();
+      const reach: Record<ZenEdge, number> = { top: ev.clientY - origin.top, bottom: origin.bottom - ev.clientY, left: ev.clientX - origin.left, right: origin.right - ev.clientX };
+      const edges = [...back.edges].filter((edge) => reach[edge] <= ZEN_RETURN_REACH && this.zenEdgeUsed(edge));
+      if (edges.length) this.openZenPeek(edges, false);
+    }
+    const hit = [...this.zenEdgesAt(ev.clientX, ev.clientY)].filter((edge) => this.zenEdgeUsed(edge));
+    if (!hit.length) {
+      this.zenArmed = true;
+      if (this.zenDwell) clearTimeout(this.zenDwell.timer);
+      this.zenDwell = null;
+    } else if (this.zenArmed && hit.some((edge) => !this.zenPeek.has(edge))) {
+      const key = hit.join(" ");
+      if (this.zenDwell?.key !== key) {
+        if (this.zenDwell) clearTimeout(this.zenDwell.timer);
+        this.zenDwell = { key, timer: setTimeout(() => {
+          this.zenDwell = null;
+          if (!this.zenMode || this.editor.stroking) return;
+          // Edges the pointer has moved on from leave on their own timers.
+          this.openZenPeek(hit, false);
+        }, ev.pointerType === "pen" ? ZEN_PEN_DWELL : ZEN_DWELL) };
+      }
+    } else if (!this.zenArmed) {
+      if (this.zenDwell) clearTimeout(this.zenDwell.timer);
+      this.zenDwell = null;
+    }
+    this.updateZenHide();
+  }
+
+  /** Leaving through a shown band holds it; leaving through an edge arms an overshoot return. */
+  private zenPointerLeave(ev: PointerEvent): void {
+    if (this.zenDwell) clearTimeout(this.zenDwell.timer);
+    this.zenDwell = null;
+    this.zenPointer = null;
+    if (!this.zenMode || ev.pointerType === "touch") return;
+    this.zenHeld = new Set([...this.zenPeek].filter((edge) => this.zenInBand(edge,
+      Math.min(Math.max(ev.clientX, this.app.getBoundingClientRect().left), this.app.getBoundingClientRect().right),
+      Math.min(Math.max(ev.clientY, this.app.getBoundingClientRect().top), this.app.getBoundingClientRect().bottom))));
+    const origin = this.app.getBoundingClientRect();
+    const edges = new Set<ZenEdge>();
+    if (ev.buttons === 0 && !this.editor.stroking && this.zenArmed) {
+      if (ev.clientY - origin.top <= ZEN_RETURN_REACH) edges.add("top");
+      if (origin.bottom - ev.clientY <= ZEN_RETURN_REACH) edges.add("bottom");
+      if (ev.clientX - origin.left <= ZEN_RETURN_REACH) edges.add("left");
+      if (origin.right - ev.clientX <= ZEN_RETURN_REACH) edges.add("right");
+    }
+    this.zenExit = edges.size ? { edges, at: performance.now() } : null;
+    this.updateZenHide();
+  }
+
+  /** Reaching for the artwork ends a peek; the stroke itself still draws. */
+  private zenPointerDown(ev: PointerEvent): void {
+    this.wakeZen();
+    this.zenKeyboard = false;
+    if (!this.zenMode) return;
+    const target = ev.composedPath()[0] as Element | undefined;
+    if (ev.pointerType === "touch") this.zenTouches.add(ev.pointerId);
+    this.dismissZenHint();
+    const onControls = target instanceof Element
+      && !!target.closest(".app > [data-zen-shown], .app > :is(.pop, .menu), .zen-handle, .app > :is(.bar.lead, .bar.trail, " + ZEN_KEEP + ")");
+    if (onControls) return;
+    this.zenArmed = false;
+    if (!this.zenPeek.size) return;
+    if (ev.pointerType !== "touch") {
+      this.closeZenPeek();
+      return;
+    }
+    // One finger draws and closes the peek; a second finger soon after (pinch, two-finger undo) keeps it.
+    if (this.zenTouches.size > 1) {
+      if (this.zenTouchClose) clearTimeout(this.zenTouchClose);
+      this.zenTouchClose = null;
+      return;
+    }
+    this.zenTouchClose = setTimeout(() => {
+      this.zenTouchClose = null;
+      if (this.zenTouches.size <= 1) this.closeZenPeek();
+    }, ZEN_TOGETHER);
+  }
+
+  /** A handle opens or closes its edge on a tap, or on a short drag inward or outward. */
+  private zenHandleDown(edge: ZenEdge, ev: PointerEvent): void {
+    // A finger already down makes this one part of a gesture (palm, pinch), never a handle tap.
+    const skip = (ev.pointerType === "touch" && this.zenTouches.size > 1) || this.editor.stroking || this.viewport.gestureActive;
+    if (ev.button !== 0) return;
+    this.zenHandleDrag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, t: ev.timeStamp, done: false, skip };
+    const handle = ev.currentTarget as HTMLElement;
+    try { handle.setPointerCapture(ev.pointerId); } catch { /* the pointer may already be gone */ }
+    const move = (m: PointerEvent) => {
+      const drag = this.zenHandleDrag;
+      if (!drag || m.pointerId !== drag.id || drag.done || drag.skip) return;
+      const dx = m.clientX - drag.x;
+      const dy = m.clientY - drag.y;
+      const inward = edge === "top" ? dy : edge === "bottom" ? -dy : edge === "left" ? dx : -dx;
+      if (Math.abs(inward) < ZEN_SWIPE) return;
+      drag.done = true;
+      if (inward > 0) this.openZenPeek([edge], true);
+      else this.closeZenEdge(edge);
+    };
+    const end = (u: PointerEvent) => {
+      if (u.pointerId !== ev.pointerId) return;
+      const drag = this.zenHandleDrag;
+      this.zenHandleDrag = null;
+      // A press that barely moved is a tap; one that already acted, or joined a gesture, is not.
+      if (u.type === "pointerup" && drag && !drag.done && !drag.skip
+        && Math.hypot(u.clientX - drag.x, u.clientY - drag.y) < ZEN_TAP_SLOP && u.timeStamp - drag.t < 500) this.toggleZenEdge(edge);
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+  }
+
+  private toggleZenEdge(edge: ZenEdge): void {
+    if (this.zenPeek.has(edge)) this.closeZenEdge(edge);
+    else this.openZenPeek([edge], true);
+  }
+
+  private zenHint = "";
+
+  /** The entry hint leaves early once the controls are found or the mode ends. */
+  private dismissZenHint(): void {
+    if (!this.zenHint) return;
+    if (this.els.notice.textContent === this.zenHint && !this.els.notice.hidden) this.noticeToast.hide();
+    this.zenHint = "";
+  }
+
+  /** Controls that stay rest at low opacity while the pointer is still. */
+  private wakeZen(): void {
+    if (this.zenIdleTimer) clearTimeout(this.zenIdleTimer);
+    this.zenIdleTimer = null;
+    delete this.app.dataset.zenIdle;
+    if (!this.zenMode) return;
+    this.zenIdleTimer = setTimeout(() => {
+      this.zenIdleTimer = null;
+      if (this.zenMode && !this.root.activeElement?.closest(".app > .float")) this.app.dataset.zenIdle = "";
+    }, ZEN_IDLE);
   }
 
   // ================================================================== binding
@@ -1337,8 +1957,24 @@ export class Workspace {
       } else if (fingers === 3) {
         const label = h.redoLabel;
         if (this.redoAnnounced() === "redone") this.notify(label ? `Redo: ${label}` : "Redo");
+      } else if (fingers >= 4 && this.app.dataset.chrome !== "none") {
+        // Procreate's full-screen gesture.
+        this.setZenMode(!this.zenMode);
       }
     };
+    // Zen mode follows the pointer to the edges; reaching for the artwork ends a peek.
+    this.app.addEventListener("pointermove", (ev) => this.zenPointerMove(ev));
+    this.app.addEventListener("pointerdown", (ev) => this.zenPointerDown(ev), true);
+    for (const type of ["pointerup", "pointercancel"] as const) {
+      this.app.addEventListener(type, (ev) => this.zenTouches.delete(ev.pointerId), true);
+    }
+    this.app.addEventListener("pointerleave", (ev) => this.zenPointerLeave(ev));
+    // Keyboard focus keeps its group shown; when it moves on, the group may go.
+    this.app.addEventListener("focusout", () => queueMicrotask(() => this.updateZenHide()));
+    this.app.addEventListener("keydown", () => {
+      this.zenKeyboard = true;
+      this.wakeZen();
+    }, true);
     // Playback marks the frame on screen in the timeline; the edit frame stays highlighted as before.
     // With host clips the mark goes on the position playing, so a repeated frame is marked once.
     sub(ed.events.on("display", (id) => {
@@ -1647,7 +2283,8 @@ export class Workspace {
       if (ed.stroking) return handled(() => ed.cancelStroke());
       if (ed.floating) return handled(() => ed.cancelFloating());
       if (ed.selection) return handled(() => ed.deselect());
-      if (this.focusMode) return handled(() => this.setFocusMode(false));
+      if (this.zenPeek.size) return handled(() => this.closeZenPeek());
+      if (this.zenMode) return handled(() => this.setZenMode(false));
       return;
     }
     if (ev.key === "Delete" || ev.key === "Backspace") return handled(() => ed.deleteSelection());
@@ -1670,8 +2307,8 @@ export class Workspace {
       const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key as "ArrowLeft"]!;
       return handled(() => ed.nudge(d[0]!, d[1]!));
     }
-    // Focus mode hides all chrome. (Not on Tab: that would trap keyboard users.)
-    if (k === "f" && !ev.shiftKey && !ev.altKey && this.app.dataset.chrome !== "none") return handled(() => this.setFocusMode(!this.focusMode));
+    // Zen mode hides the controls. (Not on Tab: that would trap keyboard users.)
+    if (k === "f" && !ev.shiftKey && !ev.altKey && this.app.dataset.chrome !== "none") return handled(() => this.setZenMode(!this.zenMode));
     if (k === "o" && !ev.shiftKey && !ev.altKey && !this.viewport.hasDisplay) return handled(() => ed.setOnionSkin(!ed.onionSkin));
     if (ev.key === "?" || (ev.shiftKey && k === "/")) return handled(() => this.openShortcuts());
   }
@@ -2204,7 +2841,7 @@ export class Workspace {
   private readonly layerRowUpdates = new Map<string, (layer: Layer) => void>();
 
   private queueLayerReveal(): void {
-    if (!this.drawerOpen || this.focusMode || this.layerRevealFrame) return;
+    if (!this.drawerOpen || this.layerRevealFrame) return;
     this.layerRevealFrame = requestAnimationFrame(() => {
       this.layerRevealFrame = 0;
       const { layerList } = this.els;
@@ -2727,7 +3364,7 @@ export class Workspace {
 
   private syncPanels(): boolean {
     let changed = false;
-    for (const panel of this.panels.values()) changed = panel.sync(this.app, this.focusMode) || changed;
+    for (const panel of this.panels.values()) changed = panel.sync(this.app, this.timelineCollapsed) || changed;
     return changed;
   }
 
@@ -2735,7 +3372,9 @@ export class Workspace {
     const panel = this.panels.get(id)!;
     if (panel.enabled === enabled) return;
     panel.enabled = enabled;
-    panel.sync(this.app, this.focusMode);
+    // Turned on while hidden by zen mode: show it on its edge for a moment so the change is seen.
+    if (enabled && this.zenMode) this.zenFlashFrom ??= new Set(this.zenGroups.keys());
+    panel.sync(this.app, this.timelineCollapsed);
     panel.definition.changed?.(enabled, user);
     this.queuePanelLayout();
   }
@@ -2822,12 +3461,12 @@ export class Workspace {
     this.announce(`Canvas background ${mode === "theme" ? "follows the theme" : mode}`);
   }
 
-  notify(message: string, tone: "info" | "error" = "info"): void {
+  notify(message: string, tone: "info" | "error" = "info", duration = tone === "error" ? 6000 : 2600): void {
     const n = this.els.notice;
     n.textContent = message;
     n.dataset.tone = tone;
     this.announce(message);
-    this.noticeToast.show(tone === "error" ? 6000 : 2600);
+    this.noticeToast.show(duration);
   }
 
   // ================================================================== popovers & menus
@@ -2859,6 +3498,11 @@ export class Workspace {
     this.popover?.remove();
     this.popover = null;
     restore?.();
+    if (this.zenMode) {
+      this.applyZenPeek();
+      if (!this.popover && this.zenBrief.size) this.startZenBrief();
+      this.updateZenHide();
+    }
   }
 
   private bindPopoverButton(button: HTMLElement, open: () => void): void {
@@ -3016,6 +3660,8 @@ export class Workspace {
     this.popover = pop;
     this.popoverAnchor = anchor;
     this.popoverKeepOpen = keepOpen;
+    // A menu keeps its group showing in zen mode, even one opened by a shortcut.
+    if (this.zenMode) this.applyZenPeek();
     const onDown = (ev: PointerEvent) => {
       if (this.popover !== pop) return;
       const path = ev.composedPath();
@@ -3205,9 +3851,9 @@ export class Workspace {
           this.renderCoords();
         } },
         "sep",
-        ...row(!this.focusMode, { label: PANELS_MENU_LABEL, icon: "panels", items: this.panelVisibilityItems() }),
+        { label: PANELS_MENU_LABEL, icon: "panels", items: this.panelVisibilityItems() },
+        this.zenMenuItem(),
         ...this.fullscreenItems(),
-        { label: this.focusMode ? "Show controls" : "Hide controls", icon: this.focusMode ? "panels" : "eyeOff", kbd: "F", run: () => this.setFocusMode(!this.focusMode) },
       ] },
       ...this.panelMenus(),
       { label: "Palette", icon: "palette", items: this.paletteMenuItems() },
@@ -3740,14 +4386,14 @@ export class Workspace {
 
   private renameActiveLayerFromMenu(): void {
     const { doc, activeLayerId } = this.editor;
-    if (!this.drawerOpen && !this.focusMode) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
+    if (!this.drawerOpen && !this.zenMode) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
     // Panel layout runs in a microtask and may replace the visible drawer with a launcher.
     queueMicrotask(() => {
       if (this.destroyed || this.editor.doc !== doc || !this.canRenameLayers()) return;
       const layer = doc.layer(activeLayerId);
       if (!layer) return;
       const name = this.els.layerList.querySelector<HTMLElement>(".layer.selected .name");
-      if (this.editor.activeLayerId === activeLayerId && name?.getClientRects().length) {
+      if (this.editor.activeLayerId === activeLayerId && name?.getClientRects().length && !this.zenConcealed(name)) {
         this.renameLayer(name, activeLayerId);
         return;
       }
@@ -4460,7 +5106,7 @@ export class Workspace {
     const doc = ed.doc;
     const row = (visible: boolean, label: string, keys: string): Array<[string, string]> => visible ? [[label, keys]] : [];
     const rows: Array<[string, Array<[string, string]>]> = [
-      ["Touch", [["Zoom", "Pinch"], ["Move the view", "Two-finger drag"], ["Undo", "Two-finger tap"], ["Redo", "Three-finger tap"], ["Cancel a stroke", "Add a second finger"], ["Pen", "Draws; your palm is ignored"]]],
+      ["Touch", [["Zoom", "Pinch"], ["Move the view", "Two-finger drag"], ["Undo", "Two-finger tap"], ["Redo", "Three-finger tap"], ...row(this.app.dataset.chrome !== "none", "Zen mode", "Four-finger tap"), ["Cancel a stroke", "Add a second finger"], ["Pen", "Draws; your palm is ignored"]]],
       ["Tools", [
         ...TOOLS.filter(({ id }) => ed.toolAllowed(id)).map(({ name, key }): [string, string] => [name, key]),
         ...this.hostTools.flatMap(({ label, key }) => row(!!key, label, key ?? "")),
@@ -4468,7 +5114,7 @@ export class Workspace {
       ]],
       ["Drawing", [["Undo", `${mod}Z`], ["Redo", `${mod}${shift}Z`], ["Brush size", "[ ]"], ["Swap the two colors", "X"], ["Draw with the second color", "Right-click"], ...row(ed.toolAllowed("shape"), "Straight or square shape", `${shift.replace("+", "")} drag`), ["Mirror left–right", `${shift}S`], ["Draw with the keyboard", "Arrows, then Enter"]]],
       ["Selection", ed.toolAllowed("select") ? [["Select all", `${mod}A`], ["Deselect", `${mod}D`], ["Select everything else", `${shift}I`], ["Copy / cut / paste", `${mod}C / X / V`], ["Nudge", "Arrows (Shift ×8)"], ["Place / cancel", "Enter / Esc"], ["Erase selection", "Delete"]] : []],
-      ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit to window", "0 / double middle-click"], ["Actual size", "1"], ["Pixel grid", `${mod}'`], ...row(this.fullscreenItems().length > 0, "Full screen", isMac ? "⌃⌘F" : "F11"), ...row(!this.hostChrome?.timelineControls?.length, "Hide controls", "F")]],
+      ["View", [["Zoom", "+ / − / wheel / pinch"], ["Fit to window", "0 / double middle-click"], ["Actual size", "1"], ["Pixel grid", `${mod}'`], ...row(this.fullscreenItems().length > 0, "Full screen", isMac ? "⌃⌘F" : "F11"), ...row(this.app.dataset.chrome !== "none", "Zen mode", "F")]],
       ["Layers and frames", [
         ...row(doc.can("layers"), "New layer", `${shift}N`),
         ...row(doc.can("frames"), "New frame", `${alt}N`),
