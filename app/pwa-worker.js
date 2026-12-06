@@ -160,8 +160,10 @@ async function older(request) {
 }
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
+  // Other origins (AI providers, job polls) always go to the network untouched and are never cached.
   const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  if (event.request.method !== "GET") return;
   if (url.search && event.request.mode !== "navigate") return;
   const path = url.origin + url.pathname;
   const navigate = event.request.mode === "navigate";
