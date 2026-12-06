@@ -89,6 +89,15 @@ function releaseServer(first: Build) {
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
     if (!path.startsWith(`/${APP}`)) return res.writeHead(404).end();
     const file = path.slice(APP.length + 1) || "index.html";
+    if (file === "host.html") {
+      return res.writeHead(200, { "content-type": "text/html" }).end('<!doctype html><input aria-label="Host draft">');
+    }
+    if (file === "host-worker-a.js" || file === "host-worker-b.js") {
+      return res.writeHead(200, { "content-type": "text/javascript" }).end(`
+        self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
+        self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+      `);
+    }
     const root = state.partial && file === "index.html" ? state.partial.dir : state.build.dir;
     try {
       const bytes = readFileSync(join(root, file));
@@ -145,6 +154,56 @@ test("installs under the Pages subpath with file handling, and opens and exports
   await offline.keyboard.press("Alt+n");
   await click(offline, 5, 5);
   expect(await exportGif(offline)).toBe("GIF89a");
+});
+
+test("an iframe under an active service worker leaves updates to the host", async ({ page }) => {
+  const release = releaseServer(makeBuild("a", "1.0.0"));
+  try {
+    const url = await release.url();
+    await page.goto(new URL("host.html", url).href);
+    await page.evaluate(() => navigator.serviceWorker.register("host-worker-a.js").then(() => undefined));
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith("/host-worker-a.js"));
+    await page.getByRole("textbox", { name: "Host draft" }).fill("Unsaved host work");
+    await page.addInitScript(() => {
+      if (window.top === window) return;
+      const worker = navigator.serviceWorker;
+      const calls: string[] = [];
+      Object.assign(window, { pixifulWorkerCalls: calls });
+      const getRegistration = worker.getRegistration.bind(worker);
+      const register = worker.register.bind(worker);
+      worker.getRegistration = (...args) => {
+        calls.push("getRegistration");
+        return getRegistration(...args);
+      };
+      worker.register = (...args) => {
+        calls.push("register");
+        return register(...args);
+      };
+      worker.addEventListener("controllerchange", () => { document.body.dataset.workerChanged = "true"; });
+    });
+    await page.evaluate((url) => {
+      const iframe = document.createElement("iframe");
+      iframe.title = "Embedded drawing";
+      iframe.src = url;
+      document.body.append(iframe);
+    }, url);
+    const iframe = page.frameLocator('iframe[title="Embedded drawing"]');
+    const body = iframe.locator("body");
+    await expect(body).toHaveClass(/\bready\b/);
+    expect(await body.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    expect(await body.evaluate(() => Reflect.get(window, "pixifulWorkerCalls"))).toEqual([]);
+
+    await page.evaluate(() => navigator.serviceWorker.register("host-worker-b.js").then(() => undefined));
+    await page.waitForFunction(() => navigator.serviceWorker.controller?.scriptURL.endsWith("/host-worker-b.js"));
+    await expect(body).toHaveAttribute("data-worker-changed", "true");
+    expect(await body.evaluate(() => navigator.serviceWorker.controller?.scriptURL)).toBe(new URL("host-worker-b.js", url).href);
+    expect(await body.evaluate(() => Reflect.get(window, "pixifulWorkerCalls"))).toEqual([]);
+    await expect(body).toHaveAttribute("data-build", "a");
+    await expect(iframe.locator("#update-notice")).toBeHidden();
+    await expect(page.getByRole("textbox", { name: "Host draft" })).toHaveValue("Unsaved host work");
+  } finally {
+    release.close();
+  }
 });
 
 test("a partial deploy never activates; an untouched app then updates by itself", async ({ page }) => {

@@ -35,7 +35,8 @@ export interface UpdateHooks {
 export const QUIET_UPDATE_MS = 10_000;
 const RELOAD_MARK = "pixiful:update-reload";
 
-const enabled = () => import.meta.env.PROD && window.isSecureContext && !!navigator.serviceWorker;
+// A same-origin iframe can be controlled by the host's worker. Only a top-level Pixiful page owns this updater.
+const enabled = () => window.top === window && import.meta.env.PROD && window.isSecureContext && !!navigator.serviceWorker;
 const base = () => new URL(import.meta.env.BASE_URL, document.baseURI);
 
 function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
