@@ -187,8 +187,10 @@ interface RunRecord {
   height: number;
   layerId: string;
   frameId: string;
-  /** Action input "frames": the frames written back into. */
+  /** Action input "frames": the frames written back into (insert "between": the two keyframes). */
   frames?: string[];
+  /** Insert "between": the results go in as new frames after the captured frame. */
+  insert?: boolean;
   scope: AiScope;
   window: Window;
   mask?: AiMask;
@@ -420,8 +422,8 @@ export class AiRuntime {
   private modes(scope: AiScope, output: "image" | "frames", action: AiActionInfo | undefined, layerExists: boolean): (AiCommit | "frames")[] {
     const doc = this.editor.doc;
     const allowed = this.options.allow?.commit;
-    if (output === "frames") return (!allowed || allowed.includes("frames")) && (action?.input === "frames" || doc.can("frames")) ? ["frames"] : [];
-    const order: AiCommit[] = scope === "layer" ? ["replace", "new-layer"] : ["new-layer", "replace"];
+    if (output === "frames") return (!allowed || allowed.includes("frames")) && ((action?.input === "frames" && !action.insert) || doc.can("frames")) ? ["frames"] : [];
+    const order: AiCommit[] = scope === "layer" && action?.commit !== "new-layer" ? ["replace", "new-layer"] : ["new-layer", "replace"];
     return order.filter((m) => (!allowed || allowed.includes(m)) && (m === "new-layer" ? doc.can("layers") : layerExists && action?.size !== "options"));
   }
 
@@ -444,7 +446,7 @@ export class AiRuntime {
     // An action without a prompt never sends or records one, whatever the field still holds.
     const prompt = action?.prompt === "none" ? "" : p.prompt.trim();
     if ((action?.prompt ?? "required") === "required" && !prompt) return no("invalid", "Describe what you want first.");
-    const maxLength = p.model.maxPromptLength ?? 1000;
+    const maxLength = action?.maxPromptLength ?? p.model.maxPromptLength ?? 1000;
     if (prompt.length > maxLength) return no("invalid", `Use at most ${maxLength} characters.`);
     const needsSource = action ? action.input === "image" : scope !== "create";
     if (!action && needsSource && p.model.edit === "none") return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: p.model.label }));
@@ -461,10 +463,18 @@ export class AiRuntime {
     }
     if (action?.input === "image" && !target.hasPixels) return no("empty", "There's nothing here to change. Draw something first.");
     const ed = this.editor;
+    if (action?.insert && !this.keyframes()) return no("empty", "Choose a frame that has another frame after it.");
     if (!this.modes(scope, action?.output ?? "image", action, !!ed.doc.layer(ed.activeLayerId)).length) return no("policy", "This app doesn't allow AI to change this drawing.");
     const n = Math.floor(Number(p.count ?? 1));
     const count = Math.max(1, Math.min(Math.max(1, p.model.maxCount ?? 1), Number.isFinite(n) ? n : 1));
     return { plan: { scope, target, ...(limits && { limits }), prompt, count, needsSource } };
+  }
+
+  /** The active frame and the one after it (insert "between"), or undefined on the last frame. */
+  private keyframes(): string[] | undefined {
+    const ed = this.editor;
+    const next = ed.doc.frames[ed.doc.frameIndex(ed.activeFrameId) + 1];
+    return next && [ed.activeFrameId, next.id];
   }
 
   /** The free guard: null when `start` would send the request. */
@@ -505,11 +515,11 @@ export class AiRuntime {
         ? { width: win.width, height: win.height, data: doc.readRect(layerId, frameId, rect, { committed: true }) }
         : { width: win.width, height: win.height, data: new Uint8ClampedArray(doc.composite(frameId).read(rect).buffer) };
     }
-    const frameIds = action?.input === "frames" ? doc.frames.map((f) => f.id) : undefined;
+    const frameIds = action?.insert ? this.keyframes() : action?.input === "frames" ? doc.frames.map((f) => f.id) : undefined;
     const frames = frameIds?.map((id) => ({ width: win.width, height: win.height, data: doc.readRect(layerId, id, rect, { committed: true }) }));
     const opaque = (source && !hasClear(source)) || (frames && !frames.some(hasClear));
     // What a replace or "Edit all frames" would overwrite, so a Keep can tell whether the person changed it meanwhile.
-    const before = action?.input === "frames" || this.modes(plan.scope, action?.output ?? "image", action, true).includes("replace")
+    const before = (action?.input === "frames" && !action.insert) || this.modes(plan.scope, action?.output ?? "image", action, true).includes("replace")
       ? (frameIds ?? [frameId]).map((f, k) => pixels(frames?.[k] ?? { width: win.width, height: win.height, data: doc.readRect(layerId, f, rect, { committed: true }) }).slice())
       : undefined;
     const paletteMode = params.palette ?? "document";
@@ -522,6 +532,7 @@ export class AiRuntime {
       ...(source && { source }),
       ...(source && mask && model.edit === "mask" && { mask }),
       ...(frames && { frames }),
+      ...(frameIds && !action?.insert && { current: frameIds.indexOf(frameId) }),
       background: opaque ? "opaque" : "transparent",
       ...(paletteMode === "document" && colors.length && { palette: { colors, strict: model.palette === "enforce" } }),
       count: plan.count,
@@ -532,7 +543,7 @@ export class AiRuntime {
     const resized = size !== request.size;
     const record: RunRecord = {
       doc, sessionId: doc.sessionId, width: doc.width, height: doc.height, layerId, frameId,
-      ...(frameIds && { frames: frameIds }), scope: plan.scope, window: win,
+      ...(frameIds && { frames: frameIds }), ...(action?.insert && { insert: true }), scope: plan.scope, window: win,
       ...(mask && !resized && { mask }), ...(plan.scope === "selection" && source && !resized && { source }),
       picture: !!source && plan.scope !== "layer", ...(before && { before }),
       // Without a prompt, the layer is named after the action ("Remove background").
@@ -710,7 +721,7 @@ export class AiRuntime {
     // A result of another size (Resize) is centered on the window, as the preview shows it.
     const w = rec.window, r = c?.raster;
     const t = { layerId: rec.layerId, frameId: rec.frameId, x: w.x + (r ? (w.width - r.width) >> 1 : 0), y: w.y + (r ? (w.height - r.height) >> 1 : 0), label: rec.undo, name: rec.label };
-    const into = m === "frames" ? rec.frames : undefined;
+    const into = m === "frames" && !rec.insert ? rec.frames : undefined;
     const rasters = outcome.candidates.map((x) => x.raster);
     // Pixels the person changed on the target since submit are never overwritten: the result goes on a new layer.
     const writeMask = m === "replace" && r ? rec.mask ?? (rec.scope === "create" ? alphaMask(r) : undefined) : rec.mask;
@@ -719,7 +730,7 @@ export class AiRuntime {
     if (moved && !((!free || free.includes("new-layer")) && ed.doc.can("layers"))) return { ok: false, code: "stale", message: CHANGED };
     let res: AiCommitResult;
     if (moved && into) res = commitNewLayer(ed, { ...t, frames: into }, rasters);
-    else if (m === "frames") res = commitFrames(ed, t, rasters, { ...(into && { into }), ...(rec.mask && { mask: rec.mask }), ...(rec.picture && { blank: true }) });
+    else if (m === "frames") res = commitFrames(ed, t, rasters, { ...(into && { into }), ...(rec.insert && { after: true }), ...(rec.mask && { mask: rec.mask }), ...(rec.picture && { blank: true }) });
     else if (!c) return { ok: false, code: "empty", message: failureMessage({ code: "empty" }, "") };
     else if (m === "new-layer" || moved) res = commitNewLayer(ed, { ...t, layerId: this.coverLayer(rec) }, rec.source ? changesOnly(c.raster, rec.source) : c.raster);
     else res = commitReplace(ed, t, c.raster, writeMask);
@@ -820,6 +831,7 @@ const ENUMS: Record<string, readonly (string | undefined)[]> = {
   input: ["none", "image", "frames"],
   prompt: ["required", "optional", "none"],
   output: ["image", "frames"],
+  insert: [undefined, "between"],
   size: [undefined, "same", "options"],
   type: ["boolean", "number", "choice", "text"],
 };
@@ -850,7 +862,7 @@ export function known(models: readonly AiModelInfo[]): AiModelInfo[] {
   const out: AiModelInfo[] = [];
   for (const m of Array.isArray(models) ? models : []) {
     if (!entry(m) || !fits(m, ["kind", "edit", "transparency", "palette"])) continue;
-    const actions = keep<AiActionInfo>(m.actions, (a) => entry(a) && fits(a, ["input", "prompt", "output", "size"]))?.map((a) => {
+    const actions = keep<AiActionInfo>(m.actions, (a) => entry(a) && fits(a, ["input", "prompt", "output", "insert", "size"]))?.map((a) => {
       const o = keep(a.options, option);
       return whole(o, a.options) ? a : { ...a, options: o };
     });

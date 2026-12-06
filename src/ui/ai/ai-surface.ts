@@ -108,7 +108,7 @@ const GROUPS: ReadonlyArray<readonly [string, readonly string[]]> = [
 ];
 
 function actionGroup(a: AiActionInfo): string {
-  return GROUPS.find(([, ids]) => ids.includes(a.id))?.[0] ?? (a.output === "frames" || a.input === "frames" ? "Frames" : "Redraw");
+  return (GROUPS.find(([g]) => g === a.group) ?? GROUPS.find(([, ids]) => ids.includes(a.id)))?.[0] ?? (a.output === "frames" || a.input === "frames" ? "Frames" : "Redraw");
 }
 
 /** Results kept for ‹ n of N › (the oldest drops off). */
@@ -1138,7 +1138,7 @@ class Surface implements AiSurface {
   /** "Add frames" for a frame result that adds frames, else "Keep". */
   private keepLabel(): string {
     const e = this.entries[this.at];
-    return this.framesShown() && e?.outcome.action?.input !== "frames" ? "Add frames" : "Keep";
+    return this.framesShown() && (e?.outcome.action?.input !== "frames" || e.outcome.action.insert) ? "Add frames" : "Keep";
   }
 
   // ---------------------------------------------------------------- the bar
@@ -1596,7 +1596,8 @@ class Surface implements AiSurface {
         for (const [name] of [...GROUPS, ["Other"]] as const) {
           const known = GROUPS.find(([g]) => g === name)?.[1];
           const members = actions.filter((a) => actionGroup(a) === name)
-            .sort((x, y) => (known ? known.indexOf(x.id) - known.indexOf(y.id) : 0));
+            // Ids the table doesn't know follow the known ones, in the provider's order.
+            .sort((x, y) => (known ? (known.indexOf(x.id) >>> 0) - (known.indexOf(y.id) >>> 0) : 0));
           if (!members.length) continue;
           list.append(h("div", { class: "ai-group", "aria-hidden": "true" }, name));
           for (const a of members) {

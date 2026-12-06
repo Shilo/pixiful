@@ -1226,3 +1226,86 @@ describe("live run fixes", () => {
     expect(px(b.ed, 7, 7)).toBe(0);
   });
 });
+
+// ─────────────────────────────────────────────── action hints (round 4)
+
+describe("action hints: insert between, current frame, commit and prompt length", () => {
+  const between: AiActionInfo = { id: "fill-between", label: "Fill in between", input: "frames", prompt: "optional", output: "frames", insert: "between" };
+  const copyLook: AiActionInfo = { id: "copy-look", label: "Copy look", input: "frames", prompt: "none", output: "frames" };
+  const normalMap: AiActionInfo = { id: "normal-map", label: "Normal map", input: "image", prompt: "none", output: "image", commit: "new-layer" };
+  const short: AiActionInfo = { id: "animate", label: "Animate", input: "image", prompt: "required", output: "frames", maxPromptLength: 5 };
+  const hintModel: AiModelInfo = { ...bigModel, actions: [between, copyLook, normalMap, short] };
+
+  it("insert between sends only the current and next frame, and inserts the results between them as one undo", async () => {
+    const colors: [number, number, number, number][] = [[255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255]];
+    const { rt, ed, params, fake } = setup({ palette: [RED, BLUE, GREEN], script: { result: (req) => ({ images: colors.map((c) => ({ image: opaqueish(req.size.width, req.size.height, c), fit: "exact" as const })) }) } });
+    const bg = ed.activeLayerId;
+    paint(ed, 0, 0, GREEN);
+    ed.addLayer();
+    const top = ed.activeLayerId;
+    paint(ed, 2, 2, BLUE);
+    ed.addFrame(true);
+    ed.addFrame(true);
+    const [f1, f2, f3] = ed.doc.frames.map((f) => f.id);
+    ed.setActiveFrame(f2!);
+    ed.doc.history.clear();
+    const out = await rt.start(params({ model: hintModel, action: between, prompt: "" })).done;
+    expect(fake.runs[0]!.frames).toHaveLength(2);
+    expect(fake.runs[0]!.current).toBeUndefined();
+    expect(out.commitModes).toEqual(["frames"]);
+    const r = rt.commit(out, 0, "frames");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.frameIds).toHaveLength(3);
+    expect(ed.doc.frames.map((f) => f.id)).toEqual([f1, f2, ...r.frameIds, f3]);
+    expect(r.frameIds.map((id) => px(ed, 5, 5, top, id))).toEqual([RED, BLUE, GREEN]);
+    // Each new frame copies the current frame's other layers.
+    for (const id of r.frameIds) expect(px(ed, 0, 0, bg, id)).toBe(GREEN);
+    expect(ed.doc.history.size).toBe(1);
+    ed.undo();
+    expect(ed.doc.frames.map((f) => f.id)).toEqual([f1, f2, f3]);
+  });
+
+  it("insert between refuses the last frame before paying", async () => {
+    const { rt, ed, params, fake } = setup();
+    paint(ed, 1, 1);
+    ed.addFrame(true);
+    ed.setActiveFrame(ed.doc.frames[1]!.id);
+    const f = rt.check(params({ model: hintModel, action: between, prompt: "" }));
+    expect(f).toMatchObject({ code: "empty", message: "Choose a frame that has another frame after it." });
+    await expect(rt.start(params({ model: hintModel, action: between, prompt: "" })).done).rejects.toMatchObject({ code: "empty" });
+    expect(fake.runs).toHaveLength(0);
+  });
+
+  it("input frames says which frame the person is on", async () => {
+    const { rt, ed, params, fake } = setup({ script: { result: (req) => ({ images: req.frames!.map(() => ({ image: opaqueish(req.size.width, req.size.height), fit: "exact" as const })) }) } });
+    paint(ed, 1, 1);
+    ed.addFrame(true);
+    ed.addFrame(true);
+    ed.setActiveFrame(ed.doc.frames[1]!.id);
+    await rt.start(params({ model: hintModel, action: copyLook, prompt: "" })).done;
+    expect(fake.runs[0]!.frames).toHaveLength(3);
+    expect(fake.runs[0]!.current).toBe(1);
+  });
+
+  it("commit new-layer makes Keep default to a new layer on layer scope", async () => {
+    const { rt, ed, params } = setup();
+    paint(ed, 1, 1);
+    const out = await rt.start(params({ model: hintModel, action: normalMap, prompt: "" })).done;
+    expect(out.target.scope).toBe("layer");
+    expect(out.commitModes).toEqual(["new-layer", "replace"]);
+  });
+
+  it("an action's maxPromptLength overrides the model's", () => {
+    const { rt, ed, params } = setup();
+    paint(ed, 1, 1);
+    expect(rt.check(params({ model: hintModel, action: short, prompt: "a red hat" }))).toMatchObject({ code: "invalid", message: "Use at most 5 characters." });
+    expect(rt.check(params({ model: hintModel, action: short, prompt: "a hat" }))).toBeNull();
+  });
+
+  it("hides an action whose insert value this version doesn't know", async () => {
+    const { known } = await import("../../src/ai/ai-runtime.js");
+    const future = { ...between, insert: "around" } as unknown as AiActionInfo;
+    expect(known([{ ...bigModel, actions: [future, normalMap] }])[0]!.actions!.map((a) => a.id)).toEqual(["normal-map"]);
+  });
+});

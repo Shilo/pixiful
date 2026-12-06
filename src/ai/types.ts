@@ -37,7 +37,7 @@ export interface AiLimits {
 /**
  * Forward compatibility: the editor hides any model, action or option whose
  * enum-typed fields (kind, edit, transparency, palette, input, prompt, output,
- * size, type) hold a value it doesn't recognize, so a provider written for a
+ * insert, size, type) hold a value it doesn't recognize, so a provider written for a
  * newer Pixiful degrades to fewer choices instead of breaking an older one.
  */
 export interface AiOptionInfo {
@@ -78,6 +78,19 @@ export interface AiActionInfo {
    * the existing frames for input "frames").
    */
   readonly output: "image" | "frames";
+  /**
+   * Input and output "frames" only. "between": `frames` holds just the current frame and the one
+   * after it (keyframes), and the result frames are inserted between them instead of written into
+   * the existing frames. Core refuses it on the last frame. An older core ignores this field and
+   * sends every frame, so the provider must check that `frames` has exactly two.
+   */
+  readonly insert?: "between";
+  /** Where the editor lists the action under "More". Default: by its id, else "Frames" for frames, else "Redraw". */
+  readonly group?: "Fix" | "Redraw" | "Frames";
+  /** "new-layer": Keep puts the result on a new layer by default, even when the layer is being changed. */
+  readonly commit?: "new-layer";
+  /** Overrides the model's `maxPromptLength` while this action is chosen. */
+  readonly maxPromptLength?: number;
   /**
    * Output size rule. "same" = the request size; "options" = the action reads
    * `width`/`height` from its options (for example Resize). Default "same".
@@ -134,8 +147,10 @@ export interface AiRequest {
   readonly size: { readonly width: number; readonly height: number };
   readonly source?: AiRaster;
   readonly mask?: AiMask;
-  /** Action input "frames": the active layer in each frame, in order, each `size`. */
+  /** Action input "frames": the active layer in each frame, in order, each `size` (insert "between": the current and next frame only). */
   readonly frames?: readonly AiRaster[];
+  /** Action input "frames" without insert "between": the index in `frames` of the frame the person is on. */
+  readonly current?: number;
   /** "transparent": empty pixels wanted around the subject. "opaque": fill the frame. */
   readonly background: "transparent" | "opaque";
   /** #rrggbb. strict = the document palette must win (core snaps afterwards in any case). */

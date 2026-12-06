@@ -200,12 +200,13 @@ export function commitReplace(editor: Editor, t: CommitTarget, r: AiRaster, mask
 /**
  * Commits an ordered frame sequence in one undo step. `into` = the captured
  * frame ids to overwrite (action input "frames"); otherwise new frames are
- * appended after the last frame (never interleaved into an animation), each a
+ * appended after the last frame (never interleaved into an animation), or with
+ * `after` inserted right after the captured frame (insert "between"), each a
  * copy of the captured frame (`blank`: empty, when the result already shows the
  * whole picture) with the result in the captured layer. Inside the mask only,
  * when one is given.
  */
-export function commitFrames(editor: Editor, t: CommitTarget, rasters: readonly AiRaster[], opts: { into?: readonly string[]; mask?: AiMask; blank?: boolean } = {}): AiCommitResult {
+export function commitFrames(editor: Editor, t: CommitTarget, rasters: readonly AiRaster[], opts: { into?: readonly string[]; after?: boolean; mask?: AiMask; blank?: boolean } = {}): AiCommitResult {
   return guarded(editor, () => {
     const pending = settle(editor);
     if (pending) return pending;
@@ -241,7 +242,7 @@ export function commitFrames(editor: Editor, t: CommitTarget, rasters: readonly 
       frameIds = opts.into.slice(0, rasters.length);
       doc.writeCels(frameIds.map((id, i) => write(id, rasters[i]!)), { label: t.label, origin: "user" });
     } else {
-      const at = doc.frames.length - 1;
+      const at = opts.after ? doc.frameIndex(t.frameId) : doc.frames.length - 1;
       doc.history.group(t.label, () => {
         frameIds = rasters.map((_, i) => doc.addFrame(at + i, opts.blank ? undefined : t.frameId).id);
         doc.writeCels(frameIds.map((id, i) => write(id, rasters[i]!)), { label: t.label, origin: "user" });
