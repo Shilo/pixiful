@@ -6,11 +6,12 @@ import { alt, h, isMac, mod, shift, tip } from "./dom.js";
 import { selectBox } from "./host-chrome.js";
 import { TOOLS, SIZE_PRESETS } from "./workspace-shared.js";
 import type { Workspace } from "./workspace.js";
+import * as Popovers from "./popovers.js";
 
 export function dialog(ws: Workspace, title: string, body: HTMLElement, actions: Array<{ label: string; primary?: boolean; danger?: boolean; run: (event: MouseEvent) => boolean | void | Promise<boolean | void> }>,
   options?: { focus?: (dialog: HTMLDialogElement) => HTMLElement | null | undefined; busy?: () => boolean;
     pendingFocus?: () => HTMLElement; onEscape?: () => boolean; onClose?: () => void }): HTMLDialogElement {
-  ws.closePopover();
+  Popovers.closePopover(ws);
   const titleId = `pe-dlg-${++ws.dialogCount}`;
   const d = h("dialog", { "aria-labelledby": titleId, "aria-modal": "true", tabindex: -1 });
   const form = h("form", { method: "dialog" });

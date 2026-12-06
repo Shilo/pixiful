@@ -14,7 +14,7 @@ import { alt, clear, dropdownButton, h, isMac, mod, setTip, shift, tip } from ".
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
-import { openMenu, type MenuItem } from "./menu.js";
+import type { MenuItem } from "./menu.js";
 import { ANIMATE_PANEL, LAYERS_PANEL, OUTPUT_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
@@ -27,10 +27,11 @@ import { KeyedList, type KeyedRow } from "./keyed.js";
 import type { HostController } from "../host/controller.js";
 import { EditRefusedError } from "../errors.js";
 import { refusedError } from "../core/session.js";
-import { colorName, TOOLS, MIN_ART, RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon, type FrameTile, popoverFocusables, type Placement, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel, lockEscape } from "./workspace-shared.js";
+import { colorName, TOOLS, MIN_ART, RESERVED_KEYS, type HostToolEntry, hostTip, hostIcon, type FrameTile, popoverFocusables, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel, lockEscape } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import * as ExportDialog from "./export-dialog.js";
 import * as RecoveryDialog from "./recovery-dialog.js";
+import * as Popovers from "./popovers.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -289,7 +290,7 @@ export class Workspace {
     const toolOptionsButton = (className: string) => {
       const button = dropdownButton({ class: `${className} tool-options-trigger`, "aria-haspopup": "dialog", "aria-label": "Tool options" },
         h("span", { class: "tool-glyph" }));
-      this.bindPopoverButton(button, () => this.openOptionsPopover(button));
+      Popovers.bindPopoverButton(this, button, () => this.openOptionsPopover(button));
       return button;
     };
     e.nativeOptions = h("div", { class: "native-options" });
@@ -301,7 +302,7 @@ export class Workspace {
 
     // Trailing group: panels and the one primary action.
     e.panelsBtn = iconBtn("more", PANELS_MENU_LABEL, tip(PANELS_MENU_LABEL, undefined, "Choose which panels are visible"), undefined, { "aria-haspopup": "menu" });
-    this.bindPopoverButton(e.panelsBtn, () => this.menu(e.panelsBtn, this.panelVisibilityItems("toolbar"), "below"));
+    Popovers.bindPopoverButton(this, e.panelsBtn, () => Popovers.menu(this, e.panelsBtn, this.panelVisibilityItems("toolbar"), "below"));
     const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
     // Export is the standalone editor's primary action, but only once there is something to export.
     e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => ExportDialog.openExportDialog(this), { class: hostSaves ? "icon" : "icon export-btn" });
@@ -350,7 +351,7 @@ export class Workspace {
     e.wellB = h("span", { class: "b checks" });
     e.wellA = h("span", { class: "a checks" });
     e.well = h("button", { type: "button", class: "well", "aria-label": "Colors", "aria-haspopup": "dialog", "data-tip": tip("Colors", "X swaps", "Mix any color and edit the palette") }, e.wellB, e.wellA);
-    this.bindPopoverButton(e.well, () => this.openColors("primary"));
+    Popovers.bindPopoverButton(this, e.well, () => this.openColors("primary"));
     e.quick = h("div", { class: "quick", role: "listbox", "aria-label": "Palette", "aria-orientation": "horizontal" });
     roving(e.quick, ".swatch");
     // A mouse wheel moves along the strip.
@@ -411,7 +412,7 @@ export class Workspace {
       e.layerProps,
     );
     e.drawer = drawer.element;
-    this.bindPopoverButton(layerActions, () => this.openLayerMenu(layerActions));
+    Popovers.bindPopoverButton(this, layerActions, () => this.openLayerMenu(layerActions));
 
     // Timeline
     e.playBtn = iconBtn("play", "Play", tip("Play", "Enter"), () => this.togglePlay());
@@ -427,7 +428,7 @@ export class Workspace {
     const wide = <T extends HTMLElement>(el: T) => (el.classList.add("wide-only"), el);
     const frameActions = e.frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
     frameActions.hidden = true;
-    this.bindPopoverButton(frameActions, () => this.openFrameMenu(frameActions));
+    Popovers.bindPopoverButton(this, frameActions, () => this.openFrameMenu(frameActions));
     e.prevFrame = actions.previousFrame.button;
     e.nextFrame = actions.nextFrame.button;
     // The active host clip's name (controller.setClips); hidden without clips.
@@ -520,7 +521,7 @@ export class Workspace {
       surface.element.toggleAttribute("data-artwork-overlay", surface.artwork === "overlay");
       this.els.zoomBar.before(surface.element, chip);
       this.dockablePanels.push({ panel, surface, chip });
-      this.bindPopoverButton(chip, () => this.openPanelChip(panel, surface, chip, label));
+      Popovers.bindPopoverButton(this, chip, () => this.openPanelChip(panel, surface, chip, label));
     }
     panel.sync(this.app, this.focusMode);
   }
@@ -631,7 +632,7 @@ export class Workspace {
     delete panel.dataset.docked;
     panel.style.removeProperty("max-height");
     const restore = movePanel(panel, container);
-    this.openPopover(chip, container, "panel");
+    Popovers.openPopover(this, chip, container, "panel");
     this.panelPopover = { panel: registration, size: [this.app.clientWidth, this.app.clientHeight].join("/") };
     surface.focusTarget?.()?.focus({ preventScroll: true });
     if (registration.definition.id === LAYERS_PANEL.id) this.queueLayerReveal();
@@ -879,7 +880,7 @@ export class Workspace {
       const eligible = shown && panel.canUseLauncher;
       if (!reconsiderLauncher && eligible && size === [app.clientWidth, app.clientHeight].join("/")) return;
       const focused = !!this.root.activeElement && !!this.popover?.contains(this.root.activeElement);
-      while (this.popover) this.closePopover();
+      while (this.popover) Popovers.closePopover(this);
       if (focused && eligible) panel.chip?.focus({ preventScroll: true });
       else if (focused && shown) restorePanelFocus = panel.definition.surface;
       else if (focused) this.focus();
@@ -1064,7 +1065,7 @@ export class Workspace {
     if (this.popoverAnchor === e.frameActions) {
       const labels = this.frameMenuLabels();
       if (e.frameActions.hidden || labels !== this.openFrameMenuLabels) {
-        this.closePopover();
+        Popovers.closePopover(this);
         const shortcut = this.panels.get(ANIMATE_PANEL.id)?.shortcut;
         (e.playBtn.offsetWidth ? e.playBtn : shortcut?.offsetWidth ? shortcut : e.panelsBtn).focus({ preventScroll: true });
       }
@@ -1078,7 +1079,7 @@ export class Workspace {
     const zoomAnchor = anchor === e.zoom || anchor === e.paletteZoom || anchor?.matches(".colors-zoom");
     if (anchor && !anchor.offsetWidth && (hostTop || zoomAnchor)) {
       const menuFocused = this.popover?.contains(this.root.activeElement);
-      this.closePopover();
+      Popovers.closePopover(this);
       if (menuFocused && zoomAnchor) this.focusZoomControl();
       else if (menuFocused) {
         const options = [e.toolOptionsTrigger, e.optionsMore, e.quickOptions].find((button) => button.offsetWidth);
@@ -1172,7 +1173,7 @@ export class Workspace {
 
   setFocusMode(on: boolean): void {
     const focused = this.root.activeElement;
-    if (on) while (this.popover) this.closePopover();
+    if (on) while (this.popover) Popovers.closePopover(this);
     this.app.classList.toggle("focus-mode", on);
     this.els.exitFocus.hidden = !on;
     this.els.exitMinimalFocus.hidden = !on;
@@ -1297,9 +1298,9 @@ export class Workspace {
     }));
 
     roving(e.frameList, ".frame");
-    this.bindPopoverButton(e.docBtn, () => this.openDocMenu());
-    this.bindPopoverButton(e.zoom, () => this.menu(e.zoom, this.zoomItems(), undefined, "Zoom"));
-    this.bindPopoverButton(e.paletteZoom, () => this.menu(e.paletteZoom, this.zoomItems(), undefined, "Zoom"));
+    Popovers.bindPopoverButton(this, e.docBtn, () => this.openDocMenu());
+    Popovers.bindPopoverButton(this, e.zoom, () => Popovers.menu(this, e.zoom, this.zoomItems(), undefined, "Zoom"));
+    Popovers.bindPopoverButton(this, e.paletteZoom, () => Popovers.menu(this, e.paletteZoom, this.zoomItems(), undefined, "Zoom"));
 
     const host = this.root.host as HTMLElement;
     // Re-rendering a panel can remove the focused button, which would drop
@@ -1477,7 +1478,7 @@ export class Workspace {
         if (!(err instanceof EditRefusedError)) this.notify(err instanceof Error ? err.message : String(err), "error");
       }
     };
-    if (this.popover && ev.key === "Escape") return handled(() => this.dismissTransient());
+    if (this.popover && ev.key === "Escape") return handled(() => Popovers.dismissTransient(this));
     // The active host tool may claim keys first (Escape cancels its gesture).
     if (this.hostController?.handleKey(ev)) return handled(() => {});
     if (cmd) {
@@ -1768,7 +1769,7 @@ export class Workspace {
     this.els.canvas.style.cursor = ed.hostTool !== null ? (this.viewport.interactionCursor ?? "default") : ed.tool === "hand" ? "grab" : ed.tool === "move" ? "move" : "crosshair";
     this.renderOptions();
     // A popover whose control left the screen (the tool changed) closes with it.
-    if (this.popover && this.popoverAnchor && !this.popoverAnchor.isConnected) this.closePopover();
+    if (this.popover && this.popoverAnchor && !this.popoverAnchor.isConnected) Popovers.closePopover(this);
     this.renderColors();
     this.renderLayers();
     this.renderFrames();
@@ -2248,7 +2249,7 @@ export class Workspace {
     e.layerActions.hidden = !structural && !editable;
     if (e.layerActions.hidden && this.popoverAnchor === e.layerActions) {
       const menuFocused = this.popover?.contains(this.root.activeElement);
-      this.closePopover();
+      Popovers.closePopover(this);
       if (menuFocused) target?.querySelector<HTMLElement>(".layer-select")?.focus({ preventScroll: true });
     }
     // Opacity of the active layer: mounted once, updated in place so a
@@ -2840,285 +2841,6 @@ export class Workspace {
 
   // ================================================================== popovers & menus
 
-  dismissTransient(force = false): boolean {
-    const dialog = [...this.transientDialogs].at(-1);
-    if (dialog) {
-      dialog(force);
-      return true;
-    }
-    const anchor = this.popoverAnchor;
-    if (!anchor) return false;
-    this.closePopover();
-    if (anchor.offsetWidth) anchor.focus({ preventScroll: true });
-    else this.focus();
-    return true;
-  }
-
-  closePopover(): void {
-    const restore = this.restoreParentPopover;
-    this.restoreParentPopover = null;
-    this.repositionPopover = null;
-    this.optionsPopRefresh = null;
-    this.popoverKeepOpen = undefined;
-    this.popoverAnchor?.setAttribute("aria-expanded", "false");
-    this.popoverAnchor = null;
-    this.popoverCleanup?.();
-    this.popoverCleanup = null;
-    this.popover?.remove();
-    this.popover = null;
-    restore?.();
-  }
-
-  bindPopoverButton(button: HTMLElement, open: () => void): void {
-    button.setAttribute("aria-expanded", "false");
-    button.addEventListener("click", () => this.togglePopover(button, open));
-  }
-
-  togglePopover(button: HTMLElement, open: () => void): void {
-    if (this.popoverAnchor === button) this.dismissTransient();
-    else open();
-  }
-
-  openPopover(anchor: HTMLElement, content: HTMLElement, where: Placement | (() => Placement) = "below", keepOpen?: () => boolean): void {
-    const parent = !this.restoreParentPopover && this.popover?.contains(anchor) ? this.popover : null;
-    const parentPlace = parent ? this.repositionPopover : null;
-    if (parent) {
-      const { popoverAnchor, popoverCleanup, popoverKeepOpen, optionsPopRefresh } = this;
-      this.restoreParentPopover = () => {
-        parent.inert = false;
-        this.popover = parent;
-        this.popoverAnchor = popoverAnchor;
-        this.popoverCleanup = popoverCleanup;
-        this.popoverKeepOpen = popoverKeepOpen;
-        this.optionsPopRefresh = optionsPopRefresh;
-        this.repositionPopover = parentPlace;
-      };
-    } else while (this.popover) this.closePopover();
-    const pop = h("div", { class: content.classList.contains("menu-stack") ? "pop menu-host" : "pop" }, content);
-    this.app.append(pop);
-    // `.app` is a size container, so it is the containing block for fixed
-    // descendants: position relative to it, not the viewport. This keeps
-    // popovers correct when the editor is embedded anywhere on a page.
-    const place = () => {
-    if (parent) {
-      parentPlace?.();
-      this.placePanelMenu(parent, pop, anchor);
-      return;
-    }
-    let placement = typeof where === "function" ? where() : where;
-    const box = this.app.getBoundingClientRect();
-    const a = anchor.getBoundingClientRect();
-    const r = { left: a.left - box.left, right: a.right - box.left, top: a.top - box.top, bottom: a.bottom - box.top };
-    // Layout size, not the visual size: the entry animation scales the box.
-    const vw = box.width;
-    const vh = box.height;
-    const safe = getComputedStyle(this.app);
-    if (placement === "panel") {
-      const bounds = this.chromeBounds();
-      pop.style.maxWidth = (bounds.x1 - bounds.x0) + "px";
-      pop.style.maxHeight = (bounds.y1 - bounds.y0) + "px";
-      pop.style.setProperty("--pixiful-panel-pop-max-height", pop.style.maxHeight);
-      const left = Math.max(bounds.x0, Math.min(bounds.x1 - pop.offsetWidth, r.right - pop.offsetWidth));
-      const top = Math.max(bounds.y0, Math.min(bounds.y1 - pop.offsetHeight, r.top - pop.offsetHeight - 6));
-      pop.style.left = left + "px";
-      pop.style.top = top + "px";
-      return;
-    }
-    let sideLeft = 0;
-    pop.style.removeProperty("max-width");
-    if (placement === "art-side") {
-      const artLeft = this.viewport.toClient(0, 0).x - box.left;
-      const artRight = this.viewport.toClient(this.editor.doc.width, 0).x - box.left;
-      const safeLeft = (Number.parseFloat(safe.getPropertyValue("--pixiful-safe-l")) || 0) + 12;
-      const safeRight = vw - (Number.parseFloat(safe.getPropertyValue("--pixiful-safe-r")) || 0) - 12;
-      const rail = this.els.rail;
-      const leftEdge = rail.offsetWidth ? Math.max(safeLeft, rail.getBoundingClientRect().right - box.left + 8) : safeLeft;
-      let rightEdge = safeRight;
-      for (const { panel: registration, surface } of this.dockablePanels) {
-        if (registration.definition.kind !== "side" || !surface.element.offsetWidth) continue;
-        const panel = surface.element.getBoundingClientRect();
-        rightEdge = Math.min(rightEdge, panel.left - box.left - 8);
-      }
-      const leftEnd = Math.min(artLeft, r.left) - 12;
-      const rightRoom = rightEdge - Math.max(artRight, r.right) - 12;
-      const leftRoom = leftEnd - leftEdge;
-      const room = Math.max(rightRoom, leftRoom);
-      if (room >= 220) {
-        if (pop.offsetWidth > room) pop.style.maxWidth = `${Math.floor(room)}px`;
-        sideLeft = (rightRoom >= leftRoom ? rightEdge : leftEnd) - pop.offsetWidth;
-      } else placement = "below";
-    }
-    // The workspace controls remain reachable while a non-modal popover is open.
-    // A tall popover scrolls below them, including in a short landscape embed.
-    const minTop = Math.max(8, this.protectedChromeBottom);
-    if (this.protectedChromeBottom) {
-      const safeBottom = Number.parseFloat(safe.getPropertyValue("--pixiful-safe-b")) || 0;
-      const maxBottom = vh - safeBottom - 12;
-      let room = maxBottom - minTop;
-      if ((placement === "above" || placement === "below") && !content.classList.contains("colors")) {
-        // A tall popover keeps its own anchor clear too, so a second tap can close it.
-        const above = r.top - minTop - 6;
-        const below = maxBottom - Math.max(minTop, r.bottom + 6);
-        const preferred = placement === "above" ? above : below;
-        pop.style.maxHeight = `${Math.max(0, room)}px`;
-        if (pop.offsetHeight > preferred && (placement === "above" ? below > above : above > below)) {
-          placement = placement === "above" ? "below" : "above";
-        }
-        room = placement === "above" ? above : below;
-      }
-      pop.style.maxHeight = `${Math.max(0, room)}px`;
-    } else pop.style.removeProperty("max-height");
-    if (pop.classList.contains("menu-host")) pop.style.setProperty("--pixiful-menu-max-height", pop.style.maxHeight);
-    const pr = { width: pop.offsetWidth, height: pop.offsetHeight };
-    let left: number;
-    let top: number;
-    if (placement === "art-side") {
-      left = sideLeft;
-      top = Math.max(minTop, Math.min(r.top, vh - pr.height - 12));
-    }
-    if (placement === "aside") {
-      // In the matte between the rail and the paper, so the whole drawing stays in view.
-      // Without that much room it opens above its control instead.
-      const railRight = this.els.rail.getBoundingClientRect().right - box.left;
-      const artLeft = this.viewport.toClient(0, 0).x - box.left;
-      if (vw > 640 && artLeft - railRight >= pr.width + 24) {
-        left = Math.max(railRight + 10, artLeft - pr.width - 14);
-        top = Math.max(8, vh - pr.height - 12);
-      } else placement = "above";
-    }
-    if (placement === "aside" || placement === "art-side") {
-      /* placed above */
-    } else if (placement === "beside") {
-      // To the right of a vertical toolbar, centered on the anchor.
-      left = Math.min(r.right + 10, vw - pr.width - 8);
-      top = Math.min(Math.max(8, (r.top + r.bottom) / 2 - pr.height / 2), vh - pr.height - 8);
-    } else {
-      left = Math.min(Math.max(8, r.left), vw - pr.width - 8);
-      top = placement === "below" ? r.bottom + 6 : r.top - pr.height - 6;
-      // A popover above the palette bar is centered on its control.
-      if (placement === "above" && this.els.palette.contains(anchor) && vw > 640) left = Math.min(Math.max(8, (r.left + r.right) / 2 - pr.width / 2), vw - pr.width - 8);
-      if (top + pr.height > vh - 8) top = r.top - pr.height - 6;
-      if (top < 8) top = Math.min(vh - pr.height - 8, r.bottom + 6);
-      // On wide hosts the rail is a column at the left edge: keep it visible beside the menu.
-      const rail = this.els.rail;
-      if (vw > 640 && !rail.contains(anchor) && rail.offsetParent) {
-        const rr = rail.getBoundingClientRect();
-        const rRight = rr.right - box.left;
-        const overlaps = left < rRight && top < rr.bottom - box.top && top + pr.height > rr.top - box.top;
-        if (overlaps && rRight + 8 + pr.width <= vw - 8) left = rRight + 8;
-      }
-    }
-    left = Math.max(8, left!);
-    top = Math.max(minTop, top!);
-    pop.style.left = `${left}px`;
-    pop.style.top = `${top}px`;
-    // Grow out of the control that opened it.
-    pop.style.transformOrigin = `${Math.min(Math.max(0, (r.left + r.right) / 2 - left), pr.width)}px ${Math.min(Math.max(0, (r.top + r.bottom) / 2 - top), pr.height)}px`;
-    };
-    place();
-    this.repositionPopover = () => {
-      if (pop.isConnected && anchor.isConnected) place();
-    };
-    anchor.setAttribute("aria-expanded", "true");
-    this.popover = pop;
-    this.popoverAnchor = anchor;
-    this.popoverKeepOpen = keepOpen;
-    const onDown = (ev: PointerEvent) => {
-      if (this.popover !== pop) return;
-      const path = ev.composedPath();
-      if (path.includes(pop) || path.includes(anchor) || keepOpen?.()) return;
-      this.closePopover();
-      if (parent && !path.includes(parent) && !path.includes(this.popoverAnchor!) && !this.popoverKeepOpen?.()) this.closePopover();
-    };
-    const focusables = () => popoverFocusables(pop);
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        // The editor consumes this Escape: no outer handler, and no host <dialog>, may also act on it
-        // (a native dialog's cancel is the key's default action, so stopping propagation is not enough).
-        ev.preventDefault();
-        ev.stopPropagation();
-        this.dismissTransient();
-      } else if (ev.key === "Tab" && !ev.defaultPrevented && !keepOpen?.()) {
-        // Tab stays inside the popover (menus close on Tab themselves; a pinned popover lets focus leave).
-        const items = focusables();
-        const cur = this.root.activeElement as HTMLElement | null;
-        const first = items[0];
-        const last = items[items.length - 1];
-        if (!first || !last) return;
-        if (ev.shiftKey && (cur === first || !pop.contains(cur))) {
-          ev.preventDefault();
-          last.focus();
-        } else if (!ev.shiftKey && (cur === last || !pop.contains(cur))) {
-          ev.preventDefault();
-          first.focus();
-        }
-      }
-    };
-    const armTimer = setTimeout(() => window.addEventListener("pointerdown", onDown, true));
-    pop.addEventListener("keydown", onKey);
-    this.popoverCleanup = () => {
-      clearTimeout(armTimer);
-      window.removeEventListener("pointerdown", onDown, true);
-    };
-    // The first control that can take focus (a disabled one, like "Smaller" at 1 px, cannot).
-    focusables()[0]?.focus();
-  }
-
-  placePanelMenu(parent: HTMLElement, menu: HTMLElement, anchor: HTMLElement): void {
-    const app = this.app.getBoundingClientRect();
-    const panel = parent.getBoundingClientRect();
-    const trigger = anchor.getBoundingClientRect();
-    const left = Math.max(8, 8 - app.left);
-    const top = Math.max(8, 8 - app.top, this.protectedChromeBottom);
-    const right = Math.min(app.width, window.innerWidth - app.left) - 8;
-    const bottom = Math.min(app.height, window.innerHeight - app.top) - 8;
-    const backFocused = this.root.activeElement?.classList.contains("panel-back");
-    menu.classList.remove("menu-replaces-panel");
-    menu.style.maxHeight = `${Math.max(0, bottom - top)}px`;
-    menu.style.setProperty("--pixiful-menu-max-height", menu.style.maxHeight);
-    const { offsetWidth: width, offsetHeight: height } = menu;
-    const x = Math.max(left, Math.min(right - width, trigger.left - app.left));
-    const y = Math.max(top, Math.min(bottom - height, trigger.top - app.top));
-    const positions = [
-      { x: panel.right - app.left + 8, y },
-      { x: panel.left - app.left - width - 8, y },
-      { x, y: panel.top - app.top - height - 8 },
-      { x, y: panel.bottom - app.top + 8 },
-    ];
-    const fit = positions.find((p) => p.x >= left && p.y >= top && p.x + width <= right && p.y + height <= bottom);
-    parent.inert = !fit;
-    menu.classList.toggle("menu-replaces-panel", !fit);
-    const menuTop = fit?.y ?? Math.max(top, Math.min(panel.top - app.top, bottom - menu.offsetHeight));
-    menu.style.left = `${fit?.x ?? Math.max(left, Math.min(right - width, panel.left - app.left))}px`;
-    menu.style.top = `${menuTop}px`;
-    menu.style.maxHeight = `${Math.max(0, bottom - menuTop)}px`;
-    menu.style.setProperty("--pixiful-menu-max-height", menu.style.maxHeight);
-    if (fit && backFocused) menu.querySelector<HTMLElement>('[role="menuitem"]:not(.panel-back)')?.focus({ preventScroll: true });
-  }
-
-  menu(anchor: HTMLElement, items: MenuItem[], placement?: Placement, label = anchor.getAttribute("aria-label") ?? "Menu"): void {
-    openMenu(items, label, (content, reflow) => {
-      this.openPopover(anchor, content, placement);
-      const place = this.repositionPopover;
-      this.repositionPopover = () => {
-        place?.();
-        reflow();
-      };
-    }, () => {
-      this.closePopover();
-      if (anchor.getClientRects().length) anchor.focus({ preventScroll: true });
-    }, (error) => {
-      if (!(error instanceof EditRefusedError)) this.notify(error instanceof Error ? error.message : String(error), "error");
-    }, () => {
-      const box = this.app.getBoundingClientRect();
-      const left = Math.max(0, box.left) + 8;
-      const top = Math.max(8, box.top + Math.max(8, this.protectedChromeBottom));
-      return new DOMRect(left, top,
-        Math.min(window.innerWidth, box.right) - 8 - left,
-        Math.min(window.innerHeight, box.bottom) - 8 - top);
-    });
-  }
-
   recoveryNoticeShown = false;
   /** The Main menu description while recoverable work waits (it replaces the tooltip line). */
   recoveryAttention: string | null = null;
@@ -3137,7 +2859,7 @@ export class Workspace {
     const selectionTools = ed.toolAllowed("select") || ed.toolAllowed("move");
     const recovery = this.opts.recovery;
     const recoveryEntries = recovery?.list() ?? [];
-    this.menu(this.els.docBtn, [
+    Popovers.menu(this, this.els.docBtn, [
       ...[this.hostSaveControl?.feedback === "button" && this.hostSaveMessage, this.hostSaveControl?.detail]
         .filter((message): message is string => !!message)
         .map((note) => ({ note })),
@@ -3393,7 +3115,7 @@ export class Workspace {
       h("button", { type: "button", class: "icon", "aria-label": "Swap colors", "data-tip": tip("Swap the two colors", "X"), html: icon("swap"), onclick: () => ed.swapColors() }),
       pin,
       h("button", { type: "button", class: "sheet-done", onclick: () => {
-        this.closePopover();
+        Popovers.closePopover(this);
         this.els.well.focus();
       } }, "Done"),
     );
@@ -3461,7 +3183,7 @@ export class Workspace {
     });
     const fixedHostPalette = !!this.hostChrome?.timelineControls?.length && !ed.doc.can("palette");
     const paletteMenu = h("button", { type: "button", hidden: fixedHostPalette, "aria-label": "Palette actions", "aria-haspopup": "menu", html: icon("more") });
-    this.bindPopoverButton(paletteMenu, () => this.menu(paletteMenu, [
+    Popovers.bindPopoverButton(this, paletteMenu, () => Popovers.menu(this, paletteMenu, [
       { label: "Back to Colors", icon: "chevronDown", panelBack: true, run: () => {} },
       ...this.paletteMenuItems(),
     ], "above", "Palette"));
@@ -3475,7 +3197,7 @@ export class Workspace {
       fixedHostPalette ? null : picker.el,
     );
     const zoom = dropdownButton({ class: "colors-zoom", "aria-haspopup": "menu" }, "Zoom");
-    this.bindPopoverButton(zoom, () => this.menu(zoom, [
+    Popovers.bindPopoverButton(this, zoom, () => Popovers.menu(this, zoom, [
       { label: "Back to Colors", icon: "chevronDown", panelBack: true, run: () => {} },
       ...this.zoomItems(),
     ], "above", "Zoom"));
@@ -3516,12 +3238,12 @@ export class Workspace {
     };
     // Above the palette bar (beside the rail when the well sits there, on short wide hosts).
     // Kept open, it steps aside into the matte so the drawing is clear.
-    this.openPopover(this.els.well, body, () => (this.els.well.parentElement === this.els.rail ? "beside" : this.colorsPinned ? "aside" : "above"), () => this.colorsPinned);
+    Popovers.openPopover(this, this.els.well, body, () => (this.els.well.parentElement === this.els.rail ? "beside" : this.colorsPinned ? "aside" : "above"), () => this.colorsPinned);
   }
 
   /** Narrowest hosts: every tool in a popover above the single-tool dock. */
   toggleToolsPopover(anchor: HTMLElement): void {
-    this.togglePopover(anchor, () => this.openToolsPopover(anchor));
+    Popovers.togglePopover(this, anchor, () => this.openToolsPopover(anchor));
   }
 
   openToolsPopover(anchor: HTMLElement): void {
@@ -3535,7 +3257,7 @@ export class Workspace {
         html: icon(t.icon),
         onclick: () => {
           this.editor.setTool(t.id);
-          this.closePopover();
+          Popovers.closePopover(this);
           anchor.isConnected && this.els.rail.querySelector<HTMLElement>(`[data-tool="${t.id}"]`)?.focus();
         },
       }));
@@ -3548,14 +3270,14 @@ export class Workspace {
         "data-tip": hostTip(t),
         onclick: () => {
           this.callHost(() => t.select());
-          this.closePopover();
+          Popovers.closePopover(this);
           anchor.isConnected && this.els.rail.querySelector<HTMLElement>(`[data-host-tool="${i}"]`)?.focus();
         },
       });
       b.append(hostIcon(t.icon));
       box.append(b);
     });
-    this.openPopover(anchor, box, "above");
+    Popovers.openPopover(this, anchor, box, "above");
   }
 
   /** Every option of the active tool, labeled, in a popover (More in the bar; Options on compact hosts). */
@@ -3595,7 +3317,7 @@ export class Workspace {
       else fallback.focus();
     };
     refresh();
-    this.openPopover(anchor, box, () => {
+    Popovers.openPopover(this, anchor, box, () => {
       const view = this.app.getBoundingClientRect();
       if (this.activeHostOptions && view.width >= 640 && view.height <= 480) return "art-side";
       return anchor.getBoundingClientRect().top - view.top > view.height / 2 ? "above" : "below";
@@ -3663,7 +3385,7 @@ export class Workspace {
     const items = this.frameMenuItems();
     if (!items.length) return;
     this.openFrameMenuLabels = this.frameMenuLabels(items);
-    this.menu(anchor, items, "above");
+    Popovers.menu(this, anchor, items, "above");
   }
 
   openOpacityDialog(): void {
@@ -3732,7 +3454,7 @@ export class Workspace {
 
   openLayerMenu(anchor: HTMLElement): void {
     const items = this.layersPanelItems(true);
-    if (items.length) this.menu(anchor, items);
+    if (items.length) Popovers.menu(this, anchor, items);
   }
 
   renameActiveLayerFromMenu(): void {
@@ -4015,7 +3737,7 @@ export class Workspace {
    */
   setHostTools(tools: HostToolEntry[]): void {
     if (this.destroyed) return;
-    if (this.popover?.querySelector(".tools-pop")) this.dismissTransient();
+    if (this.popover?.querySelector(".tools-pop")) Popovers.dismissTransient(this);
     this.hostTools = tools;
     const rail = this.els.rail;
     for (const el of rail.querySelectorAll("[data-host-tool], .host-rule")) el.remove();
@@ -4303,7 +4025,7 @@ export class Workspace {
         setHostSaveState: (s, m) => this.setHostSaveState(s, m),
         setHostTools: (t) => this.setHostTools(t),
         setHostChrome: (chrome, matchesTool) => this.setHostChrome(chrome, matchesTool),
-        dismissTransient: () => this.dismissTransient(),
+        dismissTransient: () => Popovers.dismissTransient(this),
         reservedKey: (k) => this.reservedKey(k),
       });
       // Removed while loading: hand back a disposed controller (its methods throw InvalidStateError).
@@ -4324,7 +4046,7 @@ export class Workspace {
     this.hostController = null;
     this.stopPlay();
     this.noticeToast.hide();
-    while (this.dismissTransient(true)) { /* Close from the innermost surface out. */ }
+    while (Popovers.dismissTransient(this, true)) { /* Close from the innermost surface out. */ }
     for (const d of this.disposers) d();
     this.viewport.destroy();
     this.editor.destroy();
