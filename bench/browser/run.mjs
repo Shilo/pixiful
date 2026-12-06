@@ -10,6 +10,7 @@
 import { createServer } from "node:http";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { cpus, freemem, totalmem, platform, release, arch } from "node:os";
 import { extname, join, normalize, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -43,6 +44,8 @@ Environment
   --gpu default|hardware|swiftshader  Chromium GPU flag preset (default: default)
   --browser-arg <flag>      Extra browser flag; repeatable
   --cpu-throttle N          CDP Emulation.setCPUThrottlingRate (e.g. 4 for mid-tier mobile)
+  --network none|reference  CDP network emulation with the HTTP cache disabled; reference is the
+                            budget's connection (10 Mbit/s down, 2 Mbit/s up, 80 ms RTT). Chromium only.
   --viewport WxH            Page size (default 1280x800)
   --dpr N                   Device scale factor of the page (default 1)
   --vite                    Serve through Vite so variants can import src/**/*.ts
@@ -76,6 +79,7 @@ const { values: opt } = parseArgs({
     gpu: { type: "string", default: "default" },
     "browser-arg": { type: "string", multiple: true },
     "cpu-throttle": { type: "string" },
+    network: { type: "string" },
     viewport: { type: "string" },
     dpr: { type: "string" },
     vite: { type: "boolean" },
@@ -149,6 +153,9 @@ const cfg = {
   alpha: num(opt.alpha, 0.05),
   equivalence: num(opt.equivalence, scenario.equivalence ?? 0.03),
   cpuThrottle: num(opt["cpu-throttle"], scenario.cpuThrottle ?? 1),
+  network: opt.network ?? scenario.network ?? "none",
+  // Scenario option: build large fixtures in setup at 1x and throttle only warmup and trials.
+  unthrottledSetup: scenario.unthrottledSetup ?? false,
   gpu: opt.gpu ?? scenario.gpu ?? "default",
   dpr: num(opt.dpr, scenario.dpr ?? 1),
   viewport: (() => {
@@ -175,7 +182,9 @@ const variants = variantNames.map((spec, i) => {
 });
 
 // ---------------------------------------------------------------- server
-const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".png": "image/png", ".svg": "image/svg+xml", ".map": "application/json" };
+const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".png": "image/png", ".svg": "image/svg+xml", ".map": "application/json", ".webmanifest": "application/manifest+json" };
+
+const gzipCache = new Map();
 
 async function serveStatic(req, res) {
   const url = new URL(req.url ?? "/", "http://x");
@@ -183,8 +192,19 @@ async function serveStatic(req, res) {
   if (!file.startsWith(repo)) return res.writeHead(403).end();
   try {
     if ((await stat(file)).isDirectory()) file = join(file, "index.html");
-    const body = await readFile(file);
-    res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" });
+    let body = await readFile(file);
+    const headers = { "content-type": types[extname(file)] ?? "application/octet-stream", "cache-control": "no-store" };
+    // With network emulation, text is gzipped like a production host (GitHub Pages), so transfer
+    // sizes match the budget's gzip sizes. Level 9 output is cached per file and modification time.
+    if (cfg.network !== "none" && /^(text\/|application\/(json|manifest))/.test(headers["content-type"]) && /\bgzip\b/.test(req.headers["accept-encoding"] ?? "")) {
+      const { mtimeMs } = await stat(file);
+      const key = `${file}:${mtimeMs}`;
+      if (!gzipCache.has(key)) gzipCache.set(key, gzipSync(body, { level: 9 }));
+      body = gzipCache.get(key);
+      headers["content-encoding"] = "gzip";
+      headers.vary = "accept-encoding";
+    }
+    res.writeHead(200, headers);
     res.end(body);
   } catch {
     res.writeHead(404).end("not found");
@@ -240,6 +260,15 @@ async function launch() {
   return { browser, context, args };
 }
 
+// docs/performance/performance-budget.md, "Time to interactive": 10 Mbit/s down, 2 Mbit/s up, 80 ms RTT.
+const NETWORKS = {
+  none: null,
+  reference: { offline: false, latency: 80, downloadThroughput: 10e6 / 8, uploadThroughput: 2e6 / 8 },
+};
+if (!(cfg.network in NETWORKS)) throw new Error(`Unknown --network ${cfg.network}`);
+
+const setThrottle = (cdp, rate) => (cdp && cfg.cpuThrottle !== 1 ? cdp.send("Emulation.setCPUThrottlingRate", { rate }) : undefined);
+
 const CDP_KEYS = ["LayoutCount", "RecalcStyleCount", "LayoutDuration", "RecalcStyleDuration", "ScriptDuration", "TaskDuration", "JSHeapUsedSize", "Nodes", "JSEventListeners"];
 
 async function openPage(context, base) {
@@ -249,6 +278,12 @@ async function openPage(context, base) {
     cdp = await context.newCDPSession(page);
     await cdp.send("Performance.enable");
     if (cfg.cpuThrottle !== 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: cfg.cpuThrottle });
+    const net = NETWORKS[cfg.network];
+    if (net) {
+      await cdp.send("Network.enable");
+      await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+      await cdp.send("Network.emulateNetworkConditions", net);
+    }
   }
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -336,7 +371,9 @@ for (const [pi, params] of paramSets.entries()) {
           if (cfg.reusePage) v.page = p;
         }
         if (calibration === null) calibration = await p.page.evaluate(() => window.__bench.calibrate());
+        if (cfg.unthrottledSetup) await setThrottle(p.cdp, 1);
         const { setupMs } = await p.page.evaluate(([params, r]) => window.__bench.setup(params, r), [params, r]);
+        if (cfg.unthrottledSetup) await setThrottle(p.cdp, cfg.cpuThrottle);
         await p.page.evaluate(([n, t]) => window.__bench.warmup(n, t), [v.iterations, cfg.warmup]);
         const before = await cdpMetrics(p.cdp);
         const res = await p.page.evaluate(([n, t]) => window.__bench.trials(n, t), [v.iterations, cfg.trials]);
@@ -401,7 +438,7 @@ if (scenario.description) lines.push(scenario.description, "");
 lines.push(
   `- Date: ${env.date}`,
   `- Host: ${env.host.platform} ${env.host.release} ${env.host.arch}, ${env.host.cpu} (${env.host.cores} logical), ${env.host.totalMemGiB} GiB, Node ${env.host.node}`,
-  `- Browser: ${env.browser.name} ${env.browser.version}${env.browser.channel ? ` (${env.browser.channel})` : ""}, ${env.browser.headless ? "headless" : "headed"}, GPU preset \`${cfg.gpu}\`, CPU throttle ${cfg.cpuThrottle}x, viewport ${cfg.viewport.width}x${cfg.viewport.height} @ dpr ${cfg.dpr}`,
+  `- Browser: ${env.browser.name} ${env.browser.version}${env.browser.channel ? ` (${env.browser.channel})` : ""}, ${env.browser.headless ? "headless" : "headed"}, GPU preset \`${cfg.gpu}\`, CPU throttle ${cfg.cpuThrottle}x${cfg.unthrottledSetup ? " (setup at 1x)" : ""}, network ${cfg.network}, viewport ${cfg.viewport.width}x${cfg.viewport.height} @ dpr ${cfg.dpr}`,
   `- WebGL2: ${env.page.gpu.webgl2?.renderer ?? "unavailable"}; WebGPU: ${env.page.gpu.webgpu?.adapter === null ? "no adapter" : env.page.gpu.webgpu ? [env.page.gpu.webgpu.vendor, env.page.gpu.webgpu.architecture, env.page.gpu.webgpu.description].filter(Boolean).join(" ") || "adapter without info" : "unavailable"}${env.page.gpu.webgpu?.isFallbackAdapter ? " (fallback adapter)" : ""}`,
   `- Timer: cross-origin isolated ${env.page.crossOriginIsolated}, resolution ${fmt(env.page.timerResolutionMs * 1000)} us`,
   `- Design: ${cfg.rounds} interleaved rounds (random order per round, fresh page per variant run${cfg.reusePage ? " disabled" : ""}), ${cfg.warmup} warmup + ${cfg.trials} timed trials per variant per round, seed ${cfg.seed}`,
