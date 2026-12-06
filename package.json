@@ -79,6 +79,7 @@
     "preview": "vite preview --config vite.app.config.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "test:live": "vitest run --config vitest.live.config.ts",
     "test:e2e": "playwright test",
     "bench": "node bench/history-bench.mjs && node bench/fill-bench.mjs",
     "test:integration": "node scripts/integration.mjs",
