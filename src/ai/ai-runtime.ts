@@ -204,6 +204,8 @@ interface RunRecord {
   /** Normalized results before palette snapping. */
   base: AiRaster[];
   seeds: (number | undefined)[];
+  /** Input frames: the results the provider handed back as the very frame it was sent (a reference), left as they were. */
+  same: boolean[];
   /** New layers' name base. */
   label: string;
   /** The undo step's label. */
@@ -584,7 +586,7 @@ export class AiRuntime {
       ...(mask && !resized && { mask }), ...(plan.scope === "selection" && source && !resized && { source }),
       picture: !!source && plan.scope !== "layer", ...(before && { before }),
       // Without a prompt, the layer is named after the action ("Remove background").
-      base: [], seeds: [], label: action && !plan.prompt ? action.label : generatedName(plan.prompt), undo: undoLabel(plan.prompt, action?.label), resized,
+      base: [], seeds: [], same: [], label: action && !plan.prompt ? action.label : generatedName(plan.prompt), undo: undoLabel(plan.prompt, action?.label), resized,
     };
 
     // Stop ∪ timeout ∪ destroy, composed by hand.
@@ -657,6 +659,14 @@ export class AiRuntime {
       let keyed = 0;
       // Every image the one call returned is kept (Pro answers small sizes with many at one price).
       for (const img of images) {
+        // A frame handed back as it was sent (Copy look's reference) stays exactly as it was: no normalizing, snapping or writing.
+        const sent = frames?.[record.base.length];
+        if (sent && img.image === request.frames?.[record.base.length]) {
+          record.base.push(sent);
+          record.seeds.push(img.seed);
+          record.same.push(true);
+          continue;
+        }
         let r: AiRaster;
         try {
           r = img.image instanceof Blob ? await this.codec.decode(img.image) : img.image;
@@ -673,6 +683,7 @@ export class AiRuntime {
         for (const w of n.warnings) if (!warnings.some((x) => x.code === w.code)) warnings.push(w);
         record.base.push(n.raster);
         record.seeds.push(img.seed);
+        record.same.push(false);
       }
       // A provider's "background" warning says it couldn't make the background transparent; core finishes
       // the sentence with what its own key-out did, so it never claims a removal that didn't happen.
@@ -685,7 +696,7 @@ export class AiRuntime {
       if (stale) throw fail("stale", stale);
       const outcome: AiRunOutcome = {
         runId, provider: def, model, ...(action && { action }), target: plan.target,
-        candidates: this.snap(record.base, snapMode), output,
+        candidates: this.snap(record, snapMode), output,
         ...(result.cost && { cost: result.cost }), warnings,
         commitModes: this.modes(plan.scope, output, action, !!doc.layer(layerId)),
         provenance: {
@@ -722,10 +733,10 @@ export class AiRuntime {
     return { runId, done, stop: () => abort("stop") };
   }
 
-  private snap(base: readonly AiRaster[], mode: "document" | "keep"): AiCandidate[] {
+  private snap(rec: RunRecord, mode: "document" | "keep"): AiCandidate[] {
     const ed = this.editor;
     const palette = ed.paintPalette ?? ed.doc.palette;
-    return base.map((r) => ({ raster: mode === "document" ? snapToPalette(r, palette) : r }));
+    return rec.base.map((r, i) => ({ raster: mode === "document" && !rec.same[i] ? snapToPalette(r, palette) : r }));
   }
 
   private staleReason(rec: RunRecord): string | null {
@@ -741,7 +752,7 @@ export class AiRuntime {
     const rec = this.records.get(outcome);
     if (!rec) throw fail("stale", "This result is no longer available.");
     const mode = outcome.action?.palette === "keep" ? "keep" : palette;
-    const next: AiRunOutcome = { ...outcome, candidates: this.snap(rec.base, mode), palette: mode };
+    const next: AiRunOutcome = { ...outcome, candidates: this.snap(rec, mode), palette: mode };
     this.records.set(next, rec);
     return next;
   }
@@ -766,8 +777,9 @@ export class AiRuntime {
     // A result of another size (Resize) is centered on the window, as the preview shows it.
     const w = rec.window, r = c?.raster;
     const t = { layerId: rec.layerId, frameId: rec.frameId, x: w.x + (r ? (w.width - r.width) >> 1 : 0), y: w.y + (r ? (w.height - r.height) >> 1 : 0), label: rec.undo, name: rec.label };
-    const into = m === "frames" && !rec.insert ? rec.frames : undefined;
-    const rasters = outcome.candidates.map((x) => x.raster);
+    // Frames handed back unchanged are left out: only the others are written.
+    const into = m === "frames" && !rec.insert ? rec.frames?.filter((_, i) => !rec.same[i]) : undefined;
+    const rasters = outcome.candidates.map((x) => x.raster).filter((_, i) => !into || !rec.same[i]);
     // Pixels the person changed on the target since submit are never overwritten: the result goes on a new layer.
     const writeMask = m === "replace" && r ? rec.mask ?? (rec.scope === "create" ? alphaMask(r) : undefined) : rec.mask;
     const moved = !!((m === "replace" && r) || into) && this.moved(rec, writeMask);

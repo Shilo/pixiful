@@ -1288,6 +1288,23 @@ describe("action hints: insert between, current frame, commit and prompt length"
     expect(fake.runs[0]!.current).toBe(1);
   });
 
+  it("a frame the provider hands back as it was sent (Copy look's reference) is left exactly as it was", async () => {
+    const odd = rgba(10, 200, 30);
+    const { rt, ed, params } = setup({ script: { result: (req) => ({ images: req.frames!.map((f, i) => ({ image: i === req.current ? f : opaqueish(req.size.width, req.size.height), fit: "exact" as const })) }) } });
+    paint(ed, 1, 1);
+    ed.addFrame(true);
+    ed.addFrame(true);
+    const mid = ed.doc.frames[1]!.id;
+    ed.setActiveFrame(mid);
+    paint(ed, 3, 3, odd);
+    const before = [...ed.doc.cel(ed.activeLayerId, mid).data];
+    const out = await rt.start(params({ model: hintModel, action: copyLook, prompt: "" })).done;
+    const r = rt.commit(out, 0, "frames");
+    expect(r.ok && r.frameIds).toEqual([ed.doc.frames[0]!.id, ed.doc.frames[2]!.id]);
+    expect([...ed.doc.cel(ed.activeLayerId, mid).data]).toEqual(before);
+    expect(px(ed, 5, 5, ed.activeLayerId, ed.doc.frames[0]!.id)).not.toBe(0);
+  });
+
   it("commit new-layer makes Keep default to a new layer on layer scope", async () => {
     const { rt, ed, params } = setup();
     paint(ed, 1, 1);
