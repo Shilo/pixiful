@@ -23,6 +23,7 @@ Everything below was exercised only in Playwright emulation on Windows (Chromium
 | Help on touch | Tooltips need a hover or keyboard focus. Touch has the plain labels in the Options popover and the shortcuts sheet, but no long-press help on icon buttons. | A long press on a tool would compete with drawing gestures; needs a design of its own. |
 | Very small embeds | When the controls and artwork cannot share the host box, enabled panels can use a launcher or a scrollable controls dock. | The available CSS pixels limit how many full-size controls fit at once. |
 | Touch undo gesture | The two-finger and three-finger taps were tested with synthetic touches in Chromium only. | Needs real devices (see above). |
+| AI: Pixel art Pro results | Small Pro images can come back as several separate pieces (a head, a hand) instead of one sprite; each shows as its own result to page through. | The provider returns them that way; Pixiful shows what came back rather than guessing how to join them. |
 
 ## Host controller (added after iteration 5)
 
