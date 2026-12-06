@@ -33,6 +33,13 @@ mkdirSync(join(work, "examples"));
 for (const name of examples) {
   const dir = join(work, "examples", name);
   cpSync(join(repo, "examples", name), dir, { recursive: true, filter: (p) => !p.includes("node_modules") && !p.includes(`${name}\\dist`) && !p.includes(`${name}/dist`) });
+  if (name === "typescript") {
+    writeFileSync(join(dir, "src", "version-check.ts"), [
+      'import { pixifulVersion, pixifulVersionDetails } from "pixiful/version";',
+      'export const version: string = pixifulVersion;',
+      'export const details: string = pixifulVersionDetails;',
+    ].join("\n"));
+  }
   run("npm install --no-audit --no-fund", dir);
   run("npm run build", dir);
   if (!existsSync(join(dir, "dist", "index.html"))) throw new Error(`${name}: build produced no dist/index.html`);
@@ -40,7 +47,9 @@ for (const name of examples) {
 
 // Node: the root entry imports without a DOM and without side effects; /core runs with no DOM globals.
 const nodeCheck = [
+  'const metadata = await import("pixiful/version");',
   'const root = await import("pixiful");',
+  'if (typeof metadata.pixifulVersion !== "string" || metadata.pixifulVersion !== root.pixifulVersion || metadata.pixifulVersionDetails !== root.pixifulVersionDetails) throw new Error("version entry must match the root exports");',
   'if (typeof root.createPixelEditor !== "function" || typeof root.EditRefusedError !== "function") throw new Error("root exports missing");',
   'if (typeof globalThis.customElements !== "undefined") throw new Error("unexpected DOM");',
   'const core = await import("pixiful/core");',

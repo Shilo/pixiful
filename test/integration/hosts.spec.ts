@@ -1,10 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { PixelEditorElement } from "../../src/index.js";
 import { docToClient } from "../e2e/helpers.js";
 
 /** Draw inside the fitted artwork, which can be offset by the editor's panels. */
 async function drawInEditor(page: Page) {
-  const { width, height } = await page.locator("pixiful-editor").evaluate((el) =>
-    (el as unknown as { info: { width: number; height: number } }).info);
+  const { width, height } = await page.locator("pixiful-editor").evaluate(async (el) => {
+    await customElements.whenDefined(el.localName);
+    const editor = el as PixelEditorElement;
+    await editor.ready;
+    return editor.info!;
+  });
   const x = Math.floor(width / 2);
   const y = Math.floor(height / 2);
   const start = await docToClient(page, x, y);

@@ -17,8 +17,10 @@ const dist = resolve(args.find((a) => !a.startsWith("--")) ?? join(import.meta.d
 const gz = (file) => gzipSync(readFileSync(file)).length;
 const read = (file) => readFileSync(file, "utf8");
 // Minified output puts several imports on one line and may quote with backticks.
-const staticImports = (file) => [...read(file).matchAll(/(?:^|[;}\s])(?:import|export)\s*(?:[\w$*{}\s,]*?\s*from\s*)?["'`](\.[^"'`]+)["'`]/g)].map((m) => join(dirname(file), m[1]));
-const dynamicImports = (file) => [...read(file).matchAll(/import\(\s*["'`](\.[^"'`]+)["'`]\s*\)/g)].map((m) => join(dirname(file), m[1]));
+const staticSpecifiers = (file) => [...read(file).matchAll(/(?:^|[;}\s])(?:import|export)\s*(?:[\w$*{}\s,]*?\s*from\s*)?["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
+const relativePaths = (file, specifiers) => specifiers.filter((path) => path.startsWith(".")).map((path) => join(dirname(file), path));
+const staticImports = (file) => relativePaths(file, staticSpecifiers(file));
+const dynamicImports = (file) => relativePaths(file, [...read(file).matchAll(/import\(\s*["'`]([^"'`]+)["'`]\s*\)/g)].map((m) => m[1]));
 
 /** A file plus everything it imports statically. */
 function graph(entry, seen = new Set()) {
@@ -42,6 +44,11 @@ const results = [
   ["First interaction (aggregate)", sum(firstInteraction), 84 * 1024],
 ];
 let failed = false;
+const metadata = join(dist, "version.js");
+if (staticSpecifiers(metadata).length || /\bimport\s*\(/.test(read(metadata))) {
+  failed = true;
+  console.log("FAIL version entry loads another module");
+} else console.log("ok   version entry loads no other modules");
 for (const [name, size, budget] of results) {
   const ok = size <= budget;
   if (!ok && strict) failed = true;

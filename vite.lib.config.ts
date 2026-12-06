@@ -17,7 +17,7 @@ export default defineConfig({
     // (the inlined GIF worker included), so stock distribution guards accept the package.
     sourcemap: "hidden",
     lib: {
-      entry: { index: "src/index.ts", core: "src/core/index.ts" },
+      entry: { index: "src/index.ts", core: "src/core/index.ts", version: "src/version.ts" },
       formats: ["es"],
     },
     rolldownOptions: {

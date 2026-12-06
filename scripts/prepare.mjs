@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
-const outputs = ["dist/index.js", "dist/core.js", "dist/index.d.ts", "dist/core/index.d.ts"];
+const outputs = ["dist/index.js", "dist/core.js", "dist/index.d.ts", "dist/core/index.d.ts", "dist/version.js", "dist/version.d.ts"];
 const built = outputs.every((f) => existsSync(join(root, f)));
 
 if (built && !process.env.PIXIFUL_FORCE_BUILD) {

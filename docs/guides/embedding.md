@@ -6,7 +6,11 @@ Five ways to put Pixiful in your app, from least to most code. Working versions 
 
 Ship Pixiful with your app by pinning a tested [release tag](../project/releasing.md#installing-and-updating-pixiful). Your app owns caching, saving work, and deciding when to load the next build. The package leaves service workers and page reloads to the host. If you load the standalone page in an iframe, its standalone updater is disabled there.
 
-Read `pixifulVersion` from the package to report the editor build currently loaded, including in cached copies of your app. An open editor stays on that build for its session. Updating the bundle through your app's update flow lets you protect in-progress edits before the new build opens.
+Read `pixifulVersion` or `pixifulVersionDetails` from `pixiful/version` to report the editor build shipped with your app, including in cached copies of your app. This entry imports no other modules, so an About screen can read it before the editor opens. The main `pixiful` entry exports the same values. Without a bundler, use `dist/version.js` from the same package or pinned CDN tag as `dist/index.js`.
+
+To defer downloading the editor, call `import("pixiful")` from your Edit action, then call `createPixelEditor()` or await the mounted element's `ready` promise. Keep any loading indicator visible through that step and handle a failed download in your own UI. In an offline-capable host, the service worker can cache editor files as they are requested. Features with their own lazy files, such as GIF export, need those files cached before they can run offline.
+
+An open editor stays on its current build for the session. Keep that build's files available to open pages and update new sessions through your app's update flow so you can protect in-progress edits.
 
 ## 1. Edit one image, get the result back
 
