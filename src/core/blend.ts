@@ -8,6 +8,7 @@
  */
 import type { Color } from "./color.js";
 import { installBlendModes, type BlendFunction, type BlendMode } from "./document.js";
+import { NORMAL_OVER_TRANSPARENT } from "./composite.js";
 
 // Integer helpers matching pixman's MUL_UN8 / DIV_UN8 (8-bit fixed point with rounding).
 const mul = (a: number, b: number): number => {
@@ -33,9 +34,15 @@ export function blendNormal(backdrop: Color, src: Color, opacity: number): Color
 function merge(backdrop: Color, src: Color, opacity: number): Color {
   const Ba = backdrop >>> 24, Sa = src >>> 24;
   let r: number, g: number, b: number;
-  if (Ba === 0) [r, g, b] = [src & 255, (src >>> 8) & 255, (src >>> 16) & 255];
-  else if (Sa === 0) [r, g, b] = [backdrop & 255, (backdrop >>> 8) & 255, (backdrop >>> 16) & 255];
-  else {
+  if (Ba === 0) {
+    r = src & 255;
+    g = (src >>> 8) & 255;
+    b = (src >>> 16) & 255;
+  } else if (Sa === 0) {
+    r = backdrop & 255;
+    g = (backdrop >>> 8) & 255;
+    b = (backdrop >>> 16) & 255;
+  } else {
     r = (backdrop & 255) + mul((src & 255) - (backdrop & 255), opacity);
     g = ((backdrop >>> 8) & 255) + mul(((src >>> 8) & 255) - ((backdrop >>> 8) & 255), opacity);
     b = ((backdrop >>> 16) & 255) + mul(((src >>> 16) & 255) - ((backdrop >>> 16) & 255), opacity);
@@ -127,7 +134,7 @@ const hsl: Record<string, Hsl> = {
 
 /** Wraps a raw blend (backdrop, src) → src color in Aseprite's backdrop-alpha merge. */
 function withMerge(raw: (backdrop: Color, src: Color) => Color): BlendFunction {
-  return (backdrop, src, opacity) => {
+  const fn: BlendFunction = (backdrop, src, opacity) => {
     if (!(backdrop >>> 24)) return blendNormal(backdrop, src, opacity);
     const normal = blendNormal(backdrop, src, opacity);
     const blend = blendNormal(backdrop, ((raw(backdrop, src) & 0xffffff) | (src & 0xff000000)) >>> 0, opacity);
@@ -135,6 +142,9 @@ function withMerge(raw: (backdrop: Color, src: Color) => Color): BlendFunction {
     const toBlend = merge(normal, blend, Ba);
     return merge(toBlend, blend, mul(Ba, mul(src >>> 24, opacity)));
   };
+  // Over a transparent backdrop this is blendNormal, which the compositor inlines.
+  NORMAL_OVER_TRANSPARENT.add(fn);
+  return fn;
 }
 
 const table: Partial<Record<BlendMode, BlendFunction>> = { normal: blendNormal };
