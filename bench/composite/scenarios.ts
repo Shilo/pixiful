@@ -3,6 +3,7 @@
 import { PixelDocument, type BlendMode } from "../../src/core/document.js";
 import "../../src/core/blend.js";
 import { PixelBuffer, type Rect } from "../../src/core/buffer.js";
+import { Compositor } from "../../src/core/compositor.js";
 import { referenceComposite } from "../../test/reference/composite-reference.js";
 
 export type Content = "noise" | "mixed" | "sparse" | "blend";
@@ -146,6 +147,8 @@ export interface RunOptions {
   budgetMs?: number;
   /** Also time the frozen reference (the "before" numbers). */
   reference?: boolean;
+  /** Also time the display Compositor. */
+  compositor?: boolean;
   log?: (row: Row) => void;
 }
 
@@ -165,6 +168,17 @@ export function run(opts: RunOptions = {}): Row[] {
         const impls: Array<[string, (r?: Rect) => void]> = [];
         if (opts.reference !== false) impls.push(["before", (r) => void referenceComposite(doc, frameId, out, r)]);
         impls.push(["after", (r) => void doc.composite(frameId, out, r)]);
+        if (opts.compositor !== false) {
+          // The display's Compositor: "cold" is a fresh one (opening a document), "tiles" has warm
+          // tile summaries but no below-active cache (a frame switch or playback), and "tiles+below"
+          // paints on the middle layer with both caches warm (strokes, and showing, hiding or
+          // changing the opacity of a layer above the active one).
+          const warm = new Compositor(doc);
+          const active = doc.layers[layers >> 1]!.id;
+          impls.push(["cold", (r) => void new Compositor(doc).composite(frameId, out, r)]);
+          impls.push(["tiles", (r) => void warm.composite(frameId, out, r)]);
+          impls.push(["tiles+below", (r) => void warm.composite(frameId, out, r, active)]);
+        }
         const kinds: Array<[string, Rect | undefined]> = [["full", undefined]];
         for (const d of [64, 512]) if (d < w && d < h) kinds.push([`dirty ${d}`, { x: (w - d) >> 1, y: (h - d) >> 1, w: d, h: d }]);
         for (const [kind, rect] of kinds) {

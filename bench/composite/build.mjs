@@ -39,13 +39,14 @@ export function table(rows) {
   const f = (n) => (n === undefined ? "" : n < 10 ? n.toFixed(2) : n.toFixed(1));
   const impls = [...new Set(rows.map((r) => r.impl))];
   const lines = [
-    `| Size | Layers | Content | Composite | ${impls.map((i) => `${i} median / p95 (ms)`).join(" | ")} |${impls.length > 1 ? " Speedup |" : ""}`,
+    `| Size | Layers | Content | Composite | ${impls.map((i) => `${i} median / p95 (ms)`).join(" | ")} |${impls.length > 1 ? " Best speedup |" : ""}`,
     `| --- | ---: | --- | --- | ${impls.map(() => "---:").join(" | ")} |${impls.length > 1 ? " ---: |" : ""}`,
   ];
   for (const [k, g] of groups) {
     const [size, layers, content, kind] = k.split("|");
     const cells = impls.map((i) => (g[i] ? `${f(g[i].median)} / ${f(g[i].p95)}` : ""));
-    const speed = impls.length > 1 && g[impls[0]] && g[impls.at(-1)] ? ` ${(g[impls[0]].median / g[impls.at(-1)].median).toFixed(1)}x |` : "";
+    const best = impls.slice(1).map((i) => g[i]?.median).filter((m) => m !== undefined);
+    const speed = impls.length > 1 && g[impls[0]] && best.length ? ` ${(g[impls[0]].median / Math.min(...best)).toFixed(1)}x |` : "";
     lines.push(`| ${size} | ${layers} | ${content} | ${kind} | ${cells.join(" | ")} |${speed}`);
   }
   return lines.join("\n");
@@ -63,5 +64,6 @@ export function options(argv) {
   if (get("contents")) opts.contents = get("contents").split(",");
   if (get("budget")) opts.budgetMs = Number(get("budget"));
   if (argv.includes("--no-reference")) opts.reference = false;
+  if (argv.includes("--no-compositor")) opts.compositor = false;
   return { opts, out: get("out"), throttle: Number(get("cpu-throttle") ?? 1) };
 }
