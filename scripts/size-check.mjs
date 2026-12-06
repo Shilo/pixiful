@@ -117,7 +117,7 @@ for (const entry of aiEntries) {
   const name = relative(dist, entry);
   const size = sum(graph(entry));
   // Each entry with every chunk it loads (the shared ai-http, ai-error, ai-shared and ai-image chunks included).
-  const budget = { "ai.js": 1.5, "ai-sdk.js": 2.3, "ai-http.js": 2, "ai-pixellab.js": 7.5, "ai-openai.js": 5, "ai-gemini.js": 4.6 }[name] ?? 2;
+  const budget = { "ai.js": 1.5, "ai-sdk.js": 2.3, "ai-http.js": 2, "ai-pixellab.js": 9.5, "ai-openai.js": 5, "ai-gemini.js": 4.6 }[name] ?? 2;
   const kb = budget * 1024;
   if (/^ai-(?!sdk|http)/.test(name)) largestAdapter = Math.max(largestAdapter, size);
   report(`AI entry ${name}`, size, kb);

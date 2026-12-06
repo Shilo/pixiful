@@ -1,7 +1,8 @@
 /**
  * Every PixelLab model path and action once, through the real adapter, at the
  * smallest valid size. Opt-in twice: set PIXELLAB_SECRET and PIXELLAB_LIVE_ALL=1,
- * then `npm run test:live`. Spent $0.63 on 6 December 2026 and stops at $0.90;
+ * then `npm run test:live`. Spent $0.63 on 6 December 2026 before the round-4
+ * actions, which add about $0.45 (not yet run live); stops at $1.40.
  * STEPS=a,b runs only those steps. The key is read once and never logged; a
  * failure reports the code, status, redacted provider detail and call list.
  */
@@ -12,7 +13,7 @@ import { BLUE_32, POTION_32, SLIME_32 } from "../unit/fixtures/ai/samples.js";
 import { decodePng, nodeCodec } from "./node-codec.js";
 
 const SECRET = process.env.PIXELLAB_SECRET ?? "";
-const CAP = 0.9;
+const CAP = 1.4;
 const want = new Set((process.env.STEPS ?? "").split(",").filter(Boolean));
 let spent = 0;
 
@@ -59,6 +60,7 @@ function ctx(signal: AbortSignal, onPoll?: () => void): AiRunContext {
   };
 }
 
+/** w = 0: any size (the provider chose it). */
 type Expect = { w: number; h: number; frames: number | [number, number]; fit?: "exact" | "resample" };
 const GB = { colors: ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"], strict: true };
 
@@ -88,7 +90,7 @@ describe.skipIf(!SECRET || process.env.PIXELLAB_LIVE_ALL !== "1")("PixelLab live
     const n = res.images.length;
     const note = `n=${n} sizes=${[...new Set(sizes)].join(",")} cost=$${usd.toFixed(4)} warnings=${res.warnings?.length ?? 0} ${Date.now() - t} ms`;
     console.log(`live: ${name} ${note}`);
-    expect(sizes.every((s) => s.startsWith(`${out.w}x${out.h}/`) && (!out.fit || s.endsWith(out.fit))), note).toBe(true);
+    expect(sizes.every((s) => (!out.w || s.startsWith(`${out.w}x${out.h}/`)) && (!out.fit || s.endsWith(out.fit))), note).toBe(true);
     if (Array.isArray(out.frames)) expect(n >= out.frames[0] && n <= out.frames[1], note).toBe(true);
     else expect(n, note).toBe(out.frames);
     expect(usd).toBeGreaterThan(0);
@@ -128,6 +130,26 @@ describe.skipIf(!SECRET || process.env.PIXELLAB_LIVE_ALL !== "1")("PixelLab live
   it("match style", async () => step("match-style", await act("match-style", { prompt: "a treasure chest", source: await png(SLIME_32) }), { w: 32, h: 32, frames: [1, 64] }));
   it("edit all frames", async () =>
     step("edit-frames", { action: "edit-frames", prompt: "make it green", frames: [await png(POTION_32), await png(BLUE_32)] }, { ...one, frames: 2 }));
+  // Round 4: every PixelLab action that fits a pixel editor.
+  const two = async () => [await png(POTION_32), await png(BLUE_32)];
+  it("pixelate, staying close", async () => step("pixelate-faithful", await act("pixelate", { options: { fixer: true } }), one));
+  it("pixelate pro", async () => step("pixelate-pro", { ...(await act("pixelate", { prompt: "soft shading" })), model: "pixel-art-pro" }, { w: 0, h: 0, frames: 1, fit: "resample" }));
+  it("pixelate pro flash", async () => step("pixelate-flash", { ...(await act("pixelate")), model: "pixel-art-pro-flash" }, { w: 0, h: 0, frames: 1, fit: "resample" }));
+  it("reduce colors, automatic", async () => step("reduce-auto", await act("reduce-colors", { options: { from: "auto" } }), one));
+  it("reduce colors to my palette", async () =>
+    step("reduce-palette", await act("reduce-colors", { palette: GB, options: { from: "palette", dithering: "2x2", ditherStrength: 3 } }), one));
+  it("reduce colors in all frames", async () => step("reduce-frames", { action: "reduce-colors-frames", prompt: "", frames: await two(), options: { colors: 6 } }, { ...one, frames: 2 }));
+  it("unzoom, keeping every color", async () =>
+    step("unzoom-keep", await act("unzoom", { size: { width: 256, height: 256 }, source: upscale(await png(POTION_32), 8), options: { quantize: "-1" } }), { ...one, fit: "resample" }));
+  it("long animation", async () => step("animate-long", await act("animate-long", { prompt: "bubbling", options: { frames: 4 } }), { w: 32, h: 32, frames: 4 }));
+  it("normal map", async () => step("normal-map", await act("normal-map"), one));
+  it("normal map, detailed", async () => step("normal-map-pro", await act("normal-map", { options: { mode: "pro", kind: "object", convention: "directx" } }), one));
+  it("fill in between", async () => step("fill-between", { action: "fill-between", prompt: "morphing", frames: await two() }, { w: 32, h: 32, frames: 14 }));
+  it("copy this frame's look", async () =>
+    step("copy-look", { action: "copy-look", prompt: "", frames: [...(await two()), await png(POTION_32)], current: 1 }, { w: 32, h: 32, frames: 3 }));
+  it("pro flash color limit", () => step("flash-color-limit", { model: "pixel-art-pro-flash", options: { maxColors: "4" } }, one));
+  it("pro flash edit keeping its colors", async () =>
+    step("flash-keep-colors", { model: "pixel-art-pro-flash", prompt: "make the potion green", source: await png(POTION_32), options: { keepColors: true } }, one));
 
   it("cancel sends DELETE and rejects cancelled", async () => {
     if (want.size && !want.has("cancel")) return;

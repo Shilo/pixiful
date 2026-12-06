@@ -5,13 +5,14 @@
  * §4.1 and docs/research/ai/pixellab-api.md.
  */
 import { baseUrl } from "../ai-error.js";
-import { fail, http, poll, redact, type HttpOptions } from "../ai-http.js";
+import { errorText, fail, http, poll, redact, statusCode, type HttpOptions } from "../ai-http.js";
 import type { Size } from "../ai-image.js";
 import { padSize, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
 import type {
   AiAccount,
   AiActionInfo,
   AiCost,
+  AiLimits,
   AiModelInfo,
   AiOptionInfo,
   AiOutputImage,
@@ -54,12 +55,13 @@ type Job = {
 /** A choice is an API value, or an API value with the words an artist would use for it. */
 type Pick = string | readonly [value: string, label: string];
 
-const choice = (id: string, label: string, values: readonly Pick[], hint?: string, def = ""): AiOptionInfo => ({
+/** A choice list; with no default, the first entry is "" (`none`, "Automatic" unless named). */
+const choice = (id: string, label: string, values: readonly Pick[], hint?: string, def = "", none = "Automatic"): AiOptionInfo => ({
   id,
   label,
   type: "choice",
   default: def,
-  choices: [...(def ? [] : [{ value: "", label: "Automatic" }]), ...values.map((v) => typeof v === "string"
+  choices: [...(def ? [] : [{ value: "", label: none }]), ...values.map((v) => typeof v === "string"
     ? { value: v, label: v[0]!.toUpperCase() + v.slice(1) }
     : { value: v[0], label: v[1] })],
   ...(hint ? { hint } : {}),
@@ -71,6 +73,8 @@ const DIRECTIONS: readonly Pick[] = [
   ["north", "Up"], ["north-west", "Up-left"], ["west", "Left"], ["south-west", "Down-left"],
 ];
 const VIEWS: readonly Pick[] = [["side", "Side"], ["low top-down", "Top-down"], ["high top-down", "High top-down"]];
+const VIEW = choice("view", "View", VIEWS, "The camera angle.");
+const FACING = choice("direction", "Facing", DIRECTIONS, "Which way the subject faces.");
 
 const STYLE: readonly AiOptionInfo[] = [
   choice("outline", "Outline", [
@@ -78,9 +82,52 @@ const STYLE: readonly AiOptionInfo[] = [
     ["selective outline", "Soft outline"], ["lineless", "No outline"],
   ]),
   choice("detail", "Detail", [["low detail", "Simple"], ["medium detail", "Medium"], ["highly detailed", "Detailed"]]),
-  choice("view", "View", VIEWS, "The camera angle."),
-  choice("direction", "Facing", DIRECTIONS, "Which way the subject faces."),
+  VIEW,
+  FACING,
 ];
+
+/** `target_palette.max_colors` (2–64), on every endpoint that takes a target palette. */
+const COLOR_LIMIT = choice("maxColors", "Color limit", ["2", "4", "8", "16", "32", "64"], "At most this many colors in the result.", "", "No limit");
+
+const DITHERING = choice("dithering", "Dithering", ["none", ["2x2", "2×2"], ["4x4", "4×4"], ["8x8", "8×8"]], undefined, "none");
+
+/** Reduce colors, for the picture or for every frame (one shared palette). */
+const REDUCE: readonly AiOptionInfo[] = [
+  choice("from", "Colors to use", [["count", "Pick a number"], ["auto", "Automatic"], ["palette", "My palette"]], "My palette uses only your palette's colors.", "count"),
+  { id: "colors", label: "Number of colors", type: "number", min: 2, max: 256, step: 1, default: 16, hint: "Used with Pick a number." },
+  DITHERING,
+  { id: "ditherStrength", label: "Dithering strength", type: "number", min: 0, max: 10, step: 1, default: 5, hint: "Used when Dithering is on." },
+];
+
+/** Limited by total pixels, not by side (the editor's own canvas limit is 4096). */
+const byArea = (maxArea: number, more: Partial<AiLimits> = {}) => ({ maxWidth: 4096, maxHeight: 4096, maxArea, ...more });
+
+const PIXELATE: AiActionInfo = {
+  id: "pixelate",
+  label: "Convert to pixel art",
+  description: "Turns a painting or photo into pixel art.",
+  input: "image",
+  prompt: "none",
+  output: "image",
+  limits: { maxWidth: 2048, maxHeight: 2048, minSide: 16 },
+  options: [
+    choice("scale", "Pixel size", [["1", "1 pixel"], ["2", "2 pixels"], ["4", "4 pixels"], ["8", "8 pixels"]], "How many canvas pixels each new pixel covers.", "1"),
+    { id: "fixer", label: "Stay close to the original", type: "boolean", default: false },
+  ],
+  costHint: "≈ $0.01",
+};
+
+/** Pro and Pro Flash: the pixel size is found automatically, and words can steer the style. */
+const pixelatePro = (costHint: string): AiActionInfo => ({
+  ...PIXELATE,
+  description: "Turns a painting or photo into pixel art, at the pixel size it finds best.",
+  prompt: "optional",
+  promptHint: "Style hint (optional), like “soft shading”",
+  limits: { maxWidth: 2048, maxHeight: 2048 },
+  options: [COLOR_LIMIT],
+  costHint,
+  timeoutMs: JOB_TIMEOUT,
+});
 
 const ACTIONS: readonly AiActionInfo[] = [
   {
@@ -94,32 +141,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     options: [{ id: "complex", label: "Detailed edges", type: "boolean", default: false, hint: "Slower; better for busy backgrounds." }],
     costHint: "≈ $0.006",
   },
-  {
-    id: "pixelate",
-    label: "Convert to pixel art",
-    description: "Turns a painting or photo into pixel art.",
-    input: "image",
-    prompt: "none",
-    output: "image",
-    limits: { maxWidth: 2048, maxHeight: 2048, minSide: 16 },
-    options: [
-      {
-        id: "scale",
-        label: "Pixel size",
-        type: "choice",
-        default: "1",
-        choices: [
-          { value: "1", label: "1 pixel" },
-          { value: "2", label: "2 pixels" },
-          { value: "4", label: "4 pixels" },
-          { value: "8", label: "8 pixels" },
-        ],
-        hint: "How many canvas pixels each new pixel covers.",
-      },
-      { id: "fixer", label: "Stay close to the original", type: "boolean", default: false },
-    ],
-    costHint: "≈ $0.01",
-  },
+  PIXELATE,
   {
     id: "animate",
     label: "Make it move",
@@ -127,10 +149,26 @@ const ACTIONS: readonly AiActionInfo[] = [
     input: "image",
     prompt: "required",
     promptHint: "How it moves, like “walking”",
+    maxPromptLength: 1000,
     output: "frames",
     limits: { maxWidth: 256, maxHeight: 256 },
     options: [{ id: "frames", label: "Frames", type: "number", min: 4, max: 16, step: 2, default: 8 }],
     costHint: "≈ $0.02 and up",
+    timeoutMs: JOB_TIMEOUT,
+  },
+  {
+    id: "animate-long",
+    label: "Make a long animation",
+    description: "Like Make it move, with up to 40 new frames. A PixelLab beta that may need a paid plan.",
+    group: "Frames",
+    input: "image",
+    prompt: "required",
+    promptHint: "How it moves, like “swinging a sword”",
+    maxPromptLength: 1000,
+    output: "frames",
+    limits: { maxWidth: 256, maxHeight: 256 },
+    options: [{ id: "frames", label: "Frames", type: "number", min: 4, max: 40, step: 4, default: 16 }, FACING, VIEW],
+    costHint: "≈ $0.01–0.05",
     timeoutMs: JOB_TIMEOUT,
   },
   {
@@ -185,22 +223,8 @@ const ACTIONS: readonly AiActionInfo[] = [
     input: "image",
     prompt: "none",
     output: "image",
-    limits: { maxWidth: 512, maxHeight: 512, maxArea: 262_144 },
-    options: [
-      { id: "colors", label: "Number of colors", type: "number", min: 2, max: 256, step: 1, default: 16 },
-      {
-        id: "dithering",
-        label: "Dithering",
-        type: "choice",
-        default: "none",
-        choices: [
-          { value: "none", label: "None" },
-          { value: "2x2", label: "2×2" },
-          { value: "4x4", label: "4×4" },
-          { value: "8x8", label: "8×8" },
-        ],
-      },
-    ],
+    limits: byArea(262_144),
+    options: REDUCE,
     costHint: "≈ $0.005",
   },
   {
@@ -210,7 +234,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     input: "image",
     prompt: "none",
     output: "image",
-    limits: { maxWidth: 1024, maxHeight: 1024, maxArea: 1_048_576 },
+    limits: byArea(1_048_576),
     options: [choice("strength", "Strength", [["0.1", "Subtle"], ["0.3", "Medium"], ["0.6", "Strong"]], "Stronger redraws more pixels.", "0.1")],
     costHint: "≈ $0.005",
   },
@@ -221,7 +245,8 @@ const ACTIONS: readonly AiActionInfo[] = [
     input: "image",
     prompt: "none",
     output: "image",
-    limits: { maxWidth: 2048, maxHeight: 2048, maxArea: 4_194_304, minSide: 32, minArea: 65_536 },
+    limits: byArea(4_194_304, { minSide: 32, minArea: 65_536 }),
+    options: [choice("quantize", "Colors", [["0", "Automatic"], ["-1", "Keep all"], "4", "8", "16", "32", "64"], "Keep all keeps every color the scale-down makes.", "0")],
     costHint: "≈ $0.005",
   },
   {
@@ -233,7 +258,27 @@ const ACTIONS: readonly AiActionInfo[] = [
     promptHint: "What to draw in this style",
     output: "image",
     limits: { maxWidth: 512, maxHeight: 512 },
+    options: [COLOR_LIMIT],
     costHint: "≈ $0.08–0.15",
+    timeoutMs: JOB_TIMEOUT,
+  },
+  {
+    id: "normal-map",
+    label: "Make a normal map",
+    description: "Makes the lighting map a game engine uses to light this sprite. It goes on a new layer.",
+    group: "Redraw",
+    commit: "new-layer",
+    input: "image",
+    prompt: "none",
+    output: "image",
+    limits: { maxWidth: 512, maxHeight: 512, minSide: 8 },
+    options: [
+      choice("convention", "Game engine", [["opengl", "Godot, Unity, Phaser"], ["directx", "Unreal"]], undefined, "opengl"),
+      choice("mode", "Quality", [["lite", "Fast"], ["pro", "Detailed"]], "Detailed plans each part's shape and costs 5 times more.", "lite"),
+      choice("kind", "Picture shows", ["character", "object", ["topdown", "Top-down map"], ["side", "Side view"], ["iso", "Isometric"], ["ui", "Interface"]],
+        "Set it for side-view, isometric and interface art."),
+    ],
+    costHint: "≈ $0.001–0.005",
     timeoutMs: JOB_TIMEOUT,
   },
   {
@@ -244,11 +289,55 @@ const ACTIONS: readonly AiActionInfo[] = [
     prompt: "required",
     promptHint: "What to change, for example “give him a red cape”",
     output: "frames",
-    limits: { maxWidth: 512, maxHeight: 512 },
+    limits: { maxWidth: 256, maxHeight: 256 },
     costHint: "≈ $0.08–0.15",
     timeoutMs: JOB_TIMEOUT,
   },
+  {
+    id: "fill-between",
+    label: "Fill in between",
+    description: "Draws new frames between this frame and the next: 14 for pictures up to 64 pixels, 2 for larger ones.",
+    group: "Frames",
+    input: "frames",
+    insert: "between",
+    prompt: "required",
+    promptHint: "What happens between them, like “jumping”",
+    maxPromptLength: 500,
+    output: "frames",
+    limits: { maxWidth: 128, maxHeight: 128 },
+    options: [COLOR_LIMIT],
+    costHint: "≈ $0.08",
+    timeoutMs: JOB_TIMEOUT,
+  },
+  {
+    id: "copy-look",
+    label: "Copy this frame's look to all frames",
+    description: "Redraws the layer in the other frames to look like this frame, keeping their poses.",
+    group: "Frames",
+    input: "frames",
+    prompt: "optional",
+    promptHint: "Anything to keep in mind (optional)",
+    output: "frames",
+    limits: { maxWidth: 256, maxHeight: 256 },
+    options: [COLOR_LIMIT],
+    costHint: "≈ $0.08–0.15",
+    timeoutMs: JOB_TIMEOUT,
+  },
+  {
+    id: "reduce-colors-frames",
+    label: "Reduce colors in all frames",
+    description: "Redraws the layer in every frame with fewer colors, all sharing one palette.",
+    group: "Frames",
+    input: "frames",
+    prompt: "none",
+    output: "frames",
+    limits: byArea(131_072),
+    options: REDUCE,
+    costHint: "≈ $0.005",
+  },
 ];
+
+const withPixelate = (p: AiActionInfo) => ACTIONS.map((a) => (a.id === "pixelate" ? p : a));
 
 const MODELS: readonly AiModelInfo[] = [
   {
@@ -260,7 +349,8 @@ const MODELS: readonly AiModelInfo[] = [
     transparency: "native",
     palette: "enforce",
     limits: { maxWidth: 768, maxHeight: 768, maxArea: 262_144 },
-    editLimits: { maxWidth: 200, maxHeight: 200 },
+    // An unmasked edit goes up to 256; a masked one (legacy inpaint) is refused above 200 before paying.
+    editLimits: { maxWidth: 256, maxHeight: 256 },
     maxPromptLength: 500,
     actions: ACTIONS,
     options: STYLE,
@@ -278,7 +368,11 @@ const MODELS: readonly AiModelInfo[] = [
     limits: { maxWidth: 256, maxHeight: 256 },
     editLimits: { maxWidth: 256, maxHeight: 256 },
     maxPromptLength: 2000,
-    actions: ACTIONS,
+    actions: withPixelate(pixelatePro("≈ $0.03")),
+    options: [
+      COLOR_LIMIT,
+      { id: "keepColors", label: "Keep its colors", type: "boolean", default: false, hint: "When changing a picture, keeps to the colors already in it." },
+    ],
     costHint: "≈ $0.02–0.04 per image",
     timeoutMs: JOB_TIMEOUT,
   },
@@ -294,7 +388,8 @@ const MODELS: readonly AiModelInfo[] = [
     editLimits: { maxWidth: 512, maxHeight: 512 },
     maxCount: 64,
     maxPromptLength: 2000,
-    actions: ACTIONS,
+    actions: withPixelate(pixelatePro("≈ $0.16")),
+    options: [COLOR_LIMIT],
     costHint: "≈ $0.08–0.15 per run",
     timeoutMs: JOB_TIMEOUT,
   },
@@ -306,6 +401,8 @@ const opt = <T extends boolean | number | string>(r: AiRequest, id: string, d: T
   const v = r.options?.[id];
   return (typeof v === typeof d ? v : d) as T;
 };
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Model style options that are set (non-empty) and accepted by every pixen/pixflux/inpaint endpoint. */
 function style(r: AiRequest, keys: readonly string[]): Record<string, string> {
@@ -324,6 +421,21 @@ function within(s: Size, max: number, maxH = max): void {
   if (s.width > max || s.height > maxH) throw tooLarge(max, maxH);
 }
 
+/** Refuses more than `max` pixels in all (across frames when there are several). */
+function total(s: Size, max: number, frames = 1): void {
+  if (s.width * s.height * frames <= max) return;
+  const side = Math.floor(Math.sqrt(max));
+  throw fail("too-large", `${LABEL} can change at most ${max.toLocaleString("en-US")} pixels at once${frames > 1 ? " across all frames" : ""}, like ${side}×${side}. Select a smaller area.`, { detail: `Limit ${max} px` });
+}
+
+/** The frame tier of the grid endpoints: `tiers` is [≤ 64 px, ≤ 80 px, larger]. */
+function frameLimit(pad: Size, n: number, tiers: readonly number[]): void {
+  const side = Math.max(pad.width, pad.height);
+  const most = tiers[side <= 64 ? 0 : side <= 80 ? 1 : side <= 128 || tiers.length < 4 ? 2 : 3]!;
+  if (n > most)
+    throw fail("too-large", `${LABEL} can work on at most ${most} frame${most === 1 ? "" : "s"} at once at this size.`, { detail: `Limit ${most} frames at ${side} px` });
+}
+
 // ───────── provider ─────────
 
 export function createPixelLabProvider(key: string, opts: { baseURL?: string; fetch?: typeof fetch } = {}): AiProvider {
@@ -333,6 +445,12 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
   function conn(f: typeof fetch): HttpOptions {
     return { fetch: f, key };
   }
+
+  /** A plan or tier refusal (402/403) shows PixelLab's own words instead of the standard text. */
+  const own: HttpOptions["mapError"] = (b, init) => {
+    const said = redact(errorText(b), key).slice(0, 200);
+    return (init.status === 402 || init.status === 403) && said ? fail(statusCode(init.status), said, init) : undefined;
+  };
 
   /** One paid run: chooses the endpoint, submits once, polls jobs, decodes. */
   class Run {
@@ -351,15 +469,18 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       format: "png",
     });
 
+    /** `{ image, size }`, the frame shape of the v2 animation endpoints. */
+    sized = async (r: AiRaster, pad: Size) => ({ image: await this.b64(r, pad), size: pad });
+
     mask = async (pad: Size): Promise<B64> => ({
       type: "base64",
       base64: await this.ctx.codec.base64(await this.ctx.codec.maskPng(this.r.mask!, { change: "white", pad })),
       format: "png",
     });
 
-    /** The palette as a 1×N PNG strip (`color_image`), when one is set. */
+    /** The palette as a 1×N PNG strip (`color_image`, `palette_image`), when one is set. */
     async strip(): Promise<B64 | undefined> {
-      const colors = this.r.palette?.colors ?? [];
+      const colors = (this.r.palette?.colors ?? []).slice(0, 256);
       if (!colors.length) return undefined;
       const data = new Uint8ClampedArray(colors.length * 4);
       colors.forEach((c, i) => {
@@ -369,9 +490,15 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       return this.b64({ width: colors.length, height: 1, data });
     }
 
+    /** `target_palette`: the palette when it has 2–256 colors (the API's range), and the Color limit when set. */
     palette() {
-      const colors = this.r.palette?.colors;
-      return colors?.length ? { target_palette: { colors: colors.slice(0, 256) } } : {};
+      const colors = this.r.palette?.colors ?? [];
+      const max = Number(this.r.options?.maxColors);
+      const p = {
+        ...(colors.length >= 2 && colors.length <= 256 && { colors: [...colors] }),
+        ...(max >= 2 && max <= 64 && { max_colors: Math.round(max) }),
+      };
+      return Object.keys(p).length ? { target_palette: p } : {};
     }
 
     get transparent() {
@@ -382,9 +509,19 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       return typeof this.r.seed === "number" ? { seed: this.r.seed } : {};
     }
 
+    /** Pro Flash takes a whole seed ≥ 0. */
+    flashSeed() {
+      return { seed: Math.max(0, Math.floor(this.r.seed ?? 0)) };
+    }
+
     source(): AiRaster {
       if (!this.r.source) throw fail("unsupported", "This needs an image to work on.");
       return this.r.source;
+    }
+
+    frames(): readonly AiRaster[] {
+      if (!this.r.frames?.length) throw fail("unsupported", "This needs frames to work on.");
+      return this.r.frames;
     }
 
     async go(): Promise<AiResult> {
@@ -409,7 +546,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       const r = this.r;
       const s = r.size;
       if (r.palette?.strict && s.width <= 400 && s.height <= 400) {
-        // pixflux: sides ≥ 16 and an area of at least 32×32 (live 422 otherwise).
+        // pixflux (legacy, kept for its exact palette at the cheap price): sides ≥ 16 and an area of at least 32×32 (live 422 otherwise).
         const pad = padSize(s, s.width * s.height < 1024 ? 32 : 16);
         const color = await this.strip();
         return this.post("create-image-pixflux", pad, {
@@ -436,6 +573,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       });
     }
 
+    /** Legacy `/inpaint`, kept because it costs a third of the Pro Flash inpaint and takes a forced palette. */
     async inpaint(): Promise<AiResult> {
       const r = this.r;
       within(r.size, 200);
@@ -469,7 +607,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
     async proFlash(): Promise<AiResult> {
       const r = this.r;
       within(r.size, 256);
-      const seed = { seed: Math.max(0, Math.floor(r.seed ?? 0)) };
       if (!r.source) {
         const pad = padSize(r.size, 16, 4);
         return this.post("create-image-pro-flash", pad, {
@@ -477,7 +614,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           image_size: pad,
           no_background: this.transparent,
           ...this.palette(),
-          ...seed,
+          ...this.flashSeed(),
         });
       }
       const pad = padSize(r.size, 32, 4);
@@ -488,14 +625,15 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           mask_image: await this.mask(pad),
           description: r.prompt,
           no_background: this.transparent,
-          ...seed,
+          ...this.flashSeed(),
         });
       return this.post("edit-image-pro-flash", pad, {
         image,
         method: "text",
         description: r.prompt,
         no_background: this.transparent,
-        ...seed,
+        ...(opt<boolean>(r, "keepColors", false) && { use_color_palette_correction: true }),
+        ...this.flashSeed(),
       });
     }
 
@@ -521,20 +659,18 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       const pad = padSize(this.r.size, 32);
       return this.post("inpaint-v3", pad, {
         description: this.r.prompt,
-        inpainting_image: { image: await this.b64(this.source(), pad), size: pad },
+        inpainting_image: await this.sized(this.source(), pad),
         mask_image: { image: await this.mask(pad), size: pad },
         no_background: this.transparent,
         ...this.seed(),
       });
     }
 
+    /** `edit-images-v2`: one picture (a Pro edit), or a lone frame. */
     async editImages(frames: readonly AiRaster[], description: string): Promise<AiResult> {
       within(this.r.size, 512);
       const pad = padSize(this.r.size, 32);
-      const side = Math.max(pad.width, pad.height);
-      const most = side <= 64 ? 16 : side <= 80 ? 9 : side <= 128 ? 4 : 1;
-      if (frames.length > most)
-        throw fail("too-large", `${LABEL} can edit at most ${most} frame${most === 1 ? "" : "s"} at once at this size.`, { detail: `Limit ${most} frames at ${side} px` });
+      frameLimit(pad, frames.length, [16, 9, 4, 1]);
       const edit_images = [];
       for (const f of frames) edit_images.push({ image: await this.b64(f, pad), ...pad });
       return this.post("edit-images-v2", pad, {
@@ -552,18 +688,33 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
     async action(id: string): Promise<AiResult> {
       const r = this.r;
       const s = r.size;
+      // An older core checks only the model's prompt length; this action's own limit is checked here, before paying.
+      const most = MODELS.find((m) => m.id === r.model)?.actions?.find((a) => a.id === id)?.maxPromptLength;
+      if (most && r.prompt.length > most) throw fail("invalid", `Use at most ${most} characters.`);
       switch (id) {
         case "pixelate": {
+          if (r.model !== "pixel-art") {
+            const flash = r.model === "pixel-art-pro-flash";
+            return this.post(flash ? "image-to-pixelart-pro-flash" : "image-to-pixelart-pro", s, {
+              image: await this.b64(this.source()),
+              ...(r.prompt && { description: r.prompt }),
+              ...this.palette(),
+              ...(flash ? this.flashSeed() : this.seed()),
+            }, "resample");
+          }
           within(s, 2048);
           let scale = Math.max(1, Number(opt(r, "scale", "1")) || 1);
           while (Math.max(s.width, s.height) / scale > 512) scale *= 2;
           const out = { width: Math.max(16, Math.round(s.width / scale)), height: Math.max(16, Math.round(s.height / scale)) };
           const pad = padSize(s, 16);
+          const fixer = opt<boolean>(r, "fixer", false);
           return this.post("image-to-pixelart", out, {
             image: await this.b64(this.source(), pad),
             image_size: pad,
             output_size: out,
-            fixer: opt(r, "fixer", false),
+            fixer,
+            // Faithful mode starts from the source, at the top of the spec's useful 100–300 range.
+            ...(fixer && { init_image_strength: 300 }),
             ...this.seed(),
           }, out.width !== s.width || out.height !== s.height ? "resample" : undefined);
         }
@@ -577,33 +728,48 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
             ...this.seed(),
           });
         }
-        case "reduce-colors": {
-          if (s.width * s.height > 262_144) throw tooLarge(512, 512);
+        case "reduce-colors":
+        case "reduce-colors-frames": {
+          const list = id === "reduce-colors" ? [this.source()] : this.frames();
+          total(s, 262_144, list.length);
+          const from = opt<string>(r, "from", "count");
+          const strip = from === "palette" ? await this.strip() : undefined;
+          if (from === "palette" && !strip) throw fail("invalid", "Your palette isn't in use. Under Colors, choose My palette, then try again.");
+          const dithering = opt(r, "dithering", "none");
+          const images = [];
+          for (const f of list) images.push(await this.b64(f));
+          // All frames in one call share one palette.
           return this.post("reduce-colors", s, {
-            images: [await this.b64(this.source())],
-            num_colors: Math.min(256, Math.max(2, Math.round(opt(r, "colors", 16)))),
-            dithering: opt(r, "dithering", "none"),
+            images,
+            ...(strip ? { palette_image: strip } : from === "auto" ? {} : { num_colors: clamp(Math.round(opt(r, "colors", 16)), 2, 256) }),
+            dithering,
+            ...(dithering !== "none" && { dithering_strength: clamp(opt(r, "ditherStrength", 5), 0, 10) }),
           });
         }
         case "clean-up": {
-          if (s.width * s.height > 1_048_576) throw tooLarge(1024, 1024);
+          total(s, 1_048_576);
           // A choice sends its value as text; a caller may send a number.
           const strength = Number(r.options?.strength ?? 0.1);
           return this.post("correct-pixelart", s, {
             images: [await this.b64(this.source())],
-            strength: Math.min(1, Math.max(0, Number.isFinite(strength) ? strength : 0.1)),
+            strength: clamp(Number.isFinite(strength) ? strength : 0.1, 0, 1),
           });
         }
         case "unzoom": {
           if (s.width < 32 || s.height < 32 || s.width * s.height < 65_536)
             throw fail("unsupported", "Fix upscaled pixel art needs a larger picture: at least 256×256 pixels in all, and 32 pixels on each side.");
-          within(s, 2048);
-          return this.post("unzoom", s, { image: await this.b64(this.source()) }, "resample");
+          total(s, 4_194_304);
+          // 0 finds a palette, −1 keeps every color, 2–256 is an exact count.
+          const q = Math.round(Number(r.options?.quantize ?? 0));
+          return this.post("unzoom", s, {
+            image: await this.b64(this.source()),
+            ...(q === -1 || (q >= 2 && q <= 256) ? { quantize: q } : {}),
+          }, "resample");
         }
         case "resize": {
           within(s, 200);
-          const clamp = (v: number) => Math.min(200, Math.max(16, Math.round(v)));
-          const target = { width: clamp(opt(r, "width", s.width)), height: clamp(opt(r, "height", s.height)) };
+          const size = (v: number) => clamp(Math.round(v), 16, 200);
+          const target = { width: size(opt(r, "width", s.width)), height: size(opt(r, "height", s.height)) };
           const pad = padSize(s, 16);
           const color = await this.strip();
           return this.post("resize", target, {
@@ -617,7 +783,8 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           }, "exact");
         }
         case "rotate": {
-          // Only square 16, 32, 64 or 128 canvases (live 422 otherwise).
+          // Legacy `/rotate`, kept while it works (generate-8-rotations-v3 is the fallback):
+          // only square 16, 32, 64 or 128 canvases (live 422 otherwise).
           within(s, 128);
           const side = [16, 32, 64, 128].find((n) => n >= Math.max(s.width, s.height))!;
           const pad = { width: side, height: side };
@@ -643,20 +810,36 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
             ...this.seed(),
           });
         }
-        case "animate": {
+        case "animate":
+        case "animate-long": {
           within(s, 256);
-          const wanted = Math.min(16, Math.max(4, Math.round(opt(r, "frames", 8) / 2) * 2));
-          let frames = wanted;
-          while (frames > 4 && s.width * s.height * frames > 524_288) frames -= 2;
-          if (frames !== wanted) this.warn("frames", `PixelLab can make at most ${frames} frames at this size.`);
-          const res = await this.post("animate-with-text-v3", s, {
-            first_frame: await this.b64(this.source()),
-            action: r.prompt,
-            frame_count: frames,
-            no_background: this.transparent,
-            ...this.seed(),
-          });
-          // The job answers with first_frame unchanged, then frame_count new frames; the source is already the current frame.
+          const long = id === "animate-long";
+          let frames: number;
+          if (long) frames = clamp(Math.round(opt(r, "frames", 16) / 4) * 4, 4, 40);
+          else {
+            const wanted = clamp(Math.round(opt(r, "frames", 8) / 2) * 2, 4, 16);
+            frames = wanted;
+            while (frames > 4 && s.width * s.height * frames > 524_288) frames -= 2;
+            if (frames !== wanted) this.warn("frames", `PixelLab can make at most ${frames} frames at this size.`);
+          }
+          const first_frame = await this.b64(this.source());
+          const res = long
+            ? await this.post("animate-pixminimax", s, {
+              first_frame,
+              description: r.prompt,
+              frame_count: frames,
+              no_background: this.transparent,
+              ...style(r, ["direction", "view"]),
+              ...this.seed(),
+            }, undefined, own)
+            : await this.post("animate-with-text-v3", s, {
+              first_frame,
+              action: r.prompt,
+              frame_count: frames,
+              no_background: this.transparent,
+              ...this.seed(),
+            });
+          // Both jobs answer with first_frame unchanged, then frame_count new frames; the source is already the current frame.
           return res.images.length > frames ? { ...res, images: res.images.slice(-frames) } : res;
         }
         case "match-style": {
@@ -675,9 +858,79 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
             "resample",
           );
         }
-        case "edit-frames":
-          if (!r.frames?.length) throw fail("unsupported", "This needs frames to work on.");
-          return this.editImages(r.frames, r.prompt);
+        case "normal-map": {
+          within(s, 512);
+          const kind = opt<string>(r, "kind", "");
+          return this.post("normal-map", s, {
+            image: await this.b64(this.source()),
+            convention: opt(r, "convention", "opengl"),
+            mode: opt(r, "mode", "lite"),
+            ...(kind && { kind }),
+          });
+        }
+        case "edit-frames": {
+          const list = this.frames();
+          // edit-animation-v2 keeps 2–16 frames consistent with each other; a lone frame is a plain Pro edit.
+          if (list.length < 2) return this.editImages(list, r.prompt);
+          within(s, 256);
+          const pad = padSize(s, 16);
+          frameLimit(pad, list.length, [16, 9, 4]);
+          const frames = [];
+          for (const f of list) frames.push(await this.sized(f, pad));
+          return this.post("edit-animation-v2", pad, {
+            description: r.prompt,
+            frames,
+            image_size: pad,
+            no_background: this.transparent,
+            ...this.palette(),
+            ...this.seed(),
+          });
+        }
+        case "fill-between": {
+          const list = this.frames();
+          if (list.length !== 2) throw fail("unsupported", "Fill in between needs this frame and the next one.");
+          within(s, 128);
+          const pad = padSize(s, 16);
+          // Only the in-betweens come back: 14 up to 64 px, 2 above.
+          return this.post("interpolation-v2", pad, {
+            start_image: await this.sized(list[0]!, pad),
+            end_image: await this.sized(list[1]!, pad),
+            action: r.prompt,
+            image_size: pad,
+            no_background: this.transparent,
+            ...this.palette(),
+            ...this.seed(),
+          });
+        }
+        case "copy-look": {
+          const list = this.frames();
+          if (list.length < 2) throw fail("unsupported", "This needs at least two frames.");
+          within(s, 256);
+          const at = clamp(Math.floor(r.current ?? 0), 0, list.length - 1);
+          const pad = padSize(s, 32);
+          // The API wants 2–16 frames besides the reference; with only one other, this frame is sent too.
+          const others = list.filter((_, i) => i !== at);
+          const send = others.length < 2 ? list : others;
+          frameLimit(pad, send.length, [15, 8, 3]);
+          const frames = [];
+          for (const f of send) frames.push(await this.sized(f, pad));
+          const res = await this.post("transfer-outfit-v2", pad, {
+            reference_image: await this.sized(list[at]!, pad),
+            frames,
+            image_size: pad,
+            no_background: this.transparent,
+            ...(r.prompt && { additional_instructions: r.prompt }),
+            ...this.palette(),
+            ...this.seed(),
+          });
+          if (res.images.length < send.length) throw fail("bad-response");
+          // One image per frame, in order; this frame stays as it was.
+          const images: AiOutputImage[] = res.images.slice(-send.length);
+          const mine = { image: list[at]!, fit: "exact" as const };
+          if (send === list) images[at] = mine;
+          else images.splice(at, 0, mine);
+          return { ...res, images };
+        }
         default:
           throw fail("unsupported", "", { detail: `Unknown action ${id}` });
       }
@@ -689,14 +942,10 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       this.warnings.push({ code, message });
     }
 
-    async submit(path: string, body: unknown): Promise<Reply> {
-      this.ctx.progress({ stage: "sending" });
-      return (await http<Reply>(this.o, `${base}/${path}`, { headers, json: body, signal: this.ctx.signal })).body;
-    }
-
     /** Submits once; a `background_job_id` (from a sync or job endpoint alike) is then polled. */
-    async post(path: string, canvas: Size, body: unknown, fit?: Fit): Promise<AiResult> {
-      const reply = await this.submit(path, body);
+    async post(path: string, canvas: Size, body: unknown, fit?: Fit, mapError?: HttpOptions["mapError"]): Promise<AiResult> {
+      this.ctx.progress({ stage: "sending" });
+      const reply = (await http<Reply>({ ...this.o, ...(mapError && { mapError }) }, `${base}/${path}`, { headers, json: body, signal: this.ctx.signal })).body;
       if (reply.background_job_id) return this.wait(reply.background_job_id, canvas, fit);
       return this.finish(reply.images ?? (reply.image ? [reply.image] : []), canvas, toCost(reply.usage), fit);
     }
