@@ -869,6 +869,26 @@ test.describe("what an action changes and when the bar catches up", () => {
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe a change to this layer");
   });
 
+  test("a problem beside the bar stays clear of a message in the toast lane", async ({ page }) => {
+    await hostPage(page, "lane", {
+      ai: `{ providers: [Object.assign(makeProvider(), { async connect() { const c = await makeProvider().connect(); return { ...c,
+        run: (req, ctx) => window.failNow ? Promise.reject({ name: "AiError", code: "unavailable", message: "Demo is down for a moment." }) : c.run(req, ctx) }; } })], notice: false }`,
+      after: "window.modes.demo = 'wait';",
+    });
+    await openTool(page);
+    await generate(page, "a hat");
+    await ed(page).getByRole("button", { name: "Stop" }).click();
+    const toast = ed(page).locator(".feedback .toast, .feedback > *").filter({ hasText: "Stopped" }).first();
+    await expect(toast).toBeVisible();
+    await page.evaluate(() => { (window as unknown as { failNow: boolean }).failNow = true; });
+    await generate(page, "a hat");
+    const float = ed(page).locator(".ai-float");
+    await expect(float).toContainText("Demo is down for a moment.");
+    const a = (await float.boundingBox())!;
+    const b = (await toast.boundingBox())!;
+    expect(a.y >= b.y + b.height || a.y + a.height <= b.y || a.x >= b.x + b.width || a.x + a.width <= b.x).toBe(true);
+  });
+
   test("a result that finishes under another tool offers a way back (M13)", async ({ page }) => {
     await hostPage(page, "m13", { after: "window.modes.demo = 'wait';" });
     await openTool(page);

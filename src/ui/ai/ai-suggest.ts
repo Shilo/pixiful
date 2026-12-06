@@ -5,7 +5,7 @@
  * never sends. Loaded by import() the first time the field takes focus.
  */
 import { h } from "../dom.js";
-import { placeBeside } from "./ai-hints.js";
+import { laneUnder, placeBeside } from "./ai-hints.js";
 
 /** What the field would change, in the words the examples are chosen by. */
 /** Its styles, adopted by the surface when this part loads. */
@@ -79,15 +79,18 @@ export function createSuggest(app: HTMLElement, input: HTMLInputElement, pick: (
     box.style.minWidth = `${r.width}px`;
     box.style.maxHeight = box.style.overflowY = "";
     placeBeside(box, app, r, false);
-    // Never over a message in the toast lane (a short window): the list scrolls in the room left.
-    const lane = app.querySelector<HTMLElement>(".feedback");
-    const l = lane && [...lane.children].some((c) => (c as HTMLElement).offsetHeight) ? lane.getBoundingClientRect() : null;
-    const b = box.getBoundingClientRect();
-    if (l && b.top < l.bottom + 8 && b.bottom > l.top) {
-      box.style.maxHeight = `${Math.max(64, b.bottom - l.bottom - 8)}px`;
-      // Clipped, not a scroll region: ↓ brings a hidden example into view.
-      box.style.overflowY = "hidden";
+    // Never over a message in the toast lane: under the field the list moves past it; above the
+    // field (a short window) it gives up its top rows, clipped, not a scroll region: ↓ brings a
+    // hidden example into view.
+    const l = laneUnder(box, app);
+    if (!l) return;
+    const a = app.getBoundingClientRect();
+    if (box.style.top) {
+      if (l.bottom + 8 + box.offsetHeight <= a.bottom - 8) box.style.top = `${l.bottom - a.top + 8}px`;
+      return;
     }
+    box.style.maxHeight = `${Math.max(64, box.getBoundingClientRect().bottom - l.bottom - 8)}px`;
+    box.style.overflowY = "hidden";
   };
   return {
     show(what) {

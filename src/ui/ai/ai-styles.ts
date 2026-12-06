@@ -13,7 +13,7 @@ const AI_STYLES = /* css */ `
  */
 .ai-bar {
   container: ai-bar / inline-size; display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: none;
-  inline-size: min(560px, max(440px, 44cqw), calc(100cqw - 96px));
+  inline-size: min(640px, max(440px, 50cqw), calc(100cqw - 96px));
 }
 .ai-rest { display: contents; }
 /* .ai-bar first: it must beat the shared input[type="text"] rule. */
@@ -28,9 +28,9 @@ const AI_STYLES = /* css */ `
 .ai-bar .ai-prompt[readonly] { color: var(--pixiful-label-2); }
 /* Results: ‹ 1 of 3 ›, Try again (with its price), Discard and Keep share the same bar; the words give way. */
 .ai-bar[data-phase="results"] { gap: 4px; }
-.ai-bar[data-phase="results"] .ai-prompt { min-inline-size: min(72px, 18cqw); }
+.ai-bar[data-phase="results"] .ai-prompt { min-inline-size: min(56px, 14cqw); }
 .ai-act {
-  flex: 0 1 auto; min-width: 6ch; display: inline-flex; align-items: center; gap: 2px; height: var(--pixiful-ctl); padding-inline-start: 12px;
+  flex: 0 4 auto; min-width: 6ch; display: inline-flex; align-items: center; gap: 2px; height: var(--pixiful-ctl); padding-inline-start: 12px;
   border-radius: 999px; background: var(--pixiful-accent-tint); font-weight: 500; white-space: nowrap;
 }
 .ai-act > span, .ai-chip .dropdown-content, .ai-go .ai-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -45,9 +45,8 @@ const AI_STYLES = /* css */ `
 .ai-chip { flex: 0 1 auto; min-width: 0; color: var(--pixiful-label-2); font-weight: 500; }
 .ai-chip[aria-expanded="true"] { background: var(--pixiful-fill); color: var(--pixiful-label); }
 .ai-bar button.primary, .ai-bar button.secondary { flex: none; white-space: nowrap; }
-/* Generate keeps its word; an action's longer name (also on its chip) may shorten. */
+/* Generate keeps its word and price; with words, an action is named on its chip, which shortens first. */
 .ai-bar button.ai-go { flex: none; min-width: var(--pixiful-ctl); }
-.ai-bar:has(> .ai-act:not([hidden])) button.ai-go { flex-shrink: 1; }
 .ai-bar button.primary svg, .ai-bar .ai-again svg { width: 18px; height: 18px; }
 .ai-bar .ai-go .icon { display: none; }
 .ai-status {
@@ -105,7 +104,11 @@ const AI_STYLES = /* css */ `
 .ai-fee { display: none; flex: none; font-size: 11px; color: var(--pixiful-label-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* A narrow bar: prices go first; Try again keeps its word until the compact layout (A8). */
 @container ai-bar (max-width: 470px) {
-  .ai-go .ai-price, .ai-bar .ai-again .ai-price { display: none; }
+  .ai-go .ai-price, .ai-bar .ai-again .ai-price, .ai-bar[data-phase="running"] .ai-chip { display: none; }
+}
+/* An action chip beside the words: Generate's price (still in its name and tip) gives way before the names do (L10). */
+@container ai-bar (max-width: 560px) {
+  .ai-bar:has(> .ai-act:not([hidden])) .ai-go .ai-price { display: none; }
 }
 .ai-again[aria-disabled="true"] { font-variant-numeric: tabular-nums; }
 /* Model options that aren't the defaults ("Side · No outline ×"). */
@@ -171,7 +174,9 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-nav .ai-count { min-inline-size: 4ch; }
   /* An error beside the field shrinks first: the words being fixed stay readable. */
   .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
-  .app:not(.ctx-top) .ai-bar:not([data-phase="nokey"]) .ai-prompt { min-inline-size: min(140px, 45cqw); }
+  .app:not(.ctx-top) .ai-bar:not([data-phase="nokey"], [data-phase="results"]) .ai-prompt { min-inline-size: min(140px, 45cqw); }
+  /* Paging results or frames on a phone: ‹ › and Keep need the row; the words wait until they're done. */
+  .app:not(.ctx-top) .ai-bar[data-phase="results"]:has(.ai-nav) .ai-prompt { display: none; }
   .app:not(.ctx-top) .ai-own, .app:not(.ctx-top) .ai-style, .app:not(.ctx-top) .ai-deselect { display: none; }
   /* "Hold \ to compare" is for wide layouts only. */
   .ai-pill .ai-wide { display: none !important; }

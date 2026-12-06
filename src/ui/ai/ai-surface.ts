@@ -19,7 +19,7 @@ import { Selection } from "../../core/selection.js";
 import { checkerStep, paintChecker } from "../transparency.js";
 import { Toast } from "../toast.js";
 import { icon } from "../icons.js";
-import { oneClick, placeBeside, readHistory, remember, visibleCost, type SentPrompt } from "./ai-hints.js";
+import { oneClick, placeClear, readHistory, remember, visibleCost, type SentPrompt } from "./ai-hints.js";
 import type { PopSurface } from "./ai-pop.js";
 import type { Suggest } from "./ai-suggest.js";
 import type { Strip } from "./ai-strip.js";
@@ -346,6 +346,8 @@ class Surface implements AiSurface {
         this.placeFloat();
       });
       this.placeWatch.observe(host.app);
+      // A message coming or going in the toast lane moves them clear of it.
+      this.placeWatch.observe(host.feedback);
     }
     // A different drawing makes results meaningless (the runtime also checks at Keep).
     this.disposers.push(host.editor.events.on("document", () => {
@@ -390,7 +392,7 @@ class Surface implements AiSurface {
 
   /** The float sits beside the bar, toward the middle of the editor. */
   private placeFloat(): void {
-    if (!this.float.hidden && this.float.isConnected) placeBeside(this.float, this.host.app, this.bar.getBoundingClientRect(), true);
+    if (!this.float.hidden && this.float.isConnected) placeClear(this.float, this.host.app, this.bar.getBoundingClientRect(), true);
   }
 
   /**
@@ -1360,7 +1362,9 @@ class Surface implements AiSurface {
     const refocus = focused && focused !== this.input && this.rest.contains(focused) ? focused.getAttribute("aria-label") ?? focused.textContent : null;
     const parts: Array<HTMLElement | null> = [];
     const status = (text: string, cls = "", lead?: HTMLElement) => h("span", { class: `ai-status ${cls}`.trim() }, lead ?? null, h("span", {}, text));
-    const verb = this.action?.label ?? "Generate";
+    // An action without words names itself on its button; one with words is named on its chip, so the
+    // button stays "Generate" and the words keep their room (L10).
+    const verb = this.action && this.input.hidden ? this.action.label : "Generate";
     /** The whole sentence and its fixes, beside the bar (H3); inside the popover when the bar is there. */
     const float: HTMLElement[] = [];
     const go = () => {
@@ -1413,7 +1417,8 @@ class Surface implements AiSurface {
         : p?.stage === "sending" && seconds < 1 ? "Sending…"
         : `Drawing… ${time}`;
       parts.push(status(text, "", h("span", { class: "ai-spin", "aria-hidden": "true" })));
-      parts.push(this.button("Stop", "secondary ai-stop", () => this.stop()));
+      // The model that is drawing stays named where it was (H3), when the bar has the room.
+      parts.push(chip(), this.button("Stop", "secondary ai-stop", () => this.stop()));
     } else if (phase === "results") {
       const frames = this.framesShown();
       const n = frames || this.entries.length;
@@ -1473,6 +1478,8 @@ class Surface implements AiSurface {
     if (refocus) [...this.rest.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === refocus)?.focus({ preventScroll: true });
     this.host.describe(this.bar);
     this.host.layout();
+    // A narrow bar folds the words away while several results show: focus moves on to Keep, never off the editor.
+    if (phase === "results" && this.root().activeElement === this.input && !this.input.offsetWidth) this.rest.querySelector<HTMLElement>(".ai-keep")?.focus({ preventScroll: true });
     this.syncSuggest();
     this.syncStrip();
   }

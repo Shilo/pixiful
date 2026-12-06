@@ -102,9 +102,12 @@ export function createStrip(host: StripHost): Strip {
     const a = host.app.getBoundingClientRect();
     const midY = Math.max(stage.top + 8, Math.min(art.top + (art.height - s.height) / 2, stage.bottom - 8 - s.height));
     const midX = Math.max(stage.left + 8, Math.min(art.left + (art.width - s.width) / 2, stage.right - 8 - s.width));
+    // Never over the bar, the tools or any other floating group either.
+    const chrome = [...host.app.querySelectorAll<HTMLElement>(":scope > .float")].filter((el) => el.offsetWidth).map((el) => el.getBoundingClientRect());
+    const blocked = (r: { left: number; top: number; right: number; bottom: number }) => chrome.some((c) => r.left < c.right + 4 && r.right > c.left - 4 && r.top < c.bottom + 4 && r.bottom > c.top - 4);
     for (const [x, y] of [[art.right + 12, midY], [art.left - 12 - s.width, midY], [midX, art.top - 12 - s.height], [midX, art.bottom + 12]]) {
       const r = { left: x!, top: y!, right: x! + s.width, bottom: y! + s.height };
-      if (r.left < stage.left + 8 || r.right > stage.right - 8 || r.top < stage.top + 8 || r.bottom > stage.bottom - 8 || over(r)) continue;
+      if (r.left < stage.left + 8 || r.right > stage.right - 8 || r.top < stage.top + 8 || r.bottom > stage.bottom - 8 || over(r) || blocked(r)) continue;
       strip.style.left = `${r.left - a.left}px`;
       strip.style.top = `${r.top - a.top}px`;
       strip.style.bottom = "";

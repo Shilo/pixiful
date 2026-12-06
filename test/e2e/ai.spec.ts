@@ -870,7 +870,10 @@ test.describe("Generate tool: the live PixelLab run", () => {
     let fail = false;
     const ok = jobs();
     await page.setViewportSize({ width: 800, height: 600 });
-    await start(page, (req) => (fail && req.method === "POST" ? { status: 503, json: { detail: "The upstream image worker pool is saturated; please retry later." } } : ok(req)));
+    await start(page, (req) => (fail && req.method === "POST" ? { status: 503, json: { detail: "The upstream image worker pool is saturated; please retry later." } }
+      : req.path.endsWith("/animate-with-text-v3") ? { json: { background_job_id: "anim" } }
+      : req.path.endsWith("/background-jobs/anim") ? { json: { status: "completed", last_response: { images: [0, 1, 2, 3].map(() => ({ type: "base64", base64: sprite(32, 32) })) } } }
+      : ok(req)));
     await art(page);
     const ed = shadow(page);
     const bar = ed.locator(".ai-bar");
@@ -899,6 +902,13 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(await view()).toBe(zoom);
     // Results (‹ 1 of 3 ›, Try again, Discard, Keep) fit the same bar: the words give way.
     expect(await size()).toEqual(idle);
+    // So do frames (‹ 4 frames ›, Try again, Discard, Add frames), with no second Tool options button.
+    await ed.getByRole("button", { name: "Discard" }).click();
+    await pickAction(page, "Make it move");
+    await generate(page, "walking slowly to the left");
+    await expect(ed.getByRole("button", { name: "Add frames" })).toBeVisible();
+    expect(await size()).toEqual(idle);
+    await expect(ed.locator(".options-more")).toBeHidden();
   });
 
   for (const [width, height] of [[800, 600], [375, 812]] as const) {
@@ -1076,6 +1086,35 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(grid.getByRole("option", { name: `Result ${cols + 1}`, exact: true })).toBeFocused();
     await page.keyboard.press("ArrowUp");
     await expect(ed.locator(".ai-count")).toHaveText("1 of 12");
+    // A smaller window: the grid finds room beside, above or below the art, or stays by the bar, never over it (M3).
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const clear = async (other: string) => {
+      const a = (await grid.boundingBox())!;
+      const b = (await ed.locator(other).boundingBox())!;
+      return a.x >= b.x + b.width || a.x + a.width <= b.x || a.y >= b.y + b.height || a.y + a.height <= b.y;
+    };
+    expect(await clear(".bar.ctx")).toBe(true);
+    expect(await clear(".palette")).toBe(true);
+  });
+
+  test("on a phone, paging results keeps ‹ ›, Try again, Discard and Keep in the bar above the dock", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await start(page, jobs(3));
+    const ed = shadow(page);
+    await pickModel(page, "Pixel art Pro");
+    await generate(page, "a knight");
+    const bar = ed.locator(".bar.ctx .ai-bar");
+    await expect(bar).toHaveAttribute("data-phase", "results");
+    // The words wait (folded away) so the decision fits; focus went on to Keep, still in the editor.
+    await expect(bar.getByRole("button", { name: "Keep" })).toBeVisible();
+    await expect(bar.getByRole("button", { name: "Next result" })).toBeVisible();
+    await expect(prompt(page)).toBeHidden();
+    await expect(bar.getByRole("button", { name: "Keep" })).toBeFocused();
+    expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await project(page)).layers).toBe(2);
+    await expect(prompt(page)).toBeVisible();
   });
 
   test("Turn off AI goes back to the tool used before Generate", async ({ page }) => {
