@@ -185,7 +185,9 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
 
     release.deploy(makeBuild("b", "1.0.1"));
     expect(await findUpdate(page)).toBe("activated");
-    await expect(page.getByText("Pixiful 1.0.1 is ready.")).toBeVisible();
+    const status = page.locator("#update-notice").getByRole("status");
+    await expect(status).toBeVisible();
+    await expect(status).toHaveText("Pixiful 1.0.1 is ready.");
     expect(await buildOf(page)).toBe("a");
 
     // A backup that cannot be written stops the update: no reload, and editing resumes.

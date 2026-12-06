@@ -34,7 +34,6 @@ export interface UpdateHooks {
 /** How long after launch an untouched, visible app may still reload into an update by itself. */
 export const QUIET_UPDATE_MS = 10_000;
 const RELOAD_MARK = "pixiful:update-reload";
-const READY = "Reloading keeps your drawing but clears undo history.";
 
 const enabled = () => import.meta.env.PROD && window.isSecureContext && !!navigator.serviceWorker;
 const base = () => new URL(import.meta.env.BASE_URL, document.baseURI);
@@ -144,7 +143,7 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
     if (shown !== worker) {
       shown = worker;
       if (title) title.textContent = "Update ready.";
-      say(READY);
+      say("");
       void versionOf(worker).then((version) => {
         if (version && shown === worker && title) title.textContent = `Pixiful ${version} is ready.`;
       });
