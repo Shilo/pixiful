@@ -100,7 +100,7 @@ npm run build        # library → dist/, standalone app → dist-app/
 |---|---|
 | `npm run typecheck` | Strict TypeScript check |
 | `npm test` | Unit tests (Vitest) |
-| `npm run test:e2e` | Browser tests of the built app in Chromium, Firefox and WebKit (run `npm run build:app` first) |
+| `npm run test:e2e` | Browser tests of the built app in Chromium, Firefox and WebKit (run `npm run build:app` first). Headless browsers without a GPU draw with Canvas 2D; `PE_RENDERER=webgl2` runs the suite on the WebGL 2 backend (software rendering is accepted), and `PE_GPU=hardware` asks headless Chromium for the real GPU |
 | `npm run test:integration` | Packs the library, installs it into five fresh example apps plus a no-build static site, builds them and tests them in three browsers; checks Node imports of the root and `/core` entries |
 | `npm run size` | Checks the built package against the performance budget (run `npm run build:lib` first) |
 | `ASEPRITE=<path to Aseprite> npx vitest run test/unit/aseprite-cli.test.ts` | Local only: has a real Aseprite open, draw and re-save Pixiful's .aseprite files (skipped without `ASEPRITE`; see [test/fixtures/aseprite](test/fixtures/aseprite/README.md)) |
