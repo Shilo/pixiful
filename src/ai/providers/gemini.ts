@@ -82,8 +82,9 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string; fetc
       try {
         await list(signal, ctx?.fetch);
       } catch (e) {
-        // Google answers a bad key with API_KEY_INVALID (auth); a 403 means the key works but may not list.
-        if ((e as { code?: unknown })?.code !== "forbidden") throw e;
+        // Google answers a bad key with API_KEY_INVALID (auth). A 403 that only blocks listing still lets
+        // the key generate; a project without the API, or a key limited to websites, never can.
+        if ((e as { code?: unknown })?.code !== "forbidden" || (e as Error).message) throw e;
       }
       return {};
     },
@@ -139,7 +140,8 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string; fetc
     const init = { status, detail, ...(wait !== undefined ? { retryAfterMs: wait } : {}) };
     if (/API_KEY_INVALID|API_KEY_EXPIRED/.test(reasons) || (status === 400 && /api key/i.test(detail))) return fail("auth", "", init);
     if (status === 429) return fail("rate-limit", "", init);
-    if (status === 403) return fail("forbidden", "", init);
+    // Requests carry no referrer, so a key limited to websites is refused everywhere.
+    if (status === 403) return fail("forbidden", /_DISABLED/.test(reasons) ? "Turn on the Gemini API for this key." : /REFERRER_B/.test(reasons) ? "Use a key without website limits." : "", init);
     if (status === 404) return fail("unsupported", "", init);
     return undefined;
   }

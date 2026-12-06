@@ -155,6 +155,13 @@ describe("Gemini listing with a restricted key (round 3)", () => {
     await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(denied())) }).verify!(signal)).resolves.toEqual({});
   });
 
+  it("fails the check, with the fix, when the project lacks the API or the key is limited to websites", async () => {
+    const off = () => json(403, { error: { code: 403, message: "Generative Language API has not been used in project 1 before or it is disabled.", status: "PERMISSION_DENIED", details: [{ reason: "SERVICE_DISABLED" }] } });
+    const web = () => json(403, { error: { code: 403, message: "Requests from referer <empty> are blocked.", status: "PERMISSION_DENIED", details: [{ reason: "API_KEY_HTTP_REFERRER_BLOCKED" }] } });
+    await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(off())) }).verify!(signal)).rejects.toMatchObject({ code: "forbidden", message: "Turn on the Gemini API for this key." });
+    await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(web())) }).verify!(signal)).rejects.toMatchObject({ code: "forbidden", message: "Use a key without website limits." });
+  });
+
   it("still reports a bad key from both", async () => {
     const bad = () => json(400, { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT", details: [{ reason: "API_KEY_INVALID" }] } });
     await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(bad())) }).models(signal)).rejects.toMatchObject({ code: "auth" });
