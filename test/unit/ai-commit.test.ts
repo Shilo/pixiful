@@ -160,6 +160,21 @@ describe("commitFrames", () => {
     expect(doc.history.size).toBe(before + 1);
   });
 
+  it("refuses a locked or hidden layer like a brush, writing nothing", () => {
+    for (const patch of [{ locked: true }, { visible: false }]) {
+      const { ed, doc } = setup();
+      doc.updateLayer(ed.activeLayerId, patch);
+      doc.history.clear();
+      const into = commitFrames(ed, target(ed), [solid(8, 8, [255, 0, 0, 255])], { into: [ed.activeFrameId] });
+      const added = commitFrames(ed, target(ed), [solid(8, 8, [255, 0, 0, 255])]);
+      expect(into).toMatchObject({ ok: false, code: "policy" });
+      expect(added).toMatchObject({ ok: false, code: "policy" });
+      expect(doc.frames.length).toBe(1);
+      expect(doc.peekCel(ed.activeLayerId, ed.activeFrameId)?.get(0, 0) ?? 0).toBe(0);
+      expect(doc.history.size).toBe(0);
+    }
+  });
+
   it("refuses new frames under fixed-structure", () => {
     const { ed } = setup({ preset: "fixed-structure" });
     expect(commitFrames(ed, target(ed), [solid(8, 8, [255, 0, 0, 255])])).toMatchObject({ ok: false, code: "policy" });

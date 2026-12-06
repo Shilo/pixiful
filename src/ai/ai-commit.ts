@@ -142,6 +142,15 @@ function paintable(editor: Editor, layerId: string, frameId: string): boolean {
   return true;
 }
 
+/** Why the captured cel may not be painted (the editor's own reason), or null when it may. */
+function paintRefusal(editor: Editor, layerId: string, frameId: string): string | null {
+  let said = "";
+  const off = [editor.events.on("refused", (x) => void (said ||= x.message)), editor.events.on("notice", (x) => void (said ||= x.message))];
+  const ok = paintable(editor, layerId, frameId);
+  for (const f of off) f();
+  return ok ? null : said || "This layer can't be changed right now.";
+}
+
 /**
  * Writes the result onto the CURRENT pixels of the captured cel, through the
  * mask when given (else over the whole raster), as one CelEdit.
@@ -153,11 +162,8 @@ export function commitReplace(editor: Editor, t: CommitTarget, r: AiRaster, mask
     const doc = editor.doc;
     if (!doc.frame(t.frameId)) return { ok: false, code: "stale", message: "The frame this result was for was deleted." };
     if (!doc.layer(t.layerId)) return { ok: false, code: "stale", message: "The layer this result was for was deleted. Keep it as a new layer instead." };
-    let said = "";
-    const off = [editor.events.on("refused", (x) => void (said ||= x.message)), editor.events.on("notice", (x) => void (said ||= x.message))];
-    const ok = paintable(editor, t.layerId, t.frameId);
-    for (const f of off) f();
-    if (!ok) return { ok: false, code: "policy", message: said || "This layer can't be changed right now." };
+    const refused = paintRefusal(editor, t.layerId, t.frameId);
+    if (refused) return { ok: false, code: "policy", message: refused };
     const src = pixels(r);
     const e = doc.beginEdit(t.layerId, t.frameId, t.label);
     const dst = e.buffer.data;
@@ -172,7 +178,7 @@ export function commitReplace(editor: Editor, t: CommitTarget, r: AiRaster, mask
       }
     }
     e.touch({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
-    said = "";
+    let said = "";
     const offR = editor.events.on("refused", (x) => void (said ||= x.message));
     e.commit();
     offR();
@@ -198,6 +204,9 @@ export function commitFrames(editor: Editor, t: CommitTarget, rasters: readonly 
       return { ok: false, code: "stale", message: "A frame this result was for was deleted." };
     }
     if (!opts.into && !doc.can("frames")) return { ok: false, code: "policy", message: NO_FRAMES };
+    // The result is painted into the captured layer, so a locked or hidden layer refuses it like a brush.
+    const refused = paintRefusal(editor, t.layerId, t.frameId);
+    if (refused) return { ok: false, code: "policy", message: refused };
     const r0 = rasters[0]!;
     const x = Math.max(0, t.x);
     const y = Math.max(0, t.y);
