@@ -17,6 +17,8 @@ async function expectStableLayerRows(panel: Locator): Promise<void> {
     const thumb = row.querySelector(".thumb-box")!;
     const name = row.querySelector<HTMLElement>(".name")!;
     const action = row.querySelector("button.icon")!;
+    const slider = el.querySelector<HTMLInputElement>(".layer-props input")!;
+    const sliderInset = slider.offsetWidth - el.clientWidth;
     const offset = () => thumb.getBoundingClientRect().left - el.getBoundingClientRect().left;
     const start = offset();
     const failures: number[] = [];
@@ -25,6 +27,7 @@ async function expectStableLayerRows(panel: Locator): Promise<void> {
       for (let width = max; width >= min; width--) {
         el.style.setProperty(property, `${width}px`);
         if (Math.abs(offset() - start) > 0.5 || name.clientWidth > previousNameWidth ||
+            Math.abs(slider.offsetWidth - el.clientWidth - sliderInset) > 1 ||
             getComputedStyle(name.parentElement!).clipPath !== "none" ||
             (action.getBoundingClientRect().width && thumb.getBoundingClientRect().right >= action.getBoundingClientRect().left)) {
           failures.push(width);
@@ -38,6 +41,19 @@ async function expectStableLayerRows(panel: Locator): Promise<void> {
     return failures;
   });
   expect(failures).toEqual([]);
+}
+
+async function expectOpacitySliderWorks(panel: Locator, touch: boolean): Promise<void> {
+  const slider = panel.getByRole("slider", { name: "Layer opacity" });
+  const bounds = (await slider.boundingBox())!;
+  for (const ratio of [0.25, 0.75]) {
+    const position = { x: bounds.width * ratio, y: bounds.height / 2 };
+    await (touch ? slider.tap({ position }) : slider.click({ position }));
+    const value = await slider.inputValue();
+    expect(Math.abs(Number(value) - ratio * 100)).toBeLessThan(10);
+    await expect(slider).toHaveAttribute("aria-valuetext", `${value}%`);
+    await expect(panel.locator(".layer-props output")).toHaveText(`${value}%`);
+  }
 }
 
 test.describe("standalone editor", () => {
@@ -216,6 +232,7 @@ test.describe("standalone editor", () => {
     await row.locator(".layer-select").focus();
     await expectStableLayerRows(panel);
     await expect(row.getByRole("button", { name: "Layer 1", exact: true })).toBeVisible();
+    await expectOpacitySliderWorks(panel, false);
     await handle.press("End");
     await expect(handle).toHaveAttribute("aria-valuenow", "480");
     await expect(row.locator(".text")).toHaveCSS("clip-path", "none");
@@ -309,6 +326,7 @@ test.describe("standalone editor", () => {
       await expect(row.getByRole("button", { name: /^Hide / })).toBeInViewport({ ratio: 1 });
       await expect(row.getByRole("button", { name: /^Lock / })).toBeInViewport({ ratio: 1 });
       await expectStableLayerRows(panel);
+      await expectOpacitySliderWorks(panel, true);
     });
   });
 

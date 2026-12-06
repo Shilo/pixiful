@@ -2183,8 +2183,8 @@ export class Workspace {
     if (!editable) return;
     const layer = ed.activeLayer;
     if (!this.opacityRange) {
-      const range = h("input", { type: "range", min: 0, max: 100, "aria-label": "Layer opacity" });
-      const out = h("output", {});
+      const range = h("input", { id: "layer-opacity", type: "range", min: 0, max: 100, "aria-label": "Layer opacity" });
+      const out = h("output", { for: range.id, "aria-hidden": "true" });
       let editing: string | null = null;
       const begin = () => (editing ??= this.editor.activeLayerId);
       range.addEventListener("pointerdown", begin);
@@ -2192,19 +2192,25 @@ export class Workspace {
       range.addEventListener("blur", () => (editing = null));
       range.addEventListener("input", () => {
         begin();
-        out.textContent = `${range.value}%`;
+        this.updateOpacityReadout(range, out);
       });
       range.addEventListener("change", () => {
         const id = editing ?? this.editor.activeLayerId;
         this.attempt(() => this.setLayerOpacity(this.editor.doc, id, range.value));
         if (this.root.activeElement !== range) editing = null;
       });
-      e.layerProps.append(h("span", { class: "muted" }, "Opacity"), range, out);
+      e.layerProps.append(h("label", { class: "muted", for: range.id }, "Opacity"), out, range);
       this.opacityRange = range;
       this.opacityOut = out;
     }
     if (this.root.activeElement !== this.opacityRange) this.opacityRange.value = String(Math.round(layer.opacity * 100));
-    this.opacityOut!.textContent = `${this.opacityRange.value}%`;
+    this.updateOpacityReadout(this.opacityRange, this.opacityOut!);
+  }
+
+  private updateOpacityReadout(range: HTMLInputElement, out: HTMLOutputElement): void {
+    const percent = `${range.value}%`;
+    if (out.value !== percent) out.value = percent;
+    if (range.getAttribute("aria-valuetext") !== percent) range.setAttribute("aria-valuetext", percent);
   }
 
   private canRenameLayers(): boolean {

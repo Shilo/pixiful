@@ -61,5 +61,6 @@ test.describe("round-3 review regressions", () => {
     await page.keyboard.press("ArrowLeft");
     await expect(range).toBeFocused();
     await expect(range).toHaveValue("98");
+    await expect(range).toHaveAttribute("aria-valuetext", "98%");
   });
 });

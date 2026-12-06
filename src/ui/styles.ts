@@ -520,11 +520,14 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 
 @media (pointer: coarse) { .layer button.icon { width: 44px; height: 44px; } }
 .layer.hidden-layer .thumb, .layer.hidden-layer .name { opacity: 0.5; }
-.layer-props { flex: none; display: flex; align-items: center; gap: 10px; min-height: calc(var(--pixiful-ctl) + 12px); padding: 0 14px; border-top: 0.5px solid var(--pixiful-separator); }
+.layer-props {
+  flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px;
+  padding: 7px 14px 4px; border-top: 0.5px solid var(--pixiful-separator);
+}
 /* Short hosts: opacity stays in reach through the layer row; the list keeps its room. (After the base rule: same specificity.) */
 @container pe (max-height: 420px) { .layer-props { display: none; } }
-.layer-props input[type="range"] { flex: 1; width: auto; min-width: 0; }
-.layer-props output { width: 4ch; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
+.layer-props input[type="range"] { grid-column: 1 / -1; width: 100%; min-width: 0; }
+.layer-props output { text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* Measure names with both action columns and the name's 16px fade in the width budget. */
 .panel[data-measuring-layers] .layer-list { overflow-x: hidden; }
