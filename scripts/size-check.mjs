@@ -78,8 +78,13 @@ const sourcesOf = (f) => {
   try { return JSON.parse(read(`${f}.map`)).sources; } catch { return []; }
 };
 const AI_SOURCE = /src[\\/](ai|ui[\\/]ai)[\\/]/;
+// The guard reads source maps, so a file without one cannot be checked: fail closed.
+const unmapped = [...firstInteraction].filter((f) => !sourcesOf(f).length);
 const aiInInitial = [...firstInteraction].filter((f) => sourcesOf(f).some((s) => AI_SOURCE.test(s)));
-if (aiInInitial.length) {
+if (unmapped.length) {
+  failed = true;
+  console.log(`FAIL no source map to check for AI code (${unmapped.map((f) => relative(dist, f).replace(/\\/g, "/")).join(", ")})`);
+} else if (aiInInitial.length) {
   failed = true;
   console.log(`FAIL AI code is in the initial graph (${aiInInitial.map((f) => relative(dist, f).replace(/\\/g, "/")).join(", ")})`);
 } else console.log("ok   AI code (src/ai, src/ui/ai) stays out of the initial graph");
