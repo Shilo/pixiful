@@ -444,6 +444,10 @@ export class AiRuntime {
       return no("too-large", failureMessage({ code: "too-large" }, P, { limit: { width: limits.maxWidth, height: limits.maxHeight } }));
     }
     if (limits?.minSide && Math.min(width, height) < limits.minSide) return no("too-large", `${P} needs an area at least ${limits.minSide} pixels across. Select a larger area.`);
+    if (limits?.minArea && width * height < limits.minArea) {
+      const side = Math.ceil(Math.sqrt(limits.minArea));
+      return no("too-large", `${P} needs an area of at least ${side}×${side} pixels. Select a larger area or use a bigger canvas.`);
+    }
     if (action?.input === "image" && !target.hasPixels) return no("empty", "There's nothing here to change. Draw something first.");
     const ed = this.editor;
     if (!this.modes(scope, action?.output ?? "image", action, !!ed.doc.layer(ed.activeLayerId)).length) return no("policy", "This app doesn't allow AI to change this drawing.");

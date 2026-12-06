@@ -168,7 +168,8 @@ export interface AiModelInfo {
   readonly transparency: "native" | "none";    // "none" → core keys out a plain background when transparency is wanted
   readonly palette: "enforce" | "hint" | "none";
   /** Pixel models only: the largest source and output in document pixels. Core refuses larger edits before paying. */
-  readonly limits?: { readonly maxWidth: number; readonly maxHeight: number; readonly maxArea?: number; readonly minSide?: number };
+  readonly limits?: { readonly maxWidth: number; readonly maxHeight: number; readonly maxArea?: number; readonly minSide?: number; readonly minArea?: number };
+  // minSide: the shortest side the provider accepts; minArea: the smallest width × height. Core refuses smaller areas (`too-large`) before paying.
   readonly maxCount: number;                   // images per call
   readonly maxPromptLength?: number;           // default 1000
   readonly actions?: readonly AiActionInfo[];

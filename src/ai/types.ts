@@ -30,6 +30,8 @@ export interface AiLimits {
   readonly maxHeight: number;
   readonly maxArea?: number;
   readonly minSide?: number;
+  /** The smallest width × height the provider accepts. */
+  readonly minArea?: number;
 }
 
 /**

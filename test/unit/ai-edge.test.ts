@@ -445,6 +445,16 @@ describe("selection windows and odd shapes", () => {
     expect(rt.check(params({ model: m }))?.code).toBe("too-large");
     expect(fake.runs.length).toBe(0);
   });
+
+  it("refuses an area smaller than minArea before paying, naming the smallest square", async () => {
+    const { rt, params, fake } = setup();
+    const m = { ...pixelModel, limits: { maxWidth: 64, maxHeight: 64, minArea: 1000 } };
+    const f = rt.check(params({ model: m }));
+    expect(f).toMatchObject({ code: "too-large", message: "Fake needs an area of at least 32×32 pixels. Select a larger area or use a bigger canvas." });
+    await expect(rt.start(params({ model: m })).done).rejects.toMatchObject({ code: "too-large" });
+    expect(fake.runs.length).toBe(0);
+    expect(rt.check(params({ model: { ...m, limits: { ...m.limits, minArea: 256 } } }))).toBeNull();
+  });
 });
 
 describe("big documents (timed)", () => {
