@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import { offlineApp } from "./app/pwa-build.js";
+import { preloadEditorChunk } from "./app/preload-build.js";
 import { buildIdentity } from "./scripts/release-plan.mjs";
 import { minifyCssLiterals } from "./scripts/minify-css.mjs";
 
@@ -11,8 +12,8 @@ export default defineConfig({
   root: "app",
   base: process.env.BASE_PATH ?? "./",
   publicDir: "public",
-  define: { __PIXIFUL_VERSION__: JSON.stringify(version), __PIXIFUL_COMMIT__: JSON.stringify(commit ?? null) },
-  plugins: [offlineApp(version), minifyCssLiterals()],
+  define: { __PIXIFUL_VERSION__: JSON.stringify(version), __PIXIFUL_COMMIT__: JSON.stringify(commit ?? null), __PIXIFUL_LIB__: "false" },
+  plugins: [offlineApp(version), preloadEditorChunk(), minifyCssLiterals()],
   build: {
     outDir: "../dist-app",
     emptyOutDir: true,
