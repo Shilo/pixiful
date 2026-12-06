@@ -11,6 +11,7 @@ import { artworkCheckerSize, checkerStep, paintArtworkPreview } from "./transpar
 import { imageDownloadFormats, maxExportScale, defaultExportScale } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import type { Workspace } from "./workspace.js";
+import * as FileIO from "./file-io.js";
 
 export function openHostImageDownload(ws: Workspace, provider: NonNullable<PixelEditorOptions["imageDownload"]>): void {
   if (ws.cancelHostImageDownload) return;
@@ -208,7 +209,7 @@ export function openExportDialog(ws: Workspace): void {
       } },
       { label: "Download", primary: true, run: async () => {
         if (isAse()) {
-          const blob = await ws.exportImage({ format: "aseprite" });
+          const blob = await FileIO.exportImage(ws, { format: "aseprite" });
           return downloadBlob(blob, `${sanitizeFilename(name.value)}${ASEPRITE_EXTENSION}`);
         }
         const format = fmt.value as "png" | "gif" | "spritesheet";
@@ -217,7 +218,7 @@ export function openExportDialog(ws: Workspace): void {
         const slow = setTimeout(() => ws.notify(`Encoding ${format === "gif" ? "GIF" : "image"}…`), 250);
         let blob: Blob;
         try {
-          blob = await ws.exportImage({ format, scale: Number(scale.value), signal: controller.signal });
+          blob = await FileIO.exportImage(ws, { format, scale: Number(scale.value), signal: controller.signal });
         } finally {
           clearTimeout(slow);
           ws.exportAbort = null;

@@ -8,6 +8,7 @@ import { TOOLS, SIZE_PRESETS } from "./workspace-shared.js";
 import type { Workspace } from "./workspace.js";
 import * as Popovers from "./popovers.js";
 import * as MainMenu from "./main-menu.js";
+import * as FileIO from "./file-io.js";
 
 export function dialog(ws: Workspace, title: string, body: HTMLElement, actions: Array<{ label: string; primary?: boolean; danger?: boolean; run: (event: MouseEvent) => boolean | void | Promise<boolean | void> }>,
   options?: { focus?: (dialog: HTMLDialogElement) => HTMLElement | null | undefined; busy?: () => boolean;
@@ -182,7 +183,7 @@ export function openNewDialog(ws: Workspace): void {
         const [W, H] = f.read();
         if (!(await confirmDiscard(ws))) return false;
         const bg = bgSel.value === "white" ? 0xffffffff : bgSel.value === "secondary" ? ws.editor.secondary : undefined;
-        ws.newDocument(W, H, bg);
+        FileIO.newDocument(ws, W, H, bg);
       } },
     ],
   );

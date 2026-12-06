@@ -12,6 +12,7 @@ import * as ExportDialog from "./export-dialog.js";
 import * as RecoveryDialog from "./recovery-dialog.js";
 import * as Popovers from "./popovers.js";
 import type { Workspace } from "./workspace.js";
+import * as FileIO from "./file-io.js";
 
 export function openDocMenu(ws: Workspace): void {
   const ed = ws.editor;
@@ -28,9 +29,9 @@ export function openDocMenu(ws: Workspace): void {
       .filter((message): message is string => !!message)
       .map((note) => ({ note })),
     ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as const, kbd: `${mod}${alt}N`, run: () => Dialogs.openNewDialog(ws) }),
-    ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as const, kbd: `${mod}O`, run: () => ws.openFromPicker() }),
-    { label: ws.saveLabel, icon: "save", kbd: `${mod}S`, disabled: ws.hostSaveStatus === "saving", run: () => ws.save() },
-    ...row(!!ws.opts.onSave && ws.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download", run: () => ws.downloadProject() }),
+    ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as const, kbd: `${mod}O`, run: () => FileIO.openFromPicker(ws) }),
+    { label: ws.saveLabel, icon: "save", kbd: `${mod}S`, disabled: ws.hostSaveStatus === "saving", run: () => FileIO.save(ws) },
+    ...row(!!ws.opts.onSave && ws.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download", run: () => FileIO.downloadProject(ws) }),
     ...row(ws.canOpenExport, { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => ExportDialog.openExportDialog(ws) }),
     "sep",
     ...extra.filter((item) => item.section !== "app"),
@@ -48,8 +49,8 @@ export function openDocMenu(ws: Workspace): void {
       { label: doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", icon: "undo", kbd: `${mod}Z`, disabled: !doc.history.canUndo && !ed.floating, run: () => ws.undoAnnounced() },
       { label: doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", icon: "redo", kbd: `${mod}${shift}Z`, disabled: !doc.history.canRedo, run: () => ws.redoAnnounced() },
       "sep",
-      { label: "Cut", icon: "cut", kbd: `${mod}X`, disabled: !ed.selection && !ed.floating, run: () => ws.cut() },
-      { label: "Copy", icon: "duplicate", kbd: `${mod}C`, run: () => ws.copy() },
+      { label: "Cut", icon: "cut", kbd: `${mod}X`, disabled: !ed.selection && !ed.floating, run: () => FileIO.cut(ws) },
+      { label: "Copy", icon: "duplicate", kbd: `${mod}C`, run: () => FileIO.copy(ws) },
       "sep",
       ...row(selectionTools, { label: "Select all", icon: "select", kbd: `${mod}A`, disabled: !canSelect, run: () => ed.selectAll() }),
       ...row(selectionTools, { label: "Select everything else", icon: "select", kbd: `${shift}I`,

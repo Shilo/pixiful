@@ -4,10 +4,9 @@
  * (open, export, save) used by the custom element and the JS API.
  */
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
-import { PixelDocument, deserializeProject, parseHex, parsePaletteText, paletteToHexText, red, green, blue, TRANSPARENT, projectToJSON, spritesheet, flattenFrame, toHex, collectColors, DEFAULT_PALETTE, PROJECT_EXTENSION, type Color, type Layer } from "../core/index.js";
+import { PixelDocument, parseHex, paletteToHexText, red, green, blue, TRANSPARENT, toHex, collectColors, DEFAULT_PALETTE, type Color, type Layer } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
-import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
-import { ASEPRITE_ACCEPT, asepriteBytes, isAsepriteBlob, isAsepriteName, isAsepriteUrl, openAseprite, saveAseprite } from "../io/formats.js";
+import { downloadBlob, sanitizeFilename } from "../io/browser.js";
 import { createColorPicker } from "./colorpicker.js";
 import { alt, clear, dropdownButton, h, mod, setTip, shift, tip } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
@@ -32,6 +31,7 @@ import * as ExportDialog from "./export-dialog.js";
 import * as RecoveryDialog from "./recovery-dialog.js";
 import * as Popovers from "./popovers.js";
 import * as MainMenu from "./main-menu.js";
+import * as FileIO from "./file-io.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -311,7 +311,7 @@ export class Workspace {
     e.saveText = h("span", { class: "save-text" }, this.opts.saveLabel ?? "Save");
     e.saveCompactText = h("span", { class: "save-compact-text", hidden: true });
     e.saveIndicator = h("span", { class: "save-indicator", hidden: true, "aria-hidden": "true" });
-    e.saveBtn = h("button", { type: "button", class: "primary save-btn", hidden: !hostSaves, onclick: () => void this.save() }, e.saveText, e.saveCompactText, e.saveIndicator);
+    e.saveBtn = h("button", { type: "button", class: "primary save-btn", hidden: !hostSaves, onclick: () => void FileIO.save(this) }, e.saveText, e.saveCompactText, e.saveIndicator);
     const closeLabel = this.opts.closeLabel ?? "Close editor";
     const closeBtn = this.opts.onClose ? iconBtn("close", closeLabel, closeLabel.replaceAll("|", "/"), () => this.opts.onClose?.(), { class: "icon close-btn" }) : null;
     // When space is tight, panel shortcuts yield to the shared Panels menu.
@@ -1326,7 +1326,7 @@ export class Workspace {
     host.addEventListener("keyup", keyup);
     const blur = () => ed.releaseTool();
     window.addEventListener("blur", blur);
-    const paste = (ev: ClipboardEvent) => void this.onPaste(ev);
+    const paste = (ev: ClipboardEvent) => void FileIO.onPaste(this, ev);
     host.addEventListener("paste", paste as EventListener);
     this.disposers.push(() => {
       host.removeEventListener("keydown", keydown);
@@ -1347,7 +1347,7 @@ export class Workspace {
       ev.preventDefault();
       st.classList.remove("dragging");
       const file = ev.dataTransfer?.files?.[0];
-      if (file && this.editor.doc.can("replaceDocument")) void this.openFile(file);
+      if (file && this.editor.doc.can("replaceDocument")) void FileIO.openFile(this, file);
     });
     this.els.canvas.addEventListener("pointermove", () => (this.kbdCursor = false));
     const scheme = matchMedia("(prefers-color-scheme: dark)");
@@ -1450,7 +1450,7 @@ export class Workspace {
       if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
         ev.preventDefault();
         ev.stopPropagation();
-        void this.save();
+        void FileIO.save(this);
       }
       return;
     }
@@ -1484,14 +1484,14 @@ export class Workspace {
     if (cmd) {
       if (k === "z" && !ev.shiftKey) return handled(() => this.undoAnnounced());
       if ((k === "z" && ev.shiftKey) || k === "y") return handled(() => this.redoAnnounced());
-      if (k === "s") return handled(() => void this.save());
+      if (k === "s") return handled(() => void FileIO.save(this));
       if (k === "e" && ev.shiftKey) return handled(() => ExportDialog.openExportDialog(this));
-      if (k === "o") return handled(() => void this.openFromPicker());
+      if (k === "o") return handled(() => void FileIO.openFromPicker(this));
       if (k === "n" && ev.altKey) return handled(() => Dialogs.openNewDialog(this));
       if (k === "a") return handled(() => ed.selectAll());
       if (k === "d") return handled(() => ed.deselect());
-      if (k === "c") return handled(() => void this.copy());
-      if (k === "x") return handled(() => void this.cut());
+      if (k === "c") return handled(() => void FileIO.copy(this));
+      if (k === "x") return handled(() => void FileIO.cut(this));
       if (k === "0") return handled(() => this.viewport.fit());
       if (k === "'") return handled(() => this.toggleGrid());
       // Ctrl+V falls through to the paste event so system images arrive.
@@ -2886,7 +2886,7 @@ export class Workspace {
   paletteMenuItems(): MenuItem[] {
     const ed = this.editor;
     return [
-        { label: "Load palette…", icon: "folder", disabled: !ed.doc.can("palette"), run: () => void this.loadPalette() },
+        { label: "Load palette…", icon: "folder", disabled: !ed.doc.can("palette"), run: () => void FileIO.loadPalette(this) },
         { label: "Save palette", icon: "download", run: () => {
           const filename = `${sanitizeFilename(this.title)}.hex`;
           downloadBlob(new Blob([paletteToHexText(ed.doc.palette)], { type: "text/plain" }), filename);
@@ -3347,38 +3347,15 @@ export class Workspace {
   // ================================================================== file operations
 
   newDocument(width: number, height: number, background?: Color): void {
-    this.editor.doc.requireCapability("replaceDocument");
-    this.openGeneration++;
-    const doc = new PixelDocument({ width, height, palette: this.editor.doc.palette, background, history: this.historyOptions });
-    this.title = "Untitled";
-    this.setPanelEnabled(ANIMATE_PANEL.id, false, false);
-    this.framesDismissed = false;
-    this.editor.setDocument(doc);
+    return FileIO.newDocument(this, width, height, background);
   }
 
   async openFromPicker(): Promise<void> {
-    if (!this.allowed("replaceDocument")) return; // checked before the file chooser opens
-    const file = await pickFile(`image/png,image/gif,image/jpeg,image/webp,${PROJECT_EXTENSION},application/json,.json,${ASEPRITE_ACCEPT}`);
-    if (file) await this.openFile(file);
+    return FileIO.openFromPicker(this);
   }
 
   async openFile(file: File): Promise<void> {
-    if (!this.editor.doc.can("replaceDocument")) {
-      try {
-        this.editor.doc.requireCapability("replaceDocument");
-      } catch {
-        /* shown as a notice through the refusal event */
-      }
-      return;
-    }
-    if (!(await Dialogs.confirmDiscard(this))) return;
-    try {
-      await this.open(file);
-      this.title = file.name.replace(/\.(pxproj|json|png|gif|jpe?g|webp|aseprite|ase)$/i, "") || "Untitled";
-      this.queueRender();
-    } catch (e) {
-      this.notify(e instanceof Error ? e.message : "This file could not be opened.", "error");
-    }
+    return FileIO.openFile(this, file);
   }
 
   /** Opens an image or project; replaces the current document. */
@@ -3393,113 +3370,28 @@ export class Workspace {
    * overlap, only the most recent request is applied.
    */
   async open(source: ImageSource | { project: unknown }): Promise<void> {
-    this.editor.doc.requireCapability("replaceDocument");
-    const gen = ++this.openGeneration;
-    const apply = (doc: PixelDocument) => {
-      if (gen !== this.openGeneration) return; // superseded by a newer open or a host load
-      this.editor.doc.requireCapability("replaceDocument"); // the policy may have changed while loading
-      this.setDoc(doc);
-    };
-    const history = this.historyOptions;
-    if (source && typeof source === "object" && "project" in source) {
-      const p = source.project;
-      apply(await deserializeProject(typeof p === "string" ? p : p instanceof Blob ? await p.text() : (p as never), { history }));
-      return;
-    }
-    if (source instanceof Blob && (source.type === "application/json" || (source instanceof File && /\.(pxproj|json)$/i.test(source.name)))) {
-      apply(await deserializeProject(await source.text(), { history }));
-      return;
-    }
-    // A blob: or data: URL names no file type: its bytes tell.
-    if ((typeof source === "string" || source instanceof URL) && /^(blob|data):/i.test(String(source))) {
-      const blob = await fetch(String(source)).then((r) => r.blob(), () => null);
-      if (blob && (await isAsepriteBlob(blob))) source = blob;
-    }
-    // Aseprite sprites keep their layers, frames and timing; the codec loads only for them.
-    if ((source instanceof File && isAsepriteName(source.name)) || (source instanceof Blob && await isAsepriteBlob(source)) || ((typeof source === "string" || source instanceof URL) && isAsepriteUrl(source))) {
-      const bytes = await asepriteBytes(source as Blob | string | URL);
-      if (gen !== this.openGeneration) return;
-      apply(await openAseprite(bytes, { history }));
-      return;
-    }
-    const buf = await decodeImage(source as ImageSource);
-    if (gen !== this.openGeneration) return;
-    const doc = new PixelDocument({ width: buf.width, height: buf.height, palette: this.editor.doc.palette, history });
-    doc.layers[0]!.name = "Image";
-    doc.cel(doc.layers[0]!.id, doc.frames[0]!.id).data.set(buf.data);
-    apply(doc);
+    return FileIO.open(this, source);
   }
 
   /** Re-attaches a document kept across an element disconnect. */
   adoptDocument(doc: PixelDocument, title: string): void {
-    this.openGeneration++; // any open still loading must not replace this document
-    this.title = title;
-    this.setDoc(doc);
-  }
-
-  setDoc(doc: PixelDocument): void {
-    this.setPanelEnabled(ANIMATE_PANEL.id, false, false);
-    this.framesDismissed = false;
-    this.editor.setDocument(doc);
+    return FileIO.adoptDocument(this, doc, title);
   }
 
   async loadPalette(): Promise<void> {
-    if (!this.allowed("palette")) return; // checked before the file chooser opens
-    const file = await pickFile(".hex,.gpl,.txt,text/plain");
-    if (!file) return;
-    const colors = parsePaletteText(await file.text());
-    if (!colors.length) return this.notify("That file has no colors we can read. Try a .hex or .gpl palette file.", "error");
-    this.editor.doc.setPalette(colors, "Load palette");
-    this.notify(`Loaded ${colors.length} colors`);
+    return FileIO.loadPalette(this);
   }
 
   async exportImage(opts: ExportOptions = {}, source?: PixelDocument, frameId?: string): Promise<Blob> {
-    // Reads what is shown (including a floating paste) without placing it.
-    const doc = source ?? this.editor.doc;
-    // Validate before allocating anything.
-    const format = opts.format ?? "png";
-    if (format === "aseprite") {
-      if ((opts.scale ?? 1) !== 1 || opts.frame !== undefined || opts.columns !== undefined) throw new RangeError("An Aseprite file keeps every frame at its own size: scale, frame and columns do not apply.");
-      // A frozen copy: encoding awaits compression while the user may keep drawing.
-      return saveAseprite(source ?? doc.snapshot({ committed: true }));
-    }
-    if (format !== "png" && format !== "gif" && format !== "spritesheet") throw new TypeError(`Unknown export format "${String(format)}". Use "png", "gif", "spritesheet" or "aseprite".`);
-    const rawScale = opts.scale ?? 1;
-    if (!Number.isInteger(rawScale) || rawScale < 1) throw new RangeError("Export scale must be a whole number of 1 or more.");
-    if (opts.columns !== undefined && (!Number.isInteger(opts.columns) || opts.columns < 1 || opts.columns > doc.frames.length)) {
-      throw new RangeError(`Sprite sheet columns must be a whole number from 1 to ${doc.frames.length}.`);
-    }
-    if (opts.frame !== undefined && (!Number.isInteger(opts.frame) || opts.frame < 0 || opts.frame >= doc.frames.length)) {
-      throw new RangeError(`Frame must be a whole number from 0 to ${doc.frames.length - 1}.`);
-    }
-    const scale = rawScale;
-    const max = maxExportScale(doc, format, opts.columns);
-    if (scale > max) throw new RangeError(`That export would be too large for the browser. The largest scale for this ${format === "gif" ? "animation" : "image"} is ${max}×.`);
-    if (format === "gif") {
-      // Loaded on first GIF export only: keeps the encoder and its worker out of the editor chunk.
-      const { encodeDocumentGif } = await import("../io/gif-encode.js");
-      return encodeDocumentGif(doc, scale, opts.signal);
-    }
-    if (format === "spritesheet") return encodePng(spritesheet(doc, { scale, columns: opts.columns }).image);
-    const frame = opts.frame !== undefined ? doc.frames[opts.frame] : doc.frame(frameId ?? this.editor.activeFrameId);
-    if (!frame) throw new RangeError("No such frame");
-    return encodePng(flattenFrame(doc, frame.id, scale));
+    return FileIO.exportImage(this, opts, source, frameId);
   }
 
   async projectBlob(source?: PixelDocument): Promise<Blob> {
-    // Serialises a frozen copy, so autosave and host reads never place a
-    // floating paste and never mix revisions while compression awaits.
-    return new Blob([await projectToJSON(source ?? this.editor.doc.snapshot({ committed: true }))], { type: "application/json" });
+    return FileIO.projectBlob(this, source);
   }
 
   async downloadProject(): Promise<void> {
-    if (!this.allowed("export")) return;
-    this.editor.commitFloating();
-    const doc = this.editor.doc;
-    const revision = doc.history.revision;
-    downloadBlob(await this.projectBlob(), `${sanitizeFilename(this.title)}${PROJECT_EXTENSION}`);
-    // A project file never holds host draft records or keys, so it never marks a host session saved.
-    if (!this.opts.onSave && !doc.host && this.editor.doc === doc) this.editor.markSaved(revision);
+    return FileIO.downloadProject(this);
   }
 
   /** Checks a capability; a refusal is shown as a notice through the refusal event. */
@@ -3537,26 +3429,7 @@ export class Workspace {
    * format describes the same revision even if the user keeps drawing.
    */
   async buildSaveResult(): Promise<{ result: SaveResult; revision: number; doc: PixelDocument }> {
-    this.editor.commitFloating();
-    const doc = this.editor.doc;
-    const revision = doc.history.revision;
-    // Committed pixels only: a stroke still in progress is not part of `revision`, so it must not be in the file.
-    const snap = this.editor.doc.snapshot({ committed: true });
-    const frameId = this.editor.activeFrameId;
-    const [png, project] = await Promise.all([this.exportImage({ format: "png" }, snap, frameId), this.projectBlob(snap)]);
-    const result: SaveResult = {
-      png,
-      project,
-      // Encoded only if the host asks for it.
-      gif: snap.frames.length > 1 ? () => this.exportImage({ format: "gif" }, snap) : null,
-      aseprite: () => this.exportImage({ format: "aseprite" }, snap),
-      width: snap.width,
-      height: snap.height,
-      frames: snap.frames.length,
-      layers: snap.layers.length,
-      title: this.title,
-    };
-    return { result, revision, doc };
+    return FileIO.buildSaveResult(this);
   }
 
   // ---------------------------------------------------------------- host Save control
@@ -3667,90 +3540,7 @@ export class Workspace {
   }
 
   async save(): Promise<boolean> {
-    if (this.saving) return false;
-    if (this.editor.doc.host) {
-      // Host session: the host owns saving. Settle a floating paste at this gesture boundary,
-      // then ask the host (controller event "save-requested"); nothing is downloaded or marked saved here.
-      // While the host reports a save in progress, a second request is not sent.
-      if (this.hostSaveStatus === "saving") {
-        this.announce("Already saving");
-        return false;
-      }
-      // A floating block that would clip is never saved clipped, nor silently put back: the user
-      // places or cancels it first.
-      if (this.editor.floatingOverhangs) {
-        this.editor.events.emit("refused", { code: "clipped", message: "Place the selection inside the piece, or press Escape to cancel it, then save." });
-        return false;
-      }
-      if (!this.editor.commitFloating()) return false;
-      this.editor.events.emit("saverequest", undefined);
-      return false;
-    }
-    // Synchronous, inside the user's gesture: lets a host open a native save
-    // picker before transient user activation expires.
-    this.opts.onSaveStart?.();
-    if (!this.opts.onSave) {
-      await this.downloadProject();
-      return true;
-    }
-    this.saving = true;
-    const btn = this.els.saveBtn;
-    if (btn) {
-      btn.disabled = true;
-      this.els.saveText.textContent = "Saving…";
-      this.els.saveCompactText.hidden = true;
-      btn.setAttribute("aria-label", "Saving…");
-    }
-    try {
-      const { result, revision, doc } = await this.buildSaveResult();
-      await this.opts.onSave(result);
-      // Only the saved document's saved revision becomes clean.
-      if (this.editor.doc === doc) this.editor.markSaved(revision);
-      this.notify("Saved");
-      return true;
-    } catch (e) {
-      this.notify(`Could not save. Try again. ${e instanceof Error ? e.message : String(e)}`, "error");
-      return false;
-    } finally {
-      this.saving = false;
-      this.renderSaveButton();
-    }
-  }
-
-  async copy(): Promise<void> {
-    const buf = this.editor.copy();
-    if (buf) {
-      // The editor clipboard is ready now. A delayed system write must not replace a newer notice.
-      const { doc, activeFrameId, floating, selection } = this.editor;
-      this.notify(floating ? "Copied floating pixels" : selection ? "Copied selection"
-        : doc.frames.length > 1 ? `Copied layer, frame ${doc.frameIndex(activeFrameId) + 1}` : "Copied layer");
-      await copyImageToClipboard(buf);
-    }
-  }
-
-  async cut(): Promise<void> {
-    const buf = this.editor.cut();
-    if (buf) await copyImageToClipboard(buf);
-  }
-
-  async onPaste(ev: ClipboardEvent): Promise<void> {
-    const t = ev.composedPath()[0] as HTMLElement | undefined;
-    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
-    ev.preventDefault();
-    const file = imageFromClipboardEvent(ev);
-    try {
-      if (file) {
-        const buf = await decodeImage(file);
-        this.editor.paste(buf, this.editor.doc.host ? undefined : { x: 0, y: 0 });
-        if (buf.width > this.editor.doc.width || buf.height > this.editor.doc.height) {
-          this.notify(`The ${buf.width} × ${buf.height} image extends past the canvas. Placing it trims the edges.`);
-        }
-      } else {
-        this.editor.paste();
-      }
-    } catch (e) {
-      this.notify(e instanceof Error ? e.message : "Could not paste.", "error");
-    }
+    return FileIO.save(this);
   }
 
   info(): DocumentInfo {
@@ -3848,7 +3638,7 @@ export class Workspace {
       const ctl = new HostController({
         editor: this.editor,
         viewport: this.viewport,
-        adoptDocument: (doc, title) => this.adoptDocument(doc, title),
+        adoptDocument: (doc, title) => FileIO.adoptDocument(this, doc, title),
         setTool: (t) => this.setTool(t),
         undoAnnounced: () => this.undoAnnounced(),
         redoAnnounced: () => this.redoAnnounced(),
