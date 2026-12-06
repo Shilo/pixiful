@@ -219,6 +219,44 @@ describe("runs", () => {
     expect(fake.verifies).toBe(1);
   });
 
+  it("runs the key check for a network failure the adapter already classified", async () => {
+    const { rt, params, fake } = setup({ error: new AiError("network", "Failed to fetch"), verifyError: new AiError("auth", "401") });
+    await expect(rt.start(params()).done).rejects.toMatchObject({ code: "auth" });
+    expect(fake.runs.length).toBe(1);
+    expect(fake.verifies).toBe(1);
+  });
+
+  it("reports timeout when the adapter answers its own abort with cancelled", async () => {
+    vi.useFakeTimers();
+    const { rt, params, fake } = setup();
+    const inner = await fake.definition.connect(KEY);
+    fake.definition.connect = async () => ({
+      ...inner,
+      run: (_req, ctx) => new Promise((_, reject) => ctx.signal.addEventListener("abort", () => reject(new AiError("cancelled", "aborted")))),
+    });
+    const h = rt.start(params({ model: { ...pixelModel, timeoutMs: 1000 } }));
+    const done = expect(h.done).rejects.toMatchObject({ code: "timeout" });
+    await vi.advanceTimersByTimeAsync(1001);
+    await done;
+  });
+
+  it("classifies connect failures with the key redacted, also when saving a key", async () => {
+    const plain = "0f3c-plain-key-without-a-known-shape";
+    const { rt, params, fake, storage } = setup();
+    await storage.setKey("fake", plain, "session");
+    fake.definition.connect = async (k) => {
+      throw new Error(`cannot use ${k}`);
+    };
+    const e = await rt.start(params()).done.catch((x) => x);
+    expect(e).toMatchObject({ name: "AiError", code: "unavailable" });
+    expect(JSON.stringify({ ...e, message: e.message })).not.toContain(plain);
+    fake.definition.connect = async () => {
+      throw new TypeError("Failed to fetch dynamically imported module");
+    };
+    await expect(rt.saveKey(fake.definition, plain, "session")).rejects.toMatchObject({ name: "AiError", code: "network" });
+    await expect(rt.models(fake.definition)).rejects.toMatchObject({ name: "AiError" });
+  });
+
   it("keeps network when the key check passes", async () => {
     const { rt, params, fake } = setup({ error: new TypeError("Failed to fetch") });
     await expect(rt.start(params()).done).rejects.toMatchObject({ code: "network" });

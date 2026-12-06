@@ -4,7 +4,7 @@
  * else pays for it. The key stays in the host's SDK instance (auth "host").
  * See docs/architecture/ai-providers.md §4.4.
  */
-import { AiError, redact } from "./ai-http.js";
+import { AiError, redact } from "./ai-error.js";
 import type { AiModelInfo, AiProviderDefinition, AiWarning } from "./types.js";
 
 export interface AiSdkFile {

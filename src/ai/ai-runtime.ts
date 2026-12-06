@@ -9,7 +9,7 @@ import type { PixelDocument } from "../core/document.js";
 import type { Editor } from "../editor/editor.js";
 import { browserCodec } from "./ai-codec.js";
 import { commitFrames, commitNewLayer, commitReplace, generatedName } from "./ai-commit.js";
-import { AiError, isAiError, redact } from "./ai-http.js";
+import { AiError, isAiError, redact } from "./ai-error.js";
 import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js";
 import type {
   AiAccount, AiActionInfo, AiActivity, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence,
@@ -244,7 +244,12 @@ export class AiRuntime {
     const k = key.trim();
     if (!k) throw fail("auth", "Paste a key first.");
     if (def.key?.format && !def.key.format.test(k)) throw fail("auth", `That doesn't look like a ${def.label} key.`);
-    const provider = await def.connect(k);
+    let provider: AiProvider;
+    try {
+      provider = await def.connect(k);
+    } catch (e) {
+      throw this.failure(e, def.label, k, null);
+    }
     const account = await this.free(def, k, (s) => (provider.verify ? provider.verify(s) : Promise.resolve()));
     const s = this.options.storage;
     if (s) await s.setKey(def.id, k, persistence);
@@ -301,11 +306,16 @@ export class AiRuntime {
     if (def.auth === "key" && !key) throw fail("auth", `Add a ${def.label} key in AI providers to start.`);
     let c = this.connections.get(def.id);
     if (!c || c.key !== key) {
-      const entry: Connection = { key, provider: def.connect(key) };
+      const entry: Connection = { key, provider: (async () => def.connect(key))() };
       entry.provider.catch(() => this.connections.get(def.id) === entry && this.connections.delete(def.id));
       this.connections.set(def.id, (c = entry));
     }
-    return { provider: await c.provider, key };
+    try {
+      return { provider: await c.provider, key };
+    } catch (e) {
+      // Classified here, while the key is known, so a thrown message never carries it.
+      throw this.failure(e, def.label, key, null);
+    }
   }
 
   /** Runs a free read with its own timeout, aborted on destroy; failures are classified. */
