@@ -48,8 +48,9 @@ Round-4 port changes (6 December 2026), from the API challenge ([public-api §9]
 28. **Host sign-in failures.** For `auth: "host"` or `"none"`, an `auth` error shows the provider's own message (bounded as in ruling 17), or "{P} needs you to sign in again.", and never a **Fix key** button: there is no key to fix.
 29. **Unknown error codes.** A provider error whose code this version doesn't know (from a newer port) becomes `unavailable`, in the run and in `onActivity`, with the original code at the start of `detail`. There is no port version number: the port is experimental until 1.0, and older cores ignore fields they don't know.
 30. **Provider text is bounded and plain.** Model, action and option labels (60 characters), descriptions, hints and notice lines (300), warnings (200), and taglines, origins, cost text and account summaries (100) are clipped with "…", and have control and bidirectional control characters turned into spaces. `key.getUrl` and `links.*` must be `https:`; any other link is dropped. Redaction also covers the `Key <token>` header form (fal) and `r8_`, `hf_` and `xai-` keys.
-31. **Progress.** `AiProgress.fraction` is clamped to 0–1; a value that is not a number is dropped.
-32. **Action hints for PixelLab's newer endpoints.** `AiActionInfo` gains `insert: "between"` (only the current and next frame are sent; the result frames go between them; refused on the last frame), `commit: "new-layer"` (Keep defaults to a new layer), `maxPromptLength` (overrides the model's) and `group` (`"Fix"`, `"Redraw"` or `"Frames"` in the More list). `AiRequest.current` is the index of the person's frame in `frames`.
+31. **The AI SDK bridge never hides other providers.** A model with a spec version the bridge doesn't know still yields a definition; its `connect` throws `unsupported`, so only that row breaks, visibly. `fromAiSdkImageModel((key) => model, { ..., origin })` is a BYOK form (`auth: "key"`) that builds the model from the user's key when the provider connects.
+32. **Progress.** `AiProgress.fraction` is clamped to 0–1; a value that is not a number is dropped.
+33. **Action hints for PixelLab's newer endpoints.** `AiActionInfo` gains `insert: "between"` (only the current and next frame are sent; the result frames go between them; refused on the last frame), `commit: "new-layer"` (Keep defaults to a new layer), `maxPromptLength` (overrides the model's) and `group` (`"Fix"`, `"Redraw"` or `"Frames"` in the More list). `AiRequest.current` is the index of the person's frame in `frames`.
 
 ### Breaking changes in this round
 
@@ -406,6 +407,8 @@ export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: {
   mask?: "transparent" | "white";              // opt in only when the host knows the model's convention
   providerOptions?: Record<string, Record<string, unknown>>;
 }): AiProviderDefinition;                        // auth "host": the key lives in the host's SDK instance
+// BYOK (round 4): fromAiSdkImageModel((key) => model, { ...info, origin, key?, links? }) is auth "key".
+// An unknown spec version no longer throws here; connect throws "unsupported".
 ```
 
 **Decision: ship it in v1, on its own subpath, built last.**

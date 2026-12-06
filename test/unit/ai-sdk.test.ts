@@ -23,8 +23,26 @@ const ctx = (): AiRunContext => ({ signal: new AbortController().signal, fetch: 
 const req = (extra: Partial<AiRequest> = {}): AiRequest => ({ model: "flux", prompt: "a cat", size: { width: 32, height: 16 }, background: "transparent", count: 1, ...extra });
 
 describe("fromAiSdkImageModel", () => {
-  it("throws at creation for an unknown spec version", () => {
-    expect(() => fromAiSdkImageModel(model("v5").m, { id: "x", label: "X" })).toThrow("This AI SDK image model uses spec v5. Update Pixiful.");
+  it("never throws at creation for an unknown spec version: connect fails as unsupported, so other providers stay", async () => {
+    const def = fromAiSdkImageModel(model("v5").m, { id: "x", label: "X" });
+    expect(def).toMatchObject({ id: "x", auth: "host" });
+    await expect(def.connect(null)).rejects.toMatchObject({ name: "AiError", code: "unsupported", message: "This AI SDK image model uses spec v5. Update Pixiful." });
+  });
+
+  it("BYOK: a model factory makes an auth \"key\" definition that builds the model from the user's key at connect", async () => {
+    const { m, calls } = model("v3");
+    const keys: string[] = [];
+    const def = fromAiSdkImageModel((key) => (keys.push(key), m), {
+      id: "fal", label: "fal", origin: "fal.run", key: { label: "API key", getUrl: "https://fal.ai/dashboard/keys" }, links: { terms: "https://fal.ai/terms" },
+    });
+    expect(def).toMatchObject({ id: "fal", auth: "key", origin: "fal.run", key: { getUrl: "https://fal.ai/dashboard/keys" }, links: { terms: "https://fal.ai/terms" } });
+    expect(keys).toEqual([]);
+    const provider = await def.connect("fal-key-123");
+    expect(keys).toEqual(["fal-key-123"]);
+    await provider.run(req(), ctx());
+    expect(calls).toHaveLength(1);
+    const odd = fromAiSdkImageModel(() => model("v9").m, { id: "y", label: "Y", origin: "y.test" });
+    await expect(odd.connect("k")).rejects.toMatchObject({ code: "unsupported" });
   });
 
   it("describes the model: v2 cannot edit, mask only when opted in", async () => {

@@ -492,7 +492,7 @@ This example and the provider written from scratch below are compiled by `npm ru
 
 The helpers make no assumptions about the provider: no label, no message table. The subpath is about 1.9 KiB gzip and shares its chunk with the built-in adapters.
 
-**A Vercel AI SDK image model.** The bridge is structural: Pixiful never imports the SDK, and the key stays in your SDK instance, so the definition is `auth: "host"`. It accepts image model specification `v2` to `v4` and throws at creation for any other version.
+**A Vercel AI SDK image model.** The bridge is structural: Pixiful never imports the SDK. Given a model, the key stays in your SDK instance, so the definition is `auth: "host"`. It accepts image model specification `v2` to `v4`; for any other version the definition is still created, and connecting fails as `unsupported` ("This AI SDK image model uses spec v5. Update Pixiful."), so only that provider is affected.
 
 ```ts
 import { createOpenAI } from "@ai-sdk/openai";
@@ -512,6 +512,19 @@ await createPixelEditor(container, { ai: { providers: [gptImage] } });
 ```
 
 The bridge sends the nearest common aspect ratio (1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9 or 21:9), never the raw document size. For a model that takes exact sizes, pass `size: (target) => \`${w}x${h}\`` to choose the size yourself; the bridge then sends `size` and no ratio. Sources over 1024 pixels on a side are box-downscaled first. v3 and v4 models receive the source as a PNG file and can edit; v2 models can only create. Set `mask: "white"` or `"transparent"` only when you know the model's mask convention. `providerOptions` passes through. Results are resampled by the editor, warnings are shown, and token usage is reported as cost. The SDK's own retries do not apply, because the bridge calls `doGenerate` directly. The SDK does its own fetching, so Pixiful's request hygiene (no cookies, no referrer, redirects refused) does not apply to it; configure the SDK if you need that.
+
+**Each user's own key through the AI SDK.** Pass a function instead of a model, and the definition is `auth: "key"`: the user pastes a key in AI providers, and the function builds the model from it when the provider connects. Give `origin` (required here, because the model doesn't exist yet), and optionally `key` (`label`, `getUrl`, `format`) and `links`. There is no free key check, so a wrong key shows up on the first run. Any AI SDK image provider whose API allows browser requests (CORS) works this way.
+
+```ts
+import { createFal } from "@ai-sdk/fal";
+
+const fal = fromAiSdkImageModel((key) => createFal({ apiKey: key }).image("fal-ai/flux/schnell"), {
+  id: "fal",
+  label: "fal",
+  origin: "fal.run",
+  key: { label: "API key", getUrl: "https://fal.ai/dashboard/keys" },
+});
+```
 
 **A third-party provider from scratch.** No dependency on the SDK or on Pixiful's adapters; only `AiError` is imported, and even that is optional (`pixiful/ai/http`, above, saves the status mapping and redaction):
 

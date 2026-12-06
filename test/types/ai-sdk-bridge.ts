@@ -105,6 +105,12 @@ declare const v4: ImageModelV4;
 export const mirrors: AiSdkImageModelLike[] = [v2, v3, v4];
 export const bridged = () => [fromAiSdkImageModel(v2, { id: "v2", label: "V2" }), fromAiSdkImageModel(v3, { id: "v3", label: "V3", mask: "transparent" }), fromAiSdkImageModel(v4, { id: "v4", label: "V4" })];
 
+// BYOK: the user's key builds the model (for example `(key) => createFal({ apiKey: key }).image(id)`); origin is required.
+declare const createModel: (o: { apiKey: string }) => ImageModelV3;
+export const byok = () => fromAiSdkImageModel((key) => createModel({ apiKey: key }), { id: "fal", label: "fal", origin: "fal.run", key: { getUrl: "https://fal.ai/dashboard/keys" } });
+// @ts-expect-error the key form must say where requests go
+export const byokWithoutOrigin = () => fromAiSdkImageModel((key) => createModel({ apiKey: key }), { id: "fal", label: "fal" });
+
 // A future spec version must not compile silently.
 declare const v5: Omit<ImageModelV4, "specificationVersion"> & { readonly specificationVersion: "v5" };
 // @ts-expect-error spec v5 is not supported yet

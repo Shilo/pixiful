@@ -1,12 +1,13 @@
 /**
  * Entry `pixiful/ai/ai-sdk`: turns any AI SDK image model (spec v2–v4) into a
  * Pixiful provider. Structural only: it never imports the SDK, so nothing
- * else pays for it. The key stays in the host's SDK instance (auth "host").
+ * else pays for it. The key stays in the host's SDK instance (auth "host"),
+ * or the user pastes their own and a model factory builds the model (auth "key").
  * See docs/architecture/ai-providers.md §4.4.
  */
 import { AiError } from "./ai-error.js";
 import { chooseRatio, fitMask, fitSource } from "./ai-image.js";
-import type { AiErrorCode, AiModelInfo, AiProviderDefinition, AiWarning } from "./types.js";
+import type { AiErrorCode, AiModelInfo, AiProvider, AiProviderDefinition, AiWarning } from "./types.js";
 
 export interface AiSdkFile {
   type: "file";
@@ -69,21 +70,34 @@ function warning(w: unknown): AiWarning {
   return { code: typeof o.type === "string" ? o.type : "warning", message };
 }
 
-export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: AiSdkBridgeInfo): AiProviderDefinition {
-  const v = model.specificationVersion as string;
-  if (v !== "v2" && v !== "v3" && v !== "v4") throw new Error(`This AI SDK image model uses spec ${v}. Update Pixiful.`);
-  const edit = v === "v2" || info.model?.edit === "none" ? "none" : info.mask ? "mask" : "source";
-  const modelInfo: AiModelInfo = {
-    kind: "image", palette: "hint",
-    maxCount: typeof model.maxImagesPerCall === "number" ? model.maxImagesPerCall : 1,
-    ...info.model, id: info.model?.id ?? model.modelId, label: info.model?.label ?? info.label, edit,
-  };
-  return {
-    id: info.id,
-    label: info.label,
-    origin: info.origin ?? model.provider,
-    auth: "host",
-    connect: async () => ({
+/** The BYOK form: the user's key builds the model, so the definition must say where requests go. */
+export interface AiSdkKeyInfo extends AiSdkBridgeInfo {
+  /** Shown before the first send, for example "fal.run". */
+  origin: string;
+  key?: AiProviderDefinition["key"];
+  links?: AiProviderDefinition["links"];
+}
+
+/**
+ * A Pixiful provider definition for an AI SDK image model. Given the model, the key stays in the
+ * host's SDK instance (auth "host"). Given `(key) => model`, the user pastes their own key and the
+ * model is built from it when the provider connects (auth "key"). A spec version this bridge doesn't
+ * know fails at connect as "unsupported", so only this provider is affected.
+ */
+export function fromAiSdkImageModel(model: (key: string) => AiSdkImageModelLike, info: AiSdkKeyInfo): AiProviderDefinition;
+export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: AiSdkBridgeInfo): AiProviderDefinition;
+export function fromAiSdkImageModel(source: AiSdkImageModelLike | ((key: string) => AiSdkImageModelLike), info: AiSdkBridgeInfo & Partial<AiSdkKeyInfo>): AiProviderDefinition {
+  const keyed = typeof source === "function";
+  const provider = (model: AiSdkImageModelLike): AiProvider => {
+    const v = model.specificationVersion as string;
+    if (v !== "v2" && v !== "v3" && v !== "v4") throw new AiError("unsupported", `This AI SDK image model uses spec ${v}. Update Pixiful.`);
+    const edit = v === "v2" || info.model?.edit === "none" ? "none" : info.mask ? "mask" : "source";
+    const modelInfo: AiModelInfo = {
+      kind: "image", palette: "hint",
+      maxCount: typeof model.maxImagesPerCall === "number" ? model.maxImagesPerCall : 1,
+      ...info.model, id: info.model?.id ?? model.modelId, label: info.model?.label ?? info.label, edit,
+    };
+    return {
       models: () => [modelInfo],
       async run(req, ctx) {
         const { width: w, height: h } = req.size;
@@ -121,6 +135,13 @@ export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: AiSdkBridg
           ...(total !== undefined && { cost: { units: { amount: total, unit: "tokens" } } }),
         };
       },
-    }),
+    };
   };
+  return {
+    id: info.id,
+    label: info.label,
+    origin: info.origin ?? (keyed ? info.id : source.provider),
+    ...(keyed ? { auth: "key", key: info.key, links: info.links } : { auth: "host" }),
+    connect: async (key) => provider(keyed ? source(key!) : source),
+  } as AiProviderDefinition;
 }
