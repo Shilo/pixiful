@@ -15,7 +15,7 @@ import { ASEPRITE_ACCEPT, ASEPRITE_EXTENSION, asepriteBytes, isAsepriteBlob, isA
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { pixifulVersion, pixifulVersionDetails } from "../version.js";
 import { createColorPicker } from "./colorpicker.js";
-import { alt, clear, dropdownButton, h, isMac, mod, shift, tip } from "./dom.js";
+import { alt, clear, describeTip, dropdownButton, h, isMac, mod, setTip, shift, tip } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls, selectBox } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
@@ -1790,8 +1790,8 @@ export class Workspace {
     // Once this document has history the buttons stay, enabled or not, so nothing jumps about.
     if (!e.undo.disabled || !e.redo.disabled) this.hasHistory = true;
     this.app.classList.toggle("has-history", this.hasHistory);
-    e.undo.dataset.tip = tip(doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", `${mod}Z`);
-    e.redo.dataset.tip = tip(doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", `${mod}${shift}Z`);
+    setTip(e.undo, tip(doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", `${mod}Z`));
+    setTip(e.redo, tip(doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", `${mod}${shift}Z`));
     e.dirtyDot.hidden = !ed.dirty;
     e.docName.textContent = this.title;
     if (this.title !== this.shownTitle) {
@@ -1800,7 +1800,8 @@ export class Workspace {
       this.app.dispatchEvent(new CustomEvent("pixiful-title", { detail: this.title, bubbles: true, composed: true }));
     }
     e.docBtn.setAttribute("aria-label", `Main menu: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
-    e.docBtn.dataset.tip = tip(this.title, undefined, ed.doc.can("replaceDocument") ? (ed.dirty ? "Not saved yet · new, open, save and resize" : "New, open, save and resize") : "Editor commands and recovery");
+    setTip(e.docBtn, tip(this.title, undefined, ed.doc.can("replaceDocument") ? (ed.dirty ? "Not saved yet · new, open, save and resize" : "New, open, save and resize") : "Editor commands and recovery"));
+    if (this.recoveryAttention && e.docBtn.getAttribute("aria-description") !== this.recoveryAttention) e.docBtn.setAttribute("aria-description", this.recoveryAttention);
     // Export becomes the filled primary button once there is something to export.
     if (e.exportBtn.classList.contains("export-btn")) e.exportBtn.classList.toggle("primary", this.hasArt && !this.saveShown);
     // File actions follow the host policy: an action the policy refuses is not offered.
@@ -1839,24 +1840,9 @@ export class Workspace {
     if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
     if (this.timelineAvailable && doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.setPanelEnabled(ANIMATE_PANEL.id, true, false);
     if (this.syncPanels()) this.queuePanelLayout();
-    this.panels.get(LAYERS_PANEL.id)!.shortcut!.dataset.tip = tip(LAYERS_PANEL.label, undefined,
-      doc.layers.length > 1 ? `${doc.layers.length} layers · stack parts of your drawing` : "Stack parts of your drawing");
+    setTip(this.panels.get(LAYERS_PANEL.id)!.shortcut!, tip(LAYERS_PANEL.label, undefined,
+      doc.layers.length > 1 ? `${doc.layers.length} layers · stack parts of your drawing` : "Stack parts of your drawing"));
     e.onionBtn.setAttribute("aria-pressed", String(ed.onionSkin));
-    this.describeTips();
-  }
-
-  /**
-   * Gives assistive technology what a tooltip shows sighted users: each control's shortcut
-   * and one-line explanation become its accessible description (its name stays its label).
-   */
-  private describeTips(scope: ParentNode = this.app): void {
-    for (const el of scope.querySelectorAll<HTMLElement>("[data-tip]")) {
-      const [, key, about] = el.dataset.tip!.split("|");
-      const text = [key, about].filter(Boolean).join(". ");
-      if (text) {
-        if (el.getAttribute("aria-description") !== text) el.setAttribute("aria-description", text);
-      } else if (el.hasAttribute("aria-description")) el.removeAttribute("aria-description");
-    }
   }
 
   private framesDismissed = false;
@@ -2004,7 +1990,7 @@ export class Workspace {
     this.els.toolbarFit.hidden = !chrome?.fitLabel;
     if (chrome?.fitLabel) {
       this.els.toolbarFit.setAttribute("aria-label", chrome.fitLabel);
-      this.els.toolbarFit.dataset.tip = tip(chrome.fitLabel.replaceAll("|", "/"), "0");
+      setTip(this.els.toolbarFit, tip(chrome.fitLabel.replaceAll("|", "/"), "0"));
     }
     const text = chrome?.status?.text ?? "";
     this.els.hostStatus.dataset.tone = chrome?.status?.tone ?? "info";
@@ -2039,7 +2025,7 @@ export class Workspace {
         const glyph = button.querySelector(".tool-glyph")!;
         if (activeHostTool) glyph.replaceChildren(hostIcon(activeHostTool.icon));
         else glyph.innerHTML = icon(activeTool?.icon ?? "hand");
-        button.dataset.tip = tip("Tool options", undefined, label.replaceAll("|", "/"));
+        setTip(button, tip("Tool options", undefined, label.replaceAll("|", "/")));
       }
       this.fillOptions(this.els.nativeOptions, false, hostName);
     }
@@ -2332,21 +2318,21 @@ export class Workspace {
           const { name: title, visible, locked, alphaLocked, opacity } = current;
           li.classList.toggle("hidden-layer", !visible);
           if (!name.firstElementChild && name.textContent !== title) name.textContent = title;
-          select.dataset.tip = tip(title, undefined, selectDetails);
+          setTip(select, tip(title, undefined, selectDetails));
           const state = [locked ? "Locked" : "", visible ? "" : "Hidden"].filter(Boolean).join(" · ");
           const sub = state || (alphaLocked ? "Draw only on existing pixels" : opacity < 1 ? `${Math.round(opacity * 100)}%` : "");
           if (caption.textContent !== sub) caption.textContent = sub;
           const eyeLabel = `${visible ? "Hide" : "Show"} ${title}`;
           if (eye && eye.getAttribute("aria-label") !== eyeLabel) {
             eye.setAttribute("aria-label", eyeLabel);
-            eye.dataset.tip = visible ? "Hide" : "Show";
+            setTip(eye, visible ? "Hide" : "Show");
             eye.innerHTML = icon(visible ? "eye" : "eyeOff");
           }
           const lockLabel = `${locked ? "Unlock" : "Lock"} ${title}`;
           if (lock && lock.getAttribute("aria-label") !== lockLabel) {
             lock.setAttribute("aria-label", lockLabel);
             lock.setAttribute("aria-pressed", String(locked));
-            lock.dataset.tip = locked ? "Unlock" : tip("Lock", undefined, "Protect this layer from changes");
+            setTip(lock, locked ? "Unlock" : tip("Lock", undefined, "Protect this layer from changes"));
             lock.innerHTML = icon(locked ? "lock" : "unlock");
           }
         });
@@ -3056,7 +3042,6 @@ export class Workspace {
       if (pop.isConnected && anchor.isConnected) place();
     };
     anchor.setAttribute("aria-expanded", "true");
-    this.describeTips(pop);
     this.popover = pop;
     this.popoverAnchor = anchor;
     this.popoverKeepOpen = keepOpen;
@@ -3157,6 +3142,8 @@ export class Workspace {
   }
 
   private recoveryNoticeShown = false;
+  /** The Main menu description while recoverable work waits (it replaces the tooltip line). */
+  private recoveryAttention: string | null = null;
 
   refreshRecoveryAttention(): void {
     const provider = this.opts.recovery;
@@ -3165,8 +3152,10 @@ export class Workspace {
     const pending = provider.list().some((entry) => entry.attention && !entry.unavailable);
     const text = provider.labels?.attention ?? "Recoverable work is available.";
     recoveryBadge.hidden = !pending;
+    this.recoveryAttention = pending ? text : null;
+    // While work is waiting, the description says so instead of repeating the tooltip.
     if (pending) docBtn.setAttribute("aria-description", text);
-    else docBtn.removeAttribute("aria-description");
+    else describeTip(docBtn);
     if (!pending) this.recoveryToast.hide();
     else if (!this.recoveryNoticeShown) {
       this.recoveryNoticeShown = true;
@@ -3559,7 +3548,7 @@ export class Workspace {
       add.disabled = current() >>> 24 === 0; // the empty color is not a palette color
       pin.setAttribute("aria-pressed", String(this.colorsPinned));
       pin.setAttribute("aria-label", "Pin colors");
-      pin.dataset.tip = this.colorsPinned ? "Unpin colors" : tip("Pin colors", undefined, "Stays open while you draw");
+      setTip(pin, this.colorsPinned ? "Unpin colors" : tip("Pin colors", undefined, "Stays open while you draw"));
       const cur = current();
       let tabbable = false;
       for (const b of grid.querySelectorAll<HTMLElement>(".swatch")) {
@@ -3940,7 +3929,6 @@ export class Workspace {
     };
     d.addEventListener("close", settle);
     this.app.append(scrim);
-    this.describeTips(d);
     d.show();
     this.transientDialogs.add(dismiss);
     (options?.focus?.(d) ?? d.querySelector<HTMLElement>("[autofocus]"))?.focus({ preventScroll: true });
@@ -4877,7 +4865,6 @@ export class Workspace {
     const compact = pending && !inline ? null : this.hostSaveControl?.compactLabel;
     const detail = [inline && this.hostSaveMessage, this.hostSaveControl?.detail].filter(Boolean).join(" ");
     const shortcut = `${mod}S`;
-    btn.setAttribute("aria-description", [shortcut, detail].filter(Boolean).join(". "));
     const indicator = this.els.saveIndicator;
     const visualState = this.hostSaveStatus;
     indicator.hidden = !inline || visualState === "idle";
@@ -4889,7 +4876,8 @@ export class Workspace {
     if (this.els.saveCompactText.textContent !== (compact ?? "")) this.els.saveCompactText.textContent = compact ?? "";
     this.els.saveCompactText.hidden = !compact;
     btn.setAttribute("aria-label", text);
-    btn.dataset.tip = tip(label.replaceAll("|", "/"), shortcut, detail.replaceAll("|", "/"));
+    setTip(btn, tip(label.replaceAll("|", "/"), shortcut, detail.replaceAll("|", "/")));
+    btn.setAttribute("aria-description", [shortcut, detail].filter(Boolean).join(". "));
   }
 
   async save(): Promise<boolean> {
