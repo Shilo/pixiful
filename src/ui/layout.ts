@@ -481,7 +481,8 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   restoreOverflow(ws);
   const before = app.className;
   // Zen mode lays the groups out as they are outside it, so a peek shows them in place.
-  app.toggleAttribute("data-zen-measure", true);
+  // Outside zen mode the attribute changes nothing, and toggling it invalidates the style of the whole chrome.
+  if (ws.zenMode) app.toggleAttribute("data-zen-measure", true);
   const compact = app.clientWidth <= 640;
   app.classList.toggle("file-compact", app.clientWidth <= 440);
   // Crossing the compact boundary moves groups without resizing them: refit once layout settles.
