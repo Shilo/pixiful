@@ -19,13 +19,33 @@ export interface SetupContext {
   accounts: Map<string, string>;
   /** The provider to show first (Fix key). */
   initial?: AiProviderDefinition;
+  /** "Generate with AI" when it opens to set AI up; "AI providers" from the popover. */
+  title: string;
   /** A key was saved and checked. */
   saved(def: AiProviderDefinition): void;
+  /** A key was removed. */
+  removed(def: AiProviderDefinition): void;
   /** Turn off AI: every key is gone. */
   off(): void;
 }
 
 const external = () => h("span", { html: icon("externalLink") });
+
+/** A store that can say a key it was given is kept only in memory (the app's, when the browser refuses to save it). */
+type KeptStorage = { unsaved?(providerId: string): boolean };
+
+/**
+ * What leaves the editor, in the words of both the setup dialog and the first-send notice
+ * (ai-providers §9.2): accurate for every scope and action.
+ */
+function noticeText(def: AiProviderDefinition, options: AiOptions): HTMLElement {
+  if (typeof options.notice === "string") return h("p", {}, options.notice);
+  const what = "Your words, your colors and the pixels being changed (the area you chose plus a margin around it, the layer, or the whole picture — every frame for Edit all frames) go";
+  const origin = h("b", {}, def.origin);
+  return def.auth !== "key" ? h("p", {}, `${what} to `, origin, ".")
+    : h("p", {}, `${what} directly from this browser to `, origin,
+      ` using your key. Pixiful has no server and never receives them. ${def.label} bills your account, and its terms apply to what you send and get back. Pixiful is not affiliated with ${def.label}.`);
+}
 
 /** Masked display of a saved key: "ends in …a9F2" (never more than four characters). */
 async function savedSuffix(options: AiOptions, def: AiProviderDefinition): Promise<string | null> {
@@ -76,9 +96,12 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     }
   };
 
+  // A text field drawn as dots where the browser can (a password field invites "Save password?"),
+  // and every password manager's opt-out.
   const input = h("input", {
-    type: "password", autocomplete: "off", spellcheck: "false", autocapitalize: "off", "aria-describedby": "ai-key-where",
-    "data-1p-ignore": "", "data-lpignore": "true",
+    type: CSS.supports?.("-webkit-text-security", "disc") ? "text" : "password", class: "ai-key-field",
+    autocomplete: "off", spellcheck: "false", autocapitalize: "off", autocorrect: "off", "aria-describedby": "ai-key-where",
+    "data-1p-ignore": "", "data-lpignore": "true", "data-bwignore": "", "data-form-type": "other",
   });
   const keyLabel = h("label", { class: "ai-key-label" });
   const keyArea = h("div", { class: "ai-key" });
@@ -91,22 +114,28 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   const where = h("div", { class: "ai-where", id: "ai-key-where" });
   const links = h("p", { class: "ai-links" });
   const saved = h("div", { class: "ai-saved" });
+  const kept = h("p", { class: "ai-kept", role: "status", hidden: true }, "Couldn't save on this device; kept for this tab.");
   let removing = false;
+  let dialog: HTMLDialogElement | null = null;
+  /** With a key saved and nothing new typed, the main button just closes. */
+  const syncPrimary = () => {
+    const button = dialog?.querySelector<HTMLButtonElement>(".actions .primary");
+    if (button && !checking) button.textContent = has.get(current.id) && !input.value.trim() ? "Done" : "Check and save";
+  };
+  input.addEventListener("input", syncPrimary);
 
   const renderKey = async () => {
     const d = current;
     syncStatuses();
-    keyLabel.textContent = d.key?.label ?? `${d.label} key`;
+    keyLabel.textContent = d.key?.label ?? `${d.label} API key`;
     keyLabel.htmlFor = "ai-key-input";
     input.id = "ai-key-input";
     input.value = "";
-    input.placeholder = has.get(d.id) ? "Paste a new key to replace it" : "Paste your key";
-    // Plain words about where the data goes and who bills, for this provider.
-    where.replaceChildren(
-      h("span", {}, "Pixiful has no server. When you generate, your description and your picture go straight from this browser to ",
-        h("b", {}, d.origin), `. ${d.label} charges your account.`),
-      ...(d.notice ?? []).map((line) => h("span", {}, line)),
-    );
+    input.placeholder = has.get(d.id) ? "Paste a new API key to replace it" : "Paste your API key";
+    kept.hidden = true;
+    syncPrimary();
+    // The full first-send notice: saving a key here accepts it, so it is never asked again.
+    where.replaceChildren(noticeText(d, options), ...(d.notice ?? []).map((line) => h("p", {}, line)));
     links.replaceChildren(...[
       d.key?.getUrl && h("a", { href: d.key.getUrl, target: "_blank", rel: "noopener noreferrer" }, "Get a key", external()),
       d.links?.terms && h("a", { href: d.links.terms, target: "_blank", rel: "noopener noreferrer" }, "Terms", external()),
@@ -127,6 +156,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
             statuses.delete(d.id);
             ctx.accounts.delete(d.id);
             host.announce(`${d.label} key removed`);
+            ctx.removed(d);
             await renderKey();
             input.focus();
           } finally {
@@ -136,7 +166,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
       );
     }
   };
-  keyArea.append(keyLabel, input, saved, ...rememberRow, links);
+  keyArea.append(keyLabel, input, saved, kept, ...rememberRow, links);
 
   const anyKey = () => defs.some((d) => has.get(d.id));
   /** Every key, the ready flag, the model and color choices and the accepted notices: AI as if never set up. */
@@ -147,24 +177,39 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     ctx.accounts.clear();
     ctx.off();
   };
-  const footer = h("p", { class: "ai-disclaimer" }, "Pixiful is not affiliated with these providers. Each provider's terms and privacy policy apply.");
-
   const body = h("div", { class: "ai-setup" },
-    h("p", { class: "ai-intro" }, "Describe something and AI draws it into a new layer. Use your own account with one of these services:"),
-    list, keyArea, where, footer);
+    h("p", { class: "ai-intro" }, "Describe something and AI draws it. Undo brings back what was there."),
+    list, keyArea, where);
+  let checking = false;
   await renderKey();
 
-  let checking = false;
-  const dialog = host.dialog("AI providers", body, [
-    ...(anyKey() ? [{ label: "Turn off AI", danger: true, run: turnOff }] : []),
+  // Turn off AI asks once more in place (no second dialog): a first press arms it for a few seconds.
+  let armed = 0;
+  const off = {
+    label: "Turn off AI", danger: true, run: async (ev: MouseEvent): Promise<boolean | void> => {
+      const button = ev.currentTarget as HTMLButtonElement | null;
+      if (!armed) {
+        if (button) button.textContent = "Remove keys and turn off?";
+        armed = window.setTimeout(() => {
+          armed = 0;
+          if (button) button.textContent = "Turn off AI";
+        }, 4000);
+        return false;
+      }
+      clearTimeout(armed);
+      await turnOff();
+    },
+  };
+  dialog = host.dialog(ctx.title, body, [
+    ...(anyKey() ? [off] : []),
     { label: "Close", run: () => {} },
     { label: "Check and save", primary: true, run: async () => {
       const d = current;
       const key = input.value.trim();
       if (!key) {
-        if (has.get(d.id)) return; // nothing new to check: just close
+        if (has.get(d.id)) return; // Done: nothing new to check
         input.focus();
-        throw new Error("Paste a key first.");
+        throw new Error("Paste an API key first.");
       }
       // Spaces inside, line breaks or curly quotes from a rich-text copy: no service issues keys like that.
       if (!/^[!-~]+$/.test(key)) {
@@ -173,9 +218,9 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
       }
       if (d.key?.format && !d.key.format.test(key)) {
         input.focus();
-        throw new Error(`That doesn't look like a ${d.label} key.`);
+        throw new Error(`That doesn't look like a ${d.label} API key.`);
       }
-      const button = dialog.querySelector<HTMLButtonElement>(".actions .primary");
+      const button = dialog!.querySelector<HTMLButtonElement>(".actions .primary");
       checking = true;
       statuses.set(d.id, { state: "checking", text: "Checking…" });
       syncStatuses();
@@ -188,26 +233,34 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
         if (account?.summary) ctx.accounts.set(d.id, account.summary);
         statuses.delete(d.id);
         syncStatuses();
+        // The dialog showed the notice in full: a checked key accepts it (a failed write only means asking again).
+        await runtime.acceptNotice(d).catch(() => {});
         ctx.saved(d);
+        // The browser refused to store it: say so here, where the choice was made.
+        if ((options.storage as KeptStorage | undefined)?.unsaved?.(d.id)) {
+          kept.hidden = false;
+          return false;
+        }
       } catch (e) {
         statuses.set(d.id, { state: "rejected", text: "Rejected" });
         syncStatuses();
         input.select();
         const code = (e as { code?: string } | null)?.code;
-        throw new Error(code === "auth" || code === "forbidden" ? `That key didn't work with ${d.label}.`
-          : (e as { message?: string } | null)?.message || `Couldn't check the key with ${d.label}.`);
+        throw new Error(code === "auth" || code === "forbidden" ? `That API key didn't work with ${d.label}.`
+          : (e as { message?: string } | null)?.message || `Couldn't check the API key with ${d.label}.`);
       } finally {
         checking = false;
-        if (button) button.textContent = "Check and save";
+        syncPrimary();
       }
     } },
   ], { focus: () => input, busy: () => checking, pendingFocus: () => input });
   dialog.classList.add("ai-dialog");
+  syncPrimary();
   // Enter in the key field checks it (the dialog's own form never submits).
   input.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter") return;
     ev.preventDefault();
-    dialog.querySelector<HTMLButtonElement>(".actions .primary")?.click();
+    dialog!.querySelector<HTMLButtonElement>(".actions .primary")?.click();
   });
 }
 
@@ -221,12 +274,7 @@ const NOTICE_GUARD_MS = 500;
 export function confirmNotice(host: AiHost, options: AiOptions, def: AiProviderDefinition): Promise<boolean> {
   return new Promise((resolve) => {
     let send = false;
-    const origin = h("b", {}, def.origin);
-    const what = "Your prompt and, when you change part of the picture, the pixels in and around that area go";
-    const paragraph = typeof options.notice === "string" ? h("p", {}, options.notice)
-      : def.auth !== "key" ? h("p", {}, `${what} to `, origin, ".")
-      : h("p", {}, `${what} directly from this browser to `, origin,
-        ` using your key. Pixiful has no server and never receives them. ${def.label} bills your account, and its terms apply to what you send and get back. Pixiful is not affiliated with ${def.label}.`);
+    const paragraph = noticeText(def, options);
     const lines = (def.notice ?? []).map((line) => h("p", {}, line));
     const body = h("div", { class: "ai-notice" }, paragraph, lines.length ? h("div", { class: "ai-notice-lines" }, ...lines) : null);
     const dialog = host.dialog(`Send to ${def.label}?`, body, [

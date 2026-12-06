@@ -17,19 +17,31 @@ export interface CommitTarget {
   /** Document position of the raster's top-left pixel. */
   readonly x: number;
   readonly y: number;
-  /** Undo label and layer-name base. */
+  /** Undo label, and the layer-name base unless `name` is given. */
   readonly label: string;
+  /** Layer-name base for a new layer. */
+  readonly name?: string;
 }
 
 const NO_LAYERS = "This app doesn't allow new layers here.";
 const NO_FRAMES = "This app doesn't allow new frames here.";
 const EMPTY = "The result was empty inside the selection. Try another.";
 
+/** The first 4 words, ≤ 24 characters. */
+function shortText(text: string): string {
+  const words = text.trim().split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
+  return words.length > 24 ? `${words.slice(0, 23).trimEnd()}…` : words;
+}
+
 /** "Generated: a red wizard hat" (first 4 words, ≤ 24 characters). */
 export function generatedName(text: string): string {
-  const words = text.trim().split(/\s+/).filter(Boolean).slice(0, 4).join(" ");
-  const short = words.length > 24 ? `${words.slice(0, 23).trimEnd()}…` : words;
-  return `Generated: ${short || "image"}`;
+  return `Generated: ${shortText(text) || "image"}`;
+}
+
+/** The undo step: the action's name, or Generate “a red wizard hat”. */
+export function undoLabel(prompt: string, action?: string): string {
+  const short = shortText(prompt);
+  return action ?? (short ? `Generate “${short}”` : "Generate");
 }
 
 /**
@@ -119,7 +131,7 @@ export function commitNewLayer(editor: Editor, t: CommitTarget, r: AiRaster): Ai
     const w = writeFor(editor, r, t.x, t.y);
     if (!w) return { ok: false, code: "empty", message: EMPTY };
     const at = doc.layer(t.layerId) ? doc.layerIndex(t.layerId) + 1 : doc.layers.length;
-    const name = uniqueName(editor, t.label);
+    const name = uniqueName(editor, t.name ?? t.label);
     let layerId = "";
     doc.history.group(t.label, () => {
       layerId = doc.addLayer(name, at).id;

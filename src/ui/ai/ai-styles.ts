@@ -7,17 +7,24 @@ const AI_STYLES = /* css */ `
 /* ---------------------------------------------------------------- options bar */
 .ai-bar { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; }
 .ai-rest { display: contents; }
-.ai-prompt {
+/* .ai-bar first: it must beat the shared input[type="text"] rule. */
+.ai-bar .ai-prompt {
   flex: 1 1 auto; inline-size: clamp(220px, 30cqw, 360px); min-inline-size: 0;
   font: inherit; color: var(--pixiful-label); letter-spacing: inherit;
   height: var(--pixiful-ctl); padding: 0 12px; border: 0; border-radius: 999px;
-  background: var(--pixiful-fill-2); user-select: text; -webkit-user-select: text;
+  background: var(--pixiful-fill-2); user-select: text; -webkit-user-select: text; text-overflow: ellipsis;
 }
-/* Results bring more buttons: the field gives up the room, so the bar keeps its width and the artwork stays put. */
-.ai-bar[data-phase="results"] .ai-prompt { inline-size: clamp(120px, 16cqw, 200px); }
-.ai-prompt::placeholder { color: var(--pixiful-label-3); }
+/* Running and results bring more controls: the field gives up the same room in both, so the bar keeps its width and the artwork stays put. */
+.ai-bar:is([data-phase="running"], [data-phase="results"], :has(.ai-error)) .ai-prompt { inline-size: clamp(120px, 16cqw, 200px); }
+.ai-prompt::placeholder { color: var(--pixiful-label-2); }
 .ai-prompt:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 0; }
-.ai-prompt[readonly] { color: var(--pixiful-label-2); background: transparent; }
+.ai-bar .ai-prompt[readonly] { color: var(--pixiful-label-2); }
+.ai-act {
+  flex: none; display: inline-flex; align-items: center; gap: 2px; height: var(--pixiful-ctl); padding-inline-start: 12px;
+  border-radius: 999px; background: var(--pixiful-accent-tint); font-weight: 500; white-space: nowrap;
+}
+.ai-act button { width: var(--pixiful-ctl); min-width: 0; padding: 0; border-radius: 999px; }
+.ai-act button svg { width: 14px; height: 14px; }
 .ai-chip { flex: none; color: var(--pixiful-label-2); font-weight: 500; }
 .ai-chip[aria-expanded="true"] { background: var(--pixiful-fill); color: var(--pixiful-label); }
 .ai-bar button.primary, .ai-bar button.secondary { flex: none; white-space: nowrap; }
@@ -28,12 +35,14 @@ const AI_STYLES = /* css */ `
   color: var(--pixiful-label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
 }
 .ai-status > span { overflow: hidden; text-overflow: ellipsis; }
+.ai-status > span[aria-hidden] { flex: none; display: inline-flex; overflow: visible; }
 /* "Sending…", then "Drawing… 9 s", "… 10 s": a steady width, so the bar doesn't twitch every second. */
 .ai-bar[data-phase="running"] .ai-status { min-inline-size: 15ch; }
-.ai-status.ai-error { color: var(--pixiful-danger); }
+/* The full message is in the toast; the bar keeps a short, steady line. */
+.ai-status.ai-error { color: var(--pixiful-danger); max-width: 28ch; }
 .ai-status.ai-error svg { flex: none; width: 16px; height: 16px; }
 .ai-spin {
-  flex: none; width: 14px; height: 14px; border-radius: 50%;
+  flex: none; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%;
   border: 1.75px solid var(--pixiful-fill); border-top-color: var(--pixiful-accent);
   animation: pe-ai-spin .9s linear infinite;
 }
@@ -44,7 +53,14 @@ const AI_STYLES = /* css */ `
 .ai-nav button svg, .ai-prev svg, .ai-next svg { width: 16px; height: 16px; }
 .ai-prev svg { rotate: 90deg; }
 .ai-next svg { rotate: -90deg; }
-.ai-bar button.ai-plain { flex: none; padding: 0 10px; border-radius: 999px; }
+.ai-bar :is(button, a).ai-plain { flex: none; padding: 0 10px; border-radius: 999px; }
+.ai-bar a.ai-plain {
+  display: inline-flex; align-items: center; height: var(--pixiful-ctl); color: var(--pixiful-label);
+  text-decoration: none; white-space: nowrap; font-weight: 500;
+}
+@media (hover: hover) { .ai-bar a.ai-plain:hover { background: var(--pixiful-hover); } }
+.ai-bar a.ai-plain:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 0; }
+@media (pointer: coarse) { .ai-bar a.ai-plain { min-height: 44px; } }
 .ai-own { flex: none; }
 
 /* ---------------------------------------------------------------- rail: running and ready */
@@ -57,7 +73,7 @@ const AI_STYLES = /* css */ `
 .rail button[aria-pressed="true"][data-ai-state="running"] .ai-badge { border-top-color: var(--pixiful-on-accent); border-right-color: var(--pixiful-on-accent); }
 .rail button[data-ai-state="ready"] .ai-badge::after {
   content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--pixiful-accent); box-shadow: 0 0 0 2px var(--pixiful-surface-solid);
+  background: var(--pixiful-label-2); box-shadow: 0 0 0 2px var(--pixiful-surface-solid);
 }
 @media (prefers-reduced-motion: no-preference) {
   .rail button.ai-reveal { animation: pe-in 200ms var(--pixiful-spring); }
@@ -77,7 +93,8 @@ const AI_STYLES = /* css */ `
   background: var(--pixiful-surface-solid); box-shadow: var(--pixiful-shadow); z-index: 2;
 }
 .app.stroking .ai-pill { display: none; }
-.stage:has(.ai-pill:not([hidden])) .start-hint { display: none; }
+/* Generate has its own cue: the generic one never shows with it. */
+.app.ai-on .start-hint { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .ai-pill.ai-flash { animation: pe-ai-flash 700ms var(--pixiful-ease); }
 }
@@ -85,6 +102,8 @@ const AI_STYLES = /* css */ `
 
 /* ---------------------------------------------------------------- popover */
 .ai-pop { display: grid; gap: 2px; }
+/* Below the bar, never over it: a long list scrolls. */
+.options-pop:has(.ai-pop) { max-block-size: calc(100cqh - 72px); overflow-y: auto; overscroll-behavior: contain; }
 .ai-section { font-size: 12px; font-weight: 600; color: var(--pixiful-label-2); padding: 10px 10px 4px; }
 .ai-group { font-size: 11px; color: var(--pixiful-label-3); padding: 6px 10px 2px; }
 .ai-row {
@@ -95,7 +114,8 @@ const AI_STYLES = /* css */ `
 .ai-row-text { display: grid; min-width: 0; }
 .ai-row-label { font-weight: 500; }
 .ai-row-about { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); white-space: normal; }
-.ai-row-facts { font-size: 11px; line-height: 14px; color: var(--pixiful-label-3); white-space: normal; }
+.ai-row-facts { font-size: 11px; line-height: 14px; color: var(--pixiful-label-2); white-space: normal; }
+.ai-cost { white-space: nowrap; }
 .ai-row .ai-check { flex: none; display: inline-flex; color: var(--pixiful-accent); }
 .ai-row .ai-check svg { width: 16px; height: 16px; }
 .ai-row[aria-checked="false"] .ai-check { visibility: hidden; }
@@ -107,10 +127,11 @@ const AI_STYLES = /* css */ `
 .ai-opts { display: grid; gap: 2px; padding: 2px 0 4px 12px; }
 .ai-opts .op-row input[type="number"] { width: 76px; }
 .ai-opts .op-row input[type="text"] { width: 140px; }
+.ai-opts .op-row select { inline-size: 132px; }
 .ai-opts .ai-opt-hint { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); padding: 0 10px 4px; }
 .ai-pop .ai-sep { border: 0; border-top: 0.5px solid var(--pixiful-separator); margin: 6px 8px; }
 .ai-pop .op-row + .ai-note { padding-top: 0; }
-.ai-pop .ai-note { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); padding: 2px 10px 6px; }
+.ai-pop .ai-note { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); padding: 2px 10px 6px; margin: 0; }
 .ai-pop .op-act svg { width: 18px; height: 18px; color: var(--pixiful-label-2); }
 
 /* ---------------------------------------------------------------- dialogs */
@@ -129,15 +150,16 @@ const AI_STYLES = /* css */ `
 .ai-provider-name { font-weight: 600; }
 .ai-provider-tag { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
 .ai-provider-status { flex: none; font-size: 12px; color: var(--pixiful-label-2); text-align: end; max-inline-size: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ai-provider-status[data-state="ready"] { color: var(--pixiful-success); }
 .ai-provider-status[data-state="rejected"] { color: var(--pixiful-danger); }
 .ai-key { display: grid; gap: 8px; }
 .ai-key-label { font-weight: 600; }
-.ai-key input[type="password"] {
+.ai-key .ai-key-field {
   inline-size: 100%; font: inherit; color: var(--pixiful-label); height: var(--pixiful-ctl); padding: 0 12px;
   border: 0; border-radius: var(--pixiful-r-ctl); background: var(--pixiful-fill-2); user-select: text; -webkit-user-select: text;
 }
-.ai-key input[type="password"]:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 0; }
+.ai-key .ai-key-field:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 0; }
+/* A text field drawn as dots: password managers then never offer to save the key. */
+.ai-key .ai-key-field[type="text"] { -webkit-text-security: disc; }
 .ai-saved { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--pixiful-label-2); font-variant-numeric: tabular-nums; }
 .ai-setup button.ai-link, .ai-links a {
   height: auto; min-width: 0; padding: 0; border-radius: 4px; background: none; color: var(--pixiful-label); font: inherit;
@@ -154,6 +176,12 @@ const AI_STYLES = /* css */ `
 .ai-where { padding: 10px 12px; border-radius: 10px; background: var(--pixiful-fill-2); font-size: 12px; line-height: 17px; color: var(--pixiful-label-2); display: grid; gap: 4px; }
 .ai-where b { color: var(--pixiful-label); font-weight: 600; }
 .ai-notice { display: grid; gap: 10px; }
+.ai-notice p { margin: 0; }
+.ai-kept { color: var(--pixiful-label-2); font-size: 12px; line-height: 16px; }
+/* Turn off AI: quiet, at the far left, away from Done. */
+.ai-dialog .actions button.danger { margin-inline-end: auto; background: transparent; padding: 0 4px; }
+/* A short window: the actions scroll with the text instead of covering it. */
+@container pe (max-height: 400px) { .ai-dialog .actions { position: static; } }
 .ai-notice b { font-weight: 600; }
 .ai-notice-lines { display: grid; gap: 6px; }
 @media (pointer: coarse) {
@@ -178,10 +206,14 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
   .app:not(.ctx-top) .ai-bar:not([data-phase="nokey"]) .ai-prompt { min-inline-size: 10ch; }
   .app:not(.ctx-top) .ai-own, .app:not(.ctx-top) .ai-deselect { display: none; }
+  .app:not(.ctx-top) .ai-act { max-inline-size: 12ch; overflow: hidden; }
 }
 /* The bar inside the ▾ popover, when the options bar has no room: the prompt takes its own row. */
 .ai-pop > .ai-bar { display: flex; flex-wrap: wrap; margin-block-end: 8px; }
 .app .ai-pop > .ai-bar[data-phase] .ai-prompt { flex: 1 1 100%; inline-size: auto; }
+/* In the popover a problem has the room to say it all. */
+.app .ai-pop > .ai-bar .ai-status { flex: 1 1 100%; max-width: none; white-space: normal; }
+.app .ai-pop > .ai-bar .ai-status > span { overflow: visible; }
 `;
 
 let sheet: CSSStyleSheet | null = null;

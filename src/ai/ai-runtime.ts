@@ -8,7 +8,7 @@ import { toHex } from "../core/color.js";
 import type { PixelDocument } from "../core/document.js";
 import type { Editor } from "../editor/editor.js";
 import { browserCodec } from "./ai-codec.js";
-import { commitFrames, commitNewLayer, commitReplace, generatedName } from "./ai-commit.js";
+import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel } from "./ai-commit.js";
 import { AiError, isAiError, redact } from "./ai-error.js";
 import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js";
 import type {
@@ -190,7 +190,10 @@ interface RunRecord {
   /** Normalized results before palette snapping. */
   base: AiRaster[];
   seeds: (number | undefined)[];
+  /** New layers' name base. */
   label: string;
+  /** The undo step's label. */
+  undo: string;
   resized: boolean;
 }
 
@@ -510,7 +513,7 @@ export class AiRuntime {
       doc, sessionId: doc.sessionId, width: doc.width, height: doc.height, layerId, frameId,
       ...(frameIds && { frames: frameIds }), scope: plan.scope, window: win,
       ...(mask && !resized && { mask }), ...(plan.scope === "selection" && source && !resized && { source }),
-      base: [], seeds: [], label: generatedName(plan.prompt || action?.label || ""), resized,
+      base: [], seeds: [], label: generatedName(plan.prompt || action?.label || ""), undo: undoLabel(plan.prompt, action?.label), resized,
     };
 
     // Stop ∪ timeout ∪ destroy, composed by hand.
@@ -671,7 +674,7 @@ export class AiRuntime {
     const c = outcome.candidates[index];
     // A result of another size (Resize) is centered on the window, as the preview shows it.
     const w = rec.window, r = c?.raster;
-    const t = { layerId: rec.layerId, frameId: rec.frameId, x: w.x + (r ? (w.width - r.width) >> 1 : 0), y: w.y + (r ? (w.height - r.height) >> 1 : 0), label: rec.label };
+    const t = { layerId: rec.layerId, frameId: rec.frameId, x: w.x + (r ? (w.width - r.width) >> 1 : 0), y: w.y + (r ? (w.height - r.height) >> 1 : 0), label: rec.undo, name: rec.label };
     let res: AiCommitResult;
     if (m === "frames") res = commitFrames(ed, t, outcome.candidates.map((x) => x.raster), { ...(rec.frames && { into: rec.frames }), ...(rec.mask && { mask: rec.mask }) });
     else if (!c) return { ok: false, code: "empty", message: failureMessage({ code: "empty" }, "") };

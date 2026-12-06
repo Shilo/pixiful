@@ -37,7 +37,8 @@ function write(store: Storage, name: string, value: string | null): boolean {
 /** Keys the browser refused to store (full, or blocked in private mode): they work until the page closes. */
 const memory = new Map<string, string>();
 
-export const appAiStorage: AiStorage = {
+/** `unsaved(id)`: the key is kept only in memory (the setup dialog says so). */
+export const appAiStorage: AiStorage & { unsaved(id: string): boolean } = {
   persistence: ["device", "session"],
   getKey: (id) => memory.get(id) ?? read(sessionStorage, KEY + id) ?? read(localStorage, KEY + id),
   setKey(id: string, key: string, persistence: AiKeyPersistence) {
@@ -46,10 +47,13 @@ export const appAiStorage: AiStorage = {
     write(drop, KEY + id, null);
     memory.delete(id);
     if (write(keep, KEY + id, key)) return;
-    // Never lose a key that was just checked: keep it for this page.
+    // Never lose a key that was just checked: keep it for this page. An older key the store
+    // still holds goes, so a reload never brings back a key that was replaced.
+    write(keep, KEY + id, null);
     memory.set(id, key);
     console.warn("Pixiful: this browser didn't let Pixiful save the AI key, so it works only until this page closes.");
   },
+  unsaved: (id) => memory.has(id),
   removeKey(id) {
     memory.delete(id);
     write(sessionStorage, KEY + id, null);

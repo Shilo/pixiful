@@ -111,7 +111,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   },
   {
     id: "animate",
-    label: "Animate",
+    label: "Make it move",
     description: "Uses this picture as the first frame and adds the new frames after it.",
     input: "image",
     prompt: "required",
@@ -124,7 +124,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   },
   {
     id: "rotations",
-    label: "8 directions",
+    label: "Turn to 8 directions",
     description: "Draws the subject facing all eight directions, as frames.",
     input: "image",
     prompt: "optional",
@@ -153,7 +153,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   },
   {
     id: "resize",
-    label: "Resize",
+    label: "Redraw at a new size",
     description: "Redraws the subject at a new size.",
     input: "image",
     prompt: "required",
