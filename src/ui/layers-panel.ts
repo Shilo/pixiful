@@ -10,6 +10,7 @@ import { KeyedList, type KeyedRow } from "./keyed.js";
 import * as Dialogs from "./dialogs.js";
 import * as Popovers from "./popovers.js";
 import type { Workspace } from "./workspace.js";
+import * as Thumbnails from "./thumbnails.js";
 
 export function queueLayerReveal(ws: Workspace): void {
   if (!ws.drawerOpen || ws.focusMode || ws.layerRevealFrame) return;
@@ -61,7 +62,7 @@ export function renderLayers(ws: Workspace): void {
     const created = rows.update([...doc.layers].reverse());
     // A new row's thumbnail is blank: paint it. Rows that stay keep theirs.
     for (const id of created) ws.staleLayerThumbs.ids.add(id);
-    if (created.length) ws.queueThumbs();
+    if (created.length) Thumbnails.queueThumbs(ws);
   }
   const selected = e.layerList.querySelector(".layer.selected");
   const target = e.layerList.querySelector(`.layer[data-id="${CSS.escape(ed.activeLayerId)}"]`);

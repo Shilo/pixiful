@@ -16,7 +16,6 @@ import { createPanelAction } from "./panel-action.js";
 import { findSafeArea, fitScale, type Box, type FitRoom } from "./fit.js";
 import { placeToast, standaloneToastLanes, Toast } from "./toast.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
-import { paintArtworkPreview } from "./transparency.js";
 import { Viewport } from "./viewport.js";
 import { KeyedList } from "./keyed.js";
 import type { HostController } from "../host/controller.js";
@@ -36,6 +35,7 @@ import * as OptionsBar from "./tool-options.js";
 import * as ColorsPanel from "./colors-panel.js";
 import * as LayersPanel from "./layers-panel.js";
 import * as FramesPanel from "./frames-panel.js";
+import * as Thumbnails from "./thumbnails.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -481,7 +481,7 @@ export class Workspace {
         if (open) {
           // Thumbnails are not painted while the panel is closed: paint them all now.
           this.staleLayerThumbs.all = true;
-          this.queueThumbs();
+          Thumbnails.queueThumbs(this);
           LayersPanel.renderLayers(this);
           LayersPanel.fitLayerPanelOnce(this);
           LayersPanel.queueLayerReveal(this);
@@ -499,7 +499,7 @@ export class Workspace {
         if (!open && user) this.framesDismissed = true;
         if (open) {
           this.staleFrameThumbs.all = true;
-          this.queueThumbs();
+          Thumbnails.queueThumbs(this);
           FramesPanel.renderFrames(this);
         } else FramesPanel.stopPlay(this);
       },
@@ -1228,10 +1228,10 @@ export class Workspace {
       this.queueRender();
     }));
     sub(ed.events.on("pixels", ({ frameId, layerId, rect, layerProperties }) => {
-      if (!layerProperties) this.markThumbs(frameId, layerId, rect);
+      if (!layerProperties) Thumbnails.markThumbs(this, frameId, layerId, rect);
       else if (layerProperties === "appearance") {
         this.staleFrameThumbs.all = true;
-        this.queueThumbs();
+        Thumbnails.queueThumbs(this);
       }
     }));
     sub(ed.events.on("document", (doc) => {
@@ -1249,7 +1249,7 @@ export class Workspace {
       if (this.playing) FramesPanel.stopPlay(this, false);
       // Navigation: the layer thumbnails show the new frame; frame thumbnails are unchanged.
       this.staleLayerThumbs.all = true;
-      this.queueThumbs();
+      Thumbnails.queueThumbs(this);
     }));
     sub(ed.events.on("history", () => {
       FramesPanel.stopPlay(this);
@@ -1710,87 +1710,9 @@ export class Workspace {
   frameTiles: KeyedList<FrameTile> | null = null;
   lastTilesKey = "";
 
-  queueThumbs(): void {
-    if (this.thumbsQueued) return;
-    this.thumbsQueued = true;
-    setTimeout(() => {
-      this.thumbsQueued = false;
-      this.drawThumbs();
-    }, 50);
-  }
-
   /** Thumbnails needing a redraw, tracked separately for the two panels. */
   staleLayerThumbs = { all: true, ids: new Set<string>() };
   staleFrameThumbs = { all: true, ids: new Set<string>() };
-
-  /** Thumbnail size: at most 64 px on the long side, aspect preserved. */
-  thumbSize(): [number, number] {
-    const { width: w, height: hh } = this.editor.doc;
-    const s = Math.min(1, 64 / Math.max(w, hh));
-    return [Math.max(1, Math.round(w * s)), Math.max(1, Math.round(hh * s))];
-  }
-
-  markThumbs(frameId: string, layerId: string | null | undefined, rect: unknown): void {
-    if (!rect || !layerId) {
-      this.staleLayerThumbs.all = true;
-      this.staleFrameThumbs.all = true;
-    } else {
-      const { activeClip, activeOccurrence } = this.editor;
-      const current = activeOccurrence === null ? undefined : activeClip?.occurrences[activeOccurrence];
-      if (frameId === this.editor.activeFrameId || frameId === current?.frameId || frameId === current?.alternateFrameId) {
-        this.staleLayerThumbs.ids.add(layerId);
-      }
-      this.staleFrameThumbs.ids.add(frameId);
-      const primary = frameId === current?.frameId
-        ? undefined
-        : activeClip?.occurrences.find(({ alternateFrameId }) => alternateFrameId === frameId)?.frameId;
-      if (primary) this.staleFrameThumbs.ids.add(primary);
-    }
-    this.queueThumbs();
-  }
-
-  drawThumbs(): void {
-    const doc = this.editor.doc;
-    const { activeFrameId, activeClip, activeOccurrence } = this.editor;
-    const position = activeOccurrence === null ? undefined : activeClip?.occurrences[activeOccurrence];
-    const [tw, th] = this.thumbSize();
-    const side = Math.max(doc.width, doc.height);
-    this.app.style.setProperty("--pixiful-thumb-width", `${100 * doc.width / side}%`);
-    this.app.style.setProperty("--pixiful-thumb-height", `${100 * doc.height / side}%`);
-    // A panel's staleness is cleared only when that panel was actually drawn.
-    if (this.drawerOpen) {
-      const st = this.staleLayerThumbs;
-      for (const c of this.els.layerList.querySelectorAll<HTMLCanvasElement>("canvas[data-layer]")) {
-        const id = c.dataset.layer!;
-        if (doc.layer(id) && (st.all || st.ids.has(id))) {
-          const alternate = position?.alternateFrameId;
-          const frame = alternate && doc.host?.bounds.has(PixelDocument.key(id, alternate))
-            ? alternate
-            : position?.frameId ?? activeFrameId;
-          paintArtworkPreview(c, new ImageData(doc.sample(frame, tw, th, id), tw, th), doc.width, doc.height);
-        }
-      }
-      this.staleLayerThumbs = { all: false, ids: new Set() };
-    }
-    if (this.framesOpen) {
-      const st = this.staleFrameThumbs;
-      // Clip positions can share a source frame. Paint them from one sample.
-      const canvasesByFrame = new Map<string, HTMLCanvasElement[]>();
-      for (const canvas of this.els.frameList.querySelectorAll<HTMLCanvasElement>("canvas[data-frame]")) {
-        const id = canvas.dataset.frame!;
-        if (!st.all && !st.ids.has(id)) continue;
-        const canvases = canvasesByFrame.get(id);
-        if (canvases) canvases.push(canvas);
-        else canvasesByFrame.set(id, [canvas]);
-      }
-      for (const [id, canvases] of canvasesByFrame) {
-        if (!doc.frame(id)) continue;
-        const image = new ImageData(this.viewport.sampleDisplay(id, tw, th) ?? doc.sample(id, tw, th), tw, th);
-        for (const canvas of canvases) paintArtworkPreview(canvas, image, doc.width, doc.height);
-      }
-      this.staleFrameThumbs = { all: false, ids: new Set() };
-    }
-  }
 
   // ================================================================== panels
 

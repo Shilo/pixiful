@@ -9,6 +9,7 @@ import type { FrameTile } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import * as Popovers from "./popovers.js";
 import type { Workspace } from "./workspace.js";
+import * as Thumbnails from "./thumbnails.js";
 
 export function presentTimeline(ws: Workspace, open: boolean): void {
   const hasContext = !ws.els.timelineControls.hidden;
@@ -69,7 +70,7 @@ export function renderFrames(ws: Workspace): void {
     const created = new Set(list.update(tiles));
     // A new tile's thumbnail is blank: paint it. Tiles that stay keep theirs.
     for (const t of tiles) if (created.has(`${t.occ ?? ""}:${t.id}`)) ws.staleFrameThumbs.ids.add(t.id);
-    if (created.size) ws.queueThumbs();
+    if (created.size) Thumbnails.queueThumbs(ws);
   }
   // The selection: patch tiles in place.
   for (const t of e.frameList.querySelectorAll<HTMLElement>(".frame")) {
