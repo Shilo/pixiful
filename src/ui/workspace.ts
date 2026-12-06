@@ -3168,6 +3168,8 @@ export class Workspace {
   private openDocMenu(): void {
     const ed = this.editor;
     const doc = ed.doc;
+    // Generate with AI… is a press away: its code starts loading now, so setup opens without a wait.
+    if (this.aiAvailable && !this.aiShown) void import("./ai/ai-surface.js").catch(() => {});
     const extra = this.hostMenuItems();
     const row = (show: boolean, item: MenuItem): MenuItem[] => show ? [item] : [];
     const build = `Pixiful ${this.opts.displayVersion || pixifulVersion}`;
