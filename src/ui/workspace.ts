@@ -47,6 +47,8 @@ interface ToolDef {
 }
 
 import type { HostController } from "../host/controller.js";
+import type { AiEditorOption } from "../ai/types.js";
+import type { AiSurface } from "./ai/ai-surface.js";
 import { EditRefusedError } from "../errors.js";
 import { refusedError } from "../core/session.js";
 
@@ -59,6 +61,9 @@ const TOOLS: ToolDef[] = [
   { id: "select", name: "Select", key: "M", icon: "select", about: "Mark part of your drawing to move or change it" },
   { id: "move", name: "Move", key: "V", icon: "move", about: "Slide your drawing around" },
 ];
+
+/** Generate: a workspace mode on top of Select's box (no public ToolId), shown only once AI is ready. */
+const AI_TOOL: ToolDef = { id: "generate" as ToolId, name: "Generate", key: "P", icon: "wand", about: "Describe something and let AI draw it" };
 
 /** Preferred minimum fitted artwork size, in CSS px. */
 const MIN_ART = 48;
@@ -232,6 +237,7 @@ export class Workspace {
     }
     this.disposers.push(() => feedbackResize.disconnect());
     this.bind();
+    this.initAi();
     this.render();
   }
 
@@ -391,7 +397,8 @@ export class Workspace {
 
     // Tool rail.
     e.rail = h("div", { class: "float rail", role: "toolbar", "aria-label": "Tools", "aria-orientation": "vertical" });
-    for (const t of TOOLS) {
+    // Generate (AI) is last; render() shows it once AI is ready. Its code loads on first use.
+    for (const t of this.aiOpt ? [...TOOLS, AI_TOOL] : TOOLS) {
       if (t.id === "shape") e.rail.append(h("span", { class: "rule", role: "separator" }));
       e.rail.append(
         h("button", {
@@ -403,8 +410,8 @@ export class Workspace {
           html: icon(t.icon),
           onclick: (ev: Event) => {
             // Narrowest hosts show only the current tool: pressing it opens the full set.
-            if (this.app.classList.contains("tools-collapsed") && this.editor.tool === t.id) return this.toggleToolsPopover(ev.currentTarget as HTMLElement);
-            this.editor.setTool(t.id);
+            if (this.app.classList.contains("tools-collapsed") && this.isTool(t.id)) return this.toggleToolsPopover(ev.currentTarget as HTMLElement);
+            this.pickTool(t.id);
           },
         }),
       );
@@ -962,7 +969,7 @@ export class Workspace {
     }
     const timelineOpen = this.framesOpen && this.timelineAvailable && !this.focusMode;
     app.classList.toggle("animating", timelineOpen);
-    app.classList.toggle("ctx-live", !!(this.editor.selection || this.editor.floating));
+    app.classList.toggle("ctx-live", !!(this.editor.selection || this.editor.floating) || this.aiOn);
     // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
     app.classList.remove("ctx-tight", "ctx-below", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "tools-collapsed", "tl-compact", "short", "ctx-top");
     for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-docked]")) delete panel.dataset.docked;
@@ -1541,6 +1548,7 @@ export class Workspace {
     if (this.popover && ev.key === "Escape") return handled(() => this.dismissTransient());
     // The active host tool may claim keys first (Escape cancels its gesture).
     if (this.hostController?.handleKey(ev)) return handled(() => {});
+    if (this.aiOn && !cmd && this.ai?.key(ev)) return handled(() => {});
     if (cmd) {
       if (k === "z" && !ev.shiftKey) return handled(() => this.undoAnnounced());
       if ((k === "z" && ev.shiftKey) || k === "y") return handled(() => this.redoAnnounced());
@@ -1568,9 +1576,10 @@ export class Workspace {
     if (ev.key === " " && !ev.repeat) return handled(() => ed.holdTool("hand"));
     if (ev.key === " ") return handled(() => {});
     const tool = TOOLS.find((x) => x.key.toLowerCase() === k);
-    if (tool && !ev.shiftKey && !ev.altKey) return handled(() => ed.setTool(tool.id));
+    if (tool && !ev.shiftKey && !ev.altKey) return handled(() => this.pickTool(tool.id));
     const hostTool = this.hostTools.find((x) => x.key?.toLowerCase() === k);
     if (hostTool && !ev.shiftKey && !ev.altKey) return handled(() => this.callHost(() => hostTool.select()));
+    if (k === "p" && this.aiShown && !ev.shiftKey && !ev.altKey) return handled(() => this.openAi());
     if (ev.shiftKey && k === "u") return handled(() => {
       ed.setTool("shape");
       ed.updateSettings({ shapeKind: ed.settings.shapeKind === "ellipse" ? "rect" : "ellipse" });
@@ -1757,12 +1766,17 @@ export class Workspace {
     this.renderSaveButton();
     // A host tool with a native button (controller.setHostTools) is current while its interaction is active.
     const hostOn = this.hostTools.findIndex((t) => t.active());
+    // Any other tool (or Same color) ends Generate; a held tool (Space, Alt) returns to it.
+    if (this.aiOn && !ed.isHolding && (ed.tool !== "select" || ed.hostTool !== null || ed.settings.selectMode !== "rect")) this.aiOn = false;
+    if (this.aiOn !== this.aiWas) this.ai?.activate(this.aiWas = this.aiOn);
     for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
-      b.setAttribute("aria-pressed", String(ed.hostTool === null && b.dataset.tool === ed.tool));
+      const ai = b.dataset.tool === AI_TOOL.id;
+      const on = this.isTool(b.dataset.tool as ToolId);
+      b.setAttribute("aria-pressed", String(ed.hostTool === null && on));
       // The editor's own tool, pressed or not: a collapsed dock keeps showing it (and it opens the tool list),
       // so the dock is never empty while a host tool without a button is active.
-      b.toggleAttribute("data-current", hostOn < 0 && b.dataset.tool === ed.tool);
-      b.hidden = !ed.toolAllowed(b.dataset.tool as ToolId);
+      b.toggleAttribute("data-current", hostOn < 0 && on);
+      b.hidden = !ed.toolAllowed(ai ? "select" : b.dataset.tool as ToolId) || (ai && !this.aiShown);
     }
     for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-host-tool]")) {
       const on = Number(b.dataset.hostTool) === hostOn;
@@ -1976,8 +1990,8 @@ export class Workspace {
     const host = this.activeHostOptions;
     const hostName = host && ed.hostTool ? ed.hostTool : null;
     const activeHostTool = this.hostTools.find((tool) => tool.active());
-    const activeTool = TOOLS.find((tool) => tool.id === ed.tool);
-    const key = JSON.stringify([ed.tool, hostName, activeHostTool?.label, activeHostTool?.icon, s, !!ed.selection, !!ed.floating, ed.isHolding, !!host?.details?.length]);
+    const activeTool = this.aiOn ? AI_TOOL : TOOLS.find((tool) => tool.id === ed.tool);
+    const key = JSON.stringify([this.aiOn, ed.tool, hostName, activeHostTool?.label, activeHostTool?.icon, s, !!ed.selection, !!ed.floating, ed.isHolding, !!host?.details?.length]);
     const changed = key !== this.lastOptionsKey;
     if (changed) {
       this.lastOptionsKey = key;
@@ -2012,6 +2026,7 @@ export class Workspace {
       o.replaceChildren(...(full ? [h("span", { class: "tool-name" }, hostName)] : []));
       return;
     }
+    if (this.aiOn) return this.ai ? this.ai.fill(o, full) : o.replaceChildren();
     const ed = this.editor;
     const s = ed.settings;
     const focused = this.root.activeElement as HTMLElement | null;
@@ -3187,6 +3202,8 @@ export class Workspace {
           disabled: !canSelect || !ed.selection, run: () => ed.invertSelection() }),
         ...row(selectionTools || !!ed.selection, { label: "Deselect", icon: "close", kbd: `${mod}D`, disabled: !ed.selection, run: () => ed.deselect() }),
         "sep",
+        ...row(!!this.aiOpt, { label: "Generate with AI…", icon: AI_TOOL.icon, kbd: this.aiShown ? AI_TOOL.key : undefined, run: () => this.openAi() }),
+        ...row(!!this.aiOpt, "sep"),
         ...row(selectionTools || !!ed.selection || !!ed.floating, { label: "Erase selection", icon: "trash", kbd: "Delete",
           disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
       ] },
@@ -3543,15 +3560,15 @@ export class Workspace {
 
   private openToolsPopover(anchor: HTMLElement): void {
     const box = h("div", { class: "tools-pop", role: "toolbar", "aria-label": "Tools" });
-    for (const t of TOOLS.filter((x) => this.editor.toolAllowed(x.id))) {
+    for (const t of (this.aiShown ? [...TOOLS, AI_TOOL] : TOOLS).filter((x) => this.editor.toolAllowed(x === AI_TOOL ? "select" : x.id))) {
       box.append(h("button", {
         type: "button",
         "aria-label": t.name,
-        "aria-pressed": String(this.editor.hostTool === null && this.editor.tool === t.id),
+        "aria-pressed": String(this.editor.hostTool === null && this.isTool(t.id)),
         "data-tip": tip(t.name, t.key, t.about),
         html: icon(t.icon),
         onclick: () => {
-          this.editor.setTool(t.id);
+          this.pickTool(t.id);
           this.closePopover();
           anchor.isConnected && this.els.rail.querySelector<HTMLElement>(`[data-tool="${t.id}"]`)?.focus();
         },
@@ -4473,6 +4490,7 @@ export class Workspace {
       ["Touch", [["Zoom", "Pinch"], ["Move the view", "Two-finger drag"], ["Undo", "Two-finger tap"], ["Redo", "Three-finger tap"], ["Cancel a stroke", "Add a second finger"], ["Pen", "Draws; your palm is ignored"]]],
       ["Tools", [
         ...TOOLS.filter(({ id }) => ed.toolAllowed(id)).map(({ name, key }): [string, string] => [name, key]),
+        ...row(this.aiShown, AI_TOOL.name, AI_TOOL.key),
         ...this.hostTools.flatMap(({ label, key }) => row(!!key, label, key ?? "")),
         ["Move the view (hold)", "Space"], ["Pick a color (hold)", alt.replace("+", "")],
       ]],
@@ -4945,6 +4963,7 @@ export class Workspace {
   }
 
   setTool(tool: string): void {
+    this.aiOn = false;
     // Friendly aliases for shape and selection variants.
     const base = tool === "line" || tool === "rect" || tool === "ellipse" ? "shape" : tool === "wand" ? "select" : tool;
     if ((TOOLS.some((t) => t.id === base) || base === "hand") && !this.editor.toolAllowed(base as ToolId)) {
@@ -4978,6 +4997,74 @@ export class Workspace {
 
   setChrome(chrome: string): void {
     this.app.dataset.chrome = chrome;
+  }
+
+  // ---------------------------------------------------------------- AI (ux-decision §4, §11)
+
+  private ai: AiSurface | null = null;
+  private aiLoading: Promise<AiSurface> | null = null;
+  /** The Generate tool is active (the editor's tool is then Select in Box mode). */
+  private aiOn = false;
+  private aiWas = false;
+  /** The Generate tool is in the rail: AI is ready (a host provider, a saved key, or setup succeeded). */
+  private aiShown = false;
+
+  private get aiOpt(): AiEditorOption | undefined {
+    return (this.opts as { ai?: AiEditorOption }).ai;
+  }
+
+  /** Shown at start: the thunk's hint, a host-run provider, or a "ready" preference from an earlier setup. */
+  private initAi(): void {
+    const ai = this.aiOpt;
+    try {
+      if (!ai || "load" in ai) this.aiShown = !!ai?.ready;
+      else if ((typeof ai.providers === "function" ? ai.providers() : ai.providers).some((p) => p.auth === "host")) this.aiShown = true;
+      else void Promise.resolve(ai.storage?.getPreference?.("ready")).then((v) => v === "1" && this.showAi(true, false), () => {});
+    } catch {
+      // A throwing providers list leaves Generate hidden until setup.
+    }
+  }
+
+  /** Shows or hides the Generate tool; `select` also makes it the current tool. */
+  private showAi(on: boolean, select: boolean): void {
+    if (this.destroyed) return;
+    this.aiShown = on;
+    if (select) this.setAi();
+    else if (!on) this.aiOn = false;
+    this.render();
+    queueMicrotask(() => this.layoutChrome());
+  }
+
+  private setAi(): void {
+    this.aiOn = this.editor.setTool("select");
+    this.editor.updateSettings({ selectMode: "rect" });
+    this.queueRender();
+  }
+
+  /** The current tool, Generate included (it runs on top of Select). */
+  private isTool(id: ToolId): boolean {
+    return id === AI_TOOL.id ? this.aiOn : !this.aiOn && this.editor.tool === id;
+  }
+
+  private pickTool(id: ToolId): void {
+    if (id === AI_TOOL.id) return this.openAi();
+    this.aiOn = false;
+    this.editor.setTool(id);
+    this.queueRender();
+  }
+
+  /** Edit › Generate with AI…, P and the rail button: the Generate tool when AI is ready, else setup. */
+  private openAi(): void {
+    if (this.aiShown) this.setAi();
+    // The surface reaches the members it needs by name (see AiWorkspace in ai-surface.ts).
+    this.aiLoading ??= import("./ai/ai-surface.js").then(({ createAiSurface }) => this.ai = createAiSurface(this));
+    void this.aiLoading.then((ai) => {
+      if (this.destroyed) return ai.destroy();
+      this.aiWas = !this.aiOn; // activate() and the bar follow on the next render
+      this.lastOptionsKey = "";
+      if (!this.aiShown) ai.setup();
+      this.render();
+    }, (e) => this.notify(e instanceof Error ? e.message : String(e), "error"));
   }
 
   private hostController: HostController | null = null;
@@ -5025,6 +5112,7 @@ export class Workspace {
     cancelAnimationFrame(this.layerRevealFrame);
     this.hostController?.dispose();
     this.hostController = null;
+    this.ai?.destroy();
     this.stopPlay();
     this.noticeToast.hide();
     while (this.dismissTransient(true)) { /* Close from the innermost surface out. */ }

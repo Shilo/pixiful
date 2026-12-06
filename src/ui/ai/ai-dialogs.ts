@@ -1,0 +1,225 @@
+/**
+ * The two AI dialogs: "AI providers" (keys) and the first-send notice. Both
+ * use the workspace's modal dialog, so focus, Escape and inert chrome behave
+ * exactly like every other Pixiful dialog.
+ */
+import type { AiKeyPersistence, AiOptions, AiProviderDefinition } from "../../ai/types.js";
+import type { AiRuntime } from "../../ai/ai-runtime.js";
+import { h } from "../dom.js";
+import { icon } from "../icons.js";
+import type { AiHost } from "./ai-surface.js";
+
+type Status = { state: "unset" | "checking" | "ready" | "saved" | "rejected"; text: string };
+
+export interface SetupContext {
+  host: AiHost;
+  runtime: AiRuntime;
+  options: AiOptions;
+  /** Account summaries from this session's key checks, by provider id. */
+  accounts: Map<string, string>;
+  /** The provider to show first (Fix key). */
+  initial?: AiProviderDefinition;
+  /** A key was saved and checked. */
+  saved(def: AiProviderDefinition): void;
+  /** Turn off AI: every key is gone. */
+  off(): void;
+}
+
+const external = () => h("span", { html: icon("externalLink") });
+
+/** Masked display of a saved key: "ends in …a9F2" (never more than four characters). */
+async function savedSuffix(options: AiOptions, def: AiProviderDefinition): Promise<string | null> {
+  try {
+    const key = await options.storage?.getKey(def.id);
+    return key ? key.slice(-4) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "AI providers": choose a service, paste a key, check it, save it. */
+export async function openSetup(ctx: SetupContext): Promise<void> {
+  const { host, runtime, options } = ctx;
+  const defs = runtime.definitions().filter((d) => d.auth === "key");
+  if (!defs.length) return;
+  const has = new Map<string, boolean>();
+  await Promise.all(defs.map(async (d) => has.set(d.id, await runtime.hasKey(d).catch(() => false))));
+  const persistence: readonly AiKeyPersistence[] = options.storage?.persistence ?? (options.storage ? ["session"] : []);
+  let current = ctx.initial && defs.includes(ctx.initial) ? ctx.initial : defs.find((d) => has.get(d.id)) ?? defs[0]!;
+  const statuses = new Map<string, Status>();
+  const status = (d: AiProviderDefinition): Status => statuses.get(d.id)
+    ?? (has.get(d.id) ? { state: ctx.accounts.has(d.id) ? "ready" : "saved", text: ctx.accounts.get(d.id) ? `Ready · ${ctx.accounts.get(d.id)}` : "Ready" } : { state: "unset", text: "Not set" });
+
+  const list = h("fieldset", { class: "ai-providers" }, h("legend", { class: "sr-only" }, "Service"));
+  const rowStatus = new Map<string, HTMLElement>();
+  for (const d of defs) {
+    const st = h("span", { class: "ai-provider-status" });
+    rowStatus.set(d.id, st);
+    const radio = h("input", { type: "radio", name: "ai-provider", value: d.id, checked: d === current });
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      current = d;
+      void renderKey();
+    });
+    list.append(h("label", { class: "ai-provider" }, radio,
+      h("span", { class: "ai-provider-text" }, h("span", { class: "ai-provider-name" }, d.label), d.tagline ? h("span", { class: "ai-provider-tag" }, d.tagline) : null),
+      st));
+  }
+  const syncStatuses = () => {
+    for (const d of defs) {
+      const s = status(d);
+      const el = rowStatus.get(d.id)!;
+      el.textContent = s.text;
+      el.dataset.state = s.state;
+    }
+  };
+
+  const input = h("input", {
+    type: "password", autocomplete: "off", spellcheck: "false", autocapitalize: "off", "aria-describedby": "ai-key-where",
+    "data-1p-ignore": "", "data-lpignore": "true",
+  });
+  const keyLabel = h("label", { class: "ai-key-label" });
+  const keyArea = h("div", { class: "ai-key" });
+  const remember = h("input", { type: "checkbox", checked: persistence[0] === "device" });
+  const rememberRow = persistence.includes("device") && persistence.includes("session")
+    ? [h("label", { class: "ai-remember" }, remember, "Remember on this device"),
+      h("p", { class: "ai-risk" }, "Anyone using this browser profile can use the key. Remove it here at any time.")]
+    : [h("p", { class: "ai-risk", style: "padding:0;margin:0" }, persistence[0] === "device" ? "The key is kept on this device until you remove it."
+      : persistence[0] === "session" ? "The key is kept until you close this tab." : "The key is kept until you close this page.")];
+  const where = h("div", { class: "ai-where", id: "ai-key-where" });
+  const links = h("p", { class: "ai-links" });
+  const saved = h("div", { class: "ai-saved" });
+  let removing = false;
+
+  const renderKey = async () => {
+    const d = current;
+    syncStatuses();
+    keyLabel.textContent = d.key?.label ?? `${d.label} key`;
+    keyLabel.htmlFor = "ai-key-input";
+    input.id = "ai-key-input";
+    input.value = "";
+    input.placeholder = has.get(d.id) ? "Paste a new key to replace it" : "Paste your key";
+    // Plain words about where the data goes and who bills, for this provider.
+    where.replaceChildren(
+      h("span", {}, "Pixiful has no server. When you generate, your description and your picture go straight from this browser to ",
+        h("b", {}, d.origin), `. ${d.label} charges your account.`),
+      ...(d.notice ?? []).map((line) => h("span", {}, line)),
+    );
+    links.replaceChildren(...[
+      d.key?.getUrl && h("a", { href: d.key.getUrl, target: "_blank", rel: "noopener noreferrer" }, "Get a key", external()),
+      d.links?.terms && h("a", { href: d.links.terms, target: "_blank", rel: "noopener noreferrer" }, "Terms", external()),
+      d.links?.privacy && h("a", { href: d.links.privacy, target: "_blank", rel: "noopener noreferrer" }, "Privacy", external()),
+    ].filter((x): x is HTMLAnchorElement => !!x));
+    saved.hidden = !has.get(d.id);
+    if (has.get(d.id)) {
+      const suffix = await savedSuffix(options, d);
+      if (d !== current) return;
+      saved.replaceChildren(
+        h("span", {}, suffix ? `Saved · ends in …${suffix}` : "Saved for this session"),
+        h("button", { type: "button", class: "ai-link danger", onclick: async () => {
+          if (removing) return;
+          removing = true;
+          try {
+            await runtime.removeKey(d);
+            has.set(d.id, false);
+            statuses.delete(d.id);
+            ctx.accounts.delete(d.id);
+            host.announce(`${d.label} key removed`);
+            await renderKey();
+            input.focus();
+          } finally {
+            removing = false;
+          }
+        } }, "Remove"),
+      );
+    }
+  };
+  keyArea.append(keyLabel, input, saved, ...rememberRow, links);
+
+  const anyKey = () => defs.some((d) => has.get(d.id));
+  const turnOff = h("button", { type: "button", class: "ai-link danger", onclick: async () => {
+    for (const d of defs) if (has.get(d.id)) await runtime.removeKey(d).catch(() => {});
+    await runtime.setPreference("ready", null).catch(() => {});
+    dialog.querySelector<HTMLButtonElement>(".actions button:not(.primary)")?.click();
+    ctx.off();
+  } }, "Turn off AI");
+  const footer = h("p", { class: "ai-disclaimer" }, "Pixiful is not affiliated with these providers. Each provider's terms and privacy policy apply. ");
+  if (anyKey()) footer.append(turnOff);
+
+  const body = h("div", { class: "ai-setup" },
+    h("p", { class: "ai-intro" }, "Describe something and AI draws it into a new layer. Use your own account with one of these services:"),
+    list, keyArea, where, footer);
+  await renderKey();
+
+  let checking = false;
+  const dialog = host.dialog("AI providers", body, [
+    { label: "Close", run: () => {} },
+    { label: "Check and save", primary: true, run: async () => {
+      const d = current;
+      const key = input.value.trim();
+      if (!key) {
+        if (has.get(d.id)) return; // nothing new to check: just close
+        input.focus();
+        throw new Error("Paste a key first.");
+      }
+      if (d.key?.format && !d.key.format.test(key)) {
+        input.focus();
+        throw new Error(`That doesn't look like a ${d.label} key.`);
+      }
+      const button = dialog.querySelector<HTMLButtonElement>(".actions .primary");
+      checking = true;
+      statuses.set(d.id, { state: "checking", text: "Checking…" });
+      syncStatuses();
+      if (button) button.textContent = "Checking…";
+      try {
+        const choice: AiKeyPersistence = rememberRow.length > 1 ? (remember.checked ? "device" : "session") : (persistence[0] ?? "session");
+        const account = await runtime.saveKey(d, key, choice);
+        input.value = "";
+        has.set(d.id, true);
+        if (account?.summary) ctx.accounts.set(d.id, account.summary);
+        statuses.delete(d.id);
+        syncStatuses();
+        ctx.saved(d);
+      } catch (e) {
+        statuses.set(d.id, { state: "rejected", text: "Rejected" });
+        syncStatuses();
+        input.select();
+        const code = (e as { code?: string } | null)?.code;
+        throw new Error(code === "auth" || code === "forbidden" ? `That key didn't work with ${d.label}.`
+          : (e as { message?: string } | null)?.message || `Couldn't check the key with ${d.label}.`);
+      } finally {
+        checking = false;
+        if (button) button.textContent = "Check and save";
+      }
+    } },
+  ], { focus: () => input, busy: () => checking, pendingFocus: () => input });
+  dialog.classList.add("ai-dialog");
+  // Enter in the key field checks it (the dialog's own form never submits).
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    dialog.querySelector<HTMLButtonElement>(".actions .primary")?.click();
+  });
+}
+
+/**
+ * The first-send notice (ai-providers §9.2), once per provider. Resolves true
+ * when the person chose Send. `scope` names what is sent ("the selection (24×18)").
+ */
+export function confirmNotice(host: AiHost, options: AiOptions, def: AiProviderDefinition, scope: string | null): Promise<boolean> {
+  return new Promise((resolve) => {
+    let send = false;
+    const origin = h("b", {}, def.origin);
+    const what = scope ? `Your prompt and the pixels in ${scope} go` : "Your prompt goes";
+    const paragraph = typeof options.notice === "string" ? h("p", {}, options.notice)
+      : def.auth === "host" ? h("p", {}, `${what} to `, origin, ".")
+      : h("p", {}, `${what} directly from this browser to `, origin,
+        ` using your key. Pixiful has no server and never receives ${scope ? "them" : "it"}. ${def.label} bills your account, and its terms apply to what you send and get back. Pixiful is not affiliated with ${def.label}.`);
+    const lines = (def.notice ?? []).map((line) => h("p", {}, line));
+    const body = h("div", { class: "ai-notice" }, paragraph, lines.length ? h("div", { class: "ai-notice-lines" }, ...lines) : null);
+    host.dialog(`Send to ${def.label}?`, body, [
+      { label: "Cancel", run: () => {} },
+      { label: "Send", primary: true, run: () => { send = true; } },
+    ], { focus: (d) => d.querySelector<HTMLElement>(".actions .primary"), onClose: () => resolve(send) });
+  });
+}
