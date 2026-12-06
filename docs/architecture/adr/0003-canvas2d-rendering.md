@@ -22,3 +22,5 @@ WebGPU is not default-on across Firefox/Linux/Intel Mac (technology-comparison.m
 **Trade-off accepted.** Full recomposites of very large, translucent, many-layer documents exceed one frame (48–111 ms). Typical pixel art (≤256², ≤8 layers) recomposites in 3–6 ms.
 
 **Revisit when** documents ≥1024² with many layers become a target use case: first add an opaque fast path and per-layer cached "below/above active layer" composites; then try (c).
+
+**Update, 6 December 2026.** HD and 4K documents became a target. The first step is done without changing any output byte: exact inlined kernels with opaque and transparent fast paths, a display `Compositor` with tile summaries and a below-active cache, and time-sliced full recomposites in the viewport. An "above active" cache was not built: source-over in floating point is not associative, so layers above the active one cannot be pre-flattened exactly; opaque tiles above the active layer give the exact part of that win. Measurements and trade-offs: [compositor performance](../../performance/compositor.md).
