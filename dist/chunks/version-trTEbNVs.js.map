@@ -1,0 +1,1 @@
+{"version":3,"file":"version-trTEbNVs.js","names":["pixifulVersion"],"sources":["../../src/version.ts"],"sourcesContent":["declare const __PIXIFUL_VERSION__: string;\n\n/** Version stamped into the running Pixiful build. */\nexport const pixifulVersion: string = typeof __PIXIFUL_VERSION__ === \"string\" ? __PIXIFUL_VERSION__ : \"dev\";\n"],"mappings":"AAGA,IAAaA,EAAA,S"}

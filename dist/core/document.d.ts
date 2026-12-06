@@ -1,0 +1,301 @@
+import { PixelBuffer, type Rect } from "./buffer.js";
+import { type Color } from "./color.js";
+import { History, type Command, type HistoryOptions } from "./history.js";
+import { type Capabilities, type CelAddress, type EditProposal, type HostSessionState } from "./session.js";
+import { type Refusal } from "../errors.js";
+export interface Layer {
+    readonly id: string;
+    name: string;
+    visible: boolean;
+    locked: boolean;
+    /** Transparency lock: painting changes only pixels that are already non-transparent. */
+    alphaLocked?: boolean;
+    /** 0..1 */
+    opacity: number;
+}
+export interface Frame {
+    readonly id: string;
+    /** Display time in milliseconds. */
+    duration: number;
+}
+export type LayerPropertyChange = "appearance" | "metadata";
+export type DocChange = {
+    type: "pixels";
+    layerId: string;
+    frameId: string;
+    rect: Rect;
+} | {
+    type: "structure";
+    layerProperties?: LayerPropertyChange;
+} | {
+    type: "palette";
+} | {
+    type: "resize";
+} | {
+    type: "draft";
+    keys: string[];
+};
+export type Anchor = "nw" | "n" | "ne" | "w" | "c" | "e" | "sw" | "s" | "se";
+export declare const MAX_SIZE = 4096;
+/** Default ceiling for live pixel buffers (all allocated cels together). */
+export declare const DEFAULT_MAX_LIVE_BYTES: number;
+import { MemoryBudgetError } from "../errors.js";
+export { MemoryBudgetError };
+export interface NewDocumentOptions {
+    width: number;
+    height: number;
+    palette?: Color[];
+    background?: Color;
+    history?: HistoryOptions;
+    /** Ceiling for live pixel memory in bytes (default 512 MiB). */
+    maxLiveBytes?: number;
+}
+/**
+ * The editable document: a grid of cels (layer × frame), each a PixelBuffer.
+ * Layers are ordered bottom → top. All mutations go through methods that
+ * record a reversible Command, so undo/redo covers everything.
+ */
+export declare class PixelDocument {
+    width: number;
+    height: number;
+    layers: Layer[];
+    frames: Frame[];
+    palette: Color[];
+    readonly history: History;
+    private cels;
+    private listeners;
+    readonly maxLiveBytes: number;
+    /** Identifies this document for its whole life; tokens and addresses are scoped to it. */
+    readonly sessionId: string;
+    /** @internal Host session data (keys, write boundaries, policy), or null for an ordinary document. Not part of the supported `/core` contract: use the host controller. */
+    host: HostSessionState | null;
+    /** Host draft records (detached, frozen values), changed only through `setDrafts`, so Undo covers them. */
+    private draftRecords;
+    /** Called with every refused edit (after nothing was changed). */
+    onRefusal: ((r: Refusal) => void) | null;
+    private preflightDepth;
+    /** True while a change is being checked or applied: committed reads and save acknowledgements must wait. */
+    get mutating(): boolean;
+    constructor(opts: NewDocumentOptions);
+    subscribe(fn: (c: DocChange) => void): () => void;
+    emit(change: DocChange): void;
+    static key(layerId: string, frameId: string): string;
+    /** Bytes held by allocated cel buffers. */
+    liveBytes(): number;
+    /** Refuses, before allocating anything, an operation that would exceed the live-memory budget. */
+    assertBudget(extraBytes: number, what?: string): void;
+    /** The cel buffer for a layer/frame pair, created empty on first access. */
+    cel(layerId: string, frameId: string): PixelBuffer;
+    /** An independent copy (layers, frames, palette, pixels) without history, for exporting. */
+    /**
+     * A frozen copy of the document. With `committed`, pixels of edits still in
+     * progress (an open stroke, a floating paste preview) are left out, so the
+     * copy matches the undo history exactly.
+     */
+    snapshot(opts?: {
+        committed?: boolean;
+    }): PixelDocument;
+    /**
+     * Nearest-neighbour sample of a frame (or of one layer's cel when `layerId`
+     * is given) at a small size, as RGBA bytes. Reads only the sampled pixels,
+     * so thumbnails of large documents cost almost nothing.
+     */
+    sample(frameId: string, tw: number, th: number, layerId?: string): Uint8ClampedArray<ArrayBuffer>;
+    /** The cel if it has been materialised; never allocates. */
+    peekCel(layerId: string, frameId: string): PixelBuffer | undefined;
+    /** Composited color of one pixel of a frame (visible layers only), without allocating. */
+    compositePixel(frameId: string, x: number, y: number): Color;
+    hasCel(layerId: string, frameId: string): boolean;
+    /** Whether the cel is allocated in committed state (a cel created by an open, uncommitted edit is not). */
+    hasCommittedCel(layerId: string, frameId: string): boolean;
+    layer(id: string): Layer | undefined;
+    frame(id: string): Frame | undefined;
+    layerIndex(id: string): number;
+    frameIndex(id: string): number;
+    /**
+     * Composites visible layers of a frame into `out` (allocated if absent).
+     * `rect` limits work to a region, used for incremental redraws.
+     */
+    composite(frameId: string, out?: PixelBuffer, rect?: Rect, opts?: {
+        includeHidden?: boolean;
+    }): PixelBuffer;
+    /** Begin an undoable pixel edit on one cel. */
+    beginEdit(layerId: string, frameId: string, label: string): CelEdit;
+    /**
+     * Called before any structural change (layers, frames, palette, size).
+     * The editor uses it to settle in-progress pixel edits first, so history
+     * always records them in the order the user made them.
+     */
+    beforeStructuralChange: (() => void) | null;
+    private openEdits;
+    /** @internal */
+    _trackEdit(e: CelEdit, open: boolean): void;
+    private settle;
+    /** Whether the host policy allows a kind of change (always true without a host session). */
+    can(cap: keyof Capabilities): boolean;
+    /** Throws (and reports) EditRefusedError when the policy forbids a kind of change. */
+    requireCapability(cap: keyof Capabilities): void;
+    /** Reports a refusal to listeners and throws it. */
+    refuseWith(reason: Refusal): never;
+    /** Why a cel may not be written, or null when it may. */
+    writeRefusal(layerId: string, frameId: string): Refusal | null;
+    /** Document-space rectangle a cel may hold pixels in (its native bounds in a host session). */
+    writeBounds(layerId: string, frameId: string): Rect;
+    /** Runs the host's preflight check; throws (and reports) EditRefusedError when it refuses. */
+    preflight(proposal: Omit<EditProposal, "readProposed"> & {
+        readProposed?: EditProposal["readProposed"];
+    }): void;
+    /** Checks a proposal without publishing a refusal while a preview is still staged. */
+    checkPolicy(kind: "preflight" | "previewPaint", proposal: Omit<EditProposal, "readProposed"> & {
+        readProposed?: EditProposal["readProposed"];
+    }): Refusal | null;
+    /** Native rectangle of a cel with `patch` laid over its current pixels (for preflight). */
+    proposedRect(layerId: string, frameId: string, patch?: {
+        r: Rect;
+        after: Uint32Array;
+    }): {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        data: Uint8ClampedArray;
+    };
+    private planReader;
+    /** @internal Releases a cel buffer so the cel is unallocated again (rollback of an edit that created it). */
+    _dropCel(layerId: string, frameId: string): void;
+    private structural;
+    addLayer(name?: string, index?: number): Layer;
+    duplicateLayer(id: string): Layer | null;
+    removeLayer(id: string): boolean;
+    moveLayer(id: string, toIndex: number): void;
+    /** Merges a layer into the one below it. */
+    mergeDown(id: string): boolean;
+    updateLayer(id: string, patch: Partial<Omit<Layer, "id">>, label?: string): void;
+    addFrame(afterIndex?: number, duplicateFrom?: string): Frame;
+    removeFrame(id: string): boolean;
+    moveFrame(id: string, toIndex: number): void;
+    setFrameDuration(id: string, ms: number): void;
+    setPalette(colors: Color[], label?: string): void;
+    /**
+     * Resizes the canvas (not scaling): content stays put relative to `anchor`.
+     */
+    resize(width: number, height: number, anchor?: Anchor): void;
+    /** Crops every cel to `rect`. */
+    crop(rect: Rect): void;
+    /** Copies a rectangle of a cel as straight RGBA bytes (R,G,B,A per pixel, row-major). Never allocates the cel. */
+    readRect(layerId: string, frameId: string, r: Rect, opts?: {
+        committed?: boolean;
+    }): Uint8ClampedArray<ArrayBuffer>;
+    private validateTargets;
+    private requireIdle;
+    private requireHistoryRoom;
+    /** The common offset range that keeps every visible pixel in its native cel. */
+    translationLimits(targets: readonly CelAddress[]): {
+        minX: number;
+        maxX: number;
+        minY: number;
+        maxY: number;
+    };
+    /** Fits a keyboard step by looking only at the strips it could push outside. */
+    clampNudge(targets: readonly CelAddress[], dx: number, dy: number): [number, number];
+    /**
+     * Moves the whole content of one or more cels by an integer number of
+     * document pixels, inside each cel's write boundary. Every member is checked
+     * before anything changes: unless `allowClipping`, a visible pixel (alpha > 0)
+     * that would leave its boundary refuses the entire move. Words that land
+     * outside are dropped (only fully transparent ones when clipping is not
+     * allowed); vacated pixels become 0,0,0,0. Layers, frames, timing and other
+     * cels are untouched. Returns the recorded command, or null for a no-op.
+     */
+    translateCels(targets: readonly CelAddress[], dx: number, dy: number, opts?: {
+        label?: string;
+        origin?: "user" | "host";
+        allowClipping?: boolean;
+    }): Command | null;
+    /**
+     * Replaces rectangles of one or more cels with straight RGBA bytes, all or
+     * nothing. Each write must lie inside the document and its cel's write
+     * boundary; `data` must hold exactly width × height × 4 bytes.
+     */
+    writeCels(writes: ReadonlyArray<CelAddress & {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+        data: Uint8Array | Uint8ClampedArray;
+    }>, opts?: {
+        label?: string;
+        origin?: "user" | "host";
+    }): Command | null;
+    private applyPatches;
+    /** A host draft record (a frozen copy), or undefined. */
+    getDraft(key: string): unknown;
+    draftEntries(): Array<[string, unknown]>;
+    /**
+     * Sets or deletes (value `undefined`) host draft records as one undoable
+     * step. Values are JSON data, copied and frozen before anything changes.
+     */
+    setDrafts(patch: Readonly<Record<string, unknown>>, opts?: {
+        label?: string;
+        origin?: "user" | "host";
+    }): Command | null;
+    /** Groups several history entries made inside `fn` into one undo step (all or nothing). */
+    batch(label: string, fn: () => void): void;
+    /** Internal: used by the serializer to restore cels without history. */
+    _setCel(layerId: string, frameId: string, buf: PixelBuffer): void;
+    /** Internal: used by the serializer. */
+    _celEntries(): IterableIterator<[string, PixelBuffer]>;
+    /** Internal: replace structure wholesale (deserialisation). */
+    _restore(layers: Layer[], frames: Frame[]): void;
+    static newId(prefix: "l" | "f"): string;
+    private uniqueLayerName;
+}
+/** Edge length of the square tiles that undo patches are recorded in. */
+export declare const PATCH_TILE = 32;
+/**
+ * An in-progress, undoable pixel edit of one cel. Tools draw into `buffer`,
+ * call `touch(rect)` for every area changed, and `commit()` once. Shape tools
+ * call `restore()` before redrawing their preview.
+ *
+ * Changes are tracked as 32×32 tiles rather than one bounding box, so a thin
+ * diagonal stroke across a large canvas records a few KiB, not megabytes.
+ */
+export declare class CelEdit {
+    private readonly doc;
+    readonly layerId: string;
+    readonly frameId: string;
+    readonly label: string;
+    readonly buffer: PixelBuffer;
+    private readonly before;
+    private readonly tilesX;
+    private tiles;
+    private bounds;
+    private stagedPaint;
+    private done;
+    private rejected;
+    /** Write boundary when smaller than the cel (host sessions); pixels outside it are kept. */
+    private readonly limit;
+    /** Where the edit came from, for the committed-change feed. */
+    origin: "user" | "host";
+    /** True when this edit allocated the cel (it was never drawn before). */
+    readonly createdCel: boolean;
+    constructor(doc: PixelDocument, layerId: string, frameId: string, label: string);
+    get dirtyRect(): Rect | null;
+    get commitRefused(): boolean;
+    /** Read-only view of the cel as it was when the edit began. */
+    get original(): Uint32Array;
+    touch(rect: Rect): void;
+    private emitPixels;
+    /** Applies an input sample while withholding pixel events until the host accepts it. */
+    previewPaint(update: () => void): Refusal | null;
+    private pixelProposal;
+    private tileRect;
+    /** Puts the cel back to its pre-edit state wherever it was touched. */
+    restore(): void;
+    /** Records the edit. Returns false (and records nothing) when no pixel changed. */
+    commit(): boolean;
+    /** Abandons the edit, restoring the cel. */
+    cancel(): void;
+    /** An edit that created its cel and changed nothing leaves the cel unallocated, as it found it. */
+    private releaseIfFresh;
+}
