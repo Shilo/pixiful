@@ -546,7 +546,7 @@ test.describe("app storage", () => {
     await dialog.getByRole("button", { name: "Remove" }).click();
     const stores = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
     expect(stores).not.toContain("KEYMARKER");
-    await dialog.getByRole("button", { name: "Close" }).click();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
     await expect(e.getByText("Add a key to start.")).toBeVisible();
   });
@@ -593,8 +593,9 @@ test.describe("help around the prompt and the results", () => {
     expect(await W<number>(page, "window.runs.length")).toBe(0);
     await field.press("Enter");
     await keepBtn(page).click();
-    // The editor focuses the words after Keep: no list opens over the canvas by itself.
-    await expect(field).toBeFocused();
+    // Keep hands focus to the drawing (so Ctrl+Z undoes it): no list opens over the canvas by itself.
+    await expect(canvas(page)).toBeFocused();
+    await expect(field).toHaveValue("");
     await expect(ed(page).locator(".ai-suggest")).toHaveCount(0);
     await field.fill("");
     const recent = ed(page).getByRole("listbox", { name: "Recent" });
@@ -701,7 +702,6 @@ test.describe("help around the prompt and the results", () => {
     // A row that needs words is still chosen first, then described.
     await ed(page).getByRole("button", { name: "Discard" }).click();
     await ed(page).getByRole("button", { name: "Tool options" }).first().click();
-    await ed(page).getByRole("button", { name: "More" }).click();
     await ed(page).getByRole("radio", { name: "Redraw at a new size" }).click();
     await page.keyboard.press("Escape");
     expect(await W<number>(page, "window.runs.length")).toBe(1);
