@@ -42,13 +42,15 @@ export function redact(text: string, key?: string | null): string {
 }
 
 /**
- * A provider's base URL without trailing slashes. Throws unless it is https, or http on this
- * device (localhost, 127.0.0.1, [::1]): the key would otherwise travel in clear text.
+ * A provider's base URL, normalized, without trailing slashes. Throws unless it is https, or http
+ * on this device (localhost, 127.0.0.1, [::1]): the key would otherwise travel in clear text.
+ * Also throws for a query, a fragment or credentials, which paths appended to it would break or leak.
  */
 export function baseUrl(url: string): string {
   const u = new URL(url);
-  if (u.protocol !== "https:" && !(u.protocol === "http:" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname))) {
-    throw new TypeError(`Use an https:// base URL (${u.host}); only localhost may use http.`);
+  const local = u.protocol === "http:" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
+  if ((u.protocol !== "https:" && !local) || u.username || u.password || /[?#]/.test(url)) {
+    throw new TypeError(`Use an https:// base URL (${u.host}) with no query, fragment or credentials; only localhost may use http.`);
   }
-  return url.replace(/\/+$/, "");
+  return (u.origin + u.pathname).replace(/\/+$/, "");
 }

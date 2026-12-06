@@ -132,6 +132,7 @@ export function failureMessage(
 const STALE_DOC = "Pixiful discarded the AI result because a different drawing is open.";
 const STALE_SIZE = "The canvas size changed while the AI was working.";
 const STALE_FRAME = "The frame this AI result was for was deleted.";
+const LAYER_GONE = "The layer this result was for was deleted.";
 /** Codes whose provider message, when it has one, is shown instead of the standard text (§10). */
 const SPECIFIC: readonly string[] = ["unsupported", "too-large", "invalid", "refused", "quota", "forbidden"];
 const KNOWN_AUTH: readonly string[] = ["key", "host", "none"];
@@ -231,14 +232,15 @@ export class AiRuntime {
 
   /** The host's providers now; a throwing list counts as none. Unknown auth values are hidden (forward compatibility). */
   definitions(): readonly AiProviderDefinition[] {
-    let list: readonly AiProviderDefinition[] = [];
+    let list: unknown;
     try {
       const p = this.options.providers;
-      list = (typeof p === "function" ? p() : p) ?? [];
+      list = typeof p === "function" ? p() : p;
     } catch {
       // A host's list that throws hides AI for now, like [].
     }
-    return list.filter((d) => /^[a-z0-9-]{1,32}$/.test(d?.id) && KNOWN_AUTH.includes(d.auth));
+    // Entries that aren't objects with a string id and label are dropped, never thrown on.
+    return (Array.isArray(list) ? (list as AiProviderDefinition[]) : []).filter((d) => entry(d) && /^[a-z0-9-]{1,32}$/.test(d.id) && KNOWN_AUTH.includes(d.auth));
   }
 
   // ───────── keys, notice and preferences ─────────
@@ -361,15 +363,15 @@ export class AiRuntime {
     else if (isAiError(e)) {
       code = e.code;
       const detail = e.detail || e.message;
-      init = { ...(e.status !== undefined && { status: e.status }), ...(e.retryAfterMs !== undefined && { retryAfterMs: e.retryAfterMs }), ...(detail && { detail: redact(detail, key) }) };
+      init = { ...(e.status !== undefined && { status: e.status }), ...(e.retryAfterMs !== undefined && { retryAfterMs: e.retryAfterMs }), ...(detail && { detail: clip(detail, key) }) };
     } else if (name === "AbortError") code = "cancelled";
     else if (e instanceof TypeError || name === "TypeError") code = "network";
     else {
       code = "unavailable";
-      init = { detail: redact(text(e), key) };
+      init = { detail: clip(text(e), key) };
     }
     // A provider's own short message wins for codes where it can say more than the standard text.
-    const own = SPECIFIC.includes(code) && isAiError(e) ? e.message.trim() : "";
+    const own = SPECIFIC.includes(code) && isAiError(e) ? short(redact(e.message, key)) : "";
     const message = own || failureMessage({ code, ...(init.retryAfterMs !== undefined && { retryAfterMs: init.retryAfterMs }) }, label, extra);
     return fail(code, redact(message, key), init);
   }
@@ -668,6 +670,8 @@ export class AiRuntime {
     const allowed = this.modes(rec.scope, outcome.output, outcome.action, !!ed.doc.layer(rec.layerId));
     const m = mode ?? outcome.commitModes.find((x) => allowed.includes(x)) ?? allowed[0];
     if (!m || !allowed.includes(m)) {
+      // Replace needs the captured layer; with it gone and no other way allowed, say so rather than blame policy.
+      if (outcome.output === "image" && !ed.doc.layer(rec.layerId) && (!m || m === "replace")) return { ok: false, code: "stale", message: LAYER_GONE };
       const message = m === "new-layer" && !ed.doc.can("layers") ? "This app doesn't allow new layers here." : "This app doesn't allow AI to change this drawing.";
       return { ok: false, code: "policy", message };
     }
@@ -731,6 +735,22 @@ function alphaMask(r: AiRaster): AiMask {
   return { width: r.width, height: r.height, data };
 }
 
+/** Raw provider text for Details: redacted first, then clipped to 500 characters. */
+const clip = (s: string, key: string | null) => redact(s, key).slice(0, 500);
+
+/**
+ * A provider's message as one short line: its first line, at most about 200 characters (cut at a
+ * word, with an ellipsis), or "" when it is empty or looks like markup (an HTML error page).
+ */
+function short(s: string): string {
+  const line = s.trim().split(/\r?\n/, 1)[0]!.trim();
+  if (!line || /<[a-z!\/]/i.test(line)) return "";
+  if (line.length <= 200) return line;
+  const cut = line.slice(0, 200);
+  const at = cut.lastIndexOf(" ");
+  return `${(at > 100 ? cut.slice(0, at) : cut).trimEnd()}…`;
+}
+
 /** Text for anything thrown, even an object without a prototype or with a throwing toString. */
 function text(e: unknown): string {
   try {
@@ -755,23 +775,35 @@ const ENUMS: Record<string, readonly (string | undefined)[]> = {
 /** True when every enum-typed field `o` has holds a value this version knows. */
 const fits = (o: object, keys: readonly string[]) => keys.every((k) => ENUMS[k]!.includes((o as Record<string, string | undefined>)[k]));
 
-const opts = (list: readonly AiOptionInfo[] | undefined) => list && list.filter((o) => fits(o, ["type"]));
+/** A well-formed entry: an object with a string id and label. */
+const entry = (o: unknown): boolean =>
+  !!o && typeof o === "object" && typeof (o as { id?: unknown }).id === "string" && typeof (o as { label?: unknown }).label === "string";
+
+/** The entries of a provider's list that pass `ok`; undefined when it had none, empty when it isn't an array. */
+const keep = <T>(list: readonly T[] | undefined, ok: (x: T) => boolean): T[] | undefined =>
+  list === undefined ? undefined : Array.isArray(list) ? list.filter(ok) : [];
+
+/** True when keep() dropped nothing. */
+const whole = (kept: readonly unknown[] | undefined, list: unknown) => kept === undefined || (Array.isArray(list) && kept.length === list.length);
+
+const option = (o: AiOptionInfo) => entry(o) && fits(o, ["type"]);
 
 /**
  * Forward compatibility: models, actions and options with an enum value this version doesn't
  * recognize are hidden, so a provider written for a newer Pixiful offers fewer choices instead of
- * breaking. Unchanged models keep their identity.
+ * breaking. Malformed entries and lists are dropped the same way, so a broken list never reads as
+ * a crash (or a network error). Unchanged models keep their identity.
  */
 export function known(models: readonly AiModelInfo[]): AiModelInfo[] {
   const out: AiModelInfo[] = [];
-  for (const m of models ?? []) {
-    if (!m || !fits(m, ["kind", "edit", "transparency", "palette"])) continue;
-    const actions = m.actions?.filter((a) => fits(a, ["input", "prompt", "output", "size"])).map((a) => {
-      const o = opts(a.options);
-      return o && o.length !== a.options!.length ? { ...a, options: o } : a;
+  for (const m of Array.isArray(models) ? models : []) {
+    if (!entry(m) || !fits(m, ["kind", "edit", "transparency", "palette"])) continue;
+    const actions = keep<AiActionInfo>(m.actions, (a) => entry(a) && fits(a, ["input", "prompt", "output", "size"]))?.map((a) => {
+      const o = keep(a.options, option);
+      return whole(o, a.options) ? a : { ...a, options: o };
     });
-    const options = opts(m.options);
-    const same = actions?.every((a, i) => a === m.actions![i]) !== false && actions?.length === m.actions?.length && options?.length === m.options?.length;
+    const options = keep(m.options, option);
+    const same = whole(actions, m.actions) && actions?.every((a, i) => a === m.actions![i]) !== false && whole(options, m.options);
     out.push(same ? m : { ...m, ...(actions && { actions }), ...(options && { options }) });
   }
   return out;

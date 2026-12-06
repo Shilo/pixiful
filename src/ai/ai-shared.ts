@@ -14,12 +14,16 @@ export const pageFetch = (f?: typeof fetch): typeof fetch => f ?? ((i, init) => 
 export const tokenCost = (total: unknown, note: string): AiCost =>
   typeof total === "number" ? { units: { amount: total, unit: "tokens" }, note } : { note };
 
-/** A model list read; a failure other than a bad key or a cancel falls back (the list is a nicety). */
-export async function listOr(read: () => Promise<readonly AiModelInfo[]>, fallback: () => readonly AiModelInfo[]): Promise<readonly AiModelInfo[]> {
+/** A model list read; a failure other than one of the `fatal` codes falls back (the list is a nicety). */
+export async function listOr(
+  read: () => Promise<readonly AiModelInfo[]>,
+  fallback: () => readonly AiModelInfo[],
+  fatal: readonly AiErrorCode[] = ["auth", "forbidden", "cancelled"],
+): Promise<readonly AiModelInfo[]> {
   try {
     return await read();
   } catch (e) {
-    if ((["auth", "forbidden", "cancelled"] as (AiErrorCode | undefined)[]).includes((e as { code?: AiErrorCode })?.code)) throw e;
+    if (fatal.includes((e as { code?: AiErrorCode })?.code!)) throw e;
     return fallback();
   }
 }

@@ -63,6 +63,7 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string; fetc
 
   return {
     models(signal, ctx) {
+      // A key restricted from ListModels (403) can still generate: then the known models are offered.
       return listOr(async () => {
         const { body } = await list(signal, ctx?.fetch);
         const listed = (body.models ?? []).map((m) => ({
@@ -74,11 +75,16 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string; fetc
         // No known id: offer the image models the key can see, before guessing.
         const images = listed.filter((m) => m.id.includes("image") && m.methods.includes("generateContent"));
         return images.length ? images.map((m) => info({ id: m.id, label: m.id, ratios: RATIOS })) : SEEDS.map(info);
-      }, () => SEEDS.map(info));
+      }, () => SEEDS.map(info), ["auth", "cancelled"]);
     },
 
     async verify(signal, ctx) {
-      await list(signal, ctx?.fetch);
+      try {
+        await list(signal, ctx?.fetch);
+      } catch (e) {
+        // Google answers a bad key with API_KEY_INVALID (auth); a 403 means the key works but may not list.
+        if ((e as { code?: unknown })?.code !== "forbidden") throw e;
+      }
       return {};
     },
 

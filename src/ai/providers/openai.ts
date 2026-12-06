@@ -14,7 +14,7 @@ import { chooseSize } from "./openai-util.js";
 export interface OpenAiOptions {
   /** An OpenAI-compatible service (https, or http on localhost only). Every model it lists is offered. */
   readonly baseURL?: string;
-  /** Shown in cost notes. Default "OpenAI". */
+  /** Shown in messages and cost notes. Default "OpenAI", or the host of `baseURL`. */
   readonly label?: string;
   /** The models to offer instead of reading GET /models: ids, or ids with overrides. */
   readonly models?: readonly (string | (Partial<AiModelInfo> & { readonly id: string }))[];
@@ -84,7 +84,7 @@ const seedOf = (id: string): Seed =>
 export function createOpenAiProvider(key: string, opts: OpenAiOptions = {}): AiProvider {
   const compat = !!opts.baseURL;
   const base = baseUrl(opts.baseURL ?? "https://api.openai.com/v1");
-  const label = opts.label ?? "OpenAI";
+  const label = opts.label ?? (compat ? new URL(base).host : "OpenAI");
   const billed = compat ? undefined : label;
   const headers = { authorization: `Bearer ${key}` };
   const conn = (f: typeof fetch): HttpOptions => ({ fetch: f, key, mapError });
@@ -113,7 +113,13 @@ export function createOpenAiProvider(key: string, opts: OpenAiOptions = {}): AiP
     },
 
     async verify(signal, ctx) {
-      await list(signal, ctx?.fetch);
+      try {
+        await list(signal, ctx?.fetch);
+      } catch (e) {
+        // With the models named by the app, a service without GET /models still has a usable key.
+        const code = (e as { code?: unknown })?.code;
+        if (!opts.models || !(code === "unsupported" || code === "invalid" || code === "bad-response")) throw e;
+      }
       return {};
     },
 

@@ -4,9 +4,9 @@
  * else pays for it. The key stays in the host's SDK instance (auth "host").
  * See docs/architecture/ai-providers.md §4.4.
  */
-import { AiError, redact } from "./ai-error.js";
+import { AiError } from "./ai-error.js";
 import { chooseRatio, fitMask, fitSource } from "./ai-image.js";
-import type { AiModelInfo, AiProviderDefinition, AiWarning } from "./types.js";
+import type { AiErrorCode, AiModelInfo, AiProviderDefinition, AiWarning } from "./types.js";
 
 export interface AiSdkFile {
   type: "file";
@@ -58,7 +58,9 @@ export interface AiSdkBridgeInfo {
   providerOptions?: Record<string, Record<string, unknown>>;
 }
 
-const STATUS: Record<number, "auth" | "forbidden" | "rate-limit" | "invalid"> = { 401: "auth", 403: "forbidden", 429: "rate-limit", 400: "invalid", 422: "invalid" };
+const STATUS: Record<number, AiErrorCode> = {
+  400: "invalid", 401: "auth", 402: "quota", 403: "forbidden", 404: "unsupported", 413: "too-large", 422: "invalid", 429: "rate-limit",
+};
 
 function warning(w: unknown): AiWarning {
   const o = (w ?? {}) as { type?: unknown; message?: unknown; details?: unknown; feature?: unknown; setting?: unknown };
@@ -108,7 +110,8 @@ export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: AiSdkBridg
           const status = (e as { statusCode?: unknown })?.statusCode;
           const code = typeof status === "number" ? (STATUS[status] ?? (status >= 500 ? "unavailable" : undefined)) : undefined;
           if (!code) throw e;
-          throw new AiError(code, "", { status: status as number, detail: redact(String((e as Error).message ?? e)) });
+          // The runtime redacts (and clips) every detail before anyone sees it.
+          throw new AiError(code, "", { status: status as number, detail: String((e as Error).message ?? e) });
         }
         if (!res.images.length) throw new AiError("bad-response", "");
         const total = res.usage?.totalTokens;

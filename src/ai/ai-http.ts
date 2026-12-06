@@ -102,8 +102,10 @@ export async function http<T = unknown>(o: HttpOptions, url: string, r: HttpRequ
     body = JSON.stringify(r.json);
   } else if (r.form) body = r.form;
   let res: Response;
+  // Called unbound: a browser's fetch passed as `{ fetch: window.fetch }` refuses any other `this`.
+  const f = o.fetch;
   try {
-    res = await o.fetch(url, {
+    res = await f(url, {
       method: r.method ?? (body ? "POST" : "GET"),
       headers,
       body,

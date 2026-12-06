@@ -32,7 +32,9 @@ export function fitSource(r: AiRaster, max = 1024): { raster: AiRaster; scale: n
   const side = Math.max(r.width, r.height);
   if (side <= max) return { raster: r, scale: Math.max(1, Math.floor(max / side)), k: 1 };
   const k = Math.ceil(side / max);
-  const px = new Uint32Array(r.data.buffer, r.data.byteOffset, r.width * r.height);
+  // A view at an offset that isn't a multiple of 4 can't be read as 32-bit pixels: copy it first.
+  const bytes = r.data.byteOffset % 4 ? r.data.slice() : r.data;
+  const px = new Uint32Array(bytes.buffer, bytes.byteOffset, r.width * r.height);
   const counts = new Map<number, number>();
   const out = boxes(r.width, r.height, k, (x0, y0, x1, y1) => {
     counts.clear();

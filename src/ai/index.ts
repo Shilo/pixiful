@@ -37,7 +37,8 @@ export function pixelLab(opts: { baseURL?: string } = {}): AiProviderDefinition 
  * every model GET /models lists is offered (or the `models` given), never OpenAI's own list.
  */
 export function openAi(opts: { baseURL?: string; id?: string; label?: string; models?: OpenAiOptions["models"] } = {}): AiProviderDefinition {
-  const label = opts.label ?? "OpenAI";
+  // A compatible service is named by its host unless the app names it.
+  const label = opts.label ?? host(opts.baseURL, "OpenAI");
   return {
     id: opts.id ?? "openai",
     label,
