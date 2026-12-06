@@ -3,24 +3,30 @@
  * kept through AiStorage (R2) and the cost shown beside Generate (R6).
  */
 import { describe, expect, it } from "vitest";
-import { HISTORY_MAX, readHistory, remember, visibleCost } from "../../src/ui/ai/ai-hints.js";
+import { HISTORY_MAX, readHistory, remember, visibleCost, type SentPrompt } from "../../src/ui/ai/ai-hints.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 
 describe("prompt history", () => {
   it("keeps sent prompts newest first, without repeats, up to the cap", () => {
-    let h: string[] = [];
-    for (const p of ["a cat", "a dog", "  a cat  ", "", "   "]) h = remember(h, p);
-    expect(h).toEqual(["a cat", "a dog"]);
-    for (let i = 0; i < HISTORY_MAX + 5; i++) h = remember(h, `p${i}`);
+    let h: SentPrompt[] = [];
+    for (const p of ["a cat", "a dog", "  a cat  ", "", "   "]) h = remember(h, p, "create");
+    expect(h).toEqual([{ text: "a cat", scope: "create" }, { text: "a dog", scope: "create" }]);
+    // The same words for another scope are another entry (M11).
+    h = remember(h, "a dog", "box");
+    expect(h.map((p) => `${p.scope}:${p.text}`)).toEqual(["box:a dog", "create:a cat", "create:a dog"]);
+    for (let i = 0; i < HISTORY_MAX + 5; i++) h = remember(h, `p${i}`, "create");
     expect(h).toHaveLength(HISTORY_MAX);
-    expect(h[0]).toBe(`p${HISTORY_MAX + 4}`);
+    expect(h[0]!.text).toBe(`p${HISTORY_MAX + 4}`);
   });
 
   it("reads back what it stored, and anything unreadable as an empty history", () => {
-    const saved = JSON.stringify(remember(remember([], "a"), "b"));
-    expect(readHistory(saved)).toEqual(["b", "a"]);
+    const saved = JSON.stringify(remember(remember([], "a", "layer"), "b", "a:rotate"));
+    expect(readHistory(saved)).toEqual([{ text: "b", scope: "a:rotate" }, { text: "a", scope: "layer" }]);
     for (const bad of [null, undefined, "", "{", "{}", "42", "null"]) expect(readHistory(bad)).toEqual([]);
-    expect(readHistory(JSON.stringify(["ok", 3, null, " ", "fine"]))).toEqual(["ok", "fine"]);
+    // Plain strings, saved before prompts kept their scope, read as creates.
+    expect(readHistory(JSON.stringify(["ok", 3, null, " ", { text: "x" }, { text: "y", scope: "box" }, "fine"]))).toEqual([
+      { text: "ok", scope: "create" }, { text: "y", scope: "box" }, { text: "fine", scope: "create" },
+    ]);
     expect(readHistory(JSON.stringify(Array.from({ length: 50 }, (_, i) => `x${i}`)))).toHaveLength(HISTORY_MAX);
   });
 });

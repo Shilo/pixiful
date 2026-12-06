@@ -9,20 +9,32 @@ export const HISTORY_MAX = 20;
 /** A run whose upper cost bound reaches this (US dollars) shows its cost beside Generate. */
 export const EXPENSIVE_USD = 0.05;
 
-/** The saved history (JSON from AiStorage), newest first; anything unreadable is an empty history. */
-export function readHistory(raw: string | null | undefined): string[] {
+/** A sent prompt and what it changed: "create", "box", "layer" (a layer or the whole picture) or an action id. */
+export interface SentPrompt {
+  readonly text: string;
+  readonly scope: string;
+}
+
+/**
+ * The saved history (JSON from AiStorage), newest first; anything unreadable is an empty history.
+ * Plain strings, from before prompts kept their scope, read as creates.
+ */
+export function readHistory(raw: string | null | undefined): SentPrompt[] {
   try {
     const list: unknown = JSON.parse(raw ?? "[]");
-    return Array.isArray(list) ? list.filter((p): p is string => typeof p === "string" && !!p.trim()).slice(0, HISTORY_MAX) : [];
+    return (Array.isArray(list) ? list : []).flatMap((p: unknown): SentPrompt[] => {
+      const o = typeof p === "string" ? { text: p, scope: "create" } : p as Partial<SentPrompt> | null;
+      return typeof o?.text === "string" && typeof o.scope === "string" && o.text.trim() ? [{ text: o.text, scope: o.scope }] : [];
+    }).slice(0, HISTORY_MAX);
   } catch {
     return [];
   }
 }
 
-/** The history after sending `prompt`: newest first, no repeats, at most HISTORY_MAX. */
-export function remember(history: readonly string[], prompt: string): string[] {
+/** The history after sending `prompt` for `scope`: newest first, no repeats, at most HISTORY_MAX. */
+export function remember(history: readonly SentPrompt[], prompt: string, scope: string): SentPrompt[] {
   const text = prompt.trim();
-  return text ? [text, ...history.filter((p) => p !== text)].slice(0, HISTORY_MAX) : [...history];
+  return text ? [{ text, scope }, ...history.filter((p) => p.text !== text || p.scope !== scope)].slice(0, HISTORY_MAX) : [...history];
 }
 
 /**
@@ -48,3 +60,6 @@ export function placeBeside(el: HTMLElement, app: HTMLElement, r: DOMRect, cente
   el.style.top = below ? `${r.bottom - a.top + 8}px` : "";
   el.style.bottom = below ? "" : `${a.bottom - r.top + 8}px`;
 }
+
+/** A one-press action: no words and no options to see first (H5, L4). */
+export const oneClick = (a: { prompt?: string; options?: readonly unknown[] }): boolean => a.prompt === "none" && !a.options?.length;

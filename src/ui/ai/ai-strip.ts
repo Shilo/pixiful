@@ -11,6 +11,34 @@ import { placeBeside } from "./ai-hints.js";
 
 type Raster = { width: number; height: number; data: ArrayLike<number> };
 
+/** Its styles, adopted by the surface when this part loads. */
+export const STRIP_CSS = /* css */ `
+/* ---------------------------------------------------------------- the result strip (two or more results) */
+.ai-strip {
+  position: absolute; z-index: 3; box-sizing: border-box; display: flex; gap: 4px; padding: 4px;
+  max-width: min(calc(100% - 16px), 364px); overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain;
+  background: var(--pixiful-surface); -webkit-backdrop-filter: var(--pixiful-blur); backdrop-filter: var(--pixiful-blur);
+  border: 0.5px solid var(--pixiful-border); border-radius: 12px; box-shadow: var(--pixiful-shadow);
+}
+.ai-thumb {
+  flex: none; box-sizing: border-box; display: grid; width: 40px; height: 40px; padding: 3px; border-radius: 8px;
+  background: var(--pixiful-fill-2); cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.ai-thumb canvas { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; pointer-events: none; }
+.ai-thumb[aria-selected="true"] { box-shadow: inset 0 0 0 2px var(--pixiful-accent); }
+.ai-thumb:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 1px; }
+@media (hover: hover) { .ai-thumb:hover { background: var(--pixiful-hover); } }
+@media (pointer: coarse) { .ai-thumb { width: 44px; height: 44px; } .ai-strip { max-width: min(calc(100% - 16px), 396px); } }
+.app.stroking .ai-strip { opacity: 0.5; pointer-events: none; }
+/* More than eight: a grid of up to four rows that scrolls, so 64 candidates can be scanned. */
+.ai-strip.ai-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, 40px); inline-size: min(calc(100% - 16px), 364px);
+  max-block-size: 180px; overflow: hidden auto;
+}
+@media (pointer: coarse) { .ai-strip.ai-grid { grid-template-columns: repeat(auto-fill, 44px); max-block-size: 196px; } }
+@media (prefers-reduced-motion: no-preference) { .ai-strip { animation: pe-fade var(--pixiful-dur) var(--pixiful-ease); } }
+`;
+
 export interface StripHost {
   readonly app: HTMLElement;
   /** Show result `i` (wrapping). */
@@ -22,6 +50,8 @@ export interface StripHost {
   hold(el: HTMLElement): void;
   /** A result's pixels on a canvas of their own size. */
   canvas(raster: Raster): HTMLCanvasElement;
+  /** Where the artwork is on screen, to keep the thumbnails off it; null when unknown. */
+  art(): DOMRect | null;
 }
 
 export interface Strip {
@@ -61,7 +91,25 @@ export function createStrip(host: StripHost): Strip {
   });
   const place = () => {
     const bar = [".bar.ctx", ".palette"].map((q) => host.app.querySelector<HTMLElement>(q)).find((el) => el?.offsetWidth);
-    if (strip.isConnected && bar) placeBeside(strip, host.app, bar.getBoundingClientRect(), true);
+    if (!strip.isConnected || !bar) return;
+    placeBeside(strip, host.app, bar.getBoundingClientRect(), true);
+    // Over the artwork: beside it, then above or below it, where it fits in the stage; else it stays by the bar.
+    const art = host.art();
+    const stage = host.app.querySelector(".stage")?.getBoundingClientRect();
+    const s = strip.getBoundingClientRect();
+    const over = (r: { left: number; top: number; right: number; bottom: number }) => !!art && r.left < art.right && r.right > art.left && r.top < art.bottom && r.bottom > art.top;
+    if (!art || !stage || !over(s)) return;
+    const a = host.app.getBoundingClientRect();
+    const midY = Math.max(stage.top + 8, Math.min(art.top + (art.height - s.height) / 2, stage.bottom - 8 - s.height));
+    const midX = Math.max(stage.left + 8, Math.min(art.left + (art.width - s.width) / 2, stage.right - 8 - s.width));
+    for (const [x, y] of [[art.right + 12, midY], [art.left - 12 - s.width, midY], [midX, art.top - 12 - s.height], [midX, art.bottom + 12]]) {
+      const r = { left: x!, top: y!, right: x! + s.width, bottom: y! + s.height };
+      if (r.left < stage.left + 8 || r.right > stage.right - 8 || r.top < stage.top + 8 || r.bottom > stage.bottom - 8 || over(r)) continue;
+      strip.style.left = `${r.left - a.left}px`;
+      strip.style.top = `${r.top - a.top}px`;
+      strip.style.bottom = "";
+      return;
+    }
   };
   return {
     sync(rasters, i) {

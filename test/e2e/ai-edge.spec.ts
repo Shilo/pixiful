@@ -27,7 +27,7 @@ window.model = { id: "m", label: "Demo model", kind: "pixel", edit: "mask", tran
 window.makeProvider = (id = "demo") => ({ id, label: "Demo", origin: "this page", auth: "host", async connect() { return {
   models: () => [window.model],
   run(req, ctx) {
-    window.runs.push({ id, prompt: req.prompt, size: req.size, source: !!req.source, mask: !!req.mask });
+    window.runs.push({ id, prompt: req.prompt, size: req.size, source: !!req.source, mask: !!req.mask, options: req.options });
     if ((window.modes[id] ?? "now") === "now") return Promise.resolve(reply(req));
     return new Promise((res, rej) => {
       const entry = { id, go: () => res(reply(req)) };
@@ -269,14 +269,14 @@ test.describe("stale and lifecycle", () => {
     const b = shadow(page).nth(1);
     await a.locator(".stage canvas").focus();
     await page.keyboard.press("p");
-    await a.getByRole("textbox", { name: "What to draw" }).fill("first");
-    await a.getByRole("textbox", { name: "What to draw" }).press("Enter");
+    await a.getByRole("combobox", { name: "What to draw" }).fill("first");
+    await a.getByRole("combobox", { name: "What to draw" }).press("Enter");
     await expect(a.getByRole("button", { name: "Stop" })).toBeVisible();
     await b.locator(".stage canvas").focus();
     await page.keyboard.press("p");
     await expect(b.locator('[data-tool="generate"]')).toHaveAttribute("aria-pressed", "true");
-    await b.getByRole("textbox", { name: "What to draw" }).fill("second");
-    await b.getByRole("textbox", { name: "What to draw" }).press("Enter");
+    await b.getByRole("combobox", { name: "What to draw" }).fill("second");
+    await b.getByRole("combobox", { name: "What to draw" }).press("Enter");
     await expect(b.getByRole("button", { name: "Keep" })).toBeVisible();
     await b.getByRole("button", { name: "Keep" }).click();
     // The first editor is still working, untouched by the second.
@@ -359,7 +359,7 @@ test.describe("host policy and hints", () => {
     await openTool(page);
     await page.evaluate(() => ((window as unknown as { aiOn: boolean }).aiOn = false));
     await generate(page, "a gem");
-    await expect(ed(page).locator(".ai-status.ai-error")).toContainText("isn't available here right now");
+    await expect(ed(page).locator(".ai-float-text")).toContainText("isn't available here right now");
     expect(await W<number>(page, "window.runs.length")).toBe(0);
   });
 
@@ -450,9 +450,12 @@ test.describe("odd provider replies", () => {
     test(`${what}: a plain message, nothing kept, the tool still works`, async ({ page }) => {
       await ready(page, image);
       await generate(page, "a gem");
-      await expect(shadow(page).locator(".ai-status.ai-error")).toContainText("PixelLab didn't return an image.");
+      await expect(shadow(page).locator(".ai-float-text")).toContainText("PixelLab didn't return an image.");
       await expect(keepBtn(page)).toHaveCount(0);
       expect((await project(page)).layers).toBe(1);
+      // Try again stands in for Generate; changing the words brings Generate back.
+      await expect(shadow(page).locator(".ai-float .ai-again")).toBeVisible();
+      await prompt(page).fill("a red gem");
       await expect(shadow(page).locator(".ai-go")).toBeVisible();
     });
   }
@@ -597,8 +600,18 @@ test.describe("help around the prompt and the results", () => {
     await expect(canvas(page)).toBeFocused();
     await expect(field).toHaveValue("");
     await expect(ed(page).locator(".ai-suggest")).toHaveCount(0);
-    await field.fill("");
     const recent = ed(page).getByRole("listbox", { name: "Recent" });
+    // Recent keeps each prompt with what it changed (M11): this layer has none of its own yet; after Undo the canvas is a create again.
+    await field.click();
+    await expect(field).toHaveAttribute("aria-expanded", "true");
+    await expect(field).toHaveAccessibleName("What to change in this layer");
+    await expect(recent).toHaveCount(0);
+    await expect(examples).toBeVisible();
+    await canvas(page).focus();
+    await page.keyboard.press("Control+z");
+    await expect(field).toHaveAttribute("aria-expanded", "false");
+    await expect(field).toHaveAccessibleName("What to draw");
+    await field.fill("");
     await expect(recent.getByRole("option")).toHaveText(["a knight with a sword, side view"]);
     await field.press("Escape");
     await expect(recent).toHaveCount(0);
@@ -675,11 +688,13 @@ test.describe("help around the prompt and the results", () => {
     await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate, Uses 1 credit");
   });
 
-  test("prompt-free extras run on one click; frame actions hide when the host takes no frames; the chip names the extras", async ({ page }) => {
+  test("only extras with no words and no options run on one press, at their price; the rest show their options first (H5, L4)", async ({ page }) => {
     await hostPage(page, "extras", {
       ai: `(window.model.actions = [
+        { id: "remove-background", label: "Remove background", description: "No background.", input: "image", prompt: "none", output: "image", costHint: "≈ $0.005" },
         { id: "reduce-colors", label: "Reduce colors", description: "Fewer colors.", input: "image", prompt: "none", output: "image", costHint: "≈ $0.005",
-          options: [{ id: "colors", label: "Colors", type: "number", min: 2, max: 64, step: 1, default: 16 }] },
+          options: [{ id: "from", label: "Colors to use", type: "choice", choices: [{ value: "count", label: "Pick" }, { value: "auto", label: "Auto" }], default: "count" },
+            { id: "colors", label: "Number of colors", type: "number", min: 2, max: 64, step: 1, default: 16, when: { option: "from", values: ["count"] } }] },
         { id: "animate", label: "Make it move", description: "Adds frames.", input: "image", prompt: "required", output: "frames" },
         { id: "resize", label: "Redraw at a new size", description: "Redraws it.", input: "image", prompt: "required", output: "image" },
       ], { providers: [makeProvider()], notice: false, allow: { commit: ["new-layer"] } })`,
@@ -689,26 +704,54 @@ test.describe("help around the prompt and the results", () => {
     await drawLine(page, [4, 4], [12, 12]);
     await openTool(page);
     // The chip's tip names the extras that apply here (no frames: this host keeps no frame results).
-    await expect(ed(page).locator(".ai-chip")).toHaveAttribute("data-tip", /\nModel, options and more: reduce colors, redraw at a new size$/);
+    await expect(ed(page).locator(".ai-chip")).toHaveAttribute("data-tip", /\nModel, options and more: remove background, reduce colors, redraw at a new size$/);
     await ed(page).getByRole("button", { name: "Tool options" }).first().click();
     await ed(page).getByRole("button", { name: "More" }).click();
     await expect(ed(page).getByRole("radio", { name: "Make it move" })).toHaveCount(0);
-    const row = ed(page).getByRole("radio", { name: "Reduce colors" });
-    await expect(row).toContainText("Runs now · ≈ $0.005");
-    await row.click();
+    // A one-press row is a button that says so, with its price.
+    const now = ed(page).getByRole("button", { name: "Remove background" });
+    await expect(now).toContainText("Runs now · ≈ $0.005");
+    await now.click();
     await expect(keepBtn(page)).toBeVisible();
     await expect(ed(page).locator(".options-pop")).toHaveCount(0);
     expect(await W<string[]>(page, "window.runs.map((r) => r.prompt)")).toEqual([""]);
-    // A row that needs words is still chosen first, then described.
     await ed(page).getByRole("button", { name: "Discard" }).click();
+    // One with options is chosen first and shows them; nothing is sent until Generate (L4).
+    await ed(page).getByRole("button", { name: "Tool options" }).first().click();
+    const reduce = ed(page).getByRole("radio", { name: "Reduce colors" });
+    await expect(reduce).not.toContainText("Runs now");
+    await reduce.click();
+    await expect(reduce).toHaveAttribute("aria-checked", "true");
+    const count = ed(page).getByRole("spinbutton", { name: "Number of colors" });
+    await expect(count).toBeVisible();
+    // An option that depends on another hides when it doesn't apply (L5).
+    await ed(page).getByRole("radio", { name: "Auto" }).click();
+    await expect(count).toHaveCount(0);
+    expect(await W<number>(page, "window.runs.length")).toBe(1);
+    await page.keyboard.press("Escape");
+    await ed(page).locator(".ai-go").click();
+    await expect(keepBtn(page)).toBeVisible();
+    expect(await W<number>(page, "window.runs.length")).toBe(2);
+    expect(await W<unknown>(page, "window.runs[1].options")).toEqual({ from: "auto", colors: 16 });
+    await keepBtn(page).click();
+    // Its options last for the session, across Keep (L4).
+    await ed(page).getByRole("button", { name: "Tool options" }).first().click();
+    await ed(page).getByRole("radio", { name: "Reduce colors" }).click();
+    await expect(ed(page).getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    // A row that needs words is still chosen first, then described.
     await ed(page).getByRole("button", { name: "Tool options" }).first().click();
     await ed(page).getByRole("radio", { name: "Redraw at a new size" }).click();
     await page.keyboard.press("Escape");
-    expect(await W<number>(page, "window.runs.length")).toBe(1);
+    expect(await W<number>(page, "window.runs.length")).toBe(2);
   });
 
   test("the box size shows in the placeholder, and a box over the model's limit is refused before sending", async ({ page }) => {
-    await hostPage(page, "limits", { ai: `(window.model.editLimits = { maxWidth: 8, maxHeight: 8 }, ${DEFAULT_AI})` });
+    // Two more models: one whose limit is smaller still (never offered), one that fits (offered, H2).
+    await hostPage(page, "limits", { ai: `(window.model.editLimits = { maxWidth: 8, maxHeight: 8 },
+      window.small = { ...window.model, id: "s", label: "Small model", editLimits: { maxWidth: 4, maxHeight: 4 } },
+      window.big = { ...window.model, id: "b", label: "Big model", editLimits: { maxWidth: 64, maxHeight: 64 } },
+      { providers: [Object.assign(makeProvider(), { async connect() { const c = await makeProvider().connect(); return { ...c, models: () => [window.model, window.small, window.big] }; } })], notice: false })` });
     await canvas(page).focus();
     await page.keyboard.press("b");
     await drawLine(page, [2, 2], [20, 20]);
@@ -716,8 +759,17 @@ test.describe("help around the prompt and the results", () => {
     await dragDoc(page, [2, 2], [13, 13]);
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box (12 × 12)");
     await expect(ed(page).locator(".ai-status.ai-limit")).toHaveText("Area too large");
-    await expect(ed(page).locator(".ai-pill")).toHaveText("Demo can change at most 8×8 pixels at once. Select a smaller area.");
+    // The whole sentence and the way past it sit beside the bar; Generate says why it can't run (H2, H3, M10).
+    await expect(ed(page).locator(".ai-float-text")).toHaveText(/ can change up to 8 × 8 pixels at once\. Select a smaller area\.$/);
+    await expect(ed(page).locator(".ai-go")).toHaveAttribute("aria-disabled", "true");
+    await ed(page).locator(".ai-go").click({ force: true });
     expect(await W<number>(page, "window.runs.length")).toBe(0);
+    await expect(ed(page).getByRole("button", { name: "Use Big model" })).toBeVisible();
+    await expect(ed(page).getByRole("button", { name: "Use Small model" })).toHaveCount(0);
+    await ed(page).getByRole("button", { name: "Shrink box to 8 × 8" }).click();
+    await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box (8 × 8)");
+    await expect(ed(page).locator(".ai-status.ai-limit")).toHaveCount(0);
+    await expect(ed(page).locator(".ai-float")).toBeHidden();
     await canvas(page).focus();
     await page.keyboard.press("Escape");
     await dragDoc(page, [2, 2], [5, 5]);
@@ -734,7 +786,7 @@ test.describe("help around the prompt and the results", () => {
     });
     await openTool(page);
     await generate(page, "x");
-    await expect(ed(page).locator(".ai-status.ai-error")).toContainText("Demo declined this prompt.");
+    await expect(ed(page).locator(".ai-float-text")).toContainText("Demo declined this prompt.");
     const pill = ed(page).locator(".ai-pill");
     await expect(pill).toHaveText("Try naming the object and a color, for example “a blue shield”.");
     await prompt(page).press("End");
@@ -749,7 +801,86 @@ test.describe("help around the prompt and the results", () => {
     });
     await openTool(page);
     await generate(page, "a hat");
-    await expect(ed(page).locator(".ai-status.ai-error")).toContainText("Your Demo session ended. Sign in again.");
+    await expect(ed(page).locator(".ai-float-text")).toContainText("Your Demo session ended. Sign in again.");
     await expect(ed(page).getByRole("button", { name: "Fix key" })).toHaveCount(0);
+  });
+});
+
+test.describe("what an action changes and when the bar catches up", () => {
+  const CLEAN = `(window.model.actions = [
+    { id: "clean-up", label: "Clean up", description: "Tidies it.", input: "image", prompt: "none", output: "image",
+      options: [{ id: "strength", label: "Strength", type: "choice", choices: [{ value: "low", label: "Subtle" }, { value: "high", label: "Strong" }], default: "low" }] },
+  ], ${DEFAULT_AI})`;
+
+  test("an action over art from an empty layer changes that art's layer, says so, and undoes in one step (H1)", async ({ page }) => {
+    await hostPage(page, "h1", { ai: CLEAN });
+    await canvas(page).focus();
+    await page.keyboard.press("b");
+    await drawLine(page, [4, 4], [12, 4]);
+    const before = await opaqueCount(page);
+    const panel = ed(page).getByRole("complementary", { name: "Layers" });
+    if (!(await panel.isVisible())) await ed(page).getByRole("button", { name: "Layers", exact: true }).click();
+    await panel.getByRole("button", { name: "New layer", exact: true }).click();
+    await openTool(page);
+    await ed(page).getByRole("button", { name: "Tool options" }).first().click();
+    const more = ed(page).getByRole("button", { name: "More" });
+    if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+    await ed(page).getByRole("radio", { name: "Clean up" }).click();
+    await page.keyboard.press("Escape");
+    // The bar names the layer that will change before anything is sent.
+    await expect(ed(page).locator(".ai-on-layer")).toHaveText("On: Layer 1");
+    await ed(page).locator(".ai-go").click();
+    await keepBtn(page).click();
+    // The result replaced Layer 1 (no third layer) and Layer 1 is now the active one.
+    expect((await project(page)).layers).toBe(2);
+    expect(await opaqueCount(page)).toBeGreaterThan(before);
+    await expect(panel.locator('[aria-current="true"]')).toContainText("Layer 1");
+    // The activity log says it changed a layer, not that it drew something new.
+    expect(await W<string[]>(page, "window.events.filter((e) => e.type === 'start').map((e) => e.scope)")).toEqual(["layer"]);
+    await canvas(page).focus();
+    await page.keyboard.press("Control+z");
+    expect(await opaqueCount(page)).toBe(before);
+    expect((await project(page)).layers).toBe(2);
+  });
+
+  test("a frame change clears a stale error, and Undo/Redo update the words the field asks for (H4)", async ({ page }) => {
+    await hostPage(page, "h4", {
+      ai: `{ providers: [Object.assign(makeProvider(), { async connect() { return { models: () => [window.model],
+        run: () => Promise.reject({ name: "AiError", code: "unavailable", message: "Demo is down for a moment." }) }; } })], notice: false }`,
+    });
+    await openTool(page);
+    await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what to draw");
+    await generate(page, "a hat");
+    await expect(ed(page).locator(".ai-float-text")).toContainText("Demo is down for a moment.");
+    await ed(page).getByRole("button", { name: "Animate", exact: true }).click();
+    await ed(page).getByRole("button", { name: "New frame", exact: true }).click();
+    // The same tick: no error left over from the other frame.
+    await expect(ed(page).locator(".ai-float")).toBeHidden();
+    await expect(ed(page).locator(".ai-status.ai-error")).toHaveCount(0);
+    await canvas(page).focus();
+    await page.keyboard.press("b");
+    await drawLine(page, [4, 4], [12, 4]);
+    await page.keyboard.press("p");
+    await expect(prompt(page)).toHaveAttribute("placeholder", "Describe a change to this layer");
+    await canvas(page).focus();
+    await page.keyboard.press("Control+z");
+    await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what to draw");
+    await page.keyboard.press("Control+Shift+z");
+    await expect(prompt(page)).toHaveAttribute("placeholder", "Describe a change to this layer");
+  });
+
+  test("a result that finishes under another tool offers a way back (M13)", async ({ page }) => {
+    await hostPage(page, "m13", { after: "window.modes.demo = 'wait';" });
+    await openTool(page);
+    await generate(page, "a hat");
+    await expect(ed(page).getByRole("button", { name: "Stop" })).toBeVisible();
+    await canvas(page).focus();
+    await page.keyboard.press("b");
+    expect(await W<boolean>(page, "window.release()")).toBe(true);
+    const offer = ed(page).locator(".ai-offer");
+    await expect(offer).toContainText("AI result ready");
+    await offer.getByRole("button", { name: "Show" }).click();
+    await expect(tool(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(keepBtn(page)).toBeVisible();
   });
 });

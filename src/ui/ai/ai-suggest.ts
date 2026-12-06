@@ -8,6 +8,27 @@ import { h } from "../dom.js";
 import { placeBeside } from "./ai-hints.js";
 
 /** What the field would change, in the words the examples are chosen by. */
+/** Its styles, adopted by the surface when this part loads. */
+export const SUGGEST_CSS = /* css */ `
+/* ---------------------------------------------------------------- examples and recent prompts, under the empty field */
+.ai-suggest {
+  position: absolute; z-index: 20; box-sizing: border-box; display: grid; align-content: start; gap: 2px; padding: 6px; overscroll-behavior: contain;
+  max-width: calc(100% - 16px); color: var(--pixiful-label); background: var(--pixiful-surface-solid);
+  border: 0.5px solid var(--pixiful-border); border-radius: var(--pixiful-r-panel); box-shadow: var(--pixiful-shadow-pop);
+}
+.ai-suggest-head { font-size: 11px; line-height: 14px; color: var(--pixiful-label-2); padding: 2px 10px 4px; }
+.ai-suggest [role="listbox"] { display: grid; gap: 2px; }
+.ai-suggest { max-inline-size: min(calc(44ch + 32px), calc(100% - 16px)); }
+.ai-suggest [role="option"] {
+  display: block; line-height: 30px; min-height: 30px; padding: 0 10px; border-radius: 7px; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ai-suggest [role="option"][aria-selected="true"] { background: var(--pixiful-accent-fill); color: var(--pixiful-on-accent); }
+@media (hover: hover) { .ai-suggest [role="option"]:hover:not([aria-selected="true"]) { background: var(--pixiful-hover); } }
+@media (pointer: coarse) { .ai-suggest [role="option"] { min-height: 44px; line-height: 44px; } }
+@media (prefers-reduced-motion: no-preference) { .ai-suggest { animation: pe-fade var(--pixiful-dur) var(--pixiful-ease); } }
+`;
+
 export type ExampleScope = "create" | "box" | "picture";
 
 const EXAMPLES: Record<ExampleScope, readonly string[]> = {
@@ -40,6 +61,7 @@ export function createSuggest(app: HTMLElement, input: HTMLInputElement, pick: (
     box.remove();
     highlight(-1);
     input.removeAttribute("aria-controls");
+    input.setAttribute("aria-expanded", "false");
   };
   const use = (text: string) => {
     close();
@@ -81,6 +103,7 @@ export function createSuggest(app: HTMLElement, input: HTMLInputElement, pick: (
       }
       if (!box.isConnected) app.append(box);
       input.setAttribute("aria-controls", "ai-suggest-list");
+      input.setAttribute("aria-expanded", "true");
       place();
     },
     close,

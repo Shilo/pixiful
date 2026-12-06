@@ -11,6 +11,68 @@ import type { AiHost } from "./ai-surface.js";
 
 type Status = { state: "unset" | "checking" | "ready" | "saved" | "rejected"; text: string };
 
+/** Its styles, adopted by the surface when this part loads. */
+export const DIALOG_CSS = /* css */ `
+/* ---------------------------------------------------------------- dialogs */
+.ai-setup { display: grid; gap: 14px; }
+.ai-setup p { margin: 0; }
+.ai-intro { color: var(--pixiful-label-2); }
+.ai-providers { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.ai-provider {
+  display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px;
+  border-radius: 10px; cursor: pointer;
+}
+.ai-provider:has(input:checked) { background: var(--pixiful-accent-tint); }
+.ai-provider:has(input:focus-visible) { outline: 2px solid var(--pixiful-accent); outline-offset: -2px; }
+.ai-provider input { flex: none; margin: 0; accent-color: var(--pixiful-accent); }
+.ai-provider-text { display: grid; flex: 1 1 auto; min-width: 0; }
+.ai-provider-name { font-weight: 600; }
+.ai-provider-tag { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
+.ai-provider-status { flex: none; font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); text-align: end; max-inline-size: 16ch; overflow-wrap: anywhere; }
+.ai-provider-status[data-state="rejected"] { color: var(--pixiful-danger); }
+.ai-key { display: grid; gap: 8px; }
+.ai-key-label { font-weight: 600; }
+.ai-key .ai-key-field {
+  inline-size: 100%; font: inherit; color: var(--pixiful-label); height: var(--pixiful-ctl); padding: 0 12px;
+  border: 0; border-radius: var(--pixiful-r-ctl); background: var(--pixiful-fill-2); user-select: text; -webkit-user-select: text;
+}
+.ai-key .ai-key-field:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 0; }
+/* A text field drawn as dots: password managers then never offer to save the key. */
+.ai-key .ai-key-field[type="text"] { -webkit-text-security: disc; }
+.ai-saved { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--pixiful-label-2); font-variant-numeric: tabular-nums; }
+.ai-setup button.ai-link, .ai-links a {
+  height: auto; min-width: 0; padding: 0; border-radius: 4px; background: none; color: var(--pixiful-label); font: inherit;
+  text-decoration: underline; text-decoration-color: var(--pixiful-label-3); text-underline-offset: 2px;
+}
+.ai-setup button.ai-link:hover, .ai-links a:hover { text-decoration-color: currentColor; background: none; }
+.ai-setup button.ai-link.danger { color: var(--pixiful-danger); }
+.ai-remember { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.ai-remember input { margin: 0; accent-color: var(--pixiful-accent); }
+.ai-risk, .ai-disclaimer, .ai-notice-lines p { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
+.ai-risk { margin-top: -4px !important; padding-inline-start: 24px; }
+.ai-links { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
+.ai-links a svg { width: 12px; height: 12px; vertical-align: -1px; margin-inline-start: 2px; }
+.ai-where { padding: 10px 12px; border-radius: 10px; background: var(--pixiful-fill-2); font-size: 12px; line-height: 17px; color: var(--pixiful-label-2); display: grid; gap: 4px; }
+.ai-where b { color: var(--pixiful-label); font-weight: 600; }
+.ai-where a, .ai-notice a { color: inherit; text-underline-offset: 2px; }
+.ai-notice { display: grid; gap: 10px; }
+.ai-notice p { margin: 0; }
+.ai-kept { color: var(--pixiful-label-2); font-size: 12px; line-height: 16px; }
+/* Turn off AI: quiet, at the far left, away from Done; the Turn off that confirms it is the strong one, at the end. */
+.ai-dialog .actions button.danger:first-child { margin-inline-end: auto; background: transparent; padding: 0 4px; }
+.ai-confirm { margin: 0; }
+.ai-key-error { margin: -4px 0 0; min-height: 16px; font-size: 12px; line-height: 16px; color: var(--pixiful-danger); }
+.ai-provider input[hidden] { display: none; }
+/* A short window: the actions scroll with the text instead of covering it. */
+@container pe (max-height: 400px) { .ai-dialog .actions { position: static; } }
+.ai-notice b { font-weight: 600; }
+.ai-notice-lines { display: grid; gap: 6px; }
+@media (pointer: coarse) {
+  .ai-provider { min-height: 56px; }
+  .ai-remember input { width: 22px; height: 22px; }
+}
+`;
+
 export interface SetupContext {
   host: AiHost;
   runtime: AiRuntime;

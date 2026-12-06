@@ -156,7 +156,8 @@ export async function setUpKey(page: Page, provider: "PixelLab" | "OpenAI" | "Ge
 }
 
 export function prompt(page: Page) {
-  return shadow(page).getByRole("textbox", { name: "What to draw" });
+  // A combobox (examples and Recent open under it), named after what its words change (A4, A5).
+  return shadow(page).locator(".ai-prompt");
 }
 
 /**
@@ -169,7 +170,10 @@ export async function generate(page: Page, words: string, notice: "send" | "none
   if (notice === "send") {
     const ed = shadow(page);
     const d = ed.getByRole("dialog", { name: /^Send to / });
-    await expect(d.or(ed.locator('.ai-bar:not([data-phase="idle"]), .ai-status.ai-error')).first()).toBeVisible();
+    // The notice, or a run already under way or failed (at compact the bar itself may sit folded away).
+    await expect.poll(async () => (await d.isVisible())
+      || (await ed.locator('.ai-bar:not([data-phase="idle"])').count()) > 0
+      || (await ed.locator(".ai-status.ai-error, .ai-float-text").filter({ visible: true }).count()) > 0).toBe(true);
     if (await d.isVisible()) await d.getByRole("button", { name: "Send" }).click();
   }
 }
