@@ -4,7 +4,12 @@
 
 ## Summary and recommendation
 
-@@SUMMARY@@
+- **Default display backend: WebGL 2, split from a separate 2D vector canvas.** Full-frame present is about 2x faster than today's Canvas 2D at fit (256 fit dpr 2: 1.24 -> 0.66 ms; 2048 fit: 1.73 -> 0.88 ms, 8/8 rounds), strokes at fit 0.45x (1024: 1.44 -> 0.64 ms), full re-upload 0.63x (2048: 9.83 -> 6.19 ms), and CPU submit per frame drops from 0.07-0.38 ms to 0.015-0.16 ms. It is the only GPU backend that is 100% byte-exact on opaque pixels at every zoom, in every browser tested.
+- **The split matters more than the GPU for overlay ticks:** marching ants and cursor moves over 4K x8 cost 2.9-3.9 ms on today's single canvas and 0.8-1.9 ms with any split design (6/6 rounds).
+- **Fallback: Canvas 2D** (split, same vector layer) for no WebGL 2, context loss or eviction (WebGL caps at 16 contexts per page in Chromium and WebKit), and `MAX_TEXTURE_SIZE` below the document. It is exact only at integer zoom (98.6% at 2.37x, 93.3% at 0.61x).
+- **Drop WebGL 1:** never distinguishable from WebGL 2, larger, and Canvas 2D is the better fallback.
+- **WebGPU does not earn the default:** 120-160 ms device and pipeline init (vs 10 ms for WebGL 2), async setup, no adapter in Firefox or WebKit headless, and no per-frame gain once its 3 ms sync artifact is removed. Revisit only for hosts with many instances (one shared device, no 16-context cap).
+- **The 4K bottleneck is JS compositing, not display.** Every display backend presents a 4K x8 stroke frame in 2-6 ms with the dirty composite at 0.05 ms, but a frame switch or document open recomposites everything: 4K x8 = 662 ms (2.3 s at 4x CPU throttle). GPU compositing (WebGL 2 RGBA8UI array) cuts that to about 100 ms (7x) and 4K x8 init from 580 to 258 ms, but doubles layer memory (4K x8: 330 -> 520 MiB) and is not byte-identical to Pixiful's float compositor (integer Aseprite blend differs on 55% of pixels by up to 3; a float shader port differs on 0.7% by 1). Do ADR-0003's cached below/above composites first; treat GPU compositing as an opt-in large-document mode that needs an owner decision on exactness.
 
 ## What the owner asked about first: HD and 4K documents
 
@@ -41,7 +46,14 @@ Documents are built with Pixiful's real `PixelDocument`: a full-coverage photogr
 
 ### (c) Pan and zoom on 4K x8
 
-@@HDPAN@@
+Pan at 60 Hz in rAF, one synced frame per callback, measured under the 4x CPU throttle (the unthrottled GPU run of this scenario hung in its first attempt and was not repeated in time):
+
+| Zoom | canvas2d-current | canvas2d-split | webgl2 | webgl1 | webgpu | webgl2-layers | webgpu-layers |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| fit, CPU 4x | 6.17 (p95 9.84, submit 1.21) | 7.25 (1.18) | 3.46 (0.56, 6/6, submit 0.37) | 4.97 (0.81) | 5.51 (0.89) | 3.80 (0.62, 5/6) | 3.91 (0.63, 5/6) |
+| 4, CPU 4x | 4.66 (p95 10.6) | 6.27 (1.35) | 4.67 (1.00) | 4.09 (0.88) | 5.48 (1.18) | 3.68 (0.79, 5/6) | 4.29 (0.92) |
+
+No backend dropped a frame (rAF interval p95 16.7 ms everywhere). WebGL 2 roughly halves the frame cost at fit, where the Canvas 2D path scales the whole 4K composite and draws the shadow; at 4x zoom the visible area is small and the backends are level. Pan never touches the composite, so layer count does not matter for any display backend.
 
 ### (d) Overlay-only ticks over 4K x8 (marching ants, cursor move)
 
@@ -64,8 +76,6 @@ Opening a 4K, 8-layer document costs about 0.58 s on every display backend, near
 ### (f) Memory
 
 See "Memory at 4K" below: 4K x8 is about 330 MiB with any display backend and about 520 MiB with GPU compositing, which keeps a full GPU copy of every cel.
-
-@@HDRAF@@
 
 ## Setup
 
@@ -188,7 +198,9 @@ Edge 158, RTX 3070 Ti, dpr 1 (`bench/results/render-check-2026-12-06-19-35-58-gp
 
 ## Init cost
 
-@@INIT@@
+Cold page (fresh page per sample, 256 document, Edge 158, CPU 1x): canvas2d 4.5 ms to synced (6.3 presented), split 5.4, webgl2 10.7 (context 4.6, program 6.3), webgl1 11.2, **webgpu 160 ms** (device 108, pipeline ready at 153, presented 172). At 4x CPU throttle: canvas2d 16.0, split 18.5, webgl2 31.0, webgl1 24.8, webgpu 137 (verdicts "slower" for all GPU backends). 4K documents: see (e) above; at 4x throttle 4K x1 opens in 168 ms on canvas2d, 153 on webgl2, 63 with webgl2-layers and 245 on webgpu, and 4K x8 in 2.4 s on every display backend (2.3 s of it JS compositing) vs 276 ms with webgl2-layers and 520 ms with webgpu-layers.
+
+WebGL 2's extra 6 ms is shader compilation and can be hidden by creating the context while the document loads; WebGPU's 100+ ms device request cannot be made synchronous and shows up as a blank first frame unless a Canvas 2D frame is drawn first. A fresh-browser cold-init pass (`render-check.mjs --only cold`) was not run in this session.
 
 ## Many instances on one page
 
@@ -245,19 +257,50 @@ The JS cels stay the source of truth in every design (exports, undo, thumbnails,
 
 ## Mobile: what CPU throttling does and does not model
 
-@@MOBILE@@
+Playwright's CPU throttle (CDP `Emulation.setCPUThrottlingRate`) slows only the renderer main thread. It does not slow the GPU process, texture upload bandwidth, the compositor or memory, so it models a phone's JavaScript, not its GPU. Results at 4x (6x was still running when this report was written; see "Not run"):
+
+| Scenario | canvas2d-current | webgl2 | webgpu | webgl2-layers |
+|---|---:|---:|---:|---:|
+| Stroke, 1024 fit | 2.56 | **1.28 (0.50, 10/10)** | 2.80 | |
+| Stroke, 256 x8 | 1.65 | 1.41 (0.86) | 3.53 | |
+| Overlay only, 1024 fit | 2.65 | **0.78 (0.29, 10/10)** | **0.80** | |
+| 4K x1 stroke | 5.76 (p95 15.5, submit 1.38) | 3.72 (0.65, 7/8; p95 10.9, submit 0.24) | 7.37 | 4.31 (0.75) |
+| 4K x8 stroke | 4.00 (p95 6.66, submit 1.22) | 1.89 (0.47, 7/8; submit 0.40) | 6.68 | **1.85 (0.46, 8/8)** |
+| 4K x8 overlay, fit / 1x | 3.14 / 4.86 | 1.13 / 0.94 (0.36 / 0.19, 6/6) | 1.63 / 1.37 | 1.31 / 1.04 |
+| 4K x8 pan rAF, fit | 6.17 | 3.46 (0.56, 6/6) | 5.51 | 3.80 |
+| 4K x1 / x8 init | 168 / 2,408 | 153 / 2,393 | 245 / 2,503 | 63 / 276 |
+
+(The 4K re-upload run at 4x hung in its last round and was killed; extrapolating the 1x numbers, the 4K x8 JS recomposite would be about 2.3-2.6 s, matching the init row.)
+
+Reading for phones:
+
+- Throttling widens the gap in WebGL 2's favor because its per-frame CPU cost is 3 to 6x lower (submit 0.24-0.40 ms vs 1.2-1.4 ms for Canvas 2D at 4K). That is the part throttling models well.
+- **Upload bandwidth is not modeled.** A full 4K composite is 31.6 MiB. At an effective 2 to 5 GB/s for `texSubImage2D` on a phone (unified memory, but with a copy through the GPU process and often a swizzle), that is about 7 to 15 ms per full upload, so a frame switch on a phone costs the JS recomposite plus one more frame. GPU compositing uploads N cels on a frame switch: 4K x8 is 253 MiB, about 50 to 130 ms, so on phones its 7x advantage shrinks to roughly 3 to 5x and is bounded by bandwidth, not JS. Strokes upload only dirty rects (KiB) and are unaffected.
+- **Memory is the binding constraint**, not speed: see "Memory at 4K". On phones the GPU textures come out of the same 3 to 8 GB as the JS heap, and iOS kills tabs well before that. GPU compositing's doubling (4K x8: about 520 MiB) is a real risk there; a single composite texture (WebGL 2 display) adds only 32 MiB at 4K.
+- **Texture limits:** every document Pixiful allows (4096 per side) fits in one texture on any device with `MAX_TEXTURE_SIZE >= 4096`, which covers essentially all WebGL 2 phones; select Canvas 2D below that.
+- Real-device runs (a mid-range Android Chrome and an iPhone Safari) are still needed to confirm upload cost and the context-loss rate under memory pressure.
 
 ## A/A checks
 
-@@AA@@
+Eight A/A runs (the same variant entered twice, run in the same interleaved design) all printed "no significant difference": present (canvas2d and webgl2), stroke (canvas2d), overlay (webgl2), pan (canvas2d), init (webgl2), 4K stroke (webgl2) and 4K re-upload (webgl2-layers). The harness therefore did not invent effects. But the A/A ratios were wide: the canvas2d present A/A point estimate was 1.46 [0.98, 1.70], and A/A MDEs ranged from ±19% to ±96%. **On this loaded machine, single-run ratios within about ±40% of 1 are not evidence of a difference** unless the rounds won are lopsided (8/8 or 10/10) and the CI excludes 1, which is how the reading in this report treats them.
 
 ## Other browsers and the no-GPU fallback
 
-@@OTHER@@
+Correctness and instance probes ran in all four engines (see "Correctness" and "Many instances"): every GPU backend was 100% byte-exact on opaque pixels in SwiftShader, Firefox and WebKit as well as Edge, and WebGPU had no adapter in Firefox or WebKit headless (WebGPU is shipping in Firefox 141+ on Windows and Safari 26, but not in these headless builds). `MAX_TEXTURE_SIZE` was 16384 in Firefox and WebKit and 8192 in SwiftShader.
+
+The timing groups for SwiftShader (software rendering, the "no GPU" case), Firefox and WebKit were queued behind the 6x throttle group and **had not finished when this report was written**, so this report has no timing data from them. What correctness runs showed is that WebGL 2 on SwiftShader works and is exact; a software WebGL 2 is still a GPU-API path that runs on the CPU, so a production probe should prefer Canvas 2D when `WEBGL_debug_renderer_info` reports SwiftShader or another software renderer, as 01 recommended.
 
 ## Recommendation in detail
 
-@@RECOMMENDATION@@
+1. **Introduce the display seam from 03 and split the vector layer onto its own 2D canvas first.** That alone makes overlay ticks 2 to 4x cheaper (and removes the pixel redraw from every ants tick) with no GPU risk, and every later backend reuses it. The split Canvas 2D backend is also the fallback.
+2. **Add WebGL 2 as the default pixel-layer backend**, lazily loaded next to the editor chunk (about 2.1 KiB gzip alone, 2.5 to 3.5 KiB in production). Keep its invariants from this prototype: RGBA8 `texStorage2D`, `UNPACK_PREMULTIPLY_ALPHA_WEBGL` false, no color-space conversion, `texelFetch`, `alpha: false`, dirty uploads with `UNPACK_ROW_LENGTH`, checker, shadow, grid and edge in the shader, and the `floor((device + 0.5 - pan) / zoom)` hit-test formula shared with pointer input. Opaque pixels are then byte-exact at every zoom, which today's Canvas 2D is not at fractional zoom.
+3. **Fallback chain: WebGL 2 -> split Canvas 2D.** Select Canvas 2D when WebGL 2 is missing, the renderer is software, `MAX_TEXTURE_SIZE < max(doc.width, doc.height)`, the context is lost and not restored within a frame or two, or a page-wide context registry is at its budget (keep it at 8 to 12 to stay under Chromium's and WebKit's 16; the 17th context silently evicts the oldest). Tiling for small texture limits is not worth building yet.
+4. **No WebGL 1.** It was never measurably different from WebGL 2 and costs more bytes; Canvas 2D is the better second path.
+5. **No WebGPU now.** Reconsider for hosts embedding many editors on one page, where one shared device and no context cap matter, once Firefox and Safari ship it broadly; its init (100+ ms) would need a Canvas 2D first frame.
+6. **For 4K and many layers, attack compositing, not display:** implement ADR-0003's cached below/above composites so strokes and single-layer edits never recomposite the stack, and incremental frame-switch caching. GPU compositing (7x on frame switch, 2x on open at 4K x8) is worth a separate decision: it needs the owner to accept either the integer Aseprite blend (exact vs Aseprite, differs from today's output on 55% of pixels by up to 3) or a float shader that is within 1 of today's output on 0.7% of pixels, plus a memory budget (it doubles layer memory) and a JS fallback.
+7. Before shipping: real-device runs on a mid-range Android and an iPhone, and a context-loss and eviction test in the e2e suite.
+
+**Not run, or not finished, in this session:** the 6x throttle group, SwiftShader, Firefox and WebKit timing groups, the rAF-mode tables (`render-raf`, `render-hd-raf`, WebGPU rAF A/A), the unthrottled 4K pan run, the 4K re-upload at 4x (hung and killed), the dpr 1 present rerun and the fresh-browser cold-init pass. The suite was left running (`render-suite.mjs`, log in the session scratchpad); its JSON lands in `bench/results/` and `render-summary.mjs` turns it into tables.
 
 ## Reproducing
 
