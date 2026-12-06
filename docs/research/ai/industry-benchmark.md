@@ -260,3 +260,28 @@ Confirmed decisions (the industry agrees): a tool rather than a chat (Photoshop'
 31. [S31] Ludo.ai sprite generator — https://ludo.ai/features/sprite-generator ; docs — https://new.ludo.ai/docs/sprite-generator ; God Mode AI — https://www.producthunt.com/posts/god-mode-ai
 
 **Evidence limits.** Adobe helpx and Canva help return HTTP 403 to automated fetches, so their details are [S] or [K]. In particular, the number of Photoshop variations per run (3) and the Lightroom `\` before/after key are [K]. No primary source was found for Scenario's or Sprite-AI's editor UI, the PixelLab Aseprite panel layout or its credit display, or Photopea from Photopea itself. A hands-on session in PixelLab's Pixelorama editor and Aseprite plugin, with the owner's key, would firm up §2.2 and R10/R11.
+
+## 7. Rulings (round 3, orchestrator)
+
+**Adopted for v1:**
+- **R1** starter examples.
+- **R2** prompt history. The setup dialog's "Remember" line says that recent prompts are kept too, and Turn off AI clears them.
+- **R3** result strip, shown only with 2 or more results. This reverses ux-decision §3/§13 for multi-candidate runs. Arrows alone do not scale to Pro's 64 candidates.
+- **R4** hold to compare.
+- **R5** Try again with a rate-limit countdown.
+- **R6** cost in plain sight, shown only at ≥ $0.05 or with a host `costLabel`. This reverses ux-decision §5.4 for expensive runs. Cheap runs keep the tooltip.
+- **R7** one-click prompt-free extras. The row shows its cost, and the run can still be stopped.
+- **R9** scope size and limits before sending.
+- **R10** artist-worded styles, plus a reset chip.
+- **R13** prompt tips in errors.
+- **R14** naming the extras on the chip.
+
+**Deferred to the provenance/format card (Later):**
+- **R8** the layer remembers its prompt.
+- **R15** PNG provenance.
+
+Both change the file or export format. ux-decision §6 now follows ai-providers §0.9: no project-format change in v1, and provenance goes to the host through `onActivity`.
+
+**Deferred (Later):**
+- **R11** "More like this" is a new concept, and it doubles the Try again surface.
+- **R12** several results per cheap run raises BYOK spend. Pro already gives multiple candidates.

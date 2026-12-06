@@ -222,7 +222,7 @@ Error (inline, replaces the status; the field is kept)
   - The live region announces `AI result ready`. Coming back to Generate restores the preview.
   - Drawing in between is allowed. Keep still uses the area and frame captured at submit.
   - If the document was replaced or the target frame was deleted, the result is dropped with the toast `The drawing changed, so the AI result was dropped.`
-- **Provenance:** the new layer stores `{ prompt, provider, model }` in the project file. It is shown in the layer's details later; that UI is out of v1, but the data is written in v1.
+- **Provenance:** v1 sends `{ prompt, provider, model }` to the host through `onActivity` and makes no project-format change (ai-providers §0.9 rules on this). Storing it with the layer, plus a "Use this prompt" action, is a separate card.
 
 ---
 
