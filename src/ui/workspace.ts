@@ -32,6 +32,7 @@ import * as RecoveryDialog from "./recovery-dialog.js";
 import * as Popovers from "./popovers.js";
 import * as MainMenu from "./main-menu.js";
 import * as FileIO from "./file-io.js";
+import * as Keyboard from "./keyboard.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -1317,7 +1318,7 @@ export class Workspace {
       host.removeEventListener("focusin", focusIn);
       host.removeEventListener("focusout", focusOut);
     });
-    const keydown = (ev: KeyboardEvent) => this.onKey(ev);
+    const keydown = (ev: KeyboardEvent) => Keyboard.onKey(this, ev);
     const keyup = (ev: KeyboardEvent) => {
       if (ev.key === " " && ed.tool === "hand") ed.releaseTool();
       if (ev.key === "Alt" && ed.tool === "picker") ed.releaseTool();
@@ -1440,181 +1441,6 @@ export class Workspace {
   /** True once this document has had something to undo or redo (Undo and Redo are then on screen). */
   hasHistory = false;
 
-
-  onKey(ev: KeyboardEvent): void {
-    this.lastPressed = null; // the keyboard is in use: a later dialog returns focus to the focused control
-    const t = ev.composedPath()[0] as HTMLElement | undefined;
-    if (t?.hasAttribute("data-host-select")) {
-      // Keep arrow keys and typeahead native. Save still belongs to the editor
-      // while a persistent host selector has focus.
-      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
-        ev.preventDefault();
-        ev.stopPropagation();
-        void FileIO.save(this);
-      }
-      return;
-    }
-    if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA" || t.isContentEditable)) {
-      if (ev.key === "Escape") {
-        // Leaving a field is the editor's use of this Escape: it never also closes a host dialog.
-        ev.preventDefault();
-        ev.stopPropagation();
-        t.blur();
-      }
-      return;
-    }
-    // Space and Enter belong to the focused control (buttons, menu items,
-    // options); only the canvas turns them into editor shortcuts.
-    if ((ev.key === " " || ev.key === "Enter") && t && t !== this.els.canvas && t.closest("button, [role=menuitem], [role=option], [role=radio], a")) return;
-    const ed = this.editor;
-    const k = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
-    const cmd = ev.ctrlKey || ev.metaKey;
-    const handled = (fn: () => void) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      try {
-        fn();
-      } catch (err) {
-        if (!(err instanceof EditRefusedError)) this.notify(err instanceof Error ? err.message : String(err), "error");
-      }
-    };
-    if (this.popover && ev.key === "Escape") return handled(() => Popovers.dismissTransient(this));
-    // The active host tool may claim keys first (Escape cancels its gesture).
-    if (this.hostController?.handleKey(ev)) return handled(() => {});
-    if (cmd) {
-      if (k === "z" && !ev.shiftKey) return handled(() => this.undoAnnounced());
-      if ((k === "z" && ev.shiftKey) || k === "y") return handled(() => this.redoAnnounced());
-      if (k === "s") return handled(() => void FileIO.save(this));
-      if (k === "e" && ev.shiftKey) return handled(() => ExportDialog.openExportDialog(this));
-      if (k === "o") return handled(() => void FileIO.openFromPicker(this));
-      if (k === "n" && ev.altKey) return handled(() => Dialogs.openNewDialog(this));
-      if (k === "a") return handled(() => ed.selectAll());
-      if (k === "d") return handled(() => ed.deselect());
-      if (k === "c") return handled(() => void FileIO.copy(this));
-      if (k === "x") return handled(() => void FileIO.cut(this));
-      if (k === "0") return handled(() => this.viewport.fit());
-      if (k === "'") return handled(() => this.toggleGrid());
-      // Ctrl+V falls through to the paste event so system images arrive.
-      return;
-    }
-    if (ev.altKey && k === "n") return handled(() => ed.addFrame(!!ev.shiftKey));
-    if (ev.shiftKey && k === "i") return handled(() => ed.invertSelection());
-    if (ev.shiftKey && k === "s") return handled(() => ed.updateSettings({ mirrorX: !ed.settings.mirrorX }));
-    if (ev.shiftKey && k === "n") return handled(() => ed.addLayer());
-    if (ev.key === "Alt" && !ev.repeat) {
-      if (["pencil", "eraser", "fill", "shape"].includes(ed.tool)) return handled(() => ed.holdTool("picker"));
-      return;
-    }
-    if (ev.key === " " && !ev.repeat) return handled(() => ed.holdTool("hand"));
-    if (ev.key === " ") return handled(() => {});
-    const tool = TOOLS.find((x) => x.key.toLowerCase() === k);
-    if (tool && !ev.shiftKey && !ev.altKey) return handled(() => ed.setTool(tool.id));
-    const hostTool = this.hostTools.find((x) => x.key?.toLowerCase() === k);
-    if (hostTool && !ev.shiftKey && !ev.altKey) return handled(() => this.callHost(() => hostTool.select()));
-    if (ev.shiftKey && k === "u") return handled(() => {
-      ed.setTool("shape");
-      ed.updateSettings({ shapeKind: ed.settings.shapeKind === "ellipse" ? "rect" : "ellipse" });
-    });
-    if (k === "l") return handled(() => {
-      ed.setTool("shape");
-      ed.updateSettings({ shapeKind: "line" });
-    });
-    if (k === "w") return handled(() => {
-      ed.setTool("select");
-      ed.updateSettings({ selectMode: "wand" });
-    });
-    if (k === "h") return handled(() => ed.setTool("hand"));
-    if (k === "x") return handled(() => ed.swapColors());
-    if (k === "[" || k === "]") {
-      return handled(() => {
-        const d = k === "]" ? 1 : -1;
-        if (ed.tool === "eraser") ed.updateSettings({ eraserSize: ed.settings.eraserSize + d });
-        else ed.updateSettings({ size: ed.settings.size + d });
-      });
-    }
-    if (k === "+" || k === "=" || k === "-" || k === "_") return handled(() => {
-      this.viewport.zoomStep(k === "+" || k === "=" ? 1 : -1);
-      if (!this.kbdCursor) this.viewport.refreshPointerHover();
-      this.announceZoom();
-    });
-    if (k === "0") return handled(() => (this.viewport.fit(), this.announceZoom()));
-    if (k === "1") return handled(() => (this.viewport.actualSize(), this.announceZoom()));
-    if (k === ",") return handled(() => ed.stepFrame(-1));
-    if (k === ".") return handled(() => ed.stepFrame(1));
-    // Keyboard crosshair: arrows move it over the canvas, Enter applies the tool.
-    // The keyboard crosshair drives built-in tools only: never while a host tool owns the canvas or during playback.
-    const paintTool = ed.hostTool === null && !ed.playing && ["pencil", "eraser", "fill", "picker", "shape", "select"].includes(ed.tool);
-    // Rectangle shapes and selections take two Enter presses: anchor, then finish.
-    const twoStep = ed.tool === "shape" || (ed.tool === "select" && ed.settings.selectMode === "rect");
-    const onCanvas = this.root.activeElement === this.els.canvas;
-    if (ev.key === "Enter" && onCanvas && paintTool && !this.kbdCursor && !ed.floating) {
-      // The first Enter shows the crosshair (at the center) rather than doing nothing.
-      return handled(() => {
-        const x = ed.doc.width >> 1;
-        const y = ed.doc.height >> 1;
-        this.kbdCursor = true;
-        ed.setHover({ x, y });
-        this.announce(`Crosshair at ${x}, ${y}. Arrow keys move it, Enter applies the tool.`);
-      });
-    }
-    if (ev.key === "Enter" && onCanvas && paintTool && this.kbdCursor && ed.hover && !ed.floating) {
-      return handled(() => {
-        const h = ed.hover!;
-        const p = { x: h.x + 0.5, y: h.y + 0.5, button: 0, shift: ev.shiftKey, alt: false, ctrl: false };
-        let refused = false;
-        const off = ed.events.on("refused", () => { refused = true; });
-        try {
-          if (twoStep) {
-            if (!ed.stroking) ed.pointerDown(p); // first endpoint
-            else ed.pointerUp(p); // second endpoint
-          } else {
-            ed.pointerDown(p);
-            ed.pointerUp(p);
-          }
-        } finally {
-          off();
-        }
-        if (refused || (ed.tool === "shape" && ed.paintRejected)) return;
-        this.announce(twoStep && ed.stroking ? `Start at ${h.x}, ${h.y}. Move and press Enter to finish.` : ed.tool === "select" ? (ed.selection ? `Selected ${ed.selection.bounds?.w ?? ""} by ${ed.selection.bounds?.h ?? ""}` : "Nothing selected") : `Applied at ${h.x}, ${h.y}`);
-      });
-    }
-    if (ev.key === "Enter") {
-      if (ed.floating) return handled(() => void ed.placeFloating());
-      if (ed.doc.frames.length > 1) return handled(() => this.togglePlay());
-      return;
-    }
-    if (ev.key === "Escape") {
-      if (ed.stroking) return handled(() => ed.cancelStroke());
-      if (ed.floating) return handled(() => ed.cancelFloating());
-      if (ed.selection) return handled(() => ed.deselect());
-      if (this.focusMode) return handled(() => this.setFocusMode(false));
-      return;
-    }
-    if (ev.key === "Delete" || ev.key === "Backspace") return handled(() => ed.deleteSelection());
-    if (ev.key.startsWith("Arrow") && onCanvas && paintTool && (!ed.selection || (twoStep && ed.stroking))) {
-      return handled(() => {
-        const step = ev.shiftKey ? 8 : 1;
-        const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key as "ArrowLeft"]!;
-        const doc = ed.doc;
-        const cur = this.kbdCursor && ed.hover ? ed.hover : { x: Math.floor(doc.width / 2), y: Math.floor(doc.height / 2) };
-        const x = Math.max(0, Math.min(doc.width - 1, cur.x + (this.kbdCursor ? d[0]! : 0)));
-        const y = Math.max(0, Math.min(doc.height - 1, cur.y + (this.kbdCursor ? d[1]! : 0)));
-        this.kbdCursor = true;
-        ed.setHover({ x, y });
-        if (ed.stroking && twoStep) ed.pointerMove({ x: x + 0.5, y: y + 0.5, button: 0, shift: ev.shiftKey, alt: false, ctrl: false });
-        if (ed.tool !== "shape" || !ed.paintRejected) this.announce(`${x}, ${y}`);
-      });
-    }
-    if (ev.key.startsWith("Arrow") && (ed.selection || ed.tool === "move")) {
-      const step = ev.shiftKey ? 8 : 1;
-      const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[ev.key as "ArrowLeft"]!;
-      return handled(() => ed.nudge(d[0]!, d[1]!));
-    }
-    // Focus mode hides all chrome. (Not on Tab: that would trap keyboard users.)
-    if (k === "f" && !ev.shiftKey && !ev.altKey && this.app.dataset.chrome !== "none") return handled(() => this.setFocusMode(!this.focusMode));
-    if (k === "o" && !ev.shiftKey && !ev.altKey && !this.viewport.hasDisplay) return handled(() => ed.setOnionSkin(!ed.onionSkin));
-    if (ev.key === "?" || (ev.shiftKey && k === "/")) return handled(() => Dialogs.openShortcuts(this));
-  }
 
   // ================================================================== render
 
