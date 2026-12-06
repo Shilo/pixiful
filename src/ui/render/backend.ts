@@ -137,6 +137,11 @@ export function fitsTexture(max: number, width: number, height: number): boolean
   return width <= max && height <= max;
 }
 
+/** True for a WebGL renderer string of a software rasterizer (SwiftShader, llvmpipe, WARP). */
+export function softwareRenderer(name: string): boolean {
+  return /swiftshader|llvmpipe|softpipe|lavapipe|basic render|software/i.test(name);
+}
+
 // ------------------------------------------------------------ page-wide context budget
 
 /**

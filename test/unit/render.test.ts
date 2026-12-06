@@ -3,7 +3,7 @@ import { LEVELS, ViewModel, nearestLevel } from "../../src/ui/render/view-model.
 import { checkerCellDoc, gridReadable, makePlan, readPixelTheme, samePixels, visibleArt, type PixelTheme, type PlanInput } from "../../src/ui/render/plan.js";
 import {
   acquireContext, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
-  fitsTexture, LOSS_RETRIES, LossPolicy, parseRenderer, releaseContext, rendererOverride, type BackendKind,
+  fitsTexture, LOSS_RETRIES, softwareRenderer, LossPolicy, parseRenderer, releaseContext, rendererOverride, type BackendKind,
 } from "../../src/ui/render/backend.js";
 import { FrameSource, sliceBudget } from "../../src/ui/render/frame-source.js";
 import { Canvas2DBackend } from "../../src/ui/render/canvas2d.js";
@@ -185,6 +185,14 @@ describe("backend selection", () => {
     expect(chooseBackend("auto", refuse(["webgl2", "webgpu"]), all)).toBe("canvas2d");
     expect(chooseBackend("webgpu", refuse(["webgpu"]), all)).toBe("webgl2");
     expect(chooseBackend("webgl2", () => "caveat", all)).toBe("canvas2d");
+  });
+
+  it("recognizes software renderers", () => {
+    expect(softwareRenderer("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)")).toBe(true);
+    expect(softwareRenderer("llvmpipe (LLVM 15.0.7, 256 bits)")).toBe(true);
+    expect(softwareRenderer("ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0)")).toBe(true);
+    expect(softwareRenderer("ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11)")).toBe(false);
+    expect(softwareRenderer("Apple GPU")).toBe(false);
   });
 
   it("checks the document against the maximum texture size", () => {

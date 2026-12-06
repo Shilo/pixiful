@@ -16,7 +16,7 @@
  * docs/research/stack-refactor/11-webgl2-backend.md.
  */
 import type { Rect } from "../../core/index.js";
-import { acquireContext, fitsTexture, releaseContext, type BackendHost, type ContextRegistry, type GpuBackend, type OnionLayer, type Refusal } from "./backend.js";
+import { acquireContext, fitsTexture, releaseContext, softwareRenderer, type BackendHost, type ContextRegistry, type GpuBackend, type OnionLayer, type Refusal } from "./backend.js";
 import { samePixels, visibleArt, type FramePlan } from "./plan.js";
 
 const VS = `#version 300 es
@@ -150,9 +150,15 @@ export class WebGL2Backend implements GpuBackend {
     this.layer = layer;
     this.canvas = canvas;
     this.gl = gl;
-    if (!this.fits(opts.docWidth, opts.docHeight)) {
+    // Some browsers (headless Chromium on SwiftShader) do not report software rendering as a
+    // major performance caveat: refuse it by name for `auto` too.
+    const info = opts.refuseCaveat && gl.getExtension("WEBGL_debug_renderer_info");
+    const refusal = info && softwareRenderer(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)))
+      ? "caveat"
+      : !this.fits(opts.docWidth, opts.docHeight) ? "texture-size" : null;
+    if (refusal) {
       this.destroy();
-      throw new BackendRefused("texture-size");
+      throw new BackendRefused(refusal);
     }
     this.init();
     host.canvas.after(layer);
