@@ -108,9 +108,9 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   const remember = h("input", { type: "checkbox", checked: persistence[0] === "device" });
   const rememberRow = persistence.includes("device") && persistence.includes("session")
     ? [h("label", { class: "ai-remember" }, remember, "Remember on this device"),
-      h("p", { class: "ai-risk" }, "Anyone using this browser profile can use the key. Remove it here at any time.")]
-    : [h("p", { class: "ai-risk", style: "padding:0;margin:0" }, persistence[0] === "device" ? "The key is kept on this device until you remove it."
-      : persistence[0] === "session" ? "The key is kept until you close this tab." : "The key is kept until you close this page.")];
+      h("p", { class: "ai-risk" }, "Anyone using this browser profile can use the key and see your recent prompts. Remove it here at any time.")]
+    : [h("p", { class: "ai-risk", style: "padding:0;margin:0" }, `${persistence[0] === "device" ? "The key is kept on this device until you remove it."
+      : persistence[0] === "session" ? "The key is kept until you close this tab." : "The key is kept until you close this page."} Your recent prompts are kept too.`)];
   const where = h("div", { class: "ai-where", id: "ai-key-where" });
   const links = h("p", { class: "ai-links" });
   const saved = h("div", { class: "ai-saved" });
@@ -169,10 +169,10 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   keyArea.append(keyLabel, input, saved, kept, ...rememberRow, links);
 
   const anyKey = () => defs.some((d) => has.get(d.id));
-  /** Every key, the ready flag, the model and color choices and the accepted notices: AI as if never set up. */
+  /** Every key, the ready flag, the model and color choices, recent prompts and the accepted notices: AI as if never set up. */
   const turnOff = async () => {
     for (const d of defs) if (has.get(d.id)) await runtime.removeKey(d).catch(() => {});
-    const prefs = ["ready", "model", "palette", ...runtime.definitions().map((d) => `notice:${d.id}`)];
+    const prefs = ["ready", "model", "palette", "prompts", ...runtime.definitions().map((d) => `notice:${d.id}`)];
     await Promise.all(prefs.map((name) => runtime.setPreference(name, null).catch(() => {})));
     ctx.accounts.clear();
     ctx.off();

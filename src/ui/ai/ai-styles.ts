@@ -48,7 +48,7 @@ const AI_STYLES = /* css */ `
 }
 @keyframes pe-ai-spin { to { rotate: 1turn; } }
 .ai-nav { display: inline-flex; align-items: center; flex: none; }
-.ai-nav .ai-count { min-inline-size: 6ch; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ai-nav .ai-count { min-inline-size: 6ch; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
 .ai-nav button { border-radius: 999px; }
 .ai-nav button svg, .ai-prev svg, .ai-next svg { width: 16px; height: 16px; }
 .ai-prev svg { rotate: 90deg; }
@@ -62,6 +62,51 @@ const AI_STYLES = /* css */ `
 .ai-bar a.ai-plain:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 0; }
 @media (pointer: coarse) { .ai-bar a.ai-plain { min-height: 44px; } }
 .ai-own { flex: none; }
+/* An expensive run's price on Generate: lighter than the verb, never dimmer (it sits on the accent). */
+.ai-go .ai-price { font-weight: 400; }
+.ai-bar .ai-again[disabled] { font-variant-numeric: tabular-nums; }
+/* Model options that aren't the defaults ("Side · No outline ×"). */
+.ai-style { max-inline-size: 24ch; font-weight: 400; }
+.ai-style > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The chip's tip names a few extras on a line of its own. */
+.tip .tip-about { white-space: pre-line; }
+
+/* ---------------------------------------------------------------- examples and recent prompts, under the empty field */
+.ai-suggest {
+  position: absolute; z-index: 20; box-sizing: border-box; display: grid; gap: 2px; padding: 6px;
+  max-width: calc(100% - 16px); color: var(--pixiful-label); background: var(--pixiful-surface-solid);
+  border: 0.5px solid var(--pixiful-border); border-radius: var(--pixiful-r-panel); box-shadow: var(--pixiful-shadow-pop);
+}
+.ai-suggest-head { font-size: 11px; line-height: 14px; color: var(--pixiful-label-2); padding: 2px 10px 4px; }
+.ai-suggest [role="listbox"] { display: grid; gap: 2px; }
+.ai-suggest [role="option"] {
+  display: flex; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 7px; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 44ch;
+}
+.ai-suggest [role="option"][aria-selected="true"] { background: var(--pixiful-accent-fill); color: var(--pixiful-on-accent); }
+@media (hover: hover) { .ai-suggest [role="option"]:hover:not([aria-selected="true"]) { background: var(--pixiful-hover); } }
+@media (pointer: coarse) { .ai-suggest [role="option"] { min-height: 44px; } }
+
+/* ---------------------------------------------------------------- the result strip (two or more results) */
+.ai-strip {
+  position: absolute; z-index: 3; box-sizing: border-box; display: flex; gap: 4px; padding: 4px;
+  max-width: min(calc(100% - 16px), 364px); overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain;
+  background: var(--pixiful-surface); -webkit-backdrop-filter: var(--pixiful-blur); backdrop-filter: var(--pixiful-blur);
+  border: 0.5px solid var(--pixiful-border); border-radius: 12px; box-shadow: var(--pixiful-shadow);
+}
+.ai-thumb {
+  flex: none; box-sizing: border-box; display: grid; width: 40px; height: 40px; padding: 3px; border-radius: 8px;
+  background: var(--pixiful-fill-2); cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.ai-thumb canvas { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; pointer-events: none; }
+.ai-thumb[aria-selected="true"] { box-shadow: inset 0 0 0 2px var(--pixiful-accent); }
+.ai-thumb:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 1px; }
+@media (hover: hover) { .ai-thumb:hover { background: var(--pixiful-hover); } }
+@media (pointer: coarse) { .ai-thumb { width: 44px; height: 44px; } .ai-strip { max-width: min(calc(100% - 16px), 396px); } }
+.app.stroking .ai-strip { opacity: 0.5; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .ai-suggest, .ai-strip { animation: pe-fade var(--pixiful-dur) var(--pixiful-ease); }
+}
 
 /* ---------------------------------------------------------------- rail: running and ready */
 .rail button[data-tool="generate"] { position: relative; }
@@ -93,6 +138,10 @@ const AI_STYLES = /* css */ `
   background: var(--pixiful-surface-solid); box-shadow: var(--pixiful-shadow); z-index: 2;
 }
 .app.stroking .ai-pill { display: none; }
+/* Results: press and hold the hint to see the picture before (touch has no \ key). */
+.ai-pill[data-hold] { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+/* A limit or a wording tip is a sentence: it may wrap. */
+.ai-pill.ai-pill-note { white-space: normal; text-align: center; inline-size: max-content; max-width: min(48ch, calc(100% - 24px)); }
 /* Generate has its own cue: the generic one never shows with it. */
 .app.ai-on .start-hint { display: none; }
 @media (prefers-reduced-motion: no-preference) {
@@ -205,7 +254,9 @@ const AI_STYLES = /* css */ `
   /* An error beside the field shrinks first: the words being fixed stay readable. */
   .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
   .app:not(.ctx-top) .ai-bar:not([data-phase="nokey"]) .ai-prompt { min-inline-size: 10ch; }
-  .app:not(.ctx-top) .ai-own, .app:not(.ctx-top) .ai-deselect { display: none; }
+  .app:not(.ctx-top) .ai-own, .app:not(.ctx-top) .ai-style, .app:not(.ctx-top) .ai-deselect { display: none; }
+  /* "Hold \ to compare" is for wide layouts only. */
+  .ai-pill .ai-wide { display: none !important; }
   .app:not(.ctx-top) .ai-act { max-inline-size: 12ch; overflow: hidden; }
 }
 /* The bar inside the ▾ popover, when the options bar has no room: the prompt takes its own row. */
