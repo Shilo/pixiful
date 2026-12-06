@@ -48,6 +48,21 @@ describe("Gemini models", () => {
     expect(f.calls[0]!.url).not.toContain("key=");
   });
 
+  it("offers listed image models when no seed matches", async () => {
+    const list = {
+      models: [
+        { name: "models/gemini-4-flash-image", supportedGenerationMethods: ["generateContent", "countTokens"] },
+        { name: "models/gemini-4-image-embed", supportedGenerationMethods: ["embedContent"] },
+        { name: "models/gemini-4-pro", supportedGenerationMethods: ["generateContent"] },
+      ],
+    };
+    const models = await createGeminiProvider(KEY, { fetch: fakeFetch(queue(json(200, list))) }).models(signal);
+    expect(models.map((m) => m.id)).toEqual(["gemini-4-flash-image"]);
+    expect(models[0]).toMatchObject({ output: "image", edit: "source" });
+    const none = await createGeminiProvider(KEY, { fetch: fakeFetch(queue(json(200, { models: [{ name: "models/gemini-4-pro" }] }))) }).models(signal);
+    expect(none.map((m) => m.id)).toContain("gemini-nano-banana-2.1");
+  });
+
   it("falls back to the seeds silently, but reports a bad key", async () => {
     const down = await createGeminiProvider(KEY, { fetch: fakeFetch(queue(new TypeError("Failed to fetch"))) }).models(signal);
     expect(down.map((m) => m.id)).toContain("gemini-3.1-flash-image");

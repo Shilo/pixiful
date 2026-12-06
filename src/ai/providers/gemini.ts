@@ -17,7 +17,13 @@ interface Seed {
   readonly ratios: readonly string[];
 }
 
-/** Current image models (December 2026, from the Gemini API model list). Filtered by GET /models. */
+/**
+ * Current image models, checked 6 December 2026 against the Gemini API docs
+ * (ai.google.dev/gemini-api/docs/models, /image-generation, /deprecations).
+ * Filtered by GET /models. gemini-3.1-flash-image is deprecated in favor of
+ * gemini-nano-banana-2.1; gemini-2.5-flash-image shuts down 15 March 2027.
+ * generateContent stays supported next to the newer Interactions API.
+ */
 const SEEDS: readonly Seed[] = [
   { id: "gemini-nano-banana-2.1", label: "Nano Banana 2.1", ratios: WIDE },
   { id: "gemini-3.1-flash-image", label: "Nano Banana 2", ratios: WIDE },
@@ -74,11 +80,15 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string; fetc
     async models(signal) {
       try {
         const { body } = await list(signal);
-        const ids = new Set(
-          (body.models ?? []).map((m) => (typeof m.name === "string" ? m.name.replace(/^models\//, "") : "")).filter(Boolean),
-        );
-        const found = SEEDS.filter((s) => ids.has(s.id)).map(info);
-        return found.length ? found : SEEDS.map(info);
+        const listed = (body.models ?? []).map((m) => ({
+          id: typeof m.name === "string" ? m.name.replace(/^models\//, "") : "",
+          methods: Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [],
+        }));
+        const found = SEEDS.filter((s) => listed.some((m) => m.id === s.id)).map(info);
+        if (found.length) return found;
+        // No known id: offer the image models the key can see, before guessing.
+        const images = listed.filter((m) => m.id.includes("image") && m.methods.includes("generateContent"));
+        return images.length ? images.map((m) => info({ id: m.id, label: m.id, ratios: RATIOS })) : SEEDS.map(info);
       } catch (e) {
         if ((e as { code?: string }).code === "auth" || (e as { code?: string }).code === "cancelled") throw e;
         return SEEDS.map(info); // the list is a nicety; fall back silently
