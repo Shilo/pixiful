@@ -48,7 +48,7 @@ Covered by unit, end-to-end and integration tests in emulation only. See [host-c
 
 Selection add/subtract; image and selection scaling; palette lock and recent colors; dither and outline tools; frame tags and sprite-sheet JSON; sprite-sheet import and tiled preview; touch paths for grid and rulers; a fingers-navigate-only mode once a pen is seen; a "welcome back" notice when recovery restores a drawing; a UI-scale option for very large screens.
 
-**Rejected:** Lospec (or any) network palette import. The editor makes no network requests of its own.
+**Rejected:** Lospec (or any) network palette import. The editor makes no network requests of its own; AI requests go only to a provider the user or host configured, and only when the user asks.
 
 ## Deliberate behavior
 

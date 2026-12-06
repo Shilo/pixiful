@@ -254,7 +254,7 @@ Importing `pixiful` is safe on the server (no DOM access at import time). Call `
 
 ## Content Security Policy
 
-No `eval` and no inline scripts. The editor makes no network requests of its own; it fetches only image URLs you pass to it (`src`, `open(url)`).
+No `eval` and no inline scripts. The editor makes no network requests of its own; it fetches only image URLs you pass to it (`src`, `open(url)`) and, if you pass the `ai` option, calls the AI providers you list when the user asks.
 
 It works under a strict policy such as:
 
@@ -265,6 +265,8 @@ default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: da
 - **Styles:** the stylesheet is adopted into the Shadow root as a constructable stylesheet and element styles are set through the CSSOM, so `style-src 'unsafe-inline'` is **not** required. (Browsers without constructable stylesheets fall back to a `<style>` element, which does need it.)
 - **Images:** pixels move through `blob:` and `data:` URLs during import and export, so `img-src` needs `blob: data:`.
 - **GIF worker:** GIF encoding runs in an inline worker created from a `blob:` URL. Allow `worker-src blob:` for off-main-thread encoding; without it the encoder falls back to the main thread (still cancellable).
+
+- **AI providers:** if you enable AI, add each provider origin you list to `connect-src`, for example `connect-src 'self' https://api.pixellab.ai https://api.openai.com https://generativelanguage.googleapis.com`, plus your own endpoint for a host-run provider. The lazy AI styles are constructable stylesheets too, so they need no `unsafe-inline`.
 
 The e2e suite loads the element under exactly this policy and fails on any violation.
 

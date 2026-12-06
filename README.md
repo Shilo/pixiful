@@ -17,6 +17,7 @@
 - **Files:** open PNG, GIF, JPEG, WebP (or drop them on the canvas); export PNG/GIF/sheet at 1–64× nearest-neighbour scale (within the browser's image limits); editable project files that keep layers and frames; autosave in the standalone app.
 - **Unlimited-feeling undo** with a memory budget: every action, including layer and frame changes.
 - **Keyboard first:** Aseprite-style shortcuts; press `?` in the editor for the full sheet.
+- **AI, if you want it:** bring your own PixelLab, OpenAI or Gemini key and a Generate tool appears: describe a sprite, change what's in a box, or use PixelLab's extras (remove background, convert to pixel art, animate, 8 directions…). Results are previewed, snapped to your palette and kept as one undo step. See [AI providers](#ai-providers).
 
 ## Use it in your app
 
@@ -108,10 +109,16 @@ npm run build        # library → dist/, standalone app → dist-app/
 
 First time: `npx playwright install chromium firefox webkit`.
 
+## AI providers
+
+AI is optional and off until you set it up (Edit › Generate with AI…). Pixiful has no server and no account: your key stays in your browser, and your prompt and the pixels you chose go directly from your browser to the provider you picked, which bills your own account under its own terms. Pixiful is not affiliated with PixelLab, OpenAI or Google. Generated images can resemble existing work; you are responsible for how you use them. Google adds an invisible SynthID watermark to Gemini images.
+
+Embedding apps enable AI with the `ai` option and can supply their own provider (for example one that runs on their server), restrict what AI may change, or plug in any [Vercel AI SDK](https://ai-sdk.dev) image model through `pixiful/ai/ai-sdk` without Pixiful bundling the SDK. See [AI providers architecture](docs/architecture/ai-providers.md) and the [public API](docs/architecture/public-api.md).
+
 ## Project docs
 
 - Product: [PRODUCT.md](PRODUCT.md) · Design: [principles](docs/design/design-principles.md), [design system](docs/design/design-system.md), [layout decision](docs/design/workspace-layout.md), [DESIGN.md](DESIGN.md)
-- Architecture: [overview](docs/architecture/architecture.md), [ADRs](docs/architecture/adr/), [public API](docs/architecture/public-api.md), [host controller](docs/architecture/host-controller.md)
+- Architecture: [overview](docs/architecture/architecture.md), [ADRs](docs/architecture/adr/), [public API](docs/architecture/public-api.md), [host controller](docs/architecture/host-controller.md), [AI providers](docs/architecture/ai-providers.md)
 - Research: [competitive analysis](docs/research/competitive-analysis.md), [UX research](docs/research/ux-research.md), [technology comparison](docs/research/technology-comparison.md), [licence audit](docs/research/license-audit.md)
 - Quality: [testing strategy](docs/testing/testing-strategy.md), [test results](docs/testing/test-results.md), [performance budget](docs/performance/performance-budget.md), [accessibility](docs/testing/accessibility.md), [known issues](docs/project/known-issues.md), [task board](https://github.com/users/Shilo/projects/9)
 - Naming: [product name and feature naming](docs/project/naming.md) · Apps using it: [used by](docs/project/used-by.md)
