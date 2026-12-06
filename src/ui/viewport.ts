@@ -485,7 +485,7 @@ export class Viewport {
     const { width, height } = this.editor.doc;
     this.fittedRoom = { room, width, height, stageWidth: this.canvas.width, stageHeight: this.canvas.height };
     const snap = mode === "whole-pixels" ? (exact: number) => (exact >= 1 ? Math.floor(exact) : exact) : undefined;
-    const area = findSafeArea(room, { width, height, center: this.stageCenter, snap });
+    const area = findSafeArea(room, { width, height, center: this.stageCenter, snap, pixel: this.dpr });
     if (area) {
       const exact = fitScale(area, width, height);
       this.zoom = snap ? snap(exact) : exact;

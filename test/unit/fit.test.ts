@@ -166,6 +166,21 @@ describe("fitInArea", () => {
     expect(Math.abs(at.x + 8 * zoom - center.x)).toBeLessThanOrEqual(1);
   });
 
+  it("keeps small artwork centered rather than 1 CSS px larger between the top bars (320×200 @2x)", () => {
+    const d = 2;
+    const pad = (x0: number, y0: number, x1: number, y1: number) => box((x0 - 8) * d, (y0 - 8) * d, (x1 + 8) * d, (y1 + 8) * d);
+    const room = { bounds: box(24, 24, 616, 376), obstacles: [pad(12, 12, 57, 56), pad(146, 12, 308, 56), pad(12, 144, 57, 188), pad(65, 144, 308, 188)] };
+    const center = { x: 320, y: 200 };
+    // Between the top bars fits 146 device px (1.4% more) pinned to the Main menu; below them 144 px centered.
+    expect(fitScale(box(130, 24, 276, 272), 32, 32) * 32).toBe(146);
+    const target = { width: 32, height: 32, center, pixel: d };
+    const area = findSafeArea(room, target)!;
+    expect(fitScale(area, 32, 32)).toBe(4.5);
+    expect(positionInArea(area, 144, 144, center)).toEqual({ x: 248, y: 128 });
+    // Measured in device px without the ratio, 2 px is only 1 CSS px, so the larger fit still wins.
+    expect(fitScale(findSafeArea(room, { ...target, pixel: undefined })!, 32, 32)).toBe(146 / 32);
+  });
+
   it("gives up no size for a centering gain under ten pixels per pixel", () => {
     // A panel far above the artwork adds a 3 px narrower rectangle whose fit lands only 1.5 px nearer.
     const room = { bounds: box(0, 0, 806, 1330), obstacles: [box(0, 0, 10, 10)] };
