@@ -6,7 +6,7 @@ import type { Plugin } from "vite";
 const sha256 = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 export interface OfflineWorkerOptions {
-  /** The app version the worker reports, shown in the update notice ("Pixiful 0.0.84 is ready"). */
+  /** The app version the worker reports, shown in the update notice ("Version 0.0.84 ready"). */
   version?: string;
   /** The worker's source; tests use it to stand in an older release's worker. */
   source?: string;

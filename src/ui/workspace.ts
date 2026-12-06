@@ -23,7 +23,7 @@ import { ANIMATE_PANEL, LAYERS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistra
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { STYLES } from "./styles.js";
-import { fitInSafeArea, place, type Box, type FitRoom } from "./fit.js";
+import { findSafeArea, fitScale, place, type Box, type FitRoom } from "./fit.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
 import { artworkCheckerSize, checkerStep, paintArtworkPreview } from "./transparency.js";
 import { Viewport } from "./viewport.js";
@@ -207,6 +207,12 @@ export class Workspace {
     this.viewport.getRoom = () => this.measureRoom();
     this.layoutChrome();
     this.viewport.fit();
+    this.observeChrome();
+    this.bind();
+    this.render();
+  }
+
+  private observeChrome(): void {
     // Any change in the host or in a floating group's size re-runs layout and,
     // while the view is still fitted, refits the artwork.
     // Layout resizes the floating groups. Doing that inside a callback that a group's own resize
@@ -215,36 +221,85 @@ export class Workspace {
     // out at once (before paint, so the host never sees a stale layout; the groups are deeper
     // and are delivered next). A group-only change, and the settle pass some engines need (WebKit
     // container queries on rotation), run in one coalesced frame.
-    let lastSizes = "";
     let frame = 0;
+    let layoutNeeded = false;
     const pass = () => {
       this.fitLayerPanelOnce();
       this.layoutChrome();
       for (const { surface } of this.dockablePanels) surface.syncResizeHandle?.();
-      const sizes = [...this.app.querySelectorAll<HTMLElement>(":scope > .float")].map((f) => `${f.offsetWidth}x${f.offsetHeight}`).join();
-      if (sizes !== lastSizes) {
-        lastSizes = sizes;
-        this.refitChrome();
-      }
     };
-    const ro = new ResizeObserver((entries) => {
-      if (entries.some((e) => e.target === this.app)) pass();
+    const schedule = (layout: boolean) => {
+      layoutNeeded ||= layout;
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        pass();
+        const needsLayout = layoutNeeded;
+        layoutNeeded = false;
+        if (needsLayout) pass();
         this.refitChrome();
       });
+    };
+    const ro = new ResizeObserver((entries) => {
+      if (entries.some((e) => e.target === this.app)) {
+        pass();
+        this.refitChrome();
+      }
+      schedule(true);
     });
     ro.observe(this.app);
-    for (const f of this.app.querySelectorAll(":scope > .float")) ro.observe(f);
     ro.observe(this.els.paletteZoom);
+
+    // Observe the live set. A move can change only an element's position, which ResizeObserver misses.
+    let groups = new Set<HTMLElement>();
+    const attributes = ["style", "class", "hidden", "data-artwork-overlay"];
+    const snapshots = new WeakMap<Node, string>();
+    const snapshot = (el: Element) => JSON.stringify(attributes.map((name) => el.getAttribute(name)));
+    const changes = new MutationObserver((records) => {
+      if (records.some((record) => record.type === "childList") && syncGroups()) {
+        this.fittedChromeKey = "";
+        schedule(true);
+        return;
+      }
+      if (records.some((record) => record.attributeName === "data-artwork-overlay")) {
+        this.fittedChromeKey = "";
+        schedule(true);
+      }
+      // Layout can clear reapplyable styles while measuring. Only react to the settled attributes.
+      const changed = new Set(records.filter((record) => record.type === "attributes").map((record) => record.target as Element));
+      for (const el of changed) {
+        const current = snapshot(el);
+        if (snapshots.get(el) !== current) schedule(false);
+        snapshots.set(el, current);
+      }
+    });
+    const syncGroups = () => {
+      const next = new Set(this.floatingGroups());
+      if (next.size === groups.size && [...next].every((el) => groups.has(el))) return false;
+      for (const el of groups) if (!next.has(el)) ro.unobserve(el);
+      for (const el of next) if (!groups.has(el)) ro.observe(el);
+      groups = next;
+      changes.disconnect();
+      changes.observe(this.app, { childList: true });
+      for (const el of groups) {
+        snapshots.set(el, snapshot(el));
+        changes.observe(el, { attributes: true, attributeFilter: attributes });
+      }
+      return true;
+    };
+    changes.observe(this.app, { childList: true });
+    syncGroups();
+    const settled = (event: Event) => {
+      if (groups.has(event.target as HTMLElement) && (event as TransitionEvent).propertyName !== "opacity") schedule(false);
+    };
+    this.app.addEventListener("transitionend", settled);
+    this.app.addEventListener("animationend", settled);
     this.disposers.push(() => {
+      this.app.removeEventListener("transitionend", settled);
+      this.app.removeEventListener("animationend", settled);
+      changes.disconnect();
       ro.disconnect();
       cancelAnimationFrame(frame);
     });
-    this.bind();
-    this.render();
   }
 
   // ================================================================== build
@@ -498,6 +553,7 @@ export class Workspace {
     if (surface && panel.chip) {
       const chip = panel.chip;
       surface.element.classList.add("float");
+      surface.element.toggleAttribute("data-artwork-overlay", surface.artwork === "overlay");
       this.els.zoomBar.before(surface.element, chip);
       this.dockablePanels.push({ panel, surface, chip });
       this.bindPopoverButton(chip, () => this.openPanelChip(panel, surface, chip, label));
@@ -521,9 +577,11 @@ export class Workspace {
       // changes. Refit when the host size or the persistent panel layout changes.
       const key = [
         this.app.clientWidth, this.app.clientHeight,
-        ...this.dockablePanels.flatMap(({ panel, surface }) =>
-          [panel.enabled, panel.available, panel.definition.kind === "side" && surface.element.hasAttribute("data-docked")
-            ? surface.element.offsetWidth : 0]),
+        ...this.dockablePanels.flatMap(({ panel, surface: { element } }) => {
+          const reserves = panel.definition.kind === "side" && element.hasAttribute("data-docked")
+            && !element.hasAttribute("data-artwork-overlay");
+          return [panel.enabled, panel.available, reserves ? element.offsetWidth : 0, reserves ? element.style.height : ""];
+        }),
         this.editor.doc.width, this.editor.doc.height,
       ].join("/");
       // Same layout: keep the artboard, unless a persistent control has grown over it.
@@ -540,19 +598,34 @@ export class Workspace {
     return { x0: edge("l"), y0: edge("t"), x1: this.app.clientWidth - edge("r"), y1: this.app.clientHeight - edge("b") };
   }
 
-  private chromeRects(exclude: ReadonlySet<HTMLElement> = new Set()): Box[] {
+  private floatingGroups(): NodeListOf<HTMLElement> {
+    return this.app.querySelectorAll<HTMLElement>(":scope > .float");
+  }
+
+  private chromeRects(exclude?: ReadonlySet<HTMLElement>): Map<HTMLElement, Box> {
     const origin = this.app.getBoundingClientRect();
-    return [...this.app.querySelectorAll<HTMLElement>(":scope > .float")]
-      .filter((el) => !exclude.has(el) && el.offsetWidth && el.offsetHeight && !el.matches(".panel-chip:not([data-docked])"))
-      .map((el) => {
-        const r = el.getBoundingClientRect();
-        return { x0: Math.floor(r.left - origin.left), y0: Math.floor(r.top - origin.top), x1: Math.ceil(r.right - origin.left), y1: Math.ceil(r.bottom - origin.top) };
-      });
+    const groups = new Map<HTMLElement, Box>();
+    for (const el of this.floatingGroups()) {
+      if (exclude?.has(el) || !el.offsetWidth || !el.offsetHeight || el.matches(".panel-chip:not([data-docked])")
+        || getComputedStyle(el).visibility === "hidden") continue;
+      const r = el.getBoundingClientRect();
+      groups.set(el, { x0: Math.floor(r.left - origin.left), y0: Math.floor(r.top - origin.top),
+        x1: Math.ceil(r.right - origin.left), y1: Math.ceil(r.bottom - origin.top) });
+    }
+    return groups;
+  }
+
+  private artworkObstacles(groups: ReadonlyMap<HTMLElement, Box>, gap: number): Box[] {
+    const obstacles: Box[] = [];
+    for (const [element, rect] of groups) {
+      if (!element.hasAttribute("data-artwork-overlay")) obstacles.push(padded(rect, gap));
+    }
+    return obstacles;
   }
 
   private measureRoom(): FitRoom {
     const gap = this.panelGap();
-    return { bounds: this.chromeBounds(), obstacles: this.chromeRects().map((r) => padded(r, gap)) };
+    return { bounds: this.chromeBounds(), obstacles: this.artworkObstacles(this.chromeRects(), gap) };
   }
 
   private panelGap(): number {
@@ -615,14 +688,17 @@ export class Workspace {
     const visible = (el: HTMLElement) => !!(el.offsetWidth && el.offsetHeight);
     const size = (el: HTMLElement) => ({ width: el.offsetWidth, height: el.offsetHeight });
     const ctxBottom = compact && !app.classList.contains("ctx-top") && visible(e.options);
-    const fixed = this.chromeRects(new Set([
+    const fixedGroups = this.chromeRects(new Set([
       e.rail, e.palette, e.zoomBar, ...this.dockablePanels.flatMap(({ surface, chip }) => [surface.element, chip]),
       ...(ctxBottom ? [e.options] : []),
     ]));
+    const fixed = Array.from(fixedGroups.values(), (rect) => padded(rect, gap));
+    const fixedArtwork = this.artworkObstacles(fixedGroups, gap);
     const { width, height } = this.editor.doc;
     const minArt = MIN_ART * Math.min(width, height) / Math.max(width, height);
     const room: FitRoom = { bounds, obstacles: [] };
     const placed = new Map<HTMLElement, Box>();
+    const panelMaxHeights = new Map<HTMLElement, number>();
     const add = (el: HTMLElement, box: Box | null) => {
       if (!box) return false;
       placed.set(el, box);
@@ -634,7 +710,6 @@ export class Workspace {
       return dock(room, { ...dims, width: Math.min(dims.width, max) }, "bottom", align, y - dims.height);
     };
     const zoom = e.zoomBar;
-    const focused = this.root.activeElement as HTMLElement | null;
     const fallbacks = ["tl-compact", "tools-collapsed", "short"];
     // Keep Animate's transport and host controls inline while standalone panels can use their launchers.
     const launcherCandidates = this.dockablePanels.filter(({ panel, surface }) => visible(surface.element) && panel.canUseLauncher)
@@ -646,7 +721,8 @@ export class Workspace {
       const variant = fallbacks.slice(0, i);
       const chips = launcherCandidates.slice(0, Math.max(0, i - fallbacks.length)).map(({ chip }) => chip);
       placed.clear();
-      room.obstacles = fixed.map((r) => padded(r, gap));
+      panelMaxHeights.clear();
+      room.obstacles = [...fixed];
       app.classList.remove("rail-2col");
       for (const cls of fallbacks) app.classList.toggle(cls, variant.includes(cls));
       const toolsSmall = variant.includes("tools-collapsed");
@@ -739,37 +815,41 @@ export class Workspace {
       foldZoom = false;
       if (visible(zoom)) {
         let at: Box | null = null;
-        const nextRow = Math.max(-Infinity, ...[e.rail, e.palette, frames, e.options]
+        const height = zoom.offsetHeight;
+        const bottomPanels = [e.palette, frames, e.options, ...(compact || toolsSmall ? [e.rail] : [])];
+        const nextRow = Math.max(-Infinity, ...bottomPanels
           .map((el) => placed.get(el)?.y1 ?? Infinity)
-          .filter((edge) => edge <= bounds.y1 - zoom.offsetHeight));
-        for (const edge of compact ? [bounds.y1, nextRow] : [bounds.y1]) {
-          if (edge - zoom.offsetHeight < bounds.y0) continue;
+          .filter((edge) => edge <= bounds.y1 - height));
+        // Zoom can share either bottom row. Failure to fit both sends it to Colors.
+        for (const edge of [bounds.y1, nextRow]) {
+          if (edge - height < bounds.y0) continue;
           for (const density of ["full", "no-coords", "no-fit", "compact"]) {
             zoom.dataset.density = density;
-            at = bottom(zoom, edge, bounds.x1);
-            if (at && (compact || at.x1 === bounds.x1)) break;
-            at = null;
+            const width = Math.ceil(zoom.getBoundingClientRect().width);
+            at = dock(room, { width, height }, "bottom", bounds.x1, edge - height);
+            if (at) break;
           }
           if (at) break;
         }
         const paletteBox = placed.get(e.palette);
-        if (!at && compact && paletteBox) {
+        if (at) add(zoom, at);
+        else if (paletteBox) {
           e.paletteZoom.hidden = false;
           const paletteMin = e.palette.offsetWidth - e.quick.offsetWidth + e.paletteZoom.offsetWidth + 2;
           foldZoom = paletteMin <= paletteBox.x1 - paletteBox.x0;
-        }
-        if (!at && !foldZoom) {
-          // The sides of a tall compact host are narrow, but keep full controls
-          // when a wide host has a free lane above the bottom row.
-          if (!compact) zoom.dataset.density = "full";
-          at = dock(room, size(zoom), "right", bounds.y1);
-          if (!at) {
-            zoom.dataset.density = "compact";
-            at = dock(room, size(zoom), "right", bounds.y1);
-            at ??= dock(room, size(zoom), "top", bounds.x1);
+          if (!foldZoom) {
+            // A palette with few swatches can grow on its own row to fit the button.
+            const obstacles = fixed.concat([...placed]
+              .filter(([panel]) => panel !== e.palette)
+              .map(([, rect]) => padded(rect, gap)));
+            const expanded = dock({ bounds, obstacles }, { width: paletteMin, height: paletteBox.y1 - paletteBox.y0 },
+              "bottom", (paletteBox.x0 + paletteBox.x1) / 2, paletteBox.y0);
+            if (expanded) {
+              room.obstacles = obstacles;
+              foldZoom = add(e.palette, expanded);
+            }
           }
         }
-        ok = (foldZoom || add(zoom, at)) && ok;
       }
       for (const { panel, surface, chip } of this.dockablePanels) {
         if (panel.definition.kind !== "side" || !visible(surface.element)) continue;
@@ -779,17 +859,23 @@ export class Workspace {
         }
         const dims = size(surface.element);
         const minimum = surface.minimumHeight?.() ?? dims.height;
-        ok = add(surface.element, dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0)) && ok;
+        const docked = dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0);
+        if (docked) panelMaxHeights.set(surface.element, docked.maxHeight);
+        ok = add(surface.element, docked?.rect ?? null) && ok;
       }
       feasible = ok;
-      const fit = fitInSafeArea(room, width, height);
-      if (ok && fit && fit.zoom * Math.min(width, height) >= minArt) break;
+      if (!ok) continue;
+      const area = findSafeArea({ bounds, obstacles: fixedArtwork.concat(this.artworkObstacles(placed, gap)) });
+      if (area && fitScale(area, width, height) * Math.min(width, height) >= minArt) break;
     }
 
     const selectionNeedsDock = ctxBottom && !placed.has(e.options);
     const overflow = !feasible || (selectionNeedsDock && !visible(e.quickOptions) && !visible(e.optionsMore));
-    zoom.hidden = foldZoom && !overflow;
-    e.paletteZoom.hidden = !zoom.hidden;
+    // In the scrollable dock or a palette too narrow for its button, use the Colors sheet.
+    const zoomInColorsSheet = visible(zoom) && visible(e.palette) && (overflow || (!placed.has(zoom) && !foldZoom));
+    app.toggleAttribute("data-zoom-in-colors", zoomInColorsSheet);
+    zoom.hidden = overflow || !placed.has(zoom);
+    e.paletteZoom.hidden = overflow || !foldZoom;
     e.paletteZoom.style.removeProperty("position");
     if (overflow) {
       this.useOverflow();
@@ -801,18 +887,17 @@ export class Workspace {
       panel.style.setProperty("--pixiful-dock-x", rect.x0 + "px");
       panel.style.setProperty("--pixiful-dock-y", rect.y0 + "px");
       panel.style.setProperty("--pixiful-dock-width", (rect.x1 - rect.x0) + "px");
+      const maxHeight = panelMaxHeights.get(panel);
+      if (maxHeight !== undefined) panel.style.maxHeight = `${maxHeight}px`;
     }
     for (const { panel, surface, chip } of this.dockablePanels) {
-      const rect = placed.get(surface.element);
-      if (rect && panel.definition.kind === "side") surface.element.style.maxHeight = `${rect.y1 - rect.y0}px`;
       this.syncPanelChip(surface, chip, placed.has(chip));
     }
-    if (focused && (zoom.contains(focused) || focused === e.paletteZoom) && !focused.offsetWidth) this.focusZoomControl();
   }
 
   private focusZoomControl(): void {
-    const { zoom, paletteZoom } = this.els;
-    const target = [zoom, paletteZoom].find((button) => button.offsetWidth);
+    const { zoom, paletteZoom, well } = this.els;
+    const target = [zoom, paletteZoom, this.app.hasAttribute("data-zoom-in-colors") ? well : null].find((button) => button?.offsetWidth);
     if (target) target.focus({ preventScroll: true });
     else this.focus();
   }
@@ -995,6 +1080,9 @@ export class Workspace {
     }
     this.layoutPanels(compact);
     if (focused?.offsetWidth && !this.root.activeElement) focused.focus({ preventScroll: true });
+    else if (focused && !focused.offsetWidth && (zoom.contains(focused) || focused === e.paletteZoom || focused.matches(".colors-zoom"))) {
+      this.focusZoomControl();
+    }
     if (restorePanelFocus) {
       const target = restorePanelFocus.focusTarget?.();
       if (target?.offsetWidth) target.focus({ preventScroll: true });
@@ -1020,7 +1108,7 @@ export class Workspace {
     this.lastFrameListWidth = e.frameList.clientWidth;
     if (app.className !== before) queueMicrotask(() => this.refitChrome());
     const anchor = this.popoverAnchor;
-    const zoomAnchor = anchor === e.zoom || anchor === e.paletteZoom;
+    const zoomAnchor = anchor === e.zoom || anchor === e.paletteZoom || anchor?.matches(".colors-zoom");
     if (anchor && !anchor.offsetWidth && (hostTop || zoomAnchor)) {
       const menuFocused = this.popover?.contains(this.root.activeElement);
       this.closePopover();
@@ -1044,7 +1132,7 @@ export class Workspace {
     const r = shown.getBoundingClientRect();
     const top = r.top - a.top;
     let y = top;
-    const obstacles = this.chromeRects();
+    const obstacles = [...this.chromeRects().values()];
     if (a.width > 640 && a.height <= 440) {
       const { width, height } = this.editor.doc;
       const start = this.viewport.toClient(0, 0);
@@ -2075,11 +2163,12 @@ export class Workspace {
         const thumb = h("canvas", { class: "thumb artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-layer": layer.id });
         const name = h("span", { class: "name" });
         const caption = h("span", { class: "sub" });
+        const text = h("span", { class: "text" }, name, caption);
         const select = h("button", {
           type: "button",
           class: "layer-select",
           "data-key": `${layer.id}:select`,
-        }, h("span", { class: "thumb-box" }, thumb), h("span", { class: "text" }, name, caption));
+        }, h("span", { class: "thumb-box" }, thumb), text);
         const eye = editable ? h("button", {
           type: "button",
           class: "icon",
@@ -2143,7 +2232,34 @@ export class Workspace {
             this.renameLayer(name, layer.id);
           }
         });
-        if (rename) name.addEventListener("dblclick", () => this.renameLayer(name, layer.id));
+        if (rename) {
+          const startRename = () => {
+            if (!name.firstElementChild) this.renameLayer(name, layer.id);
+          };
+          text.addEventListener("dblclick", startRename);
+          // Touch-generated clicks are reported as mouse clicks in WebKit, and
+          // some engines never send dblclick for touch. Count completed taps.
+          let touchPress = false;
+          let lastTap: { time: number; x: number; y: number } | undefined;
+          text.addEventListener("pointerdown", (ev) => {
+            touchPress = ev.pointerType === "touch" && ev.isPrimary;
+          });
+          text.addEventListener("pointercancel", () => {
+            touchPress = false;
+            lastTap = undefined;
+          });
+          text.addEventListener("click", (ev) => {
+            const tap = touchPress && ev.detail > 0 && !name.firstElementChild;
+            touchPress = false;
+            const previous = lastTap;
+            lastTap = tap ? { time: ev.timeStamp, x: ev.clientX, y: ev.clientY } : undefined;
+            if (lastTap && previous && lastTap.time - previous.time <= 350
+                && Math.hypot(lastTap.x - previous.x, lastTap.y - previous.y) <= 24) {
+              lastTap = undefined;
+              startRename();
+            }
+          });
+        }
         li.addEventListener("dragstart", (ev) => {
           ev.dataTransfer?.setData("text/x-layer", layer.id);
           if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";
@@ -2189,8 +2305,8 @@ export class Workspace {
     if (!editable) return;
     const layer = ed.activeLayer;
     if (!this.opacityRange) {
-      const range = h("input", { type: "range", min: 0, max: 100, "aria-label": "Layer opacity" });
-      const out = h("output", {});
+      const range = h("input", { id: "layer-opacity", type: "range", min: 0, max: 100, "aria-label": "Layer opacity" });
+      const out = h("output", { for: range.id, "aria-hidden": "true" });
       let editing: string | null = null;
       const begin = () => (editing ??= this.editor.activeLayerId);
       range.addEventListener("pointerdown", begin);
@@ -2198,19 +2314,25 @@ export class Workspace {
       range.addEventListener("blur", () => (editing = null));
       range.addEventListener("input", () => {
         begin();
-        out.textContent = `${range.value}%`;
+        this.updateOpacityReadout(range, out);
       });
       range.addEventListener("change", () => {
         const id = editing ?? this.editor.activeLayerId;
         this.attempt(() => this.setLayerOpacity(this.editor.doc, id, range.value));
         if (this.root.activeElement !== range) editing = null;
       });
-      e.layerProps.append(h("span", { class: "muted" }, "Opacity"), range, out);
+      e.layerProps.append(h("label", { class: "muted", for: range.id }, "Opacity"), out, range);
       this.opacityRange = range;
       this.opacityOut = out;
     }
     if (this.root.activeElement !== this.opacityRange) this.opacityRange.value = String(Math.round(layer.opacity * 100));
-    this.opacityOut!.textContent = `${this.opacityRange.value}%`;
+    this.updateOpacityReadout(this.opacityRange, this.opacityOut!);
+  }
+
+  private updateOpacityReadout(range: HTMLInputElement, out: HTMLOutputElement): void {
+    const percent = `${range.value}%`;
+    if (out.value !== percent) out.value = percent;
+    if (range.getAttribute("aria-valuetext") !== percent) range.setAttribute("aria-valuetext", percent);
   }
 
   private canRenameLayers(): boolean {
@@ -2531,14 +2653,15 @@ export class Workspace {
 
   private fitLayerPanelOnce(): void {
     const { drawer, layerList } = this.els;
-    if (!this.drawerOpen || this.drawerInitialFit || !layerList.firstElementChild) return;
-    const preferredWidth = drawer.offsetWidth;
-    if (!preferredWidth) return;
+    if (!this.drawerOpen || this.drawerInitialFit || !layerList.firstElementChild || !drawer.offsetWidth) return;
     drawer.dataset.measuringLayers = "";
+    const preferredWidth = parseFloat(getComputedStyle(drawer).width);
     let rowWidth = 0;
-    for (const row of layerList.children) rowWidth = Math.max(rowWidth, (row as HTMLElement).offsetWidth);
-    const { paddingLeft, paddingRight } = getComputedStyle(layerList);
-    const chrome = drawer.offsetWidth - layerList.clientWidth + parseFloat(paddingLeft) + parseFloat(paddingRight);
+    for (const row of layerList.children) rowWidth = Math.max(rowWidth, parseFloat(getComputedStyle(row).width));
+    const listStyle = getComputedStyle(layerList);
+    const chrome = preferredWidth - parseFloat(listStyle.width)
+      + (layerList.offsetWidth - layerList.clientWidth)
+      + parseFloat(listStyle.paddingLeft) + parseFloat(listStyle.paddingRight);
     delete drawer.dataset.measuringLayers;
     const fitWidth = Math.min(preferredWidth, Math.ceil(rowWidth + chrome));
     drawer.style.setProperty("--pixiful-panel-fit-w", `${fitWidth}px`);
@@ -3238,7 +3361,12 @@ export class Workspace {
       h("div", { class: "palette-row" }, grid),
       fixedHostPalette ? null : picker.el,
     );
-    const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colors" }, header, scroller);
+    const zoom = dropdownButton({ class: "colors-zoom", "aria-haspopup": "menu" }, "Zoom");
+    this.bindPopoverButton(zoom, () => this.menu(zoom, [
+      { label: "Back to Colors", icon: "chevronDown", panelBack: true, run: () => {} },
+      ...this.zoomItems(),
+    ], "above", "Zoom"));
+    const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colors" }, zoom, header, scroller);
 
     /** Patches everything in place: no element the user is touching is ever replaced. */
     const sync = () => {

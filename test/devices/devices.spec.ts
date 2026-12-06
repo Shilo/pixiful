@@ -181,9 +181,8 @@ async function thicknessProblems(page: Page): Promise<string[]> {
 }
 
 /**
- * The Layers panel matches the rest of the chrome: its header and opacity row are as tall as a bar,
- * its thumbnails are the timeline's frame-tile size, each row is a thumbnail with 2px around it, and a
- * layer name keeps room beside the thumbnail and any Hide and Lock buttons on screen.
+ * Layers has a bar-height header, a full-width opacity slider below its readout, and rows with
+ * frame-sized thumbnails and room for names beside the visible actions.
  */
 async function layerPanelProblems(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -197,7 +196,18 @@ async function layerPanelProblems(page: Page): Promise<string[]> {
     const header = h(panel.querySelector("header"));
     if (Math.abs(header - bar) > 0.5) out.push(`Layers header is ${header}px tall, bars ${bar}px`);
     const props = panel.querySelector<HTMLElement>(".layer-props");
-    if (props?.offsetHeight && Math.abs(h(props) - bar) > 1) out.push(`Layers opacity row is ${h(props)}px tall, bars ${bar}px`);
+    if (props?.offsetHeight) {
+      const label = props.querySelector("label")!.getBoundingClientRect();
+      const value = props.querySelector("output")!.getBoundingClientRect();
+      const range = props.querySelector("input")!.getBoundingClientRect();
+      const bounds = props.getBoundingClientRect();
+      const style = getComputedStyle(props);
+      const trackWidth = bounds.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      if (range.top < Math.max(label.bottom, value.bottom) - 0.5 || Math.abs(trackWidth - range.width) > 1) {
+        out.push("Layers opacity slider does not span the row below its label and value");
+      }
+      if (range.height < ctl - 0.5) out.push(`Layers opacity slider target is only ${range.height}px tall`);
+    }
     for (const row of panel.querySelectorAll<HTMLElement>(".layer")) {
       const thumb = row.querySelector(".thumb")!.getBoundingClientRect();
       if (Math.abs(thumb.width - (ctl + 4)) > 0.5) out.push(`layer thumbnail is ${thumb.width}px, frame tiles ${ctl + 4}px`);

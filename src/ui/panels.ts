@@ -17,6 +17,8 @@ export const TOOLBARS = [
 
 export interface PanelSurface {
   element: HTMLElement;
+  /** Defaults to reserving space. Overlay surfaces still clear other panels and may cover the artwork. */
+  artwork?: "reserve" | "overlay";
   /** Preferred center along the right dock. Defaults to the top of the lane. */
   align?: (bounds: Box) => number;
   minimumHeight?: () => number;

@@ -17,6 +17,8 @@ async function expectStableLayerRows(panel: Locator): Promise<void> {
     const thumb = row.querySelector(".thumb-box")!;
     const name = row.querySelector<HTMLElement>(".name")!;
     const action = row.querySelector("button.icon")!;
+    const slider = el.querySelector<HTMLInputElement>(".layer-props input")!;
+    const sliderInset = slider.offsetWidth - el.clientWidth;
     const offset = () => thumb.getBoundingClientRect().left - el.getBoundingClientRect().left;
     const start = offset();
     const failures: number[] = [];
@@ -25,6 +27,7 @@ async function expectStableLayerRows(panel: Locator): Promise<void> {
       for (let width = max; width >= min; width--) {
         el.style.setProperty(property, `${width}px`);
         if (Math.abs(offset() - start) > 0.5 || name.clientWidth > previousNameWidth ||
+            Math.abs(slider.offsetWidth - el.clientWidth - sliderInset) > 1 ||
             getComputedStyle(name.parentElement!).clipPath !== "none" ||
             (action.getBoundingClientRect().width && thumb.getBoundingClientRect().right >= action.getBoundingClientRect().left)) {
           failures.push(width);
@@ -38,6 +41,19 @@ async function expectStableLayerRows(panel: Locator): Promise<void> {
     return failures;
   });
   expect(failures).toEqual([]);
+}
+
+async function expectOpacitySliderWorks(panel: Locator, touch: boolean): Promise<void> {
+  const slider = panel.getByRole("slider", { name: "Layer opacity" });
+  const bounds = (await slider.boundingBox())!;
+  for (const ratio of [0.25, 0.75]) {
+    const position = { x: bounds.width * ratio, y: bounds.height / 2 };
+    await (touch ? slider.tap({ position }) : slider.click({ position }));
+    const value = await slider.inputValue();
+    expect(Math.abs(Number(value) - ratio * 100)).toBeLessThan(10);
+    await expect(slider).toHaveAttribute("aria-valuetext", `${value}%`);
+    await expect(panel.locator(".layer-props output")).toHaveText(`${value}%`);
+  }
 }
 
 test.describe("standalone editor", () => {
@@ -216,6 +232,7 @@ test.describe("standalone editor", () => {
     await row.locator(".layer-select").focus();
     await expectStableLayerRows(panel);
     await expect(row.getByRole("button", { name: "Layer 1", exact: true })).toBeVisible();
+    await expectOpacitySliderWorks(panel, false);
     await handle.press("End");
     await expect(handle).toHaveAttribute("aria-valuenow", "480");
     await expect(row.locator(".text")).toHaveCSS("clip-path", "none");
@@ -278,6 +295,108 @@ test.describe("standalone editor", () => {
     });
   }
 
+  for (const touch of [false, true]) {
+    test.describe(`first-open Layers names with ${touch ? "touch" : "mouse"}`, () => {
+      test.use({ hasTouch: touch, viewport: { width: touch ? 500 : 820, height: 700 } });
+
+      for (const names of [
+        ["Layer 1"],
+        ["iiiiiiiiiiiiiiiiii", "MMMMMM"],
+        ["", "  ", "2. [Ink] / #!"],
+        ["A", "العربية", "עברית", "नमस्ते", "背景レイヤー", "cafe\u0301", "👩🏽‍🎨✨"],
+        ["Ink", "Wide-W".repeat(18), "Foreground"],
+      ]) {
+        test(`layers: size for ${JSON.stringify(names)}`, async ({ page }) => {
+          await openApp(page);
+          const ed = shadow(page);
+          await ed.evaluate(async (el, titles) => {
+            const editor = el as HTMLElement & { getProject(): Promise<Blob>; loadProject(project: object): Promise<void> };
+            const project = await (await editor.getProject()).text().then(JSON.parse);
+            project.layers = titles.map((name, i) => ({
+              ...project.layers[0], id: `test-layer-${i}`, name, visible: i !== 1, locked: i === 1,
+            }));
+            await editor.loadProject(project);
+          }, names);
+          await ed.getByRole("button", { name: "Layers", exact: true }).click();
+          const panel = ed.getByRole("complementary", { name: "Layers" });
+          const { cap, minimum } = await panel.evaluate((el) => {
+            const style = getComputedStyle(el);
+            return { cap: parseFloat(style.getPropertyValue("--pixiful-panel-preferred-w")), minimum: parseFloat(style.minWidth) };
+          });
+          const initial = (await panel.boundingBox())!.width;
+          await expect(panel.locator(".layer")).toHaveCount(names.length);
+          const requiredWidths: number[] = [];
+          for (const row of await panel.locator(".layer").all()) {
+            await row.locator(".layer-select").focus();
+            const slack = await row.locator(".name").evaluate((el) => {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              return el.getBoundingClientRect().width - range.getBoundingClientRect().width - 16;
+            });
+            requiredWidths.push(initial - slack);
+          }
+          const expected = Math.max(minimum, Math.min(cap, Math.ceil(Math.max(...requiredWidths) - 0.02)));
+          expect(Math.abs(initial - expected)).toBeLessThanOrEqual(1);
+        });
+      }
+    });
+  }
+
+  test("layers: auto-open includes the widest name below the scroll fold", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 480 });
+    await openApp(page);
+    const ed = shadow(page);
+    const panel = ed.getByRole("complementary", { name: "Layers" });
+    await expect(panel).toBeHidden();
+    const title = "Wide outline";
+    await ed.evaluate(async (el, name) => {
+      const editor = el as HTMLElement & { getProject(): Promise<Blob>; loadProject(project: object): Promise<void> };
+      editor.style.setProperty("--pixiful-panel-initial-max-w", "250px");
+      const project = await (await editor.getProject()).text().then(JSON.parse);
+      project.layers = Array.from({ length: 24 }, (_, i) => ({
+        ...project.layers[0], id: `test-layer-${i}`, name: i === 0 ? name : `${i}`,
+      }));
+      await editor.loadProject(project);
+    }, title);
+    const row = panel.getByRole("button", { name: title, exact: true });
+    await expect(panel).toBeVisible();
+    await expect(row).not.toBeInViewport();
+    const width = (await panel.boundingBox())!.width;
+    expect(width).toBeLessThan(250);
+    await row.focus();
+    const slack = await row.locator(".name").evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return el.getBoundingClientRect().width - range.getBoundingClientRect().width - 16;
+    });
+    expect(slack).toBeGreaterThanOrEqual(0);
+    expect(slack).toBeLessThan(1.1);
+  });
+
+  test("layers: a temporary host limit does not become the first-open width cap", async ({ page }) => {
+    await page.setViewportSize({ width: 650, height: 700 });
+    await openApp(page);
+    const ed = shadow(page);
+    await ed.evaluate(async (el) => {
+      const editor = el as HTMLElement & { getProject(): Promise<Blob>; loadProject(project: object): Promise<void> };
+      editor.style.setProperty("--pixiful-panel-initial-max-w", "400px");
+      const project = await (await editor.getProject()).text().then(JSON.parse);
+      project.layers[0].name = "Foreground with detailed outlines and lighting effects".repeat(2);
+      await editor.loadProject(project);
+    });
+    await ed.getByRole("button", { name: "Layers", exact: true }).click();
+    const panel = ed.getByRole("complementary", { name: "Layers" });
+    const width = async () => (await panel.boundingBox())!.width;
+    expect(await width()).toBe(325);
+    await page.setViewportSize({ width: 880, height: 700 });
+    await expect.poll(width).toBe(400);
+    const handle = panel.getByRole("separator", { name: "Layers width" });
+    await handle.press("End");
+    await expect.poll(width).toBe(440);
+    await handle.press("Home");
+    await expect.poll(width).toBe(132);
+  });
+
   test.describe("touch Layers panel", () => {
     test.use({ hasTouch: true, viewport: { width: 500, height: 700 } });
 
@@ -309,8 +428,62 @@ test.describe("standalone editor", () => {
       await expect(row.getByRole("button", { name: /^Hide / })).toBeInViewport({ ratio: 1 });
       await expect(row.getByRole("button", { name: /^Lock / })).toBeInViewport({ ratio: 1 });
       await expectStableLayerRows(panel);
+      await expectOpacitySliderWorks(panel, true);
     });
   });
+
+  for (const touch of [false, true]) {
+    test.describe(`Layers rename with ${touch ? "touch" : "mouse"}`, () => {
+      test.use({ hasTouch: touch, viewport: { width: touch ? 500 : 820, height: 700 } });
+
+      test("layers: rename from the subtitle and full-height text column", async ({ page }) => {
+        await openApp(page);
+        const ed = shadow(page);
+        await ed.getByRole("button", { name: "Layers", exact: true }).click();
+        const panel = ed.getByRole("complementary", { name: "Layers" });
+        await panel.getByRole("button", { name: "New layer" }).click();
+        const row = panel.locator(".layer").last();
+        const input = row.getByRole("textbox", { name: "Layer name" });
+        const text = row.locator(".text");
+        const doublePress = async (x: number, y: number) => {
+          if (touch) {
+            await page.touchscreen.tap(x, y);
+            await page.touchscreen.tap(x, y);
+          } else await page.mouse.dblclick(x, y);
+        };
+
+        if (!touch) await row.hover();
+        const select = (await row.locator(".layer-select").boundingBox())!;
+        const textBounds = (await text.boundingBox())!;
+        const x = textBounds.x + textBounds.width / 2;
+        const y = select.y + 1;
+        if (touch) await page.touchscreen.tap(x, select.y + select.height - 1);
+        else await page.mouse.click(x, select.y + select.height - 1);
+        await expect(row.locator(".layer-select")).toHaveAttribute("aria-current", "true");
+        await expect(input).toHaveCount(0);
+        await doublePress(x, y);
+        await expect(input).toBeFocused();
+        await input.fill("Outline");
+        if (!touch) await input.dblclick();
+        await expect(input).toHaveValue("Outline");
+        await input.press("Enter");
+        await expect(row.locator(".name")).toHaveText("Outline");
+
+        await row.getByRole("button", { name: "Hide Outline" }).click();
+        await row.getByRole("button", { name: "Lock Outline" }).click();
+        const caption = row.getByText("Locked · Hidden", { exact: true });
+        const subtitle = (await caption.boundingBox())!;
+        await doublePress(subtitle.x + 3, subtitle.y + subtitle.height / 2);
+        await expect(input).toBeFocused();
+        await input.press("Escape");
+        await expect(input).toHaveCount(0);
+
+        const thumb = (await row.locator(".thumb-box").boundingBox())!;
+        await doublePress(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+        await expect(input).toHaveCount(0);
+      });
+    });
+  }
 
   test("layers: show both states while keeping actions contextual", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });

@@ -33,7 +33,7 @@ tag=$(gh api --paginate repos/Shilo/pixiful/tags --jq '.[].name' | grep -E '^v[0
 npm install "github:Shilo/pixiful#$tag"
 ```
 
-For a first-party host that tracks upstream source, such as PixelDoll, use `npm install github:Shilo/pixiful#main`. Commit `package.json` and `package-lock.json`, and use `npm ci` for repeatable builds. The manifest names `main` and npm records the resolved Git commit SHA in the lockfile. Run `npm update pixiful` to move the lock forward, test the host and commit the refreshed lockfile. Automation that follows upstream per run can resolve `main` once and install `github:Shilo/pixiful#<sha>` in every job for that run.
+Hosts that automatically follow Pixiful releases can resolve the highest version tag once per build and use its exact snapshot in every build and test job. Hosts that intentionally test upstream development can use `npm install github:Shilo/pixiful#main`. Commit `package.json` and `package-lock.json`, and use `npm ci` for repeatable builds. The manifest names `main` and npm records the resolved Git commit SHA in the lockfile. Run `npm update pixiful` to move the lock forward, test the host and commit the refreshed lockfile.
 
 Source refs run `prepare` to build the library when `dist/` is missing. Allow time for installing development dependencies and compiling TypeScript. Vite requires Node.js 20.19+ on the 20.x line, or 22.12+. The Pixiful workflow tests on Node.js 24.22.1, which also supports its development and test tools. npm 11.21 can warn about install scripts that are outside `allowScripts`. After reviewing the source, approve `pixiful` with `npm install-scripts approve pixiful` if your install policy requires it. With pnpm 10, allow Pixiful in `onlyBuiltDependencies` in `pnpm-workspace.yaml`, or use `pnpm approve-builds` when prompted. Yarn Berry chooses how to pack Git dependencies from the target lockfile and uses `prepack` as its native packaging hook. Prefer a release tag with Yarn Berry, or verify the source-ref install in your own toolchain.
 
@@ -49,7 +49,7 @@ The workflow deploys the exact tested `dist-app/` artifact after the library rel
 
 ## Offline use and updates
 
-Open the standalone app over HTTPS. On a browser that offers installation, use its install or add-to-home-screen command, or **Install Pixiful as an app** in the Document menu (shown when the browser offers it). The app caches its HTML, icons and executable files, including lazy editor and GIF code, once the first download finishes. Installed in a Chromium browser, Pixiful also opens `.pxproj`, PNG, GIF, JPEG and WebP files from the system ("Open with"). Host pages that embed the library manage their own offline support.
+Open the standalone app over HTTPS. On a browser that offers installation, use its install or add-to-home-screen command, or **Install Pixiful as an app** in the Document menu (shown when the browser offers it). The app caches its HTML, icons and executable files, including lazy editor and GIF code, once the first download finishes. Installed in a Chromium browser, Pixiful also opens `.pxproj`, PNG, GIF, JPEG and WebP files from the system ("Open with"). The standalone updater runs only in a top-level window. Hosts manage offline support and updates for embedded editors.
 
 **How a new version arrives** (`app/pwa-worker.js`). The app looks for a new version at launch, when it comes back to the foreground, when it reconnects and every hour; the browser also checks on every page load. Each version has its own cache. The new service worker downloads every file and checks its SHA-256 hash, so a partial or mixed deployment never activates and the previous version stays in use. Once every file matches, it takes over at once, without waiting for windows to close. From then on, a refresh or a new window loads the new version.
 
@@ -59,7 +59,7 @@ Open the standalone app over HTTPS. On a browser that offers installation, use i
 
 1. **Before the editor starts**, if a new version is still waiting. Nothing is open yet.
 2. **By itself, while the app is untouched**: nobody has clicked, typed, scrolled, dropped, pasted or opened a file since it launched, and the tab is hidden or was opened under 10 seconds ago.
-3. **When you choose Update now** in the notice "Pixiful 0.0.84 is ready." (the version comes from the new worker). **Later** hides the notice until the next version.
+3. **When you choose Update now** in the notice "Version 0.0.84 ready" (the version comes from the new worker). **Later** hides the notice until the next version.
 
 Cases 2 and 3 stop editing, store the open drawing in IndexedDB recovery (even one already saved to a file) and read the stored copy back to confirm it matches. Just before reloading they take and confirm a second backup, and a file save that finishes meanwhile leaves that record in place. If any backup fails, nothing reloads, editing resumes and the notice says why. The drawing comes back on the canvas, while undo history and the remembered save location reset. Recovery keeps committed pixels, so a paste or move that has not been placed yet is not kept. An update never reloads by itself twice within a minute.
 

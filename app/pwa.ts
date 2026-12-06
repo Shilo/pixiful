@@ -7,7 +7,7 @@
  * 1. before the editor starts, when a downloaded build is still waiting (nothing is open yet);
  * 2. by itself, while the app is untouched since launch (no input, no document opened) and the tab is
  *    hidden or was opened moments ago;
- * 3. when the person chooses Update now in the notice ("Pixiful 0.0.84 is ready").
+ * 3. when the person chooses Update now in the notice ("Version 0.0.84 ready").
  * Cases 2 and 3 first lock the editor, back the drawing up to local recovery and read it back, then
  * back it up again just before reloading. Any failure unlocks the editor and the notice says why.
  */
@@ -34,9 +34,9 @@ export interface UpdateHooks {
 /** How long after launch an untouched, visible app may still reload into an update by itself. */
 export const QUIET_UPDATE_MS = 10_000;
 const RELOAD_MARK = "pixiful:update-reload";
-const READY = "Reloading keeps your drawing but clears undo history.";
 
-const enabled = () => import.meta.env.PROD && window.isSecureContext && !!navigator.serviceWorker;
+// A same-origin iframe can be controlled by the host's worker. Only a top-level Pixiful page owns this updater.
+const enabled = () => window.top === window && import.meta.env.PROD && window.isSecureContext && !!navigator.serviceWorker;
 const base = () => new URL(import.meta.env.BASE_URL, document.baseURI);
 
 function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
@@ -144,9 +144,9 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
     if (shown !== worker) {
       shown = worker;
       if (title) title.textContent = "Update ready.";
-      say(READY);
+      say("");
       void versionOf(worker).then((version) => {
-        if (version && shown === worker && title) title.textContent = `Pixiful ${version} is ready.`;
+        if (version && shown === worker && title) title.textContent = `Version ${version} ready`;
       });
     }
     notice.hidden = false;

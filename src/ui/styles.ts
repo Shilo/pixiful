@@ -508,7 +508,10 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   display: block; width: var(--pixiful-thumb-width, 100%); height: var(--pixiful-thumb-height, 100%);
   border-radius: inherit;
 }
-.layer .text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.layer .text {
+  display: flex; flex-direction: column; flex: 1 1 auto; align-self: stretch; justify-content: center;
+  min-width: 0; touch-action: manipulation;
+}
 /* A long name fades out at its end, like the swatch strip, rather than cutting to an ellipsis. */
 .layer .name { font-weight: 500; overflow: hidden; white-space: nowrap; mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
 .layer .name:has(input) { mask-image: none; }
@@ -523,17 +526,26 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 
 @media (pointer: coarse) { .layer button.icon { width: 44px; height: 44px; } }
 .layer.hidden-layer .thumb, .layer.hidden-layer .name { opacity: 0.5; }
-.layer-props { flex: none; display: flex; align-items: center; gap: 10px; min-height: calc(var(--pixiful-ctl) + 12px); padding: 0 14px; border-top: 0.5px solid var(--pixiful-separator); }
+.layer-props {
+  flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px;
+  padding: 7px 14px 4px; border-top: 0.5px solid var(--pixiful-separator);
+}
 /* Short hosts: opacity stays in reach through the layer row; the list keeps its room. (After the base rule: same specificity.) */
 @container pe (max-height: 420px) { .layer-props { display: none; } }
-.layer-props input[type="range"] { flex: 1; width: auto; min-width: 0; }
-.layer-props output { width: 4ch; text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
+.layer-props input[type="range"] { grid-column: 1 / -1; width: 100%; min-width: 0; }
+.layer-props output { text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* Measure names with both action columns and the name's 16px fade in the width budget. */
+/* Measure the configured initial cap separately from the current host and drag limits. */
+:is(.app, .dock-overflow, .panel-chip-content) > aside.panel[data-measuring-layers] {
+  width: var(--pixiful-panel-preferred-w); min-width: 0; max-width: none;
+}
+/* Include available row actions and leave the name's 16px fade clear of the text. */
 .panel[data-measuring-layers] .layer-list { overflow-x: hidden; }
 .panel[data-measuring-layers] .layer {
-  width: max-content; grid-template-columns: max-content repeat(2, var(--pixiful-ctl)); padding-right: 16px;
+  width: max-content; grid-template-columns: max-content; grid-auto-flow: column;
 }
+.panel[data-measuring-layers] .layer .name { padding-inline-end: 16px; }
+.panel[data-measuring-layers] .layer button.icon { display: inline-flex; }
 .panel[data-measuring-layers] .layer .sub { display: none; }
 
 /* timeline */
@@ -771,6 +783,8 @@ dialog .presets button[aria-pressed="true"] { background: var(--pixiful-accent-t
 
 /* color popover */
 .colors { width: min(296px, 100%); padding: 6px; display: grid; gap: 12px; }
+.colors-zoom { justify-self: end; border-radius: 999px; }
+.app:not([data-zoom-in-colors]) .colors-zoom { display: none; }
 .colors-body { display: grid; gap: 12px; }
 .palette-row { display: grid; }
 .sheet-done { display: none; font-weight: 600; color: var(--pixiful-accent); padding: 0 12px; border-radius: 999px; }

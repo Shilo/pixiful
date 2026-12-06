@@ -762,6 +762,70 @@ test.describe("View on compact and embedded editors", () => {
     expect((await bar.boundingBox())!.y).toBe((await editor.getByRole("region", { name: "Animate" }).boundingBox())!.y);
   });
 
+  test("Zoom stays on the bottom two rows above the compact breakpoint", async ({ page }) => {
+    await page.setViewportSize({ width: 654, height: 900 });
+    await openApp(page);
+    const editor = shadow(page);
+    await editor.getByRole("button", { name: "Animate", exact: true }).click();
+    const timeline = editor.getByRole("region", { name: "Animate" });
+    const colors = editor.getByRole("toolbar", { name: "Colors" });
+    const zoom = editor.getByRole("toolbar", { name: "View" });
+    const embedded = colors.getByRole("button", { name: /^Zoom: / });
+
+    await expect(timeline).toBeVisible();
+    await expect.poll(async () => {
+      const [bar, palette, frames] = await Promise.all([zoom.boundingBox(), colors.boundingBox(), timeline.boundingBox()]);
+      return !!(bar && palette && frames && bar.y === palette.y && bar.y < frames.y
+        && (bar.x >= palette.x + palette.width || bar.x + bar.width <= palette.x));
+    }).toBe(true);
+
+    // Keep the wide layout while making the usable row widths too narrow for a separate Zoom.
+    await editor.evaluate((host: HTMLElement) => {
+      host.style.setProperty("--pixiful-safe-l", "58px");
+      host.style.setProperty("--pixiful-safe-r", "58px");
+    });
+    await page.setViewportSize({ width: 656, height: 900 });
+    await expect(zoom).toBeHidden();
+    await expect(embedded).toBeVisible();
+    await embedded.click();
+    await expect(editor.getByRole("menuitem", { name: /^Zoom in/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.setViewportSize({ width: 1240, height: 900 });
+    await expect(embedded).toBeHidden();
+    await expect.poll(async () => {
+      const [bar, frames] = await Promise.all([zoom.boundingBox(), timeline.boundingBox()]);
+      return !!(bar && frames && bar.y === frames.y);
+    }).toBe(true);
+  });
+
+  test("Zoom is available inside the Colors sheet when its toolbar is too narrow", async ({ page }) => {
+    await page.setViewportSize({ width: 410, height: 660 });
+    await openApp(page);
+    const editor = shadow(page);
+    await editor.getByRole("button", { name: "Panels", exact: true }).click();
+    for (const name of ["Animate", "Tools", "Tool options"]) {
+      await editor.getByRole("menuitemcheckbox", { name, exact: true }).click();
+    }
+    await page.keyboard.press("Escape");
+
+    const colors = editor.getByRole("toolbar", { name: "Colors" });
+    const well = colors.getByRole("button", { name: /^Colors:/ });
+    const zoom = editor.getByRole("toolbar", { name: "View" });
+    await zoom.getByRole("button", { name: /^Zoom: / }).focus();
+    await page.setViewportSize({ width: 280, height: 200 });
+    await expect(editor.getByRole("region", { name: "Animate" })).toBeVisible();
+    await expect(zoom).toBeHidden();
+    await expect(colors.getByRole("button", { name: /^Zoom: / })).toBeHidden();
+    await expect(well).toBeFocused();
+    await well.press("Enter");
+    const sheet = editor.getByRole("dialog", { name: "Colors" });
+    await sheet.getByRole("button", { name: "Zoom", exact: true }).click();
+    await expect(editor.getByRole("menuitem", { name: /^Zoom in/ })).toBeVisible();
+    await editor.getByRole("menuitem", { name: "Back to Colors" }).click();
+    await expect(sheet.getByRole("button", { name: "Zoom", exact: true })).toBeFocused();
+  });
+
   test("panel switches are independent and Hide controls keeps the Main menu reachable", async ({ page }) => {
     await page.setViewportSize({ width: 480, height: 420 });
     await openApp(page);

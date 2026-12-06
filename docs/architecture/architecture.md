@@ -58,7 +58,7 @@ Owns tool state, primary/secondary colors, the active layer and frame, the selec
 ## Rendering (`src/ui/viewport.ts`)
 
 - The active frame is composited at 1× into a `PixelBuffer` that backs an `ImageData`; only dirty rectangles are recomposited and uploaded with `putImageData`.
-- That 1× canvas is drawn to the screen canvas with smoothing disabled at **integer device pixels per document pixel** (zoom levels are chosen in device pixels; pan is rounded to device pixels). Every document pixel is therefore exactly the same size and edges are crisp at any DPR.
+- That 1× canvas is drawn to the screen canvas with smoothing disabled. Zoom and pan use device pixels, and the rendered origin is rounded to a device pixel. Fit can use a fractional zoom to fill the available space. Fit to whole pixels uses an integer scale whenever the artwork is large enough.
 - Overlays (checkerboard, onion skin, pixel grid, selection "ants", the brush-footprint preview, and the draft rulers) are drawn in screen space each frame; frames are requested with `requestAnimationFrame` only when something changed.
 - Input: Pointer Events with pointer capture and `getCoalescedEvents`; right button paints the secondary color; middle button or Space pans; wheel zooms around the cursor for mouse wheels and pans for trackpad scrolls; pinch zooms on trackpads and touch.
 
@@ -71,6 +71,16 @@ Built with plain DOM and the `h()` helper in an open Shadow root. The Editor emi
 For a standalone workspace panel, build its live controls with `createSidePanel` or a feature-owned element and register one `PanelDefinition` during workspace construction. The registration supplies its label, icon, initial visibility, and surface. It can also supply a minimum usable height, preferred alignment along the right dock, a focus target, and feature actions. The workspace generates the visibility menus and launcher, observes the mounted panel's size, and adds toolbar shortcuts for panels that start closed. Docking preserves the enabled state, and the launcher and overflow dock move the existing element so its controls retain their state. Animate owns its shared bottom row with Colors. The [Inspector browser fixture](../../test/e2e/fixtures/panel-probe.ts) shows the extension path through the internal workspace constructor.
 
 The feature creates its initial content when it builds the surface. The registration's `changed` hook runs on subsequent visibility changes. The workspace reevaluates `available` when it renders editor state or receives a host chrome update.
+
+### Artwork safe area and Fit
+
+The workspace measures visible floating groups in stage-relative CSS pixels. The outer gutter and display insets bound the room, and the panel gap expands each obstruction. Docking uses every group. Artwork measurement and the docking planner's minimum-artwork check use the same filtering rule. A registered surface with `artwork: "overlay"` can cover fitted artwork while continuing to clear other panels. It still receives pointer input over the part of the canvas it covers. Reserving space is the default. Docked launcher buttons and the shared overflow dock reserve space, and an opened panel dialog can cover the artwork.
+
+The viewport rounds the outer bounds inward and the obstructions outward in device pixels and accounts for rulers. `findSafeArea` sweeps obstacle edge coordinates for the largest unobstructed rectangle. Equal areas favor proximity to the midpoint of the inset room, with a stable scan order for any remaining ties. The rectangle is independent of the artwork aspect ratio. A corner obstruction can make a different rectangle win on resize, and a document can fit at a smaller scale in the winning rectangle than it would in a narrower or shorter pocket.
+
+`fitScale` chooses the smaller of the width and height ratios. Whole-pixel Fit rounds down when at least 1× fits. `positionInArea` takes the resulting size and the full editor stage midpoint. It clamps the preferred origin independently on each axis to legal device-pixel positions. The stage is the embedded editor's viewport and fills the window in the standalone app. Manual pan and zoom remain under user control.
+
+Panel attachment, size changes, and position updates invalidate fitting through the shared observers. Group changes are batched on animation frames, and the viewport skips the rectangle search when measured geometry, stage size, and artwork dimensions match its previous Fit. The search uses the panel edges and prunes spans that cannot beat the best area so far. It does not depend on viewport pixel count. For future height controls, set the surface's preferred CSS height. The dock caps the surface at the lane's available height, and the existing observer refits when its rendered height changes. Embedded interfaces with persistent timeline controls may retain an already-clear view during ordinary edits.
 
 ## Public surface (`src/index.ts`, `src/element.ts`)
 
