@@ -55,6 +55,28 @@ describe("http()", () => {
     expect(ab).toMatchObject({ code: "cancelled" });
   });
 
+  it("downloads a blob with the same defaults, error mapping and redaction (as: \"blob\")", async () => {
+    const png = new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { "content-type": "image/png" } });
+    const f = fakeFetch(queue(png, json(404, { error: { message: `gone ${KEY}` } }), new Response("", { status: 200 })));
+    const r = await http(o(f), "https://cdn.x.test/a.png", { as: "blob" });
+    expect(r.status).toBe(200);
+    expect(r.body).toBeInstanceOf(Blob);
+    expect(r.body.type).toBe("image/png");
+    expect([...new Uint8Array(await r.body.arrayBuffer())]).toEqual([137, 80, 78, 71]);
+    expect(f.calls[0]!.init).toMatchObject({ method: "GET", credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer" });
+    const e = await http(o(f), "https://cdn.x.test/b.png", { as: "blob" }).catch((x) => x);
+    expect(e).toMatchObject({ code: "invalid", status: 404, detail: "gone ••••" });
+    // An empty download is not an image.
+    await expect(http(o(f), "https://cdn.x.test/c.png", { as: "blob" })).rejects.toMatchObject({ code: "bad-response" });
+  });
+
+  it("sends same-origin credentials only when asked", async () => {
+    const f = fakeFetch(queue(json(200, {}), json(200, {})));
+    await http(o(f), "/api/ai", { credentials: "same-origin" });
+    await http(o(f), "/api/ai", {});
+    expect(f.calls.map((c) => c.init.credentials)).toEqual(["same-origin", "omit"]);
+  });
+
   it("status table", () => {
     expect([401, 402, 403, 400, 404, 413, 422, 429, 529, 500, 503].map(statusCode)).toEqual([
       "auth",

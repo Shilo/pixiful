@@ -31,6 +31,10 @@ export interface HttpRequest {
   /** Sent as multipart/form-data. */
   readonly form?: FormData;
   readonly signal?: AbortSignal;
+  /** "same-origin": send the page's cookies to its own origin (a host provider's session). Default "omit". */
+  readonly credentials?: "omit" | "same-origin";
+  /** "blob": resolve with the 2xx body as a Blob (an image download) instead of parsed JSON. */
+  readonly as?: "json" | "blob";
 }
 
 type Init = { status?: number; retryAfterMs?: number; detail?: string };
@@ -91,10 +95,13 @@ const clip = (s: string, key?: string | null) => redact(s, key).slice(0, 500);
 
 /**
  * One HTTP call with safe defaults (no cookies, no cache, no redirects, no
- * referrer). Resolves with the parsed JSON body of a 2xx response; otherwise
- * throws an AiError. Never attaches the request, its headers or the key.
+ * referrer). Resolves with the parsed JSON body of a 2xx response, or with a
+ * Blob for `as: "blob"`; otherwise throws an AiError. Never attaches the
+ * request, its headers or the key.
  */
-export async function http<T = unknown>(o: HttpOptions, url: string, r: HttpRequest = {}): Promise<{ status: number; body: T }> {
+export async function http(o: HttpOptions, url: string, r: HttpRequest & { readonly as: "blob" }): Promise<{ status: number; body: Blob }>;
+export async function http<T = unknown>(o: HttpOptions, url: string, r?: HttpRequest): Promise<{ status: number; body: T }>;
+export async function http(o: HttpOptions, url: string, r: HttpRequest = {}): Promise<{ status: number; body: unknown }> {
   const headers: Record<string, string> = { ...r.headers };
   let body: BodyInit | undefined;
   if (r.json !== undefined) {
@@ -111,7 +118,7 @@ export async function http<T = unknown>(o: HttpOptions, url: string, r: HttpRequ
       body,
       signal: r.signal,
       mode: "cors",
-      credentials: "omit",
+      credentials: r.credentials ?? "omit",
       cache: "no-store",
       redirect: "error",
       referrerPolicy: "no-referrer",
@@ -119,6 +126,16 @@ export async function http<T = unknown>(o: HttpOptions, url: string, r: HttpRequ
   } catch (e) {
     if (r.signal?.aborted || (e as { name?: unknown })?.name === "AbortError") throw fail("cancelled");
     throw fail("network", "", { detail: clip(String((e as { message?: unknown })?.message ?? e), o.key) });
+  }
+  if (res.ok && r.as === "blob") {
+    let blob: Blob | undefined;
+    try {
+      blob = await res.blob();
+    } catch {
+      if (r.signal?.aborted) throw fail("cancelled");
+    }
+    if (!blob?.size) throw fail("bad-response", "", { status: res.status });
+    return { status: res.status, body: blob };
   }
   let text = "";
   try {
@@ -134,7 +151,7 @@ export async function http<T = unknown>(o: HttpOptions, url: string, r: HttpRequ
   }
   if (res.ok) {
     if (parsed === undefined || typeof parsed !== "object") throw fail("bad-response", "", { status: res.status, detail: clip(text, o.key) });
-    return { status: res.status, body: parsed as T };
+    return { status: res.status, body: parsed };
   }
   const detail = clip(errorText(parsed) || text || `HTTP ${res.status}`, o.key);
   const wait = retryAfter(res.headers.get("retry-after"));
