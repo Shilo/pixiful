@@ -458,6 +458,50 @@ test.describe("View on compact and embedded editors", () => {
     expect(Math.abs(safe.size - 377)).toBeLessThanOrEqual(2 / safe.dpr);
   });
 
+  test("widening Layers leaves fitted artwork alone until it would overlap", async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await openApp(page);
+    const editor = shadow(page);
+    const canvas = editor.locator(".stage canvas");
+    const panel = editor.getByRole("complementary", { name: "Layers" });
+    if (!(await panel.isVisible())) await editor.getByRole("button", { name: "Layers", exact: true }).click();
+    const handle = panel.getByRole("separator", { name: "Layers width" });
+    const view = () => canvas.evaluate((el: HTMLCanvasElement) => {
+      const [x, y, zoom, dpr] = el.dataset.view!.split(",").map(Number) as [number, number, number, number];
+      const stage = el.getBoundingClientRect();
+      return { x: stage.left + x / dpr, y: stage.top + y / dpr, zoom };
+    });
+    const widen = async (by: number) => {
+      const grip = (await handle.boundingBox())!;
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + grip.width / 2 - by, grip.y + grip.height / 2, { steps: 4 });
+      await page.mouse.up();
+      await settle(page);
+    };
+    await settle(page);
+    const before = await view();
+    const size = 32 * before.zoom / (await canvas.evaluate((el: HTMLCanvasElement) => Number(el.dataset.view!.split(",")[3])));
+    // Panels keep this gap from the artwork.
+    const gap = await editor.locator(".app").evaluate((el) => Number.parseFloat(getComputedStyle(el).getPropertyValue("--pixiful-panel-gap")));
+    const clearance = async () => (await panel.boundingBox())!.x - (before.x + size);
+    // Grow Layers to just short of the artwork's gap: neither size nor position may change.
+    const room = await clearance() - gap;
+    expect(room).toBeGreaterThan(20);
+    await widen(Math.floor(room) - 4);
+    expect(await clearance() - gap).toBeGreaterThanOrEqual(0);
+    expect(await clearance() - gap).toBeLessThan(10);
+    await expect.poll(view).toEqual(before);
+    // Into the artwork's old column it slides aside at full size rather than shrinking below Layers.
+    await widen(40);
+    expect(await clearance()).toBeLessThan(0);
+    await expect.poll(async () => (await view()).x).toBeLessThan(before.x);
+    const moved = await view();
+    expect(moved.zoom).toBe(before.zoom);
+    expect(moved.y).toBe(before.y);
+    expect(moved.x + size + gap).toBeLessThanOrEqual((await panel.boundingBox())!.x + 1);
+  });
+
   test("dropdown chevrons align and compact File uses the same hamburger as Hide controls", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
