@@ -65,7 +65,11 @@ const choice = (id: string, label: string, values: readonly Pick[], hint?: strin
   ...(hint ? { hint } : {}),
 });
 
-const DIRECTIONS = ["south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west"] as const;
+/** The API's compass names, in the words people use for a sprite: south faces the viewer. */
+const DIRECTIONS: readonly Pick[] = [
+  ["south", "Down"], ["south-east", "Down-right"], ["east", "Right"], ["north-east", "Up-right"],
+  ["north", "Up"], ["north-west", "Up-left"], ["west", "Left"], ["south-west", "Down-left"],
+];
 const VIEWS: readonly Pick[] = [["side", "Side"], ["low top-down", "Top-down"], ["high top-down", "High top-down"]];
 
 const STYLE: readonly AiOptionInfo[] = [
@@ -84,8 +88,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     label: "Remove background",
     description: "Makes the background transparent.",
     input: "image",
-    prompt: "optional",
-    promptHint: "What to keep, for example “knight” (optional)",
+    prompt: "none",
     output: "image",
     limits: { maxWidth: 400, maxHeight: 400 },
     options: [{ id: "complex", label: "Detailed edges", type: "boolean", default: false, hint: "Slower; better for busy backgrounds." }],
@@ -123,7 +126,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     description: "Uses this picture as the first frame and adds the new frames after it.",
     input: "image",
     prompt: "required",
-    promptHint: "The motion, for example “walking” or “swinging a sword”",
+    promptHint: "How it moves, like “walking”",
     output: "frames",
     limits: { maxWidth: 256, maxHeight: 256 },
     options: [{ id: "frames", label: "Frames", type: "number", min: 4, max: 16, step: 2, default: 8 }],
@@ -184,7 +187,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "image",
     limits: { maxWidth: 512, maxHeight: 512, maxArea: 262_144 },
     options: [
-      { id: "colors", label: "Colors", type: "number", min: 2, max: 256, step: 1, default: 16 },
+      { id: "colors", label: "Number of colors", type: "number", min: 2, max: 256, step: 1, default: 16 },
       {
         id: "dithering",
         label: "Dithering",
@@ -208,7 +211,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     prompt: "none",
     output: "image",
     limits: { maxWidth: 1024, maxHeight: 1024, maxArea: 1_048_576 },
-    options: [{ id: "strength", label: "Strength", type: "number", min: 0, max: 1, step: 0.05, default: 0.1, hint: "Higher values redraw more." }],
+    options: [choice("strength", "Strength", [["0.1", "Subtle"], ["0.3", "Medium"], ["0.6", "Strong"]], "Stronger redraws more pixels.", "0.1")],
     costHint: "≈ $0.005",
   },
   {
@@ -218,7 +221,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     input: "image",
     prompt: "none",
     output: "image",
-    limits: { maxWidth: 2048, maxHeight: 2048, maxArea: 4_194_304, minSide: 32 },
+    limits: { maxWidth: 2048, maxHeight: 2048, maxArea: 4_194_304, minSide: 32, minArea: 65_536 },
     costHint: "≈ $0.005",
   },
   {
@@ -584,14 +587,16 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         }
         case "clean-up": {
           if (s.width * s.height > 1_048_576) throw tooLarge(1024, 1024);
+          // A choice sends its value as text; a caller may send a number.
+          const strength = Number(r.options?.strength ?? 0.1);
           return this.post("correct-pixelart", s, {
             images: [await this.b64(this.source())],
-            strength: Math.min(1, Math.max(0, opt(r, "strength", 0.1))),
+            strength: Math.min(1, Math.max(0, Number.isFinite(strength) ? strength : 0.1)),
           });
         }
         case "unzoom": {
           if (s.width < 32 || s.height < 32 || s.width * s.height < 65_536)
-            throw fail("unsupported", "Fix upscaled pixel art needs an area of at least 256×256 pixels, with every side at least 32.");
+            throw fail("unsupported", "Fix upscaled pixel art needs a larger picture: at least 256×256 pixels in all, and 32 pixels on each side.");
           within(s, 2048);
           return this.post("unzoom", s, { image: await this.b64(this.source()) }, "resample");
         }
