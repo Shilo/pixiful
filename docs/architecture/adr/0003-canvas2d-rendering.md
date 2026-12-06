@@ -1,6 +1,6 @@
 # ADR-0003: Canvas 2D with a JS compositor and integer device-pixel zoom
 
-Status: accepted, 2026-11-22
+Status: accepted, 2026-11-22. Display parts superseded by [ADR-0009](0009-render-backends.md) (WebGL 2 by default, Canvas 2D fallback); the JS compositor, zoom levels and export bytes stand.
 
 **Problem.** Pixels must be crisp at every zoom and DPR, strokes must feel instant, and output must be byte-identical across browsers.
 
