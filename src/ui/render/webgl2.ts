@@ -16,8 +16,9 @@
  * docs/research/stack-refactor/11-webgl2-backend.md.
  */
 import type { Rect } from "../../core/index.js";
-import { acquireContext, fitsTexture, releaseContext, softwareRenderer, type BackendHost, type ContextRegistry, type GpuBackend, type OnionLayer, type Refusal } from "./backend.js";
-import { samePixels, visibleArt, type FramePlan } from "./plan.js";
+import { acquireContext, BackendRefused, fitsTexture, releaseContext, softwareRenderer, type BackendHost, type ContextRegistry, type GpuBackend, type OnionLayer } from "./backend.js";
+import { deviceMap, mapKey, packUniforms } from "./gpu-shared.js";
+import { samePixels, type FramePlan } from "./plan.js";
 
 const VS = `#version 300 es
 void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.-1.,0,1);}`;
@@ -50,40 +51,6 @@ col=mix(col,u[9].rgb,u[9].a*box(c.x,lo.x,hi.x,s)*box(c.y,lo.y+u[3].x,hi.y+u[3].x
 if(all(greaterThanEqual(c,lo-e))&&all(lessThan(c,hi+e)))col=mix(col,u[8].rgb,u[8].a);
 }
 o=vec4(col,1);}`;
-
-/** Thrown when this backend cannot be used here; the façade stays on Canvas 2D. */
-export class BackendRefused extends Error {
-  constructor(readonly reason: Refusal) {
-    super(`WebGL 2 refused: ${reason}`);
-  }
-}
-
-let colorCtx: CanvasRenderingContext2D | null = null;
-const colors = new Map<string, readonly number[]>();
-/** Any CSS color as the 0..1 straight sRGB RGBA Canvas 2D paints for it (cached). */
-function parseColor(css: string): readonly number[] {
-  let rgba = colors.get(css);
-  if (rgba) return rgba;
-  colorCtx ??= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true })!;
-  const ctx = colorCtx;
-  ctx.fillStyle = "#000";
-  ctx.fillStyle = css;
-  const s = String(ctx.fillStyle);
-  let v: number[];
-  if (s.startsWith("#")) v = [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16), 255];
-  else if (/^rgba?\(/.test(s)) {
-    const p = s.slice(s.indexOf("(") + 1, -1).split(",").map(parseFloat);
-    v = [p[0]!, p[1]!, p[2]!, Math.round((p[3] ?? 1) * 255)];
-  } else {
-    // Other serializations (wide-gamut colors): what Canvas 2D paints for it.
-    ctx.clearRect(0, 0, 1, 1);
-    ctx.fillRect(0, 0, 1, 1);
-    v = [...ctx.getImageData(0, 0, 1, 1).data];
-  }
-  rgba = v.map((n) => n / 255);
-  colors.set(css, rgba);
-  return rgba;
-}
 
 export interface WebGL2Options {
   /** Refuse software rendering (`failIfMajorPerformanceCaveat`): true for `auto`. */
@@ -131,7 +98,7 @@ export class WebGL2Backend implements GpuBackend {
   constructor(host: BackendHost, vector: () => CanvasRenderingContext2D, opts: WebGL2Options) {
     this.vector = vector;
     this.registry = opts.registry;
-    if (!acquireContext(this, opts.registry)) throw new BackendRefused("budget");
+    if (!acquireContext(this, opts.registry)) throw new BackendRefused("webgl2", "budget");
     const layer = document.createElement("div");
     layer.setAttribute("aria-hidden", "true");
     layer.style.cssText = "position:absolute;inset:0;z-index:-1;pointer-events:none";
@@ -144,7 +111,7 @@ export class WebGL2Backend implements GpuBackend {
     });
     if (!gl) {
       releaseContext(this, opts.registry);
-      throw new BackendRefused(typeof WebGL2RenderingContext === "undefined" || !opts.refuseCaveat ? "unsupported" : "caveat");
+      throw new BackendRefused("webgl2", typeof WebGL2RenderingContext === "undefined" || !opts.refuseCaveat ? "unsupported" : "caveat");
     }
     this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     this.layer = layer;
@@ -158,7 +125,7 @@ export class WebGL2Backend implements GpuBackend {
       : !this.fits(opts.docWidth, opts.docHeight) ? "texture-size" : null;
     if (refusal) {
       this.destroy();
-      throw new BackendRefused(refusal);
+      throw new BackendRefused("webgl2", refusal);
     }
     this.init();
     host.canvas.after(layer);
@@ -339,23 +306,16 @@ export class WebGL2Backend implements GpuBackend {
     }
   }
 
-  /** The column and row lookup: the document pixel under each device pixel (-1 outside). */
+  /** The column and row lookup (`deviceMap`), uploaded when the view changes. */
   private updateMap(p: FramePlan): void {
-    const key = `${p.width},${p.height},${p.panX},${p.panY},${p.zoom},${p.docWidth},${p.docHeight}`;
+    const key = mapKey(p);
     if (key === this.mapKey) return;
     this.mapKey = key;
-    const w = Math.max(p.width, p.height);
-    const map = new Int32Array(w * 2).fill(-1);
-    const index = (i: number, pan: number, size: number) => {
-      const d = Math.floor((i + 0.5 - pan) / p.zoom);
-      return d >= 0 && d < size ? d : -1;
-    };
-    for (let x = 0; x < p.width; x++) map[x] = index(x, p.panX, p.docWidth);
-    for (let y = 0; y < p.height; y++) map[w + y] = index(y, p.panY, p.docHeight);
+    const { width, data } = deviceMap(p);
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, this.map);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32I, w, 2, 0, gl.RED_INTEGER, gl.INT, map);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32I, width, 2, 0, gl.RED_INTEGER, gl.INT, data);
   }
 
   drawPixels(plan: FramePlan): void {
@@ -372,16 +332,7 @@ export class WebGL2Backend implements GpuBackend {
     const gl = this.gl;
     this.updateMap(p);
     const u = this.uniforms;
-    const v = visibleArt(p);
-    const cell = Math.max(1, Math.round(p.checkerCell / p.zoom));
-    u.set([
-      p.width, p.height, p.panX, p.panY,
-      p.docWidth, p.docHeight, p.zoom, cell,
-      p.grid ? 1 : 0, p.onion ? this.onionAlpha[0] ?? 0 : 0, p.edge, p.shadowBlur / 2,
-      p.shadowOffsetY, p.onion ? this.onionAlpha[1] ?? 0 : 0, v.x1 > v.x0 && v.y1 > v.y0 ? 1 : 0, 0,
-    ]);
-    const t = p.theme;
-    [t.bed, t.checkA, t.checkB, t.grid, t.edge, t.shadow].forEach((css, i) => u.set(parseColor(css), 16 + i * 4));
+    packUniforms(p, this.onionAlpha, u);
     u[40] = x0;
     u[41] = rowEnd;
     gl.viewport(0, 0, width, height);

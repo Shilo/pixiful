@@ -7,8 +7,10 @@
  *   cache policy and the onion neighbours (no DOM).
  * - `ViewportInput`: pointer, wheel and pinch input and the host interaction lifecycle.
  * - `RenderBackend`: draws the pixel layer: `webgl2` on its own canvas under the top one (created
- *   synchronously at mount, so the first frame is already the GPU one), or `canvas2d` on the top
- *   canvas itself (the fallback, and the stand-in after a context loss or a too-large document).
+ *   synchronously at mount, so the first frame is already the GPU one), `webgpu` likewise (loaded
+ *   and created asynchronously: the next backend of the chain draws until it is ready, then it
+ *   swaps in), or `canvas2d` on the top canvas itself (the fallback, and the stand-in after a
+ *   context loss or a too-large document).
  * - `VectorPass`: the shared Canvas 2D overlays (ants, mirror axes, host overlays, cursor, rulers).
  *
  * The façade keeps the frame scheduler, the editor subscriptions, the resize and DPR watchers, the
@@ -18,7 +20,7 @@ import type { Rect } from "../core/index.js";
 import type { Editor } from "../editor/editor.js";
 import type { FitRoom } from "./fit.js";
 import {
-  backOff, chooseBackend, contextRegistry, LossPolicy, rendererOverride, storedRenderer,
+  backendChain, backOff, contextRegistry, LossPolicy, PendingBackend, rendererOverride, storedRenderer, wantsWebGPU,
   type BackendKind, type GpuBackend, type Refusal, type RenderBackend, type RendererPreference,
 } from "./render/backend.js";
 import { Canvas2DBackend } from "./render/canvas2d.js";
@@ -36,6 +38,11 @@ export type { BackendKind, RendererPreference } from "./render/backend.js";
 
 /** Test and diagnostic hook on the top canvas: reads composited screen pixels whatever the backend. */
 export const READ_SCREEN = Symbol.for("pixiful.readScreen");
+
+/** True where the browser exposes WebGPU (`navigator.gpu`); whether it has an adapter is learned later. */
+function hasWebGPU(): boolean {
+  return !!(globalThis.navigator as { gpu?: unknown } | undefined)?.gpu;
+}
 
 /** Stands in while the page is hidden: holds no pixels and draws nothing until it is shown again. */
 function idleBackend(vector: () => CanvasRenderingContext2D): RenderBackend {
@@ -75,10 +82,20 @@ export class Viewport {
   private readonly input: ViewportInput;
   private backend: RenderBackend;
   private readonly preference: RendererPreference;
-  /** The GPU backend while it holds a context: active, or standing by after a loss until a restore. */
+  /**
+   * The GPU backend while it holds a context: active, or (WebGL 2) standing by after a loss until a
+   * restore. WebGPU is never kept standing by: a lost device is replaced by a new one.
+   */
   private gpu: GpuBackend | null = null;
-  /** The GPU backend may be used: wanted, available and the top canvas is a transparent layer. */
+  /** WebGL 2 may be used: wanted, available and the top canvas is a transparent layer. */
   private gpuAllowed: boolean;
+  /** WebGPU being loaded and created, to swap in when ready. */
+  private readonly webgpuJob = new PendingBackend<GpuBackend>();
+  /** WebGPU was refused here (no adapter, software adapter for auto) or lost too often. */
+  private webgpuGivenUp = false;
+  private readonly webgpuLoss = new LossPolicy();
+  /** Why WebGPU is not in use (diagnostics), or null. */
+  webgpuRefusal: Refusal | null = null;
   /** The page is hidden: the backends and their caches are released until it is shown. */
   private suspended = false;
   /** Why the GPU backend is not in use (diagnostics), or null. */
@@ -112,13 +129,18 @@ export class Viewport {
     this.source = new FrameSource(editor);
     this.vector = new VectorPass(editor);
     this.preference = rendererOverride(globalThis.location?.search, storedRenderer()) ?? opts.renderer ?? "auto";
-    this.gpuAllowed = chooseBackend(this.preference) === "webgl2" && typeof WebGL2RenderingContext !== "undefined";
+    this.gpuAllowed = backendChain(this.preference).includes("webgl2") && typeof WebGL2RenderingContext !== "undefined";
     const gpu = this.gpuAllowed ? this.createGpu() : null;
+    // WebGPU: explicit, or `auto` once WebGL 2 was refused. It loads in the background while the
+    // next backend of the chain draws, and swaps in when ready.
+    const webgpu = wantsWebGPU(this.preference, gpu ? "webgl2" : "canvas2d", hasWebGPU());
     // Over a GPU canvas the top canvas is a transparent vector layer, and a context's alpha cannot
-    // change later. Take it transparent when the GPU backend runs or may run once the document fits
-    // (Canvas 2D standing in paints an opaque bed on it); otherwise keep today's opaque canvas.
-    if (gpu || this.gpuRefusal === "texture-size") canvas.getContext("2d", { alpha: true });
+    // change later. Take it transparent when a GPU backend runs or may run (WebGPU once ready, WebGL 2
+    // once the document fits; Canvas 2D standing in paints an opaque bed on it); otherwise keep
+    // today's opaque canvas.
+    if (gpu || webgpu || this.gpuRefusal === "texture-size") canvas.getContext("2d", { alpha: true });
     else this.gpuAllowed = false;
+    if (!webgpu && !hasWebGPU()) this.webgpuGivenUp = true;
     this.backend = gpu ?? this.makeCanvas2D();
     this.source.alloc(this.backend);
     stage.dataset.renderer = this.backend.kind;
@@ -197,6 +219,7 @@ export class Viewport {
     document.addEventListener("visibilitychange", onVisibility);
     this.disposers.push(() => document.removeEventListener("visibilitychange", onVisibility));
     this.resize();
+    this.startWebGPU();
   }
 
   private makeCanvas2D(): RenderBackend {
@@ -230,11 +253,79 @@ export class Viewport {
 
   /** Swaps to the GPU backend when it may be used now (after a restore, or a document that fits again). */
   private tryGpu(): void {
-    if (this.destroyed || this.suspended || !this.gpuAllowed || document.visibilityState === "hidden") return;
-    if (this.gpu && this.backend === this.gpu) return;
-    if (!this.loss.take(true)) return;
-    const gpu = this.gpu ?? this.createGpu();
-    if (gpu) this.swap(gpu);
+    if (this.destroyed || this.suspended || document.visibilityState === "hidden") return;
+    if (this.gpuAllowed && !(this.gpu && this.backend === this.gpu) && this.loss.take(true)) {
+      const gpu = this.gpu ?? this.createGpu();
+      if (gpu) this.swap(gpu);
+    }
+    this.startWebGPU();
+  }
+
+  /** True when this editor should be on WebGPU now: explicit, or `auto` without WebGL 2. */
+  private wantsWebGPU(): boolean {
+    const now = this.gpu?.kind ?? this.backend.kind;
+    return !this.webgpuGivenUp && wantsWebGPU(this.preference, now === "webgl2" ? "webgl2" : "canvas2d", hasWebGPU());
+  }
+
+  /**
+   * Loads and creates WebGPU in the background when wanted; the backend drawing now stays until it
+   * is ready. Never awaited: the swap happens in the task that receives the backend.
+   */
+  private startWebGPU(): void {
+    if (this.destroyed || this.suspended || this.webgpuJob.pending || this.gpu?.kind === "webgpu") return;
+    if (document.visibilityState === "hidden" || !this.wantsWebGPU()) return;
+    const doc = this.editor.doc;
+    this.webgpuJob.start(
+      () => import("./render/webgpu.js").then((m) => m.createWebGPU({ canvas: this.canvas, stage: this.stage }, () => this.canvas.getContext("2d")!, {
+        refuseFallback: this.preference === "auto", docWidth: doc.width, docHeight: doc.height,
+      })),
+      (gpu) => this.adoptWebGPU(gpu),
+      (error) => {
+        const reason = (error as { reason?: Refusal }).reason ?? "unsupported";
+        this.webgpuRefusal = reason;
+        // A refused adapter is not asked again; a too-large document is, once one fits.
+        if (reason !== "texture-size") this.webgpuGivenUp = true;
+      },
+    );
+  }
+
+  /**
+   * WebGPU is ready: it becomes the active backend and draws in this same task (no blank frame),
+   * then the backend that stood in is freed (its canvas, caches and any WebGL context).
+   */
+  private adoptWebGPU(gpu: GpuBackend): void {
+    const { width, height } = this.editor.doc;
+    const fits = gpu.fits(width, height);
+    this.webgpuLoss.onRestored();
+    if (!fits || !this.wantsWebGPU() || !this.webgpuLoss.take(document.visibilityState !== "hidden")) {
+      if (!fits) this.webgpuRefusal = "texture-size";
+      gpu.destroy();
+      return;
+    }
+    gpu.onLost = () => this.webgpuLost(gpu);
+    this.webgpuRefusal = null;
+    const prev = this.backend;
+    const old = this.gpu;
+    this.gpu = gpu;
+    this.install(gpu);
+    if (prev !== old) prev.destroy();
+    old?.destroy();
+  }
+
+  /**
+   * The WebGPU device was lost: the next backend of the chain takes over at once, and a new device
+   * is requested to come back, at most `LOSS_RETRIES` times (as WebGL 2 after a restore).
+   */
+  private webgpuLost(gpu: GpuBackend): void {
+    if (this.gpu !== gpu) return;
+    this.webgpuLoss.onLost();
+    this.webgpuRefusal = "lost";
+    this.gpu = null;
+    const next = (this.gpuAllowed && this.loss.take(true) ? this.createGpu() : null) ?? this.makeCanvas2D();
+    if (this.backend === gpu) this.install(next);
+    gpu.destroy();
+    if (this.webgpuLoss.exhausted) this.webgpuGivenUp = true;
+    else this.startWebGPU();
   }
 
   /**
@@ -258,17 +349,19 @@ export class Viewport {
     const gpu = this.gpu;
     const { width, height } = this.editor.doc;
     if (gpu && this.backend === gpu && !gpu.fits(width, height)) {
-      this.gpuRefusal = "texture-size";
+      if (gpu.kind === "webgpu") this.webgpuRefusal = "texture-size";
+      else this.gpuRefusal = "texture-size";
       this.swap(this.makeCanvas2D());
       gpu.destroy();
       this.gpu = null;
-    } else if (!gpu) this.tryGpu();
+    } else if (!gpu || gpu.kind !== "webgpu") this.tryGpu();
   }
 
   /** The page was hidden: release the GPU context, the backend caches and the playback cache. */
   private suspend(): void {
     if (this.suspended || this.destroyed) return;
     this.suspended = true;
+    this.webgpuJob.cancel();
     if (this.frameReq) {
       cancelAnimationFrame(this.frameReq);
       this.frameReq = 0;
@@ -286,6 +379,7 @@ export class Viewport {
     this.suspended = false;
     const gpu = this.gpuAllowed && this.loss.take(true) ? this.createGpu() : null;
     this.install(gpu ?? this.makeCanvas2D());
+    this.startWebGPU();
   }
 
   /**
@@ -323,16 +417,20 @@ export class Viewport {
    * Composited screen pixels (straight RGBA, device px) as the page shows them: the vector layer
    * over the GPU canvas, or the one Canvas 2D canvas. For tests and diagnostics.
    */
-  private readScreen(x: number, y: number, w: number, h: number): Uint8ClampedArray {
+  private readScreen(x: number, y: number, w: number, h: number): Uint8ClampedArray | Promise<Uint8ClampedArray> {
     const top = this.backend.vectorContext().getImageData(x, y, w, h).data;
     if (this.backend !== this.gpu) return top;
+    const over = (under: Uint8Array) => {
+      for (let i = 0; i < top.length; i += 4) {
+        const a = top[i + 3]! / 255;
+        for (let c = 0; c < 3; c++) top[i + c] = Math.round(top[i + c]! * a + under[i + c]! * (1 - a));
+        top[i + 3] = 255;
+      }
+      return top;
+    };
+    // WebGPU reads back asynchronously (the pixels of this frame, drawn again offscreen).
     const under = this.gpu.readPixels(x, y, w, h);
-    for (let i = 0; i < top.length; i += 4) {
-      const a = top[i + 3]! / 255;
-      for (let c = 0; c < 3; c++) top[i + c] = Math.round(top[i + c]! * a + under[i + c]! * (1 - a));
-      top[i + 3] = 255;
-    }
-    return top;
+    return under instanceof Uint8Array ? over(under) : under.then(over);
   }
 
   /** The render backend in use. */
@@ -615,8 +713,10 @@ export class Viewport {
     this.disposers = [];
     this.source.dispose();
     this.destroyed = true;
+    this.webgpuJob.cancel();
     if (this.backend !== this.gpu) this.backend.destroy();
-    // Frees the WebGL context and its slot in the page budget (a reconnect mounts a new viewport).
+    // Frees the WebGL context and its slot in the page budget, or this editor's use of the shared
+    // WebGPU device (a reconnect mounts a new viewport).
     this.gpu?.destroy();
     this.gpu = null;
     delete (this.canvas as unknown as Record<symbol, unknown>)[READ_SCREEN];

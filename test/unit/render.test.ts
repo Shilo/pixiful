@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LEVELS, ViewModel, nearestLevel } from "../../src/ui/render/view-model.js";
 import { checkerCellDoc, gridReadable, makePlan, readPixelTheme, samePixels, visibleArt, type PixelTheme, type PlanInput } from "../../src/ui/render/plan.js";
 import {
-  acquireContext, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
+  acquireContext, AVAILABLE_BACKENDS, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
   fitsTexture, LOSS_RETRIES, softwareRenderer, LossPolicy, parseRenderer, releaseContext, rendererOverride, type BackendKind,
 } from "../../src/ui/render/backend.js";
 import { FrameSource, sliceBudget } from "../../src/ui/render/frame-source.js";
@@ -173,8 +173,10 @@ describe("backend selection", () => {
     expect(backendChain("webgl2", [])).toEqual(["canvas2d"]);
   });
 
-  it("this version has WebGL 2 and Canvas 2D: every preference but canvas2d picks WebGL 2", () => {
-    for (const p of ["auto", "webgl2", "webgpu"] as const) expect(chooseBackend(p)).toBe("webgl2");
+  it("this version has all three backends: auto and webgl2 pick WebGL 2, webgpu picks WebGPU", () => {
+    expect(AVAILABLE_BACKENDS).toEqual(["webgl2", "webgpu", "canvas2d"]);
+    for (const p of ["auto", "webgl2"] as const) expect(chooseBackend(p)).toBe("webgl2");
+    expect(chooseBackend("webgpu")).toBe("webgpu");
     expect(chooseBackend("canvas2d")).toBe("canvas2d");
   });
 

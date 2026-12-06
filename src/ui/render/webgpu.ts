@@ -1,0 +1,550 @@
+/**
+ * WebGPU backend, loaded lazily (its own chunk) and created asynchronously: the editor draws with
+ * the next backend of its chain until the device and pipeline are ready, then swaps (viewport.ts).
+ * It paints the same pixel layer as WebGL 2 with the same shader in WGSL: bed, analytic artboard
+ * shadow, checker, onion, artwork, pixel grid and edge hairline, from the same uniform block and
+ * device-pixel lookup (`gpu-shared.ts`).
+ *
+ * Exactness: the composite is written as straight `rgba8unorm` (not sRGB) with `writeTexture`, read
+ * with `textureLoad` (no sampler, no filtering) and written to an `alphaMode: "opaque"` canvas in a
+ * non-sRGB 8-bit format, so opaque artwork reaches the screen byte for byte. The document pixel under
+ * each device pixel comes from the hit-testing formula through the lookup texture, as in WebGL 2.
+ *
+ * One `GPUDevice` serves every editor on the page, whatever copy of Pixiful created it: it lives in
+ * a registry at `globalThis[Symbol.for("pixiful.webgpu-device")]`. WebGPU has no per-page context
+ * cap, so WebGPU editors do not count against the WebGL budget. The device is destroyed once no
+ * editor uses it: at once while the page is hidden, after `DEVICE_IDLE_MS` otherwise (a re-inserted
+ * editor reuses it). A lost device demotes every editor on it at once (`onLost`).
+ *
+ * Nothing here waits for the GPU in the frame path; only the test and diagnostic readback
+ * (`readPixels`) awaits `mapAsync`. Results: docs/research/stack-refactor/15-webgpu-backend.md.
+ */
+import type { Rect } from "../../core/index.js";
+import { BackendRefused, fitsTexture, softwareRenderer, type BackendHost, type GpuBackend, type OnionLayer } from "./backend.js";
+import { deviceMap, mapKey, packUniforms } from "./gpu-shared.js";
+import { samePixels, type FramePlan } from "./plan.js";
+
+// WebGPU flag values (the GPU* namespaces are absent where WebGPU is, e.g. Node tests).
+const TEX_COPY_SRC = 0x01, TEX_COPY_DST = 0x02, TEX_BINDING = 0x04, TEX_RENDER = 0x10;
+const BUF_MAP_READ = 0x01, BUF_COPY_DST = 0x08, BUF_UNIFORM = 0x40;
+const STAGE_FRAGMENT = 0x2;
+const MAP_READ = 0x1;
+const UNIFORM_BYTES = 11 * 16;
+
+// The WebGL 2 shader in WGSL (see webgl2.ts for the uniform layout). u[10].xy is the screen pixel
+// of the target's top-left pixel: (0, 0) on screen, the rectangle's corner for a readback.
+const WGSL = /* wgsl */ `
+@group(0) @binding(0) var<uniform> u: array<vec4f, 11>;
+@group(0) @binding(1) var art: texture_2d<f32>;
+@group(0) @binding(2) var on0: texture_2d<f32>;
+@group(0) @binding(3) var on1: texture_2d<f32>;
+@group(0) @binding(4) var map: texture_2d<i32>;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+}
+fn erf1(x: f32) -> f32 { let a = 0.147; let x2 = x * x; return sign(x) * sqrt(1.0 - exp(-x2 * (1.2732395 + a * x2) / (1.0 + a * x2))); }
+fn box(x: f32, a: f32, b: f32, s: f32) -> f32 { let k = 0.70710678 / s; return 0.5 * (erf1((b - x) * k) - erf1((a - x) * k)); }
+@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let pan = u[0].zw; let D = u[1].xy; let z = u[1].z;
+  let p = vec2i(floor(pos.xy)) + vec2i(u[10].xy);
+  let c = vec2f(p) + 0.5;
+  let d = vec2i(textureLoad(map, vec2i(p.x, 0), 0).r, textureLoad(map, vec2i(p.y, 1), 0).r);
+  var col = u[4].rgb;
+  if (d.x >= 0 && d.y >= 0) {
+    let k = d / i32(u[1].w);
+    col = select(u[6].rgb, u[5].rgb, ((k.x + k.y) & 1) == 0);
+    if (u[2].y > 0.0) { let n = textureLoad(on0, d, 0); col = mix(col, n.rgb, n.a * u[2].y); }
+    if (u[3].y > 0.0) { let n = textureLoad(on1, d, 0); col = mix(col, n.rgb, n.a * u[3].y); }
+    let a = textureLoad(art, d, 0); col = mix(col, a.rgb, a.a);
+    if (u[2].x > 0.0) {
+      let q = c - 0.5 - pan; let g = ceil(q / z);
+      if (g.x * z < q.x + 1.0 && g.x >= 1.0 && g.x < D.x) { col = mix(col, u[7].rgb, u[7].a); }
+      if (g.y * z < q.y + 1.0 && g.y >= 1.0 && g.y < D.y) { col = mix(col, u[7].rgb, u[7].a); }
+    }
+  } else if (u[3].z > 0.0) {
+    let lo = pan; let hi = pan + D * z; let s = u[2].w; let e = u[2].z;
+    col = mix(col, u[9].rgb, u[9].a * box(c.x, lo.x, hi.x, s) * box(c.y, lo.y + u[3].x, hi.y + u[3].x, s));
+    if (all(c >= lo - vec2f(e)) && all(c < hi + vec2f(e))) { col = mix(col, u[8].rgb, u[8].a); }
+  }
+  return vec4f(col, 1.0);
+}`;
+
+// ------------------------------------------------------------ the page-wide device
+
+/** What every editor on the page shares: the device and what its adapter reported. */
+export interface SharedDevice {
+  device: GPUDevice;
+  /** A fallback (software) adapter: refused for `auto`. */
+  fallback: boolean;
+  /** `maxTextureDimension2D` of the device (the adapter's own limit is requested). */
+  maxTexture: number;
+  /** The canvas format the browser prefers (8-bit, non-sRGB). */
+  format: GPUTextureFormat;
+}
+
+/**
+ * The page-wide device registry, stored on `globalThis` under a `Symbol.for` key so every copy of
+ * Pixiful on the page (separate bundles, versions) shares one device.
+ */
+export interface DeviceRegistry {
+  /** The device being requested or in use; null before the first request and after a loss. */
+  request: Promise<SharedDevice> | null;
+  /** Editors (and backends being created) that use the device. */
+  readonly users: Set<object>;
+  /** The pending idle release, if any. */
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+export const DEVICE_REGISTRY_KEY = Symbol.for("pixiful.webgpu-device");
+/** How long an unused device is kept while the page is visible (a re-inserted editor reuses it). */
+export const DEVICE_IDLE_MS = 10_000;
+
+export function deviceRegistry(scope: object = globalThis): DeviceRegistry {
+  const holder = scope as Record<symbol, DeviceRegistry | undefined>;
+  let reg = holder[DEVICE_REGISTRY_KEY];
+  if (!reg || !(reg.users instanceof Set)) {
+    reg = { request: null, users: new Set(), timer: null };
+    holder[DEVICE_REGISTRY_KEY] = reg;
+  }
+  return reg;
+}
+
+/** The browser's WebGPU entry point, or null where there is none. */
+export function webgpuApi(): GPU | null {
+  return (globalThis.navigator as Navigator | undefined)?.gpu ?? null;
+}
+
+async function requestDevice(gpu: GPU): Promise<SharedDevice> {
+  const adapter = await gpu.requestAdapter({ powerPreference: "low-power" });
+  if (!adapter) throw new BackendRefused("webgpu", "unsupported");
+  const info = (adapter as GPUAdapter & { info?: GPUAdapterInfo }).info;
+  const legacy = (adapter as unknown as { isFallbackAdapter?: boolean }).isFallbackAdapter;
+  const name = info ? [info.vendor, info.architecture, info.device, info.description].join(" ") : "";
+  const fallback = !!(info?.isFallbackAdapter ?? legacy) || softwareRenderer(name);
+  const device = await adapter.requestDevice({ requiredLimits: { maxTextureDimension2D: adapter.limits.maxTextureDimension2D } });
+  return { device, fallback, maxTexture: device.limits.maxTextureDimension2D, format: gpu.getPreferredCanvasFormat() };
+}
+
+/**
+ * Takes the shared device for `owner`, requesting it on first use. Rejects with a `BackendRefused`
+ * when there is no adapter; a failed request is forgotten so a later one can try again.
+ */
+export function acquireDevice(owner: object, gpu: GPU | null = webgpuApi(), reg: DeviceRegistry = deviceRegistry()): Promise<SharedDevice> {
+  reg.users.add(owner);
+  if (reg.timer !== null) {
+    clearTimeout(reg.timer);
+    reg.timer = null;
+  }
+  if (!reg.request) {
+    if (!gpu) return Promise.reject(new BackendRefused("webgpu", "unsupported"));
+    const p: Promise<SharedDevice> = requestDevice(gpu).then((shared) => {
+      // A lost device is never reused: the next request starts over.
+      void shared.device.lost.then(() => {
+        if (reg.request === p) reg.request = null;
+      });
+      return shared;
+    });
+    reg.request = p;
+    p.catch(() => {
+      if (reg.request === p) reg.request = null;
+    });
+  }
+  return reg.request;
+}
+
+/**
+ * Gives `owner`'s use of the device back. The last user lets the device go: at once when `hidden`
+ * (the page is in the background), else after `DEVICE_IDLE_MS` unless an editor takes it again.
+ */
+export function releaseDevice(owner: object, reg: DeviceRegistry = deviceRegistry(), hidden = pageHidden()): void {
+  if (!reg.users.delete(owner) || reg.users.size || !reg.request) return;
+  const drop = () => {
+    reg.timer = null;
+    const p = reg.request;
+    if (reg.users.size || !p) return;
+    reg.request = null;
+    p.then((s) => s.device.destroy(), () => {});
+  };
+  if (reg.timer !== null) clearTimeout(reg.timer);
+  reg.timer = null;
+  if (hidden) drop();
+  else reg.timer = setTimeout(drop, DEVICE_IDLE_MS);
+}
+
+function pageHidden(): boolean {
+  return (globalThis.document as Document | undefined)?.visibilityState === "hidden";
+}
+
+// ------------------------------------------------------------ pipelines (per device)
+
+interface Pipelines {
+  layout: GPUBindGroupLayout;
+  module: GPUShaderModule;
+  pipelineLayout: GPUPipelineLayout;
+  byFormat: Map<GPUTextureFormat, Promise<GPURenderPipeline>>;
+}
+const pipelinesOf = new WeakMap<GPUDevice, Pipelines>();
+
+function pipelines(device: GPUDevice): Pipelines {
+  let p = pipelinesOf.get(device);
+  if (!p) {
+    const texture = (binding: number, sampleType: GPUTextureSampleType): GPUBindGroupLayoutEntry => ({ binding, visibility: STAGE_FRAGMENT, texture: { sampleType } });
+    const layout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: STAGE_FRAGMENT, buffer: { type: "uniform" } },
+        texture(1, "unfilterable-float"), texture(2, "unfilterable-float"), texture(3, "unfilterable-float"), texture(4, "sint"),
+      ],
+    });
+    p = { layout, module: device.createShaderModule({ code: WGSL }), pipelineLayout: device.createPipelineLayout({ bindGroupLayouts: [layout] }), byFormat: new Map() };
+    pipelinesOf.set(device, p);
+  }
+  return p;
+}
+
+function pipelineDescriptor(p: Pipelines, format: GPUTextureFormat): GPURenderPipelineDescriptor {
+  return {
+    layout: p.pipelineLayout,
+    vertex: { module: p.module, entryPoint: "vs" },
+    fragment: { module: p.module, entryPoint: "fs", targets: [{ format }] },
+    primitive: { topology: "triangle-list" },
+  };
+}
+
+/** The pipeline for a target format, compiled off the main thread where the browser can. */
+function pipelineAsync(device: GPUDevice, format: GPUTextureFormat): Promise<GPURenderPipeline> {
+  const p = pipelines(device);
+  let pipe = p.byFormat.get(format);
+  if (!pipe) {
+    pipe = device.createRenderPipelineAsync(pipelineDescriptor(p, format));
+    p.byFormat.set(format, pipe);
+    pipe.catch(() => p.byFormat.delete(format));
+  }
+  return pipe;
+}
+
+// ------------------------------------------------------------ the backend
+
+export interface WebGPUOptions {
+  /** Refuse a fallback (software) adapter: true for `auto`. */
+  refuseFallback: boolean;
+  /** The document size the backend must be able to show. */
+  docWidth: number;
+  docHeight: number;
+  gpu?: GPU | null;
+  registry?: DeviceRegistry;
+}
+
+/**
+ * Creates the WebGPU backend once the shared device and its pipeline are ready. Rejects with a
+ * `BackendRefused` (unsupported, caveat for a refused fallback adapter, texture-size, lost) and
+ * holds no device use then.
+ */
+export async function createWebGPU(host: BackendHost, vector: () => CanvasRenderingContext2D, opts: WebGPUOptions): Promise<WebGPUBackend> {
+  const reg = opts.registry ?? deviceRegistry();
+  const owner = {};
+  try {
+    const shared = await acquireDevice(owner, opts.gpu === undefined ? webgpuApi() : opts.gpu, reg);
+    if (opts.refuseFallback && shared.fallback) throw new BackendRefused("webgpu", "caveat");
+    if (!fitsTexture(shared.maxTexture, opts.docWidth, opts.docHeight)) throw new BackendRefused("webgpu", "texture-size");
+    let lost = false;
+    void shared.device.lost.then(() => (lost = true));
+    const pipeline = await pipelineAsync(shared.device, shared.format);
+    if (lost) throw new BackendRefused("webgpu", "lost");
+    return new WebGPUBackend(host, vector, shared, pipeline, owner, reg);
+  } catch (error) {
+    releaseDevice(owner, reg);
+    throw error instanceof BackendRefused ? error : Object.assign(new BackendRefused("webgpu", "unsupported"), { cause: error });
+  }
+}
+
+export class WebGPUBackend implements GpuBackend {
+  readonly kind = "webgpu" as const;
+  readonly sharesTopCanvas = false;
+  onLost: (() => void) | null = null;
+  onRestored: (() => void) | null = null;
+  readonly maxTextureSize: number;
+  private readonly device: GPUDevice;
+  private readonly layer: HTMLElement;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly context: GPUCanvasContext;
+  private readonly vector: () => CanvasRenderingContext2D;
+  private vectorCtx: CanvasRenderingContext2D | null = null;
+  private readonly uniforms = new Float32Array(UNIFORM_BYTES / 4);
+  private readonly ubo: GPUBuffer;
+  private readonly empty: GPUTexture;
+  private readonly emptyInt: GPUTexture;
+  private group: GPUBindGroup | null = null;
+  private art: GPUTexture | null = null;
+  /** The texture shown as the artwork: `art`, or a kept playback frame. */
+  private shown: GPUTexture | null = null;
+  private onion: GPUTexture[] = [];
+  private onionAlpha: number[] = [];
+  private map: GPUTexture | null = null;
+  private mapKey = "";
+  private kept = new Map<string, GPUTexture>();
+  private bytes: Uint8ClampedArray | null = null;
+  private docW = 0;
+  private docH = 0;
+  private lost = false;
+  private destroyed = false;
+  /** The last plan drawn, and whether anything changed since (null plan: draw). */
+  private plan: FramePlan | null = null;
+  private dirty = true;
+  private readback: GPURenderPipeline | null = null;
+
+  constructor(
+    host: BackendHost,
+    vector: () => CanvasRenderingContext2D,
+    shared: SharedDevice,
+    private readonly pipeline: GPURenderPipeline,
+    private readonly owner: object,
+    private readonly registry: DeviceRegistry,
+  ) {
+    this.vector = vector;
+    const device = (this.device = shared.device);
+    this.maxTextureSize = shared.maxTexture;
+    const layer = document.createElement("div");
+    layer.setAttribute("aria-hidden", "true");
+    layer.style.cssText = "position:absolute;inset:0;z-index:-1;pointer-events:none";
+    const canvas = document.createElement("canvas");
+    canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block";
+    layer.attachShadow({ mode: "closed" }).append(canvas);
+    const context = canvas.getContext("webgpu") as GPUCanvasContext | null;
+    if (!context) throw new BackendRefused("webgpu", "unsupported");
+    context.configure({ device, format: shared.format, alphaMode: "opaque", colorSpace: "srgb", usage: TEX_RENDER });
+    this.layer = layer;
+    this.canvas = canvas;
+    this.context = context;
+    this.ubo = device.createBuffer({ size: UNIFORM_BYTES, usage: BUF_UNIFORM | BUF_COPY_DST });
+    this.empty = device.createTexture({ size: [1, 1], format: "rgba8unorm", usage: TEX_BINDING });
+    this.emptyInt = device.createTexture({ size: [1, 1], format: "r32sint", usage: TEX_BINDING });
+    void device.lost.then(() => {
+      if (this.destroyed) return;
+      this.lost = true;
+      this.forget();
+      this.onLost?.();
+    });
+    host.canvas.after(layer);
+  }
+
+  fits(width: number, height: number): boolean {
+    return fitsTexture(this.maxTextureSize, width, height);
+  }
+
+  private texture(width: number, height: number, usage = TEX_BINDING | TEX_COPY_DST | TEX_COPY_SRC): GPUTexture {
+    return this.device.createTexture({ size: [width, height], format: "rgba8unorm", usage });
+  }
+
+  /** Drops every texture (the device is gone or the backend is destroyed). */
+  private forget(): void {
+    this.art?.destroy();
+    for (const t of this.onion) t.destroy();
+    for (const t of this.kept.values()) t.destroy();
+    this.map?.destroy();
+    this.art = this.shown = this.map = this.group = null;
+    this.onion = [];
+    this.onionAlpha = [];
+    this.kept.clear();
+    this.mapKey = "";
+    this.docW = this.docH = 0;
+    this.plan = null;
+    this.dirty = true;
+  }
+
+  resize(width: number, height: number): void {
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
+    this.dirty = true;
+  }
+
+  setVisible(on: boolean): void {
+    this.layer.style.display = on ? "" : "none";
+    if (!on) this.canvas.width = this.canvas.height = 1;
+    this.dirty = true;
+  }
+
+  private show(t: GPUTexture | null): void {
+    if (this.shown !== t) {
+      this.shown = t;
+      this.group = null;
+    }
+    this.dirty = true;
+  }
+
+  setArt(bytes: Uint8ClampedArray, width: number, height: number): void {
+    this.bytes = bytes;
+    this.dropFrames();
+    this.setOnion(null);
+    if (this.lost) return;
+    if (width !== this.docW || height !== this.docH || !this.art) {
+      this.art?.destroy();
+      this.art = this.texture(width, height);
+      this.docW = width;
+      this.docH = height;
+      this.shown = null;
+    }
+    this.show(this.art);
+  }
+
+  uploadArt(rect: Rect | null): void {
+    const bytes = this.bytes;
+    if (this.lost || !bytes || !this.art) return;
+    const w = this.docW;
+    const r = rect ?? { x: 0, y: 0, w, h: this.docH };
+    if (r.w <= 0 || r.h <= 0) return;
+    // The dirty rectangle straight out of the full-width buffer: no JS copy, no row alignment rule.
+    this.device.queue.writeTexture({ texture: this.art, origin: [r.x, r.y] }, bytes as Uint8ClampedArray<ArrayBuffer>, { offset: (r.y * w + r.x) * 4, bytesPerRow: w * 4 }, [r.w, r.h]);
+    this.show(this.art);
+  }
+
+  setOnion(layers: readonly OnionLayer[] | null): void {
+    for (const t of this.onion) t.destroy();
+    this.onion = [];
+    this.onionAlpha = [];
+    this.group = null;
+    this.dirty = true;
+    if (!layers || this.lost || !this.docW) return;
+    // The editor shows at most two neighbours (previous, next); they blend in order under the art.
+    for (const { bytes, alpha } of layers.slice(0, 2)) {
+      const t = this.texture(this.docW, this.docH, TEX_BINDING | TEX_COPY_DST);
+      this.device.queue.writeTexture({ texture: t }, bytes as Uint8ClampedArray<ArrayBuffer>, { bytesPerRow: this.docW * 4 }, [this.docW, this.docH]);
+      this.onion.push(t);
+      this.onionAlpha.push(alpha);
+    }
+  }
+
+  keepFrame(id: string): boolean {
+    if (this.lost || !this.art) return false;
+    const t = this.texture(this.docW, this.docH, TEX_BINDING | TEX_COPY_DST);
+    // Copy on the GPU, after the uploads queued before it: no second upload of the frame.
+    const enc = this.device.createCommandEncoder();
+    enc.copyTextureToTexture({ texture: this.art }, { texture: t }, [this.docW, this.docH]);
+    this.device.queue.submit([enc.finish()]);
+    this.kept.get(id)?.destroy();
+    this.kept.set(id, t);
+    return true;
+  }
+
+  showFrame(id: string): boolean {
+    const t = this.kept.get(id);
+    if (!t || this.lost) return false;
+    this.show(t);
+    return true;
+  }
+
+  dropFrames(): void {
+    const shown = this.shown;
+    for (const t of this.kept.values()) t.destroy();
+    this.kept.clear();
+    if (shown !== this.art) this.show(this.art);
+  }
+
+  /** The column and row lookup (`deviceMap`), uploaded when the view changes. */
+  private updateMap(p: FramePlan): void {
+    const key = mapKey(p);
+    if (key === this.mapKey) return;
+    this.mapKey = key;
+    const { width, data } = deviceMap(p);
+    if (!this.map || this.map.width < width) {
+      this.map?.destroy();
+      this.map = this.device.createTexture({ size: [width, 2], format: "r32sint", usage: TEX_BINDING | TEX_COPY_DST });
+      this.group = null;
+    }
+    this.device.queue.writeTexture({ texture: this.map }, data as Int32Array<ArrayBuffer>, { bytesPerRow: width * 4 }, [width, 2]);
+  }
+
+  private bindGroup(ubo: GPUBuffer): GPUBindGroup {
+    return this.device.createBindGroup({
+      layout: pipelines(this.device).layout,
+      entries: [
+        { binding: 0, resource: { buffer: ubo } },
+        { binding: 1, resource: (this.shown ?? this.empty).createView() },
+        { binding: 2, resource: (this.onion[0] ?? this.empty).createView() },
+        { binding: 3, resource: (this.onion[1] ?? this.empty).createView() },
+        { binding: 4, resource: (this.map ?? this.emptyInt).createView() },
+      ],
+    });
+  }
+
+  drawPixels(plan: FramePlan): void {
+    if (this.lost || this.destroyed) return;
+    // Overlay-only frames leave the GPU canvas alone: it keeps showing the last frame.
+    if (!this.dirty && samePixels(this.plan, plan)) return;
+    this.plan = plan;
+    this.dirty = false;
+    this.encode(plan, this.context.getCurrentTexture(), this.pipeline, this.ubo, 0, 0);
+  }
+
+  /** Draws the plan into `target`, whose pixel (0, 0) is screen pixel (x0, y0). Submits; never waits. */
+  private encode(p: FramePlan, target: GPUTexture, pipeline: GPURenderPipeline, ubo: GPUBuffer, x0: number, y0: number): void {
+    this.updateMap(p);
+    const u = this.uniforms;
+    packUniforms(p, this.onionAlpha, u);
+    u[40] = x0;
+    u[41] = y0;
+    this.device.queue.writeBuffer(ubo, 0, u);
+    const group = ubo === this.ubo ? (this.group ??= this.bindGroup(ubo)) : this.bindGroup(ubo);
+    const enc = this.device.createCommandEncoder();
+    const pass = enc.beginRenderPass({
+      colorAttachments: [{ view: target.createView(), loadOp: "clear", storeOp: "store", clearValue: [0, 0, 0, 1] }],
+    });
+    pass.setPipeline(pipeline);
+    pass.setBindGroup(0, group);
+    pass.draw(3);
+    pass.end();
+    this.device.queue.submit([enc.finish()]);
+  }
+
+  async readPixels(x: number, y: number, width: number, height: number): Promise<Uint8Array> {
+    const out = new Uint8Array(width * height * 4);
+    if (this.lost || !this.plan || width <= 0 || height <= 0) return out;
+    const device = this.device;
+    // The canvas texture cannot be read after it was presented: draw the rectangle of the last
+    // plan into an offscreen texture now (same uploads as the screen) and read that.
+    this.readback ??= device.createRenderPipeline(pipelineDescriptor(pipelines(device), "rgba8unorm"));
+    const tex = this.texture(width, height, TEX_RENDER | TEX_COPY_SRC);
+    const ubo = device.createBuffer({ size: UNIFORM_BYTES, usage: BUF_UNIFORM | BUF_COPY_DST });
+    this.encode(this.plan, tex, this.readback, ubo, x, y);
+    const row = width * 4;
+    const stride = Math.ceil(row / 256) * 256;
+    const buf = device.createBuffer({ size: stride * height, usage: BUF_MAP_READ | BUF_COPY_DST });
+    const enc = device.createCommandEncoder();
+    enc.copyTextureToBuffer({ texture: tex }, { buffer: buf, bytesPerRow: stride }, [width, height]);
+    device.queue.submit([enc.finish()]);
+    try {
+      await buf.mapAsync(MAP_READ);
+      const src = new Uint8Array(buf.getMappedRange());
+      for (let r = 0; r < height; r++) out.set(src.subarray(r * stride, r * stride + row), r * row);
+      buf.unmap();
+    } catch {
+      // The device was lost meanwhile: nothing to read.
+    } finally {
+      tex.destroy();
+      ubo.destroy();
+      buf.destroy();
+    }
+    return out;
+  }
+
+  vectorContext(): CanvasRenderingContext2D {
+    return (this.vectorCtx ??= this.vector());
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.forget();
+    this.bytes = null;
+    try {
+      this.context.unconfigure();
+    } catch {
+      // Already unconfigured by a lost device.
+    }
+    this.ubo.destroy();
+    this.empty.destroy();
+    this.emptyInt.destroy();
+    this.layer.remove();
+    releaseDevice(this.owner, this.registry);
+  }
+}

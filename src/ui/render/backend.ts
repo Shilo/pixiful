@@ -5,7 +5,7 @@
  * element whatever the backend.
  *
  * - `canvas2d` draws the pixel layer on that same top canvas (one opaque canvas, DOM unchanged).
- * - A GPU backend (`webgl2`; later `webgpu`) owns a second canvas inserted after the top one under
+ * - A GPU backend (`webgl2`, `webgpu`) owns a second canvas inserted after the top one under
  *   `.stage` (inside an `aria-hidden` layer with `pointer-events: none` and a lower z-index); the top
  *   canvas then becomes a transparent vector layer that the façade clears each frame.
  *
@@ -85,9 +85,10 @@ export interface GpuBackend extends RenderBackend {
   setVisible(on: boolean): void;
   /**
    * Draws the last plan again into an offscreen buffer (nothing new is presented) and reads device
-   * pixels of the pixel layer (opaque RGBA, top row first). For the test and diagnostic readback.
+   * pixels of the pixel layer (opaque RGBA, top row first). For the test and diagnostic readback;
+   * WebGPU can only read back asynchronously.
    */
-  readPixels(x: number, y: number, width: number, height: number): Uint8Array;
+  readPixels(x: number, y: number, width: number, height: number): Uint8Array | Promise<Uint8Array>;
 }
 
 export interface BackendHost {
@@ -96,18 +97,26 @@ export interface BackendHost {
   stage: HTMLElement;
 }
 
-/** Backends built into this version. `webgpu` joins this list when it lands. */
-export const AVAILABLE_BACKENDS: readonly BackendKind[] = ["webgl2", "canvas2d"];
+/** Backends built into this version. */
+export const AVAILABLE_BACKENDS: readonly BackendKind[] = ["webgl2", "webgpu", "canvas2d"];
 /** An explicit preference falls back down this chain. Canvas 2D is the last resort and always works. */
 const FALLBACK_CHAIN: readonly BackendKind[] = ["webgpu", "webgl2", "canvas2d"];
 /**
- * What `auto` tries, best first (provisional, D1 in docs/research/stack-refactor/08-decision.md):
- * WebGL 2, then WebGPU (one shared device, no context cap) once the WebGL budget is spent.
+ * What `auto` tries, best first (docs/research/stack-refactor/08-decision.md, revisions, and
+ * 15-webgpu-backend.md): WebGL 2, then WebGPU (one shared device, no context cap) when WebGL 2 is
+ * refused (budget spent, software rendering, texture size), then Canvas 2D.
  */
 const AUTO_ORDER: readonly BackendKind[] = ["webgl2", "webgpu", "canvas2d"];
 
 /** Why a GPU backend was not used. */
 export type Refusal = "unsupported" | "caveat" | "texture-size" | "budget" | "lost";
+
+/** Thrown when a GPU backend cannot be used here; the façade uses the next backend of its chain. */
+export class BackendRefused extends Error {
+  constructor(readonly kind: BackendKind, readonly reason: Refusal) {
+    super(`${kind} refused: ${reason}`);
+  }
+}
 
 /**
  * The fallback chain for a preference: `auto` gives the auto order; an explicit backend gives itself
@@ -130,6 +139,63 @@ export function chooseBackend(
   available: readonly BackendKind[] = AVAILABLE_BACKENDS,
 ): BackendKind {
   return backendChain(preference, available).find((k) => k === "canvas2d" || !refuse(k)) ?? "canvas2d";
+}
+
+/**
+ * How an editor starts, given the backend it could create synchronously (`now`: WebGL 2 or Canvas 2D,
+ * the first of its chain without WebGPU): true when it should also create WebGPU in the background
+ * and swap to it once its device is ready. An explicit `webgpu` always does; `auto` only when WebGL 2
+ * was refused. `hasWebGPU` is false where the browser has no `navigator.gpu`.
+ */
+export function wantsWebGPU(
+  preference: RendererPreference,
+  now: BackendKind,
+  hasWebGPU: boolean,
+  available: readonly BackendKind[] = AVAILABLE_BACKENDS,
+): boolean {
+  if (!hasWebGPU || !available.includes("webgpu")) return false;
+  if (preference === "webgpu") return true;
+  return preference === "auto" && now !== "webgl2";
+}
+
+/**
+ * The asynchronous creation of a backend that swaps in when ready (WebGPU). Each `start` gets a
+ * ticket; `cancel` (page hidden, editor removed, a newer start) voids it, so a backend that arrives
+ * late is destroyed instead of shown. Never waits for the GPU itself.
+ */
+export class PendingBackend<T extends { destroy(): void }> {
+  private ticket = 0;
+  /** True while a creation is in flight. */
+  pending = false;
+
+  /**
+   * Starts `create`. `ready` gets the backend unless the ticket was voided (then it is destroyed);
+   * `failed` gets the error of a creation that was not voided.
+   */
+  start(create: () => Promise<T>, ready: (backend: T) => void, failed: (error: unknown) => void): void {
+    const ticket = ++this.ticket;
+    this.pending = true;
+    create().then(
+      (backend) => {
+        if (ticket !== this.ticket) {
+          backend.destroy();
+          return;
+        }
+        this.pending = false;
+        ready(backend);
+      },
+      (error) => {
+        if (ticket !== this.ticket) return;
+        this.pending = false;
+        failed(error);
+      },
+    );
+  }
+
+  cancel(): void {
+    this.ticket++;
+    this.pending = false;
+  }
 }
 
 /** True when a `width` × `height` document fits a GPU texture of at most `max` px per side. */
