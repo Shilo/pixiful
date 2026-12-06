@@ -47,6 +47,19 @@ Landed in round 1: exact inlined kernels, tile summaries, below-active cache, an
 
 Performance outranks bundle size (owner, 6 December 2026). GPU backends load lazily so they never delay first interaction; the size check must count lazy renderer chunks as their own line so bytes cannot hide (07 R8). Raise the soft targets deliberately in performance-budget.md with the measured numbers.
 
+## Revisions after the round-2 challenge
+
+[14](14-challenge-round2.md) attacked every decision above. Accepted, and these override the text above where they differ:
+
+- **Auto order is `webgl2 → webgpu → canvas2d`** (the code's `AUTO_CHAIN` had WebGPU first; fixed with the WebGL 2 backend). WebGPU goes first only when all of these hold: at least 20% faster than WebGL 2 on two real phones, runnable in CI, and two consecutive clean Safari releases.
+- **WebGL 2 is created synchronously at mount** (about 10 ms) and ships in the editor chunk, so there is no visible swap from the Canvas 2D frame, which is inexact at fractional zoom. Only WebGPU loads lazily and swaps in when ready. The Canvas 2D backend's caches are freed after a swap.
+- **WebGL context budget: 2 visible editors per page**, counted page-wide. Hidden or disconnected editors release their context. After an eviction the registry backs off to Canvas 2D for new editors.
+- **Mobile lifecycle:** release the GPU context and render caches when the page is hidden; recreate on show. Request `powerPreference: "low-power"` and `failIfMajorPerformanceCaveat`. Never wait for the GPU inside the frame path. Size the time-sliced recomposite budget to the measured frame interval, so 120 Hz displays don't drop frames.
+- **GPU layer compositing stays "not now", for an updated reason.** On desktop the new JS compositor already opens a 4K × 8 document (about 109 ms) and switches frames (54–78 ms) faster than GPU compositing measured. The GPU only wins on throttled CPUs and dense translucent content, exactly where its extra 253 MiB hurts phones most. A float GPU preview later replaced by the exact JS composite is the design to build if a trigger is met. The trigger is 4K, many-layer documents becoming a primary phone use case.
+- **Idle prefetch:** composite the previous and next frames into the playback cache during idle time (exact, no extra GPU memory).
+- **Canvas 2D at fractional zoom** stays as it is: 93–99% of screen pixels map exactly, against 100% for GPU backends. An exact strip-drawing method is deferred.
+- **`desynchronized` is not used.** Safari and Firefox don't support it on WebGL, and it conflicts with the two-canvas design. Predicted pointer events may move the brush cursor later, never painted pixels.
+
 ## Round 2 work
 
 1. WebGL 2 backend, the split-canvas branch in the façade, async create and swap, loss demotion, the page registry, a backend-neutral pixel readback for the screen-probe tests, and the size-check rule.
