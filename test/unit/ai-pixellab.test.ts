@@ -387,6 +387,20 @@ describe("PixelLab Pixel art", () => {
     );
     expect(error.code).toBe("unavailable");
     expect(error.detail).toBe("GPU fault");
+    expect(error.message).toBe("PixelLab couldn't finish this: GPU fault.");
+  });
+
+  it("says why a job failed only when PixelLab's text is short and plain", async () => {
+    const why = async (e: unknown) =>
+      (await failure({ source: raster(32, 32) }, submitted(), json(200, { id: "job-1", status: "failed", last_response: { error: e } }))).error;
+    expect((await why("Prompt flagged by the safety filter.")).message).toBe("PixelLab couldn't finish this: Prompt flagged by the safety filter.");
+    expect((await why("‮evil‬ text")).message).toBe("PixelLab couldn't finish this: evil text.");
+    expect((await why(`bad ${KEY}`)).message).toBe("PixelLab couldn't finish this: bad ••••.");
+    for (const e of ["<html><body>502</body></html>", { code: 5, trace: "x" }, "x".repeat(300), "line one\nline two", ""]) {
+      const err = await why(e);
+      expect(err.message, String(e)).toBe("");
+      expect(err.code).toBe("unavailable");
+    }
   });
 });
 

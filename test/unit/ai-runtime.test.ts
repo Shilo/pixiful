@@ -347,7 +347,8 @@ describe("provider messages", () => {
     const e = await own.rt.start(own.params()).done.catch((x) => x);
     expect(e).toMatchObject({ code: "refused", detail: "raw policy reply" });
     expect(e.message).toBe("Fake won't draw that (key ••••).");
-    for (const code of ["unsupported", "too-large", "invalid", "quota", "forbidden"] as const) {
+    // "unavailable" too: a provider can say why its job failed ("couldn't finish this: …").
+    for (const code of ["unsupported", "too-large", "invalid", "quota", "forbidden", "unavailable"] as const) {
       const s = setup({ error: new AiError(code, "Short and specific.") });
       expect((await s.rt.start(s.params()).done.catch((x) => x)).message).toBe("Short and specific.");
     }
@@ -355,6 +356,8 @@ describe("provider messages", () => {
     expect(await blank.rt.start(blank.params()).done.catch((x) => x)).toMatchObject({
       message: "Your Fake account is out of credit. Add credit in your Fake account, then try again.", detail: "insufficient_quota",
     });
+    const down = setup({ error: new AiError("unavailable", "", { detail: "HTTP 503" }) });
+    expect((await down.rt.start(down.params()).done.catch((x) => x)).message).toBe("Fake had a problem. Try again later.");
     // Codes the runtime words itself ignore the provider's text.
     const auth = setup({ error: new AiError("network", "socket hang up at 10.0.0.1") });
     expect((await auth.rt.start(auth.params()).done.catch((x) => x)).message).toMatch(/^Couldn't reach Fake/);

@@ -996,7 +996,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       });
       const lr = job.last_response ?? {};
       if (job.status !== "completed")
-        throw fail("unavailable", "", { detail: redact(errorDetail(lr) || `Job ${job.status ?? "failed"}`, key).slice(0, 500) });
+        throw fail("unavailable", jobReason(lr, key), { detail: redact(errorDetail(lr) || `Job ${job.status ?? "failed"}`, key).slice(0, 500) });
       const images = lr.images ?? (lr.image ? [lr.image] : []);
       return this.finish(images, canvas, toCost(job.usage ?? lr.billing_usage), fit);
     }
@@ -1048,6 +1048,19 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       return new Run(req, ctx).go();
     },
   };
+}
+
+/**
+ * Why a job failed, for the person: PixelLab's own text when it is one short
+ * plain line (no markup, no JSON), redacted and stripped of control and bidi
+ * characters; else "" for the standard text. The raw text stays in detail.
+ */
+function jobReason(lr: { error?: unknown; detail?: unknown }, key: string): string {
+  const v = lr.error ?? lr.detail;
+  if (typeof v !== "string" || /[\r\n<>{}]/.test(v)) return "";
+  const t = redact(v.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ""), key).trim();
+  if (!t || t.length > 160) return "";
+  return `PixelLab couldn't finish this: ${/[.!?]$/.test(t) ? t : `${t}.`}`;
 }
 
 function errorDetail(lr: { error?: unknown; detail?: unknown }): string {

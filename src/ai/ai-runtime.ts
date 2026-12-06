@@ -141,7 +141,7 @@ const LAYER_GONE = "The layer this result was for was deleted.";
 const CHANGED = "The layer changed while the AI was working, so Pixiful didn't replace it.";
 const MOVED = "The layer changed while the AI was working, so the result went on a new layer.";
 /** Codes whose provider message, when it has one, is shown instead of the standard text (§10). */
-const SPECIFIC: readonly string[] = ["unsupported", "too-large", "invalid", "refused", "quota", "forbidden"];
+const SPECIFIC: readonly string[] = ["unsupported", "too-large", "invalid", "refused", "quota", "forbidden", "unavailable"];
 const KNOWN_AUTH: readonly string[] = ["key", "host", "none"];
 const DEFAULT_TIMEOUT = 120_000;
 const CHECK_TIMEOUT = 30_000;
