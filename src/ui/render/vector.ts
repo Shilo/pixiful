@@ -49,6 +49,7 @@ export class VectorPass {
   /** Marching-ants dash phase (0 or 1). */
   antsOffset = 0;
   onHostError: ((err: unknown) => void) | null = null;
+  private edges = new WeakMap<object, Array<[number, number, number, number]>>();
 
   constructor(private readonly editor: Editor) {}
 
@@ -174,8 +175,11 @@ export class VectorPass {
     const sel = this.editor.selection;
     if (!sel) return;
     const z = v.zoom;
+    // Selections are immutable, so their outline (an O(area) mask scan) is computed once each.
+    let edges = this.edges.get(sel);
+    if (!edges) this.edges.set(sel, (edges = sel.edges()));
     ctx.beginPath();
-    for (const [ax, ay, bx, by] of sel.edges()) {
+    for (const [ax, ay, bx, by] of edges) {
       ctx.moveTo(v.panX + this.editor.rasterEdgeX(ax) * z + 0.5, v.panY + ay * z + 0.5);
       ctx.lineTo(v.panX + this.editor.rasterEdgeX(bx) * z + 0.5, v.panY + by * z + 0.5);
     }
