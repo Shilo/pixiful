@@ -94,9 +94,9 @@ const DITHERING = choice("dithering", "Dithering", ["none", ["2x2", "2×2"], ["4
 /** Reduce colors, for the picture or for every frame (one shared palette). */
 const REDUCE: readonly AiOptionInfo[] = [
   choice("from", "Colors to use", [["count", "Pick a number"], ["auto", "Automatic"], ["palette", "My palette"]], "My palette uses only your palette's colors.", "count"),
-  { id: "colors", label: "Number of colors", type: "number", min: 2, max: 256, step: 1, default: 16, hint: "Used with Pick a number." },
+  { id: "colors", label: "Number of colors", type: "number", min: 2, max: 256, step: 1, default: 16, when: { option: "from", values: ["count"] } },
   DITHERING,
-  { id: "ditherStrength", label: "Dithering strength", type: "number", min: 0, max: 10, step: 1, default: 5, hint: "Used when Dithering is on." },
+  { id: "ditherStrength", label: "Dithering strength", type: "number", min: 0, max: 10, step: 1, default: 5, when: { option: "dithering", values: ["2x2", "4x4", "8x8"] } },
 ];
 
 /** Limited by total pixels, not by side (the editor's own canvas limit is 4096). */
@@ -145,7 +145,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   {
     id: "animate",
     label: "Make it move",
-    description: "Uses this picture as the first frame and adds the new frames after it.",
+    description: "Uses this picture as the first frame and adds the new frames at the end.",
     input: "image",
     prompt: "required",
     promptHint: "How it moves, like “walking”",
@@ -159,7 +159,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   {
     id: "animate-long",
     label: "Make a long animation",
-    description: "Like Make it move, with up to 40 new frames. A PixelLab beta that may need a paid plan.",
+    description: "Like Make it move, with up to 40 new frames added at the end. A PixelLab beta that may need a paid plan.",
     group: "Frames",
     input: "image",
     prompt: "required",
@@ -174,7 +174,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   {
     id: "rotations",
     label: "Turn to 8 directions",
-    description: "Draws the subject facing all eight directions, as frames.",
+    description: "Draws the subject facing all eight directions and adds them as new frames at the end.",
     input: "image",
     prompt: "optional",
     promptHint: "Describe the subject (optional)",
@@ -186,7 +186,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   },
   {
     id: "rotate",
-    label: "Rotate",
+    label: "Turn to face",
     description: "Redraws the subject facing another way.",
     input: "image",
     prompt: "none",
@@ -226,7 +226,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "image",
     limits: byArea(262_144),
     options: REDUCE,
-    costHint: "≈ $0.001",
+    costHint: "≈ $0.005",
   },
   {
     id: "clean-up",
@@ -237,7 +237,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "image",
     limits: byArea(1_048_576),
     options: [choice("strength", "Strength", [["0.1", "Subtle"], ["0.3", "Medium"], ["0.6", "Strong"]], "Stronger redraws more pixels.", "0.1")],
-    costHint: "≈ $0.001",
+    costHint: "≈ $0.005",
   },
   {
     id: "unzoom",
@@ -248,7 +248,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "image",
     limits: byArea(4_194_304, { minSide: 32, minArea: 65_536 }),
     options: [choice("quantize", "Colors", [["0", "Automatic"], ["-1", "Keep all"], "4", "8", "16", "32", "64"], "Keep all keeps every color the scale-down makes.", "0")],
-    costHint: "≈ $0.001",
+    costHint: "≈ $0.005",
   },
   {
     id: "match-style",
@@ -275,12 +275,12 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "image",
     limits: { maxWidth: 512, maxHeight: 512, minSide: 8 },
     options: [
-      choice("convention", "Game engine", [["opengl", "Godot, Unity, Phaser"], ["directx", "Unreal"]], undefined, "opengl"),
+      choice("convention", "Game engine", [["opengl", "Godot, Unity"], ["directx", "Unreal"]], "Phaser uses the same maps as Godot and Unity.", "opengl"),
       choice("mode", "Quality", [["lite", "Fast"], ["pro", "Detailed"]], "Detailed plans each part's shape and costs 5 times more.", "lite"),
       choice("kind", "Picture shows", ["character", "object", ["topdown", "Top-down map"], ["side", "Side view"], ["iso", "Isometric"], ["ui", "Interface"]],
         "Set it for side-view, isometric and interface art."),
     ],
-    costHint: "≈ $0.001–0.005",
+    costHint: "≈ 0.1–0.5 generations",
     timeoutMs: JOB_TIMEOUT,
   },
   {
@@ -314,7 +314,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   {
     id: "copy-look",
     label: "Copy this frame's look to all frames",
-    description: "Redraws the layer in the other frames to look like this frame, keeping their poses.",
+    description: "Redraws the layer in the other frames to look like this frame, keeping their poses where it can.",
     group: "Frames",
     input: "frames",
     prompt: "optional",
@@ -336,7 +336,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "frames",
     limits: byArea(131_072),
     options: REDUCE,
-    costHint: "≈ $0.001",
+    costHint: "≈ $0.005",
   },
 ];
 
@@ -382,7 +382,7 @@ const MODELS: readonly AiModelInfo[] = [
   {
     id: "pixel-art-pro",
     label: "Pixel art Pro",
-    description: "Best quality and slowest. Small images come back as many choices.",
+    description: "Best quality and slowest. When drawing something new, small images come back as many choices.",
     kind: "pixel",
     edit: "mask",
     transparency: "native",
@@ -426,7 +426,7 @@ function cut(r: { width: number; data: ArrayLike<number> }, x: number, y: number
 }
 
 const tooLarge = (w: number, h: number) =>
-  fail("too-large", `${LABEL} can change at most ${w}×${h} pixels at once. Select a smaller area.`, { detail: `Limit ${w}×${h}` });
+  fail("too-large", `${LABEL} can change up to ${w} × ${h} pixels at once. Select a smaller area.`, { detail: `Limit ${w}×${h}` });
 
 function within(s: Size, max: number, maxH = max): void {
   if (s.width > max || s.height > maxH) throw tooLarge(max, maxH);
@@ -436,7 +436,7 @@ function within(s: Size, max: number, maxH = max): void {
 function total(s: Size, max: number, frames = 1): void {
   if (s.width * s.height * frames <= max) return;
   const side = Math.floor(Math.sqrt(max));
-  throw fail("too-large", `${LABEL} can change at most ${max.toLocaleString("en-US")} pixels at once${frames > 1 ? " across all frames" : ""}, like ${side}×${side}. Select a smaller area.`, { detail: `Limit ${max} px` });
+  throw fail("too-large", `${LABEL} can change up to ${max.toLocaleString("en-US")} pixels at once${frames > 1 ? " across all frames" : ""}, like ${side} × ${side}. Select a smaller area.`, { detail: `Limit ${max} px` });
 }
 
 /** The frame tier of the grid endpoints: `tiers` is [≤ 64 px, ≤ 80 px, larger]. */
@@ -767,7 +767,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           total(s, 262_144, list.length);
           const from = opt<string>(r, "from", "count");
           const strip = from === "palette" ? await this.strip() : undefined;
-          if (from === "palette" && !strip) throw fail("invalid", "Your palette isn't in use. Under Colors, choose My palette, then try again.");
+          if (from === "palette" && !strip) throw fail("invalid", "Your palette has no colors yet. Add some, or choose Pick a number.");
           const dithering = opt(r, "dithering", "none");
           const images = [];
           for (const f of list) images.push(await this.b64(f));
@@ -790,7 +790,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         }
         case "unzoom": {
           if (s.width < 32 || s.height < 32 || s.width * s.height < 65_536)
-            throw fail("unsupported", "Fix upscaled pixel art needs a larger picture: at least 256×256 pixels in all, and 32 pixels on each side.");
+            throw fail("unsupported", "Fix upscaled pixel art needs an area of at least 256 × 256 pixels, and 32 pixels on each side. Select a larger area or use a bigger canvas.");
           total(s, 4_194_304);
           // 0 finds a palette, −1 keeps every color, 2–256 is an exact count.
           const q = Math.round(Number(r.options?.quantize ?? 0));
@@ -1045,7 +1045,8 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       const parts: string[] = [];
       if (typeof body.credits?.usd === "number") parts.push(`$${body.credits.usd.toFixed(2)} credits`);
       const g = body.subscription?.generations;
-      if (typeof g === "number") parts.push(`${Math.floor(g).toLocaleString("en-US")} generation${Math.floor(g) === 1 ? "" : "s"} left`);
+      // No subscription generations left is not news while credits pay.
+      if (typeof g === "number" && (g >= 1 || !((body.credits?.usd ?? 0) > 0))) parts.push(`${Math.floor(g).toLocaleString("en-US")} generation${Math.floor(g) === 1 ? "" : "s"} left`);
       return (parts.length ? { summary: parts.join(" · ") } : {}) satisfies AiAccount;
     },
 

@@ -73,8 +73,8 @@ describe("PixelLab models", () => {
       "remove-background": "≈ $0.005–0.01", pixelate: "≈ $0.006–0.012", animate: "≈ $0.02–0.18", "animate-long": "≈ $0.01–0.06",
       rotations: "≈ $0.03–0.04", rotate: "≈ $0.01–0.02", resize: "≈ $0.01–0.02",
       // 0.1 generation each.
-      "reduce-colors": "≈ $0.001", "clean-up": "≈ $0.001", unzoom: "≈ $0.001", "reduce-colors-frames": "≈ $0.001",
-      "match-style": "≈ $0.08–0.15", "normal-map": "≈ $0.001–0.005", "edit-frames": "≈ $0.08–0.15", "fill-between": "≈ $0.08", "copy-look": "≈ $0.08–0.15",
+      "reduce-colors": "≈ $0.005", "clean-up": "≈ $0.005", unzoom: "≈ $0.005", "reduce-colors-frames": "≈ $0.005",
+      "match-style": "≈ $0.08–0.15", "normal-map": "≈ 0.1–0.5 generations", "edit-frames": "≈ $0.08–0.15", "fill-between": "≈ $0.08", "copy-look": "≈ $0.08–0.15",
     });
   });
 
@@ -154,7 +154,8 @@ describe("PixelLab verify", () => {
   it("reads the balance with safe fetch defaults", async () => {
     const f = fakeFetch(queue(json(200, { credits: { type: "usd", usd: 24.2147 }, subscription: { type: "generations", status: "active", generations: 0, total: 10000 } })));
     const account = await createPixelLabProvider(KEY).verify!({ signal: new AbortController().signal, fetch: f });
-    expect(account).toEqual({ summary: "$24.21 credits · 0 generations left" });
+    // No generations left is not news while credits pay (M7).
+    expect(account).toEqual({ summary: "$24.21 credits" });
     const c = f.calls[0]!;
     expect(c.url).toBe(`${BASE}/balance`);
     expect(c.method).toBe("GET");
@@ -814,7 +815,7 @@ describe("PixelLab round-4 actions", () => {
     expect(body(count.calls[0])).toEqual({ images: [expect.any(Object)], num_colors: 256, dithering: "2x2", dithering_strength: 5 });
     const none = await failure({ ...src, action: "reduce-colors", options: { from: "palette" } });
     expect(none.error.code).toBe("invalid");
-    expect(none.error.message).toMatch(/My palette/);
+    expect(none.error.message).toMatch(/palette has no colors/);
     expect(none.calls).toHaveLength(0);
   });
 
