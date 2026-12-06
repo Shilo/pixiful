@@ -1772,6 +1772,7 @@ export class Workspace {
     for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
       const ai = b.dataset.tool === AI_TOOL.id;
       const on = this.isTool(b.dataset.tool as ToolId);
+      if (ai) b.dataset.tip = tip(AI_TOOL.name, this.aiKey, AI_TOOL.about);
       b.setAttribute("aria-pressed", String(ed.hostTool === null && on));
       // The editor's own tool, pressed or not: a collapsed dock keeps showing it (and it opens the tool list),
       // so the dock is never empty while a host tool without a button is active.
@@ -3202,7 +3203,7 @@ export class Workspace {
           disabled: !canSelect || !ed.selection, run: () => ed.invertSelection() }),
         ...row(selectionTools || !!ed.selection, { label: "Deselect", icon: "close", kbd: `${mod}D`, disabled: !ed.selection, run: () => ed.deselect() }),
         "sep",
-        ...row(!!this.aiOpt, { label: "Generate with AI…", icon: AI_TOOL.icon, kbd: this.aiShown ? AI_TOOL.key : undefined, run: () => this.openAi() }),
+        ...row(!!this.aiOpt, { label: "Generate with AI…", icon: AI_TOOL.icon, kbd: this.aiShown ? this.aiKey : undefined, run: () => this.openAi() }),
         ...row(!!this.aiOpt, "sep"),
         ...row(selectionTools || !!ed.selection || !!ed.floating, { label: "Erase selection", icon: "trash", kbd: "Delete",
           disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
@@ -3565,7 +3566,7 @@ export class Workspace {
         type: "button",
         "aria-label": t.name,
         "aria-pressed": String(this.editor.hostTool === null && this.isTool(t.id)),
-        "data-tip": tip(t.name, t.key, t.about),
+        "data-tip": tip(t.name, t === AI_TOOL ? this.aiKey : t.key, t.about),
         html: icon(t.icon),
         onclick: () => {
           this.pickTool(t.id);
@@ -4490,7 +4491,7 @@ export class Workspace {
       ["Touch", [["Zoom", "Pinch"], ["Move the view", "Two-finger drag"], ["Undo", "Two-finger tap"], ["Redo", "Three-finger tap"], ["Cancel a stroke", "Add a second finger"], ["Pen", "Draws; your palm is ignored"]]],
       ["Tools", [
         ...TOOLS.filter(({ id }) => ed.toolAllowed(id)).map(({ name, key }): [string, string] => [name, key]),
-        ...row(this.aiShown, AI_TOOL.name, AI_TOOL.key),
+        ...row(this.aiShown && !!this.aiKey, AI_TOOL.name, AI_TOOL.key),
         ...this.hostTools.flatMap(({ label, key }) => row(!!key, label, key ?? "")),
         ["Move the view (hold)", "Space"], ["Pick a color (hold)", alt.replace("+", "")],
       ]],
@@ -5011,6 +5012,11 @@ export class Workspace {
 
   private get aiOpt(): AiEditorOption | undefined {
     return (this.opts as { ai?: AiEditorOption }).ai;
+  }
+
+  /** P, unless a host tool claims it (the host wins; ux-decision §4.2). */
+  private get aiKey(): string | undefined {
+    return this.hostTools.some((t) => t.key?.toLowerCase() === "p") ? undefined : AI_TOOL.key;
   }
 
   /** Shown at start: the thunk's hint, a host-run provider, or a "ready" preference from an earlier setup. */

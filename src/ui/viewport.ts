@@ -73,6 +73,8 @@ export interface ViewportDisplay {
 export interface ViewportOverlayEntry {
   order: number;
   seq: number;
+  /** Drawn under the selection outline (a preview of pixels), not over it. */
+  under?: boolean;
   render(v: OverlayFrame): void;
 }
 
@@ -176,6 +178,8 @@ export class Viewport {
   private hostGesture: { pointerId: number; gesture: ViewportGesture } | null = null;
   /** Called when the canvas is touched during playback (the touch pauses and never paints). */
   onPlaybackTap: (() => void) | null = null;
+  /** Asked on each primary press (mouse, pen or touch): true makes it inert. Panning and pinch still work. */
+  inertInput: (() => boolean) | null = null;
   /** Reports an error thrown by host code (overlay, display, interaction). */
   onHostError: ((err: unknown) => void) | null = null;
 
@@ -819,18 +823,20 @@ export class Viewport {
     if (this.stage.dataset.artRoom !== low) this.stage.dataset.artRoom = low;
 
     this.drawFloatingOverhang();
+    this.drawOverlays(W, H, true);
     this.drawSelection();
     this.drawMirrorAxes(dw, dh);
-    this.drawOverlays(W, H);
+    this.drawOverlays(W, H, false);
     this.drawCursor();
     if (this.showRulers) this.drawRulers();
   }
 
   /** Host overlays, in order, each in its own saved context so no state leaks into the next. */
-  private drawOverlays(W: number, H: number): void {
+  private drawOverlays(W: number, H: number, under: boolean): void {
     if (!this.overlays.length) return;
     const ctx = this.ctx;
     for (const o of [...this.overlays]) {
+      if (!o.under !== !under) continue;
       // Count the overlay's own save()/restore() calls so unmatched saves (even after a throw)
       // are unwound: no clip, transform or style can leak into later drawing.
       let depth = 0;
@@ -1204,6 +1210,8 @@ export class Viewport {
         this.stage.dataset.cursor = "grabbing";
         return;
       }
+      // A held canvas (AI results waiting) ignores primary input; the contact stays tracked so a pinch still works.
+      if (this.inertInput?.()) return;
       // During playback a touch pauses; it never paints or starts a host gesture.
       if (this.editor.playing) {
         this.pointers.delete(e.pointerId);
