@@ -223,7 +223,7 @@ button.icon { padding: 0; width: var(--pixiful-ctl); }
 @media (hover: hover) { button:hover:not(:disabled) { background-color: var(--pixiful-hover); } }
 button:active:not(:disabled) { background-color: var(--pixiful-press); }
 button:disabled { color: var(--pixiful-label-3); cursor: default; }
-button[aria-pressed="true"] { background-color: var(--pixiful-fill); }
+button[aria-pressed="true"]:not(:where(.layer button.icon)) { background-color: var(--pixiful-fill); }
 button.primary { background: var(--pixiful-accent-fill); color: var(--pixiful-on-accent); font-weight: 600; padding: 0 14px; border-radius: 999px; }
 /* Export fills in once there is something to export. */
 @media (prefers-reduced-motion: no-preference) { .export-btn { transition: background-color 320ms var(--pixiful-ease), color 320ms var(--pixiful-ease); } }
@@ -517,8 +517,6 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .layer .name input { width: 100%; height: 24px; }
 .layer button.icon { width: 32px; height: 32px; border-radius: 8px; color: var(--pixiful-label-2); }
 .layer button.icon svg { width: var(--pixiful-layer-icon-size); height: var(--pixiful-layer-icon-size); }
-.layer button.icon[aria-pressed] { background: transparent; }
-.layer button.icon[aria-pressed="true"] { color: inherit; }
 
 @media (pointer: coarse) { .layer button.icon { width: 44px; height: 44px; } }
 .layer.hidden-layer .thumb, .layer.hidden-layer .name { opacity: 0.5; }

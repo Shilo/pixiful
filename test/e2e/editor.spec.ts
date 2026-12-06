@@ -313,15 +313,25 @@ test.describe("standalone editor", () => {
   });
 
   test("layers: show both states while keeping actions contextual", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await openApp(page);
     const ed = shadow(page);
     await ed.getByRole("button", { name: "Layers", exact: true }).click();
     const row = ed.locator(".layer").first();
     await row.hover();
-    await row.getByRole("button", { name: /^Hide / }).click();
+    const hide = row.getByRole("button", { name: /^Hide / });
+    const lock = row.getByRole("button", { name: /^Lock / });
+    await hide.hover();
+    const hoverBackground = await hide.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(hoverBackground).not.toBe("rgba(0, 0, 0, 0)");
+    await lock.hover();
+    await expect(lock).toHaveCSS("background-color", hoverBackground);
+    await hide.click();
     await expect(row.locator(".sub")).toHaveText("Hidden");
-    await row.getByRole("button", { name: /^Lock / }).click();
+    await lock.click();
     await expect(row.locator(".sub")).toHaveText("Locked · Hidden");
+    await row.getByRole("button", { name: /^Unlock / }).hover();
+    await expect(row.getByRole("button", { name: /^Unlock / })).toHaveCSS("background-color", hoverBackground);
     await ed.getByRole("heading", { name: "Layers" }).click();
     await expect(row.getByRole("button", { name: /^Unlock /, includeHidden: true })).toBeHidden();
     await expect(row.getByRole("button", { name: /^Show /, includeHidden: true })).toBeHidden();
