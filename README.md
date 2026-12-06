@@ -105,6 +105,7 @@ npm run build        # library → dist/, standalone app → dist-app/
 | `npm run size` | Checks the built package against the performance budget (run `npm run build:lib` first) |
 | `ASEPRITE=<path to Aseprite> npx vitest run test/unit/aseprite-cli.test.ts` | Local only: has a real Aseprite open, draw and re-save Pixiful's .aseprite files (skipped without `ASEPRITE`; see [test/fixtures/aseprite](test/fixtures/aseprite/README.md)) |
 | `npx playwright test --config test/perf/playwright.config.ts` | Performance measurements → `docs/performance/` |
+| `npm run bench:browser -- --scenario blit-smoke` | Interleaved A/B browser benchmarks with bootstrap CIs → `bench/results/` (see [benchmark methodology](docs/research/stack-refactor/04-benchmark-methodology.md); `--help` for options) |
 | `npm run test:all` | All of the above |
 
 First time: `npx playwright install chromium firefox webkit`.

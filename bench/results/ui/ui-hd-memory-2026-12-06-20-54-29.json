@@ -1,0 +1,134 @@
+[
+ {
+  "res": 1080,
+  "layers": 1,
+  "frames": 1,
+  "cels": 7.9,
+  "blank": {
+   "heap": 1414428,
+   "buffers": 437552
+  },
+  "adopted": {
+   "heap": 1516208,
+   "buffers": 17028057
+  },
+  "stroked": {
+   "heap": 1950820,
+   "buffers": 17437742
+  },
+  "toggled": {
+   "heap": 1962984,
+   "buffers": 17437752
+  }
+ },
+ {
+  "res": 1080,
+  "layers": 8,
+  "frames": 1,
+  "cels": 63.3,
+  "blank": {
+   "heap": 1414428,
+   "buffers": 437552
+  },
+  "adopted": {
+   "heap": 1625120,
+   "buffers": 75089123
+  },
+  "stroked": {
+   "heap": 2018096,
+   "buffers": 75498808
+  },
+  "toggled": {
+   "heap": 2042812,
+   "buffers": 75498818
+  }
+ },
+ {
+  "res": 1080,
+  "layers": 1,
+  "frames": 4,
+  "cels": 31.6,
+  "blank": {
+   "heap": 1414404,
+   "buffers": 437552
+  },
+  "adopted": {
+   "heap": 1576288,
+   "buffers": 41911302
+  },
+  "stroked": {
+   "heap": 2004012,
+   "buffers": 42320987
+  },
+  "toggled": {
+   "heap": 2020760,
+   "buffers": 42320997
+  }
+ },
+ {
+  "res": 2160,
+  "layers": 1,
+  "frames": 1,
+  "cels": 31.6,
+  "blank": {
+   "heap": 1414428,
+   "buffers": 437552
+  },
+  "adopted": {
+   "heap": 1517892,
+   "buffers": 66794475
+  },
+  "stroked": {
+   "heap": 1966672,
+   "buffers": 67597371
+  },
+  "toggled": {
+   "heap": 1978768,
+   "buffers": 67597374
+  }
+ },
+ {
+  "res": 2160,
+  "layers": 8,
+  "frames": 1,
+  "cels": 253.1,
+  "blank": {
+   "heap": 1417828,
+   "buffers": 437595
+  },
+  "adopted": {
+   "heap": 1625888,
+   "buffers": 299037923
+  },
+  "stroked": {
+   "heap": 2034960,
+   "buffers": 299840824
+  },
+  "toggled": {
+   "heap": 2059344,
+   "buffers": 299840834
+  }
+ },
+ {
+  "res": 2160,
+  "layers": 1,
+  "frames": 4,
+  "cels": 126.6,
+  "blank": {
+   "heap": 1414428,
+   "buffers": 437552
+  },
+  "adopted": {
+   "heap": 1574120,
+   "buffers": 166327338
+  },
+  "stroked": {
+   "heap": 2020168,
+   "buffers": 167130227
+  },
+  "toggled": {
+   "heap": 2036924,
+   "buffers": 167130237
+  }
+ }
+]
