@@ -475,8 +475,12 @@ export class AiRuntime {
     const limits = action?.limits ?? (p.model.kind === "pixel" ? (needsSource ? p.model.editLimits ?? p.model.limits : p.model.limits) : undefined);
     const target = this.target(scope, limits);
     const { width, height } = target.window;
-    if (limits && (width > limits.maxWidth || height > limits.maxHeight || (limits.maxArea && width * height > limits.maxArea))) {
+    if (limits && (width > limits.maxWidth || height > limits.maxHeight)) {
       return no("too-large", failureMessage({ code: "too-large" }, P, { limit: { width: limits.maxWidth, height: limits.maxHeight } }));
+    }
+    if (limits?.maxArea && width * height > limits.maxArea) {
+      const side = Math.floor(Math.sqrt(limits.maxArea));
+      return no("too-large", `${P} can change at most ${limits.maxArea.toLocaleString("en-US")} pixels at once, like ${side}×${side}. Select a smaller area.`);
     }
     if (limits?.minSide && Math.min(width, height) < limits.minSide) return no("too-large", `${P} needs an area at least ${limits.minSide} pixels across. Select a larger area.`);
     if (limits?.minArea && width * height < limits.minArea) {

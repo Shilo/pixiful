@@ -1303,6 +1303,15 @@ describe("action hints: insert between, current frame, commit and prompt length"
     expect(rt.check(params({ model: hintModel, action: short, prompt: "a hat" }))).toBeNull();
   });
 
+  it("words an area limit by its pixel count", () => {
+    const area: AiActionInfo = { id: "reduce", label: "Reduce", input: "image", prompt: "none", output: "image", limits: { maxWidth: 4096, maxHeight: 4096, maxArea: 262_144 } };
+    const { rt, ed, params } = setup({ width: 600, height: 600 });
+    paint(ed, 1, 1);
+    expect(rt.check(params({ model: { ...bigModel, actions: [area] }, action: area, prompt: "" }))).toMatchObject({
+      code: "too-large", message: "Fake can change at most 262,144 pixels at once, like 512×512. Select a smaller area.",
+    });
+  });
+
   it("hides an action whose insert value this version doesn't know", async () => {
     const { known } = await import("../../src/ai/ai-runtime.js");
     const future = { ...between, insert: "around" } as unknown as AiActionInfo;
