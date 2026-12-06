@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createPixelLabProvider, padSize, toCost } from "../../src/ai/providers/pixellab.js";
+import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
+import { padSize, toCost } from "../../src/ai/providers/pixellab-util.js";
 import type { AiFailure, AiRequest } from "../../src/ai/types.js";
 import { KEY, context, fakeFetch, fullMask, json, leaks, pngHeader, queue, raster, readFake, settle, type Call } from "./fixtures/ai/harness.js";
 import { MASK_TOP_32, POTION_32, SLIME_32, STAR_32 } from "./fixtures/ai/samples.js";

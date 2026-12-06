@@ -5019,16 +5019,12 @@ export class Workspace {
     return this.hostTools.some((t) => t.key?.toLowerCase() === "p") ? undefined : AI_TOOL.key;
   }
 
-  /** Shown at start: the thunk's hint, a host-run provider, or a "ready" preference from an earlier setup. */
+  /**
+   * Shown at start only on the option's `ready` hint (either form); otherwise Edit › Generate with AI
+   * shows it once it finds a usable provider. Nothing is resolved or read from storage here.
+   */
   private initAi(): void {
-    const ai = this.aiOpt;
-    try {
-      if (!ai || "load" in ai) this.aiShown = !!ai?.ready;
-      else if ((typeof ai.providers === "function" ? ai.providers() : ai.providers).some((p) => p.auth === "host")) this.aiShown = true;
-      else void Promise.resolve(ai.storage?.getPreference?.("ready")).then((v) => v === "1" && this.showAi(true, false), () => {});
-    } catch {
-      // A throwing providers list leaves Generate hidden until setup.
-    }
+    this.aiShown = !!this.aiOpt?.ready;
   }
 
   /** Shows or hides the Generate tool; `select` also makes it the current tool. */

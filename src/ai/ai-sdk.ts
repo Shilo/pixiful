@@ -5,6 +5,7 @@
  * See docs/architecture/ai-providers.md §4.4.
  */
 import { AiError, redact } from "./ai-error.js";
+import { chooseRatio, fitMask, fitSource } from "./ai-image.js";
 import type { AiModelInfo, AiProviderDefinition, AiWarning } from "./types.js";
 
 export interface AiSdkFile {
@@ -47,6 +48,11 @@ export interface AiSdkBridgeInfo {
   /** Shown before the first send. Default: the SDK provider name. */
   origin?: string;
   model?: Partial<AiModelInfo>;
+  /**
+   * The `size` to send for a target (document pixels), for models that take exact sizes. Without
+   * it the bridge sends the nearest common `aspectRatio` (1:1, 3:2, 16:9 …), never the raw size.
+   */
+  size?: (target: { readonly width: number; readonly height: number }) => `${number}x${number}`;
   /** Opt in only when the host knows the model's mask convention. */
   mask?: "transparent" | "white";
   providerOptions?: Record<string, Record<string, unknown>>;
@@ -66,7 +72,7 @@ export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: AiSdkBridg
   if (v !== "v2" && v !== "v3" && v !== "v4") throw new Error(`This AI SDK image model uses spec ${v}. Update Pixiful.`);
   const edit = v === "v2" || info.model?.edit === "none" ? "none" : info.mask ? "mask" : "source";
   const modelInfo: AiModelInfo = {
-    output: "image", transparency: "none", palette: "hint",
+    kind: "image", palette: "hint",
     maxCount: typeof model.maxImagesPerCall === "number" ? model.maxImagesPerCall : 1,
     ...info.model, id: info.model?.id ?? model.modelId, label: info.model?.label ?? info.label, edit,
   };
@@ -79,20 +85,19 @@ export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: AiSdkBridg
       models: () => [modelInfo],
       async run(req, ctx) {
         const { width: w, height: h } = req.size;
-        const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
-        const g = gcd(w, h);
-        const scale = Math.max(1, Math.floor(1024 / Math.max(w, h)));
         const file = async (b: Blob): Promise<AiSdkFile> => ({ type: "file", mediaType: "image/png", data: new Uint8Array(await b.arrayBuffer()) });
-        const files = v !== "v2" && req.source ? [await file(await ctx.codec.png(req.source, { scale }))] : undefined;
-        const mask = files && info.mask && req.mask ? await file(await ctx.codec.maskPng(req.mask, { change: info.mask, scale })) : undefined;
+        // Longest side at most 1024: box-downscaled when larger, else an integer nearest-neighbor upscale.
+        const src = req.source && fitSource(req.source);
+        const files = v !== "v2" && src ? [await file(await ctx.codec.png(src.raster, { scale: src.scale }))] : undefined;
+        const mask = src && files && info.mask && req.mask ? await file(await ctx.codec.maskPng(fitMask(req.mask, src.k), { change: info.mask, scale: src.scale })) : undefined;
         ctx.progress({ stage: "sending" });
         let res;
         try {
           res = await model.doGenerate({
             prompt: req.prompt,
             n: req.count,
-            size: info.model?.limits ? `${w}x${h}` : undefined,
-            aspectRatio: info.model?.limits ? undefined : `${w / g}:${h / g}`,
+            size: info.size?.({ width: w, height: h }),
+            aspectRatio: info.size ? undefined : (chooseRatio(w, h) as `${number}:${number}`),
             seed: req.seed,
             ...(files && { files }),
             ...(mask && { mask }),
@@ -103,12 +108,12 @@ export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: AiSdkBridg
           const status = (e as { statusCode?: unknown })?.statusCode;
           const code = typeof status === "number" ? (STATUS[status] ?? (status >= 500 ? "unavailable" : undefined)) : undefined;
           if (!code) throw e;
-          throw new AiError(code, `${info.label} could not make the image.`, { status: status as number, detail: redact(String((e as Error).message ?? e)) });
+          throw new AiError(code, "", { status: status as number, detail: redact(String((e as Error).message ?? e)) });
         }
-        if (!res.images.length) throw new AiError("bad-response", `${info.label} didn't return an image.`);
+        if (!res.images.length) throw new AiError("bad-response", "");
         const total = res.usage?.totalTokens;
         return {
-          images: res.images.map((img) => ({ image: typeof img === "string" ? ctx.codec.blob(img) : new Blob([img as Uint8Array<ArrayBuffer>]), fit: "resample" as const })),
+          images: res.images.map((img) => ({ image: typeof img === "string" ? ctx.codec.blob(img) : new Blob([img as Uint8Array<ArrayBuffer>]) })),
           warnings: res.warnings.map(warning),
           ...(total !== undefined && { cost: { units: { amount: total, unit: "tokens" } } }),
         };

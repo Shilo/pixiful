@@ -4,7 +4,10 @@
  * endpoint follows from the inputs present. See docs/architecture/ai-providers.md
  * §4.1 and docs/research/ai/pixellab-api.md.
  */
+import { baseUrl } from "../ai-error.js";
 import { fail, http, poll, redact, type HttpOptions } from "../ai-http.js";
+import type { Size } from "../ai-image.js";
+import { padSize, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
 import type {
   AiAccount,
   AiActionInfo,
@@ -23,10 +26,8 @@ import type {
 const LABEL = "PixelLab";
 const JOB_TIMEOUT = 600_000;
 
-type Size = { width: number; height: number };
 type Fit = "exact" | "resample";
 type B64 = { type: "base64"; base64: string; format: "png" };
-type Usage = { type?: string; usd?: number | null; generations?: number | null } | null | undefined;
 type Img = { base64?: string; width?: number; height?: number };
 type Reply = {
   usage?: Usage;
@@ -111,7 +112,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   {
     id: "animate",
     label: "Animate",
-    description: "Animates the image as the first frame, as new frames.",
+    description: "Uses this picture as the first frame and adds the new frames after it.",
     input: "image",
     prompt: "required",
     promptHint: "The motion, for example “walking” or “swinging a sword”",
@@ -243,13 +244,12 @@ const MODELS: readonly AiModelInfo[] = [
     id: "pixel-art",
     label: "Pixel art",
     description: "Fast and inexpensive.",
-    output: "pixel",
+    kind: "pixel",
     edit: "mask",
     transparency: "native",
     palette: "enforce",
     limits: { maxWidth: 768, maxHeight: 768, maxArea: 262_144 },
     editLimits: { maxWidth: 200, maxHeight: 200 },
-    maxCount: 1,
     maxPromptLength: 500,
     actions: ACTIONS,
     options: STYLE,
@@ -260,13 +260,12 @@ const MODELS: readonly AiModelInfo[] = [
     id: "pixel-art-pro-flash",
     label: "Pixel art Pro Flash",
     description: "Better quality up to 256 pixels. Also saves each result to your PixelLab gallery.",
-    output: "pixel",
+    kind: "pixel",
     edit: "mask",
     transparency: "native",
     palette: "enforce",
     limits: { maxWidth: 256, maxHeight: 256 },
     editLimits: { maxWidth: 256, maxHeight: 256 },
-    maxCount: 1,
     maxPromptLength: 2000,
     actions: ACTIONS,
     costHint: "≈ $0.02–0.04 per image",
@@ -276,7 +275,7 @@ const MODELS: readonly AiModelInfo[] = [
     id: "pixel-art-pro",
     label: "Pixel art Pro",
     description: "Best quality and slowest. Small images come back as many choices.",
-    output: "pixel",
+    kind: "pixel",
     edit: "mask",
     transparency: "native",
     palette: "enforce",
@@ -291,24 +290,6 @@ const MODELS: readonly AiModelInfo[] = [
 ];
 
 // ───────── helpers ─────────
-
-const up = (n: number, step: number) => Math.ceil(n / step) * step;
-
-/** The smallest canvas ≥ `s` the endpoint accepts: sides ≥ min, multiples of step, square when a side is below `square`. */
-export function padSize(s: Size, min: number, step = 1, square = 0): Size {
-  let width = up(Math.max(min, s.width), step);
-  let height = up(Math.max(min, s.height), step);
-  if (Math.min(width, height) < square) width = height = Math.max(width, height);
-  return { width, height };
-}
-
-/** A cost from PixelLab's `usage`. */
-export function toCost(u: Usage): AiCost | undefined {
-  if (!u) return undefined;
-  if (u.type === "generations" && typeof u.generations === "number") return { units: { amount: u.generations, unit: "generations" } };
-  if (typeof u.usd === "number") return { usd: u.usd };
-  return undefined;
-}
 
 const opt = <T extends boolean | number | string>(r: AiRequest, id: string, d: T): T => {
   const v = r.options?.[id];
@@ -326,7 +307,7 @@ function style(r: AiRequest, keys: readonly string[]): Record<string, string> {
 }
 
 const tooLarge = (w: number, h: number) =>
-  fail("too-large", LABEL, { detail: `Limit ${w}×${h}` }, `${LABEL} can change at most ${w}×${h} pixels at once. Select a smaller area.`);
+  fail("too-large", `${LABEL} can change at most ${w}×${h} pixels at once. Select a smaller area.`, { detail: `Limit ${w}×${h}` });
 
 function within(s: Size, max: number, maxH = max): void {
   if (s.width > max || s.height > maxH) throw tooLarge(max, maxH);
@@ -335,11 +316,11 @@ function within(s: Size, max: number, maxH = max): void {
 // ───────── provider ─────────
 
 export function createPixelLabProvider(key: string, opts: { baseURL?: string; fetch?: typeof fetch } = {}): AiProvider {
-  const base = (opts.baseURL ?? "https://api.pixellab.ai/v2").replace(/\/+$/, "");
+  const base = baseUrl(opts.baseURL ?? "https://api.pixellab.ai/v2");
   const headers = { authorization: `Bearer ${key}` };
 
   function conn(f: typeof fetch): HttpOptions {
-    return { fetch: f, key, label: LABEL };
+    return { fetch: f, key };
   }
 
   /** One paid run: chooses the endpoint, submits once, polls jobs, decodes. */
@@ -391,14 +372,14 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
     }
 
     source(): AiRaster {
-      if (!this.r.source) throw fail("unsupported", LABEL, {}, "This needs an image to work on.");
+      if (!this.r.source) throw fail("unsupported", "This needs an image to work on.");
       return this.r.source;
     }
 
     async go(): Promise<AiResult> {
       const r = this.r;
       if (r.action) return this.action(r.action);
-      if (r.frames) throw fail("unsupported", LABEL);
+      if (r.frames) throw fail("unsupported");
       switch (r.model) {
         case "pixel-art":
           return r.source ? (r.mask ? this.inpaint() : this.editPixen()) : this.create();
@@ -407,7 +388,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         case "pixel-art-pro":
           return r.source ? (r.mask ? this.inpaintV3() : this.editImages([r.source], r.prompt)) : this.generateV2();
         default:
-          throw fail("unsupported", LABEL, { detail: `Unknown model ${r.model}` });
+          throw fail("unsupported", "", { detail: `Unknown model ${r.model}` });
       }
     }
 
@@ -542,12 +523,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       const side = Math.max(pad.width, pad.height);
       const most = side <= 64 ? 16 : side <= 80 ? 9 : side <= 128 ? 4 : 1;
       if (frames.length > most)
-        throw fail(
-          "too-large",
-          LABEL,
-          { detail: `Limit ${most} frames at ${side} px` },
-          `${LABEL} can edit at most ${most} frame${most === 1 ? "" : "s"} at once at this size.`,
-        );
+        throw fail("too-large", `${LABEL} can edit at most ${most} frame${most === 1 ? "" : "s"} at once at this size.`, { detail: `Limit ${most} frames at ${side} px` });
       const edit_images = [];
       for (const f of frames) edit_images.push({ image: await this.b64(f, pad), ...pad });
       return this.post("edit-images-v2", pad, {
@@ -607,7 +583,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         }
         case "unzoom": {
           if (s.width < 32 || s.height < 32 || s.width * s.height < 65_536)
-            throw fail("unsupported", LABEL, {}, "Fix upscaled pixel art needs an area of at least 256×256 pixels, with every side at least 32.");
+            throw fail("unsupported", "Fix upscaled pixel art needs an area of at least 256×256 pixels, with every side at least 32.");
           within(s, 2048);
           return this.post("unzoom", s, { image: await this.b64(this.source()) }, "resample");
         }
@@ -687,10 +663,10 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           );
         }
         case "edit-frames":
-          if (!r.frames?.length) throw fail("unsupported", LABEL, {}, "This needs frames to work on.");
+          if (!r.frames?.length) throw fail("unsupported", "This needs frames to work on.");
           return this.editImages(r.frames, r.prompt);
         default:
-          throw fail("unsupported", LABEL, { detail: `Unknown action ${id}` });
+          throw fail("unsupported", "", { detail: `Unknown action ${id}` });
       }
     }
 
@@ -717,7 +693,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       this.ctx.progress({ stage: "queued" });
       const job = await poll<Job>({
         signal: this.ctx.signal,
-        label: LABEL,
         read: async () => (await http<Job>(this.o, url, { headers, signal: this.ctx.signal })).body,
         settled: (j) => j.status !== "processing" && j.status !== undefined,
         tick: (j) => {
@@ -735,7 +710,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       });
       const lr = job.last_response ?? {};
       if (job.status !== "completed")
-        throw fail("unavailable", LABEL, { detail: redact(errorDetail(lr) || `Job ${job.status ?? "failed"}`, key).slice(0, 500) });
+        throw fail("unavailable", "", { detail: redact(errorDetail(lr) || `Job ${job.status ?? "failed"}`, key).slice(0, 500) });
       const images = lr.images ?? (lr.image ? [lr.image] : []);
       return this.finish(images, canvas, toCost(job.usage ?? lr.billing_usage), fit);
     }
@@ -763,7 +738,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         const y = (canvas.height - r.size.height) >> 1;
         out.push({ image: this.ctx.codec.crop(full, x, y, r.size.width, r.size.height), fit: "exact" });
       }
-      if (!out.length) throw fail("bad-response", LABEL);
+      if (!out.length) throw fail("bad-response");
       const result: { -readonly [K in keyof AiResult]: AiResult[K] } = { images: out, model: r.model };
       if (cost) result.cost = cost;
       if (this.warnings.length) result.warnings = this.warnings;
@@ -774,9 +749,9 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
   return {
     models: () => MODELS,
 
-    async verify(signal) {
+    async verify(signal, ctx) {
       const { body } = await http<{ credits?: { usd?: number }; subscription?: { generations?: number } }>(
-        conn(opts.fetch ?? globalFetch()),
+        conn(ctx?.fetch ?? opts.fetch ?? ((i, init) => globalThis.fetch(i, init))),
         `${base}/balance`,
         { headers, signal },
       );
@@ -796,9 +771,4 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
 function errorDetail(lr: { error?: unknown; detail?: unknown }): string {
   const v = lr.error ?? lr.detail;
   return typeof v === "string" ? v : v ? JSON.stringify(v) : "";
-}
-
-/** verify() runs outside a run, so it uses the page's fetch. */
-function globalFetch(): typeof fetch {
-  return (input, init) => globalThis.fetch(input, init);
 }

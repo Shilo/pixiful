@@ -1,11 +1,14 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AiError, errorText, http, isAiError, pixelPrompt, poll, redact, retryAfter, statusCode } from "../../src/ai/ai-http.js";
+import { AiError, errorText, http, isAiError, poll, redact, retryAfter, statusCode } from "../../src/ai/ai-http.js";
+import { pixelPrompt } from "../../src/ai/ai-shared.js";
 import * as entry from "../../src/ai/index.js";
+import * as httpEntry from "../../src/ai/http.js";
+import { fitMask, fitSource } from "../../src/ai/ai-image.js";
 import { KEY, fakeFetch, json, queue, settle } from "./fixtures/ai/harness.js";
 
-const o = (f: typeof fetch) => ({ fetch: f, key: KEY, label: "Acme" });
+const o = (f: typeof fetch) => ({ fetch: f, key: KEY });
 
 describe("http()", () => {
   it("sends JSON with safe defaults and parses the body", async () => {
@@ -30,14 +33,15 @@ describe("http()", () => {
     const e = (await http(o(f), "https://x.test").catch((x) => x)) as AiError;
     expect(isAiError(e)).toBe(true);
     expect(e).toMatchObject({ code: "rate-limit", status: 429, retryAfterMs: 3000, detail: "slow down ••••" });
-    expect(e.message).toBe("Acme is busy or you've hit its rate limit.");
+    // No message: the runtime shows its standard text; the provider's words stay in detail.
+    expect(e.message).toBe("");
     expect(Object.keys(e)).not.toContain("request");
     expect(JSON.stringify(e)).not.toContain(KEY);
   });
 
   it("lets the provider override the table", async () => {
     const f = fakeFetch(queue(json(400, { error: { code: "moderation_blocked" } })));
-    const e = (await http({ ...o(f), mapError: (s) => (s === 400 ? new AiError("refused", "no") : undefined) }, "https://x.test").catch((x) => x)) as AiError;
+    const e = (await http({ ...o(f), mapError: (_b, { status: s }) => (s === 400 ? new AiError("refused", "no") : undefined) }, "https://x.test").catch((x) => x)) as AiError;
     expect(e.code).toBe("refused");
   });
 
@@ -93,7 +97,7 @@ describe("poll()", () => {
       .mockResolvedValueOnce({ s: "processing" })
       .mockResolvedValueOnce({ s: "done" });
     const tick = vi.fn();
-    const job = await settle(poll({ signal: new AbortController().signal, label: "A", read, settled: (j: { s: string }) => j.s === "done", tick, cancel: async () => {} }));
+    const job = await settle(poll({ signal: new AbortController().signal, read, settled: (j: { s: string }) => j.s === "done", tick, cancel: async () => {} }));
     expect(job).toEqual({ s: "done" });
     expect(read).toHaveBeenCalledTimes(4);
     expect(tick).toHaveBeenCalledTimes(2);
@@ -101,7 +105,7 @@ describe("poll()", () => {
 
   it("does not retry other errors", async () => {
     const read = vi.fn().mockRejectedValue(new AiError("auth", "x"));
-    const e = (await settle(poll({ signal: new AbortController().signal, label: "A", read, settled: () => true, cancel: async () => {} })).catch((x) => x)) as AiError;
+    const e = (await settle(poll({ signal: new AbortController().signal, read, settled: () => true, cancel: async () => {} })).catch((x) => x)) as AiError;
     expect(e.code).toBe("auth");
     expect(read).toHaveBeenCalledTimes(1);
   });
@@ -109,7 +113,7 @@ describe("poll()", () => {
   it("cancels on abort", async () => {
     const ac = new AbortController();
     const cancel = vi.fn(async () => {});
-    const p = poll({ signal: ac.signal, label: "A", read: async () => ({}), settled: () => false, cancel });
+    const p = poll({ signal: ac.signal, read: async () => ({}), settled: () => false, cancel });
     p.catch(() => {});
     await vi.advanceTimersByTimeAsync(5000);
     ac.abort();
@@ -174,5 +178,47 @@ describe("no console in src/ai", () => {
     walk(join(__dirname, "../../src/ai"));
     expect(files.length).toBeGreaterThan(3);
     expect(files.filter((p) => /\bconsole\./.test(readFileSync(p, "utf8")))).toEqual([]);
+  });
+});
+
+describe("pixiful/ai/http entry", () => {
+  it("exports exactly the third-party transport helpers", () => {
+    expect(Object.keys(httpEntry).sort()).toEqual(["AiError", "fail", "http", "isAiError", "poll", "redact", "sleep"]);
+    expect(httpEntry.fail("refused", "Too spicy.", { detail: "raw" })).toMatchObject({ name: "AiError", code: "refused", message: "Too spicy.", detail: "raw" });
+    expect(httpEntry.fail("quota").message).toBe("");
+  });
+
+  it("factories refuse a clear-text base URL away from this device", () => {
+    expect(() => entry.openAi({ baseURL: "http://llm.example.com/v1" })).toThrow(/https/);
+    expect(() => entry.pixelLab({ baseURL: "http://proxy.example.com" })).toThrow(/https/);
+    expect(entry.openAi({ baseURL: "http://127.0.0.1:8080/v1" }).origin).toBe("127.0.0.1:8080");
+  });
+
+  it("adapter entries export only their provider", async () => {
+    expect(Object.keys(await import("../../src/ai/providers/openai.js"))).toEqual(["createOpenAiProvider"]);
+    expect(Object.keys(await import("../../src/ai/providers/gemini.js"))).toEqual(["createGeminiProvider"]);
+    expect(Object.keys(await import("../../src/ai/providers/pixellab.js"))).toEqual(["createPixelLabProvider"]);
+  });
+});
+
+describe("fitSource", () => {
+  it("keeps small sources and gives an integer upscale within 1024", () => {
+    const r = { width: 24, height: 16, data: new Uint8ClampedArray(24 * 16 * 4) };
+    expect(fitSource(r)).toEqual({ raster: r, scale: 42, k: 1 });
+  });
+
+  it("box-downscales a 2048² source to 1024² with each box's most common color", () => {
+    const px = new Uint32Array(2048 * 2048).fill(0xff0000ff);
+    // One stray pixel in the first 2×2 box loses to its three neighbors; a box of two colors, 2 vs 2, keeps the first seen.
+    px[1] = 0xff00ff00;
+    px[2] = 0xffff0000;
+    px[3] = 0xffff0000;
+    const out = fitSource({ width: 2048, height: 2048, data: new Uint8ClampedArray(px.buffer) });
+    expect(out).toMatchObject({ scale: 1, k: 2, raster: { width: 1024, height: 1024 } });
+    const o = new Uint32Array(out.raster.data.buffer);
+    expect(o[0]).toBe(0xff0000ff);
+    expect(o[1]).toBe(0xffff0000);
+    const m = fitMask({ width: 2048, height: 2048, data: new Uint8Array(2048 * 2048).fill(0, 0).map((_, i) => (i === 2049 ? 1 : 0)) }, 2);
+    expect([m.width, m.height, m.data[0], m.data[1]]).toEqual([1024, 1024, 1, 0]);
   });
 });

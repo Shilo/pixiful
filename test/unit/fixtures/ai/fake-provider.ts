@@ -5,7 +5,7 @@
 import type { AiModelInfo, AiProvider, AiProviderDefinition, AiRaster, AiRequest, AiResult, AiRunContext } from "../../../../src/ai/types.js";
 
 export const pixelModel: AiModelInfo = {
-  id: "pixel", label: "Pixel", output: "pixel", edit: "mask", transparency: "native", palette: "enforce",
+  id: "pixel", label: "Pixel", kind: "pixel", edit: "mask", transparency: "native", palette: "enforce",
   limits: { maxWidth: 64, maxHeight: 64 }, editLimits: { maxWidth: 32, maxHeight: 32 }, maxCount: 4,
 };
 

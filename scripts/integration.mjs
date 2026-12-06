@@ -44,11 +44,13 @@ for (const name of examples) {
       'import { pixelLab, openAi, gemini, isAiError } from "pixiful/ai";',
       'import type { AiOptions, AiProviderDefinition } from "pixiful/ai";',
       'import { fromAiSdkImageModel } from "pixiful/ai/ai-sdk";',
+      'import { http, poll, fail, type HttpOptions } from "pixiful/ai/http";',
+      'export const transport: HttpOptions = { fetch };',
       'import type { PixelEditorOptions } from "pixiful";',
       'const providers: AiProviderDefinition[] = [pixelLab(), openAi(), gemini()];',
       'export const ai: AiOptions = { providers };',
       'export const options: PixelEditorOptions = { ai };',
-      'export const checks = [isAiError, fromAiSdkImageModel] as const;',
+      'export const checks = [isAiError, fromAiSdkImageModel, http, poll, fail] as const;',
     ].join("\n"));
   }
   run("npm install --no-audit --no-fund", dir);
@@ -75,6 +77,8 @@ const nodeCheck = [
   'if (typeof lab.createPixelLabProvider !== "function") throw new Error("pixiful/ai/pixellab exports missing");',
   'const sdk = await import("pixiful/ai/ai-sdk");',
   'if (typeof sdk.fromAiSdkImageModel !== "function") throw new Error("pixiful/ai/ai-sdk exports missing");',
+  'const aiHttp = await import("pixiful/ai/http");',
+  'if (["http", "poll", "fail", "sleep", "redact", "AiError", "isAiError"].some((k) => typeof aiHttp[k] !== "function")) throw new Error("pixiful/ai/http exports missing");',
   'if (typeof globalThis.customElements !== "undefined") throw new Error("AI entries touched the DOM");',
   'console.log("node import ok");',
 ].join(" ");

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chooseSize, createOpenAiProvider } from "../../src/ai/providers/openai.js";
+import { createOpenAiProvider } from "../../src/ai/providers/openai.js";
+import { chooseSize } from "../../src/ai/providers/openai-util.js";
 import type { AiFailure, AiRequest } from "../../src/ai/types.js";
 import { KEY, context, fakeFetch, fullMask, json, leaks, pngHeader, queue, raster, readFake, type Call } from "./fixtures/ai/harness.js";
 
@@ -53,19 +54,39 @@ describe("OpenAI models", () => {
     );
     const models = await createOpenAiProvider(KEY, { fetch: f }).models(signal);
     expect(models.map((m) => m.id)).toEqual(["gpt-image-2.5-flare", "gpt-image-2", "gpt-image-3"]);
-    expect(models[0]).toMatchObject({ output: "image", edit: "mask", transparency: "native", palette: "hint" });
+    expect(models[0]).toMatchObject({ kind: "image", edit: "mask", transparency: "native", palette: "hint" });
     expect(models[1]!.transparency).toBe("none");
     expect(f.calls[0]!.url).toBe(`${BASE}/models`);
     expect(f.calls[0]!.headers.authorization).toBe(`Bearer ${KEY}`);
   });
 
-  it("falls back to the seeds for a compatible service without the family, but reports a bad key", async () => {
-    const svc = fakeFetch(queue(json(200, { data: [{ id: "flux" }] })));
-    expect((await createOpenAiProvider(KEY, { fetch: svc, baseURL: "https://llm.example.com/v1/" }).models(signal)).length).toBeGreaterThan(3);
+  it("lists every model a compatible service names, never the GPT Image seeds, and reports a bad key", async () => {
+    const svc = fakeFetch(queue(json(200, { data: [{ id: "flux" }, { id: "gpt-image-2" }, { id: 7 }] })));
+    const models = await createOpenAiProvider(KEY, { fetch: svc, baseURL: "https://llm.example.com/v1/" }).models(signal);
+    expect(models.map((m) => m.id)).toEqual(["flux", "gpt-image-2"]);
+    expect(models[0]).toMatchObject({ label: "flux", kind: "image", edit: "source" });
+    expect(models[0]!.options).toBeUndefined();
+    expect(models[0]!.costHint).toBeUndefined();
+    expect(models[1]).toMatchObject({ edit: "mask", maxCount: 4 });
     expect(svc.calls[0]!.url).toBe("https://llm.example.com/v1/models");
+    // A list failure is reported, not papered over with OpenAI's own models.
+    const down = fakeFetch(queue(json(404, { error: { message: "no list" } })));
+    await expect(createOpenAiProvider(KEY, { fetch: down, baseURL: "https://llm.example.com/v1" }).models(signal)).rejects.toMatchObject({ code: "unsupported" });
     const bad = fakeFetch(queue(json(401, { error: { message: "Incorrect API key provided: sk-TESTK***6789", code: "invalid_api_key" } })));
     await expect(createOpenAiProvider(KEY, { fetch: bad }).models(signal)).rejects.toMatchObject({ code: "auth" });
     await expect(createOpenAiProvider(KEY, { fetch: fakeFetch(queue(json(401, {}))) }).verify!(signal)).rejects.toMatchObject({ code: "auth" });
+  });
+
+  it("offers the models the app names instead of reading the list", async () => {
+    const f = fakeFetch(queue());
+    const models = await createOpenAiProvider(KEY, { fetch: f, baseURL: "http://localhost:8080/v1", models: ["sdxl", { id: "flux", label: "Flux", maxCount: 2 }] }).models(signal);
+    expect(models).toMatchObject([{ id: "sdxl", label: "sdxl" }, { id: "flux", label: "Flux", maxCount: 2, kind: "image" }]);
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it("refuses a base URL that would send the key in clear text", () => {
+    expect(() => createOpenAiProvider(KEY, { baseURL: "http://llm.example.com/v1" })).toThrow(/https/);
+    for (const ok of ["http://localhost:1234/v1", "http://127.0.0.1:1234", "https://llm.example.com/v1"]) expect(() => createOpenAiProvider(KEY, { baseURL: ok })).not.toThrow();
   });
 
   it("chooses the size closest in aspect", () => {
@@ -142,8 +163,49 @@ describe("OpenAI edit", () => {
     expect(codec.crops).toEqual([[0, 0, 512, 512]]);
   });
 
+  it("box-downscales a source over 1024 pixels (and its mask) before upscaling", async () => {
+    const { calls } = await run({ size: { width: 2048, height: 2048 }, source: raster(2048, 2048), mask: fullMask(2048, 2048) }, ok());
+    const fd = form(calls[0]!);
+    const img = readFake(Buffer.from(await (fd["image[]"] as Blob).arrayBuffer()).toString("base64"));
+    expect(img.png).toMatchObject({ width: 1024, height: 1024, scale: 1 });
+    const mask = readFake(Buffer.from(await (fd.mask as Blob).arrayBuffer()).toString("base64"));
+    expect(mask.mask).toMatchObject({ width: 1024, height: 1024, scale: 1 });
+  });
+
   it("refuses actions", async () => {
     expect((await failure({ action: "pixelate" })).code).toBe("unsupported");
+  });
+});
+
+describe("OpenAI-compatible services", () => {
+  const COMPAT = "https://llm.example.com/v1";
+  async function compat(over: Partial<AiRequest>, ...responses: Parameters<typeof queue>) {
+    const f = fakeFetch(queue(...responses));
+    const { ctx } = context(f);
+    const result = await createOpenAiProvider(KEY, { fetch: f, baseURL: COMPAT, label: "Acme" }).run(req({ model: "flux", ...over }), ctx);
+    return { result, calls: f.calls };
+  }
+
+  it("creates with response_format b64_json and no GPT Image fields", async () => {
+    const { calls, result } = await compat({ options: { quality: "high" } }, ok());
+    expect(calls[0]!.url).toBe(`${COMPAT}/images/generations`);
+    expect(calls[0]!.body).toEqual({ model: "flux", prompt: expect.stringMatching(/^a red potion/), n: 1, size: "1024x1024", response_format: "b64_json" });
+    expect(result.cost).toEqual({ units: { amount: 4160, unit: "tokens" }, note: "Billed by Acme" });
+  });
+
+  it("edits with an `image` field and no GPT Image fields", async () => {
+    const { calls } = await compat({ source: raster(32, 32) }, ok());
+    const fd = form(calls[0]!);
+    expect(fd).toMatchObject({ model: "flux", n: "1", size: "1024x1024", response_format: "b64_json" });
+    expect(fd.image).toBeInstanceOf(Blob);
+    expect(fd["image[]"]).toBeUndefined();
+    for (const k of ["quality", "output_format", "background"]) expect(fd[k]).toBeUndefined();
+  });
+
+  it("still sends GPT Image fields to a gpt-image model behind a compatible URL", async () => {
+    const { calls } = await compat({ model: "gpt-image-2.5-flare" }, ok());
+    expect(calls[0]!.body).toMatchObject({ quality: "medium", output_format: "png", background: "transparent" });
+    expect((calls[0]!.body as Record<string, unknown>).response_format).toBeUndefined();
   });
 });
 
@@ -162,6 +224,14 @@ describe("OpenAI errors", () => {
     const e = await failure({}, json(status, body));
     expect(e.code).toBe(code);
     expect(e.status).toBe(status);
+    // The raw reply stays in detail; the message is either empty (standard text) or curated.
+    expect(e.detail).toBeTruthy();
+    expect(e.message).not.toContain("error");
+  });
+
+  it("names the fix for an unverified organization", async () => {
+    const e = await failure({}, json(403, { error: { message: "Your organization must be verified to use the model `gpt-image-2.5-flare`." } }));
+    expect(e.message).toBe("Verify your OpenAI organization to use this model, then try again.");
   });
 
   it("a blocked POST (no CORS on 401) is a network error", async () => {

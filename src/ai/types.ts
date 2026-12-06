@@ -32,6 +32,12 @@ export interface AiLimits {
   readonly minSide?: number;
 }
 
+/**
+ * Forward compatibility: the editor hides any model, action or option whose
+ * enum-typed fields (kind, edit, transparency, palette, input, prompt, output,
+ * size, type) hold a value it doesn't recognize, so a provider written for a
+ * newer Pixiful degrades to fewer choices instead of breaking an older one.
+ */
 export interface AiOptionInfo {
   readonly id: string;
   readonly label: string;
@@ -90,18 +96,19 @@ export interface AiModelInfo {
   /** One line shown in the picker. */
   readonly description?: string;
   /** "pixel": returns a real pixel grid at (about) the requested size. "image": a general model; core resamples. */
-  readonly output: "pixel" | "image";
+  readonly kind: "pixel" | "image";
   /** Accepts a source image. "mask": also honors a mask natively. Core clips to the mask in every case. */
   readonly edit: "none" | "source" | "mask";
-  /** "none" → core keys out a plain background when transparency is wanted. */
-  readonly transparency: "native" | "none";
-  readonly palette: "enforce" | "hint" | "none";
+  /** "none" (default) → core keys out a plain background when transparency is wanted. */
+  readonly transparency?: "native" | "none";
+  /** How the model treats `request.palette`. Default "none". Core snaps to the palette afterwards in every case. */
+  readonly palette?: "enforce" | "hint" | "none";
   /** Pixel models: the largest create in document pixels. Core refuses larger before paying. */
   readonly limits?: AiLimits;
   /** Pixel models: the largest edit (source/mask) window, when stricter than `limits`. */
   readonly editLimits?: AiLimits;
-  /** Images per call. */
-  readonly maxCount: number;
+  /** Images per call. Default 1. */
+  readonly maxCount?: number;
   /** Default 1000. */
   readonly maxPromptLength?: number;
   readonly actions?: readonly AiActionInfo[];
@@ -140,8 +147,11 @@ export interface AiRequest {
 export interface AiOutputImage {
   /** PNG/WebP/JPEG blob or raw pixels. */
   readonly image: Blob | AiRaster;
-  /** "exact": already the target size. "resample": any size; core fits it. */
-  readonly fit: "exact" | "resample";
+  /**
+   * "exact": already the target size. "resample": any size; core fits it.
+   * Default: "exact" when the image is the target size, else "resample".
+   */
+  readonly fit?: "exact" | "resample";
   readonly seed?: number;
 }
 
@@ -212,11 +222,17 @@ export interface AiAccount {
   readonly summary?: string;
 }
 
+/** What the runtime passes to the free reads (`models`, `verify`). */
+export interface AiReadContext {
+  /** The editor's fetch; tests inject one. */
+  readonly fetch: typeof fetch;
+}
+
 export interface AiProvider {
   /** Static data, or a free read. Must not bill. */
-  models(signal: AbortSignal): readonly AiModelInfo[] | Promise<readonly AiModelInfo[]>;
+  models(signal: AbortSignal, ctx?: AiReadContext): readonly AiModelInfo[] | Promise<readonly AiModelInfo[]>;
   /** Free key check. Resolves with account info or throws an AiFailure with code "auth". */
-  verify?(signal: AbortSignal): Promise<AiAccount | void>;
+  verify?(signal: AbortSignal, ctx?: AiReadContext): Promise<AiAccount | void>;
   /** Free pre-run estimate when the provider exposes one. */
   estimate?(request: AiRequest, signal: AbortSignal): Promise<AiCost | undefined>;
   /** The paid call. Must honor ctx.signal, cancel remote jobs on abort, never retry a submit. */
@@ -232,7 +248,12 @@ export interface AiProviderDefinition {
   readonly label: string;
   /** Shown before the first send: "api.pixellab.ai", or the host's name. */
   readonly origin: string;
-  readonly auth: "key" | "host";
+  /**
+   * "key": the user pastes a key. "host": the host app holds the credentials. "none": no key at all
+   * (for example a local server). Only "key" asks for a key; a provider with another value is used
+   * once Edit › Generate with AI finds it (or `ready: true` shows the tool at start-up).
+   */
+  readonly auth: "key" | "host" | "none";
   /** auth "key" only. */
   readonly key?: { readonly label?: string; readonly getUrl?: string; readonly format?: RegExp };
   readonly links?: { readonly terms?: string; readonly privacy?: string; readonly console?: string };
@@ -242,7 +263,7 @@ export interface AiProviderDefinition {
   readonly costLabel?: string;
   /** One line for the setup dialog, for example "Made for pixel art". */
   readonly tagline?: string;
-  /** Lazily import and construct. `key` is null for auth "host". Must not make network requests. */
+  /** Lazily import and construct. `key` is null unless auth is "key". Must not make network requests. */
   connect(key: string | null): Promise<AiProvider>;
 }
 
@@ -258,7 +279,7 @@ export interface AiStorage {
   removeKey(providerId: string): void | Promise<void>;
   /** Choices offered in the key dialog; the first is the default. Default ["session"]. */
   readonly persistence?: readonly AiKeyPersistence[];
-  /** Names: "model", "notice:<providerId>", "palette", "ready". */
+  /** Names: "model", "notice:<providerId>", "palette", "ready" (set to "1" after the first key check succeeds). */
   getPreference?(name: string): string | null | Promise<string | null>;
   setPreference?(name: string, value: string | null): void | Promise<void>;
 }
@@ -325,8 +346,11 @@ export interface AiOptions {
   readonly allow?: {
     /** Default all. */
     readonly scopes?: readonly AiScope[];
-    /** Default both. */
-    readonly commit?: readonly AiCommit[];
+    /**
+     * How results may be kept. Default all three. A list without "frames" hides and refuses
+     * actions whose output is frames, before any request.
+     */
+    readonly commit?: readonly (AiCommit | "frames")[];
     /** Provider-declared actions (the "More" list). Default true. */
     readonly actions?: boolean;
     model?(providerId: string, model: AiModelInfo): boolean;
@@ -338,10 +362,19 @@ export interface AiOptions {
   onActivity?(event: AiActivity): void;
 }
 
+/** The lazy form of `PixelEditorOptions.ai`: no `providers`, a `load` function. */
+export interface AiOptionsLoader {
+  readonly ready?: boolean;
+  readonly load: () => Promise<AiOptions>;
+  readonly providers?: undefined;
+}
+
 /**
- * `PixelEditorOptions.ai`. A thunk lets the app load provider code lazily.
- * `ready` is a synchronous hint: true shows the Generate tool at start-up
- * without resolving the thunk (a host provider, or a key saved earlier).
- * Without it the tool appears once setup succeeds.
+ * `PixelEditorOptions.ai`: the options, or a loader (no `providers`, a `load`
+ * function) so the app loads provider code lazily. `ready` (either form) is a
+ * synchronous hint: true shows the Generate tool at start-up (a host provider,
+ * or a key saved earlier). Without it, Edit › Generate with AI shows the tool
+ * when it finds a usable provider (auth "host" or "none", or a saved key), and
+ * otherwise opens setup.
  */
-export type AiEditorOption = AiOptions | { readonly ready?: boolean; readonly load: () => Promise<AiOptions> };
+export type AiEditorOption = (AiOptions & { readonly ready?: boolean }) | AiOptionsLoader;

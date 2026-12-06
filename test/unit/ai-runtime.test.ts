@@ -326,3 +326,131 @@ describe("missing key", () => {
     expect(fake.runs.length).toBe(0);
   });
 });
+
+describe("provider messages", () => {
+  it("shows a provider's own message for codes where it can say more, redacted; the standard text otherwise", async () => {
+    const own = setup({ error: new AiError("refused", `Fake won't draw that (key ${KEY}).`, { detail: "raw policy reply" }) });
+    const e = await own.rt.start(own.params()).done.catch((x) => x);
+    expect(e).toMatchObject({ code: "refused", detail: "raw policy reply" });
+    expect(e.message).toBe("Fake won't draw that (key ••••).");
+    for (const code of ["unsupported", "too-large", "invalid", "quota", "forbidden"] as const) {
+      const s = setup({ error: new AiError(code, "Short and specific.") });
+      expect((await s.rt.start(s.params()).done.catch((x) => x)).message).toBe("Short and specific.");
+    }
+    const blank = setup({ error: new AiError("quota", "", { detail: "insufficient_quota" }) });
+    expect(await blank.rt.start(blank.params()).done.catch((x) => x)).toMatchObject({
+      message: "Your Fake account is out of credit. Add credit in your Fake account, then try again.", detail: "insufficient_quota",
+    });
+    // Codes the runtime words itself ignore the provider's text.
+    const auth = setup({ error: new AiError("network", "socket hang up at 10.0.0.1") });
+    expect((await auth.rt.start(auth.params()).done.catch((x) => x)).message).toMatch(/^Couldn't reach Fake/);
+  });
+});
+
+describe("forward compatibility and defaults", () => {
+  it("hides models, actions and options with enum values this version doesn't know", async () => {
+    const future = { ...pixelModel, id: "future", kind: "vector" } as unknown as typeof pixelModel;
+    const mixed = {
+      ...pixelModel, id: "mixed",
+      actions: [
+        { id: "a", label: "A", input: "image", prompt: "none", output: "image" },
+        { id: "b", label: "B", input: "audio", prompt: "none", output: "image" },
+        { id: "c", label: "C", input: "image", prompt: "none", output: "image", options: [{ id: "x", label: "X", type: "color" }, { id: "y", label: "Y", type: "boolean" }] },
+      ],
+      options: [{ id: "q", label: "Q", type: "slider2d" }, { id: "r", label: "R", type: "text" }],
+    } as unknown as typeof pixelModel;
+    const { rt, fake, params } = setup({ models: [pixelModel, future, mixed] });
+    const models = await rt.models(fake.definition);
+    expect(models.map((m) => m.id)).toEqual(["pixel", "mixed"]);
+    expect(models[0]).toBe(pixelModel);
+    expect(models[1]!.actions!.map((a) => a.id)).toEqual(["a", "c"]);
+    expect(models[1]!.actions![1]!.options!.map((o) => o.id)).toEqual(["y"]);
+    expect(models[1]!.options!.map((o) => o.id)).toEqual(["r"]);
+    expect(rt.check(params({ model: future }))).toMatchObject({ code: "unsupported" });
+  });
+
+  it("hides providers with an unknown auth and copes with a throwing list", () => {
+    const fake = fakeProvider();
+    const odd = fakeProvider({}, { id: "odd", auth: "oauth" as never });
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    expect(new AiRuntime({ editor: ed, codec, options: { providers: [fake.definition, odd.definition] } }).definitions().map((d) => d.id)).toEqual(["fake"]);
+    expect(new AiRuntime({ editor: ed, codec, options: { providers: () => { throw new Error("down"); } } }).definitions()).toEqual([]);
+  });
+
+  it("defaults maxCount to 1, transparency and palette to none, and infers fit", async () => {
+    const lean = { id: "lean", label: "Lean", kind: "image", edit: "source" } as const;
+    const { rt, params, fake, ed } = setup({ models: [lean], result: (req) => ({ images: [{ image: solid(req.size.width, req.size.height, [1, 2, 3, 255]) }, { image: solid(4, 4, [1, 2, 3, 255]) }] }) });
+    ed.doc.palette = [RED];
+    const out = await rt.start(params({ model: lean, count: 3 })).done;
+    expect(fake.runs[0]!.count).toBe(1);
+    expect(fake.runs[0]!.palette?.strict).toBe(false);
+    // Both inferred: the first is exact (no "resized" warning), the second resampled to 16×16.
+    expect(out.warnings.map((w) => w.code)).not.toContain("resized");
+    expect(out.candidates.map((c) => c.raster.width)).toEqual([16, 16]);
+  });
+
+  it("treats a NaN count as 1", async () => {
+    const { rt, params, fake } = setup();
+    await rt.start(params({ count: Number.NaN })).done;
+    expect(fake.runs[0]!.count).toBe(1);
+  });
+
+  it("passes the editor's fetch to models() and verify()", async () => {
+    const seen: unknown[] = [];
+    const fake = fakeProvider();
+    const def = {
+      ...fake.definition,
+      connect: async () => ({
+        models: (_s: AbortSignal, c?: { fetch: typeof fetch }) => (seen.push(c?.fetch), [pixelModel]),
+        verify: async (_s: AbortSignal, c?: { fetch: typeof fetch }) => void seen.push(c?.fetch),
+        run: async () => ({ images: [] }),
+      }),
+    };
+    const f = vi.fn() as unknown as typeof fetch;
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    const rt = new AiRuntime({ editor: ed, codec, fetch: f, options: { providers: [def] } });
+    await rt.saveKey(def, KEY, "session");
+    await rt.models(def);
+    expect(seen).toEqual([f, f]);
+  });
+});
+
+describe("auth none", () => {
+  it("needs no key: connects with null and runs", async () => {
+    const fake = fakeProvider({}, { auth: "none" });
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    const rt = new AiRuntime({ editor: ed, codec, options: { providers: [fake.definition] } });
+    expect(await rt.hasKey(fake.definition)).toBe(true);
+    await rt.start({ provider: fake.definition, model: pixelModel, prompt: "a hat" }).done;
+    expect(fake.connects).toEqual([null]);
+  });
+});
+
+describe("allow.commit and frames", () => {
+  const animate = { id: "animate", label: "Animate", input: "image", prompt: "required", output: "frames" } as const;
+  it("refuses frame actions before any request when the host's list omits frames", () => {
+    const { rt, params, ed, fake } = setup({ models: [{ ...pixelModel, actions: [animate] }] }, { allow: { commit: ["new-layer", "replace"] } });
+    paint(ed, 1, 1);
+    expect(rt.check(params({ model: { ...pixelModel, actions: [animate] }, action: animate }))).toMatchObject({ code: "policy" });
+    expect(rt.check(params())).toBeNull();
+    expect(fake.runs).toHaveLength(0);
+  });
+
+  it("allows them when the list includes frames", () => {
+    const { rt, params, ed } = setup({}, { allow: { commit: ["frames"] } });
+    paint(ed, 1, 1);
+    expect(rt.check(params({ model: { ...pixelModel, actions: [animate] }, action: animate }))).toBeNull();
+  });
+});
+
+describe("saving keys", () => {
+  it("a storage that refuses to save is a dedicated failure, and nothing is cached", async () => {
+    const fake = fakeProvider();
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    const storage: AiStorage = { getKey: () => null, setKey: () => { throw new Error(`disk full ${KEY}`); }, removeKey: () => {} };
+    const rt = new AiRuntime({ editor: ed, codec, options: { providers: [fake.definition], storage } });
+    const e = await rt.saveKey(fake.definition, KEY, "device").catch((x) => x);
+    expect(e).toMatchObject({ name: "AiError", code: "unavailable", message: "Fake accepted the key, but Pixiful couldn't save it here." });
+    expect(e.detail).not.toContain(KEY);
+  });
+});

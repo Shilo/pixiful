@@ -40,3 +40,15 @@ export function redact(text: string, key?: string | null): string {
   for (const re of SECRET_PATTERNS) out = out.replace(re, "••••");
   return out;
 }
+
+/**
+ * A provider's base URL without trailing slashes. Throws unless it is https, or http on this
+ * device (localhost, 127.0.0.1, [::1]): the key would otherwise travel in clear text.
+ */
+export function baseUrl(url: string): string {
+  const u = new URL(url);
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname))) {
+    throw new TypeError(`Use an https:// base URL (${u.host}); only localhost may use http.`);
+  }
+  return url.replace(/\/+$/, "");
+}

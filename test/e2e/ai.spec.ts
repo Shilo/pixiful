@@ -537,7 +537,7 @@ test.describe("Generate tool in a host", () => {
 <script type=module>
 import { createPixelEditor } from "/lib/index.js";
 const provider = { id: "demo", label: "Demo", origin: "this page", auth: "host", async connect() { return {
-  models: () => [{ id: "m", label: "Demo model", output: "pixel", edit: "source", transparency: "native", palette: "enforce", maxCount: 1 }],
+  models: () => [{ id: "m", label: "Demo model", kind: "pixel", edit: "source", transparency: "native", palette: "enforce", maxCount: 1 }],
   async run(req) { return { images: [{ image: { width: req.size.width, height: req.size.height, data: new Uint8ClampedArray(req.size.width * req.size.height * 4).fill(255) }, fit: "exact" }] }; },
 } } };
 window.el = await createPixelEditor(document.querySelector("#box"), { width: 16, height: 16, ai: { ready: false, load: async () => ({ providers: [provider], notice: false }) } });

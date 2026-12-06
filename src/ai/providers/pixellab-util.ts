@@ -1,0 +1,26 @@
+/**
+ * PixelLab adapter helpers, kept out of the adapter's entry so the
+ * `pixiful/ai/pixellab` subpath exports only the provider. Tests import them directly.
+ */
+import type { AiCost } from "../types.js";
+import type { Size } from "../ai-image.js";
+
+const up = (n: number, step: number) => Math.ceil(n / step) * step;
+
+/** The smallest canvas ≥ `s` the endpoint accepts: sides ≥ min, multiples of step, square when a side is below `square`. */
+export function padSize(s: Size, min: number, step = 1, square = 0): Size {
+  let width = up(Math.max(min, s.width), step);
+  let height = up(Math.max(min, s.height), step);
+  if (Math.min(width, height) < square) width = height = Math.max(width, height);
+  return { width, height };
+}
+
+export type PixelLabUsage = { type?: string; usd?: number | null; generations?: number | null } | null | undefined;
+
+/** A cost from PixelLab's `usage`. */
+export function toCost(u: PixelLabUsage): AiCost | undefined {
+  if (!u) return undefined;
+  if (u.type === "generations" && typeof u.generations === "number") return { units: { amount: u.generations, unit: "generations" } };
+  if (typeof u.usd === "number") return { usd: u.usd };
+  return undefined;
+}

@@ -64,6 +64,10 @@
       "types": "./dist/ai/providers/gemini.d.ts",
       "import": "./dist/ai-gemini.js"
     },
+    "./ai/http": {
+      "types": "./dist/ai/http.d.ts",
+      "import": "./dist/ai-http.js"
+    },
     "./ai/ai-sdk": {
       "types": "./dist/ai/ai-sdk.d.ts",
       "import": "./dist/ai-sdk.js"

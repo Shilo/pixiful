@@ -14,7 +14,7 @@ import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js
 import type {
   AiAccount, AiActionInfo, AiActivity, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence,
   AiLimits, AiMask, AiModelInfo, AiOptions, AiProgress, AiProvenance, AiProvider, AiProviderDefinition, AiRaster, AiRequest,
-  AiResult, AiScope, AiWarning,
+  AiOptionInfo, AiResult, AiScope, AiWarning,
 } from "./types.js";
 
 export interface AiRuntimeInit {
@@ -102,10 +102,9 @@ export function failureMessage(
   extra: { model?: string; limit?: { width: number; height: number } } = {},
 ): string {
   const secs = f.retryAfterMs ? Math.ceil(f.retryAfterMs / 1000) : 0;
-  const detail = f.detail ? ` ${f.detail}` : "";
   switch (f.code) {
     case "auth": return `${p} didn't accept the key. Check it in AI providers.`;
-    case "forbidden": return `Your ${p} account can't use this model yet.${detail}`;
+    case "forbidden": return `Your ${p} account can't use this model yet.`;
     case "quota": return `Your ${p} account is out of credit. Add credit in your ${p} account, then try again.`;
     case "rate-limit": return `${p} is busy or you've hit its rate limit. Try again${secs ? ` in ${secs} seconds` : " later"}.`;
     case "refused": return `${p} declined this prompt or image. Try different words.`;
@@ -133,6 +132,9 @@ export function failureMessage(
 const STALE_DOC = "Pixiful discarded the AI result because a different drawing is open.";
 const STALE_SIZE = "The canvas size changed while the AI was working.";
 const STALE_FRAME = "The frame this AI result was for was deleted.";
+/** Codes whose provider message, when it has one, is shown instead of the standard text (§10). */
+const SPECIFIC: readonly string[] = ["unsupported", "too-large", "invalid", "refused", "quota", "forbidden"];
+const KNOWN_AUTH: readonly string[] = ["key", "host", "none"];
 const DEFAULT_TIMEOUT = 120_000;
 const CHECK_TIMEOUT = 30_000;
 
@@ -224,21 +226,28 @@ export class AiRuntime {
     return this.active !== null;
   }
 
+  /** The host's providers now; a throwing list counts as none. Unknown auth values are hidden (forward compatibility). */
   definitions(): readonly AiProviderDefinition[] {
-    const p = this.options.providers;
-    return (typeof p === "function" ? p() : p).filter((d) => /^[a-z0-9-]{1,32}$/.test(d.id));
+    let list: readonly AiProviderDefinition[] = [];
+    try {
+      const p = this.options.providers;
+      list = (typeof p === "function" ? p() : p) ?? [];
+    } catch {
+      // A host's list that throws hides AI for now, like [].
+    }
+    return list.filter((d) => /^[a-z0-9-]{1,32}$/.test(d?.id) && KNOWN_AUTH.includes(d.auth));
   }
 
   // ───────── keys, notice and preferences ─────────
 
   private async readKey(def: AiProviderDefinition): Promise<string | null> {
-    if (def.auth === "host") return null;
+    if (def.auth !== "key") return null;
     const s = this.options.storage;
     return (s ? await s.getKey(def.id) : this.memoryKeys.get(def.id)) || null;
   }
 
   async hasKey(def: AiProviderDefinition): Promise<boolean> {
-    return def.auth === "host" || !!(await this.readKey(def));
+    return def.auth !== "key" || !!(await this.readKey(def));
   }
 
   /** Connect and verify, then store the key and mark AI ready. Throws an AiFailure. */
@@ -252,10 +261,14 @@ export class AiRuntime {
     } catch (e) {
       throw this.failure(e, def.label, k, null);
     }
-    const account = await this.free(def, k, (s) => (provider.verify ? provider.verify(s) : Promise.resolve()));
+    const account = await this.free(def, k, (s) => (provider.verify ? provider.verify(s, { fetch: this.fetchFn }) : Promise.resolve()));
     const s = this.options.storage;
-    if (s) await s.setKey(def.id, k, persistence);
-    else this.memoryKeys.set(def.id, k);
+    try {
+      if (s) await s.setKey(def.id, k, persistence);
+      else this.memoryKeys.set(def.id, k);
+    } catch (e) {
+      throw fail("unavailable", `${def.label} accepted the key, but Pixiful couldn't save it here.`, { detail: redact(text(e), k) });
+    }
     this.connections.set(def.id, { key: k, provider: Promise.resolve(provider) });
     await this.setPreference("ready", "1");
     return account;
@@ -269,13 +282,13 @@ export class AiRuntime {
 
   async account(def: AiProviderDefinition): Promise<AiAccount | void> {
     const { provider, key } = await this.connect(def);
-    return this.free(def, key, (s) => (provider.verify ? provider.verify(s) : Promise.resolve()));
+    return this.free(def, key, (s) => (provider.verify ? provider.verify(s, { fetch: this.fetchFn }) : Promise.resolve()));
   }
 
   async models(def: AiProviderDefinition): Promise<readonly AiModelInfo[]> {
     const { provider, key } = await this.connect(def);
     const c = this.connections.get(def.id);
-    const list = c?.models ?? this.free(def, key, async (s) => provider.models(s));
+    const list = c?.models ?? this.free(def, key, async (s) => known(await provider.models(s, { fetch: this.fetchFn })));
     if (c) c.models = list;
     list.catch(() => c && c.models === list && delete c.models);
     const allow = this.options.allow?.model;
@@ -344,16 +357,17 @@ export class AiRuntime {
     if (aborted) code = aborted;
     else if (isAiError(e)) {
       code = e.code;
-      const detail = e.detail ?? e.message;
+      const detail = e.detail || e.message;
       init = { ...(e.status !== undefined && { status: e.status }), ...(e.retryAfterMs !== undefined && { retryAfterMs: e.retryAfterMs }), ...(detail && { detail: redact(detail, key) }) };
     } else if (name === "AbortError") code = "cancelled";
     else if (e instanceof TypeError || name === "TypeError") code = "network";
     else {
       code = "unavailable";
-      init = { detail: redact(String(e), key) };
+      init = { detail: redact(text(e), key) };
     }
-    const shown = code === "forbidden" ? init.detail : undefined;
-    const message = failureMessage({ code, ...(init.retryAfterMs !== undefined && { retryAfterMs: init.retryAfterMs }), ...(shown && { detail: shown }) }, label, extra);
+    // A provider's own short message wins for codes where it can say more than the standard text.
+    const own = SPECIFIC.includes(code) && isAiError(e) ? e.message.trim() : "";
+    const message = own || failureMessage({ code, ...(init.retryAfterMs !== undefined && { retryAfterMs: init.retryAfterMs }) }, label, extra);
     return fail(code, redact(message, key), init);
   }
 
@@ -390,8 +404,8 @@ export class AiRuntime {
   /** The commit modes a scope allows under the host's options and policy. */
   private modes(scope: AiScope, output: "image" | "frames", action: AiActionInfo | undefined, layerExists: boolean): (AiCommit | "frames")[] {
     const doc = this.editor.doc;
-    if (output === "frames") return action?.input === "frames" || doc.can("frames") ? ["frames"] : [];
     const allowed = this.options.allow?.commit;
+    if (output === "frames") return (!allowed || allowed.includes("frames")) && (action?.input === "frames" || doc.can("frames")) ? ["frames"] : [];
     const order: AiCommit[] = scope === "layer" ? ["replace", "new-layer"] : ["new-layer", "replace"];
     return order.filter((m) => (!allowed || allowed.includes(m)) && (m === "new-layer" ? doc.can("layers") : layerExists && action?.size !== "options"));
   }
@@ -403,6 +417,7 @@ export class AiRuntime {
     if (this.active) return no("busy", failureMessage({ code: "busy" }, P));
     const allow = this.options.allow ?? {};
     if (!this.definitions().some((d) => d.id === p.provider.id)) return no("policy", `${P} isn't available here right now.`);
+    if (!known([p.model]).length) return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: p.model.label }));
     if (allow.model && !allow.model(p.provider.id, p.model)) return no("policy", "This app doesn't allow this model.");
     const action = p.action;
     if (action) {
@@ -417,7 +432,7 @@ export class AiRuntime {
     if (prompt.length > maxLength) return no("invalid", `Use at most ${maxLength} characters.`);
     const needsSource = action ? action.input === "image" : scope !== "create";
     if (!action && needsSource && p.model.edit === "none") return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: p.model.label }));
-    const limits = action?.limits ?? (p.model.output === "pixel" ? (needsSource ? p.model.editLimits ?? p.model.limits : p.model.limits) : undefined);
+    const limits = action?.limits ?? (p.model.kind === "pixel" ? (needsSource ? p.model.editLimits ?? p.model.limits : p.model.limits) : undefined);
     const target = this.target(scope, limits);
     const { width, height } = target.window;
     if (limits && (width > limits.maxWidth || height > limits.maxHeight || (limits.maxArea && width * height > limits.maxArea))) {
@@ -427,7 +442,8 @@ export class AiRuntime {
     if (action?.input === "image" && !target.hasPixels) return no("empty", "There's nothing here to change. Draw something first.");
     const ed = this.editor;
     if (!this.modes(scope, action?.output ?? "image", action, !!ed.doc.layer(ed.activeLayerId)).length) return no("policy", "This app doesn't allow AI to change this drawing.");
-    const count = Math.max(1, Math.min(Math.max(1, p.model.maxCount), Math.floor(p.count ?? 1)));
+    const n = Math.floor(Number(p.count ?? 1));
+    const count = Math.max(1, Math.min(Math.max(1, p.model.maxCount ?? 1), Number.isFinite(n) ? n : 1));
     return { plan: { scope, target, ...(limits && { limits }), prompt, count, needsSource } };
   }
 
@@ -545,7 +561,7 @@ export class AiRuntime {
         const f = this.failure(e, P, key, null, extra);
         if (f.code === "network" && provider.verify) {
           try {
-            await this.free(def, key, (s) => provider.verify!(s));
+            await this.free(def, key, (s) => provider.verify!(s, { fetch: this.fetchFn }));
           } catch (v) {
             if (isAiError(v) && v.code === "auth") throw v;
           }
@@ -569,8 +585,8 @@ export class AiRuntime {
         }
         if (why) return aborted;
         const n = normalize(r, {
-          width: size.width, height: size.height, fit: img.fit, transparent: request.background === "transparent",
-          keyAlways: model.transparency === "none", ...(record.mask && { mask: record.mask }), label: P,
+          width: size.width, height: size.height, fit: img.fit ?? (r.width === size.width && r.height === size.height ? "exact" : "resample"),
+          transparent: request.background === "transparent", keyAlways: model.transparency !== "native", ...(record.mask && { mask: record.mask }), label: P,
         });
         for (const w of n.warnings) if (!warnings.some((x) => x.code === w.code)) warnings.push(w);
         record.base.push(n.raster);
@@ -645,8 +661,9 @@ export class AiRuntime {
     const stale = this.staleReason(rec);
     if (stale) return { ok: false, code: "stale", message: stale };
     const ed = this.editor;
-    const allowed = this.modes(rec.scope, outcome.output, outcome.action, true);
-    const m = mode ?? outcome.commitModes[0] ?? allowed[0];
+    // The target layer may be gone since the result: replace is then unavailable and a new layer is used (§6.3).
+    const allowed = this.modes(rec.scope, outcome.output, outcome.action, !!ed.doc.layer(rec.layerId));
+    const m = mode ?? outcome.commitModes.find((x) => allowed.includes(x)) ?? allowed[0];
     if (!m || !allowed.includes(m)) {
       const message = m === "new-layer" && !ed.doc.can("layers") ? "This app doesn't allow new layers here." : "This app doesn't allow AI to change this drawing.";
       return { ok: false, code: "policy", message };
@@ -709,4 +726,50 @@ function alphaMask(r: AiRaster): AiMask {
   const data = new Uint8Array(px.length);
   for (let i = 0; i < px.length; i++) data[i] = px[i]! >>> 24 ? 1 : 0;
   return { width: r.width, height: r.height, data };
+}
+
+/** Text for anything thrown, even an object without a prototype or with a throwing toString. */
+function text(e: unknown): string {
+  try {
+    return String(e);
+  } catch {
+    return "Unknown error";
+  }
+}
+
+const ENUMS: Record<string, readonly (string | undefined)[]> = {
+  kind: ["pixel", "image"],
+  edit: ["none", "source", "mask"],
+  transparency: [undefined, "native", "none"],
+  palette: [undefined, "enforce", "hint", "none"],
+  input: ["none", "image", "frames"],
+  prompt: ["required", "optional", "none"],
+  output: ["image", "frames"],
+  size: [undefined, "same", "options"],
+  type: ["boolean", "number", "choice", "text"],
+};
+
+/** True when every enum-typed field `o` has holds a value this version knows. */
+const fits = (o: object, keys: readonly string[]) => keys.every((k) => ENUMS[k]!.includes((o as Record<string, string | undefined>)[k]));
+
+const opts = (list: readonly AiOptionInfo[] | undefined) => list && list.filter((o) => fits(o, ["type"]));
+
+/**
+ * Forward compatibility: models, actions and options with an enum value this version doesn't
+ * recognize are hidden, so a provider written for a newer Pixiful offers fewer choices instead of
+ * breaking. Unchanged models keep their identity.
+ */
+export function known(models: readonly AiModelInfo[]): AiModelInfo[] {
+  const out: AiModelInfo[] = [];
+  for (const m of models ?? []) {
+    if (!m || !fits(m, ["kind", "edit", "transparency", "palette"])) continue;
+    const actions = m.actions?.filter((a) => fits(a, ["input", "prompt", "output", "size"])).map((a) => {
+      const o = opts(a.options);
+      return o && o.length !== a.options!.length ? { ...a, options: o } : a;
+    });
+    const options = opts(m.options);
+    const same = actions?.every((a, i) => a === m.actions![i]) !== false && actions?.length === m.actions?.length && options?.length === m.options?.length;
+    out.push(same ? m : { ...m, ...(actions && { actions }), ...(options && { options }) });
+  }
+  return out;
 }

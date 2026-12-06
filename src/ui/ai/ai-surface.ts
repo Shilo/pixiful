@@ -251,7 +251,8 @@ class Surface implements AiSurface {
   private async init(): Promise<AiRuntime | null> {
     try {
       const opt = this.host.option;
-      const options = "load" in opt ? await opt.load() : opt;
+      // The loader form: no providers, a load function.
+      const options = !opt.providers && typeof opt.load === "function" ? await opt.load() : (opt as AiOptions);
       if (this.destroyed) return null;
       this.options = options;
       this.runtime = new AiRuntime({ editor: this.host.editor, options });
@@ -303,6 +304,12 @@ class Surface implements AiSurface {
   setup(initial?: AiProviderDefinition): void {
     void this.ready.then((rt) => {
       if (!rt || !this.options) return;
+      // Edit › Generate with AI while the tool is hidden: a usable provider (host, no key, or a saved key) just turns it on.
+      if (!initial && this.catalog.length && this.host.rail()?.hidden !== false) {
+        this.host.setShown(true, true);
+        setTimeout(() => this.focusPrompt(), 0);
+        return;
+      }
       // Host-run providers need no key, so there is nothing to set up: Edit › Generate just turns the tool on.
       if (this.hostOnly) {
         if (!this.catalog.length) return this.host.notify(this.broken[0]?.text ?? "AI isn't available right now.", "error");
@@ -348,7 +355,7 @@ class Surface implements AiSurface {
 
   private get hostOnly(): boolean {
     const defs = this.runtime?.definitions() ?? [];
-    return defs.length > 0 && defs.every((d) => d.auth === "host");
+    return defs.length > 0 && defs.every((d) => d.auth !== "key");
   }
 
   private choose(choice: Choice): void {
@@ -875,7 +882,7 @@ class Surface implements AiSurface {
       for (const { def, models } of this.catalog) {
         if (this.catalog.length > 1) group.append(h("div", { class: "ai-group", "aria-hidden": "true" }, def.label));
         for (const m of models) {
-          const facts = [m.output === "pixel" ? "Made as pixel art" : "Converted to pixels", m.edit !== "none" ? "edits a selection" : null,
+          const facts = [m.kind === "pixel" ? "Made as pixel art" : "Converted to pixels", m.edit !== "none" ? "edits a selection" : null,
             def.costLabel ?? m.costHint ?? `billed by ${def.label}`].filter(Boolean).join(" · ");
           group.append(radio(this.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, this.choice?.def === def && this.choice.model === m, m.description, facts,
             () => this.choose({ def, model: m })));

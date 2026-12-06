@@ -1,23 +1,26 @@
 /**
- * Shared by the provider adapters and the runtime: the AiError class, its
- * duck-typed guard and key redaction (from ai-error.ts), plus the transport
- * helper and job poller. Lazy: never imported by eager editor code.
+ * The transport helpers shared by the built-in adapters and published for
+ * third-party providers as `pixiful/ai/http`: `http()` with safe fetch
+ * defaults and status → AiError mapping, the job poller, `sleep()`, `fail()`,
+ * plus AiError, its duck-typed guard and key redaction (from ai-error.ts).
+ * Lazy: never imported by eager editor code.
  */
 import { AiError, redact } from "./ai-error.js";
-import type { AiErrorCode, AiRequest } from "./types.js";
+import type { AiErrorCode } from "./types.js";
 
 export { AiError, isAiError, redact } from "./ai-error.js";
 
-// ───────── transport (shared by the built-in adapters) ─────────
+// ───────── transport ─────────
 
 export interface HttpOptions {
   readonly fetch: typeof fetch;
-  /** The provider's key: redacted from every message and detail. */
-  readonly key: string;
-  /** "PixelLab": used in messages. */
-  readonly label: string;
-  /** Provider-specific error mapping; return undefined for the default table. */
-  readonly mapError?: (status: number, body: unknown, detail: string, retryAfterMs: number | undefined) => AiError | undefined;
+  /** The provider's key, if any: redacted from every message and detail. */
+  readonly key?: string | null;
+  /**
+   * Provider-specific error mapping for a non-2xx reply: the parsed body, and `init` (status,
+   * redacted detail, Retry-After) ready to pass to `fail()`. Return undefined for the default status table.
+   */
+  readonly mapError?: (body: unknown, init: HttpFailure) => AiError | undefined;
 }
 
 export interface HttpRequest {
@@ -30,24 +33,23 @@ export interface HttpRequest {
   readonly signal?: AbortSignal;
 }
 
-const MESSAGES: Partial<Record<AiErrorCode, string>> = {
-  auth: "{P} didn't accept the key.",
-  forbidden: "Your {P} account can't use this yet.",
-  quota: "Your {P} account is out of credit.",
-  "rate-limit": "{P} is busy or you've hit its rate limit.",
-  refused: "{P} declined this prompt or image.",
-  "too-large": "{P} can't handle an image this size.",
-  unsupported: "{P} can't do this.",
-  invalid: "{P} rejected the request.",
-  network: "Couldn't reach {P}.",
-  cancelled: "Stopped.",
-  unavailable: "{P} had a problem. Try again later.",
-  "bad-response": "{P} didn't return an image.",
-};
+type Init = { status?: number; retryAfterMs?: number; detail?: string };
 
-/** An AiError with the default plain-English message for its code. */
-export function fail(code: AiErrorCode, label: string, init: { status?: number; retryAfterMs?: number; detail?: string } = {}, message?: string): AiError {
-  return new AiError(code, message ?? (MESSAGES[code] ?? "{P} had a problem.").replace("{P}", label), init);
+/** What `http()` knows about a failed reply. */
+export interface HttpFailure {
+  status: number;
+  /** The most useful text in the reply, redacted and clipped to 500 characters. */
+  detail: string;
+  retryAfterMs?: number;
+}
+
+/**
+ * An AiError. Leave `message` out unless it says something specific and short the person can act
+ * on; without one the editor shows its standard text for the code. Raw provider text goes in
+ * `init.detail` (shown only under Details).
+ */
+export function fail(code: AiErrorCode, message = "", init: Init = {}): AiError {
+  return new AiError(code, message, init);
 }
 
 /** Default status table: 401 auth, 402 quota, 403 forbidden, 400/404/409/422 invalid, 413 too-large, 429/529 rate-limit, other unavailable. */
@@ -85,7 +87,7 @@ export function errorText(body: unknown): string {
   return typeof b.message === "string" ? b.message : "";
 }
 
-const clip = (s: string, key: string) => redact(s, key).slice(0, 500);
+const clip = (s: string, key?: string | null) => redact(s, key).slice(0, 500);
 
 /**
  * One HTTP call with safe defaults (no cookies, no cache, no redirects, no
@@ -113,14 +115,14 @@ export async function http<T = unknown>(o: HttpOptions, url: string, r: HttpRequ
       referrerPolicy: "no-referrer",
     });
   } catch (e) {
-    if (r.signal?.aborted || (e as { name?: unknown })?.name === "AbortError") throw fail("cancelled", o.label);
-    throw fail("network", o.label, { detail: clip(String((e as { message?: unknown })?.message ?? e), o.key) });
+    if (r.signal?.aborted || (e as { name?: unknown })?.name === "AbortError") throw fail("cancelled");
+    throw fail("network", "", { detail: clip(String((e as { message?: unknown })?.message ?? e), o.key) });
   }
   let text = "";
   try {
     text = await res.text();
   } catch {
-    if (r.signal?.aborted) throw fail("cancelled", o.label);
+    if (r.signal?.aborted) throw fail("cancelled");
   }
   let parsed: unknown = text;
   try {
@@ -129,25 +131,22 @@ export async function http<T = unknown>(o: HttpOptions, url: string, r: HttpRequ
     /* keep the text */
   }
   if (res.ok) {
-    if (parsed === undefined || typeof parsed !== "object") throw fail("bad-response", o.label, { status: res.status, detail: clip(text, o.key) });
+    if (parsed === undefined || typeof parsed !== "object") throw fail("bad-response", "", { status: res.status, detail: clip(text, o.key) });
     return { status: res.status, body: parsed as T };
   }
   const detail = clip(errorText(parsed) || text || `HTTP ${res.status}`, o.key);
   const wait = retryAfter(res.headers.get("retry-after"));
-  const mapped = o.mapError?.(res.status, parsed, detail, wait);
-  if (mapped) throw mapped;
-  const init: { status: number; detail: string; retryAfterMs?: number } = { status: res.status, detail };
-  if (wait !== undefined) init.retryAfterMs = wait;
-  throw fail(statusCode(res.status), o.label, init);
+  const init: HttpFailure = { status: res.status, detail, ...(wait !== undefined && { retryAfterMs: wait }) };
+  throw o.mapError?.(parsed, init) ?? fail(statusCode(res.status), "", init);
 }
 
 /** Resolves after `ms`, or rejects with "cancelled" when the signal aborts. */
-export function sleep(ms: number, signal: AbortSignal, label: string): Promise<void> {
+export function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    if (signal.aborted) return reject(fail("cancelled", label));
+    if (signal.aborted) return reject(fail("cancelled"));
     const done = () => {
       clearTimeout(t);
-      reject(fail("cancelled", label));
+      reject(fail("cancelled"));
     };
     const t = setTimeout(() => {
       signal.removeEventListener("abort", done);
@@ -159,7 +158,6 @@ export function sleep(ms: number, signal: AbortSignal, label: string): Promise<v
 
 export interface PollOptions<J> {
   readonly signal: AbortSignal;
-  readonly label: string;
   /** One free status read. */
   read(): Promise<J>;
   /** True when the job has finished (either way). */
@@ -184,7 +182,7 @@ export async function poll<J>(o: PollOptions<J>): Promise<J> {
   let failures = 0;
   try {
     for (;;) {
-      await sleep(delay, o.signal, o.label);
+      await sleep(delay, o.signal);
       delay = Math.min(delay * 1.5, o.max ?? 8000);
       let job: J;
       try {
@@ -201,20 +199,8 @@ export async function poll<J>(o: PollOptions<J>): Promise<J> {
   } catch (e) {
     if (o.signal.aborted) {
       o.cancel().catch(() => {});
-      throw fail("cancelled", o.label);
+      throw fail("cancelled");
     }
     throw e;
   }
-}
-
-/**
- * The pixel-art wording general image models get after the user's prompt
- * (spec §4.2). Adapters return it as `sentPrompt`, so provenance shows it.
- */
-export function pixelPrompt(r: AiRequest, plainBackground: boolean): string {
-  const colors = r.palette?.colors ?? [];
-  let s = `${r.prompt}\n\nPixel art, ${r.size.width}×${r.size.height} pixels, hard edges, no anti-aliasing, flat colors`;
-  if (colors.length && colors.length <= 32) s += `, only these colors: ${colors.join(", ")}`;
-  if (plainBackground && r.background === "transparent") s += ", plain single-color background";
-  return `${s}.`;
 }

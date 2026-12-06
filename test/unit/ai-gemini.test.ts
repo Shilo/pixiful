@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chooseRatio, createGeminiProvider } from "../../src/ai/providers/gemini.js";
+import { createGeminiProvider } from "../../src/ai/providers/gemini.js";
+import { chooseRatio } from "../../src/ai/ai-image.js";
 import type { AiFailure, AiRequest } from "../../src/ai/types.js";
 import { KEY, context, fakeFetch, fullMask, json, leaks, queue, raster, readFake } from "./fixtures/ai/harness.js";
 import { POTION_32 } from "./fixtures/ai/samples.js";
@@ -42,7 +43,10 @@ describe("Gemini models", () => {
     const f = fakeFetch(queue(json(200, { models: [{ name: "models/gemini-2.5-flash-image" }, { name: "models/gemini-3-pro-image" }, { name: "models/gemini-2.5-pro" }] })));
     const models = await createGeminiProvider(KEY, { fetch: f }).models(signal);
     expect(models.map((m) => m.id)).toEqual(["gemini-3-pro-image", "gemini-2.5-flash-image"]);
-    expect(models[0]).toMatchObject({ output: "image", edit: "source", transparency: "none", palette: "hint", maxCount: 1 });
+    expect(models[0]).toMatchObject({ kind: "image", edit: "source", palette: "hint" });
+    // Defaults: one image per call, no native transparency.
+    expect(models[0]!.maxCount).toBeUndefined();
+    expect(models[0]!.transparency).toBeUndefined();
     expect(f.calls[0]!.url).toBe(`${BASE}/models?pageSize=1000`);
     expect(f.calls[0]!.headers["x-goog-api-key"]).toBe(KEY);
     expect(f.calls[0]!.url).not.toContain("key=");
@@ -58,7 +62,7 @@ describe("Gemini models", () => {
     };
     const models = await createGeminiProvider(KEY, { fetch: fakeFetch(queue(json(200, list))) }).models(signal);
     expect(models.map((m) => m.id)).toEqual(["gemini-4-flash-image"]);
-    expect(models[0]).toMatchObject({ output: "image", edit: "source" });
+    expect(models[0]).toMatchObject({ kind: "image", edit: "source" });
     const none = await createGeminiProvider(KEY, { fetch: fakeFetch(queue(json(200, { models: [{ name: "models/gemini-4-pro" }] }))) }).models(signal);
     expect(none.map((m) => m.id)).toContain("gemini-nano-banana-2.1");
   });
@@ -99,6 +103,12 @@ describe("Gemini run", () => {
     expect(parts).toHaveLength(2);
     expect(parts[1].inlineData.mimeType).toBe("image/png");
     expect(readFake(parts[1].inlineData.data).png).toEqual({ width: 24, height: 16, scale: 42 });
+  });
+
+  it("box-downscales a source over 1024 pixels instead of sending it whole", async () => {
+    const { calls } = await run({ size: { width: 2048, height: 2048 }, source: raster(2048, 2048) }, ok());
+    const parts = (calls[0]!.body as { contents: { parts: any[] }[] }).contents[0]!.parts;
+    expect(readFake(parts[1].inlineData.data).png).toEqual({ width: 1024, height: 1024, scale: 1 });
   });
 
   it("skips thought parts and accepts snake_case inline data", async () => {

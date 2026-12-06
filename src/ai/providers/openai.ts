@@ -4,10 +4,22 @@
  * General image models: the adapter asks for pixel art in words, and core
  * resamples, snaps and clips. See docs/architecture/ai-providers.md §4.2.
  */
-import { fail, http, pixelPrompt, type HttpOptions } from "../ai-http.js";
-import type { AiCost, AiModelInfo, AiOptionInfo, AiProvider, AiRequest, AiResult, AiRunContext } from "../types.js";
+import { baseUrl } from "../ai-error.js";
+import { fail, http, type HttpFailure, type HttpOptions } from "../ai-http.js";
+import { fitMask, fitSource, type Size } from "../ai-image.js";
+import { listOr, pageFetch, pixelPrompt, tokenCost } from "../ai-shared.js";
+import type { AiModelInfo, AiOptionInfo, AiProvider, AiRequest, AiResult, AiRunContext } from "../types.js";
+import { chooseSize } from "./openai-util.js";
 
-type Size = { width: number; height: number };
+export interface OpenAiOptions {
+  /** An OpenAI-compatible service (https, or http on localhost only). Every model it lists is offered. */
+  readonly baseURL?: string;
+  /** Shown in cost notes. Default "OpenAI". */
+  readonly label?: string;
+  /** The models to offer instead of reading GET /models: ids, or ids with overrides. */
+  readonly models?: readonly (string | (Partial<AiModelInfo> & { readonly id: string }))[];
+  readonly fetch?: typeof fetch;
+}
 
 const QUALITY: AiOptionInfo = {
   id: "quality",
@@ -22,11 +34,8 @@ const QUALITY: AiOptionInfo = {
   hint: "Higher quality takes longer and uses more tokens.",
 };
 
-const FIXED: readonly Size[] = [
-  { width: 1024, height: 1024 },
-  { width: 1536, height: 1024 },
-  { width: 1024, height: 1536 },
-];
+/** GPT Image models take quality, background, output_format and `image[]`; others get the classic Images fields. */
+const isGpt = (id: string) => /^gpt-image-/.test(id);
 
 interface Seed {
   readonly id: string;
@@ -55,97 +64,84 @@ const SEEDS: readonly Seed[] = [
 /** Shut down: never offered even if a list still names them. */
 const RETIRED = /^gpt-image-1(\.5|-mini)?$/;
 
-const info = (s: Seed): AiModelInfo => ({
+const info = (s: Seed, billed?: string): AiModelInfo => ({
   id: s.id,
   label: s.label,
   description: "General images, converted to pixels.",
-  output: "image",
-  edit: "mask",
+  kind: "image",
+  edit: isGpt(s.id) ? "mask" : "source",
   transparency: s.transparent ? "native" : "none",
   palette: "hint",
-  maxCount: 4,
   maxPromptLength: 1000,
-  options: [QUALITY],
-  costHint: "Billed by OpenAI in tokens",
+  ...(isGpt(s.id) && { maxCount: 4, options: [QUALITY] }),
+  ...(billed && { costHint: `Billed by ${billed}` }),
 });
 
 const seedOf = (id: string): Seed =>
-  SEEDS.find((s) => s.id === id) ?? { id, label: id.replace(/^gpt-image-/, "GPT Image ").replace(/-/g, " "), transparent: false };
+  SEEDS.find((s) => s.id === id) ??
+  (isGpt(id) ? { id, label: id.replace(/^gpt-image-/, "GPT Image ").replace(/-/g, " "), transparent: false } : { id, label: id, transparent: false });
 
-/** The supported size closest in aspect ratio to the target (flexible: about 1024² pixels, sides multiples of 16). */
-export function chooseSize(target: Size, flexible = false): Size {
-  const want = Math.min(3, Math.max(1 / 3, target.width / target.height));
-  if (flexible) {
-    const r16 = (n: number) => Math.round(n / 16) * 16;
-    return { width: r16(1024 * Math.sqrt(want)), height: r16(1024 / Math.sqrt(want)) };
-  }
-  let best = FIXED[0]!;
-  for (const s of FIXED) if (Math.abs(Math.log(s.width / s.height / want)) < Math.abs(Math.log(best.width / best.height / want))) best = s;
-  return best;
-}
-
-export function createOpenAiProvider(key: string, opts: { baseURL?: string; fetch?: typeof fetch } = {}): AiProvider {
-  const base = (opts.baseURL ?? "https://api.openai.com/v1").replace(/\/+$/, "");
-  const label = "OpenAI";
+export function createOpenAiProvider(key: string, opts: OpenAiOptions = {}): AiProvider {
+  const compat = !!opts.baseURL;
+  const base = baseUrl(opts.baseURL ?? "https://api.openai.com/v1");
+  const label = opts.label ?? "OpenAI";
+  const billed = compat ? undefined : label;
   const headers = { authorization: `Bearer ${key}` };
-  const conn = (f: typeof fetch): HttpOptions => ({ fetch: f, key, label, mapError });
-  const pageFetch: typeof fetch = opts.fetch ?? ((i, init) => globalThis.fetch(i, init));
+  const conn = (f: typeof fetch): HttpOptions => ({ fetch: f, key, mapError });
 
-  const list = (signal: AbortSignal) => http<{ data?: { id?: unknown }[] }>(conn(pageFetch), `${base}/models`, { headers, signal });
+  const list = async (signal: AbortSignal, f?: typeof fetch) =>
+    ((await http<{ data?: { id?: unknown }[] }>(conn(pageFetch(f ?? opts.fetch)), `${base}/models`, { headers, signal })).body.data ?? [])
+      .map((m) => m.id)
+      .filter((id): id is string => typeof id === "string");
 
   return {
-    async models(signal) {
-      let body: { data?: { id?: unknown }[] };
-      try {
-        body = (await list(signal)).body;
-      } catch (e) {
-        // A compatible service without a model list still gets the seeds; a bad key is reported.
-        if (["auth", "forbidden", "cancelled"].includes((e as { code?: string }).code ?? "")) throw e;
-        return SEEDS.map(info);
-      }
-      const ids = new Set((body.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === "string"));
-      const known = SEEDS.filter((s) => ids.has(s.id)).map(info);
-      // Newer family members the seed table doesn't know yet (skip dated snapshots).
-      const extra = [...ids]
-        .filter((id) => /^gpt-image-/.test(id) && !/-\d{4}-\d{2}-\d{2}$/.test(id) && !RETIRED.test(id) && !SEEDS.some((s) => s.id === id))
-        .sort()
-        .map((id) => info(seedOf(id)));
-      const all = [...known, ...extra];
-      // A compatible service may list its models differently: offer the seeds and let it decide.
-      return all.length ? all : SEEDS.map(info);
+    async models(signal, ctx) {
+      if (opts.models) return opts.models.map((m) => (typeof m === "string" ? info(seedOf(m), billed) : { ...info(seedOf(m.id), billed), ...m }));
+      // A compatible service: every model it lists, never OpenAI's own seeds; a failure is reported.
+      if (compat) return (await list(signal, ctx?.fetch)).map((id) => info(seedOf(id)));
+      return listOr(async () => {
+        const ids = new Set(await list(signal, ctx?.fetch));
+        const known = SEEDS.filter((s) => ids.has(s.id));
+        // Newer family members the seed table doesn't know yet (skip dated snapshots).
+        const extra = [...ids]
+          .filter((id) => isGpt(id) && !/-\d{4}-\d{2}-\d{2}$/.test(id) && !RETIRED.test(id) && !SEEDS.some((s) => s.id === id))
+          .sort()
+          .map(seedOf);
+        const all = [...known, ...extra];
+        return (all.length ? all : SEEDS).map((s) => info(s, billed));
+      }, () => SEEDS.map((s) => info(s, billed)));
     },
 
-    async verify(signal) {
-      await list(signal);
+    async verify(signal, ctx) {
+      await list(signal, ctx?.fetch);
       return {};
     },
 
     async run(r, ctx) {
-      if (r.action) throw fail("unsupported", label);
+      if (r.action) throw fail("unsupported");
+      const gpt = isGpt(r.model);
       const seed = seedOf(r.model);
-      const size = chooseSize(r.size, seed.flexible);
-      const native = seed.transparent;
+      const size = gpt ? chooseSize(r.size, seed.flexible) : { width: 1024, height: 1024 };
+      const native = gpt && seed.transparent;
       const prompt = pixelPrompt(r, !native);
-      const quality = typeof r.options?.quality === "string" ? r.options.quality : "medium";
-      const n = Math.max(1, Math.min(4, Math.floor(r.count) || 1));
-      const sizeText = `${size.width}x${size.height}`;
-      const background = native ? (r.background === "transparent" ? "transparent" : "opaque") : undefined;
+      const n = Math.max(1, Math.floor(r.count) || 1);
+      // GPT Image always answers in base64 and takes its own fields; other models are asked for base64.
+      const fields: Record<string, string | number> = { model: r.model, prompt, n, size: `${size.width}x${size.height}` };
+      if (gpt) {
+        fields.quality = typeof r.options?.quality === "string" ? r.options.quality : "medium";
+        if (native) fields.background = r.background === "transparent" ? "transparent" : "opaque";
+        fields.output_format = "png";
+      } else fields.response_format = "b64_json";
       const o = conn(ctx.fetch);
       ctx.progress({ stage: "sending" });
 
       let box: { x: number; y: number; width: number; height: number } | undefined;
       let body: ImagesResponse;
       if (!r.source) {
-        body = (
-          await http<ImagesResponse>(o, `${base}/images/generations`, {
-            headers,
-            signal: ctx.signal,
-            json: { model: r.model, prompt, n, size: sizeText, quality, ...(background ? { background } : {}), output_format: "png" },
-          })
-        ).body;
+        body = (await http<ImagesResponse>(o, `${base}/images/generations`, { headers, signal: ctx.signal, json: fields })).body;
       } else {
-        const src = r.source;
-        // Integer nearest-neighbor upscale that fits the canvas, centered on a transparent pad.
+        // Sources over 1024 px are box-downscaled first; then an integer nearest-neighbor upscale that fits, centered on a transparent pad.
+        const { raster: src, k } = fitSource(r.source);
         const scale = Math.max(1, Math.floor(Math.min(size.width / src.width, size.height / src.height)));
         const fits = src.width * scale <= size.width && src.height * scale <= size.height;
         const pad = fits ? size : undefined;
@@ -153,15 +149,9 @@ export function createOpenAiProvider(key: string, opts: { baseURL?: string; fetc
         const h = src.height * scale;
         box = fits ? { x: (size.width - w) >> 1, y: (size.height - h) >> 1, width: w, height: h } : undefined;
         const form = new FormData();
-        form.append("model", r.model);
-        form.append("prompt", prompt);
-        form.append("n", String(n));
-        form.append("size", sizeText);
-        form.append("quality", quality);
-        if (background) form.append("background", background);
-        form.append("output_format", "png");
-        form.append("image[]", await ctx.codec.png(src, pad ? { scale, pad } : { scale }), "image.png");
-        if (r.mask) form.append("mask", await ctx.codec.maskPng(r.mask, pad ? { change: "transparent", scale, pad } : { change: "transparent", scale }), "mask.png");
+        for (const [name, value] of Object.entries(fields)) form.append(name, String(value));
+        form.append(gpt ? "image[]" : "image", await ctx.codec.png(src, pad ? { scale, pad } : { scale }), "image.png");
+        if (r.mask) form.append("mask", await ctx.codec.maskPng(fitMask(r.mask, k), pad ? { change: "transparent", scale, pad } : { change: "transparent", scale }), "mask.png");
         body = (await http<ImagesResponse>(o, `${base}/images/edits`, { headers, signal: ctx.signal, form })).body;
       }
       return parse(body, r, ctx, prompt, box, size);
@@ -194,21 +184,18 @@ export function createOpenAiProvider(key: string, opts: { baseURL?: string; fetc
         fit: "resample" as const,
       });
     }
-    if (!images.length) throw fail("bad-response", label);
-    const total = body.usage?.total_tokens;
-    const cost: AiCost =
-      typeof total === "number" ? { units: { amount: total, unit: "tokens" }, note: "Billed by OpenAI" } : { note: "Billed by OpenAI" };
-    return { images, model: r.model, cost, sentPrompt };
+    if (!images.length) throw fail("bad-response");
+    return { images, model: r.model, cost: tokenCost(body.usage?.total_tokens, `Billed by ${label}`), sentPrompt };
   }
 
-  function mapError(status: number, body: unknown, detail: string, retryAfterMs: number | undefined) {
+  function mapError(body: unknown, init: HttpFailure) {
+    const { status, detail } = init;
     const e = (body as { error?: { code?: unknown; type?: unknown } } | undefined)?.error;
     const code = `${typeof e?.code === "string" ? e.code : ""} ${typeof e?.type === "string" ? e.type : ""}`;
-    const init = { status, detail, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) };
-    if (/moderation_blocked|content_policy|safety/.test(code)) return fail("refused", label, init);
-    if (/insufficient_quota|billing_hard_limit/.test(code)) return fail("quota", label, init);
-    if (status === 403) return fail("forbidden", label, init);
-    if (status === 404 || /model_not_found/.test(code)) return fail("unsupported", label, init);
+    if (/moderation_blocked|content_policy|safety/.test(code)) return fail("refused", "", init);
+    if (/insufficient_quota|billing_hard_limit/.test(code)) return fail("quota", "", init);
+    if (status === 403) return fail("forbidden", /verif/i.test(detail) ? `Verify your ${label} organization to use this model, then try again.` : "", init);
+    if (status === 404 || /model_not_found/.test(code)) return fail("unsupported", "", init);
     return undefined;
   }
 }

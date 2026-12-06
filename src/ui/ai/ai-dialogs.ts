@@ -224,7 +224,7 @@ export function confirmNotice(host: AiHost, options: AiOptions, def: AiProviderD
     const origin = h("b", {}, def.origin);
     const what = "Your prompt and, when you change part of the picture, the pixels in and around that area go";
     const paragraph = typeof options.notice === "string" ? h("p", {}, options.notice)
-      : def.auth === "host" ? h("p", {}, `${what} to `, origin, ".")
+      : def.auth !== "key" ? h("p", {}, `${what} to `, origin, ".")
       : h("p", {}, `${what} directly from this browser to `, origin,
         ` using your key. Pixiful has no server and never receives them. ${def.label} bills your account, and its terms apply to what you send and get back. Pixiful is not affiliated with ${def.label}.`);
     const lines = (def.notice ?? []).map((line) => h("p", {}, line));
