@@ -64,9 +64,17 @@ Owns tool state, primary/secondary colors, the active layer and frame, the selec
 
 See ADR-0003 for why Canvas 2D (not WebGL/WebGPU) and ADR-0005 for the measured trade-off.
 
-## UI (`src/ui/workspace.ts`)
+## UI (`src/ui/workspace.ts` and its modules)
 
-Built with plain DOM and the `h()` helper in an open Shadow root. The Editor emits `state`, `pixels`, `overlay`, `history`, `dirty`, and `notice`. The workspace re-renders in a microtask and skips work when a panel's input key is unchanged. Container queries adapt individual controls to the host box. The workspace docks groups by their measured rectangles.
+Built with plain DOM and the `h()` helper in an open Shadow root. The Editor emits `state`, `pixels`, `overlay`, `history`, `dirty`, and `notice`; its setters emit nothing when a value does not change. The workspace re-renders in a microtask and skips work when a panel's input key is unchanged. Container queries adapt individual controls to the host box. The workspace docks groups by their measured rectangles.
+
+`Workspace` holds the state, builds the DOM and renders; feature modules beside it take the workspace as their first argument: `layout.ts` (observers, docking, toasts, Fit), `tool-options.ts`, `colors-panel.ts`, `layers-panel.ts`, `frames-panel.ts`, `thumbnails.ts`, `status.ts`, `popovers.ts`, `main-menu.ts`, `keyboard.ts`, `tooltips.ts`, `host-tools.ts`, `file-io.ts` and the dialogs (`dialogs.ts`, `export-dialog.ts`, `recovery-dialog.ts`). Shared constants and helpers live in `workspace-shared.ts`.
+
+Update rules that keep a render cheap:
+
+- **Layout runs when layout inputs change.** Every layout request goes through `requestLayout()`, which runs one pass at the end of the task. A render asks for a pass only when `layoutKey()` (bar content and labels, shown groups and panels, and the editor state layout reads) differs from the last pass. The ResizeObserver and MutationObserver still lay out on any size change, batched into one animation frame. Add a new input to `layoutKey()` when it can change the chrome's layout without changing a group's size.
+- **Tooltips are described when set.** Set `data-tip` through `h()` or `setTip()`, which also writes the `aria-description` it implies. Writing `dataset.tip` directly leaves the description stale.
+- **Lists are keyed.** Layer rows and frame tiles use `KeyedList` (`keyed.ts`): a row keeps its node, focus and painted thumbnail while its key remains, and only new rows paint.
 
 For a standalone workspace panel, build its live controls with `createSidePanel` or a feature-owned element and register one `PanelDefinition` during workspace construction. The registration supplies its label, icon, initial visibility, and surface. It can also supply a minimum usable height, preferred alignment along the right dock, a focus target, and feature actions. The workspace generates the visibility menus and launcher, observes the mounted panel's size, and adds toolbar shortcuts for panels that start closed. Docking preserves the enabled state, and the launcher and overflow dock move the existing element so its controls retain their state. Animate owns its shared bottom row with Colors. The [Inspector browser fixture](../../test/e2e/fixtures/panel-probe.ts) shows the extension path through the internal workspace constructor.
 
