@@ -10,7 +10,6 @@ import { alt, clear, dropdownButton, h, mod, setTip, shift, tip } from "./dom.js
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
-import type { MenuItem } from "./menu.js";
 import { ANIMATE_PANEL, LAYERS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
@@ -19,7 +18,7 @@ import { placeToast, standaloneToastLanes, Toast } from "./toast.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
 import { paintArtworkPreview } from "./transparency.js";
 import { Viewport } from "./viewport.js";
-import { KeyedList, type KeyedRow } from "./keyed.js";
+import { KeyedList } from "./keyed.js";
 import type { HostController } from "../host/controller.js";
 import { EditRefusedError } from "../errors.js";
 import { refusedError } from "../core/session.js";
@@ -36,6 +35,7 @@ import * as Status from "./status.js";
 import * as OptionsBar from "./tool-options.js";
 import * as ColorsPanel from "./colors-panel.js";
 import * as LayersPanel from "./layers-panel.js";
+import * as FramesPanel from "./frames-panel.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -419,20 +419,20 @@ export class Workspace {
     Popovers.bindPopoverButton(this, layerActions, () => LayersPanel.openLayerMenu(this, layerActions));
 
     // Timeline
-    e.playBtn = iconBtn("play", "Play", tip("Play", "Enter"), () => this.togglePlay());
+    e.playBtn = iconBtn("play", "Play", tip("Play", "Enter"), () => FramesPanel.togglePlay(this));
     e.onionBtn = actions.onion.button;
     e.onionBtn.setAttribute("aria-pressed", "false");
     e.frameList = h("div", { class: "frame-list", role: "listbox", "aria-label": "Frames", "aria-orientation": "horizontal" });
     e.frameDuration = h("input", { type: "number", min: 10, max: 10000, step: 10, "aria-label": "Frame duration in milliseconds", "data-tip": tip("Frame time", undefined, "How long this frame shows, in milliseconds") });
     e.frameDuration.addEventListener("change", () => {
       const id = this.editor.activeFrameId;
-      this.attempt(() => this.setFrameDuration(id, e.frameDuration.value));
+      this.attempt(() => FramesPanel.setFrameDuration(this, id, e.frameDuration.value));
       e.frameDuration.value = String(this.editor.doc.frame(id)?.duration ?? "");
     });
     const wide = <T extends HTMLElement>(el: T) => (el.classList.add("wide-only"), el);
     const frameActions = e.frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
     frameActions.hidden = true;
-    Popovers.bindPopoverButton(this, frameActions, () => this.openFrameMenu(frameActions));
+    Popovers.bindPopoverButton(this, frameActions, () => FramesPanel.openFrameMenu(this, frameActions));
     e.prevFrame = actions.previousFrame.button;
     e.nextFrame = actions.nextFrame.button;
     // The active host clip's name (controller.setClips); hidden without clips.
@@ -493,21 +493,21 @@ export class Workspace {
       ...ANIMATE_PANEL,
       kind: "animate",
       available: () => this.timelineAvailable,
-      present: (open) => this.presentTimeline(open),
+      present: (open) => FramesPanel.presentTimeline(this, open),
       canUseLauncher: () => !!e.timelineControls.hidden,
       changed: (open, user) => {
         if (!open && user) this.framesDismissed = true;
         if (open) {
           this.staleFrameThumbs.all = true;
           this.queueThumbs();
-          this.renderFrames();
-        } else this.stopPlay();
+          FramesPanel.renderFrames(this);
+        } else FramesPanel.stopPlay(this);
       },
       surface: {
         element: e.frames,
         focusTarget: () => e.frameList.querySelector(".frame-current"),
       },
-      menu: () => this.animatePanelItems(),
+      menu: () => FramesPanel.animatePanelItems(this),
     });
     for (const definition of panels) this.registerPanel({ ...definition, kind: "side" });
     this.root.append(style, this.app);
@@ -697,10 +697,10 @@ export class Workspace {
       for (const cls of fallbacks) app.classList.toggle(cls, variant.includes(cls));
       const toolsSmall = variant.includes("tools-collapsed");
       const colorsSmall = variant.includes("short");
-      e.frameActions.hidden = !this.timelineShown || !this.frameMenuItems().length;
+      e.frameActions.hidden = !this.timelineShown || !FramesPanel.frameMenuItems(this).length;
       if (e.frames.scrollWidth > e.frames.clientWidth + 1) {
         app.classList.add("tl-compact");
-        e.frameActions.hidden = !this.timelineShown || !this.frameMenuItems().length;
+        e.frameActions.hidden = !this.timelineShown || !FramesPanel.frameMenuItems(this).length;
       }
       const palette = visible(e.palette);
       const rail = visible(e.rail);
@@ -737,7 +737,7 @@ export class Workspace {
           // compacting the timeline and letting the swatch strip scroll.
           const wasCompact = app.classList.contains("tl-compact");
           app.classList.add("tl-compact");
-          e.frameActions.hidden = !this.timelineShown || !this.frameMenuItems().length;
+          e.frameActions.hidden = !this.timelineShown || !FramesPanel.frameMenuItems(this).length;
           tw = size(frames);
           const width = Math.min(pw.width, bounds.x1 - bounds.x0 - separation - tw.width);
           if (width >= pw.width * 0.7) {
@@ -746,7 +746,7 @@ export class Workspace {
           }
           if (!group && !wasCompact) {
             app.classList.remove("tl-compact");
-            e.frameActions.hidden = !this.timelineShown || !this.frameMenuItems().length;
+            e.frameActions.hidden = !this.timelineShown || !FramesPanel.frameMenuItems(this).length;
           }
         }
         if (group) {
@@ -1060,7 +1060,7 @@ export class Workspace {
     e.frameList.scrollLeft = frameScroll;
     e.quick.scrollLeft = paletteScroll;
     if (this.popoverAnchor === e.frameActions) {
-      const labels = this.frameMenuLabels();
+      const labels = FramesPanel.frameMenuLabels(this);
       if (e.frameActions.hidden || labels !== this.openFrameMenuLabels) {
         Popovers.closePopover(this);
         const shortcut = this.panels.get(ANIMATE_PANEL.id)?.shortcut;
@@ -1069,7 +1069,7 @@ export class Workspace {
     }
     this.layoutFeedback();
     this.syncQuickFade();
-    if (timelineOpen && e.frameList.clientWidth !== this.lastFrameListWidth) this.revealFrame();
+    if (timelineOpen && e.frameList.clientWidth !== this.lastFrameListWidth) FramesPanel.revealFrame(this);
     this.lastFrameListWidth = e.frameList.clientWidth;
     if (app.className !== before) queueMicrotask(() => this.refitChrome());
     const anchor = this.popoverAnchor;
@@ -1224,7 +1224,7 @@ export class Workspace {
       this.drawerTouched = false;
       this.lastLayersKey = "";
       this.lastFramesKey = "";
-      this.stopPlay();
+      FramesPanel.stopPlay(this);
       this.queueRender();
     }));
     sub(ed.events.on("pixels", ({ frameId, layerId, rect, layerProperties }) => {
@@ -1246,13 +1246,13 @@ export class Workspace {
     }));
     sub(ed.events.on("frame", () => {
       // Choosing a frame while playing stops playback on the chosen frame.
-      if (this.playing) this.stopPlay(false);
+      if (this.playing) FramesPanel.stopPlay(this, false);
       // Navigation: the layer thumbnails show the new frame; frame thumbnails are unchanged.
       this.staleLayerThumbs.all = true;
       this.queueThumbs();
     }));
     sub(ed.events.on("history", () => {
-      this.stopPlay();
+      FramesPanel.stopPlay(this);
       this.els.startHint.hidden = true; // the first mark dismisses the hint for good
       this.hasArt = true;
     }));
@@ -1262,7 +1262,7 @@ export class Workspace {
     sub(ed.events.on("refused", (r) => {
       if (!ed.quietRefusals) this.notify(r.message, "info");
     }));
-    this.viewport.onPlaybackTap = () => this.stopPlay();
+    this.viewport.onPlaybackTap = () => FramesPanel.stopPlay(this);
     // Touch: a two-finger tap undoes, a three-finger tap redoes. The notice says what happened.
     this.viewport.onMultiTap = (fingers) => {
       const h = ed.doc.history;
@@ -1286,7 +1286,7 @@ export class Workspace {
     }));
     // A change of clip stops playback where the edit target is.
     sub(ed.events.on("clip", () => {
-      if (this.playing) this.stopPlay(false);
+      if (this.playing) FramesPanel.stopPlay(this, false);
     }));
     sub(ed.events.on("dirty", (d) => {
       e.dirtyDot.hidden = !d;
@@ -1445,11 +1445,11 @@ export class Workspace {
       e.exportBtn.hidden, e.exportBtn.className,
       ed.tool, ed.hostTool, !!(ed.selection || ed.floating), TOOLS.map((t) => ed.toolAllowed(t.id)), this.hostTools.length,
       [...this.panels.values()].map((p) => [p.enabled, p.available, p.canUseLauncher]), !!this.panelPopover,
-      timeline, this.timelineAvailable, timeline && this.frameMenuItems().length, e.clipName.hidden, e.clipName.textContent,
+      timeline, this.timelineAvailable, timeline && FramesPanel.frameMenuItems(this).length, e.clipName.hidden, e.clipName.textContent,
       doc.width, doc.height, doc.layers.length, doc.frames.length, this.paintColors.length,
       doc.can("layers"), doc.can("frames"), doc.can("timing"), e.layerActions.hidden, e.layerProps.hidden,
       e.recoveryBadge.hidden, e.startHint.hidden, e.fit.hidden, e.coords.hidden,
-      this.popoverAnchor === e.frameActions ? this.frameMenuLabels() : null,
+      this.popoverAnchor === e.frameActions ? FramesPanel.frameMenuLabels(this) : null,
     ]);
   }
 
@@ -1526,7 +1526,7 @@ export class Workspace {
     if (this.popover && this.popoverAnchor && !this.popoverAnchor.isConnected) Popovers.closePopover(this);
     ColorsPanel.renderColors(this);
     LayersPanel.renderLayers(this);
-    this.renderFrames();
+    FramesPanel.renderFrames(this);
     Status.renderStatus(this);
     // The layers panel opens by itself the first time a second layer exists.
     if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
@@ -1542,11 +1542,6 @@ export class Workspace {
 
   hostChrome: HostChrome | null = null;
   matchesHostTool = () => false;
-  presentTimeline(open: boolean): void {
-    const hasContext = !this.els.timelineControls.hidden;
-    this.els.frames.hidden = !open && !hasContext;
-    this.els.frames.classList.toggle("context-only", !open && hasContext);
-  }
 
   hostControls!: HostChromeControls;
   timelineControls!: HostChromeControls;
@@ -1708,131 +1703,12 @@ export class Workspace {
   lastPressed: HTMLButtonElement | null = null;
   opacityOut: HTMLOutputElement | null = null;
 
-  revealFrame(tile = this.els.frameList.querySelector<HTMLElement>(".frame-current")): void {
-    const list = this.els.frameList;
-    if (!tile || !list.clientWidth) return;
-    const track = list.getBoundingClientRect();
-    const frame = tile.getBoundingClientRect();
-    if (frame.left < track.left || frame.right > track.right + 1) {
-      list.scrollLeft += (frame.left + frame.right - track.left - track.right) / 2;
-    }
-  }
-
   lastFrameListWidth = 0;
   lastFramesKey = "";
-
-  renderFrames(): void {
-    const ed = this.editor;
-    const doc = ed.doc;
-    const e = this.els;
-    // With host clips the filmstrip shows the active clip's positions in order: a repeated source frame
-    // has a tile per position, and each tile edits that source frame. With clips but none active, none.
-    const clipped = ed.clips !== null;
-    const clip = ed.activeClip;
-    const tiles: FrameTile[] = clipped
-      ? (clip?.occurrences ?? []).flatMap((o, i, all): FrameTile[] => {
-          if (!doc.frame(o.frameId)) return [];
-          const first = all.findIndex((x) => x.frameId === o.frameId);
-          const label = o.label ?? String(i + 1);
-          const name = `${clip!.name}, ${i + 1} of ${all.length}${o.label ? ` (${o.label})` : ""}: frame ${doc.frameIndex(o.frameId) + 1}${first < i ? `, the same frame as ${first + 1}` : ""}`;
-          return [{ id: o.frameId, occ: i, label, name, repeat: first < i }];
-        })
-      : doc.frames.map((f, i) => ({ id: f.id, occ: null, label: String(i + 1), name: `Frame ${i + 1}`, repeat: false }));
-    const isCurrent = (t: { id: string; occ: number | null }) => (t.occ !== null ? t.occ === ed.activeOccurrence : t.id === ed.activeFrameId);
-    const noClip = clipped && !clip;
-    e.clipName.hidden = !clipped || !e.timelineControls.hidden;
-    e.clipName.textContent = clipped ? (clip?.name ?? "No clip") : "";
-    e.frameList.setAttribute("aria-label", clipped ? (clip ? `${clip.name}: frames` : "No clip") : "Frames");
-    for (const b of [e.prevFrame, e.nextFrame, e.playBtn]) b.disabled = noClip;
-    const active = doc.frame(ed.activeFrameId);
-    if (active && this.root.activeElement !== e.frameDuration) e.frameDuration.value = String(active.duration);
-    // Every tile is built from these: a change rebuilds them all (the document event clears the key).
-    const key = JSON.stringify([clipped, doc.width, doc.height, doc.can("frames")]);
-    const hadFocus = !!this.root.activeElement && e.frameList.contains(this.root.activeElement);
-    let list = this.frameTiles;
-    if (key !== this.lastFramesKey || !list) {
-      this.lastFramesKey = key;
-      this.lastTilesKey = "";
-      list?.reset();
-      clear(e.frameList);
-      list = this.frameTiles = new KeyedList(e.frameList, (t) => `${t.occ ?? ""}:${t.id}`, (t) => this.frameTile(t, isCurrent(t)));
-    }
-    const tilesKey = JSON.stringify(tiles);
-    const moved = tilesKey !== this.lastTilesKey;
-    if (moved) {
-      this.lastTilesKey = tilesKey;
-      const created = new Set(list.update(tiles));
-      // A new tile's thumbnail is blank: paint it. Tiles that stay keep theirs.
-      for (const t of tiles) if (created.has(`${t.occ ?? ""}:${t.id}`)) this.staleFrameThumbs.ids.add(t.id);
-      if (created.size) this.queueThumbs();
-    }
-    // The selection: patch tiles in place.
-    for (const t of e.frameList.querySelectorAll<HTMLElement>(".frame")) {
-      const on = isCurrent({ id: t.dataset.id!, occ: t.dataset.occ !== undefined ? Number(t.dataset.occ) : null });
-      if (t.classList.contains("frame-current") === on) continue;
-      t.classList.toggle("frame-current", on);
-      t.setAttribute("aria-selected", String(on));
-      t.tabIndex = on ? 0 : -1;
-      if (on) {
-        this.revealFrame(t);
-        if (e.frameList.contains(this.root.activeElement)) t.focus({ preventScroll: true });
-      }
-    }
-    if (!moved) return;
-    this.revealFrame();
-    // The focused tile went with its frame: focus stays in the strip, on the current tile.
-    if (hadFocus && !e.frameList.contains(this.root.activeElement)) e.frameList.querySelector<HTMLElement>(".frame-current")?.focus();
-  }
 
   /** The frame tiles, keyed by position and frame: a tile and its thumbnail live as long as both stay. */
   frameTiles: KeyedList<FrameTile> | null = null;
   lastTilesKey = "";
-
-  /** One filmstrip tile: a frame, or a position of the active clip. */
-  frameTile(tile: FrameTile, current: boolean): KeyedRow<FrameTile> {
-    const ed = this.editor;
-    const doc = ed.doc;
-    const c = h("canvas", { class: "artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-frame": tile.id });
-    const label = h("span", {}, tile.label);
-    const btn = h(
-      "button",
-      {
-        type: "button",
-        class: `frame${current ? " frame-current" : ""}${tile.repeat ? " frame-repeat" : ""}`,
-        role: "option",
-        "aria-selected": String(current),
-        tabindex: current ? 0 : -1,
-        "aria-label": tile.name,
-        "data-id": tile.id,
-        ...(tile.occ !== null ? { "data-occ": String(tile.occ) } : {}),
-        onclick: () => (tile.occ !== null ? ed.selectOccurrence(tile.occ) : ed.setActiveFrame(tile.id)),
-        draggable: String(tile.occ === null && doc.can("frames")),
-      },
-      c,
-      h("span", { class: "num" }, label),
-    );
-    let index = 0;
-    // Reordering is for the document's own frames; a clip's order is the host's.
-    if (tile.occ === null && doc.can("frames")) {
-      btn.addEventListener("dragstart", (ev) => ev.dataTransfer?.setData("text/x-frame", tile.id));
-      btn.addEventListener("dragover", (ev) => {
-        if ([...(ev.dataTransfer?.types ?? [])].includes("text/x-frame")) ev.preventDefault();
-      });
-      btn.addEventListener("drop", (ev) => {
-        const id = ev.dataTransfer?.getData("text/x-frame");
-        if (id) this.attempt(() => doc.moveFrame(id, index));
-      });
-    }
-    return {
-      node: btn,
-      update: (next, i) => {
-        index = i;
-        if (btn.getAttribute("aria-label") !== next.name) btn.setAttribute("aria-label", next.name);
-        if (label.textContent !== next.label) label.textContent = next.label;
-        btn.classList.toggle("frame-repeat", next.repeat);
-      },
-    };
-  }
 
   queueThumbs(): void {
     if (this.thumbsQueued) return;
@@ -1938,54 +1814,12 @@ export class Workspace {
   }
 
   togglePlay(): void {
-    if (this.playing) return this.stopPlay();
-    const ed = this.editor;
-    // The document's frames, or the active host clip's positions (nothing with clips but none active).
-    let seq = ed.playSequence();
-    if (seq.length < 2) return;
-    ed.commitFloating();
-    this.els.playBtn.innerHTML = icon("pause");
-    this.els.playBtn.setAttribute("aria-label", "Pause");
-    // Deadline-based: each step is due at a cumulative time; overdue steps are skipped so playback keeps
-    // real time even when a frame paints slowly. The cursor is a position in the sequence, so a frame a
-    // clip repeats plays at each of its positions.
-    let i = ed.playStart(seq);
-    ed.setPlayFrame(seq[i]!.frameId, seq[i]!.occurrence);
-    let due = performance.now() + seq[i]!.duration;
-    const tick = () => {
-      seq = ed.playSequence();
-      if (seq.length < 2) return this.stopPlay();
-      if (i >= seq.length) i = 0;
-      const now = performance.now();
-      let guard = 0;
-      while (now >= due && guard++ < seq.length * 4) {
-        i = (i + 1) % seq.length;
-        due += seq[i]!.duration;
-      }
-      if (guard >= seq.length * 4) due = now + seq[i]!.duration;
-      ed.setPlayFrame(seq[i]!.frameId, seq[i]!.occurrence);
-      this.playing = window.setTimeout(tick, Math.max(4, due - performance.now()));
-    };
-    this.playing = window.setTimeout(tick, Math.max(4, due - performance.now()));
-    this.viewport.setPlaying(true);
-    this.announce("Playing");
+    return FramesPanel.togglePlay(this);
   }
 
   /** Stops playback. `keepShown` (standalone only) leaves the timeline on the frame that was showing. */
   stopPlay(keepShown = true): void {
-    if (!this.playing) return;
-    clearTimeout(this.playing);
-    this.playing = 0;
-    const ed = this.editor;
-    const shown = ed.playFrameId;
-    ed.setPlayFrame(null);
-    // Standalone: the timeline stays on the frame playback stopped at. Host
-    // sessions keep the edit target where it was (pause reviews, then restores).
-    if (keepShown && shown && !ed.doc.host) ed.setActiveFrame(shown);
-    this.viewport.setPlaying(false);
-    this.announce("Stopped");
-    this.els.playBtn.innerHTML = icon("play");
-    this.els.playBtn.setAttribute("aria-label", "Play");
+    return FramesPanel.stopPlay(this, keepShown);
   }
 
   notify(message: string, tone: "info" | "error" = "info"): void {
@@ -2027,10 +1861,6 @@ export class Workspace {
 
   openFrameMenuLabels = "";
 
-  frameMenuLabels(items = this.frameMenuItems()): string {
-    return items.map((item) => typeof item === "string" ? item : "label" in item ? item.label : item.note).join("|");
-  }
-
   createPanelActions() {
     const ed = this.editor;
     const layers = () => ed.doc.can("layers");
@@ -2047,60 +1877,6 @@ export class Workspace {
         allowed: () => !this.viewport.hasDisplay, checkbox: () => ed.onionSkin,
         run: () => ed.setOnionSkin(!ed.onionSkin) }),
     };
-  }
-
-  animatePanelItems(overflowOnly = false): MenuItem[] {
-    const ed = this.editor;
-    const doc = ed.doc;
-    const { previousFrame, nextFrame, onion, newFrame, duplicateFrame, deleteFrame } = this.panelActions;
-    const groups: MenuItem[][] = [
-      [
-        ...(!overflowOnly ? [{
-          label: ed.playing ? "Pause" : "Play", icon: ed.playing ? "pause" as const : "play" as const,
-          disabled: !ed.playing && ed.playSequence().length < 2, run: () => this.togglePlay(),
-        }] : []),
-        ...previousFrame.items(overflowOnly), ...nextFrame.items(overflowOnly),
-      ],
-      onion.items(overflowOnly),
-      [
-        ...(!overflowOnly ? newFrame.items() : []), ...duplicateFrame.items(overflowOnly),
-        ...(doc.can("timing") && (!overflowOnly || !this.els.frameDuration.getClientRects().length)
-          ? [{ label: "Frame duration…", icon: "duration" as const, run: () => this.openDurationDialog() }] : []),
-      ],
-      doc.can("frames") ? [
-        { label: "Move earlier", icon: "prev" as const, disabled: doc.frameIndex(ed.activeFrameId) <= 0, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) - 1) },
-        { label: "Move later", icon: "next" as const, disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
-      ] : [],
-      deleteFrame.items(overflowOnly),
-    ];
-    return groups.filter((group) => group.length).flatMap((group, index) => index ? ["sep" as const, ...group] : group);
-  }
-
-  frameMenuItems(): MenuItem[] {
-    return this.animatePanelItems(true);
-  }
-
-  openFrameMenu(anchor: HTMLElement): void {
-    const items = this.frameMenuItems();
-    if (!items.length) return;
-    this.openFrameMenuLabels = this.frameMenuLabels(items);
-    Popovers.menu(this, anchor, items, "above");
-  }
-
-  openDurationDialog(): void {
-    const f = this.editor.doc.frame(this.editor.activeFrameId);
-    if (!f) return;
-    const input = h("input", { type: "number", min: 10, max: 10000, step: 10, value: f.duration, "aria-label": "Duration in milliseconds" });
-    Dialogs.dialog(this, "Frame duration", h("div", { class: "row" }, h("span", {}, "Duration"), input, h("span", { class: "muted" }, "ms")), [
-      { label: "Cancel", run: () => {} },
-      { label: "Set", primary: true, run: () => this.setFrameDuration(f.id, input.value) },
-    ]);
-  }
-
-  setFrameDuration(id: string, value: string): void {
-    const ms = Number(value);
-    if (!Number.isFinite(ms) || ms < 10 || ms > 10000) throw new Error("Enter a duration from 10 to 10000 ms.");
-    this.editor.doc.setFrameDuration(id, ms);
   }
 
   // ================================================================== dialogs
@@ -2423,8 +2199,8 @@ export class Workspace {
         setTool: (t) => this.setTool(t),
         undoAnnounced: () => this.undoAnnounced(),
         redoAnnounced: () => this.redoAnnounced(),
-        togglePlay: () => this.togglePlay(),
-        stopPlay: () => this.stopPlay(),
+        togglePlay: () => FramesPanel.togglePlay(this),
+        stopPlay: () => FramesPanel.stopPlay(this),
         get isPlaying() {
           return ws.playing !== 0;
         },
@@ -2453,7 +2229,7 @@ export class Workspace {
     cancelAnimationFrame(this.layerRevealFrame);
     this.hostController?.dispose();
     this.hostController = null;
-    this.stopPlay();
+    FramesPanel.stopPlay(this);
     this.noticeToast.hide();
     while (Popovers.dismissTransient(this, true)) { /* Close from the innermost surface out. */ }
     for (const d of this.disposers) d();

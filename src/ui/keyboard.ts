@@ -10,6 +10,7 @@ import * as Popovers from "./popovers.js";
 import * as FileIO from "./file-io.js";
 import type { Workspace } from "./workspace.js";
 import * as Status from "./status.js";
+import * as FramesPanel from "./frames-panel.js";
 
 export function onKey(ws: Workspace, ev: KeyboardEvent): void {
   ws.lastPressed = null; // the keyboard is in use: a later dialog returns focus to the focused control
@@ -150,7 +151,7 @@ export function onKey(ws: Workspace, ev: KeyboardEvent): void {
   }
   if (ev.key === "Enter") {
     if (ed.floating) return handled(() => void ed.placeFloating());
-    if (ed.doc.frames.length > 1) return handled(() => ws.togglePlay());
+    if (ed.doc.frames.length > 1) return handled(() => FramesPanel.togglePlay(ws));
     return;
   }
   if (ev.key === "Escape") {
