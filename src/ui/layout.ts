@@ -768,7 +768,11 @@ export function layoutKey(ws: Workspace): string {
     e.exportBtn.hidden, e.exportBtn.className,
     ed.tool, ed.hostTool, !!(ed.selection || ed.floating), TOOLS.map((t) => ed.toolAllowed(t.id)), ws.hostTools.length,
     [...ws.panels.values()].map((p) => [p.enabled, p.available, p.canUseLauncher]), !!ws.panelPopover,
-    timeline, ws.timelineAvailable, timeline && FramesPanel.frameMenuItems(ws).length, e.clipName.hidden, e.clipName.textContent,
+    // The docked timeline has a fixed width, so the ResizeObserver never sees its content change:
+    // key on what fills it (tiles, which include a host clip's repeated frames, and the actions
+    // that are shown). These are read without layout; overflow is decided by layoutChrome.
+    timeline, ws.timelineAvailable, e.frameList.childElementCount, e.frameDuration.hidden,
+    Object.values(ws.panelActions).map((action) => action.button.hidden), e.clipName.hidden, e.clipName.textContent,
     doc.width, doc.height, doc.layers.length, doc.frames.length, ws.paintColors.length,
     doc.can("layers"), doc.can("frames"), doc.can("timing"), e.layerActions.hidden, e.layerProps.hidden,
     e.recoveryBadge.hidden, e.startHint.hidden, e.fit.hidden, e.coords.hidden,
