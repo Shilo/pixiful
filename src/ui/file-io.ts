@@ -9,6 +9,7 @@ import { ANIMATE_PANEL } from "./panels.js";
 import { maxExportScale } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import type { Workspace } from "./workspace.js";
+import * as HostTools from "./host-tools.js";
 
 export function newDocument(ws: Workspace, width: number, height: number, background?: Color): void {
   ws.editor.doc.requireCapability("replaceDocument");
@@ -233,7 +234,7 @@ export async function save(ws: Workspace): Promise<boolean> {
     return false;
   } finally {
     ws.saving = false;
-    ws.renderSaveButton();
+    HostTools.renderSaveButton(ws);
   }
 }
 
