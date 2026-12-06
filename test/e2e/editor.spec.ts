@@ -295,6 +295,108 @@ test.describe("standalone editor", () => {
     });
   }
 
+  for (const touch of [false, true]) {
+    test.describe(`first-open Layers names with ${touch ? "touch" : "mouse"}`, () => {
+      test.use({ hasTouch: touch, viewport: { width: touch ? 500 : 820, height: 700 } });
+
+      for (const names of [
+        ["Layer 1"],
+        ["iiiiiiiiiiiiiiiiii", "MMMMMM"],
+        ["", "  ", "2. [Ink] / #!"],
+        ["A", "العربية", "עברית", "नमस्ते", "背景レイヤー", "cafe\u0301", "👩🏽‍🎨✨"],
+        ["Ink", "Wide-W".repeat(18), "Foreground"],
+      ]) {
+        test(`layers: size for ${JSON.stringify(names)}`, async ({ page }) => {
+          await openApp(page);
+          const ed = shadow(page);
+          await ed.evaluate(async (el, titles) => {
+            const editor = el as HTMLElement & { getProject(): Promise<Blob>; loadProject(project: object): Promise<void> };
+            const project = await (await editor.getProject()).text().then(JSON.parse);
+            project.layers = titles.map((name, i) => ({
+              ...project.layers[0], id: `test-layer-${i}`, name, visible: i !== 1, locked: i === 1,
+            }));
+            await editor.loadProject(project);
+          }, names);
+          await ed.getByRole("button", { name: "Layers", exact: true }).click();
+          const panel = ed.getByRole("complementary", { name: "Layers" });
+          const { cap, minimum } = await panel.evaluate((el) => {
+            const style = getComputedStyle(el);
+            return { cap: parseFloat(style.getPropertyValue("--pixiful-panel-preferred-w")), minimum: parseFloat(style.minWidth) };
+          });
+          const initial = (await panel.boundingBox())!.width;
+          await expect(panel.locator(".layer")).toHaveCount(names.length);
+          const requiredWidths: number[] = [];
+          for (const row of await panel.locator(".layer").all()) {
+            await row.locator(".layer-select").focus();
+            const slack = await row.locator(".name").evaluate((el) => {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              return el.getBoundingClientRect().width - range.getBoundingClientRect().width - 16;
+            });
+            requiredWidths.push(initial - slack);
+          }
+          const expected = Math.max(minimum, Math.min(cap, Math.ceil(Math.max(...requiredWidths) - 0.02)));
+          expect(Math.abs(initial - expected)).toBeLessThanOrEqual(1);
+        });
+      }
+    });
+  }
+
+  test("layers: auto-open includes the widest name below the scroll fold", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 480 });
+    await openApp(page);
+    const ed = shadow(page);
+    const panel = ed.getByRole("complementary", { name: "Layers" });
+    await expect(panel).toBeHidden();
+    const title = "Wide outline";
+    await ed.evaluate(async (el, name) => {
+      const editor = el as HTMLElement & { getProject(): Promise<Blob>; loadProject(project: object): Promise<void> };
+      editor.style.setProperty("--pixiful-panel-initial-max-w", "250px");
+      const project = await (await editor.getProject()).text().then(JSON.parse);
+      project.layers = Array.from({ length: 24 }, (_, i) => ({
+        ...project.layers[0], id: `test-layer-${i}`, name: i === 0 ? name : `${i}`,
+      }));
+      await editor.loadProject(project);
+    }, title);
+    const row = panel.getByRole("button", { name: title, exact: true });
+    await expect(panel).toBeVisible();
+    await expect(row).not.toBeInViewport();
+    const width = (await panel.boundingBox())!.width;
+    expect(width).toBeLessThan(250);
+    await row.focus();
+    const slack = await row.locator(".name").evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return el.getBoundingClientRect().width - range.getBoundingClientRect().width - 16;
+    });
+    expect(slack).toBeGreaterThanOrEqual(0);
+    expect(slack).toBeLessThan(1.1);
+  });
+
+  test("layers: a temporary host limit does not become the first-open width cap", async ({ page }) => {
+    await page.setViewportSize({ width: 650, height: 700 });
+    await openApp(page);
+    const ed = shadow(page);
+    await ed.evaluate(async (el) => {
+      const editor = el as HTMLElement & { getProject(): Promise<Blob>; loadProject(project: object): Promise<void> };
+      editor.style.setProperty("--pixiful-panel-initial-max-w", "400px");
+      const project = await (await editor.getProject()).text().then(JSON.parse);
+      project.layers[0].name = "Foreground with detailed outlines and lighting effects".repeat(2);
+      await editor.loadProject(project);
+    });
+    await ed.getByRole("button", { name: "Layers", exact: true }).click();
+    const panel = ed.getByRole("complementary", { name: "Layers" });
+    const width = async () => (await panel.boundingBox())!.width;
+    expect(await width()).toBe(325);
+    await page.setViewportSize({ width: 880, height: 700 });
+    await expect.poll(width).toBe(400);
+    const handle = panel.getByRole("separator", { name: "Layers width" });
+    await handle.press("End");
+    await expect.poll(width).toBe(440);
+    await handle.press("Home");
+    await expect.poll(width).toBe(132);
+  });
+
   test.describe("touch Layers panel", () => {
     test.use({ hasTouch: true, viewport: { width: 500, height: 700 } });
 

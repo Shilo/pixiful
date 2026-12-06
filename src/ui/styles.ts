@@ -529,11 +529,17 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .layer-props input[type="range"] { grid-column: 1 / -1; width: 100%; min-width: 0; }
 .layer-props output { text-align: end; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* Measure names with both action columns and the name's 16px fade in the width budget. */
+/* Measure the configured initial cap separately from the current host and drag limits. */
+:is(.app, .dock-overflow, .panel-chip-content) > aside.panel[data-measuring-layers] {
+  width: var(--pixiful-panel-preferred-w); min-width: 0; max-width: none;
+}
+/* Include available row actions and leave the name's 16px fade clear of the text. */
 .panel[data-measuring-layers] .layer-list { overflow-x: hidden; }
 .panel[data-measuring-layers] .layer {
-  width: max-content; grid-template-columns: max-content repeat(2, var(--pixiful-ctl)); padding-right: 16px;
+  width: max-content; grid-template-columns: max-content; grid-auto-flow: column;
 }
+.panel[data-measuring-layers] .layer .name { padding-inline-end: 16px; }
+.panel[data-measuring-layers] .layer button.icon { display: inline-flex; }
 .panel[data-measuring-layers] .layer .sub { display: none; }
 
 /* timeline */

@@ -2531,14 +2531,15 @@ export class Workspace {
 
   private fitLayerPanelOnce(): void {
     const { drawer, layerList } = this.els;
-    if (!this.drawerOpen || this.drawerInitialFit || !layerList.firstElementChild) return;
-    const preferredWidth = drawer.offsetWidth;
-    if (!preferredWidth) return;
+    if (!this.drawerOpen || this.drawerInitialFit || !layerList.firstElementChild || !drawer.offsetWidth) return;
     drawer.dataset.measuringLayers = "";
+    const preferredWidth = parseFloat(getComputedStyle(drawer).width);
     let rowWidth = 0;
-    for (const row of layerList.children) rowWidth = Math.max(rowWidth, (row as HTMLElement).offsetWidth);
-    const { paddingLeft, paddingRight } = getComputedStyle(layerList);
-    const chrome = drawer.offsetWidth - layerList.clientWidth + parseFloat(paddingLeft) + parseFloat(paddingRight);
+    for (const row of layerList.children) rowWidth = Math.max(rowWidth, parseFloat(getComputedStyle(row).width));
+    const listStyle = getComputedStyle(layerList);
+    const chrome = preferredWidth - parseFloat(listStyle.width)
+      + (layerList.offsetWidth - layerList.clientWidth)
+      + parseFloat(listStyle.paddingLeft) + parseFloat(listStyle.paddingRight);
     delete drawer.dataset.measuringLayers;
     const fitWidth = Math.min(preferredWidth, Math.ceil(rowWidth + chrome));
     drawer.style.setProperty("--pixiful-panel-fit-w", `${fitWidth}px`);
