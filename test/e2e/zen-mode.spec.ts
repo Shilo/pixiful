@@ -47,16 +47,16 @@ const hoverIn = (editor: Locator, moves: Array<{ x: number; y: number; type?: st
   }, moves);
 
 /** The editor inside a page at left 100, top 80, 720 × 520, so the pointer can leave it. */
-async function embed(page: Page) {
+async function embed(page: Page, options: Record<string, unknown> = {}) {
   await page.goto("healthz");
-  await page.evaluate(async () => {
+  await page.evaluate(async (opts) => {
     const modulePath = "/lib/index.js";
     const { createPixelEditor }: typeof import("../../src/index.js") = await import(modulePath);
     const box = document.createElement("div");
     box.style.cssText = "position:absolute;left:100px;top:80px;width:720px;height:520px";
     document.body.replaceChildren(box);
-    await createPixelEditor(box, {});
-  });
+    await createPixelEditor(box, opts);
+  }, options);
   const editor = page.locator("pixiful-editor");
   const rail = editor.getByRole("toolbar", { name: "Tools" });
   await expect(rail).toBeVisible();
@@ -417,6 +417,75 @@ test.describe("zen mode on desktop", () => {
     expect(await peek(editor)).toBe("");
   });
 
+  test("the controls that stay never trigger a peek and never move", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    const exit = editor.getByRole("button", { name: "Exit zen mode", exact: true });
+    // An edit brings Undo and Redo into the bar.
+    const a = await docToClient(page, 4, 4);
+    await page.mouse.click(a.x, a.y);
+    await editor.locator(".stage canvas").focus();
+    await page.keyboard.press("f");
+    await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeHidden();
+    const box = (await exit.boundingBox())!;
+    // Resting on Exit, inside the top strip, is reaching for Exit: no peek.
+    await page.mouse.move(box.x + box.width / 2, box.y + 4);
+    await page.waitForTimeout(700);
+    expect(await peek(editor)).toBe("");
+    // A top peek from elsewhere brings Undo back after Exit, so Exit stays put and live.
+    const { width } = page.viewportSize()!;
+    await page.mouse.move(width / 2, 4);
+    await expect.poll(() => peek(editor)).toContain("top");
+    await expect(editor.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
+    expect((await exit.boundingBox())!.x).toBe(box.x);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await exit.click();
+    await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeVisible();
+    expect((await pixelAt(page, 4, 4))[3]).toBe(255);
+  });
+
+  test("keyboard users reach each hidden edge through its handle", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    const colors = editor.getByRole("toolbar", { name: "Colors" });
+    await page.keyboard.press("f");
+    await expect(colors).toBeHidden();
+    const handle = editor.locator('.zen-handle[data-edge="bottom"]');
+    // Without touch the handle cannot be seen or pressed until it has keyboard focus.
+    expect(await handle.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe("none");
+    await handle.focus();
+    await page.keyboard.press("Enter");
+    await expect(colors).toBeVisible();
+    // Focus moves into the revealed controls, and the peek stays while it is there.
+    await expect.poll(() => editor.evaluate((el) => !!el.shadowRoot!.activeElement?.closest(".palette, .zoom, .bar"))).toBe(true);
+    await page.waitForTimeout(1000);
+    await expect(colors).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(colors).toBeHidden();
+    expect(await peek(editor)).toBe("");
+  });
+
+  test("a middle-button pan keeps the peek; a press to draw ends it", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    const rail = editor.getByRole("toolbar", { name: "Tools" });
+    await page.keyboard.press("f");
+    await expect(rail).toBeHidden();
+    const { height } = page.viewportSize()!;
+    await page.mouse.move(2, height / 2);
+    await expect.poll(() => peek(editor)).toBe("left");
+    const box = (await rail.boundingBox())!;
+    const x = box.x + box.width + 20;
+    await page.mouse.move(x, height / 2);
+    await page.mouse.down({ button: "middle" });
+    await page.mouse.move(x + 10, height / 2 + 10);
+    await page.mouse.up({ button: "middle" });
+    expect(await peek(editor)).toBe("left");
+    await page.mouse.down();
+    await page.mouse.up();
+    expect(await peek(editor)).toBe("");
+  });
+
   test("a pen hovering at an edge rests a little longer before the peek", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
@@ -457,6 +526,19 @@ test.describe("zen mode inside a page", () => {
     // 20 px inside the editor's left edge: within the strip.
     await page.mouse.move(400, 340);
     await page.mouse.move(120, 340);
+    await expect(rail).toBeVisible();
+  });
+
+  test("with minimal chrome, pointing at Exit zen mode never covers it with a peek", async ({ page }) => {
+    const { editor, rail } = await embed(page, { chrome: "minimal" });
+    const exit = editor.getByRole("button", { name: "Exit zen mode", exact: true });
+    await expect(exit).toBeVisible();
+    const box = (await exit.boundingBox())!;
+    await page.mouse.move(400, 340);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(700);
+    expect(await peek(editor)).toBe("");
+    await exit.click();
     await expect(rail).toBeVisible();
   });
 
@@ -681,5 +763,11 @@ test.describe("zen mode on a touch tablet", () => {
     await right.tap();
     await expect(editor.getByRole("complementary", { name: "Layers" })).toBeVisible();
     await expect(rail).toBeVisible();
+    // A mouse on the same touch laptop peeks the top and leaves: the handle-opened edges stay.
+    await hoverIn(editor, [{ x: 600, y: 400 }, { x: 600, y: 4 }]);
+    await expect.poll(() => peek(editor)).toContain("top");
+    await hoverIn(editor, [{ x: 600, y: 400 }]);
+    await expect.poll(() => peek(editor), { timeout: 3000 }).not.toContain("top");
+    expect((await peek(editor)).split(" ").sort()).toEqual(["left", "right"]);
   });
 });

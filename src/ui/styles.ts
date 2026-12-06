@@ -673,18 +673,25 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .zen-handle[data-edge="right"] { right: var(--pixiful-zen-inset, calc(var(--pixiful-safe-r) + 8px)); }
 .zen-handle:is([data-edge="top"], [data-edge="bottom"])::before { width: 36px; height: 5px; }
 .zen-handle:is([data-edge="left"], [data-edge="right"])::before { width: 5px; height: 36px; }
-.app.stroking > .zen-handle { opacity: 0; pointer-events: none; }
-/* A press racing a pointer reveal reaches the artwork, not a control that just appeared. */
-.app.zen-mode[data-zen-fresh] > [data-zen-shown] { pointer-events: none; }
+/* A press racing a pointer reveal reaches the artwork, not a control that just appeared
+   (the controls that never left stay live). */
+.app.zen-mode > [data-zen-shown][data-zen-fresh]:not(.lead, .trail),
+.app.zen-mode > .lead[data-zen-shown][data-zen-fresh] .hist,
+.app.zen-mode > .trail[data-zen-shown][data-zen-fresh] > :not(.save-btn, .close-btn) { pointer-events: none; }
 @keyframes pixiful-zen-intro { 0%, 100% { opacity: 0.55; } 25%, 75% { opacity: 1; } 50% { opacity: 0.55; } }
 .app[data-zen-intro] > .zen-handle::before { animation: pixiful-zen-intro 1.2s var(--pixiful-ease); }
 @media (prefers-reduced-motion: reduce) {
   .app.zen-mode > .float { transition: none !important; }
   .app[data-zen-intro] > .zen-handle::before { animation: none; opacity: 1; }
 }
+/* Without touch the handles are for the keyboard only: in the Tab order, seen when focused. */
+.app.zen-mode > .zen-handle:not([hidden]) { display: block; opacity: 0; pointer-events: none; }
+.app.zen-mode > .zen-handle:not([hidden]):focus-visible { opacity: 1; }
 @media (any-pointer: coarse) {
-  .app.zen-mode > .zen-handle:not([hidden]) { display: block; }
+  .app.zen-mode > .zen-handle:not([hidden]) { opacity: 1; pointer-events: auto; }
 }
+/* Handles step aside during a stroke, like the rest of the chrome. */
+.app.zen-mode.stroking > .zen-handle:not([hidden]) { opacity: 0; pointer-events: none; }
 .app[data-host-session].zen-mode .bar.lead { background: var(--pixiful-surface); border-color: var(--pixiful-border); box-shadow: var(--pixiful-shadow); pointer-events: auto; }
 .app[data-host-session].zen-mode .bar.lead .doc-btn::before { content: none; }
 

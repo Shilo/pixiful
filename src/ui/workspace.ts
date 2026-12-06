@@ -390,7 +390,8 @@ export class Workspace {
     e.redo.classList.add("hist");
     e.exitZen = iconBtn("scan", "Exit zen mode", tip("Exit zen mode", "F"), () => this.setZenMode(false), { class: "icon zen-exit", "aria-pressed": "true" });
     e.exitZen.hidden = true;
-    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, h("span", { class: "sep hist" }), e.undo, e.redo, e.exitZen);
+    // Exit sits next to the Main menu so a top peek bringing back Undo and Redo never moves it.
+    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, e.exitZen, h("span", { class: "sep hist" }), e.undo, e.redo);
 
     // Active tool and its main option. Each layout uses the same options trigger.
     const toolOptionsButton = (className: string) => {
@@ -570,7 +571,10 @@ export class Workspace {
       onpointerdown: (ev: Event) => this.zenHandleDown(edge, ev as PointerEvent),
       // Pointer taps are read from the press itself; click covers the keyboard (Enter, Space).
       onclick: (ev: Event) => {
-        if ((ev as MouseEvent).detail === 0) this.toggleZenEdge(edge);
+        if ((ev as MouseEvent).detail !== 0) return;
+        const opening = !this.zenPeek.has(edge);
+        this.toggleZenEdge(edge);
+        if (opening) this.focusZenEdge(edge);
       },
     }));
     e.live = h("div", { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true" });
@@ -1332,8 +1336,8 @@ export class Workspace {
   private zenHandleEdges = new Set<ZenEdge>();
   /** Edges whose groups are showing over the artwork. */
   private readonly zenPeek = new Set<ZenEdge>();
-  /** A peek opened by a handle (touch) stays until dismissed; a pointer peek follows the pointer. */
-  private zenPeekSticky = false;
+  /** Edges opened by a handle stay until dismissed; the others follow the pointer. */
+  private readonly zenSticky = new Set<ZenEdge>();
   private zenDwell: { key: string; timer: ReturnType<typeof setTimeout> } | null = null;
   private readonly zenHideTimers = new Map<ZenEdge, ReturnType<typeof setTimeout>>();
   private zenIdleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1553,23 +1557,30 @@ export class Workspace {
   }
 
   private openZenPeek(edges: Iterable<ZenEdge>, sticky: boolean): void {
-    const added = [...edges].filter((edge) => this.zenEdgeUsed(edge) && !this.zenPeek.has(edge));
-    this.zenPeekSticky = sticky;
-    for (const edge of edges) this.cancelZenHide(edge);
+    const used = [...edges].filter((edge) => this.zenEdgeUsed(edge));
+    const added = used.filter((edge) => !this.zenPeek.has(edge));
+    // A handle makes its edge stay; a pointer reveal never unsticks an edge a handle opened.
+    if (sticky) for (const edge of used) this.zenSticky.add(edge);
+    for (const edge of used) this.cancelZenHide(edge);
     if (!added.length) return;
     for (const edge of added) this.zenPeek.add(edge);
     // The entry hint has done its job once the controls come back.
     this.dismissZenHint();
+    const before = new Set(this.app.querySelectorAll(":scope > [data-zen-shown]"));
+    this.applyZenPeek();
     if (!sticky) {
-      // A press racing the reveal lands on the artwork, not on a control that just appeared.
+      // A press racing the reveal lands on the artwork, not on a control that just appeared
+      // (groups already on screen, and the controls that never left, stay live).
+      const fresh = [...this.app.querySelectorAll<HTMLElement>(":scope > [data-zen-shown]")].filter((el) => !before.has(el));
+      if (!fresh.length) return;
       if (this.zenFreshTimer) clearTimeout(this.zenFreshTimer);
+      for (const el of fresh) el.toggleAttribute("data-zen-fresh", true);
       this.app.toggleAttribute("data-zen-fresh", true);
       this.zenFreshTimer = setTimeout(() => {
         this.zenFreshTimer = null;
-        this.app.removeAttribute("data-zen-fresh");
+        for (const el of [this.app, ...this.app.querySelectorAll("[data-zen-fresh]")]) el.removeAttribute("data-zen-fresh");
       }, ZEN_FRESH);
     }
-    this.applyZenPeek();
   }
 
   /** Hides every peeking group. Returns whether anything was showing. */
@@ -1585,7 +1596,7 @@ export class Workspace {
     this.zenBrief.clear();
     if (this.zenBriefTimer) clearTimeout(this.zenBriefTimer);
     this.zenBriefTimer = null;
-    this.zenPeekSticky = false;
+    this.zenSticky.clear();
     if (apply) this.applyZenPeek();
     return had;
   }
@@ -1596,7 +1607,7 @@ export class Workspace {
     if (!this.zenPeek.delete(edge)) return;
     this.zenHeld.delete(edge);
     this.zenBrief.delete(edge);
-    if (!this.zenPeek.size) this.zenPeekSticky = false;
+    this.zenSticky.delete(edge);
     this.applyZenPeek();
   }
 
@@ -1607,7 +1618,7 @@ export class Workspace {
     // Classification runs inside layout: reveal once it has finished.
     queueMicrotask(() => {
       if (!this.zenMode) return;
-      this.openZenPeek([...this.zenBrief], this.zenPeekSticky);
+      this.openZenPeek([...this.zenBrief], false);
       this.startZenBrief();
     });
   }
@@ -1636,16 +1647,16 @@ export class Workspace {
 
   /** Each pointer-peeking edge leaves once nothing has kept it for a moment. */
   private updateZenHide(): void {
-    if (!this.zenMode || this.zenPeekSticky) return;
+    if (!this.zenMode) return;
     for (const edge of this.zenPeek) {
-      if (this.zenKeepsEdge(edge)) {
+      if (this.zenSticky.has(edge) || this.zenKeepsEdge(edge)) {
         this.cancelZenHide(edge);
         continue;
       }
       if (this.zenHideTimers.has(edge)) continue;
       this.zenHideTimers.set(edge, setTimeout(() => {
         this.zenHideTimers.delete(edge);
-        if (!this.zenPeekSticky && !this.zenKeepsEdge(edge)) this.closeZenEdge(edge);
+        if (!this.zenSticky.has(edge) && !this.zenKeepsEdge(edge)) this.closeZenEdge(edge);
       }, ZEN_GRACE));
     }
   }
@@ -1709,6 +1720,16 @@ export class Workspace {
     return hit;
   }
 
+  /** The point is on a control zen mode keeps on screen (not one a peek brought back). */
+  private zenOverKept(x: number, y: number): boolean {
+    for (const el of this.app.querySelectorAll<HTMLElement>(`:scope > :is(${ZEN_KEEP}), :scope > .bar.lead:not([data-zen-shown]), :scope > .bar.trail:not([data-zen-shown])`)) {
+      if (!el.offsetWidth || getComputedStyle(el).visibility === "hidden") continue;
+      const r = el.getBoundingClientRect();
+      if (x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) return true;
+    }
+    return false;
+  }
+
   private zenPointerMove(ev: PointerEvent): void {
     this.wakeZen();
     if (!this.zenMode || ev.pointerType === "touch") return;
@@ -1733,7 +1754,9 @@ export class Workspace {
       const edges = [...back.edges].filter((edge) => reach[edge] <= ZEN_RETURN_REACH && this.zenEdgeUsed(edge));
       if (edges.length) this.openZenPeek(edges, false);
     }
-    const hit = [...this.zenEdgesAt(ev.clientX, ev.clientY)].filter((edge) => this.zenEdgeUsed(edge));
+    // Reaching for a control that stays (Main menu, Exit, Save) is not reaching for the edge.
+    const hit = this.zenOverKept(ev.clientX, ev.clientY) ? []
+      : [...this.zenEdgesAt(ev.clientX, ev.clientY)].filter((edge) => this.zenEdgeUsed(edge));
     if (!hit.length) {
       this.zenArmed = true;
       if (this.zenDwell) clearTimeout(this.zenDwell.timer);
@@ -1791,7 +1814,8 @@ export class Workspace {
     this.zenArmed = false;
     if (!this.zenPeek.size) return;
     if (ev.pointerType !== "touch") {
-      this.closeZenPeek();
+      // A middle-button pan moves the view, like a two-finger pan on touch: the peek stays.
+      if (ev.button !== 1) this.closeZenPeek();
       return;
     }
     // One finger draws and closes the peek; a second finger soon after (pinch, two-finger undo) keeps it.
@@ -1839,6 +1863,20 @@ export class Workspace {
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", end);
     handle.addEventListener("pointercancel", end);
+  }
+
+  /** Keyboard: opening an edge moves focus to its first control, so Tab continues there. */
+  private focusZenEdge(edge: ZenEdge): void {
+    for (const [el, edges] of this.zenGroups) {
+      if (!edges.has(edge) || !el.hasAttribute("data-zen-shown")) continue;
+      const target = [...el.querySelectorAll<HTMLElement>("button, input, select, [tabindex]")]
+        .find((c) => !c.matches(":disabled, [hidden], [tabindex='-1']") && c.getClientRects().length > 0);
+      if (target) {
+        this.zenKeyboard = true;
+        target.focus();
+        return;
+      }
+    }
   }
 
   private toggleZenEdge(edge: ZenEdge): void {
@@ -5658,6 +5696,8 @@ export class Workspace {
 
   destroy(): void {
     this.destroyed = true;
+    this.closeZenPeek(false);
+    for (const timer of [this.zenIdleTimer, this.zenFreshTimer, this.zenIntroTimer]) if (timer) clearTimeout(timer);
     cancelAnimationFrame(this.layerRevealFrame);
     this.hostController?.dispose();
     this.hostController = null;
