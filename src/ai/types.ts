@@ -89,6 +89,11 @@ export interface AiActionInfo {
   readonly group?: "Fix" | "Redraw" | "Frames";
   /** "new-layer": Keep puts the result on a new layer by default, even when the layer is being changed. */
   readonly commit?: "new-layer";
+  /**
+   * "keep": the result's colors are the point (a normal map, a chosen number of colors), so core never
+   * snaps it to the palette and the editor hides its Colors choice. The palette is still sent.
+   */
+  readonly palette?: "keep";
   /** Overrides the model's `maxPromptLength` while this action is chosen. */
   readonly maxPromptLength?: number;
   /**

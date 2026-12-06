@@ -550,6 +550,8 @@ export class AiRuntime {
       ? (frameIds ?? [frameId]).map((f, k) => pixels(frames?.[k] ?? { width: win.width, height: win.height, data: doc.readRect(layerId, f, rect, { committed: true }) }).slice())
       : undefined;
     const paletteMode = params.palette ?? "document";
+    // An action that keeps its own colors still gets the palette (My palette), but is never snapped to it.
+    const snapMode = action?.palette === "keep" ? "keep" : paletteMode;
     const colors = [...new Set((ed.paintPalette ?? doc.palette).filter((c) => c >>> 24).map((c) => toHex((c | 0xff000000) >>> 0)))];
     const request: AiRequest = {
       model: model.id,
@@ -671,7 +673,7 @@ export class AiRuntime {
       if (stale) throw fail("stale", stale);
       const outcome: AiRunOutcome = {
         runId, provider: def, model, ...(action && { action }), target: plan.target,
-        candidates: this.snap(record.base, paletteMode), output,
+        candidates: this.snap(record.base, snapMode), output,
         ...(result.cost && { cost: result.cost }), warnings,
         commitModes: this.modes(plan.scope, output, action, !!doc.layer(layerId)),
         provenance: {
@@ -680,7 +682,7 @@ export class AiRuntime {
           ...(record.seeds[0] !== undefined && { seed: record.seeds[0] }), ...(result.cost && { cost: result.cost }),
           createdAt: new Date(this.now()).toISOString(),
         },
-        palette: paletteMode,
+        palette: snapMode,
       };
       this.records.set(outcome, record);
       return outcome;
@@ -724,7 +726,8 @@ export class AiRuntime {
   async repalette(outcome: AiRunOutcome, palette: "document" | "keep"): Promise<AiRunOutcome> {
     const rec = this.records.get(outcome);
     if (!rec) throw fail("stale", "This result is no longer available.");
-    const next: AiRunOutcome = { ...outcome, candidates: this.snap(rec.base, palette), palette };
+    const mode = outcome.action?.palette === "keep" ? "keep" : palette;
+    const next: AiRunOutcome = { ...outcome, candidates: this.snap(rec.base, mode), palette: mode };
     this.records.set(next, rec);
     return next;
   }
@@ -917,6 +920,6 @@ const option = (o: AiOptionInfo) => entry(o) && fits(o, ["type"]);
  */
 export function known(models: readonly AiModelInfo[]): AiModelInfo[] {
   return (Array.isArray(models) ? models : []).filter((m) => entry(m) && fits(m, ["kind", "edit", "transparency", "palette"])).map((m) =>
-    sub(sub(tidy(m), "actions", (a: AiActionInfo) => entry(a) && fits(a, ["input", "prompt", "output", "insert", "size"]), (a) => sub(tidy(a), "options", option, tidy)),
+    sub(sub(tidy(m), "actions", (a: AiActionInfo) => entry(a) && fits(a, ["input", "prompt", "output", "insert", "size"]) && [undefined, "keep"].includes(a.palette), (a) => sub(tidy(a), "options", option, tidy)),
       "options", option, tidy));
 }

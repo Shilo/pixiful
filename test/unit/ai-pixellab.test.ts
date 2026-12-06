@@ -72,6 +72,8 @@ describe("PixelLab models", () => {
     expect(models[0].editLimits).toEqual({ maxWidth: 256, maxHeight: 256 });
     expect(models[1].description).toMatch(/PixelLab gallery/);
     expect(models[2].maxCount).toBe(64);
+    // Results whose colors are the point (a normal map, a chosen color count) are never snapped to the palette.
+    expect(models[0].actions.filter((a: { palette?: string }) => a.palette === "keep").map((a: { id: string }) => a.id)).toEqual(["reduce-colors", "normal-map", "reduce-colors-frames"]);
     const ids = [
       // The order people reach for them (the More list shows this order within each group).
       "remove-background",

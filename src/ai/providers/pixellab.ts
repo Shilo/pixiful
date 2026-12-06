@@ -218,6 +218,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   },
   {
     id: "reduce-colors",
+    palette: "keep",
     label: "Reduce colors",
     description: "Redraws the image with fewer colors.",
     input: "image",
@@ -264,6 +265,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   },
   {
     id: "normal-map",
+    palette: "keep",
     label: "Make a normal map",
     description: "Makes the lighting map a game engine uses to light this sprite. It goes on a new layer.",
     group: "Redraw",
@@ -325,6 +327,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   },
   {
     id: "reduce-colors-frames",
+    palette: "keep",
     label: "Reduce colors in all frames",
     description: "Redraws the layer in every frame with fewer colors, all sharing one palette.",
     group: "Frames",

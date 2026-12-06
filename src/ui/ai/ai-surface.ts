@@ -1612,13 +1612,13 @@ class Surface implements AiSurface {
         }
         out.push(list);
       }
-      out.push(h("hr", { class: "ai-sep" }));
-      out.push(h("div", { class: "op-row" }, h("span", { class: "op-label" }, "Colors"), h("span", { class: "op-ctl" },
+      // An action that keeps its own colors (a normal map) has no Colors choice.
+      if (this.action?.palette !== "keep") out.push(h("hr", { class: "ai-sep" }), h("div", { class: "op-row" }, h("span", { class: "op-label" }, "Colors"), h("span", { class: "op-ctl" },
         h("div", { class: "seg", role: "radiogroup", "aria-label": "Colors" },
           ...([["document", "My palette", "Snap results to your palette"], ["keep", "Its own colors", "Keep the colors the AI chose"]] as const).map(([value, text, about]) =>
             h("button", { type: "button", role: "radio", "aria-checked": String(this.palette === value), "aria-label": text, "data-tip": tip(text, undefined, about),
-              onclick: () => void this.setPalette(value) }, text))))));
-      out.push(h("p", { class: "ai-note" }, this.palette === "document" ? "Uses only colors in your palette." : "Keeps up to 16 of its own colors. Your palette stays the same."));
+              onclick: () => void this.setPalette(value) }, text))))),
+        h("p", { class: "ai-note" }, this.palette === "document" ? "Uses only colors in your palette." : "Keeps up to 16 of its own colors. Your palette stays the same."));
       if (this.lastCost) out.push(h("p", { class: "ai-note" }, this.lastCost));
     }
     if (rt && !this.hostOnly) {

@@ -170,6 +170,20 @@ describe("runs", () => {
     expect(rt.commit(kept, 0).ok).toBe(true);
   });
 
+  it("never snaps an action that keeps its own colors (a normal map), still sends the palette, and hides one with an unknown value", async () => {
+    const map = { id: "normal-map", label: "Make a normal map", input: "image", prompt: "none", output: "image", palette: "keep" } as const;
+    const model = { ...pixelModel, actions: [map, { ...map, id: "future", palette: "later" as never }] };
+    const { rt, ed, params, fake } = setup({ models: [model], result: (req) => ({ images: [{ image: { width: req.size.width, height: req.size.height, data: subjectData(req.size.width, req.size.height) }, fit: "exact" }] }) });
+    paint(ed, 1, 1);
+    const out = await rt.start(params({ model, action: map, prompt: "" })).done;
+    expect(fake.runs[0]!.palette?.colors.length).toBe(2);
+    expect(new Uint32Array(out.candidates[0]!.raster.data.buffer)[1]).toBe(rgba(250, 5, 5));
+    const again = await rt.repalette(out, "document");
+    expect(new Uint32Array(again.candidates[0]!.raster.data.buffer)[1]).toBe(rgba(250, 5, 5));
+    const { known } = await import("../../src/ai/ai-runtime.js");
+    expect(known([model])[0]!.actions!.map((a) => a.id)).toEqual(["normal-map"]);
+  });
+
   it("discards a result when a different drawing is open", async () => {
     const { rt, ed, params, events } = setup();
     const h = rt.start(params());
