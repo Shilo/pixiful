@@ -1,0 +1,178 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AiError, errorText, http, isAiError, pixelPrompt, poll, redact, retryAfter, statusCode } from "../../src/ai/ai-http.js";
+import * as entry from "../../src/ai/index.js";
+import { KEY, fakeFetch, json, queue, settle } from "./fixtures/ai/harness.js";
+
+const o = (f: typeof fetch) => ({ fetch: f, key: KEY, label: "Acme" });
+
+describe("http()", () => {
+  it("sends JSON with safe defaults and parses the body", async () => {
+    const f = fakeFetch(queue(json(200, { ok: 1 })));
+    const r = await http(o(f), "https://x.test/a", { json: { a: 1 }, headers: { authorization: `Bearer ${KEY}` } });
+    expect(r).toEqual({ status: 200, body: { ok: 1 } });
+    expect(f.calls[0]).toMatchObject({ method: "POST", body: { a: 1 }, headers: { "content-type": "application/json" } });
+    expect(f.calls[0]!.init).toMatchObject({ mode: "cors", credentials: "omit", cache: "no-store", redirect: "error", referrerPolicy: "no-referrer" });
+  });
+
+  it("sends FormData without a content type", async () => {
+    const f = fakeFetch(queue(json(200, {})));
+    const form = new FormData();
+    form.append("a", "1");
+    await http(o(f), "https://x.test/a", { form });
+    expect(f.calls[0]!.body).toBe(form);
+    expect(f.calls[0]!.headers["content-type"]).toBeUndefined();
+  });
+
+  it("maps statuses, reads retry-after and redacts detail", async () => {
+    const f = fakeFetch(queue(json(429, { error: { message: `slow down ${KEY}` } }, { "retry-after": "3" })));
+    const e = (await http(o(f), "https://x.test").catch((x) => x)) as AiError;
+    expect(isAiError(e)).toBe(true);
+    expect(e).toMatchObject({ code: "rate-limit", status: 429, retryAfterMs: 3000, detail: "slow down ••••" });
+    expect(e.message).toBe("Acme is busy or you've hit its rate limit.");
+    expect(Object.keys(e)).not.toContain("request");
+    expect(JSON.stringify(e)).not.toContain(KEY);
+  });
+
+  it("lets the provider override the table", async () => {
+    const f = fakeFetch(queue(json(400, { error: { code: "moderation_blocked" } })));
+    const e = (await http({ ...o(f), mapError: (s) => (s === 400 ? new AiError("refused", "no") : undefined) }, "https://x.test").catch((x) => x)) as AiError;
+    expect(e.code).toBe("refused");
+  });
+
+  it("turns fetch rejections into network or cancelled", async () => {
+    const net = await http(o(fakeFetch(queue(new TypeError("Failed to fetch")))), "https://x.test").catch((x) => x);
+    expect(net).toMatchObject({ code: "network", name: "AiError" });
+    const ac = new AbortController();
+    ac.abort();
+    const ab = await http(o(fakeFetch(queue(json(200, {})))), "https://x.test", { signal: ac.signal }).catch((x) => x);
+    expect(ab).toMatchObject({ code: "cancelled" });
+  });
+
+  it("status table", () => {
+    expect([401, 402, 403, 400, 404, 413, 422, 429, 529, 500, 503].map(statusCode)).toEqual([
+      "auth",
+      "quota",
+      "forbidden",
+      "invalid",
+      "invalid",
+      "too-large",
+      "invalid",
+      "rate-limit",
+      "rate-limit",
+      "unavailable",
+      "unavailable",
+    ]);
+  });
+
+  it("retry-after as seconds or a date", () => {
+    expect(retryAfter("2")).toBe(2000);
+    expect(retryAfter("Wed, 01 Jan 2031 00:00:10 GMT", Date.UTC(2031, 0, 1))).toBe(10000);
+    expect(retryAfter("soon")).toBeUndefined();
+    expect(retryAfter(null)).toBeUndefined();
+  });
+
+  it("error text from FastAPI, OpenAI and Google shapes", () => {
+    expect(errorText({ detail: "x" })).toBe("x");
+    expect(errorText({ detail: [{ loc: ["body", "w"], msg: "bad" }] })).toBe("body.w: bad");
+    expect(errorText({ error: { message: "m", code: "c" } })).toBe("m");
+    expect(errorText({ error: { code: 400, message: "API key not valid", status: "INVALID_ARGUMENT" } })).toBe("API key not valid");
+  });
+});
+
+describe("poll()", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("retries network and 5xx reads, then settles", async () => {
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(new AiError("network", "x"))
+      .mockRejectedValueOnce(new AiError("unavailable", "x"))
+      .mockResolvedValueOnce({ s: "processing" })
+      .mockResolvedValueOnce({ s: "done" });
+    const tick = vi.fn();
+    const job = await settle(poll({ signal: new AbortController().signal, label: "A", read, settled: (j: { s: string }) => j.s === "done", tick, cancel: async () => {} }));
+    expect(job).toEqual({ s: "done" });
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(tick).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry other errors", async () => {
+    const read = vi.fn().mockRejectedValue(new AiError("auth", "x"));
+    const e = (await settle(poll({ signal: new AbortController().signal, label: "A", read, settled: () => true, cancel: async () => {} })).catch((x) => x)) as AiError;
+    expect(e.code).toBe("auth");
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels on abort", async () => {
+    const ac = new AbortController();
+    const cancel = vi.fn(async () => {});
+    const p = poll({ signal: ac.signal, label: "A", read: async () => ({}), settled: () => false, cancel });
+    p.catch(() => {});
+    await vi.advanceTimersByTimeAsync(5000);
+    ac.abort();
+    const e = (await settle(p).catch((x) => x)) as AiError;
+    expect(e.code).toBe("cancelled");
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("redaction and prompt wrapping", () => {
+  it("redacts the key and secret shapes", () => {
+    expect(redact(`k=${KEY} Bearer abc AIza${"x".repeat(35)}`, KEY)).not.toMatch(/TESTKEY|Bearer abc|AIza/);
+  });
+
+  it("wraps prompts for general image models", () => {
+    const r = { model: "m", prompt: "a cat", size: { width: 32, height: 24 }, background: "transparent" as const, count: 1, palette: { colors: ["#000000", "#ffffff"], strict: false } };
+    expect(pixelPrompt(r, true)).toBe(
+      "a cat\n\nPixel art, 32×24 pixels, hard edges, no anti-aliasing, flat colors, only these colors: #000000, #ffffff, plain single-color background.",
+    );
+    expect(pixelPrompt({ ...r, palette: undefined, background: "opaque" }, true)).toBe("a cat\n\nPixel art, 32×24 pixels, hard edges, no anti-aliasing, flat colors.");
+  });
+});
+
+describe("pixiful/ai entry", () => {
+  it("defines the three providers without network", async () => {
+    const f = vi.spyOn(globalThis, "fetch");
+    const defs = [entry.pixelLab(), entry.openAi(), entry.gemini()];
+    expect(defs.map((d) => [d.id, d.origin, d.auth])).toEqual([
+      ["pixellab", "api.pixellab.ai", "key"],
+      ["openai", "api.openai.com", "key"],
+      ["gemini", "generativelanguage.googleapis.com", "key"],
+    ]);
+    for (const d of defs) {
+      expect(d.id).toMatch(/^[a-z0-9-]{1,32}$/);
+      expect(d.key?.getUrl).toMatch(/^https:\/\//);
+      expect(d.tagline).toBeTruthy();
+      expect(d.notice?.length).toBe(1);
+      const p = await d.connect(KEY);
+      expect(typeof p.run).toBe("function");
+    }
+    expect(defs[0]!.notice![0]).toMatch(/Pro Flash and Pro may save results to your PixelLab gallery/);
+    expect(defs[2]!.notice![0]).toMatch(/SynthID/);
+    expect(entry.openAi().key?.format?.test("sk-proj-abcdefghijklmnopqrstuvwxyz")).toBe(true);
+    expect(entry.openAi({ baseURL: "https://llm.example.com/v1", id: "acme", label: "Acme" })).toMatchObject({ id: "acme", label: "Acme", origin: "llm.example.com" });
+    await expect(entry.pixelLab().connect(null)).rejects.toMatchObject({ code: "auth" });
+    expect(f).not.toHaveBeenCalled();
+    f.mockRestore();
+    expect(entry.isAiError(new entry.AiError("auth", "x"))).toBe(true);
+  });
+});
+
+describe("no console in src/ai", () => {
+  it("finds no console. call", () => {
+    const files: string[] = [];
+    const walk = (d: string) => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.ts$/.test(n)) files.push(p);
+      }
+    };
+    walk(join(__dirname, "../../src/ai"));
+    expect(files.length).toBeGreaterThan(3);
+    expect(files.filter((p) => /\bconsole\./.test(readFileSync(p, "utf8")))).toEqual([]);
+  });
+});
