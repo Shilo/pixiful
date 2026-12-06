@@ -2157,11 +2157,12 @@ export class Workspace {
         const thumb = h("canvas", { class: "thumb artwork-checker", width: Math.min(doc.width, 64), height: Math.min(doc.height, 64), "data-layer": layer.id });
         const name = h("span", { class: "name" });
         const caption = h("span", { class: "sub" });
+        const text = h("span", { class: "text" }, name, caption);
         const select = h("button", {
           type: "button",
           class: "layer-select",
           "data-key": `${layer.id}:select`,
-        }, h("span", { class: "thumb-box" }, thumb), h("span", { class: "text" }, name, caption));
+        }, h("span", { class: "thumb-box" }, thumb), text);
         const eye = editable ? h("button", {
           type: "button",
           class: "icon",
@@ -2225,7 +2226,34 @@ export class Workspace {
             this.renameLayer(name, layer.id);
           }
         });
-        if (rename) name.addEventListener("dblclick", () => this.renameLayer(name, layer.id));
+        if (rename) {
+          const startRename = () => {
+            if (!name.firstElementChild) this.renameLayer(name, layer.id);
+          };
+          text.addEventListener("dblclick", startRename);
+          // Touch-generated clicks are reported as mouse clicks in WebKit, and
+          // some engines never send dblclick for touch. Count completed taps.
+          let touchPress = false;
+          let lastTap: { time: number; x: number; y: number } | undefined;
+          text.addEventListener("pointerdown", (ev) => {
+            touchPress = ev.pointerType === "touch" && ev.isPrimary;
+          });
+          text.addEventListener("pointercancel", () => {
+            touchPress = false;
+            lastTap = undefined;
+          });
+          text.addEventListener("click", (ev) => {
+            const tap = touchPress && ev.detail > 0 && !name.firstElementChild;
+            touchPress = false;
+            const previous = lastTap;
+            lastTap = tap ? { time: ev.timeStamp, x: ev.clientX, y: ev.clientY } : undefined;
+            if (lastTap && previous && lastTap.time - previous.time <= 350
+                && Math.hypot(lastTap.x - previous.x, lastTap.y - previous.y) <= 24) {
+              lastTap = undefined;
+              startRename();
+            }
+          });
+        }
         li.addEventListener("dragstart", (ev) => {
           ev.dataTransfer?.setData("text/x-layer", layer.id);
           if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "move";

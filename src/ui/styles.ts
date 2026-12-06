@@ -505,7 +505,10 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   display: block; width: var(--pixiful-thumb-width, 100%); height: var(--pixiful-thumb-height, 100%);
   border-radius: inherit;
 }
-.layer .text { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+.layer .text {
+  display: flex; flex-direction: column; flex: 1 1 auto; align-self: stretch; justify-content: center;
+  min-width: 0; touch-action: manipulation;
+}
 /* A long name fades out at its end, like the swatch strip, rather than cutting to an ellipsis. */
 .layer .name { font-weight: 500; overflow: hidden; white-space: nowrap; mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
 .layer .name:has(input) { mask-image: none; }

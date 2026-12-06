@@ -432,6 +432,59 @@ test.describe("standalone editor", () => {
     });
   });
 
+  for (const touch of [false, true]) {
+    test.describe(`Layers rename with ${touch ? "touch" : "mouse"}`, () => {
+      test.use({ hasTouch: touch, viewport: { width: touch ? 500 : 820, height: 700 } });
+
+      test("layers: rename from the subtitle and full-height text column", async ({ page }) => {
+        await openApp(page);
+        const ed = shadow(page);
+        await ed.getByRole("button", { name: "Layers", exact: true }).click();
+        const panel = ed.getByRole("complementary", { name: "Layers" });
+        await panel.getByRole("button", { name: "New layer" }).click();
+        const row = panel.locator(".layer").last();
+        const input = row.getByRole("textbox", { name: "Layer name" });
+        const text = row.locator(".text");
+        const doublePress = async (x: number, y: number) => {
+          if (touch) {
+            await page.touchscreen.tap(x, y);
+            await page.touchscreen.tap(x, y);
+          } else await page.mouse.dblclick(x, y);
+        };
+
+        if (!touch) await row.hover();
+        const select = (await row.locator(".layer-select").boundingBox())!;
+        const textBounds = (await text.boundingBox())!;
+        const x = textBounds.x + textBounds.width / 2;
+        const y = select.y + 1;
+        if (touch) await page.touchscreen.tap(x, select.y + select.height - 1);
+        else await page.mouse.click(x, select.y + select.height - 1);
+        await expect(row.locator(".layer-select")).toHaveAttribute("aria-current", "true");
+        await expect(input).toHaveCount(0);
+        await doublePress(x, y);
+        await expect(input).toBeFocused();
+        await input.fill("Outline");
+        if (!touch) await input.dblclick();
+        await expect(input).toHaveValue("Outline");
+        await input.press("Enter");
+        await expect(row.locator(".name")).toHaveText("Outline");
+
+        await row.getByRole("button", { name: "Hide Outline" }).click();
+        await row.getByRole("button", { name: "Lock Outline" }).click();
+        const caption = row.getByText("Locked · Hidden", { exact: true });
+        const subtitle = (await caption.boundingBox())!;
+        await doublePress(subtitle.x + 3, subtitle.y + subtitle.height / 2);
+        await expect(input).toBeFocused();
+        await input.press("Escape");
+        await expect(input).toHaveCount(0);
+
+        const thumb = (await row.locator(".thumb-box").boundingBox())!;
+        await doublePress(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+        await expect(input).toHaveCount(0);
+      });
+    });
+  }
+
   test("layers: show both states while keeping actions contextual", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openApp(page);
