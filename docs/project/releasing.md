@@ -59,7 +59,7 @@ Open the standalone app over HTTPS. On a browser that offers installation, use i
 
 1. **Before the editor starts**, if a new version is still waiting. Nothing is open yet.
 2. **By itself, while the app is untouched**: nobody has clicked, typed, scrolled, dropped, pasted or opened a file since it launched, and the tab is hidden or was opened under 10 seconds ago.
-3. **When you choose Update now** in the notice "Pixiful 0.0.84 is ready." (the version comes from the new worker). **Later** hides the notice until the next version.
+3. **When you choose Update now** in the notice "Version 0.0.84 ready" (the version comes from the new worker). **Later** hides the notice until the next version.
 
 Cases 2 and 3 stop editing, store the open drawing in IndexedDB recovery (even one already saved to a file) and read the stored copy back to confirm it matches. Just before reloading they take and confirm a second backup, and a file save that finishes meanwhile leaves that record in place. If any backup fails, nothing reloads, editing resumes and the notice says why. The drawing comes back on the canvas, while undo history and the remembered save location reset. Recovery keeps committed pixels, so a paste or move that has not been placed yet is not kept. An update never reloads by itself twice within a minute.
 

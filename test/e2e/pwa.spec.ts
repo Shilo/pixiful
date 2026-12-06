@@ -187,7 +187,7 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
     expect(await findUpdate(page)).toBe("activated");
     const status = page.locator("#update-notice").getByRole("status");
     await expect(status).toBeVisible();
-    await expect(status).toHaveText("Pixiful 1.0.1 is ready.");
+    await expect(status).toHaveText("Version 1.0.1 ready");
     expect(await buildOf(page)).toBe("a");
 
     // A backup that cannot be written stops the update: no reload, and editing resumes.
@@ -227,13 +227,13 @@ test("a tab two builds behind keeps its lazy files until it closes; new windows 
 
     release.deploy(makeBuild("b", "1.0.1"));
     expect(await findUpdate(page)).toBe("activated");
-    await expect(page.getByText("Pixiful 1.0.1 is ready.")).toBeVisible();
+    await expect(page.getByText("Version 1.0.1 ready")).toBeVisible();
     await page.getByRole("button", { name: "Later" }).click();
     await expect(page.locator("#update-notice")).toBeHidden();
 
     release.deploy(makeBuild("c", "1.0.2"));
     expect(await findUpdate(page)).toBe("activated");
-    await expect(page.getByText("Pixiful 1.0.2 is ready.")).toBeVisible();
+    await expect(page.getByText("Version 1.0.2 ready")).toBeVisible();
     expect(await buildOf(page)).toBe("a");
 
     // The server has only build c now. This tab's GIF encoder comes from build a's kept files.

@@ -7,7 +7,7 @@
  * 1. before the editor starts, when a downloaded build is still waiting (nothing is open yet);
  * 2. by itself, while the app is untouched since launch (no input, no document opened) and the tab is
  *    hidden or was opened moments ago;
- * 3. when the person chooses Update now in the notice ("Pixiful 0.0.84 is ready").
+ * 3. when the person chooses Update now in the notice ("Version 0.0.84 ready").
  * Cases 2 and 3 first lock the editor, back the drawing up to local recovery and read it back, then
  * back it up again just before reloading. Any failure unlocks the editor and the notice says why.
  */
@@ -145,7 +145,7 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
       if (title) title.textContent = "Update ready.";
       say("");
       void versionOf(worker).then((version) => {
-        if (version && shown === worker && title) title.textContent = `Pixiful ${version} is ready.`;
+        if (version && shown === worker && title) title.textContent = `Version ${version} ready`;
       });
     }
     notice.hidden = false;
