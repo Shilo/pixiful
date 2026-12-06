@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { defaultReply, generate, mockProviders, openGenerateRow, prompt, setUpKey } from "./ai-helpers.js";
 import { openApp, shadow } from "./helpers.js";
 
 test.describe("accessibility", () => {
@@ -80,5 +81,52 @@ test.describe("accessibility", () => {
     await openApp(page);
     const step = await page.evaluate(() => getComputedStyle(document.querySelector("pixiful-editor")!).getPropertyValue("--pixiful-dur").trim());
     expect(step).toBe("0ms");
+  });
+  test("the Generate tool: setup, the notice and every prompt bar state have no violations", async ({ page }) => {
+    test.slow(); // seven full axe passes
+    let hold = true;
+    let status = 200;
+    await mockProviders(page, (req) => {
+      if (req.path.endsWith("/balance")) return { json: { credits: { usd: 5 } } };
+      if (req.method !== "POST") return { status: 404 };
+      if (hold) return "hang";
+      return status === 200 ? defaultReply(req) : { status, json: { detail: "no" } };
+    });
+    // No fades: axe must see the settled colors.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openApp(page);
+    const ed = shadow(page);
+    const check = async (where: string) => {
+      // Park the pointer: a hover left from the previous click is not what is being checked.
+      await page.mouse.move(1, 1);
+      const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      expect(r.violations.map((v) => `${where}: ${v.id} :: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ") + " " + (n.any[0]?.message ?? "")).join(" || ")}`)).toEqual([]);
+    };
+    await openGenerateRow(page);
+    await expect(ed.getByRole("dialog", { name: "AI providers" })).toBeVisible();
+    await check("setup");
+    await setUpKey(page, "PixelLab", "pl-test-a11y-0000");
+    await check("idle");
+    await generate(page, "a frog");
+    const notice = ed.getByRole("dialog", { name: "Send to PixelLab?" });
+    await expect(notice).toBeVisible();
+    await check("notice");
+    await notice.getByRole("button", { name: "Send" }).click();
+    await expect(ed.getByRole("button", { name: "Stop" })).toBeVisible();
+    await check("generating");
+    await ed.getByRole("button", { name: "Stop" }).click();
+    hold = false;
+    await generate(page, "a frog");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await check("results");
+    await ed.getByRole("button", { name: "Tool options" }).first().click();
+    await check("model popover");
+    await page.keyboard.press("Escape");
+    await ed.getByRole("button", { name: "Discard" }).click();
+    status = 402;
+    await generate(page, "a frog");
+    await expect(ed.locator(".ai-status.ai-error")).toBeVisible();
+    await check("error");
+    await expect(prompt(page)).toBeVisible();
   });
 });
