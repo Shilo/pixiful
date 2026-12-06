@@ -60,8 +60,8 @@ Three conclusions follow.
 
 - Static hosting on GitHub Pages: no server, no accounts, no dynamic headers, no
   secret-holding backend (`docs/project/releasing.md`, `PRODUCT.md`).
-- No runtime dependencies; the editor chunk budget is 65 KiB gzip, first interaction
-  84 KiB (`docs/performance/performance-budget.md`). Extensions must cost **zero bytes
+- No runtime dependencies; the editor chunk budget is 100 KiB gzip, first interaction
+  122 KiB (`docs/performance/performance-budget.md`). Extensions must cost **zero bytes
   and zero requests** when none are installed.
 - Strict CSP is a supported host configuration; the fallback path already needs
   `style-src 'unsafe-inline'` and `worker-src blob:` in some browsers
@@ -299,7 +299,7 @@ The plan was produced in four passes, and the fourth is the one that matters.
    Extism/WASM runtimes, and the Excalidraw/tldraw ecosystem split, then read the browser
    sandbox guidance those systems rely on. Sources are linked above.
 3. **Constraint check.** Mapped every mechanism back to this project's constraints:
-   static Pages hosting, no accounts, no runtime dependencies, 65/84 KiB budgets, strict
+   static Pages hosting, no accounts, no runtime dependencies, 100/122 KiB budgets, strict
    CSP, SSR-safe entry, host-isolation promise.
 4. **Adversarial pass.** Argued against the plan as if reviewing someone else's work.
    The challenges below are the ones that changed it.

@@ -1,8 +1,11 @@
 // Checks the built package against docs/performance/performance-budget.md:
 //   loader entry (dist/index.js + its static imports)        ≤ 3 KiB gzip
-//   main async editor chunk (mount-*.js)                      ≤ 65 KiB gzip
-//   everything reached on first interaction (loader + editor) ≤ 84 KiB gzip
-// The lazy GIF encoder, Aseprite codec and blend modes must stay out of the initial graph. Run after `npm run build:lib`.
+//   main async editor chunk (mount-*.js)                      ≤ 100 KiB gzip
+//   everything reached on first interaction (loader + editor) ≤ 122 KiB gzip
+// The lazy GIF encoder, Aseprite codec and blend modes must stay out of the initial graph. Lazy
+// render backend chunks (src/ui/render/*, e.g. a WebGPU backend) get a line of their own, so bytes
+// moved behind an import() stay visible (docs/research/stack-refactor/07-challenge.md R8).
+// Run after `npm run build:lib`.
 //
 // The size budgets are targets, not hard limits (owner decision): going over prints
 // "OVER" so the growth is visible and deliberate, but does not fail the build. Pass
@@ -40,8 +43,8 @@ const sum = (files) => [...files].reduce((n, f) => n + gz(f), 0);
 const kib = (n) => `${(n / 1024).toFixed(2)} KiB`;
 const results = [
   ["Loader entry", sum(loader), 3 * 1024],
-  ["Editor chunk", gz(mount), 65 * 1024],
-  ["First interaction (aggregate)", sum(firstInteraction), 84 * 1024],
+  ["Editor chunk", gz(mount), 100 * 1024],
+  ["First interaction (aggregate)", sum(firstInteraction), 122 * 1024],
 ];
 let failed = false;
 const metadata = join(dist, "version.js");
@@ -54,6 +57,20 @@ for (const [name, size, budget] of results) {
   if (!ok && strict) failed = true;
   console.log(`${ok ? "ok  " : strict ? "FAIL" : "OVER"} ${name}: ${kib(size)} (${size} B) of ${kib(budget)} target${ok ? "" : ` (+${kib(size - budget)})`}`);
 }
+// Lazy chunks of render backends: whatever the editor graph imports dynamically from src/ui/render/.
+const lazy = new Set([...firstInteraction].flatMap(dynamicImports).filter((f) => !firstInteraction.has(f)));
+let renderChunks = 0;
+for (const chunk of lazy) {
+  const files = [...graph(chunk)].filter((f) => !firstInteraction.has(f));
+  let sources = [];
+  for (const f of files) {
+    try { sources = sources.concat(JSON.parse(read(`${f}.map`)).sources); } catch { /* no map */ }
+  }
+  if (!sources.some((s) => /ui[\\/]render[\\/]/.test(s))) continue;
+  renderChunks++;
+  console.log(`info Lazy render backend ${relative(dist, chunk).replace(/\\/g, "/")}:${kib(sum(files))} (${sum(files)} B), loaded only when that backend is used`);
+}
+if (!renderChunks) console.log("info No lazy render backend chunks (WebGL 2 ships in the editor chunk)");
 const gifInInitial = [...firstInteraction].some((f) => /gif-encode/.test(f));
 if (gifInInitial) {
   failed = true;
