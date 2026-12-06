@@ -5,20 +5,37 @@ function layerActionPositions(row: Locator): Promise<number[]> {
   return row.locator("button.icon").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().right));
 }
 
-async function expectEvenLayerSpacing(row: Locator): Promise<void> {
-  const gaps = await row.evaluate((el) => {
-    const thumb = el.querySelector(".thumb")!.getBoundingClientRect();
-    const [eye, lock] = [...el.querySelectorAll<SVGSVGElement>("button.icon svg")].map((svg) => {
-      const box = svg.getBBox();
-      const bounds = svg.getBoundingClientRect();
-      const scale = bounds.width / svg.viewBox.baseVal.width;
-      const stroke = Number(svg.getAttribute("stroke-width")) * scale / 2;
-      return { left: bounds.left + box.x * scale - stroke, right: bounds.left + (box.x + box.width) * scale + stroke };
-    });
-    return [eye!.left - thumb.right, lock!.left - eye!.right];
+async function expectStableLayerRows(panel: Locator): Promise<void> {
+  const failures = await panel.evaluate((element) => {
+    const el = element as HTMLElement;
+    const property = "--pixiful-panel-width";
+    const oldValue = el.style.getPropertyValue(property);
+    const panelStyle = getComputedStyle(el);
+    const min = Math.ceil(parseFloat(panelStyle.minWidth));
+    const max = Math.floor(parseFloat(panelStyle.maxWidth));
+    const row = el.querySelector(".layer")!;
+    const thumb = row.querySelector(".thumb-box")!;
+    const name = row.querySelector<HTMLElement>(".name")!;
+    const action = row.querySelector("button.icon")!;
+    const offset = () => thumb.getBoundingClientRect().left - el.getBoundingClientRect().left;
+    const start = offset();
+    const failures: number[] = [];
+    try {
+      for (let width = max; width >= min; width--) {
+        el.style.setProperty(property, `${width}px`);
+        if (Math.abs(offset() - start) > 0.5 || name.clientWidth <= 16 ||
+            getComputedStyle(name.parentElement!).clipPath !== "none" ||
+            (action.getBoundingClientRect().width && thumb.getBoundingClientRect().right >= action.getBoundingClientRect().left)) {
+          failures.push(width);
+        }
+      }
+    } finally {
+      if (oldValue) el.style.setProperty(property, oldValue);
+      else el.style.removeProperty(property);
+    }
+    return failures;
   });
-  expect(gaps[0]).toBeGreaterThan(0);
-  expect(Math.abs(gaps[0]! - gaps[1]!)).toBeLessThan(1);
+  expect(failures).toEqual([]);
 }
 
 test.describe("standalone editor", () => {
@@ -161,20 +178,21 @@ test.describe("standalone editor", () => {
     await row.hover();
     const wideActions = await layerActionPositions(row);
     await handle.press("Home");
-    await expect(handle).toHaveAttribute("aria-valuenow", "132");
+    await expect(handle).toHaveAttribute("aria-valuenow", "178");
     await page.mouse.move(6, 100);
     const thumb = row.locator(".thumb");
     const actions = row.locator("button.icon");
     await expect(thumb).toBeInViewport({ ratio: 1 });
     await expect(actions.nth(0)).toBeHidden();
     await expect(actions.nth(1)).toBeHidden();
+    await expectStableLayerRows(panel);
     await row.hover();
     await expect(actions.nth(0)).toBeInViewport({ ratio: 1 });
     await expect(actions.nth(1)).toBeInViewport({ ratio: 1 });
     expect(await layerActionPositions(row)).toEqual(wideActions);
-    await expectEvenLayerSpacing(row);
+    await row.locator(".layer-select").focus();
+    await expectStableLayerRows(panel);
     await expect(row.getByRole("button", { name: "Layer 1", exact: true })).toBeVisible();
-    await expect(row.locator(".text")).toHaveCSS("clip-path", "inset(50%)");
     await handle.press("End");
     await expect(handle).toHaveAttribute("aria-valuenow", "480");
     await expect(row.locator(".text")).toHaveCSS("clip-path", "none");
@@ -262,13 +280,12 @@ test.describe("standalone editor", () => {
       const after = (await panel.boundingBox())!;
       expect(after.width).toBeLessThan(before.width);
       expect(after.x + after.width).toBeCloseTo(before.x + before.width);
-      await expect(handle).toHaveAttribute("aria-valuenow", "174");
+      await expect(handle).toHaveAttribute("aria-valuenow", "214");
       expect(await layerActionPositions(row)).toEqual(wideActions);
       await expect(row.locator(".thumb")).toBeInViewport({ ratio: 1 });
       await expect(row.getByRole("button", { name: /^Hide / })).toBeInViewport({ ratio: 1 });
       await expect(row.getByRole("button", { name: /^Lock / })).toBeInViewport({ ratio: 1 });
-      await expect(row.locator(".text")).toHaveCSS("clip-path", "inset(50%)");
-      await expectEvenLayerSpacing(row);
+      await expectStableLayerRows(panel);
     });
   });
 

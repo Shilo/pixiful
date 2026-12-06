@@ -2521,8 +2521,7 @@ export class Workspace {
     const { paddingLeft, paddingRight } = getComputedStyle(layerList);
     const chrome = drawer.offsetWidth - layerList.clientWidth + parseFloat(paddingLeft) + parseFloat(paddingRight);
     delete drawer.dataset.measuringLayers;
-    // Names are hidden at a container width of 175px. Allow for the panel border.
-    const fitWidth = Math.min(preferredWidth, Math.max(178, Math.ceil(rowWidth + chrome)));
+    const fitWidth = Math.min(preferredWidth, Math.ceil(rowWidth + chrome));
     drawer.style.setProperty("--pixiful-panel-fit-w", `${fitWidth}px`);
     this.drawerInitialFit = true;
   }
