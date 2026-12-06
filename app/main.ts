@@ -3,7 +3,7 @@
  * with local recovery (IndexedDB) and file-based save.
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
-import { Toast, TOAST_STYLES } from "../src/ui/toast.js";
+import { standaloneToastLanes, Toast, TOAST_STYLES } from "../src/ui/toast.js";
 import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave } from "./autosave.js";
 import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
 
@@ -132,7 +132,9 @@ async function start(): Promise<void> {
   recoveryStatus.setAttribute("role", "status");
   recoveryStatus.setAttribute("aria-atomic", "true");
   recoveryStatus.append(recoveryToast.element);
-  document.querySelector(".standalone-feedback")!.append(recoveryAlert.element, recoveryStatus);
+  const feedback = document.querySelector<HTMLElement>(".standalone-feedback")!;
+  feedback.append(recoveryAlert.element, recoveryStatus);
+  standaloneToastLanes.set(el, feedback);
   let peerConflict = false;
   const showRecoveryConflict = (active: boolean) => {
     if (peerConflict === active) return;

@@ -618,11 +618,11 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 
 /* One feedback slot over the matte, below controls, sheets and menus. */
 .feedback {
-  position: absolute; left: var(--pixiful-edge-l); right: var(--pixiful-edge-r);
-  top: calc(max(var(--pixiful-edge-t), var(--pixiful-feedback-top, 0px)) + var(--pixiful-feedback-shift, 0px));
+  position: absolute; top: 0;
+  left: calc(var(--pixiful-safe-l, 0px) + var(--pixiful-toast-gap));
+  right: calc(var(--pixiful-safe-r, 0px) + var(--pixiful-toast-gap));
   display: grid; justify-items: center; pointer-events: none; z-index: 1;
 }
-.feedback > .toast { translate: var(--pixiful-feedback-shift-x, 0px) 0; }
 .feedback:has(.notice:not([hidden])) .host-status { display: none; }
 .feedback:has(.notice:not([hidden]), .host-status:not([hidden])) .recovery-notice { display: none; }
 .exit-focus { left: 50%; top: var(--pixiful-edge-t); transform: translateX(-50%); border-radius: 999px; padding: 0 16px; font-weight: 600; }

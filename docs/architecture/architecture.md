@@ -74,7 +74,7 @@ The feature creates its initial content when it builds the surface. The registra
 
 ### Toasts
 
-Use the shared `Toast` in `src/ui/toast.ts` for editor feedback and standalone messages, including recovery and update prompts. Toasts float above the canvas in a separate overlay. Position them against the editor bounds and visible controls. Pointer input passes through the message surface, and buttons receive input where they are drawn. Keep toast elements out of the floating groups used by docking and Fit so showing, resizing, or dismissing a toast leaves the artwork safe area and viewport transform unchanged.
+Use the shared `Toast` in `src/ui/toast.ts` for editor feedback and standalone messages, including recovery and update prompts. Toasts float above the canvas with shared typography and minimum height. Prefer centered placement and an 8 px gap to the closest dock or editor edge. Reduce the gap if doing so keeps a toast clear of the controls. When the upper and lower lanes compete for space, keep the lower standalone messages and their actions visible first. A deferred message resumes its timer once visible. Pointer input passes through the message surface, and buttons receive input where they are drawn. Keep toast elements out of the floating groups used by docking and Fit so showing, resizing, or dismissing a toast leaves the artwork safe area and viewport transform unchanged.
 
 ### Artwork safe area and Fit
 

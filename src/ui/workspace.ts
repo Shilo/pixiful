@@ -23,8 +23,8 @@ import { ANIMATE_PANEL, LAYERS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistra
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { STYLES } from "./styles.js";
-import { findSafeArea, fitScale, place, type Box, type FitRoom } from "./fit.js";
-import { Toast } from "./toast.js";
+import { findSafeArea, fitScale, type Box, type FitRoom } from "./fit.js";
+import { placeToast, standaloneToastLanes, Toast } from "./toast.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
 import { artworkCheckerSize, checkerStep, paintArtworkPreview } from "./transparency.js";
 import { Viewport } from "./viewport.js";
@@ -122,6 +122,7 @@ export class Workspace {
     timelineControls: HTMLDivElement;
     toolbarFit: HTMLButtonElement;
     hostStatus: HTMLDivElement;
+    feedback: HTMLDivElement;
     hostStatusLive: HTMLDivElement;
     zoom: HTMLButtonElement;
     zoomLabel: HTMLSpanElement;
@@ -181,6 +182,7 @@ export class Workspace {
   private readonly noticeToast = new Toast(h("div", { class: "notice", "aria-hidden": "true" }), () => this.layoutFeedback());
   private readonly recoveryToast = new Toast(h("div", { class: "recovery-notice" }), () => this.layoutFeedback());
   private readonly hostToast = new Toast(h("div", { class: "host-status", "aria-hidden": "true" }), () => this.layoutFeedback());
+  private readonly standaloneFeedback: HTMLElement | undefined;
   private popover: HTMLElement | null = null;
   /** The control the open popover belongs to. */
   private popoverAnchor: HTMLElement | null = null;
@@ -196,6 +198,7 @@ export class Workspace {
     this.root = root;
     this.opts = opts;
     this.title = opts.title ?? "Untitled";
+    this.standaloneFeedback = standaloneToastLanes.get(root.host);
     const doc = new PixelDocument({
       width: opts.width ?? 32,
       height: opts.height ?? 32,
@@ -211,6 +214,18 @@ export class Workspace {
     this.layoutChrome();
     this.viewport.fit();
     this.observeChrome();
+    const feedbackResize = new ResizeObserver(() => this.layoutFeedback());
+    feedbackResize.observe(this.els.feedback);
+    if (this.standaloneFeedback) {
+      feedbackResize.observe(this.standaloneFeedback);
+      // A message can change width while the surrounding stack stays the same size.
+      const feedbackContent = new MutationObserver(() => this.layoutFeedback());
+      feedbackContent.observe(this.standaloneFeedback, {
+        subtree: true, childList: true, characterData: true, attributeFilter: ["hidden"],
+      });
+      this.disposers.push(() => feedbackContent.disconnect());
+    }
+    this.disposers.push(() => feedbackResize.disconnect());
     this.bind();
     this.render();
   }
@@ -500,8 +515,8 @@ export class Workspace {
     e.overflow = h("div", { class: "float dock-overflow", role: "region", "aria-label": "Workspace controls", tabindex: 0, hidden: true });
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
     e.recoveryNotice = this.recoveryToast.element;
-    const feedback = h("div", { class: "feedback" }, e.hostStatus, e.notice, e.recoveryNotice);
-    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, feedback, e.exitMinimalFocus, e.live, e.hostStatusLive, e.tip);
+    e.feedback = h("div", { class: "feedback toast-lane" }, e.hostStatus, e.notice, e.recoveryNotice);
+    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalFocus, e.live, e.hostStatusLive, e.tip);
     for (const toolbar of TOOLBARS) this.registerPanel(toolbar);
     this.registerPanel({
       ...LAYERS_PANEL,
@@ -1102,9 +1117,6 @@ export class Workspace {
         (e.playBtn.offsetWidth ? e.playBtn : shortcut?.offsetWidth ? shortcut : e.panelsBtn).focus({ preventScroll: true });
       }
     }
-    // Feedback follows the top controls without contributing to their bounds.
-    const feedbackTop = Math.max(bottomOf(ctx, e.optionsMore), zoom.offsetTop < ar.height / 2 ? bottomOf(zoom) : 0);
-    app.style.setProperty("--pixiful-feedback-top", px(Math.max(selectorsBottom, feedbackTop, bottomOf(e.exitMinimalFocus)) + 4));
     this.layoutFeedback();
     this.syncQuickFade();
     if (timelineOpen && e.frameList.clientWidth !== this.lastFrameListWidth) this.revealFrame();
@@ -1125,23 +1137,65 @@ export class Workspace {
   }
 
   private layoutFeedback(): void {
-    const { hostStatus, notice, recoveryNotice } = this.els;
-    const feedback = hostStatus.parentElement!;
-    feedback.style.removeProperty("--pixiful-feedback-shift");
-    feedback.style.removeProperty("--pixiful-feedback-shift-x");
-    const shown = notice.hidden ? (hostStatus.hidden ? recoveryNotice : hostStatus) : notice;
-    if (shown.hidden) return;
-    const a = this.app.getBoundingClientRect();
-    const r = shown.getBoundingClientRect();
-    const x = r.left - a.left;
-    const y = r.top - a.top;
-    // Place feedback against the controls. Artwork fitting never measures this overlay.
-    const bounds = this.chromeBounds();
-    const obstacles = [...this.chromeRects().values()].map((box) => padded(box, 4));
-    const position = place({ bounds, obstacles }, Math.ceil(r.width), Math.ceil(r.height), x + r.width / 2, y + r.height / 2);
-    const top = position?.y ?? Math.max(bounds.y0, Math.min(y, bounds.y1 - r.height));
-    feedback.style.setProperty("--pixiful-feedback-shift", (top - y) + "px");
-    if (position) feedback.style.setProperty("--pixiful-feedback-shift-x", (position.x - x) + "px");
+    const { feedback } = this.els;
+    const top = [...feedback.children].find((child) => (child as HTMLElement).offsetHeight);
+    const bottom = this.standaloneFeedback;
+    const clearPosition = (lane: HTMLElement) => {
+      lane.style.removeProperty("--pixiful-toast-x");
+      lane.style.removeProperty("--pixiful-toast-y");
+    };
+    if (!top && !bottom?.offsetHeight) {
+      feedback.removeAttribute("data-suppressed");
+      clearPosition(feedback);
+      if (bottom) clearPosition(bottom);
+      return;
+    }
+
+    const stage = this.app.getBoundingClientRect();
+    const style = getComputedStyle(this.app);
+    const gap = Number.parseFloat(getComputedStyle(feedback).getPropertyValue("--pixiful-toast-gap")) || 8;
+    const edge = (side: string) => Number.parseFloat(style.getPropertyValue("--pixiful-safe-" + side)) || 0;
+    const bounds = { x0: edge("l"), y0: edge("t"), x1: this.app.clientWidth - edge("r"), y1: this.app.clientHeight - edge("b") };
+    const docks = [...this.chromeRects().values()];
+    let upperLimit = bounds.y1;
+    const position = (lane: HTMLElement, surfaces: Element[], side: "top" | "bottom"): Box | null => {
+      clearPosition(lane);
+      const rects = surfaces.map((surface) => surface.getBoundingClientRect());
+      const left = Math.min(...rects.map((rect) => rect.left));
+      const top = Math.min(...rects.map((rect) => rect.top));
+      const width = Math.ceil(Math.max(...rects.map((rect) => rect.right)) - left);
+      const height = Math.ceil(Math.max(...rects.map((rect) => rect.bottom)) - top);
+      // When a dock leaves only a tight slot, use less clearance before covering any controls.
+      let box: Box | null;
+      for (let clearance = gap; ; clearance = Math.max(0, clearance - 1)) {
+        const room = padded(bounds, -clearance);
+        room.y1 = Math.min(room.y1, upperLimit);
+        box = placeToast({ bounds: room, obstacles: docks.map((dock) => padded(dock, clearance)) }, width, height, side);
+        if (box || clearance === 0) break;
+      }
+      if (!box && (side === "bottom" || !bottom?.offsetHeight)) {
+        const x0 = Math.max(bounds.x0, (bounds.x0 + bounds.x1 - width) / 2);
+        const y0 = side === "top" ? bounds.y0 + gap : Math.max(bounds.y0, bounds.y1 - gap - height);
+        box = { x0, y0, x1: x0 + width, y1: y0 + height };
+      }
+      if (box) {
+        lane.style.setProperty("--pixiful-toast-x", `${stage.left + box.x0 - left}px`);
+        lane.style.setProperty("--pixiful-toast-y", `${stage.top + box.y0 - top}px`);
+      }
+      return box;
+    };
+    // Persistent app actions get the first slot. Both lanes remain outside artwork measurement.
+    if (bottom?.offsetHeight) {
+      const visible = [...bottom.querySelectorAll<HTMLElement>(".toast")].filter((toast) => toast.offsetHeight);
+      if (visible.length) {
+        const box = position(bottom, visible, "bottom");
+        if (box) upperLimit = box.y0 - gap;
+      }
+    }
+    const suppressed = top && !position(feedback, [top], "top");
+    if (suppressed && feedback.contains(this.root.activeElement)) this.els.docBtn.focus({ preventScroll: true });
+    feedback.toggleAttribute("data-suppressed", Boolean(suppressed));
+    this.noticeToast.defer(Boolean(suppressed && top === this.els.notice));
   }
 
   /** Marks which ends of the swatch strip continue off the edge (CSS fades them). */
