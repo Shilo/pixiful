@@ -24,28 +24,37 @@ function read(store: Storage, name: string): string | null {
   }
 }
 
-function write(store: Storage, name: string, value: string | null): void {
+function write(store: Storage, name: string, value: string | null): boolean {
   try {
     if (value === null) store.removeItem(name);
     else store.setItem(name, value);
+    return true;
   } catch {
-    // Storage full or blocked (private mode): the key still works until the page closes.
+    return false;
   }
 }
 
+/** Keys the browser refused to store (full, or blocked in private mode): they work until the page closes. */
+const memory = new Map<string, string>();
+
 export const appAiStorage: AiStorage = {
   persistence: ["device", "session"],
-  getKey: (id) => read(sessionStorage, KEY + id) ?? read(localStorage, KEY + id),
+  getKey: (id) => memory.get(id) ?? read(sessionStorage, KEY + id) ?? read(localStorage, KEY + id),
   setKey(id: string, key: string, persistence: AiKeyPersistence) {
     // One copy only: the other store is cleared so Remove never leaves a stray key behind.
     const [keep, drop] = persistence === "device" ? [localStorage, sessionStorage] : [sessionStorage, localStorage];
     write(drop, KEY + id, null);
-    write(keep, KEY + id, key);
+    memory.delete(id);
+    if (write(keep, KEY + id, key)) return;
+    // Never lose a key that was just checked: keep it for this page.
+    memory.set(id, key);
+    console.warn("Pixiful: this browser didn't let Pixiful save the AI key, so it works only until this page closes.");
   },
   removeKey(id) {
+    memory.delete(id);
     write(sessionStorage, KEY + id, null);
     write(localStorage, KEY + id, null);
   },
   getPreference: (name) => read(localStorage, PREF + name),
-  setPreference: (name, value) => write(localStorage, PREF + name, value),
+  setPreference: (name, value) => void write(localStorage, PREF + name, value),
 };

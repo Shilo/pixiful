@@ -14,6 +14,7 @@ import type {
 } from "../../ai/types.js";
 import { AiRuntime, failureMessage, type AiRunHandle, type AiRunOutcome, type AiStartParams } from "../../ai/ai-runtime.js";
 import { h, tip } from "../dom.js";
+import { Toast } from "../toast.js";
 import { icon } from "../icons.js";
 import { confirmNotice, openSetup } from "./ai-dialogs.js";
 import { adoptAiStyles } from "./ai-styles.js";
@@ -33,6 +34,8 @@ export interface AiHost {
   readonly stage: HTMLElement;
   readonly option: AiEditorOption;
   notify(message: string, tone?: "info" | "error"): void;
+  /** A toast with one button (Undo), announced; returns what hides it. */
+  offer(message: string, label: string, run: () => void): () => void;
   announce(message: string): void;
   dialog(title: string, body: HTMLElement, actions: DialogAction[], options?: DialogOptions): HTMLDialogElement;
   popover(anchor: HTMLElement, content: HTMLElement, where?: "below" | "above"): void;
@@ -69,7 +72,7 @@ interface AiWorkspace {
   readonly viewport: Viewport;
   readonly root: ShadowRoot;
   readonly app: HTMLElement;
-  readonly els: { readonly stage: HTMLElement; readonly rail: HTMLElement };
+  readonly els: { readonly stage: HTMLElement; readonly rail: HTMLElement; readonly feedback: HTMLElement };
   readonly aiOpt: AiEditorOption;
   lastOptionsKey: string;
   notify(message: string, tone?: "info" | "error"): void;
@@ -80,14 +83,28 @@ interface AiWorkspace {
   describeTips(scope: ParentNode): void;
   queueRender(): void;
   layoutChrome(): void;
+  layoutFeedback(): void;
   showAi(on: boolean, select: boolean): void;
 }
 
 export function createAiSurface(workspace: object): AiSurface {
   const w = workspace as AiWorkspace;
+  let offer: Toast | null = null;
   return new Surface({
     editor: w.editor, viewport: w.viewport, root: w.root, app: w.app, stage: w.els.stage, option: w.aiOpt,
     notify: (m, t) => w.notify(m, t),
+    offer: (message, label, run) => {
+      // Like the recovery notice: announced, with a reachable button (the plain notice is aria-hidden).
+      if (!offer) {
+        offer = new Toast(h("div", { class: "ai-offer" }), () => w.layoutFeedback());
+        w.els.feedback.prepend(offer.element);
+      }
+      const toast = offer;
+      toast.element.replaceChildren(h("span", {}, message), h("button", { type: "button", onclick: () => (toast.hide(), run()) }, label));
+      toast.show(8000);
+      w.announce(message);
+      return () => toast.hide();
+    },
     announce: (m) => w.announce(m),
     dialog: (title, body, actions, options) => w.dialog(title, body, actions, options),
     popover: (anchor, content, where) => w.openPopover(anchor, content, where),
@@ -108,8 +125,13 @@ interface Choice { def: AiProviderDefinition; model: AiModelInfo }
 interface Entry { outcome: AiRunOutcome; index: number }
 interface Problem { text: string; detail?: string; fix?: "key" | "retry" | "console"; def: AiProviderDefinition }
 
+/** Lucide triangle-alert: a failure is not a question, so not the help icon. */
+const WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
+/** How long "Drag to choose where" shows after the tool is first picked. */
+const HINT_MS = 5000;
+
 /** Results kept for ‹ n of N › (the oldest drops off). */
-const MAX_RESULTS = 8;
+const MAX_RESULTS = 64;
 
 function ordinal(n: number): string {
   const teen = n % 100 >= 11 && n % 100 <= 13;
@@ -146,6 +168,17 @@ class Surface implements AiSurface {
   private hint: string | null = null;
   private lastCost: string | null = null;
   private moreOpen = false;
+  /** The model's own settings (style, view…), folded under Options in the popover. */
+  private modelValues: Record<string, boolean | number | string> = {};
+  private optionsOpen = false;
+  /** Providers with a key that failed to load, and why. */
+  private broken: Array<{ def: AiProviderDefinition; text: string }> = [];
+  /** The last discarded results, until Undo or the next run. */
+  private discarded: { entries: Entry[]; at: number; resultPrompt: string } | null = null;
+  private hideOffer: (() => void) | null = null;
+  private dragHintUntil = -1;
+  private placeholderTimer = 0;
+  private watch: MutationObserver | null = null;
   private readonly accounts = new Map<string, string>();
   private timer = 0;
   private placeholderFrame = 0;
@@ -157,6 +190,7 @@ class Surface implements AiSurface {
   private barInPop = false;
   private activeOff: Array<() => void> = [];
   private destroyed = false;
+  private starting = false;
 
   readonly bar: HTMLDivElement;
   readonly input: HTMLInputElement;
@@ -170,6 +204,13 @@ class Surface implements AiSurface {
       type: "text", class: "ai-prompt", "aria-label": "What to draw", autocomplete: "off", spellcheck: "true", maxlength: 1000, enterkeyhint: "go",
     });
     this.input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && this.phase === "results") {
+        // Leave the field for the canvas, where Esc (again) discards and Enter keeps.
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
+        return;
+      }
       if (ev.key !== "Enter" || ev.isComposing) return;
       ev.preventDefault();
       ev.stopPropagation();
@@ -189,20 +230,19 @@ class Surface implements AiSurface {
     this.disposers.push(() => this.pill.remove());
     // A different drawing makes results meaningless (the runtime also checks at Keep).
     this.disposers.push(host.editor.events.on("document", () => {
+      this.forgetDiscarded();
       if (!this.entries.length) return;
       this.clearResults();
       host.notify("The drawing changed, so the AI result was dropped.");
     }));
-    // While a job runs or results wait, a drag must not move the box out from under them.
-    const block = (ev: PointerEvent) => {
-      if (!this.active || this.phase === "idle" || ev.button !== 0 || ev.pointerType === "touch" || host.editor.isHolding) return;
-      if (!(ev.target as Element | null)?.matches?.("canvas")) return;
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
+    // While a job runs or results wait, no press (mouse, pen or touch) may move the box out from under
+    // them. The canvas still takes focus, so Enter and Esc work at once; pinch and panning still work.
+    host.viewport.inertInput = () => {
+      if (!this.active || this.phase === "idle" || host.editor.isHolding) return false;
       if (this.phase === "results") this.flashPill();
+      return true;
     };
-    host.stage.addEventListener("pointerdown", block, true);
-    this.disposers.push(() => host.stage.removeEventListener("pointerdown", block, true));
+    this.disposers.push(() => void (host.viewport.inertInput = null));
     this.ready = this.init();
   }
 
@@ -230,12 +270,19 @@ class Surface implements AiSurface {
   private async refresh(): Promise<void> {
     const rt = this.runtime;
     if (!rt) return;
-    const catalog: typeof this.catalog = [];
-    for (const def of rt.definitions()) {
-      if (!(await rt.hasKey(def).catch(() => false))) continue;
-      const models = await rt.models(def).catch(() => [] as readonly AiModelInfo[]);
-      if (models.length) catalog.push({ def, models });
-    }
+    // Every provider at once: one slow or failing service never holds up the others.
+    const loaded = await Promise.all(rt.definitions().map(async (def) => {
+      if (!(await rt.hasKey(def).catch(() => false))) return null;
+      try {
+        const models = await rt.models(def);
+        return models.length ? { def, models } : { def, text: `${def.label} has no models available right now.` };
+      } catch (e) {
+        const f = e as { code?: string; message?: string };
+        return { def, text: f?.message || failureMessage({ code: f?.code ?? "unavailable" }, def.label) };
+      }
+    }));
+    const catalog = loaded.filter((x): x is { def: AiProviderDefinition; models: readonly AiModelInfo[] } => !!x && "models" in x);
+    this.broken = loaded.filter((x): x is { def: AiProviderDefinition; text: string } => !!x && "text" in x);
     this.catalog = catalog;
     const find = (pid?: string | null, mid?: string | null): Choice | null => {
       const entry = catalog.find((c) => c.def.id === pid);
@@ -244,16 +291,25 @@ class Surface implements AiSurface {
     };
     const saved = (await rt.getPreference("model").catch(() => null))?.split("/") ?? [];
     const first = catalog[0];
+    const before = this.choice?.model;
     this.choice = (this.choice && find(this.choice.def.id, this.choice.model.id))
       ?? find(saved[0], saved.slice(1).join("/"))
       ?? find(this.options?.defaultModel?.provider, this.options?.defaultModel?.model)
       ?? (first ? { def: first.def, model: first.models[0]! } : null);
+    if (this.choice?.model !== before) this.resetModelValues();
     if (this.action && !this.choice?.model.actions?.some((a) => a.id === this.action!.id)) this.setAction(null);
   }
 
   setup(initial?: AiProviderDefinition): void {
     void this.ready.then((rt) => {
       if (!rt || !this.options) return;
+      // Host-run providers need no key, so there is nothing to set up: Edit › Generate just turns the tool on.
+      if (this.hostOnly) {
+        if (!this.catalog.length) return this.host.notify(this.broken[0]?.text ?? "AI isn't available right now.", "error");
+        this.host.setShown(true, true);
+        setTimeout(() => this.focusPrompt(), 0);
+        return;
+      }
       void openSetup({
         host: this.host, runtime: rt, options: this.options, accounts: this.accounts, initial,
         saved: async (def) => {
@@ -279,7 +335,9 @@ class Surface implements AiSurface {
         off: () => {
           this.stop();
           this.clearResults();
+          this.forgetDiscarded();
           this.catalog = [];
+          this.broken = [];
           this.choice = null;
           this.host.setShown(false, false);
           this.host.notify("AI is off. Edit › Generate with AI turns it on again.");
@@ -294,7 +352,12 @@ class Surface implements AiSurface {
   }
 
   private choose(choice: Choice): void {
+    const changed = this.choice?.model !== choice.model;
     this.choice = choice;
+    if (changed) {
+      this.resetModelValues();
+      this.lastParams = null;
+    }
     if (this.action && !choice.model.actions?.some((a) => a.id === this.action!.id)) this.setAction(null);
     void this.runtime?.setPreference("model", `${choice.def.id}/${choice.model.id}`).catch(() => {});
     this.renderAll();
@@ -304,6 +367,12 @@ class Surface implements AiSurface {
     this.action = action;
     this.values = {};
     for (const o of action?.options ?? []) if (o.default !== undefined) this.values[o.id] = o.default;
+  }
+
+  /** The model's own options at their defaults (a different model has different ones). */
+  private resetModelValues(): void {
+    this.modelValues = {};
+    for (const o of this.choice?.model.options ?? []) if (o.default !== undefined) this.modelValues[o.id] = o.default;
   }
 
   private get allowActions(): boolean {
@@ -318,8 +387,13 @@ class Surface implements AiSurface {
     for (const off of this.activeOff.splice(0)) off();
     if (on) {
       const ed = this.host.editor;
-      const changed = () => this.queuePlaceholder();
-      this.activeOff.push(ed.events.on("state", changed), ed.events.on("pixels", changed));
+      // Pixel events come per stroke step: the target rescan waits for a pause.
+      this.activeOff.push(ed.events.on("state", () => this.queuePlaceholder()), ed.events.on("pixels", () => this.queuePlaceholder(250)));
+      if (this.dragHintUntil < 0) {
+        this.dragHintUntil = performance.now() + HINT_MS;
+        const t = setTimeout(() => this.syncPill(), HINT_MS + 20);
+        this.disposers.push(() => clearTimeout(t));
+      }
     }
     this.syncPreview();
     this.renderAll();
@@ -351,39 +425,46 @@ class Surface implements AiSurface {
     return this.action?.prompt ?? "required";
   }
 
-  /** What is sent, for the notice ("the selection (24×18)"); null for a fresh picture from words alone. */
-  private scopeText(params: AiStartParams): string | null {
-    const t = this.runtime!.target(params.scope);
-    const size = `${t.window.width}×${t.window.height}`;
-    if (this.action?.input === "frames") return "the current layer in every frame";
-    if (t.scope === "create" && this.action?.input !== "image") return null;
-    return t.scope === "selection" ? `the selection (${size})` : `the whole picture (${size})`;
-  }
-
-  private async generate(again: boolean): Promise<void> {
-    if (this.phase === "running") return;
+  /** Everything before the paid call: the guard and the first-send notice. Null when nothing should be sent. */
+  private async prepareRun(again: boolean): Promise<{ rt: AiRuntime; params: AiStartParams } | null> {
     const rt = await this.ready;
-    if (!rt || this.destroyed) return;
+    if (!rt || this.destroyed) return null;
     const choice = this.choice;
-    if (!choice) return this.setup();
+    if (!choice) return this.setup(), null;
     const prompt = this.input.value.trim();
     if (!again && !prompt && this.promptMode() === "required") {
       this.hint = "Describe what you want first.";
       this.renderBar();
       this.input.focus();
-      return;
+      return null;
     }
     const params: AiStartParams = again && this.lastParams ? this.lastParams : {
       provider: choice.def, model: choice.model, prompt: this.promptMode() === "none" ? "" : prompt, palette: this.palette,
-      ...(this.action && { action: this.action, options: { ...this.values } }),
+      ...(this.action ? { action: this.action, options: { ...this.values } }
+        : Object.keys(this.modelValues).length ? { options: { ...this.modelValues } } : {}),
     };
     const refused = rt.check(params);
-    if (refused) return this.fail(refused, params);
+    if (refused) return this.fail(refused, params), null;
     if (await rt.needsNotice(params.provider)) {
-      if (!(await confirmNotice(this.host, this.options!, params.provider, this.scopeText(params)))) return;
+      if (!(await confirmNotice(this.host, this.options!, params.provider))) return null;
       await rt.acceptNotice(params.provider);
-      if (this.phase !== "idle" && this.phase !== "results") return;
     }
+    return { rt, params };
+  }
+
+  private async generate(again: boolean): Promise<void> {
+    // One start at a time: a second Enter while the first waits (loading, the notice) does nothing.
+    if (this.phase === "running" || this.starting) return;
+    this.starting = true;
+    let go: { rt: AiRuntime; params: AiStartParams } | null;
+    try {
+      go = await this.prepareRun(again);
+    } finally {
+      this.starting = false;
+    }
+    if (!go || this.destroyed) return;
+    const { rt, params } = go;
+    this.forgetDiscarded();
     this.problem = null;
     this.hint = null;
     this.lastParams = params;
@@ -409,13 +490,14 @@ class Surface implements AiSurface {
       if (this.run !== run || this.destroyed) return;
       const added = outcome.output === "frames" ? [{ outcome, index: 0 }] : outcome.candidates.map((_, index) => ({ outcome, index }));
       this.entries = [...this.entries, ...added].slice(-MAX_RESULTS);
-      this.at = this.entries.length - added.length;
+      this.at = Math.max(0, this.entries.length - added.length);
       this.resultPrompt = params.prompt;
       this.lastCost = costText(outcome.cost, params.provider);
       this.phase = "results";
       const warnings = outcome.warnings.map((w) => w.message).filter(Boolean);
       if (warnings.length) this.host.notify(warnings.join(" "));
-      this.host.announce(this.active ? `Result ${this.at + 1} of ${this.entries.length}. Enter keeps it, Escape discards.` : "AI result ready");
+      const what = outcome.output === "frames" ? `${outcome.candidates.length} frames ready` : `Result ${this.at + 1} of ${this.entries.length}`;
+      this.host.announce(this.active ? `${what}. Enter keeps, Escape discards.` : "AI result ready");
     } catch (e) {
       if (this.run !== run || this.destroyed) return;
       const f = e as { code?: string; message?: string };
@@ -486,8 +568,33 @@ class Surface implements AiSurface {
 
   private discard(): void {
     if (this.phase !== "results") return;
+    // Paid results are one click from coming back.
+    const kept = { entries: this.entries, at: this.at, resultPrompt: this.resultPrompt };
     this.clearResults();
-    this.host.announce("Results discarded");
+    this.discarded = kept;
+    this.hideOffer = this.host.offer("Results discarded", "Undo", () => this.restoreDiscarded());
+  }
+
+  private restoreDiscarded(): void {
+    const d = this.discarded;
+    this.discarded = null;
+    this.hideOffer = null;
+    if (!d || this.phase !== "idle" || this.destroyed) return;
+    this.entries = d.entries;
+    this.at = d.at;
+    this.resultPrompt = d.resultPrompt;
+    this.phase = "results";
+    if (!this.active) this.host.setShown(true, true);
+    this.syncPreview();
+    this.renderAll();
+    this.host.announce(`Result ${this.at + 1} of ${this.entries.length}. Enter keeps, Escape discards.`);
+    this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
+  }
+
+  private forgetDiscarded(): void {
+    this.discarded = null;
+    this.hideOffer?.();
+    this.hideOffer = null;
   }
 
   private clearResults(): void {
@@ -526,7 +633,7 @@ class Surface implements AiSurface {
 
   private syncPreview(): void {
     const show = this.active && this.phase === "results" && !!this.entries[this.at];
-    if (show && !this.overlayOff) this.overlayOff = this.host.viewport.addOverlay({ order: 40, seq: 0, render: (v) => this.drawPreview(v) });
+    if (show && !this.overlayOff) this.overlayOff = this.host.viewport.addOverlay({ order: 40, seq: 0, under: true, render: (v) => this.drawPreview(v) });
     else if (!show && this.overlayOff) {
       this.overlayOff();
       this.overlayOff = null;
@@ -548,14 +655,16 @@ class Surface implements AiSurface {
       this.previewCache = { raster, canvas };
     }
     const w = e.outcome.target.window;
+    // A result of another size (Resize) sits centered on the window, as Keep places it.
+    const x = w.x + ((w.width - raster.width) >> 1), y = w.y + ((w.height - raster.height) >> 1);
     v.ctx.imageSmoothingEnabled = false;
-    v.ctx.drawImage(this.previewCache.canvas, v.panX + w.x * v.zoom, v.panY + w.y * v.zoom, raster.width * v.zoom, raster.height * v.zoom);
+    v.ctx.drawImage(this.previewCache.canvas, v.panX + x * v.zoom, v.panY + y * v.zoom, raster.width * v.zoom, raster.height * v.zoom);
   }
 
   private syncPill(): void {
     const text = !this.active ? null
       : this.phase === "results" ? "Enter to keep · Esc to discard"
-      : this.phase === "idle" && this.choice && !this.host.editor.selection ? "Drag to choose where"
+      : this.phase === "idle" && this.choice && !this.host.editor.selection && performance.now() < this.dragHintUntil ? "Drag to choose where"
       : null;
     this.pill.hidden = !text;
     if (text && this.pill.textContent !== text) this.pill.textContent = text;
@@ -578,13 +687,18 @@ class Surface implements AiSurface {
     b.setAttribute("aria-label", state === "running" ? "Generate (working)" : state === "ready" ? "Generate (result ready)" : "Generate");
   }
 
-  private queuePlaceholder(): void {
-    if (this.placeholderFrame) return;
-    this.placeholderFrame = requestAnimationFrame(() => {
-      this.placeholderFrame = 0;
-      this.syncPlaceholder();
-      this.syncPill();
-    });
+  private queuePlaceholder(delay = 0): void {
+    if (this.placeholderFrame || this.placeholderTimer) return;
+    const run = () => {
+      this.placeholderTimer = 0;
+      this.placeholderFrame = requestAnimationFrame(() => {
+        this.placeholderFrame = 0;
+        this.syncPlaceholder();
+        this.syncPill();
+      });
+    };
+    if (delay) this.placeholderTimer = window.setTimeout(run, delay);
+    else run();
   }
 
   private syncPlaceholder(): void {
@@ -652,15 +766,16 @@ class Surface implements AiSurface {
       if (!choice) return null;
       const b = h("button", { type: "button", class: "dropdown-trigger ai-chip", "aria-haspopup": "dialog", "aria-expanded": "false",
         "aria-label": `Model: ${choice.def.label} ${choice.model.label}` },
-        h("span", { class: "dropdown-content" }, choice.def.label), h("span", { class: "dropdown-chevron", "aria-hidden": "true", html: icon("chevronDown") }));
-      b.dataset.tip = tip(choice.def.label, undefined, `${choice.model.label} · ${choice.def.costLabel ?? `billed by ${choice.def.label}`}`);
+        h("span", { class: "dropdown-content" }, choice.model.label), h("span", { class: "dropdown-chevron", "aria-hidden": "true", html: icon("chevronDown") }));
+      b.dataset.tip = tip(choice.model.label, undefined, `${choice.def.label} · ${choice.def.costLabel ?? `billed by ${choice.def.label}`}`);
       b.addEventListener("click", () => {
         if (b.getAttribute("aria-expanded") === "true") return this.host.closePopover();
         const box = h("div", { class: "options-pop", role: "dialog", "aria-label": "Generate options", tabindex: -1 });
         this.fill(box, true);
         this.host.popover(b, box, "below");
         b.setAttribute("aria-expanded", "true");
-        const watch = new MutationObserver(() => {
+        this.watch?.disconnect();
+        const watch = this.watch = new MutationObserver(() => {
           if (box.isConnected) return;
           b.setAttribute("aria-expanded", "false");
           watch.disconnect();
@@ -674,8 +789,14 @@ class Surface implements AiSurface {
       : null;
     if (!loaded) parts.push(status("Getting ready…", "", h("span", { class: "ai-spin", "aria-hidden": "true" })));
     else if (noKey) {
-      parts.push(status(this.hostOnly ? "AI isn't available right now." : "Add a key to start."));
-      if (!this.hostOnly) parts.push(this.button("Add key", "primary", () => this.setup()));
+      const broken = this.broken[0];
+      if (broken) {
+        parts.push(status(broken.text, "ai-error", h("span", { html: WARN, "aria-hidden": "true" })));
+        if (!this.hostOnly) parts.push(this.button("Fix key", "ai-plain", () => this.setup(broken.def)));
+      } else {
+        parts.push(status(this.hostOnly ? "AI isn't available right now." : "Add a key to start."));
+        if (!this.hostOnly) parts.push(this.button("Add key", "primary", () => this.setup()));
+      }
     } else if (phase === "running") {
       const run = this.run;
       const seconds = run ? Math.floor((performance.now() - run.started) / 1000) : 0;
@@ -691,6 +812,7 @@ class Surface implements AiSurface {
       const n = this.entries.length;
       const e = this.entries[this.at];
       const frames = e?.outcome.output === "frames" ? e.outcome.candidates.length : 0;
+      const keepLabel = frames && e?.outcome.action?.input !== "frames" ? "Add frames" : "Keep";
       parts.push(h("span", { class: "ai-nav", role: "group", "aria-label": "Results" },
         h("button", { type: "button", class: "icon ai-prev", "aria-label": "Previous result", "data-tip": tip("Previous result", "←"), html: icon("chevronDown"), disabled: n < 2, onclick: () => this.page(-1) }),
         h("span", { class: "ai-count", "aria-live": "polite" }, frames ? `${frames} frames` : `${this.at + 1} of ${n}`),
@@ -698,12 +820,12 @@ class Surface implements AiSurface {
       const again = h("button", { type: "button", class: "ai-plain ai-again", "aria-label": "Try again", "data-tip": tip("Try again", undefined, "Ask for another result with the same words"), onclick: () => void this.generate(true), html: icon("rotate") }, h("span", { class: "ai-label" }, "Try again"));
       parts.push(again);
       parts.push(this.button("Discard", "ai-plain ai-discard", () => this.discard(), { "data-tip": tip("Discard", "Esc") }));
-      parts.push(this.button(frames ? "Add frames" : "Keep", "primary ai-keep", () => this.keep(), { "data-tip": tip(frames ? "Add frames" : "Keep", "Enter") }));
+      parts.push(this.button(keepLabel, "primary ai-keep", () => this.keep(), { "data-tip": tip(keepLabel, "Enter") }));
     } else {
       const p = this.problem;
       if (this.hint) parts.push(status(this.hint));
       else if (p) {
-        parts.push(status(p.text, "ai-error", h("span", { html: icon("help"), "aria-hidden": "true" })));
+        parts.push(status(p.text, "ai-error", h("span", { html: WARN, "aria-hidden": "true" })));
         if (p.fix === "key") parts.push(this.button("Fix key", "ai-plain", () => this.setup(p.def)));
         else if (p.fix === "console") parts.push(h("a", { class: "ai-plain", href: p.def.links!.console!, target: "_blank", rel: "noopener noreferrer" }, `Open ${p.def.label}`));
         if (p.detail) parts.push(this.button("Details", "ai-plain", () => this.showDetails(p)));
@@ -735,7 +857,9 @@ class Surface implements AiSurface {
   private renderPop(): void {
     const pop = this.pop;
     if (!pop) return;
-    const focusedLabel = (this.root().activeElement as HTMLElement | null)?.getAttribute("aria-label");
+    const focused = this.root().activeElement as HTMLElement | null;
+    const focusedLabel = focused?.getAttribute("aria-label");
+    const focusedId = focused && pop.contains(focused) ? focused.id : "";
     const rt = this.runtime;
     const out: Array<HTMLElement | null> = [h("span", { class: "tool-name" }, "Generate")];
     const radio = (label: string, checked: boolean, about: string | undefined, facts: string | undefined, run: () => void) =>
@@ -744,36 +868,49 @@ class Surface implements AiSurface {
           about ? h("span", { class: "ai-row-about" }, about) : null, facts ? h("span", { class: "ai-row-facts" }, facts) : null),
         h("span", { class: "ai-check", html: icon("check") }));
     if (!rt) out.push(h("p", { class: "ai-note" }, "Getting ready…"));
-    else if (!this.catalog.length) out.push(h("p", { class: "ai-note" }, this.hostOnly ? "AI isn't available right now." : "Add a key to start."));
+    else if (!this.catalog.length) out.push(h("p", { class: "ai-note" }, this.broken[0]?.text ?? (this.hostOnly ? "AI isn't available right now." : "Add a key to start.")));
     else {
       out.push(h("div", { class: "ai-section", id: "ai-models" }, "Model"));
       const group = h("div", { role: "radiogroup", "aria-labelledby": "ai-models", class: "ai-pop" });
       for (const { def, models } of this.catalog) {
         if (this.catalog.length > 1) group.append(h("div", { class: "ai-group", "aria-hidden": "true" }, def.label));
         for (const m of models) {
-          const facts = [m.output === "pixel" ? "Pixel-native" : "Converted to pixels", m.edit !== "none" ? "edits a selection" : null,
+          const facts = [m.output === "pixel" ? "Made as pixel art" : "Converted to pixels", m.edit !== "none" ? "edits a selection" : null,
             def.costLabel ?? m.costHint ?? `billed by ${def.label}`].filter(Boolean).join(" · ");
           group.append(radio(this.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, this.choice?.def === def && this.choice.model === m, m.description, facts,
             () => this.choose({ def, model: m })));
         }
       }
       out.push(group);
+      const modelOptions = this.choice?.model.options ?? [];
+      if (modelOptions.length) {
+        // The model's settings stay folded: most people only describe what they want.
+        const open = this.optionsOpen;
+        out.push(h("button", { type: "button", class: "ai-more", id: "ai-options", "aria-expanded": String(open),
+          onclick: () => { this.optionsOpen = !open; this.renderPop(); } },
+          h("span", { class: "ai-row-text" }, h("span", { class: "ai-row-label" }, "Options"),
+            open ? null : h("span", { class: "ai-row-about" }, modelOptions.slice(0, 3).map((o) => o.label).join(", ") + (modelOptions.length > 3 ? "…" : ""))),
+          h("span", { class: "ai-more-chevron", html: icon("chevronDown") })));
+        if (open) out.push(this.optionControls(modelOptions, this.modelValues));
+      }
       const actions = this.allowActions ? this.choice?.model.actions ?? [] : [];
       if (actions.length) {
         // More stays folded until asked for: the common case is just a description.
-        const open = this.moreOpen || !!this.action;
+        // Folding only hides the list: the chosen action stays chosen, and the folded row names it.
+        const open = this.moreOpen;
         out.push(h("hr", { class: "ai-sep" }), h("button", { type: "button", class: "ai-more", id: "ai-more", "aria-expanded": String(open),
-          onclick: () => { this.moreOpen = !open; if (open) this.pickAction(null); else this.renderPop(); } },
+          onclick: () => { this.moreOpen = !open; this.renderPop(); } },
           h("span", { class: "ai-row-text" }, h("span", { class: "ai-row-label", id: "ai-more-label" }, "More"),
-            open ? null : h("span", { class: "ai-row-about" }, actions.slice(0, 3).map((a) => a.label).join(", ") + (actions.length > 3 ? "…" : ""))),
+            open ? null : h("span", { class: "ai-row-about" }, this.action ? this.action.label
+              : actions.slice(0, 3).map((a) => a.label).join(", ") + (actions.length > 3 ? "…" : ""))),
           h("span", { class: "ai-more-chevron", html: icon("chevronDown") })));
       }
-      if (actions.length && (this.moreOpen || this.action)) {
+      if (actions.length && this.moreOpen) {
         const list = h("div", { role: "radiogroup", "aria-labelledby": "ai-more-label", class: "ai-pop" });
         list.append(radio("Draw from words", !this.action, "Describe something and AI draws it", undefined, () => this.pickAction(null)));
         for (const a of actions) {
           list.append(radio(a.label, this.action?.id === a.id, a.description, a.output === "frames" ? "Adds frames" : a.costHint, () => this.pickAction(a)));
-          if (this.action?.id === a.id && a.options?.length) list.append(this.optionControls(a.options));
+          if (this.action?.id === a.id && a.options?.length) list.append(this.optionControls(a.options, this.values));
         }
         out.push(list);
       }
@@ -793,7 +930,9 @@ class Surface implements AiSurface {
     if (this.barInPop) out.splice(1, 0, this.bar);
     pop.replaceChildren(...out.filter((x): x is HTMLElement => !!x));
     this.host.describe(pop);
-    if (focusedLabel) [...pop.querySelectorAll<HTMLElement>("[aria-label]")].find((el) => el.getAttribute("aria-label") === focusedLabel)?.focus();
+    // The rebuilt popover keeps focus on the same control (the folds have ids, not labels).
+    if (focusedId) pop.querySelector<HTMLElement>(`#${focusedId}`)?.focus();
+    else if (focusedLabel) [...pop.querySelectorAll<HTMLElement>("[aria-label]")].find((el) => el.getAttribute("aria-label") === focusedLabel)?.focus();
   }
 
   private pickAction(a: AiActionInfo | null): void {
@@ -803,12 +942,12 @@ class Surface implements AiSurface {
     this.queuePlaceholder();
   }
 
-  private optionControls(list: readonly AiOptionInfo[]): HTMLElement {
+  private optionControls(list: readonly AiOptionInfo[], values: Record<string, boolean | number | string>): HTMLElement {
     const box = h("div", { class: "ai-opts" });
     for (const o of list) {
-      const value = this.values[o.id] ?? o.default;
+      const value = values[o.id] ?? o.default;
       const set = (v: boolean | number | string) => {
-        this.values[o.id] = v;
+        values[o.id] = v;
         this.lastParams = null;
       };
       if (o.type === "boolean") {
@@ -849,6 +988,9 @@ class Surface implements AiSurface {
     this.destroyed = true;
     clearInterval(this.timer);
     cancelAnimationFrame(this.placeholderFrame);
+    clearTimeout(this.placeholderTimer);
+    this.watch?.disconnect();
+    this.forgetDiscarded();
     for (const off of this.activeOff.splice(0)) off();
     this.overlayOff?.();
     this.overlayOff = null;

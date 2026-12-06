@@ -70,6 +70,8 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
       const s = status(d);
       const el = rowStatus.get(d.id)!;
       el.textContent = s.text;
+      // The row ellipsizes a long account summary; the full line stays one hover away.
+      el.title = s.text;
       el.dataset.state = s.state;
     }
   };
@@ -137,14 +139,15 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   keyArea.append(keyLabel, input, saved, ...rememberRow, links);
 
   const anyKey = () => defs.some((d) => has.get(d.id));
-  const turnOff = h("button", { type: "button", class: "ai-link danger", onclick: async () => {
+  /** Every key, the ready flag, the model and color choices and the accepted notices: AI as if never set up. */
+  const turnOff = async () => {
     for (const d of defs) if (has.get(d.id)) await runtime.removeKey(d).catch(() => {});
-    await runtime.setPreference("ready", null).catch(() => {});
-    dialog.querySelector<HTMLButtonElement>(".actions button:not(.primary)")?.click();
+    const prefs = ["ready", "model", "palette", ...runtime.definitions().map((d) => `notice:${d.id}`)];
+    await Promise.all(prefs.map((name) => runtime.setPreference(name, null).catch(() => {})));
+    ctx.accounts.clear();
     ctx.off();
-  } }, "Turn off AI");
-  const footer = h("p", { class: "ai-disclaimer" }, "Pixiful is not affiliated with these providers. Each provider's terms and privacy policy apply. ");
-  if (anyKey()) footer.append(turnOff);
+  };
+  const footer = h("p", { class: "ai-disclaimer" }, "Pixiful is not affiliated with these providers. Each provider's terms and privacy policy apply.");
 
   const body = h("div", { class: "ai-setup" },
     h("p", { class: "ai-intro" }, "Describe something and AI draws it into a new layer. Use your own account with one of these services:"),
@@ -153,6 +156,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
 
   let checking = false;
   const dialog = host.dialog("AI providers", body, [
+    ...(anyKey() ? [{ label: "Turn off AI", danger: true, run: turnOff }] : []),
     { label: "Close", run: () => {} },
     { label: "Check and save", primary: true, run: async () => {
       const d = current;
@@ -161,6 +165,11 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
         if (has.get(d.id)) return; // nothing new to check: just close
         input.focus();
         throw new Error("Paste a key first.");
+      }
+      // Spaces inside, line breaks or curly quotes from a rich-text copy: no service issues keys like that.
+      if (!/^[!-~]+$/.test(key)) {
+        input.select();
+        throw new Error("That key has characters that can't be right. Paste it again.");
       }
       if (d.key?.format && !d.key.format.test(key)) {
         input.focus();
@@ -202,24 +211,39 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   });
 }
 
+/** A key press must start inside the notice, and not at once, to answer it. */
+const NOTICE_GUARD_MS = 500;
+
 /**
  * The first-send notice (ai-providers §9.2), once per provider. Resolves true
- * when the person chose Send. `scope` names what is sent ("the selection (24×18)").
+ * when the person chose Send. Shown once, so the wording holds for every run.
  */
-export function confirmNotice(host: AiHost, options: AiOptions, def: AiProviderDefinition, scope: string | null): Promise<boolean> {
+export function confirmNotice(host: AiHost, options: AiOptions, def: AiProviderDefinition): Promise<boolean> {
   return new Promise((resolve) => {
     let send = false;
     const origin = h("b", {}, def.origin);
-    const what = scope ? `Your prompt and the pixels in ${scope} go` : "Your prompt goes";
+    const what = "Your prompt and, when you change part of the picture, the pixels in and around that area go";
     const paragraph = typeof options.notice === "string" ? h("p", {}, options.notice)
       : def.auth === "host" ? h("p", {}, `${what} to `, origin, ".")
       : h("p", {}, `${what} directly from this browser to `, origin,
-        ` using your key. Pixiful has no server and never receives ${scope ? "them" : "it"}. ${def.label} bills your account, and its terms apply to what you send and get back. Pixiful is not affiliated with ${def.label}.`);
+        ` using your key. Pixiful has no server and never receives them. ${def.label} bills your account, and its terms apply to what you send and get back. Pixiful is not affiliated with ${def.label}.`);
     const lines = (def.notice ?? []).map((line) => h("p", {}, line));
     const body = h("div", { class: "ai-notice" }, paragraph, lines.length ? h("div", { class: "ai-notice-lines" }, ...lines) : null);
-    host.dialog(`Send to ${def.label}?`, body, [
+    const dialog = host.dialog(`Send to ${def.label}?`, body, [
       { label: "Cancel", run: () => {} },
       { label: "Send", primary: true, run: () => { send = true; } },
     ], { focus: (d) => d.querySelector<HTMLElement>(".actions .primary"), onClose: () => resolve(send) });
+    // The Enter that asked to generate (held down, or pressed twice) must not also answer it unread.
+    const opened = performance.now();
+    const down = new Set<string>();
+    dialog.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      if (ev.repeat || performance.now() - opened < NOTICE_GUARD_MS) return void ev.preventDefault();
+      down.add(ev.key);
+    }, true);
+    // A button takes Space on key up: only a press that began here counts.
+    dialog.addEventListener("keyup", (ev) => {
+      if (ev.key === " " && !down.delete(ev.key)) ev.preventDefault();
+    }, true);
   });
 }

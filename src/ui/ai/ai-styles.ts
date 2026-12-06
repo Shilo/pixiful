@@ -28,6 +28,8 @@ const AI_STYLES = /* css */ `
   color: var(--pixiful-label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
 }
 .ai-status > span { overflow: hidden; text-overflow: ellipsis; }
+/* "Sending…", then "Drawing… 9 s", "… 10 s": a steady width, so the bar doesn't twitch every second. */
+.ai-bar[data-phase="running"] .ai-status { min-inline-size: 15ch; }
 .ai-status.ai-error { color: var(--pixiful-danger); }
 .ai-status.ai-error svg { flex: none; width: 16px; height: 16px; }
 .ai-spin {
@@ -172,7 +174,9 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar :is(.ai-go, .ai-again) .ai-label { display: none; }
   .app:not(.ctx-top) .ai-bar .ai-plain { padding: 0 8px; }
   .app:not(.ctx-top) .ai-nav .ai-count { min-inline-size: 4ch; }
-  .app:not(.ctx-top) .ai-status { flex: 1 1 auto; max-width: none; }
+  /* An error beside the field shrinks first: the words being fixed stay readable. */
+  .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
+  .app:not(.ctx-top) .ai-bar:not([data-phase="nokey"]) .ai-prompt { min-inline-size: 10ch; }
   .app:not(.ctx-top) .ai-own, .app:not(.ctx-top) .ai-deselect { display: none; }
 }
 /* The bar inside the ▾ popover, when the options bar has no room: the prompt takes its own row. */
