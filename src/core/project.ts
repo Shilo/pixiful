@@ -36,11 +36,18 @@ async function serializeWith<T>(doc: PixelDocument, encode: (bytes: Uint8Array) 
   const cels: CelOf<T>[] = [];
   const layerIds = new Set(doc.layers.map((l) => l.id));
   const frameIds = new Set(doc.frames.map((f) => f.id));
+  // Every cel starts compressing at once (large ones in workers, see compress); results are written in order.
+  const jobs: Array<{ layer: string; frame: string; raw: Uint8Array; packed: Promise<Uint8Array | null> }> = [];
   for (const [key, buf] of doc._celEntries()) {
     const [layer, frame] = key.split("/") as [string, string];
     if (!layerIds.has(layer) || !frameIds.has(frame) || buf.isEmpty()) continue;
     const raw = new Uint8Array(buf.data.buffer, buf.data.byteOffset, buf.data.byteLength);
-    const packed = await compress(raw);
+    jobs.push({ layer, frame, raw, packed: compress(raw) });
+  }
+  // A failed job must not leave the others' rejections unhandled.
+  void Promise.allSettled(jobs.map((j) => j.packed));
+  for (const { layer, frame, raw, packed: pending } of jobs) {
+    const packed = await pending;
     cels.push({ layer, frame, encoding: packed ? "deflate-raw+base64" : "base64", data: await encode(packed ?? raw) });
   }
   const v2 = !!doc.origin || doc.layers.some((l) => (l.blend && l.blend !== "normal") || l.origin) || doc.frames.some((f) => f.origin);
@@ -187,6 +194,8 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
     }
   }
   const seen = new Set<string>();
+  // Cels are checked and base64-decoded in order; compressed ones then inflate at once (large ones in workers).
+  const decoded: Array<{ layer: string; frame: string; bytes: Promise<Uint8Array> }> = [];
   for (const cel of cels) {
     const layer = layerIds.get(String(cel?.layer));
     const frame = frameIds.get(String(cel?.frame));
@@ -196,8 +205,13 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
     seen.add(k);
     if (cel.encoding !== "base64" && cel.encoding !== "deflate-raw+base64") fail("A cel in this project uses an unknown encoding.");
     if (typeof cel.data !== "string") fail("A cel in this project is damaged (missing data).");
-    let bytes = fromBase64(cel.data);
-    if (cel.encoding === "deflate-raw+base64") bytes = await decompress(bytes, expected);
+    const bytes = fromBase64(cel.data);
+    const data = cel.data;
+    decoded.push({ layer, frame, bytes: cel.encoding === "deflate-raw+base64" ? decompress(bytes, expected, () => fromBase64(data)) : Promise.resolve(bytes) });
+  }
+  void Promise.allSettled(decoded.map((d) => d.bytes));
+  for (const { layer, frame, bytes: pending } of decoded) {
+    const bytes = await pending;
     if (bytes.length !== expected) fail("A cel in this project is damaged (unexpected size).");
     // Decoded buffers are fresh and exactly one cel long: adopt them instead of copying 4 bytes per pixel again.
     const { buffer } = bytes;
@@ -225,15 +239,50 @@ const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n))
 
 type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
 
-async function compress(data: Uint8Array): Promise<Uint8Array | null> {
-  if (typeof CompressionStream === "undefined") return null;
-  return pipeBytes(data, new CompressionStream("deflate-raw") as unknown as Pair);
+/** Cels at least this large (raw bytes; 512x512) compress and inflate in the worker pool when it runs. */
+const POOL_MIN_BYTES = 1 << 20;
+let poolModule: Promise<typeof import("./codec-pool.js") | null> | null = null;
+
+/**
+ * Runs a job in the compression worker pool (src/core/codec-pool.ts, loaded on first use). Resolves
+ * null when workers are unavailable here, so the caller runs the job on this thread.
+ */
+async function inPool(op: "deflate" | "inflate", bytes: () => Uint8Array<ArrayBuffer>, expected?: number): Promise<Uint8Array | null> {
+  if (typeof Worker === "undefined") return null;
+  poolModule ??= import("./codec-pool.js").catch(() => null);
+  const pool = await poolModule;
+  if (!pool) return null;
+  try {
+    return await pool.run(op, bytes, expected);
+  } catch (e) {
+    if (e instanceof pool.PoolUnavailable) return null;
+    throw e;
+  }
 }
 
-async function decompress(data: Uint8Array, expected: number): Promise<Uint8Array> {
+async function compress(data: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof CompressionStream === "undefined") return null;
+  // The worker gets a copy, made when it takes the job: the cel stays in the document.
+  const pooled = data.length >= POOL_MIN_BYTES ? await inPool("deflate", () => data.slice()) : null;
+  return pooled ?? pipeBytes(data, new CompressionStream("deflate-raw") as unknown as Pair);
+}
+
+/** `again` decodes the input once more if a worker took (detached) it and then could not run. */
+async function decompress(data: Uint8Array, expected: number, again: () => Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") throw new ProjectFormatError("This browser cannot decompress project data.");
   try {
-    return await pipeBytes(data, new DecompressionStream("deflate-raw") as unknown as Pair, { expected });
+    let input = data;
+    if (expected >= POOL_MIN_BYTES) {
+      const owned = data.byteOffset === 0 && data.buffer instanceof ArrayBuffer && data.byteLength === data.buffer.byteLength;
+      let handed = false;
+      const pooled = await inPool("inflate", () => {
+        handed = true;
+        return (owned ? data : data.slice()) as Uint8Array<ArrayBuffer>;
+      }, expected);
+      if (pooled) return pooled;
+      if (handed && owned) input = again();
+    }
+    return await pipeBytes(input, new DecompressionStream("deflate-raw") as unknown as Pair, { expected });
   } catch (e) {
     if (e instanceof StreamLimitError) throw new ProjectFormatError("A cel in this project is damaged (it expands beyond its size).");
     throw new ProjectFormatError("A cel in this project is damaged (could not decompress).");
