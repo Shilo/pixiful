@@ -154,7 +154,7 @@ export class Workspace {
     });
     this.editor = new Editor(doc);
     this.build(panels);
-    this.viewport = new Viewport(this.editor, this.els.canvas, this.els.stage);
+    this.viewport = new Viewport(this.editor, this.els.canvas, this.els.stage, { renderer: this.opts.renderer });
     this.viewport.onViewChange = () => Status.renderStatus(this);
     // Keep the artwork clear of whatever floating chrome is actually on screen.
     this.viewport.getRoom = () => Layout.measureRoom(this);

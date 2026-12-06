@@ -7,6 +7,11 @@ export type ImageSource = Blob | File | string | URL | ImageBitmap | HTMLImageEl
 export type Theme = "dark" | "light" | "auto";
 /** `full` = all chrome; `minimal` = no top bar; `none` = canvas only (drive it from your own UI via the API). */
 export type Chrome = "full" | "minimal" | "none";
+/**
+ * Render backend preference. `auto` picks the best one the page supports; every value falls back
+ * to `canvas2d`, which is the only backend in this version.
+ */
+export type Renderer = "auto" | "canvas2d" | "webgl2" | "webgpu";
 
 export interface SaveResult {
   /** Flattened PNG of the current frame. */
@@ -92,6 +97,8 @@ export interface PixelEditorOptions {
   title?: string;
   theme?: Theme;
   chrome?: Chrome;
+  /** Render backend preference (default "auto"); read when the editor mounts. */
+  renderer?: Renderer;
   /** Overrides the version label in Help. Defaults to the Pixiful build version. */
   displayVersion?: string;
   /** Optional public host build details included when the user copies the version in Help. */
