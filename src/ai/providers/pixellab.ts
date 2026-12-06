@@ -131,7 +131,7 @@ const ACTIONS: readonly AiActionInfo[] = [
         ],
       },
     ],
-    costHint: "≈ $0.001",
+    costHint: "≈ $0.005",
   },
   {
     id: "clean-up",
@@ -142,17 +142,17 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "image",
     limits: { maxWidth: 1024, maxHeight: 1024, maxArea: 1_048_576 },
     options: [{ id: "strength", label: "Strength", type: "number", min: 0, max: 1, step: 0.05, default: 0.1, hint: "Higher values redraw more." }],
-    costHint: "≈ $0.001",
+    costHint: "≈ $0.005",
   },
   {
     id: "unzoom",
     label: "Unzoom",
-    description: "Finds the real pixel grid in scaled-up pixel art and redraws it cleanly.",
+    description: "Finds the real pixel grid in scaled-up pixel art and redraws it cleanly, on a white background.",
     input: "image",
     prompt: "none",
     output: "image",
     limits: { maxWidth: 2048, maxHeight: 2048, maxArea: 4_194_304, minSide: 32 },
-    costHint: "≈ $0.001",
+    costHint: "≈ $0.005",
   },
   {
     id: "resize",
@@ -177,7 +177,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     input: "image",
     prompt: "none",
     output: "image",
-    limits: { maxWidth: 200, maxHeight: 200, minSide: 16 },
+    limits: { maxWidth: 128, maxHeight: 128 },
     options: [
       choice("from", "Facing now", DIRECTIONS, undefined, "south"),
       choice("to", "Turn to face", DIRECTIONS, undefined, "east"),
@@ -196,7 +196,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "frames",
     limits: { maxWidth: 256, maxHeight: 256 },
     options: [choice("from", "Facing now", DIRECTIONS, undefined, "south")],
-    costHint: "≈ $0.03–0.04",
+    costHint: "≈ $0.02",
     timeoutMs: JOB_TIMEOUT,
   },
   {
@@ -417,9 +417,10 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       const r = this.r;
       const s = r.size;
       if (r.palette?.strict && s.width <= 400 && s.height <= 400) {
-        const pad = padSize(s, 16);
+        // pixflux: sides ≥ 16 and an area of at least 32×32 (live 422 otherwise).
+        const pad = padSize(s, s.width * s.height < 1024 ? 32 : 16);
         const color = await this.strip();
-        return this.sync("create-image-pixflux", pad, {
+        return this.post("create-image-pixflux", pad, {
           description: r.prompt,
           image_size: pad,
           no_background: this.transparent,
@@ -434,7 +435,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       if (pad.width * pad.height > 262_144) throw tooLarge(512, 512);
       const area = pad.width * pad.height <= 65_536;
       if (this.transparent && !area) this.warn("background", "PixelLab can't make the background transparent at this size, so Pixiful removed it instead.");
-      return this.sync("create-image-pixen", pad, {
+      return this.post("create-image-pixen", pad, {
         description: r.prompt,
         image_size: pad,
         no_background: this.transparent && area,
@@ -448,7 +449,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       within(r.size, 200);
       const pad = padSize(r.size, 16);
       const color = await this.strip();
-      return this.sync("inpaint", pad, {
+      return this.post("inpaint", pad, {
         description: r.prompt,
         image_size: pad,
         inpainting_image: await this.b64(this.source(), pad),
@@ -463,7 +464,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
     async editPixen(): Promise<AiResult> {
       within(this.r.size, 256);
       const pad = padSize(this.r.size, 16, 4);
-      return this.job("edit-image-pixen", pad, {
+      return this.post("edit-image-pixen", pad, {
         image: await this.b64(this.source(), pad),
         description: this.r.prompt,
         no_background: this.transparent,
@@ -479,7 +480,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       const seed = { seed: Math.max(0, Math.floor(r.seed ?? 0)) };
       if (!r.source) {
         const pad = padSize(r.size, 16, 4);
-        return this.job("create-image-pro-flash", pad, {
+        return this.post("create-image-pro-flash", pad, {
           description: r.prompt,
           image_size: pad,
           no_background: this.transparent,
@@ -490,14 +491,14 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       const pad = padSize(r.size, 32, 4);
       const image = await this.b64(r.source, pad);
       if (r.mask)
-        return this.job("inpaint-image-pro-flash", pad, {
+        return this.post("inpaint-image-pro-flash", pad, {
           image,
           mask_image: await this.mask(pad),
           description: r.prompt,
           no_background: this.transparent,
           ...seed,
         });
-      return this.job("edit-image-pro-flash", pad, {
+      return this.post("edit-image-pro-flash", pad, {
         image,
         method: "text",
         description: r.prompt,
@@ -514,7 +515,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       if (s.width > 792 || s.height > 688 || s.width * s.height > 262_144) throw tooLarge(512, 512);
       const pad = padSize(s, 16);
       const palette = this.palette();
-      return this.job("generate-image-v2", pad, {
+      return this.post("generate-image-v2", pad, {
         description: r.prompt,
         image_size: pad,
         no_background: this.transparent,
@@ -526,7 +527,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
     async inpaintV3(): Promise<AiResult> {
       within(this.r.size, 512);
       const pad = padSize(this.r.size, 32);
-      return this.job("inpaint-v3", pad, {
+      return this.post("inpaint-v3", pad, {
         description: this.r.prompt,
         inpainting_image: { image: await this.b64(this.source(), pad), size: pad },
         mask_image: { image: await this.mask(pad), size: pad },
@@ -549,7 +550,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         );
       const edit_images = [];
       for (const f of frames) edit_images.push({ image: await this.b64(f, pad), ...pad });
-      return this.job("edit-images-v2", pad, {
+      return this.post("edit-images-v2", pad, {
         method: "edit_with_text",
         edit_images,
         image_size: pad,
@@ -571,7 +572,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           while (Math.max(s.width, s.height) / scale > 512) scale *= 2;
           const out = { width: Math.max(16, Math.round(s.width / scale)), height: Math.max(16, Math.round(s.height / scale)) };
           const pad = padSize(s, 16);
-          return this.sync("image-to-pixelart", out, {
+          return this.post("image-to-pixelart", out, {
             image: await this.b64(this.source(), pad),
             image_size: pad,
             output_size: out,
@@ -581,7 +582,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         }
         case "remove-background": {
           within(s, 400);
-          return this.sync("remove-background", s, {
+          return this.post("remove-background", s, {
             image: await this.b64(this.source()),
             image_size: s,
             background_removal_task: opt(r, "complex", false) ? "remove_complex_background" : "remove_simple_background",
@@ -591,7 +592,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         }
         case "reduce-colors": {
           if (s.width * s.height > 262_144) throw tooLarge(512, 512);
-          return this.sync("reduce-colors", s, {
+          return this.post("reduce-colors", s, {
             images: [await this.b64(this.source())],
             num_colors: Math.min(256, Math.max(2, Math.round(opt(r, "colors", 16)))),
             dithering: opt(r, "dithering", "none"),
@@ -599,7 +600,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         }
         case "clean-up": {
           if (s.width * s.height > 1_048_576) throw tooLarge(1024, 1024);
-          return this.sync("correct-pixelart", s, {
+          return this.post("correct-pixelart", s, {
             images: [await this.b64(this.source())],
             strength: Math.min(1, Math.max(0, opt(r, "strength", 0.1))),
           });
@@ -608,7 +609,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           if (s.width < 32 || s.height < 32 || s.width * s.height < 65_536)
             throw fail("unsupported", LABEL, {}, "Unzoom needs an area of at least 256×256 pixels, with every side at least 32.");
           within(s, 2048);
-          return this.sync("unzoom", s, { image: await this.b64(this.source()) }, "resample");
+          return this.post("unzoom", s, { image: await this.b64(this.source()) }, "resample");
         }
         case "resize": {
           within(s, 200);
@@ -616,7 +617,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           const target = { width: clamp(opt(r, "width", s.width)), height: clamp(opt(r, "height", s.height)) };
           const pad = padSize(s, 16);
           const color = await this.strip();
-          return this.sync("resize", target, {
+          return this.post("resize", target, {
             description: r.prompt,
             reference_image: await this.b64(this.source(), pad),
             reference_image_size: pad,
@@ -627,10 +628,12 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           }, "exact");
         }
         case "rotate": {
-          within(s, 200);
-          const pad = padSize(s, 16);
+          // Only square 16, 32, 64 or 128 canvases (live 422 otherwise).
+          within(s, 128);
+          const side = [16, 32, 64, 128].find((n) => n >= Math.max(s.width, s.height))!;
+          const pad = { width: side, height: side };
           const color = await this.strip();
-          return this.sync("rotate", pad, {
+          return this.post("rotate", pad, {
             from_image: await this.b64(this.source(), pad),
             image_size: pad,
             from_direction: opt(r, "from", "south"),
@@ -643,7 +646,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
         }
         case "rotations": {
           within(s, 256);
-          return this.job("generate-8-rotations-v3", s, {
+          return this.post("generate-8-rotations-v3", s, {
             first_frame: await this.b64(this.source()),
             first_frame_direction: opt(r, "from", "south"),
             ...(r.prompt ? { description: r.prompt } : {}),
@@ -657,18 +660,20 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
           let frames = wanted;
           while (frames > 4 && s.width * s.height * frames > 524_288) frames -= 2;
           if (frames !== wanted) this.warn("frames", `PixelLab can make at most ${frames} frames at this size.`);
-          return this.job("animate-with-text-v3", s, {
+          const res = await this.post("animate-with-text-v3", s, {
             first_frame: await this.b64(this.source()),
             action: r.prompt,
             frame_count: frames,
             no_background: this.transparent,
             ...this.seed(),
           });
+          // The job answers with first_frame unchanged, then frame_count new frames; the source is already the current frame.
+          return res.images.length > frames ? { ...res, images: res.images.slice(-frames) } : res;
         }
         case "match-style": {
           within(s, 512);
           const src = this.source();
-          return this.job(
+          return this.post(
             "generate-with-style-v2",
             s,
             {
@@ -700,22 +705,11 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string; fe
       return (await http<Reply>(this.o, `${base}/${path}`, { headers, json: body, signal: this.ctx.signal })).body;
     }
 
-    /** A synchronous endpoint (may still answer with a job). */
-    async sync(path: string, canvas: Size, body: unknown, fit?: Fit): Promise<AiResult> {
+    /** Submits once; a `background_job_id` (from a sync or job endpoint alike) is then polled. */
+    async post(path: string, canvas: Size, body: unknown, fit?: Fit): Promise<AiResult> {
       const reply = await this.submit(path, body);
       if (reply.background_job_id) return this.wait(reply.background_job_id, canvas, fit);
-      const images = reply.images ?? (reply.image ? [reply.image] : []);
-      return this.finish(images, canvas, toCost(reply.usage), fit);
-    }
-
-    /** A job endpoint: submit once, then poll. */
-    async job(path: string, canvas: Size, body: unknown, fit?: Fit): Promise<AiResult> {
-      const reply = await this.submit(path, body);
-      if (!reply.background_job_id) {
-        const images = reply.images ?? (reply.image ? [reply.image] : []);
-        return this.finish(images, canvas, toCost(reply.usage), fit);
-      }
-      return this.wait(reply.background_job_id, canvas, fit);
+      return this.finish(reply.images ?? (reply.image ? [reply.image] : []), canvas, toCost(reply.usage), fit);
     }
 
     async wait(id: string, canvas: Size, fit: Fit | undefined): Promise<AiResult> {

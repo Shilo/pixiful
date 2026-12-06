@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPixelLabProvider, padSize, toCost } from "../../src/ai/providers/pixellab.js";
 import type { AiFailure, AiRequest } from "../../src/ai/types.js";
-import { KEY, context, fakeFetch, fullMask, json, leaks, queue, raster, readFake, settle, type Call } from "./fixtures/ai/harness.js";
+import { KEY, context, fakeFetch, fullMask, json, leaks, pngHeader, queue, raster, readFake, settle, type Call } from "./fixtures/ai/harness.js";
 import { MASK_TOP_32, POTION_32, SLIME_32, STAR_32 } from "./fixtures/ai/samples.js";
 
 const BASE = "https://api.pixellab.ai/v2";
@@ -177,6 +177,15 @@ describe("PixelLab Pixel art", () => {
       height: 1,
       pixels: [8, 24, 32, 255, 52, 104, 86, 255, 136, 192, 112, 255, 224, 248, 208, 255],
     });
+  });
+
+  it("pads pixflux to a 32×32 area (live: 422 \"Canvas must be size 32x32 area or larger\")", async () => {
+    const palette = { colors: ["#000000"], strict: true };
+    const small = await run({ size: { width: 16, height: 16 }, palette }, syncOk(pngHeader(32, 32)));
+    expect(body(small.calls[0]).image_size).toEqual({ width: 32, height: 32 });
+    expect(small.codec.crops).toEqual([[8, 8, 16, 16]]);
+    const tall = await run({ size: { width: 16, height: 64 }, palette }, syncOk(pngHeader(16, 64)));
+    expect(body(tall.calls[0]).image_size).toEqual({ width: 16, height: 64 });
   });
 
   it("falls back to pixen with a warning when a strict palette is over 400", async () => {
@@ -436,6 +445,16 @@ describe("PixelLab actions", () => {
     expect(body(calls[0])).toMatchObject({ from_direction: "south", to_direction: "west", from_view: "side", to_view: "side", image_size: { width: 32, height: 32 } });
   });
 
+  it("Rotate pads to the square 16, 32, 64 or 128 canvas (live: 422 for 24×24) and crops back", async () => {
+    const { calls, codec } = await run({ size: { width: 24, height: 20 }, source: raster(24, 20), prompt: "", action: "rotate" }, syncOk(pngHeader(32, 32)));
+    expect(body(calls[0]).image_size).toEqual({ width: 32, height: 32 });
+    expect(readFake(body(calls[0]).from_image.base64).png).toEqual({ width: 24, height: 20, pad: { width: 32, height: 32 } });
+    expect(codec.crops).toEqual([[4, 6, 24, 20]]);
+    const big = await failure({ size: { width: 130, height: 64 }, source: raster(130, 64), prompt: "", action: "rotate" });
+    expect(big.error.code).toBe("too-large");
+    expect(big.calls).toHaveLength(0);
+  });
+
   it("8 directions returns frames from a job answered with 200", async () => {
     const frames = Array.from({ length: 8 }, () => ({ base64: POTION_32, width: 32, height: 32 }));
     const { calls, result } = await run({ ...src, action: "rotations" }, submitted("job-1", 200), completed({ images: frames }));
@@ -455,6 +474,15 @@ describe("PixelLab actions", () => {
     expect(result.warnings?.[0]?.code).toBe("frames");
     const odd = await run({ ...src, action: "animate", prompt: "jump", options: { frames: 5 } }, submitted("job-1", 200), completed({ images: [{ base64: POTION_32 }] }));
     expect(body(odd.calls[0]).frame_count).toBe(6);
+  });
+
+  it("Animate drops the unchanged first frame the job echoes back", async () => {
+    // Live, 6 December 2026: frame_count 4 answered 5 images, the first identical to first_frame.
+    const images = [{ base64: POTION_32 }, ...Array.from({ length: 4 }, () => ({ base64: STAR_32 }))];
+    const { result } = await run({ ...src, action: "animate", prompt: "bubbling", options: { frames: 4 } }, submitted("job-1", 200), completed({ images }));
+    expect(result.images).toHaveLength(4);
+    const first = Buffer.from(await (result.images[0]!.image as Blob).arrayBuffer()).toString("base64");
+    expect(first).toBe(STAR_32);
   });
 
   it("Match style sends the image as the style", async () => {
