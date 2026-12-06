@@ -1281,8 +1281,11 @@ export class Editor {
       }
       return;
     }
-    if (!this.floating) this.lift();
+    const lifted = !this.floating;
+    if (lifted) this.lift();
     if (this.floating) this.moveFloating(this.floating.x + dx, this.floating.y + dy);
+    // Lifting changes what the options bar offers (Done instead of the selection actions).
+    if (lifted && this.floating) this.events.emit("state", "selection");
   }
 
   /** Drop the floating pixels onto the layer as one undo step. */
