@@ -146,3 +146,18 @@ describe("Gemini run", () => {
     expect(leaks(seen)).toEqual([]);
   });
 });
+
+describe("Gemini listing with a restricted key (round 3)", () => {
+  const denied = () => json(403, { error: { code: 403, message: "Method doesn't allow unregistered callers.", status: "PERMISSION_DENIED" } });
+  it("falls back to the known models when the key may not list them, and the check still passes", async () => {
+    const models = await createGeminiProvider(KEY, { fetch: fakeFetch(queue(denied())) }).models(signal);
+    expect(models.map((m) => m.id)).toContain("gemini-nano-banana-2.1");
+    await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(denied())) }).verify!(signal)).resolves.toEqual({});
+  });
+
+  it("still reports a bad key from both", async () => {
+    const bad = () => json(400, { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT", details: [{ reason: "API_KEY_INVALID" }] } });
+    await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(bad())) }).models(signal)).rejects.toMatchObject({ code: "auth" });
+    await expect(createGeminiProvider(KEY, { fetch: fakeFetch(queue(bad())) }).verify!(signal)).rejects.toMatchObject({ code: "auth" });
+  });
+});

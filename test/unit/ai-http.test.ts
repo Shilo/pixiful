@@ -6,6 +6,7 @@ import { pixelPrompt } from "../../src/ai/ai-shared.js";
 import * as entry from "../../src/ai/index.js";
 import * as httpEntry from "../../src/ai/http.js";
 import { fitMask, fitSource } from "../../src/ai/ai-image.js";
+import { baseUrl } from "../../src/ai/ai-error.js";
 import { KEY, fakeFetch, json, queue, settle } from "./fixtures/ai/harness.js";
 
 const o = (f: typeof fetch) => ({ fetch: f, key: KEY });
@@ -220,5 +221,36 @@ describe("fitSource", () => {
     expect(o[1]).toBe(0xffff0000);
     const m = fitMask({ width: 2048, height: 2048, data: new Uint8Array(2048 * 2048).fill(0, 0).map((_, i) => (i === 2049 ? 1 : 0)) }, 2);
     expect([m.width, m.height, m.data[0], m.data[1]]).toEqual([1024, 1024, 1, 0]);
+  });
+});
+
+describe("round-3 transport fixes", () => {
+  it("calls the given fetch unbound, so { fetch: window.fetch } works", async () => {
+    // Like a browser's fetch: "Illegal invocation" unless called on the global object (or unbound).
+    const strict = function (this: unknown) {
+      if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+      return Promise.resolve(json(200, { ok: 1 }));
+    } as unknown as typeof fetch;
+    await expect(http({ fetch: strict }, "https://x.test/a")).resolves.toEqual({ status: 200, body: { ok: 1 } });
+  });
+
+  it("baseUrl refuses a query, fragment or credentials and normalizes the path", () => {
+    expect(baseUrl("https://h.example/v1/")).toBe("https://h.example/v1");
+    expect(baseUrl("https://h.example/v1//")).toBe("https://h.example/v1");
+    expect(baseUrl("https://h.example")).toBe("https://h.example");
+    expect(baseUrl("HTTPS://H.example:443/v1")).toBe("https://h.example/v1");
+    expect(baseUrl("http://localhost:8080/v1")).toBe("http://localhost:8080/v1");
+    for (const bad of ["https://h.example/v1?x=", "https://h.example/v1?x=1", "http://localhost/v1#", "http://localhost/v1#a", "https://user:pw@h.example/v1", "https://user@h.example/v1"]) {
+      expect(() => baseUrl(bad), bad).toThrow(TypeError);
+    }
+  });
+
+  it("fitSource reads a raster whose bytes start at an odd offset", () => {
+    const buf = new ArrayBuffer(1025 * 4 + 1);
+    const data = new Uint8ClampedArray(buf, 1, 1025 * 4);
+    new Uint32Array(1025).fill(0xff0000ff).forEach((c, i) => data.set([c & 255, (c >> 8) & 255, (c >> 16) & 255, c >>> 24], i * 4));
+    const out = fitSource({ width: 1025, height: 1, data });
+    expect(out).toMatchObject({ k: 2, raster: { width: 513, height: 1 } });
+    expect(new Uint32Array(out.raster.data.buffer)[0]).toBe(0xff0000ff);
   });
 });

@@ -3,6 +3,7 @@
  * (`pixiful` types and `pixiful/ai/http`), adapted from the round-2 architecture
  * review's sketches. They must keep compiling: a hosted service behind the
  * host's proxy (auth "host") and a local Stable Diffusion server (auth "none").
+ * Also the two examples from public-api.md §9, "Writing a provider".
  * Never run; `npm run typecheck` covers them.
  */
 import { AiError, fail, http, poll, type HttpOptions } from "../../src/ai/http.js";
@@ -107,3 +108,76 @@ export function strip(colors: readonly string[]): AiRaster {
 // A model written for a newer Pixiful still type-checks only with known values.
 // @ts-expect-error "vector" is not a kind this version knows (the runtime hides such models)
 export const future: AiModelInfo = { id: "v", label: "V", kind: "vector", edit: "none" };
+
+// ── public-api.md §9 "Writing a provider", kept in step with the doc (imports mapped to src) ──
+
+interface Job { id: string; status: "running" | "done" | "failed"; images?: string[] }
+
+export function jobsProvider(api: string, key: string): AiProvider {
+  const auth = { authorization: `Bearer ${key}` };
+  return {
+    models: () => [{ id: "sprite", label: "Sprite", kind: "pixel", edit: "none" }],
+    async run(req, ctx) {
+      // Always the editor's fetch (ctx.fetch), never the global one: hosts and tests inject it.
+      const o: HttpOptions = { fetch: ctx.fetch, key, mapError: (_body, init) => (init.status === 402 ? fail("quota", "", init) : undefined) };
+      const { body } = await http<Job>(o, `${api}/jobs`, { headers: auth, json: { prompt: req.prompt }, signal: ctx.signal });
+      const job = await poll({
+        signal: ctx.signal,
+        read: async () => (await http<Job>(o, `${api}/jobs/${body.id}`, { headers: auth, signal: ctx.signal })).body,
+        settled: (j) => j.status !== "running",
+        cancel: () => http(o, `${api}/jobs/${body.id}`, { method: "DELETE", headers: auth }),
+      });
+      if (job.status === "failed" || !job.images?.length) throw fail("bad-response");
+      return { images: job.images.map((b64) => ({ image: ctx.codec.blob(b64) })) };
+    },
+  };
+}
+
+export function acmePixels(): AiProviderDefinition {
+  return {
+    id: "acme",
+    label: "Acme Pixels",
+    origin: "api.acme.example",
+    auth: "key",
+    key: { label: "API key", getUrl: "https://acme.example/keys" },
+    links: { terms: "https://acme.example/terms", privacy: "https://acme.example/privacy" },
+    connect: async (key) => {
+      const api = "https://api.acme.example/v1";
+      const auth = { authorization: `Bearer ${key}` };
+      return {
+        models: () => [{
+          id: "sprite-1", label: "Sprite", kind: "pixel", edit: "source", transparency: "native",
+          palette: "hint", limits: { maxWidth: 128, maxHeight: 128 }, costHint: "≈ $0.01 per image",
+        }],
+        async verify(signal, ctx) {
+          // The editor passes its fetch (hosts and tests inject one); fall back to the page's.
+          const res = await (ctx?.fetch ?? fetch)(`${api}/account`, { headers: auth, signal });
+          if (res.status === 401) throw new AiError("auth", "Acme didn't accept the key.", { status: 401 });
+          return { summary: `${(await res.json()).credits} credits` };
+        },
+        async run(req, ctx) {
+          ctx.progress({ stage: "sending" });
+          const res = await ctx.fetch(`${api}/generate`, {
+            method: "POST",
+            headers: { ...auth, "content-type": "application/json" },
+            body: JSON.stringify({
+              prompt: req.prompt, width: req.size.width, height: req.size.height,
+              image: req.source && (await ctx.codec.base64(await ctx.codec.png(req.source))),
+              transparent: req.background === "transparent", colors: req.palette?.colors,
+            }),
+            signal: ctx.signal,                // Stop, timeout and destroy abort the request
+          });
+          if (res.status === 402) throw new AiError("quota", "", { status: 402 });            // standard text
+          if (res.status === 429) throw new AiError("rate-limit", "", { status: 429 });
+          if (!res.ok) throw new AiError(res.status >= 500 ? "unavailable" : "invalid", "", { status: res.status, detail: await res.text() });
+          ctx.progress({ stage: "receiving" });
+          const out = await res.json();       // { png: base64, seed }
+          return {
+            images: [{ image: ctx.codec.blob(out.png, "image/png"), fit: "exact", seed: out.seed }],
+            cost: { units: { amount: 1, unit: "generations" } },
+          };
+        },
+      };
+    },
+  };
+}

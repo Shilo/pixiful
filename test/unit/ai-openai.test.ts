@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createOpenAiProvider } from "../../src/ai/providers/openai.js";
 import { chooseSize } from "../../src/ai/providers/openai-util.js";
+import * as entry from "../../src/ai/index.js";
 import type { AiFailure, AiRequest } from "../../src/ai/types.js";
 import { KEY, context, fakeFetch, fullMask, json, leaks, pngHeader, queue, raster, readFake, type Call } from "./fixtures/ai/harness.js";
 
@@ -245,5 +246,34 @@ describe("OpenAI errors", () => {
   it("never leaks the key", () => {
     expect(seen.length).toBeGreaterThan(10);
     expect(leaks(seen)).toEqual([]);
+  });
+});
+
+describe("OpenAI-compatible services (round 3)", () => {
+  const COMPAT_URL = "https://llm.example.com/v1";
+  it("verifies a key without GET /models when the app names the models", async () => {
+    for (const status of [404, 405]) {
+      const f = fakeFetch(queue(json(status, { error: { message: "Not Found" } })));
+      await expect(createOpenAiProvider(KEY, { fetch: f, baseURL: COMPAT_URL, models: ["flux"] }).verify!(signal)).resolves.toEqual({});
+    }
+    const bad = fakeFetch(queue(json(401, { error: { message: "bad key" } })));
+    await expect(createOpenAiProvider(KEY, { fetch: bad, baseURL: COMPAT_URL, models: ["flux"] }).verify!(signal)).rejects.toMatchObject({ code: "auth" });
+    const denied = fakeFetch(queue(json(403, { error: { message: "nope" } })));
+    await expect(createOpenAiProvider(KEY, { fetch: denied, baseURL: COMPAT_URL, models: ["flux"] }).verify!(signal)).rejects.toMatchObject({ code: "forbidden" });
+    const down = fakeFetch(queue(new TypeError("Failed to fetch")));
+    await expect(createOpenAiProvider(KEY, { fetch: down, baseURL: COMPAT_URL, models: ["flux"] }).verify!(signal)).rejects.toMatchObject({ code: "network" });
+    // Without named models the list is the check, so a missing list still fails.
+    const none = fakeFetch(queue(json(404, {})));
+    await expect(createOpenAiProvider(KEY, { fetch: none, baseURL: COMPAT_URL }).verify!(signal)).rejects.toMatchObject({ code: "unsupported" });
+  });
+
+  it("names a compatible service by its host when the app gives no label", async () => {
+    const def = entry.openAi({ baseURL: "https://llm.example.com/v1" });
+    expect(def.label).toBe("llm.example.com");
+    expect(entry.openAi().label).toBe("OpenAI");
+    const f = fakeFetch(queue(json(200, { data: [{ b64_json: pngHeader(1024, 1024) }], usage: { total_tokens: 10 } })));
+    const { ctx } = context(f);
+    const result = await createOpenAiProvider(KEY, { fetch: f, baseURL: "http://localhost:8080/v1" }).run(req({ model: "flux" }), ctx);
+    expect(result.cost?.note).toBe("Billed by localhost:8080");
   });
 });

@@ -75,3 +75,12 @@ describe("fromAiSdkImageModel", () => {
     await expect((await empty.connect(null)).run(req(), ctx())).rejects.toMatchObject({ code: "bad-response" });
   });
 });
+
+describe("fromAiSdkImageModel status mapping (round 3)", () => {
+  it("maps 402, 404 and 413 like the transport", async () => {
+    for (const [status, code] of [[402, "quota"], [404, "unsupported"], [413, "too-large"], [422, "invalid"], [503, "unavailable"]] as const) {
+      const def = fromAiSdkImageModel(model("v3", {}, Object.assign(new Error("nope"), { statusCode: status })).m, { id: "x", label: "X" });
+      await expect((await def.connect(null)).run(req(), ctx())).rejects.toMatchObject({ name: "AiError", code, status });
+    }
+  });
+});

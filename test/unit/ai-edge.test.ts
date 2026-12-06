@@ -958,3 +958,89 @@ describe("misc guards", () => {
     expect(e.message).toContain("Tier 2");
   });
 });
+
+// ─────────────────────────────────────────────── round-3 review fixes
+
+describe("runtime hardening (round 3)", () => {
+  it("drops null, non-object and id-less definitions instead of throwing", () => {
+    const fake = fakeProvider();
+    const junk = [null, undefined, 7, "openai", { label: "No id", auth: "key" }, { id: 5, auth: "key" }, fake.definition];
+    const { rt } = setup({ options: { providers: junk as never } });
+    expect(rt.definitions().map((d) => d.id)).toEqual(["fake"]);
+  });
+
+  it("shows only the first line of a provider message, clipped at a word to about 200 characters", async () => {
+    const long = `${"word ".repeat(60)}${KEY} tail`;
+    const { rt, params } = setup({ script: { error: new AiError("invalid", `${long}\nsecond line`) } });
+    const e = await rt.start(params()).done.catch((x) => x);
+    expect(e.code).toBe("invalid");
+    expect(e.message.length).toBeLessThanOrEqual(201);
+    expect(e.message.endsWith("…")).toBe(true);
+    expect(e.message).toMatch(/^word( word)*…$/);
+    expect(e.message).not.toContain("second line");
+    // Redacted before clipping: no fragment of the key survives the cut.
+    expect(e.message).not.toContain("sk-TEST");
+  });
+
+  it("falls back to the standard text when a provider message looks like markup", async () => {
+    const { rt, params } = setup({ script: { error: new AiError("refused", "<!DOCTYPE html><html><body>blocked</body></html>") } });
+    const e = await rt.start(params()).done.catch((x) => x);
+    expect(e.message).toBe("Fake declined this prompt or image. Try different words.");
+  });
+
+  it("clips detail to 500 characters, after redaction", async () => {
+    const a = setup({ script: { error: new Error(`${KEY} ${"x".repeat(2000)}`) } });
+    const e1 = await a.rt.start(a.params()).done.catch((x) => x);
+    expect(e1.code).toBe("unavailable");
+    expect(e1.detail.length).toBeLessThanOrEqual(500);
+    expect(e1.detail).toMatch(/^Error: •••• x/);
+    const b = setup({ script: { error: new AiError("invalid", "", { detail: `${"y".repeat(495)}${KEY}` }) } });
+    const e2 = await b.rt.start(b.params()).done.catch((x) => x);
+    expect(e2.detail.length).toBeLessThanOrEqual(500);
+    expect(e2.detail).not.toContain("sk-TEST");
+  });
+
+  it("a malformed model list is never read as a network error", async () => {
+    const odd = [
+      null,
+      { ...pixelModel, id: "bad-options", options: "quality" },
+      { ...pixelModel, id: "bad-actions", actions: { id: "x" } },
+      { ...pixelModel, id: "null-action", actions: [null, { id: "a", label: "A", input: "none", prompt: "required", output: "image" }] },
+      { ...pixelModel, id: undefined },
+      pixelModel,
+    ] as unknown as AiModelInfo[];
+    const { rt, fake } = setup({ script: { models: odd } });
+    const models = await rt.models(fake.definition);
+    expect(models.map((m) => m.id)).toEqual(["bad-options", "bad-actions", "null-action", "pixel"]);
+    expect(models[0]!.options).toEqual([]);
+    expect(models[1]!.actions).toEqual([]);
+    expect(models[2]!.actions!.map((a) => a.id)).toEqual(["a"]);
+    expect(models[3]).toBe(pixelModel);
+    const notList = setup({ script: { models: { length: 1 } as unknown as AiModelInfo[] } });
+    await expect(notList.rt.models(notList.fake.definition)).resolves.toEqual([]);
+    expect(notList.fake.verifies).toBe(0);
+  });
+
+  it("a connect-time auth error carries no key", async () => {
+    const fake = fakeProvider({}, {
+      connect: async (k) => {
+        throw new AiError("auth", `Key ${k} was rejected`, { detail: `raw ${k}` });
+      },
+    });
+    const { rt, params } = setup({ options: { providers: [fake.definition] } });
+    const e = await rt.start(params({ provider: fake.definition })).done.catch((x) => x);
+    expect(e.code).toBe("auth");
+    expect(JSON.stringify({ m: e.message, d: e.detail })).not.toContain(KEY);
+  });
+
+  it("Keep after the target layer was deleted, with new layers not allowed, says the layer is gone", async () => {
+    const { rt, ed, params } = setup({ options: { allow: { commit: ["replace"] } } });
+    ed.addLayer();
+    const [l1] = ed.doc.layers.map((l) => l.id);
+    ed.setActiveLayer(l1!);
+    paint(ed, 1, 1);
+    const out = await rt.start(params()).done;
+    ed.doc.removeLayer(l1!);
+    expect(rt.commit(out, 0)).toEqual({ ok: false, code: "stale", message: "The layer this result was for was deleted." });
+  });
+});
