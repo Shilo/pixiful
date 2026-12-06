@@ -732,6 +732,8 @@ dialog .presets button[aria-pressed="true"] { background: var(--pixiful-accent-t
 
 /* color popover */
 .colors { width: min(296px, 100%); padding: 6px; display: grid; gap: 12px; }
+.colors-zoom { justify-self: end; border-radius: 999px; }
+.app:not([data-zoom-in-colors]) .colors-zoom { display: none; }
 .colors-body { display: grid; gap: 12px; }
 .palette-row { display: grid; }
 .sheet-done { display: none; font-weight: 600; color: var(--pixiful-accent); padding: 0 12px; border-radius: 999px; }

@@ -612,7 +612,7 @@ export class Workspace {
     const fixed = this.chromeRects(new Set([
       e.rail, e.palette, e.zoomBar, ...this.dockablePanels.flatMap(({ surface, chip }) => [surface.element, chip]),
       ...(ctxBottom ? [e.options] : []),
-    ]));
+    ])).map((rect) => padded(rect, gap));
     const { width, height } = this.editor.doc;
     const minArt = MIN_ART * Math.min(width, height) / Math.max(width, height);
     const room: FitRoom = { bounds, obstacles: [] };
@@ -628,7 +628,6 @@ export class Workspace {
       return dock(room, { ...dims, width: Math.min(dims.width, max) }, "bottom", align, y - dims.height);
     };
     const zoom = e.zoomBar;
-    const focused = this.root.activeElement as HTMLElement | null;
     const fallbacks = ["tl-compact", "tools-collapsed", "short"];
     // Keep Animate's transport and host controls inline while standalone panels can use their launchers.
     const launcherCandidates = this.dockablePanels.filter(({ panel, surface }) => visible(surface.element) && panel.canUseLauncher)
@@ -640,7 +639,7 @@ export class Workspace {
       const variant = fallbacks.slice(0, i);
       const chips = launcherCandidates.slice(0, Math.max(0, i - fallbacks.length)).map(({ chip }) => chip);
       placed.clear();
-      room.obstacles = fixed.map((r) => padded(r, gap));
+      room.obstacles = [...fixed];
       app.classList.remove("rail-2col");
       for (const cls of fallbacks) app.classList.toggle(cls, variant.includes(cls));
       const toolsSmall = variant.includes("tools-collapsed");
@@ -733,37 +732,41 @@ export class Workspace {
       foldZoom = false;
       if (visible(zoom)) {
         let at: Box | null = null;
-        const nextRow = Math.max(-Infinity, ...[e.rail, e.palette, frames, e.options]
+        const height = zoom.offsetHeight;
+        const bottomPanels = [e.palette, frames, e.options, ...(compact || toolsSmall ? [e.rail] : [])];
+        const nextRow = Math.max(-Infinity, ...bottomPanels
           .map((el) => placed.get(el)?.y1 ?? Infinity)
-          .filter((edge) => edge <= bounds.y1 - zoom.offsetHeight));
-        for (const edge of compact ? [bounds.y1, nextRow] : [bounds.y1]) {
-          if (edge - zoom.offsetHeight < bounds.y0) continue;
+          .filter((edge) => edge <= bounds.y1 - height));
+        // Zoom can share either bottom row. Failure to fit both sends it to Colors.
+        for (const edge of [bounds.y1, nextRow]) {
+          if (edge - height < bounds.y0) continue;
           for (const density of ["full", "no-coords", "no-fit", "compact"]) {
             zoom.dataset.density = density;
-            at = bottom(zoom, edge, bounds.x1);
-            if (at && (compact || at.x1 === bounds.x1)) break;
-            at = null;
+            const width = Math.ceil(zoom.getBoundingClientRect().width);
+            at = dock(room, { width, height }, "bottom", bounds.x1, edge - height);
+            if (at) break;
           }
           if (at) break;
         }
         const paletteBox = placed.get(e.palette);
-        if (!at && compact && paletteBox) {
+        if (at) add(zoom, at);
+        else if (paletteBox) {
           e.paletteZoom.hidden = false;
           const paletteMin = e.palette.offsetWidth - e.quick.offsetWidth + e.paletteZoom.offsetWidth + 2;
           foldZoom = paletteMin <= paletteBox.x1 - paletteBox.x0;
-        }
-        if (!at && !foldZoom) {
-          // The sides of a tall compact host are narrow, but keep full controls
-          // when a wide host has a free lane above the bottom row.
-          if (!compact) zoom.dataset.density = "full";
-          at = dock(room, size(zoom), "right", bounds.y1);
-          if (!at) {
-            zoom.dataset.density = "compact";
-            at = dock(room, size(zoom), "right", bounds.y1);
-            at ??= dock(room, size(zoom), "top", bounds.x1);
+          if (!foldZoom) {
+            // A palette with few swatches can grow on its own row to fit the button.
+            const obstacles = fixed.concat([...placed]
+              .filter(([panel]) => panel !== e.palette)
+              .map(([, rect]) => padded(rect, gap)));
+            const expanded = dock({ bounds, obstacles }, { width: paletteMin, height: paletteBox.y1 - paletteBox.y0 },
+              "bottom", (paletteBox.x0 + paletteBox.x1) / 2, paletteBox.y0);
+            if (expanded) {
+              room.obstacles = obstacles;
+              foldZoom = add(e.palette, expanded);
+            }
           }
         }
-        ok = (foldZoom || add(zoom, at)) && ok;
       }
       for (const { panel, surface, chip } of this.dockablePanels) {
         if (panel.definition.kind !== "side" || !visible(surface.element)) continue;
@@ -782,8 +785,11 @@ export class Workspace {
 
     const selectionNeedsDock = ctxBottom && !placed.has(e.options);
     const overflow = !feasible || (selectionNeedsDock && !visible(e.quickOptions) && !visible(e.optionsMore));
-    zoom.hidden = foldZoom && !overflow;
-    e.paletteZoom.hidden = !zoom.hidden;
+    // In the scrollable dock or a palette too narrow for its button, use the Colors sheet.
+    const zoomInColorsSheet = visible(zoom) && visible(e.palette) && (overflow || (!placed.has(zoom) && !foldZoom));
+    app.toggleAttribute("data-zoom-in-colors", zoomInColorsSheet);
+    zoom.hidden = overflow || !placed.has(zoom);
+    e.paletteZoom.hidden = overflow || !foldZoom;
     e.paletteZoom.style.removeProperty("position");
     if (overflow) {
       this.useOverflow();
@@ -801,12 +807,11 @@ export class Workspace {
       if (rect && panel.definition.kind === "side") surface.element.style.maxHeight = `${rect.y1 - rect.y0}px`;
       this.syncPanelChip(surface, chip, placed.has(chip));
     }
-    if (focused && (zoom.contains(focused) || focused === e.paletteZoom) && !focused.offsetWidth) this.focusZoomControl();
   }
 
   private focusZoomControl(): void {
-    const { zoom, paletteZoom } = this.els;
-    const target = [zoom, paletteZoom].find((button) => button.offsetWidth);
+    const { zoom, paletteZoom, well } = this.els;
+    const target = [zoom, paletteZoom, this.app.hasAttribute("data-zoom-in-colors") ? well : null].find((button) => button?.offsetWidth);
     if (target) target.focus({ preventScroll: true });
     else this.focus();
   }
@@ -989,6 +994,9 @@ export class Workspace {
     }
     this.layoutPanels(compact);
     if (focused?.offsetWidth && !this.root.activeElement) focused.focus({ preventScroll: true });
+    else if (focused && !focused.offsetWidth && (zoom.contains(focused) || focused === e.paletteZoom || focused.matches(".colors-zoom"))) {
+      this.focusZoomControl();
+    }
     if (restorePanelFocus) {
       const target = restorePanelFocus.focusTarget?.();
       if (target?.offsetWidth) target.focus({ preventScroll: true });
@@ -1014,7 +1022,7 @@ export class Workspace {
     this.lastFrameListWidth = e.frameList.clientWidth;
     if (app.className !== before) queueMicrotask(() => this.refitChrome());
     const anchor = this.popoverAnchor;
-    const zoomAnchor = anchor === e.zoom || anchor === e.paletteZoom;
+    const zoomAnchor = anchor === e.zoom || anchor === e.paletteZoom || anchor?.matches(".colors-zoom");
     if (anchor && !anchor.offsetWidth && (hostTop || zoomAnchor)) {
       const menuFocused = this.popover?.contains(this.root.activeElement);
       this.closePopover();
@@ -3194,7 +3202,12 @@ export class Workspace {
       h("div", { class: "palette-row" }, grid),
       fixedHostPalette ? null : picker.el,
     );
-    const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colors" }, header, scroller);
+    const zoom = dropdownButton({ class: "colors-zoom", "aria-haspopup": "menu" }, "Zoom");
+    this.bindPopoverButton(zoom, () => this.menu(zoom, [
+      { label: "Back to Colors", icon: "chevronDown", panelBack: true, run: () => {} },
+      ...this.zoomItems(),
+    ], "above", "Zoom"));
+    const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colors" }, zoom, header, scroller);
 
     /** Patches everything in place: no element the user is touching is ever replaced. */
     const sync = () => {
