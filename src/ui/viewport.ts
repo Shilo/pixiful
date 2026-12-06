@@ -110,7 +110,11 @@ export class Viewport {
           return;
         }
         if (frameId !== editor.displayFrameId) {
-          if (editor.onionSkin) this.invalidate(null);
+          // Another frame shows only through the onion skin: rebuild the onion, not the artwork.
+          if (editor.onionSkin) {
+            source.dropOnion();
+            this.request();
+          }
           return;
         }
         this.invalidate(rect);
@@ -130,7 +134,7 @@ export class Viewport {
       // The onion neighbours follow the active clip.
       editor.events.on("clip", () => {
         source.dropOnion();
-        this.invalidate(null);
+        this.request();
       }),
       editor.events.on("state", () => {
         this.input.invalidatePendingTap();
