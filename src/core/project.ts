@@ -6,11 +6,12 @@
  */
 import { PixelBuffer } from "./buffer.js";
 import { parseHex, toHex } from "./color.js";
-import { MAX_SIZE, PixelDocument, type Frame, type Layer } from "./document.js";
+import { BLEND_MODES, MAX_SIZE, PixelDocument, ensureBlendModes, type DocumentOrigin, type Frame, type Layer, type SourceRef } from "./document.js";
 import type { HistoryOptions } from "./history.js";
 
 export const PROJECT_FORMAT = "pixel-editor-project";
-export const PROJECT_VERSION = 1;
+/** Version 2 adds layer blend modes and imported-file origins; files without them are still written as version 1. */
+export const PROJECT_VERSION = 2;
 export const PROJECT_MIME = "application/json";
 export const PROJECT_EXTENSION = ".pxproj";
 
@@ -20,9 +21,11 @@ export interface ProjectFile {
   width: number;
   height: number;
   palette: string[];
-  layers: Array<Pick<Layer, "id" | "name" | "visible" | "locked" | "opacity" | "alphaLocked">>;
-  frames: Array<Pick<Frame, "id" | "duration">>;
+  layers: Array<Pick<Layer, "id" | "name" | "visible" | "locked" | "opacity" | "alphaLocked" | "blend" | "origin">>;
+  frames: Array<Pick<Frame, "id" | "duration" | "origin">>;
   cels: Array<{ layer: string; frame: string; encoding: "deflate-raw+base64" | "base64"; data: string }>;
+  /** The imported file the document came from (version 2). */
+  origin?: { format: DocumentOrigin["format"]; dx: number; dy: number; data: string };
 }
 
 export async function serializeProject(doc: PixelDocument): Promise<ProjectFile> {
@@ -36,15 +39,21 @@ export async function serializeProject(doc: PixelDocument): Promise<ProjectFile>
     const packed = await compress(raw);
     cels.push({ layer, frame, encoding: packed ? "deflate-raw+base64" : "base64", data: toBase64(packed ?? raw) });
   }
+  const v2 = !!doc.origin || doc.layers.some((l) => (l.blend && l.blend !== "normal") || l.origin) || doc.frames.some((f) => f.origin);
   return {
     format: PROJECT_FORMAT,
-    version: PROJECT_VERSION,
+    // Older editors refuse version 2 rather than silently drawing blended layers as normal.
+    version: v2 ? PROJECT_VERSION : 1,
     width: doc.width,
     height: doc.height,
     palette: doc.palette.map(toHex),
-    layers: doc.layers.map(({ id, name, visible, locked, opacity, alphaLocked }) => ({ id, name, visible, locked, opacity, ...(alphaLocked ? { alphaLocked: true } : {}) })),
-    frames: doc.frames.map(({ id, duration }) => ({ id, duration })),
+    layers: doc.layers.map(({ id, name, visible, locked, opacity, alphaLocked, blend, origin }) => ({
+      id, name, visible, locked, opacity, ...(alphaLocked ? { alphaLocked: true } : {}),
+      ...(blend && blend !== "normal" ? { blend } : {}), ...(origin ? { origin } : {}),
+    })),
+    frames: doc.frames.map(({ id, duration, origin }) => ({ id, duration, ...(origin ? { origin } : {}) })),
     cels,
+    ...(doc.origin ? { origin: { format: doc.origin.format, dx: doc.origin.dx, dy: doc.origin.dy, data: toBase64(doc.origin.bytes) } } : {}),
   };
 }
 
@@ -106,17 +115,34 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
     const id = PixelDocument.newId("l");
     const key = String(l?.id);
     if (!layerIds.has(key)) layerIds.set(key, id);
-    return { id, name: (typeof l?.name === "string" && l.name ? l.name : "Layer").slice(0, 200), visible: l?.visible !== false, locked: !!l?.locked, opacity: clamp01(Number(l?.opacity ?? 1)), ...(l?.alphaLocked ? { alphaLocked: true } : {}) };
+    const blend = BLEND_MODES.includes(l?.blend as never) && l.blend !== "normal" ? l.blend : undefined;
+    const origin = sourceRef(l?.origin);
+    return {
+      id, name: (typeof l?.name === "string" && l.name ? l.name : "Layer").slice(0, 200), visible: l?.visible !== false, locked: !!l?.locked, opacity: clamp01(Number(l?.opacity ?? 1)),
+      ...(l?.alphaLocked ? { alphaLocked: true } : {}), ...(blend ? { blend } : {}), ...(origin ? { origin } : {}),
+    };
   });
   const frames: Frame[] = f.frames.map((fr) => {
     const id = PixelDocument.newId("f");
     const key = String(fr?.id);
     if (!frameIds.has(key)) frameIds.set(key, id);
-    return { id, duration: Math.min(10000, Math.max(10, Math.round(Number(fr?.duration)) || 100)) };
+    const origin = sourceRef(fr?.origin);
+    return { id, duration: Math.min(10000, Math.max(10, Math.round(Number(fr?.duration)) || 100)), ...(origin ? { origin } : {}) };
   });
   const palette = (Array.isArray(f.palette) ? f.palette : []).slice(0, 4096).map((h) => parseHex(String(h))).filter((c): c is number => c !== null);
+  await ensureBlendModes(layers);
   const doc = new PixelDocument({ width, height, palette, history: opts.history });
   doc._restore(layers, frames);
+  // An origin that cannot be read is dropped: the drawing still opens, and saving writes a fresh file.
+  const o = f.origin;
+  if (o && o.format === "aseprite" && typeof o.data === "string" && o.data.length <= PROJECT_LIMITS.maxChars && Number.isInteger(o.dx) && Number.isInteger(o.dy)) {
+    try {
+      const bytes = fromBase64(o.data);
+      doc.origin = { format: "aseprite", bytes: bytes as Uint8Array<ArrayBuffer>, dx: o.dx, dy: o.dy };
+    } catch {
+      /* ignored */
+    }
+  }
   const seen = new Set<string>();
   for (const cel of cels) {
     const layer = layerIds.get(String(cel?.layer));
@@ -134,6 +160,17 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
   }
   doc.history.clear();
   return doc;
+}
+
+function sourceRef(v: unknown): SourceRef | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const { index, z, baked } = v as Record<string, unknown>;
+  if (!Number.isInteger(index) || (index as number) < 0 || (index as number) > 0xffff) return undefined;
+  return {
+    index: index as number,
+    ...(Number.isInteger(z) && z !== 0 && Math.abs(z as number) <= 0x7fff ? { z: z as number } : {}),
+    ...(baked === true ? { baked: true as const } : {}),
+  };
 }
 
 const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1);

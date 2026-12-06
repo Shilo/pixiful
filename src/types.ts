@@ -16,6 +16,12 @@ export interface SaveResult {
    * frame, otherwise null. Encoding only happens if you call it.
    */
   gif: (() => Promise<Blob>) | null;
+  /**
+   * Encodes the document as an Aseprite sprite (.aseprite): layers, frames,
+   * durations and anything Pixiful kept from an opened Aseprite file. Encoding
+   * only happens if you call it.
+   */
+  aseprite: () => Promise<Blob>;
   /** Editable project (layers, frames, palette) as a JSON Blob. */
   project: Blob;
   width: number;
@@ -174,7 +180,8 @@ export interface EditorState extends ToolOptions {
 }
 
 export interface ExportOptions {
-  format?: "png" | "gif" | "spritesheet";
+  /** `aseprite` saves an editable .aseprite sprite (scale, frame and columns do not apply). */
+  format?: "png" | "gif" | "spritesheet" | "aseprite";
   /** Integer upscale (nearest neighbour). Default 1. */
   scale?: number;
   /** For PNG: which frame (index). Default: current frame. */
@@ -192,4 +199,10 @@ export interface DocumentInfo {
   frames: number;
   dirty: boolean;
   title: string;
+  /**
+   * The file format that keeps everything in this document: `aseprite` after
+   * opening an Aseprite file (save it with `SaveResult.aseprite()`), otherwise
+   * `pixiful` (the `.pxproj` project).
+   */
+  format: "pixiful" | "aseprite";
 }

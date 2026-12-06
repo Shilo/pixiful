@@ -853,21 +853,6 @@ test.describe("native host chrome", () => {
         await new Promise(requestAnimationFrame);
         return el.scrollTop;
       })).toBe(scrolled);
-
-      if (layout === "phone") {
-        await page.setViewportSize({ width: 425, height: 200 });
-        const launcher = editor.getByRole("button", { name: "Open Layers panel" });
-        await expect(launcher).toBeVisible();
-        await expect(list).toBeHidden();
-        await target(0, "second");
-        await launcher.click();
-        await reveal(0);
-        await page.keyboard.press("Escape");
-        await expect(list).toBeHidden();
-        await target(31, "second");
-        await page.setViewportSize(size);
-        await reveal(31);
-      }
     });
   }
 

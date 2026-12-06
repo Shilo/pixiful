@@ -2,11 +2,11 @@
 //   loader entry (dist/index.js + its static imports)        ≤ 3 KiB gzip
 //   main async editor chunk (mount-*.js)                      ≤ 65 KiB gzip
 //   everything reached on first interaction (loader + editor) ≤ 84 KiB gzip
-// The lazy GIF encoder module must stay out of the initial graph. Run after `npm run build:lib`.
+// The lazy GIF encoder, Aseprite codec and blend modes must stay out of the initial graph. Run after `npm run build:lib`.
 //
 // The size budgets are targets, not hard limits (owner decision): going over prints
 // "OVER" so the growth is visible and deliberate, but does not fail the build. Pass
-// --strict to fail on any budget. Keeping the GIF encoder module lazy is always enforced.
+// --strict to fail on any budget. Keeping those modules lazy is always enforced.
 import { readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -59,6 +59,20 @@ if (gifInInitial) {
   failed = true;
   console.log("FAIL GIF encoder module (gif-encode) is in the initial graph");
 } else console.log("ok   GIF encoder module (gif-encode) stays out of the initial graph");
+// The Aseprite codec and the blend modes load only when a document needs them.
+const sourcesOf = (f) => {
+  try {
+    return JSON.parse(read(`${f}.map`)).sources;
+  } catch {
+    return [];
+  }
+};
+for (const [label, pattern] of [["Aseprite codec (src/io/aseprite)", /io[\\/]aseprite[\\/]/], ["blend modes (src/core/blend.ts)", /core[\\/]blend\.ts$/]]) {
+  if ([...firstInteraction].some((f) => sourcesOf(f).some((s) => pattern.test(s)))) {
+    failed = true;
+    console.log(`FAIL ${label} is in the initial graph`);
+  } else console.log(`ok   ${label} stays out of the initial graph`);
+}
 // The GIF codec itself (src/core/gif.ts) is part of the public core entry, which the editor
 // imports statically, so it does load on first interaction. Report it so the cost stays visible.
 for (const f of firstInteraction) {

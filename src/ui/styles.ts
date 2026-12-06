@@ -1163,6 +1163,8 @@ button.toggle svg { width: 18px; height: 18px; }
 .app[data-chrome="full"].options-off :is(.tool-options-trigger, .host-options-inline, .native-options > :not(.acts, .primary)),
 .app[data-chrome="full"].options-off .options-more,
 .app[data-chrome="full"].options-off:not(.ctx-live) .bar.ctx { display: none; }
+/* The top-right capsule owns this menu, so the Main menu is the only way to hide it. */
+.app[data-chrome="full"].output-off .bar.trail { display: none; }
 @container pe (max-width: 640px) {
   .app[data-chrome="full"].colors-off:not(.ctx-top, .options-off) .options-more { display: inline-flex; }
 }

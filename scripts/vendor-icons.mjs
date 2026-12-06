@@ -18,7 +18,8 @@ const MAP = {
   sliders: "sliders-horizontal", image: "image", ruler: "ruler", keyboard: "keyboard", file: "file",
   pixelPerfect: "spline", square: "square", round: "circle", contiguous: "paint-bucket", global: "sparkles",
   cut: "scissors", website: "globe", code: "code-xml", theme: "monitor", up: "arrow-up", down: "arrow-down",
-  duration: "timer", zoom: "search", contrast: "contrast", bug: "bug", menu: "menu", panels: "panels-top-left", scan: "scan", externalLink: "external-link",
+  duration: "timer", zoom: "search", contrast: "contrast", bug: "bug", menu: "menu", panels: "panels-top-left", scan: "scan",
+  panelTop: "panel-top", externalLink: "external-link",
 };
 const out = {};
 for (const [name, file] of Object.entries(MAP)) {

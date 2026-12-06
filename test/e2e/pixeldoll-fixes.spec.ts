@@ -349,6 +349,42 @@ window.ready = true;
     await expect(layersLauncher).toBeFocused();
   });
 
+  test("the Layers launcher reveals a deep host target when opened and when redocked", async ({ page }) => {
+    await openCompact(page);
+    const editor = page.locator("pixiful-editor");
+    await editor.evaluate(async (el) => {
+      const c = await (el as import("../../src/index.js").PixelEditorElement).getController();
+      c.load({
+        width: 32,
+        height: 32,
+        layers: Array.from({ length: 32 }, (_, i) => ({ key: `layer-${i}`, name: `Layer ${i}` })),
+        frames: [{ key: "first" }, { key: "second" }],
+        target: { layer: "layer-0", frame: "first" },
+        policy: { preset: "fixed-structure" },
+      });
+    });
+    await editor.locator('[data-panel-shortcut="layers"]').click();
+    await resizeCompact(page, 425, 200);
+    const launcher = editor.getByRole("button", { name: "Open Layers panel" });
+    const list = editor.getByRole("list", { name: "Layers" });
+    await expect(list).toBeHidden();
+    await launcher.click();
+    const selected = (name: string) => list.getByRole("button", { name, exact: true });
+    await expect(selected("Layer 0")).toHaveAttribute("aria-current", "true");
+    await expect(selected("Layer 0")).toBeInViewport();
+
+    await page.keyboard.press("Escape");
+    await expect(list).toBeHidden();
+    await editor.evaluate(async (el) => {
+      const c = await (el as import("../../src/index.js").PixelEditorElement).getController();
+      const { layers, frames } = c.mapping();
+      c.setTarget({ layerId: layers["layer-31"]!, frameId: frames.first! });
+    });
+    await resizeCompact(page, 665, 420);
+    await expect(selected("Layer 31")).toHaveAttribute("aria-current", "true");
+    await expect(selected("Layer 31")).toBeInViewport();
+  });
+
   test("tool options stay reachable on very short compact hosts", async ({ page }) => {
     await openCompact(page);
     for (const [w, hgt] of [[425, 142], [425, 200]] as const) {

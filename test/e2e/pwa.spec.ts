@@ -138,7 +138,7 @@ test("installs under the Pages subpath with file handling, and opens and exports
   expect(manifest.icons.map((icon: { sizes: string; purpose: string }) => [icon.sizes, icon.purpose])).toEqual([
     ["192x192", "any"], ["512x512", "any"], ["512x512", "maskable"],
   ]);
-  expect(Object.values(manifest.handlers[0].accept).flat()).toEqual([".pxproj", ".png", ".gif", ".jpg", ".jpeg", ".webp"]);
+  expect(Object.values(manifest.handlers[0].accept).flat()).toEqual([".pxproj", ".png", ".gif", ".jpg", ".jpeg", ".webp", ".aseprite", ".ase"]);
   await context.setOffline(true);
   const offline = await context.newPage();
   await offline.goto(page.url());

@@ -417,6 +417,46 @@ test.describe("zen mode on desktop", () => {
     expect(await peek(editor)).toBe("");
   });
 
+  test("a Panels and output bar turned off stays off in zen mode, and turning it on shows it", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    const output = editor.getByRole("toolbar", { name: "Panels and output" });
+    const zoom = editor.getByRole("toolbar", { name: "View" });
+    const viewPanels = async () => {
+      await editor.locator(".doc-btn").click();
+      await editor.getByRole("menuitem", { name: "View", exact: true }).click();
+      await editor.getByRole("menu", { name: "View", exact: true }).getByRole("menuitem", { name: "Panels", exact: true }).click();
+      return editor.getByRole("menu", { name: "Panels", exact: true }).getByRole("menuitemcheckbox", { name: "Panels and output", exact: true });
+    };
+    const closeMenus = async () => {
+      for (let i = 0; i < 3 && await editor.locator(".app > .pop").count(); i++) await page.keyboard.press("Escape");
+      await expect(editor.locator(".app > .pop")).toHaveCount(0);
+    };
+    await (await viewPanels()).click();
+    await closeMenus();
+    await expect(output).toBeHidden();
+    await editor.locator(".stage canvas").focus();
+    await page.keyboard.press("f");
+    await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeHidden();
+    // The right edge still brings Zoom, but never the bar the user turned off.
+    const { width, height } = page.viewportSize()!;
+    await page.mouse.move(width / 2, height / 2);
+    await page.mouse.move(width - 4, 8);
+    await expect(zoom).toBeVisible();
+    await expect(output).toBeHidden();
+    await page.mouse.move(width / 2, height / 2);
+    await expect(zoom).toBeHidden();
+    // Turned back on from the menus, it shows on its edge for a moment.
+    await (await viewPanels()).click();
+    await expect(output).toBeVisible();
+    await closeMenus();
+    // Away from the top band (the Main menu sits in it), the brief reveal ends like any peek.
+    await page.mouse.move(width / 2, height / 2);
+    await expect(output.getByRole("button", { name: "Export" })).toBeHidden({ timeout: 4000 });
+    await page.keyboard.press("f");
+    await expect(output.getByRole("button", { name: "Export" })).toBeVisible();
+  });
+
   test("the controls that stay never trigger a peek and never move", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);

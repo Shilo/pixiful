@@ -484,10 +484,11 @@ export class Viewport {
   private applyFit(room: FitRoom, mode: FitMode): void {
     const { width, height } = this.editor.doc;
     this.fittedRoom = { room, width, height, stageWidth: this.canvas.width, stageHeight: this.canvas.height };
-    const area = findSafeArea(room);
+    const snap = mode === "whole-pixels" ? (exact: number) => (exact >= 1 ? Math.floor(exact) : exact) : undefined;
+    const area = findSafeArea(room, { width, height, center: this.stageCenter, snap, pixel: this.dpr });
     if (area) {
       const exact = fitScale(area, width, height);
-      this.zoom = mode === "whole-pixels" && exact >= 1 ? Math.floor(exact) : exact;
+      this.zoom = snap ? snap(exact) : exact;
       const position = positionInArea(area, width * this.zoom, height * this.zoom, this.stageCenter);
       this.originX = position.x;
       this.originY = position.y;
