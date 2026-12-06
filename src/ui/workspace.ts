@@ -542,6 +542,7 @@ export class Workspace {
           this.staleLayerThumbs.all = true;
           this.renderLayers();
           this.fitLayerPanelOnce();
+          this.queueLayerReveal();
         }
       },
       menu: () => this.layersPanelItems(),
@@ -696,6 +697,7 @@ export class Workspace {
     this.openPopover(chip, container, "panel");
     this.panelPopover = { panel: registration, size: [this.app.clientWidth, this.app.clientHeight].join("/") };
     surface.focusTarget?.()?.focus({ preventScroll: true });
+    if (registration.definition.id === LAYERS_PANEL.id) this.queueLayerReveal();
     const cleanup = this.popoverCleanup;
     this.popoverCleanup = () => {
       cleanup?.();
@@ -931,6 +933,7 @@ export class Workspace {
   private layoutChrome(reconsiderLauncher = false): void {
     const app = this.app;
     const e = this.els;
+    const layersUsedLauncher = e.drawer.hasAttribute("data-launcher") || this.panelPopover?.panel.definition.id === LAYERS_PANEL.id;
     let restorePanelFocus: PanelSurface | undefined;
     if (this.panelPopover) {
       const { panel, size } = this.panelPopover;
@@ -945,6 +948,7 @@ export class Workspace {
     }
     const focused = this.root.activeElement as HTMLElement | null;
     const scrolled = e.overflow.scrollTop;
+    const layerScroll = e.layerList.scrollTop;
     const frameScroll = e.frameList.scrollLeft;
     const paletteScroll = e.quick.scrollLeft;
     this.restoreOverflow();
@@ -1115,6 +1119,8 @@ export class Workspace {
       else this.focus();
     }
     if (!e.overflow.hidden) e.overflow.scrollTop = scrolled;
+    e.layerList.scrollTop = layerScroll;
+    if (layersUsedLauncher && !e.drawer.hasAttribute("data-launcher")) this.queueLayerReveal();
     e.frameList.scrollLeft = frameScroll;
     e.quick.scrollLeft = paletteScroll;
     if (this.popoverAnchor === e.frameActions) {
@@ -1235,6 +1241,7 @@ export class Workspace {
     this.syncPanels();
     this.layoutChrome();
     this.refitChrome();
+    if (!on) this.queueLayerReveal();
     // Keep the current focus unless toggling the controls took it away.
     const active = this.root.activeElement;
     if (focused && (!active || (active === focused && !focused.getClientRects().length))) this.focus();
@@ -2192,7 +2199,30 @@ export class Workspace {
 
   private lastLayersKey = "";
   private lastLayerPropertiesKey = "";
+  private lastActiveLayerId = "";
+  private layerRevealFrame = 0;
   private readonly layerRowUpdates = new Map<string, (layer: Layer) => void>();
+
+  private queueLayerReveal(): void {
+    if (!this.drawerOpen || this.focusMode || this.layerRevealFrame) return;
+    this.layerRevealFrame = requestAnimationFrame(() => {
+      this.layerRevealFrame = 0;
+      const { layerList } = this.els;
+      const row = layerList.querySelector(".layer.selected");
+      if (!row || !layerList.clientHeight) return;
+      // Scroll only this list. scrollIntoView can also move the host page or dialog.
+      const listBounds = layerList.getBoundingClientRect();
+      // A launcher popover scales while it opens. Scroll offsets use layout pixels.
+      const scale = listBounds.height / layerList.offsetHeight;
+      if (!scale) return;
+      const top = listBounds.top + layerList.clientTop * scale;
+      const bottom = top + layerList.clientHeight * scale;
+      const bounds = row.getBoundingClientRect();
+      if (bounds.top < top && bounds.bottom > bottom) return;
+      if (bounds.top < top) layerList.scrollTop += (bounds.top - top) / scale;
+      else if (bounds.bottom > bottom) layerList.scrollTop += (bounds.bottom - bottom) / scale;
+    });
+  }
 
   private renderLayers(): void {
     const ed = this.editor;
@@ -2346,6 +2376,10 @@ export class Workspace {
       selected?.querySelector(".layer-select")?.removeAttribute("aria-current");
       target?.classList.add("selected");
       target?.querySelector(".layer-select")?.setAttribute("aria-current", "true");
+    }
+    if (this.lastActiveLayerId !== ed.activeLayerId) {
+      this.lastActiveLayerId = ed.activeLayerId;
+      this.queueLayerReveal();
     }
     e.layerActions.hidden = !structural && !editable;
     if (e.layerActions.hidden && this.popoverAnchor === e.layerActions) {
@@ -2875,6 +2909,7 @@ export class Workspace {
       const bounds = this.chromeBounds();
       pop.style.maxWidth = (bounds.x1 - bounds.x0) + "px";
       pop.style.maxHeight = (bounds.y1 - bounds.y0) + "px";
+      pop.style.setProperty("--pixiful-panel-pop-max-height", pop.style.maxHeight);
       const left = Math.max(bounds.x0, Math.min(bounds.x1 - pop.offsetWidth, r.right - pop.offsetWidth));
       const top = Math.max(bounds.y0, Math.min(bounds.y1 - pop.offsetHeight, r.top - pop.offsetHeight - 6));
       pop.style.left = left + "px";
@@ -4977,6 +5012,7 @@ export class Workspace {
 
   destroy(): void {
     this.destroyed = true;
+    cancelAnimationFrame(this.layerRevealFrame);
     this.hostController?.dispose();
     this.hostController = null;
     this.stopPlay();

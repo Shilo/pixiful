@@ -1003,6 +1003,9 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 }
 /* An inline-size container has no intrinsic content width in a shrink-to-fit popover. */
 .panel-chip-content > .panel { width: var(--pixiful-panel-effective-w); min-width: 0; }
+/* Subtract the popover's padding and border so Layers owns the scroll. */
+.panel-chip-content > #layers-panel { max-height: calc(var(--pixiful-panel-pop-max-height) - 14px); }
+.panel-chip-content .layer-list { min-height: 0; }
 .panel-chip-content > .timeline { height: auto; min-height: calc(var(--pixiful-ctl) + 12px); }
 .panel-chip-content .panel-resize { display: none; }
 .tools-pop { display: grid; grid-template-columns: repeat(4, var(--pixiful-tool)); gap: 4px; padding: 6px; }
