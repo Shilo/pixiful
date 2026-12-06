@@ -158,9 +158,16 @@ The next UI cost to attack is the layout pass itself on a tool switch (5 layouts
 
 ## Risks and how they are covered
 
-- **A stale panel from a missing mapping.** A part reads editor state that a narrower `StateChange` can change without asking for that part. Mitigations: whole-document changes and every payload-free event render everything; the chrome, panel actions, panel visibility and the layout key run on every render; `render-plan.ts` documents the rule; `test/unit/render-plan.test.ts` checks the payload of each editor setter and the mapping. The full Chromium suite and the Firefox and WebKit runs below pass.
+- **A stale panel from a missing mapping.** A part reads editor state that a narrower `StateChange` can change without asking for that part. Mitigations: whole-document changes and every payload-free event render everything; the chrome, panel actions, panel visibility and the layout key run on every render; `render-plan.ts` documents the rule; `test/unit/render-plan.test.ts` checks the payload of each editor setter and the mapping. See Verification for the browser runs.
 - **Helpers that compare with the DOM, not a cache,** cannot go stale when another path writes the same node (the layout pass and zen write some of the same attributes). The cost is one read per write; `setProp` is not used for `tabIndex`, whose getter reports a default.
 - **Ordering and timing.** One queue and one microtask as before; the e2e tests that wait for a render in a microtask pass unchanged.
+
+## Verification
+
+- `npm run typecheck`, `npm test` (339 passed, 17 skipped; 15 new tests), `npm run build`.
+- Chromium, full e2e suite on the production build: 289 passed.
+- Firefox, the panels, toast, iteration6, menu-actions, a11y, zen-mode and host-clips specs: 73 passed, 12 skipped.
+- WebKit, the same specs: 72 passed, 12 skipped, 1 failed: "layer rows and frame tiles keep their nodes, focus and thumbnails when others change" (`iteration6.spec.ts:291`; after a click on a layer row, Alt+Up does not move the row in WebKit). It fails the same way, 3 of 3, on the integration build before this work (`52a81fd`), so it is not caused by it.
 
 ## Files
 
