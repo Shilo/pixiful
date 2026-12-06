@@ -204,25 +204,28 @@ export interface NormalizeOptions {
 
 /**
  * Steps 1–3 and 5 of the pipeline (palette snapping is separate so a result
- * can be re-snapped without a new request).
+ * can be re-snapped without a new request). `keyed` says whether a background
+ * key-out was tried (absent when not) and found one.
  */
-export function normalize(input: AiRaster, o: NormalizeOptions): { raster: AiRaster; warnings: AiWarning[] } {
+export function normalize(input: AiRaster, o: NormalizeOptions): { raster: AiRaster; warnings: AiWarning[]; keyed?: boolean } {
   const warnings: AiWarning[] = [];
   let r = input;
+  let keyed: boolean | undefined;
   let fit = o.fit;
   if (fit === "exact" && (r.width !== o.width || r.height !== o.height)) {
     fit = "resample";
     warnings.push({ code: "resized", message: `${o.label} returned ${r.width}×${r.height} instead of ${o.width}×${o.height}, so Pixiful scaled it.` });
   }
   if (o.transparent && (o.keyAlways || !hasClearPixel(r))) {
-    const keyed = keyOutBackground(r);
-    if (keyed) r = keyed;
+    const out = keyOutBackground(r);
+    keyed = !!out;
+    if (out) r = out;
     else warnings.push({ code: "background", message: "No plain background to remove." });
   }
   if (fit === "resample") r = fitRaster(r, o.width, o.height);
   r = thresholdAlpha(r);
   if (o.mask) r = clipToMask(r, o.mask);
-  return { raster: r, warnings };
+  return { raster: r, warnings, ...(keyed !== undefined && { keyed }) };
 }
 
 function hasClearPixel(r: AiRaster): boolean {

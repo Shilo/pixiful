@@ -9,7 +9,7 @@ import { PixelBuffer, PixelDocument, rgba, Selection } from "../../src/core/inde
 import { AiRuntime, type AiStartParams } from "../../src/ai/ai-runtime.js";
 import { createCodec } from "../../src/ai/ai-codec.js";
 import { AiError } from "../../src/ai/ai-http.js";
-import { fitRaster, normalize, snapToPalette } from "../../src/ai/ai-normalize.js";
+import { fitRaster, normalize, pixels, snapToPalette } from "../../src/ai/ai-normalize.js";
 import type { AiActionInfo, AiActivity, AiCodec, AiModelInfo, AiOptions, AiRaster, AiResult, AiStorage } from "../../src/ai/types.js";
 import type { EditPolicy } from "../../src/core/session.js";
 import { fakeProvider, pixelModel, solid, subject } from "./fixtures/ai/fake-provider.js";
@@ -152,12 +152,11 @@ describe("undo and redo integrity", () => {
     ed.setSelection(Selection.rect(16, 16, { x: 6, y: 6, w: 2, h: 2 }));
     const h = rt.start(params({ model: pixelModel }));
     await tick();
-    // The person draws while the AI works: inside the window but outside the box, and inside the box.
+    // The person draws while the AI works, inside the window but outside the box: the result doesn't write there.
+    // (A stroke inside the box is a changed target: see "Keep never overwrites pixels drawn during the run".)
     ed.deselect();
     ed.setTool("pencil");
     ed.pointerDown(P(3, 3));
-    ed.pointerUp();
-    ed.pointerDown(P(6, 6));
     ed.pointerUp();
     expect(px(ed, 3, 3)).toBe(GREEN);
     const req = fake.runs[0]!;
@@ -174,7 +173,7 @@ describe("undo and redo integrity", () => {
     expect(px(ed, 7, 7)).toBe(RED);
     expect(px(ed, 8, 8)).toBe(0);
     ed.undo();
-    expect(px(ed, 6, 6)).toBe(GREEN);
+    expect(px(ed, 6, 6)).toBe(0);
     expect(px(ed, 3, 3)).toBe(GREEN);
   });
 
@@ -263,7 +262,7 @@ const resizeAction: AiActionInfo = {
 const frameModel: AiModelInfo = { ...bigModel, actions: [animate, editAll, resizeAction] };
 
 describe("frames output", () => {
-  it("adds frames after the captured frame, copying the other layers, in order, one undo", async () => {
+  it("appends frames after the last frame, copying the captured frame's other layers, in order, one undo", async () => {
     const colors: [number, number, number, number][] = [[255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255]];
     const { rt, ed, params } = setup({ palette: [RED, BLUE, GREEN], script: { result: (req) => ({ images: colors.map((c) => ({ image: opaqueish(req.size.width, req.size.height, c), fit: "exact" as const })) }) } });
     // Two frames, two layers; the background layer has a pixel the new frames must copy.
@@ -282,7 +281,9 @@ describe("frames output", () => {
     const r = rt.commit(out, 0, "frames");
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(ed.doc.frames.map((f) => f.id)).toEqual([f1, ...r.frameIds, fLast]);
+    // Never interleaved into the existing animation; the first new frame is shown.
+    expect(ed.doc.frames.map((f) => f.id)).toEqual([f1, fLast, ...r.frameIds]);
+    expect(ed.activeFrameId).toBe(r.frameIds[0]);
     expect(r.frameIds.map((id) => px(ed, 5, 5, top, id))).toEqual([RED, BLUE, GREEN]);
     // The other layer is copied into each new frame.
     for (const id of r.frameIds) expect(px(ed, 0, 0, bg, id)).toBe(GREEN);
@@ -1052,5 +1053,176 @@ describe("runtime hardening (round 3)", () => {
     const out = await rt.start(params()).done;
     ed.doc.removeLayer(l1!);
     expect(rt.commit(out, 0)).toEqual({ ok: false, code: "stale", message: "The layer this result was for was deleted." });
+  });
+});
+
+// ─────────────────────────────────────────────── live PixelLab run (round 3)
+
+describe("live run fixes", () => {
+  const SAID = "Fake can't make the background transparent at this size, so Pixiful removed it instead.";
+  /** A full scene: every pixel a different opaque color, so no border color is plain. */
+  const scene = (w: number, h: number): AiRaster => {
+    const d = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) d.set([(i * 37) & 255, (i * 91) & 255, (i * 53) & 255, 255], i * 4);
+    return { width: w, height: h, data: d };
+  };
+
+  it("a provider's background warning says the background was kept when key-out finds none", async () => {
+    const { rt, params } = setup({ script: { result: (req) => ({ images: [{ image: scene(req.size.width, req.size.height), fit: "exact" }], warnings: [{ code: "background", message: SAID }] }) } });
+    const out = await rt.start(params({ palette: "keep" })).done;
+    expect(out.warnings).toEqual([{ code: "background", message: "Fake can't make the background transparent at this size, so it was kept." }]);
+    expect(pixels(out.candidates[0]!.raster).every((c) => c >>> 24 === 255)).toBe(true);
+  });
+
+  it("...and that Pixiful removed it only when key-out did", async () => {
+    const plain = (w: number, h: number) => {
+      const r = solid(w, h, [255, 255, 255, 255]);
+      r.data.set([255, 0, 0, 255], ((h >> 1) * w + (w >> 1)) * 4);
+      return r;
+    };
+    const { rt, params } = setup({ script: { result: (req) => ({ images: [{ image: plain(req.size.width, req.size.height), fit: "exact" }], warnings: [{ code: "background", message: SAID }] }) } });
+    const out = await rt.start(params()).done;
+    expect(out.warnings).toEqual([{ code: "background", message: "Fake can't make the background transparent at this size, so Pixiful removed it instead." }]);
+    expect(pixels(out.candidates[0]!.raster).filter((c) => c >>> 24).length).toBe(1);
+  });
+
+  const removeBg: AiActionInfo = { id: "remove-background", label: "Remove background", input: "image", prompt: "none", output: "image" };
+  const outline: AiActionInfo = { id: "outline", label: "Add outline", input: "image", prompt: "optional", output: "image" };
+  const actionModel: AiModelInfo = { ...bigModel, actions: [removeBg, outline, animate] };
+
+  it("an action on the whole picture keeps its new layer above the art, named after the action, with no prompt", async () => {
+    const { rt, ed, params, fake, events } = setup({ script: { result: (req) => ({ images: [{ image: req.source!, fit: "exact" }] }) } });
+    // An empty lower layer is active; the art is on the layer above it.
+    const lower = ed.activeLayerId;
+    ed.addLayer();
+    const art = ed.activeLayerId;
+    paint(ed, 4, 4, BLUE);
+    ed.setActiveLayer(lower);
+    const out = await rt.start(params({ model: actionModel, action: removeBg, prompt: "a red potion bottle with a cork" })).done;
+    expect(fake.runs[0]!.prompt).toBe("");
+    expect(fake.runs[0]!.source).toBeDefined();
+    expect(out.provenance.prompt).toBe("");
+    const r = rt.commit(out, 0, "new-layer");
+    expect(r).toMatchObject({ ok: true, label: "Remove background" });
+    if (!r.ok) return;
+    expect(ed.doc.layers.map((l) => l.id)).toEqual([lower, art, r.layerId]);
+    expect(ed.doc.layer(r.layerId)!.name).toBe("Remove background");
+    expect(px(ed, 4, 4, r.layerId)).toBe(BLUE);
+    const commit = events.find((e) => e.type === "commit") as Extract<AiActivity, { type: "commit" }>;
+    expect(commit.provenance.prompt).toBe("");
+    expect(JSON.stringify(events)).not.toContain("potion");
+  });
+
+  it("an action on one layer keeps its new layer directly above it; an optional prompt left empty names it after the action", async () => {
+    const { rt, ed, params } = setup({ script: { result: (req) => ({ images: [{ image: opaqueish(req.size.width, req.size.height), fit: "exact" }] }) } });
+    const lower = ed.activeLayerId;
+    paint(ed, 2, 2, BLUE);
+    ed.addLayer();
+    const upper = ed.activeLayerId;
+    paint(ed, 9, 9, BLUE);
+    ed.setActiveLayer(lower);
+    const out = await rt.start(params({ model: actionModel, action: outline, prompt: "  " })).done;
+    const r = rt.commit(out, 0, "new-layer");
+    if (!r.ok) throw new Error(r.message);
+    expect(ed.doc.layers.map((l) => l.id)).toEqual([lower, r.layerId, upper]);
+    expect(ed.doc.layer(r.layerId)!.name).toBe("Add outline");
+    // With words, the layer is named after them.
+    ed.setActiveLayer(lower);
+    const named = await rt.start(params({ model: actionModel, action: outline, prompt: "thick black line" })).done;
+    const r2 = rt.commit(named, 0, "new-layer");
+    expect(r2.ok && ed.doc.layer(r2.layerId)!.name).toBe("Generated: thick black line");
+  });
+
+  it("frames from the whole picture are appended blank, not over a copy of the art", async () => {
+    const { rt, ed, params } = setup({ script: { result: (req) => ({ images: [0, 1].map(() => ({ image: opaqueish(req.size.width, req.size.height, [0, 0, 255, 255]), fit: "exact" as const })) }) } });
+    const lower = ed.activeLayerId;
+    ed.addLayer();
+    const art = ed.activeLayerId;
+    paint(ed, 4, 4, RED);
+    ed.addFrame(true);
+    const [f1, f2] = ed.doc.frames.map((f) => f.id);
+    ed.setActiveLayer(lower);
+    ed.setActiveFrame(f1!);
+    const out = await rt.start(params({ model: actionModel, action: animate, prompt: "bounce" })).done;
+    const r = rt.commit(out, 0, "frames");
+    if (!r.ok) throw new Error(r.message);
+    expect(ed.doc.frames.map((f) => f.id)).toEqual([f1, f2, ...r.frameIds]);
+    for (const id of r.frameIds) {
+      expect(px(ed, 4, 4, art, id)).toBe(0);
+      expect(px(ed, 4, 4, lower, id)).toBe(BLUE);
+    }
+  });
+
+  it("Keep never overwrites pixels drawn during the run: Edit all frames goes on a new layer, with a warning", async () => {
+    const { rt, ed, params, fake, events } = setup({
+      script: { result: (req) => ({ images: req.frames!.map(() => ({ image: opaqueish(req.size.width, req.size.height), fit: "exact" as const })) }) },
+    });
+    paint(ed, 1, 1);
+    ed.addFrame(true);
+    const target = ed.activeLayerId;
+    const [f1, f2] = ed.doc.frames.map((f) => f.id);
+    const d = deferred(fake);
+    const h = rt.start(params({ model: frameModel, action: editAll }));
+    await tick();
+    ed.setActiveFrame(f2!);
+    paint(ed, 7, 7, GREEN);
+    d.resolve({ images: [0, 1].map(() => ({ image: opaqueish(16, 16), fit: "exact" as const })) });
+    const out = await h.done;
+    const r = rt.commit(out, 0, "frames");
+    expect(r).toMatchObject({ ok: true, warning: "The layer changed while the AI was working, so the result went on a new layer." });
+    if (!r.ok) return;
+    expect(r.layerId).not.toBe(target);
+    expect(ed.doc.layers.map((l) => l.id)).toEqual([target, r.layerId]);
+    expect(r.frameIds).toEqual([f1, f2]);
+    expect(px(ed, 7, 7, target, f2)).toBe(GREEN);
+    expect(px(ed, 1, 1, target, f1)).toBe(BLUE);
+    expect(px(ed, 5, 5, r.layerId, f1)).toBe(RED);
+    expect(px(ed, 5, 5, r.layerId, f2)).toBe(RED);
+    expect(events.find((e) => e.type === "commit")).toMatchObject({ mode: "new-layer" });
+    ed.undo();
+    expect(ed.doc.layers.length).toBe(1);
+  });
+
+  it("...refuses as stale when new layers aren't allowed", async () => {
+    const { rt, ed, params, fake } = setup({ options: { allow: { commit: ["frames"] } } });
+    paint(ed, 1, 1);
+    ed.addFrame(true);
+    const d = deferred(fake);
+    const h = rt.start(params({ model: frameModel, action: editAll }));
+    await tick();
+    paint(ed, 7, 7, GREEN);
+    d.resolve({ images: [0, 1].map(() => ({ image: opaqueish(16, 16), fit: "exact" as const })) });
+    const out = await h.done;
+    const before = snapshot(ed);
+    expect(rt.commit(out, 0, "frames")).toEqual({ ok: false, code: "stale", message: "The layer changed while the AI was working, so Pixiful didn't replace it." });
+    expect(snapshot(ed)).toBe(before);
+  });
+
+  it("a layer edit and a box edit replace only when the pixels they overwrite are unchanged", async () => {
+    // Layer scope: a stroke anywhere in the window changes the target.
+    const a = setup();
+    paint(a.ed, 1, 1);
+    const da = deferred(a.fake);
+    const ha = a.rt.start(a.params());
+    await tick();
+    paint(a.ed, 9, 9, GREEN);
+    da.resolve(solidResult(16, 16));
+    const ra = a.rt.commit(await ha.done, 0);
+    expect(ra).toMatchObject({ ok: true, warning: expect.any(String) });
+    expect(a.ed.doc.layers.length).toBe(2);
+    expect(px(a.ed, 9, 9, a.ed.doc.layers[0]!.id)).toBe(GREEN);
+    // Box: a stroke inside the box is a change; with replace only, Keep is refused and nothing is written.
+    const b = setup({ options: { allow: { commit: ["replace"] } } });
+    b.ed.setSelection(Selection.rect(16, 16, { x: 6, y: 6, w: 2, h: 2 }));
+    const db = deferred(b.fake);
+    const hb = b.rt.start(b.params({ model: pixelModel }));
+    await tick();
+    paint(b.ed, 6, 6, GREEN);
+    const req = b.fake.runs[0]!;
+    db.resolve(solidResult(req.size.width, req.size.height));
+    const outB = await hb.done;
+    expect(b.rt.commit(outB, 0)).toMatchObject({ ok: false, code: "stale" });
+    expect(px(b.ed, 6, 6)).toBe(GREEN);
+    expect(px(b.ed, 7, 7)).toBe(0);
   });
 });

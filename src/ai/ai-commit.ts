@@ -21,6 +21,8 @@ export interface CommitTarget {
   readonly label: string;
   /** Layer-name base for a new layer. */
   readonly name?: string;
+  /** A new layer across these frames, one raster each (default: the captured frame). */
+  readonly frames?: readonly string[];
 }
 
 const NO_LAYERS = "This app doesn't allow new layers here.";
@@ -120,26 +122,34 @@ function uniqueName(editor: Editor, base: string): string {
   return name;
 }
 
-/** Adds a layer above the captured one (or on top when it is gone) holding the result. */
-export function commitNewLayer(editor: Editor, t: CommitTarget, r: AiRaster): AiCommitResult {
+/**
+ * Adds a layer above `t.layerId` (or on top when it is gone) holding the result, in the captured
+ * frame or, with `t.frames`, one raster per frame.
+ */
+export function commitNewLayer(editor: Editor, t: CommitTarget, r: AiRaster | readonly AiRaster[]): AiCommitResult {
   return guarded(editor, () => {
     const pending = settle(editor);
     if (pending) return pending;
     const doc = editor.doc;
     if (!doc.can("layers")) return { ok: false, code: "policy", message: NO_LAYERS };
-    if (!doc.frame(t.frameId)) return { ok: false, code: "stale", message: "The frame this result was for was deleted." };
-    const w = writeFor(editor, r, t.x, t.y);
-    if (!w) return { ok: false, code: "empty", message: EMPTY };
+    const frames = t.frames ?? [t.frameId];
+    if (frames.some((f) => !doc.frame(f))) return { ok: false, code: "stale", message: "The frame this result was for was deleted." };
+    const list = "data" in r ? [r] : r;
+    const writes = frames.flatMap((frameId, i) => {
+      const w = list[i] && writeFor(editor, list[i], t.x, t.y);
+      return w ? [{ frameId, ...w }] : [];
+    });
+    if (!writes.length) return { ok: false, code: "empty", message: EMPTY };
     const at = doc.layer(t.layerId) ? doc.layerIndex(t.layerId) + 1 : doc.layers.length;
     const name = uniqueName(editor, t.name ?? t.label);
     let layerId = "";
     doc.history.group(t.label, () => {
       layerId = doc.addLayer(name, at).id;
-      doc.writeCels([{ layerId, frameId: t.frameId, ...w }], { label: t.label, origin: "user" });
+      doc.writeCels(writes.map((w) => ({ layerId, ...w })), { label: t.label, origin: "user" });
     }, { origin: "user" });
     editor.activeLayerId = layerId;
     editor.events.emit("state", undefined);
-    return { ok: true, layerId, frameIds: [t.frameId], label: t.label };
+    return { ok: true, layerId, frameIds: writes.map((w) => w.frameId), label: t.label };
   });
 }
 
@@ -190,10 +200,12 @@ export function commitReplace(editor: Editor, t: CommitTarget, r: AiRaster, mask
 /**
  * Commits an ordered frame sequence in one undo step. `into` = the captured
  * frame ids to overwrite (action input "frames"); otherwise new frames are
- * inserted after the captured frame, each a copy of it with the result in the
- * captured layer. Inside the mask only, when one is given.
+ * appended after the last frame (never interleaved into an animation), each a
+ * copy of the captured frame (`blank`: empty, when the result already shows the
+ * whole picture) with the result in the captured layer. Inside the mask only,
+ * when one is given.
  */
-export function commitFrames(editor: Editor, t: CommitTarget, rasters: readonly AiRaster[], opts: { into?: readonly string[]; mask?: AiMask } = {}): AiCommitResult {
+export function commitFrames(editor: Editor, t: CommitTarget, rasters: readonly AiRaster[], opts: { into?: readonly string[]; mask?: AiMask; blank?: boolean } = {}): AiCommitResult {
   return guarded(editor, () => {
     const pending = settle(editor);
     if (pending) return pending;
@@ -229,9 +241,9 @@ export function commitFrames(editor: Editor, t: CommitTarget, rasters: readonly 
       frameIds = opts.into.slice(0, rasters.length);
       doc.writeCels(frameIds.map((id, i) => write(id, rasters[i]!)), { label: t.label, origin: "user" });
     } else {
-      const at = doc.frameIndex(t.frameId);
+      const at = doc.frames.length - 1;
       doc.history.group(t.label, () => {
-        frameIds = rasters.map((_, i) => doc.addFrame(at + i, t.frameId).id);
+        frameIds = rasters.map((_, i) => doc.addFrame(at + i, opts.blank ? undefined : t.frameId).id);
         doc.writeCels(frameIds.map((id, i) => write(id, rasters[i]!)), { label: t.label, origin: "user" });
       }, { origin: "user" });
       editor.setActiveFrame(frameIds[0]!);

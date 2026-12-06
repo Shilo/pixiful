@@ -132,7 +132,7 @@ describe("commitReplace", () => {
 });
 
 describe("commitFrames", () => {
-  it("inserts frames after the current frame in one undo step", () => {
+  it("appends frames after the last frame in one undo step", () => {
     const { ed, doc } = setup();
     const first = ed.activeFrameId;
     const r = commitFrames(ed, target(ed), [solid(8, 8, [255, 0, 0, 255]), solid(8, 8, [0, 0, 255, 255])]);

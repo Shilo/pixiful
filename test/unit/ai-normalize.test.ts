@@ -103,6 +103,24 @@ describe("alpha, palette, mask", () => {
     expect(isEmpty(changesOnly(r, r))).toBe(true);
   });
 
+  it("never makes a color the provider didn't send (key-out, downscale, upscale, alpha threshold)", () => {
+    // Noisy subject on a plain background with soft, odd-colored edges, at 3 sizes.
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 16) & 255;
+    const src = make(96, 96, (x, y) => {
+      const d = Math.hypot(x - 48, y - 48);
+      if (d > 40) return rgba(127, 126, 126);
+      if (d > 38) return rgba(rnd(), rnd(), rnd(), 64 + (rnd() >> 1));
+      return rgba(rnd() >> 2, rnd(), rnd() >> 1);
+    });
+    const sent = new Set(pixels(src).map((c) => (c | 0xff000000) >>> 0));
+    for (const size of [32, 96, 200]) {
+      const n = normalize(src, { width: size, height: size, fit: "resample", transparent: true, keyAlways: true, label: "P" });
+      expect(n.keyed).toBe(true);
+      for (const c of pixels(n.raster)) if (c >>> 24) expect(sent.has(c)).toBe(true);
+    }
+  });
+
   it("normalize clips through the mask", () => {
     const mask = { width: 2, height: 1, data: Uint8Array.of(0, 1) };
     const n = normalize(make(2, 1, () => RED), { width: 2, height: 1, fit: "exact", transparent: false, keyAlways: false, mask, label: "P" });

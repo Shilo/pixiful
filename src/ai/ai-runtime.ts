@@ -92,7 +92,11 @@ export interface AiRunHandle {
 }
 
 export type AiCommitResult =
-  | { ok: true; layerId: string; frameIds: readonly string[]; label: string }
+  | {
+    ok: true; layerId: string; frameIds: readonly string[]; label: string;
+    /** Shown to the person: the commit went another way than asked (a changed layer kept as a new layer). */
+    warning?: string;
+  }
   | { ok: false; code: AiCoreRefusal; message: string };
 
 /** The §10 text for a failure code. */
@@ -133,6 +137,8 @@ const STALE_DOC = "Pixiful discarded the AI result because a different drawing i
 const STALE_SIZE = "The canvas size changed while the AI was working.";
 const STALE_FRAME = "The frame this AI result was for was deleted.";
 const LAYER_GONE = "The layer this result was for was deleted.";
+const CHANGED = "The layer changed while the AI was working, so Pixiful didn't replace it.";
+const MOVED = "The layer changed while the AI was working, so the result went on a new layer.";
 /** Codes whose provider message, when it has one, is shown instead of the standard text (§10). */
 const SPECIFIC: readonly string[] = ["unsupported", "too-large", "invalid", "refused", "quota", "forbidden"];
 const KNOWN_AUTH: readonly string[] = ["key", "host", "none"];
@@ -188,6 +194,10 @@ interface RunRecord {
   mask?: AiMask;
   /** Selection scope: the visible pixels the result is compared with for "changes only". */
   source?: AiRaster;
+  /** The source was the visible picture (every layer), not one layer. */
+  picture: boolean;
+  /** The target layer's pixels in the window at submit, per target frame, when a commit may overwrite them. */
+  before?: Uint32Array[];
   /** Normalized results before palette snapping. */
   base: AiRaster[];
   seeds: (number | undefined)[];
@@ -431,7 +441,8 @@ export class AiRuntime {
     }
     const scope = p.scope ?? this.inferScope();
     if (allow.scopes && !allow.scopes.includes(scope)) return no("policy", "This app doesn't allow AI to change this area.");
-    const prompt = p.prompt.trim();
+    // An action without a prompt never sends or records one, whatever the field still holds.
+    const prompt = action?.prompt === "none" ? "" : p.prompt.trim();
     if ((action?.prompt ?? "required") === "required" && !prompt) return no("invalid", "Describe what you want first.");
     const maxLength = p.model.maxPromptLength ?? 1000;
     if (prompt.length > maxLength) return no("invalid", `Use at most ${maxLength} characters.`);
@@ -497,6 +508,10 @@ export class AiRuntime {
     const frameIds = action?.input === "frames" ? doc.frames.map((f) => f.id) : undefined;
     const frames = frameIds?.map((id) => ({ width: win.width, height: win.height, data: doc.readRect(layerId, id, rect, { committed: true }) }));
     const opaque = (source && !hasClear(source)) || (frames && !frames.some(hasClear));
+    // What a replace or "Edit all frames" would overwrite, so a Keep can tell whether the person changed it meanwhile.
+    const before = action?.input === "frames" || this.modes(plan.scope, action?.output ?? "image", action, true).includes("replace")
+      ? (frameIds ?? [frameId]).map((f, k) => pixels(frames?.[k] ?? { width: win.width, height: win.height, data: doc.readRect(layerId, f, rect, { committed: true }) }).slice())
+      : undefined;
     const paletteMode = params.palette ?? "document";
     const colors = [...new Set((ed.paintPalette ?? doc.palette).filter((c) => c >>> 24).map((c) => toHex((c | 0xff000000) >>> 0)))];
     const request: AiRequest = {
@@ -519,7 +534,9 @@ export class AiRuntime {
       doc, sessionId: doc.sessionId, width: doc.width, height: doc.height, layerId, frameId,
       ...(frameIds && { frames: frameIds }), scope: plan.scope, window: win,
       ...(mask && !resized && { mask }), ...(plan.scope === "selection" && source && !resized && { source }),
-      base: [], seeds: [], label: generatedName(plan.prompt || action?.label || ""), undo: undoLabel(plan.prompt, action?.label), resized,
+      picture: !!source && plan.scope !== "layer", ...(before && { before }),
+      // Without a prompt, the layer is named after the action ("Remove background").
+      base: [], seeds: [], label: action && !plan.prompt ? action.label : generatedName(plan.prompt), undo: undoLabel(plan.prompt, action?.label), resized,
     };
 
     // Stop ∪ timeout ∪ destroy, composed by hand.
@@ -583,6 +600,8 @@ export class AiRuntime {
       const images = result?.images ?? [];
       if (!images.length) throw fail("bad-response", failureMessage({ code: "bad-response" }, P));
       const warnings: AiWarning[] = (result.warnings ?? []).map((w) => ({ code: w.code, message: redact(w.message, key) }));
+      let tried = 0;
+      let keyed = 0;
       // Every image the one call returned is kept (Pro answers small sizes with many at one price).
       for (const img of images) {
         let r: AiRaster;
@@ -597,9 +616,17 @@ export class AiRuntime {
           width: size.width, height: size.height, fit: img.fit ?? (r.width === size.width && r.height === size.height ? "exact" : "resample"),
           transparent: request.background === "transparent", keyAlways: model.transparency !== "native", ...(record.mask && { mask: record.mask }), label: P,
         });
+        if (n.keyed !== undefined) tried++, keyed += +n.keyed;
         for (const w of n.warnings) if (!warnings.some((x) => x.code === w.code)) warnings.push(w);
         record.base.push(n.raster);
         record.seeds.push(img.seed);
+      }
+      // A provider's "background" warning says it couldn't make the background transparent; core finishes
+      // the sentence with what its own key-out did, so it never claims a removal that didn't happen.
+      const bg = warnings.findIndex((w) => w.code === "background");
+      if (tried && bg >= 0 && bg < (result.warnings?.length ?? 0)) {
+        const how = keyed === tried ? "Pixiful removed it instead" : keyed ? "Pixiful removed it where it could" : "it was kept";
+        warnings[bg] = { code: "background", message: `${warnings[bg]!.message.replace(/(,\s*so\b.*)?\.?$/, "")}, so ${how}.` };
       }
       const stale = this.staleReason(record);
       if (stale) throw fail("stale", stale);
@@ -683,26 +710,47 @@ export class AiRuntime {
     // A result of another size (Resize) is centered on the window, as the preview shows it.
     const w = rec.window, r = c?.raster;
     const t = { layerId: rec.layerId, frameId: rec.frameId, x: w.x + (r ? (w.width - r.width) >> 1 : 0), y: w.y + (r ? (w.height - r.height) >> 1 : 0), label: rec.undo, name: rec.label };
+    const into = m === "frames" ? rec.frames : undefined;
+    const rasters = outcome.candidates.map((x) => x.raster);
+    // Pixels the person changed on the target since submit are never overwritten: the result goes on a new layer.
+    const writeMask = m === "replace" && r ? rec.mask ?? (rec.scope === "create" ? alphaMask(r) : undefined) : rec.mask;
+    const moved = !!((m === "replace" && r) || into) && this.moved(rec, writeMask);
+    const free = this.options.allow?.commit;
+    if (moved && !((!free || free.includes("new-layer")) && ed.doc.can("layers"))) return { ok: false, code: "stale", message: CHANGED };
     let res: AiCommitResult;
-    if (m === "frames") res = commitFrames(ed, t, outcome.candidates.map((x) => x.raster), { ...(rec.frames && { into: rec.frames }), ...(rec.mask && { mask: rec.mask }) });
+    if (moved && into) res = commitNewLayer(ed, { ...t, frames: into }, rasters);
+    else if (m === "frames") res = commitFrames(ed, t, rasters, { ...(into && { into }), ...(rec.mask && { mask: rec.mask }), ...(rec.picture && { blank: true }) });
     else if (!c) return { ok: false, code: "empty", message: failureMessage({ code: "empty" }, "") };
-    else if (m === "new-layer") res = commitNewLayer(ed, { ...t, layerId: this.coverLayer(rec) }, rec.source ? changesOnly(c.raster, rec.source) : c.raster);
-    else res = commitReplace(ed, t, c.raster, rec.mask ?? (rec.scope === "create" ? alphaMask(c.raster) : undefined));
+    else if (m === "new-layer" || moved) res = commitNewLayer(ed, { ...t, layerId: this.coverLayer(rec) }, rec.source ? changesOnly(c.raster, rec.source) : c.raster);
+    else res = commitReplace(ed, t, c.raster, writeMask);
     if (res.ok) {
+      if (moved) res = { ...res, warning: MOVED };
       const seed = rec.seeds[m === "frames" ? 0 : index];
       const provenance: AiProvenance = { ...outcome.provenance, ...(seed !== undefined && { seed }) };
-      this.emit({ type: "commit", runId: outcome.runId, mode: m, layerId: res.layerId, frameIds: res.frameIds, label: res.label, provenance });
+      this.emit({ type: "commit", runId: outcome.runId, mode: moved ? "new-layer" : m, layerId: res.layerId, frameIds: res.frameIds, label: res.label, provenance });
     }
     return res;
   }
 
+  /** True when the person changed a pixel of the target layer that the commit would overwrite (inside `mask`). */
+  private moved(rec: RunRecord, mask?: AiMask): boolean {
+    const doc = this.editor.doc;
+    const w = rec.window;
+    return !!rec.before && !!doc.layer(rec.layerId) && (rec.frames ?? [rec.frameId]).some((f, k) => {
+      const was = rec.before![k]!;
+      const now = pixels({ width: w.width, height: w.height, data: doc.readRect(rec.layerId, f, { x: w.x, y: w.y, w: w.width, h: w.height }, { committed: true }) });
+      return now.some((c, i) => c !== was[i] && (!mask || !!mask.data[i]));
+    });
+  }
+
   /**
-   * The layer a new result layer goes above: the captured one, or, for a box edit (made from the
-   * picture as seen), the topmost visible layer with pixels in the box, so the change is never hidden.
+   * The layer a new result layer goes above: the captured one, or, for a result made from the
+   * picture as seen (a box edit, or an action on the whole picture), the topmost visible layer
+   * with pixels in the window, so the result is above every layer it came from and never hidden.
    */
   private coverLayer(rec: RunRecord): string {
     const doc = this.editor.doc;
-    if (!rec.source || !doc.layer(rec.layerId)) return rec.layerId;
+    if (!rec.picture || !doc.layer(rec.layerId)) return rec.layerId;
     const r = { x: rec.window.x, y: rec.window.y, w: rec.window.width, h: rec.window.height };
     for (let i = doc.layers.length - 1; i > doc.layerIndex(rec.layerId); i--) {
       const l = doc.layers[i]!;
