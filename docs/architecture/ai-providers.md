@@ -410,9 +410,9 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
   | `unzoom` | Fix upscaled pixel art | Fix | image → image (resample) | none | `unzoom` (`quantize`) | 65,536–4,194,304 px, sides ≥ 32 |
   | `match-style` | Draw in this style | Redraw | image → image (resample) | required | `generate-with-style-v2` | ≤ 512 |
   | `normal-map` | Make a normal map | Redraw | image → image, `commit: "new-layer"` | none | `normal-map` | 8–512 |
-  | `edit-frames` | Edit all frames | Frames | frames → frames (written back) | required | `edit-animation-v2` (2–16 frames: 16 ≤ 64 px, 9 ≤ 80, 4 ≤ 256); a lone frame `edit-images-v2` | ≤ 256 |
+  | `edit-frames` | Edit all frames | Frames | frames → frames (written back) | required | `edit-animation-v2` (2–16 frames: 16 ≤ 64 px, 9 ≤ 80, 4 ≤ 256); a lone frame `edit-images-v2`; a reply with another frame count is `bad-response` | ≤ 256 |
   | `fill-between` | Fill in between | Frames | 2 keyframes → frames inserted between (`insert: "between"`) | required, ≤ 500 | `interpolation-v2` (14 frames ≤ 64 px, 2 above) | ≤ 128 |
-  | `copy-look` | Copy this frame's look to all frames | Frames | frames → frames (written back; this frame unchanged) | optional | `transfer-outfit-v2` (this frame is the reference; 15 others ≤ 64 px, 8 ≤ 80, 3 ≤ 256) | ≤ 256 |
+  | `copy-look` | Copy this frame's look to all frames | Frames | frames → frames (written back; this frame unchanged) | optional | `transfer-outfit-v2` (this frame is the reference; 15 others ≤ 64 px, 8 ≤ 80, 3 ≤ 256); one image per frame sent, optionally after the echoed reference, else `bad-response` | ≤ 256 |
   | `reduce-colors-frames` | Reduce colors in all frames | Frames | frames → frames (one shared palette) | none | `reduce-colors` | ≤ 262,144 px across all frames |
 
 - **Size handling (HOW):** pixen pads the requested size to multiples of 4, squares it below 32, crops back and returns `fit: "exact"`. A target over an endpoint's maximum (pixen area > 512², Pro beyond its aspect limits, Pro Flash > 256) is **refused with `too-large` before any request**, never generated smaller and scaled up: refusing before paying is the rule. `no_background` is sent only when the area is ≤ 65,536. Otherwise the adapter warns, and core keys out the background.

@@ -600,6 +600,14 @@ describe("PixelLab actions", () => {
     expect(result.images).toHaveLength(3);
   });
 
+  it("Edit all frames refuses a reply with a different number of frames than it sent", async () => {
+    const frames = [raster(32, 32), raster(32, 32), raster(32, 32)];
+    for (const n of [2, 4]) {
+      const f = await failure({ action: "edit-frames", prompt: "x", frames }, submitted(), completed({ images: Array.from({ length: n }, () => ({ base64: POTION_32 })) }));
+      expect(f.error.code, String(n)).toBe("bad-response");
+    }
+  });
+
   it("Edit all frames takes 4 frames up to 256 px, where edit-images-v2 took only one above 128 (bug A1)", async () => {
     const four = Array.from({ length: 4 }, () => raster(200, 160));
     const { calls, codec, result } = await run(
@@ -788,6 +796,9 @@ describe("PixelLab round-4 actions", () => {
     expect(many.calls).toHaveLength(0);
     const short = await failure({ size: { width: 40, height: 40 }, action: "copy-look", prompt: "", frames: Array.from({ length: 4 }, () => raster(40, 40)), current: 0 }, submitted(), completed({ images: [{ base64: POTION_32 }] }));
     expect(short.error.code).toBe("bad-response");
+    // One per frame sent, or those plus the echoed reference first; anything more is not a reply to this request.
+    const long = await failure({ size: { width: 40, height: 40 }, action: "copy-look", prompt: "", frames: Array.from({ length: 4 }, () => raster(40, 40)), current: 0 }, submitted(), completed({ images: Array.from({ length: 5 }, () => ({ base64: pngHeader(40, 40) })) }));
+    expect(long.error.code).toBe("bad-response");
   });
 
   it("Reduce colors: automatic, my palette, dithering strength", async () => {

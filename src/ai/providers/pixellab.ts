@@ -904,13 +904,16 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           frameLimit(pad, list.length, [16, 9, 4]);
           const frames = [];
           for (const f of list) frames.push(await this.sized(f, pad));
-          return this.post("edit-animation-v2", pad, {
+          const res = await this.post("edit-animation-v2", pad, {
             description: r.prompt,
             frames,
             image_size: pad,
             no_background: this.transparent,
             ...this.palette(),
           });
+          // One edited frame per frame sent, in order; any other count can't be matched to the frames.
+          if (res.images.length !== list.length) throw fail("bad-response", "", { detail: `${res.images.length} frames for ${list.length}` });
+          return res;
         }
         case "fill-between": {
           const list = this.frames();
@@ -947,8 +950,10 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
             ...(r.prompt && { additional_instructions: r.prompt }),
             ...this.palette(),
           });
-          if (res.images.length < send.length) throw fail("bad-response");
-          // One image per frame, in order; this frame stays as it was.
+          // One image per frame sent, in order, sometimes after the echoed reference; any other count can't be matched.
+          if (res.images.length !== send.length && res.images.length !== send.length + 1)
+            throw fail("bad-response", "", { detail: `${res.images.length} frames for ${send.length}` });
+          // This frame stays as it was.
           const images: AiOutputImage[] = res.images.slice(-send.length);
           const mine = { image: list[at]!, fit: "exact" as const };
           if (send === list) images[at] = mine;
