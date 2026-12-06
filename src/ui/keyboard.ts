@@ -9,6 +9,7 @@ import * as ExportDialog from "./export-dialog.js";
 import * as Popovers from "./popovers.js";
 import * as FileIO from "./file-io.js";
 import type { Workspace } from "./workspace.js";
+import * as Status from "./status.js";
 
 export function onKey(ws: Workspace, ev: KeyboardEvent): void {
   ws.lastPressed = null; // the keyboard is in use: a later dialog returns focus to the focused control
@@ -62,7 +63,7 @@ export function onKey(ws: Workspace, ev: KeyboardEvent): void {
     if (k === "c") return handled(() => void FileIO.copy(ws));
     if (k === "x") return handled(() => void FileIO.cut(ws));
     if (k === "0") return handled(() => ws.viewport.fit());
-    if (k === "'") return handled(() => ws.toggleGrid());
+    if (k === "'") return handled(() => Status.toggleGrid(ws));
     // Ctrl+V falls through to the paste event so system images arrive.
     return;
   }
@@ -104,10 +105,10 @@ export function onKey(ws: Workspace, ev: KeyboardEvent): void {
   if (k === "+" || k === "=" || k === "-" || k === "_") return handled(() => {
     ws.viewport.zoomStep(k === "+" || k === "=" ? 1 : -1);
     if (!ws.kbdCursor) ws.viewport.refreshPointerHover();
-    ws.announceZoom();
+    Status.announceZoom(ws);
   });
-  if (k === "0") return handled(() => (ws.viewport.fit(), ws.announceZoom()));
-  if (k === "1") return handled(() => (ws.viewport.actualSize(), ws.announceZoom()));
+  if (k === "0") return handled(() => (ws.viewport.fit(), Status.announceZoom(ws)));
+  if (k === "1") return handled(() => (ws.viewport.actualSize(), Status.announceZoom(ws)));
   if (k === ",") return handled(() => ed.stepFrame(-1));
   if (k === ".") return handled(() => ed.stepFrame(1));
   // Keyboard crosshair: arrows move it over the canvas, Enter applies the tool.

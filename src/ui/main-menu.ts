@@ -13,6 +13,7 @@ import * as RecoveryDialog from "./recovery-dialog.js";
 import * as Popovers from "./popovers.js";
 import type { Workspace } from "./workspace.js";
 import * as FileIO from "./file-io.js";
+import * as Status from "./status.js";
 
 export function openDocMenu(ws: Workspace): void {
   const ed = ws.editor;
@@ -65,14 +66,14 @@ export function openDocMenu(ws: Workspace): void {
       ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop", value: `${doc.width} × ${doc.height}`, run: () => Dialogs.openResizeDialog(ws) }),
     ] },
     { label: "View", icon: "eye", items: [
-      { label: "Zoom", icon: "zoom", items: ws.zoomItems() },
+      { label: "Zoom", icon: "zoom", items: Status.zoomItems(ws) },
       "sep",
-      { label: "Background", icon: "contrast", items: ws.backgroundItems() },
-      { label: "Pixel grid", icon: "grid", kbd: `${mod}'`, checkbox: () => ws.viewport.grid, run: () => ws.toggleGrid() },
+      { label: "Background", icon: "contrast", items: Status.backgroundItems(ws) },
+      { label: "Pixel grid", icon: "grid", kbd: `${mod}'`, checkbox: () => ws.viewport.grid, run: () => Status.toggleGrid(ws) },
       { label: "Rulers", icon: "ruler", checkbox: () => ws.viewport.showRulers, run: () => {
         ws.viewport.showRulers = !ws.viewport.showRulers;
         ws.viewport.center();
-        ws.renderCoords();
+        Status.renderCoords(ws);
       } },
       "sep",
       ...row(!ws.focusMode, { label: PANELS_MENU_LABEL, icon: "panels", items: panelVisibilityItems(ws, "main") }),

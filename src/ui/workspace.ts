@@ -34,6 +34,7 @@ import * as MainMenu from "./main-menu.js";
 import * as FileIO from "./file-io.js";
 import * as Keyboard from "./keyboard.js";
 import * as Tooltips from "./tooltips.js";
+import * as Status from "./status.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -152,7 +153,7 @@ export class Workspace {
     this.editor = new Editor(doc);
     this.build(panels);
     this.viewport = new Viewport(this.editor, this.els.canvas, this.els.stage);
-    this.viewport.onViewChange = () => this.renderStatus();
+    this.viewport.onViewChange = () => Status.renderStatus(this);
     // Keep the artwork clear of whatever floating chrome is actually on screen.
     this.viewport.getRoom = () => this.measureRoom();
     this.layoutChrome();
@@ -863,13 +864,6 @@ export class Workspace {
     }
   }
 
-  focusZoomControl(): void {
-    const { zoom, paletteZoom, well } = this.els;
-    const target = [zoom, paletteZoom, this.app.hasAttribute("data-zoom-in-colors") ? well : null].find((button) => button?.offsetWidth);
-    if (target) target.focus({ preventScroll: true });
-    else this.focus();
-  }
-
   layoutChrome(reconsiderLauncher = false): void {
     this.lastLayoutKey = this.layoutKey();
     const app = this.app;
@@ -1052,7 +1046,7 @@ export class Workspace {
     this.layoutPanels(compact);
     if (focused?.offsetWidth && !this.root.activeElement) focused.focus({ preventScroll: true });
     else if (focused && !focused.offsetWidth && (zoom.contains(focused) || focused === e.paletteZoom || focused.matches(".colors-zoom"))) {
-      this.focusZoomControl();
+      Status.focusZoomControl(this);
     }
     if (restorePanelFocus) {
       const target = restorePanelFocus.focusTarget?.();
@@ -1082,7 +1076,7 @@ export class Workspace {
     if (anchor && !anchor.offsetWidth && (hostTop || zoomAnchor)) {
       const menuFocused = this.popover?.contains(this.root.activeElement);
       Popovers.closePopover(this);
-      if (menuFocused && zoomAnchor) this.focusZoomControl();
+      if (menuFocused && zoomAnchor) Status.focusZoomControl(this);
       else if (menuFocused) {
         const options = [e.toolOptionsTrigger, e.optionsMore, e.quickOptions].find((button) => button.offsetWidth);
         if (options) options.focus();
@@ -1261,7 +1255,7 @@ export class Workspace {
       this.els.startHint.hidden = true; // the first mark dismisses the hint for good
       this.hasArt = true;
     }));
-    sub(ed.events.on("overlay", () => this.renderCoords()));
+    sub(ed.events.on("overlay", () => Status.renderCoords(this)));
     sub(ed.events.on("history", () => this.callHost(() => this.opts.onChange?.())));
     sub(ed.events.on("notice", (n) => this.notify(n.message, n.tone)));
     sub(ed.events.on("refused", (r) => {
@@ -1301,8 +1295,8 @@ export class Workspace {
 
     roving(e.frameList, ".frame");
     Popovers.bindPopoverButton(this, e.docBtn, () => MainMenu.openDocMenu(this));
-    Popovers.bindPopoverButton(this, e.zoom, () => Popovers.menu(this, e.zoom, this.zoomItems(), undefined, "Zoom"));
-    Popovers.bindPopoverButton(this, e.paletteZoom, () => Popovers.menu(this, e.paletteZoom, this.zoomItems(), undefined, "Zoom"));
+    Popovers.bindPopoverButton(this, e.zoom, () => Popovers.menu(this, e.zoom, Status.zoomItems(this), undefined, "Zoom"));
+    Popovers.bindPopoverButton(this, e.paletteZoom, () => Popovers.menu(this, e.paletteZoom, Status.zoomItems(this), undefined, "Zoom"));
 
     const host = this.root.host as HTMLElement;
     // Re-rendering a panel can remove the focused button, which would drop
@@ -1532,7 +1526,7 @@ export class Workspace {
     this.renderColors();
     this.renderLayers();
     this.renderFrames();
-    this.renderStatus();
+    Status.renderStatus(this);
     // The layers panel opens by itself the first time a second layer exists.
     if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
     if (this.timelineAvailable && doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.setPanelEnabled(ANIMATE_PANEL.id, true, false);
@@ -1544,39 +1538,6 @@ export class Workspace {
 
   framesDismissed = false;
   shownTitle = "";
-
-  renderStatus(): void {
-    const z = zoomLabel(this.viewport.cssZoom);
-    // Fit is offered only when the view is not already fitted.
-    const adjusted = !this.hostChrome?.fitLabel && this.viewport.getView().userAdjusted;
-    const fitChanged = this.els.fit.hidden === adjusted;
-    if (fitChanged) {
-      if (!adjusted && this.root.activeElement === this.els.fit) this.els.zoom.focus();
-      this.els.fit.hidden = !adjusted;
-    }
-    const e = this.els;
-    e.zoomLabel.textContent = z;
-    e.paletteZoomLabel.textContent = z;
-    e.zoom.setAttribute("aria-label", `Zoom: ${z}`);
-    e.paletteZoom.setAttribute("aria-label", `Zoom: ${z}`);
-    if (fitChanged) this.requestLayout({ refit: !adjusted });
-    this.renderCoords();
-  }
-
-  /** The pointer position shows only while rulers are on (precision work); otherwise the bar stays quiet. */
-  renderCoords(): void {
-    const c = this.els.coords;
-    const on = this.viewport.showRulers;
-    if (c.hidden === on) {
-      c.hidden = !on;
-      this.requestLayout();
-    }
-    if (!on) return;
-    const h = this.editor.hover;
-    const doc = this.editor.doc;
-    const inside = h && h.x >= 0 && h.y >= 0 && h.x < doc.width && h.y < doc.height;
-    c.textContent = inside ? `${h.x}, ${h.y}` : `${doc.width} × ${doc.height}`;
-  }
 
   seg<T extends string>(label: string, value: T, items: Array<{ value: T; icon?: IconName; text?: string; title: string }>, set: (v: T) => void): HTMLElement {
     return h(
@@ -2240,9 +2201,6 @@ export class Workspace {
     this.els.live.textContent = this.els.live.textContent === text ? `${text}\u00a0` : text;
   }
 
-  announceZoom(): void {
-    this.announce(`Zoom ${zoomLabel(this.viewport.cssZoom)}`);
-  }
   /** Cancels an in-flight export (Esc in the export dialog). */
   exportAbort: AbortController | null = null;
   cancelHostImageDownload: (() => void) | null = null;
@@ -2576,20 +2534,6 @@ export class Workspace {
     this.els.playBtn.setAttribute("aria-label", "Play");
   }
 
-  toggleGrid(): void {
-    this.viewport.grid = !this.viewport.grid;
-    this.viewport.request();
-    if (this.viewport.grid && !this.viewport.pixelGridReadable) this.notify("Zoom in to see the pixel grid");
-    else this.announce(this.viewport.grid ? "Pixel grid on" : "Pixel grid off");
-  }
-
-  /** Changes only this editor instance's transparency backdrop; artwork, history and saves are untouched. */
-  setBackdrop(mode: "theme" | "light" | "dark"): void {
-    this.app.dataset.canvasBackdrop = mode;
-    this.viewport.request();
-    this.announce(`Canvas background ${mode === "theme" ? "follows the theme" : mode}`);
-  }
-
   notify(message: string, tone: "info" | "error" = "info"): void {
     const n = this.els.notice;
     n.textContent = message;
@@ -2615,31 +2559,6 @@ export class Workspace {
   togglePanel(id: string): void {
     const panel = this.panels.get(id);
     if (panel?.available) this.setPanelEnabled(id, !panel.enabled);
-  }
-
-  zoomItems(): MenuItem[] {
-    const v = this.viewport;
-    return [
-      { label: "Zoom in", icon: "plus", kbd: "+", run: () => v.zoomStep(1) },
-      { label: "Zoom out", icon: "minus", kbd: "−", run: () => v.zoomStep(-1) },
-      "sep",
-      { label: this.hostChrome?.fitLabel || "Fit", icon: "fit", kbd: "0", run: () => v.fit() },
-      { label: "Fit to whole pixels", icon: "wholePixels", run: () => {
-        v.fit("whole-pixels");
-        if (v.getView().zoom < 1) this.notify("Whole pixels need more room. Showing the full artwork.");
-        else this.announceZoom();
-      } },
-      { label: "Actual size (1×)", icon: "actualSize", kbd: "1", run: () => v.actualSize() },
-    ];
-  }
-
-  backgroundItems(): MenuItem[] {
-    const mode = this.app.dataset.canvasBackdrop ?? "theme";
-    return [
-      { label: "Match theme", icon: "theme", checked: mode === "theme", run: () => this.setBackdrop("theme") },
-      { label: "Light", icon: "sun", checked: mode === "light", run: () => this.setBackdrop("light") },
-      { label: "Dark", icon: "moon", checked: mode === "dark", run: () => this.setBackdrop("dark") },
-    ];
   }
 
   paletteMenuItems(): MenuItem[] {
@@ -2796,7 +2715,7 @@ export class Workspace {
     const zoom = dropdownButton({ class: "colors-zoom", "aria-haspopup": "menu" }, "Zoom");
     Popovers.bindPopoverButton(this, zoom, () => Popovers.menu(this, zoom, [
       { label: "Back to Colors", icon: "chevronDown", panelBack: true, run: () => {} },
-      ...this.zoomItems(),
+      ...Status.zoomItems(this),
     ], "above", "Zoom"));
     const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colors" }, zoom, header, scroller);
 
