@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI host provider example (no build)</title>
+    <!--
+      No bundler: copy the package's dist/ folder to ./vendor/pixiful/ (as in examples/static-site/)
+      and serve this folder over HTTP. The import map names the two entries the page uses.
+    -->
+    <script type="importmap">
+      { "imports": { "pixiful": "./vendor/pixiful/index.js", "pixiful/ai": "./vendor/pixiful/ai.js" } }
+    </script>
+    <style>
+      body { margin: 0; font: 14px/1.4 system-ui, sans-serif; display: grid; grid-template-columns: 1fr 320px; grid-template-rows: auto 1fr; height: 100vh; }
+      header { grid-column: 1 / -1; padding: 10px 16px; border-bottom: 1px solid #ccc; }
+      header p { margin: 4px 0 0; color: #444; }
+      #editor { min-height: 0; }
+      aside { border-left: 1px solid #ccc; padding: 10px 12px; overflow: auto; }
+      aside h2 { font-size: 14px; margin: 0 0 8px; }
+      #activity { margin: 0; padding-left: 20px; font: 12px/1.5 ui-monospace, monospace; }
+      #activity li { overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>AI host provider.</strong> Choose Generate (P) and describe a pattern: stripes, checks, rings, dots or diagonal.
+      <!-- The host's own notice replaces the editor's first-send dialog (notice: false). -->
+      <p id="notice">Demo only: patterns are made by this page. Nothing leaves your browser, and nothing is billed.</p>
+    </header>
+    <div id="editor"></div>
+    <aside>
+      <h2 id="activity-h">AI activity (onActivity)</h2>
+      <ol id="activity" aria-labelledby="activity-h" aria-live="polite"></ol>
+    </aside>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
