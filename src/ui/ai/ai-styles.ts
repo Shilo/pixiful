@@ -175,6 +175,9 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-status { flex: 1 1 auto; max-width: none; }
   .app:not(.ctx-top) .ai-own, .app:not(.ctx-top) .ai-deselect { display: none; }
 }
+/* The bar inside the ▾ popover, when the options bar has no room: the prompt takes its own row. */
+.ai-pop > .ai-bar { display: flex; flex-wrap: wrap; margin-block-end: 8px; }
+.app .ai-pop > .ai-bar[data-phase] .ai-prompt { flex: 1 1 100%; inline-size: auto; }
 `;
 
 let sheet: CSSStyleSheet | null = null;

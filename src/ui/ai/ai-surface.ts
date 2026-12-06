@@ -153,6 +153,8 @@ class Surface implements AiSurface {
   private overlayOff: (() => void) | null = null;
   private previewCache: { raster: unknown; canvas: HTMLCanvasElement } | null = null;
   private pop: HTMLElement | null = null;
+  /** The options bar has no room (tiny hosts): the bar itself leads the ▾ popover. */
+  private barInPop = false;
   private activeOff: Array<() => void> = [];
   private destroyed = false;
 
@@ -604,6 +606,7 @@ class Surface implements AiSurface {
 
   fill(o: HTMLElement, full: boolean): void {
     if (full) {
+      this.barInPop = !this.host.app.querySelector<HTMLElement>(".bar.ctx")?.offsetWidth;
       this.pop = h("div", { class: "ai-pop" });
       o.replaceChildren(this.pop);
       this.renderPop();
@@ -787,6 +790,7 @@ class Surface implements AiSurface {
       out.push(h("hr", { class: "ai-sep" }), h("button", { type: "button", class: "op-act", "aria-label": "AI providers…", onclick: () => this.setup() },
         h("span", { html: icon("sliders") }), h("span", {}, "AI providers…")));
     }
+    if (this.barInPop) out.splice(1, 0, this.bar);
     pop.replaceChildren(...out.filter((x): x is HTMLElement => !!x));
     this.host.describe(pop);
     if (focusedLabel) [...pop.querySelectorAll<HTMLElement>("[aria-label]")].find((el) => el.getAttribute("aria-label") === focusedLabel)?.focus();

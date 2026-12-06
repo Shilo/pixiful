@@ -325,6 +325,18 @@ test.describe("Generate tool", () => {
     const tool = (await ed.locator('[data-tool="generate"]').first().boundingBox())!;
     expect(tool.x + tool.width).toBeLessThanOrEqual(280);
     expect(tool.y + tool.height).toBeLessThanOrEqual(280);
+    // Results need more room than the slot above the dock has: the bar moves into Tool options ▾,
+    // where Keep, Discard and paging stay one tap away.
+    await generate(page, "a gem", "send");
+    await expect(ed.locator(".ai-bar")).toHaveAttribute("data-phase", "results");
+    const keep = ed.getByRole("button", { name: "Keep" });
+    if (!(await keep.isVisible())) await ed.locator(".quick-options").click();
+    await expect(ed.locator(".options-pop .ai-bar, .bar.ctx .ai-bar")).toContainText("1 of 1");
+    const keepBox = (await keep.boundingBox())!;
+    expect(keepBox.x + keepBox.width).toBeLessThanOrEqual(280);
+    expect(keepBox.y + keepBox.height).toBeLessThanOrEqual(280);
+    await keep.click();
+    await expect.poll(async () => (await project(page)).layers).toBe(2);
   });
 
   test("setup only talks to the chosen provider, never with the key in a URL", async ({ page }) => {
