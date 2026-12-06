@@ -12,7 +12,7 @@ import {
 import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename, imageDownloadBasename } from "../io/browser.js";
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
-import { pixifulVersion } from "../version.js";
+import { pixifulVersion, pixifulVersionDetails } from "../version.js";
 import { createColorPicker } from "./colorpicker.js";
 import { alt, clear, dropdownButton, h, mod, shift, tip } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
@@ -3184,8 +3184,11 @@ export class Workspace {
       { label: "Help", icon: "help", description: build, items: [
         { label: build, icon: "wholePixels", actionIcon: "duplicate", description: "Copy version details", run: async () => {
           const hostDetails = this.opts.hostBuildDetails?.map((line) => line.trim()).filter(Boolean) ?? [];
+          const lines = this.opts.hostBuildDetailsPosition === "before"
+            ? [...hostDetails, pixifulVersionDetails]
+            : [pixifulVersionDetails, ...hostDetails];
           try {
-            await navigator.clipboard.writeText([`Pixiful ${pixifulVersion}`, ...hostDetails].join("\n"));
+            await navigator.clipboard.writeText(lines.join("\n"));
             this.notify("Version details copied.");
           } catch {
             this.notify("Could not copy version details.", "error");

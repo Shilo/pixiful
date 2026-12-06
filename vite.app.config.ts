@@ -1,9 +1,9 @@
 import { defineConfig } from "vite";
 import { offlineApp } from "./app/pwa-build.js";
-import { buildVersion } from "./scripts/release-plan.mjs";
+import { buildIdentity } from "./scripts/release-plan.mjs";
 import { minifyCssLiterals } from "./scripts/minify-css.mjs";
 
-const version = buildVersion(process.cwd());
+const { version, commit } = buildIdentity(process.cwd());
 
 // Relative base: the built app works from any sub-path (GitHub Pages
 // project sites live at /<repo>/) without rebuilding.
@@ -11,7 +11,7 @@ export default defineConfig({
   root: "app",
   base: process.env.BASE_PATH ?? "./",
   publicDir: "public",
-  define: { __PIXIFUL_VERSION__: JSON.stringify(version) },
+  define: { __PIXIFUL_VERSION__: JSON.stringify(version), __PIXIFUL_COMMIT__: JSON.stringify(commit ?? null) },
   plugins: [offlineApp(version), minifyCssLiterals()],
   build: {
     outDir: "../dist-app",

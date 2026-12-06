@@ -1,11 +1,11 @@
 import { defineConfig } from "vite";
 import { minifyCssLiterals } from "./scripts/minify-css.mjs";
-import { buildVersion } from "./scripts/release-plan.mjs";
+import { buildIdentity } from "./scripts/release-plan.mjs";
 
-const version = buildVersion(process.cwd());
+const { version, commit } = buildIdentity(process.cwd());
 
 export default defineConfig({
-  define: { __PIXIFUL_VERSION__: JSON.stringify(version) },
+  define: { __PIXIFUL_VERSION__: JSON.stringify(version), __PIXIFUL_COMMIT__: JSON.stringify(commit ?? null) },
   publicDir: false,
   plugins: [minifyCssLiterals()],
   build: {

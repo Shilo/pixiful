@@ -6,6 +6,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { buildIdentity } from "../../scripts/release-plan.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const types: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".map": "application/json" };
@@ -18,19 +19,22 @@ test("Help copies the running build and optional host details", async ({ page })
   });
   await page.goto("healthz");
   const modulePath = "/lib/index.js";
-  const version = await page.evaluate(async (path) => {
+  const { version, details } = await page.evaluate(async (path) => {
     const editor: typeof import("../../src/index.js") = await import(path);
-    return editor.pixifulVersion;
+    return { version: editor.pixifulVersion, details: editor.pixifulVersionDetails };
   }, modulePath);
   expect(version).toBeTruthy();
-  for (const displayVersion of [undefined, "Sprite Tools 2.1"]) {
-    const hostBuildDetails = displayVersion ? ["Sprite Tools 2.1", "", "https://example.com/commit/abc"] : undefined;
-    await page.evaluate(async ({ modulePath, displayVersion, hostBuildDetails }) => {
+  const { commit } = buildIdentity(repo);
+  expect(details).toBe(`Pixiful ${version}${commit ? ` (https://github.com/Shilo/pixiful/commit/${commit.slice(0, 7)})` : ""}`);
+  for (const hostBuildDetailsPosition of [undefined, "after", "before"] as const) {
+    const displayVersion = hostBuildDetailsPosition ? "Sprite Tools 2.1" : undefined;
+    const hostBuildDetails = displayVersion ? ["Sprite Tools 2.1 (https://example.com/commit/abc1234)", ""] : [];
+    await page.evaluate(async ({ modulePath, displayVersion, hostBuildDetails, hostBuildDetailsPosition }) => {
       const { createPixelEditor }: typeof import("../../src/index.js") = await import(modulePath);
       document.body.replaceChildren();
       document.body.style.height = "100vh";
-      await createPixelEditor(document.body, { displayVersion, hostBuildDetails });
-    }, { modulePath, displayVersion, hostBuildDetails });
+      await createPixelEditor(document.body, { displayVersion, hostBuildDetails, hostBuildDetailsPosition });
+    }, { modulePath, displayVersion, hostBuildDetails, hostBuildDetailsPosition });
     const editor = page.locator("pixiful-editor");
     await editor.locator(".doc-btn").click();
     await editor.getByRole("menuitem", { name: "Help", exact: true }).click();
@@ -41,8 +45,9 @@ test("Help copies the running build and optional host details", async ({ page })
     await expect(versionRow.locator(".menu-action-icon svg")).toBeVisible();
     await expect(help.getByRole("separator")).toHaveCount(1);
     await versionRow.press("Enter");
-    expect(await page.evaluate(() => Reflect.get(window, "copiedBuildDetails")))
-      .toBe([`Pixiful ${version}`, ...(hostBuildDetails?.filter(Boolean) ?? [])].join("\n"));
+    const expected = hostBuildDetailsPosition === "before"
+      ? [...hostBuildDetails.filter(Boolean), details] : [details, ...hostBuildDetails.filter(Boolean)];
+    expect(await page.evaluate(() => Reflect.get(window, "copiedBuildDetails"))).toBe(expected.join("\n"));
     await expect(editor.locator(".notice")).toHaveText("Version details copied.");
   }
   expect(await page.evaluate(async (path) => (await import(path)).pixifulVersion, modulePath)).toBe(version);
@@ -53,7 +58,7 @@ test("Help copies the running build and optional host details", async ({ page })
   await standalone.getByRole("menuitem", { name: "Help", exact: true }).click();
   const standaloneHelp = standalone.getByRole("menu", { name: "Help" });
   await standaloneHelp.getByRole("menuitem", { name: `Pixiful ${version}`, exact: true }).click();
-  expect(await page.evaluate(() => Reflect.get(window, "copiedBuildDetails"))).toBe(`Pixiful ${version}`);
+  expect(await page.evaluate(() => Reflect.get(window, "copiedBuildDetails"))).toBe(details);
   await page.evaluate(() => {
     navigator.clipboard.writeText = async () => { throw new DOMException("Blocked", "NotAllowedError"); };
   });

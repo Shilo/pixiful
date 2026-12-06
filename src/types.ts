@@ -88,8 +88,10 @@ export interface PixelEditorOptions {
   chrome?: Chrome;
   /** Overrides the version label in Help. Defaults to the Pixiful build version. */
   displayVersion?: string;
-  /** Optional public host build details appended when the user copies the version in Help. */
+  /** Optional public host build details included when the user copies the version in Help. */
   hostBuildDetails?: readonly string[];
+  /** Where to place the host lines relative to Pixiful's details. Defaults to "after". */
+  hostBuildDetailsPosition?: "before" | "after";
   /** Label of the save button (default "Save"). Shown only when `onSave` is set. */
   saveLabel?: string;
   /**

@@ -12,7 +12,7 @@ import { PixelEditorElement } from "./element.js";
 import type { ImageSource, PixelEditorOptions, SaveResult } from "./types.js";
 
 export { PixelEditorElement };
-export { pixifulVersion } from "./version.js";
+export { pixifulVersion, pixifulVersionDetails } from "./version.js";
 export type { PixelEditorEventMap, SaveDetail } from "./element.js";
 export type { ImageSource, PixelEditorOptions, SaveResult, ExportOptions, DocumentInfo, Theme, Chrome, HostImageDownload, RecoveryEntry, RecoveryProvider } from "./types.js";
 

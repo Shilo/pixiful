@@ -30,32 +30,32 @@ export function countVersion(cwd, revision = "HEAD") {
   return { commit, count, version: formatVersion(count) };
 }
 
-/** The version embedded in the standalone and library builds. */
-export function buildVersion(cwd) {
-  if (process.env.PIXIFUL_RELEASE_VERSION) return process.env.PIXIFUL_RELEASE_VERSION;
+/** The version and source revision embedded in the standalone and library builds. */
+export function buildIdentity(cwd) {
   const { version } = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
-  if (version !== "0.0.0") return version;
+  const stamped = process.env.PIXIFUL_RELEASE_VERSION || (version !== "0.0.0" ? version : undefined);
 
   // npm can install a GitHub source ref from an archive without any Git history.
   const archiveRevision = join(cwd, ".git-archive-revision");
   if (existsSync(archiveRevision)) {
     const revision = readFileSync(archiveRevision, "utf8").trim();
-    if (/^[a-f0-9]{40}$/.test(revision)) return `dev (${revision.slice(0, 12)})`;
+    if (/^[a-f0-9]{40}$/.test(revision)) return { version: stamped ?? `dev (${revision.slice(0, 12)})`, commit: revision };
   }
-  if (!existsSync(join(cwd, ".git"))) return "dev";
-
-  try {
-    return `${countVersion(cwd).version}-dev`;
-  } catch {
+  if (existsSync(join(cwd, ".git"))) {
     try {
-      const revision = execFileSync("git", ["rev-parse", "--short=12", "HEAD"], {
+      if (!stamped) {
+        const counted = countVersion(cwd);
+        return { version: `${counted.version}-dev`, commit: counted.commit };
+      }
+    } catch { /* Shallow Git checkouts still know their revision. */ }
+    try {
+      const commit = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
         cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
       }).trim();
-      return `dev (${revision})`;
-    } catch {
-      return "dev";
-    }
+      if (/^[a-f0-9]{40}$/.test(commit)) return { version: stamped ?? `dev (${commit.slice(0, 12)})`, commit };
+    } catch { /* No usable revision metadata. */ }
   }
+  return { version: stamped ?? "dev", commit: undefined };
 }
 
 const compare = (a, b) => {

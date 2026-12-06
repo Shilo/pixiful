@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { buildVersion, formatVersion } from "../../scripts/release-plan.mjs";
+import { buildIdentity, formatVersion } from "../../scripts/release-plan.mjs";
 
 const script = resolve("scripts/release-plan.mjs");
 let repo: string;
@@ -65,9 +65,14 @@ test("builds identify the release package or the archived source revision", () =
     const revision = "0123456789abcdef0123456789abcdef01234567";
     writeFileSync(join(archive, ".git-archive-revision"), revision);
     writeFileSync(manifest, JSON.stringify({ version: "0.0.0" }));
-    expect(buildVersion(archive)).toBe("dev (0123456789ab)");
+    expect(buildIdentity(archive)).toEqual({ version: "dev (0123456789ab)", commit: revision });
+    vi.stubEnv("PIXIFUL_RELEASE_VERSION", "0.0.41");
+    expect(buildIdentity(archive)).toEqual({ version: "0.0.41", commit: revision });
+    vi.stubEnv("PIXIFUL_RELEASE_VERSION", "");
     writeFileSync(manifest, JSON.stringify({ version: "0.0.42" }));
-    expect(buildVersion(archive)).toBe("0.0.42");
+    expect(buildIdentity(archive)).toEqual({ version: "0.0.42", commit: revision });
+    rmSync(join(archive, ".git-archive-revision"));
+    expect(buildIdentity(archive)).toEqual({ version: "0.0.42", commit: undefined });
   } finally {
     vi.unstubAllEnvs();
   }
