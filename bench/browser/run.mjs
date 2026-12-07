@@ -5,6 +5,7 @@
 //   node bench/browser/run.mjs --scenario blit-smoke
 //   node bench/browser/run.mjs --variants blit-putimagedata,blit-drawimage --param size=64,256 --rounds 10
 //   node bench/browser/run.mjs --probe --gpu hardware      (environment only)
+//   node bench/browser/run.mjs --cdp http://localhost:9124 --port 9101 ...   (Android Chrome over adb)
 //
 // Run with --help for every option.
 import { createServer } from "node:http";
@@ -52,6 +53,13 @@ Environment
   --vite                    Serve through Vite so variants can import src/**/*.ts
   --memory                  Record performance.measureUserAgentSpecificMemory after trials
   --port N                  Server port (default: PE_BENCH_PORT, else a free port)
+  --cdp <url>               Drive an already running Chromium over CDP instead of launching one, e.g.
+                            Chrome on an Android phone: adb forward tcp:9124
+                            localabstract:chrome_devtools_remote[_<pid>], adb reverse tcp:<port>
+                            tcp:<port>, then --cdp http://localhost:9124 --port <port>. Pages open as
+                            new tabs in its default context and close after use. CPU throttling, GPU
+                            flags, --viewport, --dpr and --touch are skipped (the device's own apply),
+                            and each page holds a screen wake lock while it runs.
 
 Analysis and output
   --alpha N                 Significance level (default 0.05, Holm-adjusted across comparisons)
@@ -87,6 +95,7 @@ const { values: opt } = parseArgs({
     vite: { type: "boolean" },
     memory: { type: "boolean" },
     port: { type: "string" },
+    cdp: { type: "string" },
     alpha: { type: "string" },
     equivalence: { type: "string" },
     out: { type: "string" },
@@ -154,7 +163,8 @@ const cfg = {
   reusePage: opt["reuse-page"] ?? scenario.reusePage ?? false,
   alpha: num(opt.alpha, 0.05),
   equivalence: num(opt.equivalence, scenario.equivalence ?? 0.03),
-  cpuThrottle: num(opt["cpu-throttle"], scenario.cpuThrottle ?? 1),
+  // A real device runs at its own speed: no CPU throttling over --cdp.
+  cpuThrottle: opt.cdp ? 1 : num(opt["cpu-throttle"], scenario.cpuThrottle ?? 1),
   network: opt.network ?? scenario.network ?? "none",
   // Scenario option: build large fixtures in setup at 1x and throttle only warmup and trials.
   unthrottledSetup: scenario.unthrottledSetup ?? false,
@@ -244,6 +254,12 @@ const GPU_PRESETS = {
 
 async function launch() {
   const pw = await import("@playwright/test");
+  if (opt.cdp) {
+    // A browser we did not start: only connect, use its default context and never close it (close()
+    // below only disconnects). Viewport, DPR and touch are the device's own.
+    const browser = await pw.chromium.connectOverCDP(opt.cdp);
+    return { browser, context: browser.contexts()[0], args: [] };
+  }
   const type = pw[opt.browser];
   if (!type) throw new Error(`Unknown browser ${opt.browser}`);
   const args = [];
@@ -293,6 +309,8 @@ async function openPage(context, base) {
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.goto(`${base}/bench/browser/page/index.html`);
   await page.waitForFunction(() => window.__bench?.ready === true);
+  // A phone's screen sleeps after its timeout without input; the page keeps it on while it runs.
+  if (opt.cdp) await page.evaluate(() => navigator.wakeLock?.request("screen").catch(() => {}));
   return { page, cdp, errors };
 }
 
@@ -324,7 +342,7 @@ const probePage = await openPage(context, server.url);
 const env = {
   date: started.toISOString(),
   host: { platform: platform(), release: release(), arch: arch(), cpu: cpus()[0]?.model, cores: cpus().length, totalMemGiB: +(totalmem() / 2 ** 30).toFixed(1), node: process.version },
-  browser: { name: opt.browser, version: browser.version(), channel: opt.channel ?? null, headless: !opt.headed, args },
+  browser: { name: opt.browser, version: browser.version(), channel: opt.channel ?? null, headless: opt.cdp ? false : !opt.headed, args, cdp: opt.cdp ?? null },
   page: await probePage.page.evaluate(() => window.__bench.env()),
 };
 await probePage.page.close();
@@ -441,7 +459,9 @@ if (scenario.description) lines.push(scenario.description, "");
 lines.push(
   `- Date: ${env.date}`,
   `- Host: ${env.host.platform} ${env.host.release} ${env.host.arch}, ${env.host.cpu} (${env.host.cores} logical), ${env.host.totalMemGiB} GiB, Node ${env.host.node}`,
-  `- Browser: ${env.browser.name} ${env.browser.version}${env.browser.channel ? ` (${env.browser.channel})` : ""}, ${env.browser.headless ? "headless" : "headed"}, GPU preset \`${cfg.gpu}\`, CPU throttle ${cfg.cpuThrottle}x${cfg.unthrottledSetup ? " (setup at 1x)" : ""}, network ${cfg.network}, viewport ${cfg.viewport.width}x${cfg.viewport.height} @ dpr ${cfg.dpr}${cfg.touch ? ", touch screen" : ""}`,
+  opt.cdp
+    ? `- Browser: ${env.browser.name} ${env.browser.version} over CDP (${opt.cdp}): the device's own GPU and CPU, viewport ${env.page.viewport?.width}x${env.page.viewport?.height} @ dpr ${env.page.devicePixelRatio}, network ${cfg.network}`
+    : `- Browser: ${env.browser.name} ${env.browser.version}${env.browser.channel ? ` (${env.browser.channel})` : ""}, ${env.browser.headless ? "headless" : "headed"}, GPU preset \`${cfg.gpu}\`, CPU throttle ${cfg.cpuThrottle}x${cfg.unthrottledSetup ? " (setup at 1x)" : ""}, network ${cfg.network}, viewport ${cfg.viewport.width}x${cfg.viewport.height} @ dpr ${cfg.dpr}${cfg.touch ? ", touch screen" : ""}`,
   `- WebGL2: ${env.page.gpu.webgl2?.renderer ?? "unavailable"}; WebGPU: ${env.page.gpu.webgpu?.adapter === null ? "no adapter" : env.page.gpu.webgpu ? [env.page.gpu.webgpu.vendor, env.page.gpu.webgpu.architecture, env.page.gpu.webgpu.description].filter(Boolean).join(" ") || "adapter without info" : "unavailable"}${env.page.gpu.webgpu?.isFallbackAdapter ? " (fallback adapter)" : ""}`,
   `- Timer: cross-origin isolated ${env.page.crossOriginIsolated}, resolution ${fmt(env.page.timerResolutionMs * 1000)} us`,
   `- Design: ${cfg.rounds} interleaved rounds (random order per round, fresh page per variant run${cfg.reusePage ? " disabled" : ""}), ${cfg.warmup} warmup + ${cfg.trials} timed trials per variant per round, seed ${cfg.seed}`,
