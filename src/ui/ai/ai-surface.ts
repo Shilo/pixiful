@@ -262,7 +262,7 @@ class Surface implements AiSurface {
   /** What the field would change now ("box", "layer"…): a new one clears words already sent. */
   private scopeKey = "";
   /** The layer and frame each result was captured from: its preview sits where Keep puts it. */
-  private readonly sources = new WeakMap<AiRunOutcome, { layer: string; frame: string }>();
+  private readonly sources = new WeakMap<AiRunOutcome, { layer: string; frame: string; box?: { x: number; y: number; w: number; h: number } }>();
   /** The area a run works on, outlined while it runs (a box shows its own outline). */
   private runBox: { x: number; y: number; width: number; height: number } | null = null;
   /** The art an armed action will change, outlined the same way until it runs (ruling 2). */
@@ -904,7 +904,8 @@ class Surface implements AiSurface {
       return this.fail(e, params);
     }
     // Where the result will land: the layer and frame it was captured from (start makes a picture action's art layer active).
-    const source = { layer: this.host.editor.activeLayerId, frame: this.host.editor.activeFrameId };
+    const sel = this.host.editor.selection?.bounds;
+    const source = { layer: this.host.editor.activeLayerId, frame: this.host.editor.activeFrameId, ...(sel && { box: { ...sel } }) };
     if (params.prompt) this.rememberPrompt(params.prompt, scope);
     this.suggest?.close();
     this.runScope = this.scopeName()[0];
@@ -2188,9 +2189,24 @@ class Surface implements AiSurface {
     }
     if (this.stripEntries !== this.entries) {
       this.stripEntries = this.entries;
-      this.stripRasters = this.entries.map((e) => e.outcome.candidates[e.outcome.output === "frames" ? 0 : e.index]?.raster);
+      this.stripRasters = this.entries.map((e) => this.thumb(e.outcome, e.outcome.candidates[e.outcome.output === "frames" ? 0 : e.index]?.raster));
     }
     this.strip.sync(this.stripRasters, this.at, this.sheet, pending);
+  }
+
+  /**
+   * A thumbnail's pixels: for a box edit, the box and 2 px around it, so variants of a small box read apart (round 6
+   * QA, D3); a new picture, a whole layer or a result of another size shows whole.
+   */
+  private thumb(o: AiRunOutcome, r: AiRunOutcome["candidates"][number]["raster"] | undefined) {
+    const b = this.sources.get(o)?.box, w = o.target.window;
+    if (!r || !b || !o.target.selection || r.width !== w.width || r.height !== w.height) return r;
+    const x0 = Math.max(0, b.x - w.x - 2), y0 = Math.max(0, b.y - w.y - 2);
+    const x1 = Math.min(r.width, b.x - w.x + b.w + 2), y1 = Math.min(r.height, b.y - w.y + b.h + 2);
+    if (x1 <= x0 || y1 <= y0 || (x1 - x0 === r.width && y1 - y0 === r.height)) return r;
+    const cw = x1 - x0, ch = y1 - y0, data = new Uint8ClampedArray(cw * ch * 4);
+    for (let y = 0; y < ch; y++) data.set(r.data.subarray(((y0 + y) * r.width + x0) * 4, ((y0 + y) * r.width + x1) * 4), y * cw * 4);
+    return { ...r, width: cw, height: ch, data };
   }
 
   /** What Generate changes now, for the tag and the field's description: [short, spoken]. */

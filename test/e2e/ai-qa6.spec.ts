@@ -282,6 +282,27 @@ test.describe("Generate round 6 QA: must fix", () => {
     });
   }
 
+  test("a box edit's thumbnails show the box and 2 px around it; a new picture's show the whole canvas (D3)", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    const sizes = () => ed.locator(".ai-strip .ai-thumb canvas").evaluateAll((list) => list.map((c) => [(c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height]));
+    await generate(page, "a red square");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await ed.getByRole("button", { name: "Try again" }).click();
+    await expect(ed.locator(".ai-strip .ai-thumb canvas")).toHaveCount(2);
+    const whole = await sizes();
+    expect(whole[0]![0]).toBeGreaterThan(20);
+    await ed.getByRole("button", { name: "Keep" }).click();
+    await expect.poll(() => phase(page)).toBe("idle");
+    await dragBox(page, [10, 4], [19, 11]);
+    await expect(ed.locator(".ai-bar input, .ai-bar textarea").first()).toHaveAttribute("placeholder", /10 × 8/);
+    await generate(page, "a small red hat");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await ed.getByRole("button", { name: "Try again" }).click();
+    await expect(ed.locator(".ai-strip .ai-thumb canvas")).toHaveCount(2);
+    expect(await sizes()).toEqual([[14, 12], [14, 12]]);
+  });
+
   test("16 or more results take two columns beside the art (F1, D4)", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await start(page, jobs(16));
