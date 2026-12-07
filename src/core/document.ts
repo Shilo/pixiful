@@ -6,7 +6,7 @@ import {
   ALL_CAPABILITIES, CAPABILITY_LABEL, PRESET_CAPABILITIES, policyVerdict, refuse,
   type Capabilities, type CelAddress, type EditProposal, type HostSessionState,
 } from "./session.js";
-import { EditRefusedError, type Refusal } from "../errors.js";
+import { EditRefusedError, type Refusal } from "../index.js";
 
 export interface Layer {
   readonly id: string;
@@ -44,7 +44,7 @@ export const MAX_SIZE = 4096;
 /** Default ceiling for live pixel buffers (all allocated cels together). */
 export const DEFAULT_MAX_LIVE_BYTES = 512 * 1024 * 1024;
 
-import { MemoryBudgetError } from "../errors.js";
+import { MemoryBudgetError } from "../index.js";
 export { MemoryBudgetError };
 
 export interface NewDocumentOptions {

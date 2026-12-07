@@ -12,7 +12,7 @@ import {
 import { Editor, type ToolId } from "../editor/editor.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename, imageDownloadBasename } from "../io/browser.js";
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
-import { pixifulVersion, pixifulVersionDetails } from "../version.js";
+import { pixifulVersion, pixifulVersionDetails } from "../index.js";
 import { createColorPicker } from "./colorpicker.js";
 import { alt, clear, dropdownButton, h, isMac, mod, shift, tip } from "./dom.js";
 import type { HostChrome } from "../host/types.js";
@@ -49,7 +49,7 @@ interface ToolDef {
 import type { HostController } from "../host/controller.js";
 import type { AiEditorOption } from "../ai/types.js";
 import type { AiSurface } from "./ai/ai-surface.js";
-import { EditRefusedError } from "../errors.js";
+import { EditRefusedError } from "../index.js";
 import { refusedError } from "../core/session.js";
 
 const TOOLS: ToolDef[] = [

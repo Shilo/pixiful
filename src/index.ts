@@ -12,7 +12,16 @@ import { PixelEditorElement } from "./element.js";
 import type { ImageSource, PixelEditorOptions, SaveResult } from "./types.js";
 
 export { PixelEditorElement };
-export { pixifulVersion, pixifulVersionDetails } from "./version.js";
+// The same two strings as src/version.ts, which stays a separate entry that loads nothing. They are
+// repeated here (plain strings, so no identity to share) so that dist/index.js imports no other file:
+// a cold mount then asks for the editor as soon as this file runs, one round trip sooner.
+declare const __PIXIFUL_VERSION__: string;
+declare const __PIXIFUL_COMMIT__: string | null;
+/** Version stamped into the running Pixiful build. */
+export const pixifulVersion: string = typeof __PIXIFUL_VERSION__ === "string" ? __PIXIFUL_VERSION__ : "dev";
+const commit = typeof __PIXIFUL_COMMIT__ === "string" ? __PIXIFUL_COMMIT__.slice(0, 7) : null;
+/** One plain-text line with the loaded version and its source link, when available. */
+export const pixifulVersionDetails: string = `Pixiful ${pixifulVersion}${commit ? ` (https://github.com/Shilo/pixiful/commit/${commit})` : ""}`;
 export type { PixelEditorEventMap, SaveDetail } from "./element.js";
 export type { ImageSource, PixelEditorOptions, SaveResult, ExportOptions, DocumentInfo, Theme, Chrome, HostImageDownload, RecoveryEntry, RecoveryProvider } from "./types.js";
 

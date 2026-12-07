@@ -55,6 +55,13 @@ if (staticSpecifiers(metadata).length || /\bimport\s*\(/.test(read(metadata))) {
   failed = true;
   console.log("FAIL version entry loads another module");
 } else console.log("ok   version entry loads no other modules");
+// The loader imports nothing statically, so a cold mount requests the editor as soon as index.js runs
+// (the error classes live in index.js, see src/errors.ts); a static import would add a round trip.
+const loaderImports = staticImports(join(dist, "index.js"));
+if (loaderImports.length) {
+  failed = true;
+  console.log(`FAIL loader entry statically imports ${loaderImports.map((f) => relative(dist, f).replace(/\\/g, "/")).join(", ")}`);
+} else console.log("ok   loader entry statically imports no other modules");
 for (const [name, size, budget] of results) {
   const ok = size <= budget;
   if (!ok && strict) failed = true;

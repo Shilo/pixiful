@@ -3,7 +3,7 @@ import { PixelBuffer, MAX_SIZE } from "../core/index.js";
 
 import type { ImageSource } from "../types.js";
 
-import { ImageLoadError } from "../errors.js";
+import { ImageLoadError } from "../index.js";
 export { ImageLoadError };
 
 function makeCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas {

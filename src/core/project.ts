@@ -52,7 +52,7 @@ export async function projectToJSON(doc: PixelDocument): Promise<string> {
   return JSON.stringify(await serializeProject(doc));
 }
 
-import { ProjectFormatError } from "../errors.js";
+import { ProjectFormatError } from "../index.js";
 export { ProjectFormatError };
 
 export function isProjectFile(value: unknown): value is ProjectFile {

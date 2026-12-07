@@ -1,6 +1,12 @@
 /**
  * Error classes the public API can raise. Kept in a dependency-free module so
  * the small entry chunk can export them for `instanceof` checks.
+ *
+ * Library code imports them through src/index.ts, never from this file, so the
+ * bundler places this one definition inside dist/index.js and core.js and the
+ * editor chunk import it from there. A direct import would split it into its
+ * own chunk, which the loader would have to fetch before it can ask for the
+ * editor (an extra round trip on every cold mount). Tests may import it here.
  */
 
 /** An image could not be fetched or decoded (including cross-origin images without CORS). */

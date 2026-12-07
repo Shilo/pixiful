@@ -26,6 +26,10 @@ export default defineConfig({
       formats: ["es"],
     },
     rolldownOptions: {
+      // Lets core.js and the editor chunk import the error classes straight from index.js (their one
+      // definition, see src/errors.ts) instead of splitting them into a chunk that index.js would have
+      // to load first. Every entry still exports only its public names (index.js reuses them).
+      preserveEntrySignatures: "allow-extension",
       output: {
         // Vite builds ES libraries with codegen off (compressed and mangled, but whitespace and
         // module comments kept). Pages that load the package straight from a CDN don't re-minify,

@@ -8,7 +8,7 @@ import {
   rectangle, rectFromPoints, snapLine, flipHorizontal, flipVertical, rotateClockwise, DEFAULT_FOREGROUND, DEFAULT_BACKGROUND,
   type CelEdit, type Color, type Rect, type DocChange, type CelAddress, type LayerPropertyChange,
 } from "../core/index.js";
-import { EditRefusedError, type Refusal } from "../errors.js";
+import { EditRefusedError, type Refusal } from "../index.js";
 import { refusedError } from "../core/session.js";
 import { Emitter } from "./emitter.js";
 

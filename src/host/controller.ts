@@ -4,7 +4,7 @@
  * history as the built-in UI. Loaded with the editor chunk.
  */
 import { PixelDocument, parseHex, DEFAULT_PALETTE, MAX_SIZE, type Color, type HistoryTransition } from "../core/index.js";
-import { EditRefusedError, MemoryBudgetError, type Refusal } from "../errors.js";
+import { EditRefusedError, MemoryBudgetError, type Refusal } from "../index.js";
 import { ALL_CAPABILITIES, refusedError, type CelAddress, type EditPolicy, type HostSessionState } from "../core/session.js";
 import type { Editor, Clip as EditorClip } from "../editor/editor.js";
 import type { Viewport, ViewportSample } from "../ui/viewport.js";

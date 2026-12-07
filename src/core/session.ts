@@ -7,7 +7,7 @@
  */
 import type { Rect } from "./buffer.js";
 import type { ChangeSummary } from "./history.js";
-import { EditRefusedError, type Refusal } from "../errors.js";
+import { EditRefusedError, type Refusal } from "../index.js";
 
 /** Identifies one cel: a layer in a frame. Runtime ids, valid for one session. */
 export type CelAddress = Readonly<{ frameId: string; layerId: string }>;
