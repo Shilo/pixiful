@@ -1264,6 +1264,26 @@ test.describe("Generate tool: the live PixelLab run", () => {
     });
   }
 
+  test("on an empty frame of an animation, More still lists the extras that work across frames", async ({ page }) => {
+    await start(page);
+    await art(page);
+    const ed = shadow(page);
+    await ed.getByRole("button", { name: "Animate", exact: true }).click();
+    await ed.getByRole("button", { name: "New frame", exact: true }).click();
+    await expect.poll(async () => (await project(page)).frames).toBe(2);
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("p");
+    await options(page).click();
+    const more = ed.getByRole("button", { name: "More" });
+    if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+    // The art is on the other frame: Edit all frames and Reduce colors in all frames work; a picture extra has nothing here.
+    await expect(ed.getByRole("radio", { name: "Edit all frames…" })).toBeVisible();
+    await expect(ed.getByRole("radio", { name: /^Reduce colors in all frames/ })).toBeVisible();
+    await expect(ed.getByRole("radio", { name: /^Remove background/ })).toHaveCount(0);
+    // Copy look copies this frame, which is empty.
+    await expect(ed.getByRole("radio", { name: /^Copy look/ })).toHaveCount(0);
+  });
+
   test("Edit all frames on more frames than one run takes shows the price of every part, then runs them in turn", async ({ page }) => {
     // Each edit-animation-v2 call answers one frame per frame sent.
     const seen = await start(page, (req) => {

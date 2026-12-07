@@ -1726,10 +1726,18 @@ class Surface implements AiSurface {
       return [];
     }
     const commit = this.options?.allow?.commit;
-    const doc = this.host.editor.doc;
-    return target.hasPixels ? (this.choice?.model.actions ?? []).filter((a) => (a.input !== "frames" || target.frameCount > 1)
+    const ed = this.host.editor;
+    const doc = ed.doc;
+    // An empty frame still offers what works across frames when the layer has art in another (round 5);
+    // what changes this frame's picture, or copies its look, needs art here.
+    const anyFrame = target.hasPixels || (target.frameCount > 1 && doc.frames.some((f) => {
+      const cel = doc.peekCel(ed.activeLayerId, f.id);
+      return !!cel && cel.data.some((c) => c >>> 24 !== 0);
+    }));
+    return (this.choice?.model.actions ?? []).filter((a) => (a.input === "frames" && !a.reference ? anyFrame : target.hasPixels)
+      && (a.input !== "frames" || target.frameCount > 1)
       && (a.output !== "frames" || !commit || commit.includes("frames"))
-      && (a.limits?.minSide ?? 0) <= Math.min(doc.width, doc.height) && (a.limits?.minArea ?? 0) <= doc.width * doc.height) : [];
+      && (a.limits?.minSide ?? 0) <= Math.min(doc.width, doc.height) && (a.limits?.minArea ?? 0) <= doc.width * doc.height);
   }
 
   /** The price in one format, with what it is for ("≈ 1–2¢ per image"), or who bills when there is no amount. */
