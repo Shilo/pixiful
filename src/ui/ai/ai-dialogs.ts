@@ -31,7 +31,8 @@ export const DIALOG_CSS = /* css */ `
 .ai-provider-name { font-weight: 600; }
 .ai-provider-tag { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
 .ai-provider-status { flex: none; font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); text-align: end; max-inline-size: 16ch; overflow-wrap: anywhere; }
-.ai-provider-status[data-state="rejected"] { color: var(--pixiful-danger); }
+/* --ai-danger (in the AI sheet) reads at 4.5:1 on the chosen row's tint too, in both themes (M7). */
+.ai-provider-status[data-state="rejected"] { color: var(--ai-danger); }
 .ai-key { display: grid; gap: 8px; }
 .ai-key-label { font-weight: 600; }
 .ai-key .ai-key-field {
@@ -49,7 +50,7 @@ export const DIALOG_CSS = /* css */ `
 .ai-links a:hover { text-decoration-color: currentColor; background: none; }
 .ai-remember { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .ai-remember input { margin: 0; accent-color: var(--pixiful-accent); }
-.ai-risk, .ai-disclaimer, .ai-notice-lines p { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
+.ai-risk, .ai-disclaimer, .ai-notice-lines p, .ai-kept { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
 .ai-risk { margin-top: -4px !important; padding-inline-start: 24px; }
 .ai-links { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
 .ai-links a svg { width: 12px; height: 12px; vertical-align: -1px; margin-inline-start: 2px; }
@@ -58,10 +59,8 @@ export const DIALOG_CSS = /* css */ `
 .ai-where a, .ai-notice a { color: inherit; text-underline-offset: 2px; }
 .ai-notice { display: grid; gap: 10px; }
 .ai-notice p { margin: 0; }
-.ai-kept { color: var(--pixiful-label-2); font-size: 12px; line-height: 16px; }
 /* Turn off AI: quiet, at the far left, away from Done; the Turn off that confirms it is the strong one, at the end. */
 .ai-dialog .actions button.danger:first-child { margin-inline-end: auto; background: transparent; padding: 0 4px; }
-.ai-confirm { margin: 0; }
 .ai-key-error { margin: -4px 0 0; min-height: 16px; font-size: 12px; line-height: 16px; color: var(--pixiful-danger); }
 .ai-provider input[hidden] { display: none; }
 /* A short window: the actions scroll with the text instead of covering it. */
@@ -93,6 +92,8 @@ export interface SetupContext {
 }
 
 const external = () => h("span", { html: icon("externalLink") });
+/** A link that opens in a new tab, telling the page nothing. */
+const out = (href: string, ...text: Array<string | HTMLElement>) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, ...text);
 
 /** A store that can say a key it was given is kept only in memory (the app's, when the browser refuses to save it). */
 type KeptStorage = { unsaved?(providerId: string): boolean };
@@ -108,7 +109,7 @@ function noticeText(def: AiProviderDefinition, options: AiOptions): HTMLElement 
   const terms = def.links?.terms;
   return def.auth !== "key" ? h("p", {}, `${what} to `, origin, ".")
     : h("p", {}, `${what} straight from this browser to `, origin, `, never to Pixiful. ${def.label} bills your account, and `,
-      terms ? h("a", { href: terms, target: "_blank", rel: "noopener noreferrer" }, "its terms") : "its terms",
+      terms ? out(terms, "its terms") : "its terms",
       ` apply. Pixiful isn't affiliated with ${def.label}.`);
 }
 
@@ -219,9 +220,9 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     // The full first-send notice: saving a key here accepts it, so it is never asked again.
     where.replaceChildren(noticeText(d, options), ...(d.notice ?? []).map((line) => h("p", {}, line)));
     links.replaceChildren(...[
-      d.key?.getUrl && h("a", { href: d.key.getUrl, target: "_blank", rel: "noopener noreferrer" }, "Get a key", external()),
-      d.links?.terms && h("a", { href: d.links.terms, target: "_blank", rel: "noopener noreferrer" }, "Terms", external()),
-      d.links?.privacy && h("a", { href: d.links.privacy, target: "_blank", rel: "noopener noreferrer" }, "Privacy", external()),
+      d.key?.getUrl && out(d.key.getUrl, "Get a key", external()),
+      d.links?.terms && out(d.links.terms, "Terms", external()),
+      d.links?.privacy && out(d.links.privacy, "Privacy", external()),
     ].filter((x): x is HTMLAnchorElement => !!x));
     saved.hidden = !has.get(d.id);
     if (has.get(d.id)) {
@@ -267,7 +268,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   await renderKey();
 
   // Turn off AI asks once more in place, like Recover work's discard: the dialog says what goes, with Cancel and Turn off.
-  const confirmText = h("p", { class: "ai-confirm", hidden: true },
+  const confirmText = h("p", { class: "ai-confirm", id: "ai-confirm", hidden: true },
     "This removes every saved key, your recent prompts and your AI choices from this browser. Results you kept stay in your drawing.");
   body.append(confirmText);
   let confirming = false;
@@ -277,6 +278,9 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     if (heading) heading.textContent = on ? "Turn off AI?" : ctx.title;
     for (const el of body.children) if (el !== confirmText) (el as HTMLElement).hidden = on;
     confirmText.hidden = !on;
+    // Asking: an alert dialog that is described by what goes.
+    dialog!.role = on ? "alertdialog" : "dialog";
+    dialog![on ? "setAttribute" : "removeAttribute"]("aria-describedby", "ai-confirm");
     // Only reachable from Turn off AI, so all four are there.
     const [offButton, cancel, primary, yes] = [...dialog!.querySelectorAll<HTMLButtonElement>(".actions button")] as HTMLButtonElement[];
     offButton!.hidden = on;

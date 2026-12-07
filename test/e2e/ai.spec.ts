@@ -190,6 +190,28 @@ test.describe("Generate tool", () => {
     await expect(providers.getByRole("alert")).toHaveText("That new API key didn't work with PixelLab. The saved key is kept.");
     await expect(providers.getByText("New key rejected")).toBeVisible();
     await expect(providers.getByText("Saved · ends in …1234")).toBeVisible();
+    // M7: it reads at 4.5:1 or more on the chosen row's tint, in both themes.
+    const status = providers.locator(".ai-provider-status", { hasText: "New key rejected" });
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate((t) => document.querySelector("pixiful-editor")!.setAttribute("theme", t), theme);
+      const ratio = await status.evaluate((el) => {
+        // The text over the row's tint over the dialog, composited as drawn.
+        const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+        const paint = (color: string) => {
+          c.fillStyle = color;
+          c.fillRect(0, 0, 1, 1);
+          return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
+        };
+        paint(getComputedStyle(el.closest("dialog")!).backgroundColor);
+        const bg = paint(getComputedStyle(el.closest(".ai-provider")!).backgroundColor);
+        const fg = paint(getComputedStyle(el).color);
+        const lum = (rgb: number[]) => rgb.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+          .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+        const [a, b] = [lum(fg), lum(bg)];
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
+      expect(ratio, theme).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   test("the notice shows once; Cancel sends nothing; create, Keep draws into the blank layer and Undo clears it", async ({ page }) => {
@@ -763,8 +785,10 @@ test.describe("Generate tool: guards and recovery", () => {
     await expect(dialog).toContainText("Anyone using this browser profile can use the key and see your recent prompts.");
     // Turn off asks once more, in place.
     await dialog.getByRole("button", { name: "Turn off AI" }).click();
-    const sure = ed.getByRole("dialog", { name: "Turn off AI?" });
+    const sure = ed.getByRole("alertdialog", { name: "Turn off AI?" });
     await expect(sure).toContainText("This removes every saved key");
+    // An alert dialog, described by what goes (round 5 a11y).
+    await expect(sure).toHaveAccessibleDescription(/^This removes every saved key/);
     // Cancel goes back to the providers, nothing removed (M8).
     await sure.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeVisible();
@@ -1404,7 +1428,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await frames.press("Tab");
     await ed.getByRole("button", { name: "AI providers…" }).click();
     await ed.getByRole("dialog", { name: "AI providers" }).getByRole("button", { name: "Turn off AI" }).click();
-    await ed.getByRole("dialog", { name: "Turn off AI?" }).getByRole("button", { name: "Turn off", exact: true }).click();
+    await ed.getByRole("alertdialog", { name: "Turn off AI?" }).getByRole("button", { name: "Turn off", exact: true }).click();
     await setUpKey(page, "PixelLab", KEY);
     await options(page).click();
     await expect(ed.getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "false");
@@ -1427,7 +1451,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await ed.getByRole("button", { name: "AI providers…" }).click();
     const dialog = ed.getByRole("dialog", { name: "AI providers" });
     await dialog.getByRole("button", { name: "Turn off AI" }).click();
-    const sure = ed.getByRole("dialog", { name: "Turn off AI?" });
+    const sure = ed.getByRole("alertdialog", { name: "Turn off AI?" });
     await sure.getByRole("button", { name: "Turn off", exact: true }).click();
     await expect(sure).toBeHidden();
     await expect(ed.locator('.rail [data-tool="eraser"]')).toHaveAttribute("aria-pressed", "true");

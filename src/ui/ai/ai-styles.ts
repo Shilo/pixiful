@@ -5,6 +5,8 @@
  * list, the result thumbnails, the popover and the dialogs bring their own styles when they load.
  */
 const AI_STYLES = /* css */ `
+/* Red text that reads at 4.5:1 on an accent tint too, in both themes (the dialogs' rejected key, M7). */
+:host { --ai-danger: color-mix(in srgb, var(--pixiful-danger) 70%, var(--pixiful-label)); }
 /* ---------------------------------------------------------------- options bar */
 /*
  * One width in every state (idle, an action, running, an error, results): what changes inside never
