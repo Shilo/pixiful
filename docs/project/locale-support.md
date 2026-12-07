@@ -120,7 +120,7 @@ Behavior to match:
 - History labels such as `"Move"`, `"Crop"` and `"Layer properties"` are stored in the document and shown in Undo and Redo tooltips. They live in the DOM-free core and are part of the public host API.
 - No `Intl` formatting is used today.
 - The editor is a Shadow DOM guest: no global CSS, no host-page mutation, no network requests of its own, host-owned data and zero runtime dependencies.
-- Soft size targets are 106 KiB gzip for the editor chunk and 129 KiB for first interaction. The runtime and English catalog will push against them.
+- Soft size targets are 103 KiB gzip for the editor chunk and 127 KiB for first interaction. The runtime and English catalog will push against them.
 - The standalone PWA precaches every file in the build output, so emitted locale chunks are picked up automatically.
 - `app/index.html` hard-codes `<html lang="en">`. Boot text, update notices and recovery warnings live outside the editor.
 

@@ -919,3 +919,16 @@ Medians of the mount call to ready (the first frame) and to the first GPU frame 
   - The cold paths are 3% slower than the round-1 tip (bundle growth), though still 13–15% faster than before.
 - **No difference again:** the 4K GIF open (1.00, MDE ±11%), consistent with the earlier 12-round check.
 - **Still undecided:** the phone pan's work per frame at 4×, whose rounds spread too widely (MDE ±24–55%), and every GPU-time question. Both need real devices.
+
+## Round 3: bundle size
+
+7 December 2026. The rare dialogs (New, Rename, Canvas size, Shortcuts, Export, Recover work) moved into a chunk fetched in idle time after the first frame ([performance budget](../../performance/performance-budget.md)). First interaction 129.00 → 123.64 KiB gzip, editor chunk 105.62 → 100.27 KiB, new idle chunk 7.02 KiB. Interleaved against the frozen r2 build (Chromium headless, reference network, 10 rounds × 3 trials):
+
+| Path | CPU | r2 | Round 3 | Ratio [95% CI] | Verdict |
+| --- | --- | ---: | ---: | ---: | --- |
+| App cold start | 1× | 374 ms | 357 ms | 0.95 [0.93, 1.00] | faster |
+| App cold start | 4× | 449 ms | 440 ms | 0.98 [0.98, 1.00] | equivalent |
+| Element cold mount | 1× | 481 ms | 472 ms | 0.98 [0.95, 1.00] | faster |
+| Element cold mount | 4× | 644 ms | 636 ms | 0.99 [0.97, 1.07] | no significant difference |
+
+Opening Shortcuts with Shift+? (keydown to open dialog, 4× CPU, reference network, 10 fresh pages each): r2 49 ms, round 3 with the chunk prefetched 51 ms, round 3 with the prefetch blocked 163 ms (the open waits for the fetch). Script: a one-off Playwright probe, not in the repository.
