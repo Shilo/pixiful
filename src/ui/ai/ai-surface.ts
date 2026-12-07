@@ -1785,7 +1785,7 @@ class Surface implements AiSurface {
       // The model that is drawing stays named where it was (H3); Stop takes Generate's place.
       // Its price stays beside Stop, which keeps Generate's width: nothing before them moves.
       // A double click on Generate must start one paid run, not start and stop it: Stop ignores presses for its first 600 ms.
-      parts.push(chip(), lp && lastFee(), h("button", { type: "button", class: "secondary ai-stop", onclick: ((ev: MouseEvent) => void (ev.detail < 2 && run && performance.now() - run.started >= STOP_GUARD_MS && this.stop())) as EventListener, "data-tip": tip("Stop", undefined, "The provider may still bill for it") },
+      parts.push(chip(), lp && lastFee(), h("button", { type: "button", class: "secondary ai-stop", "aria-label": "Stop", onclick: ((ev: MouseEvent) => void (ev.detail < 2 && run && performance.now() - run.started >= STOP_GUARD_MS && this.stop())) as EventListener, "data-tip": tip("Stop", undefined, "The provider may still bill for it") },
         h("span", { class: "ai-label" }, "Stop", ...slot())));
     } else if (phase === "results") {
       const frames = this.framesShown();
@@ -1823,7 +1823,7 @@ class Surface implements AiSurface {
         "data-tip": tip("Before", matchMedia("(pointer: coarse)").matches ? undefined : "Hold \\", "Hold to see the picture without the result"), html: icon("eye") });
       this.holdToCompare(before, 0);
       parts.push(before, this.again());
-      parts.push(h("button", { type: "button", class: "ai-plain ai-discard", "aria-label": "Discard", "data-tip": tip("Discard", "Del", "Undo brings them back"), onclick: () => this.discard(), html: icon("close") },
+      parts.push(h("button", { type: "button", class: "ai-plain ai-discard", "aria-label": "Discard", "data-tip": tip("Discard", "Del", "Undo brings them back"), onclick: () => this.discard(), html: icon("trash") },
         h("span", { class: "ai-label" }, "Discard")));
       // A phone says "Add 4" where "Add 4 frames" doesn't fit; its name says it all.
       parts.push(this.button(narrow ? keepLabel.replace(/ frames?$/, "") : keepLabel, "primary ai-keep", () => this.keep(),

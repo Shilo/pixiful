@@ -1385,7 +1385,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(await clear(".palette")).toBe(true);
   });
 
-  test("on a phone, paging results keeps ‹ ›, Before, Try again, Discard and Keep in the bar above the dock", async ({ page }) => {
+  test("on a phone, results keep the count, Before, Try again, Discard and Keep in the bar above the dock", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await start(page, jobs(3));
     const ed = shadow(page);
@@ -1395,7 +1395,9 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(bar).toHaveAttribute("data-phase", "results");
     // The words wait (folded away) so the decision fits; focus stays in the editor (the drawing took it while it ran).
     await expect(bar.getByRole("button", { name: "Keep" })).toBeVisible();
-    await expect(bar.getByRole("button", { name: "Next result" })).toBeVisible();
+    // ‹ › give way on phones: the count opens the sheet, ← → page (round 6 QA, D9).
+    await expect(bar.getByRole("button", { name: /^Result 1 of 3/ })).toBeVisible();
+    await expect(bar.getByRole("button", { name: "Next result" })).toBeHidden();
     for (const name of ["Before", "Try again, ≈ 8–15¢", "Discard"]) await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
     // No thumbnails until the count is pressed (ruling 1).
     await expect(ed.getByRole("listbox", { name: "Results" })).toBeHidden();
@@ -1700,8 +1702,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
       // Ruling 1: compact results live in the bar alone; nothing in it spills.
       const keep = bar.getByRole("button", { name: "Keep" });
       await expect(keep).toBeInViewport({ ratio: 1 });
-      // At 300 px or less ‹ › give way and the count pages (H1).
-      await expect(bar.getByRole("button", { name: width > 300 ? "Next result" : /^Result 1 of 3/ })).toBeInViewport({ ratio: 1 });
+      // On phones ‹ › give way and the count opens the sheet (round 6 QA, D9).
+      await expect(bar.getByRole("button", { name: /^Result 1 of 3/ })).toBeInViewport({ ratio: 1 });
       await expect(prompt(page)).toBeHidden();
       expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await keep.click();
@@ -1825,7 +1827,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
   }
 
   for (const [width, height] of [[375, 812], [280, 280]] as const) {
-    test(`on a ${width}×${height} touch screen 64 results keep the bar on screen as 40 px icons, the count and Keep (H1)`, async ({ browser }) => {
+    test(`on a ${width}×${height} touch screen 64 results keep the bar on screen as 44 px targets, the count and Keep (H1)`, async ({ browser }) => {
       const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width, height }, serviceWorkers: "block" });
       const page = await context.newPage();
       await mockProviders(page, (req) => (req.path.endsWith("/animate-with-text-v3") ? { json: { background_job_id: "anim" } }
@@ -1846,16 +1848,17 @@ test.describe("Generate tool: the live PixelLab run", () => {
       await expect(ed.locator(".options-pop")).toHaveCount(0);
       const keep = bar.getByRole("button", { name: "Keep" });
       await expect(keep).toBeInViewport({ ratio: 1 });
-      expect((await keep.boundingBox())!.width).toBeGreaterThanOrEqual(64);
+      expect((await keep.boundingBox())!.width).toBeGreaterThanOrEqual(width > 300 ? 64 : 56);
+      // 44 px touch targets (round 6 QA, M1); Discard says its word where it fits (D9).
       for (const name of ["Before", "Try again, ≈ 8–15¢", "Discard"]) {
         const b = (await bar.getByRole("button", { name, exact: true }).boundingBox())!;
-        expect([Math.round(b.width), Math.round(b.height)]).toEqual([40, 40]);
+        expect(Math.round(Math.min(b.width, b.height))).toBe(44);
       }
       const count = bar.locator(".ai-count");
       await expect(count).toHaveText("1/64");
-      expect((await count.boundingBox())!.width).toBeGreaterThanOrEqual(40);
-      // ‹ › only where there is room; the count always stays.
-      expect(await bar.getByRole("button", { name: "Next result" }).isVisible()).toBe(width > 300);
+      expect((await count.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+      // ‹ › give way on phones; the count opens the sheet.
+      expect(await bar.getByRole("button", { name: "Next result" }).isVisible()).toBe(false);
       const used = await bar.evaluate((el) => [...el.querySelectorAll<HTMLElement>("button")].filter((b) => b.offsetWidth)
         .reduce((r, b) => [Math.min(r[0]!, b.getBoundingClientRect().left), Math.max(r[1]!, b.getBoundingClientRect().right)], [Infinity, -Infinity]));
       expect(used[1]! - used[0]!).toBeLessThanOrEqual(350 - 10);
@@ -1877,7 +1880,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
         await expect(add).toHaveText("Add 4");
         await expect(add).toBeInViewport({ ratio: 1 });
         const pause = (await bar.getByRole("button", { name: "Pause" }).boundingBox())!;
-        expect([Math.round(pause.width), Math.round(pause.height)]).toEqual([40, 40]);
+        expect([Math.round(pause.width), Math.round(pause.height)]).toEqual([44, 44]);
         expect(await ctx.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
         expect(await lopsided()).toBeLessThanOrEqual(4);
       }

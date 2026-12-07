@@ -215,13 +215,16 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
   .app:not(.ctx-top) .ai-bar .ai-stop { margin-inline-start: auto; min-width: var(--pixiful-ctl); }
 }
-/* A phone: results are 40 px icons, the count "1/4" and Keep, at most 350 px, so the bar always docks (H1); the smallest drop ‹ ›. */
+/* A phone: results are 44 px touch targets (round 6 QA, M1), the count "1/4" that opens the sheet, Before, Try again,
+   the word Discard (never a × that reads as Deselect; D9) and Keep. ‹ › go: the sheet and ← → page (D9, H1). */
 @container pe (max-width: 455px) {
-  .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(button.icon, .ai-again, .ai-discard) { width: 40px; min-width: 40px; height: 40px; padding: 0; }
-  .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(.ai-again, .ai-discard) .ai-label { display: none; }
-  .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-discard > svg { display: inline; }
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] { --ai-hit: max(40px, var(--pixiful-ctl)); }
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(button.icon, .ai-again) { width: var(--ai-hit); min-width: var(--ai-hit); height: var(--ai-hit); padding: 0; }
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-discard { height: var(--ai-hit); min-width: var(--ai-hit); padding: 0 8px; }
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-again .ai-label { display: none; }
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(.ai-prev, .ai-next) { display: none; }
   .app:not(.ctx-top) .ai-bar .ai-keep { min-width: 64px; }
-  .app:not(.ctx-top) .ai-nav .ai-count { min-inline-size: max(40px, calc(var(--n) * 1ch + 4px)); padding: 0 2px; }
+  .app:not(.ctx-top) .ai-nav .ai-count { min-inline-size: max(var(--ai-hit, 40px), calc(var(--n) * 1ch + 4px)); min-height: var(--ai-hit, 40px); padding: 0 2px; }
   .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-prompt { min-inline-size: 0; }
   /* Its popover is a sheet here, so nothing jumps: the bar keeps the room. An armed action's price is in Generate's name,
      and while it runs its chip says what is running: the words give way. */
@@ -229,7 +232,12 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar[data-phase="running"]:has(> .ai-act:not([hidden])) .ai-prompt { display: none; }
   .app:not(.ctx-top) .ai-bar:has(> .ai-act:not([hidden])) .ai-go { margin-inline-start: auto; }
 }
-@container pe (max-width: 300px) { .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(.ai-prev, .ai-next, .ai-prompt) { display: none; } }
+@container pe (max-width: 300px) {
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-prompt { display: none; }
+  /* The five 44 px targets fit inside the capsule's round ends (round 6 QA, H1). */
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] { gap: 2px; }
+  .app:not(.ctx-top) .ai-bar .ai-keep { min-width: 56px; }
+}
 /* The smallest hosts: an armed chip keeps its ×; Discard drops its word. */
 @container ai-bar (max-width: 330px) {
   .ai-bar:has(> .ai-act:not([hidden])) .ai-fee { display: none; }
@@ -237,9 +245,12 @@ const AI_STYLES = /* css */ `
 }
 @container ai-bar (max-width: 300px) {
   .ai-bar .ai-frames-at { display: none; }
-  .ai-bar .ai-discard { width: var(--pixiful-ctl); padding: 0 !important; }
-  .ai-bar .ai-discard > svg { display: inline; }
+  /* No room for its word: a trash can, its own icon (a × reads as Deselect; round 6 QA, D9), named Discard. */
+  .ai-bar .ai-discard { width: var(--pixiful-ctl); min-width: var(--pixiful-ctl); padding: 0 !important; }
+  .ai-bar .ai-discard > svg { display: inline; width: 18px; height: 18px; }
   .ai-bar .ai-discard .ai-label { display: none; }
+  /* While it runs, the price gives way before Stop could be cut (round 6 QA, H2). */
+  .ai-bar[data-phase="running"] .ai-fee { display: none; }
 }
 /* The bar inside the ▾ popover, when the options bar has no room: the prompt, its price and Generate share one row (M2); a problem takes its own. */
 .ai-pop > .ai-bar { display: flex; flex-wrap: wrap; inline-size: auto; margin-block-end: 8px; }

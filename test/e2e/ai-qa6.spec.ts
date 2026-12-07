@@ -52,6 +52,62 @@ async function dragBox(page: Page, from: [number, number], to: [number, number])
   await page.mouse.up();
 }
 
+/** A provider whose POSTs wait for `gate.open()` once `gate.hold` is set. */
+function gated(count = 1) {
+  const gate = { hold: false, open: () => {} };
+  const handle = async (req: Seen) => {
+    if (req.method === "POST" && gate.hold) await new Promise<void>((r) => { gate.open = r; });
+    return jobs(count)(req);
+  };
+  return { gate, handle };
+}
+
+/** Every visible control of the options bar lies inside it, clear of its rounded ends; returns their boxes. */
+async function insideBar(page: Page): Promise<Array<{ name: string; x: number; y: number; width: number; height: number }>> {
+  const ed = shadow(page);
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  const bar = (await ed.locator(".bar.ctx").boundingBox())!;
+  const out = [];
+  for (const el of await ed.locator(".ai-bar button, .ai-bar .ai-fee").all()) {
+    const b = await el.boundingBox();
+    if (!b || !b.width || !(await el.isVisible())) continue;
+    const name = (await el.getAttribute("aria-label")) ?? (await el.textContent()) ?? "";
+    // The bar is a capsule: a control must clear its round ends by a few pixels.
+    expect(b.x, name).toBeGreaterThanOrEqual(bar.x + 4);
+    expect(b.x + b.width, name).toBeLessThanOrEqual(bar.x + bar.width - 4);
+    expect(b.y, name).toBeGreaterThanOrEqual(bar.y - 0.5);
+    expect(b.y + b.height, name).toBeLessThanOrEqual(bar.y + bar.height + 0.5);
+    out.push({ name, ...b });
+  }
+  return out;
+}
+
+test.describe("Generate round 6 QA: small embeds (touch)", () => {
+  test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  for (const [width, height] of [[280, 480], [320, 560], [375, 812]] as const) {
+    test(`at ${width}×${height} nothing in the bar clips while it runs or with two results; results are 44 px targets (H1, H2, M1, D9)`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const { gate, handle } = gated();
+      await start(page, handle);
+      const ed = shadow(page);
+      await generate(page, "a red apple");
+      await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+      gate.hold = true;
+      await ed.getByRole("button", { name: /^Try again/ }).click();
+      await expect.poll(() => phase(page)).toBe("running");
+      const running = await insideBar(page);
+      expect(running.map((c) => c.name)).toContain("Stop");
+      gate.open();
+      await expect.poll(() => phase(page)).toBe("results");
+      const results = await insideBar(page);
+      // No ‹ ›: the count opens the sheet; Discard is never a × (it reads as Deselect).
+      expect(results.map((c) => c.name.trim())).toEqual([expect.stringMatching(/^Result 2 of 2/), "Before", expect.stringMatching(/^Try again/), "Discard", "Keep"]);
+      for (const c of results) expect(Math.min(c.width, c.height), c.name).toBeGreaterThanOrEqual(44);
+      if (width >= 320) await expect(ed.getByRole("button", { name: "Discard" })).toContainText("Discard");
+    });
+  }
+});
+
 test.describe("Generate round 6 QA: must fix", () => {
   test("after setup the canvas has focus, so a tool letter picks a tool; one Esc closes the list and leaves the field (D2, F6)", async ({ page }) => {
     const seen = await start(page);
