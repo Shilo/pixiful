@@ -126,6 +126,8 @@ function defaults(list: readonly AiOptionInfo[] = []): Record<string, boolean | 
 
 /** Hidden copies of what a label may also read (another tier's name or price): it keeps the widest width, so switching moves nothing. */
 const ghosts = (list: Array<string | null>) => list.map((t) => h("span", { class: "ai-ghost", "aria-hidden": "true" }, t));
+/** The main button's widest words: Generate, Apply, Stop and a counting Try again keep one width, so the model chip never moves (round 5). */
+const slot = () => ghosts(["Generate", "Try again in 88 s"]);
 
 /** A bar label in two parts, so it shortens with "…" but never below its first word (round 5; see .ai-w1 in ai-styles). */
 function words(text: string): HTMLElement[] {
@@ -1520,6 +1522,9 @@ class Surface implements AiSurface {
     const tiers = (choice && this.catalog.find((x) => x.def === choice.def)?.models) || [];
     const feeEl = (text: string | null, k = n) => (text ? h("span", { class: "ai-fee", "aria-hidden": "true" }, k > 1 ? `${text} · ${k} parts` : text,
       ...(a || k > 1 ? [] : ghosts(tiers.map((m) => this.fee(null, { def: choice!.def, model: m }))))) : null);
+    /** The price of the last run started: the one running, or the one Try again repeats. */
+    const lp = this.lastParams;
+    const lastFee = () => feeEl(this.fee(lp!.action, { def: lp!.provider, model: lp!.model }), this.parts(lp!.action));
     // One card for what went wrong (or can't run), its fixes as buttons; the field shows a ⚠ (ruling 5).
     const p = this.problem;
     const lim = phase === "idle" && !p ? this.limit : null;
@@ -1546,7 +1551,7 @@ class Surface implements AiSurface {
       const b = h("button", { type: "button", class: "primary ai-go", "aria-label": fee ? `${verb}, ${fee}${n > 1 ? `, runs in ${n} parts` : ""}` : verb,
         ...(why && { "aria-disabled": "true", "aria-describedby": "ai-float-text" }),
         onclick: () => (why ? this.host.announce(why) : void this.generate(false)), html: icon("wand") },
-      h("span", { class: "ai-label" }, verb));
+      h("span", { class: "ai-label" }, verb, ...slot()));
       b.dataset.tip = tip(verb, "Enter", this.costLine());
       return b;
     };
@@ -1595,7 +1600,9 @@ class Surface implements AiSurface {
         : `Drawing… ${time}`;
       parts.push(status(text, "", h("span", { class: "ai-spin", "aria-hidden": "true" })));
       // The model that is drawing stays named where it was (H3); Stop takes Generate's place.
-      parts.push(chip(), this.button("Stop", "secondary ai-stop", () => this.stop(), { "data-tip": tip("Stop", undefined, "The provider may still bill for it") }));
+      // Its price stays beside Stop, which keeps Generate's width: nothing before them moves.
+      parts.push(chip(), lp && lastFee(), h("button", { type: "button", class: "secondary ai-stop", onclick: () => this.stop(), "data-tip": tip("Stop", undefined, "The provider may still bill for it") },
+        h("span", { class: "ai-label" }, "Stop", ...slot())));
     } else if (phase === "results") {
       const frames = this.framesShown();
       const n = this.entries.length;
@@ -1642,9 +1649,7 @@ class Surface implements AiSurface {
       if (!float.length && (this.syncOn(), this.on)) parts.push(status(`On: ${this.on}`, "ai-on-layer"));
       // Try again and Generate are the same request: when it is the fix, it is the main button.
       const retry = p?.fix === "retry";
-      const lp = this.lastParams;
-      const k = retry && lp ? this.parts(lp.action) : n;
-      parts.push(chip(), deselect(), feeEl(retry && lp ? this.fee(lp.action, { def: lp.provider, model: lp.model }) : fee, k), retry ? this.again(p, true) : go());
+      parts.push(chip(), deselect(), retry && lp ? lastFee() : feeEl(fee), retry ? this.again(p, true) : go());
     }
     // In the popover (no room for the bar) everything is said in place.
     if (this.barInPop) parts.push(...float.splice(0));
@@ -1702,7 +1707,7 @@ class Surface implements AiSurface {
     const about = lp?.action?.prompt === "none" ? "Run again" : lp?.prompt ? "Another result with the same words" : "Run again with these settings";
     return h("button", { type: "button", class: primary ? "primary ai-go ai-again" : "ai-plain ai-again", "aria-label": fee ? `${label}, ${fee}` : label, ...(wait > 0 && { "aria-disabled": "true" }),
       "data-tip": tip("Try again", primary ? "Enter" : undefined, fee ? `${about} · ${fee}` : about), onclick: () => (wait > 0 ? this.host.announce(label) : void this.generate(true)), html: icon("rotate") },
-    h("span", { class: "ai-label" }, label));
+    h("span", { class: "ai-label" }, label, ...(primary ? slot() : [])));
   }
 
   /**

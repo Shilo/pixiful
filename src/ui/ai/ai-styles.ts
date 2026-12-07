@@ -68,6 +68,8 @@ const AI_STYLES = /* css */ `
 .ai-bar button.primary, .ai-bar button.secondary { flex: none; white-space: nowrap; }
 /* The main button says its word; compact layouts show the wand instead. */
 .ai-bar button.ai-go { flex: none; min-width: var(--pixiful-ctl); }
+/* Generate, Try again and Stop hold the widest of their words (slot in ai-surface): the chip beside them stays put (round 5). */
+.ai-bar :is(.ai-go, .ai-stop) .ai-label { display: inline-grid; justify-items: center; font-variant-numeric: tabular-nums; }
 .ai-bar .ai-go > svg { display: none; }
 .ai-bar button.primary svg, .ai-bar .ai-again svg { width: 18px; height: 18px; }
 /* Every price in one place: muted, beside the main button (ruling 11). */
@@ -84,6 +86,11 @@ const AI_STYLES = /* css */ `
 .ai-bar[data-phase="running"] .ai-status { flex: none; inline-size: 18ch; }
 /* Stop stands where Generate stood. */
 .ai-bar[data-phase="running"] .ai-stop { margin-inline-start: auto; min-width: 84px; }
+/* Wide: the state sits at the field's end, as the ⚠ does, so the field and the chip keep their places (round 5). */
+@container pe (min-width: 641px) {
+  .ai-bar[data-phase="running"]:has(> :where(.ai-prompt:not([hidden]))) .ai-status { inline-size: calc(18ch + 12px); padding-inline-end: 12px; margin-inline-start: calc(-18ch - 18px); }
+  .bar .ai-bar[data-phase="running"] .ai-prompt { min-inline-size: calc(18ch + 60px); padding-inline-end: calc(18ch + 20px); }
+}
 .ai-status.ai-error { color: var(--pixiful-danger); }
 .ai-status.ai-error svg { flex: none; width: 16px; height: 16px; }
 .ai-spin {
@@ -140,6 +147,8 @@ const AI_STYLES = /* css */ `
 @container ai-bar (max-width: 560px) {
   .ai-bar .ai-again:not(.primary) .ai-label { display: none; }
   .ai-bar .ai-again:not(.primary) { width: var(--pixiful-ctl); padding: 0; }
+  /* The main button holds Generate's width only, not a countdown's. */
+  .ai-label > .ai-ghost + .ai-ghost { display: none; }
 }
 /* A setting that isn't its default: a dot on ▾ (ruling 6); its tip names them. */
 .app.ai-set :is(.tool-options-trigger, .ai-chip) .dropdown-chevron { position: relative; }
@@ -184,6 +193,8 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar .ai-go { width: var(--pixiful-ctl); padding: 0; }
   .app:not(.ctx-top) .ai-bar .ai-go > svg { display: inline; }
   .app:not(.ctx-top) .ai-bar .ai-go .ai-label { display: none; }
+  /* Here the main button is the wand and Stop its own word; while it runs the state takes the price's room. */
+  .app:not(.ctx-top) .ai-label > .ai-ghost, .app:not(.ctx-top) .ai-bar[data-phase="running"] .ai-fee { display: none; }
   .app:not(.ctx-top) .ai-bar .ai-plain { padding: 0 8px; }
   /* Results live in the bar alone: ‹ n of N ›, Before, Try again, Discard and Keep, never the words (ruling 1), centered so both ends match.
      One result has no ‹ ›: the words keep the room, as on a wide bar. */

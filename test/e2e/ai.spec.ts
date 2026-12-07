@@ -875,6 +875,47 @@ test.describe("Generate tool: retry and style words", () => {
     expect(posts[1]!.body).toBe(posts[0]!.body);
   });
 
+  test("at 1280 the model chip and the words keep their places while it runs and while a rate limit counts down", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await mockProviders(page, async (req) => {
+      if (req.method !== "POST") return defaultReply(req);
+      await held;
+      return { status: 429, json: { detail: "slow down" }, headers: { "retry-after": "30", "access-control-expose-headers": "retry-after" } };
+    });
+    await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+    await openApp(page);
+    await setUpKey(page, "PixelLab", KEY);
+    const ed = shadow(page);
+    await prompt(page).fill("a cat");
+    const at = async () => {
+      const chip = (await ed.locator(".ai-chip").boundingBox())!;
+      const field = (await prompt(page).boundingBox())!;
+      return { chip: chip.x, field: field.width };
+    };
+    const idle = await at();
+    const still = async () => {
+      const now = await at();
+      expect(Math.abs(now.chip - idle.chip)).toBeLessThanOrEqual(1);
+      expect(Math.abs(now.field - idle.field)).toBeLessThanOrEqual(1);
+      expect(await ed.locator(".ai-bar").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    };
+    await prompt(page).press("Enter");
+    await expect(ed.getByRole("button", { name: "Stop" })).toBeVisible();
+    // Live: the chip moved 42 px right as Stop took Generate's place and the state pushed the words aside.
+    await still();
+    // The state reads at the field's end, inside it, as the ⚠ does.
+    const state = (await ed.locator(".ai-status").boundingBox())!;
+    const field = (await prompt(page).boundingBox())!;
+    expect(state.x).toBeGreaterThanOrEqual(field.x + 40);
+    expect(state.x + state.width).toBeLessThanOrEqual(field.x + field.width + 1);
+    release();
+    await expect(ed.locator(".ai-bar .ai-go.ai-again")).toHaveAccessibleName(/^Try again in \d+ s/);
+    // Live: 26 px left while "Try again in 18 s" counted down.
+    await still();
+  });
+
   test("PixelLab's style choices read as an artist would; a changed one puts a dot on ▾ that names it", async ({ page }) => {
     const seen = await mockProviders(page);
     await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
@@ -1787,12 +1828,13 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(chip).toBeVisible();
     const [chipBg, accent] = await chip.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).getPropertyValue("--pixiful-accent-tint")]);
     expect(chipBg).not.toBe(accent.trim());
-    await expect(ed.locator(".ai-go .ai-label")).toHaveText("Apply");
+    // The words shown (the hidden widest words that hold its width are not read; round 5).
+    await expect(ed.locator(".ai-go .ai-label")).toHaveText("Apply", { useInnerText: true });
     await expect(ed.locator(".ai-go")).toHaveAccessibleName(/^Apply, ≈\s1¢$/);
     // An action with words is generated from them.
     await chip.getByRole("button", { name: "Clear" }).click();
     await pickAction(page, "Make it move");
-    await expect(ed.locator(".ai-go .ai-label")).toHaveText("Generate");
+    await expect(ed.locator(".ai-go .ai-label")).toHaveText("Generate", { useInnerText: true });
   });
 
   test("tips show for focus the person moves, never for focus the editor moves, and never over a message (M6)", async ({ page }) => {
