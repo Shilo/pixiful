@@ -363,6 +363,31 @@ describe("WebGL2Backend", () => {
     expect(layer.style.display).toBe("");
   });
 
+  it("loses the spare when the page hides, whichever editors remain", () => {
+    const registry = contextRegistry({});
+    create({ registry }); // an editor that stays (on WebGPU or Canvas 2D it would not release anything)
+    create({ registry }).backend.destroy();
+    expect(registry.spares?.size).toBe(1);
+    fake.calls.length = 0;
+    (globalThis as { document: { visibilityState?: string } }).document.visibilityState = "hidden";
+    for (const fn of onVisibility) fn();
+    expect(names()).toEqual(["loseContext"]);
+    expect(registry.spares?.size).toBe(0);
+    expect(registry.live.size).toBe(1);
+  });
+
+  it("releases a spare for an editor only when that editor left it", () => {
+    const registry = contextRegistry({});
+    const mine = {};
+    create({ registry, key: mine }).backend.destroy();
+    expect(registry.spares?.size).toBe(1);
+    releaseSpareContext({}); // another editor moving to WebGPU, or suspended
+    expect(registry.spares?.size).toBe(1);
+    releaseSpareContext(mine);
+    expect(registry.spares?.size).toBe(0);
+    expect(registry.live.size).toBe(0);
+  });
+
   it("gives the spare's slot to a parked editor returning to a full budget", () => {
     const registry = contextRegistry({});
     registry.budget = 3;

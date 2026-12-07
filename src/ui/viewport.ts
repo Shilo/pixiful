@@ -579,7 +579,7 @@ export class Viewport {
     if (prev !== old) prev.destroy();
     old?.destroy();
     // A WebGL 2 stand-in is not kept spare: an editor on WebGPU holds no WebGL context.
-    if (old?.kind === "webgl2") releaseSpareContext();
+    if (old?.kind === "webgl2") releaseSpareContext(this.contextKey);
   }
 
   /**
@@ -684,7 +684,7 @@ export class Viewport {
     if (this.backend !== this.gpu) this.backend.destroy();
     this.gpu?.destroy();
     // A suspended editor frees its context: none is kept spare for the next editor.
-    if (this.gpu?.kind === "webgl2") releaseSpareContext();
+    if (this.gpu?.kind === "webgl2") releaseSpareContext(this.contextKey);
     this.gpu = null;
     this.backend = idleBackend(() => this.canvas.getContext("2d")!);
   }

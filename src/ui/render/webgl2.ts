@@ -490,7 +490,7 @@ export class WebGL2Backend implements GpuBackend {
       // the next editor is usually the same size. It draws every pixel in the task that inserts it.
       keepSpare({
         layer: this.layer, canvas: this.canvas, gl, maxTextureSize: this.maxTextureSize, maxScreen: this.maxScreen, maxArea: this.maxArea,
-        loc: this.loc, empty: this.empty, map: this.map, fbo: this.fbo, refuseCaveat: this.refuseCaveat,
+        loc: this.loc, empty: this.empty, map: this.map, fbo: this.fbo, refuseCaveat: this.refuseCaveat, key: this.key,
       }, this.registry);
     } else gl.getExtension("WEBGL_lose_context")?.loseContext();
     this.loc = null;
@@ -510,6 +510,8 @@ interface Spare {
   map: WebGLTexture | null;
   fbo: [WebGLFramebuffer | null, WebGLFramebuffer | null];
   refuseCaveat: boolean;
+  /** The registry key of the editor it came from. */
+  key: object;
 }
 
 /**
@@ -543,7 +545,20 @@ function keepSpare(s: Spare, registry: ContextRegistry): void {
     loseGl(s.gl);
   };
   if (!holdSpare(slot, lose, registry)) return loseGl(s.gl);
-  spare = { ...s, registry, slot, timer: setTimeout(releaseSpareContext, SPARE_CONTEXT_MS) };
+  spare = { ...s, registry, slot, timer: setTimeout(() => releaseSpareContext(), SPARE_CONTEXT_MS) };
+  releaseOnHide();
+}
+
+/** The document whose `visibilitychange` releases the spare: a hidden page keeps none, whichever editors remain. */
+let watched: Document | null = null;
+
+function releaseOnHide(): void {
+  const doc = globalThis.document;
+  if (!doc?.addEventListener || watched === doc) return;
+  watched = doc;
+  doc.addEventListener("visibilitychange", () => {
+    if (doc.visibilityState === "hidden") releaseSpareContext();
+  });
 }
 
 /** The spare context, when there is one created alike in `registry` and still working; its slot is freed for the caller. */
@@ -560,10 +575,13 @@ function takeSpare(refuseCaveat: boolean, registry: ContextRegistry): Spare | nu
   return s;
 }
 
-/** Loses the spare context now and frees its slot (tests, and its timeout). */
-export function releaseSpareContext(): void {
+/**
+ * Loses the spare context now and frees its slot (its timeout, a hidden page, tests). With `key`,
+ * only a spare that editor left (an editor that moved to WebGPU or was suspended keeps none).
+ */
+export function releaseSpareContext(key?: object): void {
   const s = spare;
-  if (!s) return;
+  if (!s || (key !== undefined && s.key !== key)) return;
   clearTimeout(s.timer);
   spare = null;
   releaseContext(s.slot, s.registry);
