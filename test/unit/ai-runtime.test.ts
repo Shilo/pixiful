@@ -714,6 +714,60 @@ describe("host definitions", () => {
     studio.label = "x".repeat(80);
     expect(rt.definitions()[0]!.label.length).toBeLessThanOrEqual(60);
   });
+
+  /** A host provider over the key the host holds now, recording which key each call used. */
+  const signedIn = () => {
+    const host = { key: "first-account-key" };
+    const used: string[] = [];
+    const model = { id: "m", label: "M", kind: "pixel" as const, edit: "none" as const };
+    const def = {
+      id: "studio", label: "Studio", origin: "studio.example", auth: "host" as const,
+      connect: async () => {
+        const key = host.key;
+        if (!key) throw new AiError("auth", "Sign in to Studio first.");
+        return {
+          models: () => (used.push(`models:${key}`), [model]),
+          run: async (req: { size: { width: number; height: number } }) => (used.push(`run:${key}`), { images: [{ image: solid(req.size.width, req.size.height, [255, 0, 0, 255]), fit: "exact" as const }] }),
+        };
+      },
+    };
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    const rt = new AiRuntime({ editor: ed, codec, options: { providers: [def] } });
+    return { host, used, model, rt, start: () => rt.start({ provider: rt.definitions()[0]!, model, prompt: "a hat" }).done };
+  };
+
+  it("connects again for each run, so a key the host changed is used at once (sign-out, another account)", async () => {
+    const { host, used, rt, start } = signedIn();
+    await rt.models(rt.definitions()[0]!);
+    await start();
+    // Signed out in another tab, then in with another account: the next run never sends the first key.
+    host.key = "";
+    await expect(start()).rejects.toMatchObject({ code: "auth", message: "Sign in to Studio first." });
+    host.key = "second-account-key";
+    await start();
+    expect(used).toEqual(["models:first-account-key", "run:first-account-key", "run:second-account-key"]);
+    // The catalog is read again too, with the current key.
+    await rt.models(rt.definitions()[0]!);
+    expect(used.at(-1)).toBe("models:second-account-key");
+  });
+
+  it("offers a host's own sign-in, called on the host's object; never for a key or keyless provider", async () => {
+    class Studio {
+      readonly id = "studio"; readonly label = "Studio"; readonly origin = "studio.example"; readonly auth = "host" as const;
+      opened = 0;
+      #dialog = { open: () => this.opened++ };
+      async connect() { return { models: () => [], run: async () => ({ images: [] }) }; }
+      signIn() { this.#dialog.open(); return Promise.resolve(); }
+    }
+    const studio = new Studio();
+    const none = fakeProvider({}, { auth: "none", id: "local", signIn: () => {} } as never);
+    const keyed = fakeProvider({}, { id: "keyed", signIn: () => {} } as never);
+    const rt = new AiRuntime({ editor: new Editor(new PixelDocument({ width: 8, height: 8 })), codec, options: { providers: [studio, none.definition, keyed.definition] } });
+    const [view, local, key] = rt.definitions();
+    await view!.signIn!();
+    expect(studio.opened).toBe(1);
+    expect([local!.signIn, key!.signIn]).toEqual([undefined, undefined]);
+  });
 });
 
 describe("malformed provider results", () => {
