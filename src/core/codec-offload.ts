@@ -21,7 +21,10 @@ export interface Lanes {
   cancel(): void;
 }
 
-/** Runs at most `width` jobs at once, in the order given; `cancel` drops the jobs not yet started. */
+/**
+ * Runs at most `width` jobs at once, in the order given. One failed job fails the whole save or load,
+ * so it cancels the jobs not yet started, as `cancel` does.
+ */
 export function lanes(width = CEL_JOBS): Lanes {
   let running = 0;
   let cancelled = false;
@@ -33,6 +36,9 @@ export function lanes(width = CEL_JOBS): Lanes {
       try {
         if (cancelled) throw Error("Cancelled");
         return await job();
+      } catch (e) {
+        cancelled = true;
+        throw e;
       } finally {
         const next = waiting.shift();
         if (next) next();

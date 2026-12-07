@@ -289,6 +289,48 @@ test("a busy app asks; a failed backup never reloads; Update now keeps the drawi
   }
 });
 
+test("leaving the page during an update backup starts no second write; the backup still completes", async ({ page }) => {
+  const release = releaseServer(makeBuild("a", "1.0.0"));
+  try {
+    await waitForControl(page, await release.url());
+    await click(page, 4, 4);
+    await expect.poll(() => recovered(page)).toBe(true);
+    release.deploy(makeBuild("b", "1.0.1"));
+    expect(await findUpdate(page)).toBe("activated");
+    // Count the snapshots the app takes, and hold the backup's until the page has been hidden.
+    await page.evaluate(() => {
+      const el = document.querySelector("pixiful-editor") as unknown as { getProject(): Promise<Blob> };
+      const w = window as unknown as { snapshots: number; releaseBackup: () => void };
+      const native = el.getProject.bind(el);
+      const gate = new Promise<void>((resolve) => (w.releaseBackup = resolve));
+      w.snapshots = 0;
+      el.getProject = async () => {
+        if (w.snapshots++ === 0) await gate;
+        return native();
+      };
+    });
+    const snapshots = () => page.evaluate(() => (window as unknown as { snapshots: number }).snapshots);
+    await click(page, 6, 6); // not yet stored when the backup starts (the autosave waits 250 ms)
+    await page.getByRole("button", { name: "Update now" }).click();
+    await expect.poll(snapshots).toBe(1);
+    await page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+      Reflect.deleteProperty(document, "visibilityState");
+    });
+    await page.waitForTimeout(500);
+    expect(await snapshots()).toBe(1);
+    await page.evaluate(() => (window as unknown as { releaseBackup: () => void }).releaseBackup());
+    await expect(page.locator("body")).toHaveAttribute("data-build", "b");
+    await ready(page);
+    expect((await pixelAt(page, 6, 6))[3]).toBe(255);
+    await expect(page.locator('.recovery-warning[role="status"]')).toHaveText("");
+  } finally {
+    release.close();
+  }
+});
+
 test("a tab two builds behind keeps its lazy files until it closes; new windows start on the newest", async ({ page, context }) => {
   test.setTimeout(60_000);
   const release = releaseServer(makeBuild("a", "1.0.0"));

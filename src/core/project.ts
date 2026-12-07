@@ -34,21 +34,20 @@ export interface ProjectFile {
 type CelOf<T> = { layer: string; frame: string; encoding: ProjectFile["cels"][number]["encoding"]; data: T };
 
 /** The project with each cel's packed bytes passed through `encode` (base64 text, or Blob parts). */
-async function serializeWith<T>(doc: PixelDocument, encode: (bytes: Uint8Array) => T | Promise<T>): Promise<Omit<ProjectFile, "cels"> & { cels: CelOf<T>[] }> {
+async function serializeWith<T>(live: PixelDocument, encode: (bytes: Uint8Array) => T | Promise<T>): Promise<Omit<ProjectFile, "cels"> & { cels: CelOf<T>[] }> {
+  // Compression yields between slices, so a document the caller can still edit (pixels, size, layers,
+  // names, palette) is copied now: the file holds it as it was when the save started.
+  const doc = ownedSnapshots.has(live) ? live : live.snapshot();
   const cels: CelOf<T>[] = [];
   const layerIds = new Set(doc.layers.map((l) => l.id));
   const frameIds = new Set(doc.frames.map((f) => f.id));
   // A few cels compress at once (large ones in workers, see compress); results are written in order.
-  // Compression yields between slices, so cels of a document the caller can still edit are copied now:
-  // the file then holds the document as it was when the save started, never a half-edited cel.
-  const copy = !ownedSnapshots.has(doc);
   const queue = lanes();
   const jobs: Array<{ layer: string; frame: string; raw: Uint8Array; packed: Promise<Uint8Array | null> }> = [];
   for (const [key, buf] of doc._celEntries()) {
     const [layer, frame] = key.split("/") as [string, string];
     if (!layerIds.has(layer) || !frameIds.has(frame) || buf.isEmpty()) continue;
-    const view = new Uint8Array(buf.data.buffer, buf.data.byteOffset, buf.data.byteLength);
-    const raw = copy ? view.slice() : view;
+    const raw = new Uint8Array(buf.data.buffer, buf.data.byteOffset, buf.data.byteLength);
     const packed = queue.run(() => compress(raw));
     packed.catch(() => {}); // awaited in order below; an earlier failure must not leave this one unhandled
     jobs.push({ layer, frame, raw, packed });
