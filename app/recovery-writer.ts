@@ -43,7 +43,11 @@ function start(): Worker | null {
     if (!p) return;
     pending.delete(e.data.id);
     if (e.data.ok) p.resolve();
-    else p.reject(e.data.conflict ? new RecoveryConflict(e.data.message) : new Error(e.data.message));
+    else if (e.data.conflict) p.reject(new RecoveryConflict(e.data.message));
+    // Any other failure (the worker's IndexedDB connection, a Blob it could not read) is tried once
+    // on the page before recovery is reported unavailable. A record the worker did commit is found
+    // there and treated as stored.
+    else p.here().then(p.resolve, p.reject);
   };
   worker.onerror = (e) => {
     e.preventDefault();
