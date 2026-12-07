@@ -207,7 +207,7 @@ test.describe("stale and lifecycle", () => {
     const errors = await hangingRun(page, "new-doc");
     await page.evaluate(async () => (window as unknown as { el: { newDocument(w: number, h: number): Promise<void> } }).el.newDocument(32, 32));
     await page.evaluate(() => (window as unknown as { release(): boolean }).release());
-    await expect(ed(page).locator(".toast").getByText("Pixiful discarded the AI result because a different drawing is open.")).toBeVisible();
+    await expect(ed(page).locator(".toast").getByText("A different drawing is open, so the AI result was dropped.")).toBeVisible();
     await expect(keepBtn(page)).toHaveCount(0);
     expect((await project(page)).layers).toBe(1);
     expect(errors).toEqual([]);
@@ -220,7 +220,7 @@ test.describe("stale and lifecycle", () => {
       ws.editor.doc.resize(40, 40);
     });
     await page.evaluate(() => (window as unknown as { release(): boolean }).release());
-    await expect(ed(page).locator(".toast").getByText("The canvas size changed while the AI was working.")).toBeVisible();
+    await expect(ed(page).locator(".toast").getByText("The canvas size changed since the AI started.")).toBeVisible();
     await expect(keepBtn(page)).toHaveCount(0);
   });
 
@@ -453,7 +453,8 @@ test.describe("odd provider replies", () => {
     test(`${what}: a plain message, nothing kept, the tool still works`, async ({ page }) => {
       await ready(page, image);
       await generate(page, "a gem");
-      await expect(shadow(page).locator(".ai-float-text")).toContainText("PixelLab didn't return an image.");
+      // The reply was broken, not the words: no tip to reword (round 5).
+      await expect(shadow(page).locator(".ai-float-text")).toHaveText("PixelLab didn't return a usable image. Try again.");
       await expect(keepBtn(page)).toHaveCount(0);
       expect((await project(page)).layers).toBe(1);
       // The main button becomes Try again (round 5: in the bar, not the card); changing the words brings Generate back.

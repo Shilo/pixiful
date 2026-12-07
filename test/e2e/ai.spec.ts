@@ -1264,6 +1264,17 @@ test.describe("Generate tool: the live PixelLab run", () => {
     });
   }
 
+  test("a server error's Details lead with the HTTP status, and its message asks for no other words", async ({ page }) => {
+    await start(page, (req) => (req.method === "POST" ? { status: 500, json: { detail: "stubbed server error" } } : defaultReply(req)));
+    const ed = shadow(page);
+    await generate(page, "a cat");
+    await expect(ed.locator(".ai-float-text")).toHaveText("PixelLab didn't finish. Try again in a minute.");
+    await ed.locator(".ai-float").getByRole("button", { name: "Details" }).click();
+    const details = ed.getByRole("dialog", { name: "Details" });
+    await expect(details).toContainText("HTTP 500");
+    await expect(details).toContainText("stubbed server error");
+  });
+
   test("on an empty frame of an animation, More still lists the extras that work across frames", async ({ page }) => {
     await start(page);
     await art(page);
@@ -1367,7 +1378,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(ed.locator('[data-tool="generate"]')).toHaveAttribute("data-ai-state", "ready");
     await page.keyboard.press("p");
     await ed.getByRole("button", { name: "Keep" }).click();
-    await expect(ed.locator(".feedback").getByText("The layer changed while the AI was working, so the result went on a new layer.")).toBeVisible();
+    await expect(ed.locator(".feedback").getByText("The layer changed since the AI started, so the result went on a new layer.")).toBeVisible();
     await expect.poll(async () => (await project(page)).layers).toBe(2);
   });
 

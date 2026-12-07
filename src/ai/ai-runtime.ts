@@ -127,22 +127,25 @@ export function failureMessage(
     case "network": return `Couldn't reach ${p}. Check your connection${/openai/i.test(p) ? "; if this keeps happening, check your key in AI providers" : ""}.`;
     case "timeout": return `${p} took too long and Pixiful stopped waiting. ${p} may still bill for this request.`;
     case "cancelled": return `Stopped. ${p} may still bill for this request.`;
-    case "bad-response": return `${p} didn't return an image. Try again or rephrase.`;
+    // The provider's fault, not the words': only a refusal or an empty result asks for other words (round 5).
+    case "bad-response": return `${p} didn't return a usable image. Try again.`;
     case "stale": return f.message || STALE_DOC;
     case "policy": return f.message || "This app did not allow this change.";
     case "memory": return f.message || "This change would use too much memory.";
     case "busy": return "Already generating";
-    case "empty": return "The result was empty inside the selection. Try another.";
+    case "empty": return "The result was empty. Try again or rephrase.";
     default: return `${p} didn't finish. Try again in a minute.`;
   }
 }
 
-const STALE_DOC = "Pixiful discarded the AI result because a different drawing is open.";
-const STALE_SIZE = "The canvas size changed while the AI was working.";
+/** The one wording for a result dropped because another drawing is open (round 5). */
+export const STALE_DOC = "A different drawing is open, so the AI result was dropped.";
+const STALE_SIZE = "The canvas size changed since the AI started.";
 const STALE_FRAME = "The frame this AI result was for was deleted.";
 const LAYER_GONE = "The layer this result was for was deleted.";
-const CHANGED = "The layer changed while the AI was working, so Pixiful didn't replace it.";
-const MOVED = "The layer changed while the AI was working, so the result went on a new layer.";
+// "Since the AI started": the change may have come while it worked or while its result waited.
+const CHANGED = "The layer changed since the AI started, so Pixiful didn't replace it.";
+const MOVED = "The layer changed since the AI started, so the result went on a new layer.";
 /** Codes whose provider message, when it has one, is shown instead of the standard text (§10). */
 const SPECIFIC: readonly string[] = ["unsupported", "too-large", "invalid", "refused", "quota", "forbidden", "unavailable"];
 const KNOWN_AUTH: readonly string[] = ["key", "host", "none"];
@@ -554,8 +557,9 @@ export class AiRuntime {
     const { width, height } = target.window;
     // Named after what has the limit (the action, else the model), with one sentence per kind of limit (ruling 40).
     const N = action?.label ?? M;
-    const tooLarge = limits && (width > limits.maxWidth || height > limits.maxHeight) ? `${limits.maxWidth} × ${limits.maxHeight} pixels`
-      : limits?.maxArea && width * height > limits.maxArea ? `${limits.maxArea.toLocaleString("en-US")} pixels, like ${Math.floor(Math.sqrt(limits.maxArea))} × ${Math.floor(Math.sqrt(limits.maxArea))},` : "";
+    // The total area first: a canvas over it would still fail it after shrinking to the side limit (round 5).
+    const tooLarge = limits?.maxArea && width * height > limits.maxArea ? `${limits.maxArea.toLocaleString("en-US")} pixels, like ${Math.floor(Math.sqrt(limits.maxArea))} × ${Math.floor(Math.sqrt(limits.maxArea))},`
+      : limits && (width > limits.maxWidth || height > limits.maxHeight) ? `${limits.maxWidth} × ${limits.maxHeight} pixels` : "";
     if (tooLarge) return no("too-large", `${N} can change up to ${tooLarge} at once. Select a smaller area.`);
     if (limits && ((limits.minSide && Math.min(width, height) < limits.minSide) || (limits.minArea && width * height < limits.minArea))) {
       const side = limits.minArea ? Math.ceil(Math.sqrt(limits.minArea)) : 0;

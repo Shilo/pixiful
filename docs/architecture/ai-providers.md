@@ -38,7 +38,7 @@ Round-3 runtime fixes from the live PixelLab run (6 December 2026):
 21. **Background warnings are truthful.** A provider that can't make a transparent background warns with code `background`, stating only its limit ("PixelLab can't make the background transparent at this size."); core finishes the sentence with what its key-out did: ", so Pixiful removed it instead.", ", so it was kept." (no plain background, as in a full scene) or ", so Pixiful removed it where it could." (some of several images). A trailing ", so …" clause in the provider's text is replaced.
 22. **Results from the whole picture go above it.** When the source is the visible picture (an image action with no layer scope, or a box edit), a kept new layer goes above the topmost visible layer with pixels in the window, so it is above every layer it came from. A result from one layer goes directly above that layer. New frames made from the whole picture start blank, so no copy of the art covers the result.
 23. **No prompt for actions without one.** An action whose `prompt` is `"none"` sends `prompt: ""` and records `provenance.prompt` as `""`, whatever the field still holds. A new layer from an action without words is named after the action ("Remove background"), like its undo step.
-24. **Keep never overwrites what the person drew during the run.** The target layer's pixels in the window are captured at submit when a commit could overwrite them (`replace`, Edit all frames). If any pixel that commit would write has changed, Keep puts the result on a new layer instead (across the same frames for Edit all frames) and returns `warning`: "The layer changed while the AI was working, so the result went on a new layer." With new layers not allowed, Keep is refused as `stale`: "The layer changed while the AI was working, so Pixiful didn't replace it."
+24. **Keep never overwrites what the person drew during the run.** The target layer's pixels in the window are captured at submit when a commit could overwrite them (`replace`, Edit all frames). If any pixel that commit would write has changed, Keep puts the result on a new layer instead (across the same frames for Edit all frames) and returns `warning`: "The layer changed since the AI started, so the result went on a new layer." With new layers not allowed, Keep is refused as `stale`: "The layer changed since the AI started, so Pixiful didn't replace it."
 25. **New frames are appended.** Frames output that adds frames goes after the last frame, never into the middle of an animation, and the first new frame is selected.
 26. **Minimum area.** `limits.minArea` is the smallest width × height a provider accepts; smaller areas are refused as `too-large` before paying.
 
@@ -540,8 +540,8 @@ Checked when the results arrive and again at Done:
 
 | Change since capture | Behavior |
 |---|---|
-| `editor.doc !== captured.doc`: New, Open, project load or a host `load()` | Discard the run. Toast: "Pixiful discarded the AI result because a different drawing is open." Code `stale`. |
-| Document width or height changed (resize, crop) | Discard (`stale`): "The canvas size changed while the AI was working." |
+| `editor.doc !== captured.doc`: New, Open, project load or a host `load()` | Discard the run. Toast: "A different drawing is open, so the AI result was dropped." (the one wording for it, round 5) Code `stale`. |
+| Document width or height changed (resize, crop) | Discard (`stale`): "The canvas size changed since the AI started." |
 | Target frame deleted | Discard (`stale`). |
 | Target layer deleted | `new-layer`: insert at the top. `replace`: unavailable, so offer New layer. |
 | Pixels changed under the window | Allowed. A new layer never overwrites anything, and `replace` writes onto current pixels only inside the mask. If a pixel `replace` or Edit all frames would write changed, the result goes on a new layer with a warning, or is refused as `stale` when new layers aren't allowed (ruling 24). |
@@ -688,12 +688,12 @@ The runtime classifies anything a provider throws:
 | `timeout` | Run exceeded `timeoutMs` | "{P} took too long and Pixiful stopped waiting. {P} may still bill for this request." |
 | `cancelled` | Stop | "Stopped. {P} may still bill for this request." |
 | `unavailable` | 5xx, unknown | "{P} didn't finish. Try again in a minute." |
-| `bad-response` | No image, undecodable | "{P} didn't return an image. Try again or rephrase." |
+| `bad-response` | No image, undecodable | "{P} didn't return a usable image. Try again." (round 5: other words are asked for only after a refusal or an empty result) |
 | `stale` (core) | §6.3 | As in §6.3 |
 | `policy` (core) | Host refusal, locked or hidden layer | The refusal's own reason (the existing `refused` toast) |
 | `memory` (core) | Memory or history budget | The existing `MemoryBudgetError` message |
 | `busy` (core) | A second run | Generate is disabled, with the tooltip "Already generating" |
-| `empty` (core) | Result fully transparent after clipping | "The result was empty inside the selection. Try another." |
+| `empty` (core) | Result fully transparent after clipping | "The result was empty. Try again or rephrase." |
 
 Messages never include the key, request headers or URLs that contain parameters. `detail` is hidden behind a "Details" disclosure.
 

@@ -29,7 +29,7 @@ export interface CommitTarget {
 
 const NO_LAYERS = "This app doesn't allow new layers here.";
 const NO_FRAMES = "This app doesn't allow new frames here.";
-const EMPTY = "The result was empty inside the selection. Try another.";
+const EMPTY = "The result was empty. Try again or rephrase.";
 
 /**
  * The first 4 words, ≤ 24 characters, cut between words (inside a word only when the first is longer)

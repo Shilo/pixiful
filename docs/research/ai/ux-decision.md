@@ -221,7 +221,7 @@ Error (inline, replaces the status; the field is kept)
   - The Generate rail button shows a small progress ring while a job runs, then a dot when a result is ready.
   - The live region announces `AI result ready`. Coming back to Generate restores the preview.
   - Drawing in between is allowed. Keep still uses the area and frame captured at submit.
-  - If the document was replaced or the target frame was deleted, the result is dropped with the toast `The drawing changed, so the AI result was dropped.`
+  - If the document was replaced or the target frame was deleted, the result is dropped with the toast `A different drawing is open, so the AI result was dropped.` (round 5: one wording)
 - **Provenance:** v1 sends `{ prompt, provider, model }` to the host through `onActivity` and makes no project-format change (ai-providers §0.9 rules on this). Storing it with the layer, plus a "Use this prompt" action, is a separate card.
 
 ---

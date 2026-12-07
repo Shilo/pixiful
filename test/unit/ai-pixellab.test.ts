@@ -344,6 +344,15 @@ describe("PixelLab Pixel art", () => {
     expect(times.slice(1).map((t, i) => t - times[i]!)).toEqual([2000, 3000, 4500, 6750, 8000, 8000, 8000]);
   });
 
+  it("a job that disappears (404 on its poll) says so, without blaming the words", async () => {
+    // Read again like any failed poll (it may only be late), then given up on.
+    const gone = () => json(404, { detail: "Job not found" });
+    const f = await failure({ source: raster(32, 32) }, submitted(), gone(), gone(), gone(), gone());
+    expect(f.error.code).toBe("unavailable");
+    expect(f.error.message).toBe("PixelLab lost track of this job. Try again.");
+    expect(f.error.message).not.toMatch(/words/);
+  });
+
   it("retries a failed poll on 503 but never the submit", async () => {
     const ok = await run(
       { source: raster(32, 32) },

@@ -1028,7 +1028,8 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       this.ctx.progress({ stage: "queued" });
       const job = await poll<Job>({
         signal: this.ctx.signal,
-        read: async () => (await http<Job>(this.o, url, { headers, signal: this.ctx.signal })).body,
+        // A job that is gone (404) is lost on PixelLab's side, not a request to word differently.
+        read: async () => (await http<Job>({ ...this.o, mapError: (_b, init) => (init.status === 404 ? fail("unavailable", `${LABEL} lost track of this job. Try again.`, init) : undefined) }, url, { headers, signal: this.ctx.signal })).body,
         settled: (j) => j.status !== "processing" && j.status !== undefined,
         tick: (j) => {
           const lr = j.last_response;

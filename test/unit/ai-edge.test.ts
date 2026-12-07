@@ -601,7 +601,7 @@ describe("stale and lifecycle", () => {
     await tick();
     ed.doc.resize(20, 20);
     d.resolve(solidResult(16, 16));
-    await expect(h.done).rejects.toMatchObject({ code: "stale", message: "The canvas size changed while the AI was working." });
+    await expect(h.done).rejects.toMatchObject({ code: "stale", message: "The canvas size changed since the AI started." });
   });
 
   it("a resize after the result, before Keep, refuses Keep as stale and writes nothing", async () => {
@@ -1229,7 +1229,7 @@ describe("live run fixes", () => {
     d.resolve({ images: [0, 1].map(() => ({ image: opaqueish(16, 16), fit: "exact" as const })) });
     const out = await h.done;
     const r = rt.commit(out, 0, "frames");
-    expect(r).toMatchObject({ ok: true, warning: "The layer changed while the AI was working, so the result went on a new layer." });
+    expect(r).toMatchObject({ ok: true, warning: "The layer changed since the AI started, so the result went on a new layer." });
     if (!r.ok) return;
     expect(r.layerId).not.toBe(target);
     expect(ed.doc.layers.map((l) => l.id)).toEqual([target, r.layerId]);
@@ -1254,7 +1254,7 @@ describe("live run fixes", () => {
     d.resolve({ images: [0, 1].map(() => ({ image: opaqueish(16, 16), fit: "exact" as const })) });
     const out = await h.done;
     const before = snapshot(ed);
-    expect(rt.commit(out, 0, "frames")).toEqual({ ok: false, code: "stale", message: "The layer changed while the AI was working, so Pixiful didn't replace it." });
+    expect(rt.commit(out, 0, "frames")).toEqual({ ok: false, code: "stale", message: "The layer changed since the AI started, so Pixiful didn't replace it." });
     expect(snapshot(ed)).toBe(before);
   });
 

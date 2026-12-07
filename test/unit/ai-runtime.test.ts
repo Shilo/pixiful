@@ -241,7 +241,7 @@ describe("runs", () => {
     const h = rt.start(params());
     // The provider answers after the drawing was replaced.
     ed.setDocument(new PixelDocument({ width: 16, height: 16 }));
-    await expect(h.done).rejects.toMatchObject({ code: "stale", message: "Pixiful discarded the AI result because a different drawing is open." });
+    await expect(h.done).rejects.toMatchObject({ code: "stale", message: "A different drawing is open, so the AI result was dropped." });
     expect(events.at(-1)).toMatchObject({ type: "error", code: "stale" });
   });
 
@@ -381,6 +381,21 @@ describe("failureMessage", () => {
     expect(failureMessage({ code: "rate-limit" }, "P")).toBe("P is busy or you've hit its rate limit. Try again later.");
     expect(failureMessage({ code: "unsupported" }, "P", { model: "Pixel art" })).toBe("Pixel art can't do this. Choose another model.");
     expect(failureMessage({ code: "stale", message: "The canvas size changed while the AI was working." }, "P")).toContain("canvas size");
+  });
+
+  it("asks for other words only when the words could be why (round 5)", () => {
+    // A reply that isn't an image is the provider's fault, not the prompt's.
+    expect(failureMessage({ code: "bad-response" }, "P")).toBe("P didn't return a usable image. Try again.");
+    // An empty result could be the words; there is no selection to blame.
+    expect(failureMessage({ code: "empty" }, "P")).toBe("The result was empty. Try again or rephrase.");
+    // One wording for a result dropped because another drawing is open.
+    expect(failureMessage({ code: "stale" }, "P")).toBe("A different drawing is open, so the AI result was dropped.");
+  });
+
+  it("names the total-area limit when it is what a canvas is over, not a side it would then still fail", () => {
+    const model = { ...pixelModel, kind: "pixel" as const, limits: { maxWidth: 768, maxHeight: 768, maxArea: 262_144 } };
+    const { rt, params } = setup({ models: [model] }, {}, 1024);
+    expect(rt.check(params({ model }))?.message).toBe("Fake Pixel can change up to 262,144 pixels, like 512 × 512, at once. Select a smaller area.");
   });
 });
 

@@ -13,7 +13,7 @@ import type { Viewport } from "../viewport.js";
 import type {
   AiActionInfo, AiCost, AiEditorOption, AiModelInfo, AiOptionInfo, AiOptions, AiProgress, AiProviderDefinition, AiScope,
 } from "../../ai/types.js";
-import { AiRuntime, failureMessage, type AiRunHandle, type AiRunOutcome, type AiStartParams } from "../../ai/ai-runtime.js";
+import { AiRuntime, failureMessage, STALE_DOC, type AiRunHandle, type AiRunOutcome, type AiStartParams } from "../../ai/ai-runtime.js";
 import { runParts } from "../../ai/ai-image.js";
 import { h, tip } from "../dom.js";
 import { blendOver } from "../../core/color.js";
@@ -346,7 +346,7 @@ class Surface implements AiSurface {
       this.forgetDiscarded();
       if (!this.entries.length) return;
       this.clearResults();
-      host.notify("The drawing changed, so the AI result was dropped.");
+      host.notify(STALE_DOC);
     }));
     // While a job runs or results wait, no press (mouse, pen or touch) may move the box out from under
     // them. The canvas still takes focus, so Enter and Esc work at once; pinch and panning still work.
@@ -794,7 +794,7 @@ class Surface implements AiSurface {
       if (f?.code === "cancelled") this.host.notify(failureMessage({ code: "cancelled", message: f.message }, params.provider.label));
       else if (f?.code === "stale") {
         this.clearResults();
-        this.host.notify(f.message || "The drawing changed, so the AI result was dropped.");
+        this.host.notify(f.message || STALE_DOC);
       } else this.fail(e, params, true);
     } finally {
       if (this.run === run) {
@@ -814,7 +814,7 @@ class Surface implements AiSurface {
 
   /** `ran`: the request reached the provider (a wording tip can help); otherwise it was refused before sending. */
   private fail(e: unknown, params: AiStartParams, ran = false): void {
-    const f = (e && typeof e === "object" ? e : { code: "unavailable", message: String(e) }) as { code?: string; message?: string; retryAfterMs?: number; detail?: string };
+    const f = (e && typeof e === "object" ? e : { code: "unavailable", message: String(e) }) as { code?: string; message?: string; retryAfterMs?: number; detail?: string; status?: number };
     const model = params.action ?? params.model;
     const limit = params.model.editLimits ?? params.model.limits;
     // Runtime failures already carry the plain §10 message; anything else gets one here.
@@ -824,9 +824,12 @@ class Surface implements AiSurface {
     const fix = f.code === "auth" && params.provider.auth === "key" ? "key" as const
       : f.code === "quota" && params.provider.links?.console ? "console" as const
       : ["rate-limit", "network", "timeout", "unavailable", "bad-response"].includes(f.code ?? "") ? "retry" as const : undefined;
-    const tip = ran && params.prompt && ["refused", "empty", "bad-response"].includes(f.code ?? "") ? WORDING_TIP : undefined;
+    // Other words only help when the words could be why: a refusal or an empty result, not a broken reply (round 5).
+    const tip = ran && params.prompt && ["refused", "empty"].includes(f.code ?? "") ? WORDING_TIP : undefined;
     const retryAt = f.code === "rate-limit" && f.retryAfterMs ? performance.now() + Math.min(f.retryAfterMs, 10 * 60_000) : undefined;
-    this.problem = { text, code: f.code, detail: f.detail, fix, def: params.provider, tip, retryAt };
+    // Details leads with the HTTP status when there was one.
+    const detail = [typeof f.status === "number" ? `HTTP ${f.status}` : "", f.detail ?? ""].filter(Boolean).join("\n") || undefined;
+    this.problem = { text, code: f.code, detail, fix, def: params.provider, tip, retryAt };
     // One card beside the bar says it all (announced); under another tool, or with the bar folded into the popover, a toast.
     if (!this.active || this.barInPop) this.host.notify(text, "error");
     else this.host.announce(tip ? `${text} ${tip}` : text);
