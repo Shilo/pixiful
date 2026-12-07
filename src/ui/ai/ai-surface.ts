@@ -357,6 +357,7 @@ class Surface implements AiSurface {
         // Again once the editor has moved the bar for the new size, so the row stays anchored to it (M8), after a re-render too.
         requestAnimationFrame(() => this.strip?.place());
         this.placeFloat();
+        if (this.syncRoom()) host.layout();
       });
       this.placeWatch.observe(host.app);
       // A message coming or going in the toast lane moves them clear of it.
@@ -1400,6 +1401,26 @@ class Surface implements AiSurface {
     return n && (e?.outcome.action?.input !== "frames" || e.outcome.action.insert) ? `Add ${n} frame${n === 1 ? "" : "s"}` : "Keep";
   }
 
+  /**
+   * The room between the editor's top-left and top-right groups, for the bar to take (round 6, B5):
+   * the field grows into it instead of stopping near 340 px. True when it changed.
+   */
+  private syncRoom(): boolean {
+    const app = this.host.app, bar = this.bar, ctx = bar.closest<HTMLElement>(".bar.ctx");
+    const side = (sel: string) => app.querySelector<HTMLElement>(sel);
+    const lead = side(".bar.lead"), trail = side(".bar.trail");
+    let room = "";
+    if (ctx && !this.compact() && !side(".host-controls")?.offsetHeight) {
+      const a = app.getBoundingClientRect();
+      const l = lead?.offsetWidth ? lead.getBoundingClientRect().right : a.left;
+      const r = trail?.offsetWidth ? trail.getBoundingClientRect().left : a.right;
+      room = `${Math.floor(r - l - 24 - (ctx.offsetWidth - bar.offsetWidth) - 2)}px`;
+    }
+    if (bar.style.getPropertyValue("--ai-room") === room) return false;
+    bar.style.setProperty("--ai-room", room);
+    return true;
+  }
+
   /** A compact editor (640 px or less): results stay in the bar, thumbnails open as a sheet. */
   private compact(): boolean {
     return this.host.app.clientWidth <= 640;
@@ -1696,7 +1717,8 @@ class Surface implements AiSurface {
       if (!float.length && (this.syncOn(), this.on)) parts.push(status(`On: ${this.on}`, "ai-on-layer"));
       // Try again and Generate are the same request: when it is the fix, it is the main button.
       const retry = p?.fix === "retry";
-      parts.push(chip(), deselect(), retry && lp ? lastFee() : feeEl(fee), retry ? this.again(p, true) : go());
+      // Deselect sits at the bar's end, never between the model and the price (round 6, B5).
+      parts.push(chip(), retry && lp ? lastFee() : feeEl(fee), retry ? this.again(p, true) : go(), deselect());
     }
     // In the popover (no room for the bar) everything is said in place.
     if (this.barInPop) parts.push(...float.splice(0));
@@ -1704,6 +1726,7 @@ class Surface implements AiSurface {
     this.syncFloat(float);
     if (refocus) [...this.rest.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === refocus)?.focus({ preventScroll: true });
     this.host.describe(this.bar);
+    this.syncRoom();
     this.host.layout();
     this.syncDock();
     this.syncDot();

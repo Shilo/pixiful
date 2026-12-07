@@ -12,10 +12,11 @@ const AI_STYLES = /* css */ `
  * One width in every state (idle, an action, running, an error, results): what changes inside never
  * widens the bar, so it never moves to another row and the artwork never re-zooms. The prompt keeps
  * at least 240 px (160 px compact); labels, the model chip and prices give way first (ruling 6).
+ * Round 6 (B5): the bar takes the room between the top groups (--ai-room, measured), up to 960 px.
  */
 .ai-bar {
   container: ai-bar / inline-size; display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: none;
-  inline-size: min(660px, max(540px, 50cqw), calc(100cqw - 96px));
+  inline-size: min(max(min(660px, max(540px, 50cqw)), var(--ai-room, 0px)), 960px, calc(100cqw - 96px));
 }
 .ai-rest { display: contents; }
 .ai-bar > .sep { flex: none; }
@@ -44,7 +45,7 @@ const AI_STYLES = /* css */ `
 .ai-bar:has(> .ai-warn:not([hidden])) .ai-prompt { padding-inline-end: 32px; }
 /* The armed extra: a neutral chip that names it (the One Blue Rule), × goes back to words (ruling 7). */
 .ai-act {
-  flex: 0 4 auto; min-width: 6ch; display: inline-flex; align-items: center; gap: 2px; height: var(--pixiful-ctl); padding-inline-start: 12px;
+  flex: 0 1 auto; min-width: 6ch; display: inline-flex; align-items: center; gap: 2px; height: var(--pixiful-ctl); padding-inline-start: 12px;
   border-radius: 999px; background: var(--pixiful-fill); font-weight: 500; white-space: nowrap;
 }
 .ai-act > span, .ai-chip .dropdown-content, .ai-go .ai-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

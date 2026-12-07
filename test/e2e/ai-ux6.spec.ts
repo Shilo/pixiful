@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { defaultReply, generate, mockProviders, prompt, setUpKey, sprite, type Seen } from "./ai-helpers.js";
-import { drawLine, openApp, shadow } from "./helpers.js";
+import { docToClient, drawLine, openApp, shadow } from "./helpers.js";
 
 test.use({ serviceWorkers: "block" });
 test.skip(({ browserName }) => browserName !== "chromium", "mocked network flows run once");
@@ -28,6 +28,35 @@ async function start(page: Page, handle: Parameters<typeof mockProviders>[1] = j
   await openApp(page);
   await setUpKey(page, "PixelLab", KEY);
   return seen;
+}
+
+/** A drawing to change, then back to Generate. */
+async function art(page: Page): Promise<void> {
+  await canvas(page).focus();
+  await page.keyboard.press("b");
+  await drawLine(page, [2, 2], [12, 12]);
+  await drawLine(page, [1, 28], [30, 28]);
+  await page.keyboard.press("p");
+}
+
+async function dragBox(page: Page, from: [number, number], to: [number, number]): Promise<void> {
+  const a = await docToClient(page, ...from);
+  const b = await docToClient(page, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+/** Tool options ▾ › More › an action with words, armed (not run). */
+async function arm(page: Page, name: string): Promise<void> {
+  const ed = shadow(page);
+  await ed.getByRole("button", { name: "Tool options" }).first().click();
+  const more = ed.getByRole("button", { name: "More" });
+  if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+  await ed.getByRole("radio", { name: new RegExp(`^${name}…?$`) }).click();
+  if (await ed.locator(".options-pop").count()) await page.keyboard.press("Escape");
+  await expect(ed.getByRole("group", { name: `Action: ${name}` })).toBeVisible();
 }
 
 const canvas = (page: Page) => shadow(page).locator(".stage canvas");
@@ -181,5 +210,43 @@ test.describe("Generate round 6: bugs", () => {
     await expect(offer).toBeHidden();
     await ed.getByRole("button", { name: "Keep" }).click();
     await expect(offer).toBeHidden();
+  });
+});
+
+test.describe("Generate round 6: the prompt", () => {
+  test("the field takes the bar's free width at every size, with no overflow; Deselect is the bar's last control (B5)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    const ed = shadow(page);
+    const fits = async () => {
+      expect(await ed.locator(".ai-bar").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      expect(await ed.locator(".bar.ctx").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      // Clear of the top groups on either side.
+      const c = (await ed.locator(".bar.ctx").boundingBox())!;
+      for (const side of [".bar.lead", ".bar.trail"]) {
+        const b = (await ed.locator(side).boundingBox())!;
+        expect(c.x >= b.x + b.width || c.x + c.width <= b.x || c.y >= b.y + b.height).toBe(true);
+      }
+    };
+    const width = async () => (await prompt(page).boundingBox())!.width;
+    await fits();
+    const at1280 = await width();
+    expect(at1280).toBeGreaterThan(339);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await expect.poll(width).toBeGreaterThan(at1280);
+    await fits();
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await expect.poll(width).toBeGreaterThanOrEqual(239);
+    await fits();
+    // An armed action reads in full at 1280, and with a box the Deselect × comes last.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await art(page);
+    await arm(page, "Draw in this style");
+    await dragBox(page, [4, 4], [20, 18]);
+    const cut = await ed.locator(".ai-act > span").evaluate((el) => [...el.children].some((c) => c.scrollWidth > c.clientWidth + 1));
+    expect(cut).toBe(false);
+    const last = await ed.locator(".ai-rest").evaluate((el) => (el.lastElementChild as HTMLElement).getAttribute("aria-label"));
+    expect(last).toBe("Deselect");
+    await fits();
   });
 });
