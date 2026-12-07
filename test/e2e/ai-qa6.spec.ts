@@ -724,6 +724,8 @@ test.describe("Generate round 6 QA: polish", () => {
     const ed = shadow(page);
     await generate(page, "a red apple");
     await ed.getByRole("button", { name: "Try again" }).click();
+    // The second result rebuilds the strip: measure after it lands, not a thumbnail it replaces.
+    await expect(ed.locator(".ai-strip .ai-thumb:not(.ai-pending)")).toHaveCount(2);
     const cur = ed.locator('.ai-strip .ai-thumb[aria-selected="true"]');
     await expect(cur).toBeVisible();
     expect(await cur.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth, getComputedStyle(el).paddingTop])).toEqual(["solid", "2px", "4px"]);
