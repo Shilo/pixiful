@@ -199,10 +199,8 @@ export function fillOptions(ws: Workspace, o: HTMLElement, full: boolean, hostNa
         act("rotate", "Rotate 90°", () => ed.transform("rotate"), "xf"),
       );
       if (ed.selection && !ed.floating) {
-        actions.append(
-          act("crop", "Crop to selection", () => ed.cropToSelection(), "xf"),
-          act("trash", "Erase selection (Delete)", () => ed.deleteSelection()),
-        );
+        if (ed.doc.can("canvasSize")) actions.append(act("crop", "Crop to selection", () => ed.cropToSelection(), "xf"));
+        actions.append(act("trash", "Erase selection (Delete)", () => ed.deleteSelection()));
       }
     }
     if (ed.selection && !ed.floating) actions.append(act("close", `Deselect (${mod}D)`, () => ed.deselect()));

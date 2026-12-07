@@ -1448,9 +1448,8 @@ export class Editor {
   cropToSelection(): void {
     if (!this.selection) return;
     this.commitFloating();
-    const b = this.selection.bounds;
-    this.selection = null;
-    this.doc.crop(b);
+    // The resize change clears the selection; a refused crop keeps it.
+    this.doc.crop(this.selection.bounds);
   }
 
   // ------------------------------------------------------------------ clipboard
