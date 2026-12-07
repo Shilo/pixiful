@@ -1492,6 +1492,14 @@ class Surface implements AiSurface {
     const chip = () => {
       if (!choice) return null;
       const b = this.chipEl;
+      // An armed action every model runs the same way: the model isn't a choice here, so its options take the chip's place (none: no chip).
+      if (a && this.sameOnEveryModel(a)) {
+        if (!a.options?.length) return null;
+        b.setAttribute("aria-label", `${a.label} options`);
+        b.firstElementChild!.textContent = "Options";
+        b.dataset.tip = tip(`${a.label} options`, undefined, this.changed().join(", ") || undefined);
+        return b;
+      }
       const name = this.modelName(choice);
       b.setAttribute("aria-label", `Model: ${name}`);
       b.firstElementChild!.textContent = name;
@@ -1727,6 +1735,15 @@ class Surface implements AiSurface {
     const fee = price(c.def.costLabel, hint, n);
     const line = fee ? `${fee}${c.def.costLabel ? "" : / per \w+/.exec(hint ?? "")?.[0] ?? ""}` : hint ?? `Billed by ${c.def.label}`;
     return n > 1 ? `${line} · Runs in ${n} parts` : line;
+  }
+
+  /** True when every model of the chosen provider that offers `a` offers the same action (the model doesn't change it). */
+  private sameOnEveryModel(a: AiActionInfo): boolean {
+    const c = this.choice;
+    const models = this.catalog.find((x) => x.def === c?.def)?.models ?? [];
+    const all = models.flatMap((m) => m.actions?.filter((x) => x.id === a.id) ?? []);
+    const one = JSON.stringify(a);
+    return all.length > 1 && all.every((x) => JSON.stringify(x) === one);
   }
 
   /** How many runs `a` takes on this animation (more frames than one run takes run in parts, round 5); else 1. */

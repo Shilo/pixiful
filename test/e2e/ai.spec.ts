@@ -1186,6 +1186,34 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(ed.getByRole("combobox", { name: "Outline" }).locator("option:checked")).toHaveText("No outline");
   });
 
+  test("an armed action that every model runs the same way shows its options in the model chip's place", async ({ page }) => {
+    const seen = await start(page);
+    await art(page);
+    const ed = shadow(page);
+    const chip = ed.locator(".ai-chip");
+    /** Chosen in More, not run (pickAction presses Apply for one without words). */
+    const arm = async (name: string) => {
+      await options(page).click();
+      const more = ed.getByRole("button", { name: "More" });
+      if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+      await ed.getByRole("radio", { name: `${name}…` }).click();
+      await page.keyboard.press("Escape");
+      await expect(ed.getByRole("group", { name: `Action: ${name}` })).toBeVisible();
+    };
+    // Reduce colors is the same call on Fast, Better and Best: the model isn't a choice here, its options are.
+    await arm("Reduce colors");
+    await expect(chip).toHaveAccessibleName("Reduce colors options");
+    await expect(chip).toHaveText("Options");
+    await chip.click();
+    await expect(ed.getByRole("combobox", { name: "Colors to use" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // Convert to pixel art differs by model: the model chip stays.
+    await ed.getByRole("group", { name: "Action: Reduce colors" }).getByRole("button", { name: "Clear" }).click();
+    await arm("Convert to pixel art");
+    await expect(chip).toHaveAccessibleName("Model: PixelLab · Fast");
+    expect(generations(seen)).toHaveLength(0);
+  });
+
   test("Edit all frames on more frames than one run takes shows the price of every part, then runs them in turn", async ({ page }) => {
     // Each edit-animation-v2 call answers one frame per frame sent.
     const seen = await start(page, (req) => {
