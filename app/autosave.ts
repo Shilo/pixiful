@@ -87,10 +87,29 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
 
 export const loadAutosave = async (): Promise<Autosave | null> => recoveryRecord(await tx("readonly", (s) => s.get(KEY)));
 
-/** Stores the current document; keeps the record it replaces (if from another document) as "previous". */
-export async function storeAutosave(v: Autosave, known: KnownRecord | null): Promise<void> {
+/**
+ * A record as the Document menu knows it: everything but the project, which is read only to preview
+ * or recover it.
+ */
+export type RecordInfo = Omit<Autosave, "project"> & { project?: string };
+
+/** The record without its project: what a write reports, so nobody reads "previous" back to list it. */
+export const recordInfo = ({ project: _, ...info }: Autosave): RecordInfo => info;
+
+/**
+ * What a store did to "previous": the record it moved there, null when it left "previous" alone, or
+ * undefined when that is not known (the record was already stored by an earlier attempt).
+ */
+export type MovedRecord<T = Autosave> = T | null | undefined;
+
+/**
+ * Stores the current document; keeps the record it replaces (if from another document) as "previous".
+ * Resolves with that record, so the caller knows "previous" without reading it back.
+ */
+export async function storeAutosave(v: Autosave, known: KnownRecord | null): Promise<MovedRecord> {
   const expected = await withText(known);
   let stored = false;
+  let moved: MovedRecord = null;
   await tx("readwrite", (s) => {
     const get = s.get(KEY);
     get.onsuccess = () => {
@@ -98,15 +117,20 @@ export async function storeAutosave(v: Autosave, known: KnownRecord | null): Pro
       // Already stored (a worker committed it and then stopped before it could answer).
       if (prev && sameRecord(prev, v)) {
         stored = true;
+        moved = undefined;
         return;
       }
       if (prev?.docId === v.docId && !sameRecord(prev, expected)) return;
-      if (prev && prev.docId !== v.docId) s.put(prev, PREVIOUS);
+      if (prev && prev.docId !== v.docId) {
+        s.put(prev, PREVIOUS);
+        moved = prev;
+      }
       s.put(v, KEY);
       stored = true;
     };
   });
   if (!stored) throw new RecoveryConflict("Another tab changed this recovery copy.");
+  return moved;
 }
 
 /** The previous drawing's record, if any (the one replaced when another drawing was started or opened). */
