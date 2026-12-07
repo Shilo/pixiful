@@ -176,8 +176,17 @@ export function run(opts: RunOptions = {}): Row[] {
           const warm = new Compositor(doc);
           const active = doc.layers[layers >> 1]!.id;
           impls.push(["cold", (r) => void new Compositor(doc).composite(frameId, out, r)]);
-          impls.push(["tiles", (r) => void warm.composite(frameId, out, r)]);
+          // Its own compositor: a call with no active layer frees the below-active cache of `warm`.
+          const tiles = new Compositor(doc);
+          impls.push(["tiles", (r) => void tiles.composite(frameId, out, r)]);
           impls.push(["tiles+below", (r) => void warm.composite(frameId, out, r, active)]);
+          // "below build": warm summaries, the below-active cache freed before each call, so the call
+          // allocates and fills it (a stroke's first composite after the cache was released).
+          const fresh = new Compositor(doc);
+          impls.push(["below build", (r) => {
+            fresh.releaseBelow();
+            fresh.composite(frameId, out, r, active);
+          }]);
         }
         const kinds: Array<[string, Rect | undefined]> = [["full", undefined]];
         for (const d of [64, 512]) if (d < w && d < h) kinds.push([`dirty ${d}`, { x: (w - d) >> 1, y: (h - d) >> 1, w: d, h: d }]);
