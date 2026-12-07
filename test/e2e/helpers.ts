@@ -100,6 +100,19 @@ export async function screenAt(page: Page, x: number, y: number, opts: { host?: 
   }, [opts.host ?? "pixiful-editor", x, y, opts.at ?? "center"] as const);
 }
 
+/**
+ * Waits until editors mounted so far have tried WebGL 2: without a spare context an editor draws
+ * its first frame with Canvas 2D and is promoted in idle time after that frame (`BackendLifecycle`:
+ * `requestIdleCallback`, or 50 ms later without it), scheduled the same way before this one.
+ */
+export async function afterPromotion(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => {
+    const idle = (globalThis as { requestIdleCallback?: (fn: () => void) => number }).requestIdleCallback;
+    if (idle) idle(() => done());
+    else setTimeout(done, 60);
+  })));
+}
+
 /** The render backend an editor draws with (`data-renderer` on its stage). */
 export async function rendererOf(page: Page, host = "pixiful-editor"): Promise<string | undefined> {
   return page.evaluate((hostSel) => (document.querySelector(hostSel)?.shadowRoot?.querySelector(".stage") as HTMLElement | null)?.dataset.renderer, host);

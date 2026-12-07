@@ -10,7 +10,7 @@
  * PE_EDGE=1 --project=msedge (playwright.config.ts).
  */
 import { expect, test, type Page } from "@playwright/test";
-import { openApp, rendererOf, shadow } from "./helpers.js";
+import { afterPromotion, openApp, rendererOf, shadow } from "./helpers.js";
 
 const W = 61, H = 47;
 
@@ -32,6 +32,7 @@ async function openWith(page: Page, renderer: string) {
     const el = document.querySelector("pixiful-editor") as unknown as { getController(): Promise<{ load(i: unknown): unknown }> };
     (await el.getController()).load({ width: w, height: h, layers: [{ key: "l" }], frames: [{ key: "f" }], cels: [{ layer: "l", frame: "f", width: w, height: h, data }], target: { layer: "l", frame: "f" } });
   }, [W, H] as const);
+  await afterPromotion(page);
   await settle(page);
   return app;
 }
@@ -319,12 +320,48 @@ async function addEditor(page: Page, id: string) {
     document.body.append(el);
     await el.ready;
   }, id);
+  await afterPromotion(page);
 }
 
 /** Live WebGL contexts in the page-wide budget. */
 function liveContexts(page: Page) {
   return page.evaluate(() => (globalThis as unknown as Record<symbol, { live: Set<object> } | undefined>)[Symbol.for("pixiful.webgl-contexts")]?.live.size ?? 0);
 }
+
+test("a mounted editor draws its first frame with Canvas 2D and reaches WebGL 2 right after, drawn in the swap's own task", async ({ page }) => {
+  await openWith(page, "webgl2");
+  test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
+  // The app's editor was promoted too, and shows its artwork exactly.
+  expect(await rendererOf(page)).toBe("webgl2");
+  expect((await opaqueMismatches(page)).wrong).toBe(0);
+  const r = await page.evaluate(async () => {
+    const el = document.createElement("pixiful-editor") as HTMLElement & { options: object; ready: Promise<void> };
+    el.style.cssText = "position:fixed;left:0;top:0;width:300px;height:200px;z-index:50";
+    el.options = { width: 8, height: 8 };
+    document.body.append(el);
+    await el.ready;
+    const t0 = performance.now();
+    const stage = el.shadowRoot!.querySelector(".stage") as HTMLElement;
+    const canvas = stage.querySelector("canvas")!;
+    const read = (canvas as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray>)[Symbol.for("pixiful.readScreen")]!;
+    const center = () => [...read(canvas.width >> 1, canvas.height >> 1, 1, 1)];
+    const atReady = stage.dataset.renderer;
+    // Read in the task that swapped (a mutation observer runs before that task ends): the GPU
+    // canvas already holds the frame, so no blank frame can be presented.
+    const swapped = atReady === "canvas2d" ? await new Promise<{ kind?: string; px: number[]; ms: number }>((done) => {
+      new MutationObserver((_, mo) => {
+        mo.disconnect();
+        done({ kind: stage.dataset.renderer, px: center(), ms: performance.now() - t0 });
+      }).observe(stage, { attributeFilter: ["data-renderer"] });
+    }) : null;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return { atReady, swapped, after: center() };
+  });
+  expect(r.atReady).toBe("canvas2d");
+  expect(r.swapped?.kind).toBe("webgl2");
+  expect(r.swapped!.ms).toBeLessThan(1000);
+  expect(r.swapped!.px).toEqual(r.after);
+});
 
 test("editors beyond the page budget of two WebGL contexts draw with Canvas 2D", async ({ page }) => {
   await openWith(page, "webgl2");
@@ -334,8 +371,12 @@ test("editors beyond the page budget of two WebGL contexts draw with Canvas 2D",
   expect(await rendererOf(page)).toBe("webgl2");
   expect(await rendererOf(page, "#second")).toBe("webgl2");
   expect(await rendererOf(page, "#third")).toBe("canvas2d");
-  // A disconnected editor frees its context for the next one.
+  // A disconnected editor frees its slot: the editor refused for the budget takes it.
   await page.evaluate(() => document.querySelector("#second")!.remove());
+  await expect.poll(() => rendererOf(page, "#third")).toBe("webgl2");
+  expect(await liveContexts(page)).toBe(2);
+  // A removed editor's context is kept for the next one, which takes it at mount.
+  await page.evaluate(() => document.querySelector("#third")!.remove());
   await settle(page);
   await addEditor(page, "fourth");
   expect(await rendererOf(page, "#fourth")).toBe("webgl2");
@@ -454,6 +495,7 @@ test("after a context loss, an editor that had WebGL 2 gets it back on show and 
     document.body.append(el);
     await el.ready;
   });
+  await afterPromotion(page);
   expect(await rendererOf(page, "#late")).toBe("canvas2d");
   await page.evaluate(() => document.querySelector("#late")!.remove());
   await lose("restoreContext");
@@ -657,7 +699,7 @@ test("an editor that adopts the spare context of one whose WebGL 2 stood by hidd
     el.options = { width: 8, height: 8 };
     document.body.append(el);
     await el.ready;
-  }, [id, css] as const);
+  }, [id, css] as const).then(() => afterPromotion(page));
   const layerDisplay = (sel: string) => page.evaluate((sel) => {
     const stage = document.querySelector(sel)!.shadowRoot!.querySelector(".stage")!;
     const layer = stage.querySelector(":scope > div[aria-hidden]") as HTMLElement | null;

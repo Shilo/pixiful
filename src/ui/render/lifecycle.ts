@@ -1,8 +1,9 @@
 /**
  * The render backend lifecycle of one editor (ADR-0009): which backend draws, and when it changes.
  *
- * - Creation: WebGL 2 synchronously at mount, WebGPU in the background (the backend drawing now
- *   stays until its device is ready, then it swaps in within the same task), Canvas 2D otherwise.
+ * - Creation: a spare WebGL 2 context is adopted at mount; otherwise Canvas 2D draws the first
+ *   frame and WebGL 2 is promoted in idle time after it is painted. WebGPU loads in the background
+ *   (the backend drawing now stays until its device is ready, then it swaps in within the same task).
  * - Losses: a WebGL 2 context loss demotes to Canvas 2D at once and promotes back after a restore,
  *   at most `LOSS_RETRIES` times; a lost WebGPU device is replaced, then given up for WebGL 2.
  * - Suspend (hidden page, stage without size) and park (scrolled out of view for `offscreenMs`)
@@ -23,6 +24,7 @@ import {
   type BackendHost, type BackendKind, type GpuBackend, type GpuProvider, type Refusal, type ReleaseReason, type RenderBackend, type RendererPreference,
 } from "./backend.js";
 import { Canvas2DBackend } from "./canvas2d.js";
+import { browserIdle } from "./frame-source.js";
 import { webgl2Provider } from "./webgl2.js";
 
 /** What the lifecycle needs from the façade. */
@@ -60,6 +62,8 @@ export interface LifecycleOptions {
   key: object;
   /** Replaces the browser's providers (tests). */
   providers?: Partial<Providers>;
+  /** Schedules the first WebGL 2 promotion (tests). Default: idle time after the next frame is painted. */
+  promote?: (fn: () => void) => void;
 }
 
 /** How long a stage stays out of view before its GPU backend is released (page-wide, host-tunable). */
@@ -133,6 +137,13 @@ export class BackendLifecycle {
   /** Why WebGL 2 is not in use, or null. */
   #gpuRefusal: Refusal | null = null;
   #loss = new LossPolicy();
+  /**
+   * The first WebGL 2 promotion is scheduled. Creating a page's first context costs 30–40 ms in
+   * Firefox and WebKit, so without a spare context the mount's first frame is drawn with Canvas 2D
+   * and WebGL 2 swaps in right after it is painted. It does nothing for an editor parked, hidden or
+   * removed by then (a parked one takes WebGL 2 on return, a hidden one on show).
+   */
+  #promoting: boolean;
   #destroyed = false;
   readonly #host: LifecycleHost;
 
@@ -156,22 +167,36 @@ export class BackendLifecycle {
     // it takes no WebGL context on the way.
     const drewWebGPU = !!this.#webgpu && chain.includes("webgpu") && !!contextRegistry().webgpu?.has(this.#key);
     this.#resumeWebGPU = drewWebGPU && asleep;
-    const gpu = this.#gpuAllowed && !asleep && !drewWebGPU ? this.#createGpu() : null;
+    // WebGL 2 now when a removed editor's context is spare (adopting it costs about 1 ms), else it is
+    // promoted after the first frame; a sleeping editor creates it on show.
+    const promoting = this.#gpuAllowed && !asleep && !drewWebGPU;
+    const gpu = promoting && contextRegistry().spares?.size ? this.#createGpu() : null;
     // WebGPU: explicit, or `auto` once WebGL 2 was refused (or may be, for an editor still asleep).
     // It loads in the background while the next backend of the chain draws, and swaps in when ready.
-    const webgpu = drewWebGPU || wantsWebGPU(this.#preference, gpu ? "webgl2" : "canvas2d", !!this.#webgpu);
+    const webgpu = drewWebGPU || wantsWebGPU(this.#preference, promoting ? "webgl2" : "canvas2d", !!this.#webgpu);
     if (!webgpu && !this.#webgpu) this.#webgpuGivenUp = true;
     // Over a GPU canvas the top canvas is a transparent vector layer, and a context's alpha cannot
-    // change later. Take it transparent when a GPU backend runs or may run (WebGPU once ready, WebGL 2
-    // once the document or the page fits it; Canvas 2D standing in paints an opaque bed on it);
-    // otherwise keep today's opaque canvas.
-    if (gpu || webgpu || (this.#gpuAllowed && (asleep || this.#gpuRefusal === "texture-size"))) canvas.getContext("2d", { alpha: true });
-    else this.#gpuAllowed = false;
+    // change later. Take it transparent when a GPU backend may run (Canvas 2D standing in paints an
+    // opaque bed on it); otherwise keep today's opaque canvas.
+    if (this.#gpuAllowed || webgpu) canvas.getContext("2d", { alpha: true });
     this.suspended = asleep;
     host.setPrefetch(!asleep);
     // A GPU backend shows its canvas (an adopted spare context may have stood by hidden).
     gpu?.setVisible(true);
     this.backend = asleep ? idleBackend(vector) : gpu ?? this.#makeCanvas2D();
+    // The promotion runs in idle time after the next frame is painted (a frame callback runs before
+    // its paint), so pending input goes first; without `requestIdleCallback` (Safari) 50 ms later.
+    // A gesture in progress puts it off again. Refused for good (software rendering, no WebGL 2),
+    // the editor never asks again; refused for the budget, it waits for a slot.
+    const schedule = opts.promote ?? ((fn: () => void) => requestAnimationFrame(() => browserIdle()(fn)));
+    const promote = (): void => {
+      if (!this.#promoting || this.#destroyed) return;
+      if (host.busy()) return schedule(promote);
+      this.#promoting = false;
+      this.#tryGpu();
+      if (this.#gpuRefusal === "caveat" || this.#gpuRefusal === "unsupported") this.#gpuAllowed = false;
+    };
+    if ((this.#promoting = promoting && !gpu)) schedule(promote);
   }
 
   /** Starts WebGPU in the background when wanted (once the façade is wired and has drawn). */
@@ -222,7 +247,7 @@ export class BackendLifecycle {
       this.#swap(this.#makeCanvas2D());
       this.#release(gpu, "replaced");
       this.gpu = null;
-    } else if (!gpu || gpu.kind !== "webgpu") this.#tryGpu();
+    } else if (!this.#promoting && (!gpu || gpu.kind !== "webgpu")) this.#tryGpu();
   }
 
   /**
@@ -282,7 +307,7 @@ export class BackendLifecycle {
     const gpu = this.gpu;
     // A backend standing by (lost awaiting a restore, or held back for a too-large screen) counts
     // too: `tryGpu` decides on return whether it may be used.
-    this.#parkedKind = gpu ? gpu.kind : this.#webgpuJob.pending || this.#heldWebGPU ? "webgpu" : null;
+    this.#parkedKind = gpu ? gpu.kind : this.#webgpuJob.pending || this.#heldWebGPU ? "webgpu" : this.#promoting ? "webgl2" : null;
     this.#webgpuJob.cancel();
     this.#dropHeld();
     if (!gpu) return;
@@ -412,7 +437,7 @@ export class BackendLifecycle {
 
   /** True when this editor should be on WebGPU now: explicit, or `auto` without WebGL 2. */
   #wantsWebGPU(): boolean {
-    const now = this.gpu?.kind ?? this.backend.kind;
+    const now = this.#promoting ? "webgl2" : this.gpu?.kind ?? this.backend.kind;
     return !this.#webgpuGivenUp && wantsWebGPU(this.#preference, now === "webgl2" ? "webgl2" : "canvas2d", !!this.#webgpu);
   }
 

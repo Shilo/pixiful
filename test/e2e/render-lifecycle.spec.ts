@@ -7,7 +7,7 @@
  * The WebGPU tests skip where the browser cannot create a device (run with PE_EDGE=1 --project=msedge).
  */
 import { expect, test, type Page } from "@playwright/test";
-import { docToClient, openApp, rendererOf, shadow } from "./helpers.js";
+import { afterPromotion, docToClient, openApp, rendererOf, shadow } from "./helpers.js";
 
 type Controller = { load(i: unknown): unknown };
 
@@ -32,6 +32,7 @@ async function openDoc(page: Page, renderer: string, opts: { w?: number; h?: num
       target: { layer: "top", frame: "f0" },
     });
   }, { w: opts.w ?? 61, h: opts.h ?? 47, frames: opts.frames ?? 1 });
+  await afterPromotion(page);
   await settle(page);
 }
 
@@ -107,6 +108,7 @@ async function addEditor(page: Page, id: string) {
     document.body.append(el);
     await el.ready;
   }, id);
+  await afterPromotion(page);
 }
 
 /** The viewport's frame source (internal: `el.ws.viewport.source`), for cache checks. */
