@@ -29,11 +29,10 @@ async function savedKeyWithoutNotice(page: Page): Promise<void> {
   }, KEY);
 }
 
-/** Tool options ▾ › Other models › a model. */
+/** Tool options ▾ › Model › a model (round 5 dropped the Other models fold: PixelLab's three tiers sit side by side). */
 async function pickModel(page: Page, name: string): Promise<void> {
   const ed = shadow(page);
   await ed.getByRole("button", { name: "Tool options" }).first().click();
-  await ed.getByRole("button", { name: "Other models" }).click();
   await ed.getByRole("radio", { name, exact: true }).click();
   await page.keyboard.press("Escape");
 }
@@ -120,7 +119,9 @@ test.describe("Generate tool", () => {
     expect(seen[0]!.headers.authorization).toBe(`Bearer ${KEY}`);
     await expect(prompt(page)).toBeFocused();
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what to draw");
-    await expect(ed.locator(".toast").getByText("AI is ready. Generate is at the end of your tools (P).")).toBeVisible();
+    // No first-run toast (round 5, ruling 13): the selected rail button and the focused prompt say it, and Try one carries the tip.
+    await expect(ed.locator(".toast").getByText(/AI is ready/)).toHaveCount(0);
+    await expect(ed.locator('[data-tool="generate"]')).toHaveAttribute("aria-pressed", "true");
     // The Edit row now selects the tool, and P works from the canvas.
     await ed.locator(".stage canvas").focus();
     await page.keyboard.press("b");
@@ -257,7 +258,7 @@ test.describe("Generate tool", () => {
     await openApp(page);
     await setUpKey(page, "PixelLab", KEY);
     const ed = shadow(page);
-    await pickModel(page, "Pixel art Pro");
+    await pickModel(page, "Best");
     await generate(page, "a knight", "send");
     await expect(ed.locator(".ai-status").getByText(/2nd in line/)).toBeVisible();
     await expect(ed.locator('[data-tool="generate"]')).toHaveAttribute("data-ai-state", "running");
@@ -283,7 +284,7 @@ test.describe("Generate tool", () => {
     const options = ed.getByRole("button", { name: "Tool options" }).first();
     // An empty canvas has nothing for More to change: no list at all.
     await options.click();
-    await expect(ed.getByRole("radio", { name: "Pixel art", exact: true })).toBeVisible();
+    await expect(ed.getByRole("radio", { name: "Fast", exact: true })).toBeVisible();
     await expect(ed.getByRole("button", { name: "More" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await drawSomething(page);
@@ -308,7 +309,7 @@ test.describe("Generate tool", () => {
     expect(await undoLabel(page)).toBe("Remove background");
     // Keep goes back to plain Draw from words.
     await expect(ed.getByRole("group", { name: /^Action:/ })).toBeHidden();
-    await expect(ed.locator(".ai-go")).toHaveAccessibleName("Generate");
+    await expect(ed.locator(".ai-go")).toHaveAccessibleName(/^Generate(, |$)/);
 
     // More stays open as it was left, for the rest of the session.
     await options.click();
@@ -321,13 +322,20 @@ test.describe("Generate tool", () => {
     await ed.getByRole("radio", { name: "Make it move" }).click();
     await page.keyboard.press("Escape");
     await generate(page, "walking");
-    await expect(ed.locator(".ai-count")).toHaveText("4 frames");
-    await expect(ed.locator(".ai-pill")).toHaveText(/^Adds 4 frames after frame 1 · Enter to add · Esc to discard( · Hold \\ to compare)?$/);
-    // ‹ › step through the frames (the loop stops on the one shown).
-    await ed.getByRole("button", { name: "Next frame" }).click();
-    await expect(ed.locator(".ai-count")).toHaveText("Frame 2 of 4");
+    // Round 5 (ruling 9): the frames play as a loop with ❚❚; the main button says how many it adds, its tip where.
+    await expect(ed.locator(".ai-frames-at")).toHaveText("4 frames");
+    const add = ed.getByRole("button", { name: "Add 4 frames" });
+    await expect(add).toHaveAttribute("data-tip", /Adds 4 frames after frame 1/);
+    await ed.getByRole("button", { name: "Pause" }).click();
+    await expect(ed.getByRole("button", { name: "Play" })).toBeVisible();
+    await expect(ed.locator(".ai-frames-at")).toHaveText(/^Frame \d of 4$/);
+    // ← → step through the frames while it stands still.
+    const at = Number((await ed.locator(".ai-frames-at").textContent())!.match(/\d/)![0]);
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(ed.locator(".ai-frames-at")).toHaveText(`Frame ${(at % 4) + 1} of 4`);
     const frames = (await project(page)).frames;
-    await ed.getByRole("button", { name: "Add frames" }).click();
+    await add.click();
     await expect.poll(async () => (await project(page)).frames).toBe(frames + 4);
   });
 
@@ -393,8 +401,9 @@ test.describe("Generate tool", () => {
     const ed = shadow(page);
     await generate(page, "a cat", "send");
     await expect(ed.locator(".ai-float-text")).toContainText("Your PixelLab account is out of credit.");
-    // Beside the bar the full message sits in the float, so no toast repeats it.
-    await expect(ed.locator(".ai-status")).toHaveText("Out of credit");
+    // Beside the bar the full message sits in the card, so no toast repeats it; the field keeps a ⚠ (round 5, ruling 5).
+    await expect(ed.locator(".ai-warn")).toBeVisible();
+    await expect(ed.locator(".ai-status")).toHaveCount(0);
     await expect(ed.locator(".toast").filter({ hasText: "Your PixelLab account is out of credit." })).toHaveCount(0);
     const link = ed.getByRole("link", { name: "Open PixelLab" });
     await expect(link).toBeVisible();
@@ -564,16 +573,17 @@ test.describe("Generate tool: guards and recovery", () => {
       return defaultReply(req);
     });
     const ed = shadow(page);
-    // Each provider's first model shows; the rest are folded under Other models.
+    // Round 5 (ruling 12): PixelLab's tiers sit side by side (Fast | Better | Best), with no Other models fold.
     await ed.getByRole("button", { name: "Tool options" }).first().click();
-    await expect(ed.getByRole("radio", { name: "Pixel art Pro", exact: true })).toHaveCount(0);
+    await expect(ed.getByRole("radiogroup", { name: "Model" }).getByRole("radio")).toHaveText(["Fast", "Better", "Best"]);
+    await expect(ed.getByRole("button", { name: "Other models" })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await pickModel(page, "Pixel art Pro");
-    // The chip names the model; where it sends and the cost are in its tooltip.
-    await expect(ed.locator(".ai-chip")).toHaveText("Pixel art Pro");
-    await expect(ed.locator(".ai-chip")).toHaveAttribute("data-tip", /Sends to PixelLab/);
-    // Pro costs 10–25 times the default: the price is on Generate itself (R6).
-    await expect(ed.locator(".ai-go")).toHaveAccessibleName("Generate, ≈ $0.08–0.15");
+    await pickModel(page, "Best");
+    // The chip names provider and tier; its tip has the price and the balance.
+    await expect(ed.locator(".ai-chip")).toHaveText("PixelLab · Best");
+    await expect(ed.locator(".ai-chip")).toHaveAttribute("data-tip", /≈.8–15¢.per.run.·.\$24\.21.credits/);
+    // One price format, beside Generate and read with it (ruling 11).
+    await expect(ed.locator(".ai-go")).toHaveAccessibleName("Generate, ≈ 8–15¢");
     await generate(page, "a knight");
     await expect(ed.locator(".ai-count")).toHaveText("1 of 3");
     await ed.getByRole("button", { name: "Next result" }).click();
@@ -670,7 +680,8 @@ test.describe("Generate tool: guards and recovery", () => {
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     const p = await docToClient(page, 24, 24);
     await page.touchscreen.tap(p.x, p.y);
-    await expect(ed.locator(".ai-pill")).toHaveClass(/ai-flash/);
+    // Round 5: Keep itself flashes (the hint under the art is gone).
+    await expect(ed.getByRole("button", { name: "Keep" })).toHaveClass(/ai-flash/);
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     await ed.getByRole("button", { name: "Keep" }).click();
     // The box was not dropped by the tap: Keep wrote inside it only.
@@ -759,19 +770,21 @@ test.describe("Generate tool: retry and style words", () => {
     await setUpKey(page, "PixelLab", KEY);
     const ed = shadow(page);
     await generate(page, "a cat");
-    // The bar keeps a short word and the model chip; the sentence and Try again are beside it, and Generate steps aside (H3).
-    const again = ed.locator(".ai-float .ai-again");
-    await expect(ed.locator(".ai-status.ai-error")).toHaveText("Busy");
+    // Round 5 (ruling 5): the field keeps a ⚠, the sentence is in one card beside the bar, and the main button is Try again.
+    const again = ed.locator(".ai-bar .ai-go.ai-again");
+    await expect(ed.locator(".ai-warn")).toBeVisible();
     await expect(ed.locator(".ai-float-text")).toContainText("PixelLab is busy or you've hit its rate limit.");
+    await expect(ed.locator(".ai-float .ai-again")).toHaveCount(0);
     await expect(ed.locator(".ai-chip")).toBeVisible();
-    await expect(ed.locator(".ai-go")).toHaveCount(0);
+    await expect(again).toHaveClass(/primary/);
+    // The prompt keeps its 240 px however the bar fills (ruling 6).
     const field = await ed.locator(".ai-prompt").boundingBox();
-    expect(field!.width).toBeGreaterThanOrEqual(179);
-    await expect(again).toHaveAccessibleName(/^Try again in [12] s$/);
+    expect(field!.width).toBeGreaterThanOrEqual(239);
+    await expect(again).toHaveAccessibleName(/^Try again in [12] s, ≈ 1–2¢$/);
     // Still focusable while it counts down, saying why (A6).
     await expect(again).toHaveAttribute("aria-disabled", "true");
     limited = false;
-    await expect(again).toHaveAccessibleName("Try again", { timeout: 5000 });
+    await expect(again).toHaveAccessibleName("Try again, ≈ 1–2¢", { timeout: 5000 });
     await expect(again).not.toHaveAttribute("aria-disabled");
     await again.click();
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
@@ -780,7 +793,7 @@ test.describe("Generate tool: retry and style words", () => {
     expect(posts[1]!.body).toBe(posts[0]!.body);
   });
 
-  test("PixelLab's style choices read as an artist would; a changed one shows as a bar chip that resets", async ({ page }) => {
+  test("PixelLab's style choices read as an artist would; a changed one puts a dot on ▾ that names it", async ({ page }) => {
     const seen = await mockProviders(page);
     await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
     await openApp(page);
@@ -793,17 +806,27 @@ test.describe("Generate tool: retry and style words", () => {
     await outline.selectOption({ label: "No outline" });
     await ed.getByRole("combobox", { name: "View" }).selectOption({ label: "Side" });
     await page.keyboard.press("Escape");
-    const chip = ed.getByRole("group", { name: "Options: No outline, Side" });
-    await expect(chip).toHaveText("No outline · Side");
+    // Round 5 (ruling 6): no option chips in the bar; a dot on ▾, whose tip names what isn't the default.
+    await expect(ed.getByRole("group", { name: /^Options:/ })).toHaveCount(0);
+    const trigger = ed.getByRole("button", { name: "Tool options" }).first();
+    await expect(ed.locator(".app")).toHaveClass(/\bai-set\b/);
+    await expect(trigger).toHaveAttribute("data-tip", /Generate · No outline, Side/);
+    const dot = await trigger.locator(".dropdown-chevron").evaluate((el) => getComputedStyle(el, "::after").content);
+    expect(dot).toBe('""');
+    // The words keep their room: at least 240 px with settings changed.
+    expect((await prompt(page).boundingBox())!.width).toBeGreaterThanOrEqual(239);
     await generate(page, "a cat");
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     const body = JSON.parse(generations(seen)[0]!.body) as { outline?: string; view?: string };
     expect([body.outline, body.view]).toEqual(["lineless", "side"]);
     await ed.getByRole("button", { name: "Discard" }).click();
-    await chip.getByRole("button", { name: "Reset options" }).click();
-    await expect(chip).toHaveCount(0);
-    // Focus goes on in the field, not to the page (A2).
-    await expect(ed.locator(".ai-prompt")).toBeFocused();
+    await trigger.click();
+    await ed.locator("#ai-options").click();
+    await ed.getByRole("combobox", { name: "Outline" }).selectOption({ label: "Automatic" });
+    await ed.getByRole("combobox", { name: "View" }).selectOption({ label: "Automatic" });
+    await page.keyboard.press("Escape");
+    await expect(ed.locator(".app")).not.toHaveClass(/\bai-set\b/);
+    await expect(trigger).toHaveAttribute("data-tip", /Generate$/);
   });
 });
 
@@ -859,7 +882,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
       await expect(ed.locator(".options-pop")).toHaveCount(0);
       return;
     }
-    await ed.getByRole("radio", { name, exact: true }).click();
+    // A row that shows its options first ends in "…" (round 5).
+    await ed.getByRole("radio", { name: new RegExp(`^${name}…?$`) }).click();
     if (await ed.locator(".options-pop").count()) await page.keyboard.press("Escape");
     await expect(ed.locator(".options-pop")).toHaveCount(0);
     // An action without words runs with Generate; one with words waits for them.
@@ -891,7 +915,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(await view()).toBe(zoom);
     fail = true;
     await generate(page, "walking slowly to the left");
-    await expect(bar.locator(".ai-error")).toBeVisible();
+    await expect(bar.locator(".ai-warn")).toBeVisible();
     expect(await size()).toEqual(idle);
     expect(await view()).toBe(zoom);
     fail = false;
@@ -902,11 +926,11 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(await view()).toBe(zoom);
     // Results (‹ 1 of 3 ›, Try again, Discard, Keep) fit the same bar: the words give way.
     expect(await size()).toEqual(idle);
-    // So do frames (‹ 4 frames ›, Try again, Discard, Add frames), with no second Tool options button.
+    // So do frames (❚❚ 4 frames, Before, Try again, Discard, Add 4 frames), with no second Tool options button.
     await ed.getByRole("button", { name: "Discard" }).click();
     await pickAction(page, "Make it move");
     await generate(page, "walking slowly to the left");
-    await expect(ed.getByRole("button", { name: "Add frames" })).toBeVisible();
+    await expect(ed.getByRole("button", { name: "Add 4 frames" })).toBeVisible();
     expect(await size()).toEqual(idle);
     await expect(ed.locator(".options-more")).toBeHidden();
   });
@@ -947,7 +971,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await start(page, (req) => (fail && req.method === "POST" ? { status: 503, json: {} } : ok(req)));
     await art(page);
     const ed = shadow(page);
-    const error = ed.locator(".ai-bar .ai-error");
+    const error = ed.locator(".ai-bar .ai-warn:not([hidden])");
     await prompt(page).fill("make it night");
     await pickAction(page, "Make it move");
     // Its own empty field and hint, not the words meant for the picture.
@@ -973,16 +997,18 @@ test.describe("Generate tool: the live PixelLab run", () => {
   test("models keep their order; the chosen one is marked in place and its price is read with it", async ({ page }) => {
     await start(page);
     const ed = shadow(page);
-    await pickModel(page, "Pixel art Pro");
+    await pickModel(page, "Best");
     await options(page).click();
-    const models = ed.locator(".options-pop").getByRole("radio", { name: /^Pixel art/ });
+    // Round 5 (ruling 12): the tiers Fast | Better | Best, side by side; the chosen one's line says what it gives and its price.
+    const models = ed.locator(".options-pop").getByRole("radiogroup", { name: "Model" }).getByRole("radio");
     await expect(models).toHaveCount(3);
-    await expect(models.nth(0)).toHaveAccessibleName(/^Pixel art$/);
-    await expect(models.nth(1)).toHaveAccessibleName(/^Pixel art Pro Flash$/);
-    await expect(models.nth(2)).toHaveAccessibleName(/^Pixel art Pro$/);
+    await expect(models.nth(0)).toHaveAccessibleName("Fast");
+    await expect(models.nth(1)).toHaveAccessibleName("Better");
+    await expect(models.nth(2)).toHaveAccessibleName("Best");
     await expect(models.nth(2)).toHaveAttribute("aria-checked", "true");
-    await expect(models.nth(2)).toHaveAccessibleDescription(/\$0\.08–0\.15/);
-    // One Tab stop for the model choice, across Model and Other models; arrows move and choose (A1); Esc goes back to the model chip (A3).
+    await expect(models.nth(2)).toHaveAttribute("data-tip", /≈ 8–15¢/);
+    await expect(ed.locator("#ai-model-about")).toHaveText(/^The most detail, and slowest\..* · ≈ 8–15¢ per run$/);
+    // One Tab stop for the model choice; arrows move and choose (A1); Esc goes back to the model chip (A3).
     expect(await models.evaluateAll((els) => els.map((el) => (el as HTMLElement).tabIndex))).toEqual([-1, -1, 0]);
     await page.keyboard.press("Escape");
     await ed.locator(".ai-chip").click();
@@ -993,18 +1019,18 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await page.keyboard.press("Escape");
     await expect(ed.locator(".options-pop")).toHaveCount(0);
     await expect(ed.locator(".ai-chip")).toBeFocused();
-    await expect(ed.locator(".ai-chip")).toHaveText("Pixel art Pro Flash");
+    await expect(ed.locator(".ai-chip")).toHaveText("PixelLab · Better");
   });
 
   test("‹ › keep focus; Keep hands focus to the drawing so Ctrl+Z undoes it; the hint follows Undo", async ({ page }) => {
     await start(page, jobs(3));
     const ed = shadow(page);
-    await pickModel(page, "Pixel art Pro");
+    await pickModel(page, "Best");
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what to draw");
     await generate(page, "a knight");
     await expect(ed.locator(".ai-count")).toHaveText("1 of 3");
-    // Try again shows Pro's price, and the results still fit the bar (nothing spills under Tool options).
-    await expect(ed.locator(".ai-bar .ai-again")).toContainText("≈ $0.08–0.15");
+    // Try again is read with Pro's price, and the results still fit the bar (nothing spills under Tool options).
+    await expect(ed.locator(".ai-bar .ai-again")).toHaveAccessibleName("Try again, ≈ 8–15¢");
     expect(await ed.locator(".ai-bar").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     const next = ed.getByRole("button", { name: "Next result" });
     await next.click();
@@ -1024,19 +1050,16 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what to draw");
   });
 
-  test("an action this canvas is too small for is disabled and says why", async ({ page }) => {
+  test("an action this canvas is too small for at any box is not listed", async ({ page }) => {
     await start(page);
     await art(page);
     const ed = shadow(page);
     await options(page).click();
     await ed.getByRole("button", { name: "More" }).click();
-    const fix = ed.getByRole("radio", { name: "Fix upscaled pixel art" });
-    await expect(fix).toHaveAttribute("aria-disabled", "true");
-    await expect(fix).toHaveAccessibleDescription(/256 × 256/);
-    // aria-disabled, not disabled: it still takes the press, to say why, and picks nothing.
-    await fix.click({ force: true });
+    // Round 5 (ruling 14): Fix upscaled pixel art needs 256 × 256, which this 32 × 32 canvas never has.
+    await expect(ed.getByRole("radio", { name: /Fix upscaled pixel art/ })).toHaveCount(0);
+    await expect(ed.getByRole("button", { name: /Fix upscaled pixel art/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(ed.getByRole("group", { name: /^Action:/ })).toHaveCount(0);
     // More stays open the next time, for this session.
     await options(page).click();
     await expect(ed.getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "true");
@@ -1068,25 +1091,39 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(await shown(page, 2, 2)).not.toEqual(replaced);
   });
 
-  test("past eight results the strip is a grid where ↑ ↓ move a row", async ({ page }) => {
+  for (const n of [2, 16]) {
+    test(`${n} results are one row of thumbnails by the bar, paged with ← →`, async ({ page }) => {
+      await start(page, jobs(n));
+      const ed = shadow(page);
+      await pickModel(page, "Best");
+      await generate(page, "a knight");
+      // Round 5 (ruling 8): one row for 2 to 64 results (the grid is gone); it scrolls sideways past the bar's width.
+      const row = ed.getByRole("listbox", { name: "Results" });
+      await expect(row.getByRole("option")).toHaveCount(n);
+      await expect(row).toHaveAttribute("aria-orientation", "horizontal");
+      await expect(row).not.toHaveClass(/ai-grid|ai-sheet/);
+      const tops = await row.getByRole("option").evaluateAll((all) => new Set(all.map((o) => (o as HTMLElement).offsetTop)).size);
+      expect(tops).toBe(1);
+      const r = (await row.boundingBox())!;
+      const bar = (await ed.locator(".bar.ctx").boundingBox())!;
+      expect(r.width).toBeLessThanOrEqual(bar.width + 1);
+      await row.getByRole("option", { name: "Result 1", exact: true }).click();
+      await page.keyboard.press("ArrowRight");
+      await expect(ed.locator(".ai-count")).toHaveText(`2 of ${n}`);
+      await expect(row.getByRole("option", { name: "Result 2", exact: true })).toBeFocused();
+      await page.keyboard.press("ArrowLeft");
+      await expect(ed.locator(".ai-count")).toHaveText(`1 of ${n}`);
+    });
+  }
+
+  test("the results row stays clear of the bar and the palette in a smaller window", async ({ page }) => {
     await start(page, jobs(12));
     const ed = shadow(page);
-    await pickModel(page, "Pixel art Pro");
+    await pickModel(page, "Best");
     await generate(page, "a knight");
     const grid = ed.getByRole("listbox", { name: "Results" });
     await expect(grid.getByRole("option")).toHaveCount(12);
-    await expect(grid).toHaveClass(/ai-grid/);
-    await expect(grid).toHaveAttribute("aria-orientation", "vertical");
-    const cols = await grid.getByRole("option").evaluateAll((all) => all.filter((o) => (o as HTMLElement).offsetTop === (all[0] as HTMLElement).offsetTop).length);
-    expect(cols).toBeGreaterThan(1);
-    expect(cols).toBeLessThan(12);
-    await grid.getByRole("option", { name: "Result 1", exact: true }).click();
-    await page.keyboard.press("ArrowDown");
-    await expect(ed.locator(".ai-count")).toHaveText(`${cols + 1} of 12`);
-    await expect(grid.getByRole("option", { name: `Result ${cols + 1}`, exact: true })).toBeFocused();
-    await page.keyboard.press("ArrowUp");
-    await expect(ed.locator(".ai-count")).toHaveText("1 of 12");
-    // A smaller window: the grid finds room beside, above or below the art, or stays by the bar, never over it (M3).
+    // A smaller window: the row stays by the bar, never over it or the palette (M3).
     await page.setViewportSize({ width: 800, height: 600 });
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const clear = async (other: string) => {
@@ -1098,19 +1135,22 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(await clear(".palette")).toBe(true);
   });
 
-  test("on a phone, paging results keeps ‹ ›, Try again, Discard and Keep in the bar above the dock", async ({ page }) => {
+  test("on a phone, paging results keeps ‹ ›, Before, Try again, Discard and Keep in the bar above the dock", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await start(page, jobs(3));
     const ed = shadow(page);
-    await pickModel(page, "Pixel art Pro");
+    await pickModel(page, "Best");
     await generate(page, "a knight");
     const bar = ed.locator(".bar.ctx .ai-bar");
     await expect(bar).toHaveAttribute("data-phase", "results");
-    // The words wait (folded away) so the decision fits; focus went on to Keep, still in the editor.
+    // The words wait (folded away) so the decision fits; focus stays in the editor (the drawing took it while it ran).
     await expect(bar.getByRole("button", { name: "Keep" })).toBeVisible();
     await expect(bar.getByRole("button", { name: "Next result" })).toBeVisible();
+    for (const name of ["Before", "Try again, ≈ 8–15¢", "Discard"]) await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
+    // No thumbnails until the count is pressed (ruling 1).
+    await expect(ed.getByRole("listbox", { name: "Results" })).toBeHidden();
     await expect(prompt(page)).toBeHidden();
-    await expect(bar.getByRole("button", { name: "Keep" })).toBeFocused();
+    await expect(ed.locator(".stage canvas")).toBeFocused();
     expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await project(page)).layers).toBe(2);
@@ -1156,6 +1196,166 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect.poll(async () => (await project(page)).layers).toBe(2);
   });
 
+  // ─────────────── round 5 layout (docs/research/ai/ux-decision.md, round 5 rulings)
+
+  for (const [width, height] of [[280, 280], [375, 812]] as const) {
+    test(`at ${width}×${height} results keep Keep visible in the bar, with the words folded away`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await start(page, jobs(3));
+      const ed = shadow(page);
+      await pickModel(page, "Best");
+      await generate(page, "a knight");
+      const bar = ed.locator(".bar.ctx .ai-bar");
+      await expect(bar).toHaveAttribute("data-phase", "results");
+      // Ruling 1: compact results live in the bar alone; nothing in it spills.
+      const keep = bar.getByRole("button", { name: "Keep" });
+      await expect(keep).toBeInViewport({ ratio: 1 });
+      await expect(bar.getByRole("button", { name: "Next result" })).toBeInViewport({ ratio: 1 });
+      await expect(prompt(page)).toBeHidden();
+      expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await keep.click();
+      await expect.poll(async () => (await project(page)).layers).toBe(2);
+    });
+  }
+
+  test("on a phone the results sheet and the popover are sheets above the dock, at most 60% tall, rows one line", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await start(page, jobs(16));
+    const ed = shadow(page);
+    const app = (await ed.locator(".app").boundingBox())!;
+    const barTop = async () => (await ed.locator(".bar.ctx").boundingBox())!.y;
+    await pickModel(page, "Best");
+    await generate(page, "a knight");
+    // The count opens the thumbnails as a sheet (ruling 1), never over the bar.
+    await ed.locator(".ai-count").click();
+    const sheet = ed.locator(".ai-strip.ai-sheet");
+    await expect(sheet).toBeVisible();
+    let b = (await sheet.boundingBox())!;
+    expect(b.height).toBeLessThanOrEqual(app.height * 0.6 + 1);
+    expect(b.y + b.height).toBeLessThanOrEqual(await barTop() + 1);
+    await expect(sheet.getByRole("option")).toHaveCount(16);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await ed.getByRole("button", { name: "Discard" }).click();
+    await art(page);
+    // The popover with More open (ruling 3, 15): a sheet on the dock, within 60% of the editor.
+    await options(page).click();
+    await ed.getByRole("button", { name: "More" }).click();
+    const frame = ed.locator(".options-pop").locator("xpath=..");
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    b = (await frame.boundingBox())!;
+    expect(b.height).toBeLessThanOrEqual(app.height * 0.6 + 1);
+    expect(b.y + b.height).toBeLessThanOrEqual(await barTop() + 1);
+    expect(b.x).toBeLessThanOrEqual(9);
+    expect(b.x + b.width).toBeGreaterThanOrEqual(app.width - 9);
+    // Each extra is one line: its name and its price.
+    const rows = ed.locator(".options-pop .ai-row");
+    expect(await rows.count()).toBeGreaterThan(4);
+    for (const h of await rows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))) expect(h).toBeLessThanOrEqual(31);
+    await expect(rows.first().locator(".ai-row-price")).toHaveText(/^≈ /);
+    await page.keyboard.press("Escape");
+    await expect(ed.locator(".options-pop")).toHaveCount(0);
+  });
+
+  test("after Keep the layer the run changed is active again, and a box result stays on its own layer", async ({ page }) => {
+    await start(page);
+    await art(page);
+    const ed = shadow(page);
+    const active = () => page.evaluate(async () => {
+      const ws = await (document.querySelector("pixiful-editor") as unknown as { workspace(): Promise<{ editor: { activeLayerId: string; doc: { layers: { id: string; name: string }[] } } }> }).workspace();
+      return ws.editor.doc.layers.find((l) => l.id === ws.editor.activeLayerId)!.name;
+    });
+    expect(await active()).toBe("Layer 1");
+    await dragBox(page, [4, 4], [12, 12]);
+    await generate(page, "a red hat");
+    await ed.getByRole("button", { name: "Keep" }).click();
+    await expect.poll(async () => (await project(page)).layers).toBe(2);
+    // Ruling 2: the next request changes the art, not the result's patch layer.
+    expect(await active()).toBe("Layer 1");
+  });
+
+  test("an armed action outlines the area it changes, says what it is, and its button says Apply", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await start(page);
+    await art(page);
+    const ed = shadow(page);
+    // Pixels along the top edge of the art's box (x 20–29, y 2), where nothing is drawn.
+    const edge = () => page.evaluate(() => {
+      const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+      const [panX, panY, zoom] = c.dataset.view!.split(",").map(Number) as [number, number, number];
+      const y = Math.floor(panY + 2 * zoom);
+      return [...c.getContext("2d")!.getImageData(Math.floor(panX + 20 * zoom), y, Math.floor(9 * zoom), 1).data];
+    });
+    // The dark half of the marching outline (the checker under it is light).
+    const dark = (px: number[]) => px.some((v, i) => i % 4 === 0 && v < 110 && px[i + 1]! < 110 && px[i + 2]! < 120);
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    expect(dark(await edge())).toBe(false);
+    // Armed, not run: chosen in More, then the popover closed.
+    await options(page).click();
+    const more = ed.getByRole("button", { name: "More" });
+    if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+    await ed.getByRole("radio", { name: "Reduce colors…" }).click();
+    await page.keyboard.press("Escape");
+    await expect(ed.locator(".options-pop")).toHaveCount(0);
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    // Ruling 2: the outline it will change, as while running.
+    expect(dark(await edge())).toBe(true);
+    // Ruling 7: a neutral chip names it (not the accent), and with no words the main button applies it.
+    const chip = ed.getByRole("group", { name: "Action: Reduce colors" });
+    await expect(chip).toBeVisible();
+    const [chipBg, accent] = await chip.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).getPropertyValue("--pixiful-accent-tint")]);
+    expect(chipBg).not.toBe(accent.trim());
+    await expect(ed.locator(".ai-go .ai-label")).toHaveText("Apply");
+    await expect(ed.locator(".ai-go")).toHaveAccessibleName(/^Apply, ≈ 1¢$/);
+    // An action with words is generated from them.
+    await chip.getByRole("button", { name: "Clear" }).click();
+    await pickAction(page, "Make it move");
+    await expect(ed.locator(".ai-go .ai-label")).toHaveText("Generate");
+  });
+
+  test("the empty field's list offers quick actions that fit the art, with their price", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    const acts = ed.locator(".ai-suggest [data-act]");
+    // Nothing to change on an empty canvas: examples and the tip only.
+    await prompt(page).click();
+    await expect(ed.locator(".ai-suggest")).toBeVisible();
+    await expect(acts).toHaveCount(0);
+    await expect(ed.locator(".ai-suggest-tip")).toHaveText("Tip: drag on the canvas to change just one part.");
+    await prompt(page).press("Escape");
+    await art(page);
+    await prompt(page).click();
+    await expect(ed.getByRole("group", { name: "Quick actions" })).toBeVisible();
+    // Make it move asks for words first (…); it is offered for a sprite this small (ruling 4). The others run at once.
+    expect(await acts.evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")))).toEqual(["Remove background ≈ 1¢", "Clean up ≈ 1¢", "Make it move… ≈ 2–18¢"]);
+    await acts.filter({ hasText: "Make it move" }).click();
+    await expect(ed.getByRole("group", { name: "Action: Make it move" })).toBeVisible();
+    await expect(prompt(page)).toBeFocused();
+  });
+
+  test("a failure is one card beside the bar with real fix buttons; Fix key opens the providers dialog on Done", async ({ page }) => {
+    let status = 401;
+    await start(page, (req) => (req.method === "POST" && status ? { status, json: { detail: "bad key" } } : defaultReply(req)));
+    const ed = shadow(page);
+    await generate(page, "a cat");
+    const card = ed.locator(".ai-float");
+    await expect(card).toHaveCount(1);
+    await expect(card.locator(".ai-float-text")).toHaveText("PixelLab didn't accept the key. Check it in AI providers.");
+    await expect(ed.locator(".ai-warn")).toBeVisible();
+    await expect(ed.locator(".toast").filter({ hasText: "didn't accept the key" })).toHaveCount(0);
+    const fix = card.getByRole("button", { name: "Fix key" });
+    await expect(fix).toHaveClass(/\bsecondary\b/);
+    await expect(prompt(page)).toHaveAttribute("aria-describedby", "ai-float-text");
+    status = 0;
+    await fix.click();
+    // Polish 12: a saved key needs nothing typed, so Done takes focus; Remove is a capsule; the radios are labeled.
+    const dialog = ed.getByRole("dialog", { name: "AI providers" });
+    await expect(dialog.getByRole("button", { name: "Done" })).toBeFocused();
+    await expect(dialog.getByRole("button", { name: "Remove" })).toHaveClass(/\bsecondary\b/);
+    await expect(dialog.getByRole("group", { name: "Provider to use" })).toBeVisible();
+    await expect(dialog.getByText("Provider to use")).toBeVisible();
+  });
+
   test("touch: no key names in the hints", async ({ browser }) => {
     const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 400, height: 800 }, serviceWorkers: "block" });
     const page = await context.newPage();
@@ -1165,10 +1365,13 @@ test.describe("Generate tool: the live PixelLab run", () => {
     const ed = shadow(page);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
     await setUpKey(page, "PixelLab", KEY);
-    await expect(ed.locator(".feedback").getByText("AI is ready. Generate is at the end of your tools.")).toBeVisible();
     await generate(page, "a gem");
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
-    await expect(ed.locator(".ai-pill")).toHaveText("Hold here to compare");
+    // Before is held to compare, and its tip has no key name on touch.
+    const before = ed.getByRole("button", { name: "Before" });
+    await expect(before).toBeVisible();
+    await expect(before).not.toHaveAttribute("data-tip", /\\/);
+    await expect(ed.locator(".ai-pill")).toHaveCount(0);
     await context.close();
   });
 });

@@ -18,6 +18,8 @@ export const DIALOG_CSS = /* css */ `
 .ai-setup p { margin: 0; }
 .ai-intro { color: var(--pixiful-label-2); }
 .ai-providers { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; min-width: 0; }
+/* What the radios mean, over them: the one checked is the provider Generate uses. */
+.ai-providers legend { padding: 0 0 4px; font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
 .ai-provider {
   display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px;
   border-radius: 10px; cursor: pointer;
@@ -40,12 +42,11 @@ export const DIALOG_CSS = /* css */ `
 /* A text field drawn as dots: password managers then never offer to save the key. */
 .ai-key .ai-key-field[type="text"] { -webkit-text-security: disc; }
 .ai-saved { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--pixiful-label-2); font-variant-numeric: tabular-nums; }
-.ai-setup button.ai-link, .ai-links a {
+.ai-links a {
   height: auto; min-width: 0; padding: 0; border-radius: 4px; background: none; color: var(--pixiful-label); font: inherit;
   text-decoration: underline; text-decoration-color: var(--pixiful-label-3); text-underline-offset: 2px;
 }
-.ai-setup button.ai-link:hover, .ai-links a:hover { text-decoration-color: currentColor; background: none; }
-.ai-setup button.ai-link.danger { color: var(--pixiful-danger); }
+.ai-links a:hover { text-decoration-color: currentColor; background: none; }
 .ai-remember { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .ai-remember input { margin: 0; accent-color: var(--pixiful-accent); }
 .ai-risk, .ai-disclaimer, .ai-notice-lines p { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
@@ -135,7 +136,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   const status = (d: AiProviderDefinition): Status => statuses.get(d.id)
     ?? (has.get(d.id) ? { state: ctx.accounts.has(d.id) ? "ready" : "saved", text: ctx.accounts.get(d.id) || "Ready" } : { state: "unset", text: "Not set" });
 
-  const list = h("fieldset", { class: "ai-providers" }, h("legend", { class: "sr-only" }, "Service"));
+  const list = h("fieldset", { class: "ai-providers" }, h("legend", { class: defs.length > 1 ? "" : "sr-only" }, "Provider to use"));
   const rowStatus = new Map<string, HTMLElement>();
   for (const d of defs) {
     const st = h("span", { class: "ai-provider-status" });
@@ -228,7 +229,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
       if (d !== current) return;
       saved.replaceChildren(
         h("span", {}, suffix ? `Saved · ends in …${suffix}` : "Saved for this session"),
-        h("button", { type: "button", class: "ai-link danger", onclick: async () => {
+        h("button", { type: "button", class: "secondary", onclick: async () => {
           if (removing) return;
           removing = true;
           try {
@@ -348,8 +349,9 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
       await turnOff();
     } },
   ], {
-    // A touch screen opens no keyboard over the choices before a field is pressed (M7).
-    focus: () => (matchMedia("(pointer: coarse)").matches ? null : input), busy: () => checking, pendingFocus: () => input,
+    // A touch screen opens no keyboard over the choices before a field is pressed (M7); with a key
+    // saved, nothing needs typing, so Done takes focus rather than "Paste a new API key".
+    focus: (d) => (has.get(current.id) ? d.querySelector<HTMLElement>(".actions .primary") : matchMedia("(pointer: coarse)").matches ? null : input), busy: () => checking, pendingFocus: () => input,
     onEscape: () => (confirming ? (confirm(false), true) : false),
   });
   // The confirming Turn off waits until Turn off AI is pressed.

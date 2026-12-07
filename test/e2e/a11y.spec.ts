@@ -136,7 +136,9 @@ test.describe("accessibility", () => {
     await ed.getByRole("button", { name: "Discard" }).click();
     status = 402;
     await generate(page, "a frog");
-    await expect(ed.locator(".ai-status.ai-error")).toBeVisible();
+    // One card beside the bar says what went wrong; the field keeps a ⚠ (round 5, ruling 5).
+    await expect(ed.locator(".ai-float-text")).toBeVisible();
+    await expect(ed.locator(".ai-warn")).toBeVisible();
     await check("error");
     await expect(prompt(page)).toBeVisible();
   });

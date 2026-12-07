@@ -1,9 +1,9 @@
 /**
  * The Generate tool's pure hints (src/ui/ai/ai-hints.ts): the prompt history
- * kept through AiStorage (R2) and the cost shown beside Generate (R6).
+ * kept through AiStorage (R2) and the one price format (ruling 11).
  */
 import { describe, expect, it } from "vitest";
-import { HISTORY_MAX, readHistory, remember, visibleCost, type SentPrompt } from "../../src/ui/ai/ai-hints.js";
+import { HISTORY_MAX, readHistory, remember, price, type SentPrompt } from "../../src/ui/ai/ai-hints.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 
 describe("prompt history", () => {
@@ -31,24 +31,28 @@ describe("prompt history", () => {
   });
 });
 
-describe("cost beside Generate", () => {
-  it("shows a host's label always, and a provider estimate only from $0.05 up", () => {
-    expect(visibleCost("Uses 1 PixelDoll credit", "≈ $0.001")).toBe("Uses 1 PixelDoll credit");
-    expect(visibleCost(undefined, "≈ $0.08–0.15 per run")).toBe("≈ $0.08–0.15");
-    expect(visibleCost(undefined, "≈ $0.02–0.04 per image")).toBeNull();
-    expect(visibleCost(undefined, "≈ $0.006–0.01 per image")).toBeNull();
-    expect(visibleCost(undefined, "≈ $0.02 and up")).toBeNull();
-    expect(visibleCost(undefined, "$0.05")).toBe("$0.05");
-    expect(visibleCost(undefined, "Billed by Google")).toBeNull();
-    expect(visibleCost(undefined, undefined)).toBeNull();
+describe("one price format (ruling 11)", () => {
+  it("rounds every estimate to cents, keeps a host's label and leaves unpriced runs blank", () => {
+    expect(price("Uses 1 PixelDoll credit", "≈ $0.001")).toBe("Uses 1 PixelDoll credit");
+    expect(price(undefined, "≈ $0.08–0.15 per run")).toBe("≈ 8–15¢");
+    expect(price(undefined, "≈ $0.02–0.04 per image")).toBe("≈ 2–4¢");
+    expect(price(undefined, "≈ $0.006–0.01 per image")).toBe("≈ 1¢");
+    expect(price(undefined, "≈ $0.005")).toBe("≈ 1¢");
+    expect(price(undefined, "$0.05")).toBe("≈ 5¢");
+    expect(price(undefined, "≈ $0.80–1.50")).toBe("≈ 80¢–$1.50");
+    expect(price(undefined, "≈ $2")).toBe("≈ $2.00");
+    expect(price(undefined, "Billed by Google")).toBeNull();
+    expect(price(undefined, undefined)).toBeNull();
   });
 
-  it("only PixelLab's expensive runs (Pro, the Pro actions, Convert to pixel art on Pro and the animations) show their cost", async () => {
-    const shown = (await createPixelLabProvider("k").models({ signal: new AbortController().signal, fetch: fetch })).flatMap((m) => [[m.label, m.costHint] as const, ...(m.actions ?? []).map((a) => [a.label, a.costHint] as const)])
-      .filter(([, hint]) => visibleCost(undefined, hint)).map(([label]) => label);
-    expect([...new Set(shown)].sort()).toEqual([
-      "Convert to pixel art", "Copy this frame's look to all frames", "Draw in this style", "Edit all frames", "Fill in between", "Make a long animation", "Make it move", "Pixel art Pro",
-    ]);
+  it("converts PixelLab generations at $0.005–0.01 each", () => {
+    expect(price(undefined, "≈ 0.1–0.5 generations")).toBe("≈ 1¢");
+    expect(price(undefined, "≈ 10–20 generations")).toBe("≈ 5–20¢");
+  });
+
+  it("prices every PixelLab model and action in the same format", async () => {
+    const all = (await createPixelLabProvider("k").models({ signal: new AbortController().signal, fetch: fetch })).flatMap((m) => [m.costHint, ...(m.actions ?? []).map((a) => a.costHint)]);
+    for (const hint of all) expect(price(undefined, hint)).toMatch(/^≈ (\d+(–\d+)?¢|\d+¢–\$\d+\.\d\d|\$\d+\.\d\d(–\$\d+\.\d\d)?)$/);
   });
 });
 

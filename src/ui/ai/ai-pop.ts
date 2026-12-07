@@ -1,54 +1,65 @@
 /**
- * The Generate tool's ▾ popover: the model, its options, More (actions), Colors and
- * AI providers…. Loaded by import() the first time the popover opens, with its styles,
- * so a run from the bar alone never downloads it.
+ * The Generate tool's ▾ popover (ruling 3): settings first (the model, its options,
+ * Colors), then More, a compact command list of extras grouped Fix / Redraw / Frames,
+ * one line each with its price, then AI providers…. On a phone it is a sheet above the
+ * dock. Loaded by import() the first time the popover opens, with its styles, so a run
+ * from the bar alone never downloads it.
  */
 import type { AiActionInfo, AiModelInfo, AiOptionInfo, AiProviderDefinition } from "../../ai/types.js";
 import { h, tip } from "../dom.js";
 import { icon } from "../icons.js";
 import type { AiHost } from "./ai-surface.js";
-import { oneClick } from "./ai-hints.js";
+import { oneClick, price } from "./ai-hints.js";
 
 /** Its styles, adopted by the surface when this part loads. */
 export const POP_CSS = /* css */ `
 /* ---------------------------------------------------------------- popover */
 .ai-pop { display: grid; gap: 2px; }
-/* One heading style for Model, Other models, Options, More, Colors and More's groups (M5). */
+/* One heading style for Model, Options, Colors, More and More's groups (M5). */
 .ai-section, .ai-more .ai-row-label { font-size: 12px; font-weight: 600; color: var(--pixiful-label-2); }
 .ai-section { padding: 10px 10px 4px; }
-.ai-section.ai-group { padding: 8px 10px 2px 12px; color: var(--pixiful-label-3); }
-.ai-group { font-size: 11px; color: var(--pixiful-label-3); padding: 6px 10px 2px; }
+.ai-section.ai-group { padding: 8px 10px 2px; font-size: 11px; }
 .op-row > .ai-section { padding: 0; }
+/* A model or an extra: one line, its name on the left and its price, muted, on the right. */
 .ai-row {
-  width: 100%; height: auto; min-height: calc(var(--pixiful-ctl) + 8px); padding: 6px 10px; gap: 10px;
-  justify-content: space-between; text-align: start; border-radius: 10px;
+  width: 100%; min-height: 30px; height: auto; padding: 0 10px; gap: 12px;
+  justify-content: space-between; text-align: start; border-radius: 10px; font-weight: 400;
 }
 .ai-row[aria-checked="true"] { background: var(--pixiful-accent-tint); }
-.ai-row-text { display: grid; min-width: 0; }
-.ai-row-label { font-weight: 500; }
-.ai-row-about { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); white-space: normal; }
-.ai-row-facts { font-size: 11px; line-height: 14px; color: var(--pixiful-label-2); white-space: normal; }
-.ai-cost { white-space: nowrap; }
-.ai-row .ai-check { flex: none; display: inline-flex; color: var(--pixiful-accent); }
-.ai-row .ai-check svg { width: 16px; height: 16px; }
-.ai-row:not([aria-checked="true"]) .ai-check { visibility: hidden; }
-/* Can't run on this canvas or box: dimmed, and the reason is its last line. */
+.ai-row-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-row-price { flex: none; font-size: 12px; color: var(--pixiful-label-2); font-variant-numeric: tabular-nums; }
+/* Can't run on this box or canvas: it stays readable (AA), and its tip says why. */
 .ai-row[aria-disabled="true"] { cursor: default; }
-.ai-row[aria-disabled="true"] .ai-row-label { color: var(--pixiful-label-3); }
-.ai-more { width: 100%; height: auto; min-height: calc(var(--pixiful-ctl) + 8px); padding: 6px 10px; gap: 10px; justify-content: space-between; text-align: start; border-radius: 10px; }
-.ai-more .ai-row-about { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-row[aria-disabled="true"] .ai-row-label { color: var(--pixiful-label-2); }
+@media (pointer: coarse) { .ai-row { min-height: 44px; } }
+/* The chosen model in one plain line: what you get and the price. */
+.ai-about { margin: 0; padding: 0 10px 4px; font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
+.ai-more { width: 100%; min-height: 30px; height: auto; padding: 0 10px; gap: 10px; justify-content: space-between; text-align: start; border-radius: 10px; }
+.ai-more .ai-row-about { font-size: 12px; color: var(--pixiful-label-2); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-more-chevron { flex: none; display: inline-flex; color: var(--pixiful-label-2); transition: rotate var(--pixiful-dur) var(--pixiful-ease); }
 .ai-more-chevron svg { width: 16px; height: 16px; }
 .ai-more[aria-expanded="true"] .ai-more-chevron { rotate: 180deg; }
+.ai-more > span:first-child { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .ai-opts { display: grid; gap: 2px; padding: 2px 0 4px 12px; }
 .ai-opts .op-row input[type="number"] { width: 76px; }
 .ai-opts .op-row input[type="text"] { width: 140px; }
 .ai-opts .op-row select { inline-size: 132px; }
 .ai-opts .ai-opt-hint { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); padding: 0 10px 4px; }
-.ai-pop .ai-sep { border: 0; border-top: 0.5px solid var(--pixiful-separator); margin: 6px 8px; }
-.ai-pop .op-row + .ai-note { padding-top: 0; }
+.ai-pop .ai-sep { border: 0; border-top: 0.5px solid var(--pixiful-separator); margin: 4px 8px; }
 .ai-pop .ai-note { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); padding: 2px 10px 6px; margin: 0; }
 .ai-pop .op-act svg { width: 18px; height: 18px; color: var(--pixiful-label-2); }
+/* A phone: a sheet attached to the dock, at most 60% of the editor's height, that never covers the prompt (ruling 15). */
+@container pe (max-width: 640px) {
+  .pop:has(.ai-pop) {
+    left: 8px !important; right: 8px; top: auto !important; bottom: var(--ai-dock, 8px) !important;
+    max-width: none !important; max-height: min(60%, calc(100% - var(--ai-dock, 8px) - 8px)) !important;
+    border-radius: 16px; padding-top: 12px;
+  }
+  .pop:has(.ai-pop)::before {
+    content: ""; position: absolute; top: 5px; left: 50%; translate: -50% 0; width: 36px; height: 4px; border-radius: 2px; background: var(--pixiful-fill);
+  }
+  .pop .options-pop:has(.ai-pop) { width: auto; }
+}
 `;
 
 type Values = Record<string, boolean | number | string>;
@@ -68,10 +79,8 @@ export interface PopSurface {
   readonly values: Values;
   readonly modelValues: Values;
   readonly palette: "document" | "keep";
-  readonly lastCost: string | null;
   readonly barInPop: boolean;
   ids: number;
-  otherOpen: boolean;
   optionsOpen: boolean;
   moreOpen: boolean;
   lastParams: unknown;
@@ -106,7 +115,7 @@ function applies(o: AiOptionInfo, values: Values, list: readonly AiOptionInfo[])
   return !other || w.values.includes(values[other.id] ?? other.default ?? "");
 }
 
-/** Radio groups (A1): one Tab stop, arrows move and choose. One choice may span groups (Model and Other models). */
+/** Radio groups (A1): one Tab stop, arrows move and choose. One choice may span groups (one provider's models after another's). */
 function rove(gs: HTMLElement[]): void {
   const items = () => gs.flatMap((g) => [...g.querySelectorAll<HTMLElement>(":scope > [role=radio], :scope > .seg > [role=radio]")]);
   const all = items();
@@ -126,6 +135,9 @@ function rove(gs: HTMLElement[]): void {
   });
 }
 
+/** Up to three short choices fit side by side; longer words get a menu or rows, never a wrapped button. */
+const short = (labels: readonly string[]) => labels.length <= 3 && labels.reduce((n, l) => n + l.length, 0) <= 18;
+
 export function renderPop(s: PopSurface): void {
   const pop = s.pop;
   if (!pop) return;
@@ -133,107 +145,104 @@ export function renderPop(s: PopSurface): void {
   const focusedLabel = focused?.getAttribute("aria-label");
   const focusedId = focused && pop.contains(focused) ? focused.id : "";
   const out: Array<HTMLElement | null> = [h("span", { class: "tool-name" }, "Generate")];
-  /** A model or action row; its description and price (or why it can't run) are its accessible description. */
-  const radio = (label: string, checked: boolean | null, about: string | undefined, facts: string | HTMLElement | null | undefined, run: () => void, why?: string | null) => {
-    const said: string[] = [];
-    const line = (cls: string, text: string | HTMLElement | null | undefined) => {
-      if (!text) return null;
-      const id = `ai-d${++s.ids}`;
-      said.push(id);
-      return h("span", { class: cls, id }, text);
-    };
-    const text = h("span", { class: "ai-row-text" }, h("span", { class: "ai-row-label" }, label), line("ai-row-about", about), line("ai-row-facts", why ?? facts));
-    return h("button", { type: "button", class: "ai-row", ...(checked === null ? { "data-now": "" } : { role: "radio", "aria-checked": String(checked) }), "aria-label": label,
-      ...(said.length && { "aria-describedby": said.join(" ") }), ...(why && { "aria-disabled": "true" }),
-      onclick: () => (why ? s.host.announce(why) : run()) }, text, h("span", { class: "ai-check", html: icon("check") }));
+  /** A plain line read with a row (its description, or why it can't run), as the tip says it. */
+  const said = (text: string | null | undefined) => {
+    if (!text) return null;
+    const id = `ai-d${++s.ids}`;
+    return [id, h("span", { class: "sr-only", id }, text)] as const;
   };
-  /** A fold (Other models, Options, More) that names what it holds while closed. */
+  /**
+   * A model or extra on one line: its name and its price; the description is its tip and its
+   * accessible description, and so is the reason it can't run here (ruling 3, 14).
+   */
+  const row = (label: string, checked: boolean | null, about: string | undefined, cost: string | null, run: () => void, why?: string | null) => {
+    const d = said(why ?? about);
+    return h("button", { type: "button", class: "ai-row", ...(checked === null ? { "data-now": "" } : { role: "radio", "aria-checked": String(checked) }), "aria-label": label,
+      "data-tip": tip(label, undefined, why ?? about ?? ""), ...(d && { "aria-describedby": d[0] }), ...(why && { "aria-disabled": "true" }),
+      onclick: () => (why ? s.host.announce(why) : run()) },
+    h("span", { class: "ai-row-label" }, label), cost ? h("span", { class: "ai-row-price", "aria-hidden": "true" }, cost) : null, d?.[1]);
+  };
+  /** A fold (Options, More) that names what is chosen inside while closed. */
   const fold = (id: string, label: string, open: boolean, about: string | null, toggle: () => void) =>
     h("button", { type: "button", class: "ai-more", id, "aria-expanded": String(open), onclick: () => (toggle(), s.renderPop()) },
-      h("span", { class: "ai-row-text" }, h("span", { class: "ai-row-label", id: `${id}-label` }, label), about ? h("span", { class: "ai-row-about" }, about) : null),
+      h("span", {}, h("span", { class: "ai-row-label", id: `${id}-label` }, label), about ? h("span", { class: "ai-row-about" }, about) : null),
       h("span", { class: "ai-more-chevron", html: icon("chevronDown") }));
-  const some = (labels: string[]) => labels.slice(0, 3).join(", ") + (labels.length > 3 ? "…" : "");
+  const cost = (def: AiProviderDefinition, hint: string | undefined) => price(def.costLabel, hint);
   if (!s.runtime) out.push(h("p", { class: "ai-note" }, "Getting ready…"));
   else if (!s.catalog.length) out.push(h("p", { class: "ai-note" }, s.broken[0]?.text ?? (s.hostOnly ? "AI isn't available right now." : "Add a key to start.")));
   else {
-    out.push(h("div", { class: "ai-section", id: "ai-models" }, "Model"));
-    const group = h("div", { role: "radiogroup", "aria-labelledby": "ai-models", class: "ai-pop", "data-choice": "model" });
-    const row = (def: AiProviderDefinition, m: AiModelInfo) => {
-      const facts = h("span", { class: "ai-cost" }, def.costLabel ?? m.costHint ?? `Billed by ${def.label}`);
-      return radio(s.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, s.choice?.def === def && s.choice.model === m, m.description, facts,
-        () => s.choose({ def, model: m }));
-    };
-    // Each provider's first model is the one to use; the rest (and why) are one fold away. The order never changes.
-    const other: Array<{ def: AiProviderDefinition; m: AiModelInfo }> = [];
-    for (const { def, models } of s.catalog) {
-      models.forEach((m, i) => {
-        if (i === 0) group.append(row(def, m));
-        else other.push({ def, m });
-      });
-    }
-    out.push(group);
-    if (other.length) {
-      const open = s.otherOpen;
-      out.push(fold("ai-other", "Other models", open, !open && other.some((x) => x.m === s.choice?.model) ? s.choice!.model.label : null, () => { s.otherOpen = !open; }));
-      if (open) {
-        const more = h("div", { role: "radiogroup", "aria-labelledby": "ai-other-label", class: "ai-pop", "data-choice": "model" });
-        let last: AiProviderDefinition | null = null;
-        for (const { def, m } of other) {
-          if (s.catalog.length > 1 && def !== last) more.append(h("div", { class: "ai-group", "aria-hidden": "true" }, def.label));
-          last = def;
-          more.append(row(def, m));
+    // Settings first: the model, listed flat per provider in their order, then its options and Colors.
+    const c = s.choice;
+    const one = s.catalog.length === 1 && s.catalog[0]!.models.length > 1 && short(s.catalog[0]!.models.map((m) => m.label));
+    const about = c ? h("p", { class: "ai-about", id: "ai-model-about" }, [c.model.description, (() => {
+      const p = cost(c.def, c.model.costHint);
+      return p ? `${p}${c.def.costLabel ? "" : / per \w+/.exec(c.model.costHint ?? "")?.[0] ?? ""}` : c.model.costHint;
+    })()].filter(Boolean).join(" · ")) : null;
+    if (one) {
+      // One provider's tiers side by side ("Fast | Better | Best"), as every tool's segments are.
+      const { def, models } = s.catalog[0]!;
+      out.push(h("div", { class: "op-row" }, h("span", { class: "ai-section", id: "ai-models" }, "Model"), h("span", { class: "op-ctl" },
+        h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "ai-models", "aria-describedby": "ai-model-about", "data-choice": "model" }, ...models.map((m) =>
+          h("button", { type: "button", role: "radio", "aria-checked": String(c?.model === m), "aria-label": m.label,
+            "data-tip": tip(m.label, undefined, [m.description, cost(def, m.costHint)].filter(Boolean).join(" · ")), onclick: () => s.choose({ def, model: m }) }, m.label))))), about);
+    } else {
+      out.push(h("div", { class: "ai-section", id: "ai-models" }, "Model"));
+      const group = h("div", { role: "radiogroup", "aria-labelledby": "ai-models", class: "ai-pop", "data-choice": "model" });
+      for (const { def, models } of s.catalog) {
+        for (const m of models) {
+          group.append(row(s.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, c?.def === def && c.model === m, m.description, cost(def, m.costHint), () => s.choose({ def, model: m })));
+          // The chosen one says what it gives under it.
+          if (c?.model === m && about) group.append(about);
         }
-        out.push(more);
       }
+      out.push(group);
     }
-    const modelOptions = s.choice?.model.options ?? [];
+    const modelOptions = c?.model.options ?? [];
     if (modelOptions.length) {
       // The model's settings stay folded: most people only describe what they want.
       const open = s.optionsOpen;
-      out.push(fold("ai-options", "Options", open, open ? null : some(modelOptions.map((o) => o.label)), () => { s.optionsOpen = !open; }));
+      out.push(fold("ai-options", "Options", open, null, () => { s.optionsOpen = !open; }));
       if (open) out.push(optionControls(s, modelOptions, s.modelValues));
     }
+    // An action that keeps its own colors (a normal map) has no Colors choice.
+    if (s.action?.palette !== "keep") out.push(h("div", { class: "op-row" }, h("span", { class: "ai-section", id: "ai-colors" }, "Colors"), h("span", { class: "op-ctl" },
+      h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "ai-colors" },
+        ...([["document", "My palette", "Snap results to your palette and the art's own colors"], ["keep", "AI's colors", "Keep the colors the AI chose"]] as const).map(([value, text, line]) =>
+          h("button", { type: "button", role: "radio", "aria-checked": String(s.palette === value), "aria-label": text, "data-tip": tip(text, undefined, line),
+            onclick: () => void s.setPalette(value) }, text))))));
     const actions = s.actions();
     if (actions.length) {
       // More stays folded until asked for: the common case is just a description.
       // Folding only hides the list: the chosen action stays chosen, and the folded row names it.
       const open = s.moreOpen;
-      out.push(h("hr", { class: "ai-sep" }), fold("ai-more", "More", open, open ? null : s.action ? s.action.label : some(actions.map((a) => a.label)), () => { s.moreOpen = !open; }));
-    }
-    if (actions.length && s.moreOpen) {
-      const list = h("div", { role: "group", "aria-labelledby": "ai-more-label", class: "ai-pop" });
-      for (const [name] of [...GROUPS, ["Other"]] as const) {
-        const known = GROUPS.find(([g]) => g === name)?.[1];
-        const members = actions.filter((a) => actionGroup(a) === name)
-          // Ids the table doesn't know follow the known ones, in the provider's order.
-          .sort((x, y) => (known ? (known.indexOf(x.id) >>> 0) - (known.indexOf(y.id) >>> 0) : 0));
-        if (!members.length) continue;
-        const gid = `ai-g-${name}`;
-        const radios = h("div", { role: "radiogroup", "aria-labelledby": gid, class: "ai-pop" });
-        const now: HTMLElement[] = [];
-        for (const a of members) {
-          // No words and no options: the row runs at once (Stop still stops it), at its price.
-          // Anything else is chosen first, shows its options, and runs with Generate (L4).
-          // One this canvas or box can't take says why instead, and does nothing.
-          if (oneClick(a)) now.push(radio(a.label, null, a.description, `Runs now${a.costHint ? ` · ${a.costHint}` : ""}`, () => s.runNow(a), s.refusal(a)));
-          else {
-            const picked = s.action?.id === a.id;
-            radios.append(radio(a.label, picked, a.description, a.costHint, () => s.pickAction(picked ? null : a), s.refusal(a)));
-            if (picked && a.options?.length) radios.append(optionControls(s, a.options, s.values));
+      out.push(h("hr", { class: "ai-sep" }), fold("ai-more", "More", open, open ? null : s.action?.label ?? null, () => { s.moreOpen = !open; }));
+      if (open) {
+        const list = h("div", { role: "group", "aria-labelledby": "ai-more-label", class: "ai-pop" });
+        for (const [name] of [...GROUPS, ["Other"]] as const) {
+          const known = GROUPS.find(([g]) => g === name)?.[1];
+          const members = actions.filter((a) => actionGroup(a) === name)
+            // Ids the table doesn't know follow the known ones, in the provider's order.
+            .sort((x, y) => (known ? (known.indexOf(x.id) >>> 0) - (known.indexOf(y.id) >>> 0) : 0));
+          if (!members.length) continue;
+          const gid = `ai-g-${name}`;
+          const radios = h("div", { role: "radiogroup", "aria-labelledby": gid, class: "ai-pop" });
+          for (const a of members) {
+            const p = cost(c!.def, a.costHint);
+            // No words and no options: the row runs at once (Stop still stops it), at its price.
+            // Anything else is chosen first (an ellipsis says so), shows its options, and runs from the bar (L4).
+            // One this canvas or box can't take says why in its tip, and does nothing.
+            if (oneClick(a)) radios.append(row(a.label, null, a.description, p, () => s.runNow(a), s.refusal(a)));
+            else {
+              const picked = s.action?.id === a.id;
+              radios.append(row(`${a.label}…`, picked, a.description, p, () => s.pickAction(picked ? null : a), s.refusal(a)));
+              if (picked && a.options?.length) radios.append(optionControls(s, a.options, s.values));
+            }
           }
+          list.append(h("div", { class: "ai-section ai-group", id: gid }, name), radios);
         }
-        list.append(h("div", { class: "ai-section ai-group", id: gid }, name), ...(radios.childElementCount ? [radios] : []), ...now);
+        out.push(list);
       }
-      out.push(list);
     }
-    // An action that keeps its own colors (a normal map) has no Colors choice.
-    if (s.action?.palette !== "keep") out.push(h("hr", { class: "ai-sep" }), h("div", { class: "op-row" }, h("span", { class: "ai-section", id: "ai-colors" }, "Colors"), h("span", { class: "op-ctl" },
-      h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "ai-colors" },
-        ...([["document", "My palette", "Snap results to your palette"], ["keep", "Its own colors", "Keep the colors the AI chose"]] as const).map(([value, text, about]) =>
-          h("button", { type: "button", role: "radio", "aria-checked": String(s.palette === value), "aria-label": text, "data-tip": tip(text, undefined, about),
-            onclick: () => void s.setPalette(value) }, text))))),
-      h("p", { class: "ai-note" }, s.palette === "document" ? "Uses your palette and the colors already in the art." : "Results keep the colors the AI chose. Your palette stays the same."));
-    if (s.lastCost) out.push(h("p", { class: "ai-note" }, s.lastCost));
   }
   if (s.runtime && !s.hostOnly) {
     out.push(h("hr", { class: "ai-sep" }), h("button", { type: "button", class: "op-act", "aria-label": "AI providers…", onclick: () => s.setup(undefined, "AI providers") },
@@ -260,7 +269,7 @@ function optionControls(s: PopSurface, list: readonly AiOptionInfo[], values: Va
     const set = (v: boolean | number | string) => {
       values[o.id] = v;
       s.lastParams = null;
-      // The bar's options chip follows, and options that depend on this one show or hide.
+      // The bar's ▾ dot follows, and options that depend on this one show or hide.
       s.renderBar();
       if (list.some((x) => x.when?.option === o.id)) s.renderPop();
     };
@@ -275,7 +284,7 @@ function optionControls(s: PopSurface, list: readonly AiOptionInfo[], values: Va
     let control: HTMLElement;
     if (o.type === "choice" && o.choices) {
       // Up to three short choices side by side; longer words ("High top-down") get a menu, never a wrapped button.
-      if (o.choices.length <= 3 && o.choices.reduce((n, c) => n + c.label.length, 0) <= 18) {
+      if (short(o.choices.map((c) => c.label))) {
         control = h("div", { class: "seg", role: "radiogroup", "aria-label": o.label }, ...o.choices.map((c) =>
           h("button", { type: "button", role: "radio", "aria-checked": String(c.value === value), "aria-label": c.label, onclick: () => (set(c.value), s.renderPop()) }, c.label)));
       } else {
@@ -289,7 +298,11 @@ function optionControls(s: PopSurface, list: readonly AiOptionInfo[], values: Va
       input.addEventListener("change", () => {
         if (o.type !== "number") return set(input.value);
         const n = Number(input.value);
-        if (Number.isFinite(n)) set(Math.min(o.max ?? n, Math.max(o.min ?? n, n)));
+        if (!Number.isFinite(n)) return;
+        // The value kept is the one shown: 999 in a 2–256 field reads 256 at once.
+        const v = Math.min(o.max ?? n, Math.max(o.min ?? n, n));
+        input.value = String(v);
+        set(v);
       });
       control = input;
     }

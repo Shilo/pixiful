@@ -163,7 +163,7 @@ test.describe("keyboard and focus", () => {
     expect((await project(page)).layers).toBe(layers);
   });
 
-  test("Tab order: prompt → model → Generate; with results: Try again → Discard → Keep", async ({ page }) => {
+  test("Tab order: prompt → model → Generate; with results: Before → Try again → Discard → Keep", async ({ page }) => {
     await hostPage(page, "tab");
     await openTool(page);
     const field = prompt(page);
@@ -176,6 +176,9 @@ test.describe("keyboard and focus", () => {
     await field.press("Enter");
     await expect(keepBtn(page)).toBeVisible();
     await field.focus();
+    // Before (round 5) replaced the hint under the art: it is the first of the result controls.
+    await page.keyboard.press("Tab");
+    await expect(ed(page).getByRole("button", { name: "Before" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(ed(page).getByRole("button", { name: "Try again" })).toBeFocused();
     await page.keyboard.press("Tab");
@@ -453,10 +456,11 @@ test.describe("odd provider replies", () => {
       await expect(shadow(page).locator(".ai-float-text")).toContainText("PixelLab didn't return an image.");
       await expect(keepBtn(page)).toHaveCount(0);
       expect((await project(page)).layers).toBe(1);
-      // Try again stands in for Generate; changing the words brings Generate back.
-      await expect(shadow(page).locator(".ai-float .ai-again")).toBeVisible();
+      // The main button becomes Try again (round 5: in the bar, not the card); changing the words brings Generate back.
+      await expect(shadow(page).locator(".ai-bar .ai-go.ai-again")).toHaveAccessibleName(/^Try again/);
+      await expect(shadow(page).locator(".ai-float .ai-again")).toHaveCount(0);
       await prompt(page).fill("a red gem");
-      await expect(shadow(page).locator(".ai-go")).toBeVisible();
+      await expect(shadow(page).locator(".ai-go")).toHaveAccessibleName(/^Generate/);
     });
   }
 
@@ -481,8 +485,7 @@ test.describe("odd provider replies", () => {
     await setUpKey(page, "PixelLab", KEY);
     const e = shadow(page);
     await e.getByRole("button", { name: "Tool options" }).first().click();
-    await e.getByRole("button", { name: "Other models" }).click();
-    await e.getByRole("radio", { name: "Pixel art Pro", exact: true }).click();
+    await e.getByRole("radio", { name: "Best", exact: true }).click();
     await page.keyboard.press("Escape");
     await generate(page, "a knight");
     await expect(e.getByRole("button", { name: "Stop" })).toBeVisible();
@@ -508,7 +511,7 @@ test.describe("app storage", () => {
     await canvas(page).focus();
     await page.keyboard.press("p");
     await expect(prompt(page)).toBeVisible();
-    await expect(shadow(page).locator(".ai-chip")).toHaveText("Pixel art");
+    await expect(shadow(page).locator(".ai-chip")).toHaveText("PixelLab · Fast");
     await generate(page, "a gem");
     await keepBtn(page).click();
     expect((await project(page)).layers).toBe(2);
@@ -601,10 +604,10 @@ test.describe("help around the prompt and the results", () => {
     await expect(field).toHaveValue("");
     await expect(ed(page).locator(".ai-suggest")).toHaveCount(0);
     const recent = ed(page).getByRole("listbox", { name: "Recent" });
-    // Recent keeps each prompt with what it changed (M11): this layer has none of its own yet; after Undo the canvas is a create again.
+    // Recent keeps each prompt with what it changed (M11): Keep went back to the empty first layer (round 5, ruling 2), so the field changes the picture and has none of its own yet; after Undo the canvas is a create again.
     await field.click();
     await expect(field).toHaveAttribute("aria-expanded", "true");
-    await expect(field).toHaveAccessibleName("What to change in this layer");
+    await expect(field).toHaveAccessibleName("What to change in the picture");
     await expect(recent).toHaveCount(0);
     await expect(examples).toBeVisible();
     await canvas(page).focus();
@@ -628,24 +631,26 @@ test.describe("help around the prompt and the results", () => {
     expect(await W<number>(page, "window.runs.length")).toBe(1);
   });
 
-  test("two results show a Results strip that pages; hold \\ or press and hold to see the picture before", async ({ page }) => {
+  test("two results show a Results row that pages; hold \\ or press and hold Before to see the picture before", async ({ page }) => {
     await hostPage(page, "strip");
     await openTool(page);
     await generate(page, "a gem");
     await expect(keepBtn(page)).toBeVisible();
     const strip = ed(page).getByRole("listbox", { name: "Results" });
-    const pill = ed(page).locator(".ai-pill");
+    // Round 5: a Before button in the bar replaced the hint under the art (ruling 10); \ still works.
+    const before = ed(page).getByRole("button", { name: "Before" });
     await expect(strip).toHaveCount(0);
-    await expect(pill).toHaveText("Enter to keep · Esc to discard · Hold \\ to compare");
+    await expect(ed(page).locator(".ai-pill")).toHaveCount(0);
+    await expect(before).toHaveAttribute("aria-pressed", "false");
     // The result (snapped to the palette) covers the empty canvas.
     const shown = await probe(page, 10, 10);
     expect(shown[3]).toBe(255);
     await canvas(page).focus();
     await page.keyboard.down("\\");
-    await expect(pill).toHaveText("Before");
+    await expect(before).toHaveAttribute("aria-pressed", "true");
     expect(await probe(page, 10, 10)).not.toEqual(shown);
     await page.keyboard.up("\\");
-    await expect(pill).toHaveText(/^Enter to keep/);
+    await expect(before).toHaveAttribute("aria-pressed", "false");
     expect(await probe(page, 10, 10)).toEqual(shown);
     await ed(page).getByRole("button", { name: "Try again" }).click();
     await expect(strip.getByRole("option")).toHaveCount(2);
@@ -657,13 +662,13 @@ test.describe("help around the prompt and the results", () => {
     await page.keyboard.press("ArrowRight");
     await expect(ed(page).locator(".ai-count")).toHaveText("2 of 2");
     await expect(strip.getByRole("option", { name: "Result 2" })).toBeFocused();
-    // Press and hold the count (the touch idiom; a mouse works too).
-    const count = (await ed(page).locator(".ai-count").boundingBox())!;
-    await page.mouse.move(count.x + count.width / 2, count.y + count.height / 2);
+    // Press and hold Before (the touch idiom; a mouse works too).
+    const b = (await before.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await page.mouse.down();
-    await expect(pill).toHaveText("Before");
+    await expect(before).toHaveAttribute("aria-pressed", "true");
     await page.mouse.up();
-    await expect(pill).toHaveText(/^Enter to keep/);
+    await expect(before).toHaveAttribute("aria-pressed", "false");
     await expect(ed(page).locator(".ai-count")).toHaveText("2 of 2");
     // Enter in the strip keeps the one shown.
     await strip.getByRole("option", { name: "Result 2" }).focus();
@@ -673,16 +678,19 @@ test.describe("help around the prompt and the results", () => {
     expect((await project(page)).layers).toBe(2);
   });
 
-  test("an expensive model or a host cost label shows the cost on Generate; a cheap one keeps it in the tooltip", async ({ page }) => {
+  test("every price shows the same way, muted beside Generate and read with it; a host's cost label as it is", async ({ page }) => {
+    // Round 5 (ruling 11): one format ("≈ 1¢", "≈ 8–15¢") for every price, beside the button, never on it.
     await hostPage(page, "cost-cheap", { ai: `(window.model.costHint = "≈ $0.01 per image", ${DEFAULT_AI})` });
     await openTool(page);
-    await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate");
-    await expect(ed(page).locator(".ai-go")).toHaveAttribute("data-tip", /≈ \$0\.01 per image/);
+    await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate, ≈ 1¢");
+    await expect(ed(page).locator(".ai-fee")).toHaveText("≈ 1¢");
+    await expect(ed(page).locator(".ai-go")).toHaveAttribute("data-tip", /≈ 1¢ per image/);
     await hostPage(page, "cost-pro", { ai: `(window.model.costHint = "≈ $0.08–0.15 per run", ${DEFAULT_AI})` });
     await openTool(page);
     const go = ed(page).locator(".ai-go");
-    await expect(go).toHaveAccessibleName("Generate, ≈ $0.08–0.15");
-    await expect(go).toHaveText("Generate · ≈ $0.08–0.15");
+    await expect(go).toHaveAccessibleName("Generate, ≈ 8–15¢");
+    await expect(go).toHaveText("Generate");
+    await expect(ed(page).locator(".ai-fee")).toHaveText("≈ 8–15¢");
     await hostPage(page, "cost-host", { ai: `{ providers: [Object.assign(makeProvider(), { costLabel: "Uses 1 credit" })], notice: false }` });
     await openTool(page);
     await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate, Uses 1 credit");
@@ -703,14 +711,12 @@ test.describe("help around the prompt and the results", () => {
     await page.keyboard.press("b");
     await drawLine(page, [4, 4], [12, 12]);
     await openTool(page);
-    // The chip's tip names the extras that apply here (no frames: this host keeps no frame results).
-    await expect(ed(page).locator(".ai-chip")).toHaveAttribute("data-tip", /\nModel, options and more: remove background, reduce colors, redraw at a new size$/);
     await ed(page).getByRole("button", { name: "Tool options" }).first().click();
     await ed(page).getByRole("button", { name: "More" }).click();
     await expect(ed(page).getByRole("radio", { name: "Make it move" })).toHaveCount(0);
-    // A one-press row is a button that says so, with its price.
+    // A one-press row is a plain button with its price; one that shows options first ends in "…" (round 5, ruling 3).
     const now = ed(page).getByRole("button", { name: "Remove background" });
-    await expect(now).toContainText("Runs now · ≈ $0.005");
+    await expect(now.locator(".ai-row-price")).toHaveText("≈ 1¢");
     await now.click();
     await expect(keepBtn(page)).toBeVisible();
     await expect(ed(page).locator(".options-pop")).toHaveCount(0);
@@ -719,7 +725,7 @@ test.describe("help around the prompt and the results", () => {
     // One with options is chosen first and shows them; nothing is sent until Generate (L4).
     await ed(page).getByRole("button", { name: "Tool options" }).first().click();
     const reduce = ed(page).getByRole("radio", { name: "Reduce colors" });
-    await expect(reduce).not.toContainText("Runs now");
+    await expect(reduce).toHaveAccessibleName("Reduce colors…");
     await reduce.click();
     await expect(reduce).toHaveAttribute("aria-checked", "true");
     const count = ed(page).getByRole("spinbutton", { name: "Number of colors" });
@@ -746,6 +752,56 @@ test.describe("help around the prompt and the results", () => {
     expect(await W<number>(page, "window.runs.length")).toBe(2);
   });
 
+  test("an extra that can't run on this art stays readable (AA contrast) and says why in its tip", async ({ page }) => {
+    await hostPage(page, "aa", {
+      ai: `(window.model.actions = [
+        { id: "remove-background", label: "Remove background", description: "No background.", input: "image", prompt: "none", output: "image", costHint: "≈ $0.005", limits: { maxWidth: 4, maxHeight: 4 } },
+        { id: "clean-up", label: "Clean up", description: "Tidier.", input: "image", prompt: "none", output: "image", costHint: "≈ $0.005" },
+      ], { providers: [makeProvider()], notice: false })`,
+    });
+    await canvas(page).focus();
+    await page.keyboard.press("b");
+    await drawLine(page, [4, 4], [12, 12]);
+    await openTool(page);
+    await ed(page).getByRole("button", { name: "Tool options" }).first().click();
+    await ed(page).getByRole("button", { name: "More" }).click();
+    const row = ed(page).getByRole("button", { name: "Remove background" });
+    await expect(row).toHaveAttribute("aria-disabled", "true");
+    await expect(row).toHaveAccessibleDescription(/up to 4 × 4 pixels/);
+    await expect(row).toHaveAttribute("data-tip", /up to 4 × 4 pixels/);
+    // Round 5 (ruling 14): its name and price stay at 4.5:1 or more against the popover.
+    const ratios = await row.evaluate((el) => {
+      const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number);
+      const lum = ([r, g, b]: number[]) => {
+        const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * f(r!) + 0.7152 * f(g!) + 0.0722 * f(b!);
+      };
+      // The first opaque background behind the row, over white.
+      let bg = [255, 255, 255];
+      const layers: number[][] = [];
+      for (let n: Element | null = el; n; n = n.parentElement ?? ((n.getRootNode() as ShadowRoot).host ?? null)) {
+        const c = rgb(getComputedStyle(n).backgroundColor);
+        if (c.length >= 3 && (c[3] ?? 1) > 0) layers.push(c);
+        if ((c[3] ?? 1) === 1 && c.length >= 3) break;
+      }
+      for (const c of layers.reverse()) {
+        const a = c[3] ?? 1;
+        bg = bg.map((v, i) => v * (1 - a) + c[i]! * a);
+      }
+      return [...el.querySelectorAll(".ai-row-label, .ai-row-price")].map((t) => {
+        const [r, g, b, a = 1] = rgb(getComputedStyle(t).color);
+        const fg = [r!, g!, b!].map((v, i) => v * a + bg[i]! * (1 - a));
+        const [l1, l2] = [lum(fg), lum(bg)].sort((x, y) => y - x) as [number, number];
+        return (l1 + 0.05) / (l2 + 0.05);
+      });
+    });
+    expect(ratios).toHaveLength(2);
+    for (const r of ratios) expect(r).toBeGreaterThanOrEqual(4.5);
+    // aria-disabled, not disabled: the press says why and runs nothing.
+    await row.click({ force: true });
+    expect(await W<number>(page, "window.runs.length")).toBe(0);
+  });
+
   test("the box size shows in the placeholder, and a box over the model's limit is refused before sending", async ({ page }) => {
     // Two more models: one whose limit is smaller still (never offered), one that fits (offered, H2).
     await hostPage(page, "limits", { ai: `(window.model.editLimits = { maxWidth: 8, maxHeight: 8 },
@@ -758,40 +814,43 @@ test.describe("help around the prompt and the results", () => {
     await openTool(page);
     await dragDoc(page, [2, 2], [13, 13]);
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box (12 × 12)");
-    await expect(ed(page).locator(".ai-status.ai-limit")).toHaveText("Area too large");
-    // The whole sentence and the way past it sit beside the bar; Generate says why it can't run (H2, H3, M10).
+    // The field shows a ⚠; the whole sentence and its fixes (buttons) sit in one card beside the bar; Generate says why it can't run (H2, H3, M10, round 5).
+    await expect(ed(page).locator(".ai-warn")).toBeVisible();
     await expect(ed(page).locator(".ai-float-text")).toHaveText(/ can change up to 8 × 8 pixels at once\. Select a smaller area\.$/);
     await expect(ed(page).locator(".ai-go")).toHaveAttribute("aria-disabled", "true");
     await ed(page).locator(".ai-go").click({ force: true });
     expect(await W<number>(page, "window.runs.length")).toBe(0);
     await expect(ed(page).getByRole("button", { name: "Use Big model" })).toBeVisible();
     await expect(ed(page).getByRole("button", { name: "Use Small model" })).toHaveCount(0);
-    await ed(page).getByRole("button", { name: "Shrink box to 8 × 8" }).click();
+    const shrink = ed(page).getByRole("button", { name: "Shrink box" });
+    await expect(shrink).toHaveClass(/secondary/);
+    await expect(shrink).toHaveAttribute("data-tip", /To 8 × 8/);
+    await shrink.click();
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box (8 × 8)");
-    await expect(ed(page).locator(".ai-status.ai-limit")).toHaveCount(0);
+    await expect(ed(page).locator(".ai-warn")).toBeHidden();
     await expect(ed(page).locator(".ai-float")).toBeHidden();
     await canvas(page).focus();
     await page.keyboard.press("Escape");
     await dragDoc(page, [2, 2], [5, 5]);
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box (4 × 4)");
-    await expect(ed(page).locator(".ai-status.ai-limit")).toHaveCount(0);
+    await expect(ed(page).locator(".ai-warn")).toBeHidden();
     await generate(page, "a hat");
     await expect(keepBtn(page)).toBeVisible();
   });
 
-  test("a refusal adds one wording tip under the artwork; typing clears it", async ({ page }) => {
+  test("a refusal adds one wording tip to its card; typing clears it", async ({ page }) => {
     await hostPage(page, "tip", {
       ai: `{ providers: [Object.assign(makeProvider(), { async connect() { return { models: () => [window.model],
         run: () => Promise.reject({ name: "AiError", code: "refused", message: "Demo declined this prompt." }) }; } })], notice: false }`,
     });
     await openTool(page);
     await generate(page, "x");
-    await expect(ed(page).locator(".ai-float-text")).toContainText("Demo declined this prompt.");
-    const pill = ed(page).locator(".ai-pill");
-    await expect(pill).toHaveText("Try naming the object and a color, for example “a blue shield”.");
+    // Round 5: one card says it all (no second line under the art).
+    await expect(ed(page).locator(".ai-float-text")).toHaveText("Demo declined this prompt. Try naming the object and a color, for example “a blue shield”.");
+    await expect(ed(page).locator(".ai-pill")).toHaveCount(0);
     await prompt(page).press("End");
     await page.keyboard.type("y");
-    await expect(pill).not.toHaveText(/Try naming/);
+    await expect(ed(page).locator(".ai-float")).toBeHidden();
   });
 
   test("a host provider's sign-in failure shows its own words and no Fix key", async ({ page }) => {
@@ -869,7 +928,7 @@ test.describe("what an action changes and when the bar catches up", () => {
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe a change to this layer");
   });
 
-  test("a problem beside the bar stays clear of a message in the toast lane", async ({ page }) => {
+  test("a new run clears the last run's toast, so its card never stacks with it", async ({ page }) => {
     await hostPage(page, "lane", {
       ai: `{ providers: [Object.assign(makeProvider(), { async connect() { const c = await makeProvider().connect(); return { ...c,
         run: (req, ctx) => window.failNow ? Promise.reject({ name: "AiError", code: "unavailable", message: "Demo is down for a moment." }) : c.run(req, ctx) }; } })], notice: false }`,
@@ -884,9 +943,8 @@ test.describe("what an action changes and when the bar catches up", () => {
     await generate(page, "a hat");
     const float = ed(page).locator(".ai-float");
     await expect(float).toContainText("Demo is down for a moment.");
-    const a = (await float.boundingBox())!;
-    const b = (await toast.boundingBox())!;
-    expect(a.y >= b.y + b.height || a.y + a.height <= b.y || a.x >= b.x + b.width || a.x + a.width <= b.x).toBe(true);
+    // Round 5 (ruling 5): a message that no longer applies goes when the next run starts.
+    await expect(toast).toBeHidden();
   });
 
   test("a result that finishes under another tool offers a way back (M13)", async ({ page }) => {

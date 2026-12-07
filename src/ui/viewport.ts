@@ -180,6 +180,8 @@ export class Viewport {
   onPlaybackTap: (() => void) | null = null;
   /** Asked on each primary press (mouse, pen or touch): true makes it inert. Panning and pinch still work. */
   inertInput: (() => boolean) | null = null;
+  /** True while a tool draws its own edge for the selection (Generate's results). */
+  hideSelection = false;
   /** Reports an error thrown by host code (overlay, display, interaction). */
   onHostError: ((err: unknown) => void) | null = null;
 
@@ -925,7 +927,7 @@ export class Viewport {
 
   private drawSelection(): void {
     const sel = this.editor.selection;
-    if (!sel) return;
+    if (!sel || this.hideSelection) return;
     const ctx = this.ctx;
     const z = this.zoom;
     ctx.beginPath();

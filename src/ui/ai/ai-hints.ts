@@ -1,13 +1,11 @@
 /**
- * Small helpers for the Generate tool's hints: the prompt history, the cost
- * shown beside Generate (docs/research/ai/industry-benchmark.md §4, R2 and R6)
+ * Small helpers for the Generate tool's hints: the prompt history, every
+ * price in one format (docs/research/ai/industry-benchmark.md §4, R2 and ruling 11)
  * and where a float sits beside the bar.
  */
 
 /** Prompts kept for ↑ / ↓; Recent lists the first five. */
 export const HISTORY_MAX = 20;
-/** A run whose upper cost bound reaches this (US dollars) shows its cost beside Generate. */
-export const EXPENSIVE_USD = 0.05;
 
 /** A sent prompt and what it changed: "create", "box", "layer" (a layer or the whole picture) or an action id. */
 export interface SentPrompt {
@@ -37,14 +35,22 @@ export function remember(history: readonly SentPrompt[], prompt: string, scope: 
   return text ? [{ text, scope }, ...history.filter((p) => p.text !== text || p.scope !== scope)].slice(0, HISTORY_MAX) : [...history];
 }
 
+/** An amount in one format: cents under $1 ("8¢"), dollars from $1 ("$1.20"). */
+const money = (usd: number): string => (usd < 1 ? `${Math.max(1, Math.round(usd * 100))}¢` : `$${usd.toFixed(2)}`);
+
 /**
- * The cost to show beside Generate: a host's own label always, else the amount of an estimate
- * whose upper bound is expensive ("≈ $0.08–0.15 per run" → "≈ $0.08–0.15"), else null.
+ * Every price in one format (ruling 11): "≈ 1¢", "≈ 8–15¢", "≈ $1.20". A count of PixelLab
+ * generations is converted at its documented rate once a plan's are spent, $0.005–0.01 each
+ * (docs/research/ai/pixellab-api.md). A host's own label is shown as it is; null without an amount.
  */
-export function visibleCost(costLabel: string | undefined, hint: string | undefined): string | null {
+export function price(costLabel: string | undefined, hint: string | undefined): string | null {
   if (costLabel) return costLabel;
-  const m = hint ? /(?:≈\s*)?\$\s*(\d+(?:\.\d+)?)(?:\s*[–-]\s*\$?\s*(\d+(?:\.\d+)?))?/.exec(hint) : null;
-  return m && Number(m[2] ?? m[1]) >= EXPENSIVE_USD ? m[0] : null;
+  const usd = hint && /\$\s*(\d+(?:\.\d+)?)(?:\s*[–-]\s*\$?\s*(\d+(?:\.\d+)?))?/.exec(hint);
+  const gen = !usd && hint && /(\d+(?:\.\d+)?)(?:\s*[–-]\s*(\d+(?:\.\d+)?))?\s*generation/.exec(hint);
+  const range = usd ? [+usd[1]!, +(usd[2] ?? usd[1]!)] : gen ? [+gen[1]! * 0.005, +(gen[2] ?? gen[1]!) * 0.01] : null;
+  if (!range) return null;
+  const [a, b] = range.map(money) as [string, string];
+  return `≈ ${a === b ? a : a.endsWith("¢") && b.endsWith("¢") ? `${a.slice(0, -1)}–${b}` : `${a}–${b}`}`;
 }
 
 /**
