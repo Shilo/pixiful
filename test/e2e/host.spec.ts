@@ -69,6 +69,29 @@ test("Help copies the running build and optional host details", async ({ page })
   await expect(standalone.locator(".notice")).toHaveText("Could not copy version details.");
 });
 
+test("the element asks the host to store unsaved work when the page is unloaded or frozen", async ({ page }) => {
+  await page.goto("healthz");
+  const asked = await page.evaluate(async (path) => {
+    const { createPixelEditor }: typeof import("../../src/index.js") = await import(path);
+    document.body.style.height = "100vh";
+    const el = await createPixelEditor(document.body);
+    const reasons: string[] = [];
+    el.addEventListener("persistrequest", (e) => reasons.push(e.detail.reason));
+    window.dispatchEvent(new Event("pagehide")); // nothing unsaved: not asked
+    el.markUnsaved();
+    window.dispatchEvent(new Event("pagehide"));
+    document.dispatchEvent(new Event("freeze")); // the same departure with the same work
+    window.dispatchEvent(new Event("pageshow"));
+    document.dispatchEvent(new Event("freeze"));
+    el.remove();
+    await new Promise((r) => setTimeout(r));
+    window.dispatchEvent(new Event("pageshow"));
+    window.dispatchEvent(new Event("pagehide")); // removed: its listeners are gone
+    return reasons;
+  }, "/lib/index.js");
+  expect(asked).toEqual(["pagehide", "freeze"]);
+});
+
 test("a fixed-structure host previews and downloads exactly one supplied image", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 390 });
   await page.goto("healthz");

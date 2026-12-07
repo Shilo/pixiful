@@ -5,6 +5,8 @@ import type { IconName } from "./ui/icons.js";
 export type ImageSource = Blob | File | string | URL | ImageBitmap | HTMLImageElement | HTMLCanvasElement | ImageData;
 
 export type Theme = "dark" | "light" | "auto";
+/** Why the page asks the host to store unsaved work (the `persistrequest` event): hidden, unloaded or frozen. */
+export type PersistReason = "hidden" | "pagehide" | "freeze";
 /** `full` = all chrome; `minimal` = no top bar; `none` = canvas only (drive it from your own UI via the API). */
 export type Chrome = "full" | "minimal" | "none";
 /**

@@ -247,6 +247,7 @@ Honor the `AbortSignal` when possible. Closing the dialog, replacing the documen
   - `busy`, when called while a change is being checked or applied.
   After a failed save, simply capture and acknowledge again. Undo after a save makes the document dirty again.
 - **Existing flow.** `markSaved()`, `onSave` and the `save` event are unchanged. Persistence is the host's job; history is session-local and is not restored across reloads.
+- **Leaving the page.** The element's `persistrequest` event (`{ reason: "hidden" | "pagehide" | "freeze" }`, [public-api.md](public-api.md#events)) fires when the page is hidden, unloaded or frozen while the document is dirty. A host with a debounced save starts it there (`capture()`, then the write), as the standalone app flushes its autosave.
 
 ## 5. Package and size
 

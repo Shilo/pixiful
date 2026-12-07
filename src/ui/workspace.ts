@@ -39,6 +39,7 @@ import * as Thumbnails from "./thumbnails.js";
 import * as Layout from "./layout.js";
 import * as HostTools from "./host-tools.js";
 import * as Zen from "./zen.js";
+import { watchPageLeave } from "./page-leave.js";
 export { defaultExportScale, maxExportScale, zoomLabel, type HostToolEntry } from "./workspace-shared.js";
 
 /**
@@ -610,6 +611,9 @@ export class Workspace {
     Popovers.bindPopoverButton(this, e.paletteZoom, () => Popovers.menu(this, e.paletteZoom, Status.zoomItems(this), undefined, "Zoom"));
 
     const host = this.root.host as HTMLElement;
+    // Leaving the page with unsaved work asks the host to store it now, before any debounce.
+    this.disposers.push(watchPageLeave(window, () => ({ dirty: ed.dirty, version: ed.doc.history.revision }),
+      (reason) => host.dispatchEvent(new CustomEvent("persistrequest", { detail: { reason } }))));
     // Re-rendering a panel can remove the focused button, which would drop
     // focus to <body> and silently disable shortcuts. Track focus and restore it.
     const focusIn = () => (this.hasFocus = true);

@@ -111,6 +111,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `save` | `SaveResult & { waitUntil(promise) }` | User saved and no `onSave` option was given (requires `save-label`). Pass a promise to `waitUntil` to show the saving state; a rejection is shown to the user and the document stays dirty. |
 | `dirtychange` | `{ dirty: boolean }` | Unsaved flag flipped. |
 | `documentchange` | — | The document was replaced (new, open, project load). |
+| `persistrequest` | `{ reason: "hidden" \| "pagehide" \| "freeze" }` | The page is being hidden, unloaded (or stored in the back/forward cache) or frozen while the document has unsaved changes (`dirty`). Store the work now instead of after a debounce, which a hidden or frozen page may never reach: start the write (for example from `getProject()` or the controller's `capture()`) without waiting for it. Sent synchronously from the browser's event, once per departure: again only after the page shows again, or when the work changed since. A host that marks its saves (`markSaved()`, `acknowledgeSaved()`) gets it only while something is unsaved. |
 | `close` | — | Close button pressed (`closable`). |
 | `error` | the error | The editor chunk failed to load, or the initial `image`/`project` could not be opened (`ready` rejects with the same error). |
 
