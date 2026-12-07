@@ -451,3 +451,61 @@ test.describe("Generate round 6: one door", () => {
     await expect(ed.locator(".options-pop")).toBeVisible();
   });
 });
+
+test.describe("Generate round 6: legible and calm", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
+    a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
+  test("the price reads at label size and color; the empty-prompt hint isn't error red (D12)", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    const fee = ed.locator(".ai-bar .ai-fee").first();
+    await expect(fee).toBeVisible();
+    const look = await fee.evaluate((el) => {
+      const probe = (v: string) => { const s = document.createElement("span"); s.style.color = `var(${v})`; el.append(s); const c = getComputedStyle(s).color; s.remove(); return c; };
+      return { size: parseFloat(getComputedStyle(el).fontSize), color: getComputedStyle(el).color, label: probe("--pixiful-label"), danger: probe("--pixiful-danger") };
+    });
+    expect(look.size).toBeGreaterThanOrEqual(12);
+    expect(look.color).toBe(look.label);
+    const field = prompt(page);
+    await field.focus();
+    await field.press("Enter");
+    await expect(field).toHaveClass(/ai-need/);
+    expect(await field.evaluate((el) => getComputedStyle(el, "::placeholder").color)).not.toBe(look.danger);
+  });
+
+  test("after a failure the tip says Try again, and tips stay off the problem card and the results (D12)", async ({ page }) => {
+    let fail = true;
+    await start(page, (req) => (fail && req.method === "POST" ? { status: 503, json: { detail: "busy" } } : jobs(2)(req)));
+    const ed = shadow(page);
+    const tip = ed.locator(".app > .tip");
+    const field = prompt(page);
+    await field.fill("a gem");
+    await field.press("Enter");
+    const card = ed.locator(".ai-float");
+    await expect(card).toBeVisible();
+    const again = ed.locator(".ai-bar .ai-again");
+    await expect(again).toHaveClass(/primary/);
+    expect(await again.getAttribute("data-tip")).not.toMatch(/same words|settings|again$/i);
+    expect((await again.getAttribute("data-tip"))!.split("|")[0]).toBe("Try again");
+    // Every control in the bar: its tip, if it shows, leaves the card readable.
+    for (const control of await ed.locator(".ai-bar [data-tip]:visible").all()) {
+      await control.hover();
+      await page.waitForTimeout(700);
+      if (await tip.isVisible()) expect(overlaps((await tip.boundingBox())!, (await card.boundingBox())!)).toBe(false);
+    }
+    fail = false;
+    await page.mouse.move(0, 0);
+    await again.click();
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await ed.locator(".ai-again").click();
+    const strip = ed.locator(".ai-strip");
+    await expect(strip.locator(".ai-thumb")).toHaveCount(2);
+    for (const control of await ed.locator(".ai-bar [data-tip]:visible").all()) {
+      await control.hover();
+      await page.waitForTimeout(700);
+      if (await tip.isVisible()) expect(overlaps((await tip.boundingBox())!, (await strip.boundingBox())!)).toBe(false);
+    }
+  });
+});

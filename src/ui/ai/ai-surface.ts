@@ -359,7 +359,7 @@ class Surface implements AiSurface {
     this.warn = h("span", { class: "ai-warn", role: "img", "aria-label": "Problem", hidden: true, html: WARN });
     // The separator after the tool's ▾, as in every tool's bar.
     this.bar = h("div", { class: "ai-bar" }, h("span", { class: "sep" }), this.act, this.input, this.warn, this.rest);
-    this.float = h("div", { class: "ai-float", role: "group", "aria-label": "Problem", hidden: true });
+    this.float = h("div", { class: "ai-float", role: "group", "aria-label": "Problem", "data-keep-clear": "", hidden: true });
     this.tag = h("div", { class: "ai-tag", "aria-hidden": "true" });
     this.disposers.push(() => (this.tagOff?.(), this.tag.remove()));
     this.chipEl = this.makeChip();
@@ -1821,7 +1821,8 @@ class Surface implements AiSurface {
     // What it repeats: an action without words runs again; words only when they are what was sent (L6).
     const about = lp?.action?.prompt === "none" ? "Run again" : lp?.prompt ? "Another result with the same words" : "Run again with these settings";
     return h("button", { type: "button", class: primary ? "primary ai-go ai-again" : "ai-plain ai-again", "aria-label": fee ? `${label}, ${fee}` : label, ...(wait > 0 && { "aria-disabled": "true" }),
-      "data-tip": tip("Try again", primary ? "Enter" : undefined, fee ? `${about} · ${fee}` : about), onclick: () => (wait > 0 ? this.host.announce(label) : void this.generate(true)), html: icon("rotate") },
+      // After a failure (primary) nothing came back to vary: the tip names only the price (round 6).
+      "data-tip": tip("Try again", primary ? "Enter" : undefined, primary ? fee ?? undefined : fee ? `${about} · ${fee}` : about), onclick: () => (wait > 0 ? this.host.announce(label) : void this.generate(true)), html: icon("rotate") },
     h("span", { class: "ai-label" }, label, ...(primary ? slot() : [])));
   }
 
