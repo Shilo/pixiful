@@ -135,4 +135,27 @@ describe("codec pool", () => {
     mode = "answer";
     await expect(pool.run("deflate", () => new Uint8Array([4]))).resolves.toEqual(new Uint8Array([4]));
   });
+
+  it("makes the inputs of jobs queued in one task in separate tasks once they take long", async () => {
+    vi.useRealTimers();
+    const pool = await freshPool();
+    await pool.run("deflate", () => new Uint8Array(4)); // proven: the pool may grow to its full size
+    await new Promise((r) => setTimeout(r, 0)); // a new task: that job's input time no longer counts
+    let now = 0;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    try {
+      // Each input takes 20 ms to make (a 4K cel), and every job is queued from the same task.
+      let made = 0;
+      const jobs = [1, 2, 3, 4].map((n) => pool.run("deflate", () => {
+        now += 20;
+        made++;
+        return new Uint8Array([n]);
+      }));
+      expect(made).toBe(1);
+      await expect(Promise.all(jobs)).resolves.toEqual([1, 2, 3, 4].map((n) => new Uint8Array([n])));
+      expect(made).toBe(4);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });

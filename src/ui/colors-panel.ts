@@ -269,8 +269,8 @@ export function paletteMenuItems(ws: Workspace): MenuItem[] {
       } },
       "sep",
       { label: "Replace with artwork colors", icon: "picker", disabled: !ed.doc.can("palette"), run: () => {
-        const datas: Uint32Array[] = [];
-        for (const l of ed.doc.layers) for (const f of ed.doc.frames) if (ed.doc.hasCel(l.id, f.id)) datas.push(ed.doc.cel(l.id, f.id).data);
+        // Read only: `cel()` is for writing (it would copy a cel a save still shares).
+        const datas = ed.doc.layers.flatMap((l) => ed.doc.frames.flatMap((f) => ed.doc.peekCel(l.id, f.id)?.data ?? []));
         const colors = collectColors(datas, 256);
         if (colors.length) ed.doc.setPalette(colors, "Palette from image");
         else ws.notify("The image has no colors yet.");

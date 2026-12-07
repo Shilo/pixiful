@@ -7,6 +7,7 @@ import type { PixelDocument } from "./core/document.js";
 import type { DocumentInfo, EditorState, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolAlias, ToolId, ToolOptions } from "./types.js";
 import type { Workspace } from "./ui/mount.js";
 import type { HostEditorController } from "./host/types.js";
+import type { PersistReason } from "./types.js";
 
 export type SaveDetail = SaveResult & { waitUntil(promise: Promise<unknown>): void };
 
@@ -32,6 +33,8 @@ export interface PixelEditorEventMap {
   save: CustomEvent<SaveDetail>;
   dirtychange: CustomEvent<{ dirty: boolean }>;
   documentchange: CustomEvent<void>;
+  /** The page is being hidden, unloaded or frozen with unsaved work: store it now. */
+  persistrequest: CustomEvent<{ reason: PersistReason }>;
   close: CustomEvent<void>;
   error: CustomEvent<unknown>;
 }

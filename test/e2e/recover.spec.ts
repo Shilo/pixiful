@@ -603,7 +603,7 @@ async function firstAutosave(page: Page): Promise<StoredRecord> {
   return (await record(page))!;
 }
 
-test("the autosave stores from a worker and never reads the stored record on the page", async ({ page }) => {
+test("the autosave stores from a worker and never reads the stored records on the page", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { __workerNames: string[] };
     w.__workerNames = [];
@@ -621,7 +621,8 @@ test("the autosave stores from a worker and never reads the stored record on the
     w.__pageReads = 0;
     const get = IDBObjectStore.prototype.get;
     IDBObjectStore.prototype.get = function (key) {
-      if (this.name === "autosave" && key === "current") w.__pageReads++;
+      // "previous" too: a write reports what it moved there instead of the page reading it back.
+      if (this.name === "autosave" && (key === "current" || key === "previous")) w.__pageReads++;
       return get.call(this, key);
     };
   });
@@ -653,6 +654,14 @@ test("an older build's tab that stores another drawing keeps it: it moves to the
   expect((await record(page))!.docId).toBe(ours.docId);
   const previous = (await record(page, "previous"))!;
   expect([previous.docId, previous.seq, previous.title]).toEqual(["older-build-tab", 4, "Older tab drawing"]);
+  // The write reported the record it moved, so the Document menu offers it without reading it back,
+  // and the chooser reads its project for the preview.
+  const ed = page.locator("pixiful-editor");
+  await ed.locator(".doc-btn").click();
+  await ed.getByRole("menuitem", { name: "Recover work…" }).click();
+  const recovery = ed.getByRole("dialog", { name: "Recover work" });
+  await expect(recovery.getByRole("radio", { name: /Older tab drawing/ })).toBeFocused();
+  await expect(recovery.getByRole("img", { name: "Artwork preview" })).toBeVisible();
 });
 
 test("an older build's tab that changes only the project of this drawing is detected as a conflict", async ({ page }) => {

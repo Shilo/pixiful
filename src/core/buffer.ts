@@ -11,7 +11,11 @@ export interface Rect {
 export class PixelBuffer {
   readonly width: number;
   readonly height: number;
-  readonly data: Uint32Array<ArrayBuffer>;
+  /**
+   * The pixels. Replaced only on a snapshot's copy-on-write buffer when it stops sharing memory
+   * (src/core/buffer-share.ts); a document's own buffers keep their array.
+   */
+  data: Uint32Array<ArrayBuffer>;
 
   constructor(width: number, height: number, data?: Uint32Array<ArrayBuffer>) {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {

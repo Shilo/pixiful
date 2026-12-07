@@ -604,3 +604,41 @@ The `run.mjs` harness (`--gpu hardware`) gave these results. Ratios are fixed/`f
 
 - The compositor and frame source could share one subscription. They could also defer their invalidation to the next frame instead of running it on each change. Both are in the compositor and frame-source files, which this fix leaves to their owners.
 - About 0.2 units are not attributed to any single function.
+
+## Round 2: carried save and recovery items
+
+7 December 2026. Three items carried in [16](16-round-2-plan.md) §3. "Before" is the refactor branch at `e0c133d`; "after" adds the fixes. Both library builds were frozen into `bench/browser/builds/` and run interleaved with `bench/browser/run.mjs` (5 rounds × 3 trials, Chromium, 1×, canvas2d). The machine was shared with other agents' runs (host CPU busy medians 32–61%). In the first run (copy-on-write only) every gap round and one time round had a calibration loop over 1.25× its median; the second run had none. Read the CIs, not the point estimates.
+
+### 4K Aseprite save: the long frame
+
+**What the frame was.** Round 2 ([13](13-load-paths.md)) attributed the 85 ms frame to `doc.snapshot()`. The long-animation-frame attribution shows two pieces: the snapshot copy (a separate frame of about 25 ms, 132 MB at 4K × 4) and a frame of 70–110 ms in an `import.then` continuation. The second is the compression pool: when four workers are free, `pump()` builds four jobs' inputs in one task, and an Aseprite cel's input is a full mapping pass over the cel (about 20 ms at 4K).
+
+**Fix.**
+
+- **Copy-on-write snapshots** (`src/core/buffer-share.ts`, `document.ts`). `snapshot()` shares each cel's memory instead of copying it. `PixelDocument.cel()`, the accessor every writer goes through (strokes, Undo and Redo, `writeCels`, `translateCels`, host loads), first gives any snapshot that shares that cel its own copy. The live buffer keeps its object and array, so renderers and open edits never see a swap. Cels of open edits are still copied at once, because a stroke writes without calling `cel()` again. The project writer now reads each cel when its job starts, and the bytes it reads across yields on the main thread are stable (`stableBytes`). The Aseprite encoder already read every cel synchronously after each await.
+- **Input budget per task** (`src/core/codec-pool.ts`). The pool spends at most about 8 ms per task building job inputs, across every job queued from that task. The next job is taken in a later task, so the page can paint between cels.
+
+The saved bytes are unchanged: the Aseprite fixtures still round-trip byte for byte, and a new test encodes a document whose every cel is overwritten (and one edit undone) while the save runs and compares the file with one encoded before the edits.
+
+| 4K × 4 Aseprite save | Before | After | Ratio [95% CI] | Rounds faster |
+| --- | ---: | ---: | --- | ---: |
+| Longest frame gap, COW only | 95.7 ms | 89.4 ms | 0.93 [0.84, 1.05] | 3/5 |
+| Longest frame gap, COW and pool budget | 68.3 ms | 42.6 ms | **0.62** [0.57, 0.70] | 5/5 |
+| Total time, COW and pool budget | 651 ms | 600 ms | 0.92 [0.90, 1.03] | 4/5 |
+
+- With both fixes the gap is "faster" under the Holm-adjusted test. Long animation frames (over 50 ms) during the timed saves fell from 5 per round to none. The baseline's gap differs between the two runs (95.7 and 68.3 ms) with machine load.
+- Copy-on-write alone removed the snapshot's frame (the long frame now starts 1 ms after the call instead of about 25 ms) but not the pool's frame, so its gap is not significant.
+- What is left is one cel's mapping (about 20 ms) per task, plus paint. Moving the mapping into the worker would remove it; it was not needed to remove the long frame.
+- **Project save** (regression check, 2 trials): 4K × 1 0.99 [0.96, 1.01], 4K × 8 0.93 [0.87, 0.96], neither significant after Holm. Its long frames in this scenario come from the benchmark's own `Blob.text()` of the 311 MB result.
+
+### Autosave read-back of "previous"
+
+After every autosave the page read the "previous" record back to refresh the Document menu, a full read and structured clone when another drawing was stored there. The write now reports the record it moved into "previous". The worker sends it back without its project, and the menu lists it from that metadata. The project is read only to preview or recover the record, and only while it is still that exact record (same session, sequence, time and title). A write that cannot tell what it moved (a record a stopped worker had already committed) still reads it back.
+
+The e2e test "the autosave stores from a worker and never reads the stored records on the page" now also counts reads of "previous" (0). The older-build test checks that the moved drawing is offered in Recover work, with its preview.
+
+**Left as is: the first write's project text.** The first autosave after startup or after recovering sends the record the page loaded, with its project text, to the worker so the worker can compare it with the stored record (about 8 ms to clone at 4K, once per session or recovery). Cheaper forms were not safe or not cheaper. Comparing only the record's metadata would miss an older build's tab that changed only the project, which an e2e test covers. Encoding the text to transfer it costs more than the clone. Reading it in the worker at startup would compare with a later record, not the one this tab loaded.
+
+### Host persistence on leaving the page
+
+Hosts now get a `persistrequest` event on the element (`{ reason: "hidden" | "pagehide" | "freeze" }`), documented in [public-api.md](../../architecture/public-api.md#events). It fires synchronously from `visibilitychange` (hidden), `pagehide` and `freeze` while the document is dirty: once per departure, and again only after the page shows (`pageshow`, `resume`, visible) or the history revision changes. It adds one event type and no option, so existing hosts are unaffected. Tests: `test/unit/page-leave.test.ts` (order, dedupe, unsaved work only, disposal) and an e2e test in `test/e2e/host.spec.ts` (Chromium, Firefox and WebKit). Size: the editor chunk grew by about 0.2 KiB (105.38 of 106 KiB), the first interaction is 128.70 of 129 KiB.

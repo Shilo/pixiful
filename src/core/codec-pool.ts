@@ -8,7 +8,7 @@
  */
 import CodecWorker from "./codec.worker.ts?worker&inline";
 import type { CodecJob, CodecReply } from "./codec.worker.js";
-import { StreamLimitError } from "./codec.js";
+import { StreamLimitError, yieldToEventLoop } from "./codec.js";
 
 export class PoolUnavailable extends Error {}
 
@@ -107,6 +107,27 @@ function spawn(): Slot | null {
   return slot;
 }
 
+/**
+ * Input building per task, in ms. Making a job's input copies (or, for an Aseprite cel, maps) a whole
+ * cel: about 20 ms at 4K. Four free workers took four of them in one task, a frame of about 85 ms;
+ * past this budget the next job is taken in a later task, so the page can paint in between.
+ */
+const PUMP_BUDGET_MS = 8;
+/** When this task started building inputs (-1: not yet); reset by the next task. */
+let taskStart = -1;
+let pumpLater = false;
+
+/** Whether this task has spent its input budget, across every pump call in it (jobs queued from one task's microtasks). */
+function overBudget(): boolean {
+  const now = performance.now();
+  if (taskStart < 0) {
+    taskStart = now;
+    void yieldToEventLoop().then(() => (taskStart = -1));
+    return false;
+  }
+  return now - taskStart > PUMP_BUDGET_MS;
+}
+
 function pump(): void {
   clearTimeout(idleTimer);
   while (queue.length) {
@@ -114,6 +135,16 @@ function pump(): void {
     if (!slot && slots.length < (proven ? size : 1)) slot = spawn() ?? undefined;
     if (!slot) {
       if (broken && !slots.length) for (const j of queue.splice(0)) j.reject(new PoolUnavailable("Compression worker unavailable"));
+      return;
+    }
+    if (overBudget()) {
+      if (!pumpLater) {
+        pumpLater = true;
+        void yieldToEventLoop().then(() => {
+          pumpLater = false;
+          pump();
+        });
+      }
       return;
     }
     const job = queue.shift()!;

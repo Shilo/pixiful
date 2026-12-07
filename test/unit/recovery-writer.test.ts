@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreReply, StoreRequest } from "../../app/recovery.worker.js";
 
 class RecoveryConflict extends Error {}
-const storeAutosave = vi.fn(async (_record: unknown, _expected: unknown) => {});
-vi.mock("../../app/autosave.js", () => ({ RecoveryConflict, storeAutosave }));
+const storeAutosave = vi.fn(async (_record: unknown, _expected: unknown): Promise<unknown> => undefined);
+vi.mock("../../app/autosave.js", async (actual) => ({ ...(await actual<object>()), RecoveryConflict, storeAutosave }));
 
 /** How each new worker answers a request; null: it never answers. */
 let answer: (req: StoreRequest) => StoreReply | null = (req) => ({ id: req.id, ok: true, chars: 0 });
@@ -123,5 +123,22 @@ describe("recovery writer", () => {
     await storeRecovery(record(3), null);
     expect(made.length).toBe(0);
     expect(storeAutosave).toHaveBeenCalledTimes(3);
+  });
+
+  it("reports the record a write moved into the previous record, without its project", async () => {
+    const moved = { docId: "other", title: "Other drawing", savedAt: 5, seq: 9, needsFileSave: true };
+    answer = (req) => ({ id: req.id, ok: true, chars: 0, moved });
+    const { storeRecovery } = await freshWriter();
+    await expect(storeRecovery(record(1), null)).resolves.toEqual(moved);
+    // A write that moved nothing says so; one that cannot tell (already stored) says it does not know.
+    answer = (req) => ({ id: req.id, ok: true, chars: 0, moved: null });
+    await expect(storeRecovery(record(2), null)).resolves.toBeNull();
+    answer = (req) => ({ id: req.id, ok: true, chars: 0 });
+    await expect(storeRecovery(record(3), null)).resolves.toBeUndefined();
+    // On the page, the moved record's project is dropped too.
+    refuse = true;
+    const page = await freshWriter();
+    storeAutosave.mockResolvedValueOnce({ ...moved, project: "{}" });
+    await expect(page.storeRecovery(record(4), null)).resolves.toEqual(moved);
   });
 });

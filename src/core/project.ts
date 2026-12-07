@@ -11,6 +11,7 @@ import { parseHex, toHex } from "./color.js";
 import { BLEND_MODES, MAX_SIZE, PixelDocument, ensureBlendModes, type DocumentOrigin, type Frame, type Layer, type SourceRef } from "./document.js";
 import type { HistoryOptions } from "./history.js";
 import { ownedSnapshots } from "./project-owned.js";
+import { stableBytes } from "./buffer-share.js";
 
 export const PROJECT_FORMAT = "pixel-editor-project";
 /** Version 2 adds layer blend modes and imported-file origins; files without them are still written as version 1. */
@@ -36,26 +37,26 @@ type CelOf<T> = { layer: string; frame: string; encoding: ProjectFile["cels"][nu
 /** The project with each cel's packed bytes passed through `encode` (base64 text, or Blob parts). */
 async function serializeWith<T>(live: PixelDocument, encode: (bytes: Uint8Array) => T | Promise<T>): Promise<Omit<ProjectFile, "cels"> & { cels: CelOf<T>[] }> {
   // Compression yields between slices, so a document the caller can still edit (pixels, size, layers,
-  // names, palette) is copied now: the file holds it as it was when the save started.
+  // names, palette) is copied now (cels copy-on-write): the file holds it as it was when the save started.
   const doc = ownedSnapshots.has(live) ? live : live.snapshot();
   const cels: CelOf<T>[] = [];
   const layerIds = new Set(doc.layers.map((l) => l.id));
   const frameIds = new Set(doc.frames.map((f) => f.id));
   // A few cels compress at once (large ones in workers, see compress); results are written in order.
   const queue = lanes();
-  const jobs: Array<{ layer: string; frame: string; raw: Uint8Array; packed: Promise<Uint8Array | null> }> = [];
+  const jobs: Array<{ layer: string; frame: string; buf: PixelBuffer; packed: Promise<Uint8Array | null> }> = [];
   for (const [key, buf] of doc._celEntries()) {
     const [layer, frame] = key.split("/") as [string, string];
     if (!layerIds.has(layer) || !frameIds.has(frame) || buf.isEmpty()) continue;
-    const raw = new Uint8Array(buf.data.buffer, buf.data.byteOffset, buf.data.byteLength);
-    const packed = queue.run(() => compress(raw));
+    // A snapshot's cels are copy-on-write: their bytes are read when each job runs, not now.
+    const packed = queue.run(() => compress(buf));
     packed.catch(() => {}); // awaited in order below; an earlier failure must not leave this one unhandled
-    jobs.push({ layer, frame, raw, packed });
+    jobs.push({ layer, frame, buf, packed });
   }
   try {
-    for (const { layer, frame, raw, packed: pending } of jobs) {
+    for (const { layer, frame, buf, packed: pending } of jobs) {
       const packed = await pending;
-      cels.push({ layer, frame, encoding: packed ? "deflate-raw+base64" : "base64", data: await encode(packed ?? raw) });
+      cels.push({ layer, frame, encoding: packed ? "deflate-raw+base64" : "base64", data: await encode(packed ?? stableBytes(buf)) });
     }
   } catch (e) {
     queue.cancel();
@@ -270,11 +271,13 @@ const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n))
 
 type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
 
-async function compress(data: Uint8Array): Promise<Uint8Array | null> {
+async function compress(buf: PixelBuffer): Promise<Uint8Array | null> {
   if (typeof CompressionStream === "undefined") return null;
+  const bytes = () => new Uint8Array(buf.data.buffer, buf.data.byteOffset, buf.data.byteLength);
   // The worker gets a copy, made when it takes the job: the cel stays in the document.
-  const pooled = data.length >= POOL_MIN_BYTES ? await inPool("deflate", () => data.slice()) : null;
-  return pooled ?? pipeBytes(data, new CompressionStream("deflate-raw") as unknown as Pair);
+  const pooled = buf.data.byteLength >= POOL_MIN_BYTES ? await inPool("deflate", () => bytes().slice()) : null;
+  // Written across yields, so from bytes a later write cannot change.
+  return pooled ?? pipeBytes(stableBytes(buf), new CompressionStream("deflate-raw") as unknown as Pair);
 }
 
 /** `again` decodes the input once more if a worker took (detached) it and then could not run. */

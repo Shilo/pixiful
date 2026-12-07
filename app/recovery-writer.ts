@@ -11,10 +11,11 @@
  * Where the worker cannot start or stops, the same store runs here. A worker that stopped is started
  * again after a write here succeeds, a few times per page load.
  */
-import { RecoveryConflict, storeAutosave, type Autosave, type KnownRecord } from "./autosave.js";
+import { RecoveryConflict, recordInfo, storeAutosave, type Autosave, type KnownRecord, type MovedRecord, type RecordInfo } from "./autosave.js";
 import type { StoreReply, StoreRequest } from "./recovery.worker.js";
 
-type Pending = { resolve: () => void; reject: (e: unknown) => void; here: () => Promise<void> };
+type Moved = MovedRecord<RecordInfo>;
+type Pending = { resolve: (moved: Moved) => void; reject: (e: unknown) => void; here: () => Promise<Moved> };
 
 let worker: Worker | null | undefined;
 const pending = new Map<number, Pending>();
@@ -54,7 +55,7 @@ function start(): Worker | null {
     const p = pending.get(e.data.id);
     if (!p) return;
     pending.delete(e.data.id);
-    if (e.data.ok) p.resolve();
+    if (e.data.ok) p.resolve(e.data.moved);
     else if (e.data.conflict) p.reject(new RecoveryConflict(e.data.message));
     // Any other failure (the worker's IndexedDB connection, a Blob it could not read) is tried once
     // on the page before recovery is reported unavailable. A record the worker did commit is found
@@ -74,25 +75,29 @@ function start(): Worker | null {
 
 /**
  * Stores `record` if the stored record is still `expected` (see storeAutosave); rejects with
- * RecoveryConflict when another tab changed it. Resolves once the transaction commits.
+ * RecoveryConflict when another tab changed it. Resolves once the transaction commits, with the record
+ * it moved into "previous" (see storeAutosave), whose project is not passed back from the worker.
  */
-export async function storeRecovery(record: Omit<Autosave, "project"> & { project: Blob }, expected: KnownRecord | null): Promise<void> {
-  const here = async () => storeAutosave({ ...record, project: await record.project.text() }, expected);
+export async function storeRecovery(record: Omit<Autosave, "project"> & { project: Blob }, expected: KnownRecord | null): Promise<Moved> {
+  const here = async (): Promise<Moved> => {
+    const moved = await storeAutosave({ ...record, project: await record.project.text() }, expected);
+    return moved && recordInfo(moved);
+  };
   const w = typeof Worker === "undefined" ? null : start();
   if (!w) {
-    await here();
+    const moved = await here();
     if (stopped && restarts < MAX_RESTARTS) {
       restarts++;
       stopped = false;
       worker = undefined; // the next write starts a fresh worker
     }
-    return;
+    return moved;
   }
   const id = nextId++;
   // A worker that stays alive but never answers would hold every later autosave and the update
   // backup: after the deadline it is stopped and its requests run here.
   const deadline = setTimeout(() => pending.has(id) && stop(), REPLY_DEADLINE_MS);
-  await new Promise<void>((resolve, reject) => {
+  const moved = await new Promise<Moved>((resolve, reject) => {
     pending.set(id, { resolve, reject, here });
     const request: StoreRequest = { id, record, expected, expectedId: expected ? writtenBy.get(expected) ?? null : null };
     try {
@@ -103,4 +108,5 @@ export async function storeRecovery(record: Omit<Autosave, "project"> & { projec
     }
   }).finally(() => clearTimeout(deadline));
   writtenBy.set(record, id);
+  return moved;
 }

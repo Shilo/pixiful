@@ -14,7 +14,7 @@ import type { ImageSource, PixelEditorOptions, SaveResult } from "./types.js";
 export { PixelEditorElement };
 export { pixifulVersion, pixifulVersionDetails } from "./version.js";
 export type { PixelEditorEventMap, SaveDetail } from "./element.js";
-export type { ImageSource, PixelEditorOptions, SaveResult, ExportOptions, DocumentInfo, Theme, Chrome, Renderer, HostImageDownload, RecoveryEntry, RecoveryProvider } from "./types.js";
+export type { ImageSource, PixelEditorOptions, SaveResult, ExportOptions, DocumentInfo, Theme, Chrome, Renderer, HostImageDownload, RecoveryEntry, RecoveryProvider, PersistReason } from "./types.js";
 
 export { ImageLoadError, ProjectFormatError, MemoryBudgetError, EditRefusedError } from "./errors.js";
 export type { Refusal, RefusalCode } from "./errors.js";

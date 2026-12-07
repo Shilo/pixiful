@@ -4,7 +4,7 @@
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
 import { standaloneToastLanes, Toast, TOAST_STYLES } from "../src/ui/toast.js";
-import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave, type KnownRecord } from "./autosave.js";
+import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave, type KnownRecord, type RecordInfo } from "./autosave.js";
 import { storeRecovery } from "./recovery-writer.js";
 import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
 
@@ -61,9 +61,21 @@ async function start(): Promise<void> {
   let lastStored: KnownRecord | null = saved;
   if (saved) session.id = saved.docId;
   /** The drawing replaced when another one was started or opened (offered in the Document menu). */
-  let previous: Autosave | null = await loadPrevious().catch(() => null);
+  let previous: RecordInfo | null = await loadPrevious().catch(() => null);
   const refreshPrevious = async () => {
     previous = await loadPrevious().catch(() => null);
+  };
+  /**
+   * The previous record with its project. An autosave that moved a drawing there reports it without
+   * the project (reading it back after every write cost a full read), so it is read when needed; a
+   * record that changed meanwhile is not returned.
+   */
+  const fullPrevious = async (info: RecordInfo): Promise<Autosave | null> => {
+    if (info.project !== undefined) return info as Autosave;
+    const record = await loadPrevious();
+    if (!record || recoveryId(record) !== recoveryId(info) || record.title !== info.title) return null;
+    if (previous === info) previous = record;
+    return record;
   };
 
   // ---------------------------------------------------------------- recovery writer
@@ -103,9 +115,11 @@ async function start(): Promise<void> {
         const project = await el.getProject();
         if (id !== session.id) return; // document replaced meanwhile: stale write
         const record = { docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq, needsFileSave: true };
-        await storeRecovery(record, lastStored);
+        const moved = await storeRecovery(record, lastStored);
         if (id === session.id) lastStored = record;
-        void refreshPrevious(); // storing may have moved another drawing into "previous"
+        // Storing may have moved another drawing into "previous": the write says which, so nothing is read back.
+        if (moved) previous = moved;
+        else if (moved === undefined) void refreshPrevious();
         if (!recoveryOk) el.dispatchEvent(new CustomEvent("recovery", { detail: { ok: true } }));
         recoveryOk = true;
         if (id === session.id) showRecoveryConflict(false);
@@ -156,7 +170,7 @@ async function start(): Promise<void> {
     } else recoveryToast.hide();
   };
   const alertRecovery = () => showMessage("Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.");
-  const recoveryId = (record: Autosave) => JSON.stringify([record.docId, record.seq, record.savedAt]);
+  const recoveryId = (record: RecordInfo) => JSON.stringify([record.docId, record.seq, record.savedAt]);
   let unreadableRecovery: string | undefined;
 
   // ---------------------------------------------------------------- save
@@ -224,8 +238,10 @@ async function start(): Promise<void> {
       }] : [],
       description: "Recovering replaces the drawing on the canvas. You can switch back until you start or open another drawing.",
       preview: async (id, signal) => {
-        const record = previous;
-        if (!record || recoveryId(record) !== id) return null;
+        const info = previous;
+        if (!info || recoveryId(info) !== id) return null;
+        const record = await fullPrevious(info);
+        if (!record) return null;
         const [{ deserializeProject }, { scaleNearest }, { encodePng }] = await Promise.all([
           import("../src/core/project.js"), import("../src/core/selection.js"), import("../src/io/browser.js"),
         ]);
@@ -252,9 +268,9 @@ async function start(): Promise<void> {
     await offer?.prompt();
   };
   const recoverPrevious = async (id: string): Promise<void> => {
-    const expected = previous;
+    const info = previous;
     if (recovering || updateLock) throw new Error("Wait for the current operation to finish.");
-    if (!expected || recoveryId(expected) !== id)
+    if (!info || recoveryId(info) !== id)
       throw new Error("The recovery copy has changed. Choose a record again.");
     recovering = true;
     clearTimeout(timer);
@@ -262,6 +278,8 @@ async function start(): Promise<void> {
     try {
       while (movingPrevious) await movingPrevious;
       await writing;
+      const expected = await fullPrevious(info).catch(() => null);
+      if (!expected) throw new Error("The recovery copy has changed. Choose a record again.");
       const active = session;
       const seq = editSeq;
       const stillCurrent = () => session === active && editSeq === seq && !updateLock;
