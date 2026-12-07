@@ -517,3 +517,39 @@ test.describe("Generate round 6 QA: tooltips on touch", () => {
     gate.open();
   });
 });
+
+test.describe("Generate round 6 QA: long words on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  test("words and the box placeholder that don't fit end in an ellipsis, never mid-letter (M7)", async ({ page }) => {
+    const { gate, handle } = gated();
+    await start(page, handle);
+    const ed = shadow(page);
+    const words = ed.locator(".ai-words");
+    /** The words over the field: on its box, cut by an ellipsis. */
+    const cut = async (text: string) => {
+      await expect(words).toBeVisible();
+      await expect(words).toHaveText(text);
+      const w = (await words.boundingBox())!, f = (await prompt(page).boundingBox())!;
+      expect(Math.abs(w.x - f.x) + Math.abs(w.y - f.y) + Math.abs(w.width - f.width)).toBeLessThanOrEqual(1);
+      expect(await words.evaluate((el) => [getComputedStyle(el).textOverflow, el.scrollWidth > el.clientWidth])).toEqual(["ellipsis", true]);
+    };
+    const long = "a tiny knight in silver armor holding a glowing blue sword, side view, with a red cape";
+    await prompt(page).tap();
+    await prompt(page).fill(long);
+    // Typing shows the field itself.
+    await expect(words).toBeHidden();
+    gate.hold = true;
+    await ed.locator(".ai-go").tap();
+    await expect.poll(() => phase(page)).toBe("running");
+    await cut(long);
+    gate.open();
+    await expect.poll(() => phase(page)).toBe("results");
+    await cut(long);
+    await ed.getByRole("button", { name: "Discard" }).tap();
+    await prompt(page).fill("");
+    await canvas(page).focus();
+    await dragBox(page, [3, 3], [24, 20]);
+    await expect(prompt(page)).toHaveAttribute("placeholder", /\(22 × 18\)/);
+    await cut((await prompt(page).getAttribute("placeholder"))!);
+  });
+});

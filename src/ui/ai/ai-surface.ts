@@ -286,6 +286,8 @@ class Surface implements AiSurface {
   private readonly rest: HTMLSpanElement;
   /** A 16 px ⚠ at the field's end while the card beside the bar says what is wrong. */
   private readonly warn: HTMLSpanElement;
+  /** The words (or the placeholder) over the field while it isn't being typed in, so a long line ends in "…", never mid-letter (round 6 QA, M7). */
+  private readonly words = h("span", { class: "ai-words", "aria-hidden": "true", hidden: true });
   /** The model chip, kept across renders so the popover it opens returns focus to it. */
   private readonly chipEl: HTMLSpanElement;
   /** The one card for a failure or a limit, with its fixes as buttons, beside the bar (ruling 5). */
@@ -377,7 +379,7 @@ class Surface implements AiSurface {
     this.act = h("span", { class: "ai-act", role: "group", hidden: true });
     this.warn = h("span", { class: "ai-warn", role: "img", "aria-label": "Problem", hidden: true, html: WARN });
     // The separator after the tool's ▾, as in every tool's bar.
-    this.bar = h("div", { class: "ai-bar" }, h("span", { class: "sep" }), this.act, this.input, this.warn, this.rest);
+    this.bar = h("div", { class: "ai-bar" }, h("span", { class: "sep" }), this.act, this.input, this.words, this.warn, this.rest);
     this.float = h("div", { class: "ai-float", role: "group", "aria-label": "Problem", "data-keep-clear": "", hidden: true });
     this.tag = h("div", { class: "ai-tag", "aria-hidden": "true" });
     this.disposers.push(() => (this.tagOff?.(), this.tag.remove()));
@@ -402,7 +404,7 @@ class Surface implements AiSurface {
         if (this.phase === "results" && (this.compact() !== this.wasCompact || this.narrow() !== this.wasNarrow)) this.renderBar();
         else this.strip?.place();
         // Again once the editor has moved the bar for the new size, so the row stays anchored to it (M8), after a re-render too.
-        requestAnimationFrame(() => this.strip?.place());
+        requestAnimationFrame(() => (this.strip?.place(), this.syncWords()));
         this.placeFloat();
         if (this.syncRoom()) host.layout();
       });
@@ -724,6 +726,7 @@ class Surface implements AiSurface {
     const on = this.active && this.phase === "idle" && !this.barInPop && this.root().activeElement === t && matchMedia("(pointer: fine)").matches;
     t.removeAttribute("data-grow");
     s.height = s.margin = "";
+    this.syncWords();
     if (!on) return;
     const one = t.offsetHeight;
     t.setAttribute("data-grow", "");
@@ -744,6 +747,26 @@ class Surface implements AiSurface {
     s.height = `${grown}px`;
     s.margin = down ? `0 0 ${one - grown}px` : `${one - grown}px 0 0`;
     t.toggleAttribute("data-up", !down);
+  }
+
+  /** Shows the field's words (or placeholder) on one line ending in "…" while it isn't focused; typing shows the field itself. */
+  private syncWords(): void {
+    const t = this.input, m = this.words;
+    const show = this.active && !t.hidden && this.root().activeElement !== t && !!t.offsetWidth;
+    t.classList.toggle("ai-mirrored", show);
+    m.hidden = !show;
+    if (!show) return;
+    if (m.textContent !== (t.value || t.placeholder)) m.textContent = t.value || t.placeholder;
+    m.classList.toggle("ai-ph", !t.value);
+    m.classList.toggle("ai-need", !t.value && t.classList.contains("ai-need"));
+    m.classList.toggle("ai-quiet", t.readOnly);
+    // The field's own box: both are placed against the same ancestor.
+    const ms = m.style;
+    ms.left = `${t.offsetLeft}px`;
+    ms.top = `${t.offsetTop}px`;
+    ms.width = `${t.offsetWidth}px`;
+    ms.height = `${t.offsetHeight}px`;
+    ms.padding = getComputedStyle(t).padding;
   }
 
   focus(): void {
@@ -1492,7 +1515,10 @@ class Surface implements AiSurface {
     // Enter on an empty field that needs words: the placeholder itself asks for them (polish 14).
     if (this.hint) text = this.hint;
     this.input.classList.toggle("ai-need", !!this.hint);
-    if (this.input.placeholder !== text) this.input.placeholder = text;
+    if (this.input.placeholder !== text) {
+      this.input.placeholder = text;
+      if (!this.input.value) this.syncWords();
+    }
     // Its name says what the words are for (A5): an action's own hint up to its example, else its label.
     const a = this.action;
     const name = a ? (a.promptHint?.split(/,? (?:like|for example)\b| \(/)[0]?.trim() || a.label)

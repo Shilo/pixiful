@@ -30,6 +30,19 @@ const AI_STYLES = /* css */ `
   white-space: pre; overflow: hidden; overflow-wrap: normal; scrollbar-width: none;
 }
 .ai-prompt::placeholder { color: var(--pixiful-label-2); white-space: pre; text-overflow: ellipsis; overflow: hidden; }
+/* While it isn't typed in, the words show on top, ending in "…" (a field can't), never cut mid-letter (round 6 QA, M7). */
+.ai-words {
+  position: absolute; box-sizing: border-box; pointer-events: none; white-space: pre; overflow: hidden; text-overflow: ellipsis;
+  font: inherit; letter-spacing: inherit; line-height: 20px; color: var(--pixiful-label);
+}
+.ai-words.ai-ph, .ai-words.ai-quiet { color: var(--pixiful-label-2); }
+.ai-words.ai-need { color: var(--pixiful-label); }
+.ai-bar .ai-prompt.ai-mirrored, .ai-bar .ai-prompt.ai-mirrored::placeholder { color: transparent; }
+@media (forced-colors: active) {
+  .ai-words { display: none; }
+  .ai-bar .ai-prompt.ai-mirrored { color: CanvasText; }
+  .ai-bar .ai-prompt.ai-mirrored::placeholder { color: GrayText; }
+}
 /* Focused with more words than fit (fine pointers): up to three lines over the canvas, then it scrolls (round 6, B6). */
 .ai-bar .ai-prompt[data-grow] {
   white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; position: relative; z-index: 1; align-self: flex-start;
