@@ -259,6 +259,23 @@ describe("FrameSource idle prefetch", () => {
     expect(same(source.comp.bytes(), doc.composite(ids[1]!).bytes())).toBe(true);
   });
 
+  it("with the onion skin and room for two frames, prefetches the next frame with its onion neighbor, so the step uses them", () => {
+    // 3000 × 2000 RGBA is 24 MB: two frames fit the 64 MiB cache. A step to the next frame needs it
+    // and its own next frame (its onion); the previous frame alone would be composited for nothing.
+    const { editor, source, b, log, idle, ids } = prefetchSetup(4, [3000, 2000], () => performance.now());
+    editor.setOnionSkin(true);
+    source.invalidate(null);
+    while (source.busy || source.pending) source.update(b);
+    source.updateOnion(b);
+    idle.drain();
+    expect(source.prefetched.sort()).toEqual([ids[1], ids[2]].sort());
+    step(editor, source, 1);
+    log.length = 0;
+    expect(source.update(b)).toBe("all");
+    expect(source.busy).toBe(false);
+    expect(log).toEqual(["setArt 3000x2000", "all", "onion 2"]);
+  });
+
   it("holds no more than the playback cache's bytes", () => {
     // 3000 × 3000 RGBA is 36 MB: one frame fits the 64 MiB cache, two do not.
     const { source, idle, ids } = prefetchSetup(3, [3000, 3000], () => performance.now());
@@ -311,11 +328,11 @@ describe("browserIdle", () => {
       let before = asked.length;
       idle((d) => ran.push(d));
       expect(asked.length).toBe(before);
-      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 20)); // after the message-channel task
       expect(ran).toEqual([period, period]);
       // A cancelled continuation does not run.
       idle((d) => ran.push(d))();
-      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 20)); // after the message-channel task
       expect(ran.length).toBe(2);
       // The period is spent: wait for the next one.
       left = 0;
