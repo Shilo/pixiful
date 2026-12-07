@@ -28,16 +28,6 @@ export interface OnionLayer {
   alpha: number;
 }
 
-/**
- * Optional per-layer data for GPU compositing of large documents (not used yet): the frame source
- * can describe the displayed frame as layers so a backend may composite them itself.
- */
-export interface LayerStack {
-  width: number;
-  height: number;
-  layers: ReadonlyArray<{ id: string; bytes: Uint8ClampedArray; opacity: number; blend: string; visible: boolean }>;
-}
-
 export interface RenderBackend {
   readonly kind: BackendKind;
   /**

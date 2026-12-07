@@ -27,7 +27,7 @@ import { PixelBuffer, type Rect } from "../../core/index.js";
 import { Compositor } from "../../core/compositor.js";
 import type { DocChange, PixelDocument } from "../../core/document.js";
 import type { Editor } from "../../editor/editor.js";
-import type { LayerStack, OnionLayer, RenderBackend } from "./backend.js";
+import type { OnionLayer, RenderBackend } from "./backend.js";
 import { unionRect } from "./plan.js";
 
 /** Host-supplied picture shown instead of the default source composite. */
@@ -792,27 +792,5 @@ export class FrameSource {
   onionLayers(): OnionLayer[] {
     const doc = this.editor.doc;
     return this.editor.onionNeighbours().map(([id, alpha]) => ({ bytes: (this.ahead.get(id) ?? this.compositor.compositeAside(id, new PixelBuffer(doc.width, doc.height))).bytes(), alpha }));
-  }
-
-  /**
-   * The displayed frame as separate layers, for a backend that composites on the GPU (large
-   * documents). Unused by `canvas2d`; null while a host picture or onion-only state applies.
-   */
-  layerStack(): LayerStack | null {
-    if (this.display) return null;
-    const ed = this.editor;
-    const doc = ed.doc;
-    const frameId = ed.displayFrameId;
-    return {
-      width: doc.width,
-      height: doc.height,
-      layers: doc.layers.map((l) => ({
-        id: l.id,
-        bytes: doc.cel(l.id, frameId).bytes(),
-        opacity: l.opacity,
-        blend: l.blend ?? "normal",
-        visible: l.visible,
-      })),
-    };
   }
 }
