@@ -1608,6 +1608,14 @@ test.describe("Generate tool: the live PixelLab run", () => {
         .reduce((r, b) => [Math.min(r[0]!, b.getBoundingClientRect().left), Math.max(r[1]!, b.getBoundingClientRect().right)], [Infinity, -Infinity]));
       expect(used[1]! - used[0]!).toBeLessThanOrEqual(350 - 10);
       expect(await ctx.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      /** The space before the first control and after Keep, inside the options bar: the group sits centered, not pushed to one end. */
+      const insets = () => ctx.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const shown = [...el.querySelectorAll<HTMLElement>(".ai-bar :is(button, .ai-frames-at)")].filter((b) => b.offsetWidth).map((b) => b.getBoundingClientRect());
+        return [Math.min(...shown.map((b) => b.left)) - r.left, r.right - Math.max(...shown.map((b) => b.right))];
+      });
+      const [left, right] = await insets();
+      expect(Math.abs(left - right)).toBeLessThanOrEqual(4);
       if (width > 300) {
         // Frames: ❚❚ as an icon and "Add 4" where "Add 4 frames" doesn't fit; its name says it all.
         await bar.getByRole("button", { name: "Discard" }).click();
@@ -1620,6 +1628,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
         const pause = (await bar.getByRole("button", { name: "Pause" }).boundingBox())!;
         expect([Math.round(pause.width), Math.round(pause.height)]).toEqual([40, 40]);
         expect(await ctx.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        const [l, r] = await insets();
+        expect(Math.abs(l - r)).toBeLessThanOrEqual(4);
       }
       await context.close();
     });
