@@ -449,7 +449,7 @@ There is no chord. ⇧⌘A is excluded (Select all and Chrome tab search), as is
 
 ## 14. Risks and how to falsify this decision
 
-1. **"Eight tools" amendment.** design-principles.md item 2 says seven tools are always visible. The amendment reads: *an eighth appears only after the user turns AI on (or the host supplies a provider).* This needs owner approval.
+1. **"Eight tools" amendment.** design-principles.md item 2 says seven tools are always visible. The amendment reads: *an eighth appears only after the user turns AI on (or the host supplies a provider).* Approved by the owner on 7 December 2026.
 2. **Off-state discoverability.** One row two levels deep is the price of zero chrome. Test: five first-time users are told "use AI to make a sword". Measure the time to reach the setup dialog. If most fail within 30 s, move the off-state row to the top level of Main (after Export) rather than adding a button.
 3. **Inference.** "Any visible pixel → change" could surprise someone who wants a fresh object beside their art. The prompt usually carries the intent ("a separate tree"), and the new-layer commit keeps it reversible. Watch for this in testing.
 4. **Esc discards paid results.** Falsified in round 6 QA: Esc on a focused bar button discarded 64 paid Best results at once, and Ctrl+Z could not bring them back. Esc no longer discards; Delete does, and Ctrl+Z restores.

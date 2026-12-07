@@ -71,3 +71,13 @@ SOFTWARE.
 | GIF encoding / LZW | CompuServe "Graphics Interchange Format Version 89a" specification, 1990 |
 
 Projects studied for research only (not incorporated): [docs/research/license-audit.md](docs/research/license-audit.md). Development tooling licences: [docs/research/dependency-licenses.md](docs/research/dependency-licenses.md).
+
+## Third-party AI services
+
+The optional Generate tool sends requests to the service the user picks, with the user's own key or the host app's access. Pixiful runs no server, holds no keys and resells nothing. No code from these services is included.
+
+- **PixelLab** ([pixellab.ai](https://www.pixellab.ai), [terms](https://www.pixellab.ai/termsofservice), [privacy](https://www.pixellab.ai/privacypolicy)): the built-in pixel-art provider, used with PixelLab's permission.
+- **OpenAI** ([terms](https://openai.com/policies/services-agreement/), [privacy](https://openai.com/policies/privacy-policy/)).
+- **Google Gemini API** ([terms](https://ai.google.dev/gemini-api/terms), [privacy](https://policies.google.com/privacy)).
+
+PixelLab, OpenAI, Gemini and Google are trademarks of their owners. They name the services only; Pixiful is not affiliated with or endorsed by them, and shows no logos.

@@ -11,7 +11,7 @@ The UX decision ([ux-decision.md](../research/ai/ux-decision.md)) and this spec 
 3. **Actions can return frames.** `AiActionInfo` carries `input` (`none` | `image` | `frames`), `prompt` (`required` | `optional` | `none`), `output` (`image` | `frames`) and `size` (`same` | `options`). Commit mode `frames` inserts the frames after the current frame (or writes into the existing frames for `input: "frames"`) in one undo step.
 4. **Keys: "Remember on this device" is checked by default** in the standalone app (UX ruling over §8.2). The owner's first rule is simplicity, and a key that disappears with the tab breaks the visible Generate tool on the next visit. The dialog states the trade-off in one line, Remove is always one click, and the origin stays single-purpose (§9.1).
 5. **Keep after a box edit adds a layer holding only the changed pixels** (UX §6); a whole-layer edit replaces (this spec §6.1); create adds a layer.
-6. **PixelLab is wired into the app now.** The owner asked for native PixelLab support and live testing with their own key. §9.3's email to PixelLab is recorded as an owner follow-up, not a blocker.
+6. **PixelLab is wired into the app.** The owner asked for native PixelLab support and live testing with their own key, and PixelLab permits the integration (§9.3).
 7. **The AI SDK bridge type test uses local declarations** of the `ImageModelV2`–`V4` shapes copied from `@ai-sdk/provider` (Apache-2.0, credited in a comment), so no new devDependency is needed.
 
 Round-2 rulings (orchestrator, 6 December 2026). The AI port is **experimental until 1.0** ([public-api §7](public-api.md#7-stability)).
@@ -717,9 +717,9 @@ Provider lines:
 
 The "AI providers" dialog shows, under the list: "Pixiful is not affiliated with these providers. Each provider's terms and privacy policy apply." Each row carries its links. Provider names appear as plain text: no logos and no implied endorsement.
 
-### 9.3 Legal prerequisites (owner)
+### 9.3 Provider permissions and terms
 
-- **PixelLab terms §2.2** ask developers building "your own service" to contact PixelLab. Before the built-in PixelLab adapter is enabled on pixiful.app, email support@pixellab.ai. Describe it as client-only BYOK, with no relay, resale, key custody or Pixiful account, and ask about naming "PixelLab" in the picker. Per Ruling 6 the owner asked for native PixelLab support, so `pixelLab()` is wired into `app/main.ts` in the branch; the email is an **owner follow-up before the next public deployment** of pixiful.app, not a code blocker. Hosts that call PixelLab with their own agreement are unaffected.
+- **PixelLab terms §2.2** ask developers building "your own service" to contact PixelLab. The owner has PixelLab's permission for the built-in client-only, bring-your-own-key adapter (no relay, resale, key custody or Pixiful account) and for naming "PixelLab" in the picker. Hosts that call PixelLab with their own agreement are unaffected.
 - **OpenAI:** the key-safety guidance warns developers against shipping *their own* key in client code. Here the user's own key is entered by the user, which is the accepted BYOK pattern. The notice makes billing and data flow explicit.
 - **Google:** Gemini API Additional Terms (minimum age, free-tier data use, any regional limits on the unpaid tier). Verify, and reflect them in the Gemini notice line.
 - **Output rights** come from each vendor, not Pixiful. PixelLab forbids using outputs to train other models. README, "AI providers" section: "Generated images can resemble existing work; you are responsible for how you use them."
@@ -882,7 +882,7 @@ The PWA precaches the AI chunks (`app/pwa-build.ts:18-25`). That is acceptable f
 
 1. **OpenAI success path from a browser:** the preflight is verified, but a successful keyed response is not. One keyed call from the pixiful.app console is needed ([tech-stack §3](../research/ai/tech-stack.md#the-definitive-answer-for-the-v1-core-set)). CORS has regressed twice before, so the release checklist gets a 60-second keyed smoke test.
 2. **Gemini `GET /v1beta/models` CORS:** verified on 6 December 2026 (preflight allowed; an invalid key's 400 is readable). If it ever fails, `models()` falls back to the seed list.
-3. **PixelLab §2.2 permission:** the owner should email PixelLab before the next public deployment of pixiful.app (§9.3, Ruling 6). The code is wired.
+3. **PixelLab §2.2 permission:** granted for the built-in adapter (§9.3).
 4. **Gemini terms** (free-tier data use, age, any regional limits): verify the notice line.
 5. **Model churn:** OpenAI and Gemini ids change monthly. The seed tables are data, filtered by a live list. Budget a quarterly check.
 6. **AI SDK spec v5** will break the bridge loudly (by design). Updating it is one file plus the type test.
