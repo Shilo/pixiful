@@ -1176,12 +1176,14 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await ed.getByRole("button", { name: "Keep" }).click();
     await expect.poll(async () => (await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
     await expect(ed.locator(".stage canvas")).toBeFocused();
-    // The field starts empty for the next request (the words are in Recent), with a hint for what is there now.
-    await expect(prompt(page)).toHaveValue("");
+    // Round 6 (A4): the words stay to refine and run again; the hint is for what is there now.
+    await expect(prompt(page)).toHaveValue("a knight");
     await expect(prompt(page)).not.toHaveAttribute("placeholder", "Describe what to draw");
     await page.keyboard.press("ControlOrMeta+z");
     await expect.poll(async () => (await project(page)).layers).toBe(1);
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what to draw");
+    // Undo of Keep brings the three results back (round 6, A4).
+    await expect(ed.locator(".ai-count")).toHaveText("3 of 3");
   });
 
   test("an action this canvas is too small for at any box is not listed", async ({ page }) => {

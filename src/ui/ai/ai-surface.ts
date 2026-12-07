@@ -194,6 +194,10 @@ class Surface implements AiSurface {
   /** The last discarded results, until Undo or the next run. */
   private discarded: { entries: Entry[]; at: number; resultPrompt: string } | null = null;
   private hideOffer: (() => void) | null = null;
+  /** The "AI result ready · Show" offer, until the results are seen, kept or discarded. */
+  private hideReady: (() => void) | null = null;
+  /** The results a Keep took from screen and its undo step: Undo of that step brings them back (round 6, A4). */
+  private kept: { entries: Entry[]; at: number; resultPrompt: string; size: number; label: string } | null = null;
   /** Whether the bar was last laid out for a compact editor (640 px or less), and for a phone (under 456 px). */
   private wasCompact = false;
   private wasNarrow = false;
@@ -361,6 +365,7 @@ class Surface implements AiSurface {
     // A different drawing makes results meaningless (the runtime also checks at Keep).
     this.disposers.push(host.editor.events.on("document", () => {
       this.forgetDiscarded();
+      this.kept = null;
       // A new canvas (a size Generate can't draw on, say) is checked again at once (M4).
       this.invalidate(true);
       if (!this.entries.length) return;
@@ -628,15 +633,19 @@ class Surface implements AiSurface {
     this.active = on;
     this.host.app.classList.toggle("ai-on", on);
     if (!on) this.host.app.classList.remove("ai-set");
+    // Undo of a Keep brings its results back only while Generate stays the tool.
+    if (!on) this.kept = null;
     for (const off of this.activeOff.splice(0)) off();
     if (on) {
+      // Back in Generate: the way back is no longer needed.
+      this.hideReady?.();
       // Providers may have come or gone (a host's list, a key removed elsewhere) since the last look.
       if (this.runtime && this.phase === "idle") void this.refresh().then(() => this.renderAll());
       const ed = this.host.editor;
       // Pixel events come per stroke step: the target rescan waits for a pause.
       // A frame, layer, box, Undo or Redo is redone at once (H4).
       this.sig = "";
-      this.activeOff.push(ed.events.on("state", () => this.invalidate(false)), ed.events.on("history", () => this.invalidate(true)), ed.events.on("pixels", () => {
+      this.activeOff.push(ed.events.on("state", () => this.invalidate(false)), ed.events.on("history", () => (this.syncKept(), this.invalidate(true))), ed.events.on("pixels", () => {
         this.previewCache = null;
         this.queuePlaceholder(250);
       }));
@@ -775,6 +784,7 @@ class Surface implements AiSurface {
     if (!go || this.destroyed) return;
     const { rt, params } = go;
     this.forgetDiscarded();
+    this.kept = null;
     this.quietToasts();
     this.problem = null;
     this.hint = null;
@@ -828,7 +838,7 @@ class Surface implements AiSurface {
       const what = outcome.output === "frames" ? `${outcome.candidates.length - (outcome.unchanged ?? 0)} frames ready` : `Result ${this.at + 1} of ${this.entries.length}`;
       if (this.active) this.host.announce(`${what}. Enter keeps, Escape discards.`);
       // Another tool is in use: the rail dot, and a way back (M13).
-      else this.offer("AI result ready", "Show", () => this.host.setShown(true, true));
+      else this.hideReady = this.offer("AI result ready", "Show", () => this.host.setShown(true, true));
     } catch (e) {
       if (this.run !== run || this.destroyed) return;
       const f = e as { code?: string; message?: string };
@@ -1013,10 +1023,11 @@ class Surface implements AiSurface {
     }
     // It went another way than asked (a layer changed meanwhile): said once, like a result's warnings.
     if (r.warning) this.host.notify(r.warning);
-    // The words are in Recent and ↑; the next box or picture starts with its own placeholder.
-    // The runtime made the layer the run read from the active one again (ruling 2).
-    this.input.value = "";
+    // The words stay, to refine and run again (round 6, A4). The runtime made the layer the run read from the active one again (ruling 2).
     this.problem = null;
+    this.hideReady?.();
+    const hist = this.host.editor.doc.history;
+    this.kept = { entries: this.entries, at: this.at, resultPrompt: this.resultPrompt, size: hist.size, label: hist.undoLabel ?? "" };
     this.setAction(null);
     this.clearResults();
     this.host.announce(r.warning ? `${r.label}. ${r.warning}` : r.label);
@@ -1030,16 +1041,31 @@ class Surface implements AiSurface {
     // The action stays picked, to change its options or words and run it again.
     const kept = { entries: this.entries, at: this.at, resultPrompt: this.resultPrompt };
     this.problem = null;
+    this.hideReady = null;
     this.clearResults();
     this.discarded = kept;
     this.hideOffer = this.offer(kept.entries.length > 1 ? "Results discarded" : "Result discarded", "Undo", () => this.restoreDiscarded());
+  }
+
+  /** Undo of a Keep brings its results back; Redo of it takes them away again. Any other step forgets them. */
+  private syncKept(): void {
+    const k = this.kept;
+    const hist = this.host.editor.doc.history;
+    if (!k || this.phase === "running") return;
+    if (this.phase === "idle" && !this.entries.length && hist.size === k.size - 1 && hist.redoLabel === k.label) this.restore(k, false);
+    else if (this.phase === "results" && this.entries === k.entries && hist.size === k.size && hist.undoLabel === k.label) this.clearResults();
+    else if (hist.size !== k.size) this.kept = null;
   }
 
   private restoreDiscarded(): void {
     const d = this.discarded;
     this.discarded = null;
     this.hideOffer = null;
-    if (!d || this.phase !== "idle" || this.destroyed) return;
+    if (d) this.restore(d, true);
+  }
+
+  private restore(d: { entries: Entry[]; at: number; resultPrompt: string }, focus: boolean): void {
+    if (this.phase !== "idle" || this.destroyed) return;
     this.entries = d.entries;
     this.at = d.at;
     this.resetFrames();
@@ -1049,7 +1075,7 @@ class Surface implements AiSurface {
     this.syncPreview();
     this.renderAll();
     this.host.announce(`Result ${this.at + 1} of ${this.entries.length}. Enter keeps, Escape discards.`);
-    this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
+    if (focus) this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
   }
 
   /** A toast with one button (Undo), announced, like the recovery notice (the plain notice is aria-hidden). */

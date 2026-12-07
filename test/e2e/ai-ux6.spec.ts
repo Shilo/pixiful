@@ -137,4 +137,49 @@ test.describe("Generate round 6: bugs", () => {
     expect(await view(page)).toBe(zoom);
   });
 
+  test("Keep leaves the words; Undo of Keep brings the results back and Redo takes them away (A4)", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    await generate(page, "a red square");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await ed.locator(".ai-again").click();
+    await expect(ed.locator(".ai-strip .ai-thumb")).toHaveCount(2);
+    await ed.getByRole("button", { name: "Keep" }).click();
+    await expect(ed.getByRole("button", { name: "Keep" })).toHaveCount(0);
+    await expect(prompt(page)).toHaveValue("a red square");
+    await expect(canvas(page)).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await expect(ed.locator(".ai-strip .ai-thumb")).toHaveCount(2);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect(ed.getByRole("button", { name: "Keep" })).toHaveCount(0);
+    // Another step after the Keep: its results are gone for good.
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await ed.getByRole("button", { name: "Keep" }).click();
+    await page.keyboard.press("b");
+    await drawLine(page, [1, 1], [3, 1]);
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("p");
+    await expect(ed.getByRole("button", { name: "Keep" })).toHaveCount(0);
+  });
+
+  test("the \"AI result ready\" offer goes once Generate is back (A4)", async ({ page }) => {
+    const { gate, handle } = gated();
+    await start(page, handle);
+    const ed = shadow(page);
+    gate.hold = true;
+    await generate(page, "a gem");
+    await expect.poll(() => phase(page)).toBe("running");
+    await canvas(page).focus();
+    await page.keyboard.press("b");
+    gate.open();
+    const offer = ed.locator(".ai-offer").filter({ hasText: "AI result ready" });
+    await expect(offer).toBeVisible();
+    await page.keyboard.press("p");
+    await expect(offer).toBeHidden();
+    await ed.getByRole("button", { name: "Keep" }).click();
+    await expect(offer).toBeHidden();
+  });
 });
