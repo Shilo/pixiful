@@ -363,7 +363,7 @@ Round-2 fixes for the regressions above, each measured against the frozen round-
 - Once editing stops, the buffers above the cels are back to the before build's single composite on one-frame documents (285.6 against 285.5 MiB at 4K), and one prefetched frame more on animations (+7.9 MiB at HD, +31.6 MiB at 4K).
 - With the same 2 s idle as the round-1 table, the two-frame documents already show the saving (the frame step releases the cache); the one-frame document's toggle came less than 5 s after its stroke, so the cache was still held there and freed by the end.
 - "After open" and "after a stroke" are unchanged: the cache is kept for the first strokes, so peak memory while drawing is unchanged.
-- GPU memory did not change (within ±6 MiB between runs). The rest of the gap to the before build is the WebGL 2 art texture (31.6 MiB at 4K) and the blank editor's extra 12 MiB, below.
+- GPU memory did not change (within ±6 MiB between runs). The rest of the gap to the before build is the WebGL 2 art texture (31.6 MiB at 4K) and the blank editor's extra 12 MiB (below, and itemized in "Blank editor GPU memory").
 
 **Speed paths that use the caches** (6 interleaved rounds, `final` vs `final` (A/A) vs fixed; ratios fixed / final with 95% CI, WebGL 2):
 
@@ -404,12 +404,7 @@ Buffers in the same phone setting (MiB above the blank editor, `--mobile --devic
 - At 2 GiB and below the caches are skipped for frames over the budget: 63 MiB less on a 4K animation, at the price of the frame steps the prefetch made fast (back to the cost without prefetch). Strokes there composite every layer in the changed rectangle, like the stroke after a pause above.
 - The 4× CPU throttling slows only the main thread; real phones' memory limits and their behavior under memory pressure were not measured ([16](16-round-2-plan.md)).
 
-**The blank editor's extra 12 MiB of video memory.** Reproduced: 50.4 MiB for the GPU process with a blank before-build editor, 62.9 with WebGL 2 and 62.0 with Canvas 2D in the after build. Both after-build backends hold two more stage-sized surfaces than the before build's single opaque 2D canvas, about 4.9 MiB each at 1440 × 900:
-
-- WebGL 2: the GL canvas's drawing buffer plus the transparent 2D vector canvas above it.
-- Canvas 2D: the `base` canvas and the strip canvases (`exact`, 1440 × 900, and `inter`, 1440 × 32), which a blank editor already allocates at its fitted, fractional zoom.
-
-Zeroing those canvases afterwards did not lower the counter (Chromium keeps freed GPU memory pooled), so the attribution is by size, not by subtraction. The WebGL 2 context attributes are already minimal (`antialias: false`, `depth: false`, `stencil: false`, `preserveDrawingBuffer: false`), so there is no one-line attribute change to make; `webgl2.ts` was not changed. Suggested to the backends' owner: create the Canvas 2D strip canvases only when a strip draw first needs them and size `base` lazily, and on WebGL 2 keep the vector canvas at 0 × 0 until something vector-drawn is shown; confirm each with a build-to-build comparison in fresh browsers.
+**The blank editor's extra 12 MiB of video memory.** Reproduced: 50.4 MiB for the GPU process with a blank before-build editor, 62.9 with WebGL 2 and 62.0 with Canvas 2D in the after build. Chromium's memory dumps later itemized it ("Blank editor GPU memory", below): on WebGL 2 it is the GL canvas's two drawing buffers, which any GPU canvas has, and on Canvas 2D the screen-sized `base` and strip caches. Both stay.
 
 ### 4K GIF open
 
@@ -544,11 +539,65 @@ The memory section above attributes the blank after-build editor's extra 12 MiB 
 | merged, Canvas 2D (without the tried change) | 62.1 (62.1, 62.1, 62.0) | 29.4 (29.4, 50.2, 29.3) |
 | tried, Canvas 2D | 72.2 (72.2, 72.0, 72.2) | 29.9 (29.9, 29.6, 29.9) |
 
-- **WebGL 2:** the 0 × 0 vector canvas did not lower the GPU process's memory (62.9 → 63.5 MiB). So the vector canvas is not where that memory goes.
+- **WebGL 2:** the 0 × 0 vector canvas did not lower the GPU process's memory (62.9 → 63.5 MiB). This did not mean the vector canvas holds no memory: the dumps in the next section show what freeing it costs elsewhere.
 - **Canvas 2D:** the smaller caches raised it by 10 MiB, steadily across runs. A likely explanation is that Chromium accelerates offscreen 2D canvases of these smaller sizes but not screen-sized ones. That was not confirmed.
 - **Renderer private bytes** are bimodal (about 29 or 47–52 MiB, whatever the build), so they show nothing either way.
 
-Both changes were reverted. The blank editor's extra GPU memory is therefore not explained by surface size alone, and finding it needs Chromium's own memory dumps (`chrome://tracing` with the `memory-infra` category) rather than counter differences.
+Both changes were reverted. Chromium's memory dumps later explained the WebGL 2 result (next section): the counter keeps freed video memory, and once the vector canvas has no bitmap, the browser rasterizes the editor's interface into GPU tiles, which cost more than the canvas did. The Canvas 2D result was not dumped again.
+
+### Blank editor GPU memory
+
+Results: `bench/results/regressions/blank-surfaces/` (the driver `gpu-dump.mjs` and `gpu-dump-summary.mjs`). Setup: as above (1440 × 900, Playwright's Chromium headless, `--gpu hardware`: ANGLE on D3D11, Skia Graphite on Dawn), a fresh browser per run. After the mount (and the HD document when there is one) and 1.5 s, the driver reads the Windows counter as before, then has Chromium dump its own memory accounting: CDP `Tracing.start` with `disabled-by-default-memory-infra`, then `Tracing.requestMemoryDump` at the detailed level. Each canvas, WebGL drawing buffer, compositor tile and GPU texture is a "shared image" in the GPU process, listed with its size, format and a label naming its owner (`CanvasResourceRaster`, `WebGLDrawingBuffer`, `GpuRasterTile`). The dump has no `gpu/gl` entry on this setup; ANGLE's own allocations are not itemized. `SystemInfo.getInfo` reports the GPU and driver but no memory, so it was not used. Repeated dumps of the same build agreed to within 0.1 MiB for the dumps and 0.4 MiB for the counter, except one HD run of the fix (below).
+
+MiB, blank editor (32 × 32, fitted at zoom 24.1) unless marked; "shared images" is the GPU process's total, which the next three columns are part of:
+
+| Build | Counter (GPU process dedicated) | Shared images | 2D canvases | WebGL drawing buffer | Transfer buffers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| before | 50.1 | 11.3 | 9.9 (the stage canvas: 2 buffers) | | 2.3 |
+| before, after 20 hover moves | 50.2 | 11.3 | 9.9 | | 4.3 |
+| final, WebGL 2 | 62.9 | 21.4 | 9.9 (vector canvas: 2) | 9.9 (2 buffers) | 3.4 |
+| final, Canvas 2D | 62.1 | 21.6 | 20.0 (stage 2, `base` 1, `exact` 1, `inter`) | | 2.3 |
+| r2, WebGL 2 | 57.6 | 16.5 | 4.9 (vector canvas: 1) | 9.9 | 3.4 |
+| r2, WebGL 2, after 20 hover moves | 62.9 | 21.2 | 9.9 (vector canvas: 2) | 9.9 | 3.4 |
+| tip (`53b6771`), WebGL 2 | 80.1 | 26.1 | 14.8 (vector canvas: 3) | 9.9 | 5.4 |
+| tip, Canvas 2D | 62.0 | 21.6 | 20.0 | | 2.3 |
+| fixed, WebGL 2 | 69.3 | 16.2 | 4.9 (vector canvas: 1) | 9.9 | 5.4 |
+| fixed, Canvas 2D | 61.7 | 21.4 | 20.0 | | 2.3 |
+| before, HD 1920 × 1080 | 60.4 | 19.8 | 17.8 | | 11.3 |
+| final, WebGL 2, HD | 77.3 | 26.7 | 9.9 | 14.8 (with the art texture) | 11.3 |
+| r2, WebGL 2, HD | 71.9 | 21.8 | 4.9 | 14.8 | 11.3 |
+| tip, WebGL 2, HD | 97.7 | 36.6 | 14.8 | 14.8 | 21.3 |
+| fixed, WebGL 2, HD | 86.8 (86.8, 86.8, 92.5) | 21.7 | 4.9 | 14.8 | 21.3 |
+| tip, Canvas 2D, HD | 72.1 | 24.9 | 22.7 | | 13.3 |
+| fixed, Canvas 2D, HD | 71.8 | 29.7 | 27.7 | | 19.3 |
+
+Every screen-sized surface is 4.94 MiB (1440 × 900 × 4 bytes). GPU raster (Dawn: the compositor's output surface, its depth buffer and the interface's raster tiles, 6.3–9.3 MiB) and the tiles' own memory (1.1–2.2 MiB) were the same in every build.
+
+**What owns the round-1 12 MiB.** On both backends, two screen-sized surfaces, 9.9 MiB, which the dumps name:
+
+- **WebGL 2:** the GL canvas's drawing buffer, a back buffer and one buffer handed to the compositor (`RGBX_8888`, so `alpha: false` holds). With `preserveDrawingBuffer: false` this pair is what any WebGL canvas holds: the compositor shows one buffer while the next frame is drawn into the other. The context asks for no antialiasing, depth or stencil buffers, and none were allocated. The transparent vector canvas above it holds two buffers once it has been redrawn, like the before build's single stage canvas (r2 after hover moves). So the after build has one canvas more than the before build, and that canvas is the GPU one. This is inherent to drawing with WebGL 2 under a 2D overlay, and it stays. The art texture is not part of it: 32 × 32 on a blank editor, and 7.9 MiB with the HD document, in the WebGL column of the HD rows.
+- **Canvas 2D:** the `base` cache (the bed, shadow and checker, repainted only when the view changes) and the `exact` strip cache (the artwork at fractional zoom), one screen-sized buffer each, plus the 1440 × 32 `inter` strip. These caches are what make Canvas 2D frames cheap ([10](10-render-seam.md), [17](17-render-lifecycle.md)), so they stay.
+- The rest of the counter's difference, 1–3 MiB, is the WebGL context's command and transfer buffers and memory the dumps do not itemize.
+
+**Why the round-1 attempts did not move the counter.** The counter is a high-water mark, not live memory. Creating two 1440 × 900 canvases, drawing them and freeing them (`width = 0`) left the counter at 73.3 MiB, against 73.1 when they were kept, although the dump showed both freed. Chromium on Windows keeps freed video memory in its GPU process. And a vector canvas set to 0 × 0 in place freed its two buffers, but the counter rose 18 MiB: without a canvas layer over the stage, the browser rasterized the editor's interface into GPU tiles (7 tiles of 736 × 256 and 3 of 896 × 256), and Skia Graphite added a 4 MiB text atlas and 9 MiB of multisample buffers for them. Freeing the vector canvas trades 9.9 MiB of buffers for more raster memory.
+
+**A new 17 MiB in the round-2 tip.** Since `ec25589` (WebGL 2 promoted after the mount's first frame), a blank WebGL 2 editor reads 80.1 MiB, 17 MiB above final and 23 above r2. That memory belongs to the Canvas 2D stand-in that draws until the promotion:
+
+- It drew three frames before the promotion (at 99, 111 and 114 ms after the mount, in a logged build), so it allocated its `base` and `exact` caches. They were freed with the stand-in, but stayed in the counter: with the promotion delayed by 5 s, the counter read 62.1 MiB before the promotion and 80.5 after; with a stand-in drawing without its caches, 51.2 (the before build's 50.1) and 69.7.
+- The stand-in drew opaque frames on the top canvas, which became the vector layer. It kept three screen-sized buffers (14.8 MiB, live) where r2's vector canvas had one.
+- Also new at the tip: after the HD document opened, the WebGL context's transfer buffer was 16 MiB, where final's and r2's were 8 MiB (renderer and GPU process shared memory, not video memory). Whether the stand-in causes it was not found.
+
+**Fix** (`canvas2d.ts`, `viewport.ts`, and two lines in `lifecycle.ts`):
+
+- The stand-in is `lean`: it draws each frame straight onto the top canvas, the strips through a strip-tall pass that it frees after the frame, and allocates no `base` or `exact` cache. The lifecycle sets this only for the stand-in it creates at mount, and clears it when the promotion does not happen (refused, or the editor was parked), so a Canvas 2D backend that stays builds its caches on its next frame. Every other Canvas 2D backend (forced, after a loss, parked, a screen too large) is unchanged.
+- When a GPU backend takes over the top canvas, the viewport gives it a new bitmap, even at the same size. Chromium then drops the buffers Canvas 2D presented on it, and the clear in the same frame gives the vector layer one buffer again. In place, this frees 9.9 MiB of live memory (shared images 26.1 → 16.2 MiB). It does not lower the counter, because those buffers were already allocated.
+
+Results: the blank WebGL 2 editor 80.1 → 69.3 MiB, the HD document 97.7 → 86.8 MiB. Canvas 2D is unchanged (62.0 → 61.7 MiB blank, 72.1 → 71.8 HD). The fix is still 12–15 MiB above r2 (57.6 blank, 71.9 HD): the counter keeps the vector canvas's extra buffers, which are freed only after the stand-in has drawn them, and the HD document's transfer buffer stays at 16 MiB. Removing the first needs the stand-in to present fewer frames, or none, before the promotion. Those are in the promotion's timing, which is being changed separately, so it was left alone.
+
+- The lean stand-in repaints the shadow and checker on each of its frames instead of blitting a cache. In a small sample, the promotion came about 50 ms later (from the stand-in's first frame to WebGL 2: median 476 ms at the tip, 402–550; 529 ms with the fix, 470–583; 4 runs each, waiting for idle time in a headless browser). This was not tested for significance. The stand-in's picture is the same either way.
+- `mountEditor`'s renderer check in `bench/browser/variants/ui/_editor.mjs` runs before the promotion is certain to have happened, so `--renderer webgl2` in `ui-hd-memory.mjs` can fail at the tip. It failed in about half the runs with the fix, which promotes later. `gpu-dump.mjs` mounts on `auto` and waits for WebGL 2 instead. `ui-hd-memory.mjs` was not changed.
+- Single runs of a forced Canvas 2D HD editor differed by one stage-canvas buffer (4.9 MiB of live memory) between the tip and the fix, while the counter matched (72.1 and 71.8 MiB). The fix does not touch forced Canvas 2D, so this is most likely frame timing.
+- Measured on Windows only. The counter's behavior with freed memory is that of this driver and Chromium on D3D11. The dumps' sizes are allocations, which other platforms share.
 
 ### Pointer-move dispatch
 

@@ -4,7 +4,8 @@
  * context's canvas shown on adoption, the page budget, and the WebGL 2 promotion after the first frame.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BackendRefused, CONTEXT_REGISTRY_KEY, contextRegistry, type BackendKind, type GpuBackend, type GpuProvider, type ReleaseReason, type RendererPreference } from "../../src/ui/render/backend.js";
+import { BackendRefused, CONTEXT_REGISTRY_KEY, contextRegistry, type BackendKind, type GpuBackend, type GpuProvider, type ReleaseReason, type RenderBackend, type RendererPreference } from "../../src/ui/render/backend.js";
+import { Canvas2DBackend } from "../../src/ui/render/canvas2d.js";
 import { BackendLifecycle, type LifecycleHost } from "../../src/ui/render/lifecycle.js";
 
 class FakeBackend implements GpuBackend {
@@ -109,7 +110,7 @@ function webgpu() {
  * Sets up a lifecycle; its first WebGL 2 promotion (after the first frame in a browser) runs at the
  * end unless `deferred`, then `promote()` runs it.
  */
-function setup(opts: { preference?: RendererPreference; gl?: ReturnType<typeof webgl2> | null; gpu?: ReturnType<typeof webgpu> | null; deferred?: boolean } = {}) {
+function setup(opts: { preference?: RendererPreference; gl?: ReturnType<typeof webgl2> | null; gpu?: ReturnType<typeof webgpu> | null; deferred?: boolean; canvas2d?: () => RenderBackend } = {}) {
   const gl = opts.gl === undefined ? webgl2() : opts.gl;
   const gpu = opts.gpu ?? null;
   const state = { busy: false, adopted: [] as string[], draws: 0, prefetch: true, released: 0, size: { width: 300, height: 200 }, doc: { width: 8, height: 8 } };
@@ -129,7 +130,7 @@ function setup(opts: { preference?: RendererPreference; gl?: ReturnType<typeof w
   let scheduled: (() => void) | null = null;
   const life = new BackendLifecycle(host, {
     preference: opts.preference ?? "auto", key: {},
-    providers: { webgl2: gl?.provider ?? null, webgpu: gpu?.provider ?? null, canvas2d: () => new FakeBackend("canvas2d") },
+    providers: { webgl2: gl?.provider ?? null, webgpu: gpu?.provider ?? null, canvas2d: opts.canvas2d ?? (() => new FakeBackend("canvas2d")) },
     promote: (fn) => void (scheduled = fn),
   });
   life.start();
@@ -381,6 +382,31 @@ describe("BackendLifecycle", () => {
     expect(life.backend.kind).toBe("canvas2d");
     life.documentChanged();
     expect(asked).toBe(1);
+  });
+
+  it("draws the Canvas 2D stand-in lean (no screen-sized caches) until the promotion, and with its caches when it stays", () => {
+    const canvas = () => ({ getContext: () => ({}), addEventListener() {}, removeEventListener() {} }) as unknown as HTMLCanvasElement;
+    const made: Canvas2DBackend[] = [];
+    const canvas2d = () => {
+      made.push(new Canvas2DBackend(canvas(), canvas));
+      return made.at(-1)!;
+    };
+    const promoted = setup({ deferred: true, canvas2d });
+    expect(made[0]!.lean).toBe(true);
+    promoted.promote();
+    expect(promoted.life.backend.kind).toBe("webgl2");
+
+    const gl = webgl2();
+    gl.provider.create = () => {
+      throw new BackendRefused("webgl2", "caveat");
+    };
+    const refused = setup({ gl, deferred: true, canvas2d });
+    expect(made[1]!.lean).toBe(true);
+    refused.promote();
+    expect(refused.life.backend).toBe(made[1]);
+    expect(made[1]!.lean).toBe(false);
+    // A Canvas 2D backend made later (a loss, a park, a screen too large) is never lean.
+    expect(made.slice(2).every((b) => !b.lean)).toBe(true);
   });
 
   it("auto: uses WebGPU only when WebGL 2 is refused", async () => {
