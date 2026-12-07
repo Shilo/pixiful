@@ -41,8 +41,8 @@ const AI_STYLES = /* css */ `
 .ai-prompt:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 0; }
 /* While it runs the words can't change: no ring, quieter text. */
 .ai-bar .ai-prompt[readonly] { color: var(--pixiful-label-2); outline: none; }
-/* Enter with no words: the placeholder asks for them, in red, with one small shake. */
-.ai-prompt.ai-need::placeholder { color: var(--pixiful-danger); }
+/* Enter with no words: the placeholder asks for them, in full label color (not error red), with one small shake. */
+.ai-prompt.ai-need::placeholder { color: var(--pixiful-label); }
 @media (prefers-reduced-motion: no-preference) {
   .ai-prompt.ai-shake { animation: pe-ai-shake 320ms var(--pixiful-ease); }
   .ai-bar .ai-keep.ai-flash { animation: pe-ai-flash 600ms var(--pixiful-ease); }
@@ -82,8 +82,8 @@ const AI_STYLES = /* css */ `
 .ai-bar :is(.ai-go, .ai-stop) .ai-label { display: inline-grid; justify-items: center; font-variant-numeric: tabular-nums; }
 .ai-bar .ai-go > svg { display: none; }
 .ai-bar button.primary svg, .ai-bar .ai-again svg { width: 18px; height: 18px; }
-/* Every price in one place: muted, beside the main button (ruling 11). */
-.ai-fee { flex: none; display: inline-grid; justify-items: end; font-size: 11px; color: var(--pixiful-label-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Every price in one place, beside the main button (ruling 11); legible at 12 px in label color (round 6). */
+.ai-fee { flex: none; display: inline-grid; justify-items: end; font-size: 12px; color: var(--pixiful-label); white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Another tier's name or price, unseen: it only holds the label at its widest (see ghosts in ai-surface). */
 .ai-ghost { grid-column: 1 / -1; block-size: 0; overflow: hidden; visibility: hidden; white-space: normal; }
 .ai-status {
