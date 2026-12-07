@@ -473,7 +473,7 @@ export class Workspace {
   readonly zen = new Zen.ZenState();
 
   get zenMode(): boolean {
-    return this.app.classList.contains("zen-mode");
+    return this.zen.on;
   }
 
   /** A host's timeline selector stays on screen in zen mode, so the strip collapses to it. */
