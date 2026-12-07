@@ -7,6 +7,10 @@
 //     --param res=1080 --param layers=8 --param pointer=touch --viewport 390x844 --dpr 3 --touch \
 //     --cpu-throttle 4 --gpu hardware [--iterations 1] [--repeats 4] [--top 30] [--trace]
 //
+// On an Android phone over adb (docs/research/stack-refactor/04-benchmark-methodology.md, "Real
+// Android phones"): --cdp http://localhost:9124 --port <the port given to adb reverse>. The phone's
+// own viewport, DPR, CPU and GPU apply; pages open as new tabs and close afterwards.
+//
 // Prints self time per function (source-mapped where the chunk has a .map) per run() call, and with
 // --trace the main thread's trace events (self time by name: rAF, paint, commit, GPU calls).
 import { createServer } from "node:http";
@@ -32,6 +36,8 @@ const { values: opt } = parseArgs({
     top: { type: "string", default: "30" },
     trace: { type: "boolean", default: false },
     "fresh-page": { type: "boolean", default: false },
+    cdp: { type: "string" },
+    port: { type: "string", default: "0" },
   },
 });
 if (!opt.variant) throw new Error("--variant is required");
@@ -49,7 +55,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(404).end();
   }
 });
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
+await new Promise((r) => server.listen(Number(opt.port), "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
 const params = {};
 for (const p of opt.param) {
@@ -58,11 +64,17 @@ for (const p of opt.param) {
 }
 const HW = ["--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-webgpu", ...(platform() === "win32" ? ["--use-angle=d3d11"] : [])];
 const { chromium } = await import("@playwright/test");
-const browser = await chromium.launch({
-  args: ["--js-flags=--expose-gc", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", ...(opt.gpu === "hardware" ? HW : [])],
-});
+// Over --cdp: a browser we did not start, in its default context; close() below only disconnects.
+const browser = opt.cdp
+  ? await chromium.connectOverCDP(opt.cdp)
+  : await chromium.launch({
+    args: ["--js-flags=--expose-gc", "--disable-background-timer-throttling", "--disable-renderer-backgrounding", ...(opt.gpu === "hardware" ? HW : [])],
+  });
 const [vw, vh] = opt.viewport.split("x").map(Number);
-const context = await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: Number(opt.dpr), ...(opt.touch ? { hasTouch: true } : {}) });
+const context = opt.cdp
+  ? browser.contexts()[0]
+  : await browser.newContext({ viewport: { width: vw, height: vh }, deviceScaleFactor: Number(opt.dpr), ...(opt.touch ? { hasTouch: true } : {}) });
+const pages = [];
 
 const iterations = Number(opt.iterations);
 const totals = new Map();
@@ -80,10 +92,12 @@ const mapFor = async (url) => {
 
 async function onePage() {
   const page = await context.newPage();
+  pages.push(page);
   page.on("pageerror", (e) => console.error("page error:", String(e)));
   const cdp = await context.newCDPSession(page);
   await page.goto(`${base}/bench/browser/page/index.html`);
   await page.waitForFunction(() => window.__bench?.ready === true);
+  if (opt.cdp) await page.evaluate(() => navigator.wakeLock?.request("screen").catch(() => {}));
   if (opt["cpu-throttle"] !== "1") await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(opt["cpu-throttle"]) });
   await page.evaluate((u) => window.__bench.load(u), `/bench/browser/variants/${opt.variant.replace(/^([^?]+)/, "$1.mjs")}`);
   await page.evaluate((p) => window.__bench.setup(p, 0), params);
@@ -191,5 +205,6 @@ if (opt.trace) {
   console.log(`## self wall ms, total wall ms, count, self thread ms (per run)`);
   for (const [k, t] of [...traceTotals].sort((a, b) => b[1].cpu - a[1].cpu).slice(0, Number(opt.top))) console.log(`${per(t.self)} ${per(t.total)} ${String(Math.round(t.count / runs)).padStart(6)} ${per(t.cpu ?? 0)}  ${k}`);
 }
+for (const p of pages) if (!p.isClosed()) await p.close();
 await browser.close();
 server.close();
