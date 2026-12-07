@@ -406,3 +406,56 @@ test.describe("Generate round 6 QA: the canvas tag on a small touch embed", () =
     gate.open();
   });
 });
+
+test.describe("Generate round 6 QA: tooltips", () => {
+  test("no tip pops over the canvas after Try again or Stop when the pointer hasn't moved (D7, F10)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const { gate, handle } = gated();
+    await start(page, handle);
+    const ed = shadow(page);
+    const tip = ed.locator(".tip");
+    await generate(page, "a red apple");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    gate.hold = true;
+    const again = (await ed.getByRole("button", { name: /^Try again/ }).boundingBox())!;
+    await page.mouse.move(again.x + again.width / 2, again.y + again.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect.poll(() => phase(page)).toBe("running");
+    await page.waitForTimeout(900);
+    await expect(tip).toBeHidden();
+    gate.open();
+    await expect.poll(() => phase(page)).toBe("results");
+    await page.waitForTimeout(900);
+    await expect(tip).toBeHidden();
+    // A real move over a control still shows its tip.
+    const keep = (await ed.getByRole("button", { name: "Keep" }).boundingBox())!;
+    await page.mouse.move(keep.x + keep.width / 2, keep.y + keep.height / 2, { steps: 4 });
+    await expect(tip).toBeVisible();
+  });
+});
+
+test.describe("Generate round 6 QA: tooltips on touch", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  test("tapping Generate, Try again and Stop never shows a tip (D7)", async ({ page }) => {
+    const { gate, handle } = gated();
+    await start(page, handle);
+    const ed = shadow(page);
+    const tip = ed.locator(".tip");
+    await prompt(page).tap();
+    await prompt(page).fill("a red apple");
+    await ed.locator(".ai-go").tap();
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await page.waitForTimeout(700);
+    await expect(tip).toBeHidden();
+    gate.hold = true;
+    await ed.getByRole("button", { name: /^Try again/ }).tap();
+    await expect.poll(() => phase(page)).toBe("running");
+    await page.waitForTimeout(700);
+    await expect(tip).toBeHidden();
+    await ed.getByRole("button", { name: "Stop" }).tap();
+    await page.waitForTimeout(700);
+    await expect(tip).toBeHidden();
+    gate.open();
+  });
+});

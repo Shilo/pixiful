@@ -1471,8 +1471,11 @@ export class Workspace {
    * Tooltips: a control's `data-tip` ("Name|Shortcut|One line") shows beside it
    * after a short hover, or at once when the person moves focus with the keyboard
    * (Tab, the arrows, Home, End), never when the editor moves it (a popover opening,
-   * after Keep). Touch has no hover, so nothing shows there; every control keeps
-   * its accessible name. A tip never covers a message in the toast lane, nor a [data-keep-clear] surface.
+   * after Keep). Touch has no hover, so nothing shows there (nor on a device without
+   * hover unless the keyboard moved focus); every control keeps its accessible name.
+   * After a click, a control that slides under the still pointer (Try again turning into
+   * the model's label) shows nothing until the pointer moves (round 6 QA, D7).
+   * A tip never covers a message in the toast lane, nor a [data-keep-clear] surface.
    */
   private bindTips(): void {
     const el = this.els.tip;
@@ -1482,6 +1485,8 @@ export class Workspace {
     let lastHide = 0;
     /** The last key moved focus: the focus that follows is the person's own. */
     let keyNav = false;
+    /** Where the last press was: hover tips wait until the pointer leaves it. */
+    let pressedAt: { x: number; y: number } | null = null;
     const hide = () => {
       clearTimeout(timer);
       if (shown) lastHide = performance.now();
@@ -1491,6 +1496,7 @@ export class Workspace {
     const show = (target: HTMLElement) => {
       const [name, key, about] = (target.dataset.tip ?? "").split("|");
       if (!name || !target.isConnected || target.getAttribute("aria-expanded") === "true") return;
+      if (!keyNav && matchMedia("(hover: none)").matches) return;
       clear(el);
       el.append(h("span", { class: "tip-name" }, name));
       if (key) el.append(h("kbd", {}, key));
@@ -1530,6 +1536,8 @@ export class Workspace {
     const find = (ev: Event) => ((ev.composedPath()[0] as HTMLElement | undefined)?.closest?.("[data-tip]") as HTMLElement | null) ?? null;
     const over = (ev: PointerEvent) => {
       if (ev.pointerType !== "mouse") return;
+      if (pressedAt && Math.hypot(ev.clientX - pressedAt.x, ev.clientY - pressedAt.y) < 3) return void hide();
+      pressedAt = null;
       const target = find(ev);
       if (target === shown && target) return;
       hide();
@@ -1544,10 +1552,20 @@ export class Workspace {
     };
     // Window-wide, so a Tab into the editor from the page counts too.
     const key = (ev: KeyboardEvent) => void (keyNav = /^(Tab|Arrow|Home$|End$)/.test(ev.key));
-    const press = () => void (keyNav = false);
+    const press = (ev: PointerEvent) => {
+      keyNav = false;
+      pressedAt = { x: ev.clientX, y: ev.clientY };
+    };
+    const moved = (ev: PointerEvent) => {
+      if (pressedAt && Math.hypot(ev.clientX - pressedAt.x, ev.clientY - pressedAt.y) >= 3) {
+        pressedAt = null;
+        over(ev);
+      }
+    };
     window.addEventListener("keydown", key, true);
     window.addEventListener("pointerdown", press, true);
     app.addEventListener("pointerover", over);
+    app.addEventListener("pointermove", moved);
     app.addEventListener("pointerleave", hide);
     app.addEventListener("pointerdown", hide, true);
     app.addEventListener("focusin", focus);
