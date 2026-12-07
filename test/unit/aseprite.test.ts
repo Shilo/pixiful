@@ -287,6 +287,26 @@ describe("Aseprite save after edits", () => {
     }
   });
 
+  it("starts at most four large cels at once, and none after the save fails", async () => {
+    // Eight 2 MiB cels; the first zlib stream fails.
+    const doc = new PixelDocument({ width: 1024, height: 512 });
+    for (let i = 1; i < 8; i++) doc.addFrame();
+    for (const f of doc.frames) doc.cel(doc.layers[0]!.id, f.id).data.fill(0xff336699);
+    const Native = globalThis.CompressionStream;
+    let started = 0;
+    globalThis.CompressionStream = function (format: CompressionFormat) {
+      if (format === "deflate" && started++ === 0) throw new Error("test: no stream");
+      return new Native(format);
+    } as unknown as typeof CompressionStream;
+    try {
+      await expect(encodeAseprite(doc)).rejects.toThrow("test: no stream");
+      await new Promise((r) => setTimeout(r, 100));
+    } finally {
+      globalThis.CompressionStream = Native;
+    }
+    expect(started).toBeLessThanOrEqual(4);
+  });
+
   it("writes a new Pixiful drawing as an RGBA sprite", async () => {
     const doc = new PixelDocument({ width: 7, height: 5 });
     doc.addLayer("ink");

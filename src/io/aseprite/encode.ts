@@ -19,6 +19,7 @@ import {
 } from "./reader.js";
 import { SourcePixels, blendName, celShownAt, isBackground, ownVisible, renderGroup } from "./render.js";
 import { yieldToEventLoop } from "../../core/codec.js";
+import { lanes, type Lanes } from "../../core/codec-offload.js";
 import { LARGE_CEL_BYTES, deflate, deflateLarge } from "./zlib.js";
 
 class Out {
@@ -155,6 +156,18 @@ interface LayerRecord {
 }
 
 export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
+  // Large cels go to the shared worker pool a few at a time, so an autosave's project cels are not
+  // queued behind a whole sprite; when the save fails, the cels not yet started never start.
+  const queue = lanes();
+  try {
+    return await encodeWith(doc, queue);
+  } catch (e) {
+    queue.cancel();
+    throw e;
+  }
+}
+
+async function encodeWith(doc: PixelDocument, queue: Lanes): Promise<Uint8Array> {
   let file: AseFile | null = null;
   if (doc.origin?.format === "aseprite") {
     try {
@@ -559,7 +572,7 @@ export async function encodeAseprite(doc: PixelDocument): Promise<Uint8Array> {
       const early: Early = { bounds };
       if (bounds && bounds.w * bounds.h * (depth / 8) >= LARGE_CEL_BYTES) {
         // Built when a worker takes the job; a buffer already mapped is copied, since the worker detaches it.
-        early.packed = deflateLarge(() => encoded.get(c)?.slice() ?? pixelsOf(c, rec, fo));
+        early.packed = queue.run(() => deflateLarge(() => encoded.get(c)?.slice() ?? pixelsOf(c, rec, fo)));
         early.packed.catch(() => {}); // awaited in order below; an earlier failure must not leave this one unhandled
       }
       const byFrame = pending.get(rec) ?? new Map<number, Early>();
