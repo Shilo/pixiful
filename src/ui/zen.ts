@@ -71,9 +71,6 @@ export class ZenState {
   dwell: { key: string; timer: ReturnType<typeof setTimeout> } | null = null;
   readonly hideTimers = new Map<ZenEdge, ReturnType<typeof setTimeout>>();
   idleTimer: ReturnType<typeof setTimeout> | null = null;
-  /** When the pointer or keyboard last woke the controls (`performance.now()`), and whether they rest. */
-  wokeAt = 0;
-  idle = false;
   freshTimer: ReturnType<typeof setTimeout> | null = null;
   introTimer: ReturnType<typeof setTimeout> | null = null;
   /** False after a press until the pointer leaves the edges: a stroke never ends in a peek. */
@@ -528,7 +525,7 @@ function zenOverKept(ws: Workspace, x: number, y: number): boolean {
 function zenPointerMove(ws: Workspace, ev: PointerEvent): void {
   const zen = ws.zen;
   wakeZen(ws);
-  if (ev.pointerType === "touch" || !ws.zenMode) return;
+  if (!ws.zenMode || ev.pointerType === "touch") return;
   const back = zen.exit;
   zen.exit = null;
   const last = zen.pointer;
@@ -694,34 +691,17 @@ function dismissZenHint(ws: Workspace): void {
   zen.hint = "";
 }
 
-/**
- * Controls that stay rest at low opacity while the pointer is still. This runs on every pointer
- * move, so it only notes the time: one pending timer checks it and waits out the rest, and the
- * attribute is touched only when it changes.
- */
+/** Controls that stay rest at low opacity while the pointer is still. */
 function wakeZen(ws: Workspace): void {
   const zen = ws.zen;
-  zen.wokeAt = performance.now();
-  if (zen.idle) {
-    zen.idle = false;
-    delete ws.app.dataset.zenIdle;
-  }
-  if (!zen.idleTimer && ws.zenMode) zen.idleTimer = setTimeout(() => restZen(ws), ZEN_IDLE);
-}
-
-/** `ZEN_IDLE` after the last wake, the controls rest (unless keyboard focus is in a group). */
-function restZen(ws: Workspace): void {
-  const zen = ws.zen;
+  if (zen.idleTimer) clearTimeout(zen.idleTimer);
   zen.idleTimer = null;
+  delete ws.app.dataset.zenIdle;
   if (!ws.zenMode) return;
-  const left = zen.wokeAt + ZEN_IDLE - performance.now();
-  if (left > 0) {
-    zen.idleTimer = setTimeout(() => restZen(ws), left);
-    return;
-  }
-  if (ws.root.activeElement?.closest(".app > .float")) return;
-  zen.idle = true;
-  ws.app.dataset.zenIdle = "";
+  zen.idleTimer = setTimeout(() => {
+    zen.idleTimer = null;
+    if (ws.zenMode && !ws.root.activeElement?.closest(".app > .float")) ws.app.dataset.zenIdle = "";
+  }, ZEN_IDLE);
 }
 
 /** A panel turned on while zen mode hides it: the next layout shows it on its edge for a moment. */
