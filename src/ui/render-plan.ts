@@ -47,5 +47,5 @@ const FOR_CHANGE: Record<StateChange, number> = {
 /** The parts a `state` event schedules. No payload, or one this version does not know: everything. */
 export function partsForChange(change: StateChange | undefined): number {
   // Own keys only: a name such as "constructor" or "toString" is not a change this version knows.
-  return change !== undefined && Object.hasOwn(FOR_CHANGE, change) ? FOR_CHANGE[change] : ALL_PARTS;
+  return Object.hasOwn(FOR_CHANGE, String(change)) ? FOR_CHANGE[change!] : ALL_PARTS;
 }
