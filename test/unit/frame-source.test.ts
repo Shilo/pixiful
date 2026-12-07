@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PixelDocument, type Rect } from "../../src/core/index.js";
 import { Editor } from "../../src/editor/editor.js";
-import { FrameSource } from "../../src/ui/render/frame-source.js";
+import { browserIdle, FrameSource, type IdleDeadlineLike, type IdleScheduler } from "../../src/ui/render/frame-source.js";
 import type { OnionLayer, RenderBackend } from "../../src/ui/render/backend.js";
 
 /** A backend that records uploads and onion swaps instead of drawing. */
@@ -145,5 +145,185 @@ describe("FrameSource", () => {
     source.setDisplay({ render: () => ({ width: 1, height: 1, data: new Uint8ClampedArray(4) }) }, b);
     source.update(b);
     expect(errors[0]).toBeInstanceOf(RangeError);
+  });
+});
+
+/** An idle scheduler the test drains by hand. */
+function manualIdle() {
+  const queue: Array<(d: IdleDeadlineLike) => void> = [];
+  const schedule: IdleScheduler = (work) => {
+    queue.push(work);
+    return () => {
+      const i = queue.indexOf(work);
+      if (i >= 0) queue.splice(i, 1);
+    };
+  };
+  const drain = () => {
+    for (let n = 0; queue.length && n < 100_000; n++) queue.shift()!({ timeRemaining: () => 50 });
+  };
+  return { schedule, queue, drain };
+}
+
+/** Frames of different solid colors, on a source with a manual idle queue, first picture shown. */
+function prefetchSetup(frames = 3, size: [number, number] = [64, 256], clock: () => number = (() => { let t = 0; return () => (t += 7); })()) {
+  const [w, h] = size;
+  const doc = new PixelDocument({ width: w, height: h, history: { maxBytes: 0 } });
+  for (let i = 1; i < frames; i++) doc.addFrame();
+  doc.frames.forEach((f, i) => doc.cel(doc.layers[0]!.id, f.id).data.fill(0xff000010 + i * 0x101010));
+  const editor = new Editor(doc);
+  const idle = manualIdle();
+  const source = new FrameSource(editor, clock, idle.schedule);
+  const { b, log } = recorder();
+  source.alloc(b);
+  while (source.update(b) !== "all");
+  return { doc, editor, source, b, log, idle, ids: doc.frames.map((f) => f.id) };
+}
+
+/** What the viewport does on a frame step (its `frame` event handler). */
+function step(editor: Editor, source: FrameSource, delta: number) {
+  editor.stepFrame(delta);
+  source.dropOnion();
+  source.invalidate(null);
+}
+
+const same = (a: Uint8ClampedArray, b: Uint8ClampedArray) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+describe("FrameSource idle prefetch", () => {
+  it("composites the next and previous frames in idle time; a step to one shows it at once", () => {
+    const { doc, editor, source, b, log, idle, ids } = prefetchSetup();
+    expect(source.prefetching).toBe(true);
+    idle.drain();
+    expect(source.prefetched.sort()).toEqual([ids[1], ids[2]].sort()); // next, and previous with wrap-around
+    step(editor, source, 1);
+    log.length = 0;
+    expect(source.update(b)).toBe("all");
+    expect(source.busy).toBe(false);
+    expect(log).toEqual(["setArt 64x256", "all"]);
+    expect(same(source.comp.bytes(), doc.composite(ids[1]!).bytes())).toBe(true);
+    // The frame left behind is kept as the previous one; only the new next frame is composited.
+    expect(source.prefetched).toContain(ids[0]);
+    idle.drain();
+    expect(source.prefetched.sort()).toEqual([ids[0], ids[2]].sort());
+    step(editor, source, -1);
+    expect(source.update(b)).toBe("all");
+    expect(source.busy).toBe(false);
+    expect(same(source.comp.bytes(), doc.composite(ids[0]!).bytes())).toBe(true);
+  });
+
+  it("drops a prefetched frame that changes, and everything on a structure change", () => {
+    const { doc, editor, source, b, idle, ids } = prefetchSetup();
+    idle.drain();
+    const layer = doc.layers[0]!.id;
+    doc.cel(layer, ids[1]!).data[0] = 0xff0000ff;
+    doc.emit({ type: "pixels", layerId: layer, frameId: ids[1]!, rect: { x: 0, y: 0, w: 1, h: 1 } });
+    expect(source.prefetched).toEqual([ids[2]]);
+    // The changed frame is recomposited on a step, with the change.
+    step(editor, source, 1);
+    expect(source.update(b)).toBeNull();
+    expect(source.busy).toBe(true);
+    while (source.busy) source.update(b);
+    expect(same(source.comp.bytes(), doc.composite(ids[1]!).bytes())).toBe(true);
+    idle.drain();
+    expect(source.prefetched.length).toBe(2);
+    doc.addLayer();
+    expect(source.prefetched).toEqual([]);
+  });
+
+  it("never keeps a composite with a change it has not shown yet", () => {
+    const { doc, editor, source, b, idle, ids } = prefetchSetup();
+    idle.drain();
+    // A change to the shown frame, not drawn yet, then a step: the frame left behind is not kept.
+    const layer = doc.layers[0]!.id;
+    doc.cel(layer, ids[0]!).data[5] = 0xff00ff00;
+    doc.emit({ type: "pixels", layerId: layer, frameId: ids[0]!, rect: { x: 5, y: 0, w: 1, h: 1 } });
+    source.invalidate({ x: 5, y: 0, w: 1, h: 1 });
+    step(editor, source, 1);
+    expect(source.update(b)).toBe("all");
+    expect(source.prefetched).not.toContain(ids[0]);
+  });
+
+  it("steps with the onion skin at once when the neighbors are cached too", () => {
+    const { doc, editor, source, b, log, idle, ids } = prefetchSetup(5);
+    editor.setOnionSkin(true);
+    source.invalidate(null);
+    while (source.busy || source.pending) source.update(b);
+    source.updateOnion(b);
+    idle.drain();
+    expect(source.prefetched.length).toBe(4);
+    step(editor, source, 1);
+    log.length = 0;
+    expect(source.update(b)).toBe("all");
+    expect(source.busy).toBe(false);
+    expect(log).toEqual(["setArt 64x256", "all", "onion 2"]);
+    expect(source.updateOnion(b)).toBe(false);
+    expect(same(source.comp.bytes(), doc.composite(ids[1]!).bytes())).toBe(true);
+  });
+
+  it("holds no more than the playback cache's bytes", () => {
+    // 3000 × 3000 RGBA is 36 MB: one frame fits the 64 MiB cache, two do not.
+    const { source, idle, ids } = prefetchSetup(3, [3000, 3000], () => performance.now());
+    idle.drain();
+    expect(source.prefetched).toEqual([ids[1]]);
+  });
+
+  it("stops while playing or switched off, and frees its caches on release", () => {
+    const { editor, source, b, idle } = prefetchSetup();
+    // A second layer, active: the layer below it is cached for strokes.
+    editor.doc.addLayer();
+    editor.setActiveLayer(editor.doc.layers[1]!.id);
+    source.invalidate(null);
+    while (source.busy || source.pending) source.update(b);
+    idle.drain();
+    expect(source.prefetched.length).toBe(2);
+    expect(source.holdsBelow).toBe(true);
+    source.releaseCaches();
+    expect(source.prefetched).toEqual([]);
+    expect(source.holdsBelow).toBe(false);
+    source.setPrefetch(false);
+    source.invalidate(null);
+    while (source.busy || source.pending) source.update(b);
+    expect(source.prefetching).toBe(false);
+    source.setPrefetch(true);
+    idle.drain();
+    expect(source.prefetched.length).toBe(2);
+    source.setPlaying(true, b);
+    expect(source.prefetched).toEqual([]);
+  });
+});
+
+describe("browserIdle", () => {
+  it("continues in a new task of the same idle period while it has time, else waits for the next period", async () => {
+    const g = globalThis as { requestIdleCallback?: unknown; cancelIdleCallback?: unknown };
+    const saved = [g.requestIdleCallback, g.cancelIdleCallback];
+    const asked: Array<(d: IdleDeadlineLike) => void> = [];
+    g.requestIdleCallback = (cb: (d: IdleDeadlineLike) => void) => asked.push(cb);
+    g.cancelIdleCallback = () => {};
+    try {
+      const idle = browserIdle();
+      let left = 20;
+      const period = { timeRemaining: () => left };
+      const ran: IdleDeadlineLike[] = [];
+      idle((d) => ran.push(d));
+      expect(asked.length).toBe(1);
+      asked[0]!(period);
+      // Time left in the period: the next slice runs in a task, with the same deadline.
+      // (Counts are relative: other sources' schedulers may ask for idle callbacks meanwhile.)
+      let before = asked.length;
+      idle((d) => ran.push(d));
+      expect(asked.length).toBe(before);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(ran).toEqual([period, period]);
+      // A cancelled continuation does not run.
+      idle((d) => ran.push(d))();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(ran.length).toBe(2);
+      // The period is spent: wait for the next one.
+      left = 0;
+      before = asked.length;
+      idle((d) => ran.push(d));
+      expect(asked.length).toBe(before + 1);
+    } finally {
+      [g.requestIdleCallback, g.cancelIdleCallback] = saved;
+    }
   });
 });

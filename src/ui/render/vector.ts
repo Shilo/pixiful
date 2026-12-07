@@ -51,6 +51,12 @@ export class VectorPass {
   onHostError: ((err: unknown) => void) | null = null;
   private edges = new WeakMap<object, Array<[number, number, number, number]>>();
 
+  /**
+   * The cell the pointer is predicted to reach (getPredictedEvents), drawn in place of the
+   * hovered cell by the brush cursor and footprint preview only; null: the hovered cell.
+   */
+  predicted: { x: number; y: number } | null = null;
+
   constructor(private readonly editor: Editor) {}
 
   /** Adds a host overlay; returns its idempotent disposer (call `changed` to repaint). */
@@ -197,7 +203,7 @@ export class VectorPass {
 
   private drawCursor(ctx: CanvasRenderingContext2D, v: VectorView): void {
     const ed = this.editor;
-    const h = ed.hover;
+    const h = ed.hover && (this.predicted ?? ed.hover);
     if (!h || ed.hostTool !== null || ed.tool === "hand" || ed.tool === "move" || ed.tool === "select") return;
     const sourceFootprint = ed.footprint();
     if (!sourceFootprint) return;

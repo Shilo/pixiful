@@ -3,11 +3,13 @@
 //   --variants "ui/vp-backend?renderer=canvas2d,ui/vp-backend?renderer=webgl2,ui/vp-backend?renderer=webgpu"
 // It is set through the `pixiful-renderer` localStorage override before the editor mounts. WebGPU
 // starts on its stand-in (WebGL 2) and swaps in when its device is ready; setup waits for the swap.
-// Params: res (1080 | 2160), layers, op:
+// Params: res (1080 | 2160), layers, zoom (optional, set after the fit), gap (ms idle before
+// each frame step, default 0), op:
 //   stroke   one pencil segment per animation frame (pointer moves over the existing image)
 //   overlay  an overlay-only frame per animation frame (what an ants tick or hover costs)
 //   pan      panBy 7 device px per animation frame
 //   zoom     one zoom step in or out per animation frame
+//   present  Canvas 2D: a full synchronous redraw after a pan, flushed by a 1-pixel readback
 //   frame    next animation frame ('.'): time until the new frame is fully on screen
 //   open     switch to another, already built HD document (adoptDocument, the path a re-inserted
 //            element takes): time until it is fully on screen
@@ -62,6 +64,12 @@ export async function setup(params, ctx) {
   s.op = params.op ?? "stroke";
   s.res = Number(params.res ?? 1080);
   s.layers = Number(params.layers ?? 1);
+  s.gap = Number(params.gap ?? 0);
+  if (params.zoom) {
+    // A set zoom (device px per document px), e.g. fractional >= 1 for Canvas 2D's exact strips.
+    s.vp.setZoom(Number(params.zoom));
+    await settle(3);
+  }
   const got = s.el.shadowRoot.querySelector(".stage").dataset.renderer;
   if (renderer !== "auto" && got !== renderer) throw new Error(`asked for ${renderer}, editor uses ${got}`);
   ctx.state.renderer = got;
@@ -150,7 +158,20 @@ export async function run(n, ctx) {
       continue;
     }
     if (s.op === "frame") {
+      // Idle time before the step (a user looking at a frame), in which the next frame can be prefetched.
+      if (s.gap) await new Promise((r) => setTimeout(r, s.gap));
       out.samples.push(await untilShown(s, () => key(s.canvas, ".")));
+      continue;
+    }
+    if (s.op === "present") {
+      // Canvas 2D only: one full redraw (a 7 px pan), synchronous, with the GPU work flushed by a
+      // 1-pixel readback, so the sample includes the raster work the per-frame ops do not see.
+      const ctx2d = s.canvas.getContext("2d");
+      const t = performance.now();
+      s.vp.panBy(k % 2 ? -7 : 7, 0);
+      s.vp.draw();
+      ctx2d.getImageData(0, 0, 1, 1);
+      out.samples.push(performance.now() - t);
       continue;
     }
     if (s.op === "open") {

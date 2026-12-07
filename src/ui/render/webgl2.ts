@@ -17,7 +17,7 @@
  */
 import type { Rect } from "../../core/index.js";
 import { acquireContext, BackendRefused, fitsTexture, genericRenderer, releaseContext, softwareRenderer, type BackendHost, type ContextRegistry, type GpuBackend, type OnionLayer } from "./backend.js";
-import { DeviceMap, packUniforms } from "./gpu-shared.js";
+import { DeviceMap, packUniforms, snapshot } from "./gpu-shared.js";
 import { samePixels, type FramePlan } from "./plan.js";
 
 const VS = `#version 300 es
@@ -387,6 +387,13 @@ export class WebGL2Backend implements GpuBackend {
     this.bind(2, this.onion[1]);
     this.bind(3, this.map);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /** Draws the last plan to the canvas again and reads it back in this same task, as presented (tests). */
+  readPresented(x: number, y: number, width: number, height: number): Uint8Array {
+    if (this.lost || !this.plan) return new Uint8Array(width * height * 4);
+    this.render(this.plan);
+    return snapshot(this.canvas, x, y, width, height);
   }
 
   readPixels(x: number, y: number, width: number, height: number): Uint8Array {

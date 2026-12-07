@@ -117,6 +117,37 @@ export class ViewportInput {
     return this.hostGesture !== null;
   }
 
+  /** True while a pointer gesture is under way: a stroke, a host gesture, a pan or a pinch. */
+  get busy(): boolean {
+    return this.drawingPointer !== null || this.hostGesture !== null || this.panning !== null || this.pinch !== null;
+  }
+
+  /** Called once input is no longer `busy` after a pointer ends (the façade's deferred swaps). */
+  onIdle: (() => void) | null = null;
+
+  /**
+   * Receives the document cell the pointer is predicted to reach by the next frame
+   * (PointerEvent.getPredictedEvents), or null: the brush cursor and footprint preview only.
+   * Painted pixels and `editor.hover` always use the real events.
+   */
+  onPredict: ((cell: { x: number; y: number } | null) => void) | null = null;
+  private predicted: { x: number; y: number } | null = null;
+
+  private predict(e: PointerEvent | null): void {
+    let next: { x: number; y: number } | null = null;
+    if (e && e.pointerType !== "touch" && typeof e.getPredictedEvents === "function") {
+      const ahead = e.getPredictedEvents();
+      const last = ahead[ahead.length - 1];
+      if (last) {
+        const p = this.owner.toDoc(last.clientX, last.clientY);
+        next = { x: Math.floor(p.x), y: Math.floor(p.y) };
+      }
+    }
+    if (next?.x === this.predicted?.x && next?.y === this.predicted?.y) return;
+    this.predicted = next;
+    this.onPredict?.(next);
+  }
+
   /** Ends a host gesture in progress with `cancel(reason)`, exactly once. */
   cancelHostGesture(reason: string): void {
     const g = this.hostGesture;
@@ -315,6 +346,8 @@ export class ViewportInput {
 
     on("pointermove", (e) => {
       this.hoverClient = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY };
+      // Pans, pinches and host gestures show no brush cursor: no prediction either.
+      if (this.pinch || this.panning || this.hostGesture || (this.interaction && this.editor.hostTool !== null)) this.predict(null);
       const tracked = this.pointers.get(e.pointerId);
       if (tracked) {
         tracked.x = e.clientX;
@@ -373,6 +406,10 @@ export class ViewportInput {
         // Coalesced events keep fast strokes gap-free and accurate.
         const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
         for (const ce of events.length ? events : [e]) this.editor.pointerMove(this.input(ce));
+        this.predict(e);
+      } else if (this.drawingPointer === null) {
+        this.editor.setHover(owner.toDoc(e.clientX, e.clientY));
+        this.predict(e);
       } else {
         this.editor.setHover(owner.toDoc(e.clientX, e.clientY));
       }
@@ -433,15 +470,22 @@ export class ViewportInput {
         }
       }
     };
-    on("pointerup", (e) => end(e, false));
-    on("pointercancel", (e) => end(e, true));
+    const ended = (e: PointerEvent, cancel: boolean, reason?: string) => {
+      end(e, cancel, reason);
+      // The cursor rests where the pointer really is once it stops.
+      this.predict(null);
+      if (!this.busy) this.onIdle?.();
+    };
+    on("pointerup", (e) => ended(e, false));
+    on("pointercancel", (e) => ended(e, true));
     on("lostpointercapture", (e) => {
       // Any contact still tracked here ended without a pointerup (after a normal pointerup it is already gone).
       // Left in place, it would count as a finger that is down and block the next stroke.
-      if (this.drawingPointer === e.pointerId || this.hostGesture?.pointerId === e.pointerId || this.pointers.has(e.pointerId)) end(e, true, "capture-lost");
+      if (this.drawingPointer === e.pointerId || this.hostGesture?.pointerId === e.pointerId || this.pointers.has(e.pointerId)) ended(e, true, "capture-lost");
     });
     on("pointerleave", () => {
       this.hoverClient = null;
+      this.predict(null);
       if (this.drawingPointer === null) this.editor.setHover(null);
       if (!this.hostGesture && this.interaction?.hover) {
         const binding = this.interaction;
@@ -472,6 +516,7 @@ export class ViewportInput {
           // Trackpad two-finger scroll pans.
           owner.panBy(-(e.shiftKey ? e.deltaY : e.deltaX) * view.dpr, -(e.shiftKey ? 0 : e.deltaY) * view.dpr);
         }
+        this.predict(null);
         this.editor.setHover(owner.toDoc(e.clientX, e.clientY));
       },
       { passive: false },

@@ -1,0 +1,144 @@
+# Render lifecycle: off-screen release, losses mid-stroke, cache release, idle prefetch, exact Canvas 2D, cursor prediction
+
+7 December 2026. Follow-up to the render backends ([ADR-0009](../../architecture/adr/0009-render-backends.md), [11](11-webgl2-backend.md), [15](15-webgpu-backend.md)). The work covers what an editor does with its GPU backend and its caches when it is out of view, hidden or losing its context, and what it computes while the user is idle. It also covers Canvas 2D exactness and the brush cursor latency, plus fixes from an adversarial review of the WebGPU backend.
+
+## Summary
+
+- **Off-screen release.** An editor scrolled fully out of view releases its GPU backend after 3 s and draws with Canvas 2D, so it shows no blank frame when it returns. A WebGL editor keeps a reservation for its slot, so other editors cannot take it. It gets the backend back on return. A quick scroll past releases nothing.
+- **Losses mid-stroke.** A loss demotes the editor at once, and the Canvas 2D stand-in keeps drawing the stroke, so no input is lost and no frame tears. Promotions (a restore, a return on screen, a WebGPU device arriving) wait for `pointerup`.
+- **Cache release.** A hidden page, or a stage with no size, frees the compositor's below-active cache and the prefetched frames, along with the backend and the playback cache. They are rebuilt lazily.
+- **Idle prefetch.** Frame step with 4 layers and 400 ms of idle time: **79 → 10 ms at HD and 298 → 15 ms at 4K** (WebGL 2, CPU 1×). Canvas 2D: 104 → 9 ms and 295 → 9 ms. At CPU 4×, HD drops 425 → 14 ms. At 4K and CPU 4× a frame takes about 1.4 s to composite, so 400 ms of idle is not enough and the result is unchanged. Without idle time the step costs the same as before.
+- **Exact Canvas 2D.** At fractional zoom of at least 1, Canvas 2D draws exact strips while at most 256 columns plus rows are visible (a fitted document up to 128 × 128), at no measurable cost. Larger views keep the inexact scaled `drawImage`, because strips cost 3–14 ms more per full redraw there, against a 1.5 ms budget.
+- **Cursor prediction.** The brush cursor and footprint preview are drawn at `PointerEvent.getPredictedEvents()` positions. Painted pixels and the hover never use them. The latency gain was not measured (see below).
+- **No regressions** in per-frame main-thread work for stroke, overlay, pan and zoom, at HD and 4K, CPU 1× and 4× (WebGL 2): no comparison was significant.
+
+## Method
+
+- Machine: i7-13700K, RTX 3070 Ti, Windows 11, Chromium 159 headless with the `hardware` GPU preset, from `node bench/browser/run.mjs --scenario ui-vp-backend --gpu hardware`.
+- Comparison: the frozen build of `a3eb461` (`bench/browser/builds/base`) against this branch, interleaved over 5 rounds, one benchmark process at a time, at CPU 1× and 4×.
+- New `ui/vp-backend` parameters:
+  - `zoom`: a set zoom after the fit.
+  - `gap`: idle milliseconds before each frame step.
+  - `op=present`: Canvas 2D only. One full synchronous redraw after a 7 px pan, flushed by a 1-pixel `getImageData`. The per-frame ops measure only main-thread recording, while Canvas 2D raster runs on the GPU process. The readback adds a fixed floor of about 16–20 ms, so the difference between variants is the cost.
+
+## Off-screen release
+
+- `Viewport` observes its stage with an `IntersectionObserver` (200 px margin).
+- When the stage leaves the viewport, a timer of `offscreenMs` (`contextRegistry().offscreenMs`, default 3000) starts. When it fires, the editor parks:
+  - It installs Canvas 2D, which draws the current picture at once.
+  - It destroys the GPU backend.
+  - A WebGL editor adds its key to the registry's `reserved` set. `acquireContext` counts other editors' reservations against the budget, so a third editor cannot take the slot.
+  - It stops prefetch.
+- Coming back into view cancels the timer, or unparks the editor, which retries its GPU backend.
+- `destroy` and a resume drop the reservation.
+- e2e `render-lifecycle.spec.ts`: park after 150 ms, opaque stand-in, a third editor refused, return to WebGL 2, and a quick scroll past releasing nothing.
+
+## Losses mid-stroke and deferred swaps
+
+- `ViewportInput.busy` is true during a stroke, host gesture, pan or pinch. `onIdle` fires when the last pointer ends.
+- A loss still demotes at once. The stroke continues on Canvas 2D from the same JS composite, so every pointer event is painted.
+- `tryGpu`, an arriving WebGPU backend (`adoptWebGPU` holds it) and an unpark all wait for `onIdle`.
+- e2e: a WebGL context is lost mid-stroke and restored mid-stroke. Every pixel of the stroke is painted, Canvas 2D shows the stroke so far without a blank frame, and WebGL 2 returns only after `pointerup`.
+
+## Cache release
+
+`FrameSource.releaseCaches()` runs on suspend (hidden page, or a stage with no size). It frees:
+
+- the compositor's below-active cache (`Compositor.releaseBelow`, 33 MiB at 4K)
+- the prefetched frames
+- an onion in flight
+
+The below-active cache is rebuilt tile by tile by the next composite. A disconnected editor drops all of it with its viewport. e2e: the hidden page frees both caches, and they return after the next edit.
+
+## Idle prefetch
+
+- Once the shown frame is complete and current, with nothing else pending, not stroking and not playing, `FrameSource` composites the next and previous frames into `ahead`. It follows the active clip's occurrences, or the document's frame order, and wraps like `Editor.stepFrame`. With the onion skin on, it also composites ±2.
+- It runs in idle time, in 8 ms slices of bands sized from the measured cost per row, through `Compositor.compositeAside`. That path uses the tile summaries but leaves the shown frame's below-active cache alone.
+- The cache holds at most the playback cache's 64 MiB: two 4K frames, or one when a frame is larger.
+- A step to a cached frame swaps the buffer in without recompositing. The frame it leaves is kept, if it is complete and current, so stepping back is instant too.
+- Invalidation:
+  - Pixel changes drop the frames they touch.
+  - Any structural change drops everything.
+  - Playback, a host picture and a new document drop the cache.
+  - A version counter keeps a stale composite from ever being kept.
+- `browserIdle` uses `requestIdleCallback`, or a 50 ms timeout with a 6 ms budget where there is none.
+- An early version gave no gain at 4K: one slice per idle period, and a long idle period is 50 ms. Slices now continue in new tasks of the same period while it has time left, and input still goes first between tasks.
+
+Frame step to the next frame, wall time until fully shown (median ms, 4 layers, 3 frames):
+
+| Backend | CPU | Document | Base, 400 ms idle | New, 400 ms idle | Base, no idle | New, no idle |
+|---|---|---|---:|---:|---:|---:|
+| WebGL 2 | 1× | HD | 79.3 | **9.7** | 117.1 | 100.1 |
+| WebGL 2 | 1× | 4K | 298.4 | **14.8** | 299.6 | 299.9 |
+| Canvas 2D | 1× | HD | 104.3 | **9.1** | 116.6 | 116.1 |
+| Canvas 2D | 1× | 4K | 295.3 | **9.1** | 299.4 | 299.7 |
+| WebGL 2 | 4× | HD | 425.2 | **14.4** | 299.1 | 299.7 |
+| WebGL 2 | 4× | 4K | 1524.7 | 1538.2 | 1343.8 | 1231.0 |
+| Canvas 2D | 4× | HD | 417.6 | **15.5** | 301.4 | 301.4 |
+| Canvas 2D | 4× | 4K | 1380.0 | 1452.4 | 1718.4 | 1573.6 |
+
+Bold results are significant (Holm-adjusted). All the others are equivalent or not significantly different. Each cell has n = 15, so tails are wide. At 4K and CPU 4× the composite needs more idle time than 400 ms.
+
+## Exact Canvas 2D at fractional zoom
+
+**Problem.** A scaled `drawImage` can paint a device pixel whose center falls on a texel edge with the neighboring texel. Canvas 2D matched 98.6% of opaque pixels at 2.37× ([05](05-render-benchmarks.md)).
+
+**Approach.** `StripMap` computes, for each visible document column and row, the device run the hit-testing formula `floor((device + 0.5 - pan) / zoom)` gives it. The drawing is then in two passes:
+
+1. Each column, one texel wide, is stretched to its run in an intermediate canvas.
+2. Each row of that canvas is stretched to its device rows.
+
+A one-texel source scaled to whole device pixels has no edge to round. The grid lines and the edge hairline move to the same device boundaries; the hairline at the fractional edge had blended into the last column.
+
+**Caching.** The result is cached in a screen-sized canvas. It is redrawn fully on a view change, and otherwise only where the artwork changed.
+
+**Tests.**
+
+- e2e: `render-backends.spec.ts` pixel mapping now includes `canvas2d`, with 0 wrong opaque pixels at fractional and integer zoom, at DPR 1, 1.5 and 2, in Chromium, Firefox and WebKit.
+- Unit: the strip map matches the formula for 200 random views.
+
+**Cost.** Flushed full redraw at an HD screen, HD document, CPU 1× (base → new, median ms):
+
+| Zoom | Strips (columns + rows) | Base | New, uncapped | New, capped at 256 |
+|---|---:|---:|---:|---:|
+| 1.07 | about 2000 | 35.2 | 49.3 (+14) | falls back |
+| 1.5 | 2002 | 30.6 | 36.1 (+5.6) | 23.5 vs 24.9: no difference |
+| 2.5 | 1200 | 21.6 | 25.6 (+4.0) | falls back |
+| 6.5 | 465 | 19.3 | 22.6 (+3.3, capped at 512) | falls back |
+| 12.5 | 243 | 19.1 | — | 19.1 (ratio 0.996) |
+| 4 (integer) | — | 20.5 | 19.9 | 19.9 |
+
+- At CPU 4×, zoom 12.5 measured 39.4 → 41.9 ms (ratio 1.06 [0.96, 1.14], not significant).
+- Each strip costs about 5–7 µs of raster, and the target is under about 1.5 ms per full present at HD at CPU 1×. So strips are used only while at most `STRIP_MAX_RUNS` = 256 columns plus rows are visible (`useStrips`). That covers a fitted document up to 128 × 128, the common pixel-art case.
+- Larger views keep the scaled `drawImage` and its known inexactness. WebGL 2, the default, is exact everywhere.
+- The main-thread cost of pan, overlay and stroke at those zooms (`op=pan|overlay|stroke`) showed no significant difference. Raster runs off the main thread, which is why `op=present` was added.
+
+## Brush cursor prediction
+
+- `ViewportInput` reads the last of `getPredictedEvents()` on mouse and pen moves while hovering or drawing. It hands the predicted document cell to `VectorPass.predicted`, which only the brush cursor and footprint preview draw.
+- `editor.hover` (status bar, rulers), painted pixels and coalesced stroke input use real events only.
+- The prediction is cleared on pointer up, cancel, leave, wheel, pans, pinches and host gestures.
+- e2e: a synthetic move with a prediction draws the cursor at the predicted cell while the hover stays put, and a stroke never paints the predicted cell.
+
+**Latency not measured.** Perceived latency is input-to-photon time, and that needs a high-speed camera or a hardware latency rig. Playwright's synthetic input comes from no real device, and a headless browser presents to no display. Pixiful only chooses where the cursor is drawn, so what the change can gain is bounded by the browser's prediction horizon. Where a browser returns no predicted events, nothing changes.
+
+## WebGPU review fixes
+
+1. **Losses during creation.** A device lost, or any failure after a device was obtained, during creation is a loss with retries (`LossPolicy`), not a permanent give-up. Validation errors alone (error scopes around creation) mean unsupported.
+2. **Failure after a page show.** It falls back to WebGL 2, not straight to Canvas 2D.
+3. **Re-insert.** A re-inserted WebGPU editor takes no WebGL stand-in slot. It is remembered by `contextKey` in the registry's `webgpu` set. e2e: the peak WebGL count is 0 and the renderers shown never include `webgl2`.
+4. **Giving up.** Giving up WebGPU clears `gpuAllowed` when the WebGL refusal is a caveat or unsupported, so `auto` asks for no more contexts.
+5. **WebGL 2 retries exhausted.** The editor moves to WebGPU.
+6. **Screen checks.** `checkGpuScreen` also requires `gpu.fits(doc)`. There is no e2e: documents stop at 4096, and every test browser's texture limit is at least 4096.
+7. **Errors and uploads.**
+   - `uncapturederror` is logged once per page and demotes the editor.
+   - Onion textures are reused.
+   - Rectangles at least 75% of the width upload whole rows.
+   - Packed uploads go in chunks of at most 4 MiB.
+8. **Readback.** A presented-canvas readback (`readPresented`) is checked in the pixel-mapping e2e for WebGL 2 and WebGPU. [15](15-webgpu-backend.md) now describes `copyTextureToTexture` correctly.
+
+## Not done
+
+- Phone measurements: no real devices.
+- Off-screen release on a real long scrolling host page.
+- Cursor prediction latency.

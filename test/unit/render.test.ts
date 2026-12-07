@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { LEVELS, ViewModel, nearestLevel } from "../../src/ui/render/view-model.js";
 import { checkerCellDoc, gridReadable, makePlan, readPixelTheme, samePixels, visibleArt, type PixelTheme, type PlanInput } from "../../src/ui/render/plan.js";
 import {
-  acquireContext, AVAILABLE_BACKENDS, BACKOFF_QUIET_MS, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
+  acquireContext, reserveContext, unreserveContext, AVAILABLE_BACKENDS, BACKOFF_QUIET_MS, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
   effectiveRenderer, endBackOff, fitsTexture, genericRenderer, LOSS_RETRIES, softwareRenderer, LossPolicy, parseRenderer, releaseContext,
   rendererOverride, type BackendKind,
 } from "../../src/ui/render/backend.js";
 import { FrameSource, sliceBudget } from "../../src/ui/render/frame-source.js";
-import { Canvas2DBackend } from "../../src/ui/render/canvas2d.js";
+import { Canvas2DBackend, StripMap, stripZoom, useStrips } from "../../src/ui/render/canvas2d.js";
 
 const THEME: PixelTheme = { bed: "#555", checkA: "#ccc", checkB: "#aaa", shadow: "rgba(0,0,0,0.38)", grid: "rgba(0, 0, 0, 0.18)", edge: "rgba(0, 0, 0, 0.18)" };
 
@@ -256,6 +256,28 @@ describe("page-wide WebGL context registry", () => {
     expect(acquireContext(a, reg)).toBe(false);
   });
 
+  it("keeps a released slot for an editor scrolled out of view until it takes it back", () => {
+    const reg = contextRegistry({});
+    const [a, b, c, keyA] = [{}, {}, {}, {}];
+    expect(acquireContext(a, reg, keyA)).toBe(true);
+    expect(acquireContext(b, reg)).toBe(true);
+    // Off screen: a releases its context but keeps the slot.
+    reserveContext(keyA, reg);
+    releaseContext(a, reg);
+    expect(acquireContext(c, reg)).toBe(false);
+    // Back on screen, a new backend of the same editor takes it; the reservation ends.
+    const a2 = {};
+    expect(acquireContext(a2, reg, keyA)).toBe(true);
+    expect(reg.reserved!.size).toBe(0);
+    releaseContext(a2, reg);
+    expect(acquireContext(c, reg)).toBe(true);
+    // A removed editor gives its reservation up.
+    releaseContext(c, reg);
+    reserveContext(keyA, reg);
+    unreserveContext(keyA, reg);
+    expect(acquireContext(c, reg)).toBe(true);
+  });
+
   it("backs off after an eviction: no new contexts, existing owners keep theirs", () => {
     const reg = contextRegistry({});
     const [a, b] = [{}, {}];
@@ -423,5 +445,44 @@ describe("Canvas2DBackend underlay cache", () => {
     expect(ctx.fillStyle).toBe(THEME.checkB);
     b.drawPixels(makePlan(input({ panX: 5000 })));
     expect(ctx.fillStyle).toBe(THEME.bed);
+  });
+});
+
+describe("Canvas 2D strip map", () => {
+  it("is used at fractional zoom of at least 1 only", () => {
+    expect(stripZoom(1.37)).toBe(true);
+    expect(stripZoom(13.4)).toBe(true);
+    expect(stripZoom(2)).toBe(false);
+    expect(stripZoom(0.7)).toBe(false);
+  });
+
+  it("is used only while few enough columns and rows are visible", () => {
+    const plan = (docWidth: number, docHeight: number, zoom: number) => makePlan(input({ width: 1920, height: 1080, zoom, panX: 0, panY: 0, docWidth, docHeight }));
+    expect(useStrips(plan(128, 128, 7.3))).toBe(true); // a fitted 128 x 128 document
+    expect(useStrips(plan(1920, 1080, 1.5))).toBe(false); // an HD document: 1281 + 721 strips
+    expect(useStrips(plan(1920, 1080, 6.5))).toBe(false); // 297 + 168 visible: too many
+    expect(useStrips(plan(1920, 1080, 12.5))).toBe(true); // zoomed in: 155 + 88 visible
+    expect(useStrips(plan(64, 64, 4))).toBe(false); // integer zoom is exact already
+  });
+
+  it("gives every visible device pixel the document pixel of the hit-testing formula", () => {
+    let seed = 3;
+    const rnd = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+    for (let n = 0; n < 200; n++) {
+      const zoom = 1 + rnd() * 12;
+      const docWidth = 1 + Math.floor(rnd() * 300), docHeight = 1 + Math.floor(rnd() * 200);
+      const plan = makePlan(input({ width: 640, height: 480, zoom, panX: Math.round((rnd() - 0.5) * 900), panY: Math.round((rnd() - 0.5) * 700), docWidth, docHeight }));
+      const map = new StripMap(plan);
+      for (const [axis, size, pan, doc] of [["x", 640, plan.panX, docWidth], ["y", 480, plan.panY, docHeight]] as const) {
+        const [d0, d1, starts] = axis === "x" ? [map.c0, map.c1, map.x] : [map.r0, map.r1, map.y];
+        // Expand the runs and compare with the formula for every device pixel.
+        const got = new Int32Array(size).fill(-1);
+        for (let d = d0; d < d1; d++) for (let i = starts[d - d0]!; i < starts[d - d0 + 1]!; i++) got[i] = d;
+        for (let i = 0; i < size; i++) {
+          const d = Math.floor((i + 0.5 - pan) / zoom);
+          expect(got[i], `${axis} ${i} at zoom ${zoom} pan ${pan}`).toBe(d >= 0 && d < doc ? d : -1);
+        }
+      }
+    }
   });
 });

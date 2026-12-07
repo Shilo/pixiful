@@ -33,6 +33,29 @@ function fakeDevice(max: number, log: Log) {
     reset() {
       lose({ reason: "unknown", message: "reset" });
     },
+    /** Errors the next popped scope reports (filter → error), and the uncaptured-error listeners. */
+    scopeErrors: new Map<string, { message: string }>(),
+    scopes: [] as string[],
+    pushErrorScope(filter: string) {
+      device.scopes.push(filter);
+    },
+    async popErrorScope() {
+      const filter = device.scopes.pop()!;
+      const error = device.scopeErrors.get(filter) ?? null;
+      device.scopeErrors.delete(filter);
+      return error;
+    },
+    listeners: new Set<(e: Event) => void>(),
+    addEventListener(_type: string, fn: (e: Event) => void) {
+      device.listeners.add(fn);
+    },
+    removeEventListener(_type: string, fn: (e: Event) => void) {
+      device.listeners.delete(fn);
+    },
+    /** Simulates an error no scope caught. */
+    uncaptured(message: string) {
+      for (const fn of [...device.listeners]) fn(Object.assign(new Event("uncapturederror"), { error: { message } }));
+    },
     createBindGroupLayout: () => ({}),
     createShaderModule: () => ({}),
     createPipelineLayout: () => ({}),
@@ -297,11 +320,53 @@ describe("WebGPU backend", () => {
     device.createBuffer = () => {
       throw new Error("out of memory");
     };
+    // A failure once a device was obtained may pass (memory pressure): it counts as a loss, which
+    // the editor asks again for a few times, not as "unsupported", which it never asks again.
     await expect(createWebGPU(host, () => ({}) as CanvasRenderingContext2D, { refuseFallback: true, docWidth: 16, docHeight: 8, gpu: f.gpu, registry }))
-      .rejects.toMatchObject({ reason: "unsupported" });
+      .rejects.toMatchObject({ reason: "lost" });
     expect(state.configured).toBeNull();
     expect(state.inserted).toBe(0);
     expect(registry.users.size).toBe(1); // only the other owner
+    expect(device.scopes).toEqual([]);
+  });
+
+  it("reports creation errors from error scopes: out of memory as a loss, a validation error as unsupported", async () => {
+    for (const [filter, reason] of [["out-of-memory", "lost"], ["validation", "unsupported"]] as const) {
+      const { host, state } = fakeDom();
+      const f = fakeGpu();
+      const registry = deviceRegistry({});
+      await acquireDevice({}, f.gpu, registry);
+      f.devices[0]!.scopeErrors.set(filter, { message: filter });
+      await expect(createWebGPU(host, () => ({}) as CanvasRenderingContext2D, { refuseFallback: true, docWidth: 16, docHeight: 8, gpu: f.gpu, registry }))
+        .rejects.toMatchObject({ reason });
+      // The backend made in between is gone again.
+      expect(state.removed).toBe(state.inserted);
+      expect(state.configured).toBeNull();
+      expect(registry.users.size).toBe(1);
+      expect(f.devices[0]!.listeners.size).toBe(0);
+    }
+  });
+
+  it("demotes on an uncaptured error (once reported) like a loss", async () => {
+    const { host } = fakeDom();
+    const f = fakeGpu();
+    const registry = deviceRegistry({});
+    const gpu = await createWebGPU(host, () => ({}) as CanvasRenderingContext2D, { refuseFallback: true, docWidth: 16, docHeight: 8, gpu: f.gpu, registry });
+    let lost = 0;
+    gpu.onLost = () => lost++;
+    const warn = console.warn;
+    const warnings: unknown[] = [];
+    console.warn = (...a: unknown[]) => void warnings.push(a);
+    try {
+      f.devices[0]!.uncaptured("Out of memory");
+      f.devices[0]!.uncaptured("again");
+    } finally {
+      console.warn = warn;
+    }
+    expect(lost).toBe(1);
+    expect(warnings.length).toBeLessThanOrEqual(1);
+    gpu.destroy();
+    expect(f.devices[0]!.listeners.size).toBe(0);
   });
 
   it("draws opaque, uploads dirty rectangles, skips unchanged frames and never waits for the GPU", async () => {
@@ -329,6 +394,9 @@ describe("WebGPU backend", () => {
     // Whole rows come straight out of the full-width buffer.
     gpu.uploadArt({ x: 0, y: 6, w: 16, h: 2 });
     expect(log).toContain(`writeTexture 0,6 offset ${6 * 16 * 4} row 64 size 16x2`);
+    // Nearly whole rows (at least 3/4 of the width) are sent whole too, rather than packed.
+    gpu.uploadArt({ x: 1, y: 1, w: 13, h: 2 });
+    expect(log).toContain(`writeTexture 0,1 offset ${16 * 4} row 64 size 16x2`);
     log.length = 0;
     gpu.drawPixels(plan());
     expect(log.filter((c) => c === "draw")).toHaveLength(1);
@@ -356,6 +424,41 @@ describe("WebGPU backend", () => {
     expect(state.configured).toBeNull();
     expect(state.removed).toBe(1);
     expect(registry.users.size).toBe(0);
+  });
+
+  it("packs a large narrow rectangle in chunks of at most 4 MiB, reuses onion textures, and shows a kept frame by copying it into the artwork", async () => {
+    const { host } = fakeDom();
+    const f = fakeGpu();
+    const registry = deviceRegistry({});
+    const gpu = await createWebGPU(host, () => ({}) as CanvasRenderingContext2D, { refuseFallback: true, docWidth: 4000, docHeight: 1500, gpu: f.gpu, registry });
+    const bytes = new Uint8ClampedArray(4000 * 1500 * 4);
+    gpu.setArt(bytes, 4000, 1500);
+    const log = f.log.calls;
+    log.length = 0;
+    f.log.data = [];
+    // 2000 px wide (half the width): 8000 bytes a row, 524 rows per 4 MiB chunk.
+    gpu.uploadArt({ x: 1000, y: 0, w: 2000, h: 1200 });
+    const writes = log.filter((c) => c.startsWith("writeTexture"));
+    expect(writes).toEqual([
+      "writeTexture 1000,0 offset 0 row 8000 size 2000x524",
+      "writeTexture 1000,524 offset 0 row 8000 size 2000x524",
+      "writeTexture 1000,1048 offset 0 row 8000 size 2000x152",
+    ]);
+    expect(Math.max(...f.log.data.map((d) => d.byteLength))).toBeLessThanOrEqual(4 << 20);
+    // Onion textures of the same document are written again, not made again.
+    const layer = { bytes, alpha: 0.24 };
+    gpu.setOnion([layer, layer]);
+    log.length = 0;
+    gpu.setOnion([layer, layer]);
+    expect(log.filter((c) => c.startsWith("destroy"))).toEqual([]);
+    gpu.setOnion([layer]);
+    expect(log.filter((c) => c.startsWith("destroy"))).toHaveLength(1);
+    // A kept frame is copied into the artwork texture, so a later dirty upload lands on it.
+    expect(gpu.keepFrame("f1")).toBe(true);
+    log.length = 0;
+    expect(gpu.showFrame("f1")).toBe(true);
+    expect(log).toEqual(["copyTextureToTexture", "submit"]);
+    gpu.destroy();
   });
 
   it("reports a lost device once and stops drawing; a destroyed backend reports nothing", async () => {
