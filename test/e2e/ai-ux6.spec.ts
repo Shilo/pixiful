@@ -31,6 +31,27 @@ async function start(page: Page, handle: Parameters<typeof mockProviders>[1] = j
 }
 
 const canvas = (page: Page) => shadow(page).locator(".stage canvas");
+const view = (page: Page) => canvas(page).getAttribute("data-view");
+
+/** The stage canvas's pixel over document pixel (x, y), as drawn (the preview included). */
+async function shown(page: Page, x: number, y: number): Promise<number[]> {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  return page.evaluate(([px, py]: [number, number]) => {
+    const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    const [panX, panY, zoom] = c.dataset.view!.split(",").map(Number) as [number, number, number];
+    return [...c.getContext("2d")!.getImageData(Math.floor(panX + (px + 0.5) * zoom), Math.floor(panY + (py + 0.5) * zoom), 1, 1).data];
+  }, [x, y] as [number, number]);
+}
+
+/** A provider whose POSTs wait for `gate.open()` once `gate.hold` is set. */
+function gated() {
+  const gate = { hold: false, open: () => {} };
+  const handle = async (req: Seen) => {
+    if (req.method === "POST" && gate.hold) await new Promise<void>((r) => { gate.open = r; });
+    return jobs()(req);
+  };
+  return { gate, handle };
+}
 const phase = (page: Page) => shadow(page).locator(".ai-bar").getAttribute("data-phase");
 
 test.describe("Generate round 6: bugs", () => {
@@ -77,4 +98,43 @@ test.describe("Generate round 6: bugs", () => {
     await expect(rail("pencil")).toHaveAttribute("aria-pressed", "true");
     expect(generations(seen)).toHaveLength(0);
   });
+
+  test("a re-run keeps the shown result and the strip, with one pending thumbnail, and the zoom never changes (A3)", async ({ page }) => {
+    const { gate, handle } = gated();
+    await start(page, handle);
+    const ed = shadow(page);
+    const zoom = await view(page);
+    await generate(page, "a red square");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    const result = await shown(page, 16, 16);
+    expect(result[3]).toBe(255);
+    expect(await view(page)).toBe(zoom);
+    gate.hold = true;
+    await ed.locator(".ai-again").click();
+    await expect.poll(() => phase(page)).toBe("running");
+    // While it works: the result is still drawn, the strip shows it and one pending thumbnail.
+    expect(await shown(page, 16, 16)).toEqual(result);
+    const strip = ed.locator(".ai-strip");
+    await expect(strip.locator(".ai-thumb")).toHaveCount(2);
+    await expect(strip.locator(".ai-pending")).toHaveCount(1);
+    expect(await view(page)).toBe(zoom);
+    gate.open();
+    await expect.poll(() => phase(page)).toBe("results");
+    await expect(strip.locator(".ai-thumb")).toHaveCount(2);
+    await expect(strip.locator(".ai-pending")).toHaveCount(0);
+    expect(await view(page)).toBe(zoom);
+    // The strip sits clear of the drawing.
+    const art = await page.evaluate(() => {
+      const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+      const [panX, panY, z] = c.dataset.view!.split(",").map(Number) as [number, number, number];
+      const r = c.getBoundingClientRect(), k = r.width / c.width;
+      return { x: r.left + panX * k, y: r.top + panY * k, width: 32 * z * k, height: 32 * z * k };
+    });
+    const b = (await strip.boundingBox())!;
+    expect(b.x >= art.x + art.width || b.x + b.width <= art.x || b.y >= art.y + art.height || b.y + b.height <= art.y).toBe(true);
+    await ed.getByRole("button", { name: "Keep" }).click();
+    await expect(strip).toHaveCount(0);
+    expect(await view(page)).toBe(zoom);
+  });
+
 });

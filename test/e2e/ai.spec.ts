@@ -1225,22 +1225,31 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(await shown(page, 2, 2)).not.toEqual(replaced);
   });
 
+  /** The document's rectangle on the stage, in page pixels. */
+  const artBox = (page: Page) => page.evaluate(() => {
+    const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    const [panX, panY, zoom, dpr] = c.dataset.view!.split(",").map(Number) as [number, number, number, number];
+    const b = c.getBoundingClientRect();
+    return { x: b.left + panX / dpr, y: b.top + panY / dpr, width: (32 * zoom) / dpr, height: (32 * zoom) / dpr };
+  });
+  const apart = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+    a.x >= b.x + b.width - 0.5 || a.x + a.width <= b.x + 0.5 || a.y >= b.y + b.height - 0.5 || a.y + a.height <= b.y + 0.5;
+
   for (const n of [2, 16]) {
-    test(`${n} results are one row of thumbnails by the bar, paged with ← →`, async ({ page }) => {
+    test(`${n} results are one line of thumbnails by the bar or the edge, paged with ← →`, async ({ page }) => {
       await start(page, jobs(n));
       const ed = shadow(page);
       await pickModel(page, "Best");
       await generate(page, "a knight");
-      // Round 5 (ruling 8): one row for 2 to 64 results (the grid is gone); it scrolls sideways past the bar's width.
+      // Round 5 (ruling 8): one line for 2 to 64 results (the grid is gone); it scrolls past its room.
+      // Round 6 (A3): a row under the bar, or a column at the editor's right edge where the row would cover the art.
       const row = ed.getByRole("listbox", { name: "Results" });
       await expect(row.getByRole("option")).toHaveCount(n);
-      await expect(row).toHaveAttribute("aria-orientation", "horizontal");
       await expect(row).not.toHaveClass(/ai-grid|ai-sheet/);
-      const tops = await row.getByRole("option").evaluateAll((all) => new Set(all.map((o) => (o as HTMLElement).offsetTop)).size);
-      expect(tops).toBe(1);
-      const r = (await row.boundingBox())!;
-      const bar = (await ed.locator(".bar.ctx").boundingBox())!;
-      expect(r.width).toBeLessThanOrEqual(bar.width + 1);
+      const vertical = (await row.getAttribute("aria-orientation")) === "vertical";
+      const lines = await row.getByRole("option").evaluateAll((all, v) => new Set(all.map((o) => (v ? (o as HTMLElement).offsetLeft : (o as HTMLElement).offsetTop))).size, vertical);
+      expect(lines).toBe(1);
+      expect(apart((await row.boundingBox())!, await artBox(page))).toBe(true);
       await row.getByRole("option", { name: "Result 1", exact: true }).click();
       await page.keyboard.press("ArrowRight");
       await expect(ed.locator(".ai-count")).toHaveText(`2 of ${n}`);
@@ -1250,37 +1259,38 @@ test.describe("Generate tool: the live PixelLab run", () => {
     });
   }
 
-  test("the results row keeps the artwork clear of it and stays anchored to the bar through a resize (M8)", async ({ page }) => {
+  // Round 6 (A3) replaced M8's refit: the strip never changes the zoom; it moves clear of the art instead.
+  test("the results strip never covers or refits the artwork, and stays anchored through a resize (round 6, A3)", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await start(page, jobs(16));
     const ed = shadow(page);
     await pickModel(page, "Best");
+    const zoom = await ed.locator(".stage canvas").getAttribute("data-view");
     await generate(page, "a knight");
     const row = ed.getByRole("listbox", { name: "Results" });
     await expect(row.getByRole("option")).toHaveCount(16);
+    expect(await ed.locator(".stage canvas").getAttribute("data-view")).toBe(zoom);
     const settle = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const check = async () => {
       await settle();
       const r = (await row.boundingBox())!;
       const bar = (await ed.locator(".bar.ctx").boundingBox())!;
-      // 8 px under the bar, centered on it.
-      expect(Math.abs(r.y - (bar.y + bar.height + 8))).toBeLessThanOrEqual(1);
-      expect(Math.abs(r.x + r.width / 2 - (bar.x + bar.width / 2))).toBeLessThanOrEqual(1);
-      // The artwork (the document's rectangle on the stage) is fitted clear of the row.
-      const art = await page.evaluate(() => {
-        const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-        const [panX, panY, zoom, dpr] = c.dataset.view!.split(",").map(Number) as [number, number, number, number];
-        const b = c.getBoundingClientRect();
-        return { y: b.top + panY / dpr, bottom: b.top + (panY + 32 * zoom) / dpr };
-      });
-      expect(art.y).toBeGreaterThanOrEqual(r.y + r.height);
+      const app = (await ed.locator(".app").boundingBox())!;
+      if ((await row.getAttribute("aria-orientation")) === "vertical") {
+        // A column 8 px from the editor's right edge.
+        expect(Math.abs(app.x + app.width - 8 - (r.x + r.width))).toBeLessThanOrEqual(1);
+      } else {
+        // 8 px under the bar, centered on it.
+        expect(Math.abs(r.y - (bar.y + bar.height + 8))).toBeLessThanOrEqual(1);
+        expect(Math.abs(r.x + r.width / 2 - (bar.x + bar.width / 2))).toBeLessThanOrEqual(1);
+      }
+      expect(apart(r, await artBox(page))).toBe(true);
     };
     await check();
     await page.setViewportSize({ width: 800, height: 600 });
     await settle();
     await page.setViewportSize({ width: 1280, height: 800 });
     await check();
-    // A quick run through phone sizes and back (live: 20 px under the bar and 8 px off-center until the next resize).
     for (const [width, height] of [[375, 812], [280, 600], [1280, 800]] as const) await page.setViewportSize({ width, height });
     await check();
   });

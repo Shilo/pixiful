@@ -30,6 +30,12 @@ export const STRIP_CSS = /* css */ `
 @media (hover: hover) { .ai-thumb:hover { background: var(--pixiful-hover); } }
 @media (pointer: coarse) { .ai-thumb { width: 44px; height: 44px; } .ai-strip { max-width: min(calc(100% - 16px), 396px); } }
 .app.stroking .ai-strip { opacity: 0.5; pointer-events: none; }
+/* No room under the bar without covering the art: a column at the editor's right edge instead. */
+.ai-strip.ai-col { flex-direction: column; max-width: none; overflow: hidden auto; }
+/* The run that is working now, at the end. */
+.ai-pending { display: grid; place-items: center; cursor: default; }
+.ai-pending::after { content: ""; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 1.75px solid var(--pixiful-fill); border-top-color: var(--pixiful-accent); animation: pe-ai-spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .ai-pending::after { animation: none; } }
 /* Compact: a sheet above the dock, at most 60% of the editor's height, that scrolls. */
 .ai-strip.ai-sheet {
   left: 8px !important; right: 8px; top: auto !important; bottom: var(--ai-dock, 8px) !important; max-width: none;
@@ -54,13 +60,13 @@ export interface StripHost {
   hold(el: HTMLElement): void;
   /** A result's pixels on a canvas of their own size. */
   canvas(raster: Raster): HTMLCanvasElement;
-  /** The row came, went or moved: the artwork is fitted clear of it again (unless zoomed by hand). */
-  refit(): void;
+  /** The drawing on screen: the row never refits it (its zoom stays put), it moves clear of it instead. */
+  art(): DOMRect | null;
 }
 
 export interface Strip {
-  /** The thumbnails (one raster per result) with `at` current, as a row or a sheet; rebuilt only when `rasters` is a new list. */
-  sync(rasters: readonly (Raster | undefined)[], at: number, sheet: boolean): void;
+  /** The thumbnails (one raster per result) with `at` current, as a row or a sheet, and a pending one while a run works; rebuilt only when `rasters` or `pending` changes. */
+  sync(rasters: readonly (Raster | undefined)[], at: number, sheet: boolean, pending?: boolean): void;
   remove(): void;
   place(): void;
 }
@@ -69,6 +75,7 @@ export function createStrip(host: StripHost): Strip {
   const strip = h("div", { class: "ai-strip", role: "listbox", "aria-label": "Results", "aria-orientation": "horizontal" });
   const thumbs = new WeakMap<object, HTMLCanvasElement>();
   let shown: readonly unknown[] | null = null;
+  let waiting = false;
   let at = 0;
   /** Thumbnails per row: all of them in a row, as many as share the first one's row in a sheet. */
   const cols = () => {
@@ -77,7 +84,7 @@ export function createStrip(host: StripHost): Strip {
     return i < 0 ? kids.length : i;
   };
   strip.addEventListener("keydown", (ev) => {
-    const n = strip.children.length;
+    const n = strip.querySelectorAll(".ai-thumb:not(.ai-pending)").length;
     const k = ev.key;
     // In a sheet ↑ ↓ move a row (staying put at the edge); in a row they step like ← →.
     const row = strip.classList.contains("ai-sheet") ? cols() : 1;
@@ -94,14 +101,40 @@ export function createStrip(host: StripHost): Strip {
     if (to !== null) (strip.children[at] as HTMLElement | undefined)?.focus({ preventScroll: true });
   });
   /**
-   * A row sits 8 px under the options bar, or above it where the bar is at the bottom, and keeps
-   * the artwork clear of it (M8); a sheet is placed by its styles and covers it while open.
+   * A row sits 8 px under the options bar, or above it where the bar is at the bottom. It never
+   * refits the artwork (round 6, A3: the zoom stays put as results come and go): where the row
+   * would cover the art, it becomes a column at the editor's right edge, if that is clear of it.
+   * A sheet is placed by its styles and covers the art while open.
    */
   const place = () => {
     const bar = host.app.querySelector<HTMLElement>(".bar.ctx");
     if (!strip.isConnected || !bar?.offsetWidth || strip.classList.contains("ai-sheet")) return;
-    placeBeside(strip, host.app, bar.getBoundingClientRect(), true);
-    host.refit();
+    const s = strip.style;
+    strip.classList.remove("ai-col");
+    strip.setAttribute("aria-orientation", "horizontal");
+    s.maxHeight = "";
+    const b = bar.getBoundingClientRect();
+    placeBeside(strip, host.app, b, true);
+    const art = host.art();
+    const hits = () => {
+      const r = strip.getBoundingClientRect();
+      return !!art && r.left < art.right && r.right > art.left && r.top < art.bottom && r.bottom > art.top;
+    };
+    if (!hits()) return;
+    const a = host.app.getBoundingClientRect();
+    const trail = host.app.querySelector<HTMLElement>(".bar.trail");
+    const top = Math.max(b.bottom, trail?.offsetWidth ? trail.getBoundingClientRect().bottom : a.top) - a.top + 8;
+    strip.classList.add("ai-col");
+    s.top = `${top}px`;
+    s.bottom = "";
+    s.maxHeight = `${a.height - top - 64}px`;
+    s.left = `${a.width - strip.offsetWidth - 8}px`;
+    if (hits()) {
+      strip.classList.remove("ai-col");
+      s.maxHeight = "";
+      placeBeside(strip, host.app, b, true);
+    }
+    strip.setAttribute("aria-orientation", strip.classList.contains("ai-col") ? "vertical" : "horizontal");
   };
   /**
    * The editor may move or resize the bar after this frame's placing (a layout pass after a quick
@@ -115,22 +148,22 @@ export function createStrip(host: StripHost): Strip {
   };
   const watch = typeof ResizeObserver === "function" ? new ResizeObserver(later) : null;
   return {
-    sync(rasters, i, sheet) {
+    sync(rasters, i, sheet, pending = false) {
       at = i;
       strip.classList.toggle("ai-sheet", sheet);
-      strip.toggleAttribute("data-reserve", !sheet);
       if (sheet) strip.style.left = strip.style.top = strip.style.bottom = "";
-      if (shown !== rasters) {
+      if (shown !== rasters || waiting !== pending) {
         shown = rasters;
+        waiting = pending;
         strip.replaceChildren(...rasters.map((r, n) => {
           let c = r && thumbs.get(r);
           if (r && !c) thumbs.set(r, c = host.canvas(r));
           const opt = h("div", { role: "option", class: "ai-thumb", "aria-label": `Result ${n + 1}`, onclick: () => (host.page(n), host.chosen()) }, c);
           host.hold(opt);
           return opt;
-        }));
+        }), ...(pending ? [h("div", { role: "option", class: "ai-thumb ai-pending", "aria-label": "Drawing…", "aria-disabled": "true" })] : []));
       }
-      [...strip.children].forEach((el, n) => {
+      [...strip.querySelectorAll(".ai-thumb:not(.ai-pending)")].forEach((el, n) => {
         el.setAttribute("aria-selected", String(n === at));
         (el as HTMLElement).tabIndex = n === at ? 0 : -1;
       });
@@ -152,10 +185,7 @@ export function createStrip(host: StripHost): Strip {
     remove() {
       watch?.disconnect();
       cancelAnimationFrame(frame);
-      if (strip.isConnected) {
-        strip.remove();
-        host.refit();
-      }
+      strip.remove();
       shown = null;
     },
     place,

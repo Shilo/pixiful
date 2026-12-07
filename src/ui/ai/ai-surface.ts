@@ -684,6 +684,8 @@ class Surface implements AiSurface {
       return false;
     }
     if (this.phase === "running") {
+      // The results already there still step with ← → while the next one works.
+      if ((ev.key === "ArrowLeft" || ev.key === "ArrowRight") && this.entries.length > 1) return this.pageTo(this.at + (ev.key === "ArrowLeft" ? -1 : 1)), true;
       // Esc never stops a paid request; the box stays put while it runs.
       return ev.key === "Escape" || ev.key === "Enter" || ev.key === "Delete" || ev.key === "Backspace" || ev.key.startsWith("Arrow");
     }
@@ -914,7 +916,7 @@ class Surface implements AiSurface {
   /** Shows result `i` (wrapping), from the arrows, the keys or the strip. */
   private pageTo(i: number): void {
     const n = this.entries.length;
-    if (!n || this.phase !== "results") return;
+    if (!n || this.phase === "idle") return;
     this.at = ((i % n) + n) % n;
     this.resetFrames();
     this.host.announce(`Result ${this.at + 1} of ${n}`);
@@ -1102,7 +1104,8 @@ class Surface implements AiSurface {
   // ---------------------------------------------------------------- preview over the canvas
 
   private syncPreview(): void {
-    const show = this.active && this.phase === "results" && !!this.entries[this.at];
+    // A re-run keeps the result shown and the strip beside it (round 6, A3): paid results never leave the screen while the next one works.
+    const show = this.active && this.phase !== "idle" && !!this.entries[this.at];
     if (!show) this.comparing = false;
     if (show && !this.overlayOff) this.overlayOff = this.host.viewport.addOverlay({ order: 40, seq: 0, under: true, render: (v) => this.drawPreview(v) });
     else if (!show && this.overlayOff) {
@@ -1111,7 +1114,7 @@ class Surface implements AiSurface {
       clearTimeout(this.loopTimer);
     } else if (show) this.host.viewport.request();
     // While results show, the box's marching outline gives way to a quiet line outside it, so the patch's edges show.
-    const box = show && this.host.editor.selection?.bounds;
+    const box = show && this.phase === "results" && this.host.editor.selection?.bounds;
     this.host.viewport.hideSelection = !!box;
     this.armBox = this.armArea();
     const outline = this.active && (this.phase === "running" ? !!this.runBox : this.phase === "idle" ? !!this.armBox : !!box);
@@ -1987,7 +1990,9 @@ class Surface implements AiSurface {
   private syncStrip(): void {
     const compact = this.compact();
     if (!compact) this.sheet = false;
-    if (!this.active || this.phase !== "results" || this.entries.length < 2 || (compact && !this.sheet)) {
+    // While another run works, the results stay with a pending thumbnail at the end (round 6, A3).
+    const pending = this.phase === "running";
+    if (!this.active || this.phase === "idle" || this.entries.length + +pending < 2 || (compact && !this.sheet)) {
       this.strip?.remove();
       return;
     }
@@ -2000,7 +2005,7 @@ class Surface implements AiSurface {
           // A sheet closes back to its count; the row hands Esc to the canvas, where a second one discards.
           leave: () => (this.sheet ? this.closeSheet() : this.host.stage.querySelector("canvas")?.focus({ preventScroll: true })),
           chosen: () => this.sheet && this.closeSheet(),
-          refit: () => this.host.viewport.refit(),
+          art: () => this.artRect(),
         });
         this.disposers.push(() => s.remove());
         this.syncStrip();
@@ -2011,7 +2016,16 @@ class Surface implements AiSurface {
       this.stripEntries = this.entries;
       this.stripRasters = this.entries.map((e) => e.outcome.candidates[e.outcome.output === "frames" ? 0 : e.index]?.raster);
     }
-    this.strip.sync(this.stripRasters, this.at, this.sheet);
+    this.strip.sync(this.stripRasters, this.at, this.sheet, pending);
+  }
+
+  /** The drawing's rectangle on screen, from the canvas's view (the strip keeps clear of it rather than refitting it). */
+  private artRect(): DOMRect | null {
+    const c = this.host.stage.querySelector("canvas");
+    const v = c?.dataset.view?.split(",").map(Number);
+    if (!c || !v || !c.width) return null;
+    const r = c.getBoundingClientRect(), k = r.width / c.width, d = this.host.editor.doc;
+    return new DOMRect(r.left + v[0]! * k, r.top + v[1]! * k, d.width * v[2]! * k, d.height * v[2]! * k);
   }
 
   /** The sheet closes, and focus goes back to the count that opened it. */
