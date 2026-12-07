@@ -77,6 +77,11 @@ Round-4 port changes (6 December 2026), from the API challenge ([public-api §9]
 57. **Nothing to keep (round 5).** A Keep that would change no pixel records nothing, emits no `commit`, says "No changes to keep." and closes the results.
 58. **A rejected replacement key (round 5).** With a key saved, a new key that fails its check shows *New key rejected*, and the field says the saved key is kept.
 
+Host access rulings (7 December 2026), from the host-supplied access review ([§8.3](#83-host-supplied-access-decision-record)):
+
+59. **A host provider follows the host's current access.** `auth: "host"` and `"none"` definitions are connected again for every run and every model list, never cached, so `connect` reads the host's credentials as they are now. A run keeps the provider it started with (its polls and cancel).
+60. **`signIn()` on a host definition** is offered as **Sign in** where an `auth` failure would otherwise leave the person stuck, and the providers are read again when the promise it returns settles.
+
 Not done in round 5: `getState().tool` still reports the last built-in tool while Generate is active. `ToolId` is a closed union returned by `getState()` and accepted by `setTool`; adding `"generate"` would break hosts that switch over it, so it waits for a separate, explicitly additive field.
 
 ### Breaking changes in round 4
@@ -596,20 +601,23 @@ Checked when the results arrive and again at Done:
 
 ```ts
 import { createPixelEditor } from "pixiful";
-import { pixelLab, type AiProviderDefinition } from "pixiful/ai";
-import { readSavedKey } from "./lib/shared-auth";   // PixelDoll: the PixelLab key the user already saved in this browser
+import { AiError, pixelLab, type AiProviderDefinition } from "pixiful/ai";
+import { app } from "./lib/app.svelte";                      // PixelDoll: app.key is the key in use now, saved or for this tab only
 
-// PixelDoll, client-side only: Pixiful's own PixelLab adapter, with the key PixelDoll holds.
+// PixelDoll, client-side only: Pixiful's own PixelLab adapter, with the key PixelDoll holds now.
 const lab = pixelLab();
 const pixelDollLab: AiProviderDefinition = {
   id: lab.id, label: lab.label, origin: lab.origin, ...(lab.links && { links: lab.links }),
   auth: "host",                                                 // no key dialog, no Turn off AI in the editor
-  connect: () => lab.connect(readSavedKey()),                   // lazy: the adapter loads on first use
+  connect: async () => {                                        // called for every run: a sign-out or another account is followed
+    if (!app.key) throw new AiError("auth", "Connect PixelLab to generate.");
+    return lab.connect(app.key);                                // lazy: the adapter loads on first use
+  },
+  signIn: () => openConnectSheet(),                             // PixelDoll's own Connect; settles when it closes
 };
 await createPixelEditor(el, { ai: {
-  providers: () => (readSavedKey() ? [pixelDollLab] : []),      // re-read on open: forgetting the key in PixelDoll turns AI off
-  allow: { scopes: ["selection", "create"], commit: ["replace"] },
-  notice: false,                                                // PixelDoll's own notice covers it
+  ready: !!app.key,
+  providers: [pixelDollLab],
   onActivity: (e) => activity.record(e),                        // start, result and error (with cost), cancel, commit
 }});
 ```
@@ -623,7 +631,7 @@ A host with its own PixelLab client can instead return `{ models, run }` from `c
   - `"full"`: Edit menu row, selection action and shortcut.
   - `"minimal"`: selection action and shortcut only.
   - `"none"`: no AI surface. Such hosts call providers themselves and write through `controller.execute({ type: "transaction" … })`.
-- **No new element or controller method in v1.** The thunk covers runtime changes, and the loader stays under 3 KiB. Add `controller.setAi()` only if a host needs push updates.
+- **No new element or controller method in v1.** The thunk covers runtime changes, and the loader stays under 3 KiB. Add `controller.setAi()` only if a host needs push updates (§8.3 rejected it again for access changes).
 
 ### 8.2 Standalone app (`app/main.ts`)
 
@@ -651,6 +659,27 @@ The key dialog ("AI providers", the only other modal):
 - the flow is paste → **Check** (`verify`) → Save;
 - **Remove**, plus "Get a key" (`key.getUrl`), Terms and Privacy links;
 - the input is `type="password"`, `autocomplete="off"` and `spellcheck="false"`, and sits in no `<form action>`. It is cleared after saving. A saved key is displayed only as "••••" plus its last 4 characters.
+
+### 8.3 Host-supplied access: decision record
+
+7 December 2026. Question: can any embedding app supply and manage AI access (a key or token and its lifecycle) with what the port already has? PixelDoll, the first real host, keeps the user's PixelLab key in the browser (`app.key`: saved in `localStorage['pixellabApiKey']`, or for this tab only), signs out and in from any tab (`BroadcastChannel 'pixellab-auth'`), and has its own Connect sheet. Each candidate was kept only with a real host need that the port could not meet.
+
+Prior art: Supabase's `accessToken: async () => token` and the OpenAI SDK's function-valued `apiKey` re-read a token per request; Stripe Connect's `fetchClientSecret` is called again when a session expires and `logout()` drops it; Google Maps reports a bad key to a host-defined `gm_authFailure()` but has no recovery affordance; Mapbox and Stripe.js take a fixed key; tldraw and Excalidraw leave auth wholly to the host. The common shape is pull, not push: the SDK asks the host when it needs credentials, and reports failure to the host.
+
+| Candidate | Decision | Purpose, or why not |
+|---|---|---|
+| Key changes mid-session (sign-out, sign-in, another account, another tab) | **Accepted, as runtime behavior: no new API.** Host and keyless providers are connected again for every run and model list (ruling 59). | The runtime cached the first connection per id for the editor's life, so after a sign-in with another account Pixiful kept sending the first key: the wrong account billed, or a 401. This was a bug, not a missing feature. Pull, like Stripe's `fetchClientSecret`; `connect` stays the one place a host reads credentials. |
+| An explicit refresh call (`controller.ai.refresh()`, `setAi()`) | Rejected | The providers thunk and `connect` are already read when needed; a push call costs eager controller bytes and hosts would have to remember to call it. |
+| Auth failure reported to the host | **Covered by `onActivity`**: `{ type: "error", code: "auth" }` with its `runId`. | No new event. A host marks its key rejected from it. |
+| A way back from an auth failure into the host's own sign-in | **Accepted: `signIn?()` on `auth: "host"` definitions** (ruling 60). | Without it a host provider's auth failure was a dead end ("needs you to sign in again", no button), the host-provider equivalent of a missing Fix key. Google Maps' `gm_authFailure` only reports; a host would then have to open a modal unasked. A promise that settles when the host's sign-in closes lets the editor read the providers again. |
+| Hiding Pixiful's key setup when the host owns access | Rejected: already true | The setup dialog lists only `auth: "key"` providers; with only host or keyless providers, Edit › Generate with AI shows the tool (or calls `signIn`) and there is no Turn off AI. |
+| Short-lived or refreshing tokens: a `getToken()` per request | Rejected | `connect` is async and now runs per run, so a host awaits a fresh token there. A per-request getter would let a job's polls switch accounts mid-run, and none of the built-in providers' keys expire within a run (10 minutes at most). A provider a host writes can fetch a token per request in its own `run`. |
+| Host-side spend or credit tracking | Rejected: covered | `onActivity` `result` and `error` carry `cost`, paired with `start` by `runId`. |
+| Host approval or budget gate before a paid run (`beforeRun`) | Rejected | Wrapping the provider's `run` in the host's definition does it (throw `AiError("quota", "<the host's words>")` before calling the adapter); see `test/types/host-access.ts`. The editor already shows the price before Generate. |
+| Sign-out clears in-flight work | Rejected | A sent run is already paid for; cancelling may not refund it, and its result belongs to the person who asked. It finishes on the access that started it, then the next run uses the new state. A host that must stop everything removes the editor (destroy aborts every run). |
+| A host-supplied label for the Sign in button | Rejected | The card's sentence names what to do (the host's own `auth` message); the editor's English chrome stays one wording. |
+
+Verified in the e2e test *a host's own access* (`test/e2e/ai.spec.ts`) and live with PixelDoll embedding a local build (team report, 7 December 2026).
 
 ## 9. Keys, network and legal notice
 

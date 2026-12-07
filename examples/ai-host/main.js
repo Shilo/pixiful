@@ -75,6 +75,12 @@ function invert(source) {
   return { width: source.width, height: source.height, data };
 }
 
+/**
+ * The host's own sign-in, here a checkbox in the header. A real app reads its session or the key it
+ * holds; the editor calls `connect` again for every run, so signing out or in takes effect at once.
+ */
+const session = document.querySelector("#signed-in");
+
 /** The provider definition: plain data plus a lazy `connect`. Nothing here touches the network. */
 const patterns = {
   id: "demo-patterns",
@@ -83,6 +89,8 @@ const patterns = {
   auth: "host",
   costLabel: "Free demo, made in this page",
   async connect() {
+    // Signed out: the editor shows these words, with Sign in.
+    if (!session.checked) throw new AiError("auth", "Sign in to the demo to make patterns.");
     return {
       models: () => [{
         id: "patterns",
@@ -111,6 +119,8 @@ const patterns = {
           if (!req.source) throw new AiError("invalid", "Nothing to invert.");
           return { images: [{ image: invert(req.source), fit: "exact" }] };
         }
+        // Stands in for a key the provider no longer accepts (signed out since connecting): a real one answers 401.
+        if (!session.checked) throw new AiError("auth", "");
         if (/\bfail\b/i.test(req.prompt)) {
           // Shows how a refusal looks: the editor shows its own message for the code, and `detail` under Details.
           throw new AiError("refused", "Refused.", { detail: "The demo refuses prompts that contain the word “fail”." });
@@ -126,6 +136,11 @@ const patterns = {
         };
       },
     };
+  },
+  // The editor's Sign in button. Settles when the host's sign-in closes; the editor then looks again.
+  signIn() {
+    session.focus();
+    return new Promise((done) => session.addEventListener("change", done, { once: true }));
   },
 };
 

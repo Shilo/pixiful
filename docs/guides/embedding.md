@@ -215,6 +215,7 @@ Pick one of three set-ups, or mix them in one `providers` list (each row says wh
 | You want | List |
 |---|---|
 | Users bring their own PixelLab, OpenAI or Gemini key | `pixelLab()`, `openAi()`, `gemini()` from `pixiful/ai`, plus an `AiStorage` for the keys |
+| Your app already signs users in and holds their provider key in the browser | An `auth: "host"` definition whose `connect` passes your current key to a built-in adapter, with `signIn` opening your sign-in ([public-api §9](../architecture/public-api.md#9-ai-providers-optional)) |
 | Your server holds the key and bills your users your way | Your own definition with `auth: "host"`; its `run` calls your endpoint |
 | Any [Vercel AI SDK](https://ai-sdk.dev) image model you already use | `fromAiSdkImageModel(model, { id, label })` from `pixiful/ai/ai-sdk` |
 
@@ -233,6 +234,8 @@ const editor = await createPixelEditor(container, {
 ```
 
 The `{ ready, load }` form keeps provider code out of your first load: `load` runs when the user first opens AI. A host-run provider (`auth: "host"`) shows Generate at start-up when passed as a plain object; with the thunk form, set `ready: true` for it. [`examples/ai-host/`](../../examples/ai-host/) is a no-build page with a host provider that runs in the page itself, with no network and no key.
+
+**Your app's own sign-in.** With `auth: "host"` the editor shows no key dialog and no Turn off AI; your app owns access. `connect` is called again for every run, so a sign-out or another account in any tab is followed at the next run, with no refresh call. When `connect` or a run fails with `auth`, the editor offers **Sign in**, which calls your definition's `signIn()`, and `onActivity` reports the `auth` error. A run already sent finishes on the access that started it.
 
 **Keys are your job.** The editor never stores a key. It holds one in memory while the editor is open, and persists it only through the `AiStorage` you pass: `getKey`, `setKey(id, key, persistence)` and `removeKey`. `persistence` lists what the key dialog offers (`"session"`, `"device"` or both); offer `"device"` only if your origin serves no untrusted content or third-party scripts, because any script on the page can read a stored key. Without `storage`, keys and preferences last until the editor is removed. Keys never enter the project, exports, autosave, URLs or `onActivity`.
 
