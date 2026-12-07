@@ -415,9 +415,13 @@ class Surface implements AiSurface {
     };
     host.root.addEventListener("keyup", release);
     window.addEventListener("blur", release);
+    // An on-screen keyboard opening or closing changes how far a focused prompt may grow.
+    const refit = () => { if (this.root().activeElement === this.input) this.syncGrow(); };
+    window.visualViewport?.addEventListener("resize", refit);
     this.disposers.push(() => {
       host.root.removeEventListener("keyup", release);
       window.removeEventListener("blur", release);
+      window.visualViewport?.removeEventListener("resize", refit);
     });
     // The examples and the result strip follow the bar when the editor's box changes size.
     if (typeof ResizeObserver === "function") {
@@ -740,14 +744,14 @@ class Surface implements AiSurface {
   }
 
   /**
-   * While focused and idle with a fine pointer, words wider than the field wrap onto up to three
-   * lines (two over a box near the bar) drawn over the canvas, then scroll; the bar keeps its height.
-   * It grows down from a bar at the top, up from one at the bottom (round 6, B6). Phones keep one line
-   * until the on-screen keyboard's placement is checked on a device.
+   * While focused and idle, words wider than the field wrap onto up to three lines (two over a box
+   * near the bar) drawn over the canvas, then scroll; the bar keeps its height. It grows down from a
+   * bar at the top, up from one at the bottom (round 6, B6), and never past the visible page, so an
+   * on-screen keyboard (checked on an Android phone) leaves every line in sight.
    */
   private syncGrow(): void {
     const t = this.input, s = t.style;
-    const on = this.active && this.phase === "idle" && !this.barInPop && this.root().activeElement === t && matchMedia("(pointer: fine)").matches;
+    const on = this.active && this.phase === "idle" && !this.barInPop && this.root().activeElement === t;
     t.removeAttribute("data-grow");
     t.removeAttribute("data-scroll");
     s.height = s.margin = "";
@@ -768,6 +772,10 @@ class Surface implements AiSurface {
       const top = art.top + (b.y * art.height) / this.host.editor.doc.height;
       if (top < r.bottom + 2 * lh + 8 && top > r.top) max = 2;
     }
+    // The visible page (what an on-screen keyboard leaves) bounds the extra lines.
+    const vv = window.visualViewport;
+    if (vv) max = Math.min(max, 1 + Math.floor(((down ? vv.offsetTop + vv.height - r.bottom : r.top - vv.offsetTop) - 8) / lh));
+    if (max < 2) return t.removeAttribute("data-grow");
     const grown = Math.min(lines, max) * lh + pad;
     // Past the lines shown it scrolls: its padding becomes a border the words never show through, so no
     // sliver of a line past them peeks in (round 6 QA, F8).

@@ -315,16 +315,46 @@ test.describe("Generate round 6: the prompt", () => {
 test.describe("Generate round 6: phones", () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
 
-  test("a coarse pointer keeps the prompt on one line (B6)", async ({ page }) => {
+  // Checked on an Android phone: the bar docks above the on-screen keyboard, so the prompt grows up
+  // as on a desktop, never past the visible page.
+  test("on a phone the prompt docks in the bar and grows up within the visible page (B6)", async ({ page }) => {
     await start(page);
+    const ed = shadow(page);
+    await expect(ed.locator(".bar.ctx")).not.toHaveAttribute("data-launcher", "");
     const field = prompt(page);
-    const one = (await field.boundingBox())!.height;
+    await expect(field).toBeVisible();
+    const one = (await field.boundingBox())!;
     await field.tap();
     await field.fill("a tiny knight in silver armor holding a glowing blue sword, side view, with a red cape, standing on a small grassy hill");
-    await page.waitForTimeout(200);
-    expect((await field.boundingBox())!.height).toBe(one);
-    await expect(field).not.toHaveAttribute("data-grow", "");
+    await expect.poll(async () => (await field.boundingBox())!.height).toBeGreaterThan(one.height + 10);
+    const grown = (await field.boundingBox())!;
+    expect(grown.y + grown.height).toBeCloseTo(one.y + one.height, 0);
+    expect(grown.y).toBeGreaterThanOrEqual(0);
   });
+});
+
+test.describe("Generate round 6: phone widths", () => {
+  test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2.25 });
+
+  // Each width a phone browser reports: the bar fills the row but never asks for more (it was folded
+  // behind Tool options on a 448 px Android phone, whose 0.5 px border drew thinner than here; no border
+  // gives the same inner width).
+  for (const width of [360, 393, 412, 430, 448]) {
+    test(`at ${width} px the Generate bar is docked, not folded (B6)`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 880 });
+      await start(page);
+      await page.evaluate(() => {
+        const root = document.querySelector("pixiful-editor")!.shadowRoot!;
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(".bar.ctx { border-width: 0 !important; }");
+        root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      });
+      await page.setViewportSize({ width, height: 879 });
+      const ed = shadow(page);
+      await expect(ed.locator(".bar.ctx")).not.toHaveAttribute("data-launcher", "");
+      await expect(prompt(page)).toBeVisible();
+    });
+  }
 });
 
 test.describe("Generate round 6: progress", () => {

@@ -853,7 +853,10 @@ export class Workspace {
       }
       if (ctxBottom) {
         const dims = size(e.options);
-        const width = Math.max(dims.width, e.options.scrollWidth + 2);
+        // Ask for the clipped width only when the content overflows: a bar at its max-width (the
+        // AI prompt fills the free width) otherwise asked 1 px more than the row it fills.
+        const clipped = e.options.scrollWidth > e.options.clientWidth + 1;
+        const width = clipped ? Math.max(dims.width, e.options.scrollWidth + 2) : dims.width;
         // A running AI job and its waiting results are never folded into the launcher: with no free row the bar sits above the stack anyway.
         const at = dock(room, { ...dims, width }, "bottom", mid, y - dims.height)
           ?? (app.classList.contains("ai-hold") ? { x0: mid - dims.width / 2, x1: mid + dims.width / 2, y0: y - dims.height, y1: y } : null);
