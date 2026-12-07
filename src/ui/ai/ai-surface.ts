@@ -751,10 +751,10 @@ class Surface implements AiSurface {
     this.lastParams = params;
     // Recent keeps the words with what they changed (M11).
     const scope = this.historyScope();
-    // The area outlined while it runs.
+    // The area outlined while it runs: the art an armed action outlined, else what it reads (M5).
     try {
       const t = rt.target(params.scope);
-      this.runBox = t.selection ? null : t.window;
+      this.runBox = t.selection ? null : this.armArea() ?? t.window;
     } catch {
       this.runBox = null;
     }

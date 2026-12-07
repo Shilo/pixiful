@@ -1650,6 +1650,29 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(ed.locator(".ai-go .ai-label")).toHaveText("Generate");
   });
 
+  test("a running action outlines the same area its armed outline showed (M5)", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await start(page, (req) => (req.method === "POST" ? "hang" : jobs()(req)));
+    await art(page);
+    const ed = shadow(page);
+    // The stage as drawn: with reduced motion the outline stands still, so armed and running draw the same pixels.
+    const stage = () => page.evaluate(async () => {
+      await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+      const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+      return c.toDataURL();
+    });
+    await options(page).click();
+    const more = ed.getByRole("button", { name: "More" });
+    if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+    await ed.getByRole("radio", { name: "Reduce colors…" }).click();
+    await page.keyboard.press("Escape");
+    await expect(ed.locator(".options-pop")).toHaveCount(0);
+    const armed = await stage();
+    await ed.locator(".ai-go").click();
+    await expect(ed.locator(".ai-bar")).toHaveAttribute("data-phase", "running");
+    expect(await stage()).toBe(armed);
+  });
+
   test("the empty field's list offers quick actions that fit the art, with their price", async ({ page }) => {
     await start(page);
     const ed = shadow(page);
