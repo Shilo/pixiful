@@ -5122,7 +5122,7 @@ export class Workspace {
       notify: (m, t) => this.notify(m, t), announce: (m) => this.announce(m),
       dialog: (t, b, a, o) => this.dialog(t, b, a, o), popover: (a, c, w) => this.openPopover(a, c, w), closePopover: () => this.closePopover(),
       describe: (s) => this.describeTips(s), render: () => { this.lastOptionsKey = ""; this.queueRender(); },
-      layout: () => this.layoutChrome(), layoutFeedback: () => this.layoutFeedback(),
+      layout: () => this.layoutChrome(), layoutFeedback: () => this.layoutFeedback(), crosshair: () => this.kbdCursor,
       rail: () => this.els.rail.querySelector<HTMLElement>('[data-tool="generate"]'), setShown: (on, select) => this.showAi(on, select),
     }));
     void this.aiLoading.then((ai) => {

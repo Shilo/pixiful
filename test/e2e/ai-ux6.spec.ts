@@ -53,4 +53,28 @@ test.describe("Generate round 6: bugs", () => {
     expect(generations(seen)).toHaveLength(1);
   });
 
+  test("P then a tool letter picks that tool and types nothing; Esc in the prompt returns to the canvas (A2)", async ({ page }) => {
+    const seen = await start(page);
+    const ed = shadow(page);
+    const rail = (tool: string) => ed.locator(`.rail [data-tool="${tool}"]`);
+    await canvas(page).focus();
+    await page.keyboard.press("b");
+    await page.keyboard.press("p");
+    await expect(rail("generate")).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("b");
+    await expect(rail("pencil")).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("p");
+    await expect(rail("generate")).toHaveAttribute("aria-pressed", "true");
+    await expect(prompt(page)).toHaveValue("");
+    // Into the field on purpose, then Esc: focus is on the canvas inside the editor, not the page.
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("a gem");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(canvas(page)).toBeFocused();
+    expect(await page.evaluate(() => document.activeElement?.tagName.toLowerCase())).toBe("pixiful-editor");
+    await page.keyboard.press("b");
+    await expect(rail("pencil")).toHaveAttribute("aria-pressed", "true");
+    expect(generations(seen)).toHaveLength(0);
+  });
 });

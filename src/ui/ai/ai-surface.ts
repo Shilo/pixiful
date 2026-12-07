@@ -55,6 +55,8 @@ export interface AiHost {
   layout(): void;
   /** Re-place the toast lane after its content changed. */
   layoutFeedback(): void;
+  /** The keyboard crosshair is on the canvas (Enter then applies the tool, not the prompt). */
+  crosshair(): boolean;
   /** The Generate rail button, when built. */
   rail(): HTMLElement | null;
   /** Show or hide the Generate tool; `select` also makes it the current tool. */
@@ -70,7 +72,7 @@ export interface AiSurface {
   activate(on: boolean): void;
   /** Setup from Edit › Generate with AI… or P: the "Generate with AI" dialog. */
   setup(): void;
-  /** P chose the tool from the keyboard: its field takes focus, as after setup (M9). */
+  /** P chose the tool from the keyboard: the canvas keeps focus, so the next letter is still a tool (round 6, A2). */
   focus(): void;
   /** The Generate keys, for the shortcut sheet. */
   shortcuts(): Array<[string, string]>;
@@ -286,8 +288,8 @@ class Surface implements AiSurface {
         ev.stopPropagation();
         return;
       }
-      if (ev.key === "Escape" && this.phase === "results") {
-        // Leave the field for the canvas, where Esc (again) discards and Enter keeps.
+      if (ev.key === "Escape") {
+        // Leave the field for the canvas, never the page: single-key tools work at once, and with results Esc (again) discards and Enter keeps.
         ev.preventDefault();
         ev.stopPropagation();
         this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
@@ -644,7 +646,9 @@ class Surface implements AiSurface {
   }
 
   focus(): void {
-    void this.ready.then(() => setTimeout(() => this.phase !== "running" && this.focusPrompt(), 0));
+    // A tool letter typed next must pick that tool, not land in a paid prompt (round 6, A2): Enter or / opens the field.
+    this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
+    if (this.phase === "idle" && !this.input.hidden) this.host.announce("Generate. Enter to describe.");
   }
 
   private focusPrompt(): void {
@@ -669,6 +673,15 @@ class Surface implements AiSurface {
       if (ev.key === "Escape") return this.discard(), true;
       if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") return this.page(ev.key === "ArrowLeft" ? -1 : 1), true;
       return ev.key === "Delete" || ev.key === "Backspace" || ev.key.startsWith("Arrow");
+    }
+    if (this.phase === "idle") {
+      // Enter (unless the keyboard crosshair is out) or / moves into the field: typing there is a choice, never a tool key's side effect.
+      if ((ev.key === "/" || (ev.key === "Enter" && !this.host.crosshair() && !this.host.editor.floating)) && this.input.isConnected && !this.input.hidden && this.input.offsetWidth) {
+        this.suggestDismissed = false;
+        this.input.focus({ preventScroll: true });
+        return true;
+      }
+      return false;
     }
     if (this.phase === "running") {
       // Esc never stops a paid request; the box stays put while it runs.
@@ -2058,7 +2071,7 @@ class Surface implements AiSurface {
   }
 
   shortcuts(): Array<[string, string]> {
-    return [["Generate / keep", "Enter"], ["Discard", "Esc"], ["Previous / next result", "← / →"], ["See the picture before (hold)", "\\"]];
+    return [["Type a description", "Enter or /"], ["Generate / keep", "Enter"], ["Discard", "Esc"], ["Previous / next result", "← / →"], ["See the picture before (hold)", "\\"]];
   }
 
   destroy(): void {

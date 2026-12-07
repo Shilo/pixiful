@@ -1960,7 +1960,9 @@ test.describe("Generate tool: the live PixelLab run", () => {
     }
   });
 
-  test("P from the keyboard focuses the prompt, from another tool or when Generate is already the tool (M9)", async ({ page }) => {
+  // Round 6 (A2) replaced M9: P focusing the field let the next tool letter type into a paid prompt
+  // ("bpa tiny blue gem" in the round 6 audit). P selects the tool; Enter or / then opens the field.
+  test("P selects Generate and keeps the canvas focused; Enter or / then focuses the prompt (round 6, A2)", async ({ page }) => {
     await start(page);
     const ed = shadow(page);
     const canvas = ed.locator(".stage canvas");
@@ -1968,12 +1970,16 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await page.keyboard.press("b");
     await page.keyboard.press("p");
     await expect(ed.locator('.rail [data-tool="generate"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(prompt(page)).toBeFocused();
-    // Focus the editor gives opens no list over the canvas.
+    await expect(canvas).toBeFocused();
     await expect(ed.locator(".ai-suggest")).toHaveCount(0);
-    await canvas.focus();
-    await page.keyboard.press("p");
+    await page.keyboard.press("Enter");
     await expect(prompt(page)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(canvas).toBeFocused();
+    await page.keyboard.press("/");
+    await expect(prompt(page)).toBeFocused();
+    await expect(prompt(page)).toHaveValue("");
   });
 
   test("a running action outlines the same area its armed outline showed (M5)", async ({ page }) => {
