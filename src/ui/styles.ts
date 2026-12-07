@@ -209,6 +209,8 @@ export const STYLES = TOAST_STYLES + /* css */ `
   color: var(--pixiful-label);
   container: pe / size;
   user-select: none; -webkit-user-select: none;
+  /* iOS: no long-press callout; no double-tap zoom (or its tap delay) on controls */
+  -webkit-touch-callout: none; touch-action: manipulation;
 }
 
 /* ---------------------------------------------------------------- controls */
@@ -254,6 +256,9 @@ input[type="text"], input[type="number"], select {
   background: var(--pixiful-fill-2);
   font-variant-numeric: tabular-nums;
 }
+input[type="text"], input[type="number"] { -webkit-user-select: text; user-select: text; }
+/* iOS zooms the whole page into a focused field under 16px; the query matches only iOS Safari. */
+@supports (-webkit-touch-callout: none) { input[type="text"], input[type="number"], select { font-size: max(16px, 1em); } }
 input[type="number"] { width: 72px; }
 input:focus-visible, select:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 0; }
 select { appearance: none; -webkit-appearance: none; }
