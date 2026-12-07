@@ -95,3 +95,23 @@ export function placeClear(el: HTMLElement, app: HTMLElement, r: DOMRect, center
 
 /** A one-press action: no words and no options to see first (H5, L4). */
 export const oneClick = (a: { prompt?: string; options?: readonly unknown[] }): boolean => a.prompt === "none" && !a.options?.length;
+
+/**
+ * How long a run usually takes, as [typical, longer than usual] seconds, by provider/model.
+ * From live PixelLab runs (round 6, 64×64 creates and edits): Fast 12–29 s (one 55 s),
+ * Better 19–27 s, Best 63–82 s. UI-only, so it can't promise anything a provider
+ * doesn't; a model without a hint just counts.
+ */
+export const TIME_HINTS: Readonly<Record<string, readonly [number, number]>> = {
+  "pixellab/pixel-art": [20, 60],
+  "pixellab/pixel-art-pro-flash": [25, 60],
+  "pixellab/pixel-art-pro": [70, 150],
+};
+
+export const clock = (s: number): string => (s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+
+/** The running time for the canvas tag: "12 s of ~20 s", past the range "Taking longer than usual · 1:05". */
+export function runTime(seconds: number, hint?: readonly [number, number]): string {
+  if (!hint) return clock(seconds);
+  return seconds > hint[1] ? `Taking longer than usual · ${clock(seconds)}` : `${clock(seconds)} of ~${clock(hint[0])}`;
+}

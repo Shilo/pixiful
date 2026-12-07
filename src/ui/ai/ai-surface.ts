@@ -22,7 +22,7 @@ import { Selection } from "../../core/selection.js";
 import { checkerStep, paintChecker } from "../transparency.js";
 import { Toast } from "../toast.js";
 import { icon } from "../icons.js";
-import { oneClick, placeClear, price, readHistory, remember, type SentPrompt } from "./ai-hints.js";
+import { clock, oneClick, placeClear, price, readHistory, remember, runTime, TIME_HINTS, type SentPrompt } from "./ai-hints.js";
 import type { PopSurface } from "./ai-pop.js";
 import type { Suggest } from "./ai-suggest.js";
 import type { Strip } from "./ai-strip.js";
@@ -142,7 +142,6 @@ function words(text: string): HTMLElement[] {
 }
 
 /** Elapsed time: "14 s", then "1:12" for long jobs. */
-const clock = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
 
 function ordinal(n: number): string {
   const teen = n % 100 >= 11 && n % 100 <= 13;
@@ -173,7 +172,7 @@ class Surface implements AiSurface {
   private entries: Entry[] = [];
   private at = 0;
   private resultPrompt = "";
-  private run: { handle: AiRunHandle; started: number; def: AiProviderDefinition; progress?: AiProgress } | null = null;
+  private run: { handle: AiRunHandle; started: number; def: AiProviderDefinition; progress?: AiProgress; hint?: readonly [number, number] } | null = null;
   private lastParams: AiStartParams | null = null;
   private problem: Problem | null = null;
   /** "Describe what you want first.": said in the empty field's placeholder, in red. */
@@ -872,7 +871,8 @@ class Surface implements AiSurface {
     if (params.prompt) this.rememberPrompt(params.prompt, scope);
     this.suggest?.close();
     this.runScope = this.scopeName()[0];
-    const run = this.run = { handle, started: performance.now(), def: params.provider };
+    // How long it usually takes (C9): measured for a model's own create and edit, not for actions.
+    const run = this.run = { handle, started: performance.now(), def: params.provider, hint: params.action ? undefined : TIME_HINTS[`${params.provider.id}/${params.model.id}`] };
     this.phase = "running";
     // The words can't change while it runs: the field gives up focus (and its ring) to the drawing.
     if (this.root().activeElement === this.input) this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
@@ -2145,7 +2145,7 @@ class Surface implements AiSurface {
     const time = pr?.stage === "queued" && pr.queuePosition ? `${ordinal(pr.queuePosition)} in line · ${clock(seconds)}`
       : pr?.stage === "queued" ? `Waiting in line · ${clock(seconds)}`
       : pr?.fraction !== undefined ? `${Math.round(pr.fraction * 100)}%`
-      : clock(seconds);
+      : runTime(seconds, run.hint);
     return `${this.runScope} · ${time}`;
   }
 

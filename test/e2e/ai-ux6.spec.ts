@@ -328,7 +328,7 @@ test.describe("Generate round 6: phones", () => {
 });
 
 test.describe("Generate round 6: progress", () => {
-  test("the bar keeps the words and Stop while it runs; the canvas tag names the scope, then the time (C7, C8)", async ({ page }) => {
+  test("the bar keeps the words and Stop while it runs; the canvas tag names the scope, then the time against the usual (C7, C8, C9)", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const { gate, handle } = gated();
     await start(page, handle);
@@ -364,9 +364,12 @@ test.describe("Generate round 6: progress", () => {
     await expect(prompt(page)).toBeVisible();
     await expect(ed.locator(".ai-stop")).toHaveAccessibleName("Stop");
     await page.clock.fastForward(3000);
-    await expect(tag).toHaveText(new RegExp(`^${size[1]} × ${size[2]} · [34] s`));
+    // Against Fast's usual time from live runs (C9), then past its range.
+    await expect(tag).toHaveText(new RegExp(`^${size[1]} × ${size[2]} · [34] s of ~20 s$`));
     t = (await tag.boundingBox())!;
     expect(t.y + t.height).toBeLessThanOrEqual(boxTop.y);
+    await page.clock.fastForward(58_000);
+    await expect(tag).toHaveText(new RegExp(`^${size[1]} × ${size[2]} · Taking longer than usual · 1:0[0-9]$`));
     gate.open();
     await expect.poll(() => phase(page)).toBe("results");
     // Hidden while the result is judged.

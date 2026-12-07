@@ -3,7 +3,7 @@
  * kept through AiStorage (R2) and the one price format (ruling 11).
  */
 import { describe, expect, it } from "vitest";
-import { HISTORY_MAX, readHistory, remember, price, type SentPrompt } from "../../src/ui/ai/ai-hints.js";
+import { HISTORY_MAX, readHistory, remember, price, runTime, TIME_HINTS, type SentPrompt } from "../../src/ui/ai/ai-hints.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 
 describe("prompt history", () => {
@@ -75,5 +75,25 @@ describe("PixelLab style words (R10)", () => {
     expect(words.outline).toEqual(["=Automatic", "single color black outline=Black outline", "single color outline=Colored outline", "selective outline=Soft outline", "lineless=No outline"]);
     expect(words.detail).toEqual(["=Automatic", "low detail=Simple", "medium detail=Medium", "highly detailed=Detailed"]);
     expect(words.view).toEqual(["=Automatic", "side=Side", "low top-down=Top-down", "high top-down=High top-down"]);
+  });
+});
+
+describe("expected run time (C9)", () => {
+  it("counts against the usual time, then says when it runs long", () => {
+    expect(runTime(12, [20, 60])).toBe("12 s of ~20 s");
+    expect(runTime(60, [20, 60])).toBe("1:00 of ~20 s");
+    expect(runTime(61, [20, 60])).toBe("Taking longer than usual · 1:01");
+    expect(runTime(30, [65, 150])).toBe("30 s of ~1:05");
+    // No measured time for the model: it only counts.
+    expect(runTime(75)).toBe("1:15");
+  });
+
+  it("has a range for each PixelLab model, keyed provider/model", async () => {
+    const models = await createPixelLabProvider("k").models({ signal: new AbortController().signal, fetch: fetch });
+    expect(models.length).toBeGreaterThan(0);
+    for (const { id } of models) {
+      const [typical, long] = TIME_HINTS[`pixellab/${id}`]!;
+      expect(typical).toBeLessThan(long);
+    }
   });
 });
