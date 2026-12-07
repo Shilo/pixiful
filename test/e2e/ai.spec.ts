@@ -1311,13 +1311,13 @@ test.describe("Generate tool: the live PixelLab run", () => {
       await pickModel(page, "Best");
       await generate(page, "a knight");
       // Round 5 (ruling 8): one line for 2 to 64 results (the grid is gone); it scrolls past its room.
-      // Round 6 (A3): a row under the bar, or a column at the editor's right edge where the row would cover the art.
+      // Round 6 (A3): a row under the bar, or where the row would cover the art a column beside it, two columns from 16 (round 6 QA, D4).
       const row = ed.getByRole("listbox", { name: "Results" });
       await expect(row.getByRole("option")).toHaveCount(n);
       await expect(row).not.toHaveClass(/ai-grid|ai-sheet/);
       const vertical = (await row.getAttribute("aria-orientation")) === "vertical";
       const lines = await row.getByRole("option").evaluateAll((all, v) => new Set(all.map((o) => (v ? (o as HTMLElement).offsetLeft : (o as HTMLElement).offsetTop))).size, vertical);
-      expect(lines).toBe(1);
+      expect(lines).toBe(vertical && n >= 16 ? 2 : 1);
       expect(apart((await row.boundingBox())!, await artBox(page))).toBe(true);
       await row.getByRole("option", { name: "Result 1", exact: true }).click();
       await page.keyboard.press("ArrowRight");
@@ -1346,8 +1346,10 @@ test.describe("Generate tool: the live PixelLab run", () => {
       const bar = (await ed.locator(".bar.ctx").boundingBox())!;
       const app = (await ed.locator(".app").boundingBox())!;
       if ((await row.getAttribute("aria-orientation")) === "vertical") {
-        // A column 8 px from the editor's right edge.
-        expect(Math.abs(app.x + app.width - 8 - (r.x + r.width))).toBeLessThanOrEqual(1);
+        // A column 12 px right of the art, inside the editor (round 6 QA, D4).
+        const art = await artBox(page);
+        expect(Math.abs(art.x + art.width + 12 - r.x)).toBeLessThanOrEqual(1);
+        expect(r.x + r.width).toBeLessThanOrEqual(app.x + app.width - 8 + 0.5);
       } else {
         // 8 px under the bar, centered on it.
         expect(Math.abs(r.y - (bar.y + bar.height + 8))).toBeLessThanOrEqual(1);

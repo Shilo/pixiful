@@ -410,16 +410,17 @@ test.describe("Generate round 6: polish", () => {
       await expect(strip.locator(".ai-thumb")).toHaveCount(2);
       await expect(ed.locator(".ai-count")).toBeHidden();
       await expect(strip).not.toHaveAttribute("data-after", "");
-      n = 16;
+      // Two columns beside the art hold 18 (round 6 QA, D4): 64 are past any room.
+      n = 62;
       await ed.locator(".ai-again").click();
-      await expect(strip.locator(".ai-thumb")).toHaveCount(18);
+      await expect(strip.locator(".ai-thumb")).toHaveCount(64);
       await expect(ed.locator(".ai-count")).toBeVisible();
-      await expect(ed.locator(".ai-count")).toHaveText("3 of 18");
+      await expect(ed.locator(".ai-count")).toHaveText("3 of 64");
       await expect(strip).toHaveAttribute("data-after", "");
       await ed.getByRole("button", { name: "Previous result" }).click();
       await ed.getByRole("button", { name: "Previous result" }).click();
       await ed.getByRole("button", { name: "Previous result" }).click();
-      await expect(ed.locator(".ai-count")).toHaveText("18 of 18");
+      await expect(ed.locator(".ai-count")).toHaveText("64 of 64");
       await expect(strip).toHaveAttribute("data-before", "");
     });
   }

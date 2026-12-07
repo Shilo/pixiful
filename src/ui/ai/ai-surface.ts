@@ -2178,6 +2178,7 @@ class Surface implements AiSurface {
           leave: () => (this.sheet ? this.closeSheet() : this.host.stage.querySelector("canvas")?.focus({ preventScroll: true })),
           chosen: () => this.sheet && this.closeSheet(),
           art: () => this.artRect(),
+          box: () => this.boxRect(),
           many: (on) => this.bar.toggleAttribute("data-many", on),
         });
         this.disposers.push(() => s.remove());
@@ -2272,6 +2273,14 @@ class Surface implements AiSurface {
     if (!c || !v || !c.width) return null;
     const r = c.getBoundingClientRect(), k = r.width / c.width, d = this.host.editor.doc;
     return new DOMRect(r.left + v[0]! * k, r.top + v[1]! * k, d.width * v[2]! * k, d.height * v[2]! * k);
+  }
+
+  /** The box being changed on screen, or null without one. */
+  private boxRect(): DOMRect | null {
+    const art = this.artRect(), b = this.host.editor.selection?.bounds, d = this.host.editor.doc;
+    if (!art || !b) return null;
+    const k = art.width / d.width;
+    return new DOMRect(art.left + b.x * k, art.top + b.y * k, b.w * k, b.h * k);
   }
 
   /** The sheet closes, and focus goes back to the count that opened it. */

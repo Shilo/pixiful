@@ -8,6 +8,7 @@
  * import() the first time a run leaves two results.
  */
 import { h } from "../dom.js";
+import { place as placeFree, type Box } from "../fit.js";
 import { placeBeside } from "./ai-hints.js";
 
 type Raster = { width: number; height: number; data: ArrayLike<number> };
@@ -30,8 +31,9 @@ export const STRIP_CSS = /* css */ `
 @media (hover: hover) { .ai-thumb:hover { background: var(--pixiful-hover); } }
 @media (pointer: coarse) { .ai-thumb { width: 44px; height: 44px; } .ai-strip { max-width: min(calc(100% - 16px), 396px); } }
 .app.stroking .ai-strip { opacity: 0.5; pointer-events: none; }
-/* No room under the bar without covering the art: a column at the editor's right edge instead. */
+/* No room under the bar without covering the art: a column beside the art, clear of every panel (round 6 QA, F1, D4); 16 or more in two columns. */
 .ai-strip.ai-col { flex-direction: column; max-width: none; overflow: hidden auto; }
+.ai-strip.ai-col2 { display: grid; grid-template-columns: repeat(2, auto); align-content: start; }
 /* More results than fit: the side with more fades out (round 6, D10). */
 .ai-strip[data-after] { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
 .ai-strip[data-before] { mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
@@ -69,6 +71,8 @@ export interface StripHost {
   canvas(raster: Raster): HTMLCanvasElement;
   /** The drawing on screen: the row never refits it (its zoom stays put), it moves clear of it instead. */
   art(): DOMRect | null;
+  /** The box being changed on screen, if any: a column beside the art starts level with it. */
+  box?(): DOMRect | null;
   /** Whether some results are out of view (the bar then shows the count). */
   many(on: boolean): void;
 }
@@ -95,8 +99,8 @@ export function createStrip(host: StripHost): Strip {
   strip.addEventListener("keydown", (ev) => {
     const n = strip.querySelectorAll(".ai-thumb:not(.ai-pending)").length;
     const k = ev.key;
-    // In a sheet ↑ ↓ move a row (staying put at the edge); in a row they step like ← →.
-    const row = strip.classList.contains("ai-sheet") ? cols() : 1;
+    // In a sheet or two columns ↑ ↓ move a row (staying put at the edge); in a row they step like ← →.
+    const row = strip.matches(".ai-sheet, .ai-col2") ? cols() : 1;
     const up = row > 1 && at - row < 0 ? at : at - row;
     const down = row > 1 && at + row >= n ? at : at + row;
     const to = k === "ArrowLeft" ? at - 1 : k === "ArrowRight" ? at + 1 : k === "ArrowUp" ? up : k === "ArrowDown" ? down : k === "Home" ? 0 : k === "End" ? n - 1 : null;
@@ -110,40 +114,74 @@ export function createStrip(host: StripHost): Strip {
     if (to !== null) (strip.children[at] as HTMLElement | undefined)?.focus({ preventScroll: true });
   });
   /**
+   * What the strip must never cover, in the editor's coordinates: every panel and bar, the problem
+   * card, a message in the toast lane, and the art (kept 12 px clear).
+   */
+  const obstacles = (a: DOMRect, art: DOMRect | null, skip?: Element): Box[] => {
+    const box = (r: DOMRect, gap: number): Box => ({ x0: r.left - a.left - gap, y0: r.top - a.top - gap, x1: r.right - a.left + gap, y1: r.bottom - a.top + gap });
+    const out: Box[] = [];
+    const lane = host.app.querySelector(".feedback");
+    for (const el of [...host.app.querySelectorAll<HTMLElement>(":scope > .float, :scope > .ai-float"), ...(lane ? [...lane.children] as HTMLElement[] : [])]) {
+      if (el === skip || el === strip || !el.offsetWidth || !el.offsetHeight || getComputedStyle(el).visibility === "hidden") continue;
+      out.push(box(el.getBoundingClientRect(), 4));
+    }
+    if (art) out.push(box(art, 11));
+    return out;
+  };
+  /**
    * A row sits 8 px under the options bar, or above it where the bar is at the bottom. It never
-   * refits the artwork (round 6, A3: the zoom stays put as results come and go): where the row
-   * would cover the art, it becomes a column at the editor's right edge, if that is clear of it.
-   * A sheet is placed by its styles and covers the art while open.
+   * refits the artwork (round 6, A3: the zoom stays put as results come and go). Where the row would
+   * cover the art or a panel, it becomes a column 12 px beside the art, level with the box (or the
+   * art), in the nearest place that covers nothing: no panel, bar, card or message (round 6 QA, F1,
+   * D4); 16 or more results take two columns there. A sheet is placed by its styles.
    */
   const place = () => {
     const bar = host.app.querySelector<HTMLElement>(".bar.ctx");
     if (!strip.isConnected || !bar?.offsetWidth || strip.classList.contains("ai-sheet")) return;
     const s = strip.style;
-    strip.classList.remove("ai-col");
-    strip.setAttribute("aria-orientation", "horizontal");
+    strip.classList.remove("ai-col", "ai-col2");
     s.maxHeight = "";
     const b = bar.getBoundingClientRect();
     placeBeside(strip, host.app, b, true);
-    const art = host.art();
-    const hits = () => {
-      const r = strip.getBoundingClientRect();
-      return !!art && r.left < art.right && r.right > art.left && r.top < art.bottom && r.bottom > art.top;
-    };
-    if (!hits()) return;
     const a = host.app.getBoundingClientRect();
-    const trail = host.app.querySelector<HTMLElement>(".bar.trail");
-    const top = Math.max(b.bottom, trail?.offsetWidth ? trail.getBoundingClientRect().bottom : a.top) - a.top + 8;
-    strip.classList.add("ai-col");
-    s.top = `${top}px`;
-    s.bottom = "";
-    s.maxHeight = `${a.height - top - 64}px`;
-    s.left = `${a.width - strip.offsetWidth - 8}px`;
-    if (hits()) {
-      strip.classList.remove("ai-col");
-      s.maxHeight = "";
-      placeBeside(strip, host.app, b, true);
+    const art = host.art();
+    const r = strip.getBoundingClientRect();
+    const at = (x: number, y: number): Box => ({ x0: x, y0: y, x1: x + r.width, y1: y + r.height });
+    const clear = (o: Box[], q: Box) => !o.some((p) => q.x0 < p.x1 && q.x1 > p.x0 && q.y0 < p.y1 && q.y1 > p.y0);
+    let col = !clear(obstacles(a, art, bar), at(r.left - a.left, r.top - a.top));
+    if (col) {
+      const room = { bounds: { x0: 8, y0: 8, x1: a.width - 8, y1: a.height - 8 }, obstacles: obstacles(a, art) };
+      const n = strip.children.length;
+      const anchor = host.box?.() ?? art;
+      let spot: { x: number; y: number } | null = null;
+      for (const two of n >= 16 ? [true, false] : [false]) {
+        strip.classList.add("ai-col");
+        strip.classList.toggle("ai-col2", two);
+        const w = strip.offsetWidth, full = strip.scrollHeight + strip.offsetHeight - strip.clientHeight, tile = (strip.firstElementChild as HTMLElement | null)?.offsetHeight ?? 40;
+        // As tall as its results, or as the art (never under three), and never past the editor.
+        for (const hgt of [Math.min(full, Math.max(art?.height ?? 0, 3 * (tile + 4) + 4), a.height - 16), Math.min(full, 3 * (tile + 4) + 4)]) {
+          const top = Math.max(8, (anchor?.top ?? a.top) - a.top);
+          spot = art ? placeFree(room, w, hgt, art.right - a.left + 12 + w / 2, top + hgt / 2) : null;
+          if (spot) {
+            s.maxHeight = `${hgt}px`;
+            break;
+          }
+        }
+        if (spot) break;
+      }
+      if (spot) {
+        s.left = `${spot.x}px`;
+        s.top = `${spot.y}px`;
+        s.bottom = "";
+      } else {
+        // Nowhere clear: the row under the bar, over the art rather than a panel.
+        col = false;
+        strip.classList.remove("ai-col", "ai-col2");
+        s.maxHeight = "";
+        placeBeside(strip, host.app, b, true);
+      }
     }
-    strip.setAttribute("aria-orientation", strip.classList.contains("ai-col") ? "vertical" : "horizontal");
+    strip.setAttribute("aria-orientation", col ? "vertical" : "horizontal");
     reveal();
   };
   /** The current one stays in view when there are more than fit (placing again resets the scroll). */

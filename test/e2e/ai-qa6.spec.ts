@@ -147,4 +147,53 @@ test.describe("Generate round 6 QA: must fix", () => {
     await toast.getByRole("button", { name: "Show" }).click();
     await expect(ed.locator(".layer").first()).toBeVisible();
   });
+
+  for (const [width, height] of [[1920, 1080], [1280, 800], [1024, 768]] as const) {
+    test(`at ${width}×${height} the result strip sits 12 px beside the art and never covers Layers or another panel (F1, D4)`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await start(page, jobs(1));
+      const ed = shadow(page);
+      await ed.getByRole("button", { name: "Layers", exact: true }).click();
+      const layers = ed.getByRole("complementary", { name: "Layers" });
+      await expect(layers).toBeVisible();
+      await generate(page, "a red square");
+      await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+      await ed.getByRole("button", { name: "Try again" }).click();
+      const strip = ed.locator(".ai-strip");
+      await expect(strip.locator(".ai-thumb")).toHaveCount(2);
+      await page.waitForTimeout(100);
+      const s = (await strip.boundingBox())!;
+      const hit = (r: { x: number; y: number; width: number; height: number }) => s.x < r.x + r.width && s.x + s.width > r.x && s.y < r.y + r.height && s.y + s.height > r.y;
+      for (const el of await ed.locator(".app > .float").all()) {
+        const r = await el.boundingBox();
+        if (r && r.width && r.height) expect(hit(r), await el.getAttribute("class") ?? "").toBe(false);
+      }
+      const art = await page.evaluate(() => {
+        const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+        const [x, y, z, dpr] = c.dataset.view!.split(",").map(Number) as [number, number, number, number];
+        const r = c.getBoundingClientRect();
+        return { x: r.left + x / dpr, y: r.top + y / dpr, width: (32 * z) / dpr, height: (32 * z) / dpr };
+      });
+      expect(hit(art)).toBe(false);
+      // Beside the art, level with its top where Layers leaves room (at 1024 it starts under the panel).
+      expect(Math.abs(s.x - (art.x + art.width + 12))).toBeLessThanOrEqual(1);
+      if (width > 1024) expect(Math.abs(s.y - art.y)).toBeLessThanOrEqual(1);
+    });
+  }
+
+  test("16 or more results take two columns beside the art (F1, D4)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page, jobs(16));
+    const ed = shadow(page);
+    // The Pro model answers a small canvas with many results.
+    await ed.getByRole("button", { name: "Tool options" }).first().click();
+    await ed.locator(".ai-pop").getByText("Best", { exact: true }).click();
+    await page.keyboard.press("Escape");
+    await generate(page, "a cat");
+    const strip = ed.locator(".ai-strip");
+    await expect(strip.locator(".ai-thumb")).toHaveCount(16);
+    await expect(strip).toHaveClass(/ai-col2/);
+    const xs = new Set(await strip.locator(".ai-thumb").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left))));
+    expect(xs.size).toBe(2);
+  });
 });
