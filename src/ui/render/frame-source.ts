@@ -273,9 +273,14 @@ export class FrameSource {
     this.dropOnion();
   }
 
-  /** Frees the below-active cache and forgets the last edit, so full recomposites stop rebuilding it. */
+  /**
+   * Frees the below-active cache and forgets the last edit, so full recomposites stop rebuilding it,
+   * including the remaining bands of one in flight (its split was chosen when it started, and no
+   * timer would release what they rebuilt).
+   */
   private releaseBelow(): void {
     this.compositor.releaseBelow();
+    if (this.recomposite) this.recomposite.targets[0]!.split = null;
     this.belowUntil = -Infinity;
     this.cancelBelowRelease?.();
     this.cancelBelowRelease = null;
