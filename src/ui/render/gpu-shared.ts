@@ -50,7 +50,8 @@ export function snapshot(canvas: HTMLCanvasElement, x: number, y: number, width:
  * u[0] view (W, H, panX, panY)    u[1] doc (docW, docH, zoom, checker cell in doc px)
  * u[2] (grid, onion 0 alpha, edge, shadow sigma)    u[3] (shadow offset y, onion 1 alpha, art visible, 0)
  * u[4..9] bed, checkA, checkB, grid, edge, shadow (0..1 straight RGBA)
- * u[10] is the backend's own: where the target's first pixel sits on screen (a readback rectangle).
+ * u[10] is the backend's own: xy where the target's first pixel sits on screen (a readback
+ * rectangle), zw the lookup offsets (`DeviceMap.lo`), set after the lookup is updated.
  */
 export function packUniforms(p: FramePlan, onionAlpha: readonly number[], u: Float32Array): void {
   const dw = p.docWidth * p.zoom;
@@ -72,48 +73,80 @@ export function packUniforms(p: FramePlan, onionAlpha: readonly number[], u: Flo
 
 /**
  * The column and row lookup: the document pixel under each device pixel, -1 outside the document.
- * Row 0 (`[0, width)`) maps columns and row 1 (`[width, 2 * width)`) maps rows, `width = max(W, H)`.
  * It uses the hit-testing formula `floor((device + 0.5 - pan) / zoom)`, so the pixel painted is the
- * pixel a click hits at every zoom. The rows are rebuilt only when the view changes, in storage
- * reused while the screen size holds.
+ * pixel a click hits at every zoom.
+ *
+ * The pan is a whole number of device px, so that formula is `f(device - pan)` with
+ * `f(i) = floor((i + 0.5) / zoom)`: the tables hold `f` over a window of `i` (offset `i - pan`), not
+ * per screen pixel. A pan then rewrites nothing while the visible offsets stay inside the window:
+ * the shader reads entry `device - pan - lo` (`lo` in `u[10].zw`). Row 0 (`[0, width)`) holds the
+ * columns and row 1 (`[width, 2 * width)`) the rows. A zoom (or a new document or screen) fills
+ * only the visible offsets; a pan that leaves the window refills that axis with a margin of one
+ * screen on each side (within `width`), so a drag refills about once per screen it moves.
+ * On a phone at DPR 3 rebuilding and uploading both tables every pan frame cost about 70 µs of
+ * main-thread time per frame at CPU 4× (docs/research/stack-refactor/18-before-after.md, "Phone pan").
  */
 export class DeviceMap {
-  /** The plan values the rows were built for (width, height, pan, zoom, document size). */
-  private readonly key = new Float64Array(7).fill(NaN);
+  /** The plan values the tables were built for (zoom, document size, screen size). */
+  private readonly key = new Float64Array(5).fill(NaN);
   data = new Int32Array(0);
+  /** Entries per table (texture width). */
   width = 0;
+  /** Per axis (columns, rows): the offset `i` of entry 0, and how many entries are filled. */
+  readonly lo = [0, 0];
+  readonly len = [0, 0];
 
   /**
-   * Rebuilds the rows for `p` when needed: "same" (unchanged), "rows" (new values, same size) or
-   * "fresh" (new storage: reallocate the texture).
+   * Updates the tables for `p`: "same" (nothing rewritten), "fresh" (new storage: reallocate the
+   * texture and upload both rows) or the axes rewritten ("x", "y", "xy": upload entries `[0, len)`
+   * of those rows). `max` caps the texture width (the backend's texture size limit).
    */
-  update(p: FramePlan): "same" | "rows" | "fresh" {
+  update(p: FramePlan, max = Infinity): "same" | "fresh" | "x" | "y" | "xy" {
     const k = this.key;
-    if (k[0] === p.width && k[1] === p.height && k[2] === p.panX && k[3] === p.panY && k[4] === p.zoom && k[5] === p.docWidth && k[6] === p.docHeight) return "same";
-    k[0] = p.width; k[1] = p.height; k[2] = p.panX; k[3] = p.panY; k[4] = p.zoom; k[5] = p.docWidth; k[6] = p.docHeight;
-    const w = Math.max(p.width, p.height);
-    const fresh = w !== this.width;
-    if (fresh) {
-      this.data = new Int32Array(w * 2);
-      this.width = w;
+    const screen = Math.max(p.width, p.height);
+    const view = k[0] === p.zoom && k[1] === p.docWidth && k[2] === p.docHeight && k[3] === p.width && k[4] === p.height;
+    let fresh = false;
+    if (!view) {
+      k[0] = p.zoom; k[1] = p.docWidth; k[2] = p.docHeight; k[3] = p.width; k[4] = p.height;
+      // Room for the visible offsets plus a margin of up to one screen on each side.
+      const width = Math.max(screen, Math.min(3 * screen, max));
+      if (width !== this.width) {
+        this.data = new Int32Array(width * 2);
+        this.width = width;
+        fresh = true;
+      }
     }
-    const map = this.data;
-    map.fill(-1);
-    for (let x = 0; x < p.width; x++) {
-      const d = Math.floor((x + 0.5 - p.panX) / p.zoom);
-      if (d >= 0 && d < p.docWidth) map[x] = d;
-    }
-    for (let y = 0; y < p.height; y++) {
-      const d = Math.floor((y + 0.5 - p.panY) / p.zoom);
-      if (d >= 0 && d < p.docHeight) map[w + y] = d;
-    }
-    return fresh ? "fresh" : "rows";
+    const x = !view || !this.covers(0, -p.panX, p.width);
+    const y = !view || !this.covers(1, -p.panY, p.height);
+    // A new view fills only what shows; a pan out of the window fills a margin too.
+    if (x) this.fill(0, -p.panX, p.width, view ? this.width : p.width, p.zoom, p.docWidth);
+    if (y) this.fill(1, -p.panY, p.height, view ? this.width : p.height, p.zoom, p.docHeight);
+    return fresh ? "fresh" : x && y ? "xy" : x ? "x" : y ? "y" : "same";
   }
 
-  /** Forgets the rows (a new context or device): the next `update` is "fresh". */
+  /** True when axis `a`'s table holds the offsets `[from, from + n)`. */
+  private covers(a: 0 | 1, from: number, n: number): boolean {
+    return from >= this.lo[a]! && from + n <= this.lo[a]! + this.len[a]!;
+  }
+
+  /** Fills axis `a` with `count` entries centred on the visible offsets `[from, from + n)`. */
+  private fill(a: 0 | 1, from: number, n: number, count: number, zoom: number, size: number): void {
+    const lo = from - Math.floor((count - n) / 2);
+    const map = this.data;
+    const base = a * this.width;
+    for (let j = 0; j < count; j++) {
+      const d = Math.floor((lo + j + 0.5) / zoom);
+      map[base + j] = d >= 0 && d < size ? d : -1;
+    }
+    this.lo[a] = lo;
+    this.len[a] = count;
+  }
+
+  /** Forgets the tables (a new context or device): the next `update` is "fresh". */
   reset(): void {
     this.key.fill(NaN);
     this.data = new Int32Array(0);
     this.width = 0;
+    this.lo[0] = this.lo[1] = this.len[0] = this.len[1] = 0;
   }
 }

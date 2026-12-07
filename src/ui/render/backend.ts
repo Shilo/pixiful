@@ -234,7 +234,7 @@ export function softwareRenderer(name: string): boolean {
 /**
  * Live WebGL contexts all Pixiful editors on a page may hold together. The browser caps a page at
  * about 16 (8 reported on some Android devices), host contexts included, and evicts the oldest,
- * which is usually the host's. Hidden and disconnected editors hold none, so this counts visible ones.
+ * which is usually the host's. Hidden and disconnected editors hold none, so this counts visible ones (a removed editor's context kept as a spare for a few seconds, `webgl2.ts`, is not counted).
  */
 export const DEFAULT_CONTEXT_BUDGET = 2;
 

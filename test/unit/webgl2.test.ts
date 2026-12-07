@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BackendRefused, contextRegistry } from "../../src/ui/render/backend.js";
 import { makePlan, type PixelTheme } from "../../src/ui/render/plan.js";
-import { WebGL2Backend } from "../../src/ui/render/webgl2.js";
+import { releaseSpareContext, WebGL2Backend } from "../../src/ui/render/webgl2.js";
 
 interface FakeGl {
   calls: Array<[string, unknown[]]>;
@@ -95,6 +95,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  releaseSpareContext();
   delete (globalThis as Record<string, unknown>).document;
 });
 
@@ -154,43 +155,70 @@ describe("WebGL2Backend", () => {
     expect(backend.fitsScreen(2700, 1200)).toBe(true);
   });
 
-  it("rewrites the lookup rows in place on pan and zoom, reallocating only for a new screen size", () => {
+  it("uploads the lookup only when a pan leaves its window, and only the rows that changed", () => {
     const { backend } = create();
     backend.resize(200, 100);
     backend.setArt(new Uint8ClampedArray(40 * 30 * 4), 40, 30);
     fake.calls.length = 0;
     backend.drawPixels(plan());
-    const mapUpload = () => fake.calls.filter(([n, a]) => (n === "texImage2D" || n === "texSubImage2D") && a[6] === "RED_INTEGER").map(([n]) => n);
+    const mapUpload = () => fake.calls.filter(([n, a]) => (n === "texImage2D" && a[6] === "RED_INTEGER") || (n === "texSubImage2D" && a[6] === "RED_INTEGER"))
+      .map(([n, a]) => (n === "texImage2D" ? n : `row ${a[3]}`));
+    // A 200-px screen: tables 600 entries wide (one screen of margin each side).
     expect(mapUpload()).toEqual(["texImage2D"]);
+    expect(fake.calls.find(([n, a]) => n === "texImage2D" && a[6] === "RED_INTEGER")![1][3]).toBe(600);
+    // The first pan refills both axes with margins; pans within them upload nothing.
     fake.calls.length = 0;
-    backend.drawPixels(plan({ panX: 11 }));
+    backend.drawPixels(plan({ panX: 11, panY: 6 }));
+    expect(mapUpload()).toEqual(["row 0", "row 1"]);
+    fake.calls.length = 0;
+    for (let i = 1; i <= 150; i++) backend.drawPixels(plan({ panX: 11 + i, panY: 6 - i / 2 }));
+    expect(names().filter((n) => n === "drawArrays")).toHaveLength(150);
+    expect(mapUpload()).toEqual([]);
+    // Past the margin: only the column table is refilled.
+    backend.drawPixels(plan({ panX: 11 + 260, panY: 6 - 75 }));
+    expect(mapUpload()).toEqual(["row 0"]);
+    // A zoom rewrites both; nothing for an unchanged plan; a new screen size reallocates.
+    fake.calls.length = 0;
     backend.drawPixels(plan({ panX: 11, zoom: 3 }));
-    expect(mapUpload()).toEqual(["texSubImage2D", "texSubImage2D"]);
+    expect(mapUpload()).toEqual(["row 0", "row 1"]);
     fake.calls.length = 0;
-    backend.drawPixels(plan({ panX: 11, zoom: 3 })); // unchanged: nothing
+    backend.drawPixels(plan({ panX: 11, zoom: 3 }));
     expect(names()).not.toContain("drawArrays");
     backend.resize(300, 100);
     backend.drawPixels(plan({ width: 300 }));
     expect(mapUpload()).toEqual(["texImage2D"]);
   });
 
-  it("maps device pixels with the hit-testing formula", () => {
+  it("maps device pixels with the hit-testing formula through the windowed lookup", () => {
     const { backend } = create();
     backend.resize(200, 100);
     backend.setArt(new Uint8ClampedArray(40 * 30 * 4), 40, 30);
     fake.calls.length = 0;
-    backend.drawPixels(plan({ zoom: 2.5, panX: 10, panY: 5 }));
-    const [, args] = fake.calls.find(([n]) => n === "texImage2D")!;
-    const map = args[8] as Int32Array;
-    const w = 200;
-    for (const x of [0, 9, 10, 11, 12, 13, 109, 110, 199]) {
-      const d = Math.floor((x + 0.5 - 10) / 2.5);
-      expect(map[x], `column ${x}`).toBe(d >= 0 && d < 40 ? d : -1);
-    }
-    for (const y of [0, 4, 5, 6, 79, 80, 99]) {
-      const d = Math.floor((y + 0.5 - 5) / 2.5);
-      expect(map[w + y], `row ${y}`).toBe(d >= 0 && d < 30 ? d : -1);
-    }
+    const uniforms = () => fake.calls.filter(([n]) => n === "uniform4fv").at(-1)![1][1] as Float32Array;
+    // The table as the shader reads it: entry device - pan - lo, -1 outside the texture.
+    const check = (zoom: number, panX: number, panY: number) => {
+      backend.drawPixels(plan({ zoom, panX, panY }));
+      const up = fake.calls.filter(([n, a]) => (n === "texImage2D" || n === "texSubImage2D") && a[6] === "RED_INTEGER");
+      const map = up.at(-1)![1][8] as Int32Array;
+      const u = uniforms();
+      const w = map.length / 2;
+      const read = (row: number, dev: number, pan: number) => {
+        const i = dev - pan - u[42 + row]!;
+        return i >= 0 && i < w ? map[row * w + i] : -1;
+      };
+      for (let x = 0; x < 200; x++) {
+        const d = Math.floor((x + 0.5 - panX) / zoom);
+        expect(read(0, x, panX), `column ${x} at ${zoom}, ${panX}`).toBe(d >= 0 && d < 40 ? d : -1);
+      }
+      for (let y = 0; y < 100; y++) {
+        const d = Math.floor((y + 0.5 - panY) / zoom);
+        expect(read(1, y, panY), `row ${y} at ${zoom}, ${panY}`).toBe(d >= 0 && d < 30 ? d : -1);
+      }
+    };
+    check(2.5, 10, 5);
+    for (const [px, py] of [[13, 2], [80, -40], [-120, 70], [-121, 71], [190, -9], [400, 300]]) check(2.5, px!, py!);
+    check(1 / 3, -7, 12);
+    check(7.3, -300, -200);
   });
 
   it("reuses onion textures while the count holds", () => {
@@ -221,5 +249,55 @@ describe("WebGL2Backend", () => {
     backend.uploadArt({ x: 1, y: 1, w: 2, h: 2 });
     const bound = fake.calls.filter(([n]) => n === "bindTexture").map(([, a]) => a[1]);
     expect(bound).toContain(attached[1]);
+  });
+  it("keeps a removed editor's context and program for the next editor, then loses it", () => {
+    const first = create();
+    first.backend.resize(200, 100);
+    first.backend.setArt(new Uint8ClampedArray(40 * 30 * 4), 40, 30);
+    first.backend.drawPixels(plan());
+    fake.calls.length = 0;
+    first.backend.destroy();
+    // The artwork texture goes, the context and its slot in the budget do not stay counted.
+    expect(names()).toContain("deleteTexture");
+    expect(names()).not.toContain("loseContext");
+    expect(first.registry.live.size).toBe(0);
+    fake.calls.length = 0;
+    const second = create();
+    expect(names()).not.toContain("createProgram");
+    expect(names()).not.toContain("linkProgram");
+    expect(second.registry.live.size).toBe(1);
+    // It draws like a new one: the lookup texture is allocated again for its screen.
+    second.backend.resize(200, 100);
+    second.backend.setArt(new Uint8ClampedArray(40 * 30 * 4), 40, 30);
+    second.backend.drawPixels(plan());
+    expect(names()).toContain("texStorage2D");
+    expect(names().filter((n) => n === "texImage2D")).toHaveLength(1);
+    expect(names()).toContain("drawArrays");
+    // Removed again and not taken: lost when released (after SPARE_CONTEXT_MS, or now).
+    second.backend.destroy();
+    fake.calls.length = 0;
+    releaseSpareContext();
+    expect(names()).toEqual(["loseContext"]);
+    // The next one creates its own.
+    create();
+    expect(names()).toContain("createProgram");
+  });
+
+  it("does not keep a lost context, a context of a hidden page, or reuse one created to other terms", () => {
+    const a = create();
+    fake.lost = true;
+    a.backend.destroy();
+    expect(names()).toContain("loseContext");
+    fake.lost = false;
+    fake.calls.length = 0;
+    create().backend.destroy();
+    (globalThis as { document: { visibilityState?: string } }).document.visibilityState = "hidden";
+    create().backend.destroy(); // takes the spare, then loses it: the page is hidden
+    expect(names().filter((n) => n === "loseContext")).toHaveLength(1);
+    delete (globalThis as { document: { visibilityState?: string } }).document.visibilityState;
+    create().backend.destroy();
+    fake.calls.length = 0;
+    create({ refuseCaveat: true });
+    expect(names()).toContain("createProgram");
   });
 });

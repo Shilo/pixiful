@@ -63,6 +63,35 @@ function idleBackend(vector: () => CanvasRenderingContext2D): RenderBackend {
   };
 }
 
+/** Canvas 2D calls that can leave pixels on a canvas (clearing and state changes leave none). */
+const INK_METHODS = ["fillRect", "strokeRect", "fill", "stroke", "fillText", "strokeText", "drawImage", "putImageData", "drawFocusIfNeeded"] as const;
+const INK = Symbol("pixiful.ink");
+
+/**
+ * Marks a context so `ink` turns true whenever something may have been drawn on it (own-property
+ * wrappers of the drawing calls, installed once per context). Host overlays draw through it too.
+ */
+function inkProbe(ctx: CanvasRenderingContext2D): { ink: boolean } {
+  const slot = ctx as unknown as Record<symbol, { ink: boolean } | undefined>;
+  const known = slot[INK];
+  if (known) return known;
+  const probe = { ink: true };
+  slot[INK] = probe;
+  const proto = Object.getPrototypeOf(ctx) as Record<string, unknown>;
+  for (const name of INK_METHODS) {
+    const fn = proto[name];
+    if (typeof fn !== "function") continue;
+    Object.defineProperty(ctx, name, {
+      configurable: true, writable: true,
+      value: function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+        probe.ink = true;
+        return (fn as (...a: unknown[]) => unknown).apply(this, args);
+      },
+    });
+  }
+  return probe;
+}
+
 export interface ViewportOptions {
   showRulers?: boolean;
   /**
@@ -152,6 +181,8 @@ export class Viewport {
   private dprCleanup: (() => void) | null = null;
   /** Computed style of the stage for the frame being drawn. */
   private css: CSSStyleDeclaration | null = null;
+  /** The top canvas may hold pixels (over a GPU backend: the last frame's overlays): clear it first. */
+  private vectorInk = true;
 
   constructor(
     private readonly editor: Editor,
@@ -699,6 +730,8 @@ export class Viewport {
       }
     }
     this.backend = next;
+    // The top canvas may still hold the picture of the backend before (Canvas 2D).
+    this.vectorInk = true;
     if (!next.sharesTopCanvas) {
       this.canvas.width = w;
       this.canvas.height = h;
@@ -967,10 +1000,15 @@ export class Viewport {
     });
     backend.drawPixels(plan);
     const ctx = backend.vectorContext();
-    if (!backend.sharesTopCanvas) {
-      // The top canvas is the transparent vector layer over the GPU canvas.
+    const layer = !backend.sharesTopCanvas;
+    if (layer) {
+      // The top canvas is the transparent vector layer over the GPU canvas. It is cleared only when
+      // the last frame left something on it: a frame that draws nothing there (a pan, a stroke
+      // without a cursor) then leaves the layer untouched, so the browser does not re-present a
+      // screen-sized transparent canvas (3 million device px on a phone at DPR 3).
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, W, H);
+      if (this.vectorInk) ctx.clearRect(0, 0, W, H);
+      inkProbe(ctx).ink = false;
     }
 
     const dw = doc.width * v.zoom;
@@ -990,6 +1028,7 @@ export class Viewport {
     this.vector.draw(ctx, {
       zoom: v.zoom, dpr: v.dpr, panX, panY, width: W, height: H, insetX: v.insetX, insetY: v.insetY, showRulers: v.showRulers,
     }, this.style);
+    if (layer) this.vectorInk = inkProbe(ctx).ink;
     // A time-sliced recomposite continues in the next frame.
     if (source.busy) this.request();
   }

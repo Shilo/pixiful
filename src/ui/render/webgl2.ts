@@ -7,7 +7,7 @@
  * Exactness: the composite is uploaded as straight RGBA8 (not sRGB) with no premultiplication and
  * no color conversion, read with `texelFetch` and written to an opaque (`alpha: false`) drawing
  * buffer, and `mix(base, art, 1.0)` is the art color, so opaque artwork reaches the screen byte for
- * byte. The document pixel under each device pixel comes from a lookup row computed in JS with the
+ * byte. The document pixel under each device pixel comes from lookup tables computed in JS with the
  * hit-testing formula `floor((device + 0.5 - pan) / zoom)`, so the pixel painted is the pixel a
  * click hits at every zoom (Canvas 2D's scaled `drawImage` can pick a neighbour at fractional zoom).
  *
@@ -26,7 +26,8 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
 // u[0] view (W, H, panX, panY)    u[1] doc (docW, docH, zoom, checker cell in doc px)
 // u[2] (grid, onion 0 alpha, edge, shadow sigma)    u[3] (shadow offset y, onion 1 alpha, art visible, 0)
 // u[4..9] bed, checkA, checkB, grid, edge, shadow (0..1 straight RGBA)
-// u[10] (first column, last row + 1) of the target: (0, H) on screen, a sub-rectangle for a readback
+// u[10] (first column, last row + 1) of the target: (0, H) on screen, a sub-rectangle for a readback;
+//   zw: the lookup offsets of entry 0 (DeviceMap.lo): column x reads entry x - panX - u[10].z
 const FS = `#version 300 es
 precision highp float;precision highp int;
 uniform vec4 u[11];uniform highp isampler2D map;uniform sampler2D art,on0,on1;out vec4 o;
@@ -35,7 +36,8 @@ float box(float x,float a,float b,float s){float k=.70710678/s;return .5*(erf1((
 void main(){
 vec2 pan=u[0].zw,D=u[1].xy;float z=u[1].z;
 ivec2 p=ivec2(int(gl_FragCoord.x+u[10].x),int(u[10].y-gl_FragCoord.y));vec2 c=vec2(p)+.5;
-ivec2 d=ivec2(texelFetch(map,ivec2(p.x,0),0).r,texelFetch(map,ivec2(p.y,1),0).r);
+ivec2 m=p-ivec2(pan)-ivec2(u[10].zw),n=textureSize(map,0);
+ivec2 d=ivec2(m.x>=0&&m.x<n.x?texelFetch(map,ivec2(m.x,0),0).r:-1,m.y>=0&&m.y<n.x?texelFetch(map,ivec2(m.y,1),0).r:-1);
 vec3 col=u[4].rgb*u[4].a;
 if(d.x>=0&&d.y>=0){
 ivec2 k=d/int(u[1].w);vec4 ch=((k.x+k.y)&1)==0?u[5]:u[6];col=mix(col,ch.rgb,ch.a);
@@ -101,12 +103,27 @@ export class WebGL2Backend implements GpuBackend {
   private plan: FramePlan | null = null;
   private dirty = true;
   private readonly offs: Array<() => void> = [];
+  /** Created to refuse software rendering (`auto`): a spare context is reused only alike. */
+  private readonly refuseCaveat: boolean;
 
   /** `vector` gets the top canvas's 2D context (taken on first use, so the façade sets its attributes). */
   constructor(host: BackendHost, vector: () => CanvasRenderingContext2D, opts: WebGL2Options) {
     this.vector = vector;
     this.registry = opts.registry;
+    this.refuseCaveat = opts.refuseCaveat;
     if (!acquireContext(this, opts.registry, opts.key ?? this, undefined, opts.inView ?? true)) throw new BackendRefused("webgl2", "budget");
+    const kept = takeSpare(opts.refuseCaveat);
+    if (kept) {
+      // The context of an editor that went away: no context creation, compile or link.
+      ({ layer: this.layer, canvas: this.canvas, gl: this.gl, maxTextureSize: this.maxTextureSize, maxScreen: this.maxScreen } = kept);
+      ({ loc: this.loc, empty: this.empty, map: this.map, fbo: this.fbo, maxArea: this.maxArea } = kept);
+      if (!this.fits(opts.docWidth, opts.docHeight)) {
+        this.destroy(); // kept again for an editor whose document fits
+        throw new BackendRefused("webgl2", "texture-size");
+      }
+      this.attach(host);
+      return;
+    }
     const layer = document.createElement("div");
     layer.setAttribute("aria-hidden", "true");
     layer.style.cssText = "position:absolute;inset:0;z-index:-1;pointer-events:none";
@@ -123,7 +140,7 @@ export class WebGL2Backend implements GpuBackend {
     }
     this.maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as ArrayLike<number> | null;
-    // The lookup texture is as wide as the longer screen side, so the texture size bounds both.
+    // The lookup texture is at least as wide as the longer screen side, so the texture size bounds both.
     this.maxScreen = [Math.min(this.maxTextureSize, viewport?.[0] ?? Infinity), Math.min(this.maxTextureSize, viewport?.[1] ?? Infinity)];
     this.layer = layer;
     this.canvas = canvas;
@@ -141,7 +158,13 @@ export class WebGL2Backend implements GpuBackend {
       this.destroy();
       throw error;
     }
-    host.canvas.after(layer);
+    this.attach(host);
+  }
+
+  /** Inserts the layer under the stage and watches the context. */
+  private attach(host: BackendHost): void {
+    const canvas = this.canvas;
+    host.canvas.after(this.layer);
     const listen = (type: string, fn: (e: Event) => void) => {
       canvas.addEventListener(type, fn);
       this.offs.push(() => canvas.removeEventListener(type, fn));
@@ -347,17 +370,24 @@ export class WebGL2Backend implements GpuBackend {
     this.kept.clear();
   }
 
-  /** The column and row lookup (`DeviceMap`), uploaded when the view changes. */
+  /** The column and row lookup (`DeviceMap`): uploads the tables a view change rewrote. */
   private updateMap(p: FramePlan): void {
-    const change = this.lookup.update(p);
+    const lookup = this.lookup;
+    const change = lookup.update(p, this.maxTextureSize);
     if (change === "same") return;
-    const { width: w, data } = this.lookup;
+    const { width: w, data } = lookup;
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, this.map);
-    // Pan and zoom only rewrite the rows; the texture is reallocated on a new screen size.
+    // The texture is reallocated on a new screen size; otherwise only the filled entries of the
+    // rewritten rows are uploaded.
     if (change === "fresh") gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32I, w, 2, 0, gl.RED_INTEGER, gl.INT, data);
-    else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, 2, gl.RED_INTEGER, gl.INT, data);
+    else {
+      for (const a of [0, 1] as const) {
+        if (change !== "xy" && change !== (a ? "y" : "x")) continue;
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, a, lookup.len[a]!, 1, gl.RED_INTEGER, gl.INT, data, a * w);
+      }
+    }
   }
 
   drawPixels(plan: FramePlan): void {
@@ -383,6 +413,8 @@ export class WebGL2Backend implements GpuBackend {
     packUniforms(p, this.onionAlpha, u);
     u[40] = x0;
     u[41] = rowEnd;
+    u[42] = this.lookup.lo[0]!;
+    u[43] = this.lookup.lo[1]!;
     gl.viewport(0, 0, width, height);
     gl.uniform4fv(this.loc, u);
     this.bind(0, this.art);
@@ -429,10 +461,80 @@ export class WebGL2Backend implements GpuBackend {
   destroy(): void {
     for (const off of this.offs) off();
     this.offs.length = 0;
+    const gl = this.gl;
+    // A working context with its program built is kept for the next editor (see `keepSpare`),
+    // unless the page is hidden (a hidden page frees its GPU memory) or one is kept already.
+    const reuse = !this.lost && !!this.loc && !gl.isContextLost() && globalThis.document?.visibilityState !== "hidden" && !spare;
+    if (reuse) {
+      // Only the program, the 1 × 1 stand-in, the lookup and the copy framebuffers stay.
+      for (const t of [this.art, ...this.onion, ...this.kept.values()]) if (t) gl.deleteTexture(t);
+    }
     this.forget();
     this.bytes = null;
-    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
     this.layer.remove();
     releaseContext(this, this.registry);
+    if (reuse) {
+      // The drawing buffer keeps its size: resizing it costs about 1 ms each way in Chromium, and
+      // the next editor is usually the same size. It draws every pixel in the task that inserts it.
+      keepSpare({
+        layer: this.layer, canvas: this.canvas, gl, maxTextureSize: this.maxTextureSize, maxScreen: this.maxScreen, maxArea: this.maxArea,
+        loc: this.loc, empty: this.empty, map: this.map, fbo: this.fbo, refuseCaveat: this.refuseCaveat,
+      });
+    } else gl.getExtension("WEBGL_lose_context")?.loseContext();
+    this.loc = null;
   }
+}
+
+/** What a spare context keeps: everything `init` built, and the limits read at creation. */
+interface Spare {
+  layer: HTMLElement;
+  canvas: HTMLCanvasElement;
+  gl: WebGL2RenderingContext;
+  maxTextureSize: number;
+  maxScreen: [number, number];
+  maxArea: number;
+  loc: WebGLUniformLocation | null;
+  empty: WebGLTexture | null;
+  map: WebGLTexture | null;
+  fbo: [WebGLFramebuffer | null, WebGLFramebuffer | null];
+  refuseCaveat: boolean;
+}
+
+/**
+ * How long (ms) the context of a removed editor stays spare. Creating a context and building the
+ * program, then losing the context on removal, cost about 3.3 ms of main thread per editor in
+ * Chromium on Windows (getContext 1.7, link 0.9, loseContext 0.7); an editor mounted within this
+ * time takes the spare instead (hosts like PixelDoll mount editors on demand).
+ * docs/research/stack-refactor/18-before-after.md, "WebGL 2 warm mount".
+ */
+export const SPARE_CONTEXT_MS = 5000;
+
+/**
+ * At most one spare context per copy of Pixiful. It is outside the page-wide budget (it draws
+ * nothing; it holds its drawing buffer, 4 bytes per device pixel of the removed editor's stage, and
+ * a few small textures), and is lost after `SPARE_CONTEXT_MS`.
+ */
+let spare: (Spare & { timer: ReturnType<typeof setTimeout> }) | null = null;
+
+function keepSpare(s: Spare): void {
+  spare = { ...s, timer: setTimeout(releaseSpareContext, SPARE_CONTEXT_MS) };
+}
+
+/** The spare context, when there is one created alike and still working. */
+function takeSpare(refuseCaveat: boolean): Spare | null {
+  const s = spare;
+  if (!s || s.refuseCaveat !== refuseCaveat) return null;
+  clearTimeout(s.timer);
+  spare = null;
+  if (s.gl.isContextLost()) return null;
+  return s;
+}
+
+/** Loses the spare context now (tests, and its timeout). */
+export function releaseSpareContext(): void {
+  const s = spare;
+  if (!s) return;
+  clearTimeout(s.timer);
+  spare = null;
+  s.gl.getExtension("WEBGL_lose_context")?.loseContext();
 }

@@ -570,3 +570,46 @@ test("a screen larger than the GPU's texture limit draws with Canvas 2D, and Web
   await expect.poll(() => rendererOf(page)).toBe("canvas2d");
   await context.close();
 });
+
+test("over a GPU canvas the vector layer is cleared only after a frame drew on it", async ({ page }) => {
+  await page.addInitScript(() => {
+    // Counts clears of the editor's top canvas (the vector layer over the GPU canvas).
+    const clear = CanvasRenderingContext2D.prototype.clearRect;
+    CanvasRenderingContext2D.prototype.clearRect = function (this: CanvasRenderingContext2D, ...a: [number, number, number, number]) {
+      const w = window as unknown as { clears?: number };
+      if (this.canvas instanceof HTMLCanvasElement && this.canvas.matches(".stage canvas")) w.clears = (w.clears ?? 0) + 1;
+      return clear.apply(this, a);
+    };
+  });
+  await openWith(page, "webgl2");
+  test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
+  expect(await rendererOf(page)).toBe("webgl2");
+  const canvas = shadow(page).locator(".stage canvas");
+  const clears = () => page.evaluate(() => (window as unknown as { clears?: number }).clears ?? 0);
+  /** True when the top canvas holds no pixel at all. */
+  const blank = () => page.evaluate(() => {
+    const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i]) return false;
+    return true;
+  });
+  // Zooms redraw the pixel layer every frame; the empty vector layer is not touched.
+  const before = await clears();
+  for (const key of ["=", "=", "-"]) {
+    await canvas.press(key);
+    await settle(page);
+  }
+  expect(await clears()).toBe(before);
+  expect(await blank()).toBe(true);
+  // A selection draws ants: each frame clears the last one's; deselecting leaves the layer blank.
+  await canvas.press("ControlOrMeta+a");
+  await settle(page);
+  expect(await blank()).toBe(false);
+  await canvas.press("ControlOrMeta+d");
+  await settle(page);
+  await settle(page);
+  expect(await clears()).toBeGreaterThan(before);
+  expect(await blank()).toBe(true);
+  // Every opaque artwork pixel still shows exactly.
+  expect((await opaqueMismatches(page)).wrong).toBe(0);
+});
