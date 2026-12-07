@@ -35,6 +35,29 @@ const SCRATCH_MAX = 4 << 20;
 const WHOLE_ROWS_SHARE = 0.75;
 /** One uncaptured WebGPU error is reported per page. */
 let errorReported = false;
+/** Devices whose uncaptured errors are watched (once per device, not per editor on it). */
+const watched = new WeakSet<GPUDevice>();
+
+/**
+ * An error no scope caught (out of memory, a validation error in an upload or draw) leaves some
+ * editor's screen wrong or blank, and an error cannot be traced to the editor that caused it: the
+ * shared device is destroyed, once, so every editor on it takes the device-loss path (each demotes
+ * at once and asks for a new device, as after a GPU reset). Reported once per page.
+ */
+function watchErrors(device: GPUDevice): void {
+  if (watched.has(device)) return;
+  watched.add(device);
+  const onError = (e: Event) => {
+    device.removeEventListener("uncapturederror", onError);
+    const error = (e as Event & { error?: { message?: string } }).error;
+    if (!errorReported) {
+      errorReported = true;
+      console.warn(`Pixiful: WebGPU error, drawing with another backend: ${error?.message ?? "unknown"}`);
+    }
+    device.destroy();
+  };
+  device.addEventListener("uncapturederror", onError);
+}
 
 // The WebGL 2 shader in WGSL (see webgl2.ts for the uniform layout). u[10].xy is the screen pixel
 // of the target's top-left pixel: (0, 0) on screen, the rectangle's corner for a readback.
@@ -259,7 +282,9 @@ export async function createWebGPU(host: BackendHost, vector: () => CanvasRender
     void device.lost.then(() => (lost = true));
     const pipeline = await pipelineAsync(device, shared.format);
     if (lost) throw new BackendRefused("webgpu", "lost");
-    // Creation errors the calls above do not throw (out of memory, validation) surface here.
+    // Creation errors the calls above do not throw (out of memory, validation) surface here. Scopes
+    // are per device: both are pushed and popped in this one task (no await in between), so
+    // creations of other editors on the shared device cannot nest inside them.
     device.pushErrorScope("out-of-memory");
     device.pushErrorScope("validation");
     let backend: WebGPUBackend | null = null;
@@ -269,8 +294,8 @@ export async function createWebGPU(host: BackendHost, vector: () => CanvasRender
     } catch (error) {
       thrown = error;
     }
-    const validation = await device.popErrorScope();
-    const memory = await device.popErrorScope();
+    const scopes = [device.popErrorScope(), device.popErrorScope()];
+    const [validation, memory] = await Promise.all(scopes);
     if (thrown instanceof BackendRefused) throw thrown;
     if (thrown || validation || memory || lost) {
       backend?.destroy();
@@ -315,7 +340,8 @@ export class WebGPUBackend implements GpuBackend {
   private bytes: Uint8ClampedArray | null = null;
   private docW = 0;
   private docH = 0;
-  private lost = false;
+  /** The context or device was lost: it draws nothing until restored (WebGL 2) or replaced. */
+  lost = false;
   private destroyed = false;
   /** The last plan drawn, and whether anything changed since (null plan: draw). */
   private plan: FramePlan | null = null;
@@ -323,7 +349,6 @@ export class WebGPUBackend implements GpuBackend {
   private readback: GPURenderPipeline | null = null;
   /** Packs narrow dirty rectangles for `writeTexture` (grown as needed, kept between strokes). */
   private scratch = new Uint8Array(0);
-  private offError: (() => void) | null = null;
 
   constructor(
     host: BackendHost,
@@ -360,18 +385,7 @@ export class WebGPUBackend implements GpuBackend {
     this.canvas = canvas;
     this.context = context;
     void device.lost.then(() => this.fail());
-    // An error no scope caught (out of memory, a validation error in an upload or draw) leaves the
-    // screen wrong or blank: report it once and demote like a loss (a new backend is asked again).
-    const onError = (e: Event) => {
-      const error = (e as Event & { error?: { message?: string } }).error;
-      if (!errorReported) {
-        errorReported = true;
-        console.warn(`Pixiful: WebGPU error, drawing with another backend: ${error?.message ?? "unknown"}`);
-      }
-      this.fail();
-    };
-    device.addEventListener("uncapturederror", onError);
-    this.offError = () => device.removeEventListener("uncapturederror", onError);
+    watchErrors(device);
     host.canvas.after(layer);
   }
 
@@ -633,7 +647,6 @@ export class WebGPUBackend implements GpuBackend {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
-    this.offError?.();
     this.forget();
     this.bytes = null;
     this.scratch = new Uint8Array(0);

@@ -343,30 +343,60 @@ describe("WebGPU backend", () => {
       expect(state.removed).toBe(state.inserted);
       expect(state.configured).toBeNull();
       expect(registry.users.size).toBe(1);
-      expect(f.devices[0]!.listeners.size).toBe(0);
+      // Only the device's own error watcher, never one per backend.
+      expect(f.devices[0]!.listeners.size).toBeLessThanOrEqual(1);
     }
   });
 
-  it("demotes on an uncaptured error (once reported) like a loss", async () => {
+  it("pops both creation error scopes in the task that pushed them, so concurrent creations do not nest", async () => {
     const { host } = fakeDom();
     const f = fakeGpu();
     const registry = deviceRegistry({});
-    const gpu = await createWebGPU(host, () => ({}) as CanvasRenderingContext2D, { refuseFallback: true, docWidth: 16, docHeight: 8, gpu: f.gpu, registry });
+    await acquireDevice({}, f.gpu, registry);
+    const device = f.devices[0]!;
+    const log: string[] = [];
+    const push = device.pushErrorScope;
+    const pop = device.popErrorScope;
+    device.pushErrorScope = (filter: string) => (log.push(`push ${filter}`), push(filter));
+    device.popErrorScope = () => (log.push("pop"), pop());
+    const make = () => createWebGPU(host, () => ({}) as CanvasRenderingContext2D, { refuseFallback: true, docWidth: 16, docHeight: 8, gpu: f.gpu, registry });
+    const [a, b] = await Promise.all([make(), make()]);
+    expect(log).toEqual(["push out-of-memory", "push validation", "pop", "pop", "push out-of-memory", "push validation", "pop", "pop"]);
+    a.destroy();
+    b.destroy();
+  });
+
+  it("handles an uncaptured error once per device: reported once, the device is replaced, every editor on it demotes once", async () => {
+    const { host } = fakeDom();
+    const f = fakeGpu();
+    const registry = deviceRegistry({});
+    const make = () => createWebGPU(host, () => ({}) as CanvasRenderingContext2D, { refuseFallback: true, docWidth: 16, docHeight: 8, gpu: f.gpu, registry });
+    const [a, b] = [await make(), await make()];
+    const device = f.devices[0]!;
+    expect(device.listeners.size).toBe(1);
     let lost = 0;
-    gpu.onLost = () => lost++;
+    a.onLost = b.onLost = () => lost++;
     const warn = console.warn;
     const warnings: unknown[] = [];
-    console.warn = (...a: unknown[]) => void warnings.push(a);
+    console.warn = (...w: unknown[]) => void warnings.push(w);
     try {
-      f.devices[0]!.uncaptured("Out of memory");
-      f.devices[0]!.uncaptured("again");
+      device.uncaptured("Out of memory");
+      device.uncaptured("again");
+      await Promise.resolve();
+      await Promise.resolve();
     } finally {
       console.warn = warn;
     }
-    expect(lost).toBe(1);
+    expect(device.destroyed).toBe(true);
+    expect(lost).toBe(2);
     expect(warnings.length).toBeLessThanOrEqual(1);
-    gpu.destroy();
-    expect(f.devices[0]!.listeners.size).toBe(0);
+    expect(device.listeners.size).toBe(0);
+    // The next editor gets a new device.
+    const c = await make();
+    expect(f.devices.length).toBe(2);
+    a.destroy();
+    b.destroy();
+    c.destroy();
   });
 
   it("draws opaque, uploads dirty rectangles, skips unchanged frames and never waits for the GPU", async () => {
