@@ -1198,6 +1198,38 @@ test.describe("Generate tool: the live PixelLab run", () => {
     });
   }
 
+  test("the results row keeps the artwork clear of it and stays anchored to the bar through a resize (M8)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page, jobs(16));
+    const ed = shadow(page);
+    await pickModel(page, "Best");
+    await generate(page, "a knight");
+    const row = ed.getByRole("listbox", { name: "Results" });
+    await expect(row.getByRole("option")).toHaveCount(16);
+    const settle = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const check = async () => {
+      await settle();
+      const r = (await row.boundingBox())!;
+      const bar = (await ed.locator(".bar.ctx").boundingBox())!;
+      // 8 px under the bar, centered on it.
+      expect(Math.abs(r.y - (bar.y + bar.height + 8))).toBeLessThanOrEqual(1);
+      expect(Math.abs(r.x + r.width / 2 - (bar.x + bar.width / 2))).toBeLessThanOrEqual(1);
+      // The artwork (the document's rectangle on the stage) is fitted clear of the row.
+      const art = await page.evaluate(() => {
+        const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+        const [panX, panY, zoom, dpr] = c.dataset.view!.split(",").map(Number) as [number, number, number, number];
+        const b = c.getBoundingClientRect();
+        return { y: b.top + panY / dpr, bottom: b.top + (panY + 32 * zoom) / dpr };
+      });
+      expect(art.y).toBeGreaterThanOrEqual(r.y + r.height);
+    };
+    await check();
+    await page.setViewportSize({ width: 800, height: 600 });
+    await settle();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await check();
+  });
+
   test("the results row stays clear of the bar and the palette in a smaller window", async ({ page }) => {
     await start(page, jobs(12));
     const ed = shadow(page);

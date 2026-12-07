@@ -636,10 +636,10 @@ export class Workspace {
     return this.app.querySelectorAll<HTMLElement>(":scope > .float");
   }
 
-  private chromeRects(exclude?: ReadonlySet<HTMLElement>): Map<HTMLElement, Box> {
+  private chromeRects(exclude?: ReadonlySet<HTMLElement>, list: Iterable<HTMLElement> = this.floatingGroups()): Map<HTMLElement, Box> {
     const origin = this.app.getBoundingClientRect();
     const groups = new Map<HTMLElement, Box>();
-    for (const el of this.floatingGroups()) {
+    for (const el of list) {
       if (exclude?.has(el) || !el.offsetWidth || !el.offsetHeight || el.matches(".panel-chip:not([data-docked])")
         || getComputedStyle(el).visibility === "hidden") continue;
       const r = el.getBoundingClientRect();
@@ -659,7 +659,9 @@ export class Workspace {
 
   private measureRoom(): FitRoom {
     const gap = this.panelGap();
-    return { bounds: this.chromeBounds(), obstacles: this.artworkObstacles(this.chromeRects(), gap) };
+    // An overlay that is not chrome but keeps the artwork clear while it shows (the AI result row) counts too.
+    const groups = this.chromeRects(undefined, this.app.querySelectorAll<HTMLElement>(":scope > .float, :scope > [data-reserve]"));
+    return { bounds: this.chromeBounds(), obstacles: this.artworkObstacles(groups, gap) };
   }
 
   private panelGap(): number {

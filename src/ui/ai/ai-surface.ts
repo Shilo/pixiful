@@ -338,7 +338,11 @@ class Surface implements AiSurface {
         this.syncDock();
         // Across the compact width the thumbnails change between a row and a sheet, and the bar with them.
         if (this.phase === "results" && (this.compact() !== this.wasCompact || this.narrow() !== this.wasNarrow)) this.renderBar();
-        else this.strip?.place();
+        else {
+          this.strip?.place();
+          // Again once the editor has moved the bar for the new size, so the row stays anchored to it (M8).
+          requestAnimationFrame(() => this.strip?.place());
+        }
         this.placeFloat();
       });
       this.placeWatch.observe(host.app);
@@ -1941,6 +1945,7 @@ class Surface implements AiSurface {
           // A sheet closes back to its count; the row hands Esc to the canvas, where a second one discards.
           leave: () => (this.sheet ? this.closeSheet() : this.host.stage.querySelector("canvas")?.focus({ preventScroll: true })),
           chosen: () => this.sheet && this.closeSheet(),
+          refit: () => this.host.viewport.refit(),
         });
         this.disposers.push(() => s.remove());
         this.syncStrip();

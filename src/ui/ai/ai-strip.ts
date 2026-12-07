@@ -54,6 +54,8 @@ export interface StripHost {
   hold(el: HTMLElement): void;
   /** A result's pixels on a canvas of their own size. */
   canvas(raster: Raster): HTMLCanvasElement;
+  /** The row came, went or moved: the artwork is fitted clear of it again (unless zoomed by hand). */
+  refit(): void;
 }
 
 export interface Strip {
@@ -91,16 +93,21 @@ export function createStrip(host: StripHost): Strip {
     ev.stopPropagation();
     if (to !== null) (strip.children[at] as HTMLElement | undefined)?.focus({ preventScroll: true });
   });
-  /** A row sits 8 px under the options bar, or above it where the bar is at the bottom; a sheet is placed by its styles. */
+  /**
+   * A row sits 8 px under the options bar, or above it where the bar is at the bottom, and keeps
+   * the artwork clear of it (M8); a sheet is placed by its styles and covers it while open.
+   */
   const place = () => {
     const bar = host.app.querySelector<HTMLElement>(".bar.ctx");
     if (!strip.isConnected || !bar?.offsetWidth || strip.classList.contains("ai-sheet")) return;
     placeBeside(strip, host.app, bar.getBoundingClientRect(), true);
+    host.refit();
   };
   return {
     sync(rasters, i, sheet) {
       at = i;
       strip.classList.toggle("ai-sheet", sheet);
+      strip.toggleAttribute("data-reserve", !sheet);
       if (sheet) strip.style.left = strip.style.top = strip.style.bottom = "";
       if (shown !== rasters) {
         shown = rasters;
@@ -129,7 +136,10 @@ export function createStrip(host: StripHost): Strip {
       }
     },
     remove() {
-      strip.remove();
+      if (strip.isConnected) {
+        strip.remove();
+        host.refit();
+      }
       shown = null;
     },
     place,
