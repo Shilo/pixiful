@@ -243,6 +243,34 @@ describe("project codec compatibility", () => {
   });
 });
 
+describe("saving a document that changes before the save settles", () => {
+  function noisy() {
+    const d = new PixelDocument({ width: 64, height: 64 });
+    d.addLayer();
+    d.layers.forEach((l, i) => d.cel(l.id, d.frames[0]!.id).data.set(new Uint32Array(bytes(64 * 64 * 4, 9 + i, 0.5).buffer)));
+    return d;
+  }
+  for (const [name, write] of [
+    ["projectToJSON", projectToJSON],
+    ["serializeProject", async (d: PixelDocument) => JSON.stringify(await serializeProject(d))],
+    ["projectToBlob", async (d: PixelDocument) => (await projectToBlob(d)).text()],
+  ] as const) {
+    it(`${name} writes the size, layers and names of the moment it was called`, async () => {
+      const d = noisy();
+      const names = d.layers.map((l) => l.name);
+      const pixels = d.layers.map((l) => d.cel(l.id, d.frames[0]!.id).data.slice());
+      const saving = write(d);
+      d.resize(32, 32, "nw");
+      d.updateLayer(d.layers[0]!.id, { name: "Renamed while saving" });
+      d.addLayer("Added while saving");
+      const back = await deserializeProject(await saving);
+      expect([back.width, back.height]).toEqual([64, 64]);
+      expect(back.layers.map((l) => l.name)).toEqual(names);
+      back.layers.forEach((l, i) => expect([...back.cel(l.id, back.frames[0]!.id).data]).toEqual([...pixels[i]!]));
+    });
+  }
+});
+
 describe("lanes", () => {
   it("runs jobs in order with a fixed width, and cancels the ones not started", async () => {
     const lanes = makeLanes(2);
