@@ -5,9 +5,14 @@
  * `unshare` first. The written buffer always keeps its own array, so the live document's buffers
  * never change identity or memory; a borrower's `data` is replaced instead.
  *
- * Readers of a borrowed buffer read `buffer.data` again after every await, or take `stableBytes`.
+ * Internal to the editor's save paths (`PixelDocument._sharedSnapshot`): readers of a borrowed
+ * buffer read `buffer.data` again after every await, or take `stableBytes`. The public
+ * `snapshot()` stays an independent copy.
  */
 import { PixelBuffer } from "./buffer.js";
+
+/** `data` is readonly to everyone else: only an unsharing borrower gets a new array. */
+const setData = (b: PixelBuffer, data: Uint32Array<ArrayBuffer>) => ((b as { data: Uint32Array<ArrayBuffer> }).data = data);
 
 /** Borrower → the buffer whose memory it reads. */
 const lenders = new WeakMap<PixelBuffer, PixelBuffer>();
@@ -43,7 +48,7 @@ export function unshare(b: PixelBuffer): void {
     // A borrower being written takes its own copy; its lender and other borrowers keep theirs.
     const owner = lenderOf(b);
     lenders.delete(b);
-    if (owner) b.data = b.data.slice();
+    if (owner) setData(b, b.data.slice());
     return;
   }
   if (!loans.has(b)) return;
@@ -52,13 +57,23 @@ export function unshare(b: PixelBuffer): void {
   if (!borrowers.length) return;
   // One copy for all borrowers: the first owns it, the rest borrow from it.
   const [first, ...rest] = borrowers as [PixelBuffer, ...PixelBuffer[]];
-  first.data = b.data.slice();
+  setData(first, b.data.slice());
   lenders.delete(first);
   for (const s of rest) {
-    s.data = first.data;
+    setData(s, first.data);
     lenders.set(s, first);
   }
   if (rest.length) loans.set(first, rest.map((s) => new WeakRef(s)));
+}
+
+/**
+ * Ends a borrow without copying: later writes to the lender no longer copy for `b`, which must not be
+ * read afterwards. A dropped borrower would otherwise count until garbage collection clears its
+ * WeakRef, and the next write to each of its cels would make a needless full copy.
+ */
+export function release(b: PixelBuffer): void {
+  // Its lender's list keeps a WeakRef until the next share or write rebuilds it; `borrowersOf` skips it.
+  lenders.delete(b);
 }
 
 /** Whether `b` shares its memory with another buffer. */

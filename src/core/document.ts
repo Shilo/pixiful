@@ -1,5 +1,5 @@
 import { PixelBuffer, clipRect, unionRect, type Rect } from "./buffer.js";
-import { shareBuffer, unshare } from "./buffer-share.js";
+import { release, shareBuffer, unshare } from "./buffer-share.js";
 import { blendOver, type Color } from "./color.js";
 import { compositeInto, type CompositeSource } from "./composite.js";
 import { History, type ChangeSummary, type Command, type HistoryOptions } from "./history.js";
@@ -209,15 +209,24 @@ export class PixelDocument {
   }
 
   /**
-   * A frozen copy of the document (layers, frames, palette, pixels) without history, for saving and
-   * exporting. With `committed`, pixels of edits still in progress (an open stroke, a floating
-   * paste preview) are left out, so the copy matches the undo history exactly.
-   *
-   * Cels are copy-on-write (src/core/buffer-share.ts): the copy shares their memory until either
-   * document writes a cel through `cel()`, which copies that cel first. Cels of open edits, which
-   * are written without `cel()`, are copied now.
+   * An independent copy of the document (layers, frames, palette, pixels) without history, for
+   * saving and exporting. With `committed`, pixels of edits still in progress (an open stroke, a
+   * floating paste preview) are left out, so the copy matches the undo history exactly.
    */
   snapshot(opts: { committed?: boolean } = {}): PixelDocument {
+    const copy = this._sharedSnapshot(opts);
+    for (const b of copy.cels.values()) unshare(b);
+    return copy;
+  }
+
+  /**
+   * @internal The editor's own save paths: a `snapshot()` whose cels are copy-on-write
+   * (src/core/buffer-share.ts). It shares their memory until this document writes a cel through
+   * `cel()`, which copies that cel first; cels of open edits (written without `cel()`) are copied
+   * now. Readers re-read `buffer.data` after every await, or take `stableBytes`. Call
+   * `_releaseShared()` once nothing reads the copy any more.
+   */
+  _sharedSnapshot(opts: { committed?: boolean } = {}): PixelDocument {
     const copy = new PixelDocument({ width: this.width, height: this.height, palette: this.palette, history: { maxBytes: 0 } });
     copy._restore(this.layers.map((l) => ({ ...l })), this.frames.map((f) => ({ ...f })));
     copy.origin = this.origin;
@@ -231,6 +240,15 @@ export class PixelDocument {
       copy._setCel(l, f, data ? new PixelBuffer(b.width, b.height, data as Uint32Array<ArrayBuffer>) : shareBuffer(b));
     }
     return copy;
+  }
+
+  /**
+   * @internal Ends a `_sharedSnapshot()`: later writes to the document no longer copy cels for it
+   * (a dropped snapshot would otherwise count until garbage collection). The copy must not be read
+   * afterwards: its cels may show later writes.
+   */
+  _releaseShared(): void {
+    for (const b of this.cels.values()) release(b);
   }
 
   /**
@@ -1322,8 +1340,8 @@ export class CelEdit {
   commit(): boolean {
     if (this.done) return false;
     this.done = true;
-    this.doc._trackEdit(this, false);
     if (!this.bounds) {
+      this.doc._trackEdit(this, false);
       this.releaseIfFresh();
       return false;
     }
@@ -1351,6 +1369,7 @@ export class CelEdit {
       bounds = unionRect(bounds, r);
     }
     if (!patches.length || !bounds) {
+      this.doc._trackEdit(this, false);
       this.releaseIfFresh();
       return false;
     }
@@ -1363,8 +1382,10 @@ export class CelEdit {
       if (refusal) doc.refuseWith(refusal);
       doc.preflight(proposal);
     } catch (err) {
-      // Refused: put the pixels back (and the cel's allocation state) and record nothing.
+      // Refused: put the pixels back (and the cel's allocation state) and record nothing. The edit stays
+      // open until then, so a snapshot taken by the policy copies this cel rather than sharing it.
       for (const p of patches) this.buffer.write(p.r, p.before);
+      doc._trackEdit(this, false);
       this.releaseIfFresh();
       doc.emit({ type: "pixels", layerId, frameId, rect: dirty });
       if (err instanceof EditRefusedError) {
@@ -1373,6 +1394,7 @@ export class CelEdit {
       }
       throw err;
     }
+    doc._trackEdit(this, false);
     const fresh = this.createdCel;
     const apply = (which: "before" | "after") => {
       // Never resurrect a cel of a deleted layer or frame, and never write into

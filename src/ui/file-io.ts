@@ -120,7 +120,7 @@ export async function exportImage(ws: Workspace, opts: ExportOptions = {}, sourc
   if (format === "aseprite") {
     if ((opts.scale ?? 1) !== 1 || opts.frame !== undefined || opts.columns !== undefined) throw new RangeError("An Aseprite file keeps every frame at its own size: scale, frame and columns do not apply.");
     // A frozen copy: encoding awaits compression while the user may keep drawing.
-    return saveAseprite(source ?? doc.snapshot({ committed: true }));
+    return source ? saveAseprite(source) : withSnapshot(ws, saveAseprite);
   }
   if (format !== "png" && format !== "gif" && format !== "spritesheet") throw new TypeError(`Unknown export format "${String(format)}". Use "png", "gif", "spritesheet" or "aseprite".`);
   const rawScale = opts.scale ?? 1;
@@ -148,7 +148,20 @@ export async function exportImage(ws: Workspace, opts: ExportOptions = {}, sourc
 export async function projectBlob(ws: Workspace, source?: PixelDocument): Promise<Blob> {
   // Serialises a frozen copy, so autosave and host reads never place a
   // floating paste and never mix revisions while compression awaits.
-  return projectToBlob(source ?? ownedSnapshot(ws.editor.doc.snapshot({ committed: true })));
+  return source ? projectToBlob(source) : withSnapshot(ws, projectToBlob);
+}
+
+/**
+ * Runs one encoder on a copy-on-write snapshot of the committed document and releases it when the
+ * encoder is done: a dropped snapshot would otherwise make the next write to each cel copy it.
+ */
+async function withSnapshot<T>(ws: Workspace, encode: (snap: PixelDocument) => Promise<T>): Promise<T> {
+  const snap = ownedSnapshot(ws.editor.doc._sharedSnapshot({ committed: true }));
+  try {
+    return await encode(snap);
+  } finally {
+    snap._releaseShared();
+  }
 }
 
 export async function downloadProject(ws: Workspace): Promise<void> {
@@ -170,7 +183,8 @@ export async function buildSaveResult(ws: Workspace): Promise<{ result: SaveResu
   const doc = ws.editor.doc;
   const revision = doc.history.revision;
   // Committed pixels only: a stroke still in progress is not part of `revision`, so it must not be in the file.
-  const snap = ownedSnapshot(ws.editor.doc.snapshot({ committed: true }));
+  // Copy-on-write; kept (not released) while the result's gif() and aseprite() may still read it.
+  const snap = ownedSnapshot(ws.editor.doc._sharedSnapshot({ committed: true }));
   const frameId = ws.editor.activeFrameId;
   const [png, project] = await Promise.all([exportImage(ws, { format: "png" }, snap, frameId), projectBlob(ws, snap)]);
   const result: SaveResult = {
