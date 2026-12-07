@@ -6,11 +6,11 @@
  */
 import { PixelBuffer } from "./buffer.js";
 import { fromBase64 as decodeBase64, pipeBytes, StreamLimitError, toBase64, yieldToEventLoop } from "./codec.js";
-import { inPool, Lanes, POOL_MIN_BYTES } from "./codec-offload.js";
+import { inPool, lanes, POOL_MIN_BYTES } from "./codec-offload.js";
 import { parseHex, toHex } from "./color.js";
 import { BLEND_MODES, MAX_SIZE, PixelDocument, ensureBlendModes, type DocumentOrigin, type Frame, type Layer, type SourceRef } from "./document.js";
 import type { HistoryOptions } from "./history.js";
-import { isOwnedSnapshot } from "./project-owned.js";
+import { ownedSnapshots } from "./project-owned.js";
 
 export const PROJECT_FORMAT = "pixel-editor-project";
 /** Version 2 adds layer blend modes and imported-file origins; files without them are still written as version 1. */
@@ -41,15 +41,15 @@ async function serializeWith<T>(doc: PixelDocument, encode: (bytes: Uint8Array) 
   // A few cels compress at once (large ones in workers, see compress); results are written in order.
   // Compression yields between slices, so cels of a document the caller can still edit are copied now:
   // the file then holds the document as it was when the save started, never a half-edited cel.
-  const copy = !isOwnedSnapshot(doc);
-  const lanes = new Lanes();
+  const copy = !ownedSnapshots.has(doc);
+  const queue = lanes();
   const jobs: Array<{ layer: string; frame: string; raw: Uint8Array; packed: Promise<Uint8Array | null> }> = [];
   for (const [key, buf] of doc._celEntries()) {
     const [layer, frame] = key.split("/") as [string, string];
     if (!layerIds.has(layer) || !frameIds.has(frame) || buf.isEmpty()) continue;
     const view = new Uint8Array(buf.data.buffer, buf.data.byteOffset, buf.data.byteLength);
     const raw = copy ? view.slice() : view;
-    const packed = lanes.run(() => compress(raw));
+    const packed = queue.run(() => compress(raw));
     packed.catch(() => {}); // awaited in order below; an earlier failure must not leave this one unhandled
     jobs.push({ layer, frame, raw, packed });
   }
@@ -59,7 +59,7 @@ async function serializeWith<T>(doc: PixelDocument, encode: (bytes: Uint8Array) 
       cels.push({ layer, frame, encoding: packed ? "deflate-raw+base64" : "base64", data: await encode(packed ?? raw) });
     }
   } catch (e) {
-    lanes.cancel();
+    queue.cancel();
     throw e;
   }
   const v2 = !!doc.origin || doc.layers.some((l) => (l.blend && l.blend !== "normal") || l.origin) || doc.frames.some((f) => f.origin);
@@ -208,7 +208,7 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
   // Cels are checked and base64-decoded in order, and a few inflate at once (large ones in workers).
   // They are then taken in file order, so the first damaged cel decides the error, as when cels were
   // read one at a time. A cel that fails its checks ends the list: nothing after it is started.
-  const lanes = new Lanes();
+  const queue = lanes();
   const decoded: Array<{ layer: string; frame: string; bytes: Promise<Uint8Array> } | { error: unknown }> = [];
   for (const cel of cels) {
     const layer = layerIds.get(String(cel?.layer));
@@ -222,7 +222,7 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
       if (typeof cel.data !== "string") fail("A cel in this project is damaged (missing data).");
       const raw = fromBase64(cel.data);
       const data = cel.data;
-      const bytes = cel.encoding === "deflate-raw+base64" ? lanes.run(() => decompress(raw, expected, () => fromBase64(data))) : Promise.resolve(raw);
+      const bytes = cel.encoding === "deflate-raw+base64" ? queue.run(() => decompress(raw, expected, () => fromBase64(data))) : Promise.resolve(raw);
       bytes.catch(() => {}); // awaited in order below; an earlier failure must not leave this one unhandled
       decoded.push({ layer, frame, bytes });
     } catch (error) {
@@ -244,7 +244,7 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
       doc._setCel(layer, frame, new PixelBuffer(width, height, px));
     }
   } catch (e) {
-    lanes.cancel(); // inflates not yet started never start
+    queue.cancel(); // inflates not yet started never start
     throw e;
   }
   doc.history.clear();

@@ -6,12 +6,10 @@
  */
 import type { PixelDocument } from "./document.js";
 
-const owned = new WeakSet<PixelDocument>();
+export const ownedSnapshots = new WeakSet<PixelDocument>();
 
 /** Marks a frozen copy that only the project writer will read from now on. */
 export function ownedSnapshot(doc: PixelDocument): PixelDocument {
-  owned.add(doc);
+  ownedSnapshots.add(doc);
   return doc;
 }
-
-export const isOwnedSnapshot = (doc: PixelDocument): boolean => owned.has(doc);

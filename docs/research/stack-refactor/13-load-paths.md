@@ -212,7 +212,7 @@ Every row of the campaign (`bench/results/load/*.md` has the per-run reports, wi
 4. **Leaving the page stores pending edits.** On `visibilitychange` to hidden, `pagehide` and `freeze`, the app cancels the 250 ms debounce and starts the write at once. The handler doesn't wait for the write.
 5. **Review fixes in the round-1 code** (`src/core/project.ts`, `codec-offload.ts`, `codec-pool.ts`):
    - `deserializeProject` used to start cel inflates before it had checked the later cels. A damaged cel followed by an invalid one left an unhandled rejection, which crashed Node. Now every cel is checked and base64-decoded first, results are taken in file order, and the first damaged cel decides the error, as before round 1.
-   - Save and load run at most four cel jobs at once (`Lanes`), instead of one compression stream per cel. Jobs that haven't started are cancelled when one fails.
+   - Save and load run at most four cel jobs at once (`lanes` in `codec-offload.ts`), instead of one compression stream per cel. Jobs that haven't started are cancelled when one fails.
    - The writers copy the cels of a document the caller can still edit. The editor's own snapshots are marked and not copied again.
    - `projectToBlob` builds the JSON head and tail piece by piece instead of searching the stringified head.
    - The pool starts one worker and grows once that worker reports that it started. A CSP that refuses `blob:` workers therefore logs one violation and sends one report, not three. A reply that doesn't match its job, or can't be read, now settles that job on the main thread.
@@ -261,7 +261,7 @@ Every row is "faster" under the Holm-adjusted test except the autosave latency a
   - error precedence in file order
   - at most four live compression streams for 40 cels
   - a save that is edited after the call still writes the original pixels
-  - `Lanes` order, width and cancel
+  - `lanes` order, width and cancel
   - large Aseprite cels round-trip without workers
 - **E2E, all three browsers:**
   - large Aseprite cels exact through the pool (3 `zlib` jobs counted) and with workers refused

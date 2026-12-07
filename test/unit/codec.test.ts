@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   fromBase64, fromBase64Portable, pipeBytes, StreamLimitError, STREAM_SLICE_BYTES, toBase64, toBase64Portable,
 } from "../../src/core/codec.js";
-import { JobsCancelled, Lanes } from "../../src/core/codec-offload.js";
+import { lanes as makeLanes } from "../../src/core/codec-offload.js";
 import { PixelDocument, ProjectFormatError, deserializeProject, projectToBlob, projectToJSON, serializeProject } from "../../src/core/index.js";
 
 type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
@@ -243,9 +243,9 @@ describe("project codec compatibility", () => {
   });
 });
 
-describe("Lanes", () => {
+describe("lanes", () => {
   it("runs jobs in order with a fixed width, and cancels the ones not started", async () => {
-    const lanes = new Lanes(2);
+    const lanes = makeLanes(2);
     let live = 0, peak = 0;
     const started: number[] = [];
     const gates: Array<() => void> = [];
@@ -268,8 +268,8 @@ describe("Lanes", () => {
     gates.splice(0).forEach((g) => g());
     expect(await all[1]).toBe(1);
     expect(await all[2]).toBe(2);
-    await expect(all[3]).rejects.toThrow(JobsCancelled);
-    await expect(all[4]).rejects.toThrow(JobsCancelled);
+    await expect(all[3]).rejects.toThrow("Cancelled");
+    await expect(all[4]).rejects.toThrow("Cancelled");
     expect(started).toEqual([0, 1, 2]);
     expect(peak).toBe(2);
   });

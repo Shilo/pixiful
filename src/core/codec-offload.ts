@@ -15,32 +15,34 @@ export const POOL_MIN_BYTES = 1 << 20;
  */
 export const CEL_JOBS = 4;
 
-export class JobsCancelled extends Error {}
+export interface Lanes {
+  run<T>(job: () => Promise<T>): Promise<T>;
+  /** Jobs not yet started reject with "Cancelled" (callers have stopped waiting for them). */
+  cancel(): void;
+}
 
 /** Runs at most `width` jobs at once, in the order given; `cancel` drops the jobs not yet started. */
-export class Lanes {
-  private running = 0;
-  private cancelled = false;
-  private readonly waiting: Array<() => void> = [];
-  constructor(private readonly width = CEL_JOBS) {}
-
-  async run<T>(job: () => Promise<T>): Promise<T> {
-    if (this.running < this.width) this.running++;
-    else await new Promise<void>((go) => this.waiting.push(go)); // a finishing job hands over its lane
-    try {
-      if (this.cancelled) throw new JobsCancelled("Cancelled");
-      return await job();
-    } finally {
-      const next = this.waiting.shift();
-      if (next) next();
-      else this.running--;
-    }
-  }
-
-  /** Jobs not yet started reject with JobsCancelled (callers have stopped waiting for them). */
-  cancel(): void {
-    this.cancelled = true;
-  }
+export function lanes(width = CEL_JOBS): Lanes {
+  let running = 0;
+  let cancelled = false;
+  const waiting: Array<() => void> = [];
+  return {
+    async run(job) {
+      if (running < width) running++;
+      else await new Promise<void>((go) => waiting.push(go)); // a finishing job hands over its lane
+      try {
+        if (cancelled) throw Error("Cancelled");
+        return await job();
+      } finally {
+        const next = waiting.shift();
+        if (next) next();
+        else running--;
+      }
+    },
+    cancel() {
+      cancelled = true;
+    },
+  };
 }
 
 let poolModule: Promise<typeof import("./codec-pool.js") | null> | null = null;
