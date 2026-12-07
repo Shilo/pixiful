@@ -471,12 +471,12 @@ Results: `bench/results/regressions/` (`ui-mount-unmount-*-1x`, `ui-first-input-
 
 **Fix.** A destroyed WebGL 2 backend keeps its canvas, context, program, lookup texture and framebuffer as a spare for 5 s (`SPARE_CONTEXT_MS`), and the next backend created in that window adopts them. Its own textures are deleted, and the drawing buffer keeps its size.
 
-- There is one spare per Pixiful copy, and it is outside the 2-context budget.
-- A spare is not kept when the context is lost, when the page is hidden, or when a spare already exists.
+- There is one spare per Pixiful copy. It holds a slot of the 2-context page budget, which protects host contexts such as PixelDoll's WebGL 2 stage from eviction: the next editor adopts it in that slot, and any editor (or a parked editor returning) that needs a slot while the budget is spent loses the spare first. A parked or suspended editor keeps no spare.
+- A spare is not kept when the context is lost, when the page is hidden, when a spare already exists, or when no slot is free.
 - It is not adopted when the backend asks for a different `failIfMajorPerformanceCaveat` setting.
 - `releaseSpareContext()` frees it early.
 
-Unit tests cover adoption with no new program, the release, and each case that refuses a spare.
+Unit tests cover adoption with no new program, the release, each case that refuses a spare, and the budget: an editor needing the last slot, and a parked editor returning to a spent budget, each lose the spare first.
 
 **Before → after:**
 
@@ -487,11 +487,13 @@ Unit tests cover adoption with no new program, the release, and each case that r
 
 A/A: 1.04 [0.96, 1.15] and 0.97 [0.89, 1.25]. Leak check (50 cycles, 3 repeats): after and fix are identical, with heap +0.90 MiB and DOM nodes back to 0; cycle time 19.25 against 19.07 ms.
 
+With the spare counted against the budget (`cand5`; `adhoc-*-budget-1x`, 6 rounds, a later and busier session), mount/unmount is unchanged against the first version of the fix: 18.49 → 10.17 ms, 0.55 [0.53, 0.60], against 10.08 ms for `cand4` (MDE ±10–13%). A single editor's spare fits beside it in the budget, so it takes the same path.
+
 **Trade-off.**
 
 - The first mount on a page still pays the full creation, because no spare exists yet: 55.7 ms after, 56.6 ms with the fix and 46.7 ms before.
 - Two editors mounted at once share only one spare.
-- The spare holds its drawing buffer (4 bytes per device pixel of the last editor) for up to 5 s beyond the budget.
+- The spare holds its drawing buffer (4 bytes per device pixel of the last editor) for up to 5 s, inside the budget.
 - A Canvas 2D first frame that swaps to WebGL 2 was considered and not taken. It would upload large documents twice, show an inexact stand-in and run two backends at mount.
 
 ### First 4K zoom
@@ -507,3 +509,43 @@ Nothing is created lazily on the first zoom. Once the composite has been present
 **Before → after.** ui-hd-zoom at 2160, 5 rounds: the after build's p95 drops from 15.04 to 0.28 ms, and its script time per round from 168.6 to 4.86 ms. The before build's p95 is 0.35 ms.
 
 **Trade-off.** The cost has not gone. A 4K document's first recomposite, a few hundred milliseconds of sliced work on this machine, still runs in the frames after it opens. Whatever the user does first (a zoom, a pan or a stroke) shares those frames.
+
+### IntersectionObserver during a pan
+
+**Cause.** This cost does not come from anything the viewport does. The viewport observes the stage once, at mount, and never resizes, moves or re-observes it during a pan. Chromium computes intersections in every main-frame update while any observation exists, about twice per frame (243 calls in 124 frames). The callback runs only on a change.
+
+`bench/browser/io-probe.mjs` measures one observed stage for 120 frames, unthrottled, three runs:
+
+| Frame content | Thread time |
+| --- | ---: |
+| Nothing changes | 0.18–0.51 ms |
+| A WebGL canvas inside the stage redraws | 0.55–0.92 ms |
+| A 2D canvas inside the stage redraws | 0.89–1.06 ms |
+
+Neither of the viewport's per-frame writes made a difference: an inline custom property on the stage (0.48–0.85 ms with WebGL) or `data-view` on the canvas. Neither did observing an empty sentinel element beside the canvases instead of the stage (0.58–0.82 ms).
+
+**Fix.** None. The 0.7–1.0 ms per drag at 4× is the price of parking editors scrolled out of view, and a redrawing canvas sets that price. The only ways to remove it would be to drop the observer or poll geometry instead, which costs more.
+
+### Blank editor surfaces (tried, not kept)
+
+Results: `bench/results/regressions/blank-surfaces/` (`blank-desktop.md`, the driver `blank-mem.mjs`, and the tried change as `tried.patch`). Setup: a blank editor (a 32 × 32 document fitted at zoom 24.125) at 1440 × 900, `ui-hd-memory.mjs --docs 1080x1x1 --gpu hardware`, a fresh browser per run, 3 interleaved runs per build.
+
+The memory section above attributes the blank after-build editor's extra 12 MiB of GPU process memory, by size, to two stage-sized surfaces per backend. Both suggested changes were built and measured:
+
+- **WebGL 2:** the vector canvas kept at 0 × 0 until a frame draws on it. Host overlays kept it sized, and it was freed again when a frame drew nothing.
+- **Canvas 2D:** the `exact` strip cache sized to the visible artwork, 772 × 772 instead of 1440 × 900. The `base` cache covered only the artboard and its shadow (936 × 900) over a flat bed fill. The strip canvases were already created on first use.
+
+| Build | GPU process, MiB (runs) | Renderer private, MiB (runs) |
+| --- | --- | --- |
+| before | 50.5 (50.2, 50.5, 50.5) | 46.7 (46.7, 51.4, 29.0) |
+| after, WebGL 2 | 62.9 (62.6, 62.9, 63.2) | 32.2 (47.3, 30.1, 32.2) |
+| tried, WebGL 2 | 63.5 (63.5, 63.4, 63.5) | 34.1 (52.1, 30.0, 34.1) |
+| after, Canvas 2D | 62.1 (62.1, 62.1, 62.1) | 29.8 (29.8, 29.4, 46.9) |
+| merged, Canvas 2D (without the tried change) | 62.1 (62.1, 62.1, 62.0) | 29.4 (29.4, 50.2, 29.3) |
+| tried, Canvas 2D | 72.2 (72.2, 72.0, 72.2) | 29.9 (29.9, 29.6, 29.9) |
+
+- **WebGL 2:** the 0 × 0 vector canvas did not lower the GPU process's memory (62.9 → 63.5 MiB). So the vector canvas is not where that memory goes.
+- **Canvas 2D:** the smaller caches raised it by 10 MiB, steadily across runs. A likely explanation is that Chromium accelerates offscreen 2D canvases of these smaller sizes but not screen-sized ones. That was not confirmed.
+- **Renderer private bytes** are bimodal (about 29 or 47–52 MiB, whatever the build), so they show nothing either way.
+
+Both changes were reverted. The blank editor's extra GPU memory is therefore not explained by surface size alone, and finding it needs Chromium's own memory dumps (`chrome://tracing` with the `memory-infra` category) rather than counter differences.
