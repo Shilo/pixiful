@@ -1816,6 +1816,9 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await options(page).click();
     const row = ed.locator(".options-pop .ai-bar");
     await expect(row.locator(".ai-prompt")).toBeVisible();
+    // Measured once the sheet has stopped scaling in: mid-animation its rows sit 1 to 3 px apart.
+    await row.evaluate((el) => Promise.all((el.getRootNode() as ShadowRoot).getAnimations()
+      .filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
     const mid = async (sel: string) => {
       const b = (await row.locator(sel).boundingBox())!;
       return Math.round(b.y + b.height / 2);
