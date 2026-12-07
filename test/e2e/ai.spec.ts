@@ -1748,6 +1748,43 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(generations(seen)).toHaveLength(0);
   });
 
+  test("at 280×280 a refusal card stays in the window with its fixes in one row (M3)", async ({ page }) => {
+    await page.setViewportSize({ width: 280, height: 280 });
+    await start(page);
+    await art(page);
+    const ed = shadow(page);
+    await page.evaluate(async () => {
+      const ws = await (document.querySelector("pixiful-editor") as unknown as { workspace(): Promise<{ editor: { activeLayerId: string; doc: { updateLayer(id: string, patch: object): void } } }> }).workspace();
+      ws.editor.doc.updateLayer(ws.editor.activeLayerId, { visible: false });
+    });
+    const card = ed.locator(".ai-float");
+    await expect(card.getByRole("button", { name: "Show layer" })).toBeVisible();
+    const app = (await ed.locator(".app").boundingBox())!;
+    const b = (await card.boundingBox())!;
+    expect(b.y).toBeGreaterThanOrEqual(app.y + 8 - 0.5);
+    const tops = await card.locator(".ai-float-acts > *").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(tops).toHaveLength(2);
+    expect(new Set(tops).size).toBe(1);
+  });
+
+  test("a canvas under 4 × 4 is refused before Generate is pressed: aria-disabled, and Enter says why (M4)", async ({ page }) => {
+    const seen = await start(page);
+    const ed = shadow(page);
+    await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(3, 3));
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("p");
+    const why = "Drawing something new needs a canvas of at least 4 × 4 pixels. Make the canvas bigger first.";
+    await expect(ed.locator(".ai-float-text")).toHaveText(why);
+    await expect(ed.locator(".ai-go")).toHaveAttribute("aria-disabled", "true");
+    await prompt(page).fill("a cat");
+    const live = ed.locator(".app > [role=status][aria-live]").first();
+    await live.evaluate((el) => (el.textContent = ""));
+    await prompt(page).press("Enter");
+    await expect(live).toHaveText(why);
+    await expect(ed.locator(".ai-float-text")).toHaveText(why);
+    expect(generations(seen)).toHaveLength(0);
+  });
+
   test("touch: no key names in the hints", async ({ browser }) => {
     const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 400, height: 800 }, serviceWorkers: "block" });
     const page = await context.newPage();

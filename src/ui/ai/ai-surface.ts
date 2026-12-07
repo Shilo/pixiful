@@ -288,6 +288,8 @@ class Surface implements AiSurface {
       ev.preventDefault();
       ev.stopPropagation();
       if (this.phase === "results" && this.input.value.trim() === this.resultPrompt) this.keep();
+      // Can't run here: Enter says why, as Generate does (its card already shows; M4).
+      else if (this.phase === "idle" && this.limit) this.host.announce(this.limit.text);
       else void this.generate(false);
     });
     this.input.addEventListener("input", () => {
@@ -346,6 +348,8 @@ class Surface implements AiSurface {
     // A different drawing makes results meaningless (the runtime also checks at Keep).
     this.disposers.push(host.editor.events.on("document", () => {
       this.forgetDiscarded();
+      // A new canvas (a size Generate can't draw on, say) is checked again at once (M4).
+      this.invalidate(true);
       if (!this.entries.length) return;
       this.clearResults();
       host.notify(STALE_DOC);
@@ -388,9 +392,15 @@ class Surface implements AiSurface {
     return b;
   }
 
-  /** The float sits beside the bar, toward the middle of the editor. */
+  /** The float sits beside the bar, toward the middle of the editor, never past its edges (a long one scrolls; M3). */
   private placeFloat(): void {
-    if (!this.float.hidden && this.float.isConnected) placeClear(this.float, this.host.app, this.bar.getBoundingClientRect(), true);
+    const f = this.float;
+    if (f.hidden || !f.isConnected) return;
+    f.style.maxHeight = "";
+    placeClear(f, this.host.app, this.bar.getBoundingClientRect(), true);
+    const a = this.host.app.getBoundingClientRect(), r = f.getBoundingClientRect();
+    const over = Math.max(a.top + 8 - r.top, r.bottom - a.bottom + 8);
+    if (over > 0) f.style.maxHeight = `${r.height - over}px`;
   }
 
   /**
@@ -402,7 +412,7 @@ class Surface implements AiSurface {
     if (!this.active) return;
     const ed = this.host.editor;
     const b = ed.selection?.bounds;
-    const sig = `${ed.activeFrameId} ${ed.activeLayerId} ${b ? `${b.x},${b.y},${b.w},${b.h}` : ""} ${ed.doc.layers.length} ${ed.doc.frames.length}`;
+    const sig = `${ed.activeFrameId} ${ed.activeLayerId} ${b ? `${b.x},${b.y},${b.w},${b.h}` : ""} ${ed.doc.layers.length} ${ed.doc.frames.length} ${ed.doc.width}x${ed.doc.height}`;
     const moved = sig !== this.sig;
     this.sig = sig;
     const stale = (moved || history) && this.phase === "idle" && !!(this.problem || this.hint);
@@ -1649,6 +1659,8 @@ class Surface implements AiSurface {
     f.hidden = !show;
     if (!show) return f.remove();
     f.replaceChildren(content[0]!, ...(content.length > 1 ? [h("div", { class: "ai-float-acts" }, ...content.slice(1))] : []));
+    // Details alone sits beside the words, not on a row of its own.
+    f.toggleAttribute("data-inline", content.length === 2 && content[1]!.classList.contains("ai-plain"));
     // Right after the options bar, so Tab goes from the bar to its fixes.
     if (!f.isConnected) {
       (this.host.app.querySelector(".bar.ctx") ?? this.host.app.lastElementChild)?.after(f);

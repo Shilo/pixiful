@@ -110,7 +110,15 @@ const AI_STYLES = /* css */ `
   background: var(--pixiful-surface-solid); border: 0.5px solid var(--pixiful-border); border-radius: var(--pixiful-r-panel); box-shadow: var(--pixiful-shadow-pop);
 }
 .ai-float-text { margin: 0; overflow-wrap: anywhere; }
-.ai-float-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+/* Its fixes in one row at its end, wrapping only when they can't fit (M3); Details alone sits beside the words. */
+.ai-float-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.ai-float { overflow-y: auto; }
+.ai-float[data-inline] { display: flex; align-items: center; gap: 12px; }
+.ai-float[data-inline] .ai-float-acts { flex: none; }
+@container pe (max-width: 300px) {
+  .ai-float { padding: 8px; }
+  .ai-float :is(button, a).secondary { padding: 0 10px; }
+}
 .ai-float a.secondary {
   display: inline-flex; align-items: center; height: var(--pixiful-ctl); padding: 0 14px; border-radius: 999px;
   background: var(--pixiful-fill); color: var(--pixiful-label); font-weight: 600; text-decoration: none; white-space: nowrap;
