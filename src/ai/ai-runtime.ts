@@ -524,8 +524,21 @@ export class AiRuntime {
     const doc = this.editor.doc;
     const allowed = this.options.allow?.commit;
     if (output === "frames") return (!allowed || allowed.includes("frames")) && ((action?.input === "frames" && !action.insert) || doc.can("frames")) ? ["frames"] : [];
-    const order: AiCommit[] = scope === "layer" && action?.commit !== "new-layer" ? ["replace", "new-layer"] : ["new-layer", "replace"];
+    // A create on a blank drawing goes into its one empty layer rather than adding a second (round 5).
+    const into = (scope === "layer" && action?.commit !== "new-layer") || (scope === "create" && !action && this.blank());
+    const order: AiCommit[] = into ? ["replace", "new-layer"] : ["new-layer", "replace"];
     return order.filter((m) => (!allowed || allowed.includes(m)) && (m === "new-layer" ? doc.can("layers") : layerExists));
+  }
+
+  /** A blank drawing: one layer, the active one, visible, unlocked and empty in every frame. */
+  private blank(): boolean {
+    const ed = this.editor;
+    const doc = ed.doc;
+    const l = doc.layers.length === 1 ? doc.layers[0]! : null;
+    return !!l && l.id === ed.activeLayerId && l.visible && !l.locked && doc.frames.every((f) => {
+      const cel = doc.peekCel(l.id, f.id);
+      return !cel || !anyPixel(cel.data, cel.width, { x: 0, y: 0, w: cel.width, h: cel.height });
+    });
   }
 
   private prepare(p: AiStartParams): { plan: Plan } | { failure: AiError } {

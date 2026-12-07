@@ -134,8 +134,27 @@ describe("guard", () => {
 });
 
 describe("runs", () => {
+  it("creates on a blank drawing into its one empty layer instead of adding another (round 5)", async () => {
+    const { rt, ed, params } = setup();
+    const only = ed.activeLayerId;
+    const out = await rt.start(params()).done;
+    expect(out.commitModes).toEqual(["replace", "new-layer"]);
+    expect(rt.commit(out, 0)).toMatchObject({ ok: true, layerId: only });
+    expect(ed.doc.layers.map((l) => l.id)).toEqual([only]);
+    expect(ed.doc.history.size).toBe(1);
+    // Not blank (a second layer): something new goes on a new layer, as before.
+    ed.addLayer();
+    const two = await rt.start(params()).done;
+    expect(two.commitModes).toEqual(["new-layer", "replace"]);
+  });
+
   it("creates, normalizes and commits a new layer with provenance and no key in activity", async () => {
     const { rt, ed, params, fake, events } = setup();
+    // Not a blank drawing: it has a second, hidden layer.
+    ed.addLayer();
+    ed.doc.updateLayer(ed.activeLayerId, { visible: false });
+    ed.setActiveLayer(ed.doc.layers[0]!.id);
+    ed.doc.history.clear();
     const progress: number[] = [];
     const out = await rt.start(params(), (p) => progress.push(p.elapsedMs)).done;
     expect(fake.runs[0]).toMatchObject({ model: "pixel", prompt: "a red hat", size: { width: 16, height: 16 }, background: "transparent", count: 1 });
@@ -146,7 +165,7 @@ describe("runs", () => {
     expect(out.commitModes).toEqual(["new-layer", "replace"]);
     const r = rt.commit(out, 0);
     expect(r.ok).toBe(true);
-    expect(ed.doc.layers.length).toBe(2);
+    expect(ed.doc.layers.length).toBe(3);
     expect(ed.doc.history.size).toBe(1);
     expect(events.map((e) => e.type)).toEqual(["start", "result", "commit"]);
     const commit = events[2] as Extract<AiActivity, { type: "commit" }>;

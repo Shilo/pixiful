@@ -145,7 +145,7 @@ test.describe("keyboard and focus", () => {
     await field.focus();
     await field.press("Enter");
     await expect(keepBtn(page)).toBeHidden();
-    expect((await project(page)).layers).toBe(2);
+    expect((await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
     // Results: changed words + Enter make another run, added to the list.
     await page.evaluate(() => ((window as unknown as { modes: Record<string, string> }).modes.demo = "now"));
     await field.fill("a ring");
@@ -187,7 +187,7 @@ test.describe("keyboard and focus", () => {
     await expect(keepBtn(page)).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(keepBtn(page)).toBeHidden();
-    expect((await project(page)).layers).toBe(2);
+    expect((await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
   });
 });
 
@@ -263,7 +263,7 @@ test.describe("stale and lifecycle", () => {
     // One result (the stopped run left none): no ‹ 1 of 1 ›.
     await expect(ed(page).locator(".ai-nav")).toHaveCount(0);
     await keepBtn(page).click();
-    expect((await project(page)).layers).toBe(2);
+    expect((await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
   });
 
   test("two editors on one page run AI independently", async ({ page }) => {
@@ -292,7 +292,7 @@ test.describe("stale and lifecycle", () => {
       const n = async (e: { getProject(): Promise<Blob> }) => (JSON.parse(await (await e.getProject()).text()) as { layers: unknown[] }).layers.length;
       return [await n(w.el), await n(w.el2)];
     });
-    expect(layers).toEqual([2, 2]);
+    expect(layers).toEqual([1, 1]); // Each a create on a blank drawing, into its one layer (round 5).
     expect(await W<{ id: string }[]>(page, "window.runs")).toMatchObject([{ id: "demo" }, { id: "second" }]);
     expect(errors).toEqual([]);
   });
@@ -471,7 +471,7 @@ test.describe("odd provider replies", () => {
     await generate(page, "a gem");
     await expect(keepBtn(page)).toBeVisible({ timeout: 20_000 });
     await keepBtn(page).click();
-    expect((await project(page)).layers).toBe(2);
+    expect((await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
   });
 
   test("removing the editor during a PixelLab job sends the DELETE", async ({ page }) => {
@@ -515,7 +515,7 @@ test.describe("app storage", () => {
     await expect(shadow(page).locator(".ai-chip")).toHaveText("PixelLab · Fast");
     await generate(page, "a gem");
     await keepBtn(page).click();
-    expect((await project(page)).layers).toBe(2);
+    expect((await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
   });
 
   test("a browser that refuses to store keys still works for this page", async ({ page }) => {
@@ -605,10 +605,10 @@ test.describe("help around the prompt and the results", () => {
     await expect(field).toHaveValue("");
     await expect(ed(page).locator(".ai-suggest")).toHaveCount(0);
     const recent = ed(page).getByRole("listbox", { name: "Recent" });
-    // Recent keeps each prompt with what it changed (M11): Keep went back to the empty first layer (round 5, ruling 2), so the field changes the picture and has none of its own yet; after Undo the canvas is a create again.
+    // Recent keeps each prompt with what it changed (M11): on a blank drawing Keep drew into its one layer (round 5), so the field changes that layer and has none of its own yet; after Undo the canvas is a create again.
     await field.click();
     await expect(field).toHaveAttribute("aria-expanded", "true");
-    await expect(field).toHaveAccessibleName("What to change in the picture");
+    await expect(field).toHaveAccessibleName("What to change in this layer");
     await expect(recent).toHaveCount(0);
     await expect(examples).toBeVisible();
     await canvas(page).focus();
@@ -676,7 +676,7 @@ test.describe("help around the prompt and the results", () => {
     await page.keyboard.press("Enter");
     await expect(keepBtn(page)).toBeHidden();
     await expect(strip).toHaveCount(0);
-    expect((await project(page)).layers).toBe(2);
+    expect((await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
   });
 
   test("every price shows the same way, muted beside Generate and read with it; a host's cost label as it is", async ({ page }) => {

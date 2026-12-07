@@ -102,7 +102,8 @@ describe("undo and redo integrity", () => {
     const { rt, ed, params } = setup();
     const before = snapshot(ed);
     const out = await rt.start(params()).done;
-    const r = rt.commit(out, 0);
+    // On a blank drawing a create goes into its layer by default; here, on a new one.
+    const r = rt.commit(out, 0, "new-layer");
     expect(r.ok).toBe(true);
     const after = snapshot(ed);
     expect(ed.doc.history.size).toBe(1);
@@ -137,9 +138,9 @@ describe("undo and redo integrity", () => {
   it("a second Keep of the same result after undo makes a fresh single step", async () => {
     const { rt, ed, params } = setup();
     const out = await rt.start(params()).done;
-    expect(rt.commit(out, 0).ok).toBe(true);
+    expect(rt.commit(out, 0, "new-layer").ok).toBe(true);
     ed.undo();
-    expect(rt.commit(out, 0).ok).toBe(true);
+    expect(rt.commit(out, 0, "new-layer").ok).toBe(true);
     expect(ed.doc.layers.length).toBe(2);
     ed.undo();
     expect(ed.doc.layers.length).toBe(1);
@@ -488,7 +489,8 @@ describe("big documents (timed)", () => {
     expect(ms).toBeLessThan(1500);
     ed.undo();
     ed.redo();
-    expect(ed.doc.layers.length).toBe(2);
+    // A blank drawing: into its one layer (round 5).
+    expect(ed.doc.layers.length).toBe(1);
   });
 
   it("a 1024×768 replace from a 1024×1024 resample is under 3 s", async () => {

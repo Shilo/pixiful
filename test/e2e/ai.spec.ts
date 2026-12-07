@@ -175,7 +175,7 @@ test.describe("Generate tool", () => {
     await expect(dialog.locator(".error-text")).toBeEmpty();
   });
 
-  test("the notice shows once; Cancel sends nothing; create, Keep adds one layer and Undo removes it", async ({ page }) => {
+  test("the notice shows once; Cancel sends nothing; create, Keep draws into the blank layer and Undo clears it", async ({ page }) => {
     const seen = await mockProviders(page);
     await savedKeyWithoutNotice(page);
     await openApp(page);
@@ -204,8 +204,9 @@ test.describe("Generate tool", () => {
     await ed.locator(".stage canvas").focus();
     await page.keyboard.press("Enter");
     await expect(ed.getByRole("button", { name: "Keep" })).toBeHidden();
-    expect((await project(page)).layers).toBe(2);
-    await expect(ed.locator(".layer").filter({ hasText: "Generated: a sword" })).toHaveCount(1);
+    expect((await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
+    // The layer keeps its name; the undo step names what was drawn.
+    await expect(ed.locator(".layer").filter({ hasText: "Generated: a sword" })).toHaveCount(0);
     expect(await undoLabel(page)).toBe("Generate “a sword”");
     const px = await flat(page);
     expect(px.data[(16 * 32 + 16) * 4 + 3]).toBe(255);
@@ -214,7 +215,7 @@ test.describe("Generate tool", () => {
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     await expect(ed.getByRole("dialog", { name: /^Send to/ })).toHaveCount(0);
     await ed.getByRole("button", { name: "Discard" }).click();
-    expect((await project(page)).layers).toBe(2);
+    expect((await project(page)).layers).toBe(1);
     // Undo from the canvas (in the prompt, Ctrl+Z undoes typing).
     await ed.locator(".stage canvas").focus();
     await page.keyboard.press("ControlOrMeta+z");
@@ -383,7 +384,7 @@ test.describe("Generate tool", () => {
     await generate(page, "a tree", "send");
     await ed.getByRole("button", { name: "Keep" }).click();
     expect(generations(seen).map((s) => s.path)).toEqual(["api.openai.com/v1/images/generations"]);
-    expect((await project(page)).layers).toBe(2);
+    expect((await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
     await ed.locator(".stage canvas").focus();
     await page.keyboard.press("ControlOrMeta+z");
     expect((await project(page)).layers).toBe(1);
@@ -519,7 +520,7 @@ test.describe("Generate tool", () => {
     expect(keepBox.x + keepBox.width).toBeLessThanOrEqual(280);
     expect(keepBox.y + keepBox.height).toBeLessThanOrEqual(280);
     await keep.click();
-    await expect.poll(async () => (await project(page)).layers).toBe(2);
+    await expect.poll(async () => (await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
   });
 
   test("setup only talks to the chosen provider, never with the key in a URL", async ({ page }) => {
@@ -622,7 +623,7 @@ test.describe("Generate tool: guards and recovery", () => {
     await toast.getByRole("button", { name: "Undo" }).click();
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     await ed.getByRole("button", { name: "Keep" }).click();
-    await expect.poll(async () => (await project(page)).layers).toBe(2);
+    await expect.poll(async () => (await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
   });
 
   test("Keep on a layer locked meanwhile refuses once and changes nothing", async ({ page }) => {
@@ -1057,7 +1058,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(ed.locator(".ai-count")).toHaveText("3 of 3");
     await expect(next).toBeFocused();
     await ed.getByRole("button", { name: "Keep" }).click();
-    await expect.poll(async () => (await project(page)).layers).toBe(2);
+    await expect.poll(async () => (await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
     await expect(ed.locator(".stage canvas")).toBeFocused();
     // The field starts empty for the next request (the words are in Recent), with a hint for what is there now.
     await expect(prompt(page)).toHaveValue("");
@@ -1170,7 +1171,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(ed.locator(".stage canvas")).toBeFocused();
     expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await page.keyboard.press("Enter");
-    await expect.poll(async () => (await project(page)).layers).toBe(2);
+    await expect.poll(async () => (await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
     await expect(prompt(page)).toBeVisible();
   });
 
@@ -1429,7 +1430,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
       await expect(prompt(page)).toBeHidden();
       expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await keep.click();
-      await expect.poll(async () => (await project(page)).layers).toBe(2);
+      await expect.poll(async () => (await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
     });
   }
 

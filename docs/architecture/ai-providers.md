@@ -507,7 +507,7 @@ Core always runs the same pipeline, whichever provider produced the result. It w
 |---|---|---|---|---|---|---|
 | Selection exists | `selection` | Selection bounds plus a margin of `clamp(round(0.5·max(bw,bh)), 4, 64)`, clamped to the document. Pixel models are also clamped to `limits`, shrinking the margin first. | The **visible composite** of the frame in the window (the model needs context) | The selection, cropped to the window | `transparent` if the source has any alpha < 255, else `opaque` | `new-layer` holding only the masked pixels |
 | No selection, active layer has pixels | `layer` | The whole document | The active layer's cel (`readRect` with `committed: true`) | none | as above | **`replace`**, one undo step, previewed first. Overrule: the UX default of a new layer would show the old layer through the new layer's transparent areas. |
-| No selection, empty layer, or the user picks "New layer" | `create` | The whole document (or the selection bounds, if chosen from the scope menu) | none | none | `transparent` | `new-layer` |
+| No selection, empty layer, or the user picks "New layer" | `create` | The whole document (or the selection bounds, if chosen from the scope menu) | none | none | `transparent` | `new-layer`, except on a blank drawing (one visible, unlocked layer, empty in every frame): `replace` into that layer, so a first create doesn't leave an empty Layer 1 below it (round 5) |
 
 - **Before capture:** `editor.cancelStroke()`, then `editor.commitFloating()`. A pending Move becomes its own earlier undo step and never leaks into the request.
 - **Guard (free, before the paid call):**
