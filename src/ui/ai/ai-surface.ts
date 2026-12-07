@@ -70,6 +70,8 @@ export interface AiSurface {
   activate(on: boolean): void;
   /** Setup from Edit › Generate with AI… or P: the "Generate with AI" dialog. */
   setup(): void;
+  /** P chose the tool from the keyboard: its field takes focus, as after setup (M9). */
+  focus(): void;
   /** The Generate keys, for the shortcut sheet. */
   shortcuts(): Array<[string, string]>;
   destroy(): void;
@@ -634,6 +636,10 @@ class Surface implements AiSurface {
     }
     this.syncPreview();
     this.renderAll();
+  }
+
+  focus(): void {
+    void this.ready.then(() => setTimeout(() => this.phase !== "running" && this.focusPrompt(), 0));
   }
 
   private focusPrompt(): void {

@@ -1738,6 +1738,22 @@ test.describe("Generate tool: the live PixelLab run", () => {
     }
   });
 
+  test("P from the keyboard focuses the prompt, from another tool or when Generate is already the tool (M9)", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    const canvas = ed.locator(".stage canvas");
+    await canvas.focus();
+    await page.keyboard.press("b");
+    await page.keyboard.press("p");
+    await expect(ed.locator('.rail [data-tool="generate"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(prompt(page)).toBeFocused();
+    // Focus the editor gives opens no list over the canvas.
+    await expect(ed.locator(".ai-suggest")).toHaveCount(0);
+    await canvas.focus();
+    await page.keyboard.press("p");
+    await expect(prompt(page)).toBeFocused();
+  });
+
   test("a running action outlines the same area its armed outline showed (M5)", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await start(page, (req) => (req.method === "POST" ? "hang" : jobs()(req)));

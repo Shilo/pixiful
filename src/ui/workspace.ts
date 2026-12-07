@@ -1607,7 +1607,7 @@ export class Workspace {
     const hostTool = this.hostTools.find((x) => x.key?.toLowerCase() === k);
     if (hostTool && !ev.shiftKey && !ev.altKey) return handled(() => this.callHost(() => hostTool.select()));
     // P opens Generate, or its setup while AI isn't set up yet.
-    if (k === "p" && this.aiKey && this.aiAvailable && !ev.shiftKey && !ev.altKey) return handled(() => this.openAi());
+    if (k === "p" && this.aiKey && this.aiAvailable && !ev.shiftKey && !ev.altKey) return handled(() => this.openAi(true));
     if (ev.shiftKey && k === "u") return handled(() => {
       ed.setTool("shape");
       ed.updateSettings({ shapeKind: ed.settings.shapeKind === "ellipse" ? "rect" : "ellipse" });
@@ -5113,8 +5113,8 @@ export class Workspace {
     this.queueRender();
   }
 
-  /** Edit › Generate with AI…, P and the rail button: the Generate tool when AI is ready, else setup. */
-  private openAi(): void {
+  /** Edit › Generate with AI…, P and the rail button: the Generate tool when AI is ready, else setup. P (`keyboard`) also focuses its field. */
+  private openAi(keyboard = false): void {
     if (this.aiShown) this.setAi();
     // An explicit host: the surface sees only these, and a rename here fails to compile.
     this.aiLoading ??= import("./ai/ai-surface.js").then(({ createAiSurface }) => this.ai = createAiSurface({
@@ -5130,6 +5130,7 @@ export class Workspace {
       this.aiWas = !this.aiOn; // activate() and the bar follow on the next render
       this.lastOptionsKey = "";
       if (!this.aiShown) ai.setup();
+      else if (keyboard) ai.focus();
       this.render();
     }, (e) => this.notify(e instanceof Error ? e.message : String(e), "error"));
   }
