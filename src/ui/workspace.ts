@@ -935,7 +935,7 @@ export class Workspace {
       const maxHeight = panelMaxHeights.get(panel);
       if (maxHeight !== undefined) panel.style.maxHeight = `${maxHeight}px`;
     }
-    for (const { panel, surface, chip } of this.dockablePanels) {
+    for (const { surface, chip } of this.dockablePanels) {
       this.syncPanelChip(surface, chip, placed.has(chip));
     }
   }
