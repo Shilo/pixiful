@@ -22,12 +22,22 @@ const AI_STYLES = /* css */ `
 .ai-bar > .sep { flex: none; }
 /* .ai-bar first: it must beat the shared input[type="text"] rule. */
 .ai-bar .ai-prompt {
-  flex: 1 1 0; inline-size: auto; min-inline-size: min(240px, 100%);
-  font: inherit; color: var(--pixiful-label); letter-spacing: inherit;
-  height: var(--pixiful-ctl); padding: 0 12px; border: 0; border-radius: 999px;
-  background: var(--pixiful-fill-2); user-select: text; -webkit-user-select: text; text-overflow: ellipsis;
+  flex: 1 1 0; inline-size: auto; min-inline-size: min(240px, 100%); box-sizing: border-box;
+  font: inherit; color: var(--pixiful-label); letter-spacing: inherit; line-height: 20px; resize: none; margin: 0;
+  height: var(--pixiful-ctl); padding: calc((var(--pixiful-ctl) - 20px) / 2) 12px; border: 0; border-radius: 999px;
+  background: var(--pixiful-fill-2); user-select: text; -webkit-user-select: text;
+  /* One line in the bar: no wrap, the start shows; it scrolls sideways with the caret. */
+  white-space: pre; overflow: hidden; overflow-wrap: normal; scrollbar-width: none;
 }
-.ai-prompt::placeholder { color: var(--pixiful-label-2); text-overflow: ellipsis; }
+.ai-prompt::placeholder { color: var(--pixiful-label-2); white-space: pre; text-overflow: ellipsis; overflow: hidden; }
+/* Focused with more words than fit (fine pointers): up to three lines over the canvas, then it scrolls (round 6, B6). */
+.ai-bar .ai-prompt[data-grow] {
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; position: relative; z-index: 1; align-self: flex-start;
+  border-radius: 16px; background: var(--pixiful-surface-solid); box-shadow: var(--pixiful-shadow-pop), inset 0 0 0 100vmax var(--pixiful-fill-2);
+}
+.ai-bar .ai-prompt[data-grow][data-up] { align-self: flex-end; }
+/* The capsule clips its overflow for scrolling: never the grown field. */
+.bar.ctx:has(.ai-prompt[data-grow]) { overflow: visible; }
 .ai-prompt:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 0; }
 /* While it runs the words can't change: no ring, quieter text. */
 .ai-bar .ai-prompt[readonly] { color: var(--pixiful-label-2); outline: none; }

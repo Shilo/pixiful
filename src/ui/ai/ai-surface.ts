@@ -260,7 +260,8 @@ class Surface implements AiSurface {
   private readonly optionValues = new Map<string, Record<string, boolean | number | string>>();
 
   readonly bar: HTMLDivElement;
-  readonly input: HTMLInputElement;
+  /** The prompt: one line in the bar that grows to three over the canvas while focused (round 6, B6). */
+  readonly input: HTMLTextAreaElement;
   /** The picked More action, as a chip before the prompt; × goes back to Draw from words. */
   private readonly act: HTMLSpanElement;
   private readonly rest: HTMLSpanElement;
@@ -274,8 +275,8 @@ class Surface implements AiSurface {
   constructor(host: AiHost) {
     this.host = host;
     this.disposers.push(adoptAiStyles(host.root));
-    this.input = h("input", {
-      type: "text", class: "ai-prompt", "aria-label": "What to draw", autocomplete: "off", spellcheck: "true", maxlength: 1000, enterkeyhint: "go",
+    this.input = h("textarea", {
+      rows: 1, class: "ai-prompt", "aria-label": "What to draw", autocomplete: "off", spellcheck: "true", maxlength: 1000, enterkeyhint: "go",
       // Examples and Recent open under it as a list (A4).
       role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false",
     });
@@ -302,12 +303,23 @@ class Surface implements AiSurface {
       if (ev.key !== "Enter" || ev.isComposing) return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (this.phase === "results" && this.input.value.trim() === this.resultPrompt) this.keep();
-      // Can't run here: Enter says why, as Generate does (its card already shows; M4).
-      else if (this.phase === "idle" && this.limit) this.host.announce(this.limit.text);
-      else void this.generate(false);
+      this.submit();
+    });
+    // Enter that arrives only as a line break (some on-screen keyboards) sends too; the words never hold a newline.
+    this.input.addEventListener("beforeinput", (ev) => {
+      if (ev.inputType !== "insertLineBreak" && ev.inputType !== "insertParagraph") return;
+      ev.preventDefault();
+      if (!ev.isComposing) this.submit();
     });
     this.input.addEventListener("input", () => {
+      // Pasted lines become one: Enter sends, so a newline could never be typed.
+      const t = this.input, v = t.value, one = v.replace(/\s*[\r\n]+\s*/g, " ");
+      if (one !== v) {
+        const at = Math.max(0, (t.selectionStart ?? v.length) - (v.length - one.length));
+        t.value = one;
+        t.setSelectionRange(at, at);
+      }
+      this.syncGrow();
       // What is typed becomes the draft ↓ comes back to; an emptied field lists again.
       this.historyAt = -1;
       if (!this.input.value) this.suggestDismissed = false;
@@ -322,12 +334,17 @@ class Surface implements AiSurface {
       // Focus the person gives (a tab, a press) lists again; focus the editor gives does not.
       if (!this.quiet) this.suggestDismissed = false;
       this.syncSuggest();
+      this.syncGrow();
     });
     this.input.addEventListener("pointerdown", () => {
       this.suggestDismissed = false;
       this.syncSuggest();
     });
-    this.input.addEventListener("blur", () => this.suggest?.close());
+    this.input.addEventListener("blur", () => {
+      this.suggest?.close();
+      this.syncGrow();
+      this.input.scrollTop = 0;
+    });
     this.rest = h("span", { class: "ai-rest" });
     this.act = h("span", { class: "ai-act", role: "group", hidden: true });
     this.warn = h("span", { class: "ai-warn", role: "img", "aria-label": "Problem", hidden: true, html: WARN });
@@ -653,6 +670,47 @@ class Surface implements AiSurface {
     }
     this.syncPreview();
     this.renderAll();
+  }
+
+  /** Enter in the field: keep the result these words made, say why it can't run, or generate. */
+  private submit(): void {
+    if (this.phase === "results" && this.input.value.trim() === this.resultPrompt) this.keep();
+    // Can't run here: Enter says why, as Generate does (its card already shows; M4).
+    else if (this.phase === "idle" && this.limit) this.host.announce(this.limit.text);
+    else void this.generate(false);
+  }
+
+  /**
+   * While focused and idle with a fine pointer, words wider than the field wrap onto up to three
+   * lines (two over a box near the bar) drawn over the canvas, then scroll; the bar keeps its height.
+   * It grows down from a bar at the top, up from one at the bottom (round 6, B6). Phones keep one line
+   * until the on-screen keyboard's placement is checked on a device.
+   */
+  private syncGrow(): void {
+    const t = this.input, s = t.style;
+    const on = this.active && this.phase === "idle" && !this.barInPop && this.root().activeElement === t && matchMedia("(pointer: fine)").matches;
+    t.removeAttribute("data-grow");
+    s.height = s.margin = "";
+    if (!on) return;
+    const one = t.offsetHeight;
+    t.setAttribute("data-grow", "");
+    const lh = parseFloat(getComputedStyle(t).lineHeight) || 20;
+    const pad = one - lh;
+    const lines = Math.round((t.scrollHeight - pad) / lh);
+    if (lines < 2) return t.removeAttribute("data-grow");
+    const r = t.getBoundingClientRect(), a = this.host.app.getBoundingClientRect();
+    const down = r.top - a.top < a.height / 2;
+    let max = 3;
+    // A box just under the field keeps its top rows in sight.
+    const b = this.host.editor.selection?.bounds, art = this.artRect();
+    if (down && b && art) {
+      const top = art.top + (b.y * art.height) / this.host.editor.doc.height;
+      if (top < r.bottom + 2 * lh + 8 && top > r.top) max = 2;
+    }
+    const grown = Math.min(lines, max) * lh + pad;
+    s.height = `${grown}px`;
+    s.margin = down ? `0 0 ${one - grown}px` : `${one - grown}px 0 0`;
+    t.toggleAttribute("data-up", !down);
   }
 
   focus(): void {
@@ -1734,6 +1792,7 @@ class Surface implements AiSurface {
     if (phase === "results" && this.root().activeElement === this.input && !this.input.offsetWidth) this.rest.querySelector<HTMLElement>(".ai-keep")?.focus({ preventScroll: true });
     this.syncSuggest();
     this.syncStrip();
+    this.syncGrow();
   }
 
   /** A dot on ▾ while a setting isn't its default; the trigger's tip names them (ruling 6). */
@@ -1950,12 +2009,16 @@ class Surface implements AiSurface {
     if ((ev.key !== "ArrowUp" && ev.key !== "ArrowDown") || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.isComposing) return false;
     const list = this.recent();
     if (this.input.readOnly || !list.length) return false;
+    // Mid-text ↑ moves the caret (a long prompt wraps); at the start, or while stepping, it recalls (round 6, B6).
+    const t = this.input;
+    if (this.historyAt < 0 && t.value && (t.selectionStart || t.selectionEnd)) return false;
     const at = this.historyAt + (ev.key === "ArrowUp" ? 1 : -1);
     if (at < -1 || at >= list.length) return ev.key === "ArrowUp";
     if (this.historyAt === -1) this.draft = this.input.value;
     this.historyAt = at;
     this.input.value = at < 0 ? this.draft : list[at]!;
     this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+    this.syncGrow();
     if (this.hint) {
       this.hint = null;
       this.renderBar();

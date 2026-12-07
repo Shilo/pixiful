@@ -56,7 +56,7 @@ export interface Suggest {
   place(): void;
 }
 
-export function createSuggest(app: HTMLElement, input: HTMLInputElement, pick: (text: string) => void, act: (id: string) => void): Suggest {
+export function createSuggest(app: HTMLElement, input: HTMLTextAreaElement, pick: (text: string) => void, act: (id: string) => void): Suggest {
   const box = h("div", { class: "ai-suggest" });
   let at = -1;
   const items = () => box.isConnected ? [...box.querySelectorAll<HTMLElement>("[role=option]")] : [];

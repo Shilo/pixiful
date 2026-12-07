@@ -249,4 +249,80 @@ test.describe("Generate round 6: the prompt", () => {
     expect(last).toBe("Deselect");
     await fits();
   });
+
+  test("the focused prompt grows to three lines over the canvas, then scrolls; one line otherwise (B6)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const seen = await start(page);
+    const ed = shadow(page);
+    const field = prompt(page);
+    const bar = ed.locator(".bar.ctx");
+    const barHeight = (await bar.boundingBox())!.height;
+    const one = (await field.boundingBox())!.height;
+    const height = async () => (await field.boundingBox())!.height;
+    await field.click();
+    await field.fill("a tiny knight in silver armor holding a glowing blue sword, side view, with a red cape, standing on a small grassy hill");
+    await expect.poll(height).toBeGreaterThan(one + 10);
+    const two = await height();
+    await field.fill("a tiny knight in silver armor holding a glowing blue sword, side view, with a red cape, standing on a small grassy hill ".repeat(4));
+    await expect.poll(height).toBeGreaterThan(two);
+    const three = await height();
+    expect(three).toBeLessThanOrEqual(one + 2 * 20 + 1);
+    expect(await field.evaluate((t) => t.scrollHeight > t.clientHeight)).toBe(true);
+    // The bar itself keeps its height: the field is drawn over the canvas.
+    expect((await bar.boundingBox())!.height).toBe(barHeight);
+    // Blur: one line again.
+    await canvas(page).focus();
+    await expect.poll(height).toBe(one);
+    // Pasted lines become one; Enter during IME composition sends nothing; Enter sends.
+    await field.click();
+    await field.fill("");
+    await page.keyboard.insertText("a red\nhat");
+    await expect(field).toHaveValue("a red hat");
+    await field.evaluate((t) => t.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, composed: true })));
+    expect(generations(seen)).toHaveLength(0);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => phase(page)).toBe("results");
+    expect(generations(seen)).toHaveLength(1);
+    // With results it never grows.
+    await field.click();
+    await field.fill("a tiny knight in silver armor holding a glowing blue sword, side view, with a red cape, standing on a hill");
+    await expect.poll(height).toBe(one);
+    await ed.getByRole("button", { name: "Discard" }).click();
+    // ↑ at the start recalls the last words; ↑ in the middle only moves the caret.
+    await field.fill("a blue gem");
+    await field.press("Home");
+    await field.press("ArrowRight");
+    await field.press("ArrowUp");
+    await expect(field).toHaveValue("a blue gem");
+    await field.fill("");
+    await field.press("ArrowUp");
+    await expect(field).toHaveValue("a red hat");
+  });
+
+  test("over a box near the bar the grown prompt keeps to two lines (B6)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    await dragBox(page, [4, 0], [20, 10]);
+    const field = prompt(page);
+    const one = (await field.boundingBox())!.height;
+    await field.click();
+    await field.fill("a tiny knight in silver armor holding a glowing blue sword, side view, with a red cape, standing on a small grassy hill ".repeat(4));
+    await expect.poll(async () => (await field.boundingBox())!.height).toBeGreaterThan(one);
+    expect((await field.boundingBox())!.height).toBeLessThanOrEqual(one + 20 + 1);
+  });
+});
+
+test.describe("Generate round 6: phones", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+
+  test("a coarse pointer keeps the prompt on one line (B6)", async ({ page }) => {
+    await start(page);
+    const field = prompt(page);
+    const one = (await field.boundingBox())!.height;
+    await field.tap();
+    await field.fill("a tiny knight in silver armor holding a glowing blue sword, side view, with a red cape, standing on a small grassy hill");
+    await page.waitForTimeout(200);
+    expect((await field.boundingBox())!.height).toBe(one);
+    await expect(field).not.toHaveAttribute("data-grow", "");
+  });
 });
