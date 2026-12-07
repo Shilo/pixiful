@@ -289,6 +289,16 @@ class Surface implements AiSurface {
       role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false",
     });
     this.input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !ev.isComposing) {
+        // One Esc closes an open list and leaves the field for the canvas, never the page: the next tool letter
+        // picks a tool instead of typing into a paid prompt (round 6 QA, F6). With results Enter keeps there.
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.suggestDismissed = true;
+        this.suggest?.close();
+        this.toCanvas();
+        return;
+      }
       // ↓ in the empty field opens the list again after Esc (or after focus the editor gave).
       const reopen = ev.key === "ArrowDown" && !this.input.value && this.suggestDismissed;
       if (reopen) {
@@ -296,16 +306,8 @@ class Surface implements AiSurface {
         this.syncSuggest();
       }
       if (reopen || this.suggest?.key(ev) || this.historyKey(ev)) {
-        if (ev.key === "Escape") this.suggestDismissed = true;
         ev.preventDefault();
         ev.stopPropagation();
-        return;
-      }
-      if (ev.key === "Escape") {
-        // Leave the field for the canvas, never the page: single-key tools work at once, and with results Esc (again) discards and Enter keeps.
-        ev.preventDefault();
-        ev.stopPropagation();
-        this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
         return;
       }
       if (ev.key !== "Enter" || ev.isComposing) return;
@@ -535,7 +537,7 @@ class Surface implements AiSurface {
       // Edit › Generate with AI while the tool is hidden: a usable provider (host, no key, or a saved key) just turns it on.
       if (!initial && this.catalog.length && this.host.rail()?.hidden !== false) {
         this.host.setShown(true, true);
-        setTimeout(() => this.focusPrompt(), 0);
+        setTimeout(() => this.focus(), 0);
         return;
       }
       // Host-run providers need no key, so there is nothing to set up: Edit › Generate just turns the tool on.
@@ -545,7 +547,7 @@ class Surface implements AiSurface {
         if (!this.catalog.length && out) return this.signIn(out.def);
         if (!this.catalog.length) return this.host.notify(this.broken[0]?.text ?? "AI isn't available right now.", "error");
         this.host.setShown(true, true);
-        setTimeout(() => this.focusPrompt(), 0);
+        setTimeout(() => this.focus(), 0);
         return;
       }
       this.quietToasts();
@@ -568,8 +570,9 @@ class Surface implements AiSurface {
             button?.addEventListener("animationend", () => button.classList.remove("ai-reveal"), { once: true });
           }
           this.renderAll();
-          // The dialog returns focus to its opener as it closes; the prompt takes it after.
-          setTimeout(() => this.focusPrompt(), 0);
+          // The dialog returns focus to its opener as it closes; the canvas takes it after, as after P, so a
+          // tool letter typed next picks a tool and never lands in a paid prompt (round 6 QA, D2).
+          setTimeout(() => this.focus(), 0);
         },
         removed: () => void this.refresh().then(() => this.renderAll()),
         off: () => {
@@ -727,8 +730,13 @@ class Surface implements AiSurface {
 
   focus(): void {
     // A tool letter typed next must pick that tool, not land in a paid prompt (round 6, A2): Enter or / opens the field.
-    this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
+    this.toCanvas();
     if (this.phase === "idle" && !this.input.hidden) this.host.announce("Generate. Enter to describe.");
+  }
+
+  /** Focus on the drawing, inside the editor: single-key tools work at once, and Ctrl+Z undoes. */
+  private toCanvas(): void {
+    this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
   }
 
   private focusPrompt(): void {

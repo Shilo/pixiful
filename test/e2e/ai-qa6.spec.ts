@@ -1,0 +1,75 @@
+/**
+ * Round 6 QA fixes of the Generate tool (docs/research/ai/ux-decision.md, "Round 6 QA rulings"):
+ * focus after setup, Esc that never discards, empty results, Keep without reflow, where the result
+ * strip sits, small embeds, touch, and the polish items. Every provider request is mocked (ai-helpers.ts).
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { defaultReply, generate, mockProviders, prompt, setUpKey, sprite, pngBase64, type Seen } from "./ai-helpers.js";
+import { docToClient, drawLine, openApp, shadow } from "./helpers.js";
+
+test.use({ serviceWorkers: "block" });
+test.skip(({ browserName }) => browserName !== "chromium", "mocked network flows run once");
+
+const KEY = "pl-test-KEYMARKER-1234";
+const generations = (seen: Seen[]) => seen.filter((s) => s.method === "POST");
+
+/** PixelLab's jobs (Pro, layer edits) answered at once with `count` results; the rest as by default. */
+const jobs = (count = 1, image = () => sprite(32, 32)) => (req: Seen) => {
+  if (/\/(generate-image-v2|edit-image-pixen)$/.test(req.path)) return { json: { background_job_id: "job-1" } };
+  if (req.path.endsWith("/background-jobs/job-1")) {
+    return { json: { status: "completed", last_response: { images: Array.from({ length: count }, () => ({ type: "base64", base64: image() })) } } };
+  }
+  return defaultReply(req);
+};
+
+async function start(page: Page, handle: Parameters<typeof mockProviders>[1] = jobs()): Promise<Seen[]> {
+  const seen = await mockProviders(page, handle);
+  await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+  await openApp(page);
+  await setUpKey(page, "PixelLab", KEY);
+  return seen;
+}
+
+const canvas = (page: Page) => shadow(page).locator(".stage canvas");
+const phase = (page: Page) => shadow(page).locator(".ai-bar").getAttribute("data-phase");
+const rail = (page: Page, tool: string) => shadow(page).locator(`.rail [data-tool="${tool}"]`);
+
+/** A drawing to change, then back to Generate. */
+async function art(page: Page): Promise<void> {
+  await canvas(page).focus();
+  await page.keyboard.press("b");
+  await drawLine(page, [2, 2], [12, 12]);
+  await drawLine(page, [1, 28], [30, 28]);
+  await page.keyboard.press("p");
+}
+
+async function dragBox(page: Page, from: [number, number], to: [number, number]): Promise<void> {
+  const a = await docToClient(page, ...from);
+  const b = await docToClient(page, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+test.describe("Generate round 6 QA: must fix", () => {
+  test("after setup the canvas has focus, so a tool letter picks a tool; one Esc closes the list and leaves the field (D2, F6)", async ({ page }) => {
+    const seen = await start(page);
+    await expect(canvas(page)).toBeFocused();
+    await page.keyboard.press("b");
+    await expect(rail(page, "pencil")).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("p");
+    // / opens the field and its Try one list; one Esc closes the list and returns to the canvas.
+    await page.keyboard.press("/");
+    await expect(prompt(page)).toBeFocused();
+    await expect(shadow(page).locator(".ai-suggest")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(shadow(page).locator(".ai-suggest")).toHaveCount(0);
+    await expect(canvas(page)).toBeFocused();
+    await page.keyboard.press("b");
+    await expect(rail(page, "pencil")).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("p");
+    await expect(prompt(page)).toHaveValue("");
+    expect(generations(seen)).toHaveLength(0);
+  });
+});

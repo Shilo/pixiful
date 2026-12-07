@@ -624,9 +624,11 @@ test.describe("help around the prompt and the results", () => {
     await expect(field).toHaveAccessibleName("What to draw");
     await field.fill("");
     await expect(recent.getByRole("option")).toHaveText(["a knight with a sword, side view"]);
+    // One Esc closes the list and leaves the field (round 6 QA, F6).
     await field.press("Escape");
     await expect(recent).toHaveCount(0);
-    await expect(field).toBeFocused();
+    await expect(canvas(page)).toBeFocused();
+    await field.focus();
     await field.press("ArrowUp");
     await expect(field).toHaveValue("a knight with a sword, side view");
     await field.press("ArrowDown");

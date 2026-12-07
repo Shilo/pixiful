@@ -117,7 +117,8 @@ test.describe("Generate tool", () => {
     expect(await page.evaluate(() => localStorage.getItem("pixiful:ai:notice:pixellab"))).toBe("1");
     expect(seen.map((s) => `${s.method} ${s.path}`)).toEqual(["GET api.pixellab.ai/v2/balance"]);
     expect(seen[0]!.headers.authorization).toBe(`Bearer ${KEY}`);
-    await expect(prompt(page)).toBeFocused();
+    // The canvas takes focus, as after P: a tool letter typed next never lands in a paid prompt (round 6 QA, D2).
+    await expect(ed.locator(".stage canvas")).toBeFocused();
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what to draw");
     // No first-run toast (round 5, ruling 13): the selected rail button and the focused prompt say it, and Try one carries the tip.
     await expect(ed.locator(".toast").getByText(/AI is ready/)).toHaveCount(0);
@@ -831,7 +832,7 @@ window.ready = true;
     await expect(ed.getByRole("dialog")).toHaveCount(0);
     const tool = ed.locator('.rail [data-tool="generate"]');
     await expect(tool).toHaveAttribute("aria-pressed", "true");
-    await expect(prompt(page)).toBeFocused();
+    await expect(ed.locator(".stage canvas")).toBeFocused();
     expect(await tool.getAttribute("data-tip")).not.toMatch(/\|P\|/i);
   });
 
@@ -2120,7 +2121,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(list.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
     await prompt(page).press("Escape");
     await expect(list).toHaveCount(0);
-    await prompt(page).press("ArrowDown");
+    // Esc also left the field (round 6 QA, F6); back in it, the list opens again with nothing chosen.
+    await prompt(page).focus();
     await expect(list).toBeVisible();
     await expect(list.locator('[aria-selected="true"]')).toHaveCount(0);
     await expect(prompt(page)).not.toHaveAttribute("aria-activedescendant");
