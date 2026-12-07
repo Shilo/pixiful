@@ -85,6 +85,8 @@ function spawn(): Slot | null {
       // A reply that is not this job's answer (it never should be) still settles the job: on the main thread.
       if (!reply || reply.id !== job.id) job.reject(new PoolUnavailable("Unexpected reply from a compression worker"));
       else if (reply.ok) job.resolve(reply.bytes);
+      // A failure that is not about the data (out of memory in the worker, say): the main thread tries.
+      else if (!reply.data) job.reject(new PoolUnavailable(reply.message));
       else job.reject(reply.limit ? new StreamLimitError(reply.message) : new Error(reply.message));
     }
     pump();
@@ -117,18 +119,19 @@ function pump(): void {
     const job = queue.shift()!;
     const id = nextId++;
     slot.job = { ...job, id };
-    let bytes: Uint8Array<ArrayBuffer>;
-    try {
-      bytes = job.bytes();
-    } catch (e) {
-      slot.job = null;
-      job.reject(e);
-      continue;
-    }
-    const msg: CodecJob = { id, op: job.op, bytes, ...(job.expected !== undefined ? { expected: job.expected } : {}) };
     const s = slot;
-    s.deadline = setTimeout(() => fail(s, new Error("A compression worker stopped answering")), deadlineMs(bytes.byteLength, job.expected));
-    s.worker.postMessage(msg, [bytes.buffer]);
+    try {
+      // Making the copy can run out of memory, and posting can fail: neither is about the data,
+      // so the job runs on the main thread (which makes its own input, or uses the original).
+      const bytes = job.bytes();
+      const msg: CodecJob = { id, op: job.op, bytes, ...(job.expected !== undefined ? { expected: job.expected } : {}) };
+      const ms = deadlineMs(bytes.byteLength, job.expected); // before the transfer empties `bytes`
+      s.worker.postMessage(msg, [bytes.buffer]);
+      s.deadline = setTimeout(() => fail(s, new Error("A compression worker stopped answering")), ms);
+    } catch (e) {
+      s.job = null;
+      job.reject(new PoolUnavailable(e instanceof Error ? e.message : "Compression worker unavailable"));
+    }
   }
   if (slots.every((s) => !s.job)) {
     idleTimer = setTimeout(() => {

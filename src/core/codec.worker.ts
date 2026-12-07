@@ -17,7 +17,12 @@ export interface CodecJob {
 
 export type CodecReply =
   | { id: number; ok: true; bytes: Uint8Array<ArrayBuffer> }
-  | { id: number; ok: false; limit: boolean; message: string }
+  /**
+   * `data`: the input itself is damaged (or expands beyond `expected`, `limit`), so the main thread
+   * would fail the same way. Otherwise the failure is this worker's (out of memory, a stream that
+   * cannot be made) and the main thread runs the job again.
+   */
+  | { id: number; ok: false; limit: boolean; data: boolean; message: string }
   /** Sent once on start: workers run here, so the pool may start the rest. */
   | { ready: true };
 
@@ -28,14 +33,21 @@ type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uin
 self.onmessage = async (e: MessageEvent<CodecJob>) => {
   const { id, op, bytes, expected } = e.data;
   const post = (msg: CodecReply, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(msg, transfer);
+  // Only inflating can meet damaged data: a stream error (a TypeError) or too much output. Anything
+  // else, and any failure to make the stream or a buffer, is the worker's and not the data's.
+  let reading = false;
   try {
     const stream = (op === "inflate" ? new DecompressionStream("deflate-raw")
       : new CompressionStream(op === "zlib" ? "deflate" : "deflate-raw")) as unknown as Pair;
+    reading = op === "inflate";
     const out = (await pipeBytes(bytes, stream, op === "inflate" ? { expected } : {})) as Uint8Array<ArrayBuffer>;
+    reading = false;
     // Transfer only a buffer the result owns entirely; otherwise copy it out.
     const own = out.byteOffset === 0 && out.byteLength === out.buffer.byteLength ? out : out.slice();
     post({ id, ok: true, bytes: own }, [own.buffer]);
   } catch (err) {
-    post({ id, ok: false, limit: err instanceof StreamLimitError, message: err instanceof Error ? err.message : String(err) });
+    const limit = err instanceof StreamLimitError;
+    const data = reading && (limit || err instanceof TypeError);
+    post({ id, ok: false, limit, data, message: err instanceof Error ? err.message : String(err) });
   }
 };

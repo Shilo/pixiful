@@ -119,6 +119,8 @@ export async function pipeBytes(
   opts: { expected?: number; limit?: number } = {},
 ): Promise<Uint8Array> {
   const limit = opts.limit ?? opts.expected ?? Infinity;
+  // Allocated before writing starts: if it fails, no write is left waiting on a stream nobody reads.
+  const fixed = opts.expected !== undefined ? new Uint8Array(opts.expected) : null;
   const writer = stream.writable.getWriter();
   let last = now();
   // Both sides are observed so a corrupt stream never leaves an unhandled rejection.
@@ -133,7 +135,6 @@ export async function pipeBytes(
     await writer.close();
   })().catch(() => {});
   const reader = stream.readable.getReader();
-  const fixed = opts.expected !== undefined ? new Uint8Array(opts.expected) : null;
   const chunks: Uint8Array[] = [];
   let total = 0;
   try {

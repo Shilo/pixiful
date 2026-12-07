@@ -20,7 +20,9 @@ class FakeWorker {
   send(msg: CodecReply): void {
     if (!this.terminated) this.onmessage?.({ data: msg } as MessageEvent<CodecReply>);
   }
-  postMessage(job: CodecJob): void {
+  postMessage(sent: CodecJob, transfer: Transferable[] = []): void {
+    // Transferred as a real worker would: the sender's buffer is emptied.
+    const job = structuredClone(sent, { transfer });
     this.jobs.push(job);
     const r = this.reply(job);
     if (r) queueMicrotask(() => this.send(r));
@@ -68,6 +70,17 @@ describe("codec pool", () => {
     await vi.advanceTimersByTimeAsync(2_000);
     await expect(job).rejects.toBeInstanceOf(pool.PoolUnavailable);
     expect(made.every((w) => w.terminated)).toBe(true);
+    // Input counts too (it is read before the transfer empties it).
+    const big = await freshPool();
+    mode = "silent";
+    const deflate = big.run("deflate", () => new Uint8Array(8 * MiB));
+    deflate.catch(() => {});
+    const done = vi.fn();
+    deflate.then(done, done);
+    await vi.advanceTimersByTimeAsync(37_000);
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect(deflate).rejects.toBeInstanceOf(big.PoolUnavailable);
     // The pool is broken from now on: later jobs run on the main thread at once.
     await expect(pool.run("deflate", () => new Uint8Array(4))).rejects.toBeInstanceOf(pool.PoolUnavailable);
   });
@@ -79,6 +92,34 @@ describe("codec pool", () => {
     for (const j of jobs) j.catch(() => {});
     await vi.advanceTimersByTimeAsync(31_000);
     for (const j of jobs) await expect(j).rejects.toBeInstanceOf(pool.PoolUnavailable);
+  });
+
+  it("runs a job on the main thread when the worker failed for a reason other than its data", async () => {
+    const pool = await freshPool();
+    await pool.run("deflate", () => new Uint8Array(4));
+    const w = made[0]!;
+    w.reply = (job) => ({ id: job.id, ok: false, limit: false, data: false, message: "Array buffer allocation failed" });
+    await expect(pool.run("inflate", () => new Uint8Array(4), 16)).rejects.toBeInstanceOf(pool.PoolUnavailable);
+    // Damaged data stays a data error: the main thread would fail the same way.
+    w.reply = (job) => ({ id: job.id, ok: false, limit: false, data: true, message: "invalid stored block lengths" });
+    const damaged = await pool.run("inflate", () => new Uint8Array(4), 16).catch((e: unknown) => e);
+    expect(damaged).toBeInstanceOf(Error);
+    expect(damaged).not.toBeInstanceOf(pool.PoolUnavailable);
+    w.reply = (job) => ({ id: job.id, ok: false, limit: true, data: true, message: "too long" });
+    const { StreamLimitError } = await import("../../src/core/codec.js");
+    await expect(pool.run("inflate", () => new Uint8Array(4), 16)).rejects.toBeInstanceOf(StreamLimitError);
+    // The pool still works: one job's failure does not break it.
+    w.reply = (job) => ({ id: job.id, ok: true, bytes: new Uint8Array([5]) });
+    await expect(pool.run("deflate", () => new Uint8Array(4))).resolves.toEqual(new Uint8Array([5]));
+  });
+
+  it("runs a job on the main thread when its input could not be made for the worker", async () => {
+    const pool = await freshPool();
+    const job = pool.run("deflate", () => {
+      throw new RangeError("Array buffer allocation failed");
+    });
+    await expect(job).rejects.toBeInstanceOf(pool.PoolUnavailable);
+    await expect(pool.run("deflate", () => new Uint8Array([6]))).resolves.toEqual(new Uint8Array([6]));
   });
 
   it("keeps a slow worker that answers before its deadline", async () => {
