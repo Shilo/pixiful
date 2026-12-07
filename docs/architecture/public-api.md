@@ -4,8 +4,8 @@ Package name `pixiful`, installed from GitHub (`npm install github:Shilo/pixiful
 
 | Entry | Size (gzip) | Contents |
 |---|---|---|
-| `pixiful` | ≈3.0 KiB with its shared error chunk | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, error classes, types (including the host controller types). Loads the editor chunk (≈62 KiB, plus `core.js`) on first use, and the host controller chunk (≈8 KiB) only on `getController()`. |
-| `pixiful/core` | ≈16 KiB | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`, checked edits (`translateCels`, `writeCels`, `setDrafts`) and edit policy (`fixedStructure`). Works in workers and Node. |
+| `pixiful` | ≈3.0 KiB with its shared error chunk | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, error classes, types (including the host controller types). Loads the editor chunk (≈84 KiB, plus `core.js`) on first use, and the host controller chunk (≈8 KiB) only on `getController()`. |
+| `pixiful/core` | ≈17 KiB with its shared chunks | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`, checked edits (`translateCels`, `writeCels`, `setDrafts`) and edit policy (`fixedStructure`). Works in workers and Node. |
 | `pixiful/ai` | ≈1.5 KiB | Definitions of the built-in AI providers (`pixelLab()`, `openAi()`, `gemini()`), `AiError`, `isAiError` and every AI type. Each definition imports its adapter only when it connects. See [§9](#9-ai-providers-optional). |
 | `pixiful/ai/pixellab`, `pixiful/ai/openai`, `pixiful/ai/gemini` | ≈9.4, ≈5.0 and ≈4.6 KiB, each with the shared HTTP chunk | `createPixelLabProvider`, `createOpenAiProvider`, `createGeminiProvider`: the raw adapters, for hosts that call a provider themselves. They never load the editor. |
 | `pixiful/ai/http` | ≈2.0 KiB | `http`, `poll`, `sleep`, `fail`, `AiError`, `isAiError`, `redact`: the transport helpers the adapters use, for third-party providers. See [§9](#writing-a-provider-pixifulaihttp). |

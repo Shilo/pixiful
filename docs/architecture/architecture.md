@@ -4,12 +4,12 @@ One engine, three distribution surfaces. Everything the user edits lives in a DO
 
 ```
  host page / standalone app
-        │  import { editImage, createPixelEditor, definePixelEditor }   ← dist/index.js  (≈2 KB gzip, no side effects)
+        │  import { editImage, createPixelEditor, definePixelEditor }   ← dist/index.js  (≈3 KiB gzip, no side effects)
         ▼
  <pixiful-editor>  (src/element.ts)  — custom element shell, public methods, events
         │  dynamic import() on first connect
         ▼
- src/ui/mount.ts → Workspace (src/ui/workspace.ts)                      ← lazy chunk (≈32 KB gzip, engine + UI)
+ src/ui/mount.ts → Workspace (src/ui/workspace.ts)                      ← lazy chunk (≈84 KiB gzip, UI + editor; ≈17 KiB core)
         ├─ Viewport (src/ui/viewport.ts)   Canvas 2D renderer + pointer/wheel/pinch input
         ├─ panels, menus, dialogs, color picker, icons, styles (Shadow DOM)
         └─ Editor (src/editor/editor.ts)   tools, selection, floating pixels, clipboard; UI-agnostic
