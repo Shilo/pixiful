@@ -1468,11 +1468,65 @@ test.describe("Generate tool: the live PixelLab run", () => {
       // Ruling 1: compact results live in the bar alone; nothing in it spills.
       const keep = bar.getByRole("button", { name: "Keep" });
       await expect(keep).toBeInViewport({ ratio: 1 });
-      await expect(bar.getByRole("button", { name: "Next result" })).toBeInViewport({ ratio: 1 });
+      // At 300 px or less ‹ › give way and the count pages (H1).
+      await expect(bar.getByRole("button", { name: width > 300 ? "Next result" : /^Result 1 of 3/ })).toBeInViewport({ ratio: 1 });
       await expect(prompt(page)).toBeHidden();
       expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await keep.click();
       await expect.poll(async () => (await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
+    });
+  }
+
+  for (const [width, height] of [[375, 812], [280, 280]] as const) {
+    test(`on a ${width}×${height} touch screen 64 results keep the bar on screen as 40 px icons, the count and Keep (H1)`, async ({ browser }) => {
+      const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width, height }, serviceWorkers: "block" });
+      const page = await context.newPage();
+      await mockProviders(page, (req) => (req.path.endsWith("/animate-with-text-v3") ? { json: { background_job_id: "anim" } }
+        : req.path.endsWith("/background-jobs/anim") ? { json: { status: "completed", last_response: { images: [0, 1, 2, 3].map(() => ({ type: "base64", base64: sprite(32, 32) })) } } }
+        : jobs(64)(req)));
+      await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+      await openApp(page);
+      await setUpKey(page, "PixelLab", KEY);
+      const ed = shadow(page);
+      await pickModel(page, "Best");
+      // The smallest host keeps the idle bar in the dock's ▾ sheet: results bring it back to the bar.
+      if (!(await prompt(page).isVisible())) await options(page).click();
+      await generate(page, "a knight");
+      const ctx = ed.locator(".bar.ctx");
+      const bar = ctx.locator(".ai-bar");
+      await expect(bar).toHaveAttribute("data-phase", "results");
+      await expect(ctx).not.toHaveAttribute("data-launcher");
+      await expect(ed.locator(".options-pop")).toHaveCount(0);
+      const keep = bar.getByRole("button", { name: "Keep" });
+      await expect(keep).toBeInViewport({ ratio: 1 });
+      expect((await keep.boundingBox())!.width).toBeGreaterThanOrEqual(64);
+      for (const name of ["Before", "Try again, ≈ 8–15¢", "Discard"]) {
+        const b = (await bar.getByRole("button", { name, exact: true }).boundingBox())!;
+        expect([Math.round(b.width), Math.round(b.height)]).toEqual([40, 40]);
+      }
+      const count = bar.locator(".ai-count");
+      await expect(count).toHaveText("1/64");
+      expect((await count.boundingBox())!.width).toBeGreaterThanOrEqual(40);
+      // ‹ › only where there is room; the count always stays.
+      expect(await bar.getByRole("button", { name: "Next result" }).isVisible()).toBe(width > 300);
+      const used = await bar.evaluate((el) => [...el.querySelectorAll<HTMLElement>("button")].filter((b) => b.offsetWidth)
+        .reduce((r, b) => [Math.min(r[0]!, b.getBoundingClientRect().left), Math.max(r[1]!, b.getBoundingClientRect().right)], [Infinity, -Infinity]));
+      expect(used[1]! - used[0]!).toBeLessThanOrEqual(350 - 10);
+      expect(await ctx.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      if (width > 300) {
+        // Frames: ❚❚ as an icon and "Add 4" where "Add 4 frames" doesn't fit; its name says it all.
+        await bar.getByRole("button", { name: "Discard" }).click();
+        await art(page);
+        await pickAction(page, "Make it move");
+        await generate(page, "walking");
+        const add = bar.getByRole("button", { name: "Add 4 frames" });
+        await expect(add).toHaveText("Add 4");
+        await expect(add).toBeInViewport({ ratio: 1 });
+        const pause = (await bar.getByRole("button", { name: "Pause" }).boundingBox())!;
+        expect([Math.round(pause.width), Math.round(pause.height)]).toEqual([40, 40]);
+        expect(await ctx.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      }
+      await context.close();
     });
   }
 

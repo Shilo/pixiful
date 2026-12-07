@@ -183,8 +183,9 @@ class Surface implements AiSurface {
   /** The last discarded results, until Undo or the next run. */
   private discarded: { entries: Entry[]; at: number; resultPrompt: string } | null = null;
   private hideOffer: (() => void) | null = null;
-  /** Whether the bar was last laid out for a compact editor (640 px or less). */
+  /** Whether the bar was last laid out for a compact editor (640 px or less), and for a phone (under 456 px). */
   private wasCompact = false;
+  private wasNarrow = false;
   private placeholderTimer = 0;
   private watch: MutationObserver | null = null;
   private readonly accounts = new Map<string, string>();
@@ -334,7 +335,7 @@ class Surface implements AiSurface {
         this.suggest?.place();
         this.syncDock();
         // Across the compact width the thumbnails change between a row and a sheet, and the bar with them.
-        if (this.phase === "results" && this.compact() !== this.wasCompact) this.renderBar();
+        if (this.phase === "results" && (this.compact() !== this.wasCompact || this.narrow() !== this.wasNarrow)) this.renderBar();
         else this.strip?.place();
         this.placeFloat();
       });
@@ -1337,6 +1338,11 @@ class Surface implements AiSurface {
     return this.host.app.clientWidth <= 640;
   }
 
+  /** A phone (under 456 px): the results bar is icons, the count "1/4", and Keep (H1). */
+  private narrow(): boolean {
+    return this.host.app.clientWidth < 456;
+  }
+
   /**
    * Where a sheet sits on a compact editor: just above the topmost bar of the bottom stack
    * (the options bar, the dock, the palette), as --ai-dock from the editor's bottom edge.
@@ -1455,9 +1461,18 @@ class Surface implements AiSurface {
     const noKey = loaded && !choice;
     const mode = this.promptMode();
     const compact = this.wasCompact = this.compact();
+    const narrow = this.wasNarrow = this.narrow();
     this.input.hidden = noKey || mode === "none";
     this.input.readOnly = phase === "running";
     this.bar.dataset.phase = noKey ? "nokey" : phase;
+    // Results never fold into the dock's launcher: the editor keeps the bar on screen (H1), out of the popover.
+    this.host.app.classList.toggle("ai-results", this.active && phase === "results");
+    if (phase === "results" && this.barInPop && this.active) {
+      this.barInPop = false;
+      this.barWatch?.disconnect();
+      this.host.closePopover();
+      this.host.render();
+    }
     // A run starting closes the ▾ popover so the bar shows what is happening (unless the bar lives in it).
     if (this.shownPhase === "idle" && phase !== "idle" && this.pop?.isConnected && !this.barInPop) this.host.closePopover();
     this.shownPhase = phase;
@@ -1573,7 +1588,7 @@ class Surface implements AiSurface {
             else this.keep();
           }) as EventListener });
         const count = h("button", { type: "button", class: "ai-count", "aria-label": `Result ${this.at + 1} of ${n}, show all`, "aria-expanded": String(this.sheet),
-          "data-tip": tip("Show all results", undefined, "Hold to see the picture before"), onclick: () => this.openSheet(!this.sheet) }, `${this.at + 1} of ${n}`);
+          "data-tip": tip("Show all results", undefined, "Hold to see the picture before"), onclick: () => this.openSheet(!this.sheet) }, `${this.at + 1}${narrow ? "/" : " of "}${n}`);
         this.holdToCompare(count);
         parts.push(h("span", { class: "ai-nav", role: "group", "aria-label": "Results" }, step(-1, "Previous", "←"), count, step(1, "Next", "→")));
       }
@@ -1592,7 +1607,9 @@ class Surface implements AiSurface {
       parts.push(before, this.again());
       parts.push(h("button", { type: "button", class: "ai-plain ai-discard", "aria-label": "Discard", "data-tip": tip("Discard", "Esc"), onclick: () => this.discard(), html: icon("close") },
         h("span", { class: "ai-label" }, "Discard")));
-      parts.push(this.button(keepLabel, "primary ai-keep", () => this.keep(), { "data-tip": tip(keepLabel, "Enter", this.framesWhere() ?? undefined) }));
+      // A phone says "Add 4" where "Add 4 frames" doesn't fit; its name says it all.
+      parts.push(this.button(narrow ? keepLabel.replace(/ frames?$/, "") : keepLabel, "primary ai-keep", () => this.keep(),
+        { "aria-label": keepLabel, "data-tip": tip(keepLabel, "Enter", this.framesWhere() ?? undefined) }));
     } else {
       // The art layer a picture action will change, when it isn't the active one (H1).
       if (!float.length && (this.syncOn(), this.on)) parts.push(status(`On: ${this.on}`, "ai-on-layer"));
@@ -1991,7 +2008,7 @@ class Surface implements AiSurface {
     clearTimeout(this.loopTimer);
     this.barWatch?.disconnect();
     this.offerToast?.element.remove();
-    this.host.app.classList.remove("ai-on");
+    this.host.app.classList.remove("ai-on", "ai-results");
     cancelAnimationFrame(this.placeholderFrame);
     clearTimeout(this.placeholderTimer);
     this.watch?.disconnect();

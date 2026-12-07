@@ -169,21 +169,30 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar .ai-go .ai-label { display: none; }
   .app:not(.ctx-top) .ai-bar .ai-plain { padding: 0 8px; }
   .app:not(.ctx-top) .ai-nav .ai-count { min-inline-size: 4ch; }
-  /* Results live in the bar alone: ‹ n of N ›, Before, Try again, Discard and Keep, never the words (ruling 1). */
+  /* Results live in the bar alone: ‹ n of N ›, Before, Try again, Discard and Keep, never the words (ruling 1), grouped at the end as on a wide bar. */
   .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-prompt { display: none; }
-  .app:not(.ctx-top) .ai-bar[data-phase="results"] { justify-content: space-between; }
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] { justify-content: flex-end; }
   /* An error beside the field shrinks first: the words being fixed stay readable. */
   .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
   .app:not(.ctx-top) .ai-bar[data-phase="running"] .ai-status { inline-size: auto; flex: 1 1 auto; }
   .app:not(.ctx-top) .ai-act > span { max-inline-size: 12ch; }
 }
-/* The smallest hosts: running shows the state, not the words; an armed chip keeps its ×; results drop Before (the count holds) and Discard's word. */
+/* A phone: results are 40 px icons, the count "1/4" and Keep, at most 350 px, so the bar always docks (H1); the smallest drop ‹ ›. */
+@container pe (max-width: 455px) {
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(button.icon, .ai-again, .ai-discard) { width: 40px; min-width: 40px; height: 40px; padding: 0; }
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(.ai-again, .ai-discard) .ai-label { display: none; }
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-discard > svg { display: inline; }
+  .app:not(.ctx-top) .ai-bar .ai-keep { min-width: 64px; }
+  .app:not(.ctx-top) .ai-nav .ai-count { min-inline-size: 40px; padding: 0 2px; }
+}
+@container pe (max-width: 300px) { .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(.ai-prev, .ai-next) { display: none; } }
+/* The smallest hosts: running shows the state, not the words; an armed chip keeps its ×; Discard drops its word. */
 @container ai-bar (max-width: 330px) {
   .ai-bar[data-phase="running"] .ai-prompt { display: none; }
   .ai-bar:has(> .ai-act:not([hidden])) .ai-fee { display: none; }
 }
 @container ai-bar (max-width: 300px) {
-  .ai-bar[data-phase="results"]:has(.ai-nav) .ai-before, .ai-bar .ai-frames-at { display: none; }
+  .ai-bar .ai-frames-at { display: none; }
   .ai-bar .ai-discard { width: var(--pixiful-ctl); padding: 0 !important; }
   .ai-bar .ai-discard > svg { display: inline; }
   .ai-bar .ai-discard .ai-label { display: none; }
