@@ -576,6 +576,8 @@ export class Viewport {
     this.install(gpu);
     if (prev !== old) prev.destroy();
     old?.destroy();
+    // A WebGL 2 stand-in is not kept spare: an editor on WebGPU holds no WebGL context.
+    if (old?.kind === "webgl2") releaseSpareContext();
   }
 
   /**
