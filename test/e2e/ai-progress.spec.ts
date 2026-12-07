@@ -124,9 +124,15 @@ test.describe("Generate progress: Stop and the rail", () => {
     expect(await rail.getAttribute("data-tip")).toBe(tip.replace(/^[^|]*/, (await rail.getAttribute("aria-label"))!));
     await page.clock.fastForward(20_000);
     await expect(rail).toHaveAttribute("aria-label", /^Generate \(working, 1:0[2-3]\)$/);
+    // An open tip follows the rail: the time ticks, then "result ready" (walkthrough shot 45 kept "working").
+    await rail.hover();
+    await page.clock.fastForward(1_000);
+    const shownTip = ed.locator(".tip .tip-name");
+    await expect(shownTip).toHaveText(/^Generate \(working, 1:0\d\)$/);
     gate.open();
     await expect(rail).toHaveAttribute("aria-label", "Generate (result ready)");
-    await expect(rail).toHaveAttribute("data-tip", tip);
+    await expect(rail).toHaveAttribute("data-tip", tip.replace(/^[^|]*/, "Generate (result ready)"));
+    await expect(shownTip).toHaveText("Generate (result ready)");
   });
 
   test("past the usual time, \"Taking longer than usual\" is said once", async ({ page }) => {

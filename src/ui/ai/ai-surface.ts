@@ -1537,7 +1537,7 @@ class Surface implements AiSurface {
     if (b.getAttribute("aria-label") !== label) b.setAttribute("aria-label", label);
     const d = b.dataset;
     d.aiTip ??= d.tip ?? "";
-    const t = away ? d.aiTip.replace(/^[^|]*/, label) : d.aiTip;
+    const t = label !== "Generate" ? d.aiTip.replace(/^[^|]*/, label) : d.aiTip;
     if (d.tip !== t) d.tip = t;
   }
 

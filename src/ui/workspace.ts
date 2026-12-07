@@ -1487,8 +1487,11 @@ export class Workspace {
     let keyNav = false;
     /** Where the last press was: hover tips wait until the pointer leaves it. */
     let pressedAt: { x: number; y: number } | null = null;
+    // A tip that is open follows its control's text (the rail's running time, then "result ready").
+    const watch = new MutationObserver(() => { if (shown) show(shown); });
     const hide = () => {
       clearTimeout(timer);
+      watch.disconnect();
       if (shown) lastHide = performance.now();
       shown = null;
       el.hidden = true;
@@ -1531,6 +1534,7 @@ export class Workspace {
       if (covers(top)) return void (el.hidden = true);
       el.style.left = `${Math.round(left)}px`;
       el.style.top = `${Math.round(top)}px`;
+      if (shown !== target) watch.observe(target, { attributes: true, attributeFilter: ["data-tip"] });
       shown = target;
     };
     const find = (ev: Event) => ((ev.composedPath()[0] as HTMLElement | undefined)?.closest?.("[data-tip]") as HTMLElement | null) ?? null;
