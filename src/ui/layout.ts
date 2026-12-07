@@ -702,6 +702,8 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
       else ws.focus();
     }
   } else ws.repositionPopover?.();
+  // A panel that just opened has its width now: its separator says so before the next frame.
+  for (const { surface } of ws.dockablePanels) surface.syncResizeHandle?.();
   ws.layoutSignature = layoutSignature(ws);
 }
 
