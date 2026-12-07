@@ -685,7 +685,7 @@ The runtime classifies anything a provider throws:
 | `network` | `TypeError`, CORS, offline | "Couldn't reach {P}. Check your connection; if this keeps happening, check your key in AI providers." |
 | `timeout` | Run exceeded `timeoutMs` | "{P} took too long and Pixiful stopped waiting. {P} may still bill for this request." |
 | `cancelled` | Stop | "Stopped. {P} may still bill for this request." |
-| `unavailable` | 5xx, unknown | "{P} had a problem. Try again later." |
+| `unavailable` | 5xx, unknown | "{P} didn't finish. Try again in a minute." |
 | `bad-response` | No image, undecodable | "{P} didn't return an image. Try again or rephrase." |
 | `stale` (core) | §6.3 | As in §6.3 |
 | `policy` (core) | Host refusal, locked or hidden layer | The refusal's own reason (the existing `refused` toast) |

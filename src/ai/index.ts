@@ -22,7 +22,7 @@ export function pixelLab(opts: { baseURL?: string } = {}): AiProviderDefinition 
     key: { label: "API key", getUrl: "https://www.pixellab.ai/account" },
     links: { terms: "https://www.pixellab.ai/termsofservice", privacy: "https://www.pixellab.ai/privacypolicy", console: "https://www.pixellab.ai/account" },
     tagline: "Made for pixel art",
-    notice: ["PixelLab may keep a copy in your account, and Pixel art Pro Flash and Pro may save results to your PixelLab gallery."],
+    notice: ["PixelLab may keep a copy in your account, and its Better and Best models may save results to your PixelLab gallery."],
     connect: async (key): Promise<AiProvider> => (await import("./providers/pixellab.js")).createPixelLabProvider(key, opts),
   };
 }

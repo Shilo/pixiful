@@ -313,7 +313,7 @@ const ACTIONS: readonly AiActionInfo[] = [
   },
   {
     id: "copy-look",
-    label: "Copy this frame's look to all frames",
+    label: "Copy look to all frames",
     description: "Redraws the layer in the other frames to look like this frame, keeping their poses where it can.",
     group: "Frames",
     input: "frames",
@@ -345,8 +345,8 @@ const withPixelate = (p: AiActionInfo) => ACTIONS.map((a) => (a.id === "pixelate
 const MODELS: readonly AiModelInfo[] = [
   {
     id: "pixel-art",
-    label: "Pixel art",
-    description: "Fast and inexpensive.",
+    label: "Fast",
+    description: "Quick and inexpensive, up to 768 pixels.",
     kind: "pixel",
     edit: "mask",
     transparency: "native",
@@ -362,8 +362,8 @@ const MODELS: readonly AiModelInfo[] = [
   },
   {
     id: "pixel-art-pro-flash",
-    label: "Pixel art Pro Flash",
-    description: "Better quality up to 256 pixels. Also saves each result to your PixelLab gallery.",
+    label: "Better",
+    description: "Cleaner detail, up to 256 pixels. Also saved to your PixelLab gallery.",
     kind: "pixel",
     edit: "mask",
     transparency: "native",
@@ -381,8 +381,8 @@ const MODELS: readonly AiModelInfo[] = [
   },
   {
     id: "pixel-art-pro",
-    label: "Pixel art Pro",
-    description: "Best quality and slowest. When drawing something new, small images come back as many choices.",
+    label: "Best",
+    description: "The most detail, and slowest. A small new sprite comes back as many choices.",
     kind: "pixel",
     edit: "mask",
     transparency: "native",

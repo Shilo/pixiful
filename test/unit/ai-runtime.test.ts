@@ -75,7 +75,7 @@ describe("guard", () => {
     const { rt, params, fake, fetchSpy } = setup({}, {}, 128);
     const f = rt.check(params());
     expect(f?.code).toBe("too-large");
-    expect(f?.message).toBe("Pixel can change up to 64 × 64 pixels at once. Select a smaller area.");
+    expect(f?.message).toBe("Fake Pixel can change up to 64 × 64 pixels at once. Select a smaller area.");
     await expect(rt.start(params()).done).rejects.toMatchObject({ code: "too-large" });
     expect(fake.runs.length).toBe(0);
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -133,6 +133,7 @@ describe("runs", () => {
     });
     for (let x = 0; x < 16; x++) paint(ed, x, 8);
     ed.setSelection(Selection.rect(16, 16, { x: 6, y: 6, w: 4, h: 4 }));
+    const source = ed.activeLayerId;
     const out = await rt.start(params()).done;
     const req = fake.runs[0]!;
     expect(req.source).toBeDefined();
@@ -141,6 +142,9 @@ describe("runs", () => {
     const r = rt.commit(out, 0);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
+    // The box result has a layer of its own; the art it changed stays the active layer (ruling 2).
+    expect(r.layerId).not.toBe(source);
+    expect(ed.activeLayerId).toBe(source);
     const cel = ed.doc.cel(r.layerId, ed.activeFrameId);
     const win = out.target.window;
     expect(cel.get(win.x + 5, win.y + 5)).toBe(RED);
@@ -357,7 +361,7 @@ describe("provider messages", () => {
       message: "Your Fake account is out of credit. Add credit in your Fake account, then try again.", detail: "insufficient_quota",
     });
     const down = setup({ error: new AiError("unavailable", "", { detail: "HTTP 503" }) });
-    expect((await down.rt.start(down.params()).done.catch((x) => x)).message).toBe("Fake had a problem. Try again later.");
+    expect((await down.rt.start(down.params()).done.catch((x) => x)).message).toBe("Fake didn't finish. Try again in a minute.");
     // Codes the runtime words itself ignore the provider's text.
     const auth = setup({ error: new AiError("network", "socket hang up at 10.0.0.1") });
     expect((await auth.rt.start(auth.params()).done.catch((x) => x)).message).toMatch(/^Couldn't reach Fake/);
@@ -477,7 +481,7 @@ describe("round 4: provider text, codes and progress", () => {
     const odd = { name: "AiError", code: "content-filter", message: "Filtered." };
     const { rt, params, events } = setup({ error: odd });
     const e = await rt.start(params()).done.catch((x) => x);
-    expect(e).toMatchObject({ code: "unavailable", message: "Fake had a problem. Try again later." });
+    expect(e).toMatchObject({ code: "unavailable", message: "Fake didn't finish. Try again in a minute." });
     expect(e.detail).toContain("content-filter");
     expect(events.at(-1)).toMatchObject({ type: "error", code: "unavailable" });
   });

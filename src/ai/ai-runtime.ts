@@ -132,7 +132,7 @@ export function failureMessage(
     case "memory": return f.message || "This change would use too much memory.";
     case "busy": return "Already generating";
     case "empty": return "The result was empty inside the selection. Try another.";
-    default: return `${p} had a problem. Try again later.`;
+    default: return `${p} didn't finish. Try again in a minute.`;
   }
 }
 
@@ -197,6 +197,9 @@ interface Plan {
   count: number;
   needsSource: boolean;
 }
+
+/** A model with its provider ("PixelLab Best"), unless its name already says it. */
+const named = (provider: string, model: string) => (model.startsWith(provider) ? model : `${provider} ${model}`);
 
 /** What a run captured, kept for repalette and commit; never leaves the runtime. */
 interface RunRecord {
@@ -515,17 +518,19 @@ export class AiRuntime {
 
   private prepare(p: AiStartParams): { plan: Plan } | { failure: AiError } {
     const P = p.provider.label;
+    // A model is named with its provider ("PixelLab Best"): tier names alone don't say whose they are.
+    const M = named(P, p.model.label);
     const no = (code: AiErrorCode | AiCoreRefusal, message: string) => ({ failure: fail(code, message) });
     if (this.life.signal.aborted) return no("cancelled", "This editor was closed.");
     if (this.active) return no("busy", failureMessage({ code: "busy" }, P));
     const allow = this.options.allow ?? {};
     if (!this.definitions().some((d) => d.id === p.provider.id)) return no("policy", `${P} isn't available here right now.`);
-    if (!known([p.model]).length) return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: p.model.label }));
+    if (!known([p.model]).length) return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: M }));
     if (allow.model && !allow.model(p.provider.id, p.model)) return no("policy", "This app doesn't allow this model.");
     const action = p.action;
     if (action) {
       if (allow.actions === false) return no("policy", "This app doesn't allow AI actions.");
-      if (!p.model.actions?.some((a) => a.id === action.id)) return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: p.model.label }));
+      if (!p.model.actions?.some((a) => a.id === action.id)) return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: M }));
     }
     // A picture action over art on an empty layer changes that art's layer (ruling 39).
     const art = p.scope ? null : this.artLayer(action);
@@ -537,12 +542,12 @@ export class AiRuntime {
     const maxLength = action?.maxPromptLength ?? p.model.maxPromptLength ?? 1000;
     if (prompt.length > maxLength) return no("invalid", `Use at most ${maxLength} characters.`);
     const needsSource = action ? action.input === "image" : scope !== "create";
-    if (!action && needsSource && p.model.edit === "none") return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: p.model.label }));
+    if (!action && needsSource && p.model.edit === "none") return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: M }));
     const limits = this.limits({ ...p, scope });
     const target = this.target(scope, limits);
     const { width, height } = target.window;
     // Named after what has the limit (the action, else the model), with one sentence per kind of limit (ruling 40).
-    const N = action?.label ?? p.model.label;
+    const N = action?.label ?? M;
     const tooLarge = limits && (width > limits.maxWidth || height > limits.maxHeight) ? `${limits.maxWidth} × ${limits.maxHeight} pixels`
       : limits?.maxArea && width * height > limits.maxArea ? `${limits.maxArea.toLocaleString("en-US")} pixels, like ${Math.floor(Math.sqrt(limits.maxArea))} × ${Math.floor(Math.sqrt(limits.maxArea))},` : "";
     if (tooLarge) return no("too-large", `${N} can change up to ${tooLarge} at once. Select a smaller area.`);
@@ -692,7 +697,7 @@ export class AiRuntime {
         result = await provider.run(request, { signal: ctrl.signal, fetch: this.fetchFn, codec: this.codec, progress });
       } catch (e) {
         if (why) return aborted;
-        const extra = { model: model.label, ...(plan.limits && { limit: { width: plan.limits.maxWidth, height: plan.limits.maxHeight } }) };
+        const extra = { model: named(P, model.label), ...(plan.limits && { limit: { width: plan.limits.maxWidth, height: plan.limits.maxHeight } }) };
         const f = this.failure(e, def, key, null, extra);
         if (f.code === "network" && provider.verify) {
           try {
@@ -855,6 +860,8 @@ export class AiRuntime {
     // A redraw at another size replaces what was there: the whole window is cleared first (L3).
     else res = commitReplace(ed, { ...t, ...(rec.resized && !writeMask && { clear: rec.window }) }, c.raster, writeMask);
     if (res.ok) {
+      // The layer the run read from stays the one the next request changes, not a result's new layer (ruling 2).
+      if (ed.doc.layer(rec.layerId)) ed.setActiveLayer(rec.layerId);
       if (moved) res = { ...res, warning: MOVED };
       const seed = rec.seeds[m === "frames" ? 0 : index];
       const provenance: AiProvenance = { ...outcome.provenance, ...(seed !== undefined && { seed }) };

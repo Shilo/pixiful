@@ -470,7 +470,7 @@ describe("selection windows and odd shapes", () => {
     const { rt, params, fake } = setup();
     const m = { ...pixelModel, limits: { maxWidth: 64, maxHeight: 64, minArea: 1000 } };
     const f = rt.check(params({ model: m }));
-    expect(f).toMatchObject({ code: "too-large", message: "Pixel needs an area of at least 32 × 32 pixels. Select a larger area or use a bigger canvas." });
+    expect(f).toMatchObject({ code: "too-large", message: "Fake Pixel needs an area of at least 32 × 32 pixels. Select a larger area or use a bigger canvas." });
     await expect(rt.start(params({ model: m })).done).rejects.toMatchObject({ code: "too-large" });
     expect(fake.runs.length).toBe(0);
     expect(rt.check(params({ model: { ...m, limits: { ...m.limits, minArea: 256 } } }))).toBeNull();
@@ -1115,7 +1115,7 @@ describe("live run fixes", () => {
     expect(rt.limits(params({ model: m }))).toBe(m.limits);
     paint(ed, 1, 1);
     expect(rt.limits(params({ model: m }))).toBe(m.editLimits);
-    expect(rt.check(params({ model: m }))).toMatchObject({ code: "too-large", message: "Pixel can change up to 8 × 8 pixels at once. Select a smaller area." });
+    expect(rt.check(params({ model: m }))).toMatchObject({ code: "too-large", message: "Fake Pixel can change up to 8 × 8 pixels at once. Select a smaller area." });
     const limited = { ...removeBg, limits: { maxWidth: 4, maxHeight: 4 } };
     expect(rt.limits(params({ model: m, action: limited }))).toBe(limited.limits);
     expect(rt.check(params({ model: { ...m, actions: [limited] }, action: limited, prompt: "" }))?.message).toBe("Remove background can change up to 4 × 4 pixels at once. Select a smaller area.");
