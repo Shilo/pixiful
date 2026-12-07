@@ -1,5 +1,5 @@
 // B7: time from mounting <pixiful-editor> (library chunk already cached) to the first pencil input
-// handled and its frame rendered, on a 64x64, 8-layer project passed as options.project.
+// handled and its frame rendered, on a 64x64 (param size), 8-layer (param layers) project passed as options.project.
 // sample = ready time + pointerdown/up script time + work in the first frame after the input
 // (idle time waiting for vsync is excluded). The first, cold mount of each page is in metrics.coldMs.
 // ?renderer= on the variant name forces a render backend (set only while each editor mounts).
@@ -37,7 +37,7 @@ async function once(s, root) {
 export async function setup(params, ctx) {
   usePointer(params);
   const { lib, core } = await loadLib(libUrl(import.meta.url, params));
-  ctx.state.project = await makeProject(core, { size: 64, layers: Number(params.layers ?? 8) });
+  ctx.state.project = await makeProject(core, { size: Number(params.size ?? 64), layers: Number(params.layers ?? 8) });
   ctx.state.cold = await once(ctx.state, ctx.root);
 }
 
