@@ -16,6 +16,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+import { pathToFileURL } from "node:url";
 
 const args = process.argv.slice(2);
 const strict = args.includes("--strict");
@@ -55,6 +56,14 @@ if (staticSpecifiers(metadata).length || /\bimport\s*\(/.test(read(metadata))) {
   failed = true;
   console.log("FAIL version entry loads another module");
 } else console.log("ok   version entry loads no other modules");
+// src/index.ts repeats src/version.ts's two strings so index.js loads nothing; both entries must report the same.
+const stamped = await import(pathToFileURL(metadata).href);
+const loaderText = read(join(dist, "index.js"));
+const detailsTail = stamped.pixifulVersionDetails.slice(`Pixiful ${stamped.pixifulVersion}`.length);
+if (!loaderText.includes(`\`${stamped.pixifulVersion}\``) && !loaderText.includes(`"${stamped.pixifulVersion}"`) || !loaderText.includes(detailsTail)) {
+  failed = true;
+  console.log("FAIL index.js and version.js report different versions");
+} else console.log("ok   index.js and version.js report the same version");
 // The loader imports nothing statically, so a cold mount requests the editor as soon as index.js runs
 // (the error classes live in index.js, see src/errors.ts); a static import would add a round trip.
 const loaderImports = staticImports(join(dist, "index.js"));
