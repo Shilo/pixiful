@@ -74,7 +74,7 @@ export class Viewport {
 
   readonly view: ViewModel;
   private readonly source: FrameSource;
-  #vector: VectorPass;
+  private readonly vector: VectorPass;
   #input: ViewportInput;
   /** Which backend draws, and when it changes. */
   private readonly life: BackendLifecycle;
@@ -102,7 +102,7 @@ export class Viewport {
       getRoom: () => this.getRoom?.() ?? null,
       changed: () => {
         // A prediction is in document cells of the view it was made under.
-        this.#vector?.dropStalePrediction(this.view);
+        this.vector?.dropStalePrediction(this.view);
         this.request();
       },
       reported: () => this.onViewChange?.(),
@@ -111,7 +111,7 @@ export class Viewport {
     this.view.width = canvas.width;
     this.view.height = canvas.height;
     this.source = new FrameSource(editor);
-    this.#vector = new VectorPass(editor);
+    this.vector = new VectorPass(editor);
     const source = this.source;
     this.life = new BackendLifecycle({
       canvas, stage,
@@ -131,7 +131,7 @@ export class Viewport {
         stage.dataset.renderer = b.kind;
         this.#cancelFrame();
       },
-      draw: () => this.#draw(),
+      draw: () => this.draw(),
       setPrefetch: (on) => source.setPrefetch(on),
       releaseCaches: () => {
         source.releaseCaches();
@@ -188,7 +188,7 @@ export class Viewport {
       editor.events.on("overlay", () => {
         // A hover set by the keyboard crosshair (or anything but the pointer event that predicted)
         // ends the prediction.
-        this.#vector.dropStalePrediction(this.view);
+        this.vector.dropStalePrediction(this.view);
         this.request();
       }),
       editor.events.on("history", () => source.clearKept(this.life.backend)),
@@ -228,7 +228,7 @@ export class Viewport {
     // The brush cursor leads the pointer by its predicted position (an overlay-only frame).
     // It is dated: once the pointer stops, a frame after the last prediction shows the real position.
     this.#input.onPredict = (cell) => {
-      this.#vector.predict(cell, this.view, performance.now());
+      this.vector.predict(cell, this.view, performance.now());
       this.request();
       clearTimeout(this.#predictTimer);
       this.#predictTimer = cell ? window.setTimeout(() => this.request(), PREDICTION_TTL_MS + 1) : 0;
@@ -382,7 +382,7 @@ export class Viewport {
     if (this.life.screenResized()) return;
     // Resizing clears the bitmap: repaint in this same frame, so no blank frame is presented.
     this.#cancelFrame();
-    this.#draw();
+    this.draw();
   }
 
   // ------------------------------------------------------------------ host hooks
@@ -394,7 +394,7 @@ export class Viewport {
   set onHostError(fn: ((err: unknown) => void) | null) {
     this.#hostError = fn;
     this.source.onHostError = fn;
-    this.#vector.onHostError = fn;
+    this.vector.onHostError = fn;
   }
 
   /** Shows a host picture instead of the source composite, or the source again with null. */
@@ -425,7 +425,7 @@ export class Viewport {
   }
 
   addOverlay(entry: ViewportOverlayEntry): () => void {
-    return this.#vector.addOverlay(entry, () => this.request());
+    return this.vector.addOverlay(entry, () => this.request());
   }
 
   /** Binds (or with null, unbinds) the active host interaction; any gesture in progress is cancelled. */
@@ -467,7 +467,7 @@ export class Viewport {
     this.#frameReq = requestAnimationFrame((now) => {
       this.#frameReq = 0;
       this.source.noteFrame(now);
-      this.#draw();
+      this.draw();
     });
   }
 
@@ -481,7 +481,7 @@ export class Viewport {
   }
 
   /** Draws one frame now: pixel layer through the backend, then the shared vector pass. */
-  #draw(): void {
+  private draw(): void {
     if (this.life.suspended) return;
     const backend = this.life.backend;
     const source = this.source;
@@ -530,7 +530,7 @@ export class Viewport {
     const low = room < 40 || panX < 0 || panX + dw > W ? "low" : "ok";
     if (this.stage.dataset.artRoom !== low) this.stage.dataset.artRoom = low;
 
-    this.#vector.draw(ctx, {
+    this.vector.draw(ctx, {
       zoom: v.zoom, dpr: v.dpr, panX, panY, width: W, height: H, insetX: v.insetX, insetY: v.insetY, showRulers: v.showRulers,
     }, this.#style);
     if (layer) this.#vectorInk = inkProbe(ctx).ink;
@@ -543,7 +543,7 @@ export class Viewport {
     if (want && !this.#antsTimer) {
       // Stepped, not eased: the ants advance one dash every 240 ms.
       this.#antsTimer = window.setInterval(() => {
-        this.#vector.antsOffset = (this.#vector.antsOffset + 1) % 2;
+        this.vector.antsOffset = (this.vector.antsOffset + 1) % 2;
         this.request();
       }, 240);
     } else if (!want && this.#antsTimer) {
@@ -554,7 +554,7 @@ export class Viewport {
 
   destroy(): void {
     this.#input.destroy();
-    this.#vector.clearOverlays();
+    this.vector.clearOverlays();
     this.source.setDisplay(null, null);
     cancelAnimationFrame(this.#frameReq);
     clearInterval(this.#antsTimer);
