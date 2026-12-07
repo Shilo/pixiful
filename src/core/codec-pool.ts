@@ -21,10 +21,17 @@ type Job = {
   reject: (e: unknown) => void;
 };
 
-type Slot = { worker: Worker; job: (Job & { id: number }) | null };
+type Slot = { worker: Worker; job: (Job & { id: number }) | null; deadline?: ReturnType<typeof setTimeout> };
 
 /** Workers are released after this long without work. */
 const IDLE_MS = 5_000;
+
+/**
+ * How long a worker may take to answer a job: 30 s plus 1 s per MiB of input or output, whichever
+ * is larger (a 4K cel takes about half a second). A worker that is alive but silent past it is
+ * stopped, and its job and the queue run on the main thread, so a save or autosave never waits forever.
+ */
+const deadlineMs = (bytes: number, expected = 0) => 30_000 + Math.ceil(Math.max(bytes, expected) / (1 << 20)) * 1_000;
 
 let size = 0;
 let broken = false;
@@ -41,14 +48,21 @@ function poolSize(): number {
 }
 
 function fail(slot: Slot, err: unknown): void {
+  clearTimeout(slot.deadline);
   slot.worker.terminate();
   const at = slots.indexOf(slot);
   if (at < 0) return; // already removed
   slots.splice(at, 1);
-  // A worker that never answered means workers do not run here: everything queued falls back.
+  // A worker that failed or stopped answering means workers do not run (well) here: everything queued falls back.
   broken = true;
   const pending = [slot.job, ...queue.splice(0)].filter((j): j is Job & { id: number } => !!j);
+  slot.job = null;
   for (const j of pending) j.reject(new PoolUnavailable(err instanceof Error ? err.message : "Compression worker unavailable"));
+  // No job comes after this: idle workers stop now (busy ones once they answer and go idle).
+  for (const s of slots.filter((s) => !s.job)) {
+    s.worker.terminate();
+    slots.splice(slots.indexOf(s), 1);
+  }
 }
 
 function spawn(): Slot | null {
@@ -64,6 +78,7 @@ function spawn(): Slot | null {
     proven = true;
     const reply = e.data;
     if (reply && "ready" in reply) return pump();
+    clearTimeout(slot.deadline);
     const job = slot.job;
     slot.job = null;
     if (job) {
@@ -76,6 +91,7 @@ function spawn(): Slot | null {
   };
   // A reply that cannot be deserialized: that job runs on the main thread; the worker stays.
   worker.onmessageerror = () => {
+    clearTimeout(slot.deadline);
     const job = slot.job;
     slot.job = null;
     job?.reject(new PoolUnavailable("A compression worker's reply could not be read"));
@@ -110,7 +126,9 @@ function pump(): void {
       continue;
     }
     const msg: CodecJob = { id, op: job.op, bytes, ...(job.expected !== undefined ? { expected: job.expected } : {}) };
-    slot.worker.postMessage(msg, [bytes.buffer]);
+    const s = slot;
+    s.deadline = setTimeout(() => fail(s, new Error("A compression worker stopped answering")), deadlineMs(bytes.byteLength, job.expected));
+    s.worker.postMessage(msg, [bytes.buffer]);
   }
   if (slots.every((s) => !s.job)) {
     idleTimer = setTimeout(() => {
