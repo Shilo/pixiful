@@ -193,7 +193,7 @@ test("a hidden page frees the below-active cache and the prefetched frames; they
   const p = await docToClient(page, 4, 4);
   await page.mouse.click(p.x, p.y);
   await expect.poll(() => source(page, "prefetched").then((v) => (v as string[]).length)).toBe(2);
-  expect(await source(page, "holdsBelow")).toBe(true);
+  await expect.poll(() => source(page, "holdsBelow")).toBe(true);
   const setHidden = (hidden: boolean) => page.evaluate((hidden) => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
     document.dispatchEvent(new Event("visibilitychange"));
@@ -204,7 +204,9 @@ test("a hidden page frees the below-active cache and the prefetched frames; they
   await setHidden(false);
   await page.mouse.click(p.x + 8, p.y);
   await expect.poll(() => source(page, "prefetched").then((v) => (v as string[]).length)).toBe(2);
-  expect(await source(page, "holdsBelow")).toBe(true);
+  // The neighbours may be prefetched again before the click's stroke is composited (it does not
+  // touch them): the below-active cache comes back with that composite, a frame later.
+  await expect.poll(() => source(page, "holdsBelow")).toBe(true);
 });
 
 test("a frame step to a prefetched frame shows it in the next frame, and keeps the frame it left", async ({ page }) => {
@@ -330,4 +332,47 @@ test("a re-inserted WebGPU editor takes no WebGL context on its way back", async
   expect(w.peak).toBe(0);
   expect(w.shown).not.toContain("webgl2");
   expect(w.shown.at(-1)).toBe("webgpu");
+});
+
+test("the brush cursor follows the predicted pointer; painted pixels and the hover follow only real events", async ({ page }) => {
+  await openDoc(page, "canvas2d");
+  await shadow(page).locator(".stage canvas").press("b"); // Pencil
+  const [a, b, c] = [await docToClient(page, 5, 20), await docToClient(page, 15, 20), await docToClient(page, 30, 35)];
+  await page.evaluate(() => {
+    const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas")!;
+    canvas.addEventListener("pointerdown", (e) => ((window as unknown as { pid: number }).pid = (e as PointerEvent).pointerId), { capture: true });
+  });
+  /** A move to `to` whose browser prediction is `ahead` (synthetic events carry none of their own). */
+  const moveWithPrediction = (to: { x: number; y: number }, ahead: { x: number; y: number }, buttons: number) => page.evaluate(([to, ahead, buttons]) => {
+    const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas")!;
+    const init = { bubbles: true, composed: true, pointerType: "mouse", isPrimary: true, pointerId: (window as unknown as { pid?: number }).pid ?? 1, buttons };
+    const e = new PointerEvent("pointermove", { ...init, clientX: to.x, clientY: to.y });
+    const predicted = new PointerEvent("pointermove", { ...init, clientX: ahead.x, clientY: ahead.y });
+    Object.defineProperty(e, "getPredictedEvents", { value: () => [predicted] });
+    canvas.dispatchEvent(e);
+  }, [to, ahead, buttons] as const);
+  const state = () => page.evaluate(() => {
+    const vp = (document.querySelector("pixiful-editor") as unknown as { ws: { viewport: { vector: { predicted: unknown }; editor: { hover: unknown } } } }).ws.viewport;
+    return { predicted: vp.vector.predicted, hover: vp.editor.hover };
+  });
+  // Hovering: the cursor leads; the hover (status bar, rulers) stays on the real pointer.
+  await moveWithPrediction(a, c, 0);
+  expect(await state()).toEqual({ predicted: { x: 30, y: 35 }, hover: { x: 5, y: 20 } });
+  // Drawing: the prediction never paints.
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await moveWithPrediction(b, c, 1);
+  expect((await state()).predicted).toEqual({ x: 30, y: 35 });
+  await page.mouse.move(b.x, b.y);
+  await page.mouse.up();
+  expect((await state()).predicted).toBeNull();
+  const painted = await page.evaluate(async () => {
+    const el = document.querySelector("pixiful-editor") as unknown as { exportImage(): Promise<Blob> };
+    const bmp = await createImageBitmap(await el.exportImage(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    const ctx = Object.assign(document.createElement("canvas"), { width: bmp.width, height: bmp.height }).getContext("2d")!;
+    ctx.drawImage(bmp, 0, 0);
+    const white = (x: number, y: number) => [...ctx.getImageData(x, y, 1, 1).data].join() === "255,255,255,255";
+    return { stroke: !white(10, 20), predicted: !white(30, 35) };
+  });
+  expect(painted).toEqual({ stroke: true, predicted: false });
 });

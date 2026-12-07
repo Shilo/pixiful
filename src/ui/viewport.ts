@@ -270,6 +270,11 @@ export class Viewport {
     this.disposers.push(() => document.removeEventListener("visibilitychange", onVisibility));
     // Swaps to a better backend wait for the end of a gesture (a demotion never waits).
     this.input.onIdle = () => this.afterGesture();
+    // The brush cursor leads the pointer by its predicted position (an overlay-only frame).
+    this.input.onPredict = (cell) => {
+      this.vector.predicted = cell;
+      this.request();
+    };
     // An editor scrolled out of view releases its GPU backend after a while (see `park`).
     if (typeof IntersectionObserver === "function") {
       this.io = new IntersectionObserver((entries) => this.onIntersection(entries[entries.length - 1]!), { rootMargin: `${OFFSCREEN_MARGIN_PX}px` });
