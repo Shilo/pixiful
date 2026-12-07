@@ -512,7 +512,7 @@ test.describe("app storage", () => {
     await canvas(page).focus();
     await page.keyboard.press("p");
     await expect(prompt(page)).toBeVisible();
-    await expect(shadow(page).locator(".ai-chip")).toHaveText("PixelLab · Fast");
+    await expect(shadow(page).locator(".ai-chip")).toHaveText("PixelLab · Fast", { useInnerText: true });
     await generate(page, "a gem");
     await keepBtn(page).click();
     expect((await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
@@ -653,6 +653,21 @@ test.describe("help around the prompt and the results", () => {
     await page.keyboard.up("\\");
     await expect(before).toHaveAttribute("aria-pressed", "false");
     expect(await probe(page, 10, 10)).toEqual(shown);
+    // Held with the pointer, it reads and looks pressed too (round 5 a11y).
+    const fill = () => before.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await before.hover();
+    const up = await fill();
+    await page.mouse.down();
+    await expect(before).toHaveAttribute("aria-pressed", "true");
+    expect(await probe(page, 10, 10)).not.toEqual(shown);
+    await page.mouse.move(0, 0);
+    await expect(before).toHaveAttribute("aria-pressed", "false");
+    await page.mouse.up();
+    expect(await probe(page, 10, 10)).toEqual(shown);
+    await before.hover();
+    await page.mouse.down();
+    expect(await fill()).not.toBe(up);
+    await page.mouse.up();
     await ed(page).getByRole("button", { name: "Try again" }).click();
     await expect(strip.getByRole("option")).toHaveCount(2);
     await expect(strip.getByRole("option", { name: "Result 2" })).toHaveAttribute("aria-selected", "true");
@@ -684,14 +699,14 @@ test.describe("help around the prompt and the results", () => {
     await hostPage(page, "cost-cheap", { ai: `(window.model.costHint = "≈ $0.01 per image", ${DEFAULT_AI})` });
     await openTool(page);
     await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate, ≈ 1¢");
-    await expect(ed(page).locator(".ai-fee")).toHaveText("≈ 1¢");
-    await expect(ed(page).locator(".ai-go")).toHaveAttribute("data-tip", /≈ 1¢ per image/);
+    await expect(ed(page).locator(".ai-fee")).toHaveText("≈ 1¢", { useInnerText: true });
+    await expect(ed(page).locator(".ai-go")).toHaveAttribute("data-tip", /≈\s1¢ per run/);
     await hostPage(page, "cost-pro", { ai: `(window.model.costHint = "≈ $0.08–0.15 per run", ${DEFAULT_AI})` });
     await openTool(page);
     const go = ed(page).locator(".ai-go");
     await expect(go).toHaveAccessibleName("Generate, ≈ 8–15¢");
     await expect(go).toHaveText("Generate");
-    await expect(ed(page).locator(".ai-fee")).toHaveText("≈ 8–15¢");
+    await expect(ed(page).locator(".ai-fee")).toHaveText("≈ 8–15¢", { useInnerText: true });
     await hostPage(page, "cost-host", { ai: `{ providers: [Object.assign(makeProvider(), { costLabel: "Uses 1 credit" })], notice: false }` });
     await openTool(page);
     await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate, Uses 1 credit");

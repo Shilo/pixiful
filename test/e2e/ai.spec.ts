@@ -631,7 +631,7 @@ test.describe("Generate tool: guards and recovery", () => {
     await page.keyboard.press("Escape");
     await pickModel(page, "Best");
     // The chip names provider and tier; its tip has the price and the balance.
-    await expect(ed.locator(".ai-chip")).toHaveText("PixelLab · Best");
+    await expect(ed.locator(".ai-chip")).toHaveText("PixelLab · Best", { useInnerText: true });
     await expect(ed.locator(".ai-chip")).toHaveAttribute("data-tip", /≈.8–15¢.per.run.·.\$24\.21.credits/);
     // One price format, beside Generate and read with it (ruling 11).
     await expect(ed.locator(".ai-go")).toHaveAccessibleName("Generate, ≈ 8–15¢");
@@ -856,7 +856,7 @@ test.describe("Generate tool: retry and style words", () => {
     // The prompt keeps its 240 px however the bar fills (ruling 6).
     const field = await ed.locator(".ai-prompt").boundingBox();
     expect(field!.width).toBeGreaterThanOrEqual(239);
-    await expect(again).toHaveAccessibleName(/^Try again in [12] s, ≈ 1–2¢$/);
+    await expect(again).toHaveAccessibleName(/^Try again in [12] s, ≈\s1–2¢$/);
     // Still focusable while it counts down, saying why (A6).
     await expect(again).toHaveAttribute("aria-disabled", "true");
     // Enter in the words waits too: nothing is sent before the countdown ends.
@@ -1088,8 +1088,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(models.nth(1)).toHaveAccessibleName("Better");
     await expect(models.nth(2)).toHaveAccessibleName("Best");
     await expect(models.nth(2)).toHaveAttribute("aria-checked", "true");
-    await expect(models.nth(2)).toHaveAttribute("data-tip", /≈ 8–15¢/);
-    await expect(ed.locator("#ai-model-about")).toHaveText(/^The most detail, and slowest\..* · ≈ 8–15¢ per run$/);
+    await expect(models.nth(2)).toHaveAttribute("data-tip", /≈\s8–15¢/);
+    await expect(ed.locator("#ai-model-about")).toHaveText(/^The most detail, and slowest\..* · ≈\s8–15¢ per run$/);
     // One Tab stop for the model choice; arrows move and choose (A1); Esc goes back to the model chip (A3).
     expect(await models.evaluateAll((els) => els.map((el) => (el as HTMLElement).tabIndex))).toEqual([-1, -1, 0]);
     await page.keyboard.press("Escape");
@@ -1101,7 +1101,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await page.keyboard.press("Escape");
     await expect(ed.locator(".options-pop")).toHaveCount(0);
     await expect(ed.locator(".ai-chip")).toBeFocused();
-    await expect(ed.locator(".ai-chip")).toHaveText("PixelLab · Better");
+    await expect(ed.locator(".ai-chip")).toHaveText("PixelLab · Better", { useInnerText: true });
   });
 
   test("‹ › keep focus; Keep hands focus to the drawing so Ctrl+Z undoes it; the hint follows Undo", async ({ page }) => {
@@ -1283,6 +1283,37 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(ed.getByRole("combobox", { name: "Outline" }).locator("option:checked")).toHaveText("No outline");
   });
 
+  test("switching the tier in the chip's popover moves neither the chip, the price, Generate nor the popover", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await start(page);
+    const ed = shadow(page);
+    const chip = ed.locator(".ai-chip");
+    await chip.click();
+    const right = async (sel: string) => { const b = (await ed.locator(sel).first().boundingBox())!; return Math.round(b.x + b.width); };
+    const at = async () => [await right(".ai-chip"), await right(".ai-fee"), await right(".ai-go"), await right(".options-pop"), Math.round((await ed.locator(".options-pop").boundingBox())!.x)];
+    const first = await at();
+    for (const name of ["Better", "Best", "Fast"]) {
+      await ed.getByRole("radio", { name, exact: true }).click();
+      await expect(chip).toHaveAccessibleName(new RegExp(`${name}$`));
+      expect(await at()).toEqual(first);
+    }
+  });
+
+  test("picking an action redraws the open popover, and an armed action shows no model Options (M10)", async ({ page }) => {
+    await start(page);
+    await art(page);
+    const ed = shadow(page);
+    await options(page).click();
+    await ed.getByRole("radio", { name: "Better", exact: true }).click();
+    await expect(ed.locator("#ai-options")).toBeVisible();
+    const more = ed.getByRole("button", { name: "More" });
+    if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+    await ed.getByRole("radio", { name: "Make it move…" }).click();
+    await expect(ed.locator(".options-pop")).toBeVisible();
+    await expect(ed.getByRole("radio", { name: "Make it move…" })).toHaveAttribute("aria-checked", "true");
+    await expect(ed.locator("#ai-options")).toHaveCount(0);
+  });
+
   test("an armed action that every model runs the same way shows its options in the model chip's place", async ({ page }) => {
     const seen = await start(page);
     await art(page);
@@ -1439,7 +1470,15 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await ed.getByRole("option", { name: "Frame 1", exact: true }).click();
     await ed.locator(".stage canvas").focus();
     await page.keyboard.press("p");
-    await pickAction(page, "Edit all frames");
+    // Its row says the same price as the bar will: one price for every part (M11).
+    await options(page).click();
+    const more = ed.getByRole("button", { name: "More" });
+    if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+    const row = ed.getByRole("radio", { name: "Edit all frames…" });
+    await expect(row.locator(".ai-row-price")).toHaveText("≈ 16–30¢");
+    await expect(row).toHaveAccessibleDescription(/≈\s16–30¢$/);
+    await row.click();
+    await page.keyboard.press("Escape");
     // 17 frames at 32 px: 16 per run, so two parts, priced together before anything is sent.
     await expect(ed.locator(".ai-bar .ai-go")).toHaveAccessibleName("Generate, ≈ 16–30¢, runs in 2 parts");
     await generate(page, "give him a red cape");
@@ -1645,7 +1684,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     const rows = ed.locator(".options-pop .ai-row");
     expect(await rows.count()).toBeGreaterThan(4);
     for (const h of await rows.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))) expect(h).toBeLessThanOrEqual(31);
-    await expect(rows.first().locator(".ai-row-price")).toHaveText(/^≈ /);
+    await expect(rows.first().locator(".ai-row-price")).toHaveText(/^≈\s/);
     await page.keyboard.press("Escape");
     await expect(ed.locator(".options-pop")).toHaveCount(0);
   });
@@ -1699,7 +1738,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     const [chipBg, accent] = await chip.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).getPropertyValue("--pixiful-accent-tint")]);
     expect(chipBg).not.toBe(accent.trim());
     await expect(ed.locator(".ai-go .ai-label")).toHaveText("Apply");
-    await expect(ed.locator(".ai-go")).toHaveAccessibleName(/^Apply, ≈ 1¢$/);
+    await expect(ed.locator(".ai-go")).toHaveAccessibleName(/^Apply, ≈\s1¢$/);
     // An action with words is generated from them.
     await chip.getByRole("button", { name: "Clear" }).click();
     await pickAction(page, "Make it move");
@@ -1791,7 +1830,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await prompt(page).click();
     await expect(ed.getByRole("group", { name: "Quick actions" })).toBeVisible();
     // Make it move asks for words first (…); it is offered for a sprite this small (ruling 4). The others run at once.
-    expect(await acts.evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")))).toEqual(["Remove background ≈ 1¢", "Clean up ≈ 1¢", "Make it move… ≈ 2–18¢"]);
+    expect(await acts.evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")))).toEqual(["Remove background ≈\u00a01¢", "Clean up ≈\u00a01¢", "Make it move… ≈\u00a02–9¢"]);
     await acts.filter({ hasText: "Make it move" }).click();
     await expect(ed.getByRole("group", { name: "Action: Make it move" })).toBeVisible();
     await expect(prompt(page)).toBeFocused();

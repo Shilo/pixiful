@@ -26,7 +26,7 @@ const AI_STYLES = /* css */ `
   height: var(--pixiful-ctl); padding: 0 12px; border: 0; border-radius: 999px;
   background: var(--pixiful-fill-2); user-select: text; -webkit-user-select: text; text-overflow: ellipsis;
 }
-.ai-prompt::placeholder { color: var(--pixiful-label-2); }
+.ai-prompt::placeholder { color: var(--pixiful-label-2); text-overflow: ellipsis; }
 .ai-prompt:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 0; }
 /* While it runs the words can't change: no ring, quieter text. */
 .ai-bar .ai-prompt[readonly] { color: var(--pixiful-label-2); outline: none; }
@@ -53,7 +53,7 @@ const AI_STYLES = /* css */ `
 .ai-w1, .ai-wr { white-space: pre; }
 .ai-wr { overflow: hidden; text-overflow: ellipsis; }
 /* A long name shortens inside its chip; a short one is never cut by a rounding pixel. */
-.ai-act > span { max-inline-size: 16ch; padding-inline-end: 1px; }
+.ai-act > span { padding-inline-end: 1px; }
 .ai-chip .dropdown-content { padding-inline-end: 1px; max-inline-size: 18ch; }
 /* While it runs the chip only names the action. */
 .ai-bar[data-phase="running"] .ai-act { padding-inline-end: 12px; }
@@ -62,13 +62,16 @@ const AI_STYLES = /* css */ `
 .ai-act button svg { width: 14px; height: 14px; }
 .ai-chip { flex: 0 1 auto; min-width: min-content; color: var(--pixiful-label-2); font-weight: 500; }
 .ai-chip[aria-expanded="true"] { background: var(--pixiful-fill); color: var(--pixiful-label); }
+.ai-bar[data-phase="running"] .ai-chip:not([aria-expanded="true"]) { background: none; }
 .ai-bar button.primary, .ai-bar button.secondary { flex: none; white-space: nowrap; }
 /* The main button says its word; compact layouts show the wand instead. */
 .ai-bar button.ai-go { flex: none; min-width: var(--pixiful-ctl); }
 .ai-bar .ai-go > svg { display: none; }
 .ai-bar button.primary svg, .ai-bar .ai-again svg { width: 18px; height: 18px; }
 /* Every price in one place: muted, beside the main button (ruling 11). */
-.ai-fee { flex: none; font-size: 11px; color: var(--pixiful-label-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ai-fee { flex: none; display: inline-grid; justify-items: end; font-size: 11px; color: var(--pixiful-label-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Another tier's name or price, unseen: it only holds the label at its widest (see ghosts in ai-surface). */
+.ai-ghost { grid-column: 1 / -1; block-size: 0; overflow: hidden; visibility: hidden; white-space: normal; }
 .ai-status {
   flex: 0 1 auto; display: inline-flex; align-items: center; gap: 8px; min-width: min-content; max-width: 34ch;
   color: var(--pixiful-label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
@@ -93,7 +96,7 @@ const AI_STYLES = /* css */ `
 .ai-bar:is([data-phase="results"], [data-phase="running"]) .ai-prompt { min-inline-size: min(120px, 100%); }
 .ai-nav { display: inline-flex; align-items: center; flex: none; }
 .ai-nav .ai-count, .ai-frames-at { min-inline-size: 6ch; padding: 0 4px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.ai-nav .ai-count { touch-action: none; border-radius: 999px; }
+.ai-nav .ai-count { touch-action: none; border-radius: 999px; min-inline-size: calc(var(--n, 6) * 1ch + 8px); }
 .ai-frames-at { font-weight: 500; color: var(--pixiful-label-2); }
 /* With the thumbnails beside the bar, ‹ › are enough (ruling 8). */
 .ai-bar[data-row] .ai-count { display: none; }
@@ -178,14 +181,12 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar .ai-go > svg { display: inline; }
   .app:not(.ctx-top) .ai-bar .ai-go .ai-label { display: none; }
   .app:not(.ctx-top) .ai-bar .ai-plain { padding: 0 8px; }
-  .app:not(.ctx-top) .ai-nav .ai-count { min-inline-size: 4ch; }
   /* Results live in the bar alone: ‹ n of N ›, Before, Try again, Discard and Keep, never the words (ruling 1), grouped at the end as on a wide bar. */
   .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-prompt { display: none; }
   .app:not(.ctx-top) .ai-bar[data-phase="results"] { justify-content: flex-end; }
   /* An error beside the field shrinks first: the words being fixed stay readable. */
   .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
   .app:not(.ctx-top) .ai-bar[data-phase="running"] .ai-status { inline-size: auto; flex: 1 1 auto; }
-  .app:not(.ctx-top) .ai-act > span { max-inline-size: 12ch; }
 }
 /* A phone: results are 40 px icons, the count "1/4" and Keep, at most 350 px, so the bar always docks (H1); the smallest drop ‹ ›. */
 @container pe (max-width: 455px) {
@@ -193,7 +194,9 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(.ai-again, .ai-discard) .ai-label { display: none; }
   .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-discard > svg { display: inline; }
   .app:not(.ctx-top) .ai-bar .ai-keep { min-width: 64px; }
-  .app:not(.ctx-top) .ai-nav .ai-count { min-inline-size: 40px; padding: 0 2px; }
+  .app:not(.ctx-top) .ai-nav .ai-count { min-inline-size: max(40px, calc(var(--n) * 1ch + 4px)); padding: 0 2px; }
+  /* Its popover is a sheet here, so nothing jumps: the bar keeps the room. */
+  .ai-ghost { display: none; }
 }
 @container pe (max-width: 300px) { .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(.ai-prev, .ai-next) { display: none; } }
 /* The smallest hosts: running shows the state, not the words; an armed chip keeps its ×; Discard drops its word. */
@@ -206,7 +209,6 @@ const AI_STYLES = /* css */ `
   .ai-bar .ai-discard { width: var(--pixiful-ctl); padding: 0 !important; }
   .ai-bar .ai-discard > svg { display: inline; }
   .ai-bar .ai-discard .ai-label { display: none; }
-  .ai-act > span { max-inline-size: 10ch; }
 }
 /* The bar inside the ▾ popover, when the options bar has no room: the prompt, its price and Generate share one row (M2); a problem takes its own. */
 .ai-pop > .ai-bar { display: flex; flex-wrap: wrap; inline-size: auto; margin-block-end: 8px; }

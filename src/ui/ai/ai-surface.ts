@@ -124,6 +124,9 @@ function defaults(list: readonly AiOptionInfo[] = []): Record<string, boolean | 
   return out;
 }
 
+/** Hidden copies of what a label may also read (another tier's name or price): it keeps the widest width, so switching moves nothing. */
+const ghosts = (list: Array<string | null>) => list.map((t) => h("span", { class: "ai-ghost", "aria-hidden": "true" }, t));
+
 /** A bar label in two parts, so it shortens with "…" but never below its first word (round 5; see .ai-w1 in ai-styles). */
 function words(text: string): HTMLElement[] {
   const i = text.search(/\s/);
@@ -317,7 +320,7 @@ class Surface implements AiSurface {
     this.input.addEventListener("blur", () => this.suggest?.close());
     this.rest = h("span", { class: "ai-rest" });
     this.act = h("span", { class: "ai-act", role: "group", hidden: true });
-    this.warn = h("span", { class: "ai-warn", "aria-hidden": "true", hidden: true, html: WARN });
+    this.warn = h("span", { class: "ai-warn", role: "img", "aria-label": "Problem", hidden: true, html: WARN });
     // The separator after the tool's ▾, as in every tool's bar.
     this.bar = h("div", { class: "ai-bar" }, h("span", { class: "sep" }), this.act, this.input, this.warn, this.rest);
     this.float = h("div", { class: "ai-float", role: "group", "aria-label": "Problem", hidden: true });
@@ -743,7 +746,7 @@ class Surface implements AiSurface {
     if (this.phase === "running" || this.starting) return;
     // A provider's rate limit holds every way in (Enter, a quick action), not only Try again, until it counts down.
     const p = this.problem;
-    const wait = p?.retryAt && p.def === this.choice?.def ? Math.ceil((p.retryAt - performance.now()) / 1000) : 0;
+    const wait = p?.def === this.choice?.def ? this.wait(p) : 0;
     if (wait > 0) return this.host.announce(`Try again in ${wait} s`);
     this.starting = true;
     let go: { rt: AiRuntime; params: AiStartParams } | null;
@@ -841,7 +844,7 @@ class Surface implements AiSurface {
     const limit = params.model.editLimits ?? params.model.limits;
     // Runtime failures already carry the plain §10 message; anything else gets one here.
     // A failed run that was still charged says what it cost (round 5).
-    const paid = typeof f.cost?.usd === "number" ? price(undefined, `$${f.cost.usd}`)?.replace("≈ ", "") : f.cost?.units ? `${f.cost.units.amount} ${f.cost.units.unit}` : null;
+    const paid = typeof f.cost?.usd === "number" ? price(undefined, `$${f.cost.usd}`)?.slice(2) : f.cost?.units ? `${f.cost.units.amount} ${f.cost.units.unit}` : null;
     const text = (f.message || failureMessage({ code: f.code ?? "unavailable", retryAfterMs: f.retryAfterMs },
       params.provider.label, { model: model.label, ...(limit && { limit: { width: limit.maxWidth, height: limit.maxHeight } }) })) + (paid ? ` It cost ${paid}.` : "");
     // A host provider has no key to fix: its own message says what to do.
@@ -1502,7 +1505,7 @@ class Surface implements AiSurface {
     if (a && !this.act.hidden && this.act.dataset.id !== a.id) {
       this.act.dataset.id = a.id;
       this.act.setAttribute("aria-label", `Action: ${a.label}`);
-      this.act.replaceChildren(h("span", {}, ...words(a.label)), h("button", { type: "button", class: "icon", "aria-label": "Clear",
+      this.act.replaceChildren(h("span", {}, ...words(a.label)), h("button", { type: "button", class: "icon", "aria-label": `Clear ${a.label}`,
         "data-tip": tip("Clear", undefined, "Back to Draw from words"), html: icon("close"),
         onclick: () => { this.pickAction(null); this.focusPrompt(); } }));
     } else if (!a) delete this.act.dataset.id;
@@ -1514,15 +1517,20 @@ class Surface implements AiSurface {
     const parts: Array<HTMLElement | null> = [];
     const status = (text: string, cls = "", lead?: HTMLElement) => h("span", { class: `ai-status ${cls}`.trim() }, lead ?? null, h("span", {}, ...words(text)));
     const n = this.parts(a);
-    const fee = choice ? price(choice.def.costLabel, (a ?? choice.model).costHint, n) : null;
+    const fee = this.fee();
     /** The price, muted, beside the main button in every layout (ruling 11); a run in parts says so. */
-    const feeEl = (text: string | null, k = n) => (text ? h("span", { class: "ai-fee", "aria-hidden": "true" }, k > 1 ? `${text} · ${k} parts` : text) : null);
+    const tiers = (choice && this.catalog.find((x) => x.def === choice.def)?.models) || [];
+    const feeEl = (text: string | null, k = n) => (text ? h("span", { class: "ai-fee", "aria-hidden": "true" }, k > 1 ? `${text} · ${k} parts` : text,
+      ...(a || k > 1 ? [] : ghosts(tiers.map((m) => this.fee(null, { def: choice!.def, model: m }))))) : null);
     // One card for what went wrong (or can't run), its fixes as buttons; the field shows a ⚠ (ruling 5).
     const p = this.problem;
     const lim = phase === "idle" && !p ? this.limit : null;
     const float: HTMLElement[] = [];
     if (phase !== "running" && (p || lim)) {
-      float.push(h("p", { class: "ai-float-text", id: "ai-float-text" }, p ? (p.tip ? `${p.text} ${p.tip}` : p.text) : lim!.text));
+      // A rate limit counts down here as on Try again, from the same second (round 5).
+      const w = this.wait(p);
+      const said = p?.retryAt ? p.text.replace(/ in \d+ seconds/, w > 0 ? ` in ${w} s` : "") : p?.text;
+      float.push(h("p", { class: "ai-float-text", id: "ai-float-text" }, p ? (p.tip ? `${said} ${p.tip}` : said!) : lim!.text));
       if (p?.fix === "key") float.push(this.button("Fix key", "secondary ai-fix", () => this.setup(p.def, "AI providers")));
       else if (p?.fix === "console") float.push(h("a", { class: "secondary ai-fix", href: p.def.links!.console!, target: "_blank", rel: "noopener noreferrer" }, `Open ${p.def.label}`));
       if (p ? p.code === "too-large" : lim!.code === "too-large" && !/at least/.test(lim!.text)) float.push(...this.sizeFix());
@@ -1557,10 +1565,10 @@ class Surface implements AiSurface {
       }
       const name = this.modelName(choice);
       b.setAttribute("aria-label", `Model: ${name}`);
-      b.firstElementChild!.replaceChildren(...words(name));
+      b.firstElementChild!.replaceChildren(...words(name), ...ghosts(tiers.map((m) => this.modelName({ def: choice.def, model: m }))));
       // Name, then one line: the price, the balance when known, and where the rest is. A price never breaks across lines.
       const left = this.accounts.get(choice.def.id);
-      b.dataset.tip = tip(name, undefined, [this.costLine(), left, "options in ▾"].filter(Boolean).map((x) => x!.replace(/ /g, "\u00a0")).join(" · "));
+      b.dataset.tip = tip(name, undefined, [this.costLine(), left].filter(Boolean).map((x) => x!.replace(/ /g, "\u00a0")).join(" · "));
       return b;
     };
     const deselect = () => this.host.editor.selection && phase === "idle"
@@ -1608,6 +1616,7 @@ class Surface implements AiSurface {
             else this.keep();
           }) as EventListener });
         const count = h("button", { type: "button", class: "ai-count", "aria-label": `Result ${this.at + 1} of ${n}, show all`, "aria-expanded": String(this.sheet),
+          style: `--n:${String(n).length * 2 + (narrow ? 1 : 4)}`,
           "data-tip": tip("Show all results", undefined, "Hold to see the picture before"), onclick: () => this.openSheet(!this.sheet) }, `${this.at + 1}${narrow ? "/" : " of "}${n}`);
         this.holdToCompare(count);
         parts.push(h("span", { class: "ai-nav", role: "group", "aria-label": "Results" }, step(-1, "Previous", "←"), count, step(1, "Next", "→")));
@@ -1637,7 +1646,7 @@ class Surface implements AiSurface {
       const retry = p?.fix === "retry";
       const lp = this.lastParams;
       const k = retry && lp ? this.parts(lp.action) : n;
-      parts.push(chip(), feeEl(retry && lp ? price(lp.provider.costLabel, (lp.action ?? lp.model).costHint, k) : fee, k), retry ? this.again(p, true) : go(), deselect());
+      parts.push(chip(), deselect(), feeEl(retry && lp ? this.fee(lp.action, { def: lp.provider, model: lp.model }) : fee, k), retry ? this.again(p, true) : go());
     }
     // In the popover (no room for the bar) everything is said in place.
     if (this.barInPop) parts.push(...float.splice(0));
@@ -1659,7 +1668,11 @@ class Surface implements AiSurface {
     if (!this.active) return;
     const set = this.changed();
     this.host.app.classList.toggle("ai-set", set.length > 0);
-    for (const b of this.host.app.querySelectorAll<HTMLElement>(".tool-options-trigger")) b.dataset.tip = tip("Tool options", undefined, set.length ? `Generate · ${set.join(", ")}` : "Generate");
+    for (const b of this.host.app.querySelectorAll<HTMLElement>(".tool-options-trigger")) {
+      b.dataset.tip = tip("Tool options", undefined, set.length ? `Generate · ${set.join(", ")}` : "Generate");
+      // Its description says them too, not only its tip.
+      this.host.describe(b.parentElement!);
+    }
   }
 
   /** The card beside the bar: shown with content while Generate is the tool and the bar is in the options bar. */
@@ -1684,8 +1697,8 @@ class Surface implements AiSurface {
   /** Try again: the same request; a wait counts down, focusable (A6). `primary` when it is the fix for a failure. */
   private again(p?: Problem | null, primary = false): HTMLElement {
     const lp = this.lastParams;
-    const fee = lp ? price(lp.provider.costLabel, (lp.action ?? lp.model).costHint, this.parts(lp.action)) : null;
-    const wait = p?.retryAt ? Math.ceil((p.retryAt - performance.now()) / 1000) : 0;
+    const fee = lp ? this.fee(lp.action, { def: lp.provider, model: lp.model }) : null;
+    const wait = this.wait(p);
     const label = wait > 0 ? `Try again in ${wait} s` : "Try again";
     // What it repeats: an action without words runs again; words only when they are what was sent (L6).
     const about = lp?.action?.prompt === "none" ? "Run again" : lp?.prompt ? "Another result with the same words" : "Run again with these settings";
@@ -1793,15 +1806,31 @@ class Surface implements AiSurface {
       && (a.limits?.minSide ?? 0) <= Math.min(doc.width, doc.height) && (a.limits?.minArea ?? 0) <= doc.width * doc.height);
   }
 
-  /** The price in one format, with what it is for ("≈ 1–2¢ per image"), or who bills when there is no amount. */
+  /** The price in one format, with what it is for ("≈ 1–2¢ per run"), or who bills when there is no amount. */
   private costLine(): string {
     const c = this.choice;
     if (!c) return "";
-    const hint = (this.action ?? c.model).costHint;
     const n = this.parts();
-    const fee = price(c.def.costLabel, hint, n);
-    const line = fee ? `${fee}${c.def.costLabel ? "" : / per \w+/.exec(hint ?? "")?.[0] ?? ""}` : hint ?? `Billed by ${c.def.label}`;
+    const fee = this.fee();
+    const line = fee ? `${fee}${c.def.costLabel ? "" : " per run"}` : (this.action ?? c.model).costHint ?? `Billed by ${c.def.label}`;
     return n > 1 ? `${line} · Runs in ${n} parts` : line;
+  }
+
+  /**
+   * Every price of a run, from one place (M11): `a` (else the model) on this animation, times the
+   * runs it takes in parts; for an action billed by the frames it makes (a "frames" option), its
+   * estimate goes up to the frames it would make now, not the most it can.
+   */
+  fee(a: AiActionInfo | null = this.action, c: Choice | null = this.choice): string | null {
+    if (!c) return null;
+    const f = a?.options?.find((o) => o.id === "frames" && o.max);
+    const v = f && Number((a === this.action ? this.values : this.optionValues.get(a!.id))?.[f.id] ?? f.default);
+    return price(c.def.costLabel, (a ?? c.model).costHint, this.parts(a), v ? v / f!.max! : 1);
+  }
+
+  /** The seconds a rate limit still holds (0 when it doesn't): Try again and the card count the same. */
+  private wait(p?: Problem | null): number {
+    return p?.retryAt ? Math.ceil((p.retryAt - performance.now()) / 1000) : 0;
   }
 
   /** True when every model of the chosen provider that offers `a` offers the same action (the model doesn't change it). */
@@ -1896,13 +1925,12 @@ class Surface implements AiSurface {
   /** The Quick actions for the art: Remove background and Clean up, and Make it move for frames or a sprite. */
   private quickActions(): Array<{ id: string; label: string; price: string }> {
     const doc = this.host.editor.doc;
-    const c = this.choice!;
     const list = this.actions();
     const ids = ["remove-background", "clean-up", ...(doc.frames.length > 1 || Math.max(doc.width, doc.height) <= 256 ? ["animate"] : [])];
     return ids.flatMap((id) => {
       const a = list.find((x) => x.id === id);
       // One that asks for words says so with an ellipsis; one this art can't take isn't offered.
-      return a && !this.refusal(a) ? [{ id, label: a.prompt === "none" ? a.label : `${a.label}…`, price: price(c.def.costLabel, a.costHint) ?? "" }] : [];
+      return a && !this.refusal(a) ? [{ id, label: a.prompt === "none" ? a.label : `${a.label}…`, price: this.fee(a) ?? "" }] : [];
     }).slice(0, 3);
   }
 
@@ -1976,7 +2004,7 @@ class Surface implements AiSurface {
       : p.code === "timeout" ? `${p.def.label} didn't answer in time. It may be busy; try again in a few minutes.` : null;
     this.host.dialog("Details", h("div", { style: "display:grid;gap:8px" }, hint ? h("p", { style: "margin:0" }, hint) : null,
       h("p", { style: "margin:0;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;color:var(--pixiful-label-2)" }, p.detail ?? "")),
-    [{ label: "Close", primary: true, run: () => {} }]);
+    [{ label: "Copy", run: () => (void navigator.clipboard?.writeText(p.detail ?? "").catch(() => {}), false) }, { label: "Close", primary: true, run: () => {} }]);
   }
 
   // ---------------------------------------------------------------- the ▾ popover

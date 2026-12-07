@@ -9,7 +9,7 @@ import type { AiActionInfo, AiModelInfo, AiOptionInfo, AiProviderDefinition } fr
 import { h, tip } from "../dom.js";
 import { icon } from "../icons.js";
 import type { AiHost } from "./ai-surface.js";
-import { oneClick, price } from "./ai-hints.js";
+import { oneClick } from "./ai-hints.js";
 
 /** Its styles, adopted by the surface when this part loads. */
 export const POP_CSS = /* css */ `
@@ -31,10 +31,10 @@ export const POP_CSS = /* css */ `
 /* Can't run on this box or canvas: it stays readable (AA), and its tip says why. */
 .ai-row[aria-disabled="true"] { cursor: default; }
 .ai-row[aria-disabled="true"] .ai-row-label { color: var(--pixiful-label-2); }
-@media (pointer: coarse) { .ai-row { min-height: 44px; } }
+@media (pointer: coarse) { .ai-row, .ai-more { min-height: 44px; } }
 /* The chosen model in one plain line: what you get and the price. */
 .ai-about { margin: 0; padding: 0 10px 4px; font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
-.ai-more { width: 100%; min-height: 30px; height: auto; padding: 0 10px; gap: 10px; justify-content: space-between; text-align: start; border-radius: 10px; }
+.ai-more { width: 100%; min-height: 32px; height: auto; padding: 0 10px; gap: 10px; justify-content: space-between; text-align: start; border-radius: 10px; }
 .ai-more .ai-row-about { font-size: 12px; color: var(--pixiful-label-2); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-more-chevron { flex: none; display: inline-flex; color: var(--pixiful-label-2); transition: rotate var(--pixiful-dur) var(--pixiful-ease); }
 .ai-more-chevron svg { width: 16px; height: 16px; }
@@ -88,6 +88,8 @@ export interface PopSurface {
   modelOptions(): readonly AiOptionInfo[];
   actions(): AiActionInfo[];
   refusal(a: AiActionInfo): string | null;
+  /** The price of a run of `a` (else the model), as the bar says it: parts and frames included (M11). */
+  fee(a?: AiActionInfo | null, c?: Choice | null): string | null;
   choose(c: Choice): void;
   runNow(a: AiActionInfo): void;
   pickAction(a: AiActionInfo | null): void;
@@ -157,7 +159,7 @@ export function renderPop(s: PopSurface): void {
    * accessible description, and so is the reason it can't run here (ruling 3, 14).
    */
   const row = (label: string, checked: boolean | null, about: string | undefined, cost: string | null, run: () => void, why?: string | null) => {
-    const d = said(why ?? about);
+    const d = said([why ?? about, cost].filter(Boolean).join(" "));
     return h("button", { type: "button", class: "ai-row", ...(checked === null ? { "data-now": "" } : { role: "radio", "aria-checked": String(checked) }), "aria-label": label,
       "data-tip": tip(label, undefined, why ?? about ?? ""), ...(d && { "aria-describedby": d[0] }), ...(why && { "aria-disabled": "true" }),
       onclick: () => (why ? s.host.announce(why) : run()) },
@@ -168,30 +170,29 @@ export function renderPop(s: PopSurface): void {
     h("button", { type: "button", class: "ai-more", id, "aria-expanded": String(open), onclick: () => (toggle(), s.renderPop()) },
       h("span", {}, h("span", { class: "ai-row-label", id: `${id}-label` }, label), about ? h("span", { class: "ai-row-about" }, about) : null),
       h("span", { class: "ai-more-chevron", html: icon("chevronDown") }));
-  const cost = (def: AiProviderDefinition, hint: string | undefined) => price(def.costLabel, hint);
+  /** A description and its price on one line, without ". ·". */
+  const line = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(" · ").replace(". ·", " ·");
   if (!s.runtime) out.push(h("p", { class: "ai-note" }, "Getting ready…"));
   else if (!s.catalog.length) out.push(h("p", { class: "ai-note" }, s.broken[0]?.text ?? (s.hostOnly ? "AI isn't available right now." : "Add a key to start.")));
   else {
     // Settings first: the model, listed flat per provider in their order, then its options and Colors.
     const c = s.choice;
     const one = s.catalog.length === 1 && s.catalog[0]!.models.length > 1 && short(s.catalog[0]!.models.map((m) => m.label));
-    const about = c ? h("p", { class: "ai-about", id: "ai-model-about" }, [c.model.description, (() => {
-      const p = cost(c.def, c.model.costHint);
-      return p ? `${p}${c.def.costLabel ? "" : / per \w+/.exec(c.model.costHint ?? "")?.[0] ?? ""}` : c.model.costHint;
-    })()].filter(Boolean).join(" · ")) : null;
+    const p = s.fee(null);
+    const about = c ? h("p", { class: "ai-about", id: "ai-model-about" }, line(c.model.description, p ? `${p}${c.def.costLabel ? "" : " per run"}` : c.model.costHint)) : null;
     if (one) {
       // One provider's tiers side by side ("Fast | Better | Best"), as every tool's segments are.
       const { def, models } = s.catalog[0]!;
       out.push(h("div", { class: "op-row" }, h("span", { class: "ai-section", id: "ai-models" }, "Model"), h("span", { class: "op-ctl" },
         h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "ai-models", "aria-describedby": "ai-model-about", "data-choice": "model" }, ...models.map((m) =>
           h("button", { type: "button", role: "radio", "aria-checked": String(c?.model === m), "aria-label": m.label,
-            "data-tip": tip(m.label, undefined, [m.description, cost(def, m.costHint)].filter(Boolean).join(" · ")), onclick: () => s.choose({ def, model: m }) }, m.label))))), about);
+            "data-tip": tip(m.label, undefined, line(m.description, s.fee(null, { def, model: m }))), onclick: () => s.choose({ def, model: m }) }, m.label))))), about);
     } else {
       out.push(h("div", { class: "ai-section", id: "ai-models" }, "Model"));
       const group = h("div", { role: "radiogroup", "aria-labelledby": "ai-models", class: "ai-pop", "data-choice": "model" });
       for (const { def, models } of s.catalog) {
         for (const m of models) {
-          group.append(row(s.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, c?.def === def && c.model === m, m.description, cost(def, m.costHint), () => s.choose({ def, model: m })));
+          group.append(row(s.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, c?.def === def && c.model === m, m.description, s.fee(null, { def, model: m }), () => s.choose({ def, model: m })));
           // The chosen one says what it gives under it.
           if (c?.model === m && about) group.append(about);
         }
@@ -199,7 +200,7 @@ export function renderPop(s: PopSurface): void {
       out.push(group);
     }
     // Only the options this request sends (a model's style words don't reach a whole-layer edit).
-    const modelOptions = s.modelOptions();
+    const modelOptions = s.action ? [] : s.modelOptions();
     if (modelOptions.length) {
       // The model's settings stay folded: most people only describe what they want.
       const open = s.optionsOpen;
@@ -229,7 +230,7 @@ export function renderPop(s: PopSurface): void {
           const gid = `ai-g-${name}`;
           const radios = h("div", { role: "radiogroup", "aria-labelledby": gid, class: "ai-pop" });
           for (const a of members) {
-            const p = cost(c!.def, a.costHint);
+            const p = s.fee(a);
             // No words and no options: the row runs at once (Stop still stops it), at its price.
             // Anything else is chosen first (an ellipsis says so), shows its options, and runs from the bar (L4).
             // One this canvas or box can't take says why in its tip, and does nothing.
