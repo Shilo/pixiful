@@ -124,6 +124,8 @@ export class WebGL2Backend implements GpuBackend {
       // The context of an editor that went away: no context creation, compile or link.
       ({ layer: this.layer, canvas: this.canvas, gl: this.gl, maxTextureSize: this.maxTextureSize, maxScreen: this.maxScreen } = kept);
       ({ loc: this.loc, empty: this.empty, map: this.map, fbo: this.fbo, maxArea: this.maxArea } = kept);
+      // Shown, whatever the editor before left it as.
+      this.layer.style.display = "";
       if (!this.fits(opts.docWidth, opts.docHeight)) {
         this.destroy(); // kept again for an editor whose document fits
         throw new BackendRefused("webgl2", "texture-size");
@@ -470,10 +472,11 @@ export class WebGL2Backend implements GpuBackend {
     this.offs.length = 0;
     const gl = this.gl;
     // A working context with its program built is kept for the next editor (see `keepSpare`),
-    // unless the page is hidden (a hidden page frees its GPU memory), one is kept already, or the
-    // editor is parked (its reserved slot already stands for the context it will take back).
+    // unless the page is hidden (a hidden page frees its GPU memory), one is kept already, the
+    // editor is parked (its reserved slot already stands for the context it will take back), or
+    // its canvas stands by hidden (shrunk to 1 × 1 under Canvas 2D, for a screen too large for it).
     const reuse = !this.lost && !!this.loc && !gl.isContextLost() && globalThis.document?.visibilityState !== "hidden" && !spare &&
-      !this.registry.reserved?.has(this.key);
+      !this.registry.reserved?.has(this.key) && this.layer.style.display !== "none";
     if (reuse) {
       // Only the program, the 1 × 1 stand-in, the lookup and the copy framebuffers stay.
       for (const t of [this.art, ...this.onion, ...this.kept.values()]) if (t) gl.deleteTexture(t);

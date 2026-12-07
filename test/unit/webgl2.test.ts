@@ -24,6 +24,8 @@ const MAX_VIEWPORT_DIMS = 0x0d3a;
 const UNMASKED_RENDERER_WEBGL = 0x9246;
 
 let fake: FakeGl;
+/** `visibilitychange` listeners on the fake document. */
+let onVisibility: Array<() => void> = [];
 
 /** A context that records every call; constants are their names, objects are fresh tokens. */
 function fakeContext(canvas: { width: number; height: number }): unknown {
@@ -91,7 +93,11 @@ beforeEach(() => {
     calls: [], linkOk: true, drawingBufferWidth: Infinity, drawingBufferHeight: Infinity, extensions: [], lost: false,
     params: { [RENDERER]: "WebKit WebGL", [MAX_TEXTURE_SIZE]: 4096, [MAX_VIEWPORT_DIMS]: [4096, 4096], [UNMASKED_RENDERER_WEBGL]: "ANGLE (NVIDIA GeForce)" },
   };
-  (globalThis as Record<string, unknown>).document = { createElement: element };
+  onVisibility = [];
+  (globalThis as Record<string, unknown>).document = {
+    createElement: element,
+    addEventListener: (type: string, fn: () => void) => void (type === "visibilitychange" && onVisibility.push(fn)),
+  };
 });
 
 afterEach(() => {
@@ -334,6 +340,27 @@ describe("WebGL2Backend", () => {
     expect(registry.spares?.size).toBe(0);
     // Nothing is freed for the spare's sake when no slot is free: a new editor is refused, as before.
     expect(() => create({ registry })).toThrow(BackendRefused);
+  });
+
+  it("keeps no spare of a canvas standing by hidden, and shows a spare it adopts", () => {
+    const registry = contextRegistry({});
+    // Standing by under Canvas 2D (a screen too large for it): hidden and shrunk to 1 × 1.
+    const standing = create({ registry });
+    standing.backend.setVisible(false);
+    fake.calls.length = 0;
+    standing.backend.destroy();
+    expect(names()).toContain("loseContext");
+    expect(registry.spares?.size ?? 0).toBe(0);
+    expect(registry.live.size).toBe(0);
+    // A spare whose layer was hidden after it was kept is shown again by the editor adopting it.
+    const removed = create({ registry });
+    removed.backend.destroy();
+    expect(registry.spares?.size).toBe(1);
+    const layer = (removed.backend as unknown as { layer: { style: { display?: string } } }).layer;
+    layer.style.display = "none";
+    const next = create({ registry });
+    expect((next.backend as unknown as { layer: unknown }).layer).toBe(layer);
+    expect(layer.style.display).toBe("");
   });
 
   it("gives the spare's slot to a parked editor returning to a full budget", () => {

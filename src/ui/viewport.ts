@@ -229,6 +229,8 @@ export class Viewport {
     else this.gpuAllowed = false;
     this.suspended = asleep;
     this.source.setPrefetch(!asleep);
+    // A GPU backend shows its canvas (an adopted spare context may have stood by hidden).
+    gpu?.setVisible(true);
     this.backend = asleep ? idleBackend(() => this.canvas.getContext("2d")!) : gpu ?? this.makeCanvas2D();
     this.source.alloc(this.backend);
     stage.dataset.renderer = this.backend.kind;
