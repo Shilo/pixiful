@@ -617,7 +617,7 @@ el.options = { /* … */,
 
 The key dialog ("AI providers", the only other modal):
 
-- one row per definition, with a status: *Not set*, *Checking…*, *Ready · $24.21 credits* or *Rejected*;
+- one row per definition, with a status: *Not set*, *Checking…*, *Ready · $24.21 credits* or *Rejected* (*New key rejected* when a key is already saved: the field then says "That new API key didn't work with PixelLab. The saved key is kept.", round 5);
 - the flow is paste → **Check** (`verify`) → Save;
 - **Remove**, plus "Get a key" (`key.getUrl`), Terms and Privacy links;
 - the input is `type="password"`, `autocomplete="off"` and `spellcheck="false"`, and sits in no `<form action>`. It is cleared after saving. A saved key is displayed only as "••••" plus its last 4 characters.

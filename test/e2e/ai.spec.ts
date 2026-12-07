@@ -175,6 +175,23 @@ test.describe("Generate tool", () => {
     await expect(dialog.locator(".error-text")).toBeEmpty();
   });
 
+  test("a rejected replacement key says the new key failed and the saved one is kept", async ({ page }) => {
+    let reject = false;
+    await mockProviders(page, (req) => (reject && req.path.endsWith("/balance") ? { status: 401, json: { detail: "Invalid token" } } : defaultReply(req)));
+    await openApp(page);
+    await setUpKey(page, "PixelLab", KEY);
+    const ed = shadow(page);
+    reject = true;
+    await ed.getByRole("button", { name: "Tool options" }).first().click();
+    await ed.getByRole("button", { name: "AI providers…" }).click();
+    const providers = ed.getByRole("dialog", { name: "AI providers" });
+    await keyField(page).fill("pl-test-OTHER-0000");
+    await providers.getByRole("button", { name: "Check and save" }).click();
+    await expect(providers.getByRole("alert")).toHaveText("That new API key didn't work with PixelLab. The saved key is kept.");
+    await expect(providers.getByText("New key rejected")).toBeVisible();
+    await expect(providers.getByText("Saved · ends in …1234")).toBeVisible();
+  });
+
   test("the notice shows once; Cancel sends nothing; create, Keep draws into the blank layer and Undo clears it", async ({ page }) => {
     const seen = await mockProviders(page);
     await savedKeyWithoutNotice(page);

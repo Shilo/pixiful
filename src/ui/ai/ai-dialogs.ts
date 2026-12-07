@@ -333,12 +333,15 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
           return false;
         }
       } catch (e) {
-        statuses.set(d.id, { state: "rejected", text: "Rejected" });
+        // With a key saved, only the typed one failed: the saved key stays and goes on working.
+        const replacing = !!has.get(d.id);
+        statuses.set(d.id, { state: "rejected", text: replacing ? "New key rejected" : "Rejected" });
         syncStatuses();
         input.select();
         const code = (e as { code?: string } | null)?.code;
-        return problem(code === "auth" || code === "forbidden" ? `That API key didn't work with ${d.label}.`
-          : (e as { message?: string } | null)?.message || `Couldn't check the API key with ${d.label}.`);
+        const kept = replacing ? " The saved key is kept." : "";
+        return problem(code === "auth" || code === "forbidden" ? `That ${replacing ? "new " : ""}API key didn't work with ${d.label}.${kept}`
+          : ((e as { message?: string } | null)?.message || `Couldn't check the API key with ${d.label}.`) + kept);
       } finally {
         checking = false;
         if (b) b.style.minWidth = "";
