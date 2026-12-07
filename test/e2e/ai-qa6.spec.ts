@@ -619,3 +619,40 @@ test.describe("Generate round 6 QA: what a run cost", () => {
     await expect.poll(() => tip.locator(".tip-about").textContent().catch(() => "")).toMatch(line);
   });
 });
+
+/** How far the price's own text starts past the field's end. */
+async function feeGap(page: Page): Promise<number> {
+  const field = (await prompt(page).boundingBox())!;
+  const left = await shadow(page).locator(".bar.ctx .ai-fee").evaluate((el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el.firstChild!);
+    return r.getBoundingClientRect().left;
+  });
+  return left - (field.x + field.width);
+}
+
+test.describe("Generate round 6 QA: the model's name and the price", () => {
+  test('"PixelLab · Fast" is evenly spaced and the price keeps clear of the field (D8)', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    const ed = shadow(page);
+    expect(await feeGap(page)).toBeGreaterThanOrEqual(6);
+    // The name's words sit together: the room another tier's name holds goes after them.
+    const gap = await ed.locator(".bar.ctx .ai-chip .dropdown-content").evaluate((el) => {
+      const r = document.createRange();
+      r.selectNodeContents(el.querySelector(".ai-w1")!.firstChild!);
+      const w1 = r.getBoundingClientRect().right;
+      r.selectNodeContents(el.querySelector(".ai-wr")!.firstChild!);
+      return r.getBoundingClientRect().left - w1;
+    });
+    expect(gap).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe("Generate round 6 QA: the price on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  test("the price keeps clear of the field (D8)", async ({ page }) => {
+    await start(page);
+    expect(await feeGap(page)).toBeGreaterThanOrEqual(6);
+  });
+});

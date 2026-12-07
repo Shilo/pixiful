@@ -80,7 +80,8 @@ const AI_STYLES = /* css */ `
 .ai-wr { overflow: hidden; text-overflow: ellipsis; }
 /* A long name shortens inside its chip; a short one is never cut by a rounding pixel. */
 .ai-act > span { padding-inline-end: 1px; }
-.ai-chip .dropdown-content { padding-inline-end: 1px; max-inline-size: 18ch; }
+/* The room another tier's name holds goes after the name, never between its words ("PixelLab · Fast"; round 6 QA, D8). */
+.ai-chip .dropdown-content { padding-inline-end: 1px; max-inline-size: 18ch; grid-template-columns: max-content minmax(0, 1fr); }
 /* While it runs the chip only names the action. */
 .ai-bar:is([data-phase="running"], [data-phase="results"]) .ai-act { padding-inline-end: 12px; }
 .ai-bar:is([data-phase="running"], [data-phase="results"]) .ai-act button { display: none; }
@@ -99,6 +100,8 @@ const AI_STYLES = /* css */ `
 .ai-bar button.primary svg, .ai-bar .ai-again svg { width: 18px; height: 18px; }
 /* Every price in one place, beside the main button (ruling 11); legible at 12 px in label color (round 6). */
 .ai-fee { flex: none; display: inline-grid; justify-items: end; font-size: 12px; color: var(--pixiful-label); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The price never touches the field's end (round 6 QA, D8); the smallest hosts keep every pixel for the field. */
+@container pe (min-width: 301px) { .ai-fee { padding-inline-start: 4px; } }
 /* Another tier's name or price, unseen: it only holds the label at its widest (see ghosts in ai-surface). */
 .ai-ghost { grid-column: 1 / -1; block-size: 0; overflow: hidden; visibility: hidden; white-space: normal; }
 .ai-status {
