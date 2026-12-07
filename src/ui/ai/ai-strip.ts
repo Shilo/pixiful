@@ -81,7 +81,7 @@ export interface Strip {
 }
 
 export function createStrip(host: StripHost): Strip {
-  const strip = h("div", { class: "ai-strip", role: "listbox", "aria-label": "Results", "aria-orientation": "horizontal" });
+  const strip = h("div", { class: "ai-strip", "data-keep-clear": "", role: "listbox", "aria-label": "Results", "aria-orientation": "horizontal" });
   const thumbs = new WeakMap<object, HTMLCanvasElement>();
   let shown: readonly unknown[] | null = null;
   let waiting = false;

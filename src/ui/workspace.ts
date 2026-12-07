@@ -1443,7 +1443,7 @@ export class Workspace {
    * after a short hover, or at once when the person moves focus with the keyboard
    * (Tab, the arrows, Home, End), never when the editor moves it (a popover opening,
    * after Keep). Touch has no hover, so nothing shows there; every control keeps
-   * its accessible name. A tip never covers a message in the toast lane.
+   * its accessible name. A tip never covers a message in the toast lane, nor a [data-keep-clear] surface.
    */
   private bindTips(): void {
     const el = this.els.tip;
@@ -1482,10 +1482,12 @@ export class Workspace {
         y = a.bottom - box.top + 8;
         if (y + hh > box.height - 8) y = a.top - box.top - hh - 8;
       }
-      // Clear of a message in the toast lane: the other side of the control, else no tip.
+      // Clear of a message in the toast lane, or a surface that asks to stay clear (the AI
+      // problem card and results) unless the control is in it: the other side, else no tip.
       const left = Math.max(8, Math.min(box.width - w - 8, x));
       const fit = (top: number) => Math.max(8, Math.min(box.height - hh - 8, top));
-      const covers = (top: number) => [...this.els.feedback.children].some((c) => {
+      const clearOf = [...this.els.feedback.children, ...[...app.querySelectorAll("[data-keep-clear]")].filter((c) => !c.contains(target))];
+      const covers = (top: number) => clearOf.some((c) => {
         const r = (c as HTMLElement).offsetHeight ? c.getBoundingClientRect() : null;
         return !!r && r.left - box.left < left + w && r.right - box.left > left && r.top - box.top < top + hh && r.bottom - box.top > top;
       });
