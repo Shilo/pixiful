@@ -920,6 +920,8 @@ test.describe("Generate tool: retry and style words", () => {
     await expect(ed.locator(".ai-bar .ai-go.ai-again")).toHaveAccessibleName(/^Retry in \d+ s/);
     // Live: 26 px left while "Try again in 18 s" counted down.
     await still();
+    // The card's last line never holds its seconds alone ("19 s.").
+    await expect(ed.locator(".ai-float-text")).toHaveCSS("text-wrap", /pretty/);
     await page.screenshot({ path: info.outputPath("1280-countdown.png") });
   });
 

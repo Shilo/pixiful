@@ -1533,7 +1533,8 @@ class Surface implements AiSurface {
     if (phase !== "running" && (p || lim)) {
       // A rate limit counts down here as on Try again, from the same second (round 5).
       const w = this.wait(p);
-      const said = p?.retryAt ? p.text.replace(/ in \d+ seconds/, w > 0 ? ` in ${w} s` : "") : p?.text;
+      // "19 s" never parts at the line's end (round 5).
+      const said = p?.retryAt ? p.text.replace(/ in \d+ seconds/, w > 0 ? ` in ${w}\u00a0s` : "") : p?.text;
       float.push(h("p", { class: "ai-float-text", id: "ai-float-text" }, p ? (p.tip ? `${said} ${p.tip}` : said!) : lim!.text));
       if (p?.fix === "key") float.push(this.button("Fix key", "secondary ai-fix", () => this.setup(p.def, "AI providers")));
       else if (p?.fix === "console") float.push(h("a", { class: "secondary ai-fix", href: p.def.links!.console!, target: "_blank", rel: "noopener noreferrer" }, `Open ${p.def.label}`));

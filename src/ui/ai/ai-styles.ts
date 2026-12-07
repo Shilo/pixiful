@@ -124,7 +124,7 @@ const AI_STYLES = /* css */ `
   inline-size: max-content; max-inline-size: min(400px, calc(100% - 16px)); color: var(--pixiful-label);
   background: var(--pixiful-surface-solid); border: 0.5px solid var(--pixiful-border); border-radius: var(--pixiful-r-panel); box-shadow: var(--pixiful-shadow-pop);
 }
-.ai-float-text { margin: 0; overflow-wrap: anywhere; }
+.ai-float-text { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 /* Its fixes in one row at its end, wrapping only when they can't fit (M3); Details alone sits beside the words. */
 .ai-float-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .ai-float { overflow-y: auto; }
