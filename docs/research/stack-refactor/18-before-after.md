@@ -427,3 +427,56 @@ Zeroing those canvases afterwards did not lower the counter (Chromium keeps free
 | fixed (memory fix, before the ski-rental rule) | 95.9 ms (138) | 0.98 [0.93, 1.03] | 7/12 | ±7.6% | not significant |
 
 The absolute times are higher than in round 1 on both builds (machine load differed), but the ratio is 0.98 with a CI inside ±8%. A one-frame image has no below-active cache to build (one layer) and no neighbor to prefetch, so the open triggers no extra composite in the after build. Nothing was changed for it.
+
+### Pointer-move dispatch
+
+**Measured regression:** a pencil move on 64 × 64 took 0.085 → 0.11 ms (ratio 1.29). The simulated phone's HD stroke took 0.42 → 0.59 ms (1.43).
+
+**Cause.** The comparison used a CPU profile of `ui-pencil-stroke`: `bench/browser/ui-cpu-profile.mjs --variant … --under pointer --tree N`, which shows only the samples inside the synthetic dispatch. The input routing, editor stroke code and stamping are unchanged since `ca0823c`. Their self times match. What grew is the work that runs on every move:
+
+- Zen mode added a `pointermove` listener on `.app` for every move, even when zen mode was off. Each call cleared and re-armed a 2.5 s timer, deleted `data-zen-idle`, and read the app's `classList` twice. It cost 0.010–0.021 ms per move in the profiles.
+- Each stamp sends a `pixels` document change. Two new document listeners run for every change: the compositor's tile invalidation and the frame source's prefetch invalidation. On top of the editor's own listener, this took `emit` from 0.006–0.007 ms to 0.018–0.030 ms per move. An HD stroke makes about 13 stamps per move (a 4 px brush moving 1/160 of the width), so it paid this cost about 13 times per move.
+- The predicted cursor calls `getPredictedEvents()` on every mouse or pen move: 0.004–0.007 ms.
+- Real pointers deliver several coalesced samples per event. Each sample, and the prediction, re-read the canvas's `getBoundingClientRect()`. A read after the handler's own DOM writes (the status coordinates) can force a layout. The vector pass also built a view-key string on every prediction check.
+
+Sampled profiles on a shared machine drift by ±30% between runs. Each listener's share was therefore checked with `bench/browser/ui-dispatch-control.mjs`. That script times a fixed control dispatch and then the real move in the same frame, and reports move/control per build. Builds with one piece removed, used only for this diagnosis, gave these move/control values: 2.68 with the first fixes, 2.54 without prediction, 2.46 without the compositor and frame-source listeners, and 2.59 without the zen listener. `ca0823c` gave 2.00.
+
+**Fix** (`src/ui/zen.ts`, `src/core/document.ts`, `src/ui/render/input.ts`, `src/ui/render/vector.ts`, plus a one-line optional argument on `Viewport.toDoc`):
+
+- Zen mode attaches its `pointermove` listener only while zen mode is on. `zenMode` reads a field instead of `classList`. The idle timer is armed once and re-arms itself for the rest of the delay instead of being recreated on every move. `data-zen-idle` is removed only when it is set.
+- `CelEdit.previewPaint` stages pixel events for every sample, not only hosted ones. A pointer move now sends one `pixels` change for the union of its stamps, including pixel-perfect elbow restores. This matches what a host-checked sample already sent. The guard is the unit test "a pointer move sends one pixel change for all of its stamps" in `test/unit/editor.test.ts`.
+- The input router reads the canvas rect once per event it handles. Coalesced samples, the prediction, the hover and pinch math all reuse it.
+- The prediction keeps its view as three numbers instead of a string.
+
+Painting, coalesced points, the predicted cursor and its staleness rules, and hover are unchanged.
+
+**Results** (`bench/results/regressions/`). The comparisons run in one interleaved process at a time on the same shared i7-13700K. Other benchmarks were running at the same time (host CPU busy 22–46%). Each run includes an A/A comparison.
+
+`ui-dispatch-control` measures the pencil move against the control, with 8 rounds. The median is over rounds, with the min and max over rounds in brackets:
+
+| Build | Move / control |
+| --- | --- |
+| `ca0823c` | 2.04 [1.96, 2.10] |
+| `final` | 2.79 [2.72, 3.32] |
+| fixed | 2.53 [2.46, 3.03] |
+
+The fix removes about a third of the gap to `ca0823c`: about 0.26 of 0.75 control units, or roughly 5 µs of the 15 µs at 1×.
+
+The `run.mjs` harness (`--gpu hardware`) gave these results. Ratios are fixed/`final` and `ca0823c`/`final`.
+
+| Scenario | `final` median | Fixed / `final` | `ca0823c` / `final` | A/A | MDE |
+| --- | ---: | --- | --- | --- | --- |
+| Pencil stroke, 1×, 10 rounds | 0.130 ms | 0.96 [0.92, 1.00] | 0.85 [0.72, 0.89] | 1.00 [0.93, 1.08] | ±6–16% |
+| HD stroke 1080 × 1, 1×, 7 rounds | 0.170 ms | 1.09 [0.93, 1.23] | 0.82 [0.70, 1.16] | 0.94 [0.78, 1.13] | ±23–44% |
+| HD stroke 2160 × 1, 1×, 7 rounds | 0.185 ms | 0.95 [0.88, 1.14] | 0.81 [0.68, 0.89] | 1.00 [0.81, 1.25] | ±21–37% |
+| Phone, HD 1080 × 8, touch, 4×, 7 rounds | 0.685 ms | 0.91 [0.77, 0.98] | 0.89 [0.78, 0.95] | 1.01 [0.83, 1.14] | ±15–26% |
+| Phone, HD 2160 × 8, touch, 4×, 7 rounds | 0.800 ms | 0.73 [0.70, 0.98] | 0.54 [0.51, 0.77] | **0.76** [0.73, 1.01] | ±26–35% |
+
+- After Holm adjustment, no fixed-vs-`final` comparison is significant. The harness's 5 µs timer quantizes the 0.13 ms pencil median, and the shared machine widened the MDEs to ±6–44%. The pencil p95 dropped from 0.405 to 0.280 ms.
+- On the phone at 1080, the fixed build's median (0.620 ms) matches `ca0823c`'s (0.610 ms). The 2160 phone run failed its A/A check (0.76), so its ratios are not evidence.
+- The control-normalized result and the profiles above are the primary evidence.
+
+**Still slower than `ca0823c`** by about 0.5 control units (about 10 µs per move at 1×). Most of that is the two document listeners and the prediction, which are features of the new renderer.
+
+- The compositor and frame source could share one subscription. They could also defer their invalidation to the next frame instead of running it on each change. Both are in the compositor and frame-source files, which this fix leaves to their owners.
+- About 0.2 units are not attributed to any single function.

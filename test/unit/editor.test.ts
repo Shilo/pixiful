@@ -226,6 +226,30 @@ describe("Editor state events", () => {
     return n;
   };
 
+  it("a pointer move sends one pixel change for all of its stamps", () => {
+    // Each document change runs every listener (compositor, frame source, thumbnails, viewport,
+    // host): a fast move must not send one per stamp. Pixel-perfect elbows are in the union too.
+    const { ed, cel } = setup(64, 64);
+    ed.updateSettings({ size: 2, mirrorX: true });
+    const rects: Array<{ x: number; y: number; w: number; h: number } | null> = [];
+    ed.doc.subscribe((c) => { if (c.type === "pixels") rects.push(c.rect); });
+    ed.pointerDown(P(2, 2));
+    rects.length = 0;
+    ed.pointerMove(P(20, 12));
+    expect(rects).toEqual([{ x: 3, y: 3, w: 58, h: 11 }]); // the stamps after (2, 2) and their mirror images
+    for (const [x, y] of [[10, 7], [20, 12], [43, 12]] as const) expect(cel().get(x, y)).toBe(red);
+    ed.pointerUp();
+
+    ed.updateSettings({ size: 1, mirrorX: false, pixelPerfect: true });
+    ed.pointerDown(P(30, 30));
+    ed.pointerMove(P(31, 30));
+    rects.length = 0;
+    ed.pointerMove(P(31, 31)); // an L-step: the elbow (31, 30) goes back
+    expect(rects).toEqual([{ x: 31, y: 30, w: 1, h: 2 }]);
+    expect(cel().get(31, 30)).toBe(0);
+    ed.pointerUp();
+  });
+
   it("setters that change nothing emit nothing", () => {
     const { ed } = setup();
     ed.setSecondary(rgba(0, 0, 255));

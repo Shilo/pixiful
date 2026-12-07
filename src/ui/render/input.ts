@@ -48,7 +48,8 @@ export interface InputOwner {
   setZoom(z: number, ax?: number, ay?: number): void;
   zoomStep(dir: 1 | -1, ax?: number, ay?: number): void;
   panBy(dx: number, dy: number): void;
-  toDoc(clientX: number, clientY: number): { x: number; y: number };
+  /** `rect`: the canvas's client rect, when the caller has already read it. */
+  toDoc(clientX: number, clientY: number, rect?: DOMRectReadOnly): { x: number; y: number };
   readonly onMultiTap: ((fingers: number) => void) | null;
   readonly onPlaybackTap: (() => void) | null;
   readonly onHostError: ((err: unknown) => void) | null;
@@ -139,7 +140,7 @@ export class ViewportInput {
       const ahead = e.getPredictedEvents();
       const last = ahead[ahead.length - 1];
       if (last) {
-        const p = this.owner.toDoc(last.clientX, last.clientY);
+        const p = this.toDoc(last.clientX, last.clientY);
         next = { x: Math.floor(p.x), y: Math.floor(p.y) };
       }
     }
@@ -178,7 +179,7 @@ export class ViewportInput {
     const pointer = this.hoverClient;
     // A prediction was made under the old view: the cursor goes back to the real position.
     this.predict(null);
-    if (pointer) this.editor.setHover(this.owner.toDoc(pointer.x, pointer.y));
+    if (pointer) this.editor.setHover(this.toDoc(pointer.x, pointer.y));
   }
 
   invalidatePendingTap(): void {
@@ -205,7 +206,7 @@ export class ViewportInput {
   }
 
   private sample(e: PointerEvent): ViewportSample {
-    const p = this.owner.toDoc(e.clientX, e.clientY);
+    const p = this.toDoc(e.clientX, e.clientY);
     return {
       documentX: p.x,
       documentY: p.y,
@@ -225,8 +226,25 @@ export class ViewportInput {
   }
 
   private input(e: PointerEvent | MouseEvent): PointerInput {
-    const p = this.owner.toDoc(e.clientX, e.clientY);
+    const p = this.toDoc(e.clientX, e.clientY);
     return { x: p.x, y: p.y, button: e.button === 2 ? 2 : 0, shift: e.shiftKey, alt: e.altKey, ctrl: e.ctrlKey || e.metaKey };
+  }
+
+  /**
+   * The canvas's client rect, read once per event handled here: a move converts each coalesced
+   * sample, the prediction and the hover, and a read after the handler's own DOM writes (the
+   * status coordinates) would force a layout. Outside a handler every call reads afresh.
+   */
+  private rect: DOMRectReadOnly | null = null;
+  private handling = false;
+
+  private canvasRect(): DOMRectReadOnly {
+    if (!this.handling) return this.owner.canvas.getBoundingClientRect();
+    return (this.rect ??= this.owner.canvas.getBoundingClientRect());
+  }
+
+  private toDoc(clientX: number, clientY: number): { x: number; y: number } {
+    return this.owner.toDoc(clientX, clientY, this.canvasRect());
   }
 
   private bind(): void {
@@ -234,8 +252,19 @@ export class ViewportInput {
     const view = owner.view;
     const c = owner.canvas;
     const on = <K extends keyof HTMLElementEventMap>(t: K, fn: (e: HTMLElementEventMap[K]) => void, opts?: AddEventListenerOptions) => {
-      c.addEventListener(t, fn as EventListener, opts);
-      this.disposers.push(() => c.removeEventListener(t, fn as EventListener, opts));
+      const listener = (e: Event) => {
+        const outer = this.handling;
+        this.handling = true;
+        this.rect = null;
+        try {
+          fn(e as HTMLElementEventMap[K]);
+        } finally {
+          this.handling = outer;
+          this.rect = null;
+        }
+      };
+      c.addEventListener(t, listener, opts);
+      this.disposers.push(() => c.removeEventListener(t, listener, opts));
     };
 
     on("contextmenu", (e) => e.preventDefault());
@@ -270,7 +299,7 @@ export class ViewportInput {
         }
         const a = touches[0]!;
         const b = touches[1]!;
-        const r = c.getBoundingClientRect();
+        const r = this.canvasRect();
         const cx = ((a.x + b.x) / 2 - r.left) * view.dpr;
         const cy = ((a.y + b.y) / 2 - r.top) * view.dpr;
         this.pinch = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: view.zoom, cx, cy, sx: cx, sy: cy, active: false };
@@ -359,7 +388,7 @@ export class ViewportInput {
       if (this.pinch && this.pointers.size >= 2) {
         const [a, b] = [...this.pointers.values()].filter((q) => q.type === "touch");
         if (!a || !b) return;
-        const r = c.getBoundingClientRect();
+        const r = this.canvasRect();
         const cx = ((a.x + b.x) / 2 - r.left) * view.dpr;
         const cy = ((a.y + b.y) / 2 - r.top) * view.dpr;
         if (!this.pinch.active) {
@@ -402,7 +431,7 @@ export class ViewportInput {
       if (this.interaction && this.editor.hostTool !== null && !this.hostGesture) {
         const binding = this.interaction;
         if (binding.hover) this.safe(() => binding.hover!(this.sample(e)));
-        this.editor.setHover(owner.toDoc(e.clientX, e.clientY));
+        this.editor.setHover(this.toDoc(e.clientX, e.clientY));
         return;
       }
       if (this.drawingPointer === e.pointerId) {
@@ -411,10 +440,10 @@ export class ViewportInput {
         for (const ce of events.length ? events : [e]) this.editor.pointerMove(this.input(ce));
         this.predict(e);
       } else if (this.drawingPointer === null) {
-        this.editor.setHover(owner.toDoc(e.clientX, e.clientY));
+        this.editor.setHover(this.toDoc(e.clientX, e.clientY));
         this.predict(e);
       } else {
-        this.editor.setHover(owner.toDoc(e.clientX, e.clientY));
+        this.editor.setHover(this.toDoc(e.clientX, e.clientY));
       }
     });
 
@@ -501,7 +530,7 @@ export class ViewportInput {
       (e) => {
         e.preventDefault();
         this.middleClick = null;
-        const r = c.getBoundingClientRect();
+        const r = this.canvasRect();
         const ax = (e.clientX - r.left) * view.dpr;
         const ay = (e.clientY - r.top) * view.dpr;
         const lineMode = e.deltaMode === 1;
@@ -520,7 +549,7 @@ export class ViewportInput {
           owner.panBy(-(e.shiftKey ? e.deltaY : e.deltaX) * view.dpr, -(e.shiftKey ? 0 : e.deltaY) * view.dpr);
         }
         this.predict(null);
-        this.editor.setHover(owner.toDoc(e.clientX, e.clientY));
+        this.editor.setHover(this.toDoc(e.clientX, e.clientY));
       },
       { passive: false },
     );

@@ -755,9 +755,12 @@ export class Viewport {
   get cssZoom(): number { return this.view.cssZoom; }
   get pixelGridReadable(): boolean { return this.view.pixelGridReadable; }
 
-  /** Converts client (CSS) coordinates to document coordinates (fractional, pixel-edge based). */
-  toDoc(clientX: number, clientY: number): { x: number; y: number } {
-    const r = this.canvas.getBoundingClientRect();
+  /**
+   * Converts client (CSS) coordinates to document coordinates (fractional, pixel-edge based).
+   * `rect` is the canvas's client rect when the caller already has it (one read per event).
+   */
+  toDoc(clientX: number, clientY: number, rect?: DOMRectReadOnly): { x: number; y: number } {
+    const r = rect ?? this.canvas.getBoundingClientRect();
     return this.view.deviceToDoc((clientX - r.left) * this.view.dpr, (clientY - r.top) * this.view.dpr);
   }
 

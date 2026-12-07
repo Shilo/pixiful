@@ -31,8 +31,6 @@ export interface OverlayFrame {
  */
 export const PREDICTION_TTL_MS = 24;
 
-const viewKey = (v: Pick<VectorView, "panX" | "panY" | "zoom">) => `${v.panX},${v.panY},${v.zoom}`;
-
 export interface VectorView {
   zoom: number;
   dpr: number;
@@ -64,7 +62,7 @@ export class VectorPass {
    * cell by the brush cursor and footprint preview only, with the hover and view it was made for
    * and when (`performance.now()`).
    */
-  private prediction: { cell: { x: number; y: number }; hover: object; view: string; at: number } | null = null;
+  private prediction: { cell: { x: number; y: number }; hover: object; panX: number; panY: number; zoom: number; at: number } | null = null;
 
   constructor(private readonly editor: Editor) {}
 
@@ -76,7 +74,7 @@ export class VectorPass {
   /** Records a prediction made from the pointer event that set the current hover (null clears it). */
   predict(cell: { x: number; y: number } | null, v: Pick<VectorView, "panX" | "panY" | "zoom">, now: number): void {
     const hover = this.editor.hover;
-    this.prediction = cell && hover ? { cell, hover, view: viewKey(v), at: now } : null;
+    this.prediction = cell && hover ? { cell, hover, panX: v.panX, panY: v.panY, zoom: v.zoom, at: now } : null;
   }
 
   /**
@@ -85,7 +83,7 @@ export class VectorPass {
    */
   dropStalePrediction(v: Pick<VectorView, "panX" | "panY" | "zoom">): boolean {
     const p = this.prediction;
-    if (!p || (p.hover === this.editor.hover && p.view === viewKey(v))) return false;
+    if (!p || (p.hover === this.editor.hover && p.panX === v.panX && p.panY === v.panY && p.zoom === v.zoom)) return false;
     this.prediction = null;
     return true;
   }
