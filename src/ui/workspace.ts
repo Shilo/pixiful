@@ -23,7 +23,7 @@ import { ANIMATE_PANEL, LAYERS_PANEL, OUTPUT_PANEL, PANELS_MENU_LABEL, TOOLBARS,
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { STYLES } from "./styles.js";
-import { findSafeArea, fitScale, type Box, type FitRoom } from "./fit.js";
+import { findSafeArea, fitScale, place as placeFree, type Box, type FitRoom } from "./fit.js";
 import { placeToast, standaloneToastLanes, Toast } from "./toast.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
 import { artworkCheckerSize, checkerStep, paintArtworkPreview } from "./transparency.js";
@@ -5176,7 +5176,7 @@ export class Workspace {
       describe: (s) => this.describeTips(s), render: () => { this.lastOptionsKey = ""; this.queueRender(); },
       layout: () => this.layoutChrome(), layoutFeedback: () => this.layoutFeedback(), crosshair: () => this.kbdCursor,
       rail: () => this.els.rail.querySelector<HTMLElement>('[data-tool="generate"]'), setShown: (on, select) => this.showAi(on, select),
-      quietLayer: (id) => void this.quietLayers.add(id), showLayers: () => this.setPanelEnabled(LAYERS_PANEL.id, true),
+      quietLayer: (id) => void this.quietLayers.add(id), showLayers: () => this.setPanelEnabled(LAYERS_PANEL.id, true), placeFree,
     }));
     void this.aiLoading.then((ai) => {
       if (this.destroyed) return ai.destroy();

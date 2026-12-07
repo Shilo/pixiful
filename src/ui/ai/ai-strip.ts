@@ -8,7 +8,7 @@
  * import() the first time a run leaves two results.
  */
 import { h } from "../dom.js";
-import { place as placeFree, type Box } from "../fit.js";
+import type { Box, FitRoom } from "../fit.js";
 import { placeBeside } from "./ai-hints.js";
 
 type Raster = { width: number; height: number; data: ArrayLike<number> };
@@ -74,6 +74,8 @@ export interface StripHost {
   art(): DOMRect | null;
   /** The box being changed on screen, if any: a column beside the art starts level with it. */
   box?(): DOMRect | null;
+  /** The nearest free spot for a w × h box centered near (cx, cy) in `room` (the editor's fit.ts place). */
+  placeFree(room: FitRoom, w: number, h: number, cx: number, cy: number): { x: number; y: number } | null;
   /** Whether some results are out of view (the bar then shows the count). */
   many(on: boolean): void;
 }
@@ -212,7 +214,7 @@ export function createStrip(host: StripHost): Strip {
         // As tall as its results, or as the art (never under three), and never past the editor.
         for (const hgt of [Math.min(full, Math.max(art?.height ?? 0, 3 * (tile + 4) + 4), a.height - 16), Math.min(full, 3 * (tile + 4) + 4)]) {
           const top = Math.max(8, (anchor?.top ?? a.top) - a.top);
-          spot = art ? placeFree(room, w, hgt, art.right - a.left + 12 + w / 2, top + hgt / 2) : null;
+          spot = art ? host.placeFree(room, w, hgt, art.right - a.left + 12 + w / 2, top + hgt / 2) : null;
           if (spot) {
             s.maxHeight = `${hgt}px`;
             break;

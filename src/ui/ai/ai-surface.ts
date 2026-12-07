@@ -10,6 +10,7 @@
  */
 import type { Editor } from "../../editor/editor.js";
 import type { Viewport } from "../viewport.js";
+import type { FitRoom } from "../fit.js";
 import type {
   AiActionInfo, AiCost, AiEditorOption, AiModelInfo, AiOptionInfo, AiOptions, AiProgress, AiProviderDefinition, AiScope,
 } from "../../ai/types.js";
@@ -65,6 +66,8 @@ export interface AiHost {
   quietLayer(id: string): void;
   /** Opens the layers panel (the "Added as a new layer · Show" toast). */
   showLayers(): void;
+  /** The editor's free-spot search (fit.ts), handed in so this lazy code never splits it out of the editor chunk. */
+  placeFree(room: FitRoom, w: number, h: number, cx: number, cy: number): { x: number; y: number } | null;
 }
 
 export interface AiSurface {
@@ -2261,6 +2264,7 @@ class Surface implements AiSurface {
           chosen: () => this.sheet && this.closeSheet(),
           art: () => this.artRect(),
           box: () => this.boxRect(),
+          placeFree: this.host.placeFree,
           many: (on) => this.bar.toggleAttribute("data-many", on),
         });
         this.disposers.push(() => s.remove());
