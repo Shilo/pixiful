@@ -1,0 +1,386 @@
+diff --git a/src/ui/render/canvas2d.ts b/src/ui/render/canvas2d.ts
+index ca0ee3f..470bff2 100644
+--- a/src/ui/render/canvas2d.ts
++++ b/src/ui/render/canvas2d.ts
+@@ -128,6 +128,22 @@ function drawStrips(ctx: CanvasRenderingContext2D, src: CanvasImageSource, map:
+   return { x: X0, y: Y0, w: X1 - X0, h: Y1 - Y0 };
+ }
+ 
++/**
++ * The device rectangle the cached base covers: the visible artboard and its shadow, on the screen,
++ * in whole pixels; null when no artwork is visible. Around it the bed is a flat fill, drawn each
++ * frame, so a fitted artwork's margins cost no memory. The margin is twice the shadow blur (4
++ * sigma, where the shadow has faded to nothing in 8 bits) plus its offset.
++ */
++export function baseRect(plan: FramePlan): Rect | null {
++  const v = visibleArt(plan);
++  if (!(v.x1 > v.x0 && v.y1 > v.y0)) return null;
++  const m = Math.ceil(2 * plan.shadowBlur + Math.abs(plan.shadowOffsetY));
++  const x = Math.max(0, Math.floor(plan.panX - m)), y = Math.max(0, Math.floor(plan.panY - m));
++  const x1 = Math.min(plan.width, Math.ceil(plan.panX + plan.docWidth * plan.zoom + m));
++  const y1 = Math.min(plan.height, Math.ceil(plan.panY + plan.docHeight * plan.zoom + m));
++  return { x, y, w: x1 - x, h: y1 - y };
++}
++
+ export class Canvas2DBackend implements RenderBackend {
+   readonly kind = "canvas2d" as const;
+   readonly sharesTopCanvas = true;
+@@ -153,6 +169,10 @@ export class Canvas2DBackend implements RenderBackend {
+   private strips: StripMap | null = null;
+   private stripPlan: FramePlan | null = null;
+   private exact: CanvasRenderingContext2D | null = null;
++  /** The device rectangle the `base` cache covers; null when no artwork is visible (bed only). */
++  private baseAt: Rect | null = null;
++  /** The device position of the `exact` cache's top-left pixel. */
++  private exactAt: [number, number] = [0, 0];
+   private inter: CanvasRenderingContext2D | null = null;
+   private artDirty: Rect | "all" | null = "all";
+   /** Disables strip drawing (the measured fallback and the old path, for comparisons). */
+@@ -217,11 +237,17 @@ export class Canvas2DBackend implements RenderBackend {
+       this.stripPlan = plan;
+       this.artDirty = "all";
+       const rows = Math.max(1, map.r1 - map.r0);
++      // The cache covers the device rectangle of the visible artwork, not the screen: the bed
++      // around a fitted artwork costs no memory. It is drawn in device coordinates (translated).
++      const [x0, y0] = [map.x[0]!, map.y[0]!];
++      const w = Math.max(1, map.x[map.x.length - 1]! - x0), h = Math.max(1, map.y[map.y.length - 1]! - y0);
++      this.exactAt = [x0, y0];
+       // Resizing clears a canvas: only when the size changes (everything is redrawn then anyway).
+-      if (exact.canvas.width !== plan.width || exact.canvas.height !== plan.height) {
+-        exact.canvas.width = plan.width;
+-        exact.canvas.height = plan.height;
++      if (exact.canvas.width !== w || exact.canvas.height !== h) {
++        exact.canvas.width = w;
++        exact.canvas.height = h;
+       }
++      exact.setTransform(1, 0, 0, 1, -x0, -y0);
+       if (inter.canvas.width !== plan.width || inter.canvas.height < rows) {
+         inter.canvas.width = plan.width;
+         inter.canvas.height = rows;
+@@ -240,8 +266,6 @@ export class Canvas2DBackend implements RenderBackend {
+   resize(width: number, height: number): void {
+     this.canvas.width = width;
+     this.canvas.height = height;
+-    this.base.width = width;
+-    this.base.height = height;
+     this.basePlan = null;
+   }
+ 
+@@ -318,13 +342,28 @@ export class Canvas2DBackend implements RenderBackend {
+     const strip = this.stripsEnabled && useStrips(plan);
+     if (!strip) this.freeStrips();
+     const exactArt = strip ? this.updateStrips(plan) : null;
+-    if (!samePixels(this.basePlan, plan) || this.onionChanged) this.paintBase(this.baseCtx, plan);
++    if (!samePixels(this.basePlan, plan) || this.onionChanged) {
++      const r = (this.baseAt = baseRect(plan));
++      // Resizing clears it; everything in it is painted again below.
++      if (r && (this.base.width !== r.w || this.base.height !== r.h)) {
++        this.base.width = r.w;
++        this.base.height = r.h;
++      }
++      if (r) this.paintBase(this.baseCtx, plan, r.x, r.y);
++      else this.base.width = this.base.height = 0;
++    }
+     this.onionChanged = false;
+     this.basePlan = plan;
+     const ctx = this.ctx;
+     ctx.setTransform(1, 0, 0, 1, 0, 0);
+     ctx.imageSmoothingEnabled = false;
+-    ctx.drawImage(this.base, 0, 0);
++    // The bed, then the cached artboard (shadow, checker, onion) where it is.
++    const at = this.baseAt;
++    if (!at || at.x > 0 || at.y > 0 || at.w < plan.width || at.h < plan.height) {
++      ctx.fillStyle = plan.theme.bed;
++      ctx.fillRect(0, 0, plan.width, plan.height);
++    }
++    if (at) ctx.drawImage(this.base, at.x, at.y);
+     // The context state painting the base here would have left (paintChecker ends on check B).
+     const v = visibleArt(plan);
+     ctx.fillStyle = v.x1 > v.x0 && v.y1 > v.y0 ? plan.theme.checkB : plan.theme.bed;
+@@ -332,11 +371,12 @@ export class Canvas2DBackend implements RenderBackend {
+   }
+ 
+   /** Bed, artboard shadow, checker and onion: everything under the artwork. */
+-  private paintBase(ctx: CanvasRenderingContext2D, plan: FramePlan): void {
++  private paintBase(ctx: CanvasRenderingContext2D, plan: FramePlan, ox: number, oy: number): void {
+     const { width: W, height: H, zoom: z, panX, panY, theme } = plan;
+     const dw = plan.docWidth * z;
+     const dh = plan.docHeight * z;
+-    ctx.setTransform(1, 0, 0, 1, 0, 0);
++    // Device coordinates; the canvas starts at device (ox, oy), whole pixels, so it rasterizes alike.
++    ctx.setTransform(1, 0, 0, 1, -ox, -oy);
+     ctx.imageSmoothingEnabled = false;
+     ctx.fillStyle = theme.bed;
+     ctx.fillRect(0, 0, W, H);
+@@ -369,9 +409,9 @@ export class Canvas2DBackend implements RenderBackend {
+     const { x0, y0, x1, y1 } = visibleArt(plan);
+     if (x1 > x0 && y1 > y0) {
+       if (exactArt) {
+-        // The strip-drawn artwork, copied 1:1 (it is transparent outside the artwork).
+-        const w = Math.ceil(x1) - x0, h = Math.ceil(y1) - y0;
+-        ctx.drawImage(exactArt, x0, y0, w, h, x0, y0, w, h);
++        // The strip-drawn artwork, copied 1:1 to where it was drawn (it covers the visible artwork).
++        const [ax, ay] = this.exactAt;
++        ctx.drawImage(exactArt, ax, ay);
+       } else ctx.drawImage(this.comp, panX, panY, dw, dh);
+     }
+     // Exact strips end each pixel on the device boundary the hit-testing mapping gives (the first
+diff --git a/src/ui/viewport.ts b/src/ui/viewport.ts
+index a0e96f5..5c59e56 100644
+--- a/src/ui/viewport.ts
++++ b/src/ui/viewport.ts
+@@ -183,6 +183,14 @@ export class Viewport {
+   private css: CSSStyleDeclaration | null = null;
+   /** The top canvas may hold pixels (over a GPU backend: the last frame's overlays): clear it first. */
+   private vectorInk = true;
++  /**
++   * Over a GPU backend the top canvas (the vector layer) has a screen-sized bitmap only while a
++   * frame draws on it; otherwise it is 0 × 0, which frees its backing store (4 bytes per device
++   * pixel). Its CSS box, input, focus and `data-view` are the same either way.
++   */
++  private vectorSized = false;
++  /** Host overlays registered: they draw on the top canvas, so it keeps its bitmap while any are. */
++  private readonly overlays = new Set<ViewportOverlayEntry>();
+ 
+   constructor(
+     private readonly editor: Editor,
+@@ -732,12 +740,10 @@ export class Viewport {
+       }
+     }
+     this.backend = next;
+-    // The top canvas may still hold the picture of the backend before (Canvas 2D).
++    // The top canvas may still hold the picture of the backend before (Canvas 2D): sizing it as
++    // the vector layer clears it.
+     this.vectorInk = true;
+-    if (!next.sharesTopCanvas) {
+-      this.canvas.width = w;
+-      this.canvas.height = h;
+-    }
++    if (!next.sharesTopCanvas) this.sizeVector(this.overlays.size > 0, w, h);
+     next.resize(w, h);
+     this.source.adopt(next);
+     this.stage.dataset.renderer = next.kind;
+@@ -876,10 +882,7 @@ export class Viewport {
+       return;
+     }
+     // Both canvases are sized here and drawn below, in the same task.
+-    if (!this.backend.sharesTopCanvas) {
+-      this.canvas.width = w;
+-      this.canvas.height = h;
+-    }
++    if (!this.backend.sharesTopCanvas) this.sizeVector(this.vectorSized, w, h);
+     this.backend.resize(w, h);
+     // A screen too large for the GPU (or fitting again) swaps backends, which draws.
+     if (this.checkGpuScreen()) return;
+@@ -931,7 +934,23 @@ export class Viewport {
+   }
+ 
+   addOverlay(entry: ViewportOverlayEntry): () => void {
+-    return this.vector.addOverlay(entry, () => this.request());
++    this.overlays.add(entry);
++    const remove = this.vector.addOverlay(entry, () => this.request());
++    return () => {
++      this.overlays.delete(entry);
++      remove();
++    };
++  }
++
++  /**
++   * Sizes the top canvas as the vector layer over a GPU backend: the screen when `on`, else 0 × 0.
++   * Either clears it.
++   */
++  private sizeVector(on: boolean, w = this.view.width, h = this.view.height): void {
++    this.canvas.width = on ? w : 0;
++    this.canvas.height = on ? h : 0;
++    this.vectorSized = on;
++    this.vectorInk = false;
+   }
+ 
+   /** Binds (or with null, unbinds) the active host interaction; any gesture in progress is cancelled. */
+@@ -1008,6 +1027,8 @@ export class Viewport {
+       // the last frame left something on it: a frame that draws nothing there (a pan, a stroke
+       // without a cursor) then leaves the layer untouched, so the browser does not re-present a
+       // screen-sized transparent canvas (3 million device px on a phone at DPR 3).
++      // Host overlays draw on it: it keeps its bitmap while any are registered.
++      if (!this.vectorSized && this.overlays.size) this.sizeVector(true);
+       ctx.setTransform(1, 0, 0, 1, 0, 0);
+       if (this.vectorInk) ctx.clearRect(0, 0, W, H);
+       inkProbe(ctx).ink = false;
+@@ -1027,10 +1048,22 @@ export class Viewport {
+     const low = room < 40 || panX < 0 || panX + dw > W ? "low" : "ok";
+     if (this.stage.dataset.artRoom !== low) this.stage.dataset.artRoom = low;
+ 
+-    this.vector.draw(ctx, {
+-      zoom: v.zoom, dpr: v.dpr, panX, panY, width: W, height: H, insetX: v.insetX, insetY: v.insetY, showRulers: v.showRulers,
+-    }, this.style);
+-    if (layer) this.vectorInk = inkProbe(ctx).ink;
++    const vectorView = { zoom: v.zoom, dpr: v.dpr, panX, panY, width: W, height: H, insetX: v.insetX, insetY: v.insetY, showRulers: v.showRulers };
++    this.vector.draw(ctx, vectorView, this.style);
++    if (layer) {
++      const ink = inkProbe(ctx).ink;
++      if (ink && !this.vectorSized) {
++        // Drawn on the 0 × 0 bitmap (nothing shows): size it and draw again. Without host
++        // overlays (sized first, above), the vector pass has no side effects to repeat.
++        this.sizeVector(true);
++        ctx.setTransform(1, 0, 0, 1, 0, 0);
++        this.vector.draw(ctx, vectorView, this.style);
++      } else if (!ink && this.vectorSized && !this.overlays.size) {
++        // Nothing on it this frame: free the bitmap (this also clears it).
++        this.sizeVector(false);
++      }
++      this.vectorInk = ink;
++    }
+     // A time-sliced recomposite continues in the next frame.
+     if (source.busy) this.request();
+   }
+@@ -1052,6 +1085,7 @@ export class Viewport {
+   destroy(): void {
+     this.input.destroy();
+     this.vector.clearOverlays();
++    this.overlays.clear();
+     this.source.setDisplay(null, null);
+     cancelAnimationFrame(this.frameReq);
+     clearInterval(this.antsTimer);
+diff --git a/test/e2e/host.spec.ts b/test/e2e/host.spec.ts
+index da7b591..6974910 100644
+--- a/test/e2e/host.spec.ts
++++ b/test/e2e/host.spec.ts
+@@ -982,7 +982,9 @@ test.describe("native host chrome", () => {
+             const toolbars = root.querySelectorAll("[role=toolbar], .host-controls, .options-more");
+             return {
+               canvas: element.getBoundingClientRect().toJSON(),
+-              backingSize: [element.width, element.height],
++              // The device size drawn (`data-view`): over a GPU backend the canvas itself is the
++              // vector layer, whose bitmap is 0 x 0 while nothing is drawn on it.
++              backingSize: element.dataset.view!.split(",").slice(4).map(Number),
+               artboard: {
+                 start: controller.documentToClient({ x: 0, y: 0 }),
+                 end: controller.documentToClient({ x: width, y: height }),
+diff --git a/test/e2e/render-backends.spec.ts b/test/e2e/render-backends.spec.ts
+index 909c70e..bfa1ff0 100644
+--- a/test/e2e/render-backends.spec.ts
++++ b/test/e2e/render-backends.spec.ts
+@@ -571,7 +571,7 @@ test("a screen larger than the GPU's texture limit draws with Canvas 2D, and Web
+   await context.close();
+ });
+ 
+-test("over a GPU canvas the vector layer is cleared only after a frame drew on it", async ({ page }) => {
++test("over a GPU canvas the vector layer has a bitmap only while a frame draws on it", async ({ page }) => {
+   await page.addInitScript(() => {
+     // Counts clears of the editor's top canvas (the vector layer over the GPU canvas).
+     const clear = CanvasRenderingContext2D.prototype.clearRect;
+@@ -586,30 +586,39 @@ test("over a GPU canvas the vector layer is cleared only after a frame drew on i
+   expect(await rendererOf(page)).toBe("webgl2");
+   const canvas = shadow(page).locator(".stage canvas");
+   const clears = () => page.evaluate(() => (window as unknown as { clears?: number }).clears ?? 0);
+-  /** True when the top canvas holds no pixel at all. */
+-  const blank = () => page.evaluate(() => {
++  /** The top canvas's bitmap size, the size `data-view` reports, and whether it holds any pixel. */
++  const layer = () => page.evaluate(() => {
+     const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+-    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+-    for (let i = 3; i < d.length; i += 4) if (d[i]) return false;
+-    return true;
++    const [, , , , W, H] = c.dataset.view!.split(",").map(Number);
++    let ink = false;
++    if (c.width && c.height) {
++      const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
++      for (let i = 3; i < d.length && !ink; i += 4) ink = d[i] !== 0;
++    }
++    return { size: [c.width, c.height], view: [W, H], ink };
+   });
+-  // Zooms redraw the pixel layer every frame; the empty vector layer is not touched.
++  // Nothing vector-drawn: the layer has no bitmap (0 × 0), and zooms never touch it.
+   const before = await clears();
+   for (const key of ["=", "=", "-"]) {
+     await canvas.press(key);
+     await settle(page);
+   }
+   expect(await clears()).toBe(before);
+-  expect(await blank()).toBe(true);
+-  // A selection draws ants: each frame clears the last one's; deselecting leaves the layer blank.
++  let l = await layer();
++  expect(l.size).toEqual([0, 0]);
++  expect(l.ink).toBe(false);
++  // A selection draws ants: the layer gets a screen-sized bitmap for them.
+   await canvas.press("ControlOrMeta+a");
+   await settle(page);
+-  expect(await blank()).toBe(false);
++  l = await layer();
++  expect(l.size).toEqual(l.view);
++  expect(l.ink).toBe(true);
++  // Deselected: nothing is drawn, and the bitmap is freed again.
+   await canvas.press("ControlOrMeta+d");
+   await settle(page);
+   await settle(page);
+-  expect(await clears()).toBeGreaterThan(before);
+-  expect(await blank()).toBe(true);
+-  // Every opaque artwork pixel still shows exactly.
++  expect((await layer()).size).toEqual([0, 0]);
++  // Every opaque artwork pixel still shows exactly; the canvas still takes input and focus.
+   expect((await opaqueMismatches(page)).wrong).toBe(0);
++  await expect(canvas).toBeFocused();
+ });
+diff --git a/test/unit/render.test.ts b/test/unit/render.test.ts
+index 0f12244..47bfdab 100644
+--- a/test/unit/render.test.ts
++++ b/test/unit/render.test.ts
+@@ -7,7 +7,7 @@ import {
+   rendererOverride, type BackendKind,
+ } from "../../src/ui/render/backend.js";
+ import { FrameSource, sliceBudget } from "../../src/ui/render/frame-source.js";
+-import { Canvas2DBackend, StripMap, stripZoom, useStrips } from "../../src/ui/render/canvas2d.js";
++import { baseRect, Canvas2DBackend, StripMap, stripZoom, useStrips } from "../../src/ui/render/canvas2d.js";
+ 
+ const THEME: PixelTheme = { bed: "#555", checkA: "#ccc", checkB: "#aaa", shadow: "rgba(0,0,0,0.38)", grid: "rgba(0, 0, 0, 0.18)", edge: "rgba(0, 0, 0, 0.18)" };
+ 
+@@ -481,6 +481,49 @@ describe("Canvas2DBackend underlay cache", () => {
+     b.drawPixels(makePlan(input({ panX: 5000 })));
+     expect(ctx.fillStyle).toBe(THEME.bed);
+   });
++
++  it("caches only the artboard and its shadow, not the bed around it", () => {
++    const log: string[] = [];
++    const made: HTMLCanvasElement[] = [];
++    let n = 0;
++    const b = new Canvas2DBackend(fakeCanvas("screen", log), () => {
++      const c = fakeCanvas(n++ === 1 ? "base" : `off${n}`, log);
++      made.push(c);
++      return c;
++    });
++    b.resize(800, 600);
++    // 32 x 32 at zoom 8 from (200, 100): 256 px, plus an 82 px margin (2 x 36 blur + 10 offset).
++    const plan = makePlan(input({ panX: 200, panY: 100 }));
++    expect(baseRect(plan)).toEqual({ x: 118, y: 18, w: 420, h: 420 });
++    b.drawPixels(plan);
++    const base = made[1]!;
++    expect([base.width, base.height]).toEqual([420, 420]);
++    // The bed is filled on the screen, then the base drawn where it belongs.
++    const screen = log.filter((l) => l.startsWith("screen."));
++    expect(screen.indexOf("screen.fillRect")).toBeLessThan(screen.indexOf("screen.drawImage(base)"));
++    // Clipped to the screen; no artwork visible: no base at all, the bed alone.
++    expect(baseRect(makePlan(input({ panX: -100, panY: -100 })))).toEqual({ x: 0, y: 0, w: 238, h: 238 });
++    b.drawPixels(makePlan(input({ panX: 5000 })));
++    expect([base.width, base.height]).toEqual([0, 0]);
++  });
++
++  it("keeps the exact strips in a cache the size of the visible artwork", () => {
++    const log: string[] = [];
++    const made: HTMLCanvasElement[] = [];
++    const b = new Canvas2DBackend(fakeCanvas("screen", log), () => {
++      const c = fakeCanvas(`off${made.length}`, log);
++      made.push(c);
++      return c;
++    });
++    b.resize(800, 600);
++    const plan = makePlan(input({ zoom: 7.5, panX: 200, panY: 100 }));
++    b.drawPixels(plan);
++    const map = new StripMap(plan);
++    const exact = made[2]!;
++    expect([exact.width, exact.height]).toEqual([map.x[map.x.length - 1]! - map.x[0]!, map.y[map.y.length - 1]! - map.y[0]!]);
++    expect(exact.width).toBe(240);
++    expect(log.filter((l) => l === "screen.drawImage(off2)")).toHaveLength(1);
++  });
+ });
+ 
+ describe("Canvas 2D strip map", () => {
