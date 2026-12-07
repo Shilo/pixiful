@@ -143,6 +143,49 @@ export function fitRaster(r: AiRaster, w: number, h: number): AiRaster {
   return raster(w, h, out);
 }
 
+/**
+ * Fits something new drawn on a larger (padded) canvas to w×h around its subject: the opaque
+ * pixels of `found` (the result with its background keyed out). A subject that fits is cut out at
+ * w×h around its center, moved inside the result where it can be; a larger one is framed whole at
+ * the target's aspect (clear margins only when `clear`) and downscaled by dominant color.
+ */
+export function fitSubject(r: AiRaster, found: AiRaster, w: number, h: number, clear: boolean): AiRaster {
+  const px = pixels(found);
+  let x0 = r.width;
+  let y0 = r.height;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < found.height; y++) {
+    for (let x = 0; x < found.width; x++) {
+      if (px[y * found.width + x]! >>> 24 < 128) continue;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+  }
+  if (x1 < 0) return fitRaster(r, w, h);
+  const bw = x1 - x0 + 1;
+  const bh = y1 - y0 + 1;
+  const s = Math.max(1, bw / w, bh / h);
+  const fw = clear ? Math.max(bw, Math.round(w * s)) : Math.min(r.width, Math.max(bw, Math.round(w * s)));
+  const fh = clear ? Math.max(bh, Math.round(h * s)) : Math.min(r.height, Math.max(bh, Math.round(h * s)));
+  // Centered on the subject; inside the result when the frame fits in it.
+  const place = (lo: number, size: number, frame: number, full: number) => {
+    const at = lo + Math.floor((size - frame) / 2);
+    return frame <= full ? Math.min(Math.max(0, at), full - frame) : at;
+  };
+  const fx = place(x0, bw, fw, r.width);
+  const fy = place(y0, bh, fh, r.height);
+  const src = pixels(r);
+  const out = new Uint32Array(fw * fh);
+  for (let y = Math.max(0, -fy); y < Math.min(fh, r.height - fy); y++) {
+    for (let x = Math.max(0, -fx); x < Math.min(fw, r.width - fx); x++) out[y * fw + x] = src[(fy + y) * r.width + fx + x]!;
+  }
+  const frame = raster(fw, fh, out);
+  return fw === w && fh === h ? frame : fitRaster(frame, w, h);
+}
+
 /** Alpha below 128 becomes 0 (and the pixel fully clear); the rest becomes 255. */
 export function thresholdAlpha(r: AiRaster): AiRaster {
   const px = pixels(r).slice();
@@ -192,7 +235,7 @@ export interface NormalizeOptions {
   readonly width: number;
   readonly height: number;
   /** Fit already declared by the provider. */
-  readonly fit: "exact" | "resample";
+  readonly fit: "exact" | "resample" | "subject";
   /** Key out a plain background when wanted (`request.background === "transparent"`). */
   readonly transparent: boolean;
   /** The model has no native transparency: always try keying. */
@@ -221,6 +264,11 @@ export function normalize(input: AiRaster, o: NormalizeOptions): { raster: AiRas
     keyed = !!out;
     if (out) r = out;
     else warnings.push({ code: "background", message: "No plain background to remove." });
+  }
+  // A padded create: placed around what was drawn, found with its background keyed out (above, or here when opaque).
+  if (fit === "subject") {
+    const found = hasClearPixel(r) ? r : keyOutBackground(r);
+    r = found ? fitSubject(r, found, o.width, o.height, o.transparent) : fitRaster(r, o.width, o.height);
   }
   if (fit === "resample") r = fitRaster(r, o.width, o.height);
   r = thresholdAlpha(r);

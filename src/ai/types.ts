@@ -178,9 +178,11 @@ export interface AiOutputImage {
   readonly image: Blob | AiRaster;
   /**
    * "exact": already the target size. "resample": any size; core fits it.
+   * "subject": something new drawn on a larger canvas than asked for; core keys out its
+   * background first, then fits it around what was drawn instead of cutting out the center.
    * Default: "exact" when the image is the target size, else "resample".
    */
-  readonly fit?: "exact" | "resample";
+  readonly fit?: "exact" | "resample" | "subject";
   /** The seed the provider used, when it reports one; recorded in the commit's provenance. */
   readonly seed?: number;
 }

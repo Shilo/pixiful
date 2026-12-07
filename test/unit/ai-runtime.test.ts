@@ -90,6 +90,12 @@ describe("guard", () => {
     expect(limited.rt.check(limited.params())?.code).toBe("policy");
   });
 
+  it("refuses a create on a canvas under 4 × 4, saying why", async () => {
+    const { rt, params, fake } = setup({}, {}, 3);
+    expect(rt.check(params())).toMatchObject({ code: "too-large", message: "Drawing something new needs a canvas of at least 4 × 4 pixels. Make the canvas bigger first." });
+    expect(fake.runs).toHaveLength(0);
+  });
+
   it("refuses a locked or hidden layer it would change before any request, and names the way on", async () => {
     const { rt, ed, params, fake } = setup();
     paint(ed, 1, 1);

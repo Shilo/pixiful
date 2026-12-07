@@ -71,6 +71,27 @@ describe("fit", () => {
     expect([...pixels(f)]).toEqual([RED, RED, BLUE, BLUE, RED, RED, BLUE, BLUE]);
   });
 
+  it("fits a create made on a padded canvas around its subject, keyed out first (never cutting it)", () => {
+    const n = (r: AiRaster, w: number, h: number, transparent = true) =>
+      normalize(r, { width: w, height: h, fit: "subject", transparent, keyAlways: true, label: "Fake" }).raster;
+    const count = (r: AiRaster, c: number) => [...pixels(r)].filter((p) => p === c).length;
+    // A 15 × 7 subject off center on a 32 × 32 white canvas: all of it, inside 17 × 9.
+    const small = n(make(32, 32, (x, y) => (x >= 1 && x <= 15 && y >= 2 && y <= 8 ? RED : WHITE)), 17, 9);
+    expect([small.width, small.height]).toEqual([17, 9]);
+    expect(count(small, RED)).toBe(15 * 7);
+    // An opaque create is placed the same way (its background stays).
+    const opaque = n(make(32, 32, (x, y) => (x >= 1 && x <= 15 && y >= 2 && y <= 8 ? RED : WHITE)), 17, 9, false);
+    expect(count(opaque, RED)).toBe(15 * 7);
+    expect(count(opaque, WHITE)).toBe(17 * 9 - 15 * 7);
+    // 30 × 10 doesn't fit 17 × 9: framed at 17:9 around it and scaled down whole, edge to edge.
+    const big = n(make(32, 32, (x, y) => (x >= 1 && x <= 30 && y >= 20 && y <= 29 ? RED : WHITE)), 17, 9);
+    expect([at(big, 0, 4), at(big, 16, 4)]).toEqual([RED, RED]);
+    expect(at(big, 8, 0)).toBe(0);
+    // No subject to find: the center, as before.
+    const busy = n(make(32, 32, (x) => (x % 2 ? RED : BLUE)), 4, 4, false);
+    expect([busy.width, busy.height]).toEqual([4, 4]);
+  });
+
   it("treats an 'exact' image of the wrong size as resample, with a warning", () => {
     const n = normalize(make(8, 8, () => RED), { width: 4, height: 4, fit: "exact", transparent: false, keyAlways: false, label: "Fake" });
     expect(n.raster.width).toBe(4);

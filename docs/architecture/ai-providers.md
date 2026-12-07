@@ -117,7 +117,7 @@ The AI port is experimental until 1.0 ([public-api §7](public-api.md#7-stabilit
    │                │  provider: choose endpoint, pad/upscale, encode mask, wrap prompt, POST, poll, DELETE on abort
    │                ▼
    │             AiResult { images[{image, fit}], cost?, warnings?, sentPrompt? }
-   5. normalize  decode → key background → fit (crop/resample) → binary alpha → palette snap → clip to mask
+   5. normalize  decode → key background → fit (crop/resample, or around the subject) → binary alpha → palette snap → clip to mask
    6. stale?     doc identity, layer/frame existence, canvas size  → discard or fall back
    7. preview    candidate strip + viewport overlay (no history)
    8. commit     Done → one undo step: new layer (batch addLayer+writeCels, origin "user") or replace (CelEdit through mask)
@@ -246,8 +246,9 @@ export interface AiRequest {
 
 export interface AiOutputImage {
   readonly image: Blob | AiRaster;             // PNG/WebP/JPEG blob or raw pixels
-  /** "exact": already `size` (the provider padded and cropped back itself). "resample": any size; core fits it. */
-  readonly fit: "exact" | "resample";
+  /** "exact": already `size` (the provider padded and cropped back itself). "resample": any size; core fits it.
+   *  "subject": something new drawn on a padded canvas; core fits it around what was drawn. */
+  readonly fit: "exact" | "resample" | "subject";
   readonly seed?: number;                      // recorded in the kept result's provenance
 }
 export interface AiCost {
@@ -385,6 +386,7 @@ export interface AiFailure {
 - `run` resolves with at least one image, or throws an `AiFailure`. It never retries a submit. It may retry a **free, idempotent read** (a job poll) up to 3 times with backoff on `network` or 5xx, because the job is already paid for.
 - On `ctx.signal` abort, a provider with a remote job sends `DELETE` best effort, without the aborted signal and without `keepalive`, then throws `cancelled`.
 - `fit: "exact"` means the provider padded to its size step and cropped back itself. If an "exact" image has the wrong size, core treats it as `"resample"` and adds a warning.
+- `fit: "subject"` is for something new drawn on a canvas padded past the request (PixelLab's creates). Core keys the background out first (or, for an opaque request, only to find the subject), then cuts the request size out around the subject's bounding box. A subject larger than that is framed whole at the request's aspect and downscaled by dominant color. A center crop cut subjects drawn off center (round 5, live at 17 × 9). Creates on a canvas under 4 × 4 are refused before any request.
 - A provider must not keep `request.source` or `mask` after `run` settles, must not log, and must not put the key in a URL, an error, a warning or `sentPrompt`.
 - Every string a provider returns (labels, warnings, messages) is rendered with `textContent`. Never as HTML.
 

@@ -202,11 +202,12 @@ describe("PixelLab Pixel art", () => {
     expect(progress.map((p) => p.stage)).toEqual(["sending", "receiving"]);
   });
 
-  it("pads 30×30 to 32×32 and crops the center back", async () => {
+  it("pads a 30×30 create to 32×32 and hands the whole canvas back for core to fit around the subject", async () => {
     const { result, calls, codec } = await run({ size: { width: 30, height: 30 } }, syncOk());
     expect(body(calls[0]).image_size).toEqual({ width: 32, height: 32 });
-    expect(codec.crops).toEqual([[1, 1, 30, 30]]);
-    expect(result.images[0]).toMatchObject({ fit: "exact", image: { width: 30, height: 30 } });
+    // A center crop cut a subject drawn off center (live: 17 × 9); core keys the background out first, then fits.
+    expect(codec.crops).toEqual([]);
+    expect(result.images[0]!.fit).toBe("subject");
   });
 
   it("squares a side below 32", async () => {
@@ -247,7 +248,8 @@ describe("PixelLab Pixel art", () => {
     const palette = { colors: ["#000000"], strict: true };
     const small = await run({ size: { width: 16, height: 16 }, palette }, syncOk(pngHeader(32, 32)));
     expect(body(small.calls[0]).image_size).toEqual({ width: 32, height: 32 });
-    expect(small.codec.crops).toEqual([[8, 8, 16, 16]]);
+    expect(small.codec.crops).toEqual([]);
+    expect(small.result.images[0]!.fit).toBe("subject");
     const tall = await run({ size: { width: 16, height: 64 }, palette }, syncOk(pngHeader(16, 64)));
     expect(body(tall.calls[0]).image_size).toEqual({ width: 16, height: 64 });
   });

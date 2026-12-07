@@ -556,6 +556,7 @@ export class AiRuntime {
       const each = limits.minSide ? `${limits.minSide} pixels on each side` : "";
       return no("too-large", `${N} needs ${side ? `an area of at least ${side} × ${side} pixels${each ? `, and ${each}` : ""}` : `at least ${each}`}. Select a larger area${side ? " or use a bigger canvas" : ""}.`);
     }
+    if (!action && scope === "create" && Math.min(width, height) < 4) return no("too-large", "Drawing something new needs a canvas of at least 4 × 4 pixels. Make the canvas bigger first.");
     if (action?.input === "image" && !target.hasPixels) return no("empty", "There's nothing here to change. Draw something first.");
     const ed = this.editor;
     if (action?.insert && !this.keyframes()) return no("empty", "Choose a frame that has another frame after it.");

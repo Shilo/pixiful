@@ -1023,6 +1023,11 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           out.push({ image: blob, fit: fit ?? "exact" });
           continue;
         }
+        // Something new: the whole canvas, for core to key out and fit around what was drawn (a center crop cut it).
+        if (!r.source && !r.frames) {
+          out.push({ image: blob, fit: "subject" });
+          continue;
+        }
         // Crop the request back out of the padded canvas (same centering as codec.png's pad).
         const full = await this.ctx.codec.decode(blob);
         if (full.width !== canvas.width || full.height !== canvas.height) {
