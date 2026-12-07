@@ -1174,6 +1174,18 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(prompt(page)).toBeVisible();
   });
 
+  test("each model keeps its own option values for the session", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    await options(page).click();
+    await ed.locator("#ai-options").click();
+    await ed.getByRole("combobox", { name: "Outline" }).selectOption({ label: "No outline" });
+    await ed.getByRole("radio", { name: "Best", exact: true }).click();
+    await ed.getByRole("radio", { name: "Fast", exact: true }).click();
+    // Back on Fast: its outline is still the one chosen (it was reset on every switch).
+    await expect(ed.getByRole("combobox", { name: "Outline" }).locator("option:checked")).toHaveText("No outline");
+  });
+
   test("Turn off AI goes back to the tool used before Generate", async ({ page }) => {
     await mockProviders(page);
     await openApp(page);

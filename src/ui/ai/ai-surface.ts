@@ -167,6 +167,8 @@ class Surface implements AiSurface {
   private barWatch: ResizeObserver | null = null;
   /** The model's own settings (style, view…), folded under Options in the popover. */
   private modelValues: Record<string, boolean | number | string> = {};
+  /** Each model's option values for the session, by "provider/model" (switching back finds them as left). */
+  private readonly modelValuesBy = new Map<string, Record<string, boolean | number | string>>();
   private optionsOpen = false;
   /** Providers with a key that failed to load, and why. */
   private broken: Array<{ def: AiProviderDefinition; text: string }> = [];
@@ -565,9 +567,14 @@ class Surface implements AiSurface {
     this.values = v || {};
   }
 
-  /** The model's own options at their defaults (a different model has different ones). */
+  /** The chosen model's own option values: as last set this session, else its defaults (a different model has different ones). */
   private resetModelValues(): void {
-    this.modelValues = defaults(this.choice?.model.options);
+    const c = this.choice;
+    if (!c) return void (this.modelValues = {});
+    const key = `${c.def.id}/${c.model.id}`;
+    let v = this.modelValuesBy.get(key);
+    if (!v) this.modelValuesBy.set(key, v = defaults(c.model.options));
+    this.modelValues = v;
   }
 
   private get allowActions(): boolean {
@@ -672,7 +679,7 @@ class Surface implements AiSurface {
   private params(choice: Choice, prompt: string, a = this.action): AiStartParams {
     const scope = a ? undefined : this.scope(choice.model);
     const values = a === this.action ? this.values : this.optionValues.get(a?.id ?? "") ?? defaults(a?.options);
-    const own = choice.model === this.choice?.model ? this.modelValues : defaults(choice.model.options);
+    const own = choice.model === this.choice?.model ? this.modelValues : this.modelValuesBy.get(`${choice.def.id}/${choice.model.id}`) ?? defaults(choice.model.options);
     return {
       provider: choice.def, model: choice.model, prompt: a?.prompt === "none" ? "" : prompt, palette: this.palette,
       ...(scope && { scope }),
