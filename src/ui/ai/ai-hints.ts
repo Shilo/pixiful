@@ -39,18 +39,20 @@ export function remember(history: readonly SentPrompt[], prompt: string, scope: 
 const money = (usd: number): string => (usd < 1 ? `${Math.max(1, Math.round(usd * 100))}¢` : `$${usd.toFixed(2)}`);
 
 /**
- * Every price in one format (ruling 11): "≈ 1¢", "≈ 8–15¢", "≈ $1.20". A count of PixelLab
- * generations is converted at its documented rate once a plan's are spent, $0.005–0.01 each
- * (docs/research/ai/pixellab-api.md). A host's own label is shown as it is; null without an amount.
+ * Every price in one format (ruling 11): "≈ 1¢", "≈ 8–15¢", "≈ $1.20", with a no-break space so
+ * it never breaks across lines. A count of PixelLab generations is converted at its documented
+ * rate once a plan's are spent, $0.005–0.01 each (docs/research/ai/pixellab-api.md). A host's own
+ * label is shown as it is; null without an amount. `times` multiplies a run in parts; `top` scales
+ * only the upper end (a run billed by its frames that makes fewer than the most it can).
  */
-export function price(costLabel: string | undefined, hint: string | undefined, times = 1): string | null {
+export function price(costLabel: string | undefined, hint: string | undefined, times = 1, top = 1): string | null {
   if (costLabel) return costLabel;
   const usd = hint && /\$\s*(\d+(?:\.\d+)?)(?:\s*[–-]\s*\$?\s*(\d+(?:\.\d+)?))?/.exec(hint);
   const gen = !usd && hint && /(\d+(?:\.\d+)?)(?:\s*[–-]\s*(\d+(?:\.\d+)?))?\s*generation/.exec(hint);
   const range = usd ? [+usd[1]!, +(usd[2] ?? usd[1]!)] : gen ? [+gen[1]! * 0.005, +(gen[2] ?? gen[1]!) * 0.01] : null;
   if (!range) return null;
-  const [a, b] = range.map((v) => money(v * times)) as [string, string];
-  return `≈ ${a === b ? a : a.endsWith("¢") && b.endsWith("¢") ? `${a.slice(0, -1)}–${b}` : `${a}–${b}`}`;
+  const [a, b] = [range[0]!, Math.max(range[0]!, range[1]! * top)].map((v) => money(v * times)) as [string, string];
+  return `≈ ${a === b ? a : a.endsWith("¢") && b.endsWith("¢") ? `${a.slice(0, -1)}–${b}` : `${a}–${b}`}`;
 }
 
 /**

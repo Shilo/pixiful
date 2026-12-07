@@ -33,31 +33,38 @@ describe("prompt history", () => {
 
 describe("one price format (ruling 11)", () => {
   it("multiplies a price for a run in parts", () => {
-    expect(price(undefined, "≈ $0.08–0.15", 2)).toBe("≈ 16–30¢");
-    expect(price(undefined, "≈ $0.005", 3)).toBe("≈ 2¢");
+    expect(price(undefined, "≈ $0.08–0.15", 2)).toBe("≈\u00a016–30¢");
+    expect(price(undefined, "≈ $0.005", 3)).toBe("≈\u00a02¢");
+  });
+
+  it("scales only the upper end for a run that makes fewer frames than it can (M11)", () => {
+    expect(price(undefined, "≈ $0.02–0.18", 1, 8 / 16)).toBe("≈\u00a02–9¢");
+    expect(price(undefined, "≈ $0.02–0.18", 2, 8 / 16)).toBe("≈\u00a04–18¢");
+    // Never below the lower end.
+    expect(price(undefined, "≈ $0.02–0.18", 1, 1 / 16)).toBe("≈\u00a02¢");
   });
 
   it("rounds every estimate to cents, keeps a host's label and leaves unpriced runs blank", () => {
     expect(price("Uses 1 PixelDoll credit", "≈ $0.001")).toBe("Uses 1 PixelDoll credit");
-    expect(price(undefined, "≈ $0.08–0.15 per run")).toBe("≈ 8–15¢");
-    expect(price(undefined, "≈ $0.02–0.04 per image")).toBe("≈ 2–4¢");
-    expect(price(undefined, "≈ $0.006–0.01 per image")).toBe("≈ 1¢");
-    expect(price(undefined, "≈ $0.005")).toBe("≈ 1¢");
-    expect(price(undefined, "$0.05")).toBe("≈ 5¢");
-    expect(price(undefined, "≈ $0.80–1.50")).toBe("≈ 80¢–$1.50");
-    expect(price(undefined, "≈ $2")).toBe("≈ $2.00");
+    expect(price(undefined, "≈ $0.08–0.15 per run")).toBe("≈\u00a08–15¢");
+    expect(price(undefined, "≈ $0.02–0.04 per image")).toBe("≈\u00a02–4¢");
+    expect(price(undefined, "≈ $0.006–0.01 per image")).toBe("≈\u00a01¢");
+    expect(price(undefined, "≈ $0.005")).toBe("≈\u00a01¢");
+    expect(price(undefined, "$0.05")).toBe("≈\u00a05¢");
+    expect(price(undefined, "≈ $0.80–1.50")).toBe("≈\u00a080¢–$1.50");
+    expect(price(undefined, "≈ $2")).toBe("≈\u00a0$2.00");
     expect(price(undefined, "Billed by Google")).toBeNull();
     expect(price(undefined, undefined)).toBeNull();
   });
 
   it("converts PixelLab generations at $0.005–0.01 each", () => {
-    expect(price(undefined, "≈ 0.1–0.5 generations")).toBe("≈ 1¢");
-    expect(price(undefined, "≈ 10–20 generations")).toBe("≈ 5–20¢");
+    expect(price(undefined, "≈ 0.1–0.5 generations")).toBe("≈\u00a01¢");
+    expect(price(undefined, "≈ 10–20 generations")).toBe("≈\u00a05–20¢");
   });
 
   it("prices every PixelLab model and action in the same format", async () => {
     const all = (await createPixelLabProvider("k").models({ signal: new AbortController().signal, fetch: fetch })).flatMap((m) => [m.costHint, ...(m.actions ?? []).map((a) => a.costHint)]);
-    for (const hint of all) expect(price(undefined, hint)).toMatch(/^≈ (\d+(–\d+)?¢|\d+¢–\$\d+\.\d\d|\$\d+\.\d\d(–\$\d+\.\d\d)?)$/);
+    for (const hint of all) expect(price(undefined, hint)).toMatch(/^≈\u00a0(\d+(–\d+)?¢|\d+¢–\$\d+\.\d\d|\$\d+\.\d\d(–\$\d+\.\d\d)?)$/);
   });
 });
 
