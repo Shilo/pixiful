@@ -80,6 +80,8 @@ export class Viewport {
   private readonly life: BackendLifecycle;
   #hostError: ((err: unknown) => void) | null = null;
   #frameReq = 0;
+  /** Set by destroy: no frame is scheduled after it (a late request would draw into released backends). */
+  #dead = false;
   #antsTimer = 0;
   #predictTimer = 0;
   #io: IntersectionObserver | null = null;
@@ -463,7 +465,7 @@ export class Viewport {
 
   /** Schedules one frame (at most one per animation frame). */
   request(): void {
-    if (this.#frameReq) return;
+    if (this.#frameReq || this.#dead) return;
     this.#frameReq = requestAnimationFrame((now) => {
       this.#frameReq = 0;
       this.source.noteFrame(now);
@@ -553,6 +555,7 @@ export class Viewport {
   }
 
   destroy(): void {
+    this.#dead = true;
     this.#input.destroy();
     this.vector.clearOverlays();
     this.source.setDisplay(null, null);

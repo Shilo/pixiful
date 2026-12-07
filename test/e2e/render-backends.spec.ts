@@ -363,6 +363,30 @@ test("a mounted editor draws its first frame with Canvas 2D and reaches WebGL 2 
   expect(r.swapped!.px).toEqual(r.after);
 });
 
+test("an editor removed right after its first frame draws nothing more", async ({ page }) => {
+  // A frame requested during teardown once drew into the released Canvas 2D backend (a drawImage
+  // of a 0 × 0 canvas, uncaught), found on a Pixel 8 Pro.
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await openWith(page, "canvas2d");
+  await page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    for (let i = 0; i < 4; i++) {
+      const el = document.createElement("pixiful-editor") as HTMLElement & { options: object; ready: Promise<void> };
+      el.style.cssText = "position:fixed;left:0;top:0;width:300px;height:200px;z-index:50";
+      el.options = { width: 64, height: 64 };
+      document.body.append(el);
+      await el.ready;
+      while (!el.shadowRoot!.querySelector<HTMLElement>(".stage canvas")?.dataset.view) await frame();
+      await frame();
+      el.remove();
+      await new Promise((done) => setTimeout(done, 0));
+    }
+    for (let i = 0; i < 5; i++) await frame();
+  });
+  expect(errors).toEqual([]);
+});
+
 test("editors beyond the page budget of two WebGL contexts draw with Canvas 2D", async ({ page }) => {
   await openWith(page, "webgl2");
   test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
