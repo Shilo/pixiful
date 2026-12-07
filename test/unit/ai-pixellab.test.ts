@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 import { padSize, toCost } from "../../src/ai/providers/pixellab-util.js";
-import type { AiFailure, AiRequest } from "../../src/ai/types.js";
+import type { AiFailure, AiRaster, AiRequest } from "../../src/ai/types.js";
 import { KEY, context, fakeFetch, fullMask, json, leaks, pngHeader, queue, raster, readFake, settle, type Call } from "./fixtures/ai/harness.js";
 import { MASK_TOP_32, POTION_32, SLIME_32, STAR_32 } from "./fixtures/ai/samples.js";
 
@@ -823,6 +823,13 @@ describe("PixelLab round-4 actions", () => {
     expect(b).toMatchObject({ dithering: "4x4", dithering_strength: 10 });
     const count = await run({ ...src, action: "reduce-colors", options: { colors: 300, dithering: "2x2" } }, ok());
     expect(body(count.calls[0])).toEqual({ images: [expect.any(Object)], num_colors: 256, dithering: "2x2", dithering_strength: 5 });
+    // My palette: PixelLab answers with near-duplicates of the palette's colors (live: #c24b40 for #c24a3f), snapped to it exactly.
+    const f = fakeFetch(queue(ok()));
+    const { ctx, codec } = context(f);
+    (codec as { decode: typeof codec.decode }).decode = async () => ({ width: 3, height: 1, data: Uint8ClampedArray.of(254, 1, 0, 255, 1, 250, 2, 255, 0, 0, 0, 0) });
+    const snapped = await settle(createPixelLabProvider(KEY).run(req({ ...src, action: "reduce-colors", palette: { colors: ["#ff0000", "#00ff00"], strict: true }, options: { from: "palette" } }), ctx));
+    expect([...(snapped.images[0]!.image as AiRaster).data]).toEqual([255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 0, 0]);
+    expect(snapped.images[0]!.fit).toBe("exact");
     const none = await failure({ ...src, action: "reduce-colors", options: { from: "palette" } });
     expect(none.error.code).toBe("invalid");
     expect(none.error.message).toMatch(/palette has no colors/);

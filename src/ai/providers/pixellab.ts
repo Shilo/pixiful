@@ -6,6 +6,7 @@
  */
 import { baseUrl } from "../ai-error.js";
 import { errorText, fail, http, poll, redact, statusCode, type HttpOptions } from "../ai-http.js";
+import { snapToPalette } from "../ai-normalize.js";
 import type { Size } from "../ai-image.js";
 import { padSize, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
 import type {
@@ -776,12 +777,23 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           const images = [];
           for (const f of list) images.push(await this.b64(f));
           // All frames in one call share one palette.
-          return this.post("reduce-colors", s, {
+          const res = await this.post("reduce-colors", s, {
             images,
             ...(strip ? { palette_image: strip } : from === "auto" ? {} : { num_colors: clamp(Math.round(opt(r, "colors", 16)), 2, 256) }),
             dithering,
             ...(dithering !== "none" && { dithering_strength: clamp(opt(r, "ditherStrength", 5), 0, 10) }),
           });
+          if (!strip) return res;
+          // My palette: PixelLab answers with near-duplicates of its colors (live: #c24b40 for #c24a3f), so they are
+          // snapped to it exactly here (the action keeps its own colors, so core doesn't snap).
+          const pal = (r.palette?.colors ?? []).slice(0, 256).map((c) => {
+            const n = parseInt(c.slice(1, 7), 16);
+            return (0xff000000 | ((n & 255) << 16) | (n & 0xff00) | ((n >> 16) & 255)) >>> 0;
+          });
+          const exact = await Promise.all(res.images.map(async (o) => ({
+            ...o, image: snapToPalette(o.image instanceof Blob ? await this.ctx.codec.decode(o.image) : o.image, pal),
+          })));
+          return { ...res, images: exact };
         }
         case "clean-up": {
           total(s, 1_048_576);
