@@ -304,7 +304,10 @@ test.describe("iteration 6: layers", () => {
       return () => ({ row: row.isConnected && root.querySelector(".layer:first-child") === row, tile: tile.isConnected && root.querySelector(".frame") === tile, focused: root.activeElement === row.querySelector(".layer-select") });
     });
     // Alt+Up moves the selected bottom layer to the top: its row moves, keeping focus and its thumbnail.
-    await ed.getByRole("button", { name: /^Layer 1/ }).click();
+    // WebKit does not focus a button on click (as Safari on macOS): focus the row so the keys reach it.
+    const layerOne = ed.getByRole("button", { name: /^Layer 1/ });
+    await layerOne.click();
+    await layerOne.focus();
     await page.keyboard.press("Alt+ArrowUp");
     await expect.poll(() => same.evaluate((check) => check())).toEqual({ row: true, tile: true, focused: true });
     expect(await painted(".layer .thumb")).toEqual([9, 0]);

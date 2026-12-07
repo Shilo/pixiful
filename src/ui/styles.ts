@@ -644,8 +644,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   visibility: hidden; opacity: 0; pointer-events: none;
   transition: opacity 240ms var(--pixiful-ease), visibility 0s linear 240ms;
 }
-.app.zen-mode:not([data-zen-measure]) > .bar.lead:not([data-zen-shown]) .hist,
-.app.zen-mode:not([data-zen-measure]) > .bar.trail:not([data-zen-shown]) > :not(.save-btn, .close-btn) { display: none !important; }
+.app.zen-mode > .bar.lead:not([data-zen-shown], [data-zen-measure]) .hist,
+.app.zen-mode > .bar.trail:not([data-zen-shown], [data-zen-measure]) > :not(.save-btn, .close-btn) { display: none !important; }
 .app.zen-mode > .bar.trail:not([data-zen-shown]):not(:has(> :is(.save-btn, .close-btn):not([hidden]))) { visibility: hidden; opacity: 0; pointer-events: none; }
 .app.zen-mode > [data-zen-shown] { z-index: 3; }
 /* Minimal chrome keeps Exit zen mode at the top centre, where Tool options dock: in zen mode

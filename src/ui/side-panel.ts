@@ -1,4 +1,4 @@
-import { h } from "./dom.js";
+import { h, setAttr } from "./dom.js";
 
 /** A right-aligned panel with an adjustable left edge on roomy hosts. */
 export function createSidePanel(id: string, label: string, actions: HTMLElement[], ...content: HTMLElement[]) {
@@ -10,6 +10,11 @@ export function createSidePanel(id: string, label: string, actions: HTMLElement[
     "aria-controls": id,
     "aria-orientation": "vertical",
     "data-tip": `Resize ${label}`,
+    // A focusable separator needs its value from the start. These are the stylesheet's defaults
+    // (minimum, maximum and preferred width); the first layout pass writes the measured ones.
+    "aria-valuemin": 132,
+    "aria-valuemax": 480,
+    "aria-valuenow": 208,
   });
   const element = h("aside", { id, class: "float panel", "aria-label": label, hidden: true },
     handle,
@@ -24,14 +29,14 @@ export function createSidePanel(id: string, label: string, actions: HTMLElement[
   const syncResizeHandle = () => {
     if (!handle.offsetWidth) return;
     const { min, max } = limits();
-    handle.setAttribute("aria-valuemin", String(min));
-    handle.setAttribute("aria-valuemax", String(max));
-    handle.setAttribute("aria-valuenow", String(Math.min(max, Math.max(min, element.offsetWidth))));
+    setAttr(handle, "aria-valuemin", String(min));
+    setAttr(handle, "aria-valuemax", String(max));
+    setAttr(handle, "aria-valuenow", String(Math.min(max, Math.max(min, element.offsetWidth))));
   };
   const resize = (width: number, { min, max } = limits()) => {
     const next = Math.min(max, Math.max(min, Math.round(width)));
     element.style.setProperty("--pixiful-panel-width", `${next}px`);
-    handle.setAttribute("aria-valuenow", String(next));
+    setAttr(handle, "aria-valuenow", String(next));
   };
 
   let drag: { pointerId: number; startX: number; width: number; scale: number } | undefined;

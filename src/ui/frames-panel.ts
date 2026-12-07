@@ -49,7 +49,8 @@ export function renderFrames(ws: Workspace): void {
   setProp(e.clipName, "hidden", !clipped || !e.timelineControls.hidden);
   setText(e.clipName, clipped ? (clip?.name ?? "No clip") : "");
   setAttr(e.frameList, "aria-label", clipped ? (clip ? `${clip.name}: frames` : "No clip") : "Frames");
-  for (const b of [e.prevFrame, e.nextFrame, e.playBtn]) setProp(b, "disabled", noClip);
+  // Previous and Next are panel actions: their own sync (every render) disables them for "No clip".
+  setProp(e.playBtn, "disabled", noClip);
   const active = doc.frame(ed.activeFrameId);
   if (active && ws.root.activeElement !== e.frameDuration) setProp(e.frameDuration, "value", String(active.duration));
   // Every tile is built from these: a change rebuilds them all (the document event clears the key).

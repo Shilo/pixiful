@@ -62,12 +62,29 @@ describe("state change payloads", () => {
     expect(changesOf(ed, () => ed.selectAll())).toEqual(["selection"]);
     expect(changesOf(ed, () => ed.setActiveFrame(ed.doc.frames[1]!.id))).toEqual(["frame"]);
   });
+
+  it("a keyboard nudge that lifts pixels names the selection (the options bar offers Done)", () => {
+    const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
+    ed.setPrimary(rgba(255, 0, 0));
+    ed.pointerDown(P(1, 1));
+    ed.pointerUp();
+    ed.selectAll();
+    expect(ed.floating).toBeNull();
+    expect(changesOf(ed, () => ed.nudge(1, 0))).toContain("selection");
+    expect(ed.floating).not.toBeNull();
+    // Moving pixels that are already lifted changes no options: no state event.
+    expect(changesOf(ed, () => ed.nudge(1, 0))).toEqual([]);
+  });
 });
 
 describe("event to render mapping", () => {
   it("an event without a payload renders everything", () => {
     expect(partsForChange(undefined)).toBe(ALL_PARTS);
     expect(partsForChange("unknown-kind" as StateChange)).toBe(ALL_PARTS);
+    // Names inherited from Object.prototype are not known changes either.
+    for (const name of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"]) {
+      expect(partsForChange(name as StateChange)).toBe(ALL_PARTS);
+    }
   });
 
   it("whole-document changes render everything", () => {

@@ -169,8 +169,62 @@ The next UI cost to attack is the layout pass itself on a tool switch (5 layouts
 - Firefox, the panels, toast, iteration6, menu-actions, a11y, zen-mode and host-clips specs: 73 passed, 12 skipped.
 - WebKit, the same specs: 72 passed, 12 skipped, 1 failed: "layer rows and frame tiles keep their nodes, focus and thumbnails when others change" (`iteration6.spec.ts:291`; after a click on a layer row, Alt+Up does not move the row in WebKit). It fails the same way, 3 of 3, on the integration build before this work (`52a81fd`), so it is not caused by it.
 
+## Follow-up: review fixes and the layout pass
+
+6 December 2026, after a review of this work. Commits `c9c4c8f` to `5572dae` and the trim that follows them.
+
+### Review fixes
+
+| Finding | Fix | Guard |
+| --- | --- | --- |
+| Previous and Next frame were enabled again in the "No clip" state by any render without `Part.frames` (medium, a regression of this work): they are panel actions, whose `sync()` runs on every render, and the Animate part also wrote `disabled`. | The action is the only writer (`disabled: () => !!ed.clips && !ed.activeClip`); the Animate part writes Play alone. | `test/e2e/ui-update.spec.ts`: the No-clip test, and a seeded differential probe (seeds 1, 7, 42; 120 random editor actions each) that requires a full `render()` to leave the shadow DOM exactly as the narrowed render did. With the fix reverted, the probe fails on Previous and Next. |
+| A keyboard nudge that lifted pixels emitted no `state` event, so the options bar kept the selection actions instead of Done (before this work too). | `nudge` emits `selection` when it lifts. | `test/unit/render-plan.test.ts` |
+| A focused opacity slider or frame time field skips render writes, and nothing rendered it again on blur. | Blur queues `Part.layers` or `Part.frames`. | `ui-update.spec.ts` |
+| `partsForChange` read `FOR_CHANGE[change]` through the prototype, so a payload named like an `Object` property returned a function. | `Object.hasOwn`. | `render-plan.test.ts` |
+| WebKit `iteration6.spec.ts` layer row test: WebKit does not focus a button on click, so Alt+Up never reached the row. | The test focuses the row after the click. | WebKit run below |
+
+The probe ignores what follows layout, the viewport or a timer rather than the render: positions and sizes in inline styles, the canvas, tooltips and toasts, `data-zen-*`, `data-art-room` and zoom values (one diff, under full-suite load, was a refit landing between the two snapshots). It also forces a layout pass after each step and requires docking to come out unchanged, which covers the skipped passes below.
+
+### The layout pass on a tool switch
+
+Before (`base` = `6eeb0c1`, this branch with the review fixes), `ui-mutations.mjs` counted 57.2 records per tool switch, and a profile showed why: the pass cleared `data-docked`, `data-dock-edge`, inline `max-height`, the measured app classes, Zoom's density and the palette Zoom button's position, measured, and set them back, and it ran about 1.8 times per switch, because the ResizeObserver saw the groups the first pass resized and asked for a second pass a frame later that measured the same chrome.
+
+- **Echo passes are skipped.** At the end of a pass, `layoutSignature()` records the layout key and the classes, inline style and sizes of the app and every floating group. An observer pass that finds the same signature does nothing (an open panel popover always lays out). The pass is still run for anything that changed a group's size or the key.
+- **A pass clears only what measuring needs.** Only the measured classes that are set are removed (`classList.remove` is a mutation even when it removes nothing); `data-docked` is cleared only on the groups whose docked size differs from their natural size (the rail, Colors, Animate, side panels), and Zoom and the panel launchers keep it until the pass places them; the palette's Zoom button is taken out of the flow only when it is shown. Final values go through write-if-changed paths. The side panel lane (`data-dock-edge`) is set where it is decided and no longer cleared: zen mode reads it only for groups on screen.
+- **Zen mode marks the side bars, not the app.** The two rules that show the bars' full content while measuring read `data-zen-measure` on `.bar.lead` and `.bar.trail` instead of `.app:not([data-zen-measure])`, and the pass marks only those two elements. An attribute on the app invalidated the style of the whole chrome twice per pass (see "The zen layout regression" above).
+- **The panel separator always has a value.** The resize handle (role `separator`, focusable) got `aria-valuenow` only from the observer pass, a frame or more after the panel opened; an axe run in between found it without one, more often with a hardware GPU, where frames are later relative to the test. The handle now has the stylesheet's default range and width from creation, and each layout pass writes the measured ones in the task that shows the panel (`setAttr`, so an unchanged value writes nothing).
+
+### Results
+
+Chromium headless, 1440 × 900, the harness and method above, three builds interleaved over 10 rounds: `base` (`6eeb0c1`), `layout` (echo skip, cleared-only-what-is-needed and the separator, `27772d5`) and `final` (plus the zen scoping, `3245cf6`). The workstation was shared (MDE ±7% to ±59%). Script is the harness sample (dispatch plus microtasks), frame the work in the two frames after the event; both medians, ms per event. Raw tables: `bench/results/ui-layout/summary.md`; mutation breakdowns: `bench/results/ui-layout/mutations-{base,final}.txt`.
+
+| Scenario | CPU | Script `base` → `final` (ratio) | Frame `base` → `final` | Records per event | Layouts per event | Style recalcs per event | LoAF per 100 events |
+| --- | ---: | --- | --- | --- | --- | --- | --- |
+| B1 tool switch (8 layers) | 1x | 1.50 → 1.72 (1.15, n.s.) | 3.11 → 2.23 | 60.1 → 26.7 | 4.70 → 3.00 | 8.45 → 3.05 | 0 → 0 |
+| | 4x | 7.63 → 8.72 (1.14, n.s.) | 14.1 → 9.87 | 60.1 → 26.7 | 4.70 → 3.00 | 8.80 → 3.18 | 0.25 → 0.13 |
+| B1z tool switch in zen mode | 1x | 4.38 → 3.11 (0.71, n.s., MDE ±59%) | 6.50 → 2.80 | 71.3 → 34.8 | 8.40 → 5.00 | 14.4 → 7.43 | 0 → 0 |
+| | 4x | 34.4 → 22.6 (**0.66**) | 48.6 → 10.9 | 70.0 → 34.8 | 8.41 → 5.00 | 15.4 → 7.58 | 39 → 0.75 |
+| B7 first input after mount (total) | 1x | 28.0 → 24.9 (0.89, n.s.) | 4.30 → 3.57 | | | | |
+| | 4x | 128 → 118 (0.92, n.s.) | 23.7 → 21.9 | | | | |
+| Bc color change (control) | 1x, 4x | 0.88 → 1.09, 3.68 → 3.61 (n.s.) | 2.65 → 3.02, 9.02 → 9.28 | 10 → 10 | 3 → 3 | 5.0 → 5.0 | 0 |
+
+Attribution, from the `layout` build: the echo skip and the narrower clearing account for all of the non-zen change (layouts, style recalcs and records are identical in `layout` and `final`). In zen mode, `layout` already cut frame work (48.6 → 13.0 ms at 4x) but not script (34.4 → 34.0 ms); the zen scoping took script to 22.6 ms and long animation frames from 22 to 0.75 per 100 events.
+
+A tool switch now does less work in total (script plus frame 4.61 → 3.95 ms at 1x, 21.7 → 18.6 ms at 4x) but slightly more of it in the script window (+0.2 ms at 1x, +1.1 ms at 4x, not significant): the one pass that remains pays a style recalc and layout the second pass used to pay in the next frame, and `layoutSignature()` adds about 0.16 ms (a `profile=1` run of `layout` with and without it: `layoutChrome` 2.67 → 2.83 ms in script, frame 6.44 → 4.09 ms).
+
+Mutation records per operation (`ui-mutations.mjs`, 21 operations each): tool switch 57.2 (14.8 redundant) → 25.4 (0 redundant), pencil stroke 4.4 → 2.6, layer toggle (32) 7.6 → 5.8; color change, same color, layer select, frame step and host status unchanged. What a tool switch still writes: the options bar rebuild and the rail's pressed state (about 14), and `data-docked` and `max-height` on the rail, Colors and the Layers panel, cleared to measure their natural size and set back (8).
+
+Size: the editor chunk is 0.20 KiB gzip larger than `base` (101,607 against 101,405 B). `npm run size` reports the first-interaction aggregate at 122.07 KiB, 0.07 KiB over its 122 KiB target (a warning; `--strict` fails it); `base` was 0.13 KiB under.
+
+### Verification (follow-up)
+
+- `npm run typecheck`, `npm test` (378 passed, 17 skipped), `npm run build`, `npm run size` (exit 0, the aggregate warning above).
+- Chromium, full e2e suite on the production build: 308 passed, 1 failed: `large-document.spec.ts:87` (longest frame 167 ms against a 150 ms limit, under load); it passed 3 of 3 alone.
+- Firefox, the panels, toast, iteration6, menu-actions, a11y, zen-mode, host-clips, canvas-view and ui-update specs: 110 passed, 12 skipped, 1 failed: `panels.spec.ts:33` timed out in a click on Layers; it passed 3 of 3 alone and 3 of 3 in a 4-worker run of the panels and zen-mode specs (81 passed).
+- WebKit, the same specs: 111 passed, 12 skipped (including the iteration6 layer row test that failed before).
+
 ## Files
 
-- Code: `src/ui/dom.ts`, `src/ui/render-plan.ts`, `src/editor/editor.ts` (`StateChange`), `src/ui/workspace.ts` (`queueRender`, `render`), the panel modules listed above, `src/ui/layout.ts` (zen measure).
-- Tests: `test/unit/dom-write.test.ts`, `test/unit/render-plan.test.ts`.
-- Bench: `bench/browser/scenarios/ui-color-change.mjs`, `ui-same-color.mjs`, `ui-layer-select.mjs`; `bench/browser/variants/ui/color-change.mjs`, `layer-select.mjs`; `bench/browser/ui-mutations.mjs`, `bench/browser/ui-cpu-profile.mjs`; results in `bench/results/ui-update/` and `bench/results/ui-attrib/`.
+- Code: `src/ui/dom.ts`, `src/ui/render-plan.ts`, `src/editor/editor.ts` (`StateChange`), `src/ui/workspace.ts` (`queueRender`, `render`), the panel modules listed above, `src/ui/layout.ts` (zen measure, `layoutSignature`), `src/ui/side-panel.ts`.
+- Tests: `test/unit/dom-write.test.ts`, `test/unit/render-plan.test.ts`, `test/e2e/ui-update.spec.ts`.
+- Bench: `bench/browser/scenarios/ui-color-change.mjs`, `ui-same-color.mjs`, `ui-layer-select.mjs`, `ui-zen-tool-switch.mjs`; `bench/browser/variants/ui/color-change.mjs`, `layer-select.mjs`, `tool-switch.mjs` (`?zen=1`); `bench/browser/ui-mutations.mjs`, `bench/browser/ui-cpu-profile.mjs`; results in `bench/results/ui-update/`, `bench/results/ui-attrib/` and `bench/results/ui-layout/`.
