@@ -903,9 +903,40 @@ Medians of the mount call to ready (the first frame) and to the first GPU frame 
 | Chromium, loopback | 33.0 ms | 27.9 ms | 41.5 ms (+8.5) |
 
 - **Firefox: fixed.** The cold mount is as fast as before the refactor, and the first pencil input in it is painted 27 ms sooner. The editor reaches WebGL 2 11 ms later than r2 drew its first frame.
-- **WebKit: better, not fixed.** 18% faster than r2, still 1.23× before: r2's Canvas 2D first frame costs more there than before (two `drawImage` calls into a fresh screen-sized canvas, 8–50 ms). WebGL 2 arrives about 100 ms later than in r2, because Safari has no `requestIdleCallback` (the 50 ms fallback of `browserIdle`) and these frames are 30 ms apart; the Canvas 2D stand-in shows the artwork in the meantime.
+- **WebKit: better, not fixed.** 18% faster than r2, still 1.23× before: r2's Canvas 2D first frame costs more there than before (two `drawImage` calls into a fresh screen-sized canvas, 8–50 ms). Since fixed: [WebKit cold mount, round 3](#webkit-cold-mount-round-3). WebGL 2 arrives about 100 ms later than in r2, because Safari has no `requestIdleCallback` (the 50 ms fallback of `browserIdle`) and these frames are 30 ms apart; the Canvas 2D stand-in shows the artwork in the meantime.
 - **Chromium: no regression.** Its first context costs about 4 ms; the differences are inside the noise.
 - **Tried first** (`bench/results/defer/v1-idle/`, `v2-timer/`): deferring every mount made WebKit's warm first input 1.76× slower (the Canvas 2D first frame above, paid on every mount), so a mount with a spare context still adopts it at once; promoting in a timer task right after the frame put the context creation back inside the first input's frame in Firefox (1.48× before).
+
+### WebKit cold mount, round 3
+
+Follow-up to the WebKit row above ([17](17-render-lifecycle.md#webkit-the-stand-in-frame-and-the-later-webgl-2-frame)). The cost was the Canvas 2D underlay: painted into the offscreen `base` canvas, it was rasterized when blitted to the screen, 8–15 ms for the mount's first frame and 6–10 ms again for its refit. `r3-webkit` paints a new view's underlay straight onto the screen and caches it from the view's second frame. Three-way interleaved with `ca0823c` and r2-defer, 10 rounds (8 for the first input), same engines and flags as above; the host was 37–58% busy at the median (other sessions' work), so the MDEs are wider. Per-run summaries and `summary.md`: `bench/results/r3-webkit/`.
+
+| Path | Engine | Before | r2-defer | r3-webkit | r3-webkit / r2-defer [95% CI] | r3-webkit / before | Verdict |
+| --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| Element cold mount to first input | WebKit | 124 ms | 153 ms | 124 ms | 0.81 [0.81, 0.93] | 1.01 [1.00, 1.11] | **faster**; as before |
+| Same | Firefox (headed, 16 rounds) | 53.5 ms | 60.3 ms | 56.8 ms | 0.94 [0.86, 1.03] | 1.06 [0.96, 1.21] | not significant |
+| Same, loopback | Chromium | 28.9 ms | 28.1 ms | 27.0 ms | 0.96 [0.82, 1.02] | 0.93 [0.87, 0.98] | not significant |
+| Same, reference network | Chromium | 525 ms | 449 ms | 449 ms | 1.00 [0.99, 1.01] | 0.85 [0.84, 0.86] | equivalent |
+| First input, warm (spare context) | WebKit | 88.0 ms | 91.5 ms | 84.9 ms | 0.93 [0.74, 1.01] | 0.96 [0.81, 1.18] | not significant (frame-bound) |
+| Same | Firefox | 31.2 ms | 28.1 ms | 27.6 ms | 0.98 [0.91, 1.02] | 0.88 [0.85, 0.91] | not significant |
+| Same | Chromium | 17.5 ms | 15.2 ms | 13.2 ms | 0.87 [0.72, 0.94] | 0.76 [0.70, 0.89] | faster (not expected: this path adopts the spare WebGL 2 context; likely noise) |
+| Cold mount, forced Canvas 2D, 64 × 64 (8 rounds) | WebKit | | 157 ms | 141 ms | 0.90 [0.83, 0.92] | | not significant (7/8 rounds faster) |
+| Same, 256 × 256 | WebKit | | 141 ms | 124 ms | 0.88 [0.80, 0.99] | | not significant (7/8 rounds faster) |
+| HD pan, Canvas 2D, work per frame (7 rounds) | Chromium | | 0.51 ms | 0.50 ms | 0.99 [0.96, 1.08] | | not significant |
+| HD × 8 stroke, Canvas 2D, work per frame | Chromium | | 0.41 ms | 0.43 ms | 1.02 [1.01, 1.07] | | not significant |
+
+Medians of the mount call to the first frame (`ready`) and to the first GPU frame (`gpuMs`):
+
+| Engine | Before ready | r2-defer ready / GPU frame | r3-webkit ready / GPU frame |
+| --- | ---: | ---: | ---: |
+| WebKit | 80.4 ms | 98.6 / 231 ms | 84.4 / 229 ms |
+| Firefox (16-round run) | 47.6 ms | 55.3 / 97.7 ms | 51.6 / 96.4 ms |
+| Chromium, loopback | 24.9 ms | 24.5 / 39.8 ms | 23.5 / 38.1 ms |
+
+- **WebKit: fixed.** The cold mount is as fast as before the refactor and 19% faster than r2-defer; its first frame is 14 ms sooner. An exploration run (`*-wk-explore`) measured the same (124.2 against 124.1 ms before, r2-defer 141 ms), and a variant that never caches the underlay measured 124.6 ms: caching from the second frame costs the cold mount nothing.
+- **The WebGL 2 frame still comes about 230 ms after the mount call in WebKit.** Kept: the stand-in shows the same artwork meanwhile, and promoting earlier puts the context creation in the first input's frame (the `v2-timer` run above: 202 ms against 153 ms). Reasoning and real-Safari limits in [17](17-render-lifecycle.md#webkit-the-stand-in-frame-and-the-later-webgl-2-frame).
+- **Firefox:** the first 10-round run read 73.4 ms for r3-webkit (1.20 [1.03, 1.45] against r2-defer, not significant, MDE ±28%, host 37% busy); a 16-round rerun read 56.8 against 60.3 ms. A probe of the 2D calls in headed Firefox found no call over 0.5 ms in either build, so the first reading was noise.
+- Size: about +25 B gzip on the first interaction (129.02 of 129 KiB, over the target until the parallel headroom work lands; the editor chunk is 105.65 KiB).
 
 ### Verdicts for round 2
 
@@ -915,7 +946,7 @@ Medians of the mount call to ready (the first frame) and to the first GPU frame 
   - Pointer-move dispatch, by about 10 µs per move on desktop (1.12, control-normalized 2.73 against 2.14).
   - The frame work after a layer visibility toggle (+23%; the toggle is cheaper in total).
   - The phone pan's work per frame at 6× on 4K (+19%).
-  - In Firefox and WebKit, the cold mount: the WebGL 2 context creation. Since fixed in Firefox and reduced in WebKit by creating it after the first frame ([Firefox and WebKit cold mount](#firefox-and-webkit-cold-mount)).
+  - In Firefox and WebKit, the cold mount: the WebGL 2 context creation. Since fixed in Firefox by creating it after the first frame ([Firefox and WebKit cold mount](#firefox-and-webkit-cold-mount)), and in WebKit by also painting the Canvas 2D stand-in's underlay straight onto the screen ([round 3](#webkit-cold-mount-round-3)).
   - The cold paths are 3% slower than the round-1 tip (bundle growth), though still 13–15% faster than before.
 - **No difference again:** the 4K GIF open (1.00, MDE ±11%), consistent with the earlier 12-round check.
 - **Still undecided:** the phone pan's work per frame at 4×, whose rounds spread too widely (MDE ±24–55%), and every GPU-time question. Both need real devices.
