@@ -204,6 +204,14 @@ describe("project codec compatibility", () => {
     await expect(open([{ ...file.cels[0]!, data: damaged }, { ...file.cels[1]!, data: "@@@@" }])).rejects.toThrow(/could not decompress/);
   });
 
+  it("rejects a cel that is not an object with ProjectFormatError, not a TypeError", async () => {
+    // Layers and frames without ids map to the key "undefined", which a null cel's missing layer and frame also give.
+    for (const cel of [null, "cel", 7]) {
+      const text = JSON.stringify({ format: "pixel-editor-project", version: 1, width: 2, height: 2, palette: [], layers: [{}], frames: [{}], cels: [cel] });
+      await expect(deserializeProject(text)).rejects.toThrow(ProjectFormatError);
+    }
+  });
+
   it("runs at most four compression streams at once, however many cels", async () => {
     const d = new PixelDocument({ width: 16, height: 16 });
     for (let i = 1; i < 40; i++) d.addFrame();

@@ -214,6 +214,7 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
     const frame = frameIds.get(String(cel?.frame));
     if (!layer || !frame) continue;
     try {
+      if (!cel || typeof cel !== "object") fail("A cel in this project is damaged (missing data).");
       const k = `${layer}/${frame}`;
       if (seen.has(k)) fail("The project lists the same cel twice.");
       seen.add(k);
