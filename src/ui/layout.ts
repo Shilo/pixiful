@@ -494,9 +494,9 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   const paletteScroll = e.quick.scrollLeft;
   restoreOverflow(ws);
   const before = app.className;
-  // Zen mode lays the groups out as they are outside it, so a peek shows them in place.
-  // Outside zen mode the attribute changes nothing, and toggling it invalidates the style of the whole chrome.
-  if (ws.zenMode) app.toggleAttribute("data-zen-measure", true);
+  // Zen mode lays the groups out as they are outside it, so a peek shows them in place. Only the
+  // side bars change for that, so only they are marked: an attribute on the app restyles the whole chrome.
+  if (ws.zenMode) for (const bar of app.querySelectorAll(":scope > :is(.bar.lead, .bar.trail)")) bar.toggleAttribute("data-zen-measure", true);
   const compact = app.clientWidth <= 640;
   app.classList.toggle("file-compact", app.clientWidth <= 440);
   // Crossing the compact boundary moves groups without resizing them: refit once layout settles.
@@ -659,7 +659,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   }
   layoutPanels(ws, compact);
   Zen.classifyZenGroups(ws);
-  app.removeAttribute("data-zen-measure");
+  for (const bar of app.querySelectorAll(":scope > [data-zen-measure]")) bar.removeAttribute("data-zen-measure");
   Zen.applyZenPeek(ws);
   // The layout may have moved the bands away from where the pointer last was.
   Zen.updateZenHide(ws);
