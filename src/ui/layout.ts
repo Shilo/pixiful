@@ -507,9 +507,10 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
   // Only what is set is cleared (a class list write is a mutation even when it removes nothing).
   for (const cls of MEASURED_CLASSES) app.classList.toggle(cls, false);
-  // Docking sets a group's width (and a side panel's height): undock to measure. Zoom and the panel
-  // launchers are the same size docked or not, so they keep it until the pass knows where they go.
-  for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-docked]:not(.zoombar, .panel-chip)")) delete panel.dataset.docked;
+  // Docking sets a group's width (and a side panel's height): undock to measure. Zoom alone is the
+  // same size docked or not (.zoombar[data-docked] is max-content), so it keeps it until the pass
+  // knows where it goes. A panel launcher docked takes its last dock width, not its label's.
+  for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-docked]:not(.zoombar)")) delete panel.dataset.docked;
   for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-launcher]")) delete panel.dataset.launcher;
   for (const v of ["--pixiful-host-ctx-top", "--pixiful-host-ctx-x", "--pixiful-protected-bottom", "--pixiful-save-max"]) app.style.removeProperty(v);
   ws.protectedChromeBottom = 0;
@@ -705,13 +706,13 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
 const MEASURED_CLASSES = "ctx-tight ctx-below zen-tight tight tighter tightest save-compact save-wrap tiniest rail-2col ctx-icons ctx-collapsed tools-collapsed tl-compact short ctx-top".split(" ");
 
 /**
- * The chrome as a layout pass leaves it: the layout inputs, and the classes, inline style and sizes
+ * The chrome as a layout pass leaves it: the layout inputs, and the classes, inline style, artwork overlay and sizes
  * of the host box and each group. An observer pass that finds the same signature skips the pass
  * (the layout pass closes a panel popover, so one that is open always lays out).
  */
 export function layoutSignature(ws: Workspace): string {
   return JSON.stringify([layoutKey(ws), ...[ws.app, ...floatingGroups(ws), ws.els.paletteZoom].map((el) =>
-    [el.className, el.getAttribute("style"), el.hidden, el.offsetWidth, el.offsetHeight, el.scrollWidth, el.scrollHeight])]);
+    [el.className, el.getAttribute("style"), el.hidden, el.getAttribute("data-artwork-overlay"), el.offsetWidth, el.offsetHeight, el.scrollWidth, el.scrollHeight])]);
 }
 
 export function layoutFeedback(ws: Workspace): void {
