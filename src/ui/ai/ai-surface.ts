@@ -1881,7 +1881,7 @@ class Surface implements AiSurface {
       // What this one cost, as reported, and what another costs (round 6 QA, D10).
       const paid = this.paidLine();
       parts.push(this.button(narrow ? keepLabel.replace(/ frames?$/, "") : keepLabel, "primary ai-keep", () => this.keep(),
-        { "aria-label": keepLabel, "data-tip": tip(keepLabel, "Enter", facts(this.framesWhere(), paid) || undefined) }));
+        { "aria-label": keepLabel, "data-tip": tip(keepLabel, "Enter", [this.framesWhere(), paid].filter(Boolean).join(" · ") || undefined) }));
     } else {
       // The art layer a picture action will change, when it isn't the active one (H1).
       if (!float.length && (this.syncOn(), this.on)) parts.push(status(`On: ${this.on}`, "ai-on-layer"));
