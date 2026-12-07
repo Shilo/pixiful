@@ -46,6 +46,10 @@ const AI_STYLES = /* css */ `
   border-radius: 999px; background: var(--pixiful-fill); font-weight: 500; white-space: nowrap;
 }
 .ai-act > span, .ai-chip .dropdown-content, .ai-go .ai-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A label shortens with "…" but never below its first word: the rest is a track that may shrink to nothing (round 5). */
+.ai-act > span, .ai-chip .dropdown-content, .ai-status > span:not([aria-hidden]) { display: inline-grid; grid-template-columns: auto minmax(0, max-content); min-width: min-content; }
+.ai-w1, .ai-wr { white-space: pre; }
+.ai-wr { overflow: hidden; text-overflow: ellipsis; }
 /* A long name shortens inside its chip; a short one is never cut by a rounding pixel. */
 .ai-act > span { max-inline-size: 16ch; padding-inline-end: 1px; }
 .ai-chip .dropdown-content { padding-inline-end: 1px; max-inline-size: 18ch; }
@@ -54,7 +58,7 @@ const AI_STYLES = /* css */ `
 .ai-bar[data-phase="running"] .ai-act button { display: none; }
 .ai-act button { width: var(--pixiful-ctl); min-width: 0; padding: 0; border-radius: 999px; }
 .ai-act button svg { width: 14px; height: 14px; }
-.ai-chip { flex: 0 1 auto; min-width: 5ch; color: var(--pixiful-label-2); font-weight: 500; }
+.ai-chip { flex: 0 1 auto; min-width: min-content; color: var(--pixiful-label-2); font-weight: 500; }
 .ai-chip[aria-expanded="true"] { background: var(--pixiful-fill); color: var(--pixiful-label); }
 .ai-bar button.primary, .ai-bar button.secondary { flex: none; white-space: nowrap; }
 /* The main button says its word; compact layouts show the wand instead. */
@@ -64,7 +68,7 @@ const AI_STYLES = /* css */ `
 /* Every price in one place: muted, beside the main button (ruling 11). */
 .ai-fee { flex: none; font-size: 11px; color: var(--pixiful-label-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ai-status {
-  flex: 0 1 auto; display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 34ch;
+  flex: 0 1 auto; display: inline-flex; align-items: center; gap: 8px; min-width: min-content; max-width: 34ch;
   color: var(--pixiful-label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
 }
 .ai-status > span { overflow: hidden; text-overflow: ellipsis; }

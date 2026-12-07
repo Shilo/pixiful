@@ -1214,6 +1214,56 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(generations(seen)).toHaveLength(0);
   });
 
+  for (const [width, height] of [[1024, 700], [375, 812], [280, 600]] as const) {
+    test(`at ${width}×${height} no bar label is cut short of its first word`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await start(page, async (req) => {
+        if (req.method !== "POST") return defaultReply(req);
+        await new Promise((done) => setTimeout(done, 4000));
+        return { status: 503, json: {} };
+      });
+      await art(page);
+      const ed = shadow(page);
+      // Panels open take the bar's room (live: "D…" and "Pixel a…" while running at 1024 with Layers and the timeline).
+      if (width >= 1024) {
+        await ed.getByRole("button", { name: "Layers", exact: true }).click();
+        await ed.getByRole("button", { name: "Animate", exact: true }).click();
+        await ed.locator(".stage canvas").focus();
+        await page.keyboard.press("p");
+      }
+      const cut = () => ed.locator(".ai-bar").evaluate((bar) => {
+        const out: string[] = [];
+        for (const el of bar.querySelectorAll<HTMLElement>(".ai-act > span, .ai-chip .dropdown-content, .ai-status > span:not([aria-hidden])")) {
+          if (!el.offsetParent || !el.textContent) continue;
+          const probe = document.createElement("span");
+          probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+          const cs = getComputedStyle(el);
+          Object.assign(probe.style, { fontFamily: cs.fontFamily, fontSize: cs.fontSize, fontWeight: cs.fontWeight, letterSpacing: cs.letterSpacing });
+          probe.textContent = el.textContent.split(/\s/)[0]!;
+          el.ownerDocument.body.append(probe);
+          if (el.getBoundingClientRect().width + 0.5 < probe.getBoundingClientRect().width) out.push(el.textContent);
+          probe.remove();
+        }
+        return out;
+      });
+      expect(await cut()).toEqual([]);
+      await options(page).click();
+      await ed.getByRole("button", { name: "More" }).click();
+      await ed.getByRole("radio", { name: "Draw in this style…" }).click();
+      await page.keyboard.press("Escape");
+      await prompt(page).fill("a knight in silver armor");
+      expect(await cut()).toEqual([]);
+      // While it runs, and once it fails.
+      await ed.locator(".ai-go").click();
+      if (width >= 1024) {
+        await expect(ed.getByRole("button", { name: "Stop" })).toBeVisible();
+        expect(await cut()).toEqual([]);
+      }
+      await expect(ed.locator(".ai-float-text")).toBeVisible({ timeout: 10_000 });
+      expect(await cut()).toEqual([]);
+    });
+  }
+
   test("Edit all frames on more frames than one run takes shows the price of every part, then runs them in turn", async ({ page }) => {
     // Each edit-animation-v2 call answers one frame per frame sent.
     const seen = await start(page, (req) => {

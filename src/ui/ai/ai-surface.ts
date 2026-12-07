@@ -121,6 +121,12 @@ function defaults(list: readonly AiOptionInfo[] = []): Record<string, boolean | 
   return out;
 }
 
+/** A bar label in two parts, so it shortens with "…" but never below its first word (round 5; see .ai-w1 in ai-styles). */
+function words(text: string): HTMLElement[] {
+  const i = text.search(/\s/);
+  return i < 0 ? [h("span", { class: "ai-w1" }, text)] : [h("span", { class: "ai-w1" }, text.slice(0, i)), h("span", { class: "ai-wr" }, text.slice(i))];
+}
+
 function ordinal(n: number): string {
   const teen = n % 100 >= 11 && n % 100 <= 13;
   return `${n}${teen ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
@@ -1447,7 +1453,7 @@ class Surface implements AiSurface {
     if (a && !this.act.hidden && this.act.dataset.id !== a.id) {
       this.act.dataset.id = a.id;
       this.act.setAttribute("aria-label", `Action: ${a.label}`);
-      this.act.replaceChildren(h("span", {}, a.label), h("button", { type: "button", class: "icon", "aria-label": "Clear",
+      this.act.replaceChildren(h("span", {}, ...words(a.label)), h("button", { type: "button", class: "icon", "aria-label": "Clear",
         "data-tip": tip("Clear", undefined, "Back to Draw from words"), html: icon("close"),
         onclick: () => { this.pickAction(null); this.focusPrompt(); } }));
     } else if (!a) delete this.act.dataset.id;
@@ -1457,7 +1463,7 @@ class Surface implements AiSurface {
     const focused = this.root().activeElement as HTMLElement | null;
     const refocus = focused && focused !== this.input && this.rest.contains(focused) ? focused.getAttribute("aria-label") ?? focused.textContent : null;
     const parts: Array<HTMLElement | null> = [];
-    const status = (text: string, cls = "", lead?: HTMLElement) => h("span", { class: `ai-status ${cls}`.trim() }, lead ?? null, h("span", {}, text));
+    const status = (text: string, cls = "", lead?: HTMLElement) => h("span", { class: `ai-status ${cls}`.trim() }, lead ?? null, h("span", {}, ...words(text)));
     const n = this.parts(a);
     const fee = choice ? price(choice.def.costLabel, (a ?? choice.model).costHint, n) : null;
     /** The price, muted, beside the main button in every layout (ruling 11); a run in parts says so. */
@@ -1496,13 +1502,13 @@ class Surface implements AiSurface {
       if (a && this.sameOnEveryModel(a)) {
         if (!a.options?.length) return null;
         b.setAttribute("aria-label", `${a.label} options`);
-        b.firstElementChild!.textContent = "Options";
+        b.firstElementChild!.replaceChildren(...words("Options"));
         b.dataset.tip = tip(`${a.label} options`, undefined, this.changed().join(", ") || undefined);
         return b;
       }
       const name = this.modelName(choice);
       b.setAttribute("aria-label", `Model: ${name}`);
-      b.firstElementChild!.textContent = name;
+      b.firstElementChild!.replaceChildren(...words(name));
       // Name, then one line: the price, the balance when known, and where the rest is. A price never breaks across lines.
       const left = this.accounts.get(choice.def.id);
       b.dataset.tip = tip(name, undefined, [this.costLine(), left, "options in ▾"].filter(Boolean).map((x) => x!.replace(/ /g, "\u00a0")).join(" · "));
