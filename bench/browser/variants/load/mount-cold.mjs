@@ -4,8 +4,12 @@
 // sample = host calls import(lib) -> definePixelEditor -> <pixiful-editor> ready with a size x size
 // blank document -> pencil click -> end of the next frame. metrics: readyMs, waterfall (script
 // requests, start-end ms from the mount call).
-// Params: size (default 256, the budget's document).
+// Params: size (default 256, the budget's document). The variant query ?renderer= forces a backend
+// (the `pixiful-renderer` localStorage override, shared with the same-origin iframe; removed in teardown).
 import { click, frameIn, iframe, libUrl, rendererOf, taskIn, toParentClock, until, usePointer } from "./_load.mjs";
+import { rendererQuery } from "../ui/_editor.mjs";
+
+const forced = rendererQuery(import.meta.url);
 
 export const meta = { description: "Embedded element cold mount to first pencil input" };
 
@@ -13,6 +17,11 @@ export async function setup(params, ctx) {
   usePointer(params);
   ctx.state.lib = new URL(libUrl(import.meta.url), location.href).href;
   ctx.state.size = Number(params.size ?? 256);
+  if (forced) localStorage.setItem("pixiful-renderer", forced);
+}
+
+export function teardown() {
+  if (forced) localStorage.removeItem("pixiful-renderer");
 }
 
 async function once(ctx, i) {
