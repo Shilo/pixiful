@@ -173,4 +173,41 @@ describe("Compositor", () => {
     c.composite(f, out, undefined, doc.layers[0]!.id);
     expect(held()).toBe(false);
   });
+
+  it("composites parts of a tile that is not cached directly, and fills it once those parts add up to the tile", () => {
+    const T = COMPOSITOR_TILE;
+    const doc = new PixelDocument({ width: 2 * T, height: T, history: { maxBytes: 0 } });
+    doc.addLayer();
+    doc.addLayer();
+    const f = doc.frames[0]!.id;
+    const rand = rng(7);
+    for (const l of doc.layers) {
+      const d = doc.cel(l.id, f).data;
+      for (let i = 0; i < d.length; i++) d[i] = (((rand() & 1 ? 0xff : 0x60) << 24) | (rand() & 0xffffff)) >>> 0;
+    }
+    const active = doc.layers[2]!.id;
+    const c = new Compositor(doc);
+    const out = new PixelBuffer(2 * T, T);
+    const valid = () => (c as unknown as { below: { valid: Uint8Array } | null }).below?.valid;
+    // A dab of 8 × 8 on the first tile: 64 such parts are a tile.
+    const dab = (i: number) => {
+      const r = { x: (i % 8) * 8, y: Math.floor(i / 8) * 8, w: 8, h: 8 };
+      const d = doc.cel(active, f).data;
+      d[r.y * 2 * T + r.x] = 0xff0000ff;
+      doc.emit({ type: "pixels", layerId: active, frameId: f, rect: r });
+      c.composite(f, out, r, active);
+      expect(firstDiff(out.data, referenceComposite(doc, f).data, 2 * T)).toBeNull();
+    };
+    // The picture as a released cache leaves it: whole, with no below-active cache.
+    c.composite(f, out);
+    for (let i = 0; i < 63; i++) dab(i);
+    expect([...valid()!]).toEqual([0, 0]);
+    // The parts composited so far plus this one reach a whole tile: it is filled.
+    dab(63);
+    expect([...valid()!]).toEqual([1, 0]);
+    // A call over a whole tile fills it at once.
+    c.composite(f, out, undefined, active);
+    expect([...valid()!]).toEqual([1, 1]);
+    expect(firstDiff(out.data, referenceComposite(doc, f).data, 2 * T)).toBeNull();
+  });
 });

@@ -1,6 +1,7 @@
 // HD: continuous pencil strokes (120 moves, one per animation frame) over a full-coverage
 // 1920x1080 or 3840x2160 document. Params: res, layers. Samples: ms per pointermove dispatch;
-// metrics: rAF intervals, per-frame main-thread work, DOM writes.
+// metrics: rAF intervals, per-frame main-thread work, DOM writes. gap=<ms>: untimed idle before each
+// stroke (render caches released after a pause, such as the below-active composite, rebuild during it).
 import { setupHd, rafDrag } from "./_hd.mjs";
 import { nextTask } from "./_editor.mjs";
 
@@ -10,12 +11,14 @@ export async function setup(params, ctx) {
     s.el.setTool("pencil");
     s.el.setBrushSize(4);
   });
+  ctx.state.gap = Number(params.gap ?? 0);
 }
 export async function run(n, ctx) {
   const s = ctx.state;
   const out = { samples: [], metrics: { events: 0, interval: [], work: [], writes: [] } };
   for (let k = 0; k < n; k++) {
     s.el.setColor(k % 2 ? "#ff0044" : "#00cc66");
+    if (s.gap) await new Promise((r) => setTimeout(r, s.gap));
     await nextTask();
     // A sweep across the middle of the artwork with a wave, 1/160 of the width per move.
     const r = await rafDrag(s, { moves: 120, path: (i) => [s.w * (0.1 + (0.8 * i) / 120), s.h * (0.5 + 0.25 * Math.sin(i / 10 + k))] });

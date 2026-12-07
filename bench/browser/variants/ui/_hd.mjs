@@ -54,6 +54,8 @@ const hdParams = (p) => ({ res: Number(p.res ?? 1080), layers: Number(p.layers ?
 /** Mounts a blank editor (on the backend the variant query ?renderer= asks for), adopts the HD document, then runs `prepare`. */
 export async function setupHd(moduleUrl, params, ctx, prepare) {
   usePointer(params);
+  // deviceMemory=<GiB>: a phone's navigator.deviceMemory, read when the editor mounts (cache budget).
+  if (params.deviceMemory) Object.defineProperty(Navigator.prototype, "deviceMemory", { configurable: true, get: () => Number(params.deviceMemory) });
   const { lib } = await loadLib(libUrl(moduleUrl, params));
   const el = await mountEditor(lib, ctx.root, { renderer: rendererQuery(moduleUrl) });
   const s = Object.assign(ctx.state, { el, canvas: stage(el), i: 0 });

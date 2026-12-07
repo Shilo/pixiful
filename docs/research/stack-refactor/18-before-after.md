@@ -327,6 +327,107 @@ Buffers and GPU are MiB above the blank editor. "At the end" is after the idle p
 - Renderer private bytes track the buffers to within 11 MiB in every row, so no large cache hides outside the buffers in the page's process.
 - In total the after build uses 19–23% more memory than the before build with WebGL 2 (62–134 MiB) and 11% more with Canvas 2D (33–80 MiB). That memory buys the faster frame steps, layer toggles and strokes above. The after build frees the below-active cache and the prefetched frames when its page is hidden (`releaseCaches`), which this script does not exercise.
 
+## Regression fixes
+
+Round-2 fixes for the regressions above, each measured against the frozen round-1 tip (`final`) in interleaved runs on the campaign machine, with the same harness and CPU pinning (later the same day, so absolute times differ from the round-1 tables). Raw runs (gitignored) and per-run summaries are in `bench/results/regressions/`.
+
+### Memory
+
+**Cause.** Above the cels and one composite, the after build held two document-sized buffers that bought nothing most of the time:
+
+- The **below-active cache** was built by every full recomposite and kept until the page was hidden. It speeds up only edits on the active layer and appearance changes above it, and building it during a full recomposite costs 2–17% more than compositing without it (4K × 8 in Node, `bench/composite`: 811 → 825 ms on noise, 140 → 163 ms on mixed content). After a step to a prefetched frame it still held the frame left behind.
+- The **prefetched neighbor frame** (up to the 64 MiB cache) on documents with more than one frame. It is what makes a step after a pause fast (47 → 10 ms at 4K), so it stays.
+- No composite was held twice: a step moves the prefetched buffer into the composite and the left frame into the cache, and onion composites share the prefetched buffers.
+
+**Fix** (`src/ui/render/frame-source.ts`, `src/core/compositor.ts`):
+
+- The display keeps the below-active cache only while the document is being edited: from the opening and each edit for 5 s (`BELOW_KEEP_MS`; a stroke held down keeps it). Then it is released, and full recomposites (frame steps, visibility toggles) skip it until the next edit. A step to a prefetched frame drops it.
+- After a release, an edit rebuilds the cache tile by tile, but a call that covers only part of a tile composites that part directly until such parts add up to a whole tile (a ski-rental rule; `Compositor`, unit-tested for exact bytes). Filling whole 64 × 64 tiles for a thin stroke had made the first stroke after a pause cost 1.56× the work per frame; with the rule it is 1.24×.
+- The prefetch and playback caches, and the largest frame kept below the active layer, follow `navigator.deviceMemory`: 8 MiB per GiB, at most 64 MiB (`cacheBudget`). That is the full 64 MiB on a desktop and where the browser reports nothing (Firefox, Safari), 32 MiB (one 4K frame) at 4 GiB, and 16 MiB (two HD frames, no 4K caches) at 2 GiB.
+- No browser exposes a memory-pressure event to pages. The existing release on a hidden page (`releaseCaches`) remains the only such hook.
+
+**Memory** (`ui-hd-memory.mjs`, real GPU, 1440 × 900; buffers are MiB above the blank editor; totals are renderer private bytes plus GPU video memory in absolute MiB; "end" is after the toggle and a further 6 s idle; before = the round-1 figures above):
+
+| Document (cel data) | Build | Buffers after open | after a frame step | at the end | Total at the end, WebGL 2 | Total at the end, Canvas 2D |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| HD × 8 × 2 frames (126.6) | before | 134.5 | | 134.9 | 293 | 293 |
+| | final | 150.3 | 150.7 | 150.7 | 360 (+23%) | 331 (+13%) |
+| | fixed | 150.3 | 142.8 | 142.8 | 348 (+19%) | 319 (+9%) |
+| 4K × 8 × 1 frame (253.1) | before | 284.8 | | 285.5 | 453 | 453 |
+| | final | 316.4 | | 317.2 | 556 (+23%) | 496 (+9%) |
+| | fixed | 316.4 | | 285.6 | 524 (+16%) | 469 (+4%) |
+| 4K × 8 × 2 frames (506.3) | before | 537.9 | | 538.7 | 722 | 722 |
+| | final | 601.2 | 602.0 | 602.0 | 860 (+19%) | 803 (+11%) |
+| | fixed | 601.2 | 570.3 | 570.3 | 829 (+15%) | 772 (+7%) |
+
+- Once editing stops, the buffers above the cels are back to the before build's single composite on one-frame documents (285.6 against 285.5 MiB at 4K), and one prefetched frame more on animations (+7.9 MiB at HD, +31.6 MiB at 4K).
+- With the same 2 s idle as the round-1 table, the two-frame documents already show the saving (the frame step releases the cache); the one-frame document's toggle came less than 5 s after its stroke, so the cache was still held there and freed by the end.
+- "After open" and "after a stroke" are unchanged: the cache is kept for the first strokes, so peak memory while drawing is unchanged.
+- GPU memory did not change (within ±6 MiB between runs). The rest of the gap to the before build is the WebGL 2 art texture (31.6 MiB at 4K) and the blank editor's extra 12 MiB, below.
+
+**Speed paths that use the caches** (6 interleaved rounds, `final` vs `final` (A/A) vs fixed; ratios fixed / final with 95% CI, WebGL 2):
+
+| Path | final | fixed | Ratio [95% CI] | A/A ratio, MDE | Verdict |
+| --- | ---: | ---: | --- | --- | --- |
+| 4K × 8 stroke, work per frame | 0.44 ms | 0.40 ms | 0.90 [0.82, 0.94] | 0.98, ±15% | faster (6/6; not expected from the change, likely noise) |
+| HD × 8 stroke, work per frame | 0.42 ms | 0.44 ms | 1.14 [0.96, 1.31] | 1.08, ±25% | not significant |
+| 4K × 8 stroke after a 6 s pause, work per frame | 0.37 ms | 0.47 ms | 1.24 [1.12, 1.39] | 0.97, ±15% | slower |
+| 4K frame step, 400 ms apart, until shown | 11.3 ms | 11.9 ms | 1.05 [0.81, 1.30] | 0.93, ±27% | not significant |
+| 4K frame step, back to back | 50.2 ms | 50.3 ms | 1.00 [0.99, 1.01] | 1.02, ±21% | equivalent |
+| HD frame step, 400 ms apart / back to back | 10.1 / 16.4 ms | 9.74 / 16.7 ms | 0.96 / 1.02 | 1.01 / 1.02 | not significant |
+| 4K × 8 layer toggle, until shown | 290 ms | 292 ms | 1.01 [1.00, 1.04] | 1.01, ±2.8% | not significant (MDE ±3.1%) |
+| HD × 8 layer toggle, until shown | 78.0 ms | 81.1 ms | 1.04 [0.97, 1.13] | 1.10, ±15% | not significant |
+
+The stroke and pause rows are from the final build of the fix; the frame-step and toggle rows from the build before the ski-rental rule, which does not touch them (one-layer steps have no below-active cache, and a toggle's full recomposite covers whole tiles). The stroke runs saw more machine noise than the campaign (A/A MDE up to ±55% on the dispatch sample), so only the work per frame is quoted.
+
+- The measured wins hold: 4K strokes 0.78 → 0.40 ms of work per frame (before → fixed), the 4K step after idle 47 → 12 ms, the 4K toggle 520 → 292 ms.
+- The cost is the first stroke after at least 5 s without editing: about 0.1 ms more work per frame (0.37 → 0.47 ms median, p95 0.66 → 1.11 ms) while the cache is rebuilt, still below the before build's 0.78 ms. Frame pacing did not change (p95 interval 17.8–18.0 ms, no interval over 25 ms).
+
+**Low-memory phones** (CPU 4×, 390 × 844 at DPR 3, touch, `navigator.deviceMemory` overridden; `final` ignores it):
+
+| Device memory | Document | final | fixed | Ratio [95% CI] | A/A ratio, MDE | Verdict |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| 4 GiB (32 MiB budget) | 4K frame step, 400 ms apart | 33.6 ms | 29.7 ms | 0.88 [0.77, 1.11] | 0.87, ±39% | not significant |
+| 2 GiB (16 MiB) | 4K frame step, 400 ms apart | 29.5 ms | 195 ms | 6.61 [5.91, 6.80] | 0.95, ±16% | slower, by design (no 4K prefetch) |
+| 1 GiB (8 MiB) | HD frame step, 400 ms apart | 18.5 ms | 18.4 ms | 0.99 [0.90, 1.09] | 0.85, ±23% | not significant |
+| 0.5 GiB (4 MiB) | HD frame step, 400 ms apart | 20.7 ms | 58.3 ms | 2.82 [2.44, 3.55] | 1.01, ±28% | slower, by design (no prefetch) |
+
+Buffers in the same phone setting (MiB above the blank editor, `--mobile --device-memory`):
+
+| Device memory | Document | final: after open / at the end | fixed: after open / at the end |
+| --- | --- | ---: | ---: |
+| 4 GiB | 4K × 8 × 2 frames | 601.2 / 602.0 | 601.2 / 570.3 |
+| 2 GiB | 4K × 8 × 2 frames | 601.2 / 602.0 | 537.9 / 538.7 (the before build's figure) |
+| 4 or 2 GiB | HD × 8 × 2 frames | 150.3 / 150.7 | 150.3 / 142.8 |
+
+- A phone that reports 4 GiB keeps the 4K step win with one prefetched frame (the next one; the frame a step leaves still becomes the previous). The budget is chosen so the prefetch, which is what makes a step after a pause fast, survives on mid-range phones.
+- At 2 GiB and below the caches are skipped for frames over the budget: 63 MiB less on a 4K animation, at the price of the frame steps the prefetch made fast (back to the cost without prefetch). Strokes there composite every layer in the changed rectangle, like the stroke after a pause above.
+- The 4× CPU throttling slows only the main thread; real phones' memory limits and their behavior under memory pressure were not measured ([16](16-round-2-plan.md)).
+
+**The blank editor's extra 12 MiB of video memory.** Reproduced: 50.4 MiB for the GPU process with a blank before-build editor, 62.9 with WebGL 2 and 62.0 with Canvas 2D in the after build. Both after-build backends hold two more stage-sized surfaces than the before build's single opaque 2D canvas, about 4.9 MiB each at 1440 × 900:
+
+- WebGL 2: the GL canvas's drawing buffer plus the transparent 2D vector canvas above it.
+- Canvas 2D: the `base` canvas and the strip canvases (`exact`, 1440 × 900, and `inter`, 1440 × 32), which a blank editor already allocates at its fitted, fractional zoom.
+
+Zeroing those canvases afterwards did not lower the counter (Chromium keeps freed GPU memory pooled), so the attribution is by size, not by subtraction. The WebGL 2 context attributes are already minimal (`antialias: false`, `depth: false`, `stencil: false`, `preserveDrawingBuffer: false`), so there is no one-line attribute change to make; `webgl2.ts` was not changed. Suggested to the backends' owner: create the Canvas 2D strip canvases only when a strip draw first needs them and size `base` lazily, and on WebGL 2 keep the vector canvas at 0 × 0 until something vector-drawn is shown; confirm each with a build-to-build comparison in fresh browsers.
+
+### 4K GIF open
+
+**Result: not a regression.** The round-1 row (81.5 → 90.5 ms, 1.11 [1.00, 1.21], 1 of 7 rounds faster) was noise.
+
+- The image-open path is the same for every format: `decodeImage` (`src/io/browser.ts`) has the browser decode the file with `createImageBitmap`, draws it to a canvas and reads the pixels. `src/core/gif.ts` is only the encoder, and neither file changed between `ca0823c` and `final`. JPEG and PNG at 4K, which take that path too, were equivalent or faster in round 1.
+- The benchmark's fixture is encoded in the page by each build's own `encodeGif`; both builds produced the same 3,829,175-byte file.
+- Twelve interleaved rounds (`load-open-image`, `format=gif res=2160`, 3 opens per round, until presented), with the after build twice as an A/A check:
+
+| Variant | Median (p95) | Ratio to before [95% CI] | Rounds faster | MDE | Verdict |
+| --- | ---: | --- | ---: | ---: | --- |
+| before (`ca0823c`) | 97.7 ms (118) | | | | |
+| after (`final`) | 95.6 ms (116) | 0.98 [0.92, 1.04] | 8/12 | ±9.1% | not significant |
+| after, second copy (A/A) | 97.9 ms (108) | 1.00 [0.94, 1.05] | 6/12 | ±8.8% | not significant |
+| fixed (memory fix, before the ski-rental rule) | 95.9 ms (138) | 0.98 [0.93, 1.03] | 7/12 | ±7.6% | not significant |
+
+The absolute times are higher than in round 1 on both builds (machine load differed), but the ratio is 0.98 with a CI inside ±8%. A one-frame image has no below-active cache to build (one layer) and no neighbor to prefetch, so the open triggers no extra composite in the after build. Nothing was changed for it.
+
 ### Phone pan
 
 Results: `bench/results/regressions/` (`ui-hd-pan-*-mobile-4x`, `profiles/pan-mobile-4x.md`). Setting: 390 × 844 at DPR 3, touch, CPU 4×, WebGL 2 on the hardware GPU. Builds: before (`ca0823c`), after (`final`), `base` (the after code rebuilt, an A/A check) and the fix (`cand4`).
