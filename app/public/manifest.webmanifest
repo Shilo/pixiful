@@ -24,7 +24,8 @@
         "image/png": [".png"],
         "image/gif": [".gif"],
         "image/jpeg": [".jpg", ".jpeg"],
-        "image/webp": [".webp"]
+        "image/webp": [".webp"],
+        "application/x-aseprite": [".aseprite", ".ase"]
       }
     }
   ]

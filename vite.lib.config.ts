@@ -34,7 +34,9 @@ export default defineConfig({
         // Vite builds ES libraries with codegen off (compressed and mangled, but whitespace and
         // module comments kept). Pages that load the package straight from a CDN don't re-minify,
         // so emit fully minified code; compress and mangle stay on and /* @__PURE__ */ survives.
-        minify: { codegen: true },
+        // License notices of ported code (/*! … */) stay, moved to the end of their chunk.
+        minify: { codegen: { legalComments: "eof" } },
+        comments: { legal: true },
         entryFileNames: "[name].js",
         chunkFileNames: "chunks/[name]-[hash].js",
       },

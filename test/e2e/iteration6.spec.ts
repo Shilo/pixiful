@@ -1,7 +1,7 @@
 /** Regressions for iteration 6 (docs/iterations/iteration-6/decisions.md and engineering.md). */
 import { expect, test, type Page } from "@playwright/test";
 import type { EditorState } from "../../src/types.js";
-import { click, docToClient, drawLine, openApp, pixelAt, shadow } from "./helpers.js";
+import { click, docToClient, drawLine, openApp, pixelAt, screenAt, shadow } from "./helpers.js";
 
 type Ed = HTMLElement & { getState(): EditorState | null; exportImage(o?: object): Promise<Blob> };
 const state = (page: Page) => page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as Ed).getState());
@@ -266,13 +266,8 @@ test.describe("iteration 6: animation", () => {
     await onion.click();
     await expect(onion).toHaveAttribute("aria-pressed", "true");
     const screen = async (x: number, y: number) => {
-      const p = await docToClient(page, x, y);
-      return page.evaluate(([cx, cy]) => {
-        const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-        const r = c.getBoundingClientRect();
-        const k = c.width / r.width;
-        return [...c.getContext("2d")!.getImageData(Math.round((cx - r.left) * k), Math.round((cy - r.top) * k), 1, 1).data];
-      }, [p.x, p.y] as const);
+      await docToClient(page, x, y); // waits until the view is drawn
+      return screenAt(page, x, y);
     };
     await page.mouse.move(5, 5);
     // The previous frame shows faintly through the empty pixel…
@@ -288,6 +283,41 @@ test.describe("iteration 6: animation", () => {
 });
 
 test.describe("iteration 6: layers", () => {
+  test("layer rows and frame tiles keep their nodes, focus and thumbnails when others change", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    await drawLine(page, [4, 4], [12, 4]);
+    await page.keyboard.press("Shift+n"); // second layer: the panel opens
+    await ed.getByRole("button", { name: "Animate", exact: true }).click();
+    const painted = (selector: string) => page.evaluate((selector) => [...document.querySelector("pixiful-editor")!.shadowRoot!.querySelectorAll<HTMLCanvasElement>(selector)].map((t) => {
+      const d = t.getContext("2d")!.getImageData(0, 0, t.width, t.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
+      return n;
+    }), selector);
+    await expect.poll(() => painted(".layer .thumb")).toEqual([0, 9]);
+    await expect.poll(() => painted(".frame canvas")).toEqual([9]);
+    const same = await page.evaluateHandle(() => {
+      const root = document.querySelector("pixiful-editor")!.shadowRoot!;
+      const row = root.querySelector('.layer[data-id]:last-child')!;
+      const tile = root.querySelector(".frame")!;
+      return () => ({ row: row.isConnected && root.querySelector(".layer:first-child") === row, tile: tile.isConnected && root.querySelector(".frame") === tile, focused: root.activeElement === row.querySelector(".layer-select") });
+    });
+    // Alt+Up moves the selected bottom layer to the top: its row moves, keeping focus and its thumbnail.
+    // WebKit does not focus a button on click (as Safari on macOS): focus the row so the keys reach it.
+    const layerOne = ed.getByRole("button", { name: /^Layer 1/ });
+    await layerOne.click();
+    await layerOne.focus();
+    await page.keyboard.press("Alt+ArrowUp");
+    await expect.poll(() => same.evaluate((check) => check())).toEqual({ row: true, tile: true, focused: true });
+    expect(await painted(".layer .thumb")).toEqual([9, 0]);
+    // A new frame adds a tile; the first tile keeps its node and its painted thumbnail.
+    await page.keyboard.press("Alt+n");
+    await expect(ed.locator(".frame")).toHaveCount(2);
+    expect((await same.evaluate((check) => check())).tile).toBe(true);
+    expect((await painted(".frame canvas"))[0]).toBe(9);
+  });
+
   test("layer thumbnails survive selecting, hiding and renaming a layer", async ({ page }) => {
     await openApp(page);
     const ed = shadow(page);

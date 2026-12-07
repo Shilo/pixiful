@@ -1,0 +1,1172 @@
+{
+ "scenario": {
+  "name": "reactive-core",
+  "description": "Signal write + effect flush vs event + memo-key render (no DOM)",
+  "variants": [
+   "reactive/memo-key",
+   "reactive/proto",
+   "reactive/preact"
+  ],
+  "params": {
+   "deps": [
+    1,
+    10,
+    100
+   ],
+   "affected": [
+    "all",
+    "one"
+   ]
+  },
+  "iterations": "auto",
+  "targetTrialMs": 10,
+  "trials": 15,
+  "warmup": 5,
+  "rounds": 10
+ },
+ "config": {
+  "rounds": 10,
+  "trials": 15,
+  "warmup": 5,
+  "iterations": "auto",
+  "targetMs": 10,
+  "seed": 1,
+  "reusePage": false,
+  "alpha": 0.05,
+  "equivalence": 0.03,
+  "cpuThrottle": 1,
+  "gpu": "default",
+  "dpr": 1,
+  "viewport": {
+   "width": 1280,
+   "height": 800
+  }
+ },
+ "env": {
+  "date": "2026-12-06T20:52:13.382Z",
+  "host": {
+   "platform": "win32",
+   "release": "10.0.26300",
+   "arch": "x64",
+   "cpu": "13th Gen Intel(R) Core(TM) i7-13700K",
+   "cores": 24,
+   "totalMemGiB": 31.7,
+   "node": "v25.0.0"
+  },
+  "browser": {
+   "name": "chromium",
+   "version": "159.0.8154.6",
+   "channel": null,
+   "headless": true,
+   "args": [
+    "--js-flags=--expose-gc",
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows"
+   ]
+  },
+  "page": {
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36",
+   "crossOriginIsolated": true,
+   "timerResolutionMs": 0.004999999888241291,
+   "hardwareConcurrency": 24,
+   "deviceMemory": 32,
+   "devicePixelRatio": 1,
+   "viewport": {
+    "width": 1280,
+    "height": 800
+   },
+   "gc": true,
+   "longAnimationFrame": true,
+   "measureUserAgentSpecificMemory": true,
+   "gpu": {
+    "webgl2": {
+     "vendor": "Google Inc. (Google)",
+     "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+     "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+     "maxTextureSize": 8192,
+     "disjointTimerQuery": false
+    },
+    "webgl": {
+     "vendor": "Google Inc. (Google)",
+     "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+     "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+     "maxTextureSize": 8192,
+     "disjointTimerQuery": false
+    },
+    "webgpu": {
+     "adapter": null
+    }
+   }
+  }
+ },
+ "runs": [
+  {
+   "params": {
+    "deps": 10,
+    "affected": "all"
+   },
+   "variants": [
+    {
+     "label": "reactive/proto",
+     "url": "/bench/browser/variants/reactive/proto.mjs",
+     "rounds": [
+      [
+       0.0014444797963847449,
+       0.0021317212853813024,
+       0.0024276169264677828,
+       0.002362392618458077,
+       0.0020219535475600936,
+       0.0015057270123848216,
+       0.002357620108224312,
+       0.00207126948775352,
+       0.002130130448636714,
+       0.0014874323894516596,
+       0.0016441298122753336,
+       0.0016433343939030395,
+       0.0019288895959274578,
+       0.001648902322657257,
+       0.002090359529133055
+      ],
+      [
+       0.0014341393572486038,
+       0.0018223035316695046,
+       0.0025373846643630712,
+       0.0019384346166172255,
+       0.0023361438116538146,
+       0.0013013044861123093,
+       0.00140152720331783,
+       0.0013593700286232094,
+       0.0015486796054517363,
+       0.0013943684377449449,
+       0.0014468660515757066,
+       0.001368915049312977,
+       0.0013927776010003565,
+       0.0013585746101768361,
+       0.001630607699650016
+      ],
+      [
+       0.0013418708240623416,
+       0.0016648106903994573,
+       0.0019988864143190874,
+       0.0019312758510443403,
+       0.0022112631243886203,
+       0.0012647152401719063,
+       0.0017316258351537516,
+       0.0014762965320173037,
+       0.001387209672320218,
+       0.0013052815781219385,
+       0.0014293668469407596,
+       0.0014516385618835506,
+       0.0017865097041013958,
+       0.0016664015272181247,
+       0.0017244670696549456
+      ],
+      [
+       0.0012734648424893799,
+       0.001740375437471225,
+       0.0020163856188058758,
+       0.00223910276801155,
+       0.00268294622967831,
+       0.0012257397390405416,
+       0.0014047088768070067,
+       0.0012583518930453946,
+       0.0013498250080075209,
+       0.0012830098631791474,
+       0.0013824371619382946,
+       0.0013275532930647298,
+       0.0014150493159431478,
+       0.001365733375749721,
+       0.001485046134260698
+      ],
+      [
+       0.0012432389436754885,
+       0.0019742284441112553,
+       0.001988545975182946,
+       0.0021611517658228995,
+       0.0025604517976040774,
+       0.001186764237983256,
+       0.0015454979318884805,
+       0.0012583518930453946,
+       0.0017817371937935516,
+       0.0017523067133519545,
+       0.0017888959592923573,
+       0.0015017499205233506,
+       0.001485841552632992,
+       0.0014468660515757066,
+       0.0013784600700027447
+      ],
+      [
+       0.0014914094813872096,
+       0.0018254852052327604,
+       0.0033184855233645586,
+       0.0029287305122731484,
+       0.001521635380201101,
+       0.0014436843780124505,
+       0.0013331212217448682,
+       0.0014293668470148387,
+       0.0013792554883750388,
+       0.0013951638561913182,
+       0.001467546929625751,
+       0.001342666242434636,
+       0.001554247534205954,
+       0.0014285714285684654,
+       0.0017745784282947456
+      ],
+      [
+       0.0012575564747471795,
+       0.0015725421571391159,
+       0.002026726057867938,
+       0.0020100222717534433,
+       0.0021627426026415673,
+       0.0011605154311049148,
+       0.0013808463251937064,
+       0.0012838052815514415,
+       0.001426185173451583,
+       0.001314031180365333,
+       0.0014460706331293333,
+       0.0013744829780671945,
+       0.001637766465148822,
+       0.0017745784282206664,
+       0.0013458479159978917
+      ],
+      [
+       0.0017888959592923573,
+       0.0017387846007266366,
+       0.0021706967865126672,
+       0.002421253579341271,
+       0.00302895322940459,
+       0.0017610563156694279,
+       0.0018915049316147606,
+       0.0013235762010551004,
+       0.0017928730512279075,
+       0.0017348075087170074,
+       0.0016648106904735363,
+       0.0021325167037535967,
+       0.0013768692331840773,
+       0.001648902322657257,
+       0.0021627426026415673
+      ],
+      [
+       0.0016950365892133485,
+       0.002392618517346047,
+       0.0023090995863291,
+       0.0028110085905808393,
+       0.001805599745480931,
+       0.001234489341358015,
+       0.001419821826325071,
+       0.0014755011135709304,
+       0.0017896913776646517,
+       0.0021245625198824964,
+       0.001918549156865396,
+       0.001376073814811783,
+       0.0013601654470695827,
+       0.0012710785872984182,
+       0.0018358256442948223
+      ],
+      [
+       0.0012416481069309,
+       0.001703786191604901,
+       0.001971842188994373,
+       0.002304327076021256,
+       0.002268533248453147,
+       0.0016576519249006513,
+       0.0015956092904542013,
+       0.0021897868278181235,
+       0.0020108176900516584,
+       0.0016154947502060306,
+       0.001579700922712001,
+       0.0017936684696002016,
+       0.0013705058860575654,
+       0.0016974228444783894,
+       0.0013641425390051327
+      ]
+     ],
+     "roundInfo": [
+      {
+       "round": 0,
+       "setupMs": 0.2149999998509884,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 183.43999999994412,
+        "blockingMs": 0,
+        "maxMs": 183.43999999994412,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.0052499999999999995,
+        "TaskDuration": 0.183917,
+        "JSHeapUsedSize": 100002864,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 1,
+       "setupMs": 0.18000000016763806,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 154.93000000016764,
+        "blockingMs": 0,
+        "maxMs": 154.93000000016764,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004776,
+        "TaskDuration": 0.156502,
+        "JSHeapUsedSize": 99769460,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 2,
+       "setupMs": 0.22000000020489097,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 154.93000000016764,
+        "blockingMs": 0,
+        "maxMs": 154.93000000016764,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004694,
+        "TaskDuration": 0.156372,
+        "JSHeapUsedSize": 99768448,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 3,
+       "setupMs": 0.22500000009313226,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 148.85000000009313,
+        "blockingMs": 0,
+        "maxMs": 148.85000000009313,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004613,
+        "TaskDuration": 0.149746,
+        "JSHeapUsedSize": 99776496,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 4,
+       "setupMs": 0.2950000003911555,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 159.1699999999255,
+        "blockingMs": 0,
+        "maxMs": 159.1699999999255,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004945,
+        "TaskDuration": 0.16025699999999998,
+        "JSHeapUsedSize": 99944880,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 5,
+       "setupMs": 0.2149999998509884,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 162.91500000003725,
+        "blockingMs": 0,
+        "maxMs": 162.91500000003725,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004963,
+        "TaskDuration": 0.16351100000000002,
+        "JSHeapUsedSize": 6520760,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 6,
+       "setupMs": 0.24000000022351742,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 147.625,
+        "blockingMs": 0,
+        "maxMs": 147.625,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004618,
+        "TaskDuration": 0.14808,
+        "JSHeapUsedSize": 99771968,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 7,
+       "setupMs": 0.2050000000745058,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 182.18500000005588,
+        "blockingMs": 0,
+        "maxMs": 182.18500000005588,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.005534,
+        "TaskDuration": 0.18273499999999998,
+        "JSHeapUsedSize": 100009216,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 8,
+       "setupMs": 0.2599999997764826,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 171.44499999983236,
+        "blockingMs": 0,
+        "maxMs": 171.44499999983236,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.005133,
+        "TaskDuration": 0.17203999999999997,
+        "JSHeapUsedSize": 100289796,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 9,
+       "setupMs": 0.22000000020489097,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 167.61499999975786,
+        "blockingMs": 0,
+        "maxMs": 167.61499999975786,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004862,
+        "TaskDuration": 0.168135,
+        "JSHeapUsedSize": 99767488,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      }
+     ],
+     "iterations": 6286,
+     "error": null,
+     "summary": {
+      "n": 150,
+      "mean": 0.0017111517658256852,
+      "stddev": 0.00041069088761583246,
+      "min": 0.0011605154311049148,
+      "max": 0.0033184855233645586,
+      "median": {
+       "estimate": 0.001634187082399419,
+       "lo": 0.0014913597677380153,
+       "hi": 0.0017141266306299233
+      },
+      "p95": {
+       "estimate": 0.0024247534202608526,
+       "lo": 0.0022907791122681875,
+       "hi": 0.002753380528174699
+      },
+      "mad": 0.00025771555840148883,
+      "outlierFraction": 0.02
+     }
+    },
+    {
+     "label": "reactive/proto #2",
+     "url": "/bench/browser/variants/reactive/proto.mjs",
+     "rounds": [
+      [
+       0.0019129812281111784,
+       0.0020235443843046818,
+       0.0023305758828995973,
+       0.002093541202696311,
+       0.0029096404708936134,
+       0.001958320076369055,
+       0.0016178810053969924,
+       0.0014237989182606212,
+       0.0015717467387668218,
+       0.0018652561246623404,
+       0.0017642379891586045,
+       0.0016735602927169307,
+       0.0017459433661513636,
+       0.001583678014647551,
+       0.0016123130766427748
+      ],
+      [
+       0.001336302895308124,
+       0.0016870824053422484,
+       0.0020394527521950404,
+       0.0021754692968945907,
+       0.002362392618532156,
+       0.0012424435253031944,
+       0.0014476614699480007,
+       0.001358574610250915,
+       0.0016218580974066215,
+       0.00184934775692014,
+       0.0016337893732132718,
+       0.0014293668470148387,
+       0.00140550429525338,
+       0.001838211899485784,
+       0.0019861597199919844
+      ],
+      [
+       0.0015256124722107301,
+       0.001605949729590342,
+       0.001900254533858155,
+       0.0018962774419226049,
+       0.002045816099247473,
+       0.001157333757541659,
+       0.0012933503022412092,
+       0.0012464206172387443,
+       0.0012694877505538297,
+       0.0012464206172387443,
+       0.0012973273941767594,
+       0.0013482341711888533,
+       0.0012655106586182796,
+       0.001394368437819024,
+       0.0012869869551887765
+      ],
+      [
+       0.0012161947184248531,
+       0.001648902322657257,
+       0.0018628698696195368,
+       0.0018652561247364194,
+       0.0027895322939362633,
+       0.0011533566656061088,
+       0.0012925548838689151,
+       0.0012726694241170856,
+       0.0012949411390598767,
+       0.001321189945938218,
+       0.001357779191878621,
+       0.001306872414866527,
+       0.0012440343621218618,
+       0.0013005090677400152,
+       0.0012511931276206678
+      ],
+      [
+       0.0012901686286779534,
+       0.0016870824053422484,
+       0.001940820871734108,
+       0.001962297168304605,
+       0.0022383073496392556,
+       0.001554247534205954,
+       0.0018668469614810078,
+       0.001521635380201101,
+       0.0020649061406270083,
+       0.0015248170537643568,
+       0.0014516385618835506,
+       0.0015017499204492714,
+       0.0013784600700027447,
+       0.0014699331848907918,
+       0.0014277760101220921
+      ],
+      [
+       0.0012368755965489768,
+       0.0017992363983544192,
+       0.001976614699302217,
+       0.0025684059814751773,
+       0.002738625516998248,
+       0.0014460706332034123,
+       0.0018191218580321696,
+       0.00134743875274248,
+       0.0013275532929906506,
+       0.001317212854002668,
+       0.0012766465160526357,
+       0.0014468660515757066,
+       0.0013060769964942328,
+       0.0013895959274371006,
+       0.0014333439388763097
+      ],
+      [
+       0.0019090041361756285,
+       0.0020370664970040787,
+       0.002039452752120961,
+       0.0020728603244981082,
+       0.002421253579341271,
+       0.0011708558701669766,
+       0.0013864142538738448,
+       0.0013060769964942328,
+       0.0013705058860575654,
+       0.0014715240216353802,
+       0.001386414253947924,
+       0.0015773146675210393,
+       0.0013180082723008829,
+       0.0016337893732132718,
+       0.0014802736239528536
+      ],
+      [
+       0.0014508431435112565,
+       0.0017706013362851164,
+       0.0020736557429444817,
+       0.002777601018129613,
+       0.002376710149603847,
+       0.0012392618517399385,
+       0.001959115494741349,
+       0.0016934457524687603,
+       0.002318644607092947,
+       0.001936843779798558,
+       0.001365733375749721,
+       0.001816735602915287,
+       0.0015383391663896745,
+       0.0015900413617740627,
+       0.0015534521158336598
+      ],
+      [
+       0.0014476614699480007,
+       0.0016966274260320161,
+       0.001971842188994373,
+       0.002050588609555317,
+       0.002402958956408109,
+       0.0013975501113082007,
+       0.0013402799872436742,
+       0.0013052815781219385,
+       0.001357779191878621,
+       0.0014158447343154419,
+       0.0015924276168909454,
+       0.001564587973342095,
+       0.0013880050906925122,
+       0.0013569837734322477,
+       0.0013641425389310537
+      ],
+      [
+       0.0012639198217996122,
+       0.001620267260587954,
+       0.0019241170856196135,
+       0.0019543429844335047,
+       0.0023608017817134883,
+       0.0011875596563555501,
+       0.0013530066814966975,
+       0.0014389118677046063,
+       0.0013514158446780301,
+       0.001664015272027163,
+       0.001364937957377427,
+       0.001372892141248527,
+       0.0014039134584347126,
+       0.0015447025135902654,
+       0.0024467069678473182
+      ]
+     ],
+     "roundInfo": [
+      {
+       "round": 0,
+       "setupMs": 0.19999999972060323,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 178.42000000039116,
+        "blockingMs": 0,
+        "maxMs": 178.42000000039116,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.005209999999999999,
+        "TaskDuration": 0.179139,
+        "JSHeapUsedSize": 100025292,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 1,
+       "setupMs": 0.22500000009313226,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 161.56500000040978,
+        "blockingMs": 0,
+        "maxMs": 161.56500000040978,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.00506,
+        "TaskDuration": 0.162566,
+        "JSHeapUsedSize": 99776788,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 2,
+       "setupMs": 0.36499999975785613,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 138.5449999999255,
+        "blockingMs": 0,
+        "maxMs": 138.5449999999255,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.0040880000000000005,
+        "TaskDuration": 0.13905800000000001,
+        "JSHeapUsedSize": 99948996,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 3,
+       "setupMs": 0.2050000000745058,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 140.87000000011176,
+        "blockingMs": 0,
+        "maxMs": 140.87000000011176,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004201,
+        "TaskDuration": 0.142098,
+        "JSHeapUsedSize": 99801032,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 4,
+       "setupMs": 0.2099999999627471,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 158.339999999851,
+        "blockingMs": 0,
+        "maxMs": 158.339999999851,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004788,
+        "TaskDuration": 0.158777,
+        "JSHeapUsedSize": 99949004,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 5,
+       "setupMs": 0.2099999999627471,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 155.0800000000745,
+        "blockingMs": 0,
+        "maxMs": 155.0800000000745,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004542,
+        "TaskDuration": 0.155484,
+        "JSHeapUsedSize": 100044864,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 6,
+       "setupMs": 0.34500000020489097,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 156.60999999986961,
+        "blockingMs": 0,
+        "maxMs": 156.60999999986961,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004602,
+        "TaskDuration": 0.15715400000000002,
+        "JSHeapUsedSize": 99947064,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 7,
+       "setupMs": 0.2050000000745058,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 175.09499999973923,
+        "blockingMs": 0,
+        "maxMs": 175.09499999973923,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004749,
+        "TaskDuration": 0.17676599999999998,
+        "JSHeapUsedSize": 99987804,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 8,
+       "setupMs": 0.18499999959021807,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 150.5500000002794,
+        "blockingMs": 0,
+        "maxMs": 150.5500000002794,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004307,
+        "TaskDuration": 0.151971,
+        "JSHeapUsedSize": 99735432,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 9,
+       "setupMs": 0.2149999998509884,
+       "custom": false,
+       "metrics": {},
+       "loaf": {
+        "count": 1,
+        "totalMs": 154.00999999977648,
+        "blockingMs": 0,
+        "maxMs": 154.00999999977648,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 0,
+        "RecalcStyleCount": 0,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0,
+        "ScriptDuration": 0.004804,
+        "TaskDuration": 0.15474500000000002,
+        "JSHeapUsedSize": 99808820,
+        "Nodes": 20,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      }
+     ],
+     "iterations": 6286,
+     "error": null,
+     "summary": {
+      "n": 150,
+      "mean": 0.0016447608442017995,
+      "stddev": 0.0003820211307868838,
+      "min": 0.0011533566656061088,
+      "max": 0.0029096404708936134,
+      "median": {
+       "estimate": 0.0015319758193002024,
+       "lo": 0.0014464683423895594,
+       "hi": 0.0016150970410198835
+      },
+      "p95": {
+       "estimate": 0.0023911469933461907,
+       "lo": 0.002173162583514928,
+       "hi": 0.0026620267260128636
+      },
+      "mad": 0.00022629653199211677,
+      "outlierFraction": 0.02666666666666667
+     },
+     "comparison": {
+      "baseline": "reactive/proto",
+      "clustered": true,
+      "rounds": 10,
+      "medianRatio": {
+       "estimate": 0.9374543684746649,
+       "lo": 0.875174631600762,
+       "hi": 1.0307176329603749
+      },
+      "p95Ratio": {
+       "estimate": 0.986140270332706,
+       "lo": 0.8931238590099336,
+       "hi": 1.0420434932811076
+      },
+      "mannWhitney": {
+       "u": 33,
+       "z": -1.24728276093045,
+       "p": 0.21229397309516518,
+       "probSuperiority": 0.33,
+       "rankBiserial": -0.33999999999999997,
+       "pAdjusted": 0.21229397309516518
+      },
+      "hodgesLehmannShift": -0.00005567928728289885,
+      "roundRatios": [
+       0.8725413060490552,
+       1.1392124237826486,
+       0.7792642140383401,
+       0.9407364786957773,
+       0.9866186309943145,
+       0.9766937669528812,
+       1.0379252649011688,
+       0.9897732325280237,
+       0.7911111111028326,
+       0.8477038425547864
+      ],
+      "roundsCandidateFaster": 8,
+      "mde": 0.124025274698023,
+      "verdict": "no significant difference"
+     }
+    }
+   ],
+   "roundLoad": [
+    {
+     "round": 0,
+     "order": [
+      "reactive/proto",
+      "reactive/proto #2"
+     ],
+     "calibrationMs": 0.48499999986961484,
+     "hostCpuBusy": 0.6047680830360038,
+     "freeMemGiB": 17.64
+    },
+    {
+     "round": 1,
+     "order": [
+      "reactive/proto #2",
+      "reactive/proto"
+     ],
+     "calibrationMs": 0.47500000009313226,
+     "hostCpuBusy": 0.45784768586624425,
+     "freeMemGiB": 17.59
+    },
+    {
+     "round": 2,
+     "order": [
+      "reactive/proto #2",
+      "reactive/proto"
+     ],
+     "calibrationMs": 0.6350000002421439,
+     "hostCpuBusy": 0.39761875982110484,
+     "freeMemGiB": 17.64
+    },
+    {
+     "round": 3,
+     "order": [
+      "reactive/proto",
+      "reactive/proto #2"
+     ],
+     "calibrationMs": 0.4550000000745058,
+     "hostCpuBusy": 0.40600144613159794,
+     "freeMemGiB": 17.69
+    },
+    {
+     "round": 4,
+     "order": [
+      "reactive/proto #2",
+      "reactive/proto"
+     ],
+     "calibrationMs": 0.4450000002980232,
+     "hostCpuBusy": 0.5453726280080569,
+     "freeMemGiB": 17.71
+    },
+    {
+     "round": 5,
+     "order": [
+      "reactive/proto #2",
+      "reactive/proto"
+     ],
+     "calibrationMs": 0.47000000020489097,
+     "hostCpuBusy": 0.5380262170121846,
+     "freeMemGiB": 16.64
+    },
+    {
+     "round": 6,
+     "order": [
+      "reactive/proto #2",
+      "reactive/proto"
+     ],
+     "calibrationMs": 0.47500000009313226,
+     "hostCpuBusy": 0.5206146520939292,
+     "freeMemGiB": 16.93
+    },
+    {
+     "round": 7,
+     "order": [
+      "reactive/proto #2",
+      "reactive/proto"
+     ],
+     "calibrationMs": 0.4550000000745058,
+     "hostCpuBusy": 0.5885177790967464,
+     "freeMemGiB": 17.47
+    },
+    {
+     "round": 8,
+     "order": [
+      "reactive/proto",
+      "reactive/proto #2"
+     ],
+     "calibrationMs": 0.5600000000558794,
+     "hostCpuBusy": 0.5959715639810427,
+     "freeMemGiB": 17.26
+    },
+    {
+     "round": 9,
+     "order": [
+      "reactive/proto #2",
+      "reactive/proto"
+     ],
+     "calibrationMs": 0.5599999995902181,
+     "hostCpuBusy": 0.43847258110824006,
+     "freeMemGiB": 17.25
+    }
+   ]
+  }
+ ]
+}

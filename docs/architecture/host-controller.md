@@ -208,6 +208,7 @@ Honor the `AbortSignal` when possible. Closing the dialog, replacing the documen
 ### 4.8 Viewport hooks
 
 - **`addOverlay({ render }, { order })`** draws after the selection outline and before the tool cursor. Overlays draw in ascending `order`, then in registration order. Each one draws in a saved and restored context, so it cannot leak state into the artwork. It returns an idempotent disposer. Call `invalidateOverlays()` to redraw.
+  - **Overlays draw on a transparent canvas over the artwork when a GPU backend is active** (WebGL 2, the default where the browser has it, or WebGPU; ADR-0009). Stroking, filling, text, images and `globalAlpha` look the same as on Canvas 2D. Reading artwork pixels from `ctx` (`getImageData`) returns only overlay pixels there, and `globalCompositeOperation` modes that combine with what is below (`multiply`, `destination-out`, `difference`, …) combine with the other overlays only, not with the art. This is a behavior change from versions that drew everything on one canvas. Read artwork pixels with `readDisplayCel`, `readCel` or `capture()` instead. PixelDoll's overlays only stroke and fill. The active backend is `data-renderer` on the `.stage` element.
 - **`setInteraction({ label, cursor, begin, hover, keydown })`** activates one host tool. If the tool is removed or replaced inside `begin()`, a returned gesture gets a single `cancel("tool-change")` and never a `commit`. A declined contact stays tracked, so a second finger can still pinch. A pen landing cancels a touch gesture. The built-in tool choice is kept and returns when the user selects any built-in tool. While the host tool is active:
   - **Navigation keeps priority:** middle-button pan, Space-pan, wheel and pinch zoom.
   - **Other primary input goes to `begin`.** If `begin` returns nothing, the input stays inert and never reaches Pencil.
@@ -246,6 +247,7 @@ Honor the `AbortSignal` when possible. Closing the dialog, replacing the documen
   - `busy`, when called while a change is being checked or applied.
   After a failed save, simply capture and acknowledge again. Undo after a save makes the document dirty again.
 - **Existing flow.** `markSaved()`, `onSave` and the `save` event are unchanged. Persistence is the host's job; history is session-local and is not restored across reloads.
+- **Leaving the page.** The element's `persistrequest` event (`{ reason: "hidden" | "pagehide" | "freeze" }`, [public-api.md](public-api.md#events)) fires when the page is hidden, unloaded or frozen while the document is dirty. A host with a debounced save starts it there (`capture()`, then the write), as the standalone app flushes its autosave.
 
 ## 5. Package and size
 

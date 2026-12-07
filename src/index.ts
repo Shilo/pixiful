@@ -23,7 +23,7 @@ const commit = typeof __PIXIFUL_COMMIT__ === "string" ? __PIXIFUL_COMMIT__.slice
 /** One plain-text line with the loaded version and its source link, when available. */
 export const pixifulVersionDetails: string = `Pixiful ${pixifulVersion}${commit ? ` (https://github.com/Shilo/pixiful/commit/${commit})` : ""}`;
 export type { PixelEditorEventMap, SaveDetail } from "./element.js";
-export type { ImageSource, PixelEditorOptions, SaveResult, ExportOptions, DocumentInfo, Theme, Chrome, HostImageDownload, RecoveryEntry, RecoveryProvider } from "./types.js";
+export type { ImageSource, PixelEditorOptions, SaveResult, ExportOptions, DocumentInfo, Theme, Chrome, Renderer, HostImageDownload, RecoveryEntry, RecoveryProvider, PersistReason } from "./types.js";
 
 export { ImageLoadError, ProjectFormatError, MemoryBudgetError, EditRefusedError } from "./errors.js";
 export type { Refusal, RefusalCode } from "./errors.js";

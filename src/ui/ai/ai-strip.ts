@@ -7,7 +7,7 @@
  * closes the sheet), ← → Home End page, Enter keeps, Esc leaves. Loaded by
  * import() the first time a run leaves two results.
  */
-import { h } from "../dom.js";
+import { h } from "./ai-kit.js";
 import type { Box, FitRoom } from "../fit.js";
 import { placeBeside } from "./ai-hints.js";
 

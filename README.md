@@ -14,7 +14,7 @@
 - **Layers:** add, duplicate, delete, rename, reorder (drag or Alt+↑/↓), show/hide, lock, opacity, merge down.
 - **Animation:** frames, duplicate, reorder, per-frame timing, playback, live preview, onion skin; export animated GIF or a sprite sheet.
 - **Color:** primary/secondary colors (right-click paints the secondary), HSV picker with alpha and hex, editable palette, load `.hex` and GIMP `.gpl` palettes and save `.hex`, palette from image.
-- **Files:** open PNG, GIF, JPEG, WebP (or drop them on the canvas); export PNG/GIF/sheet at 1–64× nearest-neighbour scale (within the browser's image limits); editable project files that keep layers and frames; autosave in the standalone app.
+- **Files:** open PNG, GIF, JPEG, WebP and Aseprite (.aseprite, .ase) files (or drop them on the canvas); export PNG/GIF/sheet at 1–64× nearest-neighbour scale (within the browser's image limits); editable project files that keep layers and frames; save Aseprite files that open again in Aseprite with their layers, frames, tags and slices; autosave in the standalone app.
 - **Unlimited-feeling undo** with a memory budget: every action, including layer and frame changes.
 - **Keyboard first:** Aseprite-style shortcuts; press `?` in the editor for the full sheet.
 - **AI with [PixelLab](https://www.pixellab.ai), if you want it:** bring your own PixelLab key (or an OpenAI or Gemini key) and a Generate tool appears: describe a sprite, change what's in a box, or use PixelLab's extras (remove background, convert to pixel art, animate, 8 directions…). Results are previewed, snapped to your palette and kept as one undo step. See [AI providers](#ai-providers).
@@ -101,10 +101,12 @@ npm run build        # library → dist/, standalone app → dist-app/
 |---|---|
 | `npm run typecheck` | Strict TypeScript check |
 | `npm test` | Unit tests (Vitest) |
-| `npm run test:e2e` | Browser tests of the built app in Chromium, Firefox and WebKit (run `npm run build:app` first) |
+| `npm run test:e2e` | Browser tests of the built app in Chromium, Firefox and WebKit (run `npm run build:app` first). Headless Chromium without a GPU (SwiftShader) is refused for `auto` and draws with Canvas 2D, while headless Firefox and WebKit pick WebGL 2; `PE_RENDERER=webgl2` runs the suite on the WebGL 2 backend (software rendering is accepted), and `PE_GPU=hardware` asks headless Chromium for the real GPU |
 | `npm run test:integration` | Packs the library, installs it into five fresh example apps plus a no-build static site, builds them and tests them in three browsers; checks Node imports of the root and `/core` entries |
 | `npm run size` | Checks the built package against the performance budget (run `npm run build:lib` first) |
+| `ASEPRITE=<path to Aseprite> npx vitest run test/unit/aseprite-cli.test.ts` | Local only: has a real Aseprite open, draw and re-save Pixiful's .aseprite files (skipped without `ASEPRITE`; see [test/fixtures/aseprite](test/fixtures/aseprite/README.md)) |
 | `npx playwright test --config test/perf/playwright.config.ts` | Performance measurements → `docs/performance/` |
+| `npm run bench:browser -- --scenario blit-smoke` | Interleaved A/B browser benchmarks with bootstrap CIs → `bench/results/` (see [benchmark methodology](docs/research/stack-refactor/04-benchmark-methodology.md); `--help` for options) |
 | `npm run test:all` | All of the above |
 
 First time: `npx playwright install chromium firefox webkit`.

@@ -6,6 +6,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { buildIdentity } from "../../scripts/release-plan.mjs";
+import { screenAt } from "./helpers.js";
 
 const repo = resolve(import.meta.dirname, "../..");
 const types: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".map": "application/json" };
@@ -67,6 +69,29 @@ test("Help copies the running build and optional host details", async ({ page })
   await standalone.getByRole("menuitem", { name: "Help", exact: true }).click();
   await standaloneHelp.getByRole("menuitem", { name: `Pixiful ${version}`, exact: true }).click();
   await expect(standalone.locator(".notice")).toHaveText("Could not copy version details.");
+});
+
+test("the element asks the host to store unsaved work when the page is unloaded or frozen", async ({ page }) => {
+  await page.goto("healthz");
+  const asked = await page.evaluate(async (path) => {
+    const { createPixelEditor }: typeof import("../../src/index.js") = await import(path);
+    document.body.style.height = "100vh";
+    const el = await createPixelEditor(document.body);
+    const reasons: string[] = [];
+    el.addEventListener("persistrequest", (e) => reasons.push(e.detail.reason));
+    window.dispatchEvent(new Event("pagehide")); // nothing unsaved: not asked
+    el.markUnsaved();
+    window.dispatchEvent(new Event("pagehide"));
+    document.dispatchEvent(new Event("freeze")); // the same departure with the same work
+    window.dispatchEvent(new Event("pageshow"));
+    document.dispatchEvent(new Event("freeze"));
+    el.remove();
+    await new Promise((r) => setTimeout(r));
+    window.dispatchEvent(new Event("pageshow"));
+    window.dispatchEvent(new Event("pagehide")); // removed: its listeners are gone
+    return reasons;
+  }, "/lib/index.js");
+  expect(asked).toEqual(["pagehide", "freeze"]);
 });
 
 test("a fixed-structure host previews and downloads exactly one supplied image", async ({ page }) => {
@@ -205,13 +230,7 @@ const clientOf = (page: Page, x: number, y: number) => withCtl<{ x: number; y: n
 /** RGBA on screen at the center of document pixel (x, y), read from the editor's canvas. */
 async function screenPixel(page: Page, x: number, y: number): Promise<number[]> {
   await settle(page);
-  return page.evaluate(([px, py]) => {
-    const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-    const [panX, panY, zoom] = canvas.dataset.view!.split(",").map(Number) as [number, number, number];
-    const cx = Math.floor(panX + (px + 0.5) * zoom);
-    const cy = Math.floor(panY + (py + 0.5) * zoom);
-    return [...canvas.getContext("2d")!.getImageData(cx, cy, 1, 1).data];
-  }, [x, y] as const);
+  return screenAt(page, x, y);
 }
 
 async function dragDoc(page: Page, from: [number, number], to: [number, number], opts: { steps?: number; release?: boolean } = {}) {
@@ -1113,7 +1132,7 @@ test.describe("native host chrome", () => {
     });
   }
 
-  test("Hide controls retains the host's Save, Close and timeline selector", async ({ page }) => {
+  test("zen mode retains the host's Save, Close and timeline selector", async ({ page }) => {
     await page.setViewportSize({ width: 500, height: 520 });
     const editor = await openNativeChrome(page);
     await page.evaluate(() => window.nativeChrome.controller.setHostChrome({
@@ -1121,7 +1140,7 @@ test.describe("native host chrome", () => {
     }));
     const doc = editor.locator(".doc-btn");
     await doc.press("f");
-    await expect(editor.getByRole("button", { name: "Show controls" })).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Exit zen mode" })).toBeVisible();
     await expect(doc).toBeFocused();
     await expect(doc).toBeVisible();
     await expect(editor.getByRole("button", { name: "Save changes" })).toBeVisible();

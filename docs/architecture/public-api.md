@@ -13,6 +13,17 @@ Package name `pixiful`, installed from GitHub (`npm install github:Shilo/pixiful
 
 Sizes are checked by `npm run size` against the [performance budget](../performance/performance-budget.md). The AI types are also exported, type-only, from `pixiful`. The editor's AI interface (≈24 KiB) is a lazy chunk that loads the first time the user opens AI; without the `ai` option it never loads.
 
+Project files from `pixiful/core`:
+
+| Function | Result |
+|---|---|
+| `serializeProject(doc)` | The project as a `ProjectFile` object. |
+| `projectToJSON(doc)` | The project as one JSON string. |
+| `projectToBlob(doc)` | The same bytes as `projectToJSON`, as an `application/json` Blob built from parts, so a large project never exists as one string. `getProject()` and Save use it. |
+| `deserializeProject(input, { history? })` | A `PixelDocument` from a JSON string or a parsed `ProjectFile`. Rejects with `ProjectFormatError` naming the first damaged cel in file order. |
+
+The writers compress cels a few at a time and yield to the event loop, and large cels compress in workers (loading inflates them the same way). A worker that fails for a reason other than the data, or doesn't answer within 30 s plus 1 s per MiB of the cel, is stopped and its cels run on the main thread, so these promises always settle; after a missed deadline, workers stay off for the rest of the page. The writers copy the document's cels when called, so the file holds the document as it was at that moment even if it is edited while the promise is pending.
+
 Import `pixifulVersion` from `pixiful` to read the version of the loaded editor synchronously, including when a cached host bundle is running. Pixiful stamps the string into the JavaScript at build time. Release builds match the package version. The Help menu uses this value by default. Hosts can set `displayVersion` to customize the Help label while `pixifulVersion` continues to report the loaded build.
 
 Activating the version row in Help copies `Pixiful <running version> (<public commit URL>)` as plain text. The URL uses the first seven characters of the build's source SHA and is omitted when the build has no revision metadata. Import `pixifulVersionDetails` to use the same line in a host's About dialog. The copied Pixiful version comes from `pixifulVersion` even when `displayVersion` customizes the row.
@@ -71,17 +82,17 @@ Creates a `<pixiful-editor>` filling the container (give the container a height)
 |---|---|
 | `options: PixelEditorOptions` | Set **before** connecting the element. |
 | `ready: Promise<void>` | Resolves when the UI has loaded and the initial document is open. |
-| `open(source)` | Open an image: `Blob`/`File`, URL string, `URL`, `ImageData`, `ImageBitmap`, `<img>`, `<canvas>`. Replaces the document. |
+| `open(source)` | Open an image: `Blob`/`File`, URL string, `URL`, `ImageData`, `ImageBitmap`, `<img>`, `<canvas>`. Replaces the document. An Aseprite file (`.aseprite`/`.ase` Blob, File or URL) opens with its layers, frames, durations, blend modes and visibility; see [Aseprite files](#aseprite-files). |
 | `loadProject(project)` | Open a project (`Blob`, JSON string or parsed object). |
 | `newDocument(w, h)` | Blank document. |
-| `exportImage({ format, scale, frame, columns })` | `png` (default, current frame), `gif` (all frames), `spritesheet`. Integer `scale` 1–64, nearest neighbour. `spritesheet` uses one row when that fits the browser's image limits, otherwise a near-square grid; pass `columns` to choose. Pass `signal` (an `AbortSignal`) to cancel a GIF encode. |
+| `exportImage({ format, scale, frame, columns })` | `png` (default, current frame), `gif` (all frames), `spritesheet`, `aseprite` (an editable `.aseprite` sprite; takes no `scale`, `frame` or `columns`). Integer `scale` 1–64, nearest neighbour. `spritesheet` uses one row when that fits the browser's image limits, otherwise a near-square grid; pass `columns` to choose. Pass `signal` (an `AbortSignal`) to cancel a GIF encode. |
 | `getProject()` | Editable project as a JSON `Blob`. |
 | `save()` | Runs the save flow; resolves `true` on success. |
 | `markSaved()` | Clears the unsaved flag (e.g. after you persisted `getProject()` yourself). |
 | `markUnsaved()` | Marks a loaded snapshot as needing a save without adding an undo step. |
 | `refreshRecoveryAttention()` | Updates the recovery badges and passive notice after host recovery metadata changes. |
 | `dirty` | `true` when there are unsaved changes. |
-| `info` | `{ width, height, layers, frames, dirty, title }` or `null` before ready. |
+| `info` | `{ width, height, layers, frames, dirty, title, format }` or `null` before ready. `format` is `aseprite` after opening an Aseprite file, otherwise `pixiful`. |
 | `undo()`, `redo()`, `focus()` | |
 | `getState()` | `{ tool, shapeKind, selectMode, primary, secondary, brushSize, mirrorX, mirrorY, pixelPerfect, fillMode, shapeFilled, brushShape }`, or `null` until the initial load settles. |
 | `setTool(tool)` | Select a tool by id (`pencil`, `eraser`, `fill`, `picker`, `line`, `rect`, `ellipse`, `select`, `wand`, `move`, `hand`). |
@@ -104,6 +115,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `save` | `SaveResult & { waitUntil(promise) }` | User saved and no `onSave` option was given (requires `save-label`). Pass a promise to `waitUntil` to show the saving state; a rejection is shown to the user and the document stays dirty. |
 | `dirtychange` | `{ dirty: boolean }` | Unsaved flag flipped. |
 | `documentchange` | — | The document was replaced (new, open, project load). |
+| `persistrequest` | `{ reason: "hidden" \| "pagehide" \| "freeze" }` | The page is being hidden, unloaded (or stored in the back/forward cache) or frozen while the document has unsaved changes (`dirty`). Store the work now instead of after a debounce, which a hidden or frozen page may never reach: start the write (for example from `getProject()` or the controller's `capture()`) without waiting for it. Sent synchronously from the browser's event, once per departure: again only after the page shows again, or when the work changed since. A host that marks its saves (`markSaved()`, `acknowledgeSaved()`) gets it only while something is unsaved. |
 | `close` | — | Close button pressed (`closable`). |
 | `error` | the error | The editor chunk failed to load, or the initial `image`/`project` could not be opened (`ready` rejects with the same error). |
 
@@ -118,6 +130,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `title` | `string` | `"Untitled"` |
 | `theme` | `"dark" \| "light" \| "auto"` | `"dark"` |
 | `chrome` | `"full" \| "minimal" \| "none"` | `"full"` |
+| `renderer` | `"auto" \| "canvas2d" \| "webgl2" \| "webgpu"` | `"auto"` — render backend preference, read at mount. `auto` uses WebGL 2 when the browser has it with hardware acceleration (not software rendering), the document fits its maximum texture size and the page budget allows; else WebGPU when the browser has a hardware (not fallback) adapter; else Canvas 2D. An explicit value falls back down WebGPU → WebGL 2 → Canvas 2D, and accepts software rendering for the backend it names. WebGPU is created asynchronously: until its device is ready (about 80–150 ms the first time on a page) the next backend of the chain draws, then WebGPU swaps in without a blank frame and the stand-in is freed. The active backend is published as `data-renderer` on the editor's `.stage` element (diagnostic, not a stable API) and may change at run time: a lost GPU context or device, a too-large document or a screen larger than the GPU's texture or drawing-buffer limit demotes to the next backend; a restore (WebGL 2), a new device (WebGPU, at most twice), or a document or screen that fits again promotes back. For tests and support, the page URL parameter `?pixiful-renderer=<value>` overrides the option for every editor on the page; a `pixiful-renderer` entry in `localStorage` replaces only `auto` (or a missing option), so a host's explicit choice wins over it. See "Render backends" below |
 | `displayVersion` | `string` | `pixifulVersion` — version shown in Help |
 | `hostBuildDetails` | `readonly string[]` | — optional public build details appended when copying the version in Help |
 | `hostBuildDetailsPosition` | `"before" \| "after"` | `"after"` — where to place the host lines when copying Help details |
@@ -138,16 +151,34 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `historyLimitMB` | `number` | 128 |
 | `ai` | `AiEditorOption \| false` | — or `false`: AI is off ([Turning AI off](#turning-ai-off)). Providers, key storage, limits and activity reports for the optional Generate tool; see [§9](#9-ai-providers-optional). Set before mounting. |
 
+### Render backends
+
+- **WebGL context budget.** All Pixiful editors on a page share one registry at `globalThis[Symbol.for("pixiful.webgl-contexts")]`, whatever bundle or version loaded them. It allows `budget` live WebGL contexts (default 2); editors past it draw with Canvas 2D (or WebGPU in `auto`, where available). A hidden page, a disconnected editor and an editor with no size (`display: none` on it or an ancestor) hold none. The context of a removed editor is kept for up to 5 seconds, one per copy of Pixiful, for the next editor that mounts: it counts against the budget, the next editor takes it over in its slot, and any editor that needs a slot while the budget is spent frees it first; an editor mounted on a hidden page takes its context when the page shows. Browsers cap a page at about 16 WebGL contexts, host included, and evict the oldest, usually the host's: a host that keeps its own WebGL contexts can lower the budget before mounting editors, for example `(globalThis[Symbol.for("pixiful.webgl-contexts")] ??= { budget: 1, live: new Set(), backoff: false }).budget = 1`, or set `renderer: "canvas2d"`. After a WebGL context loss that Pixiful did not cause, the registry backs off: editors that never held a context use Canvas 2D until a lost context is restored and drawn with again, or for 60 seconds after the last loss. An editor that already had a context gets one again when the page shows or the element is re-inserted.
+- **WebGPU device.** WebGPU editors share one `GPUDevice` per page, kept at `globalThis[Symbol.for("pixiful.webgpu-device")]` for every bundle or version of Pixiful, so they do not count against the WebGL budget and have no browser cap. Editors past the WebGL budget use it in `auto`; a host that uses many WebGL contexts itself (3D scenes, maps) can set `renderer: "webgpu"` to keep Pixiful off WebGL entirely once the device is ready (Canvas 2D, or a removed editor's spare WebGL context, stands in for the first frames). The device is requested with `powerPreference: "low-power"`, released at once when the page is hidden and no editor uses it, and after 10 s otherwise. WebGPU editors follow the WebGL rules for hidden pages, editors with no size and re-inserted elements: an editor that drew with WebGPU gets WebGPU back. A lost device demotes every editor on it to the next backend at once; each editor asks for a new device at most twice.
+- **What differs by backend.** Exports, thumbnails, `sampleDisplay`, the eyedropper and every API read the JS composite and are identical. On screen, WebGL 2 and WebGPU map each device pixel to the document pixel hit testing uses at every zoom; Canvas 2D can show a neighbouring pixel at document pixel boundaries at fractional zoom. The GPU backends draw a translucent bed token over black and a translucent checker token over the bed; Canvas 2D on the transparent top canvas (used when WebGL 2 is allowed but stands down, and for an editor's first frame until WebGL 2 is promoted) lets the page show through a translucent bed. The default tokens are opaque and look the same on both. With a GPU backend, host overlays draw on a transparent canvas over the artwork ([host-controller.md](host-controller.md#48-viewport-hooks)), and screenshot tools that read canvases with `drawImage` or `toDataURL` may see only that overlay canvas.
+
 ## 5. `SaveResult`
 
 ```ts
 interface SaveResult {
   png: Blob;            // flattened current frame
   gif: (() => Promise<Blob>) | null; // encodes the animation on demand, when there is more than one frame
+  aseprite: () => Promise<Blob>; // encodes an .aseprite sprite on demand
   project: Blob;        // editable JSON (layers, frames, palette)
   width: number; height: number; frames: number; layers: number; title: string;
 }
 ```
+
+### Aseprite files
+
+Pixiful opens and saves Aseprite sprites without adding Aseprite's tools. The codec loads only when a file needs it.
+
+- **Opening** shows what Aseprite draws: every layer and frame, frame durations, layer opacity, blend modes and visibility, linked cels, tilemaps, z-index, and indexed or grayscale colors. Groups flatten into their layers; a cel shown at another z-index gets its own layer named like `body (z+1)`; a group Aseprite composes as one image (an experimental setting in Aseprite 1.3) becomes one layer. Reference layers open hidden.
+- **Saving** writes the opened file back with everything Pixiful did not change copied byte for byte: groups, tags, slices, user data, tilesets, color profile and unchanged cels. An untouched file written by Aseprite 1.3 saves identically; older files are written in the current layout. A layer added inside a group stays in it; a cel split off by z-index goes back into its layer with the z-index that keeps it where it is shown. Tags and slices follow frames that are moved, duplicated or deleted, and slices follow canvas resizes and crops. Indexed and grayscale sprites stay that way while every color is in the palette; otherwise the file is saved as RGBA.
+- **New drawings** save as RGBA sprites with their layers, frames, durations and opacity.
+- The project file (`getProject()`) keeps the original Aseprite file, so an autosaved or recovered drawing still saves back to Aseprite in full.
+
+Limits are listed in [known issues](../project/known-issues.md#aseprite-files).
 
 ## 6. Theming
 

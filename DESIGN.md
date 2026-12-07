@@ -292,7 +292,7 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 **The Sentence Case Rule.** Every label, title and menu item is sentence case.
 
-**The Plain Words Rule.** Labels use everyday words: "Clean lines", "Mirror left–right", "This area / Everywhere", "Box / Same color", "New drawing", "Hide controls". A technical term may follow in the explanation ("pixel-perfect"), never lead. Zoom and export size use the same word: a multiplier ("20×", "8×").
+**The Plain Words Rule.** Labels use everyday words: "Clean lines", "Mirror left–right", "This area / Everywhere", "Box / Same color", "New drawing". A technical term may follow in the explanation ("pixel-perfect"), never lead. Zoom and export size use the same word: a multiplier ("20×", "8×").
 
 ## Layout
 
@@ -323,7 +323,7 @@ Docking checks the rectangles that intersect a panel's preferred position. Enabl
 
 Measured rules, in order: side groups shed secondary buttons into the Document menu when they would collide (`tight` to `tiniest`); the options capsule slides along the top row, then shows icons only there, then drops to a second row (`ctx-below`), then shows icons only (`ctx-icons`), then collapses to one Options button (`ctx-collapsed`) on wide-but-short hosts.
 
-Chrome modes for hosts: `minimal` hides the top bars (the options, rail and palette stay), `none` hides all floating chrome. "Hide controls" (F) leaves only a "Show controls" capsule.
+Chrome modes for hosts: `minimal` hides the top bars (the options, rail and palette stay), `none` hides all floating chrome. [Zen mode](docs/design/zen-mode.md) (F) leaves the Main menu and Exit zen mode capsule. Hidden groups keep their docked places and return over the artwork from their edge.
 
 Coarse pointers raise controls and tools to 44px, palette-bar swatches to 44px targets with 30px dots, menu rows to 44px.
 

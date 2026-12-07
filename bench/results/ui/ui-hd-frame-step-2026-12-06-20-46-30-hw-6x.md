@@ -1,0 +1,39 @@
+# Browser bench: ui-hd-frame-step
+
+HD frame step through 4 full-coverage frames, 1 layer
+
+- Date: 2026-12-06T20:46:30.532Z
+- Host: win32 10.0.26300 x64, 13th Gen Intel(R) Core(TM) i7-13700K (24 logical), 31.7 GiB, Node v25.0.0
+- Browser: chromium 159.0.8154.6, headless, GPU preset `hardware`, CPU throttle 6x, viewport 1440x900 @ dpr 1
+- WebGL2: ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11); WebGPU: nvidia ampere
+- Timer: cross-origin isolated true, resolution 5.00 us
+- Design: 5 interleaved rounds (random order per round, fresh page per variant run), 1 warmup + 2 timed trials per variant per round, seed 1
+- Verdict rule: Holm-adjusted Mann-Whitney p < 0.05 and the 95% bootstrap CI of the median ratio excludes 1; "equivalent" if that CI lies within +/-3%. Ratios are candidate / baseline (below 1 is faster).
+
+## res=1080, frames=4, layers=1
+
+| Variant | Iterations/trial | n | Median ms per sample [95% CI] | p95 [95% CI] | Outliers | Median ratio [95% CI] | p95 ratio | p (Holm) | Rounds faster | MDE | Verdict |
+|---|---:|---:|---|---|---:|---|---|---:|---:|---:|---|
+| ui/hd-frame-step?lib=/bench/browser/builds/ca0823c/index.js (baseline) | 8 | 80 | 93.86 [55.65, 115.0] | 171.1 [161.4, 182.7] | 0.0% |  |  |  |  |  |  |
+
+Per-round medians during timed trials (CDP Performance metrics, long animation frames, setup):
+
+| Variant | Setup ms | Layouts | Style recalcs | Layout ms | Style ms | Script ms | JS heap MiB | DOM nodes | LoAF count | LoAF ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| ui/hd-frame-step?lib=/bench/browser/builds/ca0823c/index.js | 983.8 | 96.00 | 128.0 | 45.34 | 111.9 | 1541.9 | 3.08 | 550.0 | 16.00 | 1713.7 |
+
+Machine load: calibration loop median 1.62 ms (min 1.60, max 1.82); host CPU busy median 47.1% (max 97.4%, includes the browser under test).
+
+## res=2160, frames=4, layers=1
+
+| Variant | Iterations/trial | n | Median ms per sample [95% CI] | p95 [95% CI] | Outliers | Median ratio [95% CI] | p95 ratio | p (Holm) | Rounds faster | MDE | Verdict |
+|---|---:|---:|---|---|---:|---|---|---:|---:|---:|---|
+| ui/hd-frame-step?lib=/bench/browser/builds/ca0823c/index.js (baseline) | 8 | 80 | 409.9 [342.4, 459.9] | 648.7 [559.6, 835.3] | 0.0% |  |  |  |  |  |  |
+
+Per-round medians during timed trials (CDP Performance metrics, long animation frames, setup):
+
+| Variant | Setup ms | Layouts | Style recalcs | Layout ms | Style ms | Script ms | JS heap MiB | DOM nodes | LoAF count | LoAF ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| ui/hd-frame-step?lib=/bench/browser/builds/ca0823c/index.js | 1887.6 | 96.00 | 128.0 | 71.77 | 177.8 | 6857.4 | 3.10 | 550.0 | 17.00 | 7644.1 |
+
+Machine load: calibration loop median 1.62 ms (min 1.59, max 1.83); host CPU busy median 52.3% (max 96.4%, includes the browser under test).

@@ -141,6 +141,13 @@ describe("policy at every boundary", () => {
     expect(() => editor.doc.setFrameDuration(editor.activeFrameId, 300)).toThrow(EditRefusedError);
     expect(() => editor.doc.resize(40, 40)).toThrow(EditRefusedError);
     expect(() => editor.doc.mergeDown(editor.activeLayerId)).toThrow(EditRefusedError);
+    // A refused crop keeps the selection instead of dropping it silently.
+    editor.selectAll();
+    const selection = editor.selection;
+    expect(selection).not.toBeNull();
+    expect(() => editor.cropToSelection()).toThrow(EditRefusedError);
+    expect(editor.selection).toBe(selection);
+    editor.deselect();
     expect(ctl.getState().sequence).toBe(seq);
     expect(editor.doc.layers.length).toBe(3);
     expect(ctl.getState().capabilities.layers).toBe(false);

@@ -6,7 +6,7 @@
  * sends; a Quick action runs (or, with an ellipsis, asks for its words).
  * Loaded by import() the first time the field takes focus.
  */
-import { h } from "../dom.js";
+import { h } from "./ai-kit.js";
 import { laneUnder, placeBeside } from "./ai-hints.js";
 
 /** Its styles, adopted by the surface when this part loads. */

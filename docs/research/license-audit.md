@@ -19,7 +19,7 @@
 
 | Project | License (file read) | SPDX | Source available? | May we reuse code into MIT? | Notes |
 |---|---|---|---|---|---|
-| **Aseprite** | `EULA.txt` (proprietary EULA); selected modules declare MIT (`src/doc/LICENSE.txt`, `src/undo`, `laf`, `clip`, `observable`, `ui`) | `LicenseRef-Aseprite-EULA` (app); MIT for listed modules | Yes (GitHub) | **No** for the app. Narrow MIT sub-modules could be reused with notice, but **we will not**. | EULA §2(c) prohibits reverse engineering; §2(g) permits compiling/modifying source only “for your own personal purpose or to propose a contribution”. Redistribution is not granted. Historically GPLv2 until 2016-08-26; LibreSprite forked the last GPL commit. The `.ase` *file format* is publicly documented and can be implemented independently. |
+| **Aseprite** | `EULA.txt` (proprietary EULA); selected modules declare MIT (`src/doc/LICENSE.txt`, `src/dio`, `src/render`, `src/undo`, `laf`, `clip`, `observable`, `ui`) | `LicenseRef-Aseprite-EULA` (app); MIT for listed modules | Yes (GitHub) | **No** for the app. Narrow MIT sub-modules can be reused with notice: Aseprite file support ports `src/doc`, `src/dio` and `src/render` (see THIRD_PARTY_NOTICES.md). Nothing from `src/app`. | EULA §2(c) prohibits reverse engineering; §2(g) permits compiling/modifying source only “for your own personal purpose or to propose a contribution”. Redistribution is not granted. Historically GPLv2 until 2016-08-26; LibreSprite forked the last GPL commit. The `.ase` *file format* is publicly documented and can be implemented independently. |
 | **LibreSprite** | `LICENSE.txt` | `GPL-2.0-only` | Yes | **No** | Copyleft. Linking/deriving would force GPL-2.0 distribution of the combined work. Fork lineage documented in `README.md`. |
 | **Pixelorama** | `LICENSE` | `MIT` | Yes | **Yes, with notice** | MIT permits reuse/sublicensing into MIT if copyright + permission notice are retained. We still choose independent implementation. |
 | **Piskel** | `LICENSE` | `Apache-2.0` | Yes | **Yes, with notice** | Apache-2.0 is permissive and compatible with an MIT-licensed distribution, but requires retaining copyright/license notices and any `NOTICE` file, and stating changes. No `NOTICE` file found in the clone. We still choose independent implementation. |
@@ -62,6 +62,6 @@
 
 ## 5. Conclusion
 
-All eleven cloned projects were used strictly as **research inputs**. The only permissively licensed projects that could legally be reused with notices are Pixelorama (MIT), Piskel (Apache-2.0), Poxi (BSD-2), pixel-art-react (MIT), Filerobot (MIT), TUI (MIT) and Uppy (MIT). Aseprite, LibreSprite, Lospec, Xprite and xprite-editor are **not** reusable in an MIT product. Pintura and Photopea are proprietary.
+All eleven cloned projects were used strictly as **research inputs**. The only permissively licensed projects that could legally be reused with notices are Pixelorama (MIT), Piskel (Apache-2.0), Poxi (BSD-2), pixel-art-react (MIT), Filerobot (MIT), TUI (MIT) and Uppy (MIT). Aseprite (apart from its MIT document, file and render libraries, now ported for Aseprite file support), LibreSprite, Lospec, Xprite and xprite-editor are **not** reusable in an MIT product. Pintura and Photopea are proprietary.
 
 **We incorporate no third-party code.** The product will be an independent, clean-room implementation under MIT.

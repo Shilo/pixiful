@@ -1,4 +1,4 @@
-import { h } from "./dom.js";
+import { h, setAttr, setProp } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
 import type { Box } from "./fit.js";
 import type { DockPreference } from "./dock.js";
@@ -83,19 +83,19 @@ export class PanelRegistration {
   get available(): boolean { return this.definition.available?.() ?? true; }
   get canUseLauncher(): boolean { return this.definition.kind !== "animate" || this.definition.canUseLauncher(); }
 
-  sync(app: HTMLElement, focusMode: boolean): boolean {
+  sync(app: HTMLElement, collapseTimeline: boolean): boolean {
     const { id } = this.definition;
     const available = this.available;
     const changed = available !== this.wasAvailable;
     this.wasAvailable = available;
     if (this.shortcut) {
-      this.shortcut.hidden = !available;
-      this.shortcut.setAttribute("aria-pressed", String(available && this.enabled));
+      setProp(this.shortcut, "hidden", !available);
+      setAttr(this.shortcut, "aria-pressed", String(available && this.enabled));
     }
     const enabled = available && this.enabled;
     switch (this.definition.kind) {
-      case "animate": this.definition.present(enabled && !focusMode); break;
-      case "side": this.definition.surface.element.hidden = !enabled; break;
+      case "animate": this.definition.present(enabled && !collapseTimeline); break;
+      case "side": setProp(this.definition.surface.element, "hidden", !enabled); break;
       case "toolbar": app.classList.toggle(`${id}-off`, !enabled); break;
     }
     return changed;

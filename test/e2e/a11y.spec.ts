@@ -20,11 +20,17 @@ test.describe("accessibility", () => {
 
   test("dialogs and menus have no violations", async ({ page }) => {
     await openApp(page);
+    // The dialog and menus fade in; axe blends a translucent element with what is behind it, so a
+    // check taken mid-fade measures a lighter color than the settled one. Check the settled colors.
+    const settled = () => page.evaluate(() => Promise.all(document.querySelector("pixiful-editor")!.shadowRoot!.getAnimations().filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime))).map((a) => a.finished.catch(() => undefined))));
     await page.keyboard.press("ControlOrMeta+Shift+e");
+    await expect(shadow(page).locator("dialog[open]")).toBeVisible();
+    await settled();
     let r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
     expect(r.violations.map((v) => v.id + " :: " + v.nodes.slice(0, 3).map((n) => n.target.join(" ") + " " + (n.any[0]?.message ?? "")).join(" || "))).toEqual([]);
     await page.keyboard.press("Escape");
     await shadow(page).locator(".doc-btn").click();
+    await settled();
     r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
     expect(r.violations.map((v) => v.id + " :: " + v.nodes.slice(0, 3).map((n) => n.target.join(" ") + " " + (n.any[0]?.message ?? "")).join(" || "))).toEqual([]);
   });

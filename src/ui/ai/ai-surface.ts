@@ -4,7 +4,7 @@
  * one problem card beside the bar, the result preview over the canvas, and
  * Keep / Discard.
  *
- * Loaded by import() from workspace.ts the first time AI is used. The
+ * Loaded by import() from ai-tool.ts the first time AI is used. The
  * workspace builds an AiHost with exactly what this module needs, the way the
  * host controller gets a ControllerHost, so a rename fails to compile.
  */
@@ -17,12 +17,10 @@ import type {
 import { AiRuntime, failureMessage, STALE_DOC, type AiRunHandle, type AiRunOutcome, type AiRunProgress, type AiStartParams } from "../../ai/ai-runtime.js";
 import { runParts } from "../../ai/ai-parts.js";
 import { NO_CHANGES } from "../../ai/ai-commit.js";
-import { h, tip } from "../dom.js";
 import { blendOver } from "../../core/color.js";
 import { Selection } from "../../core/selection.js";
-import { checkerStep, paintChecker } from "../transparency.js";
-import { Toast } from "../toast.js";
-import { icon } from "../icons.js";
+import { browserCodec } from "../../ai/ai-codec.js";
+import { h, tip, icon, Toast, checkerStep, paintChecker, encodePng, decodeImage, setKit, type AiKit } from "./ai-kit.js";
 import { clock, facts, oneClick, placeClear, price, readHistory, remember, runTime, spent, TIME_HINTS, type SentPrompt } from "./ai-hints.js";
 import type { PopSurface } from "./ai-pop.js";
 import type { Suggest } from "./ai-suggest.js";
@@ -68,6 +66,8 @@ export interface AiHost {
   showLayers(): void;
   /** The editor's free-spot search (fit.ts), handed in so this lazy code never splits it out of the editor chunk. */
   placeFree(room: FitRoom, w: number, h: number, cx: number, cy: number): { x: number; y: number } | null;
+  /** The editor's DOM helpers, toast, checkerboard and codec, handed in for the same reason (ai-kit.ts). */
+  readonly kit: AiKit;
 }
 
 export interface AiSurface {
@@ -89,6 +89,7 @@ export interface AiSurface {
 }
 
 export function createAiSurface(host: AiHost): AiSurface {
+  setKit(host.kit);
   return new Surface(host);
 }
 
@@ -437,6 +438,8 @@ class Surface implements AiSurface {
         if (this.syncRoom()) host.layout();
       });
       this.placeWatch.observe(host.app);
+      // The bar's room is between the top side groups: Undo and Redo joining the first group at the first edit (Keep) narrow it.
+      for (const side of host.app.querySelectorAll<HTMLElement>(":scope > .bar.lead, :scope > .bar.trail")) this.placeWatch.observe(side);
       // A message coming or going in the toast lane moves them clear of it.
       this.placeWatch.observe(host.feedback);
     }
@@ -531,7 +534,7 @@ class Surface implements AiSurface {
       const options = !opt.providers && typeof opt.load === "function" ? await opt.load() : (opt as AiOptions);
       if (this.destroyed) return null;
       this.options = options;
-      this.runtime = new AiRuntime({ editor: this.host.editor, options });
+      this.runtime = new AiRuntime({ editor: this.host.editor, options, codec: browserCodec({ encodePng, decodeImage }) });
       this.palette = (await this.runtime.getPreference("palette").catch(() => null)) === "keep" ? "keep" : "document";
       this.history = readHistory(await this.runtime.getPreference("prompts").catch(() => null));
       await this.refresh();

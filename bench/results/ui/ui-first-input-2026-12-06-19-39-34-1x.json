@@ -1,0 +1,1209 @@
+{
+ "scenario": {
+  "name": "ui-first-input",
+  "description": "B7 mount to first pencil input with the chunk cached (cold mount in metrics.coldMs)",
+  "variants": [
+   "ui/first-input"
+  ],
+  "params": {},
+  "iterations": 1,
+  "trials": 5,
+  "warmup": 1,
+  "rounds": 10,
+  "viewport": "1440x900"
+ },
+ "config": {
+  "rounds": 10,
+  "trials": 5,
+  "warmup": 1,
+  "iterations": 1,
+  "targetMs": 10,
+  "seed": 1,
+  "reusePage": false,
+  "alpha": 0.05,
+  "equivalence": 0.03,
+  "cpuThrottle": 1,
+  "gpu": "default",
+  "dpr": 1,
+  "viewport": {
+   "width": 1440,
+   "height": 900
+  }
+ },
+ "env": {
+  "date": "2026-12-06T19:39:34.930Z",
+  "host": {
+   "platform": "win32",
+   "release": "10.0.26300",
+   "arch": "x64",
+   "cpu": "13th Gen Intel(R) Core(TM) i7-13700K",
+   "cores": 24,
+   "totalMemGiB": 31.7,
+   "node": "v25.0.0"
+  },
+  "browser": {
+   "name": "chromium",
+   "version": "159.0.8154.6",
+   "channel": null,
+   "headless": true,
+   "args": [
+    "--js-flags=--expose-gc",
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows"
+   ]
+  },
+  "page": {
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36",
+   "crossOriginIsolated": true,
+   "timerResolutionMs": 0.004999995231628418,
+   "hardwareConcurrency": 24,
+   "deviceMemory": 32,
+   "devicePixelRatio": 1,
+   "viewport": {
+    "width": 1440,
+    "height": 900
+   },
+   "gc": true,
+   "longAnimationFrame": true,
+   "measureUserAgentSpecificMemory": true,
+   "gpu": {
+    "webgl2": {
+     "vendor": "Google Inc. (Google)",
+     "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+     "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+     "maxTextureSize": 8192,
+     "disjointTimerQuery": false
+    },
+    "webgl": {
+     "vendor": "Google Inc. (Google)",
+     "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+     "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+     "maxTextureSize": 8192,
+     "disjointTimerQuery": false
+    },
+    "webgpu": {
+     "adapter": null
+    }
+   }
+  }
+ },
+ "runs": [
+  {
+   "params": {},
+   "variants": [
+    {
+     "label": "ui/first-input?lib=/bench/browser/builds/ca0823c/index.js",
+     "url": "/bench/browser/variants/ui/first-input.mjs?lib=/bench/browser/builds/ca0823c/index.js",
+     "rounds": [
+      [
+       27.184999994933605,
+       19.34000000357628,
+       21.70999999344349,
+       21.90999999642372,
+       18.53499999642372
+      ],
+      [
+       22.96500000357628,
+       17.690000005066395,
+       20.820000000298023,
+       21.25,
+       17.609999999403954
+      ],
+      [
+       34.804999992251396,
+       25.890000000596046,
+       20.75000000745058,
+       20.734999999403954,
+       18.604999996721745
+      ],
+      [
+       25.49999999254942,
+       17.549999997019768,
+       19.510000005364418,
+       22.94999999552965,
+       20.37999999523163
+      ],
+      [
+       24.28999999165535,
+       22.560000002384186,
+       18.86999999731779,
+       21.564999997615814,
+       20.059999994933605
+      ],
+      [
+       27.719999998807907,
+       19.810000002384186,
+       19.375,
+       18.520000003278255,
+       17.55000000447035
+      ],
+      [
+       24.560000002384186,
+       21.40999999642372,
+       18.770000010728836,
+       18.25,
+       18.95999999344349
+      ],
+      [
+       23.365000002086163,
+       17.714999996125698,
+       19.41499999910593,
+       20.94999998807907,
+       20.20499999821186
+      ],
+      [
+       23.83500000089407,
+       20.049999989569187,
+       17.645000003278255,
+       16.62000000476837,
+       17.729999996721745
+      ],
+      [
+       24.779999993741512,
+       19.724999986588955,
+       20.189999997615814,
+       16.899999998509884,
+       16.280000001192093
+      ]
+     ],
+     "roundInfo": [
+      {
+       "round": 0,
+       "setupMs": 92.30499999970198,
+       "custom": true,
+       "metrics": {
+        "readyMs": [
+         [
+          13.429999999701977
+         ],
+         [
+          11.360000006854534
+         ],
+         [
+          12.149999998509884
+         ],
+         [
+          12.379999995231628
+         ],
+         [
+          10.939999997615814
+         ]
+        ],
+        "inputMs": [
+         [
+          8.769999995827675
+         ],
+         [
+          3.035000003874302
+         ],
+         [
+          4.564999997615814
+         ],
+         [
+          3.875
+         ],
+         [
+          2.6150000020861626
+         ]
+        ],
+        "frameMs": [
+         [
+          4.9849999994039536
+         ],
+         [
+          4.944999992847443
+         ],
+         [
+          4.994999997317791
+         ],
+         [
+          5.655000001192093
+         ],
+         [
+          4.9799999967217445
+         ]
+        ],
+        "coldMs": [
+         63.650000005960464,
+         63.650000005960464,
+         63.650000005960464,
+         63.650000005960464,
+         63.650000005960464
+        ],
+        "coldReadyMs": [
+         40.33000000566244,
+         40.33000000566244,
+         40.33000000566244,
+         40.33000000566244,
+         40.33000000566244
+        ]
+       },
+       "loaf": {
+        "count": 0,
+        "totalMs": 0,
+        "blockingMs": 0,
+        "maxMs": 0,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 136,
+        "RecalcStyleCount": 246,
+        "LayoutDuration": 0.009822,
+        "RecalcStyleDuration": 0.037313,
+        "ScriptDuration": 0.024584999999999996,
+        "TaskDuration": 0.14950599999999997,
+        "JSHeapUsedSize": 4074496,
+        "Nodes": 3978,
+        "JSEventListeners": 825
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 1,
+       "setupMs": 110.01500000059605,
+       "custom": true,
+       "metrics": {
+        "readyMs": [
+         [
+          10.71000000089407
+         ],
+         [
+          10.075000002980232
+         ],
+         [
+          11.310000002384186
+         ],
+         [
+          11.974999994039536
+         ],
+         [
+          10.425000004470348
+         ]
+        ],
+        "inputMs": [
+         [
+          7.899999998509884
+         ],
+         [
+          2.5
+         ],
+         [
+          3.9450000002980232
+         ],
+         [
+          4.115000002086163
+         ],
+         [
+          2.7949999943375587
+         ]
+        ],
+        "frameMs": [
+         [
+          4.355000004172325
+         ],
+         [
+          5.115000002086163
+         ],
+         [
+          5.564999997615814
+         ],
+         [
+          5.160000003874302
+         ],
+         [
+          4.3900000005960464
+         ]
+        ],
+        "coldMs": [
+         62.679999992251396,
+         62.679999992251396,
+         62.679999992251396,
+         62.679999992251396,
+         62.679999992251396
+        ],
+        "coldReadyMs": [
+         42.11999999731779,
+         42.11999999731779,
+         42.11999999731779,
+         42.11999999731779,
+         42.11999999731779
+        ]
+       },
+       "loaf": {
+        "count": 0,
+        "totalMs": 0,
+        "blockingMs": 0,
+        "maxMs": 0,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 136,
+        "RecalcStyleCount": 246,
+        "LayoutDuration": 0.008324999999999999,
+        "RecalcStyleDuration": 0.033646999999999996,
+        "ScriptDuration": 0.021997,
+        "TaskDuration": 0.143129,
+        "JSHeapUsedSize": 3980332,
+        "Nodes": 1535,
+        "JSEventListeners": -103
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 2,
+       "setupMs": 105.07499999552965,
+       "custom": true,
+       "metrics": {
+        "readyMs": [
+         [
+          18.45499999821186
+         ],
+         [
+          11.359999999403954
+         ],
+         [
+          12.33500000089407
+         ],
+         [
+          12.109999999403954
+         ],
+         [
+          11.284999996423721
+         ]
+        ],
+        "inputMs": [
+         [
+          8.294999994337559
+         ],
+         [
+          9.560000002384186
+         ],
+         [
+          3.4950000047683716
+         ],
+         [
+          3.144999995827675
+         ],
+         [
+          2.625
+         ]
+        ],
+        "frameMs": [
+         [
+          8.054999999701977
+         ],
+         [
+          4.969999998807907
+         ],
+         [
+          4.920000001788139
+         ],
+         [
+          5.480000004172325
+         ],
+         [
+          4.695000000298023
+         ]
+        ],
+        "coldMs": [
+         61.975000001490116,
+         61.975000001490116,
+         61.975000001490116,
+         61.975000001490116,
+         61.975000001490116
+        ],
+        "coldReadyMs": [
+         41.05499999970198,
+         41.05499999970198,
+         41.05499999970198,
+         41.05499999970198,
+         41.05499999970198
+        ]
+       },
+       "loaf": {
+        "count": 0,
+        "totalMs": 0,
+        "blockingMs": 0,
+        "maxMs": 0,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 136,
+        "RecalcStyleCount": 247,
+        "LayoutDuration": 0.009406,
+        "RecalcStyleDuration": 0.040335,
+        "ScriptDuration": 0.024058000000000003,
+        "TaskDuration": 0.160177,
+        "JSHeapUsedSize": 3980112,
+        "Nodes": 1535,
+        "JSEventListeners": -103
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 3,
+       "setupMs": 113.42500000447035,
+       "custom": true,
+       "metrics": {
+        "readyMs": [
+         [
+          12.369999997317791
+         ],
+         [
+          10.41499999910593
+         ],
+         [
+          11.179999999701977
+         ],
+         [
+          13.519999995827675
+         ],
+         [
+          11.734999999403954
+         ]
+        ],
+        "inputMs": [
+         [
+          8.444999992847443
+         ],
+         [
+          2.560000002384186
+         ],
+         [
+          2.9450000002980232
+         ],
+         [
+          4.350000001490116
+         ],
+         [
+          3.3350000008940697
+         ]
+        ],
+        "frameMs": [
+         [
+          4.685000002384186
+         ],
+         [
+          4.574999995529652
+         ],
+         [
+          5.385000005364418
+         ],
+         [
+          5.079999998211861
+         ],
+         [
+          5.309999994933605
+         ]
+        ],
+        "coldMs": [
+         68.85500000417233,
+         68.85500000417233,
+         68.85500000417233,
+         68.85500000417233,
+         68.85500000417233
+        ],
+        "coldReadyMs": [
+         46.87000000476837,
+         46.87000000476837,
+         46.87000000476837,
+         46.87000000476837,
+         46.87000000476837
+        ]
+       },
+       "loaf": {
+        "count": 0,
+        "totalMs": 0,
+        "blockingMs": 0,
+        "maxMs": 0,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 136,
+        "RecalcStyleCount": 246,
+        "LayoutDuration": 0.009270999999999998,
+        "RecalcStyleDuration": 0.037015,
+        "ScriptDuration": 0.023304000000000002,
+        "TaskDuration": 0.15230899999999997,
+        "JSHeapUsedSize": 3980148,
+        "Nodes": 1535,
+        "JSEventListeners": -103
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 4,
+       "setupMs": 106.67000000178814,
+       "custom": true,
+       "metrics": {
+        "readyMs": [
+         [
+          11.199999995529652
+         ],
+         [
+          14.230000004172325
+         ],
+         [
+          10.909999996423721
+         ],
+         [
+          11.899999998509884
+         ],
+         [
+          11.200000002980232
+         ]
+        ],
+        "inputMs": [
+         [
+          8.390000000596046
+         ],
+         [
+          3.1699999943375587
+         ],
+         [
+          2.8250000029802322
+         ],
+         [
+          3.3200000002980232
+         ],
+         [
+          3.089999996125698
+         ]
+        ],
+        "frameMs": [
+         [
+          4.699999995529652
+         ],
+         [
+          5.160000003874302
+         ],
+         [
+          5.134999997913837
+         ],
+         [
+          6.344999998807907
+         ],
+         [
+          5.769999995827675
+         ]
+        ],
+        "coldMs": [
+         68.42999999970198,
+         68.42999999970198,
+         68.42999999970198,
+         68.42999999970198,
+         68.42999999970198
+        ],
+        "coldReadyMs": [
+         42.62000000476837,
+         42.62000000476837,
+         42.62000000476837,
+         42.62000000476837,
+         42.62000000476837
+        ]
+       },
+       "loaf": {
+        "count": 0,
+        "totalMs": 0,
+        "blockingMs": 0,
+        "maxMs": 0,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 136,
+        "RecalcStyleCount": 246,
+        "LayoutDuration": 0.009499999999999998,
+        "RecalcStyleDuration": 0.037193000000000004,
+        "ScriptDuration": 0.024544,
+        "TaskDuration": 0.15580899999999998,
+        "JSHeapUsedSize": 3895716,
+        "Nodes": 2099,
+        "JSEventListeners": 106
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 5,
+       "setupMs": 106.2199999988079,
+       "custom": true,
+       "metrics": {
+        "readyMs": [
+         [
+          13.490000002086163
+         ],
+         [
+          11.21000000089407
+         ],
+         [
+          11.409999996423721
+         ],
+         [
+          10.645000003278255
+         ],
+         [
+          10.270000003278255
+         ]
+        ],
+        "inputMs": [
+         [
+          9.060000002384186
+         ],
+         [
+          3.035000003874302
+         ],
+         [
+          2.980000004172325
+         ],
+         [
+          2.5950000062584877
+         ],
+         [
+          2.809999994933605
+         ]
+        ],
+        "frameMs": [
+         [
+          5.169999994337559
+         ],
+         [
+          5.564999997615814
+         ],
+         [
+          4.9849999994039536
+         ],
+         [
+          5.279999993741512
+         ],
+         [
+          4.470000006258488
+         ]
+        ],
+        "coldMs": [
+         75.7199999988079,
+         75.7199999988079,
+         75.7199999988079,
+         75.7199999988079,
+         75.7199999988079
+        ],
+        "coldReadyMs": [
+         48.770000003278255,
+         48.770000003278255,
+         48.770000003278255,
+         48.770000003278255,
+         48.770000003278255
+        ]
+       },
+       "loaf": {
+        "count": 0,
+        "totalMs": 0,
+        "blockingMs": 0,
+        "maxMs": 0,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 136,
+        "RecalcStyleCount": 241,
+        "LayoutDuration": 0.00887,
+        "RecalcStyleDuration": 0.035375000000000004,
+        "ScriptDuration": 0.023108999999999998,
+        "TaskDuration": 0.147499,
+        "JSHeapUsedSize": 3911376,
+        "Nodes": 2101,
+        "JSEventListeners": 106
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 6,
+       "setupMs": 102.04999999701977,
+       "custom": true,
+       "metrics": {
+        "readyMs": [
+         [
+          11.350000001490116
+         ],
+         [
+          13.214999996125698
+         ],
+         [
+          10.815000005066395
+         ],
+         [
+          10.304999999701977
+         ],
+         [
+          11.559999994933605
+         ]
+        ],
+        "inputMs": [
+         [
+          8.484999999403954
+         ],
+         [
+          3.3250000029802322
+         ],
+         [
+          2.755000002682209
+         ],
+         [
+          2.6500000059604645
+         ],
+         [
+          2.514999993145466
+         ]
+        ],
+        "frameMs": [
+         [
+          4.725000001490116
+         ],
+         [
+          4.869999997317791
+         ],
+         [
+          5.200000002980232
+         ],
+         [
+          5.294999994337559
+         ],
+         [
+          4.885000005364418
+         ]
+        ],
+        "coldMs": [
+         66.03999999165535,
+         66.03999999165535,
+         66.03999999165535,
+         66.03999999165535,
+         66.03999999165535
+        ],
+        "coldReadyMs": [
+         41.92000000178814,
+         41.92000000178814,
+         41.92000000178814,
+         41.92000000178814,
+         41.92000000178814
+        ]
+       },
+       "loaf": {
+        "count": 0,
+        "totalMs": 0,
+        "blockingMs": 0,
+        "maxMs": 0,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 136,
+        "RecalcStyleCount": 246,
+        "LayoutDuration": 0.008806,
+        "RecalcStyleDuration": 0.034788,
+        "ScriptDuration": 0.021920000000000002,
+        "TaskDuration": 0.145516,
+        "JSHeapUsedSize": 3911772,
+        "Nodes": 2101,
+        "JSEventListeners": 106
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 7,
+       "setupMs": 124.0300000011921,
+       "custom": true,
+       "metrics": {
+        "readyMs": [
+         [
+          11.220000006258488
+         ],
+         [
+          10.660000003874302
+         ],
+         [
+          11.200000002980232
+         ],
+         [
+          12.154999993741512
+         ],
+         [
+          12.429999999701977
+         ]
+        ],
+        "inputMs": [
+         [
+          7.704999998211861
+         ],
+         [
+          2.6749999970197678
+         ],
+         [
+          3.5049999952316284
+         ],
+         [
+          3.369999997317791
+         ],
+         [
+          2.8700000047683716
+         ]
+        ],
+        "frameMs": [
+         [
+          4.439999997615814
+         ],
+         [
+          4.379999995231628
+         ],
+         [
+          4.71000000089407
+         ],
+         [
+          5.424999997019768
+         ],
+         [
+          4.904999993741512
+         ]
+        ],
+        "coldMs": [
+         78.21999999135733,
+         78.21999999135733,
+         78.21999999135733,
+         78.21999999135733,
+         78.21999999135733
+        ],
+        "coldReadyMs": [
+         54.599999994039536,
+         54.599999994039536,
+         54.599999994039536,
+         54.599999994039536,
+         54.599999994039536
+        ]
+       },
+       "loaf": {
+        "count": 0,
+        "totalMs": 0,
+        "blockingMs": 0,
+        "maxMs": 0,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 136,
+        "RecalcStyleCount": 246,
+        "LayoutDuration": 0.008789,
+        "RecalcStyleDuration": 0.035283,
+        "ScriptDuration": 0.021563000000000002,
+        "TaskDuration": 0.145954,
+        "JSHeapUsedSize": 3858780,
+        "Nodes": 1535,
+        "JSEventListeners": -103
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 8,
+       "setupMs": 99.04499999433756,
+       "custom": true,
+       "metrics": {
+        "readyMs": [
+         [
+          11.030000001192093
+         ],
+         [
+          12.024999998509884
+         ],
+         [
+          10.530000001192093
+         ],
+         [
+          9.490000002086163
+         ],
+         [
+          10.314999997615814
+         ]
+        ],
+        "inputMs": [
+         [
+          8.179999999701977
+         ],
+         [
+          2.7049999982118607
+         ],
+         [
+          2.780000001192093
+         ],
+         [
+          2.6099999994039536
+         ],
+         [
+          2.969999998807907
+         ]
+        ],
+        "frameMs": [
+         [
+          4.625
+         ],
+         [
+          5.319999992847443
+         ],
+         [
+          4.33500000089407
+         ],
+         [
+          4.5200000032782555
+         ],
+         [
+          4.445000000298023
+         ]
+        ],
+        "coldMs": [
+         66.88499999791384,
+         66.88499999791384,
+         66.88499999791384,
+         66.88499999791384,
+         66.88499999791384
+        ],
+        "coldReadyMs": [
+         43.309999994933605,
+         43.309999994933605,
+         43.309999994933605,
+         43.309999994933605,
+         43.309999994933605
+        ]
+       },
+       "loaf": {
+        "count": 0,
+        "totalMs": 0,
+        "blockingMs": 0,
+        "maxMs": 0,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 136,
+        "RecalcStyleCount": 246,
+        "LayoutDuration": 0.008314,
+        "RecalcStyleDuration": 0.033043,
+        "ScriptDuration": 0.021096999999999998,
+        "TaskDuration": 0.13644900000000001,
+        "JSHeapUsedSize": 3957228,
+        "Nodes": 2101,
+        "JSEventListeners": 106
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 9,
+       "setupMs": 96.48499999940395,
+       "custom": true,
+       "metrics": {
+        "readyMs": [
+         [
+          10.929999999701977
+         ],
+         [
+          11.814999997615814
+         ],
+         [
+          12
+         ],
+         [
+          10.214999996125698
+         ],
+         [
+          9.600000001490116
+         ]
+        ],
+        "inputMs": [
+         [
+          8.979999996721745
+         ],
+         [
+          3.014999993145466
+         ],
+         [
+          3.094999998807907
+         ],
+         [
+          2.6700000017881393
+         ],
+         [
+          2.685000002384186
+         ]
+        ],
+        "frameMs": [
+         [
+          4.869999997317791
+         ],
+         [
+          4.894999995827675
+         ],
+         [
+          5.094999998807907
+         ],
+         [
+          4.0150000005960464
+         ],
+         [
+          3.994999997317791
+         ]
+        ],
+        "coldMs": [
+         62.729999996721745,
+         62.729999996721745,
+         62.729999996721745,
+         62.729999996721745,
+         62.729999996721745
+        ],
+        "coldReadyMs": [
+         40.63500000536442,
+         40.63500000536442,
+         40.63500000536442,
+         40.63500000536442,
+         40.63500000536442
+        ]
+       },
+       "loaf": {
+        "count": 0,
+        "totalMs": 0,
+        "blockingMs": 0,
+        "maxMs": 0,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 136,
+        "RecalcStyleCount": 246,
+        "LayoutDuration": 0.008272000000000002,
+        "RecalcStyleDuration": 0.033372,
+        "ScriptDuration": 0.020856,
+        "TaskDuration": 0.136863,
+        "JSHeapUsedSize": 3956880,
+        "Nodes": 2101,
+        "JSEventListeners": 106
+       },
+       "memory": null,
+       "errors": []
+      }
+     ],
+     "iterations": 1,
+     "error": null,
+     "summary": {
+      "n": 50,
+      "mean": 20.86729999855161,
+      "stddev": 3.422397447172033,
+      "min": 16.280000001192093,
+      "max": 34.804999992251396,
+      "median": {
+       "estimate": 20.12499999627471,
+       "lo": 19.35750000178814,
+       "hi": 21.03500000014901
+      },
+      "p95": {
+       "estimate": 26.6022499974817,
+       "lo": 24.28999999165535,
+       "hi": 31.616749995201808
+      },
+      "mad": 1.694999996572733,
+      "outlierFraction": 0.02
+     }
+    }
+   ],
+   "roundLoad": [
+    {
+     "round": 0,
+     "order": [
+      "ui/first-input?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.4450000002980232,
+     "hostCpuBusy": 0.37740296088974,
+     "freeMemGiB": 11.81
+    },
+    {
+     "round": 1,
+     "order": [
+      "ui/first-input?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.45000000298023224,
+     "hostCpuBusy": 0.37694124382738137,
+     "freeMemGiB": 11.94
+    },
+    {
+     "round": 2,
+     "order": [
+      "ui/first-input?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.5,
+     "hostCpuBusy": 0.4280054644808743,
+     "freeMemGiB": 11.95
+    },
+    {
+     "round": 3,
+     "order": [
+      "ui/first-input?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.45499999821186066,
+     "hostCpuBusy": 0.42805227479208885,
+     "freeMemGiB": 12.01
+    },
+    {
+     "round": 4,
+     "order": [
+      "ui/first-input?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.4399999976158142,
+     "hostCpuBusy": 0.3872612379721384,
+     "freeMemGiB": 11.89
+    },
+    {
+     "round": 5,
+     "order": [
+      "ui/first-input?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.4650000035762787,
+     "hostCpuBusy": 0.5127598566308244,
+     "freeMemGiB": 11.87
+    },
+    {
+     "round": 6,
+     "order": [
+      "ui/first-input?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.46000000089406967,
+     "hostCpuBusy": 0.3615340419419707,
+     "freeMemGiB": 11.9
+    },
+    {
+     "round": 7,
+     "order": [
+      "ui/first-input?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.44999999552965164,
+     "hostCpuBusy": 0.4421052631578948,
+     "freeMemGiB": 11.87
+    },
+    {
+     "round": 8,
+     "order": [
+      "ui/first-input?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.45499999821186066,
+     "hostCpuBusy": 0.33818877363348787,
+     "freeMemGiB": 11.83
+    },
+    {
+     "round": 9,
+     "order": [
+      "ui/first-input?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.48499999940395355,
+     "hostCpuBusy": 0.3245878136200717,
+     "freeMemGiB": 11.84
+    }
+   ]
+  }
+ ]
+}

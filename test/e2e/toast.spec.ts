@@ -138,6 +138,12 @@ test("prioritizes the update action in a short viewport and restores the other t
   expect(await view(page)).toEqual(before);
 
   await page.setViewportSize({ width: 320, height: 140 });
+  // WebKit can report the old canvas for a frame or two after a resize.
+  await expect.poll(async () => {
+    const [state, rect] = await view(page);
+    const [, , , ratio, , rendered] = state!.split(",").map(Number);
+    return [rect.height, rendered! / ratio!];
+  }).toEqual([140, 140]);
   const tighter = await view(page);
   await expect(notice(page)).toBeHidden();
   await update(page).getByRole("button", { name: "Update now" }).click({ trial: true });

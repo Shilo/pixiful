@@ -563,3 +563,184 @@ test("embedded thumbnails follow the exact selected revision and use compact dat
   await expect(preview).toHaveCount(0);
   await expect(recovery.getByRole("button", { name: "Recover", exact: true })).toBeDisabled();
 });
+
+// ---------------------------------------------------------------- autosave off the main thread
+// The autosave stores from a worker (app/recovery-writer.ts) with the same record and check as
+// every older build, so tabs of different builds stay safe with each other during an update.
+
+type StoredRecord = { docId: string; seq: number; title: string; project: string; savedAt: number; needsFileSave?: boolean };
+
+/** The stored record under `key` (raw, as any build reads it). */
+const record = (page: Page, key = "current") => page.evaluate((k) => new Promise<StoredRecord | undefined>((resolve, reject) => {
+  const request = indexedDB.open("pixel-editor", 2);
+  request.onupgradeneeded = () => request.result.createObjectStore("autosave");
+  request.onerror = () => reject(request.error);
+  request.onsuccess = () => {
+    const db = request.result;
+    const query = db.transaction("autosave").objectStore("autosave").get(k);
+    query.onsuccess = () => { db.close(); resolve(query.result); };
+    query.onerror = () => { db.close(); reject(query.error); };
+  };
+}), key);
+
+/** Writes "current" the way an older build does: a plain put of the full record, nothing else. */
+const olderBuildWrites = (page: Page, value: StoredRecord) => page.evaluate((v) => new Promise<void>((resolve, reject) => {
+  const request = indexedDB.open("pixel-editor", 2);
+  request.onerror = () => reject(request.error);
+  request.onsuccess = () => {
+    const db = request.result;
+    const transaction = db.transaction("autosave", "readwrite");
+    transaction.objectStore("autosave").put(v, "current");
+    transaction.oncomplete = () => { db.close(); resolve(); };
+    transaction.onabort = () => { db.close(); reject(transaction.error); };
+  };
+}), value);
+
+async function firstAutosave(page: Page): Promise<StoredRecord> {
+  await page.locator("pixiful-editor").getByRole("application").press("-");
+  await click(page, 3, 3);
+  await expect.poll(async () => (await record(page))?.seq, { timeout: 10_000 }).toBe(1);
+  return (await record(page))!;
+}
+
+test("the autosave stores from a worker and never reads the stored records on the page", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __workerNames: string[] };
+    w.__workerNames = [];
+    const Native = window.Worker;
+    window.Worker = class extends Native {
+      constructor(url: string | URL, opts?: WorkerOptions) {
+        super(url, opts);
+        w.__workerNames.push(opts?.name ?? "");
+      }
+    } as typeof Worker;
+  });
+  const { errors } = await openApp(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { __pageReads: number };
+    w.__pageReads = 0;
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key) {
+      // "previous" too: a write reports what it moved there instead of the page reading it back.
+      if (this.name === "autosave" && (key === "current" || key === "previous")) w.__pageReads++;
+      return get.call(this, key);
+    };
+  });
+  // Records are read from another page of the same origin, so every read counted here is the app's.
+  const probe = await page.context().newPage();
+  await probe.goto("/healthz");
+  await page.locator("pixiful-editor").getByRole("application").press("-");
+  await click(page, 3, 3);
+  await expect.poll(async () => (await record(probe))?.seq, { timeout: 10_000 }).toBe(1);
+  const first = (await record(probe))!;
+  await click(page, 4, 4);
+  await expect.poll(async () => (await record(probe))?.seq, { timeout: 10_000 }).toBe(2);
+  const stored = (await record(probe))!;
+  expect(stored.docId).toBe(first.docId);
+  expect(stored.project).toContain('"cels":[{');
+  expect(await page.evaluate(() => (window as unknown as { __workerNames: string[] }).__workerNames)).toContain("pixiful-recovery");
+  expect(await page.evaluate(() => (window as unknown as { __pageReads: number }).__pageReads)).toBe(0);
+  await probe.close();
+  expect(errors).toEqual([]);
+});
+
+test("an older build's tab that stores another drawing keeps it: it moves to the previous record", async ({ page }) => {
+  await openApp(page);
+  const ours = await firstAutosave(page);
+  // An older build in another tab stores its own drawing over "current".
+  await olderBuildWrites(page, { ...ours, docId: "older-build-tab", seq: 4, title: "Older tab drawing", savedAt: Date.now() + 1 });
+  await click(page, 5, 5);
+  await expect.poll(async () => (await record(page))?.seq, { timeout: 10_000 }).toBe(2);
+  expect((await record(page))!.docId).toBe(ours.docId);
+  const previous = (await record(page, "previous"))!;
+  expect([previous.docId, previous.seq, previous.title]).toEqual(["older-build-tab", 4, "Older tab drawing"]);
+  // The write reported the record it moved, so the Document menu offers it without reading it back,
+  // and the chooser reads its project for the preview.
+  const ed = page.locator("pixiful-editor");
+  await ed.locator(".doc-btn").click();
+  await ed.getByRole("menuitem", { name: "Recover work…" }).click();
+  const recovery = ed.getByRole("dialog", { name: "Recover work" });
+  await expect(recovery.getByRole("radio", { name: /Older tab drawing/ })).toBeFocused();
+  await expect(recovery.getByRole("img", { name: "Artwork preview" })).toBeVisible();
+});
+
+test("an older build's tab that changes only the project of this drawing is detected as a conflict", async ({ page }) => {
+  await openApp(page);
+  const ours = await firstAutosave(page);
+  // Same session, sequence, time, title and flag: only the full project shows the change.
+  const theirs = { ...ours, project: `${ours.project} ` };
+  await olderBuildWrites(page, theirs);
+  await click(page, 6, 6);
+  await expect(page.locator('.recovery-warning[role="status"]')).toContainText("Another tab changed the recovery copy");
+  expect(await record(page)).toEqual(theirs);
+});
+
+test("the autosave still stores on the page when workers cannot start", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.Worker = class {
+      constructor() {
+        throw new DOMException("Refused to create a worker (test CSP)", "SecurityError");
+      }
+    } as unknown as typeof Worker;
+  });
+  const { errors } = await openApp(page);
+  const first = await firstAutosave(page);
+  await click(page, 7, 7);
+  await expect.poll(async () => (await record(page))?.seq, { timeout: 10_000 }).toBe(2);
+  expect((await record(page))!.docId).toBe(first.docId);
+  expect(errors).toEqual([]);
+});
+
+test("a recovery worker that never answers is stopped after a deadline and the write runs on the page", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const Native = window.Worker;
+    window.Worker = class extends Native {
+      constructor(url: string | URL, opts?: WorkerOptions) {
+        super(url, opts);
+        // Alive, but the requests never reach it: it never answers.
+        if (opts?.name === "pixiful-recovery") this.postMessage = () => {};
+      }
+    } as typeof Worker;
+  });
+  await openApp(page);
+  await page.locator("pixiful-editor").getByRole("application").press("-");
+  await click(page, 3, 3);
+  await page.clock.fastForward(1_000); // the autosave debounce: the request goes to the silent worker
+  await page.waitForTimeout(500);
+  expect(await record(page)).toBeUndefined();
+  await page.clock.fastForward(31_000);
+  await expect.poll(async () => (await record(page))?.seq, { timeout: 10_000 }).toBe(1);
+  // Later edits are not stuck behind it.
+  await click(page, 4, 4);
+  await page.clock.fastForward(1_000);
+  await expect.poll(async () => (await record(page))?.seq, { timeout: 10_000 }).toBe(2);
+});
+
+test("leaving the page stores pending edits at once: hidden, pagehide and freeze", async ({ page }) => {
+  await openApp(page);
+  await page.locator("pixiful-editor").getByRole("application").press("-");
+  // Drop the 250 ms autosave debounce: from now on only leaving the page can store an edit.
+  await page.evaluate(() => {
+    const native = window.setTimeout;
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => ms === 250 ? 0 : native(fn, ms, ...args)) as typeof setTimeout;
+  });
+  await click(page, 3, 3);
+  await page.waitForTimeout(800);
+  expect(await record(page)).toBeUndefined();
+  const leave = [
+    () => page.evaluate(() => {
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Reflect.deleteProperty(document, "visibilityState");
+    }),
+    () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))),
+    () => page.evaluate(() => document.dispatchEvent(new Event("freeze"))),
+  ];
+  for (const [i, event] of leave.entries()) {
+    if (i) await click(page, 3 + i, 3);
+    await event();
+    await expect.poll(async () => (await record(page))?.seq, { timeout: 10_000 }).toBe(i + 1);
+    expect((await record(page))!.project).toContain('"cels":[{');
+  }
+});

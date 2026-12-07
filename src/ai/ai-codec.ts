@@ -5,7 +5,6 @@
  * from the caller, so this module stays testable in Node.
  */
 import { PixelBuffer } from "../core/buffer.js";
-import { decodeImage, encodePng } from "../io/browser.js";
 import { pixels } from "./ai-normalize.js";
 import type { AiCodec, AiMask, AiRaster } from "./types.js";
 
@@ -79,12 +78,15 @@ export function createCodec(io: CodecIo): AiCodec {
   };
 }
 
-/** The codec over the browser's canvas encoder and decoder. */
-export function browserCodec(): AiCodec {
+/**
+ * The codec over the browser's canvas encoder and decoder (src/io/browser.ts). The editor hands
+ * them in, so the lazy AI code shares no module with the editor chunk but core.
+ */
+export function browserCodec(io: { encodePng(buf: PixelBuffer): Promise<Blob>; decodeImage(b: Blob): Promise<PixelBuffer> }): AiCodec {
   return createCodec({
-    encodePng: (r) => encodePng(r instanceof PixelBuffer ? r : PixelBuffer.fromRGBA(r.width, r.height, r.data)),
+    encodePng: (r) => io.encodePng(r instanceof PixelBuffer ? r : PixelBuffer.fromRGBA(r.width, r.height, r.data)),
     async decodeImage(b) {
-      const p = await decodeImage(b);
+      const p = await io.decodeImage(b);
       return { width: p.width, height: p.height, data: new Uint8ClampedArray(p.data.buffer, p.data.byteOffset, p.data.byteLength) };
     },
   });

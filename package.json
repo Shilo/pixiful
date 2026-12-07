@@ -86,6 +86,7 @@
     "test:live": "vitest run --config vitest.live.config.ts",
     "test:e2e": "playwright test",
     "bench": "node bench/history-bench.mjs && node bench/fill-bench.mjs",
+    "bench:browser": "node bench/browser/run.mjs",
     "test:integration": "node scripts/integration.mjs",
     "size": "node scripts/size-check.mjs",
     "test:all": "npm run typecheck && npm test && npm run build && npm run size && npm run test:e2e && npm run test:devices && npm run test:integration",
@@ -97,6 +98,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
     "@playwright/test": "^1.65.1",
+    "@preact/signals-core": "^1.14.5",
     "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",

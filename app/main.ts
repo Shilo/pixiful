@@ -4,7 +4,8 @@
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
 import { standaloneToastLanes, Toast, TOAST_STYLES } from "../src/ui/toast.js";
-import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave } from "./autosave.js";
+import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave, type KnownRecord, type RecordInfo } from "./autosave.js";
+import { storeRecovery } from "./recovery-writer.js";
 import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
 
 type SaveFileHandle = { createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }>; name: string };
@@ -27,9 +28,15 @@ const needsFileSave = (record: Autosave) => record.needsFileSave ?? record.seq >
 /** Everything tied to one document: its file handle and its recovery identity. */
 let session = { id: newId(), handle: null as SaveFileHandle | null, pendingHandle: null as Promise<SaveFileHandle | null> | null };
 
-function fileName(title: string): string {
-  return `${title.replace(/[\\/:*?"<>|]+/g, "-") || "untitled"}.pxproj`;
+type FileFormat = "pixiful" | "aseprite";
+const isAsepriteFile = (name: string) => /\.(aseprite|ase)$/i.test(name);
+
+function fileName(title: string, format: FileFormat): string {
+  return `${title.replace(/[\\/:*?"<>|]+/g, "-") || "untitled"}${format === "aseprite" ? ".aseprite" : ".pxproj"}`;
 }
+
+const PROJECT_TYPE = { description: "Pixiful project", accept: { "application/json": [".pxproj"] } };
+const ASEPRITE_TYPE = { description: "Aseprite sprite", accept: { "application/x-aseprite": [".aseprite", ".ase"] } };
 
 /** Inputs that mean the person has started using this launch (an update reload could now interrupt them). */
 const INPUTS = ["pointerdown", "keydown", "wheel", "touchstart", "drop", "paste"] as const;
@@ -50,12 +57,29 @@ async function start(): Promise<void> {
   el.setAttribute("theme", "auto");
   el.setAttribute("safe-area", "");
   const saved = await loadAutosave().catch(() => null);
-  let lastStored = saved;
+  /** The record this tab last stored or loaded: what the next write expects to find. */
+  let lastStored: KnownRecord | null = saved;
   if (saved) session.id = saved.docId;
   /** The drawing replaced when another one was started or opened (offered in the Document menu). */
-  let previous: Autosave | null = await loadPrevious().catch(() => null);
+  let previous: RecordInfo | null = await loadPrevious().catch(() => null);
+  /** Bumped by every change of `previous`, so a slower read never replaces a newer value. */
+  let previousGen = 0;
   const refreshPrevious = async () => {
-    previous = await loadPrevious().catch(() => null);
+    const gen = ++previousGen;
+    const record = await loadPrevious().catch(() => null);
+    if (gen === previousGen) previous = record;
+  };
+  /**
+   * The previous record with its project. An autosave that moved a drawing there reports it without
+   * the project (reading it back after every write cost a full read), so it is read when needed; a
+   * record that changed meanwhile is not returned.
+   */
+  const fullPrevious = async (info: RecordInfo): Promise<Autosave | null> => {
+    if (info.project !== undefined) return info as Autosave;
+    const record = await loadPrevious();
+    if (!record || recoveryId(record) !== recoveryId(info) || record.title !== info.title) return null;
+    if (previous === info) previous = record;
+    return record;
   };
 
   // ---------------------------------------------------------------- recovery writer
@@ -67,14 +91,16 @@ async function start(): Promise<void> {
   /** Counts edits; recovery records and saves are tagged with it. */
   let editSeq = saved?.seq ?? 0; // continue the recovered record's sequence
   /** Everything one save needs, captured when it starts (the document may be replaced meanwhile). */
-  type SaveContext = { session: typeof session; seq: number };
+  type SaveContext = { session: typeof session; seq: number; format: FileFormat };
   let saveCtx: SaveContext | null = null;
   /** An update is backing up or reloading: the recovery record must stay exactly as confirmed. */
   let updateLock = false;
   let recovering = false;
   const writeRecovery = async () => {
     while (movingPrevious) await movingPrevious;
-    if (recovering) return;
+    // An update backup stores the latest edits itself; a second write meanwhile would expect the same
+    // record and fail one of them as a conflict. unlock() schedules any edits the backup did not keep.
+    if (recovering || updateLock) return;
     if (writing) {
       queued = true;
       return writing;
@@ -89,12 +115,18 @@ async function start(): Promise<void> {
         if (!el.dirty) return;
         const seq = editSeq;
         if (lastStored?.docId === id && lastStored.seq === seq) return;
-        const project = await (await el.getProject()).text();
+        // The Blob goes to the recovery worker as it is: the page never builds the project text.
+        const project = await el.getProject();
         if (id !== session.id) return; // document replaced meanwhile: stale write
         const record = { docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq, needsFileSave: true };
-        await storeAutosave(record, lastStored);
+        const moved = await storeRecovery(record, lastStored);
         if (id === session.id) lastStored = record;
-        void refreshPrevious(); // storing may have moved another drawing into "previous"
+        // Storing may have moved another drawing into "previous": the write says which, so nothing is read back.
+        if (moved) {
+          previousGen++;
+          previous = moved;
+        }
+        else if (moved === undefined) void refreshPrevious();
         if (!recoveryOk) el.dispatchEvent(new CustomEvent("recovery", { detail: { ok: true } }));
         recoveryOk = true;
         if (id === session.id) showRecoveryConflict(false);
@@ -145,24 +177,28 @@ async function start(): Promise<void> {
     } else recoveryToast.hide();
   };
   const alertRecovery = () => showMessage("Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.");
-  const recoveryId = (record: Autosave) => JSON.stringify([record.docId, record.seq, record.savedAt]);
+  const recoveryId = (record: RecordInfo) => JSON.stringify([record.docId, record.seq, record.savedAt]);
   let unreadableRecovery: string | undefined;
 
   // ---------------------------------------------------------------- save
-  const saveToDisk = async (result: SaveResult, s: typeof session): Promise<void> => {
-    const name = fileName(result.title);
+  // A drawing opened from Aseprite saves back to Aseprite; the file chosen decides the format.
+  const saveToDisk = async (result: SaveResult, s: typeof session, format: FileFormat): Promise<void> => {
+    const name = fileName(result.title, format);
     if (picker) {
       // The picker was requested synchronously in onSaveStart, inside the click.
       const handle = s.handle ?? (await s.pendingHandle);
       s.pendingHandle = null;
       if (!handle) throw new Error("Save cancelled");
       s.handle = handle;
+      // Encoded before the file is opened for writing, so a failure leaves the file as it was.
+      const blob = isAsepriteFile(handle.name) ? await result.aseprite() : result.project;
       const w = await handle.createWritable();
-      await w.write(result.project);
+      await w.write(blob);
       await w.close();
       return;
     }
-    const url = URL.createObjectURL(result.project);
+    const blob = format === "aseprite" ? await result.aseprite() : result.project;
+    const url = URL.createObjectURL(blob);
     const a = Object.assign(document.createElement("a"), { href: url, download: name });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
@@ -177,18 +213,19 @@ async function start(): Promise<void> {
     fullscreen: "page", // keep app notices visible; phones and tablets have no F11
     onSaveStart: () => {
       // The snapshot about to be saved includes at least these edits, of this session.
-      saveCtx = { session, seq: editSeq };
+      const format = el.info?.format ?? "pixiful";
+      saveCtx = { session, seq: editSeq, format };
       if (picker && !session.handle && !session.pendingHandle) {
         session.pendingHandle = picker({
-          suggestedName: fileName(el.info?.title ?? "Untitled"),
-          types: [{ description: "Pixiful project", accept: { "application/json": [".pxproj"] } }],
+          suggestedName: fileName(el.info?.title ?? "Untitled", format),
+          types: format === "aseprite" ? [ASEPRITE_TYPE, PROJECT_TYPE] : [PROJECT_TYPE, ASEPRITE_TYPE],
         }).catch(() => null);
       }
     },
     onSave: async (result) => {
-      const ctx = saveCtx ?? { session, seq: editSeq };
+      const ctx = saveCtx ?? { session, seq: editSeq, format: el.info?.format ?? "pixiful" };
       saveCtx = null;
-      await saveToDisk(result, ctx.session);
+      await saveToDisk(result, ctx.session, ctx.format);
       if (ctx.session === session && editSeq === ctx.seq) showRecoveryConflict(false);
       // A save finishing during an update keeps the backup the reload will restore.
       if (!updateLock) await clearAutosave(ctx.session.id, ctx.seq, lastStored).catch(() => {});
@@ -208,8 +245,10 @@ async function start(): Promise<void> {
       }] : [],
       description: "Recovering replaces the drawing on the canvas. You can switch back until you start or open another drawing.",
       preview: async (id, signal) => {
-        const record = previous;
-        if (!record || recoveryId(record) !== id) return null;
+        const info = previous;
+        if (!info || recoveryId(info) !== id) return null;
+        const record = await fullPrevious(info);
+        if (!record) return null;
         const [{ deserializeProject }, { scaleNearest }, { encodePng }] = await Promise.all([
           import("../src/core/project.js"), import("../src/core/selection.js"), import("../src/io/browser.js"),
         ]);
@@ -251,9 +290,9 @@ async function start(): Promise<void> {
     await offer?.prompt();
   };
   const recoverPrevious = async (id: string): Promise<void> => {
-    const expected = previous;
+    const info = previous;
     if (recovering || updateLock) throw new Error("Wait for the current operation to finish.");
-    if (!expected || recoveryId(expected) !== id)
+    if (!info || recoveryId(info) !== id)
       throw new Error("The recovery copy has changed. Choose a record again.");
     recovering = true;
     clearTimeout(timer);
@@ -261,6 +300,8 @@ async function start(): Promise<void> {
     try {
       while (movingPrevious) await movingPrevious;
       await writing;
+      const expected = await fullPrevious(info).catch(() => null);
+      if (!expected) throw new Error("The recovery copy has changed. Choose a record again.");
       const active = session;
       const seq = editSeq;
       const stillCurrent = () => session === active && editSeq === seq && !updateLock;
@@ -300,9 +341,22 @@ async function start(): Promise<void> {
       if (!restored && el.dirty) schedule();
     }
   };
+  // Leaving the page (switching apps on a phone, another tab, closing or freezing it) stores pending
+  // edits now instead of after the debounce, which a hidden or frozen page may never reach. The
+  // write starts and the page goes on: nothing here waits for it.
+  const flush = () => {
+    clearTimeout(timer);
+    void writeRecovery(); // returns at once when the stored record is current
+  };
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") void writeRecovery();
+    if (document.visibilityState === "hidden") flush();
+    // Another tab can replace "previous" while this one is in the background; autosaves report only
+    // what they moved themselves, so the Document menu reads it again when the tab is back.
+    else void refreshPrevious();
   });
+  window.addEventListener("focus", () => void refreshPrevious());
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("freeze", flush);
   // The app owns the page landmark; embedders own theirs.
   const main = document.createElement("main");
   main.style.display = "contents";
@@ -350,9 +404,9 @@ async function start(): Promise<void> {
     try {
       const file = await handle.getFile();
       await el.open(file); // the replaced drawing stays recoverable (Document menu)
-      el.setAttribute("name", file.name.replace(/.(pxproj|json|png|gif|jpe?g|webp)$/i, "") || "Untitled");
-      // Save writes back to a project file opened this way (after documentchange started the new session).
-      if (/.pxproj$/i.test(file.name)) setTimeout(() => (session.handle = handle as unknown as SaveFileHandle));
+      el.setAttribute("name", file.name.replace(/\.(pxproj|json|png|gif|jpe?g|webp|aseprite|ase)$/i, "") || "Untitled");
+      // Save writes back to a project or Aseprite file opened this way (after documentchange started the new session).
+      if (/\.(pxproj|aseprite|ase)$/i.test(file.name)) setTimeout(() => (session.handle = handle as unknown as SaveFileHandle));
     } catch {
       showMessage(`Pixiful couldn’t open “${handle.name}”.`);
     }
@@ -389,6 +443,7 @@ async function start(): Promise<void> {
     unlock: () => {
       el.inert = false;
       updateLock = false;
+      if (el.dirty) schedule();
     },
     release: () => {
       releasing = true;

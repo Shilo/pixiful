@@ -7,6 +7,7 @@ import type { PixelDocument } from "./core/document.js";
 import type { DocumentInfo, EditorState, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolAlias, ToolId, ToolOptions } from "./types.js";
 import type { Workspace } from "./ui/mount.js";
 import type { HostEditorController } from "./host/types.js";
+import type { PersistReason } from "./types.js";
 
 export type SaveDetail = SaveResult & { waitUntil(promise: Promise<unknown>): void };
 
@@ -23,11 +24,11 @@ declare const __PIXIFUL_LIB__: boolean | undefined;
  */
 function loadEditorChunk(): Promise<typeof import("./ui/mount.js")> {
   if (typeof __PIXIFUL_LIB__ !== "undefined" && __PIXIFUL_LIB__) {
-    import("./core/index.js").catch(() => {});
+    void import("./core/index.js").catch(() => {});
+    void import("./core/project.js").catch(() => {});
   }
   return import("./ui/mount.js");
 }
-
 
 /** Events dispatched by `<pixiful-editor>`. */
 export interface PixelEditorEventMap {
@@ -35,6 +36,8 @@ export interface PixelEditorEventMap {
   save: CustomEvent<SaveDetail>;
   dirtychange: CustomEvent<{ dirty: boolean }>;
   documentchange: CustomEvent<void>;
+  /** The page is being hidden, unloaded or frozen with unsaved work: store it now. */
+  persistrequest: CustomEvent<{ reason: PersistReason }>;
   close: CustomEvent<void>;
   error: CustomEvent<unknown>;
 }

@@ -51,9 +51,31 @@ export interface PointerInput {
   ctrl: boolean;
 }
 
+/**
+ * What a `state` event changed, so a listener can skip work for state it does not show. Advisory:
+ * a `state` event without one (hosts and the controller emit those) means anything may have
+ * changed, and a listener that ignores the payload keeps working.
+ *
+ * - document: a new document (setDocument)
+ * - structure: layers or frames added, removed, reordered, or the document resized
+ * - layer-properties: a layer's visibility, opacity, lock or name
+ * - palette: the document palette
+ * - history: an edit, undo or redo; the saved state
+ * - tool: the tool, a held tool or the host tool
+ * - settings: tool settings
+ * - colors: the primary or secondary color
+ * - layer / frame / clip: the active layer, frame, or host clip position
+ * - onion: onion skin
+ * - stroke: a stroke or drag started or ended
+ * - selection: the selection or floating pixels
+ */
+export type StateChange =
+  | "document" | "structure" | "layer-properties" | "palette" | "history" | "tool" | "settings"
+  | "colors" | "layer" | "frame" | "clip" | "onion" | "stroke" | "selection";
+
 export interface EditorEvents extends Record<string, unknown> {
-  /** Any state the UI shows changed (tool, colors, layers, history...). */
-  state: void;
+  /** Any state the UI shows changed (tool, colors, layers, history...); the payload says what, when known. */
+  state: StateChange | undefined;
   /** Pixels changed in a region of a frame (layerId null = whole frame/structure). */
   pixels: { frameId: string; rect: Rect | null; layerId?: string | null; layerProperties?: LayerPropertyChange };
   /** The document object was replaced (new / open). */
@@ -257,7 +279,7 @@ export class Editor {
     this.events.emit("document", doc);
     this.events.emit("pixels", { frameId: this.activeFrameId, rect: null });
     this.events.emit("dirty", this.wasDirty);
-    this.events.emit("state", undefined);
+    this.events.emit("state", "document");
   }
 
   private onDocChange(c: DocChange): void {
@@ -278,13 +300,14 @@ export class Editor {
       const layerProperties = c.type === "structure" ? c.layerProperties : undefined;
       this.events.emit("pixels", { frameId: this.activeFrameId, rect: null, ...(layerProperties && { layerProperties }) });
     }
-    this.events.emit("state", undefined);
+    const change: StateChange = c.type === "palette" ? "palette" : c.type === "structure" && c.layerProperties ? "layer-properties" : "structure";
+    this.events.emit("state", change);
   }
 
   private onHistory(): void {
     this.syncDirty();
     this.events.emit("history", undefined);
-    this.events.emit("state", undefined);
+    this.events.emit("state", "history");
   }
 
   /** Emits `dirty` when the combined unsaved state flips. */
@@ -309,7 +332,7 @@ export class Editor {
   markUnsaved(): void {
     this.doc.history.markUnsaved();
     this.syncDirty();
-    this.events.emit("state", undefined);
+    this.events.emit("state", "history");
   }
 
   get activeLayer() {
@@ -429,7 +452,7 @@ export class Editor {
 
   private clipChanged(): void {
     this.events.emit("clip", undefined);
-    this.events.emit("state", undefined);
+    this.events.emit("state", "clip");
   }
 
   /**
@@ -468,7 +491,7 @@ export class Editor {
     }
     this.hostTool = label;
     this.events.emit("hosttool", label);
-    this.events.emit("state", undefined);
+    this.events.emit("state", "tool");
     this.events.emit("overlay", undefined);
   }
 
@@ -484,7 +507,7 @@ export class Editor {
     if (tool !== "move" && tool !== "select") this.commitFloating();
     this.tool = tool;
     this.heldTool = null;
-    this.events.emit("state", undefined);
+    this.events.emit("state", "tool");
     this.events.emit("overlay", undefined);
     return true;
   }
@@ -495,7 +518,7 @@ export class Editor {
     this.releasePending = false;
     this.heldTool = this.tool;
     this.tool = tool;
-    this.events.emit("state", undefined);
+    this.events.emit("state", "tool");
     return true;
   }
 
@@ -509,7 +532,7 @@ export class Editor {
     this.releasePending = false;
     this.tool = this.heldTool;
     this.heldTool = null;
-    this.events.emit("state", undefined);
+    this.events.emit("state", "tool");
   }
 
   /** A held tool whose key was released during a drag (applied when the drag ends). */
@@ -524,34 +547,42 @@ export class Editor {
     return this.heldTool ?? this.tool;
   }
 
+  /** Applies a settings patch. A patch that changes nothing (after clamping) emits nothing. */
   updateSettings(patch: Partial<ToolSettings>): void {
-    Object.assign(this.settings, patch);
-    this.settings.size = clampInt(this.settings.size, 1, 64);
-    this.settings.eraserSize = clampInt(this.settings.eraserSize, 1, 64);
-    this.events.emit("state", undefined);
+    const s = this.settings;
+    const before = { ...s };
+    Object.assign(s, patch);
+    s.size = clampInt(s.size, 1, 64);
+    s.eraserSize = clampInt(s.eraserSize, 1, 64);
+    if ((Object.keys(s) as Array<keyof ToolSettings>).every((k) => s[k] === before[k])) return;
+    this.events.emit("state", "settings");
     this.events.emit("overlay", undefined);
   }
 
+  // Color setters emit only when a value changes, so a repeated choice does not re-render the workspace.
   setPrimary(c: Color): void {
+    if (this.primary === c >>> 0) return;
     this.primary = c >>> 0;
-    this.events.emit("state", undefined);
+    this.events.emit("state", "colors");
   }
 
   setSecondary(c: Color): void {
+    if (this.secondary === c >>> 0) return;
     this.secondary = c >>> 0;
-    this.events.emit("state", undefined);
+    this.events.emit("state", "colors");
   }
 
   swapColors(): void {
+    if (this.primary === this.secondary) return;
     [this.primary, this.secondary] = [this.secondary, this.primary];
-    this.events.emit("state", undefined);
+    this.events.emit("state", "colors");
   }
 
   setActiveLayer(id: string): void {
     if (!this.doc.layer(id) || id === this.activeLayerId) return;
     this.commitFloating();
     this.activeLayerId = id;
-    this.events.emit("state", undefined);
+    this.events.emit("state", "layer");
   }
 
   setActiveFrame(id: string): void {
@@ -570,7 +601,7 @@ export class Editor {
     this.commitFloating();
     this.activeFrameId = id;
     this.events.emit("frame", id);
-    this.events.emit("state", undefined);
+    this.events.emit("state", "frame");
   }
 
   stepFrame(delta: number): void {
@@ -587,10 +618,11 @@ export class Editor {
   }
 
   setOnionSkin(on: boolean): void {
+    if (on === this.onionSkin && (!this.doc.host || this.doc.host.onionSkin === on)) return;
     this.onionSkin = on;
     if (this.doc.host) this.doc.host.onionSkin = on;
     this.events.emit("pixels", { frameId: this.activeFrameId, rect: null });
-    this.events.emit("state", undefined);
+    this.events.emit("state", "onion");
   }
 
   setHover(p: { x: number; y: number } | null): void {
@@ -644,7 +676,7 @@ export class Editor {
     this.cancelStroke();
     this.commitFloating();
     this.tool = (first as ToolId | undefined) ?? "hand";
-    this.events.emit("state", undefined);
+    this.events.emit("state", "tool");
     this.events.emit("overlay", undefined);
   }
 
@@ -757,7 +789,7 @@ export class Editor {
       case "hand":
         break;
     }
-    this.events.emit("state", undefined);
+    this.events.emit("state", "stroke");
   }
 
   pointerMove(p: PointerInput): void {
@@ -811,7 +843,6 @@ export class Editor {
       this.stroking = false;
       this.start = null;
       this.setSelection(null);
-      this.events.emit("state", undefined);
       return;
     }
     // Shapes commit exactly what the release position and modifiers describe.
@@ -826,7 +857,7 @@ export class Editor {
     this.start = null;
     this.trail = [];
     if (this.releasePending) this.releaseTool();
-    this.events.emit("state", undefined);
+    this.events.emit("state", "stroke");
   }
 
   private lastShapeInput: PointerInput | null = null;
@@ -918,7 +949,7 @@ export class Editor {
     this.start = null;
     this.trail = [];
     if (this.releasePending) this.releaseTool();
-    if (was) this.events.emit("state", undefined);
+    if (was) this.events.emit("state", "stroke");
   }
 
   private continueStroke(x: number, y: number): void {
@@ -1153,7 +1184,7 @@ export class Editor {
     if (sel === null) this.commitFloating();
     this.selection = sel;
     this.events.emit("overlay", undefined);
-    if (notify) this.events.emit("state", undefined);
+    if (notify) this.events.emit("state", "selection");
   }
 
   selectAll(): void {
@@ -1252,8 +1283,11 @@ export class Editor {
       }
       return;
     }
-    if (!this.floating) this.lift();
+    const lifted = !this.floating;
+    if (lifted) this.lift();
     if (this.floating) this.moveFloating(this.floating.x + dx, this.floating.y + dy);
+    // Lifting changes what the options bar offers (Done instead of the selection actions).
+    if (lifted && this.floating) this.events.emit("state", "selection");
   }
 
   /** Drop the floating pixels onto the layer as one undo step. */
@@ -1337,7 +1371,7 @@ export class Editor {
     edit?.commit();
     this.syncDirty();
     this.events.emit("overlay", undefined);
-    this.events.emit("state", undefined);
+    this.events.emit("state", "selection");
     return !edit?.commitRefused;
   }
 
@@ -1356,7 +1390,7 @@ export class Editor {
     this.dragOffset = null;
     this.syncDirty();
     this.events.emit("overlay", undefined);
-    this.events.emit("state", undefined);
+    this.events.emit("state", "selection");
   }
 
   /** Transforms the selection (or whole layer) in place. */
@@ -1392,7 +1426,7 @@ export class Editor {
       this.syncDirty();
       this.warnIfNeverFits();
     }
-    this.events.emit("state", undefined);
+    this.events.emit("state", "selection");
   }
 
   deleteSelection(): void {
@@ -1416,9 +1450,8 @@ export class Editor {
   cropToSelection(): void {
     if (!this.selection) return;
     this.commitFloating();
-    const b = this.selection.bounds;
-    this.selection = null;
-    this.doc.crop(b);
+    // The resize change clears the selection; a refused crop keeps it.
+    this.doc.crop(this.selection.bounds);
   }
 
   // ------------------------------------------------------------------ clipboard
@@ -1477,7 +1510,7 @@ export class Editor {
     this.renderFloating();
     this.syncDirty();
     this.warnIfNeverFits();
-    this.events.emit("state", undefined);
+    this.events.emit("state", "selection");
   }
 
   /** Selection to restore if a paste is cancelled. */
@@ -1507,7 +1540,7 @@ export class Editor {
     const idx = this.doc.layerIndex(this.activeLayerId) + 1;
     const l = this.doc.addLayer(undefined, idx);
     this.activeLayerId = l.id;
-    this.events.emit("state", undefined);
+    this.events.emit("state", "structure");
   }
 
   addFrame(duplicate = true): void {

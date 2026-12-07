@@ -80,3 +80,40 @@ export function shadow(page: Page) {
 export async function expectNoErrors(errors: string[]) {
   expect(errors.filter((e) => !/favicon|manifest/i.test(e))).toEqual([]);
 }
+
+/**
+ * RGBA on screen in an editor's stage, as the page composites it whatever the render backend
+ * (Canvas 2D, or the vector layer over a GPU canvas), read through the viewport's
+ * `Symbol.for("pixiful.readScreen")` hook on the top `.stage canvas`. `at` addresses the center
+ * of document pixel (x, y), its top-left edge (where grid lines fall), or device pixel (x, y).
+ */
+export async function screenAt(page: Page, x: number, y: number, opts: { host?: string; at?: "center" | "edge" | "device" } = {}): Promise<number[]> {
+  return page.evaluate(async ([hostSel, px, py, at]) => {
+    const canvas = document.querySelector(hostSel)!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    const [panX, panY, zoom] = canvas.dataset.view!.split(",").map(Number) as [number, number, number];
+    const k = at === "center" ? 0.5 : 0;
+    const dx = at === "device" ? px : Math.floor(panX + (px + k) * zoom);
+    const dy = at === "device" ? py : Math.floor(panY + (py + k) * zoom);
+    // WebGPU reads back asynchronously (a promise); the other backends return the pixels.
+    const read = (canvas as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray | Promise<Uint8ClampedArray>>)[Symbol.for("pixiful.readScreen")]!;
+    return [...(await read(dx, dy, 1, 1))];
+  }, [opts.host ?? "pixiful-editor", x, y, opts.at ?? "center"] as const);
+}
+
+/**
+ * Waits until editors mounted so far have tried WebGL 2: without a spare context an editor draws
+ * its first frame with Canvas 2D and is promoted in idle time after that frame (`BackendLifecycle`:
+ * `requestIdleCallback`, or 50 ms later without it), scheduled the same way before this one.
+ */
+export async function afterPromotion(page: Page): Promise<void> {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => {
+    const idle = (globalThis as { requestIdleCallback?: (fn: () => void) => number }).requestIdleCallback;
+    if (idle) idle(() => done());
+    else setTimeout(done, 60);
+  })));
+}
+
+/** The render backend an editor draws with (`data-renderer` on its stage). */
+export async function rendererOf(page: Page, host = "pixiful-editor"): Promise<string | undefined> {
+  return page.evaluate((hostSel) => (document.querySelector(hostSel)?.shadowRoot?.querySelector(".stage") as HTMLElement | null)?.dataset.renderer, host);
+}

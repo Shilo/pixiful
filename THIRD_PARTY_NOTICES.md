@@ -1,6 +1,6 @@
 # Third-party notices
 
-The published package and the standalone app have **no runtime dependencies**. All code was written for this project, with one exception: the interface icons.
+The published package and the standalone app have **no runtime dependencies**. All code was written for this project, with two exceptions: the interface icons, and Aseprite file support ported from Aseprite's MIT-licensed libraries.
 
 ## Lucide icons (vendored subset)
 
@@ -58,6 +58,40 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+## Aseprite libraries (ported)
+
+Aseprite file support is loaded on demand and adapts code from Aseprite's MIT-licensed libraries (https://github.com/aseprite/aseprite), not from the Aseprite application, which has its own license:
+
+- `src/core/blend.ts`: layer blend modes from the Document Library (`src/doc/blend_funcs.cpp`).
+- `src/io/aseprite/reader.ts` and `encode.ts`: the file format, following the Document IO Library (`src/dio/aseprite_decoder.cpp`, `aseprite_encoder.cpp`) and the published `docs/ase-file-specs.md`.
+- `src/io/aseprite/render.ts`: layer, group and z-index drawing order from the Render Library (`src/render/render.cpp`) and `src/doc/render_plan.cpp`.
+
+```
+MIT License
+
+Copyright (c) 2018-present Igara Studio S.A.
+Copyright (c) 2001-2018 David Capello
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ## Algorithms implemented independently (no code copied)

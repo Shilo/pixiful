@@ -20,3 +20,9 @@ docs/testing/devices/
 docs/iterations/*/shots/
 docs/research/screenshots/
 mockups/
+
+# Raw browser-bench samples (summaries in bench/results/*.md are kept)
+bench/results/**/*.json
+
+# Frozen library builds for interleaved before/after UI benches (docs/research/stack-refactor/06-ui-benchmarks.md)
+bench/browser/builds/

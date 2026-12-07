@@ -19,6 +19,8 @@ export default defineConfig({
     emptyOutDir: true,
     target: "es2022",
     sourcemap: true,
+    // License notices of ported code (/*! … */) stay, moved to the end of their chunk.
+    rolldownOptions: { output: { minify: { codegen: { legalComments: "eof" } }, comments: { legal: true } } },
   },
   server: { port: 5173, strictPort: false },
   preview: { port: 4173 },

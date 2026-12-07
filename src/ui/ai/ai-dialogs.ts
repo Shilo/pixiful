@@ -5,8 +5,7 @@
  */
 import type { AiKeyPersistence, AiOptions, AiProviderDefinition } from "../../ai/types.js";
 import type { AiRuntime } from "../../ai/ai-runtime.js";
-import { h } from "../dom.js";
-import { icon } from "../icons.js";
+import { h, icon } from "./ai-kit.js";
 import type { AiHost } from "./ai-surface.js";
 
 type Status = { state: "unset" | "checking" | "ready" | "saved" | "rejected"; text: string };

@@ -1,6 +1,11 @@
 /**
  * Local recovery for the standalone app (IndexedDB). One active record plus at
  * most one previous record; writes resolve only when the transaction commits.
+ *
+ * Every app version reads and writes these records the same way: the record format and the
+ * conflict check are unchanged when the autosave runs in a worker (recovery-writer.ts), so tabs of
+ * older and newer builds stay safe with each other during an update. Runs in the page and in that
+ * worker.
  */
 const DB = "pixel-editor";
 const STORE = "autosave";
@@ -19,6 +24,18 @@ export interface Autosave {
   seq: number;
   /** False when the snapshot was made solely to reopen a saved drawing after an update. */
   needsFileSave?: boolean;
+}
+
+/**
+ * A record as this tab knows it: the project as text, or as the Blob the text was read from when the
+ * record was written off the main thread (the page then never holds that text).
+ */
+export type KnownRecord = Omit<Autosave, "project"> & { project: string | Blob };
+
+/** The record with its project as text (reads a Blob; costs about 20 ms on the main thread at 4K). */
+export async function withText<T extends KnownRecord | null>(record: T): Promise<T extends null ? null : Autosave> {
+  if (!record || typeof record.project === "string") return record as never;
+  return { ...record, project: await record.project.text() } as never;
 }
 
 function recoveryRecord(value: unknown): Autosave | null {
@@ -70,20 +87,50 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
 
 export const loadAutosave = async (): Promise<Autosave | null> => recoveryRecord(await tx("readonly", (s) => s.get(KEY)));
 
-/** Stores the current document; keeps the record it replaces (if from another document) as "previous". */
-export async function storeAutosave(v: Autosave, expected: Autosave | null): Promise<void> {
+/**
+ * A record as the Document menu knows it: everything but the project, which is read only to preview
+ * or recover it.
+ */
+export type RecordInfo = Omit<Autosave, "project"> & { project?: string };
+
+/** The record without its project: what a write reports, so nobody reads "previous" back to list it. */
+export const recordInfo = ({ project: _, ...info }: Autosave): RecordInfo => info;
+
+/**
+ * What a store did to "previous": the record it moved there, null when it left "previous" alone, or
+ * undefined when that is not known (the record was already stored by an earlier attempt).
+ */
+export type MovedRecord<T = Autosave> = T | null | undefined;
+
+/**
+ * Stores the current document; keeps the record it replaces (if from another document) as "previous".
+ * Resolves with that record, so the caller knows "previous" without reading it back.
+ */
+export async function storeAutosave(v: Autosave, known: KnownRecord | null): Promise<MovedRecord> {
+  const expected = await withText(known);
   let stored = false;
+  let moved: MovedRecord = null;
   await tx("readwrite", (s) => {
     const get = s.get(KEY);
     get.onsuccess = () => {
       const prev = recoveryRecord(get.result);
+      // Already stored (a worker committed it and then stopped before it could answer).
+      if (prev && sameRecord(prev, v)) {
+        stored = true;
+        moved = undefined;
+        return;
+      }
       if (prev?.docId === v.docId && !sameRecord(prev, expected)) return;
-      if (prev && prev.docId !== v.docId) s.put(prev, PREVIOUS);
+      if (prev && prev.docId !== v.docId) {
+        s.put(prev, PREVIOUS);
+        moved = prev;
+      }
       s.put(v, KEY);
       stored = true;
     };
   });
   if (!stored) throw new RecoveryConflict("Another tab changed this recovery copy.");
+  return moved;
 }
 
 /** The previous drawing's record, if any (the one replaced when another drawing was started or opened). */
@@ -104,8 +151,9 @@ export async function moveToPrevious(docId: string, seq: number): Promise<void> 
 
 /** Save the drawing currently on the canvas and recover the exact selected record in one transaction. */
 export async function swapWithPrevious(
-  expected: Autosave, current: Autosave, expectedCurrent: Autosave | null, stillCurrent: () => boolean,
+  expected: Autosave, current: Autosave, knownCurrent: KnownRecord | null, stillCurrent: () => boolean,
 ): Promise<Autosave | "peer-change" | null> {
+  const expectedCurrent = await withText(knownCurrent);
   let recovered: Autosave | "peer-change" | null = null;
   await tx("readwrite", (s) => {
     const prev = s.get(PREVIOUS);
@@ -134,7 +182,8 @@ export async function swapWithPrevious(
  * Clears the record only if it still belongs to `docId` and is no newer than the
  * saved snapshot (`seq`), so edits made while a save was in flight are never erased.
  */
-export async function clearAutosave(docId: string, seq: number, expected: Autosave | null): Promise<void> {
+export async function clearAutosave(docId: string, seq: number, known: KnownRecord | null): Promise<void> {
+  const expected = await withText(known);
   await tx("readwrite", (s) => {
     const get = s.get(KEY);
     get.onsuccess = () => {

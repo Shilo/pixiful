@@ -1,4 +1,4 @@
-import { h, tip } from "./dom.js";
+import { h, setProp, tip } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
 import type { MenuItem } from "./menu.js";
 
@@ -19,8 +19,8 @@ export function createPanelAction(action: PanelAction) {
   const button = h("button", { type: "button", class: "icon", "aria-label": label,
     "data-tip": tip(label, kbd, about), html: icon(glyph), onclick: () => run() });
   const sync = () => {
-    button.hidden = !(allowed?.() ?? true);
-    button.disabled = disabled?.() ?? false;
+    setProp(button, "hidden", !(allowed?.() ?? true));
+    setProp(button, "disabled", disabled?.() ?? false);
   };
   const items = (overflowOnly = false): Extract<MenuItem, { run: () => unknown }>[] => {
     if ((allowed && !allowed()) || (overflowOnly && button.getClientRects().length)) return [];

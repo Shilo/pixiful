@@ -7,7 +7,6 @@
 import { toHex } from "../core/color.js";
 import type { PixelDocument } from "../core/document.js";
 import type { Editor } from "../editor/editor.js";
-import { browserCodec } from "./ai-codec.js";
 import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel } from "./ai-commit.js";
 import { AiError, isAiError, redact } from "./ai-error.js";
 import { runParts } from "./ai-parts.js";
@@ -23,8 +22,8 @@ export interface AiRuntimeInit {
   editor: Editor;
   /** Already resolved (thunk loaded). */
   options: AiOptions;
-  /** Default: the canvas codec over src/io/browser.ts. */
-  codec?: AiCodec;
+  /** The editor's is browserCodec() over src/io/browser.ts (ai-codec.ts); tests use their own. */
+  codec: AiCodec;
   /** Default: globalThis.fetch bound to globalThis. */
   fetch?: typeof fetch;
   /** Tests. */
@@ -271,7 +270,7 @@ export class AiRuntime {
   constructor(init: AiRuntimeInit) {
     this.editor = init.editor;
     this.options = init.options;
-    this.codec = init.codec ?? browserCodec();
+    this.codec = init.codec;
     this.fetchFn = init.fetch ?? ((input, opts) => globalThis.fetch(input, opts));
     this.now = init.now ?? Date.now;
   }

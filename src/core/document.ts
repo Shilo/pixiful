@@ -1,5 +1,7 @@
 import { PixelBuffer, clipRect, unionRect, type Rect } from "./buffer.js";
+import { release, shareBuffer, unshare } from "./buffer-share.js";
 import { blendOver, type Color } from "./color.js";
+import { compositeInto, type CompositeSource } from "./composite.js";
 import { History, type ChangeSummary, type Command, type HistoryOptions } from "./history.js";
 import { DEFAULT_PALETTE } from "./palette.js";
 import {
@@ -17,12 +19,69 @@ export interface Layer {
   alphaLocked?: boolean;
   /** 0..1 */
   opacity: number;
+  /**
+   * How the layer mixes with the layers below it (absent means normal). Set by
+   * imported files such as Aseprite's; Pixiful offers no control for it.
+   */
+  blend?: BlendMode;
+  /** Where an imported layer came from in its source file (see `PixelDocument.origin`). Copied with the layer. */
+  origin?: SourceRef;
 }
 
 export interface Frame {
   readonly id: string;
   /** Display time in milliseconds. */
   duration: number;
+  /** Where an imported frame came from in its source file. Copied with the frame. */
+  origin?: SourceRef;
+}
+
+/** Layer blend modes (Aseprite's set). */
+export type BlendMode =
+  | "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten" | "color-dodge" | "color-burn"
+  | "hard-light" | "soft-light" | "difference" | "exclusion" | "hue" | "saturation" | "color" | "luminosity"
+  | "addition" | "subtract" | "divide";
+export const BLEND_MODES: readonly BlendMode[] = [
+  "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
+  "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity",
+  "addition", "subtract", "divide",
+];
+/** Blends `src` onto `backdrop` with an extra opacity of 0..255. */
+export type BlendFunction = (backdrop: Color, src: Color, opacity: number) => Color;
+
+let blenders: Readonly<Record<BlendMode, BlendFunction>> | null = null;
+/** Installed by the lazy blend module (`core/blend.ts`); until then every layer composites as normal. */
+export function installBlendModes(table: Readonly<Record<BlendMode, BlendFunction>>): void {
+  blenders = table;
+}
+/** Loads the blend modes when a document needs them; resolves at once when it does not. */
+export async function ensureBlendModes(layers: readonly Pick<Layer, "blend">[]): Promise<void> {
+  if (!blenders && layers.some((l) => l.blend && l.blend !== "normal")) await import("./blend.js");
+}
+/** The blend function of a layer, or null for normal (Pixiful's own source-over). */
+function blenderOf(layer: Layer): BlendFunction | null {
+  return layer.blend && layer.blend !== "normal" ? blenders?.[layer.blend] ?? null : null;
+}
+
+/**
+ * A pointer into an imported file: the index of the layer (or frame) it was read
+ * from, and for layers split out by z-order the cel's z offset, or that the
+ * layer is a group composited into one image. The format's own module reads it
+ * on save to keep what Pixiful does not edit.
+ */
+export interface SourceRef {
+  readonly index: number;
+  readonly z?: number;
+  readonly baked?: true;
+}
+
+/** The file an imported document came from, kept so saving back can preserve what Pixiful does not edit. */
+export interface DocumentOrigin {
+  readonly format: "aseprite";
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  /** Where the source canvas's top-left corner now is, after resizes and crops. */
+  readonly dx: number;
+  readonly dy: number;
 }
 
 export type LayerPropertyChange = "appearance" | "metadata";
@@ -78,6 +137,8 @@ export class PixelDocument {
   host: HostSessionState | null = null;
   /** Host draft records (detached, frozen values), changed only through `setDrafts`, so Undo covers them. */
   private draftRecords = new Map<string, unknown>();
+  /** The imported file this document came from, if any (kept for saving back to that format). */
+  origin: DocumentOrigin | null = null;
   /** Called with every refused edit (after nothing was changed). */
   onRefusal: ((r: Refusal) => void) | null = null;
   private preflightDepth = 0;
@@ -131,11 +192,15 @@ export class PixelDocument {
     throw new MemoryBudgetError(`${what} would use ${mb(next)} of pixel memory (limit ${mb(this.maxLiveBytes)}). Use a smaller canvas, or fewer layers or frames.`);
   }
 
-  /** The cel buffer for a layer/frame pair, created empty on first access. */
+  /**
+   * The cel buffer for a layer/frame pair, created empty on first access, for writing: a snapshot
+   * that still shares its memory takes its own copy first. Readers use `peekCel`.
+   */
   cel(layerId: string, frameId: string): PixelBuffer {
     const k = PixelDocument.key(layerId, frameId);
     let b = this.cels.get(k);
-    if (!b) {
+    if (b) unshare(b);
+    else {
       this.assertBudget(this.width * this.height * 4, "Drawing on this layer");
       b = new PixelBuffer(this.width, this.height);
       this.cels.set(k, b);
@@ -143,26 +208,47 @@ export class PixelDocument {
     return b;
   }
 
-  /** An independent copy (layers, frames, palette, pixels) without history, for exporting. */
   /**
-   * A frozen copy of the document. With `committed`, pixels of edits still in
-   * progress (an open stroke, a floating paste preview) are left out, so the
-   * copy matches the undo history exactly.
+   * An independent copy of the document (layers, frames, palette, pixels) without history, for
+   * saving and exporting. With `committed`, pixels of edits still in progress (an open stroke, a
+   * floating paste preview) are left out, so the copy matches the undo history exactly.
    */
   snapshot(opts: { committed?: boolean } = {}): PixelDocument {
+    const copy = this._sharedSnapshot(opts);
+    for (const b of copy.cels.values()) unshare(b);
+    return copy;
+  }
+
+  /**
+   * @internal The editor's own save paths: a `snapshot()` whose cels are copy-on-write
+   * (src/core/buffer-share.ts). It shares their memory until this document writes a cel through
+   * `cel()`, which copies that cel first; cels of open edits (written without `cel()`) are copied
+   * now. Readers re-read `buffer.data` after every await, or take `stableBytes`. Call
+   * `_releaseShared()` once nothing reads the copy any more.
+   */
+  _sharedSnapshot(opts: { committed?: boolean } = {}): PixelDocument {
     const copy = new PixelDocument({ width: this.width, height: this.height, palette: this.palette, history: { maxBytes: 0 } });
     copy._restore(this.layers.map((l) => ({ ...l })), this.frames.map((f) => ({ ...f })));
+    copy.origin = this.origin;
     copy.draftRecords = new Map(this.draftRecords);
+    const open = new Map([...this.openEdits].map((e) => [PixelDocument.key(e.layerId, e.frameId), e]));
     for (const [k, b] of this.cels) {
       const [l, f] = k.split("/") as [string, string];
-      if (this.layer(l) && this.frame(f)) copy._setCel(l, f, b.clone());
-    }
-    if (opts.committed) {
-      for (const e of this.openEdits) {
-        if (copy.layer(e.layerId) && copy.frame(e.frameId)) copy.cel(e.layerId, e.frameId).data.set(e.original);
-      }
+      if (!this.layer(l) || !this.frame(f)) continue;
+      const e = open.get(k);
+      const data = e && (opts.committed ? e.original.slice() : b.data.slice());
+      copy._setCel(l, f, data ? new PixelBuffer(b.width, b.height, data as Uint32Array<ArrayBuffer>) : shareBuffer(b));
     }
     return copy;
+  }
+
+  /**
+   * @internal Ends a `_sharedSnapshot()`: later writes to the document no longer copy cels for it
+   * (a dropped snapshot would otherwise count until garbage collection). The copy must not be read
+   * afterwards: its cels may show later writes.
+   */
+  _releaseShared(): void {
+    for (const b of this.cels.values()) release(b);
   }
 
   /**
@@ -177,12 +263,12 @@ export class PixelDocument {
     if (layerId && !cel) return out;
 
     // Resolve the visible cels once for the thumbnail.
-    const sources: Array<{ data: Uint32Array; opacity: number }> = [];
+    const sources: Array<{ data: Uint32Array; opacity: number; blend: BlendFunction | null }> = [];
     if (!cel) {
       for (const layer of this.layers) {
         if (!layer.visible || layer.opacity <= 0) continue;
         const buffer = this.peekCel(layer.id, frameId);
-        if (buffer) sources.push({ data: buffer.data, opacity: layer.opacity });
+        if (buffer) sources.push({ data: buffer.data, opacity: layer.opacity, blend: blenderOf(layer) });
       }
       if (!sources.length) return out;
     }
@@ -197,7 +283,7 @@ export class PixelDocument {
         else {
           for (const source of sources) {
             const pixel = source.data[i]!;
-            if (pixel) color = blendOver(color, pixel, source.opacity);
+            if (pixel) color = source.blend ? source.blend(color, pixel, Math.round(source.opacity * 255)) : blendOver(color, pixel, source.opacity);
           }
         }
         view[y * tw + x] = color;
@@ -219,7 +305,8 @@ export class PixelDocument {
     for (const layer of this.layers) {
       if (!layer.visible || layer.opacity <= 0) continue;
       const s = this.cels.get(PixelDocument.key(layer.id, frameId))?.data[i];
-      if (s) c = blendOver(c, s, layer.opacity);
+      const blend = blenderOf(layer);
+      if (s) c = blend ? blend(c, s, Math.round(layer.opacity * 255)) : blendOver(c, s, layer.opacity);
     }
     return c;
   }
@@ -257,25 +344,20 @@ export class PixelDocument {
     const r = rect ? clipRect(rect, this.width, this.height) : { x: 0, y: 0, w: this.width, h: this.height };
     const w = this.width;
     const dst = target.data;
-    for (let y = r.y; y < r.y + r.h; y++) dst.fill(0, y * w + r.x, y * w + r.x + r.w);
-    for (const layer of this.layers) {
-      if ((!layer.visible && !opts.includeHidden) || layer.opacity <= 0) continue;
-      const k = PixelDocument.key(layer.id, frameId);
-      const src = this.cels.get(k)?.data;
-      if (!src) continue;
-      const op = layer.opacity;
-      for (let y = r.y; y < r.y + r.h; y++) {
-        let i = y * w + r.x;
-        const end = i + r.w;
-        for (; i < end; i++) {
-          const s = src[i]!;
-          if (s === 0) continue;
-          if (op >= 1 && s >>> 24 === 255) dst[i] = s;
-          else dst[i] = blendOver(dst[i]!, s, op);
-        }
-      }
-    }
+    compositeInto(dst, w, r, this.compositeSources(frameId, opts.includeHidden));
     return target;
+  }
+
+  /** @internal The cels `composite` folds for a frame, bottom to top: visible (or all) layers with pixels and opacity. */
+  compositeSources(frameId: string, includeHidden = false): Array<CompositeSource & { readonly layer: Layer }> {
+    const out: Array<CompositeSource & { layer: Layer }> = [];
+    for (const layer of this.layers) {
+      // `!(opacity > 0)` also skips NaN, which would otherwise reach the kernels.
+      if ((!layer.visible && !includeHidden) || !(layer.opacity > 0)) continue;
+      const data = this.cels.get(PixelDocument.key(layer.id, frameId))?.data;
+      if (data) out.push({ layer, data, opacity: layer.opacity, blend: blenderOf(layer) });
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------- pixel edits
@@ -457,7 +539,7 @@ export class PixelDocument {
       () => {
         if (!bufs) {
           this.assertBudget(this.frames.filter((f) => this.hasCel(id, f.id)).length * celBytes, "Duplicating this layer");
-          bufs = this.frames.filter((f) => this.hasCel(id, f.id)).map((f) => [f.id, this.cel(id, f.id).clone()] as const);
+          bufs = this.frames.filter((f) => this.hasCel(id, f.id)).map((f) => [f.id, this.peekCel(id, f.id)!.clone()] as const);
         }
         this.layers.splice(idx + 1, 0, copy);
         for (const [fid, b] of bufs) this.cels.set(PixelDocument.key(copy.id, fid), b);
@@ -528,6 +610,8 @@ export class PixelDocument {
     // layers into the merged pixels, then give the result full opacity.
     const lowOp = lower.visible ? lower.opacity : 0;
     const upOp = upper.visible ? upper.opacity : 0;
+    // The upper layer's blend mode is applied against the lower layer's pixels (as Aseprite's Merge Down does).
+    const upBlend = blenderOf(upper);
     const merged = frames.map((fid) => {
       const out = new PixelBuffer(this.width, this.height);
       const lo = this.cels.get(PixelDocument.key(lower.id, fid))?.data;
@@ -535,7 +619,7 @@ export class PixelDocument {
       for (let i = 0; i < out.data.length; i++) {
         let c = 0;
         if (lo && lo[i]) c = blendOver(0, lo[i]!, lowOp);
-        if (up && up[i]) c = blendOver(c, up[i]!, upOp);
+        if (up && up[i]) c = upBlend ? upBlend(c, up[i]!, Math.round(upOp * 255)) : blendOver(c, up[i]!, upOp);
         out.data[i] = c;
       }
       return [fid, out] as const;
@@ -566,6 +650,7 @@ export class PixelDocument {
   updateLayer(id: string, patch: Partial<Omit<Layer, "id">>, label = "Layer properties"): void {
     const layer = this.layer(id);
     if (!layer) return;
+    if ("opacity" in patch && !Number.isFinite(patch.opacity)) throw new RangeError("Layer opacity must be a finite number.");
     const prev: Partial<Layer> = {};
     for (const k of Object.keys(patch) as Array<keyof typeof patch>) (prev as Record<string, unknown>)[k] = layer[k];
     if (Object.keys(patch).every((k) => (prev as Record<string, unknown>)[k] === (patch as Record<string, unknown>)[k])) return;
@@ -578,7 +663,7 @@ export class PixelDocument {
   addFrame(afterIndex = this.frames.length - 1, duplicateFrom?: string): Frame {
     this.requireCapability("frames");
     const src = duplicateFrom ? this.frame(duplicateFrom) : undefined;
-    const frame: Frame = { id: nextId("f"), duration: src?.duration ?? this.frames[afterIndex]?.duration ?? 100 };
+    const frame: Frame = { id: nextId("f"), duration: src?.duration ?? this.frames[afterIndex]?.duration ?? 100, ...(src?.origin ? { origin: src.origin } : {}) };
     const celBytes = this.width * this.height * 4;
     const estimate = src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).length * celBytes : 0;
     if (src) this.assertBudget(estimate, "Duplicating this frame");
@@ -589,7 +674,7 @@ export class PixelDocument {
       () => {
         if (!copies) {
           if (src) this.assertBudget(this.layers.filter((l) => this.hasCel(l.id, src.id)).length * celBytes, "Duplicating this frame");
-          copies = src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).map((l) => [l.id, this.cel(l.id, src.id).clone()] as const) : [];
+          copies = src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).map((l) => [l.id, this.peekCel(l.id, src.id)!.clone()] as const) : [];
         }
         this.frames.splice(afterIndex + 1, 0, frame);
         for (const [lid, b] of copies) this.cels.set(PixelDocument.key(lid, frame.id), b);
@@ -686,13 +771,16 @@ export class PixelDocument {
     const oy = Math.round((height - oldH) * ay);
     const newCels = new Map<string, PixelBuffer>();
     for (const [k, b] of oldCels) newCels.set(k, translateInto(b, width, height, ox, oy));
-    const apply = (w: number, h: number, cels: Map<string, PixelBuffer>) => {
+    const oldOrigin = this.origin;
+    const newOrigin = oldOrigin && { ...oldOrigin, dx: oldOrigin.dx + ox, dy: oldOrigin.dy + oy };
+    const apply = (w: number, h: number, cels: Map<string, PixelBuffer>, origin = oldOrigin) => {
       this.width = w;
       this.height = h;
       this.cels = new Map(cels);
+      this.origin = origin;
       this.emit({ type: "resize" });
     };
-    apply(width, height, newCels);
+    apply(width, height, newCels, newOrigin);
     let bytes = 64;
     for (const b of oldCels.values()) bytes += b.data.byteLength;
     for (const b of newCels.values()) bytes += b.data.byteLength;
@@ -700,7 +788,7 @@ export class PixelDocument {
       label: "Resize canvas",
       bytes,
       changes: [{ kind: "structure" }],
-      redo: () => apply(width, height, newCels),
+      redo: () => apply(width, height, newCels, newOrigin),
       undo: () => apply(oldW, oldH, oldCels),
     });
   }
@@ -717,18 +805,21 @@ export class PixelDocument {
     const oldCels = new Map(this.cels);
     const newCels = new Map<string, PixelBuffer>();
     for (const [k, b] of oldCels) newCels.set(k, new PixelBuffer(r.w, r.h, b.read(r)));
-    const apply = (w: number, h: number, cels: Map<string, PixelBuffer>) => {
+    const oldOrigin = this.origin;
+    const newOrigin = oldOrigin && { ...oldOrigin, dx: oldOrigin.dx - r.x, dy: oldOrigin.dy - r.y };
+    const apply = (w: number, h: number, cels: Map<string, PixelBuffer>, origin = oldOrigin) => {
       this.width = w;
       this.height = h;
       this.cels = new Map(cels);
+      this.origin = origin;
       this.emit({ type: "resize" });
     };
-    apply(r.w, r.h, newCels);
+    apply(r.w, r.h, newCels, newOrigin);
     this.history.push({
       label: "Crop",
       changes: [{ kind: "structure" }],
       bytes: (oldW * oldH + r.w * r.h) * 4 * oldCels.size,
-      redo: () => apply(r.w, r.h, newCels),
+      redo: () => apply(r.w, r.h, newCels, newOrigin),
       undo: () => apply(oldW, oldH, oldCels),
     });
   }
@@ -1164,11 +1255,26 @@ export class CelEdit {
     else this.doc.emit({ type: "pixels", layerId: this.layerId, frameId: this.frameId, rect });
   }
 
-  /** Applies an input sample while withholding pixel events until the host accepts it. */
+  /**
+   * Applies an input sample while withholding pixel events until the host accepts it. Either way
+   * the sample sends one pixel event, for the union of what it touched: a fast move stamps many
+   * times, and each event runs every document listener.
+   */
   previewPaint(update: () => void): Refusal | null {
     const { doc, layerId, frameId } = this;
     if (!doc.host?.policy.previewPaint) {
-      update();
+      if (this.stagedPaint) {
+        update();
+        return null;
+      }
+      const staged: { rect: Rect | null } = { rect: null };
+      this.stagedPaint = staged;
+      try {
+        update();
+      } finally {
+        this.stagedPaint = null;
+      }
+      if (staged.rect) this.emitPixels(staged.rect);
       return null;
     }
     const native = doc.writeBounds(layerId, frameId);
@@ -1234,8 +1340,8 @@ export class CelEdit {
   commit(): boolean {
     if (this.done) return false;
     this.done = true;
-    this.doc._trackEdit(this, false);
     if (!this.bounds) {
+      this.doc._trackEdit(this, false);
       this.releaseIfFresh();
       return false;
     }
@@ -1263,6 +1369,7 @@ export class CelEdit {
       bounds = unionRect(bounds, r);
     }
     if (!patches.length || !bounds) {
+      this.doc._trackEdit(this, false);
       this.releaseIfFresh();
       return false;
     }
@@ -1275,8 +1382,10 @@ export class CelEdit {
       if (refusal) doc.refuseWith(refusal);
       doc.preflight(proposal);
     } catch (err) {
-      // Refused: put the pixels back (and the cel's allocation state) and record nothing.
+      // Refused: put the pixels back (and the cel's allocation state) and record nothing. The edit stays
+      // open until then, so a snapshot taken by the policy copies this cel rather than sharing it.
       for (const p of patches) this.buffer.write(p.r, p.before);
+      doc._trackEdit(this, false);
       this.releaseIfFresh();
       doc.emit({ type: "pixels", layerId, frameId, rect: dirty });
       if (err instanceof EditRefusedError) {
@@ -1285,6 +1394,7 @@ export class CelEdit {
       }
       throw err;
     }
+    doc._trackEdit(this, false);
     const fresh = this.createdCel;
     const apply = (which: "before" | "after") => {
       // Never resurrect a cel of a deleted layer or frame, and never write into

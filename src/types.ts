@@ -6,8 +6,15 @@ import type { AiEditorOption } from "./ai/types.js";
 export type ImageSource = Blob | File | string | URL | ImageBitmap | HTMLImageElement | HTMLCanvasElement | ImageData;
 
 export type Theme = "dark" | "light" | "auto";
+/** Why the page asks the host to store unsaved work (the `persistrequest` event): hidden, unloaded or frozen. */
+export type PersistReason = "hidden" | "pagehide" | "freeze";
 /** `full` = all chrome; `minimal` = no top bar; `none` = canvas only (drive it from your own UI via the API). */
 export type Chrome = "full" | "minimal" | "none";
+/**
+ * Render backend preference, read at mount. `auto` tries WebGL 2, then WebGPU, then Canvas 2D; an
+ * explicit value falls back down WebGPU → WebGL 2 → Canvas 2D. See docs/architecture/public-api.md.
+ */
+export type Renderer = "auto" | "canvas2d" | "webgl2" | "webgpu";
 
 export interface SaveResult {
   /** Flattened PNG of the current frame. */
@@ -17,6 +24,12 @@ export interface SaveResult {
    * frame, otherwise null. Encoding only happens if you call it.
    */
   gif: (() => Promise<Blob>) | null;
+  /**
+   * Encodes the document as an Aseprite sprite (.aseprite): layers, frames,
+   * durations and anything Pixiful kept from an opened Aseprite file. Encoding
+   * only happens if you call it.
+   */
+  aseprite: () => Promise<Blob>;
   /** Editable project (layers, frames, palette) as a JSON Blob. */
   project: Blob;
   width: number;
@@ -87,6 +100,8 @@ export interface PixelEditorOptions {
   title?: string;
   theme?: Theme;
   chrome?: Chrome;
+  /** Render backend preference (default "auto"); read when the editor mounts. */
+  renderer?: Renderer;
   /** Overrides the version label in Help. Defaults to the Pixiful build version. */
   displayVersion?: string;
   /** Optional public host build details included when the user copies the version in Help. */
@@ -182,7 +197,8 @@ export interface EditorState extends ToolOptions {
 }
 
 export interface ExportOptions {
-  format?: "png" | "gif" | "spritesheet";
+  /** `aseprite` saves an editable .aseprite sprite (scale, frame and columns do not apply). */
+  format?: "png" | "gif" | "spritesheet" | "aseprite";
   /** Integer upscale (nearest neighbour). Default 1. */
   scale?: number;
   /** For PNG: which frame (index). Default: current frame. */
@@ -200,4 +216,10 @@ export interface DocumentInfo {
   frames: number;
   dirty: boolean;
   title: string;
+  /**
+   * The file format that keeps everything in this document: `aseprite` after
+   * opening an Aseprite file (save it with `SaveResult.aseprite()`), otherwise
+   * `pixiful` (the `.pxproj` project).
+   */
+  format: "pixiful" | "aseprite";
 }

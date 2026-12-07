@@ -1,0 +1,60 @@
+/**
+ * The dialogs that drawing does not need (New, Rename, Canvas size, Shortcuts, Export and Recover
+ * work) ship in a chunk of their own, so the first stroke does not wait for them. The chunk is
+ * fetched once the first editor is idle after its first frame, so opening one later is as
+ * synchronous as before. An open asked for before then waits for the fetch; while it loads, the
+ * latest request wins, and a failed fetch is reported as a notice and retried on the next open.
+ */
+import type { RecoveryProvider } from "../types.js";
+import { browserIdle } from "./render/frame-source.js";
+import type { Workspace } from "./workspace.js";
+
+type Chunk = typeof import("./rare-dialogs.js");
+
+let chunk: Chunk | undefined;
+let loading: Promise<Chunk> | undefined;
+let queued: ((m: Chunk) => void) | undefined;
+let prefetching = false;
+
+/** Loads the rare dialogs chunk (once; again after a failure). */
+export function loadRareDialogs(): Promise<Chunk> {
+  return (loading ??= import("./rare-dialogs.js").then(
+    (m) => (chunk = m),
+    (err: unknown) => {
+      loading = undefined;
+      throw err;
+    },
+  ));
+}
+
+/** Fetches the chunk in idle time after the next frame; once per page. */
+export function prefetchRareDialogs(): void {
+  if (prefetching || chunk || typeof requestAnimationFrame !== "function") return;
+  prefetching = true;
+  requestAnimationFrame(() => browserIdle()(() => void loadRareDialogs().catch(() => (prefetching = false))));
+}
+
+function open(ws: Workspace, run: (m: Chunk) => void): void {
+  if (chunk) return run(chunk);
+  const waiting = !!queued;
+  queued = run;
+  if (waiting) return;
+  loadRareDialogs().then(
+    (m) => {
+      const next = queued;
+      queued = undefined;
+      if (next && !ws.destroyed) ws.attempt(() => next(m));
+    },
+    () => {
+      queued = undefined;
+      if (!ws.destroyed) ws.notify("Could not load this dialog. Check the connection and try again.", "error");
+    },
+  );
+}
+
+export const openNewDialog = (ws: Workspace): void => open(ws, (m) => m.openNewDialog(ws));
+export const openRenameDialog = (ws: Workspace): void => open(ws, (m) => m.openRenameDialog(ws));
+export const openResizeDialog = (ws: Workspace): void => open(ws, (m) => m.openResizeDialog(ws));
+export const openShortcuts = (ws: Workspace): void => open(ws, (m) => m.openShortcuts(ws));
+export const openExportDialog = (ws: Workspace): void => open(ws, (m) => m.openExportDialog(ws));
+export const openRecovery = (ws: Workspace, provider: RecoveryProvider): void => open(ws, (m) => m.openRecovery(ws, provider));

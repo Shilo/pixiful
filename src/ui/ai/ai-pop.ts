@@ -6,8 +6,7 @@
  * from the bar alone never downloads it.
  */
 import type { AiActionInfo, AiModelInfo, AiOptionInfo, AiProviderDefinition } from "../../ai/types.js";
-import { h, tip } from "../dom.js";
-import { icon } from "../icons.js";
+import { h, tip, icon } from "./ai-kit.js";
 import type { AiHost } from "./ai-surface.js";
 import { oneClick } from "./ai-hints.js";
 

@@ -1,0 +1,4190 @@
+{
+ "scenario": {
+  "name": "ui-hd-layer-toggle",
+  "description": "HD layer visibility toggle (full recomposite and thumbnails), 8 layers",
+  "variants": [
+   "ui/hd-layer-toggle"
+  ],
+  "params": {
+   "res": [
+    1080,
+    2160
+   ],
+   "layers": [
+    8
+   ]
+  },
+  "iterations": 8,
+  "trials": 2,
+  "warmup": 1,
+  "rounds": 5,
+  "viewport": "1440x900"
+ },
+ "config": {
+  "rounds": 2,
+  "trials": 2,
+  "warmup": 1,
+  "iterations": 8,
+  "targetMs": 10,
+  "seed": 1,
+  "reusePage": false,
+  "alpha": 0.05,
+  "equivalence": 0.03,
+  "cpuThrottle": 1,
+  "gpu": "hardware",
+  "dpr": 1,
+  "viewport": {
+   "width": 1440,
+   "height": 900
+  }
+ },
+ "env": {
+  "date": "2026-12-06T20:49:49.119Z",
+  "host": {
+   "platform": "win32",
+   "release": "10.0.26300",
+   "arch": "x64",
+   "cpu": "13th Gen Intel(R) Core(TM) i7-13700K",
+   "cores": 24,
+   "totalMemGiB": 31.7,
+   "node": "v25.0.0"
+  },
+  "browser": {
+   "name": "chromium",
+   "version": "159.0.8154.6",
+   "channel": null,
+   "headless": true,
+   "args": [
+    "--js-flags=--expose-gc",
+    "--disable-background-timer-throttling",
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows",
+    "--enable-gpu",
+    "--ignore-gpu-blocklist",
+    "--enable-unsafe-webgpu",
+    "--use-angle=d3d11"
+   ]
+  },
+  "page": {
+   "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36",
+   "crossOriginIsolated": true,
+   "timerResolutionMs": 0.004999999888241291,
+   "hardwareConcurrency": 24,
+   "deviceMemory": 32,
+   "devicePixelRatio": 1,
+   "viewport": {
+    "width": 1440,
+    "height": 900
+   },
+   "gc": true,
+   "longAnimationFrame": true,
+   "measureUserAgentSpecificMemory": true,
+   "gpu": {
+    "webgl2": {
+     "vendor": "Google Inc. (NVIDIA)",
+     "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+     "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+     "maxTextureSize": 16384,
+     "disjointTimerQuery": true
+    },
+    "webgl": {
+     "vendor": "Google Inc. (NVIDIA)",
+     "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Ti (0x00002482) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+     "version": "WebGL 1.0 (OpenGL ES 2.0 Chromium)",
+     "maxTextureSize": 16384,
+     "disjointTimerQuery": true
+    },
+    "webgpu": {
+     "vendor": "nvidia",
+     "architecture": "ampere",
+     "device": "",
+     "description": "",
+     "isFallbackAdapter": false,
+     "timestampQuery": true
+    }
+   }
+  }
+ },
+ "runs": [
+  {
+   "params": {
+    "res": 1080,
+    "layers": 8,
+    "profile": 2
+   },
+   "variants": [
+    {
+     "label": "ui/hd-layer-toggle?lib=/bench/browser/builds/ca0823c/index.js",
+     "url": "/bench/browser/variants/ui/hd-layer-toggle.mjs?lib=/bench/browser/builds/ca0823c/index.js",
+     "rounds": [
+      [
+       1.5499999998137355,
+       1.6499999999068677,
+       1.4799999999813735,
+       1.4350000000558794,
+       172.39000000013039,
+       1.5049999998882413,
+       1.4249999998137355,
+       1.4149999995715916,
+       1.4350000000558794,
+       1.584999999962747,
+       1.6350000002421439,
+       1.875,
+       1.5700000002980232,
+       1.4649999998509884,
+       1.6599999996833503,
+       1.709999999962747
+      ],
+      [
+       1.4550000000745058,
+       1.5249999999068677,
+       1.4199999999254942,
+       1.3999999999068677,
+       1.4649999998509884,
+       224.0749999997206,
+       1.4900000002235174,
+       1.4849999998696148,
+       1.904999999795109,
+       1.6450000000186265,
+       1.4450000002980232,
+       1.4799999999813735,
+       1.4849999998696148,
+       1.4799999999813735,
+       1.4499999997206032,
+       1.4499999997206032
+      ]
+     ],
+     "roundInfo": [
+      {
+       "round": 0,
+       "setupMs": 846.535000000149,
+       "custom": true,
+       "metrics": {
+        "events": [
+         8,
+         8
+        ],
+        "frameMs": [
+         [
+          24.104999999981374,
+          56.32000000029802,
+          94.14000000013039,
+          131.56999999983236,
+          171.06000000052154,
+          204.74000000022352,
+          240.90500000026077,
+          270.839999999851
+         ],
+         [
+          235.6999999997206,
+          198.93999999994412,
+          157.42000000039116,
+          120.82000000029802,
+          83.87000000011176,
+          50.65000000037253,
+          16.850000000093132,
+          2.9350000000558794
+         ]
+        ],
+        "writes": [
+         [
+          67,
+          67,
+          67,
+          67,
+          68,
+          67,
+          67,
+          67
+         ],
+         [
+          67,
+          67,
+          67,
+          67,
+          67,
+          67,
+          67,
+          67
+         ]
+        ],
+        "frameWrites": [
+         [
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1
+         ],
+         [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+         ]
+        ],
+        "profile": [
+         {
+          "script": {
+           "e.layer": {
+            "calls": 32,
+            "inclMs": 0.029999999329447746,
+            "selfMs": 0.029999999329447746,
+            "topMs": 0.019999999552965164
+           },
+           "e.can": {
+            "calls": 104,
+            "inclMs": 0.03500000014901161,
+            "selfMs": 0.03500000014901161,
+            "topMs": 0
+           },
+           "e.requireCapability": {
+            "calls": 8,
+            "inclMs": 0.024999999906867743,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "e.checkPolicy": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.preflight": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "oe.commitFloating": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.settle": {
+            "calls": 8,
+            "inclMs": 0.0400000000372529,
+            "selfMs": 0.03500000014901161,
+            "topMs": 0
+           },
+           "oe.syncDirty": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.stopPlay": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "Ot.callHost": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.invalidatePendingTap": {
+            "calls": 16,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "e.syncAnts": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.request": {
+            "calls": 24,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "Ot.queueRender": {
+            "calls": 16,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "oe.onHistory": {
+            "calls": 8,
+            "inclMs": 0.2149999998509884,
+            "selfMs": 0.18500000005587935,
+            "topMs": 0
+           },
+           "e.frame": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "oe.pruneClips": {
+            "calls": 8,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "e.invalidate": {
+            "calls": 8,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.queueThumbs": {
+            "calls": 8,
+            "inclMs": 0.02000000048428774,
+            "selfMs": 0.02000000048428774,
+            "topMs": 0
+           },
+           "oe.onDocChange": {
+            "calls": 8,
+            "inclMs": 0.10500000044703484,
+            "selfMs": 0.05499999923631549,
+            "topMs": 0
+           },
+           "e.emit": {
+            "calls": 8,
+            "inclMs": 0.11000000033527613,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.structural": {
+            "calls": 8,
+            "inclMs": 0.43500000005587935,
+            "selfMs": 0.044999999925494194,
+            "topMs": 0
+           },
+           "e.updateLayer": {
+            "calls": 8,
+            "inclMs": 0.4649999993853271,
+            "selfMs": 0.024999999441206455,
+            "topMs": 0.4649999993853271
+           },
+           "Ot.renderSaveButton": {
+            "calls": 8,
+            "inclMs": 0.08999999985098839,
+            "selfMs": 0.08999999985098839,
+            "topMs": 0
+           },
+           "oe.toolAllowed": {
+            "calls": 56,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "Ot.renderOptions": {
+            "calls": 8,
+            "inclMs": 0.0800000000745058,
+            "selfMs": 0.0800000000745058,
+            "topMs": 0
+           },
+           "Ot.renderColors": {
+            "calls": 8,
+            "inclMs": 0.07499999972060323,
+            "selfMs": 0.07499999972060323,
+            "topMs": 0
+           },
+           "Ot.canRenameLayers": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.updateOpacityReadout": {
+            "calls": 8,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "Ot.renderLayers": {
+            "calls": 8,
+            "inclMs": 0.8300000000745058,
+            "selfMs": 0.8050000006332994,
+            "topMs": 0
+           },
+           "Ot.renderFrames": {
+            "calls": 8,
+            "inclMs": 0.13000000035390258,
+            "selfMs": 0.11500000022351742,
+            "topMs": 0
+           },
+           "e.getView": {
+            "calls": 8,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "Ot.renderCoords": {
+            "calls": 8,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "Ot.renderStatus": {
+            "calls": 8,
+            "inclMs": 0.08999999985098839,
+            "selfMs": 0.054999999701976776,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 24,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.presentTimeline": {
+            "calls": 8,
+            "inclMs": 0.010000000707805157,
+            "selfMs": 0.010000000707805157,
+            "topMs": 0
+           },
+           "Ot.syncPanels": {
+            "calls": 8,
+            "inclMs": 0.08500000135973096,
+            "selfMs": 0.0750000006519258,
+            "topMs": 0
+           },
+           "Ot.describeTips": {
+            "calls": 8,
+            "inclMs": 0.40499999932944775,
+            "selfMs": 0.40499999932944775,
+            "topMs": 0
+           },
+           "Ot.render": {
+            "calls": 8,
+            "inclMs": 2.489999999757856,
+            "selfMs": 0.6749999988824129,
+            "topMs": 2.489999999757856
+           },
+           "Ot.restoreFocus": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.restoreOverflow": {
+            "calls": 8,
+            "inclMs": 0.04499999945983291,
+            "selfMs": 0.04499999945983291,
+            "topMs": 0
+           },
+           "Ot.chromeBounds": {
+            "calls": 8,
+            "inclMs": 0.06500000040978193,
+            "selfMs": 0.06500000040978193,
+            "topMs": 0
+           },
+           "Ot.panelGap": {
+            "calls": 8,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "Ot.floatingGroups": {
+            "calls": 8,
+            "inclMs": 0.024999999906867743,
+            "selfMs": 0.024999999906867743,
+            "topMs": 0
+           },
+           "Ot.chromeRects": {
+            "calls": 8,
+            "inclMs": 0.13500000024214387,
+            "selfMs": 0.11000000033527613,
+            "topMs": 0
+           },
+           "Ot.artworkObstacles": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.syncPanelChip": {
+            "calls": 16,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.layoutPanels": {
+            "calls": 8,
+            "inclMs": 0.9099999996833503,
+            "selfMs": 0.6899999994784594,
+            "topMs": 0
+           },
+           "Ot.layoutFeedback": {
+            "calls": 8,
+            "inclMs": 0.04499999945983291,
+            "selfMs": 0.04499999945983291,
+            "topMs": 0
+           },
+           "Ot.syncQuickFade": {
+            "calls": 8,
+            "inclMs": 0.02000000048428774,
+            "selfMs": 0.02000000048428774,
+            "topMs": 0
+           },
+           "Ot.layoutChrome": {
+            "calls": 8,
+            "inclMs": 8.525000000372529,
+            "selfMs": 7.490000001620501,
+            "topMs": 8.525000000372529
+           },
+           "e.displayPicture": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.composite": {
+            "calls": 1,
+            "inclMs": 169.0950000002049,
+            "selfMs": 169.0950000002049,
+            "topMs": 0
+           },
+           "e.updateComposite": {
+            "calls": 1,
+            "inclMs": 169.51000000024214,
+            "selfMs": 0.4150000000372529,
+            "topMs": 0
+           },
+           "e.token": {
+            "calls": 4,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.onion": {
+            "calls": 1,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.roomBelow": {
+            "calls": 1,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawFloatingOverhang": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawSelection": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawMirrorAxes": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawOverlays": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawCursor": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.draw": {
+            "calls": 1,
+            "inclMs": 169.94500000029802,
+            "selfMs": 0.4150000005029142,
+            "topMs": 169.94500000029802
+           }
+          },
+          "frame": {
+           "e.displayPicture": {
+            "calls": 7,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.composite": {
+            "calls": 7,
+            "inclMs": 1011.1200000001118,
+            "selfMs": 1011.1200000001118,
+            "topMs": 0
+           },
+           "e.updateComposite": {
+            "calls": 7,
+            "inclMs": 1014.3900000001304,
+            "selfMs": 3.2700000000186265,
+            "topMs": 0
+           },
+           "e.token": {
+            "calls": 28,
+            "inclMs": 0.07499999972060323,
+            "selfMs": 0.07499999972060323,
+            "topMs": 0
+           },
+           "e.onion": {
+            "calls": 7,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "e.roomBelow": {
+            "calls": 7,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "e.drawFloatingOverhang": {
+            "calls": 7,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawSelection": {
+            "calls": 7,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawMirrorAxes": {
+            "calls": 7,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawOverlays": {
+            "calls": 7,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawCursor": {
+            "calls": 7,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.draw": {
+            "calls": 7,
+            "inclMs": 1016.7250000000931,
+            "selfMs": 2.220000000204891,
+            "topMs": 1016.7250000000931
+           },
+           "Ot.thumbSize": {
+            "calls": 7,
+            "inclMs": 0.03000000026077032,
+            "selfMs": 0.03000000026077032,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 14,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "e.layer": {
+            "calls": 56,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "Ot.drawThumbs": {
+            "calls": 7,
+            "inclMs": 0.2999999998137355,
+            "selfMs": 0.24999999906867743,
+            "topMs": 0.2999999998137355
+           }
+          }
+         },
+         {
+          "script": {
+           "e.layer": {
+            "calls": 32,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0.004999999888241291
+           },
+           "e.can": {
+            "calls": 104,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "e.requireCapability": {
+            "calls": 8,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "e.checkPolicy": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.preflight": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "oe.commitFloating": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.settle": {
+            "calls": 8,
+            "inclMs": 0.024999999906867743,
+            "selfMs": 0.024999999906867743,
+            "topMs": 0
+           },
+           "oe.syncDirty": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.stopPlay": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.callHost": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.invalidatePendingTap": {
+            "calls": 16,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.syncAnts": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.request": {
+            "calls": 24,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "Ot.queueRender": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "oe.onHistory": {
+            "calls": 8,
+            "inclMs": 0.13999999919906259,
+            "selfMs": 0.09000000031664968,
+            "topMs": 0
+           },
+           "e.frame": {
+            "calls": 16,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "oe.pruneClips": {
+            "calls": 8,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "e.invalidate": {
+            "calls": 8,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.queueThumbs": {
+            "calls": 8,
+            "inclMs": 0.030000000726431608,
+            "selfMs": 0.030000000726431608,
+            "topMs": 0
+           },
+           "oe.onDocChange": {
+            "calls": 8,
+            "inclMs": 0.09000000031664968,
+            "selfMs": 0.034999999683350325,
+            "topMs": 0
+           },
+           "e.emit": {
+            "calls": 8,
+            "inclMs": 0.10000000055879354,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "e.structural": {
+            "calls": 8,
+            "inclMs": 0.3300000005401671,
+            "selfMs": 0.05000000074505806,
+            "topMs": 0
+           },
+           "e.updateLayer": {
+            "calls": 8,
+            "inclMs": 0.3650000006891787,
+            "selfMs": 0.029999999795109034,
+            "topMs": 0.3650000006891787
+           },
+           "Ot.renderSaveButton": {
+            "calls": 8,
+            "inclMs": 0.0800000005401671,
+            "selfMs": 0.0800000005401671,
+            "topMs": 0
+           },
+           "oe.toolAllowed": {
+            "calls": 56,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.renderOptions": {
+            "calls": 8,
+            "inclMs": 0.060000000055879354,
+            "selfMs": 0.060000000055879354,
+            "topMs": 0
+           },
+           "Ot.renderColors": {
+            "calls": 8,
+            "inclMs": 0.11999999964609742,
+            "selfMs": 0.11999999964609742,
+            "topMs": 0
+           },
+           "Ot.canRenameLayers": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.updateOpacityReadout": {
+            "calls": 8,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "Ot.renderLayers": {
+            "calls": 8,
+            "inclMs": 0.9649999993853271,
+            "selfMs": 0.9349999991245568,
+            "topMs": 0
+           },
+           "Ot.renderFrames": {
+            "calls": 8,
+            "inclMs": 0.13000000081956387,
+            "selfMs": 0.12000000104308128,
+            "topMs": 0
+           },
+           "e.getView": {
+            "calls": 8,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "Ot.renderCoords": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "Ot.renderStatus": {
+            "calls": 8,
+            "inclMs": 0.10000000055879354,
+            "selfMs": 0.0800000005401671,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 24,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "Ot.presentTimeline": {
+            "calls": 8,
+            "inclMs": 0.034999999683350325,
+            "selfMs": 0.034999999683350325,
+            "topMs": 0
+           },
+           "Ot.syncPanels": {
+            "calls": 8,
+            "inclMs": 0.08499999949708581,
+            "selfMs": 0.049999999813735485,
+            "topMs": 0
+           },
+           "Ot.describeTips": {
+            "calls": 8,
+            "inclMs": 0.4099999996833503,
+            "selfMs": 0.4099999996833503,
+            "topMs": 0
+           },
+           "Ot.render": {
+            "calls": 8,
+            "inclMs": 2.834999999497086,
+            "selfMs": 0.8749999995343387,
+            "topMs": 2.834999999497086
+           },
+           "Ot.restoreFocus": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.restoreOverflow": {
+            "calls": 8,
+            "inclMs": 0.04000000050291419,
+            "selfMs": 0.04000000050291419,
+            "topMs": 0
+           },
+           "Ot.chromeBounds": {
+            "calls": 8,
+            "inclMs": 0.07000000029802322,
+            "selfMs": 0.07000000029802322,
+            "topMs": 0
+           },
+           "Ot.panelGap": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "Ot.floatingGroups": {
+            "calls": 8,
+            "inclMs": 0.02500000037252903,
+            "selfMs": 0.02500000037252903,
+            "topMs": 0
+           },
+           "Ot.chromeRects": {
+            "calls": 8,
+            "inclMs": 0.1150000006891787,
+            "selfMs": 0.09000000031664968,
+            "topMs": 0
+           },
+           "Ot.artworkObstacles": {
+            "calls": 16,
+            "inclMs": 0.029999999795109034,
+            "selfMs": 0.029999999795109034,
+            "topMs": 0
+           },
+           "Ot.syncPanelChip": {
+            "calls": 16,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "Ot.layoutPanels": {
+            "calls": 8,
+            "inclMs": 0.9099999996833503,
+            "selfMs": 0.6749999988824129,
+            "topMs": 0
+           },
+           "Ot.layoutFeedback": {
+            "calls": 8,
+            "inclMs": 0.06500000087544322,
+            "selfMs": 0.06500000087544322,
+            "topMs": 0
+           },
+           "Ot.syncQuickFade": {
+            "calls": 8,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "Ot.layoutChrome": {
+            "calls": 8,
+            "inclMs": 9.065000000875443,
+            "selfMs": 8.03499999968335,
+            "topMs": 9.065000000875443
+           }
+          },
+          "frame": {
+           "e.displayPicture": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.composite": {
+            "calls": 8,
+            "inclMs": 853.7249999996275,
+            "selfMs": 853.7249999996275,
+            "topMs": 0
+           },
+           "e.updateComposite": {
+            "calls": 8,
+            "inclMs": 856.8749999995343,
+            "selfMs": 3.140000000130385,
+            "topMs": 0
+           },
+           "e.token": {
+            "calls": 32,
+            "inclMs": 0.10500000044703484,
+            "selfMs": 0.10500000044703484,
+            "topMs": 0
+           },
+           "e.onion": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.roomBelow": {
+            "calls": 8,
+            "inclMs": 0.029999999795109034,
+            "selfMs": 0.029999999795109034,
+            "topMs": 0
+           },
+           "e.drawFloatingOverhang": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawSelection": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawMirrorAxes": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawOverlays": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawCursor": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.draw": {
+            "calls": 8,
+            "inclMs": 859.8450000002049,
+            "selfMs": 2.8200000007636845,
+            "topMs": 859.8450000002049
+           },
+           "Ot.thumbSize": {
+            "calls": 7,
+            "inclMs": 0.025000000838190317,
+            "selfMs": 0.025000000838190317,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 14,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "e.layer": {
+            "calls": 56,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.drawThumbs": {
+            "calls": 7,
+            "inclMs": 0.3600000003352761,
+            "selfMs": 0.2949999999254942,
+            "topMs": 0.3600000003352761
+           }
+          }
+         }
+        ],
+        "nullMs": [
+         0,
+         0
+        ]
+       },
+       "loaf": {
+        "count": 13,
+        "totalMs": 2133.015000000596,
+        "blockingMs": 1378.685,
+        "maxMs": 280.3599999998696,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 48,
+        "RecalcStyleCount": 80,
+        "LayoutDuration": 0.0031480000000000015,
+        "RecalcStyleDuration": 0.010812000000000002,
+        "ScriptDuration": 2.0584860000000003,
+        "TaskDuration": 2.098825,
+        "JSHeapUsedSize": 2850804,
+        "Nodes": 834,
+        "JSEventListeners": -103
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 1,
+       "setupMs": 548.0200000000186,
+       "custom": true,
+       "metrics": {
+        "events": [
+         8,
+         8
+        ],
+        "frameMs": [
+         [
+          20.734999999869615,
+          56.294999999925494,
+          94.83500000042841,
+          130.90500000026077,
+          166.02499999990687,
+          222.85500000044703,
+          238.78000000026077,
+          260.35000000009313
+         ],
+         [
+          226.3249999997206,
+          189.19500000029802,
+          154.56999999983236,
+          120.40499999979511,
+          83.32000000029802,
+          46.68499999959022,
+          11.794999999925494,
+          1.9650000003166497
+         ]
+        ],
+        "writes": [
+         [
+          67,
+          67,
+          67,
+          67,
+          67,
+          68,
+          67,
+          67
+         ],
+         [
+          67,
+          67,
+          67,
+          67,
+          67,
+          67,
+          67,
+          67
+         ]
+        ],
+        "frameWrites": [
+         [
+          1,
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1
+         ],
+         [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+         ]
+        ],
+        "profile": [
+         {
+          "script": {
+           "e.layer": {
+            "calls": 32,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0.005000000353902578
+           },
+           "e.can": {
+            "calls": 104,
+            "inclMs": 0.024999999441206455,
+            "selfMs": 0.024999999441206455,
+            "topMs": 0
+           },
+           "e.requireCapability": {
+            "calls": 8,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.checkPolicy": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.preflight": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "oe.commitFloating": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.settle": {
+            "calls": 8,
+            "inclMs": 0.020000000949949026,
+            "selfMs": 0.020000000949949026,
+            "topMs": 0
+           },
+           "oe.syncDirty": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.stopPlay": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.callHost": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "e.invalidatePendingTap": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.syncAnts": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.request": {
+            "calls": 24,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.queueRender": {
+            "calls": 16,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "oe.onHistory": {
+            "calls": 8,
+            "inclMs": 0.20499999914318323,
+            "selfMs": 0.14999999990686774,
+            "topMs": 0
+           },
+           "e.frame": {
+            "calls": 16,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "oe.pruneClips": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.invalidate": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.queueThumbs": {
+            "calls": 8,
+            "inclMs": 0.030000000726431608,
+            "selfMs": 0.030000000726431608,
+            "topMs": 0
+           },
+           "oe.onDocChange": {
+            "calls": 8,
+            "inclMs": 0.10000000102445483,
+            "selfMs": 0.05000000027939677,
+            "topMs": 0
+           },
+           "e.emit": {
+            "calls": 8,
+            "inclMs": 0.1150000006891787,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "e.structural": {
+            "calls": 8,
+            "inclMs": 0.4200000003911555,
+            "selfMs": 0.05500000016763806,
+            "topMs": 0
+           },
+           "e.updateLayer": {
+            "calls": 8,
+            "inclMs": 0.4550000005401671,
+            "selfMs": 0.03000000026077032,
+            "topMs": 0.4550000005401671
+           },
+           "Ot.renderSaveButton": {
+            "calls": 8,
+            "inclMs": 0.09000000031664968,
+            "selfMs": 0.09000000031664968,
+            "topMs": 0
+           },
+           "oe.toolAllowed": {
+            "calls": 56,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.renderOptions": {
+            "calls": 8,
+            "inclMs": 0.09000000031664968,
+            "selfMs": 0.09000000031664968,
+            "topMs": 0
+           },
+           "Ot.renderColors": {
+            "calls": 8,
+            "inclMs": 0.07999999960884452,
+            "selfMs": 0.07999999960884452,
+            "topMs": 0
+           },
+           "Ot.canRenameLayers": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.updateOpacityReadout": {
+            "calls": 8,
+            "inclMs": 0.024999999441206455,
+            "selfMs": 0.024999999441206455,
+            "topMs": 0
+           },
+           "Ot.renderLayers": {
+            "calls": 8,
+            "inclMs": 0.8299999996088445,
+            "selfMs": 0.7950000003911555,
+            "topMs": 0
+           },
+           "Ot.renderFrames": {
+            "calls": 8,
+            "inclMs": 0.09000000078231096,
+            "selfMs": 0.09000000078231096,
+            "topMs": 0
+           },
+           "e.getView": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.renderCoords": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.renderStatus": {
+            "calls": 8,
+            "inclMs": 0.07499999972060323,
+            "selfMs": 0.06999999983236194,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 24,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.presentTimeline": {
+            "calls": 8,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "Ot.syncPanels": {
+            "calls": 8,
+            "inclMs": 0.0849999999627471,
+            "selfMs": 0.06499999994412065,
+            "topMs": 0
+           },
+           "Ot.describeTips": {
+            "calls": 8,
+            "inclMs": 0.35499999998137355,
+            "selfMs": 0.35499999998137355,
+            "topMs": 0
+           },
+           "Ot.render": {
+            "calls": 8,
+            "inclMs": 2.3250000001862645,
+            "selfMs": 0.6000000005587935,
+            "topMs": 2.3250000001862645
+           },
+           "Ot.restoreFocus": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.restoreOverflow": {
+            "calls": 8,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.chromeBounds": {
+            "calls": 8,
+            "inclMs": 0.07000000076368451,
+            "selfMs": 0.07000000076368451,
+            "topMs": 0
+           },
+           "Ot.panelGap": {
+            "calls": 8,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "Ot.floatingGroups": {
+            "calls": 8,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "Ot.chromeRects": {
+            "calls": 8,
+            "inclMs": 0.11000000033527613,
+            "selfMs": 0.09500000020489097,
+            "topMs": 0
+           },
+           "Ot.artworkObstacles": {
+            "calls": 16,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "Ot.syncPanelChip": {
+            "calls": 16,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.layoutPanels": {
+            "calls": 8,
+            "inclMs": 0.9050000002607703,
+            "selfMs": 0.6799999997019768,
+            "topMs": 0
+           },
+           "Ot.layoutFeedback": {
+            "calls": 8,
+            "inclMs": 0.04500000085681677,
+            "selfMs": 0.04500000085681677,
+            "topMs": 0
+           },
+           "Ot.syncQuickFade": {
+            "calls": 8,
+            "inclMs": 0.02500000037252903,
+            "selfMs": 0.02500000037252903,
+            "topMs": 0
+           },
+           "Ot.layoutChrome": {
+            "calls": 8,
+            "inclMs": 8.275000000372529,
+            "selfMs": 7.2749999994412065,
+            "topMs": 8.275000000372529
+           },
+           "e.displayPicture": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.composite": {
+            "calls": 1,
+            "inclMs": 221.01000000024214,
+            "selfMs": 221.01000000024214,
+            "topMs": 0
+           },
+           "e.updateComposite": {
+            "calls": 1,
+            "inclMs": 221.50499999988824,
+            "selfMs": 0.4949999996460974,
+            "topMs": 0
+           },
+           "e.token": {
+            "calls": 4,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "e.onion": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.roomBelow": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawFloatingOverhang": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawSelection": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawMirrorAxes": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawOverlays": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawCursor": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.draw": {
+            "calls": 1,
+            "inclMs": 221.85000000009313,
+            "selfMs": 0.3399999998509884,
+            "topMs": 221.85000000009313
+           }
+          },
+          "frame": {
+           "e.displayPicture": {
+            "calls": 7,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.composite": {
+            "calls": 7,
+            "inclMs": 955.9650000003166,
+            "selfMs": 955.9650000003166,
+            "topMs": 0
+           },
+           "e.updateComposite": {
+            "calls": 7,
+            "inclMs": 959.5149999996647,
+            "selfMs": 3.549999999348074,
+            "topMs": 0
+           },
+           "e.token": {
+            "calls": 28,
+            "inclMs": 0.06499999947845936,
+            "selfMs": 0.06499999947845936,
+            "topMs": 0
+           },
+           "e.onion": {
+            "calls": 7,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.roomBelow": {
+            "calls": 7,
+            "inclMs": 0.015000000596046448,
+            "selfMs": 0.015000000596046448,
+            "topMs": 0
+           },
+           "e.drawFloatingOverhang": {
+            "calls": 7,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawSelection": {
+            "calls": 7,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawMirrorAxes": {
+            "calls": 7,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawOverlays": {
+            "calls": 7,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawCursor": {
+            "calls": 7,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.draw": {
+            "calls": 7,
+            "inclMs": 961.9500000001863,
+            "selfMs": 2.3350000008940697,
+            "topMs": 961.9500000001863
+           },
+           "Ot.thumbSize": {
+            "calls": 7,
+            "inclMs": 0.03500000014901161,
+            "selfMs": 0.03500000014901161,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 14,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "e.layer": {
+            "calls": 56,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "Ot.drawThumbs": {
+            "calls": 7,
+            "inclMs": 0.3200000002980232,
+            "selfMs": 0.2599999997764826,
+            "topMs": 0.3200000002980232
+           }
+          }
+         },
+         {
+          "script": {
+           "e.layer": {
+            "calls": 32,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.can": {
+            "calls": 104,
+            "inclMs": 0.040000001434236765,
+            "selfMs": 0.040000001434236765,
+            "topMs": 0
+           },
+           "e.requireCapability": {
+            "calls": 8,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "e.checkPolicy": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.preflight": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "oe.commitFloating": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.settle": {
+            "calls": 8,
+            "inclMs": 0.024999999906867743,
+            "selfMs": 0.024999999906867743,
+            "topMs": 0
+           },
+           "oe.syncDirty": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.stopPlay": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.callHost": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.invalidatePendingTap": {
+            "calls": 16,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.syncAnts": {
+            "calls": 16,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "e.request": {
+            "calls": 24,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "Ot.queueRender": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "oe.onHistory": {
+            "calls": 8,
+            "inclMs": 0.13500000070780516,
+            "selfMs": 0.09500000113621354,
+            "topMs": 0
+           },
+           "e.frame": {
+            "calls": 16,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "oe.pruneClips": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.invalidate": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "Ot.queueThumbs": {
+            "calls": 8,
+            "inclMs": 0.025000000838190317,
+            "selfMs": 0.025000000838190317,
+            "topMs": 0
+           },
+           "oe.onDocChange": {
+            "calls": 8,
+            "inclMs": 0.06500000040978193,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "e.emit": {
+            "calls": 8,
+            "inclMs": 0.0800000000745058,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "e.structural": {
+            "calls": 8,
+            "inclMs": 0.3000000002793968,
+            "selfMs": 0.04499999945983291,
+            "topMs": 0
+           },
+           "e.updateLayer": {
+            "calls": 8,
+            "inclMs": 0.3350000004284084,
+            "selfMs": 0.03500000014901161,
+            "topMs": 0.3350000004284084
+           },
+           "Ot.renderSaveButton": {
+            "calls": 8,
+            "inclMs": 0.0899999993853271,
+            "selfMs": 0.0899999993853271,
+            "topMs": 0
+           },
+           "oe.toolAllowed": {
+            "calls": 56,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.renderOptions": {
+            "calls": 8,
+            "inclMs": 0.06500000040978193,
+            "selfMs": 0.06500000040978193,
+            "topMs": 0
+           },
+           "Ot.renderColors": {
+            "calls": 8,
+            "inclMs": 0.08999999985098839,
+            "selfMs": 0.08999999985098839,
+            "topMs": 0
+           },
+           "Ot.canRenameLayers": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.updateOpacityReadout": {
+            "calls": 8,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.renderLayers": {
+            "calls": 8,
+            "inclMs": 0.7849999996833503,
+            "selfMs": 0.7500000004656613,
+            "topMs": 0
+           },
+           "Ot.renderFrames": {
+            "calls": 8,
+            "inclMs": 0.0849999999627471,
+            "selfMs": 0.07499999925494194,
+            "topMs": 0
+           },
+           "e.getView": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.renderCoords": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.renderStatus": {
+            "calls": 8,
+            "inclMs": 0.08500000042840838,
+            "selfMs": 0.08500000042840838,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 24,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.presentTimeline": {
+            "calls": 8,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.syncPanels": {
+            "calls": 8,
+            "inclMs": 0.07499999972060323,
+            "selfMs": 0.05500000016763806,
+            "topMs": 0
+           },
+           "Ot.describeTips": {
+            "calls": 8,
+            "inclMs": 0.3650000002235174,
+            "selfMs": 0.3650000002235174,
+            "topMs": 0
+           },
+           "Ot.render": {
+            "calls": 8,
+            "inclMs": 2.260000000242144,
+            "selfMs": 0.5649999999441206,
+            "topMs": 2.260000000242144
+           },
+           "Ot.restoreFocus": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0.004999999888241291
+           },
+           "Ot.restoreOverflow": {
+            "calls": 8,
+            "inclMs": 0.0400000000372529,
+            "selfMs": 0.0400000000372529,
+            "topMs": 0
+           },
+           "Ot.chromeBounds": {
+            "calls": 8,
+            "inclMs": 0.06500000087544322,
+            "selfMs": 0.06500000087544322,
+            "topMs": 0
+           },
+           "Ot.panelGap": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.floatingGroups": {
+            "calls": 8,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.chromeRects": {
+            "calls": 8,
+            "inclMs": 0.13499999977648258,
+            "selfMs": 0.11500000022351742,
+            "topMs": 0
+           },
+           "Ot.artworkObstacles": {
+            "calls": 16,
+            "inclMs": 0.024999999441206455,
+            "selfMs": 0.024999999441206455,
+            "topMs": 0
+           },
+           "Ot.syncPanelChip": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.layoutPanels": {
+            "calls": 8,
+            "inclMs": 0.9550000000745058,
+            "selfMs": 0.7250000000931323,
+            "topMs": 0
+           },
+           "Ot.layoutFeedback": {
+            "calls": 8,
+            "inclMs": 0.05000000074505806,
+            "selfMs": 0.05000000074505806,
+            "topMs": 0
+           },
+           "Ot.syncQuickFade": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.layoutChrome": {
+            "calls": 8,
+            "inclMs": 9.120000000111759,
+            "selfMs": 8.06499999947846,
+            "topMs": 9.120000000111759
+           }
+          },
+          "frame": {
+           "e.displayPicture": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.composite": {
+            "calls": 8,
+            "inclMs": 821.1599999996834,
+            "selfMs": 821.1599999996834,
+            "topMs": 0
+           },
+           "e.updateComposite": {
+            "calls": 8,
+            "inclMs": 824.9000000003725,
+            "selfMs": 3.7400000006891787,
+            "topMs": 0
+           },
+           "e.token": {
+            "calls": 32,
+            "inclMs": 0.08999999985098839,
+            "selfMs": 0.08999999985098839,
+            "topMs": 0
+           },
+           "e.onion": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.roomBelow": {
+            "calls": 8,
+            "inclMs": 0.02500000037252903,
+            "selfMs": 0.02500000037252903,
+            "topMs": 0
+           },
+           "e.drawFloatingOverhang": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawSelection": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawMirrorAxes": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.drawOverlays": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawCursor": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.draw": {
+            "calls": 8,
+            "inclMs": 827.6150000006892,
+            "selfMs": 2.5700000007636845,
+            "topMs": 827.6150000006892
+           },
+           "Ot.thumbSize": {
+            "calls": 7,
+            "inclMs": 0.010000000707805157,
+            "selfMs": 0.010000000707805157,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 14,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "e.layer": {
+            "calls": 56,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "Ot.drawThumbs": {
+            "calls": 7,
+            "inclMs": 0.27500000037252903,
+            "selfMs": 0.23999999929219484,
+            "topMs": 0.27500000037252903
+           }
+          }
+         }
+        ],
+        "nullMs": [
+         0,
+         0
+        ]
+       },
+       "loaf": {
+        "count": 13,
+        "totalMs": 2101.100000000093,
+        "blockingMs": 1354.6299999999999,
+        "maxMs": 270.47500000009313,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 48,
+        "RecalcStyleCount": 80,
+        "LayoutDuration": 0.003131,
+        "RecalcStyleDuration": 0.010707000000000005,
+        "ScriptDuration": 2.022342,
+        "TaskDuration": 2.055591,
+        "JSHeapUsedSize": 4047660,
+        "Nodes": 834,
+        "JSEventListeners": -103
+       },
+       "memory": null,
+       "errors": []
+      }
+     ],
+     "iterations": 8,
+     "error": null,
+     "summary": {
+      "n": 32,
+      "mean": 13.826249999940046,
+      "stddev": 48.81880917260484,
+      "min": 1.3999999999068677,
+      "max": 224.0749999997206,
+      "median": {
+       "estimate": 1.4849999998696148,
+       "lo": 1.4649999998509884,
+       "hi": 1.5600000000558794
+      },
+      "p95": {
+       "estimate": 78.62324999994586,
+       "lo": 1.6742499999934808,
+       "hi": 224.0749999997206
+      },
+      "mad": 0.05499999993480742,
+      "outlierFraction": 0.0625
+     }
+    }
+   ],
+   "roundLoad": [
+    {
+     "round": 0,
+     "order": [
+      "ui/hd-layer-toggle?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.4499999997206032,
+     "hostCpuBusy": 0.19826430056949595,
+     "freeMemGiB": 20.01
+    },
+    {
+     "round": 1,
+     "order": [
+      "ui/hd-layer-toggle?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.44499999983236194,
+     "hostCpuBusy": 0.16894228825013036,
+     "freeMemGiB": 20.02
+    }
+   ]
+  },
+  {
+   "params": {
+    "res": 2160,
+    "layers": 8,
+    "profile": 2
+   },
+   "variants": [
+    {
+     "label": "ui/hd-layer-toggle?lib=/bench/browser/builds/ca0823c/index.js",
+     "url": "/bench/browser/variants/ui/hd-layer-toggle.mjs?lib=/bench/browser/builds/ca0823c/index.js",
+     "rounds": [
+      [
+       1.555000000167638,
+       1.6400000001303852,
+       1.5499999998137355,
+       1.4649999998509884,
+       1.4500000001862645,
+       1.444999999832362,
+       1.4549999996088445,
+       1.4500000001862645,
+       1.6349999997764826,
+       1.6400000001303852,
+       1.584999999962747,
+       1.625,
+       1.529999999795109,
+       1.7299999999813735,
+       1.5750000001862645,
+       1.540000000037253
+      ],
+      [
+       1.5,
+       1.6799999997019768,
+       1.5449999999254942,
+       1.459999999962747,
+       665.0849999999627,
+       1.7950000003911555,
+       1.3999999999068677,
+       1.4849999998696148,
+       1.4899999997578561,
+       1.5800000000745058,
+       1.7149999998509884,
+       1.5499999998137355,
+       1.4900000002235174,
+       1.7149999998509884,
+       1.5949999997392297,
+       1.5200000000186265
+      ]
+     ],
+     "roundInfo": [
+      {
+       "round": 0,
+       "setupMs": 1572.6699999999255,
+       "custom": true,
+       "metrics": {
+        "events": [
+         8,
+         8
+        ],
+        "frameMs": [
+         [
+          85.54999999981374,
+          224.7949999999255,
+          370.25499999988824,
+          517.8850000002421,
+          663.605000000447,
+          801.0800000000745,
+          944.8999999999069,
+          1039.9799999999814
+         ],
+         [
+          897.7099999994971,
+          762.6550000002608,
+          609.6749999998137,
+          469.7050000000745,
+          327.72499999962747,
+          184.06500000040978,
+          47.125,
+          4.7000000001862645
+         ]
+        ],
+        "writes": [
+         [
+          67,
+          67,
+          67,
+          67,
+          67,
+          67,
+          67,
+          67
+         ],
+         [
+          67,
+          67,
+          67,
+          67,
+          67,
+          67,
+          67,
+          67
+         ]
+        ],
+        "frameWrites": [
+         [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+         ],
+         [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+         ]
+        ],
+        "profile": [
+         {
+          "script": {
+           "e.layer": {
+            "calls": 32,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0.009999999776482582
+           },
+           "e.can": {
+            "calls": 104,
+            "inclMs": 0.034999999683350325,
+            "selfMs": 0.034999999683350325,
+            "topMs": 0
+           },
+           "e.requireCapability": {
+            "calls": 8,
+            "inclMs": 0.029999999329447746,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.checkPolicy": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.preflight": {
+            "calls": 8,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "oe.commitFloating": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.settle": {
+            "calls": 8,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "oe.syncDirty": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.stopPlay": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.callHost": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.invalidatePendingTap": {
+            "calls": 16,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "e.syncAnts": {
+            "calls": 16,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.request": {
+            "calls": 24,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "Ot.queueRender": {
+            "calls": 16,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "oe.onHistory": {
+            "calls": 8,
+            "inclMs": 0.18500000052154064,
+            "selfMs": 0.14000000013038516,
+            "topMs": 0
+           },
+           "e.frame": {
+            "calls": 16,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "oe.pruneClips": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.invalidate": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.queueThumbs": {
+            "calls": 8,
+            "inclMs": 0.025000000838190317,
+            "selfMs": 0.025000000838190317,
+            "topMs": 0
+           },
+           "oe.onDocChange": {
+            "calls": 8,
+            "inclMs": 0.11499999975785613,
+            "selfMs": 0.06999999936670065,
+            "topMs": 0
+           },
+           "e.emit": {
+            "calls": 8,
+            "inclMs": 0.12999999942258,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "e.structural": {
+            "calls": 8,
+            "inclMs": 0.39999999944120646,
+            "selfMs": 0.029999999795109034,
+            "topMs": 0
+           },
+           "e.updateLayer": {
+            "calls": 8,
+            "inclMs": 0.4249999998137355,
+            "selfMs": 0.02500000037252903,
+            "topMs": 0.4249999998137355
+           },
+           "Ot.renderSaveButton": {
+            "calls": 8,
+            "inclMs": 0.07499999972060323,
+            "selfMs": 0.07499999972060323,
+            "topMs": 0
+           },
+           "oe.toolAllowed": {
+            "calls": 56,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "Ot.renderOptions": {
+            "calls": 8,
+            "inclMs": 0.049999999813735485,
+            "selfMs": 0.049999999813735485,
+            "topMs": 0
+           },
+           "Ot.renderColors": {
+            "calls": 8,
+            "inclMs": 0.08000000100582838,
+            "selfMs": 0.08000000100582838,
+            "topMs": 0
+           },
+           "Ot.canRenameLayers": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.updateOpacityReadout": {
+            "calls": 8,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "Ot.renderLayers": {
+            "calls": 8,
+            "inclMs": 0.8399999998509884,
+            "selfMs": 0.8250000001862645,
+            "topMs": 0
+           },
+           "Ot.renderFrames": {
+            "calls": 8,
+            "inclMs": 0.09999999916180968,
+            "selfMs": 0.09499999927356839,
+            "topMs": 0
+           },
+           "e.getView": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "Ot.renderCoords": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.renderStatus": {
+            "calls": 8,
+            "inclMs": 0.0800000005401671,
+            "selfMs": 0.07000000029802322,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 24,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.presentTimeline": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.syncPanels": {
+            "calls": 8,
+            "inclMs": 0.07499999925494194,
+            "selfMs": 0.06499999947845936,
+            "topMs": 0
+           },
+           "Ot.describeTips": {
+            "calls": 8,
+            "inclMs": 0.39000000013038516,
+            "selfMs": 0.39000000013038516,
+            "topMs": 0
+           },
+           "Ot.render": {
+            "calls": 8,
+            "inclMs": 2.3449999997392297,
+            "selfMs": 0.6200000001117587,
+            "topMs": 2.3449999997392297
+           },
+           "Ot.restoreFocus": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.restoreOverflow": {
+            "calls": 8,
+            "inclMs": 0.0400000000372529,
+            "selfMs": 0.0400000000372529,
+            "topMs": 0
+           },
+           "Ot.chromeBounds": {
+            "calls": 8,
+            "inclMs": 0.06999999936670065,
+            "selfMs": 0.06999999936670065,
+            "topMs": 0
+           },
+           "Ot.panelGap": {
+            "calls": 8,
+            "inclMs": 0.02000000048428774,
+            "selfMs": 0.02000000048428774,
+            "topMs": 0
+           },
+           "Ot.floatingGroups": {
+            "calls": 8,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.chromeRects": {
+            "calls": 8,
+            "inclMs": 0.13999999966472387,
+            "selfMs": 0.12000000011175871,
+            "topMs": 0
+           },
+           "Ot.artworkObstacles": {
+            "calls": 16,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.syncPanelChip": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.layoutPanels": {
+            "calls": 8,
+            "inclMs": 0.9299999997019768,
+            "selfMs": 0.6850000005215406,
+            "topMs": 0
+           },
+           "Ot.layoutFeedback": {
+            "calls": 8,
+            "inclMs": 0.049999999813735485,
+            "selfMs": 0.049999999813735485,
+            "topMs": 0
+           },
+           "Ot.syncQuickFade": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.layoutChrome": {
+            "calls": 8,
+            "inclMs": 8.524999999441206,
+            "selfMs": 7.495000000111759,
+            "topMs": 8.524999999441206
+           }
+          },
+          "frame": {
+           "e.displayPicture": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "e.composite": {
+            "calls": 8,
+            "inclMs": 4623.250000000931,
+            "selfMs": 4623.250000000931,
+            "topMs": 0
+           },
+           "e.updateComposite": {
+            "calls": 8,
+            "inclMs": 4638.385000000242,
+            "selfMs": 15.129999998956919,
+            "topMs": 0
+           },
+           "e.token": {
+            "calls": 32,
+            "inclMs": 0.04499999945983291,
+            "selfMs": 0.04499999945983291,
+            "topMs": 0
+           },
+           "e.onion": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.roomBelow": {
+            "calls": 8,
+            "inclMs": 0.03500000014901161,
+            "selfMs": 0.03500000014901161,
+            "topMs": 0
+           },
+           "e.drawFloatingOverhang": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawSelection": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawMirrorAxes": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawOverlays": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawCursor": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.draw": {
+            "calls": 8,
+            "inclMs": 4641.069999998901,
+            "selfMs": 2.5949999992735684,
+            "topMs": 4641.069999998901
+           },
+           "Ot.thumbSize": {
+            "calls": 8,
+            "inclMs": 0.05500000063329935,
+            "selfMs": 0.05500000063329935,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.layer": {
+            "calls": 64,
+            "inclMs": 0.024999999906867743,
+            "selfMs": 0.024999999906867743,
+            "topMs": 0
+           },
+           "Ot.drawThumbs": {
+            "calls": 8,
+            "inclMs": 0.36499999975785613,
+            "selfMs": 0.27999999932944775,
+            "topMs": 0.36499999975785613
+           }
+          }
+         },
+         {
+          "script": {
+           "e.layer": {
+            "calls": 32,
+            "inclMs": 0.02500000037252903,
+            "selfMs": 0.02500000037252903,
+            "topMs": 0.004999999888241291
+           },
+           "e.can": {
+            "calls": 104,
+            "inclMs": 0.024999999441206455,
+            "selfMs": 0.024999999441206455,
+            "topMs": 0
+           },
+           "e.requireCapability": {
+            "calls": 8,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.checkPolicy": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.preflight": {
+            "calls": 8,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "oe.commitFloating": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.settle": {
+            "calls": 8,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "oe.syncDirty": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.stopPlay": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.callHost": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.invalidatePendingTap": {
+            "calls": 16,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.syncAnts": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.request": {
+            "calls": 24,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "Ot.queueRender": {
+            "calls": 16,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "oe.onHistory": {
+            "calls": 8,
+            "inclMs": 0.14500000048428774,
+            "selfMs": 0.10500000091269612,
+            "topMs": 0
+           },
+           "e.frame": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "oe.pruneClips": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.invalidate": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.queueThumbs": {
+            "calls": 8,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "oe.onDocChange": {
+            "calls": 8,
+            "inclMs": 0.05999999959021807,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "e.emit": {
+            "calls": 8,
+            "inclMs": 0.06999999936670065,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.structural": {
+            "calls": 8,
+            "inclMs": 0.30999999959021807,
+            "selfMs": 0.05000000027939677,
+            "topMs": 0
+           },
+           "e.updateLayer": {
+            "calls": 8,
+            "inclMs": 0.3349999999627471,
+            "selfMs": 0.02500000037252903,
+            "topMs": 0.3349999999627471
+           },
+           "Ot.renderSaveButton": {
+            "calls": 8,
+            "inclMs": 0.10500000044703484,
+            "selfMs": 0.10500000044703484,
+            "topMs": 0
+           },
+           "oe.toolAllowed": {
+            "calls": 56,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "Ot.renderOptions": {
+            "calls": 8,
+            "inclMs": 0.0849999999627471,
+            "selfMs": 0.0849999999627471,
+            "topMs": 0
+           },
+           "Ot.renderColors": {
+            "calls": 8,
+            "inclMs": 0.09000000031664968,
+            "selfMs": 0.09000000031664968,
+            "topMs": 0
+           },
+           "Ot.canRenameLayers": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.updateOpacityReadout": {
+            "calls": 8,
+            "inclMs": 0.03500000014901161,
+            "selfMs": 0.03500000014901161,
+            "topMs": 0
+           },
+           "Ot.renderLayers": {
+            "calls": 8,
+            "inclMs": 0.9699999997392297,
+            "selfMs": 0.9099999996833503,
+            "topMs": 0
+           },
+           "Ot.renderFrames": {
+            "calls": 8,
+            "inclMs": 0.11999999964609742,
+            "selfMs": 0.11499999975785613,
+            "topMs": 0
+           },
+           "e.getView": {
+            "calls": 8,
+            "inclMs": 0.010000000707805157,
+            "selfMs": 0.010000000707805157,
+            "topMs": 0
+           },
+           "Ot.renderCoords": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.renderStatus": {
+            "calls": 8,
+            "inclMs": 0.0800000000745058,
+            "selfMs": 0.06999999936670065,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 24,
+            "inclMs": 0.029999999795109034,
+            "selfMs": 0.029999999795109034,
+            "topMs": 0
+           },
+           "Ot.presentTimeline": {
+            "calls": 8,
+            "inclMs": 0.02500000037252903,
+            "selfMs": 0.02500000037252903,
+            "topMs": 0
+           },
+           "Ot.syncPanels": {
+            "calls": 8,
+            "inclMs": 0.06999999983236194,
+            "selfMs": 0.04499999945983291,
+            "topMs": 0
+           },
+           "Ot.describeTips": {
+            "calls": 8,
+            "inclMs": 0.43500000005587935,
+            "selfMs": 0.43500000005587935,
+            "topMs": 0
+           },
+           "Ot.render": {
+            "calls": 8,
+            "inclMs": 2.6049999995157123,
+            "selfMs": 0.62999999942258,
+            "topMs": 2.6049999995157123
+           },
+           "Ot.restoreFocus": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0.004999999888241291
+           },
+           "Ot.restoreOverflow": {
+            "calls": 8,
+            "inclMs": 0.049999999813735485,
+            "selfMs": 0.049999999813735485,
+            "topMs": 0
+           },
+           "Ot.chromeBounds": {
+            "calls": 8,
+            "inclMs": 0.08999999985098839,
+            "selfMs": 0.08999999985098839,
+            "topMs": 0
+           },
+           "Ot.panelGap": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.floatingGroups": {
+            "calls": 8,
+            "inclMs": 0.02500000037252903,
+            "selfMs": 0.02500000037252903,
+            "topMs": 0
+           },
+           "Ot.chromeRects": {
+            "calls": 8,
+            "inclMs": 0.1299999998882413,
+            "selfMs": 0.10499999951571226,
+            "topMs": 0
+           },
+           "Ot.artworkObstacles": {
+            "calls": 16,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "Ot.syncPanelChip": {
+            "calls": 16,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.layoutPanels": {
+            "calls": 8,
+            "inclMs": 1.00499999942258,
+            "selfMs": 0.7250000010244548,
+            "topMs": 0
+           },
+           "Ot.layoutFeedback": {
+            "calls": 8,
+            "inclMs": 0.06500000040978193,
+            "selfMs": 0.06500000040978193,
+            "topMs": 0
+           },
+           "Ot.syncQuickFade": {
+            "calls": 8,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.layoutChrome": {
+            "calls": 8,
+            "inclMs": 9.199999999254942,
+            "selfMs": 8.049999999813735,
+            "topMs": 9.199999999254942
+           }
+          },
+          "frame": {
+           "e.displayPicture": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.composite": {
+            "calls": 8,
+            "inclMs": 3279.535000000149,
+            "selfMs": 3279.535000000149,
+            "topMs": 0
+           },
+           "e.updateComposite": {
+            "calls": 8,
+            "inclMs": 3293.9950000005774,
+            "selfMs": 14.460000000428408,
+            "topMs": 0
+           },
+           "e.token": {
+            "calls": 32,
+            "inclMs": 0.06499999901279807,
+            "selfMs": 0.06499999901279807,
+            "topMs": 0
+           },
+           "e.onion": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.roomBelow": {
+            "calls": 8,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "e.drawFloatingOverhang": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawSelection": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawMirrorAxes": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawOverlays": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "e.drawCursor": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.draw": {
+            "calls": 8,
+            "inclMs": 3296.6250000009313,
+            "selfMs": 2.5400000009685755,
+            "topMs": 3296.6250000009313
+           },
+           "Ot.thumbSize": {
+            "calls": 7,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 14,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.layer": {
+            "calls": 56,
+            "inclMs": 0.034999999683350325,
+            "selfMs": 0.034999999683350325,
+            "topMs": 0
+           },
+           "Ot.drawThumbs": {
+            "calls": 7,
+            "inclMs": 0.3049999997019768,
+            "selfMs": 0.24000000022351742,
+            "topMs": 0.3049999997019768
+           }
+          }
+         }
+        ],
+        "nullMs": [
+         0,
+         0
+        ]
+       },
+       "loaf": {
+        "count": 15,
+        "totalMs": 8085.469999999274,
+        "blockingMs": 7215.299999999999,
+        "maxMs": 1045.2349999998696,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 48,
+        "RecalcStyleCount": 80,
+        "LayoutDuration": 0.003181,
+        "RecalcStyleDuration": 0.010929999999999995,
+        "ScriptDuration": 7.9492650000000005,
+        "TaskDuration": 7.988991,
+        "JSHeapUsedSize": 3048544,
+        "Nodes": 834,
+        "JSEventListeners": 0
+       },
+       "memory": null,
+       "errors": []
+      },
+      {
+       "round": 1,
+       "setupMs": 1589.1750000002794,
+       "custom": true,
+       "metrics": {
+        "events": [
+         8,
+         8
+        ],
+        "frameMs": [
+         [
+          78.61499999975786,
+          220.5299999997951,
+          370.48999999975786,
+          515.6850000005215,
+          663.9249999998137,
+          801.3149999999441,
+          944.1499999999069,
+          1053.0699999998324
+         ],
+         [
+          891.2950000003912,
+          764.035000000149,
+          622.4550000000745,
+          471.8099999995902,
+          329.34499999973923,
+          183.56499999994412,
+          42.91500000003725,
+          4.839999999850988
+         ]
+        ],
+        "writes": [
+         [
+          67,
+          67,
+          67,
+          67,
+          68,
+          67,
+          67,
+          67
+         ],
+         [
+          67,
+          67,
+          67,
+          67,
+          67,
+          67,
+          67,
+          67
+         ]
+        ],
+        "frameWrites": [
+         [
+          1,
+          1,
+          1,
+          1,
+          0,
+          1,
+          1,
+          1
+         ],
+         [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+         ]
+        ],
+        "profile": [
+         {
+          "script": {
+           "e.layer": {
+            "calls": 32,
+            "inclMs": 0.020000000949949026,
+            "selfMs": 0.020000000949949026,
+            "topMs": 0.01000000024214387
+           },
+           "e.can": {
+            "calls": 104,
+            "inclMs": 0.030000000726431608,
+            "selfMs": 0.030000000726431608,
+            "topMs": 0
+           },
+           "e.requireCapability": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.checkPolicy": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.preflight": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "oe.commitFloating": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.settle": {
+            "calls": 8,
+            "inclMs": 0.03500000014901161,
+            "selfMs": 0.03500000014901161,
+            "topMs": 0
+           },
+           "oe.syncDirty": {
+            "calls": 8,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "Ot.stopPlay": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.callHost": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.invalidatePendingTap": {
+            "calls": 16,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.syncAnts": {
+            "calls": 16,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.request": {
+            "calls": 24,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.queueRender": {
+            "calls": 16,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "oe.onHistory": {
+            "calls": 8,
+            "inclMs": 0.2050000000745058,
+            "selfMs": 0.17500000027939677,
+            "topMs": 0
+           },
+           "e.frame": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "oe.pruneClips": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "e.invalidate": {
+            "calls": 8,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "Ot.queueThumbs": {
+            "calls": 8,
+            "inclMs": 0.030000000726431608,
+            "selfMs": 0.030000000726431608,
+            "topMs": 0
+           },
+           "oe.onDocChange": {
+            "calls": 8,
+            "inclMs": 0.12000000057742,
+            "selfMs": 0.05999999959021807,
+            "topMs": 0
+           },
+           "e.emit": {
+            "calls": 8,
+            "inclMs": 0.14000000013038516,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "e.structural": {
+            "calls": 8,
+            "inclMs": 0.44000000040978193,
+            "selfMs": 0.05000000027939677,
+            "topMs": 0
+           },
+           "e.updateLayer": {
+            "calls": 8,
+            "inclMs": 0.47000000020489097,
+            "selfMs": 0.024999999441206455,
+            "topMs": 0.47000000020489097
+           },
+           "Ot.renderSaveButton": {
+            "calls": 8,
+            "inclMs": 0.08500000042840838,
+            "selfMs": 0.08500000042840838,
+            "topMs": 0
+           },
+           "oe.toolAllowed": {
+            "calls": 56,
+            "inclMs": 0.024999999906867743,
+            "selfMs": 0.024999999906867743,
+            "topMs": 0
+           },
+           "Ot.renderOptions": {
+            "calls": 8,
+            "inclMs": 0.06499999994412065,
+            "selfMs": 0.06499999994412065,
+            "topMs": 0
+           },
+           "Ot.renderColors": {
+            "calls": 8,
+            "inclMs": 0.0849999999627471,
+            "selfMs": 0.0849999999627471,
+            "topMs": 0
+           },
+           "Ot.canRenameLayers": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.updateOpacityReadout": {
+            "calls": 8,
+            "inclMs": 0.015000000596046448,
+            "selfMs": 0.015000000596046448,
+            "topMs": 0
+           },
+           "Ot.renderLayers": {
+            "calls": 8,
+            "inclMs": 0.8449999997392297,
+            "selfMs": 0.8149999980814755,
+            "topMs": 0
+           },
+           "Ot.renderFrames": {
+            "calls": 8,
+            "inclMs": 0.08999999985098839,
+            "selfMs": 0.07499999972060323,
+            "topMs": 0
+           },
+           "e.getView": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.renderCoords": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.renderStatus": {
+            "calls": 8,
+            "inclMs": 0.07999999960884452,
+            "selfMs": 0.060000000055879354,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 24,
+            "inclMs": 0.014999999664723873,
+            "selfMs": 0.014999999664723873,
+            "topMs": 0
+           },
+           "Ot.presentTimeline": {
+            "calls": 8,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.syncPanels": {
+            "calls": 8,
+            "inclMs": 0.07999999960884452,
+            "selfMs": 0.060000000055879354,
+            "topMs": 0
+           },
+           "Ot.describeTips": {
+            "calls": 8,
+            "inclMs": 0.4249999993480742,
+            "selfMs": 0.4249999993480742,
+            "topMs": 0
+           },
+           "Ot.render": {
+            "calls": 8,
+            "inclMs": 2.4299999997019768,
+            "selfMs": 0.6350000016391277,
+            "topMs": 2.4299999997019768
+           },
+           "Ot.restoreFocus": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.restoreOverflow": {
+            "calls": 8,
+            "inclMs": 0.04499999945983291,
+            "selfMs": 0.04499999945983291,
+            "topMs": 0
+           },
+           "Ot.chromeBounds": {
+            "calls": 8,
+            "inclMs": 0.0800000005401671,
+            "selfMs": 0.0800000005401671,
+            "topMs": 0
+           },
+           "Ot.panelGap": {
+            "calls": 8,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "Ot.floatingGroups": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "Ot.chromeRects": {
+            "calls": 8,
+            "inclMs": 0.12000000011175871,
+            "selfMs": 0.11499999975785613,
+            "topMs": 0
+           },
+           "Ot.artworkObstacles": {
+            "calls": 16,
+            "inclMs": 0.04000000050291419,
+            "selfMs": 0.04000000050291419,
+            "topMs": 0
+           },
+           "Ot.syncPanelChip": {
+            "calls": 16,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.layoutPanels": {
+            "calls": 8,
+            "inclMs": 0.9850000003352761,
+            "selfMs": 0.7199999992735684,
+            "topMs": 0
+           },
+           "Ot.layoutFeedback": {
+            "calls": 8,
+            "inclMs": 0.060000000055879354,
+            "selfMs": 0.060000000055879354,
+            "topMs": 0
+           },
+           "Ot.syncQuickFade": {
+            "calls": 8,
+            "inclMs": 0.03000000026077032,
+            "selfMs": 0.03000000026077032,
+            "topMs": 0
+           },
+           "Ot.layoutChrome": {
+            "calls": 8,
+            "inclMs": 8.74500000057742,
+            "selfMs": 7.615000000689179,
+            "topMs": 8.74500000057742
+           },
+           "e.displayPicture": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.composite": {
+            "calls": 1,
+            "inclMs": 660.0649999999441,
+            "selfMs": 660.0649999999441,
+            "topMs": 0
+           },
+           "e.updateComposite": {
+            "calls": 1,
+            "inclMs": 662.4750000000931,
+            "selfMs": 2.4100000001490116,
+            "topMs": 0
+           },
+           "e.token": {
+            "calls": 4,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.onion": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.roomBelow": {
+            "calls": 1,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawFloatingOverhang": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawSelection": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawMirrorAxes": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawOverlays": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawCursor": {
+            "calls": 1,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.draw": {
+            "calls": 1,
+            "inclMs": 662.8500000000931,
+            "selfMs": 0.3600000003352761,
+            "topMs": 662.8500000000931
+           }
+          },
+          "frame": {
+           "e.displayPicture": {
+            "calls": 7,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "e.composite": {
+            "calls": 7,
+            "inclMs": 3962.7649999996647,
+            "selfMs": 3962.7649999996647,
+            "topMs": 0
+           },
+           "e.updateComposite": {
+            "calls": 7,
+            "inclMs": 3975.4700000006706,
+            "selfMs": 12.695000000763685,
+            "topMs": 0
+           },
+           "e.token": {
+            "calls": 28,
+            "inclMs": 0.060000000055879354,
+            "selfMs": 0.060000000055879354,
+            "topMs": 0
+           },
+           "e.onion": {
+            "calls": 7,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.roomBelow": {
+            "calls": 7,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawFloatingOverhang": {
+            "calls": 7,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawSelection": {
+            "calls": 7,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawMirrorAxes": {
+            "calls": 7,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawOverlays": {
+            "calls": 7,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.drawCursor": {
+            "calls": 7,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.draw": {
+            "calls": 7,
+            "inclMs": 3977.810000000056,
+            "selfMs": 2.2599999997764826,
+            "topMs": 3977.810000000056
+           },
+           "Ot.thumbSize": {
+            "calls": 8,
+            "inclMs": 0.04000000189989805,
+            "selfMs": 0.04000000189989805,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 16,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "e.layer": {
+            "calls": 64,
+            "inclMs": 0.029999999329447746,
+            "selfMs": 0.029999999329447746,
+            "topMs": 0
+           },
+           "Ot.drawThumbs": {
+            "calls": 8,
+            "inclMs": 0.34500000113621354,
+            "selfMs": 0.2549999998882413,
+            "topMs": 0.34500000113621354
+           }
+          }
+         },
+         {
+          "script": {
+           "e.layer": {
+            "calls": 32,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0.004999999888241291
+           },
+           "e.can": {
+            "calls": 104,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "e.requireCapability": {
+            "calls": 8,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "e.checkPolicy": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.preflight": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "oe.commitFloating": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.settle": {
+            "calls": 8,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "oe.syncDirty": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "Ot.stopPlay": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.callHost": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.invalidatePendingTap": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.syncAnts": {
+            "calls": 16,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "e.request": {
+            "calls": 24,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.queueRender": {
+            "calls": 16,
+            "inclMs": 0.020000000949949026,
+            "selfMs": 0.020000000949949026,
+            "topMs": 0
+           },
+           "oe.onHistory": {
+            "calls": 8,
+            "inclMs": 0.13000000081956387,
+            "selfMs": 0.08999999985098839,
+            "topMs": 0
+           },
+           "e.frame": {
+            "calls": 16,
+            "inclMs": 0.024999999441206455,
+            "selfMs": 0.024999999441206455,
+            "topMs": 0
+           },
+           "oe.pruneClips": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.invalidate": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.queueThumbs": {
+            "calls": 8,
+            "inclMs": 0.03499999921768904,
+            "selfMs": 0.03499999921768904,
+            "topMs": 0
+           },
+           "oe.onDocChange": {
+            "calls": 8,
+            "inclMs": 0.06999999890103936,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "e.emit": {
+            "calls": 8,
+            "inclMs": 0.09999999916180968,
+            "selfMs": 0.03000000026077032,
+            "topMs": 0
+           },
+           "e.structural": {
+            "calls": 8,
+            "inclMs": 0.3399999998509884,
+            "selfMs": 0.07499999972060323,
+            "topMs": 0
+           },
+           "e.updateLayer": {
+            "calls": 8,
+            "inclMs": 0.3799999998882413,
+            "selfMs": 0.0400000000372529,
+            "topMs": 0.3799999998882413
+           },
+           "Ot.renderSaveButton": {
+            "calls": 8,
+            "inclMs": 0.10499999951571226,
+            "selfMs": 0.10499999951571226,
+            "topMs": 0
+           },
+           "oe.toolAllowed": {
+            "calls": 56,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "Ot.renderOptions": {
+            "calls": 8,
+            "inclMs": 0.05500000016763806,
+            "selfMs": 0.05500000016763806,
+            "topMs": 0
+           },
+           "Ot.renderColors": {
+            "calls": 8,
+            "inclMs": 0.0800000000745058,
+            "selfMs": 0.0800000000745058,
+            "topMs": 0
+           },
+           "Ot.canRenameLayers": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.updateOpacityReadout": {
+            "calls": 8,
+            "inclMs": 0.02500000037252903,
+            "selfMs": 0.02500000037252903,
+            "topMs": 0
+           },
+           "Ot.renderLayers": {
+            "calls": 8,
+            "inclMs": 1.0249999999068677,
+            "selfMs": 0.9949999996460974,
+            "topMs": 0
+           },
+           "Ot.renderFrames": {
+            "calls": 8,
+            "inclMs": 0.11499999975785613,
+            "selfMs": 0.10000000009313226,
+            "topMs": 0
+           },
+           "e.getView": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "Ot.renderCoords": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.renderStatus": {
+            "calls": 8,
+            "inclMs": 0.18000000016763806,
+            "selfMs": 0.17500000027939677,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 24,
+            "inclMs": 0.01500000013038516,
+            "selfMs": 0.01500000013038516,
+            "topMs": 0
+           },
+           "Ot.presentTimeline": {
+            "calls": 8,
+            "inclMs": 0.02000000001862645,
+            "selfMs": 0.02000000001862645,
+            "topMs": 0
+           },
+           "Ot.syncPanels": {
+            "calls": 8,
+            "inclMs": 0.06999999983236194,
+            "selfMs": 0.049999999813735485,
+            "topMs": 0
+           },
+           "Ot.describeTips": {
+            "calls": 8,
+            "inclMs": 0.42000000085681677,
+            "selfMs": 0.42000000085681677,
+            "topMs": 0
+           },
+           "Ot.render": {
+            "calls": 8,
+            "inclMs": 2.714999999385327,
+            "selfMs": 0.6349999983794987,
+            "topMs": 2.714999999385327
+           },
+           "Ot.restoreFocus": {
+            "calls": 8,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0.004999999888241291
+           },
+           "Ot.restoreOverflow": {
+            "calls": 8,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "Ot.chromeBounds": {
+            "calls": 8,
+            "inclMs": 0.06000000052154064,
+            "selfMs": 0.06000000052154064,
+            "topMs": 0
+           },
+           "Ot.panelGap": {
+            "calls": 8,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.floatingGroups": {
+            "calls": 8,
+            "inclMs": 0.02500000037252903,
+            "selfMs": 0.02500000037252903,
+            "topMs": 0
+           },
+           "Ot.chromeRects": {
+            "calls": 8,
+            "inclMs": 0.1150000006891787,
+            "selfMs": 0.09000000031664968,
+            "topMs": 0
+           },
+           "Ot.artworkObstacles": {
+            "calls": 16,
+            "inclMs": 0.034999999683350325,
+            "selfMs": 0.034999999683350325,
+            "topMs": 0
+           },
+           "Ot.syncPanelChip": {
+            "calls": 16,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "Ot.layoutPanels": {
+            "calls": 8,
+            "inclMs": 0.9550000000745058,
+            "selfMs": 0.724999999627471,
+            "topMs": 0
+           },
+           "Ot.layoutFeedback": {
+            "calls": 8,
+            "inclMs": 0.05999999959021807,
+            "selfMs": 0.05999999959021807,
+            "topMs": 0
+           },
+           "Ot.syncQuickFade": {
+            "calls": 8,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "Ot.layoutChrome": {
+            "calls": 8,
+            "inclMs": 8.924999999813735,
+            "selfMs": 7.880000000353903,
+            "topMs": 8.924999999813735
+           }
+          },
+          "frame": {
+           "e.displayPicture": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.composite": {
+            "calls": 8,
+            "inclMs": 3286.4250000002794,
+            "selfMs": 3286.4250000002794,
+            "topMs": 0
+           },
+           "e.updateComposite": {
+            "calls": 8,
+            "inclMs": 3300.790000000503,
+            "selfMs": 14.365000000223517,
+            "topMs": 0
+           },
+           "e.token": {
+            "calls": 32,
+            "inclMs": 0.08000000147148967,
+            "selfMs": 0.08000000147148967,
+            "topMs": 0
+           },
+           "e.onion": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.roomBelow": {
+            "calls": 8,
+            "inclMs": 0.019999999552965164,
+            "selfMs": 0.019999999552965164,
+            "topMs": 0
+           },
+           "e.drawFloatingOverhang": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawSelection": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawMirrorAxes": {
+            "calls": 8,
+            "inclMs": 0.01000000024214387,
+            "selfMs": 0.01000000024214387,
+            "topMs": 0
+           },
+           "e.drawOverlays": {
+            "calls": 8,
+            "inclMs": 0,
+            "selfMs": 0,
+            "topMs": 0
+           },
+           "e.drawCursor": {
+            "calls": 8,
+            "inclMs": 0.005000000353902578,
+            "selfMs": 0.005000000353902578,
+            "topMs": 0
+           },
+           "e.draw": {
+            "calls": 8,
+            "inclMs": 3303.445000000298,
+            "selfMs": 2.5399999981746078,
+            "topMs": 3303.445000000298
+           },
+           "Ot.thumbSize": {
+            "calls": 7,
+            "inclMs": 0.009999999776482582,
+            "selfMs": 0.009999999776482582,
+            "topMs": 0
+           },
+           "Ot.panelVisible": {
+            "calls": 14,
+            "inclMs": 0.004999999888241291,
+            "selfMs": 0.004999999888241291,
+            "topMs": 0
+           },
+           "e.layer": {
+            "calls": 56,
+            "inclMs": 0.034999999683350325,
+            "selfMs": 0.034999999683350325,
+            "topMs": 0
+           },
+           "Ot.drawThumbs": {
+            "calls": 7,
+            "inclMs": 0.25499999942258,
+            "selfMs": 0.2050000000745058,
+            "topMs": 0.25499999942258
+           }
+          }
+         }
+        ],
+        "nullMs": [
+         0,
+         0
+        ]
+       },
+       "loaf": {
+        "count": 15,
+        "totalMs": 8080.179999999236,
+        "blockingMs": 7226.094999999999,
+        "maxMs": 1058.1399999996647,
+        "supported": true
+       },
+       "cdp": {
+        "LayoutCount": 48,
+        "RecalcStyleCount": 80,
+        "LayoutDuration": 0.003233999999999999,
+        "RecalcStyleDuration": 0.010741999999999998,
+        "ScriptDuration": 7.955939,
+        "TaskDuration": 7.989631,
+        "JSHeapUsedSize": 3088960,
+        "Nodes": 834,
+        "JSEventListeners": -103
+       },
+       "memory": null,
+       "errors": []
+      }
+     ],
+     "iterations": 8,
+     "error": null,
+     "summary": {
+      "n": 32,
+      "mean": 22.296093749959255,
+      "stddev": 117.2956251537835,
+      "min": 1.3999999999068677,
+      "max": 665.0849999999627,
+      "median": {
+       "estimate": 1.5499999998137355,
+       "lo": 1.5098750000121075,
+       "hi": 1.5949999997392297
+      },
+      "p95": {
+       "estimate": 1.7592500001657754,
+       "lo": 1.6736812499997906,
+       "hi": 665.0849999999627
+      },
+      "mad": 0.0800000000745058,
+      "outlierFraction": 0.03125
+     }
+    }
+   ],
+   "roundLoad": [
+    {
+     "round": 0,
+     "order": [
+      "ui/hd-layer-toggle?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.44499999983236194,
+     "hostCpuBusy": 0.12248287893691656,
+     "freeMemGiB": 19.8
+    },
+    {
+     "round": 1,
+     "order": [
+      "ui/hd-layer-toggle?lib=/bench/browser/builds/ca0823c/index.js"
+     ],
+     "calibrationMs": 0.4450000002980232,
+     "hostCpuBusy": 0.1733189232164375,
+     "freeMemGiB": 19.84
+    }
+   ]
+  }
+ ]
+}
