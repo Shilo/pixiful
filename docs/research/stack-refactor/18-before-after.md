@@ -326,3 +326,83 @@ Buffers and GPU are MiB above the blank editor. "At the end" is after the idle p
 - WebGL 2 holds 35–59 MiB more video memory than the before build after opening: the document-size art texture (31.6 MiB at 4K; layers are composited in JavaScript, not on the GPU), its drawing buffers and the onion textures when onion skin is on. The after build on Canvas 2D holds about 6 MiB more. The blank after-build editor also starts with about 12 MiB more video memory than the blank before-build editor, on either backend (63 against 51 MiB for the GPU process); the table's deltas leave that out and the totals include it. The first stroke adds 11–14 MiB in every build, which looks like browser compositor memory rather than the editor's.
 - Renderer private bytes track the buffers to within 11 MiB in every row, so no large cache hides outside the buffers in the page's process.
 - In total the after build uses 19–23% more memory than the before build with WebGL 2 (62–134 MiB) and 11% more with Canvas 2D (33–80 MiB). That memory buys the faster frame steps, layer toggles and strokes above. The after build frees the below-active cache and the prefetched frames when its page is hidden (`releaseCaches`), which this script does not exercise.
+
+### Phone pan
+
+Results: `bench/results/regressions/` (`ui-hd-pan-*-mobile-4x`, `profiles/pan-mobile-4x.md`). Setting: 390 × 844 at DPR 3, touch, CPU 4×, WebGL 2 on the hardware GPU. Builds: before (`ca0823c`), after (`final`), `base` (the after code rebuilt, an A/A check) and the fix (`cand4`).
+
+**Cause.** Thread-time profiles of 8 pans at 1080 (3 passes × 5 drags; `bench/browser/variant-profile.mjs`) put the after build's main thread at 124.2 ms per drag against 109.3 ms before. Three costs were the WebGL 2 backend's and the viewport's own:
+
+- The device-to-document lookup tables were keyed on the pan, so every pan move rebuilt both tables and uploaded them whole: 4.1 ms of JS per drag.
+- Over a GPU canvas the top canvas is a transparent vector layer. The viewport cleared it on every frame, even when nothing had been drawn on it: 1.3 ms per drag.
+- That clear dirtied the layer, so the compositor re-rasterized and committed a full DPR-3 canvas each frame: commit, layer update and raster took 9.0 ms per drag against 8.0 ms before.
+
+**Fix.**
+
+- `DeviceMap` (`gpu-shared.ts`) is now a windowed lookup keyed on zoom, document size and screen size. The shaders subtract the pan and a per-axis window offset (`u[10].zw`) before the lookup. A pan inside the window uploads nothing. A pan that leaves it refills only that axis's row, up to 3 × the screen width, centered on the visible offsets. The mapping is unchanged (`floor((device + 0.5 - pan) / zoom)` with an integer pan), so both GPU backends stay 100% exact. Unit tests check the mapping at several zooms and pans, and the upload counts.
+- The viewport clears the vector layer only when the previous frame drew on it. A once-per-context probe on the drawing methods records whether `vector.draw` inked anything. A new e2e test counts the clears and checks that the layer stays blank across zooms and is cleared after the selection ants go away.
+
+**Before → after (thread-time profile, ms per drag, mean of 3 passes):**
+
+| Cost | before | after (`base`) | fix (`cand4`) | after on Canvas 2D |
+| --- | ---: | ---: | ---: | ---: |
+| Main thread, all | 109.3 | 124.2 | 105.8 | 118.1 |
+| Lookup rebuild and upload | 0.0 | 4.1 | 0.1 | 0.0 |
+| Vector-layer clear | 0.1 | 1.3 | 0.3 | 0.3 |
+| Commit, layer update and raster | 8.0 | 9.0 | 5.9 | 9.3 |
+
+The harness's work per frame (7 rounds) agrees but cannot resolve it: at 1080, 1.56 → 1.52 ms, 0.97 [0.83, 1.10], MDE ±22%; at 2160, 1.63 → 1.42 ms, 0.87 [0.69, 0.99], MDE ±30%. Neither is significant after Holm. A/A: 1.02 [0.82, 1.11] and 0.82 [0.66, 0.95]. The before build was 1.27 and 1.41 ms, and the after build forced to Canvas 2D 1.27 and 1.60 ms.
+
+**Left.** The fix brings WebGL 2 pans back to the before build's thread time. What remains over the before build is shared with Canvas 2D, which is why the after build on Canvas 2D is also above it:
+
+- the zen-mode wake on every move (`zen.ts`, 2–5 ms of JS per drag);
+- the input path (`input.ts`, about 2 ms);
+- native event dispatch (+1.5 ms of thread time);
+- the IntersectionObserver that parks editors scrolled out of view (0.7–1.0 ms).
+
+These files belong to other owners and were not changed here. The WebGL 2 draw calls themselves cost about 3.8 ms per drag.
+
+### WebGL 2 warm mount
+
+Results: `bench/results/regressions/` (`ui-mount-unmount-*-1x`, `ui-first-input-*-1x`, `ui-leaks-*`). 8 rounds, 1440 × 900, hardware GPU.
+
+**Cause.** Every mount created a WebGL 2 context and linked its program, and every unmount lost the context. `bench/browser/webgl2-steps.mjs` times each step in Chromium on Windows (ANGLE D3D11), as median ms: getContext 2.7, LINK_STATUS 1.4 (the wait for the link), drawing-buffer resize 0.8 and loseContext 1.3. Those steps cost 4–6 ms per mount and unmount across runs on this busy machine, which accounts for the 4 ms the after build added. A parallel compile (`KHR_parallel_shader_compile`) cannot hide the link, because `getUniformLocation` blocks until the link finishes. Hiding it would need an asynchronous first frame.
+
+**Fix.** A destroyed WebGL 2 backend keeps its canvas, context, program, lookup texture and framebuffer as a spare for 5 s (`SPARE_CONTEXT_MS`), and the next backend created in that window adopts them. Its own textures are deleted, and the drawing buffer keeps its size.
+
+- There is one spare per Pixiful copy, and it is outside the 2-context budget.
+- A spare is not kept when the context is lost, when the page is hidden, or when a spare already exists.
+- It is not adopted when the backend asks for a different `failIfMajorPerformanceCaveat` setting.
+- `releaseSpareContext()` frees it early.
+
+Unit tests cover adoption with no new program, the release, and each case that refuses a spare.
+
+**Before → after:**
+
+| | before | after | fix | fix, Canvas 2D | Ratio fix/after [95% CI] | MDE |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Mount/unmount cycle | 9.84 ms | 15.5 ms | 8.68 ms | 9.27 ms | 0.56 [0.53, 0.64], faster | ±14.6% |
+| Mount to first input | 13.6 ms | 18.3 ms | 13.1 ms | 12.2 ms | 0.71 [0.65, 0.84], not significant after Holm | ±19.8% |
+
+A/A: 1.04 [0.96, 1.15] and 0.97 [0.89, 1.25]. Leak check (50 cycles, 3 repeats): after and fix are identical, with heap +0.90 MiB and DOM nodes back to 0; cycle time 19.25 against 19.07 ms.
+
+**Trade-off.**
+
+- The first mount on a page still pays the full creation, because no spare exists yet: 55.7 ms after, 56.6 ms with the fix and 46.7 ms before.
+- Two editors mounted at once share only one spare.
+- The spare holds its drawing buffer (4 bytes per device pixel of the last editor) for up to 5 s beyond the budget.
+- A Canvas 2D first frame that swaps to WebGL 2 was considered and not taken. It would upload large documents twice, show an inexact stand-in and run two backends at mount.
+
+### First 4K zoom
+
+Results: `bench/results/regressions/explore/ui-hd-zoom-*-zoom-settled-1x`, `profiles/zoom-2160.md`.
+
+**Cause.** The harness, not the zoom. A profile of 8 zooms on a freshly opened 4K document spent 371 ms busy, about 300 ms of it in `composite.ts` with its texture uploads. The after build time-slices the first full recomposite of a newly adopted document (`FrameSource`). `ui-hd-zoom` started zooming after a fixed number of frames, before that recomposite had finished, so its remaining slices landed in the first zoom's frames. The before build composites synchronously while it adopts, so its setup absorbed the same work.
+
+Nothing is created lazily on the first zoom. Once the composite has been presented, the same 8 zooms take 54 ms with no compositing. The windowed lookup does not change zoom cost: thread time is 33.9 ms per 8 zooms on `base` against 35.3 ms with the fix (3 passes each).
+
+**Fix.** `adoptHd` (`bench/browser/variants/ui/_hd.mjs`) now waits for `untilPresented` after it settles, so the HD scenarios time the operation and not the tail of the open. This also changes the first trial of the HD stroke and pan scenarios.
+
+**Before → after.** ui-hd-zoom at 2160, 5 rounds: the after build's p95 drops from 15.04 to 0.28 ms, and its script time per round from 168.6 to 4.86 ms. The before build's p95 is 0.35 ms.
+
+**Trade-off.** The cost has not gone. A 4K document's first recomposite, a few hundred milliseconds of sliced work on this machine, still runs in the frames after it opens. Whatever the user does first (a zoom, a pan or a stroke) shares those frames.
