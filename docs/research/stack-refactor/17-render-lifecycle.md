@@ -23,11 +23,10 @@
 
 ## Off-screen release
 
-- `Viewport` observes its stage with an `IntersectionObserver` (200 px margin).
+- `Viewport` observes its stage with an `IntersectionObserver` (200 px margin) and reports it to its `BackendLifecycle` (`src/ui/render/lifecycle.ts`), which holds the whole lifecycle in this note.
 - When the stage leaves the viewport, a timer of `offscreenMs` (`contextRegistry().offscreenMs`, default 3000) starts. When it fires, the editor parks:
   - It installs Canvas 2D, which draws the current picture at once.
-  - It destroys the GPU backend.
-  - A WebGL editor adds its key to the registry's `reserved` set; so does one whose backend stands by (lost awaiting a restore, or a too-large screen). A lost context released this way counts as restored, so the editor takes a new one on return (one of its retries).
+  - It releases the GPU backend through its `GpuProvider` for `park`. The WebGL 2 provider first adds the editor's key to the registry's `reserved` set, then frees the context without keeping it spare; so does an editor whose backend stands by (lost awaiting a restore, or a too-large screen). A lost context released this way, or by a hidden page, counts as restored, so the editor takes a new one on return or show (one of its retries).
   - It stops prefetch.
 - `acquireContext` counts other editors' reservations against the budget only for editors out of view. Editors in view win: one that needs a slot takes over the oldest reservation, and that editor competes again when it returns. The budget of 2 live contexts holds.
 - An editor refused for the budget registers with `waitForContext` and tries again (in a microtask) whenever a slot or reservation is freed.
@@ -39,7 +38,7 @@
 
 - `ViewportInput.busy` is true during a stroke, host gesture, pan or pinch. `onIdle` fires when the last pointer ends.
 - A loss still demotes at once. The stroke continues on Canvas 2D from the same JS composite, so every pointer event is painted.
-- `tryGpu`, an arriving WebGPU backend (`adoptWebGPU` holds it) and an unpark all wait for `onIdle`.
+- `tryGpu`, an arriving WebGPU backend (`adoptWebGPU` holds it) and an unpark all wait for `onIdle` (`BackendLifecycle.gestureEnded`).
 - e2e: a WebGL context is lost mid-stroke and restored mid-stroke. Every pixel of the stroke is painted, Canvas 2D shows the stroke so far without a blank frame, and WebGL 2 returns only after `pointerup`.
 
 ## Cache release
@@ -132,7 +131,7 @@ A one-texel source scaled to whole device pixels has no edge to round. The grid 
 3. **Re-insert.** A re-inserted WebGPU editor takes no WebGL stand-in slot. It is remembered by `contextKey` in the registry's `webgpu` set. e2e: the peak WebGL count is 0 and the renderers shown never include `webgl2`.
 4. **Giving up.** Giving up WebGPU clears `gpuAllowed` when the WebGL refusal is a caveat or unsupported, so `auto` asks for no more contexts.
 5. **WebGL 2 retries exhausted.** The editor moves to WebGPU.
-6. **Screen checks.** `checkGpuScreen` also requires `gpu.fits(doc)`. There is no e2e: documents stop at 4096, and every test browser's texture limit is at least 4096.
+6. **Screen checks.** `screenResized` (then `checkGpuScreen`) also requires `gpu.fits(doc)`. There is no e2e: documents stop at 4096, and every test browser's texture limit is at least 4096.
 7. **Errors and uploads.**
    - `uncapturederror` is watched once per device, not per editor: an error cannot be traced to the editor that caused it, so it is logged once per page and the shared device is destroyed once. Every editor on it then takes the device-loss path.
    - The two creation error scopes are popped in the task that pushed them (no await in between), so concurrent creations on the shared device do not nest.
@@ -140,6 +139,15 @@ A one-texel source scaled to whole device pixels has no edge to round. The grid 
    - Rectangles at least 75% of the width upload whole rows.
    - Packed uploads go in chunks of at most 4 MiB.
 8. **Readback.** A presented-canvas readback (`readPresented`) is checked in the pixel-mapping e2e for WebGL 2 and WebGPU. [15](15-webgpu-backend.md) now describes `copyTextureToTexture` correctly.
+
+## Round-2 review fixes and the lifecycle extraction
+
+- **Blank editor from a hidden spare.** A WebGL 2 context standing by hidden (a screen larger than the texture limit) was kept spare on removal with its layer still `display: none`; the next editor adopted it and showed nothing. A hidden layer keeps no spare, an adopted spare is shown, and the mount path shows its GPU backend as `install` does. e2e: `render-backends.spec.ts`, unit: `webgl2.test.ts`.
+- **Below-active cache rebuilt after release.** A full recomposite chose its split once; a release between its bands was undone by the remaining bands and never re-armed. Releasing now clears the split of the job in flight. Unit: `frame-source.test.ts`.
+- **Ink drawn between frames.** The vector layer over a GPU canvas is cleared when the last frame or anything since (a host overlay drawing late) left ink. e2e: `render-backends.spec.ts`.
+- **Stuck on Canvas 2D after a loss and a hidden page.** Suspending now treats a lost context awaiting its restore as released, as parking does, so the editor gets a context again on show. e2e: `render-lifecycle.spec.ts`.
+- **Spares.** A page-level `visibilitychange` listener (registered once in `webgl2.ts`) loses the spare when the page hides, whichever editors remain; an editor moving to WebGPU or suspended releases only its own context, never another editor's spare.
+- **Extraction.** The lifecycle moved out of `Viewport` into `BackendLifecycle` (`lifecycle.ts`) behind a narrow `LifecycleHost`, and the GPU-kind branches into one `GpuProvider` per kind; the WebGL 2 provider owns the spare and reservation policy, so a parked editor's reservation no longer depends on being made before `destroy()`. Behavior is unchanged: the e2e suites above pass as before, and `render-lifecycle.test.ts` covers the state machine in Node with fake backends.
 
 ## Not done
 

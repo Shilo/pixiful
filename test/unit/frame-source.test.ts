@@ -415,6 +415,38 @@ describe("FrameSource cache policy", () => {
     expect(same(source.comp.bytes(), editor.doc.composite(editor.displayFrameId).bytes())).toBe(true);
   });
 
+  it("does not rebuild the below-active cache after a release that fires while a time-sliced recomposite is in flight", () => {
+    let t = 0;
+    let ticking = false;
+    const timer = manualTimer();
+    // 1024 rows are 16 bands; a clock that moves 7 ms per read lets only a few run per frame.
+    const doc = new PixelDocument({ width: 64, height: 1024, history: { maxBytes: 0 } });
+    doc.addLayer();
+    for (const l of doc.layers) for (const f of doc.frames) doc.cel(l.id, f.id).data.fill(0x80102030);
+    const editor = new Editor(doc);
+    editor.setActiveLayer(doc.layers[1]!.id);
+    const source = new FrameSource(editor, () => (ticking ? (t += 7) : t), () => () => {}, { later: timer.later, deviceMemory: 8 });
+    const { b } = recorder();
+    source.alloc(b);
+    while (source.busy || source.pending) source.update(b);
+    expect(source.holdsBelow).toBe(true);
+    // A full recomposite (a frame step, a layer shown above) starts just before the keep window ends.
+    t = FrameSource.BELOW_KEEP_MS - 20;
+    ticking = true;
+    source.invalidate(null);
+    source.update(b);
+    expect(source.busy).toBe(true);
+    // The release fires between two of its frames.
+    t = FrameSource.BELOW_KEEP_MS + 1;
+    timer.fire();
+    expect(source.holdsBelow).toBe(false);
+    // The remaining bands do not build it again (no timer would release it), and the picture stays exact.
+    while (source.busy) source.update(b);
+    expect(source.holdsBelow).toBe(false);
+    expect(timer.armed).toBe(false);
+    expect(same(source.comp.bytes(), editor.doc.composite(editor.displayFrameId).bytes())).toBe(true);
+  });
+
   it("releases the below-active cache of the frame a step to a prefetched frame leaves", () => {
     const { editor, source, b, idle } = belowSetup(3);
     edit(editor, source, b);

@@ -222,6 +222,21 @@ test("a WebGL editor lost (awaiting its restore) when it parks gets WebGL 2 back
   await expect.poll(() => rendererOf(page, "#second")).toBe("webgl2");
 });
 
+test("a WebGL editor lost (awaiting its restore) when the page hides gets WebGL 2 back when it shows", async ({ page }) => {
+  await captureContexts(page);
+  await openDoc(page, "webgl2");
+  test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
+  expect(await rendererOf(page)).toBe("webgl2");
+  await loseContext(page, "loseContext");
+  await expect.poll(() => rendererOf(page)).toBe("canvas2d");
+  // Hidden before any restore: the lost context is released, so a new one on show counts as that restore.
+  await setHidden(page, true);
+  await setHidden(page, false);
+  await expect.poll(() => rendererOf(page)).toBe("webgl2");
+  await settle(page);
+  expect(await screenAtDoc(page, 1, 1)).toEqual([255, 255, 255, 255]);
+});
+
 test("a context lost mid-stroke: Canvas 2D takes over at once, the stroke goes on, and WebGL 2 returns only after pointer-up", async ({ page }) => {
   await captureContexts(page);
   await openDoc(page, "webgl2");
@@ -537,7 +552,7 @@ test("a WebGPU backend whose device is lost while it is held for a stroke is not
   await page.waitForTimeout(200);
   await page.mouse.up();
   await expect.poll(() => rendererOf(page)).toBe("webgpu");
-  const lost = await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { ws: { viewport: { backend: { lost?: boolean } } } }).ws.viewport.backend.lost);
+  const lost = await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { ws: { viewport: { life: { backend: { lost?: boolean } } } } }).ws.viewport.life.backend.lost);
   expect(lost).toBe(false);
   // It draws: the stroke shows on screen.
   expect((await screenAtDoc(page, 20, 5)).slice(0, 3)).not.toEqual([255, 255, 255]);

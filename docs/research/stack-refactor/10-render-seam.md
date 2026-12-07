@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `view-model.ts` | zoom, unrounded origin, rounded pan, DPR, backing size, fit, refit, centre, zoom steps, view save and restore | none |
 | `plan.ts` | `FramePlan`: the pixel layer as data (size, transform, checker cell, grid, onion, shadow, edge, theme strings), `samePixels` | none |
-| `frame-source.ts` | the JS composite (`Compositor`, dirty rectangles, time-sliced full recomposites that keep the old picture), host display pictures and `sampleDisplay`, playback cache policy, onion neighbours, and `layerStack()` for later GPU compositing | none |
+| `frame-source.ts` | the JS composite (`Compositor`, dirty rectangles, time-sliced full recomposites that keep the old picture), host display pictures and `sampleDisplay`, playback cache policy, onion neighbours, and `layerStack()` for later GPU compositing (since removed until GPU compositing's trigger is met, [08](08-decision.md)) | none |
 | `backend.ts` | `RenderBackend`, `backendChain` / `chooseBackend`, the `renderer` preference and `?pixiful-renderer=` | none |
 | `canvas2d.ts` | the Canvas 2D backend | lazy (offscreen canvases made through an injectable factory) |
 | `vector.ts` | the shared vector pass: overhang, ants, mirror axes, host overlays (isolation unchanged), cursor, rulers | draws on a given context |

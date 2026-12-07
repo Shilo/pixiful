@@ -4,9 +4,9 @@
  * playback frames copied into the artwork texture.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BackendRefused, contextRegistry, reserveContext, type ContextRegistry } from "../../src/ui/render/backend.js";
+import { BackendRefused, CONTEXT_REGISTRY_KEY, contextRegistry, reserveContext, type ContextRegistry } from "../../src/ui/render/backend.js";
 import { makePlan, type PixelTheme } from "../../src/ui/render/plan.js";
-import { releaseSpareContext, WebGL2Backend } from "../../src/ui/render/webgl2.js";
+import { releaseSpareContext, WebGL2Backend, webgl2Provider } from "../../src/ui/render/webgl2.js";
 
 interface FakeGl {
   calls: Array<[string, unknown[]]>;
@@ -24,6 +24,8 @@ const MAX_VIEWPORT_DIMS = 0x0d3a;
 const UNMASKED_RENDERER_WEBGL = 0x9246;
 
 let fake: FakeGl;
+/** `visibilitychange` listeners on the fake document. */
+let onVisibility: Array<() => void> = [];
 
 /** A context that records every call; constants are their names, objects are fresh tokens. */
 function fakeContext(canvas: { width: number; height: number }): unknown {
@@ -91,7 +93,11 @@ beforeEach(() => {
     calls: [], linkOk: true, drawingBufferWidth: Infinity, drawingBufferHeight: Infinity, extensions: [], lost: false,
     params: { [RENDERER]: "WebKit WebGL", [MAX_TEXTURE_SIZE]: 4096, [MAX_VIEWPORT_DIMS]: [4096, 4096], [UNMASKED_RENDERER_WEBGL]: "ANGLE (NVIDIA GeForce)" },
   };
-  (globalThis as Record<string, unknown>).document = { createElement: element };
+  onVisibility = [];
+  (globalThis as Record<string, unknown>).document = {
+    createElement: element,
+    addEventListener: (type: string, fn: () => void) => void (type === "visibilitychange" && onVisibility.push(fn)),
+  };
 });
 
 afterEach(() => {
@@ -289,7 +295,7 @@ describe("WebGL2Backend", () => {
     expect(names()).toContain("createProgram");
   });
 
-  it("does not keep a lost context, a context of a hidden page or a parked editor, or reuse one created to other terms", () => {
+  it("does not keep a lost context, a context of a hidden page or one released without keeping, or reuse one created to other terms", () => {
     const registry = contextRegistry({});
     const a = create({ registry });
     fake.lost = true;
@@ -303,15 +309,12 @@ describe("WebGL2Backend", () => {
     expect(names().filter((n) => n === "loseContext")).toHaveLength(1);
     expect(registry.live.size).toBe(0);
     delete (globalThis as { document: { visibilityState?: string } }).document.visibilityState;
-    // A parked editor keeps a reservation, which already stands for its context: no spare too.
-    const key = {};
-    const parked = create({ registry, key });
-    reserveContext(key, registry);
+    // Released without keeping it (a parked, suspended or replaced editor; see `webgl2Provider`).
+    const parked = create({ registry });
     fake.calls.length = 0;
-    parked.backend.destroy();
+    parked.backend.destroy(false);
     expect(names()).toContain("loseContext");
     expect(registry.spares?.size ?? 0).toBe(0);
-    registry.reserved!.clear();
     create({ registry }).backend.destroy();
     fake.calls.length = 0;
     create({ refuseCaveat: true, registry });
@@ -336,6 +339,60 @@ describe("WebGL2Backend", () => {
     expect(() => create({ registry })).toThrow(BackendRefused);
   });
 
+  it("keeps no spare of a canvas standing by hidden, and shows a spare it adopts", () => {
+    const registry = contextRegistry({});
+    // Standing by under Canvas 2D (a screen too large for it): hidden and shrunk to 1 × 1.
+    const standing = create({ registry });
+    standing.backend.setVisible(false);
+    fake.calls.length = 0;
+    standing.backend.destroy();
+    expect(names()).toContain("loseContext");
+    expect(registry.spares?.size ?? 0).toBe(0);
+    expect(registry.live.size).toBe(0);
+    // A spare whose layer was hidden after it was kept is shown again by the editor adopting it.
+    const removed = create({ registry });
+    removed.backend.destroy();
+    expect(registry.spares?.size).toBe(1);
+    const layer = (removed.backend as unknown as { layer: { style: { display?: string } } }).layer;
+    layer.style.display = "none";
+    const next = create({ registry });
+    expect((next.backend as unknown as { layer: unknown }).layer).toBe(layer);
+    expect(layer.style.display).toBe("");
+  });
+
+  it("loses the spare when the page hides, whichever editors remain", () => {
+    const registry = contextRegistry({});
+    create({ registry }); // an editor that stays (on WebGPU or Canvas 2D it would not release anything)
+    create({ registry }).backend.destroy();
+    expect(registry.spares?.size).toBe(1);
+    fake.calls.length = 0;
+    (globalThis as { document: { visibilityState?: string } }).document.visibilityState = "hidden";
+    for (const fn of onVisibility) fn();
+    expect(names()).toEqual(["loseContext"]);
+    expect(registry.spares?.size).toBe(0);
+    expect(registry.live.size).toBe(1);
+  });
+
+  it("provider: keeps a spare only for a removed editor, and reserves a parked editor's slot before freeing its context", () => {
+    const registry = contextRegistry(); // the provider uses the page's registry
+    const key = {};
+    const provider = webgl2Provider(host(), () => ({}) as CanvasRenderingContext2D, false, key);
+    for (const why of ["park", "suspend", "replaced"] as const) {
+      const gpu = provider.create(40, 30, true);
+      fake.calls.length = 0;
+      provider.release(gpu, why);
+      expect(names()).toContain("loseContext");
+      expect(registry.spares?.size ?? 0).toBe(0);
+      expect(registry.reserved?.has(key) ?? false).toBe(why === "park");
+      provider.unreserve!();
+    }
+    expect(registry.live.size).toBe(0);
+    provider.release(provider.create(40, 30, true), "remove");
+    expect(registry.spares?.size).toBe(1);
+    releaseSpareContext();
+    delete (globalThis as Record<symbol, unknown>)[CONTEXT_REGISTRY_KEY];
+  });
+
   it("gives the spare's slot to a parked editor returning to a full budget", () => {
     const registry = contextRegistry({});
     registry.budget = 3;
@@ -344,7 +401,7 @@ describe("WebGL2Backend", () => {
     const parked = create({ registry, key });
     const removed = create({ registry });
     reserveContext(key, registry); // parked: its slot is reserved, its context released
-    parked.backend.destroy();
+    parked.backend.destroy(false);
     removed.backend.destroy(); // kept spare
     registry.budget = 2; // a host lowers the budget: the drawing editor and the spare fill it
     expect(registry.live.size).toBe(2);

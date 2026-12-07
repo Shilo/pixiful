@@ -613,3 +613,65 @@ test("over a GPU canvas the vector layer is cleared only after a frame drew on i
   // Every opaque artwork pixel still shows exactly.
   expect((await opaqueMismatches(page)).wrong).toBe(0);
 });
+
+test("over a GPU canvas, ink a host overlay drew between frames is cleared by the next frame", async ({ page }) => {
+  await openWith(page, "webgl2");
+  test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
+  expect(await rendererOf(page)).toBe("webgl2");
+  // An overlay that keeps its context and draws on it later (as one finishing after an image decodes).
+  await page.evaluate(async () => {
+    const el = document.querySelector("pixiful-editor") as unknown as { getController(): Promise<{ addOverlay(o: unknown): () => void; invalidateOverlays(): void }> };
+    const c = await el.getController();
+    const w = window as unknown as { late?: CanvasRenderingContext2D; ctl: typeof c };
+    w.ctl = c;
+    c.addOverlay({ render: ({ ctx }: { ctx: CanvasRenderingContext2D }) => void (w.late = ctx) });
+    c.invalidateOverlays();
+  });
+  await settle(page);
+  const topAlpha = () => page.evaluate(() => {
+    const cv = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    return cv.getContext("2d")!.getImageData(5, 5, 1, 1).data[3];
+  });
+  expect(await topAlpha()).toBe(0);
+  await page.evaluate(() => {
+    const ctx = (window as unknown as { late: CanvasRenderingContext2D }).late;
+    ctx.fillStyle = "red";
+    ctx.fillRect(0, 0, 20, 20);
+  });
+  expect(await topAlpha()).toBe(255);
+  // The next frame (its overlays draw nothing) clears it.
+  await page.evaluate(() => (window as unknown as { ctl: { invalidateOverlays(): void } }).ctl.invalidateOverlays());
+  await settle(page);
+  expect(await topAlpha()).toBe(0);
+});
+
+test("an editor that adopts the spare context of one whose WebGL 2 stood by hidden shows its artwork", async ({ page }) => {
+  await openWith(page, "webgl2");
+  const max = await page.evaluate(() => (document.createElement("canvas").getContext("webgl2")?.getParameter(0x0d33) as number | undefined) ?? 0);
+  test.skip(!max || max > 16384, "No WebGL 2, or a texture limit too large to exceed.");
+  const dpr = await page.evaluate(() => devicePixelRatio);
+  const add = (id: string, css: string) => page.evaluate(async ([id, css]) => {
+    const el = document.createElement("pixiful-editor") as HTMLElement & { options: object; ready: Promise<void> };
+    el.id = id;
+    el.style.cssText = css;
+    el.options = { width: 8, height: 8 };
+    document.body.append(el);
+    await el.ready;
+  }, [id, css] as const);
+  const layerDisplay = (sel: string) => page.evaluate((sel) => {
+    const stage = document.querySelector(sel)!.shadowRoot!.querySelector(".stage")!;
+    const layer = stage.querySelector(":scope > div[aria-hidden]") as HTMLElement | null;
+    return layer ? getComputedStyle(layer).display : null;
+  }, sel);
+  // A stage wider than the texture limit: WebGL 2 is created, then stands by hidden under Canvas 2D.
+  await add("wide", `position:fixed;left:0;top:0;width:${Math.ceil((max + 64) / dpr)}px;height:200px;z-index:50`);
+  await settle(page);
+  expect(await rendererOf(page, "#wide")).toBe("canvas2d");
+  expect(await layerDisplay("#wide")).toBe("none");
+  await page.evaluate(() => document.querySelector("#wide")!.remove());
+  // The next editor gets WebGL 2 with a visible canvas, whether or not a context was kept spare.
+  await add("next", "position:fixed;left:0;top:0;width:300px;height:200px;z-index:50");
+  await settle(page);
+  expect(await rendererOf(page, "#next")).toBe("webgl2");
+  expect(await layerDisplay("#next")).toBe("block");
+});

@@ -32,7 +32,7 @@
   - Creation never blocks the first frame: the editor draws with Canvas 2D at once and swaps to the GPU backend when it is ready (WebGPU's device takes 80–130 ms).
 - Stability: a page-wide registry (one per page, keyed on a global symbol so separate bundles share it) budgets live WebGL contexts at 4 by default; editors release their context when disconnected. On context loss the backend demotes to Canvas 2D at once; it retries the GPU backend only after a restore while the page is visible, at most twice per session.
 - No rendering library (PixiJS, three.js, regl or similar). This follows from the zero-runtime-dependency rule and the embedding requirement, not from a benchmark: none was measured. A scene-graph renderer would add tens of KiB gzip and its own context and texture management, while what Pixiful needs from the GPU is one textured quad with a nearest-neighbor lookup, a checker and a grid (about 4 KiB per backend here).
-- GPU layer compositing: **not now**. It changes exported bytes or loses exactness, and doubles memory on phones. The frame source keeps `layerStack()` so it can be added. Revisit when 4K, many-layer documents become a primary use case on desktop and the owner accepts integer compositing for exports.
+- GPU layer compositing: **not now**. It changes exported bytes or loses exactness, and doubles memory on phones. The frame source's `layerStack()` hook for it was removed (7 December 2026) until this trigger is met. Revisit when 4K, many-layer documents become a primary use case on desktop and the owner accepts integer compositing for exports.
 
 ### D2. Large documents: exact, faster JS compositing, time-sliced
 
