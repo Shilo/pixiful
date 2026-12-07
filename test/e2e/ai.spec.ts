@@ -1650,6 +1650,38 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(ed.locator(".ai-go .ai-label")).toHaveText("Generate");
   });
 
+  test("tips show for focus the person moves, never for focus the editor moves, and never over a message (M6)", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    const tip = ed.locator(".app > .tip");
+    // A popover opened with Enter moves focus into it: no tip pops over its rows.
+    await options(page).focus();
+    await page.keyboard.press("Enter");
+    await expect(ed.locator(".options-pop")).toBeVisible();
+    await page.waitForTimeout(150);
+    await expect(tip).toBeHidden();
+    // Tab is the person's own move: its tip shows.
+    await page.keyboard.press("Tab");
+    await expect(tip).toBeVisible();
+    await page.keyboard.press("Escape");
+    // A message in the toast lane: a hover tip that would cover it goes to the other side, or doesn't show.
+    await page.evaluate(async () => {
+      const ws = await (document.querySelector("pixiful-editor") as unknown as { workspace(): Promise<{ notify(m: string): void }> }).workspace();
+      ws.notify("No changes to keep.");
+    });
+    const toast = ed.locator(".feedback > :not([hidden])").filter({ hasText: "No changes to keep." });
+    await expect(toast).toBeVisible();
+    for (const control of [ed.locator(".ai-go"), ed.locator(".ai-chip")]) {
+      await control.hover();
+      await page.waitForTimeout(700);
+      if (await tip.isVisible()) {
+        const [a, b] = [(await tip.boundingBox())!, (await toast.boundingBox())!];
+        expect(a.x >= b.x + b.width || a.x + a.width <= b.x || a.y >= b.y + b.height || a.y + a.height <= b.y).toBe(true);
+      }
+      await page.mouse.move(5, 450);
+    }
+  });
+
   test("a running action outlines the same area its armed outline showed (M5)", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await start(page, (req) => (req.method === "POST" ? "hang" : jobs()(req)));

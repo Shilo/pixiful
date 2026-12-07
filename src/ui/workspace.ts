@@ -1438,8 +1438,10 @@ export class Workspace {
 
   /**
    * Tooltips: a control's `data-tip` ("Name|Shortcut|One line") shows beside it
-   * after a short hover, or at once on keyboard focus. Touch has no hover, so
-   * nothing shows there; every control keeps its accessible name.
+   * after a short hover, or at once when the person moves focus with the keyboard
+   * (Tab, the arrows, Home, End), never when the editor moves it (a popover opening,
+   * after Keep). Touch has no hover, so nothing shows there; every control keeps
+   * its accessible name. A tip never covers a message in the toast lane.
    */
   private bindTips(): void {
     const el = this.els.tip;
@@ -1447,6 +1449,8 @@ export class Workspace {
     let timer = 0;
     let shown: HTMLElement | null = null;
     let lastHide = 0;
+    /** The last key moved focus: the focus that follows is the person's own. */
+    let keyNav = false;
     const hide = () => {
       clearTimeout(timer);
       if (shown) lastHide = performance.now();
@@ -1476,8 +1480,18 @@ export class Workspace {
         y = a.bottom - box.top + 8;
         if (y + hh > box.height - 8) y = a.top - box.top - hh - 8;
       }
-      el.style.left = `${Math.round(Math.max(8, Math.min(box.width - w - 8, x)))}px`;
-      el.style.top = `${Math.round(Math.max(8, Math.min(box.height - hh - 8, y)))}px`;
+      // Clear of a message in the toast lane: the other side of the control, else no tip.
+      const left = Math.max(8, Math.min(box.width - w - 8, x));
+      const fit = (top: number) => Math.max(8, Math.min(box.height - hh - 8, top));
+      const covers = (top: number) => [...this.els.feedback.children].some((c) => {
+        const r = (c as HTMLElement).offsetHeight ? c.getBoundingClientRect() : null;
+        return !!r && r.left - box.left < left + w && r.right - box.left > left && r.top - box.top < top + hh && r.bottom - box.top > top;
+      });
+      let top = fit(y);
+      if (covers(top)) top = fit(y > a.top - box.top ? a.top - box.top - hh - 8 : a.bottom - box.top + 8);
+      if (covers(top)) return void (el.hidden = true);
+      el.style.left = `${Math.round(left)}px`;
+      el.style.top = `${Math.round(top)}px`;
       shown = target;
     };
     const find = (ev: Event) => ((ev.composedPath()[0] as HTMLElement | undefined)?.closest?.("[data-tip]") as HTMLElement | null) ?? null;
@@ -1493,15 +1507,24 @@ export class Workspace {
     const focus = (ev: FocusEvent) => {
       const target = find(ev);
       hide();
-      if (target?.matches(":focus-visible")) show(target);
+      if (keyNav && target?.matches(":focus-visible")) show(target);
     };
+    // Window-wide, so a Tab into the editor from the page counts too.
+    const key = (ev: KeyboardEvent) => void (keyNav = /^(Tab|Arrow|Home$|End$)/.test(ev.key));
+    const press = () => void (keyNav = false);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("pointerdown", press, true);
     app.addEventListener("pointerover", over);
     app.addEventListener("pointerleave", hide);
     app.addEventListener("pointerdown", hide, true);
     app.addEventListener("focusin", focus);
     app.addEventListener("focusout", hide);
     app.addEventListener("keydown", hide, true);
-    this.disposers.push(() => clearTimeout(timer));
+    this.disposers.push(() => {
+      clearTimeout(timer);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("pointerdown", press, true);
+    });
   }
 
   /** True once the document holds any pixels (it decides whether Export is the primary action). */
