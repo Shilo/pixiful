@@ -1691,6 +1691,31 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await context.close();
   });
 
+  test("at 1280 an armed action without words keeps its price and Apply where the price and Generate stand", async ({ page }, info) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    await art(page);
+    const ed = shadow(page);
+    const box = async (sel: string) => (await ed.locator(sel).boundingBox())!;
+    const generate = await box(".ai-bar .ai-go");
+    const bar = await box(".ai-bar");
+    await options(page).click();
+    const more = ed.getByRole("button", { name: "More" });
+    if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+    await ed.getByRole("radio", { name: "Reduce colors…" }).click();
+    await page.keyboard.press("Escape");
+    await expect(ed.locator(".ai-bar .ai-go")).toHaveAccessibleName(/^Apply/);
+    await expect(prompt(page)).toBeHidden();
+    // Live: Apply ended 284 px short of the bar's end, away from where Generate sits.
+    const apply = await box(".ai-bar .ai-go");
+    expect(Math.abs(apply.x - generate.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(apply.width - generate.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(apply.x + apply.width - (bar.x + bar.width))).toBeLessThanOrEqual(1);
+    const fee = await box(".ai-bar .ai-fee");
+    expect(apply.x - (fee.x + fee.width)).toBeLessThanOrEqual(8);
+    await page.screenshot({ path: info.outputPath("1280-armed.png") });
+  });
+
   for (const width of [375, 280]) {
     test(`at ${width} px one result keeps the words in the bar beside its buttons, with no empty stretch`, async ({ page }) => {
       await page.setViewportSize({ width, height: 600 });
