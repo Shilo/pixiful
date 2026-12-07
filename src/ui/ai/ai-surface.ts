@@ -190,7 +190,7 @@ class Surface implements AiSurface {
   /** "Describe what you want first.": said in the empty field's placeholder, in red. */
   private hint: string | null = null;
   private moreOpen = false;
-  /** Compact layouts: the result thumbnails are open as a sheet above the dock. */
+  /** Every result is open from the count: a sheet above the dock (compact) or a grid by the bar (wide). */
   private sheet = false;
   /** Frame results: the frame shown when stepping, and whether they loop. */
   private frameAt = 0;
@@ -1963,12 +1963,15 @@ class Surface implements AiSurface {
     ];
   }
 
-  /** Compact layouts: the result thumbnails open (or close) as a sheet above the dock; the current one takes focus. */
+  /**
+   * The count opens (or closes) every result: a sheet above the dock on compact layouts, a grid by the bar
+   * on wide ones (round 6 QA, F3); the current one takes focus.
+   */
   private openSheet(on: boolean): void {
-    if (!this.compact() || this.entries.length < 2) on = false;
+    if (this.entries.length < 2) on = false;
     this.sheet = on;
     this.renderBar();
-    if (on) void this.stripLoad?.then(() => this.host.app.querySelector<HTMLElement>('.ai-sheet [aria-selected="true"]')?.focus({ preventScroll: true }));
+    if (on) void this.stripLoad?.then(() => this.host.app.querySelector<HTMLElement>(':is(.ai-sheet, .ai-grid) [aria-selected="true"]')?.focus({ preventScroll: true }));
   }
 
   /**
@@ -2162,7 +2165,6 @@ class Surface implements AiSurface {
    */
   private syncStrip(): void {
     const compact = this.compact();
-    if (!compact) this.sheet = false;
     // While another run works, the results stay with a pending thumbnail at the end (round 6, A3).
     const pending = this.phase === "running";
     if (!this.active || this.phase === "idle" || this.entries.length + +pending < 2 || (compact && !this.sheet)) {
@@ -2191,7 +2193,7 @@ class Surface implements AiSurface {
       this.stripEntries = this.entries;
       this.stripRasters = this.entries.map((e) => this.thumb(e.outcome, e.outcome.candidates[e.outcome.output === "frames" ? 0 : e.index]?.raster));
     }
-    this.strip.sync(this.stripRasters, this.at, this.sheet, pending);
+    this.strip.sync(this.stripRasters, this.at, this.sheet && (compact || "grid"), pending);
   }
 
   /**

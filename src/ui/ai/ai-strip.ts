@@ -53,6 +53,8 @@ export const STRIP_CSS = /* css */ `
   background: var(--pixiful-surface-solid); border-radius: 16px; box-shadow: var(--pixiful-shadow-pop); z-index: 20;
 }
 .ai-sheet .ai-thumb { width: 44px; height: 44px; }
+/* Wide: the count opens every result as a grid by the bar, up to 8 across (round 6 QA, F3). */
+.ai-strip.ai-grid { display: grid; grid-template-columns: repeat(var(--cols, 8), auto); max-width: none; overflow: hidden auto; z-index: 20; background: var(--pixiful-surface-solid); box-shadow: var(--pixiful-shadow-pop); mask-image: none !important; }
 @media (prefers-reduced-motion: no-preference) { .ai-strip { animation: pe-fade var(--pixiful-dur) var(--pixiful-ease); } }
 `;
 
@@ -78,8 +80,11 @@ export interface StripHost {
 }
 
 export interface Strip {
-  /** The thumbnails (one raster per result) with `at` current, as a row or a sheet, and a pending one while a run works; rebuilt only when `rasters` or `pending` changes. */
-  sync(rasters: readonly (Raster | undefined)[], at: number, sheet: boolean, pending?: boolean): void;
+  /**
+   * The thumbnails (one raster per result) with `at` current, as a row, a sheet (compact) or a grid by
+   * the bar (wide), and a pending one while a run works; rebuilt only when `rasters` or `pending` changes.
+   */
+  sync(rasters: readonly (Raster | undefined)[], at: number, sheet: boolean | "grid", pending?: boolean): void;
   remove(): void;
   place(): void;
 }
@@ -100,7 +105,7 @@ export function createStrip(host: StripHost): Strip {
     const n = strip.querySelectorAll(".ai-thumb:not(.ai-pending)").length;
     const k = ev.key;
     // In a sheet or two columns ↑ ↓ move a row (staying put at the edge); in a row they step like ← →.
-    const row = strip.matches(".ai-sheet, .ai-col2") ? cols() : 1;
+    const row = strip.matches(".ai-sheet, .ai-grid, .ai-col2") ? cols() : 1;
     const up = row > 1 && at - row < 0 ? at : at - row;
     const down = row > 1 && at + row >= n ? at : at + row;
     const to = k === "ArrowLeft" ? at - 1 : k === "ArrowRight" ? at + 1 : k === "ArrowUp" ? up : k === "ArrowDown" ? down : k === "Home" ? 0 : k === "End" ? n - 1 : null;
@@ -142,8 +147,16 @@ export function createStrip(host: StripHost): Strip {
     strip.classList.remove("ai-col", "ai-col2");
     s.maxHeight = "";
     const b = bar.getBoundingClientRect();
-    placeBeside(strip, host.app, b, true);
     const a = host.app.getBoundingClientRect();
+    if (strip.classList.contains("ai-grid")) {
+      // Asked for: by the bar like a menu, over the art if it must, scrolling past the editor's edge.
+      s.setProperty("--cols", String(Math.min(8, Math.ceil(Math.sqrt(strip.children.length)))));
+      placeBeside(strip, host.app, b, true);
+      s.maxHeight = `${Math.max(3 * 44, s.top ? a.bottom - b.bottom - 16 : b.top - a.top - 16)}px`;
+      strip.setAttribute("aria-orientation", "vertical");
+      return reveal();
+    }
+    placeBeside(strip, host.app, b, true);
     const art = host.art();
     const r = strip.getBoundingClientRect();
     const at = (x: number, y: number): Box => ({ x0: x, y0: y, x1: x + r.width, y1: y + r.height });
@@ -202,7 +215,8 @@ export function createStrip(host: StripHost): Strip {
     const max = sheet ? 0 : col ? strip.scrollHeight - strip.clientHeight : strip.scrollWidth - strip.clientWidth;
     strip.toggleAttribute("data-before", max > 1 && pos > 1);
     strip.toggleAttribute("data-after", max > 1 && pos < max - 1);
-    host.many(max > 1);
+    // The open grid keeps the count that closes it.
+    if (!strip.classList.contains("ai-grid")) host.many(max > 1);
   };
   strip.addEventListener("scroll", edges, { passive: true });
   /**
@@ -219,7 +233,8 @@ export function createStrip(host: StripHost): Strip {
   return {
     sync(rasters, i, sheet, pending = false) {
       at = i;
-      strip.classList.toggle("ai-sheet", sheet);
+      strip.classList.toggle("ai-sheet", sheet === true);
+      strip.classList.toggle("ai-grid", sheet === "grid");
       if (sheet) strip.style.left = strip.style.top = strip.style.bottom = "";
       if (shown !== rasters || waiting !== pending) {
         shown = rasters;
@@ -242,7 +257,7 @@ export function createStrip(host: StripHost): Strip {
       if (bar) watch?.observe(bar);
       place();
       later();
-      if (strip.classList.contains("ai-sheet")) reveal();
+      if (sheet) reveal();
     },
     remove() {
       watch?.disconnect();

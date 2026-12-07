@@ -303,6 +303,41 @@ test.describe("Generate round 6 QA: must fix", () => {
     expect(await sizes()).toEqual([[14, 12], [14, 12]]);
   });
 
+  test("on a wide editor the count opens every result as a grid by the bar; Esc closes it back to the count (F3)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page, jobs(64));
+    const ed = shadow(page);
+    await ed.getByRole("button", { name: "Tool options" }).first().click();
+    await ed.getByRole("radio", { name: "Best", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await generate(page, "a red square");
+    const count = ed.locator(".ai-count");
+    await expect(count).toBeVisible();
+    await expect(count).toHaveAttribute("aria-expanded", "false");
+    await count.click();
+    await expect(count).toHaveAttribute("aria-expanded", "true");
+    const grid = ed.locator(".ai-strip.ai-grid");
+    await expect(grid).toBeVisible();
+    await expect(grid.locator('[aria-selected="true"]')).toBeFocused();
+    // Every result shows at once, inside the grid and the editor.
+    const g = (await grid.boundingBox())!;
+    expect(g.y + g.height).toBeLessThanOrEqual(800);
+    for (const t of await grid.locator(".ai-thumb").all()) {
+      const b = (await t.boundingBox())!;
+      expect(b.x).toBeGreaterThanOrEqual(g.x);
+      expect(b.y + b.height).toBeLessThanOrEqual(g.y + g.height + 0.5);
+    }
+    await page.keyboard.press("ArrowDown");
+    await expect(count).toContainText(/^\d+ of 64/);
+    const at = Number((await count.textContent())!.split(" ")[0]);
+    expect(at).toBeGreaterThan(2);
+    await page.keyboard.press("Escape");
+    await expect(grid).toHaveCount(0);
+    await expect(count).toBeFocused();
+    await expect(count).toHaveAttribute("aria-expanded", "false");
+    expect(await phase(page)).toBe("results");
+  });
+
   test("16 or more results take two columns beside the art (F1, D4)", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await start(page, jobs(16));
