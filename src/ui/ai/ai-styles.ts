@@ -181,8 +181,9 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar .ai-go > svg { display: inline; }
   .app:not(.ctx-top) .ai-bar .ai-go .ai-label { display: none; }
   .app:not(.ctx-top) .ai-bar .ai-plain { padding: 0 8px; }
-  /* Results live in the bar alone: ‹ n of N ›, Before, Try again, Discard and Keep, never the words (ruling 1), centered so both ends match. */
-  .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-prompt { display: none; }
+  /* Results live in the bar alone: ‹ n of N ›, Before, Try again, Discard and Keep, never the words (ruling 1), centered so both ends match.
+     One result has no ‹ ›: the words keep the room, as on a wide bar. */
+  .app:not(.ctx-top) .ai-bar[data-phase="results"]:has(.ai-nav) .ai-prompt { display: none; }
   .app:not(.ctx-top) .ai-bar[data-phase="results"] { justify-content: center; }
   /* An error beside the field shrinks first: the words being fixed stay readable. */
   .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
@@ -195,10 +196,11 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-discard > svg { display: inline; }
   .app:not(.ctx-top) .ai-bar .ai-keep { min-width: 64px; }
   .app:not(.ctx-top) .ai-nav .ai-count { min-inline-size: max(40px, calc(var(--n) * 1ch + 4px)); padding: 0 2px; }
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-prompt { min-inline-size: 0; }
   /* Its popover is a sheet here, so nothing jumps: the bar keeps the room. */
   .ai-ghost { display: none; }
 }
-@container pe (max-width: 300px) { .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(.ai-prev, .ai-next) { display: none; } }
+@container pe (max-width: 300px) { .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(.ai-prev, .ai-next, .ai-prompt) { display: none; } }
 /* The smallest hosts: running shows the state, not the words; an armed chip keeps its ×; Discard drops its word. */
 @container ai-bar (max-width: 330px) {
   .ai-bar[data-phase="running"] .ai-prompt { display: none; }

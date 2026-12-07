@@ -1572,6 +1572,29 @@ test.describe("Generate tool: the live PixelLab run", () => {
     });
   }
 
+  for (const width of [375, 280]) {
+    test(`at ${width} px one result keeps the words in the bar beside its buttons, with no empty stretch`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 600 });
+      await start(page);
+      await generate(page, "a knight");
+      const ctx = shadow(page).locator(".bar.ctx");
+      const keep = ctx.getByRole("button", { name: "Keep" });
+      await expect(keep).toBeInViewport({ ratio: 1 });
+      // No ‹ › to make room for: the words fill the bar as on a wide one (the smallest phone has no room for them).
+      if (width > 300) {
+        await expect(prompt(page)).toBeVisible();
+        await expect(prompt(page)).toHaveValue("a knight");
+        const field = (await prompt(page).boundingBox())!;
+        const first = (await ctx.getByRole("button", { name: "Before" }).boundingBox())!;
+        const bar = (await ctx.boundingBox())!;
+        expect(field.width).toBeGreaterThanOrEqual(100);
+        expect(field.x - bar.x).toBeLessThanOrEqual(12);
+        expect(first.x - (field.x + field.width)).toBeLessThanOrEqual(8);
+      } else await expect(prompt(page)).toBeHidden();
+      expect(await ctx.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    });
+  }
+
   for (const [width, height] of [[375, 812], [280, 280]] as const) {
     test(`on a ${width}×${height} touch screen 64 results keep the bar on screen as 40 px icons, the count and Keep (H1)`, async ({ browser }) => {
       const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width, height }, serviceWorkers: "block" });
