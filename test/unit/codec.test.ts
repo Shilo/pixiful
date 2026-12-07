@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   fromBase64, fromBase64Portable, pipeBytes, StreamLimitError, STREAM_SLICE_BYTES, toBase64, toBase64Portable,
 } from "../../src/core/codec.js";
@@ -210,6 +210,39 @@ describe("project codec compatibility", () => {
       const text = JSON.stringify({ format: "pixel-editor-project", version: 1, width: 2, height: 2, palette: [], layers: [{}], frames: [{}], cels: [cel] });
       await expect(deserializeProject(text)).rejects.toThrow(ProjectFormatError);
     }
+  });
+
+  it("decodes a cel's base64 only when its inflate starts, so at most four decoded cels wait at once", async () => {
+    const d = new PixelDocument({ width: 16, height: 16 });
+    for (let i = 1; i < 40; i++) d.addFrame();
+    d.frames.forEach((f, i) => d.cel(d.layers[0]!.id, f.id).data.fill(0xff000000 + i));
+    const text = await projectToJSON(d);
+    vi.resetModules(); // codec.ts takes the native decoder when it loads
+    const U = Uint8Array as unknown as { fromBase64: (s: string) => Uint8Array };
+    const nativeFrom = U.fromBase64;
+    const NativeD = globalThis.DecompressionStream;
+    // Decoded cels whose inflate has not started yet: each holds its decoded bytes meanwhile.
+    let decoded = 0, inflating = 0, waiting = 0;
+    U.fromBase64 = (s: string) => {
+      waiting = Math.max(waiting, ++decoded - inflating);
+      return nativeFrom.call(Uint8Array, s);
+    };
+    globalThis.DecompressionStream = function (f: CompressionFormat) {
+      inflating++;
+      return new NativeD(f);
+    } as unknown as typeof DecompressionStream;
+    try {
+      const fresh = await import("../../src/core/project.js");
+      const back = await fresh.deserializeProject(text);
+      expect(back.cel(back.layers[0]!.id, back.frames[39]!.id).data[0]).toBe(0xff000000 + 39);
+    } finally {
+      U.fromBase64 = nativeFrom;
+      globalThis.DecompressionStream = NativeD;
+    }
+    expect(decoded).toBe(40);
+    expect(inflating).toBe(40);
+    expect(waiting).toBeGreaterThan(0);
+    expect(waiting).toBeLessThanOrEqual(4);
   });
 
   it("runs at most four compression streams at once, however many cels", async () => {
