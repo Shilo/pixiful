@@ -94,6 +94,11 @@ export interface GpuBackend extends RenderBackend {
    * WebGPU can only read back asynchronously.
    */
   readPixels(x: number, y: number, width: number, height: number): Uint8Array | Promise<Uint8Array>;
+  /**
+   * Draws the last plan to its canvas again and reads the canvas itself back in the same task (through
+   * the canvas format, alpha mode and color space, unlike `readPixels`). For tests.
+   */
+  readPresented(x: number, y: number, width: number, height: number): Uint8Array;
 }
 
 export interface BackendHost {
@@ -249,7 +254,22 @@ export interface ContextRegistry {
   backoffAt?: number;
   /** Editors (by a key that outlives a re-insert) that held a context: back-off does not apply to them. */
   held?: WeakSet<object>;
+  /**
+   * Editors (by the same key) that drew with WebGPU: a re-insert goes back to WebGPU with Canvas 2D
+   * standing in, taking no WebGL context on the way.
+   */
+  webgpu?: WeakSet<object>;
+  /**
+   * How long (ms) an editor's stage stays scrolled out of view before it releases its GPU backend;
+   * `OFFSCREEN_RELEASE_MS` when absent. Hosts and tests may change it.
+   */
+  offscreenMs?: number;
+  /** Slots kept for editors (by key) whose context was released while scrolled out of view. */
+  reserved?: Set<object>;
 }
+
+/** Default of `ContextRegistry.offscreenMs`: long enough that scrolling past an editor keeps its GPU backend. */
+export const OFFSCREEN_RELEASE_MS = 3000;
 
 /** How long after the last eviction signal editors that never held a context keep using Canvas 2D. */
 export const BACKOFF_QUIET_MS = 60_000;
@@ -275,13 +295,30 @@ const clock = (): number => globalThis.performance?.now() ?? Date.now();
  */
 export function acquireContext(owner: object, reg: ContextRegistry = contextRegistry(), key: object = owner, now: number = clock()): boolean {
   if (reg.live.has(owner)) return true;
-  if (reg.live.size >= reg.budget) return false;
+  // Slots kept for editors scrolled out of view count as taken, except by their own editor.
+  const reserved = reg.reserved;
+  const others = (reserved?.size ?? 0) - (reserved?.has(key) ? 1 : 0);
+  if (reg.live.size + others >= reg.budget) return false;
   if (reg.backoff && now - (reg.backoffAt ?? -Infinity) >= BACKOFF_QUIET_MS) reg.backoff = false;
   const held = (reg.held ??= new WeakSet());
   if (reg.backoff && !held.has(key)) return false;
   reg.live.add(owner);
+  reserved?.delete(key);
   held.add(key);
   return true;
+}
+
+/**
+ * Keeps a slot for the editor named `key` while it is scrolled out of view: its context is
+ * released (GPU memory, the browser's context count), but no other editor takes the slot, so it
+ * gets WebGL 2 back when it returns. Ended by its next `acquireContext` or `unreserveContext`.
+ */
+export function reserveContext(key: object, reg: ContextRegistry = contextRegistry()): void {
+  (reg.reserved ??= new Set()).add(key);
+}
+
+export function unreserveContext(key: object, reg: ContextRegistry = contextRegistry()): void {
+  reg.reserved?.delete(key);
 }
 
 export function releaseContext(owner: object, reg: ContextRegistry = contextRegistry()): void {

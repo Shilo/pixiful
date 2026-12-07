@@ -117,6 +117,14 @@ export class ViewportInput {
     return this.hostGesture !== null;
   }
 
+  /** True while a pointer gesture is under way: a stroke, a host gesture, a pan or a pinch. */
+  get busy(): boolean {
+    return this.drawingPointer !== null || this.hostGesture !== null || this.panning !== null || this.pinch !== null;
+  }
+
+  /** Called once input is no longer `busy` after a pointer ends (the façade's deferred swaps). */
+  onIdle: (() => void) | null = null;
+
   /** Ends a host gesture in progress with `cancel(reason)`, exactly once. */
   cancelHostGesture(reason: string): void {
     const g = this.hostGesture;
@@ -433,12 +441,16 @@ export class ViewportInput {
         }
       }
     };
-    on("pointerup", (e) => end(e, false));
-    on("pointercancel", (e) => end(e, true));
+    const ended = (e: PointerEvent, cancel: boolean, reason?: string) => {
+      end(e, cancel, reason);
+      if (!this.busy) this.onIdle?.();
+    };
+    on("pointerup", (e) => ended(e, false));
+    on("pointercancel", (e) => ended(e, true));
     on("lostpointercapture", (e) => {
       // Any contact still tracked here ended without a pointerup (after a normal pointerup it is already gone).
       // Left in place, it would count as a finger that is down and block the next stroke.
-      if (this.drawingPointer === e.pointerId || this.hostGesture?.pointerId === e.pointerId || this.pointers.has(e.pointerId)) end(e, true, "capture-lost");
+      if (this.drawingPointer === e.pointerId || this.hostGesture?.pointerId === e.pointerId || this.pointers.has(e.pointerId)) ended(e, true, "capture-lost");
     });
     on("pointerleave", () => {
       this.hoverClient = null;

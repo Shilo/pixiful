@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LEVELS, ViewModel, nearestLevel } from "../../src/ui/render/view-model.js";
 import { checkerCellDoc, gridReadable, makePlan, readPixelTheme, samePixels, visibleArt, type PixelTheme, type PlanInput } from "../../src/ui/render/plan.js";
 import {
-  acquireContext, AVAILABLE_BACKENDS, BACKOFF_QUIET_MS, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
+  acquireContext, reserveContext, unreserveContext, AVAILABLE_BACKENDS, BACKOFF_QUIET_MS, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
   effectiveRenderer, endBackOff, fitsTexture, genericRenderer, LOSS_RETRIES, softwareRenderer, LossPolicy, parseRenderer, releaseContext,
   rendererOverride, type BackendKind,
 } from "../../src/ui/render/backend.js";
@@ -254,6 +254,28 @@ describe("page-wide WebGL context registry", () => {
     expect(acquireContext(c, reg)).toBe(true);
     reg.budget = 0;
     expect(acquireContext(a, reg)).toBe(false);
+  });
+
+  it("keeps a released slot for an editor scrolled out of view until it takes it back", () => {
+    const reg = contextRegistry({});
+    const [a, b, c, keyA] = [{}, {}, {}, {}];
+    expect(acquireContext(a, reg, keyA)).toBe(true);
+    expect(acquireContext(b, reg)).toBe(true);
+    // Off screen: a releases its context but keeps the slot.
+    reserveContext(keyA, reg);
+    releaseContext(a, reg);
+    expect(acquireContext(c, reg)).toBe(false);
+    // Back on screen, a new backend of the same editor takes it; the reservation ends.
+    const a2 = {};
+    expect(acquireContext(a2, reg, keyA)).toBe(true);
+    expect(reg.reserved!.size).toBe(0);
+    releaseContext(a2, reg);
+    expect(acquireContext(c, reg)).toBe(true);
+    // A removed editor gives its reservation up.
+    releaseContext(c, reg);
+    reserveContext(keyA, reg);
+    unreserveContext(keyA, reg);
+    expect(acquireContext(c, reg)).toBe(true);
   });
 
   it("backs off after an eviction: no new contexts, existing owners keep theirs", () => {

@@ -41,21 +41,21 @@ async function settle(page: Page) {
 }
 
 /** The screen readback hook (WebGPU answers with a promise). */
-type ReadScreen = (x: number, y: number, w: number, h: number) => Uint8ClampedArray | Promise<Uint8ClampedArray>;
+type ReadScreen = (x: number, y: number, w: number, h: number, presented?: boolean) => Uint8ClampedArray | Promise<Uint8ClampedArray>;
 
 /**
  * Reads the whole visible artwork through the screen readback hook and checks every device pixel
  * whose document pixel (by the hit-testing formula) is opaque: it must show that pixel's exact color.
  */
-async function opaqueMismatches(page: Page): Promise<{ zoom: number; checked: number; wrong: number }> {
-  return page.evaluate(async ([w, h]) => {
+async function opaqueMismatches(page: Page, presented = false): Promise<{ zoom: number; checked: number; wrong: number }> {
+  return page.evaluate(async ([w, h, presented]) => {
     const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
     const [panX, panY, zoom, , cw, ch] = canvas.dataset.view!.split(",").map(Number) as number[];
     const art = (window as unknown as { testArt: number[] }).testArt;
     const x0 = Math.max(0, Math.floor(panX!)), y0 = Math.max(0, Math.floor(panY!));
     const x1 = Math.min(cw!, Math.ceil(panX! + w * zoom!)), y1 = Math.min(ch!, Math.ceil(panY! + h * zoom!));
     const read = (canvas as unknown as Record<symbol, ReadScreen>)[Symbol.for("pixiful.readScreen")]!;
-    const px = await read(x0, y0, x1 - x0, y1 - y0);
+    const px = await read(x0, y0, x1 - x0, y1 - y0, presented);
     let checked = 0, wrong = 0;
     for (let y = y0; y < y1; y++) {
       const dy = Math.floor((y + 0.5 - panY!) / zoom!);
@@ -71,7 +71,7 @@ async function opaqueMismatches(page: Page): Promise<{ zoom: number; checked: nu
       }
     }
     return { zoom: zoom!, checked, wrong };
-  }, [W, H] as const);
+  }, [W, H, presented] as const);
 }
 
 /** The artwork, and it with a margin around it (edge hairline, shadow), as the screen shows it. */
@@ -170,6 +170,9 @@ for (const renderer of ["webgl2", "webgpu"] as const) {
           zooms.add(r.zoom);
           expect(r.checked).toBeGreaterThan(100);
           expect(r, `zoom ${r.zoom}`).toMatchObject({ wrong: 0 });
+          // The presented canvas itself (format, alpha mode, color space), not an offscreen redraw.
+          const shown = await opaqueMismatches(page, true);
+          expect(shown, `presented, zoom ${r.zoom}`).toMatchObject({ checked: r.checked, wrong: 0 });
           await shadow(page).locator(".stage canvas").press("=");
           await settle(page);
         }
