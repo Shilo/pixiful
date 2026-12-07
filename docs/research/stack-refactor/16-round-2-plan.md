@@ -1,47 +1,48 @@
 # Round 2: full review, benchmark and fix pass on the new stack
 
-Deferred by the owner on 6 December 2026. Round 1 decided the stack ([08](08-decision.md)) and landed it: the module split and update layer for the UI ([09](09-ui-signals-proposal.md), [12](12-ui-update-layer.md)), the fast exact compositor ([compositor](../../performance/compositor.md)), the render seam ([10](10-render-seam.md)), the WebGL 2 and WebGPU backends ([11](11-webgl2-backend.md), [15](15-webgpu-backend.md)) and the load paths ([13](13-load-paths.md)). Round 2 repeats the whole cycle on the result, from beginning to end, with fresh reviewers who did not write the code.
+Deferred by the owner on 6 December 2026. Round 1 decided the stack ([08](08-decision.md)) and landed it: the module split and update layer for the UI ([09](09-ui-signals-proposal.md), [12](12-ui-update-layer.md)), the fast exact compositor ([compositor](../../performance/compositor.md)), the render seam ([10](10-render-seam.md)), the WebGL 2 and WebGPU backends ([11](11-webgl2-backend.md), [15](15-webgpu-backend.md)), the load paths ([13](13-load-paths.md)) and the render lifecycle ([17](17-render-lifecycle.md)). Round 1 also fixed its own leftovers and measured itself before and after ([18](18-before-after.md)). Round 2 repeats the whole cycle on the result, from beginning to end, with fresh reviewers who did not write the code, on a quiet machine and on real devices.
 
 ## 1. Review and challenge (fresh agents, no authors reviewing their own work)
 
-- Re-challenge every decision in 08 against the shipped code and the round-1 numbers: auto order, WebGL 1 dropped, the context budget of 2, GPU layer compositing "not now", no signals and no Lit.
+- Re-challenge every decision in 08 against the shipped code and the round-1 numbers: auto order, WebGL 1 dropped, the context budget of 2 (now with editors in view taking slots from parked ones), GPU layer compositing "not now", no signals and no Lit.
 - Check the abstraction:
   - `RenderBackend` must stay the only seam a backend needs.
-  - No backend-specific branches should leak into `Viewport`, the frame source or the workspace.
+  - No backend-specific branches should leak into `Viewport`, the frame source or the workspace. `viewport.ts` grew with the lifecycle work (park, hold during a stroke, WebGPU swap and retry); decide whether that state machine belongs in its own module.
   - Workspace modules should stay cohesive, with no module reaching into another's internals.
-- Run an adversarial pass on the newest code, which has had the least review:
-  - the WebGPU backend and its swap state machine;
-  - the codec worker pool, including CSP `worker-src` when the editor is embedded;
-  - the typed `state` payloads and the event-to-render mapping;
-  - the time-sliced recomposite under backend swaps.
+- Run a fresh adversarial pass over the whole stack. Round 1 reviewed each piece once, right after it landed, by reviewers who knew the plan.
 
-## 2. Before/after benchmark campaign on a quiet machine
+## 2. Before/after benchmark campaign on a quiet machine and real devices
 
-Frozen builds: `ca0823c` (before) and the round-1 tip (after), run interleaved with the [04](04-benchmark-methodology.md) harness. Stop other heavy work while it runs, and include A/A checks.
+Round 1's campaign ([18](18-before-after.md)) ran in headless Chromium on the shared development machine, with mobile simulated by CPU throttling and a phone-sized viewport. Repeat it where round 1 could not:
 
-- **Startup:** app cold start and embedded mount to first pencil input, at the reference network.
-- **Drawing:** strokes over an existing HD and 4K image (1, 4 and 8 layers), overlay ticks, pan, zoom, frame switch, layer visibility and opacity changes.
-- **Loading images:** PNG, JPEG, WebP and GIF at 256², HD and 4K; a 4K paste; Aseprite open and save; project load and save; autosave.
-- **UI events:** tool switch, color change, layer select or toggle with 32 layers, frame step with 64 frames, host status update, and the mount/unmount leak loop.
-- **Mobile simulation:** CPU throttle 1x, 4x and 6x, a 390×844 viewport at DPR 3, touch input, and backgrounding with resume.
-- **Every backend:** Canvas 2D, WebGL 2 and WebGPU (Edge channel), plus SwiftShader as the no-GPU case.
+- **Quiet machine:** the same frozen builds (`ca0823c` before, the round-1 tip after), interleaved with the [04](04-benchmark-methodology.md) harness, A/A checks included, with no other heavy work running. Replace any round-1 row whose confidence interval was too wide to decide.
 - **Browser timing runs:** Firefox and WebKit, which round 1 only checked for correctness.
 - **Real devices** (needs hardware): an iPhone on iOS 26 Safari, a mid-range and a low-end Android phone on Chrome, an Intel i5-8250U-class laptop and an Apple Silicon Mac. These runs decide 08's WebGPU-first criteria: at least 20% faster on two real phones, runnable in CI, and two clean Safari releases.
+- **What round 1 could not measure headless:** input-to-photon latency of the predicted brush cursor, and GPU release and return on a long, really scrolling host page with several editors (PixelDoll).
 
 Report every metric before and after, with medians, p95, confidence intervals and verdicts.
 
-## 3. Known leftovers from round 1 to fix or decide
+## 3. Open items carried from round 1
 
-- Autosave's conflict check reads the whole stored record (about 100 ms at 4K). A metadata record or Blob storage fixes it, but needs an owner decision about older app versions in other tabs.
-- Aseprite save still compresses one cel at a time on the main thread; route it through the codec pool.
-- Release the GPU context when the editor is scrolled off-screen or hidden with `display: none`. After a context loss mid-stroke, wait for pointer-up before demoting.
-- Release the compositor's below-active cache when the page is hidden. Add a host persistence hook on `pagehide`/`freeze`.
-- Idle prefetch of neighboring frames into the playback cache (08 revisions).
-- Remaining tool-switch cost: the layout pass clears and restores docking state, and zen mode restyles the whole chrome on each pass.
-- The `.panel-resize` `aria-valuenow` race in the accessibility tests, which is more frequent on the hardware GPU.
-- Exact strip drawing for Canvas 2D at fractional zoom. A brush cursor that follows predicted pointer events.
+Regressions measured in [18](18-before-after.md), to profile and fix or accept:
+
+- Pointer-move dispatch is 10–25 µs longer on desktop and up to 0.18 ms longer at CPU 4× (the work per frame is lower). First suspect: the input layer's coalesced and predicted event handling.
+- Panning on the simulated phone (390 × 844 at DPR 3, CPU 4×) costs 21–27% more main-thread work per frame; desktop pan is not slower.
+- A warm mount with WebGL 2 is about 4 ms slower (context and program creation); with Canvas 2D it is faster than before.
+- The first 4K zoom on a page costs about 15 ms once; opening a 4K GIF leans slower (1.11, not significant).
+- On desktop, the default WebGL 2 backend's main-thread cost per frame is not measurably different from the after build's Canvas 2D, while it holds 35–59 MiB more video memory at 4K. Its measured advantages are exactness at every zoom and the GPU-side present; round 2 should confirm on real phones that WebGL 2 earns its default place.
+- Memory is 19–23% higher with WebGL 2 and 11% with Canvas 2D at HD and 4K (the below-active cache, prefetched frames and the art texture). Measure the hidden-page release and decide whether the prefetch should skip 4K documents on low-memory devices (`navigator.deviceMemory`).
+
+Other items:
+
+- A 4K Aseprite save still has one long frame of about 85 ms: `doc.snapshot()` in `src/ui/file-io.ts` copies the document before encoding.
+- After each autosave the app reads the previous record back to refresh the Document menu, a full read when another drawing is stored there. The first autosave after startup or recovery copies the project text to the worker (about 8 ms), and the worker keeps the last text it wrote.
+- Exact Canvas 2D strips are capped at 256 visible columns plus rows (`STRIP_MAX_RUNS`); larger views at fractional zoom keep the inexact `drawImage` path. GPU backends are exact everywhere.
+- The layout pass still clears and restores docking on the rail, Colors and side panels to measure them (about 8 records per pass that changes layout).
+- A host persistence hook on `pagehide`/`freeze` (the standalone app flushes its autosave there; hosts have no hook).
+- `checkGpuScreen` requiring `fits(doc)` has no e2e: every test browser's texture limit is at least 4096, the document maximum.
 - The design for GPU float-preview compositing, built only if its trigger is met (08 revisions).
-- Confirm or revise the raised bundle soft targets in performance-budget.md.
+- Confirm or revise the raised bundle soft targets (106 KiB and 129 KiB) in performance-budget.md.
 
 ## 4. Fix, re-verify and close
 
