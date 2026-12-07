@@ -38,7 +38,7 @@ Other items:
 - A 4K Aseprite save still has one long frame of about 85 ms: `doc.snapshot()` in `src/ui/file-io.ts` copies the document before encoding.
 - After each autosave the app reads the previous record back to refresh the Document menu, a full read when another drawing is stored there. The first autosave after startup or recovery copies the project text to the worker (about 8 ms), and the worker keeps the last text it wrote.
 - Exact Canvas 2D strips are capped at 256 visible columns plus rows (`STRIP_MAX_RUNS`); larger views at fractional zoom keep the inexact `drawImage` path. GPU backends are exact everywhere.
-- The layout pass still clears and restores docking on the rail, Colors and side panels to measure them (about 8 records per pass that changes layout).
+- The layout pass still clears and restores docking on the rail, Colors and side panels to measure them (about 8 records per pass that changes layout). Tried and not kept: switching the docking rules off in a per-editor stylesheet removed the 8 records with identical layout in all three engines, but it made the forced pass 1.4× slower in Chromium and about 5× slower in Firefox and WebKit, where a stylesheet change restyles the whole shadow tree ([18](18-before-after.md#layout-pass-docking-tried-not-kept)). The attribute toggles are the cheapest way to measure; keep them.
 - A host persistence hook on `pagehide`/`freeze` (the standalone app flushes its autosave there; hosts have no hook).
 - `checkGpuScreen` requiring `fits(doc)` has no e2e: every test browser's texture limit is at least 4096, the document maximum.
 - The design for GPU float-preview compositing, built only if its trigger is met (08 revisions).

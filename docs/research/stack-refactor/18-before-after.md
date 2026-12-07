@@ -604,3 +604,42 @@ The `run.mjs` harness (`--gpu hardware`) gave these results. Ratios are fixed/`f
 
 - The compositor and frame source could share one subscription. They could also defer their invalidation to the next frame instead of running it on each change. Both are in the compositor and frame-source files, which this fix leaves to their owners.
 - About 0.2 units are not attributed to any single function.
+
+## Round 2
+
+### Layout pass docking (tried, not kept)
+
+**The item** ([16](16-round-2-plan.md) §3): to measure the undocked sizes of the rail, Colors and the Layers panel, the layout pass clears their `data-docked` and the panel's inline `max-height`, then sets them back. That is 8 mutation records per pass. In `ui-mutations.mjs` they are 7.6 of the 25.4 records per tool switch.
+
+**What was tried.** The docking rules, except Zoom's, moved into a small stylesheet that each editor owns, adopted after the shared one. It had two `@media` blocks: the docking rules, and rules that give a docked group what the `:not([data-docked])` rules give an undocked one. While the pass measured, it switched the first block off and the second on through `MediaList.mediaText`, so `data-docked` and `max-height` were never written. A pair of `<style>` elements covered browsers without constructable sheets. The attempt was not committed.
+
+**The layout stayed identical.** An ad hoc script mounted each build: `before` is `e0c133d` and `after` is the attempt. It ran 7 scenarios: plain, Layers docked, Animate open, an active selection that docks the options at the bottom, zen mode, host controls, and the select tool. In each scenario it resized the host through 17 sizes from 1440 × 900 down to 260 × 420. Those sizes reach the two-column rail, collapsed tools, `short` Colors, panel launchers and the scrollable overflow dock. At all 119 steps, the app and every group matched: class, `hidden`, `style`, docking attributes and rectangle. This held in Chromium, Firefox and WebKit, and in Chromium with the `<style>` fallback. The full e2e suite passed in all three browsers: 954 passed. A Firefox tooltip test and a WebKit PWA test timed out under load and passed when rerun alone.
+
+**Records** (`ui-mutations.mjs`, 21 operations each):
+
+- Tool switch: 25.4 → 17.8.
+- Pencil stroke: 2.6 → 2.2.
+- Layer toggle (32): 5.8 → 5.4.
+- Every other scenario: unchanged.
+
+A forced pass over a docked layout wrote 8 docking records before and 0 after.
+
+**Cost.** The table gives the median time of a forced `layoutChrome()` followed by a layout read. The setup was Layers docked at 1440 × 900, 200 passes, with the two builds in interleaved rounds. Firefox and WebKit timers have only 1 ms resolution.
+
+| Engine | `e0c133d` | Attempt |
+| --- | ---: | ---: |
+| Chromium | 0.5 ms | 0.7 ms |
+| Firefox | 1 ms | 5 ms |
+| WebKit | 1 ms | 6 ms |
+
+An isolated toggle-and-measure test, in ms:
+
+| Engine | Attributes | Media text | Two sheets toggled by `disabled` |
+| --- | ---: | ---: | ---: |
+| Chromium | 0.2 | 0.4 | 0.3 |
+| Firefox | 1 | 4 | 4 |
+| WebKit | 1 | 5 | 3 |
+
+An attribute change invalidates only the elements its selectors can match. Any stylesheet change makes Firefox and WebKit restyle the whole shadow tree, however the sheet is switched.
+
+**Decision:** keep the attribute toggles. Mutation records stand in for style work, and here they point the wrong way: 8 targeted records cost less than one stylesheet switch. Measuring a clone would add DOM writes of its own. Sizes cached from an earlier pass give no signal for when they go stale.
