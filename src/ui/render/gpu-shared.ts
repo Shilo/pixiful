@@ -34,6 +34,18 @@ export function parseColor(css: string): readonly number[] {
 }
 
 /**
+ * Reads a rectangle of a GPU canvas as the browser presents it (straight RGBA, top row first):
+ * drawn into a 2D canvas in the same task as the GPU draw, before the drawing buffer is swapped out.
+ * Unlike an offscreen readback, it goes through the canvas format, alpha mode and color space.
+ */
+export function snapshot(canvas: HTMLCanvasElement, x: number, y: number, width: number, height: number): Uint8Array {
+  const c = Object.assign(document.createElement("canvas"), { width, height });
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(canvas, x, y, width, height, 0, 0, width, height);
+  return new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer);
+}
+
+/**
  * Fills the shader's uniform block (44 floats) for a plan:
  * u[0] view (W, H, panX, panY)    u[1] doc (docW, docH, zoom, checker cell in doc px)
  * u[2] (grid, onion 0 alpha, edge, shadow sigma)    u[3] (shadow offset y, onion 1 alpha, art visible, 0)

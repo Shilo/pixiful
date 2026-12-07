@@ -21,7 +21,7 @@
  */
 import type { Rect } from "../../core/index.js";
 import { BackendRefused, fitsTexture, softwareRenderer, type BackendHost, type GpuBackend, type OnionLayer } from "./backend.js";
-import { DeviceMap, packUniforms } from "./gpu-shared.js";
+import { DeviceMap, packUniforms, snapshot } from "./gpu-shared.js";
 import { samePixels, type FramePlan } from "./plan.js";
 
 // WebGPU flag values (the GPU* namespaces are absent where WebGPU is, e.g. Node tests).
@@ -31,6 +31,10 @@ const STAGE_FRAGMENT = 0x2;
 const MAP_READ = 0x1;
 const UNIFORM_BYTES = 11 * 16;
 const SCRATCH_MAX = 4 << 20;
+/** Uploads at least this share of the full width as whole rows (no packing): the extra bytes cost less than the copy. */
+const WHOLE_ROWS_SHARE = 0.75;
+/** One uncaptured WebGPU error is reported per page. */
+let errorReported = false;
 
 // The WebGL 2 shader in WGSL (see webgl2.ts for the uniform layout). u[10].xy is the screen pixel
 // of the target's top-left pixel: (0, 0) on screen, the rectangle's corner for a readback.
@@ -245,18 +249,41 @@ export interface WebGPUOptions {
 export async function createWebGPU(host: BackendHost, vector: () => CanvasRenderingContext2D, opts: WebGPUOptions): Promise<WebGPUBackend> {
   const reg = opts.registry ?? deviceRegistry();
   const owner = {};
+  let device: GPUDevice | null = null;
   try {
     const shared = await acquireDevice(owner, opts.gpu === undefined ? webgpuApi() : opts.gpu, reg);
     if (opts.refuseFallback && shared.fallback) throw new BackendRefused("webgpu", "caveat");
     if (!fitsTexture(shared.maxTexture, opts.docWidth, opts.docHeight)) throw new BackendRefused("webgpu", "texture-size");
+    device = shared.device;
     let lost = false;
-    void shared.device.lost.then(() => (lost = true));
-    const pipeline = await pipelineAsync(shared.device, shared.format);
+    void device.lost.then(() => (lost = true));
+    const pipeline = await pipelineAsync(device, shared.format);
     if (lost) throw new BackendRefused("webgpu", "lost");
-    return new WebGPUBackend(host, vector, shared, pipeline, owner, reg);
+    // Creation errors the calls above do not throw (out of memory, validation) surface here.
+    device.pushErrorScope("out-of-memory");
+    device.pushErrorScope("validation");
+    let backend: WebGPUBackend | null = null;
+    let thrown: unknown = null;
+    try {
+      backend = new WebGPUBackend(host, vector, shared, pipeline, owner, reg);
+    } catch (error) {
+      thrown = error;
+    }
+    const validation = await device.popErrorScope();
+    const memory = await device.popErrorScope();
+    if (thrown instanceof BackendRefused) throw thrown;
+    if (thrown || validation || memory || lost) {
+      backend?.destroy();
+      // A validation error is a bug or an unusable implementation: not asked again. Running out of
+      // memory or losing the device may pass: it counts as a loss (asked again, a few times).
+      throw new BackendRefused("webgpu", validation && !memory && !lost ? "unsupported" : "lost");
+    }
+    return backend!;
   } catch (error) {
     releaseDevice(owner, reg);
-    throw error instanceof BackendRefused ? error : Object.assign(new BackendRefused("webgpu", "unsupported"), { cause: error });
+    if (error instanceof BackendRefused) throw error;
+    // A failure once a device was obtained (it was lost, or a call on it failed) may pass: a loss.
+    throw Object.assign(new BackendRefused("webgpu", device ? "lost" : "unsupported"), { cause: error });
   }
 }
 
@@ -296,6 +323,7 @@ export class WebGPUBackend implements GpuBackend {
   private readback: GPURenderPipeline | null = null;
   /** Packs narrow dirty rectangles for `writeTexture` (grown as needed, kept between strokes). */
   private scratch = new Uint8Array(0);
+  private offError: (() => void) | null = null;
 
   constructor(
     host: BackendHost,
@@ -331,13 +359,28 @@ export class WebGPUBackend implements GpuBackend {
     this.layer = layer;
     this.canvas = canvas;
     this.context = context;
-    void device.lost.then(() => {
-      if (this.destroyed) return;
-      this.lost = true;
-      this.forget();
-      this.onLost?.();
-    });
+    void device.lost.then(() => this.fail());
+    // An error no scope caught (out of memory, a validation error in an upload or draw) leaves the
+    // screen wrong or blank: report it once and demote like a loss (a new backend is asked again).
+    const onError = (e: Event) => {
+      const error = (e as Event & { error?: { message?: string } }).error;
+      if (!errorReported) {
+        errorReported = true;
+        console.warn(`Pixiful: WebGPU error, drawing with another backend: ${error?.message ?? "unknown"}`);
+      }
+      this.fail();
+    };
+    device.addEventListener("uncapturederror", onError);
+    this.offError = () => device.removeEventListener("uncapturederror", onError);
     host.canvas.after(layer);
+  }
+
+  /** The device was lost or reported an error: drawing stops and the façade demotes (`onLost`). */
+  private fail(): void {
+    if (this.destroyed || this.lost) return;
+    this.lost = true;
+    this.forget();
+    this.onLost?.();
   }
 
   fits(width: number, height: number): boolean {
@@ -411,44 +454,58 @@ export class WebGPUBackend implements GpuBackend {
     const r = rect ?? { x: 0, y: 0, w, h: this.docH };
     if (r.w <= 0 || r.h <= 0) return;
     const row = r.w * 4;
-    if (r.w === w || r.h === 1) {
-      // Whole rows, or one row: straight out of the full-width buffer, no JS copy.
-      this.device.queue.writeTexture({ texture: this.art, origin: [r.x, r.y] }, bytes as Uint8ClampedArray<ArrayBuffer>, { offset: (r.y * w + r.x) * 4, bytesPerRow: w * 4 }, [r.w, r.h]);
+    if (r.w >= w * WHOLE_ROWS_SHARE || r.h === 1) {
+      // Nearly whole rows (sent whole), or one row: straight out of the full-width buffer, no JS copy.
+      const x = r.h === 1 ? r.x : 0;
+      const width = r.h === 1 ? r.w : w;
+      this.device.queue.writeTexture({ texture: this.art, origin: [x, r.y] }, bytes as Uint8ClampedArray<ArrayBuffer>, { offset: (r.y * w + x) * 4, bytesPerRow: w * 4 }, [width, r.h]);
     } else {
       // A narrow rectangle (a brush stroke): writeTexture copies every byte from the first to the
-      // last texel it reads, full-width rows included, so pack just the rectangle first.
-      // Kept between strokes up to 4 MiB; larger rectangles get a buffer of their own.
-      const size = row * r.h;
-      if (this.scratch.length < size && size <= SCRATCH_MAX) this.scratch = new Uint8Array(Math.min(SCRATCH_MAX, Math.max(size, this.scratch.length * 2)));
-      const packed = size <= SCRATCH_MAX ? this.scratch : new Uint8Array(size);
-      for (let y = 0; y < r.h; y++) {
-        const from = ((r.y + y) * w + r.x) * 4;
-        packed.set(bytes.subarray(from, from + row), y * row);
+      // last texel it reads, full-width rows included, so pack just the rectangle first, in chunks
+      // of rows that fit the scratch buffer (at most 4 MiB, kept between strokes).
+      const rowsPer = Math.max(1, Math.floor(SCRATCH_MAX / row));
+      const want = Math.min(r.h, rowsPer) * row;
+      if (this.scratch.length < want) this.scratch = new Uint8Array(Math.min(Math.max(want, this.scratch.length * 2), Math.max(want, SCRATCH_MAX)));
+      const packed = this.scratch;
+      for (let y0 = 0; y0 < r.h; y0 += rowsPer) {
+        const n = Math.min(rowsPer, r.h - y0);
+        for (let y = 0; y < n; y++) {
+          const from = ((r.y + y0 + y) * w + r.x) * 4;
+          packed.set(bytes.subarray(from, from + row), y * row);
+        }
+        // writeTexture copies the data before it returns, so the scratch buffer is free again.
+        this.device.queue.writeTexture({ texture: this.art, origin: [r.x, r.y + y0] }, packed as Uint8Array<ArrayBuffer>, { bytesPerRow: row }, [r.w, n]);
       }
-      this.device.queue.writeTexture({ texture: this.art, origin: [r.x, r.y] }, packed as Uint8Array<ArrayBuffer>, { bytesPerRow: row }, [r.w, r.h]);
     }
     this.show(this.art);
   }
 
   setOnion(layers: readonly OnionLayer[] | null): void {
-    for (const t of this.onion) t.destroy();
-    this.onion = [];
-    this.onionAlpha = [];
-    this.group = null;
-    this.dirty = true;
-    if (!layers || this.lost || !this.docW) return;
     // The editor shows at most two neighbours (previous, next); they blend in order under the art.
-    for (const { bytes, alpha } of layers.slice(0, 2)) {
-      const t = this.texture(this.docW, this.docH, TEX_BINDING | TEX_COPY_DST);
+    const want = layers && !this.lost && this.docW ? Math.min(2, layers.length) : 0;
+    // Textures are document-sized (setArt drops them on a new size): reuse what is there, as WebGL 2 does.
+    for (const t of this.onion.splice(want)) {
+      t.destroy();
+      this.group = null;
+    }
+    this.onionAlpha = [];
+    this.dirty = true;
+    for (let i = 0; i < want; i++) {
+      const { bytes, alpha } = layers![i]!;
+      let t = this.onion[i];
+      if (!t) {
+        t = this.texture(this.docW, this.docH, TEX_BINDING | TEX_COPY_DST);
+        this.onion.push(t);
+        this.group = null;
+      }
       this.device.queue.writeTexture({ texture: t }, bytes as Uint8ClampedArray<ArrayBuffer>, { bytesPerRow: this.docW * 4 }, [this.docW, this.docH]);
-      this.onion.push(t);
       this.onionAlpha.push(alpha);
     }
   }
 
   keepFrame(id: string): boolean {
     if (this.lost || !this.art) return false;
-    const t = this.texture(this.docW, this.docH, TEX_BINDING | TEX_COPY_DST);
+    const t = this.texture(this.docW, this.docH);
     // Copy on the GPU, after the uploads queued before it: no second upload of the frame.
     const enc = this.device.createCommandEncoder();
     enc.copyTextureToTexture({ texture: this.art }, { texture: t }, [this.docW, this.docH]);
@@ -460,8 +517,13 @@ export class WebGPUBackend implements GpuBackend {
 
   showFrame(id: string): boolean {
     const t = this.kept.get(id);
-    if (!t || this.lost) return false;
-    this.show(t);
+    if (!t || this.lost || !this.art) return false;
+    // Into the artwork texture, as WebGL 2 and Canvas 2D do: a later dirty-rectangle upload then
+    // lands on the frame shown, not on whatever was uploaded before.
+    const enc = this.device.createCommandEncoder();
+    enc.copyTextureToTexture({ texture: t }, { texture: this.art }, [this.docW, this.docH]);
+    this.device.queue.submit([enc.finish()]);
+    this.show(this.art);
     return true;
   }
 
@@ -526,6 +588,13 @@ export class WebGPUBackend implements GpuBackend {
     this.device.queue.submit([enc.finish()]);
   }
 
+  /** Draws the last plan to the canvas again and reads it back in this same task, as presented (tests). */
+  readPresented(x: number, y: number, width: number, height: number): Uint8Array {
+    if (this.lost || !this.plan) return new Uint8Array(width * height * 4);
+    this.encode(this.plan, this.context.getCurrentTexture(), this.pipeline, this.ubo, 0, 0);
+    return snapshot(this.canvas, x, y, width, height);
+  }
+
   async readPixels(x: number, y: number, width: number, height: number): Promise<Uint8Array> {
     const out = new Uint8Array(width * height * 4);
     if (this.lost || !this.plan || width <= 0 || height <= 0) return out;
@@ -564,6 +633,7 @@ export class WebGPUBackend implements GpuBackend {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.offError?.();
     this.forget();
     this.bytes = null;
     this.scratch = new Uint8Array(0);
