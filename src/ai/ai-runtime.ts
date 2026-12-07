@@ -458,19 +458,24 @@ export class AiRuntime {
 
   /**
    * The layer an action that redraws a picture works on when the active layer is empty and there is
-   * no box: the topmost visible layer with pixels in this frame (ruling 39). The run makes it the
-   * active layer and changes it as a layer. Null when the action keeps to the active layer.
+   * no box: the visible layer with the most pixels in this frame, the topmost on a tie (ruling 39;
+   * round 5: not a small patch a kept box edit left above the drawing). The run makes it the active
+   * layer and changes it as a layer. Null when the action keeps to the active layer.
    */
   artLayer(action?: AiActionInfo): string | null {
     const ed = this.editor;
     const doc = ed.doc;
     if (action?.input !== "image" || action.output !== "image" || this.inferScope() !== "create") return null;
+    let best: string | null = null;
+    let most = 0;
     for (let i = doc.layers.length - 1; i >= 0; i--) {
       const l = doc.layers[i]!;
       const cel = l.visible && l.opacity > 0 ? doc.peekCel(l.id, ed.activeFrameId) : undefined;
-      if (cel && anyPixel(cel.data, cel.width, { x: 0, y: 0, w: cel.width, h: cel.height })) return l.id;
+      let n = 0;
+      if (cel) for (const c of cel.data) if (c >>> 24) n++;
+      if (n > most) (best = l.id), (most = n);
     }
-    return null;
+    return best;
   }
 
   /**

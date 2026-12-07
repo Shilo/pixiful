@@ -1160,6 +1160,19 @@ describe("live run fixes", () => {
     expect(rt.artLayer(undefined)).toBeNull();
   });
 
+  it("an action over art on an empty layer picks the layer with the most art, not a small patch above it", () => {
+    const { rt, ed } = setup();
+    const empty = ed.activeLayerId;
+    ed.addLayer();
+    const art = ed.activeLayerId;
+    for (let x = 0; x < 6; x++) paint(ed, x, 2, BLUE);
+    // A kept box edit leaves a small patch layer on top (live: 41 pixels over the drawing).
+    ed.addLayer();
+    paint(ed, 3, 3, RED);
+    ed.setActiveLayer(empty);
+    expect(rt.artLayer(removeBg)).toBe(art);
+  });
+
   it("an action on one layer keeps its new layer directly above it; an optional prompt left empty names it after the action", async () => {
     const { rt, ed, params } = setup({ script: { result: (req) => ({ images: [{ image: opaqueish(req.size.width, req.size.height), fit: "exact" }] }) } });
     const lower = ed.activeLayerId;
