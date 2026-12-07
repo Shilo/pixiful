@@ -932,3 +932,124 @@ Medians of the mount call to ready (the first frame) and to the first GPU frame 
 | Element cold mount | 4× | 644 ms | 636 ms | 0.99 [0.97, 1.07] | no significant difference |
 
 Opening Shortcuts with Shift+? (keydown to open dialog, 4× CPU, reference network, 10 fresh pages each): r2 49 ms, round 3 with the chunk prefetched 51 ms, round 3 with the prefetch blocked 163 ms (the open waits for the fetch). Script: a one-off Playwright probe, not in the repository.
+
+## Real device: Pixel 8 Pro
+
+7 December 2026, 11:50–13:30. The first run on a real phone: the owner's Google Pixel 8 Pro (Tensor G3, Mali-G715, 120 Hz display), Android 17, Chrome 158.0.8127.107, USB-connected. `run.mjs --cdp` drove the phone's Chrome over `adb forward`, and the phone loaded the frozen builds from the host through `adb reverse` at `127.0.0.1`: a secure, cross-origin-isolated context (5 µs timers) with WebGL 2 (ANGLE on OpenGL ES 3.2, max texture 8192) and WebGPU (ARM Valhall adapter). Method: [04](04-benchmark-methodology.md#real-android-phones).
+
+### Method
+
+- **Builds,** three-way interleaved in random order per round: `ca0823c` (before the refactor), `r2` (round-2 tip) and `r3-device`, the current tip `ff31163` frozen as `bench/browser/builds/r3-device/` and `r3-device-app/`. `r3-device` is `r2-defer` as committed (WebGL 2 promoted after the mount's first frame, `ec25589`); the `r2-defer` folder had no app build, so `r3-device` stands in for it.
+- **The device's own conditions:** no CPU throttling or GPU flags; viewport 448 × 867 CSS px at DPR 2.25 (the bench page now has a device-width viewport); touch pointer events in the stroke and pan scenarios (`pointer=touch`); the cold paths on the reference network emulation (10 Mbit/s, 80 ms RTT). Each tab held a screen wake lock, and the screen stayed on throughout.
+- **Rounds:** 7 (6 for A/A, saving and backends), fewer than the desktop campaign because one HD run took 5–8 minutes on the phone. Holm per run file across all three pairs, as in `round2-report.mjs`.
+- **Host:** the shared workstation served files only; its CPU was 18–88% busy from other sessions' work. The phone's calibration loop ran at a median of 1.1–2.3 ms per run, with single rounds from 0.76 to 6.3 ms (core and frequency scheduling, and heat).
+- **Cut to fit two hours:** the project save and load of 1080 × 4 and 4K × 8, the Aseprite save's total time, the tool switch and layer visibility events, the closing A/A, and the memory runs (`ui-hd-memory.mjs` reads Windows process counters; the stress test samples the phone's process memory instead).
+- Raw runs (gitignored), per-run summaries, `summary.md` and the stress log: `bench/results/device/`.
+
+**A/A checks** (`r3-device` against itself):
+
+| A/A run | Rounds | Ratio [95% CI] | MDE | Verdict |
+| --- | ---: | --- | ---: | --- |
+| 4K × 8 stroke, dispatch per move (first) | 6 | 1.01 [0.96, 1.07] | ±8.3% | not significant |
+| 4K × 8 stroke, work per frame (first) | 6 | 0.97 [0.88, 1.08] | ±16% | not significant |
+| 4K × 8 stroke, dispatch per move (second) | 6 | 0.93 [0.89, 0.97] | ±6.2% | **"faster"** (false positive) |
+| 4K × 8 stroke, work per frame (second) | 6 | 0.95 [0.89, 1.02] | ±10% | not significant |
+| App cold start | 6 | 0.99 [0.97, 1.02] | ±3.4% | not significant |
+
+One A/A run out of five comparisons reported a 7% difference that cannot exist. On this phone, treat dispatch and frame-work verdicts under about 10% as unresolved, whatever the p value; the cold paths and the large effects below are well clear of that.
+
+### Results on the phone
+
+Medians with p95 in parentheses; ratios with 95% CIs, below 1 is faster. The verdict covers r3-device against before, then against r2. "WebGL 2" is the default `auto` backend in r2 and r3-device; the before build draws with Canvas 2D.
+
+**Startup:**
+
+| Path | Before | r2 | r3-device | r3 / before | r3 / r2 | Verdict |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| App cold start to first input | 489 ms (510) | 416 ms (444) | 393 ms (407) | 0.80 [0.78, 0.83] | 0.94 [0.93, 0.97] | faster; faster |
+| Element cold mount to first input | 631 ms (667) | 618 ms (643) | 512 ms (543) | 0.81 [0.78, 0.84] | 0.83 [0.80, 0.87] | faster; faster |
+| First input, warm | 44.8 ms (54.6) | 38.6 ms (49.4) | 37.9 ms (52.4) | 0.85 [0.83, 0.89] | 0.98 [0.94, 1.09] | faster; n.s. |
+| First input, frame work after the dot | 8.25 ms | 2.62 ms | 2.57 ms | 0.31 [0.27, 0.39] | 0.98 [0.87, 1.06] | faster; n.s. |
+
+- **The first WebGL 2 context costs about 100 ms on this phone.** In the cold mount, r2 (context created before the first frame) is ready at 601 ms and only 2% faster than before; r3-device is ready at 501 ms and reaches WebGL 2 at 579 ms (+78 ms), drawing its first frame with Canvas 2D. Desktop Chromium paid about 4 ms for the same context. Creating it after the first frame (`ec25589`) is the largest startup gain on the phone: 17% on the cold mount and 6% on the app cold start, whose first input is still drawn with Canvas 2D.
+
+**Drawing** (touch pointer events, 8 layers):
+
+| Path | Before | r2 | r3-device | r3 / before | r3 / r2 | Verdict |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Pencil 64 × 64, dispatch per move | 0.35 ms (0.59) | 0.38 ms (0.63) | 0.38 ms (0.63) | 1.12 [1.08, 1.16] | 1.01 [1.00, 1.04] | **slower**; n.s. |
+| Pencil 64 × 64, frame work | 1.24 ms | 1.29 ms | 1.31 ms | 1.06 [1.02, 1.09] | 1.02 [0.99, 1.04] | slower (inside the A/A band); n.s. |
+| HD 1080 × 8 stroke, dispatch per move | 0.35 ms (0.62) | 0.41 ms (0.71) | 0.41 ms (0.75) | 1.19 [1.14, 1.20] | 1.01 [0.99, 1.05] | **slower**; n.s. |
+| 4K 2160 × 8 stroke, dispatch per move | 0.40 ms (0.72) | 0.47 ms (0.84) | 0.45 ms (0.77) | 1.12 [1.09, 1.16] | 0.95 [0.93, 0.97] | **slower**; n.s. (A/A band) |
+| HD 1080 × 8 stroke, work per frame | 1.42 ms (3.00) | 1.34 ms (2.52) | 1.36 ms (2.54) | 0.95 [0.92, 0.99] | 1.02 [0.96, 1.08] | n.s. |
+| 4K 2160 × 8 stroke, work per frame | 1.68 ms (4.72) | 1.46 ms (2.74) | 1.39 ms (2.65) | 0.83 [0.74, 0.92] | 0.95 [0.89, 1.02] | faster (p95 −44%); n.s. |
+| Pan 1080 × 8, dispatch | 0.20 ms | 0.21 ms | 0.21 ms | 1.08 [1.05, 1.11] | 1.00 [0.95, 1.02] | slower (A/A band); n.s. |
+| Pan 2160 × 8, dispatch | 0.19 ms | 0.21 ms | 0.20 ms | 1.05 [1.03, 1.11] | 0.95 [0.91, 1.00] | slower (A/A band); n.s. |
+| Pan 1080 × 8, work per frame | 1.10 ms (2.58) | 1.22 ms (2.91) | 1.20 ms (2.89) | 1.09 [0.99, 1.19] | 0.98 [0.89, 1.12] | not significant (MDE ±14–18%) |
+| Pan 2160 × 8, work per frame | 1.13 ms (2.49) | 1.14 ms (3.01) | 1.10 ms (2.77) | 0.98 [0.88, 1.08] | 0.97 [0.86, 1.05] | not significant (MDE ±15%) |
+| HD frame step, 400 ms apart, until shown | 59.7 ms (64.4) | 27.3 ms (38.0) | 26.7 ms (37.1) | 0.45 [0.42, 0.47] | 0.98 [0.91, 1.05] | faster; n.s. |
+| 4K frame step, 400 ms apart, until shown | 113 ms (164) | 51.4 ms (61.0) | 50.2 ms (61.9) | 0.44 [0.42, 0.46] | 0.98 [0.93, 1.01] | faster; n.s. |
+| 4K frame step, synchronous part | 110 ms | 5.34 ms | 5.18 ms | 0.047 [0.045, 0.048] | 0.97 [0.93, 0.99] | faster; n.s. |
+| HD × 8 layer toggle, until shown | 78.7 ms (140) | 96.8 ms (175) | 103 ms (172) | 1.30 [1.29, 1.40] | 1.06 [1.02, 1.19] | **slower**; slower (A/A band) |
+| 4K × 8 layer toggle, until shown | 457 ms (884) | 580 ms (883) | 594 ms (921) | 1.30 [1.28, 1.32] | 1.02 [1.00, 1.04] | **slower**; n.s. |
+| 4K × 8 layer toggle, synchronous part | 224 ms (828) | 17.3 ms | 17.7 ms | 0.079 [0.060, 0.18] | 1.02 [0.90, 1.10] | faster; n.s. |
+
+- **The phone pan question from round 1 and 2 is answered: no regression.** On the real phone, the pan's work per frame is within ±10% of before at both sizes (1.09 and 0.98, not significant), where the 4× and 6× simulations had shown +11–27%. The simulation overstated it: CPU throttling slows the main thread but not the GPU process.
+- **The dispatch cost per move is the one consistent regression,** 12–19% (40–70 µs on this phone), larger than the desktop's 10 µs. It matches the desktop's control-normalized result and Firefox's split: more work per event, less per frame. A 120 Hz phone delivers about 2 coalesced moves per frame, so the per-frame total is about even.
+- **Layer toggle until shown is 30% slower on the phone**, against 40% faster on desktop. This is the time-sliced recomposite's design at 120 Hz: `sliceBudget` gives each frame 60% of the 8.3 ms interval (5 ms), so the 4K × 8 recomposite spreads over more frames than one long task. The before build blocks the main thread for the whole composite (224 ms synchronous, p95 828 ms); r2 and r3-device block it for 17 ms and keep the display at frame rate while the new state arrives. Accepted as designed; if the phone's wall time matters more than its responsiveness, raising `SLICE_SHARE` for gesture-free recomposites is the lever.
+
+**Loading and saving:**
+
+| Path | Before | r2 | r3-device | r3 / before | r3 / r2 | Verdict |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Open PNG 1080 | 125 ms | 124 ms | 129 ms | 1.03 [0.96, 1.13] | 1.04 [0.99, 1.12] | not significant (MDE ±10–16%) |
+| Open PNG 2160 | 392 ms | 359 ms | 366 ms | 0.93 [0.91, 0.94] | 1.02 [0.97, 1.05] | faster; n.s. |
+| Open GIF 1080 | 61.8 ms | 66.6 ms | 71.9 ms | 1.16 [1.00, 1.30] | 1.08 [0.97, 1.11] | not significant (MDE ±10–21%) |
+| Open GIF 2160 | 186 ms (218) | 218 ms (238) | 225 ms (250) | 1.21 [1.10, 1.30] | 1.03 [0.96, 1.08] | **slower**; n.s. |
+| Project save 2160 × 1 | 2.02 s | 977 ms | 983 ms | 0.49 [0.48, 0.50] | 1.01 [1.00, 1.02] | faster; equivalent |
+| Project load 2160 × 1 | 417 ms | 308 ms | 326 ms | 0.78 [0.67, 0.83] | 1.06 [0.86, 1.12] | faster; n.s. |
+| Aseprite save 2160 × 4, longest frame gap | 5.96 s | 183 ms (271) | 155 ms (258) | 0.026 [0.023, 0.032] | 0.85 [0.72, 1.02] | faster; n.s. |
+| Autosave 2160 × 1, longest frame gap | 1.74 s | 46.4 ms (60.6) | 47.5 ms (59.1) | 0.027 [0.026, 0.031] | 1.02 [0.99, 1.13] | faster; n.s. |
+
+- **The 4K GIF open is 18–21% slower on the phone** (significant in both r2 and r3-device against before), where desktop showed 1.11 (round 1, n.s.) and 1.00 (round 2). It is the only load path slower than before. It needs a profile on the phone: the GIF decode runs in the same code in all builds, so the suspects are the adopt-and-present step after it (the 4K texture upload or the recomposite at 120 Hz slices).
+- The save freezes are gone on the phone too: the 4K Aseprite save's longest frame fell from 6 s to 155–183 ms, and the 4K autosave's from 1.7 s to 47 ms. A 155 ms frame is still visible; it is three times the desktop's (43–78 ms).
+
+**Backends** (r3-device only, forced with `?renderer=`, every run drew with the backend it asked for; main-thread work per frame on a one-layer image, touch-free synthetic strokes and pans; 6 rounds; ratios against Canvas 2D unless marked):
+
+| Operation | Canvas 2D | WebGL 2 | WebGPU | WebGPU / WebGL 2 |
+| --- | ---: | --- | --- | --- |
+| Stroke 1080 | 1.45 ms (2.99) | 0.98 [0.94, 1.03] | 1.09 [1.03, 1.13] | 1.11 [1.03, 1.16] |
+| Stroke 2160 | 1.61 ms (3.45) | 0.87 [0.83, 0.91], 6/6 rounds | 0.98 [0.95, 1.01] | 1.12 [1.07, 1.17] |
+| Pan 1080 | 0.77 ms (1.53) | 1.57 [1.47, 1.62], 0/6 rounds | 1.61 [1.50, 1.68] | 1.03 [1.00, 1.05] |
+| Pan 2160 | 0.71 ms (1.60) | 1.72 [1.62, 1.80], 0/6 rounds | 1.69 [1.58, 1.77] | 0.98 [0.94, 1.03] |
+| Mount to the asked backend's first frame, 1080 | 20.7 ms (31.9) | 0.92 [0.87, 1.02] | **4.00** [3.60, 4.31] (82.6 ms) | **4.33** [3.86, 4.50] |
+
+Twelve comparisons with 6 rounds cannot pass Holm (only the init's WebGPU rows did), so the frame rows are reported by their CIs and round counts. A first attempt failed for WebGL 2: the harness checked the backend right after the mount, before r3-device's idle promotion on the phone; `mountEditor` now waits for it (runs in `bench/results/device/failed-backends/`).
+
+- **On the phone, the GPU backends pan with 57–72% more main-thread work than Canvas 2D** (about 1.2 ms against 0.7–0.8 ms per frame, in 6 of 6 rounds), the opposite of desktop, where they pan with 24–33% less. Both are far inside the 8.3 ms frame. Where the GPU backends' extra main-thread time goes is not known yet; it needs a profile on the phone.
+- **WebGL 2 strokes cost 13% less than Canvas 2D at 4K** (6 of 6 rounds) and the same at HD. This matches desktop.
+- **WebGPU is never faster than WebGL 2 here:** 11–12% more work per stroke frame, the same per pan frame, and its device makes the first frame 4.3× later (83 ms against 19 ms). [08](08-decision.md)'s WebGPU-first criterion (at least 20% faster than WebGL 2 on two real phones) **fails on this phone**, half the evidence it asks for.
+- **A Canvas 2D bug:** every forced Canvas 2D mount in the init runs (4 per round, every round) threw an uncaught `InvalidStateError` from `drawImage`: "The image argument is a canvas element with a width or height of 0". Repro: in the phone's Chrome, mount `<pixiful-editor>` with `localStorage["pixiful-renderer"] = "canvas2d"` on a 1080 document and remove it right after its first frame is presented (`ui/vp-backend`, `op=init`). WebGL 2 and WebGPU mounts on the same page threw nothing. The suspect is a draw or `keepFrame` scheduled before removal that runs after `Canvas2DBackend.destroy()` has set `base` and `comp` to 0 × 0. Not reproduced on desktop yet (the host's browser budget was spent).
+
+### Stress tests on the phone
+
+`bench/browser/device-stress.mjs`, r3-device, real touch input through Chrome's input pipeline (CDP `Input.dispatchTouchEvent`), 12:47–13:00. No page errors, console errors, crashes or unexpected context losses in any phase.
+
+- **Android Chrome's context limit is 8 per page.** Raw WebGL 2 contexts on 1 × 1 canvases: the 9th evicted the oldest ("Too many active WebGL contexts"), and 8 stayed live out of 40 created. The budget of 2 fits: it leaves 6 for the host page. (Desktop Chromium allows 16, so the budget's share of the limit is a quarter on a phone, not an eighth.)
+- **Many editors, budget and parking work as designed.** Six editors in a scrolling column, each 70% of the screen high: the first two took WebGL 2, the other four the shared WebGPU device (the `auto` chain's next step, no context cost), and only 2 WebGL contexts were ever live. Scrolled to the end, the four out of view parked to Canvas 2D after the 3 s delay and released their contexts (the two losses logged are the release's own `loseContext`). Scrolled back, the first two took WebGL 2 again. A new editor mounted in place of a removed one adopted its spare context at once (WebGL 2 at ready, mount 59 ms). Raising the page budget to 16 changed nothing: editors already on WebGPU stay there.
+- **Rapid tool, zoom and pan, 4K × 8, 90 s:** 301 steps, each a tool switch, a two-finger pinch with pan or a zoom step, and a 15-move stroke, with a fit every 10th step. The editor stayed on WebGL 2 with no loss and no errors. Frames: median 8.3 ms (120 Hz), p95 16.7 ms, 10 frames over 50 ms in 8,866, the longest 383 ms (a fit or zoom of the 4K × 8 document starting a recomposite).
+- **Long session, 4K × 8, 10 minutes:** 278 continuous strokes of 200 moves (about 56,000 touch moves; the CDP round trip limited input to about 90 moves per second). Per 30 s window, the frame median stayed at 8.3 ms and the p95 between 8.3 and 16.7 ms from the first window to the last, with at most 2 frames over 50 ms per window after the first minute: no frame-time drift. Android's thermal status stayed at 0 (none) throughout. The GPU process held steady at 308–316 MiB PSS (203–210 MiB graphics), and the browser process at 288–290 MiB. The JS heap grew from 4.4 to 19 MiB, the history of 278 strokes. The renderer's own PSS cannot be read over `adb` (sandboxed process), so the documents' and history's array buffers were not measured. No WebGL context loss, no crash.
+- **Page hide and show could not be tested over CDP.** With DevTools attached, Chrome kept the page "visible" both behind another tab and with Chrome sent to the home screen for 30 s (no `visibilitychange`, confirmed with a bare page). So the suspend and release on hide was not exercised; the editor kept WebGL 2 through both and committed strokes afterwards. This needs a run without DevTools attached (the page reporting its own visibility events to the host) or a manual check.
+
+### Verdicts for the phone
+
+- **Faster than before on the phone:** app cold start (−20%), element cold mount (−19%), warm first input (−15%, frame work −69%), frame steps (−55%, the synchronous part −95%), 4K stroke work per frame (−17%, p95 −44%), the 4K PNG open (−7%), project save and load (−51% and −22%), and the save freezes (Aseprite 6 s → 0.16 s, autosave 1.7 s → 0.05 s).
+- **Promoting WebGL 2 after the first frame (r3-device) is the phone's biggest startup fix:** the context costs about 80–100 ms here, and moving it off the first frame made the cold mount 17% faster than r2 and the app cold start 6% faster. Nothing else differs between r2 and r3-device beyond the A/A band.
+- **Slower than before on the phone:**
+  - Dispatch per move, 12–19% (40–70 µs), the same split as desktop and Firefox.
+  - Layer toggle until shown, +30%: the time-sliced recomposite at 120 Hz, which keeps the main thread free (17 ms blocked against 224 ms).
+  - The 4K GIF open, +18–21%: new on the phone, needs a profile.
+- **Answered:** the phone pan's work per frame is not a regression on a real phone (0.98–1.09, n.s.); the simulated +19–27% came from CPU throttling.
+- **WebGL 2 as the default on this phone:** it earns its place, narrowly. For it: exact pixels at every zoom (Canvas 2D is not, at fractional zoom), 13% less work per 4K stroke frame, the context budget fits Android Chrome's limit of 8, and, since r3-device, its context no longer delays the first frame. Against it: 57–72% more main-thread work per pan frame than Canvas 2D (0.4–0.5 ms, well inside the frame). Keep the default; profile the GPU pan's main-thread time on the phone.
+- **WebGPU-first: no.** Not faster than WebGL 2 on this phone (strokes +11–12%, pans equal, first frame 4.3× later).
+- **Still needs other devices:** a mid-range and a low-end Android phone (the second phone for the WebGPU criterion, and whether the pan and dispatch results hold on slower CPUs and 60 Hz displays), an iPhone on Safari, and laptops. Also still unmeasured on any phone: page hide and show (DevTools keeps the page visible), renderer-process memory (not readable over `adb`), input-to-photon latency, and GPU time.

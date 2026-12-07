@@ -106,6 +106,9 @@ export async function mountEditor(lib, root, { project, options = {}, renderer =
   }
   if (project) await el.loadProject(project);
   await settle();
+  // Since ec25589 a mount without a spare context draws its first frame with Canvas 2D and promotes
+  // WebGL 2 in idle time after it (a phone often takes longer than settle()).
+  for (let i = 0; renderer === "webgl2" && rendererOf(el) === "canvas2d" && i < 600; i++) await nextFrame();
   // WebGPU swaps in later from its WebGL 2 stand-in (ui/vp-backend waits for it).
   if (renderer && renderer !== "webgpu" && renderer !== "auto" && rendererOf(el) !== "unset" && rendererOf(el) !== renderer) {
     throw new Error(`asked for renderer ${renderer}, editor uses ${rendererOf(el)}`);
