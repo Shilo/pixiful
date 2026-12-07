@@ -192,6 +192,8 @@ class Surface implements AiSurface {
   /** "Describe what you want first.": said in the empty field's placeholder, in red. */
   private hint: string | null = null;
   private moreOpen = false;
+  /** The paste being typed in runs past the field's limit. */
+  private pasteCut = false;
   /** A phone's results bar shows the words again for a reworded try, the results kept (round 6 QA, M4). */
   private wording = false;
   /** Every result is open from the count: a sheet above the dock (compact) or a grid by the bar (wide). */
@@ -335,6 +337,12 @@ class Surface implements AiSurface {
     });
     // Enter that arrives only as a line break (some on-screen keyboards) sends too; the words never hold a newline.
     this.input.addEventListener("beforeinput", (ev) => {
+      if (ev.inputType === "insertFromPaste") {
+        // A paste past the field's 1,000 characters is cut there: it says so (round 6 QA, low).
+        const t = this.input, pasted = ev.dataTransfer?.getData("text/plain") ?? ev.data ?? "";
+        this.pasteCut = t.value.length - Math.abs((t.selectionEnd ?? 0) - (t.selectionStart ?? 0)) + pasted.length > t.maxLength;
+        return;
+      }
       if (ev.inputType !== "insertLineBreak" && ev.inputType !== "insertParagraph") return;
       ev.preventDefault();
       if (!ev.isComposing) this.submit();
@@ -348,6 +356,12 @@ class Surface implements AiSurface {
         t.setSelectionRange(at, at);
       }
       this.syncGrow();
+      // After a paste the caret stays in view, at the end of what came in.
+      if (t.selectionStart === t.value.length) t.scrollTop = t.scrollHeight;
+      if (this.pasteCut) {
+        this.pasteCut = false;
+        this.host.notify("The words were cut at 1,000 characters.");
+      }
       // What is typed becomes the draft ↓ comes back to; an emptied field lists again.
       this.historyAt = -1;
       if (!this.input.value) this.suggestDismissed = false;
@@ -725,6 +739,7 @@ class Surface implements AiSurface {
     const t = this.input, s = t.style;
     const on = this.active && this.phase === "idle" && !this.barInPop && this.root().activeElement === t && matchMedia("(pointer: fine)").matches;
     t.removeAttribute("data-grow");
+    t.removeAttribute("data-scroll");
     s.height = s.margin = "";
     this.syncWords();
     if (!on) return;
@@ -744,6 +759,9 @@ class Surface implements AiSurface {
       if (top < r.bottom + 2 * lh + 8 && top > r.top) max = 2;
     }
     const grown = Math.min(lines, max) * lh + pad;
+    // Past the lines shown it scrolls: its padding becomes a border the words never show through, so no
+    // sliver of a line past them peeks in (round 6 QA, F8).
+    t.toggleAttribute("data-scroll", lines > max);
     s.height = `${grown}px`;
     s.margin = down ? `0 0 ${one - grown}px` : `${one - grown}px 0 0`;
     t.toggleAttribute("data-up", !down);

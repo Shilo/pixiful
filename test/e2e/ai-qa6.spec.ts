@@ -656,3 +656,26 @@ test.describe("Generate round 6 QA: the price on a phone", () => {
     expect(await feeGap(page)).toBeGreaterThanOrEqual(6);
   });
 });
+
+test.describe("Generate round 6 QA: a long paste", () => {
+  test("shows whole lines only, keeps the caret in view and says when it was cut at 1,000 characters (F8)", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    const ed = shadow(page);
+    const field = prompt(page);
+    await field.click();
+    const words = Array.from({ length: 120 }, (_, i) => `word${i}`).join(" ");
+    await page.evaluate((t) => navigator.clipboard.writeText(t), words + " " + words);
+    await page.keyboard.press("ControlOrMeta+v");
+    await expect(field).toHaveAttribute("data-scroll", "");
+    expect((await field.inputValue()).length).toBe(1000);
+    await expect(ed.locator(".feedback")).toContainText("cut at 1,000 characters");
+    const m = await field.evaluate((el: HTMLTextAreaElement) => ({ client: el.clientHeight, top: el.scrollTop, height: el.scrollHeight, pad: getComputedStyle(el).paddingTop }));
+    // Exactly three lines in view: nothing of a fourth.
+    expect(m.pad).toBe("0px");
+    expect(m.client).toBe(60);
+    // The caret, at the end, is in view.
+    expect(m.top + m.client).toBeGreaterThanOrEqual(m.height - 1);
+  });
+});

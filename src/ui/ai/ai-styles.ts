@@ -49,6 +49,11 @@ const AI_STYLES = /* css */ `
   border-radius: 16px; background: var(--pixiful-surface-solid); box-shadow: var(--pixiful-shadow-pop), inset 0 0 0 100vmax var(--pixiful-fill-2);
 }
 .ai-bar .ai-prompt[data-grow][data-up] { align-self: flex-end; }
+/* Scrolling: the padding is a border in the field's own colors, which the words never show through. */
+.ai-bar .ai-prompt[data-grow][data-scroll] {
+  padding-block: 0; border-block: calc((var(--pixiful-ctl) - 20px) / 2) solid transparent;
+  background: linear-gradient(var(--pixiful-fill-2), var(--pixiful-fill-2)), var(--pixiful-surface-solid); box-shadow: var(--pixiful-shadow-pop);
+}
 /* The capsule clips its overflow for scrolling: never the grown field. */
 .bar.ctx:has(.ai-prompt[data-grow]) { overflow: visible; }
 .ai-prompt:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 0; }
