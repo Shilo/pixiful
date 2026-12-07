@@ -526,6 +526,14 @@ class Surface implements AiSurface {
           this.choice = null;
           this.history = [];
           this.historyAt = -1;
+          // As if never set up: this session's words, option values and More's open state go too.
+          this.setAction(null);
+          this.input.value = "";
+          this.drafts.clear();
+          this.optionValues.clear();
+          this.modelValuesBy.clear();
+          this.modelValues = {};
+          this.moreOpen = this.optionsOpen = false;
           this.host.setShown(false, false);
           this.host.notify("AI is off. Edit › Generate with AI turns it on again.");
         },

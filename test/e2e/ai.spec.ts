@@ -1186,6 +1186,29 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(ed.getByRole("combobox", { name: "Outline" }).locator("option:checked")).toHaveText("No outline");
   });
 
+  test("Turn off AI also forgets this session's action words, action options and More's open state", async ({ page }) => {
+    await start(page);
+    await art(page);
+    const ed = shadow(page);
+    await pickAction(page, "Make it move");
+    await prompt(page).fill("jumping");
+    await options(page).click();
+    const frames = ed.getByRole("spinbutton", { name: "Frames" });
+    await frames.fill("12");
+    await frames.press("Tab");
+    await ed.getByRole("button", { name: "AI providers…" }).click();
+    await ed.getByRole("dialog", { name: "AI providers" }).getByRole("button", { name: "Turn off AI" }).click();
+    await ed.getByRole("dialog", { name: "Turn off AI?" }).getByRole("button", { name: "Turn off", exact: true }).click();
+    await setUpKey(page, "PixelLab", KEY);
+    await options(page).click();
+    await expect(ed.getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("Escape");
+    await pickAction(page, "Make it move");
+    await expect(prompt(page)).toHaveValue("");
+    await options(page).click();
+    await expect(ed.getByRole("spinbutton", { name: "Frames" })).toHaveValue("8");
+  });
+
   test("Turn off AI goes back to the tool used before Generate", async ({ page }) => {
     await mockProviders(page);
     await openApp(page);
