@@ -1372,6 +1372,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
           if (el.getBoundingClientRect().width + 0.5 < probe.getBoundingClientRect().width) out.push(el.textContent);
           probe.remove();
         }
+        // A cut action name shows its "…": its first word alone would read as the whole name ("Make" for Make it move).
+        for (const el of bar.querySelectorAll<HTMLElement>(".ai-act .ai-wr")) if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth < 8) out.push(`${el.parentElement!.textContent} shows no …`);
         // Whatever can't shrink must still fit: a bar wider than its box clips Stop (800 × 600 while running).
         if (bar.scrollWidth > bar.clientWidth + 1) out.push(`bar overflows by ${bar.scrollWidth - bar.clientWidth}px`);
         return out;
@@ -1571,6 +1573,20 @@ test.describe("Generate tool: the live PixelLab run", () => {
       await expect.poll(async () => (await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
     });
   }
+
+  test("on a phone an armed action's chip names it in full, shortening with … only when the bar has no room", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await start(page);
+    await art(page);
+    await pickAction(page, "Make it move");
+    const ed = shadow(page);
+    const group = ed.getByRole("group", { name: "Action: Make it move" });
+    await expect(group.getByRole("button", { name: "Clear Make it move" })).toBeVisible();
+    // Live at 375: "Make ×", its first word alone, read as the whole name.
+    await expect(group.locator(":scope > span")).toHaveText("Make it move");
+    expect(await group.locator(".ai-wr").evaluate((el) => [el.scrollWidth <= el.clientWidth + 1, getComputedStyle(el).textOverflow])).toEqual([true, "ellipsis"]);
+    expect(await ed.locator(".bar.ctx").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  });
 
   for (const width of [375, 280]) {
     test(`at ${width} px one result keeps the words in the bar beside its buttons, with no empty stretch`, async ({ page }) => {

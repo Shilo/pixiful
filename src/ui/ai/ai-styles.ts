@@ -50,6 +50,8 @@ const AI_STYLES = /* css */ `
 .ai-act > span, .ai-chip .dropdown-content, .ai-go .ai-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A label shortens with "…" but never below its first word: the rest is a track that may shrink to nothing (round 5). */
 .ai-act > span, .ai-chip .dropdown-content, .ai-status > span:not([aria-hidden]) { display: inline-grid; grid-template-columns: auto minmax(0, max-content); min-width: min-content; }
+/* The armed action's rest keeps room for its "…", so a cut name never reads as a whole one ("Make" for Make it move). */
+.ai-act > span { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: auto minmax(1em, max-content); }
 .ai-w1, .ai-wr { white-space: pre; }
 .ai-wr { overflow: hidden; text-overflow: ellipsis; }
 /* A long name shortens inside its chip; a short one is never cut by a rounding pixel. */
@@ -177,6 +179,8 @@ const AI_STYLES = /* css */ `
   /* The tool's ▾ is in the palette row here: no separator before the field. */
   .app:not(.ctx-top) .ai-bar > .sep, .app:not(.ctx-top) .ai-deselect { display: none; }
   .app:not(.ctx-top) .ai-bar .ai-prompt { min-inline-size: min(160px, 100%); }
+  /* An armed action's name gets room before the words do. */
+  .app:not(.ctx-top) .ai-bar:has(> .ai-act:not([hidden])) .ai-prompt { min-inline-size: min(120px, 100%); }
   .app:not(.ctx-top) .ai-bar .ai-go { width: var(--pixiful-ctl); padding: 0; }
   .app:not(.ctx-top) .ai-bar .ai-go > svg { display: inline; }
   .app:not(.ctx-top) .ai-bar .ai-go .ai-label { display: none; }
