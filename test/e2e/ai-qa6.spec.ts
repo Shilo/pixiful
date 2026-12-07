@@ -180,6 +180,35 @@ test.describe("Generate round 6 QA: phone results", () => {
     await expect.poll(() => phase(page)).toBe("results");
     await expect(sheet.locator(".ai-thumb")).toHaveCount(3);
   });
+
+  for (const [count, size] of [[2, 32], [24, 32], [2, 64]] as const) {
+    test(`a sheet of ${count} on a ${size}² drawing sits in empty canvas, as wide as its results, and the zoom stays (M5)`, async ({ page }) => {
+      await start(page, jobs(count));
+      const ed = shadow(page);
+      if (size !== 32) {
+        await page.evaluate((s) => (document.querySelector("pixiful-editor") as unknown as { newDocument(w: number, h: number): Promise<void> }).newDocument(s, s), size);
+      }
+      await ed.getByRole("button", { name: "Tool options" }).first().tap();
+      await ed.getByRole("radio", { name: "Best", exact: true }).tap();
+      await page.keyboard.press("Escape");
+      await generate(page, "a red apple");
+      await expect(ed.locator(".ai-count")).toBeVisible();
+      const view = await canvas(page).getAttribute("data-view");
+      await ed.locator(".ai-count").tap();
+      const sheet = ed.locator(".ai-strip.ai-sheet");
+      await expect(sheet.locator(".ai-thumb")).toHaveCount(count);
+      await page.waitForTimeout(300);
+      const s = (await sheet.boundingBox())!;
+      const top = await docToClient(page, -0.5, -0.5), bottom = await docToClient(page, size - 0.5, size - 0.5);
+      // Clear of the whole drawing (a new picture fills it).
+      expect(s.y >= bottom.y - 0.5 || s.y + s.height <= top.y + 0.5, JSON.stringify({ s, top, bottom })).toBe(true);
+      expect(await canvas(page).getAttribute("data-view")).toBe(view);
+      // As wide as its results, centered.
+      const thumbs = await sheet.locator(".ai-thumb").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
+      expect(s.x + s.width - Math.max(...thumbs)).toBeLessThanOrEqual(12);
+      expect(Math.abs(s.x + s.width / 2 - 375 / 2)).toBeLessThanOrEqual(2);
+    });
+  }
 });
 
 test.describe("Generate round 6 QA: must fix", () => {

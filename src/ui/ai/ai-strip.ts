@@ -45,12 +45,10 @@ export const STRIP_CSS = /* css */ `
 .ai-pending { display: grid; place-items: center; cursor: default; }
 .ai-pending::after { content: ""; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 1.75px solid var(--pixiful-fill); border-top-color: var(--pixiful-accent); animation: pe-ai-spin .9s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .ai-pending::after { animation: none; } }
-/* Compact: a sheet above the dock, at most 60% of the editor's height, that scrolls. */
+/* Compact: a sheet as wide as its results, in the empty canvas above the dock or under the top bars, that scrolls (placed by place()). */
 .ai-strip.ai-sheet {
-  left: 8px !important; right: 8px; top: auto !important; bottom: var(--ai-dock, 8px) !important; max-width: none;
-  display: grid; grid-template-columns: repeat(auto-fill, 44px); justify-content: center; gap: 6px; padding: 10px;
-  max-height: min(60%, calc(100% - var(--ai-dock, 8px) - 8px)); overflow: hidden auto;
-  background: var(--pixiful-surface-solid); border-radius: 16px; box-shadow: var(--pixiful-shadow-pop); z-index: 20;
+  max-width: none; display: grid; grid-template-columns: repeat(var(--cols, 4), 44px); gap: 6px; padding: 10px;
+  overflow: hidden auto; background: var(--pixiful-surface-solid); border-radius: 16px; box-shadow: var(--pixiful-shadow-pop); z-index: 20;
 }
 .ai-sheet .ai-thumb { width: 44px; height: 44px; }
 /* Wide: the count opens every result as a grid by the bar, up to 8 across (round 6 QA, F3). */
@@ -140,9 +138,48 @@ export function createStrip(host: StripHost): Strip {
    * art), in the nearest place that covers nothing: no panel, bar, card or message (round 6 QA, F1,
    * D4); 16 or more results take two columns there. A sheet is placed by its styles.
    */
+  /**
+   * A compact sheet: as wide as its results, in empty canvas so it covers no art (round 6 QA, M5) without
+   * refitting it (A3): above the dock, else under the top bars, as tall as that room (one row at least);
+   * with no such room, above the dock over the art, at most 60% of the editor's height.
+   */
+  const placeSheet = () => {
+    const s = strip.style, a = host.app.getBoundingClientRect(), art = host.art();
+    const n = strip.children.length, gap = 6, pad = 10, tile = 44;
+    const cols = Math.max(1, Math.min(n, Math.floor((a.width - 16 - 2 * pad + gap) / (tile + gap))));
+    s.setProperty("--cols", String(cols));
+    const w = cols * tile + (cols - 1) * gap + 2 * pad, rows = Math.ceil(n / cols);
+    const full = rows * tile + (rows - 1) * gap + 2 * pad + 1, row = tile + 2 * pad + 1;
+    const dock = parseFloat(getComputedStyle(host.app).getPropertyValue("--ai-dock")) || 8;
+    let topEdge = 8;
+    for (const el of host.app.querySelectorAll<HTMLElement>(":scope > .float")) {
+      const r = el.getBoundingClientRect();
+      if (el.offsetWidth && r.bottom - a.top < a.height / 2) topEdge = Math.max(topEdge, r.bottom - a.top + 8);
+    }
+    const bottomEdge = a.height - dock;
+    const cap = Math.min(full, 0.6 * a.height);
+    const below = art ? bottomEdge - (art.bottom - a.top + 8) : 0, above = art ? art.top - a.top - 8 - topEdge : 0;
+    s.left = `${Math.round(Math.max(8, (a.width - w) / 2))}px`;
+    s.right = "";
+    if (art && below >= Math.min(row, full)) {
+      s.top = "";
+      s.bottom = `${dock}px`;
+      s.maxHeight = `${Math.min(cap, below)}px`;
+    } else if (art && above >= Math.min(row, full)) {
+      s.bottom = "";
+      s.top = `${topEdge}px`;
+      s.maxHeight = `${Math.min(cap, above)}px`;
+    } else {
+      s.top = "";
+      s.bottom = `${dock}px`;
+      s.maxHeight = `${Math.min(cap, bottomEdge - topEdge)}px`;
+    }
+    strip.setAttribute("aria-orientation", "vertical");
+  };
   const place = () => {
     const bar = host.app.querySelector<HTMLElement>(".bar.ctx");
-    if (!strip.isConnected || !bar?.offsetWidth || strip.classList.contains("ai-sheet")) return;
+    if (!strip.isConnected || !bar?.offsetWidth) return;
+    if (strip.classList.contains("ai-sheet")) return placeSheet();
     const s = strip.style;
     strip.classList.remove("ai-col", "ai-col2");
     s.maxHeight = "";
@@ -235,7 +272,6 @@ export function createStrip(host: StripHost): Strip {
       at = i;
       strip.classList.toggle("ai-sheet", sheet === true);
       strip.classList.toggle("ai-grid", sheet === "grid");
-      if (sheet) strip.style.left = strip.style.top = strip.style.bottom = "";
       if (shown !== rasters || waiting !== pending) {
         shown = rasters;
         waiting = pending;
