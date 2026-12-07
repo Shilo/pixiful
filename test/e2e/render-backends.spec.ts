@@ -144,10 +144,10 @@ async function webgpuAvailable(page: Page) {
 }
 
 /** Opens the app on `renderer`; for WebGPU, skips without a device and waits for the swap. */
-async function openOn(page: Page, renderer: "webgl2" | "webgpu") {
+async function openOn(page: Page, renderer: "canvas2d" | "webgl2" | "webgpu") {
   const app = await openWith(page, renderer);
   if (renderer === "webgl2") test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
-  else {
+  else if (renderer === "webgpu") {
     test.skip(!(await webgpuAvailable(page)), "No WebGPU device in this browser (run with PE_EDGE=1 --project=msedge).");
     await expect.poll(() => rendererOf(page)).toBe("webgpu");
     await settle(page);
@@ -155,7 +155,8 @@ async function openOn(page: Page, renderer: "webgl2" | "webgpu") {
   return app;
 }
 
-for (const renderer of ["webgl2", "webgpu"] as const) {
+// Canvas 2D too: at fractional zoom >= 1 it draws the artwork in exact strips (17-render-lifecycle.md).
+for (const renderer of ["canvas2d", "webgl2", "webgpu"] as const) {
   for (const dpr of [1, 1.5, 2]) {
     test.describe(`${renderer} pixel mapping at DPR ${dpr}`, () => {
       test.use({ deviceScaleFactor: dpr });
