@@ -1,0 +1,231 @@
+# ui/hd-pan?lib=/bench/browser/builds/cand4/index.js {"res":"1080","layers":"8","pointer":"touch"} viewport 390x844@3 throttle 4x, renderer webgl2, 5 runs x 1 iterations (ms per run)
+busy (profile, excl. idle)  594.424 ms
+ 491.496  (program) :0
+  23.584  (garbage collector) :0
+  12.028  draw ui/viewport.ts:981
+   8.620  requestAnimationFrame :0
+   7.648  dispatchEvent :0
+   5.103  postMessage :0
+   4.381  setProperty :0
+   3.714  cb _hd.mjs:104
+   3.491  pointer _editor.mjs:191
+   3.381  getPropertyValue :0
+   2.196  (anonymous) render/input.ts:350
+   2.035  di ui/zen.ts:695
+   2.029  PointerEvent :0
+   1.881  getBoundingClientRect :0
+   1.400  drawArrays :0
+   1.251  get zenMode ui/workspace.ts:475
+   1.227  (anonymous) ui/viewport.ts:964
+   1.160  nextTask _editor.mjs:152
+   1.075  uniform4fv :0
+   0.975  activeTexture :0
+   0.972  visit driver.mjs:48
+   0.894  (anonymous) :0
+   0.879  (anonymous) _hd.mjs:119
+   0.813  $t render/gpu-shared.ts:56
+   0.731  (anonymous) _editor.mjs:152
+   0.640  zt render/plan.ts:95
+   0.619  contains :0
+   0.599  (anonymous) ui/workspace.ts:659
+   0.596  timedTrial driver.mjs:128
+   0.480  drawCursor render/vector.ts:248
+   0.473  innerSerialize :214
+   0.406  render render/webgl2.ts:409
+   0.398  setTransform :0
+   0.393  observeLongAnimationFrames driver.mjs:22
+   0.358  serialize :203
+   0.355  drawPixels render/webgl2.ts:393
+   0.350  prefetchTargets render/frame-source.ts:516
+   0.320  rafDrag _hd.mjs:91
+   0.299  update render/frame-source.ts:404
+   0.287  viewport :0
+   0.267  gc :0
+   0.259  panTo render/view-model.ts:301
+   0.238  now :0
+   0.185  channel.port1.onmessage _editor.mjs:150
+   0.185  take _editor.mjs:208
+   0.174  trials driver.mjs:211
+   0.169  takeRecords :0
+   0.159  (anonymous) ui/zen.ts:124
+   0.145  run index.js:15
+   0.145  docToClient _editor.mjs:140
+   0.143  It render/plan.ts:31
+   0.133  roomBelow render/view-model.ts:236
+   0.121  (anonymous) driver.mjs:226
+   0.120  (anonymous) _hd.mjs:92
+   0.118  listener :8236
+   0.118  evaluate :364
+   0.118  Zt render/gpu-shared.ts:12
+   0.117  schedulePrefetch render/frame-source.ts:554
+   0.114  isTypedArray :65
+   0.112  drawOverlays render/vector.ts:134
+   0.110  H ui/dom.ts:76
+   0.109  o ui/tooltips.ts:18
+   0.109  request ui/viewport.ts:962
+   0.109  (anonymous) :1
+   0.106  updateMap render/webgl2.ts:374
+   0.098  Vt render/plan.ts:126
+   0.094  Rt render/plan.ts:90
+   0.090  getComputedStyle :0
+   0.090  get panY render/view-model.ts:70
+   0.087  jt ui/transparency.ts:4
+   0.078  now driver.mjs:16
+   0.075  bindTexture :0
+   0.063  vn render/frame-source.ts:51
+   0.063  draw render/vector.ts:124
+   0.058  token ui/viewport.ts:976
+   0.058  (anonymous) _hd.mjs:110
+   0.050  getView render/view-model.ts:276
+   0.048  bind render/webgl2.ts:402
+   0.048  fill render/gpu-shared.ts:133
+   0.047  update render/gpu-shared.ts:104
+   0.047  querySelector :0
+   0.045  noteFrame render/frame-source.ts:236
+   0.024  ii ui/zen.ts:525
+   0.023  i render/input.ts:421
+   0.010  settled render/frame-source.ts:548
+   0.006  get panX render/view-model.ts:69
+   0.000  (root) :0
+   0.000  toClient ui/viewport.ts:798
+   0.000  changed ui/viewport.ts:196
+   0.000  (anonymous) ui/viewport.ts:999
+   0.000  (anonymous) render/input.ts:482
+   0.000  a render/input.ts:476
+   0.000  settle _editor.mjs:159
+   0.000  nextFrame _editor.mjs:156
+   0.000  (anonymous) _editor.mjs:156
+   0.000  editorRenderers driver.mjs:46
+   0.000  (anonymous) _hd.mjs:102
+   0.000  reportView ui/viewport.ts:859
+   0.000  Mo.viewport.onViewChange ui/workspace.ts:162
+   0.000  nr ui/status.ts:11
+   0.000  getView ui/viewport.ts:835
+   0.000  (anonymous) :380
+   0.000  _jsonValueNoThrow :392
+   0.000  jsonValue :387
+   0.000  serializeAsCallArgument :200
+   0.000  rendererOf _editor.mjs:85
+
+## main-thread trace: thread time of top-level events  133.304 ms per run
+## self wall ms, total wall ms, count, self thread ms (per run)
+   0.000  420.000     60    0.000  UpdateLayoutTree elementCount
+ 141.220  591.142    622   31.222  RunTask
+  99.414  138.888    373   24.121  FunctionCall
+  84.171   84.171     60   20.732  Document::recalcStyle
+  30.006   55.046    124    6.133  Commit
+  23.066   24.365    122    4.998  EventDispatch
+  15.964  147.428    124    3.726  WebFrameWidgetImpl::UpdateLifecycle
+  15.203  158.409    245    3.464  AsyncTask Run
+  14.525   30.816    125    3.277  MessagePort::Accept
+  10.689   10.689    124    3.029  Blink.PrePaint.UpdateTime
+  12.274   20.977    188    3.017  RunMicrotasks
+  13.167   13.167    304    2.999  LocalFrameView::ScheduleAnimation
+   9.228    9.228      4    2.401  V8.GC_MC_MARK_EMBEDDER_TRACING
+   9.967  388.694    124    1.974  ProxyMain::BeginMainFrame
+  10.850  166.707    124    1.901  PageAnimator::serviceScriptedAnimations
+   7.669   22.355      1    1.759  MajorGC
+   5.941    6.493    124    1.625  Blink.Paint.UpdateTime
+   5.251    8.088     60    1.353  LayerTreeHost::DoUpdateLayers
+   4.330    4.330    124    1.035  LocalFrameView::NotifyResizeObservers
+   4.079    5.932     64    0.995  MainFrameAborted
+   3.560    3.560    243    0.870  IntersectionObserverController::computeIntersections
+   2.939   87.110     60    0.783  Document::updateStyle
+   4.577  151.024    184    0.770  FireAnimationFrame
+   3.258    3.258    125    0.747  SerializedScriptValueFactory::create
+   3.066  173.286    124    0.693  WebFrameWidgetImpl::BeginMainFrame
+   2.680   89.860     60    0.666  UpdateLayoutTree
+   2.845   11.369    124    0.609  LocalFrameView::RunPaintLifecyclePhase
+   2.508   96.351    124    0.568  LocalFrameView::RunStyleAndLayoutLifecyclePhases
+   3.513  170.220    124    0.552  Blink.Animate.UpdateTime
+   2.419    2.419    124    0.534  LayerTreeHost::WaitForCommitCompletion
+   1.485    1.485     60    0.522  ProxyMain::BeginMainFrame::commit
+   2.693   93.420    199    0.516  LocalFrameView::UpdateStyleAndLayout
+   1.215    1.217     10    0.420  V8.HandleInterrupts
+   1.558    1.558    124    0.404  WidgetBase::WillBeginMainFrame
+   1.915   17.054    124    0.270  PrePaint
+   1.013    1.013    124    0.252  LayerTreeHost::ApplyCompositorChanges
+   0.655   14.635      1    0.228  V8.GC_MARK_COMPACTOR
+   1.105    1.105    124    0.213  Layerize
+   0.659    0.810     14    0.207  CommandBufferProxyImpl::Flush
+   0.868   90.727     60    0.205  Blink.Style.UpdateTime
+   0.440    0.440      1    0.195  V8.GC_MC_EVACUATE_UPDATE_POINTERS_TO_NEW_ROOTS
+   1.576    1.896    124    0.170  Blink.CompositingInputs.UpdateTime
+   0.539    0.550     17    0.151  V8.GC_HEAP_ENSURE_SWEEPING_COMPLETED
+   1.693    1.693    209    0.143  AsyncTask Scheduled
+   0.553    0.553    123    0.139  CullRectUpdate
+   0.519    0.519      3    0.134  HitTest
+   1.170    4.208    124    0.128  Blink.IntersectionObservation.UpdateTime
+   1.791    1.791    122    0.125  Blink.Accessibility.UpdateTime
+   1.018    1.018    121    0.110  AnimationTimeline::serviceAnimations
+   0.664    2.456    124    0.096  LocalFrameView::RunAccessibilitySteps
+   1.140  152.164    124    0.093  FrameRequestCallbackCollection::ExecuteFrameCallbacks
+   0.499    0.922     60    0.092  CommandBufferProxyImpl::OrderingBarrier
+   0.222    9.459      4    0.090  V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_MARKING
+   1.143    1.143    226    0.088  UpdateLayer
+   0.219    0.219      1    0.088  V8.GC_MC_EVACUATE_UPDATE_POINTERS_POINTER_TABLES
+   0.145    0.146      4    0.081  V8.GC_MC_SWEEP
+   0.269    0.496      1    0.076  V8.GC_MC_EVACUATE_COPY
+   1.053   11.742    124    0.075  LocalFrameView::RunPrePaintLifecyclePhase
+   0.227    0.227      2    0.071  V8.GC_MC_MARK_EMBEDDER_PROLOGUE
+   1.501    3.397    124    0.070  LocalFrameView::RunCompositingInputsLifecyclePhase
+   0.291   10.210      1    0.070  V8.GC_MC_MARK
+   0.939    0.939    113    0.060  CanvasResource::PrepareTransferableResource
+   0.221    0.223      2    0.059  V8.GC_MC_MARK_ROOTS
+   0.642    0.642    104    0.059  RootScrollerController::PerformRootScrollerSelection
+   1.392    5.600    124    0.057  LocalFrameView::UpdateViewportIntersectionsForSubtree
+   0.562    0.562     70    0.055  CommandBuffer::OrderingBarrier
+   0.579    0.579    109    0.050  LocalFrameView::WillStartLifecycleUpdate
+   0.664    0.664     12    0.041  V8.BytecodeBudgetInterrupt
+   0.620    2.031    124    0.039  LocalFrameView::pushPaintArtifactToCompositor
+   0.107    1.804      1    0.038  V8.GC_MC_CLEAR
+   0.160    0.160      1    0.037  V8.GC_HEAP_EXTERNAL_SECOND_PASS_CALLBACKS
+   0.184    0.994     14    0.034  CommandBufferHelper::Flush
+   0.580    1.219    122    0.034  Document::UpdateStyleAndLayout
+   0.224    9.682      1    0.033  V8.GC_MC_MARK_FULL_CLOSURE_PARALLEL
+   0.214    1.656      1    0.033  V8.GC_MC_CLEAR_JOIN_JOB
+   0.180    0.180      1    0.032  V8.GC_HEAP_EXTERNAL_WEAK_GLOBAL_HANDLES
+   0.392    0.392     90    0.031  AnimationHost::TickAnimations
+   0.094    0.225      1    0.030  V8.GC_MC_EVACUATE_COPY_PARALLEL
+   0.761    0.761     90    0.029  LocalFrameView::DidFinishLifecycleUpdate
+   0.407    0.407     53    0.029  DrawingBuffer::prepareMailbox
+   0.446    0.446     93    0.028  LocalFrameView::UpdateLifecyclePhases - start of lifecycle tasks
+   0.088    0.088      1    0.028  V8.GC_HEAP_EMBEDDER_TRACING_EPILOGUE
+   1.343    1.343      0    0.023  V8.GC_MC_CLEAR_SWEEP_JS_DISPATCH_TABLE
+   0.307    1.411    124    0.023  Blink.CompositingCommit.UpdateTime
+   0.421    0.639    122    0.023  Blink.ForcedStyleAndLayout.UpdateTime
+   0.159    0.159      1    0.020  V8.GC_HEAP_EXTERNAL_EPILOGUE
+   0.081    0.081      1    0.019  V8.GC_MC_EVACUATE_UPDATE_POINTERS_PARALLEL
+   0.320    0.320     83    0.019  LayoutView::commitPendingSelection
+   0.022    0.541      3    0.018  OverlayInterstitialAdDetector::MaybeFireDetection
+   0.018    0.099      1    0.016  V8.GC_MC_EVACUATE_UPDATE_POINTERS_SLOTS_MAIN
+   0.047    0.047      1    0.016  V8.GC_MC_PROLOGUE
+   0.043    4.223      1    0.014  TimerFire
+   0.013    0.013      1    0.013  CanvasPerformanceMonitor::RecordMetrics
+   0.062    1.279     10    0.012  V8.StackGuard
+   0.051    0.051     11    0.010  Blink.UpdateViewportIntersection.UpdateTime
+   0.071    0.071      1    0.010  V8.GC_MC_EVACUATE_EPILOGUE
+   0.010    0.010      1    0.009  V8.GC_HEAP_EXTERNAL_PROLOGUE
+   0.084    0.084     46    0.009  WidgetBase::DidCommitAndDrawCompositorFrame
+   0.012    0.776      1    0.008  V8.GC_MC_EVACUATE_UPDATE_POINTERS
+   0.040    0.040      1    0.008  V8.BytecodeBudgetInterruptWithStackCheck
+   0.010    0.010      1    0.007  V8.GC_HEAP_EPILOGUE
+   0.008    0.050      1    0.007  V8.GC_MC_FINISH
+   0.009    4.232      1    0.007  TimerBase::run
+   0.009    0.009      2    0.006  Major concurrent marking rescheduled
+   0.037    0.037      1    0.006  V8.GC_MC_FINISH_SWEEP_ARRAY_BUFFERS
+   0.070    0.070     34    0.006  Document::updateActiveStyle
+   0.006    0.006      1    0.006  V8.GC_MC_COMPLETE_SWEEP_ARRAY_BUFFERS
+   0.007    0.007      1    0.006  V8.GC_MC_CLEAR_MAPS
+   0.006    0.006      0    0.006  V8.GC_MC_CLEAR_WEAK_GLOBAL_HANDLES
+   0.013    0.013      4    0.006  V8.GC_TIME_TO_SAFEPOINT
+   0.006    0.006      1    0.005  V8.GC_MC_MARK_RETAIN_MAPS
+   0.045    0.045      0    0.005  V8.GC_MC_CLEAR_SWEEP_TRUSTED_POINTER_TABLE
+   0.005    0.005      1    0.005  V8.GC_MC_SWEEP_START_JOBS
+   0.005    0.005      1    0.005  V8.GC_MC_CLEAR_WEAK_COLLECTIONS
+   0.004    0.004      1    0.004  V8.GC_MC_EVACUATE_REBALANCE
+   0.004    0.007      1    0.003  V8.GC_MC_MARK_FULL_CLOSURE_SERIAL
+   0.012    0.012     10    0.003  GpuChannel::Flush
+   0.004    0.004      1    0.003  V8.GC_HEAP_EPILOGUE_SAFEPOINT
+   0.004    0.004      1    0.003  V8.GC_MC_EVACUATE_UPDATE_POINTERS_WEAK
+   0.004    0.004      1    0.003  V8.GC_MC_EVACUATE_PROLOGUE

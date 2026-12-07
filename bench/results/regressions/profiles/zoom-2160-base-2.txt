@@ -1,0 +1,142 @@
+# ui/hd-zoom?lib=/bench/browser/builds/base/index.js {"res":"2160","layers":"8"} viewport 1440x900@1 throttle 1x, renderer webgl2, 4 runs x 16 iterations (ms per run)
+busy (profile, excl. idle)   38.412 ms
+  28.641  (program) :0
+   5.120  draw ui/viewport.ts:948
+   2.312  (garbage collector) :0
+   2.079  dispatchEvent :0
+   0.133  (anonymous) :1
+   0.128  PerformanceObserver :0
+   0.000  (root) :0
+   0.000  evaluate :364
+   0.000  (anonymous) ui/viewport.ts:931
+   0.000  runEvents _editor.mjs:273
+   0.000  measureEvent _editor.mjs:221
+   0.000  (anonymous) _editor.mjs:283
+   0.000  runEvents.counter _editor.mjs:413
+   0.000  fire index.js:7
+   0.000  key _editor.mjs:196
+   0.000  trials driver.mjs:211
+   0.000  observeLongAnimationFrames driver.mjs:22
+
+## main-thread trace: thread time of top-level events   32.757 ms per run
+## self wall ms, total wall ms, count, self thread ms (per run)
+   0.000  256.000     32    0.000  UpdateLayoutTree elementCount
+  11.922   37.064    186   11.146  RunTask
+   4.983    4.983     32    4.940  Document::recalcStyle
+   4.552   11.632    190    4.318  FunctionCall
+   1.373    1.650     16    1.279  LocalFrameView::performLayout
+   1.331    2.503     33    1.021  Commit
+   0.978    0.978      3    0.955  V8.GC_MC_MARK_EMBEDDER_TRACING
+   1.011    2.951     66    0.909  RunMicrotasks
+   0.631    0.921     32    0.603  Paint
+   0.517    2.306      1    0.492  MajorGC
+   0.618   11.171     82    0.491  AsyncTask Run
+   0.448    0.448     33    0.423  Blink.PrePaint.UpdateTime
+   0.407    0.407     20    0.395  Document::updateStyleInvalidationIfNeeded
+   0.462    3.142     48    0.351  MessagePort::Accept
+   0.371    0.371     30    0.346  Layerize
+   0.371    1.093     33    0.310  Blink.Paint.UpdateTime
+   0.360    0.360     65    0.296  LocalFrameView::ScheduleAnimation
+   0.442    4.672     33    0.268  WebFrameWidgetImpl::UpdateLifecycle
+   0.276    0.276     32    0.242  InlineNode::ShapeTextIncludingFirstLine
+   0.354   19.072     33    0.236  ProxyMain::BeginMainFrame
+   0.276    1.925     16    0.221  Layout
+   0.283   11.160     33    0.219  PageAnimator::serviceScriptedAnimations
+   0.272    1.601     32    0.203  EventDispatch
+   0.215    0.229     33    0.178  Blink.CompositingInputs.UpdateTime
+   0.262    0.421     16    0.166  LayerTreeHost::DoUpdateLayers
+   0.207    5.307     32    0.142  Document::updateStyle
+   0.148    0.199     17    0.132  MainFrameAborted
+   0.141    0.141     33    0.128  LocalFrameView::NotifyResizeObservers
+   0.150   11.403     33    0.122  WebFrameWidgetImpl::BeginMainFrame
+   0.117    0.117     16    0.106  Document::rebuildLayoutTree
+   0.130    0.137     16    0.106  RasterImplementation::RasterCHROMIUM
+   0.139   10.745     49    0.102  FireAnimationFrame
+   0.125    0.125     48    0.100  SerializedScriptValueFactory::create
+   0.111    2.066     16    0.094  Blink.Layout.UpdateTime
+   0.152    5.876     32    0.093  UpdateLayoutTree
+   0.086    0.086      1    0.085  V8.GC_MC_EVACUATE_UPDATE_POINTERS_TO_NEW_ROOTS
+   0.086    1.779      1    0.080  V8.GC_MARK_COMPACTOR
+   0.126    1.640     33    0.080  LocalFrameView::RunPaintLifecyclePhase
+   0.099    0.099     33    0.079  LayerTreeHost::WaitForCommitCompletion
+   0.105    0.105     57    0.067  IntersectionObserverController::computeIntersections
+   0.069    0.069     16    0.065  ProxyMain::BeginMainFrame::commit
+   0.094   11.254     33    0.063  Blink.Animate.UpdateTime
+   0.070    0.070     33    0.058  WidgetBase::WillBeginMainFrame
+   0.072    0.072     30    0.054  CullRectUpdate
+   0.056    0.056      4    0.053  V8.GC_MC_SWEEP
+   0.049    0.099      1    0.048  V8.GC_MC_EVACUATE_COPY_PARALLEL
+   0.057    0.063     13    0.045  V8.GC_HEAP_ENSURE_SWEEPING_COMPLETED
+   0.046    0.048      3    0.045  V8.HandleInterrupts
+   0.042    0.042      1    0.042  V8.GC_MC_MARK_EMBEDDER_PROLOGUE
+   0.053    0.153      1    0.041  V8.GC_MC_EVACUATE_COPY
+   0.045    1.121      1    0.040  V8.GC_MC_MARK
+   0.049    0.056      5    0.040  CommandBufferProxyImpl::Flush
+   0.095    3.613     49    0.040  LocalFrameView::UpdateStyleAndLayout
+   0.062    0.795     33    0.037  PrePaint
+   0.090    1.570     33    0.036  LocalFrameView::RunStyleAndLayoutLifecyclePhases
+   0.054    0.054     33    0.035  LayerTreeHost::ApplyCompositorChanges
+   0.031    0.031      1    0.030  V8.GC_MC_EVACUATE_UPDATE_POINTERS_POINTER_TABLES
+   0.028    0.029      2    0.028  V8.GC_MC_MARK_ROOTS
+   0.035    1.016      5    0.028  V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_MARKING
+   0.068    0.136      1    0.025  V8.GC_MC_CLEAR_JOIN_JOB
+   0.025    0.025      0    0.025  V8.GC_MC_CLEAR_SWEEP_EXTERNAL_POINTER_TABLE
+   0.021    0.021      1    0.021  HitTest
+   0.029    1.954     16    0.019  LocalFrameView::layout
+   0.024    1.036      1    0.018  V8.GC_MC_MARK_FULL_CLOSURE_PARALLEL
+   0.062    5.938     32    0.018  Blink.Style.UpdateTime
+   0.024    0.033      1    0.017  V8.GC_MC_EVACUATE_UPDATE_POINTERS_SLOTS_MAIN
+   0.093    0.106     78    0.015  UpdateLayer
+   0.018    0.158      1    0.014  V8.GC_MC_CLEAR
+   0.013    0.013      1    0.013  V8.GC_MC_CLEAR_SWEEP_JS_DISPATCH_TABLE
+   0.013    0.013      1    0.013  V8.GC_HEAP_EMBEDDER_TRACING_EPILOGUE
+   0.052   10.797     33    0.012  FrameRequestCallbackCollection::ExecuteFrameCallbacks
+   0.044    0.068     32    0.012  CommandBufferProxyImpl::OrderingBarrier
+   0.010    0.010      1    0.010  V8.GC_MC_EVACUATE_EPILOGUE
+   0.010    0.010      1    0.009  V8.GC_MC_CLEAR_STRING_TABLE
+   0.012    0.012      1    0.009  V8.GC_MC_CLEAR_SWEEP_TRUSTED_POINTER_TABLE
+   0.009    0.284      1    0.008  TimerFire
+   0.008    0.008      1    0.008  V8.GC_MC_EVACUATE_UPDATE_POINTERS_PARALLEL
+   0.007    0.007      1    0.007  V8.GC_HEAP_EXTERNAL_PROLOGUE
+   0.007    0.007      1    0.007  V8.GC_MC_PROLOGUE
+   0.007    0.007      1    0.007  V8.GC_HEAP_EXTERNAL_EPILOGUE
+   0.025    0.139     33    0.006  LocalFrameView::UpdateViewportIntersectionsForSubtree
+   0.008    0.008      1    0.005  V8.GC_HEAP_EPILOGUE
+   0.021    2.188     16    0.005  Document::UpdateStyleAndLayout
+   0.018    0.018     15    0.005  PaintController::commitNewDisplayItems
+   0.005    0.005      0    0.005  CanvasPerformanceMonitor::RecordMetrics
+   0.005    0.005      1    0.005  V8.GC_HEAP_EXTERNAL_WEAK_GLOBAL_HANDLES
+   0.008    0.008      4    0.005  V8.BytecodeBudgetInterrupt
+   0.041    0.064     33    0.004  LocalFrameView::RunAccessibilitySteps
+   0.013    0.013      7    0.004  RecordingSource::FinishDisplayItemListUpdate
+   0.004    0.004      1    0.004  V8.GC_MC_SWEEP_START_JOBS
+   0.006    0.157      1    0.003  V8.GC_MC_EVACUATE_UPDATE_POINTERS
+   0.045    0.045     41    0.003  AsyncTask Scheduled
+   0.024    0.034     16    0.003  LocalFrameView::performPostLayoutTasks
+   0.030    0.030     29    0.003  CommandBuffer::OrderingBarrier
+   0.004    0.004      1    0.003  V8.GC_MC_COMPLETE_SWEEP_ARRAY_BUFFERS
+   0.002    0.006      1    0.003  V8.GC_MC_MARK_FULL_CLOSURE_SERIAL
+   0.003    0.003      1    0.003  V8.GC_MC_CLEAR_WEAK_COLLECTIONS
+   0.003    0.003      1    0.003  V8.GC_MC_FINISH_SWEEP_ARRAY_BUFFERS
+   0.003    0.003      1    0.003  V8.GC_MC_CLEAR_MAPS
+   0.033    0.261     33    0.003  LocalFrameView::RunCompositingInputsLifecyclePhase
+   0.011    0.011      9    0.003  CanvasRenderingContext2D::FinalizeFrame
+   0.003    0.287      1    0.003  TimerBase::run
+   0.003    0.003      1    0.003  V8.BytecodeBudgetInterruptWithStackCheck
+   0.004    0.010      1    0.002  V8.GC_MC_FINISH
+   0.003    0.003      1    0.002  V8.GC_HEAP_EXTERNAL_SECOND_PASS_CALLBACKS
+   0.039    0.114     33    0.002  Blink.IntersectionObservation.UpdateTime
+   0.002    0.002      1    0.002  V8.GC_MC_EVACUATE_PROLOGUE
+   0.015    0.015     14    0.002  LocalFrameView::UpdateLifecyclePhases - start of lifecycle tasks
+   0.026    0.421     33    0.002  LocalFrameView::pushPaintArtifactToCompositor
+   0.014    0.014     14    0.002  LocalFrameView::DidFinishLifecycleUpdate
+   0.006    0.006      3    0.002  V8.GC_TIME_TO_SAFEPOINT
+   0.005    0.053      3    0.002  V8.StackGuard
+   0.002    0.002      1    0.002  V8.GC_MC_MARK_RETAIN_MAPS
+   0.003    0.003      1    0.002  Major concurrent marking rescheduled
+   0.006    0.063      5    0.002  CommandBufferHelper::Flush
+   0.002    0.023      1    0.002  OverlayInterstitialAdDetector::MaybeFireDetection
+   0.002    0.002      1    0.001  V8.InvokeApiInterruptCallbacks
+   0.002    0.002      1    0.001  V8.GC_HEAP_EPILOGUE_SAFEPOINT
+   0.083    0.083     80    0.001  CanvasResource::PrepareTransferableResource
+   0.022    0.022     21    0.001  LocalFrameView::WillStartLifecycleUpdate

@@ -7,7 +7,7 @@
 // workspace with adoptDocument (the path a re-inserted element uses). Serializing a
 // 3840x2160x8 project for loadProject takes about 37 s, which is why this does not
 // use the public project path; update here if the refactor renames adoptDocument.
-import { defineUiVariant, loadLib, libUrl, mountEditor, nextFrame, nextTask, pointer, settle, stage, workspace, mutationCounter, installProfiler, docToClient, rendererOf, rendererQuery, usePointer } from "./_editor.mjs";
+import { defineUiVariant, loadLib, libUrl, mountEditor, nextFrame, nextTask, pointer, settle, stage, workspace, mutationCounter, installProfiler, docToClient, untilPresented, rendererOf, rendererQuery, usePointer } from "./_editor.mjs";
 
 export const RES = { 1080: [1920, 1080], 2160: [3840, 2160] };
 
@@ -41,6 +41,11 @@ export async function adoptHd(el, { res = 1080, layers = 1, frames = 1 } = {}) {
   if (typeof ws.adoptDocument !== "function") throw new Error("workspace.adoptDocument missing: update _hd.mjs");
   ws.adoptDocument(doc, `HD ${w}x${h}`);
   await settle(4);
+  // Builds with a time-sliced recomposite (after ca0823c) are still compositing the new document
+  // here: a 4K × 8 composite takes about 30 frames at CPU 1×. Without this wait its last slices
+  // landed in the first timed events of a page (the "first 4K zoom" p95 of about 15 ms,
+  // docs/research/stack-refactor/18-before-after.md).
+  await untilPresented(el);
   return { w, h };
 }
 

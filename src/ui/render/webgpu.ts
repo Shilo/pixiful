@@ -60,7 +60,8 @@ function watchErrors(device: GPUDevice): void {
 }
 
 // The WebGL 2 shader in WGSL (see webgl2.ts for the uniform layout). u[10].xy is the screen pixel
-// of the target's top-left pixel: (0, 0) on screen, the rectangle's corner for a readback.
+// of the target's top-left pixel: (0, 0) on screen, the rectangle's corner for a readback; u[10].zw
+// the lookup offsets of entry 0 (DeviceMap.lo).
 const WGSL = /* wgsl */ `
 @group(0) @binding(0) var<uniform> u: array<vec4f, 11>;
 @group(0) @binding(1) var art: texture_2d<f32>;
@@ -77,7 +78,10 @@ fn box(x: f32, a: f32, b: f32, s: f32) -> f32 { let k = 0.70710678 / s; return 0
   let pan = u[0].zw; let D = u[1].xy; let z = u[1].z;
   let p = vec2i(floor(pos.xy)) + vec2i(u[10].xy);
   let c = vec2f(p) + 0.5;
-  let d = vec2i(textureLoad(map, vec2i(p.x, 0), 0).r, textureLoad(map, vec2i(p.y, 1), 0).r);
+  let m = p - vec2i(pan) - vec2i(u[10].zw); let n = i32(textureDimensions(map).x);
+  var d = vec2i(-1, -1);
+  if (m.x >= 0 && m.x < n) { d.x = textureLoad(map, vec2i(m.x, 0), 0).r; }
+  if (m.y >= 0 && m.y < n) { d.y = textureLoad(map, vec2i(m.y, 1), 0).r; }
   var col = u[4].rgb;
   if (d.x >= 0 && d.y >= 0) {
     let k = d / i32(u[1].w);
@@ -550,14 +554,24 @@ export class WebGPUBackend implements GpuBackend {
 
   /** The column and row lookup (`DeviceMap`), uploaded when the view changes. */
   private updateMap(p: FramePlan): void {
-    if (this.lookup.update(p) === "same" && this.map) return;
-    const { width, data } = this.lookup;
-    if (!this.map || this.map.width < width) {
+    const lookup = this.lookup;
+    const change = lookup.update(p, this.device.limits.maxTextureDimension2D);
+    if (change === "same" && this.map) return;
+    const { width, data } = lookup;
+    if (!this.map || this.map.width !== width) {
+      // The shader bounds its reads by the texture's width: it must be exactly the tables' width.
       this.map?.destroy();
       this.map = this.device.createTexture({ size: [width, 2], format: "r32sint", usage: TEX_BINDING | TEX_COPY_DST });
       this.group = null;
+      this.device.queue.writeTexture({ texture: this.map }, data as Int32Array<ArrayBuffer>, { bytesPerRow: width * 4 }, [width, 2]);
+      return;
     }
-    this.device.queue.writeTexture({ texture: this.map }, data as Int32Array<ArrayBuffer>, { bytesPerRow: width * 4 }, [width, 2]);
+    // Only the filled entries of the rewritten rows.
+    for (const a of [0, 1] as const) {
+      if (change !== "fresh" && change !== "xy" && change !== (a ? "y" : "x")) continue;
+      const n = change === "fresh" ? width : lookup.len[a]!;
+      this.device.queue.writeTexture({ texture: this.map, origin: [0, a] }, data as Int32Array<ArrayBuffer>, { offset: a * width * 4, bytesPerRow: n * 4 }, [n, 1]);
+    }
   }
 
   private bindGroup(ubo: GPUBuffer): GPUBindGroup {
@@ -589,6 +603,8 @@ export class WebGPUBackend implements GpuBackend {
     packUniforms(p, this.onionAlpha, u);
     u[40] = x0;
     u[41] = y0;
+    u[42] = this.lookup.lo[0]!;
+    u[43] = this.lookup.lo[1]!;
     this.device.queue.writeBuffer(ubo, 0, u);
     const group = ubo === this.ubo ? (this.group ??= this.bindGroup(ubo)) : this.bindGroup(ubo);
     const enc = this.device.createCommandEncoder();
