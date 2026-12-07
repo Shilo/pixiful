@@ -17,6 +17,22 @@ Proposed launch targets, 22 November 2026.
 | Full 256×256, eight-layer composite | ≤4 ms p95 per invalidated frame | Use eight visible, nonblank layers with a mix of opaque and translucent pixels. Time blending plus the 1× `ImageData` upload into the detached canvas. Force full invalidation even if dirty updates are available and measure presentation separately. Four milliseconds uses about a quarter of the 16.7 ms frame interval. |
 | Undo and redo history | ≤32 MiB (33,554,432 bytes) of retained payload and ≤2,000 retained operations per editor | Count owned history pixel buffers and structural-command payload across both stacks, including retained deleted cels and counting shared buffers once. The entry ceiling also bounds per-command metadata. The 500 compact benchmark strokes held about 1.23 MiB. A full 1024×1024 before/after patch consumes 8 MiB, so four such pixel payloads alone could fill the cap. |
 
+## Load order
+
+At the reference connection each level of the import waterfall costs at least one 80 ms round trip, more than most chunks take to transfer, so the editor's chunks are requested together rather than one import level at a time.
+
+- **Standalone app:** `index.html` carries `modulepreload` links for the editor chunk and every chunk it imports (`app/preload-build.ts`), so they download alongside the entry script instead of after it has run and read local recovery.
+- **Library:** when the element first connects, `loadEditorChunk()` in `src/element.ts` requests `core.js` and the shared GIF codec chunk together with the editor chunk (library build only, through the `__PIXIFUL_LIB__` define). Without it a cold mount waited for the editor chunk, then `core.js`, then the codec. `npm run size` fails if a chunk the editor imports is not requested with it.
+
+Measured 7 December 2026 in headless Chromium, 12 interleaved rounds per side, cold (no cache, fresh context), at 10 Mbit/s, 2 Mbit/s up and 80 ms RTT with gzip level 9, until the editor is ready and two frames have passed:
+
+| Path | Before median (p95) | After median (p95) | Requests in sequence |
+| --- | ---: | ---: | --- |
+| Standalone app, navigation to ready | 458 ms (487) | 350 ms (355) | 2 → 1 |
+| Library, host page to editor ready (256 × 256) | 734 ms (781) | 541 ms (591) | 5 → 3 (`index.js`, its static imports, then the editor) |
+
+The library change costs 212 B gzip on first interaction: the codec chunk keeps all of its exports now that it is imported directly (142 B), the loader grew by 43 B and the editor chunk's import names by 34 B. The app's bytes are unchanged.
+
 ## AI
 
 Set 6 December 2026 from a production build (`npm run build:lib`, then `npm run size`), at what the AI work reaches plus a little headroom, so growth still shows as `OVER`. Every AI byte is lazy except the eager hooks; the size check always enforces (it is not a soft target) that no module under `src/ai/` or `src/ui/ai/` reaches the first-interaction graph and that no `dist/ai*.js` entry loads the editor. Each entry is measured with every chunk it loads.

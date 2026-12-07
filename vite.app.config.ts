@@ -12,7 +12,7 @@ export default defineConfig({
   root: "app",
   base: process.env.BASE_PATH ?? "./",
   publicDir: "public",
-  define: { __PIXIFUL_VERSION__: JSON.stringify(version), __PIXIFUL_COMMIT__: JSON.stringify(commit ?? null) },
+  define: { __PIXIFUL_VERSION__: JSON.stringify(version), __PIXIFUL_COMMIT__: JSON.stringify(commit ?? null), __PIXIFUL_LIB__: "false" },
   plugins: [offlineApp(version), preloadEditorChunk(), minifyCssLiterals()],
   build: {
     outDir: "../dist-app",

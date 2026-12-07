@@ -10,6 +10,24 @@ import type { HostEditorController } from "./host/types.js";
 
 export type SaveDetail = SaveResult & { waitUntil(promise: Promise<unknown>): void };
 
+/** True in the library build (vite.lib.config.ts); false in the standalone app, which preloads from index.html. */
+declare const __PIXIFUL_LIB__: boolean | undefined;
+
+/**
+ * Loads the editor chunk. In the library build the chunk imports `core.js`, which imports the shared GIF
+ * codec chunk, and the browser would request each only after the one before it had arrived: two more
+ * round trips on a cold mount. Requesting them together with the editor chunk loads all three at once.
+ * A failed request here only loses the head start: the editor chunk's own import reports the error.
+ */
+function loadEditorChunk(): Promise<typeof import("./ui/mount.js")> {
+  if (typeof __PIXIFUL_LIB__ !== "undefined" && __PIXIFUL_LIB__) {
+    import("./core/index.js").catch(() => {});
+    import("./core/gif.js").catch(() => {});
+  }
+  return import("./ui/mount.js");
+}
+
+
 /** Events dispatched by `<pixiful-editor>`. */
 export interface PixelEditorEventMap {
   ready: CustomEvent<void>;
@@ -88,7 +106,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     if (this.readySettled) this.resetReady();
     const gen = ++this.generation;
     const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
-    this.loading = import("./ui/mount.js").then(async ({ mount }) => {
+    this.loading = loadEditorChunk().then(async ({ mount }) => {
       if (gen !== this.generation || !this.isConnected) return null; // detached while loading
       const opts = this.effectiveOptions();
       const ws = mount(root, opts);
