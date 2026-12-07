@@ -143,7 +143,8 @@ export class ViewportInput {
         next = { x: Math.floor(p.x), y: Math.floor(p.y) };
       }
     }
-    if (next?.x === this.predicted?.x && next?.y === this.predicted?.y) return;
+    // Every prediction is passed on (it is dated: the cursor settles once they stop), clears once.
+    if (!next && !this.predicted) return;
     this.predicted = next;
     this.onPredict?.(next);
   }
@@ -175,6 +176,8 @@ export class ViewportInput {
   /** Reprojects the stationary pointer after a keyboard zoom changes the view. */
   refreshPointerHover(): void {
     const pointer = this.hoverClient;
+    // A prediction was made under the old view: the cursor goes back to the real position.
+    this.predict(null);
     if (pointer) this.editor.setHover(this.owner.toDoc(pointer.x, pointer.y));
   }
 

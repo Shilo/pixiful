@@ -506,33 +506,42 @@ export class FrameSource {
   }
 
   /**
-   * The frames a step reaches next, nearest first: the next and previous positions of the active
-   * clip (or of the document), wrapping like `Editor.stepFrame`; with the onion skin on, the two
-   * after those too, so the onion of the next frame is ready as well. At most what the cache holds.
+   * The frames a step can use, in whole groups, nearest first: the next position of the active clip
+   * (or of the document), wrapping like `Editor.stepFrame`, then the previous one. With the onion
+   * skin on, a group also holds that frame's onion neighbours (`Editor.onionNeighbours`, which do not
+   * wrap) other than the shown frame, which the step keeps: a step uses its frame only with all of
+   * them (`takeAhead`). Only groups that fit the cache with the others are prefetched, since a partial
+   * group would be composited for nothing.
    */
   private prefetchTargets(): string[] {
     const ed = this.editor;
     const doc = ed.doc;
     const cur = ed.displayFrameId;
-    let at: (d: number) => string | undefined;
+    let seq: string[];
+    let i: number;
     if (ed.clips) {
       const c = ed.activeClip;
-      const i = ed.activeOccurrence;
-      if (!c || i === null || !c.occurrences.length) return [];
-      const m = c.occurrences.length;
-      at = (d) => c.occurrences[(((i + d) % m) + m) % m]?.frameId;
+      const at = ed.activeOccurrence;
+      if (!c || at === null || !c.occurrences.length) return [];
+      seq = c.occurrences.map((o) => o.frameId);
+      i = at;
     } else {
-      const n = doc.frames.length;
-      const i = doc.frameIndex(cur);
+      seq = doc.frames.map((f) => f.id);
+      i = doc.frameIndex(cur);
       if (i < 0) return [];
-      at = (d) => doc.frames[(((i + d) % n) + n) % n]?.id;
     }
+    const n = seq.length;
+    const max = Math.floor(FrameSource.PLAY_CACHE_BYTES / this.frameBytes());
     const out: string[] = [];
-    for (const d of this.onionWanted ? [1, -1, 2, -2] : [1, -1]) {
-      const id = at(d);
-      if (id && id !== cur && doc.frame(id) && !out.includes(id)) out.push(id);
+    for (const d of [1, -1]) {
+      const j = (((i + d) % n) + n) % n;
+      const group = this.onionWanted ? [seq[j], seq[j - 1], seq[j + 1]] : [seq[j]];
+      const add = group.filter((id, k): id is string => !!id && id !== cur && !!doc.frame(id) && !out.includes(id) && group.indexOf(id) === k);
+      // The step's own frame must be there; without it the group is of no use.
+      if (!add.includes(seq[j]!) || out.length + add.length > max) continue;
+      out.push(...add);
     }
-    return out.slice(0, Math.floor(FrameSource.PLAY_CACHE_BYTES / this.frameBytes()));
+    return out;
   }
 
   /** True when the shown composite is complete and current, and nothing else needs the time. */

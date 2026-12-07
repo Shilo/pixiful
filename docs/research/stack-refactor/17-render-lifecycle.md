@@ -27,11 +27,13 @@
 - When the stage leaves the viewport, a timer of `offscreenMs` (`contextRegistry().offscreenMs`, default 3000) starts. When it fires, the editor parks:
   - It installs Canvas 2D, which draws the current picture at once.
   - It destroys the GPU backend.
-  - A WebGL editor adds its key to the registry's `reserved` set. `acquireContext` counts other editors' reservations against the budget, so a third editor cannot take the slot.
+  - A WebGL editor adds its key to the registry's `reserved` set; so does one whose backend stands by (lost awaiting a restore, or a too-large screen). A lost context released this way counts as restored, so the editor takes a new one on return (one of its retries).
   - It stops prefetch.
-- Coming back into view cancels the timer, or unparks the editor, which retries its GPU backend.
+- `acquireContext` counts other editors' reservations against the budget only for editors out of view. Editors in view win: one that needs a slot takes over the oldest reservation, and that editor competes again when it returns. The budget of 2 live contexts holds.
+- An editor refused for the budget registers with `waitForContext` and tries again (in a microtask) whenever a slot or reservation is freed.
+- Coming back into view cancels the timer, or unparks the editor, which retries its GPU backend. An editor that left the view while the page was hidden, or was mounted there, starts the timer when the page shows.
 - `destroy` and a resume drop the reservation.
-- e2e `render-lifecycle.spec.ts`: park after 150 ms, opaque stand-in, a third editor refused, return to WebGL 2, and a quick scroll past releasing nothing.
+- e2e `render-lifecycle.spec.ts`: park after 150 ms, opaque stand-in, return to WebGL 2, a quick scroll past releasing nothing; a newcomer in view taking the reservation and the returning editor getting a slot once one frees; parking after a hidden page; a lost editor getting WebGL 2 back after parking.
 
 ## Losses mid-stroke and deferred swaps
 
@@ -52,7 +54,7 @@ The below-active cache is rebuilt tile by tile by the next composite. A disconne
 
 ## Idle prefetch
 
-- Once the shown frame is complete and current, with nothing else pending, not stroking and not playing, `FrameSource` composites the next and previous frames into `ahead`. It follows the active clip's occurrences, or the document's frame order, and wraps like `Editor.stepFrame`. With the onion skin on, it also composites ±2.
+- Once the shown frame is complete and current, with nothing else pending, not stroking and not playing, `FrameSource` composites the next and previous frames into `ahead`. It follows the active clip's occurrences, or the document's frame order, and wraps like `Editor.stepFrame`. With the onion skin on, each step also needs its frame's onion neighbours, so whole groups are cached (the next frame with its neighbours, then the previous one) and a group that does not fit the cache is skipped.
 - It runs in idle time, in 8 ms slices of bands sized from the measured cost per row, through `Compositor.compositeAside`. That path uses the tile summaries but leaves the shown frame's below-active cache alone.
 - The cache holds at most the playback cache's 64 MiB: two 4K frames, or one when a frame is larger.
 - A step to a cached frame swaps the buffer in without recompositing. The frame it leaves is kept, if it is complete and current, so stepping back is instant too.
@@ -117,21 +119,23 @@ A one-texel source scaled to whole device pixels has no edge to round. The grid 
 
 - `ViewportInput` reads the last of `getPredictedEvents()` on mouse and pen moves while hovering or drawing. It hands the predicted document cell to `VectorPass.predicted`, which only the brush cursor and footprint preview draw.
 - `editor.hover` (status bar, rulers), painted pixels and coalesced stroke input use real events only.
-- The prediction is cleared on pointer up, cancel, leave, wheel, pans, pinches and host gestures.
-- e2e: a synthetic move with a prediction draws the cursor at the predicted cell while the hover stays put, and a stroke never paints the predicted cell.
+- The prediction is cleared on pointer up, cancel, leave, wheel, pans, pinches and host gestures. It is also dropped when the hover changes by anything but the event that made it (the keyboard crosshair, a refreshed hover) or the view changes (keyboard zoom, pan).
+- It is dated: the cursor uses it for at most `PREDICTION_TTL_MS` (24 ms, about a frame), and a redraw follows, so the cursor settles on the real position once the pointer stops.
+- e2e: a synthetic move with a prediction draws the cursor at the predicted cell while the hover stays put, and a stroke never paints the predicted cell. A second e2e covers the stop, the keyboard crosshair and a keyboard zoom.
 
 **Latency not measured.** Perceived latency is input-to-photon time, and that needs a high-speed camera or a hardware latency rig. Playwright's synthetic input comes from no real device, and a headless browser presents to no display. Pixiful only chooses where the cursor is drawn, so what the change can gain is bounded by the browser's prediction horizon. Where a browser returns no predicted events, nothing changes.
 
 ## WebGPU review fixes
 
-1. **Losses during creation.** A device lost, or any failure after a device was obtained, during creation is a loss with retries (`LossPolicy`), not a permanent give-up. Validation errors alone (error scopes around creation) mean unsupported.
+1. **Losses during creation.** A device lost, or any failure after a device was obtained, during creation is a loss with retries (`LossPolicy`), not a permanent give-up. Validation errors alone (error scopes around creation) mean unsupported. Each failure or loss is counted once, when it happens; adopting the backend a retry brings counts nothing. A backend whose device is lost while it waits for a stroke's end is dropped, never adopted dead, and a new one is asked for.
 2. **Failure after a page show.** It falls back to WebGL 2, not straight to Canvas 2D.
 3. **Re-insert.** A re-inserted WebGPU editor takes no WebGL stand-in slot. It is remembered by `contextKey` in the registry's `webgpu` set. e2e: the peak WebGL count is 0 and the renderers shown never include `webgl2`.
 4. **Giving up.** Giving up WebGPU clears `gpuAllowed` when the WebGL refusal is a caveat or unsupported, so `auto` asks for no more contexts.
 5. **WebGL 2 retries exhausted.** The editor moves to WebGPU.
 6. **Screen checks.** `checkGpuScreen` also requires `gpu.fits(doc)`. There is no e2e: documents stop at 4096, and every test browser's texture limit is at least 4096.
 7. **Errors and uploads.**
-   - `uncapturederror` is logged once per page and demotes the editor.
+   - `uncapturederror` is watched once per device, not per editor: an error cannot be traced to the editor that caused it, so it is logged once per page and the shared device is destroyed once. Every editor on it then takes the device-loss path.
+   - The two creation error scopes are popped in the task that pushed them (no await in between), so concurrent creations on the shared device do not nest.
    - Onion textures are reused.
    - Rectangles at least 75% of the width upload whole rows.
    - Packed uploads go in chunks of at most 4 MiB.
