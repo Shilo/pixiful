@@ -204,9 +204,10 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
     }
   }
   const seen = new Set<string>();
-  // Cels are checked and base64-decoded in order, and a few inflate at once (large ones in workers).
+  // Cels are checked in order, and a few are decoded and inflated at once (large ones in workers).
   // They are then taken in file order, so the first damaged cel decides the error, as when cels were
-  // read one at a time. A cel that fails its checks ends the list: nothing after it is started.
+  // read one at a time. A cel that fails its checks ends the list: nothing after it is started, and
+  // a cel that fails to decode or inflate cancels the ones not yet started.
   const queue = lanes();
   const decoded: Array<{ layer: string; frame: string; bytes: Promise<Uint8Array> } | { error: unknown }> = [];
   for (const cel of cels) {
@@ -214,14 +215,18 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
     const frame = frameIds.get(String(cel?.frame));
     if (!layer || !frame) continue;
     try {
+      if (!cel || typeof cel !== "object") fail("A cel in this project is damaged (missing data).");
       const k = `${layer}/${frame}`;
       if (seen.has(k)) fail("The project lists the same cel twice.");
       seen.add(k);
       if (cel.encoding !== "base64" && cel.encoding !== "deflate-raw+base64") fail("A cel in this project uses an unknown encoding.");
       if (typeof cel.data !== "string") fail("A cel in this project is damaged (missing data).");
-      const raw = fromBase64(cel.data);
+      // Decoded in its lane, just before its inflate: at most four decoded cels are alive at once
+      // (all of them were, about 265 MB at 4K x 8, when every cel was decoded before the first inflate).
       const data = cel.data;
-      const bytes = cel.encoding === "deflate-raw+base64" ? queue.run(() => decompress(raw, expected, () => fromBase64(data))) : Promise.resolve(raw);
+      const bytes = cel.encoding === "deflate-raw+base64"
+        ? queue.run(() => decompress(fromBase64(data), expected, () => fromBase64(data)))
+        : queue.run(async () => fromBase64(data));
       bytes.catch(() => {}); // awaited in order below; an earlier failure must not leave this one unhandled
       decoded.push({ layer, frame, bytes });
     } catch (error) {
