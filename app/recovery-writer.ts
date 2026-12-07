@@ -20,6 +20,8 @@ const pending = new Map<number, Pending>();
 /** Which request wrote a record (the worker keeps that record's text). */
 const writtenBy = new WeakMap<object, number>();
 let nextId = 1;
+/** Far longer than a 4K write takes on a slow phone (a few seconds), so only a stuck worker reaches it. */
+const REPLY_DEADLINE_MS = 30_000;
 
 function stop(): void {
   worker?.terminate();
@@ -60,6 +62,9 @@ export async function storeRecovery(record: Omit<Autosave, "project"> & { projec
   const w = typeof Worker === "undefined" ? null : start();
   if (!w) return here();
   const id = nextId++;
+  // A worker that stays alive but never answers would hold every later autosave and the update
+  // backup: after the deadline it is stopped and its requests run here.
+  const deadline = setTimeout(() => pending.has(id) && stop(), REPLY_DEADLINE_MS);
   await new Promise<void>((resolve, reject) => {
     pending.set(id, { resolve, reject, here });
     const request: StoreRequest = { id, record, expected, expectedId: expected ? writtenBy.get(expected) ?? null : null };
@@ -69,6 +74,6 @@ export async function storeRecovery(record: Omit<Autosave, "project"> & { projec
       pending.delete(id);
       reject(e);
     }
-  });
+  }).finally(() => clearTimeout(deadline));
   writtenBy.set(record, id);
 }

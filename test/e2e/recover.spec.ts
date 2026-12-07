@@ -682,6 +682,32 @@ test("the autosave still stores on the page when workers cannot start", async ({
   expect(errors).toEqual([]);
 });
 
+test("a recovery worker that never answers is stopped after a deadline and the write runs on the page", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    const Native = window.Worker;
+    window.Worker = class extends Native {
+      constructor(url: string | URL, opts?: WorkerOptions) {
+        super(url, opts);
+        // Alive, but the requests never reach it: it never answers.
+        if (opts?.name === "pixiful-recovery") this.postMessage = () => {};
+      }
+    } as typeof Worker;
+  });
+  await openApp(page);
+  await page.locator("pixiful-editor").getByRole("application").press("-");
+  await click(page, 3, 3);
+  await page.clock.fastForward(1_000); // the autosave debounce: the request goes to the silent worker
+  await page.waitForTimeout(500);
+  expect(await record(page)).toBeUndefined();
+  await page.clock.fastForward(31_000);
+  await expect.poll(async () => (await record(page))?.seq, { timeout: 10_000 }).toBe(1);
+  // Later edits are not stuck behind it.
+  await click(page, 4, 4);
+  await page.clock.fastForward(1_000);
+  await expect.poll(async () => (await record(page))?.seq, { timeout: 10_000 }).toBe(2);
+});
+
 test("leaving the page stores pending edits at once: hidden, pagehide and freeze", async ({ page }) => {
   await openApp(page);
   await page.locator("pixiful-editor").getByRole("application").press("-");
