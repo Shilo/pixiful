@@ -82,8 +82,10 @@ const AI_STYLES = /* css */ `
 .ai-act > span { padding-inline-end: 1px; }
 .ai-chip .dropdown-content { padding-inline-end: 1px; max-inline-size: 18ch; }
 /* While it runs the chip only names the action. */
-.ai-bar[data-phase="running"] .ai-act { padding-inline-end: 12px; }
-.ai-bar[data-phase="running"] .ai-act button { display: none; }
+.ai-bar:is([data-phase="running"], [data-phase="results"]) .ai-act { padding-inline-end: 12px; }
+.ai-bar:is([data-phase="running"], [data-phase="results"]) .ai-act button { display: none; }
+/* An action's results keep its name, the controls at the bar's end as Generate is (round 6 QA, F7). */
+.ai-bar[data-phase="results"]:has(> .ai-prompt[hidden]) > .ai-act { margin-inline-end: auto; }
 .ai-act button { width: var(--pixiful-ctl); min-width: 0; padding: 0; border-radius: 999px; }
 .ai-act button svg { width: 14px; height: 14px; }
 /* The model's name: a quiet label (the tool's ▾ is the one door to the settings; round 6, D12). */
@@ -119,6 +121,8 @@ const AI_STYLES = /* css */ `
 /* Results: ‹ 1 of 3 ›, Before, Try again, Discard and Keep. */
 .ai-bar[data-phase="results"] { gap: 4px; }
 .ai-reword { display: none; }
+/* No words to change (an action without them). */
+.ai-bar:has(> .ai-prompt[hidden]) .ai-reword { display: none !important; }
 /* The words wait while it runs or results show (they can't change them), so they give way to the labels that can't shorten and the buttons. */
 .ai-bar:is([data-phase="results"], [data-phase="running"]) .ai-prompt { min-inline-size: min(120px, 100%); }
 .ai-nav { display: inline-flex; align-items: center; flex: none; }
@@ -261,9 +265,14 @@ const AI_STYLES = /* css */ `
 @container pe (max-width: 340px) {
   .app:not(.ctx-top) .ai-bar[data-phase="results"]:has(.ai-nav:not(.ai-frames)) .ai-before { display: none; }
 }
+/* A phone: the count or the frames take the action's room in results. */
+@container pe (max-width: 455px) {
+  .app:not(.ctx-top) .ai-bar[data-phase="results"]:has(.ai-nav) > .ai-act { display: none; }
+}
 @container pe (max-width: 300px) {
   .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-prompt { display: none; }
   .app:not(.ctx-top) .ai-bar[data-phase="results"]:not(:has(.ai-frames)) .ai-reword { display: inline-flex; }
+  .app:not(.ctx-top) .ai-bar[data-phase="results"] > .ai-act { display: none; }
   /* The five 44 px targets fit inside the capsule's round ends (round 6 QA, H1). */
   .app:not(.ctx-top) .ai-bar[data-phase="results"] { gap: 2px; }
   .app:not(.ctx-top) .ai-bar .ai-keep { min-width: 56px; }

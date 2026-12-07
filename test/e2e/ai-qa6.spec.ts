@@ -553,3 +553,50 @@ test.describe("Generate round 6 QA: long words on a phone", () => {
     await cut((await prompt(page).getAttribute("placeholder"))!);
   });
 });
+
+/** Tool options ▾ › More › Clean up (no words), then Generate. */
+async function cleanUp(page: Page): Promise<void> {
+  const ed = shadow(page);
+  await ed.getByRole("button", { name: "Tool options" }).first().click();
+  const more = ed.getByRole("button", { name: "More" });
+  if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+  const now = ed.locator(".options-pop [data-now]").filter({ has: page.locator('text="Clean up"') });
+  if (await now.count()) return now.click();
+  await ed.getByRole("radio", { name: /^Clean up…?$/ }).click();
+  if (await ed.locator(".options-pop").count()) await page.keyboard.press("Escape");
+  await expect(ed.locator(".options-pop")).toHaveCount(0);
+  await ed.locator(".ai-go").click();
+}
+
+test.describe("Generate round 6 QA: an action's results", () => {
+  test("keep the action's name, with the controls at the bar's end as in the idle bar (F7)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    const ed = shadow(page);
+    await art(page);
+    const idleGo = (await ed.locator(".bar.ctx .ai-go").boundingBox())!;
+    await cleanUp(page);
+    const keep = ed.getByRole("button", { name: "Keep" });
+    await expect(keep).toBeVisible();
+    await expect(ed.getByRole("group", { name: "Action: Clean up" })).toBeVisible();
+    // No × to clear it mid-results: Discard does that.
+    await expect(ed.getByRole("button", { name: "Clear Clean up" })).toBeHidden();
+    const k = (await keep.boundingBox())!;
+    expect(Math.abs(k.x + k.width - (idleGo.x + idleGo.width))).toBeLessThanOrEqual(2);
+    await insideBar(page);
+  });
+});
+
+test.describe("Generate round 6 QA: an action's results on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  test("keep the action's name and fit the bar (F7)", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    await art(page);
+    await cleanUp(page);
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await expect(ed.getByRole("group", { name: "Action: Clean up" })).toBeVisible();
+    await expect(ed.getByRole("button", { name: "Change the words" })).toBeHidden();
+    await insideBar(page);
+  });
+});

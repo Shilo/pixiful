@@ -1741,7 +1741,8 @@ class Surface implements AiSurface {
     this.shownPhase = phase;
     const a = this.action;
     // The chip stays while it runs: the bar says what is running (its × waits until it's done).
-    this.act.hidden = !a || noKey || phase === "results";
+    // In results too: what made them stays named (round 6 QA, F7).
+    this.act.hidden = !a || noKey;
     if (a && !this.act.hidden && this.act.dataset.id !== a.id) {
       this.act.dataset.id = a.id;
       this.act.setAttribute("aria-label", `Action: ${a.label}`);
