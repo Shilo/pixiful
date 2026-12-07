@@ -107,7 +107,7 @@ Optional and off unless the host passes `ai`. The full spec is [ai-providers.md]
 - **Normalization** (`ai-normalize.ts`, pure, no DOM). Decode, key out a plain background when transparency is wanted, fit to the target (crop, nearest-neighbor or dominant-color resample), threshold alpha, clip to the selection mask and snap to the palette. Host policy therefore always sees ordinary pixels.
 - **Commit** (`ai-commit.ts`). Keeping a result is one undo step through the same policy-checked paths as a user edit (`writeCels` with origin `"user"`, or `CelEdit`): a new layer for a create or a box edit (holding only the changed pixels), a replace for a whole-layer edit, or new frames for frame actions. A result whose document, size or frame changed meanwhile is dropped as stale.
 - **Adapters** (`src/ai/providers/`). PixelLab, OpenAI and Gemini, each one file of raw `fetch` over the shared `ai-http.ts` helper, with no dependencies. They are reachable only through `connect`, never from the editor chunk, and image work goes through `ctx.codec`. `ai-sdk.ts` wraps any AI SDK image model structurally, without importing the SDK.
-- **Interface** (`src/ui/ai/`). The Generate tool's options bar, results pill and viewport preview; the AI providers key dialog and the first-send notice; and constructable-stylesheet CSS that stays out of the eager styles. The standalone app supplies its own `AiStorage` (`app/ai-storage.ts`).
+- **Interface** (`src/ui/ai/`). The Generate tool's options bar, results pill and viewport preview; the AI providers key dialog and the first-run notice toast; and constructable-stylesheet CSS that stays out of the eager styles. The standalone app supplies its own `AiStorage` (`app/ai-storage.ts`).
 
 ## Persistence boundary
 

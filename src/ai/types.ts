@@ -284,11 +284,11 @@ export interface AiProviderDefinitionBase {
   readonly id: string;
   /** "PixelLab", "PixelLab via PixelDoll". */
   readonly label: string;
-  /** Shown before the first send: "api.pixellab.ai", or the host's name. */
+  /** Shown in the key dialog's notice: "api.pixellab.ai", or the host's name. */
   readonly origin: string;
   /** https only; any other link is dropped. */
   readonly links?: { readonly terms?: string; readonly privacy?: string; readonly console?: string };
-  /** Provider-specific lines for the first-send notice. */
+  /** Provider-specific lines for the key dialog's notice. */
   readonly notice?: readonly string[];
   /** "Uses Studio credits"; overrides cost display. */
   readonly costLabel?: string;
@@ -428,7 +428,11 @@ export interface AiOptions {
     model?(providerId: string, model: AiModelInfo): boolean;
   };
   readonly defaultModel?: { readonly provider: string; readonly model: string };
-  /** false: the host shows its own notice and terms. A string replaces Pixiful's generic paragraph. */
+  /**
+   * The first-run notice: information, never a question. false: the host shows its own notice and
+   * terms, and Pixiful shows none. A string replaces Pixiful's paragraph in the key dialog and follows
+   * "Generating with {label}." in the first-run toast.
+   */
   readonly notice?: false | string;
   /** Lifecycle and provenance. Never receives keys or pixels. A throw is reported and ignored. */
   onActivity?(event: AiActivity): void;

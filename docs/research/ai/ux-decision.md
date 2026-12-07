@@ -322,7 +322,7 @@ This uses the existing modal `dialog()`. It is the only modal in the feature. It
 └────────────────────────────────────────────────────────────────┘
 ```
 
-- **Provider radios:** PixelLab first, as the pixel-native and recommended choice. Picking a provider updates the notice text (origin, who charges). For Gemini it adds: `Google adds an invisible SynthID watermark to images.`
+- **Provider radios:** PixelLab first, as the pixel-native and recommended choice. Picking a provider updates the notice text (origin, who charges). For Gemini it adds: `Gemini images carry Google's invisible SynthID watermark.`
 - **Key field:** `type=password`, autocomplete off, never in URLs.
 - **Remember on this device:**
   - Checked by default (localStorage, owned by the *app*, not `src/ui`).
@@ -341,7 +341,7 @@ This uses the existing modal `dialog()`. It is the only modal in the feature. It
   - The prompt field is focused.
   - Toast: `AI is ready. Generate is at the end of your tools (P).`
   - The user is now one sentence away from Story 2.
-- **The first-send notice is this dialog.** Saving a key in it counts as accepting the notice for that provider's origin, so there is no second dialog before the first request. A provider added later goes through the same dialog, so the same notice is shown.
+- **The notice is this dialog, and it is information, not a warning.** Saving a key in it counts as accepting the notice for that provider, so nothing asks before the first request. A provider added later goes through the same dialog, so the same notice is shown. A run whose provider's notice isn't recorded yet (for example a key saved by an older version) starts at once and says it in a toast, once: `Generating with PixelLab. Your prompt and the pixels being changed go straight to PixelLab.` with a `Terms` link.
 - **Existing keys:** when the dialog is reopened, each provider row with a key shows `Saved · ends in …a9F2` and a `Remove` link. A footer link, **Turn off AI**, removes all keys from this device and returns to the off state (one Edit row). This is the global off switch; it needs no View toggle.
 
 ---
@@ -377,7 +377,7 @@ This uses the existing modal `dialog()`. It is the only modal in the feature. It
   - the Generate tool and the Edit row appear directly;
   - **there is no key dialog, no "AI settings…" and no "Turn off AI"**;
   - the model chip shows the host's label (e.g. `PixelLab`), and its tooltip shows `via PixelDoll`;
-  - the host's `notice` string, if given, is shown once in a small dialog before the first send, with `Cancel` and `Continue`. With `notice: false` the host shows its own notice, and Pixiful shows none.
+  - the first run shows a toast once, `Generating with {label}.`, followed by the host's `notice` string if given; nothing asks first. With `notice: false` the host shows its own notice, and Pixiful shows none.
 - **Host overrides in v1:**
   - `providers` (one or more);
   - `notice`;

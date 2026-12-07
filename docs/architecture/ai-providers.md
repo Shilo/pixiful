@@ -130,7 +130,7 @@ The AI port is experimental until 1.0 ([public-api §7](public-api.md#7-stabilit
    ▼
  AiSurface (src/ui/ai/)  ── resolves options.ai (object or async thunk)
    │  first use of a provider: key dialog (auth:"key") ─► AiStorage.setKey (host/app owns storage)
-   │  first send to a provider: notice dialog ─► AiStorage.setPreference("notice:<id>")
+   │  first run with a provider: notice toast ─► AiStorage.setPreference("notice:<id>")
    ▼
  AiRuntime (src/ai/ai-runtime.ts)
    1. capture   { doc, sessionId, layerId, frameId, scope, window, mask, source } — commitFloating() first
@@ -163,7 +163,7 @@ The AI port is experimental until 1.0 ([public-api §7](public-api.md#7-stabilit
 | `src/ai/ai-normalize.ts` | The pure pipeline over `PixelBuffer` (§5). No DOM. | Lazy UI chunk |
 | `src/ai/ai-commit.ts` | `commitNewLayer()` and `commitReplace()` (§6.2). | Lazy UI chunk |
 | `src/ui/ai/ai-surface.ts` | The lazy entry the workspace imports: prompt bar or compact sheet, candidate strip, overlay. | Lazy UI chunk `ai-surface-*` |
-| `src/ui/ai/ai-dialogs.ts` | Key dialog ("AI providers") and first-send notice, built on `Workspace.dialog`. | Lazy UI chunk |
+| `src/ui/ai/ai-dialogs.ts` | Key dialog ("AI providers"), with what leaves the editor, built on `Workspace.dialog`. | Lazy UI chunk |
 | `src/ui/ai/ai-styles.ts` | CSS adopted as a second constructable stylesheet, so it stays out of `STYLES`. | Lazy UI chunk |
 | `app/ai-storage.ts` | The standalone app's `AiStorage` (§8.2). | App only, loaded inside the `ai` thunk |
 
@@ -338,7 +338,7 @@ export interface AiProviderDefinitionBase {
   readonly label: string;                      // "PixelLab", "PixelLab via PixelDoll"
   readonly origin: string;                     // shown before the first send: "api.pixellab.ai", or the host's name
   readonly links?: { readonly terms?: string; readonly privacy?: string; readonly console?: string };
-  readonly notice?: readonly string[];         // provider-specific lines for the first-send notice (§9.2)
+  readonly notice?: readonly string[];         // provider-specific lines for the setup dialog's notice (§9.2)
   readonly costLabel?: string;                 // "Uses Studio credits"; overrides cost display
 }
 /** Lazily import and construct in `connect`. Must not make network requests. */
@@ -368,7 +368,7 @@ export interface AiOptions {
     model?(providerId: string, model: AiModelInfo): boolean;
   };
   readonly defaultModel?: { readonly provider: string; readonly model: string };
-  /** false: the host shows its own notice and terms. A string replaces Pixiful's generic paragraph. */
+  /** false: the host shows its own notice and terms. A string replaces Pixiful's paragraph and follows "Generating with {label}." in the first-run toast (§9.2). */
   readonly notice?: false | string;
   /** Lifecycle and provenance. Never receives keys or pixels. A throw is reported and ignored. */
   onActivity?(event: AiActivity): void;
@@ -480,7 +480,7 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
 - **Request:** `POST /models/{id}:generateContent` with `{ contents: [{ parts: [{ text }, { inline_data: { mime_type: "image/png", data } }?] }], generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } } }`. The aspect ratio is the supported value closest to the target. The source is upscaled as for OpenAI, with no padding. The prompt is wrapped as for OpenAI and always asks for a plain background when `background === "transparent"`.
 - **Restricted keys:** a key that may not call `GET /models` (403) still gets the seed models, and `verify()` accepts it; `API_KEY_INVALID` stays `auth`.
 - **Response:** take the first `candidates[0].content.parts[].inlineData`. A `promptFeedback.blockReason` or `finishReason` in `SAFETY`, `IMAGE_SAFETY` or `PROHIBITED_CONTENT` → refused. No image part → bad-response, with the text part kept as `detail`. `usageMetadata.totalTokenCount` → token units.
-- **Notice line:** "Google adds an invisible SynthID watermark to every generated image."
+- **Notice line:** "Gemini images carry Google's invisible SynthID watermark. On the free tier, Google may use what you send to improve its products."
 
 ### 4.4 AI SDK bridge (`pixiful/ai/ai-sdk`)
 
@@ -590,7 +590,7 @@ Checked when the results arrive and again at Done:
 - **Cost display:**
   - **Before the click:** the host's `costLabel`, or the model's `costHint`, or "Billed by {Provider}".
   - **After the result:** `AiCost` formatted as "$0.006", "1 generation" or "4,160 tokens · billed by OpenAI".
-  - There is no per-run confirmation dialog (principle 5). The first-send notice is the only modal.
+  - There is no per-run confirmation dialog (principle 5), and the first-run notice (§9.2) is a toast, not a question.
 - **No automatic retries.** A rate-limit message shows `retryAfterMs` when known. "Try another" is an explicit, paid click.
 
 ## 8. Host API and the standalone app
@@ -698,22 +698,27 @@ Verified in the e2e test *a host's own access* (`test/e2e/ai.spec.ts`) and live 
 | Host CSP | Document in `docs/project/known-issues.md` and the embedding guide: `connect-src https://api.pixellab.ai https://api.openai.com https://generativelanguage.googleapis.com` (only those used), plus the host's own endpoint for `auth: "host"`. The lazy AI CSS uses constructable stylesheets, so it needs no `unsafe-inline`. |
 | Standalone CSP | `app/index.html` carries a `<meta http-equiv="Content-Security-Policy">`: `default-src 'self'`, scripts from the origin plus the inline install-prompt script by its SHA-256 hash, `style-src 'self' 'unsafe-inline'`, `img-src 'self' blob: data:`, `connect-src 'self'` plus the three provider origins, and no objects, base URL or form targets. It limits where an injected script could send a key. `test/unit/ai-app-csp.test.ts` fails when the inline script changes without its hash, or when a built-in provider's origin is missing; the full chromium e2e suite, PWA included, passes with it (round 4). |
 
-### 9.2 First-send notice
+### 9.2 First-run notice
 
-Shown once per provider origin, before the first paid call. "Send" is recorded with `setPreference("notice:<id>", "1")`. It is skipped when the host sets `notice: false`.
+Information, not a warning, and never a question: nothing asks before a paid call. The key setup dialog says, for the selected provider, in about 25 calm words:
 
-> **Send to {label}?**
-> Your words, your colors and the part of the picture being changed go straight from this browser to **{origin}**, never to Pixiful. {label} bills your account, and its terms apply. Pixiful isn't affiliated with {label}.
+> Your prompt and the pixels being changed go straight from this browser to **{origin}**. {label} bills your own account under its terms. Pixiful isn't affiliated with {label}.
 > {definition.notice lines}
-> [Cancel] [Send]
+
+"its terms" links to `links.terms` when the definition has one. The host's `notice` string replaces the paragraph. Saving a checked key records `setPreference("notice:<id>", "1")`.
+
+When a run starts with a provider whose notice isn't recorded yet (a key saved by an older version, a host or keyless provider, a store that can't be read), the run starts at once and a toast in the editor's message lane says it once, announced, then records the preference:
+
+- `auth: "key"`: "Generating with {label}. Your prompt and the pixels being changed go straight to {label}." with a **Terms** link to `links.terms` (new tab, `rel="noopener noreferrer"`) when the definition has one.
+- `auth: "host"` and `"none"`: "Generating with {label}.", followed by the host's `notice` string when it set one.
+
+`notice: false` shows neither: the host shows its own notice and terms.
 
 Provider lines:
 
-- **PixelLab:** "PixelLab may keep a copy in your account, and Pixel art Pro Flash and Pro may save results to your PixelLab gallery."
-- **OpenAI:** "OpenAI may keep requests for a limited time to check for abuse."
-- **Gemini:** "Google adds an invisible SynthID watermark to generated images. On the free tier, Google may use what you send to improve its products." (**Verify** the current Gemini API terms before shipping.)
-
-"its terms" links to `links.terms` when the definition has one. For a host or keyless provider, the generic paragraph becomes: "Your words, your colors and the part of the picture being changed go to **{origin}**." The host's `notice` string replaces it, and `notice: false` removes it.
+- **PixelLab:** "Results may also appear in your PixelLab gallery."
+- **OpenAI:** "OpenAI may keep requests for a short time for abuse checks."
+- **Gemini:** "Gemini images carry Google's invisible SynthID watermark. On the free tier, Google may use what you send to improve its products." (**Verify** the current Gemini API terms before shipping.)
 
 The "AI providers" dialog shows, under the list: "Pixiful is not affiliated with these providers. Each provider's terms and privacy policy apply." Each row carries its links. Provider names appear as plain text: no logos and no implied endorsement.
 
