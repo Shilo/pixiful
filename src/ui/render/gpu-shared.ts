@@ -42,7 +42,9 @@ export function snapshot(canvas: HTMLCanvasElement, x: number, y: number, width:
   const c = Object.assign(document.createElement("canvas"), { width, height });
   const ctx = c.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(canvas, x, y, width, height, 0, 0, width, height);
-  return new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer);
+  const bytes = new Uint8Array(ctx.getImageData(0, 0, width, height).data.buffer);
+  c.width = c.height = 0; // Safari counts canvas memory until a dropped canvas is collected
+  return bytes;
 }
 
 /**

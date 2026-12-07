@@ -130,6 +130,14 @@ function drawStrips(ctx: CanvasRenderingContext2D, src: CanvasImageSource, map: 
   return { x: X0, y: Y0, w: X1 - X0, h: Y1 - Y0 };
 }
 
+/**
+ * Gives a canvas's backing store back at once: Safari caps a page's total canvas memory (iOS
+ * blanks or refuses canvases past it) and counts a dropped canvas until it is collected.
+ */
+function free(c: HTMLCanvasElement | null | undefined): void {
+  if (c) c.width = c.height = 0;
+}
+
 export class Canvas2DBackend implements RenderBackend {
   readonly kind = "canvas2d" as const;
   readonly sharesTopCanvas = true;
@@ -194,8 +202,9 @@ export class Canvas2DBackend implements RenderBackend {
 
   private forget(): void {
     this.basePlan = null;
+    free(this.onion);
     this.onion = null;
-    this.kept.clear();
+    this.dropFrames();
     this.stripPlan = null;
     this.artDirty = "all";
   }
@@ -255,8 +264,9 @@ export class Canvas2DBackend implements RenderBackend {
     this.compImage = new ImageData(bytes as Uint8ClampedArray<ArrayBuffer>, width, height);
     this.comp.width = width;
     this.comp.height = height;
+    free(this.onion);
     this.onion = null;
-    this.kept.clear();
+    this.dropFrames();
     this.basePlan = null;
     this.artDirty = "all";
   }
@@ -277,6 +287,7 @@ export class Canvas2DBackend implements RenderBackend {
 
   setOnion(layers: readonly OnionLayer[] | null): void {
     this.onionChanged = true;
+    free(this.onion);
     if (!layers) {
       this.onion = null;
       return;
@@ -286,14 +297,16 @@ export class Canvas2DBackend implements RenderBackend {
     c.width = width;
     c.height = height;
     const cx = c.getContext("2d")!;
+    const tmp = this.makeCanvas();
+    tmp.width = width;
+    tmp.height = height;
+    const tmpCtx = tmp.getContext("2d")!;
     for (const { bytes, alpha } of layers) {
-      const tmp = this.makeCanvas();
-      tmp.width = width;
-      tmp.height = height;
-      tmp.getContext("2d")!.putImageData(new ImageData(bytes as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+      tmpCtx.putImageData(new ImageData(bytes as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
       cx.globalAlpha = alpha;
       cx.drawImage(tmp, 0, 0);
     }
+    free(tmp);
     this.onion = c;
   }
 
@@ -302,6 +315,7 @@ export class Canvas2DBackend implements RenderBackend {
     c.width = this.comp.width;
     c.height = this.comp.height;
     c.getContext("2d")!.drawImage(this.comp, 0, 0);
+    free(this.kept.get(id));
     this.kept.set(id, c);
     return true;
   }
@@ -316,6 +330,7 @@ export class Canvas2DBackend implements RenderBackend {
   }
 
   dropFrames(): void {
+    for (const c of this.kept.values()) free(c);
     this.kept.clear();
   }
 

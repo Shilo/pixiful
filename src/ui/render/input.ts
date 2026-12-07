@@ -529,6 +529,8 @@ export class ViewportInput {
       "wheel",
       (e) => {
         e.preventDefault();
+        // A Safari pinch already zooms through its gesture events (should a ctrl+wheel come too).
+        if (e.ctrlKey && this.gestureZoom !== null) return;
         this.middleClick = null;
         const r = this.canvasRect();
         const ax = (e.clientX - r.left) * view.dpr;
@@ -553,5 +555,32 @@ export class ViewportInput {
       },
       { passive: false },
     );
+
+    // Safari reports a trackpad pinch as gesture events, not as ctrl+wheel, and zooms the page
+    // unless they are prevented. A touch pinch also sends them (iOS, iPadOS), but its fingers are
+    // tracked as pointers and zoom above, so a gesture with pointers down only blocks page zoom.
+    type Gesture = UIEvent & { scale: number; clientX?: number; clientY?: number };
+    const gesture = (type: string, fn: (e: Gesture) => void) =>
+      on(type as "wheel", (e) => {
+        e.preventDefault();
+        fn(e as unknown as Gesture);
+      });
+    gesture("gesturestart", () => (this.gestureZoom = this.pointers.size ? null : view.zoom));
+    gesture("gesturechange", (e) => {
+      const from = this.gestureZoom;
+      if (from === null || !(e.scale > 0)) return;
+      let target = nearestLevel(from * e.scale);
+      // Snapping from a fit between levels never zooms against the fingers.
+      if ((e.scale < 1 && target > from) || (e.scale > 1 && target < from)) target = from;
+      if (target === view.zoom) return;
+      const r = this.canvasRect();
+      const at = Number.isFinite(e.clientX) && Number.isFinite(e.clientY);
+      owner.setZoom(target, at ? (e.clientX! - r.left) * view.dpr : undefined, at ? (e.clientY! - r.top) * view.dpr : undefined);
+      this.predict(null);
+    });
+    gesture("gestureend", () => (this.gestureZoom = null));
   }
+
+  /** The zoom when a Safari trackpad pinch began (null: none, or a touch pinch the pointers handle). */
+  private gestureZoom: number | null = null;
 }

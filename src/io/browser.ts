@@ -14,6 +14,14 @@ function makeCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas {
   return c;
 }
 
+/**
+ * Frees a scratch canvas's pixels at once: Safari caps a page's total canvas memory (iOS blanks or
+ * refuses canvases past it) and counts a dropped canvas until it is garbage collected.
+ */
+function release(c: HTMLCanvasElement | OffscreenCanvas): void {
+  c.width = c.height = 0;
+}
+
 function ctx2d(c: HTMLCanvasElement | OffscreenCanvas): CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D {
   const ctx = c.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!ctx) throw new ImageLoadError("Canvas 2D is not available in this browser.");
@@ -59,27 +67,40 @@ export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
     if (!w || !h) throw new ImageLoadError("The image is empty.");
     if (tooBig(w, h)) throw new ImageLoadError(`The image is ${w}×${h}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`);
     const canvas = makeCanvas(w, h);
-    const ctx = ctx2d(canvas);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(bitmap as CanvasImageSource, 0, 0);
-    const data = ctx.getImageData(0, 0, w, h);
-    return PixelBuffer.fromRGBA(w, h, data.data);
+    try {
+      const ctx = ctx2d(canvas);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(bitmap as CanvasImageSource, 0, 0);
+      const data = ctx.getImageData(0, 0, w, h);
+      return PixelBuffer.fromRGBA(w, h, data.data);
+    } finally {
+      release(canvas);
+    }
   } finally {
     if (owned) (bitmap as ImageBitmap).close();
   }
 }
 
+/** The largest canvas iOS Safari draws into, in pixels (4096 × 4096). */
+export const SAFARI_CANVAS_AREA = 4096 * 4096;
+
 /** Encodes pixels as a PNG Blob (lossless). */
 export async function encodePng(buf: PixelBuffer): Promise<Blob> {
+  // iOS Safari draws nothing into a canvas over this area (an export at a large scale).
+  if (buf.width * buf.height > SAFARI_CANVAS_AREA) return (await import("./png.js")).encodePngPortable(buf);
   const canvas = makeCanvas(buf.width, buf.height);
   const ctx = ctx2d(canvas);
   const bytes = new Uint8ClampedArray(buf.width * buf.height * 4);
   bytes.set(buf.bytes());
   ctx.putImageData(new ImageData(bytes, buf.width, buf.height), 0, 0);
-  if ("convertToBlob" in canvas) return canvas.convertToBlob({ type: "image/png" });
-  return new Promise((resolve, reject) =>
-    (canvas as HTMLCanvasElement).toBlob((b) => (b ? resolve(b) : reject(new Error("PNG encoding failed."))), "image/png"),
-  );
+  try {
+    if ("convertToBlob" in canvas) return await canvas.convertToBlob({ type: "image/png" });
+    return await new Promise((resolve, reject) =>
+      (canvas as HTMLCanvasElement).toBlob((b) => (b ? resolve(b) : reject(new Error("PNG encoding failed."))), "image/png"),
+    );
+  } finally {
+    release(canvas);
+  }
 }
 
 /** Triggers a browser download of a Blob. */
@@ -96,12 +117,17 @@ export function downloadBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-/** Writes a PNG of `buf` to the system clipboard where supported. */
+/**
+ * Writes a PNG of `buf` to the system clipboard where supported. Call it from the user's gesture
+ * without awaiting first: Safari allows the write only in the gesture's task, so the item is
+ * handed over at once with the PNG still encoding (a `ClipboardItem` takes a promise).
+ */
 export async function copyImageToClipboard(buf: PixelBuffer): Promise<boolean> {
   if (!navigator.clipboard || typeof ClipboardItem === "undefined") return false;
   try {
-    const blob = await encodePng(buf);
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    const png = encodePng(buf);
+    png.catch(() => {}); // the write reports a failed encoding
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
     return true;
   } catch {
     return false;
@@ -121,7 +147,10 @@ export function pickFile(accept: string): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = accept;
+    // iOS and iPadOS grey out files whose extension has no system type (.pxproj, .aseprite, .gpl)
+    // whenever `accept` lists one: there the chooser takes any file and the opener checks it.
+    // Only touch WebKit has both a GestureEvent and touch points (Mac Safari has no touch points).
+    if (!("GestureEvent" in globalThis && navigator.maxTouchPoints > 0)) input.accept = accept;
     input.style.display = "none";
     input.addEventListener("change", () => {
       resolve(input.files?.[0] ?? null);
