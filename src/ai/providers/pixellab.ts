@@ -480,6 +480,8 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
   class Run {
     readonly o: HttpOptions;
     readonly warnings: AiWarning[] = [];
+    /** The seed sent to Pro Flash, recorded on each image it returns. */
+    seed: number | undefined;
     constructor(
       readonly r: AiRequest,
       readonly ctx: AiRunContext,
@@ -656,7 +658,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
     async proFlash(): Promise<AiResult> {
       const r = this.r;
       within(r.size, 256);
-      // Pro Flash takes a whole seed ≥ 0; core never chooses one, so it always gets 0.
+      // Pro Flash takes a whole seed ≥ 0 (default 0); core never chooses one, so each run draws its own, or Try again repeats itself.
       if (!r.source) {
         const pad = padSize(r.size, 16, 4);
         return this.post("create-image-pro-flash", pad, {
@@ -664,7 +666,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           image_size: pad,
           no_background: this.transparent,
           ...this.palette(),
-          seed: 0,
+          seed: this.newSeed(),
         });
       }
       const pad = padSize(r.size, 32, 4);
@@ -675,7 +677,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           mask_image: await this.mask(pad),
           description: r.prompt,
           no_background: this.transparent,
-          seed: 0,
+          seed: this.newSeed(),
         });
       return this.post("edit-image-pro-flash", pad, {
         image,
@@ -683,7 +685,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         description: r.prompt,
         no_background: this.transparent,
         ...(opt<boolean>(r, "keepColors", false) && { use_color_palette_correction: true }),
-        seed: 0,
+        seed: this.newSeed(),
       });
     }
 
@@ -747,7 +749,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
               ...(r.prompt && { description: r.prompt }),
               ...this.palette(),
               // Pro Flash takes a whole seed ≥ 0 (see proFlash()).
-              ...(flash && { seed: 0 }),
+              ...(flash && { seed: this.newSeed() }),
             }, "resample");
           }
           within(s, 2048);
@@ -1012,6 +1014,10 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
 
     // ── transport ──
 
+    newSeed(): number {
+      return (this.seed = Math.floor(Math.random() * 2 ** 31));
+    }
+
     warn(code: string, message: string) {
       this.warnings.push({ code, message });
     }
@@ -1065,24 +1071,25 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       for (const img of images) {
         if (!img || typeof img.base64 !== "string" || !img.base64) continue;
         const blob = this.ctx.codec.blob(img.base64, "image/png");
+        const seed = this.seed !== undefined ? { seed: this.seed } : {};
         if (fit || !padded) {
-          out.push({ image: blob, fit: fit ?? "exact" });
+          out.push({ image: blob, fit: fit ?? "exact", ...seed });
           continue;
         }
         // Something new: the whole canvas, for core to key out and fit around what was drawn (a center crop cut it).
         if (!r.source && !r.frames) {
-          out.push({ image: blob, fit: "subject" });
+          out.push({ image: blob, fit: "subject", ...seed });
           continue;
         }
         // Crop the request back out of the padded canvas (same centering as codec.png's pad).
         const full = await this.ctx.codec.decode(blob);
         if (full.width !== canvas.width || full.height !== canvas.height) {
-          out.push({ image: full, fit: "resample" });
+          out.push({ image: full, fit: "resample", ...seed });
           continue;
         }
         const x = (canvas.width - r.size.width) >> 1;
         const y = (canvas.height - r.size.height) >> 1;
-        out.push({ image: this.ctx.codec.crop(full, x, y, r.size.width, r.size.height), fit: "exact" });
+        out.push({ image: this.ctx.codec.crop(full, x, y, r.size.width, r.size.height), fit: "exact", ...seed });
       }
       if (!out.length) throw fail("bad-response");
       const result: { -readonly [K in keyof AiResult]: AiResult[K] } = { images: out, model: r.model };

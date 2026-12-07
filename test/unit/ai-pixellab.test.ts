@@ -451,11 +451,29 @@ describe("PixelLab Pro Flash", () => {
       image_size: { width: 32, height: 32 },
       no_background: true,
       target_palette: { colors: ["#000000", "#ffffff"] },
-      seed: 0,
+      seed: expect.any(Number),
     });
     expect(result.images).toHaveLength(1);
     expect(calls.some((c) => c.url.includes("backblaze"))).toBe(false);
     expect(result.cost).toEqual({ usd: 0.02259 });
+  });
+
+  it("sends Pro Flash a new random seed each run and records it, so Try again gives another result (round 5)", async () => {
+    const seeds: number[] = [];
+    for (const r of [0.25, 0.75]) {
+      const spy = vi.spyOn(Math, "random").mockReturnValue(r);
+      const { calls, result } = await run(
+        { model: "pixel-art-pro-flash" },
+        json(202, { usage: null, background_job_id: "job-1", image_id: "i", source_image_id: "s", status: "processing", estimated_generations: 5 }),
+        done,
+      );
+      spy.mockRestore();
+      const seed = (body(calls[0]) as { seed: number }).seed;
+      expect(Number.isInteger(seed) && seed >= 0).toBe(true);
+      expect(result.images[0]!.seed).toBe(seed);
+      seeds.push(seed);
+    }
+    expect(seeds[0]).not.toBe(seeds[1]);
   });
 
   it("inpaints and edits at ≥ 32 in steps of 4", async () => {
@@ -917,7 +935,7 @@ describe("PixelLab round-4 actions", () => {
     expect(pro.result.images[0]!.fit).toBe("resample");
     const flash = await run({ ...src, model: "pixel-art-pro-flash", action: "pixelate" }, submitted(), completed({ images: [{ base64: pngHeader(16, 16) }] }));
     expect(endpoint(flash.calls[0])).toBe("/image-to-pixelart-pro-flash");
-    expect(body(flash.calls[0])).toEqual({ image: expect.any(Object), seed: 0 });
+    expect(body(flash.calls[0])).toEqual({ image: expect.any(Object), seed: expect.any(Number) });
     expect(flash.result.images[0]!.fit).toBe("resample");
   });
 
