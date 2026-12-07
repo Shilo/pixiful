@@ -199,3 +199,83 @@ Every row of the campaign (`bench/results/load/*.md` has the per-run reports, wi
 | project | op=save, doc=2160x8 | 1x | 5 | 9.96 s [7.59 s, 10.84 s] | 10.68 s [9.59 s, 10.84 s] | 1.39 s [1.34 s, 2.86 s] | 2.85 s [1.38 s, 2.86 s] | 0.14 [0.14, 0.28] | 5/5 | faster |
 | project | op=save, doc=512x4 | 1x | 10 | 127 [126, 129] | 130 [128, 131] | 25.9 [25.3, 29.2] | 29.9 [27.2, 30.2] | 0.20 [0.20, 0.22] | 5/5 | no significant difference |
 | project | op=save, doc=512x4 | 4x | 10 | 558 [546, 575] | 590 [566, 594] | 66.5 [62.9, 73.3] | 75.9 [68.0, 76.9] | 0.12 [0.12, 0.12] | 5/5 | no significant difference |
+
+## Round 2: Aseprite saves, the autosave transaction, leaving the page, review fixes
+
+7 December 2026. Same harness, machine and method as above. "Before" is now a frozen build of the branch as round 1 left it (`3c2cf46`), so every ratio below is the gain of round 2 alone. Each run interleaves 5 rounds × 3 trials. Per-run reports are in `bench/results/load/*-r2-*.md` and `*-r2b-*.md`.
+
+### What changed
+
+1. **Aseprite cels in the codec pool** (`src/io/aseprite/encode.ts`, `zlib.ts`). The worker gets a third op, `zlib` (`CompressionStream("deflate")`, the stream Aseprite stores). Before writing, the encoder starts every cel of 1 MiB or more on the pool, then writes the results in file order. A cel's bytes are built when a worker takes the job, so only as many copies exist as workers run. Where workers can't start, large cels deflate on the main thread one at a time. The file layout is unchanged: the Aseprite fixtures still save byte for byte, and new tests round-trip large cels through the pool and through the refused-worker path.
+2. **Cheaper Aseprite planning.** `contentBounds` scans in from each edge and stops at the first pixel with alpha, so a full cel costs a row and a column, not 8.3 M pixels at 4K. The planning pass yields every 8 ms.
+3. **Autosave transaction in a worker** (`app/recovery-writer.ts`, `app/recovery.worker.ts`). The page passes the project Blob from `getProject()` to a module worker. The worker reads the Blob as text and runs the same `storeAutosave` check and `put` as the page did. It keeps the text it last wrote, so the next comparison doesn't read the Blob again. The page no longer builds the 37 MB string (about 20 ms), deserializes the stored record (about 18 ms), compares the two (about 13 ms) or clones the new one into IndexedDB (about 25 ms). Those costs were measured in Chromium at 4K; Firefox and WebKit pay similar or larger ones. If the worker can't start or stops, the same store runs on the page. If a write was committed just before the worker stopped, the retry finds it and treats it as stored.
+4. **Leaving the page stores pending edits.** On `visibilitychange` to hidden, `pagehide` and `freeze`, the app cancels the 250 ms debounce and starts the write at once. The handler doesn't wait for the write.
+5. **Review fixes in the round-1 code** (`src/core/project.ts`, `codec-offload.ts`, `codec-pool.ts`):
+   - `deserializeProject` used to start cel inflates before it had checked the later cels. A damaged cel followed by an invalid one left an unhandled rejection, which crashed Node. Now every cel is checked and base64-decoded first, results are taken in file order, and the first damaged cel decides the error, as before round 1.
+   - Save and load run at most four cel jobs at once (`lanes` in `codec-offload.ts`), instead of one compression stream per cel. Jobs that haven't started are cancelled when one fails.
+   - The writers copy the cels of a document the caller can still edit. The editor's own snapshots are marked and not copied again.
+   - `projectToBlob` builds the JSON head and tail piece by piece instead of searching the stringified head.
+   - The pool starts one worker and grows once that worker reports that it started. A CSP that refuses `blob:` workers therefore logs one violation and sends one report, not three. A reply that doesn't match its job, or can't be read, now settles that job on the main thread.
+
+### Why the autosave check still reads the whole record
+
+The suggested alternative was a small metadata record (session ID and edit sequence) next to "current", written in the same transaction, so the conflict check could read only the metadata. It isn't safe while a tab of an older build is open, for example during an update.
+
+- **Old builds don't update the metadata.** An older build writes "current" with a plain `put` and never touches the metadata, so after its write the metadata describes a record that is no longer stored.
+- **The staleness can't be detected cheaply.** IndexedDB has no partial read, no modification stamp and no value-free change counter. A key-only read (`getKey`, `count`, `openKeyCursor`) returns the same thing before and after that `put`. Only reading the full record shows the change.
+- **An index or object store needs a version bump.** That would make older builds' `indexedDB.open("pixel-editor", 2)` fail with `VersionError`, so their recovery would stop.
+- **Stale metadata loses work.** If an older tab had stored another drawing, the new tab would overwrite it without moving it to "previous". If the older tab had changed only this drawing's project, the conflict would go unseen.
+
+Both cases are now e2e tests, "an older build's tab that…", and both pass because the full check still runs, only off the main thread.
+
+### Results
+
+| Path | CPU | Before | After | Ratio [95% CI] | Rounds faster |
+| --- | ---: | ---: | ---: | --- | ---: |
+| Aseprite save HD × 4, total | 1x | 531 ms | 163 ms | 0.31 [0.24, 0.31] | 5/5 |
+| | 4x | 2.95 s | 261 ms | 0.09 [0.07, 0.11] | 5/5 |
+| Aseprite save HD × 4, longest frame | 1x | 40.6 ms | 25.9 ms | 0.64 [0.57, 0.67] | 5/5 |
+| | 4x | 192 ms | 72.0 ms | 0.38 [0.35, 0.53] | 5/5 |
+| Aseprite save 4K × 4, total | 1x | 5.22 s | 741 ms | 0.14 [0.12, 0.17] | 5/5 |
+| Aseprite save 4K × 4, longest frame | 1x | 217 ms | 86.5 ms | 0.40 [0.20, 0.56] | 5/5 |
+| Autosave 4K, longest frame | 1x | 95.4 ms | 25.1 ms | 0.26 [0.23, 0.42] | 5/5 |
+| | 4x | 193 ms | 45.0 ms | 0.23 [0.18, 0.24] | 5/5 |
+| | 6x | 285 ms | 63.6 ms | 0.22 [0.20, 0.24] | 5/5 |
+| Autosave 4K, edit to commit | 1x | 1.41 s | 1.41 s | 1.00 [0.79, 1.01] | 2/5 |
+| | 4x | 1.38 s | 1.19 s | 0.86 [0.80, 0.88] | 5/5 |
+| | 6x | 1.68 s | 1.39 s | 0.83 [0.74, 0.85] | 5/5 |
+
+Every row is "faster" under the Holm-adjusted test except the autosave latency at 1x (no significant difference).
+
+- **Aseprite at 4K.** The before median was 5.2 s with a wide CI (3.9–6.1 s), although the machine was quieter than in round 1. The remaining longest frame, about 85 ms, is a single long animation frame in the mount chunk: `doc.snapshot()`, which copies the 132 MB document before encoding. Encoding itself no longer produces a long frame. An earlier run in this round, with the pool but before the planning change, cut the time (HD 828 → 288 ms) but not the gap (HD 46 → 57 ms, 4K 148 → 201 ms, no significant difference): the bounds scan of all cels ran in one task.
+- **Autosave.** Long animation frames during an autosave fell from 3 per sample to none at 1x. The longest frame left (about 25 ms at 1x) is the project serialization's own slices. Latency is dominated by the 4K cel's deflate in one worker (about 0.5 s, see the project table) plus the debounce, so it moves only under throttling, where the main-thread string work it removed counted more.
+
+**Project save and load (regression check).** At 512² × 4, HD × 4 and 4K × 1, every ratio is between 0.93 and 1.11, and every CI includes 1 or lies within ±3%. The four-job limit costs nothing measurable. HD × 4 load showed a 1.11 point estimate in both runs ([1.04, 1.12], then [0.99, 1.12] after the pool's ready signal), at 1–2 of 5 rounds slower. It is within the run's MDE (±5–9%), so it is recorded rather than claimed.
+
+**Many small cels** (the review's probe: 64² × 8 layers × 500 frames, Node, peak RSS while saving). Round 1 took +858–941 MB because it ran one stream per cel. With the four-job limit it takes +0–196 MB, against +74–258 MB before round 1. Save takes 0.76–0.92 s (2.1–4.5 s before round 1). Load is unchanged at about 0.6–0.7 s. RSS sampling is coarse, so read these as ranges.
+
+### Tests added
+
+- **Unit:**
+  - no unhandled rejection for a damaged cel followed by four kinds of invalid cel
+  - error precedence in file order
+  - at most four live compression streams for 40 cels
+  - a save that is edited after the call still writes the original pixels
+  - `lanes` order, width and cancel
+  - large Aseprite cels round-trip without workers
+- **E2E, all three browsers:**
+  - large Aseprite cels exact through the pool (3 `zlib` jobs counted) and with workers refused
+  - a real `worker-src 'self'` CSP header: at most one violation (it was 3)
+  - the autosave uses the worker and the page reads "current" 0 times
+  - the two older-build writer cases
+  - the autosave with workers refused
+  - hidden, `pagehide` and `freeze` each store the record with the debounce disabled
+
+### Left after round 2
+
+- **Aseprite save:** the document snapshot taken before encoding (`file-io.ts`, about 85 ms at 4K × 4) is the longest frame left. Copy-on-write cels would remove it.
+- **Autosave:**
+  - After each write the page reads the "previous" record back to refresh the Document menu. That is a full deserialization when another drawing sits there.
+  - The first write after startup or after recovering sends the project string the page already holds (about 8 ms to clone).
+  - A tab closed while a write is running keeps the previous record. These are listed in [known issues](../../project/known-issues.md).
+- **Library startup, image open and paste, other browsers and devices:** unchanged from round 1's list.

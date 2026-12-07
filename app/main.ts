@@ -4,7 +4,8 @@
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
 import { standaloneToastLanes, Toast, TOAST_STYLES } from "../src/ui/toast.js";
-import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave } from "./autosave.js";
+import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave, type KnownRecord } from "./autosave.js";
+import { storeRecovery } from "./recovery-writer.js";
 import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
 
 type SaveFileHandle = { createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }>; name: string };
@@ -56,7 +57,8 @@ async function start(): Promise<void> {
   el.setAttribute("theme", "auto");
   el.setAttribute("safe-area", "");
   const saved = await loadAutosave().catch(() => null);
-  let lastStored = saved;
+  /** The record this tab last stored or loaded: what the next write expects to find. */
+  let lastStored: KnownRecord | null = saved;
   if (saved) session.id = saved.docId;
   /** The drawing replaced when another one was started or opened (offered in the Document menu). */
   let previous: Autosave | null = await loadPrevious().catch(() => null);
@@ -95,10 +97,11 @@ async function start(): Promise<void> {
         if (!el.dirty) return;
         const seq = editSeq;
         if (lastStored?.docId === id && lastStored.seq === seq) return;
-        const project = await (await el.getProject()).text();
+        // The Blob goes to the recovery worker as it is: the page never builds the project text.
+        const project = await el.getProject();
         if (id !== session.id) return; // document replaced meanwhile: stale write
         const record = { docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq, needsFileSave: true };
-        await storeAutosave(record, lastStored);
+        await storeRecovery(record, lastStored);
         if (id === session.id) lastStored = record;
         void refreshPrevious(); // storing may have moved another drawing into "previous"
         if (!recoveryOk) el.dispatchEvent(new CustomEvent("recovery", { detail: { ok: true } }));
@@ -296,9 +299,18 @@ async function start(): Promise<void> {
       if (!restored && el.dirty) schedule();
     }
   };
+  // Leaving the page (switching apps on a phone, another tab, closing or freezing it) stores pending
+  // edits now instead of after the debounce, which a hidden or frozen page may never reach. The
+  // write starts and the page goes on: nothing here waits for it.
+  const flush = () => {
+    clearTimeout(timer);
+    void writeRecovery(); // returns at once when the stored record is current
+  };
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") void writeRecovery();
+    if (document.visibilityState === "hidden") flush();
   });
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("freeze", flush);
   // The app owns the page landmark; embedders own theirs.
   const main = document.createElement("main");
   main.style.display = "contents";

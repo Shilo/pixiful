@@ -1,0 +1,74 @@
+/**
+ * Stores the autosave record from a worker (recovery.worker.ts), so its IndexedDB transaction, which
+ * reads the whole stored record to detect other tabs' writes and clones the new one, runs off the
+ * main thread. Measured at 4K: about 65 ms of the page's longest frame (13-load-paths.md, round 2).
+ *
+ * The stored record and the check are exactly those of the page path, so older app versions in
+ * other tabs stay compatible. A cheaper check (a small metadata record next to the full one) was
+ * rejected: an older version would update the full record without the metadata, and nothing short
+ * of reading the full record shows that it did.
+ *
+ * Where the worker cannot start or stops, the same store runs here.
+ */
+import { RecoveryConflict, storeAutosave, type Autosave, type KnownRecord } from "./autosave.js";
+import type { StoreReply, StoreRequest } from "./recovery.worker.js";
+
+type Pending = { resolve: () => void; reject: (e: unknown) => void; here: () => Promise<void> };
+
+let worker: Worker | null | undefined;
+const pending = new Map<number, Pending>();
+/** Which request wrote a record (the worker keeps that record's text). */
+const writtenBy = new WeakMap<object, number>();
+let nextId = 1;
+
+function stop(): void {
+  worker?.terminate();
+  worker = null;
+  // Requests the worker did not answer run here (a record it committed is recognized as stored).
+  for (const p of pending.values()) p.here().then(p.resolve, p.reject);
+  pending.clear();
+}
+
+function start(): Worker | null {
+  if (worker !== undefined) return worker;
+  try {
+    worker = new Worker(new URL("./recovery.worker.ts", import.meta.url), { type: "module", name: "pixiful-recovery" });
+  } catch {
+    return (worker = null);
+  }
+  worker.onmessage = (e: MessageEvent<StoreReply>) => {
+    const p = pending.get(e.data.id);
+    if (!p) return;
+    pending.delete(e.data.id);
+    if (e.data.ok) p.resolve();
+    else p.reject(e.data.conflict ? new RecoveryConflict(e.data.message) : new Error(e.data.message));
+  };
+  worker.onerror = (e) => {
+    e.preventDefault();
+    stop();
+  };
+  worker.onmessageerror = stop;
+  return worker;
+}
+
+/**
+ * Stores `record` if the stored record is still `expected` (see storeAutosave); rejects with
+ * RecoveryConflict when another tab changed it. Resolves once the transaction commits.
+ */
+export async function storeRecovery(record: Omit<Autosave, "project"> & { project: Blob }, expected: KnownRecord | null): Promise<void> {
+  const here = async () => storeAutosave({ ...record, project: await record.project.text() }, expected);
+  const w = typeof Worker === "undefined" ? null : start();
+  if (!w) return here();
+  const id = nextId++;
+  await new Promise<void>((resolve, reject) => {
+    pending.set(id, { resolve, reject, here });
+    const request: StoreRequest = { id, record, expected, expectedId: expected ? writtenBy.get(expected) ?? null : null };
+    try {
+      w.postMessage(request);
+    } catch (e) {
+      pending.delete(id);
+      reject(e);
+    }
+  });
+  writtenBy.set(record, id);
+}
