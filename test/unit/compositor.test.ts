@@ -139,6 +139,40 @@ describe("Compositor", () => {
     }
   });
 
+  it("matches the reference for a mostly opaque bottom layer, alone or under another layer", () => {
+    const rand = rng(9);
+    const T = COMPOSITOR_TILE;
+    const w = 2 * T + 17, h = T + 9;
+    for (const [opacity, blend, hideTop] of [[1, undefined, false], [0.5, undefined, false], [1, BLEND_MODES[1], false], [1, undefined, true], [0.5, undefined, true]] as const) {
+      const doc = new PixelDocument({ width: w, height: h, history: { maxBytes: 0 } });
+      doc.addLayer();
+      const f = doc.frames[0]!.id;
+      const [base, top] = doc.layers;
+      // The bottom layer: opaque everywhere but one pixel of the last tile column.
+      const b = doc.cel(base!.id, f).data;
+      for (let i = 0; i < b.length; i++) b[i] = (0xff000000 | (rand() & 0xffffff)) >>> 0;
+      b[w - 1] = 0x80123456;
+      doc.updateLayer(base!.id, { opacity, blend });
+      // A sparse translucent layer above.
+      const t = doc.cel(top!.id, f).data;
+      for (let i = 0; i < t.length; i += 7) t[i] = (((1 + (rand() % 254)) << 24) | (rand() & 0xffffff)) >>> 0;
+      // Alone: transparent pixels with color bits must still composite to 0.
+      if (hideTop) {
+        doc.updateLayer(top!.id, { visible: false });
+        b[3] = 0x00abcdef;
+      }
+      for (const active of [null, top!.id]) {
+        const c = new Compositor(doc);
+        for (const r of [undefined, { x: 5, y: 3, w: T, h: T }, { x: T + 1, y: 0, w: T + 16, h: 2 }]) {
+          const mine = new PixelBuffer(w, h), ref = new PixelBuffer(w, h);
+          const what = `opacity ${opacity} blend ${blend} alone ${hideTop} active ${active} ${JSON.stringify(r)}`;
+          expect(firstDiff(c.composite(f, mine, r, active).data, referenceComposite(doc, f, ref, r).data, w), what).toBeNull();
+        }
+        c.dispose();
+      }
+    }
+  });
+
   it("skips a layer with a NaN opacity like a hidden one and refuses to set one", () => {
     const doc = new PixelDocument({ width: 70, height: 40, history: { maxBytes: 0 } });
     doc.addLayer();

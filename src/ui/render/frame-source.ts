@@ -717,9 +717,12 @@ export class FrameSource {
     job.ran = true;
     if (job.t >= job.targets.length) {
       this.recomposite = null;
+      // A fresh document's reveal uploaded the bands of earlier frames already: only this frame's
+      // rows are new (a 4K picture uploaded twice cost about 10 ms of main thread on a phone).
+      if (!this.compFresh || artStart === 0) backend.uploadArt(null);
+      else if (artStart < H) backend.uploadArt({ x: 0, y: artStart, w: W, h: H - artStart });
       this.compFresh = false;
       this.compFrame = job.targets[0]!.frameId;
-      backend.uploadArt(null);
       if (job.onion) {
         backend.setOnion(job.targets.slice(1).map((tg) => ({ bytes: tg.buf.bytes(), alpha: tg.alpha })));
         this.onionValid = true;

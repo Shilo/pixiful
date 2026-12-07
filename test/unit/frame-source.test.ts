@@ -43,14 +43,14 @@ function setup(frames = 1) {
 const picture = { render: () => ({ width: 64, height: 256, data: new Uint8ClampedArray(64 * 256 * 4) }) };
 
 describe("FrameSource", () => {
-  it("reveals a fresh document band by band, then uploads the complete picture", () => {
+  it("reveals a fresh document band by band, uploading each band once", () => {
     const { source, b, log } = setup();
     log.length = 0;
     expect(source.update(b)).toEqual({ x: 0, y: 0, w: 64, h: 128 });
     expect(source.busy).toBe(true);
     expect(source.update(b)).toBe("all");
     expect(source.busy).toBe(false);
-    expect(log).toEqual(["rows 0-128", "all"]);
+    expect(log).toEqual(["rows 0-128", "rows 128-256"]);
   });
 
   it("keeps a complete host picture until a recomposite completes (no torn frames)", () => {
@@ -136,6 +136,8 @@ describe("FrameSource", () => {
     source.adopt(next.b);
     expect(source.busy).toBe(true);
     expect(next.log).toEqual(["setArt 64x256", "all"]);
+    expect(source.update(next.b)).toBe("all");
+    expect(next.log.slice(2)).toEqual(["rows 128-256"]);
   });
 
   it("rejects a host picture of the wrong size and reports it", () => {
