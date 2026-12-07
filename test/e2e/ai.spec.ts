@@ -1228,6 +1228,9 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await settle();
     await page.setViewportSize({ width: 1280, height: 800 });
     await check();
+    // A quick run through phone sizes and back (live: 20 px under the bar and 8 px off-center until the next resize).
+    for (const [width, height] of [[375, 812], [280, 600], [1280, 800]] as const) await page.setViewportSize({ width, height });
+    await check();
   });
 
   test("the results row stays clear of the bar and the palette in a smaller window", async ({ page }) => {

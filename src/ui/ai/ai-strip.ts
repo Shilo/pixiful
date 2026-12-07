@@ -103,6 +103,17 @@ export function createStrip(host: StripHost): Strip {
     placeBeside(strip, host.app, bar.getBoundingClientRect(), true);
     host.refit();
   };
+  /**
+   * The editor may move or resize the bar after this frame's placing (a layout pass after a quick
+   * run of window sizes): the row places itself again on the next frame and whenever the bar's
+   * size changes, so it always ends anchored to it.
+   */
+  let frame = 0;
+  const later = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(place);
+  };
+  const watch = typeof ResizeObserver === "function" ? new ResizeObserver(later) : null;
   return {
     sync(rasters, i, sheet) {
       at = i;
@@ -124,8 +135,11 @@ export function createStrip(host: StripHost): Strip {
         (el as HTMLElement).tabIndex = n === at ? 0 : -1;
       });
       // Right after the options bar, so Tab goes from the bar to the results.
-      if (!strip.isConnected) host.app.querySelector(".bar.ctx")?.after(strip);
+      const bar = host.app.querySelector(".bar.ctx");
+      if (!strip.isConnected) bar?.after(strip);
+      if (bar) watch?.observe(bar);
       place();
+      later();
       // The current one stays in view when there are more than fit.
       const cur = strip.children[at] as HTMLElement | undefined;
       if (cur && (cur.offsetLeft < strip.scrollLeft || cur.offsetLeft + cur.offsetWidth > strip.scrollLeft + strip.clientWidth)) {
@@ -136,6 +150,8 @@ export function createStrip(host: StripHost): Strip {
       }
     },
     remove() {
+      watch?.disconnect();
+      cancelAnimationFrame(frame);
       if (strip.isConnected) {
         strip.remove();
         host.refit();
