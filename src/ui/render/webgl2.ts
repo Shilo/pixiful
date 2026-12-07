@@ -16,7 +16,7 @@
  * docs/research/stack-refactor/11-webgl2-backend.md.
  */
 import type { Rect } from "../../core/index.js";
-import { acquireContext, BackendRefused, fitsTexture, genericRenderer, releaseContext, softwareRenderer, type BackendHost, type ContextRegistry, type GpuBackend, type OnionLayer } from "./backend.js";
+import { acquireContext, BackendRefused, fitsTexture, genericRenderer, holdSpare, releaseContext, softwareRenderer, takeSpareSlot, type BackendHost, type ContextRegistry, type GpuBackend, type OnionLayer } from "./backend.js";
 import { DeviceMap, packUniforms, snapshot } from "./gpu-shared.js";
 import { samePixels, type FramePlan } from "./plan.js";
 
@@ -105,14 +105,21 @@ export class WebGL2Backend implements GpuBackend {
   private readonly offs: Array<() => void> = [];
   /** Created to refuse software rendering (`auto`): a spare context is reused only alike. */
   private readonly refuseCaveat: boolean;
+  /** The editor's registry key: a parked editor keeps a reserved slot and no spare. */
+  private readonly key: object;
 
   /** `vector` gets the top canvas's 2D context (taken on first use, so the façade sets its attributes). */
   constructor(host: BackendHost, vector: () => CanvasRenderingContext2D, opts: WebGL2Options) {
     this.vector = vector;
     this.registry = opts.registry;
     this.refuseCaveat = opts.refuseCaveat;
-    if (!acquireContext(this, opts.registry, opts.key ?? this, undefined, opts.inView ?? true)) throw new BackendRefused("webgl2", "budget");
-    const kept = takeSpare(opts.refuseCaveat);
+    this.key = opts.key ?? this;
+    // A spare context made alike is adopted in its own slot, so the editor takes no new one.
+    const kept = takeSpare(opts.refuseCaveat, opts.registry);
+    if (!acquireContext(this, opts.registry, this.key, undefined, opts.inView ?? true)) {
+      if (kept) keepSpare(kept, opts.registry);
+      throw new BackendRefused("webgl2", "budget");
+    }
     if (kept) {
       // The context of an editor that went away: no context creation, compile or link.
       ({ layer: this.layer, canvas: this.canvas, gl: this.gl, maxTextureSize: this.maxTextureSize, maxScreen: this.maxScreen } = kept);
@@ -463,8 +470,10 @@ export class WebGL2Backend implements GpuBackend {
     this.offs.length = 0;
     const gl = this.gl;
     // A working context with its program built is kept for the next editor (see `keepSpare`),
-    // unless the page is hidden (a hidden page frees its GPU memory) or one is kept already.
-    const reuse = !this.lost && !!this.loc && !gl.isContextLost() && globalThis.document?.visibilityState !== "hidden" && !spare;
+    // unless the page is hidden (a hidden page frees its GPU memory), one is kept already, or the
+    // editor is parked (its reserved slot already stands for the context it will take back).
+    const reuse = !this.lost && !!this.loc && !gl.isContextLost() && globalThis.document?.visibilityState !== "hidden" && !spare &&
+      !this.registry.reserved?.has(this.key);
     if (reuse) {
       // Only the program, the 1 × 1 stand-in, the lookup and the copy framebuffers stay.
       for (const t of [this.art, ...this.onion, ...this.kept.values()]) if (t) gl.deleteTexture(t);
@@ -479,7 +488,7 @@ export class WebGL2Backend implements GpuBackend {
       keepSpare({
         layer: this.layer, canvas: this.canvas, gl, maxTextureSize: this.maxTextureSize, maxScreen: this.maxScreen, maxArea: this.maxArea,
         loc: this.loc, empty: this.empty, map: this.map, fbo: this.fbo, refuseCaveat: this.refuseCaveat,
-      });
+      }, this.registry);
     } else gl.getExtension("WEBGL_lose_context")?.loseContext();
     this.loc = null;
   }
@@ -510,31 +519,50 @@ interface Spare {
 export const SPARE_CONTEXT_MS = 5000;
 
 /**
- * At most one spare context per copy of Pixiful. It is outside the page-wide budget (it draws
- * nothing; it holds its drawing buffer, 4 bytes per device pixel of the removed editor's stage, and
- * a few small textures), and is lost after `SPARE_CONTEXT_MS`.
+ * At most one spare context per copy of Pixiful. It holds a slot of the page-wide budget, which
+ * protects host contexts (PixelDoll's WebGL 2 stage) from eviction: the next editor adopts it in
+ * that slot, and any editor that needs a slot while the budget is spent loses it first
+ * (`acquireContext`). It draws nothing; it holds its drawing buffer, 4 bytes per device pixel of the
+ * removed editor's stage, and a few small textures, and is lost after `SPARE_CONTEXT_MS`.
  */
-let spare: (Spare & { timer: ReturnType<typeof setTimeout> }) | null = null;
+let spare: (Spare & { registry: ContextRegistry; slot: object; timer: ReturnType<typeof setTimeout> }) | null = null;
 
-function keepSpare(s: Spare): void {
-  spare = { ...s, timer: setTimeout(releaseSpareContext, SPARE_CONTEXT_MS) };
+const loseGl = (gl: WebGL2RenderingContext): void => void gl.getExtension("WEBGL_lose_context")?.loseContext();
+
+/** Keeps `s` as the spare in a free slot of `registry`, or loses it when the budget is spent. */
+function keepSpare(s: Spare, registry: ContextRegistry): void {
+  const slot = {};
+  const lose = (): void => {
+    if (spare?.slot === slot) {
+      clearTimeout(spare.timer);
+      spare = null;
+    }
+    loseGl(s.gl);
+  };
+  if (!holdSpare(slot, lose, registry)) return loseGl(s.gl);
+  spare = { ...s, registry, slot, timer: setTimeout(releaseSpareContext, SPARE_CONTEXT_MS) };
 }
 
-/** The spare context, when there is one created alike and still working. */
-function takeSpare(refuseCaveat: boolean): Spare | null {
+/** The spare context, when there is one created alike in `registry` and still working; its slot is freed for the caller. */
+function takeSpare(refuseCaveat: boolean, registry: ContextRegistry): Spare | null {
   const s = spare;
-  if (!s || s.refuseCaveat !== refuseCaveat) return null;
+  if (!s || s.refuseCaveat !== refuseCaveat || s.registry !== registry) return null;
   clearTimeout(s.timer);
   spare = null;
-  if (s.gl.isContextLost()) return null;
+  if (s.gl.isContextLost()) {
+    releaseContext(s.slot, registry);
+    return null;
+  }
+  takeSpareSlot(s.slot, registry);
   return s;
 }
 
-/** Loses the spare context now (tests, and its timeout). */
+/** Loses the spare context now and frees its slot (tests, and its timeout). */
 export function releaseSpareContext(): void {
   const s = spare;
   if (!s) return;
   clearTimeout(s.timer);
   spare = null;
-  s.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  releaseContext(s.slot, s.registry);
+  loseGl(s.gl);
 }

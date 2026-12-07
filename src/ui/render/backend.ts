@@ -234,7 +234,9 @@ export function softwareRenderer(name: string): boolean {
 /**
  * Live WebGL contexts all Pixiful editors on a page may hold together. The browser caps a page at
  * about 16 (8 reported on some Android devices), host contexts included, and evicts the oldest,
- * which is usually the host's. Hidden and disconnected editors hold none, so this counts visible ones (a removed editor's context kept as a spare for a few seconds, `webgl2.ts`, is not counted).
+ * which is usually the host's. Hidden and disconnected editors hold none, so this counts visible ones,
+ * plus a removed editor's context kept as a spare for a few seconds (`webgl2.ts`), which gives its
+ * slot up to any editor that needs one.
  */
 export const DEFAULT_CONTEXT_BUDGET = 2;
 
@@ -273,6 +275,11 @@ export interface ContextRegistry {
   reserved?: Set<object>;
   /** Called (in a microtask) when a slot is freed: editors refused for the budget try again. */
   waiting?: Set<() => void>;
+  /**
+   * Spare contexts (`webgl2.ts`) by their slot in `live`, oldest first: each counts against the
+   * budget, and the function loses it when an editor needs the slot (`acquireContext`).
+   */
+  spares?: Map<object, () => void>;
 }
 
 /** Default of `ContextRegistry.offscreenMs`: long enough that scrolling past an editor keeps its GPU backend. */
@@ -306,13 +313,21 @@ const clock = (): number => globalThis.performance?.now() ?? Date.now();
  */
 export function acquireContext(owner: object, reg: ContextRegistry = contextRegistry(), key: object = owner, now: number = clock(), inView = true): boolean {
   if (reg.live.has(owner)) return true;
-  if (reg.live.size >= reg.budget) return false;
+  // Spare contexts hold slots no editor draws with: they count, and are given up first.
+  const live = reg.live.size - (reg.spares?.size ?? 0);
+  if (live >= reg.budget) return false;
   const reserved = reg.reserved;
   const others = reserved ? [...reserved].filter((k) => k !== key) : [];
-  if (reg.live.size + others.length >= reg.budget && !inView) return false;
+  if (live + others.length >= reg.budget && !inView) return false;
   if (reg.backoff && now - (reg.backoffAt ?? -Infinity) >= BACKOFF_QUIET_MS) reg.backoff = false;
   const held = (reg.held ??= new WeakSet());
   if (reg.backoff && !held.has(key)) return false;
+  for (const [slot, lose] of reg.spares ?? []) {
+    if (reg.live.size + others.length < reg.budget) break;
+    reg.spares!.delete(slot);
+    reg.live.delete(slot);
+    lose();
+  }
   // Over the budget only through reservations: the oldest ones are taken over.
   for (let i = 0; reg.live.size + others.length - i >= reg.budget; i++) reserved!.delete(others[i]!);
   reg.live.add(owner);
@@ -336,7 +351,25 @@ export function unreserveContext(key: object, reg: ContextRegistry = contextRegi
 }
 
 export function releaseContext(owner: object, reg: ContextRegistry = contextRegistry()): void {
+  reg.spares?.delete(owner);
   if (reg.live.delete(owner)) slotFreed(reg);
+}
+
+/**
+ * Takes a free slot for a spare context (`webgl2.ts`); false when the budget is spent. `lose` is
+ * called when an editor needs the slot; otherwise `takeSpareSlot` or `releaseContext` end it.
+ */
+export function holdSpare(slot: object, lose: () => void, reg: ContextRegistry = contextRegistry()): boolean {
+  if (reg.live.size >= reg.budget) return false;
+  reg.live.add(slot);
+  (reg.spares ??= new Map()).set(slot, lose);
+  return true;
+}
+
+/** Frees a spare context's slot for the editor adopting the context, which takes it at once. */
+export function takeSpareSlot(slot: object, reg: ContextRegistry = contextRegistry()): void {
+  reg.spares?.delete(slot);
+  reg.live.delete(slot);
 }
 
 /** Calls `retry` whenever a slot is freed, until the returned function is called. */
@@ -349,7 +382,7 @@ function slotFreed(reg: ContextRegistry): void {
   if (!reg.waiting?.size) return;
   // After the current task's bookkeeping (a backend being destroyed, a swap): oldest first.
   queueMicrotask(() => {
-    for (const retry of [...(reg.waiting ?? [])]) if (reg.live.size < reg.budget) retry();
+    for (const retry of [...(reg.waiting ?? [])]) if (reg.live.size - (reg.spares?.size ?? 0) < reg.budget) retry();
   });
 }
 

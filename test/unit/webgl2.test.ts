@@ -4,7 +4,7 @@
  * playback frames copied into the artwork texture.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BackendRefused, contextRegistry } from "../../src/ui/render/backend.js";
+import { BackendRefused, contextRegistry, reserveContext, type ContextRegistry } from "../../src/ui/render/backend.js";
 import { makePlan, type PixelTheme } from "../../src/ui/render/plan.js";
 import { releaseSpareContext, WebGL2Backend } from "../../src/ui/render/webgl2.js";
 
@@ -76,10 +76,10 @@ const THEME: PixelTheme = { bed: "#555555", checkA: "#cccccc", checkB: "#aaaaaa"
 const plan = (over: Partial<Parameters<typeof makePlan>[0]> = {}) =>
   makePlan({ width: 200, height: 100, dpr: 1, zoom: 2, panX: 10, panY: 5, docWidth: 40, docHeight: 30, grid: false, onion: false, theme: THEME, ...over });
 
-function create(opts: { refuseCaveat?: boolean; docWidth?: number; docHeight?: number } = {}) {
-  const registry = contextRegistry({});
+function create(opts: { refuseCaveat?: boolean; docWidth?: number; docHeight?: number; registry?: ContextRegistry; key?: object; inView?: boolean } = {}) {
+  const registry = opts.registry ?? contextRegistry({});
   const backend = new WebGL2Backend(host(), () => ({}) as CanvasRenderingContext2D, {
-    refuseCaveat: opts.refuseCaveat ?? false, registry, docWidth: opts.docWidth ?? 40, docHeight: opts.docHeight ?? 30,
+    refuseCaveat: opts.refuseCaveat ?? false, registry, docWidth: opts.docWidth ?? 40, docHeight: opts.docHeight ?? 30, key: opts.key, inView: opts.inView,
   });
   return { backend, registry };
 }
@@ -251,21 +251,26 @@ describe("WebGL2Backend", () => {
     expect(bound).toContain(attached[1]);
   });
   it("keeps a removed editor's context and program for the next editor, then loses it", () => {
-    const first = create();
+    const registry = contextRegistry({});
+    const first = create({ registry });
     first.backend.resize(200, 100);
     first.backend.setArt(new Uint8ClampedArray(40 * 30 * 4), 40, 30);
     first.backend.drawPixels(plan());
     fake.calls.length = 0;
     first.backend.destroy();
-    // The artwork texture goes, the context and its slot in the budget do not stay counted.
+    // The artwork texture goes; the context stays, and its slot in the budget stays counted.
     expect(names()).toContain("deleteTexture");
     expect(names()).not.toContain("loseContext");
-    expect(first.registry.live.size).toBe(0);
+    expect(registry.live.size).toBe(1);
+    expect(registry.spares?.size).toBe(1);
     fake.calls.length = 0;
-    const second = create();
+    // The next editor adopts it in that slot.
+    const second = create({ registry });
     expect(names()).not.toContain("createProgram");
     expect(names()).not.toContain("linkProgram");
-    expect(second.registry.live.size).toBe(1);
+    expect(registry.live.size).toBe(1);
+    expect(registry.live.has(second.backend)).toBe(true);
+    expect(registry.spares?.size).toBe(0);
     // It draws like a new one: the lookup texture is allocated again for its screen.
     second.backend.resize(200, 100);
     second.backend.setArt(new Uint8ClampedArray(40 * 30 * 4), 40, 30);
@@ -278,26 +283,83 @@ describe("WebGL2Backend", () => {
     fake.calls.length = 0;
     releaseSpareContext();
     expect(names()).toEqual(["loseContext"]);
+    expect(registry.live.size).toBe(0);
     // The next one creates its own.
-    create();
+    create({ registry });
     expect(names()).toContain("createProgram");
   });
 
-  it("does not keep a lost context, a context of a hidden page, or reuse one created to other terms", () => {
-    const a = create();
+  it("does not keep a lost context, a context of a hidden page or a parked editor, or reuse one created to other terms", () => {
+    const registry = contextRegistry({});
+    const a = create({ registry });
     fake.lost = true;
     a.backend.destroy();
     expect(names()).toContain("loseContext");
     fake.lost = false;
     fake.calls.length = 0;
-    create().backend.destroy();
+    create({ registry }).backend.destroy();
     (globalThis as { document: { visibilityState?: string } }).document.visibilityState = "hidden";
-    create().backend.destroy(); // takes the spare, then loses it: the page is hidden
+    create({ registry }).backend.destroy(); // takes the spare, then loses it: the page is hidden
     expect(names().filter((n) => n === "loseContext")).toHaveLength(1);
+    expect(registry.live.size).toBe(0);
     delete (globalThis as { document: { visibilityState?: string } }).document.visibilityState;
-    create().backend.destroy();
+    // A parked editor keeps a reservation, which already stands for its context: no spare too.
+    const key = {};
+    const parked = create({ registry, key });
+    reserveContext(key, registry);
     fake.calls.length = 0;
-    create({ refuseCaveat: true });
+    parked.backend.destroy();
+    expect(names()).toContain("loseContext");
+    expect(registry.spares?.size ?? 0).toBe(0);
+    registry.reserved!.clear();
+    create({ registry }).backend.destroy();
+    fake.calls.length = 0;
+    create({ refuseCaveat: true, registry });
     expect(names()).toContain("createProgram");
+  });
+
+  it("counts the spare against the page budget: an editor needing the last slot loses the spare first", () => {
+    const registry = contextRegistry({}); // budget 2
+    const host2 = create({ registry, refuseCaveat: true }); // another editor keeps drawing
+    create({ registry }).backend.destroy(); // removed: its context is kept spare, in its slot
+    expect(registry.live.size).toBe(2);
+    fake.calls.length = 0;
+    // An editor created to other terms cannot adopt it, but needs a slot: the spare is lost for it.
+    const third = create({ registry, refuseCaveat: true });
+    expect(names()).toContain("loseContext");
+    expect(names()).toContain("createProgram");
+    expect(registry.live.size).toBe(2);
+    expect(registry.live.has(third.backend)).toBe(true);
+    expect(registry.live.has(host2.backend)).toBe(true);
+    expect(registry.spares?.size).toBe(0);
+    // Nothing is freed for the spare's sake when no slot is free: a new editor is refused, as before.
+    expect(() => create({ registry })).toThrow(BackendRefused);
+  });
+
+  it("gives the spare's slot to a parked editor returning to a full budget", () => {
+    const registry = contextRegistry({});
+    registry.budget = 3;
+    const key = {};
+    const drawing = create({ registry, refuseCaveat: true });
+    const parked = create({ registry, key });
+    const removed = create({ registry });
+    reserveContext(key, registry); // parked: its slot is reserved, its context released
+    parked.backend.destroy();
+    removed.backend.destroy(); // kept spare
+    registry.budget = 2; // a host lowers the budget: the drawing editor and the spare fill it
+    expect(registry.live.size).toBe(2);
+    expect(registry.spares?.size).toBe(1);
+    // A newcomer out of view is refused for the parked editor's reservation; the spare stays.
+    expect(() => create({ registry, inView: false })).toThrow(BackendRefused);
+    expect(registry.spares?.size).toBe(1);
+    fake.calls.length = 0;
+    // The parked editor returns (created to other terms, so it cannot adopt): the spare is lost for it.
+    const back = create({ registry, key, refuseCaveat: true });
+    expect(names()).toContain("loseContext");
+    expect(registry.live.has(back.backend)).toBe(true);
+    expect(registry.live.has(drawing.backend)).toBe(true);
+    expect(registry.live.size).toBe(2);
+    expect(registry.spares?.size).toBe(0);
+    expect(registry.reserved!.size).toBe(0);
   });
 });

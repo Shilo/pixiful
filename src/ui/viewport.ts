@@ -25,7 +25,7 @@ import {
   type BackendKind, type GpuBackend, type Refusal, type RenderBackend, type RendererPreference,
 } from "./render/backend.js";
 import { Canvas2DBackend } from "./render/canvas2d.js";
-import { WebGL2Backend } from "./render/webgl2.js";
+import { releaseSpareContext, WebGL2Backend } from "./render/webgl2.js";
 import { FrameSource, type ViewportDisplay } from "./render/frame-source.js";
 import { ViewportInput, type ViewportInteractionBinding } from "./render/input.js";
 import { makePlan, readPixelTheme } from "./render/plan.js";
@@ -676,6 +676,8 @@ export class Viewport {
     this.source.clearKept(this.backend);
     if (this.backend !== this.gpu) this.backend.destroy();
     this.gpu?.destroy();
+    // A suspended editor frees its context: none is kept spare for the next editor.
+    if (this.gpu?.kind === "webgl2") releaseSpareContext();
     this.gpu = null;
     this.backend = idleBackend(() => this.canvas.getContext("2d")!);
   }
