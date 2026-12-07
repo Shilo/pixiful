@@ -604,8 +604,11 @@ test.describe("help around the prompt and the results", () => {
     await keepBtn(page).click();
     // Keep hands focus to the drawing (so Ctrl+Z undoes it): no list opens over the canvas by itself.
     await expect(canvas(page)).toBeFocused();
-    await expect(field).toHaveValue("");
+    // Round 6 (A4): Keep leaves the words in the field so a follow-up can build on them; empty it to see the lists.
+    await expect(field).toHaveValue("a knight with a sword, side view");
     await expect(ed(page).locator(".ai-suggest")).toHaveCount(0);
+    await field.fill("");
+    await canvas(page).focus();
     const recent = ed(page).getByRole("listbox", { name: "Recent" });
     // Recent keeps each prompt with what it changed (M11): on a blank drawing Keep drew into its one layer (round 5), so the field changes that layer and has none of its own yet; after Undo the canvas is a create again.
     await field.click();
@@ -615,6 +618,9 @@ test.describe("help around the prompt and the results", () => {
     await expect(examples).toBeVisible();
     await canvas(page).focus();
     await page.keyboard.press("Control+z");
+    // Round 6 (A4): undoing Keep brings the result back to choose again; Discard it to reach the empty canvas.
+    await expect(keepBtn(page)).toBeVisible();
+    await ed(page).getByRole("button", { name: "Discard" }).click();
     await expect(field).toHaveAttribute("aria-expanded", "false");
     await expect(field).toHaveAccessibleName("What to draw");
     await field.fill("");
@@ -668,7 +674,9 @@ test.describe("help around the prompt and the results", () => {
     expect(await probe(page, 10, 10)).toEqual(shown);
     await before.hover();
     await page.mouse.down();
-    expect(await fill()).not.toBe(up);
+    // Under parallel load the read could land before the press was handled: wait for it, then for the fill.
+    await expect(before).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(fill).not.toBe(up);
     await page.mouse.up();
     await ed(page).getByRole("button", { name: "Try again" }).click();
     await expect(strip.getByRole("option")).toHaveCount(2);
