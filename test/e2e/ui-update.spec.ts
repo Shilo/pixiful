@@ -87,7 +87,8 @@ test.describe("narrowed renders", () => {
   // full render. A node that differs is either missed by a part (stale) or written by two writers.
   for (const seed of [1, 7, 42]) {
     test(`a narrowed render leaves the same DOM as a full render (seed ${seed})`, async ({ page }) => {
-      test.setTimeout(90_000);
+      // 120 actions take about 50 s in WebKit alone, so leave room for a loaded full-suite run.
+      test.setTimeout(180_000);
       await openApp(page);
       await page.evaluate(() => {
         const host = document.querySelector("pixiful-editor") as unknown as Internals & { shadowRoot: ShadowRoot };
