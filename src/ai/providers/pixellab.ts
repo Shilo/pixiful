@@ -482,6 +482,8 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
     readonly warnings: AiWarning[] = [];
     /** The seed sent to Pro Flash, recorded on each image it returns. */
     seed: number | undefined;
+    /** The last endpoint posted to: an action's result names it as the model that answered. */
+    endpoint: string | undefined;
     constructor(
       readonly r: AiRequest,
       readonly ctx: AiRunContext,
@@ -1025,6 +1027,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
     /** Submits once; a `background_job_id` (from a sync or job endpoint alike) is then polled. */
     async post(path: string, canvas: Size, body: unknown, fit?: Fit, mapError?: HttpOptions["mapError"]): Promise<AiResult> {
       this.ctx.progress({ stage: "sending" });
+      this.endpoint = path;
       const reply = (await http<Reply>({ ...this.o, ...(mapError && { mapError }) }, `${base}/${path}`, { headers, json: body, signal: this.ctx.signal })).body;
       if (reply.background_job_id) return this.wait(reply.background_job_id, canvas, fit);
       return this.finish(reply.images ?? (reply.image ? [reply.image] : []), canvas, toCost(reply.usage), fit);
@@ -1092,7 +1095,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         out.push({ image: this.ctx.codec.crop(full, x, y, r.size.width, r.size.height), fit: "exact", ...seed });
       }
       if (!out.length) throw fail("bad-response");
-      const result: { -readonly [K in keyof AiResult]: AiResult[K] } = { images: out, model: r.model };
+      const result: { -readonly [K in keyof AiResult]: AiResult[K] } = { images: out, model: (r.action && this.endpoint) || r.model };
       if (cost) result.cost = cost;
       if (this.warnings.length) result.warnings = this.warnings;
       return result;

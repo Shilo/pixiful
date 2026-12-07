@@ -539,8 +539,10 @@ describe("PixelLab actions", () => {
   });
 
   it("Remove background", async () => {
-    const { calls } = await run({ ...src, action: "remove-background", prompt: "potion", options: { complex: true } }, syncOk());
+    const { calls, result } = await run({ ...src, action: "remove-background", prompt: "potion", options: { complex: true } }, syncOk());
     expect(endpoint(calls[0])).toBe("/remove-background");
+    // An action names the endpoint that answered, not the model picked for words (round 5).
+    expect(result.model).toBe("remove-background");
     expect(body(calls[0])).toMatchObject({ image_size: { width: 32, height: 32 }, background_removal_task: "remove_complex_background", text: "potion" });
   });
 
@@ -639,6 +641,7 @@ describe("PixelLab actions", () => {
     expect(b.frames).toHaveLength(3);
     expect(b.frames[0]).toEqual({ image: { type: "base64", base64: expect.any(String), format: "png" }, size: { width: 32, height: 32 } });
     expect(result.images).toHaveLength(3);
+    expect(result.model).toBe("edit-animation-v2");
   });
 
   it("Edit all frames refuses a reply with a different number of frames than it sent", async () => {
