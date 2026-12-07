@@ -471,7 +471,7 @@ Results: `bench/results/regressions/` (`ui-mount-unmount-*-1x`, `ui-first-input-
 
 **Fix.** A destroyed WebGL 2 backend keeps its canvas, context, program, lookup texture and framebuffer as a spare for 5 s (`SPARE_CONTEXT_MS`), and the next backend created in that window adopts them. Its own textures are deleted, and the drawing buffer keeps its size.
 
-- There is one spare per Pixiful copy. It holds a slot of the 2-context page budget, which protects host contexts such as PixelDoll's WebGL 2 stage from eviction: the next editor adopts it in that slot, and any editor (or a parked editor returning) that needs a slot while the budget is spent loses the spare first. A parked or suspended editor keeps no spare.
+- There is one spare per Pixiful copy. It holds a slot of the 2-context page budget, which protects host contexts such as PixelDoll's WebGL 2 stage from eviction: the next editor adopts it in that slot, and any editor (or a parked editor returning) that needs a slot while the budget is spent loses the spare first. A parked or suspended editor, or a WebGL 2 stand-in that WebGPU replaces, keeps no spare.
 - A spare is not kept when the context is lost, when the page is hidden, when a spare already exists, or when no slot is free.
 - It is not adopted when the backend asks for a different `failIfMajorPerformanceCaveat` setting.
 - `releaseSpareContext()` frees it early.
