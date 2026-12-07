@@ -37,7 +37,8 @@ const AI_STYLES = /* css */ `
 }
 .ai-words.ai-ph, .ai-words.ai-quiet { color: var(--pixiful-label-2); }
 .ai-words.ai-need { color: var(--pixiful-label); }
-.ai-bar .ai-prompt.ai-mirrored, .ai-bar .ai-prompt.ai-mirrored::placeholder { color: transparent; }
+/* [readonly] too: the running field's quiet color must not show its words under the mirror's (two lines over each other on a phone). */
+.ai-bar .ai-prompt.ai-mirrored, .ai-bar .ai-prompt.ai-mirrored[readonly], .ai-bar .ai-prompt.ai-mirrored::placeholder { color: transparent; }
 @media (forced-colors: active) {
   .ai-words { display: none; }
   .ai-bar .ai-prompt.ai-mirrored { color: CanvasText; }
