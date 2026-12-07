@@ -630,17 +630,16 @@ describe("PixelLab actions", () => {
     expect(body(calls[0]).image_size).toEqual({ width: 200, height: 160 });
     expect(result.images).toHaveLength(4);
     expect(codec.crops).toEqual([]);
-    // Tiers by the padded side: 16 frames ≤ 64 px, 9 ≤ 80, 4 above.
-    for (const [side, n, ok] of [[64, 16, true], [64, 17, false], [80, 9, true], [80, 10, false], [81, 4, true], [81, 5, false]] as const) {
-      const frames = Array.from({ length: n }, () => raster(side, side));
-      const done = completed({ images: frames.map(() => ({ base64: POTION_32 })) });
-      if (ok) expect((await run({ size: { width: side, height: side }, action: "edit-frames", prompt: "x", frames }, submitted(), done)).calls[0]!.url).toMatch(/edit-animation-v2$/);
-      else {
-        const f = await failure({ size: { width: side, height: side }, action: "edit-frames", prompt: "x", frames });
-        expect(f.error.code).toBe("too-large");
-        expect(f.error.message).toMatch(/at most \d+ frames/);
-        expect(f.calls).toHaveLength(0);
-      }
+    // Tiers by the padded side: 16 frames ≤ 64 px, 9 ≤ 80, 4 above; more frames run in even parts, one after another.
+    for (const [side, parts] of [[64, [16]], [64, [9, 8]], [80, [9]], [80, [5, 5]], [81, [4]], [81, [3, 2]]] as const) {
+      const frames = Array.from({ length: parts.reduce((a, b) => a + b, 0) }, () => raster(side, side));
+      const replies = parts.flatMap((n) => [submitted(), completed({ images: Array.from({ length: n }, () => ({ base64: POTION_32 })) }, usd(0.08))]);
+      const res = await run({ size: { width: side, height: side }, action: "edit-frames", prompt: "x", frames }, ...replies);
+      const posts = res.calls.filter((c) => c.method === "POST");
+      expect(posts.map((c) => body(c).frames.length)).toEqual([...parts]);
+      expect(posts.every((c) => endpoint(c) === "/edit-animation-v2")).toBe(true);
+      expect(res.result.images).toHaveLength(frames.length);
+      expect(res.result.cost).toEqual({ usd: 0.08 * parts.length });
     }
     const big = await failure({ size: { width: 257, height: 64 }, action: "edit-frames", prompt: "x", frames: [raster(257, 64), raster(257, 64)] });
     expect(big.error.code).toBe("too-large");
@@ -802,9 +801,16 @@ describe("PixelLab round-4 actions", () => {
     expect(result.images).toHaveLength(2);
     expect(result.images[0]).toEqual({ image: two[0], fit: "exact" });
     expect(codec.crops.length).toBeGreaterThan(0);
-    const many = await failure({ size: { width: 100, height: 100 }, action: "copy-look", prompt: "", frames: Array.from({ length: 5 }, () => raster(100, 100)), current: 0 });
-    expect(many.error.code).toBe("too-large");
-    expect(many.calls).toHaveLength(0);
+    // Over 3 others at this size: in parts, each with this frame as the look to copy, and this frame kept.
+    const five = Array.from({ length: 5 }, () => raster(100, 100));
+    const many = await run({ size: { width: 100, height: 100 }, action: "copy-look", prompt: "", frames: five, current: 1 },
+      submitted(), completed({ images: [{ base64: pngHeader(100, 100) }, { base64: pngHeader(100, 100) }] }),
+      submitted(), completed({ images: [{ base64: pngHeader(100, 100) }, { base64: pngHeader(100, 100) }] }));
+    const sent = many.calls.filter((c) => c.method === "POST").map((c) => body(c));
+    expect(sent.map((b) => b.frames.length)).toEqual([2, 2]);
+    expect(sent[0]!.reference_image).toEqual(sent[1]!.reference_image);
+    expect(many.result.images).toHaveLength(5);
+    expect(many.result.images[1]).toEqual({ image: five[1], fit: "exact" });
     const short = await failure({ size: { width: 40, height: 40 }, action: "copy-look", prompt: "", frames: Array.from({ length: 4 }, () => raster(40, 40)), current: 0 }, submitted(), completed({ images: [{ base64: POTION_32 }] }));
     expect(short.error.code).toBe("bad-response");
     // One per frame sent, or those plus the echoed reference first; anything more is not a reply to this request.

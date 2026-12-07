@@ -17,6 +17,14 @@ export function padSize(s: Size, min: number, step = 1, square = 0): Size {
 
 export type PixelLabUsage = { type?: string; usd?: number | null; generations?: number | null } | null | undefined;
 
+/** Two runs' costs together (a run in parts); unknown when either kind is missing from one of them. */
+export function addCost(a: AiCost | undefined, b: AiCost | undefined): AiCost | undefined {
+  if (!a || !b) return a ?? b;
+  if (typeof a.usd === "number" && typeof b.usd === "number") return { usd: Math.round((a.usd + b.usd) * 1e6) / 1e6 };
+  if (a.units && b.units && a.units.unit === b.units.unit) return { units: { amount: a.units.amount + b.units.amount, unit: a.units.unit } };
+  return undefined;
+}
+
 /** A cost from PixelLab's `usage`. */
 export function toCost(u: PixelLabUsage): AiCost | undefined {
   if (!u) return undefined;

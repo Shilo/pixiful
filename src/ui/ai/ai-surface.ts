@@ -14,6 +14,7 @@ import type {
   AiActionInfo, AiCost, AiEditorOption, AiModelInfo, AiOptionInfo, AiOptions, AiProgress, AiProviderDefinition, AiScope,
 } from "../../ai/types.js";
 import { AiRuntime, failureMessage, type AiRunHandle, type AiRunOutcome, type AiStartParams } from "../../ai/ai-runtime.js";
+import { runParts } from "../../ai/ai-image.js";
 import { h, tip } from "../dom.js";
 import { blendOver } from "../../core/color.js";
 import { Selection } from "../../core/selection.js";
@@ -1457,9 +1458,10 @@ class Surface implements AiSurface {
     const refocus = focused && focused !== this.input && this.rest.contains(focused) ? focused.getAttribute("aria-label") ?? focused.textContent : null;
     const parts: Array<HTMLElement | null> = [];
     const status = (text: string, cls = "", lead?: HTMLElement) => h("span", { class: `ai-status ${cls}`.trim() }, lead ?? null, h("span", {}, text));
-    const fee = choice ? price(choice.def.costLabel, (a ?? choice.model).costHint) : null;
-    /** The price, muted, beside the main button in every layout (ruling 11). */
-    const feeEl = (text: string | null) => (text ? h("span", { class: "ai-fee", "aria-hidden": "true" }, text) : null);
+    const n = this.parts(a);
+    const fee = choice ? price(choice.def.costLabel, (a ?? choice.model).costHint, n) : null;
+    /** The price, muted, beside the main button in every layout (ruling 11); a run in parts says so. */
+    const feeEl = (text: string | null, k = n) => (text ? h("span", { class: "ai-fee", "aria-hidden": "true" }, k > 1 ? `${text} · ${k} parts` : text) : null);
     // One card for what went wrong (or can't run), its fixes as buttons; the field shows a ⚠ (ruling 5).
     const p = this.problem;
     const lim = phase === "idle" && !p ? this.limit : null;
@@ -1480,7 +1482,7 @@ class Surface implements AiSurface {
       const verb = a && this.input.hidden ? "Apply" : "Generate";
       // It can't run here: it says why instead, and stays focusable (M10, A6).
       const why = lim?.text;
-      const b = h("button", { type: "button", class: "primary ai-go", "aria-label": fee ? `${verb}, ${fee}` : verb,
+      const b = h("button", { type: "button", class: "primary ai-go", "aria-label": fee ? `${verb}, ${fee}${n > 1 ? `, runs in ${n} parts` : ""}` : verb,
         ...(why && { "aria-disabled": "true", "aria-describedby": "ai-float-text" }),
         onclick: () => (why ? this.host.announce(why) : void this.generate(false)), html: icon("wand") },
       h("span", { class: "ai-label" }, verb));
@@ -1569,7 +1571,8 @@ class Surface implements AiSurface {
       // Try again and Generate are the same request: when it is the fix, it is the main button.
       const retry = p?.fix === "retry";
       const lp = this.lastParams;
-      parts.push(chip(), feeEl(retry && lp ? price(lp.provider.costLabel, (lp.action ?? lp.model).costHint) : fee), retry ? this.again(p, true) : go(), deselect());
+      const k = retry && lp ? this.parts(lp.action) : n;
+      parts.push(chip(), feeEl(retry && lp ? price(lp.provider.costLabel, (lp.action ?? lp.model).costHint, k) : fee, k), retry ? this.again(p, true) : go(), deselect());
     }
     // In the popover (no room for the bar) everything is said in place.
     if (this.barInPop) parts.push(...float.splice(0));
@@ -1614,7 +1617,7 @@ class Surface implements AiSurface {
   /** Try again: the same request; a wait counts down, focusable (A6). `primary` when it is the fix for a failure. */
   private again(p?: Problem | null, primary = false): HTMLElement {
     const lp = this.lastParams;
-    const fee = lp ? price(lp.provider.costLabel, (lp.action ?? lp.model).costHint) : null;
+    const fee = lp ? price(lp.provider.costLabel, (lp.action ?? lp.model).costHint, this.parts(lp.action)) : null;
     const wait = p?.retryAt ? Math.ceil((p.retryAt - performance.now()) / 1000) : 0;
     const label = wait > 0 ? `Try again in ${wait} s` : "Try again";
     // What it repeats: an action without words runs again; words only when they are what was sent (L6).
@@ -1720,8 +1723,20 @@ class Surface implements AiSurface {
     const c = this.choice;
     if (!c) return "";
     const hint = (this.action ?? c.model).costHint;
-    const fee = price(c.def.costLabel, hint);
-    return fee ? `${fee}${c.def.costLabel ? "" : / per \w+/.exec(hint ?? "")?.[0] ?? ""}` : hint ?? `Billed by ${c.def.label}`;
+    const n = this.parts();
+    const fee = price(c.def.costLabel, hint, n);
+    const line = fee ? `${fee}${c.def.costLabel ? "" : / per \w+/.exec(hint ?? "")?.[0] ?? ""}` : hint ?? `Billed by ${c.def.label}`;
+    return n > 1 ? `${line} · Runs in ${n} parts` : line;
+  }
+
+  /** How many runs `a` takes on this animation (more frames than one run takes run in parts, round 5); else 1. */
+  private parts(a: AiActionInfo | null | undefined = this.action): number {
+    if (!a?.framesPerRun || !this.runtime) return 1;
+    try {
+      return runParts(a, this.runtime.target().window, this.host.editor.doc.frames.length);
+    } catch {
+      return 1;
+    }
   }
 
   // ---------------------------------------------------------------- examples and recent prompts

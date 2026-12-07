@@ -7,8 +7,8 @@
 import { baseUrl } from "../ai-error.js";
 import { errorText, fail, http, poll, redact, statusCode, type HttpOptions } from "../ai-http.js";
 import { snapToPalette } from "../ai-normalize.js";
-import type { Size } from "../ai-image.js";
-import { padSize, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
+import { runParts, splitEven, type Size } from "../ai-image.js";
+import { addCost, padSize, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
 import type {
   AiAccount,
   AiActionInfo,
@@ -102,6 +102,10 @@ const REDUCE: readonly AiOptionInfo[] = [
   DITHERING,
   { id: "ditherStrength", label: "Dithering strength", type: "number", min: 0, max: 10, step: 1, default: 5, when: { option: "dithering", values: ["2x2", "4x4", "8x8"] } },
 ];
+
+/** Frames per run of the grid endpoints by the padded side (edit-animation-v2: 16, 9, 4; transfer-outfit-v2: 15, 8, 3 besides the reference). */
+const EDIT_FRAMES_RUNS = [{ side: 64, frames: 16 }, { side: 80, frames: 9 }, { side: 256, frames: 4 }];
+const COPY_LOOK_RUNS = [{ side: 64, frames: 15 }, { side: 80, frames: 8 }, { side: 256, frames: 3 }];
 
 /** Limited by total pixels, not by side (the editor's own canvas limit is 4096). */
 const byArea = (maxArea: number, more: Partial<AiLimits> = {}) => ({ maxWidth: 4096, maxHeight: 4096, maxArea, ...more });
@@ -297,6 +301,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     promptHint: "What to change, for example “give him a red cape”",
     output: "frames",
     limits: { maxWidth: 256, maxHeight: 256 },
+    framesPerRun: EDIT_FRAMES_RUNS,
     costHint: "≈ $0.08–0.15",
     timeoutMs: JOB_TIMEOUT,
   },
@@ -326,6 +331,8 @@ const ACTIONS: readonly AiActionInfo[] = [
     promptHint: "Anything to keep in mind (optional)",
     output: "frames",
     limits: { maxWidth: 256, maxHeight: 256 },
+    framesPerRun: COPY_LOOK_RUNS,
+    reference: "current",
     options: [COLOR_LIMIT],
     costHint: "≈ $0.08–0.15",
     timeoutMs: JOB_TIMEOUT,
@@ -917,19 +924,21 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           if (list.length < 2) return this.editImages(list, r.prompt);
           within(s, 256);
           const pad = padSize(s, 16);
-          frameLimit(pad, list.length, [16, 9, 4]);
-          const frames = [];
-          for (const f of list) frames.push(await this.sized(f, pad));
-          const res = await this.post("edit-animation-v2", pad, {
-            description: r.prompt,
-            frames,
-            image_size: pad,
-            no_background: this.transparent,
-            ...this.palette(),
+          // More frames than one run takes: even parts, one after another (round 5; the editor showed the price of all).
+          return this.inParts(splitEven(list, runParts({ framesPerRun: EDIT_FRAMES_RUNS }, pad, list.length)), async (part) => {
+            const frames = [];
+            for (const f of part) frames.push(await this.sized(f, pad));
+            const res = await this.post("edit-animation-v2", pad, {
+              description: r.prompt,
+              frames,
+              image_size: pad,
+              no_background: this.transparent,
+              ...this.palette(),
+            });
+            // One edited frame per frame sent, in order; any other count can't be matched to the frames.
+            if (res.images.length !== part.length) throw fail("bad-response", "", { detail: `${res.images.length} frames for ${part.length}` });
+            return res;
           });
-          // One edited frame per frame sent, in order; any other count can't be matched to the frames.
-          if (res.images.length !== list.length) throw fail("bad-response", "", { detail: `${res.images.length} frames for ${list.length}` });
-          return res;
         }
         case "fill-between": {
           const list = this.frames();
@@ -955,22 +964,26 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           // The API wants 2–16 frames besides the reference; with only one other, this frame is sent too.
           const others = list.filter((_, i) => i !== at);
           const send = others.length < 2 ? list : others;
-          frameLimit(pad, send.length, [15, 8, 3]);
-          const frames = [];
-          for (const f of send) frames.push(await this.sized(f, pad));
-          const res = await this.post("transfer-outfit-v2", pad, {
-            reference_image: await this.sized(list[at]!, pad),
-            frames,
-            image_size: pad,
-            no_background: this.transparent,
-            ...(r.prompt && { additional_instructions: r.prompt }),
-            ...this.palette(),
+          const reference = await this.sized(list[at]!, pad);
+          // More frames than one run takes: even parts, each copying this frame's look.
+          const res = await this.inParts(splitEven(send, runParts({ framesPerRun: COPY_LOOK_RUNS }, pad, send.length)), async (part) => {
+            const frames = [];
+            for (const f of part) frames.push(await this.sized(f, pad));
+            const res = await this.post("transfer-outfit-v2", pad, {
+              reference_image: reference,
+              frames,
+              image_size: pad,
+              no_background: this.transparent,
+              ...(r.prompt && { additional_instructions: r.prompt }),
+              ...this.palette(),
+            });
+            // One image per frame sent, in order, sometimes after the echoed reference; any other count can't be matched.
+            if (res.images.length !== part.length && res.images.length !== part.length + 1)
+              throw fail("bad-response", "", { detail: `${res.images.length} frames for ${part.length}` });
+            return { ...res, images: res.images.slice(-part.length) };
           });
-          // One image per frame sent, in order, sometimes after the echoed reference; any other count can't be matched.
-          if (res.images.length !== send.length && res.images.length !== send.length + 1)
-            throw fail("bad-response", "", { detail: `${res.images.length} frames for ${send.length}` });
           // This frame stays as it was.
-          const images: AiOutputImage[] = res.images.slice(-send.length);
+          const images: AiOutputImage[] = [...res.images];
           const mine = { image: list[at]!, fit: "exact" as const };
           if (send === list) images[at] = mine;
           else images.splice(at, 0, mine);
@@ -979,6 +992,21 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         default:
           throw fail("unsupported", "", { detail: `Unknown action ${id}` });
       }
+    }
+
+    /** `run` for each part in turn: the images in order and the costs added up. */
+    async inParts<T>(parts: readonly T[][], run: (part: T[]) => Promise<AiResult>): Promise<AiResult> {
+      let out: AiResult | undefined;
+      for (const part of parts) {
+        const res = await run(part);
+        if (!out) out = res;
+        else {
+          const cost = addCost(out.cost, res.cost);
+          out = { ...out, images: [...out.images, ...res.images], ...(cost ? { cost } : {}) };
+          if (!cost) delete (out as { cost?: AiCost }).cost;
+        }
+      }
+      return out!;
     }
 
     // ── transport ──

@@ -95,6 +95,14 @@ export interface AiActionInfo {
   readonly insert?: "between";
   /** Where the editor lists the action under "More". Default: by its id, else "Frames" for frames, else "Redraw". */
   readonly group?: "Fix" | "Redraw" | "Frames";
+  /**
+   * An action on frames that the provider runs in parts, one after another, when there are more
+   * frames than one run takes: at most `frames` changed frames per run while the longer side is at
+   * most `side` (the last entry for anything larger). Editors show the price of every part first.
+   */
+  readonly framesPerRun?: readonly { readonly side: number; readonly frames: number }[];
+  /** "current": the current frame is sent as the look to copy and comes back as it was (`framesPerRun` doesn't count it). */
+  readonly reference?: "current";
   /** "new-layer": Keep puts the result on a new layer by default, even when the layer is being changed. */
   readonly commit?: "new-layer";
   /**

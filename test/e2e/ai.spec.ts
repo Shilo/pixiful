@@ -1186,6 +1186,31 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(ed.getByRole("combobox", { name: "Outline" }).locator("option:checked")).toHaveText("No outline");
   });
 
+  test("Edit all frames on more frames than one run takes shows the price of every part, then runs them in turn", async ({ page }) => {
+    // Each edit-animation-v2 call answers one frame per frame sent.
+    const seen = await start(page, (req) => {
+      if (req.method === "POST" && req.path.endsWith("/edit-animation-v2")) return { json: { background_job_id: `ef-${(JSON.parse(req.body) as { frames: unknown[] }).frames.length}` } };
+      const n = /\/background-jobs\/ef-(\d+)$/.exec(req.path)?.[1];
+      if (n) return { json: { status: "completed", usage: { type: "usd", usd: 0.08 }, last_response: { images: Array.from({ length: +n }, () => ({ type: "base64", base64: sprite(32, 32) })) } } };
+      return defaultReply(req);
+    });
+    await art(page);
+    const ed = shadow(page);
+    await ed.getByRole("button", { name: "Animate", exact: true }).click();
+    for (let i = 0; i < 16; i++) await ed.getByRole("button", { name: "New frame", exact: true }).click();
+    await expect.poll(async () => (await project(page)).frames).toBe(17);
+    await ed.getByRole("option", { name: "Frame 1", exact: true }).click();
+    await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("p");
+    await pickAction(page, "Edit all frames");
+    // 17 frames at 32 px: 16 per run, so two parts, priced together before anything is sent.
+    await expect(ed.locator(".ai-bar .ai-go")).toHaveAccessibleName("Generate, ≈ 16–30¢, runs in 2 parts");
+    await generate(page, "give him a red cape");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible({ timeout: 10_000 });
+    const posts = generations(seen).filter((s) => s.path.endsWith("/edit-animation-v2"));
+    expect(posts.map((s) => (JSON.parse(s.body) as { frames: unknown[] }).frames.length)).toEqual([9, 8]);
+  });
+
   test("Turn off AI also forgets this session's action words, action options and More's open state", async ({ page }) => {
     await start(page);
     await art(page);

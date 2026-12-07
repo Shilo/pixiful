@@ -32,6 +32,11 @@ describe("prompt history", () => {
 });
 
 describe("one price format (ruling 11)", () => {
+  it("multiplies a price for a run in parts", () => {
+    expect(price(undefined, "≈ $0.08–0.15", 2)).toBe("≈ 16–30¢");
+    expect(price(undefined, "≈ $0.005", 3)).toBe("≈ 2¢");
+  });
+
   it("rounds every estimate to cents, keeps a host's label and leaves unpriced runs blank", () => {
     expect(price("Uses 1 PixelDoll credit", "≈ $0.001")).toBe("Uses 1 PixelDoll credit");
     expect(price(undefined, "≈ $0.08–0.15 per run")).toBe("≈ 8–15¢");

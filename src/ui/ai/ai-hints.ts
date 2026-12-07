@@ -43,13 +43,13 @@ const money = (usd: number): string => (usd < 1 ? `${Math.max(1, Math.round(usd 
  * generations is converted at its documented rate once a plan's are spent, $0.005–0.01 each
  * (docs/research/ai/pixellab-api.md). A host's own label is shown as it is; null without an amount.
  */
-export function price(costLabel: string | undefined, hint: string | undefined): string | null {
+export function price(costLabel: string | undefined, hint: string | undefined, times = 1): string | null {
   if (costLabel) return costLabel;
   const usd = hint && /\$\s*(\d+(?:\.\d+)?)(?:\s*[–-]\s*\$?\s*(\d+(?:\.\d+)?))?/.exec(hint);
   const gen = !usd && hint && /(\d+(?:\.\d+)?)(?:\s*[–-]\s*(\d+(?:\.\d+)?))?\s*generation/.exec(hint);
   const range = usd ? [+usd[1]!, +(usd[2] ?? usd[1]!)] : gen ? [+gen[1]! * 0.005, +(gen[2] ?? gen[1]!) * 0.01] : null;
   if (!range) return null;
-  const [a, b] = range.map(money) as [string, string];
+  const [a, b] = range.map((v) => money(v * times)) as [string, string];
   return `≈ ${a === b ? a : a.endsWith("¢") && b.endsWith("¢") ? `${a.slice(0, -1)}–${b}` : `${a}–${b}`}`;
 }
 

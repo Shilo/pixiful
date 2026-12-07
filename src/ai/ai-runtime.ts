@@ -10,6 +10,7 @@ import type { Editor } from "../editor/editor.js";
 import { browserCodec } from "./ai-codec.js";
 import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel } from "./ai-commit.js";
 import { AiError, isAiError, redact } from "./ai-error.js";
+import { runParts } from "./ai-image.js";
 import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js";
 import type {
   AiAccount, AiActionInfo, AiActivity, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence, AiKeyProviderDefinition,
@@ -684,7 +685,8 @@ export class AiRuntime {
       ctrl.abort();
       rejectAbort(fail(reason === "timeout" ? "timeout" : "cancelled", failureMessage({ code: reason === "timeout" ? "timeout" : "cancelled" }, P)));
     };
-    const timer = setTimeout(() => abort("timeout"), action?.timeoutMs ?? model.timeoutMs ?? DEFAULT_TIMEOUT);
+    // A run in parts (many frames) gets the time of each part.
+    const timer = setTimeout(() => abort("timeout"), (action?.timeoutMs ?? model.timeoutMs ?? DEFAULT_TIMEOUT) * runParts(action, request.size, request.frames?.length ?? 1));
     const onDestroy = () => abort("destroy");
     this.life.signal.addEventListener("abort", onDestroy);
     this.active = { runId, abort };
