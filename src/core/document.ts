@@ -1230,11 +1230,26 @@ export class CelEdit {
     else this.doc.emit({ type: "pixels", layerId: this.layerId, frameId: this.frameId, rect });
   }
 
-  /** Applies an input sample while withholding pixel events until the host accepts it. */
+  /**
+   * Applies an input sample while withholding pixel events until the host accepts it. Either way
+   * the sample sends one pixel event, for the union of what it touched: a fast move stamps many
+   * times, and each event runs every document listener.
+   */
   previewPaint(update: () => void): Refusal | null {
     const { doc, layerId, frameId } = this;
     if (!doc.host?.policy.previewPaint) {
-      update();
+      if (this.stagedPaint) {
+        update();
+        return null;
+      }
+      const staged: { rect: Rect | null } = { rect: null };
+      this.stagedPaint = staged;
+      try {
+        update();
+      } finally {
+        this.stagedPaint = null;
+      }
+      if (staged.rect) this.emitPixels(staged.rect);
       return null;
     }
     const native = doc.writeBounds(layerId, frameId);

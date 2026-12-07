@@ -71,6 +71,17 @@ export class ZenState {
   dwell: { key: string; timer: ReturnType<typeof setTimeout> } | null = null;
   readonly hideTimers = new Map<ZenEdge, ReturnType<typeof setTimeout>>();
   idleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Zen mode is on (the .zen-mode class; read on every pointer move, so kept here). */
+  on = false;
+  /**
+   * The app's pointermove listener, attached only while zen mode is on: outside it there is
+   * nothing to follow, and every listener on the path costs each move of a stroke.
+   */
+  move: ((ev: PointerEvent) => void) | null = null;
+  moveBound = false;
+  /** The controls rest (data-zen-idle is set); wokeAt is the last activity (performance.now()). */
+  idle = false;
+  wokeAt = 0;
   freshTimer: ReturnType<typeof setTimeout> | null = null;
   introTimer: ReturnType<typeof setTimeout> | null = null;
   /** False after a press until the pointer leaves the edges: a stroke never ends in a peek. */
@@ -118,10 +129,21 @@ export function buildZenHandles(ws: Workspace): HTMLButtonElement[] {
   }));
 }
 
+/** Attaches the pointermove listener while zen mode is on (and bound), detaches it otherwise. */
+function syncZenMove(ws: Workspace): void {
+  const zen = ws.zen;
+  const want = zen.on && zen.move !== null;
+  if (want === zen.moveBound) return;
+  zen.moveBound = want;
+  if (want) ws.app.addEventListener("pointermove", zen.move!);
+  else if (zen.move) ws.app.removeEventListener("pointermove", zen.move);
+}
+
 /** Zen mode follows the pointer to the edges; reaching for the artwork ends a peek. */
 export function bindZen(ws: Workspace): void {
   const app = ws.app;
-  app.addEventListener("pointermove", (ev) => zenPointerMove(ws, ev));
+  ws.zen.move = (ev) => zenPointerMove(ws, ev);
+  syncZenMove(ws);
   app.addEventListener("pointerdown", (ev) => zenPointerDown(ws, ev), true);
   for (const type of ["pointerup", "pointercancel"] as const) {
     app.addEventListener(type, (ev) => ws.zen.touches.delete(ev.pointerId), true);
@@ -147,6 +169,8 @@ export function setZenMode(ws: Workspace, on: boolean): void {
     Popovers.closePopover(ws);
   }
   closeZenPeek(ws, false);
+  zen.on = on;
+  syncZenMove(ws);
   ws.app.classList.toggle("zen-mode", on);
   setProp(ws.els.exitZen, "hidden", !on);
   setProp(ws.els.exitMinimalZen, "hidden", !on);
@@ -693,15 +717,29 @@ function dismissZenHint(ws: Workspace): void {
 
 /** Controls that stay rest at low opacity while the pointer is still. */
 function wakeZen(ws: Workspace): void {
+  // Runs on every pointer move: no DOM write unless the controls rest, and one timer that re-arms
+  // itself for the rest of the delay rather than a new timer per move.
   const zen = ws.zen;
-  if (zen.idleTimer) clearTimeout(zen.idleTimer);
-  zen.idleTimer = null;
-  delete ws.app.dataset.zenIdle;
-  if (!ws.zenMode) return;
+  zen.wokeAt = performance.now();
+  if (zen.idle) {
+    zen.idle = false;
+    delete ws.app.dataset.zenIdle;
+  }
+  if (!zen.idleTimer && ws.zenMode) armZenIdle(ws, ZEN_IDLE);
+}
+
+function armZenIdle(ws: Workspace, ms: number): void {
+  const zen = ws.zen;
   zen.idleTimer = setTimeout(() => {
     zen.idleTimer = null;
-    if (ws.zenMode && !ws.root.activeElement?.closest(".app > .float")) ws.app.dataset.zenIdle = "";
-  }, ZEN_IDLE);
+    if (!ws.zenMode) return;
+    const left = zen.wokeAt + ZEN_IDLE - performance.now();
+    if (left > 0) armZenIdle(ws, left);
+    else if (!ws.root.activeElement?.closest(".app > .float")) {
+      zen.idle = true;
+      ws.app.dataset.zenIdle = "";
+    }
+  }, ms);
 }
 
 /** A panel turned on while zen mode hides it: the next layout shows it on its edge for a moment. */
