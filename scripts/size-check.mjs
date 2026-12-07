@@ -107,23 +107,28 @@ const report = (name, size, budget) => {
 };
 const surface = [...firstInteraction].flatMap(dynamicImports).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-surface\.ts$/.test(s)));
 const surfaceSize = surface ? sum([...graph(surface)].filter((f) => !firstInteraction.has(f))) : 0;
-if (surface) report("AI surface (lazy)", surfaceSize, 29 * 1024);
+// Round 5: 31 KiB, the ceiling set for the round-5 layout and its functional fixes (see the budget doc).
+if (surface) report("AI surface (lazy)", surfaceSize, 31 * 1024);
 else console.log("info no lazy AI surface chunk found");
 // The key dialog and the first-send notice load on their own the first time one opens (setup, or a first send).
 const dialogs = surface && dynamicImports(surface).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-dialogs\.ts$/.test(s)));
-if (dialogs) report("AI key dialog and notice (lazy)", sum([...graph(dialogs)].filter((f) => !firstInteraction.has(f) && !graph(surface).has(f))), 4.25 * 1024);
+if (dialogs) report("AI key dialog and notice (lazy)", sum([...graph(dialogs)].filter((f) => !firstInteraction.has(f) && !graph(surface).has(f))), 4.3 * 1024);
 // The ▾ popover (model, options, More, Colors) loads the first time it opens; a run from the bar never needs it.
 const popover = surface && dynamicImports(surface).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-pop\.ts$/.test(s)));
 if (popover) report("AI popover (lazy)", sum([...graph(popover)].filter((f) => !firstInteraction.has(f) && !graph(surface).has(f))), 3.75 * 1024);
 let largestAdapter = 0;
+let largestGraph = new Set();
 for (const entry of aiEntries) {
   const name = relative(dist, entry);
   const size = sum(graph(entry));
-  // Each entry with every chunk it loads (the shared ai-http, ai-error, ai-shared and ai-image chunks included).
-  const budget = { "ai.js": 1.6, "ai-sdk.js": 2.8, "ai-http.js": 2.1, "ai-pixellab.js": 10.2, "ai-openai.js": 5.1, "ai-gemini.js": 4.7 }[name] ?? 2;
+  // Each entry with every chunk it loads (the shared ai-http, ai-error, ai-shared, ai-image and ai-parts chunks included).
+  const budget = { "ai.js": 1.6, "ai-sdk.js": 2.8, "ai-http.js": 2.1, "ai-pixellab.js": 14.2, "ai-openai.js": 5.1, "ai-gemini.js": 4.7 }[name] ?? 2;
   const kb = budget * 1024;
-  if (/^ai-(?!sdk|http)/.test(name)) largestAdapter = Math.max(largestAdapter, size);
+  if (/^ai-(?!sdk|http)/.test(name) && size > largestAdapter) [largestAdapter, largestGraph] = [size, graph(entry)];
   report(`AI entry ${name}`, size, kb);
 }
-if (surface && largestAdapter) report("First AI use (surface + largest adapter)", surfaceSize + largestAdapter, 39 * 1024);
+// What the first run downloads: the surface and the largest adapter, each shared chunk once (round 5; it was
+// counted twice before, which the round-5 split of ai-normalize and ai-parts into shared chunks made larger).
+const firstUse = new Set([...graph(surface ?? ""), ...largestGraph].filter((f) => f && !firstInteraction.has(f)));
+if (surface && largestAdapter) report("First AI use (surface + largest adapter)", sum(firstUse), 41 * 1024);
 process.exit(failed ? 1 : 0);

@@ -14,7 +14,7 @@ import type {
   AiActionInfo, AiCost, AiEditorOption, AiModelInfo, AiOptionInfo, AiOptions, AiProgress, AiProviderDefinition, AiScope,
 } from "../../ai/types.js";
 import { AiRuntime, failureMessage, STALE_DOC, type AiRunHandle, type AiRunOutcome, type AiStartParams } from "../../ai/ai-runtime.js";
-import { runParts } from "../../ai/ai-image.js";
+import { runParts } from "../../ai/ai-parts.js";
 import { NO_CHANGES } from "../../ai/ai-commit.js";
 import { h, tip } from "../dom.js";
 import { blendOver } from "../../core/color.js";

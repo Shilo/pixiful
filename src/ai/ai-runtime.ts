@@ -10,7 +10,7 @@ import type { Editor } from "../editor/editor.js";
 import { browserCodec } from "./ai-codec.js";
 import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel } from "./ai-commit.js";
 import { AiError, isAiError, redact } from "./ai-error.js";
-import { runParts } from "./ai-image.js";
+import { runParts } from "./ai-parts.js";
 import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js";
 import type {
   AiAccount, AiActionInfo, AiActivity, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence, AiKeyProviderDefinition,

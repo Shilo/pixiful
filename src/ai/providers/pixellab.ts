@@ -7,7 +7,8 @@
 import { baseUrl } from "../ai-error.js";
 import { errorText, fail, http, poll, redact, statusCode, type HttpOptions } from "../ai-http.js";
 import { snapToPalette } from "../ai-normalize.js";
-import { runParts, splitEven, type Size } from "../ai-image.js";
+import type { Size } from "../ai-image.js";
+import { runParts, splitEven } from "../ai-parts.js";
 import { addCost, padSize, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
 import type {
   AiAccount,
