@@ -7,9 +7,7 @@ import { icon, type IconName } from "./icons.js";
 import type { MenuItem } from "./menu.js";
 import { OUTPUT_PANEL, PANELS_MENU_LABEL } from "./panels.js";
 import { lockEscape } from "./workspace-shared.js";
-import * as Dialogs from "./dialogs.js";
-import * as ExportDialog from "./export-dialog.js";
-import * as RecoveryDialog from "./recovery-dialog.js";
+import * as LazyDialogs from "./lazy-dialogs.js";
 import * as Popovers from "./popovers.js";
 import type { Workspace } from "./workspace.js";
 import * as FileIO from "./file-io.js";
@@ -31,11 +29,11 @@ export function openDocMenu(ws: Workspace): void {
     ...[ws.hostSaveControl?.feedback === "button" && ws.hostSaveMessage, ws.hostSaveControl?.detail]
       .filter((message): message is string => !!message)
       .map((note) => ({ note })),
-    ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as const, kbd: `${mod}${alt}N`, run: () => Dialogs.openNewDialog(ws) }),
+    ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as const, kbd: `${mod}${alt}N`, run: () => LazyDialogs.openNewDialog(ws) }),
     ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as const, kbd: `${mod}O`, run: () => FileIO.openFromPicker(ws) }),
     { label: ws.saveLabel, icon: "save", kbd: `${mod}S`, disabled: ws.hostSaveStatus === "saving", run: () => FileIO.save(ws) },
     ...row(!!ws.opts.onSave && ws.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download", run: () => FileIO.downloadProject(ws) }),
-    ...row(ws.canOpenExport, { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => ExportDialog.openExportDialog(ws) }),
+    ...row(ws.canOpenExport, { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => LazyDialogs.openExportDialog(ws) }),
     "sep",
     ...extra.filter((item) => item.section !== "app"),
     ...row(recoveryEntries.length > 0, {
@@ -44,7 +42,7 @@ export function openDocMenu(ws: Workspace): void {
       attention: recovery?.acknowledge && recoveryEntries.some((entry) => entry.attention && !entry.unavailable)
         ? recovery.labels?.attention ?? "Recoverable work is available." : undefined,
       run: () => {
-        if (recovery) RecoveryDialog.openRecovery(ws, recovery);
+        if (recovery) LazyDialogs.openRecovery(ws, recovery);
       },
     }),
     "sep",
@@ -64,8 +62,8 @@ export function openDocMenu(ws: Workspace): void {
         disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
     ] },
     { label: "Drawing", icon: "file", items: [
-      ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => Dialogs.openRenameDialog(ws) }),
-      ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop", value: `${doc.width} × ${doc.height}`, run: () => Dialogs.openResizeDialog(ws) }),
+      ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => LazyDialogs.openRenameDialog(ws) }),
+      ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop", value: `${doc.width} × ${doc.height}`, run: () => LazyDialogs.openResizeDialog(ws) }),
     ] },
     { label: "View", icon: "eye", items: [
       { label: "Zoom", icon: "zoom", items: Status.zoomItems(ws) },
@@ -103,7 +101,7 @@ export function openDocMenu(ws: Workspace): void {
       "sep",
       ...extra.filter((item) => item.section === "app"),
       "sep",
-      { label: "Shortcuts and gestures", icon: "keyboard", kbd: "?", run: () => Dialogs.openShortcuts(ws) },
+      { label: "Shortcuts and gestures", icon: "keyboard", kbd: "?", run: () => LazyDialogs.openShortcuts(ws) },
       { label: "Report a problem", icon: "bug", href: "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml" },
     ] },
   ], undefined, "Main");

@@ -4,8 +4,7 @@
 import { alt, h, shift } from "./dom.js";
 import { EditRefusedError } from "../errors.js";
 import { TOOLS } from "./workspace-shared.js";
-import * as Dialogs from "./dialogs.js";
-import * as ExportDialog from "./export-dialog.js";
+import * as LazyDialogs from "./lazy-dialogs.js";
 import * as Popovers from "./popovers.js";
 import * as FileIO from "./file-io.js";
 import type { Workspace } from "./workspace.js";
@@ -57,9 +56,9 @@ export function onKey(ws: Workspace, ev: KeyboardEvent): void {
     if (k === "z" && !ev.shiftKey) return handled(() => ws.undoAnnounced());
     if ((k === "z" && ev.shiftKey) || k === "y") return handled(() => ws.redoAnnounced());
     if (k === "s") return handled(() => void FileIO.save(ws));
-    if (k === "e" && ev.shiftKey) return handled(() => ExportDialog.openExportDialog(ws));
+    if (k === "e" && ev.shiftKey) return handled(() => LazyDialogs.openExportDialog(ws));
     if (k === "o") return handled(() => void FileIO.openFromPicker(ws));
-    if (k === "n" && ev.altKey) return handled(() => Dialogs.openNewDialog(ws));
+    if (k === "n" && ev.altKey) return handled(() => LazyDialogs.openNewDialog(ws));
     if (k === "a") return handled(() => ed.selectAll());
     if (k === "d") return handled(() => ed.deselect());
     if (k === "c") return handled(() => void FileIO.copy(ws));
@@ -186,5 +185,5 @@ export function onKey(ws: Workspace, ev: KeyboardEvent): void {
   // Focus mode hides all chrome. (Not on Tab: that would trap keyboard users.)
   if (k === "f" && !ev.shiftKey && !ev.altKey && ws.app.dataset.chrome !== "none") return handled(() => ws.setZenMode(!ws.zenMode));
   if (k === "o" && !ev.shiftKey && !ev.altKey && !ws.viewport.hasDisplay) return handled(() => ed.setOnionSkin(!ed.onionSkin));
-  if (ev.key === "?" || (ev.shiftKey && k === "/")) return handled(() => Dialogs.openShortcuts(ws));
+  if (ev.key === "?" || (ev.shiftKey && k === "/")) return handled(() => LazyDialogs.openShortcuts(ws));
 }
