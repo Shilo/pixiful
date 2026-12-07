@@ -600,5 +600,7 @@ The `run.mjs` harness (`--gpu hardware`) gave these results. Ratios are fixed/`f
 
 **Still slower than `ca0823c`** by about 0.5 control units (about 10 µs per move at 1×). Most of that is the two document listeners and the prediction, which are features of the new renderer.
 
+**Shared document subscription, tried and not kept.** One subscription for the compositor and the frame source, with compositor tile invalidation deferred to the next composite, was built and tested (branch `worktree-agent-ab3bcbd7535f535f7`, `7f3e510`). In a 12-round control-normalized run it moved the per-move cost by 0.98 [0.90, 1.05] against the merged tip, within noise: the 0.22-unit share attributed to the listeners above came from one 8-round run and was mostly noise. The deferred invalidation adds a correctness obligation to the compositor for no measurable gain, so it was left out. In that run the merged tip measured 2.60 move/control, `final` 2.88 and `ca0823c` 2.18: about 9% faster per move than the round-1 tip and about 20% slower than the pre-refactor build, of which the predicted cursor is about a third. The rest is not attributable to any one function.
+
 - The compositor and frame source could share one subscription. They could also defer their invalidation to the next frame instead of running it on each change. Both are in the compositor and frame-source files, which this fix leaves to their owners.
 - About 0.2 units are not attributed to any single function.
