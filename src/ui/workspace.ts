@@ -64,6 +64,8 @@ const TOOLS: ToolDef[] = [
 /** Zen mode: see docs/design/zen-mode.md for where these numbers come from. */
 type ZenEdge = "top" | "right" | "bottom" | "left";
 const ZEN_EDGES: readonly ZenEdge[] = ["top", "right", "bottom", "left"];
+const ZEN_TIP_OFF = tip("Zen mode", "F", "Hide the controls. Point at an edge to bring them back.");
+const ZEN_TIP_ON = tip("Exit zen mode", "F", "Bring the controls back.");
 /** Groups that stay on screen in zen mode (the leading and trailing bars keep a few controls each). */
 const ZEN_KEEP = ".host-controls, .timeline.context-only, .exit-zen";
 /** A group within this distance of an edge docks against it (corners touch two). */
@@ -204,7 +206,6 @@ export class Workspace {
     playBtn: HTMLButtonElement;
     onionBtn: HTMLButtonElement;
     coords: HTMLSpanElement;
-    exitZen: HTMLButtonElement;
     exitMinimalZen: HTMLButtonElement;
     zenBtn: HTMLButtonElement;
     zenHandles: HTMLButtonElement[];
@@ -386,10 +387,10 @@ export class Workspace {
     // Undo and Redo join the bar with the first edit: before it there is nothing to undo.
     e.undo.classList.add("hist");
     e.redo.classList.add("hist");
-    e.exitZen = iconBtn("scan", "Exit zen mode", tip("Exit zen mode", "F"), () => this.setZenMode(false), { class: "icon zen-exit", "aria-pressed": "true" });
-    e.exitZen.hidden = true;
-    // Exit sits next to the Main menu so a top peek bringing back Undo and Redo never moves it.
-    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, e.exitZen, h("span", { class: "sep hist" }), e.undo, e.redo);
+    // One toggle enters and leaves zen mode. It sits next to the Main menu, which zen mode
+    // keeps too, so a top peek bringing back Undo and Redo never moves it.
+    e.zenBtn = iconBtn("scan", "Zen mode", ZEN_TIP_OFF, () => this.setZenMode(!this.zenMode), { class: "icon zen-btn", "aria-pressed": "false" });
+    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, e.zenBtn, h("span", { class: "sep hist" }), e.undo, e.redo);
 
     // Active tool and its main option. Each layout uses the same options trigger.
     const toolOptionsButton = (className: string) => {
@@ -424,9 +425,7 @@ export class Workspace {
     e.redo.classList.add("opt2");
     e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
     e.toolbarFit.hidden = true;
-    e.zenBtn = iconBtn("scan", "Zen mode", tip("Zen mode", "F", "Hide the controls. Point at an edge to bring them back."),
-      () => this.setZenMode(!this.zenMode), { class: "icon zen-btn", "aria-pressed": "false" });
-    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.zenBtn, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
+    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
@@ -637,7 +636,7 @@ export class Workspace {
     if (this.panels.has(id)) throw new Error(`Panel is already registered: ${id}`);
     const panel = new PanelRegistration(definition, () => this.togglePanel(id));
     this.panels.set(id, panel);
-    if (panel.shortcut) this.els.zenBtn.before(panel.shortcut);
+    if (panel.shortcut) this.els.panelsBtn.before(panel.shortcut);
     if (surface && panel.chip) {
       const chip = panel.chip;
       surface.element.classList.add("float");
@@ -706,7 +705,7 @@ export class Workspace {
       if (exclude?.has(el) || !el.offsetWidth || !el.offsetHeight || el.matches(".panel-chip:not([data-docked])")) continue;
       if (zen && use === "artwork" && !el.matches(ZEN_KEEP)) {
         // The side bars rest as their kept controls only.
-        const kept = [...el.querySelectorAll<HTMLElement>(":scope > :is(.doc-btn, .zen-exit, .save-btn, .close-btn)")]
+        const kept = [...el.querySelectorAll<HTMLElement>(":scope > :is(.doc-btn, .zen-btn, .save-btn, .close-btn)")]
           .filter((child) => child.offsetWidth).map((child) => child.getBoundingClientRect());
         if (!kept.length || !el.matches(".bar.lead, .bar.trail")) continue;
         const r = el.getBoundingClientRect();
@@ -1380,9 +1379,10 @@ export class Workspace {
     }
     this.closeZenPeek(false);
     this.app.classList.toggle("zen-mode", on);
-    this.els.exitZen.hidden = !on;
     this.els.exitMinimalZen.hidden = !on;
     this.els.zenBtn.setAttribute("aria-pressed", String(on));
+    this.els.zenBtn.dataset.tip = on ? ZEN_TIP_ON : ZEN_TIP_OFF;
+    this.describeTips(this.els.zenBtn.parentElement!);
     this.syncPanels();
     this.layoutChrome();
     this.refitChrome();
@@ -1428,7 +1428,7 @@ export class Workspace {
     const group = el.closest<HTMLElement>(".app > .float");
     if (!group || group.matches(ZEN_KEEP) || group.hasAttribute("data-zen-shown")) return false;
     // The side bars keep their zen controls.
-    return !group.matches(".bar.lead, .bar.trail") || !el.closest(".doc-btn, .zen-exit, .save-btn, .close-btn");
+    return !group.matches(".bar.lead, .bar.trail") || !el.closest(".doc-btn, .zen-btn, .save-btn, .close-btn");
   }
 
   /**
@@ -1877,7 +1877,7 @@ export class Workspace {
     for (const el of groups) {
       const target = [...el.querySelectorAll<HTMLElement>("button, input, select, [tabindex]")]
         .find((c) => !c.matches(":disabled, [hidden], [tabindex='-1']") && c.getClientRects().length > 0
-          && !c.closest(".doc-btn, .zen-exit, .save-btn, .close-btn, " + ZEN_KEEP));
+          && !c.closest(".doc-btn, .zen-btn, .save-btn, .close-btn, " + ZEN_KEEP));
       if (target) {
         this.zenKeyboard = true;
         target.focus();

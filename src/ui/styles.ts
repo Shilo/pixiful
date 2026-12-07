@@ -355,6 +355,9 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   -webkit-backdrop-filter: var(--pixiful-blur); backdrop-filter: var(--pixiful-blur);
   box-shadow: var(--pixiful-shadow); border-radius: inherit; pointer-events: none;
 }
+/* The Zen mode toggle beside it joins the painted pill. */
+.app[data-host-session]:not(.has-history) .bar.lead .zen-btn { pointer-events: auto; }
+.app[data-host-session]:not(.has-history, .zen-tight) .bar.lead .doc-btn::before { right: calc(-8.5px - var(--pixiful-ctl)); }
 
 /* Host-supplied controls use the same floating capsule and native fields. */
 .host-controls {
@@ -656,7 +659,6 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   opacity: 0.35; transition: opacity 600ms var(--pixiful-ease);
 }
 .app.stroking.zen-mode > [data-zen-shown] { opacity: 0; pointer-events: none; }
-.zen-exit[hidden] { display: none; }
 /* Touch handles: a tap or a short drag inward brings that edge's controls in (swipes from the
    screen edge itself belong to the system). 96 × 48 hit area, 36 × 5 pill with a halo for contrast. */
 .zen-handle {
@@ -987,7 +989,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 /* Smallest touch embeds: Layers steps back into the Document menu (Show layers). */
 .app.tiniest .bar.trail .panel-shortcut { display: none; }
 /* Zen mode steps back into the Panels menu (and F) before anything else in the side groups. */
-.app.zen-tight .bar.trail .zen-btn { display: none; }
+.app.zen-tight:not(.zen-mode) .bar.lead .zen-btn { display: none; }
 .save-compact-text { display: none; }
 .app.save-compact .save-btn:has(.save-compact-text:not([hidden])) .save-text { display: none; }
 .app.save-compact .save-compact-text:not([hidden]) { display: inline; }

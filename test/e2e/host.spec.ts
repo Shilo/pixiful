@@ -1120,7 +1120,7 @@ test.describe("native host chrome", () => {
     }));
     const doc = editor.locator(".doc-btn");
     await doc.press("f");
-    await expect(editor.getByRole("button", { name: "Exit zen mode" })).toBeVisible();
+    await expect(editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true, pressed: true })).toBeVisible();
     await expect(doc).toBeFocused();
     await expect(doc).toBeVisible();
     await expect(editor.getByRole("button", { name: "Save changes" })).toBeVisible();
