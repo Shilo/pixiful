@@ -15,6 +15,7 @@ import type {
 } from "../../ai/types.js";
 import { AiRuntime, failureMessage, STALE_DOC, type AiRunHandle, type AiRunOutcome, type AiStartParams } from "../../ai/ai-runtime.js";
 import { runParts } from "../../ai/ai-image.js";
+import { NO_CHANGES } from "../../ai/ai-commit.js";
 import { h, tip } from "../dom.js";
 import { blendOver } from "../../core/color.js";
 import { Selection } from "../../core/selection.js";
@@ -957,6 +958,14 @@ class Surface implements AiSurface {
     if (!e || !rt || this.phase !== "results") return;
     const r = rt.commit(e.outcome, e.index, e.outcome.output === "frames" ? "frames" : undefined);
     if (!r.ok) {
+      // A result that matches the drawing has nothing to keep: said plainly, and the bar is ready again.
+      if (r.message === NO_CHANGES) {
+        this.host.notify(r.message);
+        this.problem = null;
+        this.clearResults();
+        this.host.announce(r.message);
+        return;
+      }
       // Paid results stay: the reason shows, and the person can fix it (unlock, add a layer) or Discard.
       this.host.notify(r.message, "error");
       return;

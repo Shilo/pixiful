@@ -10,7 +10,7 @@ import { AiRuntime, type AiStartParams } from "../../src/ai/ai-runtime.js";
 import { createCodec } from "../../src/ai/ai-codec.js";
 import { AiError } from "../../src/ai/ai-http.js";
 import { fitRaster, normalize, pixels, snapToPalette } from "../../src/ai/ai-normalize.js";
-import type { AiActionInfo, AiActivity, AiCodec, AiModelInfo, AiOptions, AiRaster, AiResult, AiStorage } from "../../src/ai/types.js";
+import type { AiActionInfo, AiActivity, AiCodec, AiModelInfo, AiOptions, AiRaster, AiRequest, AiResult, AiStorage } from "../../src/ai/types.js";
 import type { EditPolicy } from "../../src/core/session.js";
 import { fakeProvider, pixelModel, solid, subject } from "./fixtures/ai/fake-provider.js";
 
@@ -319,6 +319,25 @@ describe("frames output", () => {
     expect(ed.doc.history.size).toBe(1);
     ed.undo();
     expect(snapshot(ed)).toBe(before);
+  });
+
+  it("Edit all frames keeps nothing when every frame comes back as it was, and writes only the frames that changed (round 5)", async () => {
+    const frameCopies = (req: AiRequest) => req.frames!.map((f) => ({ image: { ...f, data: new Uint8ClampedArray(f.data) }, fit: "exact" as const }));
+    const copies = (req: AiRequest) => ({ images: frameCopies(req) });
+    const { rt, ed, params, events, fake } = setup({ script: { result: copies } });
+    paint(ed, 1, 1);
+    ed.addFrame(true);
+    ed.doc.history.clear();
+    const out = await rt.start(params({ model: frameModel, action: editAll })).done;
+    expect(rt.commit(out, 0, "frames")).toEqual({ ok: false, code: "empty", message: "No changes to keep." });
+    expect(ed.doc.history.size).toBe(0);
+    expect(events.some((e) => e.type === "commit")).toBe(false);
+    // One frame changed: only it is written and reported.
+    fake.script.result = (req) => ({ images: frameCopies(req).map((x, i) => (i ? { image: opaqueish(req.size.width, req.size.height, [0, 0, 255, 255]), fit: "exact" as const } : x)) });
+    const two = await rt.start(params({ model: frameModel, action: editAll })).done;
+    const r = rt.commit(two, 0, "frames");
+    expect(r).toMatchObject({ ok: true, frameIds: [ed.doc.frames[1]!.id] });
+    expect(ed.doc.history.size).toBe(1);
   });
 
   it("Edit all frames refuses a locked or hidden target layer, but not another locked layer", async () => {

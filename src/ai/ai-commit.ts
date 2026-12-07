@@ -30,6 +30,8 @@ export interface CommitTarget {
 const NO_LAYERS = "This app doesn't allow new layers here.";
 const NO_FRAMES = "This app doesn't allow new frames here.";
 const EMPTY = "The result was empty. Try again or rephrase.";
+/** A Keep that would change no pixel keeps nothing, so no undo step or commit claims a change (round 5). */
+export const NO_CHANGES = "No changes to keep.";
 
 /**
  * The first 4 words, ≤ 24 characters, cut between words (inside a word only when the first is longer)
@@ -216,9 +218,10 @@ export function commitReplace(editor: Editor, t: CommitTarget, r: AiRaster, mask
     e.touch({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
     let said = "";
     const offR = editor.events.on("refused", (x) => void (said ||= x.message));
-    e.commit();
+    const changed = e.commit();
     offR();
     if (e.commitRefused) return { ok: false, code: "policy", message: said || "The app did not allow this change." };
+    if (!changed) return { ok: false, code: "empty", message: NO_CHANGES };
     return { ok: true, layerId: t.layerId, frameIds: [t.frameId], label: t.label };
   });
 }
@@ -255,23 +258,27 @@ export function commitFrames(editor: Editor, t: CommitTarget, rasters: readonly 
     const write = (frameId: string, r: AiRaster) => {
       const cur = new Uint32Array(doc.readRect(t.layerId, frameId, rect, { committed: true }).buffer);
       const src = pixels(r);
+      let changed = false;
       for (let row = 0; row < height; row++) {
         for (let col = 0; col < width; col++) {
           const i = (y + row - t.y) * r.width + (x + col - t.x);
-          if (!opts.mask || opts.mask.data[i]) cur[row * width + col] = src[i]!;
+          if ((!opts.mask || opts.mask.data[i]) && cur[row * width + col] !== src[i]) cur[row * width + col] = src[i]!, changed = true;
         }
       }
-      return { layerId: t.layerId, frameId, x, y, width, height, data: new Uint8ClampedArray(cur.buffer) };
+      return { changed, cel: { layerId: t.layerId, frameId, x, y, width, height, data: new Uint8ClampedArray(cur.buffer) } };
     };
     let frameIds: string[] = [];
     if (opts.into) {
-      frameIds = opts.into.slice(0, rasters.length);
-      doc.writeCels(frameIds.map((id, i) => write(id, rasters[i]!)), { label: t.label, origin: "user" });
+      // Only the frames whose pixels change are written and reported.
+      const writes = opts.into.slice(0, rasters.length).map((id, i) => write(id, rasters[i]!)).filter((w) => w.changed);
+      if (!writes.length) return { ok: false, code: "empty", message: NO_CHANGES };
+      frameIds = writes.map((w) => w.cel.frameId);
+      doc.writeCels(writes.map((w) => w.cel), { label: t.label, origin: "user" });
     } else {
       const at = opts.after ? doc.frameIndex(t.frameId) : doc.frames.length - 1;
       doc.history.group(t.label, () => {
         frameIds = rasters.map((_, i) => doc.addFrame(at + i, opts.blank ? undefined : t.frameId).id);
-        doc.writeCels(frameIds.map((id, i) => write(id, rasters[i]!)), { label: t.label, origin: "user" });
+        doc.writeCels(frameIds.map((id, i) => write(id, rasters[i]!).cel), { label: t.label, origin: "user" });
       }, { origin: "user" });
       editor.setActiveFrame(frameIds[0]!);
     }

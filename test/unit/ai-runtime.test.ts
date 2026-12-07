@@ -215,6 +215,18 @@ describe("runs", () => {
     expect(ed.doc.cel(ed.activeLayerId, ed.activeFrameId).get(3, 3)).toBe(RED);
   });
 
+  it("keeps nothing from a result that matches the layer, and says so (round 5)", async () => {
+    const { rt, ed, params, events } = setup({ result: (req) => ({ images: [{ image: { ...req.source!, data: new Uint8ClampedArray(req.source!.data) }, fit: "exact" }] }) });
+    paint(ed, 0, 0);
+    paint(ed, 3, 3, RED);
+    ed.doc.history.clear();
+    const out = await rt.start(params({ model: { ...pixelModel, editLimits: undefined } })).done;
+    expect(out.commitModes[0]).toBe("replace");
+    expect(rt.commit(out, 0)).toEqual({ ok: false, code: "empty", message: "No changes to keep." });
+    expect(ed.doc.history.size).toBe(0);
+    expect(events.some((e) => e.type === "commit")).toBe(false);
+  });
+
   it("sends a model option only for the requests it is declared for (scopes)", async () => {
     const model = { ...pixelModel, options: [{ id: "limit", label: "Color limit", type: "choice" as const, choices: [{ value: "4", label: "4" }], scopes: ["create"] as const },
       { id: "keep", label: "Keep its colors", type: "boolean" as const, scopes: ["layer"] as const }, { id: "any", label: "Any", type: "boolean" as const }] };

@@ -660,6 +660,29 @@ test.describe("Generate tool: guards and recovery", () => {
     expect((await flat(page)).data).toEqual(before.data);
   });
 
+  test("Keep on a result that changes nothing keeps nothing and says so", async ({ page }) => {
+    // The provider hands back the very picture it was sent.
+    await mockProviders(page, (req) => {
+      if (req.path.endsWith("/edit-image-pixen")) return { json: { images: [{ type: "base64", base64: (JSON.parse(req.body) as { image: { base64: string } }).image.base64 }] } };
+      return defaultReply(req);
+    });
+    await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+    await openApp(page);
+    await drawSomething(page);
+    await setUpKey(page, "PixelLab", KEY);
+    const ed = shadow(page);
+    const before = await flat(page);
+    const steps = await undoLabel(page);
+    await generate(page, "make it blue");
+    await ed.getByRole("button", { name: "Keep" }).click();
+    await expect(ed.locator(".toast:not([hidden])").filter({ hasText: "No changes to keep." })).toHaveCount(1);
+    // Nothing kept: no undo step, the same pixels, and the bar is ready for the next request.
+    await expect(ed.getByRole("button", { name: "Keep" })).toHaveCount(0);
+    expect(await undoLabel(page)).toBe(steps);
+    expect((await flat(page)).data).toEqual(before.data);
+    expect((await project(page)).layers).toBe(1);
+  });
+
   test("a box edit under an opaque layer lands above it, so it shows", async ({ page }) => {
     await ready(page);
     const ed = shadow(page);
