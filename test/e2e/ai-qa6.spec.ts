@@ -118,7 +118,7 @@ test.describe("Generate round 6 QA: phone targets", () => {
     await expect(pop).toBeVisible();
     const more = ed.getByRole("button", { name: "More" });
     if ((await more.count()) && (await more.getAttribute("aria-expanded")) !== "true") await more.click();
-    // The sheet's opening animation is over.
+    // The popover's opening animation is over.
     await page.waitForTimeout(500);
     const small: string[] = [];
     for (const el of await pop.locator("button, select, input, [role=radio], a").all()) {
@@ -127,6 +127,29 @@ test.describe("Generate round 6 QA: phone targets", () => {
       if (Math.min(r.width, r.height) < 43.5) small.push(`${(await el.getAttribute("aria-label")) ?? (await el.textContent())?.trim()} ${Math.round(r.width)}×${Math.round(r.height)}`);
     }
     expect(small).toEqual([]);
+  });
+});
+
+test.describe("Generate round 6 QA: phone results", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  test("a sheet the person opened stays open when the next result arrives (M3)", async ({ page }) => {
+    const { gate, handle } = gated();
+    await start(page, handle);
+    const ed = shadow(page);
+    await generate(page, "a red apple");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await ed.getByRole("button", { name: /^Try again/ }).click();
+    await expect(ed.locator(".ai-count")).toBeVisible();
+    await ed.locator(".ai-count").click();
+    const sheet = ed.locator(".ai-strip.ai-sheet");
+    await expect(sheet.locator(".ai-thumb")).toHaveCount(2);
+    gate.hold = true;
+    await ed.getByRole("button", { name: /^Try again/ }).click();
+    await expect.poll(() => phase(page)).toBe("running");
+    await expect(sheet.locator(".ai-pending")).toHaveCount(1);
+    gate.open();
+    await expect.poll(() => phase(page)).toBe("results");
+    await expect(sheet.locator(".ai-thumb")).toHaveCount(3);
   });
 });
 

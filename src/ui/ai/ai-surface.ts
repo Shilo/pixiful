@@ -937,7 +937,7 @@ class Surface implements AiSurface {
       this.at = Math.max(0, this.entries.length - added.length);
       this.resetFrames();
       this.resultPrompt = params.prompt;
-      this.sheet = false;
+      // A sheet the person opened stays open as the next result arrives (round 6 QA, M3).
       this.phase = "results";
       const warnings = outcome.warnings.map((w) => w.message).filter(Boolean);
       if (warnings.length) this.host.notify(warnings.join(" "));
