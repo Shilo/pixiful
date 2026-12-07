@@ -481,7 +481,7 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
 - **Request:** `POST /models/{id}:generateContent` with `{ contents: [{ parts: [{ text }, { inline_data: { mime_type: "image/png", data } }?] }], generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } } }`. The aspect ratio is the supported value closest to the target. The source is upscaled as for OpenAI, with no padding. The prompt is wrapped as for OpenAI and always asks for a plain background when `background === "transparent"`.
 - **Restricted keys:** a key that may not call `GET /models` (403) still gets the seed models, and `verify()` accepts it; `API_KEY_INVALID` stays `auth`.
 - **Response:** take the first `candidates[0].content.parts[].inlineData`. A `promptFeedback.blockReason` or `finishReason` in `SAFETY`, `IMAGE_SAFETY` or `PROHIBITED_CONTENT` → refused. No image part → bad-response, with the text part kept as `detail`. `usageMetadata.totalTokenCount` → token units.
-- **Notice line:** "Gemini images carry Google's invisible SynthID watermark. On the free tier, Google may use what you send to improve its products."
+- **Notice line:** "Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products."
 
 ### 4.4 AI SDK bridge (`pixiful/ai/ai-sdk`)
 
@@ -719,7 +719,7 @@ Provider lines:
 
 - **PixelLab:** "Results may also appear in your PixelLab gallery."
 - **OpenAI:** "OpenAI may keep requests for a short time for abuse checks."
-- **Gemini:** "Gemini images carry Google's invisible SynthID watermark. On the free tier, Google may use what you send to improve its products." (**Verify** the current Gemini API terms before shipping.)
+- **Gemini:** "Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products." Checked 7 December 2026 against the Gemini API Additional Terms (effective 23 March 2026) and pricing: no Gemini image model has a free tier, so every image request is a Paid Service, which Google does not use to improve its products and which may serve users in the EEA, Switzerland and the UK (unpaid services may not). The terms require users to be 18 or older; the setup dialog links them. Every generated image carries SynthID.
 
 The "AI providers" dialog shows, under the list: "Pixiful is not affiliated with these providers. Each provider's terms and privacy policy apply." Each row carries its links. Provider names appear as plain text: no logos and no implied endorsement.
 
@@ -727,7 +727,7 @@ The "AI providers" dialog shows, under the list: "Pixiful is not affiliated with
 
 - **PixelLab terms §2.2** ask developers building "your own service" to contact PixelLab. The owner has PixelLab's permission for the built-in client-only, bring-your-own-key adapter (no relay, resale, key custody or Pixiful account) and for naming "PixelLab" in the picker. Hosts that call PixelLab with their own agreement are unaffected.
 - **OpenAI:** the key-safety guidance warns developers against shipping *their own* key in client code. Here the user's own key is entered by the user, which is the accepted BYOK pattern. The notice makes billing and data flow explicit.
-- **Google:** Gemini API Additional Terms (minimum age, free-tier data use, any regional limits on the unpaid tier). Verify, and reflect them in the Gemini notice line.
+- **Google:** Gemini API Additional Terms: 18 or older; unpaid use may be used to improve Google products and reviewed by people, and may not serve users in the EEA, Switzerland or the UK; paid use is not. Image models have no free tier, so Pixiful's image requests are always paid (checked 7 December 2026).
 - **Output rights** come from each vendor, not Pixiful. PixelLab forbids using outputs to train other models. README, "AI providers" section: "Generated images can resemble existing work; you are responsible for how you use them."
 - **Design-principle amendments** (with the code, not before):
   - Principle 7: "…no globals, **no network of its own: the editor only fetches image URLs the host passes in and, when the user asks, calls an AI provider the user or host configured**, host-owned data."
@@ -889,7 +889,7 @@ The PWA precaches the AI chunks (`app/pwa-build.ts:18-25`). That is acceptable f
 1. **OpenAI success path from a browser:** the preflight is verified, but a successful keyed response is not. One keyed call from the pixiful.app console is needed ([tech-stack §3](../research/ai/tech-stack.md#the-definitive-answer-for-the-v1-core-set)). CORS has regressed twice before, so the release checklist gets a 60-second keyed smoke test.
 2. **Gemini `GET /v1beta/models` CORS:** verified on 6 December 2026 (preflight allowed; an invalid key's 400 is readable). If it ever fails, `models()` falls back to the seed list.
 3. **PixelLab §2.2 permission:** granted for the built-in adapter (§9.3).
-4. **Gemini terms** (free-tier data use, age, any regional limits): verify the notice line.
+4. **Gemini terms** (free-tier data use, age, any regional limits): checked 7 December 2026; image models have no free tier, and the notice line says so.
 5. **Model churn:** OpenAI and Gemini ids change monthly. The seed tables are data, filtered by a live list. Budget a quarterly check.
 6. **AI SDK spec v5** will break the bridge loudly (by design). Updating it is one file plus the type test.
 7. **Same-origin exposure:** anything ever served on `pixiful.app` can read remembered keys. Keep the origin single-purpose, and consider the meta CSP (§9.1).

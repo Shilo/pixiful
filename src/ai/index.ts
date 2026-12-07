@@ -67,7 +67,7 @@ export function gemini(opts: { baseURL?: string } = {}): AiProviderDefinition {
     key: { label: "API key", getUrl: "https://aistudio.google.com/apikey" },
     links: { terms: "https://ai.google.dev/gemini-api/terms", privacy: "https://policies.google.com/privacy", console: "https://aistudio.google.com/" },
     tagline: "General images, converted to pixels",
-    notice: ["Gemini images carry Google's invisible SynthID watermark. On the free tier, Google may use what you send to improve its products."],
+    notice: ["Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products."],
     connect: async (key) => (await import("./providers/gemini.js")).createGeminiProvider(key, opts),
   };
 }
