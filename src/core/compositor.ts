@@ -9,7 +9,11 @@
  *   normal layer at full opacity hides every layer below it in that tile.
  * - **The composite below the active layer.** While the user paints on one
  *   layer, the layers under it do not change, so their composite is kept per
- *   tile and redraws fold only the active layer and the layers above it.
+ *   tile and redraws fold only the active layer and the layers above it. A
+ *   tile that is not current is filled when a call covers all of it; calls
+ *   that cover part of it composite that part directly until those parts add
+ *   up to a tile (then filling it costs no more than they did), so a thin
+ *   stroke over a cache just rebuilt does not composite whole tiles.
  *
  * Both are invalidated by the document's own change events, precisely: a
  * pixel change marks the tiles it touched, a visibility, opacity or order
@@ -45,6 +49,8 @@ interface Below {
   pixels: Uint32Array;
   /** 1 where the tile of `pixels` is current. */
   valid: Uint8Array;
+  /** Pixels composited directly in each tile that is not current, since it last became so. */
+  spent: Uint32Array;
 }
 
 export class Compositor {
@@ -105,7 +111,11 @@ export class Compositor {
     for (let ty = ty0; ty <= ty1; ty++) {
       for (let tx = tx0; tx <= tx1; tx++) {
         if (summary) summary.state[ty * summary.tilesX + tx] = UNKNOWN;
-        if (below) below.valid[ty * this.tilesX() + tx] = 0;
+        if (below) {
+          const t = ty * this.tilesX() + tx;
+          below.valid[t] = 0;
+          below.spent[t] = 0;
+        }
       }
     }
   }
@@ -186,6 +196,15 @@ export class Compositor {
         }
         if (below && start < split) {
           if (!below.valid[t]) {
+            const size = part.w * part.h, area = full.w * full.h;
+            if (size < area && below.spent[t]! + size < area) {
+              // Part of a tile: compositing it directly costs less than filling the tile, until
+              // such parts add up to a tile.
+              below.spent[t]! += size;
+              this.nonEmpty(sources, start, sources.length, t, full, tileSources);
+              compositeInto(dst, W, part, tileSources);
+              continue;
+            }
             this.nonEmpty(sources, start, split, t, full, tileSources);
             compositeInto(below.pixels, W, full, tileSources);
             below.valid[t] = 1;
@@ -224,7 +243,7 @@ export class Compositor {
     if (b && same) return b;
     const tiles = this.tilesX() * Math.ceil(this.height / COMPOSITOR_TILE);
     const pixels = b && b.pixels.length === this.width * this.height ? b.pixels : new Uint32Array(this.width * this.height);
-    this.below = { frameId, sources: sources.map(({ data, opacity, blend }) => ({ data, opacity, blend })), layerIds: new Set(sources.map((s) => s.layer.id)), pixels, valid: new Uint8Array(tiles) };
+    this.below = { frameId, sources: sources.map(({ data, opacity, blend }) => ({ data, opacity, blend })), layerIds: new Set(sources.map((s) => s.layer.id)), pixels, valid: new Uint8Array(tiles), spent: new Uint32Array(tiles) };
     return this.below;
   }
 
