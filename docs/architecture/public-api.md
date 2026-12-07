@@ -18,7 +18,7 @@ Project files from `pixiful/core`:
 | `projectToBlob(doc)` | The same bytes as `projectToJSON`, as an `application/json` Blob built from parts, so a large project never exists as one string. `getProject()` and Save use it. |
 | `deserializeProject(input, { history? })` | A `PixelDocument` from a JSON string or a parsed `ProjectFile`. Rejects with `ProjectFormatError` naming the first damaged cel in file order. |
 
-The writers compress cels a few at a time and yield to the event loop, and large cels compress in workers. They copy the document's cels when called, so the file holds the document as it was at that moment even if it is edited while the promise is pending.
+The writers compress cels a few at a time and yield to the event loop, and large cels compress in workers (loading inflates them the same way). A worker that fails for a reason other than the data, or doesn't answer within 30 s plus 1 s per MiB of the cel, is stopped and its cels run on the main thread, so these promises always settle; after a missed deadline, workers stay off for the rest of the page. The writers copy the document's cels when called, so the file holds the document as it was at that moment even if it is edited while the promise is pending.
 
 Import `pixifulVersion` from `pixiful` to read the version of the loaded editor synchronously, including when a cached host bundle is running. Pixiful stamps the string into the JavaScript at build time. Release builds match the package version. The Help menu uses this value by default. Hosts can set `displayVersion` to customize the Help label while `pixifulVersion` continues to report the loaded build.
 
