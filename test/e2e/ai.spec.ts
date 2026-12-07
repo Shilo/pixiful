@@ -55,31 +55,47 @@ async function drawSomething(page: Page): Promise<void> {
 }
 
 test.describe("AI off", () => {
-  test("an embed without the ai option shows no row, no tool and makes no provider request", async ({ page }) => {
-    const seen = await mockProviders(page);
-    await page.route("**/ai-off/index.html", (route) => route.fulfill({
-      contentType: "text/html",
-      body: `<!doctype html><meta charset=utf-8><style>body{margin:0} #box{width:900px;height:640px}</style><div id=box></div>
+  // The promise in public-api.md §9: leaving out `ai`, or `ai: false`, means no AI control, shortcut,
+  // shortcut-sheet row, AI code download, AI storage or provider request.
+  for (const [name, option] of [["without the ai option", ""], ["with ai: false", ", ai: false"]] as const) {
+    test(`an embed ${name} shows no AI, loads no AI code and makes no provider request`, async ({ page }) => {
+      const seen = await mockProviders(page);
+      const aiCode: string[] = [];
+      page.on("request", (r) => { if (/\/ai(-[\w-]+)?\.js(\?|$)/.test(new URL(r.url()).pathname)) aiCode.push(r.url()); });
+      await page.route("**/ai-off/index.html", (route) => route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><meta charset=utf-8><style>body{margin:0} #box{width:900px;height:640px}</style><div id=box></div>
 <script type=module>
 import { createPixelEditor } from "/lib/index.js";
-window.el = await createPixelEditor(document.querySelector("#box"), { width: 16, height: 16 });
+window.el = await createPixelEditor(document.querySelector("#box"), { width: 16, height: 16${option} });
 window.ready = true;
 </script>`,
-    }));
-    await page.goto("ai-off/index.html");
-    await page.waitForFunction(() => (window as unknown as { ready?: boolean }).ready);
-    const ed = shadow(page);
-    await expect(ed.locator(".rail")).toBeVisible();
-    await expect(ed.locator('[data-tool="generate"]')).toHaveCount(0);
-    await ed.locator(".stage canvas").focus();
-    await page.keyboard.press("p");
-    await ed.locator(".doc-btn").click();
-    await ed.getByRole("menuitem", { name: "Edit", exact: true }).click();
-    await expect(ed.getByRole("menuitem", { name: "Copy" })).toBeVisible();
-    await expect(ed.getByRole("menuitem", { name: /Generate/ })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    expect(seen).toEqual([]);
-  });
+      }));
+      await page.goto("ai-off/index.html");
+      await page.waitForFunction(() => (window as unknown as { ready?: boolean }).ready);
+      const ed = shadow(page);
+      await expect(ed.locator(".rail")).toBeVisible();
+      await expect(ed.locator('[data-tool="generate"]')).toHaveCount(0);
+      await ed.locator(".stage canvas").focus();
+      await page.keyboard.press("p");
+      await ed.locator(".doc-btn").click();
+      await ed.getByRole("menuitem", { name: "Edit", exact: true }).click();
+      await expect(ed.getByRole("menuitem", { name: "Copy" })).toBeVisible();
+      await expect(ed.getByRole("menuitem", { name: /Generate/ })).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await ed.locator(".stage canvas").focus();
+      await page.keyboard.press("Shift+?");
+      const sheet = ed.getByRole("dialog", { name: "Shortcuts and gestures" });
+      await expect(sheet).toBeVisible();
+      await expect(sheet).not.toContainText(/Generate/);
+      await page.keyboard.press("Escape");
+      const stored = await page.evaluate(() => [localStorage, sessionStorage].flatMap((s) => Object.keys(s)).filter((k) => /ai/i.test(k)));
+      expect(stored).toEqual([]);
+      expect(aiCode).toEqual([]);
+      expect(seen).toEqual([]);
+    });
+  }
 });
 
 test.describe("Generate tool", () => {

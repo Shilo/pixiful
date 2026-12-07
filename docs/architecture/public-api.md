@@ -136,7 +136,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `onDirtyChange` | `(dirty: boolean) => void` | — |
 | `onDocumentChange` | `() => void` | — called when the document is replaced (new, open, project) |
 | `historyLimitMB` | `number` | 128 |
-| `ai` | `AiEditorOption` | — no AI controls and no AI requests. Providers, key storage, limits and activity reports for the optional Generate tool; see [§9](#9-ai-providers-optional). Set before mounting. |
+| `ai` | `AiEditorOption \| false` | — or `false`: AI is off ([Turning AI off](#turning-ai-off)). Providers, key storage, limits and activity reports for the optional Generate tool; see [§9](#9-ai-providers-optional). Set before mounting. |
 
 ## 5. `SaveResult`
 
@@ -251,6 +251,10 @@ In a host session, the user's Save never downloads a file or calls `onSave`: it 
 ## 9. AI providers (optional)
 
 AI is off unless the host passes `ai`. With it, the editor shows an Edit-menu row, **Generate with AI…**, and, once a provider is ready, a **Generate** tool at the end of the tool rail (shortcut P). The user describes a picture; the result is previewed, snapped to the palette and kept as one undo step. Pixiful never runs a server and never stores keys itself: requests go from the browser to the provider you list, and keys go through your `AiStorage`. The design and the rules each provider must follow are in [ai-providers.md](ai-providers.md); embedding concerns (CSP, privacy, billing) are in the [embedding guide](../guides/embedding.md#ai-optional).
+
+### Turning AI off
+
+Leave out `ai`, or pass `ai: false` to say so in your code; both mean the same and nothing else turns AI on. The editor then shows no AI control, has no P shortcut or shortcut-sheet row, downloads no AI code, reads and writes no AI storage and makes no request to a provider, and no release will turn AI on by default. Provider addresses ship only in the `pixiful/ai` entries, so if you never import `pixiful/ai`, your build names no AI provider and `connect-src 'self'` will block any request to one. `test/e2e/ai.spec.ts` (AI off) and `npm run size` enforce this. One limit: the editor loads its AI interface with a fixed `import()`, so a bundler (Vite, webpack) still copies those unused files into your build output. Nothing requests them; leave `ai-*.js` out of a service worker's precache list ([known issues](../project/known-issues.md#known-limitations)).
 
 The AI port is **experimental until 1.0**: names and shapes may still change in a minor release, and each change is listed in the release notes (see §7).
 

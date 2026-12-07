@@ -109,6 +109,20 @@ for (const entry of aiEntries) {
   }
 }
 if (aiEntries.length) console.log(`ok   ${aiEntries.length} AI entries checked for editor imports`);
+// AI off is a promise (public-api.md §9): a host that never imports `pixiful/ai` ships no provider
+// address. Nothing the editor can load, lazily or not, may name one; only the pixiful/ai entries do.
+function everything(entry, seen = new Set()) {
+  if (seen.has(entry)) return seen;
+  seen.add(entry);
+  for (const dep of [...staticImports(entry), ...dynamicImports(entry)]) everything(dep, seen);
+  return seen;
+}
+const PROVIDER_HOST = /pixellab\.ai|api\.openai\.com|generativelanguage\.googleapis\.com/;
+const naming = [...everything(join(dist, "index.js"))].filter((f) => PROVIDER_HOST.test(read(f)));
+if (naming.length) {
+  failed = true;
+  console.log(`FAIL a provider address ships without pixiful/ai (${naming.map((f) => relative(dist, f).replace(/\\/g, "/")).join(", ")})`);
+} else console.log("ok   no provider address in anything the editor loads without pixiful/ai");
 const report = (name, size, budget) => {
   const ok = size <= budget;
   if (!ok && strict) failed = true;

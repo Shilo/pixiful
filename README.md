@@ -113,7 +113,7 @@ First time: `npx playwright install chromium firefox webkit`.
 
 AI is optional and off until you set it up (Edit › Generate with AI…). Pixiful has no server and no account: your key stays in your browser, and your prompt and the pixels you chose go directly from your browser to the provider you picked, which bills your own account under its own terms. Pixiful is not affiliated with PixelLab, OpenAI or Google. Generated images can resemble existing work; you are responsible for how you use them. Google adds an invisible SynthID watermark to Gemini images.
 
-Embedding apps enable AI with the `ai` option and can supply their own provider (for example one that runs on their server), restrict what AI may change, or plug in any [Vercel AI SDK](https://ai-sdk.dev) image model through `pixiful/ai/ai-sdk` without Pixiful bundling the SDK. See [AI providers architecture](docs/architecture/ai-providers.md) and the [public API](docs/architecture/public-api.md).
+Embeds have no AI unless the host passes the `ai` option (`ai: false` says so explicitly; see [Turning AI off](docs/architecture/public-api.md#turning-ai-off)). Embedding apps enable AI with the `ai` option and can supply their own provider (for example one that runs on their server), restrict what AI may change, or plug in any [Vercel AI SDK](https://ai-sdk.dev) image model through `pixiful/ai/ai-sdk` without Pixiful bundling the SDK. See [AI providers architecture](docs/architecture/ai-providers.md) and the [public API](docs/architecture/public-api.md).
 
 ## Project docs
 

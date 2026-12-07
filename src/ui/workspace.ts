@@ -5100,7 +5100,7 @@ export class Workspace {
   private aiFrom: ToolId = "pencil";
 
   private get aiOpt(): AiEditorOption | undefined {
-    return (this.opts as { ai?: AiEditorOption }).ai;
+    return (this.opts as { ai?: AiEditorOption | false }).ai || undefined;
   }
 
   /**

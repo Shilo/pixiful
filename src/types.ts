@@ -141,10 +141,11 @@ export interface PixelEditorOptions {
   historyLimitMB?: number;
   /**
    * AI generation with providers the host or app chooses (types from `pixiful`, providers from
-   * `pixiful/ai`). Absent: no AI controls and no AI requests. A `{ ready?, load }` thunk keeps
-   * provider code out of the page until first use.
+   * `pixiful/ai`). A `{ ready?, load }` thunk keeps provider code out of the page until first use.
+   * `false` or absent: AI is off, with no AI control, shortcut, AI code download, AI storage or
+   * provider request, and no release turns it on by default.
    */
-  ai?: AiEditorOption;
+  ai?: AiEditorOption | false;
 }
 
 /** Tool ids accepted by `setTool` and reported by `getState`. */
