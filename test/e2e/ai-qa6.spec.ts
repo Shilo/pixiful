@@ -4,7 +4,7 @@
  * strip sits, small embeds, touch, and the polish items. Every provider request is mocked (ai-helpers.ts).
  */
 import { expect, test, type Page } from "@playwright/test";
-import { defaultReply, generate, mockProviders, prompt, setUpKey, sprite, pngBase64, type Seen } from "./ai-helpers.js";
+import { defaultReply, generate, mockProviders, project, prompt, setUpKey, sprite, pngBase64, type Seen } from "./ai-helpers.js";
 import { docToClient, drawLine, openApp, shadow } from "./helpers.js";
 
 test.use({ serviceWorkers: "block" });
@@ -123,5 +123,28 @@ test.describe("Generate round 6 QA: must fix", () => {
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     await expect(ed.locator(".ai-strip")).toHaveCount(0);
     await expect(ed.locator(".ai-float")).toBeHidden();
+  });
+
+  test("Keep as a new layer opens no panel and moves nothing; a toast offers Show (D1)", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    await art(page);
+    const view = () => canvas(page).getAttribute("data-view");
+    // A box edit keeps its result as a new layer above the art.
+    await dragBox(page, [14, 2], [28, 14]);
+    await generate(page, "a small red hat");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    const zoom = await view();
+    const bar = await ed.locator(".bar.ctx").boundingBox();
+    await ed.getByRole("button", { name: "Keep" }).click();
+    await expect.poll(async () => (await project(page)).layers).toBe(2);
+    const toast = ed.locator(".ai-offer");
+    await expect(toast).toContainText("Added as a new layer");
+    await page.waitForTimeout(300);
+    await expect(ed.locator(".layer").first()).toBeHidden();
+    expect(await view()).toBe(zoom);
+    expect(await ed.locator(".bar.ctx").boundingBox()).toEqual(bar);
+    await toast.getByRole("button", { name: "Show" }).click();
+    await expect(ed.locator(".layer").first()).toBeVisible();
   });
 });

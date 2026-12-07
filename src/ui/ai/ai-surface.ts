@@ -61,6 +61,10 @@ export interface AiHost {
   rail(): HTMLElement | null;
   /** Show or hide the Generate tool; `select` also makes it the current tool. */
   setShown(on: boolean, select: boolean): void;
+  /** A layer Keep added: it doesn't open the layers panel by itself (the workspace never reflows at Keep). */
+  quietLayer(id: string): void;
+  /** Opens the layers panel (the "Added as a new layer · Show" toast). */
+  showLayers(): void;
 }
 
 export interface AiSurface {
@@ -1110,6 +1114,7 @@ class Surface implements AiSurface {
     const e = this.entries[this.at];
     const rt = this.runtime;
     if (!e || !rt || this.phase !== "results") return;
+    const had = new Set(this.host.editor.doc.layers.map((l) => l.id));
     const r = rt.commit(e.outcome, e.index, e.outcome.output === "frames" ? "frames" : undefined);
     if (!r.ok) {
       // A result that matches the drawing has nothing to keep: said plainly, and the bar is ready again.
@@ -1133,6 +1138,12 @@ class Surface implements AiSurface {
     this.kept = { entries: this.entries, at: this.at, resultPrompt: this.resultPrompt, size: hist.size, label: hist.undoLabel ?? "" };
     this.setAction(null);
     this.clearResults();
+    // A new layer doesn't open Layers or move the workspace (round 6 QA, D1): a toast says where it went, with Show.
+    const added = this.host.editor.doc.layers.find((l) => !had.has(l.id));
+    if (added) {
+      this.host.quietLayer(added.id);
+      this.offer("Added as a new layer", "Show", () => this.host.showLayers());
+    }
     this.host.announce(r.warning ? `${r.label}. ${r.warning}` : r.label);
     // Focus goes back to the drawing, as after any tool's commit, so Ctrl+Z undoes the Keep.
     this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });

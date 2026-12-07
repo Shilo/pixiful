@@ -182,6 +182,8 @@ export class Workspace {
   private readonly overflowRestores: Array<() => void> = [];
   private panelPopover: { panel: PanelRegistration; size: string } | null = null;
   private drawerTouched = false;
+  /** Layers AI's Keep added: they don't open the layers panel by themselves. */
+  private readonly quietLayers = new Set<string>();
   private drawerInitialFit = false;
   private get drawerOpen(): boolean { return this.panelVisible(LAYERS_PANEL.id); }
   private get framesOpen(): boolean { return this.panelVisible(ANIMATE_PANEL.id); }
@@ -1322,6 +1324,7 @@ export class Workspace {
     e.canvas.setAttribute("aria-label", canvasLabel(ed.doc.width, ed.doc.height));
     sub(ed.events.on("document", () => {
       this.drawerTouched = false;
+      this.quietLayers.clear();
       this.lastLayersKey = "";
       this.stopPlay();
       this.queueRender();
@@ -1849,8 +1852,9 @@ export class Workspace {
     this.renderLayers();
     this.renderFrames();
     this.renderStatus();
-    // The layers panel opens by itself the first time a second layer exists.
-    if (!this.drawerTouched && doc.layers.length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
+    // The layers panel opens by itself the first time a second layer exists, unless AI's Keep added it:
+    // that one is said in a toast with Show, so the workspace never reflows at the moment of commit (round 6 QA, D1).
+    if (!this.drawerTouched && doc.layers.filter((l) => !this.quietLayers.has(l.id)).length > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
     if (this.timelineAvailable && doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.setPanelEnabled(ANIMATE_PANEL.id, true, false);
     if (this.syncPanels()) this.queuePanelLayout();
     this.panels.get(LAYERS_PANEL.id)!.shortcut!.dataset.tip = tip(LAYERS_PANEL.label, undefined,
@@ -5154,6 +5158,7 @@ export class Workspace {
       describe: (s) => this.describeTips(s), render: () => { this.lastOptionsKey = ""; this.queueRender(); },
       layout: () => this.layoutChrome(), layoutFeedback: () => this.layoutFeedback(), crosshair: () => this.kbdCursor,
       rail: () => this.els.rail.querySelector<HTMLElement>('[data-tool="generate"]'), setShown: (on, select) => this.showAi(on, select),
+      quietLayer: (id) => void this.quietLayers.add(id), showLayers: () => this.setPanelEnabled(LAYERS_PANEL.id, true),
     }));
     void this.aiLoading.then((ai) => {
       if (this.destroyed) return ai.destroy();
