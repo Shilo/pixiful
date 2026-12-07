@@ -134,15 +134,20 @@ export class ViewportInput {
   onPredict: ((cell: { x: number; y: number } | null) => void) | null = null;
   private predicted: { x: number; y: number } | null = null;
 
+  /**
+   * Runs after the stroke's own work on every move, so it is kept short: only a brush cursor shows
+   * the prediction (other tools skip the browser call), only the last predicted event is read, and
+   * a prediction of the hovered cell counts as none.
+   */
   private predict(e: PointerEvent | null): void {
     let next: { x: number; y: number } | null = null;
-    if (e && e.pointerType !== "touch" && typeof e.getPredictedEvents === "function") {
-      const ahead = e.getPredictedEvents();
-      const last = ahead[ahead.length - 1];
-      if (last) {
-        const p = this.toDoc(last.clientX, last.clientY);
-        next = { x: Math.floor(p.x), y: Math.floor(p.y) };
-      }
+    const ed = this.editor;
+    const last = e?.getPredictedEvents && e.pointerType !== "touch" && ed.brushCursor ? e.getPredictedEvents().at(-1) : null;
+    if (last) {
+      const p = this.toDoc(last.clientX, last.clientY);
+      const h = ed.hover;
+      next = { x: Math.floor(p.x), y: Math.floor(p.y) };
+      if (h && next.x === h.x && next.y === h.y) next = null;
     }
     // Every prediction is passed on (it is dated: the cursor settles once they stop), clears once.
     if (!next && !this.predicted) return;

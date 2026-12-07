@@ -227,11 +227,16 @@ export class Viewport {
     this.#input.onIdle = () => this.life.gestureEnded();
     // The brush cursor leads the pointer by its predicted position (an overlay-only frame).
     // It is dated: once the pointer stops, a frame after the last prediction shows the real position.
+    // One timer, not one per move: when it fires early (the prediction was renewed), it waits again.
+    let at = 0;
+    const expire = (): void => {
+      const left = at + PREDICTION_TTL_MS + 1 - performance.now();
+      this.#predictTimer = left > 0 ? window.setTimeout(expire, left) : (this.request(), 0);
+    };
     this.#input.onPredict = (cell) => {
-      this.vector.predict(cell, this.view, performance.now());
+      this.vector.predict(cell, this.view, (at = performance.now()));
       this.request();
-      clearTimeout(this.#predictTimer);
-      this.#predictTimer = cell ? window.setTimeout(() => this.request(), PREDICTION_TTL_MS + 1) : 0;
+      if (cell && !this.#predictTimer) expire();
     };
     // An editor scrolled out of view releases its GPU backend after a while (`BackendLifecycle.intersection`).
     if (typeof IntersectionObserver === "function") {
