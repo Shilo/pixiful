@@ -344,7 +344,7 @@ What `connect` returns. Core decides *what* to make (scope, size, source pixels,
 
 **Forward compatibility.** The editor hides any model, action or option whose enum-typed fields (`kind`, `edit`, `transparency`, `palette`; an action's `input`, `prompt`, `output`, `insert`, `size`, `palette`; an option's `type`) hold a value it doesn't know, and any definition with an unknown `auth`. A provider written for a newer Pixiful therefore offers fewer choices in an older one instead of breaking it; give such a provider at least one model this version understands.
 
-Each `AiOutputImage` is `{ image: Blob | AiRaster, fit?: "exact" | "resample", seed? }`; a returned `seed` is recorded in the kept result's provenance. Without `fit`, the editor treats the image as `"exact"` when it already has the target size and resamples it otherwise; say `"resample"` explicitly for a general model that may happen to return the target size. Core clips every result to the mask, so a provider that cannot honor a mask can ignore it.
+Each `AiOutputImage` is `{ image: Blob | AiRaster, fit?: "exact" | "resample" | "subject", seed? }`; a returned `seed` is recorded in the kept result's provenance. Without `fit`, the editor treats the image as `"exact"` when it already has the target size and resamples it otherwise; say `"resample"` explicitly for a general model that may happen to return the target size, and `"subject"` for something new drawn on a larger canvas than asked for (core keys out its background and fits the subject, rather than cropping the center). Core clips every result to the mask, so a provider that cannot honor a mask can ignore it.
 
 `AiRunContext` gives every run what `AiReadContext` gives `models` and `verify`, plus a codec and progress:
 
