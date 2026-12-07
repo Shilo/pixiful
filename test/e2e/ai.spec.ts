@@ -794,6 +794,12 @@ test.describe("Generate tool: retry and style words", () => {
     await expect(again).toHaveAccessibleName(/^Try again in [12] s, ≈ 1–2¢$/);
     // Still focusable while it counts down, saying why (A6).
     await expect(again).toHaveAttribute("aria-disabled", "true");
+    // Enter in the words waits too: nothing is sent before the countdown ends.
+    await prompt(page).focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+    expect(generations(seen)).toHaveLength(1);
+    await expect(again).toHaveAttribute("aria-disabled", "true");
     limited = false;
     await expect(again).toHaveAccessibleName("Try again, ≈ 1–2¢", { timeout: 5000 });
     await expect(again).not.toHaveAttribute("aria-disabled");

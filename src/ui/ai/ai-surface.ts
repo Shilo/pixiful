@@ -697,6 +697,10 @@ class Surface implements AiSurface {
   private async generate(again: boolean): Promise<void> {
     // One start at a time: a second Enter while the first waits (loading, the notice) does nothing.
     if (this.phase === "running" || this.starting) return;
+    // A provider's rate limit holds every way in (Enter, a quick action), not only Try again, until it counts down.
+    const p = this.problem;
+    const wait = p?.retryAt && p.def === this.choice?.def ? Math.ceil((p.retryAt - performance.now()) / 1000) : 0;
+    if (wait > 0) return this.host.announce(`Try again in ${wait} s`);
     this.starting = true;
     let go: { rt: AiRuntime; params: AiStartParams } | null;
     try {
