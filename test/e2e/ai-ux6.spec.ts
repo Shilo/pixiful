@@ -421,3 +421,17 @@ test.describe("Generate round 6: polish", () => {
     });
   }
 });
+
+test.describe("Generate round 6: phone polish", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+
+  test("the run button's glyph differs from the Generate tool's wand (D11)", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    const go = ed.locator(".ai-bar .ai-go");
+    await expect(go.locator("svg")).toBeVisible();
+    const tool = await ed.locator('.rail [data-tool="generate"] svg').first().innerHTML();
+    expect(await go.locator("svg").innerHTML()).not.toBe(tool);
+    expect(Math.min(...Object.values((await go.boundingBox())!).slice(2))).toBeGreaterThanOrEqual(44);
+  });
+});

@@ -96,6 +96,8 @@ interface Problem {
 
 /** Lucide triangle-alert: a failure is not a question, so not the help icon. */
 const WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
+/** Lucide arrow-up: the run button's glyph on compact bars, so it never repeats the tool's wand beside it (round 6, D11). */
+const SEND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>';
 /** How long a press on the count or a result must last to show the picture before (Before shows it at once). */
 const HOLD_MS = 350;
 /** Presses on Stop are ignored this long after a run starts (it stands where Generate was). */
@@ -1687,7 +1689,7 @@ class Surface implements AiSurface {
       const why = lim?.text;
       const b = h("button", { type: "button", class: "primary ai-go", "aria-label": fee ? `${verb}, ${fee}${n > 1 ? `, runs in ${n} parts` : ""}` : verb,
         ...(why && { "aria-disabled": "true", "aria-describedby": "ai-float-text" }),
-        onclick: () => (why ? this.host.announce(why) : void this.generate(false)), html: icon("wand") },
+        onclick: () => (why ? this.host.announce(why) : void this.generate(false)), html: SEND },
       h("span", { class: "ai-label" }, verb, ...slot()));
       b.dataset.tip = tip(verb, "Enter", this.costLine());
       return b;
