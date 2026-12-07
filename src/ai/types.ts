@@ -301,6 +301,8 @@ export interface AiKeyProviderDefinition extends AiProviderDefinitionBase {
   readonly auth: "key";
   /** `getUrl` must be https. */
   readonly key?: { readonly label?: string; readonly getUrl?: string; readonly format?: RegExp };
+  /** The key dialog is this provider's sign-in. */
+  readonly signIn?: undefined;
   /** Lazily import and construct with the user's key. Must not make network requests. */
   connect(key: string): Promise<AiProvider>;
 }
@@ -312,8 +314,20 @@ export interface AiKeyProviderDefinition extends AiProviderDefinitionBase {
 export interface AiKeylessProviderDefinition extends AiProviderDefinitionBase {
   readonly auth: "host" | "none";
   readonly key?: undefined;
-  /** Lazily import and construct. Must not make network requests. */
+  /**
+   * Lazily import and construct. Must not make network requests. Called again for every run and
+   * every time the editor lists models, so read the host's credentials here, as they are now; a
+   * run keeps the provider it started with (its job polls and cancel). Signed out: throw an
+   * `AiError("auth", "<what to do>")`, or return no definition from `providers`.
+   */
   connect(): Promise<AiProvider>;
+  /**
+   * `auth: "host"` only: opens the host's own sign-in. The editor offers it as **Sign in** on an
+   * `auth` failure and when `connect` fails with `auth`, where the person would otherwise be stuck.
+   * Return a promise that settles when the host's sign-in closes, signed in or not: the editor then
+   * reads the providers again.
+   */
+  signIn?(): void | Promise<unknown>;
 }
 
 /** How a host or app offers a provider; `connect` takes the key only when `auth` is "key". */

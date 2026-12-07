@@ -298,6 +298,8 @@ export class AiRuntime {
           key: get(() => d.key && { ...d.key, getUrl: https(d.key.getUrl) ? d.key.getUrl : undefined, ...(typeof d.key.label === "string" && { label: bound(d.key.label, 60) }) }),
           notice: get(() => d.notice?.map((n) => bound(n, 300))),
           connect: { value: (key?: string) => (d.connect as (key?: string) => Promise<AiProvider>).call(d, ...(d.auth === "key" ? [key] : [])), enumerable: true },
+          // Called on the host's own object too; only a host provider has a sign-in of its own.
+          signIn: get(() => d.auth === "host" && typeof d.signIn === "function" ? () => d.signIn!.call(d) : undefined),
         }) as AiProviderDefinition);
       }
       return t;
@@ -387,12 +389,16 @@ export class AiRuntime {
     else this.memoryPrefs.set(name, value);
   }
 
-  /** The connected provider, cached per definition id + key. Throws "auth" without a key. */
+  /**
+   * The connected provider. A key provider's is cached per definition id + key; a host or keyless
+   * one is connected again for every run and catalog read, so its `connect` always reads the host's
+   * credentials as they are now (a sign-out or another account in another tab). Throws "auth" without a key.
+   */
   private async connect(def: AiProviderDefinition): Promise<{ provider: AiProvider; key: string | null }> {
     const key = await this.readKey(def);
     if (def.auth === "key" && !key) throw fail("auth", `Add a ${def.label} key in AI providers to start.`);
     let c = this.connections.get(def.id);
-    if (!c || c.key !== key) {
+    if (!c || c.key !== key || def.auth !== "key") {
       // A key provider gets its key (checked above); a keyless one is called with no argument, as documented.
       const entry: Connection = {
         key,
