@@ -1530,6 +1530,31 @@ test.describe("Generate tool: the live PixelLab run", () => {
     });
   }
 
+  test("on a 280×280 touch screen the ▾ sheet keeps the prompt, its price and Generate on one row (M2)", async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 280, height: 280 }, serviceWorkers: "block" });
+    const page = await context.newPage();
+    await mockProviders(page);
+    await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+    await openApp(page);
+    await setUpKey(page, "PixelLab", KEY);
+    const ed = shadow(page);
+    // Best's longer price leaves the options bar no room: the bar folds into the ▾ sheet.
+    await pickModel(page, "Best");
+    await expect(ed.locator(".bar.ctx")).toHaveAttribute("data-launcher");
+    await options(page).click();
+    const row = ed.locator(".options-pop .ai-bar");
+    await expect(row.locator(".ai-prompt")).toBeVisible();
+    const mid = async (sel: string) => {
+      const b = (await row.locator(sel).boundingBox())!;
+      return Math.round(b.y + b.height / 2);
+    };
+    const y = await mid(".ai-prompt");
+    expect(await mid(".ai-fee")).toBe(y);
+    expect(await mid(".ai-go")).toBe(y);
+    expect((await row.locator(".ai-prompt").boundingBox())!.width).toBeGreaterThan(80);
+    await context.close();
+  });
+
   test("on a phone the results sheet and the popover are sheets above the dock, at most 60% tall, rows one line", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await start(page, jobs(16));

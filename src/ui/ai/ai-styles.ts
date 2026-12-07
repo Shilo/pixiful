@@ -198,10 +198,10 @@ const AI_STYLES = /* css */ `
   .ai-bar .ai-discard .ai-label { display: none; }
   .ai-act > span { max-inline-size: 10ch; }
 }
-/* The bar inside the ▾ popover, when the options bar has no room: the prompt takes its own row. */
+/* The bar inside the ▾ popover, when the options bar has no room: the prompt, its price and Generate share one row (M2); a problem takes its own. */
 .ai-pop > .ai-bar { display: flex; flex-wrap: wrap; inline-size: auto; margin-block-end: 8px; }
 .ai-pop > .ai-bar > .sep { display: none; }
-.app .ai-pop > .ai-bar[data-phase] .ai-prompt { flex: 1 1 100%; inline-size: auto; }
+.app .ai-pop > .ai-bar[data-phase] .ai-prompt { flex: 1 1 0; inline-size: auto; min-inline-size: 0; }
 /* In the popover a problem has the room to say it all. */
 .app .ai-pop > .ai-bar .ai-status, .app .ai-pop > .ai-bar .ai-float-text { flex: 1 1 100%; max-width: none; white-space: normal; margin: 0; }
 .app .ai-pop > .ai-bar .ai-status > span { overflow: visible; }
