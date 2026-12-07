@@ -684,3 +684,211 @@ An isolated toggle-and-measure test, in ms:
 An attribute change invalidates only the elements its selectors can match. Any stylesheet change makes Firefox and WebKit restyle the whole shadow tree, however the sheet is switched.
 
 **Decision:** keep the attribute toggles. Mutation records stand in for style work, and here they point the wrong way: 8 targeted records cost less than one stylesheet switch. Measuring a clone would add DOM writes of its own. Sizes cached from an earlier pass give no signal for when they go stale.
+
+## Round 2 campaign (quiet machine)
+
+7 December 2026, 05:37–08:30, plus a 6-minute follow-up. This repeats the round-1 campaign with three frozen builds side by side in the same interleaved runs: `ca0823c` (before the refactor), `final` (the round-1 tip, `6d1b85a`) and `r2` (the round-2 tip, source at `b866470`, built as 0.2.64-dev). It also adds the first timing runs in Firefox and WebKit. It plans the real-device runs that remain ([16](16-round-2-plan.md) §2).
+
+### Method and machine
+
+- **Same machine, quieter:** i7-13700K, RTX 3070 Ti, Windows 11, Balanced plan, Node 25.0.0, Playwright 1.65.1. Chromium 159.0.8154.6 headless shell with `--gpu hardware` (ANGLE D3D11 on the RTX 3070 Ti), branded Edge for WebGPU, Firefox 159.0 and WebKit 27.2.
+  - No other benchmarks, builds or test runs were started during the campaign. Before each phase, the host CPU was 13–22% busy with the probe's own PowerShell, Defender (`MsMpEng`), WSL and desktop apps. A `rustc` build by another session ran for about 3 minutes between the two batches; the second batch waited for it to finish.
+  - During runs, the host CPU was 21–33% busy at the median, including the browser under test and the spin loop. The save, autosave and Aseprite runs were 51–63% busy because of their worker pools. The calibration loop stayed at 0.45–0.47 ms at 1×, against 0.445–0.46 ms in round 1.
+  - Pinning and the spin loop were kept from round 1 (`before-after-suite.sh`), so the conditions match it.
+- **Builds:** `bench/browser/builds/r2/` (dist of `npm run build:lib`) and `r2-app/` (dist-app), copied like the others.
+- **Harness** (`bench/browser/round2-suite.sh`, `round2-report.mjs`): the suite runs each scenario three-way (`ca0823c`, `final`, `r2`) in the same random order per round. The report compares every pair, so r2 is tested against both the before build and the round-1 tip, with Holm across all pairs of a run file. Runs with two parameter sets used 7 rounds or more, so 6 comparisons can reach significance. `load/mount-cold` gained `?renderer=` for the Firefox follow-up.
+- Raw runs (gitignored), per-run summaries and `summary.md` (every pair, primary and secondary metrics, and machine load per file) are in `bench/results/r2/`.
+- **Not rerun** (round-1 verdicts stand): HD zoom, which the harness fix under "First 4K zoom" explained, the 64 × 64 events other than the tool switch and layer visibility, paste, JPEG and WebP opens, Aseprite open, the frame step back to back, the phone's first input and frame steps, and the leak loop.
+
+**A/A checks** (r2 against itself):
+
+| A/A run | When | Rounds | Ratio [95% CI] | MDE | Verdict |
+| --- | --- | ---: | --- | ---: | --- |
+| Tool switch, script per event | start | 20 | 0.97 [0.93, 1.02] | ±7.6% | not significant |
+| Tool switch, frame work | start | 20 | 0.91 [0.83, 1.00] | ±15% | not significant |
+| 4K × 8 stroke, dispatch per move | start | 6 | 1.00 [1.00, 1.05] | ±3.4% | not significant |
+| 4K × 8 stroke, work per frame | start | 6 | 1.01 [0.99, 1.05] | ±4.6% | not significant |
+| App cold start | start | 10 | 1.00 [0.99, 1.02] | ±2.4% | equivalent |
+| Tool switch, script per event | end | 20 | 0.97 [0.88, 1.10] | ±17% | not significant |
+| Phone pan 1080 × 8 at 4×, dispatch | end | 6 | 0.98 [0.97, 1.03] | ±3.7% | equivalent |
+| Phone pan 1080 × 8 at 4×, work per frame | end | 6 | 0.99 [0.90, 1.00] | ±8.0% | not significant |
+
+No A/A run found a difference. The MDEs are about half of round 1's: ±3–5% on the 4K stroke against ±11–20%, and ±7.6% on the tool switch against ±6–12%. The power-state bursts that round 1 saw in the tool switch did not recur at the start, but the closing A/A was wider (±17%).
+
+### Results
+
+Medians with p95 in parentheses. "r2 / before" and "r2 / final" are ratios with 95% CIs (below 1 is faster). The verdict covers r2 against before, then r2 against final. Where the round-1 row was too wide to decide, the table says so.
+
+**Startup** (desktop, reference network for the cold paths):
+
+| Path | Before | Final | r2 | r2 / before | r2 / final | Verdict |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| App cold start | 419 ms (437) | 351 ms (372) | 362 ms (375) | 0.86 [0.86, 0.88] | 1.03 [1.02, 1.06] | faster; slower than final |
+| Element cold mount | 528 ms (546) | 443 ms (466) | 458 ms (509) | 0.87 [0.85, 0.88] | 1.03 [1.01, 1.05] | faster; slower than final |
+| First input, warm | 13.9 ms (23.1) | 19.2 ms (26.3) | 12.8 ms (19.5) | 0.92 [0.86, 1.03] | 0.67 [0.61, 0.75] | not significant; faster |
+| First input, frame work after the dot | 1.83 ms | 1.63 ms | 1.22 ms | 0.67 [0.63, 0.72] | 0.75 [0.70, 0.88] | faster; faster |
+| Mount and unmount, warm | 9.76 ms (13.6) | 13.8 ms (18.2) | 9.09 ms (13.3) | 0.93 [0.89, 0.97] | 0.66 [0.64, 0.67] | faster; faster |
+
+- The WebGL 2 warm-mount regression is gone: the spare context makes r2's mount and unmount 7% faster than before and a third faster than final.
+- The cold paths are 3% slower than final. That is consistent with the larger chunk (the app's mount chunk grew from 103.1 to 106.1 KiB gzip, about 2.4 ms at 10 Mbit/s, plus parsing). They are still 13–14% faster than before.
+
+**Drawing** (WebGL 2 in final and r2):
+
+| Path | Before | Final | r2 | r2 / before | r2 / final | Verdict |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Pencil 64 × 64, dispatch per move | 0.085 ms (0.29) | 0.10 ms (0.29) | 0.095 ms (0.32) | 1.12 [1.06, 1.25] | 0.95 [0.90, 1.00] | slower; not significant |
+| Pencil 64 × 64, frame work | 0.38 ms | 0.36 ms | 0.38 ms | 1.00 [0.94, 1.07] | 1.04 [0.97, 1.15] | not significant |
+| HD 1080 × 8 stroke, work per frame | 0.75 ms (2.51) | 0.39 ms (1.19) | 0.39 ms (1.23) | 0.52 [0.50, 0.56] | 1.01 [0.94, 1.09] | faster; not significant |
+| 4K 2160 × 8 stroke, work per frame | 0.82 ms (2.55) | 0.42 ms (1.09) | 0.42 ms (1.11) | 0.51 [0.49, 0.52] | 0.99 [0.93, 1.03] | faster; not significant |
+| 4K × 8 stroke, dispatch per move | 0.11 ms (0.32) | 0.13 ms (0.35) | 0.12 ms (0.35) | 1.10 [1.05, 1.20] | 0.85 [0.79, 0.92] | not significant; faster |
+| HD × 8 stroke, dispatch per move | 0.10 ms | 0.11 ms | 0.11 ms | 1.15 [0.92, 1.42] | 1.00 [0.88, 1.22] | not significant (MDE ±27–37%) |
+| Pan 1080 × 8, work per frame | 0.48 ms (1.50) | 0.44 ms (1.29) | 0.41 ms (1.21) | 0.87 [0.84, 0.89] | 0.94 [0.90, 0.95] | faster; faster |
+| Pan 2160 × 8, work per frame | 0.52 ms (1.76) | 0.45 ms (1.36) | 0.41 ms (1.23) | 0.80 [0.72, 0.86] | 0.93 [0.90, 0.95] | faster; faster |
+| Pan 1080 / 2160, dispatch | 0.045 ms | 0.055 ms | 0.050 ms | 1.11 [1.00, 1.22] | 0.91 [0.78, 1.00] | not significant (one 5 µs timer step) |
+| HD frame step, 400 ms apart, until shown | 15.7 ms (26.3) | 9.20 ms (18.1) | 9.23 ms (18.2) | 0.59 [0.48, 0.63] | 1.00 [0.76, 1.21] | faster; not significant |
+| 4K frame step, 400 ms apart, until shown | 47.9 ms (80.9) | 9.76 ms (19.6) | 11.1 ms (18.6) | 0.23 [0.21, 0.23] | 1.13 [0.94, 1.32] | faster; not significant |
+| 4K frame step, synchronous part | 47.5 ms | 4.25 ms | 4.39 ms | 0.092 [0.088, 0.098] | 1.03 [0.96, 1.12] | faster; not significant |
+| HD × 8 layer toggle, until shown | 132 ms (262) | 80.0 ms (154) | 79.5 ms (152) | 0.60 [0.58, 0.65] | 0.99 [0.93, 1.08] | faster; not significant |
+| 4K × 8 layer toggle, until shown | 537 ms (1.09 s) | 296 ms (600) | 305 ms (596) | 0.57 [0.55, 0.58] | 1.03 [0.99, 1.06] | faster; not significant |
+
+- Desktop pan now has a decision. Round 1's "not significant" (0.90–0.92, wide) is now 13–20% less work per frame than before, and 6–7% less than final. That fits the windowed lookup and the skipped vector clear ("Phone pan" above).
+- The round-1 pencil dispatch regression (1.29) is smaller but still significant: 1.12 [1.06, 1.25], about 10 µs per move. That matches the control-normalized result below.
+- The 4K stroke's work per frame was halved in round 1, and r2 keeps that. Its dispatch per move is 15% lower than final.
+
+**Pointer-move dispatch against a control** (`ui-dispatch-control.mjs`, 12 rounds, 840 moves each, 10%-trimmed means):
+
+| Build | Control | Move | Move / control [min, max over rounds] |
+| --- | ---: | ---: | --- |
+| `ca0823c` | 19.0 µs | 40.3 µs | 2.14 [2.06, 2.22] |
+| `final` | 18.1 µs | 53.0 µs | 2.98 [2.88, 3.06] |
+| `r2` | 18.4 µs | 50.6 µs | 2.73 [2.61, 2.83] |
+
+The round-1 fixes removed 0.25 of the 0.84 control units: r2 is 8% cheaper per move than final and 28% dearer than before, about 10 µs per move at 1×. The ranges over rounds do not overlap.
+
+**Loading and saving:**
+
+| Path | Before | Final | r2 | r2 / before | r2 / final | Verdict |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Open PNG 1080 | 54.2 ms | 45.4 ms | 45.3 ms | 0.84 [0.81, 0.86] | 1.00 [0.98, 1.02] | faster; equivalent |
+| Open PNG 2160 | 189 ms | 173 ms | 174 ms | 0.92 [0.89, 0.97] | 1.00 [0.98, 1.07] | faster (round 1: n.s.); n.s. |
+| Open GIF 1080 | 26.0 ms | 22.4 ms | 22.8 ms | 0.88 [0.85, 0.95] | 1.02 [0.97, 1.13] | faster; n.s. |
+| Open GIF 2160 | 80.9 ms (87.0) | 83.2 ms (93.7) | 80.7 ms (105) | 1.00 [0.98, 1.12] | 0.97 [0.91, 1.09] | not significant (MDE ±11–14%) |
+| Project save 1080 × 4 | 937 ms | 186 ms | 180 ms | 0.19 [0.19, 0.20] | 0.96 [0.93, 1.03] | faster; n.s. |
+| Project save 2160 × 1 | 916 ms | 521 ms | 522 ms | 0.57 [0.55, 0.59] | 1.00 [0.97, 1.04] | faster; n.s. |
+| Project save 2160 × 8 | 7.90 s | 1.53 s | 1.35 s (p95 3.24 s) | 0.17 [0.16, 0.28] | 0.88 [0.77, 1.57] | faster; n.s. (1 trial per round) |
+| Project load 1080 × 4 | 303 ms | 142 ms | 140 ms | 0.46 [0.45, 0.48] | 0.99 [0.98, 0.99] | faster; equivalent |
+| Project load 2160 × 1 | 234 ms | 157 ms | 160 ms | 0.68 [0.61, 0.75] | 1.02 [0.89, 1.14] | faster; n.s. |
+| Project load 2160 × 8 | 2.59 s | 975 ms | 946 ms | 0.37 [0.33, 0.40] | 0.97 [0.93, 1.05] | faster; n.s. |
+| Aseprite save 2160 × 4 | 2.14 s | 668 ms | 672 ms | 0.31 [0.26, 0.38] | 1.01 [0.84, 1.14] | faster; n.s. |
+| Aseprite save 2160 × 4, longest frame gap | 2.33 s | 84.9 ms (138) | 77.6 ms (96.3) | 0.033 [0.030, 0.039] | 0.91 [0.81, 1.09] | faster; n.s. |
+| Autosave 2160 × 1, edit to commit | 1.56 s | 1.09 s | 1.08 s | 0.69 [0.67, 0.70] | 0.99 [0.97, 1.01] | faster; equivalent |
+| Autosave 2160 × 1, longest frame gap | 1.03 s (1.41 s) | 23.7 ms (28.6) | 22.6 ms (25.5) | 0.022 [0.016, 0.024] | 0.95 [0.89, 1.03] | faster; n.s. |
+
+- The 4K GIF open is confirmed not to be a regression in either build: r2 / before is 1.00.
+- The Aseprite gap here (78 ms for r2) is larger than in the carried-items run (43 ms). A likely reason is the setting: this run drew with WebGL 2 and ran three builds, the earlier one used Canvas 2D and two builds. Its p95 fell from 138 to 96 ms, but the medians are not significantly different at ±23%. The project load and save of the 4K × 8 document, with one trial per round, stay too wide to compare final and r2.
+
+**UI events, 64 × 64** (20 rounds):
+
+| Event | Before | Final | r2 | r2 / before | r2 / final | Verdict |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Tool switch, script per event | 1.77 ms (3.60) | 1.79 ms (3.28) | 1.74 ms (3.29) | 0.98 [0.95, 1.04] | 0.97 [0.93, 1.04] | not significant (MDE ±7–8%; round 1: ±44%) |
+| Tool switch, frame work | 2.26 ms | 0.97 ms | 0.92 ms | 0.41 [0.39, 0.42] | 0.95 [0.89, 1.01] | faster; n.s. |
+| Layer visibility, script per event | 1.82 ms (4.27) | 0.30 ms (0.70) | 0.31 ms (0.73) | 0.17 [0.17, 0.18] | 1.03 [0.98, 1.07] | faster; n.s. |
+| Layer visibility, frame work | 1.67 ms | 2.02 ms | 2.07 ms | 1.23 [1.18, 1.30] | 1.02 [0.97, 1.08] | **slower**; n.s. |
+
+- The tool switch now has a decision: the script per event is unchanged from before, within about ±7%, and the frame work after the switch is 59% lower.
+- New in this run: the frame work after a layer visibility toggle is 21–23% higher in final and r2 than before (round 1: 1.07, not significant). The script per event is 83% lower, so the toggle costs less in total (2.38 ms against 3.49 ms). The extra frame work is the recomposite that moved out of the event and into the next frames.
+
+**Mobile simulation** (390 × 844 at DPR 3, touch, WebGL 2; 6–8 rounds):
+
+| Path | CPU | Before | Final | r2 | r2 / before | r2 / final | Verdict |
+| --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| App cold start | 4× | 528 ms | 440 ms | 445 ms | 0.84 [0.82, 0.86] | 1.01 [0.99, 1.04] | faster; n.s. |
+| | 6× | 643 ms | 527 ms | 544 ms | 0.85 [0.82, 0.86] | 1.03 [1.01, 1.05] | faster; n.s. |
+| HD 1080 × 8 stroke, dispatch per move | 4× | 0.39 ms | 0.41 ms | 0.40 ms | 1.04 [1.01, 1.06] | 0.99 [0.89, 1.00] | n.s.; n.s. |
+| | 6× | 0.59 ms | 0.62 ms | 0.61 ms | 1.04 [1.03, 1.05] | 0.99 [0.98, 0.99] | **slower**; faster |
+| 4K 2160 × 8 stroke, dispatch per move | 4× | 0.40 ms | 0.57 ms | 0.42 ms | 1.06 [1.03, 1.17] | 0.75 [0.72, 0.82] | **slower**; faster |
+| | 6× | 0.61 ms | 0.80 ms | 0.62 ms | 1.02 [1.02, 1.31] | 0.78 [0.76, 0.98] | **slower**; faster |
+| HD 1080 × 8 stroke, work per frame | 4× | 1.62 ms | 1.41 ms | 1.40 ms | 0.87 [0.77, 0.89] | 0.99 [0.91, 1.01] | faster; n.s. |
+| | 6× | 2.62 ms | 2.23 ms | 2.22 ms | 0.85 [0.84, 0.85] | 1.00 [0.99, 1.00] | faster; equivalent |
+| 4K 2160 × 8 stroke, work per frame | 4× | 2.00 ms (7.49) | 1.59 ms (3.03) | 1.59 ms (2.82) | 0.79 [0.71, 0.86] | 1.00 [0.92, 1.01] | faster; n.s. |
+| | 6× | 3.23 ms (10.3) | 2.42 ms (4.16) | 2.41 ms (3.87) | 0.75 [0.66, 0.80] | 1.00 [0.92, 1.00] | faster; n.s. |
+| Phone pan 1080 × 8, dispatch | 4× | 0.20 ms | 0.21 ms | 0.20 ms | 1.00 [0.98, 1.03] | 0.95 [0.95, 0.98] | equivalent; faster |
+| Phone pan 2160 × 8, dispatch | 4× | 0.20 ms | 0.21 ms | 0.20 ms | 1.00 [1.00, 1.03] | 0.95 [0.95, 0.98] | equivalent; faster |
+| Phone pan, dispatch | 6× | 0.21 ms | 0.23 / 0.38 ms | 0.21 ms | 1.00–1.02 | 0.57–0.96 | equivalent; faster |
+| Phone pan 1080 × 8, work per frame | 4× | 1.27 ms | 1.40 ms | 1.41 ms | 1.11 [0.85, 1.57] | 1.01 [0.86, 1.29] | not significant (MDE ±33–55%) |
+| Phone pan 2160 × 8, work per frame | 4× | 1.41 ms | 1.63 ms | 1.43 ms | 1.01 [0.85, 1.15] | 0.88 [0.75, 1.13] | not significant (MDE ±24–34%) |
+| Phone pan 1080 × 8, work per frame | 6× | 2.21 ms | 2.62 ms | 2.42 ms | 1.09 [0.81, 1.20] | 0.92 [0.72, 1.20] | not significant (MDE ±33–44%) |
+| Phone pan 2160 × 8, work per frame | 6× | 2.20 ms | 2.78 ms | 2.61 ms | 1.19 [1.17, 1.43] | 0.94 [0.92, 1.21] | **slower**; n.s. |
+| Autosave 2160 × 1, longest frame gap | 4× | 4.37 s | 50.2 ms (57.1) | 30.1 ms (37.0) | 0.007 [0.007, 0.007] | 0.60 [0.58, 0.70] | faster; faster |
+| | 6× | 6.52 s | 66.1 ms (81.8) | 36.8 ms (46.2) | 0.006 [0.006, 0.006] | 0.56 [0.49, 0.58] | faster; faster |
+
+- The phone's 4K stroke dispatch regression (1.43 in round 1) is mostly gone. r2 is 22–25% below final and 2–6% above before.
+- The phone pan's work per frame still cannot be decided at 4×. Its per-round medians vary widely, which leaves the MDE at ±24–55% even with 8 rounds and a quieter machine (the A/A at the end, r2 against itself at 1080: ±8%). The point estimates put r2 between before and final. At 6× on the 4K document, r2 is still significantly 19% above before. The pan's dispatch is back to the before build's. The thread-time profile ("Phone pan" above) remains the better instrument for this question, and a real phone is the deciding one.
+- The phone's autosave gap fell by about 40% from final (50 → 30 ms at 4×, 66 → 37 ms at 6×), from the copy-on-write snapshot and the pool's input budget.
+
+**Memory** (`ui-hd-memory.mjs`, real GPU, 1440 × 900, one run per build and backend; total = renderer private bytes plus GPU video memory at the end, after a further 6 s idle):
+
+| Document | Before | Final, WebGL 2 | r2, WebGL 2 | Final, Canvas 2D | r2, Canvas 2D |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| HD × 8 × 2 frames | 294 | 356 (+21%) | 337 (+15%) | 327 (+11%) | 319 (+9%) |
+| 4K × 8 × 1 frame | 452 | 557 (+23%) | 508 (+12%) | 505 (+12%) | 471 (+4%) |
+| 4K × 8 × 2 frames | 722 | 857 (+19%) | 818 (+13%) | 805 (+11%) | 772 (+7%) |
+
+- The buffers match the "Regression fixes" table exactly (for example, 4K × 8 × 1 at the end: 285.6 MiB in r2 against 317.2 in final and 285.5 before).
+- r2's WebGL 2 GPU process starts 5 MiB lower than final's for a blank editor (58 against 63 MiB) and is 11 MiB lower after opening a document. The remaining gap to the before build is the WebGL 2 art texture.
+
+**Backends** (r2 only, branded Edge 158, forced with `?renderer=`, every run drew with the backend it asked for; main-thread work per frame on a one-layer image; 8 rounds; ratios against Canvas 2D unless marked):
+
+| Operation | Canvas 2D, 1× | WebGL 2 | WebGPU | WebGPU / WebGL 2 | Canvas 2D, 4× | WebGL 2 | WebGPU | WebGPU / WebGL 2 |
+| --- | ---: | --- | --- | --- | ---: | --- | --- | --- |
+| Stroke 1080 | 0.30 ms | 1.02 [0.98, 1.03] | **1.13** [1.10, 1.16] | **1.11** [1.08, 1.15] | 2.01 ms | 1.01 [0.92, 1.11] | 1.11 [1.10, 1.21] | 1.10 [1.01, 1.21] |
+| Stroke 2160 | 0.39 ms | 0.91 [0.86, 0.96] | 1.09 [1.02, 1.20] | **1.20** [1.16, 1.27] | 2.19 ms | **0.91** [0.88, 0.97] | 1.03 [1.00, 1.17] | **1.13** [1.11, 1.22] |
+| Pan 1080 | 0.18 ms | **0.67** [0.64, 0.69] | **0.67** [0.64, 0.71] | 1.00 [0.96, 1.09] | 1.06 ms | **0.76** [0.70, 0.80] | **0.76** [0.69, 0.79] | 0.99, equivalent |
+| Pan 2160 | 0.23 ms | **0.70** [0.67, 0.73] | **0.70** [0.68, 0.74] | 1.00 [0.97, 1.06] | 1.20 ms | **0.68** [0.68, 0.73] | **0.67** [0.67, 0.73] | 0.99, equivalent |
+
+Bold marks a significant verdict after Holm.
+
+- Unlike round 1, where no backend comparison was significant, the GPU backends now pan with 24–33% less main-thread work per frame than Canvas 2D, at 1× and 4×. That fits the windowed lookup and the skipped vector clear, which only the GPU backends use.
+- WebGPU costs 10–20% more main-thread work per stroke frame than WebGL 2 (significant at 1080 at 1× and at 2160 at both rates). This adds to the evidence behind 08's WebGL 2 default; whether WebGPU earns its place still needs GPU time on real devices.
+- The 4× run was 50–58% host-busy, compared with 17–26% at 1×; its calibration was flat (1.01–1.03 ms throttled), so the load was most likely the throttled browser itself.
+
+### Firefox and WebKit
+
+Playwright's Firefox 159.0 and WebKit 27.2 on the same machine, `ca0823c` against r2, 6–8 rounds. Both were cross-origin isolated with 20 µs timers. The harness needed no changes: its CDP features are skipped outside Chromium. What that means here:
+
+- No CPU throttling, so no phone simulation.
+- No network emulation, so the cold mount ran over loopback and measures parsing and mounting, not round trips.
+- No GPU flags and no CDP layout counters.
+- Firefox reports a masked "GTX 980 or similar" renderer and WebKit "Apple GPU", so whether WebGL ran on the real GPU is not known.
+
+| Path | Firefox: before → r2 | Ratio [95% CI] | Verdict | WebKit: before → r2 | Ratio [95% CI] | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| Element cold mount (loopback) | 77.9 → 238 ms | 3.06 [2.87, 3.34] | **slower** | 123 → 169 ms | 1.37 [1.26, 1.38] | **slower** |
+| Same, r2 forced to Canvas 2D | 63.4 → 62.7 ms | 0.99 [0.81, 1.10] | not significant | 124 → 140 ms | 1.13 [1.11, 1.14] | **slower** |
+| First input, warm | 64.6 → 41.0 ms | 0.63 [0.58, 0.77] | faster | 75.3 → 75.6 ms | 1.00 [1.00, 1.01] | equivalent (frame-bound) |
+| First input, frame work | 4.83 → 2.71 ms | 0.56 [0.52, 0.64] | faster | 28.8 → 29.3 ms | 1.02 | frame-bound |
+| Pencil 64 × 64, dispatch per move | 0.19 → 0.24 ms | 1.26 [1.20, 1.33] | **slower** | 30.6 → 30.5 ms | 1.00 | frame-bound, see below |
+| Pencil 64 × 64, frame work | 7.95 → 0.94 ms | 0.12 [0.11, 0.12] | faster | 30.5 → 30.4 ms | 1.00 | frame-bound |
+| 4K × 8 stroke, dispatch per move | 0.22 → 0.30 ms | 1.36 [1.15, 1.50] | **slower** | 0.12 → 0.14 ms | 1.17 [1.17, 1.17] | **slower** |
+| 4K × 8 stroke, work per frame | 4.31 → 3.72 ms | 0.86 [0.80, 1.17] | not significant | 46.1 → 30.6 ms | 0.66 [0.66, 0.67] | faster (one frame fewer) |
+| 4K × 8 pan, dispatch | 0.080 → 0.10 ms | 1.25 [1.00, 1.33] | not significant | 0.040 → 0.040 ms | 1.00 | equivalent |
+| 4K × 8 pan, work per frame | 0.38 → 0.37 ms | 0.97 [0.89, 1.31] | not significant | 30.5 → 30.5 ms | 1.00 | frame-bound |
+
+- **Firefox cold mount: 3× slower, all of it the WebGL 2 context.** The modules finish loading by about 14 ms in both builds, but the editor is ready at about 230 ms against 64 ms. Forced to Canvas 2D, r2 mounts as fast as before (follow-up run, `*-firefox-renderer-1x`). The first WebGL 2 context in a fresh document costs about 170–220 ms in this headless Firefox. A warm mount on a page that already holds a context (the first input) is faster than before. Whether a real, GPU-accelerated Firefox pays the same cost is not known. If it does, `auto` should consider Canvas 2D for the first frame in Firefox, or create the context off the critical path. This needs a headed Firefox on real hardware.
+- **WebKit cold mount: +46 ms, of which WebGL 2 is about +30 ms** and the rest (+16 ms, 1.13 with Canvas 2D) is the larger bundle's parse and mount.
+- **WebKit's frame-based metrics are frame-bound.** Playwright's WebKit on Windows appears to deliver animation frames about every 30 ms here (inferred from the samples, which sit at 30.4–30.6 ms in both builds). Any sample that waits for a frame or a following task (the 64 × 64 "script per event", first input, frame work) measures that interval, not the work: 30.5 ms in both builds. Only the synchronous dispatch samples are usable: the 4K stroke dispatch is 17% slower (one 20 µs timer step), and the pan dispatch is equivalent. The 4K stroke's "work per frame" dropped by exactly one frame interval, because the before build spilled into a second frame.
+- **Firefox shows the same split as Chromium:** dispatch per move up 26–36%, much more than Chromium's 10–12%, and the work after it down sharply (pencil frame work 8× lower). The dispatch control script is Chromium-only (it launches Chromium directly), so the per-move share was not normalized in Firefox.
+
+### Verdicts for round 2
+
+- **Decided now that round 1 could not:** the desktop pan (13–20% less work per frame than before), the tool switch (script unchanged, frame work −59%), the 4K PNG open (−8%), and, for the backends, GPU pans (24–33% less work than Canvas 2D) and WebGPU's stroke cost (10–20% above WebGL 2).
+- **Fixed regressions confirmed:** WebGL 2 warm mount and first input (now faster than before), the phone's 4K stroke dispatch (1.43 → 1.02–1.06 against before), and the phone pan's dispatch (equivalent to before).
+- **Still slower than before:**
+  - Pointer-move dispatch, by about 10 µs per move on desktop (1.12, control-normalized 2.73 against 2.14).
+  - The frame work after a layer visibility toggle (+23%; the toggle is cheaper in total).
+  - The phone pan's work per frame at 6× on 4K (+19%).
+  - In Firefox and WebKit, the cold mount: the WebGL 2 context creation.
+  - The cold paths are 3% slower than the round-1 tip (bundle growth), though still 13–15% faster than before.
+- **No difference again:** the 4K GIF open (1.00, MDE ±11%), consistent with the earlier 12-round check.
+- **Still undecided:** the phone pan's work per frame at 4×, whose rounds spread too widely (MDE ±24–55%), and every GPU-time question. Both need real devices.
