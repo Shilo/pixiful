@@ -74,6 +74,46 @@ describe("recovery writer", () => {
     await expect(storeRecovery(record(3), null)).rejects.toThrow("page");
   });
 
+  it("starts a fresh worker after the page stored a record, a few times per session", async () => {
+    const { storeRecovery } = await freshWriter();
+    for (let restart = 0; restart < 3; restart++) {
+      answer = () => null;
+      const pending = storeRecovery(record(restart * 2 + 1), null);
+      made.at(-1)!.crash(); // its request runs on the page
+      await pending;
+      answer = (req) => ({ id: req.id, ok: true, chars: 0 });
+      // The next write runs on the page; the one after it gets a new worker.
+      await storeRecovery(record(restart * 2 + 2), null);
+      expect(made.length).toBe(restart + 1);
+      const calls = storeAutosave.mock.calls.length;
+      await storeRecovery(record(restart * 2 + 2), null);
+      expect(made.length).toBe(restart + 2);
+      expect(storeAutosave.mock.calls.length).toBe(calls);
+    }
+    // After three restarts the page keeps storing for the rest of the session.
+    answer = () => null;
+    const pending = storeRecovery(record(9), null);
+    made.at(-1)!.crash();
+    await pending;
+    await storeRecovery(record(10), null);
+    await storeRecovery(record(11), null);
+    expect(made.length).toBe(4);
+  });
+
+  it("restarts a worker that missed its deadline", async () => {
+    vi.useFakeTimers();
+    const { storeRecovery } = await freshWriter();
+    answer = () => null;
+    const pending = storeRecovery(record(1), null);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await pending;
+    expect(made[0]!.terminated).toBe(true);
+    answer = (req) => ({ id: req.id, ok: true, chars: 0 });
+    await storeRecovery(record(2), null);
+    await storeRecovery(record(3), null);
+    expect(made.length).toBe(2);
+  });
+
   it("does not retry a worker that could not start", async () => {
     refuse = true;
     const { storeRecovery } = await freshWriter();

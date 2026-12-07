@@ -8,7 +8,8 @@
  * rejected: an older version would update the full record without the metadata, and nothing short
  * of reading the full record shows that it did.
  *
- * Where the worker cannot start or stops, the same store runs here.
+ * Where the worker cannot start or stops, the same store runs here. A worker that stopped is started
+ * again after a write here succeeds, a few times per page load.
  */
 import { RecoveryConflict, storeAutosave, type Autosave, type KnownRecord } from "./autosave.js";
 import type { StoreReply, StoreRequest } from "./recovery.worker.js";
@@ -23,9 +24,20 @@ let nextId = 1;
 /** Far longer than a 4K write takes on a slow phone (a few seconds), so only a stuck worker reaches it. */
 const REPLY_DEADLINE_MS = 30_000;
 
+/**
+ * A worker that stopped (an error or a missed deadline, say on a slow device under load) is started
+ * again after the page has stored a record, up to this many times per page load. A worker that
+ * could not be created at all (workers refused) is not tried again.
+ */
+const MAX_RESTARTS = 3;
+let restarts = 0;
+let stopped = false;
+
 function stop(): void {
-  worker?.terminate();
+  if (!worker) return;
+  worker.terminate();
   worker = null;
+  stopped = true;
   // Requests the worker did not answer run here (a record it committed is recognized as stored).
   for (const p of pending.values()) p.here().then(p.resolve, p.reject);
   pending.clear();
@@ -49,11 +61,14 @@ function start(): Worker | null {
     // there and treated as stored.
     else p.here().then(p.resolve, p.reject);
   };
+  // Only this worker's own events stop it (never a later, restarted one).
+  const own = worker;
+  const stopOwn = () => worker === own && stop();
   worker.onerror = (e) => {
     e.preventDefault();
-    stop();
+    stopOwn();
   };
-  worker.onmessageerror = stop;
+  worker.onmessageerror = stopOwn;
   return worker;
 }
 
@@ -64,7 +79,15 @@ function start(): Worker | null {
 export async function storeRecovery(record: Omit<Autosave, "project"> & { project: Blob }, expected: KnownRecord | null): Promise<void> {
   const here = async () => storeAutosave({ ...record, project: await record.project.text() }, expected);
   const w = typeof Worker === "undefined" ? null : start();
-  if (!w) return here();
+  if (!w) {
+    await here();
+    if (stopped && restarts < MAX_RESTARTS) {
+      restarts++;
+      stopped = false;
+      worker = undefined; // the next write starts a fresh worker
+    }
+    return;
+  }
   const id = nextId++;
   // A worker that stays alive but never answers would hold every later autosave and the update
   // backup: after the deadline it is stopped and its requests run here.
