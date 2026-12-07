@@ -40,7 +40,7 @@ Other items:
 - Exact Canvas 2D strips are capped at 256 visible columns plus rows (`STRIP_MAX_RUNS`); larger views at fractional zoom keep the inexact `drawImage` path. GPU backends are exact everywhere.
 - The layout pass still clears and restores docking on the rail, Colors and side panels to measure them (about 8 records per pass that changes layout).
 - A host persistence hook on `pagehide`/`freeze` (the standalone app flushes its autosave there; hosts have no hook).
-- `checkGpuScreen` requiring `fits(doc)` has no e2e: every test browser's texture limit is at least 4096, the document maximum.
+- `checkGpuScreen` requiring `fits(doc)` is covered by a unit test (`test/unit/render-lifecycle.test.ts`, fake backends with a small texture limit); an e2e is impossible because every test browser's texture limit is at least 4096, the document maximum.
 - The design for GPU float-preview compositing, built only if its trigger is met (08 revisions).
 - Confirm or revise the raised bundle soft targets (106 KiB and 129 KiB) in performance-budget.md.
 

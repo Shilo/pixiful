@@ -15,6 +15,7 @@ class FakeBackend implements GpuBackend {
   visible: boolean | null = null;
   destroyed = false;
   maxScreen = 4096;
+  maxTexture = 4096;
   constructor(readonly kind: BackendKind) {
     this.sharesTopCanvas = kind === "canvas2d";
   }
@@ -30,7 +31,7 @@ class FakeBackend implements GpuBackend {
     this.destroyed = true;
   }
   fits(w: number, h: number) {
-    return w <= 4096 && h <= 4096;
+    return w <= this.maxTexture && h <= this.maxTexture;
   }
   fitsScreen(w: number, h: number) {
     return w <= this.maxScreen && h <= this.maxScreen;
@@ -107,11 +108,11 @@ function webgpu() {
 function setup(opts: { preference?: RendererPreference; gl?: ReturnType<typeof webgl2> | null; gpu?: ReturnType<typeof webgpu> | null } = {}) {
   const gl = opts.gl === undefined ? webgl2() : opts.gl;
   const gpu = opts.gpu ?? null;
-  const state = { busy: false, adopted: [] as string[], draws: 0, prefetch: true, released: 0, size: { width: 300, height: 200 } };
+  const state = { busy: false, adopted: [] as string[], draws: 0, prefetch: true, released: 0, size: { width: 300, height: 200 }, doc: { width: 8, height: 8 } };
   const host: LifecycleHost = {
     canvas: { getContext: () => ({}) } as unknown as HTMLCanvasElement,
     stage: { getBoundingClientRect: () => state.size } as unknown as HTMLElement,
-    doc: () => ({ width: 8, height: 8 }),
+    doc: () => state.doc,
     screen: () => ({ width: 300, height: 200 }),
     busy: () => state.busy,
     adopt: (b) => void state.adopted.push(b.kind),
@@ -322,6 +323,44 @@ describe("BackendLifecycle", () => {
     expect(life.backend.kind).toBe("canvas2d");
     expect(ctx.visible).toBe(false);
     ctx.maxScreen = 4096;
+    expect(life.screenResized()).toBe(true);
+    expect(life.backend).toBe(ctx);
+  });
+
+  it("falls back to Canvas 2D when the document no longer fits the GPU texture, and takes the GPU back once it fits", () => {
+    const { life, gl, state } = setup();
+    const ctx = gl.made[0]!;
+    ctx.maxTexture = 16;
+    state.doc = { width: 32, height: 8 };
+    const draws = state.draws;
+    life.documentChanged();
+    expect(life.backend.kind).toBe("canvas2d");
+    expect(state.adopted.at(-1)).toBe("canvas2d");
+    expect(state.draws).toBeGreaterThan(draws); // the art is drawn by the stand-in
+    expect(log).toEqual(["release webgl2 replaced"]);
+    expect(life.gpu).toBe(null);
+    state.doc = { width: 16, height: 16 };
+    life.documentChanged();
+    expect(life.backend.kind).toBe("webgl2");
+    expect(life.backend).toBe(gl.made[1]);
+  });
+
+  it("keeps Canvas 2D after a too-large screen shrinks when the document does not fit the texture", () => {
+    const { life, gl, state } = setup();
+    const ctx = gl.made[0]!;
+    ctx.maxScreen = 100;
+    expect(life.screenResized()).toBe(true);
+    expect(life.backend.kind).toBe("canvas2d");
+    // The screen fits again, but the document is larger than the texture limit: no swap, nothing drawn.
+    ctx.maxScreen = 4096;
+    ctx.maxTexture = 16;
+    state.doc = { width: 32, height: 32 };
+    const draws = state.draws;
+    expect(life.screenResized()).toBe(false);
+    expect(life.backend.kind).toBe("canvas2d");
+    expect(state.draws).toBe(draws);
+    // Once the document fits, the GPU backend is back.
+    state.doc = { width: 16, height: 16 };
     expect(life.screenResized()).toBe(true);
     expect(life.backend).toBe(ctx);
   });
