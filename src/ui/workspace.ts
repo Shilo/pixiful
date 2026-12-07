@@ -252,25 +252,31 @@ export class Workspace {
     // container queries on rotation), run in one coalesced frame.
     let frame = 0;
     let layoutNeeded = false;
-    const pass = () => {
+    let layoutForced = false;
+    // A group resized by the last pass reports that resize here a frame later. When the host box and
+    // every group still read as that pass left them, laying out again would measure the same chrome
+    // and write it back unchanged, so the echo is skipped (forced passes always run).
+    const pass = (force: boolean) => {
       this.fitLayerPanelOnce();
-      this.layoutChrome();
+      if (force || this.panelPopover || this.chromeSignature() !== this.laidOutChrome) this.layoutChrome();
       for (const { surface } of this.dockablePanels) surface.syncResizeHandle?.();
     };
-    const schedule = (layout: boolean) => {
+    const schedule = (layout: boolean, force = false) => {
       layoutNeeded ||= layout;
+      layoutForced ||= force;
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         const needsLayout = layoutNeeded;
-        layoutNeeded = false;
-        if (needsLayout) pass();
+        const forced = layoutForced;
+        layoutNeeded = layoutForced = false;
+        if (needsLayout) pass(forced);
         this.refitChrome();
       });
     };
     const ro = new ResizeObserver((entries) => {
       if (entries.some((e) => e.target === this.app)) {
-        pass();
+        pass(true);
         this.refitChrome();
       }
       schedule(true);
@@ -286,12 +292,12 @@ export class Workspace {
     const changes = new MutationObserver((records) => {
       if (records.some((record) => record.type === "childList") && syncGroups()) {
         this.fittedChromeKey = "";
-        schedule(true);
+        schedule(true, true);
         return;
       }
       if (records.some((record) => record.attributeName === "data-artwork-overlay")) {
         this.fittedChromeKey = "";
-        schedule(true);
+        schedule(true, true);
       }
       // Layout can clear reapplyable styles while measuring. Only react to the settled attributes.
       const changed = new Set(records.filter((record) => record.type === "attributes").map((record) => record.target as Element));
@@ -929,7 +935,7 @@ export class Workspace {
       const maxHeight = panelMaxHeights.get(panel);
       if (maxHeight !== undefined) panel.style.maxHeight = `${maxHeight}px`;
     }
-    for (const { panel, surface, chip } of this.dockablePanels) {
+    for (const { surface, chip } of this.dockablePanels) {
       this.syncPanelChip(surface, chip, placed.has(chip));
     }
   }
@@ -941,7 +947,26 @@ export class Workspace {
     else this.focus();
   }
 
+  /** The chrome as the last layout pass left it (chromeSignature), so its own resize echo can be skipped. */
+  private laidOutChrome = "";
+
+  /** What a layout pass reads from outside its own content: the host box and each group's classes and size. */
+  private chromeSignature(): string {
+    const box = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return `${r.width}x${r.height}`;
+    };
+    let key = `${this.app.className}|${box(this.app)}|${box(this.els.paletteZoom)}`;
+    for (const el of this.floatingGroups()) key += `|${el.className}:${el.hidden}:${box(el)}`;
+    return key;
+  }
+
   private layoutChrome(reconsiderLauncher = false): void {
+    this.layoutChromePass(reconsiderLauncher);
+    this.laidOutChrome = this.chromeSignature();
+  }
+
+  private layoutChromePass(reconsiderLauncher: boolean): void {
     const app = this.app;
     const e = this.els;
     const layersUsedLauncher = e.drawer.hasAttribute("data-launcher") || this.panelPopover?.panel.definition.id === LAYERS_PANEL.id;

@@ -2,7 +2,8 @@
 //   loader entry (dist/index.js + its static imports)        ≤ 3 KiB gzip
 //   main async editor chunk (mount-*.js)                      ≤ 65 KiB gzip
 //   everything reached on first interaction (loader + editor) ≤ 84 KiB gzip
-// The lazy GIF encoder module must stay out of the initial graph. Run after `npm run build:lib`.
+// The lazy GIF encoder module must stay out of the initial graph, and the loader must request every chunk
+// the editor chunk imports directly together with it (always enforced). Run after `npm run build:lib`.
 //
 // AI (docs/architecture/ai-providers.md §13): no module under src/ai/ or src/ui/ai/ may reach the
 // first-interaction graph, and the dist/ai*.js entries must not load the editor (mount or core);
@@ -59,6 +60,14 @@ for (const [name, size, budget] of results) {
   if (!ok && strict) failed = true;
   console.log(`${ok ? "ok  " : strict ? "FAIL" : "OVER"} ${name}: ${kib(size)} (${size} B) of ${kib(budget)} target${ok ? "" : ` (+${kib(size - budget)})`}`);
 }
+// Every chunk the editor chunk imports is requested together with it (src/element.ts, loadEditorChunk),
+// so a cold mount does not wait for the editor chunk to arrive before asking for core.js.
+const requestedWithEditor = new Set([...loader, ...dynamicImports(join(dist, "index.js"))]);
+const late = staticImports(mount).filter((f) => !requestedWithEditor.has(f));
+if (late.length) {
+  failed = true;
+  console.log(`FAIL editor imports requested only after the editor chunk arrives (${late.map((f) => relative(dist, f).replace(/\\/g, "/")).join(", ")})`);
+} else console.log("ok   every chunk the editor chunk imports is requested together with it");
 const gifInInitial = [...firstInteraction].some((f) => /gif-encode/.test(f));
 if (gifInInitial) {
   failed = true;

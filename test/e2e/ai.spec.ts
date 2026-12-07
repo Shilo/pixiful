@@ -834,6 +834,68 @@ window.ready = true;
     await expect(prompt(page)).toBeFocused();
     expect(await tool.getAttribute("data-tip")).not.toMatch(/\|P\|/i);
   });
+
+  test("a host's own access: Sign in opens the host's sign-in, a changed or rejected key is followed at once", async ({ page }) => {
+    await page.route("**/ai-host-auth/index.html", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><meta charset=utf-8><style>body{margin:0} #box{width:1000px;height:680px}</style><div id=box></div>
+<script type=module>
+import { createPixelEditor } from "/lib/index.js";
+// The host's credentials and sign-in, as an app with its own account flow holds them.
+window.host = { key: "", used: [], activity: [], signIns: 0, finish: null };
+const auth = (message) => Object.assign(new Error(message), { name: "AiError", code: "auth" });
+const studio = { id: "studio", label: "Studio", origin: "studio.example", auth: "host",
+  async connect() {
+    const key = host.key;
+    if (!key) throw auth("Connect your Studio account to generate.");
+    return {
+      models: () => [{ id: "m", label: "Studio model", kind: "pixel", edit: "source", transparency: "native", palette: "enforce" }],
+      async run(req) {
+        host.used.push(key);
+        if (key === "revoked") throw auth("");
+        return { images: [{ image: { width: req.size.width, height: req.size.height, data: new Uint8ClampedArray(req.size.width * req.size.height * 4).fill(255) }, fit: "exact" }] };
+      },
+    };
+  },
+  signIn() { host.signIns++; return new Promise((done) => (host.finish = done)); },
+};
+window.el = await createPixelEditor(document.querySelector("#box"), { width: 16, height: 16, ai: {
+  ready: true, providers: [studio], notice: false, onActivity: (e) => host.activity.push(e.type === "error" ? "error:" + e.code : e.type),
+} });
+window.ready = true;
+</script>`,
+    }));
+    await page.goto("ai-host-auth/index.html");
+    await page.waitForFunction(() => (window as unknown as { ready?: boolean }).ready);
+    const ed = shadow(page);
+    const host = <T>(fn: string) => page.evaluate((f) => new Function(`return window.host.${f}`)() as unknown, fn) as Promise<T>;
+    const signIn = ed.getByRole("button", { name: "Sign in", exact: true });
+    // Signed out: the bar says the host's words and offers its sign-in, never a key.
+    await ed.locator('.rail [data-tool="generate"]').click();
+    await expect(ed.locator(".ai-bar")).toContainText("Connect your Studio account to generate.");
+    await expect(ed.getByRole("button", { name: /Fix key|Add key/ })).toHaveCount(0);
+    await signIn.click();
+    expect(await host<number>("signIns")).toBe(1);
+    // The host's sign-in closes signed in: the providers are read again and the prompt is there.
+    await page.evaluate(() => { const h = (window as unknown as { host: { key: string; finish(): void } }).host; h.key = "first"; h.finish(); });
+    await expect(prompt(page)).toBeVisible();
+    await generate(page, "a hat");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // The host's key stops working: its own sign-in is one press away, and the host hears "auth".
+    await page.evaluate(() => void ((window as unknown as { host: { key: string } }).host.key = "revoked"));
+    await generate(page, "a hat");
+    await expect(ed.locator(".ai-float-text")).toHaveText("Studio needs you to sign in again.");
+    expect(await host<string[]>("activity")).toContain("error:auth");
+    await signIn.click();
+    await page.evaluate(() => { const h = (window as unknown as { host: { key: string; finish(): void } }).host; h.key = "second"; h.finish(); });
+    await expect(ed.locator(".ai-float-text")).toBeHidden();
+    // Another account, from now on: the next run uses its key, with no reload and no key dialog.
+    await generate(page, "a hat");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    expect(await host<string[]>("used")).toEqual(["first", "revoked", "second"]);
+    await expect(ed.getByRole("dialog")).toHaveCount(0);
+  });
 });
 
 test.describe("Generate tool: retry and style words", () => {

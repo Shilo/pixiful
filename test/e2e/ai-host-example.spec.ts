@@ -2,7 +2,8 @@
  * The no-build AI host example (examples/ai-host/) with the built library:
  * a host-run provider shows Generate at start-up, notice: false skips the
  * first-send dialog, allow.commit keeps results on a new layer, and
- * onActivity reports start, result and commit. No network, no key.
+ * onActivity reports start, result and commit, and the page's own sign-in
+ * is followed through Sign in. No network, no key.
  */
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
@@ -44,6 +45,18 @@ test("a host provider generates without a key or a notice and reports its activi
   await expect(log.nth(0)).toContainText('"mode":"new-layer"');
   await expect(log.nth(1)).toContainText("result ai-");
   await expect(log.nth(2)).toContainText('"provider":"demo-patterns"');
+
+  // The page's own sign-in: signed out, Generate says the page's words and offers Sign in; signing in carries on.
+  await page.locator("#signed-in").uncheck();
+  await prompt(page).fill("checks");
+  await prompt(page).press("Enter");
+  await expect(ed.locator(".ai-float-text")).toHaveText("Sign in to the demo to make patterns.");
+  await ed.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.locator("#signed-in")).toBeFocused();
+  await page.locator("#signed-in").check();
+  await expect(ed.locator(".ai-float-text")).toBeHidden();
+  await prompt(page).press("Enter");
+  await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
   expect(external).toEqual([]);
   expect(errors).toEqual([]);
 });

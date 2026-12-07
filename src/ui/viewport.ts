@@ -165,7 +165,6 @@ export class Viewport {
     layerId: string;
     frameId: string;
   } | null = null;
-  private fitted = false;
   /** True once the user zoomed or panned; until then resizes keep the art fitted. */
   private userAdjusted = false;
   private fitMode: FitMode = "exact";
@@ -256,7 +255,6 @@ export class Viewport {
         this.pendingTap = null;
         this.playCache?.clear();
         this.allocComposite();
-        this.fitted = false;
         this.fit();
       }),
     ];
@@ -504,7 +502,6 @@ export class Viewport {
       this.originY = (this.canvas.height - height * this.zoom) / 2;
     }
     // Before reporting: listeners must see the fitted state.
-    this.fitted = true;
     this.userAdjusted = false;
     this.fitMode = mode;
     this.request();
@@ -601,7 +598,6 @@ export class Viewport {
     this.zoom = z;
     this.originX = x - docX * z;
     this.originY = y - docY * z;
-    this.fitted = true;
     this.userAdjusted = true;
     this.request();
     this.onViewChange?.();
@@ -622,7 +618,6 @@ export class Viewport {
     this.zoom = v.zoom * k;
     this.originX = v.panX * k;
     this.originY = v.panY * k;
-    this.fitted = true;
     this.userAdjusted = true;
     this.request();
     this.onViewChange?.();
@@ -643,7 +638,6 @@ export class Viewport {
   panBy(dx: number, dy: number): void {
     this.originX += dx;
     this.originY += dy;
-    this.fitted = true;
     const first = !this.userAdjusted;
     this.userAdjusted = true;
     this.request();
@@ -1309,7 +1303,6 @@ export class Viewport {
         this.middleClick = null;
         this.originX = this.panning.px + (e.clientX - this.panning.x) * this.dpr;
         this.originY = this.panning.py + (e.clientY - this.panning.y) * this.dpr;
-        this.fitted = true;
         const first = !this.userAdjusted;
         this.userAdjusted = true;
         this.request();

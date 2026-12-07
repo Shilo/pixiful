@@ -4,8 +4,8 @@ Package name `pixiful`, installed from GitHub (`npm install github:Shilo/pixiful
 
 | Entry | Size (gzip) | Contents |
 |---|---|---|
-| `pixiful` | ≈3.0 KiB with its shared error chunk | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, error classes, types (including the host controller types). Loads the editor chunk (≈62 KiB, plus `core.js`) on first use, and the host controller chunk (≈8 KiB) only on `getController()`. |
-| `pixiful/core` | ≈16 KiB | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`, checked edits (`translateCels`, `writeCels`, `setDrafts`) and edit policy (`fixedStructure`). Works in workers and Node. |
+| `pixiful` | ≈3.0 KiB with its shared error chunk | `editImage`, `createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, error classes, types (including the host controller types). Loads the editor chunk (≈84 KiB, plus `core.js`) on first use, and the host controller chunk (≈8 KiB) only on `getController()`. |
+| `pixiful/core` | ≈17 KiB with its shared chunks | DOM-free engine: `PixelDocument`, raster functions, history, selection, project (de)serialisation, `encodeGif`, checked edits (`translateCels`, `writeCels`, `setDrafts`) and edit policy (`fixedStructure`). Works in workers and Node. |
 | `pixiful/ai` | ≈1.5 KiB | Definitions of the built-in AI providers (`pixelLab()`, `openAi()`, `gemini()`), `AiError`, `isAiError` and every AI type. Each definition imports its adapter only when it connects. See [§9](#9-ai-providers-optional). |
 | `pixiful/ai/pixellab`, `pixiful/ai/openai`, `pixiful/ai/gemini` | ≈9.4, ≈5.0 and ≈4.6 KiB, each with the shared HTTP chunk | `createPixelLabProvider`, `createOpenAiProvider`, `createGeminiProvider`: the raw adapters, for hosts that call a provider themselves. They never load the editor. |
 | `pixiful/ai/http` | ≈2.0 KiB | `http`, `poll`, `sleep`, `fail`, `AiError`, `isAiError`, `redact`: the transport helpers the adapters use, for third-party providers. See [§9](#writing-a-provider-pixifulaihttp). |
@@ -291,7 +291,8 @@ How a host or the app offers one provider. Plain data plus a lazy `connect`.
 | `notice` | Extra lines for the first-send notice. |
 | `costLabel` | Replaces the cost line ("Billed by {label}"), for example "Uses Studio credits". |
 | `tagline` | One line in the key dialog, for example "Made for pixel art". |
-| `connect(key)` or `connect()` | Imports and constructs the provider (`Promise<AiProvider>`). Called on first use and cached per key. It must not make network requests. |
+| `connect(key)` or `connect()` | Imports and constructs the provider (`Promise<AiProvider>`). It must not make network requests. `auth: "key"`: called on first use and cached per key. `"host"` and `"none"`: called again for every run and every time the editor lists models, so read your app's credentials there as they are now; a run keeps the provider it started with, so its job polls and cancel use the access that started it. Signed out, throw `new AiError("auth", "<what to do>")`: the editor shows your words. |
+| `signIn()` | `auth: "host"` only, optional. Opens your app's own sign-in. The editor offers it as **Sign in** next to an `auth` failure, and in place of the prompt when `connect` fails with `auth`; With only host or keyless providers listed and none connected, Edit › Generate with AI calls it too. Return a promise that settles when your sign-in closes, signed in or not: the editor then reads the providers again. |
 
 `pixiful/ai` exports three factories that return definitions:
 
@@ -410,19 +411,37 @@ const editor = await createPixelEditor(container, {
 });
 ```
 
-**A key your app already holds** (`auth: "host"`). An app that keeps the user's provider key in the browser passes it to a built-in adapter, so the editor asks for no key. No server is involved; requests go from the browser to the provider:
+**A key your app already holds** (`auth: "host"`). An app that keeps the user's provider key in the browser, with its own sign-in, passes the key to a built-in adapter, so the editor asks for no key. No server is involved; requests go from the browser to the provider:
 
 ```ts
-import { pixelLab, type AiProviderDefinition } from "pixiful/ai";
+import { AiError, pixelLab, type AiProviderDefinition } from "pixiful/ai";
 
 const lab = pixelLab();
 const myLab: AiProviderDefinition = {
   id: lab.id, label: lab.label, origin: lab.origin, ...(lab.links && { links: lab.links }),
   auth: "host",
-  connect: () => lab.connect(getSavedKey()),   // your app's own key storage
+  // Called for every run and model list: the key as your app holds it now.
+  connect: async () => {
+    const key = account.key();                                  // your app's own sign-in state
+    if (!key) throw new AiError("auth", "Connect PixelLab to generate.");
+    return lab.connect(key);
+  },
+  signIn: () => account.openSignIn(),                           // a promise that settles when it closes
 };
-// providers: () => (getSavedKey() ? [myLab] : [])   re-read each time AI opens, so removing the key turns AI off
+
+await createPixelEditor(container, { ai: {
+  ready: !!account.key(),
+  providers: [myLab],                                           // or () => (account.key() ? [myLab] : []) to hide AI while signed out
+  onActivity: (e) => { if (e.type === "error" && e.code === "auth") account.markRejected(); },
+} });
 ```
+
+**Access that changes.** The editor follows your app's access without a refresh call:
+
+- *Sign-out, or another account* (in this tab or another): the next run and the next model list call `connect` again and get the current key. A run already sent finishes on the access that started it: it is paid for, and its result stays the person's.
+- *A key the provider rejects*: the run fails with `auth`. The card says your provider's message, or "{label} needs you to sign in again.", with **Sign in** when you give `signIn`. `onActivity` reports `{ type: "error", code: "auth" }`, so your app can mark the key as rejected in its own interface.
+- *Short-lived tokens*: `connect` is async, so await a fresh token there; every run gets one. A provider you write can also fetch a token for each request in its own `run`.
+- *Spend and approval*: `onActivity` reports the cost of each result and failed paid run (`cost`) with its `runId`. To approve or cap spending before a paid call, wrap the provider's `run` and throw an `AiError` (for example `"quota"` with your own words) instead of calling it.
 
 **A provider your server runs** (`auth: "host"`). The key stays on your server, and you can restrict what AI may do and record what was kept:
 

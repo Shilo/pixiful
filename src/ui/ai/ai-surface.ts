@@ -87,7 +87,7 @@ type Phase = "idle" | "running" | "results";
 interface Choice { def: AiProviderDefinition; model: AiModelInfo }
 interface Entry { outcome: AiRunOutcome; index: number }
 interface Problem {
-  text: string; code?: string; detail?: string; fix?: "key" | "retry" | "console"; def: AiProviderDefinition;
+  text: string; code?: string; detail?: string; fix?: "key" | "sign-in" | "retry" | "console"; def: AiProviderDefinition;
   /** A wording tip for the canvas hint, after a refusal or an empty result. */
   tip?: string;
   /** When Try again may run (a rate limit that said how long to wait). */
@@ -194,7 +194,7 @@ class Surface implements AiSurface {
   private readonly modelValuesBy = new Map<string, Record<string, boolean | number | string>>();
   private optionsOpen = false;
   /** Providers with a key that failed to load, and why. */
-  private broken: Array<{ def: AiProviderDefinition; text: string }> = [];
+  private broken: Array<{ def: AiProviderDefinition; text: string; code?: string }> = [];
   /** The last discarded results, until Undo or the next run. */
   private discarded: { entries: Entry[]; at: number; resultPrompt: string } | null = null;
   private hideOffer: (() => void) | null = null;
@@ -506,11 +506,11 @@ class Surface implements AiSurface {
         return models.length ? { def, models } : { def, text: `${def.label} has no models available right now.` };
       } catch (e) {
         const f = e as { code?: string; message?: string };
-        return { def, text: f?.message || failureMessage({ code: f?.code ?? "unavailable" }, def.label) };
+        return { def, text: f?.message || failureMessage({ code: f?.code ?? "unavailable" }, def.label), ...(f?.code && { code: f.code }) };
       }
     }));
     const catalog = loaded.filter((x): x is { def: AiProviderDefinition; models: readonly AiModelInfo[] } => !!x && "models" in x);
-    this.broken = loaded.filter((x): x is { def: AiProviderDefinition; text: string } => !!x && "text" in x);
+    this.broken = loaded.filter((x): x is { def: AiProviderDefinition; text: string; code?: string } => !!x && "text" in x);
     this.catalog = catalog;
     const find = (pid?: string | null, mid?: string | null): Choice | null => {
       const entry = catalog.find((c) => c.def.id === pid);
@@ -540,6 +540,9 @@ class Surface implements AiSurface {
       }
       // Host-run providers need no key, so there is nothing to set up: Edit › Generate just turns the tool on.
       if (this.hostOnly) {
+        // Signed out of the host: its own sign-in is the setup.
+        const out = this.broken.find((b) => b.code === "auth" && b.def.signIn);
+        if (!this.catalog.length && out) return this.signIn(out.def);
         if (!this.catalog.length) return this.host.notify(this.broken[0]?.text ?? "AI isn't available right now.", "error");
         this.host.setShown(true, true);
         setTimeout(() => this.focusPrompt(), 0);
@@ -590,6 +593,18 @@ class Surface implements AiSurface {
           this.host.notify("AI is off. Edit › Generate with AI turns it on again.");
         },
       })).catch((e: unknown) => this.host.notify(e instanceof Error ? e.message : String(e), "error"));
+    });
+  }
+
+  /** The host's own sign-in. Once it closes (a host's throw counts as closed), the providers are read again, so a key it now holds is used. */
+  private signIn(def: AiProviderDefinition): void {
+    void Promise.resolve().then(() => def.signIn?.()).catch(() => {}).then(async () => {
+      if (this.destroyed || this.phase === "running") return;
+      if (this.problem?.code === "auth") this.problem = null;
+      await this.refresh();
+      // Edit › Generate with AI led here: signed in, the tool shows as it would have.
+      if (this.catalog.length && this.host.rail()?.hidden !== false) this.host.setShown(true, true);
+      this.renderAll();
     });
   }
 
@@ -934,6 +949,7 @@ class Surface implements AiSurface {
       params.provider.label, { model: model.label, ...(limit && { limit: { width: limit.maxWidth, height: limit.maxHeight } }) })) + (paid ? ` It cost ${paid}.` : "");
     // A host provider has no key to fix: its own message says what to do.
     const fix = f.code === "auth" && params.provider.auth === "key" ? "key" as const
+      : f.code === "auth" && params.provider.signIn ? "sign-in" as const
       : f.code === "quota" && params.provider.links?.console ? "console" as const
       : ["rate-limit", "network", "timeout", "unavailable", "bad-response"].includes(f.code ?? "") ? "retry" as const : undefined;
     // Other words only help when the words could be why: a refusal or an empty result, not a broken reply (round 5).
@@ -1660,6 +1676,7 @@ class Surface implements AiSurface {
       const said = p?.retryAt ? p.text.replace(/ in \d+ seconds/, w > 0 ? ` in ${w}\u00a0s` : "") : p?.text;
       float.push(h("p", { class: "ai-float-text", id: "ai-float-text" }, p ? (p.tip ? `${said} ${p.tip}` : said!) : lim!.text));
       if (p?.fix === "key") float.push(this.button("Fix key", "secondary ai-fix", () => this.setup(p.def, "AI providers")));
+      else if (p?.fix === "sign-in") float.push(this.button("Sign in", "secondary ai-fix", () => this.signIn(p.def)));
       else if (p?.fix === "console") float.push(h("a", { class: "secondary ai-fix", href: p.def.links!.console!, target: "_blank", rel: "noopener noreferrer" }, `Open ${p.def.label}`));
       if (p ? p.code === "too-large" : lim!.code === "too-large" && !/at least/.test(lim!.text)) float.push(...this.sizeFix());
       else if ((p ?? lim)!.code === "policy") float.push(...this.layerFix());
@@ -1702,6 +1719,7 @@ class Surface implements AiSurface {
       if (broken) {
         parts.push(status(broken.text, "ai-error", h("span", { html: WARN, "aria-hidden": "true" })));
         if (broken.def.auth === "key") parts.push(this.button("Fix key", "secondary", () => this.setup(broken.def, "AI providers")));
+        else if (broken.code === "auth" && broken.def.signIn) parts.push(this.button("Sign in", "secondary", () => this.signIn(broken.def)));
       } else {
         parts.push(status(this.hostOnly ? "AI isn't available right now." : "Add a key to start."));
         if (!this.hostOnly) parts.push(this.button("Add key", "primary", () => this.setup()));

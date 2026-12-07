@@ -618,6 +618,29 @@ test.describe("standalone editor", () => {
     await expectNoErrors(errors);
   });
 
+  test("a tool switch lays the chrome out once, not again for the resize it caused", async ({ page }) => {
+    await openApp(page);
+    const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await frames();
+    await page.evaluate(() => {
+      const ws = (document.querySelector("pixiful-editor") as unknown as { ws: Record<string, unknown> & { layoutChromePass(...args: unknown[]): void } }).ws;
+      const pass = ws.layoutChromePass.bind(ws);
+      (window as unknown as { passes: number }).passes = 0;
+      ws.layoutChromePass = (...args: unknown[]) => {
+        (window as unknown as { passes: number }).passes++;
+        pass(...args);
+      };
+    });
+    // Each switch changes the Tool options bar, so each resizes a group and needs exactly one pass.
+    const tools = ["b", "e", "g", "i", "l", "m"];
+    for (const key of tools) {
+      await page.keyboard.press(key);
+      await frames();
+      await frames();
+    }
+    expect(await page.evaluate(() => (window as unknown as { passes: number }).passes)).toBe(tools.length);
+  });
+
   test("shortcuts sheet opens with ?", async ({ page }) => {
     await openApp(page);
     await page.keyboard.press("Shift+?");
