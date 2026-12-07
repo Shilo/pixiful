@@ -62,9 +62,10 @@ function spawn(): Slot | null {
   const slot: Slot = { worker, job: null };
   worker.onmessage = (e: MessageEvent<CodecReply | null>) => {
     proven = true;
+    const reply = e.data;
+    if (reply && "ready" in reply) return pump();
     const job = slot.job;
     slot.job = null;
-    const reply = e.data;
     if (job) {
       // A reply that is not this job's answer (it never should be) still settles the job: on the main thread.
       if (!reply || reply.id !== job.id) job.reject(new PoolUnavailable("Unexpected reply from a compression worker"));

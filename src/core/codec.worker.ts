@@ -17,7 +17,11 @@ export interface CodecJob {
 
 export type CodecReply =
   | { id: number; ok: true; bytes: Uint8Array<ArrayBuffer> }
-  | { id: number; ok: false; limit: boolean; message: string };
+  | { id: number; ok: false; limit: boolean; message: string }
+  /** Sent once on start: workers run here, so the pool may start the rest. */
+  | { ready: true };
+
+(self as unknown as Worker).postMessage({ ready: true } satisfies CodecReply);
 
 type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
 
