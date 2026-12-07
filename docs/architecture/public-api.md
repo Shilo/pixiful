@@ -161,6 +161,8 @@ The full token list is in [DESIGN.md](../../DESIGN.md). Theme changes (the `them
 
 The View menu lets users choose a transparency background and show pixel grid lines. The Background submenu applies to the canvas, Layers and Animate thumbnails, Export preview, and color and opacity controls. Pixel grid lines are a canvas guide. These settings belong to the mounted editor instance and are independent of document history, exported pixels, and host saves. The `--pixiful-check-a` and `--pixiful-check-b` overrides set the shared colors in Match theme.
 
+The Generate tool's canvas tag (what it changes and, while a run works, for how long) sits on the chrome's own plate. `--pixiful-ai-tag-background`, `--pixiful-ai-tag-color` and `--pixiful-ai-tag-shadow` restyle it; unset, it follows `--pixiful-surface-solid`, `--pixiful-label` and `--pixiful-shadow`.
+
 ## 8. Host controller
 
 For apps with their own shell, storage and structure. The design, the feasibility probe and the full contracts are in [host-controller.md](host-controller.md).

@@ -163,9 +163,9 @@ Error (inline, replaces the status; the field is kept)
   - Hidden below about 700 px wide; the picker is still in the ▾ popover.
 - **Generate** is the bar's single primary (blue) button.
 - **Generating:**
-  - The field turns read-only and stays readable; the button reads **Stop**. Round 6 removed `Drawing… N s` from the bar: the elapsed time is on the canvas tag (`20 × 18 · 12 s of ~20 s`), next to what is changing. If an adapter reports a fraction or a queue place, the tag shows that instead.
+  - The field turns read-only and stays readable; the button reads **Stop**. Round 6 removed `Drawing… N s` from the bar: the elapsed time is on the canvas tag (`20 × 18 · 12 s · usually ~20 s`), next to what is changing. If an adapter reports a fraction or a queue place, the tag shows that instead.
   - Presses on Stop are ignored for the first 600 ms of a run, so a double-click on Generate starts exactly one paid run.
-  - **Stop** aborts the request and cancels PixelLab background jobs. The toast says: `Stopped. PixelLab may still charge for it.` Use the provider's name.
+  - **Stop** aborts the request and cancels PixelLab background jobs. The toast says: `Stopped. PixelLab may still bill for this request.` Use the provider's name. (Round 6 QA: this is the shipped wording, shared with the timeout message and Stop's tip, "The provider may still bill for it".)
   - Esc does *not* stop, because a stopped request can still cost money and loses the result.
 - **Results** are described in §6.
 
@@ -205,17 +205,17 @@ Error (inline, replaces the status; the field is kept)
 
 - **One result per run.** **Try again** reruns the same prompt and adds a result. Editing the prompt and pressing Generate also adds to the same set, so results with different wording can be compared. The cap is 8; the oldest drops off.
 - **‹ 2 of 3 ›** steps through the results, and so do the ← and → keys while the canvas has focus.
-- **Preview:** the current result is drawn over its area as a viewport overlay. This is integration option 1, with no history entry while previewing. The rest of the canvas stays visible, and the box marquee stays on.
-  - The canvas hint pill (the existing `start-hint` slot) shows `Enter to keep · Esc to discard`. This mirrors the floating block's "Enter to place · Esc to cancel".
-  - While results exist, dragging on the canvas does nothing and the pill flashes the same hint. Deselect × is hidden, so the area cannot change under the result.
+- **Preview:** the current result is drawn over its area as a viewport overlay. This is integration option 1, with no history entry while previewing. The rest of the canvas stays visible; a box shows one quiet line just outside it instead of its marching outline, so the patch's edges show.
+  - There is no canvas hint pill (the build never shipped one; Generate hides the generic `start-hint`). The results bar says what to do: Keep's tip names Enter, Discard's names Delete, and the live region says `Enter keeps, Delete discards.` when results arrive.
+  - Deselect × is hidden while results show, so the area cannot change under the result.
 - **Keep** (Enter):
-  - One undo step, labeled `Generate "a red wizard hat"`. It adds a **new layer above the active layer**, named after the first three words of the prompt (`a red wizard`).
+  - One undo step, labeled `Generate “a red wizard hat”` (an action's own name for an action). A box or a new picture adds a **new layer above the layer it read from**, named `Generated: ` and the prompt's first four words, at most 24 characters (`Generated: a red wizard hat`; an action without words names it after the action, `Generated: Remove background`). A layer edit replaces that layer's pixels.
   - Pixels are written only inside the area. **Pixels identical to the snapshot are left transparent**, so the hat layer holds just the hat.
     - Exact with PixelLab inpaint, which preserves pixels outside the mask.
     - Noisier with converted models; that is accepted.
-  - The new layer becomes active. The results set is cleared, and the prompt text stays (selected) for the next idea.
+  - **The layer the run read from stays active** (ruling 2), so the next request changes the same art, not the result's new layer. Keep opens no panel and moves nothing on screen; a toast says `Added as a new layer` with **Show**, which opens Layers (round 6 QA, D1). The results set is cleared, and the prompt text stays for the next idea.
   - Undo removes the layer and, since round 6, brings the results back to choose again; Redo keeps it again and clears them. Any other edit in between forgets them.
-- **Discard** (Esc on the canvas, or the Discard button) clears the set. The prompt text stays. Every result was a paid request, so Discard is a button, Esc is the floating-block convention, and Stop is never on Esc.
+- **Discard** (Delete or Backspace with results, or the Discard button) clears the set. The prompt text stays, and Ctrl+Z (or the toast's Undo) brings the results back while nothing else has changed. **Esc never discards** (round 6 QA, F4): every result was a paid request, so Esc only leaves the field or bar for the canvas and says `Enter keeps, Delete discards.` Stop is never on Esc either.
 - **No layers capability** (e.g. a host with `fixed-structure`): Keep writes into the active layer through the area mask as one step (copy `Editor.deleteSelection`'s edit pattern). The label stays **Keep**. If the active layer is locked, hidden or outside the host's write boundary, the existing refusal message appears and nothing is lost.
 - **Switching tools** with results or a running job:
   - Nothing is lost. The preview hides, and the job keeps running.
@@ -231,16 +231,41 @@ Error (inline, replaces the status; the field is kept)
   - While it runs or results show, the read-only words shrink first, so Stop and Keep never leave the bar.
 - **Round 6 changes** (from a live audit of 15 PixelLab runs, an advocate's case for the owner's ideas and a minimalist red team):
   - **Focus (replaces the earlier rule that P focused the prompt):** P selects Generate and leaves focus on the canvas, so the next tool letter picks that tool instead of typing into the field. The field takes focus only on a deliberate act: a click, `/` or Enter on the canvas. Esc in the field returns focus to the canvas.
-  - **Re-run:** Try again or a new prompt keeps the shown result and the strip on screen, with one pending thumbnail, so paid results never vanish while the next one draws. The canvas zoom never changes when the strip appears or goes: the strip sits under the bar and becomes a column at the right edge when a row would cover the art (this replaces the round 5 refit, which zoomed the art out to make room).
+  - **Re-run:** Try again or a new prompt keeps the shown result and the strip on screen, with one pending thumbnail, so paid results never vanish while the next one draws. The canvas zoom never changes when the strip appears or goes: the strip sits under the bar and becomes a column 12 px beside the art (round 6 QA) when a row would cover the art (this replaces the round 5 refit, which zoomed the art out to make room).
   - **Keep** leaves the words in the field so a follow-up can build on them; undoing Keep brings the results back (see Keep above). The "AI result ready · Show" offer goes once the results are kept or discarded.
   - **Prompt:** the field takes the bar's free width; an armed action's chip shows its full name; Deselect × is the bar's last control, so two × never sit side by side. Focused on a fine pointer, the field grows over the canvas to three lines when the words overflow (two when a box sits near the top, so the box stays visible), then scrolls; it collapses on blur and never grows while running or with results. Pasted newlines become spaces; Enter sends (not while an IME is composing).
-  - **Canvas tag:** a small, non-interactive tag on the box's corner or the canvas's names what Generate changes (`20 × 18`, `Whole picture`, `Layer 2`, `New`); while running it adds the time against the model's usual time (`20 × 18 · 12 s of ~20 s`), then `Taking longer than usual` past the range. It moves inside the corner at the canvas's edges, hides with results, has no motion, and the field's description says the same scope for screen readers. The usual times come from live runs (64 × 64, round 6): Fast ~20 s (12–29 s, one 55 s), Better ~25 s (19–27 s), Best ~70 s (63–82 s); the tag says `Taking longer than usual` past 60 s on Fast and Better and past 150 s on Best. Actions have no measured time and only count.
+  - **Canvas tag:** a small, non-interactive tag on the box's corner or the canvas's names what Generate changes (`20 × 18`, `Whole picture`, `Layer 2`, `New`); while running it adds the time against the model's usual time (`20 × 18 · 12 s · usually ~20 s`), then `1:01 · taking longer than usual` past the range (round 6 QA wording). It sits outside what it names: above it, else below or beside it, never over the box's art, and never wider than the canvas (longer words end in "…"); only with no room around it does it move just inside the corner. It hides with results, has no motion, and the field's description says the same scope for screen readers. The usual times come from live runs (64 × 64, round 6): Fast ~20 s (12–29 s, one 55 s), Better ~25 s (19–27 s), Best ~70 s (63–82 s); the tag says `Taking longer than usual` past 60 s on Fast and Better and past 150 s on Best. Actions have no measured time and only count.
   - **Results count:** when there are more results than the strip shows (Best returns 16), the bar shows `3 of 18` and the strip fades at the ends that have more.
   - **Polish:** on phones the run button is an arrow, not a second wand under the Generate tool's; the price is 12 px in label color; tips stay off the problem card and the strip; after a failure Try again's tip names only the price; the empty-prompt hint is in label color, not error red.
   - **"Finish my sketch" is not an example (live check failed):** a rough outline of a house on 64 × 64, sent to PixelLab Fast as "finish my sketch", came back unchanged as a layer edit (27.5 s, $0.007) and as a box edit drew an unrelated character over the outline (29.3 s, $0.010). An example must work for most people the first time, so the list keeps its current entries; revisit with PixelLab's sketch-to-image endpoints, if they come.
   - **Left, needs a device:** on coarse pointers (phones) the prompt keeps one line; growing it there depends on where the on-screen keyboard puts the bar, which needs a real phone.
   - **Deferred:** image attachments as a style reference get their own Later card. They need new request types, the adapter doesn't send PixelLab's style field today, PixelLab's "draw in this style" is a separate 8–15¢, 1–10 minute endpoint, only PixelLab Pro creates support a reference, and OpenAI and Gemini need an A/B test first. When it ships: paste or drop onto the focused prompt, one thumbnail token, muted with a reason on models that can't use it, downscaled in the browser.
   - **Rejected:** tap-to-target (a tap on an empty pixel makes a padded box; repeated taps grow it to the part, object and layer). It breaks tap-to-deselect, PixelLab's 16–32 px minimum swallows small sprites, and a finger jitters at high zoom. Its useful core is a Later card: an Object (connected island) mode in the Select tool, which Generate then gets for free. Also rejected: a scope chip in the prompt (the canvas tag shows the scope without bar width or a third ×), numbered markers and multi-region prompts (no provider takes per-region prompts; marks are unreliable at 16–64 px; segmentation models are tens of MB and photo-trained), and a continuous variation slider (it makes off-palette colors). Later experiments: OpenAI `markup` or a Gemini annotated copy built from the mask, and growing the inpaint mask 1–2 px.
+- **Round 6 QA rulings** (desktop, touch and design QA of the round 6 build, with live PixelLab runs; each has a regression test in `test/e2e/ai-qa6.spec.ts`):
+  - **Must fix:**
+    1. Setup ends with focus on the canvas, and one Esc in the field closes the Try one list and leaves the field (D2, F6).
+    2. Esc never discards results; Delete and Backspace do, and Ctrl+Z brings discarded results back while nothing else changed (F4).
+    3. A fully transparent result is never offered: when every result is empty the empty-result message shows at once with what it cost; when only some are, they are left out and the bar says how many (F2). Live: two Fast box runs over empty areas came back drawn, so the QA's empty answers were the provider's, not Pixiful's clipping.
+    4. Keep as a new layer opens no panel and moves nothing; a toast offers **Show** (D1).
+    5. A result column sits 12 px beside the art, level with the box, clear of every panel, bar, card and message; 16 or more results take two columns (F1, D4).
+    6. A phone's or small embed's results bar fits inside its capsule with 44 px targets; Discard says its word where it fits and is a trash can (never a ×, which reads as Deselect) where it doesn't; ‹ › give way to the count (H1, H2, D9). Stop's accessible name is exactly `Stop`.
+    7. A cancelled marquee (a second finger, Esc mid-drag) restores the selection it started from, never a 1 × 1 box.
+  - **Should fix:**
+    8. On a wide editor the count opens every result as a grid by the bar, up to 8 across; Esc closes it back to the count (F3).
+    9. A box edit's thumbnails show the box and 2 px around it; a new picture's or a layer's show the whole canvas (D3).
+    10. The canvas tag sits on the chrome's own plate (`surface-solid`, `label`, `shadow`, a capsule), in both themes; hosts restyle it with `--pixiful-ai-tag-background`, `--pixiful-ai-tag-color` and `--pixiful-ai-tag-shadow` (D5).
+    11. The tag reads `12 s · usually ~20 s`, then `1:01 · taking longer than usual`; it is never wider than the canvas and never covers the box's art. While a run works its box is outlined in accent ants that march faster (still, but accent, under reduced motion), so waiting never looks like idle (D6, F5, M6).
+    12. No tooltips from touch presses or on devices without hover unless the keyboard moved focus; after a click, a control that slides under the still pointer shows no tip until the pointer moves (D7, F10).
+    13. Popover rows and controls are 44 px targets on coarse pointers (M1). **Not fixed:** the rail's tools measure 42 px at 375 px because the eighth tool (Generate) needs 8 × 44 = 352 px and the dock solver gives the rail 351 px (its 12 px gutters); the rail's existing shrink (to 34 px at most) applies. Widening it means changing the dock solver's gutters, a shared layout change left for its own card.
+    14. A sheet the person opened stays open as the next result arrives (M3).
+    15. On a phone with two or more results, **Change the words** (a T glyph) brings the field back for a reworded try; the results stay and the new one joins them; leaving the field unsent goes back to them. Under 340 px it takes Before's place (holding the count shows the picture before, as Before does). An action without words has none to change (M4).
+    16. A phone's result sheet is as wide as its results and opens in empty canvas, above the dock or under the top bars, as tall as that room; only with no room does it cover the art. The zoom never changes (M5, keeping the A3 no-refit rule).
+    17. Words, placeholders and the read-only prompt that don't fit end in "…", never mid-letter: the words show on top of the field while it isn't being typed in (M7, F9).
+    18. An action's results keep its chip (without ×), with the controls at the bar's end as Generate is (F7).
+    20. Keep's and Try again's tips say `This one: 0.6¢ · Again: ≈ 1–2¢` from the cost the provider reported; a tip's dot never ends a line (D10).
+    21. `PixelLab · Fast` is evenly spaced (another tier's room goes after the name), and the price keeps at least 6 px from the field (D8).
+  - **Low:** a scrolling grown prompt shows whole lines only, follows a paste to its caret and says when a paste was cut at 1,000 characters (F8); `Describe what you want first.` goes once the person types or leaves the field, and its shake ends; the Try one list is as wide as its rows (at least 240 px), not the whole field (F13); tips wrap with `text-wrap: pretty` and prices hold together (`≈ 1–2¢ per run`); the current thumbnail's ring is a 2 px outline inside a 4 px padding; the ready dot is 10 px of `label` with a 2 px surface gap; in forced colors the field and the tag keep a 1 px edge; the phone results group is centered.
+  - Item 19 is part of 6.
 - **Provenance:** v1 sends `{ prompt, provider, model }` to the host through `onActivity` and makes no project-format change (ai-providers §0.9 rules on this). Storing it with the layer, plus a "Use this prompt" action, is a separate card.
 
 ---
@@ -250,9 +275,9 @@ Error (inline, replaces the status; the field is kept)
 | State | Rail | Bar | Canvas |
 |---|---|---|---|
 | Off | No Generate button | n/a | n/a (one Edit row) |
-| Idle | Generate button | Field + model chip + Generate | Box or whole picture; pill: `Drag to choose where` while there is no box |
-| Generating | Progress ring on the button | Read-only field, Stop | Box stays and can't change; tag `20 × 18 · 12 s of ~20 s` |
-| Results | Dot when another tool is active | Field, ‹ n of m ›, Try again, Discard, Keep | Overlay preview; pill: `Enter to keep · Esc to discard` |
+| Idle | Generate button | Field + model chip + price + Generate | Box or whole picture; tag names it (`20 × 18`, `New`); no pill |
+| Generating | Progress ring on the button | Read-only field, model, price, Stop | Box stays and can't change, its outline in accent ants; tag `20 × 18 · 12 s · usually ~20 s` |
+| Results | Dot (10 px) when another tool is active | Field (an action: its chip), ‹ n of m ›, Before, Try again, Discard, Keep; phones: Change the words, n/m, Before, Try again, Discard, Keep | Overlay preview; no tag, no pill |
 | Error | – | Inline message + one action; Generate stays | Unchanged |
 | Key missing or removed while on | Button stays | Bar shows `Add a key to start.` [Add key] | – |
 
@@ -397,7 +422,8 @@ This uses the existing modal `dialog()`. It is the only modal in the feature. It
 | / or Enter | canvas, idle, Generate tool | Focus the prompt (round 6) |
 | Esc | field | Leave the field; focus returns to the canvas, so tool letters work again (round 6) |
 | ↑ / ↓ | field, caret at the start (or browsing) | Recall earlier prompts; mid-text they move the caret (round 6) |
-| Esc | canvas with results | Discard results |
+| Esc | canvas or bar with results | Nothing is discarded: says `Enter keeps, Delete discards.` (round 6 QA) |
+| Delete / Backspace | canvas or bar with results | Discard results; Ctrl+Z brings them back (round 6 QA) |
 | Esc | canvas, idle, with a box | Deselect, so the area becomes the whole picture (existing) |
 | ← / → | canvas, with results or a re-run | Previous or next result |
 | Tab | bar | Field → Generate (or the results buttons); the model chip is a label since round 6 |
@@ -426,5 +452,5 @@ There is no chord. ⇧⌘A is excluded (Select all and Chrome tab search), as is
 1. **"Eight tools" amendment.** design-principles.md item 2 says seven tools are always visible. The amendment reads: *an eighth appears only after the user turns AI on (or the host supplies a provider).* This needs owner approval.
 2. **Off-state discoverability.** One row two levels deep is the price of zero chrome. Test: five first-time users are told "use AI to make a sword". Measure the time to reach the setup dialog. If most fail within 30 s, move the off-state row to the top level of Main (after Export) rather than adding a button.
 3. **Inference.** "Any visible pixel → change" could surprise someone who wants a fresh object beside their art. The prompt usually carries the intent ("a separate tree"), and the new-layer commit keeps it reversible. Watch for this in testing.
-4. **Esc discards paid results.** Keep it consistent with floating paste unless testing shows accidental loss. The fallback is to make Esc hide the preview, with Discard only by button.
+4. **Esc discards paid results.** Falsified in round 6 QA: Esc on a focused bar button discarded 64 paid Best results at once, and Ctrl+Z could not bring them back. Esc no longer discards; Delete does, and Ctrl+Z restores.
 5. **Compact keyboard overlap** needs a real device (§9).
