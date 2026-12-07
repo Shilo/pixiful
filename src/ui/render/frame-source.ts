@@ -70,17 +70,41 @@ export const PREFETCH_SLICE_MS = 8;
 /** A prefetch band's rows are sized to take about this long. */
 export const PREFETCH_BAND_MS = 2;
 
-/** `requestIdleCallback`, or where there is none (Safari) a short timeout with a fixed budget. */
+/**
+ * `requestIdleCallback`, or where there is none (Safari) a short timeout with a fixed budget.
+ * Work asked for while an idle period still has time left runs in a new task of that same period
+ * (input and other tasks go first), not in the next period: when nothing renders, a browser makes
+ * an idle period up to 50 ms long and starts the next only after it, so one 8 ms slice per period
+ * would use a sixth of the idle time (a 4K four-layer frame was not ready after 400 ms idle; now
+ * it is, and the step takes 15 ms instead of 300 ms).
+ */
 export function browserIdle(): IdleScheduler {
+  let period: IdleDeadlineLike | null = null;
   return (work) => {
+    const current = period;
+    if (current && current.timeRemaining() >= 1 && typeof MessageChannel === "function") {
+      const ch = new MessageChannel();
+      let live = true;
+      const stop = () => {
+        live = false;
+        ch.port1.close();
+      };
+      ch.port1.onmessage = () => {
+        const run = live;
+        stop();
+        if (run) work(current);
+      };
+      ch.port2.postMessage(0);
+      return stop;
+    }
     const g = globalThis as { requestIdleCallback?: (cb: (d: IdleDeadlineLike) => void) => number; cancelIdleCallback?: (id: number) => void };
     if (typeof g.requestIdleCallback === "function") {
-      const id = g.requestIdleCallback((d) => work(d));
+      const id = g.requestIdleCallback((d) => work((period = d)));
       return () => g.cancelIdleCallback?.(id);
     }
     const id = setTimeout(() => {
       const end = performance.now() + IDLE_FALLBACK_MS;
-      work({ timeRemaining: () => Math.max(0, end - performance.now()) });
+      work((period = { timeRemaining: () => Math.max(0, end - performance.now()) }));
     }, 50);
     return () => clearTimeout(id);
   };
@@ -520,6 +544,8 @@ export class FrameSource {
   /** Schedules idle prefetch once the display has settled (a no-op while scheduled or not settled). */
   private schedulePrefetch(): void {
     if (this.cancelIdle || !this.settled()) return;
+    // Nothing left to composite: no idle callback per drawn frame.
+    if (!this.aheadJob && this.prefetchTargets().every((t) => this.ahead.has(t))) return;
     this.cancelIdle = this.idle((deadline) => {
       this.cancelIdle = null;
       this.prefetchSlice(deadline);

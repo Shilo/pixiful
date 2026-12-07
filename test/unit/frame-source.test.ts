@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PixelDocument, type Rect } from "../../src/core/index.js";
 import { Editor } from "../../src/editor/editor.js";
-import { FrameSource, type IdleDeadlineLike, type IdleScheduler } from "../../src/ui/render/frame-source.js";
+import { browserIdle, FrameSource, type IdleDeadlineLike, type IdleScheduler } from "../../src/ui/render/frame-source.js";
 import type { OnionLayer, RenderBackend } from "../../src/ui/render/backend.js";
 
 /** A backend that records uploads and onion swaps instead of drawing. */
@@ -288,5 +288,42 @@ describe("FrameSource idle prefetch", () => {
     expect(source.prefetched.length).toBe(2);
     source.setPlaying(true, b);
     expect(source.prefetched).toEqual([]);
+  });
+});
+
+describe("browserIdle", () => {
+  it("continues in a new task of the same idle period while it has time, else waits for the next period", async () => {
+    const g = globalThis as { requestIdleCallback?: unknown; cancelIdleCallback?: unknown };
+    const saved = [g.requestIdleCallback, g.cancelIdleCallback];
+    const asked: Array<(d: IdleDeadlineLike) => void> = [];
+    g.requestIdleCallback = (cb: (d: IdleDeadlineLike) => void) => asked.push(cb);
+    g.cancelIdleCallback = () => {};
+    try {
+      const idle = browserIdle();
+      let left = 20;
+      const period = { timeRemaining: () => left };
+      const ran: IdleDeadlineLike[] = [];
+      idle((d) => ran.push(d));
+      expect(asked.length).toBe(1);
+      asked[0]!(period);
+      // Time left in the period: the next slice runs in a task, with the same deadline.
+      // (Counts are relative: other sources' schedulers may ask for idle callbacks meanwhile.)
+      let before = asked.length;
+      idle((d) => ran.push(d));
+      expect(asked.length).toBe(before);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(ran).toEqual([period, period]);
+      // A cancelled continuation does not run.
+      idle((d) => ran.push(d))();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(ran.length).toBe(2);
+      // The period is spent: wait for the next one.
+      left = 0;
+      before = asked.length;
+      idle((d) => ran.push(d));
+      expect(asked.length).toBe(before + 1);
+    } finally {
+      [g.requestIdleCallback, g.cancelIdleCallback] = saved;
+    }
   });
 });
