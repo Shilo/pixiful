@@ -300,7 +300,8 @@ test.describe("Generate tool", () => {
     const ed = shadow(page);
     await pickModel(page, "Best");
     await generate(page, "a knight", "send");
-    await expect(ed.locator(".ai-status").getByText(/2nd in line/)).toBeVisible();
+    // Round 6 (C7, C8): the place in line is on the canvas tag, not in the bar.
+    await expect(ed.locator(".ai-tag")).toHaveText(/2nd in line/);
     await expect(ed.locator('[data-tool="generate"]')).toHaveAttribute("data-ai-state", "running");
     // Stop ignores presses for its first 600 ms, so a double click on Generate starts one run (round 6, A1).
     await page.waitForTimeout(600);
@@ -913,11 +914,8 @@ test.describe("Generate tool: retry and style words", () => {
     await expect(ed.getByRole("button", { name: "Stop" })).toBeVisible();
     // Live: the chip moved 42 px right as Stop took Generate's place and the state pushed the words aside.
     await still();
-    // The state reads at the field's end, inside it, as the ⚠ does.
-    const state = (await ed.locator(".ai-status").boundingBox())!;
-    const field = (await prompt(page).boundingBox())!;
-    expect(state.x).toBeGreaterThanOrEqual(field.x + 40);
-    expect(state.x + state.width).toBeLessThanOrEqual(field.x + field.width + 1);
+    // Round 6 (C7): no state in the bar while it runs; the time is on the canvas tag.
+    await expect(ed.locator(".ai-bar .ai-status")).toHaveCount(0);
     release();
     await expect(ed.locator(".ai-bar .ai-go.ai-again")).toHaveAccessibleName(/^Retry in \d+ s/);
     // Live: 26 px left while "Try again in 18 s" counted down.
@@ -1655,7 +1653,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(await ed.locator(".bar.ctx").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   });
 
-  test("on a 375×812 touch screen an armed Make it move reads in full, and while it runs the bar keeps Stop and its seconds", async ({ browser }, info) => {
+  test("on a 375×812 touch screen an armed Make it move reads in full, and while it runs the bar keeps Stop and the tag its seconds", async ({ browser }, info) => {
     // Touch: 44 px controls. Live, the running bar outgrew the phone by 14 px as its seconds grew and folded into the dock's ▾ with Stop.
     const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 }, serviceWorkers: "block" });
     const page = await context.newPage();
@@ -1689,7 +1687,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await prompt(page).fill("walking");
     await bar.locator(".ai-go").click();
     const stop = bar.getByRole("button", { name: "Stop" });
-    const state = bar.locator(".ai-status > span:not([aria-hidden])");
+    // Round 6 (C7, C8): the seconds are on the canvas tag; the bar keeps the words and Stop.
+    const state = ed.locator(".ai-tag");
     await expect(stop).toBeVisible();
     for (const [ms, time] of [[0, /\b\d s$/], [11_000, /\b1\d s$/], [61_000, /\b1:1\d$/]] as const) {
       await page.clock.fastForward(ms);
@@ -1698,7 +1697,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
       await expect(stop).toBeInViewport({ ratio: 1 });
       const b = (await stop.boundingBox())!;
       expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
-      // The seconds show in full, never clipped to "Drawing…".
+      // The seconds show in full.
       expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       await expect(state).toBeInViewport({ ratio: 1 });
       expect(await tidy()).toEqual([]);

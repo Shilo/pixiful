@@ -328,7 +328,7 @@ test.describe("Generate round 6: phones", () => {
 });
 
 test.describe("Generate round 6: progress", () => {
-  test("the canvas tag names the scope, then the time while it runs (C8)", async ({ page }) => {
+  test("the bar keeps the words and Stop while it runs; the canvas tag names the scope, then the time (C7, C8)", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     const { gate, handle } = gated();
     await start(page, handle);
@@ -359,6 +359,10 @@ test.describe("Generate round 6: progress", () => {
     gate.hold = true;
     await generate(page, "a hat");
     await expect.poll(() => phase(page)).toBe("running");
+    // No "Drawing… N s" in the bar: the words stay and the button reads Stop.
+    await expect(ed.locator(".ai-bar .ai-status")).toHaveCount(0);
+    await expect(prompt(page)).toBeVisible();
+    await expect(ed.locator(".ai-stop")).toHaveAccessibleName("Stop");
     await page.clock.fastForward(3000);
     await expect(tag).toHaveText(new RegExp(`^${size[1]} × ${size[2]} · [34] s`));
     t = (await tag.boundingBox())!;

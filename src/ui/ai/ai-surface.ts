@@ -1727,15 +1727,7 @@ class Surface implements AiSurface {
       }
     } else if (phase === "running") {
       const run = this.run;
-      const seconds = run ? Math.floor((performance.now() - run.started) / 1000) : 0;
-      // Elapsed time only (no invented ETA): "14 s", then "1:12" for long Pro jobs. One word from the first frame.
-      const time = seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-      const pr = run?.progress;
-      const text = pr?.stage === "queued" && pr.queuePosition ? `${ordinal(pr.queuePosition)} in line · ${time}`
-        : pr?.stage === "queued" ? `Waiting in line… ${time}`
-        : pr?.fraction !== undefined ? `Drawing… ${Math.round(pr.fraction * 100)}%`
-        : `Drawing… ${time}`;
-      parts.push(status(text, "", h("span", { class: "ai-spin", "aria-hidden": "true" })));
+      // Round 6 (C7): no "Drawing… 12 s" in the bar; the words stay readable and the time is on the canvas tag.
       // The model that is drawing stays named where it was (H3); Stop takes Generate's place.
       // Its price stays beside Stop, which keeps Generate's width: nothing before them moves.
       // A double click on Generate must start one paid run, not start and stop it: Stop ignores presses for its first 600 ms.

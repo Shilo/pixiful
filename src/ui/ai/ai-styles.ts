@@ -93,16 +93,9 @@ const AI_STYLES = /* css */ `
 }
 .ai-status > span { overflow: hidden; text-overflow: ellipsis; }
 .ai-status > span[aria-hidden] { flex: none; display: inline-flex; overflow: visible; }
-/* "Drawing… 9 s", "… 10 s", "… 1:12": a steady width and figures, so nothing twitches every second. */
-.ai-bar[data-phase="running"] .ai-status { flex: none; inline-size: 18ch; }
 /* Stop stands where Generate stood, and the price and Apply (no words to flex) where they stand with words (round 5). */
 .ai-bar[data-phase="running"] .ai-stop { min-width: 84px; }
 .ai-rest > :is(.ai-fee, :is(.ai-go, .ai-stop):not(.ai-fee + *)) { margin-inline-start: auto; }
-/* Wide: the state sits at the field's end, as the ⚠ does, so the field and the chip keep their places (round 5). */
-@container pe (min-width: 641px) {
-  .ai-bar[data-phase="running"]:has(> :where(.ai-prompt:not([hidden]))) .ai-status { inline-size: calc(18ch + 12px); padding-inline-end: 12px; margin-inline-start: calc(-18ch - 18px); }
-  .bar .ai-bar[data-phase="running"] .ai-prompt { min-inline-size: calc(18ch + 60px); padding-inline-end: calc(18ch + 20px); }
-}
 .ai-status.ai-error { color: var(--pixiful-danger); }
 .ai-status.ai-error svg { flex: none; width: 16px; height: 16px; }
 .ai-spin {
@@ -212,8 +205,8 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar .ai-go { width: var(--pixiful-ctl); padding: 0; }
   .app:not(.ctx-top) .ai-bar .ai-go > svg { display: inline; }
   .app:not(.ctx-top) .ai-bar .ai-go .ai-label { display: none; }
-  /* Here the main button is the wand and Stop its own word; while it runs the state takes the price's room. */
-  .app:not(.ctx-top) .ai-label > .ai-ghost, .app:not(.ctx-top) .ai-bar[data-phase="running"] .ai-fee { display: none; }
+  /* Here the main button is the wand and Stop its own word. */
+  .app:not(.ctx-top) .ai-label > .ai-ghost { display: none; }
   .app:not(.ctx-top) .ai-bar .ai-plain { padding: 0 8px; }
   /* Results live in the bar alone: ‹ n of N ›, Before, Try again, Discard and Keep, never the words (ruling 1), centered so both ends match.
      One result has no ‹ ›: the words keep the room, as on a wide bar. */
@@ -221,9 +214,6 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar[data-phase="results"] { justify-content: center; }
   /* An error beside the field shrinks first: the words being fixed stay readable. */
   .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
-  /* While it runs the state keeps its seconds and Stop its word; the words, which can't change, give way (:has outranks the armed rule above). */
-  .app:not(.ctx-top) .ai-bar[data-phase="running"] .ai-status { inline-size: auto; flex: none; }
-  .app:not(.ctx-top) .ai-bar[data-phase="running"]:has(> .ai-prompt) .ai-prompt { min-inline-size: 0; }
   .app:not(.ctx-top) .ai-bar .ai-stop { margin-inline-start: auto; min-width: var(--pixiful-ctl); }
 }
 /* A phone: results are 40 px icons, the count "1/4" and Keep, at most 350 px, so the bar always docks (H1); the smallest drop ‹ ›. */
@@ -241,9 +231,8 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar:has(> .ai-act:not([hidden])) .ai-go { margin-inline-start: auto; }
 }
 @container pe (max-width: 300px) { .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(.ai-prev, .ai-next, .ai-prompt) { display: none; } }
-/* The smallest hosts: running shows the state, not the words; an armed chip keeps its ×; Discard drops its word. */
+/* The smallest hosts: an armed chip keeps its ×; Discard drops its word. */
 @container ai-bar (max-width: 330px) {
-  .ai-bar[data-phase="running"] .ai-prompt { display: none; }
   .ai-bar:has(> .ai-act:not([hidden])) .ai-fee { display: none; }
   .ai-bar:has(> .ai-act:not([hidden])) .ai-go { margin-inline-start: auto; }
 }
