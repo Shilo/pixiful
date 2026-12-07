@@ -469,6 +469,33 @@ describe("Canvas2DBackend underlay cache", () => {
     expect(shadowFills(log)).toBeGreaterThan(0);
   });
 
+  it("draws lean frames straight onto the screen, and builds its caches once it is no longer lean", () => {
+    const log: string[] = [];
+    const made: string[] = [];
+    let n = 0;
+    const b = new Canvas2DBackend(fakeCanvas("screen", log), () => {
+      const name = n++ === 1 ? "base" : `off${n}`;
+      made.push(name);
+      return fakeCanvas(name, log);
+    });
+    b.resize(800, 600);
+    b.lean = true;
+    for (const zoom of [8, 7.5]) {
+      log.length = 0;
+      b.drawPixels(makePlan(input({ zoom })));
+      // No base or strip cache: the bed and shadow go to the screen, strips through a freed pass.
+      expect(log.some((l) => l.startsWith("base.")), `zoom ${zoom}`).toBe(false);
+      expect(log.filter((l) => l === "screen.fillRect").length, `zoom ${zoom}`).toBeGreaterThan(0);
+      expect(log.filter((l) => l.startsWith("screen.drawImage(base)")), `zoom ${zoom}`).toEqual([]);
+    }
+    expect(made).toEqual(["off1", "base", "off3"]); // comp, base (never drawn), the lean strip pass
+    b.lean = false;
+    log.length = 0;
+    b.drawPixels(makePlan(input({ zoom: 7.5 })));
+    expect(shadowFills(log)).toBeGreaterThan(0);
+    expect(log).toContain("screen.drawImage(base)");
+  });
+
   it("leaves the context as a direct paint would, for the overlays drawn next", () => {
     const { b } = backend();
     const plan = makePlan(input({ grid: true }));

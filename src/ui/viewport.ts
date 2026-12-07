@@ -123,6 +123,11 @@ export class Viewport {
         // The top canvas may still hold the picture of the backend before (Canvas 2D).
         this.#vectorInk = true;
         if (!b.sharesTopCanvas) {
+          // A new bitmap even at the same size: Chromium then drops the buffers Canvas 2D presented
+          // on it (three screen-sized ones after the mount's stand-in frames); the transparent layer
+          // gets one again when this adoption's frame clears it (18-before-after.md, "Blank editor
+          // GPU memory").
+          if (canvas.width === w && canvas.height === h) canvas.width = 0;
           canvas.width = w;
           canvas.height = h;
         }

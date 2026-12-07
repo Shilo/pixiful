@@ -183,7 +183,7 @@ export class BackendLifecycle {
     host.setPrefetch(!asleep);
     // A GPU backend shows its canvas (an adopted spare context may have stood by hidden).
     gpu?.setVisible(true);
-    this.backend = asleep ? idleBackend(vector) : gpu ?? this.#makeCanvas2D();
+    this.backend = asleep ? idleBackend(vector) : gpu ?? this.#makeCanvas2D(promoting);
     // The promotion runs in idle time after the next frame is painted (a frame callback runs before
     // its paint), so pending input goes first; without `requestIdleCallback` (Safari) 50 ms later.
     // A gesture in progress puts it off again. Refused for good (software rendering, no WebGL 2),
@@ -194,6 +194,8 @@ export class BackendLifecycle {
       if (host.busy()) return schedule(promote);
       this.#promoting = false;
       this.#tryGpu();
+      // Not promoted (refused, or parked by now): Canvas 2D stays and builds its caches.
+      if (this.backend instanceof Canvas2DBackend) this.backend.lean = false;
       if (this.#gpuRefusal === "caveat" || this.#gpuRefusal === "unsupported") this.#gpuAllowed = false;
     };
     if ((this.#promoting = promoting && !gpu)) schedule(promote);
@@ -356,8 +358,10 @@ export class BackendLifecycle {
     (gpu.kind === "webgl2" ? this.#webgl2 : this.#webgpu)!.release(gpu, why);
   }
 
-  #makeCanvas2D(): RenderBackend {
+  /** `standIn`: until the WebGL 2 promotion, drawn without its screen-sized caches (`Canvas2DBackend.lean`). */
+  #makeCanvas2D(standIn = false): RenderBackend {
     const backend = this.#canvas2d();
+    if (standIn && backend instanceof Canvas2DBackend) backend.lean = true;
     backend.onRestored = () => this.#host.rebind();
     return backend;
   }

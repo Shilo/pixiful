@@ -157,6 +157,11 @@ export class Canvas2DBackend implements RenderBackend {
   private artDirty: Rect | "all" | null = "all";
   /** Disables strip drawing (the measured fallback and the old path, for comparisons). */
   stripsEnabled = true;
+  /**
+   * Draws each frame straight onto the top canvas, without the base and strip caches: set while
+   * this backend stands in for WebGL 2 until its promotion (`lifecycle.ts`), cleared if it stays.
+   */
+  lean = false;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -317,6 +322,7 @@ export class Canvas2DBackend implements RenderBackend {
     // Fractional zoom >= 1: the artwork (and onion) in exact strips; elsewhere a scaled drawImage.
     const strip = this.stripsEnabled && useStrips(plan);
     if (!strip) this.freeStrips();
+    if (this.lean) return this.drawUncached(plan, strip);
     const exactArt = strip ? this.updateStrips(plan) : null;
     if (!samePixels(this.basePlan, plan) || this.onionChanged) this.paintBase(this.baseCtx, plan);
     this.onionChanged = false;
@@ -331,8 +337,31 @@ export class Canvas2DBackend implements RenderBackend {
     this.paintTop(ctx, plan, exactArt);
   }
 
+  /**
+   * A `lean` frame, drawn straight onto the top canvas. The base and strip caches are two
+   * screen-sized GPU surfaces, and Chromium on Windows keeps a freed canvas's video memory in the
+   * GPU process, so caches a stand-in allocated for its few frames would stay counted after the
+   * promotion (docs/research/stack-refactor/18-before-after.md, "Blank editor GPU memory").
+   */
+  private drawUncached(plan: FramePlan, strip: boolean): void {
+    let strips: [StripMap, CanvasRenderingContext2D] | null = null;
+    if (strip) {
+      const map = new StripMap(plan);
+      const inter = this.makeCanvas().getContext("2d")!;
+      inter.canvas.width = plan.width;
+      inter.canvas.height = Math.max(1, map.r1 - map.r0);
+      strips = [map, inter];
+    }
+    this.paintBase(this.ctx, plan, strips);
+    this.paintTop(this.ctx, plan, null, strips);
+    if (strips) strips[1].canvas.width = strips[1].canvas.height = 0;
+  }
+
   /** Bed, artboard shadow, checker and onion: everything under the artwork. */
-  private paintBase(ctx: CanvasRenderingContext2D, plan: FramePlan): void {
+  private paintBase(
+    ctx: CanvasRenderingContext2D, plan: FramePlan,
+    strips: [StripMap, CanvasRenderingContext2D] | null = this.strips && StripMap.same(this.stripPlan, plan) ? [this.strips, this.inter!] : null,
+  ): void {
     const { width: W, height: H, zoom: z, panX, panY, theme } = plan;
     const dw = plan.docWidth * z;
     const dh = plan.docHeight * z;
@@ -355,14 +384,14 @@ export class Canvas2DBackend implements RenderBackend {
       // Onion skin sits under the current frame: neighbours show through empty pixels
       // only, so the frame being drawn always keeps its true colors.
       if (plan.onion && this.onion) {
-        if (this.strips && StripMap.same(this.stripPlan, plan)) drawStrips(ctx, this.onion, this.strips, { x: 0, y: 0, w: plan.docWidth, h: plan.docHeight }, this.inter!);
+        if (strips) drawStrips(ctx, this.onion, strips[0], { x: 0, y: 0, w: plan.docWidth, h: plan.docHeight }, strips[1]);
         else ctx.drawImage(this.onion, panX, panY, dw, dh);
       }
     }
   }
 
-  /** Artwork, pixel grid and edge hairline. */
-  private paintTop(ctx: CanvasRenderingContext2D, plan: FramePlan, exactArt: HTMLCanvasElement | null): void {
+  /** Artwork, pixel grid and edge hairline; `strips` draws the artwork in strips straight onto `ctx`. */
+  private paintTop(ctx: CanvasRenderingContext2D, plan: FramePlan, exactArt: HTMLCanvasElement | null, strips: [StripMap, CanvasRenderingContext2D] | null = null): void {
     const { width: W, height: H, zoom: z, panX, panY, theme } = plan;
     const dw = plan.docWidth * z;
     const dh = plan.docHeight * z;
@@ -372,11 +401,13 @@ export class Canvas2DBackend implements RenderBackend {
         // The strip-drawn artwork, copied 1:1 (it is transparent outside the artwork).
         const w = Math.ceil(x1) - x0, h = Math.ceil(y1) - y0;
         ctx.drawImage(exactArt, x0, y0, w, h, x0, y0, w, h);
-      } else ctx.drawImage(this.comp, panX, panY, dw, dh);
+      } else if (strips) drawStrips(ctx, this.comp, strips[0], { x: 0, y: 0, w: plan.docWidth, h: plan.docHeight }, strips[1]);
+      else ctx.drawImage(this.comp, panX, panY, dw, dh);
     }
     // Exact strips end each pixel on the device boundary the hit-testing mapping gives (the first
     // device pixel whose center is past it); the grid and the hairline follow the drawn pixels.
-    const at = (v: number) => (exactArt ? Math.ceil(v - 0.5) : v);
+    const exact = !!exactArt || !!strips;
+    const at = (v: number) => (exact ? Math.ceil(v - 0.5) : v);
     // Pixel grid once pixels are big enough to read individually.
     if (plan.grid) {
       ctx.fillStyle = theme.grid;
