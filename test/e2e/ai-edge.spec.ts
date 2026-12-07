@@ -711,7 +711,7 @@ test.describe("help around the prompt and the results", () => {
     await openTool(page);
     await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate, ≈ 1¢");
     await expect(ed(page).locator(".ai-fee")).toHaveText("≈ 1¢", { useInnerText: true });
-    await expect(ed(page).locator(".ai-go")).toHaveAttribute("data-tip", /≈\s1¢ per run/);
+    await expect(ed(page).locator(".ai-go")).toHaveAttribute("data-tip", /≈\s1¢\sper\srun/);
     await hostPage(page, "cost-pro", { ai: `(window.model.costHint = "≈ $0.08–0.15 per run", ${DEFAULT_AI})` });
     await openTool(page);
     const go = ed(page).locator(".ai-go");

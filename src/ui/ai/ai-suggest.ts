@@ -89,7 +89,8 @@ export function createSuggest(app: HTMLElement, input: HTMLTextAreaElement, pick
   const place = () => {
     if (!box.isConnected) return;
     const r = input.getBoundingClientRect();
-    box.style.minWidth = `${r.width}px`;
+    // As wide as its rows, from the field's start: never a wide empty panel over the art (round 6 QA, F13).
+    box.style.minWidth = `${Math.min(r.width, 240)}px`;
     box.style.maxHeight = box.style.overflowY = "";
     placeBeside(box, app, r, false);
     const a = app.getBoundingClientRect();

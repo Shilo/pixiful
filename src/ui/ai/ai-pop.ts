@@ -185,7 +185,7 @@ export function renderPop(s: PopSurface): void {
     const c = s.choice;
     const one = s.catalog.length === 1 && s.catalog[0]!.models.length > 1 && short(s.catalog[0]!.models.map((m) => m.label));
     const p = s.fee(null);
-    const about = c ? h("p", { class: "ai-about", id: "ai-model-about" }, line(c.model.description, p ? `${p}${c.def.costLabel ? "" : " per run"}` : c.model.costHint)) : null;
+    const about = c ? h("p", { class: "ai-about", id: "ai-model-about" }, line(c.model.description, p ? `${p}${c.def.costLabel ? "" : " per run"}` : c.model.costHint)) : null;
     if (one) {
       // One provider's tiers side by side ("Fast | Better | Best"), as every tool's segments are.
       const { def, models } = s.catalog[0]!;

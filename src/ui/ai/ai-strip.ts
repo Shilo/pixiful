@@ -22,11 +22,12 @@ export const STRIP_CSS = /* css */ `
   background: var(--pixiful-surface); border: 0.5px solid var(--pixiful-border); border-radius: 12px; box-shadow: var(--pixiful-shadow);
 }
 .ai-thumb {
-  flex: none; box-sizing: border-box; display: grid; width: 40px; height: 40px; padding: 3px; border-radius: 8px;
+  flex: none; box-sizing: border-box; display: grid; width: 40px; height: 40px; padding: 4px; border-radius: 8px;
   background: var(--pixiful-fill-2); cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 .ai-thumb canvas { width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; pointer-events: none; }
-.ai-thumb[aria-selected="true"] { box-shadow: inset 0 0 0 2px var(--pixiful-accent); }
+/* The current one: a ring clear of its art, as Animate's frame tile (round 6 QA, low). */
+.ai-thumb[aria-selected="true"] { outline: 2px solid var(--pixiful-accent); outline-offset: -1px; }
 .ai-thumb:focus-visible { outline: 2px solid var(--pixiful-accent); outline-offset: 1px; }
 @media (hover: hover) { .ai-thumb:hover { background: var(--pixiful-hover); } }
 @media (pointer: coarse) { .ai-thumb { width: 44px; height: 44px; } .ai-strip { max-width: min(calc(100% - 16px), 396px); } }

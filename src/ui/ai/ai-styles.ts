@@ -200,7 +200,8 @@ const AI_STYLES = /* css */ `
   background: var(--pixiful-ai-tag-background, var(--pixiful-surface-solid));
   box-shadow: var(--pixiful-ai-tag-shadow, var(--pixiful-shadow));
 }
-@media (forced-colors: active) { .ai-tag { border: 1px solid CanvasText; } }
+/* Forced colors drop the fills that draw these edges: a border keeps them (round 6 QA, low). */
+@media (forced-colors: active) { .ai-tag, .ai-bar .ai-prompt { border: 1px solid CanvasText; } }
 
 /* ---------------------------------------------------------------- rail: running and ready */
 .rail button[data-tool="generate"] { position: relative; }
@@ -211,8 +212,9 @@ const AI_STYLES = /* css */ `
 }
 .rail button[aria-pressed="true"][data-ai-state="running"] .ai-badge { border-top-color: var(--pixiful-on-accent); border-right-color: var(--pixiful-on-accent); }
 .rail button[data-ai-state="ready"] .ai-badge::after {
-  content: ""; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--pixiful-label-2); box-shadow: 0 0 0 2px var(--pixiful-surface-solid);
+  /* 10 px of label with a 2 px surface gap: it reads on the active blue button and on the surface (round 6 QA, low). */
+  content: ""; position: absolute; top: 3px; right: 3px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--pixiful-label); box-shadow: 0 0 0 2px var(--pixiful-surface-solid);
 }
 @media (prefers-reduced-motion: no-preference) {
   .rail button.ai-reveal { animation: pe-in 200ms var(--pixiful-spring); }

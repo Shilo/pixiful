@@ -702,3 +702,30 @@ test.describe("Generate round 6 QA: asking for words", () => {
     await expect(field).not.toHaveAttribute("placeholder", ask);
   });
 });
+
+test.describe("Generate round 6 QA: polish", () => {
+  test("the Try one list is as wide as its rows, not the field; in forced colors the field keeps an edge (F13, low)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    const ed = shadow(page);
+    await prompt(page).click();
+    const list = ed.locator(".ai-suggest");
+    await expect(list).toBeVisible();
+    const l = (await list.boundingBox())!, f = (await prompt(page).boundingBox())!;
+    expect(f.width).toBeGreaterThan(500);
+    expect(l.width).toBeLessThan(f.width * 0.75);
+    await page.emulateMedia({ forcedColors: "active" });
+    expect(await prompt(page).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
+  });
+
+  test("the current thumbnail's ring is an outline clear of its art (low)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    const ed = shadow(page);
+    await generate(page, "a red apple");
+    await ed.getByRole("button", { name: "Try again" }).click();
+    const cur = ed.locator('.ai-strip .ai-thumb[aria-selected="true"]');
+    await expect(cur).toBeVisible();
+    expect(await cur.evaluate((el) => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth, getComputedStyle(el).paddingTop])).toEqual(["solid", "2px", "4px"]);
+  });
+});

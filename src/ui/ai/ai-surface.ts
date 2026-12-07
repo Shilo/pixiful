@@ -2087,7 +2087,7 @@ class Surface implements AiSurface {
     if (!c) return "";
     const n = this.parts();
     const fee = this.fee();
-    const line = fee ? `${fee}${c.def.costLabel ? "" : " per run"}` : (this.action ?? c.model).costHint ?? `Billed by ${c.def.label}`;
+    const line = fee ? `${fee}${c.def.costLabel ? "" : " per run"}` : (this.action ?? c.model).costHint ?? `Billed by ${c.def.label}`;
     return n > 1 ? `${line} · Runs in ${n} parts` : line;
   }
 

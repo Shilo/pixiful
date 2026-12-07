@@ -831,7 +831,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 }
 .tip-name { font-weight: 600; }
 .tip kbd { font: inherit; opacity: 0.7; }
-.tip-about { flex-basis: 100%; opacity: 0.8; }
+.tip-about { flex-basis: 100%; opacity: 0.8; text-wrap: pretty; }
 
 /* ---------------------------------------------------------------- options popover */
 .options-pop { display: grid; gap: 2px; padding: 2px; width: 280px; max-width: 100%; }

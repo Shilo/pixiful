@@ -1210,7 +1210,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(models.nth(2)).toHaveAccessibleName("Best");
     await expect(models.nth(2)).toHaveAttribute("aria-checked", "true");
     await expect(models.nth(2)).toHaveAttribute("data-tip", /≈\s8–15¢/);
-    await expect(ed.locator("#ai-model-about")).toHaveText(/^The most detail, and slowest\..* · ≈\s8–15¢ per run$/);
+    await expect(ed.locator("#ai-model-about")).toHaveText(/^The most detail, and slowest\..* · ≈\s8–15¢\sper\srun$/);
     // One Tab stop for the model choice; arrows move and choose (A1); Esc goes back to the ▾ that opened it (A3; round 6, D12: the one door).
     expect(await models.evaluateAll((els) => els.map((el) => (el as HTMLElement).tabIndex))).toEqual([-1, -1, 0]);
     await page.keyboard.press("Escape");
