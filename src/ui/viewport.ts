@@ -678,6 +678,9 @@ export class Viewport {
       this.frameReq = 0;
     }
     this.source.clearKept(this.backend);
+    // A lost WebGL context awaiting its restore is released here, as when parked: a new one on show
+    // counts as that restore (one of its `LOSS_RETRIES`).
+    if (this.gpu?.kind === "webgl2" && this.loss.lost) this.loss.onRestored();
     if (this.backend !== this.gpu) this.backend.destroy();
     this.gpu?.destroy();
     // A suspended editor frees its context: none is kept spare for the next editor.
