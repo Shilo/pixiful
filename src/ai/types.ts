@@ -53,6 +53,12 @@ export interface AiOptionInfo {
   readonly hint?: string;
   /** Shown only while the option `option` (of the same model or action) has one of `values`; an older editor shows it always. */
   readonly when?: { readonly option: string; readonly values: readonly (boolean | number | string)[] };
+  /**
+   * A model option for only these requests, because only their endpoints take it: "create" (nothing
+   * sent to change), "selection" (a box, sent with its mask) or "layer" (a layer or the whole picture
+   * sent without a box). Elsewhere it is hidden and not sent. Absent: every request.
+   */
+  readonly scopes?: readonly AiScope[];
 }
 
 /**

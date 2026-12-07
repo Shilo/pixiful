@@ -82,6 +82,12 @@ describe("PixelLab models", () => {
     const models = createPixelLabProvider(KEY).models({ signal: new AbortController().signal, fetch: fetch }) as readonly any[];
     expect(models.map((m) => m.id)).toEqual(["pixel-art", "pixel-art-pro-flash", "pixel-art-pro"]);
     expect(models.map((m) => m.label)).toEqual(["Fast", "Better", "Best"]);
+    // A model option shows only for the requests whose endpoint takes it: style words for a create or a box (the layer edit takes none), Color limit for a create, Keep its colors for a layer edit.
+    expect(models.map((m) => Object.fromEntries((m.options ?? []).map((o: any) => [o.id, o.scopes])))).toEqual([
+      { outline: ["create", "selection"], detail: ["create", "selection"], view: ["create", "selection"], direction: ["create", "selection"] },
+      { maxColors: ["create"], keepColors: ["layer"] },
+      { maxColors: ["create"] },
+    ]);
     // A Pixel art edit goes up to 256: a box inpaints the 200 × 200 around it, or uses edit-image-pixen when larger.
     expect(models[0].editLimits).toEqual({ maxWidth: 256, maxHeight: 256 });
     expect(models[1].description).toMatch(/PixelLab gallery/);

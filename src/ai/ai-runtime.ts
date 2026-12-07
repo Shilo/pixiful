@@ -573,6 +573,14 @@ export class AiRuntime {
     return { plan: { scope, layerId: art ?? ed.activeLayerId, target, ...(limits && { limits }), prompt, count, needsSource } };
   }
 
+  /** A model's option values without the ones its options declare for other requests (`scopes`). */
+  private forScope(model: AiModelInfo, scope: AiScope, values: NonNullable<AiStartParams["options"]>): AiStartParams["options"] {
+    return Object.fromEntries(Object.entries(values).filter(([id]) => {
+      const s = model.options?.find((o) => o.id === id)?.scopes;
+      return !Array.isArray(s) || s.includes(scope);
+    }));
+  }
+
   /** The active frame and the one after it (insert "between"), or undefined on the last frame. */
   private keyframes(): string[] | undefined {
     const ed = this.editor;
@@ -644,7 +652,8 @@ export class AiRuntime {
       // An action that keeps its own colors decides itself whether to use the palette (Reduce colors' My palette), whatever Colors says.
       ...((paletteMode === "document" || action?.palette === "keep") && colors.length && { palette: { colors, strict: model.palette === "enforce" } }),
       count: plan.count,
-      ...(params.options && { options: params.options }),
+      // A whole picture without a box goes out as a layer edit, so it gets a layer edit's options.
+      ...(params.options && { options: action ? params.options : this.forScope(model, !source ? "create" : mask && model.edit === "mask" ? "selection" : "layer", params.options) }),
     };
     const optSize = action?.size === "options" ? { width: Number(params.options?.width) || 0, height: Number(params.options?.height) || 0 } : null;
     const size = optSize && optSize.width > 0 && optSize.height > 0 ? optSize : request.size;

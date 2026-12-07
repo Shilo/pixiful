@@ -85,6 +85,7 @@ export interface PopSurface {
   moreOpen: boolean;
   lastParams: unknown;
   root(): ShadowRoot | Document;
+  modelOptions(): readonly AiOptionInfo[];
   actions(): AiActionInfo[];
   refusal(a: AiActionInfo): string | null;
   choose(c: Choice): void;
@@ -197,7 +198,8 @@ export function renderPop(s: PopSurface): void {
       }
       out.push(group);
     }
-    const modelOptions = c?.model.options ?? [];
+    // Only the options this request sends (a model's style words don't reach a whole-layer edit).
+    const modelOptions = s.modelOptions();
     if (modelOptions.length) {
       // The model's settings stay folded: most people only describe what they want.
       const open = s.optionsOpen;

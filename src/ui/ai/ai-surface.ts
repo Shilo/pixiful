@@ -1326,12 +1326,28 @@ class Surface implements AiSurface {
     if (this.palette === "keep" && this.action?.palette !== "keep") out.push("AI's colors");
     const a = this.action;
     const values = a ? this.values : this.modelValues;
-    for (const o of (a ? a.options : this.choice?.model.options) ?? []) {
+    for (const o of (a ? a.options : this.modelOptions()) ?? []) {
       const v = values[o.id];
       if (v === undefined || v === o.default) continue;
       out.push(o.type === "boolean" ? (v ? o.label : `No ${o.label.toLowerCase()}`) : o.type === "choice" ? o.choices?.find((c) => c.value === v)?.label ?? String(v) : `${o.label} ${v}`);
     }
     return out;
+  }
+
+  /** The chosen model's options that change what it would send now: one declared for other requests (`scopes`) is hidden. */
+  private modelOptions(): readonly AiOptionInfo[] {
+    const list = this.choice?.model.options ?? [];
+    if (!list.some((o) => Array.isArray(o.scopes))) return list;
+    let scope: AiScope | undefined;
+    try {
+      const t = this.runtime?.target();
+      scope = this.scope() ?? t?.scope;
+      // A whole picture without a box goes out as a layer edit (see AiOptionInfo.scopes).
+      if (scope === "selection" && (!t?.selection || this.choice?.model.edit !== "mask")) scope = "layer";
+    } catch {
+      // No target (no layers): every option shows.
+    }
+    return list.filter((o) => !scope || !Array.isArray(o.scopes) || o.scopes.includes(scope));
   }
 
   /** A model's name with its provider ("PixelLab · Fast"), unless the model's own name says it. */

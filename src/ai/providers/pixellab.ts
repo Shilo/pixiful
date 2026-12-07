@@ -76,6 +76,7 @@ const VIEWS: readonly Pick[] = [["side", "Side"], ["low top-down", "Top-down"], 
 const VIEW = choice("view", "View", VIEWS, "The camera angle.");
 const FACING = choice("direction", "Facing", DIRECTIONS, "Which way the subject faces.");
 
+/** Pixel art's style words: its create and box endpoints take them; the layer edit (edit-image-pixen) takes none. */
 const STYLE: readonly AiOptionInfo[] = [
   choice("outline", "Outline", [
     ["single color black outline", "Black outline"], ["single color outline", "Colored outline"],
@@ -84,10 +85,12 @@ const STYLE: readonly AiOptionInfo[] = [
   choice("detail", "Detail", [["low detail", "Simple"], ["medium detail", "Medium"], ["highly detailed", "Detailed"]]),
   VIEW,
   FACING,
-];
+].map((o) => ({ ...o, scopes: ["create", "selection"] }));
 
 /** `target_palette.max_colors` (2–64), on every endpoint that takes a target palette. */
 const COLOR_LIMIT = choice("maxColors", "Color limit", ["2", "4", "8", "16", "32", "64"], "At most this many colors in the result.", "", "No limit");
+/** A model's Color limit: only its create endpoints take a target palette (the edits and inpaints don't). */
+const CREATE_COLOR_LIMIT: AiOptionInfo = { ...COLOR_LIMIT, scopes: ["create"] };
 
 const DITHERING = choice("dithering", "Dithering", ["none", ["2x2", "2×2"], ["4x4", "4×4"], ["8x8", "8×8"]], undefined, "none");
 
@@ -374,8 +377,8 @@ const MODELS: readonly AiModelInfo[] = [
     maxPromptLength: 2000,
     actions: withPixelate(pixelatePro("≈ $0.03")),
     options: [
-      COLOR_LIMIT,
-      { id: "keepColors", label: "Keep its colors", type: "boolean", default: false, hint: "When changing a picture, keeps to the colors already in it." },
+      CREATE_COLOR_LIMIT,
+      { id: "keepColors", label: "Keep its colors", type: "boolean", default: false, hint: "Keeps to the colors already in the layer.", scopes: ["layer"] },
     ],
     costHint: "≈ $0.02–0.04 per image",
     timeoutMs: JOB_TIMEOUT,
@@ -393,7 +396,7 @@ const MODELS: readonly AiModelInfo[] = [
     maxCount: 64,
     maxPromptLength: 2000,
     actions: withPixelate(pixelatePro("≈ $0.16")),
-    options: [COLOR_LIMIT],
+    options: [CREATE_COLOR_LIMIT],
     costHint: "≈ $0.08–0.15 per run",
     timeoutMs: JOB_TIMEOUT,
   },

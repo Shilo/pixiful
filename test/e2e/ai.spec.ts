@@ -350,12 +350,23 @@ test.describe("Generate tool", () => {
     await setUpKey(page, "PixelLab", KEY);
     const ed = shadow(page);
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe a change to this layer");
+    // A layer edit (edit-image-pixen) takes none of Fast's style words: no Options to set that wouldn't be sent.
+    const trigger = ed.getByRole("button", { name: "Tool options" }).first();
+    await trigger.click();
+    await expect(ed.getByRole("radio", { name: "Fast", exact: true })).toBeVisible();
+    await expect(ed.locator("#ai-options")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     const panel = ed.getByRole("complementary", { name: "Layers" });
     if (!(await panel.isVisible())) await ed.getByRole("button", { name: "Layers", exact: true }).click();
     await panel.getByRole("button", { name: "New layer", exact: true }).click();
     await ed.locator(".stage canvas").focus();
     await page.keyboard.press("p");
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe a change to the whole picture");
+    // The whole picture without a box goes out as the same layer edit: still none.
+    await trigger.click();
+    await expect(ed.getByRole("radio", { name: "Fast", exact: true })).toBeVisible();
+    await expect(ed.locator("#ai-options")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await generate(page, "make it night");
     await ed.getByRole("button", { name: "Keep" }).click();
     // The picture as seen went out, and the change came back as a new layer.

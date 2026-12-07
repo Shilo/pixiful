@@ -190,6 +190,22 @@ describe("runs", () => {
     expect(ed.doc.cel(ed.activeLayerId, ed.activeFrameId).get(3, 3)).toBe(RED);
   });
 
+  it("sends a model option only for the requests it is declared for (scopes)", async () => {
+    const model = { ...pixelModel, options: [{ id: "limit", label: "Color limit", type: "choice" as const, choices: [{ value: "4", label: "4" }], scopes: ["create"] as const },
+      { id: "keep", label: "Keep its colors", type: "boolean" as const, scopes: ["layer"] as const }, { id: "any", label: "Any", type: "boolean" as const }] };
+    const { rt, ed, params, fake } = setup({ models: [model] });
+    const options = { limit: "4", keep: true, any: true };
+    rt.commit(await rt.start(params({ model, options })).done, 0);
+    expect(fake.runs[0]!.options).toEqual({ limit: "4", any: true });
+    paint(ed, 1, 1);
+    await rt.start(params({ model, options })).done;
+    expect(fake.runs[1]!.options).toEqual({ keep: true, any: true });
+    // A box goes out with its mask: neither.
+    ed.setSelection(Selection.rect(16, 16, { x: 0, y: 0, w: 4, h: 4 }));
+    await rt.start(params({ model, options })).done;
+    expect(fake.runs[2]!.options).toEqual({ any: true });
+  });
+
   it("re-snaps results without a request", async () => {
     const { rt, params, fake } = setup({ result: (req) => ({ images: [{ image: { width: req.size.width, height: req.size.height, data: subjectData(req.size.width, req.size.height) }, fit: "exact" }] }) });
     const out = await rt.start(params()).done;
