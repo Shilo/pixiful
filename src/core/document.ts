@@ -1,4 +1,5 @@
 import { PixelBuffer, clipRect, unionRect, type Rect } from "./buffer.js";
+import { shareBuffer, unshare } from "./buffer-share.js";
 import { blendOver, type Color } from "./color.js";
 import { compositeInto, type CompositeSource } from "./composite.js";
 import { History, type ChangeSummary, type Command, type HistoryOptions } from "./history.js";
@@ -191,11 +192,15 @@ export class PixelDocument {
     throw new MemoryBudgetError(`${what} would use ${mb(next)} of pixel memory (limit ${mb(this.maxLiveBytes)}). Use a smaller canvas, or fewer layers or frames.`);
   }
 
-  /** The cel buffer for a layer/frame pair, created empty on first access. */
+  /**
+   * The cel buffer for a layer/frame pair, created empty on first access, for writing: a snapshot
+   * that still shares its memory takes its own copy first. Readers use `peekCel`.
+   */
   cel(layerId: string, frameId: string): PixelBuffer {
     const k = PixelDocument.key(layerId, frameId);
     let b = this.cels.get(k);
-    if (!b) {
+    if (b) unshare(b);
+    else {
       this.assertBudget(this.width * this.height * 4, "Drawing on this layer");
       b = new PixelBuffer(this.width, this.height);
       this.cels.set(k, b);
@@ -203,25 +208,27 @@ export class PixelDocument {
     return b;
   }
 
-  /** An independent copy (layers, frames, palette, pixels) without history, for exporting. */
   /**
-   * A frozen copy of the document. With `committed`, pixels of edits still in
-   * progress (an open stroke, a floating paste preview) are left out, so the
-   * copy matches the undo history exactly.
+   * A frozen copy of the document (layers, frames, palette, pixels) without history, for saving and
+   * exporting. With `committed`, pixels of edits still in progress (an open stroke, a floating
+   * paste preview) are left out, so the copy matches the undo history exactly.
+   *
+   * Cels are copy-on-write (src/core/buffer-share.ts): the copy shares their memory until either
+   * document writes a cel through `cel()`, which copies that cel first. Cels of open edits, which
+   * are written without `cel()`, are copied now.
    */
   snapshot(opts: { committed?: boolean } = {}): PixelDocument {
     const copy = new PixelDocument({ width: this.width, height: this.height, palette: this.palette, history: { maxBytes: 0 } });
     copy._restore(this.layers.map((l) => ({ ...l })), this.frames.map((f) => ({ ...f })));
     copy.origin = this.origin;
     copy.draftRecords = new Map(this.draftRecords);
+    const open = new Map([...this.openEdits].map((e) => [PixelDocument.key(e.layerId, e.frameId), e]));
     for (const [k, b] of this.cels) {
       const [l, f] = k.split("/") as [string, string];
-      if (this.layer(l) && this.frame(f)) copy._setCel(l, f, b.clone());
-    }
-    if (opts.committed) {
-      for (const e of this.openEdits) {
-        if (copy.layer(e.layerId) && copy.frame(e.frameId)) copy.cel(e.layerId, e.frameId).data.set(e.original);
-      }
+      if (!this.layer(l) || !this.frame(f)) continue;
+      const e = open.get(k);
+      const data = e && (opts.committed ? e.original.slice() : b.data.slice());
+      copy._setCel(l, f, data ? new PixelBuffer(b.width, b.height, data as Uint32Array<ArrayBuffer>) : shareBuffer(b));
     }
     return copy;
   }
@@ -514,7 +521,7 @@ export class PixelDocument {
       () => {
         if (!bufs) {
           this.assertBudget(this.frames.filter((f) => this.hasCel(id, f.id)).length * celBytes, "Duplicating this layer");
-          bufs = this.frames.filter((f) => this.hasCel(id, f.id)).map((f) => [f.id, this.cel(id, f.id).clone()] as const);
+          bufs = this.frames.filter((f) => this.hasCel(id, f.id)).map((f) => [f.id, this.peekCel(id, f.id)!.clone()] as const);
         }
         this.layers.splice(idx + 1, 0, copy);
         for (const [fid, b] of bufs) this.cels.set(PixelDocument.key(copy.id, fid), b);
@@ -649,7 +656,7 @@ export class PixelDocument {
       () => {
         if (!copies) {
           if (src) this.assertBudget(this.layers.filter((l) => this.hasCel(l.id, src.id)).length * celBytes, "Duplicating this frame");
-          copies = src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).map((l) => [l.id, this.cel(l.id, src.id).clone()] as const) : [];
+          copies = src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).map((l) => [l.id, this.peekCel(l.id, src.id)!.clone()] as const) : [];
         }
         this.frames.splice(afterIndex + 1, 0, frame);
         for (const [lid, b] of copies) this.cels.set(PixelDocument.key(lid, frame.id), b);
