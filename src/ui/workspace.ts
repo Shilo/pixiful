@@ -718,6 +718,8 @@ export class Workspace {
   layoutRequest: { always: boolean; refit: boolean; refitIfPending: boolean; reconsiderLauncher: boolean } | null = null;
   /** The layout inputs the chrome was last laid out with (see layoutKey). */
   lastLayoutKey = "";
+  /** The chrome as the last layout pass left it (see layoutSignature). */
+  layoutSignature = "";
 
   /**
    * Brings the UI up to date with the editor. The chrome always follows; `parts` (render-plan.ts)

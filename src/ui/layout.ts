@@ -2,7 +2,7 @@
  * Measured chrome layout: observers, the layout request, docking of bars and panels, toast placement
  * and the artwork refit. layoutChrome stays a workspace method that callers go through.
  */
-import { h } from "./dom.js";
+import { h, setData, setProp, setStyle } from "./dom.js";
 import { ANIMATE_PANEL, LAYERS_PANEL, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelSurface } from "./panels.js";
 import { findSafeArea, fitScale, type Box, type FitRoom } from "./fit.js";
 import { placeToast } from "./toast.js";
@@ -28,7 +28,9 @@ export function observeChrome(ws: Workspace): void {
   let layoutNeeded = false;
   const pass = () => {
     LayersPanel.fitLayerPanelOnce(ws);
-    ws.layoutChrome();
+    // A resize the last pass caused (or one that left every group as that pass left it) has
+    // nothing to lay out: the pass would measure the same chrome and write it back unchanged.
+    if (ws.panelPopover || layoutSignature(ws) !== ws.layoutSignature) ws.layoutChrome();
     for (const { surface } of ws.dockablePanels) surface.syncResizeHandle?.();
   };
   const schedule = (layout: boolean) => {
@@ -204,7 +206,7 @@ export function syncPanelChip(ws: Workspace, surface: PanelSurface, chip: HTMLBu
 export function restoreOverflow(ws: Workspace): void {
   for (const restore of ws.overflowRestores) restore();
   ws.overflowRestores.length = 0;
-  ws.els.overflow.hidden = true;
+  setProp(ws.els.overflow, "hidden", true);
 }
 
 /** A host shorter than its controls uses a scrollable dock with the same live controls. */
@@ -258,6 +260,7 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
   const room: FitRoom = { bounds, obstacles: [] };
   const placed = new Map<HTMLElement, Box>();
   const panelMaxHeights = new Map<HTMLElement, number>();
+  const rightLane = new Set<HTMLElement>();
   const add = (el: HTMLElement, box: Box | null) => {
     if (!box) return false;
     placed.set(el, box);
@@ -281,15 +284,16 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
     const chips = launcherCandidates.slice(0, Math.max(0, i - fallbacks.length)).map(({ chip }) => chip);
     placed.clear();
     panelMaxHeights.clear();
+    rightLane.clear();
     room.obstacles = [...fixed];
-    app.classList.remove("rail-2col");
+    if (app.classList.contains("rail-2col")) app.classList.remove("rail-2col");
     for (const cls of fallbacks) app.classList.toggle(cls, variant.includes(cls));
     const toolsSmall = variant.includes("tools-collapsed");
     const colorsSmall = variant.includes("short");
-    e.frameActions.hidden = !ws.timelineShown || !FramesPanel.frameMenuItems(ws).length;
+    setProp(e.frameActions, "hidden", !ws.timelineShown || !FramesPanel.frameMenuItems(ws).length);
     if (e.frames.scrollWidth > e.frames.clientWidth + 1) {
-      app.classList.add("tl-compact");
-      e.frameActions.hidden = !ws.timelineShown || !FramesPanel.frameMenuItems(ws).length;
+      if (!app.classList.contains("tl-compact")) app.classList.add("tl-compact");
+      setProp(e.frameActions, "hidden", !ws.timelineShown || !FramesPanel.frameMenuItems(ws).length);
     }
     const palette = visible(e.palette);
     const rail = visible(e.rail);
@@ -315,7 +319,7 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
       const separation = compact ? gap : 12;
       const h = Math.max(tw.height, pw.height);
       const pair = { width: pw.width + separation + tw.width, height: h };
-      zoom.dataset.density = "compact";
+      setData(zoom, "density", "compact");
       const leftInset = toolsSmall && rail ? e.rail.offsetWidth + gap : 0;
       const rightInset = visible(zoom) ? zoom.offsetWidth + gap : 0;
       const withNeighbors = { ...room, bounds: { ...bounds, x0: bounds.x0 + leftInset, x1: bounds.x1 - rightInset } };
@@ -326,7 +330,7 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
         // compacting the timeline and letting the swatch strip scroll.
         const wasCompact = app.classList.contains("tl-compact");
         app.classList.add("tl-compact");
-        e.frameActions.hidden = !ws.timelineShown || !FramesPanel.frameMenuItems(ws).length;
+        setProp(e.frameActions, "hidden", !ws.timelineShown || !FramesPanel.frameMenuItems(ws).length);
         tw = size(frames);
         const width = Math.min(pw.width, bounds.x1 - bounds.x0 - separation - tw.width);
         if (width >= pw.width * 0.7) {
@@ -335,7 +339,7 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
         }
         if (!group && !wasCompact) {
           app.classList.remove("tl-compact");
-          e.frameActions.hidden = !ws.timelineShown || !FramesPanel.frameMenuItems(ws).length;
+          setProp(e.frameActions, "hidden", !ws.timelineShown || !FramesPanel.frameMenuItems(ws).length);
         }
       }
       if (group) {
@@ -383,7 +387,7 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
       for (const edge of [bounds.y1, nextRow]) {
         if (edge - height < bounds.y0) continue;
         for (const density of ["full", "no-coords", "no-fit", "compact"]) {
-          zoom.dataset.density = density;
+          setData(zoom, "density", density);
           const width = Math.ceil(zoom.getBoundingClientRect().width);
           at = dock(room, { width, height }, "bottom", bounds.x1, edge - height);
           if (at) break;
@@ -393,7 +397,9 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
       const paletteBox = placed.get(e.palette);
       if (at) add(zoom, at);
       else if (paletteBox) {
-        e.paletteZoom.hidden = false;
+        // Measured out of the flow, as at the start of the pass.
+        setStyle(e.paletteZoom, "position", "absolute");
+        setProp(e.paletteZoom, "hidden", false);
         const paletteMin = e.palette.offsetWidth - e.quick.offsetWidth + e.paletteZoom.offsetWidth + 2;
         foldZoom = paletteMin <= paletteBox.x1 - paletteBox.x0;
         if (!foldZoom) {
@@ -421,7 +427,7 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
       const docked = dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0);
       if (docked) panelMaxHeights.set(surface.element, docked.maxHeight);
       // Side panels live in the right lane whatever their shape (zen mode reveals them from there).
-      surface.element.dataset.dockEdge = "right";
+      rightLane.add(surface.element);
       ok = add(surface.element, docked?.rect ?? null) && ok;
     }
     feasible = ok;
@@ -434,22 +440,27 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
   const overflow = !feasible || (selectionNeedsDock && !visible(e.quickOptions) && !visible(e.optionsMore));
   // In the scrollable dock or a palette too narrow for its button, use the Colors sheet.
   const zoomInColorsSheet = visible(zoom) && visible(e.palette) && (overflow || (!placed.has(zoom) && !foldZoom));
-  app.toggleAttribute("data-zoom-in-colors", zoomInColorsSheet);
-  zoom.hidden = overflow || !placed.has(zoom);
-  e.paletteZoom.hidden = overflow || !foldZoom;
-  e.paletteZoom.style.removeProperty("position");
+  if (app.hasAttribute("data-zoom-in-colors") !== zoomInColorsSheet) app.toggleAttribute("data-zoom-in-colors", zoomInColorsSheet);
+  setProp(zoom, "hidden", overflow || !placed.has(zoom));
+  setProp(e.paletteZoom, "hidden", overflow || !foldZoom);
+  setStyle(e.paletteZoom, "position", null);
+  // Side panels live in the right lane whatever their shape (zen mode reveals them from there).
+  for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-dock-edge]")) if (!rightLane.has(panel)) setData(panel, "dockEdge", undefined);
+  for (const panel of rightLane) setData(panel, "dockEdge", "right");
+  // Groups whose docking does not change their size kept it while measuring: undock those not placed.
+  for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-docked]")) if (overflow || !placed.has(panel)) setData(panel, "docked", undefined);
   if (overflow) {
     useOverflow(ws);
     return;
   }
   if (selectionNeedsDock) e.options.dataset.launcher = "";
   for (const [panel, rect] of placed) {
-    panel.dataset.docked = "";
-    panel.style.setProperty("--pixiful-dock-x", rect.x0 + "px");
-    panel.style.setProperty("--pixiful-dock-y", rect.y0 + "px");
-    panel.style.setProperty("--pixiful-dock-width", (rect.x1 - rect.x0) + "px");
+    setData(panel, "docked", "");
+    setStyle(panel, "--pixiful-dock-x", rect.x0 + "px");
+    setStyle(panel, "--pixiful-dock-y", rect.y0 + "px");
+    setStyle(panel, "--pixiful-dock-width", (rect.x1 - rect.x0) + "px");
     const maxHeight = panelMaxHeights.get(panel);
-    if (maxHeight !== undefined) panel.style.maxHeight = `${maxHeight}px`;
+    if (maxHeight !== undefined) setStyle(panel, "max-height", `${maxHeight}px`);
   }
   for (const { panel, surface, chip } of ws.dockablePanels) {
     syncPanelChip(ws, surface, chip, placed.has(chip));
@@ -466,7 +477,10 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
     const { panel, size } = ws.panelPopover;
     const shown = panel.enabled && panel.available;
     const eligible = shown && panel.canUseLauncher;
-    if (!reconsiderLauncher && eligible && size === [app.clientWidth, app.clientHeight].join("/")) return;
+    if (!reconsiderLauncher && eligible && size === [app.clientWidth, app.clientHeight].join("/")) {
+      ws.layoutSignature = "";
+      return;
+    }
     const focused = !!ws.root.activeElement && !!ws.popover?.contains(ws.root.activeElement);
     while (ws.popover) Popovers.closePopover(ws);
     if (focused && eligible) panel.chip?.focus({ preventScroll: true });
@@ -494,22 +508,26 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   app.classList.toggle("animating", timelineOpen);
   app.classList.toggle("ctx-live", !!(ws.editor.selection || ws.editor.floating));
   // Every measured class and position is cleared first, so each measurement sees the uncollapsed chrome.
-  app.classList.remove("ctx-tight", "ctx-below", "zen-tight", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "tools-collapsed", "tl-compact", "short", "ctx-top");
-  for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-docked]")) delete panel.dataset.docked;
-  for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-dock-edge]")) delete panel.dataset.dockEdge;
+  // Only what is set is cleared (a class list write is a mutation even when it removes nothing).
+  const measured = MEASURED_CLASSES.filter((cls) => app.classList.contains(cls));
+  if (measured.length) app.classList.remove(...measured);
+  // Docking sets a group's width (and a side panel's height): undock to measure. Zoom and the panel
+  // launchers are the same size docked or not, so they keep it until the pass knows where they go.
+  for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-docked]:not(.zoombar, .panel-chip)")) delete panel.dataset.docked;
   for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-launcher]")) delete panel.dataset.launcher;
   for (const v of ["--pixiful-host-ctx-top", "--pixiful-host-ctx-x", "--pixiful-protected-bottom", "--pixiful-save-max"]) app.style.removeProperty(v);
   ws.protectedChromeBottom = 0;
   for (const { panel, surface } of ws.dockablePanels) {
-    if (panel.definition.kind === "side") surface.element.style.removeProperty("max-height");
+    if (panel.definition.kind === "side") setStyle(surface.element, "max-height", null);
   }
   const ar = app.getBoundingClientRect();
   const ctx = e.options;
   const zoom = e.zoomBar;
   // Measure the palette without its Zoom button in the flow, keeping focus on it if open.
-  e.paletteZoom.style.position = "absolute";
-  zoom.hidden = false;
-  zoom.dataset.density = "full";
+  // A hidden button is out of the flow already.
+  if (!e.paletteZoom.hidden) setStyle(e.paletteZoom, "position", "absolute");
+  setProp(zoom, "hidden", false);
+  setData(zoom, "density", "full");
   const px = (n: number) => Math.round(n) + "px";
 
   let gap = 8;
@@ -534,8 +552,8 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   }
   const bottomOf = (...groups: HTMLElement[]) => Math.max(0, ...groups.filter((group) => group.offsetHeight).map((group) => group.getBoundingClientRect().bottom - ar.top));
   const hostBar = e.hostControls;
-  hostBar.style.removeProperty("left");
-  hostBar.style.removeProperty("top");
+  setStyle(hostBar, "left", null);
+  setStyle(hostBar, "top", null);
   const hostTop = !!hostBar.offsetHeight;
   const hostBounds = hostBar.getBoundingClientRect();
   const sidesBottom = bottomOf(lead, trail);
@@ -684,6 +702,21 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
       else ws.focus();
     }
   } else ws.repositionPopover?.();
+  ws.layoutSignature = layoutSignature(ws);
+}
+
+/** The classes a layout pass decides by measuring (cleared at the start of each pass). */
+const MEASURED_CLASSES = ["ctx-tight", "ctx-below", "zen-tight", "tight", "tighter", "tightest", "save-compact", "save-wrap", "tiniest", "rail-2col", "ctx-icons", "ctx-collapsed", "tools-collapsed", "tl-compact", "short", "ctx-top"];
+
+/**
+ * The chrome as a layout pass leaves it: the layout inputs, the host box and each group's classes
+ * and sizes. An observer pass that finds the same signature skips the pass.
+ */
+export function layoutSignature(ws: Workspace): string {
+  const app = ws.app;
+  const groups = [...floatingGroups(ws), ws.els.paletteZoom].map((el) =>
+    [el.className, el.hidden, el.offsetWidth, el.offsetHeight, el.scrollWidth, el.scrollHeight]);
+  return JSON.stringify([layoutKey(ws), app.clientWidth, app.clientHeight, app.className, app.getAttribute("style"), groups]);
 }
 
 export function layoutFeedback(ws: Workspace): void {
