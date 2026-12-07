@@ -207,6 +207,7 @@ export class Viewport {
       editor.events.on("state", () => {
         this.#input.invalidatePendingTap();
         this.#syncAnts();
+        this.view.followDocSize();
         this.request();
       }),
       editor.events.on("document", () => {

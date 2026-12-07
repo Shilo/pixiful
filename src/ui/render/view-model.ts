@@ -3,7 +3,7 @@
  * DOM, so it runs in unit tests. The `Viewport` façade owns one and feeds it the stage size, the
  * device pixel ratio and the room the floating chrome leaves (in CSS px).
  */
-import { findSafeArea, fitInArea, fitScale, place, positionInArea, type Box, type FitRoom } from "../fit.js";
+import { findSafeArea, fitScale, MIN_ART, place, positionInArea, type Box, type FitRoom, type FitTarget } from "../fit.js";
 
 /** Zoom levels in device pixels per document pixel. */
 export const LEVELS = [0.125, 0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
@@ -149,11 +149,17 @@ export class ViewModel {
     return { x: this.width / 2, y: this.height / 2 };
   }
 
+  /** The artwork as the safe area is chosen for it: centered on the stage, usable at MIN_ART CSS px. */
+  private fitTarget(): FitTarget {
+    const { width, height } = this.hooks.doc();
+    return { width, height, center: this.stageCenter, minimum: MIN_ART * this.dpr };
+  }
+
   private applyFit(room: FitRoom, mode: FitMode): void {
     const { width, height } = this.hooks.doc();
     this.fittedRoom = { room, width, height, stageWidth: this.width, stageHeight: this.height };
     const snap = mode === "whole-pixels" ? (exact: number) => (exact >= 1 ? Math.floor(exact) : exact) : undefined;
-    const area = findSafeArea(room, { width, height, center: this.stageCenter, snap, pixel: this.dpr });
+    const area = findSafeArea(room, { ...this.fitTarget(), snap });
     if (area) {
       const exact = fitScale(area, width, height);
       this.zoom = snap ? snap(exact) : exact;
@@ -192,6 +198,13 @@ export class ViewModel {
     this.applyFit(room, this.fitMode);
   }
 
+  /** Undo and redo can change the canvas size (a resize or crop): a fitted view follows it. */
+  followDocSize(): void {
+    const fitted = this.fittedRoom;
+    const { width, height } = this.hooks.doc();
+    if (!this.userAdjusted && fitted && (fitted.width !== width || fitted.height !== height)) this.refit();
+  }
+
   /** True when the fitted artwork still clears the chrome it was fitted around (measured now). */
   fitStillClear(): boolean {
     if (this.userAdjusted) return true;
@@ -213,16 +226,12 @@ export class ViewModel {
       return;
     }
     const { width, height } = this.hooks.doc();
-    const room = this.room();
-    const area = findSafeArea(room);
-    const preferred = area ?? room.bounds;
-    const cx = (preferred.x0 + preferred.x1) / 2;
-    const cy = (preferred.y0 + preferred.y1) / 2;
+    // Nearest the stage center that the artwork, at its current zoom, clears the panels:
+    // a smaller view can use a band around the center that a full fit would be too big for.
+    const { x: cx, y: cy } = this.stageCenter;
     const w = Math.ceil(width * this.zoom);
     const h = Math.ceil(height * this.zoom);
-    const centered = area ? fitInArea(area, width, height, this.zoom) : null;
-    const p = centered?.zoom === this.zoom ? centered
-      : place(room, w, h, cx, cy) ?? { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2) };
+    const p = place(this.room(), w, h, cx, cy) ?? { x: Math.round(cx - w / 2), y: Math.round(cy - h / 2) };
     this.originX = p.x;
     this.originY = p.y;
     this.hooks.changed();

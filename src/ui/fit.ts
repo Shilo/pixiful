@@ -73,32 +73,54 @@ export interface FitTarget {
    * only when they are equal.
    */
   snap?: (scale: number) => number;
-  /** Room units per CSS pixel (the device pixel ratio when the room is in device pixels); 1 when omitted. */
-  pixel?: number;
+  /** Shortest usable longest side, in room units: a rectangle fitting less counts only when none fits more. */
+  minimum?: number;
 }
 
-/** Share of the largest fit that a more centered fit may give up: well below what anyone can see. */
-const NEAR_FIT = 0.005;
-/** CSS pixels a more centered fit may give up on small artwork, where 0.5% is under a pixel. */
-const NEAR_PIXELS = 2;
+/** CSS pixels the artwork's longest side needs to be usable. */
+export const MIN_ART = 48;
+
+/** Share of the largest fit anywhere that a fit around the center must keep to win. */
+const MIN_SHARE = 0.5;
+/** Share of the room's shorter side that a fit's longest side reaching it is usable at, whatever MIN_SHARE says. */
+const MIN_ROOM_SHARE = 0.25;
 /** Pixels nearer the center a fit must land for each pixel of size it gives up. */
 const CENTER_PER_PIXEL = 10;
+/** Pixels nearer the center a fit must land for each pixel of size it gives up when nothing usable contains the center. */
+const FALLBACK_PER_PIXEL = 0.25;
 
 /**
  * The panel-free rectangle to fit the artwork in.
  *
- * With a `target`, the rectangles that fit the artwork largest qualify, so a
- * panel shrinks or moves the artwork only when it would actually overlap it.
- * Fits within NEAR_FIT of the largest, or less than NEAR_PIXELS CSS px short of
- * it on small artwork, are close enough to compete on centering, so a centered
+ * With a `target`, the safe area grows from the preferred center (the window's):
+ * only the empty rectangles that contain it qualify, so the artwork always
+ * covers the center and never escapes to a larger gap beside the panels (tall
+ * artwork stays between the top and bottom bars rather than in a taller strip
+ * off to one side). Among them, the largest fit wins unless a smaller one
+ * lands more than CENTER_PER_PIXEL px nearer the preferred center, in plain
+ * distance, for each pixel of its longest side it gives up: a centered
  * placement is not traded for a sliver of size (684 px pinned against the tool
- * rail over 683 px centered, or 73 px squeezed between the top bars of a
- * 320×200 embed over 72 px centered below them). A smaller one wins only by landing more than
- * CENTER_PER_PIXEL px nearer the preferred center, in plain distance, for each
- * pixel of its longest side it gives up; any real gain in size still wins.
- * Remaining ties go to the larger fit, then the larger area. Without a target,
- * the largest rectangle wins, equally large ones ranked by how close their
- * center is to the room's.
+ * rail loses to 683 px centered), and the choice moves smoothly rather than
+ * jumping across the window when a panel changes the sizes by a pixel. A panel
+ * moves or shrinks the artwork only when it would actually overlap it.
+ * Remaining ties go to the larger fit, then the larger area. A rectangle that
+ * misses the center competes too, but only when its artwork lands nearer the
+ * center than in any rectangle around it: a band ending just short of the
+ * center can win by being larger and at least as centered, never a larger gap
+ * farther out.
+ *
+ * Only maximal empty rectangles compete: a part of one would fit smaller
+ * artwork at a spot set by unrelated panels' edges. A rectangle is usable when
+ * it fits at least MIN_SHARE of the largest fit anywhere, or a longest side of
+ * MIN_ROOM_SHARE of the room's shorter side (a 192 px fit between bars in a
+ * 400 px tall window is no sliver), and, if anything does, `minimum`. When no usable rectangle contains
+ * the center (a panel covers it, or leaves only a sliver around it), the usable
+ * rectangle whose artwork lands nearest the center wins instead, a pixel nearer
+ * worth four pixels of size, so the artwork hugs that panel rather than
+ * moving to a far edge or a taller gap between the bars.
+ *
+ * Without a target, the largest rectangle wins, equally large ones ranked by how
+ * close their center is to the room's.
  */
 export function findSafeArea({ bounds: b, obstacles }: FitRoom, target?: FitTarget): Box | null {
   const roomWidth = b.x1 - b.x0;
@@ -112,73 +134,113 @@ export function findSafeArea({ bounds: b, obstacles }: FitRoom, target?: FitTarg
     .filter((x) => x > b.x0 && x < b.x1)])].sort((a, b) => a - b);
   const centerX = target?.center?.x ?? (b.x0 + b.x1) / 2;
   const centerY = target?.center?.y ?? (b.y0 + b.y1) / 2;
-  // Largest-area choice (no target).
-  let best: Box | null = null;
-  let bestDistance = Infinity;
-  let bestArea = 0;
-  // Fit choice (target): every rectangle whose fit is near the largest seen so far.
-  const longest = target ? Math.max(target.width, target.height) : 1;
-  const snap = target?.snap ?? ((scale: number) => scale);
-  const near = target?.snap ? (scale: number, max: number) => scale >= max
-    : (scale: number, max: number) => max - scale < Math.max((NEAR_PIXELS * (target?.pixel ?? 1)) / longest, max * NEAR_FIT);
-  type Candidate = { box: Box; scale: number; area: number };
-  let candidates: Candidate[] = [];
-  let maxScale = 0;
-  const consider = (x0: number, y0: number, x1: number, y1: number) => {
-    const area = (x1 - x0) * (y1 - y0);
-    if (area <= 0) return;
-    const box = { x0, y0, x1, y1 };
-    if (target) {
-      const scale = snap(fitScale(box, target.width, target.height));
-      if (!near(scale, maxScale)) return;
-      candidates.push({ box, scale, area });
-      if (scale > maxScale) {
-        maxScale = scale;
-        candidates = candidates.filter((c) => near(c.scale, maxScale));
+  /**
+   * Calls `each` with every free rectangle between a pair of edges, widest
+   * span first, after probing the span's full height (which `each` can
+   * recognize as blocked and answer true to skip every narrower span).
+   */
+  const spans = (each: (box: Box) => boolean | void) => {
+    for (let i = 0; i < xs.length - 1; i++) {
+      for (let j = xs.length - 1; j > i; j--) {
+        const x0 = xs[i]!;
+        const x1 = xs[j]!;
+        // `each` returns true when this span and every narrower one cannot do better.
+        if (each({ x0, y0: b.y0, x1, y1: b.y1 })) break;
+        let y = b.y0;
+        for (const o of sorted) {
+          if (o.x0 >= x1 || o.x1 <= x0 || o.y1 <= y) continue;
+          if (o.y0 > y) each({ x0, y0: y, x1, y1: o.y0 });
+          y = o.y1;
+          if (y >= b.y1) break;
+        }
+        if (y < b.y1 && y > b.y0) each({ x0, y0: y, x1, y1: b.y1 });
       }
-      return;
     }
-    if (area < bestArea) return;
-    const dx = ((x0 + x1) / 2 - centerX) / roomWidth;
-    const dy = ((y0 + y1) / 2 - centerY) / roomHeight;
-    const distance = dx * dx + dy * dy;
-    if (area === bestArea && distance >= bestDistance) return;
-    bestDistance = distance;
-    bestArea = area;
-    best = box;
   };
-  // Each maximal empty rectangle ends at a host or obstacle edge. For every
-  // horizontal span, walk the free vertical intervals between obstacles.
-  for (let i = 0; i < xs.length - 1; i++) {
-    const x0 = xs[i]!;
-    for (let j = xs.length - 1; j > i; j--) {
-      const x1 = xs[j]!;
-      // Narrower spans cannot do better than this one's full-height bound.
-      if (target ? !near(snap(Math.min((x1 - x0) / target.width, roomHeight / target.height)), maxScale)
-        : (x1 - x0) * roomHeight < bestArea) break;
-      let y = b.y0;
-      for (const o of sorted) {
-        if (o.x0 >= x1 || o.x1 <= x0 || o.y1 <= y) continue;
-        consider(x0, y, x1, o.y0);
-        y = o.y1;
-        if (y >= b.y1) break;
+  if (!target) {
+    // Largest area, equally large ones ranked by how close their center is to the room's.
+    let best: Box | null = null;
+    let bestDistance = Infinity;
+    let bestArea = 0;
+    spans((box) => {
+      const area = (box.x1 - box.x0) * (box.y1 - box.y0);
+      if (box.y0 === b.y0 && box.y1 === b.y1 && sorted.some((o) => o.x0 < box.x1 && o.x1 > box.x0)) {
+        // The full-height probe: blocked, but it bounds every rectangle in this span.
+        return area < bestArea;
       }
-      consider(x0, y, x1, b.y1);
+      if (area < bestArea) return;
+      const dx = ((box.x0 + box.x1) / 2 - centerX) / roomWidth;
+      const dy = ((box.y0 + box.y1) / 2 - centerY) / roomHeight;
+      const distance = dx * dx + dy * dy;
+      if (area === bestArea && distance >= bestDistance) return;
+      bestDistance = distance;
+      bestArea = area;
+      best = box;
+    });
+    return best;
+  }
+  const t = target;
+  const longest = Math.max(t.width, t.height);
+  const snap = t.snap ?? ((scale: number) => scale);
+  const scaleOf = (box: Box) => snap(fitScale(box, t.width, t.height));
+  // Slivers too small to draw in qualify only when nothing larger exists.
+  const minimum = t.minimum ?? 0;
+  type Candidate = { box: Box; scale: number; area: number };
+  /**
+   * How far the artwork's center lands from the preferred center when fitted in
+   * `c`, before whole-pixel rounding (so mirrored rooms rank alike).
+   */
+  const offset = ({ box, scale }: Candidate) => {
+    const along = (start: number, end: number, size: number, want: number) =>
+      Math.max(start + size / 2, Math.min(end - size / 2, want)) - want;
+    return Math.hypot(along(box.x0, box.x1, t.width * scale, centerX), along(box.y0, box.y1, t.height * scale, centerY));
+  };
+  /** The candidate whose fit lands nearest the center, `perPixel` px of distance worth a px of size. */
+  const choose = (list: Candidate[], perPixel: number): Candidate | null => {
+    const maxScale = Math.max(...list.map((c) => c.scale));
+    let chosen: (Candidate & { cost: number }) | null = null;
+    for (const c of list) {
+      const cost = offset(c) + perPixel * (maxScale - c.scale) * longest;
+      // Costs this close are equal: floating-point noise must not decide.
+      if (chosen && (cost > chosen.cost + 1e-9 || (Math.abs(cost - chosen.cost) <= 1e-9
+        && (c.scale < chosen.scale || (c.scale === chosen.scale && c.area <= chosen.area))))) continue;
+      chosen = { ...c, cost };
     }
+    return chosen;
+  };
+  // Every maximal empty rectangle: a part of one would fit smaller artwork at a
+  // spot set by unrelated panels' edges.
+  const across = (o: Box, box: Box) => o.y0 < box.y1 && o.y1 > box.y0;
+  const all: Candidate[] = [];
+  spans((box) => {
+    if (box.y0 === b.y0 && box.y1 === b.y1 && sorted.some((o) => o.x0 < box.x1 && o.x1 > box.x0)) return;
+    if (box.x0 > b.x0 && !sorted.some((o) => across(o, box) && o.x0 < box.x0 && o.x1 >= box.x0)) return;
+    if (box.x1 < b.x1 && !sorted.some((o) => across(o, box) && o.x1 > box.x1 && o.x0 <= box.x1)) return;
+    all.push({ box, scale: scaleOf(box), area: (box.x1 - box.x0) * (box.y1 - box.y0) });
+  });
+  const best = Math.max(...all.map((c) => c.scale));
+  // Usable: at least half the largest fit anywhere or a quarter of the room's
+  // shorter side, and not a sliver too small to draw in (unless nothing is larger).
+  const drawable = best * longest >= minimum;
+  const roomShare = MIN_ROOM_SHARE * Math.min(roomWidth, roomHeight);
+  const usable = (c: Candidate) => {
+    const side = c.scale * longest;
+    return (c.scale >= best * MIN_SHARE || side >= Math.max(roomShare, minimum)) && (!drawable || side >= minimum);
+  };
+  // The safe area grows from the center: the usable rectangles containing it.
+  const contains = (c: Candidate) => c.box.x0 <= centerX && centerX <= c.box.x1 && c.box.y0 <= centerY && centerY <= c.box.y1;
+  const around = all.filter((c) => usable(c) && contains(c));
+  if (around.length) {
+    // A fit elsewhere competes only by landing nearer the center than any fit
+    // around it: more centered as well as larger, never a larger gap farther out.
+    const reach = Math.min(...around.map(offset));
+    const nearer = all.filter((c) => usable(c) && !contains(c) && offset(c) < reach - 1e-9);
+    return choose(around.concat(nearer), CENTER_PER_PIXEL)!.box;
   }
-  if (!target) return best;
-  let chosen: (Candidate & { cost: number }) | null = null;
-  for (const c of candidates) {
-    const w = target.width * c.scale;
-    const h = target.height * c.scale;
-    const at = positionInArea(c.box, w, h, { x: centerX, y: centerY });
-    const cost = Math.hypot(at.x + w / 2 - centerX, at.y + h / 2 - centerY) + CENTER_PER_PIXEL * (maxScale - c.scale) * longest;
-    // Costs this close are equal: floating-point noise must not decide.
-    if (chosen && (cost > chosen.cost + 1e-9 || (Math.abs(cost - chosen.cost) <= 1e-9
-      && (c.scale < chosen.scale || (c.scale === chosen.scale && c.area <= chosen.area))))) continue;
-    chosen = { ...c, cost };
-  }
-  return chosen?.box ?? null;
+  // A panel covers the center, or leaves only a sliver around it: put the
+  // artwork as near the center as it can be, giving up up to four pixels of
+  // size for each pixel nearer.
+  return choose(all.filter(usable), FALLBACK_PER_PIXEL)?.box ?? null;
 }
 
 /** Largest scale that fits both axes without changing the document's aspect ratio. */

@@ -490,6 +490,31 @@ test.describe("View on compact and embedded editors", () => {
     expect(moved.x + size + gap).toBeLessThanOrEqual((await panel.boundingBox())!.x + 1);
   });
 
+  test("undoing and redoing a canvas resize refits fitted artwork", async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 951 });
+    await openApp(page);
+    const editor = shadow(page);
+    const canvas = editor.locator(".stage canvas");
+    const view = () => canvas.evaluate((el: HTMLCanvasElement) => el.dataset.view!);
+    await settle(page);
+    const original = await view();
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "Drawing", exact: true }).click();
+    await editor.getByRole("menuitem", { name: "Canvas size…", exact: true }).click();
+    const resize = editor.getByRole("dialog", { name: "Canvas size" });
+    await resize.getByRole("spinbutton", { name: "Width in pixels" }).fill("16");
+    await resize.getByRole("spinbutton", { name: "Height in pixels" }).fill("16");
+    await resize.getByRole("button", { name: "Apply" }).click();
+    await settle(page);
+    const resized = await view();
+    expect(resized).not.toBe(original);
+    await canvas.focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(view).toBe(original);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect.poll(view).toBe(resized);
+  });
+
   test("dropdown chevrons align and compact File uses the same hamburger as zen mode", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
@@ -521,7 +546,7 @@ test.describe("View on compact and embedded editors", () => {
     const size = (await doc.boundingBox())!.width;
     await doc.press("f");
     await expect(hamburger).toBeVisible();
-    await expect(editor.getByRole("button", { name: "Exit zen mode" })).toBeVisible();
+    await expect(editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true, pressed: true })).toBeVisible();
     expect((await doc.boundingBox())!.width).toBe(size);
   });
 
@@ -720,7 +745,7 @@ test.describe("View on compact and embedded editors", () => {
     await openApp(page);
     const editor = shadow(page);
     const canvas = editor.locator(".stage canvas");
-    const restore = editor.getByRole("button", { name: "Exit zen mode", exact: true });
+    const restore = editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true, pressed: true });
     await canvas.focus();
     await page.keyboard.press("f");
     await expect(restore).toBeVisible();
@@ -887,7 +912,7 @@ test.describe("View on compact and embedded editors", () => {
     await expect(editor.locator(".zoombar")).toBeHidden();
     await page.keyboard.press("Escape");
     await editor.getByRole("menuitemcheckbox", { name: "Zen mode" }).click();
-    const restore = editor.getByRole("button", { name: "Exit zen mode", exact: true });
+    const restore = editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true, pressed: true });
     await expect(restore).toBeVisible();
     await expect(doc).toBeFocused();
     expect(await badgeStyle()).toEqual(regularBadge);
@@ -899,7 +924,8 @@ test.describe("View on compact and embedded editors", () => {
     await restore.focus();
     await page.keyboard.press("Enter");
     await expect(restore).toBeHidden();
-    await expect(editor.locator(".stage canvas")).toBeFocused();
+    // The same button now enters zen mode again, so it keeps focus.
+    await expect(editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true, pressed: false })).toBeFocused();
     await expect(editor.locator(".rail")).toBeHidden();
     await expect(editor.locator(".zoombar")).toBeHidden();
   });

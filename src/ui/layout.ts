@@ -4,10 +4,10 @@
  */
 import { h, setData, setProp } from "./dom.js";
 import { ANIMATE_PANEL, LAYERS_PANEL, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelSurface } from "./panels.js";
-import { findSafeArea, fitScale, type Box, type FitRoom } from "./fit.js";
+import { findSafeArea, fitScale, MIN_ART, type Box, type FitRoom } from "./fit.js";
 import { placeToast } from "./toast.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
-import { TOOLS, MIN_ART, popoverFocusables } from "./workspace-shared.js";
+import { TOOLS, popoverFocusables } from "./workspace-shared.js";
 import * as Popovers from "./popovers.js";
 import * as Status from "./status.js";
 import * as LayersPanel from "./layers-panel.js";
