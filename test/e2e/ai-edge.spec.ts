@@ -254,6 +254,8 @@ test.describe("stale and lifecycle", () => {
 
   test("Stop then Generate again at once starts one new run and keeps its result", async ({ page }) => {
     await hangingRun(page, "stop-again");
+    // Stop ignores presses for its first 600 ms, so a double click on Generate starts one run (round 6, A1).
+    await page.waitForTimeout(600);
     await ed(page).getByRole("button", { name: "Stop" }).click();
     await prompt(page).press("Enter");
     await expect.poll(() => W<number>(page, "window.runs.length")).toBe(2);
@@ -953,6 +955,8 @@ test.describe("what an action changes and when the bar catches up", () => {
     });
     await openTool(page);
     await generate(page, "a hat");
+    // Stop ignores presses for its first 600 ms, so a double click on Generate starts one run (round 6, A1).
+    await page.waitForTimeout(600);
     await ed(page).getByRole("button", { name: "Stop" }).click();
     const toast = ed(page).locator(".feedback .toast, .feedback > *").filter({ hasText: "Stopped" }).first();
     await expect(toast).toBeVisible();

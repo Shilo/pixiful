@@ -1,0 +1,56 @@
+/**
+ * Round 6 of the Generate tool (docs/research/ai/ux-decision.md, round 6 rulings): the Stop guard,
+ * keyboard focus, results kept on screen through a re-run, Undo of Keep, the wider and growing
+ * prompt, the canvas tag and the polish items. Every provider request is mocked (ai-helpers.ts).
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { defaultReply, generate, mockProviders, prompt, setUpKey, sprite, type Seen } from "./ai-helpers.js";
+import { drawLine, openApp, shadow } from "./helpers.js";
+
+test.use({ serviceWorkers: "block" });
+test.skip(({ browserName }) => browserName !== "chromium", "mocked network flows run once");
+
+const KEY = "pl-test-KEYMARKER-1234";
+const generations = (seen: Seen[]) => seen.filter((s) => s.method === "POST");
+
+/** PixelLab's jobs (Pro, layer edits) answered at once with `count` results; the rest as by default. */
+const jobs = (count = 1) => (req: Seen) => {
+  if (/\/(generate-image-v2|edit-image-pixen)$/.test(req.path)) return { json: { background_job_id: "job-1" } };
+  if (req.path.endsWith("/background-jobs/job-1")) {
+    return { json: { status: "completed", last_response: { images: Array.from({ length: count }, () => ({ type: "base64", base64: sprite(32, 32) })) } } };
+  }
+  return defaultReply(req);
+};
+
+async function start(page: Page, handle: Parameters<typeof mockProviders>[1] = jobs()): Promise<Seen[]> {
+  const seen = await mockProviders(page, handle);
+  await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+  await openApp(page);
+  await setUpKey(page, "PixelLab", KEY);
+  return seen;
+}
+
+const canvas = (page: Page) => shadow(page).locator(".stage canvas");
+const phase = (page: Page) => shadow(page).locator(".ai-bar").getAttribute("data-phase");
+
+test.describe("Generate round 6: bugs", () => {
+  test("a double click on Generate starts one run; Stop works after its first 600 ms (A1)", async ({ page }) => {
+    let release = () => {};
+    const seen = await start(page, async (req) => {
+      if (req.method === "POST") await new Promise<void>((r) => { release = r; setTimeout(r, 4000); });
+      return defaultReply(req);
+    });
+    await prompt(page).fill("a gem");
+    await shadow(page).locator(".ai-go").dblclick();
+    await expect.poll(() => phase(page)).toBe("running");
+    await page.waitForTimeout(1000);
+    // The second press of the double click landed on Stop and did nothing: still running, one request.
+    expect(await phase(page)).toBe("running");
+    expect(generations(seen)).toHaveLength(1);
+    await shadow(page).getByRole("button", { name: "Stop" }).click();
+    await expect.poll(() => phase(page)).toBe("idle");
+    release();
+    expect(generations(seen)).toHaveLength(1);
+  });
+
+});

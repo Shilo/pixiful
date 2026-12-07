@@ -96,6 +96,8 @@ interface Problem {
 const WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
 /** How long a press on the count or a result must last to show the picture before (Before shows it at once). */
 const HOLD_MS = 350;
+/** Presses on Stop are ignored this long after a run starts (it stands where Generate was). */
+const STOP_GUARD_MS = 600;
 /** The dialogs' code and styles, loaded the first time one is needed. */
 let dialogsLoad: Promise<typeof import("./ai-dialogs.js")> | null = null;
 const dialogs = (root?: ShadowRoot) => (dialogsLoad ??= import("./ai-dialogs.js")).then((m) => {
@@ -1603,7 +1605,8 @@ class Surface implements AiSurface {
       parts.push(status(text, "", h("span", { class: "ai-spin", "aria-hidden": "true" })));
       // The model that is drawing stays named where it was (H3); Stop takes Generate's place.
       // Its price stays beside Stop, which keeps Generate's width: nothing before them moves.
-      parts.push(chip(), lp && lastFee(), h("button", { type: "button", class: "secondary ai-stop", onclick: () => this.stop(), "data-tip": tip("Stop", undefined, "The provider may still bill for it") },
+      // A double click on Generate must start one paid run, not start and stop it: Stop ignores presses for its first 600 ms.
+      parts.push(chip(), lp && lastFee(), h("button", { type: "button", class: "secondary ai-stop", onclick: ((ev: MouseEvent) => void (ev.detail < 2 && run && performance.now() - run.started >= STOP_GUARD_MS && this.stop())) as EventListener, "data-tip": tip("Stop", undefined, "The provider may still bill for it") },
         h("span", { class: "ai-label" }, "Stop", ...slot())));
     } else if (phase === "results") {
       const frames = this.framesShown();

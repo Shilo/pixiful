@@ -121,6 +121,8 @@ test.describe("accessibility", () => {
     await notice.getByRole("button", { name: "Send" }).click();
     await expect(ed.getByRole("button", { name: "Stop" })).toBeVisible();
     await check("generating");
+    // Stop ignores presses for its first 600 ms, so a double click on Generate starts one run (round 6, A1).
+    await page.waitForTimeout(600);
     await ed.getByRole("button", { name: "Stop" }).click();
     hold = false;
     await generate(page, "a frog");

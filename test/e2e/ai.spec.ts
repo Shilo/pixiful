@@ -302,6 +302,8 @@ test.describe("Generate tool", () => {
     await generate(page, "a knight", "send");
     await expect(ed.locator(".ai-status").getByText(/2nd in line/)).toBeVisible();
     await expect(ed.locator('[data-tool="generate"]')).toHaveAttribute("data-ai-state", "running");
+    // Stop ignores presses for its first 600 ms, so a double click on Generate starts one run (round 6, A1).
+    await page.waitForTimeout(600);
     await ed.getByRole("button", { name: "Stop" }).click();
     await expect(ed.locator(".toast").getByText("Stopped. PixelLab may still bill for this request.")).toBeVisible();
     await expect.poll(() => seen.some((s) => s.method === "DELETE" && s.path.endsWith("/background-jobs/job-7"))).toBe(true);
