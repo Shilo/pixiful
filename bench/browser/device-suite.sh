@@ -5,6 +5,7 @@
 #   bench/browser/builds/ca0823c/ and ca0823c-app/      before the refactor
 #   bench/browser/builds/r2/ and r2-app/                round-2 tip
 #   bench/browser/builds/r3-device/ and r3-device-app/  WebGL 2 promoted after the first frame (ff31163)
+#   bench/browser/builds/r3-phone/                      the phone fixes (b8390f1), for phase confirm
 # Before running: Chrome in the foreground on the phone with a tab of your own, then
 #   adb forward tcp:$CDP_PORT localabstract:chrome_devtools_remote_<chrome pid>   (or chrome_devtools_remote)
 #   adb reverse tcp:$PORT tcp:$PORT
@@ -23,6 +24,7 @@ DL=/bench/browser/builds/r3-device/index.js
 BA=/bench/browser/builds/ca0823c-app/index.html
 RA=/bench/browser/builds/r2-app/index.html
 DA=/bench/browser/builds/r3-device-app/index.html
+PL=/bench/browser/builds/r3-phone/index.js
 TOUCH="--param pointer=touch"
 
 run() {
@@ -72,6 +74,18 @@ phase_backends() {
 
 phase_aa-end() {
   run --scenario ui-hd-pan --variants "ui/hd-pan?lib=$DL,ui/hd-pan?lib=$DL" $TOUCH --param res=1080 --rounds 6 --label aa-end
+}
+
+# Short confirmation of r3-phone against ca0823c and r3-device, with r3-phone twice as an A/A check
+# (WebGL 2 twice in the backends run). Not in the default phases.
+phase_confirm() {
+  run --scenario load-mount-cold --variants "load/mount-cold?lib=$BL,load/mount-cold?lib=$DL,load/mount-cold?lib=$PL,load/mount-cold?lib=$PL" --rounds 5 --label confirm
+  run --scenario ui-first-input --variants "ui/first-input?lib=$BL,ui/first-input?lib=$DL,ui/first-input?lib=$PL,ui/first-input?lib=$PL" $TOUCH --rounds 5 --label confirm
+  run --scenario ui-hd-stroke --variants "ui/hd-stroke?lib=$BL,ui/hd-stroke?lib=$DL,ui/hd-stroke?lib=$PL,ui/hd-stroke?lib=$PL" --param res=2160 --param layers=8 $TOUCH --rounds 5 --label confirm
+  run --scenario load-open-image --variants "load/open-image?lib=$BL,load/open-image?lib=$DL,load/open-image?lib=$PL,load/open-image?lib=$PL" --param format=gif --param res=1080,2160 --rounds 7 --label confirm
+  local v="ui/vp-backend?renderer=canvas2d&lib=$PL,ui/vp-backend?renderer=webgl2&lib=$PL,ui/vp-backend?renderer=webgpu&lib=$PL,ui/vp-backend?renderer=webgl2&lib=$PL"
+  run --scenario ui-vp-backend --variants "$v" --param res=1080,2160 --param op=pan --param clock=1 --rounds 5 --label confirm-backends
+  run --scenario ui-vp-backend --variants "ui/vp-backend?renderer=canvas2d&lib=$PL" --param res=1080 --param op=init --rounds 4 --label confirm-init
 }
 
 phases=("$@")
