@@ -110,8 +110,8 @@ export const TIME_HINTS: Readonly<Record<string, readonly [number, number]>> = {
 
 export const clock = (s: number): string => (s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
 
-/** The running time for the canvas tag: "12 s of ~20 s", past the range "Taking longer than usual · 1:05". */
+/** The running time for the canvas tag: "12 s · usually ~20 s", past the range "1:05 · taking longer than usual" (round 6 QA, D6). */
 export function runTime(seconds: number, hint?: readonly [number, number]): string {
   if (!hint) return clock(seconds);
-  return seconds > hint[1] ? `Taking longer than usual · ${clock(seconds)}` : `${clock(seconds)} of ~${clock(hint[0])}`;
+  return seconds > hint[1] ? `${clock(seconds)} · taking longer than usual` : `${clock(seconds)} · usually ~${clock(hint[0])}`;
 }

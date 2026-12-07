@@ -365,27 +365,33 @@ test.describe("Generate round 6: progress", () => {
     await expect(ed.locator(".ai-stop")).toHaveAccessibleName("Stop");
     await page.clock.fastForward(3000);
     // Against Fast's usual time from live runs (C9), then past its range.
-    await expect(tag).toHaveText(new RegExp(`^${size[1]} × ${size[2]} · [34] s of ~20 s$`));
+    await expect(tag).toHaveText(new RegExp(`^${size[1]} × ${size[2]} · [34] s · usually ~20 s$`));
     t = (await tag.boundingBox())!;
     expect(t.y + t.height).toBeLessThanOrEqual(boxTop.y);
     await page.clock.fastForward(58_000);
-    await expect(tag).toHaveText(new RegExp(`^${size[1]} × ${size[2]} · Taking longer than usual · 1:0[0-9]$`));
+    await expect(tag).toHaveText(new RegExp(`^${size[1]} × ${size[2]} · 1:0[0-9] · taking longer than usual$`));
     gate.open();
     await expect.poll(() => phase(page)).toBe("results");
     // Hidden while the result is judged.
     await expect(tag).toHaveCount(0);
   });
 
-  test("at the canvas's top edge the tag sits just inside the box's corner (C8)", async ({ page }) => {
+  test("at the canvas's top edge the tag never covers the box: it sits outside it, clear of the bar (C8, round 6 QA D6)", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await start(page);
     const ed = shadow(page);
     await dragBox(page, [0, 0], [10, 10]);
     const tag = ed.locator(".ai-tag");
-    await expect(tag).toHaveAttribute("data-in", "");
+    await expect(tag).toHaveText(/× /);
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const t = (await tag.boundingBox())!;
     const bar = (await ed.locator(".bar.ctx").boundingBox())!;
-    expect(t.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    // The box's edges on screen (docToClient gives a cell's center).
+    const a = await docToClient(page, -0.5, -0.5), b = await docToClient(page, 10.5, 10.5);
+    const over = t.x < b.x - 0.5 && t.x + t.width > a.x + 0.5 && t.y < b.y - 0.5 && t.y + t.height > a.y + 0.5;
+    expect(over).toBe(false);
+    const overBar = t.x < bar.x + bar.width && t.x + t.width > bar.x && t.y < bar.y + bar.height && t.y + t.height > bar.y;
+    expect(overBar).toBe(false);
   });
 });
 

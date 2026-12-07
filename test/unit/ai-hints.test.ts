@@ -80,10 +80,12 @@ describe("PixelLab style words (R10)", () => {
 
 describe("expected run time (C9)", () => {
   it("counts against the usual time, then says when it runs long", () => {
-    expect(runTime(12, [20, 60])).toBe("12 s of ~20 s");
-    expect(runTime(60, [20, 60])).toBe("1:00 of ~20 s");
-    expect(runTime(61, [20, 60])).toBe("Taking longer than usual · 1:01");
-    expect(runTime(30, [65, 150])).toBe("30 s of ~1:05");
+    // Never "of": a normal 35 s run must not read "35 s of ~20 s" (round 6 QA, D6).
+    expect(runTime(12, [20, 60])).toBe("12 s · usually ~20 s");
+    expect(runTime(35, [20, 60])).toBe("35 s · usually ~20 s");
+    expect(runTime(60, [20, 60])).toBe("1:00 · usually ~20 s");
+    expect(runTime(61, [20, 60])).toBe("1:01 · taking longer than usual");
+    expect(runTime(30, [65, 150])).toBe("30 s · usually ~1:05");
     // No measured time for the model: it only counts.
     expect(runTime(75)).toBe("1:15");
   });

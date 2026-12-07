@@ -1271,9 +1271,11 @@ class Surface implements AiSurface {
     } else if (show) this.host.viewport.request();
     // While results show, the box's marching outline gives way to a quiet line outside it, so the patch's edges show.
     const box = show && this.phase === "results" && this.host.editor.selection?.bounds;
-    this.host.viewport.hideSelection = !!box;
+    // While it runs, the box's own outline gives way to the working one, so waiting looks unlike idle (round 6 QA, D6).
+    const working = this.active && this.phase === "running" && !!this.workBox();
+    this.host.viewport.hideSelection = !!box || (working && !this.runBox);
     this.armBox = this.armArea();
-    const outline = this.active && (this.phase === "running" ? !!this.runBox : this.phase === "idle" ? !!this.armBox : !!box);
+    const outline = this.active && (this.phase === "running" ? working : this.phase === "idle" ? !!this.armBox : !!box);
     if (outline && !this.outlineOff) this.outlineOff = this.host.viewport.addOverlay({ order: 41, seq: 0, render: (v) => this.drawOutline(v) });
     else if (!outline && this.outlineOff) {
       this.outlineOff();
@@ -1294,9 +1296,16 @@ class Surface implements AiSurface {
     return b ? { x: b.x, y: b.y, width: b.w, height: b.h } : null;
   }
 
+  /** The area a run works on: the box, or what it reads. */
+  private workBox(): { x: number; y: number; width: number; height: number } | null {
+    const s = this.host.editor.selection?.bounds;
+    return this.runBox ?? (s ? { x: s.x, y: s.y, width: s.w, height: s.h } : null);
+  }
+
   /**
-   * Marching ants, like the selection's own outline, around the area a run works on or an armed
-   * action will change; while results show, one quiet line just outside the box instead.
+   * Marching ants, like the selection's own outline, around the area an armed action will change; while
+   * a run works, accent ants that march faster (still, but accent, under reduced motion), so waiting never
+   * looks like idle; while results show, one quiet line just outside the box instead.
    */
   private drawOutline(v: { ctx: CanvasRenderingContext2D; zoom: number; dpr: number; panX: number; panY: number }): void {
     clearTimeout(this.outlineTimer);
@@ -1311,19 +1320,21 @@ class Surface implements AiSurface {
       ctx.strokeRect(v.panX + s.x * v.zoom - lw / 2, v.panY + s.y * v.zoom - lw / 2, s.w * v.zoom + lw, s.h * v.zoom + lw);
       return;
     }
-    const b = this.phase === "running" ? this.runBox : this.armBox;
+    const running = this.phase === "running";
+    const b = running ? this.workBox() : this.armBox;
     if (!b) return;
     const dash = Math.max(3, Math.round(4 * v.dpr));
     const rect = [v.panX + b.x * v.zoom + 0.5, v.panY + b.y * v.zoom + 0.5, b.width * v.zoom - 1, b.height * v.zoom - 1] as const;
+    const step = running ? 120 : 240;
     ctx.setLineDash([]);
-    ctx.strokeStyle = "#14121c";
+    ctx.strokeStyle = running ? "#fff" : "#14121c";
     ctx.strokeRect(...rect);
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     ctx.setLineDash([dash, dash]);
-    ctx.lineDashOffset = still ? 0 : -(Math.floor(performance.now() / 240) % 2) * dash;
-    ctx.strokeStyle = "#fff";
+    ctx.lineDashOffset = still ? 0 : -(Math.floor(performance.now() / step) % 2) * dash;
+    ctx.strokeStyle = running ? getComputedStyle(this.host.stage).getPropertyValue("--pixiful-accent").trim() || "#0a84ff" : "#fff";
     ctx.strokeRect(...rect);
-    if (!still) this.outlineTimer = window.setTimeout(() => this.host.viewport.request(), 240);
+    if (!still) this.outlineTimer = window.setTimeout(() => this.host.viewport.request(), step);
   }
 
   private drawPreview(v: { ctx: CanvasRenderingContext2D; zoom: number; dpr: number; panX: number; panY: number }): void {
@@ -2262,26 +2273,33 @@ class Surface implements AiSurface {
 
   /**
    * The tag sits just above the top-left corner of what Generate changes (the box, the armed art, or the
-   * drawing), outside the art; where the editor's edge or a bar is in the way, just inside that corner.
+   * drawing), outside it; where the canvas's edge or a bar is in the way, below it, then beside it, so it
+   * never covers what it names (round 6 QA, D6, F5); only with no room around it, just inside that corner.
+   * It is never wider than the canvas: longer words end in an ellipsis.
    */
   private placeTag(v: { zoom: number; panX: number; panY: number }): void {
     const t = this.tag, app = this.host.app, c = this.host.stage.querySelector("canvas");
     if (!t.isConnected || !c?.width) return;
     const a = app.getBoundingClientRect(), r = c.getBoundingClientRect(), k = r.width / c.width;
-    const s = this.host.editor.selection?.bounds;
-    const box = s ? { x: s.x, y: s.y } : (this.phase === "running" ? this.runBox : this.armBox) ?? { x: 0, y: 0 };
+    const doc = this.host.editor.doc, s = this.host.editor.selection?.bounds;
+    const box = s ? { x: s.x, y: s.y, width: s.w, height: s.h } : (this.phase === "running" ? this.runBox : this.armBox) ?? { x: 0, y: 0, width: doc.width, height: doc.height };
     const x = r.left - a.left + (v.panX + box.x * v.zoom) * k, y = r.top - a.top + (v.panY + box.y * v.zoom) * k;
+    const bw = box.width * v.zoom * k, bh = box.height * v.zoom * k;
+    // The canvas's own rectangle in the editor, 8 px in.
+    const x0 = Math.max(8, r.left - a.left + 8), y0 = Math.max(8, r.top - a.top + 8);
+    const x1 = Math.min(a.width - 8, r.right - a.left - 8), y1 = Math.min(a.height - 8, r.bottom - a.top - 8);
+    t.style.maxWidth = `${Math.max(48, x1 - x0)}px`;
     const w = t.offsetWidth, hh = t.offsetHeight;
-    const left = Math.max(8, Math.min(a.width - w - 8, x));
-    const clear = (top: number) => top >= 8 && ![...app.querySelectorAll<HTMLElement>(":scope > .float")].some((el) => {
-      const b = el.getBoundingClientRect();
-      return el.offsetWidth && b.left - a.left < left + w && b.right - a.left > left && b.top - a.top < top + hh && b.bottom - a.top > top;
-    });
-    const above = y - hh - 4;
-    const top = clear(above) ? above : Math.max(8, y + 4);
+    const floats = [...app.querySelectorAll<HTMLElement>(":scope > .float")].filter((el) => el.offsetWidth).map((el) => el.getBoundingClientRect());
+    const fits = (left: number, top: number) => left >= x0 - 0.5 && top >= y0 - 0.5 && left + w <= x1 + 0.5 && top + hh <= y1 + 0.5
+      && !floats.some((b) => b.left - a.left < left + w && b.right - a.left > left && b.top - a.top < top + hh && b.bottom - a.top > top);
+    const along = (lo: number) => Math.max(x0, Math.min(x1 - w, lo));
+    const spots: Array<[number, number]> = [[along(x), y - hh - 4], [along(x), y + bh + 4], [x + bw + 6, Math.max(y0, y)], [x - w - 6, Math.max(y0, y)]];
+    const spot = spots.find(([left, top]) => fits(left, top));
+    const [left, top] = spot ?? [along(x), Math.max(y0, Math.min(y1 - hh, y + 4))];
     t.style.left = `${Math.round(left)}px`;
     t.style.top = `${Math.round(top)}px`;
-    t.toggleAttribute("data-in", top !== above);
+    t.toggleAttribute("data-in", !spot);
   }
 
   /** The drawing's rectangle on screen, from the canvas's view (the strip keeps clear of it rather than refitting it). */

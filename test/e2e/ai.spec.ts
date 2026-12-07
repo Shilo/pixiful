@@ -2071,11 +2071,24 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await start(page, (req) => (req.method === "POST" ? "hang" : jobs()(req)));
     await art(page);
     const ed = shadow(page);
-    // The stage as drawn: with reduced motion the outline stands still, so armed and running draw the same pixels.
+    // Where the stage as drawn differs from the stage before arming: the outline's rectangle. Running draws
+    // it in the accent (round 6 QA, D6), so the pixels differ, but the area must not.
+    await page.evaluate(async () => {
+      await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+      const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+      (window as unknown as { base: Uint8ClampedArray }).base = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    });
     const stage = () => page.evaluate(async () => {
       await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
       const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-      return c.toDataURL();
+      const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data, base = (window as unknown as { base: Uint8ClampedArray }).base;
+      let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] === base[i] && d[i + 1] === base[i + 1] && d[i + 2] === base[i + 2]) continue;
+        const x = (i / 4) % c.width, y = Math.floor(i / 4 / c.width);
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      }
+      return [x0, y0, x1, y1];
     });
     await options(page).click();
     const more = ed.getByRole("button", { name: "More" });
@@ -2086,7 +2099,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
     const armed = await stage();
     await ed.locator(".ai-go").click();
     await expect(ed.locator(".ai-bar")).toHaveAttribute("data-phase", "running");
-    expect(await stage()).toBe(armed);
+    expect(armed[2]).toBeGreaterThan(armed[0]!);
+    expect(await stage()).toEqual(armed);
   });
 
   test("the empty field's list offers quick actions that fit the art, with their price", async ({ page }) => {

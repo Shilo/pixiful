@@ -354,3 +354,55 @@ test.describe("Generate round 6 QA: must fix", () => {
     expect(xs.size).toBe(2);
   });
 });
+
+test.describe("Generate round 6 QA: the canvas tag and the working box", () => {
+  /** How many canvas pixels are the (default, blue) accent: the working box's ants; the art here is black and the paper gray. */
+  const accentPixels = (page: Page) => page.evaluate(() => {
+    const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 2]! - d[i]! > 100) n++;
+    return n;
+  });
+
+  test("while a box edit runs its outline is accent ants, unlike idle, even under reduced motion (D6)", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const { gate, handle } = gated();
+    await start(page, handle);
+    await art(page);
+    await dragBox(page, [14, 2], [28, 14]);
+    await page.waitForTimeout(100);
+    const idle = await accentPixels(page);
+    gate.hold = true;
+    await generate(page, "a small red hat");
+    await expect.poll(() => phase(page)).toBe("running");
+    await page.waitForTimeout(100);
+    expect(await accentPixels(page)).toBeGreaterThan(idle + 40);
+  });
+
+});
+
+test.describe("Generate round 6 QA: the canvas tag on a small touch embed", () => {
+  test.use({ viewport: { width: 280, height: 480 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  test("on a 280 px touch embed the running tag is never wider than the canvas and stays on it (D6, F5)", async ({ page }) => {
+    const { gate, handle } = gated();
+    await start(page, handle);
+    const ed = shadow(page);
+    const tag = ed.locator(".ai-tag");
+    await art(page);
+    await page.clock.install();
+    gate.hold = true;
+    await generate(page, "a hat");
+    await expect.poll(() => phase(page)).toBe("running");
+    await page.clock.fastForward(65_000);
+    await expect(tag).toHaveText(/taking longer than usual$/);
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const t = (await tag.boundingBox())!;
+    const c = (await canvas(page).boundingBox())!;
+    expect(t.x).toBeGreaterThanOrEqual(c.x);
+    expect(t.x + t.width).toBeLessThanOrEqual(c.x + c.width);
+    expect(t.y).toBeGreaterThanOrEqual(c.y);
+    expect(await tag.evaluate((el) => getComputedStyle(el).textOverflow)).toBe("ellipsis");
+    gate.open();
+  });
+});
