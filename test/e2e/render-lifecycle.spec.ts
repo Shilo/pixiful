@@ -552,7 +552,7 @@ test("a WebGPU backend whose device is lost while it is held for a stroke is not
   await page.waitForTimeout(200);
   await page.mouse.up();
   await expect.poll(() => rendererOf(page)).toBe("webgpu");
-  const lost = await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { ws: { viewport: { backend: { lost?: boolean } } } }).ws.viewport.backend.lost);
+  const lost = await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { ws: { viewport: { life: { backend: { lost?: boolean } } } } }).ws.viewport.life.backend.lost);
   expect(lost).toBe(false);
   // It draws: the stroke shows on screen.
   expect((await screenAtDoc(page, 20, 5)).slice(0, 3)).not.toEqual([255, 255, 255]);

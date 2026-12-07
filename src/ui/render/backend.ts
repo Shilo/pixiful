@@ -93,6 +93,27 @@ export interface GpuBackend extends RenderBackend {
   readonly lost: boolean;
 }
 
+/** Why a GPU backend is released: the editor was removed, parked, suspended, or another backend replaced it. */
+export type ReleaseReason = "remove" | "park" | "suspend" | "replaced";
+
+/**
+ * Creates and releases the GPU backends of one kind for one editor (`BackendLifecycle` in
+ * `lifecycle.ts`): what a released backend leaves behind (a spare WebGL context, a reserved slot, the
+ * shared WebGPU device) is the provider's policy. `C` is the backend (WebGL 2, created synchronously)
+ * or a promise of it (WebGPU).
+ */
+export interface GpuProvider<K extends "webgl2" | "webgpu", C> {
+  readonly kind: K;
+  /** Creates a backend for a document of this size; throws (or rejects with) `BackendRefused`. */
+  create(docWidth: number, docHeight: number, inView: boolean): C;
+  /** Frees `gpu` (created by this provider) for `why`. */
+  release(gpu: GpuBackend, why: ReleaseReason): void;
+  /** Ends the slot kept for this editor while it was parked (WebGL 2). */
+  unreserve?(): void;
+  /** Calls `retry` whenever a slot is freed, until the returned function is called (WebGL 2's page budget). */
+  waitForSlot?(retry: () => void): () => void;
+}
+
 export interface BackendHost {
   /** The top `.stage canvas`: input, focus, `data-view`, and the vector layer. */
   canvas: HTMLCanvasElement;
@@ -250,12 +271,15 @@ export interface ContextRegistry {
   held?: WeakSet<object>;
   /**
    * Editors (by the same key) that drew with WebGPU: a re-insert goes back to WebGPU with Canvas 2D
-   * standing in, taking no WebGL context on the way.
+   * standing in, taking no WebGL context on the way. Not about WebGL contexts: page-wide lifecycle
+   * state (`BackendLifecycle`) kept here because this is the one registry every copy of Pixiful on
+   * the page shares, and it decides whether a re-inserted editor asks for a WebGL context at all.
    */
   webgpu?: WeakSet<object>;
   /**
-   * How long (ms) an editor's stage stays scrolled out of view before it releases its GPU backend;
-   * `OFFSCREEN_RELEASE_MS` when absent. Hosts and tests may change it.
+   * How long (ms) an editor's stage stays scrolled out of view before it parks (releases its GPU
+   * backend, `BackendLifecycle`); `OFFSCREEN_RELEASE_MS` when absent. Page-wide, for every backend
+   * kind, and kept here for the same reason as `webgpu`. Hosts and tests may change it.
    */
   offscreenMs?: number;
   /**

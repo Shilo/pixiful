@@ -31,6 +31,36 @@ export interface OverlayFrame {
  */
 export const PREDICTION_TTL_MS = 24;
 
+/** Canvas 2D calls that can leave pixels on a canvas (clearing and state changes leave none). */
+const INK_METHODS = ["fillRect", "strokeRect", "fill", "stroke", "fillText", "strokeText", "drawImage", "putImageData", "drawFocusIfNeeded"] as const;
+const INK = Symbol("pixiful.ink");
+
+/**
+ * Marks a context so `ink` turns true whenever something may have been drawn on it (own-property
+ * wrappers of the drawing calls, installed once per context). Host overlays draw through it too:
+ * the façade clears the vector layer over a GPU canvas only when it holds ink.
+ */
+export function inkProbe(ctx: CanvasRenderingContext2D): { ink: boolean } {
+  const slot = ctx as unknown as Record<symbol, { ink: boolean } | undefined>;
+  const known = slot[INK];
+  if (known) return known;
+  const probe = { ink: true };
+  slot[INK] = probe;
+  const proto = Object.getPrototypeOf(ctx) as Record<string, unknown>;
+  for (const name of INK_METHODS) {
+    const fn = proto[name];
+    if (typeof fn !== "function") continue;
+    Object.defineProperty(ctx, name, {
+      configurable: true, writable: true,
+      value: function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+        probe.ink = true;
+        return (fn as (...a: unknown[]) => unknown).apply(this, args);
+      },
+    });
+  }
+  return probe;
+}
+
 export interface VectorView {
   zoom: number;
   dpr: number;

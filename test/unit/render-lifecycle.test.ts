@@ -1,0 +1,334 @@
+/**
+ * BackendLifecycle with fake backends and providers (Node has no GPU): creation, context loss and
+ * restore, a hidden page, parking out of view and returning, WebGPU arriving mid-stroke, a spare
+ * context's canvas shown on adoption, and the page budget.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BackendRefused, CONTEXT_REGISTRY_KEY, type BackendKind, type GpuBackend, type GpuProvider, type ReleaseReason, type RendererPreference } from "../../src/ui/render/backend.js";
+import { BackendLifecycle, type LifecycleHost } from "../../src/ui/render/lifecycle.js";
+
+class FakeBackend implements GpuBackend {
+  readonly sharesTopCanvas: boolean;
+  onLost: (() => void) | null = null;
+  onRestored: (() => void) | null = null;
+  lost = false;
+  visible: boolean | null = null;
+  destroyed = false;
+  maxScreen = 4096;
+  constructor(readonly kind: BackendKind) {
+    this.sharesTopCanvas = kind === "canvas2d";
+  }
+  resize() {}
+  setArt() {}
+  uploadArt() {}
+  setOnion() {}
+  drawPixels() {}
+  vectorContext() {
+    return {} as CanvasRenderingContext2D;
+  }
+  destroy() {
+    this.destroyed = true;
+  }
+  fits(w: number, h: number) {
+    return w <= 4096 && h <= 4096;
+  }
+  fitsScreen(w: number, h: number) {
+    return w <= this.maxScreen && h <= this.maxScreen;
+  }
+  setVisible(on: boolean) {
+    this.visible = on;
+  }
+  readPixels() {
+    return new Uint8Array(0);
+  }
+  readPresented() {
+    return new Uint8Array(0);
+  }
+}
+
+let hidden = false;
+let log: string[];
+
+/** A WebGL 2 provider with its own budget of live contexts. */
+function webgl2(budget = 2) {
+  const live = new Set<FakeBackend>();
+  let retry: (() => void) | null = null;
+  const p = {
+    budget,
+    made: [] as FakeBackend[],
+    get live() { return live.size; },
+    freeSlot: () => retry?.(),
+    provider: {
+      kind: "webgl2",
+      create: () => {
+        if (live.size >= p.budget) throw new BackendRefused("webgl2", "budget");
+        const b = new FakeBackend("webgl2");
+        live.add(b);
+        p.made.push(b);
+        return b;
+      },
+      release: (gpu: GpuBackend, why: ReleaseReason) => {
+        log.push(`release webgl2 ${why}`);
+        live.delete(gpu as FakeBackend);
+        gpu.destroy();
+      },
+      unreserve: () => void log.push("unreserve"),
+      waitForSlot: (fn: () => void) => {
+        retry = fn;
+        return () => void (retry = null);
+      },
+    } satisfies GpuProvider<"webgl2", GpuBackend>,
+  };
+  return p;
+}
+
+/** A WebGPU provider whose creations the test resolves. */
+function webgpu() {
+  const pending: Array<{ resolve: (b: GpuBackend) => void; reject: (e: unknown) => void }> = [];
+  const p = {
+    pending,
+    ready: () => {
+      const b = new FakeBackend("webgpu");
+      pending.shift()!.resolve(b);
+      return b;
+    },
+    provider: {
+      kind: "webgpu",
+      create: () => new Promise<GpuBackend>((resolve, reject) => pending.push({ resolve, reject })),
+      release: (gpu: GpuBackend, why: ReleaseReason) => {
+        log.push(`release webgpu ${why}`);
+        gpu.destroy();
+      },
+    } satisfies GpuProvider<"webgpu", Promise<GpuBackend>>,
+  };
+  return p;
+}
+
+function setup(opts: { preference?: RendererPreference; gl?: ReturnType<typeof webgl2> | null; gpu?: ReturnType<typeof webgpu> | null } = {}) {
+  const gl = opts.gl === undefined ? webgl2() : opts.gl;
+  const gpu = opts.gpu ?? null;
+  const state = { busy: false, adopted: [] as string[], draws: 0, prefetch: true, released: 0, size: { width: 300, height: 200 } };
+  const host: LifecycleHost = {
+    canvas: { getContext: () => ({}) } as unknown as HTMLCanvasElement,
+    stage: { getBoundingClientRect: () => state.size } as unknown as HTMLElement,
+    doc: () => ({ width: 8, height: 8 }),
+    screen: () => ({ width: 300, height: 200 }),
+    busy: () => state.busy,
+    adopt: (b) => void state.adopted.push(b.kind),
+    draw: () => void state.draws++,
+    setPrefetch: (on) => void (state.prefetch = on),
+    releaseCaches: () => void state.released++,
+    clearKept: () => {},
+    rebind: () => {},
+  };
+  const life = new BackendLifecycle(host, {
+    preference: opts.preference ?? "auto", key: {},
+    providers: { webgl2: gl?.provider ?? null, webgpu: gpu?.provider ?? null, canvas2d: () => new FakeBackend("canvas2d") },
+  });
+  life.start();
+  return { life, gl: gl!, gpu: gpu!, state };
+}
+
+const setHidden = (life: BackendLifecycle, on: boolean) => {
+  hidden = on;
+  life.visibilityChanged();
+};
+
+const flush = () => new Promise<void>((done) => setTimeout(done, 0));
+
+beforeEach(() => {
+  hidden = false;
+  log = [];
+  delete (globalThis as Record<symbol, unknown>)[CONTEXT_REGISTRY_KEY];
+  (globalThis as Record<string, unknown>).document = { get visibilityState() { return hidden ? "hidden" : "visible"; } };
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  delete (globalThis as Record<string, unknown>).document;
+  delete (globalThis as Record<symbol, unknown>)[CONTEXT_REGISTRY_KEY];
+});
+
+describe("BackendLifecycle", () => {
+  it("draws with WebGL 2 from mount and shows its canvas (an adopted spare context may have stood by hidden)", () => {
+    const { life, gl } = setup();
+    expect(life.backend.kind).toBe("webgl2");
+    expect(life.backend).toBe(life.gpu);
+    expect(gl.made[0]!.visible).toBe(true);
+  });
+
+  it("demotes to Canvas 2D at once on a loss and promotes back on a restore, at most twice", () => {
+    const { life, gl, state } = setup();
+    const ctx = gl.made[0]!;
+    for (let round = 0; round < 3; round++) {
+      ctx.onLost!();
+      expect(life.backend.kind).toBe("canvas2d");
+      expect(state.adopted.at(-1)).toBe("canvas2d");
+      if (round < 2) {
+        expect(ctx.visible).toBe(false); // standing by for the restore
+        ctx.onRestored!();
+        expect(life.backend).toBe(ctx);
+        expect(ctx.visible).toBe(true);
+      }
+    }
+    // Out of retries: the context is released and never asked for again.
+    expect(life.gpu).toBe(null);
+    expect(log).toEqual(["release webgl2 replaced"]);
+  });
+
+  it("gets WebGL 2 back on show after a loss with no restore while the page was hidden", () => {
+    const { life, gl } = setup();
+    gl.made[0]!.onLost!();
+    expect(life.backend.kind).toBe("canvas2d");
+    setHidden(life, true);
+    expect(life.suspended).toBe(true);
+    expect(log).toEqual(["release webgl2 suspend"]);
+    setHidden(life, false);
+    expect(life.backend.kind).toBe("webgl2");
+    expect(life.backend).toBe(gl.made[1]);
+  });
+
+  it("releases the GPU backend and the caches on a hidden page, and draws again at once on show", () => {
+    const { life, gl, state } = setup();
+    const draws = state.draws;
+    setHidden(life, true);
+    expect(life.gpu).toBe(null);
+    expect(gl.live).toBe(0);
+    expect(log).toEqual(["release webgl2 suspend"]);
+    expect(state.released).toBe(1);
+    expect(state.prefetch).toBe(false);
+    setHidden(life, false);
+    expect(life.backend.kind).toBe("webgl2");
+    expect(state.prefetch).toBe(true);
+    expect(state.draws).toBe(draws + 1);
+    expect(log.at(-1)).toBe("unreserve");
+  });
+
+  it("parks out of view after offscreenMs, keeping the picture with Canvas 2D, and takes WebGL 2 back on return", () => {
+    vi.useFakeTimers();
+    const { life, gl, state } = setup();
+    life.intersection(true);
+    vi.advanceTimersByTime(2999);
+    expect(life.backend.kind).toBe("webgl2");
+    vi.advanceTimersByTime(1);
+    expect(life.backend.kind).toBe("canvas2d");
+    expect(state.adopted.at(-1)).toBe("canvas2d");
+    expect(log).toEqual(["release webgl2 park"]);
+    expect(state.prefetch).toBe(false);
+    life.intersection(false);
+    expect(life.backend.kind).toBe("webgl2");
+    expect(life.backend).toBe(gl.made[1]);
+    expect(log.at(-1)).toBe("unreserve");
+    // A quick scroll past releases nothing.
+    life.intersection(true);
+    vi.advanceTimersByTime(1000);
+    life.intersection(false);
+    vi.advanceTimersByTime(5000);
+    expect(life.backend).toBe(gl.made[1]);
+  });
+
+  it("does not park during a gesture, and defers a promotion asked for during one to its end", () => {
+    vi.useFakeTimers();
+    const { life, gl, state } = setup();
+    state.busy = true;
+    life.intersection(true);
+    vi.advanceTimersByTime(3000);
+    expect(life.backend.kind).toBe("webgl2");
+    life.intersection(false);
+    // A loss mid-stroke demotes at once; the restore waits for the pointer to lift.
+    gl.made[0]!.onLost!();
+    expect(life.backend.kind).toBe("canvas2d");
+    gl.made[0]!.onRestored!();
+    expect(life.backend.kind).toBe("canvas2d");
+    state.busy = false;
+    life.gestureEnded();
+    expect(life.backend).toBe(gl.made[0]);
+  });
+
+  it("holds a WebGPU backend that arrives mid-stroke and swaps it in when the gesture ends, freeing the stand-in", async () => {
+    const gpu = webgpu();
+    const { life, gl, state } = setup({ preference: "webgpu", gpu });
+    expect(life.backend.kind).toBe("webgl2"); // the stand-in
+    expect(gpu.pending.length).toBe(1);
+    state.busy = true;
+    const ready = gpu.ready();
+    await flush();
+    expect(life.backend.kind).toBe("webgl2");
+    state.busy = false;
+    life.gestureEnded();
+    expect(life.backend).toBe(ready);
+    expect(life.gpu).toBe(ready);
+    expect(gl.made[0]!.destroyed).toBe(true);
+    // The WebGL stand-in is released as replaced: no spare context for an editor on WebGPU.
+    expect(log).toEqual(["release webgl2 replaced"]);
+  });
+
+  it("asks for a new WebGPU device when the one it holds for a stroke's end is lost", async () => {
+    const gpu = webgpu();
+    const { life, state } = setup({ preference: "webgpu", gpu });
+    state.busy = true;
+    const first = gpu.ready();
+    await flush();
+    first.onLost!();
+    expect(log).toEqual(["release webgpu replaced"]);
+    expect(gpu.pending.length).toBe(1);
+    const second = gpu.ready();
+    await flush();
+    state.busy = false;
+    life.gestureEnded();
+    expect(life.backend).toBe(second);
+  });
+
+  it("refused for a full page budget, draws with Canvas 2D and takes a slot once one frees", () => {
+    const { life, gl } = setup();
+    // Other editors take every slot while the page is hidden.
+    setHidden(life, true);
+    gl.budget = 0;
+    setHidden(life, false);
+    expect(life.backend.kind).toBe("canvas2d");
+    gl.budget = 1;
+    gl.freeSlot();
+    expect(life.backend.kind).toBe("webgl2");
+    expect(life.backend).toBe(gl.made[1]);
+  });
+
+  it("without WebGPU, takes the opaque top canvas and never asks again when WebGL 2 is refused at mount", () => {
+    const gl = webgl2(0);
+    const { life } = setup({ gl });
+    expect(life.backend.kind).toBe("canvas2d");
+    gl.budget = 1;
+    gl.freeSlot();
+    expect(life.backend.kind).toBe("canvas2d");
+  });
+
+  it("auto: uses WebGPU only when WebGL 2 is refused", async () => {
+    const gpu = webgpu();
+    const { life } = setup({ gpu });
+    expect(life.backend.kind).toBe("webgl2");
+    expect(gpu.pending.length).toBe(0);
+    const full = webgpu();
+    const refused = setup({ gl: webgl2(0), gpu: full });
+    expect(refused.life.backend.kind).toBe("canvas2d");
+    const ready = full.ready();
+    await flush();
+    expect(refused.life.backend).toBe(ready);
+  });
+
+  it("shows a screen too large for the GPU with Canvas 2D, and the GPU backend again once it fits", () => {
+    const { life, gl } = setup();
+    const ctx = gl.made[0]!;
+    ctx.maxScreen = 100;
+    expect(life.screenResized()).toBe(true);
+    expect(life.backend.kind).toBe("canvas2d");
+    expect(ctx.visible).toBe(false);
+    ctx.maxScreen = 4096;
+    expect(life.screenResized()).toBe(true);
+    expect(life.backend).toBe(ctx);
+  });
+
+  it("releases its GPU backend for removal when destroyed", () => {
+    const { life } = setup();
+    life.destroy();
+    expect(log).toEqual(["unreserve", "release webgl2 remove"]);
+  });
+});
