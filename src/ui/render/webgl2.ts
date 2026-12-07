@@ -61,6 +61,8 @@ export interface WebGL2Options {
   docHeight: number;
   /** Names the editor across re-created backends, for the registry's back-off (default: this backend). */
   key?: object;
+  /** The editor is in view: it may take over a slot kept for an editor scrolled away (default true). */
+  inView?: boolean;
 }
 
 export class WebGL2Backend implements GpuBackend {
@@ -93,7 +95,8 @@ export class WebGL2Backend implements GpuBackend {
   private bytes: Uint8ClampedArray | null = null;
   private docW = 0;
   private docH = 0;
-  private lost = false;
+  /** The context or device was lost: it draws nothing until restored (WebGL 2) or replaced. */
+  lost = false;
   /** The last plan drawn, and whether anything changed since (null plan: draw). */
   private plan: FramePlan | null = null;
   private dirty = true;
@@ -103,7 +106,7 @@ export class WebGL2Backend implements GpuBackend {
   constructor(host: BackendHost, vector: () => CanvasRenderingContext2D, opts: WebGL2Options) {
     this.vector = vector;
     this.registry = opts.registry;
-    if (!acquireContext(this, opts.registry, opts.key ?? this)) throw new BackendRefused("webgl2", "budget");
+    if (!acquireContext(this, opts.registry, opts.key ?? this, undefined, opts.inView ?? true)) throw new BackendRefused("webgl2", "budget");
     const layer = document.createElement("div");
     layer.setAttribute("aria-hidden", "true");
     layer.style.cssText = "position:absolute;inset:0;z-index:-1;pointer-events:none";

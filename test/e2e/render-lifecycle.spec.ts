@@ -92,6 +92,12 @@ function screenAtDoc(page: Page, x: number, y: number, host = "pixiful-editor") 
 }
 
 /** Adds a small editor fixed at the top left (renderer from the page override). */
+/** Simulates a tab switch: the page reports hidden (or visible again) and fires `visibilitychange`. */
+const setHidden = (page: Page, hidden: boolean) => page.evaluate((hidden) => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, hidden);
+
 async function addEditor(page: Page, id: string) {
   await page.evaluate(async (id) => {
     const el = document.createElement("pixiful-editor") as HTMLElement & { options: object; ready: Promise<void> };
@@ -126,10 +132,6 @@ test("an editor scrolled out of view releases its WebGL context, keeps its pictu
     return c.getContext("2d")!.getImageData(c.width >> 1, c.height >> 1, 1, 1).data[3];
   });
   expect(alpha).toBe(255);
-  // The kept slot is not given to a newcomer.
-  await addEditor(page, "third");
-  expect(await rendererOf(page, "#third")).toBe("canvas2d");
-  await page.evaluate(() => ((document.querySelector("#third") as HTMLElement).style.display = "none"));
   // Back in view: WebGL 2 again.
   await page.evaluate(() => ((document.querySelector("#second") as HTMLElement).style.left = "0px"));
   await expect.poll(() => rendererOf(page, "#second")).toBe("webgl2");
@@ -144,6 +146,80 @@ test("an editor scrolled out of view releases its WebGL context, keeps its pictu
   await page.waitForTimeout(300);
   expect(await rendererOf(page, "#second")).toBe("webgl2");
   expect((await registry(page)).live).toBe(2);
+});
+
+test("editors in view win WebGL slots over editors scrolled away, and an editor refused for the budget gets a slot once one frees", async ({ page }) => {
+  await openDoc(page, "webgl2");
+  test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
+  await page.evaluate(() => ((globalThis as unknown as Record<symbol, { offscreenMs?: number }>)[Symbol.for("pixiful.webgl-contexts")]!.offscreenMs = 150));
+  await addEditor(page, "second");
+  await page.evaluate(() => ((document.querySelector("#second") as HTMLElement).style.left = "-5000px"));
+  await expect.poll(() => rendererOf(page, "#second")).toBe("canvas2d");
+  expect(await registry(page)).toEqual({ live: 1, reserved: 1 });
+  // A newcomer in view takes the slot kept for the editor scrolled away.
+  await addEditor(page, "third");
+  expect(await rendererOf(page, "#third")).toBe("webgl2");
+  expect(await registry(page)).toEqual({ live: 2, reserved: 0 });
+  // The editor coming back competes again: the budget of 2 holds, so it keeps Canvas 2D for now.
+  await page.evaluate(() => ((document.querySelector("#second") as HTMLElement).style.left = "0px"));
+  await page.waitForTimeout(300);
+  expect(await rendererOf(page, "#second")).toBe("canvas2d");
+  expect((await registry(page)).live).toBe(2);
+  // A slot frees: the refused editor takes it without any other event.
+  await page.evaluate(() => document.querySelector("#third")!.remove());
+  await expect.poll(() => rendererOf(page, "#second")).toBe("webgl2");
+  expect((await registry(page)).live).toBe(2);
+});
+
+test("an editor that leaves the view while the page is hidden (or is mounted there out of view) parks once the page shows", async ({ page }) => {
+  await openDoc(page, "webgl2");
+  test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
+  await page.evaluate(() => ((globalThis as unknown as Record<symbol, { offscreenMs?: number }>)[Symbol.for("pixiful.webgl-contexts")]!.offscreenMs = 150));
+  await addEditor(page, "second");
+  expect(await rendererOf(page, "#second")).toBe("webgl2");
+  // Scrolled out of view, then the user switches tabs within the delay.
+  await page.evaluate(() => ((document.querySelector("#second") as HTMLElement).style.left = "-5000px"));
+  await page.waitForTimeout(50);
+  await setHidden(page, true);
+  await page.waitForTimeout(400);
+  // Mounted while the page is hidden, out of view.
+  await page.evaluate(async () => {
+    const el = document.createElement("pixiful-editor") as HTMLElement & { options: object; ready: Promise<void> };
+    el.id = "third";
+    el.style.cssText = "position:fixed;left:-5000px;top:0;width:300px;height:200px";
+    el.options = { width: 8, height: 8 };
+    document.body.append(el);
+    await el.ready;
+  });
+  await page.waitForTimeout(300);
+  await setHidden(page, false);
+  // Neither came back into view: both park after the delay, holding no context.
+  await expect.poll(() => rendererOf(page, "#second")).toBe("canvas2d");
+  await expect.poll(() => rendererOf(page, "#third")).toBe("canvas2d");
+  expect((await registry(page)).live).toBe(1);
+});
+
+test("a WebGL editor lost (awaiting its restore) when it parks gets WebGL 2 back when it returns", async ({ page }) => {
+  await captureContexts(page);
+  await openDoc(page, "webgl2");
+  test.skip(!(await webgl2Available(page)), "No WebGL 2 in this browser.");
+  await page.evaluate(() => ((globalThis as unknown as Record<symbol, { offscreenMs?: number }>)[Symbol.for("pixiful.webgl-contexts")]!.offscreenMs = 150));
+  await addEditor(page, "second");
+  expect(await rendererOf(page, "#second")).toBe("webgl2");
+  // Its context is lost (a GPU reset) while out of view; it parks before any restore.
+  await page.evaluate(() => {
+    const w = window as unknown as { gls: WebGL2RenderingContext[]; lose?: WEBGL_lose_context };
+    const root = document.querySelector("#second")!.shadowRoot!;
+    // The WebGL canvas sits in a closed shadow root whose host is in the editor's shadow root.
+    const gl = w.gls.find((g) => ((g.canvas as HTMLCanvasElement).getRootNode() as ShadowRoot).host?.getRootNode() === root)!;
+    w.lose = gl.getExtension("WEBGL_lose_context")!;
+    (document.querySelector("#second") as HTMLElement).style.left = "-5000px";
+    w.lose.loseContext();
+  });
+  await expect.poll(() => rendererOf(page, "#second")).toBe("canvas2d");
+  await page.waitForTimeout(400); // parked: the lost context is released
+  await page.evaluate(() => ((document.querySelector("#second") as HTMLElement).style.left = "0px"));
+  await expect.poll(() => rendererOf(page, "#second")).toBe("webgl2");
 });
 
 test("a context lost mid-stroke: Canvas 2D takes over at once, the stroke goes on, and WebGL 2 returns only after pointer-up", async ({ page }) => {
@@ -375,4 +451,119 @@ test("the brush cursor follows the predicted pointer; painted pixels and the hov
     return { stroke: !white(10, 20), predicted: !white(30, 35) };
   });
   expect(painted).toEqual({ stroke: true, predicted: false });
+});
+
+/** A synthetic hover move to `to` whose browser prediction is `ahead`. */
+const hoverWithPrediction = (page: Page, to: { x: number; y: number }, ahead: { x: number; y: number }) => page.evaluate(([to, ahead]) => {
+  const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas")!;
+  const init = { bubbles: true, composed: true, pointerType: "mouse", isPrimary: true, pointerId: 1, buttons: 0 };
+  const e = new PointerEvent("pointermove", { ...init, clientX: to.x, clientY: to.y });
+  const predicted = new PointerEvent("pointermove", { ...init, clientX: ahead.x, clientY: ahead.y });
+  Object.defineProperty(e, "getPredictedEvents", { value: () => [predicted] });
+  canvas.dispatchEvent(e);
+}, [to, ahead] as const);
+
+/** The prediction, the hover, and the cell the brush cursor is drawn on now. */
+const cursor = (page: Page) => page.evaluate(() => {
+  const vp = (document.querySelector("pixiful-editor") as unknown as {
+    ws: { viewport: { view: object; vector: { predicted: unknown; cursorCell(v: object, now: number): unknown }; editor: { hover: unknown } } };
+  }).ws.viewport;
+  return { predicted: vp.vector.predicted, hover: vp.editor.hover, drawn: vp.vector.cursorCell(vp.view, performance.now()) };
+});
+
+test("the predicted cursor gives way to the keyboard crosshair, to a zoom, and to the real position once the pointer stops", async ({ page }) => {
+  await openDoc(page, "canvas2d");
+  const canvas = shadow(page).locator(".stage canvas");
+  await canvas.press("b"); // Pencil; focuses the canvas
+  const [a, c] = [await docToClient(page, 5, 20), await docToClient(page, 30, 35)];
+  // The pointer stops: within about a frame the cursor is drawn on the real cell again.
+  await hoverWithPrediction(page, a, c);
+  expect((await cursor(page)).predicted).toEqual({ x: 30, y: 35 });
+  await page.waitForTimeout(100);
+  expect((await cursor(page)).drawn).toEqual({ x: 5, y: 20 });
+  // The keyboard crosshair (Enter, arrows) moves the hover: the prediction goes.
+  await hoverWithPrediction(page, a, c);
+  await canvas.press("Enter");
+  await canvas.press("ArrowRight");
+  let s = await cursor(page);
+  expect(s.hover).not.toEqual({ x: 5, y: 20 });
+  expect(s.predicted).toBeNull();
+  expect(s.drawn).toEqual(s.hover);
+  // A keyboard zoom: the prediction was in cells of the old view.
+  await page.mouse.move(a.x, a.y);
+  await hoverWithPrediction(page, a, await docToClient(page, 6, 20));
+  expect((await cursor(page)).predicted).toEqual({ x: 6, y: 20 });
+  await canvas.press("+");
+  s = await cursor(page);
+  expect(s.predicted).toBeNull();
+  expect(s.drawn).toEqual(s.hover);
+});
+
+/** Holds back the device `requestDevice` resolves with until `window.open()` (WebGPU pages only). */
+async function gateDevices(page: Page) {
+  await page.addInitScript(() => {
+    const proto = (globalThis as unknown as { GPUAdapter?: { prototype: { requestDevice(...a: unknown[]): Promise<GPUDevice> } } }).GPUAdapter?.prototype;
+    if (!proto) return;
+    const request = proto.requestDevice;
+    const w = window as unknown as { gate?: Promise<void>; open?: () => void; devs: GPUDevice[] };
+    w.devs = [];
+    w.gate = new Promise<void>((r) => (w.open = r));
+    proto.requestDevice = async function (this: unknown, ...a: unknown[]) {
+      const device = await request.apply(this, a);
+      w.devs.push(device);
+      if (location.search.includes("pixiful-renderer=webgpu")) await w.gate;
+      return device;
+    };
+  });
+}
+
+test("a WebGPU backend whose device is lost while it is held for a stroke is not adopted dead: a new device is asked for", async ({ page }) => {
+  await gateDevices(page);
+  await openDoc(page, "webgpu");
+  test.skip(!(await page.evaluate(async () => !!(await navigator.gpu?.requestAdapter()))), "No WebGPU in this browser (run with PE_EDGE=1 --project=msedge).");
+  expect(await rendererOf(page)).not.toBe("webgpu"); // the stand-in draws
+  await shadow(page).locator(".stage canvas").press("b");
+  const [a, b] = [await docToClient(page, 3, 5), await docToClient(page, 40, 5)];
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  // WebGPU becomes ready mid-stroke (held for pointer-up), then its device is lost before pointer-up.
+  await page.evaluate(() => (window as unknown as { open: () => void }).open());
+  await page.waitForTimeout(500);
+  expect(await rendererOf(page)).not.toBe("webgpu");
+  await page.evaluate(() => (window as unknown as { devs: GPUDevice[] }).devs.at(-1)!.destroy());
+  await page.waitForTimeout(200);
+  await page.mouse.up();
+  await expect.poll(() => rendererOf(page)).toBe("webgpu");
+  const lost = await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { ws: { viewport: { backend: { lost?: boolean } } } }).ws.viewport.backend.lost);
+  expect(lost).toBe(false);
+  // It draws: the stroke shows on screen.
+  expect((await screenAtDoc(page, 20, 5)).slice(0, 3)).not.toEqual([255, 255, 255]);
+});
+
+test("one WebGPU creation failure and one later device loss are two losses, within the retries", async ({ page }) => {
+  await page.addInitScript(() => {
+    const proto = (globalThis as unknown as { GPUAdapter?: { prototype: { requestDevice(...a: unknown[]): Promise<GPUDevice> } } }).GPUAdapter?.prototype;
+    if (!proto) return;
+    const request = proto.requestDevice;
+    let first = true;
+    const w = window as unknown as { devs: GPUDevice[] };
+    w.devs = [];
+    proto.requestDevice = async function (this: unknown, ...a: unknown[]) {
+      const device = await request.apply(this, a);
+      w.devs.push(device);
+      if (first && location.search.includes("pixiful-renderer=webgpu")) {
+        first = false;
+        device.destroy();
+      }
+      return device;
+    };
+  });
+  await openDoc(page, "webgpu");
+  test.skip(!(await webgpuAvailable(page)), "No WebGPU device in this browser (run with PE_EDGE=1 --project=msedge).");
+  await expect.poll(() => rendererOf(page)).toBe("webgpu");
+  // A GPU reset in use: the second of LOSS_RETRIES = 2.
+  await page.evaluate(() => (window as unknown as { devs: GPUDevice[] }).devs.at(-1)!.destroy());
+  await page.waitForTimeout(300);
+  await expect.poll(() => rendererOf(page)).toBe("webgpu");
 });

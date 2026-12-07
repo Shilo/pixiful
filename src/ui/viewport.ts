@@ -21,7 +21,7 @@ import type { Editor } from "../editor/editor.js";
 import type { FitRoom } from "./fit.js";
 import {
   backendChain, backOff, contextRegistry, effectiveRenderer, endBackOff, LossPolicy, OFFSCREEN_RELEASE_MS, PendingBackend, reserveContext, storedRenderer,
-  unreserveContext, wantsWebGPU,
+  unreserveContext, waitForContext, wantsWebGPU,
   type BackendKind, type GpuBackend, type Refusal, type RenderBackend, type RendererPreference,
 } from "./render/backend.js";
 import { Canvas2DBackend } from "./render/canvas2d.js";
@@ -29,7 +29,7 @@ import { WebGL2Backend } from "./render/webgl2.js";
 import { FrameSource, type ViewportDisplay } from "./render/frame-source.js";
 import { ViewportInput, type ViewportInteractionBinding } from "./render/input.js";
 import { makePlan, readPixelTheme } from "./render/plan.js";
-import { VectorPass, type VectorStyle, type ViewportOverlayEntry } from "./render/vector.js";
+import { PREDICTION_TTL_MS, VectorPass, type VectorStyle, type ViewportOverlayEntry } from "./render/vector.js";
 import { nearestLevel, ViewModel, type FitMode, type ViewState } from "./render/view-model.js";
 
 export type { ViewportDisplay } from "./render/frame-source.js";
@@ -129,6 +129,9 @@ export class Viewport {
   /** The GPU backend the editor drew with when it was parked, to take it back on return. */
   private parkedKind: BackendKind | null = null;
   private parkTimer = 0;
+  private predictTimer = 0;
+  /** Stops retrying WebGL 2 when a slot frees (set while refused for the page budget). */
+  private stopWaiting: (() => void) | null = null;
   private io: IntersectionObserver | null = null;
   /** A WebGPU backend that became ready during a gesture: it swaps in when the gesture ends. */
   private heldWebGPU: GpuBackend | null = null;
@@ -159,7 +162,11 @@ export class Viewport {
     this.view = new ViewModel({
       doc: () => this.editor.doc,
       getRoom: () => this.getRoom?.() ?? null,
-      changed: () => this.request(),
+      changed: () => {
+        // A prediction is in document cells of the view it was made under.
+        this.vector?.dropStalePrediction(this.view);
+        this.request();
+      },
       reported: () => this.onViewChange?.(),
     });
     this.view.showRulers = opts.showRulers ?? false;
@@ -235,7 +242,12 @@ export class Viewport {
         source.dropOnion();
         this.invalidate(null);
       }),
-      editor.events.on("overlay", () => this.request()),
+      editor.events.on("overlay", () => {
+        // A hover set by the keyboard crosshair (or anything but the pointer event that predicted)
+        // ends the prediction.
+        this.vector.dropStalePrediction(this.view);
+        this.request();
+      }),
       editor.events.on("history", () => source.clearKept(this.backend)),
       editor.events.on("frame", () => {
         this.input.invalidatePendingTap();
@@ -271,9 +283,12 @@ export class Viewport {
     // Swaps to a better backend wait for the end of a gesture (a demotion never waits).
     this.input.onIdle = () => this.afterGesture();
     // The brush cursor leads the pointer by its predicted position (an overlay-only frame).
+    // It is dated: once the pointer stops, a frame after the last prediction shows the real position.
     this.input.onPredict = (cell) => {
-      this.vector.predicted = cell;
+      this.vector.predict(cell, this.view, performance.now());
       this.request();
+      clearTimeout(this.predictTimer);
+      this.predictTimer = cell ? window.setTimeout(() => this.request(), PREDICTION_TTL_MS + 1) : 0;
     };
     // An editor scrolled out of view releases its GPU backend after a while (see `park`).
     if (typeof IntersectionObserver === "function") {
@@ -313,13 +328,18 @@ export class Viewport {
     this.parked = true;
     this.source.setPrefetch(false);
     const gpu = this.gpu;
-    this.parkedKind = gpu && this.backend === gpu ? gpu.kind : this.webgpuJob.pending || this.heldWebGPU ? "webgpu" : null;
+    // A backend standing by (lost awaiting a restore, or held back for a too-large screen) counts
+    // too: `tryGpu` decides on return whether it may be used.
+    this.parkedKind = gpu ? gpu.kind : this.webgpuJob.pending || this.heldWebGPU ? "webgpu" : null;
     this.webgpuJob.cancel();
     this.dropHeld();
     if (!gpu) return;
     this.gpu = null;
-    // Its WebGL slot stays its own: no other editor takes it while it is away.
-    if (gpu.kind === "webgl2" && this.backend === gpu) reserveContext(this.contextKey);
+    // A lost WebGL context awaiting its restore is released here: a new one on return counts as
+    // that restore (one of its `LOSS_RETRIES`).
+    if (gpu.kind === "webgl2" && this.loss.lost) this.loss.onRestored();
+    // Its WebGL slot stays its own while it is away, unless a visible editor needs it (`acquireContext`).
+    if (gpu.kind === "webgl2") reserveContext(this.contextKey);
     if (this.backend === gpu) this.install(this.makeCanvas2D());
     gpu.destroy();
   }
@@ -377,6 +397,7 @@ export class Viewport {
     try {
       const gpu = new WebGL2Backend({ canvas: this.canvas, stage: this.stage }, () => this.canvas.getContext("2d")!, {
         refuseCaveat: this.preference === "auto", registry: contextRegistry(), docWidth: doc.width, docHeight: doc.height, key: this.contextKey,
+        inView: !this.offscreen,
       });
       gpu.onLost = () => this.gpuLost();
       gpu.onRestored = () => {
@@ -384,9 +405,17 @@ export class Viewport {
         this.tryGpu();
       };
       this.gpuRefusal = null;
+      this.stopWaiting?.();
+      this.stopWaiting = null;
       return (this.gpu = gpu);
     } catch (error) {
       this.gpuRefusal = (error as { reason?: Refusal }).reason ?? "unsupported";
+      // Refused for the page budget: tried again whenever another editor frees a slot.
+      if (this.gpuRefusal === "budget" && !this.stopWaiting) {
+        this.stopWaiting = waitForContext(() => {
+          if (this.gpuRefusal === "budget" && !this.gpu) this.tryGpu();
+        });
+      }
       return null;
     }
   }
@@ -448,9 +477,11 @@ export class Viewport {
     this.webgpuRefusal = reason;
     if (reason === "texture-size") return;
     if (reason === "lost") {
+      // The loss is counted once: the new request takes its retry now, so adopting what it brings
+      // takes none (`adoptWebGPU`).
       this.webgpuLoss.onLost();
-      this.webgpuLoss.retriesLeft--;
-      if (!this.webgpuLoss.exhausted) {
+      this.webgpuLoss.onRestored();
+      if (this.webgpuLoss.take(true)) {
         this.startWebGPU();
         return;
       }
@@ -474,14 +505,27 @@ export class Viewport {
    * too large for it leaves it standing by under Canvas 2D (`install`, `checkGpuScreen`).
    */
   private adoptWebGPU(gpu: GpuBackend): void {
-    if (this.input.busy) {
-      // Ready during a stroke: it swaps in when the gesture ends (`afterGesture`).
-      this.heldWebGPU?.destroy();
-      this.heldWebGPU = gpu;
-      return;
-    }
     if (this.destroyed || this.suspended || this.parked) {
       gpu.destroy();
+      return;
+    }
+    // Its device was lost before it could draw (held during a stroke, or lost on the way): a loss.
+    if (gpu.lost) {
+      gpu.destroy();
+      this.webgpuFailed("lost");
+      return;
+    }
+    if (this.input.busy) {
+      // Ready during a stroke: it swaps in when the gesture ends (`afterGesture`). A loss meanwhile
+      // drops it and asks again, like a loss during creation.
+      this.heldWebGPU?.destroy();
+      this.heldWebGPU = gpu;
+      gpu.onLost = () => {
+        if (this.heldWebGPU !== gpu) return;
+        this.heldWebGPU = null;
+        gpu.destroy();
+        this.webgpuFailed("lost");
+      };
       return;
     }
     const { width, height } = this.editor.doc;
@@ -514,8 +558,10 @@ export class Viewport {
     this.gpu = null;
     if (this.backend === gpu) this.install((this.gpuAllowed && this.loss.take(true) ? this.createGpu() : null) ?? this.makeCanvas2D());
     gpu.destroy();
-    if (this.webgpuLoss.exhausted) this.giveUpWebGPU();
-    else this.startWebGPU();
+    // Counted here, once: the new request takes the retry (as for a loss during creation).
+    this.webgpuLoss.onRestored();
+    if (this.webgpuLoss.take(true)) this.startWebGPU();
+    else this.giveUpWebGPU();
   }
 
   /**
@@ -622,6 +668,9 @@ export class Viewport {
     this.install(gpu ?? this.makeCanvas2D());
     unreserveContext(this.contextKey);
     this.startWebGPU();
+    // Out of view while the page was hidden (or since it was mounted there): the release that could
+    // not happen while suspended is timed again.
+    if (this.offscreen && !this.parkTimer) this.parkTimer = window.setTimeout(() => this.park(), offscreenDelay());
   }
 
   /**
@@ -969,6 +1018,8 @@ export class Viewport {
     this.io?.disconnect();
     unreserveContext(this.contextKey);
     clearTimeout(this.parkTimer);
+    clearTimeout(this.predictTimer);
+    this.stopWaiting?.();
     this.dropHeld();
     this.dprCleanup?.();
     for (const d of this.disposers) d();

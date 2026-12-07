@@ -99,6 +99,8 @@ export interface GpuBackend extends RenderBackend {
    * the canvas format, alpha mode and color space, unlike `readPixels`). For tests.
    */
   readPresented(x: number, y: number, width: number, height: number): Uint8Array;
+  /** The context or device was lost (it draws nothing). */
+  readonly lost: boolean;
 }
 
 export interface BackendHost {
@@ -264,8 +266,13 @@ export interface ContextRegistry {
    * `OFFSCREEN_RELEASE_MS` when absent. Hosts and tests may change it.
    */
   offscreenMs?: number;
-  /** Slots kept for editors (by key) whose context was released while scrolled out of view. */
+  /**
+   * Slots kept for editors (by key) whose context was released while scrolled out of view, oldest
+   * first. An editor in view that needs a slot takes one back (`acquireContext`).
+   */
   reserved?: Set<object>;
+  /** Called (in a microtask) when a slot is freed: editors refused for the budget try again. */
+  waiting?: Set<() => void>;
 }
 
 /** Default of `ContextRegistry.offscreenMs`: long enough that scrolling past an editor keeps its GPU backend. */
@@ -292,16 +299,22 @@ const clock = (): number => globalThis.performance?.now() ?? Date.now();
  * Takes one context slot for `owner`; false when the page budget is spent, or while backing off
  * for an editor that never held one. `key` names the editor across its own re-creation (a hidden
  * page or a re-insert builds a new backend); it defaults to `owner`. Idempotent.
+ *
+ * Slots kept for editors scrolled out of view (`reserveContext`) count as taken, except by their own
+ * editor, and except for an editor in view (`inView`): visible editors win, and take the oldest
+ * reservation over (that editor competes again when it returns).
  */
-export function acquireContext(owner: object, reg: ContextRegistry = contextRegistry(), key: object = owner, now: number = clock()): boolean {
+export function acquireContext(owner: object, reg: ContextRegistry = contextRegistry(), key: object = owner, now: number = clock(), inView = true): boolean {
   if (reg.live.has(owner)) return true;
-  // Slots kept for editors scrolled out of view count as taken, except by their own editor.
+  if (reg.live.size >= reg.budget) return false;
   const reserved = reg.reserved;
-  const others = (reserved?.size ?? 0) - (reserved?.has(key) ? 1 : 0);
-  if (reg.live.size + others >= reg.budget) return false;
+  const others = reserved ? [...reserved].filter((k) => k !== key) : [];
+  if (reg.live.size + others.length >= reg.budget && !inView) return false;
   if (reg.backoff && now - (reg.backoffAt ?? -Infinity) >= BACKOFF_QUIET_MS) reg.backoff = false;
   const held = (reg.held ??= new WeakSet());
   if (reg.backoff && !held.has(key)) return false;
+  // Over the budget only through reservations: the oldest ones are taken over.
+  for (let i = 0; reg.live.size + others.length - i >= reg.budget; i++) reserved!.delete(others[i]!);
   reg.live.add(owner);
   reserved?.delete(key);
   held.add(key);
@@ -310,19 +323,34 @@ export function acquireContext(owner: object, reg: ContextRegistry = contextRegi
 
 /**
  * Keeps a slot for the editor named `key` while it is scrolled out of view: its context is
- * released (GPU memory, the browser's context count), but no other editor takes the slot, so it
- * gets WebGL 2 back when it returns. Ended by its next `acquireContext` or `unreserveContext`.
+ * released (GPU memory, the browser's context count), and only an editor in view takes the slot
+ * over, so it gets WebGL 2 back when it returns unless a visible editor needed it. Ended by its next
+ * `acquireContext`, `unreserveContext`, or another editor taking it over.
  */
 export function reserveContext(key: object, reg: ContextRegistry = contextRegistry()): void {
   (reg.reserved ??= new Set()).add(key);
 }
 
 export function unreserveContext(key: object, reg: ContextRegistry = contextRegistry()): void {
-  reg.reserved?.delete(key);
+  if (reg.reserved?.delete(key)) slotFreed(reg);
 }
 
 export function releaseContext(owner: object, reg: ContextRegistry = contextRegistry()): void {
-  reg.live.delete(owner);
+  if (reg.live.delete(owner)) slotFreed(reg);
+}
+
+/** Calls `retry` whenever a slot is freed, until the returned function is called. */
+export function waitForContext(retry: () => void, reg: ContextRegistry = contextRegistry()): () => void {
+  (reg.waiting ??= new Set()).add(retry);
+  return () => void reg.waiting?.delete(retry);
+}
+
+function slotFreed(reg: ContextRegistry): void {
+  if (!reg.waiting?.size) return;
+  // After the current task's bookkeeping (a backend being destroyed, a swap): oldest first.
+  queueMicrotask(() => {
+    for (const retry of [...(reg.waiting ?? [])]) if (reg.live.size < reg.budget) retry();
+  });
 }
 
 /** Records an eviction signal: editors that never held a context use Canvas 2D for a while. */

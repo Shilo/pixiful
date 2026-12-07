@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { LEVELS, ViewModel, nearestLevel } from "../../src/ui/render/view-model.js";
 import { checkerCellDoc, gridReadable, makePlan, readPixelTheme, samePixels, visibleArt, type PixelTheme, type PlanInput } from "../../src/ui/render/plan.js";
 import {
-  acquireContext, reserveContext, unreserveContext, AVAILABLE_BACKENDS, BACKOFF_QUIET_MS, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
+  acquireContext, reserveContext, unreserveContext, waitForContext, AVAILABLE_BACKENDS, BACKOFF_QUIET_MS, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
   effectiveRenderer, endBackOff, fitsTexture, genericRenderer, LOSS_RETRIES, softwareRenderer, LossPolicy, parseRenderer, releaseContext,
   rendererOverride, type BackendKind,
 } from "../../src/ui/render/backend.js";
@@ -261,10 +261,10 @@ describe("page-wide WebGL context registry", () => {
     const [a, b, c, keyA] = [{}, {}, {}, {}];
     expect(acquireContext(a, reg, keyA)).toBe(true);
     expect(acquireContext(b, reg)).toBe(true);
-    // Off screen: a releases its context but keeps the slot.
+    // Off screen: a releases its context but keeps the slot from editors that are not in view.
     reserveContext(keyA, reg);
     releaseContext(a, reg);
-    expect(acquireContext(c, reg)).toBe(false);
+    expect(acquireContext(c, reg, c, undefined, false)).toBe(false);
     // Back on screen, a new backend of the same editor takes it; the reservation ends.
     const a2 = {};
     expect(acquireContext(a2, reg, keyA)).toBe(true);
@@ -276,6 +276,41 @@ describe("page-wide WebGL context registry", () => {
     reserveContext(keyA, reg);
     unreserveContext(keyA, reg);
     expect(acquireContext(c, reg)).toBe(true);
+  });
+
+  it("lets an editor in view take over the slot kept for one scrolled away, and keeps the budget", () => {
+    const reg = contextRegistry({});
+    const [a, b, c, keyA] = [{}, {}, {}, {}];
+    expect(acquireContext(a, reg, keyA)).toBe(true);
+    expect(acquireContext(b, reg)).toBe(true);
+    reserveContext(keyA, reg);
+    releaseContext(a, reg);
+    expect(acquireContext(c, reg)).toBe(true); // in view: takes the slot over
+    expect(reg.reserved!.size).toBe(0);
+    // The editor coming back competes again: the budget of 2 holds.
+    expect(acquireContext({}, reg, keyA)).toBe(false);
+    expect(reg.live.size).toBe(2);
+  });
+
+  it("tells editors refused for the budget when a slot is freed", async () => {
+    const reg = contextRegistry({});
+    const [a, b, c] = [{}, {}, {}];
+    acquireContext(a, reg);
+    acquireContext(b, reg);
+    expect(acquireContext(c, reg)).toBe(false);
+    let retried = 0;
+    const stop = waitForContext(() => {
+      retried++;
+      expect(acquireContext(c, reg)).toBe(true);
+    }, reg);
+    releaseContext(a, reg);
+    expect(retried).toBe(0); // in a microtask, after the releasing backend's bookkeeping
+    await Promise.resolve();
+    expect(retried).toBe(1);
+    stop();
+    releaseContext(b, reg);
+    await Promise.resolve();
+    expect(retried).toBe(1);
   });
 
   it("backs off after an eviction: no new contexts, existing owners keep theirs", () => {
