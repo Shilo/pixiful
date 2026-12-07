@@ -161,12 +161,20 @@ const AI_STYLES = /* css */ `
   background: var(--pixiful-accent); box-shadow: 0 0 0 1.5px var(--pixiful-surface);
 }
 
-/* What Generate changes, and while it runs for how long: a quiet label at its corner on the canvas (round 6, C8). */
+/*
+ * What Generate changes, and while it runs for how long: a quiet label at its corner on the canvas (round 6, C8),
+ * on the chrome's own plate, as the "Draw here" cue sits on the paper (round 6 QA, D5). Hosts restyle it with
+ * --pixiful-ai-tag-background, --pixiful-ai-tag-color and --pixiful-ai-tag-shadow.
+ */
 .ai-tag {
-  position: absolute; z-index: 1; pointer-events: none; padding: 2px 8px; border-radius: 6px; white-space: nowrap;
-  font-size: 12px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums;
-  color: #fff; background: rgba(20, 18, 28, 0.78);
+  position: absolute; z-index: 1; pointer-events: none; box-sizing: border-box; padding: 2px 8px; border-radius: 999px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--pixiful-ai-tag-color, var(--pixiful-label));
+  background: var(--pixiful-ai-tag-background, var(--pixiful-surface-solid));
+  box-shadow: var(--pixiful-ai-tag-shadow, var(--pixiful-shadow));
 }
+@media (forced-colors: active) { .ai-tag { border: 1px solid CanvasText; } }
 
 /* ---------------------------------------------------------------- rail: running and ready */
 .rail button[data-tool="generate"] { position: relative; }
