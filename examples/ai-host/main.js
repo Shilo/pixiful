@@ -163,7 +163,7 @@ const editor = await createPixelEditor(document.querySelector("#editor"), {
     providers: [patterns],
     // Every kept result lands on its own new layer; the user's drawing is never replaced.
     allow: { commit: ["new-layer"] },
-    // This page shows its own notice in the header instead of the editor's first-send dialog.
+    // This page shows its own notice in the header instead of the editor's first-run notice.
     notice: false,
     onActivity: record,
   },

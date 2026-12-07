@@ -112,13 +112,10 @@ test.describe("accessibility", () => {
     await expect(ed.getByRole("listbox", { name: "Try one" })).toBeVisible();
     await check("examples");
     await prompt(page).press("Escape");
-    // Saving the key accepted the notice; forget that so the notice itself is checked too.
+    // Saving the key accepted the notice; forget that so the first-run toast is checked too.
     await page.evaluate(() => localStorage.removeItem("pixiful:ai:notice:pixellab"));
     await generate(page, "a frog");
-    const notice = ed.getByRole("dialog", { name: "Send to PixelLab?" });
-    await expect(notice).toBeVisible();
-    await check("notice");
-    await notice.getByRole("button", { name: "Send" }).click();
+    await expect(ed.locator(".ai-offer")).toContainText("Generating with PixelLab.");
     await expect(ed.getByRole("button", { name: "Stop" })).toBeVisible();
     await check("generating");
     // Stop ignores presses for its first 600 ms, so a double click on Generate starts one run (round 6, A1).

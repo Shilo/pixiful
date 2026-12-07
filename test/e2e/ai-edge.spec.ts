@@ -392,10 +392,28 @@ test.describe("host policy and hints", () => {
     });
     await openTool(page);
     await generate(page, "a gem");
-    const notice = ed(page).getByRole("dialog", { name: /^Send to/ });
-    const outcome = ed(page).locator(".ai-keep, .ai-status.ai-error").or(notice);
-    await expect(outcome.first()).toBeVisible({ timeout: 3000 });
+    // An unreadable store says the notice again; it never stops the run.
+    await expect(ed(page).locator(".ai-offer")).toHaveText("Generating with Demo.");
+    await expect(keepBtn(page)).toBeVisible({ timeout: 3000 });
     expect(errors.filter((e) => /prefs down/.test(e))).toEqual([]);
+  });
+
+  test("a host's notice string rides on the first-run toast, once, and the run starts without a dialog", async ({ page }) => {
+    await hostPage(page, "notice-string", { ai: `{ providers: [makeProvider()], notice: "The studio pays for these." }` });
+    await openTool(page);
+    await generate(page, "a gem");
+    const toast = ed(page).locator(".ai-offer");
+    await expect(toast).toHaveText("Generating with Demo. The studio pays for these.");
+    await expect(toast.getByRole("link")).toHaveCount(0);
+    await expect(ed(page).getByRole("dialog")).toHaveCount(0);
+    await expect(keepBtn(page)).toBeVisible();
+    expect(await W<number>(page, "window.runs.length")).toBe(1);
+    await ed(page).getByRole("button", { name: "Discard" }).click();
+    // The Undo offer reuses the toast; put it away so a second notice would show.
+    await toast.evaluate((el) => { (el as HTMLElement).hidden = true; });
+    await generate(page, "a ring");
+    await expect(keepBtn(page)).toBeVisible();
+    await expect(toast).toBeHidden();
   });
 });
 
@@ -537,7 +555,7 @@ test.describe("app storage", () => {
     await expect(dialog.getByText("Couldn't save on this device; kept for this tab.")).toBeVisible();
     await dialog.getByRole("button", { name: "Done" }).click();
     await expect(dialog).toBeHidden();
-    await generate(page, "a gem", "send");
+    await generate(page, "a gem");
     await expect(keepBtn(page)).toBeVisible();
     const local = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
     expect(local).not.toContain("KEYMARKER");

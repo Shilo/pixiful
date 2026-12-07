@@ -855,8 +855,8 @@ class Surface implements AiSurface {
     return this.action?.prompt ?? "required";
   }
 
-  /** Everything before the paid call: the guard and the first-send notice. Null when nothing should be sent. */
-  private async prepareRun(again: boolean): Promise<{ rt: AiRuntime; params: AiStartParams } | null> {
+  /** Everything before the paid call: the guard, and whether the first-run notice is due. Null when nothing should be sent. */
+  private async prepareRun(again: boolean): Promise<{ rt: AiRuntime; params: AiStartParams; notice: boolean } | null> {
     const rt = await this.ready;
     if (!rt || this.destroyed) return null;
     const choice = this.choice;
@@ -877,18 +877,16 @@ class Surface implements AiSurface {
       return null;
     }
     const params: AiStartParams = again && this.lastParams ? this.lastParams : this.params(choice, prompt);
+    let notice: boolean;
     try {
       const refused = rt.check(params);
       if (refused) return this.fail(refused, params), null;
-      // A store that can't be read asks again; one that can't be written only means asking next time.
-      if (await rt.needsNotice(params.provider).catch(() => true)) {
-        if (!(await (await dialogs(this.host.root)).confirmNotice(this.host, this.options!, params.provider))) return null;
-        await rt.acceptNotice(params.provider).catch(() => {});
-      }
+      // A store that can't be read says it again: it is information, never a question.
+      notice = await rt.needsNotice(params.provider).catch(() => true);
     } catch (e) {
       return this.fail(e, params), null;
     }
-    return { rt, params };
+    return { rt, params, notice };
   }
 
   /** What Generate sends now with these words (or what `a` would send, with its defaults). */
@@ -925,14 +923,14 @@ class Surface implements AiSurface {
     const wait = p?.def === this.choice?.def ? this.wait(p) : 0;
     if (wait > 0) return this.host.announce(`Retry in ${wait} s`);
     this.starting = true;
-    let go: { rt: AiRuntime; params: AiStartParams } | null;
+    let go: { rt: AiRuntime; params: AiStartParams; notice: boolean } | null;
     try {
       go = await this.prepareRun(again);
     } finally {
       this.starting = false;
     }
     if (!go || this.destroyed) return;
-    const { rt, params } = go;
+    const { rt, params, notice } = go;
     this.forgetDiscarded();
     this.kept = null;
     this.quietToasts();
@@ -972,7 +970,9 @@ class Surface implements AiSurface {
     // The words can't change while it runs: the field gives up focus (and its ring) to the drawing.
     if (this.root().activeElement === this.input) this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
     this.timer = window.setInterval(() => this.renderBar(), 1000);
-    this.host.announce(`Generating with ${params.provider.label}`);
+    // The first run with a provider says once where the work goes (ai-providers §9.2): a toast, not a question.
+    if (notice) this.firstRunNotice(rt, params.provider);
+    else this.host.announce(`Generating with ${params.provider.label}`);
     this.syncPreview();
     this.renderAll();
     try {
@@ -1265,12 +1265,26 @@ class Surface implements AiSurface {
     if (focus) this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
   }
 
-  /** A toast with one button (Undo), announced, like the recovery notice (the plain notice is aria-hidden). */
-  private offer(message: string, label: string, run: () => void): () => void {
+  /** "Generating with PixelLab. …": calm, once per provider, with its terms one click away. Shown counts as accepted. */
+  private firstRunNotice(rt: AiRuntime, def: AiProviderDefinition): void {
+    const own = this.options?.notice;
+    const more = typeof own === "string" ? own : def.auth === "key" ? `Your prompt and the pixels being changed go straight to ${def.label}.` : "";
+    const terms = typeof own === "string" ? undefined : def.links?.terms;
+    this.offer(`Generating with ${def.label}.${more && ` ${more}`}`, terms && "Terms", terms, 10000);
+    void rt.acceptNotice(def).catch(() => {});
+  }
+
+  /**
+   * A toast with one button (Undo), or a link (a URL, opened in a new tab), announced, like the
+   * recovery notice (the plain notice is aria-hidden).
+   */
+  private offer(message: string, label?: string, run?: (() => void) | string, ms = 8000): () => void {
     const toast = this.offerToast ??= new Toast(h("div", { class: "ai-offer" }), () => this.host.layoutFeedback());
     if (!toast.element.isConnected) this.host.feedback.prepend(toast.element);
-    toast.element.replaceChildren(h("span", {}, message), h("button", { type: "button", onclick: () => (toast.hide(), run()) }, label));
-    toast.show(8000);
+    const act = !label || !run ? [] : [typeof run === "string" ? h("a", { href: run, target: "_blank", rel: "noopener noreferrer" }, label)
+      : h("button", { type: "button", onclick: () => (toast.hide(), run()) }, label)];
+    toast.element.replaceChildren(h("span", {}, message), ...act);
+    toast.show(ms);
     this.host.announce(message);
     return () => toast.hide();
   }

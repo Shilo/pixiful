@@ -168,6 +168,12 @@ const AI_STYLES = /* css */ `
   background: var(--pixiful-fill); color: var(--pixiful-label); font-weight: 600; text-decoration: none; white-space: nowrap;
 }
 @media (pointer: coarse) { .ai-float a.secondary { min-height: 44px; } }
+/* The first-run notice's Terms: a link that looks like the toast's buttons. */
+.ai-offer a {
+  display: inline-flex; align-items: center; min-height: 28px; padding: 2px 8px; border-radius: 999px; pointer-events: auto;
+  background: var(--pixiful-fill); color: var(--pixiful-label); text-decoration: none;
+}
+@media (pointer: coarse) { .ai-offer a { min-height: 44px; } }
 .ai-bar .ai-go[aria-disabled="true"], .ai-bar .ai-again[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 .ai-again[aria-disabled="true"] { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: no-preference) { .ai-float { animation: pe-fade var(--pixiful-dur) var(--pixiful-ease); } }

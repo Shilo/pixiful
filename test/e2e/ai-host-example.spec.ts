@@ -1,7 +1,7 @@
 /**
  * The no-build AI host example (examples/ai-host/) with the built library:
  * a host-run provider shows Generate at start-up, notice: false skips the
- * first-send dialog, allow.commit keeps results on a new layer, and
+ * first-run notice, allow.commit keeps results on a new layer, and
  * onActivity reports start, result and commit, and the page's own sign-in
  * is followed through Sign in. No network, no key.
  */
@@ -34,7 +34,9 @@ test("a host provider generates without a key or a notice and reports its activi
   await prompt(page).fill("stripes");
   await prompt(page).press("Enter");
   await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
-  await expect(ed.getByRole("dialog", { name: /^Send to/ })).toHaveCount(0);
+  // notice: false: the host says it, so no first-run toast and no dialog.
+  await expect(ed.getByRole("dialog")).toHaveCount(0);
+  await expect(ed.locator(".ai-offer")).toBeHidden();
   await ed.getByRole("button", { name: "Keep" }).click();
   await expect(ed.getByRole("button", { name: "Keep" })).toBeHidden();
 

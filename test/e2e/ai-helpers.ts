@@ -160,22 +160,10 @@ export function prompt(page: Page) {
   return shadow(page).locator(".ai-prompt");
 }
 
-/**
- * Types a prompt and presses Enter. "send" answers the first-send notice if it shows (saving a key
- * in setup accepts it, so after setUpKey it usually doesn't).
- */
-export async function generate(page: Page, words: string, notice: "send" | "none" = "none"): Promise<void> {
+/** Types a prompt and presses Enter. */
+export async function generate(page: Page, words: string): Promise<void> {
   await prompt(page).fill(words);
   await prompt(page).press("Enter");
-  if (notice === "send") {
-    const ed = shadow(page);
-    const d = ed.getByRole("dialog", { name: /^Send to / });
-    // The notice, or a run already under way or failed (at compact the bar itself may sit folded away).
-    await expect.poll(async () => (await d.isVisible())
-      || (await ed.locator('.ai-bar:not([data-phase="idle"])').count()) > 0
-      || (await ed.locator(".ai-status.ai-error, .ai-float-text").filter({ visible: true }).count()) > 0).toBe(true);
-    if (await d.isVisible()) await d.getByRole("button", { name: "Send" }).click();
-  }
 }
 
 /** The project file as JSON (public API). */

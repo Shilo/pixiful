@@ -1,6 +1,6 @@
 /**
  * The Generate tool end to end (docs/research/ai/ux-decision.md): the off
- * state, setup, the first-send notice, create / box edit / actions / frames,
+ * state, setup, the first-run notice, create / box edit / actions / frames,
  * job queue and Stop, other providers, errors, and where keys may and may
  * not go. Every provider request is mocked (ai-helpers.ts).
  */
@@ -21,7 +21,7 @@ async function undoLabel(page: Page): Promise<string | undefined> {
   });
 }
 
-/** A PixelLab key saved by an earlier version, before setup accepted the notice: the notice still shows. */
+/** A PixelLab key saved by an earlier version, before setup accepted the notice: the first run still shows it. */
 async function savedKeyWithoutNotice(page: Page): Promise<void> {
   await page.addInitScript((k) => {
     localStorage.setItem("pixiful:ai:ready", "1");
@@ -119,8 +119,9 @@ test.describe("Generate tool", () => {
     await openGenerateRow(page);
     await expect(dialog.getByRole("radio", { name: /PixelLab/ })).toBeChecked();
     await expect(dialog.getByRole("checkbox", { name: "Remember on this device" })).toBeChecked();
-    // The full first-send notice is in the dialog: saving a key accepts it.
-    await expect(dialog).toContainText("Your words, your colors and the part of the picture being changed");
+    // What leaves the editor, said calmly in the dialog: saving a key accepts it.
+    await expect(dialog).toContainText("Your prompt and the pixels being changed go straight from this browser to api.pixellab.ai. PixelLab bills your own account under its terms. Pixiful isn't affiliated with PixelLab.");
+    await expect(dialog).toContainText("Results may also appear in your PixelLab gallery.");
     await expect(dialog.getByText("API key", { exact: true })).toBeVisible();
     const input = keyField(page);
     await expect(input).toHaveAttribute("autocomplete", "off");
@@ -232,7 +233,7 @@ test.describe("Generate tool", () => {
     }
   });
 
-  test("the notice shows once; Cancel sends nothing; create, Keep draws into the blank layer and Undo clears it", async ({ page }) => {
+  test("the first run says where it goes in a toast, once, without asking; create, Keep draws into the blank layer and Undo clears it", async ({ page }) => {
     const seen = await mockProviders(page);
     await savedKeyWithoutNotice(page);
     await openApp(page);
@@ -241,17 +242,16 @@ test.describe("Generate tool", () => {
     await page.keyboard.press("p");
     await prompt(page).fill("a sword");
     await prompt(page).press("Enter");
-    const notice = ed.getByRole("dialog", { name: "Send to PixelLab?" });
-    await expect(notice).toContainText("api.pixellab.ai");
-    // About 40 plain words: what is sent, to whom, who bills, and a link to their terms.
-    await expect(notice).toContainText("Pixiful isn't affiliated with PixelLab");
-    await expect(notice).toContainText("Your words, your colors and the part of the picture being changed go straight from this browser to api.pixellab.ai, never to Pixiful. PixelLab bills your account");
-    await expect(notice.getByRole("link", { name: "its terms" })).toHaveAttribute("href", /pixellab/);
-    await notice.getByRole("button", { name: "Cancel" }).click();
-    await expect(notice).toBeHidden();
-    expect(generations(seen)).toEqual([]);
-    await generate(page, "a sword", "send");
+    // No question before the run (ai-providers §9.2): it starts at once, and a toast says where it goes, with the terms.
+    const toast = ed.locator(".ai-offer");
+    await expect(toast).toHaveText("Generating with PixelLab. Your prompt and the pixels being changed go straight to PixelLab.Terms");
+    const terms = toast.getByRole("link", { name: "Terms" });
+    await expect(terms).toHaveAttribute("href", "https://www.pixellab.ai/termsofservice");
+    await expect(terms).toHaveAttribute("target", "_blank");
+    await expect(terms).toHaveAttribute("rel", /noopener/);
+    await expect(ed.getByRole("dialog")).toHaveCount(0);
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem("pixiful:ai:notice:pixellab"))).toBe("1");
     // One result: no ‹ 1 of 1 ›.
     await expect(ed.locator(".ai-nav")).toHaveCount(0);
     expect(generations(seen).map((s) => s.path)).toEqual(["api.pixellab.ai/v2/create-image-pixflux"]);
@@ -267,10 +267,12 @@ test.describe("Generate tool", () => {
     expect(await undoLabel(page)).toBe("Generate “a sword”");
     const px = await flat(page);
     expect(px.data[(16 * 32 + 16) * 4 + 3]).toBe(255);
-    // Second run: no notice this time.
+    // Second run: no notice this time (the first one is put away so a new one would show).
+    await toast.evaluate((el) => { (el as HTMLElement).hidden = true; });
     await generate(page, "a shield");
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
-    await expect(ed.getByRole("dialog", { name: /^Send to/ })).toHaveCount(0);
+    await expect(toast).toBeHidden();
+    await expect(ed.getByRole("dialog")).toHaveCount(0);
     await ed.getByRole("button", { name: "Discard" }).click();
     expect((await project(page)).layers).toBe(1);
     // Undo from the canvas (in the prompt, Ctrl+Z undoes typing): first it brings the discarded result back (round 6 QA, F4), then it undoes the Keep.
@@ -291,7 +293,7 @@ test.describe("Generate tool", () => {
     await dragBox(page, [14, 4], [22, 12]);
     // The placeholder says the box's size (R9).
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box (9 × 9)");
-    await generate(page, "a red hat", "send");
+    await generate(page, "a red hat");
     await shadow(page).getByRole("button", { name: "Keep" }).click();
     expect(generations(seen).map((s) => s.path)).toEqual(["api.pixellab.ai/v2/inpaint"]);
     const after = await flat(page);
@@ -319,7 +321,7 @@ test.describe("Generate tool", () => {
     await setUpKey(page, "PixelLab", KEY);
     const ed = shadow(page);
     await pickModel(page, "Best");
-    await generate(page, "a knight", "send");
+    await generate(page, "a knight");
     // Round 6 (C7, C8): the place in line is on the canvas tag, not in the bar.
     await expect(ed.locator(".ai-tag")).toHaveText(/2nd in line/);
     await expect(ed.locator('[data-tool="generate"]')).toHaveAttribute("data-ai-state", "running");
@@ -443,7 +445,7 @@ test.describe("Generate tool", () => {
     await openApp(page);
     const ed = shadow(page);
     await setUpKey(page, "OpenAI", "sk-test-0123456789abcdefghijKEY");
-    await generate(page, "a tree", "send");
+    await generate(page, "a tree");
     await ed.getByRole("button", { name: "Keep" }).click();
     expect(generations(seen).map((s) => s.path)).toEqual(["api.openai.com/v1/images/generations"]);
     expect((await project(page)).layers).toBe(1); // A create on a blank drawing goes into its one layer (round 5).
@@ -456,7 +458,7 @@ test.describe("Generate tool", () => {
     // The dialog loads on its own the first time: wait for it, or setUpKey would open it again.
     await expect(setupDialog(page)).toBeVisible();
     await setUpKey(page, "Gemini", "gm-test-KEY-0123456789");
-    await generate(page, "a cloud", "send");
+    await generate(page, "a cloud");
     await ed.getByRole("button", { name: "Keep" }).click();
     const gem = generations(seen).at(-1)!;
     expect(gem.path).toMatch(/generativelanguage\.googleapis\.com\/v1beta\/models\/.+:generateContent/);
@@ -473,7 +475,7 @@ test.describe("Generate tool", () => {
     await openApp(page);
     await setUpKey(page, "PixelLab", KEY);
     const ed = shadow(page);
-    await generate(page, "a cat", "send");
+    await generate(page, "a cat");
     await expect(ed.locator(".ai-float-text")).toContainText("Your PixelLab account is out of credit.");
     // Beside the bar the full message sits in the card, so no toast repeats it; the field keeps a ⚠ (round 5, ruling 5).
     await expect(ed.locator(".ai-warn")).toBeVisible();
@@ -496,7 +498,7 @@ test.describe("Generate tool", () => {
     expect(s.local).not.toContain("KEYMARKER");
     expect(s.session).toContain("KEYMARKER");
     expect(s.local).toContain('"pixiful:ai:ready":"1"');
-    await generate(page, "a gem", "send");
+    await generate(page, "a gem");
     await shadow(page).getByRole("button", { name: "Keep" }).click();
     const p = await project(page);
     expect(p.text).not.toContain("KEYMARKER");
@@ -573,7 +575,7 @@ test.describe("Generate tool", () => {
     expect(tool.y + tool.height).toBeLessThanOrEqual(280);
     // Results need more room than the slot above the dock has: the bar moves into Tool options ▾,
     // where Keep, Discard and paging stay one tap away.
-    await generate(page, "a gem", "send");
+    await generate(page, "a gem");
     await expect(ed.locator(".ai-bar")).toHaveAttribute("data-phase", "results");
     const keep = ed.getByRole("button", { name: "Keep" });
     if (!(await keep.isVisible())) await ed.locator(".quick-options").click();
@@ -597,7 +599,7 @@ test.describe("Generate tool", () => {
 test.describe("Generate tool: guards and recovery", () => {
   test.skip(({ browserName }) => browserName !== "chromium", "mocked network flows run once");
 
-  /** Set up PixelLab with the first-send notice already accepted. */
+  /** Set up PixelLab with the first-run notice already shown. */
   async function ready(page: Page, handle?: Parameters<typeof mockProviders>[1]): Promise<Seen[]> {
     const seen = await mockProviders(page, handle);
     await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
@@ -606,7 +608,7 @@ test.describe("Generate tool: guards and recovery", () => {
     return seen;
   }
 
-  test("a double Enter starts one run, and a held Enter can't accept the notice unread", async ({ page }) => {
+  test("a double Enter starts one run, with the first-run notice shown once", async ({ page }) => {
     const seen = await mockProviders(page, async (req) => {
       // Long enough that the second Enter of a double press lands while the first run still works.
       if (req.method === "POST") await new Promise((r) => setTimeout(r, 1000));
@@ -618,20 +620,17 @@ test.describe("Generate tool: guards and recovery", () => {
     await ed.locator(".stage canvas").focus();
     await page.keyboard.press("p");
     await prompt(page).fill("a sword");
+    // The notice asks nothing, so a double Enter (and a held key) can't answer anything unread: one run starts.
     await prompt(page).press("Enter");
-    const notice = ed.getByRole("dialog", { name: "Send to PixelLab?" });
-    await expect(notice).toBeVisible();
-    // Send has focus, but the second press of a double Enter (and a held key) is ignored.
-    await page.keyboard.press("Enter");
+    await prompt(page).press("Enter");
     await page.keyboard.down("Enter");
     await page.keyboard.up("Enter");
-    await expect(notice).toBeVisible();
-    expect(generations(seen)).toEqual([]);
-    await expect(notice).toContainText("Your words, your colors and the part of the picture being changed");
-    await notice.getByRole("button", { name: "Send" }).click();
+    await expect(ed.locator(".ai-offer")).toContainText("Generating with PixelLab.");
+    await expect(ed.getByRole("dialog")).toHaveCount(0);
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    expect(generations(seen)).toHaveLength(1);
     await ed.getByRole("button", { name: "Discard" }).click();
-    // Notice accepted: two quick Enters still make one request.
+    // Two quick Enters still make one request.
     await prompt(page).fill("a shield");
     await prompt(page).press("Enter");
     await prompt(page).press("Enter");
@@ -801,7 +800,7 @@ test.describe("Generate tool: guards and recovery", () => {
     expect(seen).toEqual([]);
     await expect(dialog.getByRole("button", { name: "Turn off AI" })).toHaveCount(0);
     await setUpKey(page, "PixelLab", KEY);
-    await generate(page, "a gem", "send");
+    await generate(page, "a gem");
     await ed.getByRole("button", { name: "Discard" }).click();
     // Sent prompts are kept for ↑ and Recent (R2), and the dialog says so.
     expect(await page.evaluate(() => localStorage.getItem("pixiful:ai:prompts"))).toBe(JSON.stringify([{ text: "a gem", scope: "create" }]));

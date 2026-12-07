@@ -1,7 +1,7 @@
 /**
- * The two AI dialogs: "AI providers" (keys) and the first-send notice. Both
- * use the workspace's modal dialog, so focus, Escape and inert chrome behave
- * exactly like every other Pixiful dialog.
+ * The AI providers dialog (keys, and what leaves the editor). It uses the
+ * workspace's modal dialog, so focus, Escape and inert chrome behave exactly
+ * like every other Pixiful dialog.
  */
 import type { AiKeyPersistence, AiOptions, AiProviderDefinition } from "../../ai/types.js";
 import type { AiRuntime } from "../../ai/ai-runtime.js";
@@ -50,23 +50,19 @@ export const DIALOG_CSS = /* css */ `
 .ai-links a:hover { text-decoration-color: currentColor; background: none; }
 .ai-remember { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .ai-remember input { margin: 0; accent-color: var(--pixiful-accent); }
-.ai-risk, .ai-disclaimer, .ai-notice-lines p, .ai-kept { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
+.ai-risk, .ai-disclaimer, .ai-kept { font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
 .ai-risk { margin-top: -4px !important; padding-inline-start: 24px; }
 .ai-links { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
 .ai-links a svg { width: 12px; height: 12px; vertical-align: -1px; margin-inline-start: 2px; }
 .ai-where { padding: 10px 12px; border-radius: 10px; background: var(--pixiful-fill-2); font-size: 12px; line-height: 17px; color: var(--pixiful-label-2); display: grid; gap: 4px; }
 .ai-where b { color: var(--pixiful-label); font-weight: 600; }
-.ai-where a, .ai-notice a { color: inherit; text-underline-offset: 2px; }
-.ai-notice { display: grid; gap: 10px; }
-.ai-notice p { margin: 0; }
+.ai-where a { color: inherit; text-underline-offset: 2px; }
 /* Turn off AI: quiet, at the far left, away from Done; the Turn off that confirms it is the strong one, at the end. */
 .ai-dialog .actions button.danger:first-child { margin-inline-end: auto; background: transparent; padding: 0 4px; }
 .ai-key-error { margin: -4px 0 0; min-height: 16px; font-size: 12px; line-height: 16px; color: var(--pixiful-danger); }
 .ai-provider input[hidden] { display: none; }
 /* A short window: the actions scroll with the text instead of covering it. */
 @container pe (max-height: 400px) { .ai-dialog .actions { position: static; } }
-.ai-notice b { font-weight: 600; }
-.ai-notice-lines { display: grid; gap: 6px; }
 @media (pointer: coarse) {
   .ai-provider { min-height: 56px; }
   .ai-remember input { width: 22px; height: 22px; }
@@ -99,18 +95,15 @@ const out = (href: string, ...text: Array<string | HTMLElement>) => h("a", { hre
 type KeptStorage = { unsaved?(providerId: string): boolean };
 
 /**
- * What leaves the editor, in the words of both the setup dialog and the first-send notice
- * (ai-providers §9.2), in about 40 plain words: what is sent, to whom, who bills, whose terms.
+ * What leaves the editor, said in the setup dialog (ai-providers §9.2) in about 25 calm words:
+ * what is sent, to whom, who bills, whose terms. Saving a key there accepts it.
  */
 function noticeText(def: AiProviderDefinition, options: AiOptions): HTMLElement {
   if (typeof options.notice === "string") return h("p", {}, options.notice);
-  const what = "Your words, your colors and the part of the picture being changed go";
-  const origin = h("b", {}, def.origin);
   const terms = def.links?.terms;
-  return def.auth !== "key" ? h("p", {}, `${what} to `, origin, ".")
-    : h("p", {}, `${what} straight from this browser to `, origin, `, never to Pixiful. ${def.label} bills your account, and `,
-      terms ? out(terms, "its terms") : "its terms",
-      ` apply. Pixiful isn't affiliated with ${def.label}.`);
+  return h("p", {}, "Your prompt and the pixels being changed go straight from this browser to ", h("b", {}, def.origin),
+    `. ${def.label} bills your own account under `, terms ? out(terms, "its terms") : "its terms",
+    `. Pixiful isn't affiliated with ${def.label}.`);
 }
 
 /** Masked display of a saved key: "ends in …a9F2" (never more than four characters). */
@@ -217,7 +210,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     input.placeholder = has.get(d.id) ? "Paste a new API key to replace it" : "Paste your API key";
     kept.hidden = true;
     syncPrimary();
-    // The full first-send notice: saving a key here accepts it, so it is never asked again.
+    // What leaves the editor: saving a key here accepts it, so the first run says nothing more.
     where.replaceChildren(noticeText(d, options), ...(d.notice ?? []).map((line) => h("p", {}, line)));
     links.replaceChildren(...[
       d.key?.getUrl && out(d.key.getUrl, "Get a key", external()),
@@ -328,7 +321,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
         if (account?.summary) ctx.accounts.set(d.id, account.summary);
         statuses.delete(d.id);
         syncStatuses();
-        // The dialog showed the notice in full: a checked key accepts it (a failed write only means asking again).
+        // The dialog showed the notice in full: a checked key accepts it (a failed write only means saying it again).
         await runtime.acceptNotice(d).catch(() => {});
         ctx.saved(d);
         // The browser refused to store it: say so here, where the choice was made.
@@ -371,37 +364,5 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     if (ev.key !== "Enter") return;
     ev.preventDefault();
     dialog!.querySelector<HTMLButtonElement>(".actions .primary")?.click();
-  });
-}
-
-/** A key press must start inside the notice, and not at once, to answer it. */
-const NOTICE_GUARD_MS = 500;
-
-/**
- * The first-send notice (ai-providers §9.2), once per provider. Resolves true
- * when the person chose Send. Shown once, so the wording holds for every run.
- */
-export function confirmNotice(host: AiHost, options: AiOptions, def: AiProviderDefinition): Promise<boolean> {
-  return new Promise((resolve) => {
-    let send = false;
-    const paragraph = noticeText(def, options);
-    const lines = (def.notice ?? []).map((line) => h("p", {}, line));
-    const body = h("div", { class: "ai-notice" }, paragraph, lines.length ? h("div", { class: "ai-notice-lines" }, ...lines) : null);
-    const dialog = host.dialog(`Send to ${def.label}?`, body, [
-      { label: "Cancel", run: () => {} },
-      { label: "Send", primary: true, run: () => { send = true; } },
-    ], { focus: (d) => d.querySelector<HTMLElement>(".actions .primary"), onClose: () => resolve(send) });
-    // The Enter that asked to generate (held down, or pressed twice) must not also answer it unread.
-    const opened = performance.now();
-    const down = new Set<string>();
-    dialog.addEventListener("keydown", (ev) => {
-      if (ev.key !== "Enter" && ev.key !== " ") return;
-      if (ev.repeat || performance.now() - opened < NOTICE_GUARD_MS) return void ev.preventDefault();
-      down.add(ev.key);
-    }, true);
-    // A button takes Space on key up: only a press that began here counts.
-    dialog.addEventListener("keyup", (ev) => {
-      if (ev.key === " " && !down.delete(ev.key)) ev.preventDefault();
-    }, true);
   });
 }
