@@ -138,7 +138,7 @@ Idle, with a box
 
 Generating
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ [✦ ▾] │  a red wizard hat                     ◌ Drawing… 12 s       [Stop] │
+│ [✦ ▾] │  a red wizard hat                                           [Stop] │
 └──────────────────────────────────────────────────────────────────────────┘
 
 Results (Generate becomes Keep; the field stays editable)
@@ -152,18 +152,19 @@ Error (inline, replaces the status; the field is kept)
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Prompt field:** a single line of about 240–360 px that grows with the bar. It is a plain `<input>`, so existing field rules apply: keys go to the field, and Esc blurs it. **Enter = Generate** while idle, and Enter = Keep in the results state if the field is unchanged. If the text was edited, Enter generates a new result into the same set.
+- **Prompt field:** a single line that takes the bar's free width (round 6; it was capped at about 340 px), at every width without overflow. Focused on a fine pointer, it grows over the canvas to three lines when the words overflow, then scrolls; see Round 6 in §6. It is a plain `<input>`, so existing field rules apply: keys go to the field, and Esc blurs it. **Enter = Generate** while idle, and Enter = Keep in the results state if the field is unchanged. If the text was edited, Enter generates a new result into the same set.
 - **Placeholder** (this is how the scope is explained, with no chip):
   - empty canvas, no box → `Describe what to draw`
   - drawing, no box → `Describe a change to the whole picture`
   - any box → `Describe what goes in the box`
-- **Model chip** (`[PixelLab ▾]`). This is the tool's "main option", like Size for Pencil.
+- **Model chip** (`PixelLab · Fast`). This is the tool's "main option", like Size for Pencil. Round 6: it is a label, not a button; the tool's ▾ is the one door to the settings, so the bar no longer has two controls that open the same popover.
   - It stays in v1 for one reason: it shows *who receives the data and who bills you*. That is a trust surface, not a power-user control.
   - The label is the provider name only. The model name appears in the menu.
   - Hidden below about 700 px wide; the picker is still in the ▾ popover.
 - **Generate** is the bar's single primary (blue) button.
 - **Generating:**
-  - The field turns read-only, and the status reads `Drawing… N s`. It uses elapsed seconds because providers give no reliable progress. If an adapter reports a fraction, it switches to a determinate bar.
+  - The field turns read-only and stays readable; the button reads **Stop**. Round 6 removed `Drawing… N s` from the bar: the elapsed time is on the canvas tag (`20 × 18 · 12 s of ~20 s`), next to what is changing. If an adapter reports a fraction or a queue place, the tag shows that instead.
+  - Presses on Stop are ignored for the first 600 ms of a run, so a double-click on Generate starts exactly one paid run.
   - **Stop** aborts the request and cancels PixelLab background jobs. The toast says: `Stopped. PixelLab may still charge for it.` Use the provider's name.
   - Esc does *not* stop, because a stopped request can still cost money and loses the result.
 - **Results** are described in §6.
@@ -213,7 +214,7 @@ Error (inline, replaces the status; the field is kept)
     - Exact with PixelLab inpaint, which preserves pixels outside the mask.
     - Noisier with converted models; that is accepted.
   - The new layer becomes active. The results set is cleared, and the prompt text stays (selected) for the next idea.
-  - Undo removes the layer. It does *not* restore the results, to keep v1 simple.
+  - Undo removes the layer and, since round 6, brings the results back to choose again; Redo keeps it again and clears them. Any other edit in between forgets them.
 - **Discard** (Esc on the canvas, or the Discard button) clears the set. The prompt text stays. Every result was a paid request, so Discard is a button, Esc is the floating-block convention, and Stop is never on Esc.
 - **No layers capability** (e.g. a host with `fixed-structure`): Keep writes into the active layer through the area mask as one step (copy `Editor.deleteSelection`'s edit pattern). The label stays **Keep**. If the active layer is locked, hidden or outside the host's write boundary, the existing refusal message appears and nothing is lost.
 - **Switching tools** with results or a running job:
@@ -228,6 +229,18 @@ Error (inline, replaces the status; the field is kept)
   - Edit all frames and Copy look on more frames than one run takes run in parts; the price says `· 2 parts` before anything is sent.
   - A failed paid job says what it cost; Try again with Pro Flash gets a new seed, so it really is another result.
   - While it runs or results show, the read-only words shrink first, so Stop and Keep never leave the bar.
+- **Round 6 changes** (from a live audit of 15 PixelLab runs, an advocate's case for the owner's ideas and a minimalist red team):
+  - **Focus (replaces the earlier rule that P focused the prompt):** P selects Generate and leaves focus on the canvas, so the next tool letter picks that tool instead of typing into the field. The field takes focus only on a deliberate act: a click, `/` or Enter on the canvas. Esc in the field returns focus to the canvas.
+  - **Re-run:** Try again or a new prompt keeps the shown result and the strip on screen, with one pending thumbnail, so paid results never vanish while the next one draws. The canvas zoom never changes when the strip appears or goes: the strip sits under the bar and becomes a column at the right edge when a row would cover the art (this replaces the round 5 refit, which zoomed the art out to make room).
+  - **Keep** leaves the words in the field so a follow-up can build on them; undoing Keep brings the results back (see Keep above). The "AI result ready · Show" offer goes once the results are kept or discarded.
+  - **Prompt:** the field takes the bar's free width; an armed action's chip shows its full name; Deselect × is the bar's last control, so two × never sit side by side. Focused on a fine pointer, the field grows over the canvas to three lines when the words overflow (two when a box sits near the top, so the box stays visible), then scrolls; it collapses on blur and never grows while running or with results. Pasted newlines become spaces; Enter sends (not while an IME is composing).
+  - **Canvas tag:** a small, non-interactive tag on the box's corner or the canvas's names what Generate changes (`20 × 18`, `Whole picture`, `Layer 2`, `New`); while running it adds the time against the model's usual time (`20 × 18 · 12 s of ~20 s`), then `Taking longer than usual` past the range. It moves inside the corner at the canvas's edges, hides with results, has no motion, and the field's description says the same scope for screen readers. The usual times come from live runs (64 × 64, round 6): Fast ~20 s (12–29 s, one 55 s), Better ~25 s (19–27 s), Best ~70 s (63–82 s); the tag says `Taking longer than usual` past 60 s on Fast and Better and past 150 s on Best. Actions have no measured time and only count.
+  - **Results count:** when there are more results than the strip shows (Best returns 16), the bar shows `3 of 18` and the strip fades at the ends that have more.
+  - **Polish:** on phones the run button is an arrow, not a second wand under the Generate tool's; the price is 12 px in label color; tips stay off the problem card and the strip; after a failure Try again's tip names only the price; the empty-prompt hint is in label color, not error red.
+  - **"Finish my sketch" is not an example (live check failed):** a rough outline of a house on 64 × 64, sent to PixelLab Fast as "finish my sketch", came back unchanged as a layer edit (27.5 s, $0.007) and as a box edit drew an unrelated character over the outline (29.3 s, $0.010). An example must work for most people the first time, so the list keeps its current entries; revisit with PixelLab's sketch-to-image endpoints, if they come.
+  - **Left, needs a device:** on coarse pointers (phones) the prompt keeps one line; growing it there depends on where the on-screen keyboard puts the bar, which needs a real phone.
+  - **Deferred:** image attachments as a style reference get their own Later card. They need new request types, the adapter doesn't send PixelLab's style field today, PixelLab's "draw in this style" is a separate 8–15¢, 1–10 minute endpoint, only PixelLab Pro creates support a reference, and OpenAI and Gemini need an A/B test first. When it ships: paste or drop onto the focused prompt, one thumbnail token, muted with a reason on models that can't use it, downscaled in the browser.
+  - **Rejected:** tap-to-target (a tap on an empty pixel makes a padded box; repeated taps grow it to the part, object and layer). It breaks tap-to-deselect, PixelLab's 16–32 px minimum swallows small sprites, and a finger jitters at high zoom. Its useful core is a Later card: an Object (connected island) mode in the Select tool, which Generate then gets for free. Also rejected: a scope chip in the prompt (the canvas tag shows the scope without bar width or a third ×), numbered markers and multi-region prompts (no provider takes per-region prompts; marks are unreliable at 16–64 px; segmentation models are tens of MB and photo-trained), and a continuous variation slider (it makes off-palette colors). Later experiments: OpenAI `markup` or a Gemini annotated copy built from the mask, and growing the inpaint mask 1–2 px.
 - **Provenance:** v1 sends `{ prompt, provider, model }` to the host through `onActivity` and makes no project-format change (ai-providers §0.9 rules on this). Storing it with the layer, plus a "Use this prompt" action, is a separate card.
 
 ---
@@ -238,7 +251,7 @@ Error (inline, replaces the status; the field is kept)
 |---|---|---|---|
 | Off | No Generate button | n/a | n/a (one Edit row) |
 | Idle | Generate button | Field + model chip + Generate | Box or whole picture; pill: `Drag to choose where` while there is no box |
-| Generating | Progress ring on the button | Read-only field, `Drawing… N s`, Stop | Box stays and can't change |
+| Generating | Progress ring on the button | Read-only field, Stop | Box stays and can't change; tag `20 × 18 · 12 s of ~20 s` |
 | Results | Dot when another tool is active | Field, ‹ n of m ›, Try again, Discard, Keep | Overlay preview; pill: `Enter to keep · Esc to discard` |
 | Error | – | Inline message + one action; Generate stays | Unchanged |
 | Key missing or removed while on | Button stays | Bar shows `Add a key to start.` [Add key] | – |
@@ -324,7 +337,7 @@ This uses the existing modal `dialog()`. It is the only modal in the feature. It
 
 - **Tool:** the 8th cell of the compact tool picker grid (4×2, which completes the grid).
 - **Prompt group:** the existing selection-actions slot just above the dock holds `[ field ][➤ Generate]`. The ➤ icon button is 44 px on coarse pointers, with the accessible name "Generate". The field takes the rest of the width.
-- **Generating:** the slot shows `◌ 12 s [Stop]`.
+- **Generating:** the slot shows the words and `[Stop]`; the seconds are on the canvas tag (round 6).
 - **Results:** the slot shows `‹ 2/3 ›  [↻ Try again]  [Discard]  [Keep]`. Try again is icon-only with an accessible name.
 - **Model, Colors and AI settings** live in the dock's tool-options popover (the glyph ▾), exactly as other tools' options do at this size.
 - **On-screen keyboard:** while the field is focused on a coarse pointer, the dock hides and the prompt group sits on the keyboard's top edge (`visualViewport`), then it restores on blur. This needs a real-phone check, so the card should carry **"Needs device:"** for it.
@@ -381,11 +394,13 @@ This uses the existing modal `dialog()`. It is the only modal in the feature. It
 | P | anywhere outside fields | Select the Generate tool |
 | Enter | prompt field, idle | Generate |
 | Enter | field unchanged, or canvas, with results | Keep |
-| Esc | field | Leave the field (existing) |
+| / or Enter | canvas, idle, Generate tool | Focus the prompt (round 6) |
+| Esc | field | Leave the field; focus returns to the canvas, so tool letters work again (round 6) |
+| ↑ / ↓ | field, caret at the start (or browsing) | Recall earlier prompts; mid-text they move the caret (round 6) |
 | Esc | canvas with results | Discard results |
 | Esc | canvas, idle, with a box | Deselect, so the area becomes the whole picture (existing) |
-| ← / → | canvas, with results | Previous or next result |
-| Tab | bar | Field → model chip → Generate (or the results buttons) |
+| ← / → | canvas, with results or a re-run | Previous or next result |
+| Tab | bar | Field → Generate (or the results buttons); the model chip is a label since round 6 |
 
 There is no chord. ⇧⌘A is excluded (Select all and Chrome tab search), as is Ctrl+G (find next in browsers).
 
@@ -395,10 +410,10 @@ There is no chord. ⇧⌘A is excluded (Select all and Chrome tab search), as is
 
 - Animate: "Generate frames…" and any PixelLab animation, character, tileset or rotation endpoints. These get their own card later.
 - Verb chips and extra one-shot actions (Remove background, Convert to pixel art, Clean up). They can be added later as rows in the ▾ popover, never as a chip row.
-- Thumbnail strip, side-by-side multi-model compare, batch counts above 1, an Auto model.
+- Side-by-side multi-model compare, batch counts above 1, an Auto model. (A results strip shipped in round 5.)
 - Seed, negative prompt, guidance and other advanced settings.
 - Moving or transforming the preview before Keep. Instead, Keep, then use Move.
-- Undo bringing results back; "Replace in layer" as a user choice (it is used only when layers are off).
+- "Replace in layer" as a user choice (it is used only when layers are off). (Undo bringing results back shipped in round 6.)
 - Cost estimates before sending, and balance display.
 - A chat or assistant that edits the canvas.
 - A View › Show AI features toggle (Turn off AI covers it).

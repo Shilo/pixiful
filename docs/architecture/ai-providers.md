@@ -67,7 +67,7 @@ Round-4 port changes (6 December 2026), from the API challenge ([public-api §9]
 47. **A picture action reads the layer with the most art (round 5).** See ruling 39: the visible layer with the most opaque pixels in this frame, so a small patch a kept box edit left on top is not mistaken for the drawing.
 48. **Reduce colors with My palette is exact (round 5).** When a palette strip was sent, PixelLab's adapter snaps the result onto it, so no near color survives; Pixiful's own snapping still never touches `palette: "keep"` actions.
 49. **Long animations run in parts (round 5).** `AiActionInfo.framesPerRun` lists, by longer side, how many frames one run changes; `reference: "current"` marks Copy look's reference frame, which is sent with every part and not counted. The editor shows the price of every part ("≈ 16–30¢ · 2 parts"), the Generate label says "runs in N parts", the runtime's timeout covers every part, and the adapter sends the parts one after another and returns the frames in order with their costs added.
-50. **An armed action that every model runs alike shows its options in the model chip's place (round 5).** The chip reads "Options" (`aria-label` "<action> options"); with no options there is no chip.
+50. **An armed action that every model runs alike shows its options in the model chip's place (round 5).** The chip reads "Options" (`aria-label` "<action> options"); with no options there is no chip. Round 6: the model chip is a label, not a button, so an action that every model runs alike shows no chip; its options are in the tool's ▾, the one door to the settings.
 51. **Labels keep their first word (round 5).** The action chip, the model chip and the status may shorten only after their first word; while it runs or results show, the read-only words shrink to 120 px first, so Stop and Keep stay inside the bar.
 52. **Frame extras on an empty frame (round 5).** On an empty frame of an animation with art in other frames, More still lists the actions that work across frames (Edit all frames, Copy look, Reduce all frames).
 53. **Failures say what went wrong and what they cost (round 5).** `bad-response`, `empty`, a different drawing, the area limit and a job PixelLab lost (404 while polling: `unavailable`, "PixelLab lost track of this job. Try again.") each have their own words; Details lead with "HTTP <status>"; other words are asked for only after `refused` or `empty`. `AiFailure.cost` and the `error` activity's `cost` carry what a failed paid job cost, and the card ends with "It cost 2¢." A stopped run and a long animation in parts show no actual cost (PixelLab gives none), only the price shown before.
@@ -577,7 +577,7 @@ Checked when the results arrive and again at Done:
 
 ## 7. Progress, cancellation, timeouts, cost
 
-- **One run per editor.** The surface shows the stage, elapsed seconds, the queue position or ETA when known, and **Stop**.
+- **One run per editor.** The surface shows the stage, elapsed seconds against the model's usual time, the queue position or ETA when known (on the canvas tag since round 6), and **Stop**.
 - **The signal is composed manually** (`AbortController` plus listeners) from Stop, the timeout (`model.timeoutMs`) and destroy. Do not depend on `AbortSignal.any`.
 - **Messages after aborting:**
   - user Stop → "Stopped. {Provider} may still bill for this request." For a PixelLab job that was still queued: "Stopped before it started; PixelLab doesn't bill queued jobs."
