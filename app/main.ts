@@ -62,8 +62,12 @@ async function start(): Promise<void> {
   if (saved) session.id = saved.docId;
   /** The drawing replaced when another one was started or opened (offered in the Document menu). */
   let previous: RecordInfo | null = await loadPrevious().catch(() => null);
+  /** Bumped by every change of `previous`, so a slower read never replaces a newer value. */
+  let previousGen = 0;
   const refreshPrevious = async () => {
-    previous = await loadPrevious().catch(() => null);
+    const gen = ++previousGen;
+    const record = await loadPrevious().catch(() => null);
+    if (gen === previousGen) previous = record;
   };
   /**
    * The previous record with its project. An autosave that moved a drawing there reports it without
@@ -118,7 +122,10 @@ async function start(): Promise<void> {
         const moved = await storeRecovery(record, lastStored);
         if (id === session.id) lastStored = record;
         // Storing may have moved another drawing into "previous": the write says which, so nothing is read back.
-        if (moved) previous = moved;
+        if (moved) {
+          previousGen++;
+          previous = moved;
+        }
         else if (moved === undefined) void refreshPrevious();
         if (!recoveryOk) el.dispatchEvent(new CustomEvent("recovery", { detail: { ok: true } }));
         recoveryOk = true;
@@ -328,7 +335,11 @@ async function start(): Promise<void> {
   };
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") flush();
+    // Another tab can replace "previous" while this one is in the background; autosaves report only
+    // what they moved themselves, so the Document menu reads it again when the tab is back.
+    else void refreshPrevious();
   });
+  window.addEventListener("focus", () => void refreshPrevious());
   window.addEventListener("pagehide", flush);
   document.addEventListener("freeze", flush);
   // The app owns the page landmark; embedders own theirs.
