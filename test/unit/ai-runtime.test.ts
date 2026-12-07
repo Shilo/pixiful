@@ -549,6 +549,13 @@ describe("round 4: provider text, codes and progress", () => {
     expect(events.at(-1)).toMatchObject({ type: "error", code: "unavailable" });
   });
 
+  it("keeps what a failed run cost, in the failure and in onActivity", async () => {
+    const { rt, params, events } = setup({ error: { name: "AiError", code: "unavailable", message: "Down.", cost: { usd: 0.02 } } });
+    const e = await rt.start(params()).done.catch((x) => x);
+    expect(e.cost).toEqual({ usd: 0.02 });
+    expect(events.at(-1)).toMatchObject({ type: "error", code: "unavailable", cost: { usd: 0.02 } });
+  });
+
   it("shows a host provider's own sign-in message for auth, and never mentions a key", async () => {
     const own = fakeProvider({ error: new AiError("auth", "Your Studio session ended. Sign in to Studio again.") }, { auth: "host" });
     const blank = fakeProvider({ error: new AiError("auth", "") }, { auth: "host", id: "blank" });

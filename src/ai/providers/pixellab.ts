@@ -289,7 +289,8 @@ const ACTIONS: readonly AiActionInfo[] = [
       choice("kind", "Picture shows", ["character", "object", ["topdown", "Top-down map"], ["side", "Side view"], ["iso", "Isometric"], ["ui", "Interface"]],
         "Set it for side-view, isometric and interface art."),
     ],
-    costHint: "≈ 0.1–0.5 generations",
+    // 0.1–0.5 generations, at about $0.01 each once a plan's are spent.
+    costHint: "≈ $0.001–0.005",
     timeoutMs: JOB_TIMEOUT,
   },
   {
@@ -1046,7 +1047,11 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       });
       const lr = job.last_response ?? {};
       if (job.status !== "completed")
-        throw fail("unavailable", jobReason(lr, key), { detail: redact(errorDetail(lr) || `Job ${job.status ?? "failed"}`, key).slice(0, 500) });
+        throw fail("unavailable", jobReason(lr, key), {
+          detail: redact(errorDetail(lr) || `Job ${job.status ?? "failed"}`, key).slice(0, 500),
+          // A failed job may still be charged: say what PixelLab says it cost.
+          ...((c) => (c ? { cost: c } : {}))(toCost(job.usage ?? lr.billing_usage)),
+        });
       const images = lr.images ?? (lr.image ? [lr.image] : []);
       return this.finish(images, canvas, toCost(job.usage ?? lr.billing_usage), fit);
     }

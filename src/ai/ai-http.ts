@@ -6,7 +6,7 @@
  * Lazy: never imported by eager editor code.
  */
 import { AiError, redact } from "./ai-error.js";
-import type { AiErrorCode } from "./types.js";
+import type { AiCost, AiErrorCode } from "./types.js";
 
 export { AiError, isAiError, redact } from "./ai-error.js";
 
@@ -37,7 +37,7 @@ export interface HttpRequest {
   readonly as?: "json" | "blob";
 }
 
-type Init = { status?: number; retryAfterMs?: number; detail?: string };
+type Init = { status?: number; retryAfterMs?: number; detail?: string; cost?: AiCost };
 
 /** What `http()` knows about a failed reply. */
 export interface HttpFailure {

@@ -377,12 +377,14 @@ export interface AiFailure {
   readonly retryAfterMs?: number;
   /** Redacted provider text for "Details"; never shown by default. */
   readonly detail?: string;
+  /** What the provider says the failed request cost, when it says (a paid job that failed). */
+  readonly cost?: AiCost;
 }
 
 export type AiActivity =
   | { readonly type: "start"; readonly runId: string; readonly provider: string; readonly model: string; readonly scope: AiScope; readonly action?: string }
   | { readonly type: "result"; readonly runId: string; readonly images: number; readonly cost?: AiCost; readonly warnings: readonly AiWarning[] }
-  | { readonly type: "error"; readonly runId: string; readonly code: AiErrorCode | AiCoreRefusal }
+  | { readonly type: "error"; readonly runId: string; readonly code: AiErrorCode | AiCoreRefusal; readonly cost?: AiCost }
   | { readonly type: "cancel"; readonly runId: string }
   | {
       readonly type: "commit";

@@ -814,12 +814,14 @@ class Surface implements AiSurface {
 
   /** `ran`: the request reached the provider (a wording tip can help); otherwise it was refused before sending. */
   private fail(e: unknown, params: AiStartParams, ran = false): void {
-    const f = (e && typeof e === "object" ? e : { code: "unavailable", message: String(e) }) as { code?: string; message?: string; retryAfterMs?: number; detail?: string; status?: number };
+    const f = (e && typeof e === "object" ? e : { code: "unavailable", message: String(e) }) as { code?: string; message?: string; retryAfterMs?: number; detail?: string; status?: number; cost?: AiCost };
     const model = params.action ?? params.model;
     const limit = params.model.editLimits ?? params.model.limits;
     // Runtime failures already carry the plain §10 message; anything else gets one here.
-    const text = f.message || failureMessage({ code: f.code ?? "unavailable", retryAfterMs: f.retryAfterMs },
-      params.provider.label, { model: model.label, ...(limit && { limit: { width: limit.maxWidth, height: limit.maxHeight } }) });
+    // A failed run that was still charged says what it cost (round 5).
+    const paid = typeof f.cost?.usd === "number" ? price(undefined, `$${f.cost.usd}`)?.replace("≈ ", "") : f.cost?.units ? `${f.cost.units.amount} ${f.cost.units.unit}` : null;
+    const text = (f.message || failureMessage({ code: f.code ?? "unavailable", retryAfterMs: f.retryAfterMs },
+      params.provider.label, { model: model.label, ...(limit && { limit: { width: limit.maxWidth, height: limit.maxHeight } }) })) + (paid ? ` It cost ${paid}.` : "");
     // A host provider has no key to fix: its own message says what to do.
     const fix = f.code === "auth" && params.provider.auth === "key" ? "key" as const
       : f.code === "quota" && params.provider.links?.console ? "console" as const

@@ -1275,6 +1275,18 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(details).toContainText("stubbed server error");
   });
 
+  test("a paid job that fails says what it cost", async ({ page }) => {
+    await start(page, (req) => {
+      if (req.path.endsWith("/generate-image-v2")) return { json: { background_job_id: "job-1" } };
+      if (req.path.endsWith("/background-jobs/job-1")) return { json: { status: "failed", usage: { type: "usd", usd: 0.02 }, last_response: { error: "GPU fault" } } };
+      return defaultReply(req);
+    });
+    const ed = shadow(page);
+    await pickModel(page, "Best");
+    await generate(page, "a knight");
+    await expect(ed.locator(".ai-float-text")).toHaveText("PixelLab couldn't finish this: GPU fault. It cost 2¢.", { timeout: 15_000 });
+  });
+
   test("on an empty frame of an animation, More still lists the extras that work across frames", async ({ page }) => {
     await start(page);
     await art(page);

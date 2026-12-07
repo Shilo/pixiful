@@ -74,7 +74,7 @@ describe("PixelLab models", () => {
       rotations: "≈ $0.03–0.04", rotate: "≈ $0.01–0.02", resize: "≈ $0.01–0.02",
       // 0.1 generation each.
       "reduce-colors": "≈ $0.005", "clean-up": "≈ $0.005", unzoom: "≈ $0.005", "reduce-colors-frames": "≈ $0.005",
-      "match-style": "≈ $0.08–0.15", "normal-map": "≈ 0.1–0.5 generations", "edit-frames": "≈ $0.08–0.15", "fill-between": "≈ $0.08", "copy-look": "≈ $0.08–0.15",
+      "match-style": "≈ $0.08–0.15", "normal-map": "≈ $0.001–0.005", "edit-frames": "≈ $0.08–0.15", "fill-between": "≈ $0.08", "copy-look": "≈ $0.08–0.15",
     });
   });
 
@@ -408,6 +408,9 @@ describe("PixelLab Pixel art", () => {
     expect(error.code).toBe("unavailable");
     expect(error.detail).toBe("GPU fault");
     expect(error.message).toBe("PixelLab couldn't finish this: GPU fault.");
+    // What PixelLab says the failed job cost goes with the failure.
+    const paid = await failure({ source: raster(32, 32) }, submitted(), json(200, { id: "job-1", status: "failed", usage: usd(0.02), last_response: { error: "GPU fault" } }));
+    expect(paid.error.cost).toEqual({ usd: 0.02 });
   });
 
   it("says why a job failed only when PixelLab's text is short and plain", async () => {

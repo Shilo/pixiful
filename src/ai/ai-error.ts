@@ -2,7 +2,7 @@
  * The AiError class, its duck-typed guard and key redaction: the small part of
  * the AI runtime that the `pixiful/ai` entry needs. ai-http.ts re-exports it.
  */
-import type { AiErrorCode, AiFailure } from "./types.js";
+import type { AiCost, AiErrorCode, AiFailure } from "./types.js";
 
 export class AiError extends Error implements AiFailure {
   override readonly name = "AiError";
@@ -10,13 +10,15 @@ export class AiError extends Error implements AiFailure {
   readonly status?: number;
   readonly retryAfterMs?: number;
   readonly detail?: string;
+  readonly cost?: AiCost;
 
-  constructor(code: AiErrorCode, message: string, init: { status?: number; retryAfterMs?: number; detail?: string } = {}) {
+  constructor(code: AiErrorCode, message: string, init: { status?: number; retryAfterMs?: number; detail?: string; cost?: AiCost } = {}) {
     super(message);
     this.code = code;
     if (init.status !== undefined) this.status = init.status;
     if (init.retryAfterMs !== undefined) this.retryAfterMs = init.retryAfterMs;
     if (init.detail !== undefined) this.detail = init.detail;
+    if (init.cost !== undefined) this.cost = init.cost;
   }
 }
 

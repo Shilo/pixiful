@@ -430,14 +430,17 @@ export class AiRuntime {
     const name = (e as { name?: unknown })?.name;
     const keyless = def.auth !== "key";
     let code: AiErrorCode;
-    let init: { status?: number; retryAfterMs?: number; detail?: string } = {};
+    let init: { status?: number; retryAfterMs?: number; detail?: string; cost?: AiCost } = {};
     if (aborted) code = aborted;
     else if (isAiError(e)) {
       // An unknown code keeps the onActivity union true; the original goes under Details.
       // A code is known when failureMessage has words for it (an AiErrorCode or a core refusal).
       code = failureMessage(e, "") !== failureMessage({ code: "" }, "") ? e.code : "unavailable";
       const detail = (code !== e.code ? `${e.code}: ` : "") + (e.detail || e.message);
-      init = { ...(e.status !== undefined && { status: e.status }), ...(e.retryAfterMs !== undefined && { retryAfterMs: e.retryAfterMs }), ...(detail && { detail: clip(detail, key) }) };
+      // What a failed paid request cost, when the provider says (round 5): a number of dollars or units, nothing else.
+      const c = e.cost;
+      const cost = c && typeof c === "object" && (typeof c.usd === "number" || (typeof c.units?.amount === "number" && typeof c.units.unit === "string")) ? c : undefined;
+      init = { ...(e.status !== undefined && { status: e.status }), ...(e.retryAfterMs !== undefined && { retryAfterMs: e.retryAfterMs }), ...(detail && { detail: clip(detail, key) }), ...(cost && { cost }) };
     } else if (name === "AbortError") code = "cancelled";
     else if (e instanceof TypeError || name === "TypeError") code = "network";
     else {
@@ -816,7 +819,7 @@ export class AiRuntime {
         cleanup();
         // Anything not already classified broke after the provider answered: unavailable, with the text under Details.
         const e = isAiError(x) ? x : fail("unavailable", failureMessage({ code: "unavailable" }, P), { detail: clip(text(x), usedKey) });
-        this.emit(e.code === "cancelled" ? { type: "cancel", runId } : { type: "error", runId, code: e.code });
+        this.emit(e.code === "cancelled" ? { type: "cancel", runId } : { type: "error", runId, code: e.code, ...(e.cost && { cost: e.cost }) });
         throw e;
       },
     );
