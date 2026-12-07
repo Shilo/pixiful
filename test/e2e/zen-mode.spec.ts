@@ -851,3 +851,36 @@ test.describe("zen mode on a touch tablet", () => {
     expect((await peek(editor)).split(" ").sort()).toEqual(["left", "right"]);
   });
 });
+
+test("the controls rest once the pointer is still, counted from the last move, and a stream of moves sets no timer per move", async ({ page }) => {
+  await openApp(page);
+  const editor = shadow(page);
+  await page.keyboard.press("f");
+  await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeHidden();
+  const r = await editor.locator(".app").evaluate(async (app) => {
+    const el = app as HTMLElement;
+    let rested = NaN;
+    new MutationObserver(() => {
+      if (el.hasAttribute("data-zen-idle") && Number.isNaN(rested)) rested = performance.now();
+    }).observe(el, { attributes: true, attributeFilter: ["data-zen-idle"] });
+    const move = (x: number) => el.dispatchEvent(new PointerEvent("pointermove", { pointerType: "touch", clientX: x, clientY: 300, bubbles: true, composed: true }));
+    // A burst of moves (a drag's worth): the wake is per move, its timer is not.
+    const real = window.setTimeout;
+    let timers = 0;
+    window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) => (timers++, real(fn, ms, ...args))) as typeof setTimeout;
+    for (let i = 0; i < 100; i++) move(300 + i);
+    window.setTimeout = real;
+    // One more move later: the rest is counted from it, not from the burst.
+    await new Promise((done) => real(done, 1500));
+    move(420);
+    const last = performance.now();
+    await new Promise((done) => real(done, 3300));
+    const restedAfter = rested - last;
+    move(430);
+    return { timers, restedAfter, awake: !el.hasAttribute("data-zen-idle") };
+  });
+  expect(r.timers).toBeLessThanOrEqual(1);
+  expect(r.restedAfter).toBeGreaterThanOrEqual(2490);
+  expect(r.restedAfter).toBeLessThan(3300);
+  expect(r.awake).toBe(true);
+});
