@@ -705,7 +705,8 @@ test.describe("help around the prompt and the results", () => {
     await openTool(page);
     const go = ed(page).locator(".ai-go");
     await expect(go).toHaveAccessibleName("Generate, ≈ 8–15¢");
-    await expect(go).toHaveText("Generate");
+    // Its visible words only: the hidden widest words that hold its width are not shown (round 5).
+    await expect(go).toHaveText("Generate", { useInnerText: true });
     await expect(ed(page).locator(".ai-fee")).toHaveText("≈ 8–15¢", { useInnerText: true });
     await hostPage(page, "cost-host", { ai: `{ providers: [Object.assign(makeProvider(), { costLabel: "Uses 1 credit" })], notice: false }` });
     await openTool(page);
