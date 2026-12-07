@@ -222,6 +222,12 @@ Error (inline, replaces the status; the field is kept)
   - The live region announces `AI result ready`. Coming back to Generate restores the preview.
   - Drawing in between is allowed. Keep still uses the area and frame captured at submit.
   - If the document was replaced or the target frame was deleted, the result is dropped with the toast `A different drawing is open, so the AI result was dropped.` (round 5: one wording)
+- **Round 5 changes from the live pass** (ai-providers rulings 43–58):
+  - A create on a blank drawing (one empty, visible, unlocked layer) draws into that layer instead of adding one above an empty Layer 1.
+  - A result that matches the drawing keeps nothing: Keep says `No changes to keep.` and the results close.
+  - Edit all frames and Copy look on more frames than one run takes run in parts; the price says `· 2 parts` before anything is sent.
+  - A failed paid job says what it cost; Try again with Pro Flash gets a new seed, so it really is another result.
+  - While it runs or results show, the read-only words shrink first, so Stop and Keep never leave the bar.
 - **Provenance:** v1 sends `{ prompt, provider, model }` to the host through `onActivity` and makes no project-format change (ai-providers §0.9 rules on this). Storing it with the layer, plus a "Use this prompt" action, is a separate card.
 
 ---
@@ -290,6 +296,7 @@ This uses the existing modal `dialog()`. It is the only modal in the feature. It
   - Gemini: a models list call.
   - While it checks, the button reads `Checking…`.
   - On failure the dialog stays open with an inline message: `That key didn't work with PixelLab.`
+  - Round 5: replacing a saved key that then fails says which key failed: the row reads *New key rejected* and the field says `That new API key didn't work with PixelLab. The saved key is kept.`
 - **On success:**
   - The dialog closes.
   - The Generate tool appears in the rail with a single 200 ms reveal (no motion under reduced motion) and **is selected**.

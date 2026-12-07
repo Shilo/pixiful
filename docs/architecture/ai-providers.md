@@ -60,6 +60,24 @@ Round-4 port changes (6 December 2026), from the API challenge ([public-api §9]
 40. **Truthful requirements and prices.** A size refusal names what has the limit, the action or else the model, never the provider ("Pixel art can change up to 256 × 256 pixels at once."), with one sentence per kind of limit; `AiRuntime.limits()` returns the limits `check()` uses, so a suggested model or box size always fits. PixelLab's cost hints are the measured, size-dependent ranges; a provider that bills in generations (Make a normal map) states its hint in generations too. Try again shows Generate's price when Generate does. An action runs on one press ("Runs now") only when it takes no words and has no options; those rows are buttons with their price.
 41. **Snapping keeps the art's own colors.** When art was sent (a source, or frames), palette snapping targets the palette plus the colors already in that art, up to 256, so the person's own off-palette colors are never recolored. Actions with `palette: "keep"` are never snapped, and always receive the palette, whatever Colors says, so Reduce colors' My palette decides for itself.
 42. **Options can depend on another option.** `AiOptionInfo.when: { option, values }` shows an option only while another option of the same model or action has one of `values` (Reduce colors' Number of colors with Pick a number, Dithering strength with dithering on). An older editor shows it always. Action option values last for the session, across runs and Keep.
+43. **Model options only where the endpoint takes them (round 5).** `AiOptionInfo.scopes` limits a model option to the requests whose endpoint takes it: `"create"` (nothing sent), `"selection"` (a box with its mask) or `"layer"` (a layer or the whole picture without a box). The runtime drops the others from `AiRequest.options`, and the popover shows only the options of the request Generate would make now. PixelLab: Style on create and box edits, Color limit on create, Keep colors on layer edits.
+44. **A rate limit holds every start (round 5).** While a 429's countdown runs for the chosen provider, Enter, Generate and quick actions say the wait instead of sending.
+45. **A create is fitted around its subject (round 5).** `AiOutputImage.fit: "subject"` is for something new drawn on a canvas padded past the request: core keys the background out, then scales what was drawn into the request size, instead of a center crop that cut a 17 × 9 heart. A create on a canvas under 4 × 4 is refused before sending: "Drawing something new needs a canvas of at least 4 × 4 pixels. Make the canvas bigger first."
+46. **Session state is per model and goes with Turn off AI (round 5).** Each model keeps its own option values for the session. Turn off AI also forgets this session's action words, option values, More's open state and the armed action, as its confirmation says.
+47. **A picture action reads the layer with the most art (round 5).** See ruling 39: the visible layer with the most opaque pixels in this frame, so a small patch a kept box edit left on top is not mistaken for the drawing.
+48. **Reduce colors with My palette is exact (round 5).** When a palette strip was sent, PixelLab's adapter snaps the result onto it, so no near color survives; Pixiful's own snapping still never touches `palette: "keep"` actions.
+49. **Long animations run in parts (round 5).** `AiActionInfo.framesPerRun` lists, by longer side, how many frames one run changes; `reference: "current"` marks Copy look's reference frame, which is sent with every part and not counted. The editor shows the price of every part ("≈ 16–30¢ · 2 parts"), the Generate label says "runs in N parts", the runtime's timeout covers every part, and the adapter sends the parts one after another and returns the frames in order with their costs added.
+50. **An armed action that every model runs alike shows its options in the model chip's place (round 5).** The chip reads "Options" (`aria-label` "<action> options"); with no options there is no chip.
+51. **Labels keep their first word (round 5).** The action chip, the model chip and the status may shorten only after their first word; while it runs or results show, the read-only words shrink to 120 px first, so Stop and Keep stay inside the bar.
+52. **Frame extras on an empty frame (round 5).** On an empty frame of an animation with art in other frames, More still lists the actions that work across frames (Edit all frames, Copy look, Reduce all frames).
+53. **Failures say what went wrong and what they cost (round 5).** `bad-response`, `empty`, a different drawing, the area limit and a job PixelLab lost (404 while polling: `unavailable`, "PixelLab lost track of this job. Try again.") each have their own words; Details lead with "HTTP <status>"; other words are asked for only after `refused` or `empty`. `AiFailure.cost` and the `error` activity's `cost` carry what a failed paid job cost, and the card ends with "It cost 2¢." A stopped run and a long animation in parts show no actual cost (PixelLab gives none), only the price shown before.
+54. **A create on a blank drawing goes into its one layer (round 5).** With one visible, unlocked layer that is empty in every frame and active, a create's Keep replaces into it instead of adding a layer above an empty Layer 1; the layer keeps its name and the undo step names the words.
+55. **Pro Flash gets a new seed each run (round 5).** A random whole number, recorded as the image's `seed` and so in provenance; a fixed 0 made Try again return nearly the same image.
+56. **An action's provenance names its endpoint (round 5).** `AiResult.model` (and so `provenance.model`) is the PixelLab endpoint that answered an action (`edit-animation-v2`), because many actions use one endpoint whatever model is picked.
+57. **Nothing to keep (round 5).** A Keep that would change no pixel records nothing, emits no `commit`, says "No changes to keep." and closes the results.
+58. **A rejected replacement key (round 5).** With a key saved, a new key that fails its check shows *New key rejected*, and the field says the saved key is kept.
+
+Not done in round 5: `getState().tool` still reports the last built-in tool while Generate is active. `ToolId` is a closed union returned by `getState()` and accepted by `setTool`; adding `"generate"` would break hosts that switch over it, so it waits for a separate, explicitly additive field.
 
 ### Breaking changes in round 4
 
@@ -219,12 +237,19 @@ export interface AiModelInfo {
   readonly costHint?: string;                  // display text only, e.g. "≈ $0.01 per image"; never a promise
   readonly timeoutMs?: number;                 // default 120 000 (sync) — adapters with jobs declare 600 000
 }
-export interface AiActionInfo { readonly id: string; readonly label: string; readonly needsSource: boolean; readonly needsPrompt: boolean }
+export interface AiActionInfo {
+  readonly id: string; readonly label: string; readonly needsSource: boolean; readonly needsPrompt: boolean;
+  // … (src/ai/types.ts has every field). Round 5:
+  readonly framesPerRun?: readonly { readonly side: number; readonly frames: number }[]; // runs in parts past this many frames
+  readonly reference?: "current";              // the current frame is the look to copy, sent back as it was
+}
 export interface AiOptionInfo {
   readonly id: string; readonly label: string;
   readonly type: "boolean" | "number" | "choice";
   readonly choices?: readonly { value: string; label: string }[];
   readonly min?: number; readonly max?: number; readonly default?: boolean | number | string;
+  readonly when?: { readonly option: string; readonly values: readonly (boolean | number | string)[] }; // round 4
+  readonly scopes?: readonly AiScope[];        // round 5: only these requests show and send it; default all
 }
 
 // ───────── request / result ─────────
@@ -360,7 +385,7 @@ export interface AiProvenance {
 export type AiActivity =
   | { type: "start"; runId: string; provider: string; model: string; scope: AiScope }
   | { type: "result"; runId: string; images: number; cost?: AiCost; warnings: readonly AiWarning[] }
-  | { type: "error"; runId: string; code: AiErrorCode | AiCoreRefusal }
+  | { type: "error"; runId: string; code: AiErrorCode | AiCoreRefusal; cost?: AiCost }
   | { type: "cancel"; runId: string }
   | { type: "commit"; runId: string; mode: AiCommit; layerId: string; frameId: string; label: string; provenance: AiProvenance };
 
@@ -374,6 +399,7 @@ export interface AiFailure {
   readonly status?: number;
   readonly retryAfterMs?: number;
   readonly detail?: string;                    // redacted provider text for "Details"; never shown by default
+  readonly cost?: AiCost;                      // round 5: what a failed paid request cost, when the provider says
 }
 // Runtime (src/ai/ai-http.ts, re-exported by pixiful/ai):
 //   class AiError extends Error implements AiFailure { name = "AiError" }
