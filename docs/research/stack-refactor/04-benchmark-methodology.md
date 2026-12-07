@@ -49,6 +49,16 @@ Every run records, in the JSON and the markdown summary:
 
 `--cpu-throttle N` sends CDP `Emulation.setCPUThrottlingRate` to each page (Chromium only). 4x approximates a mid-tier phone and 6x a low-end one. Throttling scales main-thread JS and rendering work but not the GPU process or raster threads, so it exaggerates CPU-bound costs relative to GPU-bound ones. Use it to rank UI and upload costs, not to predict absolute phone numbers. Run the important scenarios at 1x and 4x.
 
+### Real Android phones
+
+`--cdp <url>` drives Chrome on a USB-connected Android phone instead of launching a browser. With Chrome in the foreground on a tab of your own:
+
+1. `adb forward tcp:9124 localabstract:chrome_devtools_remote_<pid>` (the Chrome process ID; on the Pixel 8 Pro with Chrome 158, the unsuffixed `chrome_devtools_remote` socket accepted connections but never answered).
+2. `adb reverse tcp:<port> tcp:<port>`, so the phone loads the bench page from `127.0.0.1`, a secure context with cross-origin isolation (5 µs timers) and WebGPU.
+3. `node bench/browser/run.mjs --cdp http://localhost:9124 --port <port> ...`.
+
+Each page opens as a new tab in Chrome's default context and closes after use, and holds a screen wake lock while it runs. CPU throttling, GPU flags and viewport emulation are skipped: the phone's own CPU, GPU, viewport and DPR apply (the bench page has a device-width viewport). `bench/browser/device-suite.sh` runs the real-device campaign, and `bench/browser/device-stress.mjs` the stress tests with real touch input (CDP `Input.dispatchTouchEvent`) and phone-side memory and thermal samples from `adb`. The phone's calibration loop varies more than a desktop's (0.8–2.3 ms within one run on the Pixel 8 Pro, from core and frequency scheduling), so A/A checks matter more there.
+
 ### What headless Chromium gives you on Windows
 
 Measured on the owner's machine (Windows 11, i7-13700K, RTX 3070 Ti, Playwright 1.65.1, Chromium 159.0.8154.6) with `node bench/browser/run.mjs --probe`:
