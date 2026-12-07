@@ -108,6 +108,28 @@ test.describe("Generate round 6 QA: small embeds (touch)", () => {
   }
 });
 
+test.describe("Generate round 6 QA: phone targets", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  test("every control in the ▾ popover is a 44 px target on a phone (M1)", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    await ed.getByRole("button", { name: "Tool options" }).first().click();
+    const pop = ed.locator(".ai-pop");
+    await expect(pop).toBeVisible();
+    const more = ed.getByRole("button", { name: "More" });
+    if ((await more.count()) && (await more.getAttribute("aria-expanded")) !== "true") await more.click();
+    // The sheet's opening animation is over.
+    await page.waitForTimeout(500);
+    const small: string[] = [];
+    for (const el of await pop.locator("button, select, input, [role=radio], a").all()) {
+      if (!(await el.isVisible())) continue;
+      const r = (await el.boundingBox())!;
+      if (Math.min(r.width, r.height) < 43.5) small.push(`${(await el.getAttribute("aria-label")) ?? (await el.textContent())?.trim()} ${Math.round(r.width)}×${Math.round(r.height)}`);
+    }
+    expect(small).toEqual([]);
+  });
+});
+
 test.describe("Generate round 6 QA: must fix", () => {
   test("after setup the canvas has focus, so a tool letter picks a tool; one Esc closes the list and leaves the field (D2, F6)", async ({ page }) => {
     const seen = await start(page);

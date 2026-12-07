@@ -31,7 +31,13 @@ export const POP_CSS = /* css */ `
 /* Can't run on this box or canvas: it stays readable (AA), and its tip says why. */
 .ai-row[aria-disabled="true"] { cursor: default; }
 .ai-row[aria-disabled="true"] .ai-row-label { color: var(--pixiful-label-2); }
-@media (pointer: coarse) { .ai-row, .ai-more { min-height: 44px; } }
+@media (pointer: coarse) {
+  .ai-row, .ai-more { min-height: 44px; }
+  /* Every target in the popover is 44 px on touch (round 6 QA, M1): the model and color segments, Options, the fields. */
+  .ai-pop :is(button, select, input:not([type="checkbox"], [type="radio"])) { min-height: 44px; }
+  .ai-pop .seg { height: auto; flex-shrink: 0; }
+  .ai-pop .seg button { flex: none; height: 44px; min-width: 44px; }
+}
 /* The chosen model in one plain line: what you get and the price. */
 .ai-about { margin: 0; padding: 0 10px 4px; font-size: 12px; line-height: 16px; color: var(--pixiful-label-2); }
 .ai-more { width: 100%; min-height: 32px; height: auto; padding: 0 10px; gap: 10px; justify-content: space-between; text-align: start; border-radius: 10px; }
