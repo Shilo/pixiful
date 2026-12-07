@@ -1012,12 +1012,14 @@ export class Viewport {
     const layer = !backend.sharesTopCanvas;
     if (layer) {
       // The top canvas is the transparent vector layer over the GPU canvas. It is cleared only when
-      // the last frame left something on it: a frame that draws nothing there (a pan, a stroke
-      // without a cursor) then leaves the layer untouched, so the browser does not re-present a
-      // screen-sized transparent canvas (3 million device px on a phone at DPR 3).
+      // something was drawn on it since the last clear (the last frame, or a host overlay drawing
+      // between frames): a frame that draws nothing there (a pan, a stroke without a cursor) then
+      // leaves the layer untouched, so the browser does not re-present a screen-sized transparent
+      // canvas (3 million device px on a phone at DPR 3).
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      if (this.vectorInk) ctx.clearRect(0, 0, W, H);
-      inkProbe(ctx).ink = false;
+      const probe = inkProbe(ctx);
+      if (this.vectorInk || probe.ink) ctx.clearRect(0, 0, W, H);
+      probe.ink = false;
     }
 
     const dw = doc.width * v.zoom;
