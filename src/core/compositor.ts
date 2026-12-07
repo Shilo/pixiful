@@ -6,7 +6,8 @@
  *
  * - **Tile summaries.** For each cel, whether each 64 × 64 tile is empty,
  *   fully opaque or mixed. Empty tiles are skipped, and an opaque tile of a
- *   normal layer at full opacity hides every layer below it in that tile.
+ *   normal layer at full opacity hides every layer below it in that tile. A frame with one visible
+ *   layer needs neither and is composited directly.
  * - **The composite below the active layer.** While the user paints on one
  *   layer, the layers under it do not change, so their composite is kept per
  *   tile and redraws fold only the active layer and the layers above it. A
@@ -170,6 +171,13 @@ export class Compositor {
     const r = rect ? clipRect(rect, W, H) : { x: 0, y: 0, w: W, h: H };
     if (r.w < 1 || r.h < 1) return out;
     const sources = doc.compositeSources(frameId);
+    if (sources.length <= 1) {
+      // One layer (an opened image): no layer to hide or cache, so the tile summaries would only
+      // cost a pass over its pixels (about 15 ms for a 4K image on a phone). No below-active cache.
+      if (!aside) this.below = null;
+      compositeInto(out.data, W, r, sources);
+      return out;
+    }
     const split = this.splitAt(sources, activeLayerId);
     // Nothing below the active layer, or playback (no active layer): free the cache (a 4K one is 33 MB).
     if (split === 0 && !aside) this.below = null;
