@@ -56,6 +56,23 @@ export function price(costLabel: string | undefined, hint: string | undefined, t
 }
 
 /**
+ * What a run cost, as the provider reported it: "0.6¢" (a tenth of a cent under 10¢), "12¢", "$1.20",
+ * "≈ 0.6¢" when estimated, or its units ("3 generations"); null when nothing was reported.
+ */
+export function spent(cost: { usd?: number; units?: { amount: number; unit: string }; estimated?: boolean } | undefined): string | null {
+  if (typeof cost?.usd === "number") {
+    const c = cost.usd * 100;
+    const text = cost.usd >= 1 ? `$${cost.usd.toFixed(2)}` : c < 10 ? `${String(Math.max(0.1, Math.round(c * 10) / 10))}¢` : `${Math.round(c)}¢`;
+    return cost.estimated ? `≈ ${text}` : text;
+  }
+  return cost?.units ? `${cost.units.amount} ${cost.units.unit}` : null;
+}
+
+/** One line of facts for a tip that never leaves a "·" at a line's end: each fact holds together, the dot stays with the one before it (facts already joined keep their breaks). */
+export const facts = (...list: Array<string | null | undefined>): string =>
+  list.filter((x): x is string => !!x).map((x) => x.replace(/(?<!·) /g, " ")).join(" · ");
+
+/**
  * Places `el` (absolutely positioned in `app`) beside `r` on the side toward the middle: below a
  * rectangle in the upper half, above one in the lower half. `center` centers it on `r`, else it
  * starts where `r` starts; it never leaves `app`.

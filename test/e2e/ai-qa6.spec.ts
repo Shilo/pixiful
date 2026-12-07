@@ -600,3 +600,22 @@ test.describe("Generate round 6 QA: an action's results on a phone", () => {
     await insideBar(page);
   });
 });
+
+test.describe("Generate round 6 QA: what a run cost", () => {
+  test("Keep and Try again say what this one cost and what another costs, with no dot at a line's end (D10)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    const ed = shadow(page);
+    const tip = ed.locator(".tip");
+    await generate(page, "a red apple");
+    const keep = ed.getByRole("button", { name: "Keep" });
+    await expect(keep).toBeVisible();
+    const line = /^This one: 0\.6¢ · Again: ≈ 1–2¢$/;
+    await keep.hover();
+    await expect.poll(() => tip.locator(".tip-about").textContent().catch(() => "")).toMatch(line);
+    await page.mouse.move(5, 400);
+    await expect(tip).toBeHidden();
+    await ed.getByRole("button", { name: /^Try again/ }).hover();
+    await expect.poll(() => tip.locator(".tip-about").textContent().catch(() => "")).toMatch(line);
+  });
+});

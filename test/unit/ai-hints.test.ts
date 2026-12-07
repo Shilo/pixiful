@@ -3,7 +3,7 @@
  * kept through AiStorage (R2) and the one price format (ruling 11).
  */
 import { describe, expect, it } from "vitest";
-import { HISTORY_MAX, readHistory, remember, price, runTime, TIME_HINTS, type SentPrompt } from "../../src/ui/ai/ai-hints.js";
+import { facts, HISTORY_MAX, readHistory, remember, price, runTime, spent, TIME_HINTS, type SentPrompt } from "../../src/ui/ai/ai-hints.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 
 describe("prompt history", () => {
@@ -75,6 +75,26 @@ describe("PixelLab style words (R10)", () => {
     expect(words.outline).toEqual(["=Automatic", "single color black outline=Black outline", "single color outline=Colored outline", "selective outline=Soft outline", "lineless=No outline"]);
     expect(words.detail).toEqual(["=Automatic", "low detail=Simple", "medium detail=Medium", "highly detailed=Detailed"]);
     expect(words.view).toEqual(["=Automatic", "side=Side", "low top-down=Top-down", "high top-down=High top-down"]);
+  });
+});
+
+describe("what a run cost (round 6 QA, D10)", () => {
+  it("says the reported cost to a tenth of a cent under 10¢", () => {
+    expect(spent({ usd: 0.0059 })).toBe("0.6¢");
+    expect(spent({ usd: 0.0001 })).toBe("0.1¢");
+    expect(spent({ usd: 0.123 })).toBe("12¢");
+    expect(spent({ usd: 1.2 })).toBe("$1.20");
+    expect(spent({ usd: 0.006, estimated: true })).toBe("≈ 0.6¢");
+    expect(spent({ units: { amount: 3, unit: "generations" } })).toBe("3 generations");
+    expect(spent(undefined)).toBeNull();
+    expect(spent({})).toBeNull();
+  });
+
+  it("joins facts so a dot never ends a line", () => {
+    expect(facts("This one: 0.6¢", null, "Again: ≈ 1–2¢")).toBe("This one: 0.6¢ · Again: ≈ 1–2¢");
+    expect(facts(undefined, null)).toBe("");
+    // Joined again, the break after a dot stays.
+    expect(facts("4 frames", facts("a b", "c d"))).toBe("4\u00a0frames\u00a0· a\u00a0b\u00a0· c\u00a0d");
   });
 });
 

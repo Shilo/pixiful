@@ -22,7 +22,7 @@ import { Selection } from "../../core/selection.js";
 import { checkerStep, paintChecker } from "../transparency.js";
 import { Toast } from "../toast.js";
 import { icon } from "../icons.js";
-import { clock, oneClick, placeClear, price, readHistory, remember, runTime, TIME_HINTS, type SentPrompt } from "./ai-hints.js";
+import { clock, facts, oneClick, placeClear, price, readHistory, remember, runTime, spent, TIME_HINTS, type SentPrompt } from "./ai-hints.js";
 import type { PopSurface } from "./ai-pop.js";
 import type { Suggest } from "./ai-suggest.js";
 import type { Strip } from "./ai-strip.js";
@@ -1878,8 +1878,10 @@ class Surface implements AiSurface {
       parts.push(h("button", { type: "button", class: "ai-plain ai-discard", "aria-label": "Discard", "data-tip": tip("Discard", "Del", "Undo brings them back"), onclick: () => this.discard(), html: icon("trash") },
         h("span", { class: "ai-label" }, "Discard")));
       // A phone says "Add 4" where "Add 4 frames" doesn't fit; its name says it all.
+      // What this one cost, as reported, and what another costs (round 6 QA, D10).
+      const paid = this.paidLine();
       parts.push(this.button(narrow ? keepLabel.replace(/ frames?$/, "") : keepLabel, "primary ai-keep", () => this.keep(),
-        { "aria-label": keepLabel, "data-tip": tip(keepLabel, "Enter", this.framesWhere() ?? undefined) }));
+        { "aria-label": keepLabel, "data-tip": tip(keepLabel, "Enter", facts(this.framesWhere(), paid) || undefined) }));
     } else {
       // The art layer a picture action will change, when it isn't the active one (H1).
       if (!float.length && (this.syncOn(), this.on)) parts.push(status(`On: ${this.on}`, "ai-on-layer"));
@@ -1945,9 +1947,10 @@ class Surface implements AiSurface {
     const label = wait > 0 ? `Retry in ${wait} s` : "Try again";
     // What it repeats: an action without words runs again; words only when they are what was sent (L6).
     const about = lp?.action?.prompt === "none" ? "Run again" : lp?.prompt ? "Another result with the same words" : "Run again with these settings";
+    const paid = !primary && this.phase === "results" ? this.paidLine() : null;
     return h("button", { type: "button", class: primary ? "primary ai-go ai-again" : "ai-plain ai-again", "aria-label": fee ? `${label}, ${fee}` : label, ...(wait > 0 && { "aria-disabled": "true" }),
       // After a failure (primary) nothing came back to vary: the tip names only the price (round 6).
-      "data-tip": tip("Try again", primary ? "Enter" : undefined, primary ? fee ?? undefined : fee ? `${about} · ${fee}` : about), onclick: () => (wait > 0 ? this.host.announce(label) : void this.generate(true)), html: icon("rotate") },
+      "data-tip": tip("Try again", primary ? "Enter" : undefined, primary ? fee ?? undefined : paid ?? facts(about, fee)), onclick: () => (wait > 0 ? this.host.announce(label) : void this.generate(true)), html: icon("rotate") },
     h("span", { class: "ai-label" }, label, ...(primary ? slot() : [])));
   }
 
@@ -2372,6 +2375,15 @@ class Surface implements AiSurface {
     if (!this.wording || this.destroyed || this.root().activeElement === this.input) return;
     this.wording = false;
     this.renderBar();
+  }
+
+  /** "This one: 0.6¢ · Again: ≈ 1–2¢": the shown result's run as the provider reported it, and another; null when it reported nothing. */
+  private paidLine(): string | null {
+    const e = this.entries[this.at], lp = this.lastParams;
+    const cost = spent(e?.outcome.cost);
+    if (!cost) return null;
+    const again = lp ? this.fee(lp.action, { def: lp.provider, model: lp.model }) : null;
+    return facts(`This one: ${cost}`, again && `Again: ${again}`);
   }
 
   /** The sheet closes, and focus goes back to the count that opened it. */
