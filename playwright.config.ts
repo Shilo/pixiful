@@ -7,6 +7,7 @@ export default defineConfig({
   testDir: "test/e2e",
   timeout: 30_000,
   fullyParallel: true,
+  globalSetup: "./test/e2e/global-setup.ts",
   reporter: [["list"], ["html", { open: "never" }]],
   use: {
     baseURL: `http://localhost:${PORT}/`,

@@ -6,7 +6,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { buildIdentity } from "../../scripts/release-plan.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const types: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".map": "application/json" };
@@ -24,7 +23,9 @@ test("Help copies the running build and optional host details", async ({ page })
     return { version: editor.pixifulVersion, details: editor.pixifulVersionDetails };
   }, modulePath);
   expect(version).toBeTruthy();
-  const { commit } = buildIdentity(repo);
+  // Read by global-setup.ts before the browsers start (see there for why not here).
+  const commit = process.env.PIXIFUL_E2E_COMMIT;
+  if (commit === undefined) throw new Error("PIXIFUL_E2E_COMMIT is unset: run this suite through playwright.config.ts");
   expect(details).toBe(`Pixiful ${version}${commit ? ` (https://github.com/Shilo/pixiful/commit/${commit.slice(0, 7)})` : ""}`);
   for (const hostBuildDetailsPosition of [undefined, "after", "before"] as const) {
     const displayVersion = hostBuildDetailsPosition ? "Sprite Tools 2.1" : undefined;
