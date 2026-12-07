@@ -118,6 +118,14 @@ const AI_STYLES = /* css */ `
 .ai-status > span[aria-hidden] { flex: none; display: inline-flex; overflow: visible; }
 /* Stop stands where Generate stood, and the price and Apply (no words to flex) where they stand with words (round 5). */
 .ai-bar[data-phase="running"] .ai-stop { min-width: 84px; }
+.ai-now { display: inline-flex; align-items: center; gap: 6px; }
+/* Stop's square inside a spinning arc: working, not how far along (the rail ring's spin; still under reduced motion). */
+.ai-busy { flex: none; position: relative; width: 16px; height: 16px; }
+.ai-busy::before { content: ""; position: absolute; inset: 5px; border-radius: 1px; background: currentColor; }
+.ai-busy::after {
+  content: ""; position: absolute; inset: 0; box-sizing: border-box; border-radius: 50%; border: 1.5px solid transparent;
+  border-top-color: var(--pixiful-accent); border-right-color: var(--pixiful-accent); animation: pe-ai-spin 1.1s linear infinite;
+}
 .ai-rest > :is(.ai-fee, :is(.ai-go, .ai-stop):not(.ai-fee + *)) { margin-inline-start: auto; }
 .ai-status.ai-error { color: var(--pixiful-danger); }
 .ai-status.ai-error svg { flex: none; width: 16px; height: 16px; }
@@ -227,7 +235,7 @@ const AI_STYLES = /* css */ `
   .rail button.ai-reveal { animation: pe-in 200ms var(--pixiful-spring); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ai-spin, .rail button[data-ai-state="running"] .ai-badge { animation: none; }
+  .ai-spin, .rail button[data-ai-state="running"] .ai-badge, .ai-busy::after { animation: none; }
 }
 /* Generate has its own cue (the tip under its examples): the generic one never shows with it. */
 .app.ai-on .start-hint { display: none; }
@@ -247,8 +255,8 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar .ai-go { width: var(--pixiful-ctl); padding: 0; }
   .app:not(.ctx-top) .ai-bar .ai-go > svg { display: inline; }
   .app:not(.ctx-top) .ai-bar .ai-go .ai-label { display: none; }
-  /* Here the main button is the wand and Stop its own word. */
-  .app:not(.ctx-top) .ai-label > .ai-ghost { display: none; }
+  /* Here the main button is the arrow, and Stop its square in the arc. */
+  .app:not(.ctx-top) .ai-label > .ai-ghost, .app:not(.ctx-top) .ai-bar .ai-stop .ai-word { display: none; }
   .app:not(.ctx-top) .ai-bar .ai-plain { padding: 0 8px; }
   /* Results live in the bar alone: ‹ n of N ›, Before, Try again, Discard and Keep, never the words (ruling 1), centered so both ends match.
      One result has no ‹ ›: the words keep the room, as on a wide bar. */
@@ -258,7 +266,7 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar[data-phase="results"] { justify-content: center; }
   /* An error beside the field shrinks first: the words being fixed stay readable. */
   .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
-  .app:not(.ctx-top) .ai-bar .ai-stop { margin-inline-start: auto; min-width: var(--pixiful-ctl); }
+  .app:not(.ctx-top) .ai-bar .ai-stop { margin-inline-start: auto; min-width: var(--pixiful-ctl); width: var(--pixiful-ctl); padding: 0; }
 }
 /* A phone: results are 44 px touch targets (round 6 QA, M1), the count "1/4" that opens the sheet, Before, Try again,
    the word Discard (never a × that reads as Deselect; D9) and Keep. ‹ › go: the sheet and ← → page (D9, H1). */

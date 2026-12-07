@@ -12,9 +12,9 @@ import type { Editor } from "../../editor/editor.js";
 import type { Viewport } from "../viewport.js";
 import type { FitRoom } from "../fit.js";
 import type {
-  AiActionInfo, AiCost, AiEditorOption, AiModelInfo, AiOptionInfo, AiOptions, AiProgress, AiProviderDefinition, AiScope,
+  AiActionInfo, AiCost, AiEditorOption, AiModelInfo, AiOptionInfo, AiOptions, AiProviderDefinition, AiRaster, AiScope,
 } from "../../ai/types.js";
-import { AiRuntime, failureMessage, STALE_DOC, type AiRunHandle, type AiRunOutcome, type AiStartParams } from "../../ai/ai-runtime.js";
+import { AiRuntime, failureMessage, STALE_DOC, type AiRunHandle, type AiRunOutcome, type AiRunProgress, type AiStartParams } from "../../ai/ai-runtime.js";
 import { runParts } from "../../ai/ai-parts.js";
 import { NO_CHANGES } from "../../ai/ai-commit.js";
 import { h, tip } from "../dom.js";
@@ -189,7 +189,9 @@ class Surface implements AiSurface {
   private entries: Entry[] = [];
   private at = 0;
   private resultPrompt = "";
-  private run: { handle: AiRunHandle; started: number; def: AiProviderDefinition; progress?: AiProgress; hint?: readonly [number, number] } | null = null;
+  /** `preview`: the provider's picture so far, faint in `win` until results come; `slow`: "Taking longer than usual" was said. */
+  private run: { handle: AiRunHandle; started: number; def: AiProviderDefinition; progress?: AiRunProgress; hint?: readonly [number, number];
+    win?: { x: number; y: number; width: number; height: number }; preview?: { raster: AiRaster; canvas: HTMLCanvasElement }; slow?: boolean } | null = null;
   private lastParams: AiStartParams | null = null;
   private problem: Problem | null = null;
   /** "Describe what you want first.": said in the empty field's placeholder, in red. */
@@ -940,8 +942,10 @@ class Surface implements AiSurface {
     // Recent keeps the words with what they changed (M11).
     const scope = this.historyScope();
     // The area outlined while it runs: the art an armed action outlined, else what it reads (M5).
+    let win: { x: number; y: number; width: number; height: number } | undefined;
     try {
       const t = rt.target(params.scope);
+      win = t.window;
       this.runBox = t.selection ? null : this.armArea() ?? t.window;
     } catch {
       this.runBox = null;
@@ -953,7 +957,10 @@ class Surface implements AiSurface {
         const was = this.run.progress?.queuePosition;
         this.run.progress = p;
         if (p.queuePosition && p.queuePosition !== was) this.host.announce(`${ordinal(p.queuePosition)} in line`);
+        // A newer picture so far replaces the last one; it stays until results, Stop or an error.
+        if (p.preview) this.run.preview = { raster: p.preview, canvas: rasterCanvas(p.preview) };
         this.renderBar();
+        if (p.preview) this.syncPreview();
       });
     } catch (e) {
       return this.fail(e, params);
@@ -965,11 +972,11 @@ class Surface implements AiSurface {
     this.suggest?.close();
     this.runScope = this.scopeName()[0];
     // How long it usually takes (C9): measured for a model's own create and edit, not for actions.
-    const run = this.run = { handle, started: performance.now(), def: params.provider, hint: params.action ? undefined : TIME_HINTS[`${params.provider.id}/${params.model.id}`] };
+    const run: NonNullable<typeof this.run> = this.run = { handle, started: performance.now(), def: params.provider, hint: params.action ? undefined : TIME_HINTS[`${params.provider.id}/${params.model.id}`], win };
     this.phase = "running";
     // The words can't change while it runs: the field gives up focus (and its ring) to the drawing.
     if (this.root().activeElement === this.input) this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
-    this.timer = window.setInterval(() => this.renderBar(), 1000);
+    this.timer = window.setInterval(() => this.tick(), 1000);
     // The first run with a provider says once where the work goes (ai-providers §9.2): a toast, not a question.
     if (notice) this.firstRunNotice(rt, params.provider);
     else this.host.announce(`Generating with ${params.provider.label}`);
@@ -1332,7 +1339,7 @@ class Surface implements AiSurface {
 
   private syncPreview(): void {
     // A re-run keeps the result shown and the strip beside it (round 6, A3): paid results never leave the screen while the next one works.
-    const show = this.active && this.phase !== "idle" && !!this.entries[this.at];
+    const show = this.active && this.phase !== "idle" && (!!this.entries[this.at] || !!this.run?.preview);
     if (!show) this.comparing = false;
     if (show && !this.overlayOff) this.overlayOff = this.host.viewport.addOverlay({ order: 40, seq: 0, under: true, render: (v) => this.drawPreview(v) });
     else if (!show && this.overlayOff) {
@@ -1411,6 +1418,16 @@ class Surface implements AiSurface {
   private drawPreview(v: { ctx: CanvasRenderingContext2D; zoom: number; dpr: number; panX: number; panY: number }): void {
     const e = this.entries[this.at];
     clearTimeout(this.loopTimer);
+    const ghost = this.phase === "running" && this.run?.preview;
+    if (ghost && this.run!.win && !this.comparing) {
+      // The picture so far, faint where the result will land (centered on the window, as results are): never a result.
+      const w = this.run!.win, c = ghost.canvas;
+      v.ctx.imageSmoothingEnabled = false;
+      v.ctx.globalAlpha = 0.6;
+      v.ctx.drawImage(c, v.panX + (w.x + ((w.width - c.width) >> 1)) * v.zoom, v.panY + (w.y + ((w.height - c.height) >> 1)) * v.zoom, c.width * v.zoom, c.height * v.zoom);
+      v.ctx.globalAlpha = 1;
+      return;
+    }
     if (!e || this.comparing) return;
     let index = e.index;
     const frames = this.framesShown();
@@ -1512,7 +1529,27 @@ class Surface implements AiSurface {
     const state = this.phase === "running" ? "running" : this.phase === "results" && !this.active ? "ready" : null;
     if (state) b.dataset.aiState = state;
     else delete b.dataset.aiState;
-    b.setAttribute("aria-label", state === "running" ? "Generate (working)" : state === "ready" ? "Generate (result ready)" : "Generate");
+    // Away from the tool, the time it has run (m:ss) is in the name and the tip, redone once a second at most.
+    const run = this.run;
+    const away = state === "running" && run && (!this.active || this.barInPop);
+    const s = away ? Math.floor((performance.now() - run.started) / 1000) : 0;
+    const label = away ? `Generate (working, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")})` : state === "running" ? "Generate (working)" : state === "ready" ? "Generate (result ready)" : "Generate";
+    if (b.getAttribute("aria-label") !== label) b.setAttribute("aria-label", label);
+    const d = b.dataset;
+    d.aiTip ??= d.tip ?? "";
+    const t = away ? d.aiTip.replace(/^[^|]*/, label) : d.aiTip;
+    if (d.tip !== t) d.tip = t;
+  }
+
+  /** Once a second while it runs: the bar, the tag and the rail's time; past the usual time, said once (not each second). */
+  private tick(): void {
+    this.renderBar();
+    this.syncRail();
+    const run = this.run;
+    if (run && !run.slow && / longer /.test(this.runWords(run))) {
+      run.slow = true;
+      this.host.announce("Taking longer than usual");
+    }
   }
 
   private queuePlaceholder(delay = 0): void {
@@ -1874,7 +1911,8 @@ class Surface implements AiSurface {
       // Its price stays beside Stop, which keeps Generate's width: nothing before them moves.
       // A double click on Generate must start one paid run, not start and stop it: Stop ignores presses for its first 600 ms.
       parts.push(chip(), lp && lastFee(), h("button", { type: "button", class: "secondary ai-stop", "aria-label": "Stop", onclick: ((ev: MouseEvent) => void (ev.detail < 2 && run && performance.now() - run.started >= STOP_GUARD_MS && this.stop())) as EventListener, "data-tip": tip("Stop", undefined, "The provider may still bill for it") },
-        h("span", { class: "ai-label" }, "Stop", ...slot())));
+        // A square in a spinning arc: it is working (not how far along); still under reduced motion. Both fit in Generate's width.
+        h("span", { class: "ai-label" }, h("span", { class: "ai-now" }, h("span", { class: "ai-busy", "aria-hidden": "true" }), h("span", { class: "ai-word" }, "Stop")), ...slot())));
     } else if (phase === "results" && this.wording) {
       // The words and Generate, as when idle; the results stay on the canvas and in the count's sheet.
       parts.push(feeEl(fee), go());
@@ -2329,13 +2367,18 @@ class Surface implements AiSurface {
     if (!this.active || this.phase === "results" || !this.choice || this.barInPop) return null;
     const run = this.run;
     if (this.phase !== "running" || !run) return this.scopeName()[0];
+    return `${this.runScope} · ${this.runWords(run)}`;
+  }
+
+  /** How the run is going, after its scope: its place in line, a reported fraction, or its time (with a picture so far, "· preview"). */
+  private runWords(run: NonNullable<typeof this.run>): string {
     const seconds = Math.floor((performance.now() - run.started) / 1000);
     const pr = run.progress;
-    const time = pr?.stage === "queued" && pr.queuePosition ? `${ordinal(pr.queuePosition)} in line · ${clock(seconds)}`
+    return pr?.stage === "queued" && pr.queuePosition ? `${ordinal(pr.queuePosition)} in line · ${clock(seconds)}`
       : pr?.stage === "queued" ? `Waiting in line · ${clock(seconds)}`
       : pr?.fraction !== undefined ? `${Math.round(pr.fraction * 100)}%`
+      : run.preview ? `${clock(seconds)} · preview`
       : runTime(seconds, run.hint);
-    return `${this.runScope} · ${time}`;
   }
 
   /** Shows the tag with its words, placed on the next canvas frame (it follows pan and zoom), or hides it. */
@@ -2514,6 +2557,10 @@ class Surface implements AiSurface {
     for (const d of this.disposers.splice(0)) d();
     const b = this.host.rail();
     b?.querySelector(".ai-badge")?.remove();
-    if (b) delete b.dataset.aiState;
+    if (b) {
+      delete b.dataset.aiState;
+      if (b.dataset.aiTip !== undefined) b.dataset.tip = b.dataset.aiTip;
+      delete b.dataset.aiTip;
+    }
   }
 }

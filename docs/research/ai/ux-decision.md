@@ -268,6 +268,16 @@ Error (inline, replaces the status; the field is kept)
   - Item 19 is part of 6.
 - **Provenance:** v1 sends `{ prompt, provider, model }` to the host through `onActivity` and makes no project-format change (ai-providers §0.9 rules on this). Storing it with the layer, plus a "Use this prompt" action, is a separate card.
 
+### 6.1 Progress while a run works (ruling, 7 December 2026)
+
+The owner asked for progress that is visible somewhere while a run works, and for the picture itself to show it where possible. A provider reports no trustworthy amount (PixelLab's `progress` ended at 0.60 on finished jobs and crawled near 0.2 for most of a 75 s run), so nothing fills against time.
+
+- **Stop shows activity, not an amount.** A 16 px square inside a thin spinning arc (the rail ring's spin) sits before the word `Stop` on wide bars and alone on phones, where it is a 44 px target like the arrow. Both fit in Generate's width, so nothing in the bar moves. The accessible name stays `Stop`, the 600 ms guard stays, and under reduced motion the arc is still. Generate stays a word on wide bars. No filling or time-based border: a provider that ever reports a trustworthy fraction already shows it on the tag (`NN%`).
+- **Away from the tool**, the rail button's name and tip read `Generate (working, 0:42)`, redone once a second at most.
+- **Taking longer:** when the tag turns to `taking longer than usual`, the live region says `Taking longer than usual` once per run.
+- **The picture so far (PixelLab):** when a job's poll carries an image, core cleans it up as it does a result (crop from the padded canvas, fit, background, box, palette) and the surface draws it at 60% opacity where the result will land. The tag reads `New · 14 s · preview`. It is never a result: no Keep, no strip; it goes when results arrive, on Stop and on an error, and hides with the rest of the preview under another tool. PixelLab's `progress` number is never shown. Live (7 December 2026, 32 × 32): only `edit-image-pixen` (a Fast layer edit, or a Fast box over 200 px) sends one mid-run, as `message_progress_image` with `last_response.image`, about 12 s into a 20 s job, then repeats it until done. Fast create (`create-image-pixflux`, `create-image-pixen`) and the Fast box edit (`inpaint`) answer at once with no job; Better (`create-image-pro-flash`, `inpaint-image-pro-flash`) sends no image until done; Best (`generate-image-v2`, `inpaint-v3`) sends its final images with `message_done` while the job still reads `processing` (34 s before `completed` for `generate-image-v2`), so that last stretch shows the first result faintly. The handling is generic: an endpoint that never sends an image never shows one.
+- **Follow-up, not built:** OpenAI GPT Image can stream partial images (`stream: true`, `partial_images` 1–3, SSE `image_generation.partial_image`), but each partial costs about 100 more image output tokens, so the price line would have to include it, and it needs an SSE reader in the OpenAI adapter. Deferred until it can be priced and tested with a key.
+
 ---
 
 ## 7. States, summarized
@@ -276,7 +286,7 @@ Error (inline, replaces the status; the field is kept)
 |---|---|---|---|
 | Off | No Generate button | n/a | n/a (one Edit row) |
 | Idle | Generate button | Field + model chip + price + Generate | Box or whole picture; tag names it (`20 × 18`, `New`); no pill |
-| Generating | Progress ring on the button | Read-only field, model, price, Stop | Box stays and can't change, its outline in accent ants; tag `20 × 18 · 12 s · usually ~20 s` |
+| Generating | Progress ring on the button; away, its name and tip carry the time (`Generate (working, 0:42)`) | Read-only field, model, price, Stop with a square in a spinning arc | Box stays and can't change, its outline in accent ants; tag `20 × 18 · 12 s · usually ~20 s`; a picture so far at 60% with `· preview` when the provider sends one |
 | Results | Dot (10 px) when another tool is active | Field (an action: its chip), ‹ n of m ›, Before, Try again, Discard, Keep; phones: Change the words, n/m, Before, Try again, Discard, Keep | Overlay preview; no tag, no pill |
 | Error | – | Inline message + one action; Generate stays | Unchanged |
 | Key missing or removed while on | Button stays | Bar shows `Add a key to start.` [Add key] | – |
