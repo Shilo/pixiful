@@ -228,6 +228,11 @@ export interface AiProgress {
   readonly etaSeconds?: number;
   /** 0–1, only when trustworthy. Core clamps it and drops a value that isn't a number. */
   readonly fraction?: number;
+  /**
+   * A picture of the result so far, when the provider sends one mid-run. Core cleans it up as it
+   * does a result (fit, background, box, palette) and shows it faintly in place; it is never kept.
+   */
+  readonly preview?: AiOutputImage;
 }
 
 // ───────── execution context the runtime gives every provider ─────────

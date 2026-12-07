@@ -15,7 +15,7 @@ import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js
 import type {
   AiAccount, AiActionInfo, AiActivity, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence, AiKeyProviderDefinition,
   AiLimits, AiMask, AiModelInfo, AiOptions, AiProgress, AiProvenance, AiProvider, AiProviderDefinition, AiRaster, AiReadContext, AiRequest,
-  AiOptionInfo, AiResult, AiScope, AiWarning,
+  AiOptionInfo, AiOutputImage, AiResult, AiScope, AiWarning,
 } from "./types.js";
 
 export interface AiRuntimeInit {
@@ -85,6 +85,13 @@ export interface AiRunOutcome {
 /** An AiFailure whose code may also be a core refusal. */
 export interface AiRuntimeFailure extends Omit<AiFailure, "code"> {
   readonly code: AiErrorCode | AiCoreRefusal;
+}
+
+/** What the surface hears while a run works: the provider's progress, its preview cleaned up as a result is. */
+export interface AiRunProgress extends Omit<AiProgress, "preview"> {
+  readonly elapsedMs: number;
+  /** The latest picture of the result so far, at the result's size and colors; never kept. */
+  readonly preview?: AiRaster;
 }
 
 export interface AiRunHandle {
@@ -629,7 +636,7 @@ export class AiRuntime {
 
   // ───────── run ─────────
 
-  start(params: AiStartParams, onProgress?: (p: AiProgress & { elapsedMs: number }) => void): AiRunHandle {
+  start(params: AiStartParams, onProgress?: (p: AiRunProgress) => void): AiRunHandle {
     const runId = `ai-${(++this.seq).toString(36)}-${this.now().toString(36)}`;
     const ed = this.editor;
     ed.cancelStroke();
@@ -718,14 +725,38 @@ export class AiRuntime {
     this.active = { runId, abort };
 
     const started = this.now();
-    const progress = ({ fraction: f, ...pr }: AiProgress) => {
-      if (why) return;
+    // Once the provider has answered, a late preview never shows; a newer one always wins over an older one.
+    let answered = false, asked = 0, shown = 0;
+    let last: Omit<AiProgress, "preview"> = { stage: "sending" };
+    const tell = (p: Omit<AiRunProgress, "elapsedMs">) => {
       try {
-        // A fraction outside 0–1 (or not a number) never reaches the bar as "350%".
-        onProgress?.({ ...pr, fraction: f! >= 0 ? Math.min(1, f!) : f! < 0 ? 0 : undefined, elapsedMs: this.now() - started });
+        onProgress?.({ ...p, elapsedMs: this.now() - started });
       } catch {
         // The surface's progress callback never stops a run.
       }
+    };
+    /** A preview is cleaned up as a result is (fit, background, box, palette); one that can't be read is skipped. */
+    const preview = async (img: AiOutputImage, n: number) => {
+      try {
+        const r = img.image instanceof Blob ? await this.codec.decode(img.image) : img.image;
+        if (why || answered || n < shown || !(r.width > 0 && r.height > 0 && r.data.length === r.width * r.height * 4)) return;
+        const { raster } = normalize(r, {
+          width: size.width, height: size.height, fit: img.fit ?? (r.width === size.width && r.height === size.height ? "exact" : "resample"),
+          transparent: request.background === "transparent", keyAlways: model.transparency !== "native", ...(record.mask && { mask: record.mask }), label: P,
+        });
+        shown = n;
+        tell({ ...last, preview: snapMode === "document" ? snapToPalette(raster, this.paletteFor(record)) : raster });
+      } catch {
+        // A preview is a courtesy: a broken one never stops the run.
+      }
+    };
+    const progress = ({ fraction: f, preview: p, ...pr }: AiProgress) => {
+      if (why) return;
+      // Frames have no one picture to preview.
+      if (p) return void (!answered && (action?.output ?? "image") === "image" && preview(p, ++asked));
+      // A fraction outside 0–1 (or not a number) never reaches the bar as "350%".
+      last = { ...pr, ...(f! >= 0 ? { fraction: Math.min(1, f!) } : f! < 0 ? { fraction: 0 } : {}) };
+      tell(last);
     };
     this.emit({ type: "start", runId, provider: def.id, model: model.id, scope: plan.scope, ...(action && { action: action.id }) });
     progress({ stage: "sending" });
@@ -746,7 +777,9 @@ export class AiRuntime {
       try {
         // The one paid call. Never retried.
         result = await provider.run(request, { signal: ctrl.signal, fetch: this.fetchFn, codec: this.codec, progress });
+        answered = true;
       } catch (e) {
+        answered = true;
         if (why) return aborted;
         const extra = { model: named(P, model.label), ...(plan.limits && { limit: { width: plan.limits.maxWidth, height: plan.limits.maxHeight } }) };
         const f = this.failure(e, def, key, null, extra);
@@ -846,11 +879,15 @@ export class AiRuntime {
   }
 
   private snap(rec: RunRecord, mode: "document" | "keep"): AiCandidate[] {
+    const target = this.paletteFor(rec);
+    return rec.base.map((r, i) => ({ raster: mode === "document" && !rec.same[i] ? snapToPalette(r, target) : r }));
+  }
+
+  /** The palette, then the sent art's own colors, up to 256. */
+  private paletteFor(rec: RunRecord): number[] {
     const ed = this.editor;
     const palette = ed.paintPalette ?? ed.doc.palette;
-    // The palette, then the sent art's own colors, up to 256.
-    const target = [...new Set([...palette.filter((c) => c >>> 24).map((c) => (c | 0xff000000) >>> 0), ...rec.own])].slice(0, 256);
-    return rec.base.map((r, i) => ({ raster: mode === "document" && !rec.same[i] ? snapToPalette(r, target) : r }));
+    return [...new Set([...palette.filter((c) => c >>> 24).map((c) => (c | 0xff000000) >>> 0), ...rec.own])].slice(0, 256);
   }
 
   private staleReason(rec: RunRecord): string | null {

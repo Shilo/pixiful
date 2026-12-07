@@ -332,6 +332,23 @@ describe("PixelLab Pixel art", () => {
     expect(progress.some((p) => "fraction" in p)).toBe(false);
   });
 
+  it("passes a picture sent mid-job on as a preview, once per picture, and never PixelLab's progress number (live: edit-image-pixen's message_progress_image)", async () => {
+    const shot = { type: "message_progress_image", progress: 0.13, image: { type: "base64", base64: STAR_32 } };
+    const { progress, result } = await run(
+      { size: { width: 32, height: 32 }, source: raster(32, 32) },
+      submitted(),
+      processing({ type: "message_progress", progress: 0.05 }),
+      processing(shot),
+      processing({ ...shot, type: "message_progress", progress: 0.6 }),
+      completed({ image: { type: "base64", base64: POTION_32 } }),
+    );
+    const previews = progress.filter((p) => p.preview);
+    expect(previews).toHaveLength(1);
+    expect(previews[0]).toMatchObject({ stage: "running", preview: { fit: "exact" } });
+    expect(progress.some((p) => "fraction" in p)).toBe(false);
+    expect(result.images).toHaveLength(1);
+  });
+
   it("polls at 2 s, then ×1.5 up to 8 s", async () => {
     const times: number[] = [];
     const replies = [submitted(), processing(), processing(), processing(), processing(), processing(), processing(), completed({ image: { base64: POTION_32 } })];

@@ -18,6 +18,7 @@ import type {
   AiModelInfo,
   AiOptionInfo,
   AiOutputImage,
+  AiProgress,
   AiProvider,
   AiRaster,
   AiRequest,
@@ -616,7 +617,9 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       // Centered on the box, inside the window.
       const x = clamp(((x0 + x1 + 1 - w) >> 1), 0, W - w), y = clamp(((y0 + y1 + 1 - h) >> 1), 0, H - h);
       const src = this.source();
-      const part = new Run({ ...r, size: { width: w, height: h }, source: cut(src, x, y, w, h, 4), mask: { width: w, height: h, data: new Uint8Array(cut(m, x, y, w, h, 1).data.buffer) } }, this.ctx);
+      // Its preview would be of the part, not the window: none is passed on.
+      const ctx = { ...this.ctx, progress: ({ preview: _, ...p }: AiProgress) => this.ctx.progress(p) };
+      const part = new Run({ ...r, size: { width: w, height: h }, source: cut(src, x, y, w, h, 4), mask: { width: w, height: h, data: new Uint8Array(cut(m, x, y, w, h, 1).data.buffer) } }, ctx);
       const res = await part.inpaint();
       const images: AiOutputImage[] = [];
       for (const img of res.images) {
@@ -1037,6 +1040,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
     async wait(id: string, canvas: Size, fit: Fit | undefined): Promise<AiResult> {
       const url = `${base}/background-jobs/${encodeURIComponent(id)}`;
       this.ctx.progress({ stage: "queued" });
+      let seen: string | undefined;
       const job = await poll<Job>({
         signal: this.ctx.signal,
         // A job that is gone (404) is lost on PixelLab's side, not a request to word differently.
@@ -1051,6 +1055,12 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
             ...(typeof q === "number" && q > 0 ? { queuePosition: q } : {}),
             ...(typeof eta === "number" && eta > 0 ? { etaSeconds: eta } : {}),
           });
+          // A picture mid-run (edit-image-pixen's message_progress_image; any endpoint that sends one): a preview, read as the result will be.
+          const shot = lr?.images?.[0] ?? lr?.image;
+          if (j.status === "processing" && shot?.base64 && shot.base64 !== seen) {
+            seen = shot.base64;
+            void this.outputs([shot], canvas, fit).then(([preview]) => preview && this.ctx.progress({ stage: "running", preview }), () => {});
+          }
         },
         // Best effort, without the aborted signal and without keepalive.
         cancel: () => http(this.o, url, { method: "DELETE", headers }),
@@ -1069,6 +1079,17 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
     /** `fit` given: every image is returned as is with that fit. Otherwise a padded canvas is cropped back to the request size. */
     async finish(images: readonly Img[], canvas: Size, cost: AiCost | undefined, fit?: Fit): Promise<AiResult> {
       this.ctx.progress({ stage: "receiving" });
+      const r = this.r;
+      const out = await this.outputs(images, canvas, fit);
+      if (!out.length) throw fail("bad-response");
+      const result: { -readonly [K in keyof AiResult]: AiResult[K] } = { images: out, model: (r.action && this.endpoint) || r.model };
+      if (cost) result.cost = cost;
+      if (this.warnings.length) result.warnings = this.warnings;
+      return result;
+    }
+
+    /** PixelLab's images as results: as sent, or cropped back out of a padded canvas. */
+    async outputs(images: readonly Img[], canvas: Size, fit?: Fit): Promise<AiOutputImage[]> {
       const r = this.r;
       const out: AiOutputImage[] = [];
       const padded = canvas.width !== r.size.width || canvas.height !== r.size.height;
@@ -1095,11 +1116,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         const y = (canvas.height - r.size.height) >> 1;
         out.push({ image: this.ctx.codec.crop(full, x, y, r.size.width, r.size.height), fit: "exact", ...seed });
       }
-      if (!out.length) throw fail("bad-response");
-      const result: { -readonly [K in keyof AiResult]: AiResult[K] } = { images: out, model: (r.action && this.endpoint) || r.model };
-      if (cost) result.cost = cost;
-      if (this.warnings.length) result.warnings = this.warnings;
-      return result;
+      return out;
     }
   }
 

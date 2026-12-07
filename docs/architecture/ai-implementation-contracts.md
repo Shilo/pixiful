@@ -130,7 +130,7 @@ export class AiRuntime {
   setPreference(name: string, value: string | null): Promise<void>;
   target(scope?: AiScope): AiTarget;
   check(params: AiStartParams): AiFailure | null;          // free guard: empty prompt, length, too-large, busy, unsupported, allow
-  start(params: AiStartParams, onProgress?: (p: AiProgress & { elapsedMs: number }) => void): AiRunHandle;
+  start(params: AiStartParams, onProgress?: (p: AiRunProgress) => void): AiRunHandle;  // AiRunProgress: AiProgress with elapsedMs, its preview cleaned up to an AiRaster
   repalette(outcome: AiRunOutcome, palette: "document" | "keep"): Promise<AiRunOutcome>; // no network
   commit(outcome: AiRunOutcome, index: number, mode?: AiCommit | "frames"): AiCommitResult; // one undo step; without a mode, the first of outcome.commitModes still allowed now (a deleted target layer falls back to new-layer; with no mode left, `stale` "The layer this result was for was deleted."). A replace or Edit all frames whose target pixels changed since submit goes on a new layer with `warning`, or is refused as `stale` without new layers (ai-providers.md ruling 24)
   destroy(): void;                                         // aborts runs (remote DELETE), drops providers and keys

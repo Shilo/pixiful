@@ -4,7 +4,7 @@ import { PixelDocument, rgba, Selection } from "../../src/core/index.js";
 import { AiRuntime, failureMessage, type AiStartParams } from "../../src/ai/ai-runtime.js";
 import { createCodec } from "../../src/ai/ai-codec.js";
 import { AiError } from "../../src/ai/ai-http.js";
-import type { AiActivity, AiOptions, AiReadContext, AiStorage } from "../../src/ai/types.js";
+import type { AiActivity, AiOptions, AiRaster, AiReadContext, AiStorage } from "../../src/ai/types.js";
 import { fakeProvider, pixelModel, solid, type FakeProvider } from "./fixtures/ai/fake-provider.js";
 
 const KEY = "sk-TESTKEY-DO-NOT-LEAK-0123456789";
@@ -619,6 +619,41 @@ describe("round 4: provider text, codes and progress", () => {
     const rt = new AiRuntime({ editor: ed, codec, options: { providers: [def], storage: { getKey: () => KEY, setKey() {}, removeKey() {} } } });
     await rt.start({ provider: def, model: pixelModel, prompt: "a hat" }, (p) => p.stage === "running" && seen.push(p.fraction)).done;
     expect(seen).toEqual([1, 0, undefined, 0.25]);
+  });
+
+  it("cleans up a provider's preview as a result (fit, palette) and drops one sent after the provider answers", async () => {
+    const fake = fakeProvider();
+    let late!: () => void;
+    const def = {
+      ...fake.definition,
+      connect: async () => ({
+        models: () => [pixelModel],
+        run: async (req: { size: { width: number; height: number } }, ctx: { progress(p: object): void }) => {
+          ctx.progress({ stage: "running" });
+          // Twice the size and slightly off the palette's red: fitted and snapped as a result would be.
+          const w = req.size.width * 2, h = req.size.height * 2, data = new Uint8ClampedArray(w * h * 4);
+          for (let y = h / 4; y < (3 * h) / 4; y++) for (let x = w / 4; x < (3 * w) / 4; x++) data.set([250, 4, 2, 255], (y * w + x) * 4);
+          ctx.progress({ stage: "running", preview: { image: { width: w, height: h, data } } });
+          await new Promise((r) => setTimeout(r, 0));
+          late = () => ctx.progress({ stage: "running", preview: { image: solid(req.size.width, req.size.height, [0, 0, 255, 255]) } });
+          return { images: [{ image: solid(req.size.width, req.size.height, [255, 0, 0, 255]), fit: "exact" as const }] };
+        },
+      }),
+    } as unknown as typeof fake.definition;
+    const doc = new PixelDocument({ width: 8, height: 8 });
+    const ed = new Editor(doc);
+    ed.paintPalette = [rgba(255, 0, 0, 255), rgba(0, 0, 0, 255)];
+    const rt = new AiRuntime({ editor: ed, codec, options: { providers: [def], storage: { getKey: () => KEY, setKey() {}, removeKey() {} } } });
+    const previews: AiRaster[] = [];
+    await rt.start({ provider: def, model: pixelModel, prompt: "a hat" }, (p) => p.preview && previews.push(p.preview)).done;
+    late();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(previews).toHaveLength(1);
+    expect(previews[0]!.width).toBe(8);
+    expect(previews[0]!.height).toBe(8);
+    const at = (x: number, y: number) => [...previews[0]!.data.slice((y * 8 + x) * 4, (y * 8 + x) * 4 + 4)];
+    expect(at(4, 4)).toEqual([255, 0, 0, 255]);
+    expect(at(0, 0)[3]).toBe(0);
   });
 
   it("clips provider text, strips bidi and control characters, and drops links that aren't https", async () => {
