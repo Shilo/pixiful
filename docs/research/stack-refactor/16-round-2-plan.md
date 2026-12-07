@@ -35,11 +35,11 @@ Regressions measured in [18](18-before-after.md), to profile and fix or accept:
 
 Other items:
 
-- A 4K Aseprite save still has one long frame of about 85 ms: `doc.snapshot()` in `src/ui/file-io.ts` copies the document before encoding.
-- After each autosave the app reads the previous record back to refresh the Document menu, a full read when another drawing is stored there. The first autosave after startup or recovery copies the project text to the worker (about 8 ms), and the worker keeps the last text it wrote.
+- **Done.** A 4K Aseprite save still has one long frame of about 85 ms: `doc.snapshot()` in `src/ui/file-io.ts` copies the document before encoding. Snapshots are now copy-on-write, and the compression pool builds job inputs in separate tasks past 8 ms (the larger part of that frame); the longest gap fell 68 → 43 ms, with no long animation frames left ([18](18-before-after.md#round-2-carried-save-and-recovery-items)).
+- **Done (read-back); kept (first write).** After each autosave the app reads the previous record back to refresh the Document menu, a full read when another drawing is stored there. The write now reports what it moved there. The first autosave after startup or recovery copies the project text to the worker (about 8 ms), and the worker keeps the last text it wrote; that copy stays, for the reasons in [18](18-before-after.md#autosave-read-back-of-previous).
 - Exact Canvas 2D strips are capped at 256 visible columns plus rows (`STRIP_MAX_RUNS`); larger views at fractional zoom keep the inexact `drawImage` path. GPU backends are exact everywhere.
 - The layout pass still clears and restores docking on the rail, Colors and side panels to measure them (about 8 records per pass that changes layout).
-- A host persistence hook on `pagehide`/`freeze` (the standalone app flushes its autosave there; hosts have no hook).
+- **Done.** A host persistence hook on `pagehide`/`freeze` (the standalone app flushes its autosave there; hosts have no hook). The element's `persistrequest` event ([public-api.md](../../architecture/public-api.md#events)).
 - `checkGpuScreen` requiring `fits(doc)` has no e2e: every test browser's texture limit is at least 4096, the document maximum.
 - The design for GPU float-preview compositing, built only if its trigger is met (08 revisions).
 - Confirm or revise the raised bundle soft targets (106 KiB and 129 KiB) in performance-budget.md.
