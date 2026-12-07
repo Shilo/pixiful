@@ -859,7 +859,10 @@ const studio = { id: "studio", label: "Studio", origin: "studio.example", auth: 
       async run(req) {
         host.used.push(key);
         if (key === "revoked") throw auth("");
-        return { images: [{ image: { width: req.size.width, height: req.size.height, data: new Uint8ClampedArray(req.size.width * req.size.height * 4).fill(255) }, fit: "exact" }] };
+        // A red dot on clear, not a flat fill: a flat picture is all background, comes back empty, and is never offered (round 6 QA, F2).
+        const { width, height } = req.size, data = new Uint8ClampedArray(width * height * 4);
+        data.set([200, 0, 0, 255], ((height >> 1) * width + (width >> 1)) * 4);
+        return { images: [{ image: { width, height, data }, fit: "exact" }] };
       },
     };
   },
