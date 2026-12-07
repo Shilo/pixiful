@@ -72,6 +72,19 @@ export class Compositor {
     this.below = null;
   }
 
+  /**
+   * Frees the below-active composite (a 4K one is 33 MB), for a hidden page; the next call with an
+   * active layer rebuilds it tile by tile. The tile summaries (1 byte per tile per cel) stay.
+   */
+  releaseBelow(): void {
+    this.below = null;
+  }
+
+  /** True while a below-active composite is held (diagnostics and tests). */
+  get holdsBelow(): boolean {
+    return this.below !== null;
+  }
+
   private onChange(c: DocChange): void {
     if (c.type === "pixels") this.invalidate(c.layerId, c.frameId, c.rect);
     // Appearance changes (visibility, opacity) leave pixels alone; the layer stack comparison catches them.
@@ -124,6 +137,19 @@ export class Compositor {
    * keeping it would only cost a copy.
    */
   composite(frameId: string, out: PixelBuffer, rect?: Rect, activeLayerId: string | null = null): PixelBuffer {
+    return this.run(frameId, out, rect, activeLayerId, false);
+  }
+
+  /**
+   * Composites like `composite` with no active layer, but leaves the below-active composite as it
+   * is: for work on other frames (idle prefetch of the neighbors) that must not throw away the
+   * cache the strokes on the shown frame use.
+   */
+  compositeAside(frameId: string, out: PixelBuffer, rect?: Rect): PixelBuffer {
+    return this.run(frameId, out, rect, null, true);
+  }
+
+  private run(frameId: string, out: PixelBuffer, rect: Rect | undefined, activeLayerId: string | null, aside: boolean): PixelBuffer {
     const doc = this.doc;
     if (doc.width !== this.width || doc.height !== this.height) {
       this.width = doc.width;
@@ -136,7 +162,7 @@ export class Compositor {
     const sources = doc.compositeSources(frameId);
     const split = this.splitAt(sources, activeLayerId);
     // Nothing below the active layer, or playback (no active layer): free the cache (a 4K one is 33 MB).
-    if (split === 0) this.below = null;
+    if (split === 0 && !aside) this.below = null;
     const below = split > 0 ? this.belowFor(frameId, sources.slice(0, split)) : null;
     const tilesX = this.tilesX();
     const dst = out.data;

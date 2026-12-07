@@ -8,9 +8,16 @@
  * `sliceBudget`), and the
  * backend keeps the previous picture until the new one is complete, so frames never tear. A freshly
  * opened document is revealed band by band instead.
+ *
+ * Idle prefetch: once the display has settled, the frames a step reaches next (the next and
+ * previous positions of the active clip, or of the document, with wrap-around as `stepFrame`) are
+ * composited in idle time into a cache bounded like the playback cache. A frame step then shows a
+ * complete, exact composite at once, and the frame it leaves becomes a cache entry itself. Any
+ * change to a cached frame drops it.
  */
 import { PixelBuffer, type Rect } from "../../core/index.js";
 import { Compositor } from "../../core/compositor.js";
+import type { DocChange, PixelDocument } from "../../core/document.js";
 import type { Editor } from "../../editor/editor.js";
 import type { LayerStack, OnionLayer, RenderBackend } from "./backend.js";
 import { unionRect } from "./plan.js";
@@ -48,6 +55,44 @@ export function sliceBudget(intervals: readonly number[]): number {
   return Math.min(FrameSource.RECOMPOSITE_BUDGET_MS, Math.max(SLICE_MIN_MS, frame * SLICE_SHARE));
 }
 
+/** What an idle callback is told: how long it may still run (`IdleDeadline`). */
+export interface IdleDeadlineLike {
+  timeRemaining(): number;
+}
+
+/** Runs `work` once in idle time; returns a function that cancels it. */
+export type IdleScheduler = (work: (deadline: IdleDeadlineLike) => void) => () => void;
+
+/** Budget of one idle slice where the browser has no `requestIdleCallback` (Safari). */
+export const IDLE_FALLBACK_MS = 6;
+/** The most one idle prefetch slice runs, whatever the browser offers (an input may arrive). */
+export const PREFETCH_SLICE_MS = 8;
+/** A prefetch band's rows are sized to take about this long. */
+export const PREFETCH_BAND_MS = 2;
+
+/** `requestIdleCallback`, or where there is none (Safari) a short timeout with a fixed budget. */
+export function browserIdle(): IdleScheduler {
+  return (work) => {
+    const g = globalThis as { requestIdleCallback?: (cb: (d: IdleDeadlineLike) => void) => number; cancelIdleCallback?: (id: number) => void };
+    if (typeof g.requestIdleCallback === "function") {
+      const id = g.requestIdleCallback((d) => work(d));
+      return () => g.cancelIdleCallback?.(id);
+    }
+    const id = setTimeout(() => {
+      const end = performance.now() + IDLE_FALLBACK_MS;
+      work({ timeRemaining: () => Math.max(0, end - performance.now()) });
+    }, 50);
+    return () => clearTimeout(id);
+  };
+}
+
+/** A frame being composited for the prefetch cache, band by band. */
+interface AheadJob {
+  frameId: string;
+  buf: PixelBuffer;
+  row: number;
+}
+
 /** What changed in the artwork with an update: nothing, one document rectangle, or all of it. */
 export type ArtChange = Rect | "all" | null;
 
@@ -79,9 +124,88 @@ export class FrameSource {
   private lastFrame = 0;
   static readonly RECOMPOSITE_BAND = 64;
   onHostError: ((err: unknown) => void) | null = null;
+  /** Idle prefetch: complete composites of the frames a step reaches next, by frame id. */
+  private ahead = new Map<string, PixelBuffer>();
+  private aheadJob: AheadJob | null = null;
+  private cancelIdle: (() => void) | null = null;
+  /** Measured cost of compositing one row aside (ms), to size prefetch bands. */
+  private msPerRow = 0;
+  /** False while the editor is suspended or off screen: no idle prefetch. */
+  private prefetchOn = true;
+  /** Counts the document changes that can change a composite (pixels, structure, size). */
+  private docVersion = 0;
+  /**
+   * The frame `comp` holds completely, and the document version it is current for: it becomes the
+   * cache entry of the frame a step leaves. Null while a recomposite runs, and for a host picture or
+   * a playback frame.
+   */
+  private compFrame: string | null = null;
+  private compVersion = -1;
+  private unwatch: (() => void) | null = null;
 
-  constructor(private readonly editor: Editor, private readonly now: () => number = () => performance.now()) {
+  constructor(
+    private readonly editor: Editor,
+    private readonly now: () => number = () => performance.now(),
+    private readonly idle: IdleScheduler = browserIdle(),
+  ) {
     this.compositor = new Compositor(editor.doc);
+    this.watch(editor.doc);
+  }
+
+  /** Follows the document's changes: each drops the prefetched frames it affects. */
+  private watch(doc: PixelDocument): void {
+    this.unwatch?.();
+    this.unwatch = doc.subscribe((c) => this.onDocChange(c));
+  }
+
+  private onDocChange(c: DocChange): void {
+    if (c.type === "palette" || c.type === "draft") return;
+    this.docVersion++;
+    if (c.type === "pixels") {
+      this.ahead.delete(c.frameId);
+      if (this.aheadJob?.frameId === c.frameId) this.aheadJob = null;
+    } else this.dropAhead();
+  }
+
+  /** Drops every prefetched frame and the one in progress. */
+  private dropAhead(): void {
+    this.ahead.clear();
+    this.aheadJob = null;
+    this.cancelIdle?.();
+    this.cancelIdle = null;
+  }
+
+  /** The prefetched frames (diagnostics and tests). */
+  get prefetched(): string[] {
+    return [...this.ahead.keys()];
+  }
+
+  /** True while idle prefetch work is scheduled (diagnostics and tests). */
+  get prefetching(): boolean {
+    return this.cancelIdle !== null;
+  }
+
+  /** Allows idle prefetch (shown) or stops it and frees what it holds (suspended, off screen). */
+  setPrefetch(on: boolean): void {
+    this.prefetchOn = on;
+    if (on) this.schedulePrefetch();
+    else this.dropAhead();
+  }
+
+  /**
+   * Frees the large render caches (hidden page): the compositor's below-active composite, the
+   * prefetched frames and the onion of a recomposite in progress. Each is rebuilt when next needed;
+   * the displayed composite stays, since a new backend is drawn from it.
+   */
+  releaseCaches(): void {
+    this.compositor.releaseBelow();
+    this.dropAhead();
+    this.dropOnion();
+  }
+
+  /** True while the compositor holds a below-active composite (diagnostics and tests). */
+  get holdsBelow(): boolean {
+    return this.compositor.holdsBelow;
   }
 
   /** Records an animation frame's timestamp (the frame interval sizes recomposite slices). */
@@ -106,6 +230,9 @@ export class FrameSource {
   setPlaying(on: boolean, backend: RenderBackend | null): void {
     if (on === this.playing) return;
     backend?.dropFrames?.();
+    // The playback cache takes the memory the prefetched frames held.
+    if (on) this.dropAhead();
+    this.compFrame = null;
     this.kept = on ? new Set() : null;
     this.onionValid = false;
     this.invalidate(null);
@@ -172,6 +299,8 @@ export class FrameSource {
 
   setDisplay(display: ViewportDisplay | null, backend: RenderBackend | null): void {
     this.display = display;
+    if (display) this.dropAhead();
+    this.compFrame = null;
     this.clearKept(backend);
     this.invalidate(null);
   }
@@ -217,6 +346,8 @@ export class FrameSource {
     if (this.compositor.doc === doc) return;
     this.compositor.dispose();
     this.compositor = new Compositor(doc);
+    this.watch(doc);
+    this.dropAhead();
     this.dirtyAll = true;
   }
 
@@ -226,6 +357,8 @@ export class FrameSource {
     const { width, height } = this.editor.doc;
     this.comp = new PixelBuffer(width, height);
     this.compFresh = true;
+    this.compFrame = null;
+    this.dropAhead();
     this.recomposite = null;
     this.bound = false;
     this.onionValid = false;
@@ -283,8 +416,13 @@ export class FrameSource {
         }
         this.compFresh = false;
         change = "all";
-      } else this.recomposite = this.job(id);
-      this.onionValid = false;
+        this.onionValid = false;
+      } else if (this.takeAhead(id, backend)) change = "all";
+      else {
+        this.recomposite = this.job(id);
+        this.compFrame = null;
+        this.onionValid = false;
+      }
       this.dirtyAll = false;
     }
     if (this.dirtyRect) {
@@ -300,7 +438,127 @@ export class FrameSource {
       if (band === "all") change = "all";
       else if (band && change !== "all") change = change ? unionRect(change, band) : band;
     }
+    if (!this.recomposite && this.compFrame !== null && this.compFrame === this.editor.displayFrameId) {
+      // Nothing is pending: the composite is current for every change so far.
+      this.compVersion = this.docVersion;
+      this.schedulePrefetch();
+    }
     return change;
+  }
+
+  /**
+   * A frame step to a prefetched frame: its composite becomes the shown one at once (no
+   * recomposite), and the composite it replaces is kept as the frame left behind, when it is
+   * complete and current. With the onion skin on, the neighbors must be cached too, so artwork and
+   * onion change together; otherwise the step recomposites as usual.
+   */
+  private takeAhead(id: string, backend: RenderBackend): boolean {
+    const buf = this.ahead.get(id);
+    if (!buf || buf.width !== this.comp.width || buf.height !== this.comp.height) return false;
+    const left = this.compFrame !== null && this.compFrame !== id && this.compVersion === this.docVersion && !this.dirtyRect ? this.compFrame : null;
+    let onion: OnionLayer[] | null = null;
+    if (this.onionWanted) {
+      onion = [];
+      for (const [frameId, alpha] of this.editor.onionNeighbours()) {
+        const cached = frameId === left ? this.comp : this.ahead.get(frameId);
+        if (!cached) return false;
+        onion.push({ bytes: cached.bytes(), alpha });
+      }
+    }
+    this.ahead.delete(id);
+    if (left !== null && (this.ahead.size + 1) * this.frameBytes() <= FrameSource.PLAY_CACHE_BYTES) this.ahead.set(left, this.comp);
+    this.comp = buf;
+    this.bind(backend);
+    backend.uploadArt(null);
+    if (onion) backend.setOnion(onion);
+    this.onionValid = onion !== null;
+    this.compFresh = false;
+    this.compFrame = id;
+    return true;
+  }
+
+  private frameBytes(): number {
+    return this.comp.width * this.comp.height * 4;
+  }
+
+  /**
+   * The frames a step reaches next, nearest first: the next and previous positions of the active
+   * clip (or of the document), wrapping like `Editor.stepFrame`; with the onion skin on, the two
+   * after those too, so the onion of the next frame is ready as well. At most what the cache holds.
+   */
+  private prefetchTargets(): string[] {
+    const ed = this.editor;
+    const doc = ed.doc;
+    const cur = ed.displayFrameId;
+    let at: (d: number) => string | undefined;
+    if (ed.clips) {
+      const c = ed.activeClip;
+      const i = ed.activeOccurrence;
+      if (!c || i === null || !c.occurrences.length) return [];
+      const m = c.occurrences.length;
+      at = (d) => c.occurrences[(((i + d) % m) + m) % m]?.frameId;
+    } else {
+      const n = doc.frames.length;
+      const i = doc.frameIndex(cur);
+      if (i < 0) return [];
+      at = (d) => doc.frames[(((i + d) % n) + n) % n]?.id;
+    }
+    const out: string[] = [];
+    for (const d of this.onionWanted ? [1, -1, 2, -2] : [1, -1]) {
+      const id = at(d);
+      if (id && id !== cur && doc.frame(id) && !out.includes(id)) out.push(id);
+    }
+    return out.slice(0, Math.floor(FrameSource.PLAY_CACHE_BYTES / this.frameBytes()));
+  }
+
+  /** True when the shown composite is complete and current, and nothing else needs the time. */
+  private settled(): boolean {
+    return this.prefetchOn && !this.recomposite && !this.pending && !this.kept && !this.display && !this.editor.stroking &&
+      this.compFrame !== null && this.compFrame === this.editor.displayFrameId && this.compVersion === this.docVersion;
+  }
+
+  /** Schedules idle prefetch once the display has settled (a no-op while scheduled or not settled). */
+  private schedulePrefetch(): void {
+    if (this.cancelIdle || !this.settled()) return;
+    this.cancelIdle = this.idle((deadline) => {
+      this.cancelIdle = null;
+      this.prefetchSlice(deadline);
+    });
+  }
+
+  /**
+   * One idle slice of prefetch: drops cached frames a step no longer reaches, then composites the
+   * nearest missing target in bands sized from the measured cost per row, until the idle time (at
+   * most `PREFETCH_SLICE_MS`) is spent. Uses `compositeAside`, so the below-active cache of the
+   * shown frame stays. Continues in the next idle period until every target is cached.
+   */
+  private prefetchSlice(deadline: IdleDeadlineLike): void {
+    if (!this.settled()) return; // the next settled update schedules it again
+    const targets = this.prefetchTargets();
+    for (const id of this.ahead.keys()) if (!targets.includes(id)) this.ahead.delete(id);
+    if (this.aheadJob && !targets.includes(this.aheadJob.frameId)) this.aheadJob = null;
+    const { width: W, height: H } = this.comp;
+    const start = this.now();
+    for (;;) {
+      let job = this.aheadJob;
+      if (!job) {
+        const id = targets.find((t) => !this.ahead.has(t));
+        if (!id || (this.ahead.size + 1) * this.frameBytes() > FrameSource.PLAY_CACHE_BYTES) return;
+        job = this.aheadJob = { frameId: id, buf: new PixelBuffer(W, H), row: 0 };
+      }
+      const rows = Math.max(1, Math.min(FrameSource.RECOMPOSITE_BAND, H - job.row, this.msPerRow > 0 ? Math.floor(PREFETCH_BAND_MS / this.msPerRow) : 8));
+      const t0 = this.now();
+      this.compositor.compositeAside(job.frameId, job.buf, { x: 0, y: job.row, w: W, h: rows });
+      const t1 = this.now();
+      this.msPerRow = this.msPerRow > 0 ? this.msPerRow * 0.7 + ((t1 - t0) / rows) * 0.3 : (t1 - t0) / rows;
+      job.row += rows;
+      if (job.row >= H) {
+        this.ahead.set(job.frameId, job.buf);
+        this.aheadJob = null;
+      }
+      if (t1 - start >= PREFETCH_SLICE_MS || deadline.timeRemaining() < 1) break;
+    }
+    this.schedulePrefetch();
   }
 
   /**
@@ -325,13 +583,16 @@ export class FrameSource {
   private continueRecomposite(backend: RenderBackend, budget: number): ArtChange {
     const job = this.recomposite!;
     const { width: W, height: H } = this.comp;
-    const band = FrameSource.RECOMPOSITE_BAND;
+    const bandRows = FrameSource.RECOMPOSITE_BAND;
     const artStart = job.t === 0 ? job.row : H;
     const deadline = this.now() + budget;
     while (job.t < job.targets.length) {
       const tg = job.targets[job.t]!;
-      this.compositor.composite(tg.frameId, tg.buf, { x: 0, y: job.row, w: W, h: Math.min(band, H - job.row) }, tg.split);
-      job.row += band;
+      const rows = { x: 0, y: job.row, w: W, h: Math.min(bandRows, H - job.row) };
+      // The onion neighbors are other frames: they leave the below-active cache of the shown one alone.
+      if (job.t === 0) this.compositor.composite(tg.frameId, tg.buf, rows, tg.split);
+      else this.compositor.compositeAside(tg.frameId, tg.buf, rows);
+      job.row += bandRows;
       if (job.row >= H) {
         job.t++;
         job.row = 0;
@@ -342,6 +603,7 @@ export class FrameSource {
     if (job.t >= job.targets.length) {
       this.recomposite = null;
       this.compFresh = false;
+      this.compFrame = job.targets[0]!.frameId;
       backend.uploadArt(null);
       if (job.onion) {
         backend.setOnion(job.targets.slice(1).map((tg) => ({ bytes: tg.buf.bytes(), alpha: tg.alpha })));
@@ -363,6 +625,10 @@ export class FrameSource {
 
   dispose(): void {
     this.compositor.dispose();
+    this.unwatch?.();
+    this.unwatch = null;
+    this.prefetchOn = false;
+    this.dropAhead();
     this.recomposite = null;
   }
 
@@ -390,7 +656,7 @@ export class FrameSource {
    */
   onionLayers(): OnionLayer[] {
     const doc = this.editor.doc;
-    return this.editor.onionNeighbours().map(([id, alpha]) => ({ bytes: this.compositor.composite(id, new PixelBuffer(doc.width, doc.height)).bytes(), alpha }));
+    return this.editor.onionNeighbours().map(([id, alpha]) => ({ bytes: (this.ahead.get(id) ?? this.compositor.compositeAside(id, new PixelBuffer(doc.width, doc.height))).bytes(), alpha }));
   }
 
   /**
