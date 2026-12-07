@@ -141,6 +141,17 @@ function normalOver(dst: Uint32Array, src: Uint32Array, w: number, r: Rect, opac
 
 /** Writes one normal layer over a transparent backdrop into `dst` over `r`, without reading `dst`. */
 function normalFirst(dst: Uint32Array, src: Uint32Array, w: number, r: Rect, opacity: number): void {
+  if (opacity === 1) {
+    // Every pixel keeps its value (over0[a] is a << 24 at full opacity), except that a fully
+    // transparent one becomes 0: no table lookups (an opened image, a single-layer document).
+    for (let y = r.y, yEnd = r.y + r.h; y < yEnd; y++) {
+      for (let i = y * w + r.x, end = i + r.w; i < end; i++) {
+        const s = src[i]!;
+        dst[i] = s >>> 24 === 0 ? 0 : s;
+      }
+    }
+    return;
+  }
   const { mode, over0 } = normalTable(opacity);
   for (let y = r.y, yEnd = r.y + r.h; y < yEnd; y++) {
     for (let i = y * w + r.x, end = i + r.w; i < end; i++) {

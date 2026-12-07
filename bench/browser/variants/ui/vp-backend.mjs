@@ -22,6 +22,9 @@
 // style, layout, paint record). GPU work runs asynchronously and shows only through the frame
 // intervals (metrics.interval). For frame and open a sample is the wall time until no time-sliced
 // recomposite is pending and one more frame was presented.
+// clock=1 (per-frame ops): after each sample, times a fixed JS loop (metrics.clock, ms). On a phone
+// the CPU clock follows the load, so the same main-thread work takes longer when a backend leaves
+// the CPU idler: work / clock compares the work itself (18-before-after.md, "Real device").
 import { adoptHd, setupHd } from "./_hd.mjs";
 import { docToClient, key, nextTask, pointer, settle, workspace } from "./_editor.mjs";
 
@@ -65,6 +68,7 @@ export async function setup(params, ctx) {
   s.res = Number(params.res ?? 1080);
   s.layers = Number(params.layers ?? 1);
   s.gap = Number(params.gap ?? 0);
+  s.clock = params.clock === "1" || params.clock === 1;
   if (params.zoom) {
     // A set zoom (device px per document px), e.g. fractional >= 1 for Canvas 2D's exact strips.
     s.vp.setZoom(Number(params.zoom));
@@ -90,7 +94,7 @@ export async function setup(params, ctx) {
 }
 
 /** Runs `apply(i)` at the start of `frames` consecutive animation frames; returns work per frame and intervals. */
-async function rafLoop(frames, apply) {
+async function rafLoop(frames, apply, clock = null) {
   const work = [], interval = [];
   let last = 0;
   await new Promise((done) => {
@@ -102,12 +106,23 @@ async function rafLoop(frames, apply) {
       if (i >= frames) return done();
       requestAnimationFrame(cb);
       apply(i++);
-      nextTask().then(() => work.push(performance.now() - t));
+      nextTask().then(() => {
+        work.push(performance.now() - t);
+        if (clock) clock.push(clockLoop());
+      });
     };
     requestAnimationFrame(cb);
   });
   await nextTask();
   return { work, interval };
+}
+
+/** A fixed amount of JS work (about 40 µs on a Pixel 8 Pro at a high clock); returns its ms. */
+function clockLoop() {
+  const t = performance.now();
+  let h = 2166136261;
+  for (let j = 0; j < 20000; j++) h = Math.imul(h ^ j, 16777619);
+  return performance.now() - t + (h === 42 ? 1e-9 : 0);
 }
 
 /** Mounts a new editor on `renderer`; returns ms to its first frame and to the asked backend presenting. */
@@ -184,7 +199,7 @@ export async function run(n, ctx) {
       const pts = Array.from({ length: 61 }, (_, i) => docToClient(s.el, s.w * (0.1 + (0.8 * i) / 60), s.h * (0.5 + 0.25 * Math.sin(i / 10 + k))));
       pointer(s.canvas, "pointerdown", pts[0].x, pts[0].y, 1);
       apply = (i) => pointer(s.canvas, "pointermove", pts[i + 1].x, pts[i + 1].y, 1);
-      const r = await rafLoop(60, apply);
+      const r = await rafLoop(60, apply, s.clock ? (out.metrics.clock ??= []) : null);
       pointer(s.canvas, "pointerup", pts[60].x, pts[60].y, 0);
       out.samples.push(...r.work);
       out.metrics.interval.push(...r.interval);
@@ -195,7 +210,7 @@ export async function run(n, ctx) {
     else if (s.op === "pan") apply = (i) => s.vp.panBy(i % 2 ? -7 : 7, 0);
     else if (s.op === "zoom") apply = (i) => s.vp.zoomStep(i % 2 ? -1 : 1);
     else throw new Error(`unknown op ${s.op}`);
-    const r = await rafLoop(60, apply);
+    const r = await rafLoop(60, apply, s.clock ? (out.metrics.clock ??= []) : null);
     out.samples.push(...r.work);
     out.metrics.interval.push(...r.interval);
   }
