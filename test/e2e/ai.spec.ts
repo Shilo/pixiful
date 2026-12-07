@@ -1275,6 +1275,23 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(details).toContainText("stubbed server error");
   });
 
+  test("a number past its range reads as the value kept", async ({ page }) => {
+    await start(page);
+    await art(page);
+    const ed = shadow(page);
+    await options(page).click();
+    await ed.getByRole("button", { name: "More" }).click();
+    await ed.getByRole("radio", { name: "Reduce colors…" }).click();
+    const count = ed.getByRole("spinbutton", { name: "Number of colors" });
+    await count.fill("999");
+    await count.press("Tab");
+    await expect(count).toHaveValue("256");
+    // Closed and opened again, it still reads 256.
+    await page.keyboard.press("Escape");
+    await options(page).click();
+    await expect(ed.getByRole("spinbutton", { name: "Number of colors" })).toHaveValue("256");
+  });
+
   test("a paid job that fails says what it cost", async ({ page }) => {
     await start(page, (req) => {
       if (req.path.endsWith("/generate-image-v2")) return { json: { background_job_id: "job-1" } };
