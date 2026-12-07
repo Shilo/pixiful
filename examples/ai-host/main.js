@@ -1,6 +1,6 @@
-// A host-run AI provider (auth "host") wired into the editor. In a real app, `run` would call your
-// server, which holds the provider key and bills your users. Here it draws a pattern in the page,
-// so the example needs no network, no key and no account.
+// A host-run AI provider (auth "host") wired into the editor. In a real app, `run` would call the
+// provider with a key your app already holds in the browser, or your own server if you bill users.
+// Here it draws a pattern in the page, so the example needs no network, no key and no account.
 import { createPixelEditor } from "pixiful";
 import { AiError } from "pixiful/ai";
 

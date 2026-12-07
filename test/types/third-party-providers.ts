@@ -3,10 +3,12 @@
  * (`pixiful` types and `pixiful/ai/http`), adapted from the round-2 architecture
  * review's sketches. They must keep compiling: a hosted service behind the
  * host's proxy (auth "host") and a local Stable Diffusion server (auth "none").
- * Also the two examples from public-api.md §9, "Writing a provider".
+ * Also the two examples from public-api.md §9, "Writing a provider", and its
+ * "A key your app already holds" example.
  * Never run; `npm run typecheck` covers them.
  */
 import { AiError, fail, http, poll, type HttpOptions } from "../../src/ai/http.js";
+import { pixelLab } from "../../src/ai/index.js";
 import type { AiModelInfo, AiOptionInfo, AiOutputImage, AiProvider, AiProviderDefinition, AiRaster, AiReadContext, AiRequest, AiRunContext } from "../../src/index.js";
 
 // ── a hosted pixel service, called through the host's own proxy ──
@@ -181,3 +183,14 @@ export function acmePixels(): AiProviderDefinition {
     },
   };
 }
+
+// ── public-api.md "A key your app already holds": a built-in adapter with the host's own key (PixelDoll) ──
+
+declare const getSavedKey: () => string;
+const lab = pixelLab();
+export const myLab: AiProviderDefinition = {
+  id: lab.id, label: lab.label, origin: lab.origin, ...(lab.links && { links: lab.links }),
+  auth: "host",
+  connect: () => lab.connect(getSavedKey()),
+};
+export const myLabProviders = () => (getSavedKey() ? [myLab] : []);

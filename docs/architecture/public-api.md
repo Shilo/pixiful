@@ -285,7 +285,7 @@ How a host or the app offers one provider. Plain data plus a lazy `connect`.
 | `id` | Stable, `/^[a-z0-9-]{1,32}$/`. Keys and preferences are stored under it. |
 | `label` | Shown in the picker, the notice and messages: "PixelLab", "PixelLab via PixelDoll". |
 | `origin` | Shown in the notice: a host name such as `api.pixellab.ai`, or your app's name. |
-| `auth` | `"key"`: the user pastes a key in the setup dialog, and `connect(key)` receives it. `"host"`: no key in the editor; `connect()` takes no argument, and your code (often your server) holds the credentials. `"none"`: no key at all, for example a server on the user's own machine; `connect()` takes no argument. Only `"key"` providers appear in the setup dialog. The type is a union on `auth` (`AiKeyProviderDefinition` or `AiKeylessProviderDefinition`), so TypeScript checks `connect` against it. |
+| `auth` | `"key"`: the user pastes a key in the setup dialog, and `connect(key)` receives it. `"host"`: no key in the editor; `connect()` takes no argument, and your app supplies access: a key it already holds in the browser, or its own server. `"none"`: no key at all, for example a server on the user's own machine; `connect()` takes no argument. Only `"key"` providers appear in the setup dialog. The type is a union on `auth` (`AiKeyProviderDefinition` or `AiKeylessProviderDefinition`), so TypeScript checks `connect` against it. |
 | `key` | `auth: "key"` only: `{ label?, getUrl?, format? }`. `getUrl` adds a "Get a key" link; `format` is a `RegExp` checked before the key check. |
 | `links` | `{ terms?, privacy?, console? }`. Terms and Privacy show in the key dialog; `console` is offered when an account runs out of credit. |
 | `notice` | Extra lines for the first-send notice. |
@@ -408,6 +408,20 @@ const editor = await createPixelEditor(container, {
     },
   },
 });
+```
+
+**A key your app already holds** (`auth: "host"`). An app that keeps the user's provider key in the browser passes it to a built-in adapter, so the editor asks for no key. No server is involved; requests go from the browser to the provider:
+
+```ts
+import { pixelLab, type AiProviderDefinition } from "pixiful/ai";
+
+const lab = pixelLab();
+const myLab: AiProviderDefinition = {
+  id: lab.id, label: lab.label, origin: lab.origin, ...(lab.links && { links: lab.links }),
+  auth: "host",
+  connect: () => lab.connect(getSavedKey()),   // your app's own key storage
+};
+// providers: () => (getSavedKey() ? [myLab] : [])   re-read each time AI opens, so removing the key turns AI off
 ```
 
 **A provider your server runs** (`auth: "host"`). The key stays on your server, and you can restrict what AI may do and record what was kept:

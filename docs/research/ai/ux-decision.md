@@ -335,7 +335,7 @@ This uses the existing modal `dialog()`. It is the only modal in the feature. It
 ## 10. Host apps and overrides (PixelDoll and others)
 
 - `options.ai` (shape per codebase-integration §4.2) turns AI on in an embed. Without it, embeds show nothing: no row, no tool, no key UI.
-- **Host-supplied provider** (`auth: 'host'`, e.g. PixelDoll's server-side PixelLab):
+- **Host-supplied provider** (`auth: 'host'`, e.g. PixelDoll passing the PixelLab key it already saved in the browser; no server):
   - the Generate tool and the Edit row appear directly;
   - **there is no key dialog, no "AI settings…" and no "Turn off AI"**;
   - the model chip shows the host's label (e.g. `PixelLab`), and its tooltip shows `via PixelDoll`;

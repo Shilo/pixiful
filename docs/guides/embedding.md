@@ -309,7 +309,7 @@ default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: da
 - **Images:** pixels move through `blob:` and `data:` URLs during import and export, so `img-src` needs `blob: data:`.
 - **GIF worker:** GIF encoding runs in an inline worker created from a `blob:` URL. Allow `worker-src blob:` for off-main-thread encoding; without it the encoder falls back to the main thread (still cancellable).
 
-- **AI providers:** if you enable AI, add each provider origin you list to `connect-src`, for example `connect-src 'self' https://api.pixellab.ai https://api.openai.com https://generativelanguage.googleapis.com`, plus your own endpoint for a host-run provider. The lazy AI styles are constructable stylesheets too, so they need no `unsafe-inline`.
+- **AI providers:** if you enable AI, add each provider origin you list to `connect-src`, for example `connect-src 'self' https://api.pixellab.ai https://api.openai.com https://generativelanguage.googleapis.com`, plus your own endpoint if a host-run provider calls one. The lazy AI styles are constructable stylesheets too, so they need no `unsafe-inline`.
 
 The e2e suite loads the element under exactly this policy and fails on any violation.
 

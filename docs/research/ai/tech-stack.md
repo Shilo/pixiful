@@ -196,7 +196,7 @@ Sources: the [OpenAI Images API](https://platform.openai.com/docs/api-reference/
 1. **The port lives in core, as types only.** No vendor names appear in core.
 2. **Built-in adapters** for PixelLab, OpenAI and Gemini. Each is one file of about 50–150 lines with no dependencies, loaded by `import()` when the user picks that provider. Together they measure about 3 KiB gzip.
 3. **`fromAiSdkImageModel(model)`** is a structural bridge of about 0.3 KiB with no import from the SDK. A host writes `controller.ai.addProvider(fromAiSdkImageModel(openai.image('gpt-image-1')))`, and any AI SDK image provider (official or community) works, with the SDK in the host's own bundle.
-4. **Host providers are equals.** PixelDoll can register a provider that calls its server-side PixelLab integration, using its own auth, quotas and cost. Pixiful never sees a key (`auth: 'host'`).
+4. **Host providers are equals.** PixelDoll can register a provider (`auth: 'host'`) that uses the PixelLab key it already saved in the browser, through Pixiful's adapter or its own client, with its own sign-in, activity log and cost records. No server is needed, and the editor shows no key dialog.
 5. **Model lists are data,** returned from `listModels()`, and can be overridden by the host or a user's "custom model ID" field.
 6. **Core owns normalization** and does it once, not per adapter:
    - snap to supported sizes, then downscale to the document size with nearest-neighbor or a box filter;

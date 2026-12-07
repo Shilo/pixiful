@@ -334,7 +334,7 @@ export interface AiProviderDefinitionBase {
   readonly origin: string;                     // shown before the first send: "api.pixellab.ai", or the host's name
   readonly links?: { readonly terms?: string; readonly privacy?: string; readonly console?: string };
   readonly notice?: readonly string[];         // provider-specific lines for the first-send notice (§9.2)
-  readonly costLabel?: string;                 // "Uses PixelDoll credits"; overrides cost display
+  readonly costLabel?: string;                 // "Uses Studio credits"; overrides cost display
 }
 /** Lazily import and construct in `connect`. Must not make network requests. */
 export interface AiKeyProviderDefinition extends AiProviderDefinitionBase {
@@ -592,25 +592,29 @@ Checked when the results arrive and again at Done:
 
 ### 8.1 Hosts
 
+`auth: "host"` means the host app supplies access, so the editor shows no key dialog. It does not need a server: a host that already holds the user's key in the browser passes it in, and every request still goes from the browser to the provider.
+
 ```ts
 import { createPixelEditor } from "pixiful";
-// Host-run provider (PixelDoll): no key in the page, the host's own quotas and costs.
+import { pixelLab, type AiProviderDefinition } from "pixiful/ai";
+import { readSavedKey } from "./lib/shared-auth";   // PixelDoll: the PixelLab key the user already saved in this browser
+
+// PixelDoll, client-side only: Pixiful's own PixelLab adapter, with the key PixelDoll holds.
+const lab = pixelLab();
 const pixelDollLab: AiProviderDefinition = {
-  id: "pixeldoll-pixellab", label: "PixelLab via PixelDoll", origin: "PixelDoll", auth: "host",
-  costLabel: "Uses PixelDoll credits", notice: [],
-  connect: async () => ({
-    models: () => [{ id: "pixel-art", label: "Pixel art", output: "pixel", edit: "mask", transparency: "native",
-                     palette: "enforce", limits: { maxWidth: 200, maxHeight: 200 }, maxCount: 1 }],
-    run: (req, ctx) => myServer.generate(req, ctx.signal),   // returns AiResult
-  }),
+  id: lab.id, label: lab.label, origin: lab.origin, ...(lab.links && { links: lab.links }),
+  auth: "host",                                                 // no key dialog, no Turn off AI in the editor
+  connect: () => lab.connect(readSavedKey()),                   // lazy: the adapter loads on first use
 };
 await createPixelEditor(el, { ai: {
-  providers: () => (session.aiAllowed ? [pixelDollLab] : []),   // re-read on open: per-session control without new methods
+  providers: () => (readSavedKey() ? [pixelDollLab] : []),      // re-read on open: forgetting the key in PixelDoll turns AI off
   allow: { scopes: ["selection", "create"], commit: ["replace"] },
-  notice: false,                                                // PixelDoll's own terms cover it
-  onActivity: (e) => { if (e.type === "commit") provenance.save(e.layerId, e.provenance); },
+  notice: false,                                                // PixelDoll's own notice covers it
+  onActivity: (e) => activity.record(e),                        // start, result and error (with cost), cancel, commit
 }});
 ```
+
+A host with its own PixelLab client can instead return `{ models, run }` from `connect` and call that client in `run`, keeping its own queue, activity log and cost records; a host that bills its users can call its own server there. Either way Pixiful only shows the prompt and the results.
 
 - **No AI by default in embeds.** Without `ai`, the editor shows no row, no action and no shortcut, and makes zero bytes of AI requests. This overrules the UX proposal of a `capabilities.ai` policy flag: presence of `ai` is the switch, and `providers()` returning `[]` turns it off per session.
 - **BYOK in an embed** is enabled only when the host lists an `auth: "key"` definition (for example `pixelLab()` from `pixiful/ai`). To disable user keys, don't list any. Host and user keys can coexist in one list by design, because they are separate definitions with separate labels. Overrule: the UX research said "never mix". Mixing is harmless when each row says who bills.

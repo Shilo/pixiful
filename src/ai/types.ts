@@ -290,7 +290,7 @@ export interface AiProviderDefinitionBase {
   readonly links?: { readonly terms?: string; readonly privacy?: string; readonly console?: string };
   /** Provider-specific lines for the first-send notice. */
   readonly notice?: readonly string[];
-  /** "Uses PixelDoll credits"; overrides cost display. */
+  /** "Uses Studio credits"; overrides cost display. */
   readonly costLabel?: string;
   /** One line for the setup dialog, for example "Made for pixel art". */
   readonly tagline?: string;
