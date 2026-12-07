@@ -679,3 +679,26 @@ test.describe("Generate round 6 QA: a long paste", () => {
     expect(m.top + m.client).toBeGreaterThanOrEqual(m.height - 1);
   });
 });
+
+test.describe("Generate round 6 QA: asking for words", () => {
+  test('"Describe what you want first." goes once the person types or leaves the field, and the shake ends (low)', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    const ed = shadow(page);
+    const field = prompt(page);
+    const ask = "Describe what you want first.";
+    await ed.locator(".bar.ctx .ai-go").click();
+    await expect(field).toHaveAttribute("placeholder", ask);
+    await expect(field).toHaveClass(/ai-shake/);
+    await page.waitForTimeout(500);
+    await expect(field).not.toHaveClass(/ai-shake/);
+    await page.keyboard.type("a");
+    await expect(field).not.toHaveAttribute("placeholder", ask);
+    await field.fill("");
+    await ed.locator(".bar.ctx .ai-go").click();
+    await expect(field).toHaveAttribute("placeholder", ask);
+    await page.keyboard.press("Escape");
+    await expect(field).not.toBeFocused();
+    await expect(field).not.toHaveAttribute("placeholder", ask);
+  });
+});

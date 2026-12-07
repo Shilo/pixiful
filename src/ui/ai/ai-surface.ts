@@ -388,6 +388,11 @@ class Surface implements AiSurface {
       this.input.scrollTop = 0;
       // Left without sending: back to the results (a press on Generate lands first, and starts the run).
       if (this.wording) window.setTimeout(() => this.endWording(), 250);
+      // "Describe what you want first." asked once; leaving the field lets it go (round 6 QA, low).
+      if (this.hint) {
+        this.hint = null;
+        this.renderBar();
+      }
     });
     this.rest = h("span", { class: "ai-rest" });
     this.act = h("span", { class: "ai-act", role: "group", hidden: true });
@@ -861,9 +866,11 @@ class Surface implements AiSurface {
       this.suggestDismissed = true;
       this.renderBar();
       this.input.focus();
-      this.input.classList.remove("ai-shake");
-      void this.input.offsetWidth;
-      this.input.classList.add("ai-shake");
+      const t = this.input;
+      t.classList.remove("ai-shake");
+      void t.offsetWidth;
+      t.classList.add("ai-shake");
+      window.setTimeout(() => t.classList.remove("ai-shake"), 400);
       return null;
     }
     const params: AiStartParams = again && this.lastParams ? this.lastParams : this.params(choice, prompt);
