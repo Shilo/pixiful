@@ -92,7 +92,7 @@ export function popoverFocusables(container: HTMLElement): HTMLElement[] {
 /** Where a popover opens relative to its control. */
 export type Placement = "below" | "above" | "beside" | "aside" | "art-side" | "panel";
 
-/** Tooltip text for `data-tip`: name, optional shortcut and optional one-line description. */
+/** The constructable stylesheet every editor's shadow root adopts (`adoptStyles`), built on first use. */
 export let sharedSheet: CSSStyleSheet | null = null;
 
 /**
