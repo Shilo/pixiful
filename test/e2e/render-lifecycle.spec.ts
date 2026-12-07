@@ -520,7 +520,9 @@ async function gateDevices(page: Page) {
 test("a WebGPU backend whose device is lost while it is held for a stroke is not adopted dead: a new device is asked for", async ({ page }) => {
   await gateDevices(page);
   await openDoc(page, "webgpu");
-  test.skip(!(await page.evaluate(async () => !!(await navigator.gpu?.requestAdapter()))), "No WebGPU in this browser (run with PE_EDGE=1 --project=msedge).");
+  // A device was created (and is held back by the gate): an adapter alone is not enough.
+  const device = await page.waitForFunction(() => (window as unknown as { devs?: unknown[] }).devs?.length, null, { timeout: 5000 }).then(() => true, () => false);
+  test.skip(!device, "No WebGPU device in this browser (run with PE_EDGE=1 --project=msedge).");
   expect(await rendererOf(page)).not.toBe("webgpu"); // the stand-in draws
   await shadow(page).locator(".stage canvas").press("b");
   const [a, b] = [await docToClient(page, 3, 5), await docToClient(page, 40, 5)];
