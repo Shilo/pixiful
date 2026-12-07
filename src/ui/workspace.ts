@@ -22,9 +22,8 @@ import type { HostController } from "../host/controller.js";
 import { EditRefusedError } from "../errors.js";
 import { refusedError } from "../core/session.js";
 import { TOOLS, type HostToolEntry, type FrameTile, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
-import * as Dialogs from "./dialogs.js";
-import * as ExportDialog from "./export-dialog.js";
-import * as RecoveryDialog from "./recovery-dialog.js";
+import * as LazyDialogs from "./lazy-dialogs.js";
+import * as RecoveryAttention from "./recovery-attention.js";
 import * as Popovers from "./popovers.js";
 import * as MainMenu from "./main-menu.js";
 import * as FileIO from "./file-io.js";
@@ -180,6 +179,7 @@ export class Workspace {
     this.disposers.push(() => feedbackResize.disconnect());
     this.bind();
     this.render();
+    LazyDialogs.prefetchRareDialogs();
   }
 
   // ================================================================== build
@@ -226,7 +226,7 @@ export class Workspace {
     Popovers.bindPopoverButton(this, e.panelsBtn, () => Popovers.menu(this, e.panelsBtn, [...MainMenu.panelVisibilityItems(this, "toolbar"), "sep", Zen.zenMenuItem(this)], "below"));
     const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
     // Export is the standalone editor's primary action, but only once there is something to export.
-    e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => ExportDialog.openExportDialog(this), { class: hostSaves ? "icon" : "icon export-btn" });
+    e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => LazyDialogs.openExportDialog(this), { class: hostSaves ? "icon" : "icon export-btn" });
     // Always built: shown by the `onSave` option (standalone hosts) or by the host controller's
     // setSaveControl() in a host session, where it requests the host's save.
     e.saveText = h("span", { class: "save-text" }, this.opts.saveLabel ?? "Save");
@@ -989,7 +989,7 @@ export class Workspace {
   recoveryAttention: string | null = null;
 
   refreshRecoveryAttention(): void {
-    return RecoveryDialog.refreshRecoveryAttention(this);
+    return RecoveryAttention.refreshRecoveryAttention(this);
   }
 
   panelVisible(id: string): boolean {
@@ -1036,11 +1036,11 @@ export class Workspace {
   // ================================================================== dialogs
 
   openNewDialog(): void {
-    return Dialogs.openNewDialog(this);
+    return LazyDialogs.openNewDialog(this);
   }
 
   openResizeDialog(): void {
-    return Dialogs.openResizeDialog(this);
+    return LazyDialogs.openResizeDialog(this);
   }
 
   get canOpenExport(): boolean {
@@ -1048,11 +1048,11 @@ export class Workspace {
   }
 
   openExportDialog(): void {
-    return ExportDialog.openExportDialog(this);
+    return LazyDialogs.openExportDialog(this);
   }
 
   openShortcuts(): void {
-    return Dialogs.openShortcuts(this);
+    return LazyDialogs.openShortcuts(this);
   }
 
   // ================================================================== file operations

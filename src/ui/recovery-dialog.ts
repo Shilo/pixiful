@@ -1,12 +1,13 @@
 /**
- * The Recover work dialog and the Main menu's recoverable-work attention.
+ * The Recover work dialog. It loads with the other rare dialogs (lazy-dialogs.ts); the Main
+ * menu's recoverable-work attention is in recovery-attention.ts.
  */
 import type { RecoveryEntry, RecoveryProvider } from "../types.js";
 import { recoveryTimes } from "./recovery-time.js";
-import { alt, describeTip, h } from "./dom.js";
-import { icon } from "./icons.js";
+import { alt, h } from "./dom.js";
 import { artworkCheckerSize } from "./transparency.js";
-import * as Dialogs from "./dialogs.js";
+import { dialog } from "./dialogs.js";
+import { refreshRecoveryAttention } from "./recovery-attention.js";
 import type { Workspace } from "./workspace.js";
 
 export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
@@ -169,7 +170,7 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
   };
 
   render();
-  const d = Dialogs.dialog(ws, dialogTitle, body, [
+  const d = dialog(ws, dialogTitle, body, [
     ...(provider.discard ? [{ label: labels.discard, danger: true, run: (event: MouseEvent) => {
       if (provider.discardBlocked?.()) return false;
       const record = selectedEntry();
@@ -261,36 +262,4 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     update(records);
     acknowledge(records);
   }, 250);
-}
-
-export function refreshRecoveryAttention(ws: Workspace): void {
-  const provider = ws.opts.recovery;
-  if (!provider?.acknowledge || (ws.opts.chrome ?? "full") !== "full") return;
-  const { docBtn, recoveryBadge, recoveryNotice } = ws.els;
-  const pending = provider.list().some((entry) => entry.attention && !entry.unavailable);
-  const text = provider.labels?.attention ?? "Recoverable work is available.";
-  recoveryBadge.hidden = !pending;
-  ws.recoveryAttention = pending ? text : null;
-  // While work is waiting, the description says so instead of repeating the tooltip.
-  if (pending) docBtn.setAttribute("aria-description", text);
-  else describeTip(docBtn);
-  if (!pending) ws.recoveryToast.hide();
-  else if (!ws.recoveryNoticeShown) {
-    ws.recoveryNoticeShown = true;
-    recoveryNotice.replaceChildren(
-      h("span", { id: "recovery-notice-message" }, text),
-      h("button", { type: "button", onclick: () => {
-        docBtn.focus({ preventScroll: true });
-        openRecovery(ws, provider);
-      } }, provider.labels?.viewDrafts ?? "View recovery copies"),
-      h("button", { type: "button", "aria-label": provider.labels?.dismiss ?? "Dismiss recovery notice",
-        "aria-describedby": "recovery-notice-message", html: icon("close"),
-        onclick: () => {
-          docBtn.focus({ preventScroll: true });
-          ws.recoveryToast.hide();
-        } }),
-    );
-    ws.recoveryToast.show();
-    ws.announce(text);
-  }
 }

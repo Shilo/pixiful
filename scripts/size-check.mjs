@@ -2,7 +2,8 @@
 //   loader entry (dist/index.js + its static imports)        ≤ 3 KiB gzip
 //   main async editor chunk (mount-*.js)                      ≤ 106 KiB gzip
 //   everything reached on first interaction (loader + editor) ≤ 129 KiB gzip
-// The lazy GIF encoder, Aseprite codec and blend modes must stay out of the initial graph. Lazy
+// The lazy GIF encoder, Aseprite codec, blend modes and rare dialogs must stay out of the initial
+// graph; the rare dialogs chunk, prefetched in idle time, and the host controller get info lines. Lazy
 // render backend chunks (src/ui/render/*, e.g. a WebGPU backend) get a line of their own, so bytes
 // moved behind an import() stay visible (docs/research/stack-refactor/07-challenge.md R8).
 // Run after `npm run build:lib`.
@@ -71,12 +72,26 @@ for (const chunk of lazy) {
   console.log(`info Lazy render backend ${relative(dist, chunk).replace(/\\/g, "/")}:${kib(sum(files))} (${sum(files)} B), loaded only when that backend is used`);
 }
 if (!renderChunks) console.log("info No lazy render backend chunks (WebGL 2 ships in the editor chunk)");
+// The rare dialogs (src/ui/lazy-dialogs.ts) are fetched in idle time after the first frame, so
+// they are not part of first interaction; the line keeps the bytes moved there visible.
+const idleChunks = [...lazy].filter((f) => /rare-dialogs-/.test(f));
+const idleFiles = new Set(idleChunks.flatMap((f) => [...graph(f)]).filter((f) => !firstInteraction.has(f)));
+if (!idleChunks.length) {
+  failed = true;
+  console.log("FAIL rare dialogs chunk (src/ui/rare-dialogs.ts) not found among the editor's lazy imports");
+} else console.log(`info Idle prefetch (rare dialogs): ${kib(sum(idleFiles))} (${sum(idleFiles)} B); first interaction plus it: ${kib(sum(firstInteraction) + sum(idleFiles))}`);
+const controller = [...lazy].find((f) => /controller-/.test(f));
+if (controller) {
+  const files = [...graph(controller)].filter((f) => !firstInteraction.has(f));
+  console.log(`info Host controller ${relative(dist, controller).replace(/\\/g, "/")}: ${kib(sum(files))} (${sum(files)} B), loaded at mount by hosts that call controller()`);
+}
 const gifInInitial = [...firstInteraction].some((f) => /gif-encode/.test(f));
 if (gifInInitial) {
   failed = true;
   console.log("FAIL GIF encoder module (gif-encode) is in the initial graph");
 } else console.log("ok   GIF encoder module (gif-encode) stays out of the initial graph");
-// The Aseprite codec and the blend modes load only when a document needs them.
+// The Aseprite codec and the blend modes load only when a document needs them; the rare dialogs
+// only in idle time or when one opens.
 const sourcesOf = (f) => {
   try {
     return JSON.parse(read(`${f}.map`)).sources;
@@ -84,7 +99,11 @@ const sourcesOf = (f) => {
     return [];
   }
 };
-for (const [label, pattern] of [["Aseprite codec (src/io/aseprite)", /io[\\/]aseprite[\\/]/], ["blend modes (src/core/blend.ts)", /core[\\/]blend\.ts$/]]) {
+for (const [label, pattern] of [
+  ["Aseprite codec (src/io/aseprite)", /io[\\/]aseprite[\\/]/],
+  ["blend modes (src/core/blend.ts)", /core[\\/]blend\.ts$/],
+  ["rare dialogs (export, recovery and document dialogs)", /ui[\\/](export-dialog|recovery-dialog|document-dialogs)\.ts$/],
+]) {
   if ([...firstInteraction].some((f) => sourcesOf(f).some((s) => pattern.test(s)))) {
     failed = true;
     console.log(`FAIL ${label} is in the initial graph`);
