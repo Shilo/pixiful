@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PixelDocument, type Rect } from "../../src/core/index.js";
 import { Editor } from "../../src/editor/editor.js";
-import { browserIdle, FrameSource, type IdleDeadlineLike, type IdleScheduler } from "../../src/ui/render/frame-source.js";
+import { browserIdle, cacheBudget, FrameSource, type FrameSourceOptions, type IdleDeadlineLike, type IdleScheduler } from "../../src/ui/render/frame-source.js";
 import type { OnionLayer, RenderBackend } from "../../src/ui/render/backend.js";
 
 /** A backend that records uploads and onion swaps instead of drawing. */
@@ -164,15 +164,30 @@ function manualIdle() {
   return { schedule, queue, drain };
 }
 
+/** A timer the test fires by hand (`FrameSourceOptions.later`). */
+function manualTimer() {
+  const pending = new Set<() => void>();
+  const later = (fn: () => void) => {
+    pending.add(fn);
+    return () => void pending.delete(fn);
+  };
+  const fire = () => {
+    const due = [...pending];
+    pending.clear();
+    for (const fn of due) fn();
+  };
+  return { later, fire, get armed() { return pending.size > 0; } };
+}
+
 /** Frames of different solid colors, on a source with a manual idle queue, first picture shown. */
-function prefetchSetup(frames = 3, size: [number, number] = [64, 256], clock: () => number = (() => { let t = 0; return () => (t += 7); })()) {
+function prefetchSetup(frames = 3, size: [number, number] = [64, 256], clock: () => number = (() => { let t = 0; return () => (t += 7); })(), opts: FrameSourceOptions = { later: manualTimer().later, deviceMemory: 8 }) {
   const [w, h] = size;
   const doc = new PixelDocument({ width: w, height: h, history: { maxBytes: 0 } });
   for (let i = 1; i < frames; i++) doc.addFrame();
   doc.frames.forEach((f, i) => doc.cel(doc.layers[0]!.id, f.id).data.fill(0xff000010 + i * 0x101010));
   const editor = new Editor(doc);
   const idle = manualIdle();
-  const source = new FrameSource(editor, clock, idle.schedule);
+  const source = new FrameSource(editor, clock, idle.schedule, opts);
   const { b, log } = recorder();
   source.alloc(b);
   while (source.update(b) !== "all");
@@ -285,11 +300,12 @@ describe("FrameSource idle prefetch", () => {
 
   it("stops while playing or switched off, and frees its caches on release", () => {
     const { editor, source, b, idle } = prefetchSetup();
-    // A second layer, active: the layer below it is cached for strokes.
+    // A second layer, active, and an edit on it: the layer below it is cached for strokes.
     editor.doc.addLayer();
     editor.setActiveLayer(editor.doc.layers[1]!.id);
     source.invalidate(null);
     while (source.busy || source.pending) source.update(b);
+    edit(editor, source, b);
     idle.drain();
     expect(source.prefetched.length).toBe(2);
     expect(source.holdsBelow).toBe(true);
@@ -305,6 +321,129 @@ describe("FrameSource idle prefetch", () => {
     expect(source.prefetched.length).toBe(2);
     source.setPlaying(true, b);
     expect(source.prefetched).toEqual([]);
+  });
+});
+
+/** What a pencil dot on the active layer does: a pixel change, then the dirty rectangle's composite. */
+function edit(editor: Editor, source: FrameSource, b: RenderBackend, x = 1) {
+  const doc = editor.doc;
+  const layerId = editor.activeLayerId;
+  const frameId = editor.displayFrameId;
+  doc.cel(layerId, frameId).data[x] = 0xff0000ff;
+  const rect = { x, y: 0, w: 1, h: 1 };
+  doc.emit({ type: "pixels", layerId, frameId, rect });
+  source.invalidate(rect);
+  source.update(b);
+}
+
+/** Two layers, the top one active, on a source with a manual clock, idle queue and timer. */
+function belowSetup(frames = 1, opts: FrameSourceOptions = {}) {
+  let t = 0;
+  const clock = { now: () => t, advance: (ms: number) => void (t += ms) };
+  const timer = manualTimer();
+  const doc = new PixelDocument({ width: 64, height: 256, history: { maxBytes: 0 } });
+  for (let i = 1; i < frames; i++) doc.addFrame();
+  doc.addLayer();
+  for (const l of doc.layers) for (const f of doc.frames) doc.cel(l.id, f.id).data.fill(0x80102030);
+  const editor = new Editor(doc);
+  editor.setActiveLayer(doc.layers[1]!.id);
+  const idle = manualIdle();
+  const source = new FrameSource(editor, clock.now, idle.schedule, { later: timer.later, deviceMemory: 8, ...opts });
+  const { b, log } = recorder();
+  source.alloc(b);
+  while (source.busy || source.pending) source.update(b);
+  return { doc, editor, source, b, log, idle, timer, clock };
+}
+
+describe("FrameSource cache policy", () => {
+  it("scales the cache budget with the device memory, and keeps 64 MiB where none is reported", () => {
+    const MiB = 1024 * 1024;
+    expect(cacheBudget(undefined)).toBe(64 * MiB);
+    expect(cacheBudget(0)).toBe(64 * MiB);
+    expect(cacheBudget(Number.NaN)).toBe(64 * MiB);
+    expect(cacheBudget(8)).toBe(64 * MiB);
+    expect(cacheBudget(16)).toBe(64 * MiB);
+    expect(cacheBudget(4)).toBe(32 * MiB);
+    expect(cacheBudget(2)).toBe(16 * MiB);
+    expect(cacheBudget(0.5)).toBe(4 * MiB);
+  });
+
+  it("keeps the below-active cache from the opening and while edits continue, and releases it BELOW_KEEP_MS after the last", () => {
+    const { editor, source, b, timer, clock } = belowSetup();
+    // The opening recomposite builds it, for the first strokes.
+    expect(source.holdsBelow).toBe(true);
+    expect(timer.armed).toBe(true);
+    clock.advance(FrameSource.BELOW_KEEP_MS);
+    timer.fire();
+    expect(source.holdsBelow).toBe(false);
+    // With no edit, a full recomposite (a frame step, a visibility change) skips it.
+    source.invalidate(null);
+    while (source.busy || source.pending) source.update(b);
+    expect(source.holdsBelow).toBe(false);
+    edit(editor, source, b);
+    expect(source.holdsBelow).toBe(true);
+    expect(timer.armed).toBe(true);
+    // A full recomposite soon after an edit (a layer shown above the active one) keeps it.
+    clock.advance(FrameSource.BELOW_KEEP_MS / 2);
+    source.invalidate(null);
+    while (source.busy || source.pending) source.update(b);
+    expect(source.holdsBelow).toBe(true);
+    // Another edit pushes the release back: the timer finds time left and waits again.
+    edit(editor, source, b, 2);
+    clock.advance(FrameSource.BELOW_KEEP_MS / 2);
+    timer.fire();
+    expect(source.holdsBelow).toBe(true);
+    expect(timer.armed).toBe(true);
+    // A stroke still held down keeps it too.
+    editor.stroking = true;
+    clock.advance(FrameSource.BELOW_KEEP_MS);
+    timer.fire();
+    expect(source.holdsBelow).toBe(true);
+    editor.stroking = false;
+    clock.advance(FrameSource.BELOW_KEEP_MS);
+    timer.fire();
+    expect(source.holdsBelow).toBe(false);
+    expect(timer.armed).toBe(false);
+    // A full recomposite after that does not rebuild it, and the composite stays exact.
+    source.invalidate(null);
+    while (source.busy || source.pending) source.update(b);
+    expect(source.holdsBelow).toBe(false);
+    expect(same(source.comp.bytes(), editor.doc.composite(editor.displayFrameId).bytes())).toBe(true);
+    // The next edit builds it again, exactly.
+    edit(editor, source, b, 3);
+    expect(source.holdsBelow).toBe(true);
+    expect(same(source.comp.bytes(), editor.doc.composite(editor.displayFrameId).bytes())).toBe(true);
+  });
+
+  it("releases the below-active cache of the frame a step to a prefetched frame leaves", () => {
+    const { editor, source, b, idle } = belowSetup(3);
+    edit(editor, source, b);
+    idle.drain();
+    expect(source.prefetched.length).toBe(2);
+    expect(source.holdsBelow).toBe(true);
+    step(editor, source, 1);
+    expect(source.update(b)).toBe("all");
+    expect(source.holdsBelow).toBe(false);
+  });
+
+  it("on a low-memory device, prefetches only what fits its budget and keeps no below-active cache for larger frames", () => {
+    // 2 GiB: a 16 MiB budget. A 2048 × 1024 frame is 8 MiB: two fit, three do not; the below-active cache fits.
+    const small = prefetchSetup(4, [2048, 1024], () => performance.now(), { later: manualTimer().later, deviceMemory: 2 });
+    small.idle.drain();
+    expect(small.source.budget).toBe(16 * 1024 * 1024);
+    expect(small.source.prefetched.length).toBe(2);
+    // 1 GiB: an 8 MiB budget holds one such frame. 0.5 GiB: none, and no below-active cache.
+    expect(prefetchSetup(4, [2048, 1024], () => performance.now(), { later: manualTimer().later, deviceMemory: 1 }).source.budget).toBe(8 * 1024 * 1024);
+    const tiny = prefetchSetup(3, [2048, 1024], () => performance.now(), { later: manualTimer().later, deviceMemory: 0.5 });
+    tiny.idle.drain();
+    expect(tiny.source.prefetched).toEqual([]);
+    tiny.editor.doc.addLayer();
+    tiny.editor.setActiveLayer(tiny.editor.doc.layers[1]!.id);
+    tiny.source.invalidate(null);
+    while (tiny.source.busy || tiny.source.pending) tiny.source.update(tiny.b);
+    edit(tiny.editor, tiny.source, tiny.b);
+    expect(tiny.source.holdsBelow).toBe(false);
+    expect(same(tiny.source.comp.bytes(), tiny.editor.doc.composite(tiny.editor.displayFrameId).bytes())).toBe(true);
   });
 });
 

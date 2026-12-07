@@ -14,6 +14,14 @@
  * composited in idle time into a cache bounded like the playback cache. A frame step then shows a
  * complete, exact composite at once, and the frame it leaves becomes a cache entry itself. Any
  * change to a cached frame drops it.
+ *
+ * Memory: the compositor's below-active cache (a document-sized buffer) is kept only while the
+ * document is being edited: from its opening or an edit until `BELOW_KEEP_MS` pass with no edit
+ * and no stroke held. After that, full recomposites (frame steps, visibility changes) skip it, and
+ * the next edit rebuilds it tile by tile. A step to a prefetched frame drops it, since it holds the
+ * frame left behind. The prefetch and playback caches fit a budget scaled from
+ * `navigator.deviceMemory`, and the below-active cache is kept only for frames within it
+ * (`cacheBudget`).
  */
 import { PixelBuffer, type Rect } from "../../core/index.js";
 import { Compositor } from "../../core/compositor.js";
@@ -110,6 +118,30 @@ export function browserIdle(): IdleScheduler {
   };
 }
 
+/** Bytes of frame-sized render caches allowed per GiB of device memory (`navigator.deviceMemory`). */
+export const CACHE_BYTES_PER_GIB = 8 * 1024 * 1024;
+
+/**
+ * The byte budget of the prefetch and playback caches, and the largest frame the below-active
+ * cache is kept for: the full 64 MiB where the device reports 8 GiB or more, or reports nothing
+ * (Firefox and Safari have no `deviceMemory`), else 8 MiB per GiB: 32 MiB on a 4 GiB phone (one
+ * 4K frame), 16 MiB on a 2 GiB phone (two HD frames, no 4K caches).
+ */
+export function cacheBudget(deviceMemory: number | undefined): number {
+  if (!(typeof deviceMemory === "number" && deviceMemory > 0)) return FrameSource.PLAY_CACHE_BYTES;
+  return Math.min(FrameSource.PLAY_CACHE_BYTES, deviceMemory * CACHE_BYTES_PER_GIB);
+}
+
+/** Runs `fn` after `ms`; returns a function that cancels it. */
+export type Timer = (fn: () => void, ms: number) => () => void;
+
+export interface FrameSourceOptions {
+  /** `navigator.deviceMemory` (GiB) by default; sizes the caches (`cacheBudget`). */
+  deviceMemory?: number;
+  /** Schedules the release of the below-active cache (setTimeout by default). */
+  later?: Timer;
+}
+
 /** A frame being composited for the prefetch cache, band by band. */
 interface AheadJob {
   frameId: string;
@@ -166,14 +198,28 @@ export class FrameSource {
   private compFrame: string | null = null;
   private compVersion = -1;
   private unwatch: (() => void) | null = null;
+  /** How long the below-active cache outlives the last edit, or the opening of the document (ms). */
+  static readonly BELOW_KEEP_MS = 5000;
+  /** Bytes the prefetch and playback caches may hold, and the largest frame kept below the active layer. */
+  readonly budget: number;
+  /** Time until which full recomposites keep the below-active cache (an edit or an opening was recent). */
+  private belowUntil = -Infinity;
+  private cancelBelowRelease: (() => void) | null = null;
+  private readonly later: Timer;
 
   constructor(
     private readonly editor: Editor,
     private readonly now: () => number = () => performance.now(),
     private readonly idle: IdleScheduler = browserIdle(),
+    opts: FrameSourceOptions = {},
   ) {
     this.compositor = new Compositor(editor.doc);
     this.watch(editor.doc);
+    this.budget = cacheBudget("deviceMemory" in opts ? opts.deviceMemory : (globalThis.navigator as { deviceMemory?: number } | undefined)?.deviceMemory);
+    this.later = opts.later ?? ((fn, ms) => {
+      const id = setTimeout(fn, ms);
+      return () => clearTimeout(id);
+    });
   }
 
   /** Follows the document's changes: each drops the prefetched frames it affects. */
@@ -222,9 +268,34 @@ export class FrameSource {
    * the displayed composite stays, since a new backend is drawn from it.
    */
   releaseCaches(): void {
-    this.compositor.releaseBelow();
+    this.releaseBelow();
     this.dropAhead();
     this.dropOnion();
+  }
+
+  /** Frees the below-active cache and forgets the last edit, so full recomposites stop rebuilding it. */
+  private releaseBelow(): void {
+    this.compositor.releaseBelow();
+    this.belowUntil = -Infinity;
+    this.cancelBelowRelease?.();
+    this.cancelBelowRelease = null;
+  }
+
+  /** Keeps the below-active cache for `BELOW_KEEP_MS` more: an edit, or a document the user may start editing. */
+  private keepBelow(): void {
+    this.belowUntil = this.now() + FrameSource.BELOW_KEEP_MS;
+    this.armBelowRelease();
+  }
+
+  /** Releases the below-active cache once no edit used it for `BELOW_KEEP_MS`; a stroke in progress keeps it. */
+  private armBelowRelease(): void {
+    if (this.cancelBelowRelease) return;
+    this.cancelBelowRelease = this.later(() => {
+      this.cancelBelowRelease = null;
+      if (this.editor.stroking) this.belowUntil = Math.max(this.belowUntil, this.now() + FrameSource.BELOW_KEEP_MS);
+      if (this.now() < this.belowUntil) this.armBelowRelease();
+      else this.releaseBelow();
+    }, Math.max(1, this.belowUntil - this.now()));
   }
 
   /** True while the compositor holds a below-active composite (diagnostics and tests). */
@@ -373,6 +444,7 @@ export class FrameSource {
     this.watch(doc);
     this.dropAhead();
     this.dirtyAll = true;
+    this.keepBelow();
   }
 
   /** Reallocates the composite at the document size (a new document); everything is dirty. */
@@ -388,6 +460,7 @@ export class FrameSource {
     this.onionValid = false;
     this.dirtyAll = true;
     this.dirtyRect = null;
+    this.keepBelow();
     if (backend) this.bind(backend);
   }
 
@@ -436,7 +509,7 @@ export class FrameSource {
           // Playback composites whole frames: a frame spread over several would never finish.
           this.compositor.composite(id, this.comp, undefined, null);
           backend.uploadArt(null);
-          if (!k.has(id) && (k.size + 1) * doc.width * doc.height * 4 <= FrameSource.PLAY_CACHE_BYTES && backend.keepFrame?.(id)) k.add(id);
+          if (!k.has(id) && (k.size + 1) * doc.width * doc.height * 4 <= this.budget && backend.keepFrame?.(id)) k.add(id);
         }
         this.compFresh = false;
         change = "all";
@@ -452,7 +525,7 @@ export class FrameSource {
     if (this.dirtyRect) {
       // Rows a recomposite has not reached yet are redone by it anyway, so the rect is composited now.
       const r = this.dirtyRect;
-      this.compositor.composite(this.editor.displayFrameId, this.comp, r, this.split());
+      this.compositor.composite(this.editor.displayFrameId, this.comp, r, this.editSplit());
       backend.uploadArt(r);
       if (change !== "all") change = r;
     }
@@ -490,7 +563,9 @@ export class FrameSource {
       }
     }
     this.ahead.delete(id);
-    if (left !== null && (this.ahead.size + 1) * this.frameBytes() <= FrameSource.PLAY_CACHE_BYTES) this.ahead.set(left, this.comp);
+    if (left !== null && (this.ahead.size + 1) * this.frameBytes() <= this.budget) this.ahead.set(left, this.comp);
+    // The below-active cache holds the frame left behind: the next edit builds it for this one.
+    this.releaseBelow();
     this.comp = buf;
     this.bind(backend);
     backend.uploadArt(null);
@@ -531,7 +606,7 @@ export class FrameSource {
       if (i < 0) return [];
     }
     const n = seq.length;
-    const max = Math.floor(FrameSource.PLAY_CACHE_BYTES / this.frameBytes());
+    const max = Math.floor(this.budget / this.frameBytes());
     const out: string[] = [];
     for (const d of [1, -1]) {
       const j = (((i + d) % n) + n) % n;
@@ -578,7 +653,7 @@ export class FrameSource {
       let job = this.aheadJob;
       if (!job) {
         const id = targets.find((t) => !this.ahead.has(t));
-        if (!id || (this.ahead.size + 1) * this.frameBytes() > FrameSource.PLAY_CACHE_BYTES) return;
+        if (!id || (this.ahead.size + 1) * this.frameBytes() > this.budget) return;
         job = this.aheadJob = { frameId: id, buf: new PixelBuffer(W, H), row: 0 };
       }
       const rows = Math.max(1, Math.min(FrameSource.RECOMPOSITE_BAND, H - job.row, this.msPerRow > 0 ? Math.floor(PREFETCH_BAND_MS / this.msPerRow) : 8));
@@ -653,12 +728,32 @@ export class FrameSource {
     return rows;
   }
 
-  /** The layer the compositor keeps the layers below of: the active one, except during playback. */
+  /**
+   * The layer a full recomposite keeps the layers below of: the active one while an edit or the
+   * opening was recent (`keepBelow`), else none, which frees the below-active cache. Never during
+   * playback.
+   */
   private split(): string | null {
-    return this.kept ? null : this.editor.activeLayerId;
+    return this.now() < this.belowUntil ? this.belowSplit() : null;
+  }
+
+  /**
+   * The layer an edit's dirty rectangle keeps the layers below of. The edit keeps the below-active
+   * cache for `BELOW_KEEP_MS` more: until then, full recomposites keep it current too.
+   */
+  private editSplit(): string | null {
+    const split = this.belowSplit();
+    if (split !== null) this.keepBelow();
+    return split;
+  }
+
+  /** The active layer, unless playing or the frame is larger than the cache budget. */
+  private belowSplit(): string | null {
+    return this.kept || this.frameBytes() > this.budget ? null : this.editor.activeLayerId;
   }
 
   dispose(): void {
+    this.releaseBelow();
     this.compositor.dispose();
     this.unwatch?.();
     this.unwatch = null;

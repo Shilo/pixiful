@@ -19,7 +19,10 @@
 // holds outside the GPU process's counters.
 //
 //   node bench/browser/ui-hd-memory.mjs [--lib /dist/index.js] [--renderer canvas2d|webgl2|webgpu]
-//     [--gpu hardware] [--docs 1080x8x2,2160x8x2] [--idle-ms 2000] [--out dir] [--label x]
+//     [--gpu hardware] [--docs 1080x8x2,2160x8x2] [--idle-ms 2000] [--end-idle-ms 0] [--out dir] [--label x]
+// --end-idle-ms adds a last checkpoint after that long idle following the toggle (every document),
+// for caches released some time after the last edit. --device-memory N overrides navigator.deviceMemory
+// (GiB) before the page loads; --mobile uses the campaign's phone screen (390x844 at DPR 3, touch).
 // --docs is a list of <res>x<layers>x<frames>; the default is the 06 set (1080 and 2160 at 1x1x1,
 // 8 layers, and 4 frames).
 import { execFileSync } from "node:child_process";
@@ -37,6 +40,9 @@ const { values: opt } = parseArgs({
     gpu: { type: "string", default: "default" },
     docs: { type: "string" },
     "idle-ms": { type: "string", default: "2000" },
+    "end-idle-ms": { type: "string", default: "0" },
+    "device-memory": { type: "string" },
+    mobile: { type: "boolean" },
     out: { type: "string" },
     label: { type: "string" },
   },
@@ -67,7 +73,11 @@ const { chromium } = await import("@playwright/test");
 // document's page has not released yet.
 const launch = async () => {
   const browser = await chromium.launch({ args: ["--js-flags=--expose-gc", tag, ...(GPU[opt.gpu] ?? [])] });
-  return { browser, context: await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }) };
+  const context = await browser.newContext(opt.mobile
+    ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true }
+    : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  if (opt["device-memory"]) await context.addInitScript((gib) => Object.defineProperty(Navigator.prototype, "deviceMemory", { configurable: true, get: () => gib }), Number(opt["device-memory"]));
+  return { browser, context };
 };
 let version = "";
 
@@ -156,8 +166,13 @@ for (const c of configs) {
     await E.settle(3);
   });
   const toggled = await usage();
+  let ended = null;
+  if (Number(opt["end-idle-ms"]) > 0) {
+    await page.evaluate((ms) => new Promise((r) => setTimeout(r, ms)), Number(opt["end-idle-ms"]));
+    ended = await usage();
+  }
   const [w, h] = c.res === 2160 ? [3840, 2160] : [1920, 1080];
-  rows.push({ ...c, renderer, cels: MiB(w * h * 4 * c.layers * c.frames), blank, adopted, stroked, stepped, idle, toggled });
+  rows.push({ ...c, renderer, cels: MiB(w * h * 4 * c.layers * c.frames), blank, adopted, stroked, stepped, idle, toggled, ended });
   await browser.close();
   console.log(`done ${JSON.stringify(c)} on ${renderer}`);
 }
@@ -168,11 +183,11 @@ const d = (r, k, f, g) => {
   return Number.isFinite(a) && Number.isFinite(b) ? MiB(a - b) : "-";
 };
 const lines = [`# HD memory`, "",
-  `- ${new Date().toISOString()}, Chromium ${version} headless, a fresh browser per document, GPU preset \`${opt.gpu}\`, library ${opt.lib}${opt.renderer ? `, renderer forced to ${opt.renderer}` : ""}. MiB above the blank editor, after 3 forced GCs. Buffers: ArrayBuffer backing stores; GPU: the GPU process's dedicated video memory; Renderer: private bytes of the renderer processes (Windows counters; "-" where unavailable).`, "",
-  "| Document | Renderer | Cel data | Heap after open | Buffers after open | after a stroke | after a frame step | after idle | after a visibility toggle | GPU after open | after a frame step | after idle | after a toggle | Renderer after open | after idle |",
-  "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"];
+  `- ${new Date().toISOString()}, Chromium ${version} headless, a fresh browser per document, GPU preset \`${opt.gpu}\`, library ${opt.lib}${opt.renderer ? `, renderer forced to ${opt.renderer}` : ""}, ${opt["device-memory"] ? `navigator.deviceMemory ${opt["device-memory"]}, ` : ""}${opt.mobile ? "phone screen 390x844 at DPR 3, " : ""}idle ${opt["idle-ms"]} ms${Number(opt["end-idle-ms"]) > 0 ? `, final idle ${opt["end-idle-ms"]} ms` : ""}. MiB above the blank editor, after 3 forced GCs. Buffers: ArrayBuffer backing stores; GPU: the GPU process's dedicated video memory; Renderer: private bytes of the renderer processes (Windows counters; "-" where unavailable).`, "",
+  "| Document | Renderer | Cel data | Heap after open | Buffers after open | after a stroke | after a frame step | after idle | after a visibility toggle | after a final idle | GPU after open | after a frame step | after idle | after a toggle | after a final idle | Renderer after open | after idle |",
+  "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"];
 for (const r of rows) {
-  lines.push(`| ${r.res === 2160 ? "3840x2160" : "1920x1080"}, ${r.layers} layer(s), ${r.frames} frame(s) | ${r.renderer} | ${r.cels} | ${d(r, "adopted", "heap")} | ${d(r, "adopted", "buffers")} | ${d(r, "stroked", "buffers")} | ${d(r, "stepped", "buffers")} | ${d(r, "idle", "buffers")} | ${d(r, "toggled", "buffers")} | ${d(r, "adopted", null, "dedicated")} | ${d(r, "stepped", null, "dedicated")} | ${d(r, "idle", null, "dedicated")} | ${d(r, "toggled", null, "dedicated")} | ${d(r, "adopted", null, "renderer")} | ${d(r, r.idle ? "idle" : "toggled", null, "renderer")} |`);
+  lines.push(`| ${r.res === 2160 ? "3840x2160" : "1920x1080"}, ${r.layers} layer(s), ${r.frames} frame(s) | ${r.renderer} | ${r.cels} | ${d(r, "adopted", "heap")} | ${d(r, "adopted", "buffers")} | ${d(r, "stroked", "buffers")} | ${d(r, "stepped", "buffers")} | ${d(r, "idle", "buffers")} | ${d(r, "toggled", "buffers")} | ${d(r, "ended", "buffers")} | ${d(r, "adopted", null, "dedicated")} | ${d(r, "stepped", null, "dedicated")} | ${d(r, "idle", null, "dedicated")} | ${d(r, "toggled", null, "dedicated")} | ${d(r, "ended", null, "dedicated")} | ${d(r, "adopted", null, "renderer")} | ${d(r, r.idle ? "idle" : "toggled", null, "renderer")} |`);
 }
 const outDir = resolve(opt.out ?? join(repo, "bench/results"));
 await mkdir(outDir, { recursive: true });
