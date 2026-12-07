@@ -622,6 +622,8 @@ await createPixelEditor(el, { ai: {
 }});
 ```
 
+Build these options once, outside any reactive tracking: `connect` reads the key at each run, so a key change needs no new options, and a framework that re-creates the editor whenever `app.key` changes would close the editor on every sign-in and sign-out (seen in PixelDoll before its options were read untracked).
+
 A host with its own PixelLab client can instead return `{ models, run }` from `connect` and call that client in `run`, keeping its own queue, activity log and cost records; a host that bills its users can call its own server there. Either way Pixiful only shows the prompt and the results.
 
 - **No AI by default in embeds.** Without `ai`, the editor shows no row, no action and no shortcut, and makes zero bytes of AI requests. This overrules the UX proposal of a `capabilities.ai` policy flag: presence of `ai` is the switch, and `providers()` returning `[]` turns it off per session.
