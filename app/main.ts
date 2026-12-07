@@ -82,7 +82,9 @@ async function start(): Promise<void> {
   let recovering = false;
   const writeRecovery = async () => {
     while (movingPrevious) await movingPrevious;
-    if (recovering) return;
+    // An update backup stores the latest edits itself; a second write meanwhile would expect the same
+    // record and fail one of them as a conflict. unlock() schedules any edits the backup did not keep.
+    if (recovering || updateLock) return;
     if (writing) {
       queued = true;
       return writing;
@@ -397,6 +399,7 @@ async function start(): Promise<void> {
     unlock: () => {
       el.inert = false;
       updateLock = false;
+      if (el.dirty) schedule();
     },
     release: () => {
       releasing = true;
