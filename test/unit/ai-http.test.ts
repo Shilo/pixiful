@@ -184,7 +184,7 @@ describe("pixiful/ai entry", () => {
       const p = await d.connect(KEY);
       expect(typeof p.run).toBe("function");
     }
-    expect(defs[0]!.notice![0]).toMatch(/Better and Best models may save results to your PixelLab gallery/);
+    expect(defs[0]!.notice![0]).toMatch(/may also appear in your PixelLab gallery/);
     expect(defs[2]!.notice![0]).toMatch(/SynthID/);
     expect(entry.openAi().key?.format?.test("sk-proj-abcdefghijklmnopqrstuvwxyz")).toBe(true);
     expect(entry.openAi({ baseURL: "https://llm.example.com/v1", id: "acme", label: "Acme" })).toMatchObject({ id: "acme", label: "Acme", origin: "llm.example.com" });

@@ -22,7 +22,7 @@ export function pixelLab(opts: { baseURL?: string } = {}): AiProviderDefinition 
     key: { label: "API key", getUrl: "https://www.pixellab.ai/account" },
     links: { terms: "https://www.pixellab.ai/termsofservice", privacy: "https://www.pixellab.ai/privacypolicy", console: "https://www.pixellab.ai/account" },
     tagline: "Made for pixel art",
-    notice: ["PixelLab may keep a copy in your account, and its Better and Best models may save results to your PixelLab gallery."],
+    notice: ["Results may also appear in your PixelLab gallery."],
     connect: async (key): Promise<AiProvider> => (await import("./providers/pixellab.js")).createPixelLabProvider(key, opts),
   };
 }
@@ -51,7 +51,7 @@ export function openAi(opts: { baseURL?: string; id?: string; label?: string; mo
       ? {}
       : { links: { terms: "https://openai.com/policies/services-agreement/", privacy: "https://openai.com/policies/privacy-policy/", console: "https://platform.openai.com/usage" } }),
     tagline: "General images, converted to pixels",
-    notice: opts.baseURL ? [] : ["OpenAI may keep requests for a limited time to check for abuse."],
+    notice: opts.baseURL ? [] : ["OpenAI may keep requests for a short time for abuse checks."],
   };
   return keyless
     ? { ...common, auth: "none", connect: () => connect(null) }
@@ -67,9 +67,7 @@ export function gemini(opts: { baseURL?: string } = {}): AiProviderDefinition {
     key: { label: "API key", getUrl: "https://aistudio.google.com/apikey" },
     links: { terms: "https://ai.google.dev/gemini-api/terms", privacy: "https://policies.google.com/privacy", console: "https://aistudio.google.com/" },
     tagline: "General images, converted to pixels",
-    notice: [
-      "Google adds an invisible SynthID watermark to generated images. On the free tier, Google may use what you send to improve its products.",
-    ],
+    notice: ["Gemini images carry Google's invisible SynthID watermark. On the free tier, Google may use what you send to improve its products."],
     connect: async (key) => (await import("./providers/gemini.js")).createGeminiProvider(key, opts),
   };
 }
