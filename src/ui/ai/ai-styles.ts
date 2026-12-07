@@ -87,8 +87,8 @@ const AI_STYLES = /* css */ `
 @keyframes pe-ai-spin { to { rotate: 1turn; } }
 /* Results: ‹ 1 of 3 ›, Before, Try again, Discard and Keep. */
 .ai-bar[data-phase="results"] { gap: 4px; }
-/* The words wait while results show (they can't change them), so they give way to the result's controls. */
-.ai-bar[data-phase="results"] .ai-prompt { min-inline-size: min(120px, 100%); }
+/* The words wait while it runs or results show (they can't change them), so they give way to the labels that can't shorten and the buttons. */
+.ai-bar:is([data-phase="results"], [data-phase="running"]) .ai-prompt { min-inline-size: min(120px, 100%); }
 .ai-nav { display: inline-flex; align-items: center; flex: none; }
 .ai-nav .ai-count, .ai-frames-at { min-inline-size: 6ch; padding: 0 4px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .ai-nav .ai-count { touch-action: none; border-radius: 999px; }

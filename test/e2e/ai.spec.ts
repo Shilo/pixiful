@@ -1255,8 +1255,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(generations(seen)).toHaveLength(0);
   });
 
-  for (const [width, height] of [[1024, 700], [375, 812], [280, 600]] as const) {
-    test(`at ${width}×${height} no bar label is cut short of its first word`, async ({ page }) => {
+  for (const [width, height] of [[1024, 700], [800, 600], [375, 812], [280, 600]] as const) {
+    test(`at ${width}×${height} no bar label is cut short of its first word, and nothing spills out of the bar`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await start(page, async (req) => {
         if (req.method !== "POST") return defaultReply(req);
@@ -1285,6 +1285,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
           if (el.getBoundingClientRect().width + 0.5 < probe.getBoundingClientRect().width) out.push(el.textContent);
           probe.remove();
         }
+        // Whatever can't shrink must still fit: a bar wider than its box clips Stop (800 × 600 while running).
+        if (bar.scrollWidth > bar.clientWidth + 1) out.push(`bar overflows by ${bar.scrollWidth - bar.clientWidth}px`);
         return out;
       });
       expect(await cut()).toEqual([]);
@@ -1296,7 +1298,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
       expect(await cut()).toEqual([]);
       // While it runs, and once it fails.
       await ed.locator(".ai-go").click();
-      if (width >= 1024) {
+      if (width >= 800) {
         await expect(ed.getByRole("button", { name: "Stop" })).toBeVisible();
         expect(await cut()).toEqual([]);
       }
