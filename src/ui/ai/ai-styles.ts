@@ -169,6 +169,13 @@ const AI_STYLES = /* css */ `
   background: var(--pixiful-accent); box-shadow: 0 0 0 1.5px var(--pixiful-surface);
 }
 
+/* What Generate changes, and while it runs for how long: a quiet label at its corner on the canvas (round 6, C8). */
+.ai-tag {
+  position: absolute; z-index: 1; pointer-events: none; padding: 2px 8px; border-radius: 6px; white-space: nowrap;
+  font-size: 12px; line-height: 16px; font-weight: 500; font-variant-numeric: tabular-nums;
+  color: #fff; background: rgba(20, 18, 28, 0.78);
+}
+
 /* ---------------------------------------------------------------- rail: running and ready */
 .rail button[data-tool="generate"] { position: relative; }
 .ai-badge { position: absolute; inset: 0; pointer-events: none; border-radius: 50%; }

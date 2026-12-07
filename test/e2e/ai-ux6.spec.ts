@@ -326,3 +326,58 @@ test.describe("Generate round 6: phones", () => {
     await expect(field).not.toHaveAttribute("data-grow", "");
   });
 });
+
+test.describe("Generate round 6: progress", () => {
+  test("the canvas tag names the scope, then the time while it runs (C8)", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const { gate, handle } = gated();
+    await start(page, handle);
+    const ed = shadow(page);
+    const tag = ed.locator(".ai-tag");
+    // Nothing drawn: a new drawing.
+    await expect(tag).toHaveText("New");
+    await expect(tag).toHaveAttribute("aria-hidden", "true");
+    await expect(prompt(page)).toHaveAttribute("aria-description", "Draws something new");
+    await art(page);
+    await expect(tag).toHaveText("Layer 1");
+    await expect(prompt(page)).toHaveAttribute("aria-description", "Changes Layer 1");
+    // An empty layer over the art: the whole picture (the round 6 audit's invisible case).
+    await page.keyboard.press("Shift+n");
+    await expect(tag).toHaveText("Whole picture");
+    await page.keyboard.press("ControlOrMeta+z");
+    await canvas(page).focus();
+    await dragBox(page, [8, 10], [27, 27]);
+    const size = /\((\d+) × (\d+)\)/.exec((await prompt(page).getAttribute("placeholder")) ?? "")!;
+    await expect(tag).toHaveText(`${size[1]} × ${size[2]}`);
+    await expect(prompt(page)).toHaveAttribute("aria-description", `Changes the box, ${size[1]} by ${size[2]}`);
+    // Just above the box's corner, clear of it.
+    const boxTop = await docToClient(page, 8, 10);
+    let t = (await tag.boundingBox())!;
+    expect(t.y + t.height).toBeLessThanOrEqual(boxTop.y);
+    expect(await tag.evaluate((el) => el.getAnimations().length)).toBe(0);
+    await page.clock.install();
+    gate.hold = true;
+    await generate(page, "a hat");
+    await expect.poll(() => phase(page)).toBe("running");
+    await page.clock.fastForward(3000);
+    await expect(tag).toHaveText(new RegExp(`^${size[1]} × ${size[2]} · [34] s`));
+    t = (await tag.boundingBox())!;
+    expect(t.y + t.height).toBeLessThanOrEqual(boxTop.y);
+    gate.open();
+    await expect.poll(() => phase(page)).toBe("results");
+    // Hidden while the result is judged.
+    await expect(tag).toHaveCount(0);
+  });
+
+  test("at the canvas's top edge the tag sits just inside the box's corner (C8)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    const ed = shadow(page);
+    await dragBox(page, [0, 0], [10, 10]);
+    const tag = ed.locator(".ai-tag");
+    await expect(tag).toHaveAttribute("data-in", "");
+    const t = (await tag.boundingBox())!;
+    const bar = (await ed.locator(".bar.ctx").boundingBox())!;
+    expect(t.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  });
+});

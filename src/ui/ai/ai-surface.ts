@@ -139,6 +139,9 @@ function words(text: string): HTMLElement[] {
   return i < 0 ? [h("span", { class: "ai-w1" }, text)] : [h("span", { class: "ai-w1" }, text.slice(0, i)), h("span", { class: "ai-wr" }, text.slice(i))];
 }
 
+/** Elapsed time: "14 s", then "1:12" for long jobs. */
+const clock = (s: number) => (s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+
 function ordinal(n: number): string {
   const teen = n % 100 >= 11 && n % 100 <= 13;
   return `${n}${teen ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
@@ -271,6 +274,11 @@ class Surface implements AiSurface {
   private readonly chipEl: HTMLButtonElement;
   /** The one card for a failure or a limit, with its fixes as buttons, beside the bar (ruling 5). */
   private readonly float: HTMLDivElement;
+  /** A small label on the canvas: what Generate changes ("20 × 18", "Layer 2"), and while it runs, for how long (round 6, C8). */
+  private readonly tag: HTMLDivElement;
+  private tagOff: (() => void) | null = null;
+  /** What the running request changes, as the tag names it. */
+  private runScope = "";
 
   constructor(host: AiHost) {
     this.host = host;
@@ -351,6 +359,8 @@ class Surface implements AiSurface {
     // The separator after the tool's ▾, as in every tool's bar.
     this.bar = h("div", { class: "ai-bar" }, h("span", { class: "sep" }), this.act, this.input, this.warn, this.rest);
     this.float = h("div", { class: "ai-float", role: "group", "aria-label": "Problem", hidden: true });
+    this.tag = h("div", { class: "ai-tag", "aria-hidden": "true" });
+    this.disposers.push(() => (this.tagOff?.(), this.tag.remove()));
     this.chipEl = this.makeChip();
     this.disposers.push(() => this.float.remove());
     // Hold \ to see the picture before: the key down arrives through key(); its release ends it anywhere.
@@ -873,6 +883,7 @@ class Surface implements AiSurface {
     const source = { layer: this.host.editor.activeLayerId, frame: this.host.editor.activeFrameId };
     if (params.prompt) this.rememberPrompt(params.prompt, scope);
     this.suggest?.close();
+    this.runScope = this.scopeName()[0];
     const run = this.run = { handle, started: performance.now(), def: params.provider };
     this.phase = "running";
     // The words can't change while it runs: the field gives up focus (and its ring) to the drawing.
@@ -1210,6 +1221,7 @@ class Surface implements AiSurface {
       clearTimeout(this.outlineTimer);
     } else if (outline) this.host.viewport.request();
     this.syncRail();
+    this.syncTag();
   }
 
   /** The art an armed picture action will change: its layer's drawn area in this frame (a box shows its own outline). */
@@ -1793,6 +1805,7 @@ class Surface implements AiSurface {
     this.syncSuggest();
     this.syncStrip();
     this.syncGrow();
+    this.syncTag();
   }
 
   /** A dot on ▾ while a setting isn't its default; the trigger's tip names them (ruling 6). */
@@ -2129,6 +2142,79 @@ class Surface implements AiSurface {
       this.stripRasters = this.entries.map((e) => e.outcome.candidates[e.outcome.output === "frames" ? 0 : e.index]?.raster);
     }
     this.strip.sync(this.stripRasters, this.at, this.sheet, pending);
+  }
+
+  /** What Generate changes now, for the tag and the field's description: [short, spoken]. */
+  private scopeName(): [string, string] {
+    const ed = this.host.editor;
+    const b = ed.selection?.bounds;
+    if (b) return [`${b.w} × ${b.h}`, `Changes the box, ${b.w} by ${b.h}`];
+    let scope: AiScope | undefined;
+    try {
+      scope = (this.action ? undefined : this.scope()) ?? this.runtime?.target().scope;
+    } catch {
+      scope = undefined;
+    }
+    const layer = ed.doc.layer((this.action && this.runtime?.artLayer(this.action)) || ed.activeLayerId)?.name ?? "";
+    return scope === "create" ? ["New", "Draws something new"]
+      : scope === "layer" || this.action ? [layer, `Changes ${layer}`] : ["Whole picture", "Changes the whole picture"];
+  }
+
+  /** The tag's words: the scope while idle, the scope and the time while it runs; null when it hides (results, no model). */
+  private tagText(): string | null {
+    if (!this.active || this.phase === "results" || !this.choice || this.barInPop) return null;
+    const run = this.run;
+    if (this.phase !== "running" || !run) return this.scopeName()[0];
+    const seconds = Math.floor((performance.now() - run.started) / 1000);
+    const pr = run.progress;
+    const time = pr?.stage === "queued" && pr.queuePosition ? `${ordinal(pr.queuePosition)} in line · ${clock(seconds)}`
+      : pr?.stage === "queued" ? `Waiting in line · ${clock(seconds)}`
+      : pr?.fraction !== undefined ? `${Math.round(pr.fraction * 100)}%`
+      : clock(seconds);
+    return `${this.runScope} · ${time}`;
+  }
+
+  /** Shows the tag with its words, placed on the next canvas frame (it follows pan and zoom), or hides it. */
+  private syncTag(): void {
+    const text = this.tagText();
+    if (this.phase === "idle") {
+      const said = text ? this.scopeName()[1] : "";
+      if (said) this.input.setAttribute("aria-description", said);
+      else this.input.removeAttribute("aria-description");
+    }
+    if (!text) {
+      this.tagOff?.();
+      this.tagOff = null;
+      return this.tag.remove();
+    }
+    if (this.tag.textContent !== text) this.tag.textContent = text;
+    if (!this.tag.isConnected) this.host.stage.after(this.tag);
+    if (!this.tagOff) this.tagOff = this.host.viewport.addOverlay({ order: 42, seq: 0, render: (v) => this.placeTag(v) });
+    else this.host.viewport.request();
+  }
+
+  /**
+   * The tag sits just above the top-left corner of what Generate changes (the box, the armed art, or the
+   * drawing), outside the art; where the editor's edge or a bar is in the way, just inside that corner.
+   */
+  private placeTag(v: { zoom: number; panX: number; panY: number }): void {
+    const t = this.tag, app = this.host.app, c = this.host.stage.querySelector("canvas");
+    if (!t.isConnected || !c?.width) return;
+    const a = app.getBoundingClientRect(), r = c.getBoundingClientRect(), k = r.width / c.width;
+    const s = this.host.editor.selection?.bounds;
+    const box = s ? { x: s.x, y: s.y } : (this.phase === "running" ? this.runBox : this.armBox) ?? { x: 0, y: 0 };
+    const x = r.left - a.left + (v.panX + box.x * v.zoom) * k, y = r.top - a.top + (v.panY + box.y * v.zoom) * k;
+    const w = t.offsetWidth, hh = t.offsetHeight;
+    const left = Math.max(8, Math.min(a.width - w - 8, x));
+    const clear = (top: number) => top >= 8 && ![...app.querySelectorAll<HTMLElement>(":scope > .float")].some((el) => {
+      const b = el.getBoundingClientRect();
+      return el.offsetWidth && b.left - a.left < left + w && b.right - a.left > left && b.top - a.top < top + hh && b.bottom - a.top > top;
+    });
+    const above = y - hh - 4;
+    const top = clear(above) ? above : Math.max(8, y + 4);
+    t.style.left = `${Math.round(left)}px`;
+    t.style.top = `${Math.round(top)}px`;
+    t.toggleAttribute("data-in", top !== above);
   }
 
   /** The drawing's rectangle on screen, from the canvas's view (the strip keeps clear of it rather than refitting it). */
