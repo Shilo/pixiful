@@ -880,6 +880,33 @@ Playwright's Firefox 159.0 and WebKit 27.2 on the same machine, `ca0823c` agains
 - **WebKit's frame-based metrics are frame-bound.** Playwright's WebKit on Windows appears to deliver animation frames about every 30 ms here (inferred from the samples, which sit at 30.4–30.6 ms in both builds). Any sample that waits for a frame or a following task (the 64 × 64 "script per event", first input, frame work) measures that interval, not the work: 30.5 ms in both builds. Only the synchronous dispatch samples are usable: the 4K stroke dispatch is 17% slower (one 20 µs timer step), and the pan dispatch is equivalent. The 4K stroke's "work per frame" dropped by exactly one frame interval, because the before build spilled into a second frame.
 - **Firefox shows the same split as Chromium:** dispatch per move up 26–36%, much more than Chromium's 10–12%, and the work after it down sharply (pencil frame work 8× lower). The dispatch control script is Chromium-only (it launches Chromium directly), so the per-move share was not normalized in Firefox.
 
+### Firefox and WebKit cold mount
+
+Follow-up to the cold mount above: the page's first WebGL 2 context is now created after the mount's first frame ([17](17-render-lifecycle.md#webgl-2-promoted-after-the-first-frame)). `r2-defer` is r2 plus that change, frozen like the others. Three-way interleaved with `ca0823c` and r2, 10 rounds (8 for the first input), Firefox 159 headed on the RTX 3070 Ti, WebKit 27.2 headless, Chromium 159 headless with `--gpu hardware`; the host was 18–25% busy at the median. Per-run summaries and `summary.md`: `bench/results/defer/`. `load/mount-cold` gained `gpuMs`, the time from the mount call until the editor draws with a GPU backend (measured outside the sample).
+
+| Path | Engine | Before | r2 | r2-defer | r2-defer / r2 [95% CI] | r2-defer / before | Verdict |
+| --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| Element cold mount to first input | Firefox (headed) | 52.6 ms | 80.4 ms | 53.3 ms | 0.66 [0.61, 0.74] | 1.01 [0.87, 1.15] | **faster**; as before |
+| Same | WebKit | 125 ms | 186 ms | 153 ms | 0.82 [0.75, 0.91] | 1.23 [1.13, 1.25] | **faster**; still slower than before |
+| Same, loopback | Chromium | 28.4 ms | 36.6 ms | 31.5 ms | 0.86 [0.73, 1.08] | 1.11 [1.02, 1.24] | not significant |
+| Same, reference network | Chromium | 539 ms | 471 ms | 462 ms | 0.98 [0.96, 1.00] | 0.86 [0.85, 0.87] | not significant |
+| First input, warm (spare context) | Firefox | 28.4 ms | 26.2 ms | 25.7 ms | 0.98 [0.94, 1.07] | 0.90 [0.88, 0.96] | not significant |
+| Same | WebKit | 76.3 ms | 78.7 ms | 79.6 ms | 1.01 [0.88, 1.16] | 1.04 [1.00, 1.19] | not significant (frame-bound) |
+| Same | Chromium | 16.9 ms | 17.7 ms | 15.8 ms | 0.89 [0.78, 1.09] | 0.93 [0.85, 1.12] | not significant |
+
+Medians of the mount call to ready (the first frame) and to the first GPU frame (`gpuMs`), cold mount:
+
+| Engine | r2 ready = GPU frame | r2-defer ready | r2-defer GPU frame |
+| --- | ---: | ---: | ---: |
+| Firefox | 76.0 ms | 48.9 ms | 87.3 ms (+11) |
+| WebKit | 140 ms | 97.7 ms | 243 ms (+103) |
+| Chromium, loopback | 33.0 ms | 27.9 ms | 41.5 ms (+8.5) |
+
+- **Firefox: fixed.** The cold mount is as fast as before the refactor, and the first pencil input in it is painted 27 ms sooner. The editor reaches WebGL 2 11 ms later than r2 drew its first frame.
+- **WebKit: better, not fixed.** 18% faster than r2, still 1.23× before: r2's Canvas 2D first frame costs more there than before (two `drawImage` calls into a fresh screen-sized canvas, 8–50 ms). WebGL 2 arrives about 100 ms later than in r2, because Safari has no `requestIdleCallback` (the 50 ms fallback of `browserIdle`) and these frames are 30 ms apart; the Canvas 2D stand-in shows the artwork in the meantime.
+- **Chromium: no regression.** Its first context costs about 4 ms; the differences are inside the noise.
+- **Tried first** (`bench/results/defer/v1-idle/`, `v2-timer/`): deferring every mount made WebKit's warm first input 1.76× slower (the Canvas 2D first frame above, paid on every mount), so a mount with a spare context still adopts it at once; promoting in a timer task right after the frame put the context creation back inside the first input's frame in Firefox (1.48× before).
+
 ### Verdicts for round 2
 
 - **Decided now that round 1 could not:** the desktop pan (13–20% less work per frame than before), the tool switch (script unchanged, frame work −59%), the 4K PNG open (−8%), and, for the backends, GPU pans (24–33% less work than Canvas 2D) and WebGPU's stroke cost (10–20% above WebGL 2).
@@ -888,7 +915,7 @@ Playwright's Firefox 159.0 and WebKit 27.2 on the same machine, `ca0823c` agains
   - Pointer-move dispatch, by about 10 µs per move on desktop (1.12, control-normalized 2.73 against 2.14).
   - The frame work after a layer visibility toggle (+23%; the toggle is cheaper in total).
   - The phone pan's work per frame at 6× on 4K (+19%).
-  - In Firefox and WebKit, the cold mount: the WebGL 2 context creation.
+  - In Firefox and WebKit, the cold mount: the WebGL 2 context creation. Since fixed in Firefox and reduced in WebKit by creating it after the first frame ([Firefox and WebKit cold mount](#firefox-and-webkit-cold-mount)).
   - The cold paths are 3% slower than the round-1 tip (bundle growth), though still 13–15% faster than before.
 - **No difference again:** the 4K GIF open (1.00, MDE ±11%), consistent with the earlier 12-round check.
 - **Still undecided:** the phone pan's work per frame at 4×, whose rounds spread too widely (MDE ±24–55%), and every GPU-time question. Both need real devices.
