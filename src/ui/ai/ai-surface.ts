@@ -1434,6 +1434,7 @@ class Surface implements AiSurface {
       if (p?.fix === "key") float.push(this.button("Fix key", "secondary ai-fix", () => this.setup(p.def, "AI providers")));
       else if (p?.fix === "console") float.push(h("a", { class: "secondary ai-fix", href: p.def.links!.console!, target: "_blank", rel: "noopener noreferrer" }, `Open ${p.def.label}`));
       if (p ? p.code === "too-large" : lim!.code === "too-large" && !/at least/.test(lim!.text)) float.push(...this.sizeFix());
+      else if ((p ?? lim)!.code === "policy") float.push(...this.layerFix());
       if (p?.detail) float.push(this.button("Details", "ai-plain", () => this.showDetails(p)));
     }
     this.warn.hidden = !float.length || this.input.hidden;
@@ -1634,6 +1635,21 @@ class Surface implements AiSurface {
       this.renderBar();
     }, { "data-tip": tip("Shrink box", undefined, `To ${w} × ${hh}, the most this takes`) }));
     return out;
+  }
+
+  /** Past a locked or hidden layer: the person unlocks or shows it, or draws on a new layer (words only); nothing changes by itself. */
+  private layerFix(): HTMLElement[] {
+    const ed = this.host.editor;
+    const id = this.runtime?.artLayer(this.action ?? undefined) ?? ed.activeLayerId;
+    const layer = ed.doc.layer(id);
+    if (!layer || (layer.visible && !layer.locked)) return [];
+    const done = () => this.renderBar();
+    return [
+      ...(!this.action && ed.doc.can("layers") ? [this.button("Use a new layer", "secondary ai-fix", () => (ed.addLayer(), done()))] : []),
+      layer.visible
+        ? this.button("Unlock layer", "secondary ai-fix", () => (ed.doc.updateLayer(id, { locked: false }, "Unlock layer"), done()))
+        : this.button("Show layer", "secondary ai-fix", () => (ed.doc.updateLayer(id, { visible: true }, "Show layer"), done())),
+    ];
   }
 
   /** Compact layouts: the result thumbnails open (or close) as a sheet above the dock; the current one takes focus. */

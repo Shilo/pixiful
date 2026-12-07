@@ -1356,6 +1356,33 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(dialog.getByText("Provider to use")).toBeVisible();
   });
 
+  test("a locked or hidden layer is refused before paying, with buttons to unlock, show or use a new layer", async ({ page }) => {
+    const seen = await start(page);
+    await art(page);
+    const ed = shadow(page);
+    const setLayer = (patch: { locked?: boolean; visible?: boolean }) => page.evaluate(async (p) => {
+      const ws = await (document.querySelector("pixiful-editor") as unknown as { workspace(): Promise<{ editor: { activeLayerId: string; doc: { updateLayer(id: string, patch: object): void } } }> }).workspace();
+      ws.editor.doc.updateLayer(ws.editor.activeLayerId, p);
+    }, patch);
+    await setLayer({ locked: true });
+    await prompt(page).fill("make it night");
+    const card = ed.locator(".ai-float");
+    await expect(card.locator(".ai-float-text")).toHaveText("“Layer 1” is locked. Unlock it, or draw on a new layer.");
+    await expect(ed.locator(".ai-go")).toHaveAttribute("aria-disabled", "true");
+    await prompt(page).press("Enter");
+    await page.waitForTimeout(300);
+    expect(generations(seen)).toHaveLength(0);
+    await card.getByRole("button", { name: "Unlock layer" }).click();
+    await expect(card).toBeHidden();
+    await setLayer({ visible: false });
+    await expect(card.locator(".ai-float-text")).toHaveText("“Layer 1” is hidden. Show it, or draw on a new layer.");
+    await expect(card.getByRole("button", { name: "Show layer" })).toBeVisible();
+    await card.getByRole("button", { name: "Use a new layer" }).click();
+    await expect(card).toBeHidden();
+    expect((await project(page)).layers).toBe(2);
+    expect(generations(seen)).toHaveLength(0);
+  });
+
   test("touch: no key names in the hints", async ({ browser }) => {
     const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 400, height: 800 }, serviceWorkers: "block" });
     const page = await context.newPage();

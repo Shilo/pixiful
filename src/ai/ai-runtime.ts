@@ -559,7 +559,15 @@ export class AiRuntime {
     if (action?.input === "image" && !target.hasPixels) return no("empty", "There's nothing here to change. Draw something first.");
     const ed = this.editor;
     if (action?.insert && !this.keyframes()) return no("empty", "Choose a frame that has another frame after it.");
-    if (!this.modes(scope, action?.output ?? "image", action, !!ed.doc.layer(ed.activeLayerId)).length) return no("policy", "This app doesn't allow AI to change this drawing.");
+    const layer = ed.doc.layer(art ?? ed.activeLayerId);
+    const modes = this.modes(scope, action?.output ?? "image", action, !!layer);
+    if (!modes.length) return no("policy", "This app doesn't allow AI to change this drawing.");
+    // Keep would refuse a locked layer it writes into, and a hidden one can't show the result: say so before paying.
+    // Words can go on a new layer instead; an action works on this layer itself.
+    if (layer && (!layer.visible || (layer.locked && modes[0] !== "new-layer"))) {
+      const fix = layer.visible ? "Unlock it" : "Show it";
+      return no("policy", `“${layer.name}” is ${layer.visible ? "locked" : "hidden"}. ${fix}${!action && ed.doc.can("layers") ? ", or draw on a new layer." : " to change it."}`);
+    }
     const n = Math.floor(Number(p.count ?? 1));
     const count = Math.max(1, Math.min(Math.max(1, p.model.maxCount ?? 1), Number.isFinite(n) ? n : 1));
     return { plan: { scope, layerId: art ?? ed.activeLayerId, target, ...(limits && { limits }), prompt, count, needsSource } };

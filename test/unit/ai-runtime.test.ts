@@ -90,6 +90,32 @@ describe("guard", () => {
     expect(limited.rt.check(limited.params())?.code).toBe("policy");
   });
 
+  it("refuses a locked or hidden layer it would change before any request, and names the way on", async () => {
+    const { rt, ed, params, fake } = setup();
+    paint(ed, 1, 1);
+    const id = ed.activeLayerId;
+    ed.doc.updateLayer(id, { locked: true });
+    // A layer edit replaces the layer: refused before paying, with a new layer as the other way.
+    expect(rt.check(params())).toMatchObject({ code: "policy", message: "“Layer 1” is locked. Unlock it, or draw on a new layer." });
+    await expect(rt.start(params()).done).rejects.toMatchObject({ code: "policy" });
+    expect(fake.runs.length).toBe(0);
+    // A box edit keeps only its changes on a new layer, so the lock doesn't matter.
+    ed.setSelection(Selection.rect(16, 16, { x: 4, y: 4, w: 4, h: 4 }));
+    expect(rt.check(params())).toBeNull();
+    // A hidden layer can't show its result at all.
+    ed.doc.updateLayer(id, { locked: false, visible: false });
+    expect(rt.check(params())?.message).toBe("“Layer 1” is hidden. Show it, or draw on a new layer.");
+    ed.deselect();
+    expect(rt.check(params())?.message).toBe("“Layer 1” is hidden. Show it, or draw on a new layer.");
+    // An action works on this layer itself: only showing (or unlocking) it helps.
+    const clean = { id: "clean-up", label: "Clean up", input: "image", prompt: "none", output: "image" } as const;
+    const model = { ...pixelModel, actions: [clean] };
+    ed.doc.updateLayer(id, { locked: true, visible: true });
+    expect(rt.check(params({ model, action: clean }))?.message).toBe("“Layer 1” is locked. Unlock it to change it.");
+    ed.doc.updateLayer(id, { locked: false });
+    expect(rt.check(params({ model, action: clean }))).toBeNull();
+  });
+
   it("refuses a second run as busy", async () => {
     const { rt, params } = setup({ hang: true });
     const h = rt.start(params());
