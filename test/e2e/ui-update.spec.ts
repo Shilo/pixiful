@@ -10,6 +10,7 @@ import { openApp, shadow } from "./helpers";
 type Internals = {
   ws: {
     render(parts?: number): void;
+    layoutChrome(): void;
     zenMode: boolean;
     setZenMode(on: boolean): void;
     setPanelEnabled(id: string, on: boolean, focus: boolean): void;
@@ -170,19 +171,21 @@ test.describe("narrowed renders", () => {
             const walk = (n: Element, depth: number) => {
               // Tooltips and toasts come and go on timers; the canvas follows the viewport.
               if (n.getAttribute("role") === "tooltip" || n.classList.contains("toast") || n.tagName === "CANVAS") return;
-              // Positions, sizes and zen's timers (idle, intro, animation) follow layout and time, not the render.
+              // Positions, sizes, zen's timers (idle, intro, animation) and the zoom a refit picks follow
+              // layout, the viewport and time, not the render.
+              const zoom = (v: string) => v.replace(/\d+(\.\d+)?×/g, "N×");
               const attrs = [...n.attributes]
-                .filter((a) => !a.name.startsWith("data-zen"))
+                .filter((a) => !a.name.startsWith("data-zen") && a.name !== "data-art-room")
                 .map((a) => {
                   if (a.name === "style") return `style=${a.value.split(";").map((d) => d.trim()).filter((d) => d && !/^(--pixiful-|left|top|right|bottom|translate|width|height|transform)/.test(d)).join("; ")}`;
                   if (a.name === "class") return `class=${a.value.split(/\s+/).filter((c) => !["animating", "ctx-live"].includes(c)).join(" ")}`;
-                  return `${a.name}=${a.value}`;
+                  return `${a.name}=${zoom(a.value)}`;
                 })
                 .sort().join(" ");
               let extra = "";
               if (n instanceof HTMLInputElement || n instanceof HTMLSelectElement || n instanceof HTMLOutputElement) extra += ` value=${n.value}`;
               if (n instanceof HTMLElement) extra += ` hidden=${n.hidden}` + ("disabled" in n ? ` disabled=${(n as HTMLButtonElement).disabled}` : "");
-              const text = [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join("").trim();
+              const text = zoom([...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join("").trim());
               out.push(`${" ".repeat(depth)}<${n.tagName.toLowerCase()} ${attrs}${extra}>${text}`);
               for (const c of n.children) walk(c, depth + 1);
             };
@@ -211,6 +214,15 @@ test.describe("narrowed renders", () => {
           const b = snap();
           const diffs: string[] = [];
           for (let k = 0; k < Math.max(a.length, b.length); k++) if (a[k] !== b[k]) diffs.push(`- ${a[k]}\n+ ${b[k]}`);
+          // A layout pass forced now must find the chrome as the passes that ran (or skipped) left it.
+          const docking = () => [...root.querySelectorAll<HTMLElement>(".app > .float")].map((el) =>
+            [el.className, el.hidden, el.dataset.docked, el.dataset.dockEdge, el.dataset.launcher, el.dataset.density,
+              ...["--pixiful-dock-x", "--pixiful-dock-y", "--pixiful-dock-width", "max-height"].map((p) => el.style.getPropertyValue(p))].join("|"));
+          const laidOut = docking();
+          ws.layoutChrome();
+          await settle();
+          const relaid = docking();
+          for (let k = 0; k < Math.max(laidOut.length, relaid.length); k++) if (laidOut[k] !== relaid[k]) diffs.push(`layout - ${laidOut[k]}\n       + ${relaid[k]}`);
           return { name: name + (err ? "!" : ""), diff: diffs.length ? `#${i} ${name}:\n${diffs.slice(0, 6).join("\n")}` : null };
         }, { i, seed });
         log.push(r.name);
@@ -219,4 +231,57 @@ test.describe("narrowed renders", () => {
       expect(found, found.slice(0, 5).join("\n---\n")).toEqual([]);
     });
   }
+});
+
+test.describe("layout passes", () => {
+  test("a tool switch lays out once: the frames after it write nothing", async ({ page }) => {
+    await openApp(page);
+    await page.keyboard.press("Shift+n"); // a second layer: the Layers panel docks too
+    await page.evaluate(frames);
+    const records = await page.evaluate(async () => {
+      const root = document.querySelector("pixiful-editor")!.shadowRoot!;
+      const canvas = root.querySelector<HTMLElement>(".stage canvas")!;
+      const out: string[] = [];
+      for (const k of ["e", "b", "g", "b"]) {
+        canvas.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, composed: true }));
+        // The render and its layout pass run in this task's microtasks.
+        await new Promise((r) => setTimeout(r, 0));
+        const seen: MutationRecord[] = [];
+        const mo = new MutationObserver((list) => seen.push(...list));
+        mo.observe(root, { subtree: true, attributes: true, childList: true, characterData: true });
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))));
+        seen.push(...mo.takeRecords());
+        mo.disconnect();
+        // The observers see the groups the pass resized; the pass that follows finds nothing to do.
+        out.push(...seen.filter((m) => !(m.target as Element).closest?.(".tip, canvas")).map((m) => `${k}: ${(m.target as Element).className} ${m.attributeName ?? m.type}`));
+      }
+      return out;
+    });
+    expect(records).toEqual([]);
+  });
+
+  test("the panel separator has its value from the start and follows the width", async ({ page }) => {
+    await openApp(page);
+    const ed = shadow(page);
+    // Hidden panels already carry a value, so a panel that appears is never announced without one.
+    const values = await page.evaluate(() => [...document.querySelector("pixiful-editor")!.shadowRoot!.querySelectorAll(".panel-resize")]
+      .map((h) => ["aria-valuemin", "aria-valuemax", "aria-valuenow"].map((a) => h.getAttribute(a))));
+    expect(values.length).toBeGreaterThan(0);
+    for (const v of values) expect(v.every((x) => /^\d+$/.test(x ?? ""))).toBe(true);
+    // Opening the panel writes the measured width in the same task, not a frame later.
+    const now = await page.evaluate(async () => {
+      const root = document.querySelector("pixiful-editor")!.shadowRoot!;
+      root.querySelector<HTMLButtonElement>('button[aria-label="Layers"]')!.click();
+      await new Promise((r) => setTimeout(r, 0));
+      const panel = root.querySelector<HTMLElement>('aside[aria-label="Layers"]')!;
+      return [panel.querySelector(".panel-resize")!.getAttribute("aria-valuenow"), String(panel.offsetWidth)];
+    });
+    expect(now[0]).toBe(now[1]);
+    const panel = ed.getByRole("complementary", { name: "Layers" });
+    const handle = panel.getByRole("separator", { name: "Layers width" });
+    await handle.focus();
+    await handle.press("ArrowLeft");
+    const width = await panel.evaluate((el) => (el as HTMLElement).offsetWidth);
+    await expect(handle).toHaveAttribute("aria-valuenow", String(width));
+  });
 });
