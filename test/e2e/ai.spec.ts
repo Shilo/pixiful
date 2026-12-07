@@ -839,7 +839,7 @@ test.describe("Generate tool: retry and style words", () => {
   test("a rate limit offers Try again with a countdown, then sends the same request again", async ({ page }) => {
     let limited = true;
     const seen = await mockProviders(page, (req) => req.method === "POST" && limited
-      ? { status: 429, json: { detail: "slow down" }, headers: { "retry-after": "2", "access-control-expose-headers": "retry-after" } }
+      ? { status: 429, json: { detail: "slow down" }, headers: { "retry-after": "3", "access-control-expose-headers": "retry-after" } }
       : defaultReply(req));
     await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
     await openApp(page);
@@ -856,7 +856,7 @@ test.describe("Generate tool: retry and style words", () => {
     // The prompt keeps its 240 px however the bar fills (ruling 6).
     const field = await ed.locator(".ai-prompt").boundingBox();
     expect(field!.width).toBeGreaterThanOrEqual(239);
-    await expect(again).toHaveAccessibleName(/^Try again in [12] s, ≈\s1–2¢$/);
+    await expect(again).toHaveAccessibleName(/^Try again in [1-3] s, ≈\s1–2¢$/);
     // Still focusable while it counts down, saying why (A6).
     await expect(again).toHaveAttribute("aria-disabled", "true");
     // Enter in the words waits too: nothing is sent before the countdown ends.
