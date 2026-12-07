@@ -72,4 +72,32 @@ test.describe("Generate round 6 QA: must fix", () => {
     await expect(prompt(page)).toHaveValue("");
     expect(generations(seen)).toHaveLength(0);
   });
+
+  test("Esc never discards paid results; Delete does, and Ctrl+Z brings them back (F4)", async ({ page }) => {
+    await start(page);
+    const ed = shadow(page);
+    await generate(page, "a red square");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await ed.getByRole("button", { name: "Try again" }).click();
+    await expect.poll(() => phase(page)).toBe("results");
+    await expect(ed.locator(".ai-strip .ai-thumb")).toHaveCount(2);
+    // Focus on a bar button (as after a click on the count or Try again), then Esc: nothing is thrown away.
+    await ed.getByRole("button", { name: "Try again" }).focus();
+    await page.keyboard.press("Escape");
+    await canvas(page).focus();
+    await page.keyboard.press("Escape");
+    expect(await phase(page)).toBe("results");
+    await expect(ed.locator(".ai-strip .ai-thumb")).toHaveCount(2);
+    await page.keyboard.press("Delete");
+    await expect.poll(() => phase(page)).toBe("idle");
+    await page.keyboard.press("Control+z");
+    await expect.poll(() => phase(page)).toBe("results");
+    await expect(ed.locator(".ai-strip .ai-thumb")).toHaveCount(2);
+    // The Discard button too, and Undo from the toolbar's route (Ctrl+Z) again.
+    await ed.getByRole("button", { name: "Discard" }).click();
+    await expect.poll(() => phase(page)).toBe("idle");
+    await canvas(page).focus();
+    await page.keyboard.press("Control+z");
+    await expect.poll(() => phase(page)).toBe("results");
+  });
 });

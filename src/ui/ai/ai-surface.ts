@@ -76,6 +76,8 @@ export interface AiSurface {
   focus(): void;
   /** The Generate keys, for the shortcut sheet. */
   shortcuts(): Array<[string, string]>;
+  /** Undo (any route) right after a Discard brings the results back: true when it did. */
+  undo(): boolean;
   destroy(): void;
 }
 
@@ -195,8 +197,8 @@ class Surface implements AiSurface {
   private optionsOpen = false;
   /** Providers with a key that failed to load, and why. */
   private broken: Array<{ def: AiProviderDefinition; text: string; code?: string }> = [];
-  /** The last discarded results, until Undo or the next run. */
-  private discarded: { entries: Entry[]; at: number; resultPrompt: string } | null = null;
+  /** The last discarded results, until Undo or the next run; `size` and `label` are the history then (Undo brings them back only while it is unchanged). */
+  private discarded: { entries: Entry[]; at: number; resultPrompt: string; size: number; label: string } | null = null;
   private hideOffer: (() => void) | null = null;
   /** The "AI result ready · Show" offer, until the results are seen, kept or discarded. */
   private hideReady: (() => void) | null = null;
@@ -758,9 +760,11 @@ class Surface implements AiSurface {
     if (this.phase === "results") {
       if (ev.key === "\\") return ev.repeat || this.setCompare(true), true;
       if (ev.key === "Enter") return this.keep(), true;
-      if (ev.key === "Escape") return this.discard(), true;
+      // Esc never throws away paid results (round 6 QA, F4): it only leaves a field or a menu. Delete is Discard's own key, and Undo brings them back.
+      if (ev.key === "Delete" || ev.key === "Backspace") return this.discard(), true;
+      if (ev.key === "Escape") return this.host.announce("Enter keeps, Delete discards."), true;
       if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") return this.page(ev.key === "ArrowLeft" ? -1 : 1), true;
-      return ev.key === "Delete" || ev.key === "Backspace" || ev.key.startsWith("Arrow");
+      return ev.key.startsWith("Arrow");
     }
     if (this.phase === "idle") {
       // Enter (unless the keyboard crosshair is out) or / moves into the field: typing there is a choice, never a tool key's side effect.
@@ -917,7 +921,7 @@ class Surface implements AiSurface {
       const warnings = outcome.warnings.map((w) => w.message).filter(Boolean);
       if (warnings.length) this.host.notify(warnings.join(" "));
       const what = outcome.output === "frames" ? `${outcome.candidates.length - (outcome.unchanged ?? 0)} frames ready` : `Result ${this.at + 1} of ${this.entries.length}`;
-      if (this.active) this.host.announce(`${what}. Enter keeps, Escape discards.`);
+      if (this.active) this.host.announce(`${what}. Enter keeps, Delete discards.`);
       // Another tool is in use: the rail dot, and a way back (M13).
       else this.hideReady = this.offer("AI result ready", "Show", () => this.host.setShown(true, true));
     } catch (e) {
@@ -1121,7 +1125,8 @@ class Surface implements AiSurface {
     if (this.phase !== "results") return;
     // Paid results are one click from coming back.
     // The action stays picked, to change its options or words and run it again.
-    const kept = { entries: this.entries, at: this.at, resultPrompt: this.resultPrompt };
+    const hist = this.host.editor.doc.history;
+    const kept = { entries: this.entries, at: this.at, resultPrompt: this.resultPrompt, size: hist.size, label: hist.undoLabel ?? "" };
     this.problem = null;
     this.hideReady = null;
     this.clearResults();
@@ -1137,6 +1142,20 @@ class Surface implements AiSurface {
     if (this.phase === "idle" && !this.entries.length && hist.size === k.size - 1 && hist.redoLabel === k.label) this.restore(k, false);
     else if (this.phase === "results" && this.entries === k.entries && hist.size === k.size && hist.undoLabel === k.label) this.clearResults();
     else if (hist.size !== k.size) this.kept = null;
+  }
+
+  undo(): boolean {
+    const d = this.discarded;
+    if (!d || !this.active || this.phase !== "idle") return false;
+    // Only right after the Discard: once the drawing has changed since, Undo undoes that change.
+    const hist = this.host.editor.doc.history;
+    if (hist.size !== d.size || (hist.undoLabel ?? "") !== d.label) {
+      this.forgetDiscarded();
+      return false;
+    }
+    this.hideOffer?.();
+    this.restoreDiscarded();
+    return true;
   }
 
   private restoreDiscarded(): void {
@@ -1156,7 +1175,7 @@ class Surface implements AiSurface {
     if (!this.active) this.host.setShown(true, true);
     this.syncPreview();
     this.renderAll();
-    this.host.announce(`Result ${this.at + 1} of ${this.entries.length}. Enter keeps, Escape discards.`);
+    this.host.announce(`Result ${this.at + 1} of ${this.entries.length}. Enter keeps, Delete discards.`);
     if (focus) this.host.stage.querySelector("canvas")?.focus({ preventScroll: true });
   }
 
@@ -1776,7 +1795,7 @@ class Surface implements AiSurface {
         "data-tip": tip("Before", matchMedia("(pointer: coarse)").matches ? undefined : "Hold \\", "Hold to see the picture without the result"), html: icon("eye") });
       this.holdToCompare(before, 0);
       parts.push(before, this.again());
-      parts.push(h("button", { type: "button", class: "ai-plain ai-discard", "aria-label": "Discard", "data-tip": tip("Discard", "Esc"), onclick: () => this.discard(), html: icon("close") },
+      parts.push(h("button", { type: "button", class: "ai-plain ai-discard", "aria-label": "Discard", "data-tip": tip("Discard", "Del", "Undo brings them back"), onclick: () => this.discard(), html: icon("close") },
         h("span", { class: "ai-label" }, "Discard")));
       // A phone says "Add 4" where "Add 4 frames" doesn't fit; its name says it all.
       parts.push(this.button(narrow ? keepLabel.replace(/ frames?$/, "") : keepLabel, "primary ai-keep", () => this.keep(),
@@ -2127,7 +2146,7 @@ class Surface implements AiSurface {
         adoptAiStyles(this.host.root, m.STRIP_CSS);
         const s = this.strip = m.createStrip({
           app: this.host.app, page: (i) => this.pageTo(i), keep: () => this.keep(), hold: (el) => this.holdToCompare(el), canvas: rasterCanvas,
-          // A sheet closes back to its count; the row hands Esc to the canvas, where a second one discards.
+          // A sheet closes back to its count; the row hands Esc to the canvas (Esc never discards).
           leave: () => (this.sheet ? this.closeSheet() : this.host.stage.querySelector("canvas")?.focus({ preventScroll: true })),
           chosen: () => this.sheet && this.closeSheet(),
           art: () => this.artRect(),
@@ -2284,7 +2303,7 @@ class Surface implements AiSurface {
   }
 
   shortcuts(): Array<[string, string]> {
-    return [["Type a description", "Enter or /"], ["Generate / keep", "Enter"], ["Discard", "Esc"], ["Previous / next result", "← / →"], ["See the picture before (hold)", "\\"]];
+    return [["Type a description", "Enter or /"], ["Generate / keep", "Enter"], ["Discard", "Delete"], ["Previous / next result", "← / →"], ["See the picture before (hold)", "\\"]];
   }
 
   destroy(): void {

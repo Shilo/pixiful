@@ -59,7 +59,7 @@ export interface StripHost {
   /** Show result `i` (wrapping). */
   page(i: number): void;
   keep(): void;
-  /** Esc: to the canvas, as from the field (a second Esc discards there); a sheet closes. */
+  /** Esc: to the canvas, as from the field (Esc never discards); a sheet closes. */
   leave(): void;
   /** A result was chosen with a click: a sheet closes. */
   chosen(): void;

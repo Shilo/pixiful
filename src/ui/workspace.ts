@@ -1370,6 +1370,7 @@ export class Workspace {
         const outcome = this.undoAnnounced();
         if (outcome === "undone") this.notify(label ? `Undo: ${label}` : "Undo");
         else if (outcome === "cancelled") this.notify("Cancelled");
+        else if (outcome === "restored") this.notify("Undo: Discard");
       } else if (fingers === 3) {
         const label = h.redoLabel;
         if (this.redoAnnounced() === "redone") this.notify(label ? `Redo: ${label}` : "Redo");
@@ -2517,7 +2518,7 @@ export class Workspace {
    * nothing else changes; only when nothing is live is the last committed step undone. The
    * announcement says what actually happened. Returns the outcome.
    */
-  undoAnnounced(): "cancelled" | "undone" | "nothing" {
+  undoAnnounced(): "cancelled" | "undone" | "restored" | "nothing" {
     const ed = this.editor;
     if (this.viewport.gestureActive) {
       this.viewport.cancelHostGesture("undo");
@@ -2535,6 +2536,8 @@ export class Workspace {
       this.announce("Stroke cancelled");
       return "cancelled";
     }
+    // Right after Generate's Discard, Undo brings the paid results back (round 6 QA, F4).
+    if (this.aiOn && this.ai?.undo()) return "restored";
     const label = ed.doc.history.undoLabel;
     if (!label) return "nothing";
     ed.undo();

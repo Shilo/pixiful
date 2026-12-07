@@ -154,7 +154,8 @@ test.describe("Generate tool", () => {
     await expect(sheet).toBeVisible();
     const keys = sheet.locator("section").filter({ has: page.getByRole("heading", { name: "Generate", exact: true }) });
     await expect(keys).toContainText("Enter");
-    await expect(keys).toContainText("Esc");
+    // Discard has its own key: Esc never throws results away (round 6 QA, F4).
+    await expect(keys).toContainText("Delete");
     await expect(keys).toContainText("← / →");
   });
 
@@ -256,8 +257,10 @@ test.describe("Generate tool", () => {
     await expect(ed.getByRole("dialog", { name: /^Send to/ })).toHaveCount(0);
     await ed.getByRole("button", { name: "Discard" }).click();
     expect((await project(page)).layers).toBe(1);
-    // Undo from the canvas (in the prompt, Ctrl+Z undoes typing).
+    // Undo from the canvas (in the prompt, Ctrl+Z undoes typing): first it brings the discarded result back (round 6 QA, F4), then it undoes the Keep.
     await ed.locator(".stage canvas").focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     await page.keyboard.press("ControlOrMeta+z");
     expect((await project(page)).layers).toBe(1);
     expect((await flat(page)).data.every((v, i) => i % 4 !== 3 || v === 0)).toBe(true);
@@ -651,7 +654,7 @@ test.describe("Generate tool: guards and recovery", () => {
     await expect(ed.locator(".ai-count")).toHaveText("3 of 3");
   });
 
-  test("Discard can be undone from its toast; Esc in the prompt moves to the canvas first", async ({ page }) => {
+  test("Discard can be undone from its toast; Esc in the prompt moves to the canvas and never discards", async ({ page }) => {
     await ready(page);
     const ed = shadow(page);
     await generate(page, "a gem");
@@ -660,6 +663,8 @@ test.describe("Generate tool: guards and recovery", () => {
     await expect(ed.locator(".stage canvas")).toBeFocused();
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await page.keyboard.press("Delete");
     await expect(ed.getByRole("button", { name: "Keep" })).toBeHidden();
     const toast = ed.locator(".ai-offer");
     await expect(toast).toContainText("Result discarded");
@@ -882,7 +887,7 @@ window.ready = true;
     await expect(prompt(page)).toBeVisible();
     await generate(page, "a hat");
     await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await ed.getByRole("button", { name: "Discard" }).click();
     // The host's key stops working: its own sign-in is one press away, and the host hears "auth".
     await page.evaluate(() => void ((window as unknown as { host: { key: string } }).host.key = "revoked"));
     await generate(page, "a hat");
