@@ -196,6 +196,25 @@ describe("Editor tools", () => {
     expect(cel().get(1, 0)).toBe(blue);
   });
 
+  it("a cancelled marquee (a two-finger tap's first finger) leaves the selection as it was, never 1 × 1", () => {
+    const { ed } = setup();
+    ed.setTool("select");
+    ed.pointerDown(P(3, 3));
+    ed.cancelStroke();
+    expect(ed.selection).toBeNull();
+    const box = Selection.rect(16, 16, { x: 2, y: 2, w: 6, h: 5 });
+    ed.setSelection(box);
+    ed.pointerDown(P(10, 10));
+    ed.pointerMove(P(12, 12));
+    ed.cancelStroke();
+    expect(ed.selection).toBe(box);
+    // A finished drag still selects.
+    ed.pointerDown(P(1, 1));
+    ed.pointerMove(P(4, 4));
+    ed.pointerUp();
+    expect(ed.selection?.bounds).toEqual({ x: 1, y: 1, w: 4, h: 4 });
+  });
+
   it("flip transforms the selection in place", () => {
     const { ed, cel } = setup(4, 1);
     ed.pointerDown(P(0, 0));

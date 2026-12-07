@@ -153,6 +153,8 @@ export class Editor {
 
   get paintRejected(): boolean { return this.paintRefused; }
   private dragOffset: { x: number; y: number } | null = null;
+  /** The selection before a rectangle marquee started: a cancelled marquee (a second finger landing) puts it back. */
+  private marqueeFrom: { sel: Selection | null } | null = null;
   private clipboard: PixelBuffer | null = null;
   private unsubscribe: (() => void) | null = null;
   private wasDirty = false;
@@ -736,6 +738,7 @@ export class Editor {
           break;
         }
         this.stroking = true;
+        this.marqueeFrom = { sel: this.selection };
         this.setSelection(Selection.rect(this.doc.width, this.doc.height, rectFromPoints(x, y, x, y)));
         break;
       }
@@ -800,6 +803,7 @@ export class Editor {
 
   pointerUp(p?: PointerInput): void {
     if (!this.stroking) return;
+    this.marqueeFrom = null;
     // A click (no drag) with the rectangle select tool clears the selection
     // instead of leaving an invisible 1x1 selection that blocks painting.
     if (this.tool === "select" && !this.dragOffset && this.settings.selectMode === "rect" && this.start && this.last &&
@@ -905,6 +909,10 @@ export class Editor {
       this.edit = null;
     }
     const was = this.stroking;
+    // A marquee that never finished (a two-finger tap's first finger) leaves the selection as it was, not a 1 × 1 box.
+    const from = this.marqueeFrom;
+    this.marqueeFrom = null;
+    if (was && from && this.tool === "select") this.setSelection(from.sel, false);
     this.stroking = false;
     this.dragOffset = null;
     this.start = null;
