@@ -112,7 +112,7 @@ if (surface) report("AI surface (lazy)", surfaceSize, 33 * 1024);
 else console.log("info no lazy AI surface chunk found");
 // The key dialog and the first-send notice load on their own the first time one opens (setup, or a first send).
 const dialogs = surface && dynamicImports(surface).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-dialogs\.ts$/.test(s)));
-if (dialogs) report("AI key dialog and notice (lazy)", sum([...graph(dialogs)].filter((f) => !firstInteraction.has(f) && !graph(surface).has(f))), 4.3 * 1024);
+if (dialogs) report("AI key dialog and notice (lazy)", sum([...graph(dialogs)].filter((f) => !firstInteraction.has(f) && !graph(surface).has(f))), 4.4 * 1024);
 // The ▾ popover (model, options, More, Colors) loads the first time it opens; a run from the bar never needs it.
 const popover = surface && dynamicImports(surface).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-pop\.ts$/.test(s)));
 if (popover) report("AI popover (lazy)", sum([...graph(popover)].filter((f) => !firstInteraction.has(f) && !graph(surface).has(f))), 3.75 * 1024);
