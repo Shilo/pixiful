@@ -68,8 +68,9 @@ export function createSuggest(app: HTMLElement, input: HTMLInputElement, pick: (
     else input.removeAttribute("aria-activedescendant");
   };
   const close = () => {
-    box.remove();
+    // Unmarked before it goes, so a reopened list has no row left highlighted.
     highlight(-1);
+    box.remove();
     input.removeAttribute("aria-controls");
     input.setAttribute("aria-expanded", "false");
   };
@@ -91,18 +92,23 @@ export function createSuggest(app: HTMLElement, input: HTMLInputElement, pick: (
     box.style.minWidth = `${r.width}px`;
     box.style.maxHeight = box.style.overflowY = "";
     placeBeside(box, app, r, false);
+    const a = app.getBoundingClientRect();
+    // Never past the editor's edge (M1): a short window scrolls the list in the room it has, 8 px from the edge.
+    const fit = (room: number) => {
+      if (box.offsetHeight <= room) return;
+      box.style.maxHeight = `${Math.max(0, room)}px`;
+      box.style.overflowY = "auto";
+    };
+    fit(box.style.top ? a.bottom - r.bottom - 16 : r.top - a.top - 16);
     // Never over a message in the toast lane: under the field the list moves past it; above the
-    // field (a short window) it gives up its top rows, clipped, not a scroll region: ↓ brings a
-    // hidden example into view.
+    // field it gives up its top rows to it.
     const l = laneUnder(box, app);
     if (!l) return;
-    const a = app.getBoundingClientRect();
     if (box.style.top) {
       if (l.bottom + 8 + box.offsetHeight <= a.bottom - 8) box.style.top = `${l.bottom - a.top + 8}px`;
       return;
     }
-    box.style.maxHeight = `${Math.max(64, box.getBoundingClientRect().bottom - l.bottom - 8)}px`;
-    box.style.overflowY = "hidden";
+    fit(box.getBoundingClientRect().bottom - l.bottom - 8);
   };
   return {
     show(what) {

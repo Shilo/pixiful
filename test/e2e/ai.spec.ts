@@ -1645,6 +1645,34 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(prompt(page)).toBeFocused();
   });
 
+  test("at 280×280 the list stays in the window and scrolls; a reopened list has no row left highlighted (M1)", async ({ page }) => {
+    await page.setViewportSize({ width: 280, height: 280 });
+    await start(page);
+    const ed = shadow(page);
+    const list = ed.locator(".ai-suggest");
+    const inWindow = async () => {
+      const app = (await ed.locator(".app").boundingBox())!;
+      const b = (await list.boundingBox())!;
+      const field = (await prompt(page).boundingBox())!;
+      expect(b.y).toBeGreaterThanOrEqual(app.y + 8 - 0.5);
+      expect(b.y + b.height).toBeLessThanOrEqual(field.y + 0.5);
+      expect(await list.evaluate((el) => getComputedStyle(el).overflowY)).toBe("auto");
+    };
+    await art(page);
+    await prompt(page).click();
+    await expect(ed.getByRole("group", { name: "Quick actions" })).toBeAttached();
+    await inWindow();
+    // ↓ walks into the list (the row scrolls into view), Esc closes it, ↓ opens it again with nothing chosen.
+    await prompt(page).press("ArrowDown");
+    await expect(list.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+    await prompt(page).press("Escape");
+    await expect(list).toHaveCount(0);
+    await prompt(page).press("ArrowDown");
+    await expect(list).toBeVisible();
+    await expect(list.locator('[aria-selected="true"]')).toHaveCount(0);
+    await expect(prompt(page)).not.toHaveAttribute("aria-activedescendant");
+  });
+
   test("a failure is one card beside the bar with real fix buttons; Fix key opens the providers dialog on Done", async ({ page }) => {
     let status = 401;
     await start(page, (req) => (req.method === "POST" && status ? { status, json: { detail: "bad key" } } : defaultReply(req)));
