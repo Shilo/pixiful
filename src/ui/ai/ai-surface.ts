@@ -207,7 +207,6 @@ class Surface implements AiSurface {
   private wasCompact = false;
   private wasNarrow = false;
   private placeholderTimer = 0;
-  private watch: MutationObserver | null = null;
   private readonly accounts = new Map<string, string>();
   /** Providers whose balance was asked for this session. */
   private readonly asked = new Set<string>();
@@ -273,7 +272,7 @@ class Surface implements AiSurface {
   /** A 16 px ⚠ at the field's end while the card beside the bar says what is wrong. */
   private readonly warn: HTMLSpanElement;
   /** The model chip, kept across renders so the popover it opens returns focus to it. */
-  private readonly chipEl: HTMLButtonElement;
+  private readonly chipEl: HTMLSpanElement;
   /** The one card for a failure or a limit, with its fixes as buttons, beside the bar (ruling 5). */
   private readonly float: HTMLDivElement;
   /** A small label on the canvas: what Generate changes ("20 × 18", "Layer 2"), and while it runs, for how long (round 6, C8). */
@@ -419,25 +418,12 @@ class Surface implements AiSurface {
     if (host.rail()?.hidden !== false) void dialogs().catch(() => {});
   }
 
-  /** The model chip: one element for the session, so focus comes back to it from the popover (A3). */
-  private makeChip(): HTMLButtonElement {
-    const b = h("button", { type: "button", class: "dropdown-trigger ai-chip", "aria-haspopup": "dialog", "aria-expanded": "false" },
-      h("span", { class: "dropdown-content" }), h("span", { class: "dropdown-chevron", "aria-hidden": "true", html: icon("chevronDown") }));
-    b.addEventListener("click", () => {
-      if (b.getAttribute("aria-expanded") === "true") return this.host.closePopover();
-      const box = h("div", { class: "options-pop", role: "dialog", "aria-label": "Generate options", tabindex: -1 });
-      this.fill(box, true);
-      this.host.popover(b, box, "below");
-      b.setAttribute("aria-expanded", "true");
-      this.watch?.disconnect();
-      const watch = this.watch = new MutationObserver(() => {
-        if (box.isConnected) return;
-        b.setAttribute("aria-expanded", "false");
-        watch.disconnect();
-      });
-      watch.observe(this.host.app, { childList: true });
-    });
-    return b;
+  /**
+   * The model's name in the bar: a label, not a second door to the popover the tool's ▾ opens (round 6,
+   * D12). Its tip has the price and, once known, the balance.
+   */
+  private makeChip(): HTMLSpanElement {
+    return h("span", { class: "ai-chip" }, h("span", { class: "dropdown-content" }));
   }
 
   /** The float sits beside the bar, toward the middle of the editor, never past its edges (a long one scrolls; M3). */
@@ -1697,16 +1683,9 @@ class Surface implements AiSurface {
     const chip = () => {
       if (!choice) return null;
       const b = this.chipEl;
-      // An armed action every model runs the same way: the model isn't a choice here, so its options take the chip's place (none: no chip).
-      if (a && this.sameOnEveryModel(a)) {
-        if (!a.options?.length) return null;
-        b.setAttribute("aria-label", `${a.label} options`);
-        b.firstElementChild!.replaceChildren(...words("Options"));
-        b.dataset.tip = tip(`${a.label} options`, undefined, this.changed().join(", ") || undefined);
-        return b;
-      }
+      // An armed action every model runs the same way: the model isn't a choice here, so it isn't named (▾ has the action's options).
+      if (a && this.sameOnEveryModel(a)) return null;
       const name = this.modelName(choice);
-      b.setAttribute("aria-label", `Model: ${name}`);
       b.firstElementChild!.replaceChildren(...words(name), ...ghosts(tiers.map((m) => this.modelName({ def: choice.def, model: m }))));
       // Name, then one line: the price, the balance when known, and where the rest is. A price never breaks across lines.
       const left = this.accounts.get(choice.def.id);
@@ -2290,7 +2269,6 @@ class Surface implements AiSurface {
     this.host.app.classList.remove("ai-on", "ai-hold");
     cancelAnimationFrame(this.placeholderFrame);
     clearTimeout(this.placeholderTimer);
-    this.watch?.disconnect();
     this.placeWatch?.disconnect();
     clearInterval(this.retryTimer);
     this.forgetDiscarded();

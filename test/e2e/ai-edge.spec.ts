@@ -163,13 +163,12 @@ test.describe("keyboard and focus", () => {
     expect((await project(page)).layers).toBe(layers);
   });
 
-  test("Tab order: prompt → model → Generate; with results: Before → Try again → Discard → Keep", async ({ page }) => {
+  // Round 6 (D12): the model's name is a label; the tool's ▾ is the one door to its settings.
+  test("Tab order: prompt → Generate; with results: Before → Try again → Discard → Keep", async ({ page }) => {
     await hostPage(page, "tab");
     await openTool(page);
     const field = prompt(page);
     await field.focus();
-    await page.keyboard.press("Tab");
-    await expect(ed(page).locator(".ai-chip")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(ed(page).locator(".ai-go")).toBeFocused();
     await field.fill("a gem");

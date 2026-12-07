@@ -73,9 +73,8 @@ const AI_STYLES = /* css */ `
 .ai-bar[data-phase="running"] .ai-act button { display: none; }
 .ai-act button { width: var(--pixiful-ctl); min-width: 0; padding: 0; border-radius: 999px; }
 .ai-act button svg { width: 14px; height: 14px; }
-.ai-chip { flex: 0 1 auto; min-width: min-content; color: var(--pixiful-label-2); font-weight: 500; }
-.ai-chip[aria-expanded="true"] { background: var(--pixiful-fill); color: var(--pixiful-label); }
-.ai-bar[data-phase="running"] .ai-chip:not([aria-expanded="true"]) { background: none; }
+/* The model's name: a quiet label (the tool's ▾ is the one door to the settings; round 6, D12). */
+.ai-chip { flex: 0 1 auto; display: inline-flex; min-width: min-content; padding-inline: 4px; color: var(--pixiful-label-2); font-weight: 500; white-space: nowrap; }
 .ai-bar button.primary, .ai-bar button.secondary { flex: none; white-space: nowrap; }
 /* The main button says its word; compact layouts show the wand instead. */
 .ai-bar button.ai-go { flex: none; min-width: var(--pixiful-ctl); }
@@ -156,8 +155,8 @@ const AI_STYLES = /* css */ `
   .ai-label > .ai-ghost + .ai-ghost { display: none; }
 }
 /* A setting that isn't its default: a dot on ▾ (ruling 6); its tip names them. */
-.app.ai-set :is(.tool-options-trigger, .ai-chip) .dropdown-chevron { position: relative; }
-.app.ai-set :is(.tool-options-trigger, .ai-chip) .dropdown-chevron::after {
+.app.ai-set .tool-options-trigger .dropdown-chevron { position: relative; }
+.app.ai-set .tool-options-trigger .dropdown-chevron::after {
   content: ""; position: absolute; top: -1px; right: -2px; width: 6px; height: 6px; border-radius: 50%;
   background: var(--pixiful-accent); box-shadow: 0 0 0 1.5px var(--pixiful-surface);
 }

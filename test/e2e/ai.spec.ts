@@ -1140,17 +1140,18 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(models.nth(2)).toHaveAttribute("aria-checked", "true");
     await expect(models.nth(2)).toHaveAttribute("data-tip", /≈\s8–15¢/);
     await expect(ed.locator("#ai-model-about")).toHaveText(/^The most detail, and slowest\..* · ≈\s8–15¢ per run$/);
-    // One Tab stop for the model choice; arrows move and choose (A1); Esc goes back to the model chip (A3).
+    // One Tab stop for the model choice; arrows move and choose (A1); Esc goes back to the ▾ that opened it (A3; round 6, D12: the one door).
     expect(await models.evaluateAll((els) => els.map((el) => (el as HTMLElement).tabIndex))).toEqual([-1, -1, 0]);
     await page.keyboard.press("Escape");
-    await ed.locator(".ai-chip").click();
+    const trigger = ed.getByRole("button", { name: "Tool options" }).first();
+    await trigger.click();
     await models.nth(2).focus();
     await page.keyboard.press("ArrowUp");
     await expect(models.nth(1)).toBeFocused();
     await expect(models.nth(1)).toHaveAttribute("aria-checked", "true");
     await page.keyboard.press("Escape");
     await expect(ed.locator(".options-pop")).toHaveCount(0);
-    await expect(ed.locator(".ai-chip")).toBeFocused();
+    await expect(trigger).toBeFocused();
     await expect(ed.locator(".ai-chip")).toHaveText("PixelLab · Better", { useInnerText: true });
   });
 
@@ -1348,18 +1349,18 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(ed.getByRole("combobox", { name: "Outline" }).locator("option:checked")).toHaveText("No outline");
   });
 
-  test("switching the tier in the chip's popover moves neither the chip, the price, Generate nor the popover", async ({ page }) => {
+  test("switching the tier in the popover moves neither the model's name, the price, Generate nor the popover", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await start(page);
     const ed = shadow(page);
     const chip = ed.locator(".ai-chip");
-    await chip.click();
+    await options(page).click();
     const right = async (sel: string) => { const b = (await ed.locator(sel).first().boundingBox())!; return Math.round(b.x + b.width); };
     const at = async () => [await right(".ai-chip"), await right(".ai-fee"), await right(".ai-go"), await right(".options-pop"), Math.round((await ed.locator(".options-pop").boundingBox())!.x)];
     const first = await at();
     for (const name of ["Better", "Best", "Fast"]) {
       await ed.getByRole("radio", { name, exact: true }).click();
-      await expect(chip).toHaveAccessibleName(new RegExp(`${name}$`));
+      await expect(chip).toHaveText(new RegExp(`${name}$`), { useInnerText: true });
       expect(await at()).toEqual(first);
     }
   });
@@ -1379,7 +1380,7 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await expect(ed.locator("#ai-options")).toHaveCount(0);
   });
 
-  test("an armed action that every model runs the same way shows its options in the model chip's place", async ({ page }) => {
+  test("an armed action that every model runs the same way names no model; its options are under ▾", async ({ page }) => {
     const seen = await start(page);
     await art(page);
     const ed = shadow(page);
@@ -1395,15 +1396,14 @@ test.describe("Generate tool: the live PixelLab run", () => {
     };
     // Reduce colors is the same call on Fast, Better and Best: the model isn't a choice here, its options are.
     await arm("Reduce colors");
-    await expect(chip).toHaveAccessibleName("Reduce colors options");
-    await expect(chip).toHaveText("Options");
-    await chip.click();
+    await expect(chip).toHaveCount(0);
+    await options(page).click();
     await expect(ed.getByRole("combobox", { name: "Colors to use" })).toBeVisible();
     await page.keyboard.press("Escape");
     // Convert to pixel art differs by model: the model chip stays.
     await ed.getByRole("group", { name: "Action: Reduce colors" }).getByRole("button", { name: "Clear" }).click();
     await arm("Convert to pixel art");
-    await expect(chip).toHaveAccessibleName("Model: PixelLab · Fast");
+    await expect(chip).toHaveText("PixelLab · Fast", { useInnerText: true });
     expect(generations(seen)).toHaveLength(0);
   });
 

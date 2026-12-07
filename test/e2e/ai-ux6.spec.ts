@@ -435,3 +435,19 @@ test.describe("Generate round 6: phone polish", () => {
     expect(Math.min(...Object.values((await go.boundingBox())!).slice(2))).toBeGreaterThanOrEqual(44);
   });
 });
+
+test.describe("Generate round 6: one door", () => {
+  test("the model's name is a label; the tool's ▾ is the one way to the settings (D12)", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    const ed = shadow(page);
+    const chip = ed.locator(".ai-chip");
+    await expect(chip).toHaveText("PixelLab · Fast", { useInnerText: true });
+    expect(await chip.evaluate((el) => el.tagName)).toBe("SPAN");
+    await chip.click();
+    await expect(ed.locator(".options-pop")).toHaveCount(0);
+    await expect(ed.locator('.ai-bar [aria-haspopup]')).toHaveCount(0);
+    await ed.getByRole("button", { name: "Tool options" }).first().click();
+    await expect(ed.locator(".options-pop")).toBeVisible();
+  });
+});
