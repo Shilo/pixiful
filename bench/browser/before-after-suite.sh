@@ -80,14 +80,19 @@ phase_loading() {
   run --scenario load-autosave --variants "$(app load/autosave)" --label 1x
 }
 
+# UI_EVENTS limits the UI phase to some of its runs (e.g. to resume an interrupted campaign).
+# ui-zen-tool-switch is not run: ca0823c has no zen mode.
 phase_ui() {
-  for s in tool-switch color-change layer-select layer-visibility frame-step host-status picker-drag; do
-    run --scenario ui-$s --variants "$(lib ui/$s)" --rounds 20 --label 1x
-  done
-  run --scenario ui-same-color --variants "$(lib ui/color-change)" --rounds 20 --label 1x
-  # Leak loop (not interleaved): CDP counts after 50 mount/unmount cycles, per build.
-  for b in ca0823c final; do
-    node bench/browser/ui-leaks.mjs --lib /bench/browser/builds/$b/index.js --cycles 50 --repeats 3 --out "$OUT" --label $b | tail -n 12
+  for s in ${UI_EVENTS:-tool-switch color-change layer-select layer-visibility frame-step host-status picker-drag same-color leaks}; do
+    case $s in
+      same-color) run --scenario ui-same-color --variants "$(lib ui/color-change)" --rounds 20 --label 1x ;;
+      leaks)
+        # Leak loop (not interleaved): CDP counts after 50 mount/unmount cycles, per build.
+        for b in ca0823c final; do
+          node bench/browser/ui-leaks.mjs --lib /bench/browser/builds/$b/index.js --cycles 50 --repeats 3 --out "$OUT" --label $b | tail -n 12
+        done ;;
+      *) run --scenario ui-$s --variants "$(lib ui/$s)" --rounds 20 --label 1x ;;
+    esac
   done
 }
 
