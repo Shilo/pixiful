@@ -856,7 +856,7 @@ test.describe("Generate tool: retry and style words", () => {
     // The prompt keeps its 240 px however the bar fills (ruling 6).
     const field = await ed.locator(".ai-prompt").boundingBox();
     expect(field!.width).toBeGreaterThanOrEqual(239);
-    await expect(again).toHaveAccessibleName(/^Try again in [1-3] s, ≈\s1–2¢$/);
+    await expect(again).toHaveAccessibleName(/^Retry in [1-3] s, ≈\s1–2¢$/);
     // Still focusable while it counts down, saying why (A6).
     await expect(again).toHaveAttribute("aria-disabled", "true");
     // Enter in the words waits too: nothing is sent before the countdown ends.
@@ -875,7 +875,7 @@ test.describe("Generate tool: retry and style words", () => {
     expect(posts[1]!.body).toBe(posts[0]!.body);
   });
 
-  test("at 1280 the model chip and the words keep their places while it runs and while a rate limit counts down", async ({ page }) => {
+  test("at 1280 the model chip, the words and the main button keep their places while it runs and while a rate limit counts down", async ({ page }, info) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     let release = () => {};
     const held = new Promise<void>((done) => (release = done));
@@ -892,13 +892,19 @@ test.describe("Generate tool: retry and style words", () => {
     const at = async () => {
       const chip = (await ed.locator(".ai-chip").boundingBox())!;
       const field = (await prompt(page).boundingBox())!;
-      return { chip: chip.x, field: field.width };
+      // Generate, then Stop, then Retry in N s: one place, one width.
+      const main = (await ed.locator(".ai-bar :is(.ai-go, .ai-stop)").boundingBox())!;
+      return { chip: chip.x, field: field.width, main: [main.x, main.width] };
     };
     const idle = await at();
+    // Sized to its words, not to a 17-letter countdown (live: 122 px).
+    expect(idle.main[1]).toBeLessThanOrEqual(110);
     const still = async () => {
       const now = await at();
       expect(Math.abs(now.chip - idle.chip)).toBeLessThanOrEqual(1);
       expect(Math.abs(now.field - idle.field)).toBeLessThanOrEqual(1);
+      expect(Math.abs(now.main[0]! - idle.main[0]!)).toBeLessThanOrEqual(1);
+      expect(Math.abs(now.main[1]! - idle.main[1]!)).toBeLessThanOrEqual(1);
       expect(await ed.locator(".ai-bar").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     };
     await prompt(page).press("Enter");
@@ -911,9 +917,10 @@ test.describe("Generate tool: retry and style words", () => {
     expect(state.x).toBeGreaterThanOrEqual(field.x + 40);
     expect(state.x + state.width).toBeLessThanOrEqual(field.x + field.width + 1);
     release();
-    await expect(ed.locator(".ai-bar .ai-go.ai-again")).toHaveAccessibleName(/^Try again in \d+ s/);
+    await expect(ed.locator(".ai-bar .ai-go.ai-again")).toHaveAccessibleName(/^Retry in \d+ s/);
     // Live: 26 px left while "Try again in 18 s" counted down.
     await still();
+    await page.screenshot({ path: info.outputPath("1280-countdown.png") });
   });
 
   test("PixelLab's style choices read as an artist would; a changed one puts a dot on ▾ that names it", async ({ page }) => {

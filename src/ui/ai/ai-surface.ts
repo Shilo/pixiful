@@ -126,8 +126,8 @@ function defaults(list: readonly AiOptionInfo[] = []): Record<string, boolean | 
 
 /** Hidden copies of what a label may also read (another tier's name or price): it keeps the widest width, so switching moves nothing. */
 const ghosts = (list: Array<string | null>) => list.map((t) => h("span", { class: "ai-ghost", "aria-hidden": "true" }, t));
-/** The main button's widest words: Generate, Apply, Stop and a counting Try again keep one width, so the model chip never moves (round 5). */
-const slot = () => ghosts(["Generate", "Try again in 88 s"]);
+/** The main button's widest words: Generate, Apply, Stop and a counting Retry (two digits) keep one width, so the model chip never moves (round 5). */
+const slot = () => ghosts(["Generate", "Retry in 88 s"]);
 
 /** A bar label in two parts, so it shortens with "…" but never below its first word (round 5; see .ai-w1 in ai-styles). */
 function words(text: string): HTMLElement[] {
@@ -747,7 +747,7 @@ class Surface implements AiSurface {
     // A provider's rate limit holds every way in (Enter, a quick action), not only Try again, until it counts down.
     const p = this.problem;
     const wait = p?.def === this.choice?.def ? this.wait(p) : 0;
-    if (wait > 0) return this.host.announce(`Try again in ${wait} s`);
+    if (wait > 0) return this.host.announce(`Retry in ${wait} s`);
     this.starting = true;
     let go: { rt: AiRuntime; params: AiStartParams } | null;
     try {
@@ -862,7 +862,7 @@ class Surface implements AiSurface {
     else this.host.announce(tip ? `${text} ${tip}` : text);
     clearInterval(this.retryTimer);
     if (retryAt) {
-      // "Try again in 12 s" counts down, then enables.
+      // "Retry in 12 s" counts down, then enables.
       this.retryTimer = window.setInterval(() => {
         if (this.problem?.retryAt !== retryAt || performance.now() >= retryAt) clearInterval(this.retryTimer);
         if (this.problem?.retryAt === retryAt) this.renderBar();
@@ -1703,7 +1703,7 @@ class Surface implements AiSurface {
     const lp = this.lastParams;
     const fee = lp ? this.fee(lp.action, { def: lp.provider, model: lp.model }) : null;
     const wait = this.wait(p);
-    const label = wait > 0 ? `Try again in ${wait} s` : "Try again";
+    const label = wait > 0 ? `Retry in ${wait} s` : "Try again";
     // What it repeats: an action without words runs again; words only when they are what was sent (L6).
     const about = lp?.action?.prompt === "none" ? "Run again" : lp?.prompt ? "Another result with the same words" : "Run again with these settings";
     return h("button", { type: "button", class: primary ? "primary ai-go ai-again" : "ai-plain ai-again", "aria-label": fee ? `${label}, ${fee}` : label, ...(wait > 0 && { "aria-disabled": "true" }),
