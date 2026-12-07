@@ -1488,15 +1488,16 @@ class Surface implements AiSurface {
     this.input.hidden = noKey || mode === "none";
     this.input.readOnly = phase === "running";
     this.bar.dataset.phase = noKey ? "nokey" : phase;
-    // Results never fold into the dock's launcher: the editor keeps the bar on screen (H1), out of the popover.
-    this.host.app.classList.toggle("ai-results", this.active && phase === "results");
-    if (phase === "results" && this.barInPop && this.active) {
+    // A run and its results never fold into the dock's launcher: the editor keeps the bar, Stop and Keep on screen (H1), out of the popover.
+    const hold = this.active && (phase === "results" || phase === "running");
+    this.host.app.classList.toggle("ai-hold", hold);
+    if (hold && this.barInPop) {
       this.barInPop = false;
       this.barWatch?.disconnect();
       this.host.closePopover();
       this.host.render();
     }
-    // A run starting closes the ▾ popover so the bar shows what is happening (unless the bar lives in it).
+    // A run starting closes the ▾ popover so the bar shows what is happening (a bar that lived in it has just left it).
     if (this.shownPhase === "idle" && phase !== "idle" && this.pop?.isConnected && !this.barInPop) this.host.closePopover();
     this.shownPhase = phase;
     const a = this.action;
@@ -2062,7 +2063,7 @@ class Surface implements AiSurface {
     clearTimeout(this.loopTimer);
     this.barWatch?.disconnect();
     this.offerToast?.element.remove();
-    this.host.app.classList.remove("ai-on", "ai-results");
+    this.host.app.classList.remove("ai-on", "ai-hold");
     cancelAnimationFrame(this.placeholderFrame);
     clearTimeout(this.placeholderTimer);
     this.watch?.disconnect();

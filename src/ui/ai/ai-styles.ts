@@ -202,7 +202,10 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar[data-phase="results"] { justify-content: center; }
   /* An error beside the field shrinks first: the words being fixed stay readable. */
   .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
-  .app:not(.ctx-top) .ai-bar[data-phase="running"] .ai-status { inline-size: auto; flex: 1 1 auto; }
+  /* While it runs the state keeps its seconds and Stop its word; the words, which can't change, give way (:has outranks the armed rule above). */
+  .app:not(.ctx-top) .ai-bar[data-phase="running"] .ai-status { inline-size: auto; flex: none; }
+  .app:not(.ctx-top) .ai-bar[data-phase="running"]:has(> .ai-prompt) .ai-prompt { min-inline-size: 0; }
+  .app:not(.ctx-top) .ai-bar .ai-stop { min-width: var(--pixiful-ctl); }
 }
 /* A phone: results are 40 px icons, the count "1/4" and Keep, at most 350 px, so the bar always docks (H1); the smallest drop ‹ ›. */
 @container pe (max-width: 455px) {
@@ -212,8 +215,10 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar .ai-keep { min-width: 64px; }
   .app:not(.ctx-top) .ai-nav .ai-count { min-inline-size: max(40px, calc(var(--n) * 1ch + 4px)); padding: 0 2px; }
   .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-prompt { min-inline-size: 0; }
-  /* Its popover is a sheet here, so nothing jumps: the bar keeps the room. */
-  .ai-ghost { display: none; }
+  /* Its popover is a sheet here, so nothing jumps: the bar keeps the room. An armed action's price is in Generate's name,
+     and while it runs its chip says what is running: the words give way. */
+  .ai-ghost, .app:not(.ctx-top) .ai-bar:has(> .ai-act:not([hidden])) .ai-fee,
+  .app:not(.ctx-top) .ai-bar[data-phase="running"]:has(> .ai-act:not([hidden])) .ai-prompt { display: none; }
 }
 @container pe (max-width: 300px) { .app:not(.ctx-top) .ai-bar[data-phase="results"] :is(.ai-prev, .ai-next, .ai-prompt) { display: none; } }
 /* The smallest hosts: running shows the state, not the words; an armed chip keeps its ×; Discard drops its word. */

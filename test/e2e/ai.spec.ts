@@ -1632,6 +1632,58 @@ test.describe("Generate tool: the live PixelLab run", () => {
     expect(await ed.locator(".bar.ctx").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   });
 
+  test("on a 375×812 touch screen an armed Make it move reads in full, and while it runs the bar keeps Stop and its seconds", async ({ browser }, info) => {
+    // Touch: 44 px controls. Live, the running bar outgrew the phone by 14 px as its seconds grew and folded into the dock's ▾ with Stop.
+    const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 375, height: 812 }, serviceWorkers: "block" });
+    const page = await context.newPage();
+    await start(page, (req) => (req.path.endsWith("/animate-with-text-v3") ? "hang" : jobs()(req)));
+    await art(page);
+    await pickAction(page, "Make it move");
+    const ed = shadow(page);
+    const ctx = ed.locator(".bar.ctx");
+    const bar = ctx.locator(".ai-bar");
+    /** Whatever shows in the bar, left to right, overlapping nothing and inside it. */
+    const tidy = () => bar.evaluate((el) => {
+      const out: string[] = [];
+      const shown = [...el.querySelectorAll<HTMLElement>(":scope > .ai-act, :scope > .ai-prompt, .ai-rest > *")].filter((x) => x.offsetWidth)
+        .map((x) => ({ name: x.className, r: x.getBoundingClientRect() })).sort((a, b) => a.r.left - b.r.left);
+      for (let i = 1; i < shown.length; i++) if (shown[i]!.r.left < shown[i - 1]!.r.right - 0.5) out.push(`${shown[i - 1]!.name} overlaps ${shown[i]!.name}`);
+      const ctx = el.closest(".bar")!;
+      const box = ctx.getBoundingClientRect();
+      if (shown.some((x) => x.r.left < box.left - 0.5 || x.r.right > box.right + 0.5)) out.push("spills out of the options bar");
+      if (ctx.scrollWidth > ctx.clientWidth + 1) out.push("options bar overflows");
+      return out;
+    });
+    const group = ed.getByRole("group", { name: "Action: Make it move" });
+    // Live: "Make it …", with "≈ 2–9¢" pressed between the words and Generate. Generate's name keeps the price.
+    await expect(group.locator(":scope > span")).toHaveText("Make it move");
+    expect(await group.locator(".ai-wr").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await expect(bar.locator(".ai-fee")).toBeHidden();
+    await expect(bar.locator(".ai-go")).toHaveAccessibleName(/^Generate, ≈\s2–9¢$/);
+    expect(await tidy()).toEqual([]);
+    await page.screenshot({ path: info.outputPath("375-touch-armed.png") });
+    await page.clock.install();
+    await prompt(page).fill("walking");
+    await bar.locator(".ai-go").click();
+    const stop = bar.getByRole("button", { name: "Stop" });
+    const state = bar.locator(".ai-status > span:not([aria-hidden])");
+    await expect(stop).toBeVisible();
+    for (const [ms, time] of [[0, /\b\d s$/], [11_000, /\b1\d s$/], [61_000, /\b1:1\d$/]] as const) {
+      await page.clock.fastForward(ms);
+      await expect(state).toHaveText(time);
+      await expect(ctx).not.toHaveAttribute("data-launcher");
+      await expect(stop).toBeInViewport({ ratio: 1 });
+      const b = (await stop.boundingBox())!;
+      expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(44);
+      // The seconds show in full, never clipped to "Drawing…".
+      expect(await state.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await expect(state).toBeInViewport({ ratio: 1 });
+      expect(await tidy()).toEqual([]);
+      if (ms === 11_000) await page.screenshot({ path: info.outputPath("375-touch-running.png") });
+    }
+    await context.close();
+  });
+
   for (const width of [375, 280]) {
     test(`at ${width} px one result keeps the words in the bar beside its buttons, with no empty stretch`, async ({ page }) => {
       await page.setViewportSize({ width, height: 600 });

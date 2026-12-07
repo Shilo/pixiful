@@ -846,9 +846,9 @@ export class Workspace {
       if (ctxBottom) {
         const dims = size(e.options);
         const width = Math.max(dims.width, e.options.scrollWidth + 2);
-        // Waiting AI results are never folded into the launcher: with no free row the bar sits above the stack anyway.
+        // A running AI job and its waiting results are never folded into the launcher: with no free row the bar sits above the stack anyway.
         const at = dock(room, { ...dims, width }, "bottom", mid, y - dims.height)
-          ?? (app.classList.contains("ai-results") ? { x0: mid - dims.width / 2, x1: mid + dims.width / 2, y0: y - dims.height, y1: y } : null);
+          ?? (app.classList.contains("ai-hold") ? { x0: mid - dims.width / 2, x1: mid + dims.width / 2, y0: y - dims.height, y1: y } : null);
         add(e.options, at);
       }
       foldZoom = false;
