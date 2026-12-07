@@ -943,7 +943,7 @@ Medians of the mount call to the first frame (`ready`) and to the first GPU fram
 - **Decided now that round 1 could not:** the desktop pan (13–20% less work per frame than before), the tool switch (script unchanged, frame work −59%), the 4K PNG open (−8%), and, for the backends, GPU pans (24–33% less work than Canvas 2D) and WebGPU's stroke cost (10–20% above WebGL 2).
 - **Fixed regressions confirmed:** WebGL 2 warm mount and first input (now faster than before), the phone's 4K stroke dispatch (1.43 → 1.02–1.06 against before), and the phone pan's dispatch (equivalent to before).
 - **Still slower than before:**
-  - Pointer-move dispatch, by about 10 µs per move on desktop (1.12, control-normalized 2.73 against 2.14).
+  - Pointer-move dispatch, by about 10 µs per move on desktop (1.12, control-normalized 2.73 against 2.14). Since attributed to the render caches' document listeners and the predicted cursor, whose cost was halved ([Pointer-move dispatch, round 3](#pointer-move-dispatch-round-3)).
   - The frame work after a layer visibility toggle (+23%; the toggle is cheaper in total).
   - The phone pan's work per frame at 6× on 4K (+19%).
   - In Firefox and WebKit, the cold mount: the WebGL 2 context creation. Since fixed in Firefox by creating it after the first frame ([Firefox and WebKit cold mount](#firefox-and-webkit-cold-mount)), and in WebKit by also painting the Canvas 2D stand-in's underlay straight onto the screen ([round 3](#webkit-cold-mount-round-3)).
@@ -1118,3 +1118,122 @@ With four variants and 5 rounds no pan row passes Holm (p 0.07), but every round
 - Cold mount, warm first input and the 4K stroke dispatch match `r3-device`; the dispatch regression per move (60–70 µs here) remains, as described above.
 
 **Desktop** (Chromium `--gpu hardware`, RTX 3070 Ti, `r3-phone` against the tip before the fixes, 14:14–14:16; 5 rounds for the opens, 4 for the frames): open GIF 2160 0.84 [0.79, 0.98] (95 → 79 ms, n.s. after Holm, 4 of 5 rounds faster), open PNG 2160 0.89 [0.76, 1.05] (n.s.), WebGL 2 stroke at 2160 1.01 [0.96, 1.04] (n.s.), WebGL 2 pan at 2160 1.03 [0.97, 1.03] (n.s.). No desktop regression. Raw runs in `bench/results/desktop-r3-phone/`.
+
+## Pointer-move dispatch, round 3
+
+Round 2 left a pencil move on 64 × 64 about 10 µs slower than `ca0823c` (control-normalized 2.73 against 2.14). About a third of that was put on the predicted brush cursor, and the rest was called "not attributable". This round asked what the remaining cost really is, and whether it can be removed without losing the predicted cursor, exact rendering or coalesced events.
+
+### Method
+
+`bench/browser/ui-dispatch-knockout.mjs` keeps the timing of `ui-dispatch-control.mjs` (one move per frame, a control dispatch, then the real move, 10%-trimmed means), but compares conditions inside one page. Each pencil stroke runs one condition, a knockout or a swap of one piece of per-move work, applied on the live page: a document listener removed, `PointerEvent.prototype.getPredictedEvents` removed or replaced, an instance method replaced. Strokes run in a shuffled order, several per condition, and every page has an A/A row (`none2`). Separate ablation builds, as in rounds 1 and 2, add page-to-page and build-to-build noise of about ±0.1–0.2 control units, as large as the effects being looked for. In one page the A/A rows stayed within 0.2 µs in two runs, and −1.7 and −2.0 µs in two busier ones. `bench/browser/ui-rect-probe.mjs` times single DOM calls right after an animation frame. Same machine and browser as round 2 (Chromium 159 headless with `--gpu hardware`), shared with other benchmarks under a lock; the host was busier than in the round 2 campaign (control dispatch 25 µs instead of 19 µs).
+
+### The cause: cold code after each frame, and two features
+
+**Per-move work runs cold.** The same strokes with the moves dispatched back to back (`--hot`, no frames in between) take 5.0 µs per move in `ca0823c` and 4.5 µs in the tip: the handlers do the same amount of work. One move per frame, they take 50 and 59 µs. Between two moves, each frame runs the renderer, style, layout and paint, and the move's code and data are no longer in the CPU's caches. Every distinct function, object and native call on the move's path then costs microseconds rather than tenths. Measured right after a frame, in both builds alike:
+
+| Call right after a frame | `ca0823c` | Tip |
+| --- | ---: | ---: |
+| An empty callback (timer overhead) | 2.7 µs | 2.5 µs |
+| `canvas.getAttribute("width")` | 6.4–7.1 µs | 6.7–7.2 µs |
+| `canvas.getBoundingClientRect()` | 12.7–12.9 µs | 12.4–12.5 µs |
+| `document.body.getBoundingClientRect()` | 14.2–14.6 µs | 13.7–14.1 µs |
+| A bare `div`'s `getBoundingClientRect()` | 12.7–13.4 µs | 12.8–13.4 µs |
+| The canvas rect, 20 reads in a row, per read | 1.2 µs | 1.2 µs |
+
+The first rect read costs the same on the body and on an unrelated `div`, so it is not a layout that the editor leaves dirty: it is the first native call after the frame. This is why sampled profiles and separate builds never added up. A function that costs 0.1 µs in a tight loop costs several microseconds on a move.
+
+**Two additions account for the whole gap.** In-page knockouts on the tip, 6 rounds of 6 strokes per condition (`ca0823c` in the same run):
+
+| Build, condition | Move / control [min, max] | Δ per move against none |
+| --- | --- | ---: |
+| `ca0823c`, none | 1.91 [1.89, 2.02] | |
+| `ca0823c`, no prediction or coalesced calls (only the coalesced call exists there) | 1.88 [1.82, 1.93] | −1.6 µs |
+| Tip, none | 2.29 [2.26, 2.32] | |
+| Tip, A/A | 2.28 [2.25, 2.33] | +0.2 µs |
+| Tip, without the compositor's and the frame source's document listeners | 2.14 [2.10, 2.19] | −3.8 µs |
+| Tip, without the prediction and coalesced calls | 2.12 [2.04, 2.14] | −5.1 µs |
+| Tip, without both | 1.94 [1.89, 1.96] | −8.8 µs |
+
+- The two document listeners (the compositor's tile invalidation and the frame source's prefetch invalidation): 3.8–5.8 µs per move over three runs.
+- The predicted cursor's `getPredictedEvents()` call: 5.3 µs by itself in a second run, with the coalesced call at 1.8 µs against an A/A of 1.7 µs. Replacing the native call with a JavaScript function that returns `[]` (the ablation used in round 2's review) keeps a call on the path and removes most of its cost; see "Review".
+- With both removed, the tip is at `ca0823c`'s level (1.94 against 1.88–1.91). Nothing else is left to attribute.
+
+**One subscription for the two listeners does not help.** Replacing them in the page with one listener that calls both measured 2.32 against 2.30 (+0.1 µs). A build with the frame source forwarding the document's changes to the compositor (`Compositor(doc, false)`) measured 2.55 [2.47, 2.66] against the tip's 2.55 [2.47, 2.71] in 8 interleaved rounds of `ui-dispatch-control.mjs`. The cost is the cold work inside them (a cel lookup by a new key string, a `WeakMap` lookup, a `Map` delete), not the number of listeners, and that work is what keeps the compositor's tile summaries and the prefetched frames correct. It was not kept, as in round 2.
+
+### The predicted cursor, optimized
+
+The synthetic events of the benchmarks carry no predictions, so the measurements above only pay for the call. With real input, every move also converted the prediction, made a new prediction object, and called `clearTimeout` and `setTimeout` to settle the cursor once the pointer stops. The `predictfake` condition makes `getPredictedEvents()` return one event 20 CSS px ahead, so the whole path runs. Changes (`src/ui/render/input.ts`, `src/ui/viewport.ts`, `Editor.brushCursor`):
+
+- Only tools that show a brush cursor read the predicted events: Hand, Move, Select and host tools skip the call. `Editor.brushCursor` is shared with the cursor drawing, so the two cannot disagree.
+- Only the last predicted event is read (`at(-1)`).
+- A prediction of the hovered cell counts as none: the cursor would be drawn there anyway, so nothing is passed on.
+- One settle timer instead of a `clearTimeout` and `setTimeout` per move: when it fires while predictions continue, it waits again for the rest of the time.
+
+`pred1` also removed the per-move allocations (the prediction kept in place, the conversion inlined). It measured the same as `pred2`, which keeps them, and cost 65 more bytes, so the shipped version (`r3-pointer`) keeps the allocations. 5 rounds of 4 strokes per condition at 1×:
+
+| Build | No prediction call | Empty predictions (benchmark events) | One predicted event per move | Cursor's cost, one event per move |
+| --- | --- | --- | --- | ---: |
+| Tip | 2.18 | 2.41 | 2.81 | 16.4 µs (0.63 units) |
+| `pred1` (no allocations) | 2.18 | 2.35 | 2.51 | 5.3 µs (0.33) |
+| `pred2` (= `r3-pointer`'s approach) | 2.14 | 2.33 | 2.49 | 7.8 µs (0.35) |
+
+Throttled (3 rounds of 3 strokes; the control drifted between pages, so read the ratios): at 4× the cursor's cost with one predicted event per move is 1.08 control units in the tip, 0.55 in `pred1` and 0.77 in `pred2`; at 6×, 0.45, 0.39 and 0.35. In microseconds that is about 80 µs per move at 4× in the tip.
+
+### Before and after
+
+The shipped build (`r3-pointer`) against `ca0823c` and r2, interleaved in one run. First `ui-dispatch-control.mjs`, 10 rounds of 840 moves:
+
+| Build | Control | Move | Move / control [min, max] |
+| --- | ---: | ---: | --- |
+| `ca0823c` | 36.7 µs | 74.6 µs | 2.09 [2.03, 2.20] |
+| r2 | 35.1 µs | 91.0 µs | 2.63 [2.52, 2.70] |
+| `r3-pointer` | 34.8 µs | 88.7 µs | 2.55 [2.47, 2.59] |
+
+Then the knockout script, 5 rounds of 4 strokes per condition at 1×. "Off" removes the prediction call, "one event" makes it return one predicted event per move:
+
+| Build | None (benchmark events) | Off | One event | Cursor's cost, one event against off |
+| --- | --- | --- | --- | ---: |
+| `ca0823c` | 2.01 | 1.86 | 1.98 | none (no predicted cursor) |
+| r2 | 2.46 | 2.21 | 2.90 | 19.6 µs |
+| `r3-pointer` | 2.41 | 2.23 | 2.48 | 7.4 µs |
+
+`ca0823c` has no predicted cursor, so its "off" row (−4.0 µs) shows the spread of single conditions at this round count, about ±4 µs. With real predictions, the shipped cursor costs about 8 µs per move instead of r2's 20 µs, in line with the table above. Without predictions (synthetic events, or a browser or device that gives none) `r3-pointer` stays 0.05–0.08 control units below r2, still about 10 µs above `ca0823c`: the two document listeners and the remaining native call. The 4× part of this run was cut off by the lock's time limit; the throttled numbers above are from the earlier run.
+
+### Does the cost touch drawing?
+
+No. The pointer-move handler runs the coalesced samples through `editor.pointerMove` first: the stamps, the pixel event, the compositor and frame-source invalidation and the frame request all happen before `predict()` runs. The prediction changes only which cell the brush cursor overlay is drawn on in the next frame, at the same drawing cost. The handler is a few tens of microseconds in a 16.7 ms frame, so it cannot move the frame in which the stroke is presented unless the main thread is already within microseconds of missing it. The pencil's work in the frame after a move was the same in `ca0823c`, final and r2 (0.38, 0.36, 0.38 ms; round 2 campaign).
+
+So the 10 µs splits in two:
+
+- About half (the two document listeners) is part of drawing: it is what makes the frame cheap. The work per frame of HD and 4K strokes is half of `ca0823c`'s, and the pan's 13–20% lower.
+- About half (the prediction) touches only the cursor and hover dispatch. It does not change stroke latency or the time from paint to present.
+
+### Can users perceive it?
+
+| CPU | Move, `ca0823c` | Move, tip | Difference | Share of a 16.7 ms frame |
+| --- | ---: | ---: | ---: | ---: |
+| 1× | 48–51 µs | 57–63 µs | about 9–13 µs | 0.05–0.08% |
+| 4× | 156–190 µs | 198–268 µs | about 40–80 µs | 0.2–0.5% |
+| 6× | 277–328 µs | 378–518 µs | about 100–190 µs | 0.6–1.1% |
+
+(Throttled rows are from short runs on a busy host; the spread between runs is as large as the difference.) Even at 6× the whole move, not only the difference, is under 4% of a frame. Nobody can perceive this, and it cannot cost a frame. The predicted cursor, in exchange, shows the brush where the pointer will be at the next frame instead of where it was, which is up to one frame (8–16 ms at 120–60 Hz) less visible lag of the cursor.
+
+### Firefox
+
+Firefox 159, 4 rounds of 4 strokes: `ca0823c` 4.44 [3.82, 5.04] move/control, the tip 5.18 [4.82, 5.24] (95 against 136 µs per move). The 20 µs timer leaves the A/A rows at +6 and +9 µs, so only large effects show. Removing the two document listeners gave −3 µs, the prediction and coalesced calls 0 µs (no measurable cost; Firefox's predictions were not checked), both −3.8 µs. Most of Firefox's gap is therefore not in these two features and is not attributed here; the same cold-code effect is the likely reason (more distinct code per move), but this round did not show it in Firefox.
+
+### Review
+
+An independent reviewer (DeepSeek V4.1 Flash through OpenCode, in its own worktree, given the numbers and files but not this analysis) reported:
+
+- **The extra document listeners cost 4–6 µs per move in place, though 0.15 µs in a tight loop.** Agreed; the knockouts above give 3.8–5.8 µs.
+- **The predicted cursor is not a contributor (0.99–1.01).** Disagreed. Its ablation replaced `getPredictedEvents` with a JavaScript function returning `[]`, in separate pages per condition. That keeps a call and measures at a resolution of ±0.1–0.2 units. In one page, removing the call saved 5.3 µs, and with real predictions the tip's cursor costs 16 µs per move.
+- **The amplification (1 µs of code measuring 10–20 µs) could not be isolated.** It is the cold-code effect above: the hot moves take 4.5–5 µs in both builds.
+- **Fix: read the canvas rect once per stroke**, dropping it on a scroll, a window resize or a canvas resize. It measured 2.27 and 2.39 against r2's 2.56 and 2.65. Its saving is real: the first rect read after a frame costs about 12 µs. Its stated reason is not: the read costs the same on the body and on an unrelated `div`, so it is not "a style and layout flush made dirty by the frame's own writes". Not kept: the canvas can move without a scroll or a resize event (a host inserting content above the editor, a transform or a layout change in an ancestor, a dock that moves the stage without resizing it), and every later sample of the stroke would then paint at an offset. It offsets the regression rather than removing it, and it gives up exact placement for a cost nobody perceives.
+
+### Verdict
+
+- The pointer-move difference against `ca0823c` is fully attributed: the render caches' two document listeners (about half) and the predicted cursor (about half), each costing far more on a move than in a loop because the move's code runs cold after every frame.
+- The predicted cursor is kept and now costs about half as much per move with real input (16 → 5–8 µs at 1×); a prediction on the hovered cell and tools without a brush cursor cost nothing beyond a field check.
+- Recommendation: keep both. The listeners are what halves the stroke's frame work. The cursor buys up to a frame of visible lag for 5–8 µs per move at 1×, about 40 µs at 4× and 60 µs at 6×: under 0.4% of a frame on a low-end phone.
+- Bundle: the first interaction grows by 67 bytes gzip (132,101 → 132,168 B; the tip was already 5 B over the 129.00 KiB target).
