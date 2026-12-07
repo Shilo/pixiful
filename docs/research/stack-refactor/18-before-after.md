@@ -1,0 +1,328 @@
+# Round 1 before and after: startup, drawing, files, UI events, mobile simulation, backends
+
+6–7 December 2026. This compares the editor before the stack refactor with the editor at the end of round 1, across every path the owner asked about: initial loading, drawing on large images, opening and saving files, UI events, and the same paths on a simulated phone. It also compares the after build's three render backends with each other. Round 2 ([16](16-round-2-plan.md)) repeats this on a quiet machine, in other browsers and on real devices.
+
+## Summary
+
+Desktop at 1× unless marked; after = the default WebGL 2 backend. Ratios below 1 are faster.
+
+| Path | Before | After | Ratio | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| App cold start | 420 ms | 360 ms | 0.86 | faster |
+| Element cold mount | 528 ms | 444 ms | 0.84 | faster |
+| 4K × 8 stroke, main-thread work per frame | 0.78 ms | 0.41 ms | 0.53 | faster |
+| 4K frame step, 400 ms apart, until shown | 47.4 ms | 10.2 ms | 0.22 | faster |
+| 4K × 8 layer toggle, until shown | 520 ms | 289 ms | 0.55 | faster |
+| Open PNG 1080 | 58.0 ms | 49.4 ms | 0.85 | faster |
+| Project load 4K × 8 | 2.48 s | 931 ms | 0.38 | faster |
+| Project save 4K × 8 | 7.81 s | 1.28 s | 0.16 | faster |
+| Aseprite save 4K, longest frame gap | 2.10 s | 56.0 ms | 0.027 | faster |
+| Autosave 4K, longest frame gap | 949 ms | 25.1 ms | 0.026 | faster |
+| Layer select, 64 × 64 | 2.26 ms | 0.21 ms | 0.091 | faster |
+| Phone at 6×: app cold start | 574 ms | 468 ms | 0.82 | faster |
+| Phone at 6×: 4K frame step, back to back | 317 ms | 247 ms | 0.78 | faster |
+| Phone at 6×: autosave 4K, longest frame gap | 6.81 s | 65.8 ms | 0.010 | faster |
+| First input, warm (WebGL 2) | 12.6 ms | 16.8 ms | 1.33 | slower |
+| Pointer-move dispatch, 64 × 64 pencil | 0.085 ms | 0.11 ms | 1.29 | slower |
+| Memory, 4K × 8 (renderer + GPU) | 453 MiB | 555 MiB | 1.23 | more |
+
+**Wins.** Startup is 14–18% faster on desktop and the simulated phones, from fewer request round trips. Drawing on large images takes about half the main-thread work per frame on desktop and 10–42% less on the simulated phones. Saving and autosaving no longer freeze the page, and project files load 1.4–3× faster and save 1.8–6× faster. Stepping through frames while looking at them is 1.6–4.6× faster on desktop and 5–13× on the simulated phones, thanks to the idle prefetch, and the key press itself no longer blocks the page. Most 64 × 64 UI events take a third to a tenth of the script time. The slower the main thread, the larger the gains.
+
+**Regressions, and why.**
+
+- **Warm mount and first input with WebGL 2: +4 ms** (1.33×; mount and unmount 1.45×). Creating the WebGL 2 context and its programs costs about 4 ms once per editor. With Canvas 2D the after build is faster than before (0.92× and 0.97×). On the simulated phones the first input was not significantly different.
+- **Pointer-move dispatch: +10–25 µs on desktop, up to +180 µs on the simulated phone.** Significant for the 64 × 64 pencil stroke (1.29×) and on the phone at 4× (1.05–1.43×); the HD strokes lean the same way without significance. The drawing itself moved out of the event into the next frame, where the after build does less work, so the frame budget is better overall. The extra dispatch cost was not isolated; the input layer's coalesced and predicted event handling is the first candidate.
+- **Panning on the simulated phone at 4×: +21–27% main-thread work per frame** (6×: +9–12%, not significant; desktop: −8–10%, not significant). Not isolated; see "Mobile simulation".
+- **First 4K zoom per page: about 15 ms**, the p95 of the 4K zoom run (the median is unchanged, and the frame work after a zoom fell from 2.36 to 0.90 ms). One event per page pays it; the cause was not isolated.
+- **Memory: +19–23% with WebGL 2, +11% with Canvas 2D,** for the below-active cache, the prefetched frames and the GPU textures.
+- **Leaning slower but not significant:** opening a 4K GIF (1.11 [1.00, 1.21]) and the first input's frame work on the phone at 6× (significant there, 1.44, but 0.27 at 4×). Both need more rounds or a profile.
+- The tool switch's script per event was not significantly different (1.09, MDE ±44% because of the noise bursts); its frame work after the switch halved.
+
+**Not measured here.** Headless Chromium on one desktop machine can't show:
+
+- Real phones and tablets: their GPUs, thermal limits and memory pressure. The mobile runs above slow only the main thread.
+- Input-to-photon latency and real display refresh. The samples end at a presented frame as the browser reports it, not at the screen.
+- GPU time. The backend comparison sees only main-thread work and frame intervals.
+- Firefox and WebKit, whose canvas, WebGL and timer behavior differ.
+- Long sessions: memory over hours of editing and the hidden-page release of caches.
+
+[16](16-round-2-plan.md) plans these: a quiet, dedicated machine, other browsers and real devices.
+
+## Method
+
+**Builds.** Both are frozen copies, so later builds can't change the numbers (gitignored, in `bench/browser/builds/`):
+
+- **Before:** `ca0823c` (0.1.45-dev), the pre-refactor build baselined in [06](06-ui-benchmarks.md). Library in `ca0823c/`, standalone app in `ca0823c-app/`. It has only Canvas 2D.
+- **After:** `6d1b85a` (0.2.34-dev), the round-1 tip, 147 commits later. Library in `final/`, app in `final-app/`. Its `auto` renderer picked WebGL 2 in every desktop and mobile run here.
+
+Every variant name carries `?lib=` or `?app=`, so both builds run in the same interleaved session. Each report row names the backend each side actually drew with, read from the editor's stage (`data-renderer`).
+
+**Machine and browser.**
+
+- Intel i7-13700K (8 performance and 8 efficiency cores, 24 threads), NVIDIA RTX 3070 Ti, 31.7 GiB, Windows 11 (10.0.26300), Balanced power plan, Node 25.0.0.
+- Playwright's Chromium 159.0.8154.6 headless shell with `--gpu hardware`: ANGLE on Direct3D 11 on the RTX 3070 Ti, so WebGL 2 is the real GPU, not SwiftShader.
+- Backends section only: branded Edge 158.0.4370.61 (`--channel msedge`), because Playwright's Chromium can't create a WebGPU device on this machine ([15](15-webgpu-backend.md)).
+- Desktop viewport 1440 × 900 (load scenarios 1280 × 800) at DPR 1. Pages are cross-origin isolated, so the timer resolution is 5 µs.
+
+**Mobile simulation.** Viewport 390 × 844 at DPR 3 (an iPhone-class screen, so the stage canvas is 1170 device pixels wide), a touch screen (`--touch`: `pointer: coarse`, `hover: none`, one touch point), touch pointer events where the variant sends pointer input (`pointer=touch`), and CDP CPU throttling at 4× (mid-range phone) and 6× (low-end phone). The GPU is still the desktop RTX 3070 Ti and throttling slows only the main thread, so these runs rank main-thread costs; they don't predict phone timings ([04](04-benchmark-methodology.md), "CPU throttling").
+
+**Statistics.** The harness from [04](04-benchmark-methodology.md):
+
+- Variants run in interleaved rounds, in a random order per round, each on a fresh page.
+- Each row gives the median and p95, the median ratio (after / before; below 1 is faster) with a 95% bootstrap CI that resamples whole rounds, and the rounds the after build won.
+- Verdicts use Mann-Whitney on per-round medians, Holm-adjusted across the comparisons of one run. "Faster" or "slower" needs adjusted p < 0.05 and a CI that excludes 1. "Equivalent" needs the CI inside ±3%. Anything else is "not significant", and the row's minimum detectable effect (MDE) says how large a change the run could have seen.
+- With 5 rounds the smallest per-round p is about 0.012, so a run with more than 4 comparisons cannot reach significance after Holm; 6 rounds allow 9 and 7 rounds allow 23. Runs with many parameter sets therefore used 6 or 7 rounds, and the cheap 64 × 64 UI events 20.
+- Some scenarios' samples are not the whole cost. The HD strokes and pans sample the pointer-event dispatch, and the 64 × 64 events sample the script up to the next task. For those, `bench/browser/before-after-report.mjs` tests a secondary metric with the same clustered statistics, Holm-adjusted per run file: `work` (main-thread work per animation frame of a drag), `frame` (main-thread work in the frames after an event) or `sync` (the synchronous part of an event timed until shown).
+
+**Noise, and what was done about it.** The machine was otherwise idle but not dedicated: other applications were open, and host CPU use was 8–60% during runs.
+
+- In a first A/A run (the after build against itself), tool switches came in bursts: runs of events at 1.5 ms, then runs at 5–6 ms, minutes apart and in both builds. The calibration loop stayed flat at 0.45 ms. The MDE was ±104%, so the run could not have told a 2× effect from noise.
+- Pinning to the performance cores alone left the MDE at ±69%. Adding a one-thread spin loop on the remaining two logical CPUs brought the median from 4.2 to 1.95 ms; that points to CPU power states (the Balanced plan on an idle machine).
+- The campaign therefore ran pinned to logical CPUs 0–13 with the spin loop on 14–15 (`before-after-suite.sh`; `BENCH_SPIN=0` turns it off). The power plan itself was not changed. The bursts did not go away completely (see the tool switch below), which is the main reason round 2 asks for a quiet, dedicated machine.
+
+A/A checks in the same conditions, at the start of the campaign:
+
+| A/A run (after vs after) | Rounds | Ratio [95% CI] | MDE | Verdict |
+| --- | ---: | --- | ---: | --- |
+| Tool switch, script per event | 20 | 1.03 [0.99, 1.08] | ±6.3% | not significant |
+| Tool switch, frame work per event | 20 | 1.09 [0.99, 1.22] | ±16% | not significant |
+| 4K × 8 stroke, dispatch per move | 5 | 1.04 [0.90, 1.17] | ±20% | not significant |
+| 4K × 8 stroke, main-thread work per frame | 5 | 1.02 [0.95, 1.10] | ±11% | not significant |
+| App cold start (reference network) | 10 | 0.99 [0.98, 1.01] | ±2.0% | equivalent |
+| 4K project save | 5 | 1.00 [1.00, 1.01] | ±0.9% | equivalent |
+| 4K project load | 5 | 1.00 [0.96, 1.02] | ±4.8% | not significant |
+
+And at the end, after about five hours of runs:
+
+| A/A run | Rounds | Ratio [95% CI] | MDE | Verdict |
+| --- | ---: | --- | ---: | --- |
+| Tool switch, script per event (after vs after) | 20 | 0.97 [0.87, 1.02] | ±12% | not significant |
+| Tool switch, frame work per event (after vs after) | 20 | 0.99 [0.98, 1.02] | | equivalent |
+| 4K × 8 stroke on the simulated phone at 4×, dispatch per move (before vs before) | 5 | 0.97 [0.56, 1.01] | ±52% | not significant |
+| Same, main-thread work per frame | 5 | 0.99 [0.90, 1.10] | | not significant |
+
+No A/A run found a difference. The MDEs say how large a change each kind of run could have missed: about ±6–12% for the 20-round UI events, ±10–20% for the 5- and 6-round drags and steps (more on the dispatch samples, whose 5 µs timer steps are a large share of a 0.1 ms sample), and ±1–5% for loads and saves.
+
+**What the samples are.**
+
+| Scenario | Sample |
+| --- | --- |
+| App cold start | Standalone app in a fresh iframe, empty cache, reference network (10 Mbit/s, 80 ms RTT, gzip), until a 256² document is shown and a pencil dot is committed ([13](13-load-paths.md)) |
+| Element cold mount | `<pixiful-editor>` with a fresh module map on a loaded host page, same network, until the pencil dot |
+| First input (warm) | Mount with the library cached, until a pencil dot's frame is done; 64 × 64 × 8 layers |
+| Mount/unmount | One mount and removal with the library cached |
+| HD stroke, pan | 120 rAF-paced pointer moves on a full-coverage 1920 × 1080 or 3840 × 2160 image (1 or 8 layers). Sample: dispatch per move; secondary: main-thread work per frame |
+| HD zoom | `+`/`-` shortcut, 8 layers; sample: script per step; secondary: frame work |
+| HD frame step, layer toggle | `.` shortcut (4 frames, 1 layer) or eye click (8 layers), timed until the new picture is complete and presented (`sample=shown`). `gap=400`: 400 ms idle before each step, as a user looking at a frame |
+| Open image, paste | The editor's file-open and paste paths until the picture is presented |
+| Project, Aseprite | Save (to a Blob) and load or open (to the presented picture); `gap`: the longest frame interval during an Aseprite save |
+| Autosave | Standalone app, 4K × 1 project: edit to IndexedDB commit (`latency`) and longest frame interval meanwhile (`gap`) |
+| 64 × 64 UI events | Script per event (dispatch to the next task); secondary: frame work in the 2 frames after |
+
+**Harness changes for this campaign** (`db87c49`):
+
+- `?renderer=` on a UI variant forces a backend, so the after build's Canvas 2D path can be compared with the before build on the same backend.
+- `pointer=touch` and `--touch` for the mobile runs.
+- `sample=shown` and `gap=` for the frame step and the layer toggle. The after build recomposites in time slices over several frames, and the old per-event sample (script plus two frames) stopped counting most of that work. It also fired the next step before the previous one finished.
+- The wait for a presented picture gave builds without a time-sliced recomposite (like `ca0823c`) one extra frame, about 16.7 ms that only they paid. They now get the same single frame as a build whose recomposite is done.
+- Each report names the backend each variant drew with.
+- Later, with this document: the suite script runs a chosen set of UI events (`UI_EVENTS`), and `ui-hd-memory.mjs` takes `--renderer`, `--gpu`, `--docs` and `--idle-ms`, reads the GPU process's video memory and the renderer's private bytes on Windows, adds frame-step and idle checkpoints, and starts a fresh browser per document.
+
+## Results
+
+Times are medians with p95 in parentheses. Ratios are after / before with the 95% CI; below 1 is faster. "After canvas2d" is the after build forced to Canvas 2D with `?renderer=canvas2d`; plain "after" is its default (WebGL 2 here). The per-run reports and a generated summary are in `bench/results/final/` (`summary.md` from `before-after-report.mjs`).
+
+### Startup
+
+| Path | Before | After | Ratio [95% CI] | Verdict |
+| --- | ---: | ---: | --- | --- |
+| App cold start | 420 ms (427) | 360 ms (373) | 0.86 [0.85, 0.87] | faster, 10/10 rounds |
+| Element cold mount | 528 ms (535) | 444 ms (463) | 0.84 [0.83, 0.86] | faster, 10/10 |
+| First input, warm (after: WebGL 2) | 12.6 ms (15.8) | 16.8 ms (22.9) | 1.33 [1.21, 1.40] | **slower**, 0/8 |
+| First input, warm (after canvas2d) | 12.6 ms (15.8) | 11.6 ms (15.2) | 0.92 [0.87, 0.97] | faster, 6/8 |
+| First input, frame work after the dot | 1.75 ms | 1.53 ms (canvas2d 1.11) | 0.87 (canvas2d 0.63) | faster |
+| Mount and unmount, warm (after: WebGL 2) | 8.89 ms (11.5) | 12.9 ms (17.5) | 1.45 [1.43, 1.48] | **slower**, 0/8 |
+| Mount and unmount, warm (after canvas2d) | 8.89 ms (11.5) | 8.61 ms (10.9) | 0.97 [0.96, 0.99] | faster, 6/8 |
+
+- The cold paths are faster because the after build fetches its chunks in parallel: the app's request waterfall went from 2 levels to 1 and the element's from 4 to 3. On the reference network each level costs at least one 80 ms round trip, which is most of the 60–84 ms saved.
+- The bytes went up, not down. The chunk that mounts the editor grew from 84.8 to 105.9 KiB gzip for the library and from 82.2 to 103.1 KiB for the app. The loader stayed at 2.64 → 2.69 KiB and the app entry at 10.5 → 10.9 KiB. The bigger chunk costs less than the round trip it saves at 10 Mbit/s; on a slower link the balance shifts.
+- The warm mount is slower only with WebGL 2. Creating the WebGL 2 context and its programs adds about 4 ms to a mount (ready time 9.2 → 13.3 ms; 9.1 ms with Canvas 2D). With Canvas 2D the after build mounts and draws its first dot faster than before. This cost is paid once per editor, and the WebGL 2 path then draws each frame with less main-thread work (below).
+
+### Drawing on HD and 4K images
+
+HD strokes and pans dispatch 120 pointer moves, one per animation frame, over a full-coverage image. The sample is the time to dispatch each move. The after build defers most drawing to the next frame, so the secondary metric, main-thread work per frame during the drag, is the one that shows the cost of drawing.
+
+| Stroke | Dispatch per move, before → after | Work per frame, before | After (WebGL 2) | Ratio | After canvas2d | Ratio |
+| --- | --- | ---: | ---: | --- | ---: | --- |
+| 1920 × 1080, 1 layer | 0.080 → 0.10 ms, n.s. | 0.65 ms (1.96) | 0.34 ms (0.95) | 0.52 [0.51, 0.53] | 0.37 ms | 0.57 [0.54, 0.65] |
+| 1920 × 1080, 8 layers | 0.085 → 0.11 ms, n.s. | 0.71 ms (1.73) | 0.37 ms (0.98) | 0.52 [0.50, 0.58] | 0.40 ms | 0.57 [0.54, 0.63] |
+| 3840 × 2160, 1 layer | 0.13 → 0.14 ms, n.s. | 0.92 ms (2.50) | 0.39 ms (1.22) | 0.42 [0.39, 0.47] | 0.51 ms | 0.55 [0.49, 0.61] |
+| 3840 × 2160, 8 layers | 0.095 → 0.12 ms, n.s. | 0.78 ms (2.78) | 0.41 ms (1.26) | 0.53 [0.49, 0.59] | 0.50 ms | 0.64 [0.57, 0.70] |
+
+All eight work-per-frame comparisons are faster, 6/6 rounds each. Frame pacing was the same in both builds: p95 frame interval about 17.9 ms and no interval over 25 ms. The dispatch per move is 10–25 µs longer in the after build (ratios 1.12–1.35, none significant after Holm; see "Regressions" in the summary).
+
+| Other drawing paths | Before | After | Ratio [95% CI] | Verdict |
+| --- | ---: | ---: | --- | --- |
+| Pan 1080 × 8, dispatch | 0.040 ms | 0.045 ms (canvas2d 0.050) | 1.13 (1.25) | not significant |
+| Pan 2160 × 8, dispatch | 0.040 ms | 0.050 ms (canvas2d 0.050) | 1.25 [1.25, 1.25] | slower (one 5 µs timer step) |
+| Pan, work per frame | 0.45–0.46 ms | 0.41 ms (canvas2d 0.50–0.51) | 0.90–0.92 (1.09–1.13) | not significant |
+| Zoom 2160 × 8, script per step | 0.14 ms (0.28) | 0.13 ms (15.0) | 0.86 [0.64, 1.37] | not significant |
+| Zoom 2160 × 8, frame work | 2.36 ms | 0.90 ms | 0.38 [0.30, 0.54] | faster |
+| Zoom 1080 × 8, frame work | 1.91 ms | 1.78 ms | 0.93 [0.51, 1.69] | not significant |
+| Pencil stroke 64 × 64, dispatch | 0.085 ms (0.30) | 0.11 ms (0.34) | 1.29 [1.16, 1.35] | **slower**, 0/10 |
+| Pencil stroke 64 × 64, frame work | 0.36 ms | 0.38 ms | 1.07 [1.00, 1.13] | not significant |
+
+Frame step and layer toggle, timed until the new picture is presented:
+
+| Event | Before | After (WebGL 2) | Ratio [95% CI] | After canvas2d | Ratio | Verdict |
+| --- | ---: | ---: | --- | ---: | --- | --- |
+| Frame step 1080, back to back | 16.9 ms (30.4) | 16.9 ms (34.8) | 1.00 [0.96, 1.03] | 17.5 ms | 1.03 [1.01, 1.06] | not significant |
+| Frame step 2160, back to back | 51.6 ms (67.0) | 50.0 ms (55.0) | 0.97 [0.97, 1.00] | 50.1 ms | 0.97 [0.97, 1.00] | not significant |
+| Frame step 1080, 400 ms apart | 15.3 ms (20.3) | 9.60 ms (16.1) | 0.63 [0.55, 0.74] | 9.40 ms | 0.61 [0.54, 0.71] | faster |
+| Frame step 2160, 400 ms apart | 47.4 ms (66.9) | 10.2 ms (18.5) | 0.22 [0.19, 0.24] | 11.0 ms | 0.23 [0.21, 0.26] | faster |
+| Layer toggle 1080 × 8 | 132 ms (261) | 79.9 ms (151) | 0.61 [0.58, 0.75] | | | faster |
+| Layer toggle 2160 × 8 | 520 ms (1.05 s) | 289 ms (572) | 0.55 [0.54, 0.56] | | | faster |
+
+- Stepping through frames back to back takes as long as before: the after build still has to composite each new frame, it just does it in slices. What changed is the synchronous part, the time the key press blocks the page: 1.39 → 0.38 ms at HD and 23.0 → 0.38 ms at 4K (ratios 0.27 and 0.016, faster). The page stays responsive while the frame is built.
+- With 400 ms between steps, as when someone looks at each frame, the idle prefetch has the next frame ready, and the 4K step is shown in 10 ms instead of 47 ms.
+- The layer toggle's synchronous part fell from 2.19 to 0.30 ms (HD) and 6.93 to 0.33 ms (4K), and its p95 from 240 and 973 ms to 0.41 and 11.4 ms.
+- The WebGL 2 and Canvas 2D paths of the after build are within a few percent of each other here; the gains come from the compositor and caches, not from the backend.
+
+### Loading images and files
+
+| Path | Before | After | Ratio [95% CI] | Verdict |
+| --- | ---: | ---: | --- | --- |
+| Open PNG 256² | 18.0 ms | 17.4 ms | 0.97 [0.95, 1.01] | not significant |
+| Open PNG 1080 | 58.0 ms (65.0) | 49.4 ms (56.4) | 0.85 [0.81, 0.88] | faster, 7/7 |
+| Open PNG 2160 | 225 ms (246) | 210 ms (225) | 0.93 [0.90, 1.11] | not significant |
+| Open JPEG 256² | 17.3 ms | 16.9 ms | 0.98 [0.95, 1.02] | not significant |
+| Open JPEG 1080 | 30.2 ms | 27.5 ms | 0.91 [0.88, 0.94] | faster, 7/7 |
+| Open JPEG 2160 | 103 ms | 104 ms | 1.01 [0.97, 1.03] | equivalent |
+| Open WebP 256² / 1080 / 2160 | 17.7 / 79.2 / 291 ms | 17.6 / 74.5 / 283 ms | 1.00 / 0.94 / 0.97 | not significant |
+| Open GIF 256² / 1080 | 17.9 / 25.4 ms | 17.4 / 22.4 ms | 0.97 / 0.88 [0.85, 0.93] | not significant |
+| Open GIF 2160 | 81.5 ms (93.2) | 90.5 ms (106) | 1.11 [1.00, 1.21] | not significant, 1/7 |
+| Paste PNG 2160 | 351 ms (389) | 324 ms (522) | 0.92 [0.82, 1.19] | not significant (MDE ±31%) |
+| Project load 512 × 4 | 39.9 ms | 25.5 ms | 0.64 [0.62, 0.65] | faster |
+| Project load 1080 × 4 | 297 ms | 142 ms | 0.48 [0.47, 0.48] | faster |
+| Project load 2160 × 1 | 228 ms | 163 ms | 0.71 [0.66, 0.76] | faster |
+| Project load 2160 × 8 | 2.48 s | 931 ms | 0.38 [0.37, 0.38] | faster |
+| Project save 512 × 4 | 119 ms | 24.9 ms | 0.21 [0.20, 0.21] | faster |
+| Project save 1080 × 4 | 950 ms | 182 ms | 0.19 [0.19, 0.19] | faster |
+| Project save 2160 × 1 | 917 ms | 527 ms | 0.57 [0.57, 0.58] | faster |
+| Project save 2160 × 8 | 7.81 s | 1.28 s | 0.16 [0.16, 0.17] | faster |
+| Aseprite open 1080 × 4 | 273 ms (321) | 244 ms (263) | 0.89 [0.88, 0.95] | faster |
+| Aseprite open 2160 × 4 | 1.13 s (1.30 s) | 908 ms (938) | 0.80 [0.77, 0.83] | faster |
+| Aseprite save 1080 × 4 | 507 ms | 151 ms | 0.30 [0.29, 0.30] | faster |
+| Aseprite save 2160 × 4 | 2.12 s | 598 ms | 0.28 [0.28, 0.29] | faster |
+| Aseprite save, longest frame gap 1080 × 4 | 507 ms | 21.1 ms | 0.042 [0.040, 0.044] | faster |
+| Aseprite save, longest frame gap 2160 × 4 | 2.10 s | 56.0 ms (99.4) | 0.027 [0.023, 0.034] | faster |
+| Autosave 2160 × 1, edit to commit | 1.38 s | 957 ms | 0.69 [0.69, 0.70] | faster |
+| Autosave 2160 × 1, longest frame gap | 949 ms | 25.1 ms (32.7) | 0.026 [0.025, 0.028] | faster |
+
+- Saving no longer freezes the page. Before, an Aseprite save or an autosave of a 4K document blocked the main thread for its whole length (2.1 s and 0.95 s). The after build compresses in slices of at most about 8 ms and yields between them, with native base64 where the browser has it ([13](13-load-paths.md)); its longest frame gap during the same work is 25–56 ms.
+- Project files load 1.4–2.7× faster and save 1.8–6× faster.
+- Opening a single image changed little, since the browser does the decoding: PNG and JPEG at 1080 are 9–15% faster, and the other rows are within noise. The GIF 4K row leans slower (1.11, 1 of 7 rounds faster) but is not significant; see "Regressions" in the summary.
+
+### UI events on a 64 × 64 document
+
+20 rounds each. The sample is the script per event; the secondary is the main-thread work in the two frames after it.
+
+| Event | Before | After | Ratio [95% CI] | Verdict | Frame work, before → after |
+| --- | ---: | ---: | --- | --- | --- |
+| Layer select | 2.26 ms (4.89) | 0.21 ms (0.55) | 0.091 [0.067, 0.12] | faster, 20/20 | 1.05 → 0.77 ms, 0.73, faster |
+| Layer visibility | 2.35 ms (5.72) | 0.35 ms (0.85) | 0.15 [0.11, 0.17] | faster, 20/20 | 2.12 → 2.28 ms, 1.07, n.s. |
+| Frame step | 1.90 ms (7.41) | 0.40 ms (1.31) | 0.21 [0.18, 0.23] | faster, 20/20 | 1.90 → 1.42 ms, 0.75, n.s. |
+| Color change | 1.99 ms (5.15) | 0.75 ms (2.10) | 0.37 [0.35, 0.40] | faster, 20/20 | 1.04 → 0.97 ms, 0.94, n.s. |
+| Tool switch | 3.40 ms (6.16) | 3.69 ms (7.49) | 1.09 [0.81, 1.35] | not significant (MDE ±44%) | 3.86 → 1.71 ms, 0.44, faster |
+| Host status update | 0.65 ms (2.24) | 0.62 ms (2.20) | 0.95 [0.92, 1.06] | not significant | 0.56 → 0.57 ms, n.s. |
+| Color picker drag | 0.085 ms (1.46) | 0.095 ms (0.72) | 1.12 [0.91, 1.37] | not significant | 0.38 → 0.32 ms, 0.85, n.s. |
+| Picking the color already selected | 2.18 ms (6.23) | 0.29 ms (0.78) | 0.14 [0.12, 0.16] | faster, 20/20 | 1.27 → 1.20 ms, 0.94, n.s. |
+
+- The tool switch run fell into the power-state bursts described under Method: both builds swung between about 1.5 and 6 ms, so its MDE is ±44%. The after build's frame work after a switch is less than half the before build's, so the switch is not slower in total.
+- The zen-mode tool switch was not compared: `ca0823c` has no zen mode, so the variant fails on it.
+- Leak check, 50 mounts and removals on 3 pages each (`ui-leaks-*`): neither build grows. DOM nodes and listeners stay at the count of one or two editors the collector has not reclaimed yet, and the JS heap after 50 cycles is 0.68 MiB (before) and 0.92 MiB (after) above the first cycle, flat from cycle 25 on. A mount and removal cycle takes 10.2 ms before and 15.6 ms after (WebGL 2 context creation and teardown, as in the warm mount above).
+
+### Mobile simulation
+
+390 × 844 at DPR 3 with a touch screen and touch pointer events, CPU throttled 4× and 6×. The after build drew with WebGL 2 in every run. 5–8 rounds per run (`*-mobile-4x`, `*-mobile-6x`).
+
+| Path | 4×: before → after | Ratio [95% CI] | Verdict | 6×: before → after | Ratio [95% CI] | Verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| App cold start | 504 → 418 ms | 0.83 [0.81, 0.85] | faster | 574 → 468 ms | 0.82 [0.80, 0.83] | faster |
+| Element cold mount | 612 → 518 ms | 0.85 [0.84, 0.85] | faster | 682 → 580 ms | 0.85 [0.82, 0.87] | faster |
+| First input, warm | 117 (199) → 91.7 (266) ms | 0.79 [0.67, 0.98] | not significant | 184 (271) → 171 (209) ms | 0.93 [0.81, 1.00] | not significant |
+| First input, frame work after the dot | 24.3 → 6.58 ms | 0.27 [0.22, 0.31] | not significant | 26.4 → 38.1 ms | 1.44 [1.26, 1.76] | **slower** |
+| HD stroke 1080 × 8, dispatch per move | 0.42 → 0.59 ms | 1.43 [1.35, 1.51] | **slower** | 0.42 → 0.60 ms | 1.43 [1.02, 1.47] | not significant |
+| HD stroke 1080 × 8, work per frame | 2.01 → 1.81 ms | 0.90 [0.82, 0.99] | faster | 2.51 → 2.00 ms | 0.80 [0.71, 0.84] | faster |
+| HD stroke 2160 × 8, dispatch per move | 0.39 → 0.41 ms | 1.05 [1.03, 1.11] | **slower** | 0.58 → 0.63 ms | 1.07 [1.05, 1.46] | not significant |
+| HD stroke 2160 × 8, work per frame | 2.21 (7.86) → 1.27 (3.20) ms | 0.58 [0.55, 0.69] | faster | 3.02 (12.7) → 2.22 (4.45) ms | 0.73 [0.67, 0.78] | faster |
+| HD pan 1080 × 8, work per frame | 0.97 → 1.23 ms | 1.27 [1.17, 1.71] | **slower** | 1.44 → 1.57 ms | 1.09 [0.82, 1.30] | not significant |
+| HD pan 2160 × 8, work per frame | 0.99 → 1.19 ms | 1.21 [1.08, 1.38] | **slower** | 1.62 → 1.82 ms | 1.12 [1.04, 1.31] | not significant |
+| Frame step 1080, back to back | 69.0 → 48.9 ms | 0.71 [0.65, 0.73] | faster | 118 → 70.4 ms | 0.60 [0.54, 0.63] | faster |
+| Frame step 2160, back to back | 238 → 161 ms | 0.68 [0.65, 0.69] | faster | 317 → 247 ms | 0.78 [0.77, 0.79] | faster |
+| Frame step 1080, 400 ms apart | 82.4 → 17.6 ms | 0.21 [0.19, 0.24] | faster | 123 → 21.8 ms | 0.18 [0.17, 0.18] | faster |
+| Frame step 2160, 400 ms apart | 216 → 21.6 ms (p95 179) | 0.100 [0.085, 0.11] | faster | 366 → 28.8 ms (p95 288) | 0.079 [0.072, 0.089] | faster |
+| Frame step 2160, synchronous part, back to back | 14.4 (271) → 1.85 (16.2) ms | 0.13 | faster | 310 → 2.82 ms | 0.009 [0.009, 0.010] | faster |
+| Open PNG 2160 | 527 → 461 ms | 0.87 [0.86, 0.92] | faster | 799 → 708 ms | 0.89 [0.86, 0.95] | not significant |
+| Project load 1080 × 4 | 1.20 s → 406 ms | 0.34 [0.34, 0.34] | faster | 2.20 s → 681 ms | 0.31 [0.30, 0.31] | faster |
+| Project load 2160 × 1 | 924 → 362 ms | 0.39 [0.39, 0.39] | faster | 1.49 s → 516 ms | 0.35 [0.30, 0.36] | faster |
+| Autosave 2160 × 1, edit to commit | 4.55 s → 1.15 s | 0.25 [0.25, 0.25] | faster | 7.43 s → 1.37 s | 0.18 [0.18, 0.20] | faster |
+| Autosave 2160 × 1, longest frame gap | 3.80 s → 37.6 ms | 0.010 [0.010, 0.012] | faster | 6.81 s → 65.8 ms | 0.010 [0.009, 0.011] | faster |
+| Tool switch, 64 × 64 | 10.9 → 9.42 ms | 0.86 [0.80, 0.88] | faster | 22.2 → 20.1 ms | 0.91 [0.81, 1.03] | not significant |
+| Tool switch, frame work | 2.22 (18.0) → 2.02 (2.67) ms | 0.91 [0.81, 0.95] | faster | 4.09 (41.0) → 3.45 (5.45) ms | 0.84 [0.76, 0.99] | faster |
+
+- On a slow main thread the gains grow. A 4K autosave froze the simulated low-end phone for 6.8 s before and for at most 66 ms after; edit to commit went from 7.4 s to 1.4 s. Project loads are about 3× faster, and frame steps are faster even back to back, because the after build's compositor does less main-thread work per frame.
+- The p95 of the 4K frame step with a 400 ms gap (179 and 288 ms) is the first step on each page, before the prefetch has run; the median is the steady state.
+- Strokes on a large image cost the phone 10–42% less main-thread work per frame. The dispatch per move is 0.02–0.18 ms longer (see "Regressions" in the summary).
+- Panning costs 21–27% more main-thread work per frame at 4× (significant) and 9–12% more at 6× (not significant), unlike the desktop, where the after build's pan work was 8–10% lower. The cause was not isolated in this campaign. At DPR 3 the 390 × 844 viewport is about 3.0 million device pixels against 1.3 million on the desktop, so per-frame costs that scale with the canvas (the WebGL 2 draw and the overlay) weigh more; a profile on a real phone in round 2 should settle it.
+- The frame work after the first dot disagrees between 4× (0.27, lower) and 6× (1.44, higher). Both runs had 6 rounds with wide p95s. The likely source is one-time WebGL 2 setup (program link, first texture uploads) landing either before or after the dot depending on timing, but this was not confirmed.
+
+### Backends (after build only)
+
+The after build's three backends head to head in branded Edge 158 (`ui-vp-backend`, `*-backends-1x` and `*-backends-4x`), forced with `?renderer=`; every run drew with the backend it asked for. The sample is the main-thread work of one animation frame during the operation (input, the viewport draw, style, layout, paint record), on a one-layer full-coverage image at 1440 × 900, DPR 1. GPU work is asynchronous and shows only in the frame intervals. 7 rounds, 16 comparisons per run. Ratios are against Canvas 2D.
+
+| Operation | Canvas 2D, 1× | WebGL 2 | WebGPU | Canvas 2D, 4× | WebGL 2 | WebGPU |
+| --- | ---: | --- | --- | ---: | --- | --- |
+| Stroke, 1080 | 0.43 ms | 1.21 [0.91, 1.53] | 1.05 [0.79, 1.34] | 1.62 ms | 1.00 [0.95, 1.02] | 1.13 [1.10, 1.20] |
+| Stroke, 2160 | 0.79 ms | 0.80 [0.63, 1.00] | 0.87 [0.81, 0.93] | 2.00 ms | 0.90 [0.85, 0.97] | 1.01 [1.00, 1.09] |
+| Overlay only, 1080 | 0.30 ms | 0.88 [0.74, 1.03] | 0.80 [0.66, 1.00] | 0.98 ms | 0.91 [0.87, 0.96] | 0.97 [0.86, 1.03] |
+| Overlay only, 2160 | 0.27 ms | 1.06 [0.90, 1.17] | 0.98 [0.73, 1.18] | 1.00 ms | 0.82 [0.80, 0.94] | 0.84 [0.81, 0.98] |
+| Pan, 1080 | 0.27 ms | 1.04 [0.81, 1.24] | 1.20 [1.05, 1.40] | 1.00 ms | 0.96 [0.84, 0.99] | 0.97 [0.89, 0.99] |
+| Pan, 2160 | 0.28 ms | 1.03 [0.82, 1.16] | 0.97 [0.71, 1.22] | 0.82 ms | 1.00 [0.84, 1.22] | 0.99 [0.84, 1.07] |
+| Zoom, 1080 | 1.21 ms | 1.04 [0.71, 1.50] | 1.10 [0.82, 1.59] | 3.01 ms | 1.00 [0.96, 1.05] | 0.96 [0.94, 1.02] |
+| Zoom, 2160 | 0.86 ms | 1.34 [0.85, 1.82] | 1.17 [0.87, 1.44] | 2.04 ms | 0.99 [0.76, 1.17] | 0.91 [0.82, 1.06] |
+
+- No comparison is significant after Holm, at 1× or 4×. At 1× the MDEs are ±10–72% because the per-frame work is a fraction of a millisecond; at 4× they are ±6–36%. Some CIs exclude 1 (the WebGPU stroke at 4×, 1.13, and WebGL 2's overlay frames at 4×, 0.82–0.91), which hints at small differences that more rounds could confirm.
+- Frame pacing was identical: the median frame interval was 16.6 ms and the p95 17.1–17.9 ms for every backend and operation at 4×.
+- So on this machine the backend choice does not change the main-thread cost of a frame in a way this campaign can detect. Where the after build is faster than the before build, the gain comes mostly from work shared by all three backends (the compositor, caches and the time-sliced recomposite), which matches the after build's forced Canvas 2D runs above. The GPU backends' own advantage, GPU-side compositing of large images, is not visible in main-thread time; measuring it needs GPU timing or real devices ([16](16-round-2-plan.md)).
+
+### Memory
+
+`bench/browser/ui-hd-memory.mjs` (`ui-hd-memory-*` in `bench/results/final/`) opens one editor in a fresh browser per document (Playwright's Chromium, `--gpu hardware`, 1440 × 900), adopts a full-coverage document and reads memory at checkpoints: the blank editor, after the document is presented, after a 120-move pencil stroke, after a frame step (`.`), after 2 s idle, and after a layer visibility toggle. Each reading follows 3 forced garbage collections, two frames and 300 ms. One run per build and backend; memory doesn't vary like timing, and repeated probes agreed to within 0.6 MiB.
+
+What is counted:
+
+- **Buffers:** ArrayBuffer backing stores from CDP `Runtime.getHeapUsage`: the cels, history, composites and the after build's render caches, which are typed arrays. The JS heap from the same call stayed under 2 MiB in every build and is left out of the table.
+- **GPU:** the dedicated video memory of the browser's GPU process, from the Windows "GPU Process Memory" counters. It covers WebGL 2 and WebGPU textures, GPU-accelerated Canvas 2D backing stores, the compositor's tiles and the swap chain.
+- **Renderer:** private bytes of the browser's renderer processes. It includes the buffers and heap, plus software canvas backing stores, decoded images and Skia's caches.
+- Not counted: the browser and utility processes, and driver memory outside the GPU process's counters. `performance.measureUserAgentSpecificMemory()` was not used: Chromium's implementation reports JavaScript memory, not GPU textures or canvas backing stores, so it would miss the caches in question.
+
+Buffers and GPU are MiB above the blank editor. "At the end" is after the idle period on two-frame documents and after the toggle on the one-frame document. The total is renderer plus GPU there, in absolute MiB.
+
+| Document (cel data) | Build | Buffers after open | Buffers at the end | GPU after open | GPU at the end | Total at the end |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1920 × 1080 × 8 layers × 2 frames (126.6) | before | 134.5 | 134.9 | 55.9 | 69.9 | 293 |
+| | after, WebGL 2 | 150.3 | 150.7 | 90.6 | 103.7 | 355 (+21%) |
+| | after, canvas2d | 150.3 | 150.7 | 61.5 | 74.6 | 326 (+11%) |
+| 3840 × 2160 × 8 layers × 1 frame (253.1) | before | 284.8 | 285.5 | 64.3 | 78.3 | 453 |
+| | after, WebGL 2 | 316.4 | 317.2 | 123.1 | 137.2 | 555 (+23%) |
+| | after, canvas2d | 316.4 | 317.2 | 70.0 | 81.9 | 501 (+11%) |
+| 3840 × 2160 × 8 layers × 2 frames (506.3) | before | 537.9 | 538.7 | 79.2 | 93.7 | 722 |
+| | after, WebGL 2 | 601.2 | 602.0 | 137.8 | 151.5 | 856 (+19%) |
+| | after, canvas2d | 601.2 | 602.0 | 85.0 | 98.1 | 802 (+11%) |
+
+- Above the cels, the before build holds one full-size RGBA composite (7.9 MiB at HD, 31.6 MiB at 4K). The after build holds two on a one-frame document (the composite and the below-active cache) and three on a two-frame document (plus the prefetched neighboring frame, which fits the 64 MiB prefetch cache). At 4K that is +31.6 and +63.3 MiB of buffers over the before build. The before build's 4K × 8 figure, 284.8 MiB, matches [06](06-ui-benchmarks.md).
+- The prefetch had already run by the "after open" reading, because the reading itself waits through idle frames. The frame step and the idle period add no buffers in either build. A stroke adds 0.4–0.8 MiB of history in both.
+- WebGL 2 holds 35–59 MiB more video memory than the before build after opening: the layer textures and composites it keeps on the GPU. The after build on Canvas 2D holds about 6 MiB more. The blank after-build editor also starts with about 12 MiB more video memory than the blank before-build editor, on either backend (63 against 51 MiB for the GPU process); the table's deltas leave that out and the totals include it. The first stroke adds 11–14 MiB in every build, which looks like browser compositor memory rather than the editor's.
+- Renderer private bytes track the buffers to within 11 MiB in every row, so no large cache hides outside the buffers in the page's process.
+- In total the after build uses 19–23% more memory than the before build with WebGL 2 (62–134 MiB) and 11% more with Canvas 2D (33–80 MiB). That memory buys the faster frame steps, layer toggles and strokes above. The after build frees the below-active cache and the prefetched frames when its page is hidden (`releaseCaches`), which this script does not exercise.
