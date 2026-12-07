@@ -150,6 +150,12 @@ function ordinal(n: number): string {
   return `${n}${teen ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
 }
 
+/** True when any pixel of RGBA `data` is not fully transparent. */
+function hasInk(data: ArrayLike<number>): boolean {
+  for (let i = 3; i < data.length; i += 4) if (data[i]) return true;
+  return false;
+}
+
 /** A result's pixels on a canvas of their own size (the preview and the strip scale it, unsmoothed). */
 function rasterCanvas(raster: { width: number; height: number; data: ArrayLike<number> }): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
@@ -911,7 +917,18 @@ class Surface implements AiSurface {
       const outcome = await handle.done;
       if (this.run !== run || this.destroyed) return;
       this.sources.set(outcome, source);
-      const added = outcome.output === "frames" ? [{ outcome, index: 0 }] : outcome.candidates.map((_, index) => ({ outcome, index }));
+      // A fully transparent result is never offered as a success (round 6 QA, F2): left out on arrival, and when
+      // nothing drawn is left, the empty-result message shows now, with what it cost, not later on Keep.
+      const drawn = (c?: AiRunOutcome["candidates"][number]) => !!c && hasInk(c.raster.data);
+      const added = outcome.output === "frames" ? (outcome.candidates.some(drawn) ? [{ outcome, index: 0 }] : [])
+        : outcome.candidates.flatMap((c, index) => (drawn(c) ? [{ outcome, index }] : []));
+      if (!added.length) {
+        this.phase = this.entries.length ? "results" : "idle";
+        this.fail({ code: "empty", message: failureMessage({ code: "empty" }, params.provider.label), ...(outcome.cost && { cost: outcome.cost }) }, params, true);
+        return;
+      }
+      const blank = outcome.output === "frames" ? 0 : outcome.candidates.length - added.length;
+      if (blank) this.host.notify(`${blank} of ${outcome.candidates.length} results came back empty and are left out.`);
       this.entries = [...this.entries, ...added].slice(-MAX_RESULTS);
       this.at = Math.max(0, this.entries.length - added.length);
       this.resetFrames();

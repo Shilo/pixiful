@@ -100,4 +100,28 @@ test.describe("Generate round 6 QA: must fix", () => {
     await page.keyboard.press("Control+z");
     await expect.poll(() => phase(page)).toBe("results");
   });
+
+  test("an empty (fully transparent) result is never offered: all empty says so at once, some empty are left out (F2)", async ({ page }) => {
+    const blank = pngBase64(32, 32, () => [0, 0, 0, 0]);
+    let images = [blank];
+    const seen = await start(page, (req) => {
+      if (req.method === "POST" && req.path.startsWith("api.pixellab.ai")) return { json: { images: images.map((base64) => ({ type: "base64", base64 })), usage: { usd: 0.008 } } };
+      return defaultReply(req);
+    });
+    const ed = shadow(page);
+    await generate(page, "a small blue gem");
+    await expect.poll(() => generations(seen).length).toBe(1);
+    // Said on arrival, with what it cost and a wording tip; nothing to Keep.
+    await expect(ed.locator(".ai-float-text")).toContainText("The result was empty.");
+    await expect(ed.locator(".ai-float-text")).toContainText("It cost 1¢.");
+    await expect(ed.getByRole("button", { name: "Keep" })).toHaveCount(0);
+    expect(await phase(page)).toBe("idle");
+    // Two back, one empty: only the drawn one is offered.
+    images = [blank, sprite(32, 32)];
+    await prompt(page).fill("a small red gem");
+    await prompt(page).press("Enter");
+    await expect(ed.getByRole("button", { name: "Keep" })).toBeVisible();
+    await expect(ed.locator(".ai-strip")).toHaveCount(0);
+    await expect(ed.locator(".ai-float")).toBeHidden();
+  });
 });
