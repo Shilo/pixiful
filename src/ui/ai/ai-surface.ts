@@ -104,6 +104,8 @@ interface Problem {
 const WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
 /** Lucide arrow-up: the run button's glyph on compact bars, so it never repeats the tool's wand beside it (round 6, D11). */
 const SEND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>';
+/** Lucide type: "Change the words" where a phone's results bar has no room for them (round 6 QA, M4). */
+const WORDS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>';
 /** How long a press on the count or a result must last to show the picture before (Before shows it at once). */
 const HOLD_MS = 350;
 /** Presses on Stop are ignored this long after a run starts (it stands where Generate was). */
@@ -190,6 +192,8 @@ class Surface implements AiSurface {
   /** "Describe what you want first.": said in the empty field's placeholder, in red. */
   private hint: string | null = null;
   private moreOpen = false;
+  /** A phone's results bar shows the words again for a reworded try, the results kept (round 6 QA, M4). */
+  private wording = false;
   /** Every result is open from the count: a sheet above the dock (compact) or a grid by the bar (wide). */
   private sheet = false;
   /** Frame results: the frame shown when stepping, and whether they loop. */
@@ -366,6 +370,8 @@ class Surface implements AiSurface {
       this.suggest?.close();
       this.syncGrow();
       this.input.scrollTop = 0;
+      // Left without sending: back to the results (a press on Generate lands first, and starts the run).
+      if (this.wording) window.setTimeout(() => this.endWording(), 250);
     });
     this.rest = h("span", { class: "ai-rest" });
     this.act = h("span", { class: "ai-act", role: "group", hidden: true });
@@ -1693,7 +1699,8 @@ class Surface implements AiSurface {
     const narrow = this.wasNarrow = this.narrow();
     this.input.hidden = noKey || mode === "none";
     this.input.readOnly = phase === "running";
-    this.bar.dataset.phase = noKey ? "nokey" : phase;
+    if (phase !== "results") this.wording = false;
+    this.bar.dataset.phase = noKey ? "nokey" : this.wording ? "words" : phase;
     // A run and its results never fold into the dock's launcher: the editor keeps the bar, Stop and Keep on screen (H1), out of the popover.
     const hold = this.active && (phase === "results" || phase === "running");
     this.host.app.classList.toggle("ai-hold", hold);
@@ -1799,8 +1806,14 @@ class Surface implements AiSurface {
       // A double click on Generate must start one paid run, not start and stop it: Stop ignores presses for its first 600 ms.
       parts.push(chip(), lp && lastFee(), h("button", { type: "button", class: "secondary ai-stop", "aria-label": "Stop", onclick: ((ev: MouseEvent) => void (ev.detail < 2 && run && performance.now() - run.started >= STOP_GUARD_MS && this.stop())) as EventListener, "data-tip": tip("Stop", undefined, "The provider may still bill for it") },
         h("span", { class: "ai-label" }, "Stop", ...slot())));
+    } else if (phase === "results" && this.wording) {
+      // The words and Generate, as when idle; the results stay on the canvas and in the count's sheet.
+      parts.push(feeEl(fee), go());
     } else if (phase === "results") {
       const frames = this.framesShown();
+      // Where the bar has no room for the words (a phone), this brings them back for another try; shown by the styles.
+      parts.push(h("button", { type: "button", class: "icon ai-reword", "aria-label": "Change the words", "data-tip": tip("Change the words", undefined, "The results stay"), html: WORDS,
+        onclick: () => this.startWording() }));
       const n = this.entries.length;
       const keepLabel = this.keepLabel();
       // Wide: the thumbnails sit by the bar, which keeps ‹ ›; compact: the count opens them as a sheet.
@@ -2317,6 +2330,21 @@ class Surface implements AiSurface {
     if (!art || !b) return null;
     const k = art.width / d.width;
     return new DOMRect(art.left + b.x * k, art.top + b.y * k, b.w * k, b.h * k);
+  }
+
+  private startWording(): void {
+    this.wording = true;
+    this.openSheet(false);
+    this.renderBar();
+    const t = this.input;
+    t.focus({ preventScroll: true });
+    t.setSelectionRange(t.value.length, t.value.length);
+  }
+
+  private endWording(): void {
+    if (!this.wording || this.destroyed || this.root().activeElement === this.input) return;
+    this.wording = false;
+    this.renderBar();
   }
 
   /** The sheet closes, and focus goes back to the count that opened it. */

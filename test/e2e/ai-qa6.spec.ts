@@ -100,12 +100,41 @@ test.describe("Generate round 6 QA: small embeds (touch)", () => {
       gate.open();
       await expect.poll(() => phase(page)).toBe("results");
       const results = await insideBar(page);
-      // No ‹ ›: the count opens the sheet; Discard is never a × (it reads as Deselect).
-      expect(results.map((c) => c.name.trim())).toEqual([expect.stringMatching(/^Result 2 of 2/), "Before", expect.stringMatching(/^Try again/), "Discard", "Keep"]);
+      // No ‹ ›: the count opens the sheet; Discard is never a × (it reads as Deselect). The words come back from
+      // "Change the words" (M4); under 340 px it takes Before's place (holding the count shows the picture before).
+      const before = width >= 340 ? ["Before"] : [];
+      expect(results.map((c) => c.name.trim())).toEqual(["Change the words", expect.stringMatching(/^Result 2 of 2/), ...before, expect.stringMatching(/^Try again/), "Discard", "Keep"]);
       for (const c of results) expect(Math.min(c.width, c.height), c.name).toBeGreaterThanOrEqual(44);
       if (width >= 320) await expect(ed.getByRole("button", { name: "Discard" })).toContainText("Discard");
     });
   }
+});
+
+test.describe("Generate round 6 QA: rewording on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  test("with results the words come back for another try, and the paid results stay (M4)", async ({ page }) => {
+    const seen = await start(page);
+    const ed = shadow(page);
+    await generate(page, "a red apple");
+    await ed.getByRole("button", { name: /^Try again/ }).tap();
+    await expect(ed.locator(".ai-count")).toHaveText("2/2");
+    await expect(prompt(page)).toBeHidden();
+    // Leaving the words unsent goes back to the results.
+    await ed.getByRole("button", { name: "Change the words" }).tap();
+    await expect(prompt(page)).toBeVisible();
+    await expect(prompt(page)).toBeFocused();
+    await prompt(page).evaluate((el) => (el as HTMLElement).blur());
+    await expect(prompt(page)).toBeHidden();
+    await expect(ed.locator(".ai-count")).toHaveText("2/2");
+    // A reworded try adds to them.
+    await ed.getByRole("button", { name: "Change the words" }).tap();
+    await prompt(page).fill("a green apple");
+    const before = generations(seen).length;
+    await ed.locator(".ai-go").tap();
+    await expect(ed.locator(".ai-count")).toHaveText("3/3");
+    expect(generations(seen).length).toBe(before + 1);
+    expect(generations(seen).at(-1)!.body).toContain("a green apple");
+  });
 });
 
 test.describe("Generate round 6 QA: phone targets", () => {

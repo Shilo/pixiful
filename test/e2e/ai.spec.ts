@@ -1852,8 +1852,9 @@ test.describe("Generate tool: the live PixelLab run", () => {
       const keep = bar.getByRole("button", { name: "Keep" });
       await expect(keep).toBeInViewport({ ratio: 1 });
       expect((await keep.boundingBox())!.width).toBeGreaterThanOrEqual(width > 300 ? 64 : 56);
-      // 44 px touch targets (round 6 QA, M1); Discard says its word where it fits (D9).
-      for (const name of ["Before", "Try again, ≈ 8–15¢", "Discard"]) {
+      // 44 px touch targets (round 6 QA, M1); Discard says its word where it fits (D9). Under 340 px "Change the words"
+      // takes Before's place (round 6 QA, M4; holding the count shows the picture before).
+      for (const name of [width > 340 ? "Before" : "Change the words", "Try again, ≈ 8–15¢", "Discard"]) {
         const b = (await bar.getByRole("button", { name, exact: true }).boundingBox())!;
         expect(Math.round(Math.min(b.width, b.height))).toBe(44);
       }

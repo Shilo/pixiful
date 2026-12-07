@@ -105,6 +105,7 @@ const AI_STYLES = /* css */ `
 @keyframes pe-ai-spin { to { rotate: 1turn; } }
 /* Results: ‹ 1 of 3 ›, Before, Try again, Discard and Keep. */
 .ai-bar[data-phase="results"] { gap: 4px; }
+.ai-reword { display: none; }
 /* The words wait while it runs or results show (they can't change them), so they give way to the labels that can't shorten and the buttons. */
 .ai-bar:is([data-phase="results"], [data-phase="running"]) .ai-prompt { min-inline-size: min(120px, 100%); }
 .ai-nav { display: inline-flex; align-items: center; flex: none; }
@@ -218,6 +219,8 @@ const AI_STYLES = /* css */ `
   /* Results live in the bar alone: ‹ n of N ›, Before, Try again, Discard and Keep, never the words (ruling 1), centered so both ends match.
      One result has no ‹ ›: the words keep the room, as on a wide bar. */
   .app:not(.ctx-top) .ai-bar[data-phase="results"]:has(.ai-nav) .ai-prompt { display: none; }
+  /* In their place, a button that brings them back for a reworded try, the results kept (round 6 QA, M4). */
+  .app:not(.ctx-top) .ai-bar[data-phase="results"]:has(.ai-nav:not(.ai-frames)) .ai-reword { display: inline-flex; }
   .app:not(.ctx-top) .ai-bar[data-phase="results"] { justify-content: center; }
   /* An error beside the field shrinks first: the words being fixed stay readable. */
   .app:not(.ctx-top) .ai-status { flex: 0 1 auto; max-width: none; }
@@ -240,8 +243,14 @@ const AI_STYLES = /* css */ `
   .app:not(.ctx-top) .ai-bar[data-phase="running"]:has(> .ai-act:not([hidden])) .ai-prompt { display: none; }
   .app:not(.ctx-top) .ai-bar:has(> .ai-act:not([hidden])) .ai-go { margin-inline-start: auto; }
 }
+/* Under 340 px five 44 px targets are all that fit: with results to page, Before gives its place to the words
+   (holding the count shows the picture before, as Before does; round 6 QA, M4). */
+@container pe (max-width: 340px) {
+  .app:not(.ctx-top) .ai-bar[data-phase="results"]:has(.ai-nav:not(.ai-frames)) .ai-before { display: none; }
+}
 @container pe (max-width: 300px) {
   .app:not(.ctx-top) .ai-bar[data-phase="results"] .ai-prompt { display: none; }
+  .app:not(.ctx-top) .ai-bar[data-phase="results"]:not(:has(.ai-frames)) .ai-reword { display: inline-flex; }
   /* The five 44 px targets fit inside the capsule's round ends (round 6 QA, H1). */
   .app:not(.ctx-top) .ai-bar[data-phase="results"] { gap: 2px; }
   .app:not(.ctx-top) .ai-bar .ai-keep { min-width: 56px; }
