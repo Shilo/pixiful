@@ -113,6 +113,8 @@ describe("PixelLab models", () => {
     const a = (id: string, m = 0) => models[m].actions.find((x: any) => x.id === id);
     expect(a("resize").size).toBe("options");
     expect(a("edit-frames").input).toBe("frames");
+    // Actions that draw something new add a layer; the others change the art in place.
+    expect(models[0].actions.filter((x: any) => x.commit === "new-layer").map((x: any) => x.id)).toEqual(["match-style", "normal-map"]);
     expect(a("edit-frames").limits).toEqual({ maxWidth: 256, maxHeight: 256 });
     // Every action the editor's id table doesn't know names its group.
     for (const id of ["animate-long", "fill-between", "copy-look", "reduce-colors-frames"]) expect(a(id).group).toBe("Frames");

@@ -253,7 +253,8 @@ const ACTIONS: readonly AiActionInfo[] = [
   {
     id: "match-style",
     label: "Draw in this style",
-    description: "Draws something new in the style of the image.",
+    description: "Draws something new in the style of the image, on a new layer.",
+    commit: "new-layer",
     input: "image",
     prompt: "required",
     promptHint: "What to draw in this style",
