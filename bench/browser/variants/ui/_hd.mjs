@@ -7,7 +7,7 @@
 // workspace with adoptDocument (the path a re-inserted element uses). Serializing a
 // 3840x2160x8 project for loadProject takes about 37 s, which is why this does not
 // use the public project path; update here if the refactor renames adoptDocument.
-import { defineUiVariant, loadLib, libUrl, mountEditor, nextFrame, nextTask, pointer, settle, stage, workspace, mutationCounter, installProfiler, docToClient } from "./_editor.mjs";
+import { defineUiVariant, loadLib, libUrl, mountEditor, nextFrame, nextTask, pointer, settle, stage, workspace, mutationCounter, installProfiler, docToClient, rendererOf, rendererQuery, usePointer } from "./_editor.mjs";
 
 export const RES = { 1080: [1920, 1080], 2160: [3840, 2160] };
 
@@ -46,10 +46,11 @@ export async function adoptHd(el, { res = 1080, layers = 1, frames = 1 } = {}) {
 
 const hdParams = (p) => ({ res: Number(p.res ?? 1080), layers: Number(p.layers ?? 1), frames: Number(p.frames ?? 1) });
 
-/** Mounts a blank editor, adopts the HD document, then runs `prepare`. */
+/** Mounts a blank editor (on the backend the variant query ?renderer= asks for), adopts the HD document, then runs `prepare`. */
 export async function setupHd(moduleUrl, params, ctx, prepare) {
+  usePointer(params);
   const { lib } = await loadLib(libUrl(moduleUrl, params));
-  const el = await mountEditor(lib, ctx.root);
+  const el = await mountEditor(lib, ctx.root, { renderer: rendererQuery(moduleUrl) });
   const s = Object.assign(ctx.state, { el, canvas: stage(el), i: 0 });
   Object.assign(s, await adoptHd(el, hdParams(params)));
   await prepare?.(s, params);
@@ -120,7 +121,7 @@ export async function rafDrag(s, { moves = 120, path, button = 1 }) {
   s.profiler?.end();
   pointer(s.canvas, "pointerup", pts[moves].x, pts[moves].y, 0);
   await settle(2);
-  const metrics = { events: moves, interval, work, writes };
+  const metrics = { events: moves, interval, work, writes, renderer: rendererOf(s.el) };
   if (s.profiler) metrics.profile = s.profiler.snapshot();
   return { samples: move, metrics };
 }

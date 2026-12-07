@@ -7,11 +7,12 @@
 // default document (the click must make the document dirty).
 // metrics: readyMs (editor ready), entryMs (main entry script response end), mountChunkMs
 // (editor chunk response end), requests (resource entries).
-import { appUrl, clearRecovery, click, frameIn, iframe, taskIn, toParentClock, until } from "./_load.mjs";
+import { appUrl, clearRecovery, click, frameIn, iframe, rendererOf, taskIn, toParentClock, until, usePointer } from "./_load.mjs";
 
 export const meta = { description: "Standalone app cold start to first pencil input" };
 
 export async function setup(params, ctx) {
+  usePointer(params);
   ctx.state.url = new URL(appUrl(import.meta.url), location.href).href;
 }
 
@@ -33,6 +34,7 @@ async function once(ctx, i) {
     await taskIn(win);
     const total = performance.now() - t0;
     if (!el.dirty) throw new Error("The pencil click did not change the document");
+    const renderer = rendererOf(el);
     const nav = win.performance.getEntriesByType("navigation")[0];
     const res = win.performance.getEntriesByType("resource");
     const end = (re) => {
@@ -40,7 +42,7 @@ async function once(ctx, i) {
       return e ? toParentClock(win, e.responseEnd) - t0 : NaN;
     };
     return {
-      total, readyMs,
+      total, readyMs, renderer,
       docMs: nav ? toParentClock(win, nav.responseEnd) - t0 : NaN,
       entryMs: end(/assets\/index-[^/]*\.js/),
       mountChunkMs: end(/assets\/mount-[^/]*\.js/),
@@ -54,7 +56,7 @@ async function once(ctx, i) {
 
 export async function run(n, ctx) {
   const samples = [];
-  const metrics = { readyMs: [], docMs: [], entryMs: [], mountChunkMs: [], requests: [], waterfall: [] };
+  const metrics = { readyMs: [], docMs: [], entryMs: [], mountChunkMs: [], requests: [], waterfall: [], renderer: [] };
   for (let i = 0; i < n; i++) {
     const r = await once(ctx, i);
     samples.push(r.total);

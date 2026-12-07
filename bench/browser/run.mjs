@@ -48,6 +48,7 @@ Environment
                             budget's connection (10 Mbit/s down, 2 Mbit/s up, 80 ms RTT). Chromium only.
   --viewport WxH            Page size (default 1280x800)
   --dpr N                   Device scale factor of the page (default 1)
+  --touch                   Emulate a touch screen (browser context hasTouch; pointer: coarse)
   --vite                    Serve through Vite so variants can import src/**/*.ts
   --memory                  Record performance.measureUserAgentSpecificMemory after trials
   --port N                  Server port (default: PE_BENCH_PORT, else a free port)
@@ -82,6 +83,7 @@ const { values: opt } = parseArgs({
     network: { type: "string" },
     viewport: { type: "string" },
     dpr: { type: "string" },
+    touch: { type: "boolean" },
     vite: { type: "boolean" },
     memory: { type: "boolean" },
     port: { type: "string" },
@@ -158,6 +160,7 @@ const cfg = {
   unthrottledSetup: scenario.unthrottledSetup ?? false,
   gpu: opt.gpu ?? scenario.gpu ?? "default",
   dpr: num(opt.dpr, scenario.dpr ?? 1),
+  touch: opt.touch ?? scenario.touch ?? false,
   viewport: (() => {
     const [w, h] = (opt.viewport ?? scenario.viewport ?? "1280x800").split("x").map(Number);
     return { width: w, height: h };
@@ -256,7 +259,7 @@ async function launch() {
   }
   args.push(...(opt["browser-arg"] ?? []));
   const browser = await type.launch({ headless: !opt.headed, args, ...(opt.channel ? { channel: opt.channel } : {}) });
-  const context = await browser.newContext({ viewport: cfg.viewport, deviceScaleFactor: cfg.dpr });
+  const context = await browser.newContext({ viewport: cfg.viewport, deviceScaleFactor: cfg.dpr, ...(cfg.touch ? { hasTouch: true } : {}) });
   return { browser, context, args };
 }
 
@@ -382,7 +385,7 @@ for (const [pi, params] of paramSets.entries()) {
         await p.page.evaluate(() => window.__bench.teardown());
         const cdp = before && after ? Object.fromEntries(CDP_KEYS.map((k) => [k, k === "JSHeapUsedSize" || k === "Nodes" ? after[k] : after[k] - before[k]])) : null;
         v.rounds.push(res.samples);
-        v.roundInfo.push({ round: r, setupMs, custom: res.custom, metrics: res.metrics, loaf: res.loaf, cdp, memory, errors: p.errors.splice(0) });
+        v.roundInfo.push({ round: r, setupMs, custom: res.custom, metrics: res.metrics, loaf: res.loaf, info: res.info, cdp, memory, errors: p.errors.splice(0) });
       } catch (e) {
         v.error = String(e?.message ?? e).split("\n")[0];
         console.warn(`  ${v.label}: ${v.error} (skipping this variant)`);
@@ -438,7 +441,7 @@ if (scenario.description) lines.push(scenario.description, "");
 lines.push(
   `- Date: ${env.date}`,
   `- Host: ${env.host.platform} ${env.host.release} ${env.host.arch}, ${env.host.cpu} (${env.host.cores} logical), ${env.host.totalMemGiB} GiB, Node ${env.host.node}`,
-  `- Browser: ${env.browser.name} ${env.browser.version}${env.browser.channel ? ` (${env.browser.channel})` : ""}, ${env.browser.headless ? "headless" : "headed"}, GPU preset \`${cfg.gpu}\`, CPU throttle ${cfg.cpuThrottle}x${cfg.unthrottledSetup ? " (setup at 1x)" : ""}, network ${cfg.network}, viewport ${cfg.viewport.width}x${cfg.viewport.height} @ dpr ${cfg.dpr}`,
+  `- Browser: ${env.browser.name} ${env.browser.version}${env.browser.channel ? ` (${env.browser.channel})` : ""}, ${env.browser.headless ? "headless" : "headed"}, GPU preset \`${cfg.gpu}\`, CPU throttle ${cfg.cpuThrottle}x${cfg.unthrottledSetup ? " (setup at 1x)" : ""}, network ${cfg.network}, viewport ${cfg.viewport.width}x${cfg.viewport.height} @ dpr ${cfg.dpr}${cfg.touch ? ", touch screen" : ""}`,
   `- WebGL2: ${env.page.gpu.webgl2?.renderer ?? "unavailable"}; WebGPU: ${env.page.gpu.webgpu?.adapter === null ? "no adapter" : env.page.gpu.webgpu ? [env.page.gpu.webgpu.vendor, env.page.gpu.webgpu.architecture, env.page.gpu.webgpu.description].filter(Boolean).join(" ") || "adapter without info" : "unavailable"}${env.page.gpu.webgpu?.isFallbackAdapter ? " (fallback adapter)" : ""}`,
   `- Timer: cross-origin isolated ${env.page.crossOriginIsolated}, resolution ${fmt(env.page.timerResolutionMs * 1000)} us`,
   `- Design: ${cfg.rounds} interleaved rounds (random order per round, fresh page per variant run${cfg.reusePage ? " disabled" : ""}), ${cfg.warmup} warmup + ${cfg.trials} timed trials per variant per round, seed ${cfg.seed}`,
@@ -475,6 +478,13 @@ for (const run of runs) {
     }
     lines.push("");
   }
+  // The backend each variant's editor drew with (its own metrics.renderer, else the editors still
+  // mounted after the trials); "unset" is a build without render backends, which draws with Canvas 2D.
+  const used = run.variants.map((v) => {
+    const seen = new Set(v.roundInfo.flatMap((i) => [i.metrics?.renderer, i.info?.renderers].flat(Infinity)).filter((x) => typeof x === "string"));
+    return seen.size ? `${v.label}: ${[...seen].join(", ")}` : null;
+  }).filter(Boolean);
+  if (used.length) lines.push(`Renderer used: ${used.join("; ")}.`, "");
   const calib = run.roundLoad.map((l) => l.calibrationMs).filter(Number.isFinite);
   const busy = run.roundLoad.map((l) => l.hostCpuBusy);
   const cm = medianOf(calib);

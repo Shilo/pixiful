@@ -5,6 +5,14 @@
 // `npm run build:lib` first). Point a variant at another build with a query on
 // the variant name, e.g. --variants "ui/tool-switch?lib=/bench/browser/builds/ca0823c/index.js,ui/tool-switch"
 // for an interleaved before/after comparison. core.js is loaded from the same folder.
+// More options on the variant name or as params (docs/research/stack-refactor/18-before-after.md):
+//   ?renderer=canvas2d|webgl2|webgpu  the `pixiful-renderer` localStorage override, set only while
+//                    the editor mounts (builds without render backends ignore it; setup throws if
+//                    the editor draws with another backend)
+//   pointer=touch    synthetic pointer events of type "touch" instead of "mouse"
+//   sample=shown     state events: the sample is the wall time until the new picture is complete and
+//                    presented (untilPresented), not the script time; for time-sliced recomposites
+//   gap=<ms>         state events: idle time before each event (untimed), e.g. for idle prefetch
 //
 // Per event the helpers record:
 //   script ms  performance.now() around the synchronous dispatch plus the
@@ -70,20 +78,38 @@ export async function makeProject(core, { size = 64, layers = 1, frames = 1, pat
 
 // ---------------------------------------------------------------- mounting
 
+/** The `?renderer=` query on a variant name (a render backend to force), or null. */
+export const rendererQuery = (moduleUrl) => new URL(moduleUrl).searchParams.get("renderer");
+
+/** The backend an editor draws with (the stage's data-renderer), or "unset" for builds without render backends (Canvas 2D only). */
+export const rendererOf = (el) => el?.shadowRoot?.querySelector(".stage")?.dataset.renderer ?? "unset";
+
 /**
  * Mounts <pixiful-editor> filling `root` and resolves once ready.
  * Synthetic pointer events have no active pointer to capture, so capture
  * calls on the stage canvas are made non-throwing (they are no-ops for the
  * measured work).
+ * renderer: a backend to force through the `pixiful-renderer` localStorage override, which the
+ * viewport reads once when it is built. It is removed again once the editor is ready, so it never
+ * leaks into the next page of the same browser context.
  */
-export async function mountEditor(lib, root, { project, options = {} } = {}) {
+export async function mountEditor(lib, root, { project, options = {}, renderer = null } = {}) {
   const el = document.createElement("pixiful-editor");
   el.options = options;
   el.style.cssText = "display:block;width:100%;height:100%";
-  root.append(el);
-  await el.ready;
+  if (renderer) localStorage.setItem("pixiful-renderer", renderer);
+  try {
+    root.append(el);
+    await el.ready;
+  } finally {
+    if (renderer) localStorage.removeItem("pixiful-renderer");
+  }
   if (project) await el.loadProject(project);
   await settle();
+  // WebGPU swaps in later from its WebGL 2 stand-in (ui/vp-backend waits for it).
+  if (renderer && renderer !== "webgpu" && renderer !== "auto" && rendererOf(el) !== "unset" && rendererOf(el) !== renderer) {
+    throw new Error(`asked for renderer ${renderer}, editor uses ${rendererOf(el)}`);
+  }
   return el;
 }
 
@@ -137,8 +163,33 @@ export async function settle(frames = 3) {
   }
 }
 
+/**
+ * Waits until the editor has presented the current document: one animation frame and a task after
+ * it, then more frames while a time-sliced full recomposite is still running (the art is complete).
+ * Depends on the viewport's private `source.busy` (`frameSource.busy` in some builds). A build
+ * without it composites inside the first frame's draw, so it gets the same single frame: an extra
+ * frame there would add about one frame interval to that build only.
+ */
+export async function untilPresented(el, maxFrames = 2000) {
+  const vp = el.ws?.viewport;
+  const busy = () => vp?.source?.busy ?? vp?.frameSource?.busy ?? false;
+  await nextFrame();
+  await nextTask();
+  for (let i = 0; i < maxFrames && busy(); i++) {
+    await nextFrame();
+    await nextTask();
+  }
+}
+
+let pointerKind = "mouse";
+/** Pointer type of the synthetic pointer events: params.pointer = "touch" (mobile runs) or "mouse" (default). */
+export function usePointer(params) {
+  pointerKind = params?.pointer === "touch" ? "touch" : "mouse";
+}
+export const pointerType = () => pointerKind;
+
 export function pointer(target, type, x, y, buttons = type === "pointerup" ? 0 : 1) {
-  const init = { clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true, button: type === "pointermove" ? -1 : 0, buttons, bubbles: true, composed: true, cancelable: true };
+  const init = { clientX: x, clientY: y, pointerId: 1, pointerType: pointerKind, isPrimary: true, button: type === "pointermove" ? -1 : 0, buttons, bubbles: true, composed: true, cancelable: true };
   target.dispatchEvent(new PointerEvent(type, init));
 }
 
@@ -167,8 +218,20 @@ export function mutationCounter(el) {
  * Measures one event. `fire` runs synchronously (it may return a promise for
  * async host calls, which is awaited inside the script window).
  */
-export async function measureEvent(fire, { counter, frames = 2, profiler } = {}) {
+export async function measureEvent(fire, { counter, frames = 2, profiler, shown } = {}) {
   counter?.take();
+  if (shown) {
+    // Wall time from the event until the new picture is complete and presented. scriptMs is the
+    // synchronous part (dispatch and microtasks), kept as a metric.
+    const t0 = now();
+    const r = fire();
+    if (r && typeof r.then === "function") await r;
+    await nextTask();
+    const scriptMs = now() - t0;
+    const writes = counter?.take() ?? 0;
+    await untilPresented(shown);
+    return { scriptMs: now() - t0, syncMs: scriptMs, frameMs: 0, writes, frameWrites: counter?.take() ?? 0 };
+  }
   const frameStarts = [];
   const frameEnds = [];
   let frameWrites = 0;
@@ -212,17 +275,21 @@ export async function runEvents(n, fireAt, opts) {
   const frame = [];
   const writes = [];
   const frameWrites = [];
+  const sync = [];
   opts.profiler?.reset();
   for (let i = 0; i < n; i++) {
-    const arg = opts.prepare ? opts.prepare(i) : i;
+    // Untimed; may be async (an idle gap before the event).
+    const arg = opts.prepare ? await opts.prepare(i) : i;
     const m = await measureEvent(() => fireAt(arg, i), opts);
     opts.check?.(arg, i);
     samples.push(m.scriptMs);
     frame.push(m.frameMs);
     writes.push(m.writes);
     frameWrites.push(m.frameWrites);
+    if (m.syncMs !== undefined) sync.push(m.syncMs);
   }
   const metrics = { events: n, frameMs: frame, writes, frameWrites };
+  if (sync.length) metrics.syncMs = sync;
   if (opts.profiler) metrics.profile = opts.profiler.snapshot();
   return { samples, metrics };
 }
@@ -317,14 +384,16 @@ export function installProfiler(el, names = PROFILED, { deep = false } = {}) {
  *   fire     (state, arg, i) => void | Promise, the measured event
  *   check    (state, arg, i) => void, untimed after event i; throws if the event did not do its job
  *   frames   animation frames measured after each event (default 2)
- * Params: lib (library URL; the variant query ?lib= wins), profile (1 = method breakdown).
+ * Params: lib (library URL; the variant query ?lib= wins), profile (1 = method breakdown),
+ * pointer, sample, gap (see the top of this file). The variant query ?renderer= forces a backend.
  */
 export function defineUiVariant(moduleUrl, { doc, prepare, before, fire, check, frames = 2 }) {
   return {
     async setup(params, ctx) {
+      usePointer(params);
       const { lib, core } = await loadLib(libUrl(moduleUrl, params));
       const project = await makeProject(core, typeof doc === "function" ? doc(params) : doc);
-      const el = await mountEditor(lib, ctx.root, { project });
+      const el = await mountEditor(lib, ctx.root, { project, renderer: rendererQuery(moduleUrl) });
       const s = Object.assign(ctx.state, { el, lib, core, canvas: stage(el), i: 0 });
       await prepare?.(s, params);
       await settle();
@@ -334,12 +403,20 @@ export function defineUiVariant(moduleUrl, { doc, prepare, before, fire, check, 
     },
     async run(n, ctx) {
       const s = ctx.state;
+      const p = ctx.params ?? {};
+      const gap = Number(p.gap ?? 0);
       let idx = 0;
+      const prepareEvent = before || gap ? async () => {
+        if (gap) await new Promise((r) => setTimeout(r, gap));
+        return before ? before(s, s.i) : undefined;
+      } : undefined;
       const r = await runEvents(n, (arg) => fire(s, arg, (idx = s.i++)), {
-        counter: s.counter, frames, profiler: s.profiler, prepare: before ? () => before(s, s.i) : undefined,
+        counter: s.counter, frames, profiler: s.profiler, prepare: prepareEvent,
         check: check ? (arg) => check(s, arg, idx) : undefined,
+        shown: p.sample === "shown" ? s.el : null,
       });
       r.metrics.nullMs = s.nullMs;
+      r.metrics.renderer = rendererOf(s.el);
       if (s.profiler?.missing.length) r.metrics.profileMissing = s.profiler.missing;
       return r;
     },

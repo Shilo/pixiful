@@ -2,7 +2,8 @@
 // handled and its frame rendered, on a 64x64, 8-layer project passed as options.project.
 // sample = ready time + pointerdown/up script time + work in the first frame after the input
 // (idle time waiting for vsync is excluded). The first, cold mount of each page is in metrics.coldMs.
-import { docToClient, libUrl, loadLib, makeProject, measureEvent, nextTask, pointer, stage, settle } from "./_editor.mjs";
+// ?renderer= on the variant name forces a render backend (set only while each editor mounts).
+import { docToClient, libUrl, loadLib, makeProject, measureEvent, nextTask, pointer, rendererOf, rendererQuery, stage, settle, usePointer } from "./_editor.mjs";
 
 export const meta = { description: "Mount to first pencil input (warm chunk); cold mount in metrics" };
 
@@ -11,8 +12,14 @@ async function once(s, root) {
   const el = document.createElement("pixiful-editor");
   el.options = { project: s.project };
   el.style.cssText = "display:block;width:100%;height:100%";
-  root.append(el);
-  await el.ready;
+  const forced = rendererQuery(import.meta.url);
+  if (forced) localStorage.setItem("pixiful-renderer", forced);
+  try {
+    root.append(el);
+    await el.ready;
+  } finally {
+    if (forced) localStorage.removeItem("pixiful-renderer");
+  }
   const readyMs = performance.now() - t0;
   const canvas = stage(el);
   const p = docToClient(el, 20, 20);
@@ -21,12 +28,14 @@ async function once(s, root) {
     pointer(canvas, "pointerup", p.x, p.y);
   }, { frames: 1 });
   await settle(2);
+  const renderer = rendererOf(el);
   el.remove();
   await nextTask();
-  return { readyMs, inputMs: m.scriptMs, frameMs: m.frameMs, total: readyMs + m.scriptMs + m.frameMs };
+  return { readyMs, inputMs: m.scriptMs, frameMs: m.frameMs, total: readyMs + m.scriptMs + m.frameMs, renderer };
 }
 
 export async function setup(params, ctx) {
+  usePointer(params);
   const { lib, core } = await loadLib(libUrl(import.meta.url, params));
   ctx.state.project = await makeProject(core, { size: 64, layers: Number(params.layers ?? 8) });
   ctx.state.cold = await once(ctx.state, ctx.root);
@@ -34,7 +43,7 @@ export async function setup(params, ctx) {
 
 export async function run(n, ctx) {
   const samples = [];
-  const metrics = { readyMs: [], inputMs: [], frameMs: [], coldMs: ctx.state.cold.total, coldReadyMs: ctx.state.cold.readyMs };
+  const metrics = { readyMs: [], inputMs: [], frameMs: [], coldMs: ctx.state.cold.total, coldReadyMs: ctx.state.cold.readyMs, renderer: ctx.state.cold.renderer };
   for (let i = 0; i < n; i++) {
     const r = await once(ctx.state, ctx.root);
     samples.push(r.total);

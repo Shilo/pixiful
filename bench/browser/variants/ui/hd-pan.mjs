@@ -23,6 +23,7 @@ export async function run(n, ctx) {
     out.samples.push(...r.samples);
     out.metrics.events += r.metrics.events;
     for (const key2 of ["interval", "work", "writes"]) out.metrics[key2].push(...r.metrics[key2]);
+    out.metrics.renderer = r.metrics.renderer;
   }
   await nextTask();
   return out;

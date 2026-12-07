@@ -5,11 +5,12 @@
 // blank document -> pencil click -> end of the next frame. metrics: readyMs, waterfall (script
 // requests, start-end ms from the mount call).
 // Params: size (default 256, the budget's document).
-import { click, frameIn, iframe, libUrl, taskIn, toParentClock, until } from "./_load.mjs";
+import { click, frameIn, iframe, libUrl, rendererOf, taskIn, toParentClock, until, usePointer } from "./_load.mjs";
 
 export const meta = { description: "Embedded element cold mount to first pencil input" };
 
 export async function setup(params, ctx) {
+  usePointer(params);
   ctx.state.lib = new URL(libUrl(import.meta.url), location.href).href;
   ctx.state.size = Number(params.size ?? 256);
 }
@@ -32,7 +33,7 @@ async function once(ctx, i) {
     const at = (t) => Math.round(toParentClock(win, t) - t0);
     const waterfall = win.performance.getEntriesByType("resource").filter((r) => r.name.endsWith(".js"))
       .map((r) => `${r.name.split("/").pop()} ${at(r.startTime)}-${at(r.responseEnd)}`);
-    return { total, readyMs, waterfall };
+    return { total, readyMs, waterfall, renderer: rendererOf(el) };
   } finally {
     f.remove();
   }
@@ -42,11 +43,13 @@ export async function run(n, ctx) {
   const samples = [];
   const readyMs = [];
   const waterfall = [];
+  const renderer = [];
   for (let i = 0; i < n; i++) {
     const r = await once(ctx, i);
     samples.push(r.total);
     readyMs.push(r.readyMs);
     waterfall.push(r.waterfall);
+    renderer.push(r.renderer);
   }
-  return { samples, metrics: { readyMs, waterfall } };
+  return { samples, metrics: { readyMs, waterfall, renderer } };
 }

@@ -10,9 +10,10 @@
 // project format itself (version 1, deflate-raw+base64 cels), so "before" and "after" parse
 // byte-identical input, and building a 3840x2160x8 fixture does not take the old 37 s.
 import { RES, fill } from "../ui/_hd.mjs";
-import { loadLib, nextFrame, nextTask, settle, workspace } from "../ui/_editor.mjs";
+import { loadLib, nextFrame, nextTask, pointerType, rendererOf, settle, untilPresented, usePointer, workspace } from "../ui/_editor.mjs";
 
-export { RES, fill, loadLib, nextFrame, nextTask, settle, workspace };
+// untilPresented (wait for a complete, presented picture) is shared with the UI variants.
+export { RES, fill, loadLib, nextFrame, nextTask, rendererOf, settle, untilPresented, usePointer, workspace };
 
 const query = (moduleUrl, key) => new URL(moduleUrl).searchParams.get(key);
 export const libUrl = (moduleUrl) => query(moduleUrl, "lib") ?? "/dist/index.js";
@@ -36,27 +37,6 @@ export async function mountBlank(root, options = {}) {
   await el.ready;
   await settle(3);
   return el;
-}
-
-/**
- * Waits until the editor has presented the current document: at least one animation frame and a task
- * after it, then more frames while a time-sliced full recomposite is still running (the art is complete).
- * Depends on the viewport's private `source.busy`; without it, two frames.
- */
-export async function untilPresented(el, maxFrames = 2000) {
-  const vp = el.ws?.viewport;
-  await nextFrame();
-  await nextTask();
-  const busy = () => vp?.source?.busy ?? vp?.frameSource?.busy;
-  if (busy() === undefined) {
-    await nextFrame();
-    await nextTask();
-    return;
-  }
-  for (let i = 0; i < maxFrames && busy(); i++) {
-    await nextFrame();
-    await nextTask();
-  }
 }
 
 /** RGBA pixels (packed, little endian) of the deterministic HD field for one layer. */
@@ -154,12 +134,12 @@ export function stageOf(el) {
   return canvas;
 }
 
-/** A pencil click at document pixel (x, y), using the element's own realm for the events. */
+/** A pencil click at document pixel (x, y), using the element's own realm for the events (pointer type from usePointer). */
 export function click(el, x, y) {
   const canvas = stageOf(el);
   const p = el.ws.viewport.toClient(x + 0.5, y + 0.5);
   const PE = canvas.ownerDocument.defaultView.PointerEvent;
-  const init = { clientX: p.x, clientY: p.y, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, bubbles: true, composed: true, cancelable: true };
+  const init = { clientX: p.x, clientY: p.y, pointerId: 1, pointerType: pointerType(), isPrimary: true, button: 0, bubbles: true, composed: true, cancelable: true };
   canvas.dispatchEvent(new PE("pointerdown", { ...init, buttons: 1 }));
   canvas.dispatchEvent(new PE("pointerup", { ...init, buttons: 0 }));
 }

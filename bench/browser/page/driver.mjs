@@ -39,6 +39,26 @@ function observeLongAnimationFrames() {
   return { stats, stop: () => observer?.disconnect() };
 }
 
+/**
+ * The render backend of every Pixiful editor still mounted under `root` (also inside same-origin
+ * iframes): the stage's data-renderer, or "unset" for builds without render backends (Canvas 2D).
+ */
+function editorRenderers(root) {
+  const out = [];
+  const visit = (node) => {
+    for (const el of node.querySelectorAll("pixiful-editor")) out.push(el.shadowRoot?.querySelector(".stage")?.dataset.renderer ?? "unset");
+    for (const f of node.querySelectorAll("iframe")) {
+      try {
+        if (f.contentDocument) visit(f.contentDocument);
+      } catch {
+        // Cross-origin frame.
+      }
+    }
+  };
+  if (root) visit(root);
+  return out;
+}
+
 function timerResolution() {
   // Smallest observable non-zero step of performance.now().
   let min = Infinity;
@@ -205,7 +225,7 @@ window.__bench = {
     // Let the frame that contained the trials finish so its long-animation-frame entry arrives.
     await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
     loaf.stop();
-    return { samples, custom, metrics, loaf: loaf.stats };
+    return { samples, custom, metrics, loaf: loaf.stats, info: { renderers: editorRenderers(ctx.root) } };
   },
 
   async memory() {

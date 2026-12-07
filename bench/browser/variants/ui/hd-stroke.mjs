@@ -22,6 +22,7 @@ export async function run(n, ctx) {
     out.samples.push(...r.samples);
     out.metrics.events += r.metrics.events;
     for (const key of ["interval", "work", "writes"]) out.metrics[key].push(...r.metrics[key]);
+    out.metrics.renderer = r.metrics.renderer;
     if (r.metrics.profile) (out.metrics.profile ??= []).push(r.metrics.profile);
   }
   if (!s.el.dirty) throw new Error("HD stroke did not change the document");
