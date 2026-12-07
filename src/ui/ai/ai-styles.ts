@@ -112,8 +112,8 @@ const AI_STYLES = /* css */ `
 .ai-nav .ai-count, .ai-frames-at { min-inline-size: 6ch; padding: 0 4px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .ai-nav .ai-count { touch-action: none; border-radius: 999px; min-inline-size: calc(var(--n, 6) * 1ch + 8px); }
 .ai-frames-at { font-weight: 500; color: var(--pixiful-label-2); }
-/* With the thumbnails beside the bar, ‹ › are enough (ruling 8). */
-.ai-bar[data-row] .ai-count { display: none; }
+/* With the thumbnails beside the bar, ‹ › are enough (ruling 8), unless some are out of view: then "3 of 16" says how many (round 6, D10). */
+.ai-bar[data-row]:not([data-many]) .ai-count { display: none; }
 .ai-bar button.icon { flex: none; border-radius: 999px; }
 .ai-nav button svg, .ai-prev svg, .ai-next svg { width: 16px; height: 16px; }
 .ai-prev svg { rotate: 90deg; }

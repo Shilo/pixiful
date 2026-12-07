@@ -2123,6 +2123,7 @@ class Surface implements AiSurface {
           leave: () => (this.sheet ? this.closeSheet() : this.host.stage.querySelector("canvas")?.focus({ preventScroll: true })),
           chosen: () => this.sheet && this.closeSheet(),
           art: () => this.artRect(),
+          many: (on) => this.bar.toggleAttribute("data-many", on),
         });
         this.disposers.push(() => s.remove());
         this.syncStrip();

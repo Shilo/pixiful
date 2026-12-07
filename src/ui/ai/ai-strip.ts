@@ -32,6 +32,13 @@ export const STRIP_CSS = /* css */ `
 .app.stroking .ai-strip { opacity: 0.5; pointer-events: none; }
 /* No room under the bar without covering the art: a column at the editor's right edge instead. */
 .ai-strip.ai-col { flex-direction: column; max-width: none; overflow: hidden auto; }
+/* More results than fit: the side with more fades out (round 6, D10). */
+.ai-strip[data-after] { mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+.ai-strip[data-before] { mask-image: linear-gradient(to left, #000 calc(100% - 28px), transparent); }
+.ai-strip[data-before][data-after] { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+.ai-strip.ai-col[data-after] { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+.ai-strip.ai-col[data-before] { mask-image: linear-gradient(to top, #000 calc(100% - 28px), transparent); }
+.ai-strip.ai-col[data-before][data-after] { mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 /* The run that is working now, at the end. */
 .ai-pending { display: grid; place-items: center; cursor: default; }
 .ai-pending::after { content: ""; width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 1.75px solid var(--pixiful-fill); border-top-color: var(--pixiful-accent); animation: pe-ai-spin .9s linear infinite; }
@@ -62,6 +69,8 @@ export interface StripHost {
   canvas(raster: Raster): HTMLCanvasElement;
   /** The drawing on screen: the row never refits it (its zoom stays put), it moves clear of it instead. */
   art(): DOMRect | null;
+  /** Whether some results are out of view (the bar then shows the count). */
+  many(on: boolean): void;
 }
 
 export interface Strip {
@@ -135,7 +144,29 @@ export function createStrip(host: StripHost): Strip {
       placeBeside(strip, host.app, b, true);
     }
     strip.setAttribute("aria-orientation", strip.classList.contains("ai-col") ? "vertical" : "horizontal");
+    reveal();
   };
+  /** The current one stays in view when there are more than fit (placing again resets the scroll). */
+  const reveal = () => {
+    const cur = strip.children[at] as HTMLElement | undefined;
+    if (cur && (cur.offsetLeft < strip.scrollLeft || cur.offsetLeft + cur.offsetWidth > strip.scrollLeft + strip.clientWidth)) {
+      strip.scrollLeft = cur.offsetLeft - (strip.clientWidth - cur.offsetWidth) / 2;
+    }
+    if (cur && (cur.offsetTop < strip.scrollTop || cur.offsetTop + cur.offsetHeight > strip.scrollTop + strip.clientHeight)) {
+      strip.scrollTop = cur.offsetTop - (strip.clientHeight - cur.offsetHeight) / 2;
+    }
+    edges();
+  };
+  /** Fades the ends that have more results past them, and tells the bar when some are out of view. */
+  const edges = () => {
+    const col = strip.classList.contains("ai-col"), sheet = strip.classList.contains("ai-sheet");
+    const pos = col ? strip.scrollTop : strip.scrollLeft;
+    const max = sheet ? 0 : col ? strip.scrollHeight - strip.clientHeight : strip.scrollWidth - strip.clientWidth;
+    strip.toggleAttribute("data-before", max > 1 && pos > 1);
+    strip.toggleAttribute("data-after", max > 1 && pos < max - 1);
+    host.many(max > 1);
+  };
+  strip.addEventListener("scroll", edges, { passive: true });
   /**
    * The editor may move or resize the bar after this frame's placing (a layout pass after a quick
    * run of window sizes): the row places itself again on the next frame and whenever the bar's
@@ -173,19 +204,13 @@ export function createStrip(host: StripHost): Strip {
       if (bar) watch?.observe(bar);
       place();
       later();
-      // The current one stays in view when there are more than fit.
-      const cur = strip.children[at] as HTMLElement | undefined;
-      if (cur && (cur.offsetLeft < strip.scrollLeft || cur.offsetLeft + cur.offsetWidth > strip.scrollLeft + strip.clientWidth)) {
-        strip.scrollLeft = cur.offsetLeft - (strip.clientWidth - cur.offsetWidth) / 2;
-      }
-      if (cur && (cur.offsetTop < strip.scrollTop || cur.offsetTop + cur.offsetHeight > strip.scrollTop + strip.clientHeight)) {
-        strip.scrollTop = cur.offsetTop - (strip.clientHeight - cur.offsetHeight) / 2;
-      }
+      if (strip.classList.contains("ai-sheet")) reveal();
     },
     remove() {
       watch?.disconnect();
       cancelAnimationFrame(frame);
       strip.remove();
+      host.many(false);
       shown = null;
     },
     place,

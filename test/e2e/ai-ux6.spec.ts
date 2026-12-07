@@ -385,3 +385,39 @@ test.describe("Generate round 6: progress", () => {
     expect(t.y).toBeGreaterThanOrEqual(bar.y + bar.height);
   });
 });
+
+test.describe("Generate round 6: polish", () => {
+  /** Tool options ▾ › Model › a model. */
+  async function pickModel(page: Page, name: string): Promise<void> {
+    const ed = shadow(page);
+    await ed.getByRole("button", { name: "Tool options" }).first().click();
+    await ed.getByRole("radio", { name, exact: true }).click();
+    await page.keyboard.press("Escape");
+  }
+
+  for (const [width, height] of [[1280, 800], [1440, 900], [768, 1024]] as const) {
+    test(`at ${width}×${height} results past the strip's room show the count and a fade; fewer show neither (D10)`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      let n = 2;
+      await start(page, (req) => jobs(n)(req));
+      const ed = shadow(page);
+      await pickModel(page, "Best");
+      await generate(page, "a knight");
+      const strip = ed.locator(".ai-strip");
+      await expect(strip.locator(".ai-thumb")).toHaveCount(2);
+      await expect(ed.locator(".ai-count")).toBeHidden();
+      await expect(strip).not.toHaveAttribute("data-after", "");
+      n = 16;
+      await ed.locator(".ai-again").click();
+      await expect(strip.locator(".ai-thumb")).toHaveCount(18);
+      await expect(ed.locator(".ai-count")).toBeVisible();
+      await expect(ed.locator(".ai-count")).toHaveText("3 of 18");
+      await expect(strip).toHaveAttribute("data-after", "");
+      await ed.getByRole("button", { name: "Previous result" }).click();
+      await ed.getByRole("button", { name: "Previous result" }).click();
+      await ed.getByRole("button", { name: "Previous result" }).click();
+      await expect(ed.locator(".ai-count")).toHaveText("18 of 18");
+      await expect(strip).toHaveAttribute("data-before", "");
+    });
+  }
+});
