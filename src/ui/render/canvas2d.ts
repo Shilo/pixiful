@@ -4,13 +4,15 @@
  * into a 1× offscreen canvas and drawn with smoothing disabled.
  *
  * Everything under the artwork (bed, artboard shadow, checker, onion) is cached in an offscreen
- * "base" canvas, repainted only when the view, size, theme values or onion change. Each frame blits
- * it, then draws the artwork, grid and edge: hover, ants, cursor, host overlays and strokes skip
- * the shadow blur and the checker. Caching the artwork too was measured: it only helps
- * overlay-only frames, and repainting just a dirty rectangle of it is not exact at fractional zoom
- * (a clipped, scaled drawImage can sample the neighbouring texel), so outside the strip path below
- * the artwork is drawn whole.
- * Results: docs/research/stack-refactor/10-render-seam.md.
+ * "base" canvas once a second frame shows the same view, size, theme values and onion. Later frames
+ * blit it, then draw the artwork, grid and edge: hover, ants, cursor, host overlays and strokes skip
+ * the shadow blur and the checker. The first frame of a view paints those layers straight onto the
+ * screen: blitting a freshly painted screen-sized canvas cost 6–15 ms in WebKit (the source is
+ * rasterized and copied at the blit), twice in a cold mount, and pans paint a new view each frame.
+ * Caching the artwork too was measured: it only helps overlay-only frames, and repainting just a
+ * dirty rectangle of it is not exact at fractional zoom (a clipped, scaled drawImage can sample the
+ * neighbouring texel), so outside the strip path below the artwork is drawn whole.
+ * Results: docs/research/stack-refactor/10-render-seam.md and 17-render-lifecycle.md.
  *
  * Exactness at fractional zoom >= 1: a scaled `drawImage` may paint a device pixel whose center
  * falls on a texel edge with the neighboring texel, so the pixel shown is not always the pixel a
@@ -139,10 +141,14 @@ export class Canvas2DBackend implements RenderBackend {
   private compImage: ImageData | null = null;
   private onion: HTMLCanvasElement | null = null;
   private kept = new Map<string, HTMLCanvasElement>();
-  /** The cached layers under the artwork and the plan they were painted for (null: repaint). */
+  /**
+   * The cached layers under the artwork, the plan they were last painted for (null: repaint) and
+   * whether `base` holds them (else they were painted straight onto the screen).
+   */
   private readonly base: HTMLCanvasElement;
   private readonly baseCtx: CanvasRenderingContext2D;
   private basePlan: FramePlan | null = null;
+  private baseCached = false;
   private onionChanged = false;
   private readonly offs: Array<() => void> = [];
   /**
@@ -318,16 +324,25 @@ export class Canvas2DBackend implements RenderBackend {
     const strip = this.stripsEnabled && useStrips(plan);
     if (!strip) this.freeStrips();
     const exactArt = strip ? this.updateStrips(plan) : null;
-    if (!samePixels(this.basePlan, plan) || this.onionChanged) this.paintBase(this.baseCtx, plan);
-    this.onionChanged = false;
-    this.basePlan = plan;
     const ctx = this.ctx;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.base, 0, 0);
-    // The context state painting the base here would have left (paintChecker ends on check B).
-    const v = visibleArt(plan);
-    ctx.fillStyle = v.x1 > v.x0 && v.y1 > v.y0 ? plan.theme.checkB : plan.theme.bed;
+    if (!samePixels(this.basePlan, plan) || this.onionChanged) {
+      // A new view: painted on the screen; cached if the next frame shows it again.
+      this.paintBase(ctx, plan);
+      this.basePlan = plan;
+      this.baseCached = false;
+    } else {
+      if (!this.baseCached) {
+        this.paintBase(this.baseCtx, plan);
+        this.baseCached = true;
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(this.base, 0, 0);
+      // The context state painting the base here would have left (paintChecker ends on check B).
+      const v = visibleArt(plan);
+      ctx.fillStyle = v.x1 > v.x0 && v.y1 > v.y0 ? plan.theme.checkB : plan.theme.bed;
+    }
+    this.onionChanged = false;
     this.paintTop(ctx, plan, exactArt);
   }
 

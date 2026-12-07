@@ -419,13 +419,17 @@ describe("Canvas2DBackend underlay cache", () => {
     b.resize(800, 600);
     return { b, log };
   }
-  const shadowFills = (log: string[]) => log.filter((l) => l === "base.fillRect").length;
+  /** The base layers painted (their shadow is the only `save`), on the screen or into the cache. */
+  const painted = (log: string[], on: "screen" | "base") => log.filter((l) => l === `${on}.save`).length;
 
-  it("paints the base once, then only blits it under the artwork while view and theme are unchanged", () => {
+  it("paints a new view on the screen, caches it on its second frame, then only blits it", () => {
     const { b, log } = backend();
-    const plan = makePlan(input());
-    b.drawPixels(plan);
-    expect(shadowFills(log)).toBeGreaterThan(0);
+    b.drawPixels(makePlan(input()));
+    expect(painted(log, "screen")).toBe(1);
+    expect(log.some((l) => l.startsWith("base.") || l === "screen.drawImage(base)")).toBe(false);
+    log.length = 0;
+    b.drawPixels(makePlan(input()));
+    expect([painted(log, "screen"), painted(log, "base")]).toEqual([0, 1]);
     log.length = 0;
     b.drawPixels(makePlan(input()));
     expect(log.some((l) => l.startsWith("base."))).toBe(false);
@@ -435,6 +439,7 @@ describe("Canvas2DBackend underlay cache", () => {
   it("repaints the base when the view, a theme value, the size or the onion changes", () => {
     const { b, log } = backend();
     b.drawPixels(makePlan(input()));
+    b.drawPixels(makePlan(input()));
     for (const [why, next] of [
       ["pan", () => b.drawPixels(makePlan(input({ panX: 12 })))],
       ["theme", () => b.drawPixels(makePlan(input({ panX: 12, theme: { ...THEME, bed: "#000" } })))],
@@ -442,12 +447,13 @@ describe("Canvas2DBackend underlay cache", () => {
     ] as const) {
       log.length = 0;
       next();
-      expect(shadowFills(log), why).toBeGreaterThan(0);
+      expect(painted(log, "screen"), why).toBe(1);
+      expect(log.includes("screen.drawImage(base)"), why).toBe(false);
     }
     log.length = 0;
     b.setOnion(null);
     b.drawPixels(makePlan(input({ panX: 12, theme: { ...THEME, bed: "#000" }, width: 801 })));
-    expect(shadowFills(log), "onion").toBeGreaterThan(0);
+    expect(painted(log, "screen"), "onion").toBe(1);
   });
 
   it("repaints everything after the context is restored", () => {
@@ -466,7 +472,7 @@ describe("Canvas2DBackend underlay cache", () => {
     expect(restored).toBe(1);
     log.length = 0;
     b.drawPixels(makePlan(input()));
-    expect(shadowFills(log)).toBeGreaterThan(0);
+    expect(painted(log, "screen")).toBe(1);
   });
 
   it("leaves the context as a direct paint would, for the overlays drawn next", () => {
@@ -476,10 +482,13 @@ describe("Canvas2DBackend underlay cache", () => {
     const ctx = b.vectorContext();
     expect(ctx.fillStyle).toBe(THEME.grid);
     expect(ctx.strokeStyle).toBe(THEME.edge);
-    b.drawPixels(makePlan(input()));
-    expect(ctx.fillStyle).toBe(THEME.checkB);
-    b.drawPixels(makePlan(input({ panX: 5000 })));
-    expect(ctx.fillStyle).toBe(THEME.bed);
+    // Each view twice: painted on the screen, then blitted from the cache.
+    for (const [view, fill] of [[{}, THEME.checkB], [{ panX: 5000 }, THEME.bed]] as const) {
+      for (let i = 0; i < 2; i++) {
+        b.drawPixels(makePlan(input(view)));
+        expect(ctx.fillStyle).toBe(fill);
+      }
+    }
   });
 });
 
