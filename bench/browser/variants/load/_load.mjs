@@ -59,12 +59,15 @@ export async function imageFile(format, w, h, core) {
     const bytes = core.encodeGif(w, h, [{ data, duration: 100 }]);
     return new File([bytes], `fixture.gif`, { type: "image/gif" });
   }
-  const c = new OffscreenCanvas(w, h);
+  // Playwright's WebKit on Windows has no OffscreenCanvas: encode through a detached <canvas> there.
+  const offscreen = typeof OffscreenCanvas !== "undefined";
+  const c = offscreen ? new OffscreenCanvas(w, h) : Object.assign(document.createElement("canvas"), { width: w, height: h });
   const ctx = c.getContext("2d");
   ctx.putImageData(new ImageData(new Uint8ClampedArray(data.buffer), w, h), 0, 0);
   const type = { png: "image/png", jpeg: "image/jpeg", webp: "image/webp" }[format];
   if (!type) throw new Error(`Unknown format ${format}`);
-  const blob = await c.convertToBlob({ type, quality: 0.9 });
+  const blob = offscreen ? await c.convertToBlob({ type, quality: 0.9 }) : await new Promise((resolve) => c.toBlob(resolve, type, 0.9));
+  if (!blob) throw new Error(`This browser cannot encode ${type}`);
   if (blob.type !== type) throw new Error(`This browser cannot encode ${type}`);
   return new File([blob], `fixture.${format === "jpeg" ? "jpg" : format}`, { type });
 }
