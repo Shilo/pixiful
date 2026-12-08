@@ -291,6 +291,17 @@ pixiful-editor {
 
 `theme="light"`, `"dark"` (default) or `"auto"`. All tokens: [design-system.md](../design/design-system.md).
 
+## Language
+
+The editor has ten languages (`en`, `de`, `es`, `fr`, `id`, `ja`, `ko`, `pt-BR`, `tr`, `zh-Hans`). Pass yours with `locale`, and call `setLocale()` when it changes; without one, the editor follows the browser.
+
+```js
+editor.options = { locale: app.language };            // "de-AT" shows German, an unknown language shows English
+app.onLanguageChange((id) => editor.setLocale(id));   // live: the drawing, undo history and view stay
+```
+
+The editor never touches your page's `lang`, your storage or your own translation setup: each mounted editor has its own language, kept on the container inside its shadow root. English ships in the editor's file; every other language is a small file of its own, fetched when it is first shown. The words you pass in (`saveLabel`, host tools, host chrome, menu items) are shown as given, so pass them in your language. To let the person choose inside the editor, set `languageMenu: true` and store the pick you get from `localechange`. Details: [Language](../architecture/public-api.md#language).
+
 ## Images from other origins
 
 A URL passed as `image` or to `open()` is fetched by the browser, so the image server must send CORS headers (`Access-Control-Allow-Origin`). Without them the load fails with an `ImageLoadError` that says so, `ready` rejects, and an `error` event fires. If you cannot change the server, fetch the image on your own backend and pass it as a `Blob` or `File`.

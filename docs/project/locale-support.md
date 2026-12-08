@@ -1,6 +1,6 @@
 # Locale language support
 
-Status: proposal for the board card "Add PixelDoll's ten-language support to Pixiful". Nothing here is approved or implemented.
+Status: implemented on the `feat/locales` branch. This is the proposal the work started from, kept for its research; where it and the code differ, the code and [Language](../architecture/public-api.md#language) are right. How the code is written is in [localizing-code.md](localizing-code.md), how to translate in [`src/locales/TRANSLATING.md`](../../src/locales/TRANSLATING.md).
 
 ## Instructions to the implementing agent
 
