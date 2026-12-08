@@ -117,6 +117,24 @@ describe("FrameSource", () => {
     expect(log).toEqual(["onion 1"]);
   });
 
+  it("frees the backend's onion when the onion skin turns off, and rebuilds it when it turns back on", () => {
+    const { editor, source, b, log } = setup(2);
+    editor.setOnionSkin(true);
+    while (source.update(b) !== "all");
+    log.length = 0;
+    editor.setOnionSkin(false);
+    source.updateOnion(b);
+    expect(log).toEqual(["onion 0"]);
+    source.updateOnion(b);
+    expect(log).toEqual(["onion 0"]);
+    // While the skin is off the viewport does not drop the onion when another frame changes.
+    editor.doc.cel(editor.doc.layers[0]!.id, editor.doc.frames[1]!.id).data.fill(0xff0000ff);
+    log.length = 0;
+    editor.setOnionSkin(true);
+    expect(source.updateOnion(b)).toBe(true);
+    expect(log).toEqual(["onion 1"]);
+  });
+
   it("finishes a recomposite in progress before a new backend adopts the composite (no torn frame)", () => {
     const { source, b } = setup();
     while (source.update(b) !== "all");

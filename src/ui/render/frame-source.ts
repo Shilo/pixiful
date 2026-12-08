@@ -164,6 +164,8 @@ export class FrameSource {
   static readonly PLAY_CACHE_BYTES = 64 * 1024 * 1024;
   /** The backend holds the current onion neighbours (false: rebuild before the next frame that shows them). */
   private onionValid = false;
+  /** The backend holds onion layers this source sent (freed once the onion skin is not wanted). */
+  private onionSent = false;
   /** The backend holds the current composite (false after `setArt`, a context loss or a new backend). */
   private bound = false;
   /** Composites the shown frame, caching what lets redraws of large documents read less. */
@@ -576,6 +578,7 @@ export class FrameSource {
     backend.uploadArt(null);
     if (onion) backend.setOnion(onion);
     this.onionValid = onion !== null;
+    this.onionSent ||= onion !== null;
     this.compFresh = false;
     this.compFrame = id;
     return true;
@@ -725,7 +728,7 @@ export class FrameSource {
       this.compFrame = job.targets[0]!.frameId;
       if (job.onion) {
         backend.setOnion(job.targets.slice(1).map((tg) => ({ bytes: tg.buf.bytes(), alpha: tg.alpha })));
-        this.onionValid = true;
+        this.onionValid = this.onionSent = true;
       }
       return "all";
     }
@@ -782,9 +785,18 @@ export class FrameSource {
    */
   updateOnion(backend: RenderBackend): boolean {
     // While a recomposite runs, the screen keeps the previous artwork and its onion together.
-    if (!this.onionWanted || this.onionValid || this.recomposite) return false;
+    if (this.recomposite) return false;
+    if (!this.onionWanted) {
+      // Off (or playing, or a host picture): the layers go (two document-sized textures on a GPU),
+      // and frames edited meanwhile are not tracked, so turning it back on rebuilds them.
+      this.onionValid = false;
+      if (this.onionSent) backend.setOnion(null);
+      this.onionSent = false;
+      return false;
+    }
+    if (this.onionValid) return false;
     backend.setOnion(this.onionLayers());
-    this.onionValid = true;
+    this.onionValid = this.onionSent = true;
     return true;
   }
 
