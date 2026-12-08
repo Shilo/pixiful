@@ -612,6 +612,9 @@ test("an editor mounted on a hidden page takes no WebGL context until the page s
 });
 
 test("a screen larger than the GPU's texture limit draws with Canvas 2D, and WebGL 2 returns when it fits", async ({ browser }) => {
+  // A screen over the texture limit (16384 device px wide on software GL) is drawn and read back
+  // twice; under a full parallel Linux WebKit run that alone can pass the default timeout.
+  test.slow();
   const probe = await browser.newPage();
   const max = await probe.evaluate(() => (document.createElement("canvas").getContext("webgl2")?.getParameter(0x0d33) as number | undefined) ?? 0);
   await probe.close();
