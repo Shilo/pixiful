@@ -928,7 +928,7 @@ Target: ≤ 0.5 KiB gzip added to `mount-*.js`, measured as a before/after delta
 
 ### 12.3 Live smoke test (opt-in, never in CI)
 
-- `test/live/pixellab.live.test.ts` runs through a new `vitest.live.config.ts` and `npm run test:live`. It uses `describe.skipIf(!process.env.PIXELLAB_SECRET)`.
+- `test/live/pixellab.live.test.ts` runs through a new `vitest.live.config.ts` and `npm run test:live`. It reads `PIXELLAB_API_KEY_AGENT_DEV` from the repo-root `.env` (`test/live/agent-key.ts`, the convention shared with PixelDoll and pixellab-gallery) and skips without it.
 - Calls: `GET /balance`, one `create-image-pixen` at 32×32 (about $0.006), then one deliberately bad key whose error must not contain it.
 - It asserts a 32×32 RGBA image and that `usage` was parsed.
 - The secret is read once into a local variable. It is **never logged, never in snapshot or reporter output and never in a test title.** On failure, only `code` and `status` are printed.

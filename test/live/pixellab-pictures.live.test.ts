@@ -1,17 +1,18 @@
 /**
- * Live PixelLab check of attached pictures. Opt-in: set PIXELLAB_SECRET, then
+ * Live PixelLab check of attached pictures. Opt-in: set PIXELLAB_API_KEY_AGENT_DEV in .env, then
  * `npx vitest run --config vitest.live.config.ts test/live/pixellab-pictures.live.test.ts`.
  * Spends about $0.20 (a Better box and create, a Best edit and create, all 64×64).
  * Set PL_OUT to a folder to keep the results as PNGs. The key is never logged.
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { agentKey } from "./agent-key.js";
 import { describe, expect, it } from "vitest";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 import type { AiOutputImage, AiRaster, AiRequest, AiRunContext } from "../../src/ai/types.js";
 import { encodePng, nodeCodec, pngInfo } from "./node-codec.js";
 
-const SECRET = process.env.PIXELLAB_SECRET ?? "";
+const SECRET = agentKey();
 const OUT = process.env.PL_OUT ?? "";
 const S = 64;
 

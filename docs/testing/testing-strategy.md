@@ -24,14 +24,21 @@ Every provider request in the automated suites is mocked, so they never reach th
 | Size | `npm run size` (needs `npm run build:lib`) | No AI module reaches the first-interaction graph, and no `dist/ai*.js` entry loads the editor. |
 | Live (opt-in) | `test/live/pixellab.live.test.ts` via `npm run test:live` | Real PixelLab calls: the key check, a 32×32 create, a 32×32 inpaint and a rejected bad key. Never part of `npm test` or CI. |
 
-**Running the live test safely.** It spends real credit (about $0.014 a run) on the key you supply, so run it only when you mean to:
+**Running the live test safely.** It spends real credit (about $0.014 a run) on the key you supply, so run it only when you mean to.
+
+It reads `PIXELLAB_API_KEY_AGENT_DEV` from the git-ignored repo-root `.env`, the same entry PixelDoll and pixellab-gallery use. A worktree without its own `.env` uses the main checkout's. The value is the literal key or exactly `${NAME}`, a reference to an inherited environment variable:
 
 ```sh
-PIXELLAB_SECRET=… npm run test:live
+# .env
+PIXELLAB_API_KEY_AGENT_DEV=${PIXELLAB_SECRET}
 ```
 
-- Without `PIXELLAB_SECRET` the suite is skipped.
-- Set the variable for that one command, from a password manager or a file outside the repository. Never commit it, and never put it in a script, a test title, a snapshot or a log.
+```sh
+npm run test:live
+```
+
+- Without a `.env` or with an empty entry the suite is skipped. A malformed reference, or one naming a missing or blank variable, fails with a setup error that never shows the value. After changing a Windows environment variable, restart the terminal or editor.
+- Never commit the key or `.env`, and never put the key in a script, a test title, a snapshot or a log.
 - The test reads the key once and never prints it. On failure it reports only the error code and HTTP status.
 - Node does not enforce CORS, so a passing live test does not prove that a provider accepts browser requests. The release checklist's keyed smoke test covers that ([releasing.md](../project/releasing.md#keyed-ai-smoke-test)).
 

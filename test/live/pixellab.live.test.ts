@@ -1,15 +1,17 @@
 /**
- * Live PixelLab smoke test. Opt-in: set PIXELLAB_SECRET, then `npm run test:live`.
+ * Live PixelLab smoke test. Opt-in: set PIXELLAB_API_KEY_AGENT_DEV in .env (see
+ * agent-key.ts), then `npm run test:live`.
  * Spends about $0.014 (one 32×32 create, one 32×32 inpaint). The key is read
  * once, never logged, and never appears in a title or snapshot; on failure only
  * the error code and status are reported.
  */
+import { agentKey } from "./agent-key.js";
 import { describe, expect, it } from "vitest";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 import type { AiCost, AiOutputImage, AiRaster, AiRequest, AiRunContext } from "../../src/ai/types.js";
 import { nodeCodec, pngInfo } from "./node-codec.js";
 
-const SECRET = process.env.PIXELLAB_SECRET ?? "";
+const SECRET = agentKey();
 
 /** Rethrows with only code and status, so nothing else from the provider reaches the reporter. */
 async function safe<T>(p: Promise<T>): Promise<T> {
