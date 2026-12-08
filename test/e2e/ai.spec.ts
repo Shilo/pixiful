@@ -1848,7 +1848,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
     test(`on a ${width}×${height} touch screen 64 results keep the bar on screen as 44 px targets, the count and Keep (H1)`, async ({ browser }) => {
       const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width, height }, serviceWorkers: "block" });
       const page = await context.newPage();
-      await mockProviders(page, (req) => (req.path.endsWith("/animate-with-text-v3") ? { json: { background_job_id: "anim" } }
+      // Make it move on Best runs animate-pixminimax (Fast's is animate-with-text-v3).
+      await mockProviders(page, (req) => (/\/(animate-with-text-v3|animate-pixminimax)$/.test(req.path) ? { json: { background_job_id: "anim" } }
         : req.path.endsWith("/background-jobs/anim") ? { json: { status: "completed", last_response: { images: [0, 1, 2, 3].map(() => ({ type: "base64", base64: sprite(32, 32) })) } } }
         : jobs(64)(req)));
       await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));

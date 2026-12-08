@@ -70,7 +70,7 @@ describe("PixelLab models", () => {
       "pixel-art": "≈ $0.006–0.02 per image", "pixel-art-pro-flash": "≈ $0.02–0.04 per image", "pixel-art-pro": "≈ $0.08–0.15 per run",
     });
     expect(Object.fromEntries(models[0].actions.map((a: any) => [a.id, a.costHint]))).toEqual({
-      "remove-background": "≈ $0.005–0.01", pixelate: "≈ $0.006–0.012", animate: "≈ $0.02–0.18", "animate-long": "≈ $0.01–0.06",
+      "remove-background": "≈ $0.005–0.01", pixelate: "≈ $0.006–0.012", animate: "≈ $0.02–0.18",
       rotations: "≈ $0.03–0.04", rotate: "≈ $0.01–0.02", resize: "≈ $0.01–0.02",
       // 0.1 generation each.
       "reduce-colors": "≈ $0.005", "clean-up": "≈ $0.005", unzoom: "≈ $0.005", "reduce-colors-frames": "≈ $0.005",
@@ -99,7 +99,6 @@ describe("PixelLab models", () => {
       "remove-background",
       "pixelate",
       "animate",
-      "animate-long",
       "rotations",
       "rotate",
       "resize",
@@ -115,7 +114,7 @@ describe("PixelLab models", () => {
     ];
     for (const m of models) expect(m.actions.map((a: any) => a.id)).toEqual(ids);
     const frames = models[0].actions.filter((a: any) => a.output === "frames").map((a: any) => a.id);
-    expect(frames).toEqual(["animate", "animate-long", "rotations", "edit-frames", "fill-between", "copy-look", "reduce-colors-frames"]);
+    expect(frames).toEqual(["animate", "rotations", "edit-frames", "fill-between", "copy-look", "reduce-colors-frames"]);
     const a = (id: string, m = 0) => models[m].actions.find((x: any) => x.id === id);
     expect(a("resize").size).toBe("options");
     expect(a("edit-frames").input).toBe("frames");
@@ -123,13 +122,17 @@ describe("PixelLab models", () => {
     expect(models[0].actions.filter((x: any) => x.commit === "new-layer").map((x: any) => x.id)).toEqual(["match-style", "normal-map"]);
     expect(a("edit-frames").limits).toEqual({ maxWidth: 256, maxHeight: 256 });
     // Every action the editor's id table doesn't know names its group.
-    for (const id of ["animate-long", "fill-between", "copy-look", "reduce-colors-frames"]) expect(a(id).group).toBe("Frames");
+    for (const id of ["fill-between", "copy-look", "reduce-colors-frames"]) expect(a(id).group).toBe("Frames");
     expect(a("normal-map")).toMatchObject({ group: "Redraw", commit: "new-layer", prompt: "none", input: "image", output: "image" });
     expect(a("fill-between")).toMatchObject({ input: "frames", insert: "between", output: "frames", maxPromptLength: 500, limits: { maxWidth: 128, maxHeight: 128 } });
     expect(a("copy-look")).toMatchObject({ input: "frames", prompt: "optional", output: "frames" });
     // The motion prompt is at most 1000 on every model (animate-with-text-v3 and animate-pixminimax).
-    for (let m = 0; m < 3; m++) for (const id of ["animate", "animate-long"]) expect(a(id, m).maxPromptLength).toBe(1000);
-    expect(a("animate-long").options.find((o: any) => o.id === "frames")).toMatchObject({ min: 4, max: 40, step: 4 });
+    for (let m = 0; m < 3; m++) expect(a("animate", m).maxPromptLength).toBe(1000);
+    // One Make it move, two routes: Fast animates with text (4–16 frames), Better and Best with pixminimax (4–40), the same action on both.
+    expect(a("animate", 0).options.find((o: any) => o.id === "frames")).toMatchObject({ min: 4, max: 16, step: 2 });
+    for (const m of [1, 2]) expect(a("animate", m).options.find((o: any) => o.id === "frames")).toMatchObject({ min: 4, max: 40, step: 4 });
+    expect(JSON.stringify(a("animate", 1))).toBe(JSON.stringify(a("animate", 2)));
+    expect(a("animate", 1).costHint).toBe("≈ $0.01–0.06");
     // Area-limited, not side-limited (the API states only a total area).
     expect(a("reduce-colors").limits).toEqual({ maxWidth: 4096, maxHeight: 4096, maxArea: 262_144 });
     expect(a("clean-up").limits).toEqual({ maxWidth: 4096, maxHeight: 4096, maxArea: 1_048_576 });
@@ -659,10 +662,10 @@ describe("PixelLab round-4 actions", () => {
   const src = { source: raster(32, 32), prompt: "" };
   const strip = (b: any) => readFake(b.base64).png;
 
-  it("Make a long animation: animate-pixminimax, frames in steps of 4, the echoed first frame dropped", async () => {
+  it("Make it move on Better and Best: animate-pixminimax, frames in steps of 4, the echoed first frame dropped", async () => {
     const images = [{ base64: POTION_32 }, ...Array.from({ length: 12 }, () => ({ base64: STAR_32 }))];
     const { calls, result } = await run(
-      { ...src, action: "animate-long", prompt: "swinging a sword", options: { frames: 13, direction: "east", view: "" } },
+      { ...src, model: "pixel-art-pro-flash", action: "animate", prompt: "swinging a sword", options: { frames: 13, direction: "east", view: "" } },
       submitted(),
       completed({ images }),
     );
@@ -677,27 +680,27 @@ describe("PixelLab round-4 actions", () => {
     expect(result.images).toHaveLength(12);
     expect(Buffer.from(await (result.images[0]!.image as Blob).arrayBuffer()).toString("base64")).toBe(STAR_32);
     for (const [asked, sent] of [[2, 4], [40, 40], [99, 40], [18, 20]] as const) {
-      const r = await run({ ...src, action: "animate-long", prompt: "x", options: { frames: asked } }, submitted(), completed({ images: [{ base64: POTION_32 }] }));
+      const r = await run({ ...src, model: "pixel-art-pro", action: "animate", prompt: "x", options: { frames: asked } }, submitted(), completed({ images: [{ base64: POTION_32 }] }));
       expect(body(r.calls[0]).frame_count).toBe(sent);
     }
   });
 
-  it("Make a long animation shows PixelLab's own words for a plan refusal (402/403)", async () => {
+  it("Make it move on Better shows PixelLab's own words for a plan refusal (402/403)", async () => {
     for (const status of [402, 403]) {
-      const { error } = await failure({ ...src, action: "animate-long", prompt: "x" }, json(status, { detail: `PixMiniMax needs a Tier 1 plan. ${KEY}` }));
+      const { error } = await failure({ ...src, model: "pixel-art-pro-flash", action: "animate", prompt: "x" }, json(status, { detail: `PixMiniMax needs a Tier 1 plan. ${KEY}` }));
       expect(error.code).toBe(status === 402 ? "quota" : "forbidden");
       expect(error.message).toBe("PixMiniMax needs a Tier 1 plan. ••••");
     }
-    // Other actions keep the editor's standard text.
+    // Fast's Make it move and other actions keep the editor's standard text.
     const other = await failure({ ...src, action: "animate", prompt: "x" }, json(403, { detail: "Tier" }));
     expect(other.error.message).toBe("");
-    const empty = await failure({ ...src, action: "animate-long", prompt: "x" }, json(403, {}));
+    const empty = await failure({ ...src, model: "pixel-art-pro-flash", action: "animate", prompt: "x" }, json(403, {}));
     expect(empty.error.message).toBe("");
   });
 
   it("refuses a motion over 1000 characters before paying on every model (bug A2)", async () => {
     for (const model of ["pixel-art", "pixel-art-pro-flash", "pixel-art-pro"])
-      for (const action of ["animate", "animate-long"]) {
+      for (const action of ["animate"]) {
         const { error, calls } = await failure({ ...src, model, action, prompt: "x".repeat(1001) });
         expect(error.code).toBe("invalid");
         expect(error.message).toBe("Use at most 1000 characters.");

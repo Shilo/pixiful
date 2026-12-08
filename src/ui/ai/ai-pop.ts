@@ -70,6 +70,7 @@ export const POP_CSS = /* css */ `
 
 type Values = Record<string, boolean | number | string>;
 type Choice = { def: AiProviderDefinition; model: AiModelInfo };
+type TierChoice = { label: string; checked: boolean; fee: string | null; why: string | null; pick: () => void };
 
 /** What the popover reads from the surface and calls back (the surface passes itself). */
 export interface PopSurface {
@@ -102,6 +103,8 @@ export interface PopSurface {
   setPalette(p: "document" | "keep"): Promise<void>;
   /** Attach picture…: the system's picker. */
   pickPicture(): void;
+  /** The tier choices of `def` (else the chosen provider) for the request now; null without tiers. */
+  tierChoices(def?: AiProviderDefinition): { byModel: boolean; list: TierChoice[] } | null;
   /** Why a model can't use the pictures attached when another can (shown disabled), else null. */
   picsWhy(c: Choice): string | null;
   setup(initial?: AiProviderDefinition, title?: string): void;
@@ -190,20 +193,34 @@ export function renderPop(s: PopSurface): void {
     const one = s.catalog.length === 1 && s.catalog[0]!.models.length > 1 && short(s.catalog[0]!.models.map((m) => m.label));
     const p = s.fee(null);
     const about = c ? h("p", { class: "ai-about", id: "ai-model-about" }, line(c.model.description, p ? `${p}${c.def.costLabel ? "" : " per run"}` : c.model.costHint)) : null;
-    if (one) {
-      // One provider's tiers side by side ("Fast | Better | Best"), as every tool's segments are.
+    /** Tiers side by side ("Fast | Better | Best"), as every tool's segments are; merged where they run the same. */
+    const seg = (id: string, title: string, list: readonly TierChoice[], kind: string) =>
+      h("div", { class: "op-row" }, h("span", { class: "ai-section", id }, title), h("span", { class: "op-ctl" },
+        h("div", { class: "seg", role: "radiogroup", "aria-labelledby": id, "aria-describedby": "ai-model-about", "data-choice": kind }, ...list.map((t) =>
+          // One that can't run here (or use the pictures attached) says why instead.
+          h("button", { type: "button", role: "radio", "aria-checked": String(t.checked), "aria-label": t.label, ...(t.why && { "aria-disabled": "true" }),
+            "data-tip": tip(t.label, undefined, t.why ?? t.fee ?? ""), onclick: () => (t.why ? s.host.announce(t.why) : t.pick()) }, t.label)))));
+    const first = s.catalog.length === 1 ? s.tierChoices(s.catalog[0]!.def) : null;
+    if (first?.byModel) {
+      // One provider whose models are its tiers: one choice per tier that runs something different (none when all run the same).
+      if (first.list.length > 1) out.push(seg("ai-models", "Model", first.list, "model"));
+      out.push(about);
+    } else if (one) {
       const { def, models } = s.catalog[0]!;
-      out.push(h("div", { class: "op-row" }, h("span", { class: "ai-section", id: "ai-models" }, "Model"), h("span", { class: "op-ctl" },
-        h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "ai-models", "aria-describedby": "ai-model-about", "data-choice": "model" }, ...models.map((m) => {
-          // One that can't use the pictures attached says why instead (another effort can).
-          const why = s.picsWhy({ def, model: m });
-          return h("button", { type: "button", role: "radio", "aria-checked": String(c?.model === m), "aria-label": m.label, ...(why && { "aria-disabled": "true" }),
-            "data-tip": tip(m.label, undefined, why ?? line(m.description, s.fee(null, { def, model: m }))), onclick: () => (why ? s.host.announce(why) : s.choose({ def, model: m })) }, m.label);
-        })))), about);
+      out.push(seg("ai-models", "Model", models.map((m) => ({ label: m.label, checked: c?.model === m, fee: line(m.description, s.fee(null, { def, model: m })), why: s.picsWhy({ def, model: m }), pick: () => s.choose({ def, model: m }) })), "model"), about);
     } else {
       out.push(h("div", { class: "ai-section", id: "ai-models" }, "Model"));
       const group = h("div", { role: "radiogroup", "aria-labelledby": "ai-models", class: "ai-pop", "data-choice": "model" });
       for (const { def, models } of s.catalog) {
+        const tiers = s.tierChoices(def);
+        if (tiers?.byModel) {
+          // A provider whose models are its tiers: a row per tier choice, or one for the provider when they all run the same.
+          for (const t of tiers.list) {
+            group.append(row(tiers.list.length > 1 ? `${def.label} · ${t.label}` : def.label, tiers.list.length > 1 ? t.checked : c?.def === def, undefined, t.fee, t.pick, t.why));
+            if (c?.def === def && t.checked && about) group.append(about);
+          }
+          continue;
+        }
         for (const m of models) {
           group.append(row(s.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, c?.def === def && c.model === m, m.description, s.fee(null, { def, model: m }), () => s.choose({ def, model: m }), s.picsWhy({ def, model: m })));
           // The chosen one says what it gives under it.
@@ -212,6 +229,9 @@ export function renderPop(s: PopSurface): void {
       }
       out.push(group);
     }
+    // A model whose tiers set its options (OpenAI's quality): their own choice under the model.
+    const own = s.tierChoices();
+    if (own && !own.byModel && own.list.length > 1) out.push(seg("ai-tiers", "Quality", own.list, "tier"));
     // Only the options this request sends (a model's style words don't reach a whole-layer edit).
     const modelOptions = s.action ? [] : s.modelOptions();
     if (modelOptions.length) {

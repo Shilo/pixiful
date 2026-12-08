@@ -249,3 +249,43 @@ test.describe("Generate: a Same color (Wand) area", () => {
     await expect(rail).toHaveAttribute("aria-pressed", "true");
   });
 });
+
+test.describe("Generate: tiers for each request", () => {
+  const radios = (page: Page) => ed(page).locator('[data-choice="model"] [role=radio]');
+
+  test("Make it move offers two tier choices (cheapest, dearest); a press stores the cheaper tier inside, which a prompt shows again", async ({ page }) => {
+    const seen = await start(page);
+    await ed(page).locator(".stage canvas").focus();
+    await page.keyboard.press("b");
+    await drawLine(page, [2, 2], [12, 12]);
+    await page.keyboard.press("p");
+    await pickTier(page, FAST);
+    await options(page).click();
+    const more = ed(page).getByRole("button", { name: "More" });
+    if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
+    await ed(page).getByRole("radio", { name: "Make it move" }).click();
+    await expect(radios(page)).toHaveText([FAST, BEST]);
+    await ed(page).getByRole("radio", { name: BEST, exact: true }).click();
+    await expect(ed(page).getByRole("radio", { name: BEST, exact: true })).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await prompt(page).fill("walking");
+    await prompt(page).press("Enter");
+    await expect.poll(() => lastPost(seen)?.path).toBe("api.pixellab.ai/v2/animate-pixminimax");
+    await ed(page).getByRole("button", { name: "Discard" }).click();
+    await ed(page).getByRole("group", { name: "Action: Make it move" }).getByRole("button", { name: "Clear" }).click();
+    expect(await chosen(page)).toBe(BETTER);
+    await options(page).click();
+    await expect(radios(page)).toHaveText([FAST, BETTER, BEST]);
+  });
+});
+
+test.describe("Generate: tiers on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+
+  test("each tier choice is a 44 px target", async ({ page }) => {
+    await start(page);
+    await options(page).click();
+    // Measured once the popover has finished opening (it scales in).
+    await expect.poll(() => ed(page).locator('[data-choice="model"] [role=radio]').evaluateAll((els) => Math.min(...els.map((e) => Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height))))).toBeGreaterThanOrEqual(44);
+  });
+});

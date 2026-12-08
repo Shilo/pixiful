@@ -12,7 +12,7 @@ import type { Editor } from "../../editor/editor.js";
 import type { Viewport } from "../viewport.js";
 import type { FitRoom } from "../fit.js";
 import type {
-  AiActionInfo, AiCost, AiEditorOption, AiModelInfo, AiOptionInfo, AiOptions, AiProviderDefinition, AiRaster, AiScope,
+  AiActionInfo, AiCost, AiEditorOption, AiModelInfo, AiOptionInfo, AiOptions, AiProviderDefinition, AiRaster, AiScope, AiTierInfo,
 } from "../../ai/types.js";
 import { AiRuntime, failureMessage, STALE_DOC, type AiRunHandle, type AiRunOutcome, type AiRunProgress, type AiStartParams } from "../../ai/ai-runtime.js";
 import { runParts } from "../../ai/ai-parts.js";
@@ -27,6 +27,7 @@ import type { Suggest } from "./ai-suggest.js";
 import type { Strip } from "./ai-strip.js";
 import type { Pic, PicSurface } from "./ai-pics.js";
 import { attachMax, pickEffort, picturesWhy, planPictures } from "../../ai/ai-attach.js";
+import { groupOf, pressTier, tierGroups, tierModel, type TierGroup } from "../../ai/ai-tiers.js";
 import { adoptAiStyles } from "./ai-styles.js";
 
 type DialogAction = { label: string; primary?: boolean; danger?: boolean; run: (event: MouseEvent) => boolean | void | Promise<boolean | void> };
@@ -302,6 +303,8 @@ class Surface implements AiSurface {
    * can use (`choice` is what runs); removing them, or a box that can't use them, goes back to this.
    */
   private picked: Choice | null = null;
+  /** The tier chosen per provider, where tiers set options (0 = cheapest); where they are models, the model is the choice. */
+  private readonly tierAt = new Map<string, number>();
   /** Undo on "Switched to…": the chosen effort stays, the pictures dim, until they change. */
   private held = false;
   /** An effort that would use the pictures but can't change this canvas or box, and why. */
@@ -620,6 +623,10 @@ class Surface implements AiSurface {
       return entry && model ? { def: entry.def, model } : null;
     };
     const saved = (await rt.getPreference("model").catch(() => null))?.split("/") ?? [];
+    for (const { def } of catalog) {
+      const t = Number(await rt.getPreference(`tier:${def.id}`).catch(() => null) ?? NaN);
+      if (Number.isInteger(t) && t >= 0 && t <= 2) this.tierAt.set(def.id, t);
+    }
     const first = catalog[0];
     const before = this.choice?.model;
     this.choice = (this.choice && find(this.choice.def.id, this.choice.model.id))
@@ -727,9 +734,115 @@ class Surface implements AiSurface {
       this.lastParams = null;
       this.problem = this.hint = null;
     }
-    if (this.action && !choice.model.actions?.some((a) => a.id === this.action!.id)) this.setAction(null);
+    this.followAction(choice.model);
     void this.runtime?.setPreference("model", `${choice.def.id}/${choice.model.id}`).catch(() => {});
     this.renderAll();
+  }
+
+  /**
+   * The armed action as `model` offers it (another tier may run it another way, like Make it move): its
+   * values carry over where they still apply; one `model` lacks is cleared.
+   */
+  private followAction(model: AiModelInfo): void {
+    const a = this.action;
+    if (!a) return;
+    const same = model.actions?.find((x) => x.id === a.id);
+    if (!same) return this.setAction(null);
+    if (same === a) return;
+    const v: Record<string, boolean | number | string> = defaults(same.options);
+    for (const o of same.options ?? []) {
+      const old = this.values[o.id];
+      if (old === undefined || typeof old !== typeof v[o.id] && v[o.id] !== undefined) continue;
+      if (typeof old === "number" && ((o.min !== undefined && old < o.min) || (o.max !== undefined && old > o.max))) continue;
+      if (o.type === "choice" && !o.choices?.some((c) => c.value === old)) continue;
+      v[o.id] = old;
+    }
+    this.action = same;
+    this.optionValues.set(same.id, v);
+    this.values = v;
+  }
+
+  // ---------------------------------------------------------------- tiers
+
+  /** The tiers of `c`'s model, the model each runs, and the one chosen; null without tiers. */
+  private tierState(c: Choice | null = this.choice): { tiers: readonly AiTierInfo[]; models: Array<AiModelInfo | undefined>; at: number; byModel: boolean } | null {
+    const list = c?.model.tiers;
+    if (!c || !Array.isArray(list) || list.length < 2) return null;
+    const tiers = list.slice(0, 3);
+    const family = this.catalog.find((x) => x.def === c.def)?.models ?? [];
+    const byModel = tiers.every((t) => typeof t.model === "string");
+    const at = byModel ? tiers.findIndex((t) => t.model === c.model.id) : Math.min(this.tierAt.get(c.def.id) ?? 1, tiers.length - 1);
+    return { tiers, models: tiers.map((t) => tierModel(family, c.model, t)), at, byModel };
+  }
+
+  /** The tiers as choices for the request Generate would send (an armed action, else the prompt). */
+  private groups(c: Choice | null = this.choice, a: AiActionInfo | null = this.action): TierGroup[] | null {
+    const st = this.tierState(c);
+    if (!st || !c) return null;
+    const rt = this.runtime;
+    const why: Array<string | null> = [];
+    const keys = st.tiers.map((t, i) => {
+      const m = st.models[i];
+      const act = a && m?.actions?.find((x) => x.id === a.id);
+      if (!m || (a && !act)) return why.push("Not available here."), null;
+      // One that can't run this request on this canvas or box says why instead.
+      let f: { code: string; message: string } | null = null;
+      try {
+        f = rt && this.phase === "idle" ? rt.check(this.params({ def: c.def, model: m }, this.input.value.trim() || "x", act || null, i)) : null;
+      } catch { /* no target */ }
+      if (f && (f.code === "too-large" || f.code === "empty")) return why.push(f.message), null;
+      why.push(null);
+      return act ? JSON.stringify(act) : `${m.id} ${JSON.stringify(t.options ?? {})}`;
+    });
+    return tierGroups(st.tiers, keys, why);
+  }
+
+  /** The tier choices for the popover: each its name, whether chosen, price, why not, and what a press does. */
+  private tierChoices(def: AiProviderDefinition | undefined = this.choice?.def): { byModel: boolean; list: Array<{ label: string; checked: boolean; fee: string | null; why: string | null; pick: () => void }> } | null {
+    const entry = this.catalog.find((x) => x.def === def);
+    if (!entry) return null;
+    const c: Choice = this.choice?.def === def && this.choice ? this.choice : { def: entry.def, model: entry.models[0]! };
+    const st = this.tierState(c);
+    const gs = this.groups(c);
+    if (!st || !gs) return null;
+    const at = this.choice?.def === def ? st.at : -1;
+    return { byModel: st.byModel, list: gs.map((g) => {
+      const i = pressTier(g, at);
+      const m = st.models[i];
+      const a = this.action && m?.actions?.find((x) => x.id === this.action!.id);
+      return {
+        label: g.label, checked: at >= g.from && at <= g.to,
+        fee: m ? this.fee(a || null, { def: c.def, model: m }, i) : null,
+        why: g.why ?? (m && st.byModel ? this.picsWhy({ def: c.def, model: m }) : null),
+        pick: () => this.pressTier(c, g),
+      };
+    }) };
+  }
+
+  /** A press on a tier choice: the stored tier stays when inside it, else its cheapest. */
+  private pressTier(c: Choice, g: TierGroup): void {
+    const st = this.tierState(c);
+    if (!st) return;
+    const next = pressTier(g, this.choice?.def === c.def ? st.at : -1);
+    if (st.byModel) {
+      const m = st.models[next];
+      if (m) this.choose({ def: c.def, model: m });
+      return;
+    }
+    if (this.choice?.def !== c.def) this.choose(c);
+    this.tierAt.set(c.def.id, next);
+    void this.runtime?.setPreference(`tier:${c.def.id}`, String(next)).catch(() => {});
+    this.lastParams = null;
+    this.problem = this.hint = null;
+    this.renderAll();
+  }
+
+  /** The name of the tier choice Generate runs now ("Best" for Make it move on Better), else null. */
+  private tierLabel(c: Choice | null = this.choice): string | null {
+    const st = this.tierState(c);
+    const gs = st && this.groups(c);
+    const g = gs && gs.length > 1 ? gs[groupOf(gs, st!.at)] : null;
+    return g?.label ?? null;
   }
 
   private setAction(action: AiActionInfo | null): void {
@@ -955,10 +1068,13 @@ class Surface implements AiSurface {
   }
 
   /** What Generate sends now with these words (or what `a` would send, with its defaults). */
-  private params(choice: Choice, prompt: string, a = this.action): AiStartParams {
+  private params(choice: Choice, prompt: string, a = this.action, tier?: number): AiStartParams {
     const scope = a ? undefined : this.scope(choice.model);
-    const values = a === this.action ? this.values : this.optionValues.get(a?.id ?? "") ?? defaults(a?.options);
-    const own = choice.model === this.choice?.model ? this.modelValues : this.modelValuesBy.get(`${choice.def.id}/${choice.model.id}`) ?? defaults(choice.model.options);
+    const values = a === this.action || a?.id === this.action?.id ? this.values : this.optionValues.get(a?.id ?? "") ?? defaults(a?.options);
+    const st = this.tierState(choice);
+    // A tier that sets options (an API quality) sends them over the model's own.
+    const set = st && !st.byModel ? st.tiers[tier ?? st.at]?.options : undefined;
+    const own = { ...(choice.model === this.choice?.model ? this.modelValues : this.modelValuesBy.get(`${choice.def.id}/${choice.model.id}`) ?? defaults(choice.model.options)), ...set };
     return {
       provider: choice.def, model: choice.model, prompt: a?.prompt === "none" ? "" : prompt, palette: this.palette,
       ...(scope && { scope }),
@@ -2029,7 +2145,10 @@ class Surface implements AiSurface {
       const b = this.chipEl;
       // An armed action every model runs the same way: the model isn't a choice here, so it isn't named (▾ has the action's options).
       if (a && this.sameOnEveryModel(a)) return null;
-      const name = this.modelName(choice);
+      // The tier choice that runs, as the popover names it (Make it move on Better is "Best": the same run).
+      const tl = this.tierLabel();
+      const st = tl && this.tierState();
+      const name = !tl ? this.modelName(choice) : st && st.byModel ? `${choice.def.label} · ${tl}` : `${this.modelName(choice)} · ${tl}`;
       b.firstElementChild!.replaceChildren(...words(name), ...ghosts(tiers.map((m) => this.modelName({ def: choice.def, model: m }))));
       // Name, then one line: the price, the balance when known, and where the rest is. A price never breaks across lines.
       const left = this.accounts.get(choice.def.id);
@@ -2299,8 +2418,11 @@ class Surface implements AiSurface {
    * runs it takes in parts; for an action billed by the frames it makes (a "frames" option), its
    * estimate goes up to the frames it would make now, not the most it can.
    */
-  fee(a: AiActionInfo | null = this.action, c: Choice | null = this.choice): string | null {
+  fee(a: AiActionInfo | null = this.action, c: Choice | null = this.choice, tier?: number): string | null {
     if (!c) return null;
+    const st = !a ? this.tierState(c) : null;
+    const t = st && !st.byModel ? st.tiers[tier ?? st.at] : undefined;
+    if (t?.costHint) return price(c.def.costLabel, t.costHint, this.parts(a), 1);
     const f = a?.options?.find((o) => o.id === "frames" && o.max);
     const v = f && Number((a === this.action ? this.values : this.optionValues.get(a!.id))?.[f.id] ?? f.default);
     return price(c.def.costLabel, (a ?? c.model).costHint, this.parts(a), v ? v / f!.max! : 1);

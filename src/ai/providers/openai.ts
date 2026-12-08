@@ -9,7 +9,7 @@ import { baseUrl } from "../ai-error.js";
 import { fail, http, type HttpFailure, type HttpOptions } from "../ai-http.js";
 import { fitMask, fitSource, type Size } from "../ai-image.js";
 import { listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
-import type { AiModelInfo, AiOptionInfo, AiProvider, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
+import type { AiModelInfo, AiProvider, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
 import { chooseSize } from "./openai-util.js";
 
 export interface OpenAiOptions {
@@ -21,18 +21,15 @@ export interface OpenAiOptions {
   readonly models?: readonly (string | (Partial<AiModelInfo> & { readonly id: string }))[];
 }
 
-const QUALITY: AiOptionInfo = {
-  id: "quality",
-  label: "Quality",
-  type: "choice",
-  default: "medium",
-  choices: [
-    { value: "low", label: "Low" },
-    { value: "medium", label: "Medium" },
-    { value: "high", label: "High" },
-  ],
-  hint: "Higher quality takes longer and uses more tokens.",
-};
+/**
+ * The tier drives the API's `quality` (the separate Quality option is gone; a request's own
+ * `options.quality`, from a host, is still sent when no tier sets one).
+ */
+const TIERS = [
+  { label: "Fast", options: { quality: "low" } },
+  { label: "Better", options: { quality: "medium" } },
+  { label: "Best", options: { quality: "high" } },
+] as const;
 
 /** Further `image[]` parts on /images/edits (the mask applies to the first); a create with pictures goes there too. */
 const PICTURES: AiModelInfo["attachments"] = {
@@ -79,7 +76,7 @@ const info = (s: Seed, billed?: string): AiModelInfo => ({
   transparency: s.transparent ? "native" : "none",
   palette: "hint",
   maxPromptLength: 1000,
-  ...(isGpt(s.id) && { maxCount: 4, options: [QUALITY], attachments: PICTURES }),
+  ...(isGpt(s.id) && { maxCount: 4, tiers: TIERS, attachments: PICTURES }),
   ...(billed && { costHint: `Billed by ${billed}` }),
 });
 

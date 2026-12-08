@@ -168,21 +168,6 @@ const ACTIONS: readonly AiActionInfo[] = [
     timeoutMs: JOB_TIMEOUT,
   },
   {
-    id: "animate-long",
-    label: "Make a long animation",
-    description: "Like Make it move, with up to 40 new frames added at the end. A PixelLab beta that may need a paid plan.",
-    group: "Frames",
-    input: "image",
-    prompt: "required",
-    promptHint: "How it moves, like “swinging a sword”",
-    maxPromptLength: 1000,
-    output: "frames",
-    limits: { maxWidth: 256, maxHeight: 256 },
-    options: [{ id: "frames", label: "Frames", type: "number", min: 4, max: 40, step: 4, default: 16 }, FACING, VIEW],
-    costHint: "≈ $0.01–0.06",
-    timeoutMs: JOB_TIMEOUT,
-  },
-  {
     id: "rotations",
     label: "Turn to 8 directions",
     description: "Draws the subject facing all eight directions and adds them as new frames at the end.",
@@ -356,7 +341,17 @@ const ACTIONS: readonly AiActionInfo[] = [
   },
 ];
 
-const withPixelate = (p: AiActionInfo) => ACTIONS.map((a) => (a.id === "pixelate" ? p : a));
+/** Make it move on Better and Best: animate-pixminimax, up to 40 frames (Fast's is animate-with-text-v3, up to 16). */
+const ANIMATE_LONG: AiActionInfo = {
+  ...ACTIONS.find((a) => a.id === "animate")!,
+  description: "Uses this picture as the first frame and adds up to 40 new frames at the end. A PixelLab beta that may need a paid plan.",
+  promptHint: "How it moves, like “swinging a sword”",
+  options: [{ id: "frames", label: "Frames", type: "number", min: 4, max: 40, step: 4, default: 16 }, FACING, VIEW],
+  costHint: "≈ $0.01–0.06",
+};
+
+/** The actions of Better and Best: their own Convert to pixel art and the long Make it move. */
+const withPixelate = (p: AiActionInfo) => ACTIONS.map((a) => (a.id === "pixelate" ? p : a.id === "animate" ? ANIMATE_LONG : a));
 
 /** The tiers' names: the models' labels, and every text that names one reads them from here. */
 const FAST = "Fast", BETTER = "Better", BEST = "Best";
@@ -383,6 +378,13 @@ const PICTURES: Readonly<Record<string, AiAttachmentInfo>> = {
 const LOOK = "Match this picture's style: its colors, outline, shading and level of detail.";
 const CONTENT = "Draw the subject this picture shows.";
 
+/** The three tiers are the three models (their ids stay the saved choice and the host API). */
+const TIERS = [
+  { label: FAST, model: "pixel-art" },
+  { label: BETTER, model: "pixel-art-pro-flash" },
+  { label: BEST, model: "pixel-art-pro" },
+] as const;
+
 const MODELS: readonly AiModelInfo[] = [
   {
     id: "pixel-art",
@@ -401,6 +403,7 @@ const MODELS: readonly AiModelInfo[] = [
     costHint: "≈ $0.006–0.02 per image",
     timeoutMs: JOB_TIMEOUT,
     attachments: PICTURES["pixel-art"]!,
+    tiers: TIERS,
   },
   {
     id: "pixel-art-pro-flash",
@@ -421,6 +424,7 @@ const MODELS: readonly AiModelInfo[] = [
     costHint: "≈ $0.02–0.04 per image",
     timeoutMs: JOB_TIMEOUT,
     attachments: PICTURES["pixel-art-pro-flash"]!,
+    tiers: TIERS,
   },
   {
     id: "pixel-art-pro",
@@ -439,6 +443,7 @@ const MODELS: readonly AiModelInfo[] = [
     costHint: "≈ $0.08–0.15 per run",
     timeoutMs: JOB_TIMEOUT,
     attachments: PICTURES["pixel-art-pro"]!,
+    tiers: TIERS,
   },
 ];
 
@@ -849,10 +854,10 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
             no_background: this.transparent,
           });
         }
-        case "animate":
-        case "animate-long": {
+        case "animate": {
           within(s, 256);
-          const long = id === "animate-long";
+          // One action, two routes: Fast animates with text (≤ 16 frames), Better and Best with pixminimax (≤ 40).
+          const long = r.model !== "pixel-art";
           let frames: number;
           if (long) frames = clamp(Math.round(opt(r, "frames", 16) / 4) * 4, 4, 40);
           else {

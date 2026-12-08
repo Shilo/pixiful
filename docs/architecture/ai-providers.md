@@ -242,6 +242,14 @@ export interface AiModelInfo {
   readonly costHint?: string;                  // display text only, e.g. "≈ $0.01 per image"; never a promise
   readonly timeoutMs?: number;                 // default 120 000 (sync) — adapters with jobs declare 600 000
   readonly attachments?: AiAttachmentInfo;     // pictures it takes beside the prompt (7 December 2026); absent: none
+  readonly tiers?: readonly AiTierInfo[];      // up to 3, cheapest first (Fast, Better, Best): the one tier control; absent: hidden
+}
+/** A tier runs another model of the provider (PixelLab: its models are its tiers) or this model with option values (OpenAI: quality). */
+export interface AiTierInfo {
+  readonly label: string;
+  readonly model?: string;
+  readonly options?: Readonly<Record<string, boolean | number | string>>;
+  readonly costHint?: string;
 }
 /** Read by core and the Generate bar only from here, never from the editor's own tables. */
 export interface AiAttachmentInfo {
@@ -453,8 +461,7 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
   |---|---|---|---|---|---|---|
   | `remove-background` | Remove background | Fix | image → image | none | `remove-background` | ≤ 400 |
   | `pixelate` | Convert to pixel art | Fix | image → image | none (Pixel art), optional style hint (Pro, Pro Flash) | `image-to-pixelart`; `image-to-pixelart-pro`, `-pro-flash` (size chosen by PixelLab, `fit: "resample"`) | ≤ 2048 |
-  | `animate` | Make it move | Frames | image → frames (appended) | required, ≤ 1000 | `animate-with-text-v3` | ≤ 256, w·h·frames ≤ 524,288 |
-  | `animate-long` | Make a long animation | Frames | image → frames (appended), 4–40 | required, ≤ 1000 | `animate-pixminimax` (beta). A 402 or 403 shows PixelLab's own words. | ≤ 256 |
+  | `animate` | Make it move | Frames | image → frames (appended); Fast 4–16 (even), Better and Best 4–40 (steps of 4) | required, ≤ 1000 | Fast: `animate-with-text-v3` (w·h·frames ≤ 524,288); Better and Best: `animate-pixminimax` (beta; a 402 or 403 shows PixelLab's own words). One action since 7 December 2026 (it merged Make a long animation): the tier picks the route. | ≤ 256 |
   | `rotations` | Turn to 8 directions | Frames | image → 8 frames | optional | `generate-8-rotations-v3` | ≤ 256 |
   | `rotate` | Turn to face | Redraw | image → image | none | `rotate` (legacy) | ≤ 128, square 16/32/64/128 |
   | `resize` | Redraw at a new size | Redraw | image → image (`size: "options"`) | required | `resize` | 16–200 |
@@ -477,7 +484,7 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
 - **Jobs:** detect a job by `background_job_id`, not by status code. Poll `GET /background-jobs/{id}` at 2 s, then ×1.5 up to 8 s. Report `queue_position` and `estimated_wait_seconds`, never `progress`. Read results as `last_response.images ?? [last_response.image]` as base64, **never `image_url`** (it has no CORS). Charge: the final job's `usage`.
 - **Cost:** `usage.type === "usd"` → `{ usd }`; `"generations"` → `{ units: { amount, unit: "generations" } }`. `verify` = `GET /balance`, which yields "$24.21 credits · 0 generations left". `estimate` is omitted in v1, because `/pro-flash/cost` covers only Pro Flash.
 - **Model in provenance:** a model run reports the picked model (`pixel-art`, …). An action reports the endpoint that answered (`edit-animation-v2`, `remove-background`, …), because many actions use one endpoint whatever model is picked (round 5).
-- **Errors:** 401 → auth, 402 → quota, 403 → forbidden, 400/422 → `invalid` (keep `detail[0].msg` in `detail`), 429/529 → rate-limit, 5xx → unavailable. Make a long animation alone passes PixelLab's 402/403 text through as the message (≤ 200 characters, redacted), because its refusal names the plan it needs.
+- **Errors:** 401 → auth, 402 → quota, 403 → forbidden, 400/422 → `invalid` (keep `detail[0].msg` in `detail`), 429/529 → rate-limit, 5xx → unavailable. Make it move on Better and Best (`animate-pixminimax`) alone passes PixelLab's 402/403 text through as the message (≤ 200 characters, redacted), because its refusal names the plan it needs.
 
 - **Attached pictures (7 December 2026; fields from `openapi.json`, recorded in docs/research/ai/pixellab-api.md):** the endpoint is the same with or without pictures; what each tier takes is one table of data (`PICTURES` in `src/ai/providers/pixellab.ts`, read through `AiModelInfo.attachments`). Live (7 December 2026) the reference edits ignored the picture when a description was sent, and Best's without one returned the picture itself, so edits with words take none on any tier.
 
@@ -492,10 +499,20 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
 
   `generate-with-style-v2`, bitforge and the inpaint `context_image` fields are not used. The Generate bar moves to the lowest later tier that uses every picture attached, says so with Undo, and goes back when they are removed or the request changes to one that can't use them (`pickEffort` in `src/ai/ai-attach.ts`); the price and Try again are the tier that runs.
 
+- **Tiers (7 December 2026, `src/ai/ai-tiers.ts`):** Fast, Better and Best are `AiModelInfo.tiers` (labels from the data). For each request the bar keys what every tier would run (the model and tier options for a prompt, the action as declared for an action); adjacent equal keys show as one choice: 3 → Fast / Better / Best, 2 → Fast / Best (the cheapest and the dearest name), 1 → no control. A tier that can't run the request (too large, too small, not offered) stays a choice of its own, disabled with why. The stored choice is the tier (PixelLab: the model id, as before, so saved preferences and the host API are unchanged; others: preference `tier:{provider}`, 0–2, default Better). A press keeps the stored tier when it is inside the choice, else stores the choice's cheapest; going back to a request with three choices shows it again. Each choice shows its own price; Try again reruns what ran.
+
+  | Request | Fast | Better | Best | Choices |
+  |---|---|---|---|---|
+  | create, layer, box | Pixen | Pro Flash | Pro | 3 |
+  | Make it move | `animate-with-text-v3` | `animate-pixminimax` | `animate-pixminimax` | 2 (Fast / Best) |
+  | other actions | same on every tier (Convert to pixel art differs by model) | | | 1 (hidden), Convert to pixel art 3 |
+  | OpenAI (any request) | `quality: low` | `medium` | `high` | 3, under the model picker |
+  | Gemini | no tiers | | | hidden |
+
 ### 4.2 OpenAI (`api.openai.com/v1`, `Authorization: Bearer`, optional `baseURL` for compatible services)
 
 - **Models:** seed data plus a live filter. `models()` calls `GET /v1/models` (a free read, and its 401 is readable) and keeps ids matching `/^gpt-image-/` that also appear in the seed table. Unknown `gpt-image-*` ids get default capabilities: `output "image"`, `edit "mask"`, `transparency "native"`, `palette "hint"`, `maxCount 4` (the UI sends 1), sizes `1024x1024`, `1536x1024`, `1024x1536`. Seeds, confirmed against OpenAI's model and deprecation pages on 6 December 2026: `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`, `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare` and `gpt-image-2` (deprecated, shutdown 10 February 2027). `gpt-image-1`, `gpt-image-1.5` and `gpt-image-1-mini` are shut down and never offered, even if the model list still names them. The default is the first seed id the key can access. Flexible sizes aim for about 1024² with sides in multiples of 16, never below OpenAI's 655,360-pixel minimum.
-- **Create:** `POST /images/generations` with JSON `{ model, prompt, n, size, quality: "low"|"medium"|"high" (option, default "medium"), background: "transparent"|"opaque", output_format: "png" }`. Pick the size whose aspect is closest to the target.
+- **Create:** `POST /images/generations` with JSON `{ model, prompt, n, size, quality: "low"|"medium"|"high" (the tier: Fast, Better, Best; default "medium"; a host's own `options.quality` is still sent when no tier sets one), background: "transparent"|"opaque", output_format: "png" }`. Pick the size whose aspect is closest to the target.
 - **Edit:** `POST /images/edits` (multipart). The source is upscaled by an integer factor so the longest side is ≤ 1024 (box-downscaled first if it is larger), then padded, transparent and centered, onto the chosen canvas. The mask uses the same transform with `change: "transparent"` and must be a PNG with alpha. The adapter crops the content box back out of the result and returns `fit: "resample"`.
 - **Attached pictures (GPT Image, up to 4 in every kind):** further `image[]` parts after the source on `/images/edits`, each upscaled whole like the source; the mask still pairs with the first image. A create with pictures goes to `/images/edits` with only the pictures and no mask; without pictures it stays on `/images/generations`. Each picture is billed as input tokens, which the model's note says; there is no USD estimate to change. Untested live (no key): the tests check the request's shape only.
 - **Prompt wrapping:** `"{prompt}\n\nPixel art, {w}×{h} pixels, hard edges, no anti-aliasing, flat colors[, only these colors: …][, plain single-color background]."` It is recorded as `sentPrompt`, so provenance shows exactly what was sent.

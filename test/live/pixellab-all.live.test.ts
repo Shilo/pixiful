@@ -141,7 +141,7 @@ describe.skipIf(!SECRET || process.env.PIXELLAB_LIVE_ALL !== "1")("PixelLab live
   it("reduce colors in all frames", async () => step("reduce-frames", { action: "reduce-colors-frames", prompt: "", frames: await two(), options: { colors: 6 } }, { ...one, frames: 2 }));
   it("unzoom, keeping every color", async () =>
     step("unzoom-keep", await act("unzoom", { size: { width: 256, height: 256 }, source: upscale(await png(POTION_32), 8), options: { quantize: "-1" } }), { ...one, fit: "resample" }));
-  it("long animation", async () => step("animate-long", await act("animate-long", { prompt: "bubbling", options: { frames: 4 } }), { w: 32, h: 32, frames: 4 }));
+  it("long animation (Make it move on Better)", async () => step("animate-long", await act("animate", { model: "pixel-art-pro-flash", prompt: "bubbling", options: { frames: 4 } }), { w: 32, h: 32, frames: 4 }));
   it("normal map", async () => step("normal-map", await act("normal-map"), one));
   it("normal map, detailed", async () => step("normal-map-pro", await act("normal-map", { options: { mode: "pro", kind: "object", convention: "directx" } }), one));
   it("fill in between", async () => step("fill-between", { action: "fill-between", prompt: "morphing", frames: await two() }, { w: 32, h: 32, frames: 14 }));

@@ -156,6 +156,13 @@ export interface AiModelInfo {
   readonly timeoutMs?: number;
   /** Pictures the person may attach beside the prompt (`AiRequest.attachments`). Absent: none are sent. */
   readonly attachments?: AiAttachmentInfo;
+  /**
+   * Up to three tiers, cheapest first (Fast, Better, Best): the one control the editor shows for them.
+   * A tier runs another of the provider's models (`model`) or this model with option values (`options`).
+   * Adjacent tiers that would run the same thing for a request (the same model, options and action) show
+   * as one choice. Absent: no tier control.
+   */
+  readonly tiers?: readonly AiTierInfo[];
 }
 
 /**
@@ -176,6 +183,17 @@ export interface AiAttachmentInfo {
    * pictures attached, the editor moves up to the first later one that can, for as long as they stay attached.
    */
   readonly efforts?: boolean;
+}
+
+/** One tier of `AiModelInfo.tiers`. */
+export interface AiTierInfo {
+  readonly label: string;
+  /** Another model of the same provider that runs this tier (a family whose models are its tiers). */
+  readonly model?: string;
+  /** Option values this tier sends, over the model's own (an API quality). */
+  readonly options?: Readonly<Record<string, boolean | number | string>>;
+  /** The tier's price, where it differs from the model's `costHint`. */
+  readonly costHint?: string;
 }
 
 /** A picture the person attached: session-only, never saved with the drawing, its history or storage. */
