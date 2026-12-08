@@ -4,11 +4,17 @@
  * host that uses the same library for itself shares nothing with them: not the language, not the
  * catalogs, not a stored choice, not <html lang>.
  */
-import { createWhisper, matchLocale, type Whisper, type WhisperKeys } from "svelte-whisper";
+import { createWhisper, type Whisper, type WhisperKeys } from "svelte-whisper";
 import en from "../locales/en.json";
+import type aiEn from "../locales/ai/en.json";
 
-/** The English catalog: the source every other language mirrors, and the type of every key. */
-export type Catalog = typeof en;
+export { LOCALES, browserLocale, resolveLocale, supportedLocale } from "./locales.js";
+
+/**
+ * The English catalogs: the source every other language mirrors, and the type of every key. The words of
+ * the AI tool are a catalog of their own (locales/ai), fetched with the tool: see `loadAiWords`.
+ */
+export type Catalog = typeof en & typeof aiEn;
 export type MessageKey = WhisperKeys<Catalog>;
 export type Vars = Record<string, unknown>;
 /** Translate. Always text: the message in the editor's language, else in English. */
@@ -28,29 +34,47 @@ const files: Record<string, () => Promise<unknown>> = {
   "zh-Hans": () => import("../locales/zh-Hans.json"),
 };
 
-/** The languages the editor speaks. */
-export const LOCALES: readonly string[] = ["en", ...Object.keys(files)];
+// The AI tool's words, in every language and in English too: none of them ships inside the editor.
+const aiFiles: Record<string, () => Promise<{ default: Record<string, unknown> }>> = {
+  en: () => import("../locales/ai/en.json"),
+  de: () => import("../locales/ai/de.json"),
+  es: () => import("../locales/ai/es.json"),
+  fr: () => import("../locales/ai/fr.json"),
+  id: () => import("../locales/ai/id.json"),
+  ja: () => import("../locales/ai/ja.json"),
+  ko: () => import("../locales/ai/ko.json"),
+  "pt-BR": () => import("../locales/ai/pt-BR.json"),
+  tr: () => import("../locales/ai/tr.json"),
+  "zh-Hans": () => import("../locales/ai/zh-Hans.json"),
+};
+
+/** The AI tool's English words once any editor fetched them: what `hasMessage` and `labelKey` read. */
+let aiEnglish: Record<string, unknown> | undefined;
+/** What each instance already has of the AI tool's words. An instance that has any needs them in every language it shows. */
+const aiWords = new WeakMap<I18n, Set<string>>();
+
+/** Whether this instance shows the AI tool's words, so a change of language has to bring them along. */
+export const usesAiWords = (i18n: I18n): boolean => aiWords.has(i18n);
 
 /**
- * The catalog that serves a language tag, or "" when none does. A language is matched in its script:
- * "zh-CN" finds "zh-Hans" and "zh-TW" finds nothing; "pt-PT" finds "pt-BR".
+ * Fetches the AI tool's words in `locale` (and in English, which every other language falls back to) and
+ * adds them to the instance. Rejects when the English words cannot be fetched: nothing of the tool can show
+ * then. Another language that fails leaves the tool in English, and is tried again the next time.
  */
-export function supportedLocale(tag: string | null | undefined): string {
-  return tag ? matchLocale([tag], LOCALES) : "";
-}
-
-/** The catalog for the browser's languages, in the person's order of preference, else English. */
-export function browserLocale(): string {
-  const nav = typeof navigator === "undefined" ? null : navigator;
-  return matchLocale([...(nav?.languages ?? []), nav?.language ?? ""].filter(Boolean), LOCALES) || "en";
-}
-
-/**
- * The language an editor shows for what its host asked for: the host's language when there is a
- * catalog for it, English when there is none, and the browser's when the host named none.
- */
-export function resolveLocale(requested: string | null | undefined): string {
-  return requested ? supportedLocale(requested) || "en" : browserLocale();
+export async function loadAiWords(i18n: I18n, locale: string): Promise<void> {
+  const have = aiWords.get(i18n) ?? new Set<string>();
+  // Marked before the first word arrives: a change of language during the fetch brings its words along too.
+  aiWords.set(i18n, have);
+  const add = async (id: string): Promise<void> => {
+    if (have.has(id) || !aiFiles[id]) return;
+    const words = (await aiFiles[id]()).default;
+    if (id === "en") aiEnglish = words;
+    if (have.has(id)) return;
+    have.add(id);
+    i18n.addDictionary(id, words);
+  };
+  await add("en");
+  if (locale !== "en") await add(locale).catch((error) => console.error(`Pixiful: the AI tool's words in "${locale}" could not be loaded.`, error));
 }
 
 /** A new instance, in English at once. */
@@ -68,14 +92,36 @@ export function createI18n(): I18n {
  * document and reported to hosts. "Layer properties" is `history.layerProperties`.
  */
 export function historyKey(label: string): string {
-  const words = label.replace(/[^p{L}p{N}]+/gu, " ").trim().split(" ");
+  const words = label.replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ");
   return "history." + words.map((word, i) => (i ? word.charAt(0).toUpperCase() : word.charAt(0).toLowerCase()) + word.slice(1)).join("");
+}
+
+let labels: Map<string, MessageKey> | undefined;
+
+/**
+ * The catalog key of an AI action's name, from its English name: an action that changes the drawing
+ * names its undo step after itself, and that label is English data.
+ */
+export function labelKey(label: string): MessageKey | undefined {
+  if (!labels) {
+    if (!aiEnglish) return undefined;
+    labels = new Map();
+    for (const [group, value] of Object.entries(aiEnglish)) {
+      const actions = /^aiProvider/.test(group) && (value as { action?: Record<string, { label?: unknown }> }).action;
+      if (!actions) continue;
+      for (const [id, action] of Object.entries(actions)) {
+        if (typeof action.label === "string" && !labels.has(action.label)) labels.set(action.label, `${group}.action.${id}.label` as MessageKey);
+      }
+    }
+  }
+  return labels.get(label);
 }
 
 /** Whether the catalogs have this message. For text named by data, such as an undo step's label. */
 export function hasMessage(key: string): key is MessageKey {
-  let node: unknown = en;
-  for (const part of key.split(".")) {
+  const parts = key.split(".");
+  let node: unknown = Object.hasOwn(en, parts[0]!) ? en : aiEnglish;
+  for (const part of parts) {
     if (!node || typeof node !== "object" || !Object.hasOwn(node, part)) return false;
     node = (node as Record<string, unknown>)[part];
   }

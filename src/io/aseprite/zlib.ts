@@ -2,6 +2,7 @@
 import { pipeBytes } from "../../core/codec.js";
 import { inPool, POOL_MIN_BYTES } from "../../core/codec-offload.js";
 import { AsepriteFormatError } from "./errors.js";
+import { keyed } from "../../index.js";
 
 type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uint8Array> };
 
@@ -10,7 +11,7 @@ type Pair = { readable: ReadableStream<Uint8Array>; writable: WritableStream<Uin
  * chunk, so junk after a complete stream is accepted once enough bytes came out.
  */
 export async function inflate(data: Uint8Array, expected: number): Promise<Uint8Array> {
-  if (typeof DecompressionStream === "undefined") throw new AsepriteFormatError("This browser cannot read Aseprite files (no DecompressionStream).");
+  if (typeof DecompressionStream === "undefined") throw keyed(new AsepriteFormatError("This browser cannot read Aseprite files (no DecompressionStream)."), "error.aseprite.cannotRead");
   const out = new Uint8Array(expected);
   let n = 0;
   const stream = new DecompressionStream("deflate") as unknown as Pair;
@@ -30,17 +31,17 @@ export async function inflate(data: Uint8Array, expected: number): Promise<Uint8
       }
     }
   } catch {
-    if (n < expected) throw new AsepriteFormatError("This Aseprite file is damaged (a cel could not be decompressed).");
+    if (n < expected) throw keyed(new AsepriteFormatError("This Aseprite file is damaged (a cel could not be decompressed)."), "error.aseprite.celCompressed");
   }
   await written;
-  if (n < expected) throw new AsepriteFormatError("This Aseprite file is damaged (a cel has too few pixels).");
+  if (n < expected) throw keyed(new AsepriteFormatError("This Aseprite file is damaged (a cel has too few pixels)."), "error.aseprite.celTooFewPixels");
   return out;
 }
 
 
 /** Deflates in slices that yield to the event loop (src/core/codec.ts), so a large sprite never freezes input. */
 export async function deflate(data: Uint8Array): Promise<Uint8Array> {
-  if (typeof CompressionStream === "undefined") throw new Error("This browser cannot write Aseprite files (no CompressionStream).");
+  if (typeof CompressionStream === "undefined") throw keyed(new Error("This browser cannot write Aseprite files (no CompressionStream)."), "error.aseprite.cannotWrite");
   return pipeBytes(data, new CompressionStream("deflate") as unknown as Pair);
 }
 
@@ -56,7 +57,7 @@ let onThisThread: Promise<unknown> = Promise.resolve();
  * its turn comes. The output is the same zlib stream either way.
  */
 export async function deflateLarge(make: () => Uint8Array): Promise<Uint8Array> {
-  if (typeof CompressionStream === "undefined") throw new Error("This browser cannot write Aseprite files (no CompressionStream).");
+  if (typeof CompressionStream === "undefined") throw keyed(new Error("This browser cannot write Aseprite files (no CompressionStream)."), "error.aseprite.cannotWrite");
   const pooled = await inPool("zlib", () => {
     const b = make();
     return (b.byteOffset === 0 && b.buffer instanceof ArrayBuffer && b.byteLength === b.buffer.byteLength ? b : b.slice()) as Uint8Array<ArrayBuffer>;

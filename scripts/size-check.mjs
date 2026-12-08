@@ -1,7 +1,7 @@
 // Checks the built package against docs/performance/performance-budget.md:
 //   loader entry (dist/index.js + its static imports)        ≤ 3 KiB gzip
-//   main async editor chunk (mount-*.js)                      ≤ 103.1 KiB gzip
-//   everything reached on first interaction (loader + editor) ≤ 127 KiB gzip
+//   main async editor chunk (mount-*.js)                      ≤ 117 KiB gzip
+//   everything reached on first interaction (loader + editor) ≤ 142 KiB gzip
 // The lazy GIF encoder, Aseprite codec, blend modes and rare dialogs must stay out of the initial
 // graph; the rare dialogs chunk, prefetched in idle time, and the host controller get info lines. Lazy
 // render backend chunks (src/ui/render/*, e.g. a WebGPU backend) get a line of their own, so bytes
@@ -50,8 +50,8 @@ const sum = (files) => [...files].reduce((n, f) => n + gz(f), 0);
 const kib = (n) => `${(n / 1024).toFixed(2)} KiB`;
 const results = [
   ["Loader entry", sum(loader), 3 * 1024],
-  ["Editor chunk", gz(mount), 103 * 1024],
-  ["First interaction (aggregate)", sum(firstInteraction), 127 * 1024],
+  ["Editor chunk", gz(mount), 117 * 1024],
+  ["First interaction (aggregate)", sum(firstInteraction), 142 * 1024],
 ];
 let failed = false;
 const metadata = join(dist, "version.js");
@@ -194,14 +194,14 @@ const report = (name, size, budget) => {
 const surface = [...firstInteraction].flatMap(dynamicImports).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-surface\.ts$/.test(s)));
 const surfaceSize = surface ? sum([...graph(surface)].filter((f) => !firstInteraction.has(f))) : 0;
 // Round 5: 32 KiB, for the round-5 layout and its live functional fixes (see the budget doc).
-if (surface) report("AI surface (lazy)", surfaceSize, 45.6 * 1024);
+if (surface) report("AI surface (lazy)", surfaceSize, 47.9 * 1024);
 else console.log("info no lazy AI surface chunk found");
 // The key dialog and the first-send notice load on their own the first time one opens (setup, or a first send).
 const dialogs = surface && dynamicImports(surface).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-dialogs\.ts$/.test(s)));
 if (dialogs) report("AI key dialog and notice (lazy)", sum([...graph(dialogs)].filter((f) => !firstInteraction.has(f) && !graph(surface).has(f))), 4.4 * 1024);
 // The ▾ popover (model, options, More, Colors) loads the first time it opens; a run from the bar never needs it.
 const popover = surface && dynamicImports(surface).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-pop\.ts$/.test(s)));
-if (popover) report("AI popover (lazy)", sum([...graph(popover)].filter((f) => !firstInteraction.has(f) && !graph(surface).has(f))), 4.1 * 1024);
+if (popover) report("AI popover (lazy)", sum([...graph(popover)].filter((f) => !firstInteraction.has(f) && !graph(surface).has(f))), 4.15 * 1024);
 // Attached pictures (sizing, tokens and their styles) load the first time one is attached.
 const pics = surface && dynamicImports(surface).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-pics\.ts$/.test(s)));
 if (pics) report("AI attached pictures (lazy)", sum([...graph(pics)].filter((f) => !firstInteraction.has(f) && !graph(surface).has(f))), 2.65 * 1024);
@@ -211,13 +211,29 @@ for (const entry of aiEntries) {
   const name = relative(dist, entry);
   const size = sum(graph(entry));
   // Each entry with every chunk it loads (the shared ai-http, ai-error, ai-shared, ai-image and ai-parts chunks included).
-  const budget = { "ai.js": 1.6, "ai-sdk.js": 2.8, "ai-http.js": 2.1, "ai-pixellab.js": 17.8, "ai-openai.js": 8.3, "ai-gemini.js": 7.6 }[name] ?? 2;
+  const budget = { "ai.js": 1.8, "ai-sdk.js": 2.8, "ai-http.js": 2.1, "ai-pixellab.js": 18.7, "ai-openai.js": 8.55, "ai-gemini.js": 7.8 }[name] ?? 2;
   const kb = budget * 1024;
   if (/^ai-(?!sdk|http)/.test(name) && size > largestAdapter) [largestAdapter, largestGraph] = [size, graph(entry)];
   report(`AI entry ${name}`, size, kb);
 }
 // What the first run downloads: the surface and the largest adapter, each shared chunk once (round 5; it was
 // counted twice before, which the round-5 split of ai-normalize and ai-parts into shared chunks made larger).
-const firstUse = new Set([...graph(surface ?? ""), ...largestGraph].filter((f) => f && !firstInteraction.has(f)));
-if (surface && largestAdapter) report("First AI use (surface + largest adapter)", sum(firstUse), 58.4 * 1024);
+// The words: one file per language for the editor (English is inside the editor chunk) and one for the AI tool,
+// requested when that language shows. A first AI use in English downloads the tool's English words with the surface.
+// A catalog chunk is named after its language and is data only (no sources in its map); the AI tool's has the
+// aiSetup group. Being among the lazy imports, none of them is in the initial graph.
+const catalogChunks = [...lazy].filter((f) => /[\\/](?:en|de|es|fr|id|ja|ko|pt-BR|tr|zh-Hans)-[\w-]{8}\.js$/.test(f) && !sourcesOf(f).length);
+const editorWords = catalogChunks.filter((f) => !/\baiSetup\b/.test(read(f)));
+const aiWords = catalogChunks.filter((f) => /\baiSetup\b/.test(read(f)));
+const aiEnglish = aiWords.filter((f) => /[\\/]en-[\w-]{8}\.js$/.test(f));
+const largest = (files) => Math.max(0, ...files.map(gz));
+if (editorWords.length !== 9 || aiWords.length !== 10 || aiEnglish.length !== 1) {
+  failed = true;
+  console.log(`FAIL expected 9 lazy editor catalogs and 10 lazy AI catalogs, found ${editorWords.length} and ${aiWords.length}`);
+} else {
+  console.log(`info Another language (lazy): the editor's words up to ${kib(largest(editorWords))}, the AI tool's up to ${kib(largest(aiWords))}, each requested when that language shows`);
+  report("AI words in English (lazy)", sum(aiEnglish), 8.5 * 1024);
+}
+const firstUse = new Set([...graph(surface ?? ""), ...largestGraph, ...aiEnglish].filter((f) => f && !firstInteraction.has(f)));
+if (surface && largestAdapter) report("First AI use (surface + largest adapter + English words)", sum(firstUse), 70 * 1024);
 process.exit(failed ? 1 : 0);

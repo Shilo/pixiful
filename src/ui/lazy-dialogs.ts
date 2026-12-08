@@ -49,7 +49,7 @@ function open(ws: Workspace, run: (m: Chunk) => void): void {
     () => {
       const next = queued;
       queued = undefined;
-      if (next && !next.ws.destroyed) next.ws.notify("Could not load this dialog. Check the connection and try again.", "error");
+      if (next && !next.ws.destroyed) next.ws.notify(next.ws.t("dialog.loadFailed"), "error");
     },
   );
 }
@@ -68,7 +68,7 @@ export function requestClose(ws: Workspace): Promise<boolean> {
   return loadRareDialogs().then(
     (m) => (ws.destroyed ? false : m.requestClose(ws)),
     () => {
-      if (!ws.destroyed) ws.notify("Could not load this dialog. Check the connection and try again.", "error");
+      if (!ws.destroyed) ws.notify(ws.t("dialog.loadFailed"), "error");
       return false;
     },
   );

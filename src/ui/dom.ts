@@ -158,8 +158,12 @@ export function clear(el: ParentNode): void {
   while (el.firstChild) el.firstChild.remove();
 }
 
-export function tip(name: string, key?: string, about?: string): string {
-  return [name, key ?? "", about ?? ""].join("|").replace(/\|+$/, "");
+/** A tooltip value, "Name|Shortcut|One line". With a part that follows the language, so does the whole. */
+export function tip(name: string, key?: string, about?: string): string;
+export function tip(name: Text, key?: Text, about?: Text): Text;
+export function tip(name: Text, key?: Text, about?: Text): Text {
+  const join = () => [read(name), key ? read(key) : "", about ? read(about) : ""].join("|").replace(/\|+$/, "");
+  return [name, key, about].some((part) => typeof part === "function") ? join : join();
 }
 
 /**

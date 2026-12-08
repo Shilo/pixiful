@@ -2,10 +2,12 @@
  * The Main menu and the menu sections it shares: full screen, panels and host commands.
  */
 import { pixifulVersion, pixifulVersionDetails } from "../index.js";
+import { localeName } from "svelte-whisper";
+import { LOCALES, browserLocale, resolveLocale } from "./locales.js";
 import { alt, isMac, mod, shift } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
 import type { MenuItem } from "./menu.js";
-import { QUICK_ACTIONS_PANEL, PANELS_MENU_LABEL } from "./panels.js";
+import { QUICK_ACTIONS_PANEL, PANELS_MENU_KEY, panelLabel } from "./panels.js";
 import { AI_TOOL, lockEscape } from "./workspace-shared.js";
 import * as LazyDialogs from "./lazy-dialogs.js";
 import * as Popovers from "./popovers.js";
@@ -29,94 +31,96 @@ export function openDocMenu(ws: Workspace): void {
   const selectionTools = ed.toolAllowed("select") || ed.toolAllowed("move");
   const recovery = ws.opts.recovery;
   const recoveryEntries = recovery?.list() ?? [];
+  const { t } = ws;
   Popovers.menu(ws, ws.els.docBtn, [
-    ...[ws.hostSaveControl?.feedback === "button" && ws.hostSaveMessage, ws.hostSaveControl?.detail]
+    ...[ws.hostSaveControl?.feedback === "button" && ws.hostSaveText, ws.hostSaveControl?.detail]
       .filter((message): message is string => !!message)
       .map((note) => ({ note })),
-    ...row(doc.can("replaceDocument"), { label: "New…", icon: "plus" as const, kbd: `${mod}${alt}N`, run: () => LazyDialogs.openNewDialog(ws) }),
-    ...row(doc.can("replaceDocument"), { label: "Open…", icon: "folder" as const, kbd: `${mod}O`, run: () => FileIO.openFromPicker(ws) }),
+    ...row(doc.can("replaceDocument"), { label: t("menu.new"), icon: "plus" as const, kbd: `${mod}${alt}N`, run: () => LazyDialogs.openNewDialog(ws) }),
+    ...row(doc.can("replaceDocument"), { label: t("menu.open"), icon: "folder" as const, kbd: `${mod}O`, run: () => FileIO.openFromPicker(ws) }),
     { label: ws.saveLabel, icon: "save", kbd: `${mod}S`, disabled: ws.hostSaveStatus === "saving", run: () => FileIO.save(ws) },
-    ...row(!!ws.opts.onSave && ws.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download", run: () => FileIO.downloadProject(ws) }),
-    ...row(ws.canOpenExport, { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => LazyDialogs.openExportDialog(ws) }),
+    ...row(!!ws.opts.onSave && ws.opts.projectDownload !== false && doc.can("export"), { label: t("menu.downloadProject"), icon: "download", run: () => FileIO.downloadProject(ws) }),
+    ...row(ws.canOpenExport, { label: t("menu.export"), icon: "share" as const, kbd: `${mod}${shift}E`, run: () => LazyDialogs.openExportDialog(ws) }),
     "sep",
     ...extra.filter((item) => item.section !== "app"),
     ...row(recoveryEntries.length > 0, {
-      label: recovery?.labels?.title ?? "Recover work…",
+      label: recovery?.labels?.title ?? t("menu.recover"),
       icon: "history",
       attention: recovery?.acknowledge && recoveryEntries.some((entry) => entry.attention && !entry.unavailable)
-        ? recovery.labels?.attention ?? "Recoverable work is available." : undefined,
+        ? recovery.labels?.attention ?? t("menu.recoverAttention") : undefined,
       run: () => {
         if (recovery) LazyDialogs.openRecovery(ws, recovery);
       },
     }),
     "sep",
-    { label: "Edit", icon: "pencil", items: [
-      { label: doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", icon: "undo", kbd: `${mod}Z`, disabled: !doc.history.canUndo && !ed.floating, run: () => ws.undoAnnounced() },
-      { label: doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", icon: "redo", kbd: `${mod}${shift}Z`, disabled: !doc.history.canRedo, run: () => ws.redoAnnounced() },
+    { label: t("menu.edit.title"), icon: "pencil", items: [
+      { label: doc.history.undoLabel ? t("menu.edit.undoAction", { action: ws.historyLabel(doc.history.undoLabel) }) : t("menu.edit.undo"), icon: "undo", kbd: `${mod}Z`, disabled: !doc.history.canUndo && !ed.floating, run: () => ws.undoAnnounced() },
+      { label: doc.history.redoLabel ? t("menu.edit.redoAction", { action: ws.historyLabel(doc.history.redoLabel) }) : t("menu.edit.redo"), icon: "redo", kbd: `${mod}${shift}Z`, disabled: !doc.history.canRedo, run: () => ws.redoAnnounced() },
       "sep",
-      { label: "Cut", icon: "cut", kbd: `${mod}X`, disabled: !ed.selection && !ed.floating, run: () => FileIO.cut(ws) },
-      { label: "Copy", icon: "duplicate", kbd: `${mod}C`, run: () => FileIO.copy(ws) },
-      ...row(ed.toolAllowed("move"), { label: "Paste", icon: "paste", kbd: `${mod}V`, run: () => FileIO.pasteFromClipboard(ws) }),
-      ...row(selectionTools || !!ed.selection || !!ed.floating, { label: "Erase selection", icon: "trash", kbd: "Delete",
+      { label: t("menu.edit.cut"), icon: "cut", kbd: `${mod}X`, disabled: !ed.selection && !ed.floating, run: () => FileIO.cut(ws) },
+      { label: t("menu.edit.copy"), icon: "duplicate", kbd: `${mod}C`, run: () => FileIO.copy(ws) },
+      ...row(ed.toolAllowed("move"), { label: t("menu.edit.paste"), icon: "paste", kbd: `${mod}V`, run: () => FileIO.pasteFromClipboard(ws) }),
+      ...row(selectionTools || !!ed.selection || !!ed.floating, { label: t("menu.edit.eraseSelection"), icon: "trash", kbd: "Delete",
         disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
       "sep",
-      ...row(selectionTools, { label: "Select all", icon: "select", kbd: `${mod}A`, disabled: !canSelect, run: () => ed.selectAll() }),
-      ...row(selectionTools, { label: "Select everything else", icon: "select", kbd: `${shift}I`,
+      ...row(selectionTools, { label: t("menu.edit.selectAll"), icon: "select", kbd: `${mod}A`, disabled: !canSelect, run: () => ed.selectAll() }),
+      ...row(selectionTools, { label: t("menu.edit.selectInverse"), icon: "select", kbd: `${shift}I`,
         disabled: !canSelect || !ed.selection, run: () => ed.invertSelection() }),
-      ...row(selectionTools || !!ed.selection, { label: "Deselect", icon: "close", kbd: `${mod}D`, disabled: !ed.selection, run: () => ed.deselect() }),
+      ...row(selectionTools || !!ed.selection, { label: t("menu.edit.deselect"), icon: "close", kbd: `${mod}D`, disabled: !ed.selection, run: () => ed.deselect() }),
     ] },
-    { label: "Drawing", icon: "file", items: [
-      ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => LazyDialogs.openRenameDialog(ws) }),
-      ...row(doc.can("canvasSize"), { label: "Canvas size…", icon: "crop", value: `${doc.width} × ${doc.height}`, run: () => LazyDialogs.openResizeDialog(ws) }),
+    { label: t("menu.drawing.title"), icon: "file", items: [
+      ...row(doc.can("replaceDocument"), { label: t("menu.drawing.rename"), icon: "pencil" as const, run: () => LazyDialogs.openRenameDialog(ws) }),
+      ...row(doc.can("canvasSize"), { label: t("menu.drawing.canvasSize"), icon: "crop", value: `${doc.width} × ${doc.height}`, run: () => LazyDialogs.openResizeDialog(ws) }),
     ] },
-    { label: "View", icon: "eye", items: [
-      { label: "Zoom", icon: "zoom", items: Status.zoomItems(ws) },
+    { label: t("menu.view.title"), icon: "eye", items: [
+      { label: t("menu.view.zoom"), icon: "zoom", items: Status.zoomItems(ws) },
       "sep",
-      { label: "Pixel grid", icon: "grid", kbd: `${mod}'`, checkbox: () => ws.viewport.grid, run: () => Status.toggleGrid(ws) },
-      { label: "Rulers", icon: "ruler", checkbox: () => ws.viewport.showRulers, run: () => {
+      { label: t("menu.view.pixelGrid"), icon: "grid", kbd: `${mod}'`, checkbox: () => ws.viewport.grid, run: () => Status.toggleGrid(ws) },
+      { label: t("menu.view.rulers"), icon: "ruler", checkbox: () => ws.viewport.showRulers, run: () => {
         ws.viewport.showRulers = !ws.viewport.showRulers;
         ws.viewport.center();
         Status.renderCoords(ws);
       } },
       "sep",
-      ...row(ws.opts.themeMenu === true, { label: "Theme", icon: "contrast", items: Status.themeItems(ws) }),
-      { label: "Canvas background", icon: "image", items: Status.backgroundItems(ws) },
+      ...row(ws.opts.themeMenu === true, { label: t("menu.view.theme"), icon: "contrast", items: Status.themeItems(ws) }),
+      { label: t("menu.view.canvasBackground"), icon: "image", items: Status.backgroundItems(ws) },
       "sep",
-      { label: PANELS_MENU_LABEL, icon: "panels", items: panelVisibilityItems(ws, "main") },
-      fullscreenItems(ws).length ? { label: Zen.SCREEN_MENU_LABEL, icon: "scan", items: Zen.screenItems(ws) } : Zen.zenMenuItem(ws),
+      { label: ws.t(PANELS_MENU_KEY), icon: "panels", items: panelVisibilityItems(ws, "main") },
+      fullscreenItems(ws).length ? { label: ws.t(Zen.SCREEN_MENU_KEY), icon: "scan", items: Zen.screenItems(ws) } : Zen.zenMenuItem(ws),
     ] },
     ...panelMenus(ws),
-    { label: "Palette", icon: "palette", items: ColorsPanel.paletteMenuItems(ws) },
+    { label: t("menu.palette"), icon: "palette", items: ColorsPanel.paletteMenuItems(ws) },
     // The rail has the Generate tool; this is where AI is set up and turned off or back on (stays here while off).
-    ...row(aiAvailable, { label: "AI", icon: AI_TOOL.icon, items: [
-      { label: "Generate…", icon: AI_TOOL.icon, kbd: AiTool.aiVisible(ws) ? AiTool.aiKey(ws) : undefined, run: () => AiTool.openAi(ws, true) },
-      ...row(AiTool.aiKeyProviders(ws), { label: "AI providers", icon: "sliders", run: () => AiTool.openProviders(ws) }),
+    ...row(aiAvailable, { label: t("menu.ai.title"), icon: AI_TOOL.icon, items: [
+      { label: t("menu.ai.generate"), icon: AI_TOOL.icon, kbd: AiTool.aiVisible(ws) ? AiTool.aiKey(ws) : undefined, run: () => AiTool.openAi(ws, true) },
+      ...row(AiTool.aiKeyProviders(ws), { label: t("menu.ai.providers"), icon: "sliders", run: () => AiTool.openProviders(ws) }),
       "sep",
-      { label: "Use AI", icon: "global", description: "On this device", checkbox: () => !ws.aiTool.off, closeOnSelect: true, run: () => AiTool.setUseAi(ws, ws.aiTool.off) },
+      { label: t("menu.ai.use"), icon: "global", description: t("menu.ai.useHint"), checkbox: () => !ws.aiTool.off, closeOnSelect: true, run: () => AiTool.setUseAi(ws, ws.aiTool.off) },
     ] }),
     "sep",
-    { label: "Help", icon: "help", description: build, items: [
-      { label: build, icon: "wholePixels", actionIcon: "duplicate", description: "Copy version details", run: async () => {
+    { label: t("menu.help.title"), icon: "help", description: build, items: [
+      { label: build, icon: "wholePixels", actionIcon: "duplicate", description: t("menu.help.copyVersion"), run: async () => {
         const hostDetails = ws.opts.hostBuildDetails?.map((line) => line.trim()).filter(Boolean) ?? [];
         const lines = ws.opts.hostBuildDetailsPosition === "before"
           ? [...hostDetails, pixifulVersionDetails]
           : [pixifulVersionDetails, ...hostDetails];
         try {
           await navigator.clipboard.writeText(lines.join("\n"));
-          ws.notify("Version details copied.");
+          ws.notify(ws.t("menu.help.versionCopied"));
         } catch {
-          ws.notify("Could not copy version details.", "error");
+          ws.notify(ws.t("menu.help.versionCopyFailed"), "error");
         }
       } },
-      ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: "Pixiful.app website", icon: "website", href: "https://pixiful.app/" }),
-      { label: "Source code on GitHub", icon: "github", href: "https://github.com/Shilo/pixiful" },
+      ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: t("menu.help.website"), icon: "website", href: "https://pixiful.app/" }),
+      { label: t("menu.help.source"), icon: "github", href: "https://github.com/Shilo/pixiful" },
       "sep",
+      ...row(ws.opts.languageMenu === true, { label: t("language.menu"), icon: "language" as const, items: languageItems(ws) }),
       ...extra.filter((item) => item.section === "app"),
       "sep",
-      { label: "Shortcuts and gestures", icon: "keyboard", kbd: "?", run: () => LazyDialogs.openShortcuts(ws) },
-      { label: "Report a problem", icon: "bug", href: "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml" },
+      { label: t("menu.help.shortcuts"), icon: "keyboard", kbd: "?", run: () => LazyDialogs.openShortcuts(ws) },
+      { label: t("menu.help.report"), icon: "bug", href: "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml" },
     ] },
-  ], undefined, "Main");
+  ], undefined, t("menu.main"));
 }
 
 /**
@@ -136,12 +140,12 @@ export function fullscreenItems(ws: Workspace): MenuItem[] {
   const on = page || browser;
   const key = isMac ? "⌃⌘F" : "F11";
   return [{
-    label: on ? host?.exitLabel || "Exit full screen" : host?.enterLabel || "Enter full screen",
+    label: on ? host?.exitLabel || ws.t("menu.fullscreen.exit") : host?.enterLabel || ws.t("menu.fullscreen.enter"),
     icon: on ? "exitFullscreen" : "fullscreen",
     kbd: key,
     run: async () => {
       if (page) await document.exitFullscreen();
-      else if (browser) ws.notify(`Press ${key} to exit full screen.`);
+      else if (browser) ws.notify(ws.t("menu.fullscreen.exitHint", { key }));
       else {
         await target.requestFullscreen({ navigationUI: "hide" });
         lockEscape();
@@ -155,7 +159,8 @@ export function panelVisibilityItems(ws: Workspace, source: "main" | "toolbar"):
   const defaultOff: MenuItem[] = [];
   for (const panel of ws.panels.values()) {
     if (!panel.available) continue;
-    const { id, label, icon, defaultVisible } = panel.definition;
+    const { id, icon, defaultVisible } = panel.definition;
+    const label = panelLabel(ws.t, panel.definition);
     // The bar that owns this menu cannot hide itself: its own button (and the
     // menu anchored to it) would disappear. The Main menu stays available.
     const self = source === "toolbar" && id === QUICK_ACTIONS_PANEL.id;
@@ -164,7 +169,7 @@ export function panelVisibilityItems(ws: Workspace, source: "main" | "toolbar"):
       icon,
       checkbox: () => panel.enabled,
       disabled: self,
-      description: self ? "Use View → Panels in the Main menu to hide this bar." : undefined,
+      description: self ? ws.t("menu.panels.selfHint") : undefined,
       run: () => ws.togglePanel(id),
     });
   }
@@ -173,7 +178,8 @@ export function panelVisibilityItems(ws: Workspace, source: "main" | "toolbar"):
 
 export function panelMenus(ws: Workspace): MenuItem[] {
   return [...ws.panels.values()].flatMap((panel): MenuItem[] => {
-    const { label, icon, menu } = panel.definition;
+    const { icon, menu } = panel.definition;
+    const label = panelLabel(ws.t, panel.definition);
     if (!panel.available || !menu) return [];
     return [{ label, icon, items: menu() }];
   });
@@ -187,4 +193,27 @@ export function hostMenuItems(ws: Workspace): Array<{ label: string; icon: IconN
     ws.callHost(() => { throw err; });
     return [];
   }
+}
+
+/**
+ * The language picker (`languageMenu`): Automatic, which names the browser's language, then the editor's
+ * languages by their English names. Each is written in its own language, with its name in the language
+ * of the moment beside it. A pick is reported to the host (`localechange`), which keeps it; the editor stores nothing.
+ */
+export function languageItems(ws: Workspace): MenuItem[] {
+  const chosen = ws.localeChoice === null ? null : resolveLocale(ws.localeChoice);
+  const pick = (choice: string | null) => async () => {
+    if (await ws.setLocale(choice)) ws.announce(ws.t("language.changed", { language: localeName(ws.locale) }));
+  };
+  const languages = LOCALES.map((id) => ({ id, english: localeName(id, "en") }))
+    .sort((a, b) => a.english.localeCompare(b.english, "en"));
+  return [
+    { label: ws.t("language.automatic", { language: localeName(browserLocale()) }), icon: "website", checked: chosen === null, run: pick(null) },
+    "sep",
+    ...languages.map(({ id }): MenuItem => {
+      const own = localeName(id);
+      const here = localeName(id, ws.locale);
+      return { label: own, lang: id, icon: "language", value: here === own ? undefined : here, checked: chosen === id, run: pick(id) };
+    }),
+  ];
 }

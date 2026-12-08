@@ -1,0 +1,940 @@
+{
+	"ai": {
+		"generate": "Oluştur",
+		"gettingReady": "Hazırlanıyor…",
+		"unavailable": "Yapay zekâ şu anda kullanılamıyor.",
+		"needsKey": "Oluştur aracı önce bir yapay zekâ anahtarı ister.",
+		"noModels": "{provider} için şu anda kullanılabilir model yok.",
+		"staleDoc": "Başka bir çizim açık olduğu için yapay zekâ sonucu atıldı.",
+		"noChanges": "Saklanacak değişiklik yok.",
+		"undo": "Geri al",
+		"show": "Göster",
+		"deselect": "Seçimi kaldır",
+		"onLayer": "Katman: {layer}",
+		"start": {
+			"failed": "Yapay zekâ başlatılamadı.",
+			"failedWhy": "Yapay zekâ başlatılamadı. {reason}",
+			"retry": "Tekrar dene"
+		},
+		"words": {
+			"cut": "Açıklama {max} karakterde kesildi."
+		},
+		"go": {
+			"generate": "Oluştur",
+			"apply": "Uygula",
+			"generatePriced": "Oluştur, {price}",
+			"applyPriced": "Uygula, {price}",
+			"generateParts": {
+				"one": "Oluştur, {price}, {count} parçada çalışır",
+				"other": "Oluştur, {price}, {count} parçada çalışır"
+			},
+			"applyParts": {
+				"one": "Uygula, {price}, {count} parçada çalışır",
+				"other": "Uygula, {price}, {count} parçada çalışır"
+			}
+		},
+		"stop": {
+			"label": "Durdur",
+			"about": "Sağlayıcı yine de ücret alabilir"
+		},
+		"again": {
+			"label": "Tekrar dene",
+			"priced": "Tekrar dene, {price}",
+			"retryIn": "{seconds} s sonra tekrar dene",
+			"retryInPriced": "{seconds} s sonra tekrar dene, {price}",
+			"noWords": "Yeniden çalıştır",
+			"sameWords": "Aynı açıklamayla başka bir sonuç",
+			"sameSettings": "Bu ayarlarla yeniden çalıştır"
+		},
+		"action": {
+			"label": "İşlem: {action}",
+			"clear": "Kaldır: {action}",
+			"clearTip": "Kaldır",
+			"clearAbout": "Açıklamadan çizmeye döner",
+			"asks": "{action}…"
+		},
+		"fix": {
+			"key": "Anahtarı düzelt",
+			"signIn": "Oturum aç",
+			"open": "Aç: {provider}",
+			"details": "Ayrıntılar",
+			"useModel": "Kullan: {model}",
+			"shrink": "Kutuyu küçült",
+			"shrinkAbout": "{width} × {height} olur; bu işlemin alabildiği en büyük boyut",
+			"newLayer": "Yeni katman kullan",
+			"unlockLayer": "Katmanın kilidini aç",
+			"showLayer": "Katmanı göster"
+		},
+		"float": {
+			"problem": "Sorun",
+			"note": "Not"
+		},
+		"dot": {
+			"name": "Araç seçenekleri",
+			"set": "Oluştur · {settings}"
+		},
+		"changed": {
+			"off": "{option}: kapalı",
+			"value": "{option}: {value}"
+		},
+		"rail": {
+			"working": "Oluştur (çalışıyor)",
+			"workingFor": "Oluştur (çalışıyor, {time})",
+			"ready": "Oluştur (sonuç hazır)"
+		},
+		"announce": {
+			"focus": "Oluştur. Tarif etmek için {enter}.",
+			"keys": "{enter} saklar, {delete} atar.",
+			"generating": "{provider} ile oluşturuluyor",
+			"resultReady": "Sonuç {number}/{total}. {enter} saklar, {delete} atar.",
+			"framesReady": {
+				"one": "{count} kare hazır. {enter} saklar, {delete} atar.",
+				"other": "{count} kare hazır. {enter} saklar, {delete} atar."
+			},
+			"readyElsewhere": "Yapay zekâ sonucu hazır",
+			"emptyLeftOut": {
+				"one": "{total} sonuçtan {count} tanesi boş geldi ve gösterilmiyor.",
+				"other": "{total} sonuçtan {count} tanesi boş geldi ve gösterilmiyor."
+			}
+		},
+		"queue": {
+			"ordinalOne": "{place}. sırada",
+			"ordinalTwo": "{place}. sırada",
+			"ordinalFew": "{place}. sırada",
+			"ordinalOther": "{place}. sırada",
+			"waiting": "Sırada bekliyor"
+		},
+		"run": {
+			"slow": "Normalden uzun sürüyor",
+			"longer": "{time} · normalden uzun sürüyor",
+			"usually": "{time} · genellikle ~{usual}",
+			"preview": "{time} · önizleme"
+		},
+		"scope": {
+			"new": "Yeni",
+			"drawsNew": "Yeni bir şey çizer",
+			"changesBox": "Kutuyu değiştirir, {width} × {height}",
+			"changesLayer": "Şu katmanı değiştirir: {layer}",
+			"picture": "Tüm resim",
+			"changesPicture": "Tüm resmi değiştirir"
+		},
+		"results": {
+			"group": "Sonuçlar",
+			"at": "Sonuç {number}/{total}",
+			"of": "{number}/{total}",
+			"number": "Sonuç {number}",
+			"count": "Sonuç {number}/{total}, tümünü göster",
+			"showAll": "Tüm sonuçları göster",
+			"showAllAbout": "Resmin önceki halini görmek için basılı tutun",
+			"previous": "Önceki sonuç",
+			"next": "Sonraki sonuç",
+			"reword": "Açıklamayı değiştir",
+			"rewordAbout": "Sonuçlar kalır",
+			"before": "Öncesi",
+			"beforeKey": "{key} tuşunu basılı tutun",
+			"beforeAbout": "Resmi sonuç olmadan görmek için basılı tutun",
+			"discard": "At",
+			"discardAbout": "Geri alırsanız geri gelir",
+			"discarded": {
+				"one": "Sonuç atıldı",
+				"other": "Sonuçlar atıldı"
+			},
+			"drawing": "Çiziliyor…"
+		},
+		"frames": {
+			"group": "Kareler",
+			"count": {
+				"one": "{count} kare",
+				"other": "{count} kare"
+			},
+			"at": "Kare {number}/{total}",
+			"play": "Oynat",
+			"pause": "Duraklat",
+			"loopAbout": "Yeni kareler, döngü halinde",
+			"playing": "Oynatılıyor",
+			"paused": "Kare {number}/{total} üzerinde duraklatıldı",
+			"changes": {
+				"one": "{count} kareyi değiştirir",
+				"other": "{count} kareyi değiştirir"
+			},
+			"changesAll": {
+				"one": "{count} karenin tümünü değiştirir",
+				"other": "{count} karenin tümünü değiştirir"
+			},
+			"adds": {
+				"one": "{after}. kareden sonra {count} kare ekler",
+				"other": "{after}. kareden sonra {count} kare ekler"
+			}
+		},
+		"keep": {
+			"label": "Sakla",
+			"addFrames": {
+				"one": "{count} kare ekle",
+				"other": "{count} kare ekle"
+			},
+			"addShort": "{count} ekle",
+			"newLayer": "Yeni katman olarak eklendi",
+			"withWarning": "{label}. {warning}"
+		},
+		"enhance": {
+			"label": "Açıklamayı geliştir",
+			"stop": "Geliştirmeyi durdur",
+			"stopAbout": "Açıklama olduğu gibi kalır",
+			"working": "Açıklama geliştiriliyor… {esc} durdurur.",
+			"needWords": "Önce bir açıklama yazın",
+			"cantAction": "{provider} şu işlem için açıklamayı geliştiremiyor: {action}",
+			"cantThis": "{provider} bunun için açıklamayı geliştiremiyor",
+			"already": "Zaten geliştirildi. Yeniden geliştirmek için açıklamayı değiştirin",
+			"sends": "Açıklamanızı {provider} sağlayıcısına gönderir",
+			"sendsArt": "Açıklamanızı ve çizimi {provider} sağlayıcısına gönderir",
+			"dropped": "Açıklamanın ne için olduğu değişti, bu yüzden yeniden yazılan metin atıldı",
+			"shortened": {
+				"one": "{count} karaktere sığacak şekilde kısaltıldı",
+				"other": "{count} karaktere sığacak şekilde kısaltıldı"
+			},
+			"done": "Açıklama geliştirildi",
+			"stopped": "Geliştirme durduruldu. Açıklama olduğu gibi kaldı."
+		},
+		"tier": {
+			"notHere": "Burada kullanılamıyor.",
+			"cantRun": "Burada çalıştırılamıyor."
+		},
+		"failure": {
+			"auth": "{provider} anahtarı kabul etmedi. Yapay zekâ sağlayıcıları bölümünden kontrol edin.",
+			"forbidden": "{provider} hesabınız bu modeli henüz kullanamıyor.",
+			"quota": "{provider} hesabınızda kredi kalmadı. {provider} hesabınıza kredi ekleyip tekrar deneyin.",
+			"rateLimitIn": {
+				"one": "{provider} meşgul ya da istek sınırına ulaştınız. {count} saniye sonra tekrar deneyin.",
+				"other": "{provider} meşgul ya da istek sınırına ulaştınız. {count} saniye sonra tekrar deneyin."
+			},
+			"rateLimitLater": "{provider} meşgul ya da istek sınırına ulaştınız. Daha sonra tekrar deneyin.",
+			"rateLimitWait": "{provider} meşgul ya da istek sınırına ulaştınız. {seconds} s sonra tekrar deneyin.",
+			"rateLimitNow": "{provider} meşgul ya da istek sınırına ulaştınız. Tekrar deneyin.",
+			"refused": "{provider} bu açıklamayı veya görseli reddetti. Farklı bir açıklama deneyin.",
+			"tooLargeLimit": "{model}, tek seferde en fazla {width} × {height} piksel değiştirebilir. Daha küçük bir alan seçin.",
+			"tooLarge": "{provider} bu kadar büyük bir alanı tek seferde değiştiremez. Daha küçük bir alan seçin.",
+			"unsupportedModel": "{model} bunu yapamıyor. Başka bir model seçin.",
+			"unsupported": "Bu model bunu yapamıyor. Başka bir model seçin.",
+			"invalid": "{provider} bu isteği işleyemedi. Farklı bir açıklama veya başka bir model deneyin.",
+			"network": "{provider} sağlayıcısına ulaşılamadı. Bağlantınızı kontrol edin.",
+			"networkKey": "{provider} sağlayıcısına ulaşılamadı. Bağlantınızı kontrol edin; bu sürerse anahtarınızı Yapay zekâ sağlayıcıları bölümünden kontrol edin.",
+			"timeout": "{provider} çok uzun sürdü ve Pixiful beklemeyi bıraktı. {provider} bu istek için yine de ücret alabilir.",
+			"cancelled": "Durduruldu. {provider} bu istek için yine de ücret alabilir.",
+			"badResponse": "{provider} kullanılabilir bir görsel döndürmedi. Tekrar deneyin.",
+			"policy": "Bu uygulama bu değişikliğe izin vermedi.",
+			"memory": "Bu değişiklik çok fazla bellek kullanır.",
+			"busy": "Zaten oluşturuluyor",
+			"empty": "Sonuç boş geldi. Tekrar deneyin veya açıklamayı değiştirin.",
+			"unknown": "{provider} işi bitiremedi. Bir dakika sonra tekrar deneyin.",
+			"withCost": "{message} Ücreti: {cost}.",
+			"withTip": "{message} {tip}"
+		},
+		"pop": {
+			"addKey": "Başlamak için bir anahtar ekleyin.",
+			"model": "Model",
+			"quality": "Kalite",
+			"options": "Seçenekler",
+			"colors": "Renkler",
+			"myPalette": "Paletim",
+			"myPaletteAbout": "Sonuçları paletinize ve çizimin kendi renklerine uydurur",
+			"aiColors": "Yapay zekânın renkleri",
+			"aiColorsAbout": "Yapay zekânın seçtiği renkleri korur",
+			"attach": "Resim ekle…",
+			"attachAbout": "Ya da açıklamaya yapıştırın veya çubuğa bırakın",
+			"more": "Daha fazla",
+			"providers": "Yapay zekâ sağlayıcıları…",
+			"group": {
+				"fix": "Düzelt",
+				"redraw": "Yeniden çiz",
+				"frames": "Kareler",
+				"ungrouped": "Diğer"
+			}
+		}
+	},
+	"aiCore": {
+		"warning": {
+			"resized": "{provider}, {width}×{height} yerine {gotWidth}×{gotHeight} döndürdü; Pixiful bunu ölçekledi.",
+			"noBackground": "Kaldırılacak düz bir arka plan yok.",
+			"notSupported": "Bu model şunu desteklemiyor: {feature}.",
+			"generic": "Model bir uyarı döndürdü.",
+			"moved": "Yapay zekâ başladıktan sonra katman değişti, bu yüzden sonuç yeni bir katmana kondu."
+		},
+		"pictures": {
+			"notUsed": "Kullanılmıyor",
+			"modelCant": "{model} resim kullanamaz.",
+			"thisModelCant": "Bu model resim kullanamaz.",
+			"cantHere": "Resimler burada kullanılamaz.",
+			"usesLooks": {
+				"one": "{model}, {count} resmi görünüş olarak kullanır.",
+				"other": "{model}, {count} resmi görünüş olarak kullanır."
+			},
+			"onlyLooks": {
+				"one": "Burada yalnızca {count} görünüş kullanılır.",
+				"other": "Burada yalnızca {count} görünüş kullanılır."
+			},
+			"onlyContent": {
+				"one": "Burada yalnızca {count} içerik resmi kullanılır.",
+				"other": "Burada yalnızca {count} içerik resmi kullanılır."
+			},
+			"onlyFirst": {
+				"one": "Burada yalnızca ilki kullanılır.",
+				"other": "Burada yalnızca ilk {count} tanesi kullanılır."
+			},
+			"actionNone": "{action}: resim kullanılmaz.",
+			"actionUses": {
+				"one": "{action}: ilk resim kullanılır.",
+				"other": "{action}: ilk {count} resim kullanılır."
+			},
+			"actionUsesAs": {
+				"one": "{action}: ilk resim {use} olarak kullanılır.",
+				"other": "{action}: ilk {count} resim {use} olarak kullanılır."
+			}
+		},
+		"tier": {
+			"cantRun": "Burada çalıştırılamıyor."
+		},
+		"enhance": {
+			"costHint": "0.1¢ altında"
+		},
+		"fillBetween": {
+			"description": "Bu kare ile sonraki kare ya da eklediğiniz bir resim arasına tek tek yeni kareler çizer.",
+			"frames": "Kareler",
+			"label": "Ara kareleri doldur",
+			"picturesAs": "Bitiş",
+			"picturesUse": "bitiş karesi",
+			"promptHint": "Aralarında ne oluyor (isteğe bağlı)"
+		}
+	},
+	"aiCoreError": {
+		"auth": "{provider} anahtarı kabul etmedi. Yapay zekâ sağlayıcıları bölümünden kontrol edin.",
+		"signIn": "{provider} için yeniden oturum açmanız gerekiyor.",
+		"forbidden": "{provider} hesabınız bu modeli henüz kullanamıyor.",
+		"quota": "{provider} hesabınızda kredi kalmadı. {provider} hesabınıza kredi ekleyip tekrar deneyin.",
+		"rateLimit": "{provider} meşgul ya da istek sınırına ulaştınız. Daha sonra tekrar deneyin.",
+		"rateLimitWait": {
+			"one": "{provider} meşgul ya da istek sınırına ulaştınız. {count} saniye sonra tekrar deneyin.",
+			"other": "{provider} meşgul ya da istek sınırına ulaştınız. {count} saniye sonra tekrar deneyin."
+		},
+		"refused": "{provider} bu açıklamayı veya görseli reddetti. Farklı bir açıklama deneyin.",
+		"tooLarge": "{provider} bu kadar büyük bir alanı tek seferde değiştiremez. Daha küçük bir alan seçin.",
+		"tooLargeLimit": "{name}, tek seferde en fazla {width} × {height} piksel değiştirebilir. Daha küçük bir alan seçin.",
+		"tooLargeArea": "{name}, tek seferde en fazla {area} piksel değiştirebilir; örneğin {side} × {side}. Daha küçük bir alan seçin.",
+		"tooSmallArea": "{name} için en az {side} × {side} piksellik bir alan gerekir. Daha büyük bir alan seçin veya daha büyük bir tuval kullanın.",
+		"tooSmallAreaSide": {
+			"one": "{name} için en az {side} × {side} piksellik bir alan ve her kenarda en az {count} piksel gerekir. Daha büyük bir alan seçin veya daha büyük bir tuval kullanın.",
+			"other": "{name} için en az {side} × {side} piksellik bir alan ve her kenarda en az {count} piksel gerekir. Daha büyük bir alan seçin veya daha büyük bir tuval kullanın."
+		},
+		"tooSmallSide": {
+			"one": "{name} için her kenarda en az {count} piksel gerekir. Daha büyük bir alan seçin.",
+			"other": "{name} için her kenarda en az {count} piksel gerekir. Daha büyük bir alan seçin."
+		},
+		"createTooSmall": "Yeni bir şey çizmek için en az 4 × 4 piksellik bir tuval gerekir. Önce tuvali büyütün.",
+		"unsupported": "Bu model bunu yapamıyor. Başka bir model seçin.",
+		"unsupportedModel": "{model} bunu yapamıyor. Başka bir model seçin.",
+		"invalid": "{provider} bu isteği işleyemedi. Farklı bir açıklama veya başka bir model deneyin.",
+		"network": "{provider} sağlayıcısına ulaşılamadı. Bağlantınızı kontrol edin.",
+		"networkKey": "{provider} sağlayıcısına ulaşılamadı. Bağlantınızı kontrol edin; bu sürerse anahtarınızı Yapay zekâ sağlayıcıları bölümünden kontrol edin.",
+		"timeout": "{provider} çok uzun sürdü ve Pixiful beklemeyi bıraktı. {provider} bu istek için yine de ücret alabilir.",
+		"cancelled": "Durduruldu. {provider} bu istek için yine de ücret alabilir.",
+		"badResponse": "{provider} kullanılabilir bir görsel döndürmedi. Tekrar deneyin.",
+		"unavailable": "{provider} işi bitiremedi. Bir dakika sonra tekrar deneyin.",
+		"stale": "Başka bir çizim açık olduğu için yapay zekâ sonucu atıldı.",
+		"staleSize": "Yapay zekâ başladıktan sonra tuval boyutu değişti.",
+		"staleFrame": "Bu yapay zekâ sonucunun ait olduğu kare silindi.",
+		"layerGone": "Bu sonucun ait olduğu katman silindi.",
+		"layerGoneKeepNew": "Bu sonucun ait olduğu katman silindi. Bunun yerine yeni bir katman olarak saklayın.",
+		"layerChanged": "Yapay zekâ başladıktan sonra katman değişti, bu yüzden Pixiful onu değiştirmedi.",
+		"frameGone": "Bu sonucun ait olduğu kare silindi.",
+		"aFrameGone": "Bu sonucun ait olduğu karelerden biri silindi.",
+		"resultGone": "Bu sonuç artık kullanılamıyor.",
+		"policy": "Bu uygulama bu değişikliğe izin vermedi.",
+		"appRefused": "Uygulama bu değişikliğe izin vermedi.",
+		"memory": "Bu değişiklik çok fazla bellek kullanır.",
+		"busy": "Zaten oluşturuluyor",
+		"editorBusy": "Düzenleyici meşgul. Tekrar deneyin.",
+		"empty": "Sonuç boş geldi. Tekrar deneyin veya açıklamayı değiştirin.",
+		"noChanges": "Saklanacak değişiklik yok.",
+		"notPlaced": "Taşınan pikseller yerleştirilemedi, bu yüzden hiçbir şey eklenmedi.",
+		"noNewLayers": "Bu uygulama burada yeni katmana izin vermiyor.",
+		"noNewFrames": "Bu uygulama burada yeni kareye izin vermiyor.",
+		"closed": "Bu düzenleyici kapatıldı.",
+		"notAvailable": "{provider} şu anda burada kullanılamıyor.",
+		"modelNotAllowed": "Bu uygulama bu modele izin vermiyor.",
+		"actionsNotAllowed": "Bu uygulama yapay zekâ işlemlerine izin vermiyor.",
+		"areaNotAllowed": "Bu uygulama yapay zekânın bu alanı değiştirmesine izin vermiyor.",
+		"drawingNotAllowed": "Bu uygulama yapay zekânın bu çizimi değiştirmesine izin vermiyor.",
+		"describeFirst": "Önce ne istediğinizi tarif edin.",
+		"promptTooLong": {
+			"one": "En fazla {count} karakter kullanın.",
+			"other": "En fazla {count} karakter kullanın."
+		},
+		"nothingHere": "Burada değiştirilecek bir şey yok. Önce bir şey çizin.",
+		"needsNextFrame": "Ardından başka bir kare gelen bir kare seçin.",
+		"layerLocked": "“{name}” kilitli. Değiştirmek için kilidini açın.",
+		"layerLockedOrNew": "“{name}” kilitli. Kilidini açın veya yeni bir katmana çizin.",
+		"layerHidden": "“{name}” gizli. Değiştirmek için gösterin.",
+		"layerHiddenOrNew": "“{name}” gizli. Gösterin veya yeni bir katmana çizin.",
+		"pasteKey": "Önce bir anahtar yapıştırın.",
+		"keyFormat": "Bu, bir {provider} anahtarına benzemiyor.",
+		"keyNotSaved": "{provider} anahtarı kabul etti, ancak Pixiful onu buraya kaydedemedi.",
+		"addKey": "Başlamak için Yapay zekâ sağlayıcıları bölümünden bir {provider} anahtarı ekleyin.",
+		"cantEnhance": "{provider} açıklama geliştiremiyor.",
+		"cantEnhanceThis": "{provider} bunun için açıklamayı geliştiremiyor.",
+		"noWords": "{provider} kullanılabilir bir açıklama göndermedi. Tekrar deneyin.",
+		"sdkSpec": "Bu AI SDK görsel modeli {version} belirtimini kullanıyor. Pixiful’u güncelleyin."
+	},
+	"aiDialogs": {
+		"details": {
+			"title": "Ayrıntılar",
+			"copy": "Kopyala",
+			"close": "Kapat",
+			"network": "Tarayıcı {provider} sağlayıcısına ulaşamadı. Bağlantınızı ve hiçbir şeyin (reklam engelleyici, güvenlik duvarı veya proxy) {origin} adresini engellemediğini kontrol edin.",
+			"timeout": "{provider} zamanında yanıt vermedi. Meşgul olabilir; birkaç dakika sonra tekrar deneyin."
+		},
+		"notice": {
+			"generating": "{provider} ile oluşturuluyor.",
+			"generatingSends": "{provider} ile oluşturuluyor. Açıklamanız, eklediğiniz resimler ve değiştirilen pikseller doğrudan {provider} sağlayıcısına gider.",
+			"enhancing": "Açıklama {provider} ile geliştiriliyor.",
+			"enhancingSends": "Açıklama {provider} ile geliştiriliyor. Açıklamanız, eklediğiniz resimler ve değiştirilen pikseller doğrudan {provider} sağlayıcısına gider.",
+			"withNote": "{message} {note}",
+			"terms": "Koşullar"
+		}
+	},
+	"aiHints": {
+		"needWords": "Önce ne istediğinizi tarif edin.",
+		"wordingTip": "Nesnenin adını ve bir renk söylemeyi deneyin; örneğin “mavi bir kalkan”.",
+		"placeholder": {
+			"create": "Ne çizileceğini tarif edin",
+			"box": "Kutuya ne geleceğini tarif edin",
+			"boxSized": "Kutuya ne geleceğini tarif edin ({width} × {height})",
+			"layer": "Bu katmandaki değişikliği tarif edin",
+			"picture": "Tüm resimdeki değişikliği tarif edin",
+			"optional": "{text} (isteğe bağlı)"
+		},
+		"name": {
+			"draw": "Ne çizilecek",
+			"box": "Kutuda ne değişecek",
+			"layer": "Bu katmanda ne değişecek",
+			"picture": "Resimde ne değişecek"
+		},
+		"suggest": {
+			"recent": "Son kullanılanlar",
+			"tryOne": "Birini deneyin",
+			"quickActions": "Hızlı işlemler",
+			"tip": "İpucu: yalnızca bir kısmı değiştirmek için tuvalde sürükleyin."
+		},
+		"cost": {
+			"perRun": "çalıştırma başına {price}",
+			"billedBy": "Ücreti {provider} alır",
+			"runsInParts": {
+				"one": "{line} · {count} parçada çalışır",
+				"other": "{line} · {count} parçada çalışır"
+			},
+			"parts": {
+				"one": "{price} · {count} parça",
+				"other": "{price} · {count} parça"
+			},
+			"thisOne": "Bu sonuç: {price}",
+			"again": "Yeniden: {price}"
+		},
+		"shortcut": {
+			"type": "Açıklama yaz",
+			"typeKeys": "{enter} veya /",
+			"generateKeep": "Oluştur / sakla",
+			"discard": "At",
+			"page": "Önceki / sonraki sonuç",
+			"before": "Resmin önceki halini gör (basılı tut)"
+		}
+	},
+	"aiPics": {
+		"group": "Eklenen resimler",
+		"unreadable": "Bu resim okunamadı.",
+		"noRoom": {
+			"one": "{most} resimlik yer olduğu için bir resim eklenmedi.",
+			"other": "{most} resimlik yer olduğu için {count} resim eklenmedi."
+		},
+		"attached": {
+			"one": "Resim eklendi",
+			"other": "{count} resim eklendi"
+		},
+		"name": "Resim {number}",
+		"quoted": "“{note}”",
+		"usedAsLook": "görünüş olarak kullanılıyor",
+		"usedAsContent": "içerik olarak kullanılıyor",
+		"usedAs": "{role} olarak kullanılıyor",
+		"notSent": "gönderilmedi: {why}",
+		"captionHint": "Ne için olduğunu yazmak için tıklayın",
+		"removeKey": "{del} kaldırır",
+		"useAs": "Resim {number} için kullanım",
+		"useAsTip": "Kullanım",
+		"useAsAbout": "Görünüş: onun tarzında çizer · İçerik: gösterdiği şeyi çizer",
+		"role": {
+			"look": "görünüş",
+			"content": "içerik"
+		},
+		"captionPlaceholder": "Bu ne için? (isteğe bağlı)",
+		"caption": "Resim {number} için not",
+		"remove": "Kaldır: Resim {number}",
+		"removeTip": "Kaldır",
+		"switched": {
+			"one": "{count} resmi kullanmak için model değiştirildi: {model}.",
+			"other": "{count} resmi kullanmak için model değiştirildi: {model}."
+		},
+		"keepModel": "{model} kalsın",
+		"notSentAbout": "Resimler gönderilmez",
+		"needs": "Resimler için {model} gerekir, ancak o burada kullanılamıyor.",
+		"needsWhy": "Resimler için {model} gerekir, ancak o burada kullanılamıyor. {why}"
+	},
+	"aiProviderGemini": {
+		"error": {
+			"wontRewrite": "Gemini bu açıklamayı yeniden yazmayı reddetti.",
+			"outOfRoom": "Gemini, açıklamayı tamamlayamadan sınırına ulaştı.",
+			"fillBetweenNeeds": "“Ara kareleri doldur” için sonraki kare veya bitiş olacak bir resim gerekir.",
+			"apiOff": "Bu anahtar için Gemini API’yi açın.",
+			"websiteLimits": "Web sitesi kısıtlaması olmayan bir anahtar kullanın."
+		},
+		"definition": {
+			"keyLabel": "API anahtarı",
+			"notice": "Gemini görselleri Google’ın görünmez SynthID filigranını taşır. Görsel modelleri için anahtarınızın Google Cloud projesinde faturalandırmanın açık olması gerekir; Google, ücretli istekleri ürünlerini geliştirmek için kullanmaz.",
+			"tagline": "Genel amaçlı görseller, piksele dönüştürülür"
+		},
+		"model": {
+			"costHint": "Ücreti Google alır",
+			"description": "Genel amaçlı görseller, piksele dönüştürülür."
+		},
+		"pictures": {
+			"as": {
+				"reference": "Referans"
+			},
+			"note": "Resimler burada kullanılamaz."
+		}
+	},
+	"aiProviderOpenai": {
+		"error": {
+			"wontRewrite": "{provider} bu açıklamayı yeniden yazmayı reddetti.",
+			"outOfRoom": "{provider}, açıklamayı tamamlayamadan sınırına ulaştı.",
+			"fillBetweenNeeds": "“Ara kareleri doldur” için sonraki kare veya bitiş olacak bir resim gerekir.",
+			"verifyOrganization": "Bu modeli kullanmak için {provider} kuruluşunuzu doğrulayın, sonra tekrar deneyin."
+		},
+		"definition": {
+			"keyLabel": "API anahtarı",
+			"notice": "OpenAI, kötüye kullanım denetimleri için istekleri kısa bir süre saklayabilir.",
+			"tagline": "Genel amaçlı görseller, piksele dönüştürülür"
+		},
+		"model": {
+			"costHint": "Ücreti OpenAI alır",
+			"description": "Genel amaçlı görseller, piksele dönüştürülür."
+		},
+		"pictures": {
+			"as": {
+				"reference": "Referans"
+			},
+			"note": "Resimler burada kullanılamaz."
+		},
+		"tier": {
+			"best": "En iyi",
+			"better": "Daha iyi",
+			"fast": "Hızlı"
+		}
+	},
+	"aiProviderPixellab": {
+		"error": {
+			"tooLarge": "PixelLab tek seferde en fazla {width} × {height} piksel değiştirebilir. Daha küçük bir alan seçin.",
+			"tooLargeArea": "PixelLab tek seferde en fazla {area} piksel değiştirebilir; örneğin {side} × {side}. Daha küçük bir alan seçin.",
+			"tooLargeFrames": "PixelLab tek seferde, tüm karelerin toplamında en fazla {area} piksel değiştirebilir; örneğin {side} × {side}. Daha küçük bir alan seçin.",
+			"frameLimit": {
+				"one": "PixelLab bu boyutta tek seferde en fazla {count} kare üzerinde çalışabilir.",
+				"other": "PixelLab bu boyutta tek seferde en fazla {count} kare üzerinde çalışabilir."
+			},
+			"needsImage": "Bunun için üzerinde çalışılacak bir görsel gerekir.",
+			"needsFrames": "Bunun için üzerinde çalışılacak kareler gerekir.",
+			"needsTwoFrames": "Bunun için en az iki kare gerekir.",
+			"promptTooLong": {
+				"one": "En fazla {count} karakter kullanın.",
+				"other": "En fazla {count} karakter kullanın."
+			},
+			"paletteEmpty": "Paletinizde henüz renk yok. Renk ekleyin ya da “Sayı belirle” seçeneğini seçin.",
+			"unzoomTooSmall": "“Büyütülmüş piksel sanatını düzelt” için en az 256 × 256 piksellik bir alan ve her kenarda en az 32 piksel gerekir. Daha büyük bir alan seçin veya daha büyük bir tuval kullanın.",
+			"fillBetweenNeeds": "“Ara kareleri doldur” için bu kare ve sonraki kare gerekir.",
+			"jobLost": "PixelLab bu işin izini kaybetti. Tekrar deneyin.",
+			"jobFailed": "PixelLab bunu bitiremedi: {reason}",
+			"cantEnhance": "PixelLab bunun için açıklamayı geliştiremiyor."
+		},
+		"warning": {
+			"background": "PixelLab bu boyutta arka planı saydam yapamıyor.",
+			"backgroundRemoved": "PixelLab bu boyutta arka planı saydam yapamıyor, bu yüzden arka planı Pixiful kaldırdı.",
+			"backgroundRemovedPartly": "PixelLab bu boyutta arka planı saydam yapamıyor, bu yüzden Pixiful arka planı kaldırabildiği yerlerde kaldırdı.",
+			"backgroundKept": "PixelLab bu boyutta arka planı saydam yapamıyor, bu yüzden arka plan kaldı.",
+			"frames": {
+				"one": "PixelLab bu boyutta en fazla {count} kare oluşturabilir.",
+				"other": "PixelLab bu boyutta en fazla {count} kare oluşturabilir."
+			}
+		},
+		"account": {
+			"credits": "${credits} kredi",
+			"generations": {
+				"one": "{generations} oluşturma kaldı",
+				"other": "{generations} oluşturma kaldı"
+			},
+			"both": {
+				"one": "${credits} kredi · {generations} oluşturma kaldı",
+				"other": "${credits} kredi · {generations} oluşturma kaldı"
+			}
+		},
+		"action": {
+			"animate": {
+				"description": "Bu resmi ilk kare olarak kullanır ve yeni kareleri sona ekler.",
+				"label": "Hareket ettir",
+				"promptHint": "Nasıl hareket ettiği, örneğin “yürüyor”"
+			},
+			"animateLong": {
+				"description": "Bu resmi ilk kare olarak kullanır ve sona en fazla 40 yeni kare ekler. Ücretli plan gerektirebilen bir PixelLab betası.",
+				"label": "Hareket ettir",
+				"promptHint": "Nasıl hareket ettiği, örneğin “kılıç sallıyor”"
+			},
+			"cleanUp": {
+				"description": "Dağınık ve bulanık pikselleri kaldırır, kenarları keskinleştirir.",
+				"label": "Temizle"
+			},
+			"copyLook": {
+				"description": "Katmanı diğer karelerde bu kareye benzeyecek şekilde yeniden çizer, pozlarını olabildiğince korur.",
+				"label": "Görünüşü tüm karelere kopyala",
+				"promptHint": "Dikkat edilecek bir şey (isteğe bağlı)"
+			},
+			"editFrames": {
+				"description": "Aynı değişikliği her karede katmana uygular.",
+				"label": "Tüm kareleri düzenle",
+				"promptHint": "Ne değişecek, örneğin “ona kırmızı bir pelerin ver”"
+			},
+			"fillBetween": {
+				"description": "Bu kare ile sonraki arasına yeni kareler çizer: 64 piksele kadar olan resimlerde 14, daha büyüklerinde 2.",
+				"label": "Ara kareleri doldur",
+				"promptHint": "Aralarında ne oluyor, örneğin “zıplıyor”"
+			},
+			"matchStyle": {
+				"description": "Görselin tarzında, yeni bir katmana yeni bir şey çizer.",
+				"label": "Bu tarzda çiz",
+				"promptHint": "Bu tarzda ne çizilecek"
+			},
+			"normalMap": {
+				"description": "Oyun motorunun bu sprite’ı aydınlatmak için kullandığı ışık haritasını oluşturur. Yeni bir katmana konur.",
+				"label": "Normal haritası oluştur"
+			},
+			"pixelate": {
+				"description": "Bir resmi veya fotoğrafı piksel sanatına dönüştürür.",
+				"label": "Piksel sanatına dönüştür"
+			},
+			"pixelatePro": {
+				"description": "Bir resmi veya fotoğrafı, en uygun bulduğu piksel boyutunda piksel sanatına dönüştürür.",
+				"label": "Piksel sanatına dönüştür",
+				"promptHint": "Tarz ipucu (isteğe bağlı), örneğin “yumuşak gölgelendirme”"
+			},
+			"reduceColors": {
+				"description": "Görseli daha az renkle yeniden çizer.",
+				"label": "Renkleri azalt"
+			},
+			"reduceColorsFrames": {
+				"description": "Katmanı her karede daha az renkle, hepsi tek bir paleti paylaşacak şekilde yeniden çizer.",
+				"label": "Tüm karelerde renkleri azalt"
+			},
+			"removeBackground": {
+				"description": "Arka planı saydam yapar.",
+				"label": "Arka planı kaldır"
+			},
+			"resize": {
+				"description": "Konuyu yeni bir boyutta yeniden çizer.",
+				"label": "Yeni boyutta yeniden çiz",
+				"promptHint": "Konuyu tarif edin, örneğin “kılıçlı şövalye”"
+			},
+			"rotate": {
+				"description": "Konuyu başka bir yöne bakacak şekilde yeniden çizer.",
+				"label": "Yönünü çevir"
+			},
+			"rotations": {
+				"description": "Konuyu sekiz yönün hepsine bakacak şekilde çizer ve bunları sona yeni kareler olarak ekler.",
+				"label": "8 yöne çevir",
+				"promptHint": "Konuyu tarif edin (isteğe bağlı)"
+			},
+			"unzoom": {
+				"description": "Büyütülmüş piksel sanatındaki gerçek piksel ızgarasını bulur ve beyaz bir arka plan üzerinde temiz biçimde yeniden çizer.",
+				"label": "Büyütülmüş piksel sanatını düzelt"
+			}
+		},
+		"definition": {
+			"costHint": "görsel başına ≈ $0.006–0.02",
+			"keyLabel": "API anahtarı",
+			"notice": "Sonuçlar PixelLab galerinizde de görünebilir.",
+			"tagline": "Piksel sanatı için yapıldı"
+		},
+		"direction": {
+			"automatic": "Otomatik",
+			"down": "Aşağı",
+			"downLeft": "Sol aşağı",
+			"downRight": "Sağ aşağı",
+			"left": "Sol",
+			"right": "Sağ",
+			"up": "Yukarı",
+			"upLeft": "Sol yukarı",
+			"upRight": "Sağ yukarı"
+		},
+		"enhance": {
+			"costHint": "0.1¢ altında"
+		},
+		"enhanceMove": {
+			"costHint": "yaklaşık 0.1¢"
+		},
+		"model": {
+			"best": {
+				"costHint": "çalıştırma başına ≈ $0.08–0.15",
+				"description": "En fazla ayrıntı, en yavaşı. Küçük yeni bir sprite birçok seçenek olarak gelir.",
+				"label": "En iyi"
+			},
+			"better": {
+				"costHint": "görsel başına ≈ $0.02–0.04",
+				"description": "Daha temiz ayrıntı, 256 piksele kadar. PixelLab galerinize de kaydedilir.",
+				"label": "Daha iyi"
+			},
+			"fast": {
+				"costHint": "görsel başına ≈ $0.006–0.02",
+				"description": "Hızlı ve uygun fiyatlı, 768 piksele kadar.",
+				"label": "Hızlı"
+			}
+		},
+		"option": {
+			"colorLimit": {
+				"choice": {
+					"noLimit": "Sınır yok"
+				},
+				"hint": "Sonuçta en fazla bu kadar renk olur.",
+				"label": "Renk sınırı"
+			},
+			"colors": {
+				"choice": {
+					"automatic": "Otomatik",
+					"keepAll": "Tümünü koru"
+				},
+				"hint": "Tümünü koru, küçültmenin ürettiği her rengi korur.",
+				"label": "Renkler"
+			},
+			"colorsToUse": {
+				"choice": {
+					"automatic": "Otomatik",
+					"myPalette": "Paletim",
+					"pickANumber": "Sayı belirle"
+				},
+				"hint": "Paletim yalnızca paletinizdeki renkleri kullanır.",
+				"label": "Kullanılacak renkler"
+			},
+			"detail": {
+				"choice": {
+					"automatic": "Otomatik",
+					"detailed": "Ayrıntılı",
+					"medium": "Orta",
+					"simple": "Sade"
+				},
+				"label": "Ayrıntı"
+			},
+			"detailedEdges": {
+				"hint": "Daha yavaş; karmaşık arka planlarda daha iyi.",
+				"label": "Ayrıntılı kenarlar"
+			},
+			"dithering": {
+				"choice": {
+					"none": "Yok"
+				},
+				"label": "Renk taklidi"
+			},
+			"ditheringStrength": {
+				"label": "Renk taklidi gücü"
+			},
+			"facing": {
+				"hint": "Konunun baktığı yön.",
+				"label": "Yön"
+			},
+			"facingNow": {
+				"label": "Şimdiki yön"
+			},
+			"frames": {
+				"label": "Kareler"
+			},
+			"gameEngine": {
+				"hint": "Phaser, Godot ve Unity ile aynı haritaları kullanır.",
+				"label": "Oyun motoru"
+			},
+			"height": {
+				"label": "Yükseklik"
+			},
+			"keepItsColors": {
+				"hint": "Katmanda zaten bulunan renklere bağlı kalır.",
+				"label": "Renklerini koru"
+			},
+			"newView": {
+				"label": "Yeni bakış açısı"
+			},
+			"numberOfColors": {
+				"label": "Renk sayısı"
+			},
+			"outline": {
+				"choice": {
+					"automatic": "Otomatik",
+					"blackOutline": "Siyah dış çizgi",
+					"coloredOutline": "Renkli dış çizgi",
+					"noOutline": "Dış çizgi yok",
+					"softOutline": "Yumuşak dış çizgi"
+				},
+				"label": "Dış çizgi"
+			},
+			"pictureShows": {
+				"choice": {
+					"automatic": "Otomatik",
+					"character": "Karakter",
+					"interface": "Arayüz",
+					"isometric": "İzometrik",
+					"object": "Nesne",
+					"sideView": "Yandan görünüm",
+					"topDownMap": "Kuşbakışı harita"
+				},
+				"hint": "Yandan görünümlü, izometrik ve arayüz çizimleri için ayarlayın.",
+				"label": "Resimde ne var"
+			},
+			"pixelSize": {
+				"choice": {
+					"1Pixel": "1 piksel",
+					"2Pixels": "2 piksel",
+					"4Pixels": "4 piksel",
+					"8Pixels": "8 piksel"
+				},
+				"hint": "Her yeni pikselin kaç tuval pikseli kapladığı.",
+				"label": "Piksel boyutu"
+			},
+			"quality": {
+				"choice": {
+					"detailed": "Ayrıntılı",
+					"fast": "Hızlı"
+				},
+				"hint": "Ayrıntılı, her parçanın şeklini planlar ve 5 kat daha pahalıdır.",
+				"label": "Kalite"
+			},
+			"stayCloseToTheOriginal": {
+				"label": "Aslına yakın kal"
+			},
+			"strength": {
+				"choice": {
+					"medium": "Orta",
+					"strong": "Güçlü",
+					"subtle": "Hafif"
+				},
+				"hint": "Güç arttıkça daha fazla piksel yeniden çizilir.",
+				"label": "Güç"
+			},
+			"turnToFace": {
+				"label": "Çevrilecek yön"
+			},
+			"view": {
+				"hint": "Kamera açısı.",
+				"label": "Bakış açısı"
+			},
+			"viewNow": {
+				"label": "Şimdiki bakış açısı"
+			},
+			"width": {
+				"label": "Genişlik"
+			}
+		},
+		"pictures": {
+			"as": {
+				"content": "İçerik",
+				"context": "Bağlam",
+				"look": "Görünüş",
+				"reference": "Referans",
+				"restyle": "Yeni tarz"
+			},
+			"endFrame": {
+				"as": "Bitiş",
+				"use": "bitiş karesi"
+			},
+			"lastFrame": {
+				"as": "Son kare",
+				"use": "son kare"
+			},
+			"note": "Hızlı, çizimi değiştirirken resim kullanamaz. Daha iyi bir resim, En iyi ise en fazla 4 resim alır."
+		},
+		"tier": {
+			"best": {
+				"label": "En iyi"
+			},
+			"better": {
+				"label": "Daha iyi"
+			},
+			"fast": {
+				"label": "Hızlı"
+			}
+		},
+		"view": {
+			"automatic": "Otomatik",
+			"highTopDown": "Yüksek kuşbakışı",
+			"side": "Yandan",
+			"topDown": "Kuşbakışı"
+		}
+	},
+	"aiSetup": {
+		"title": {
+			"generate": "Yapay zekâ ile oluştur",
+			"providers": "Yapay zekâ sağlayıcıları",
+			"removeAll": "Tüm anahtarlar kaldırılsın mı?"
+		},
+		"intro": "Bir şeyi tarif edin, yapay zekâ çizsin. Geri al, önceki halini geri getirir.",
+		"providerLegend": "Kullanılacak sağlayıcı",
+		"status": {
+			"ready": "Hazır",
+			"unset": "Ayarlanmadı",
+			"rejected": "Reddedildi",
+			"newRejected": "Yeni anahtar reddedildi"
+		},
+		"keyLabel": "{provider} API anahtarı",
+		"placeholder": {
+			"new": "API anahtarınızı yapıştırın",
+			"replace": "Değiştirmek için yeni bir API anahtarı yapıştırın"
+		},
+		"remember": "Bu cihazda hatırla",
+		"risk": "Bu tarayıcı profilini kullanan herkes anahtarı kullanabilir ve son açıklamalarınızı görebilir. İstediğiniz zaman buradan kaldırabilirsiniz.",
+		"kept": {
+			"device": "Anahtar, siz kaldırana kadar bu cihazda saklanır. Son açıklamalarınız da saklanır.",
+			"session": "Anahtar, siz bu sekmeyi kapatana kadar saklanır. Son açıklamalarınız da saklanır.",
+			"page": "Anahtar, siz bu sayfayı kapatana kadar saklanır. Son açıklamalarınız da saklanır."
+		},
+		"notSaved": "Bu cihaza kaydedilemedi; bu sekme için saklanıyor.",
+		"notice": "Açıklamanız, eklediğiniz resimler ve değiştirilen pikseller bu tarayıcıdan doğrudan <b>{origin}</b> adresine gider. {provider}, <a>kendi koşulları</a> uyarınca sizin hesabınızdan ücret alır. Pixiful’un {provider} ile bir bağlantısı yoktur.",
+		"links": {
+			"getKey": "Anahtar al",
+			"terms": "Koşullar",
+			"privacy": "Gizlilik"
+		},
+		"saved": {
+			"endsIn": "Kaydedildi · sonu …{suffix}",
+			"session": "Bu oturum için kaydedildi",
+			"remove": "Kaldır"
+		},
+		"keyRemoved": "{provider} anahtarı kaldırıldı",
+		"keysRemoved": "Anahtarlar kaldırıldı.",
+		"confirm": "Bu işlem, kayıtlı tüm anahtarları, son açıklamalarınızı ve yapay zekâ tercihlerinizi bu tarayıcıdan kaldırır. Sakladığınız sonuçlar çiziminizde kalır.",
+		"action": {
+			"removeAll": "Tüm anahtarları kaldır…",
+			"cancel": "İptal",
+			"check": "Kontrol et ve kaydet",
+			"done": "Bitti",
+			"saveAndGenerate": "Kaydet ve oluştur",
+			"checking": "Kontrol ediliyor…",
+			"remove": "Kaldır"
+		},
+		"error": {
+			"empty": "Önce bir API anahtarı yapıştırın.",
+			"characters": "Bu anahtarda doğru olamayacak karakterler var. Yeniden yapıştırın.",
+			"format": "Bu, bir {provider} API anahtarına benzemiyor.",
+			"rejected": "Bu API anahtarı {provider} ile çalışmadı.",
+			"rejectedNew": "Bu yeni API anahtarı {provider} ile çalışmadı. Kayıtlı anahtar duruyor.",
+			"check": "API anahtarı {provider} ile kontrol edilemedi.",
+			"savedKept": "{message} Kayıtlı anahtar duruyor."
+		}
+	}
+}

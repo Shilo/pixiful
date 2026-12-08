@@ -1,6 +1,7 @@
 /**
  * The Layers panel: keyed layer rows, opacity, renaming and the layer menu.
  */
+import { formatPercent } from "svelte-whisper";
 import { PixelDocument, type Layer } from "../core/index.js";
 import { clear, h, setAttr, setProp, setText, setTip, tip, toggleClass } from "./dom.js";
 import { icon } from "./icons.js";
@@ -90,7 +91,7 @@ export function renderLayers(ws: Workspace): void {
   if (!editable) return;
   const layer = ed.activeLayer;
   if (!ws.opacityRange) {
-    const range = h("input", { id: "layer-opacity", type: "range", min: 0, max: 100, "aria-label": "Layer opacity" });
+    const range = h("input", { id: "layer-opacity", type: "range", min: 0, max: 100, "aria-label": ws.l("layers.opacity.slider") });
     const out = h("output", { for: range.id, "aria-hidden": "true" });
     let editing: string | null = null;
     const begin = () => (editing ??= ws.editor.activeLayerId);
@@ -110,7 +111,7 @@ export function renderLayers(ws: Workspace): void {
       ws.attempt(() => setLayerOpacity(ws, ws.editor.doc, id, range.value));
       if (ws.root.activeElement !== range) editing = null;
     });
-    e.layerProps.append(h("label", { class: "muted", for: range.id }, "Opacity"), out, range);
+    e.layerProps.append(h("label", { class: "muted", for: range.id }, ws.l("layers.opacity.label")), out, range);
     ws.opacityRange = range;
     ws.opacityOut = out;
   }
@@ -151,7 +152,6 @@ export function layerRow(ws: Workspace, layerId: string, structural: boolean, ed
     },
   }) : null;
   const li = h("li", { class: "layer", draggable: String(structural), "data-id": layerId }, select, eye, lock);
-  const selectDetails = [rename && "Double-click or Enter renames", structural && "Drag to reorder"].filter(Boolean).join(" · ");
   li.addEventListener("click", () => ed.setActiveLayer(layerId));
   select.addEventListener("keydown", (ev) => {
     const idx = doc.layerIndex(layerId);
@@ -219,29 +219,35 @@ export function layerRow(ws: Workspace, layerId: string, structural: boolean, ed
       const { name: title, visible, locked, alphaLocked, opacity } = current;
       toggleClass(li, "hidden-layer", !visible);
       if (!name.firstElementChild) setText(name, title);
+      const selectDetails = rename && structural ? ws.t("layers.row.renameAndReorder") : rename ? ws.t("layers.row.rename") : structural ? ws.t("layers.row.reorder") : "";
       setTip(select, tip(title, undefined, selectDetails));
-      const state = [locked ? "Locked" : "", visible ? "" : "Hidden"].filter(Boolean).join(" · ");
-      const sub = state || (alphaLocked ? "Draw only on existing pixels" : opacity < 1 ? `${Math.round(opacity * 100)}%` : "");
+      const state = locked && !visible ? ws.t("layers.row.lockedAndHidden") : locked ? ws.t("layers.row.locked") : visible ? "" : ws.t("layers.row.hidden");
+      const sub = state || (alphaLocked ? ws.t("layers.row.alphaLocked") : opacity < 1 ? percentText(ws, Math.round(opacity * 100)) : "");
       setText(caption, sub);
-      const eyeLabel = `${visible ? "Hide" : "Show"} ${title}`;
+      const eyeLabel = ws.t(visible ? "layers.row.hideNamed" : "layers.row.showNamed", { name: title });
       if (eye && eye.getAttribute("aria-label") !== eyeLabel) {
         eye.setAttribute("aria-label", eyeLabel);
-        setTip(eye, visible ? "Hide" : "Show");
+        setTip(eye, ws.t(visible ? "layers.row.hide" : "layers.row.show"));
         eye.innerHTML = icon(visible ? "eye" : "eyeOff");
       }
-      const lockLabel = `${locked ? "Unlock" : "Lock"} ${title}`;
+      const lockLabel = ws.t(locked ? "layers.row.unlockNamed" : "layers.row.lockNamed", { name: title });
       if (lock && lock.getAttribute("aria-label") !== lockLabel) {
         lock.setAttribute("aria-label", lockLabel);
         lock.setAttribute("aria-pressed", String(locked));
-        setTip(lock, locked ? "Unlock" : tip("Lock", undefined, "Protect this layer from changes"));
+        setTip(lock, locked ? ws.t("layers.row.unlock") : tip(ws.t("layers.row.lock"), undefined, ws.t("layers.row.lockAbout")));
         lock.innerHTML = icon(locked ? "lock" : "unlock");
       }
     },
   };
 }
 
+/** A whole percent (0 to 100) as the editor's language writes it: "50%". */
+export function percentText(ws: Workspace, percent: number | string): string {
+  return formatPercent(Number(percent) / 100, 0, ws.locale);
+}
+
 export function updateOpacityReadout(ws: Workspace, range: HTMLInputElement, out: HTMLOutputElement): void {
-  const percent = `${range.value}%`;
+  const percent = percentText(ws, range.value);
   setProp(out, "value", percent);
   setAttr(range, "aria-valuetext", percent);
 }
@@ -258,7 +264,7 @@ export function renameLayer(ws: Workspace, nameEl: HTMLElement, id: string): voi
   const doc = ws.editor.doc;
   const layer = doc.layer(id);
   if (!layer) return;
-  const input = h("input", { type: "text", value: layer.name, "aria-label": "Layer name", maxlength: 64 });
+  const input = h("input", { type: "text", value: layer.name, "aria-label": ws.l("layers.name"), maxlength: 64 });
   clear(nameEl);
   nameEl.append(input);
   input.focus();
@@ -293,31 +299,31 @@ export function layersPanelItems(ws: Workspace, overflowOnly = false): MenuItem[
   const groups: MenuItem[][] = [
     [
       ...ws.panelActions.newLayer.items(overflowOnly),
-      ...(structural ? [{ label: "Duplicate layer", icon: "duplicate" as const, run: () => ws.duplicateLayer() }] : []),
+      ...(structural ? [{ label: ws.t("layers.menu.duplicate"), icon: "duplicate" as const, run: () => ws.duplicateLayer() }] : []),
     ],
     [
-      ...(canRenameLayers(ws) ? [{ label: "Rename layer", icon: "pencil" as const, run: () => renameActiveLayerFromMenu(ws) }] : []),
-      ...(editable ? [{ label: "Opacity…", icon: "sliders" as const, run: () => openOpacityDialog(ws) }] : []),
+      ...(canRenameLayers(ws) ? [{ label: ws.t("layers.menu.rename"), icon: "pencil" as const, run: () => renameActiveLayerFromMenu(ws) }] : []),
+      ...(editable ? [{ label: ws.t("layers.menu.opacity"), icon: "sliders" as const, run: () => openOpacityDialog(ws) }] : []),
     ],
     editable ? [
       // Each row has these as buttons, so its own menu leaves them out.
       ...(!overflowOnly ? [
-        { label: "Hide layer", icon: "eyeOff" as const, checkbox: () => !ed.activeLayer.visible, run: () => toggleLayerVisible(ws, ed.activeLayerId) },
-        { label: "Lock layer", icon: "lock" as const, checkbox: () => !!ed.activeLayer.locked, run: () => toggleLayerLocked(ws, ed.activeLayerId) },
+        { label: ws.t("layers.menu.hide"), icon: "eyeOff" as const, checkbox: () => !ed.activeLayer.visible, run: () => toggleLayerVisible(ws, ed.activeLayerId) },
+        { label: ws.t("layers.menu.lock"), icon: "lock" as const, checkbox: () => !!ed.activeLayer.locked, run: () => toggleLayerLocked(ws, ed.activeLayerId) },
       ] : []),
-      { label: "Draw only on existing pixels", icon: "transparency", checkbox: () => !!ed.activeLayer.alphaLocked, closeOnSelect: true, run: () => {
+      { label: ws.t("layers.menu.alphaLock"), icon: "transparency", checkbox: () => !!ed.activeLayer.alphaLocked, closeOnSelect: true, run: () => {
         const l = ed.activeLayer;
         doc.updateLayer(l.id, { alphaLocked: !l.alphaLocked }, l.alphaLocked ? "Allow drawing on empty pixels" : "Draw only on existing pixels");
-        ws.announce(doc.layer(l.id)?.alphaLocked ? "Draw only on existing pixels is on" : "Draw only on existing pixels is off");
+        ws.announce(ws.t(doc.layer(l.id)?.alphaLocked ? "layers.alphaLockOn" : "layers.alphaLockOff"));
       } },
     ] : [],
     structural ? [
-      { label: "Move up", icon: "up" as const, disabled: idx >= doc.layers.length - 1, run: () => doc.moveLayer(ed.activeLayerId, idx + 1) },
-      { label: "Move down", icon: "down" as const, disabled: idx <= 0, run: () => doc.moveLayer(ed.activeLayerId, idx - 1) },
+      { label: ws.t("layers.menu.moveUp"), icon: "up" as const, disabled: idx >= doc.layers.length - 1, run: () => doc.moveLayer(ed.activeLayerId, idx + 1) },
+      { label: ws.t("layers.menu.moveDown"), icon: "down" as const, disabled: idx <= 0, run: () => doc.moveLayer(ed.activeLayerId, idx - 1) },
     ] : [],
     structural ? [
-      { label: "Merge with layer below", icon: "merge" as const, disabled: idx <= 0, run: () => doc.mergeDown(ed.activeLayerId) },
-      { label: "Delete layer", icon: "trash" as const, disabled: doc.layers.length <= 1, run: () => { doc.removeLayer(ed.activeLayerId); } },
+      { label: ws.t("layers.menu.merge"), icon: "merge" as const, disabled: idx <= 0, run: () => doc.mergeDown(ed.activeLayerId) },
+      { label: ws.t("layers.menu.delete"), icon: "trash" as const, disabled: doc.layers.length <= 1, run: () => { doc.removeLayer(ed.activeLayerId); } },
     ] : [],
   ];
   return groups.filter((group) => group.length).flatMap((group, index) => index ? ["sep" as const, ...group] : group);
@@ -353,10 +359,10 @@ export function renameActiveLayerFromMenu(ws: Workspace): void {
       renameLayer(ws, name, activeLayerId);
       return;
     }
-    const input = h("input", { type: "text", value: layer.name, "aria-label": "Layer name", maxlength: 64 });
-    Dialogs.dialog(ws, "Rename layer", input, [
-      { label: "Cancel", run: () => {} },
-      { label: "Rename", primary: true, run: () => {
+    const input = h("input", { type: "text", value: layer.name, "aria-label": ws.l("layers.name"), maxlength: 64 });
+    Dialogs.dialog(ws, ws.l("layers.rename.title"), input, [
+      { label: ws.l("layers.cancel"), run: () => {} },
+      { label: ws.l("layers.rename.confirm"), primary: true, run: () => {
         const value = input.value.trim();
         if (ws.editor.doc !== doc || !canRenameLayers(ws) || !doc.layer(activeLayerId)) return;
         if (value && value !== layer.name) doc.updateLayer(activeLayerId, { name: value }, "Rename layer");
@@ -372,12 +378,13 @@ export function openOpacityDialog(ws: Workspace): void {
   const l = doc.layer(ws.editor.activeLayerId);
   if (!l) return;
   const v = String(Math.round(l.opacity * 100));
-  const range = h("input", { type: "range", min: 0, max: 100, value: v, "aria-label": "Layer opacity" });
-  const out = h("output", { class: "muted" }, `${v}%`);
-  range.addEventListener("input", () => (out.textContent = `${range.value}%`));
-  Dialogs.dialog(ws, "Layer opacity", h("div", { class: "row" }, h("span", {}, l.name), range, out), [
-    { label: "Cancel", run: () => {} },
-    { label: "Set", primary: true, run: () => setLayerOpacity(ws, doc, l.id, range.value) },
+  const range = h("input", { type: "range", min: 0, max: 100, value: v, "aria-label": ws.l("layers.opacity.slider") });
+  // The value in the language of the moment: a function, so h() writes it again when the language changes.
+  const out = h("output", { class: "muted" }, () => percentText(ws, range.value));
+  range.addEventListener("input", () => (out.textContent = percentText(ws, range.value)));
+  Dialogs.dialog(ws, ws.l("layers.opacity.title"), h("div", { class: "row" }, h("span", {}, l.name), range, out), [
+    { label: ws.l("layers.cancel"), run: () => {} },
+    { label: ws.l("layers.opacity.set"), primary: true, run: () => setLayerOpacity(ws, doc, l.id, range.value) },
   ]);
 }
 

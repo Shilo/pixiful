@@ -6,6 +6,26 @@
  * wrapping, job polling, cancellation). No vendor is named here.
  * See docs/architecture/ai-providers.md.
  */
+import type { Keyed } from "../errors.js";
+
+// ───────── words the editor shows in its own language ─────────
+
+/**
+ * English text with, beside it, the catalog message that says the same (`key`, and `vars` for its
+ * placeholders; see `Keyed`). This code has no language: the editor translates where it displays, and
+ * text without a key shows as it is. A variable that holds a label which has a catalog key of its own
+ * comes with that key as `<name>Key` (`action` and `actionKey`).
+ */
+export interface AiText extends Keyed {
+  readonly message: string;
+}
+
+/**
+ * The catalog keys of an object's text fields, by field name: `{ label: "Outline", keys: { label:
+ * "aiProviderPixellab.option.outline.label" } }`. Each names a message without placeholders that says what
+ * the field says in English. Optional everywhere: a provider without `keys` shows its own text.
+ */
+export type AiKeys = Readonly<Record<string, string>>;
 
 // ───────── pixels ─────────
 
@@ -44,7 +64,7 @@ export interface AiOptionInfo {
   readonly id: string;
   readonly label: string;
   readonly type: "boolean" | "number" | "choice" | "text";
-  readonly choices?: readonly { readonly value: string; readonly label: string }[];
+  readonly choices?: readonly { readonly value: string; readonly label: string; /** `label`. */ readonly keys?: AiKeys }[];
   readonly min?: number;
   readonly max?: number;
   readonly step?: number;
@@ -59,6 +79,8 @@ export interface AiOptionInfo {
    * sent without a box). Elsewhere it is hidden and not sent. Absent: every request.
    */
   readonly scopes?: readonly AiScope[];
+  /** Catalog keys of `label` and `hint`. */
+  readonly keys?: AiKeys;
 }
 
 /**
@@ -110,7 +132,7 @@ export interface AiActionInfo {
    * what one is for, in plain words ("the end pose"), and `as` names it on its chip ("Last frame").
    * Absent: an action sends none.
    */
-  readonly pictures?: { readonly max: number; readonly use: string; readonly as?: string };
+  readonly pictures?: { readonly max: number; readonly use: string; readonly as?: string; /** `use` and `as`. */ readonly keys?: AiKeys };
   /**
    * Each new frame is its own paid run, one after another (its `frames` option counts them): the price is
    * shown times that many, and the timeout covers them all.
@@ -135,6 +157,8 @@ export interface AiActionInfo {
   readonly timeoutMs?: number;
   /** The provider's `enhance` rewrites the words for this action (Enhance prompt). Absent: it doesn't. */
   readonly enhance?: AiEnhanceInfo;
+  /** Catalog keys of `label`, `description`, `promptHint` and `costHint`. */
+  readonly keys?: AiKeys;
 }
 
 /**
@@ -147,6 +171,8 @@ export interface AiEnhanceInfo {
   readonly scopes?: readonly AiScope[];
   /** Display text only, for example "≈ $0.001"; never a promise. */
   readonly costHint?: string;
+  /** Catalog key of `costHint`. */
+  readonly keys?: AiKeys;
 }
 
 export interface AiModelInfo {
@@ -190,6 +216,8 @@ export interface AiModelInfo {
   readonly tiers?: readonly AiTierInfo[];
   /** The provider's `enhance` rewrites the words of this model's own requests (no action). Absent: it doesn't. */
   readonly enhance?: AiEnhanceInfo;
+  /** Catalog keys of `label`, `description` and `costHint`. */
+  readonly keys?: AiKeys;
 }
 
 /**
@@ -219,6 +247,8 @@ export interface AiAttachmentInfo {
     readonly content?: string;
     readonly kinds?: Readonly<Partial<Record<AiScope, string>>>;
     readonly wordless?: Readonly<Partial<Record<AiScope, string>>>;
+    /** Catalog keys of these words, by path: `all`, `look`, `content`, `kinds.layer`, `wordless.layer`. */
+    readonly keys?: AiKeys;
   };
   /** One short, plain sentence shown on pictures an edit can't use. */
   readonly note?: string;
@@ -227,6 +257,8 @@ export interface AiAttachmentInfo {
    * pictures attached, the editor moves up to the first later one that can, for as long as they stay attached.
    */
   readonly efforts?: boolean;
+  /** Catalog key of `note`. */
+  readonly keys?: AiKeys;
 }
 
 /** One tier of `AiModelInfo.tiers`. */
@@ -238,6 +270,8 @@ export interface AiTierInfo {
   readonly options?: Readonly<Record<string, boolean | number | string>>;
   /** The tier's price, where it differs from the model's `costHint`. */
   readonly costHint?: string;
+  /** Catalog keys of `label` and `costHint`. */
+  readonly keys?: AiKeys;
 }
 
 /** A picture the person attached: session-only, never saved with the drawing, its history or storage. */
@@ -301,8 +335,13 @@ export interface AiCost {
   readonly note?: string;
 }
 
-/** Plain English; shown with the result. */
-export interface AiWarning {
+/**
+ * Plain English; shown with the result. `key` and `vars` (optional) name the same sentence in the editor's
+ * catalogs. Code "background": a provider states only its limit ("X can't make the background transparent at
+ * this size."), and core finishes the sentence with what its own key-out did; the key it then reports is the
+ * provider's with `Removed`, `RemovedPartly` or `Kept` after it, so a catalog holds the three whole sentences.
+ */
+export interface AiWarning extends Keyed {
   readonly code: string;
   readonly message: string;
 }
@@ -377,8 +416,8 @@ export interface AiRunContext extends AiReadContext {
 
 // ───────── a connected provider ─────────
 
-/** For example "$24.21 credits" — shown in the key dialog. */
-export interface AiAccount {
+/** For example "$24.21 credits" — shown in the key dialog. `key` and `vars` (optional) name the catalog message that says `summary`. */
+export interface AiAccount extends Keyed {
   readonly summary?: string;
 }
 
@@ -422,13 +461,17 @@ export interface AiProviderDefinitionBase {
   readonly costHint?: string;
   /** One line for the setup dialog, for example "Made for pixel art". */
   readonly tagline?: string;
+  /** Catalog keys of `tagline`, `costLabel` and `costHint` (a `label` that is a sentence, too; a product's name needs none). */
+  readonly keys?: AiKeys;
+  /** Catalog keys of the `notice` lines, in their order; a line without one has `undefined` (or the list ends before it). */
+  readonly noticeKeys?: readonly (string | undefined)[];
 }
 
 /** The user pastes a key, which the editor checks (`verify`) and keeps through `AiStorage`. */
 export interface AiKeyProviderDefinition extends AiProviderDefinitionBase {
   readonly auth: "key";
   /** `getUrl` must be https. */
-  readonly key?: { readonly label?: string; readonly getUrl?: string; readonly format?: RegExp };
+  readonly key?: { readonly label?: string; readonly getUrl?: string; readonly format?: RegExp; /** `label`. */ readonly keys?: AiKeys };
   /** The key dialog is this provider's sign-in. */
   readonly signIn?: undefined;
   /** Lazily import and construct with the user's key. Must not make network requests. */
@@ -511,9 +554,10 @@ export type AiErrorCode =
 
 export type AiCoreRefusal = "stale" | "policy" | "memory" | "busy" | "empty";
 
-export interface AiFailure {
+/** `key` and `vars` (optional, see `Keyed`) name the catalog message that says `message` in the editor's language. */
+export interface AiFailure extends Keyed {
   readonly code: AiErrorCode;
-  /** User-facing, already redacted. */
+  /** User-facing English, already redacted. */
   readonly message: string;
   readonly status?: number;
   readonly retryAfterMs?: number;

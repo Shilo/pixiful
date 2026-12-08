@@ -2,7 +2,16 @@
  * The AiError class, its duck-typed guard and key redaction: the small part of
  * the AI runtime that the `pixiful/ai` entry needs. ai-http.ts re-exports it.
  */
+import type { Keyed } from "../errors.js";
 import type { AiCost, AiErrorCode, AiFailure } from "./types.js";
+
+/** What an AiError may carry besides its code and message. `key` and `vars` name the catalog message that says `message`. */
+export interface AiErrorInit extends Keyed {
+  status?: number;
+  retryAfterMs?: number;
+  detail?: string;
+  cost?: AiCost;
+}
 
 export class AiError extends Error implements AiFailure {
   override readonly name = "AiError";
@@ -11,15 +20,30 @@ export class AiError extends Error implements AiFailure {
   readonly retryAfterMs?: number;
   readonly detail?: string;
   readonly cost?: AiCost;
+  /** The catalog message that says `message` (see `Keyed`), and what fills its placeholders. */
+  readonly key?: string;
+  readonly vars?: Readonly<Record<string, unknown>>;
 
-  constructor(code: AiErrorCode, message: string, init: { status?: number; retryAfterMs?: number; detail?: string; cost?: AiCost } = {}) {
+  constructor(code: AiErrorCode, message: string, init: AiErrorInit = {}) {
     super(message);
     this.code = code;
     if (init.status !== undefined) this.status = init.status;
     if (init.retryAfterMs !== undefined) this.retryAfterMs = init.retryAfterMs;
     if (init.detail !== undefined) this.detail = init.detail;
     if (init.cost !== undefined) this.cost = init.cost;
+    if (init.key !== undefined) this.key = init.key;
+    if (init.vars !== undefined) this.vars = init.vars;
   }
+}
+
+/**
+ * Names the catalog message of a plain result (a warning, a Keep that was refused) beside its English text:
+ * the `Keyed` fields, set so that they are not listed. A host that logs, stores or compares such an object
+ * sees what it saw before; the editor reads `key` and `vars` from it. A copy made by spreading loses them.
+ */
+export function withKey<T extends object>(target: T, key: string | undefined, vars?: Readonly<Record<string, unknown>>): T & Keyed {
+  if (key) Object.defineProperties(target, { key: { value: key }, ...(vars && { vars: { value: vars } }) });
+  return target;
 }
 
 /** Duck-typed on name + code, so third-party providers need no import. */

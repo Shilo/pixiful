@@ -1,0 +1,908 @@
+{
+	"ai": {
+		"generate": "생성",
+		"gettingReady": "준비 중…",
+		"unavailable": "지금은 AI를 사용할 수 없어요.",
+		"needsKey": "생성하려면 먼저 AI 키가 필요해요.",
+		"noModels": "{provider}: 지금 사용할 수 있는 모델이 없어요.",
+		"staleDoc": "다른 그림이 열려 있어서 AI 결과를 버렸어요.",
+		"noChanges": "유지할 변경 사항이 없어요.",
+		"undo": "실행 취소",
+		"show": "보기",
+		"deselect": "선택 해제",
+		"onLayer": "레이어: {layer}",
+		"start": {
+			"failed": "AI를 시작하지 못했어요.",
+			"failedWhy": "AI를 시작하지 못했어요. {reason}",
+			"retry": "다시 시도"
+		},
+		"words": {
+			"cut": "프롬프트가 {max}자에서 잘렸어요."
+		},
+		"go": {
+			"generate": "생성",
+			"apply": "적용",
+			"generatePriced": "생성, {price}",
+			"applyPriced": "적용, {price}",
+			"generateParts": {
+				"other": "생성, {price}, {count}회로 나눠 실행"
+			},
+			"applyParts": {
+				"other": "적용, {price}, {count}회로 나눠 실행"
+			}
+		},
+		"stop": {
+			"label": "중지",
+			"about": "제공업체에서 요금을 청구할 수도 있어요"
+		},
+		"again": {
+			"label": "다시 시도",
+			"priced": "다시 시도, {price}",
+			"retryIn": "{seconds} s 후 다시 시도",
+			"retryInPriced": "{seconds} s 후 다시 시도, {price}",
+			"noWords": "다시 실행",
+			"sameWords": "같은 프롬프트로 다른 결과 만들기",
+			"sameSettings": "이 설정으로 다시 실행"
+		},
+		"action": {
+			"label": "작업: {action}",
+			"clear": "작업 해제: {action}",
+			"clearTip": "해제",
+			"clearAbout": "프롬프트로 그리기로 돌아가요",
+			"asks": "{action}…"
+		},
+		"fix": {
+			"key": "키 수정",
+			"signIn": "로그인",
+			"open": "{provider} 열기",
+			"details": "세부 정보",
+			"useModel": "{model} 사용",
+			"shrink": "상자 줄이기",
+			"shrinkAbout": "{width} × {height}: 처리할 수 있는 최대 크기",
+			"newLayer": "새 레이어 사용",
+			"unlockLayer": "레이어 잠금 해제",
+			"showLayer": "레이어 표시"
+		},
+		"float": {
+			"problem": "문제",
+			"note": "알림"
+		},
+		"dot": {
+			"name": "도구 옵션",
+			"set": "생성 · {settings}"
+		},
+		"changed": {
+			"off": "{option} 끔",
+			"value": "{option} {value}"
+		},
+		"rail": {
+			"working": "생성 (작업 중)",
+			"workingFor": "생성 (작업 중, {time})",
+			"ready": "생성 (결과 준비됨)"
+		},
+		"announce": {
+			"focus": "생성. {enter}: 프롬프트 입력.",
+			"keys": "{enter}: 유지, {delete}: 버리기.",
+			"generating": "{provider} 서비스로 생성 중",
+			"resultReady": "결과 {total}개 중 {number}번째. {enter}: 유지, {delete}: 버리기.",
+			"framesReady": {
+				"other": "프레임 {count}개 준비됨. {enter}: 유지, {delete}: 버리기."
+			},
+			"readyElsewhere": "AI 결과 준비됨",
+			"emptyLeftOut": {
+				"other": "결과 {total}개 중 {count}개는 비어 있어서 제외했어요."
+			}
+		},
+		"queue": {
+			"ordinalOne": "대기 {place}번째",
+			"ordinalTwo": "대기 {place}번째",
+			"ordinalFew": "대기 {place}번째",
+			"ordinalOther": "대기 {place}번째",
+			"waiting": "대기 중"
+		},
+		"run": {
+			"slow": "평소보다 오래 걸리고 있어요",
+			"longer": "{time} · 평소보다 오래 걸리는 중",
+			"usually": "{time} · 보통 ~{usual}",
+			"preview": "{time} · 미리보기"
+		},
+		"scope": {
+			"new": "새로 그리기",
+			"drawsNew": "새로운 것을 그려요",
+			"changesBox": "상자 안을 바꿔요(가로 {width}, 세로 {height})",
+			"changesLayer": "바꿀 레이어: {layer}",
+			"picture": "그림 전체",
+			"changesPicture": "그림 전체를 바꿔요"
+		},
+		"results": {
+			"group": "결과",
+			"at": "결과 {total}개 중 {number}번째",
+			"of": "{number} / {total}",
+			"number": "결과 {number}",
+			"count": "결과 {total}개 중 {number}번째, 모두 보기",
+			"showAll": "모든 결과 보기",
+			"showAllAbout": "누르고 있으면 이전 그림이 보여요",
+			"previous": "이전 결과",
+			"next": "다음 결과",
+			"reword": "프롬프트 바꾸기",
+			"rewordAbout": "결과는 그대로 남아요",
+			"before": "이전 그림",
+			"beforeKey": "{key} 누르고 있기",
+			"beforeAbout": "누르고 있으면 결과를 뺀 그림이 보여요",
+			"discard": "버리기",
+			"discardAbout": "실행 취소하면 되돌아와요",
+			"discarded": {
+				"other": "결과를 버렸어요"
+			},
+			"drawing": "그리는 중…"
+		},
+		"frames": {
+			"group": "프레임",
+			"count": {
+				"other": "프레임 {count}개"
+			},
+			"at": "프레임 {total}개 중 {number}번째",
+			"play": "재생",
+			"pause": "일시 정지",
+			"loopAbout": "새 프레임을 반복해서 재생해요",
+			"playing": "재생 중",
+			"paused": "프레임 {total}개 중 {number}번째에서 일시 정지됨",
+			"changes": {
+				"other": "프레임 {count}개를 바꿔요"
+			},
+			"changesAll": {
+				"other": "프레임 {count}개를 모두 바꿔요"
+			},
+			"adds": {
+				"other": "프레임 {after} 뒤에 프레임 {count}개를 추가해요"
+			}
+		},
+		"keep": {
+			"label": "유지",
+			"addFrames": {
+				"other": "프레임 {count}개 추가"
+			},
+			"addShort": "{count}개 추가",
+			"newLayer": "새 레이어로 추가했어요",
+			"withWarning": "{label}. {warning}"
+		},
+		"enhance": {
+			"label": "프롬프트 다듬기",
+			"stop": "다듬기 중지",
+			"stopAbout": "프롬프트는 원래대로 남아요",
+			"working": "프롬프트를 다듬는 중… {esc}: 중지.",
+			"needWords": "먼저 프롬프트를 입력하세요",
+			"cantAction": "{provider} 서비스로는 이 작업의 프롬프트를 다듬을 수 없어요: {action}",
+			"cantThis": "{provider} 서비스로는 이 작업의 프롬프트를 다듬을 수 없어요",
+			"already": "이미 다듬었어요. 다시 다듬으려면 프롬프트를 바꾸세요",
+			"sends": "내 프롬프트를 보내는 곳: {provider}",
+			"sendsArt": "내 프롬프트와 그림을 보내는 곳: {provider}",
+			"dropped": "프롬프트의 대상이 바뀌어서 다듬은 내용을 버렸어요",
+			"shortened": {
+				"other": "{count}자에 맞게 줄였어요"
+			},
+			"done": "프롬프트를 다듬었어요",
+			"stopped": "다듬기를 중지했어요. 프롬프트는 원래대로예요."
+		},
+		"tier": {
+			"notHere": "여기서는 사용할 수 없어요.",
+			"cantRun": "여기서는 실행할 수 없어요."
+		},
+		"failure": {
+			"auth": "{provider} 키가 거부됐어요. AI 제공업체에서 확인하세요.",
+			"forbidden": "내 {provider} 계정으로는 아직 이 모델을 사용할 수 없어요.",
+			"quota": "{provider} 계정의 크레딧이 모두 떨어졌어요. {provider} 계정에 크레딧을 충전한 뒤 다시 시도하세요.",
+			"rateLimitIn": {
+				"other": "{provider} 서비스가 혼잡하거나 요청 한도에 도달했어요. {count}초 후에 다시 시도하세요."
+			},
+			"rateLimitLater": "{provider} 서비스가 혼잡하거나 요청 한도에 도달했어요. 나중에 다시 시도하세요.",
+			"rateLimitWait": "{provider} 서비스가 혼잡하거나 요청 한도에 도달했어요. {seconds} s 후에 다시 시도하세요.",
+			"rateLimitNow": "{provider} 서비스가 혼잡하거나 요청 한도에 도달했어요. 다시 시도하세요.",
+			"refused": "{provider} 서비스가 이 프롬프트나 이미지를 거부했어요. 다른 표현을 사용해 보세요.",
+			"tooLargeLimit": "{model} 모델은 한 번에 {width} × {height}픽셀까지 바꿀 수 있어요. 더 작은 영역을 선택하세요.",
+			"tooLarge": "{provider} 서비스는 이렇게 큰 영역을 한 번에 바꿀 수 없어요. 더 작은 영역을 선택하세요.",
+			"unsupportedModel": "{model} 모델로는 이 작업을 할 수 없어요. 다른 모델을 선택하세요.",
+			"unsupported": "이 모델로는 이 작업을 할 수 없어요. 다른 모델을 선택하세요.",
+			"invalid": "{provider} 서비스가 이 요청을 처리하지 못했어요. 프롬프트를 바꾸거나 다른 모델을 사용해 보세요.",
+			"network": "{provider} 서버에 연결하지 못했어요. 연결을 확인하세요.",
+			"networkKey": "{provider} 서버에 연결하지 못했어요. 연결을 확인하세요. 계속 이러면 AI 제공업체에서 키를 확인하세요.",
+			"timeout": "{provider} 응답이 너무 오래 걸려서 Pixiful이 기다리기를 멈췄어요. 이 요청에 대해 {provider} 요금이 청구될 수 있어요.",
+			"cancelled": "중지했어요. 이 요청에 대해 {provider} 요금이 청구될 수 있어요.",
+			"badResponse": "{provider} 서비스가 쓸 수 있는 이미지를 돌려주지 않았어요. 다시 시도하세요.",
+			"policy": "이 앱에서 이 변경을 허용하지 않았어요.",
+			"memory": "이 변경은 메모리를 너무 많이 사용해요.",
+			"busy": "이미 생성 중이에요",
+			"empty": "결과가 비어 있어요. 다시 시도하거나 프롬프트를 바꿔 보세요.",
+			"unknown": "{provider} 서비스가 작업을 끝내지 못했어요. 잠시 후 다시 시도하세요.",
+			"withCost": "{message} 비용: {cost}.",
+			"withTip": "{message} {tip}"
+		},
+		"pop": {
+			"addKey": "시작하려면 키를 추가하세요.",
+			"model": "모델",
+			"quality": "품질",
+			"options": "옵션",
+			"colors": "색상",
+			"myPalette": "내 팔레트",
+			"myPaletteAbout": "결과를 내 팔레트와 그림에 있는 색상에 맞춰요",
+			"aiColors": "AI의 색상",
+			"aiColorsAbout": "AI가 고른 색상을 그대로 써요",
+			"attach": "그림 첨부…",
+			"attachAbout": "프롬프트 입력란에 붙여넣거나 막대에 끌어다 놓아도 돼요",
+			"more": "더 보기",
+			"providers": "AI 제공업체…",
+			"group": {
+				"fix": "고치기",
+				"redraw": "다시 그리기",
+				"frames": "프레임",
+				"ungrouped": "기타"
+			}
+		}
+	},
+	"aiCore": {
+		"warning": {
+			"resized": "{provider} 서비스가 {width}×{height} 대신 {gotWidth}×{gotHeight} 크기로 돌려줘서 Pixiful이 크기를 맞췄어요.",
+			"noBackground": "제거할 단색 배경이 없어요.",
+			"notSupported": "이 모델이 지원하지 않는 기능이에요: {feature}",
+			"generic": "모델이 경고를 돌려줬어요.",
+			"moved": "AI가 시작한 뒤 레이어가 바뀌어서 결과를 새 레이어에 넣었어요."
+		},
+		"pictures": {
+			"notUsed": "사용 안 됨",
+			"modelCant": "{model} 모델은 그림을 사용할 수 없어요.",
+			"thisModelCant": "이 모델은 그림을 사용할 수 없어요.",
+			"cantHere": "여기서는 그림을 사용할 수 없어요.",
+			"usesLooks": {
+				"other": "{model} 모델은 그림 {count}개를 스타일로 사용해요."
+			},
+			"onlyLooks": {
+				"other": "여기서는 스타일 그림을 {count}개만 사용해요."
+			},
+			"onlyContent": {
+				"other": "여기서는 내용 그림을 {count}개만 사용해요."
+			},
+			"onlyFirst": {
+				"other": "여기서는 처음 {count}개만 사용해요."
+			},
+			"actionNone": "{action}: 그림을 사용하지 않아요.",
+			"actionUses": {
+				"other": "{action}: 처음 그림 {count}개를 사용해요."
+			},
+			"actionUsesAs": {
+				"other": "{action}: 처음 그림 {count}개를 사용해요(용도: {use})."
+			}
+		},
+		"tier": {
+			"cantRun": "여기서는 실행할 수 없어요."
+		},
+		"enhance": {
+			"costHint": "0.1¢ 미만"
+		},
+		"fillBetween": {
+			"description": "이 프레임과 다음 프레임(또는 첨부한 그림) 사이에 새 프레임을 하나씩 그려요.",
+			"frames": "프레임",
+			"label": "중간 프레임 채우기",
+			"picturesAs": "끝",
+			"picturesUse": "끝 프레임",
+			"promptHint": "그 사이에 일어나는 일 (선택 사항)"
+		}
+	},
+	"aiCoreError": {
+		"auth": "{provider} 키가 거부됐어요. AI 제공업체에서 확인하세요.",
+		"signIn": "{provider} 계정에 다시 로그인해야 해요.",
+		"forbidden": "내 {provider} 계정으로는 아직 이 모델을 사용할 수 없어요.",
+		"quota": "{provider} 계정의 크레딧이 모두 떨어졌어요. {provider} 계정에 크레딧을 충전한 뒤 다시 시도하세요.",
+		"rateLimit": "{provider} 서비스가 혼잡하거나 요청 한도에 도달했어요. 나중에 다시 시도하세요.",
+		"rateLimitWait": {
+			"other": "{provider} 서비스가 혼잡하거나 요청 한도에 도달했어요. {count}초 후에 다시 시도하세요."
+		},
+		"refused": "{provider} 서비스가 이 프롬프트나 이미지를 거부했어요. 다른 표현을 사용해 보세요.",
+		"tooLarge": "{provider} 서비스는 이렇게 큰 영역을 한 번에 바꿀 수 없어요. 더 작은 영역을 선택하세요.",
+		"tooLargeLimit": "{name}: 한 번에 {width} × {height}픽셀까지 바꿀 수 있어요. 더 작은 영역을 선택하세요.",
+		"tooLargeArea": "{name}: 한 번에 {area}픽셀({side} × {side} 정도)까지 바꿀 수 있어요. 더 작은 영역을 선택하세요.",
+		"tooSmallArea": "{name}: {side} × {side}픽셀 이상의 영역이 필요해요. 더 큰 영역을 선택하거나 더 큰 캔버스를 사용하세요.",
+		"tooSmallAreaSide": {
+			"other": "{name}: {side} × {side}픽셀 이상의 영역이 필요하고, 각 변은 {count}픽셀 이상이어야 해요. 더 큰 영역을 선택하거나 더 큰 캔버스를 사용하세요."
+		},
+		"tooSmallSide": {
+			"other": "{name}: 각 변이 {count}픽셀 이상이어야 해요. 더 큰 영역을 선택하세요."
+		},
+		"createTooSmall": "새로 그리려면 캔버스가 4 × 4픽셀 이상이어야 해요. 먼저 캔버스를 키우세요.",
+		"unsupported": "이 모델로는 이 작업을 할 수 없어요. 다른 모델을 선택하세요.",
+		"unsupportedModel": "{model} 모델로는 이 작업을 할 수 없어요. 다른 모델을 선택하세요.",
+		"invalid": "{provider} 서비스가 이 요청을 처리하지 못했어요. 프롬프트를 바꾸거나 다른 모델을 사용해 보세요.",
+		"network": "{provider} 서버에 연결하지 못했어요. 연결을 확인하세요.",
+		"networkKey": "{provider} 서버에 연결하지 못했어요. 연결을 확인하세요. 계속 이러면 AI 제공업체에서 키를 확인하세요.",
+		"timeout": "{provider} 응답이 너무 오래 걸려서 Pixiful이 기다리기를 멈췄어요. 이 요청에 대해 {provider} 요금이 청구될 수 있어요.",
+		"cancelled": "중지했어요. 이 요청에 대해 {provider} 요금이 청구될 수 있어요.",
+		"badResponse": "{provider} 서비스가 쓸 수 있는 이미지를 돌려주지 않았어요. 다시 시도하세요.",
+		"unavailable": "{provider} 서비스가 작업을 끝내지 못했어요. 잠시 후 다시 시도하세요.",
+		"stale": "다른 그림이 열려 있어서 AI 결과를 버렸어요.",
+		"staleSize": "AI가 시작한 뒤 캔버스 크기가 바뀌었어요.",
+		"staleFrame": "이 AI 결과가 들어갈 프레임이 삭제됐어요.",
+		"layerGone": "이 결과가 들어갈 레이어가 삭제됐어요.",
+		"layerGoneKeepNew": "이 결과가 들어갈 레이어가 삭제됐어요. 대신 새 레이어로 유지하세요.",
+		"layerChanged": "AI가 시작한 뒤 레이어가 바뀌어서 Pixiful이 레이어를 교체하지 않았어요.",
+		"frameGone": "이 결과가 들어갈 프레임이 삭제됐어요.",
+		"aFrameGone": "이 결과가 들어갈 프레임 중 하나가 삭제됐어요.",
+		"resultGone": "이 결과는 더 이상 사용할 수 없어요.",
+		"policy": "이 앱에서 이 변경을 허용하지 않았어요.",
+		"appRefused": "앱에서 이 변경을 허용하지 않았어요.",
+		"memory": "이 변경은 메모리를 너무 많이 사용해요.",
+		"busy": "이미 생성 중이에요",
+		"editorBusy": "편집기가 작업 중이에요. 다시 시도하세요.",
+		"empty": "결과가 비어 있어요. 다시 시도하거나 프롬프트를 바꿔 보세요.",
+		"noChanges": "유지할 변경 사항이 없어요.",
+		"notPlaced": "옮긴 픽셀을 배치할 수 없어서 아무것도 추가하지 않았어요.",
+		"noNewLayers": "이 앱에서는 여기에 새 레이어를 추가할 수 없어요.",
+		"noNewFrames": "이 앱에서는 여기에 새 프레임을 추가할 수 없어요.",
+		"closed": "이 편집기는 닫혔어요.",
+		"notAvailable": "지금은 여기서 {provider} 서비스를 사용할 수 없어요.",
+		"modelNotAllowed": "이 앱에서는 이 모델을 사용할 수 없어요.",
+		"actionsNotAllowed": "이 앱에서는 AI 작업을 사용할 수 없어요.",
+		"areaNotAllowed": "이 앱에서는 AI가 이 영역을 바꿀 수 없어요.",
+		"drawingNotAllowed": "이 앱에서는 AI가 이 그림을 바꿀 수 없어요.",
+		"describeFirst": "먼저 원하는 것을 설명하세요.",
+		"promptTooLong": {
+			"other": "{count}자 이내로 입력하세요."
+		},
+		"nothingHere": "여기에는 바꿀 것이 없어요. 먼저 무언가를 그리세요.",
+		"needsNextFrame": "뒤에 다른 프레임이 있는 프레임을 선택하세요.",
+		"layerLocked": "“{name}” 레이어가 잠겨 있어요. 바꾸려면 잠금을 해제하세요.",
+		"layerLockedOrNew": "“{name}” 레이어가 잠겨 있어요. 잠금을 해제하거나 새 레이어에 그리세요.",
+		"layerHidden": "“{name}” 레이어가 숨겨져 있어요. 바꾸려면 레이어를 표시하세요.",
+		"layerHiddenOrNew": "“{name}” 레이어가 숨겨져 있어요. 레이어를 표시하거나 새 레이어에 그리세요.",
+		"pasteKey": "먼저 키를 붙여넣으세요.",
+		"keyFormat": "{provider} 키처럼 보이지 않아요.",
+		"keyNotSaved": "{provider} 키는 확인됐지만 Pixiful이 여기에 저장하지 못했어요.",
+		"addKey": "시작하려면 AI 제공업체에서 {provider} 키를 추가하세요.",
+		"cantEnhance": "{provider} 서비스로는 프롬프트를 다듬을 수 없어요.",
+		"cantEnhanceThis": "{provider} 서비스로는 이 작업의 프롬프트를 다듬을 수 없어요.",
+		"noWords": "{provider} 서비스가 쓸 수 있는 프롬프트를 돌려주지 않았어요. 다시 시도하세요.",
+		"sdkSpec": "이 AI SDK 이미지 모델이 사용하는 사양: {version}. Pixiful을 업데이트하세요."
+	},
+	"aiDialogs": {
+		"details": {
+			"title": "세부 정보",
+			"copy": "복사",
+			"close": "닫기",
+			"network": "브라우저가 {provider} 서버에 연결하지 못했어요. 연결을 확인하고, 광고 차단기나 방화벽, 프록시 같은 것이 다음 주소를 막고 있지 않은지 확인하세요: {origin}",
+			"timeout": "{provider} 서버가 제때 응답하지 않았어요. 혼잡할 수 있으니 몇 분 뒤에 다시 시도하세요."
+		},
+		"notice": {
+			"generating": "{provider} 서비스로 생성하는 중이에요.",
+			"generatingSends": "{provider} 서비스로 생성하는 중이에요. 프롬프트, 첨부한 그림, 바꾸려는 픽셀은 {provider} 서버로 바로 전송돼요.",
+			"enhancing": "{provider} 서비스로 프롬프트를 다듬는 중이에요.",
+			"enhancingSends": "{provider} 서비스로 프롬프트를 다듬는 중이에요. 프롬프트, 첨부한 그림, 바꾸려는 픽셀은 {provider} 서버로 바로 전송돼요.",
+			"withNote": "{message} {note}",
+			"terms": "약관"
+		}
+	},
+	"aiHints": {
+		"needWords": "먼저 원하는 것을 설명하세요.",
+		"wordingTip": "사물과 색상을 넣어 보세요. 예: “파란 방패”.",
+		"placeholder": {
+			"create": "그릴 것을 설명하세요",
+			"box": "상자 안에 넣을 것을 설명하세요",
+			"boxSized": "상자 안에 넣을 것을 설명하세요 ({width} × {height})",
+			"layer": "이 레이어를 어떻게 바꿀지 설명하세요",
+			"picture": "그림 전체를 어떻게 바꿀지 설명하세요",
+			"optional": "{text} (선택 사항)"
+		},
+		"name": {
+			"draw": "그릴 것",
+			"box": "상자 안에서 바꿀 것",
+			"layer": "이 레이어에서 바꿀 것",
+			"picture": "그림에서 바꿀 것"
+		},
+		"suggest": {
+			"recent": "최근",
+			"tryOne": "예시 써 보기",
+			"quickActions": "빠른 작업",
+			"tip": "팁: 캔버스에서 드래그하면 한 부분만 바꿀 수 있어요."
+		},
+		"cost": {
+			"perRun": "실행당 {price}",
+			"billedBy": "청구: {provider}",
+			"runsInParts": {
+				"other": "{line} · {count}회로 나눠 실행"
+			},
+			"parts": {
+				"other": "{price} · {count}회"
+			},
+			"thisOne": "이번: {price}",
+			"again": "다시 하면: {price}"
+		},
+		"shortcut": {
+			"type": "프롬프트 입력",
+			"typeKeys": "{enter} 또는 /",
+			"generateKeep": "생성 / 유지",
+			"discard": "버리기",
+			"page": "이전 / 다음 결과",
+			"before": "이전 그림 보기 (누르고 있기)"
+		}
+	},
+	"aiPics": {
+		"group": "첨부한 그림",
+		"unreadable": "그 그림을 읽지 못했어요.",
+		"noRoom": {
+			"other": "그림은 {most}개까지 넣을 수 있어서 {count}개는 추가하지 않았어요."
+		},
+		"attached": {
+			"other": "그림 {count}개 첨부됨"
+		},
+		"name": "그림 {number}",
+		"quoted": "“{note}”",
+		"usedAsLook": "스타일로 사용",
+		"usedAsContent": "내용으로 사용",
+		"usedAs": "용도: {role}",
+		"notSent": "전송 안 됨: {why}",
+		"captionHint": "클릭해서 용도를 적어요",
+		"removeKey": "{del}: 제거",
+		"useAs": "그림 {number}의 용도",
+		"useAsTip": "용도",
+		"useAsAbout": "스타일: 그 화풍으로 그려요 · 내용: 그림에 있는 것을 그려요",
+		"role": {
+			"look": "스타일",
+			"content": "내용"
+		},
+		"captionPlaceholder": "무엇에 쓸 그림인가요? (선택 사항)",
+		"caption": "그림 {number}의 메모",
+		"remove": "그림 {number} 제거",
+		"removeTip": "제거",
+		"switched": {
+			"other": "그림 {count}개를 사용하려고 모델을 바꿨어요: {model}."
+		},
+		"keepModel": "{model} 유지",
+		"notSentAbout": "그림은 전송되지 않아요",
+		"needs": "그림을 쓰려면 {model} 모델이 필요한데, 여기서는 사용할 수 없어요.",
+		"needsWhy": "그림을 쓰려면 {model} 모델이 필요한데, 여기서는 사용할 수 없어요. {why}"
+	},
+	"aiProviderGemini": {
+		"error": {
+			"wontRewrite": "Gemini가 이 프롬프트를 다듬기를 거부했어요.",
+			"outOfRoom": "Gemini가 프롬프트를 다 쓰기 전에 분량 한도에 도달했어요.",
+			"fillBetweenNeeds": "중간 프레임 채우기에는 다음 프레임이나 끝이 될 그림이 필요해요.",
+			"apiOff": "이 키에 Gemini API를 사용 설정하세요.",
+			"websiteLimits": "웹사이트 제한이 없는 키를 사용하세요."
+		},
+		"definition": {
+			"keyLabel": "API 키",
+			"notice": "Gemini 이미지에는 Google의 보이지 않는 SynthID 워터마크가 들어가요. 이미지 모델을 쓰려면 키의 Google Cloud 프로젝트에 결제가 설정되어 있어야 해요. Google은 유료 요청을 제품 개선에 사용하지 않아요.",
+			"tagline": "일반 이미지를 픽셀로 변환"
+		},
+		"model": {
+			"costHint": "Google에서 청구",
+			"description": "일반 이미지를 픽셀로 변환해요."
+		},
+		"pictures": {
+			"as": {
+				"reference": "참고"
+			},
+			"note": "여기서는 그림을 사용할 수 없어요."
+		}
+	},
+	"aiProviderOpenai": {
+		"error": {
+			"wontRewrite": "{provider} 서비스가 이 프롬프트를 다듬기를 거부했어요.",
+			"outOfRoom": "{provider} 서비스가 프롬프트를 다 쓰기 전에 분량 한도에 도달했어요.",
+			"fillBetweenNeeds": "중간 프레임 채우기에는 다음 프레임이나 끝이 될 그림이 필요해요.",
+			"verifyOrganization": "이 모델을 쓰려면 {provider} 조직 인증을 마친 뒤 다시 시도하세요."
+		},
+		"definition": {
+			"keyLabel": "API 키",
+			"notice": "OpenAI는 악용 여부를 확인하려고 요청을 잠시 보관할 수 있어요.",
+			"tagline": "일반 이미지를 픽셀로 변환"
+		},
+		"model": {
+			"costHint": "OpenAI에서 청구",
+			"description": "일반 이미지를 픽셀로 변환해요."
+		},
+		"pictures": {
+			"as": {
+				"reference": "참고"
+			},
+			"note": "여기서는 그림을 사용할 수 없어요."
+		},
+		"tier": {
+			"best": "최고",
+			"better": "더 좋음",
+			"fast": "빠름"
+		}
+	},
+	"aiProviderPixellab": {
+		"error": {
+			"tooLarge": "PixelLab은 한 번에 {width} × {height}픽셀까지 바꿀 수 있어요. 더 작은 영역을 선택하세요.",
+			"tooLargeArea": "PixelLab은 한 번에 {area}픽셀({side} × {side} 정도)까지 바꿀 수 있어요. 더 작은 영역을 선택하세요.",
+			"tooLargeFrames": "PixelLab은 모든 프레임을 합쳐 한 번에 {area}픽셀({side} × {side} 정도)까지 바꿀 수 있어요. 더 작은 영역을 선택하세요.",
+			"frameLimit": {
+				"other": "이 크기에서는 PixelLab이 한 번에 프레임을 {count}개까지만 처리할 수 있어요."
+			},
+			"needsImage": "작업할 이미지가 필요해요.",
+			"needsFrames": "작업할 프레임이 필요해요.",
+			"needsTwoFrames": "프레임이 두 개 이상 필요해요.",
+			"promptTooLong": {
+				"other": "{count}자 이내로 입력하세요."
+			},
+			"paletteEmpty": "팔레트에 아직 색상이 없어요. 색상을 추가하거나 “개수 지정”을 선택하세요.",
+			"unzoomTooSmall": "확대된 픽셀 아트 고치기에는 256 × 256픽셀 이상의 영역이 필요하고, 각 변은 32픽셀 이상이어야 해요. 더 큰 영역을 선택하거나 더 큰 캔버스를 사용하세요.",
+			"fillBetweenNeeds": "중간 프레임 채우기에는 이 프레임과 다음 프레임이 필요해요.",
+			"jobLost": "PixelLab이 이 작업을 놓쳤어요. 다시 시도하세요.",
+			"jobFailed": "PixelLab이 이 작업을 끝내지 못했어요: {reason}",
+			"cantEnhance": "PixelLab으로는 이 작업의 프롬프트를 다듬을 수 없어요."
+		},
+		"warning": {
+			"background": "이 크기에서는 PixelLab이 배경을 투명하게 만들 수 없어요.",
+			"backgroundRemoved": "이 크기에서는 PixelLab이 배경을 투명하게 만들 수 없어서 Pixiful이 대신 제거했어요.",
+			"backgroundRemovedPartly": "이 크기에서는 PixelLab이 배경을 투명하게 만들 수 없어서 Pixiful이 가능한 부분만 제거했어요.",
+			"backgroundKept": "이 크기에서는 PixelLab이 배경을 투명하게 만들 수 없어서 배경을 그대로 두었어요.",
+			"frames": {
+				"other": "이 크기에서는 PixelLab이 프레임을 {count}개까지만 만들 수 있어요."
+			}
+		},
+		"account": {
+			"credits": "크레딧 ${credits}",
+			"generations": {
+				"other": "생성 {generations}회 남음"
+			},
+			"both": {
+				"other": "크레딧 ${credits} · 생성 {generations}회 남음"
+			}
+		},
+		"action": {
+			"animate": {
+				"description": "이 그림을 첫 프레임으로 쓰고 새 프레임을 끝에 추가해요.",
+				"label": "움직이게 하기",
+				"promptHint": "어떻게 움직이는지, 예: “걷기”"
+			},
+			"animateLong": {
+				"description": "이 그림을 첫 프레임으로 쓰고 새 프레임을 최대 40개까지 끝에 추가해요. PixelLab 베타 기능이라 유료 요금제가 필요할 수 있어요.",
+				"label": "움직이게 하기",
+				"promptHint": "어떻게 움직이는지, 예: “칼 휘두르기”"
+			},
+			"cleanUp": {
+				"description": "흩어진 픽셀과 흐릿한 픽셀을 없애고 가장자리를 선명하게 해요.",
+				"label": "깔끔하게 정리"
+			},
+			"copyLook": {
+				"description": "다른 프레임의 레이어를 이 프레임과 같은 모습으로 다시 그려요. 포즈는 되도록 그대로 둬요.",
+				"label": "모든 프레임에 모습 복사",
+				"promptHint": "참고할 점 (선택 사항)"
+			},
+			"editFrames": {
+				"description": "모든 프레임의 레이어에 같은 변경을 적용해요.",
+				"label": "모든 프레임 편집",
+				"promptHint": "바꿀 내용, 예: “빨간 망토 입히기”"
+			},
+			"fillBetween": {
+				"description": "이 프레임과 다음 프레임 사이에 새 프레임을 그려요. 64픽셀 이하 그림은 14개, 더 큰 그림은 2개예요.",
+				"label": "중간 프레임 채우기",
+				"promptHint": "그 사이에 일어나는 일, 예: “점프”"
+			},
+			"matchStyle": {
+				"description": "이미지의 스타일로 새로운 것을 새 레이어에 그려요.",
+				"label": "이 스타일로 그리기",
+				"promptHint": "이 스타일로 그릴 것"
+			},
+			"normalMap": {
+				"description": "게임 엔진이 이 스프라이트에 조명을 비출 때 쓰는 조명 맵을 만들어요. 새 레이어에 들어가요.",
+				"label": "노멀 맵 만들기"
+			},
+			"pixelate": {
+				"description": "그림이나 사진을 픽셀 아트로 바꿔요.",
+				"label": "픽셀 아트로 변환"
+			},
+			"pixelatePro": {
+				"description": "그림이나 사진을 가장 알맞은 픽셀 크기의 픽셀 아트로 바꿔요.",
+				"label": "픽셀 아트로 변환",
+				"promptHint": "스타일 힌트 (선택 사항), 예: “부드러운 음영”"
+			},
+			"reduceColors": {
+				"description": "더 적은 색상으로 이미지를 다시 그려요.",
+				"label": "색상 수 줄이기"
+			},
+			"reduceColorsFrames": {
+				"description": "모든 프레임의 레이어를 더 적은 색상으로 다시 그려요. 모두 같은 팔레트를 써요.",
+				"label": "모든 프레임의 색상 수 줄이기"
+			},
+			"removeBackground": {
+				"description": "배경을 투명하게 만들어요.",
+				"label": "배경 제거"
+			},
+			"resize": {
+				"description": "대상을 새 크기로 다시 그려요.",
+				"label": "새 크기로 다시 그리기",
+				"promptHint": "대상을 설명하세요. 예: “칼을 든 기사”"
+			},
+			"rotate": {
+				"description": "대상이 다른 방향을 바라보도록 다시 그려요.",
+				"label": "방향 돌리기"
+			},
+			"rotations": {
+				"description": "대상이 여덟 방향을 각각 바라보는 모습을 그려서 끝에 새 프레임으로 추가해요.",
+				"label": "8방향으로 돌리기",
+				"promptHint": "대상을 설명하세요 (선택 사항)"
+			},
+			"unzoom": {
+				"description": "확대된 픽셀 아트에서 실제 픽셀 격자를 찾아 흰 배경 위에 깔끔하게 다시 그려요.",
+				"label": "확대된 픽셀 아트 고치기"
+			}
+		},
+		"definition": {
+			"costHint": "≈ 이미지당 $0.006–0.02",
+			"keyLabel": "API 키",
+			"notice": "결과가 내 PixelLab 갤러리에도 나타날 수 있어요.",
+			"tagline": "픽셀 아트 전용"
+		},
+		"direction": {
+			"automatic": "자동",
+			"down": "아래",
+			"downLeft": "왼쪽 아래",
+			"downRight": "오른쪽 아래",
+			"left": "왼쪽",
+			"right": "오른쪽",
+			"up": "위",
+			"upLeft": "왼쪽 위",
+			"upRight": "오른쪽 위"
+		},
+		"enhance": {
+			"costHint": "0.1¢ 미만"
+		},
+		"enhanceMove": {
+			"costHint": "약 0.1¢"
+		},
+		"model": {
+			"best": {
+				"costHint": "≈ 실행당 $0.08–0.15",
+				"description": "가장 세밀하고 가장 느려요. 작은 새 스프라이트는 여러 후보로 돌아와요.",
+				"label": "최고"
+			},
+			"better": {
+				"costHint": "≈ 이미지당 $0.02–0.04",
+				"description": "디테일이 더 깔끔해요. 최대 256픽셀. 내 PixelLab 갤러리에도 저장돼요.",
+				"label": "더 좋음"
+			},
+			"fast": {
+				"costHint": "≈ 이미지당 $0.006–0.02",
+				"description": "빠르고 저렴해요. 최대 768픽셀.",
+				"label": "빠름"
+			}
+		},
+		"option": {
+			"colorLimit": {
+				"choice": {
+					"noLimit": "제한 없음"
+				},
+				"hint": "결과에 쓰는 색상 수의 최대치예요.",
+				"label": "색상 수 제한"
+			},
+			"colors": {
+				"choice": {
+					"automatic": "자동",
+					"keepAll": "모두 유지"
+				},
+				"hint": "“모두 유지”는 축소하면서 생기는 색상을 모두 남겨요.",
+				"label": "색상"
+			},
+			"colorsToUse": {
+				"choice": {
+					"automatic": "자동",
+					"myPalette": "내 팔레트",
+					"pickANumber": "개수 지정"
+				},
+				"hint": "“내 팔레트”는 내 팔레트의 색상만 써요.",
+				"label": "사용할 색상"
+			},
+			"detail": {
+				"choice": {
+					"automatic": "자동",
+					"detailed": "세밀",
+					"medium": "보통",
+					"simple": "단순"
+				},
+				"label": "디테일"
+			},
+			"detailedEdges": {
+				"hint": "더 느려요. 복잡한 배경에 좋아요.",
+				"label": "세밀한 가장자리"
+			},
+			"dithering": {
+				"choice": {
+					"none": "없음"
+				},
+				"label": "디더링"
+			},
+			"ditheringStrength": {
+				"label": "디더링 강도"
+			},
+			"facing": {
+				"hint": "대상이 바라보는 방향이에요.",
+				"label": "바라보는 방향"
+			},
+			"facingNow": {
+				"label": "현재 방향"
+			},
+			"frames": {
+				"label": "프레임"
+			},
+			"gameEngine": {
+				"hint": "Phaser는 Godot, Unity와 같은 맵을 써요.",
+				"label": "게임 엔진"
+			},
+			"height": {
+				"label": "높이"
+			},
+			"keepItsColors": {
+				"hint": "레이어에 이미 있는 색상만 써요.",
+				"label": "원래 색상 유지"
+			},
+			"newView": {
+				"label": "새 시점"
+			},
+			"numberOfColors": {
+				"label": "색상 수"
+			},
+			"outline": {
+				"choice": {
+					"automatic": "자동",
+					"blackOutline": "검은 외곽선",
+					"coloredOutline": "색 외곽선",
+					"noOutline": "외곽선 없음",
+					"softOutline": "부드러운 외곽선"
+				},
+				"label": "외곽선"
+			},
+			"pictureShows": {
+				"choice": {
+					"automatic": "자동",
+					"character": "캐릭터",
+					"interface": "인터페이스",
+					"isometric": "아이소메트릭",
+					"object": "사물",
+					"sideView": "측면 시점",
+					"topDownMap": "탑다운 맵"
+				},
+				"hint": "측면 시점, 아이소메트릭, 인터페이스 그림일 때 설정하세요.",
+				"label": "그림의 종류"
+			},
+			"pixelSize": {
+				"choice": {
+					"1Pixel": "1픽셀",
+					"2Pixels": "2픽셀",
+					"4Pixels": "4픽셀",
+					"8Pixels": "8픽셀"
+				},
+				"hint": "새 픽셀 하나가 캔버스 픽셀 몇 개를 차지하는지예요.",
+				"label": "픽셀 크기"
+			},
+			"quality": {
+				"choice": {
+					"detailed": "세밀",
+					"fast": "빠름"
+				},
+				"hint": "“세밀”은 각 부분의 모양을 미리 구상하고, 비용이 5배예요.",
+				"label": "품질"
+			},
+			"stayCloseToTheOriginal": {
+				"label": "원본에 가깝게 유지"
+			},
+			"strength": {
+				"choice": {
+					"medium": "보통",
+					"strong": "강하게",
+					"subtle": "약하게"
+				},
+				"hint": "강할수록 더 많은 픽셀을 다시 그려요.",
+				"label": "강도"
+			},
+			"turnToFace": {
+				"label": "바라볼 방향"
+			},
+			"view": {
+				"hint": "카메라 각도예요.",
+				"label": "시점"
+			},
+			"viewNow": {
+				"label": "현재 시점"
+			},
+			"width": {
+				"label": "너비"
+			}
+		},
+		"pictures": {
+			"as": {
+				"content": "내용",
+				"context": "맥락",
+				"look": "스타일",
+				"reference": "참고",
+				"restyle": "스타일 변경"
+			},
+			"endFrame": {
+				"as": "끝",
+				"use": "끝 프레임"
+			},
+			"lastFrame": {
+				"as": "마지막 프레임",
+				"use": "마지막 프레임"
+			},
+			"note": "“빠름”은 그림을 바꿀 때 첨부한 그림을 쓸 수 없어요. “더 좋음”은 1개, “최고”는 최대 4개를 써요."
+		},
+		"tier": {
+			"best": {
+				"label": "최고"
+			},
+			"better": {
+				"label": "더 좋음"
+			},
+			"fast": {
+				"label": "빠름"
+			}
+		},
+		"view": {
+			"automatic": "자동",
+			"highTopDown": "높은 탑다운",
+			"side": "측면",
+			"topDown": "탑다운"
+		}
+	},
+	"aiSetup": {
+		"title": {
+			"generate": "AI로 생성",
+			"providers": "AI 제공업체",
+			"removeAll": "모든 키를 제거할까요?"
+		},
+		"intro": "설명하면 AI가 그려 줘요. 실행 취소하면 원래 있던 것이 돌아와요.",
+		"providerLegend": "사용할 제공업체",
+		"status": {
+			"ready": "준비됨",
+			"unset": "설정 안 됨",
+			"rejected": "거부됨",
+			"newRejected": "새 키 거부됨"
+		},
+		"keyLabel": "{provider} API 키",
+		"placeholder": {
+			"new": "API 키를 붙여넣으세요",
+			"replace": "바꾸려면 새 API 키를 붙여넣으세요"
+		},
+		"remember": "이 기기에 기억하기",
+		"risk": "이 브라우저 프로필을 쓰는 사람은 누구나 키를 사용하고 최근 프롬프트를 볼 수 있어요. 키는 언제든지 여기서 제거할 수 있어요.",
+		"kept": {
+			"device": "키는 제거할 때까지 이 기기에 보관돼요. 최근 프롬프트도 함께 보관돼요.",
+			"session": "키는 이 탭을 닫을 때까지 보관돼요. 최근 프롬프트도 함께 보관돼요.",
+			"page": "키는 이 페이지를 닫을 때까지 보관돼요. 최근 프롬프트도 함께 보관돼요."
+		},
+		"notSaved": "이 기기에 저장하지 못해서 이 탭에서만 보관돼요.",
+		"notice": "프롬프트, 첨부한 그림, 바꾸려는 픽셀은 이 브라우저에서 바로 전송돼요(받는 곳: <b>{origin}</b>). {provider} 요금은 <a>해당 서비스 약관</a>에 따라 내 계정에 청구돼요. Pixiful은 {provider} 서비스와 제휴 관계가 아니에요.",
+		"links": {
+			"getKey": "키 발급받기",
+			"terms": "약관",
+			"privacy": "개인정보 처리방침"
+		},
+		"saved": {
+			"endsIn": "저장됨 · 끝자리 …{suffix}",
+			"session": "이 세션 동안 저장됨",
+			"remove": "제거"
+		},
+		"keyRemoved": "{provider} 키 제거됨",
+		"keysRemoved": "키를 제거했어요.",
+		"confirm": "저장된 모든 키와 최근 프롬프트, AI 설정이 이 브라우저에서 제거돼요. 유지한 결과는 그림에 그대로 남아요.",
+		"action": {
+			"removeAll": "모든 키 제거…",
+			"cancel": "취소",
+			"check": "확인 후 저장",
+			"done": "완료",
+			"saveAndGenerate": "저장 후 생성",
+			"checking": "확인 중…",
+			"remove": "제거"
+		},
+		"error": {
+			"empty": "먼저 API 키를 붙여넣으세요.",
+			"characters": "키에 들어갈 수 없는 문자가 있어요. 다시 붙여넣으세요.",
+			"format": "{provider} API 키처럼 보이지 않아요.",
+			"rejected": "{provider} 서비스에서 이 API 키가 작동하지 않았어요.",
+			"rejectedNew": "{provider} 서비스에서 새 API 키가 작동하지 않았어요. 저장된 키는 그대로 유지돼요.",
+			"check": "{provider} 서비스에서 API 키를 확인하지 못했어요.",
+			"savedKept": "{message} 저장된 키는 그대로 유지돼요."
+		}
+	}
+}

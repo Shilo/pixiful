@@ -1,1 +1,903 @@
-{}
+{
+	"announce": {
+		"layerAdded": "已添加图层",
+		"layerDeleted": "已删除图层",
+		"frameAdded": "已添加第 {number} 帧",
+		"frameDeleted": "已删除帧",
+		"cancelled": "已取消",
+		"pasteCancelled": "已取消粘贴",
+		"selectionPutBack": "选区已放回原处",
+		"strokeCancelled": "已取消这一笔",
+		"undid": "已撤销{label}",
+		"redid": "已重做{label}",
+		"undo": "撤销",
+		"undoStep": "撤销：{label}",
+		"undoDiscard": "撤销：放弃",
+		"redo": "重做",
+		"redoStep": "重做：{label}",
+		"zoom": "缩放 {zoom}",
+		"theme": {
+			"auto": "主题跟随系统",
+			"light": "浅色主题",
+			"dark": "深色主题"
+		},
+		"background": {
+			"theme": "画布背景跟随主题",
+			"light": "画布背景为浅色",
+			"dark": "画布背景为深色"
+		},
+		"gridOn": "像素网格已开启",
+		"gridOff": "像素网格已关闭"
+	},
+	"chrome": {
+		"document": "文档",
+		"mainMenu": {
+			"name": "主菜单",
+			"about": "项目操作、编辑和视图选项",
+			"label": "主菜单：{title}",
+			"labelUnsaved": "主菜单：{title}（有未保存的更改）",
+			"aboutUnsaved": "尚未保存 · 新建、打开、保存和调整大小",
+			"aboutSaved": "新建、打开、保存和调整大小",
+			"aboutLocked": "编辑器命令和恢复"
+		},
+		"undo": "撤销",
+		"redo": "重做",
+		"undoStep": "撤销{label}",
+		"redoStep": "重做{label}",
+		"export": {
+			"name": "导出",
+			"aboutDownload": "预览并下载图片",
+			"about": "下载或复制你的图片"
+		},
+		"save": {
+			"label": "保存",
+			"done": "完成",
+			"project": "保存项目",
+			"saving": "正在保存…",
+			"saved": "已保存",
+			"failed": "无法保存。请重试。"
+		},
+		"close": {
+			"label": "关闭 Pixiful",
+			"saving": "正在保存…完成后再关闭。",
+			"title": "关闭前保存更改？",
+			"unsaved": "“{title}”有未保存的更改。",
+			"dontSave": "不保存",
+			"keepEditing": "继续编辑",
+			"saveFailed": "无法保存。请重试，或不保存直接关闭。"
+		},
+		"fit": "适应窗口",
+		"colors": {
+			"label": "颜色",
+			"swap": "{key} 交换",
+			"about": "调配任意颜色并编辑调色板",
+			"palette": "调色板",
+			"transparent": "透明"
+		},
+		"canvas": {
+			"label": "画布，{width} × {height} 像素。方向键移动十字准星，Enter 应用工具。",
+			"role": "绘图画布"
+		},
+		"startHint": {
+			"minimal": "在任意位置绘制",
+			"touch": "单指绘制 · 双指捏合缩放 · 双指轻点撤销",
+			"pointer": "点击或拖动来绘制 · 拖入图片即可打开",
+			"short": "在这里绘制"
+		},
+		"drop": "拖入图片或项目即可打开",
+		"zoom": {
+			"name": "缩放",
+			"about": "放大、缩小、适应窗口或显示实际大小",
+			"label": "缩放：{zoom}",
+			"in": "放大",
+			"out": "缩小",
+			"fit": "适应",
+			"wholePixels": "适应整数像素",
+			"actualSize": "实际大小（1×）",
+			"wholePixelsNoRoom": "整数像素需要更大的空间。现在显示完整作品。"
+		},
+		"pointerPosition": "指针位置",
+		"view": "视图",
+		"workspaceControls": "工作区控件",
+		"theme": {
+			"auto": "跟随系统",
+			"light": "浅色",
+			"dark": "深色"
+		},
+		"background": {
+			"theme": "跟随主题",
+			"light": "浅色",
+			"dark": "深色"
+		},
+		"gridZoomIn": "放大后可看到像素网格",
+		"recovery": {
+			"attention": "有可恢复的作品。",
+			"view": "查看恢复副本",
+			"dismiss": "关闭恢复提示"
+		},
+		"openFailed": "无法打开此图片。",
+		"editorName": "像素编辑器"
+	},
+	"colors": {
+		"title": "颜色",
+		"well": "颜色：主色 {primary}，副色 {secondary}",
+		"transparent": "透明",
+		"done": "完成",
+		"zoom": "缩放",
+		"back": "返回颜色",
+		"swap": "交换颜色",
+		"swapTip": "交换两种颜色",
+		"pin": "固定颜色面板",
+		"pinAbout": "绘制时保持打开",
+		"unpin": "取消固定颜色面板",
+		"target": {
+			"group": "要编辑的颜色",
+			"main": "主色",
+			"mainAbout": "绘制时使用的颜色",
+			"mainNamed": "主色 {color}",
+			"second": "副色",
+			"secondAbout": "右键点击时用它绘制",
+			"secondNamed": "副色 {color}"
+		},
+		"palette": {
+			"title": "调色板",
+			"actions": "调色板操作",
+			"add": "将此颜色添加到调色板",
+			"remove": "按住 {key} 点击可从调色板移除",
+			"transparentAbout": "绘制时擦除像素",
+			"transparentTip": "绘制时擦除像素。右键点击可设为副色",
+			"load": "载入调色板…",
+			"save": "保存调色板",
+			"saved": "调色板已保存为 {filename}",
+			"fromArtwork": "替换为作品中的颜色",
+			"noColors": "图像中还没有颜色。",
+			"restore": "恢复默认调色板"
+		},
+		"picker": {
+			"field": "饱和度和亮度",
+			"fieldValue": "饱和度 {saturation}，亮度 {brightness}",
+			"hue": "色相",
+			"opacity": "不透明度",
+			"hex": "十六进制颜色",
+			"invalidHex": "请输入有效的十六进制颜色。"
+		}
+	},
+	"dialog": {
+		"cancel": "取消",
+		"discard": {
+			"title": "放弃未保存的更改？",
+			"body": "“{title}”有未保存的更改。",
+			"keep": "继续编辑",
+			"confirm": "放弃"
+		},
+		"loadFailed": "无法加载此对话框。请检查网络连接后重试。"
+	},
+	"document": {
+		"size": {
+			"label": "尺寸",
+			"width": "宽度（像素）",
+			"height": "高度（像素）",
+			"invalid": "宽度和高度必须是 1 到 4096 之间的整数。"
+		},
+		"new": {
+			"title": "新建画作",
+			"background": "背景",
+			"transparent": "透明",
+			"white": "白色",
+			"secondary": "副色",
+			"create": "创建"
+		},
+		"rename": {
+			"title": "重命名画作",
+			"name": "名称",
+			"note": "这只会更改 Pixiful 中的名称。已有文件的文件名保持不变。",
+			"confirm": "重命名",
+			"empty": "请为画作起个名字。"
+		},
+		"resize": {
+			"title": "画布大小",
+			"anchor": "锚点",
+			"keep": "作品固定在",
+			"note": "在画作四周添加或裁掉空间。像素大小保持不变。",
+			"apply": "应用",
+			"anchors": {
+				"nw": "左上",
+				"n": "上",
+				"ne": "右上",
+				"w": "左",
+				"c": "居中",
+				"e": "右",
+				"sw": "左下",
+				"s": "下",
+				"se": "右下"
+			}
+		},
+		"shortcuts": {
+			"title": "快捷键和手势",
+			"done": "完成",
+			"group": {
+				"touch": "触控",
+				"tools": "工具",
+				"drawing": "绘制",
+				"selection": "选区",
+				"view": "视图",
+				"layers": "图层和帧",
+				"generate": "生成",
+				"file": "文件"
+			},
+			"action": {
+				"zoom": "缩放",
+				"moveView": "移动视图",
+				"undo": "撤销",
+				"redo": "重做",
+				"zen": "禅模式",
+				"cancelStroke": "取消当前这一笔",
+				"pen": "触控笔",
+				"generate": "用 AI 生成",
+				"moveViewHold": "移动视图（按住）",
+				"pickColorHold": "拾取颜色（按住）",
+				"brushSize": "笔刷大小",
+				"swapColors": "交换两种颜色",
+				"secondColor": "用副色绘制",
+				"shape": "直线或正方形",
+				"mirror": "左右镜像",
+				"keyboard": "用键盘绘制",
+				"selectAll": "全选",
+				"deselect": "取消选择",
+				"selectInverse": "反选",
+				"clipboard": "复制 / 剪切 / 粘贴",
+				"nudge": "微移",
+				"place": "放置 / 取消",
+				"eraseSelection": "擦除选区",
+				"fit": "适应窗口",
+				"actualSize": "实际大小",
+				"pixelGrid": "像素网格",
+				"fullscreen": "全屏",
+				"newLayer": "新建图层",
+				"newFrame": "新建帧",
+				"duplicateFrame": "复制帧",
+				"stepFrame": "上一帧 / 下一帧",
+				"play": "播放 / 暂停",
+				"onion": "洋葱皮",
+				"new": "新建",
+				"open": "打开",
+				"save": "保存",
+				"export": "导出"
+			},
+			"keys": {
+				"pinch": "双指捏合",
+				"twoFingerDrag": "双指拖动",
+				"twoFingerTap": "双指轻点",
+				"threeFingerTap": "三指轻点",
+				"fourFingerTap": "四指轻点",
+				"secondFinger": "再放上一根手指",
+				"pen": "可绘制；手掌触碰会被忽略",
+				"rightClick": "右键点击",
+				"drag": "{key} 拖动",
+				"arrowsThen": "方向键，然后按 {key}",
+				"arrowsFast": "方向键（{key} ×8）",
+				"zoom": "+ / − / 滚轮 / 捏合",
+				"fit": "0 / 双击中键"
+			}
+		}
+	},
+	"error": {
+		"canvasSize": "画布大小必须是 1 到 {max} 之间的整数。",
+		"fileTooLarge": "此文件太大，无法打开（超过 256 MB）。",
+		"workerStopped": "压缩线程停止了响应",
+		"budget": {
+			"change": {
+				"other": "此更改将占用 {count} MB 像素内存（上限 {limit} MB）。请使用更小的画布，或减少图层或帧。"
+			},
+			"draw": {
+				"other": "在此图层上绘制将占用 {count} MB 像素内存（上限 {limit} MB）。请使用更小的画布，或减少图层或帧。"
+			},
+			"duplicateLayer": {
+				"other": "复制此图层将占用 {count} MB 像素内存（上限 {limit} MB）。请使用更小的画布，或减少图层或帧。"
+			},
+			"duplicateFrame": {
+				"other": "复制此帧将占用 {count} MB 像素内存（上限 {limit} MB）。请使用更小的画布，或减少图层或帧。"
+			},
+			"resize": {
+				"other": "调整画布大小将占用 {count} MB 像素内存（上限 {limit} MB）。请使用更小的画布，或减少图层或帧。"
+			},
+			"write": {
+				"other": "写入这些帧格将占用 {count} MB 像素内存（上限 {limit} MB）。请使用更小的画布，或减少图层或帧。"
+			}
+		},
+		"project": {
+			"tooLarge": "此项目文件太大，无法打开。",
+			"notJson": "此文件不是有效的项目（不是 JSON）。",
+			"notProject": "此文件不是由本编辑器创建的项目。",
+			"noVersion": "此项目文件没有有效的格式版本。",
+			"newer": "此项目由更新的版本保存（格式 {version}）。请更新编辑器后再打开。",
+			"size": "项目每条边的尺寸必须在 1 到 {max} 像素之间。",
+			"empty": "此项目没有图层或帧。",
+			"tooManyLayers": {
+				"other": "此项目的图层超过 {count} 个。"
+			},
+			"tooManyFrames": {
+				"other": "此项目超过 {count} 帧。"
+			},
+			"memory": {
+				"other": "此项目需要 {count} MB 像素内存，超过了本编辑器允许的上限（{limit} MB）。"
+			},
+			"celMissing": "此项目中有一个帧格已损坏（缺少数据）。",
+			"celTwice": "此项目中同一个帧格出现了两次。",
+			"celEncoding": "此项目中有一个帧格使用了未知的编码。",
+			"celSize": "此项目中有一个帧格已损坏（尺寸异常）。",
+			"noDecompression": "此浏览器无法解压项目数据。",
+			"celExpands": "此项目中有一个帧格已损坏（解压后超出其尺寸）。",
+			"celCompressed": "此项目中有一个帧格已损坏（无法解压）。",
+			"celBase64": "此项目中有一个帧格已损坏（base64 无效）。"
+		},
+		"image": {
+			"noCanvas": "此浏览器不支持 Canvas 2D。",
+			"canvasTooLarge": "图片为 {width}×{height}；画布最大为 {max}×{max}。",
+			"http": "无法加载图片（HTTP {status}）。",
+			"tooLarge": "此图片太大，无法打开（超过 256 MB）。",
+			"cors": "无法加载图片。图片服务器必须允许跨域访问（CORS）；否则请以 File 或 Blob 的形式传入图片。",
+			"unreadable": "无法将此文件读取为图片。请尝试 PNG、GIF、JPEG 或 WebP。",
+			"empty": "图片是空的。",
+			"pngFailed": "PNG 编码失败。"
+		},
+		"gif": {
+			"noFrames": "GIF 至少需要一帧",
+			"tooLarge": "GIF 尺寸超过 65535",
+			"failed": "GIF 导出失败"
+		},
+		"aseprite": {
+			"cors": "无法加载 Aseprite 文件。服务器必须允许跨域访问（CORS）；否则请以 File 或 Blob 的形式传入文件。",
+			"http": "无法加载 Aseprite 文件（HTTP {status}）。",
+			"cannotRead": "此浏览器无法读取 Aseprite 文件（没有 DecompressionStream）。",
+			"cannotWrite": "此浏览器无法写入 Aseprite 文件（没有 CompressionStream）。",
+			"canvasTooLarge": "此精灵为 {width}×{height}；画布最大为 {max}×{max}。",
+			"spriteTooManyLayers": {
+				"other": "此精灵的图层超过 {count} 个。"
+			},
+			"memory": {
+				"other": "此精灵需要 {count} MB 像素内存，超过了本编辑器允许的上限（{limit} MB）。"
+			},
+			"notAseprite": "这不是 Aseprite 文件。",
+			"depth": {
+				"other": "此 Aseprite 文件使用了未知的色深（{count} 位）。"
+			},
+			"emptyCanvas": "此 Aseprite 文件的画布是空的。",
+			"noFrames": "此 Aseprite 文件没有帧。",
+			"noLayers": "此 Aseprite 文件没有图层。",
+			"tooManyFrames": {
+				"other": "此 Aseprite 文件超过 {count} 帧。"
+			},
+			"tooManyLayers": {
+				"other": "此 Aseprite 文件的图层超过 {count} 个。"
+			},
+			"tooManyColors": "此 Aseprite 文件的调色板颜色过多。",
+			"tooManyTags": "此 Aseprite 文件的标签过多。",
+			"tooManySliceKeys": "此 Aseprite 文件的切片关键帧过多。",
+			"layerKind": "此 Aseprite 文件含有未知类型的图层（{kind}）。",
+			"celTooLarge": "此 Aseprite 文件中有一个帧格过大。",
+			"tilesetTooLarge": "此 Aseprite 文件中有一个图块集过大。",
+			"chunkEndsEarly": "此 Aseprite 文件已损坏（有数据块提前结束）。",
+			"endsEarly": "此 Aseprite 文件已损坏（在最后一帧之前就结束了）。",
+			"frameHeader": "此 Aseprite 文件已损坏（有帧头无效）。",
+			"frameTooLarge": "此 Aseprite 文件已损坏（有一帧比文件还大）。",
+			"tooManyChunks": "此 Aseprite 文件已损坏（数据块过多）。",
+			"chunkHeader": "此 Aseprite 文件已损坏（有数据块头不完整）。",
+			"chunkTooLarge": "此 Aseprite 文件已损坏（有数据块比所在的帧还大）。",
+			"palette": "此 Aseprite 文件已损坏（调色板无效）。",
+			"celTooFewPixels": "此 Aseprite 文件已损坏（有帧格的像素不足）。",
+			"celCompressed": "此 Aseprite 文件已损坏（有帧格无法解压）。"
+		}
+	},
+	"export": {
+		"title": "导出",
+		"download": "下载",
+		"name": "名称",
+		"fileName": "文件名",
+		"saveAs": "保存为",
+		"size": "尺寸",
+		"host": {
+			"preparing": "正在准备图片…",
+			"previewAlt": "要下载的图片",
+			"failed": "无法准备图片。请关闭“导出”后重试。"
+		},
+		"format": {
+			"label": "格式",
+			"frame": "当前帧的图片（PNG）",
+			"picture": "图片（PNG）",
+			"animation": "动画（GIF）",
+			"sheet": "所有帧拼成一张图（PNG）",
+			"project": "Pixiful 项目（{extension}）",
+			"aseprite": "Aseprite 精灵（{extension}）"
+		},
+		"scale": {
+			"label": "缩放",
+			"custom": "自定义",
+			"customLabel": "自定义缩放"
+		},
+		"info": {
+			"tooLarge": "太大，无法导出为一张图片",
+			"sharp": "像素保持清晰",
+			"frames": "{columns} × {rows} 帧",
+			"limit": "此图片最大 {max}×"
+		},
+		"copyFrame": "复制当前帧",
+		"copyImage": "复制图片",
+		"copied": "图片已复制",
+		"copyFailed": "无法复制图片。请使用“下载”。",
+		"encodingGif": "正在编码 GIF…",
+		"encodingImage": "正在编码图片…"
+	},
+	"file": {
+		"openFailed": "无法打开此文件。",
+		"paletteEmpty": "该文件中没有可读取的颜色。请尝试 .hex 或 .gpl 调色板文件。",
+		"paletteLoaded": {
+			"other": "已载入 {count} 种颜色"
+		},
+		"exportTooLarge": {
+			"animation": "导出的文件对浏览器来说太大。此动画的最大缩放为 {max}×。",
+			"image": "导出的文件对浏览器来说太大。此图片的最大缩放为 {max}×。"
+		},
+		"alreadySaving": "正在保存中",
+		"saveClipped": "请将选区放置在部件范围内，或按 Esc 取消，然后再保存。",
+		"saved": "已保存",
+		"saveFailed": "无法保存。请重试。{reason}",
+		"copied": {
+			"floating": "已复制浮动像素",
+			"selection": "已复制选区",
+			"layerFrame": "已复制图层，第 {number} 帧",
+			"layer": "已复制图层"
+		},
+		"pastePress": "按 {shortcut} 粘贴。",
+		"pasteEmpty": "剪贴板中没有可粘贴的图片。",
+		"pasteTrims": "{width} × {height} 的图片超出了画布。放置后边缘会被裁掉。",
+		"pasteFailed": "无法粘贴。"
+	},
+	"frames": {
+		"list": "帧",
+		"noClip": "无片段",
+		"clipFrames": "{clip}：帧",
+		"tile": "第 {number} 帧",
+		"clipTile": "{clip}，第 {position} 个，共 {total} 个：第 {frame} 帧",
+		"clipTileRepeat": "{clip}，第 {position} 个，共 {total} 个：第 {frame} 帧，与第 {first} 个是同一帧",
+		"clipTileLabeled": "{clip}，第 {position} 个，共 {total} 个（{label}）：第 {frame} 帧",
+		"clipTileLabeledRepeat": "{clip}，第 {position} 个，共 {total} 个（{label}）：第 {frame} 帧，与第 {first} 个是同一帧",
+		"play": "播放",
+		"pause": "暂停",
+		"playing": "正在播放",
+		"stopped": "已停止",
+		"cancel": "取消",
+		"menu": {
+			"play": "播放",
+			"pause": "暂停",
+			"duration": "帧时长…",
+			"earlier": "前移",
+			"later": "后移"
+		},
+		"duration": {
+			"title": "帧时长",
+			"label": "时长",
+			"field": "时长（毫秒）",
+			"set": "设置",
+			"range": "请输入 {min} 到 {max} ms 之间的时长。"
+		}
+	},
+	"history": {
+		"addLayer": "添加图层",
+		"duplicateLayer": "复制图层",
+		"deleteLayer": "删除图层",
+		"mergeDown": "向下合并",
+		"reorderLayer": "调整图层顺序",
+		"layerProperties": "更改图层属性",
+		"addFrame": "添加帧",
+		"duplicateFrame": "复制帧",
+		"deleteFrame": "删除帧",
+		"reorderFrame": "调整帧顺序",
+		"frameDuration": "更改帧时长",
+		"editPalette": "编辑调色板",
+		"resizeCanvas": "调整画布大小",
+		"crop": "裁剪",
+		"move": "移动",
+		"replacePixels": "替换像素",
+		"edit": "编辑",
+		"draw": "绘制",
+		"erase": "擦除",
+		"fill": "填充",
+		"line": "直线",
+		"rectangle": "矩形",
+		"ellipse": "椭圆",
+		"moveSelection": "移动选区",
+		"flipHorizontally": "水平翻转",
+		"flipVertically": "垂直翻转",
+		"rotate": "旋转",
+		"delete": "删除",
+		"paste": "粘贴",
+		"load": "载入",
+		"removeColor": "移除颜色",
+		"addColor": "添加颜色",
+		"paletteFromImage": "从图像提取调色板",
+		"resetPalette": "重置调色板",
+		"loadPalette": "载入调色板",
+		"layerOpacity": "更改图层不透明度",
+		"renameLayer": "重命名图层",
+		"allowDrawingOnEmptyPixels": "允许在空白像素上绘制",
+		"drawOnlyOnExistingPixels": "仅在已有像素上绘制",
+		"hideLayer": "隐藏图层",
+		"showLayer": "显示图层",
+		"lockLayer": "锁定图层",
+		"unlockLayer": "解锁图层",
+		"generate": "生成",
+		"generateNamed": "生成“{prompt}”",
+		"fillInBetween": "补全中间帧"
+	},
+	"keys": {
+		"crosshair": "十字准星位于 {x}, {y}。方向键移动，Enter 应用工具。",
+		"start": "起点 {x}, {y}。移动后按 Enter 完成。",
+		"selected": "已选择 {width} × {height}",
+		"nothingSelected": "未选择任何内容",
+		"applied": "已应用于 {x}, {y}"
+	},
+	"language": {
+		"menu": "语言",
+		"automatic": "自动（{language}）",
+		"failed": "无法加载 {language}。请检查网络连接后重试。",
+		"changed": "语言：{language}"
+	},
+	"layers": {
+		"name": "图层名称",
+		"cancel": "取消",
+		"alphaLockOn": "“仅在已有像素上绘制”已开启",
+		"alphaLockOff": "“仅在已有像素上绘制”已关闭",
+		"opacity": {
+			"label": "不透明度",
+			"slider": "图层不透明度",
+			"title": "图层不透明度",
+			"set": "设置"
+		},
+		"rename": {
+			"title": "重命名图层",
+			"confirm": "重命名"
+		},
+		"row": {
+			"rename": "双击或按 Enter 重命名",
+			"reorder": "拖动以调整顺序",
+			"renameAndReorder": "双击或按 Enter 重命名 · 拖动以调整顺序",
+			"locked": "已锁定",
+			"hidden": "已隐藏",
+			"lockedAndHidden": "已锁定 · 已隐藏",
+			"alphaLocked": "仅在已有像素上绘制",
+			"hide": "隐藏",
+			"hideNamed": "隐藏 {name}",
+			"show": "显示",
+			"showNamed": "显示 {name}",
+			"lock": "锁定",
+			"lockAbout": "保护此图层不被更改",
+			"lockNamed": "锁定 {name}",
+			"unlock": "解锁",
+			"unlockNamed": "解锁 {name}"
+		},
+		"menu": {
+			"duplicate": "复制图层",
+			"rename": "重命名图层",
+			"opacity": "不透明度…",
+			"hide": "隐藏图层",
+			"lock": "锁定图层",
+			"alphaLock": "仅在已有像素上绘制",
+			"moveUp": "上移",
+			"moveDown": "下移",
+			"merge": "与下方图层合并",
+			"delete": "删除图层"
+		}
+	},
+	"menu": {
+		"label": "菜单",
+		"main": "主菜单",
+		"back": "返回{menu}",
+		"opensNewTab": "在新标签页中打开",
+		"new": "新建…",
+		"open": "打开…",
+		"downloadProject": "下载项目文件",
+		"export": "导出…",
+		"recover": "恢复作品…",
+		"recoverAttention": "有可恢复的作品。",
+		"edit": {
+			"title": "编辑",
+			"undo": "撤销",
+			"undoAction": "撤销{action}",
+			"redo": "重做",
+			"redoAction": "重做{action}",
+			"cut": "剪切",
+			"copy": "复制",
+			"paste": "粘贴",
+			"eraseSelection": "擦除选区",
+			"selectAll": "全选",
+			"selectInverse": "反选",
+			"deselect": "取消选择"
+		},
+		"drawing": {
+			"title": "画作",
+			"rename": "重命名…",
+			"canvasSize": "画布大小…"
+		},
+		"view": {
+			"title": "视图",
+			"zoom": "缩放",
+			"pixelGrid": "像素网格",
+			"rulers": "标尺",
+			"theme": "主题",
+			"canvasBackground": "画布背景"
+		},
+		"palette": "调色板",
+		"ai": {
+			"title": "AI",
+			"generate": "生成…",
+			"providers": "AI 服务商",
+			"use": "使用 AI",
+			"useHint": "在此设备上",
+			"on": "AI 已开启。",
+			"off": "此设备上的 AI 已关闭。可在“{path}”中重新开启。",
+			"path": {
+				"mainMenu": "主菜单",
+				"ai": "AI",
+				"useAi": "使用 AI"
+			}
+		},
+		"help": {
+			"title": "帮助",
+			"copyVersion": "复制版本信息",
+			"versionCopied": "版本信息已复制。",
+			"versionCopyFailed": "无法复制版本信息。",
+			"website": "Pixiful.app 网站",
+			"source": "GitHub 上的源代码",
+			"shortcuts": "快捷键和手势",
+			"report": "报告问题"
+		},
+		"fullscreen": {
+			"enter": "进入全屏",
+			"exit": "退出全屏",
+			"exitHint": "按 {key} 退出全屏。"
+		},
+		"panels": {
+			"selfHint": "要隐藏此栏，请使用主菜单中的“视图 → 面板”。"
+		}
+	},
+	"notice": {
+		"layerLocked": "“{name}”已锁定。请在“图层”中解锁后再绘制。",
+		"layerHidden": "“{name}”已隐藏。请显示后再绘制。",
+		"selectFirst": "请先选择一个区域，再剪切。"
+	},
+	"options": {
+		"title": "工具选项",
+		"tools": "工具",
+		"hand": "抓手",
+		"handHint": "拖动以平移视图",
+		"done": "完成",
+		"size": {
+			"label": "大小",
+			"smaller": "减小笔刷",
+			"smallerTip": "减小",
+			"larger": "增大笔刷",
+			"largerTip": "增大"
+		},
+		"tip": {
+			"label": "笔尖",
+			"square": "方形笔尖",
+			"round": "圆形笔尖"
+		},
+		"mirror": {
+			"x": "左右镜像",
+			"xAbout": "在左右两侧画出相同内容",
+			"y": "上下镜像",
+			"yAbout": "在上下两侧画出相同内容"
+		},
+		"cleanLines": {
+			"label": "干净线条",
+			"about": "绘制时去掉拐角处多余的像素（像素完美）",
+			"aboutLargeBrush": "适用于 1 px 的铅笔"
+		},
+		"fill": {
+			"label": "填充",
+			"area": "此区域",
+			"areaAbout": "填充点击的区域",
+			"everywhere": "所有位置",
+			"everywhereAbout": "填充所有该颜色的像素"
+		},
+		"picker": {
+			"hint": "从画布上拾取颜色。"
+		},
+		"shape": {
+			"label": "形状",
+			"line": "直线",
+			"lineTip": "直线（{key}）",
+			"rect": "矩形",
+			"rectTip": "矩形（{key}）",
+			"ellipse": "椭圆",
+			"ellipseTip": "椭圆（{key}）",
+			"filled": "实心",
+			"filledAbout": "用你的颜色填满形状"
+		},
+		"select": {
+			"label": "选择",
+			"mode": "选择模式",
+			"box": "框选",
+			"boxAbout": "拖出一个选框",
+			"wand": "相同颜色",
+			"wandAbout": "点击某种颜色即可选中"
+		},
+		"move": {
+			"hint": "拖动以移动此图层"
+		},
+		"selection": {
+			"flipH": "水平翻转",
+			"flipV": "垂直翻转",
+			"rotate": "旋转 90°",
+			"crop": "裁剪到选区",
+			"erase": "擦除选区",
+			"eraseTip": "擦除选区（{key}）",
+			"deselect": "取消选择",
+			"deselectTip": "取消选择（{key}）"
+		}
+	},
+	"panels": {
+		"menu": "面板",
+		"menuAbout": "选择要显示的面板",
+		"animate": "动画",
+		"layers": "图层",
+		"quickActions": "快捷操作",
+		"tools": "工具",
+		"options": "工具选项",
+		"colors": "颜色",
+		"zoom": "缩放",
+		"open": "打开{panel}面板",
+		"width": "{panel}宽度",
+		"resize": "调整{panel}大小",
+		"layersAbout": "把画作的各部分叠放起来",
+		"layersCount": {
+			"other": "{count} 个图层 · 把画作的各部分叠放起来"
+		},
+		"layerActions": "图层操作",
+		"frameActions": "帧操作",
+		"newLayer": "新建图层",
+		"newFrame": "新建帧",
+		"duplicateFrame": "复制帧",
+		"deleteFrame": "删除帧",
+		"previousFrame": "上一帧",
+		"nextFrame": "下一帧",
+		"onion": "洋葱皮",
+		"onionAbout": "淡淡地显示前后两帧",
+		"frames": "帧",
+		"frameDuration": "帧时长（毫秒）",
+		"frameTime": "帧时间",
+		"frameTimeAbout": "此帧显示的时长，以毫秒为单位",
+		"duration": "时长"
+	},
+	"recovery": {
+		"title": "恢复作品",
+		"recover": "恢复",
+		"cancel": "取消",
+		"discard": "放弃…",
+		"discardTitle": "放弃草稿？",
+		"confirmDiscard": "放弃草稿",
+		"discardWarning": "此草稿将被永久删除。",
+		"empty": "没有可恢复的作品。",
+		"changed": "此恢复副本已更改。请重新选择一条记录。",
+		"preview": "作品预览",
+		"previewUnavailable": "无法预览",
+		"untitled": "未命名",
+		"blocked": {
+			"floating": "请先放置或取消浮动选区。",
+			"saving": "请等待当前保存完成。"
+		}
+	},
+	"refusal": {
+		"busy": "编辑器仍在应用一项更改。请等它完成后重试。",
+		"replaceBusy": "正在检查或应用更改时，无法替换文档。",
+		"toolUnavailable": "该工具在此编辑器中不可用。",
+		"namedToolUnavailable": "{tool}工具在此编辑器中不可用。",
+		"playback": "请先暂停播放再编辑。",
+		"preview": "当前视图是预览。请切换到源作品再绘制。",
+		"unknownAddress": "此文档中没有该图层或帧。",
+		"celProtected": "此图层在这一帧中受保护。",
+		"preflight": "应用未允许此更改。",
+		"tooLargeToUndo": "此更改太大，无法保留撤销记录。请一次更改更少或更小的帧格。",
+		"wholePixels": "请按整数像素移动。",
+		"capability": {
+			"layers": "此编辑器中的图层是固定的。",
+			"layerProperties": "此编辑器中的图层属性是固定的。",
+			"frames": "此编辑器中的帧是固定的。",
+			"timing": "此编辑器中的帧时长是固定的。",
+			"canvasSize": "此编辑器中的画布大小是固定的。",
+			"palette": "此编辑器中的调色板是固定的。",
+			"replaceDocument": "此编辑器的文档由应用管理。",
+			"paste": "此编辑器已关闭粘贴功能。",
+			"export": "导出由应用处理。"
+		},
+		"clipped": {
+			"tooLarge": "它比部件还大，无法放在这里。按 Esc 取消。",
+			"outside": "选区有一部分在此部件之外。请移到部件内，或按 Esc 取消。",
+			"putBack": "选区放不进此部件，已放回原处。",
+			"move": "这样移动会把像素推出此部件的范围。未移动任何内容。"
+		},
+		"cels": {
+			"none": "请至少指定一个帧格。",
+			"tooMany": "一次更改中的帧格过多。",
+			"incomplete": "每个帧格都需要 layerId 和 frameId。",
+			"duplicate": "一次更改中同一个帧格被指定了两次。"
+		},
+		"write": {
+			"notArray": "请传入帧格写入操作的数组。",
+			"rect": "写入操作需要整数的 x、y、width 和 height（width 和 height 至少为 1）。",
+			"bytes": {
+				"other": "像素数据必须是 {count} 字节的 RGBA（width × height × 4）。"
+			},
+			"outside": "该写入超出了此帧格的范围。"
+		},
+		"drafts": {
+			"notObject": "请传入草稿记录的对象。",
+			"keyLength": "草稿键的长度必须为 1 到 256 个字符。",
+			"notJson": "草稿“{key}”不是 JSON 数据。"
+		}
+	},
+	"tools": {
+		"pencil": {
+			"name": "铅笔",
+			"about": "一次画一个像素"
+		},
+		"eraser": {
+			"name": "橡皮擦",
+			"about": "擦掉像素"
+		},
+		"fill": {
+			"name": "填充",
+			"about": "用你的颜色填充一片区域"
+		},
+		"picker": {
+			"name": "吸管",
+			"about": "从画布上拾取颜色。右键点击可设为副色。"
+		},
+		"shape": {
+			"name": "形状",
+			"about": "直线、矩形和椭圆"
+		},
+		"select": {
+			"name": "选择",
+			"about": "圈出画作的一部分来移动或修改"
+		},
+		"move": {
+			"name": "移动",
+			"about": "拖动来移动你的画作"
+		},
+		"generate": {
+			"name": "生成",
+			"about": "描述一样东西，让 AI 画出来"
+		},
+		"hand": {
+			"name": "抓手"
+		}
+	},
+	"zen": {
+		"name": "禅模式",
+		"about": "隐藏控件。指向屏幕边缘可重新显示。",
+		"exit": "退出禅模式",
+		"exitAbout": "重新显示控件。",
+		"screen": "屏幕",
+		"screenAbout": "禅模式和全屏",
+		"off": "禅模式已关闭",
+		"hintTouch": "禅模式。轻点或滑动手柄可显示控件。四指轻点退出。",
+		"hintPointer": "禅模式。指向任一边缘可显示控件。按 F 或 Esc 退出。",
+		"handle": {
+			"show": {
+				"top": "显示顶部控件",
+				"right": "显示右侧控件",
+				"bottom": "显示底部控件",
+				"left": "显示左侧控件"
+			},
+			"hide": {
+				"top": "隐藏顶部控件",
+				"right": "隐藏右侧控件",
+				"bottom": "隐藏底部控件",
+				"left": "隐藏左侧控件"
+			}
+		}
+	}
+}

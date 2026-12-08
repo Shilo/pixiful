@@ -1,0 +1,38 @@
+{
+	"boot": "Loading…",
+	"install": "Install Pixiful…",
+	"openFailed": "Pixiful couldn’t open “{name}”.",
+	"save": {
+		"label": "Save project",
+		"cancelled": "Save cancelled",
+		"projectType": "Pixiful project",
+		"asepriteType": "Aseprite sprite"
+	},
+	"recovery": {
+		"conflict": "Another tab changed the recovery copy. Save your drawing to a project file, then reload Pixiful to resume local recovery.",
+		"unavailable": "Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.",
+		"unreadable": "This recovery copy could not be read.",
+		"description": "Recovering replaces the drawing on the canvas. You can switch back until you start or open another drawing.",
+		"busy": "Wait for the current operation to finish.",
+		"changed": "The recovery copy has changed. Choose a record again.",
+		"kept": "Pixiful kept the recovery copy and left your drawing unchanged.",
+		"peerChangedUnsaved": "The current recovery copy has changed in another tab. Save your drawing to a project file before reloading Pixiful.",
+		"peerChangedSaved": "The current recovery copy has changed in another tab. Reload Pixiful to see the latest work.",
+		"changedRetry": "The recovery copy or current drawing has changed. Try again.",
+		"recoveredNamed": "Recovered “{title}”. Use Recover work to switch back.",
+		"recovered": "Recovered your previous drawing. Use Recover work to switch back."
+	},
+	"update": {
+		"ready": "Update ready.",
+		"versionReady": "Version {version} ready",
+		"now": "Update now",
+		"later": "Later",
+		"backingUp": "Backing up your drawing…",
+		"updating": "Updating…",
+		"notStarted": "The update did not start. Try again.",
+		"notReloaded": "Pixiful updated, but this tab did not reload. {reason}",
+		"changedDuringBackup": "The drawing changed during the backup. Try again.",
+		"backupUnconfirmed": "Couldn’t confirm a backup of your drawing. Save your work (Ctrl+S), then update.",
+		"backupFailed": "Couldn’t back up your drawing. Save your work (Ctrl+S), then update."
+	}
+}

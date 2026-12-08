@@ -8,6 +8,7 @@
  */
 import { h } from "./ai-kit.js";
 import { laneUnder, placeBeside } from "./ai-hints.js";
+import type { T } from "../i18n.js";
 
 /** Its styles, adopted by the surface when this part loads. */
 export const SUGGEST_CSS = /* css */ `
@@ -37,7 +38,11 @@ export const SUGGEST_CSS = /* css */ `
 
 export type ExampleScope = "create" | "box" | "picture";
 
-/** With art, the examples are changes to it ("add a hat"), never drawings from nothing. */
+/**
+ * With art, the examples are changes to it ("add a hat"), never drawings from nothing. They stay English in
+ * every language: a pressed one becomes the prompt as written, and the models it is sent to are trained on
+ * English first (the list's own words, around them, are catalog messages).
+ */
 const EXAMPLES: Record<ExampleScope, readonly string[]> = {
   create: ["a red potion bottle", "a knight with a sword, side view", "a treasure chest, top-down"],
   box: ["a red wizard hat", "a glowing sword in hand", "a small green slime"],
@@ -56,7 +61,7 @@ export interface Suggest {
   place(): void;
 }
 
-export function createSuggest(app: HTMLElement, input: HTMLTextAreaElement, pick: (text: string) => void, act: (id: string) => void): Suggest {
+export function createSuggest(app: HTMLElement, input: HTMLTextAreaElement, pick: (text: string) => void, act: (id: string) => void, t: T): Suggest {
   const box = h("div", { class: "ai-suggest" });
   let at = -1;
   const items = () => box.isConnected ? [...box.querySelectorAll<HTMLElement>("[role=option]")] : [];
@@ -113,7 +118,8 @@ export function createSuggest(app: HTMLElement, input: HTMLTextAreaElement, pick
   };
   return {
     show(what) {
-      const title = "recent" in what ? "Recent" : "Try one";
+      // Read on every show: the memo below is keyed by these words, so another language rebuilds the list.
+      const title = t("recent" in what ? "aiHints.suggest.recent" : "aiHints.suggest.tryOne");
       const list = "recent" in what ? what.recent : EXAMPLES[what.scope];
       const acts = what.actions ?? [];
       const key = [title, ...list, ...acts.map((a) => a.label + a.price), what.tip].join("\n");
@@ -125,10 +131,10 @@ export function createSuggest(app: HTMLElement, input: HTMLTextAreaElement, pick
           h("div", { role: "group", "aria-labelledby": gid }, h("div", { class: "ai-suggest-head", id: gid }, name), ...rows);
         box.replaceChildren(h("div", { role: "listbox", id: "ai-suggest-list", "aria-label": title },
           group(title, list.map((text) => h("div", { role: "option", id: `ai-suggest-${n++}`, "aria-selected": "false" }, h("span", {}, text))), "ai-sg-words"),
-          acts.length ? group("Quick actions", acts.map((a) => h("div", { role: "option", id: `ai-suggest-${n++}`, "aria-selected": "false", "data-act": a.id, "aria-label": `${a.label} ${a.price}`.trim() },
+          acts.length ? group(t("aiHints.suggest.quickActions"), acts.map((a) => h("div", { role: "option", id: `ai-suggest-${n++}`, "aria-selected": "false", "data-act": a.id, "aria-label": `${a.label} ${a.price}`.trim() },
             h("span", {}, a.label), h("span", { class: "ai-suggest-price", "aria-hidden": "true" }, a.price))), "ai-sg-acts") : null),
         // The first-use gesture, said once where the examples are (not a hint over the art).
-        ...(what.tip ? [h("p", { class: "ai-suggest-tip" }, "Tip: drag on the canvas to change just one part.")] : []));
+        ...(what.tip ? [h("p", { class: "ai-suggest-tip" }, t("aiHints.suggest.tip"))] : []));
       }
       if (!box.isConnected) app.append(box);
       input.setAttribute("aria-controls", "ai-suggest-list");

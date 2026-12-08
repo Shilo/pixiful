@@ -16,7 +16,7 @@ export function renderColors(ws: Workspace): void {
   const e = ws.els;
   setStyle(e.wellA, "--c", toHex(ed.primary));
   setStyle(e.wellB, "--c", toHex(ed.secondary));
-  setAttr(e.well, "aria-label", `Colors: primary ${colorName(ed.primary)}, secondary ${colorName(ed.secondary)}`);
+  setAttr(e.well, "aria-label", ws.t("colors.well", { primary: colorName(ws.t, ed.primary), secondary: colorName(ws.t, ed.secondary) }));
   const key = ws.paintColors.join(",") + "|" + ed.primary + "|" + ed.secondary;
   if (key === ws.lastPaletteKey) return;
   if (ws.lastPaletteKey && !ws.lastPaletteKey.endsWith(`|${ed.primary}|${ed.secondary}`)) {
@@ -92,20 +92,20 @@ export function selectSwatch(list: HTMLElement, hex: string): HTMLElement | null
 export function paletteMenuItems(ws: Workspace): MenuItem[] {
   const ed = ws.editor;
   return [
-      { label: "Load palette…", icon: "folder", disabled: !ed.doc.can("palette"), run: () => void FileIO.loadPalette(ws) },
-      { label: "Save palette", icon: "download", run: () => {
+      { label: ws.t("colors.palette.load"), icon: "folder", disabled: !ed.doc.can("palette"), run: () => void FileIO.loadPalette(ws) },
+      { label: ws.t("colors.palette.save"), icon: "download", run: () => {
         const filename = `${sanitizeFilename(ws.title)}.hex`;
         downloadBlob(new Blob([paletteToHexText(ed.doc.palette)], { type: "text/plain" }), filename);
-        ws.notify(`Saved palette as ${filename}`);
+        ws.notify(ws.t("colors.palette.saved", { filename }));
       } },
       "sep",
-      { label: "Replace with artwork colors", icon: "picker", disabled: !ed.doc.can("palette"), run: () => {
+      { label: ws.t("colors.palette.fromArtwork"), icon: "picker", disabled: !ed.doc.can("palette"), run: () => {
         // Read only: `cel()` is for writing (it would copy a cel a save still shares).
         const datas = ed.doc.layers.flatMap((l) => ed.doc.frames.flatMap((f) => ed.doc.peekCel(l.id, f.id)?.data ?? []));
         const colors = collectColors(datas, 256);
         if (colors.length) ed.doc.setPalette(colors, "Palette from image");
-        else ws.notify("The image has no colors yet.");
+        else ws.notify(ws.t("colors.palette.noColors"));
       } },
-      { label: "Restore default palette", icon: "rotate", disabled: !ed.doc.can("palette"), run: () => ed.doc.setPalette(DEFAULT_PALETTE, "Reset palette") },
+      { label: ws.t("colors.palette.restore"), icon: "rotate", disabled: !ed.doc.can("palette"), run: () => ed.doc.setPalette(DEFAULT_PALETTE, "Reset palette") },
   ];
 }

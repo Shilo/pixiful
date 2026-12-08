@@ -115,8 +115,8 @@ export function renderSaveButton(ws: Workspace): void {
   setAttr(btn, "aria-disabled", pending ? "true" : null);
   setAttr(btn, "aria-busy", String(pending));
   const label = ws.saveLabel;
-  const text = pending && !inline ? "Saving…" : label;
-  const detail = [inline && ws.hostSaveMessage, ws.hostSaveControl?.detail].filter(Boolean).join(" ");
+  const text = pending && !inline ? ws.t("chrome.save.saving") : label;
+  const detail = [inline && hostSaveText(ws), ws.hostSaveControl?.detail].filter(Boolean).join(" ");
   const shortcut = `${mod}S`;
   const indicator = ws.els.saveIndicator;
   const state = inline ? ws.hostSaveStatus : pending ? "saving" : "idle";
@@ -129,6 +129,12 @@ export function renderSaveButton(ws: Workspace): void {
   setAttr(btn, "aria-description", [shortcut, detail].filter(Boolean).join(". "));
 }
 
+/** What the host said about its save, else the editor's words for the state, in the language of the moment. */
+export function hostSaveText(ws: Workspace): string {
+  const status = ws.hostSaveStatus;
+  return ws.hostSaveMessage || (status === "saved" ? ws.t("chrome.save.saved") : status === "error" ? ws.t("chrome.save.failed") : status === "saving" ? ws.t("chrome.save.saving") : "");
+}
+
 /** Shows or hides the native Save button and sets its label (host controller). */
 export function setHostSaveControl(ws: Workspace, control: { visible: boolean; label: string | null; compactLabel: string | null; feedback?: "button"; detail?: string } | null): void {
   ws.hostSaveControl = control;
@@ -138,11 +144,13 @@ export function setHostSaveControl(ws: Workspace, control: { visible: boolean; l
 /** Reflects the host's save in the native Save button: pending, saved or failed (host controller). */
 export function setHostSaveState(ws: Workspace, status: "idle" | "saving" | "saved" | "error", message?: string): void {
   ws.hostSaveStatus = status;
-  ws.hostSaveMessage = message ?? (status === "saved" ? "Saved" : status === "error" ? "Could not save. Try again." : status === "saving" ? "Saving…" : "");
+  // The host's own words, or none: the editor's words for the state are read where they show (hostSaveText).
+  ws.hostSaveMessage = message ?? "";
+  const text = hostSaveText(ws);
   if (ws.hostSaveControl?.feedback === "button") {
-    if (ws.hostSaveMessage) ws.announce(ws.hostSaveMessage);
+    if (text) ws.announce(text);
   } else if (status === "saved" || status === "error") {
-    ws.notify(ws.hostSaveMessage, status === "error" ? "error" : "info");
+    ws.notify(text, status === "error" ? "error" : "info");
   }
   renderSaveButton(ws);
   for (const listener of [...ws.hostSaveListeners]) listener(status);

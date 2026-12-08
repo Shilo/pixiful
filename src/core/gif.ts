@@ -24,11 +24,11 @@ export interface GifOptions {
 }
 
 export function encodeGif(width: number, height: number, frames: GifFrame[], opts: GifOptions = {}): Uint8Array {
-  if (!frames.length) throw new Error("GIF needs at least one frame");
+  if (!frames.length) throw Object.assign(new Error("GIF needs at least one frame"), { key: "error.gif.noFrames" });
   const scale = Math.max(1, Math.floor(opts.scale ?? 1));
   const W = width * scale;
   const H = height * scale;
-  if (W > 65535 || H > 65535) throw new RangeError("GIF dimensions exceed 65535");
+  if (W > 65535 || H > 65535) throw Object.assign(new RangeError("GIF dimensions exceed 65535"), { key: "error.gif.tooLarge" });
 
   // 1. Palette
   const opaque = (c: Color) => (c >>> 24) >= 128;

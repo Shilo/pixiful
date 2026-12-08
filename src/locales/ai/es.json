@@ -1,0 +1,940 @@
+{
+	"ai": {
+		"generate": "Generar",
+		"gettingReady": "Preparando…",
+		"unavailable": "La IA no está disponible ahora mismo.",
+		"needsKey": "Para generar, primero hace falta una clave de IA.",
+		"noModels": "{provider} no tiene modelos disponibles ahora mismo.",
+		"staleDoc": "Hay otro dibujo abierto, así que el resultado de la IA se descartó.",
+		"noChanges": "No hay cambios que conservar.",
+		"undo": "Deshacer",
+		"show": "Mostrar",
+		"deselect": "Deseleccionar",
+		"onLayer": "En: {layer}",
+		"start": {
+			"failed": "La IA no pudo iniciarse.",
+			"failedWhy": "La IA no pudo iniciarse. {reason}",
+			"retry": "Reintentar"
+		},
+		"words": {
+			"cut": "La descripción se cortó en {max} caracteres."
+		},
+		"go": {
+			"generate": "Generar",
+			"apply": "Aplicar",
+			"generatePriced": "Generar, {price}",
+			"applyPriced": "Aplicar, {price}",
+			"generateParts": {
+				"one": "Generar, {price}, se hace en {count} parte",
+				"other": "Generar, {price}, se hace en {count} partes"
+			},
+			"applyParts": {
+				"one": "Aplicar, {price}, se hace en {count} parte",
+				"other": "Aplicar, {price}, se hace en {count} partes"
+			}
+		},
+		"stop": {
+			"label": "Detener",
+			"about": "Puede que el proveedor lo cobre igualmente"
+		},
+		"again": {
+			"label": "Probar de nuevo",
+			"priced": "Probar de nuevo, {price}",
+			"retryIn": "Reintentar en {seconds} s",
+			"retryInPriced": "Reintentar en {seconds} s, {price}",
+			"noWords": "Ejecutar de nuevo",
+			"sameWords": "Otro resultado con la misma descripción",
+			"sameSettings": "Ejecutar de nuevo con estos ajustes"
+		},
+		"action": {
+			"label": "Acción: {action}",
+			"clear": "Quitar {action}",
+			"clearTip": "Quitar",
+			"clearAbout": "Regresa a dibujar a partir de una descripción",
+			"asks": "{action}…"
+		},
+		"fix": {
+			"key": "Corregir clave",
+			"signIn": "Iniciar sesión",
+			"open": "Abrir {provider}",
+			"details": "Detalles",
+			"useModel": "Usar {model}",
+			"shrink": "Reducir recuadro",
+			"shrinkAbout": "A {width} × {height}, lo máximo que admite",
+			"newLayer": "Usar una capa nueva",
+			"unlockLayer": "Desbloquear capa",
+			"showLayer": "Mostrar capa"
+		},
+		"float": {
+			"problem": "Problema",
+			"note": "Nota"
+		},
+		"dot": {
+			"name": "Opciones de herramienta",
+			"set": "Generar · {settings}"
+		},
+		"changed": {
+			"off": "Sin {option}",
+			"value": "{option} {value}"
+		},
+		"rail": {
+			"working": "Generar (trabajando)",
+			"workingFor": "Generar (trabajando, {time})",
+			"ready": "Generar (resultado listo)"
+		},
+		"announce": {
+			"focus": "Generar. {enter} para describir.",
+			"keys": "{enter} conserva, {delete} descarta.",
+			"generating": "Generando con {provider}",
+			"resultReady": "Resultado {number} de {total}. {enter} conserva, {delete} descarta.",
+			"framesReady": {
+				"one": "{count} fotograma listo. {enter} conserva, {delete} descarta.",
+				"other": "{count} fotogramas listos. {enter} conserva, {delete} descarta."
+			},
+			"readyElsewhere": "Resultado de la IA listo",
+			"emptyLeftOut": {
+				"one": "{count} de {total} resultados llegó vacío y se omite.",
+				"other": "{count} de {total} resultados llegaron vacíos y se omiten."
+			}
+		},
+		"queue": {
+			"ordinalOne": "{place}.º en la cola",
+			"ordinalTwo": "{place}.º en la cola",
+			"ordinalFew": "{place}.º en la cola",
+			"ordinalOther": "{place}.º en la cola",
+			"waiting": "Esperando en la cola"
+		},
+		"run": {
+			"slow": "Está tardando más de lo habitual",
+			"longer": "{time} · está tardando más de lo habitual",
+			"usually": "{time} · lo habitual es ~{usual}",
+			"preview": "{time} · vista previa"
+		},
+		"scope": {
+			"new": "Nuevo",
+			"drawsNew": "Dibuja algo nuevo",
+			"changesBox": "Cambia el recuadro, {width} por {height}",
+			"changesLayer": "Cambia {layer}",
+			"picture": "Toda la imagen",
+			"changesPicture": "Cambia toda la imagen"
+		},
+		"results": {
+			"group": "Resultados",
+			"at": "Resultado {number} de {total}",
+			"of": "{number} de {total}",
+			"number": "Resultado {number}",
+			"count": "Resultado {number} de {total}, mostrar todos",
+			"showAll": "Mostrar todos los resultados",
+			"showAllAbout": "Mantén pulsado para ver la imagen de antes",
+			"previous": "Resultado anterior",
+			"next": "Resultado siguiente",
+			"reword": "Cambiar la descripción",
+			"rewordAbout": "Los resultados se conservan",
+			"before": "Antes",
+			"beforeKey": "Mantén {key}",
+			"beforeAbout": "Mantén pulsado para ver la imagen sin el resultado",
+			"discard": "Descartar",
+			"discardAbout": "Deshacer los recupera",
+			"discarded": {
+				"one": "Resultado descartado",
+				"other": "Resultados descartados"
+			},
+			"drawing": "Dibujando…"
+		},
+		"frames": {
+			"group": "Fotogramas",
+			"count": {
+				"one": "{count} fotograma",
+				"other": "{count} fotogramas"
+			},
+			"at": "Fotograma {number} de {total}",
+			"play": "Reproducir",
+			"pause": "Pausar",
+			"loopAbout": "Los fotogramas nuevos, en bucle",
+			"playing": "Reproduciendo",
+			"paused": "En pausa en el fotograma {number} de {total}",
+			"changes": {
+				"one": "Cambia {count} fotograma",
+				"other": "Cambia {count} fotogramas"
+			},
+			"changesAll": {
+				"one": "Cambia el único fotograma ({count})",
+				"other": "Cambia los {count} fotogramas"
+			},
+			"adds": {
+				"one": "Añade {count} fotograma después del fotograma {after}",
+				"other": "Añade {count} fotogramas después del fotograma {after}"
+			}
+		},
+		"keep": {
+			"label": "Conservar",
+			"addFrames": {
+				"one": "Añadir {count} fotograma",
+				"other": "Añadir {count} fotogramas"
+			},
+			"addShort": "Añadir {count}",
+			"newLayer": "Añadido como capa nueva",
+			"withWarning": "{label}. {warning}"
+		},
+		"enhance": {
+			"label": "Mejorar la descripción",
+			"stop": "Dejar de mejorar",
+			"stopAbout": "La descripción queda como estaba",
+			"working": "Mejorando la descripción… {esc} lo detiene.",
+			"needWords": "Primero escribe una descripción",
+			"cantAction": "{provider} no puede mejorar la descripción para {action}",
+			"cantThis": "{provider} no puede mejorar la descripción para esto",
+			"already": "Ya está mejorada. Cambia la descripción para mejorarla otra vez",
+			"sends": "Envía tu descripción a {provider}",
+			"sendsArt": "Envía tu descripción y el dibujo a {provider}",
+			"dropped": "Cambió el objetivo de la descripción, así que se descartó la versión mejorada",
+			"shortened": {
+				"one": "Acortada para no pasar de {count} carácter",
+				"other": "Acortada para no pasar de {count} caracteres"
+			},
+			"done": "Descripción mejorada",
+			"stopped": "Se dejó de mejorar. La descripción queda como estaba."
+		},
+		"tier": {
+			"notHere": "No disponible aquí.",
+			"cantRun": "No se puede ejecutar aquí."
+		},
+		"failure": {
+			"auth": "{provider} no aceptó la clave. Revísala en Proveedores de IA.",
+			"forbidden": "Tu cuenta de {provider} aún no puede usar este modelo.",
+			"quota": "Tu cuenta de {provider} se quedó sin crédito. Añade crédito en tu cuenta de {provider} e inténtalo de nuevo.",
+			"rateLimitIn": {
+				"one": "{provider} tiene mucha demanda o alcanzaste su límite de solicitudes. Inténtalo de nuevo en {count} segundo.",
+				"other": "{provider} tiene mucha demanda o alcanzaste su límite de solicitudes. Inténtalo de nuevo en {count} segundos."
+			},
+			"rateLimitLater": "{provider} tiene mucha demanda o alcanzaste su límite de solicitudes. Inténtalo de nuevo más tarde.",
+			"rateLimitWait": "{provider} tiene mucha demanda o alcanzaste su límite de solicitudes. Inténtalo de nuevo en {seconds} s.",
+			"rateLimitNow": "{provider} tiene mucha demanda o alcanzaste su límite de solicitudes. Inténtalo de nuevo.",
+			"refused": "{provider} rechazó esta descripción o esta imagen. Prueba con otras palabras.",
+			"tooLargeLimit": "{model} puede cambiar hasta {width} × {height} píxeles de una vez. Selecciona un área más pequeña.",
+			"tooLarge": "{provider} no puede cambiar un área tan grande de una vez. Selecciona un área más pequeña.",
+			"unsupportedModel": "{model} no puede hacer esto. Elige otro modelo.",
+			"unsupported": "Este modelo no puede hacer esto. Elige otro modelo.",
+			"invalid": "{provider} no pudo procesar esta solicitud. Prueba con otras palabras o con otro modelo.",
+			"network": "No se pudo conectar con {provider}. Revisa tu conexión.",
+			"networkKey": "No se pudo conectar con {provider}. Revisa tu conexión; si sigue pasando, revisa tu clave en Proveedores de IA.",
+			"timeout": "{provider} tardó demasiado y Pixiful dejó de esperar. Puede que {provider} cobre igualmente esta solicitud.",
+			"cancelled": "Detenido. Puede que {provider} cobre igualmente esta solicitud.",
+			"badResponse": "{provider} no devolvió una imagen que se pueda usar. Inténtalo de nuevo.",
+			"policy": "Esta aplicación no permitió este cambio.",
+			"memory": "Este cambio usaría demasiada memoria.",
+			"busy": "Ya se está generando",
+			"empty": "El resultado llegó vacío. Inténtalo de nuevo o descríbelo de otra forma.",
+			"unknown": "{provider} no terminó. Inténtalo de nuevo en un minuto.",
+			"withCost": "{message} Costó {cost}.",
+			"withTip": "{message} {tip}"
+		},
+		"pop": {
+			"addKey": "Añade una clave para empezar.",
+			"model": "Modelo",
+			"quality": "Calidad",
+			"options": "Opciones",
+			"colors": "Colores",
+			"myPalette": "Mi paleta",
+			"myPaletteAbout": "Ajusta los resultados a tu paleta y a los colores del propio dibujo",
+			"aiColors": "Colores de la IA",
+			"aiColorsAbout": "Conserva los colores que eligió la IA",
+			"attach": "Adjuntar imagen…",
+			"attachAbout": "O pega una en la descripción, o suéltala en la barra",
+			"more": "Más",
+			"providers": "Proveedores de IA…",
+			"group": {
+				"fix": "Corregir",
+				"redraw": "Redibujar",
+				"frames": "Fotogramas",
+				"ungrouped": "Otros"
+			}
+		}
+	},
+	"aiCore": {
+		"warning": {
+			"resized": "{provider} devolvió {gotWidth}×{gotHeight} en lugar de {width}×{height}, así que Pixiful lo escaló.",
+			"noBackground": "No hay un fondo liso que quitar.",
+			"notSupported": "Este modelo no admite esto: {feature}.",
+			"generic": "El modelo devolvió una advertencia.",
+			"moved": "La capa cambió desde que empezó la IA, así que el resultado se puso en una capa nueva."
+		},
+		"pictures": {
+			"notUsed": "No se usa",
+			"modelCant": "{model} no puede usar imágenes.",
+			"thisModelCant": "Este modelo no puede usar imágenes.",
+			"cantHere": "Aquí no se pueden usar imágenes.",
+			"usesLooks": {
+				"one": "{model} usa {count} imagen como estilo.",
+				"other": "{model} usa {count} imágenes como estilo."
+			},
+			"onlyLooks": {
+				"one": "Aquí solo se usa {count} imagen de estilo.",
+				"other": "Aquí solo se usan {count} imágenes de estilo."
+			},
+			"onlyContent": {
+				"one": "Aquí solo se usa {count} imagen de contenido.",
+				"other": "Aquí solo se usan {count} imágenes de contenido."
+			},
+			"onlyFirst": {
+				"one": "Aquí solo se usa la primera.",
+				"other": "Aquí solo se usan las {count} primeras."
+			},
+			"actionNone": "{action} no usa imágenes.",
+			"actionUses": {
+				"one": "{action} usa la primera imagen.",
+				"other": "{action} usa las {count} primeras."
+			},
+			"actionUsesAs": {
+				"one": "{action} usa la primera imagen como {use}.",
+				"other": "{action} usa las {count} primeras como {use}."
+			}
+		},
+		"tier": {
+			"cantRun": "No se puede ejecutar aquí."
+		},
+		"enhance": {
+			"costHint": "menos de 0.1¢"
+		},
+		"fillBetween": {
+			"description": "Dibuja fotogramas nuevos, de uno en uno, entre este fotograma y el siguiente, o una imagen que adjuntes.",
+			"frames": "Fotogramas",
+			"label": "Rellenar intermedios",
+			"picturesAs": "Final",
+			"picturesUse": "el fotograma final",
+			"promptHint": "Qué pasa entre ellos (opcional)"
+		}
+	},
+	"aiCoreError": {
+		"auth": "{provider} no aceptó la clave. Revísala en Proveedores de IA.",
+		"signIn": "{provider} necesita que vuelvas a iniciar sesión.",
+		"forbidden": "Tu cuenta de {provider} aún no puede usar este modelo.",
+		"quota": "Tu cuenta de {provider} se quedó sin crédito. Añade crédito en tu cuenta de {provider} e inténtalo de nuevo.",
+		"rateLimit": "{provider} tiene mucha demanda o alcanzaste su límite de solicitudes. Inténtalo de nuevo más tarde.",
+		"rateLimitWait": {
+			"one": "{provider} tiene mucha demanda o alcanzaste su límite de solicitudes. Inténtalo de nuevo en {count} segundo.",
+			"other": "{provider} tiene mucha demanda o alcanzaste su límite de solicitudes. Inténtalo de nuevo en {count} segundos."
+		},
+		"refused": "{provider} rechazó esta descripción o esta imagen. Prueba con otras palabras.",
+		"tooLarge": "{provider} no puede cambiar un área tan grande de una vez. Selecciona un área más pequeña.",
+		"tooLargeLimit": "{name} puede cambiar hasta {width} × {height} píxeles de una vez. Selecciona un área más pequeña.",
+		"tooLargeArea": "{name} puede cambiar hasta {area} píxeles de una vez, por ejemplo {side} × {side}. Selecciona un área más pequeña.",
+		"tooSmallArea": "{name} necesita un área de al menos {side} × {side} píxeles. Selecciona un área más grande o usa un lienzo más grande.",
+		"tooSmallAreaSide": {
+			"one": "{name} necesita un área de al menos {side} × {side} píxeles, con {count} píxel o más por lado. Selecciona un área más grande o usa un lienzo más grande.",
+			"other": "{name} necesita un área de al menos {side} × {side} píxeles, con {count} píxeles o más por lado. Selecciona un área más grande o usa un lienzo más grande."
+		},
+		"tooSmallSide": {
+			"one": "{name} necesita al menos {count} píxel por lado. Selecciona un área más grande.",
+			"other": "{name} necesita al menos {count} píxeles por lado. Selecciona un área más grande."
+		},
+		"createTooSmall": "Para dibujar algo nuevo hace falta un lienzo de al menos 4 × 4 píxeles. Primero agranda el lienzo.",
+		"unsupported": "Este modelo no puede hacer esto. Elige otro modelo.",
+		"unsupportedModel": "{model} no puede hacer esto. Elige otro modelo.",
+		"invalid": "{provider} no pudo procesar esta solicitud. Prueba con otras palabras o con otro modelo.",
+		"network": "No se pudo conectar con {provider}. Revisa tu conexión.",
+		"networkKey": "No se pudo conectar con {provider}. Revisa tu conexión; si sigue pasando, revisa tu clave en Proveedores de IA.",
+		"timeout": "{provider} tardó demasiado y Pixiful dejó de esperar. Puede que {provider} cobre igualmente esta solicitud.",
+		"cancelled": "Detenido. Puede que {provider} cobre igualmente esta solicitud.",
+		"badResponse": "{provider} no devolvió una imagen que se pueda usar. Inténtalo de nuevo.",
+		"unavailable": "{provider} no terminó. Inténtalo de nuevo en un minuto.",
+		"stale": "Hay otro dibujo abierto, así que el resultado de la IA se descartó.",
+		"staleSize": "El tamaño del lienzo cambió desde que empezó la IA.",
+		"staleFrame": "Se eliminó el fotograma al que correspondía este resultado de la IA.",
+		"layerGone": "Se eliminó la capa a la que correspondía este resultado.",
+		"layerGoneKeepNew": "Se eliminó la capa a la que correspondía este resultado. Consérvalo como capa nueva.",
+		"layerChanged": "La capa cambió desde que empezó la IA, así que Pixiful no la reemplazó.",
+		"frameGone": "Se eliminó el fotograma al que correspondía este resultado.",
+		"aFrameGone": "Se eliminó un fotograma al que correspondía este resultado.",
+		"resultGone": "Este resultado ya no está disponible.",
+		"policy": "Esta aplicación no permitió este cambio.",
+		"appRefused": "La aplicación no permitió este cambio.",
+		"memory": "Este cambio usaría demasiada memoria.",
+		"busy": "Ya se está generando",
+		"editorBusy": "El editor está ocupado. Inténtalo de nuevo.",
+		"empty": "El resultado llegó vacío. Inténtalo de nuevo o descríbelo de otra forma.",
+		"noChanges": "No hay cambios que conservar.",
+		"notPlaced": "No se pudieron colocar los píxeles movidos, así que no se añadió nada.",
+		"noNewLayers": "Esta aplicación no permite capas nuevas aquí.",
+		"noNewFrames": "Esta aplicación no permite fotogramas nuevos aquí.",
+		"closed": "Este editor se cerró.",
+		"notAvailable": "{provider} no está disponible aquí ahora mismo.",
+		"modelNotAllowed": "Esta aplicación no permite este modelo.",
+		"actionsNotAllowed": "Esta aplicación no permite acciones de IA.",
+		"areaNotAllowed": "Esta aplicación no permite que la IA cambie esta área.",
+		"drawingNotAllowed": "Esta aplicación no permite que la IA cambie este dibujo.",
+		"describeFirst": "Primero describe lo que quieres.",
+		"promptTooLong": {
+			"one": "Usa como máximo {count} carácter.",
+			"other": "Usa como máximo {count} caracteres."
+		},
+		"nothingHere": "Aquí no hay nada que cambiar. Primero dibuja algo.",
+		"needsNextFrame": "Elige un fotograma que tenga otro después.",
+		"layerLocked": "“{name}” está bloqueada. Desbloquéala para cambiarla.",
+		"layerLockedOrNew": "“{name}” está bloqueada. Desbloquéala o dibuja en una capa nueva.",
+		"layerHidden": "“{name}” está oculta. Muéstrala para cambiarla.",
+		"layerHiddenOrNew": "“{name}” está oculta. Muéstrala o dibuja en una capa nueva.",
+		"pasteKey": "Primero pega una clave.",
+		"keyFormat": "Eso no parece una clave de {provider}.",
+		"keyNotSaved": "{provider} aceptó la clave, pero Pixiful no pudo guardarla aquí.",
+		"addKey": "Añade una clave de {provider} en Proveedores de IA para empezar.",
+		"cantEnhance": "{provider} no puede mejorar descripciones.",
+		"cantEnhanceThis": "{provider} no puede mejorar la descripción para esto.",
+		"noWords": "{provider} no devolvió una descripción que se pueda usar. Inténtalo de nuevo.",
+		"sdkSpec": "Este modelo de imagen del AI SDK usa la especificación {version}. Actualiza Pixiful."
+	},
+	"aiDialogs": {
+		"details": {
+			"title": "Detalles",
+			"copy": "Copiar",
+			"close": "Cerrar",
+			"network": "El navegador no pudo conectar con {provider}. Revisa tu conexión y que nada (un bloqueador de anuncios, un cortafuegos o un proxy) bloquee {origin}.",
+			"timeout": "{provider} no respondió a tiempo. Puede que tenga mucha demanda; inténtalo de nuevo en unos minutos."
+		},
+		"notice": {
+			"generating": "Generando con {provider}.",
+			"generatingSends": "Generando con {provider}. Tu descripción, las imágenes que adjuntes y los píxeles que se van a cambiar van directamente a {provider}.",
+			"enhancing": "Mejorando la descripción con {provider}.",
+			"enhancingSends": "Mejorando la descripción con {provider}. Tu descripción, las imágenes que adjuntes y los píxeles que se van a cambiar van directamente a {provider}.",
+			"withNote": "{message} {note}",
+			"terms": "Condiciones"
+		}
+	},
+	"aiHints": {
+		"needWords": "Primero describe lo que quieres.",
+		"wordingTip": "Prueba a nombrar el objeto y un color, por ejemplo “un escudo azul”.",
+		"placeholder": {
+			"create": "Describe qué dibujar",
+			"box": "Describe qué va en el recuadro",
+			"boxSized": "Describe qué va en el recuadro ({width} × {height})",
+			"layer": "Describe un cambio en esta capa",
+			"picture": "Describe un cambio en toda la imagen",
+			"optional": "{text} (opcional)"
+		},
+		"name": {
+			"draw": "Qué dibujar",
+			"box": "Qué cambiar en el recuadro",
+			"layer": "Qué cambiar en esta capa",
+			"picture": "Qué cambiar en la imagen"
+		},
+		"suggest": {
+			"recent": "Recientes",
+			"tryOne": "Prueba una",
+			"quickActions": "Acciones rápidas",
+			"tip": "Consejo: arrastra sobre el lienzo para cambiar solo una parte."
+		},
+		"cost": {
+			"perRun": "{price} por ejecución",
+			"billedBy": "Lo cobra {provider}",
+			"runsInParts": {
+				"one": "{line} · Se hace en {count} parte",
+				"other": "{line} · Se hace en {count} partes"
+			},
+			"parts": {
+				"one": "{price} · {count} parte",
+				"other": "{price} · {count} partes"
+			},
+			"thisOne": "Este: {price}",
+			"again": "De nuevo: {price}"
+		},
+		"shortcut": {
+			"type": "Escribir una descripción",
+			"typeKeys": "{enter} o /",
+			"generateKeep": "Generar / conservar",
+			"discard": "Descartar",
+			"page": "Resultado anterior / siguiente",
+			"before": "Ver la imagen de antes (mantener)"
+		}
+	},
+	"aiPics": {
+		"group": "Imágenes adjuntas",
+		"unreadable": "No se pudo leer esa imagen.",
+		"noRoom": {
+			"one": "Caben {most} imágenes, así que una no se añadió.",
+			"other": "Caben {most} imágenes, así que {count} no se añadieron."
+		},
+		"attached": {
+			"one": "Imagen adjunta",
+			"other": "{count} imágenes adjuntas"
+		},
+		"name": "Imagen {number}",
+		"quoted": "“{note}”",
+		"usedAsLook": "usada como estilo",
+		"usedAsContent": "usada como contenido",
+		"usedAs": "usada como {role}",
+		"notSent": "no se envía: {why}",
+		"captionHint": "Haz clic para decir para qué es",
+		"removeKey": "{del} la quita",
+		"useAs": "Usar la imagen {number} como",
+		"useAsTip": "Usar como",
+		"useAsAbout": "Estilo: dibuja con su estilo · Contenido: dibuja lo que muestra",
+		"role": {
+			"look": "estilo",
+			"content": "contenido"
+		},
+		"captionPlaceholder": "¿Para qué es? (opcional)",
+		"caption": "Nota de la imagen {number}",
+		"remove": "Quitar la imagen {number}",
+		"removeTip": "Quitar",
+		"switched": {
+			"one": "Se cambió a {model} para usar {count} imagen.",
+			"other": "Se cambió a {model} para usar {count} imágenes."
+		},
+		"keepModel": "Seguir con {model}",
+		"notSentAbout": "Las imágenes no se envían",
+		"needs": "Las imágenes necesitan {model}, que no se puede usar aquí.",
+		"needsWhy": "Las imágenes necesitan {model}, que no se puede usar aquí. {why}"
+	},
+	"aiProviderGemini": {
+		"error": {
+			"wontRewrite": "Gemini no quiso reescribir esta descripción.",
+			"outOfRoom": "Gemini se quedó sin espacio antes de terminar la descripción.",
+			"fillBetweenNeeds": "Rellenar intermedios necesita el fotograma siguiente o una imagen en la que terminar.",
+			"apiOff": "Activa la API de Gemini para esta clave.",
+			"websiteLimits": "Usa una clave sin restricciones de sitios web."
+		},
+		"definition": {
+			"keyLabel": "Clave de API",
+			"notice": "Las imágenes de Gemini llevan la marca de agua invisible SynthID de Google. Los modelos de imagen necesitan facturación en el proyecto de Google Cloud de tu clave; Google no usa las solicitudes de pago para mejorar sus productos.",
+			"tagline": "Imágenes generales, convertidas a píxeles"
+		},
+		"model": {
+			"costHint": "Lo cobra Google",
+			"description": "Imágenes generales, convertidas a píxeles."
+		},
+		"pictures": {
+			"as": {
+				"reference": "Referencia"
+			},
+			"note": "Aquí no se pueden usar imágenes."
+		}
+	},
+	"aiProviderOpenai": {
+		"error": {
+			"wontRewrite": "{provider} no quiso reescribir esta descripción.",
+			"outOfRoom": "{provider} se quedó sin espacio antes de terminar la descripción.",
+			"fillBetweenNeeds": "Rellenar intermedios necesita el fotograma siguiente o una imagen en la que terminar.",
+			"verifyOrganization": "Verifica tu organización de {provider} para usar este modelo e inténtalo de nuevo."
+		},
+		"definition": {
+			"keyLabel": "Clave de API",
+			"notice": "OpenAI puede conservar las solicitudes durante poco tiempo para detectar abusos.",
+			"tagline": "Imágenes generales, convertidas a píxeles"
+		},
+		"model": {
+			"costHint": "Lo cobra OpenAI",
+			"description": "Imágenes generales, convertidas a píxeles."
+		},
+		"pictures": {
+			"as": {
+				"reference": "Referencia"
+			},
+			"note": "Aquí no se pueden usar imágenes."
+		},
+		"tier": {
+			"best": "Máxima",
+			"better": "Mejor",
+			"fast": "Rápida"
+		}
+	},
+	"aiProviderPixellab": {
+		"error": {
+			"tooLarge": "PixelLab puede cambiar hasta {width} × {height} píxeles de una vez. Selecciona un área más pequeña.",
+			"tooLargeArea": "PixelLab puede cambiar hasta {area} píxeles de una vez, por ejemplo {side} × {side}. Selecciona un área más pequeña.",
+			"tooLargeFrames": "PixelLab puede cambiar hasta {area} píxeles de una vez entre todos los fotogramas, por ejemplo {side} × {side}. Selecciona un área más pequeña.",
+			"frameLimit": {
+				"one": "Con este tamaño, PixelLab puede trabajar como máximo con {count} fotograma a la vez.",
+				"other": "Con este tamaño, PixelLab puede trabajar como máximo con {count} fotogramas a la vez."
+			},
+			"needsImage": "Esto necesita una imagen sobre la que trabajar.",
+			"needsFrames": "Esto necesita fotogramas sobre los que trabajar.",
+			"needsTwoFrames": "Esto necesita al menos dos fotogramas.",
+			"promptTooLong": {
+				"one": "Usa como máximo {count} carácter.",
+				"other": "Usa como máximo {count} caracteres."
+			},
+			"paletteEmpty": "Tu paleta aún no tiene colores. Añade algunos o elige la opción Elegir un número.",
+			"unzoomTooSmall": "Corregir pixel art ampliado necesita un área de al menos 256 × 256 píxeles, con 32 píxeles o más por lado. Selecciona un área más grande o usa un lienzo más grande.",
+			"fillBetweenNeeds": "Rellenar intermedios necesita este fotograma y el siguiente.",
+			"jobLost": "PixelLab perdió el rastro de este trabajo. Inténtalo de nuevo.",
+			"jobFailed": "PixelLab no pudo terminar esto: {reason}",
+			"cantEnhance": "PixelLab no puede mejorar la descripción para esto."
+		},
+		"warning": {
+			"background": "PixelLab no puede hacer transparente el fondo con este tamaño.",
+			"backgroundRemoved": "PixelLab no puede hacer transparente el fondo con este tamaño, así que lo quitó Pixiful.",
+			"backgroundRemovedPartly": "PixelLab no puede hacer transparente el fondo con este tamaño, así que Pixiful lo quitó donde pudo.",
+			"backgroundKept": "PixelLab no puede hacer transparente el fondo con este tamaño, así que se dejó.",
+			"frames": {
+				"one": "Con este tamaño, PixelLab puede hacer como máximo {count} fotograma.",
+				"other": "Con este tamaño, PixelLab puede hacer como máximo {count} fotogramas."
+			}
+		},
+		"account": {
+			"credits": "${credits} de crédito",
+			"generations": {
+				"one": "Queda {generations} generación",
+				"other": "Quedan {generations} generaciones"
+			},
+			"both": {
+				"one": "${credits} de crédito · queda {generations} generación",
+				"other": "${credits} de crédito · quedan {generations} generaciones"
+			}
+		},
+		"action": {
+			"animate": {
+				"description": "Usa esta imagen como primer fotograma y añade los fotogramas nuevos al final.",
+				"label": "Darle movimiento",
+				"promptHint": "Cómo se mueve, por ejemplo “caminando”"
+			},
+			"animateLong": {
+				"description": "Usa esta imagen como primer fotograma y añade hasta 40 fotogramas nuevos al final. Es una beta de PixelLab que puede requerir un plan de pago.",
+				"label": "Darle movimiento",
+				"promptHint": "Cómo se mueve, por ejemplo “blandiendo una espada”"
+			},
+			"cleanUp": {
+				"description": "Quita los píxeles sueltos y borrosos y define mejor los bordes.",
+				"label": "Limpiar"
+			},
+			"copyLook": {
+				"description": "Redibuja la capa en los demás fotogramas para que se parezca a este, conservando sus poses donde puede.",
+				"label": "Copiar el aspecto a todos los fotogramas",
+				"promptHint": "Algo que tener en cuenta (opcional)"
+			},
+			"editFrames": {
+				"description": "Aplica el mismo cambio a la capa en todos los fotogramas.",
+				"label": "Editar todos los fotogramas",
+				"promptHint": "Qué cambiar, por ejemplo “ponle una bufanda roja”"
+			},
+			"fillBetween": {
+				"description": "Dibuja fotogramas nuevos entre este fotograma y el siguiente: 14 para imágenes de hasta 64 píxeles, 2 para las más grandes.",
+				"label": "Rellenar intermedios",
+				"promptHint": "Qué pasa entre ellos, por ejemplo “saltando”"
+			},
+			"matchStyle": {
+				"description": "Dibuja algo nuevo con el estilo de la imagen, en una capa nueva.",
+				"label": "Dibujar con este estilo",
+				"promptHint": "Qué dibujar con este estilo"
+			},
+			"normalMap": {
+				"description": "Crea el mapa de iluminación que usa un motor de juegos para iluminar este sprite. Va en una capa nueva.",
+				"label": "Crear un mapa de normales"
+			},
+			"pixelate": {
+				"description": "Convierte una pintura o una foto en pixel art.",
+				"label": "Convertir en pixel art"
+			},
+			"pixelatePro": {
+				"description": "Convierte una pintura o una foto en pixel art, con el tamaño de píxel que le parezca mejor.",
+				"label": "Convertir en pixel art",
+				"promptHint": "Pista de estilo (opcional), por ejemplo “sombreado suave”"
+			},
+			"reduceColors": {
+				"description": "Redibuja la imagen con menos colores.",
+				"label": "Reducir colores"
+			},
+			"reduceColorsFrames": {
+				"description": "Redibuja la capa en todos los fotogramas con menos colores, todos con la misma paleta.",
+				"label": "Reducir colores en todos los fotogramas"
+			},
+			"removeBackground": {
+				"description": "Hace transparente el fondo.",
+				"label": "Quitar el fondo"
+			},
+			"resize": {
+				"description": "Redibuja la figura con otro tamaño.",
+				"label": "Redibujar con otro tamaño",
+				"promptHint": "Describe la figura, por ejemplo “caballero con espada”"
+			},
+			"rotate": {
+				"description": "Redibuja la figura mirando hacia otro lado.",
+				"label": "Girar hacia"
+			},
+			"rotations": {
+				"description": "Dibuja la figura mirando en las ocho direcciones y las añade como fotogramas nuevos al final.",
+				"label": "Girar en 8 direcciones",
+				"promptHint": "Describe la figura (opcional)"
+			},
+			"unzoom": {
+				"description": "Encuentra la cuadrícula de píxeles real de un pixel art ampliado y lo redibuja limpio, sobre fondo blanco.",
+				"label": "Corregir pixel art ampliado"
+			}
+		},
+		"definition": {
+			"costHint": "≈ $0.006–0.02 por imagen",
+			"keyLabel": "Clave de API",
+			"notice": "Los resultados también pueden aparecer en tu galería de PixelLab.",
+			"tagline": "Hecho para pixel art"
+		},
+		"direction": {
+			"automatic": "Automática",
+			"down": "Abajo",
+			"downLeft": "Abajo a la izquierda",
+			"downRight": "Abajo a la derecha",
+			"left": "Izquierda",
+			"right": "Derecha",
+			"up": "Arriba",
+			"upLeft": "Arriba a la izquierda",
+			"upRight": "Arriba a la derecha"
+		},
+		"enhance": {
+			"costHint": "menos de 0.1¢"
+		},
+		"enhanceMove": {
+			"costHint": "unos 0.1¢"
+		},
+		"model": {
+			"best": {
+				"costHint": "≈ $0.08–0.15 por ejecución",
+				"description": "El mayor detalle, y el más lento. Un sprite nuevo pequeño llega con muchas opciones para elegir.",
+				"label": "Máximo"
+			},
+			"better": {
+				"costHint": "≈ $0.02–0.04 por imagen",
+				"description": "Detalle más limpio, hasta 256 píxeles. También se guarda en tu galería de PixelLab.",
+				"label": "Mejor"
+			},
+			"fast": {
+				"costHint": "≈ $0.006–0.02 por imagen",
+				"description": "Rápido y económico, hasta 768 píxeles.",
+				"label": "Rápido"
+			}
+		},
+		"option": {
+			"colorLimit": {
+				"choice": {
+					"noLimit": "Sin límite"
+				},
+				"hint": "El resultado tendrá como máximo esta cantidad de colores.",
+				"label": "Límite de colores"
+			},
+			"colors": {
+				"choice": {
+					"automatic": "Automático",
+					"keepAll": "Conservar todos"
+				},
+				"hint": "Conservar todos mantiene cada color que produce la reducción.",
+				"label": "Colores"
+			},
+			"colorsToUse": {
+				"choice": {
+					"automatic": "Automático",
+					"myPalette": "Mi paleta",
+					"pickANumber": "Elegir un número"
+				},
+				"hint": "Mi paleta usa solo los colores de tu paleta.",
+				"label": "Colores que usar"
+			},
+			"detail": {
+				"choice": {
+					"automatic": "Automático",
+					"detailed": "Detallado",
+					"medium": "Medio",
+					"simple": "Simple"
+				},
+				"label": "Detalle"
+			},
+			"detailedEdges": {
+				"hint": "Más lento; mejor para fondos recargados.",
+				"label": "Bordes detallados"
+			},
+			"dithering": {
+				"choice": {
+					"none": "Ninguno"
+				},
+				"label": "Tramado"
+			},
+			"ditheringStrength": {
+				"label": "Intensidad del tramado"
+			},
+			"facing": {
+				"hint": "Hacia dónde mira la figura.",
+				"label": "Orientación"
+			},
+			"facingNow": {
+				"label": "Orientación actual"
+			},
+			"frames": {
+				"label": "Fotogramas"
+			},
+			"gameEngine": {
+				"hint": "Phaser usa los mismos mapas que Godot y Unity.",
+				"label": "Motor de juego"
+			},
+			"height": {
+				"label": "Alto"
+			},
+			"keepItsColors": {
+				"hint": "Se ciñe a los colores que ya hay en la capa.",
+				"label": "Conservar sus colores"
+			},
+			"newView": {
+				"label": "Vista nueva"
+			},
+			"numberOfColors": {
+				"label": "Número de colores"
+			},
+			"outline": {
+				"choice": {
+					"automatic": "Automático",
+					"blackOutline": "Contorno negro",
+					"coloredOutline": "Contorno de color",
+					"noOutline": "Sin contorno",
+					"softOutline": "Contorno suave"
+				},
+				"label": "Contorno"
+			},
+			"pictureShows": {
+				"choice": {
+					"automatic": "Automático",
+					"character": "Personaje",
+					"interface": "Interfaz",
+					"isometric": "Isométrico",
+					"object": "Objeto",
+					"sideView": "Vista lateral",
+					"topDownMap": "Mapa cenital"
+				},
+				"hint": "Indícalo para dibujos de vista lateral, isométricos y de interfaz.",
+				"label": "La imagen muestra"
+			},
+			"pixelSize": {
+				"choice": {
+					"1Pixel": "1 píxel",
+					"2Pixels": "2 píxeles",
+					"4Pixels": "4 píxeles",
+					"8Pixels": "8 píxeles"
+				},
+				"hint": "Cuántos píxeles del lienzo ocupa cada píxel nuevo.",
+				"label": "Tamaño de píxel"
+			},
+			"quality": {
+				"choice": {
+					"detailed": "Detallada",
+					"fast": "Rápida"
+				},
+				"hint": "Detallada planifica la forma de cada parte y cuesta 5 veces más.",
+				"label": "Calidad"
+			},
+			"stayCloseToTheOriginal": {
+				"label": "Mantenerse fiel al original"
+			},
+			"strength": {
+				"choice": {
+					"medium": "Media",
+					"strong": "Fuerte",
+					"subtle": "Sutil"
+				},
+				"hint": "Cuanto más fuerte, más píxeles se redibujan.",
+				"label": "Intensidad"
+			},
+			"turnToFace": {
+				"label": "Girar hacia"
+			},
+			"view": {
+				"hint": "El ángulo de la cámara.",
+				"label": "Vista"
+			},
+			"viewNow": {
+				"label": "Vista actual"
+			},
+			"width": {
+				"label": "Ancho"
+			}
+		},
+		"pictures": {
+			"as": {
+				"content": "Contenido",
+				"context": "Contexto",
+				"look": "Estilo",
+				"reference": "Referencia",
+				"restyle": "Nuevo estilo"
+			},
+			"endFrame": {
+				"as": "Final",
+				"use": "el fotograma final"
+			},
+			"lastFrame": {
+				"as": "Último fotograma",
+				"use": "el último fotograma"
+			},
+			"note": "Rápido no puede usar imágenes al cambiar un dibujo. Mejor admite una; Máximo, hasta 4."
+		},
+		"tier": {
+			"best": {
+				"label": "Máximo"
+			},
+			"better": {
+				"label": "Mejor"
+			},
+			"fast": {
+				"label": "Rápido"
+			}
+		},
+		"view": {
+			"automatic": "Automática",
+			"highTopDown": "Cenital alta",
+			"side": "Lateral",
+			"topDown": "Cenital"
+		}
+	},
+	"aiSetup": {
+		"title": {
+			"generate": "Generar con IA",
+			"providers": "Proveedores de IA",
+			"removeAll": "¿Quitar todas las claves?"
+		},
+		"intro": "Describe algo y la IA lo dibuja. Deshacer recupera lo que había.",
+		"providerLegend": "Proveedor que usar",
+		"status": {
+			"ready": "Listo",
+			"unset": "Sin configurar",
+			"rejected": "Rechazada",
+			"newRejected": "Clave nueva rechazada"
+		},
+		"keyLabel": "Clave de API de {provider}",
+		"placeholder": {
+			"new": "Pega tu clave de API",
+			"replace": "Pega una clave de API nueva para reemplazarla"
+		},
+		"remember": "Recordar en este dispositivo",
+		"risk": "Cualquiera que use este perfil del navegador puede usar la clave y ver tus descripciones recientes. Puedes quitarla aquí cuando quieras.",
+		"kept": {
+			"device": "La clave se guarda en este dispositivo hasta que la quites. Tus descripciones recientes también se guardan.",
+			"session": "La clave se guarda hasta que cierres esta pestaña. Tus descripciones recientes también se guardan.",
+			"page": "La clave se guarda hasta que cierres esta página. Tus descripciones recientes también se guardan."
+		},
+		"notSaved": "No se pudo guardar en este dispositivo; se conserva para esta pestaña.",
+		"notice": "Tu descripción, las imágenes que adjuntes y los píxeles que se van a cambiar van directamente de este navegador a <b>{origin}</b>. {provider} cobra a tu propia cuenta según <a>sus condiciones</a>. Pixiful no está afiliado a {provider}.",
+		"links": {
+			"getKey": "Obtener una clave",
+			"terms": "Condiciones",
+			"privacy": "Privacidad"
+		},
+		"saved": {
+			"endsIn": "Guardada · termina en …{suffix}",
+			"session": "Guardada para esta sesión",
+			"remove": "Quitar"
+		},
+		"keyRemoved": "Clave de {provider} quitada",
+		"keysRemoved": "Claves quitadas.",
+		"confirm": "Esto quita de este navegador todas las claves guardadas, tus descripciones recientes y tus preferencias de IA. Los resultados que conservaste siguen en tu dibujo.",
+		"action": {
+			"removeAll": "Quitar todas las claves…",
+			"cancel": "Cancelar",
+			"check": "Comprobar y guardar",
+			"done": "Listo",
+			"saveAndGenerate": "Guardar y generar",
+			"checking": "Comprobando…",
+			"remove": "Quitar"
+		},
+		"error": {
+			"empty": "Primero pega una clave de API.",
+			"characters": "Esa clave tiene caracteres que no pueden ser correctos. Pégala de nuevo.",
+			"format": "Eso no parece una clave de API de {provider}.",
+			"rejected": "Esa clave de API no funcionó con {provider}.",
+			"rejectedNew": "Esa clave de API nueva no funcionó con {provider}. Se conserva la clave guardada.",
+			"check": "No se pudo comprobar la clave de API con {provider}.",
+			"savedKept": "{message} Se conserva la clave guardada."
+		}
+	}
+}

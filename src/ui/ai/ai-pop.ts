@@ -7,8 +7,9 @@
  */
 import type { AiActionInfo, AiModelInfo, AiOptionInfo, AiProviderDefinition } from "../../ai/types.js";
 import { h, tip, icon } from "./ai-kit.js";
-import type { AiHost } from "./ai-surface.js";
+import type { AiHost, SetupKind } from "./ai-surface.js";
 import { oneClick } from "./ai-hints.js";
+import type { MessageKey } from "../i18n.js";
 
 /** Its styles, adopted by the surface when this part loads. */
 export const POP_CSS = /* css */ `
@@ -79,7 +80,7 @@ export interface PopSurface {
   readonly pop: HTMLElement | null;
   readonly runtime: unknown;
   readonly catalog: ReadonlyArray<{ def: AiProviderDefinition; models: readonly AiModelInfo[] }>;
-  readonly broken: ReadonlyArray<{ text: string }>;
+  readonly broken: ReadonlyArray<{ text: () => string }>;
   readonly hostOnly: boolean;
   readonly choice: Choice | null;
   readonly action: AiActionInfo | null;
@@ -107,7 +108,7 @@ export interface PopSurface {
   tierChoices(def?: AiProviderDefinition): { byModel: boolean; list: TierChoice[] } | null;
   /** Why a model can't use the pictures attached when another can (shown disabled), else null. */
   picsWhy(c: Choice): string | null;
-  setup(initial?: AiProviderDefinition, title?: string): void;
+  setup(initial?: AiProviderDefinition, kind?: SetupKind): void;
   renderBar(): void;
   renderPop(): void;
 }
@@ -118,6 +119,9 @@ const GROUPS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["Redraw", ["rotate", "resize", "match-style"]],
   ["Frames", ["animate", "rotations", "edit-frames"]],
 ];
+
+/** What each group is called (the names above are ids: a provider's `group` holds one). */
+const GROUP_KEYS: Readonly<Record<string, MessageKey>> = { Fix: "ai.pop.group.fix", Redraw: "ai.pop.group.redraw", Frames: "ai.pop.group.frames", Other: "ai.pop.group.ungrouped" };
 
 function actionGroup(a: AiActionInfo): string {
   return (GROUPS.find(([g]) => g === a.group) ?? GROUPS.find(([, ids]) => ids.includes(a.id)))?.[0] ?? (a.output === "frames" || a.input === "frames" ? "Frames" : "Redraw");
@@ -160,7 +164,12 @@ export function renderPop(s: PopSurface): void {
   const focused = s.root().activeElement as HTMLElement | null;
   const focusedLabel = focused?.getAttribute("aria-label");
   const focusedId = focused && pop.contains(focused) ? focused.id : "";
-  const out: Array<HTMLElement | null> = [h("span", { class: "tool-name" }, "Generate")];
+  const { t, field } = s.host;
+  /** A model's, action's, option's or choice's name, in the editor's language where the provider names a message for it. */
+  const name = (x: { readonly label: string; readonly keys?: Readonly<Record<string, string>> }) => field(x, "label");
+  /** Its description or hint, the same way; undefined when it has none. */
+  const about = <F extends "description" | "hint">(x: { readonly keys?: Readonly<Record<string, string>> } & Readonly<Partial<Record<F, string>>>, f: F) => (x[f] === undefined ? undefined : field(x, f));
+  const out: Array<HTMLElement | null> = [h("span", { class: "tool-name" }, t("ai.generate"))];
   /** A plain line read with a row (its description, or why it can't run), as the tip says it. */
   const said = (text: string | null | undefined) => {
     if (!text) return null;
@@ -185,14 +194,15 @@ export function renderPop(s: PopSurface): void {
       h("span", { class: "ai-more-chevron", html: icon("chevronDown") }));
   /** A description and its price on one line, without ". ·". */
   const line = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(" · ").replace(". ·", " ·");
-  if (!s.runtime) out.push(h("p", { class: "ai-note" }, "Getting ready…"));
-  else if (!s.catalog.length) out.push(h("p", { class: "ai-note" }, s.broken[0]?.text ?? (s.hostOnly ? "AI isn't available right now." : "Add a key to start.")));
+  if (!s.runtime) out.push(h("p", { class: "ai-note" }, t("ai.gettingReady")));
+  else if (!s.catalog.length) out.push(h("p", { class: "ai-note" }, s.broken[0]?.text() ?? t(s.hostOnly ? "ai.unavailable" : "ai.pop.addKey")));
   else {
     // Settings first: the model, listed flat per provider in their order, then its options and Colors.
     const c = s.choice;
-    const one = s.catalog.length === 1 && s.catalog[0]!.models.length > 1 && short(s.catalog[0]!.models.map((m) => m.label));
+    const one = s.catalog.length === 1 && s.catalog[0]!.models.length > 1 && short(s.catalog[0]!.models.map(name));
     const p = s.fee(null);
-    const about = c ? h("p", { class: "ai-about", id: "ai-model-about" }, line(c.model.description, p ? `${p}${c.def.costLabel ? "" : " per run"}` : c.model.costHint)) : null;
+    const chosen = c ? h("p", { class: "ai-about", id: "ai-model-about" }, line(about(c.model, "description"),
+      p ? (c.def.costLabel ? p : t("aiHints.cost.perRun", { price: p })) : c.model.costHint === undefined ? undefined : field(c.model, "costHint"))) : null;
     /** Tiers side by side ("Fast | Better | Best"), as every tool's segments are; merged where they run the same. */
     const seg = (id: string, title: string, list: readonly TierChoice[], kind: string) =>
       h("div", { class: "op-row" }, h("span", { class: "ai-section", id }, title), h("span", { class: "op-ctl" },
@@ -203,13 +213,13 @@ export function renderPop(s: PopSurface): void {
     const first = s.catalog.length === 1 ? s.tierChoices(s.catalog[0]!.def) : null;
     if (first?.byModel) {
       // One provider whose models are its tiers: one choice per tier that runs something different (none when all run the same).
-      if (first.list.length > 1) out.push(seg("ai-models", "Model", first.list, "model"));
-      out.push(about);
+      if (first.list.length > 1) out.push(seg("ai-models", t("ai.pop.model"), first.list, "model"));
+      out.push(chosen);
     } else if (one) {
       const { def, models } = s.catalog[0]!;
-      out.push(seg("ai-models", "Model", models.map((m) => ({ label: m.label, checked: c?.model === m, fee: line(m.description, s.fee(null, { def, model: m })), why: null, hint: s.picsWhy({ def, model: m }), pick: () => s.choose({ def, model: m }) })), "model"), about);
+      out.push(seg("ai-models", t("ai.pop.model"), models.map((m) => ({ label: name(m), checked: c?.model === m, fee: line(about(m, "description"), s.fee(null, { def, model: m })), why: null, hint: s.picsWhy({ def, model: m }), pick: () => s.choose({ def, model: m }) })), "model"), chosen);
     } else {
-      out.push(h("div", { class: "ai-section", id: "ai-models" }, "Model"));
+      out.push(h("div", { class: "ai-section", id: "ai-models" }, t("ai.pop.model")));
       const group = h("div", { role: "radiogroup", "aria-labelledby": "ai-models", class: "ai-pop", "data-choice": "model" });
       for (const { def, models } of s.catalog) {
         const tiers = s.tierChoices(def);
@@ -217,75 +227,75 @@ export function renderPop(s: PopSurface): void {
           // A provider whose models are its tiers: a row per tier choice, or one for the provider when they all run the same.
           for (const t of tiers.list) {
             group.append(row(tiers.list.length > 1 ? `${def.label} · ${t.label}` : def.label, tiers.list.length > 1 ? t.checked : c?.def === def, t.hint ?? undefined, t.fee, t.pick, t.why));
-            if (c?.def === def && t.checked && about) group.append(about);
+            if (c?.def === def && t.checked && chosen) group.append(chosen);
           }
           continue;
         }
         for (const m of models) {
-          group.append(row(s.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, c?.def === def && c.model === m, s.picsWhy({ def, model: m }) ?? m.description, s.fee(null, { def, model: m }), () => s.choose({ def, model: m })));
+          group.append(row(s.catalog.length > 1 ? `${def.label} · ${name(m)}` : name(m), c?.def === def && c.model === m, s.picsWhy({ def, model: m }) ?? about(m, "description"), s.fee(null, { def, model: m }), () => s.choose({ def, model: m })));
           // The chosen one says what it gives under it.
-          if (c?.model === m && about) group.append(about);
+          if (c?.model === m && chosen) group.append(chosen);
         }
       }
       out.push(group);
     }
     // A model whose tiers set its options (OpenAI's quality): their own choice under the model.
     const own = s.tierChoices();
-    if (own && !own.byModel && own.list.length > 1) out.push(seg("ai-tiers", "Quality", own.list, "tier"));
+    if (own && !own.byModel && own.list.length > 1) out.push(seg("ai-tiers", t("ai.pop.quality"), own.list, "tier"));
     // Only the options this request sends (a model's style words don't reach a whole-layer edit).
     const modelOptions = s.action ? [] : s.modelOptions();
     if (modelOptions.length) {
       // The model's settings stay folded: most people only describe what they want.
       const open = s.optionsOpen;
-      out.push(fold("ai-options", "Options", open, null, () => { s.optionsOpen = !open; }));
+      out.push(fold("ai-options", t("ai.pop.options"), open, null, () => { s.optionsOpen = !open; }));
       if (open) out.push(optionControls(s, modelOptions, s.modelValues));
     }
     // An action that keeps its own colors (a normal map) has no Colors choice.
-    if (s.action?.palette !== "keep") out.push(h("div", { class: "op-row" }, h("span", { class: "ai-section", id: "ai-colors" }, "Colors"), h("span", { class: "op-ctl" },
+    if (s.action?.palette !== "keep") out.push(h("div", { class: "op-row" }, h("span", { class: "ai-section", id: "ai-colors" }, t("ai.pop.colors")), h("span", { class: "op-ctl" },
       h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "ai-colors" },
-        ...([["document", "My palette", "Snap results to your palette and the art's own colors"], ["keep", "AI's colors", "Keep the colors the AI chose"]] as const).map(([value, text, line]) =>
+        ...([["document", t("ai.pop.myPalette"), t("ai.pop.myPaletteAbout")], ["keep", t("ai.pop.aiColors"), t("ai.pop.aiColorsAbout")]] as const).map(([value, text, line]) =>
           h("button", { type: "button", role: "radio", "aria-checked": String(s.palette === value), "aria-label": text, "data-tip": tip(text, undefined, line),
             onclick: () => void s.setPalette(value) }, text))))));
     // Pictures go with words, or with an action that takes them; a row, so a phone's bar gains no button (paste and drop need none).
-    if (!s.action || s.action.pictures) out.push(h("button", { type: "button", class: "op-act", "aria-label": "Attach picture…", "data-tip": tip("Attach picture…", undefined, "Or paste one into the words, or drop it on the bar"),
-      onclick: () => s.pickPicture() }, h("span", { html: icon("image") }), h("span", {}, "Attach picture…")));
+    if (!s.action || s.action.pictures) out.push(h("button", { type: "button", class: "op-act", "aria-label": t("ai.pop.attach"), "data-tip": tip(t("ai.pop.attach"), undefined, t("ai.pop.attachAbout")),
+      onclick: () => s.pickPicture() }, h("span", { html: icon("image") }), h("span", {}, t("ai.pop.attach"))));
     const actions = s.actions();
     if (actions.length) {
       // More stays folded until asked for: the common case is just a description.
       // Folding only hides the list: the chosen action stays chosen, and the folded row names it.
       const open = s.moreOpen;
-      out.push(h("hr", { class: "ai-sep" }), fold("ai-more", "More", open, open ? null : s.action?.label ?? null, () => { s.moreOpen = !open; }));
+      out.push(h("hr", { class: "ai-sep" }), fold("ai-more", t("ai.pop.more"), open, open || !s.action ? null : name(s.action), () => { s.moreOpen = !open; }));
       if (open) {
         const list = h("div", { role: "group", "aria-labelledby": "ai-more-label", class: "ai-pop" });
-        for (const [name] of [...GROUPS, ["Other"]] as const) {
-          const known = GROUPS.find(([g]) => g === name)?.[1];
-          const members = actions.filter((a) => actionGroup(a) === name)
+        for (const [group] of [...GROUPS, ["Other"]] as const) {
+          const known = GROUPS.find(([g]) => g === group)?.[1];
+          const members = actions.filter((a) => actionGroup(a) === group)
             // Ids the table doesn't know follow the known ones, in the provider's order.
             .sort((x, y) => (known ? (known.indexOf(x.id) >>> 0) - (known.indexOf(y.id) >>> 0) : 0));
           if (!members.length) continue;
-          const gid = `ai-g-${name}`;
+          const gid = `ai-g-${group}`;
           const radios = h("div", { role: "radiogroup", "aria-labelledby": gid, class: "ai-pop" });
           for (const a of members) {
             const p = s.fee(a);
             // No words and no options: the row runs at once (Stop still stops it), at its price.
             // Anything else is chosen first (an ellipsis says so), shows its options, and runs from the bar (L4).
             // One this canvas or box can't take says why in its tip, and does nothing.
-            if (oneClick(a)) radios.append(row(a.label, null, a.description, p, () => s.runNow(a), s.refusal(a)));
+            if (oneClick(a)) radios.append(row(name(a), null, about(a, "description"), p, () => s.runNow(a), s.refusal(a)));
             else {
               const picked = s.action?.id === a.id;
-              radios.append(row(`${a.label}…`, picked, a.description, p, () => s.pickAction(picked ? null : a), s.refusal(a)));
+              radios.append(row(t("ai.action.asks", { action: name(a) }), picked, about(a, "description"), p, () => s.pickAction(picked ? null : a), s.refusal(a)));
               if (picked && a.options?.length) radios.append(optionControls(s, a.options, s.values));
             }
           }
-          list.append(h("div", { class: "ai-section ai-group", id: gid }, name), radios);
+          list.append(h("div", { class: "ai-section ai-group", id: gid }, t(GROUP_KEYS[group]!)), radios);
         }
         out.push(list);
       }
     }
   }
   if (s.runtime && !s.hostOnly) {
-    out.push(h("hr", { class: "ai-sep" }), h("button", { type: "button", class: "op-act", "aria-label": "AI providers…", onclick: () => s.setup(undefined, "AI providers") },
-      h("span", { html: icon("sliders") }), h("span", {}, "AI providers…")));
+    out.push(h("hr", { class: "ai-sep" }), h("button", { type: "button", class: "op-act", "aria-label": t("ai.pop.providers"), onclick: () => s.setup(undefined, "providers") },
+      h("span", { html: icon("sliders") }), h("span", {}, t("ai.pop.providers"))));
   }
   if (s.barInPop) out.splice(1, 0, s.bar);
   pop.replaceChildren(...out.filter((x): x is HTMLElement => !!x));
@@ -302,6 +312,9 @@ export function renderPop(s: PopSurface): void {
 
 function optionControls(s: PopSurface, list: readonly AiOptionInfo[], values: Values): HTMLElement {
   const box = h("div", { class: "ai-opts" });
+  // An option's name, its hint and its choices are the provider's text, in the editor's language where it names messages.
+  const field = s.host.field;
+  const name = (x: { readonly label: string; readonly keys?: Readonly<Record<string, string>> }) => field(x, "label");
   for (const o of list) {
     if (!applies(o, values, list)) continue;
     const value = values[o.id] ?? o.default;
@@ -314,25 +327,25 @@ function optionControls(s: PopSurface, list: readonly AiOptionInfo[], values: Va
     };
     if (o.type === "boolean") {
       const on = value === true;
-      box.append(h("button", { type: "button", class: "op-switch", role: "switch", "aria-checked": String(on), "aria-label": o.label,
+      box.append(h("button", { type: "button", class: "op-switch", role: "switch", "aria-checked": String(on), "aria-label": name(o),
         onclick: () => (set(!on), s.renderPop()) },
-        h("span", { class: "op-text" }, h("span", { class: "op-label" }, o.label), o.hint ? h("span", { class: "op-about" }, o.hint) : null),
+        h("span", { class: "op-text" }, h("span", { class: "op-label" }, name(o)), o.hint ? h("span", { class: "op-about" }, field(o, "hint")) : null),
         h("span", { class: "sw", "aria-hidden": "true" })));
       continue;
     }
     let control: HTMLElement;
     if (o.type === "choice" && o.choices) {
       // Up to three short choices side by side; longer words ("High top-down") get a menu, never a wrapped button.
-      if (short(o.choices.map((c) => c.label))) {
-        control = h("div", { class: "seg", role: "radiogroup", "aria-label": o.label }, ...o.choices.map((c) =>
-          h("button", { type: "button", role: "radio", "aria-checked": String(c.value === value), "aria-label": c.label, onclick: () => (set(c.value), s.renderPop()) }, c.label)));
+      if (short(o.choices.map(name))) {
+        control = h("div", { class: "seg", role: "radiogroup", "aria-label": name(o) }, ...o.choices.map((c) =>
+          h("button", { type: "button", role: "radio", "aria-checked": String(c.value === value), "aria-label": name(c), onclick: () => (set(c.value), s.renderPop()) }, name(c))));
       } else {
-        const select = h("select", { "aria-label": o.label }, ...o.choices.map((c) => h("option", { value: c.value, selected: c.value === value }, c.label)));
+        const select = h("select", { "aria-label": name(o) }, ...o.choices.map((c) => h("option", { value: c.value, selected: c.value === value }, name(c))));
         select.addEventListener("change", () => set(select.value));
         control = h("span", { class: "select-box" }, select, h("span", { class: "dropdown-chevron", "aria-hidden": "true", html: icon("chevronDown") }));
       }
     } else {
-      const input = h("input", { type: o.type === "number" ? "number" : "text", "aria-label": o.label, value: value === undefined ? "" : String(value),
+      const input = h("input", { type: o.type === "number" ? "number" : "text", "aria-label": name(o), value: value === undefined ? "" : String(value),
         min: o.min, max: o.max, step: o.step });
       input.addEventListener("change", () => {
         if (o.type !== "number") return set(input.value);
@@ -345,8 +358,8 @@ function optionControls(s: PopSurface, list: readonly AiOptionInfo[], values: Va
       });
       control = input;
     }
-    box.append(h("div", { class: "op-row" }, h("span", { class: "op-label" }, o.label), h("span", { class: "op-ctl" }, control)));
-    if (o.hint) box.append(h("div", { class: "ai-opt-hint" }, o.hint));
+    box.append(h("div", { class: "op-row" }, h("span", { class: "op-label" }, name(o)), h("span", { class: "op-ctl" }, control)));
+    if (o.hint) box.append(h("div", { class: "ai-opt-hint" }, field(o, "hint")));
   }
   return box;
 }

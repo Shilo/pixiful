@@ -1,0 +1,908 @@
+{
+	"ai": {
+		"generate": "生成",
+		"gettingReady": "正在准备…",
+		"unavailable": "AI 目前不可用。",
+		"needsKey": "使用“生成”前，需要先添加 AI 密钥。",
+		"noModels": "{provider} 目前没有可用的模型。",
+		"staleDoc": "已打开另一幅画作，所以 AI 结果被丢弃了。",
+		"noChanges": "没有可保留的更改。",
+		"undo": "撤销",
+		"show": "查看",
+		"deselect": "取消选择",
+		"onLayer": "图层：{layer}",
+		"start": {
+			"failed": "AI 无法启动。",
+			"failedWhy": "AI 无法启动。{reason}",
+			"retry": "重试"
+		},
+		"words": {
+			"cut": "提示词已在 {max} 个字符处截断。"
+		},
+		"go": {
+			"generate": "生成",
+			"apply": "应用",
+			"generatePriced": "生成，{price}",
+			"applyPriced": "应用，{price}",
+			"generateParts": {
+				"other": "生成，{price}，分 {count} 部分运行"
+			},
+			"applyParts": {
+				"other": "应用，{price}，分 {count} 部分运行"
+			}
+		},
+		"stop": {
+			"label": "停止",
+			"about": "服务商仍可能收费"
+		},
+		"again": {
+			"label": "再试一次",
+			"priced": "再试一次，{price}",
+			"retryIn": "{seconds} s 后重试",
+			"retryInPriced": "{seconds} s 后重试，{price}",
+			"noWords": "再运行一次",
+			"sameWords": "用相同的提示词再出一个结果",
+			"sameSettings": "用这些设置再运行一次"
+		},
+		"action": {
+			"label": "操作：{action}",
+			"clear": "清除：{action}",
+			"clearTip": "清除",
+			"clearAbout": "回到“按提示词绘制”",
+			"asks": "{action}…"
+		},
+		"fix": {
+			"key": "修正密钥",
+			"signIn": "登录",
+			"open": "打开 {provider}",
+			"details": "详情",
+			"useModel": "改用“{model}”",
+			"shrink": "缩小选框",
+			"shrinkAbout": "缩小到 {width} × {height}，这是此操作能处理的最大尺寸",
+			"newLayer": "使用新图层",
+			"unlockLayer": "解锁图层",
+			"showLayer": "显示图层"
+		},
+		"float": {
+			"problem": "问题",
+			"note": "提示"
+		},
+		"dot": {
+			"name": "工具选项",
+			"set": "生成 · {settings}"
+		},
+		"changed": {
+			"off": "{option}：关",
+			"value": "{option} {value}"
+		},
+		"rail": {
+			"working": "生成（进行中）",
+			"workingFor": "生成（进行中，{time}）",
+			"ready": "生成（结果已就绪）"
+		},
+		"announce": {
+			"focus": "生成。按 {enter} 开始描述。",
+			"keys": "{enter} 保留，{delete} 放弃。",
+			"generating": "正在用 {provider} 生成",
+			"resultReady": "第 {number} 个结果，共 {total} 个。{enter} 保留，{delete} 放弃。",
+			"framesReady": {
+				"other": "{count} 帧已就绪。{enter} 保留，{delete} 放弃。"
+			},
+			"readyElsewhere": "AI 结果已就绪",
+			"emptyLeftOut": {
+				"other": "{total} 个结果中有 {count} 个是空的，已略去。"
+			}
+		},
+		"queue": {
+			"ordinalOne": "排在第 {place} 位",
+			"ordinalTwo": "排在第 {place} 位",
+			"ordinalFew": "排在第 {place} 位",
+			"ordinalOther": "排在第 {place} 位",
+			"waiting": "正在排队"
+		},
+		"run": {
+			"slow": "比平时慢",
+			"longer": "{time} · 比平时慢",
+			"usually": "{time} · 通常约 {usual}",
+			"preview": "{time} · 预览"
+		},
+		"scope": {
+			"new": "新内容",
+			"drawsNew": "画出新的内容",
+			"changesBox": "更改选框内的内容，{width} × {height}",
+			"changesLayer": "更改“{layer}”",
+			"picture": "整幅画面",
+			"changesPicture": "更改整幅画面"
+		},
+		"results": {
+			"group": "结果",
+			"at": "第 {number} 个结果，共 {total} 个",
+			"of": "{number} / {total}",
+			"number": "结果 {number}",
+			"count": "第 {number} 个结果，共 {total} 个，显示全部",
+			"showAll": "显示全部结果",
+			"showAllAbout": "按住可查看之前的画面",
+			"previous": "上一个结果",
+			"next": "下一个结果",
+			"reword": "修改提示词",
+			"rewordAbout": "结果会保留",
+			"before": "之前的画面",
+			"beforeKey": "按住 {key}",
+			"beforeAbout": "按住可查看没有结果时的画面",
+			"discard": "放弃",
+			"discardAbout": "撤销可以找回",
+			"discarded": {
+				"other": "已放弃结果"
+			},
+			"drawing": "正在绘制…"
+		},
+		"frames": {
+			"group": "帧",
+			"count": {
+				"other": "{count} 帧"
+			},
+			"at": "第 {number} 帧，共 {total} 帧",
+			"play": "播放",
+			"pause": "暂停",
+			"loopAbout": "循环播放新的帧",
+			"playing": "正在播放",
+			"paused": "已暂停在第 {number} 帧，共 {total} 帧",
+			"changes": {
+				"other": "更改 {count} 帧"
+			},
+			"changesAll": {
+				"other": "更改全部 {count} 帧"
+			},
+			"adds": {
+				"other": "在第 {after} 帧之后添加 {count} 帧"
+			}
+		},
+		"keep": {
+			"label": "保留",
+			"addFrames": {
+				"other": "添加 {count} 帧"
+			},
+			"addShort": "加 {count} 帧",
+			"newLayer": "已添加为新图层",
+			"withWarning": "{label}。{warning}"
+		},
+		"enhance": {
+			"label": "优化提示词",
+			"stop": "停止优化",
+			"stopAbout": "提示词保持原样",
+			"working": "正在优化提示词… 按 {esc} 停止。",
+			"needWords": "请先输入一些提示词",
+			"cantAction": "{provider} 无法为“{action}”优化提示词",
+			"cantThis": "{provider} 无法为此操作优化提示词",
+			"already": "已经优化过。修改提示词后可再次优化",
+			"sends": "会把你的提示词发送给 {provider}",
+			"sendsArt": "会把你的提示词和作品发送给 {provider}",
+			"dropped": "提示词的用途变了，所以改写的内容被丢弃了",
+			"shortened": {
+				"other": "已缩短到 {count} 个字符以内"
+			},
+			"done": "提示词已优化",
+			"stopped": "已停止优化。提示词保持原样。"
+		},
+		"tier": {
+			"notHere": "此处不可用。",
+			"cantRun": "无法在此处运行。"
+		},
+		"failure": {
+			"auth": "{provider} 没有接受这个密钥。请在“AI 服务商”中检查。",
+			"forbidden": "你的 {provider} 账户还不能使用此模型。",
+			"quota": "你的 {provider} 账户余额不足。请在 {provider} 账户中充值后重试。",
+			"rateLimitIn": {
+				"other": "{provider} 正忙，或者你已达到它的请求频率上限。请在 {count} 秒后重试。"
+			},
+			"rateLimitLater": "{provider} 正忙，或者你已达到它的请求频率上限。请稍后重试。",
+			"rateLimitWait": "{provider} 正忙，或者你已达到它的请求频率上限。请在 {seconds} s 后重试。",
+			"rateLimitNow": "{provider} 正忙，或者你已达到它的请求频率上限。请重试。",
+			"refused": "{provider} 拒绝了这段提示词或这张图片。请换一种说法。",
+			"tooLargeLimit": "使用 {model} 时，一次最多可更改 {width} × {height} 像素。请选择更小的区域。",
+			"tooLarge": "{provider} 无法一次更改这么大的区域。请选择更小的区域。",
+			"unsupportedModel": "“{model}”做不了这件事。请选择其他模型。",
+			"unsupported": "此模型做不了这件事。请选择其他模型。",
+			"invalid": "{provider} 无法处理此请求。请换一种说法或换一个模型。",
+			"network": "无法连接 {provider}。请检查网络连接。",
+			"networkKey": "无法连接 {provider}。请检查网络连接；如果问题一直出现，请在“AI 服务商”中检查密钥。",
+			"timeout": "{provider} 用时太长，Pixiful 已停止等待。{provider} 仍可能为此请求收费。",
+			"cancelled": "已停止。{provider} 仍可能为此请求收费。",
+			"badResponse": "{provider} 没有返回可用的图片。请重试。",
+			"policy": "此应用未允许此更改。",
+			"memory": "此更改会占用过多内存。",
+			"busy": "已在生成中",
+			"empty": "结果是空的。请重试或换一种说法。",
+			"unknown": "{provider} 没有完成。请过一分钟再试。",
+			"withCost": "{message}花费了 {cost}。",
+			"withTip": "{message}{tip}"
+		},
+		"pop": {
+			"addKey": "添加密钥即可开始。",
+			"model": "模型",
+			"quality": "质量",
+			"options": "选项",
+			"colors": "颜色",
+			"myPalette": "我的调色板",
+			"myPaletteAbout": "让结果的颜色贴合你的调色板和作品已有的颜色",
+			"aiColors": "AI 的颜色",
+			"aiColorsAbout": "保留 AI 选择的颜色",
+			"attach": "附加图片…",
+			"attachAbout": "也可以把图片粘贴到提示词里，或拖到输入栏上",
+			"more": "更多",
+			"providers": "AI 服务商…",
+			"group": {
+				"fix": "修复",
+				"redraw": "重绘",
+				"frames": "帧",
+				"ungrouped": "其他"
+			}
+		}
+	},
+	"aiCore": {
+		"warning": {
+			"resized": "{provider} 返回的是 {gotWidth}×{gotHeight}，而不是 {width}×{height}，所以 Pixiful 对它做了缩放。",
+			"noBackground": "没有可移除的纯色背景。",
+			"notSupported": "此模型不支持：{feature}。",
+			"generic": "模型返回了一条警告。",
+			"moved": "AI 开始后图层发生了变化，所以结果放到了新图层上。"
+		},
+		"pictures": {
+			"notUsed": "未使用",
+			"modelCant": "“{model}”无法使用图片。",
+			"thisModelCant": "此模型无法使用图片。",
+			"cantHere": "此处无法使用图片。",
+			"usesLooks": {
+				"other": "“{model}”会把 {count} 张图片用作外观。"
+			},
+			"onlyLooks": {
+				"other": "此处只使用 {count} 张外观图片。"
+			},
+			"onlyContent": {
+				"other": "此处只使用 {count} 张内容图片。"
+			},
+			"onlyFirst": {
+				"other": "此处只使用前 {count} 张。"
+			},
+			"actionNone": "“{action}”不使用图片。",
+			"actionUses": {
+				"other": "“{action}”使用前 {count} 张图片。"
+			},
+			"actionUsesAs": {
+				"other": "“{action}”把前 {count} 张图片用作{use}。"
+			}
+		},
+		"tier": {
+			"cantRun": "无法在此处运行。"
+		},
+		"enhance": {
+			"costHint": "不到 0.1¢"
+		},
+		"fillBetween": {
+			"description": "在当前帧和下一帧（或你附加的图片）之间逐帧画出新的帧。",
+			"frames": "帧数",
+			"label": "补全中间帧",
+			"picturesAs": "结尾",
+			"picturesUse": "结束帧",
+			"promptHint": "中间发生了什么（可选）"
+		}
+	},
+	"aiCoreError": {
+		"auth": "{provider} 没有接受这个密钥。请在“AI 服务商”中检查。",
+		"signIn": "{provider} 需要你重新登录。",
+		"forbidden": "你的 {provider} 账户还不能使用此模型。",
+		"quota": "你的 {provider} 账户余额不足。请在 {provider} 账户中充值后重试。",
+		"rateLimit": "{provider} 正忙，或者你已达到它的请求频率上限。请稍后重试。",
+		"rateLimitWait": {
+			"other": "{provider} 正忙，或者你已达到它的请求频率上限。请在 {count} 秒后重试。"
+		},
+		"refused": "{provider} 拒绝了这段提示词或这张图片。请换一种说法。",
+		"tooLarge": "{provider} 无法一次更改这么大的区域。请选择更小的区域。",
+		"tooLargeLimit": "使用 {name} 时，一次最多可更改 {width} × {height} 像素。请选择更小的区域。",
+		"tooLargeArea": "使用 {name} 时，一次最多可更改 {area} 像素，例如 {side} × {side}。请选择更小的区域。",
+		"tooSmallArea": "使用 {name} 时，区域至少需要 {side} × {side} 像素。请选择更大的区域，或使用更大的画布。",
+		"tooSmallAreaSide": {
+			"other": "使用 {name} 时，区域至少需要 {side} × {side} 像素，且每条边至少 {count} 像素。请选择更大的区域，或使用更大的画布。"
+		},
+		"tooSmallSide": {
+			"other": "使用 {name} 时，每条边至少需要 {count} 像素。请选择更大的区域。"
+		},
+		"createTooSmall": "画新内容需要至少 4 × 4 像素的画布。请先把画布调大。",
+		"unsupported": "此模型做不了这件事。请选择其他模型。",
+		"unsupportedModel": "“{model}”做不了这件事。请选择其他模型。",
+		"invalid": "{provider} 无法处理此请求。请换一种说法或换一个模型。",
+		"network": "无法连接 {provider}。请检查网络连接。",
+		"networkKey": "无法连接 {provider}。请检查网络连接；如果问题一直出现，请在“AI 服务商”中检查密钥。",
+		"timeout": "{provider} 用时太长，Pixiful 已停止等待。{provider} 仍可能为此请求收费。",
+		"cancelled": "已停止。{provider} 仍可能为此请求收费。",
+		"badResponse": "{provider} 没有返回可用的图片。请重试。",
+		"unavailable": "{provider} 没有完成。请过一分钟再试。",
+		"stale": "已打开另一幅画作，所以 AI 结果被丢弃了。",
+		"staleSize": "AI 开始后画布大小发生了变化。",
+		"staleFrame": "这个 AI 结果对应的帧已被删除。",
+		"layerGone": "这个结果对应的图层已被删除。",
+		"layerGoneKeepNew": "这个结果对应的图层已被删除。可以改为保留成新图层。",
+		"layerChanged": "AI 开始后图层发生了变化，所以 Pixiful 没有替换它。",
+		"frameGone": "这个结果对应的帧已被删除。",
+		"aFrameGone": "这个结果对应的某一帧已被删除。",
+		"resultGone": "这个结果已不可用。",
+		"policy": "此应用未允许此更改。",
+		"appRefused": "应用未允许此更改。",
+		"memory": "此更改会占用过多内存。",
+		"busy": "已在生成中",
+		"editorBusy": "编辑器正忙。请重试。",
+		"empty": "结果是空的。请重试或换一种说法。",
+		"noChanges": "没有可保留的更改。",
+		"notPlaced": "移动的像素无法放置，所以没有添加任何内容。",
+		"noNewLayers": "此应用不允许在这里新建图层。",
+		"noNewFrames": "此应用不允许在这里新建帧。",
+		"closed": "此编辑器已关闭。",
+		"notAvailable": "{provider} 目前在此处不可用。",
+		"modelNotAllowed": "此应用不允许使用此模型。",
+		"actionsNotAllowed": "此应用不允许使用 AI 操作。",
+		"areaNotAllowed": "此应用不允许 AI 更改此区域。",
+		"drawingNotAllowed": "此应用不允许 AI 更改此画作。",
+		"describeFirst": "请先描述你想要的内容。",
+		"promptTooLong": {
+			"other": "最多使用 {count} 个字符。"
+		},
+		"nothingHere": "这里没有可更改的内容。请先画点东西。",
+		"needsNextFrame": "请选择一个后面还有帧的帧。",
+		"layerLocked": "“{name}”已锁定。请解锁后再更改。",
+		"layerLockedOrNew": "“{name}”已锁定。请解锁，或画在新图层上。",
+		"layerHidden": "“{name}”已隐藏。请显示后再更改。",
+		"layerHiddenOrNew": "“{name}”已隐藏。请显示它，或画在新图层上。",
+		"pasteKey": "请先粘贴密钥。",
+		"keyFormat": "这看起来不像 {provider} 的密钥。",
+		"keyNotSaved": "{provider} 接受了这个密钥，但 Pixiful 无法把它保存在这里。",
+		"addKey": "请在“AI 服务商”中添加 {provider} 密钥后开始。",
+		"cantEnhance": "{provider} 无法优化提示词。",
+		"cantEnhanceThis": "{provider} 无法为此操作优化提示词。",
+		"noWords": "{provider} 没有返回可用的提示词。请重试。",
+		"sdkSpec": "这个 AI SDK 图像模型使用的规范是 {version}。请更新 Pixiful。"
+	},
+	"aiDialogs": {
+		"details": {
+			"title": "详情",
+			"copy": "复制",
+			"close": "关闭",
+			"network": "浏览器无法连接 {provider}。请检查网络连接，并确认没有东西（广告拦截器、防火墙或代理）拦截 {origin}。",
+			"timeout": "{provider} 没有及时响应。它可能正忙；请过几分钟再试。"
+		},
+		"notice": {
+			"generating": "正在用 {provider} 生成。",
+			"generatingSends": "正在用 {provider} 生成。你的提示词、附加的图片和要更改的像素会直接发送给 {provider}。",
+			"enhancing": "正在用 {provider} 优化提示词。",
+			"enhancingSends": "正在用 {provider} 优化提示词。你的提示词、附加的图片和要更改的像素会直接发送给 {provider}。",
+			"withNote": "{message}{note}",
+			"terms": "条款"
+		}
+	},
+	"aiHints": {
+		"needWords": "请先描述你想要的内容。",
+		"wordingTip": "试着说出物体和颜色，例如“一面蓝色盾牌”。",
+		"placeholder": {
+			"create": "描述要画什么",
+			"box": "描述选框里要画什么",
+			"boxSized": "描述选框里要画什么（{width} × {height}）",
+			"layer": "描述要对此图层做的更改",
+			"picture": "描述要对整幅画面做的更改",
+			"optional": "{text}（可选）"
+		},
+		"name": {
+			"draw": "要画什么",
+			"box": "选框里要改什么",
+			"layer": "此图层要改什么",
+			"picture": "画面要改什么"
+		},
+		"suggest": {
+			"recent": "最近使用",
+			"tryOne": "试试这些",
+			"quickActions": "快捷操作",
+			"tip": "提示：在画布上拖动，可以只更改其中一部分。"
+		},
+		"cost": {
+			"perRun": "每次 {price}",
+			"billedBy": "由 {provider} 收费",
+			"runsInParts": {
+				"other": "{line} · 分 {count} 部分运行"
+			},
+			"parts": {
+				"other": "{price} · {count} 部分"
+			},
+			"thisOne": "本次：{price}",
+			"again": "再来一次：{price}"
+		},
+		"shortcut": {
+			"type": "输入描述",
+			"typeKeys": "{enter} 或 /",
+			"generateKeep": "生成 / 保留",
+			"discard": "放弃",
+			"page": "上一个 / 下一个结果",
+			"before": "查看之前的画面（按住）"
+		}
+	},
+	"aiPics": {
+		"group": "附加的图片",
+		"unreadable": "无法读取这张图片。",
+		"noRoom": {
+			"other": "最多可放 {most} 张图片，所以有 {count} 张没有添加。"
+		},
+		"attached": {
+			"other": "已附加 {count} 张图片"
+		},
+		"name": "图片 {number}",
+		"quoted": "“{note}”",
+		"usedAsLook": "用作外观",
+		"usedAsContent": "用作内容",
+		"usedAs": "用作：{role}",
+		"notSent": "未发送：{why}",
+		"captionHint": "点击可说明它的用途",
+		"removeKey": "{del} 移除",
+		"useAs": "图片 {number} 用作",
+		"useAsTip": "用作",
+		"useAsAbout": "外观：按它的风格来画 · 内容：画出它里面的东西",
+		"role": {
+			"look": "外观",
+			"content": "内容"
+		},
+		"captionPlaceholder": "这张图用来做什么？（可选）",
+		"caption": "图片 {number} 的说明",
+		"remove": "移除图片 {number}",
+		"removeTip": "移除",
+		"switched": {
+			"other": "已切换到“{model}”，以便使用 {count} 张图片。"
+		},
+		"keepModel": "继续用“{model}”",
+		"notSentAbout": "图片不会被发送",
+		"needs": "使用图片需要“{model}”，但它在此处无法使用。",
+		"needsWhy": "使用图片需要“{model}”，但它在此处无法使用。{why}"
+	},
+	"aiProviderGemini": {
+		"error": {
+			"wontRewrite": "Gemini 不愿改写这段提示词。",
+			"outOfRoom": "Gemini 还没写完提示词，长度就用完了。",
+			"fillBetweenNeeds": "“补全中间帧”需要下一帧，或一张用作结尾的图片。",
+			"apiOff": "请为此密钥开启 Gemini API。",
+			"websiteLimits": "请使用没有网站限制的密钥。"
+		},
+		"definition": {
+			"keyLabel": "API 密钥",
+			"notice": "Gemini 生成的图片带有 Google 的隐形 SynthID 水印。图像模型需要在密钥所属的 Google Cloud 项目中启用结算；Google 不会用付费请求来改进其产品。",
+			"tagline": "通用图像，转换为像素"
+		},
+		"model": {
+			"costHint": "由 Google 收费",
+			"description": "通用图像，转换为像素。"
+		},
+		"pictures": {
+			"as": {
+				"reference": "参考"
+			},
+			"note": "此处无法使用图片。"
+		}
+	},
+	"aiProviderOpenai": {
+		"error": {
+			"wontRewrite": "{provider} 不愿改写这段提示词。",
+			"outOfRoom": "{provider} 还没写完提示词，长度就用完了。",
+			"fillBetweenNeeds": "“补全中间帧”需要下一帧，或一张用作结尾的图片。",
+			"verifyOrganization": "请先验证你的 {provider} 组织才能使用此模型，然后重试。"
+		},
+		"definition": {
+			"keyLabel": "API 密钥",
+			"notice": "OpenAI 可能会短期保留请求，用于滥用检查。",
+			"tagline": "通用图像，转换为像素"
+		},
+		"model": {
+			"costHint": "由 OpenAI 收费",
+			"description": "通用图像，转换为像素。"
+		},
+		"pictures": {
+			"as": {
+				"reference": "参考"
+			},
+			"note": "此处无法使用图片。"
+		},
+		"tier": {
+			"best": "最佳",
+			"better": "更好",
+			"fast": "快速"
+		}
+	},
+	"aiProviderPixellab": {
+		"error": {
+			"tooLarge": "PixelLab 一次最多可更改 {width} × {height} 像素。请选择更小的区域。",
+			"tooLargeArea": "PixelLab 一次最多可更改 {area} 像素，例如 {side} × {side}。请选择更小的区域。",
+			"tooLargeFrames": "PixelLab 一次最多可更改所有帧合计 {area} 像素，例如 {side} × {side}。请选择更小的区域。",
+			"frameLimit": {
+				"other": "在这个尺寸下，PixelLab 一次最多可处理 {count} 帧。"
+			},
+			"needsImage": "此操作需要有一张图像可供处理。",
+			"needsFrames": "此操作需要有帧可供处理。",
+			"needsTwoFrames": "此操作至少需要两帧。",
+			"promptTooLong": {
+				"other": "最多使用 {count} 个字符。"
+			},
+			"paletteEmpty": "你的调色板还没有颜色。请添加一些，或选择“指定数量”。",
+			"unzoomTooSmall": "“修复放大的像素画”需要至少 256 × 256 像素的区域，且每条边至少 32 像素。请选择更大的区域，或使用更大的画布。",
+			"fillBetweenNeeds": "“补全中间帧”需要当前帧和下一帧。",
+			"jobLost": "PixelLab 找不到这个任务了。请重试。",
+			"jobFailed": "PixelLab 无法完成：{reason}",
+			"cantEnhance": "PixelLab 无法为此操作优化提示词。"
+		},
+		"warning": {
+			"background": "在这个尺寸下，PixelLab 无法把背景变透明。",
+			"backgroundRemoved": "在这个尺寸下，PixelLab 无法把背景变透明，所以改由 Pixiful 移除了背景。",
+			"backgroundRemovedPartly": "在这个尺寸下，PixelLab 无法把背景变透明，所以 Pixiful 移除了能移除的部分。",
+			"backgroundKept": "在这个尺寸下，PixelLab 无法把背景变透明，所以背景保留了下来。",
+			"frames": {
+				"other": "在这个尺寸下，PixelLab 最多可生成 {count} 帧。"
+			}
+		},
+		"account": {
+			"credits": "余额 ${credits}",
+			"generations": {
+				"other": "还可生成 {generations} 次"
+			},
+			"both": {
+				"other": "余额 ${credits} · 还可生成 {generations} 次"
+			}
+		},
+		"action": {
+			"animate": {
+				"description": "把这幅画面用作第一帧，并在末尾添加新的帧。",
+				"label": "让它动起来",
+				"promptHint": "它怎么动，例如“走路”"
+			},
+			"animateLong": {
+				"description": "把这幅画面用作第一帧，并在末尾添加最多 40 个新帧。这是 PixelLab 的测试版功能，可能需要付费套餐。",
+				"label": "让它动起来",
+				"promptHint": "它怎么动，例如“挥剑”"
+			},
+			"cleanUp": {
+				"description": "去掉零散和模糊的像素，并让边缘更清晰。",
+				"label": "清理"
+			},
+			"copyLook": {
+				"description": "参照当前帧的外观重绘其他帧中的这个图层，并尽量保留它们的姿势。",
+				"label": "把外观复制到所有帧",
+				"promptHint": "需要注意的地方（可选）"
+			},
+			"editFrames": {
+				"description": "对每一帧中的这个图层应用相同的更改。",
+				"label": "编辑所有帧",
+				"promptHint": "要改什么，例如“给他加一件红披风”"
+			},
+			"fillBetween": {
+				"description": "在当前帧和下一帧之间画出新的帧：不超过 64 像素的画面画 14 帧，更大的画 2 帧。",
+				"label": "补全中间帧",
+				"promptHint": "中间发生了什么，例如“跳跃”"
+			},
+			"matchStyle": {
+				"description": "按这张图像的风格画出新的内容，放在新图层上。",
+				"label": "按此风格绘制",
+				"promptHint": "要按此风格画什么"
+			},
+			"normalMap": {
+				"description": "生成游戏引擎为这个精灵打光时使用的光照贴图。它会放在新图层上。",
+				"label": "生成法线贴图"
+			},
+			"pixelate": {
+				"description": "把绘画或照片变成像素画。",
+				"label": "转换为像素画"
+			},
+			"pixelatePro": {
+				"description": "把绘画或照片变成像素画，并自动选用最合适的像素大小。",
+				"label": "转换为像素画",
+				"promptHint": "风格提示（可选），例如“柔和的明暗”"
+			},
+			"reduceColors": {
+				"description": "用更少的颜色重绘图像。",
+				"label": "减少颜色"
+			},
+			"reduceColorsFrames": {
+				"description": "用更少的颜色重绘每一帧中的这个图层，所有帧共用一个调色板。",
+				"label": "减少所有帧的颜色"
+			},
+			"removeBackground": {
+				"description": "把背景变透明。",
+				"label": "移除背景"
+			},
+			"resize": {
+				"description": "按新的尺寸重绘主体。",
+				"label": "按新尺寸重绘",
+				"promptHint": "描述主体，例如“持剑的骑士”"
+			},
+			"rotate": {
+				"description": "重绘主体，让它朝向另一个方向。",
+				"label": "转向"
+			},
+			"rotations": {
+				"description": "画出主体朝向全部八个方向的样子，并作为新帧添加到末尾。",
+				"label": "转向 8 个方向",
+				"promptHint": "描述主体（可选）"
+			},
+			"unzoom": {
+				"description": "找出放大的像素画中真正的像素网格，并在白色背景上干净地重绘。",
+				"label": "修复放大的像素画"
+			}
+		},
+		"definition": {
+			"costHint": "每张图约 $0.006–0.02",
+			"keyLabel": "API 密钥",
+			"notice": "结果也可能出现在你的 PixelLab 图库中。",
+			"tagline": "专为像素画打造"
+		},
+		"direction": {
+			"automatic": "自动",
+			"down": "下",
+			"downLeft": "左下",
+			"downRight": "右下",
+			"left": "左",
+			"right": "右",
+			"up": "上",
+			"upLeft": "左上",
+			"upRight": "右上"
+		},
+		"enhance": {
+			"costHint": "不到 0.1¢"
+		},
+		"enhanceMove": {
+			"costHint": "约 0.1¢"
+		},
+		"model": {
+			"best": {
+				"costHint": "每次约 $0.08–0.15",
+				"description": "细节最多，也最慢。小的新精灵会返回多个结果供你选择。",
+				"label": "最佳"
+			},
+			"better": {
+				"costHint": "每张图约 $0.02–0.04",
+				"description": "细节更干净，最大 256 像素。也会保存到你的 PixelLab 图库。",
+				"label": "更好"
+			},
+			"fast": {
+				"costHint": "每张图约 $0.006–0.02",
+				"description": "又快又便宜，最大 768 像素。",
+				"label": "快速"
+			}
+		},
+		"option": {
+			"colorLimit": {
+				"choice": {
+					"noLimit": "不限"
+				},
+				"hint": "结果中最多使用这么多种颜色。",
+				"label": "颜色上限"
+			},
+			"colors": {
+				"choice": {
+					"automatic": "自动",
+					"keepAll": "全部保留"
+				},
+				"hint": "“全部保留”会保留缩小后产生的每一种颜色。",
+				"label": "颜色"
+			},
+			"colorsToUse": {
+				"choice": {
+					"automatic": "自动",
+					"myPalette": "我的调色板",
+					"pickANumber": "指定数量"
+				},
+				"hint": "“我的调色板”只使用你调色板中的颜色。",
+				"label": "使用的颜色"
+			},
+			"detail": {
+				"choice": {
+					"automatic": "自动",
+					"detailed": "精细",
+					"medium": "中等",
+					"simple": "简单"
+				},
+				"label": "细节"
+			},
+			"detailedEdges": {
+				"hint": "较慢；更适合杂乱的背景。",
+				"label": "精细边缘"
+			},
+			"dithering": {
+				"choice": {
+					"none": "无"
+				},
+				"label": "抖动"
+			},
+			"ditheringStrength": {
+				"label": "抖动强度"
+			},
+			"facing": {
+				"hint": "主体面朝的方向。",
+				"label": "朝向"
+			},
+			"facingNow": {
+				"label": "当前朝向"
+			},
+			"frames": {
+				"label": "帧数"
+			},
+			"gameEngine": {
+				"hint": "Phaser 使用与 Godot 和 Unity 相同的贴图。",
+				"label": "游戏引擎"
+			},
+			"height": {
+				"label": "高度"
+			},
+			"keepItsColors": {
+				"hint": "只使用图层中已有的颜色。",
+				"label": "保留原有颜色"
+			},
+			"newView": {
+				"label": "新视角"
+			},
+			"numberOfColors": {
+				"label": "颜色数量"
+			},
+			"outline": {
+				"choice": {
+					"automatic": "自动",
+					"blackOutline": "黑色描边",
+					"coloredOutline": "彩色描边",
+					"noOutline": "无描边",
+					"softOutline": "柔和描边"
+				},
+				"label": "描边"
+			},
+			"pictureShows": {
+				"choice": {
+					"automatic": "自动",
+					"character": "角色",
+					"interface": "界面",
+					"isometric": "等距视角",
+					"object": "物体",
+					"sideView": "侧视",
+					"topDownMap": "俯视地图"
+				},
+				"hint": "侧视、等距视角和界面类的作品请设置此项。",
+				"label": "画面内容"
+			},
+			"pixelSize": {
+				"choice": {
+					"1Pixel": "1 像素",
+					"2Pixels": "2 像素",
+					"4Pixels": "4 像素",
+					"8Pixels": "8 像素"
+				},
+				"hint": "每个新像素占画布上的多少像素。",
+				"label": "像素大小"
+			},
+			"quality": {
+				"choice": {
+					"detailed": "精细",
+					"fast": "快速"
+				},
+				"hint": "“精细”会规划每个部分的形状，费用是 5 倍。",
+				"label": "质量"
+			},
+			"stayCloseToTheOriginal": {
+				"label": "贴近原图"
+			},
+			"strength": {
+				"choice": {
+					"medium": "中等",
+					"strong": "强",
+					"subtle": "轻微"
+				},
+				"hint": "强度越高，重绘的像素越多。",
+				"label": "强度"
+			},
+			"turnToFace": {
+				"label": "转向"
+			},
+			"view": {
+				"hint": "镜头角度。",
+				"label": "视角"
+			},
+			"viewNow": {
+				"label": "当前视角"
+			},
+			"width": {
+				"label": "宽度"
+			}
+		},
+		"pictures": {
+			"as": {
+				"content": "内容",
+				"context": "上下文",
+				"look": "外观",
+				"reference": "参考",
+				"restyle": "换风格"
+			},
+			"endFrame": {
+				"as": "结尾",
+				"use": "结束帧"
+			},
+			"lastFrame": {
+				"as": "最后一帧",
+				"use": "最后一帧"
+			},
+			"note": "更改作品时，“快速”无法使用图片。“更好”可用一张，“最佳”最多 4 张。"
+		},
+		"tier": {
+			"best": {
+				"label": "最佳"
+			},
+			"better": {
+				"label": "更好"
+			},
+			"fast": {
+				"label": "快速"
+			}
+		},
+		"view": {
+			"automatic": "自动",
+			"highTopDown": "高角度俯视",
+			"side": "侧面",
+			"topDown": "俯视"
+		}
+	},
+	"aiSetup": {
+		"title": {
+			"generate": "用 AI 生成",
+			"providers": "AI 服务商",
+			"removeAll": "移除所有密钥？"
+		},
+		"intro": "描述一样东西，AI 就会画出来。撤销可以恢复原来的内容。",
+		"providerLegend": "要使用的服务商",
+		"status": {
+			"ready": "已就绪",
+			"unset": "未设置",
+			"rejected": "被拒绝",
+			"newRejected": "新密钥被拒绝"
+		},
+		"keyLabel": "{provider} API 密钥",
+		"placeholder": {
+			"new": "粘贴你的 API 密钥",
+			"replace": "粘贴新的 API 密钥以替换"
+		},
+		"remember": "在此设备上记住",
+		"risk": "使用此浏览器配置文件的任何人都能使用这个密钥，并看到你最近的提示词。可随时在这里移除。",
+		"kept": {
+			"device": "密钥会保留在此设备上，直到你移除它。你最近的提示词也会保留。",
+			"session": "密钥会保留到你关闭此标签页为止。你最近的提示词也会保留。",
+			"page": "密钥会保留到你关闭此页面为止。你最近的提示词也会保留。"
+		},
+		"notSaved": "无法保存到此设备；仅在此标签页中保留。",
+		"notice": "你的提示词、附加的图片和要更改的像素会从此浏览器直接发送到 <b>{origin}</b>。{provider} 会按<a>其条款</a>向你自己的账户收费。Pixiful 与 {provider} 没有关联。",
+		"links": {
+			"getKey": "获取密钥",
+			"terms": "条款",
+			"privacy": "隐私"
+		},
+		"saved": {
+			"endsIn": "已保存 · 末尾为 …{suffix}",
+			"session": "已为本次会话保存",
+			"remove": "移除"
+		},
+		"keyRemoved": "已移除 {provider} 密钥",
+		"keysRemoved": "已移除密钥。",
+		"confirm": "这会从此浏览器中移除所有已保存的密钥、你最近的提示词和你的 AI 设置。你保留的结果仍会留在画作中。",
+		"action": {
+			"removeAll": "移除所有密钥…",
+			"cancel": "取消",
+			"check": "检查并保存",
+			"done": "完成",
+			"saveAndGenerate": "保存并生成",
+			"checking": "正在检查…",
+			"remove": "移除"
+		},
+		"error": {
+			"empty": "请先粘贴 API 密钥。",
+			"characters": "这个密钥里有不该出现的字符。请重新粘贴。",
+			"format": "这看起来不像 {provider} 的 API 密钥。",
+			"rejected": "这个 API 密钥在 {provider} 上无法使用。",
+			"rejectedNew": "这个新的 API 密钥在 {provider} 上无法使用。已保存的密钥保持不变。",
+			"check": "无法向 {provider} 验证此 API 密钥。",
+			"savedKept": "{message}已保存的密钥保持不变。"
+		}
+	}
+}

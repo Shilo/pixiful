@@ -19,12 +19,15 @@ export function pixelLab(opts: { baseURL?: string } = {}): AiProviderDefinition 
     label: "PixelLab",
     origin: host(opts.baseURL, "api.pixellab.ai"),
     auth: "key",
-    key: { label: "API key", getUrl: "https://www.pixellab.ai/account" },
+    key: { label: "API key", getUrl: "https://www.pixellab.ai/account", keys: { label: "aiProviderPixellab.definition.keyLabel" } },
     links: { terms: "https://www.pixellab.ai/termsofservice", privacy: "https://www.pixellab.ai/privacypolicy", console: "https://www.pixellab.ai/account" },
     tagline: "Made for pixel art",
     // The first model's price (Fast), which the first run after setup uses.
     costHint: "≈ $0.006–0.02 per image",
     notice: ["Results may also appear in your PixelLab gallery."],
+    // The same words in the editor's catalogs (src/locales): the editor shows them in its language.
+    keys: { tagline: "aiProviderPixellab.definition.tagline", costHint: "aiProviderPixellab.definition.costHint" },
+    noticeKeys: ["aiProviderPixellab.definition.notice"],
     connect: async (key): Promise<AiProvider> => (await import("./providers/pixellab.js")).createPixelLabProvider(key, opts),
   };
 }
@@ -54,10 +57,13 @@ export function openAi(opts: { baseURL?: string; id?: string; label?: string; mo
       : { links: { terms: "https://openai.com/policies/services-agreement/", privacy: "https://openai.com/policies/privacy-policy/", console: "https://platform.openai.com/usage" } }),
     tagline: "General images, converted to pixels",
     notice: opts.baseURL ? [] : ["OpenAI may keep requests for a short time for abuse checks."],
+    keys: { tagline: "aiProviderOpenai.definition.tagline" },
+    noticeKeys: opts.baseURL ? [] : ["aiProviderOpenai.definition.notice"],
   };
+  const keyLabel = { label: "API key", keys: { label: "aiProviderOpenai.definition.keyLabel" } };
   return keyless
     ? { ...common, auth: "none", connect: () => connect(null) }
-    : { ...common, auth: "key", key: opts.baseURL ? { label: "API key" } : { label: "API key", getUrl: "https://platform.openai.com/api-keys", format: /^sk-[\w-]{20,}$/ }, connect };
+    : { ...common, auth: "key", key: opts.baseURL ? keyLabel : { ...keyLabel, getUrl: "https://platform.openai.com/api-keys", format: /^sk-[\w-]{20,}$/ }, connect };
 }
 
 export function gemini(opts: { baseURL?: string } = {}): AiProviderDefinition {
@@ -66,9 +72,11 @@ export function gemini(opts: { baseURL?: string } = {}): AiProviderDefinition {
     label: "Gemini",
     origin: host(opts.baseURL, "generativelanguage.googleapis.com"),
     auth: "key",
-    key: { label: "API key", getUrl: "https://aistudio.google.com/apikey" },
+    key: { label: "API key", getUrl: "https://aistudio.google.com/apikey", keys: { label: "aiProviderGemini.definition.keyLabel" } },
     links: { terms: "https://ai.google.dev/gemini-api/terms", privacy: "https://policies.google.com/privacy", console: "https://aistudio.google.com/" },
     tagline: "General images, converted to pixels",
+    keys: { tagline: "aiProviderGemini.definition.tagline" },
+    noticeKeys: ["aiProviderGemini.definition.notice"],
     notice: ["Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products."],
     connect: async (key) => (await import("./providers/gemini.js")).createGeminiProvider(key, opts),
   };

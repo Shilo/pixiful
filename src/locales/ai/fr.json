@@ -1,0 +1,940 @@
+{
+	"ai": {
+		"generate": "Générer",
+		"gettingReady": "Préparation…",
+		"unavailable": "L’IA n’est pas disponible pour le moment.",
+		"needsKey": "Pour générer, il faut d’abord une clé API.",
+		"noModels": "{provider} n’a aucun modèle disponible pour le moment.",
+		"staleDoc": "Un autre dessin est ouvert, le résultat de l’IA a donc été écarté.",
+		"noChanges": "Aucune modification à garder.",
+		"undo": "Annuler",
+		"show": "Afficher",
+		"deselect": "Désélectionner",
+		"onLayer": "Sur : {layer}",
+		"start": {
+			"failed": "L’IA n’a pas pu démarrer.",
+			"failedWhy": "L’IA n’a pas pu démarrer. {reason}",
+			"retry": "Réessayer"
+		},
+		"words": {
+			"cut": "La description a été coupée à {max} caractères."
+		},
+		"go": {
+			"generate": "Générer",
+			"apply": "Appliquer",
+			"generatePriced": "Générer, {price}",
+			"applyPriced": "Appliquer, {price}",
+			"generateParts": {
+				"one": "Générer, {price}, en {count} partie",
+				"other": "Générer, {price}, en {count} parties"
+			},
+			"applyParts": {
+				"one": "Appliquer, {price}, en {count} partie",
+				"other": "Appliquer, {price}, en {count} parties"
+			}
+		},
+		"stop": {
+			"label": "Arrêter",
+			"about": "Le fournisseur peut quand même facturer"
+		},
+		"again": {
+			"label": "Réessayer",
+			"priced": "Réessayer, {price}",
+			"retryIn": "Réessayer dans {seconds} s",
+			"retryInPriced": "Réessayer dans {seconds} s, {price}",
+			"noWords": "Relancer",
+			"sameWords": "Un autre résultat avec la même description",
+			"sameSettings": "Relancer avec ces réglages"
+		},
+		"action": {
+			"label": "Action : {action}",
+			"clear": "Retirer l’action : {action}",
+			"clearTip": "Retirer",
+			"clearAbout": "Revenir au dessin d’après une description",
+			"asks": "{action}…"
+		},
+		"fix": {
+			"key": "Corriger la clé",
+			"signIn": "Se connecter",
+			"open": "Ouvrir {provider}",
+			"details": "Détails",
+			"useModel": "Utiliser {model}",
+			"shrink": "Réduire le cadre",
+			"shrinkAbout": "À {width} × {height}, le maximum accepté",
+			"newLayer": "Utiliser un nouveau calque",
+			"unlockLayer": "Déverrouiller le calque",
+			"showLayer": "Afficher le calque"
+		},
+		"float": {
+			"problem": "Problème",
+			"note": "Remarque"
+		},
+		"dot": {
+			"name": "Options de l’outil",
+			"set": "Générer · {settings}"
+		},
+		"changed": {
+			"off": "{option} : non",
+			"value": "{option} : {value}"
+		},
+		"rail": {
+			"working": "Générer (en cours)",
+			"workingFor": "Générer (en cours, {time})",
+			"ready": "Générer (résultat prêt)"
+		},
+		"announce": {
+			"focus": "Générer. {enter} pour décrire.",
+			"keys": "{enter} garde, {delete} abandonne.",
+			"generating": "Génération avec {provider}",
+			"resultReady": "Résultat {number} sur {total}. {enter} garde, {delete} abandonne.",
+			"framesReady": {
+				"one": "{count} image prête. {enter} garde, {delete} abandonne.",
+				"other": "{count} images prêtes. {enter} garde, {delete} abandonne."
+			},
+			"readyElsewhere": "Résultat de l’IA prêt",
+			"emptyLeftOut": {
+				"one": "{count} résultat sur {total} est revenu vide et a été écarté.",
+				"other": "{count} résultats sur {total} sont revenus vides et ont été écartés."
+			}
+		},
+		"queue": {
+			"ordinalOne": "{place}er dans la file",
+			"ordinalTwo": "{place}e dans la file",
+			"ordinalFew": "{place}e dans la file",
+			"ordinalOther": "{place}e dans la file",
+			"waiting": "Dans la file d’attente"
+		},
+		"run": {
+			"slow": "Plus long que d’habitude",
+			"longer": "{time} · plus long que d’habitude",
+			"usually": "{time} · d’habitude ~{usual}",
+			"preview": "{time} · aperçu"
+		},
+		"scope": {
+			"new": "Nouveau",
+			"drawsNew": "Dessine quelque chose de nouveau",
+			"changesBox": "Modifie le cadre, {width} sur {height}",
+			"changesLayer": "Modifie {layer}",
+			"picture": "Tout le dessin",
+			"changesPicture": "Modifie tout le dessin"
+		},
+		"results": {
+			"group": "Résultats",
+			"at": "Résultat {number} sur {total}",
+			"of": "{number} sur {total}",
+			"number": "Résultat {number}",
+			"count": "Résultat {number} sur {total}, tout afficher",
+			"showAll": "Afficher tous les résultats",
+			"showAllAbout": "Maintenez pour voir le dessin d’avant",
+			"previous": "Résultat précédent",
+			"next": "Résultat suivant",
+			"reword": "Modifier la description",
+			"rewordAbout": "Les résultats restent",
+			"before": "Avant",
+			"beforeKey": "Maintenir {key}",
+			"beforeAbout": "Maintenez pour voir le dessin sans le résultat",
+			"discard": "Abandonner",
+			"discardAbout": "« Annuler » les fait revenir",
+			"discarded": {
+				"one": "Résultat abandonné",
+				"other": "Résultats abandonnés"
+			},
+			"drawing": "Dessin en cours…"
+		},
+		"frames": {
+			"group": "Images",
+			"count": {
+				"one": "{count} image",
+				"other": "{count} images"
+			},
+			"at": "Image {number} sur {total}",
+			"play": "Lecture",
+			"pause": "Pause",
+			"loopAbout": "Les nouvelles images, en boucle",
+			"playing": "Lecture en cours",
+			"paused": "En pause sur l’image {number} sur {total}",
+			"changes": {
+				"one": "Modifie {count} image",
+				"other": "Modifie {count} images"
+			},
+			"changesAll": {
+				"one": "Modifie toutes les images ({count})",
+				"other": "Modifie les {count} images"
+			},
+			"adds": {
+				"one": "Ajoute {count} image après l’image {after}",
+				"other": "Ajoute {count} images après l’image {after}"
+			}
+		},
+		"keep": {
+			"label": "Garder",
+			"addFrames": {
+				"one": "Ajouter {count} image",
+				"other": "Ajouter {count} images"
+			},
+			"addShort": "Ajouter {count}",
+			"newLayer": "Ajouté sur un nouveau calque",
+			"withWarning": "{label}. {warning}"
+		},
+		"enhance": {
+			"label": "Améliorer la description",
+			"stop": "Arrêter l’amélioration",
+			"stopAbout": "La description reste telle quelle",
+			"working": "Amélioration de la description… {esc} arrête.",
+			"needWords": "Saisissez d’abord une description",
+			"cantAction": "{provider} ne peut pas améliorer la description pour « {action} »",
+			"cantThis": "{provider} ne peut pas améliorer la description dans ce cas",
+			"already": "Déjà améliorée. Modifiez la description pour l’améliorer de nouveau",
+			"sends": "Envoie votre description à {provider}",
+			"sendsArt": "Envoie votre description et le dessin à {provider}",
+			"dropped": "L’objet de la description a changé, la réécriture a donc été écartée",
+			"shortened": {
+				"one": "Raccourcie pour tenir en {count} caractère",
+				"other": "Raccourcie pour tenir en {count} caractères"
+			},
+			"done": "Description améliorée",
+			"stopped": "Amélioration arrêtée. La description est restée telle quelle."
+		},
+		"tier": {
+			"notHere": "Non disponible ici.",
+			"cantRun": "Ne peut pas fonctionner ici."
+		},
+		"failure": {
+			"auth": "{provider} n’a pas accepté la clé. Vérifiez-la dans Fournisseurs d’IA.",
+			"forbidden": "Votre compte {provider} ne peut pas encore utiliser ce modèle.",
+			"quota": "Votre compte {provider} n’a plus de crédit. Ajoutez du crédit dans votre compte {provider}, puis réessayez.",
+			"rateLimitIn": {
+				"one": "{provider} est occupé ou vous avez atteint sa limite de requêtes. Réessayez dans {count} seconde.",
+				"other": "{provider} est occupé ou vous avez atteint sa limite de requêtes. Réessayez dans {count} secondes."
+			},
+			"rateLimitLater": "{provider} est occupé ou vous avez atteint sa limite de requêtes. Réessayez plus tard.",
+			"rateLimitWait": "{provider} est occupé ou vous avez atteint sa limite de requêtes. Réessayez dans {seconds} s.",
+			"rateLimitNow": "{provider} est occupé ou vous avez atteint sa limite de requêtes. Réessayez.",
+			"refused": "{provider} a refusé cette description ou cette image. Essayez une autre description.",
+			"tooLargeLimit": "{model} peut modifier jusqu’à {width} × {height} pixels à la fois. Sélectionnez une zone plus petite.",
+			"tooLarge": "{provider} ne peut pas modifier une zone aussi grande en une fois. Sélectionnez une zone plus petite.",
+			"unsupportedModel": "{model} ne peut pas faire cela. Choisissez un autre modèle.",
+			"unsupported": "Ce modèle ne peut pas faire cela. Choisissez un autre modèle.",
+			"invalid": "{provider} n’a pas pu traiter cette demande. Essayez une autre description ou un autre modèle.",
+			"network": "Impossible de joindre {provider}. Vérifiez votre connexion.",
+			"networkKey": "Impossible de joindre {provider}. Vérifiez votre connexion ; si cela se reproduit, vérifiez votre clé dans Fournisseurs d’IA.",
+			"timeout": "{provider} a mis trop de temps et Pixiful a cessé d’attendre. {provider} peut quand même facturer cette demande.",
+			"cancelled": "Arrêté. {provider} peut quand même facturer cette demande.",
+			"badResponse": "{provider} n’a pas renvoyé d’image utilisable. Réessayez.",
+			"policy": "Cette application n’a pas autorisé cette modification.",
+			"memory": "Cette modification utiliserait trop de mémoire.",
+			"busy": "Génération déjà en cours",
+			"empty": "Le résultat était vide. Réessayez ou reformulez.",
+			"unknown": "{provider} n’a pas terminé. Réessayez dans une minute.",
+			"withCost": "{message} Coût : {cost}.",
+			"withTip": "{message} {tip}"
+		},
+		"pop": {
+			"addKey": "Ajoutez une clé pour commencer.",
+			"model": "Modèle",
+			"quality": "Qualité",
+			"options": "Options",
+			"colors": "Couleurs",
+			"myPalette": "Ma palette",
+			"myPaletteAbout": "Ramène les résultats aux couleurs de votre palette et du dessin",
+			"aiColors": "Couleurs de l’IA",
+			"aiColorsAbout": "Garde les couleurs choisies par l’IA",
+			"attach": "Joindre une image…",
+			"attachAbout": "Ou collez-en une dans la description, ou déposez-la sur la barre",
+			"more": "Plus d’actions",
+			"providers": "Fournisseurs d’IA…",
+			"group": {
+				"fix": "Corriger",
+				"redraw": "Redessiner",
+				"frames": "Images",
+				"ungrouped": "Autres"
+			}
+		}
+	},
+	"aiCore": {
+		"warning": {
+			"resized": "{provider} a renvoyé {gotWidth}×{gotHeight} au lieu de {width}×{height}, Pixiful a donc redimensionné le résultat.",
+			"noBackground": "Aucun fond uni à supprimer.",
+			"notSupported": "Ce modèle ne prend pas en charge : {feature}.",
+			"generic": "Le modèle a renvoyé un avertissement.",
+			"moved": "Le calque a changé depuis le démarrage de l’IA, le résultat a donc été placé sur un nouveau calque."
+		},
+		"pictures": {
+			"notUsed": "Non utilisée",
+			"modelCant": "{model} ne peut pas utiliser d’images jointes.",
+			"thisModelCant": "Ce modèle ne peut pas utiliser d’images jointes.",
+			"cantHere": "Les images jointes ne peuvent pas être utilisées ici.",
+			"usesLooks": {
+				"one": "{model} utilise {count} image jointe comme style.",
+				"other": "{model} utilise {count} images jointes comme style."
+			},
+			"onlyLooks": {
+				"one": "Seul {count} style est utilisé ici.",
+				"other": "Seuls {count} styles sont utilisés ici."
+			},
+			"onlyContent": {
+				"one": "Seule {count} image de contenu est utilisée ici.",
+				"other": "Seules {count} images de contenu sont utilisées ici."
+			},
+			"onlyFirst": {
+				"one": "Seule la première est utilisée ici.",
+				"other": "Seules les {count} premières sont utilisées ici."
+			},
+			"actionNone": "{action} : aucune image jointe n’est utilisée.",
+			"actionUses": {
+				"one": "{action} : seule la première image jointe est utilisée.",
+				"other": "{action} : seules les {count} premières sont utilisées."
+			},
+			"actionUsesAs": {
+				"one": "{action} : seule la première image jointe est utilisée, comme {use}.",
+				"other": "{action} : seules les {count} premières sont utilisées, comme {use}."
+			}
+		},
+		"tier": {
+			"cantRun": "Ne peut pas fonctionner ici."
+		},
+		"enhance": {
+			"costHint": "moins de 0.1¢"
+		},
+		"fillBetween": {
+			"description": "Dessine de nouvelles images entre cette image et la suivante, ou une image que vous joignez, une par une.",
+			"frames": "Images",
+			"label": "Intercaler des images",
+			"picturesAs": "Fin",
+			"picturesUse": "image de fin",
+			"promptHint": "Ce qui se passe entre les deux (facultatif)"
+		}
+	},
+	"aiCoreError": {
+		"auth": "{provider} n’a pas accepté la clé. Vérifiez-la dans Fournisseurs d’IA.",
+		"signIn": "{provider} vous demande de vous reconnecter.",
+		"forbidden": "Votre compte {provider} ne peut pas encore utiliser ce modèle.",
+		"quota": "Votre compte {provider} n’a plus de crédit. Ajoutez du crédit dans votre compte {provider}, puis réessayez.",
+		"rateLimit": "{provider} est occupé ou vous avez atteint sa limite de requêtes. Réessayez plus tard.",
+		"rateLimitWait": {
+			"one": "{provider} est occupé ou vous avez atteint sa limite de requêtes. Réessayez dans {count} seconde.",
+			"other": "{provider} est occupé ou vous avez atteint sa limite de requêtes. Réessayez dans {count} secondes."
+		},
+		"refused": "{provider} a refusé cette description ou cette image. Essayez une autre description.",
+		"tooLarge": "{provider} ne peut pas modifier une zone aussi grande en une fois. Sélectionnez une zone plus petite.",
+		"tooLargeLimit": "{name} peut modifier jusqu’à {width} × {height} pixels à la fois. Sélectionnez une zone plus petite.",
+		"tooLargeArea": "{name} peut modifier jusqu’à {area} pixels à la fois, par exemple {side} × {side}. Sélectionnez une zone plus petite.",
+		"tooSmallArea": "{name} a besoin d’une zone d’au moins {side} × {side} pixels. Sélectionnez une zone plus grande ou utilisez un canevas plus grand.",
+		"tooSmallAreaSide": {
+			"one": "{name} a besoin d’une zone d’au moins {side} × {side} pixels, et d’au moins {count} pixel de chaque côté. Sélectionnez une zone plus grande ou utilisez un canevas plus grand.",
+			"other": "{name} a besoin d’une zone d’au moins {side} × {side} pixels, et d’au moins {count} pixels de chaque côté. Sélectionnez une zone plus grande ou utilisez un canevas plus grand."
+		},
+		"tooSmallSide": {
+			"one": "{name} a besoin d’au moins {count} pixel de chaque côté. Sélectionnez une zone plus grande.",
+			"other": "{name} a besoin d’au moins {count} pixels de chaque côté. Sélectionnez une zone plus grande."
+		},
+		"createTooSmall": "Pour dessiner quelque chose de nouveau, il faut un canevas d’au moins 4 × 4 pixels. Agrandissez d’abord le canevas.",
+		"unsupported": "Ce modèle ne peut pas faire cela. Choisissez un autre modèle.",
+		"unsupportedModel": "{model} ne peut pas faire cela. Choisissez un autre modèle.",
+		"invalid": "{provider} n’a pas pu traiter cette demande. Essayez une autre description ou un autre modèle.",
+		"network": "Impossible de joindre {provider}. Vérifiez votre connexion.",
+		"networkKey": "Impossible de joindre {provider}. Vérifiez votre connexion ; si cela se reproduit, vérifiez votre clé dans Fournisseurs d’IA.",
+		"timeout": "{provider} a mis trop de temps et Pixiful a cessé d’attendre. {provider} peut quand même facturer cette demande.",
+		"cancelled": "Arrêté. {provider} peut quand même facturer cette demande.",
+		"badResponse": "{provider} n’a pas renvoyé d’image utilisable. Réessayez.",
+		"unavailable": "{provider} n’a pas terminé. Réessayez dans une minute.",
+		"stale": "Un autre dessin est ouvert, le résultat de l’IA a donc été écarté.",
+		"staleSize": "La taille du canevas a changé depuis le démarrage de l’IA.",
+		"staleFrame": "L’image à laquelle ce résultat de l’IA était destiné a été supprimée.",
+		"layerGone": "Le calque auquel ce résultat était destiné a été supprimé.",
+		"layerGoneKeepNew": "Le calque auquel ce résultat était destiné a été supprimé. Gardez plutôt le résultat comme nouveau calque.",
+		"layerChanged": "Le calque a changé depuis le démarrage de l’IA, Pixiful ne l’a donc pas remplacé.",
+		"frameGone": "L’image à laquelle ce résultat était destiné a été supprimée.",
+		"aFrameGone": "Une image à laquelle ce résultat était destiné a été supprimée.",
+		"resultGone": "Ce résultat n’est plus disponible.",
+		"policy": "Cette application n’a pas autorisé cette modification.",
+		"appRefused": "L’application n’a pas autorisé cette modification.",
+		"memory": "Cette modification utiliserait trop de mémoire.",
+		"busy": "Génération déjà en cours",
+		"editorBusy": "L’éditeur est occupé. Réessayez.",
+		"empty": "Le résultat était vide. Réessayez ou reformulez.",
+		"noChanges": "Aucune modification à garder.",
+		"notPlaced": "Les pixels déplacés n’ont pas pu être placés, rien n’a donc été ajouté.",
+		"noNewLayers": "Cette application n’autorise pas de nouveaux calques ici.",
+		"noNewFrames": "Cette application n’autorise pas de nouvelles images ici.",
+		"closed": "Cet éditeur a été fermé.",
+		"notAvailable": "{provider} n’est pas disponible ici pour le moment.",
+		"modelNotAllowed": "Cette application n’autorise pas ce modèle.",
+		"actionsNotAllowed": "Cette application n’autorise pas les actions de l’IA.",
+		"areaNotAllowed": "Cette application n’autorise pas l’IA à modifier cette zone.",
+		"drawingNotAllowed": "Cette application n’autorise pas l’IA à modifier ce dessin.",
+		"describeFirst": "Décrivez d’abord ce que vous voulez.",
+		"promptTooLong": {
+			"one": "Utilisez au maximum {count} caractère.",
+			"other": "Utilisez au maximum {count} caractères."
+		},
+		"nothingHere": "Il n’y a rien à modifier ici. Dessinez d’abord quelque chose.",
+		"needsNextFrame": "Choisissez une image suivie d’une autre image.",
+		"layerLocked": "« {name} » est verrouillé. Déverrouillez-le pour le modifier.",
+		"layerLockedOrNew": "« {name} » est verrouillé. Déverrouillez-le, ou dessinez sur un nouveau calque.",
+		"layerHidden": "« {name} » est masqué. Affichez-le pour le modifier.",
+		"layerHiddenOrNew": "« {name} » est masqué. Affichez-le, ou dessinez sur un nouveau calque.",
+		"pasteKey": "Collez d’abord une clé.",
+		"keyFormat": "Cela ne ressemble pas à une clé {provider}.",
+		"keyNotSaved": "{provider} a accepté la clé, mais Pixiful n’a pas pu l’enregistrer ici.",
+		"addKey": "Ajoutez une clé {provider} dans Fournisseurs d’IA pour commencer.",
+		"cantEnhance": "{provider} ne peut pas améliorer les descriptions.",
+		"cantEnhanceThis": "{provider} ne peut pas améliorer la description dans ce cas.",
+		"noWords": "{provider} n’a pas renvoyé de texte utilisable. Réessayez.",
+		"sdkSpec": "Ce modèle d’image de l’AI SDK utilise la spécification {version}. Mettez Pixiful à jour."
+	},
+	"aiDialogs": {
+		"details": {
+			"title": "Détails",
+			"copy": "Copier",
+			"close": "Fermer",
+			"network": "Le navigateur n’a pas pu joindre {provider}. Vérifiez votre connexion, et que rien (un bloqueur de publicités, un pare-feu ou un proxy) ne bloque {origin}.",
+			"timeout": "{provider} n’a pas répondu à temps. Le service est peut-être occupé ; réessayez dans quelques minutes."
+		},
+		"notice": {
+			"generating": "Génération avec {provider}.",
+			"generatingSends": "Génération avec {provider}. Votre description, les images que vous joignez et les pixels modifiés sont envoyés directement à {provider}.",
+			"enhancing": "Amélioration de la description avec {provider}.",
+			"enhancingSends": "Amélioration de la description avec {provider}. Votre description, les images que vous joignez et les pixels modifiés sont envoyés directement à {provider}.",
+			"withNote": "{message} {note}",
+			"terms": "Conditions"
+		}
+	},
+	"aiHints": {
+		"needWords": "Décrivez d’abord ce que vous voulez.",
+		"wordingTip": "Essayez de nommer l’objet et une couleur, par exemple « un bouclier bleu ».",
+		"placeholder": {
+			"create": "Décrivez ce qu’il faut dessiner",
+			"box": "Décrivez ce qui va dans le cadre",
+			"boxSized": "Décrivez ce qui va dans le cadre ({width} × {height})",
+			"layer": "Décrivez une modification de ce calque",
+			"picture": "Décrivez une modification de tout le dessin",
+			"optional": "{text} (facultatif)"
+		},
+		"name": {
+			"draw": "Ce qu’il faut dessiner",
+			"box": "Ce qu’il faut changer dans le cadre",
+			"layer": "Ce qu’il faut changer dans ce calque",
+			"picture": "Ce qu’il faut changer dans le dessin"
+		},
+		"suggest": {
+			"recent": "Récentes",
+			"tryOne": "À essayer",
+			"quickActions": "Actions rapides",
+			"tip": "Astuce : glissez sur le canevas pour ne modifier qu’une partie."
+		},
+		"cost": {
+			"perRun": "{price} par lancement",
+			"billedBy": "Facturé par {provider}",
+			"runsInParts": {
+				"one": "{line} · En {count} partie",
+				"other": "{line} · En {count} parties"
+			},
+			"parts": {
+				"one": "{price} · {count} partie",
+				"other": "{price} · {count} parties"
+			},
+			"thisOne": "Cette fois : {price}",
+			"again": "Relancer : {price}"
+		},
+		"shortcut": {
+			"type": "Saisir une description",
+			"typeKeys": "{enter} ou /",
+			"generateKeep": "Générer / garder",
+			"discard": "Abandonner",
+			"page": "Résultat précédent / suivant",
+			"before": "Voir le dessin d’avant (maintenir)"
+		}
+	},
+	"aiPics": {
+		"group": "Images jointes",
+		"unreadable": "Impossible de lire cette image.",
+		"noRoom": {
+			"one": "Il y a de la place pour {most} images jointes, une image n’a donc pas été ajoutée.",
+			"other": "Il y a de la place pour {most} images jointes, {count} n’ont donc pas été ajoutées."
+		},
+		"attached": {
+			"one": "Image jointe",
+			"other": "{count} images jointes"
+		},
+		"name": "Image jointe {number}",
+		"quoted": "« {note} »",
+		"usedAsLook": "utilisée comme style",
+		"usedAsContent": "utilisée comme contenu",
+		"usedAs": "rôle : {role}",
+		"notSent": "non envoyée : {why}",
+		"captionHint": "Cliquez pour dire à quoi elle sert",
+		"removeKey": "{del} la retire",
+		"useAs": "Utiliser l’image jointe {number} comme",
+		"useAsTip": "Utiliser comme",
+		"useAsAbout": "Style : dessiner dans son style · Contenu : dessiner ce qu’elle montre",
+		"role": {
+			"look": "style",
+			"content": "contenu"
+		},
+		"captionPlaceholder": "À quoi sert-elle ? (facultatif)",
+		"caption": "Légende de l’image jointe {number}",
+		"remove": "Retirer l’image jointe {number}",
+		"removeTip": "Retirer",
+		"switched": {
+			"one": "Passage à {model} pour utiliser {count} image jointe.",
+			"other": "Passage à {model} pour utiliser {count} images jointes."
+		},
+		"keepModel": "Garder {model}",
+		"notSentAbout": "Les images jointes ne sont pas envoyées",
+		"needs": "Les images jointes demandent {model}, qui ne peut pas être utilisé ici.",
+		"needsWhy": "Les images jointes demandent {model}, qui ne peut pas être utilisé ici. {why}"
+	},
+	"aiProviderGemini": {
+		"error": {
+			"wontRewrite": "Gemini n’a pas voulu réécrire cette description.",
+			"outOfRoom": "Gemini a manqué de place avant d’avoir terminé la description.",
+			"fillBetweenNeeds": "« Intercaler des images » a besoin de l’image suivante ou d’une image jointe pour la fin.",
+			"apiOff": "Activez l’API Gemini pour cette clé.",
+			"websiteLimits": "Utilisez une clé sans restriction de site web."
+		},
+		"definition": {
+			"keyLabel": "Clé API",
+			"notice": "Les images de Gemini portent le filigrane invisible SynthID de Google. Les modèles d’image exigent que la facturation soit activée sur le projet Google Cloud de votre clé ; Google n’utilise pas les requêtes payantes pour améliorer ses produits.",
+			"tagline": "Images généralistes, converties en pixels"
+		},
+		"model": {
+			"costHint": "Facturé par Google",
+			"description": "Images généralistes, converties en pixels."
+		},
+		"pictures": {
+			"as": {
+				"reference": "Référence"
+			},
+			"note": "Les images jointes ne peuvent pas être utilisées ici."
+		}
+	},
+	"aiProviderOpenai": {
+		"error": {
+			"wontRewrite": "{provider} n’a pas voulu réécrire cette description.",
+			"outOfRoom": "{provider} a manqué de place avant d’avoir terminé la description.",
+			"fillBetweenNeeds": "« Intercaler des images » a besoin de l’image suivante ou d’une image jointe pour la fin.",
+			"verifyOrganization": "Faites vérifier votre organisation {provider} pour utiliser ce modèle, puis réessayez."
+		},
+		"definition": {
+			"keyLabel": "Clé API",
+			"notice": "OpenAI peut conserver les requêtes un court moment pour détecter les abus.",
+			"tagline": "Images généralistes, converties en pixels"
+		},
+		"model": {
+			"costHint": "Facturé par OpenAI",
+			"description": "Images généralistes, converties en pixels."
+		},
+		"pictures": {
+			"as": {
+				"reference": "Référence"
+			},
+			"note": "Les images jointes ne peuvent pas être utilisées ici."
+		},
+		"tier": {
+			"best": "Optimale",
+			"better": "Meilleure",
+			"fast": "Rapide"
+		}
+	},
+	"aiProviderPixellab": {
+		"error": {
+			"tooLarge": "PixelLab peut modifier jusqu’à {width} × {height} pixels à la fois. Sélectionnez une zone plus petite.",
+			"tooLargeArea": "PixelLab peut modifier jusqu’à {area} pixels à la fois, par exemple {side} × {side}. Sélectionnez une zone plus petite.",
+			"tooLargeFrames": "PixelLab peut modifier jusqu’à {area} pixels à la fois, toutes images confondues, par exemple {side} × {side}. Sélectionnez une zone plus petite.",
+			"frameLimit": {
+				"one": "PixelLab peut traiter au maximum {count} image à la fois à cette taille.",
+				"other": "PixelLab peut traiter au maximum {count} images à la fois à cette taille."
+			},
+			"needsImage": "Il faut un dessin sur lequel travailler.",
+			"needsFrames": "Il faut des images sur lesquelles travailler.",
+			"needsTwoFrames": "Il faut au moins deux images.",
+			"promptTooLong": {
+				"one": "Utilisez au maximum {count} caractère.",
+				"other": "Utilisez au maximum {count} caractères."
+			},
+			"paletteEmpty": "Votre palette n’a pas encore de couleurs. Ajoutez-en, ou choisissez « Choisir un nombre ».",
+			"unzoomTooSmall": "« Corriger un pixel art agrandi » a besoin d’une zone d’au moins 256 × 256 pixels, et d’au moins 32 pixels de chaque côté. Sélectionnez une zone plus grande ou utilisez un canevas plus grand.",
+			"fillBetweenNeeds": "« Intercaler des images » a besoin de cette image et de la suivante.",
+			"jobLost": "PixelLab a perdu la trace de cette tâche. Réessayez.",
+			"jobFailed": "PixelLab n’a pas pu terminer : {reason}",
+			"cantEnhance": "PixelLab ne peut pas améliorer la description dans ce cas."
+		},
+		"warning": {
+			"background": "PixelLab ne peut pas rendre le fond transparent à cette taille.",
+			"backgroundRemoved": "PixelLab ne peut pas rendre le fond transparent à cette taille, Pixiful l’a donc supprimé lui-même.",
+			"backgroundRemovedPartly": "PixelLab ne peut pas rendre le fond transparent à cette taille, Pixiful l’a donc supprimé là où c’était possible.",
+			"backgroundKept": "PixelLab ne peut pas rendre le fond transparent à cette taille, il a donc été conservé.",
+			"frames": {
+				"one": "PixelLab peut créer au maximum {count} image à cette taille.",
+				"other": "PixelLab peut créer au maximum {count} images à cette taille."
+			}
+		},
+		"account": {
+			"credits": "Crédits : ${credits}",
+			"generations": {
+				"one": "{generations} génération restante",
+				"other": "{generations} générations restantes"
+			},
+			"both": {
+				"one": "Crédits : ${credits} · {generations} génération restante",
+				"other": "Crédits : ${credits} · {generations} générations restantes"
+			}
+		},
+		"action": {
+			"animate": {
+				"description": "Utilise ce dessin comme première image et ajoute les nouvelles images à la fin.",
+				"label": "Animer",
+				"promptHint": "Le mouvement, par exemple « marcher »"
+			},
+			"animateLong": {
+				"description": "Utilise ce dessin comme première image et ajoute jusqu’à 40 nouvelles images à la fin. Une bêta de PixelLab qui peut demander un abonnement payant.",
+				"label": "Animer",
+				"promptHint": "Le mouvement, par exemple « donner un coup d’épée »"
+			},
+			"cleanUp": {
+				"description": "Retire les pixels isolés ou flous et rend les bords plus nets.",
+				"label": "Nettoyer"
+			},
+			"copyLook": {
+				"description": "Redessine le calque dans les autres images pour qu’il ressemble à cette image, en gardant leurs poses quand c’est possible.",
+				"label": "Copier l’apparence sur toutes les images",
+				"promptHint": "Ce dont il faut tenir compte (facultatif)"
+			},
+			"editFrames": {
+				"description": "Applique la même modification au calque dans chaque image.",
+				"label": "Modifier toutes les images",
+				"promptHint": "Ce qu’il faut changer, par exemple « lui donner une cape rouge »"
+			},
+			"fillBetween": {
+				"description": "Dessine de nouvelles images entre cette image et la suivante : 14 pour les dessins jusqu’à 64 pixels, 2 pour les plus grands.",
+				"label": "Intercaler des images",
+				"promptHint": "Ce qui se passe entre les deux, par exemple « un saut »"
+			},
+			"matchStyle": {
+				"description": "Dessine quelque chose de nouveau dans le style du dessin, sur un nouveau calque.",
+				"label": "Dessiner dans ce style",
+				"promptHint": "Ce qu’il faut dessiner dans ce style"
+			},
+			"normalMap": {
+				"description": "Crée la carte d’éclairage qu’un moteur de jeu utilise pour éclairer ce sprite. Elle est placée sur un nouveau calque.",
+				"label": "Créer une carte de normales"
+			},
+			"pixelate": {
+				"description": "Transforme une peinture ou une photo en pixel art.",
+				"label": "Convertir en pixel art"
+			},
+			"pixelatePro": {
+				"description": "Transforme une peinture ou une photo en pixel art, à la taille de pixel jugée la meilleure.",
+				"label": "Convertir en pixel art",
+				"promptHint": "Indication de style (facultatif), par exemple « ombrage doux »"
+			},
+			"reduceColors": {
+				"description": "Redessine le dessin avec moins de couleurs.",
+				"label": "Réduire les couleurs"
+			},
+			"reduceColorsFrames": {
+				"description": "Redessine le calque dans chaque image avec moins de couleurs, avec une seule palette pour toutes.",
+				"label": "Réduire les couleurs de toutes les images"
+			},
+			"removeBackground": {
+				"description": "Rend le fond transparent.",
+				"label": "Supprimer le fond"
+			},
+			"resize": {
+				"description": "Redessine le sujet à une nouvelle taille.",
+				"label": "Redessiner à une autre taille",
+				"promptHint": "Décrivez le sujet, par exemple « chevalier avec une épée »"
+			},
+			"rotate": {
+				"description": "Redessine le sujet tourné dans une autre direction.",
+				"label": "Changer l’orientation"
+			},
+			"rotations": {
+				"description": "Dessine le sujet tourné dans les huit directions et ajoute ces dessins comme nouvelles images à la fin.",
+				"label": "Orienter dans 8 directions",
+				"promptHint": "Décrivez le sujet (facultatif)"
+			},
+			"unzoom": {
+				"description": "Retrouve la vraie grille de pixels d’un pixel art agrandi et le redessine proprement, sur fond blanc.",
+				"label": "Corriger un pixel art agrandi"
+			}
+		},
+		"definition": {
+			"costHint": "≈ $0.006–0.02 par image",
+			"keyLabel": "Clé API",
+			"notice": "Les résultats peuvent aussi apparaître dans votre galerie PixelLab.",
+			"tagline": "Conçu pour le pixel art"
+		},
+		"direction": {
+			"automatic": "Automatique",
+			"down": "Bas",
+			"downLeft": "Bas-gauche",
+			"downRight": "Bas-droite",
+			"left": "Gauche",
+			"right": "Droite",
+			"up": "Haut",
+			"upLeft": "Haut-gauche",
+			"upRight": "Haut-droite"
+		},
+		"enhance": {
+			"costHint": "moins de 0.1¢"
+		},
+		"enhanceMove": {
+			"costHint": "environ 0.1¢"
+		},
+		"model": {
+			"best": {
+				"costHint": "≈ $0.08–0.15 par lancement",
+				"description": "Le plus détaillé, et le plus lent. Pour un nouveau petit sprite, plusieurs propositions.",
+				"label": "Optimal"
+			},
+			"better": {
+				"costHint": "≈ $0.02–0.04 par image",
+				"description": "Des détails plus nets, jusqu’à 256 pixels. Également enregistré dans votre galerie PixelLab.",
+				"label": "Meilleur"
+			},
+			"fast": {
+				"costHint": "≈ $0.006–0.02 par image",
+				"description": "Rapide et peu coûteux, jusqu’à 768 pixels.",
+				"label": "Rapide"
+			}
+		},
+		"option": {
+			"colorLimit": {
+				"choice": {
+					"noLimit": "Sans limite"
+				},
+				"hint": "Au maximum ce nombre de couleurs dans le résultat.",
+				"label": "Limite de couleurs"
+			},
+			"colors": {
+				"choice": {
+					"automatic": "Automatique",
+					"keepAll": "Tout garder"
+				},
+				"hint": "« Tout garder » conserve toutes les couleurs produites par la réduction de taille.",
+				"label": "Couleurs"
+			},
+			"colorsToUse": {
+				"choice": {
+					"automatic": "Automatique",
+					"myPalette": "Ma palette",
+					"pickANumber": "Choisir un nombre"
+				},
+				"hint": "« Ma palette » n’utilise que les couleurs de votre palette.",
+				"label": "Couleurs à utiliser"
+			},
+			"detail": {
+				"choice": {
+					"automatic": "Automatique",
+					"detailed": "Détaillé",
+					"medium": "Moyen",
+					"simple": "Simple"
+				},
+				"label": "Détail"
+			},
+			"detailedEdges": {
+				"hint": "Plus lent ; mieux pour les fonds chargés.",
+				"label": "Bords détaillés"
+			},
+			"dithering": {
+				"choice": {
+					"none": "Aucun"
+				},
+				"label": "Tramage"
+			},
+			"ditheringStrength": {
+				"label": "Intensité du tramage"
+			},
+			"facing": {
+				"hint": "Dans quelle direction le sujet est tourné.",
+				"label": "Orientation"
+			},
+			"facingNow": {
+				"label": "Orientation actuelle"
+			},
+			"frames": {
+				"label": "Images"
+			},
+			"gameEngine": {
+				"hint": "Phaser utilise les mêmes cartes que Godot et Unity.",
+				"label": "Moteur de jeu"
+			},
+			"height": {
+				"label": "Hauteur"
+			},
+			"keepItsColors": {
+				"hint": "S’en tient aux couleurs déjà présentes dans le calque.",
+				"label": "Garder ses couleurs"
+			},
+			"newView": {
+				"label": "Nouvelle vue"
+			},
+			"numberOfColors": {
+				"label": "Nombre de couleurs"
+			},
+			"outline": {
+				"choice": {
+					"automatic": "Automatique",
+					"blackOutline": "Contour noir",
+					"coloredOutline": "Contour coloré",
+					"noOutline": "Sans contour",
+					"softOutline": "Contour doux"
+				},
+				"label": "Contour"
+			},
+			"pictureShows": {
+				"choice": {
+					"automatic": "Automatique",
+					"character": "Personnage",
+					"interface": "Interface",
+					"isometric": "Isométrique",
+					"object": "Objet",
+					"sideView": "Vue de côté",
+					"topDownMap": "Carte vue de dessus"
+				},
+				"hint": "À régler pour les dessins en vue de côté, isométriques et d’interface.",
+				"label": "Le dessin montre"
+			},
+			"pixelSize": {
+				"choice": {
+					"1Pixel": "1 pixel",
+					"2Pixels": "2 pixels",
+					"4Pixels": "4 pixels",
+					"8Pixels": "8 pixels"
+				},
+				"hint": "Combien de pixels du canevas couvre chaque nouveau pixel.",
+				"label": "Taille des pixels"
+			},
+			"quality": {
+				"choice": {
+					"detailed": "Détaillée",
+					"fast": "Rapide"
+				},
+				"hint": "« Détaillée » planifie la forme de chaque partie et coûte 5 fois plus.",
+				"label": "Qualité"
+			},
+			"stayCloseToTheOriginal": {
+				"label": "Rester proche de l’original"
+			},
+			"strength": {
+				"choice": {
+					"medium": "Moyenne",
+					"strong": "Forte",
+					"subtle": "Légère"
+				},
+				"hint": "Plus elle est forte, plus de pixels sont redessinés.",
+				"label": "Intensité"
+			},
+			"turnToFace": {
+				"label": "Nouvelle orientation"
+			},
+			"view": {
+				"hint": "L’angle de la caméra.",
+				"label": "Vue"
+			},
+			"viewNow": {
+				"label": "Vue actuelle"
+			},
+			"width": {
+				"label": "Largeur"
+			}
+		},
+		"pictures": {
+			"as": {
+				"content": "Contenu",
+				"context": "Contexte",
+				"look": "Style",
+				"reference": "Référence",
+				"restyle": "Nouveau style"
+			},
+			"endFrame": {
+				"as": "Fin",
+				"use": "image de fin"
+			},
+			"lastFrame": {
+				"as": "Dernière image",
+				"use": "dernière image"
+			},
+			"note": "Rapide ne peut pas utiliser d’images jointes pour modifier un dessin. Meilleur en accepte une, Optimal jusqu’à 4."
+		},
+		"tier": {
+			"best": {
+				"label": "Optimal"
+			},
+			"better": {
+				"label": "Meilleur"
+			},
+			"fast": {
+				"label": "Rapide"
+			}
+		},
+		"view": {
+			"automatic": "Automatique",
+			"highTopDown": "De dessus, plus haut",
+			"side": "De côté",
+			"topDown": "De dessus"
+		}
+	},
+	"aiSetup": {
+		"title": {
+			"generate": "Générer avec l’IA",
+			"providers": "Fournisseurs d’IA",
+			"removeAll": "Supprimer toutes les clés ?"
+		},
+		"intro": "Décrivez quelque chose et l’IA le dessine. « Annuler » fait revenir ce qu’il y avait.",
+		"providerLegend": "Fournisseur à utiliser",
+		"status": {
+			"ready": "Prêt",
+			"unset": "Non configuré",
+			"rejected": "Clé refusée",
+			"newRejected": "Nouvelle clé refusée"
+		},
+		"keyLabel": "Clé API {provider}",
+		"placeholder": {
+			"new": "Collez votre clé API",
+			"replace": "Collez une nouvelle clé API pour la remplacer"
+		},
+		"remember": "Mémoriser sur cet appareil",
+		"risk": "Toute personne utilisant ce profil de navigateur peut utiliser la clé et voir vos descriptions récentes. Vous pouvez la supprimer ici à tout moment.",
+		"kept": {
+			"device": "La clé est conservée sur cet appareil jusqu’à ce que vous la supprimiez. Vos descriptions récentes sont conservées aussi.",
+			"session": "La clé est conservée jusqu’à la fermeture de cet onglet. Vos descriptions récentes sont conservées aussi.",
+			"page": "La clé est conservée jusqu’à la fermeture de cette page. Vos descriptions récentes sont conservées aussi."
+		},
+		"notSaved": "Enregistrement impossible sur cet appareil ; clé conservée pour cet onglet.",
+		"notice": "Votre description, les images que vous joignez et les pixels modifiés sont envoyés directement de ce navigateur à <b>{origin}</b>. {provider} facture votre propre compte selon <a>ses conditions</a>. Pixiful n’est pas affilié à {provider}.",
+		"links": {
+			"getKey": "Obtenir une clé",
+			"terms": "Conditions",
+			"privacy": "Confidentialité"
+		},
+		"saved": {
+			"endsIn": "Enregistrée · se termine par …{suffix}",
+			"session": "Enregistrée pour cette session",
+			"remove": "Supprimer"
+		},
+		"keyRemoved": "Clé {provider} supprimée",
+		"keysRemoved": "Clés supprimées.",
+		"confirm": "Cela supprime de ce navigateur toutes les clés enregistrées, vos descriptions récentes et vos choix pour l’IA. Les résultats que vous avez gardés restent dans votre dessin.",
+		"action": {
+			"removeAll": "Supprimer toutes les clés…",
+			"cancel": "Annuler",
+			"check": "Vérifier et enregistrer",
+			"done": "Terminé",
+			"saveAndGenerate": "Enregistrer et générer",
+			"checking": "Vérification…",
+			"remove": "Supprimer"
+		},
+		"error": {
+			"empty": "Collez d’abord une clé API.",
+			"characters": "Cette clé contient des caractères qui ne peuvent pas être corrects. Collez-la de nouveau.",
+			"format": "Cela ne ressemble pas à une clé API {provider}.",
+			"rejected": "Cette clé API n’a pas fonctionné avec {provider}.",
+			"rejectedNew": "Cette nouvelle clé API n’a pas fonctionné avec {provider}. La clé enregistrée est conservée.",
+			"check": "Impossible de vérifier la clé API auprès de {provider}.",
+			"savedKept": "{message} La clé enregistrée est conservée."
+		}
+	}
+}

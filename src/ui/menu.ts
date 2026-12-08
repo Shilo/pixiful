@@ -1,7 +1,9 @@
 import { h, setAttr } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
+import type { T } from "./i18n.js";
 
-type Row = { label: string; icon: IconName };
+/** `lang`: the language the label is written in, when it is not the editor's (a language's own name). */
+type Row = { label: string; icon: IconName; lang?: string };
 export type MenuItem =
   | (Row & { run: () => unknown; disabled?: boolean; checked?: boolean; checkbox?: () => boolean; closeOnSelect?: boolean; kbd?: string; value?: string; panelBack?: boolean; attention?: string; actionIcon?: IconName; description?: string })
   | (Row & { items: MenuItem[]; description?: string })
@@ -13,6 +15,7 @@ const HOVER_DELAY = 200;
 
 /** Main and panel menus share the same placement and keyboard navigation. */
 export function openMenu(
+  t: T,
   items: MenuItem[],
   label: string,
   show: (menu: HTMLElement, reflow: () => void) => void,
@@ -114,10 +117,10 @@ export function openMenu(
       { kbd, value, href, attention, actionIcon, description }: {
         kbd?: string; value?: string; href?: string; attention?: string; actionIcon?: IconName; description?: string;
       } = {}) => {
-      const common = { role: "menuitem", tabindex: -1, "aria-description": href ? "Opens in a new tab" : description ?? attention ?? value ?? kbd, ...attrs, onclick: run };
+      const common = { role: "menuitem", tabindex: -1, "aria-description": href ? t("menu.opensNewTab") : description ?? attention ?? value ?? kbd, ...attrs, onclick: run };
       const children = [
         h("span", { class: "menu-icon", html: icon(item.icon) }),
-        h("span", { class: "menu-label" }, item.label),
+        h("span", { class: "menu-label", lang: item.lang }, item.label),
         kbd ? h("span", { class: "kbd", "aria-hidden": "true" }, kbd) : null,
         value ? h("span", { class: "menu-value", "aria-hidden": "true" }, value) : null,
         attention ? h("span", { class: "recovery-badge", "aria-hidden": "true" }) : null,
@@ -145,7 +148,7 @@ export function openMenu(
       return element;
     };
     const drill = !!parent && !direction;
-    if (drill) add({ label: `Back to ${parent.name}`, icon: "chevronDown" }, parent.back, { class: "menu-back" });
+    if (drill) add({ label: t("menu.back", { menu: parent.name }), icon: "chevronDown" }, parent.back, { class: "menu-back" });
     let separator = drill;
     for (const item of entries) {
       if (item === "sep") { separator = menu.childElementCount > 0; continue; }

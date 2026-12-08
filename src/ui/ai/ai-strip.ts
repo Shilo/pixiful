@@ -10,6 +10,7 @@
 import { h } from "./ai-kit.js";
 import type { Box, FitRoom } from "../fit.js";
 import { placeBeside } from "./ai-hints.js";
+import type { AiHost } from "./ai-surface.js";
 
 type Raster = { width: number; height: number; data: ArrayLike<number> };
 
@@ -59,6 +60,8 @@ export const STRIP_CSS = /* css */ `
 
 export interface StripHost {
   readonly app: HTMLElement;
+  /** A message as text that follows the language: the thumbnails are built once per set of results. */
+  readonly l: AiHost["l"];
   /** Show result `i` (wrapping). */
   page(i: number): void;
   keep(): void;
@@ -91,7 +94,7 @@ export interface Strip {
 }
 
 export function createStrip(host: StripHost): Strip {
-  const strip = h("div", { class: "ai-strip", "data-keep-clear": "", role: "listbox", "aria-label": "Results", "aria-orientation": "horizontal" });
+  const strip = h("div", { class: "ai-strip", "data-keep-clear": "", role: "listbox", "aria-label": host.l("ai.results.group"), "aria-orientation": "horizontal" });
   const thumbs = new WeakMap<object, HTMLCanvasElement>();
   let shown: readonly unknown[] | null = null;
   let waiting = false;
@@ -281,10 +284,10 @@ export function createStrip(host: StripHost): Strip {
         strip.replaceChildren(...rasters.map((r, n) => {
           let c = r && thumbs.get(r);
           if (r && !c) thumbs.set(r, c = host.canvas(r));
-          const opt = h("div", { role: "option", class: "ai-thumb", "aria-label": `Result ${n + 1}`, onclick: () => (host.page(n), host.chosen()) }, c);
+          const opt = h("div", { role: "option", class: "ai-thumb", "aria-label": host.l("ai.results.number", { number: n + 1 }), onclick: () => (host.page(n), host.chosen()) }, c);
           host.hold(opt);
           return opt;
-        }), ...(pending ? [h("div", { role: "option", class: "ai-thumb ai-pending", "aria-label": "Drawing…", "aria-disabled": "true" })] : []));
+        }), ...(pending ? [h("div", { role: "option", class: "ai-thumb ai-pending", "aria-label": host.l("ai.results.drawing"), "aria-disabled": "true" })] : []));
       }
       [...strip.querySelectorAll(".ai-thumb:not(.ai-pending)")].forEach((el, n) => {
         el.setAttribute("aria-selected", String(n === at));

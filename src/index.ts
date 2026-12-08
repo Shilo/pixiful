@@ -90,7 +90,8 @@ export function editImage(source?: ImageSource, options: Omit<PixelEditorOptions
   definePixelEditor();
   return new Promise((resolve, reject) => {
     const dialog = document.createElement("dialog");
-    dialog.setAttribute("aria-label", options.title ?? "Pixel editor");
+    // Named by the document's title, else by the editor in its own language once it has loaded.
+    const name = () => dialog.setAttribute("aria-label", options.title ?? (el.editorName || "Pixel editor"));
     // CSSOM (not a style attribute), so a strict style-src policy allows it.
     dialog.style.cssText = "position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent";
     let settled = false;
@@ -106,7 +107,7 @@ export function editImage(source?: ImageSource, options: Omit<PixelEditorOptions
     el.options = {
       ...options,
       image: source,
-      saveLabel: options.saveLabel ?? "Done",
+      oneShot: true,
       onSave: (result) => {
         queueMicrotask(() => finish(result));
       },
@@ -117,10 +118,12 @@ export function editImage(source?: ImageSource, options: Omit<PixelEditorOptions
       e.preventDefault();
       void el.requestClose();
     });
+    name();
+    el.addEventListener("localechange", name);
     dialog.append(el);
     document.body.append(dialog);
     dialog.showModal();
-    el.ready.then(() => el.focus(), (e) => {
+    el.ready.then(() => (name(), el.focus()), (e) => {
       if (settled) return;
       settled = true;
       dialog.close();

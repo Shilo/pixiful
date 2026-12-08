@@ -12,6 +12,7 @@ import * as Dialogs from "./dialogs.js";
 import type { Workspace } from "./workspace.js";
 import * as HostTools from "./host-tools.js";
 import { mod } from "./dom.js";
+import { keyed } from "../index.js";
 
 export function newDocument(ws: Workspace, width: number, height: number, background?: Color): void {
   ws.editor.doc.requireCapability("replaceDocument");
@@ -44,7 +45,7 @@ export async function openFile(ws: Workspace, file: File): Promise<void> {
     ws.title = titleFromFileName(file.name);
     ws.queueRender();
   } catch (e) {
-    ws.notify(e instanceof Error ? e.message : "This file could not be opened.", "error");
+    ws.notify(e instanceof Error ? ws.say(e) : ws.t("file.openFailed"), "error");
   }
 }
 
@@ -108,9 +109,9 @@ export async function loadPalette(ws: Workspace): Promise<void> {
   const file = await pickFile(".hex,.gpl,.txt,text/plain");
   if (!file) return;
   const colors = parsePaletteText(await file.text());
-  if (!colors.length) return ws.notify("That file has no colors we can read. Try a .hex or .gpl palette file.", "error");
+  if (!colors.length) return ws.notify(ws.t("file.paletteEmpty"), "error");
   ws.editor.doc.setPalette(colors, "Load palette");
-  ws.notify(`Loaded ${colors.length} colors`);
+  ws.notify(ws.t("file.paletteLoaded", { count: colors.length }));
 }
 
 export async function exportImage(ws: Workspace, opts: ExportOptions = {}, source?: PixelDocument, frameId?: string): Promise<Blob> {
@@ -134,7 +135,10 @@ export async function exportImage(ws: Workspace, opts: ExportOptions = {}, sourc
   }
   const scale = rawScale;
   const max = maxExportScale(doc, format, opts.columns);
-  if (scale > max) throw new RangeError(`That export would be too large for the browser. The largest scale for this ${format === "gif" ? "animation" : "image"} is ${max}×.`);
+  if (scale > max) {
+    throw keyed(new RangeError(`That export would be too large for the browser. The largest scale for this ${format === "gif" ? "animation" : "image"} is ${max}×.`),
+      format === "gif" ? "file.exportTooLarge.animation" : "file.exportTooLarge.image", { max });
+  }
   if (format === "gif") {
     // Loaded on first GIF export only: keeps the encoder and its worker out of the editor chunk.
     const { encodeDocumentGif } = await import("../io/gif-encode.js");
@@ -210,13 +214,13 @@ export async function save(ws: Workspace): Promise<boolean> {
     // then ask the host (controller event "save-requested"); nothing is downloaded or marked saved here.
     // While the host reports a save in progress, a second request is not sent.
     if (ws.hostSaveStatus === "saving") {
-      ws.announce("Already saving");
+      ws.announce(ws.t("file.alreadySaving"));
       return false;
     }
     // A floating block that would clip is never saved clipped, nor silently put back: the user
     // places or cancels it first.
     if (ws.editor.floatingOverhangs) {
-      ws.editor.events.emit("refused", { code: "clipped", message: "Place the selection inside the piece, or press Escape to cancel it, then save." });
+      ws.editor.events.emit("refused", keyed({ code: "clipped", message: "Place the selection inside the piece, or press Escape to cancel it, then save." }, "file.saveClipped"));
       return false;
     }
     if (!ws.editor.commitFloating()) return false;
@@ -237,10 +241,10 @@ export async function save(ws: Workspace): Promise<boolean> {
     await ws.opts.onSave(result);
     // Only the saved document's saved revision becomes clean.
     if (ws.editor.doc === doc) ws.editor.markSaved(revision);
-    ws.notify("Saved");
+    ws.notify(ws.t("file.saved"));
     return true;
   } catch (e) {
-    ws.notify(`Could not save. Try again. ${e instanceof Error ? e.message : String(e)}`, "error");
+    ws.notify(ws.t("file.saveFailed", { reason: ws.say(e) }), "error");
     return false;
   } finally {
     ws.saving = false;
@@ -253,8 +257,8 @@ export async function copy(ws: Workspace): Promise<void> {
   if (buf) {
     // The editor clipboard is ready now. A delayed system write must not replace a newer notice.
     const { doc, activeFrameId, floating, selection } = ws.editor;
-    ws.notify(floating ? "Copied floating pixels" : selection ? "Copied selection"
-      : doc.frames.length > 1 ? `Copied layer, frame ${doc.frameIndex(activeFrameId) + 1}` : "Copied layer");
+    ws.notify(floating ? ws.t("file.copied.floating") : selection ? ws.t("file.copied.selection")
+      : doc.frames.length > 1 ? ws.t("file.copied.layerFrame", { number: doc.frameIndex(activeFrameId) + 1 }) : ws.t("file.copied.layer"));
     await copyImageToClipboard(buf);
   }
 }
@@ -290,7 +294,7 @@ export async function pasteFromClipboard(ws: Workspace): Promise<void> {
     denied = true;
   }
   if (!image && !ws.editor.hasClipboard) {
-    ws.notify(denied ? `Press ${mod}V to paste.` : "The clipboard has no image to paste.");
+    ws.notify(denied ? ws.t("file.pastePress", { shortcut: `${mod}V` }) : ws.t("file.pasteEmpty"));
     return;
   }
   await pasteImage(ws, image);
@@ -302,12 +306,12 @@ async function pasteImage(ws: Workspace, file: Blob | null): Promise<void> {
       const buf = await decodeImage(file);
       ws.editor.paste(buf, ws.editor.doc.host ? undefined : { x: 0, y: 0 });
       if (buf.width > ws.editor.doc.width || buf.height > ws.editor.doc.height) {
-        ws.notify(`The ${buf.width} × ${buf.height} image extends past the canvas. Placing it trims the edges.`);
+        ws.notify(ws.t("file.pasteTrims", { width: buf.width, height: buf.height }));
       }
     } else {
       ws.editor.paste();
     }
   } catch (e) {
-    ws.notify(e instanceof Error ? e.message : "Could not paste.", "error");
+    ws.notify(e instanceof Error ? ws.say(e) : ws.t("file.pasteFailed"), "error");
   }
 }

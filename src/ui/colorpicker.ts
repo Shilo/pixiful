@@ -1,5 +1,7 @@
 import { alpha, fromHsv, parseHex, toHex, toHsv, withAlpha, type Color, type Hsv } from "../core/index.js";
-import { h, setAttr, setProp, setStyle, setText } from "./dom.js";
+import { formatPercent } from "svelte-whisper";
+import { follow, h, setAttr, setProp, setStyle, setText } from "./dom.js";
+import type { T } from "./i18n.js";
 
 export interface ColorPicker {
   readonly el: HTMLElement;
@@ -11,22 +13,30 @@ export interface ColorPicker {
  * HSV picker: saturation/brightness field, hue and opacity tracks, hex field.
  * Mounted once per popover opening and updated in place, so drags, keyboard
  * focus and a half-typed hex value are never interrupted by re-renders.
+ * `lang` is the editor's language (the workspace): the picker's words follow it.
  */
-export function createColorPicker(initial: Color, onChange: (c: Color) => void): ColorPicker {
+export function createColorPicker(lang: { readonly t: T; readonly locale: string }, initial: Color, onChange: (c: Color) => void): ColorPicker {
+  const { t } = lang;
   let hsv: Hsv = toHsv(initial);
   let a = alpha(initial);
   let dragging = false;
   const svKnob = h("div", { class: "knob" });
   const hueKnob = h("div", { class: "knob" });
   const alphaKnob = h("div", { class: "knob" });
-  const sv = h("div", { class: "sv", role: "slider", "aria-label": "Saturation and brightness", tabindex: 0 }, svKnob);
-  const hue = h("div", { class: "hue", role: "slider", "aria-label": "Hue", "aria-valuemin": 0, "aria-valuemax": 360, tabindex: 0 }, hueKnob);
-  const alphaBar = h("div", { class: "alpha", role: "slider", "aria-label": "Opacity", "aria-valuemin": 0, "aria-valuemax": 255, tabindex: 0 }, alphaKnob);
-  const hex = h("input", { type: "text", "aria-label": "Hex color", spellcheck: "false", autocomplete: "off", maxlength: 9 });
+  const sv = h("div", { class: "sv", role: "slider", "aria-label": () => t("colors.picker.field"), tabindex: 0 }, svKnob);
+  const hue = h("div", { class: "hue", role: "slider", "aria-label": () => t("colors.picker.hue"), "aria-valuemin": 0, "aria-valuemax": 360, tabindex: 0 }, hueKnob);
+  const alphaBar = h("div", { class: "alpha", role: "slider", "aria-label": () => t("colors.picker.opacity"), "aria-valuemin": 0, "aria-valuemax": 255, tabindex: 0 }, alphaKnob);
+  const hex = h("input", { type: "text", "aria-label": () => t("colors.picker.hex"), spellcheck: "false", autocomplete: "off", maxlength: 9 });
   const error = h("span", { class: "sr-only", role: "status" });
   const chip = h("div", { class: "preview-chip checks" });
 
+  let invalid = false;
+
   const current = () => fromHsv(hsv, a);
+  // Whole percents, as before: the rounded value is what gets formatted.
+  const percent = (fraction: number) => formatPercent(Math.round(fraction * 100) / 100, 0, lang.locale);
+  const describe = () => void setAttr(sv, "aria-valuetext", t("colors.picker.fieldValue", { saturation: percent(hsv.s), brightness: percent(hsv.v) }));
+  const showError = () => void setText(error, invalid ? t("colors.picker.invalidHex") : "");
   const paint = (syncHex: boolean) => {
     const c = current();
     setStyle(sv, "--h", String(Math.round(hsv.h)));
@@ -38,7 +48,7 @@ export function createColorPicker(initial: Color, onChange: (c: Color) => void):
     setStyle(chip, "--c", toHex(c));
     setAttr(hue, "aria-valuenow", String(Math.round(hsv.h)));
     setAttr(alphaBar, "aria-valuenow", String(a));
-    setAttr(sv, "aria-valuetext", `saturation ${Math.round(hsv.s * 100)}%, brightness ${Math.round(hsv.v * 100)}%`);
+    describe();
     if (syncHex) {
       setProp(hex, "value", toHex(c));
       setAttr(hex, "aria-invalid", null);
@@ -118,7 +128,8 @@ export function createColorPicker(initial: Color, onChange: (c: Color) => void):
     if (c === null || (!complete && !final)) {
       if (final) {
         hex.setAttribute("aria-invalid", "true");
-        error.textContent = "Enter a valid hex color.";
+        invalid = true;
+        error.textContent = t("colors.picker.invalidHex");
       }
       return;
     }
@@ -126,7 +137,8 @@ export function createColorPicker(initial: Color, onChange: (c: Color) => void):
     hsv = next.s === 0 ? { ...next, h: hsv.h } : next; // keep hue for greys
     a = alpha(c);
     setAttr(hex, "aria-invalid", null);
-    setText(error, "");
+    invalid = false;
+    showError();
     paint(final);
     onChange(current());
   };
@@ -142,6 +154,9 @@ export function createColorPicker(initial: Color, onChange: (c: Color) => void):
   });
 
   paint(true);
+  // Words written outside h(): read again when the language changes.
+  follow(sv, describe);
+  follow(error, showError);
   const el = h("div", { class: "picker" }, sv, hue, alphaBar, h("div", { class: "row" }, chip, hex), error);
   return {
     el,

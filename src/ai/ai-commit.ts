@@ -5,10 +5,11 @@
  * See ai-providers.md §6.2. Lives in the lazy AI chunk, not in Editor.
  */
 import type { Editor } from "../editor/editor.js";
-import type { Refusal } from "../errors.js";
+import type { Keyed, Refusal } from "../errors.js";
+import { withKey } from "./ai-error.js";
 import type { AiCommitResult } from "./ai-runtime.js";
 import { pixels } from "./ai-normalize.js";
-import type { AiMask, AiRaster } from "./types.js";
+import type { AiCoreRefusal, AiMask, AiRaster } from "./types.js";
 
 export interface CommitTarget {
   /** Captured layer and frame (the layer may be gone for new-layer). */
@@ -27,11 +28,19 @@ export interface CommitTarget {
   readonly frames?: readonly string[];
 }
 
-const NO_LAYERS = "This app doesn't allow new layers here.";
-const NO_FRAMES = "This app doesn't allow new frames here.";
-const EMPTY = "The result was empty. Try again or rephrase.";
 /** A Keep that would change no pixel keeps nothing, so no undo step or commit claims a change (round 5). */
 export const NO_CHANGES = "No changes to keep.";
+
+/**
+ * A Keep that was refused: its English words and, beside them, the catalog message that says the same
+ * (group `aiCoreError`, or the key the editor's own refusal came with).
+ */
+function no(code: AiCoreRefusal, message: string, key?: string, vars?: Keyed["vars"]): AiCommitResult {
+  return withKey({ ok: false as const, code, message }, key && (key.includes(".") ? key : `aiCoreError.${key}`), vars);
+}
+const noLayers = () => no("policy", "This app doesn't allow new layers here.", "noNewLayers");
+const empty = () => no("empty", "The result was empty. Try again or rephrase.", "empty");
+const noChanges = () => no("empty", NO_CHANGES, "noChanges");
 
 /**
  * The first 4 words, ≤ 24 characters, cut between words (inside a word only when the first is longer)
@@ -76,11 +85,14 @@ function guarded(editor: Editor, fn: () => AiCommitResult): AiCommitResult {
   } catch (e) {
     const name = (e as { name?: string })?.name;
     const message = String((e as { message?: unknown })?.message ?? "");
-    if (name === "MemoryBudgetError") return { ok: false, code: "memory", message };
-    if (name === "HistoryBusyError") return { ok: false, code: "busy", message: "The editor is busy. Try again." };
+    // The editor's own errors and refusals come with their catalog message (`keyed()`), which is passed on.
+    const own = e as Keyed;
+    if (name === "MemoryBudgetError") return no("memory", message, own.key, own.vars);
+    if (name === "HistoryBusyError") return no("busy", "The editor is busy. Try again.", "editorBusy");
     if (name === "EditRefusedError") {
       const reason = (e as { reason?: Refusal }).reason;
-      return { ok: false, code: reason?.code === "budget" ? "memory" : "policy", message: reason?.message || message };
+      const said = reason?.message ? reason : own;
+      return no(reason?.code === "budget" ? "memory" : "policy", reason?.message || message, said.key, said.vars);
     }
     throw e;
   } finally {
@@ -91,7 +103,7 @@ function guarded(editor: Editor, fn: () => AiCommitResult): AiCommitResult {
 /** Commits any pending stroke and floating block as their own earlier steps. */
 function settle(editor: Editor): AiCommitResult | null {
   editor.cancelStroke();
-  return editor.commitFloating() ? null : { ok: false, code: "policy", message: "The moved pixels could not be placed, so nothing was added." };
+  return editor.commitFloating() ? null : no("policy", "The moved pixels could not be placed, so nothing was added.", "notPlaced");
 }
 
 /** Smallest rect holding a visible pixel, or null when all are transparent. */
@@ -149,15 +161,15 @@ export function commitNewLayer(editor: Editor, t: CommitTarget, r: AiRaster | re
     const pending = settle(editor);
     if (pending) return pending;
     const doc = editor.doc;
-    if (!doc.can("layers")) return { ok: false, code: "policy", message: NO_LAYERS };
+    if (!doc.can("layers")) return noLayers();
     const frames = t.frames ?? [t.frameId];
-    if (frames.some((f) => !doc.frame(f))) return { ok: false, code: "stale", message: "The frame this result was for was deleted." };
+    if (frames.some((f) => !doc.frame(f))) return no("stale", "The frame this result was for was deleted.", "frameGone");
     const list = "data" in r ? [r] : r;
     const writes = frames.flatMap((frameId, i) => {
       const w = list[i] && writeFor(editor, list[i], t.x, t.y);
       return w ? [{ frameId, ...w }] : [];
     });
-    if (!writes.length) return { ok: false, code: "empty", message: EMPTY };
+    if (!writes.length) return empty();
     const at = doc.layer(t.layerId) ? doc.layerIndex(t.layerId) + 1 : doc.layers.length;
     const name = uniqueName(editor, t.name ?? t.label);
     let layerId = "";
@@ -175,8 +187,9 @@ export function commitNewLayer(editor: Editor, t: CommitTarget, r: AiRaster | re
  * Why the CAPTURED cel may not be painted (a brush stroke's checks, for that cel rather than
  * the active one), or null. Emits nothing, so the caller reports the reason exactly once.
  */
-function paintRefusal(editor: Editor, layerId: string, frameId: string): string | null {
-  return editor.paintRefusal(layerId, frameId)?.message ?? null;
+function paintRefusal(editor: Editor, layerId: string, frameId: string): AiCommitResult | null {
+  const r: (Keyed & { message: string }) | null | undefined = editor.paintRefusal(layerId, frameId);
+  return r?.message ? no("policy", r.message, r.key, r.vars) : null;
 }
 
 /**
@@ -188,10 +201,10 @@ export function commitReplace(editor: Editor, t: CommitTarget, r: AiRaster, mask
     const pending = settle(editor);
     if (pending) return pending;
     const doc = editor.doc;
-    if (!doc.frame(t.frameId)) return { ok: false, code: "stale", message: "The frame this result was for was deleted." };
-    if (!doc.layer(t.layerId)) return { ok: false, code: "stale", message: "The layer this result was for was deleted. Keep it as a new layer instead." };
+    if (!doc.frame(t.frameId)) return no("stale", "The frame this result was for was deleted.", "frameGone");
+    if (!doc.layer(t.layerId)) return no("stale", "The layer this result was for was deleted. Keep it as a new layer instead.", "layerGoneKeepNew");
     const refused = paintRefusal(editor, t.layerId, t.frameId);
-    if (refused) return { ok: false, code: "policy", message: refused };
+    if (refused) return refused;
     const src = pixels(r);
     const e = doc.beginEdit(t.layerId, t.frameId, t.label);
     const dst = e.buffer.data;
@@ -216,12 +229,12 @@ export function commitReplace(editor: Editor, t: CommitTarget, r: AiRaster, mask
       y1 = Math.min(doc.height, Math.max(y1, c.y + c.height));
     }
     e.touch({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
-    let said = "";
-    const offR = editor.events.on("refused", (x) => void (said ||= x.message));
+    let said: (Keyed & { message: string }) | undefined;
+    const offR = editor.events.on("refused", (x) => void (said ??= x.message ? x : undefined));
     const changed = e.commit();
     offR();
-    if (e.commitRefused) return { ok: false, code: "policy", message: said || "The app did not allow this change." };
-    if (!changed) return { ok: false, code: "empty", message: NO_CHANGES };
+    if (e.commitRefused) return said ? no("policy", said.message, said.key, said.vars) : no("policy", "The app did not allow this change.", "appRefused");
+    if (!changed) return noChanges();
     return { ok: true, layerId: t.layerId, frameIds: [t.frameId], label: t.label };
   });
 }
@@ -240,15 +253,15 @@ export function commitFrames(editor: Editor, t: CommitTarget, rasters: readonly 
     const pending = settle(editor);
     if (pending) return pending;
     const doc = editor.doc;
-    if (!rasters.length) return { ok: false, code: "empty", message: EMPTY };
-    if (!doc.layer(t.layerId)) return { ok: false, code: "stale", message: "The layer this result was for was deleted." };
+    if (!rasters.length) return empty();
+    if (!doc.layer(t.layerId)) return no("stale", "The layer this result was for was deleted.", "layerGone");
     if (opts.into ? opts.into.some((id) => !doc.frame(id)) : !doc.frame(t.frameId)) {
-      return { ok: false, code: "stale", message: "A frame this result was for was deleted." };
+      return no("stale", "A frame this result was for was deleted.", "aFrameGone");
     }
-    if (!opts.into && !doc.can("frames")) return { ok: false, code: "policy", message: NO_FRAMES };
+    if (!opts.into && !doc.can("frames")) return no("policy", "This app doesn't allow new frames here.", "noNewFrames");
     // The result is painted into the captured layer, so a locked or hidden layer refuses it like a brush.
     const refused = paintRefusal(editor, t.layerId, t.frameId);
-    if (refused) return { ok: false, code: "policy", message: refused };
+    if (refused) return refused;
     const r0 = rasters[0]!;
     const x = Math.max(0, t.x);
     const y = Math.max(0, t.y);
@@ -271,7 +284,7 @@ export function commitFrames(editor: Editor, t: CommitTarget, rasters: readonly 
     if (opts.into) {
       // Only the frames whose pixels change are written and reported.
       const writes = opts.into.slice(0, rasters.length).map((id, i) => write(id, rasters[i]!)).filter((w) => w.changed);
-      if (!writes.length) return { ok: false, code: "empty", message: NO_CHANGES };
+      if (!writes.length) return noChanges();
       frameIds = writes.map((w) => w.cel.frameId);
       doc.writeCels(writes.map((w) => w.cel), { label: t.label, origin: "user" });
     } else {

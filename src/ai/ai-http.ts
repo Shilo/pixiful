@@ -5,8 +5,8 @@
  * plus AiError, its duck-typed guard and key redaction (from ai-error.ts).
  * Lazy: never imported by eager editor code.
  */
-import { AiError, redact } from "./ai-error.js";
-import type { AiCost, AiErrorCode } from "./types.js";
+import { AiError, redact, type AiErrorInit } from "./ai-error.js";
+import type { AiErrorCode } from "./types.js";
 
 export { AiError, isAiError, redact } from "./ai-error.js";
 
@@ -37,7 +37,7 @@ export interface HttpRequest {
   readonly as?: "json" | "blob";
 }
 
-type Init = { status?: number; retryAfterMs?: number; detail?: string; cost?: AiCost };
+type Init = AiErrorInit;
 
 /** What `http()` knows about a failed reply. */
 export interface HttpFailure {
@@ -50,7 +50,8 @@ export interface HttpFailure {
 /**
  * An AiError. Leave `message` out unless it says something specific and short the person can act
  * on; without one the editor shows its standard text for the code. Raw provider text goes in
- * `init.detail` (shown only under Details).
+ * `init.detail` (shown only under Details). `init.key` (with `init.vars`) names the message in the editor's
+ * catalogs, for a provider whose words are translated there; without it the message shows as written.
  */
 export function fail(code: AiErrorCode, message = "", init: Init = {}): AiError {
   return new AiError(code, message, init);

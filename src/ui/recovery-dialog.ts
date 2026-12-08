@@ -4,23 +4,23 @@
  */
 import type { RecoveryEntry, RecoveryProvider } from "../types.js";
 import { recoveryTimes } from "./recovery-time.js";
-import { alt, h } from "./dom.js";
+import { follow, h, type Live } from "./dom.js";
+import { keyed } from "../index.js";
 import { artworkCheckerSize } from "./transparency.js";
 import { dialog } from "./dialogs.js";
 import { refreshRecoveryAttention } from "./recovery-attention.js";
 import type { Workspace } from "./workspace.js";
 
 export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
-  const labels = {
-    title: "Recover work…", recover: "Recover", cancel: "Cancel", discard: "Discard…",
-    discardTitle: "Discard draft?", confirmDiscard: "Discard draft", discardWarning: "This draft will be permanently deleted.",
-    empty: "There is no work to recover.", changed: "This recovery copy has changed. Choose a record again.",
-    preview: "Artwork preview", previewUnavailable: "Preview unavailable",
-    ...provider.labels,
-  };
-  const dialogTitle = labels.title.replace(/(?:…|\.\.\.)$/, "");
+  // The host's labels are shown as given; the editor's own follow its language.
+  type Label = "recover" | "cancel" | "discard" | "discardTitle" | "confirmDiscard" | "discardWarning" | "empty" | "changed" | "preview" | "previewUnavailable";
+  const text = (name: Label): string => provider.labels?.[name] ?? ws.t(`recovery.${name}`);
+  const live = (name: Label): Live => () => text(name);
+  const changed = (): Error => provider.labels?.changed === undefined
+    ? keyed(new Error(ws.t("recovery.changed")), "recovery.changed") : new Error(provider.labels.changed);
+  const dialogTitle = (): string => provider.labels?.title?.replace(/(?:…|\.\.\.)$/, "") ?? ws.t("recovery.title");
   const description = h("p", { class: "recovery-description" },
-    typeof provider.description === "function" ? provider.description() : provider.description ?? "");
+    () => typeof provider.description === "function" ? provider.description() : provider.description ?? "");
   const entries = h("fieldset", { class: "recovery-list", "aria-label": dialogTitle });
   const reasonId = `pe-recovery-reason-${ws.dialogCount + 1}`;
   const reason = h("p", { class: "recovery-reason", id: reasonId, role: "status" });
@@ -32,9 +32,9 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
   const previewCache = new Map<string, Promise<{ url: string; width?: number; height?: number } | undefined>>();
   const previewUrls = new Set<string>();
   const picture = (id: string, large = false) => {
-    const image = h("img", { class: "artwork-checker", alt: large ? labels.preview : "", decoding: "async", hidden: true });
+    const image = h("img", { class: "artwork-checker", alt: large ? live("preview") : "", decoding: "async", hidden: true });
     const frame = h("span", { class: "recovery-artwork", "aria-hidden": large ? undefined : "true" }, image);
-    const fallback = h("span", { class: "recovery-preview-unavailable", hidden: true }, labels.previewUnavailable);
+    const fallback = h("span", { class: "recovery-preview-unavailable", hidden: true }, live("previewUnavailable"));
     if (large) frame.append(fallback);
     let pending = previewCache.get(id);
     if (!pending && provider.preview) {
@@ -79,8 +79,8 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
 
   const selectedEntry = () => provider.list().find((entry) => entry.id === selected);
   const blocked = () => provider.blocked?.()
-    ?? (ws.editor.floating ? "Place or cancel the floating selection first." : undefined)
-    ?? (ws.hostSaveStatus === "saving" ? "Wait for the current save to finish." : undefined);
+    ?? (ws.editor.floating ? ws.t("recovery.blocked.floating") : undefined)
+    ?? (ws.hostSaveStatus === "saving" ? ws.t("recovery.blocked.saving") : undefined);
   const update = (records = provider.list()) => {
     const index = records.findIndex(({ id }) => id === selected);
     const record = records[index];
@@ -92,7 +92,7 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     }
     const unavailable = record?.unavailable ?? blocked();
     const discardBlocked = provider.discardBlocked?.();
-    const message = !record ? (records.length ? labels.changed : labels.empty)
+    const message = !record ? text(records.length ? "changed" : "empty")
       : (record.unavailable ? undefined : unavailable) ?? discardBlocked ?? "";
     if (reason.textContent !== message) reason.textContent = message;
     reason.hidden = confirming && !discardBlocked;
@@ -114,7 +114,7 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     rendered = records.map((record) => ({ ...record }));
     const now = new Date();
     calendarDay = now.toDateString();
-    times = recoveryTimes(records, provider.locale?.(), now);
+    times = recoveryTimes(records, provider.locale?.() || ws.locale, now);
     const thumbnails = provider.preview && records.length > 1 && records.some(({ hasPreview }) => hasPreview !== false);
     body.classList.toggle("recovery-multiple", !!thumbnails);
     for (const [id, pending] of previewCache) {
@@ -135,14 +135,14 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
       } }),
       thumbnails ? entry.hasPreview === false ? h("span", { class: "recovery-artwork", "aria-hidden": "true" }) : picture(entry.id) : null,
       h("span", { class: "recovery-entry-copy" },
-        h("span", { class: "recovery-entry-title" }, entry.title || times[index] || "Untitled"),
+        h("span", { class: "recovery-entry-title" }, entry.title || times[index] || ws.t("recovery.untitled")),
         h("span", { class: "recovery-entry-details" }, [entry.title && times[index], entry.details].filter(Boolean).join(" · ")),
         entry.unavailable ? h("span", { class: "recovery-entry-details", id: `${reasonId}-${index}` }, entry.unavailable) : null),
     )));
   };
   const confirm = (active: boolean) => {
     confirming = active;
-    heading.textContent = active ? labels.discardTitle : dialogTitle;
+    heading.textContent = title();
     confirmation.hidden = !active;
     description.hidden = active;
     entries.hidden = active;
@@ -169,34 +169,53 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
     }
   };
 
+  // A list that changed is drawn again without moving the keyboard focus off its row.
+  const redraw = (records = provider.list()) => {
+    const focusedRow = ws.root.activeElement;
+    render(records, false);
+    if (focusedRow instanceof HTMLInputElement) {
+      const inputs = [...entries.querySelectorAll<HTMLInputElement>("input")];
+      (inputs.find(({ value }) => value === focusedRow.value) ?? inputs[0] ?? cancelButton).focus();
+    }
+  };
+  const title = (): string => confirming ? text("discardTitle") : dialogTitle();
+  let open = false;
+  // Another language: the times, the fallback titles and the reason are written again. It runs before
+  // the confirmation's own text is read again, which shows a time from this list.
+  follow(body, () => {
+    if (!open) return;
+    heading.textContent = title();
+    redraw();
+    update();
+  });
   render();
   const d = dialog(ws, dialogTitle, body, [
-    ...(provider.discard ? [{ label: labels.discard, danger: true, run: (event: MouseEvent) => {
+    ...(provider.discard ? [{ label: live("discard"), danger: true, run: (event: MouseEvent) => {
       if (provider.discardBlocked?.()) return false;
       const record = selectedEntry();
-      if (!record) throw new Error(labels.changed);
+      if (!record) throw changed();
       discardOpener = event;
-      confirmation.replaceChildren(h("strong", {}, record.title || times[rendered.findIndex(({ id }) => record.id === id)] || "Untitled"),
+      confirmation.replaceChildren(h("strong", {}, () => record.title || times[rendered.findIndex(({ id }) => record.id === id)] || ws.t("recovery.untitled")),
         ...(record.details ? [h("span", { class: "recovery-entry-details" }, record.details)] : []),
-        h("p", {}, labels.discardWarning));
+        h("p", {}, live("discardWarning")));
       confirm(true);
       return false;
     } }] : []),
-    { label: labels.cancel, run: () => {
+    { label: live("cancel"), run: () => {
       if (!confirming) return;
       confirm(false);
       return false;
     } },
-    { label: labels.recover, primary: true, run: async () => {
+    { label: live("recover"), primary: true, run: async () => {
       const record = selectedEntry();
-      if (!record) throw new Error(labels.changed);
+      if (!record) throw changed();
       if (record.unavailable || blocked()) {
         update();
         return false;
       }
       await act(provider.recover, record.id);
     } },
-    ...(provider.discard ? [{ label: labels.confirmDiscard, danger: true, run: async (event: MouseEvent) => {
+    ...(provider.discard ? [{ label: live("confirmDiscard"), danger: true, run: async (event: MouseEvent) => {
       // A second click from the opening gesture must not commit the discard.
       if (event.detail > 1 || (event.detail > 0 && discardOpener && event.timeStamp - discardOpener.timeStamp < 500 &&
           Math.hypot(event.clientX - discardOpener.clientX, event.clientY - discardOpener.clientY) < 12)) return false;
@@ -205,7 +224,7 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
       if (!record) {
         render(provider.list(), false);
         confirm(false);
-        throw new Error(labels.changed);
+        throw changed();
       }
       await act(provider.discard!, record.id);
       render();
@@ -222,6 +241,7 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
       return true;
     },
     onClose: () => {
+      open = false;
       clearInterval(refresh);
       previewAbort.abort();
       for (const url of previewUrls) URL.revokeObjectURL(url);
@@ -229,6 +249,7 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
   });
   d.classList.add("recovery-dialog");
   const heading = d.querySelector("h2")!;
+  open = true;
   const buttons = [...d.querySelectorAll<HTMLButtonElement>(".actions button")];
   if (provider.discard) confirmButton = buttons.pop();
   recoverButton = buttons.pop()!;
@@ -252,12 +273,7 @@ export function openRecovery(ws: Workspace, provider: RecoveryProvider): void {
       return entry.id !== old?.id || entry.title !== old.title || entry.details !== old.details ||
         entry.unavailable !== old.unavailable || entry.savedAt !== old.savedAt || entry.hasPreview !== old.hasPreview;
     })) {
-      const focusedRow = ws.root.activeElement;
-      render(records, false);
-      if (focusedRow instanceof HTMLInputElement) {
-        const inputs = [...entries.querySelectorAll<HTMLInputElement>("input")];
-        (inputs.find(({ value }) => value === focusedRow.value) ?? inputs[0] ?? cancelButton).focus();
-      }
+      redraw(records);
     }
     update(records);
     acknowledge(records);

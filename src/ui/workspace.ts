@@ -6,8 +6,8 @@
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { PixelDocument, parseHex, toHex, DEFAULT_PALETTE, type Color, type Layer } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
-import { refreshLive, type Live, type Text } from "./dom.js";
-import { createI18n, hasMessage, historyKey, resolveLocale, type I18n, type MessageKey, type T, type Vars } from "./i18n.js";
+import { read, refreshLive, type Live, type Text } from "./dom.js";
+import { createI18n, hasMessage, historyKey, labelKey, loadAiWords, resolveLocale, usesAiWords, type I18n, type MessageKey, type T, type Vars } from "./i18n.js";
 import { localeName } from "svelte-whisper";
 import type { Keyed } from "../errors.js";
 import { alt, clear, dropdownButton, h, mod, setAttr, setData, setProp, setStyle, setText, setTip, shift, tip, toggleAttr, toggleClass } from "./dom.js";
@@ -15,7 +15,7 @@ import { ALL_PARTS, Part, partsForChange } from "./render-plan.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
-import { ANIMATE_PANEL, CLOSE_BAR, endBar, LAYERS_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
+import { ANIMATE_PANEL, CLOSE_BAR, endBar, LAYERS_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_KEY, TOOLBARS, PanelRegistration, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { standaloneToastLanes, Toast } from "./toast.js";
@@ -25,7 +25,7 @@ import { KeyedList } from "./keyed.js";
 import type { HostController } from "../host/controller.js";
 import { EditRefusedError } from "../index.js";
 import { refusedError } from "../core/session.js";
-import { TOOLS, AI_TOOL, type HostToolEntry, type FrameTile, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
+import { TOOLS, AI_TOOL, HAND_TOOL_KEY, type HostToolEntry, type FrameTile, sharedSheet, adoptStyles, roving, maxExportScale, zoomLabel, defaultExportScale, canvasLabel } from "./workspace-shared.js";
 import * as LazyDialogs from "./lazy-dialogs.js";
 import * as RecoveryAttention from "./recovery-attention.js";
 import * as Popovers from "./popovers.js";
@@ -201,7 +201,14 @@ export class Workspace {
     this.bind();
     AiTool.initAi(this);
     this.render();
-    this.disposers.push(this.i18n.subscribe(() => this.relocalize()));
+    // Only a change of language rewrites what is on screen. Words added to the language already shown (the AI
+    // tool's, fetched while the Main menu is open) are for parts that are not built yet, and must not close a menu.
+    let shown = this.locale;
+    this.disposers.push(this.i18n.subscribe(() => {
+      if (shown === this.locale) return;
+      shown = this.locale;
+      this.relocalize();
+    }));
     // The catalog asked for at mount could not be fetched: the editor is in English, and says why.
     const wanted = resolveLocale(this.localeChoice);
     if (wanted !== this.locale) this.languageFailed(wanted);
@@ -213,18 +220,22 @@ export class Workspace {
   build(panels: readonly PanelDefinition[]): void {
     const style = adoptStyles(this.root);
     const e = this.els;
-    const iconBtn = (name: IconName, label: string, tipText: string, onclick?: () => void, extra: Record<string, string> = {}) =>
+    const iconBtn = (name: IconName, label: Text, tipText: Text, onclick?: () => void, extra: Record<string, string> = {}) =>
       h("button", { type: "button", class: "icon", "aria-label": label, "data-tip": tipText, html: icon(name), onclick, ...extra });
     const actions = this.panelActions = this.createPanelActions();
+    const { t, l } = this;
+    // A tooltip that follows the language: its name and its line are messages, its shortcut is not.
+    const liveTip = (name: MessageKey, key?: string, about?: MessageKey): Live => () => tip(t(name), key, about && t(about));
 
     // Leading group: the document and its history.
-    e.docName = h("span", { class: "name" }, this.title);
+    e.docName = h("span", { class: "name" }, this.shownName);
     e.dirtyDot = h("span", { class: "dot", hidden: true });
     e.recoveryBadge = h("span", { class: "recovery-badge", hidden: true, "aria-hidden": "true" });
-    e.docBtn = dropdownButton({ class: "doc-btn", "aria-haspopup": "menu", "data-tip": tip("Main menu", undefined, "Project actions, editing and view options") },
+    e.docBtn = dropdownButton({ class: "doc-btn", "aria-haspopup": "menu", "data-tip": liveTip("chrome.mainMenu.name", undefined, "chrome.mainMenu.about") },
       h("span", { class: "file-menu-glyph", html: icon("menu") }), e.recoveryBadge, e.docName, e.dirtyDot);
-    e.undo = iconBtn("undo", "Undo", tip("Undo", `${mod}Z`), () => this.undoAnnounced());
-    e.redo = iconBtn("redo", "Redo", tip("Redo", `${mod}${shift}Z`), () => this.redoAnnounced());
+    // render() writes these two tooltips (they name the step), so they are not followed here.
+    e.undo = iconBtn("undo", l("chrome.undo"), tip(t("chrome.undo"), `${mod}Z`), () => this.undoAnnounced());
+    e.redo = iconBtn("redo", l("chrome.redo"), tip(t("chrome.redo"), `${mod}${shift}Z`), () => this.redoAnnounced());
     // Undo and Redo join the bar with the first edit: before it there is nothing to undo.
     e.undo.classList.add("hist");
     e.redo.classList.add("hist");
@@ -232,16 +243,17 @@ export class Workspace {
     // keeps too, so a top peek bringing back Undo and Redo never moves it.
     // Screen: the same menu as View → Screen (zen mode, full screen). It stays in zen mode, so full
     // screen is reachable there too. Where zen mode is the only choice it toggles zen mode itself.
-    e.zenBtn = iconBtn("scan", Zen.SCREEN_MENU_LABEL, Zen.SCREEN_TIP, undefined, { class: "icon zen-btn", "aria-haspopup": "menu" });
+    // Its name and tooltip are written on every render (Zen.syncScreenButton).
+    e.zenBtn = iconBtn("scan", t(Zen.SCREEN_MENU_KEY), tip(t(Zen.SCREEN_MENU_KEY), undefined, t("zen.screenAbout")), undefined, { class: "icon zen-btn", "aria-haspopup": "menu" });
     Popovers.bindPopoverButton(this, e.zenBtn, () => {
       if (MainMenu.fullscreenItems(this).length) Popovers.menu(this, e.zenBtn, Zen.screenItems(this), "below");
       else this.setZenMode(!this.zenMode);
     });
-    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, e.zenBtn, h("span", { class: "sep hist" }), e.undo, e.redo);
+    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": l("chrome.document") }, e.docBtn, e.zenBtn, h("span", { class: "sep hist" }), e.undo, e.redo);
 
     // Active tool and its main option. Each layout uses the same options trigger.
     const toolOptionsButton = (className: string) => {
-      const button = dropdownButton({ class: `${className} tool-options-trigger`, "aria-haspopup": "dialog", "aria-label": "Tool options" },
+      const button = dropdownButton({ class: `${className} tool-options-trigger`, "aria-haspopup": "dialog", "aria-label": l("panels.options") },
         h("span", { class: "tool-glyph" }));
       Popovers.bindPopoverButton(this, button, () => OptionsBar.openOptionsPopover(this, button));
       return button;
@@ -250,13 +262,13 @@ export class Workspace {
     e.hostOptions = h("div", { class: "host-options-inline", hidden: true });
     this.hostOptionControls = new HostChromeControls(e.hostOptions);
     e.toolOptionsTrigger = toolOptionsButton("icon");
-    e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": "Tool options" }, e.toolOptionsTrigger, e.nativeOptions, e.hostOptions);
+    e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": l("panels.options") }, e.toolOptionsTrigger, e.nativeOptions, e.hostOptions);
     e.optionsMore = toolOptionsButton("float options-more");
 
     // Quick actions: panel shortcuts, Export, a host's Fit, and Save, the primary action.
-    e.panelsBtn = iconBtn("more", PANELS_MENU_LABEL, tip(PANELS_MENU_LABEL, undefined, "Choose which panels are visible"), undefined, { "aria-haspopup": "menu" });
+    e.panelsBtn = iconBtn("more", l(PANELS_MENU_KEY), liveTip(PANELS_MENU_KEY, undefined, "panels.menuAbout"), undefined, { "aria-haspopup": "menu" });
     Popovers.bindPopoverButton(this, e.panelsBtn, () => Popovers.menu(this, e.panelsBtn, MainMenu.panelVisibilityItems(this, "toolbar"), "below"));
-    e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => LazyDialogs.openExportDialog(this), { class: "icon export-btn" });
+    e.exportBtn = iconBtn("share", l("chrome.export.name"), liveTip("chrome.export.name", `${mod}${shift}E`, this.opts.imageDownload ? "chrome.export.aboutDownload" : "chrome.export.about"), () => LazyDialogs.openExportDialog(this), { class: "icon export-btn" });
     // Save keeps its place right of Export. Its label is the accessible name and tooltip; the
     // indicator replaces the glyph while a save is pending, saved or failed.
     e.saveGlyph = h("span", { class: "save-glyph", "aria-hidden": "true", html: icon("save") });
@@ -264,13 +276,15 @@ export class Workspace {
     e.saveBtn = h("button", { type: "button", class: "icon primary save-btn", hidden: true, onclick: () => void FileIO.save(this) }, e.saveGlyph, e.saveIndicator);
     // When space is tight, panel shortcuts yield to the shared Panels menu.
     e.redo.classList.add("opt2");
-    e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit(), { class: "icon toolbar-fit" });
+    // A host may name this button (HostChrome.fitLabel): its words are shown as given.
+    const fitLabel = () => this.hostChrome?.fitLabel || t("chrome.fit");
+    e.toolbarFit = iconBtn("fit", fitLabel, () => tip(fitLabel().replaceAll("|", "/"), "0"), () => this.viewport.fit(), { class: "icon toolbar-fit" });
     e.toolbarFit.hidden = true;
-    const quickActions = h("div", { class: "float bar quick-actions", role: "toolbar", "aria-label": QUICK_ACTIONS_PANEL.label }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn);
+    const quickActions = h("div", { class: "float bar quick-actions", role: "toolbar", "aria-label": l(QUICK_ACTIONS_PANEL.labelKey) }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn);
     // Close sits alone in an end bar right of Quick actions, apart from Save, so it is hard to hit by mistake.
-    const closeLabel = this.opts.closeLabel ?? "Close Pixiful";
+    const closeLabel = () => (this.opts.closeLabel === undefined ? t("chrome.close.label") : read(this.opts.closeLabel));
     e.closeBar = this.opts.onClose
-      ? endBar(CLOSE_BAR, iconBtn("close", closeLabel, closeLabel.replaceAll("|", "/"), () => void LazyDialogs.requestClose(this), { class: "icon close-btn" }))
+      ? endBar(CLOSE_BAR, iconBtn("close", closeLabel, () => closeLabel().replaceAll("|", "/"), () => void LazyDialogs.requestClose(this), { class: "icon close-btn" }))
       : null;
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
@@ -279,22 +293,23 @@ export class Workspace {
     e.hostStatusLive = h("div", { class: "sr-only", role: "status", "aria-atomic": "true" });
 
     // Tool rail.
-    e.rail = h("div", { class: "float rail", role: "toolbar", "aria-label": "Tools", "aria-orientation": "vertical" });
+    e.rail = h("div", { class: "float rail", role: "toolbar", "aria-label": l("panels.tools"), "aria-orientation": "vertical" });
     // Generate (AI) is last; render() shows it once AI is ready. Its code loads on first use.
-    for (const t of AiTool.aiOption(this) ? [...TOOLS, AI_TOOL] : TOOLS) {
-      if (t.id === "shape") e.rail.append(h("span", { class: "rule", role: "separator" }));
+    for (const tool of AiTool.aiOption(this) ? [...TOOLS, AI_TOOL] : TOOLS) {
+      if (tool.id === "shape") e.rail.append(h("span", { class: "rule", role: "separator" }));
       e.rail.append(
         h("button", {
           type: "button",
-          "data-tool": t.id,
-          "aria-label": t.name,
+          "data-tool": tool.id,
+          "aria-label": l(tool.nameKey),
           "aria-pressed": "false",
-          "data-tip": tip(t.name, t.key, t.about),
-          html: icon(t.icon),
+          // Generate's shortcut can be taken by a host tool: the tooltip names the one that works now.
+          "data-tip": () => tip(t(tool.nameKey), tool === AI_TOOL ? AiTool.aiKey(this) : tool.key, t(tool.aboutKey)),
+          html: icon(tool.icon),
           onclick: (ev: Event) => {
             // Narrowest hosts show only the current tool: pressing it opens the full set.
-            if (this.app.classList.contains("tools-collapsed") && AiTool.isTool(this, t.id)) return OptionsBar.toggleToolsPopover(this, ev.currentTarget as HTMLElement);
-            AiTool.pickTool(this, t.id);
+            if (this.app.classList.contains("tools-collapsed") && AiTool.isTool(this, tool.id)) return OptionsBar.toggleToolsPopover(this, ev.currentTarget as HTMLElement);
+            AiTool.pickTool(this, tool.id);
           },
         }),
       );
@@ -303,9 +318,9 @@ export class Workspace {
     // Palette bar: the current color and the palette's swatches, always in reach.
     e.wellB = h("span", { class: "b checks" });
     e.wellA = h("span", { class: "a checks" });
-    e.well = h("button", { type: "button", class: "well", "aria-label": "Colors", "aria-haspopup": "dialog", "data-tip": tip("Colors", "X swaps", "Mix any color and edit the palette") }, e.wellB, e.wellA);
+    e.well = h("button", { type: "button", class: "well", "aria-label": l("chrome.colors.label"), "aria-haspopup": "dialog", "data-tip": () => tip(t("chrome.colors.label"), t("chrome.colors.swap", { key: "X" }), t("chrome.colors.about")) }, e.wellB, e.wellA);
     Popovers.bindPopoverButton(this, e.well, () => LazyDialogs.openColors(this, "primary"));
-    e.quick = h("div", { class: "quick", role: "listbox", "aria-label": "Palette", "aria-orientation": "horizontal" });
+    e.quick = h("div", { class: "quick", role: "listbox", "aria-label": l("chrome.colors.palette"), "aria-orientation": "horizontal" });
     roving(e.quick, ".swatch");
     // A mouse wheel moves along the strip.
     e.quick.addEventListener("wheel", (ev) => {
@@ -315,24 +330,24 @@ export class Workspace {
     }, { passive: false });
     e.quick.addEventListener("scroll", () => Layout.syncQuickFade(this), { passive: true });
     e.quickOptions = toolOptionsButton("icon quick-options");
-    e.palette = h("div", { class: "float palette", role: "toolbar", "aria-label": "Colors" }, e.well, e.quick, e.quickOptions);
+    e.palette = h("div", { class: "float palette", role: "toolbar", "aria-label": l("panels.colors") }, e.well, e.quick, e.quickOptions);
 
     // Stage
-    e.canvas = h("canvas", { tabindex: 0, "aria-label": canvasLabel(32, 32), role: "application", "aria-roledescription": "drawing canvas" });
+    e.canvas = h("canvas", { tabindex: 0, "aria-label": () => canvasLabel(t, this.editor.doc.width, this.editor.doc.height), role: "application", "aria-roledescription": l("chrome.canvas.role") });
     e.notice = this.noticeToast.element;
     // The first-run cue: a full line under the paper, or two words on it when there is no room below.
     e.startHint = h("div", { class: "start-hint", "aria-hidden": "true" },
-      h("span", { class: "long" }, (this.opts.chrome ?? "full") !== "full" ? "Draw anywhere"
-        : matchMedia("(pointer: coarse)").matches ? "Draw with one finger · pinch to zoom · two-finger tap undoes"
-        : "Click or drag to draw · drop an image to open it"),
-      h("span", { class: "short" }, "Draw here"));
-    e.stage = h("main", { class: "stage" }, e.canvas, e.startHint, h("div", { class: "drop" }, "Drop an image or project to open it"));
+      h("span", { class: "long" }, l((this.opts.chrome ?? "full") !== "full" ? "chrome.startHint.minimal"
+        : matchMedia("(pointer: coarse)").matches ? "chrome.startHint.touch"
+        : "chrome.startHint.pointer")),
+      h("span", { class: "short" }, l("chrome.startHint.short")));
+    e.stage = h("main", { class: "stage" }, e.canvas, e.startHint, h("div", { class: "drop" }, l("chrome.drop")));
 
     // Zoom
     const zoomButton = (className: string, label: HTMLSpanElement) => dropdownButton({
       class: className,
       "aria-haspopup": "menu",
-      "data-tip": tip("Zoom", undefined, "Zoom in, zoom out, fit or show actual size"),
+      "data-tip": liveTip("chrome.zoom.name", undefined, "chrome.zoom.about"),
     }, label);
     e.zoomLabel = h("span", { class: "zoom-value" });
     e.zoom = zoomButton("zoom-btn", e.zoomLabel);
@@ -340,26 +355,26 @@ export class Workspace {
     e.paletteZoom = zoomButton("palette-zoom", e.paletteZoomLabel);
     e.paletteZoom.hidden = true;
     e.palette.append(e.paletteZoom);
-    e.coords = h("span", { class: "coords", "aria-label": "Pointer position", hidden: true });
+    e.coords = h("span", { class: "coords", "aria-label": l("chrome.pointerPosition"), hidden: true });
     const zoombar = e.zoomBar = h(
       "div",
-      { class: "float zoombar", role: "toolbar", "aria-label": "View" },
+      { class: "float zoombar", role: "toolbar", "aria-label": l("chrome.view") },
       // Fit leads the bar so its appearance grows the right-anchored bar leftward
       // without shifting the zoom buttons.
-      (e.fit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit())),
+      (e.fit = iconBtn("fit", l("chrome.fit"), liveTip("chrome.fit", "0"), () => this.viewport.fit())),
       e.coords,
-      iconBtn("minus", "Zoom out", tip("Zoom out", "−"), () => this.viewport.zoomStep(-1)),
+      iconBtn("minus", l("chrome.zoom.out"), liveTip("chrome.zoom.out", "−"), () => this.viewport.zoomStep(-1)),
       e.zoom,
-      iconBtn("plus", "Zoom in", tip("Zoom in", "+"), () => this.viewport.zoomStep(1)),
+      iconBtn("plus", l("chrome.zoom.in"), liveTip("chrome.zoom.in", "+"), () => this.viewport.zoomStep(1)),
     );
     e.fit.classList.add("zoom-fit");
     e.fit.hidden = true; // appears once the view has been zoomed or moved
 
     // Layers panel
-    e.layerList = h("ul", { class: "layer-list", "aria-label": "Layers" });
+    e.layerList = h("ul", { class: "layer-list", "aria-label": l(LAYERS_PANEL.labelKey) });
     e.layerProps = h("div", { class: "layer-props" });
-    const layerActions = e.layerActions = iconBtn("more", "Layer actions", "Layer actions", undefined, { "aria-haspopup": "menu" });
-    const drawer = createSidePanel("layers-panel", LAYERS_PANEL.label,
+    const layerActions = e.layerActions = iconBtn("more", l("panels.layerActions"), l("panels.layerActions"), undefined, { "aria-haspopup": "menu" });
+    const drawer = createSidePanel(t, "layers-panel", l(LAYERS_PANEL.labelKey),
       [actions.newLayer.button, layerActions],
       e.layerList,
       e.layerProps,
@@ -368,11 +383,12 @@ export class Workspace {
     Popovers.bindPopoverButton(this, layerActions, () => LayersPanel.openLayerMenu(this, layerActions));
 
     // Timeline
-    e.playBtn = iconBtn("play", "Play", tip("Play", "Enter"), () => FramesPanel.togglePlay(this));
+    // The timeline renames the button while it plays (frames-panel.ts): a change of language keeps that name.
+    e.playBtn = iconBtn("play", () => t(this.playing ? "frames.pause" : "frames.play"), liveTip("frames.play", "Enter"), () => FramesPanel.togglePlay(this));
     e.onionBtn = actions.onion.button;
     e.onionBtn.setAttribute("aria-pressed", "false");
-    e.frameList = h("div", { class: "frame-list", role: "listbox", "aria-label": "Frames", "aria-orientation": "horizontal" });
-    e.frameDuration = h("input", { type: "number", min: 10, max: 10000, step: 10, "aria-label": "Frame duration in milliseconds", "data-tip": tip("Frame time", undefined, "How long this frame shows, in milliseconds") });
+    e.frameList = h("div", { class: "frame-list", role: "listbox", "aria-label": l("panels.frames"), "aria-orientation": "horizontal" });
+    e.frameDuration = h("input", { type: "number", min: 10, max: 10000, step: 10, "aria-label": l("panels.frameDuration"), "data-tip": liveTip("panels.frameTime", undefined, "panels.frameTimeAbout") });
     e.frameDuration.addEventListener("change", () => {
       const id = this.editor.activeFrameId;
       this.attempt(() => FramesPanel.setFrameDuration(this, id, e.frameDuration.value));
@@ -381,7 +397,7 @@ export class Workspace {
     // Renders skip the value while it has focus: show the active frame's duration on the way out.
     e.frameDuration.addEventListener("blur", () => this.queueRender(Part.frames));
     const wide = <T extends HTMLElement>(el: T) => (el.classList.add("wide-only"), el);
-    const frameActions = e.frameActions = iconBtn("more", "Frame actions", "Frame actions", undefined, { "aria-haspopup": "menu" });
+    const frameActions = e.frameActions = iconBtn("more", l("panels.frameActions"), l("panels.frameActions"), undefined, { "aria-haspopup": "menu" });
     frameActions.hidden = true;
     Popovers.bindPopoverButton(this, frameActions, () => FramesPanel.openFrameMenu(this, frameActions));
     e.prevFrame = actions.previousFrame.button;
@@ -392,7 +408,7 @@ export class Workspace {
     this.timelineControls = new HostChromeControls(e.timelineControls);
     e.frames = h(
       "section",
-      { class: "float timeline", "aria-label": ANIMATE_PANEL.label, hidden: true },
+      { class: "float timeline", "aria-label": l(ANIMATE_PANEL.labelKey), hidden: true },
       wide(e.prevFrame),
       e.playBtn,
       wide(e.nextFrame),
@@ -405,15 +421,15 @@ export class Workspace {
       wide(actions.duplicateFrame.button),
       wide(actions.deleteFrame.button),
       wide(h("span", { class: "sep", "data-requires": "timing" })),
-      wide(h("label", { class: "ms", "data-requires": "timing" }, h("span", { class: "sr-only" }, "Duration"), e.frameDuration, "ms")),
+      wide(h("label", { class: "ms", "data-requires": "timing" }, h("span", { class: "sr-only" }, l("panels.duration")), e.frameDuration, "ms")),
       frameActions,
     );
 
-    e.exitMinimalZen = h("button", { type: "button", class: "float exit-zen", hidden: true, onclick: () => this.setZenMode(false) }, "Exit zen mode");
+    e.exitMinimalZen = h("button", { type: "button", class: "float exit-zen", hidden: true, onclick: () => this.setZenMode(false) }, l("zen.exit"));
     e.zenHandles = Zen.buildZenHandles(this);
     e.live = h("div", { class: "sr-only", role: "status", "aria-live": "polite", "aria-atomic": "true" });
     e.tip = h("div", { class: "tip", "aria-hidden": "true", hidden: true });
-    e.overflow = h("div", { class: "float dock-overflow", role: "region", "aria-label": "Workspace controls", tabindex: 0, hidden: true });
+    e.overflow = h("div", { class: "float dock-overflow", role: "region", "aria-label": l("chrome.workspaceControls"), tabindex: 0, hidden: true });
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
     e.recoveryNotice = this.recoveryToast.element;
     e.feedback = h("div", { class: "feedback toast-lane" }, e.hostStatus, e.notice, e.recoveryNotice);
@@ -466,9 +482,9 @@ export class Workspace {
   }
 
   registerPanel(definition: WorkspacePanel): void {
-    const { id, surface, label } = definition;
+    const { id, surface } = definition;
     if (this.panels.has(id)) throw new Error(`Panel is already registered: ${id}`);
-    const panel = new PanelRegistration(definition, () => this.togglePanel(id));
+    const panel = new PanelRegistration(definition, () => this.togglePanel(id), this.t);
     this.panels.set(id, panel);
     if (panel.shortcut) this.els.panelsBtn.before(panel.shortcut);
     if (surface && panel.chip) {
@@ -477,7 +493,7 @@ export class Workspace {
       surface.element.toggleAttribute("data-artwork-overlay", surface.artwork === "overlay");
       this.els.zoomBar.before(surface.element, chip);
       this.dockablePanels.push({ panel, surface, chip });
-      Popovers.bindPopoverButton(this, chip, () => Layout.openPanelChip(this, panel, surface, chip, label));
+      Popovers.bindPopoverButton(this, chip, () => Layout.openPanelChip(this, panel, surface, chip));
     }
     panel.sync(this.app, this.timelineCollapsed);
   }
@@ -548,17 +564,18 @@ export class Workspace {
       const nl = ed.doc.layers.length;
       const nf = ed.doc.frames.length;
       if (this.lastCounts && this.lastCounts.doc === ed.doc) {
-        if (nl !== this.lastCounts.layers) this.announce(nl > this.lastCounts.layers ? "Layer added" : "Layer deleted");
-        else if (nf !== this.lastCounts.frames) this.announce(nf > this.lastCounts.frames ? `Frame ${ed.doc.frameIndex(ed.activeFrameId) + 1} added` : "Frame deleted");
+        if (nl !== this.lastCounts.layers) this.announce(this.t(nl > this.lastCounts.layers ? "announce.layerAdded" : "announce.layerDeleted"));
+        else if (nf !== this.lastCounts.frames) this.announce(nf > this.lastCounts.frames ? this.t("announce.frameAdded", { number: ed.doc.frameIndex(ed.activeFrameId) + 1 }) : this.t("announce.frameDeleted"));
       }
       this.lastCounts = { doc: ed.doc, layers: nl, frames: nf };
       if (ed.tool !== this.lastAnnouncedTool) {
-        if (this.lastAnnouncedTool) this.announce(TOOLS.find((t) => t.id === ed.tool)?.name ?? (ed.tool === "hand" ? "Hand" : ed.tool));
+        const nameKey = TOOLS.find((t) => t.id === ed.tool)?.nameKey ?? (ed.tool === "hand" ? HAND_TOOL_KEY : null);
+        if (this.lastAnnouncedTool) this.announce(nameKey ? this.t(nameKey) : ed.tool);
         this.lastAnnouncedTool = ed.tool;
       }
     }));
-    sub(ed.events.on("document", (doc) => this.els.canvas.setAttribute("aria-label", canvasLabel(doc.width, doc.height))));
-    e.canvas.setAttribute("aria-label", canvasLabel(ed.doc.width, ed.doc.height));
+    sub(ed.events.on("document", (doc) => this.els.canvas.setAttribute("aria-label", canvasLabel(this.t, doc.width, doc.height))));
+    e.canvas.setAttribute("aria-label", canvasLabel(this.t, ed.doc.width, ed.doc.height));
     sub(ed.events.on("document", () => {
       this.drawerTouched = false;
       this.aiTool.quietLayers.clear();
@@ -599,9 +616,9 @@ export class Workspace {
     }));
     sub(ed.events.on("overlay", () => Status.renderCoords(this)));
     sub(ed.events.on("history", () => this.callHost(() => this.opts.onChange?.())));
-    sub(ed.events.on("notice", (n) => this.notify(n.message, n.tone)));
+    sub(ed.events.on("notice", (n) => this.notify(this.say(n), n.tone)));
     sub(ed.events.on("refused", (r) => {
-      if (!ed.quietRefusals) this.notify(r.message, "info");
+      if (!ed.quietRefusals) this.notify(this.say(r), "info");
     }));
     this.viewport.onPlaybackTap = () => FramesPanel.stopPlay(this);
     // Touch: a two-finger tap undoes, a three-finger tap redoes. The notice says what happened.
@@ -610,12 +627,12 @@ export class Workspace {
       if (fingers === 2) {
         const label = h.undoLabel;
         const outcome = this.undoAnnounced();
-        if (outcome === "undone") this.notify(label ? `Undo: ${label}` : "Undo");
-        else if (outcome === "cancelled") this.notify("Cancelled");
-        else if (outcome === "restored") this.notify("Undo: Discard");
+        if (outcome === "undone") this.notify(label ? this.t("announce.undoStep", { label: this.historyLabel(label) }) : this.t("announce.undo"));
+        else if (outcome === "cancelled") this.notify(this.t("announce.cancelled"));
+        else if (outcome === "restored") this.notify(this.t("announce.undoDiscard"));
       } else if (fingers === 3) {
         const label = h.redoLabel;
-        if (this.redoAnnounced() === "redone") this.notify(label ? `Redo: ${label}` : "Redo");
+        if (this.redoAnnounced() === "redone") this.notify(label ? this.t("announce.redoStep", { label: this.historyLabel(label) }) : this.t("announce.redo"));
       } else if (fingers >= 4 && this.app.dataset.chrome !== "none") {
         // Procreate's full-screen gesture.
         this.setZenMode(!this.zenMode);
@@ -643,8 +660,8 @@ export class Workspace {
 
     roving(e.frameList, ".frame");
     Popovers.bindPopoverButton(this, e.docBtn, () => MainMenu.openDocMenu(this));
-    Popovers.bindPopoverButton(this, e.zoom, () => Popovers.menu(this, e.zoom, Status.zoomItems(this), undefined, "Zoom"));
-    Popovers.bindPopoverButton(this, e.paletteZoom, () => Popovers.menu(this, e.paletteZoom, Status.zoomItems(this), undefined, "Zoom"));
+    Popovers.bindPopoverButton(this, e.zoom, () => Popovers.menu(this, e.zoom, Status.zoomItems(this), undefined, this.t("chrome.zoom.name")));
+    Popovers.bindPopoverButton(this, e.paletteZoom, () => Popovers.menu(this, e.paletteZoom, Status.zoomItems(this), undefined, this.t("chrome.zoom.name")));
 
     const host = this.root.host as HTMLElement;
     // Leaving the page with unsaved work asks the host to store it now, before any debounce.
@@ -704,7 +721,7 @@ export class Workspace {
     this.app.addEventListener("pixiful-error", (ev) => {
       const err = (ev as CustomEvent).detail;
       if (err instanceof EditRefusedError) return; // already shown
-      this.notify(err instanceof Error ? err.message : String(err), "error");
+      this.notify(this.say(err), "error");
     });
     // The chrome fades while a stroke is in progress; the class always mirrors editor state.
     this.app.addEventListener("pointerdown", (ev) => {
@@ -797,18 +814,19 @@ export class Workspace {
     // Once this document has history the buttons stay, enabled or not, so nothing jumps about.
     if (!e.undo.disabled || !e.redo.disabled) this.hasHistory = true;
     toggleClass(this.app, "has-history", this.hasHistory);
-    setTip(e.undo, tip(doc.history.undoLabel ? `Undo ${doc.history.undoLabel}` : "Undo", `${mod}Z`));
-    setTip(e.redo, tip(doc.history.redoLabel ? `Redo ${doc.history.redoLabel}` : "Redo", `${mod}${shift}Z`));
+    const { undoLabel, redoLabel } = doc.history;
+    setTip(e.undo, tip(undoLabel ? this.t("chrome.undoStep", { label: this.historyLabel(undoLabel) }) : this.t("chrome.undo"), `${mod}Z`));
+    setTip(e.redo, tip(redoLabel ? this.t("chrome.redoStep", { label: this.historyLabel(redoLabel) }) : this.t("chrome.redo"), `${mod}${shift}Z`));
     setProp(e.dirtyDot, "hidden", !ed.dirty);
-    setText(e.docName, this.title);
+    setText(e.docName, this.shownName);
     if (this.title !== this.shownTitle) {
       // The standalone app mirrors the name in the browser tab.
       this.shownTitle = this.title;
       this.app.dispatchEvent(new CustomEvent("pixiful-title", { detail: this.title, bubbles: true, composed: true }));
     }
-    setAttr(e.docBtn, "aria-label", `Main menu: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
-    setTip(e.docBtn, tip(this.title, undefined, ed.doc.can("replaceDocument") ? (ed.dirty ? "Not saved yet · new, open, save and resize" : "New, open, save and resize") : "Editor commands and recovery"));
-    if (this.recoveryAttention) setAttr(e.docBtn, "aria-description", this.recoveryAttention);
+    setAttr(e.docBtn, "aria-label", this.t(ed.dirty ? "chrome.mainMenu.labelUnsaved" : "chrome.mainMenu.label", { title: this.shownName }));
+    setTip(e.docBtn, tip(this.shownName, undefined, this.t(ed.doc.can("replaceDocument") ? (ed.dirty ? "chrome.mainMenu.aboutUnsaved" : "chrome.mainMenu.aboutSaved") : "chrome.mainMenu.aboutLocked")));
+    if (this.recoveryAttention) setAttr(e.docBtn, "aria-description", read(this.recoveryAttention));
     // File actions follow the host policy: an action the policy refuses is not offered.
     setProp(e.exportBtn, "hidden", !this.canOpenExport);
     for (const control of this.app.querySelectorAll<HTMLElement>("[data-requires]")) {
@@ -827,7 +845,7 @@ export class Workspace {
       for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
         const ai = b.dataset.tool === AI_TOOL.id;
         const on = AiTool.isTool(this, b.dataset.tool as ToolId);
-        if (ai) setTip(b, tip(AI_TOOL.name, AiTool.aiKey(this), AI_TOOL.about));
+        if (ai) setTip(b, tip(this.t(AI_TOOL.nameKey), AiTool.aiKey(this), this.t(AI_TOOL.aboutKey)));
         setAttr(b, "aria-pressed", String(ed.hostTool === null && on));
         // The editor's own tool, pressed or not: a collapsed dock keeps showing it (and it opens the tool list),
         // so the dock is never empty while a host tool without a button is active.
@@ -855,8 +873,8 @@ export class Workspace {
     if (!this.drawerTouched && (quiet.size ? doc.layers.filter((l) => !quiet.has(l.id)).length : doc.layers.length) > 1 && !this.drawerOpen && this.app.clientWidth >= 900) this.setPanelEnabled(LAYERS_PANEL.id, true, false);
     if (this.timelineAvailable && doc.frames.length > 1 && !this.framesOpen && !this.framesDismissed) this.setPanelEnabled(ANIMATE_PANEL.id, true, false);
     if (this.syncPanels()) this.queuePanelLayout();
-    setTip(this.panels.get(LAYERS_PANEL.id)!.shortcut!, tip(LAYERS_PANEL.label, undefined,
-      doc.layers.length > 1 ? `${doc.layers.length} layers · stack parts of your drawing` : "Stack parts of your drawing"));
+    setTip(this.panels.get(LAYERS_PANEL.id)!.shortcut!, tip(this.t(LAYERS_PANEL.labelKey), undefined,
+      doc.layers.length > 1 ? this.t("panels.layersCount", { count: doc.layers.length }) : this.t("panels.layersAbout")));
     setAttr(e.onionBtn, "aria-pressed", String(ed.onionSkin));
   }
 
@@ -926,18 +944,18 @@ export class Workspace {
     const ed = this.editor;
     if (this.viewport.gestureActive) {
       this.viewport.cancelHostGesture("undo");
-      this.announce("Cancelled");
+      this.announce(this.t("announce.cancelled"));
       return "cancelled";
     }
     if (ed.floating) {
       const pasted = !ed.floating.lifted;
       ed.undo(); // puts the floating pixels back (a paste was never in the cel)
-      this.announce(pasted ? "Paste cancelled" : "Selection put back");
+      this.announce(this.t(pasted ? "announce.pasteCancelled" : "announce.selectionPutBack"));
       return "cancelled";
     }
     if (ed.stroking) {
       ed.undo(); // cancels only the stroke in progress
-      this.announce("Stroke cancelled");
+      this.announce(this.t("announce.strokeCancelled"));
       return "cancelled";
     }
     // Right after Generate's Discard, Undo brings the paid results back (round 6 QA, F4).
@@ -945,7 +963,7 @@ export class Workspace {
     const label = ed.doc.history.undoLabel;
     if (!label) return "nothing";
     ed.undo();
-    this.announce(`Undid ${label}`);
+    this.announce(this.t("announce.undid", { label: this.historyLabel(label) }));
     return "undone";
   }
 
@@ -957,7 +975,7 @@ export class Workspace {
     const label = ed.doc.history.redoLabel;
     if (!label) return "nothing";
     ed.redo();
-    this.announce(`Redid ${label}`);
+    this.announce(this.t("announce.redid", { label: this.historyLabel(label) }));
     return "redone";
   }
 
@@ -1033,7 +1051,7 @@ export class Workspace {
 
   recoveryNoticeShown = false;
   /** The Main menu description while recoverable work waits (it replaces the tooltip line). */
-  recoveryAttention: string | null = null;
+  recoveryAttention: Text | null = null;
 
   refreshRecoveryAttention(): void {
     return RecoveryAttention.refreshRecoveryAttention(this);
@@ -1065,16 +1083,17 @@ export class Workspace {
     const layers = () => ed.doc.can("layers");
     const frames = () => ed.doc.can("frames");
     const noClip = () => !!ed.clips && !ed.activeClip;
+    const action = (definition: Parameters<typeof createPanelAction>[1]) => createPanelAction(this.t, definition);
     return {
-      newLayer: createPanelAction({ label: "New layer", icon: "plus", kbd: `${shift}N`, allowed: layers, run: () => ed.addLayer() }),
-      newFrame: createPanelAction({ label: "New frame", icon: "plus", kbd: `${alt}N`, allowed: frames, run: () => ed.addFrame(false) }),
-      duplicateFrame: createPanelAction({ label: "Duplicate frame", icon: "duplicate", kbd: `${shift}${alt}N`, allowed: frames, run: () => ed.addFrame(true) }),
-      deleteFrame: createPanelAction({ label: "Delete frame", icon: "trash", allowed: frames, disabled: () => ed.doc.frames.length <= 1,
+      newLayer: action({ labelKey: "panels.newLayer", icon: "plus", kbd: `${shift}N`, allowed: layers, run: () => ed.addLayer() }),
+      newFrame: action({ labelKey: "panels.newFrame", icon: "plus", kbd: `${alt}N`, allowed: frames, run: () => ed.addFrame(false) }),
+      duplicateFrame: action({ labelKey: "panels.duplicateFrame", icon: "duplicate", kbd: `${shift}${alt}N`, allowed: frames, run: () => ed.addFrame(true) }),
+      deleteFrame: action({ labelKey: "panels.deleteFrame", icon: "trash", allowed: frames, disabled: () => ed.doc.frames.length <= 1,
         run: () => ed.doc.removeFrame(ed.activeFrameId) }),
       // With host clips but none active there is nothing to step through ("No clip").
-      previousFrame: createPanelAction({ label: "Previous frame", icon: "prev", kbd: ",", disabled: noClip, run: () => ed.stepFrame(-1) }),
-      nextFrame: createPanelAction({ label: "Next frame", icon: "next", kbd: ".", disabled: noClip, run: () => ed.stepFrame(1) }),
-      onion: createPanelAction({ label: "Onion skin", icon: "onion", kbd: "O", about: "Show the frames before and after, faintly",
+      previousFrame: action({ labelKey: "panels.previousFrame", icon: "prev", kbd: ",", disabled: noClip, run: () => ed.stepFrame(-1) }),
+      nextFrame: action({ labelKey: "panels.nextFrame", icon: "next", kbd: ".", disabled: noClip, run: () => ed.stepFrame(1) }),
+      onion: action({ labelKey: "panels.onion", icon: "onion", kbd: "O", aboutKey: "panels.onionAbout",
         allowed: () => !this.viewport.hasDisplay, checkbox: () => ed.onionSkin,
         run: () => ed.setOnionSkin(!ed.onionSkin) }),
     };
@@ -1178,7 +1197,7 @@ export class Workspace {
     try {
       fn();
     } catch (err) {
-      if (!(err instanceof EditRefusedError)) this.notify(err instanceof Error ? err.message : String(err), "error");
+      if (!(err instanceof EditRefusedError)) this.notify(this.say(err), "error");
     }
   }
 
@@ -1212,6 +1231,7 @@ export class Workspace {
   hostSaveControl: { visible: boolean; label: string | null; compactLabel: string | null; feedback?: "button"; detail?: string } | null = null;
   /** Host session Save state: set by controller.setSaveState(). */
   hostSaveStatus: "idle" | "saving" | "saved" | "error" = "idle";
+  /** The host's own message for its save state, or "" (HostTools.hostSaveText adds the editor's words). */
   hostSaveMessage = "";
 
   /**
@@ -1241,7 +1261,12 @@ export class Workspace {
   }
 
   get saveLabel(): string {
-    return this.hostSaveControl?.label ?? this.opts.saveLabel ?? (this.opts.onSave || this.editor.doc.host ? "Save" : "Save project");
+    return this.hostSaveControl?.label ?? (this.opts.saveLabel === undefined ? undefined : read(this.opts.saveLabel)) ?? this.t(this.opts.oneShot ? "chrome.save.done" : this.opts.onSave || this.editor.doc.host ? "chrome.save.label" : "chrome.save.project");
+  }
+
+  /** What the host said about its save, else the editor's words for the save state. */
+  get hostSaveText(): string {
+    return HostTools.hostSaveText(this);
   }
 
   /** Shows or hides the native Save button and sets its label (host controller). */
@@ -1347,6 +1372,8 @@ export class Workspace {
     const next = resolveLocale(requested);
     const before = this.locale;
     const request = ++this.localeRequest;
+    // The AI tool's words are a file of their own: an editor that shows them needs them in the new language too.
+    if (usesAiWords(this.i18n)) await loadAiWords(this.i18n, next).catch(() => {});
     const shown = await this.i18n.setLocale(next);
     if (request !== this.localeRequest || this.destroyed) return false;
     if (!shown) {
@@ -1355,7 +1382,11 @@ export class Workspace {
     }
     const changed = before !== next || this.localeChoice !== requested;
     this.localeChoice = requested;
-    if (changed) this.opts.onLocaleChange?.(next, requested);
+    if (changed) {
+      // A host that follows the pick may need to fetch its own words first: they are read again once it has them.
+      const following = this.opts.onLocaleChange?.(next, requested);
+      if (following instanceof Promise) void following.then(() => request === this.localeRequest && this.relocalize(), () => {});
+    }
     return true;
   }
 
@@ -1371,6 +1402,14 @@ export class Workspace {
     // Parts that skip a render when their inputs are unchanged: their words changed.
     const memo = this as unknown as Record<string, unknown>;
     for (const name of Object.keys(memo)) if (/Key$/.test(name) && typeof memo[name] === "string") memo[name] = "";
+    // A menu was written in the language it opened in: it closes, and focus goes back to its control.
+    // Dialogs and popovers follow the language and stay.
+    while (this.popover?.classList.contains("menu-host")) {
+      const anchor = this.popoverAnchor;
+      const focused = this.popover.contains(this.root.activeElement);
+      Popovers.closePopover(this);
+      if (focused) (anchor?.getClientRects().length ? anchor : this.els.canvas).focus({ preventScroll: true });
+    }
     this.relocalizers.forEach((run) => run());
     this.render();
     this.queuePanelLayout();
@@ -1385,14 +1424,31 @@ export class Workspace {
    */
   say(value: unknown): string {
     const named = value as (Keyed & { message?: unknown }) | null;
-    if (named && typeof named === "object" && typeof named.key === "string" && hasMessage(named.key)) return this.t(named.key, named.vars as Vars | undefined);
+    if (named && typeof named === "object" && typeof named.key === "string" && hasMessage(named.key)) {
+      // A value that is itself a message names its key beside it: `action` with `actionKey`.
+      const vars = { ...(named.vars as Vars | undefined) } as Record<string, unknown>;
+      for (const [name, key] of Object.entries(vars)) {
+        if (name.endsWith("Key") && typeof key === "string" && hasMessage(key)) vars[name.slice(0, -3)] = this.t(key);
+      }
+      return this.t(named.key, vars as Vars);
+    }
     return value instanceof Error ? value.message : typeof named?.message === "string" ? named.message : String(value);
   }
 
   /** An undo step's label in the editor's language. A label the catalogs do not know (a host's) shows as it is. */
   historyLabel(label: string): string {
     const key = historyKey(label);
-    return hasMessage(key) ? this.t(key) : label;
+    if (hasMessage(key)) return this.t(key);
+    // The Generate tool names its step after the words it was given, or after the action that ran.
+    const prompt = /^Generate “(.*)”$/s.exec(label)?.[1];
+    if (prompt !== undefined) return this.t("history.generateNamed", { prompt });
+    const action = labelKey(label);
+    return action ? this.t(action) : label;
+  }
+
+  /** The drawing's name as shown: a drawing nobody named is "Untitled" in the editor's language. The name itself is data. */
+  get shownName(): string {
+    return this.title === "Untitled" ? this.t("recovery.untitled") : this.title;
   }
 
   /**

@@ -7,7 +7,7 @@
  */
 import type { Rect } from "./buffer.js";
 import type { ChangeSummary } from "./history.js";
-import { EditRefusedError, type Refusal } from "../index.js";
+import { EditRefusedError, keyed, type Refusal } from "../index.js";
 
 /** Identifies one cel: a layer in a frame. Runtime ids, valid for one session. */
 export type CelAddress = Readonly<{ frameId: string; layerId: string }>;
@@ -138,11 +138,27 @@ export const CAPABILITY_LABEL: Record<keyof Capabilities, string> = {
   export: "Exporting is handled by the app.",
 };
 
-/** Creates the error for a refusal (kept out of the error class so the small loader stays small). */
+/** The catalog message of each `CAPABILITY_LABEL` (see `Keyed`). */
+export const CAPABILITY_KEY: Record<keyof Capabilities, string> = {
+  layers: "refusal.capability.layers",
+  layerProperties: "refusal.capability.layerProperties",
+  frames: "refusal.capability.frames",
+  timing: "refusal.capability.timing",
+  canvasSize: "refusal.capability.canvasSize",
+  palette: "refusal.capability.palette",
+  replaceDocument: "refusal.capability.replaceDocument",
+  paste: "refusal.capability.paste",
+  export: "refusal.capability.export",
+};
+
+/**
+ * Creates the error for a refusal (kept out of the error class so the small loader stays small).
+ * The error names the same catalog message as its reason, for code that shows the error itself.
+ */
 export function refusedError(reason: Refusal): EditRefusedError {
   const e = new EditRefusedError(reason.message);
   (e as { reason: Refusal }).reason = reason;
-  return e;
+  return reason.key ? keyed(e, reason.key, reason.vars) : e;
 }
 
 export function refuse(reason: Refusal): never {

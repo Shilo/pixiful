@@ -5,10 +5,10 @@ import { compositeInto, type CompositeSource } from "./composite.js";
 import { History, type ChangeSummary, type Command, type HistoryOptions } from "./history.js";
 import { DEFAULT_PALETTE } from "./palette.js";
 import {
-  ALL_CAPABILITIES, CAPABILITY_LABEL, PRESET_CAPABILITIES, policyVerdict, refuse,
+  ALL_CAPABILITIES, CAPABILITY_KEY, CAPABILITY_LABEL, PRESET_CAPABILITIES, policyVerdict, refuse,
   type Capabilities, type CelAddress, type EditProposal, type HostSessionState,
 } from "./session.js";
-import { EditRefusedError, type Refusal } from "../index.js";
+import { EditRefusedError, keyed, type Refusal } from "../index.js";
 
 export interface Layer {
   readonly id: string;
@@ -106,6 +106,16 @@ export const DEFAULT_MAX_LIVE_BYTES = 512 * 1024 * 1024;
 import { MemoryBudgetError } from "../index.js";
 export { MemoryBudgetError };
 
+/** What `assertBudget` can name as the operation that needs too much memory, and the catalog message of each sentence. */
+const BUDGET_KEY = {
+  "This change": "error.budget.change",
+  "Drawing on this layer": "error.budget.draw",
+  "Duplicating this layer": "error.budget.duplicateLayer",
+  "Duplicating this frame": "error.budget.duplicateFrame",
+  "Resizing the canvas": "error.budget.resize",
+  "Writing these cels": "error.budget.write",
+} as const;
+
 export interface NewDocumentOptions {
   width: number;
   height: number;
@@ -185,11 +195,16 @@ export class PixelDocument {
   }
 
   /** Refuses, before allocating anything, an operation that would exceed the live-memory budget. */
-  assertBudget(extraBytes: number, what = "This change"): void {
+  assertBudget(extraBytes: number, what: keyof typeof BUDGET_KEY = "This change"): void {
     const next = this.liveBytes() + extraBytes;
     if (next <= this.maxLiveBytes) return;
-    const mb = (n: number) => `${Math.round(n / (1024 * 1024))} MB`;
-    throw new MemoryBudgetError(`${what} would use ${mb(next)} of pixel memory (limit ${mb(this.maxLiveBytes)}). Use a smaller canvas, or fewer layers or frames.`);
+    const megabytes = (n: number) => Math.round(n / (1024 * 1024));
+    const mb = (n: number) => `${megabytes(n)} MB`;
+    throw keyed(
+      new MemoryBudgetError(`${what} would use ${mb(next)} of pixel memory (limit ${mb(this.maxLiveBytes)}). Use a smaller canvas, or fewer layers or frames.`),
+      BUDGET_KEY[what],
+      { count: megabytes(next), limit: megabytes(this.maxLiveBytes) },
+    );
   }
 
   /**
@@ -402,7 +417,7 @@ export class PixelDocument {
   /** Throws (and reports) EditRefusedError when the policy forbids a kind of change. */
   requireCapability(cap: keyof Capabilities): void {
     if (this.can(cap)) return;
-    this.refuseWith({ code: cap === "replaceDocument" ? "replace-disabled" : cap === "paste" ? "paste-disabled" : cap === "export" ? "export-disabled" : "structure-fixed", message: CAPABILITY_LABEL[cap] });
+    this.refuseWith(keyed({ code: cap === "replaceDocument" ? "replace-disabled" : cap === "paste" ? "paste-disabled" : cap === "export" ? "export-disabled" : "structure-fixed", message: CAPABILITY_LABEL[cap] }, CAPABILITY_KEY[cap]));
   }
 
   /** Reports a refusal to listeners and throws it. */
@@ -414,12 +429,13 @@ export class PixelDocument {
   /** Why a cel may not be written, or null when it may. */
   writeRefusal(layerId: string, frameId: string): Refusal | null {
     const address: CelAddress = { layerId, frameId };
-    if (!this.layer(layerId) || !this.frame(frameId)) return { code: "unknown-address", message: "That layer or frame is not in this document.", address };
+    if (!this.layer(layerId) || !this.frame(frameId)) return keyed<Refusal>({ code: "unknown-address", message: "That layer or frame is not in this document.", address }, "refusal.unknownAddress");
     const w = this.host?.policy.writable;
     if (!w) return null;
     const v = policyVerdict(w(address));
     if (v === null) return null;
-    return { code: "cel-protected", message: v || "This layer is protected in this frame.", address };
+    // The host's own reason is the host's words; only the editor's sentence is in the catalogs.
+    return v ? { code: "cel-protected", message: v, address } : keyed<Refusal>({ code: "cel-protected", message: "This layer is protected in this frame.", address }, "refusal.celProtected");
   }
 
   /** Document-space rectangle a cel may hold pixels in (its native bounds in a host session). */
@@ -447,7 +463,8 @@ export class PixelDocument {
     } finally {
       this.preflightDepth--;
     }
-    return v === null ? null : { code: "preflight", message: v || "The app did not allow this change." };
+    if (v === null) return null;
+    return v ? { code: "preflight", message: v } : keyed<Refusal>({ code: "preflight", message: "The app did not allow this change." }, "refusal.preflight");
   }
 
   /** Native rectangle of a cel with `patch` laid over its current pixels (for preflight). */
@@ -841,13 +858,13 @@ export class PixelDocument {
   }
 
   private validateTargets(targets: readonly CelAddress[]): void {
-    if (!Array.isArray(targets) || targets.length === 0) this.refuseWith({ code: "invalid-input", message: "Name at least one cel." });
-    if (targets.length > this.layers.length * this.frames.length) this.refuseWith({ code: "invalid-input", message: "Too many cels in one change." });
+    if (!Array.isArray(targets) || targets.length === 0) this.refuseWith(keyed({ code: "invalid-input", message: "Name at least one cel." }, "refusal.cels.none"));
+    if (targets.length > this.layers.length * this.frames.length) this.refuseWith(keyed({ code: "invalid-input", message: "Too many cels in one change." }, "refusal.cels.tooMany"));
     const seen = new Set<string>();
     for (const t of targets) {
-      if (!t || typeof t.layerId !== "string" || typeof t.frameId !== "string") this.refuseWith({ code: "invalid-input", message: "Each cel needs a layerId and a frameId." });
+      if (!t || typeof t.layerId !== "string" || typeof t.frameId !== "string") this.refuseWith(keyed({ code: "invalid-input", message: "Each cel needs a layerId and a frameId." }, "refusal.cels.incomplete"));
       const k = PixelDocument.key(t.layerId, t.frameId);
-      if (seen.has(k)) this.refuseWith({ code: "duplicate-address", message: "The same cel is named twice in one change.", address: { layerId: t.layerId, frameId: t.frameId } });
+      if (seen.has(k)) this.refuseWith(keyed({ code: "duplicate-address", message: "The same cel is named twice in one change.", address: { layerId: t.layerId, frameId: t.frameId } }, "refusal.cels.duplicate"));
       seen.add(k);
       const r = this.writeRefusal(t.layerId, t.frameId);
       if (r) this.refuseWith(r);
@@ -855,11 +872,11 @@ export class PixelDocument {
   }
 
   private requireIdle(): void {
-    if (this.history.stepping) this.refuseWith({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." });
+    if (this.history.stepping) this.refuseWith(keyed({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." }, "refusal.busy"));
   }
 
   private requireHistoryRoom(bytes: number): void {
-    if (bytes > this.history.limitBytes) this.refuseWith({ code: "budget", message: "This change is too large to keep undoable. Change fewer or smaller cels at once." });
+    if (bytes > this.history.limitBytes) this.refuseWith(keyed({ code: "budget", message: "This change is too large to keep undoable. Change fewer or smaller cels at once." }, "refusal.tooLargeToUndo"));
   }
 
   /** The common offset range that keeps every visible pixel in its native cel. */
@@ -931,7 +948,7 @@ export class PixelDocument {
    */
   translateCels(targets: readonly CelAddress[], dx: number, dy: number, opts: { label?: string; origin?: "user" | "host"; allowClipping?: boolean } = {}): Command | null {
     this.requireIdle();
-    if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) this.refuseWith({ code: "invalid-input", message: "Move by whole pixels." });
+    if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) this.refuseWith(keyed({ code: "invalid-input", message: "Move by whole pixels." }, "refusal.wholePixels"));
     this.validateTargets(targets);
     if (dx === 0 && dy === 0) return null;
     const label = opts.label ?? "Move";
@@ -963,7 +980,7 @@ export class PixelDocument {
             if (!endsOutside && x >= fromLeft && x < fromRight) x = fromRight;
             if (x > last) break;
             if (data[row + x]! >>> 24) {
-              this.refuseWith({ code: "clipped", message: "That move would push pixels outside this part's area. Nothing was moved.", address: { layerId: t.layerId, frameId: t.frameId } });
+              this.refuseWith(keyed({ code: "clipped", message: "That move would push pixels outside this part's area. Nothing was moved.", address: { layerId: t.layerId, frameId: t.frameId } }, "refusal.clipped.move"));
             }
           }
         }
@@ -1005,20 +1022,20 @@ export class PixelDocument {
    */
   writeCels(writes: ReadonlyArray<CelAddress & { x: number; y: number; width: number; height: number; data: Uint8Array | Uint8ClampedArray }>, opts: { label?: string; origin?: "user" | "host" } = {}): Command | null {
     this.requireIdle();
-    if (!Array.isArray(writes)) this.refuseWith({ code: "invalid-input", message: "Pass an array of cel writes." });
+    if (!Array.isArray(writes)) this.refuseWith(keyed({ code: "invalid-input", message: "Pass an array of cel writes." }, "refusal.write.notArray"));
     this.validateTargets(writes);
     const label = opts.label ?? "Replace pixels";
     let newCels = 0;
     for (const w of writes) {
       const address = { layerId: w.layerId, frameId: w.frameId };
       const ints = [w.x, w.y, w.width, w.height].every((n) => Number.isSafeInteger(n));
-      if (!ints || w.width < 1 || w.height < 1) this.refuseWith({ code: "invalid-input", message: "A write needs whole-number x, y, width and height (width and height at least 1).", address });
+      if (!ints || w.width < 1 || w.height < 1) this.refuseWith(keyed({ code: "invalid-input", message: "A write needs whole-number x, y, width and height (width and height at least 1).", address }, "refusal.write.rect"));
       if (!(w.data instanceof Uint8Array || w.data instanceof Uint8ClampedArray) || w.data.length !== w.width * w.height * 4) {
-        this.refuseWith({ code: "invalid-input", message: `Pixel data must be ${w.width * w.height * 4} bytes of RGBA (width × height × 4).`, address });
+        this.refuseWith(keyed({ code: "invalid-input", message: `Pixel data must be ${w.width * w.height * 4} bytes of RGBA (width × height × 4).`, address }, "refusal.write.bytes", { count: w.width * w.height * 4 }));
       }
       const b = this.writeBounds(w.layerId, w.frameId);
       if (w.x < b.x || w.y < b.y || w.x + w.width > b.x + b.w || w.y + w.height > b.y + b.h) {
-        this.refuseWith({ code: "out-of-bounds", message: "That write is outside this cel's area.", address });
+        this.refuseWith(keyed({ code: "out-of-bounds", message: "That write is outside this cel's area.", address }, "refusal.write.outside"));
       }
       if (!this.hasCel(w.layerId, w.frameId)) newCels++;
     }
@@ -1089,20 +1106,20 @@ export class PixelDocument {
    */
   setDrafts(patch: Readonly<Record<string, unknown>>, opts: { label?: string; origin?: "user" | "host" } = {}): Command | null {
     this.requireIdle();
-    if (!patch || typeof patch !== "object") this.refuseWith({ code: "invalid-input", message: "Pass an object of draft records." });
+    if (!patch || typeof patch !== "object") this.refuseWith(keyed({ code: "invalid-input", message: "Pass an object of draft records." }, "refusal.drafts.notObject"));
     const label = opts.label ?? "Edit";
     const next = new Map<string, unknown>();
     const prev = new Map<string, unknown>();
     let bytes = 64;
     for (const [key, value] of Object.entries(patch)) {
-      if (!key || key.length > 256) this.refuseWith({ code: "invalid-input", message: "Draft keys must be 1 to 256 characters." });
+      if (!key || key.length > 256) this.refuseWith(keyed({ code: "invalid-input", message: "Draft keys must be 1 to 256 characters." }, "refusal.drafts.keyLength"));
       let json: string | undefined;
       try {
         json = value === undefined ? undefined : JSON.stringify(value);
       } catch {
-        this.refuseWith({ code: "invalid-input", message: `Draft "${key}" is not JSON data.` });
+        this.refuseWith(keyed({ code: "invalid-input", message: `Draft "${key}" is not JSON data.` }, "refusal.drafts.notJson", { key }));
       }
-      if (value !== undefined && json === undefined) this.refuseWith({ code: "invalid-input", message: `Draft "${key}" is not JSON data.` });
+      if (value !== undefined && json === undefined) this.refuseWith(keyed({ code: "invalid-input", message: `Draft "${key}" is not JSON data.` }, "refusal.drafts.notJson", { key }));
       const old = this.draftRecords.get(key);
       const oldJson = old === undefined ? undefined : JSON.stringify(old);
       if (oldJson === json) continue;
@@ -1440,7 +1457,7 @@ export class CelEdit {
 
 function assertSize(w: number, h: number): void {
   if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > MAX_SIZE || h > MAX_SIZE) {
-    throw new RangeError(`Canvas size must be whole numbers between 1 and ${MAX_SIZE}.`);
+    throw keyed(new RangeError(`Canvas size must be whole numbers between 1 and ${MAX_SIZE}.`), "error.canvasSize", { max: MAX_SIZE });
   }
 }
 

@@ -4,7 +4,7 @@
  * endpoint follows from the inputs present. See docs/architecture/ai-providers.md
  * §4.1 and docs/research/ai/pixellab-api.md.
  */
-import { baseUrl } from "../ai-error.js";
+import { baseUrl, withKey } from "../ai-error.js";
 import { errorText, fail, http, poll, redact, statusCode, type HttpOptions } from "../ai-http.js";
 import { snapToPalette } from "../ai-normalize.js";
 import { fitSource, type Size } from "../ai-image.js";
@@ -17,6 +17,7 @@ import type {
   AiAttachment,
   AiAttachmentInfo,
   AiCost,
+  AiEnhanceInfo,
   AiLimits,
   AiModelInfo,
   AiOptionInfo,
@@ -26,24 +27,66 @@ import type {
   AiRequest,
   AiResult,
   AiRunContext,
+  AiTierInfo,
   AiWarning,
 } from "../types.js";
 
 const LABEL = "PixelLab";
+
+// ───────── catalog keys ─────────
+//
+// This adapter has no language: its English text is what hosts and logs get. Beside every piece of it that the
+// editor shows is the key of the same words in the editor's catalogs (`aiProviderPixellab` in src/locales/en.json),
+// which the editor translates where it displays. test/unit/ai-catalog.test.ts holds the two together.
+
+/** The catalog group of this adapter's words. */
+const K = "aiProviderPixellab.";
+
+/** The last part of a key, from English words or an id: "Black outline" and "black-outline" are `blackOutline`. */
+const camel = (s: string) => s.replace(/[^A-Za-z0-9]+(.)?/g, (_all, c?: string) => (c ?? "").toUpperCase()).replace(/^./, (c) => c.toLowerCase());
+
+/** True for text that holds words; a number, a price or "2×2" needs no translation. */
+const hasWords = (v: unknown): v is string => typeof v === "string" && /[a-z]/i.test(v);
+
+/** `o` with the catalog keys of its text fields: `<base>.<field>` for each field that holds words. */
+function worded<T extends object>(base: string, o: T): T & { keys: Record<string, string> } {
+  const keys: Record<string, string> = {};
+  for (const f of ["label", "description", "promptHint", "hint", "costHint", "note", "use", "as"]) {
+    if (hasWords((o as Record<string, unknown>)[f])) keys[f] = `${K}${base}.${f}`;
+  }
+  return { ...o, keys };
+}
+
+/** An option is named in the catalog by its label ("Facing now" is `option.facingNow`): two options share an id. */
+const option = (o: AiOptionInfo): AiOptionInfo => worded(`option.${camel(o.label)}`, o);
+/** An action is named by its id (`action.removeBackground`), or by `name` where a tier words it differently. */
+const action = (a: AiActionInfo, name = camel(a.id)): AiActionInfo => worded(`action.${name}`, a);
+const model = (name: string, m: AiModelInfo): AiModelInfo => worded(`model.${name}`, m);
+const tier = (name: string, t: AiTierInfo): AiTierInfo => worded(`tier.${name}`, t);
+/** Attached pictures: the note, and each of the chips' words by its place in `as` (`pictures.as.look`). */
+function pics(p: AiAttachmentInfo): AiAttachmentInfo {
+  const keys: Record<string, string> = {};
+  for (const [k, v] of Object.entries(p.as ?? {})) {
+    for (const [sub, word] of typeof v === "string" ? [["", v]] : Object.entries(v as Record<string, string>)) keys[sub ? `${k}.${sub}` : k] = `${K}pictures.as.${camel(word!)}`;
+  }
+  return worded("pictures", p.as ? { ...p, as: { ...p.as, keys } } : p);
+}
+/** The catalog message of an error (`error.<name>`), for `fail()`'s init. */
+const named = (name: string, vars?: Readonly<Record<string, unknown>>) => ({ key: `${K}error.${name}`, ...(vars && { vars }) });
 const JOB_TIMEOUT = 600_000;
 /** The Pro and Pro Flash models' prompt limit (caption lines included). */
 const PRO_WORDS = 2000;
 /** Make it move: an attached picture is the pose it ends on (both animate endpoints take last_frame). */
-const END_POSE = { max: 1, use: "the last frame", as: "Last frame" } as const;
+const END_POSE = worded("pictures.lastFrame", { max: 1, use: "the last frame", as: "Last frame" });
 /** Fill in between: an attached picture is the frame it ends on, instead of the next one. */
-const END_FRAME = { max: 1, use: "the end frame", as: "End" } as const;
+const END_FRAME = worded("pictures.endFrame", { max: 1, use: "the end frame", as: "End" });
 /**
  * Enhance prompt (docs/research/ai/pixellab-api.md): a create goes to the Pixen enhancer, a change to image-to-text
  * shown the art, Make it move to the animation enhancer. Measured live (7–8 December 2026): $0.00026–0.0005 for the
  * Pixen enhancer and image-to-text, $0.0006–0.0010 for the animation enhancer.
  */
-const ENHANCE = { costHint: "under 0.1¢" } as const;
-const ENHANCE_MOVE = { costHint: "about 0.1¢" } as const;
+const ENHANCE: AiEnhanceInfo = worded("enhance", { costHint: "under 0.1¢" });
+const ENHANCE_MOVE: AiEnhanceInfo = worded("enhanceMove", { costHint: "about 0.1¢" });
 /** `prompt` with `line` after it, unless that passes the Pro limit. */
 const withLine = (prompt: string, line: string) => (!prompt ? line : prompt.length + line.length < PRO_WORDS ? `${prompt}\n${line}` : prompt);
 
@@ -72,20 +115,28 @@ type Job = {
 
 // ───────── model and action data ─────────
 
-/** A choice is an API value, or an API value with the words an artist would use for it. */
-type Pick = string | readonly [value: string, label: string];
+/** A choice is an API value, or an API value with the words an artist would use for it (`false` after them: a product's name, never translated). */
+type Pick = string | readonly [value: string, label: string, words?: false];
 
-/** A choice list; with no default, the first entry is "" (`none`, "Automatic" unless named). */
-const choice = (id: string, label: string, values: readonly Pick[], hint?: string, def = "", none = "Automatic"): AiOptionInfo => ({
-  id,
-  label,
-  type: "choice",
-  default: def,
-  choices: [...(def ? [] : [{ value: "", label: none }]), ...values.map((v) => typeof v === "string"
-    ? { value: v, label: v[0]!.toUpperCase() + v.slice(1) }
-    : { value: v[0], label: v[1] })],
-  ...(hint ? { hint } : {}),
-});
+/**
+ * A choice list; with no default, the first entry is "" (`none`, "Automatic" unless named). Its choices are named
+ * in the catalog under the option (`option.outline.choice.blackOutline`); the directions and the views, which
+ * several options list, are named once (`direction.down`, `view.side`).
+ */
+const choice = (id: string, label: string, values: readonly Pick[], hint?: string, def = "", none = "Automatic"): AiOptionInfo => {
+  const pool = values === DIRECTIONS ? "direction" : values === VIEWS ? "view" : `option.${camel(label)}.choice`;
+  const picked = (value: string, words: string, name = true) => ({ value, label: words, ...(name && hasWords(words) && { keys: { label: `${K}${pool}.${camel(words)}` } }) });
+  return option({
+    id,
+    label,
+    type: "choice",
+    default: def,
+    choices: [...(def ? [] : [picked("", none)]), ...values.map((v) => typeof v === "string"
+      ? picked(v, v[0]!.toUpperCase() + v.slice(1))
+      : picked(v[0], v[1], v[2] !== false))],
+    ...(hint ? { hint } : {}),
+  });
+};
 
 /** The API's compass names, in the words people use for a sprite: south faces the viewer. */
 const DIRECTIONS: readonly Pick[] = [
@@ -117,9 +168,9 @@ const DITHERING = choice("dithering", "Dithering", ["none", ["2x2", "2×2"], ["4
 /** Reduce colors, for the picture or for every frame (one shared palette). */
 const REDUCE: readonly AiOptionInfo[] = [
   choice("from", "Colors to use", [["count", "Pick a number"], ["auto", "Automatic"], ["palette", "My palette"]], "My palette uses only your palette's colors.", "count"),
-  { id: "colors", label: "Number of colors", type: "number", min: 2, max: 256, step: 1, default: 16, when: { option: "from", values: ["count"] } },
+  option({ id: "colors", label: "Number of colors", type: "number", min: 2, max: 256, step: 1, default: 16, when: { option: "from", values: ["count"] } }),
   DITHERING,
-  { id: "ditherStrength", label: "Dithering strength", type: "number", min: 0, max: 10, step: 1, default: 5, when: { option: "dithering", values: ["2x2", "4x4", "8x8"] } },
+  option({ id: "ditherStrength", label: "Dithering strength", type: "number", min: 0, max: 10, step: 1, default: 5, when: { option: "dithering", values: ["2x2", "4x4", "8x8"] } }),
 ];
 
 /** Frames per run of the grid endpoints by the padded side (edit-animation-v2: 16, 9, 4; transfer-outfit-v2: 15, 8, 3 besides the reference). */
@@ -129,7 +180,7 @@ const COPY_LOOK_RUNS = [{ side: 64, frames: 15 }, { side: 80, frames: 8 }, { sid
 /** Limited by total pixels, not by side (the editor's own canvas limit is 4096). */
 const byArea = (maxArea: number, more: Partial<AiLimits> = {}) => ({ maxWidth: 4096, maxHeight: 4096, maxArea, ...more });
 
-const PIXELATE: AiActionInfo = {
+const PIXELATE: AiActionInfo = action({
   id: "pixelate",
   label: "Convert to pixel art",
   description: "Turns a painting or photo into pixel art.",
@@ -139,13 +190,13 @@ const PIXELATE: AiActionInfo = {
   limits: { maxWidth: 2048, maxHeight: 2048, minSide: 16 },
   options: [
     choice("scale", "Pixel size", [["1", "1 pixel"], ["2", "2 pixels"], ["4", "4 pixels"], ["8", "8 pixels"]], "How many canvas pixels each new pixel covers.", "1"),
-    { id: "fixer", label: "Stay close to the original", type: "boolean", default: false },
+    option({ id: "fixer", label: "Stay close to the original", type: "boolean", default: false }),
   ],
   costHint: "≈ $0.006–0.012",
-};
+});
 
 /** Pro and Pro Flash: the pixel size is found automatically, and words can steer the style. */
-const pixelatePro = (costHint: string): AiActionInfo => ({
+const pixelatePro = (costHint: string): AiActionInfo => action({
   ...PIXELATE,
   description: "Turns a painting or photo into pixel art, at the pixel size it finds best.",
   prompt: "optional",
@@ -154,9 +205,9 @@ const pixelatePro = (costHint: string): AiActionInfo => ({
   options: [COLOR_LIMIT],
   costHint,
   timeoutMs: JOB_TIMEOUT,
-});
+}, "pixelatePro");
 
-const ACTIONS: readonly AiActionInfo[] = [
+const ACTIONS: readonly AiActionInfo[] = ([
   {
     id: "remove-background",
     label: "Remove background",
@@ -165,7 +216,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     prompt: "none",
     output: "image",
     limits: { maxWidth: 400, maxHeight: 400 },
-    options: [{ id: "complex", label: "Detailed edges", type: "boolean", default: false, hint: "Slower; better for busy backgrounds." }],
+    options: [option({ id: "complex", label: "Detailed edges", type: "boolean", default: false, hint: "Slower; better for busy backgrounds." })],
     costHint: "≈ $0.005–0.01",
   },
   PIXELATE,
@@ -179,7 +230,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     maxPromptLength: 1000,
     output: "frames",
     limits: { maxWidth: 256, maxHeight: 256 },
-    options: [{ id: "frames", label: "Frames", type: "number", min: 4, max: 16, step: 2, default: 8 }],
+    options: [option({ id: "frames", label: "Frames", type: "number", min: 4, max: 16, step: 2, default: 8 })],
     pictures: END_POSE,
     enhance: ENHANCE_MOVE,
     costHint: "≈ $0.02–0.18",
@@ -225,8 +276,8 @@ const ACTIONS: readonly AiActionInfo[] = [
     size: "options",
     limits: { maxWidth: 200, maxHeight: 200, minSide: 16 },
     options: [
-      { id: "width", label: "Width", type: "number", min: 16, max: 200, step: 1, default: 64 },
-      { id: "height", label: "Height", type: "number", min: 16, max: 200, step: 1, default: 64 },
+      option({ id: "width", label: "Width", type: "number", min: 16, max: 200, step: 1, default: 64 }),
+      option({ id: "height", label: "Height", type: "number", min: 16, max: 200, step: 1, default: 64 }),
     ],
     costHint: "≈ $0.01–0.02",
   },
@@ -290,7 +341,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "image",
     limits: { maxWidth: 512, maxHeight: 512, minSide: 8 },
     options: [
-      choice("convention", "Game engine", [["opengl", "Godot, Unity"], ["directx", "Unreal"]], "Phaser uses the same maps as Godot and Unity.", "opengl"),
+      choice("convention", "Game engine", [["opengl", "Godot, Unity", false], ["directx", "Unreal", false]], "Phaser uses the same maps as Godot and Unity.", "opengl"),
       choice("mode", "Quality", [["lite", "Fast"], ["pro", "Detailed"]], "Detailed plans each part's shape and costs 5 times more.", "lite"),
       choice("kind", "Picture shows", ["character", "object", ["topdown", "Top-down map"], ["side", "Side view"], ["iso", "Isometric"], ["ui", "Interface"]],
         "Set it for side-view, isometric and interface art."),
@@ -360,16 +411,16 @@ const ACTIONS: readonly AiActionInfo[] = [
     options: REDUCE,
     costHint: "≈ $0.005",
   },
-];
+] satisfies AiActionInfo[]).map((a) => (a === PIXELATE ? a : action(a)));
 
 /** Make it move on Better and Best: animate-pixminimax, up to 40 frames (Fast's is animate-with-text-v3, up to 16). */
-const ANIMATE_LONG: AiActionInfo = {
+const ANIMATE_LONG: AiActionInfo = action({
   ...ACTIONS.find((a) => a.id === "animate")!,
   description: "Uses this picture as the first frame and adds up to 40 new frames at the end. A PixelLab beta that may need a paid plan.",
   promptHint: "How it moves, like “swinging a sword”",
-  options: [{ id: "frames", label: "Frames", type: "number", min: 4, max: 40, step: 4, default: 16 }, FACING, VIEW],
+  options: [option({ id: "frames", label: "Frames", type: "number", min: 4, max: 40, step: 4, default: 16 }), FACING, VIEW],
   costHint: "≈ $0.01–0.06",
-};
+}, "animateLong");
 
 /** The actions of Better and Best: their own Convert to pixel art and the long Make it move. */
 const withPixelate = (p: AiActionInfo) => ACTIONS.map((a) => (a.id === "pixelate" ? p : a.id === "animate" ? ANIMATE_LONG : a));
@@ -393,17 +444,17 @@ const EDIT_NOTE = `${FAST} can't use pictures when changing art. ${BETTER} takes
  * edit_with_reference without a description returned the picture itself, so Best takes none without words.
  */
 const PICTURES: Readonly<Record<string, AiAttachmentInfo>> = {
-  "pixel-art": { max: {}, note: EDIT_NOTE, efforts: true },
-  "pixel-art-pro-flash": {
+  "pixel-art": pics({ max: {}, note: EDIT_NOTE, efforts: true }),
+  "pixel-art-pro-flash": pics({
     max: { create: 1, layer: 1, selection: 1 }, wordless: { layer: 1, selection: 1 }, roles: { scopes: ["create"], look: 1, content: 0 },
     as: { look: "Look", content: "Content", kinds: { layer: "Reference", selection: "Context" }, wordless: { layer: "Restyle" } }, note: EDIT_NOTE, efforts: true,
-  },
-  "pixel-art-pro": {
+  }),
+  "pixel-art-pro": pics({
     max: { create: 5, layer: 4, selection: 4 }, wordless: { layer: 0, selection: 0 },
     // On an edit, one picture goes to the reference edit; two or more to the redraw, the first as the look unless chosen.
     roles: { scopes: ["create", "layer", "selection"], look: 1, content: { create: 4, layer: 3, selection: 3 }, editsFrom: 2 },
     as: { look: "Look", content: "Content", all: "Reference" }, note: EDIT_NOTE, efforts: true,
-  },
+  }),
 };
 
 /** `usage_description` of each attached picture's role. */
@@ -417,14 +468,14 @@ const PLACE = "Draw what the picture shows inside the masked area.";
 
 
 /** The three tiers are the three models (their ids stay the saved choice and the host API). */
-const TIERS = [
-  { label: FAST, model: "pixel-art" },
-  { label: BETTER, model: "pixel-art-pro-flash" },
-  { label: BEST, model: "pixel-art-pro" },
-] as const;
+const TIERS: readonly AiTierInfo[] = [
+  tier("fast", { label: FAST, model: "pixel-art" }),
+  tier("better", { label: BETTER, model: "pixel-art-pro-flash" }),
+  tier("best", { label: BEST, model: "pixel-art-pro" }),
+];
 
 const MODELS: readonly AiModelInfo[] = [
-  {
+  model("fast", {
     id: "pixel-art",
     label: FAST,
     description: "Quick and inexpensive, up to 768 pixels.",
@@ -443,8 +494,8 @@ const MODELS: readonly AiModelInfo[] = [
     attachments: PICTURES["pixel-art"]!,
     tiers: TIERS,
     enhance: ENHANCE,
-  },
-  {
+  }),
+  model("better", {
     id: "pixel-art-pro-flash",
     label: BETTER,
     description: "Cleaner detail, up to 256 pixels. Also saved to your PixelLab gallery.",
@@ -458,15 +509,15 @@ const MODELS: readonly AiModelInfo[] = [
     actions: withPixelate(pixelatePro("≈ $0.03")),
     options: [
       CREATE_COLOR_LIMIT,
-      { id: "keepColors", label: "Keep its colors", type: "boolean", default: false, hint: "Keeps to the colors already in the layer.", scopes: ["layer"] },
+      option({ id: "keepColors", label: "Keep its colors", type: "boolean", default: false, hint: "Keeps to the colors already in the layer.", scopes: ["layer"] }),
     ],
     costHint: "≈ $0.02–0.04 per image",
     timeoutMs: JOB_TIMEOUT,
     attachments: PICTURES["pixel-art-pro-flash"]!,
     tiers: TIERS,
     enhance: ENHANCE,
-  },
-  {
+  }),
+  model("best", {
     id: "pixel-art-pro",
     label: BEST,
     description: "The most detail, and slowest. A small new sprite comes back as many choices.",
@@ -485,7 +536,7 @@ const MODELS: readonly AiModelInfo[] = [
     attachments: PICTURES["pixel-art-pro"]!,
     tiers: TIERS,
     enhance: ENHANCE,
-  },
+  }),
 ];
 
 // ───────── helpers ─────────
@@ -508,7 +559,7 @@ function style(r: AiRequest, keys: readonly string[]): Record<string, string> {
 }
 
 const tooLarge = (w: number, h: number) =>
-  fail("too-large", `${LABEL} can change up to ${w} × ${h} pixels at once. Select a smaller area.`, { detail: `Limit ${w}×${h}` });
+  fail("too-large", `${LABEL} can change up to ${w} × ${h} pixels at once. Select a smaller area.`, { detail: `Limit ${w}×${h}`, ...named("tooLarge", { width: w, height: h }) });
 
 function within(s: Size, max: number, maxH = max): void {
   if (s.width > max || s.height > maxH) throw tooLarge(max, maxH);
@@ -518,7 +569,9 @@ function within(s: Size, max: number, maxH = max): void {
 function total(s: Size, max: number, frames = 1): void {
   if (s.width * s.height * frames <= max) return;
   const side = Math.floor(Math.sqrt(max));
-  throw fail("too-large", `${LABEL} can change up to ${max.toLocaleString("en-US")} pixels at once${frames > 1 ? " across all frames" : ""}, like ${side} × ${side}. Select a smaller area.`, { detail: `Limit ${max} px` });
+  // `area` is the number as the English sentence writes it; `pixels` is the number itself.
+  throw fail("too-large", `${LABEL} can change up to ${max.toLocaleString("en-US")} pixels at once${frames > 1 ? " across all frames" : ""}, like ${side} × ${side}. Select a smaller area.`,
+    { detail: `Limit ${max} px`, ...named(frames > 1 ? "tooLargeFrames" : "tooLargeArea", { area: max.toLocaleString("en-US"), pixels: max, side }) });
 }
 
 /** The frame tier of the grid endpoints: `tiers` is [≤ 64 px, ≤ 80 px, larger]. */
@@ -526,7 +579,7 @@ function frameLimit(pad: Size, n: number, tiers: readonly number[]): void {
   const side = Math.max(pad.width, pad.height);
   const most = tiers[side <= 64 ? 0 : side <= 80 ? 1 : side <= 128 || tiers.length < 4 ? 2 : 3]!;
   if (n > most)
-    throw fail("too-large", `${LABEL} can work on at most ${most} frame${most === 1 ? "" : "s"} at once at this size.`, { detail: `Limit ${most} frames at ${side} px` });
+    throw fail("too-large", `${LABEL} can work on at most ${most} frame${most === 1 ? "" : "s"} at once at this size.`, { detail: `Limit ${most} frames at ${side} px`, ...named("frameLimit", { count: most }) });
 }
 
 // ───────── provider ─────────
@@ -614,12 +667,12 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
     }
 
     source(): AiRaster {
-      if (!this.r.source) throw fail("unsupported", "This needs an image to work on.");
+      if (!this.r.source) throw fail("unsupported", "This needs an image to work on.", named("needsImage"));
       return this.r.source;
     }
 
     frames(): readonly AiRaster[] {
-      if (!this.r.frames?.length) throw fail("unsupported", "This needs frames to work on.");
+      if (!this.r.frames?.length) throw fail("unsupported", "This needs frames to work on.", named("needsFrames"));
       return this.r.frames;
     }
 
@@ -786,7 +839,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       const s = r.size;
       // An older core checks only the model's prompt length; this action's own limit is checked here, before paying.
       const most = MODELS.find((m) => m.id === r.model)?.actions?.find((a) => a.id === id)?.maxPromptLength;
-      if (most && r.prompt.length > most) throw fail("invalid", `Use at most ${most} characters.`);
+      if (most && r.prompt.length > most) throw fail("invalid", `Use at most ${most} characters.`, named("promptTooLong", { count: most }));
       switch (id) {
         case "pixelate": {
           if (r.model !== "pixel-art") {
@@ -829,7 +882,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           total(s, 262_144, list.length);
           const from = opt<string>(r, "from", "count");
           const strip = from === "palette" ? await this.strip() : undefined;
-          if (from === "palette" && !strip) throw fail("invalid", "Your palette has no colors yet. Add some, or choose Pick a number.");
+          if (from === "palette" && !strip) throw fail("invalid", "Your palette has no colors yet. Add some, or choose Pick a number.", named("paletteEmpty"));
           const dithering = opt(r, "dithering", "none");
           const images = [];
           for (const f of list) images.push(await this.b64(f));
@@ -863,7 +916,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         }
         case "unzoom": {
           if (s.width < 32 || s.height < 32 || s.width * s.height < 65_536)
-            throw fail("unsupported", "Fix upscaled pixel art needs an area of at least 256 × 256 pixels, and 32 pixels on each side. Select a larger area or use a bigger canvas.");
+            throw fail("unsupported", "Fix upscaled pixel art needs an area of at least 256 × 256 pixels, and 32 pixels on each side. Select a larger area or use a bigger canvas.", named("unzoomTooSmall"));
           total(s, 4_194_304);
           // 0 finds a palette, −1 keeps every color, 2–256 is an exact count.
           const q = Math.round(Number(r.options?.quantize ?? 0));
@@ -923,7 +976,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
             const wanted = clamp(Math.round(opt(r, "frames", 8) / 2) * 2, 4, 16);
             frames = wanted;
             while (frames > 4 && s.width * s.height * frames > 524_288) frames -= 2;
-            if (frames !== wanted) this.warn("frames", `PixelLab can make at most ${frames} frames at this size.`);
+            if (frames !== wanted) this.warn("frames", `PixelLab can make at most ${frames} frames at this size.`, { count: frames });
           }
           const first_frame = await this.b64(this.source());
           // An attached picture is the pose it ends on: fit inside the first frame's size (both take last_frame).
@@ -1001,7 +1054,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           const list = this.frames();
           // An attached picture is the frame it ends on (then this may be the last frame), else the next frame.
           const end = this.pics[0] ? fitted(this.pics[0].image, s) : list[1];
-          if (!list[0] || !end || list.length > 2) throw fail("unsupported", "Fill in between needs this frame and the next one.");
+          if (!list[0] || !end || list.length > 2) throw fail("unsupported", "Fill in between needs this frame and the next one.", named("fillBetweenNeeds"));
           within(s, 128);
           const pad = padSize(s, 16);
           // Only the in-betweens come back: 14 up to 64 px, 2 above.
@@ -1016,7 +1069,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         }
         case "copy-look": {
           const list = this.frames();
-          if (list.length < 2) throw fail("unsupported", "This needs at least two frames.");
+          if (list.length < 2) throw fail("unsupported", "This needs at least two frames.", named("needsTwoFrames"));
           within(s, 256);
           const at = clamp(Math.floor(r.current ?? 0), 0, list.length - 1);
           const pad = padSize(s, 32);
@@ -1074,8 +1127,9 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       return (this.seed = Math.floor(Math.random() * 2 ** 31));
     }
 
-    warn(code: string, message: string) {
-      this.warnings.push({ code, message });
+    /** A warning, with its catalog message `warning.<code>` (code "background": see AiWarning for the sentences core finishes). */
+    warn(code: string, message: string, vars?: Readonly<Record<string, unknown>>) {
+      this.warnings.push(withKey({ code, message }, `${K}warning.${code}`, vars));
     }
 
     /** Submits once; a `background_job_id` (from a sync or job endpoint alike) is then polled. */
@@ -1094,7 +1148,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       const job = await poll<Job>({
         signal: this.ctx.signal,
         // A job that is gone (404) is lost on PixelLab's side, not a request to word differently.
-        read: async () => (await http<Job>({ ...this.o, mapError: (_b, init) => (init.status === 404 ? fail("unavailable", `${LABEL} lost track of this job. Try again.`, init) : undefined) }, url, { headers, signal: this.ctx.signal })).body,
+        read: async () => (await http<Job>({ ...this.o, mapError: (_b, init) => (init.status === 404 ? fail("unavailable", `${LABEL} lost track of this job. Try again.`, { ...init, ...named("jobLost") }) : undefined) }, url, { headers, signal: this.ctx.signal })).body,
         settled: (j) => j.status !== "processing" && j.status !== undefined,
         tick: (j) => {
           const lr = j.last_response;
@@ -1116,8 +1170,11 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         cancel: () => http(this.o, url, { method: "DELETE", headers }),
       });
       const lr = job.last_response ?? {};
+      // PixelLab's own reason is passed on as it is, inside this adapter's sentence.
+      const reason = jobReason(lr, key);
       if (job.status !== "completed")
-        throw fail("unavailable", jobReason(lr, key), {
+        throw fail("unavailable", reason && `PixelLab couldn't finish this: ${reason}`, {
+          ...(reason && named("jobFailed", { reason })),
           detail: redact(errorDetail(lr) || `Job ${job.status ?? "failed"}`, key).slice(0, 500),
           // A failed job may still be charged: say what PixelLab says it cost.
           ...((c) => (c ? { cost: c } : {}))(toCost(job.usage ?? lr.billing_usage)),
@@ -1176,11 +1233,17 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
     async verify({ signal, fetch }) {
       const { body } = await http<{ credits?: { usd?: number }; subscription?: { generations?: number } }>(conn(fetch), `${base}/balance`, { headers, signal });
       const parts: string[] = [];
-      if (typeof body.credits?.usd === "number") parts.push(`$${body.credits.usd.toFixed(2)} credits`);
+      const credits = typeof body.credits?.usd === "number" ? body.credits.usd.toFixed(2) : undefined;
+      if (credits !== undefined) parts.push(`$${credits} credits`);
       const g = body.subscription?.generations;
       // No subscription generations left is not news while credits pay.
-      if (typeof g === "number" && (g >= 1 || !((body.credits?.usd ?? 0) > 0))) parts.push(`${Math.floor(g).toLocaleString("en-US")} generation${Math.floor(g) === 1 ? "" : "s"} left`);
-      return (parts.length ? { summary: parts.join(" · ") } : {}) satisfies AiAccount;
+      const left = typeof g === "number" && (g >= 1 || !((body.credits?.usd ?? 0) > 0)) ? Math.floor(g) : undefined;
+      if (left !== undefined) parts.push(`${left.toLocaleString("en-US")} generation${left === 1 ? "" : "s"} left`);
+      // One catalog message per shape of the line; `generations` is the count as the English line writes it.
+      return (parts.length
+        ? withKey({ summary: parts.join(" · ") }, `${K}account.${credits === undefined ? "generations" : left === undefined ? "credits" : "both"}`,
+          { ...(credits !== undefined && { credits }), ...(left !== undefined && { count: left, generations: left.toLocaleString("en-US") }) })
+        : {}) satisfies AiAccount;
     },
 
     async run(req, ctx) {
@@ -1188,9 +1251,9 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
     },
 
     async enhance(r, ctx) {
-      if (r.action && !["animate", "edit-frames", "fill-between"].includes(r.action)) throw fail("unsupported", `${LABEL} can't enhance the words for this.`);
-      if (r.action === "animate" && !r.source) throw fail("unsupported", "This needs an image to work on.");
-      if ((r.action === "edit-frames" || r.action === "fill-between") && !r.frames?.length) throw fail("unsupported", "This needs frames to work on.");
+      if (r.action && !["animate", "edit-frames", "fill-between"].includes(r.action)) throw fail("unsupported", `${LABEL} can't enhance the words for this.`, named("cantEnhance"));
+      if (r.action === "animate" && !r.source) throw fail("unsupported", "This needs an image to work on.", named("needsImage"));
+      if ((r.action === "edit-frames" || r.action === "fill-between") && !r.frames?.length) throw fail("unsupported", "This needs frames to work on.", named("needsFrames"));
       const { path, body, field } = await enhanceBody(r, ctx.maxLength, async (x) => ctx.codec.base64(await ctx.codec.png(x)));
       const reply = (await http<Record<string, unknown> & { usage?: Usage }>({ ...conn(ctx.fetch), mapError: own }, `${base}/${path}`, { headers, json: body, signal: ctx.signal })).body;
       const prompt = enhancedText(reply, field);
@@ -1204,14 +1267,14 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
 /**
  * Why a job failed, for the person: PixelLab's own text when it is one short
  * plain line (no markup, no JSON), redacted and stripped of control and bidi
- * characters; else "" for the standard text. The raw text stays in detail.
+ * characters, ending as a sentence; else "" for the standard text. The raw text stays in detail.
  */
 function jobReason(lr: { error?: unknown; detail?: unknown }, key: string): string {
   const v = lr.error ?? lr.detail;
   if (typeof v !== "string" || /[\r\n<>{}]/.test(v)) return "";
   const t = redact(v.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ""), key).trim();
   if (!t || t.length > 160) return "";
-  return `PixelLab couldn't finish this: ${/[.!?]$/.test(t) ? t : `${t}.`}`;
+  return /[.!?]$/.test(t) ? t : `${t}.`;
 }
 
 function errorDetail(lr: { error?: unknown; detail?: unknown }): string {

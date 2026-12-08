@@ -1,0 +1,38 @@
+{
+	"boot": "불러오는 중…",
+	"install": "Pixiful 설치…",
+	"openFailed": "Pixiful에서 “{name}” 파일을 열지 못했어요.",
+	"save": {
+		"label": "프로젝트 저장",
+		"cancelled": "저장 취소됨",
+		"projectType": "Pixiful 프로젝트",
+		"asepriteType": "Aseprite 스프라이트"
+	},
+	"recovery": {
+		"conflict": "다른 탭에서 복구용 사본이 변경됐어요. 그림을 프로젝트 파일로 저장한 뒤 Pixiful을 새로고침하면 로컬 복구가 다시 시작돼요.",
+		"unavailable": "이 브라우저에서는 로컬 복구를 사용할 수 없어요. ⌘S / Ctrl+S로 작업을 저장하세요.",
+		"unreadable": "이 복구용 사본을 읽지 못했어요.",
+		"description": "복구하면 캔버스의 그림이 바뀌어요. 다른 그림을 새로 만들거나 열기 전까지는 다시 돌아갈 수 있어요.",
+		"busy": "진행 중인 작업이 끝날 때까지 기다리세요.",
+		"changed": "복구용 사본이 변경됐어요. 기록을 다시 선택하세요.",
+		"kept": "Pixiful이 복구용 사본을 유지했고 그림은 바뀌지 않았어요.",
+		"peerChangedUnsaved": "다른 탭에서 현재 복구용 사본이 변경됐어요. Pixiful을 새로고침하기 전에 그림을 프로젝트 파일로 저장하세요.",
+		"peerChangedSaved": "다른 탭에서 현재 복구용 사본이 변경됐어요. 최신 작업을 보려면 Pixiful을 새로고침하세요.",
+		"changedRetry": "복구용 사본 또는 현재 그림이 변경됐어요. 다시 시도하세요.",
+		"recoveredNamed": "“{title}” 그림을 복구했어요. 되돌아가려면 작업 복구를 사용하세요.",
+		"recovered": "이전 그림을 복구했어요. 되돌아가려면 작업 복구를 사용하세요."
+	},
+	"update": {
+		"ready": "업데이트 준비 완료.",
+		"versionReady": "버전 {version} 준비 완료",
+		"now": "지금 업데이트",
+		"later": "나중에",
+		"backingUp": "그림을 백업하는 중…",
+		"updating": "업데이트 중…",
+		"notStarted": "업데이트가 시작되지 않았어요. 다시 시도하세요.",
+		"notReloaded": "Pixiful이 업데이트됐지만 이 탭이 새로고침되지 않았어요. {reason}",
+		"changedDuringBackup": "백업하는 동안 그림이 변경됐어요. 다시 시도하세요.",
+		"backupUnconfirmed": "그림의 백업을 확인하지 못했어요. 작업을 저장(Ctrl+S)한 뒤 업데이트하세요.",
+		"backupFailed": "그림을 백업하지 못했어요. 작업을 저장(Ctrl+S)한 뒤 업데이트하세요."
+	}
+}

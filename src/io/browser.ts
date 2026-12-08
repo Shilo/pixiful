@@ -3,7 +3,7 @@ import { PixelBuffer, MAX_SIZE } from "../core/index.js";
 
 import type { ImageSource } from "../types.js";
 
-import { ImageLoadError } from "../index.js";
+import { ImageLoadError, keyed } from "../index.js";
 export { ImageLoadError };
 
 function makeCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas {
@@ -24,7 +24,7 @@ function release(c: HTMLCanvasElement | OffscreenCanvas): void {
 
 function ctx2d(c: HTMLCanvasElement | OffscreenCanvas): CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D {
   const ctx = c.getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-  if (!ctx) throw new ImageLoadError("Canvas 2D is not available in this browser.");
+  if (!ctx) throw keyed(new ImageLoadError("Canvas 2D is not available in this browser."), "error.image.noCanvas");
   return ctx;
 }
 
@@ -43,18 +43,18 @@ const exactImage = (blob: Blob) => (/^image\/(jpe?g|webp|avif|bmp)/i.test(blob.t
 export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
   const tooBig = (w: number, h: number) => w > MAX_SIZE || h > MAX_SIZE;
   if (typeof ImageData !== "undefined" && source instanceof ImageData) {
-    if (tooBig(source.width, source.height)) throw new ImageLoadError(`The image is ${source.width}×${source.height}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`);
+    if (tooBig(source.width, source.height)) throw keyed(new ImageLoadError(`The image is ${source.width}×${source.height}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`), "error.image.canvasTooLarge", { width: source.width, height: source.height, max: MAX_SIZE });
     return PixelBuffer.fromRGBA(source.width, source.height, source.data);
   }
-  if (source instanceof Blob && source.size > MAX_IMPORT_BYTES) throw new ImageLoadError("This file is too large to open (over 256 MB).");
+  if (source instanceof Blob && source.size > MAX_IMPORT_BYTES) throw keyed(new ImageLoadError("This file is too large to open (over 256 MB)."), "error.fileTooLarge");
   let bitmap: ImageBitmap | HTMLImageElement | HTMLCanvasElement;
   try {
     if (typeof source === "string" || source instanceof URL) {
       const res = await fetch(String(source));
-      if (!res.ok) throw new ImageLoadError(`Could not load the image (HTTP ${res.status}).`);
-      if (Number(res.headers.get("content-length")) > MAX_IMPORT_BYTES) throw new ImageLoadError("This image is too large to open (over 256 MB).");
+      if (!res.ok) throw keyed(new ImageLoadError(`Could not load the image (HTTP ${res.status}).`), "error.image.http", { status: res.status });
+      if (Number(res.headers.get("content-length")) > MAX_IMPORT_BYTES) throw keyed(new ImageLoadError("This image is too large to open (over 256 MB)."), "error.image.tooLarge");
       const blob = await res.blob();
-      if (blob.size > MAX_IMPORT_BYTES) throw new ImageLoadError("This image is too large to open (over 256 MB).");
+      if (blob.size > MAX_IMPORT_BYTES) throw keyed(new ImageLoadError("This image is too large to open (over 256 MB)."), "error.image.tooLarge");
       const exact = await exactImage(blob);
       if (exact) return exact;
       bitmap = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
@@ -68,16 +68,16 @@ export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
   } catch (err) {
     if (err instanceof ImageLoadError) throw err;
     if ((typeof source === "string" || source instanceof URL) && /^https?:/i.test(String(source)) && !String(source).startsWith(location.origin)) {
-      throw new ImageLoadError("Could not load the image. The image server must allow cross-origin access (CORS); otherwise pass the image as a File or Blob.");
+      throw keyed(new ImageLoadError("Could not load the image. The image server must allow cross-origin access (CORS); otherwise pass the image as a File or Blob."), "error.image.cors");
     }
-    throw new ImageLoadError("This file could not be read as an image. Try a PNG, GIF, JPEG or WebP.");
+    throw keyed(new ImageLoadError("This file could not be read as an image. Try a PNG, GIF, JPEG or WebP."), "error.image.unreadable");
   }
   const owned = bitmap !== source && "close" in bitmap && typeof bitmap.close === "function";
   try {
     const w = "naturalWidth" in bitmap && bitmap.naturalWidth ? bitmap.naturalWidth : bitmap.width;
     const h = "naturalHeight" in bitmap && bitmap.naturalHeight ? bitmap.naturalHeight : bitmap.height;
-    if (!w || !h) throw new ImageLoadError("The image is empty.");
-    if (tooBig(w, h)) throw new ImageLoadError(`The image is ${w}×${h}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`);
+    if (!w || !h) throw keyed(new ImageLoadError("The image is empty."), "error.image.empty");
+    if (tooBig(w, h)) throw keyed(new ImageLoadError(`The image is ${w}×${h}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`), "error.image.canvasTooLarge", { width: w, height: h, max: MAX_SIZE });
     const canvas = makeCanvas(w, h);
     try {
       const ctx = ctx2d(canvas);
@@ -108,7 +108,7 @@ export async function encodePng(buf: PixelBuffer): Promise<Blob> {
   try {
     if ("convertToBlob" in canvas) return await canvas.convertToBlob({ type: "image/png" });
     return await new Promise((resolve, reject) =>
-      (canvas as HTMLCanvasElement).toBlob((b) => (b ? resolve(b) : reject(new Error("PNG encoding failed."))), "image/png"),
+      (canvas as HTMLCanvasElement).toBlob((b) => (b ? resolve(b) : reject(keyed(new Error("PNG encoding failed."), "error.image.pngFailed"))), "image/png"),
     );
   } finally {
     release(canvas);

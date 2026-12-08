@@ -1,15 +1,16 @@
-import { h, setAttr } from "./dom.js";
+import { h, read, setAttr, type Text } from "./dom.js";
+import type { T } from "./i18n.js";
 
 /** A right-aligned panel with an adjustable left edge on roomy hosts. */
-export function createSidePanel(id: string, label: string, actions: HTMLElement[], ...content: HTMLElement[]) {
+export function createSidePanel(t: T, id: string, label: Text, actions: HTMLElement[], ...content: HTMLElement[]) {
   const handle = h("div", {
     class: "panel-resize",
     role: "separator",
     tabindex: 0,
-    "aria-label": `${label} width`,
+    "aria-label": () => t("panels.width", { panel: read(label) }),
     "aria-controls": id,
     "aria-orientation": "vertical",
-    "data-tip": `Resize ${label}`,
+    "data-tip": () => t("panels.resize", { panel: read(label) }),
     // A focusable separator needs its value from the start. These are the stylesheet's defaults
     // (minimum, maximum and preferred width); the first layout pass writes the measured ones.
     "aria-valuemin": 132,

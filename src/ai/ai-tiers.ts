@@ -11,6 +11,8 @@ export interface TierGroup {
   readonly to: number;
   readonly label: string;
   readonly why?: string;
+  /** Catalog keys of `label` (the tier's own) and of `why` when it is this module's "Can't run here.". */
+  readonly keys?: Readonly<Record<string, string>>;
 }
 
 /** The model a tier runs: another of the family (`tier.model`), else `model` itself; undefined when that one isn't offered. */
@@ -24,14 +26,18 @@ export function tierModel(family: readonly AiModelInfo[], model: AiModelInfo, ti
  * name; two or more: the first is named by the cheapest tier, the last by the dearest, others by their own.
  */
 export function tierGroups(tiers: readonly AiTierInfo[], keys: readonly (string | null)[], why: readonly (string | null | undefined)[] = []): TierGroup[] {
-  const spans: Array<{ from: number; to: number; why?: string }> = [];
+  const spans: Array<{ from: number; to: number; why?: string; own?: boolean }> = [];
   keys.forEach((k, i) => {
     const last = spans[spans.length - 1];
     if (k !== null && last && !last.why && keys[last.to] === k) last.to = i;
-    else spans.push({ from: i, to: i, ...(k === null && { why: why[i] || "Can't run here." }) });
+    else spans.push({ from: i, to: i, ...(k === null && { why: why[i] || "Can't run here.", own: !why[i] }) });
   });
   const n = spans.length;
-  return spans.map((g, i) => ({ ...g, label: (n > 1 && i === n - 1 ? tiers[tiers.length - 1] : i === 0 ? tiers[0] : tiers[g.from])!.label }));
+  return spans.map(({ own, ...g }, i) => {
+    const tier = (n > 1 && i === n - 1 ? tiers[tiers.length - 1] : i === 0 ? tiers[0] : tiers[g.from])!;
+    const named = typeof tier.keys?.label === "string";
+    return { ...g, label: tier.label, ...((named || own) && { keys: { ...(named && { label: tier.keys!.label! }), ...(own && { why: "aiCore.tier.cantRun" }) } }) };
+  });
 }
 
 /** The choice holding tier `at` (-1: none). */

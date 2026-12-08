@@ -14,6 +14,8 @@ import type * as Browser from "../../io/browser.js";
 
 export interface AiKit {
   h: typeof Dom.h;
+  /** Runs again on every change of language, for text `h()` cannot follow by itself. */
+  follow: typeof Dom.follow;
   tip: typeof Dom.tip;
   icon: typeof Icons.icon;
   Toast: typeof Toasts.Toast;
@@ -24,6 +26,7 @@ export interface AiKit {
 }
 
 export let h: AiKit["h"];
+export let follow: AiKit["follow"];
 export let tip: AiKit["tip"];
 export let icon: AiKit["icon"];
 export let Toast: AiKit["Toast"];
@@ -34,5 +37,5 @@ export let encodePng: AiKit["encodePng"];
 export let decodeImage: AiKit["decodeImage"];
 
 export function setKit(kit: AiKit): void {
-  ({ h, tip, icon, Toast, checkerStep, paintChecker, encodePng, decodeImage } = kit);
+  ({ h, follow, tip, icon, Toast, checkerStep, paintChecker, encodePng, decodeImage } = kit);
 }

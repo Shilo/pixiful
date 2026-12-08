@@ -1,1 +1,903 @@
-{}
+{
+	"announce": {
+		"layerAdded": "レイヤーを追加しました",
+		"layerDeleted": "レイヤーを削除しました",
+		"frameAdded": "フレーム{number}を追加しました",
+		"frameDeleted": "フレームを削除しました",
+		"cancelled": "キャンセルしました",
+		"pasteCancelled": "貼り付けをキャンセルしました",
+		"selectionPutBack": "選択範囲を元の位置に戻しました",
+		"strokeCancelled": "ストロークをキャンセルしました",
+		"undid": "{label}を元に戻しました",
+		"redid": "{label}をやり直しました",
+		"undo": "元に戻しました",
+		"undoStep": "元に戻す：{label}",
+		"undoDiscard": "元に戻す：破棄",
+		"redo": "やり直しました",
+		"redoStep": "やり直す：{label}",
+		"zoom": "ズーム{zoom}",
+		"theme": {
+			"auto": "テーマをシステムに合わせます",
+			"light": "テーマ：ライト",
+			"dark": "テーマ：ダーク"
+		},
+		"background": {
+			"theme": "キャンバスの背景をテーマに合わせます",
+			"light": "キャンバスの背景：ライト",
+			"dark": "キャンバスの背景：ダーク"
+		},
+		"gridOn": "ピクセルグリッド：オン",
+		"gridOff": "ピクセルグリッド：オフ"
+	},
+	"chrome": {
+		"document": "ドキュメント",
+		"mainMenu": {
+			"name": "メインメニュー",
+			"about": "プロジェクトの操作、編集、表示オプション",
+			"label": "メインメニュー：{title}",
+			"labelUnsaved": "メインメニュー：{title}（未保存の変更あり）",
+			"aboutUnsaved": "未保存 · 新規、開く、保存、サイズ変更",
+			"aboutSaved": "新規、開く、保存、サイズ変更",
+			"aboutLocked": "エディターのコマンドと復元"
+		},
+		"undo": "元に戻す",
+		"redo": "やり直す",
+		"undoStep": "{label}を元に戻す",
+		"redoStep": "{label}をやり直す",
+		"export": {
+			"name": "書き出し",
+			"aboutDownload": "画像をプレビューしてダウンロードします",
+			"about": "絵をダウンロードまたはコピーします"
+		},
+		"save": {
+			"label": "保存",
+			"done": "完了",
+			"project": "プロジェクトを保存",
+			"saving": "保存中…",
+			"saved": "保存しました",
+			"failed": "保存できませんでした。もう一度お試しください。"
+		},
+		"close": {
+			"label": "Pixifulを閉じる",
+			"saving": "保存中… 終わってから閉じてください。",
+			"title": "閉じる前に変更を保存しますか？",
+			"unsaved": "「{title}」には保存されていない変更があります。",
+			"dontSave": "保存しない",
+			"keepEditing": "編集を続ける",
+			"saveFailed": "保存できませんでした。もう一度試すか、保存せずに閉じてください。"
+		},
+		"fit": "ウィンドウに合わせる",
+		"colors": {
+			"label": "カラー",
+			"swap": "{key}で入れ替え",
+			"about": "好きな色を作り、パレットを編集します",
+			"palette": "パレット",
+			"transparent": "透明"
+		},
+		"canvas": {
+			"label": "キャンバス、{width}×{height}ピクセル。矢印キーで十字カーソルを動かし、Enterでツールを適用します。",
+			"role": "お絵かきキャンバス"
+		},
+		"startHint": {
+			"minimal": "どこにでも描けます",
+			"touch": "指1本で描く · ピンチでズーム · 2本指タップで元に戻す",
+			"pointer": "クリックまたはドラッグで描く · 画像をドロップして開く",
+			"short": "ここに描く"
+		},
+		"drop": "画像またはプロジェクトをドロップして開く",
+		"zoom": {
+			"name": "ズーム",
+			"about": "拡大、縮小、全体表示、実寸表示",
+			"label": "ズーム：{zoom}",
+			"in": "拡大",
+			"out": "縮小",
+			"fit": "全体を表示",
+			"wholePixels": "整数倍で全体を表示",
+			"actualSize": "実寸（1×）",
+			"wholePixelsNoRoom": "整数倍で表示するには広さが足りません。絵の全体を表示しています。"
+		},
+		"pointerPosition": "ポインターの位置",
+		"view": "表示",
+		"workspaceControls": "ワークスペースの操作",
+		"theme": {
+			"auto": "システムに合わせる",
+			"light": "ライト",
+			"dark": "ダーク"
+		},
+		"background": {
+			"theme": "テーマに合わせる",
+			"light": "ライト",
+			"dark": "ダーク"
+		},
+		"gridZoomIn": "拡大するとピクセルグリッドが見えます",
+		"recovery": {
+			"attention": "復元できる作業があります。",
+			"view": "復元用コピーを見る",
+			"dismiss": "復元のお知らせを閉じる"
+		},
+		"openFailed": "画像を開けませんでした。",
+		"editorName": "ピクセルエディター"
+	},
+	"colors": {
+		"title": "カラー",
+		"well": "カラー：メインカラー {primary}、サブカラー {secondary}",
+		"transparent": "透明",
+		"done": "完了",
+		"zoom": "ズーム",
+		"back": "カラーに戻る",
+		"swap": "色を入れ替え",
+		"swapTip": "2つの色を入れ替え",
+		"pin": "カラーを固定",
+		"pinAbout": "描いている間も開いたままにします",
+		"unpin": "カラーの固定を解除",
+		"target": {
+			"group": "編集する色",
+			"main": "メインカラー",
+			"mainAbout": "描くときに使う色",
+			"mainNamed": "メインカラー {color}",
+			"second": "サブカラー",
+			"secondAbout": "右クリックではこの色で描きます",
+			"secondNamed": "サブカラー {color}"
+		},
+		"palette": {
+			"title": "パレット",
+			"actions": "パレットの操作",
+			"add": "この色をパレットに追加",
+			"remove": "{key}+クリックでパレットから削除します",
+			"transparentAbout": "描くと消えます",
+			"transparentTip": "描くと消えます。右クリックでサブカラーに設定します",
+			"load": "パレットを読み込む…",
+			"save": "パレットを保存",
+			"saved": "パレットを{filename}として保存しました",
+			"fromArtwork": "絵の色に置き換え",
+			"noColors": "この画像にはまだ色がありません。",
+			"restore": "既定のパレットに戻す"
+		},
+		"picker": {
+			"field": "彩度と明るさ",
+			"fieldValue": "彩度{saturation}、明るさ{brightness}",
+			"hue": "色相",
+			"opacity": "不透明度",
+			"hex": "16進数カラー",
+			"invalidHex": "正しい16進数カラーを入力してください。"
+		}
+	},
+	"dialog": {
+		"cancel": "キャンセル",
+		"discard": {
+			"title": "未保存の変更を破棄しますか？",
+			"body": "「{title}」には保存されていない変更があります。",
+			"keep": "編集を続ける",
+			"confirm": "破棄"
+		},
+		"loadFailed": "このダイアログを読み込めませんでした。接続を確認して、もう一度お試しください。"
+	},
+	"document": {
+		"size": {
+			"label": "サイズ",
+			"width": "幅（ピクセル）",
+			"height": "高さ（ピクセル）",
+			"invalid": "幅と高さは1～4096の整数で入力してください。"
+		},
+		"new": {
+			"title": "新しい絵",
+			"background": "背景",
+			"transparent": "透明",
+			"white": "白",
+			"secondary": "サブカラー",
+			"create": "作成"
+		},
+		"rename": {
+			"title": "絵の名前を変更",
+			"name": "名前",
+			"note": "Pixiful内の名前が変わります。既存のファイルのファイル名は変わりません。",
+			"confirm": "名前を変更",
+			"empty": "絵に名前を付けてください。"
+		},
+		"resize": {
+			"title": "キャンバスサイズ",
+			"anchor": "基準位置",
+			"keep": "絵の位置",
+			"note": "絵のまわりの余白を増やすか切り取ります。ピクセルの大きさは変わりません。",
+			"apply": "適用",
+			"anchors": {
+				"nw": "左上",
+				"n": "上",
+				"ne": "右上",
+				"w": "左",
+				"c": "中央",
+				"e": "右",
+				"sw": "左下",
+				"s": "下",
+				"se": "右下"
+			}
+		},
+		"shortcuts": {
+			"title": "ショートカットとジェスチャー",
+			"done": "完了",
+			"group": {
+				"touch": "タッチ",
+				"tools": "ツール",
+				"drawing": "描画",
+				"selection": "選択範囲",
+				"view": "表示",
+				"layers": "レイヤーとフレーム",
+				"generate": "生成",
+				"file": "ファイル"
+			},
+			"action": {
+				"zoom": "ズーム",
+				"moveView": "表示位置を動かす",
+				"undo": "元に戻す",
+				"redo": "やり直す",
+				"zen": "禅モード",
+				"cancelStroke": "ストロークをキャンセル",
+				"pen": "ペン",
+				"generate": "AIで生成",
+				"moveViewHold": "表示位置を動かす（押している間）",
+				"pickColorHold": "色を拾う（押している間）",
+				"brushSize": "ブラシサイズ",
+				"swapColors": "2つの色を入れ替え",
+				"secondColor": "サブカラーで描く",
+				"shape": "まっすぐな線・正方形にする",
+				"mirror": "左右ミラー",
+				"keyboard": "キーボードで描く",
+				"selectAll": "すべて選択",
+				"deselect": "選択を解除",
+				"selectInverse": "選択範囲を反転",
+				"clipboard": "コピー / 切り取り / 貼り付け",
+				"nudge": "少しずつ動かす",
+				"place": "配置 / キャンセル",
+				"eraseSelection": "選択範囲を消去",
+				"fit": "ウィンドウに合わせる",
+				"actualSize": "実寸",
+				"pixelGrid": "ピクセルグリッド",
+				"fullscreen": "全画面表示",
+				"newLayer": "新規レイヤー",
+				"newFrame": "新規フレーム",
+				"duplicateFrame": "フレームを複製",
+				"stepFrame": "前 / 次のフレーム",
+				"play": "再生 / 一時停止",
+				"onion": "オニオンスキン",
+				"new": "新規",
+				"open": "開く",
+				"save": "保存",
+				"export": "書き出し"
+			},
+			"keys": {
+				"pinch": "ピンチ",
+				"twoFingerDrag": "2本指ドラッグ",
+				"twoFingerTap": "2本指タップ",
+				"threeFingerTap": "3本指タップ",
+				"fourFingerTap": "4本指タップ",
+				"secondFinger": "2本目の指を置く",
+				"pen": "描画。手のひらは無視されます",
+				"rightClick": "右クリック",
+				"drag": "{key}+ドラッグ",
+				"arrowsThen": "矢印キー、次に{key}",
+				"arrowsFast": "矢印キー（{key}で×8）",
+				"zoom": "+ / − / ホイール / ピンチ",
+				"fit": "0 / 中ボタンをダブルクリック"
+			}
+		}
+	},
+	"error": {
+		"canvasSize": "キャンバスサイズは1～{max}の整数で指定してください。",
+		"fileTooLarge": "このファイルは大きすぎて開けません（256 MB超）。",
+		"workerStopped": "圧縮ワーカーが応答しなくなりました",
+		"budget": {
+			"change": {
+				"other": "この変更にはピクセルメモリが{count} MB必要です（上限{limit} MB）。キャンバスを小さくするか、レイヤーやフレームを減らしてください。"
+			},
+			"draw": {
+				"other": "このレイヤーに描くにはピクセルメモリが{count} MB必要です（上限{limit} MB）。キャンバスを小さくするか、レイヤーやフレームを減らしてください。"
+			},
+			"duplicateLayer": {
+				"other": "このレイヤーを複製するにはピクセルメモリが{count} MB必要です（上限{limit} MB）。キャンバスを小さくするか、レイヤーやフレームを減らしてください。"
+			},
+			"duplicateFrame": {
+				"other": "このフレームを複製するにはピクセルメモリが{count} MB必要です（上限{limit} MB）。キャンバスを小さくするか、レイヤーやフレームを減らしてください。"
+			},
+			"resize": {
+				"other": "キャンバスのサイズを変更するにはピクセルメモリが{count} MB必要です（上限{limit} MB）。キャンバスを小さくするか、レイヤーやフレームを減らしてください。"
+			},
+			"write": {
+				"other": "これらのセルを書き込むにはピクセルメモリが{count} MB必要です（上限{limit} MB）。キャンバスを小さくするか、レイヤーやフレームを減らしてください。"
+			}
+		},
+		"project": {
+			"tooLarge": "このプロジェクトファイルは大きすぎて開けません。",
+			"notJson": "このファイルは正しいプロジェクトではありません（JSONではありません）。",
+			"notProject": "このファイルは、このエディターで作成したプロジェクトではありません。",
+			"noVersion": "このプロジェクトファイルには有効な形式バージョンがありません。",
+			"newer": "このプロジェクトは新しいバージョン（形式{version}）で保存されています。開くにはエディターを更新してください。",
+			"size": "プロジェクトのサイズは縦横それぞれ1～{max}ピクセルにしてください。",
+			"empty": "このプロジェクトにはレイヤーまたはフレームがありません。",
+			"tooManyLayers": {
+				"other": "このプロジェクトのレイヤーは{count}枚を超えています。"
+			},
+			"tooManyFrames": {
+				"other": "このプロジェクトのフレームは{count}枚を超えています。"
+			},
+			"memory": {
+				"other": "このプロジェクトにはピクセルメモリが{count} MB必要で、このエディターの上限（{limit} MB）を超えています。"
+			},
+			"celMissing": "このプロジェクトのセルが壊れています（データがありません）。",
+			"celTwice": "このプロジェクトには同じセルが2回含まれています。",
+			"celEncoding": "このプロジェクトのセルは未知のエンコード方式を使っています。",
+			"celSize": "このプロジェクトのセルが壊れています（サイズが想定と違います）。",
+			"noDecompression": "このブラウザーではプロジェクトのデータを展開できません。",
+			"celExpands": "このプロジェクトのセルが壊れています（展開するとサイズを超えます）。",
+			"celCompressed": "このプロジェクトのセルが壊れています（展開できませんでした）。",
+			"celBase64": "このプロジェクトのセルが壊れています（base64が不正です）。"
+		},
+		"image": {
+			"noCanvas": "このブラウザーではCanvas 2Dを利用できません。",
+			"canvasTooLarge": "画像は{width}×{height}です。キャンバスの最大サイズは{max}×{max}です。",
+			"http": "画像を読み込めませんでした（HTTP {status}）。",
+			"tooLarge": "この画像は大きすぎて開けません（256 MB超）。",
+			"cors": "画像を読み込めませんでした。画像のサーバーがクロスオリジンアクセス（CORS）を許可する必要があります。または、画像をFileかBlobとして渡してください。",
+			"unreadable": "このファイルを画像として読み込めませんでした。PNG、GIF、JPEG、WebPをお試しください。",
+			"empty": "画像が空です。",
+			"pngFailed": "PNGのエンコードに失敗しました。"
+		},
+		"gif": {
+			"noFrames": "GIFには少なくとも1枚のフレームが必要です",
+			"tooLarge": "GIFの縦横サイズが65535を超えています",
+			"failed": "GIFの書き出しに失敗しました"
+		},
+		"aseprite": {
+			"cors": "Asepriteファイルを読み込めませんでした。サーバーがクロスオリジンアクセス（CORS）を許可する必要があります。または、ファイルをFileかBlobとして渡してください。",
+			"http": "Asepriteファイルを読み込めませんでした（HTTP {status}）。",
+			"cannotRead": "このブラウザーではAsepriteファイルを読み込めません（DecompressionStreamがありません）。",
+			"cannotWrite": "このブラウザーではAsepriteファイルを書き出せません（CompressionStreamがありません）。",
+			"canvasTooLarge": "このスプライトは{width}×{height}です。キャンバスの最大サイズは{max}×{max}です。",
+			"spriteTooManyLayers": {
+				"other": "このスプライトのレイヤーは{count}枚を超えています。"
+			},
+			"memory": {
+				"other": "このスプライトにはピクセルメモリが{count} MB必要で、このエディターの上限（{limit} MB）を超えています。"
+			},
+			"notAseprite": "これはAsepriteファイルではありません。",
+			"depth": {
+				"other": "このAsepriteファイルは未知の色深度（{count}ビット）を使っています。"
+			},
+			"emptyCanvas": "このAsepriteファイルのキャンバスは空です。",
+			"noFrames": "このAsepriteファイルにはフレームがありません。",
+			"noLayers": "このAsepriteファイルにはレイヤーがありません。",
+			"tooManyFrames": {
+				"other": "このAsepriteファイルのフレームは{count}枚を超えています。"
+			},
+			"tooManyLayers": {
+				"other": "このAsepriteファイルのレイヤーは{count}枚を超えています。"
+			},
+			"tooManyColors": "このAsepriteファイルはパレットの色が多すぎます。",
+			"tooManyTags": "このAsepriteファイルはタグが多すぎます。",
+			"tooManySliceKeys": "このAsepriteファイルはスライスキーが多すぎます。",
+			"layerKind": "このAsepriteファイルには未知の種類（{kind}）のレイヤーがあります。",
+			"celTooLarge": "このAsepriteファイルには大きすぎるセルがあります。",
+			"tilesetTooLarge": "このAsepriteファイルには大きすぎるタイルセットがあります。",
+			"chunkEndsEarly": "このAsepriteファイルは壊れています（チャンクが途中で終わっています）。",
+			"endsEarly": "このAsepriteファイルは壊れています（最後のフレームの前で終わっています）。",
+			"frameHeader": "このAsepriteファイルは壊れています（フレームヘッダーが不正です）。",
+			"frameTooLarge": "このAsepriteファイルは壊れています（フレームがファイルより大きくなっています）。",
+			"tooManyChunks": "このAsepriteファイルは壊れています（チャンクが多すぎます）。",
+			"chunkHeader": "このAsepriteファイルは壊れています（チャンクヘッダーが途中で切れています）。",
+			"chunkTooLarge": "このAsepriteファイルは壊れています（チャンクがフレームより大きくなっています）。",
+			"palette": "このAsepriteファイルは壊れています（パレットが不正です）。",
+			"celTooFewPixels": "このAsepriteファイルは壊れています（セルのピクセルが足りません）。",
+			"celCompressed": "このAsepriteファイルは壊れています（セルを展開できませんでした）。"
+		}
+	},
+	"export": {
+		"title": "書き出し",
+		"download": "ダウンロード",
+		"name": "名前",
+		"fileName": "ファイル名",
+		"saveAs": "保存形式",
+		"size": "サイズ",
+		"host": {
+			"preparing": "画像を準備中…",
+			"previewAlt": "ダウンロードする画像",
+			"failed": "画像を準備できませんでした。「書き出し」を閉じて、もう一度お試しください。"
+		},
+		"format": {
+			"label": "形式",
+			"frame": "このフレームの画像（PNG）",
+			"picture": "画像（PNG）",
+			"animation": "アニメーション（GIF）",
+			"sheet": "全フレームを1枚のシートに（PNG）",
+			"project": "Pixifulプロジェクト（{extension}）",
+			"aseprite": "Asepriteスプライト（{extension}）"
+		},
+		"scale": {
+			"label": "倍率",
+			"custom": "カスタム",
+			"customLabel": "カスタム倍率"
+		},
+		"info": {
+			"tooLarge": "大きすぎて1枚の画像として書き出せません",
+			"sharp": "ピクセルはくっきりしたまま",
+			"frames": "{columns} × {rows}フレーム",
+			"limit": "この画像は最大{max}×"
+		},
+		"copyFrame": "このフレームをコピー",
+		"copyImage": "画像をコピー",
+		"copied": "画像をコピーしました",
+		"copyFailed": "画像をコピーできませんでした。「ダウンロード」をお使いください。",
+		"encodingGif": "GIFをエンコード中…",
+		"encodingImage": "画像をエンコード中…"
+	},
+	"file": {
+		"openFailed": "このファイルを開けませんでした。",
+		"paletteEmpty": "このファイルには読み取れる色がありません。.hexまたは.gplのパレットファイルをお試しください。",
+		"paletteLoaded": {
+			"other": "{count}色を読み込みました"
+		},
+		"exportTooLarge": {
+			"animation": "この書き出しはブラウザーには大きすぎます。このアニメーションの最大倍率は{max}×です。",
+			"image": "この書き出しはブラウザーには大きすぎます。この画像の最大倍率は{max}×です。"
+		},
+		"alreadySaving": "すでに保存中です",
+		"saveClipped": "選択範囲をパーツの内側に配置するか、Escapeでキャンセルしてから保存してください。",
+		"saved": "保存しました",
+		"saveFailed": "保存できませんでした。もう一度お試しください。{reason}",
+		"copied": {
+			"floating": "浮いているピクセルをコピーしました",
+			"selection": "選択範囲をコピーしました",
+			"layerFrame": "レイヤーをコピーしました（フレーム{number}）",
+			"layer": "レイヤーをコピーしました"
+		},
+		"pastePress": "{shortcut}を押して貼り付けます。",
+		"pasteEmpty": "クリップボードに貼り付けられる画像がありません。",
+		"pasteTrims": "{width} × {height}の画像はキャンバスからはみ出します。配置すると端が切り取られます。",
+		"pasteFailed": "貼り付けできませんでした。"
+	},
+	"frames": {
+		"list": "フレーム",
+		"noClip": "クリップなし",
+		"clipFrames": "{clip}：フレーム",
+		"tile": "フレーム{number}",
+		"clipTile": "{clip}、{total}個中{position}番目：フレーム{frame}",
+		"clipTileRepeat": "{clip}、{total}個中{position}番目：フレーム{frame}、{first}番目と同じフレーム",
+		"clipTileLabeled": "{clip}、{total}個中{position}番目（{label}）：フレーム{frame}",
+		"clipTileLabeledRepeat": "{clip}、{total}個中{position}番目（{label}）：フレーム{frame}、{first}番目と同じフレーム",
+		"play": "再生",
+		"pause": "一時停止",
+		"playing": "再生中",
+		"stopped": "停止しました",
+		"cancel": "キャンセル",
+		"menu": {
+			"play": "再生",
+			"pause": "一時停止",
+			"duration": "フレームの表示時間…",
+			"earlier": "前へ移動",
+			"later": "後ろへ移動"
+		},
+		"duration": {
+			"title": "フレームの表示時間",
+			"label": "表示時間",
+			"field": "表示時間（ミリ秒）",
+			"set": "設定",
+			"range": "{min}～{max} msの範囲で入力してください。"
+		}
+	},
+	"history": {
+		"addLayer": "レイヤーの追加",
+		"duplicateLayer": "レイヤーの複製",
+		"deleteLayer": "レイヤーの削除",
+		"mergeDown": "下のレイヤーとの結合",
+		"reorderLayer": "レイヤーの並べ替え",
+		"layerProperties": "レイヤーのプロパティ",
+		"addFrame": "フレームの追加",
+		"duplicateFrame": "フレームの複製",
+		"deleteFrame": "フレームの削除",
+		"reorderFrame": "フレームの並べ替え",
+		"frameDuration": "フレームの表示時間",
+		"editPalette": "パレットの編集",
+		"resizeCanvas": "キャンバスサイズの変更",
+		"crop": "切り抜き",
+		"move": "移動",
+		"replacePixels": "ピクセルの置き換え",
+		"edit": "編集",
+		"draw": "描画",
+		"erase": "消去",
+		"fill": "塗りつぶし",
+		"line": "直線",
+		"rectangle": "長方形",
+		"ellipse": "楕円",
+		"moveSelection": "選択範囲の移動",
+		"flipHorizontally": "左右反転",
+		"flipVertically": "上下反転",
+		"rotate": "回転",
+		"delete": "削除",
+		"paste": "貼り付け",
+		"load": "読み込み",
+		"removeColor": "色の削除",
+		"addColor": "色の追加",
+		"paletteFromImage": "画像からのパレット作成",
+		"resetPalette": "パレットのリセット",
+		"loadPalette": "パレットの読み込み",
+		"layerOpacity": "レイヤーの不透明度",
+		"renameLayer": "レイヤー名の変更",
+		"allowDrawingOnEmptyPixels": "空のピクセルへの描画の許可",
+		"drawOnlyOnExistingPixels": "既存のピクセルだけへの描画",
+		"hideLayer": "レイヤーの非表示",
+		"showLayer": "レイヤーの表示",
+		"lockLayer": "レイヤーのロック",
+		"unlockLayer": "レイヤーのロック解除",
+		"generate": "生成",
+		"generateNamed": "「{prompt}」の生成",
+		"fillInBetween": "中間フレームの生成"
+	},
+	"keys": {
+		"crosshair": "十字カーソルは{x}, {y}。矢印キーで動かし、Enterでツールを適用します。",
+		"start": "始点は{x}, {y}。動かしてEnterで確定します。",
+		"selected": "{width}×{height}を選択しました",
+		"nothingSelected": "何も選択されていません",
+		"applied": "{x}, {y}に適用しました"
+	},
+	"language": {
+		"menu": "言語",
+		"automatic": "自動（{language}）",
+		"failed": "{language}を読み込めませんでした。接続を確認して、もう一度お試しください。",
+		"changed": "言語：{language}"
+	},
+	"layers": {
+		"name": "レイヤー名",
+		"cancel": "キャンセル",
+		"alphaLockOn": "「既存のピクセルにだけ描く」をオンにしました",
+		"alphaLockOff": "「既存のピクセルにだけ描く」をオフにしました",
+		"opacity": {
+			"label": "不透明度",
+			"slider": "レイヤーの不透明度",
+			"title": "レイヤーの不透明度",
+			"set": "設定"
+		},
+		"rename": {
+			"title": "レイヤー名を変更",
+			"confirm": "名前を変更"
+		},
+		"row": {
+			"rename": "ダブルクリックまたはEnterで名前を変更",
+			"reorder": "ドラッグで並べ替え",
+			"renameAndReorder": "ダブルクリックまたはEnterで名前を変更 · ドラッグで並べ替え",
+			"locked": "ロック中",
+			"hidden": "非表示",
+			"lockedAndHidden": "ロック中 · 非表示",
+			"alphaLocked": "既存のピクセルにだけ描く",
+			"hide": "非表示にする",
+			"hideNamed": "{name}を非表示にする",
+			"show": "表示する",
+			"showNamed": "{name}を表示する",
+			"lock": "ロック",
+			"lockAbout": "このレイヤーを変更から守ります",
+			"lockNamed": "{name}をロック",
+			"unlock": "ロック解除",
+			"unlockNamed": "{name}のロックを解除"
+		},
+		"menu": {
+			"duplicate": "レイヤーを複製",
+			"rename": "レイヤー名を変更",
+			"opacity": "不透明度…",
+			"hide": "レイヤーを非表示",
+			"lock": "レイヤーをロック",
+			"alphaLock": "既存のピクセルにだけ描く",
+			"moveUp": "上へ移動",
+			"moveDown": "下へ移動",
+			"merge": "下のレイヤーと結合",
+			"delete": "レイヤーを削除"
+		}
+	},
+	"menu": {
+		"label": "メニュー",
+		"main": "メイン",
+		"back": "{menu}に戻る",
+		"opensNewTab": "新しいタブで開きます",
+		"new": "新規…",
+		"open": "開く…",
+		"downloadProject": "プロジェクトファイルをダウンロード",
+		"export": "書き出し…",
+		"recover": "作業を復元…",
+		"recoverAttention": "復元できる作業があります。",
+		"edit": {
+			"title": "編集",
+			"undo": "元に戻す",
+			"undoAction": "{action}を元に戻す",
+			"redo": "やり直す",
+			"redoAction": "{action}をやり直す",
+			"cut": "切り取り",
+			"copy": "コピー",
+			"paste": "貼り付け",
+			"eraseSelection": "選択範囲を消去",
+			"selectAll": "すべて選択",
+			"selectInverse": "選択範囲を反転",
+			"deselect": "選択を解除"
+		},
+		"drawing": {
+			"title": "絵",
+			"rename": "名前を変更…",
+			"canvasSize": "キャンバスサイズ…"
+		},
+		"view": {
+			"title": "表示",
+			"zoom": "ズーム",
+			"pixelGrid": "ピクセルグリッド",
+			"rulers": "定規",
+			"theme": "テーマ",
+			"canvasBackground": "キャンバスの背景"
+		},
+		"palette": "パレット",
+		"ai": {
+			"title": "AI",
+			"generate": "生成…",
+			"providers": "AIプロバイダー",
+			"use": "AIを使う",
+			"useHint": "このデバイスで",
+			"on": "AIはオンです。",
+			"off": "このデバイスではAIがオフです。{path}でオンに戻せます。",
+			"path": {
+				"mainMenu": "メインメニュー",
+				"ai": "AI",
+				"useAi": "AIを使う"
+			}
+		},
+		"help": {
+			"title": "ヘルプ",
+			"copyVersion": "バージョン情報をコピー",
+			"versionCopied": "バージョン情報をコピーしました。",
+			"versionCopyFailed": "バージョン情報をコピーできませんでした。",
+			"website": "Pixiful.appのウェブサイト",
+			"source": "GitHubのソースコード",
+			"shortcuts": "ショートカットとジェスチャー",
+			"report": "問題を報告"
+		},
+		"fullscreen": {
+			"enter": "全画面表示",
+			"exit": "全画面表示を終了",
+			"exitHint": "{key}を押すと全画面表示を終了します。"
+		},
+		"panels": {
+			"selfHint": "このバーを隠すには、メインメニューの「表示」→「パネル」を使います。"
+		}
+	},
+	"notice": {
+		"layerLocked": "「{name}」はロックされています。描くには「レイヤー」でロックを解除してください。",
+		"layerHidden": "「{name}」は非表示です。描くには表示してください。",
+		"selectFirst": "先に範囲を選択してから切り取ってください。"
+	},
+	"options": {
+		"title": "ツールオプション",
+		"tools": "ツール",
+		"hand": "手のひら",
+		"handHint": "ドラッグで表示位置を動かします",
+		"done": "完了",
+		"size": {
+			"label": "サイズ",
+			"smaller": "ブラシを小さく",
+			"smallerTip": "小さく",
+			"larger": "ブラシを大きく",
+			"largerTip": "大きく"
+		},
+		"tip": {
+			"label": "先端",
+			"square": "四角い先端",
+			"round": "丸い先端"
+		},
+		"mirror": {
+			"x": "左右ミラー",
+			"xAbout": "左右に同じものを描きます",
+			"y": "上下ミラー",
+			"yAbout": "上下に同じものを描きます"
+		},
+		"cleanLines": {
+			"label": "きれいな線",
+			"about": "描きながら角の余分なピクセルを取り除きます（ピクセルパーフェクト）",
+			"aboutLargeBrush": "1 pxの鉛筆で使えます"
+		},
+		"fill": {
+			"label": "塗りつぶし",
+			"area": "この範囲",
+			"areaAbout": "クリックした範囲を塗りつぶします",
+			"everywhere": "すべて",
+			"everywhereAbout": "その色のピクセルをすべて塗りつぶします"
+		},
+		"picker": {
+			"hint": "キャンバスから色を拾います。"
+		},
+		"shape": {
+			"label": "図形",
+			"line": "直線",
+			"lineTip": "直線（{key}）",
+			"rect": "長方形",
+			"rectTip": "長方形（{key}）",
+			"ellipse": "楕円",
+			"ellipseTip": "楕円（{key}）",
+			"filled": "塗りつぶす",
+			"filledAbout": "図形の中を選んだ色で塗ります"
+		},
+		"select": {
+			"label": "選択",
+			"mode": "選択モード",
+			"box": "四角形",
+			"boxAbout": "ドラッグで四角く囲みます",
+			"wand": "同じ色",
+			"wandAbout": "クリックした色を選択します"
+		},
+		"move": {
+			"hint": "ドラッグでこのレイヤーを移動します"
+		},
+		"selection": {
+			"flipH": "左右反転",
+			"flipV": "上下反転",
+			"rotate": "90°回転",
+			"crop": "選択範囲で切り抜き",
+			"erase": "選択範囲を消去",
+			"eraseTip": "選択範囲を消去（{key}）",
+			"deselect": "選択を解除",
+			"deselectTip": "選択を解除（{key}）"
+		}
+	},
+	"panels": {
+		"menu": "パネル",
+		"menuAbout": "表示するパネルを選びます",
+		"animate": "アニメーション",
+		"layers": "レイヤー",
+		"quickActions": "クイック操作",
+		"tools": "ツール",
+		"options": "ツールオプション",
+		"colors": "カラー",
+		"zoom": "ズーム",
+		"open": "{panel}パネルを開く",
+		"width": "{panel}の幅",
+		"resize": "{panel}のサイズを変更",
+		"layersAbout": "絵を部分ごとに重ねます",
+		"layersCount": {
+			"other": "レイヤー{count}枚 · 絵を部分ごとに重ねます"
+		},
+		"layerActions": "レイヤーの操作",
+		"frameActions": "フレームの操作",
+		"newLayer": "新規レイヤー",
+		"newFrame": "新規フレーム",
+		"duplicateFrame": "フレームを複製",
+		"deleteFrame": "フレームを削除",
+		"previousFrame": "前のフレーム",
+		"nextFrame": "次のフレーム",
+		"onion": "オニオンスキン",
+		"onionAbout": "前後のフレームをうっすら表示します",
+		"frames": "フレーム",
+		"frameDuration": "フレームの表示時間（ミリ秒）",
+		"frameTime": "フレームの表示時間",
+		"frameTimeAbout": "このフレームを表示する長さ（ミリ秒）",
+		"duration": "表示時間"
+	},
+	"recovery": {
+		"title": "作業を復元",
+		"recover": "復元",
+		"cancel": "キャンセル",
+		"discard": "破棄…",
+		"discardTitle": "下書きを破棄しますか？",
+		"confirmDiscard": "下書きを破棄",
+		"discardWarning": "この下書きは完全に削除されます。",
+		"empty": "復元できる作業はありません。",
+		"changed": "この復元用コピーは変更されています。もう一度選び直してください。",
+		"preview": "絵のプレビュー",
+		"previewUnavailable": "プレビューできません",
+		"untitled": "無題",
+		"blocked": {
+			"floating": "先に、浮いている選択範囲を配置するかキャンセルしてください。",
+			"saving": "今の保存が終わるまでお待ちください。"
+		}
+	},
+	"refusal": {
+		"busy": "エディターはまだ変更を適用しています。終わってからもう一度お試しください。",
+		"replaceBusy": "変更の確認中または適用中は、ドキュメントを置き換えられません。",
+		"toolUnavailable": "そのツールはこのエディターでは使えません。",
+		"namedToolUnavailable": "{tool}ツールはこのエディターでは使えません。",
+		"playback": "編集するには再生を一時停止してください。",
+		"preview": "この表示はプレビューです。描くには元の絵に切り替えてください。",
+		"unknownAddress": "そのレイヤーまたはフレームはこのドキュメントにありません。",
+		"celProtected": "このフレームでは、このレイヤーは保護されています。",
+		"preflight": "アプリがこの変更を許可しませんでした。",
+		"tooLargeToUndo": "この変更は大きすぎて、元に戻せる状態を保てません。一度に変更するセルを少なく、または小さくしてください。",
+		"wholePixels": "移動はピクセル単位で行ってください。",
+		"capability": {
+			"layers": "このエディターではレイヤーを変更できません。",
+			"layerProperties": "このエディターではレイヤーのプロパティを変更できません。",
+			"frames": "このエディターではフレームを変更できません。",
+			"timing": "このエディターではフレームの表示時間を変更できません。",
+			"canvasSize": "このエディターではキャンバスサイズを変更できません。",
+			"palette": "このエディターではパレットを変更できません。",
+			"replaceDocument": "このエディターのドキュメントはアプリが管理しています。",
+			"paste": "このエディターでは貼り付けがオフになっています。",
+			"export": "書き出しはアプリが行います。"
+		},
+		"clipped": {
+			"tooLarge": "パーツより大きいため、ここには配置できません。Escapeでキャンセルしてください。",
+			"outside": "選択範囲の一部がこのパーツの外にあります。内側に動かすか、Escapeでキャンセルしてください。",
+			"putBack": "選択範囲がこのパーツに収まらなかったため、元の位置に戻しました。",
+			"move": "この移動ではピクセルがパーツの範囲からはみ出します。何も移動していません。"
+		},
+		"cels": {
+			"none": "セルを1つ以上指定してください。",
+			"tooMany": "1回の変更に含まれるセルが多すぎます。",
+			"incomplete": "各セルにはlayerIdとframeIdが必要です。",
+			"duplicate": "1回の変更で同じセルが2回指定されています。"
+		},
+		"write": {
+			"notArray": "セルへの書き込みを配列で渡してください。",
+			"rect": "書き込みには整数のx、y、width、heightが必要です（widthとheightは1以上）。",
+			"bytes": {
+				"other": "ピクセルデータは{count}バイトのRGBA（width × height × 4）にしてください。"
+			},
+			"outside": "この書き込みはセルの範囲の外にあります。"
+		},
+		"drafts": {
+			"notObject": "下書きレコードのオブジェクトを渡してください。",
+			"keyLength": "下書きのキーは1～256文字にしてください。",
+			"notJson": "下書き「{key}」はJSONデータではありません。"
+		}
+	},
+	"tools": {
+		"pencil": {
+			"name": "鉛筆",
+			"about": "1ピクセルずつ描きます"
+		},
+		"eraser": {
+			"name": "消しゴム",
+			"about": "ピクセルを消します"
+		},
+		"fill": {
+			"name": "塗りつぶし",
+			"about": "選んだ色で範囲を塗りつぶします"
+		},
+		"picker": {
+			"name": "スポイト",
+			"about": "キャンバスから色を拾います。右クリックでサブカラーに設定します。"
+		},
+		"shape": {
+			"name": "図形",
+			"about": "直線、長方形、楕円"
+		},
+		"select": {
+			"name": "選択",
+			"about": "絵の一部を選んで、動かしたり変えたりします"
+		},
+		"move": {
+			"name": "移動",
+			"about": "絵をずらして動かします"
+		},
+		"generate": {
+			"name": "生成",
+			"about": "説明を書くと、AIが描いてくれます"
+		},
+		"hand": {
+			"name": "手のひら"
+		}
+	},
+	"zen": {
+		"name": "禅モード",
+		"about": "操作パネルを隠します。画面の端にポインターを合わせると戻ります。",
+		"exit": "禅モードを終了",
+		"exitAbout": "操作パネルを元に戻します。",
+		"screen": "画面",
+		"screenAbout": "禅モードと全画面表示",
+		"off": "禅モード：オフ",
+		"hintTouch": "禅モード。ハンドルをタップまたはスワイプすると操作パネルが出ます。4本指タップで終了。",
+		"hintPointer": "禅モード。画面の端にポインターを合わせると操作パネルが出ます。FまたはEscで終了。",
+		"handle": {
+			"show": {
+				"top": "上の操作パネルを表示",
+				"right": "右の操作パネルを表示",
+				"bottom": "下の操作パネルを表示",
+				"left": "左の操作パネルを表示"
+			},
+			"hide": {
+				"top": "上の操作パネルを隠す",
+				"right": "右の操作パネルを隠す",
+				"bottom": "下の操作パネルを隠す",
+				"left": "左の操作パネルを隠す"
+			}
+		}
+	}
+}

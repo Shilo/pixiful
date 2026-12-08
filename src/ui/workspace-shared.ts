@@ -2,11 +2,13 @@
 import { PixelDocument, spritesheet, sheetColumns, MAX_EXPORT_AXIS, MAX_EXPORT_PIXELS, toHex, type Color } from "../core/index.js";
 import type { ToolId } from "../editor/editor.js";
 import { h, tip } from "./dom.js";
+import type { MessageKey, T } from "./i18n.js";
+import { formatNumber } from "svelte-whisper";
 import { icon, type IconName } from "./icons.js";
 import { STYLES } from "./styles.js";
 
 /** A color as people say it: "Transparent" for an empty color, which paints as the eraser does. */
-export const colorName = (c: Color): string => (c >>> 24 === 0 ? "Transparent" : toHex(c));
+export const colorName = (t: T, c: Color): string => (c >>> 24 === 0 ? t("chrome.colors.transparent") : toHex(c));
 export const imageDownloadFormats = new Map([
   ["image/png", { extension: "png", label: "PNG", suffix: /\.png$/i }],
   ["image/jpeg", { extension: "jpg", label: "JPEG", suffix: /\.jpe?g$/i }],
@@ -15,26 +17,29 @@ export const imageDownloadFormats = new Map([
 
 export interface ToolDef {
   id: ToolId;
-  name: string;
+  nameKey: MessageKey;
+  /** The shortcut letter. */
   key: string;
   icon: IconName;
   /** One plain line for the tooltip. */
-  about: string;
+  aboutKey: MessageKey;
 }
 
 
 export const TOOLS: ToolDef[] = [
-  { id: "pencil", name: "Pencil", key: "B", icon: "pencil", about: "Draw one pixel at a time" },
-  { id: "eraser", name: "Eraser", key: "E", icon: "eraser", about: "Rub pixels out" },
-  { id: "fill", name: "Fill", key: "G", icon: "fill", about: "Fill an area with your color" },
-  { id: "picker", name: "Eyedropper", key: "I", icon: "picker", about: "Pick a color from the canvas. Right-click for the secondary color." },
-  { id: "shape", name: "Shapes", key: "U", icon: "shape", about: "Lines, rectangles and ovals" },
-  { id: "select", name: "Select", key: "M", icon: "select", about: "Mark part of your drawing to move or change it" },
-  { id: "move", name: "Move", key: "V", icon: "move", about: "Slide your drawing around" },
+  { id: "pencil", nameKey: "tools.pencil.name", key: "B", icon: "pencil", aboutKey: "tools.pencil.about" },
+  { id: "eraser", nameKey: "tools.eraser.name", key: "E", icon: "eraser", aboutKey: "tools.eraser.about" },
+  { id: "fill", nameKey: "tools.fill.name", key: "G", icon: "fill", aboutKey: "tools.fill.about" },
+  { id: "picker", nameKey: "tools.picker.name", key: "I", icon: "picker", aboutKey: "tools.picker.about" },
+  { id: "shape", nameKey: "tools.shape.name", key: "U", icon: "shape", aboutKey: "tools.shape.about" },
+  { id: "select", nameKey: "tools.select.name", key: "M", icon: "select", aboutKey: "tools.select.about" },
+  { id: "move", nameKey: "tools.move.name", key: "V", icon: "move", aboutKey: "tools.move.about" },
 ];
 
 /** Generate: a workspace mode on top of Select's box (no public ToolId), shown only once AI is ready (ai-tool.ts). */
-export const AI_TOOL: ToolDef = { id: "generate" as ToolId, name: "Generate", key: "P", icon: "wand", about: "Describe something and let AI draw it" };
+export const AI_TOOL: ToolDef = { id: "generate" as ToolId, nameKey: "tools.generate.name", key: "P", icon: "wand", aboutKey: "tools.generate.about" };
+/** The Hand tool has no button: its name is announced when Space or H selects it. */
+export const HAND_TOOL_KEY: MessageKey = "tools.hand.name";
 
 export const SIZE_PRESETS = [16, 32, 64, 128];
 
@@ -55,7 +60,7 @@ export interface HostToolEntry {
   active(): boolean;
 }
 
-/** A host tool's tooltip ("|" separates the tooltip's parts, so host text never contains one). */
+/** A host tool's tooltip ("|" separates the tooltip's parts, so host text never contains one). The host's own words: shown as given. */
 export function hostTip(t: HostToolEntry): string {
   const clean = (v: string | null) => (v ?? "").replaceAll("|", "/") || undefined;
   return tip(clean(t.label)!, clean(t.key), clean(t.about));
@@ -150,11 +155,14 @@ export function maxExportScale(doc: PixelDocument, format: "png" | "gif" | "spri
   return Math.max(0, Math.min(64, s));
 }
 
-/** Zoom as a multiplier of actual size ("20×", "0.5×"): the same words the export scale uses. */
-export function zoomLabel(cssZoom: number): string {
+/**
+ * Zoom as a multiplier of actual size ("20×", "0.5×"): the same words the export scale uses.
+ * `locale` writes the decimal mark as that language does ("0,5×").
+ */
+export function zoomLabel(cssZoom: number, locale?: string): string {
   const precision = cssZoom < 0.1 ? 100 : 10;
   const z = Math.round(cssZoom * precision) / precision;
-  return `${z}×`;
+  return `${locale ? formatNumber(z, { maximumFractionDigits: 2, useGrouping: false }, locale) : z}×`;
 }
 
 /**
@@ -171,8 +179,8 @@ export function defaultExportScale(doc: PixelDocument, format: "png" | "gif" | "
   return Math.max(1, Math.min(best, Math.max(1, max)));
 }
 
-export function canvasLabel(w: number, hgt: number): string {
-  return `Canvas, ${w} by ${hgt} pixels. Arrow keys move the crosshair, Enter applies the tool.`;
+export function canvasLabel(t: T, w: number, hgt: number): string {
+  return t("chrome.canvas.label", { width: w, height: hgt });
 }
 
 type KeyboardLock = { lock(keys: string[]): Promise<void>; unlock(): void };

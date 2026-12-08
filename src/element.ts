@@ -130,7 +130,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
           else if (opts.image) await ws.open(opts.image);
         } catch (e) {
           loadError = e;
-          ws.notify(e instanceof Error ? e.message : "Could not open the image.", "error");
+          ws.notify(e instanceof Error ? ws.say(e) : ws.t("chrome.openFailed"), "error");
         }
       }
       if (gen !== this.generation) return null;
@@ -177,7 +177,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
   attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
     if (!this.ws) return;
     if (name === "src" && value) {
-      this.open(value).catch((e) => this.ws?.notify(e instanceof Error ? e.message : "Could not open the image.", "error"));
+      this.open(value).catch((e) => this.ws?.notify(e instanceof Error ? this.ws.say(e) : this.ws.t("chrome.openFailed"), "error"));
     }
     if (name === "chrome") this.ws.setChrome(value ?? "full");
     if (name === "theme") this.ws.refreshTheme();
@@ -199,10 +199,11 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     o.locale ??= this.getAttribute("locale") || undefined;
     const userLocale = o.onLocaleChange;
     o.onLocaleChange = (locale, choice) => {
-      userLocale?.(locale, choice);
+      const following = userLocale?.(locale, choice);
       this.dispatchEvent(new CustomEvent("localechange", { detail: { locale, choice } }));
+      return following;
     };
-    if (!o.saveLabel && this.hasAttribute("save-label")) o.saveLabel = this.getAttribute("save-label") || "Save";
+    if (!o.saveLabel && this.hasAttribute("save-label")) o.saveLabel = this.getAttribute("save-label") || undefined; // empty: the editor's own "Save", in its language
     // Declarative save: a `save` event whose listeners may call waitUntil(promise).
     if (!o.onSave && this.hasAttribute("save-label")) {
       o.onSave = async (result) => {
@@ -285,6 +286,11 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
   /** The language the editor shows ("en", "pt-BR", …), or "" before it is mounted. */
   get locale(): string {
     return this.ws?.locale ?? "";
+  }
+
+  /** @internal What to call the editor as a whole (a dialog that holds it), in its language; "" before it is mounted. */
+  get editorName(): string {
+    return this.ws?.t("chrome.editorName") ?? "";
   }
 
   /** Clears the unsaved-changes flag, e.g. after the host persisted `getProject()`. */

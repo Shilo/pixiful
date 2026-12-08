@@ -1,4 +1,5 @@
 import { refusedError } from "./session.js";
+import { keyed } from "../index.js";
 
 /** What one history entry changed, for committed-change feeds. */
 export type ChangeSummary =
@@ -39,6 +40,7 @@ export class HistoryBusyError extends Error {
   override name = "HistoryBusyError";
   constructor() {
     super("The editor is still applying a change. Try again after it finishes.");
+    keyed(this, "refusal.busy");
   }
 }
 
@@ -172,7 +174,7 @@ export class History {
     if (total > this.maxBytes) {
       // Kept, it would discard the whole Undo history: refuse it instead, unchanged.
       for (let i = recorded.length - 1; i >= 0; i--) recorded[i]!.undo();
-      throw refusedError({ code: "budget", message: "This change is too large to keep undoable. Change fewer or smaller cels at once." });
+      throw refusedError(keyed({ code: "budget", message: "This change is too large to keep undoable. Change fewer or smaller cels at once." }, "refusal.tooLargeToUndo"));
     }
     const cmd: Command = {
       label,

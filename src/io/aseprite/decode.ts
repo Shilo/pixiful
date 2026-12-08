@@ -4,6 +4,7 @@ import { DEFAULT_MAX_LIVE_BYTES, MAX_SIZE, PixelDocument, type Frame, type Layer
 import type { HistoryOptions } from "../../core/history.js";
 import { PROJECT_LIMITS } from "../../core/project.js";
 import { AsepriteFormatError } from "./errors.js";
+import { keyed } from "../../index.js";
 import { CEL_TYPE, HEADER_FLAG, LAYER_FLAG, LAYER_TYPE, celKey, parseAseprite, type AseFile } from "./reader.js";
 import { SourcePixels, celShownAt, isBackground, isReference, layerBlend, layerOpacity, layerRaster, needsIsolation, renderGroup, visibleHierarchy } from "./render.js";
 
@@ -94,9 +95,9 @@ export async function itemRaster(px: SourcePixels, ref: SourceRef, frame: number
 export async function decodeAseprite(bytes: Uint8Array, opts: { history?: HistoryOptions; maxLiveBytes?: number } = {}): Promise<PixelDocument> {
   const file = parseAseprite(bytes);
   const { width, height } = file.header;
-  if (width > MAX_SIZE || height > MAX_SIZE) throw new AsepriteFormatError(`This sprite is ${width}×${height}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`);
+  if (width > MAX_SIZE || height > MAX_SIZE) throw keyed(new AsepriteFormatError(`This sprite is ${width}×${height}; the largest canvas is ${MAX_SIZE}×${MAX_SIZE}.`), "error.aseprite.canvasTooLarge", { width, height, max: MAX_SIZE });
   const items = sourceItems(file);
-  if (items.length > PROJECT_LIMITS.maxLayers) throw new AsepriteFormatError(`This sprite has more than ${PROJECT_LIMITS.maxLayers} layers.`);
+  if (items.length > PROJECT_LIMITS.maxLayers) throw keyed(new AsepriteFormatError(`This sprite has more than ${PROJECT_LIMITS.maxLayers} layers.`), "error.aseprite.spriteTooManyLayers", { count: PROJECT_LIMITS.maxLayers });
   // Refuse before inflating anything: every cel becomes a full-canvas buffer, and while the file is
   // read its stored cels and tilesets are unpacked too.
   const budget = opts.maxLiveBytes ?? DEFAULT_MAX_LIVE_BYTES;
@@ -108,8 +109,9 @@ export async function decodeAseprite(bytes: Uint8Array, opts: { history?: Histor
   for (const ts of file.tilesets.values()) unpacked += ts.tw * ts.th * ts.count * (4 + file.header.depth / 8);
   const needed = cels * celBytes + unpacked;
   if (needed > budget) {
-    const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
-    throw new AsepriteFormatError(`This sprite needs ${mb(needed)} of pixel memory, more than this editor allows (${mb(budget)}).`);
+    const megabytes = (n: number) => Math.round(n / 1048576);
+    const mb = (n: number) => `${megabytes(n)} MB`;
+    throw keyed(new AsepriteFormatError(`This sprite needs ${mb(needed)} of pixel memory, more than this editor allows (${mb(budget)}).`), "error.aseprite.memory", { count: megabytes(needed), limit: megabytes(budget) });
   }
 
   const layers: Layer[] = items.map((it) => ({ id: PixelDocument.newId("l"), ...itemLayer(file, it.ref) }));

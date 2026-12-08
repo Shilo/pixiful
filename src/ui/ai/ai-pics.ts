@@ -8,6 +8,7 @@ import type { AiActionInfo, AiModelInfo, AiRaster, AiScope } from "../../ai/type
 import { actionPictures, attachRoles, planPictures, roleOf } from "../../ai/ai-attach.js";
 import type { AiHost } from "./ai-surface.js";
 import { decodeImage, h, icon, tip } from "./ai-kit.js";
+import { KEYS } from "./ai-hints.js";
 
 export const PICS_CSS = `
 .ai-pics { flex: 0 1 auto; display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
@@ -118,13 +119,13 @@ export async function addPictures(s: PicSurface, files: readonly Blob[]): Promis
       s.pics.push({ image: fitPicture({ width: b.width, height: b.height, data: b.bytes() }), note: "" });
       added++;
     } catch {
-      s.host.notify("Couldn't read that picture.", "error");
+      s.host.notify(s.host.t("aiPics.unreadable"), "error");
     }
   }
-  if (files.length > room) s.host.notify(`There's room for ${MOST} pictures, so ${files.length - room === 1 ? "one wasn't" : `${files.length - room} weren't`} added.`);
+  if (files.length > room) s.host.notify(s.host.t("aiPics.noRoom", { most: MOST, count: files.length - room }));
   if (!added) return;
   s.picsChanged();
-  s.host.announce(added === 1 ? "Picture attached" : `${added} pictures attached`);
+  s.host.announce(s.host.t("aiPics.attached", { count: added }));
 }
 
 /** The tokens in the bar: each picture, what it is used as where that applies, × to remove it; dimmed, with why, where this request won't send it. */
@@ -132,6 +133,9 @@ export function renderPics(s: PicSurface, shown: boolean): void {
   const el = s.clips;
   el.hidden = !shown || !s.pics.length;
   if (el.hidden) return el.replaceChildren();
+  const t = s.host.t;
+  // Facts in a row, joined as the language joins them ("a, b, c" in English).
+  const listed = new Intl.ListFormat(s.host.locale(), { style: "short", type: "unit" });
   const m = s.choice?.model;
   const kind = s.kind();
   const words = !!s.input.value.trim();
@@ -149,10 +153,12 @@ export function renderPics(s: PicSurface, shown: boolean): void {
     (el.querySelectorAll<HTMLElement>(".ai-pic-img")[Math.min(i, s.pics.length - 1)] ?? s.input).focus();
   };
   el.replaceChildren(...s.pics.map((p, i) => {
-    const why = plan.why[i] ?? "";
-    const as = plan.as[i] ?? "";
+    // Why it stays home and what it is used as: the runtime's words (or the provider's), in the editor's language where they name a message.
+    const why = plan.why[i] ? s.host.say(plan.whyText[i]) : "";
+    const as = plan.as[i] ? s.host.say(plan.asText[i]) : "";
     const role = roleOf(p, i, kind);
-    const name = `Picture ${i + 1}`;
+    const number = i + 1;
+    const name = t("aiPics.name", { number });
     const size = `${p.image.width} × ${p.image.height}`;
     if (!p.thumb) {
       p.thumb = document.createElement("canvas");
@@ -162,8 +168,9 @@ export function renderPics(s: PicSurface, shown: boolean): void {
     }
     const note = p.note.trim();
     const img = h("button", { type: "button", class: `ai-pic-img${note ? " ai-noted" : ""}`, "aria-expanded": String(!!p.noting),
-      "aria-label": `${name}, ${size}${note ? `, “${note}”` : ""}${roles ? `, used as ${role === "look" ? "a look" : "content"}` : as && !why ? `, used as ${as}` : ""}${why ? `, not sent: ${why}` : ""}`,
-      "data-tip": tip(name, undefined, [note && `“${note}”`, size, why, "Click to say what it's for", "Del removes"].filter(Boolean).join(" · ")),
+      "aria-label": listed.format([name, size, note && t("aiPics.quoted", { note }), roles ? t(role === "look" ? "aiPics.usedAsLook" : "aiPics.usedAsContent") : as && !why ? t("aiPics.usedAs", { role: as }) : "",
+        why && t("aiPics.notSent", { why })].filter((x): x is string => !!x)),
+      "data-tip": tip(name, undefined, [note && t("aiPics.quoted", { note }), size, why, t("aiPics.captionHint"), t("aiPics.removeKey", KEYS)].filter(Boolean).join(" · ")),
       // A click opens its caption (optional): what the picture is for, in the person's words.
       onclick: () => {
         p.noting = !p.noting;
@@ -176,21 +183,22 @@ export function renderPics(s: PicSurface, shown: boolean): void {
         ev.stopPropagation();
         drop(i);
       }) as EventListener }, p.thumb, roles || !as ? null : h("span", { class: "ai-pic-as", "aria-hidden": "true" }, as));
-    const use = roles ? h("select", { "aria-label": `Use ${name.toLowerCase()} as`,
-      "data-tip": tip("Use as", undefined, "Look: draw in its style · Content: draw what it shows"),
+    const use = roles ? h("select", { "aria-label": t("aiPics.useAs", { number }),
+      "data-tip": tip(t("aiPics.useAsTip"), undefined, t("aiPics.useAsAbout")),
       onchange: ((ev: Event) => {
         p.role = (ev.target as HTMLSelectElement).value === "content" ? "content" : "look";
         s.picsChanged();
         el.querySelectorAll<HTMLElement>("select")[i]?.focus();
       }) as EventListener },
-    ...(["look", "content"] as const).map((r) => h("option", { value: r, selected: role === r }, said?.[r] ?? r))) : null;
+    // The provider's own word for each role, else the plain one.
+    ...(["look", "content"] as const).map((r) => h("option", { value: r, selected: role === r }, said?.[r] === undefined ? t(r === "look" ? "aiPics.role.look" : "aiPics.role.content") : s.host.field(said!, r)))) : null;
     const done = () => {
       if (!p.noting) return;
       p.noting = false;
       s.picsChanged();
     };
     const field = p.noting ? h("input", { type: "text", class: "ai-pic-note", "data-i": String(i), maxlength: "120", value: p.note,
-      placeholder: "What is this for? (optional)", "aria-label": `Caption for ${name.toLowerCase()}`,
+      placeholder: t("aiPics.captionPlaceholder"), "aria-label": t("aiPics.caption", { number }),
       oninput: ((ev: Event) => {
         p.note = (ev.target as HTMLInputElement).value.slice(0, 120);
         s.picsNoted();
@@ -204,6 +212,6 @@ export function renderPics(s: PicSurface, shown: boolean): void {
       }) as EventListener,
       onblur: () => setTimeout(done, 0) }) : null;
     return h("span", { class: `ai-pic${why ? " ai-pic-off" : ""}` }, img, field, use,
-      h("button", { type: "button", class: "ai-pic-x", "aria-label": `Remove ${name.toLowerCase()}`, "data-tip": tip("Remove"), html: icon("close"), onclick: () => drop(i) }));
+      h("button", { type: "button", class: "ai-pic-x", "aria-label": t("aiPics.remove", { number }), "data-tip": tip(t("aiPics.removeTip")), html: icon("close"), onclick: () => drop(i) }));
   }));
 }

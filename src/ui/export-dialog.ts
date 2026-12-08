@@ -5,7 +5,7 @@ import type { PixelEditorOptions } from "../types.js";
 import { spritesheet, sheetColumns, flattenFrame, PROJECT_EXTENSION } from "../core/index.js";
 import { downloadBlob, copyImageToClipboard, sanitizeFilename, imageDownloadBasename } from "../io/browser.js";
 import { ASEPRITE_EXTENSION } from "../io/formats.js";
-import { alt, h } from "./dom.js";
+import { follow, h, setText } from "./dom.js";
 import { selectBox } from "./host-chrome.js";
 import { artworkCheckerSize, checkerStep, paintArtworkPreview } from "./transparency.js";
 import { imageDownloadFormats, maxExportScale, defaultExportScale } from "./workspace-shared.js";
@@ -16,21 +16,23 @@ import * as FileIO from "./file-io.js";
 export function openHostImageDownload(ws: Workspace, provider: NonNullable<PixelEditorOptions["imageDownload"]>): void {
   if (ws.cancelHostImageDownload) return;
   const controller = new AbortController();
-  const status = h("p", { class: "muted", role: "status" }, "Preparing image…");
-  const preview = h("img", { class: "export-preview artwork-checker", alt: "Image to download", hidden: true });
+  const status = h("p", { class: "muted", role: "status" });
+  let failed = false;
+  follow(status, () => void setText(status, ws.t(failed ? "export.host.failed" : "export.host.preparing")));
+  const preview = h("img", { class: "export-preview artwork-checker", alt: ws.l("export.host.previewAlt"), hidden: true });
   const scope = h("p", { hidden: true });
   const details = h("p", { class: "muted", hidden: true });
-  const name = h("input", { type: "text", "aria-label": "File name" });
+  const name = h("input", { type: "text", "aria-label": ws.l("export.fileName") });
   const suffix = h("span", { class: "muted" });
-  const nameRow = h("label", { class: "row host-image-name", hidden: true }, h("span", {}, "Name"), name, suffix);
+  const nameRow = h("label", { class: "row host-image-name", hidden: true }, h("span", {}, ws.l("export.name")), name, suffix);
   let url: string | undefined;
   let file: { blob: Blob; extension: string } | undefined;
-  const dialog = Dialogs.dialog(ws, "Export",
+  const dialog = Dialogs.dialog(ws, ws.l("export.title"),
     h("div", { class: "host-image-export" },
       scope, h("div", { class: "export-stage" }, status, preview), details, nameRow),
     [
-      { label: "Cancel", run: () => {} },
-      { label: "Download", primary: true, run: () => {
+      { label: ws.l("dialog.cancel"), run: () => {} },
+      { label: ws.l("export.download"), primary: true, run: () => {
         if (!file || controller.signal.aborted) return false;
         downloadBlob(file.blob, `${imageDownloadBasename(name.value, file.extension)}.${file.extension}`);
       } },
@@ -80,7 +82,8 @@ export function openHostImageDownload(ws: Workspace, provider: NonNullable<Pixel
       if (controller.signal.aborted || !dialog.open) return;
       if (url) URL.revokeObjectURL(url);
       url = undefined;
-      status.textContent = "Could not prepare the image. Close Export and try again.";
+      failed = true;
+      status.textContent = ws.t("export.host.failed");
     }
   })();
 }
@@ -90,13 +93,13 @@ export function openExportDialog(ws: Workspace): void {
   if (!ws.allowed("export")) return;
   const doc = ws.editor.doc;
   const multi = doc.frames.length > 1;
-  const fmt = h("select", { "aria-label": "Format" },
-    h("option", { value: "png" }, multi ? "Picture of this frame (PNG)" : "Picture (PNG)"),
-    multi ? h("option", { value: "gif" }, "Animation (GIF)") : null,
-    multi ? h("option", { value: "spritesheet" }, "All frames on one sheet (PNG)") : null,
+  const fmt = h("select", { "aria-label": ws.l("export.format.label") },
+    h("option", { value: "png" }, ws.l(multi ? "export.format.frame" : "export.format.picture")),
+    multi ? h("option", { value: "gif" }, ws.l("export.format.animation")) : null,
+    multi ? h("option", { value: "spritesheet" }, ws.l("export.format.sheet")) : null,
     // Host documents belong to the host's own format.
-    doc.host ? null : h("option", { value: "pixiful" }, `Pixiful project (${PROJECT_EXTENSION})`),
-    doc.host ? null : h("option", { value: "aseprite" }, `Aseprite sprite (${ASEPRITE_EXTENSION})`),
+    doc.host ? null : h("option", { value: "pixiful" }, ws.l("export.format.project", { extension: PROJECT_EXTENSION })),
+    doc.host ? null : h("option", { value: "aseprite" }, ws.l("export.format.aseprite", { extension: ASEPRITE_EXTENSION })),
   );
   const choices = fmt.options.length > 1;
   // A project or Aseprite file keeps the sprite at its own size, with every layer and frame.
@@ -107,12 +110,12 @@ export function openExportDialog(ws: Workspace): void {
   const startScale = (f: string) => ws.exportScale[f] ?? defaultExportScale(doc, f as "png" | "gif" | "spritesheet");
   const scale = { value: String(startScale(fmt.value)), max: "64" };
   let actionBtns: HTMLButtonElement[] = [];
-  const scaleNum = h("input", { type: "number", min: 1, max: 64, value: scale.value, "aria-label": "Custom scale", style: "width:64px", hidden: true });
+  const scaleNum = h("input", { type: "number", min: 1, max: 64, value: scale.value, "aria-label": ws.l("export.scale.customLabel"), style: "width:64px", hidden: true });
   let custom = ![1, 2, 4, 8].includes(Number(scale.value));
-  const name = h("input", { type: "text", value: sanitizeFilename(ws.title), "aria-label": "File name", style: "flex:1" });
+  const name = h("input", { type: "text", value: sanitizeFilename(ws.title), "aria-label": ws.l("export.fileName"), style: "flex:1" });
   const info = h("output", { class: "muted" });
-  const presets = h("div", { class: "seg", role: "radiogroup", "aria-label": "Scale" });
-  const sizeRow = h("div", { class: "row" }, h("span", {}, "Size"), presets, scaleNum);
+  const presets = h("div", { class: "seg", role: "radiogroup", "aria-label": ws.l("export.scale.label") });
+  const sizeRow = h("div", { class: "row" }, h("span", {}, ws.l("export.size")), presets, scaleNum);
   const infoRow = h("div", { class: "row" }, h("span", {}, ""), info);
   const upd = () => {
     sizeRow.hidden = infoRow.hidden = isFile();
@@ -142,12 +145,18 @@ export function openExportDialog(ws: Workspace): void {
     const cols = sheet ? sheetColumns(doc) : 1;
     const rows = sheet ? Math.ceil(doc.frames.length / cols) : 1;
     info.textContent = maxExportScale(doc, fmt.value as "png" | "gif" | "spritesheet") < 1
-      ? "Too large to export as one image"
-      : `${doc.width * s * cols} × ${doc.height * s * rows} px${s > 1 ? " · pixels stay sharp" : ""}${sheet && rows > 1 ? ` · ${cols} × ${rows} frames` : ""}${over ? ` · up to ${max}× for this image` : ""}`;
+      ? ws.t("export.info.tooLarge")
+      // Separate facts, each a message of its own.
+      : [
+        `${doc.width * s * cols} × ${doc.height * s * rows} px`,
+        s > 1 ? ws.t("export.info.sharp") : "",
+        sheet && rows > 1 ? ws.t("export.info.frames", { columns: cols, rows }) : "",
+        over ? ws.t("export.info.limit", { max }) : "",
+      ].filter(Boolean).join(" · ");
     for (const b of presets.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-checked", String(b.dataset.s === "custom" ? custom : !custom && Number(b.dataset.s) === s));
   };
   for (const n of [1, 2, 4, 8]) presets.append(h("button", { type: "button", role: "radio", "data-s": n, onclick: () => { custom = false; scale.value = String(n); upd(); } }, `${n}×`));
-  presets.append(h("button", { type: "button", role: "radio", "data-s": "custom", onclick: () => { custom = true; upd(); scaleNum.focus(); scaleNum.select(); } }, "Custom"));
+  presets.append(h("button", { type: "button", role: "radio", "data-s": "custom", onclick: () => { custom = true; upd(); scaleNum.focus(); scaleNum.select(); } }, ws.l("export.scale.custom")));
   scaleNum.addEventListener("input", () => {
     const v = Math.round(Number(scaleNum.value));
     if (v >= 1) {
@@ -163,7 +172,8 @@ export function openExportDialog(ws: Workspace): void {
     custom = ![1, 2, 4, 8].includes(Number(scale.value));
     upd();
   });
-  upd();
+  // Now, and again in another language.
+  follow(info, upd);
   // What will be saved, shown large: this frame, the animation playing, or the whole sheet.
   const preview = h("canvas", { class: "export-preview artwork-checker", width: doc.width, height: doc.height, "aria-hidden": "true" });
   let previewTimer = 0;
@@ -195,20 +205,20 @@ export function openExportDialog(ws: Workspace): void {
   paintPreview();
   fmt.addEventListener("change", paintPreview);
   const exportDialog = Dialogs.dialog(ws,
-    "Export",
+    ws.l("export.title"),
     h("div", { style: "display:grid;gap:10px" },
       h("div", { class: "export-stage" }, preview),
-      choices ? h("div", { class: "row" }, h("span", {}, "Save as"), selectBox(fmt)) : null,
+      choices ? h("div", { class: "row" }, h("span", {}, ws.l("export.saveAs")), selectBox(fmt)) : null,
       sizeRow,
       infoRow,
-      h("div", { class: "row" }, h("span", {}, "Name"), name)),
+      h("div", { class: "row" }, h("span", {}, ws.l("export.name")), name)),
     [
-      { label: "Cancel", run: () => {} },
-      { label: multi ? "Copy this frame" : "Copy image", run: async () => {
+      { label: ws.l("dialog.cancel"), run: () => {} },
+      { label: ws.l(multi ? "export.copyFrame" : "export.copyImage"), run: async () => {
         const ok = await copyImageToClipboard(flattenFrame(doc, ws.editor.activeFrameId, Number(scale.value)));
-        ws.notify(ok ? "Image copied" : "Could not copy the image. Use Download.", ok ? "info" : "error");
+        ws.notify(ws.t(ok ? "export.copied" : "export.copyFailed"), ok ? "info" : "error");
       } },
-      { label: "Download", primary: true, run: async () => {
+      { label: ws.l("export.download"), primary: true, run: async () => {
         if (fmt.value === "pixiful") return downloadBlob(await FileIO.projectBlob(ws), `${sanitizeFilename(name.value)}${PROJECT_EXTENSION}`);
         if (isFile()) {
           const blob = await FileIO.exportImage(ws, { format: "aseprite" });
@@ -217,7 +227,7 @@ export function openExportDialog(ws: Workspace): void {
         const format = fmt.value as "png" | "gif" | "spritesheet";
         const controller = new AbortController();
         ws.exportAbort = controller;
-        const slow = setTimeout(() => ws.notify(`Encoding ${format === "gif" ? "GIF" : "image"}…`), 250);
+        const slow = setTimeout(() => ws.notify(ws.t(format === "gif" ? "export.encodingGif" : "export.encodingImage")), 250);
         let blob: Blob;
         try {
           blob = await FileIO.exportImage(ws, { format, scale: Number(scale.value), signal: controller.signal });

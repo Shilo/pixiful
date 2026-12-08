@@ -1,0 +1,38 @@
+{
+	"boot": "Memuat…",
+	"install": "Instal Pixiful…",
+	"openFailed": "Pixiful tidak dapat membuka “{name}”.",
+	"save": {
+		"label": "Simpan proyek",
+		"cancelled": "Penyimpanan dibatalkan",
+		"projectType": "Proyek Pixiful",
+		"asepriteType": "Sprite Aseprite"
+	},
+	"recovery": {
+		"conflict": "Tab lain mengubah salinan pemulihan. Simpan gambar Anda ke file proyek, lalu muat ulang Pixiful untuk melanjutkan pemulihan lokal.",
+		"unavailable": "Pemulihan lokal tidak tersedia di browser ini. Simpan pekerjaan Anda dengan ⌘S / Ctrl+S.",
+		"unreadable": "Salinan pemulihan ini tidak dapat dibaca.",
+		"description": "Memulihkan akan mengganti gambar di kanvas. Anda bisa beralih kembali sampai Anda memulai atau membuka gambar lain.",
+		"busy": "Tunggu sampai operasi saat ini selesai.",
+		"changed": "Salinan pemulihan telah berubah. Pilih catatan lagi.",
+		"kept": "Pixiful mempertahankan salinan pemulihan dan tidak mengubah gambar Anda.",
+		"peerChangedUnsaved": "Salinan pemulihan saat ini telah berubah di tab lain. Simpan gambar Anda ke file proyek sebelum memuat ulang Pixiful.",
+		"peerChangedSaved": "Salinan pemulihan saat ini telah berubah di tab lain. Muat ulang Pixiful untuk melihat pekerjaan terbaru.",
+		"changedRetry": "Salinan pemulihan atau gambar saat ini telah berubah. Coba lagi.",
+		"recoveredNamed": "“{title}” dipulihkan. Gunakan Pulihkan pekerjaan untuk beralih kembali.",
+		"recovered": "Gambar Anda sebelumnya dipulihkan. Gunakan Pulihkan pekerjaan untuk beralih kembali."
+	},
+	"update": {
+		"ready": "Pembaruan siap.",
+		"versionReady": "Versi {version} siap",
+		"now": "Perbarui sekarang",
+		"later": "Nanti",
+		"backingUp": "Mencadangkan gambar Anda…",
+		"updating": "Memperbarui…",
+		"notStarted": "Pembaruan tidak dimulai. Coba lagi.",
+		"notReloaded": "Pixiful sudah diperbarui, tetapi tab ini tidak dimuat ulang. {reason}",
+		"changedDuringBackup": "Gambar berubah selama pencadangan. Coba lagi.",
+		"backupUnconfirmed": "Tidak dapat memastikan cadangan gambar Anda. Simpan pekerjaan Anda (Ctrl+S), lalu perbarui.",
+		"backupFailed": "Tidak dapat mencadangkan gambar Anda. Simpan pekerjaan Anda (Ctrl+S), lalu perbarui."
+	}
+}

@@ -3,6 +3,7 @@
  * price in one format (docs/research/ai/industry-benchmark.md §4, R2 and ruling 11)
  * and where a float sits beside the bar.
  */
+import type { MessageKey, T } from "../i18n.js";
 
 /** Prompts kept for ↑ / ↓; Recent lists the first five. */
 export const HISTORY_MAX = 20;
@@ -128,7 +129,35 @@ export const TIME_HINTS: Readonly<Record<string, readonly [number, number]>> = {
 export const clock = (s: number): string => (s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
 
 /** The running time for the canvas tag: "12 s · usually ~20 s", past the range "1:05 · taking longer than usual" (round 6 QA, D6). */
-export function runTime(seconds: number, hint?: readonly [number, number]): string {
+export function runTime(t: T, seconds: number, hint?: readonly [number, number]): string {
   if (!hint) return clock(seconds);
-  return seconds > hint[1] ? `${clock(seconds)} · taking longer than usual` : `${clock(seconds)} · usually ~${clock(hint[0])}`;
+  return seconds > hint[1] ? t("ai.run.longer", { time: clock(seconds) }) : t("ai.run.usually", { time: clock(seconds), usual: clock(hint[0]) });
+}
+
+/** The key names said in messages: never translated, so they are placeholders there. */
+export const KEYS = { enter: "Enter", esc: "Esc", del: "Del", delete: "Delete" } as const;
+
+/** Failure codes whose message names only the provider. */
+const FAILURES: Readonly<Record<string, MessageKey>> = {
+  auth: "ai.failure.auth", forbidden: "ai.failure.forbidden", quota: "ai.failure.quota", refused: "ai.failure.refused", invalid: "ai.failure.invalid",
+  timeout: "ai.failure.timeout", cancelled: "ai.failure.cancelled", "bad-response": "ai.failure.badResponse", policy: "ai.failure.policy",
+  memory: "ai.failure.memory", busy: "ai.failure.busy", empty: "ai.failure.empty",
+};
+
+/**
+ * The words for a failure code in the editor's language: the same sentences the runtime writes in English
+ * (failureMessage in ai-runtime.ts), for a failure that brought no message of its own.
+ */
+export function failureText(t: T, f: { code: string; retryAfterMs?: number }, provider: string, extra: { model?: string; limit?: { width: number; height: number } } = {}): string {
+  const secs = f.retryAfterMs ? Math.ceil(f.retryAfterMs / 1000) : 0;
+  switch (f.code) {
+    case "rate-limit": return secs ? t("ai.failure.rateLimitIn", { provider, count: secs }) : t("ai.failure.rateLimitLater", { provider });
+    case "too-large": return extra.limit ? t("ai.failure.tooLargeLimit", { model: extra.model ?? provider, width: extra.limit.width, height: extra.limit.height })
+      : t("ai.failure.tooLarge", { provider });
+    case "unsupported": return extra.model === undefined ? t("ai.failure.unsupported") : t("ai.failure.unsupportedModel", { model: extra.model });
+    // Only OpenAI answers a bad key without CORS headers, which looks like a dropped connection.
+    case "network": return t(/openai/i.test(provider) ? "ai.failure.networkKey" : "ai.failure.network", { provider });
+    case "stale": return t("ai.staleDoc");
+  }
+  return t(Object.hasOwn(FAILURES, f.code) ? FAILURES[f.code]! : "ai.failure.unknown", { provider });
 }

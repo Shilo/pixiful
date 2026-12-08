@@ -1,0 +1,38 @@
+{
+	"boot": "Chargement…",
+	"install": "Installer Pixiful…",
+	"openFailed": "Pixiful n’a pas pu ouvrir « {name} ».",
+	"save": {
+		"label": "Enregistrer le projet",
+		"cancelled": "Enregistrement annulé",
+		"projectType": "Projet Pixiful",
+		"asepriteType": "Sprite Aseprite"
+	},
+	"recovery": {
+		"conflict": "Un autre onglet a modifié la copie de récupération. Enregistrez votre dessin dans un fichier de projet, puis rechargez Pixiful pour reprendre la récupération locale.",
+		"unavailable": "La récupération locale n’est pas disponible dans ce navigateur. Enregistrez votre travail avec ⌘S / Ctrl+S.",
+		"unreadable": "Impossible de lire cette copie de récupération.",
+		"description": "La récupération remplace le dessin sur le canevas. Vous pouvez revenir en arrière tant que vous n’avez pas commencé ou ouvert un autre dessin.",
+		"busy": "Attendez la fin de l’opération en cours.",
+		"changed": "La copie de récupération a changé. Choisissez de nouveau une entrée.",
+		"kept": "Pixiful a gardé la copie de récupération et n’a pas modifié votre dessin.",
+		"peerChangedUnsaved": "La copie de récupération actuelle a changé dans un autre onglet. Enregistrez votre dessin dans un fichier de projet avant de recharger Pixiful.",
+		"peerChangedSaved": "La copie de récupération actuelle a changé dans un autre onglet. Rechargez Pixiful pour voir le travail le plus récent.",
+		"changedRetry": "La copie de récupération ou le dessin actuel a changé. Réessayez.",
+		"recoveredNamed": "« {title} » a été récupéré. Utilisez Récupérer un travail pour revenir en arrière.",
+		"recovered": "Votre dessin précédent a été récupéré. Utilisez Récupérer un travail pour revenir en arrière."
+	},
+	"update": {
+		"ready": "Mise à jour prête.",
+		"versionReady": "Version {version} prête",
+		"now": "Mettre à jour",
+		"later": "Plus tard",
+		"backingUp": "Sauvegarde de votre dessin…",
+		"updating": "Mise à jour…",
+		"notStarted": "La mise à jour n’a pas démarré. Réessayez.",
+		"notReloaded": "Pixiful a été mis à jour, mais cet onglet ne s’est pas rechargé. {reason}",
+		"changedDuringBackup": "Le dessin a changé pendant la sauvegarde. Réessayez.",
+		"backupUnconfirmed": "Impossible de confirmer la sauvegarde de votre dessin. Enregistrez votre travail (Ctrl+S), puis mettez à jour.",
+		"backupFailed": "Impossible de sauvegarder votre dessin. Enregistrez votre travail (Ctrl+S), puis mettez à jour."
+	}
+}

@@ -1,1 +1,920 @@
-{}
+{
+	"announce": {
+		"layerAdded": "Ebene hinzugefügt",
+		"layerDeleted": "Ebene gelöscht",
+		"frameAdded": "Frame {number} hinzugefügt",
+		"frameDeleted": "Frame gelöscht",
+		"cancelled": "Abgebrochen",
+		"pasteCancelled": "Einfügen abgebrochen",
+		"selectionPutBack": "Auswahl zurückgelegt",
+		"strokeCancelled": "Strich abgebrochen",
+		"undid": "Rückgängig gemacht: {label}",
+		"redid": "Wiederholt: {label}",
+		"undo": "Rückgängig",
+		"undoStep": "Rückgängig: {label}",
+		"undoDiscard": "Rückgängig: Verwerfen",
+		"redo": "Wiederholen",
+		"redoStep": "Wiederholen: {label}",
+		"zoom": "Zoom {zoom}",
+		"theme": {
+			"auto": "Design folgt dem System",
+			"light": "Helles Design",
+			"dark": "Dunkles Design"
+		},
+		"background": {
+			"theme": "Leinwandhintergrund folgt dem Design",
+			"light": "Leinwandhintergrund hell",
+			"dark": "Leinwandhintergrund dunkel"
+		},
+		"gridOn": "Pixelraster an",
+		"gridOff": "Pixelraster aus"
+	},
+	"chrome": {
+		"document": "Dokument",
+		"mainMenu": {
+			"name": "Hauptmenü",
+			"about": "Projektaktionen, Bearbeiten und Ansichtsoptionen",
+			"label": "Hauptmenü: {title}",
+			"labelUnsaved": "Hauptmenü: {title} (ungespeicherte Änderungen)",
+			"aboutUnsaved": "Noch nicht gespeichert · Neu, Öffnen, Speichern und Größe ändern",
+			"aboutSaved": "Neu, Öffnen, Speichern und Größe ändern",
+			"aboutLocked": "Editorbefehle und Wiederherstellung"
+		},
+		"undo": "Rückgängig",
+		"redo": "Wiederholen",
+		"undoStep": "Rückgängig: {label}",
+		"redoStep": "Wiederholen: {label}",
+		"export": {
+			"name": "Exportieren",
+			"aboutDownload": "Bild ansehen und herunterladen",
+			"about": "Bild herunterladen oder kopieren"
+		},
+		"save": {
+			"label": "Speichern",
+			"done": "Fertig",
+			"project": "Projekt speichern",
+			"saving": "Wird gespeichert…",
+			"saved": "Gespeichert",
+			"failed": "Speichern fehlgeschlagen. Versuch es noch einmal."
+		},
+		"close": {
+			"label": "Pixiful schließen",
+			"saving": "Wird gespeichert… Schließe danach.",
+			"title": "Änderungen vor dem Schließen speichern?",
+			"unsaved": "„{title}“ enthält ungespeicherte Änderungen.",
+			"dontSave": "Nicht speichern",
+			"keepEditing": "Weiter bearbeiten",
+			"saveFailed": "Speichern fehlgeschlagen. Versuch es noch einmal oder schließe, ohne zu speichern."
+		},
+		"fit": "An Fenster anpassen",
+		"colors": {
+			"label": "Farben",
+			"swap": "{key} tauscht",
+			"about": "Farben mischen und Palette bearbeiten",
+			"palette": "Palette",
+			"transparent": "Transparent"
+		},
+		"canvas": {
+			"label": "Leinwand, {width} mal {height} Pixel. Die Pfeiltasten bewegen das Fadenkreuz, die Eingabetaste wendet das Werkzeug an.",
+			"role": "Zeichenleinwand"
+		},
+		"startHint": {
+			"minimal": "Überall zeichnen",
+			"touch": "Mit einem Finger zeichnen · mit zwei Fingern zoomen · Zwei-Finger-Tipp macht rückgängig",
+			"pointer": "Zum Zeichnen klicken oder ziehen · Bild hierher ziehen, um es zu öffnen",
+			"short": "Hier zeichnen"
+		},
+		"drop": "Bild oder Projekt hier ablegen, um es zu öffnen",
+		"zoom": {
+			"name": "Zoom",
+			"about": "Vergrößern, verkleinern, einpassen oder Originalgröße zeigen",
+			"label": "Zoom: {zoom}",
+			"in": "Vergrößern",
+			"out": "Verkleinern",
+			"fit": "Einpassen",
+			"wholePixels": "Auf ganze Pixel einpassen",
+			"actualSize": "Originalgröße (1×)",
+			"wholePixelsNoRoom": "Ganze Pixel brauchen mehr Platz. Das ganze Bild wird gezeigt."
+		},
+		"pointerPosition": "Zeigerposition",
+		"view": "Ansicht",
+		"workspaceControls": "Bedienelemente des Arbeitsbereichs",
+		"theme": {
+			"auto": "Wie System",
+			"light": "Hell",
+			"dark": "Dunkel"
+		},
+		"background": {
+			"theme": "Wie Design",
+			"light": "Hell",
+			"dark": "Dunkel"
+		},
+		"gridZoomIn": "Vergrößere die Ansicht, um das Pixelraster zu sehen",
+		"recovery": {
+			"attention": "Es gibt Arbeit zum Wiederherstellen.",
+			"view": "Wiederherstellungskopien ansehen",
+			"dismiss": "Wiederherstellungshinweis schließen"
+		},
+		"openFailed": "Das Bild konnte nicht geöffnet werden.",
+		"editorName": "Pixel-Editor"
+	},
+	"colors": {
+		"title": "Farben",
+		"well": "Farben: Hauptfarbe {primary}, Zweitfarbe {secondary}",
+		"transparent": "Transparent",
+		"done": "Fertig",
+		"zoom": "Zoom",
+		"back": "Zurück zu Farben",
+		"swap": "Farben tauschen",
+		"swapTip": "Die beiden Farben tauschen",
+		"pin": "Farben anheften",
+		"pinAbout": "Bleibt beim Zeichnen geöffnet",
+		"unpin": "Anheften aufheben",
+		"target": {
+			"group": "Zu bearbeitende Farbe",
+			"main": "Hauptfarbe",
+			"mainAbout": "Die Farbe, mit der du zeichnest",
+			"mainNamed": "Hauptfarbe {color}",
+			"second": "Zweitfarbe",
+			"secondAbout": "Ein Rechtsklick zeichnet mit dieser Farbe",
+			"secondNamed": "Zweitfarbe {color}"
+		},
+		"palette": {
+			"title": "Palette",
+			"actions": "Palettenaktionen",
+			"add": "Diese Farbe zur Palette hinzufügen",
+			"remove": "{key}-Klick entfernt sie aus der Palette",
+			"transparentAbout": "Radiert beim Zeichnen",
+			"transparentTip": "Radiert beim Zeichnen. Ein Rechtsklick macht sie zur Zweitfarbe",
+			"load": "Palette laden…",
+			"save": "Palette speichern",
+			"saved": "Palette als {filename} gespeichert",
+			"fromArtwork": "Durch Farben des Bildes ersetzen",
+			"noColors": "Das Bild hat noch keine Farben.",
+			"restore": "Standardpalette wiederherstellen"
+		},
+		"picker": {
+			"field": "Sättigung und Helligkeit",
+			"fieldValue": "Sättigung {saturation}, Helligkeit {brightness}",
+			"hue": "Farbton",
+			"opacity": "Deckkraft",
+			"hex": "Hex-Farbe",
+			"invalidHex": "Gib eine gültige Hex-Farbe ein."
+		}
+	},
+	"dialog": {
+		"cancel": "Abbrechen",
+		"discard": {
+			"title": "Ungespeicherte Änderungen verwerfen?",
+			"body": "„{title}“ enthält ungespeicherte Änderungen.",
+			"keep": "Weiter bearbeiten",
+			"confirm": "Verwerfen"
+		},
+		"loadFailed": "Dieser Dialog konnte nicht geladen werden. Prüfe die Verbindung und versuch es noch einmal."
+	},
+	"document": {
+		"size": {
+			"label": "Größe",
+			"width": "Breite in Pixeln",
+			"height": "Höhe in Pixeln",
+			"invalid": "Breite und Höhe müssen ganze Zahlen von 1 bis 4096 sein."
+		},
+		"new": {
+			"title": "Neue Zeichnung",
+			"background": "Hintergrund",
+			"transparent": "Transparent",
+			"white": "Weiß",
+			"secondary": "Zweitfarbe",
+			"create": "Erstellen"
+		},
+		"rename": {
+			"title": "Zeichnung umbenennen",
+			"name": "Name",
+			"note": "Das ändert den Namen in Pixiful. Eine vorhandene Datei behält ihren Dateinamen.",
+			"confirm": "Umbenennen",
+			"empty": "Gib deiner Zeichnung einen Namen."
+		},
+		"resize": {
+			"title": "Leinwandgröße",
+			"anchor": "Anker",
+			"keep": "Bild bleibt",
+			"note": "Fügt Platz um deine Zeichnung hinzu oder schneidet ihn ab. Deine Pixel bleiben gleich groß.",
+			"apply": "Anwenden",
+			"anchors": {
+				"nw": "Oben links",
+				"n": "Oben",
+				"ne": "Oben rechts",
+				"w": "Links",
+				"c": "Mitte",
+				"e": "Rechts",
+				"sw": "Unten links",
+				"s": "Unten",
+				"se": "Unten rechts"
+			}
+		},
+		"shortcuts": {
+			"title": "Tastenkürzel und Gesten",
+			"done": "Fertig",
+			"group": {
+				"touch": "Touch",
+				"tools": "Werkzeuge",
+				"drawing": "Zeichnen",
+				"selection": "Auswahl",
+				"view": "Ansicht",
+				"layers": "Ebenen und Frames",
+				"generate": "Generieren",
+				"file": "Datei"
+			},
+			"action": {
+				"zoom": "Zoomen",
+				"moveView": "Ansicht verschieben",
+				"undo": "Rückgängig",
+				"redo": "Wiederholen",
+				"zen": "Zen-Modus",
+				"cancelStroke": "Strich abbrechen",
+				"pen": "Eingabestift",
+				"generate": "Mit KI generieren",
+				"moveViewHold": "Ansicht verschieben (halten)",
+				"pickColorHold": "Farbe aufnehmen (halten)",
+				"brushSize": "Pinselgröße",
+				"swapColors": "Die beiden Farben tauschen",
+				"secondColor": "Mit der Zweitfarbe zeichnen",
+				"shape": "Gerade oder quadratische Form",
+				"mirror": "Links–rechts spiegeln",
+				"keyboard": "Mit der Tastatur zeichnen",
+				"selectAll": "Alles auswählen",
+				"deselect": "Auswahl aufheben",
+				"selectInverse": "Alles andere auswählen",
+				"clipboard": "Kopieren / Ausschneiden / Einfügen",
+				"nudge": "Schrittweise verschieben",
+				"place": "Platzieren / Abbrechen",
+				"eraseSelection": "Auswahl radieren",
+				"fit": "An Fenster anpassen",
+				"actualSize": "Originalgröße",
+				"pixelGrid": "Pixelraster",
+				"fullscreen": "Vollbild",
+				"newLayer": "Neue Ebene",
+				"newFrame": "Neuer Frame",
+				"duplicateFrame": "Frame duplizieren",
+				"stepFrame": "Vorheriger / nächster Frame",
+				"play": "Abspielen / Pausieren",
+				"onion": "Zwiebelhaut",
+				"new": "Neu",
+				"open": "Öffnen",
+				"save": "Speichern",
+				"export": "Exportieren"
+			},
+			"keys": {
+				"pinch": "Zwei Finger spreizen",
+				"twoFingerDrag": "Mit zwei Fingern ziehen",
+				"twoFingerTap": "Zwei-Finger-Tipp",
+				"threeFingerTap": "Drei-Finger-Tipp",
+				"fourFingerTap": "Vier-Finger-Tipp",
+				"secondFinger": "Zweiten Finger dazunehmen",
+				"pen": "Zeichnet; die Handfläche wird ignoriert",
+				"rightClick": "Rechtsklick",
+				"drag": "{key} + Ziehen",
+				"arrowsThen": "Pfeiltasten, dann {key}",
+				"arrowsFast": "Pfeiltasten ({key} ×8)",
+				"zoom": "+ / − / Mausrad / zwei Finger",
+				"fit": "0 / Doppelklick mit der mittleren Taste"
+			}
+		}
+	},
+	"error": {
+		"canvasSize": "Die Leinwandgröße muss aus ganzen Zahlen zwischen 1 und {max} bestehen.",
+		"fileTooLarge": "Diese Datei ist zu groß zum Öffnen (über 256 MB).",
+		"workerStopped": "Ein Komprimierungs-Worker antwortet nicht mehr",
+		"budget": {
+			"change": {
+				"one": "Diese Änderung würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames.",
+				"other": "Diese Änderung würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames."
+			},
+			"draw": {
+				"one": "Zeichnen auf dieser Ebene würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames.",
+				"other": "Zeichnen auf dieser Ebene würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames."
+			},
+			"duplicateLayer": {
+				"one": "Das Duplizieren dieser Ebene würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames.",
+				"other": "Das Duplizieren dieser Ebene würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames."
+			},
+			"duplicateFrame": {
+				"one": "Das Duplizieren dieses Frames würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames.",
+				"other": "Das Duplizieren dieses Frames würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames."
+			},
+			"resize": {
+				"one": "Die neue Leinwandgröße würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames.",
+				"other": "Die neue Leinwandgröße würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames."
+			},
+			"write": {
+				"one": "Das Schreiben dieser Cels würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames.",
+				"other": "Das Schreiben dieser Cels würde {count} MB Pixelspeicher belegen (Limit {limit} MB). Nimm eine kleinere Leinwand oder weniger Ebenen oder Frames."
+			}
+		},
+		"project": {
+			"tooLarge": "Diese Projektdatei ist zu groß zum Öffnen.",
+			"notJson": "Diese Datei ist kein gültiges Projekt (sie ist kein JSON).",
+			"notProject": "Diese Datei ist kein Projekt aus diesem Editor.",
+			"noVersion": "Diese Projektdatei hat keine gültige Formatversion.",
+			"newer": "Dieses Projekt wurde mit einer neueren Version gespeichert (Format {version}). Aktualisiere den Editor, um es zu öffnen.",
+			"size": "Das Projekt muss auf jeder Seite zwischen 1 und {max} Pixel groß sein.",
+			"empty": "Das Projekt hat keine Ebenen oder Frames.",
+			"tooManyLayers": {
+				"one": "Das Projekt hat mehr als {count} Ebene.",
+				"other": "Das Projekt hat mehr als {count} Ebenen."
+			},
+			"tooManyFrames": {
+				"one": "Das Projekt hat mehr als {count} Frame.",
+				"other": "Das Projekt hat mehr als {count} Frames."
+			},
+			"memory": {
+				"one": "Dieses Projekt braucht {count} MB Pixelspeicher, mehr als dieser Editor erlaubt ({limit} MB).",
+				"other": "Dieses Projekt braucht {count} MB Pixelspeicher, mehr als dieser Editor erlaubt ({limit} MB)."
+			},
+			"celMissing": "Ein Cel in diesem Projekt ist beschädigt (Daten fehlen).",
+			"celTwice": "Das Projekt führt dasselbe Cel zweimal auf.",
+			"celEncoding": "Ein Cel in diesem Projekt nutzt eine unbekannte Kodierung.",
+			"celSize": "Ein Cel in diesem Projekt ist beschädigt (unerwartete Größe).",
+			"noDecompression": "Dieser Browser kann Projektdaten nicht dekomprimieren.",
+			"celExpands": "Ein Cel in diesem Projekt ist beschädigt (es wird größer als angegeben).",
+			"celCompressed": "Ein Cel in diesem Projekt ist beschädigt (Dekomprimieren fehlgeschlagen).",
+			"celBase64": "Ein Cel in diesem Projekt ist beschädigt (ungültiges Base64)."
+		},
+		"image": {
+			"noCanvas": "Canvas 2D ist in diesem Browser nicht verfügbar.",
+			"canvasTooLarge": "Das Bild ist {width}×{height} groß; die größte Leinwand ist {max}×{max}.",
+			"http": "Das Bild konnte nicht geladen werden (HTTP {status}).",
+			"tooLarge": "Dieses Bild ist zu groß zum Öffnen (über 256 MB).",
+			"cors": "Das Bild konnte nicht geladen werden. Der Bildserver muss Cross-Origin-Zugriff (CORS) erlauben; übergib das Bild sonst als File oder Blob.",
+			"unreadable": "Diese Datei konnte nicht als Bild gelesen werden. Versuch es mit PNG, GIF, JPEG oder WebP.",
+			"empty": "Das Bild ist leer.",
+			"pngFailed": "PNG-Kodierung fehlgeschlagen."
+		},
+		"gif": {
+			"noFrames": "Ein GIF braucht mindestens einen Frame",
+			"tooLarge": "Die GIF-Abmessungen überschreiten 65535",
+			"failed": "GIF-Export fehlgeschlagen"
+		},
+		"aseprite": {
+			"cors": "Die Aseprite-Datei konnte nicht geladen werden. Der Server muss Cross-Origin-Zugriff (CORS) erlauben; übergib die Datei sonst als File oder Blob.",
+			"http": "Die Aseprite-Datei konnte nicht geladen werden (HTTP {status}).",
+			"cannotRead": "Dieser Browser kann keine Aseprite-Dateien lesen (kein DecompressionStream).",
+			"cannotWrite": "Dieser Browser kann keine Aseprite-Dateien schreiben (kein CompressionStream).",
+			"canvasTooLarge": "Dieses Sprite ist {width}×{height} groß; die größte Leinwand ist {max}×{max}.",
+			"spriteTooManyLayers": {
+				"one": "Dieses Sprite hat mehr als {count} Ebene.",
+				"other": "Dieses Sprite hat mehr als {count} Ebenen."
+			},
+			"memory": {
+				"one": "Dieses Sprite braucht {count} MB Pixelspeicher, mehr als dieser Editor erlaubt ({limit} MB).",
+				"other": "Dieses Sprite braucht {count} MB Pixelspeicher, mehr als dieser Editor erlaubt ({limit} MB)."
+			},
+			"notAseprite": "Das ist keine Aseprite-Datei.",
+			"depth": {
+				"one": "Diese Aseprite-Datei nutzt eine unbekannte Farbtiefe ({count} Bit).",
+				"other": "Diese Aseprite-Datei nutzt eine unbekannte Farbtiefe ({count} Bit)."
+			},
+			"emptyCanvas": "Diese Aseprite-Datei hat eine leere Leinwand.",
+			"noFrames": "Diese Aseprite-Datei hat keine Frames.",
+			"noLayers": "Diese Aseprite-Datei hat keine Ebenen.",
+			"tooManyFrames": {
+				"one": "Diese Aseprite-Datei hat mehr als {count} Frame.",
+				"other": "Diese Aseprite-Datei hat mehr als {count} Frames."
+			},
+			"tooManyLayers": {
+				"one": "Diese Aseprite-Datei hat mehr als {count} Ebene.",
+				"other": "Diese Aseprite-Datei hat mehr als {count} Ebenen."
+			},
+			"tooManyColors": "Diese Aseprite-Datei hat zu viele Palettenfarben.",
+			"tooManyTags": "Diese Aseprite-Datei hat zu viele Tags.",
+			"tooManySliceKeys": "Diese Aseprite-Datei hat zu viele Slice-Keys.",
+			"layerKind": "Diese Aseprite-Datei hat eine Ebene unbekannter Art ({kind}).",
+			"celTooLarge": "Diese Aseprite-Datei hat ein zu großes Cel.",
+			"tilesetTooLarge": "Diese Aseprite-Datei hat ein zu großes Tileset.",
+			"chunkEndsEarly": "Diese Aseprite-Datei ist beschädigt (ein Chunk endet zu früh).",
+			"endsEarly": "Diese Aseprite-Datei ist beschädigt (sie endet vor ihrem letzten Frame).",
+			"frameHeader": "Diese Aseprite-Datei ist beschädigt (ein Frame-Header ist ungültig).",
+			"frameTooLarge": "Diese Aseprite-Datei ist beschädigt (ein Frame ist größer als die Datei).",
+			"tooManyChunks": "Diese Aseprite-Datei ist beschädigt (zu viele Chunks).",
+			"chunkHeader": "Diese Aseprite-Datei ist beschädigt (ein Chunk-Header ist abgeschnitten).",
+			"chunkTooLarge": "Diese Aseprite-Datei ist beschädigt (ein Chunk ist größer als sein Frame).",
+			"palette": "Diese Aseprite-Datei ist beschädigt (ihre Palette ist ungültig).",
+			"celTooFewPixels": "Diese Aseprite-Datei ist beschädigt (ein Cel hat zu wenige Pixel).",
+			"celCompressed": "Diese Aseprite-Datei ist beschädigt (ein Cel ließ sich nicht dekomprimieren)."
+		}
+	},
+	"export": {
+		"title": "Exportieren",
+		"download": "Herunterladen",
+		"name": "Name",
+		"fileName": "Dateiname",
+		"saveAs": "Speichern als",
+		"size": "Größe",
+		"host": {
+			"preparing": "Bild wird vorbereitet…",
+			"previewAlt": "Bild zum Herunterladen",
+			"failed": "Das Bild konnte nicht vorbereitet werden. Schließe „Exportieren“ und versuch es noch einmal."
+		},
+		"format": {
+			"label": "Format",
+			"frame": "Bild dieses Frames (PNG)",
+			"picture": "Bild (PNG)",
+			"animation": "Animation (GIF)",
+			"sheet": "Alle Frames als Spritesheet (PNG)",
+			"project": "Pixiful-Projekt ({extension})",
+			"aseprite": "Aseprite-Sprite ({extension})"
+		},
+		"scale": {
+			"label": "Skalierung",
+			"custom": "Eigene",
+			"customLabel": "Eigene Skalierung"
+		},
+		"info": {
+			"tooLarge": "Zu groß für den Export als ein Bild",
+			"sharp": "Pixel bleiben scharf",
+			"frames": "{columns} × {rows} Frames",
+			"limit": "bis {max}× für dieses Bild"
+		},
+		"copyFrame": "Diesen Frame kopieren",
+		"copyImage": "Bild kopieren",
+		"copied": "Bild kopiert",
+		"copyFailed": "Das Bild konnte nicht kopiert werden. Nutze „Herunterladen“.",
+		"encodingGif": "GIF wird kodiert…",
+		"encodingImage": "Bild wird kodiert…"
+	},
+	"file": {
+		"openFailed": "Diese Datei konnte nicht geöffnet werden.",
+		"paletteEmpty": "Diese Datei enthält keine lesbaren Farben. Versuch es mit einer Palettendatei im Format .hex oder .gpl.",
+		"paletteLoaded": {
+			"one": "{count} Farbe geladen",
+			"other": "{count} Farben geladen"
+		},
+		"exportTooLarge": {
+			"animation": "Dieser Export wäre zu groß für den Browser. Die größte Skalierung für diese Animation ist {max}×.",
+			"image": "Dieser Export wäre zu groß für den Browser. Die größte Skalierung für dieses Bild ist {max}×."
+		},
+		"alreadySaving": "Wird bereits gespeichert",
+		"saveClipped": "Platziere die Auswahl innerhalb des Teils oder brich sie mit Esc ab und speichere dann.",
+		"saved": "Gespeichert",
+		"saveFailed": "Speichern fehlgeschlagen. Versuch es noch einmal. {reason}",
+		"copied": {
+			"floating": "Schwebende Pixel kopiert",
+			"selection": "Auswahl kopiert",
+			"layerFrame": "Ebene kopiert, Frame {number}",
+			"layer": "Ebene kopiert"
+		},
+		"pastePress": "Drücke {shortcut} zum Einfügen.",
+		"pasteEmpty": "Die Zwischenablage enthält kein Bild zum Einfügen.",
+		"pasteTrims": "Das Bild ({width} × {height}) ragt über die Leinwand hinaus. Beim Platzieren werden die Ränder abgeschnitten.",
+		"pasteFailed": "Einfügen fehlgeschlagen."
+	},
+	"frames": {
+		"list": "Frames",
+		"noClip": "Kein Clip",
+		"clipFrames": "{clip}: Frames",
+		"tile": "Frame {number}",
+		"clipTile": "{clip}, {position} von {total}: Frame {frame}",
+		"clipTileRepeat": "{clip}, {position} von {total}: Frame {frame}, derselbe Frame wie {first}",
+		"clipTileLabeled": "{clip}, {position} von {total} ({label}): Frame {frame}",
+		"clipTileLabeledRepeat": "{clip}, {position} von {total} ({label}): Frame {frame}, derselbe Frame wie {first}",
+		"play": "Abspielen",
+		"pause": "Pausieren",
+		"playing": "Wird abgespielt",
+		"stopped": "Angehalten",
+		"cancel": "Abbrechen",
+		"menu": {
+			"play": "Abspielen",
+			"pause": "Pausieren",
+			"duration": "Frame-Dauer…",
+			"earlier": "Nach vorn verschieben",
+			"later": "Nach hinten verschieben"
+		},
+		"duration": {
+			"title": "Frame-Dauer",
+			"label": "Dauer",
+			"field": "Dauer in Millisekunden",
+			"set": "Festlegen",
+			"range": "Gib eine Dauer von {min} bis {max} ms ein."
+		}
+	},
+	"history": {
+		"addLayer": "Ebene hinzufügen",
+		"duplicateLayer": "Ebene duplizieren",
+		"deleteLayer": "Ebene löschen",
+		"mergeDown": "Nach unten zusammenführen",
+		"reorderLayer": "Ebene umsortieren",
+		"layerProperties": "Ebeneneigenschaften",
+		"addFrame": "Frame hinzufügen",
+		"duplicateFrame": "Frame duplizieren",
+		"deleteFrame": "Frame löschen",
+		"reorderFrame": "Frame umsortieren",
+		"frameDuration": "Frame-Dauer",
+		"editPalette": "Palette bearbeiten",
+		"resizeCanvas": "Leinwandgröße ändern",
+		"crop": "Zuschneiden",
+		"move": "Verschieben",
+		"replacePixels": "Pixel ersetzen",
+		"edit": "Bearbeiten",
+		"draw": "Zeichnen",
+		"erase": "Radieren",
+		"fill": "Füllen",
+		"line": "Linie",
+		"rectangle": "Rechteck",
+		"ellipse": "Ellipse",
+		"moveSelection": "Auswahl verschieben",
+		"flipHorizontally": "Horizontal spiegeln",
+		"flipVertically": "Vertikal spiegeln",
+		"rotate": "Drehen",
+		"delete": "Löschen",
+		"paste": "Einfügen",
+		"load": "Laden",
+		"removeColor": "Farbe entfernen",
+		"addColor": "Farbe hinzufügen",
+		"paletteFromImage": "Palette aus Bild",
+		"resetPalette": "Palette zurücksetzen",
+		"loadPalette": "Palette laden",
+		"layerOpacity": "Ebenendeckkraft",
+		"renameLayer": "Ebene umbenennen",
+		"allowDrawingOnEmptyPixels": "Zeichnen auf leeren Pixeln erlauben",
+		"drawOnlyOnExistingPixels": "Nur auf vorhandene Pixel zeichnen",
+		"hideLayer": "Ebene ausblenden",
+		"showLayer": "Ebene einblenden",
+		"lockLayer": "Ebene sperren",
+		"unlockLayer": "Ebene entsperren",
+		"generate": "Generieren",
+		"generateNamed": "„{prompt}“ generieren",
+		"fillInBetween": "Zwischenframes ergänzen"
+	},
+	"keys": {
+		"crosshair": "Fadenkreuz bei {x}, {y}. Die Pfeiltasten bewegen es, die Eingabetaste wendet das Werkzeug an.",
+		"start": "Start bei {x}, {y}. Bewege das Fadenkreuz und drücke die Eingabetaste zum Abschließen.",
+		"selected": "{width} mal {height} ausgewählt",
+		"nothingSelected": "Nichts ausgewählt",
+		"applied": "Angewendet bei {x}, {y}"
+	},
+	"language": {
+		"menu": "Sprache",
+		"automatic": "Automatisch ({language})",
+		"failed": "{language} konnte nicht geladen werden. Prüfe deine Verbindung und versuch es noch einmal.",
+		"changed": "Sprache: {language}"
+	},
+	"layers": {
+		"name": "Ebenenname",
+		"cancel": "Abbrechen",
+		"alphaLockOn": "„Nur auf vorhandene Pixel zeichnen“ ist an",
+		"alphaLockOff": "„Nur auf vorhandene Pixel zeichnen“ ist aus",
+		"opacity": {
+			"label": "Deckkraft",
+			"slider": "Ebenendeckkraft",
+			"title": "Ebenendeckkraft",
+			"set": "Festlegen"
+		},
+		"rename": {
+			"title": "Ebene umbenennen",
+			"confirm": "Umbenennen"
+		},
+		"row": {
+			"rename": "Doppelklick oder Eingabetaste benennt um",
+			"reorder": "Zum Umsortieren ziehen",
+			"renameAndReorder": "Doppelklick oder Eingabetaste benennt um · Zum Umsortieren ziehen",
+			"locked": "Gesperrt",
+			"hidden": "Ausgeblendet",
+			"lockedAndHidden": "Gesperrt · Ausgeblendet",
+			"alphaLocked": "Nur auf vorhandene Pixel zeichnen",
+			"hide": "Ausblenden",
+			"hideNamed": "{name} ausblenden",
+			"show": "Einblenden",
+			"showNamed": "{name} einblenden",
+			"lock": "Sperren",
+			"lockAbout": "Diese Ebene vor Änderungen schützen",
+			"lockNamed": "{name} sperren",
+			"unlock": "Entsperren",
+			"unlockNamed": "{name} entsperren"
+		},
+		"menu": {
+			"duplicate": "Ebene duplizieren",
+			"rename": "Ebene umbenennen",
+			"opacity": "Deckkraft…",
+			"hide": "Ebene ausblenden",
+			"lock": "Ebene sperren",
+			"alphaLock": "Nur auf vorhandene Pixel zeichnen",
+			"moveUp": "Nach oben",
+			"moveDown": "Nach unten",
+			"merge": "Mit Ebene darunter zusammenführen",
+			"delete": "Ebene löschen"
+		}
+	},
+	"menu": {
+		"label": "Menü",
+		"main": "Hauptmenü",
+		"back": "Zurück zu „{menu}“",
+		"opensNewTab": "Öffnet in einem neuen Tab",
+		"new": "Neu…",
+		"open": "Öffnen…",
+		"downloadProject": "Projektdatei herunterladen",
+		"export": "Exportieren…",
+		"recover": "Arbeit wiederherstellen…",
+		"recoverAttention": "Es gibt Arbeit zum Wiederherstellen.",
+		"edit": {
+			"title": "Bearbeiten",
+			"undo": "Rückgängig",
+			"undoAction": "Rückgängig: {action}",
+			"redo": "Wiederholen",
+			"redoAction": "Wiederholen: {action}",
+			"cut": "Ausschneiden",
+			"copy": "Kopieren",
+			"paste": "Einfügen",
+			"eraseSelection": "Auswahl radieren",
+			"selectAll": "Alles auswählen",
+			"selectInverse": "Alles andere auswählen",
+			"deselect": "Auswahl aufheben"
+		},
+		"drawing": {
+			"title": "Zeichnung",
+			"rename": "Umbenennen…",
+			"canvasSize": "Leinwandgröße…"
+		},
+		"view": {
+			"title": "Ansicht",
+			"zoom": "Zoom",
+			"pixelGrid": "Pixelraster",
+			"rulers": "Lineale",
+			"theme": "Design",
+			"canvasBackground": "Leinwandhintergrund"
+		},
+		"palette": "Palette",
+		"ai": {
+			"title": "KI",
+			"generate": "Generieren…",
+			"providers": "KI-Anbieter",
+			"use": "KI verwenden",
+			"useHint": "Auf diesem Gerät",
+			"on": "KI ist an.",
+			"off": "KI ist auf diesem Gerät aus. Schalte sie unter {path} wieder ein.",
+			"path": {
+				"mainMenu": "Hauptmenü",
+				"ai": "KI",
+				"useAi": "KI verwenden"
+			}
+		},
+		"help": {
+			"title": "Hilfe",
+			"copyVersion": "Versionsdetails kopieren",
+			"versionCopied": "Versionsdetails kopiert.",
+			"versionCopyFailed": "Die Versionsdetails konnten nicht kopiert werden.",
+			"website": "Website Pixiful.app",
+			"source": "Quellcode auf GitHub",
+			"shortcuts": "Tastenkürzel und Gesten",
+			"report": "Problem melden"
+		},
+		"fullscreen": {
+			"enter": "Vollbild öffnen",
+			"exit": "Vollbild beenden",
+			"exitHint": "Drücke {key}, um das Vollbild zu beenden."
+		},
+		"panels": {
+			"selfHint": "Über Ansicht → Bereiche im Hauptmenü blendest du diese Leiste aus."
+		}
+	},
+	"notice": {
+		"layerLocked": "„{name}“ ist gesperrt. Entsperre die Ebene unter Ebenen, um zu zeichnen.",
+		"layerHidden": "„{name}“ ist ausgeblendet. Blende die Ebene ein, um zu zeichnen.",
+		"selectFirst": "Wähle erst einen Bereich aus und schneide ihn dann aus."
+	},
+	"options": {
+		"title": "Werkzeugoptionen",
+		"tools": "Werkzeuge",
+		"hand": "Hand",
+		"handHint": "Zum Verschieben der Ansicht ziehen",
+		"done": "Fertig",
+		"size": {
+			"label": "Größe",
+			"smaller": "Kleinerer Pinsel",
+			"smallerTip": "Kleiner",
+			"larger": "Größerer Pinsel",
+			"largerTip": "Größer"
+		},
+		"tip": {
+			"label": "Spitze",
+			"square": "Eckige Spitze",
+			"round": "Runde Spitze"
+		},
+		"mirror": {
+			"x": "Links–rechts spiegeln",
+			"xAbout": "Zeichnet auf beiden Seiten dasselbe",
+			"y": "Oben–unten spiegeln",
+			"yAbout": "Zeichnet oben und unten dasselbe"
+		},
+		"cleanLines": {
+			"label": "Saubere Linien",
+			"about": "Entfernt beim Zeichnen die überzähligen Eckpixel (pixelgenau)",
+			"aboutLargeBrush": "Funktioniert mit einem 1-px-Stift"
+		},
+		"fill": {
+			"label": "Füllen",
+			"area": "Diese Fläche",
+			"areaAbout": "Füllt die Fläche, die du anklickst",
+			"everywhere": "Überall",
+			"everywhereAbout": "Füllt alle Pixel dieser Farbe"
+		},
+		"picker": {
+			"hint": "Nimm eine Farbe von der Leinwand auf."
+		},
+		"shape": {
+			"label": "Form",
+			"line": "Linie",
+			"lineTip": "Linie ({key})",
+			"rect": "Rechteck",
+			"rectTip": "Rechteck ({key})",
+			"ellipse": "Oval",
+			"ellipseTip": "Oval ({key})",
+			"filled": "Gefüllt",
+			"filledAbout": "Füllt die Form mit deiner Farbe"
+		},
+		"select": {
+			"label": "Auswahl",
+			"mode": "Auswahlmodus",
+			"box": "Rechteck",
+			"boxAbout": "Ziehe ein Rechteck auf",
+			"wand": "Gleiche Farbe",
+			"wandAbout": "Klicke eine Farbe an, um sie auszuwählen"
+		},
+		"move": {
+			"hint": "Ziehe, um diese Ebene zu verschieben"
+		},
+		"selection": {
+			"flipH": "Horizontal spiegeln",
+			"flipV": "Vertikal spiegeln",
+			"rotate": "Um 90° drehen",
+			"crop": "Auf Auswahl zuschneiden",
+			"erase": "Auswahl radieren",
+			"eraseTip": "Auswahl radieren ({key})",
+			"deselect": "Auswahl aufheben",
+			"deselectTip": "Auswahl aufheben ({key})"
+		}
+	},
+	"panels": {
+		"menu": "Bereiche",
+		"menuAbout": "Wähle, welche Bereiche sichtbar sind",
+		"animate": "Animieren",
+		"layers": "Ebenen",
+		"quickActions": "Schnellaktionen",
+		"tools": "Werkzeuge",
+		"options": "Werkzeugoptionen",
+		"colors": "Farben",
+		"zoom": "Zoom",
+		"open": "Bereich „{panel}“ öffnen",
+		"width": "Breite: {panel}",
+		"resize": "Größe ändern: {panel}",
+		"layersAbout": "Teile deiner Zeichnung übereinanderlegen",
+		"layersCount": {
+			"one": "{count} Ebene · Teile deiner Zeichnung übereinanderlegen",
+			"other": "{count} Ebenen · Teile deiner Zeichnung übereinanderlegen"
+		},
+		"layerActions": "Ebenenaktionen",
+		"frameActions": "Frame-Aktionen",
+		"newLayer": "Neue Ebene",
+		"newFrame": "Neuer Frame",
+		"duplicateFrame": "Frame duplizieren",
+		"deleteFrame": "Frame löschen",
+		"previousFrame": "Vorheriger Frame",
+		"nextFrame": "Nächster Frame",
+		"onion": "Zwiebelhaut",
+		"onionAbout": "Zeigt die Frames davor und danach blass an",
+		"frames": "Frames",
+		"frameDuration": "Frame-Dauer in Millisekunden",
+		"frameTime": "Frame-Dauer",
+		"frameTimeAbout": "Wie lange dieser Frame zu sehen ist, in Millisekunden",
+		"duration": "Dauer"
+	},
+	"recovery": {
+		"title": "Arbeit wiederherstellen",
+		"recover": "Wiederherstellen",
+		"cancel": "Abbrechen",
+		"discard": "Verwerfen…",
+		"discardTitle": "Entwurf verwerfen?",
+		"confirmDiscard": "Entwurf verwerfen",
+		"discardWarning": "Dieser Entwurf wird dauerhaft gelöscht.",
+		"empty": "Es gibt keine Arbeit zum Wiederherstellen.",
+		"changed": "Diese Wiederherstellungskopie hat sich geändert. Wähle erneut einen Eintrag.",
+		"preview": "Vorschau des Bildes",
+		"previewUnavailable": "Keine Vorschau verfügbar",
+		"untitled": "Unbenannt",
+		"blocked": {
+			"floating": "Platziere die schwebende Auswahl zuerst oder brich sie ab.",
+			"saving": "Warte, bis das Speichern abgeschlossen ist."
+		}
+	},
+	"refusal": {
+		"busy": "Der Editor wendet noch eine Änderung an. Versuch es danach noch einmal.",
+		"replaceBusy": "Das Dokument kann nicht ersetzt werden, solange eine Änderung geprüft oder angewendet wird.",
+		"toolUnavailable": "Dieses Werkzeug ist in diesem Editor nicht verfügbar.",
+		"namedToolUnavailable": "Das Werkzeug „{tool}“ ist in diesem Editor nicht verfügbar.",
+		"playback": "Pausiere die Wiedergabe, um zu bearbeiten.",
+		"preview": "Diese Ansicht ist eine Vorschau. Wechsle zum Originalbild, um zu zeichnen.",
+		"unknownAddress": "Diese Ebene oder dieser Frame gehört nicht zu diesem Dokument.",
+		"celProtected": "Diese Ebene ist in diesem Frame geschützt.",
+		"preflight": "Die App hat diese Änderung nicht erlaubt.",
+		"tooLargeToUndo": "Diese Änderung ist zu groß, um rückgängig gemacht werden zu können. Ändere weniger oder kleinere Cels auf einmal.",
+		"wholePixels": "Verschiebe um ganze Pixel.",
+		"capability": {
+			"layers": "Die Ebenen sind in diesem Editor fest vorgegeben.",
+			"layerProperties": "Die Ebeneneigenschaften sind in diesem Editor fest vorgegeben.",
+			"frames": "Die Frames sind in diesem Editor fest vorgegeben.",
+			"timing": "Die Frame-Dauer ist in diesem Editor fest vorgegeben.",
+			"canvasSize": "Die Leinwandgröße ist in diesem Editor fest vorgegeben.",
+			"palette": "Die Palette ist in diesem Editor fest vorgegeben.",
+			"replaceDocument": "Das Dokument dieses Editors wird von der App verwaltet.",
+			"paste": "Einfügen ist in diesem Editor ausgeschaltet.",
+			"export": "Das Exportieren übernimmt die App."
+		},
+		"clipped": {
+			"tooLarge": "Das ist größer als das Teil und kann hier nicht platziert werden. Drücke Esc zum Abbrechen.",
+			"outside": "Ein Teil der Auswahl liegt außerhalb dieses Teils. Verschiebe sie hinein oder drücke Esc zum Abbrechen.",
+			"putBack": "Die Auswahl passte nicht in dieses Teil und wurde zurückgelegt.",
+			"move": "Dadurch würden Pixel aus dem Bereich dieses Teils geschoben. Nichts wurde verschoben."
+		},
+		"cels": {
+			"none": "Gib mindestens ein Cel an.",
+			"tooMany": "Zu viele Cels in einer Änderung.",
+			"incomplete": "Jedes Cel braucht eine layerId und eine frameId.",
+			"duplicate": "Dasselbe Cel ist in einer Änderung zweimal angegeben."
+		},
+		"write": {
+			"notArray": "Übergib ein Array von Cel-Schreibvorgängen.",
+			"rect": "Ein Schreibvorgang braucht ganzzahlige Werte für x, y, width und height (width und height mindestens 1).",
+			"bytes": {
+				"one": "Die Pixeldaten müssen {count} Byte RGBA sein (Breite × Höhe × 4).",
+				"other": "Die Pixeldaten müssen {count} Bytes RGBA sein (Breite × Höhe × 4)."
+			},
+			"outside": "Dieser Schreibvorgang liegt außerhalb des Bereichs dieses Cels."
+		},
+		"drafts": {
+			"notObject": "Übergib ein Objekt mit Entwurfseinträgen.",
+			"keyLength": "Entwurfsschlüssel müssen 1 bis 256 Zeichen lang sein.",
+			"notJson": "Der Entwurf „{key}“ enthält keine JSON-Daten."
+		}
+	},
+	"tools": {
+		"pencil": {
+			"name": "Stift",
+			"about": "Zeichnet Pixel für Pixel"
+		},
+		"eraser": {
+			"name": "Radierer",
+			"about": "Radiert Pixel weg"
+		},
+		"fill": {
+			"name": "Füllen",
+			"about": "Füllt eine Fläche mit deiner Farbe"
+		},
+		"picker": {
+			"name": "Pipette",
+			"about": "Nimmt eine Farbe von der Leinwand auf. Rechtsklick für die Zweitfarbe."
+		},
+		"shape": {
+			"name": "Formen",
+			"about": "Linien, Rechtecke und Ovale"
+		},
+		"select": {
+			"name": "Auswahl",
+			"about": "Markiere einen Teil deiner Zeichnung, um ihn zu verschieben oder zu ändern"
+		},
+		"move": {
+			"name": "Verschieben",
+			"about": "Verschiebt deine Zeichnung"
+		},
+		"generate": {
+			"name": "Generieren",
+			"about": "Beschreibe etwas und lass es die KI zeichnen"
+		},
+		"hand": {
+			"name": "Hand"
+		}
+	},
+	"zen": {
+		"name": "Zen-Modus",
+		"about": "Blendet die Bedienelemente aus. Zeige auf einen Rand, um sie zurückzuholen.",
+		"exit": "Zen-Modus beenden",
+		"exitAbout": "Holt die Bedienelemente zurück.",
+		"screen": "Bildschirm",
+		"screenAbout": "Zen-Modus und Vollbild",
+		"off": "Zen-Modus aus",
+		"hintTouch": "Zen-Modus. Tippe oder wische an einem Griff für die Bedienelemente. Vier-Finger-Tipp zum Beenden.",
+		"hintPointer": "Zen-Modus. Zeige auf einen Rand für die Bedienelemente. F oder Esc zum Beenden.",
+		"handle": {
+			"show": {
+				"top": "Obere Bedienelemente einblenden",
+				"right": "Rechte Bedienelemente einblenden",
+				"bottom": "Untere Bedienelemente einblenden",
+				"left": "Linke Bedienelemente einblenden"
+			},
+			"hide": {
+				"top": "Obere Bedienelemente ausblenden",
+				"right": "Rechte Bedienelemente ausblenden",
+				"bottom": "Untere Bedienelemente ausblenden",
+				"left": "Linke Bedienelemente ausblenden"
+			}
+		}
+	}
+}

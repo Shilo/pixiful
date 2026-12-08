@@ -6,6 +6,7 @@
 import { BLEND_FUNCTIONS, blendNormal } from "../../core/blend.js";
 import { BLEND_MODES, type BlendMode } from "../../core/document.js";
 import { AsepriteFormatError } from "./errors.js";
+import { keyed } from "../../index.js";
 import { CEL_TYPE, HEADER_FLAG, LAYER_FLAG, LAYER_TYPE, celKey, resolveCel, type AseCel, type AseFile, type AseLayer } from "./reader.js";
 import { inflate } from "./zlib.js";
 
@@ -60,7 +61,7 @@ export class SourcePixels {
     const payload = this.file.bytes.subarray(cel.data.start, cel.data.end);
     let raw: Uint8Array;
     if (cel.type === CEL_TYPE.raw) {
-      if (payload.length < size) throw new AsepriteFormatError("This Aseprite file is damaged (a cel has too few pixels).");
+      if (payload.length < size) throw keyed(new AsepriteFormatError("This Aseprite file is damaged (a cel has too few pixels)."), "error.aseprite.celTooFewPixels");
       raw = payload.slice(0, size);
     } else raw = await inflate(payload, size);
     const out = bpp === 4 ? new Uint32Array(raw.buffer, raw.byteOffset, cel.w * cel.h) : raw;
