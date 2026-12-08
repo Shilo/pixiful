@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <!-- Where an injected script could send a saved AI key: this origin and the three built-in providers only. The hash is the inline script's below (test/unit/ai-app-csp.test.ts). -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-kqc31jx2hKo0W2EZDwuSmpcIMjJmzk8GzlY4T7DZFn0='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://api.pixellab.ai https://api.openai.com https://generativelanguage.googleapis.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-kqc31jx2hKo0W2EZDwuSmpcIMjJmzk8GzlY4T7DZFn0='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https://api.pixellab.ai https://api.openai.com https://generativelanguage.googleapis.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#161618" media="(prefers-color-scheme: dark)" />
