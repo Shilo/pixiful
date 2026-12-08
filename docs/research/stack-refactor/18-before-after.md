@@ -1371,7 +1371,7 @@ Medians with p95 in parentheses where useful; ratio r3-perf / before with 95% CI
 
 | Path | Firefox | WebKit |
 | --- | --- | --- |
-| 4K GIF open | no significant difference (median 0.88 [0.85, 0.98]) | median 1.01 [1.00, 1.06], mean 1.28 [1.13, 1.34] (slower; two rounds on a loaded machine) |
+| 4K GIF open | no significant difference (median 0.88 [0.85, 0.98]) | median 1.01 [1.00, 1.06], p95 1.28 [1.13, 1.34] (slower; two rounds on a loaded machine) |
 | 4K × 8 stroke, dispatch per pointer move | 1.27 [1.25, 1.40] (0.28 ms median), slower | not run |
 
-The Firefox 4K GIF regression is gone. WebKit's median is unchanged and only its tail is slower, which fits this port's 30 ms or longer task and frame delays rather than decoding work. The Firefox per-move cost matches round 2 (+26–36% headless): it is the render caches' document listeners and the predicted cursor (see "Pointer-move dispatch, round 3"), about 0.06 ms per move, and it is kept for the frame work it saves. It remains open for the merge review.
+The Firefox 4K GIF regression is gone. WebKit's median is unchanged and only its p95 is slower, which fits this port's 30 ms or longer task and frame delays rather than decoding work. The Firefox per-move cost matches round 2 (+26–36% headless): it is the render caches' document listeners and the predicted cursor (see "Pointer-move dispatch, round 3"), about 0.06 ms per move, and it is kept for the frame work it saves. It remains open for the merge review.
