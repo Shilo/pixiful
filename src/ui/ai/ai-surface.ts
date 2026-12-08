@@ -373,6 +373,17 @@ class Surface implements AiSurface {
       role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false",
     });
     this.input.addEventListener("keydown", (ev) => {
+      // Undo of a rewrite: the browser's own step when it kept one, else this surface's (Firefox keeps none inside a
+      // shadow root, even after insertText reports success).
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "z") {
+        const step = this.wordUndo.at(-1);
+        if (step && !step.native && this.undoWords()) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          return;
+        }
+        if (step?.native) setTimeout(() => { if (this.wordUndo.at(-1) === step) this.undoWords(); });
+      }
       if (ev.key === "Escape" && !ev.isComposing && this.enhancing) {
         // Esc stops a rewrite before it leaves the field.
         ev.preventDefault();
@@ -408,6 +419,10 @@ class Surface implements AiSurface {
     });
     // Enter that arrives only as a line break (some on-screen keyboards) sends too; the words never hold a newline.
     this.input.addEventListener("beforeinput", (ev) => {
+      if (ev.inputType === "historyUndo" && !this.wordUndo.at(-1)?.native && this.undoWords()) {
+        ev.preventDefault();
+        return;
+      }
       if (ev.inputType === "insertFromPaste") {
         // A paste past the field's 1,000 characters is cut there: it says so (round 6 QA, low).
         const t = this.input, pasted = ev.dataTransfer?.getData("text/plain") ?? ev.data ?? "";
@@ -418,7 +433,9 @@ class Surface implements AiSurface {
       ev.preventDefault();
       if (!ev.isComposing) this.submit();
     });
-    this.input.addEventListener("input", () => {
+    this.input.addEventListener("input", (ev) => {
+      // The person's own change ends the rewrite's undo steps (the field's own undo takes over).
+      if (ev.isTrusted) this.wordUndo.length = 0;
       // Pasted lines become one: Enter sends, so a newline could never be typed.
       const t = this.input, v = t.value, one = v.replace(/\s*[\r\n]+\s*/g, " ");
       if (one !== v) {
@@ -1456,8 +1473,27 @@ class Surface implements AiSurface {
    * The words replaced in sight. `focus` (default: when the field has focus): as one step the field's own undo
    * (Ctrl+Z) takes back, which focuses and selects it; else set directly, focus staying where it is.
    */
+  /** Undo steps of rewrites (see replaceWords); newest last. `native`: the browser was asked to record it too. */
+  private wordUndo: { before: string; after: string; native: boolean }[] = [];
+
+  /** Steps back one rewrite set without native undo, while the field still holds it; false when there is none. */
+  private undoWords(): boolean {
+    const step = this.wordUndo.at(-1);
+    if (!step || this.input.value !== step.after) {
+      this.wordUndo.length = 0;
+      return false;
+    }
+    this.wordUndo.pop();
+    this.input.value = step.before;
+    this.input.setSelectionRange(step.before.length, step.before.length);
+    this.input.dispatchEvent(new Event("input", { bubbles: true }));
+    this.syncGrow();
+    return true;
+  }
+
   private replaceWords(text: string, focus = this.root().activeElement === this.input): void {
     const t = this.input;
+    const before = t.value;
     const live = focus && this.active && t.isConnected && !t.hidden && !!t.offsetWidth;
     let done = false;
     if (live) {
@@ -1470,9 +1506,12 @@ class Surface implements AiSurface {
       }
     }
     if (!done) {
+      // Set directly, the browser keeps no undo step for it: this surface keeps one (undoWords).
       t.value = text;
       t.dispatchEvent(new Event("input", { bubbles: true }));
     }
+    // After the input events above, which clear older steps when trusted.
+    if (before !== text) this.wordUndo.push({ before, after: text, native: done });
     if (live) t.setSelectionRange(text.length, text.length);
     this.syncGrow();
   }
