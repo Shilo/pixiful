@@ -27,6 +27,11 @@ for (const [name, file] of Object.entries(MAP)) {
   const inner = svg.match(/<svg[^>]*>([\s\S]*)<\/svg>/)[1].replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").trim();
   out[name] = inner;
 }
+// Zen mode: Lucide Lab's flower-lotus (ISC, https://github.com/lucide-icons/lucide-lab), and a
+// slashed variant drawn for Pixiful in Lucide's "-off" style (the slash masks a gap in the lotus).
+const LOTUS = '<path d="M12 20c0-5.5-4.5-10-10-10 0 5.5 4.5 10 10 10" /> <path d="M9.7 8.3c-1.8-2-3.8-3.1-3.8-3.1s-.8 2.5-.5 5.4" /> <path d="M15 12.9V12c0-4.4-3-8-3-8s-3 3.6-3 8v.9" /> <path d="M18.6 10.6c.3-2.9-.5-5.4-.5-5.4s-2 1-3.8 3.1" /> <path d="M12 20c5.5 0 10-4.5 10-10-5.5 0-10 4.5-10 10" />';
+out.zen = LOTUS;
+out.zenOff = `<mask id="pixiful-zen-off" maskUnits="userSpaceOnUse"><rect width="24" height="24" fill="#fff" stroke="none" /><path d="m2 2 20 20" stroke="#000" stroke-width="4.5" /></mask><g mask="url(#pixiful-zen-off)">${LOTUS}</g> <path d="m2 2 20 20" />`;
 // GitHub's Octicons mark-github-24 (v19.21.2, MIT). See THIRD_PARTY_NOTICES.md.
 out.github = "<path fill=\"currentColor\" stroke=\"none\" d=\"M10.303 16.652c-2.837-.344-4.835-2.385-4.835-5.028 0-1.074.387-2.235 1.031-3.008-.279-.709-.236-2.214.086-2.837.86-.107 2.02.344 2.708.967.816-.258 1.676-.386 2.728-.386 1.053 0 1.913.128 2.686.365.666-.602 1.848-1.053 2.708-.946.3.581.344 2.085.064 2.815.688.817 1.053 1.913 1.053 3.03 0 2.643-1.998 4.641-4.877 5.006.73.473 1.224 1.504 1.224 2.686v2.235c0 .644.537 1.01 1.182.752 3.889-1.483 6.94-5.372 6.94-10.185 0-6.081-4.942-11.044-11.022-11.044-6.081 0-10.98 4.963-10.98 11.044a10.84 10.84 0 0 0 7.112 10.206c.58.215 1.139-.172 1.139-.752v-1.719a2.768 2.768 0 0 1-1.032.215c-1.418 0-2.256-.773-2.857-2.213-.237-.58-.495-.924-.989-.988-.258-.022-.344-.129-.344-.258 0-.258.43-.451.86-.451.623 0 1.16.386 1.719 1.181.43.623.881.903 1.418.903.537 0 .881-.194 1.375-.688.365-.365.645-.687.903-.902Z\"/>";
 const ts = `/**
@@ -39,7 +44,8 @@ const ts = `/**
  *   purpose with or without fee is hereby granted, provided that the above
  *   copyright notice and this permission notice appear in all copies.
  * Portions derived from Feather (MIT, Copyright (c) 2013-2023 Cole Bemis).
- * The GitHub mark is from Octicons (MIT). See THIRD_PARTY_NOTICES.md.
+ * The zen icons derive from Lucide Lab (ISC). The GitHub mark is from Octicons (MIT).
+ * See THIRD_PARTY_NOTICES.md.
  */
 const PATHS = ${JSON.stringify(out, null, 2)} as const;
 

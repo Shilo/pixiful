@@ -66,6 +66,9 @@ type ZenEdge = "top" | "right" | "bottom" | "left";
 const ZEN_EDGES: readonly ZenEdge[] = ["top", "right", "bottom", "left"];
 const ZEN_TIP_OFF = tip("Zen mode", "F", "Hide the controls. Point at an edge to bring them back.");
 const ZEN_TIP_ON = tip("Exit zen mode", "F", "Bring the controls back.");
+/** The View submenu (and the button beside the Main menu) for how the editor uses the screen. */
+const SCREEN_MENU_LABEL = "Screen";
+const SCREEN_TIP = tip(SCREEN_MENU_LABEL, undefined, "Zen mode and full screen");
 /** Groups that stay on screen in zen mode (the leading and trailing bars keep a few controls each). */
 const ZEN_KEEP = ".host-controls, .timeline.context-only, .exit-zen";
 /** A group within this distance of an edge docks against it (corners touch two). */
@@ -389,7 +392,13 @@ export class Workspace {
     e.redo.classList.add("hist");
     // One toggle enters and leaves zen mode. It sits next to the Main menu, which zen mode
     // keeps too, so a top peek bringing back Undo and Redo never moves it.
-    e.zenBtn = iconBtn("scan", "Zen mode", ZEN_TIP_OFF, () => this.setZenMode(!this.zenMode), { class: "icon zen-btn", "aria-pressed": "false" });
+    // Screen: the same menu as View → Screen (zen mode, full screen). It stays in zen mode, so full
+    // screen is reachable there too. Where zen mode is the only choice it toggles zen mode itself.
+    e.zenBtn = iconBtn("scan", SCREEN_MENU_LABEL, SCREEN_TIP, undefined, { class: "icon zen-btn", "aria-haspopup": "menu" });
+    this.bindPopoverButton(e.zenBtn, () => {
+      if (this.fullscreenItems().length) this.menu(e.zenBtn, this.screenItems(), "below");
+      else this.setZenMode(!this.zenMode);
+    });
     const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, e.zenBtn, h("span", { class: "sep hist" }), e.undo, e.redo);
 
     // Active tool and its main option. Each layout uses the same options trigger.
@@ -408,7 +417,7 @@ export class Workspace {
 
     // Trailing group: panels and the one primary action.
     e.panelsBtn = iconBtn("more", PANELS_MENU_LABEL, tip(PANELS_MENU_LABEL, undefined, "Choose which panels are visible"), undefined, { "aria-haspopup": "menu" });
-    this.bindPopoverButton(e.panelsBtn, () => this.menu(e.panelsBtn, [...this.panelVisibilityItems("toolbar"), "sep", this.zenMenuItem()], "below"));
+    this.bindPopoverButton(e.panelsBtn, () => this.menu(e.panelsBtn, this.panelVisibilityItems("toolbar"), "below"));
     const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
     // Export is the standalone editor's primary action, but only once there is something to export.
     e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => this.openExportDialog(), { class: hostSaves ? "icon" : "icon export-btn" });
@@ -1380,9 +1389,7 @@ export class Workspace {
     this.closeZenPeek(false);
     this.app.classList.toggle("zen-mode", on);
     this.els.exitMinimalZen.hidden = !on;
-    this.els.zenBtn.setAttribute("aria-pressed", String(on));
-    this.els.zenBtn.dataset.tip = on ? ZEN_TIP_ON : ZEN_TIP_OFF;
-    this.describeTips(this.els.zenBtn.parentElement!);
+    this.syncScreenButton();
     this.syncPanels();
     this.layoutChrome();
     this.refitChrome();
@@ -1417,8 +1424,37 @@ export class Workspace {
     if (focused && (!active || (active === focused && (!focused.getClientRects().length || this.zenConcealed(focused))))) this.focus();
   }
 
+  /** The Screen button opens its menu, or is the zen mode toggle where there is no full screen. */
+  private syncScreenButton(): void {
+    const btn = this.els.zenBtn;
+    const menu = this.fullscreenItems().length > 0;
+    const zen = this.zenMode;
+    const [label, name, tipText] = menu ? [SCREEN_MENU_LABEL, "scan", SCREEN_TIP] as const
+      : zen ? ["Exit zen mode", "zenOff", ZEN_TIP_ON] as const : ["Zen mode", "zen", ZEN_TIP_OFF] as const;
+    if (btn.dataset.icon !== name) {
+      btn.dataset.icon = name;
+      btn.innerHTML = icon(name);
+    }
+    if (btn.getAttribute("aria-label") !== label) btn.setAttribute("aria-label", label);
+    if (menu && !btn.hasAttribute("aria-haspopup")) {
+      btn.setAttribute("aria-haspopup", "menu");
+      btn.setAttribute("aria-expanded", "false");
+    } else if (!menu && btn.hasAttribute("aria-haspopup")) {
+      btn.removeAttribute("aria-haspopup");
+      btn.removeAttribute("aria-expanded");
+    }
+    if (btn.dataset.tip !== tipText) {
+      btn.dataset.tip = tipText;
+      this.describeTips(btn.parentElement!);
+    }
+  }
+
+  private screenItems(): MenuItem[] {
+    return [this.zenMenuItem(), ...this.fullscreenItems()];
+  }
+
   private zenMenuItem(): MenuItem {
-    return { label: "Zen mode", icon: "scan", kbd: "F", checkbox: () => this.zenMode, run: () => this.setZenMode(!this.zenMode) };
+    return { label: "Zen mode", icon: "zen", kbd: "F", checkbox: () => this.zenMode, run: () => this.setZenMode(!this.zenMode) };
   }
 
   /** True when the element sits in a group zen mode is hiding right now. */
@@ -2388,6 +2424,7 @@ export class Workspace {
   private render(): void {
     queueMicrotask(() => this.restoreFocus());
     this.app.classList.toggle("stroking", this.editor.stroking);
+    this.syncScreenButton();
     const chromeChanged = this.hostChromeChanged;
     this.hostChromeChanged = false;
     queueMicrotask(() => {
@@ -3897,8 +3934,8 @@ export class Workspace {
         } },
         "sep",
         { label: PANELS_MENU_LABEL, icon: "panels", items: this.panelVisibilityItems("main") },
-        this.zenMenuItem(),
-        ...this.fullscreenItems(),
+        // The same menu as the Screen button; a lone Zen mode row stays a row.
+        this.fullscreenItems().length ? { label: SCREEN_MENU_LABEL, icon: "scan", items: this.screenItems() } : this.zenMenuItem(),
       ] },
       ...this.panelMenus(),
       { label: "Palette", icon: "palette", items: this.paletteMenuItems() },

@@ -890,11 +890,13 @@ test.describe("native host chrome", () => {
     const documentMenu = editor.locator(".doc-btn");
     await documentMenu.click();
     await editor.getByRole("menuitem", { name: "View", exact: true }).click();
+    await editor.getByRole("menuitem", { name: "Screen", exact: true }).click();
     await editor.getByRole("menuitem", { name: "Enter full screen" }).click();
     await expect.poll(() => editor.evaluate((el) => document.fullscreenElement === el)).toBe(true);
     await expect(editor.getByRole("button", { name: "Close animation editor" })).toBeInViewport();
     await documentMenu.click();
     await editor.getByRole("menuitem", { name: "View", exact: true }).click();
+    await editor.getByRole("menuitem", { name: "Screen", exact: true }).click();
     await editor.getByRole("menuitem", { name: "Exit full screen" }).click();
     await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
     await expect(editor).toBeVisible();
@@ -1120,7 +1122,8 @@ test.describe("native host chrome", () => {
     }));
     const doc = editor.locator(".doc-btn");
     await doc.press("f");
-    await expect(editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true, pressed: true })).toBeVisible();
+    await expect(editor.locator(".app.zen-mode")).toHaveCount(1);
+    await expect(editor.locator(".bar.lead .zen-btn")).toBeVisible();
     await expect(doc).toBeFocused();
     await expect(doc).toBeVisible();
     await expect(editor.getByRole("button", { name: "Save changes" })).toBeVisible();

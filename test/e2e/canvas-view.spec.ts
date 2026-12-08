@@ -558,7 +558,8 @@ test.describe("View on compact and embedded editors", () => {
     const size = (await doc.boundingBox())!.width;
     await doc.press("f");
     await expect(hamburger).toBeVisible();
-    await expect(editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true, pressed: true })).toBeVisible();
+    await expect(editor.locator(".app.zen-mode")).toHaveCount(1);
+    await expect(editor.locator(".bar.lead .zen-btn")).toBeVisible();
     expect((await doc.boundingBox())!.width).toBe(size);
   });
 
@@ -757,7 +758,7 @@ test.describe("View on compact and embedded editors", () => {
     await openApp(page);
     const editor = shadow(page);
     const canvas = editor.locator(".stage canvas");
-    const restore = editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true, pressed: true });
+    const restore = editor.locator(".app.zen-mode");
     await canvas.focus();
     await page.keyboard.press("f");
     await expect(restore).toBeVisible();
@@ -923,8 +924,10 @@ test.describe("View on compact and embedded editors", () => {
     await panels.getByRole("menuitemcheckbox", { name: "Zoom", exact: true }).click();
     await expect(editor.locator(".zoombar")).toBeHidden();
     await page.keyboard.press("Escape");
+    await editor.getByRole("menuitem", { name: "Screen", exact: true }).click();
     await editor.getByRole("menuitemcheckbox", { name: "Zen mode" }).click();
-    const restore = editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true, pressed: true });
+    const restore = editor.locator(".app.zen-mode");
+    const screen = editor.locator(".bar.lead .zen-btn");
     await expect(restore).toBeVisible();
     await expect(doc).toBeFocused();
     expect(await badgeStyle()).toEqual(regularBadge);
@@ -933,11 +936,14 @@ test.describe("View on compact and embedded editors", () => {
     await doc.click();
     await expect(editor.getByRole("menu", { name: "Main" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await restore.focus();
+    // The Screen button opens its menu from the keyboard; leaving returns focus to it.
+    await screen.focus();
+    await page.keyboard.press("Enter");
+    const zenRow = editor.getByRole("menu", { name: "Screen", exact: true }).getByRole("menuitemcheckbox", { name: "Zen mode" });
+    await zenRow.focus();
     await page.keyboard.press("Enter");
     await expect(restore).toBeHidden();
-    // The same button now enters zen mode again, so it keeps focus.
-    await expect(editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true, pressed: false })).toBeFocused();
+    await expect(screen).toBeFocused();
     await expect(editor.locator(".rail")).toBeHidden();
     await expect(editor.locator(".zoombar")).toBeHidden();
   });
@@ -955,10 +961,10 @@ test.describe("View on compact and embedded editors", () => {
     const menu = editor.getByRole("menu", { name: "Panels", exact: true });
     const rows = menu.getByRole("menuitemcheckbox");
     await panelsButton.click();
-    // The Panels button ends with Zen mode, below a divider.
-    await expect(rows.locator(".menu-label")).toHaveText([...order, "Zen mode"]);
+    // The Panels button lists exactly what View → Panels lists.
+    await expect(rows.locator(".menu-label")).toHaveText(order);
     expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-checked"))))
-      .toEqual(["true", "true", "true", "true", "true", "false", "false", "false"]);
+      .toEqual(["true", "true", "true", "true", "true", "false", "false"]);
     await expect(menu.getByRole("menuitemcheckbox", { name: "Panels and output", exact: true }))
       .toHaveAttribute("aria-disabled", "true");
     await menu.getByRole("menuitemcheckbox", { name: "Colors", exact: true }).click();
