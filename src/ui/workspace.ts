@@ -284,7 +284,7 @@ export class Workspace {
     e.wellB = h("span", { class: "b checks" });
     e.wellA = h("span", { class: "a checks" });
     e.well = h("button", { type: "button", class: "well", "aria-label": "Colors", "aria-haspopup": "dialog", "data-tip": tip("Colors", "X swaps", "Mix any color and edit the palette") }, e.wellB, e.wellA);
-    Popovers.bindPopoverButton(this, e.well, () => ColorsPanel.openColors(this, "primary"));
+    Popovers.bindPopoverButton(this, e.well, () => LazyDialogs.openColors(this, "primary"));
     e.quick = h("div", { class: "quick", role: "listbox", "aria-label": "Palette", "aria-orientation": "horizontal" });
     roving(e.quick, ".swatch");
     // A mouse wheel moves along the strip.
@@ -1035,7 +1035,7 @@ export class Workspace {
    * It can be pinned open for palette work.
    */
   openColors(initial: "primary" | "secondary"): void {
-    return ColorsPanel.openColors(this, initial);
+    return LazyDialogs.openColors(this, initial);
   }
 
   openFrameMenuLabels = "";
