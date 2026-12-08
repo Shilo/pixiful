@@ -802,7 +802,9 @@ test.describe("View on compact and embedded editors", () => {
   });
 
   test("zoom uses the second bottom row before folding into Colors", async ({ page }) => {
-    await page.setViewportSize({ width: 500, height: 660 });
+    // Wide enough for Zoom beside the eight-tool rail (Generate shows by default) with Linux CI fonts, which
+    // fold it into Colors below about 510 px; narrow enough that the timeline still pushes it there.
+    await page.setViewportSize({ width: 540, height: 660 });
     await openApp(page);
     const editor = shadow(page);
     const colors = editor.getByRole("toolbar", { name: "Colors" });
