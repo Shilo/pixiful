@@ -321,8 +321,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   border-radius: 999px;
 }
 .bar.lead { left: var(--pixiful-edge-l); }
-.bar.trail { right: var(--pixiful-edge-r); }
-.bar.trail button.icon { padding: 0; flex: none; }
+.bar.quick-actions { right: var(--pixiful-edge-r); }
+.bar.quick-actions button.icon { padding: 0; flex: none; }
 .native-options { display: contents; }
 .bar.ctx { top: var(--pixiful-host-ctx-top, var(--pixiful-edge-t)); left: var(--pixiful-host-ctx-x, 50%); transform: translateX(-50%); padding: 0 8px 0 6px; gap: 8px; width: max-content; max-width: calc(100% - 2 * var(--pixiful-gap)); overflow-x: auto; scrollbar-width: none; }
 .bar.ctx:empty { display: none; }
@@ -643,19 +643,19 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .app.zen-mode > .float:not(.host-controls, .timeline.context-only, .exit-zen) {
   transition: opacity 180ms var(--pixiful-ease), visibility 0s linear 0s;
 }
-.app.zen-mode > .float:not(.lead, .trail, .host-controls, .timeline.context-only, .exit-zen, [data-zen-shown]) {
+.app.zen-mode > .float:not(.lead, .quick-actions, .host-controls, .timeline.context-only, .exit-zen, [data-zen-shown]) {
   visibility: hidden; opacity: 0; pointer-events: none;
   transition: opacity 240ms var(--pixiful-ease), visibility 0s linear 240ms;
 }
 .app.zen-mode:not([data-zen-measure]) > .bar.lead:not([data-zen-shown]) .hist,
-.app.zen-mode:not([data-zen-measure]) > .bar.trail:not([data-zen-shown]) > :not(.save-btn, .close-btn) { display: none !important; }
-.app.zen-mode > .bar.trail:not([data-zen-shown]):not(:has(> :is(.save-btn, .close-btn):not([hidden]))) { visibility: hidden; opacity: 0; pointer-events: none; }
+.app.zen-mode:not([data-zen-measure]) > .bar.quick-actions:not([data-zen-shown]) > :not(.save-btn, .close-btn) { display: none !important; }
+.app.zen-mode > .bar.quick-actions:not([data-zen-shown]):not(:has(> :is(.save-btn, .close-btn):not([hidden]))) { visibility: hidden; opacity: 0; pointer-events: none; }
 .app.zen-mode > [data-zen-shown] { z-index: 3; }
 /* Minimal chrome keeps Exit zen mode at the top centre, where Tool options dock: in zen mode
    a top-docked options bar peeks one row lower so it never covers Exit. (A bottom-docked one
    is anchored by bottom, where the margin does nothing.) */
 .app[data-chrome="minimal"].zen-mode > .bar.ctx { margin-top: calc(var(--pixiful-ctl) + var(--pixiful-gap)); }
-.app.zen-mode[data-zen-idle] > :is(.bar.lead, .bar.trail, .exit-zen):not([data-zen-shown], :hover, :focus-within) {
+.app.zen-mode[data-zen-idle] > :is(.bar.lead, .bar.quick-actions, .exit-zen):not([data-zen-shown], :hover, :focus-within) {
   opacity: 0.35; transition: opacity 600ms var(--pixiful-ease);
 }
 .app.stroking.zen-mode > [data-zen-shown] { opacity: 0; pointer-events: none; }
@@ -681,9 +681,9 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .zen-handle:is([data-edge="left"], [data-edge="right"])::before { width: 5px; height: 36px; }
 /* A press racing a pointer reveal reaches the artwork, not a control that just appeared
    (the controls that never left stay live). */
-.app.zen-mode > [data-zen-shown][data-zen-fresh]:not(.lead, .trail),
+.app.zen-mode > [data-zen-shown][data-zen-fresh]:not(.lead, .quick-actions),
 .app.zen-mode > .lead[data-zen-shown][data-zen-fresh] .hist,
-.app.zen-mode > .trail[data-zen-shown][data-zen-fresh] > :not(.save-btn, .close-btn) { pointer-events: none; }
+.app.zen-mode > .quick-actions[data-zen-shown][data-zen-fresh] > :not(.save-btn, .close-btn) { pointer-events: none; }
 @keyframes pixiful-zen-intro { 0%, 100% { opacity: 0.55; } 25%, 75% { opacity: 1; } 50% { opacity: 0.55; } }
 .app[data-zen-intro] > .zen-handle::before { animation: pixiful-zen-intro 1.2s var(--pixiful-ease); }
 @media (prefers-reduced-motion: reduce) {
@@ -981,19 +981,19 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 .app.ctx-below .bar.ctx { top: var(--pixiful-host-ctx-top, calc(var(--pixiful-edge-t) + var(--pixiful-gap) + var(--pixiful-ctl) + 12px)); }
 .app.ctx-below .panel { top: calc(var(--pixiful-edge-t) + var(--pixiful-gap) * 2 + (var(--pixiful-ctl) + 12px) * 2); max-height: calc(100% - (var(--pixiful-gap) * 5 + var(--pixiful-ctl) * 3 + 32px)); }
 /* Side groups shed secondary buttons (also in the Document menu) when they would collide. */
-.app.tight .bar.trail :is(.opt, [data-panel-shortcut="timeline"]), .app.tight .bar.lead .opt { display: none; }
+.app.tight .bar.quick-actions :is(.opt, [data-panel-shortcut="timeline"]), .app.tight .bar.lead .opt { display: none; }
 .app.tl-compact .timeline .wide-only { display: none; }
 /* At least one whole tile (and its focus room): a single frame leaves no gap before New frame. */
 .timeline .frame-list { flex: 1 1 auto; min-width: calc(var(--pixiful-ctl) + 10px); }
 .app.tighter .bar.lead .opt2, .app.tighter .bar.lead .sep { display: none; }
 /* Smallest touch embeds: Layers steps back into the Document menu (Show layers). */
-.app.tiniest .bar.trail .panel-shortcut { display: none; }
+.app.tiniest .bar.quick-actions .panel-shortcut { display: none; }
 /* Zen mode steps back into the Panels menu (and F) before anything else in the side groups. */
 .app.zen-tight:not(.zen-mode) .bar.lead .zen-btn { display: none; }
 .save-compact-text { display: none; }
 .app.save-compact .save-btn:has(.save-compact-text:not([hidden])) .save-text { display: none; }
 .app.save-compact .save-compact-text:not([hidden]) { display: inline; }
-.bar.trail:has(.save-btn:not([hidden])) { height: auto; min-height: calc(var(--pixiful-ctl) + 12px); padding-block: 5px; }
+.bar.quick-actions:has(.save-btn:not([hidden])) { height: auto; min-height: calc(var(--pixiful-ctl) + 12px); padding-block: 5px; }
 .save-btn { position: relative; white-space: nowrap; }
 .save-btn:has(.save-indicator:not([hidden])) :is(.save-text, .save-compact-text) { visibility: hidden; }
 .save-indicator:not([hidden]) {
@@ -1011,7 +1011,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
   height: auto; min-height: var(--pixiful-ctl); max-width: var(--pixiful-save-max); padding-block: 4px;
   white-space: normal; overflow-wrap: anywhere;
 }
-.app.tightest .bar.trail .sep { display: none; }
+.app.tightest .bar.quick-actions .sep { display: none; }
 /* Wide but short hosts: the options collapse into one Options button at the top center. */
 .options-more { display: none; border-radius: 999px; left: var(--pixiful-host-ctx-x, 50%); transform: translateX(-50%); top: var(--pixiful-host-ctx-top, var(--pixiful-edge-t)); }
 .app.ctx-collapsed .options-more { display: inline-flex; }
@@ -1166,7 +1166,7 @@ button.toggle svg { width: 18px; height: 18px; }
 .app[data-chrome="full"].options-off .options-more,
 .app[data-chrome="full"].options-off:not(.ctx-live) .bar.ctx { display: none; }
 /* The top-right capsule owns this menu, so the Main menu is the only way to hide it. */
-.app[data-chrome="full"].output-off .bar.trail { display: none; }
+.app[data-chrome="full"].quick-actions-off .bar.quick-actions { display: none; }
 @container pe (max-width: 640px) {
   .app[data-chrome="full"].colors-off:not(.ctx-top, .options-off) .options-more { display: inline-flex; }
 }

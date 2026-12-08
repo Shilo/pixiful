@@ -184,7 +184,7 @@ test.describe("zen mode on desktop", () => {
     // Each group belongs to the edge it docks along; with no side panel open, the corner
     // groups touching the right edge answer it too.
     expect(await edgesOf(editor)).toMatchObject({
-      Tools: "left", Colors: "bottom", "Tool options": "top", View: "bottom right", Document: "top", "Panels and output": "top right",
+      Tools: "left", Colors: "bottom", "Tool options": "top", View: "bottom right", Document: "top", "Quick actions": "top right",
     });
 
     // A pass across the edge is not a reach for it.
@@ -304,8 +304,8 @@ test.describe("zen mode on desktop", () => {
   test("open side panels and the timeline are reached from their edges", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    await editor.locator(".bar.trail").getByRole("button", { name: "Layers", exact: true }).click();
-    await editor.locator(".bar.trail").getByRole("button", { name: "Animate", exact: true }).click();
+    await editor.locator(".bar.quick-actions").getByRole("button", { name: "Layers", exact: true }).click();
+    await editor.locator(".bar.quick-actions").getByRole("button", { name: "Animate", exact: true }).click();
     const layers = editor.getByRole("complementary", { name: "Layers" });
     const timeline = editor.getByRole("region", { name: "Animate" });
     await expect(layers).toBeVisible();
@@ -318,7 +318,7 @@ test.describe("zen mode on desktop", () => {
     await expect(editor.locator("#layers-panel")).toHaveAttribute("data-zen-edges", "right");
     await expect(editor.locator(".app > .timeline")).toHaveAttribute("data-zen-edges", "bottom");
     // A side panel owns the right edge, so the corner bars no longer answer it.
-    expect(await edgesOf(editor)).toMatchObject({ "Panels and output": "top", View: "bottom" });
+    expect(await edgesOf(editor)).toMatchObject({ "Quick actions": "top", View: "bottom" });
     const { width, height } = page.viewportSize()!;
     await page.mouse.move(width - 2, height / 2);
     await expect(layers).toBeVisible();
@@ -468,16 +468,16 @@ test.describe("zen mode on desktop", () => {
     expect(await peek(editor)).toBe("");
   });
 
-  test("a Panels and output bar turned off stays off in zen mode, and turning it on shows it", async ({ page }) => {
+  test("a Quick actions group turned off stays off in zen mode, and turning it on shows it", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    const output = editor.getByRole("toolbar", { name: "Panels and output" });
+    const quickActions = editor.getByRole("toolbar", { name: "Quick actions" });
     const zoom = editor.getByRole("toolbar", { name: "View" });
     const viewPanels = async () => {
       await editor.locator(".doc-btn").click();
       await editor.getByRole("menuitem", { name: "View", exact: true }).click();
       await editor.getByRole("menu", { name: "View", exact: true }).getByRole("menuitem", { name: "Panels", exact: true }).click();
-      return editor.getByRole("menu", { name: "Panels", exact: true }).getByRole("menuitemcheckbox", { name: "Panels and output", exact: true });
+      return editor.getByRole("menu", { name: "Panels", exact: true }).getByRole("menuitemcheckbox", { name: "Quick actions", exact: true });
     };
     const closeMenus = async () => {
       for (let i = 0; i < 3 && await editor.locator(".app > .pop").count(); i++) await page.keyboard.press("Escape");
@@ -485,7 +485,7 @@ test.describe("zen mode on desktop", () => {
     };
     await (await viewPanels()).click();
     await closeMenus();
-    await expect(output).toBeHidden();
+    await expect(quickActions).toBeHidden();
     await editor.locator(".stage canvas").focus();
     await page.keyboard.press("f");
     await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeHidden();
@@ -494,18 +494,18 @@ test.describe("zen mode on desktop", () => {
     await page.mouse.move(width / 2, height / 2);
     await page.mouse.move(width - 4, 8);
     await expect(zoom).toBeVisible();
-    await expect(output).toBeHidden();
+    await expect(quickActions).toBeHidden();
     await page.mouse.move(width / 2, height / 2);
     await expect(zoom).toBeHidden();
     // Turned back on from the menus, it shows on its edge for a moment.
     await (await viewPanels()).click();
-    await expect(output).toBeVisible();
+    await expect(quickActions).toBeVisible();
     await closeMenus();
     // Away from the top band (the Main menu sits in it), the brief reveal ends like any peek.
     await page.mouse.move(width / 2, height / 2);
-    await expect(output.getByRole("button", { name: "Export" })).toBeHidden({ timeout: 4000 });
+    await expect(quickActions.getByRole("button", { name: "Export" })).toBeHidden({ timeout: 4000 });
     await page.keyboard.press("f");
-    await expect(output.getByRole("button", { name: "Export" })).toBeVisible();
+    await expect(quickActions.getByRole("button", { name: "Export" })).toBeVisible();
   });
 
   test("the controls that stay never trigger a peek and never move", async ({ page }) => {
@@ -573,7 +573,7 @@ test.describe("zen mode on desktop", () => {
   test("a peek left behind by a resize leaves", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    await editor.locator(".bar.trail").getByRole("button", { name: "Layers", exact: true }).click();
+    await editor.locator(".bar.quick-actions").getByRole("button", { name: "Layers", exact: true }).click();
     await editor.locator(".stage canvas").focus();
     await page.keyboard.press("f");
     await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeHidden();
@@ -774,7 +774,7 @@ test.describe("the Screen menu", () => {
     const panelsBar = await barMenu(page, editor, editor.getByRole("button", { name: "Panels", exact: true }), "Panels");
     const panelsView = await viewSubmenu(page, editor, "Panels");
     expect(panelsBar.map((row) => row.replace(/ · true$/, " · "))).toEqual(panelsView);
-    expect(panelsBar.filter((row) => row.endsWith(" · true"))).toEqual(["Panels and output · true ·  · true"]);
+    expect(panelsBar.filter((row) => row.endsWith(" · true"))).toEqual(["Quick actions · true ·  · true"]);
 
     // Zoom: the zoom bar's menu is View → Zoom.
     const zoomButton = editor.locator(".zoombar [aria-haspopup=menu]").first();
@@ -1017,7 +1017,7 @@ test.describe("zen mode on a touch tablet", () => {
     await openApp(page);
     const editor = shadow(page);
     const rail = editor.getByRole("toolbar", { name: "Tools" });
-    await editor.locator(".bar.trail").getByRole("button", { name: "Layers", exact: true }).tap();
+    await editor.locator(".bar.quick-actions").getByRole("button", { name: "Layers", exact: true }).tap();
     await screenZen(editor, "tap");
     await expect(rail).toBeHidden();
     const left = editor.getByRole("button", { name: "Show the left controls" });

@@ -20,7 +20,7 @@ import type { HostChrome } from "../host/types.js";
 import { HostChromeControls, selectBox } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
 import { openMenu, type MenuItem } from "./menu.js";
-import { ANIMATE_PANEL, LAYERS_PANEL, OUTPUT_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
+import { ANIMATE_PANEL, LAYERS_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { STYLES } from "./styles.js";
@@ -69,7 +69,7 @@ const ZEN_TIP_ON = tip("Exit zen mode", "F", "Bring the controls back.");
 /** The View submenu (and the button beside the Main menu) for how the editor uses the screen. */
 const SCREEN_MENU_LABEL = "Screen";
 const SCREEN_TIP = tip(SCREEN_MENU_LABEL, undefined, "Zen mode and full screen");
-/** Groups that stay on screen in zen mode (the leading and trailing bars keep a few controls each). */
+/** Groups that stay on screen in zen mode (the leading bar and Quick actions keep a few controls each). */
 const ZEN_KEEP = ".host-controls, .timeline.context-only, .exit-zen";
 /** A group within this distance of an edge docks against it (corners touch two). */
 const ZEN_TOUCHING = 16;
@@ -415,7 +415,7 @@ export class Workspace {
     e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": "Tool options" }, e.toolOptionsTrigger, e.nativeOptions, e.hostOptions);
     e.optionsMore = toolOptionsButton("float options-more");
 
-    // Trailing group: panels and the one primary action.
+    // Quick actions: panel shortcuts, Export and Fit, plus host Save and Close.
     e.panelsBtn = iconBtn("more", PANELS_MENU_LABEL, tip(PANELS_MENU_LABEL, undefined, "Choose which panels are visible"), undefined, { "aria-haspopup": "menu" });
     this.bindPopoverButton(e.panelsBtn, () => this.menu(e.panelsBtn, this.panelVisibilityItems("toolbar"), "below"));
     const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
@@ -434,7 +434,7 @@ export class Workspace {
     e.redo.classList.add("opt2");
     e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
     e.toolbarFit.hidden = true;
-    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
+    const quickActions = h("div", { class: "float bar quick-actions", role: "toolbar", "aria-label": QUICK_ACTIONS_PANEL.label }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
@@ -593,7 +593,7 @@ export class Workspace {
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
     e.recoveryNotice = this.recoveryToast.element;
     e.feedback = h("div", { class: "feedback toast-lane" }, e.hostStatus, e.notice, e.recoveryNotice);
-    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalZen, ...e.zenHandles, e.live, e.hostStatusLive, e.tip);
+    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, quickActions, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalZen, ...e.zenHandles, e.live, e.hostStatusLive, e.tip);
     for (const toolbar of TOOLBARS) this.registerPanel(toolbar);
     this.registerPanel({
       ...LAYERS_PANEL,
@@ -716,7 +716,7 @@ export class Workspace {
         // The side bars rest as their kept controls only.
         const kept = [...el.querySelectorAll<HTMLElement>(":scope > :is(.doc-btn, .zen-btn, .save-btn, .close-btn)")]
           .filter((child) => child.offsetWidth).map((child) => child.getBoundingClientRect());
-        if (!kept.length || !el.matches(".bar.lead, .bar.trail")) continue;
+        if (!kept.length || !el.matches(".bar.lead, .bar.quick-actions")) continue;
         const r = el.getBoundingClientRect();
         const pad = (r.height - kept[0]!.height) / 2;
         groups.set(el, box(new DOMRect(Math.min(...kept.map((k) => k.left)) - pad, r.top,
@@ -1081,15 +1081,15 @@ export class Workspace {
       return r.left < s.right + gap && s.left < r.right + gap && r.top < s.bottom && s.top < r.bottom;
     };
     const lead = app.querySelector<HTMLElement>(".bar.lead")!;
-    const trail = app.querySelector<HTMLElement>(".bar.trail")!;
+    const quickActions = app.querySelector<HTMLElement>(".bar.quick-actions")!;
     for (const cls of ["zen-tight", "tight", "tighter", "tightest", "save-compact", "tiniest"]) {
-      if (!hit(lead, trail)) break;
+      if (!hit(lead, quickActions)) break;
       app.classList.add(cls);
     }
     const save = e.saveBtn;
-    if (save && !save.hidden && hit(lead, trail)) {
-      const room = trail.getBoundingClientRect().right - lead.getBoundingClientRect().right - gap;
-      const otherWidth = trail.offsetWidth - save.offsetWidth;
+    if (save && !save.hidden && hit(lead, quickActions)) {
+      const room = quickActions.getBoundingClientRect().right - lead.getBoundingClientRect().right - gap;
+      const otherWidth = quickActions.offsetWidth - save.offsetWidth;
       app.style.setProperty("--pixiful-save-max", px(Math.floor(room - otherWidth - 1)));
       app.classList.add("save-wrap");
     }
@@ -1099,8 +1099,8 @@ export class Workspace {
     hostBar.style.removeProperty("top");
     const hostTop = !!hostBar.offsetHeight;
     const hostBounds = hostBar.getBoundingClientRect();
-    const sidesBottom = bottomOf(lead, trail);
-    if (hostTop && (hit(hostBar, lead) || hit(hostBar, trail))) {
+    const sidesBottom = bottomOf(lead, quickActions);
+    if (hostTop && (hit(hostBar, lead) || hit(hostBar, quickActions))) {
       hostBar.style.top = px(sidesBottom + gap);
     }
     const protectTopControls = (bottom: number) => {
@@ -1113,7 +1113,7 @@ export class Workspace {
       const height = ctx.offsetHeight;
       if (!width || !height) return false;
       const bounds = this.chromeBounds();
-      const obstacles = [lead, trail].filter((bar) => bar.offsetWidth).map((bar) => {
+      const obstacles = [lead, quickActions].filter((bar) => bar.offsetWidth).map((bar) => {
         const rect = bar.getBoundingClientRect();
         return padded({ x0: rect.left - ar.left, y0: rect.top - ar.top, x1: rect.right - ar.left, y1: rect.bottom - ar.top }, 12);
       });
@@ -1148,7 +1148,7 @@ export class Workspace {
 
     if (!compact) {
       gap = 12; // the options capsule keeps the full gutter from its neighbours
-      if ((hit(ctx, lead) || hit(ctx, trail)) && (hostTop || !fitCtxInRow())) {
+      if ((hit(ctx, lead) || hit(ctx, quickActions)) && (hostTop || !fitCtxInRow())) {
         // Not even beside the side groups: icons only, if that fits the top row; else the row below.
         if (!hostTop) app.classList.add("ctx-icons");
         if (hostTop || !fitCtxInRow()) {
@@ -1173,7 +1173,7 @@ export class Workspace {
         const right = ar.width - edge("r");
         if (width && combined <= right - left) {
           const rowLeft = lead.offsetWidth ? lead.getBoundingClientRect().right - ar.left + gap : left;
-          const rowRight = trail.offsetWidth ? trail.getBoundingClientRect().left - ar.left - gap : right;
+          const rowRight = quickActions.offsetWidth ? quickActions.getBoundingClientRect().left - ar.left - gap : right;
           const fitsFirstRow = combined <= rowRight - rowLeft;
           const min = fitsFirstRow ? rowLeft : left;
           const max = (fitsFirstRow ? rowRight : right) - combined;
@@ -1464,7 +1464,7 @@ export class Workspace {
     const group = el.closest<HTMLElement>(".app > .float");
     if (!group || group.matches(ZEN_KEEP) || group.hasAttribute("data-zen-shown")) return false;
     // The side bars keep their zen controls.
-    return !group.matches(".bar.lead, .bar.trail") || !el.closest(".doc-btn, .zen-btn, .save-btn, .close-btn");
+    return !group.matches(".bar.lead, .bar.quick-actions") || !el.closest(".doc-btn, .zen-btn, .save-btn, .close-btn");
   }
 
   /**
@@ -1532,7 +1532,7 @@ export class Workspace {
   /** Each handle sits mid-way along its edge's groups, clear of the controls that stay. */
   private placeZenHandles(): void {
     const origin = this.app.getBoundingClientRect();
-    const kept = [...this.app.querySelectorAll<HTMLElement>(`:scope > :is(${ZEN_KEEP}, .bar.lead, .bar.trail)`)]
+    const kept = [...this.app.querySelectorAll<HTMLElement>(`:scope > :is(${ZEN_KEEP}, .bar.lead, .bar.quick-actions)`)]
       .filter((el) => el.offsetWidth && getComputedStyle(el).visibility !== "hidden")
       .map((el) => el.getBoundingClientRect());
     for (const handle of this.els.zenHandles) {
@@ -1762,7 +1762,7 @@ export class Workspace {
 
   /** The point is on a control zen mode keeps on screen (not one a peek brought back). */
   private zenOverKept(x: number, y: number): boolean {
-    for (const el of this.app.querySelectorAll<HTMLElement>(`:scope > :is(${ZEN_KEEP}), :scope > .bar.lead:not([data-zen-shown]), :scope > .bar.trail:not([data-zen-shown])`)) {
+    for (const el of this.app.querySelectorAll<HTMLElement>(`:scope > :is(${ZEN_KEEP}), :scope > .bar.lead:not([data-zen-shown]), :scope > .bar.quick-actions:not([data-zen-shown])`)) {
       if (!el.offsetWidth || getComputedStyle(el).visibility === "hidden") continue;
       const r = el.getBoundingClientRect();
       if (x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) return true;
@@ -1849,7 +1849,7 @@ export class Workspace {
     if (ev.pointerType === "touch") this.zenTouches.add(ev.pointerId);
     this.dismissZenHint();
     const onControls = target instanceof Element
-      && !!target.closest(".app > [data-zen-shown], .app > :is(.pop, .menu), .zen-handle, .app > :is(.bar.lead, .bar.trail, " + ZEN_KEEP + ")");
+      && !!target.closest(".app > [data-zen-shown], .app > :is(.pop, .menu), .zen-handle, .app > :is(.bar.lead, .bar.quick-actions, " + ZEN_KEEP + ")");
     if (onControls) return;
     this.zenArmed = false;
     if (!this.zenPeek.size) return;
@@ -1909,7 +1909,7 @@ export class Workspace {
   private focusZenEdge(edge: ZenEdge): void {
     // Groups that were hidden come first; within the side bars, only what the peek brought back.
     const groups = [...this.zenGroups].filter(([el, edges]) => edges.has(edge) && el.hasAttribute("data-zen-shown")).map(([el]) => el)
-      .sort((a, b) => Number(a.matches(".lead, .trail")) - Number(b.matches(".lead, .trail")));
+      .sort((a, b) => Number(a.matches(".lead, .quick-actions")) - Number(b.matches(".lead, .quick-actions")));
     for (const el of groups) {
       const target = [...el.querySelectorAll<HTMLElement>("button, input, select, [tabindex]")]
         .find((c) => !c.matches(":disabled, [hidden], [tabindex='-1']") && c.getClientRects().length > 0
@@ -4003,7 +4003,7 @@ export class Workspace {
       const { id, label, icon, defaultVisible } = panel.definition;
       // The bar that owns this menu cannot hide itself: its own button (and the
       // menu anchored to it) would disappear. The Main menu stays available.
-      const self = source === "toolbar" && id === OUTPUT_PANEL.id;
+      const self = source === "toolbar" && id === QUICK_ACTIONS_PANEL.id;
       (defaultVisible ? defaultOn : defaultOff).push({
         label,
         icon,

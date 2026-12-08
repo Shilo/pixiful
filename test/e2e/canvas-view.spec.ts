@@ -951,13 +951,13 @@ test.describe("View on compact and embedded editors", () => {
   test("both Panels menus list the default-visible panels first and the toolbar puts Layers before Animate", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    const output = editor.getByRole("toolbar", { name: "Panels and output" });
-    const shortcuts = output.locator("[data-panel-shortcut]");
-    const order = ["Tools", "Tool options", "Colors", "Zoom", "Panels and output", "Layers", "Animate"];
+    const quickActions = editor.getByRole("toolbar", { name: "Quick actions" });
+    const shortcuts = quickActions.locator("[data-panel-shortcut]");
+    const order = ["Tools", "Tool options", "Colors", "Zoom", "Quick actions", "Layers", "Animate"];
     expect(await shortcuts.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))))
       .toEqual(["Layers", "Animate"]);
-    await expect(output.getByRole("button", { name: "Export" })).toHaveText("");
-    const panelsButton = output.getByRole("button", { name: "Panels", exact: true });
+    await expect(quickActions.getByRole("button", { name: "Export" })).toHaveText("");
+    const panelsButton = quickActions.getByRole("button", { name: "Panels", exact: true });
     const menu = editor.getByRole("menu", { name: "Panels", exact: true });
     const rows = menu.getByRole("menuitemcheckbox");
     await panelsButton.click();
@@ -965,7 +965,7 @@ test.describe("View on compact and embedded editors", () => {
     await expect(rows.locator(".menu-label")).toHaveText(order);
     expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-checked"))))
       .toEqual(["true", "true", "true", "true", "true", "false", "false"]);
-    await expect(menu.getByRole("menuitemcheckbox", { name: "Panels and output", exact: true }))
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Quick actions", exact: true }))
       .toHaveAttribute("aria-disabled", "true");
     await menu.getByRole("menuitemcheckbox", { name: "Colors", exact: true }).click();
     await panelsButton.click();
@@ -981,9 +981,9 @@ test.describe("View on compact and embedded editors", () => {
   test("the top-right bar can be hidden only from the Main menu Panels group", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    const output = editor.getByRole("toolbar", { name: "Panels and output" });
-    const panelsButton = output.getByRole("button", { name: "Panels", exact: true });
-    const toggle = editor.getByRole("menuitemcheckbox", { name: "Panels and output", exact: true });
+    const quickActions = editor.getByRole("toolbar", { name: "Quick actions" });
+    const panelsButton = quickActions.getByRole("button", { name: "Panels", exact: true });
+    const toggle = editor.getByRole("menuitemcheckbox", { name: "Quick actions", exact: true });
 
     // Opened from the bar itself the row is disabled: hiding it would remove the
     // button that anchors this very menu.
@@ -992,7 +992,7 @@ test.describe("View on compact and embedded editors", () => {
     await expect(toggle).toHaveAttribute("aria-disabled", "true");
     await expect(toggle).toHaveAccessibleDescription("Use View → Panels in the Main menu to hide this bar.");
     await toggle.press("Enter");
-    await expect(output).toBeVisible();
+    await expect(quickActions).toBeVisible();
     await page.keyboard.press("Escape");
 
     // The Main menu can hide the whole bar, including its Panels button.
@@ -1002,13 +1002,13 @@ test.describe("View on compact and embedded editors", () => {
     await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "false");
-    await expect(output).toBeHidden();
+    await expect(quickActions).toBeHidden();
     await expect(panelsButton).toBeHidden();
 
     // The same submenu brings it back.
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
-    await expect(output).toBeVisible();
+    await expect(quickActions).toBeVisible();
     await expect(panelsButton).toBeVisible();
   });
 

@@ -69,7 +69,7 @@ test.describe("iteration 5", () => {
     expect(await shadow(page).locator("style").count()).toBe(0);
     await page.evaluate(() => document.querySelector("pixiful-editor")!.setAttribute("chrome", "minimal"));
     await expect(shadow(page).locator(".bar.ctx")).toBeVisible();
-    await expect(shadow(page).locator(".bar.trail")).toBeHidden();
+    await expect(shadow(page).locator(".bar.quick-actions")).toBeHidden();
   });
 
   test("research: New frame is blank, Duplicate frame copies", async ({ page }) => {
