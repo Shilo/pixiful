@@ -60,8 +60,8 @@ test("Save offers Aseprite first for an Aseprite file and writes the format of t
     w.pickerCalls = [];
     w.written = [];
     Object.defineProperty(window, "showSaveFilePicker", {
-      value: async (opts: { suggestedName: string; types: Array<{ description: string }> }) => {
-        w.pickerCalls.push({ name: opts.suggestedName, types: opts.types.map((t) => t.description) });
+      value: async (opts: { suggestedName: string; types: Array<{ description: string; accept: Record<string, string[]> }> }) => {
+        w.pickerCalls.push({ name: opts.suggestedName, types: opts.types.map((t) => t.description), accept: opts.types.map((t) => t.accept) });
         return {
           name: opts.suggestedName,
           createWritable: async () => ({
@@ -80,7 +80,11 @@ test("Save offers Aseprite first for an Aseprite file and writes the format of t
     const w = window as unknown as { pickerCalls: unknown[]; written: number[][] };
     return { pickerCalls: w.pickerCalls, written: w.written };
   });
-  expect(pickerCalls).toEqual([{ name: "linked-tags-slices.aseprite", types: ["Aseprite sprite", "Pixiful project"] }]);
+  expect(pickerCalls).toEqual([{
+    name: "linked-tags-slices.aseprite",
+    types: ["Aseprite sprite", "Pixiful project"],
+    accept: [{ "application/x-aseprite": [".aseprite", ".ase"] }, { "application/vnd.pixiful+json": [".pixiful", ".pxproj"] }],
+  }]);
   // Aseprite's magic number (0xA5E0) at byte 4.
   expect(written[0]!.slice(4)).toEqual([0xe0, 0xa5]);
   await expectNoErrors(errors);

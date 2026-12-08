@@ -85,7 +85,7 @@ The back parts in `walk-1` and `walk-2` start with identical RGBA.
   - invalidates old ids and tokens;
   - cancels any gesture;
   - starts a new history.
-- The project file format and its id remapping are unchanged. Host keys are not stored in `.pxproj`.
+- The project file format and its id remapping are unchanged. Host keys are not stored in `.pixiful` project files.
 
 ### 4.2 State and events
 

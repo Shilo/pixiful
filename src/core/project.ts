@@ -16,8 +16,10 @@ import { stableBytes } from "./buffer-share.js";
 export const PROJECT_FORMAT = "pixel-editor-project";
 /** Version 2 adds layer blend modes and imported-file origins; files without them are still written as version 1. */
 export const PROJECT_VERSION = 2;
+/** The Blob type of a saved project. Hosts read it as JSON, so it stays generic. */
 export const PROJECT_MIME = "application/json";
-export const PROJECT_EXTENSION = ".pxproj";
+export { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE, titleFromFileName } from "./project-file.js";
+
 
 export interface ProjectFile {
   format: typeof PROJECT_FORMAT;

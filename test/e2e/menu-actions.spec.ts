@@ -1,4 +1,4 @@
-import { copyFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { click, expectNoErrors, openApp, pixelAt, shadow } from "./helpers.js";
 
@@ -42,8 +42,8 @@ test("file and drawing commands create, rename, resize, save, reopen and export"
   const saved = page.waitForEvent("download");
   await item(page, "Save project").click();
   const project = await saved;
-  expect(project.suggestedFilename()).toBe("Menu-sketch.pxproj");
-  const path = info.outputPath("Reopened-sketch.pxproj");
+  expect(project.suggestedFilename()).toBe("Menu-sketch.pixiful");
+  const path = info.outputPath("Reopened-sketch.pixiful");
   await copyFile(await project.path(), path);
   await main(page);
   const open = page.waitForEvent("filechooser");
@@ -59,6 +59,52 @@ test("file and drawing commands create, rename, resize, save, reopen and export"
   const exported = page.waitForEvent("download");
   await exportDialog.getByRole("button", { name: "Download" }).click();
   expect((await exported).suggestedFilename()).toBe("Reopened-sketch.png");
+  await expectNoErrors(errors);
+});
+
+test("Export downloads a .pixiful project that reopens, and older .pxproj projects still open", async ({ page, browserName }, info) => {
+  await enableFileInjection(page, browserName);
+  const { errors } = await openApp(page);
+  const editor = shadow(page);
+  await main(page, "New…");
+  const newDrawing = editor.getByRole("dialog", { name: "New drawing" });
+  await newDrawing.getByRole("button", { name: "16 × 16" }).click();
+  await newDrawing.getByRole("button", { name: "Create" }).click();
+  await click(page, 3, 4);
+  await main(page, "Export…");
+  const exportDialog = editor.getByRole("dialog", { name: "Export" });
+  const format = exportDialog.getByRole("combobox", { name: "Format" });
+  await expect(format.getByRole("option", { name: "Pixiful project (.pixiful)" })).toHaveCount(1);
+  await format.selectOption("pixiful");
+  // A project keeps the drawing at its own size: no scale applies.
+  await expect(exportDialog.getByRole("radiogroup", { name: "Scale" })).toBeHidden();
+  await exportDialog.getByRole("textbox", { name: "File name" }).fill("Exported-project");
+  const exported = page.waitForEvent("download");
+  await exportDialog.getByRole("button", { name: "Download" }).click();
+  const project = await exported;
+  expect(project.suggestedFilename()).toBe("Exported-project.pixiful");
+  expect(JSON.parse(await readFile(await project.path(), "utf8")).format).toBe("pixel-editor-project");
+  const path = info.outputPath("Exported-project.pixiful");
+  await copyFile(await project.path(), path);
+  // Undo the dot, so only the opened project can bring it back.
+  await main(page, "Edit");
+  await editor.getByRole("menuitem", { name: /^Undo/ }).click();
+  expect((await pixelAt(page, 3, 4))[3]).toBe(0);
+  await main(page);
+  let chooser = page.waitForEvent("filechooser");
+  await item(page, "Open…").click();
+  await (await chooser).setFiles(path);
+  await expect(page).toHaveTitle(/Exported-project · Pixiful/);
+  expect((await pixelAt(page, 3, 4))[3]).toBe(255);
+  // A project saved before .pixiful keeps opening, and its name loses the old extension.
+  const legacy = info.outputPath("Older-project.pxproj");
+  await copyFile(path, legacy);
+  await main(page);
+  chooser = page.waitForEvent("filechooser");
+  await item(page, "Open…").click();
+  await (await chooser).setFiles(legacy);
+  await expect(page).toHaveTitle(/Older-project · Pixiful/);
+  expect((await pixelAt(page, 3, 4))[3]).toBe(255);
   await expectNoErrors(errors);
 });
 

@@ -20,6 +20,8 @@ Project files from `pixiful/core`:
 | `serializeProject(doc)` | The project as a `ProjectFile` object. |
 | `projectToJSON(doc)` | The project as one JSON string. |
 | `projectToBlob(doc)` | The same bytes as `projectToJSON`, as an `application/json` Blob built from parts, so a large project never exists as one string. `getProject()` and Save use it. |
+
+Project files are saved as `.pixiful` (`PROJECT_EXTENSION`); files from earlier versions use `.pxproj` (`LEGACY_PROJECT_EXTENSIONS`) and still open. `PROJECT_FILE_NAME` matches both. The installed app and save pickers register the media type `application/vnd.pixiful+json` (`PROJECT_FILE_TYPE`), while the Blob stays `application/json` (`PROJECT_MIME`) for hosts that read it.
 | `deserializeProject(input, { history? })` | A `PixelDocument` from a JSON string or a parsed `ProjectFile`. Rejects with `ProjectFormatError` naming the first damaged cel in file order. |
 
 The writers compress cels a few at a time and yield to the event loop, and large cels compress in workers (loading inflates them the same way). A worker that fails for a reason other than the data, or doesn't answer within 30 s plus 1 s per MiB of the cel, is stopped and its cels run on the main thread, so these promises always settle; after a missed deadline, workers stay off for the rest of the page. The writers copy the document's cels when called, so the file holds the document as it was at that moment even if it is edited while the promise is pending.
@@ -138,7 +140,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `onSave` | `(r: SaveResult) => void \| Promise<void>` | — (button hidden without it) |
 | `onSaveStart` | `() => void` | — called synchronously when a user-initiated save starts, inside the click's user activation (e.g. to open `showSaveFilePicker`) |
 | `saveButton` | `boolean` | `true` — show the Save button when `onSave` is set; ⌘/Ctrl+S and the Document menu still save |
-| `projectDownload` | `boolean` | `true` — show "Download project file" in Main when the host supplies `onSave` and allows export |
+| `projectDownload` | `boolean` | `true` — show "Download project file" in Main when the host supplies `onSave` and allows export. It controls only that menu row: the Export dialog offers a Pixiful project and an Aseprite sprite for every document that is not host-owned while the `export` policy allows it. |
 | `fullscreen` | `"editor" \| "page" \| false` | `"editor"` — Enter/Exit full screen in Main → View fills the editor element; `"page"` fills the whole page (the standalone app); `false` leaves the row out. Shown only where the browser allows full screen (not iPhone Safari, nor an iframe without `allow="fullscreen"`). In F11 browser full screen the row reads Exit full screen and names the key, because pages cannot leave it. Chromium asks to hold Esc to leave page full screen, so Esc still closes menus |
 | `imageDownload` | `{ prepare(signal): HostImageDownload \| Promise<HostImageDownload> }` | Opt in to preview and download one host-supplied image from the interactive Export command. Set before mounting. |
 | `documentMenuItems` | `() => Array<{ label, run, disabled?, section?, icon? }>` | — extra main-menu rows, read each time the menu opens. Use `section: "app"` for Help submenu actions. An omitted icon uses the ellipsis. |

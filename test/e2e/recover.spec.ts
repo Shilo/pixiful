@@ -189,7 +189,7 @@ for (const unsaved of [true, false]) {
     await editor.getByRole("menuitem", { name: "Save project" }).click();
     const projectFile = await download;
     // Linux WebKit replaces spaces in suggested download filenames.
-    expect(projectFile.suggestedFilename()).toMatch(/^Latest[ _]drawing\.pxproj$/);
+    expect(projectFile.suggestedFilename()).toMatch(/^Latest[ _]drawing\.pixiful$/);
     expect(await projectFile.failure()).toBeNull();
     await expect(page).toHaveTitle("Latest drawing · Pixiful");
     expect(await preventsClose()).toBe(false);

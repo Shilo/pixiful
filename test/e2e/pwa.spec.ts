@@ -4,6 +4,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { writeOfflineWorker } from "../../app/pwa-build.js";
+import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_TYPE } from "../../src/core/project-file.js";
 import { APP, click, pixelAt } from "./helpers.js";
 
 async function waitForControl(page: Page, url: string) {
@@ -138,7 +139,8 @@ test("installs under the Pages subpath with file handling, and opens and exports
   expect(manifest.icons.map((icon: { sizes: string; purpose: string }) => [icon.sizes, icon.purpose])).toEqual([
     ["192x192", "any"], ["512x512", "any"], ["512x512", "maskable"],
   ]);
-  expect(Object.values(manifest.handlers[0].accept).flat()).toEqual([".pxproj", ".png", ".gif", ".jpg", ".jpeg", ".webp", ".aseprite", ".ase"]);
+  expect(Object.values(manifest.handlers[0].accept).flat()).toEqual([".pixiful", ".pxproj", ".png", ".gif", ".jpg", ".jpeg", ".webp", ".aseprite", ".ase"]);
+  expect(manifest.handlers[0].accept[PROJECT_FILE_TYPE]).toEqual([PROJECT_EXTENSION, ...LEGACY_PROJECT_EXTENSIONS]);
   await context.setOffline(true);
   const offline = await context.newPage();
   await offline.goto(page.url());
@@ -438,3 +440,42 @@ test("files opened with the installed app open in the editor", async ({ page, br
     return info && `${info.width}x${info.height} ${info.title}`;
   })).toBe("3x2 tiny-sprite");
 });
+
+for (const name of ["Opened-project.pixiful", "Older-project.pxproj"]) {
+  test(`a ${name.slice(name.lastIndexOf("."))} project opened with the installed app opens, and Save writes back to it`, async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "Only Chromium browsers open files with installed web apps (File Handling API).");
+    const project = readFileSync(resolve(import.meta.dirname, "../fixtures/project/v1-before-codec.pxproj"), "utf8");
+    await page.addInitScript(({ name, project }) => {
+      const w = window as unknown as { pickerCalls: number; written: string[] };
+      w.pickerCalls = 0;
+      w.written = [];
+      Object.defineProperty(window, "showSaveFilePicker", { value: async () => void w.pickerCalls++ });
+      const handle = {
+        name,
+        getFile: async () => new File([project], name),
+        createWritable: async () => ({ write: async (b: Blob) => void w.written.push(await b.text()), close: async () => {} }),
+      };
+      Object.defineProperty(window, "launchQueue", {
+        configurable: true,
+        value: { setConsumer: (consumer: (params: object) => void) => consumer({ files: [handle] }) },
+      });
+    }, { name, project });
+    await page.goto(APP);
+    await ready(page);
+    const title = name.slice(0, name.lastIndexOf("."));
+    await expect.poll(() => page.evaluate(() => {
+      const info = (document.querySelector("pixiful-editor") as unknown as { info: { width: number; height: number; title: string } | null }).info;
+      return info && `${info.width}x${info.height} ${info.title}`;
+    })).toBe(`13x7 ${title}`);
+    await click(page, 1, 1);
+    await page.keyboard.press("Control+s");
+    await expect.poll(() => page.evaluate(() => (window as unknown as { written: string[] }).written.length)).toBe(1);
+    const { pickerCalls, written } = await page.evaluate(() => {
+      const w = window as unknown as { pickerCalls: number; written: string[] };
+      return { pickerCalls: w.pickerCalls, written: w.written };
+    });
+    // The opened file is the save target: no picker, and the project format is written into it.
+    expect(pickerCalls).toBe(0);
+    expect(JSON.parse(written[0]!).format).toBe("pixel-editor-project");
+  });
+}
