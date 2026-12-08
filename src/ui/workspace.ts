@@ -11,7 +11,7 @@ import { ALL_PARTS, Part, partsForChange } from "./render-plan.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
-import { ANIMATE_PANEL, LAYERS_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
+import { ANIMATE_PANEL, CLOSE_BAR, endBar, LAYERS_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { standaloneToastLanes, Toast } from "./toast.js";
@@ -37,6 +37,7 @@ import * as FramesPanel from "./frames-panel.js";
 import * as Thumbnails from "./thumbnails.js";
 import * as Layout from "./layout.js";
 import * as HostTools from "./host-tools.js";
+import * as Close from "./close.js";
 import * as Zen from "./zen.js";
 import * as AiTool from "./ai-tool.js";
 import { watchPageLeave } from "./page-leave.js";
@@ -65,9 +66,9 @@ export class Workspace {
     options: HTMLDivElement;
     nativeOptions: HTMLDivElement;
     hostOptions: HTMLDivElement;
-    saveText: HTMLSpanElement;
-    saveCompactText: HTMLSpanElement;
+    saveGlyph: HTMLSpanElement;
     saveIndicator: HTMLSpanElement;
+    closeBar: HTMLDivElement | null;
     hostControls: HTMLDivElement;
     timelineControls: HTMLDivElement;
     toolbarFit: HTMLButtonElement;
@@ -232,26 +233,25 @@ export class Workspace {
     e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": "Tool options" }, e.toolOptionsTrigger, e.nativeOptions, e.hostOptions);
     e.optionsMore = toolOptionsButton("float options-more");
 
-    // Quick actions: panel shortcuts, Export and Fit, plus host Save and Close.
+    // Quick actions: panel shortcuts, Export, a host's Fit, and Save, the primary action.
     e.panelsBtn = iconBtn("more", PANELS_MENU_LABEL, tip(PANELS_MENU_LABEL, undefined, "Choose which panels are visible"), undefined, { "aria-haspopup": "menu" });
     Popovers.bindPopoverButton(this, e.panelsBtn, () => Popovers.menu(this, e.panelsBtn, MainMenu.panelVisibilityItems(this, "toolbar"), "below"));
-    const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
-    // Export is the standalone editor's primary action, but only once there is something to export.
-    e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => LazyDialogs.openExportDialog(this), { class: hostSaves ? "icon" : "icon export-btn" });
-    // Always built: shown by the `onSave` option (standalone hosts) or by the host controller's
-    // setSaveControl() in a host session, where it requests the host's save.
-    e.saveText = h("span", { class: "save-text" }, this.opts.saveLabel ?? "Save");
-    e.saveCompactText = h("span", { class: "save-compact-text", hidden: true });
+    e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => LazyDialogs.openExportDialog(this), { class: "icon export-btn" });
+    // Save keeps its place right of Export. Its label is the accessible name and tooltip; the
+    // indicator replaces the glyph while a save is pending, saved or failed.
+    e.saveGlyph = h("span", { class: "save-glyph", "aria-hidden": "true", html: icon("save") });
     e.saveIndicator = h("span", { class: "save-indicator", hidden: true, "aria-hidden": "true" });
-    e.saveBtn = h("button", { type: "button", class: "primary save-btn", hidden: !hostSaves, onclick: () => void FileIO.save(this) }, e.saveText, e.saveCompactText, e.saveIndicator);
-    const closeLabel = this.opts.closeLabel ?? "Close editor";
-    const closeBtn = this.opts.onClose ? iconBtn("close", closeLabel, closeLabel.replaceAll("|", "/"), () => this.opts.onClose?.(), { class: "icon close-btn" }) : null;
+    e.saveBtn = h("button", { type: "button", class: "icon primary save-btn", hidden: true, onclick: () => void FileIO.save(this) }, e.saveGlyph, e.saveIndicator);
     // When space is tight, panel shortcuts yield to the shared Panels menu.
-    if (hostSaves) e.exportBtn.classList.add("opt");
     e.redo.classList.add("opt2");
     e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
     e.toolbarFit.hidden = true;
-    const quickActions = h("div", { class: "float bar quick-actions", role: "toolbar", "aria-label": QUICK_ACTIONS_PANEL.label }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
+    const quickActions = h("div", { class: "float bar quick-actions", role: "toolbar", "aria-label": QUICK_ACTIONS_PANEL.label }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn);
+    // Close sits alone in an end bar right of Quick actions, apart from Save, so it is hard to hit by mistake.
+    const closeLabel = this.opts.closeLabel ?? "Close Pixiful";
+    e.closeBar = this.opts.onClose
+      ? endBar(CLOSE_BAR, iconBtn("close", closeLabel, closeLabel.replaceAll("|", "/"), () => void Close.requestClose(this), { class: "icon close-btn" }))
+      : null;
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
@@ -397,7 +397,7 @@ export class Workspace {
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
     e.recoveryNotice = this.recoveryToast.element;
     e.feedback = h("div", { class: "feedback toast-lane" }, e.hostStatus, e.notice, e.recoveryNotice);
-    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, quickActions, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalZen, ...e.zenHandles, e.live, e.hostStatusLive, e.tip);
+    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, quickActions, ...(e.closeBar ? [e.closeBar] : []), e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalZen, ...e.zenHandles, e.live, e.hostStatusLive, e.tip);
     for (const toolbar of TOOLBARS) this.registerPanel(toolbar);
     this.registerPanel({
       ...LAYERS_PANEL,
@@ -694,7 +694,7 @@ export class Workspace {
     Tooltips.bindTips(this);
   }
 
-  /** True once the document holds any pixels (it decides whether Export is the primary action). */
+  /** True once the document holds any pixels (the first-run cue then steps back). */
   hasArt = false;
   /** True once this document has had something to undo or redo (Undo and Redo are then on screen). */
   hasHistory = false;
@@ -789,8 +789,6 @@ export class Workspace {
     setAttr(e.docBtn, "aria-label", `Main menu: ${this.title}${ed.dirty ? " (unsaved changes)" : ""}`);
     setTip(e.docBtn, tip(this.title, undefined, ed.doc.can("replaceDocument") ? (ed.dirty ? "Not saved yet · new, open, save and resize" : "New, open, save and resize") : "Editor commands and recovery"));
     if (this.recoveryAttention) setAttr(e.docBtn, "aria-description", this.recoveryAttention);
-    // Export becomes the filled primary button once there is something to export.
-    if (e.exportBtn.classList.contains("export-btn")) toggleClass(e.exportBtn, "primary", this.hasArt && !this.saveShown);
     // File actions follow the host policy: an action the policy refuses is not offered.
     setProp(e.exportBtn, "hidden", !this.canOpenExport);
     for (const control of this.app.querySelectorAll<HTMLElement>("[data-requires]")) {
@@ -1194,9 +1192,25 @@ export class Workspace {
   hostSaveStatus: "idle" | "saving" | "saved" | "error" = "idle";
   hostSaveMessage = "";
 
+  /**
+   * Save is always offered unless turned off (`saveButton: false`, setSaveControl({ visible: false })):
+   * a host session's Save requests the host's save, `onSave` hands over the result, and otherwise
+   * Save downloads the project file unless the host turned project files off (`projectDownload: false`).
+   */
   get saveShown(): boolean {
     if (this.hostSaveControl) return this.hostSaveControl.visible;
-    return !!this.opts.onSave && this.opts.saveButton !== false;
+    if (this.opts.saveButton === false) return false;
+    return !!this.editor.doc.host || !!this.opts.onSave || this.opts.projectDownload !== false;
+  }
+
+  /** The open "Save changes before closing?" prompt, if any (Close.requestClose). */
+  closePrompt: Promise<boolean> | null = null;
+  /** Told each host save state (setSaveState), e.g. by a close waiting for the host's save. */
+  readonly hostSaveListeners = new Set<(status: "idle" | "saving" | "saved" | "error") => void>();
+
+  /** Closes through `onClose`, first asking to save unsaved work. Resolves true when it closed. */
+  requestClose(): Promise<boolean> {
+    return Close.requestClose(this);
   }
 
   get saveLabel(): string {

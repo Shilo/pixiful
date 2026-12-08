@@ -1092,7 +1092,7 @@ test.describe("native host chrome", () => {
         await page.evaluate(() => {
           const { controller } = window.nativeChrome;
           controller.setSaveState({ status: "idle" });
-          controller.setSaveControl({ label: "Save changes", compactLabel: "Save", feedback: "button" });
+          controller.setSaveControl({ label: "Save changes", feedback: "button" });
         });
         await expect(notice).toBeHidden({ timeout: 8000 });
         const withSaveIndicator = await geometry();
@@ -1107,12 +1107,12 @@ test.describe("native host chrome", () => {
         }, selector);
         const indicator = save.locator(".save-indicator");
         await expect(indicator).toBeHidden();
-        expect(await centered(".save-text, .save-compact-text")).toBeLessThan(1);
+        expect(await centered(".save-glyph > svg")).toBeLessThan(1);
         for (const state of ["saving", "saved", "error"] as const) {
           const description = state === "saving" ? "Saving…" : state === "saved" ? "Saved" : saveError;
           await page.evaluate(({ state, description }) => {
             window.nativeChrome.controller.setSaveControl({
-              label: "Save changes", compactLabel: "Save", feedback: "button", detail: "Recovery draft available.",
+              label: "Save changes", feedback: "button", detail: "Recovery draft available.",
             });
             window.nativeChrome.controller.setSaveState({ status: state, message: description });
           }, { state, description });
@@ -1120,6 +1120,7 @@ test.describe("native host chrome", () => {
           await expect(save).toHaveAttribute("aria-busy", String(state === "saving"));
           await expect(indicator).toBeVisible();
           expect(await centered(".save-indicator")).toBeLessThan(1);
+          await expect(save.locator(".save-glyph > svg")).toBeHidden();
           await expect(notice).toBeHidden();
           expect(await geometry()).toEqual(withSaveIndicator);
         }
@@ -1405,7 +1406,7 @@ test.describe("native host chrome", () => {
       expect(await nativeChromeCalls(page)).toEqual(["mirror"]);
     });
 
-    test("the German compact Save keeps the full action name and tooltip", async ({ page }) => {
+    test("a long German Save label stays the icon's full name and tooltip", async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 568 });
       const editor = await openNativeChrome(page);
       const label = "In „Der Wanderer mit dem sehr langen Namen und dem Stahlschwert“ speichern";
@@ -1413,8 +1414,8 @@ test.describe("native host chrome", () => {
         window.nativeChrome.controller.setSaveControl({ label, compactLabel: "Speichern" });
       }, label);
       const save = editor.getByRole("button", { name: label, exact: true });
-      await expect(save.getByText("Speichern", { exact: true })).toBeVisible();
-      await expect(save.getByText(label, { exact: true })).toBeHidden();
+      await expect(save.locator(".save-glyph > svg")).toBeVisible();
+      expect((await save.boundingBox())!.width).toBeLessThan(60);
       await expect(save).toHaveAttribute("data-tip", new RegExp("^" + label));
       await expect(save).toBeInViewport({ ratio: 1 });
       await save.tap();

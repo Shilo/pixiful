@@ -9,6 +9,20 @@ export const LAYERS_PANEL = { id: "layers", label: "Layers", icon: "layers" } as
 export const QUICK_ACTIONS_PANEL = { id: "quick-actions", label: "Quick actions", icon: "panelTop" } as const;
 export const PANELS_MENU_LABEL = "Panels";
 
+/**
+ * An end bar: a small fixed group at the top-right end of the window, right of Quick actions,
+ * kept apart so its actions are hard to hit by mistake. Layout places end bars from the right
+ * edge in DOM order and moves Quick actions left of them; zen mode keeps them on screen. Not in
+ * the Panels menu: a host that offers one needs it reachable.
+ */
+export interface EndBarDefinition { readonly id: string }
+export const CLOSE_BAR: EndBarDefinition = { id: "close" };
+
+/** Its buttons carry their own (host-localized) names, so the bar adds no group name of its own. */
+export function endBar(definition: EndBarDefinition, ...children: HTMLElement[]): HTMLDivElement {
+  return h("div", { class: "float bar end-bar", "data-end-bar": definition.id }, ...children);
+}
+
 export const TOOLBARS = [
   { kind: "toolbar", id: "tools", label: "Tools", icon: "pencil", defaultVisible: true },
   { kind: "toolbar", id: "options", label: "Tool options", icon: "sliders", defaultVisible: true },

@@ -110,14 +110,12 @@ export function editImage(source?: ImageSource, options: Omit<PixelEditorOptions
       onSave: (result) => {
         queueMicrotask(() => finish(result));
       },
-      onClose: () => {
-        if (el.dirty && !window.confirm("Close without saving your changes?")) return;
-        finish(null);
-      },
+      // The editor asks to save first when there are unsaved changes.
+      onClose: () => finish(null),
     };
     dialog.addEventListener("cancel", (e) => {
       e.preventDefault();
-      el.options.onClose?.();
+      void el.requestClose();
     });
     dialog.append(el);
     document.body.append(dialog);

@@ -251,6 +251,15 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     return (await this.workspace()).save();
   }
 
+  /**
+   * Closes the editor through `onClose` (or the `close` event of `closable`), first asking to save
+   * when there are unsaved changes, exactly like the Close button. Use it for the host's own exits,
+   * such as Escape on a modal. Resolves true when it closed, false when the user kept editing.
+   */
+  async requestClose(): Promise<boolean> {
+    return (await this.workspace()).requestClose();
+  }
+
   /** Clears the unsaved-changes flag, e.g. after the host persisted `getProject()`. */
   markSaved(): void {
     this.ws?.editor.markSaved();

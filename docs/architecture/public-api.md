@@ -73,8 +73,8 @@ Creates a `<pixiful-editor>` filling the container (give the container a height)
 | `name` | Document title (shown in the bar, used for file names). |
 | `theme` | `dark` (default), `light`, or `auto` (follows `prefers-color-scheme`). |
 | `chrome` | `full` (default), `minimal` (canvas, tools, tool options and zoom; no document, layers or export bars), `none` (canvas only — drive it with the API). |
-| `save-label` | Shows a save button with this label and enables the `save` event. |
-| `closable` | Shows a close button that fires `close`. |
+| `save-label` | Names the Save button (its accessible name and tooltip) and enables the `save` event. |
+| `closable` | Shows a Close button, in its own bar right of Quick actions, that fires `close` (after asking to save unsaved changes). Off by default. |
 
 ### Properties and methods
 
@@ -90,6 +90,7 @@ Creates a `<pixiful-editor>` filling the container (give the container a height)
 | `save()` | Runs the save flow; resolves `true` on success. |
 | `markSaved()` | Clears the unsaved flag (e.g. after you persisted `getProject()` yourself). |
 | `markUnsaved()` | Marks a loaded snapshot as needing a save without adding an undo step. |
+| `requestClose()` | Closes through `onClose` like the Close button, asking to save unsaved changes first. Use it for the host's own exits (Escape on a modal). Resolves `true` when it closed. In a host session, Save there waits for `acknowledgeSaved()`; `setSaveState({ status: "error" })` keeps the editor open. |
 | `refreshRecoveryAttention()` | Updates the recovery badges and passive notice after host recovery metadata changes. |
 | `dirty` | `true` when there are unsaved changes. |
 | `info` | `{ width, height, layers, frames, dirty, title, format }` or `null` before ready. `format` is `aseprite` after opening an Aseprite file, otherwise `pixiful`. |
@@ -116,7 +117,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `dirtychange` | `{ dirty: boolean }` | Unsaved flag flipped. |
 | `documentchange` | — | The document was replaced (new, open, project load). |
 | `persistrequest` | `{ reason: "hidden" \| "pagehide" \| "freeze" }` | The page is being hidden, unloaded (or stored in the back/forward cache) or frozen while the document has unsaved changes (`dirty`). Store the work now instead of after a debounce, which a hidden or frozen page may never reach: start the write (for example from `getProject()` or the controller's `capture()`) without waiting for it. Sent synchronously from the browser's event, once per departure: again only after the page shows again, or when the work changed since. A host that marks its saves (`markSaved()`, `acknowledgeSaved()`) gets it only while something is unsaved. |
-| `close` | — | Close button pressed (`closable`). |
+| `close` | — | The user closed the editor (`closable`): Close, or `requestClose()`, after any unsaved-changes prompt was answered. |
 | `error` | the error | The editor chunk failed to load, or the initial `image`/`project` could not be opened (`ready` rejects with the same error). |
 
 ## 4. Options — `PixelEditorOptions`
@@ -134,17 +135,17 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `displayVersion` | `string` | `pixifulVersion` — version shown in Help |
 | `hostBuildDetails` | `readonly string[]` | — optional public build details appended when copying the version in Help |
 | `hostBuildDetailsPosition` | `"before" \| "after"` | `"after"` — where to place the host lines when copying Help details |
-| `saveLabel` | `string` | `"Save"` |
-| `onSave` | `(r: SaveResult) => void \| Promise<void>` | — (button hidden without it) |
+| `saveLabel` | `string` | `"Save"` with `onSave`, else `"Save project"` (the Save icon's accessible name and tooltip) |
+| `onSave` | `(r: SaveResult) => void \| Promise<void>` | — (without it, Save downloads the project file; `projectDownload: false` then hides the button) |
 | `onSaveStart` | `() => void` | — called synchronously when a user-initiated save starts, inside the click's user activation (e.g. to open `showSaveFilePicker`) |
-| `saveButton` | `boolean` | `true` — show the Save button when `onSave` is set; ⌘/Ctrl+S and the Document menu still save |
-| `projectDownload` | `boolean` | `true` — show "Download project file" in Main when the host supplies `onSave` and allows export |
+| `saveButton` | `boolean` | `true` — show the Save button, the top-right bar's primary icon button, whenever saving is possible (with `onSave`, or as a project download unless `projectDownload` is `false`); in a host session it requests the host's save; ⌘/Ctrl+S and the Document menu still save |
+| `projectDownload` | `boolean` | `true` — show "Download project file" in Main when the host supplies `onSave` and allows export; without `onSave`, `false` also hides the Save button, which would download that file |
 | `fullscreen` | `"editor" \| "page" \| false` | `"editor"` — Enter/Exit full screen in Main → View fills the editor element; `"page"` fills the whole page (the standalone app); `false` leaves the row out. Shown only where the browser allows full screen (not iPhone Safari, nor an iframe without `allow="fullscreen"`). In F11 browser full screen the row reads Exit full screen and names the key, because pages cannot leave it. Chromium asks to hold Esc to leave page full screen, so Esc still closes menus |
 | `imageDownload` | `{ prepare(signal): HostImageDownload \| Promise<HostImageDownload> }` | Opt in to preview and download one host-supplied image from the interactive Export command. Set before mounting. |
 | `documentMenuItems` | `() => Array<{ label, run, disabled?, section?, icon? }>` | — extra main-menu rows, read each time the menu opens. Use `section: "app"` for Help submenu actions. An omitted icon uses the ellipsis. |
 | `recovery` | `RecoveryProvider` | — shared Recover work chooser. Provide cached metadata via `list()` and exact-revision actions via `recover(id)` and optional `discard(id)`. Reject an action when the record changed or current work cannot be protected. Optional `preview(id, signal)` reads a small image for that exact revision. `savedAt` and `locale()` support compact local timestamps. Optional `blocked()` and `discardBlocked()` explain temporary unavailability. `description` adds context above the list, and `labels` overrides displayed strings. To show recovery attention in full chrome, flag eligible unseen entries with `attention`, provide `acknowledge(ids)` to mark the shown revisions as seen, and call `refreshRecoveryAttention()` after updating the host's cached entries. |
-| `onClose` | `() => void` | — (button hidden without it) |
-| `closeLabel` | `string` | `"Close editor"` (accessible name and tooltip) |
+| `onClose` | `() => void` | — (no Close button without it). Close sits alone in its own bar at the top-right edge. With unsaved changes it first asks: Save (closes once the save succeeds), Don't save, or Keep editing; `onClose` runs only when the editor should close. |
+| `closeLabel` | `string` | `"Close Pixiful"` (accessible name and tooltip) |
 | `onChange` | `() => void` | — called after every edit/undo/redo; debounce before heavy work |
 | `onDirtyChange` | `(dirty: boolean) => void` | — |
 | `onDocumentChange` | `() => void` | — called when the document is replaced (new, open, project) |
@@ -247,8 +248,8 @@ ctl.setPolicy({ preset: "fixed-structure", writable: (a) => a.layerId !== ids.la
 | `fit()`, `saveView()`, `restoreView(view)` | Fit, then park and restore target, zoom and pan. |
 | `play()`, `pause()` | Playback moves the display cursor only. Pausing returns to the edit target. |
 | `setOnionSkin(on)` | Shows neighbouring frames faintly under the frame being edited. Off by default; the session keeps the choice across a re-insert. `getState().onionSkin` reports it. |
-| `setSaveControl({ visible?, label?, compactLabel? } or null)` | Shows the editor's own Save button (no `onSave` needed). Supply a localized `compactLabel` for narrow layouts. The full label remains the accessible name and tooltip. In a host session it sends `save-requested`, like Ctrl/⌘+S and the Document menu's Save row. `null` returns to the `onSave` default. Save is refused, with a notice, while a floating block overhangs its piece. |
-| `setSaveState({ status, message? })` | `"saving"` disables Save, shows "Saving…" and stops further requests. `"saved"` and `"error"` show a notice (your message or a default) and enable Save for a retry. `"idle"` resets. A successful `acknowledgeSaved()`, a `load()` and disposal also return it to `"idle"`. |
+| `setSaveControl({ visible?, label?, feedback?, detail? } or null)` | Customizes the editor's own Save button, which a host session shows by default (`visible: false` hides it). Save is an icon button: `label` is its accessible name and tooltip. `compactLabel` is accepted for compatibility and no longer shown. `feedback: "button"` shows saving, saved and failed on the button instead of as notices. In a host session it sends `save-requested`, like Ctrl/⌘+S and the Document menu's Save row. `null` returns to the default. Save is refused, with a notice, while a floating block overhangs its piece. |
+| `setSaveState({ status, message? })` | `"saving"` marks Save `aria-disabled` and busy, shows a spinner on it, names it "Saving…" (with `feedback: "button"` it keeps its label) and stops further requests. `"saved"` and `"error"` show a notice (your message or a default) and enable Save for a retry. `"idle"` resets. A successful `acknowledgeSaved()`, a `load()` and disposal also return it to `"idle"`. |
 | `setDisplay(source or null)`, `invalidateDisplay()` | Show a host picture (`render(frameId)` returning `{ width, height, data }`) instead of the source. The view is read-only by default. An optional `editable(target)` can return `{}` for source coordinates or `{ reflectX: { x, width } }` for horizontal reflection within the target's native bounds. A reflected Eyedropper samples the active source cel. Guide overlays and host gestures use visible coordinates. |
 | `readDisplayCel(address)` | Copy canonical native RGBA for use by a custom renderer, including uncommitted draw and Move previews. Use `readCel()` for committed source pixels. |
 | `addOverlay({ render }, { order })`, `invalidateOverlays()` | Passive drawing on the canvas in a saved context, using `documentToCanvas`. Returns a disposer. |
@@ -265,7 +266,7 @@ the saved document and consulting it in `editable(target)` after reopening.
 
 ### Native host chrome
 
-Use `setHostChrome({ controls, timelineControls, fitLabel, renameLayers, toolOptions, status })` with full chrome. Each property is optional. `controls` appear in the top chrome. `timelineControls` replace the clip label and stay available when playback is collapsed or there is no active clip. Native selects use the longest choice when space allows. Set `renameLayers: false` when the host owns layer names. `fullscreen: { enterLabel, exitLabel }` localizes the Enter/Exit full screen row in Main → View. `paintPalette` overrides the visible paint choices and samples the active cel with the Eyedropper. It does not mutate the document palette or history. A localized `fitLabel` adds a persistent Fit button to the main toolbar. It recenters the artwork and restores fitted zoom, like pressing 0 or double middle-clicking the canvas. Use `onClose` and `setSaveControl()` for the editor's own Close and Save actions.
+Use `setHostChrome({ controls, timelineControls, fitLabel, renameLayers, toolOptions, status })` with full chrome. Each property is optional. `controls` appear in the top chrome. `timelineControls` replace the clip label and stay available when playback is collapsed or there is no active clip. Native selects use the longest choice when space allows. Set `renameLayers: false` when the host owns layer names. `fullscreen: { enterLabel, exitLabel }` localizes the Enter/Exit full screen row in Main → View. `paintPalette` overrides the visible paint choices and samples the active cel with the Eyedropper. It does not mutate the document palette or history. A localized `fitLabel` adds a persistent Fit button to the main toolbar. It recenters the artwork and restores fitted zoom, like pressing 0 or double middle-clicking the canvas. Use `onClose` and `setSaveControl()` for the editor's own Close and Save actions: Save is the primary icon in the top-right bar, and Close sits alone in its own bar at the right edge.
 
 A control is either a native select with `{ id, kind: "select", label, value, options, onChange, disabled? }` or a button with `{ id, kind: "button", label, onClick, disabled?, pressed?, icon? }`. Select options have `{ value, label, disabled? }` and must have unique values. Buttons show their label and can include a stock editor icon (`IconName`). Set `pressed` for a toggle. Use plain text for labels and values.
 

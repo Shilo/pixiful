@@ -49,7 +49,7 @@ test("vanilla JS: editor chunk is lazy; editImage resolves with the saved PNG", 
 test("vanilla JS: closing without saving resolves null", async ({ page }) => {
   await page.goto("vanilla-js/");
   await page.getByRole("button", { name: "Edit avatar" }).click();
-  await page.locator("pixiful-editor").getByRole("button", { name: "Close editor" }).click();
+  await page.locator("pixiful-editor").getByRole("button", { name: "Close Pixiful" }).click();
   await expect(page.locator("#status")).toHaveText("Edit cancelled.");
 });
 

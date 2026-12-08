@@ -922,10 +922,10 @@ test.describe("zen mode on touch", () => {
     // Two edges open at once; each handle closes only its own.
     await top.tap();
     await bottom.tap();
-    await expect(editor.getByRole("button", { name: "Export", exact: true })).toBeVisible();
+    await expect(editor.getByRole("button", { name: "Panels", exact: true })).toBeVisible();
     await expect(rail).toBeVisible();
     await editor.getByRole("button", { name: "Hide the top controls" }).tap();
-    await expect(editor.getByRole("button", { name: "Export", exact: true })).toBeHidden();
+    await expect(editor.getByRole("button", { name: "Panels", exact: true })).toBeHidden();
     await expect(rail).toBeVisible();
     await expect(top).toBeVisible();
     await editor.getByRole("button", { name: "Hide the bottom controls" }).tap();

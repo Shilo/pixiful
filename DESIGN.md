@@ -215,7 +215,7 @@ components:
 
 **Creative North Star: "Pixel paper and a box of colors"**
 
-The artwork rests on a sheet of pixel paper, framed by a full-bleed neutral matte. A few near-opaque groups float above it: tools on the left, the palette at the bottom, the active tool's one main option at the top center, the document top-left, panels and Export top-right, zoom bottom-right. Nothing is docked to an edge. The chrome is colorless, so the only color on screen is the user's palette and their drawing, plus one blue that marks what is selected, focused, or the one action to take (and two signal colors used only as signals: green for a switch that is on, red for danger).
+The artwork rests on a sheet of pixel paper, framed by a full-bleed neutral matte. A few near-opaque groups float above it: tools on the left, the palette at the bottom, the active tool's one main option at the top center, the document top-left, panels, Export and Save top-right (a host's Close in its own capsule beside them), zoom bottom-right. Nothing is docked to an edge. The chrome is colorless, so the only color on screen is the user's palette and their drawing, plus one blue that marks what is selected, focused, or the one action to take (and two signal colors used only as signals: green for a switch that is on, red for danger).
 
 Two words decide every choice:
 
@@ -233,7 +233,7 @@ The world refuses generic SaaS chrome: no cards on cards, no decorative gradient
 - A palette bar: the color well and the palette's swatches are always on screen.
 - Tool options in two levels: the bar shows the tool icon and one main option. The icon opens the full options popover.
 - Floating capsules and a circular tool rail; panels, popovers and dialogs are solid sheets.
-- One system-blue accent in two strengths. Export fills blue only once there is something to export.
+- One system-blue accent in two strengths. Save is the one filled action in the chrome.
 - System font, 13px, hierarchy by weight (400/600), tabular numerals, sentence case, plain words.
 - Lucide line icons at 1.75px stroke.
 - Tooltips with a name, a shortcut and one plain line.
@@ -244,7 +244,7 @@ A near-achromatic chrome in which a single blue carries all meaning. The palette
 
 ### Primary
 - **System Blue (indicator)** (`accent`, light `accent-light`): focus rings (2px outline), the selected-swatch ring, the current-frame ring, the drop-zone dash, the range-slider accent, the mirror guide lines on the canvas. Never behind text.
-- **Deep System Blue (fill)** (`accent-fill`, hover `accent-fill-hover`): every filled "this is selected" state that carries white text or an icon: the active tool, the checked anchor cell, the hovered ruler column, and the primary button (Export once there is art, Save for hosts, a dialog's confirm). White on it clears AA (about 5.5:1).
+- **Deep System Blue (fill)** (`accent-fill`, hover `accent-fill-hover`): every filled "this is selected" state that carries white text or an icon: the active tool, the checked anchor cell, the hovered ruler column, and the primary button (Save in the top-right bar, a dialog's confirm). White on it clears AA (about 5.5:1).
 - **Blue Tint** (`accent-tint`): the selected layer row, the current frame tile, the drop-zone wash, text selection.
 
 ### Secondary
@@ -303,7 +303,7 @@ Panel registration marks the panel as floating chrome. Fit uses the live bounds 
 Wide hosts (more than 640px):
 - Top-left capsule: Document (title, unsaved dot, chevron), then Screen (the same menu as View → Screen: Zen mode, full screen). Undo and Redo join it with the first edit and then stay.
 - Top-center capsule: the active tool icon, its main option, and any option that is switched on. The icon's chevron opens the full options. When the capsule would touch a side capsule it slides along the top row, as near the center as it fits.
-- Top-right capsule: Layers, Animate, Panels, separator, Export, Save (hosts only). Its own visibility row, Quick actions, sits with the other panels and is disabled in the capsule's menu so only View → Panels can hide the capsule.
+- Top-right capsule: Layers, Animate, Panels, separator, Export, Save. Save is a filled icon button and the bar's one primary action; its label is the accessible name and tooltip. A host's Close sits alone in its own capsule at the right edge, 12 px from the rest, so it reads as separate and is hard to hit by mistake; it turns red on hover or focus. Layout places such end bars from the right edge and moves the capsule left of them, and the artwork fits around them like any group ([safe area](docs/architecture/safe-area.md)). Its own visibility row, Quick actions, sits with the other panels and is disabled in the capsule's menu so only View → Panels can hide the capsule.
 - Left, vertically centered: the tool rail (seven circular tools, one rule between the drawing tools and the rest).
 - Bottom center: the palette bar (color well, up to twelve swatches, more by scrolling). It sits under the middle of the paper and keeps clear of the rail and the zoom capsule. With the timeline open the two share the bottom row when both fit (colors on the left, the timeline on the right, the pair centered together under the paper); otherwise the palette bar sits above the timeline, both centered on the same line (nudged only as far as the wider timeline needs).
 - Bottom-right: zoom capsule (minus, multiplier, plus). Press the multiplier to open Zoom. Fit shows in it while the view is not the fitted one, and goes again after a fit. The pointer position joins it while rulers are on.
@@ -345,7 +345,7 @@ The chrome floats on soft two-layer ambient shadows and a 0.5px hairline. The ca
 
 ## Shapes
 
-Round, concentric geometry. Bars, the palette bar, the zoom capsule, notices and every button inside a bar are capsules. Tool buttons, the color well and swatches are circles. Sheets step up with size: controls 8px, rows and tooltips 10px, the export stage 12px, panels and popovers 14px, dialogs 16px. The timeline is a capsule like the palette bar. Every bar is equally thick: each horizontal bar (document, tool options, panels and Export, colors, timeline, zoom, the compact dock) is one control plus 12px tall (44px, 56px on touch), and the vertical tool rail is exactly that wide. Only the Layers panel is larger. Nested shapes are concentric. Edges are 0.5px hairlines.
+Round, concentric geometry. Bars, the palette bar, the zoom capsule, notices and every button inside a bar are capsules. Tool buttons, the color well and swatches are circles. Sheets step up with size: controls 8px, rows and tooltips 10px, the export stage 12px, panels and popovers 14px, dialogs 16px. The timeline is a capsule like the palette bar. Every bar is equally thick: each horizontal bar (document, tool options, panels and Export, a host's Close, colors, timeline, zoom, the compact dock) is one control plus 12px tall (44px, 56px on touch), and the vertical tool rail is exactly that wide. Only the Layers panel is larger. Nested shapes are concentric. Edges are 0.5px hairlines.
 
 ## Motion
 
@@ -356,7 +356,6 @@ Motion answers the person and then stops. All of it is off under `prefers-reduce
 - **Settle:** panels, popovers, menus and dialogs fade and scale in from 0.96 with a small overshoot (`--pixiful-spring`, 200ms). A switch thumb slides with the same curve.
 - **Breathe:** the first-run cue under the paper dims twice, then rests. It is fully visible from the first frame.
 - **Recede:** the chrome fades while drawing (see the Recede Rule).
-- Export's change from plain to filled blue takes 320ms.
 
 **The Still Canvas Rule.** Painting, tool switches on the canvas and zoom never animate. Every pixel lands at once.
 

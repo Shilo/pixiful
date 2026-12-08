@@ -516,10 +516,11 @@ export interface HostEditorController {
   /** Shows (or hides) neighbouring frames faintly under the frame being edited. Host sessions start with it off. */
   setOnionSkin(on: boolean): void;
   /**
-   * Shows the editor's own Save button (visible defaults to true) with an optional label. In a host
-   * session it sends `save-requested`, exactly like Ctrl/⌘+S and the Document menu's Save row.
-   * Supply a localized `compactLabel` for constrained layouts. The full `label` remains the
-   * accessible name and tooltip. The full label allows 160 characters, the compact label 40.
+   * Customizes the editor's own Save button, shown by default (`visible: false` hides it; null
+   * restores the default). In a host session it sends `save-requested`, exactly like Ctrl/⌘+S and
+   * the Document menu's Save row.
+   * Save is an icon button: `label` (up to 160 characters) is its accessible name and tooltip.
+   * `compactLabel` (up to 40) is still accepted for compatibility but is no longer shown.
    * Use feedback: "button" to display save status on the control and announce it without a toast.
    * The optional detail appears in the Save tooltip, accessible description, and Document menu.
    */

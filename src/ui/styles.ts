@@ -229,8 +229,7 @@ button:active:not(:disabled) { background-color: var(--pixiful-press); }
 button:disabled { color: var(--pixiful-label-3); cursor: default; }
 button[aria-pressed="true"]:not(:where(.layer button.icon)) { background-color: var(--pixiful-fill); }
 button.primary { background: var(--pixiful-accent-fill); color: var(--pixiful-on-accent); font-weight: 600; padding: 0 14px; border-radius: 999px; }
-/* Export fills in once there is something to export. */
-@media (prefers-reduced-motion: no-preference) { .export-btn { transition: background-color 320ms var(--pixiful-ease), color 320ms var(--pixiful-ease); } }
+button.icon.primary { padding: 0; }
 button.primary:hover:not(:disabled) { background: var(--pixiful-accent-fill-hover); }
 button.secondary { background: var(--pixiful-fill); font-weight: 600; padding: 0 14px; border-radius: 999px; }
 button.danger { color: var(--pixiful-danger); }
@@ -326,7 +325,12 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   border-radius: 999px;
 }
 .bar.lead { left: var(--pixiful-edge-l); }
-.bar.quick-actions { right: var(--pixiful-edge-r); }
+/* The top-right cluster: end bars (Close) against the edge, Quick actions left of them (layout sets the offset). */
+:is(.bar.quick-actions, .bar.end-bar) { right: calc(var(--pixiful-edge-r) + var(--pixiful-end-offset, 0px)); }
+.bar.end-bar button.icon { padding: 0; flex: none; }
+/* Close is neutral at rest and shows it ends the session where it is about to be pressed. */
+@media (hover: hover) { .close-btn:hover:not(:disabled) { color: var(--pixiful-danger); } }
+.close-btn:is(:focus-visible, :active) { color: var(--pixiful-danger); }
 .bar.quick-actions button.icon { padding: 0; flex: none; }
 .native-options { display: contents; }
 .bar.ctx { top: var(--pixiful-host-ctx-top, var(--pixiful-edge-t)); left: var(--pixiful-host-ctx-x, 50%); transform: translateX(-50%); padding: 0 8px 0 6px; gap: 8px; width: max-content; max-width: calc(100% - 2 * var(--pixiful-gap)); overflow-x: auto; scrollbar-width: none; }
@@ -645,22 +649,22 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
    Hidden groups keep their docked places (layout measures them) and fade out;
    a peek marks the groups of one edge [data-zen-shown] and they fade back in
    over the artwork. The side bars keep their zen controls until they peek. */
-.app.zen-mode > .float:not(.host-controls, .timeline.context-only, .exit-zen) {
+.app.zen-mode > .float:not(.host-controls, .end-bar, .timeline.context-only, .exit-zen) {
   transition: opacity 180ms var(--pixiful-ease), visibility 0s linear 0s;
 }
-.app.zen-mode > .float:not(.lead, .quick-actions, .host-controls, .timeline.context-only, .exit-zen, [data-zen-shown]) {
+.app.zen-mode > .float:not(.lead, .quick-actions, .host-controls, .end-bar, .timeline.context-only, .exit-zen, [data-zen-shown]) {
   visibility: hidden; opacity: 0; pointer-events: none;
   transition: opacity 240ms var(--pixiful-ease), visibility 0s linear 240ms;
 }
 .app.zen-mode > .bar.lead:not([data-zen-shown], [data-zen-measure]) .hist,
-.app.zen-mode > .bar.quick-actions:not([data-zen-shown], [data-zen-measure]) > :not(.save-btn, .close-btn) { display: none !important; }
-.app.zen-mode > .bar.quick-actions:not([data-zen-shown]):not(:has(> :is(.save-btn, .close-btn):not([hidden]))) { visibility: hidden; opacity: 0; pointer-events: none; }
+.app.zen-mode > .bar.quick-actions:not([data-zen-shown], [data-zen-measure]) > :not(.save-btn) { display: none !important; }
+.app.zen-mode > .bar.quick-actions:not([data-zen-shown]):not(:has(> .save-btn:not([hidden]))) { visibility: hidden; opacity: 0; pointer-events: none; }
 .app.zen-mode > [data-zen-shown] { z-index: 3; }
 /* Minimal chrome keeps Exit zen mode at the top centre, where Tool options dock: in zen mode
    a top-docked options bar peeks one row lower so it never covers Exit. (A bottom-docked one
    is anchored by bottom, where the margin does nothing.) */
 .app[data-chrome="minimal"].zen-mode > .bar.ctx { margin-top: calc(var(--pixiful-ctl) + var(--pixiful-gap)); }
-.app.zen-mode[data-zen-idle] > :is(.bar.lead, .bar.quick-actions, .exit-zen):not([data-zen-shown], :hover, :focus-within) {
+.app.zen-mode[data-zen-idle] > :is(.bar.lead, .bar.quick-actions, .bar.end-bar, .exit-zen):not([data-zen-shown], :hover, :focus-within) {
   opacity: 0.35; transition: opacity 600ms var(--pixiful-ease);
 }
 .app.stroking.zen-mode > [data-zen-shown] { opacity: 0; pointer-events: none; }
@@ -688,7 +692,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
    (the controls that never left stay live). */
 .app.zen-mode > [data-zen-shown][data-zen-fresh]:not(.lead, .quick-actions),
 .app.zen-mode > .lead[data-zen-shown][data-zen-fresh] .hist,
-.app.zen-mode > .quick-actions[data-zen-shown][data-zen-fresh] > :not(.save-btn, .close-btn) { pointer-events: none; }
+.app.zen-mode > .quick-actions[data-zen-shown][data-zen-fresh] > :not(.save-btn) { pointer-events: none; }
 @keyframes pixiful-zen-intro { 0%, 100% { opacity: 0.55; } 25%, 75% { opacity: 1; } 50% { opacity: 0.55; } }
 .app[data-zen-intro] > .zen-handle::before { animation: pixiful-zen-intro 1.2s var(--pixiful-ease); }
 @media (prefers-reduced-motion: reduce) {
@@ -993,14 +997,13 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 .app.tighter .bar.lead .opt2, .app.tighter .bar.lead .sep { display: none; }
 /* Smallest touch embeds: Layers steps back into the Document menu (Show layers). */
 .app.tiniest .bar.quick-actions .panel-shortcut { display: none; }
-/* Zen mode steps back into the Panels menu (and F) before anything else in the side groups. */
+/* Beside Save, Export steps back into the Main menu first, then zen mode into the Panels menu (and F). */
+.app.export-tight .bar.quick-actions .export-btn.opt { display: none; }
 .app.zen-tight:not(.zen-mode) .bar.lead .zen-btn { display: none; }
-.save-compact-text { display: none; }
-.app.save-compact .save-btn:has(.save-compact-text:not([hidden])) .save-text { display: none; }
-.app.save-compact .save-compact-text:not([hidden]) { display: inline; }
-.bar.quick-actions:has(.save-btn:not([hidden])) { height: auto; min-height: calc(var(--pixiful-ctl) + 12px); padding-block: 5px; }
-.save-btn { position: relative; white-space: nowrap; }
-.save-btn:has(.save-indicator:not([hidden])) :is(.save-text, .save-compact-text) { visibility: hidden; }
+.save-btn { position: relative; }
+.save-btn[aria-disabled="true"] { cursor: default; }
+.save-glyph { display: contents; }
+.save-btn:has(.save-indicator:not([hidden])) .save-glyph > svg { visibility: hidden; }
 .save-indicator:not([hidden]) {
   position: absolute; inset: 0; margin: auto; pointer-events: none;
   display: grid; place-items: center; inline-size: 16px; block-size: 16px;
@@ -1012,10 +1015,6 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 }
 @keyframes pe-save-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .save-indicator[data-state="saving"]::before { animation: none; } }
-.app.save-wrap .save-btn {
-  height: auto; min-height: var(--pixiful-ctl); max-width: var(--pixiful-save-max); padding-block: 4px;
-  white-space: normal; overflow-wrap: anywhere;
-}
 .app.tightest .bar.quick-actions .sep { display: none; }
 /* Wide but short hosts: the options collapse into one Options button at the top center. */
 .options-more { display: none; border-radius: 999px; left: var(--pixiful-host-ctx-x, 50%); transform: translateX(-50%); top: var(--pixiful-host-ctx-top, var(--pixiful-edge-t)); }
@@ -1159,8 +1158,6 @@ button.toggle svg { width: 18px; height: 18px; }
   .rail { flex-wrap: wrap; justify-content: center; align-content: center; overflow: visible; padding: 1px calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2); left: var(--pixiful-safe-l); right: var(--pixiful-safe-r); transform: none; margin-inline: auto; width: fit-content; max-width: calc(100% - 4px - var(--pixiful-safe-l) - var(--pixiful-safe-r)); border-radius: 24px; }
 }
 @container pe (max-width: 440px) {
-  .save-btn:has(.save-compact-text:not([hidden])) .save-text { display: none; }
-  .save-compact-text:not([hidden]) { display: inline; }
   .host-controls .host-select { flex-direction: column; align-items: stretch; gap: 2px; min-width: calc(var(--pixiful-ctl) + 2ch); }
   .host-controls .host-select select { width: 100%; padding-inline-start: 6px; }
   .bar.lead .sep { display: none; }

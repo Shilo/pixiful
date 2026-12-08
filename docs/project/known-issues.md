@@ -95,7 +95,6 @@ Selection add/subtract; image and selection scaling; palette lock and recent col
 
 ## Deliberate behavior
 
-- Export stays filled blue after undoing back to an empty canvas (R11).
 - There is no element-level onion-skin option for drop-in embeds; the host controller has one.
 
 ## Tooling
