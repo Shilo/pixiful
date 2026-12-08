@@ -457,7 +457,7 @@ function png(w: number, h: number, rgbaV: [number, number, number, number]): str
 
 test.describe("odd provider replies", () => {
   async function ready(page: Page, image: () => unknown): Promise<Seen[]> {
-    const seen = await mockProviders(page, (req) => (req.path.endsWith("/create-image-pixflux") ? { json: { images: image(), usage: { usd: 0.006 } } } : defaultReply(req)));
+    const seen = await mockProviders(page, (req) => (req.path.endsWith("/create-image-pixen") ? { json: { images: image(), usage: { usd: 0.006 } } } : defaultReply(req)));
     await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
     await openApp(page);
     await setUpKey(page, "PixelLab", KEY);

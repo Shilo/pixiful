@@ -703,7 +703,7 @@ describe("round 4: provider text, codes and progress", () => {
 });
 
 describe("PixelLab box edits through the runtime", () => {
-  it("a 120 × 120 box in a 400 × 400 drawing passes the check and is inpainted, not refused for its margin", async () => {
+  it("a 120 × 120 box in a 400 × 400 drawing passes the check and is edited as its window, not refused for its margin", async () => {
     const { pixelLab } = await import("../../src/ai/index.js");
     const def = pixelLab();
     const ed = new Editor(new PixelDocument({ width: 400, height: 400 }));
@@ -719,7 +719,7 @@ describe("PixelLab box edits through the runtime", () => {
     const m = (await rt.models(def))[0]!;
     expect(rt.check({ provider: def, model: m, prompt: "a red hat" })).toBeNull();
     await rt.start({ provider: def, model: m, prompt: "a red hat" }).done.catch(() => {});
-    expect(urls.filter((u) => !u.endsWith("/balance")).map((u) => new URL(u).pathname)).toEqual(["/v2/inpaint"]);
+    expect(urls.filter((u) => !u.endsWith("/balance")).map((u) => new URL(u).pathname)).toEqual(["/v2/edit-image-pixen"]);
   });
 });
 

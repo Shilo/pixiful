@@ -82,13 +82,13 @@ describe("PixelLab models", () => {
     const models = createPixelLabProvider(KEY).models({ signal: new AbortController().signal, fetch: fetch }) as readonly any[];
     expect(models.map((m) => m.id)).toEqual(["pixel-art", "pixel-art-pro-flash", "pixel-art-pro"]);
     expect(models.map((m) => m.label)).toEqual(["Fast", "Better", "Best"]);
-    // A model option shows only for the requests whose endpoint takes it: style words for a create or a box (the layer edit takes none), Color limit for a create, Keep its colors for a layer edit.
+    // A model option shows only for the requests whose endpoint takes it: style words for a create (Pixen's edit takes none), Color limit for a create, Keep its colors for a layer edit.
     expect(models.map((m) => Object.fromEntries((m.options ?? []).map((o: any) => [o.id, o.scopes])))).toEqual([
-      { outline: ["create", "selection"], detail: ["create", "selection"], view: ["create", "selection"], direction: ["create", "selection"] },
+      { outline: ["create"], detail: ["create"], view: ["create"], direction: ["create"] },
       { maxColors: ["create"], keepColors: ["layer"] },
       { maxColors: ["create"] },
     ]);
-    // A Pixel art edit goes up to 256: a box inpaints the 200 × 200 around it, or uses edit-image-pixen when larger.
+    // A Pixel art edit goes up to 256: a box is the edit of its window (edit-image-pixen).
     expect(models[0].editLimits).toEqual({ maxWidth: 256, maxHeight: 256 });
     expect(models[1].description).toMatch(/PixelLab gallery/);
     expect(models[2].maxCount).toBe(64);
@@ -228,79 +228,23 @@ describe("PixelLab Pixel art", () => {
     expect(body(opaque.calls[0]).no_background).toBe(false);
   });
 
-  it("uses pixflux with a palette strip when the palette is strict", async () => {
-    const palette = { colors: ["#081820", "#346856", "#88c070", "#e0f8d0"], strict: true };
-    const { calls } = await run({ palette }, syncOk());
-    expect(endpoint(calls[0])).toBe("/create-image-pixflux");
-    const b = body(calls[0]);
-    expect(b.image_size).toEqual({ width: 32, height: 32 });
-    expect(b.no_background).toBe(true);
-    expect(b.color_image.type).toBe("base64");
-    expect(b.color_image.format).toBe("png");
-    expect(readFake(b.color_image.base64).png).toEqual({
-      width: 4,
-      height: 1,
-      pixels: [8, 24, 32, 255, 52, 104, 86, 255, 136, 192, 112, 255, 224, 248, 208, 255],
-    });
+  it("creates with Pixen whatever the palette (Fast is Pixen only; core matches the colors afterwards)", async () => {
+    for (const size of [{ width: 32, height: 32 }, { width: 480, height: 320 }]) {
+      const { calls, result } = await run({ size, palette: { colors: ["#081820", "#346856"], strict: true } }, syncOk());
+      expect(endpoint(calls[0])).toBe("/create-image-pixen");
+      expect(JSON.stringify(body(calls[0]))).not.toMatch(/color_image|pixflux/);
+      expect(result.warnings?.map((w) => w.code) ?? []).not.toContain("palette");
+    }
   });
 
-  it("pads pixflux to a 32×32 area (live: 422 \"Canvas must be size 32x32 area or larger\")", async () => {
-    const palette = { colors: ["#000000"], strict: true };
-    const small = await run({ size: { width: 16, height: 16 }, palette }, syncOk(pngHeader(32, 32)));
-    expect(body(small.calls[0]).image_size).toEqual({ width: 32, height: 32 });
-    expect(small.codec.crops).toEqual([]);
-    expect(small.result.images[0]!.fit).toBe("subject");
-    const tall = await run({ size: { width: 16, height: 64 }, palette }, syncOk(pngHeader(16, 64)));
-    expect(body(tall.calls[0]).image_size).toEqual({ width: 16, height: 64 });
-  });
-
-  it("falls back to pixen with a warning when a strict palette is over 400", async () => {
-    const { calls, result } = await run({ size: { width: 480, height: 320 }, palette: { colors: ["#000000"], strict: true } }, syncOk());
-    expect(endpoint(calls[0])).toBe("/create-image-pixen");
-    expect(result.warnings?.map((w) => w.code)).toContain("palette");
-  });
-
-  it("inpaints a masked edit with white = change, padded and with color_image", async () => {
-    const { calls, result } = await run(
-      { size: { width: 12, height: 12 }, source: raster(12, 12), mask: fullMask(12, 12), palette: { colors: ["#ff0000"], strict: false } },
-      syncOk(STAR_32, 0.00753),
-    );
-    expect(endpoint(calls[0])).toBe("/inpaint");
-    const b = body(calls[0]);
-    expect(b.image_size).toEqual({ width: 16, height: 16 });
-    expect(readFake(b.inpainting_image.base64).png).toEqual({ width: 12, height: 12, pad: { width: 16, height: 16 } });
-    expect(readFake(b.mask_image.base64).mask).toEqual({ width: 12, height: 12, change: "white", pad: { width: 16, height: 16 } });
-    expect(readFake(b.color_image.base64).png?.width).toBe(1);
-    expect(b.no_background).toBe(true);
-    expect(result.cost).toEqual({ usd: 0.00753 });
-  });
-
-  it("inpaints a box in a window over 200 by sending only the 200 × 200 around the box, and puts it back", async () => {
-    // A 120 × 120 box at (60, 60) in a 240 × 240 window (the box plus its margin).
+  it("edits a box as its window with edit-image-pixen (no mask; core keeps only the box), and refuses over 256", async () => {
     const mask = { width: 240, height: 240, data: new Uint8Array(240 * 240) };
     for (let y = 60; y < 180; y++) mask.data.fill(1, y * 240 + 60, y * 240 + 180);
-    const source = raster(240, 240);
-    source.data.fill(7);
-    const { calls, result, codec } = await run({ size: { width: 240, height: 240 }, source, mask }, syncOk(pngHeader(200, 200), 0.00753));
-    expect(endpoint(calls[0])).toBe("/inpaint");
-    const b = body(calls[0]);
-    expect(b.image_size).toEqual({ width: 200, height: 200 });
-    expect(readFake(b.inpainting_image.base64).png).toMatchObject({ width: 200, height: 200 });
-    expect(readFake(b.mask_image.base64).mask).toMatchObject({ width: 200, height: 200, change: "white" });
-    expect(codec.crops).toEqual([]);
-    const img = result.images[0]!;
-    expect(img.fit).toBe("exact");
-    const r = img.image as { width: number; height: number; data: Uint8ClampedArray };
-    expect([r.width, r.height]).toEqual([240, 240]);
-    // Outside the part sent, the window keeps its source pixels; inside, the result's.
-    expect(r.data[0]).toBe(7);
-    expect(r.data[(120 * 240 + 120) * 4]).toBe(0);
-    expect(result.cost).toEqual({ usd: 0.00753 });
-  });
-
-  it("edits a box too large for inpaint with the unmasked edit (core clips it to the box), and refuses over 256", async () => {
-    const { calls } = await run({ size: { width: 240, height: 240 }, source: raster(240, 240), mask: fullMask(240, 240) }, submitted(), completed({ image: { type: "base64", base64: pngHeader(240, 240) } }));
-    expect(endpoint(calls[0])).toBe("/edit-image-pixen");
+    for (const m of [fullMask(12, 12), mask]) {
+      const { calls } = await run({ size: { width: m.width, height: m.height }, source: raster(m.width, m.height), mask: m }, submitted(), completed({ image: { type: "base64", base64: pngHeader(m.width, m.height) } }));
+      expect(endpoint(calls[0])).toBe("/edit-image-pixen");
+      expect(body(calls[0]).mask_image).toBeUndefined();
+    }
     const { error, calls: none } = await failure({ size: { width: 257, height: 100 }, source: raster(257, 100), mask: fullMask(257, 100) });
     expect(error.code).toBe("too-large");
     expect(none).toHaveLength(0);
@@ -984,7 +928,7 @@ describe("PixelLab round-4 actions", () => {
     expect(body(plain.calls[0]).use_color_palette_correction).toBeUndefined();
   });
 
-  it("Pixel art edits without a mask up to 256 (bug A4); a box wider than inpaint's 200 uses that edit too", async () => {
+  it("Pixel art edits without a mask up to 256 (bug A4); a box uses that edit too", async () => {
     const ed = await run({ size: { width: 256, height: 200 }, source: raster(256, 200) }, submitted(), completed({ image: { base64: pngHeader(256, 200) } }));
     expect(endpoint(ed.calls[0])).toBe("/edit-image-pixen");
     const masked = await run({ size: { width: 256, height: 200 }, source: raster(256, 200), mask: fullMask(256, 200) }, submitted(), completed({ image: { base64: pngHeader(256, 200) } }));

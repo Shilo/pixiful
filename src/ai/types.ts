@@ -154,6 +154,36 @@ export interface AiModelInfo {
   readonly costHint?: string;
   /** Default 120 000 (sync); adapters with jobs declare 600 000. */
   readonly timeoutMs?: number;
+  /** Pictures the person may attach beside the prompt (`AiRequest.attachments`). Absent: none are sent. */
+  readonly attachments?: AiAttachmentInfo;
+}
+
+/**
+ * Pictures a model takes beside the prompt. The editor reads only this to decide what it sends; pictures a
+ * request can't use stay attached, dimmed, with a short reason, and aren't sent.
+ */
+export interface AiAttachmentInfo {
+  /** The most pictures one request of each kind takes with words (see AiOptionInfo.scopes for the kinds); absent or 0: none. */
+  readonly max: Readonly<Partial<Record<AiScope, number>>>;
+  /** The most it takes when the prompt is empty, by kind, where that differs (a restyle after one picture). */
+  readonly wordless?: Readonly<Partial<Record<AiScope, number>>>;
+  /** Kinds where each picture is a "look" (its style is copied) or "content" (what it shows is drawn), with the most of each. */
+  readonly roles?: { readonly scopes: readonly AiScope[]; readonly look: number; readonly content: number };
+  /** One short, plain sentence shown on pictures an edit can't use. */
+  readonly note?: string;
+  /**
+   * This provider's models are efforts of one family, in their listed order: when the chosen one can't use the
+   * pictures attached, the editor moves up to the first later one that can, for as long as they stay attached.
+   */
+  readonly efforts?: boolean;
+}
+
+/** A picture the person attached: session-only, never saved with the drawing, its history or storage. */
+export interface AiAttachment {
+  /** Already sized by the editor: at most 512 px on its longer side, small pixel art scaled up whole. */
+  readonly image: AiRaster;
+  /** Where the model has roles (`AiAttachmentInfo.roles`): "look" (the default) or "content"; else absent. */
+  readonly role?: "look" | "content";
 }
 
 // ───────── request / result ─────────
@@ -179,6 +209,8 @@ export interface AiRequest {
   /** 1 ≤ count ≤ maxCount. */
   readonly count: number;
   readonly options?: Readonly<Record<string, boolean | number | string>>;
+  /** Pictures attached beside the prompt, at most the model's `attachments.max` for this kind of request; never with an action. */
+  readonly attachments?: readonly AiAttachment[];
 }
 
 export interface AiOutputImage {

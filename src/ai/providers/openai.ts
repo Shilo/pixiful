@@ -34,6 +34,12 @@ const QUALITY: AiOptionInfo = {
   hint: "Higher quality takes longer and uses more tokens.",
 };
 
+/** Further `image[]` parts on /images/edits (the mask applies to the first); a create with pictures goes there too. */
+const PICTURES: AiModelInfo["attachments"] = {
+  max: { create: 4, layer: 4, selection: 4 },
+  note: "Pictures can't be used here.",
+};
+
 /** GPT Image models take quality, background, output_format and `image[]`; others get the classic Images fields. */
 const isGpt = (id: string) => /^gpt-image-/.test(id);
 
@@ -73,7 +79,7 @@ const info = (s: Seed, billed?: string): AiModelInfo => ({
   transparency: s.transparent ? "native" : "none",
   palette: "hint",
   maxPromptLength: 1000,
-  ...(isGpt(s.id) && { maxCount: 4, options: [QUALITY] }),
+  ...(isGpt(s.id) && { maxCount: 4, options: [QUALITY], attachments: PICTURES }),
   ...(billed && { costHint: `Billed by ${billed}` }),
 });
 
@@ -144,8 +150,22 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
 
       let box: { x: number; y: number; width: number; height: number } | undefined;
       let body: ImagesResponse;
-      if (!r.source) {
+      // Attached pictures (GPT Image only): further image[] parts after the source, nearest-neighbor scaled like it.
+      const pics = gpt ? r.attachments ?? [] : [];
+      const form = new FormData();
+      for (const [name, value] of Object.entries(fields)) form.append(name, String(value));
+      const attach = async () => {
+        for (const [i, a] of pics.entries()) {
+          const { raster, scale } = fitSource(a.image);
+          form.append("image[]", await ctx.codec.png(raster, { scale }), `picture-${i + 1}.png`);
+        }
+      };
+      if (!r.source && !pics.length) {
         body = (await http<ImagesResponse>(o, `${base}/images/generations`, { headers, signal: ctx.signal, json: fields })).body;
+      } else if (!r.source) {
+        // A create with pictures: /images/generations takes none, so the pictures alone go to /images/edits, without a mask.
+        await attach();
+        body = (await http<ImagesResponse>(o, `${base}/images/edits`, { headers, signal: ctx.signal, form })).body;
       } else {
         // Sources over 1024 px are box-downscaled first; then an integer nearest-neighbor upscale that fits, centered on a transparent pad.
         const { raster: src, k } = fitSource(r.source);
@@ -155,9 +175,8 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
         const w = src.width * scale;
         const h = src.height * scale;
         box = fits ? { x: (size.width - w) >> 1, y: (size.height - h) >> 1, width: w, height: h } : undefined;
-        const form = new FormData();
-        for (const [name, value] of Object.entries(fields)) form.append(name, String(value));
         form.append(gpt ? "image[]" : "image", await ctx.codec.png(src, pad ? { scale, pad } : { scale }), "image.png");
+        await attach();
         if (r.mask) form.append("mask", await ctx.codec.maskPng(fitMask(r.mask, k), pad ? { change: "transparent", scale, pad } : { change: "transparent", scale }), "mask.png");
         body = (await http<ImagesResponse>(o, `${base}/images/edits`, { headers, signal: ctx.signal, form })).body;
       }

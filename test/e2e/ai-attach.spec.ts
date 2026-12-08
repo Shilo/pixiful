@@ -1,0 +1,251 @@
+/**
+ * Pictures attached to Generate (docs/research/ai/ux-decision.md, "Attached pictures"): pasted into
+ * the focused prompt (a paste elsewhere still goes to the canvas), dropped on the bar, or picked
+ * from ▾ › Attach picture…; dimmed with the reason where the model or request can't use them, and
+ * the Same color (Wand) selection as Generate's area. Every provider request is mocked (ai-helpers.ts).
+ */
+import { expect, test, type Page } from "@playwright/test";
+import { defaultReply, mockProviders, pngBase64, prompt, setUpKey, type Seen } from "./ai-helpers.js";
+import { click, drawLine, openApp, shadow } from "./helpers.js";
+import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
+import type { AiModelInfo } from "../../src/ai/types.js";
+
+test.use({ serviceWorkers: "block" });
+test.skip(({ browserName }) => browserName !== "chromium", "mocked network flows run once");
+
+const KEY = "pl-test-KEYMARKER-1234";
+/** The tiers as the provider names them (never literals: names may change). */
+const TIERS = createPixelLabProvider(KEY).models({ signal: new AbortController().signal, fetch }) as readonly AiModelInfo[];
+const [FAST, BETTER, BEST] = TIERS.map((m) => m.label) as [string, string, string];
+const EDIT_NOTE = TIERS[0]!.attachments!.note!;
+const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A 16 × 16 green picture: scaled up whole to 64 px before it is sent. */
+const GREEN = pngBase64(16, 16, () => [0x30, 0xc0, 0x60, 255]);
+
+async function start(page: Page): Promise<Seen[]> {
+  const seen = await mockProviders(page, defaultReply);
+  await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+  await openApp(page);
+  await setUpKey(page, "PixelLab", KEY);
+  return seen;
+}
+
+const ed = (page: Page) => shadow(page);
+const tokens = (page: Page) => ed(page).locator(".ai-bar .ai-pic");
+const options = (page: Page) => ed(page).getByRole("button", { name: "Tool options" }).first();
+
+/** Fires a paste (or a drop) carrying `n` copies of the picture at `selector` inside the editor. */
+async function fire(page: Page, type: "paste" | "drop", selector: string, n = 1): Promise<void> {
+  await ed(page).locator(selector).first().evaluate((el, [kind, b64, count]) => {
+    const dt = new DataTransfer();
+    const bytes = Uint8Array.from(atob(b64 as string), (c) => c.charCodeAt(0));
+    for (let i = 0; i < (count as number); i++) dt.items.add(new File([bytes], `p${i}.png`, { type: "image/png" }));
+    if (kind === "paste") el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true, composed: true }));
+    else {
+      el.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
+      el.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true, composed: true }));
+    }
+  }, [type, GREEN, n] as const);
+}
+
+async function pickTier(page: Page, name: string): Promise<void> {
+  await options(page).click();
+  await ed(page).getByRole("radio", { name, exact: true }).click();
+  await page.keyboard.press("Escape");
+}
+
+/** The stage canvas's pixel over document pixel (x, y), as drawn. */
+async function shown(page: Page, x: number, y: number): Promise<number[]> {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  return page.evaluate(([px, py]: [number, number]) => {
+    const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
+    const [panX, panY, zoom] = c.dataset.view!.split(",").map(Number) as [number, number, number];
+    return [...c.getContext("2d")!.getImageData(Math.floor(panX + (px + 0.5) * zoom), Math.floor(panY + (py + 0.5) * zoom), 1, 1).data];
+  }, [x, y] as [number, number]);
+}
+
+const lastPost = (seen: Seen[]) => [...seen].reverse().find((s) => s.method === "POST")!;
+const notice = (page: Page) => ed(page).locator(".ai-float-text");
+const useAs = (page: Page, n: number) => ed(page).getByRole("combobox", { name: `Use picture ${n} as` });
+
+/** The tier the popover shows as chosen (the one that runs). */
+async function chosen(page: Page): Promise<string> {
+  await options(page).click();
+  const label = await ed(page).locator('[data-choice="model"] [role=radio][aria-checked="true"]').getAttribute("aria-label");
+  await page.keyboard.press("Escape");
+  return label ?? "";
+}
+
+async function send(page: Page, seen: Seen[], words: string): Promise<{ path: string; body: Record<string, any> }> {
+  const before = seen.length;
+  await prompt(page).fill(words);
+  await prompt(page).press("Enter");
+  await expect.poll(() => seen.slice(before).some((s) => s.method === "POST" && !s.path.endsWith("/balance"))).toBe(true);
+  const post = lastPost(seen);
+  await expect(ed(page).getByRole("button", { name: "Discard" })).toBeVisible();
+  await ed(page).getByRole("button", { name: "Discard" }).click();
+  return { path: post.path, body: JSON.parse(post.body) };
+}
+
+test.describe("Generate: attached pictures", () => {
+  test("a picture pasted into the focused prompt is attached; pasted on the canvas it is placed as today", async ({ page }) => {
+    await start(page);
+    await prompt(page).focus();
+    await fire(page, "paste", ".ai-prompt");
+    await expect(tokens(page)).toHaveCount(1);
+    await expect(tokens(page).locator(".ai-pic-img")).toHaveAttribute("aria-label", /^Picture 1, 64 × 64/);
+    // The same paste with the canvas focused goes to the drawing, not the bar.
+    await ed(page).locator(".stage canvas").focus();
+    await fire(page, "paste", ".stage canvas");
+    await expect(tokens(page)).toHaveCount(1);
+    await expect.poll(() => shown(page, 2, 2)).toEqual([0x30, 0xc0, 0x60, 255]);
+  });
+
+  test("one picture stays on the middle tier, sent as its look", async ({ page }) => {
+    const seen = await start(page);
+    await pickTier(page, BETTER);
+    await fire(page, "drop", ".ai-bar");
+    await expect(tokens(page)).toHaveCount(1);
+    await expect(useAs(page, 1)).toHaveValue("look");
+    await expect(notice(page)).toHaveCount(0);
+    expect(await chosen(page)).toBe(BETTER);
+    const { path, body } = await send(page, seen, "a knight");
+    expect(path).toBe("api.pixellab.ai/v2/create-image-pro-flash");
+    expect(body.style_image).toMatchObject({ image: { type: "base64" }, usage_description: expect.any(String) });
+  });
+
+  test("two content pictures switch up with one notice; removing them restores the chosen tier", async ({ page }) => {
+    const seen = await start(page);
+    await pickTier(page, BETTER);
+    await fire(page, "drop", ".ai-bar", 2);
+    await useAs(page, 1).selectOption("content");
+    await useAs(page, 2).selectOption("content");
+    await expect(notice(page)).toHaveText(`Switched to ${BEST} to use 2 pictures.`);
+    await expect(ed(page).locator(".ai-float").getByRole("button", { name: "Undo" })).toBeVisible();
+    expect(await chosen(page)).toBe(BEST);
+    // The tier that can't use them says why in the picker.
+    await options(page).click();
+    await expect(ed(page).getByRole("radio", { name: BETTER, exact: true })).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Escape");
+    await expect(tokens(page).locator(".ai-pic-off")).toHaveCount(0);
+    const { path, body } = await send(page, seen, "a knight");
+    expect(path).toBe("api.pixellab.ai/v2/generate-image-v2");
+    expect(body.reference_images).toHaveLength(2);
+    expect(body.style_image).toBeUndefined();
+    await ed(page).getByRole("button", { name: "Remove picture 1" }).click();
+    await ed(page).getByRole("button", { name: "Remove picture 1" }).click();
+    await expect(tokens(page)).toHaveCount(0);
+    await expect(notice(page)).toHaveCount(0);
+    expect(await chosen(page)).toBe(BETTER);
+  });
+
+  test("Undo keeps the chosen tier and dims the pictures it can't use", async ({ page }) => {
+    const seen = await start(page);
+    await pickTier(page, BETTER);
+    await fire(page, "drop", ".ai-bar");
+    await useAs(page, 1).selectOption("content");
+    await expect(notice(page)).toHaveText(`Switched to ${BEST} to use 1 picture.`);
+    await ed(page).locator(".ai-float").getByRole("button", { name: "Undo" }).click();
+    await expect(notice(page)).toHaveCount(0);
+    expect(await chosen(page)).toBe(BETTER);
+    await expect(tokens(page).locator(".ai-pic-img")).toHaveAttribute("aria-label", new RegExp(`not sent: ${esc(BETTER)} uses 1 picture as a look\\.$`));
+    const { path, body } = await send(page, seen, "a knight");
+    expect(path).toBe("api.pixellab.ai/v2/create-image-pro-flash");
+    expect(body.style_image).toBeUndefined();
+    // A changed picture is matched again.
+    await useAs(page, 1).selectOption("look");
+    await expect(tokens(page).locator(".ai-pic-off")).toHaveCount(0);
+  });
+
+  test("the cheapest tier switches up for a look; too many looks dim the extra with the cap", async ({ page }) => {
+    await start(page);
+    await pickTier(page, FAST);
+    await fire(page, "drop", ".ai-bar");
+    await expect(notice(page)).toHaveText(`Switched to ${BETTER} to use 1 picture.`);
+    await fire(page, "drop", ".ai-bar");
+    await expect(ed(page).locator(".ai-bar .ai-pic.ai-pic-off .ai-pic-img")).toHaveAttribute("aria-label", /^Picture 2, .*not sent: Only 1 look is used here\.$/);
+    await expect(notice(page)).toHaveText(`Switched to ${BETTER} to use 1 picture.`);
+  });
+
+  test("changing art: pictures dim with words; with an empty prompt the middle tier restyles with one", async ({ page }) => {
+    const seen = await start(page);
+    await ed(page).locator(".stage canvas").focus();
+    await page.keyboard.press("b");
+    await drawLine(page, [2, 2], [12, 12]);
+    await page.keyboard.press("p");
+    await pickTier(page, BETTER);
+    await fire(page, "drop", ".ai-bar");
+    await prompt(page).fill("add a hat");
+    const off = ed(page).locator(".ai-bar .ai-pic.ai-pic-off .ai-pic-img");
+    await expect(off).toHaveAttribute("aria-label", new RegExp(`not sent: ${esc(EDIT_NOTE)}$`));
+    // No Look / Content choice when changing art; no switch either.
+    await expect(useAs(page, 1)).toHaveCount(0);
+    await expect(notice(page)).toHaveCount(0);
+    const edit = await send(page, seen, "add a hat");
+    expect(edit.path).toBe("api.pixellab.ai/v2/edit-image-pro-flash");
+    expect(edit.body).toMatchObject({ method: "text", description: "add a hat" });
+    expect(edit.body.reference_image).toBeUndefined();
+    await prompt(page).fill("");
+    await expect(ed(page).locator(".ai-bar .ai-pic.ai-pic-off")).toHaveCount(0);
+    const restyle = await send(page, seen, "");
+    expect(restyle.path).toBe("api.pixellab.ai/v2/edit-image-pro-flash");
+    expect(restyle.body).toMatchObject({ method: "reference", reference_image: { type: "base64" } });
+    expect(restyle.body.description).toBeUndefined();
+  });
+
+  test("▾ › Attach picture… picks one; × removes it", async ({ page }) => {
+    await start(page);
+    await options(page).click();
+    const chooser = page.waitForEvent("filechooser");
+    await ed(page).getByRole("button", { name: "Attach picture…" }).click();
+    await (await chooser).setFiles({ name: "ref.png", mimeType: "image/png", buffer: Buffer.from(GREEN, "base64") });
+    await expect(tokens(page)).toHaveCount(1);
+    await ed(page).getByRole("button", { name: "Remove picture 1" }).click();
+    await expect(tokens(page)).toHaveCount(0);
+  });
+});
+
+test.describe("Generate: attached pictures on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+
+  test("tokens never make the bar overflow; each control is a 44 px target", async ({ page }) => {
+    await start(page);
+    await pickTier(page, BEST);
+    await fire(page, "drop", ".ai-bar", 4);
+    await expect(tokens(page)).toHaveCount(4);
+    const bar = ed(page).locator(".ai-bar").first();
+    const fits = await bar.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const kids = [...el.children].filter((c) => (c as HTMLElement).offsetWidth).map((c) => c.getBoundingClientRect());
+      return el.scrollWidth <= el.clientWidth + 1 && r.right <= innerWidth && kids.every((k) => k.right <= r.right + 1);
+    });
+    expect(fits).toBe(true);
+    for (const b of await ed(page).locator(".ai-pic").first().locator("button, select").all()) {
+      const box = (await b.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    await expect(ed(page).locator(".ai-go")).toBeInViewport();
+  });
+});
+
+test.describe("Generate: a Same color (Wand) area", () => {
+  test("W keeps Generate on; the color area clicked is the box it changes, sent with its mask", async ({ page }) => {
+    const seen = await start(page);
+    await ed(page).locator(".stage canvas").focus();
+    await page.keyboard.press("b");
+    await drawLine(page, [4, 4], [20, 4]);
+    await page.keyboard.press("p");
+    const rail = ed(page).locator('.rail [data-tool="generate"]');
+    await ed(page).locator(".stage canvas").focus();
+    await page.keyboard.press("w");
+    await expect(rail).toHaveAttribute("aria-pressed", "true");
+    await click(page, 10, 4);
+    await expect(prompt(page)).toBeVisible();
+    await prompt(page).fill("make it gold");
+    await prompt(page).press("Enter");
+    // The cheapest tier's box edit: its window, edited whole (core keeps only the color area).
+    await expect.poll(() => lastPost(seen)?.path).toBe("api.pixellab.ai/v2/edit-image-pixen");
+    expect(JSON.parse(lastPost(seen).body)).toMatchObject({ image: { type: "base64" } });
+    await expect(rail).toHaveAttribute("aria-pressed", "true");
+  });
+});

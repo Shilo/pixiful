@@ -100,7 +100,7 @@ type KeptStorage = { unsaved?(providerId: string): boolean };
 function noticeText(def: AiProviderDefinition, options: AiOptions): HTMLElement {
   if (typeof options.notice === "string") return h("p", {}, options.notice);
   const terms = def.links?.terms;
-  return h("p", {}, "Your prompt and the pixels being changed go straight from this browser to ", h("b", {}, def.origin),
+  return h("p", {}, "Your prompt, any pictures you attach and the pixels being changed go straight from this browser to ", h("b", {}, def.origin),
     `. ${def.label} bills your own account under `, terms ? out(terms, "its terms") : "its terms",
     `. Pixiful isn't affiliated with ${def.label}.`);
 }

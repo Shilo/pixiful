@@ -120,7 +120,7 @@ test.describe("Generate tool", () => {
     await expect(dialog.getByRole("radio", { name: /PixelLab/ })).toBeChecked();
     await expect(dialog.getByRole("checkbox", { name: "Remember on this device" })).toBeChecked();
     // What leaves the editor, said calmly in the dialog: saving a key accepts it.
-    await expect(dialog).toContainText("Your prompt and the pixels being changed go straight from this browser to api.pixellab.ai. PixelLab bills your own account under its terms. Pixiful isn't affiliated with PixelLab.");
+    await expect(dialog).toContainText("Your prompt, any pictures you attach and the pixels being changed go straight from this browser to api.pixellab.ai. PixelLab bills your own account under its terms. Pixiful isn't affiliated with PixelLab.");
     await expect(dialog).toContainText("Results may also appear in your PixelLab gallery.");
     await expect(dialog.getByText("API key", { exact: true })).toBeVisible();
     const input = keyField(page);
@@ -244,7 +244,7 @@ test.describe("Generate tool", () => {
     await prompt(page).press("Enter");
     // No question before the run (ai-providers §9.2): it starts at once, and a toast says where it goes, with the terms.
     const toast = ed.locator(".ai-offer");
-    await expect(toast).toHaveText("Generating with PixelLab. Your prompt and the pixels being changed go straight to PixelLab.Terms");
+    await expect(toast).toHaveText("Generating with PixelLab. Your prompt, any pictures you attach and the pixels being changed go straight to PixelLab.Terms");
     const terms = toast.getByRole("link", { name: "Terms" });
     await expect(terms).toHaveAttribute("href", "https://www.pixellab.ai/termsofservice");
     await expect(terms).toHaveAttribute("target", "_blank");
@@ -254,7 +254,7 @@ test.describe("Generate tool", () => {
     expect(await page.evaluate(() => localStorage.getItem("pixiful:ai:notice:pixellab"))).toBe("1");
     // One result: no ‹ 1 of 1 ›.
     await expect(ed.locator(".ai-nav")).toHaveCount(0);
-    expect(generations(seen).map((s) => s.path)).toEqual(["api.pixellab.ai/v2/create-image-pixflux"]);
+    expect(generations(seen).map((s) => s.path)).toEqual(["api.pixellab.ai/v2/create-image-pixen"]);
     expect(JSON.parse(generations(seen)[0]!.body)).toMatchObject({ description: "a sword", no_background: true });
     // The preview is not in the document yet.
     expect((await project(page)).layers).toBe(1);
@@ -295,7 +295,7 @@ test.describe("Generate tool", () => {
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box (9 × 9)");
     await generate(page, "a red hat");
     await shadow(page).getByRole("button", { name: "Keep" }).click();
-    expect(generations(seen).map((s) => s.path)).toEqual(["api.pixellab.ai/v2/inpaint"]);
+    expect(generations(seen).map((s) => s.path)).toEqual(["api.pixellab.ai/v2/edit-image-pixen"]);
     const after = await flat(page);
     let changed = 0;
     for (let y = 0; y < 32; y++) {

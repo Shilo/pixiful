@@ -42,6 +42,8 @@ const info = (s: Seed): AiModelInfo => ({
   palette: "hint",
   maxPromptLength: 1000,
   costHint: "Billed by Google",
+  // Further inlineData parts after the source (or alone for a create): the models take several images in any mode.
+  attachments: { max: { create: 3, layer: 3, selection: 3 }, note: "Pictures can't be used here." },
 });
 
 const REFUSED = /SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/;
@@ -94,9 +96,9 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
       const seed = SEEDS.find((s) => s.id === r.model);
       const sentPrompt = pixelPrompt(r, true);
       const parts: object[] = [{ text: sentPrompt }];
-      if (r.source) {
-        // Longest side at most 1024: box-downscaled when larger, else an integer nearest-neighbor upscale; no pad.
-        const { raster, scale } = fitSource(r.source);
+      // The source, then the attached pictures. Longest side at most 1024: box-downscaled when larger, else an integer nearest-neighbor upscale; no pad.
+      for (const image of [...(r.source ? [r.source] : []), ...(r.attachments ?? []).map((a) => a.image)]) {
+        const { raster, scale } = fitSource(image);
         parts.push({ inlineData: { mimeType: "image/png", data: await ctx.codec.base64(await ctx.codec.png(raster, { scale })) } });
       }
       ctx.progress({ stage: "sending" });

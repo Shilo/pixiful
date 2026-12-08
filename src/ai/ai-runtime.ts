@@ -10,9 +10,10 @@ import type { Editor } from "../editor/editor.js";
 import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel } from "./ai-commit.js";
 import { AiError, isAiError, redact } from "./ai-error.js";
 import { runParts } from "./ai-parts.js";
+import { attachFor, attachMax } from "./ai-attach.js";
 import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js";
 import type {
-  AiAccount, AiActionInfo, AiActivity, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence, AiKeyProviderDefinition,
+  AiAccount, AiActionInfo, AiActivity, AiAttachment, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence, AiKeyProviderDefinition,
   AiLimits, AiMask, AiModelInfo, AiOptions, AiProgress, AiProvenance, AiProvider, AiProviderDefinition, AiRaster, AiReadContext, AiRequest,
   AiOptionInfo, AiOutputImage, AiResult, AiScope, AiWarning,
 } from "./types.js";
@@ -54,6 +55,8 @@ export interface AiStartParams {
   count?: number;
   /** Default "document". */
   palette?: "document" | "keep";
+  /** Pictures attached beside the prompt; only what the model takes for this request is sent (ai-attach.ts), never with an action. */
+  attachments?: readonly AiAttachment[];
 }
 
 /** Normalized, already sized to the window (or to the action's option size). */
@@ -575,7 +578,9 @@ export class AiRuntime {
     if (allow.scopes && !allow.scopes.includes(scope)) return no("policy", "This app doesn't allow AI to change this area.");
     // An action without a prompt never sends or records one, whatever the field still holds.
     const prompt = action?.prompt === "none" ? "" : p.prompt.trim();
-    if ((action?.prompt ?? "required") === "required" && !prompt) return no("invalid", "Describe what you want first.");
+    // A picture alone is enough where the model restyles with one (AiAttachmentInfo.wordless).
+    const wordless = !action && !!p.attachments?.length && attachMax(p.model, scope === "selection" && p.model.edit !== "mask" ? "layer" : scope, false) > 0;
+    if ((action?.prompt ?? "required") === "required" && !prompt && !wordless) return no("invalid", "Describe what you want first.");
     const maxLength = action?.maxPromptLength ?? p.model.maxPromptLength ?? 1000;
     if (prompt.length > maxLength) return no("invalid", `Use at most ${maxLength} characters.`);
     const needsSource = action ? action.input === "image" : scope !== "create";
@@ -678,6 +683,9 @@ export class AiRuntime {
     // An action that keeps its own colors still gets the palette (My palette), but is never snapped to it.
     const snapMode = action?.palette === "keep" ? "keep" : paletteMode;
     const colors = [...new Set((ed.paintPalette ?? doc.palette).filter((c) => c >>> 24).map((c) => toHex((c | 0xff000000) >>> 0)))];
+    // A whole picture without a box goes out as a layer edit, so it gets a layer edit's options and pictures.
+    const kind: AiScope = !source ? "create" : mask && model.edit === "mask" ? "selection" : "layer";
+    const attachments = action ? [] : attachFor(model, kind, !!plan.prompt, params.attachments ?? []);
     const request: AiRequest = {
       model: model.id,
       prompt: plan.prompt,
@@ -691,8 +699,8 @@ export class AiRuntime {
       // An action that keeps its own colors decides itself whether to use the palette (Reduce colors' My palette), whatever Colors says.
       ...((paletteMode === "document" || action?.palette === "keep") && colors.length && { palette: { colors, strict: model.palette === "enforce" } }),
       count: plan.count,
-      // A whole picture without a box goes out as a layer edit, so it gets a layer edit's options.
-      ...(params.options && { options: action ? params.options : this.forScope(model, !source ? "create" : mask && model.edit === "mask" ? "selection" : "layer", params.options) }),
+      ...(params.options && { options: action ? params.options : this.forScope(model, kind, params.options) }),
+      ...(attachments.length && { attachments }),
     };
     const optSize = action?.size === "options" ? { width: Number(params.options?.width) || 0, height: Number(params.options?.height) || 0 } : null;
     const size = optSize && optSize.width > 0 && optSize.height > 0 ? optSize : request.size;

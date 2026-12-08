@@ -30,6 +30,7 @@ export const POP_CSS = /* css */ `
 /* Can't run on this box or canvas: it stays readable (AA), and its tip says why. */
 .ai-row[aria-disabled="true"] { cursor: default; }
 .ai-row[aria-disabled="true"] .ai-row-label { color: var(--pixiful-label-2); }
+.seg[data-choice="model"] button[aria-disabled="true"] { color: var(--pixiful-label-2); cursor: default; }
 @media (pointer: coarse) {
   .ai-row, .ai-more { min-height: 44px; }
   /* Every target in the popover is 44 px on touch (round 6 QA, M1): the model and color segments, Options, the fields. */
@@ -99,6 +100,10 @@ export interface PopSurface {
   runNow(a: AiActionInfo): void;
   pickAction(a: AiActionInfo | null): void;
   setPalette(p: "document" | "keep"): Promise<void>;
+  /** Attach picture…: the system's picker. */
+  pickPicture(): void;
+  /** Why a model can't use the pictures attached when another can (shown disabled), else null. */
+  picsWhy(c: Choice): string | null;
   setup(initial?: AiProviderDefinition, title?: string): void;
   renderBar(): void;
   renderPop(): void;
@@ -189,15 +194,18 @@ export function renderPop(s: PopSurface): void {
       // One provider's tiers side by side ("Fast | Better | Best"), as every tool's segments are.
       const { def, models } = s.catalog[0]!;
       out.push(h("div", { class: "op-row" }, h("span", { class: "ai-section", id: "ai-models" }, "Model"), h("span", { class: "op-ctl" },
-        h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "ai-models", "aria-describedby": "ai-model-about", "data-choice": "model" }, ...models.map((m) =>
-          h("button", { type: "button", role: "radio", "aria-checked": String(c?.model === m), "aria-label": m.label,
-            "data-tip": tip(m.label, undefined, line(m.description, s.fee(null, { def, model: m }))), onclick: () => s.choose({ def, model: m }) }, m.label))))), about);
+        h("div", { class: "seg", role: "radiogroup", "aria-labelledby": "ai-models", "aria-describedby": "ai-model-about", "data-choice": "model" }, ...models.map((m) => {
+          // One that can't use the pictures attached says why instead (another effort can).
+          const why = s.picsWhy({ def, model: m });
+          return h("button", { type: "button", role: "radio", "aria-checked": String(c?.model === m), "aria-label": m.label, ...(why && { "aria-disabled": "true" }),
+            "data-tip": tip(m.label, undefined, why ?? line(m.description, s.fee(null, { def, model: m }))), onclick: () => (why ? s.host.announce(why) : s.choose({ def, model: m })) }, m.label);
+        })))), about);
     } else {
       out.push(h("div", { class: "ai-section", id: "ai-models" }, "Model"));
       const group = h("div", { role: "radiogroup", "aria-labelledby": "ai-models", class: "ai-pop", "data-choice": "model" });
       for (const { def, models } of s.catalog) {
         for (const m of models) {
-          group.append(row(s.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, c?.def === def && c.model === m, m.description, s.fee(null, { def, model: m }), () => s.choose({ def, model: m })));
+          group.append(row(s.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, c?.def === def && c.model === m, m.description, s.fee(null, { def, model: m }), () => s.choose({ def, model: m }), s.picsWhy({ def, model: m })));
           // The chosen one says what it gives under it.
           if (c?.model === m && about) group.append(about);
         }
@@ -218,6 +226,9 @@ export function renderPop(s: PopSurface): void {
         ...([["document", "My palette", "Snap results to your palette and the art's own colors"], ["keep", "AI's colors", "Keep the colors the AI chose"]] as const).map(([value, text, line]) =>
           h("button", { type: "button", role: "radio", "aria-checked": String(s.palette === value), "aria-label": text, "data-tip": tip(text, undefined, line),
             onclick: () => void s.setPalette(value) }, text))))));
+    // Pictures go with words, never with an action; a row, so a phone's bar gains no button (paste and drop need none).
+    if (!s.action) out.push(h("button", { type: "button", class: "op-act", "aria-label": "Attach picture…", "data-tip": tip("Attach picture…", undefined, "Or paste one into the words, or drop it on the bar"),
+      onclick: () => s.pickPicture() }, h("span", { html: icon("image") }), h("span", {}, "Attach picture…")));
     const actions = s.actions();
     if (actions.length) {
       // More stays folded until asked for: the common case is just a description.

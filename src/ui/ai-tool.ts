@@ -23,7 +23,7 @@ import type { Workspace } from "./workspace.js";
 export class AiToolState {
   surface: AiSurface | null = null;
   loading: Promise<AiSurface> | null = null;
-  /** The Generate tool is active (the editor's tool is then Select in Box mode). */
+  /** The Generate tool is active (the editor's tool is then Select, in Box mode unless W chose Same color). */
   on = false;
   /** What the surface was last told by activate(). */
   was = false;
@@ -105,11 +105,14 @@ export function pickTool(ws: Workspace, id: ToolId): void {
   ws.queueRender();
 }
 
-/** Ends Generate once another tool (or Same color) is current; a held tool (Space, Alt) returns to it. Tells the surface. */
+/**
+ * Ends Generate once another tool is current; a held tool (Space, Alt) returns to it. Same color (W) keeps it:
+ * a click then selects a color area, which Generate changes through its mask like a box. Tells the surface.
+ */
 export function syncAiTool(ws: Workspace): void {
   const st = ws.aiTool;
   const ed = ws.editor;
-  if (st.on && !ed.isHolding && (ed.tool !== "select" || ed.hostTool !== null || ed.settings.selectMode !== "rect")) st.on = false;
+  if (st.on && !ed.isHolding && (ed.tool !== "select" || ed.hostTool !== null)) st.on = false;
   if (st.on !== st.was) st.surface?.activate(st.was = st.on);
 }
 

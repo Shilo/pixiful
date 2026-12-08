@@ -7,7 +7,7 @@ Status: **final spec for implementation**, 6 December 2026. Pending owner decisi
 The UX decision ([ux-decision.md](../research/ai/ux-decision.md)) and this spec were written in parallel. Where they disagree, and where the owner widened the scope afterwards, these rulings win. `src/ai/types.ts` is the binding contract and already reflects them.
 
 1. **Entry is the Generate tool, not a selection action.** §11 is replaced by ux-decision §4–5: when AI is off, one Edit-menu row ("Generate with AI…") opens setup; when AI is on, a Generate tool appears at the end of the rail (shortcut **P**) and the options bar becomes the prompt. There is no selection action in v1. The tool is visible at start-up only when the `ai` option (either form) has `ready: true` (amended by ruling 13); the app sets `ready` from its own flag after the first successful key check.
-2. **The owner asked for every PixelLab feature that fits one open document.** PixelLab exposes three models and a full action list, all as data, so the bar never grows: *Pixel art* (pixen, pixflux with a strict palette, `/inpaint`, `edit-image-pixen`), *Pixel art Pro Flash* (create, edit and inpaint up to 256 px, saves to the user's PixelLab gallery, stated in its description) and *Pixel art Pro* (`generate-image-v2` with many candidates, `inpaint-v3`). Actions under "More": Convert to pixel art, Remove background, Reduce colors, Clean up, Unzoom, Resize, Rotate, 8 directions (frames), Animate (frames), Match style, Edit all frames (frames in, frames out). Characters, tilesets, maps and other server-side library assets stay out. The silent Pro Flash fallback stays rejected; Pro Flash is a visible model choice.
+2. **The owner asked for every PixelLab feature that fits one open document.** PixelLab exposes three models and a full action list, all as data, so the bar never grows: *Pixel art* (Fast: `create-image-pixen` and `edit-image-pixen` only, a box as the edit of its window), *Pixel art Pro Flash* (create, edit and inpaint up to 256 px, saves to the user's PixelLab gallery, stated in its description) and *Pixel art Pro* (`generate-image-v2` with many candidates, `inpaint-v3`). Actions under "More": Convert to pixel art, Remove background, Reduce colors, Clean up, Unzoom, Resize, Rotate, 8 directions (frames), Animate (frames), Match style, Edit all frames (frames in, frames out). Characters, tilesets, maps and other server-side library assets stay out. The silent Pro Flash fallback stays rejected; Pro Flash is a visible model choice.
 3. **Actions can return frames.** `AiActionInfo` carries `input` (`none` | `image` | `frames`), `prompt` (`required` | `optional` | `none`), `output` (`image` | `frames`) and `size` (`same` | `options`). Commit mode `frames` inserts the frames after the current frame (or writes into the existing frames for `input: "frames"`) in one undo step.
 4. **Keys: "Remember on this device" is checked by default** in the standalone app (UX ruling over §8.2). The owner's first rule is simplicity, and a key that disappears with the tab breaks the visible Generate tool on the next visit. The dialog states the trade-off in one line, Remove is always one click, and the origin stays single-purpose (§9.1).
 5. **Keep after a box edit adds a layer holding only the changed pixels** (UX §6); a whole-layer edit replaces (this spec §6.1); create adds a layer.
@@ -205,9 +205,9 @@ The UX decision is no verb chips: scope is inferred and there is one adaptive Ge
 
 | Inputs present | Meaning | PixelLab picks | OpenAI picks | Gemini picks |
 |---|---|---|---|---|
-| no `source` | create `size` from the prompt | `palette.strict` → `create-image-pixflux` (≤ 400/side), else `create-image-pixen` (sides padded to multiples of 4, area ≤ 512²) | `POST /images/generations` | `generateContent` with text |
+| no `source` | create `size` from the prompt | `create-image-pixen` (sides padded to multiples of 4, area ≤ 512²; core matches a strict palette afterwards) | `POST /images/generations` | `generateContent` with text |
 | `source`, no `mask` | change the whole source | `edit-image-pixen` job (≤ 256/side, padded to multiples of 4) | `POST /images/edits` with `image[]` | `generateContent` with text and an image part |
-| `source` + `mask` | change only the masked pixels | `POST /inpaint` (≤ 200/side; white = change) | `/images/edits` with `mask` (alpha 0 = change) | same as the row above, with no mask sent; core clips (§5) |
+| `source` + `mask` | change only the masked pixels | Fast: `edit-image-pixen` on the window (≤ 256/side, no mask; core clips to the box); Better and Best inpaint (white = change) | `/images/edits` with `mask` (alpha 0 = change) | same as the row above, with no mask sent; core clips (§5) |
 | `action` set | a one-shot action declared by the model | e.g. `pixelate` → `image-to-pixelart`, `remove-background` → `remove-background` | none in v1 | none in v1 |
 
 Actions extend the vocabulary **from the provider side**, as data on `AiModelInfo.actions`. Core never names them. The UI lists them under "Other actions" in the scope menu.
@@ -241,6 +241,19 @@ export interface AiModelInfo {
   readonly options?: readonly AiOptionInfo[];  // advanced settings (seed, guidance…), behind the Options disclosure
   readonly costHint?: string;                  // display text only, e.g. "≈ $0.01 per image"; never a promise
   readonly timeoutMs?: number;                 // default 120 000 (sync) — adapters with jobs declare 600 000
+  readonly attachments?: AiAttachmentInfo;     // pictures it takes beside the prompt (7 December 2026); absent: none
+}
+/** Read by core and the Generate bar only from here, never from the editor's own tables. */
+export interface AiAttachmentInfo {
+  readonly max: Readonly<Partial<Record<AiScope, number>>>; // the most pictures per request kind, with words; absent or 0: none (capped at 16)
+  readonly wordless?: Readonly<Partial<Record<AiScope, number>>>; // the most with an empty prompt, where it differs (a restyle)
+  readonly roles?: { readonly scopes: readonly AiScope[]; readonly look: number; readonly content: number }; // kinds where each picture is a look or content, with the most of each
+  readonly note?: string;                      // one plain sentence, shown on pictures an edit can't use
+  readonly efforts?: boolean;                  // the provider's models are efforts in listed order: the bar may move up to one that uses the pictures
+}
+export interface AiAttachment {
+  readonly image: AiRaster;                    // sized by the editor: ≤ 512 px, tiny pixel art scaled up whole
+  readonly role?: "look" | "content";          // where `roles` lists the kind (default "look"); else absent
 }
 export interface AiActionInfo {
   readonly id: string; readonly label: string; readonly needsSource: boolean; readonly needsPrompt: boolean;
@@ -272,6 +285,8 @@ export interface AiRequest {
   readonly palette?: { readonly colors: readonly string[]; readonly strict: boolean };
   readonly count: number;                      // 1 ≤ count ≤ maxCount; v1 UI sends 1
   readonly options?: Readonly<Record<string, boolean | number | string>>;
+  /** Attached pictures: the first `attachments.max[kind]` the person attached, never with an action. Session-only. */
+  readonly attachments?: readonly AiAttachment[];
 }
 
 export interface AiOutputImage {
@@ -454,11 +469,9 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
   | `reduce-colors-frames` | Reduce colors in all frames | Frames | frames → frames (one shared palette) | none | `reduce-colors` | ≤ 262,144 px across all frames |
 
 - **Size handling (HOW):** pixen pads the requested size to multiples of 4, squares it below 32, crops back and returns `fit: "exact"`. A target over an endpoint's maximum (pixen area > 512², Pro beyond its aspect limits, Pro Flash > 256) is **refused with `too-large` before any request**, never generated smaller and scaled up: refusing before paying is the rule. `no_background` is sent only when the area is ≤ 65,536. Otherwise the adapter warns, and core keys out the background.
-- **Palettes:** `target_palette.colors` is sent only with 2–256 colors (the API's range); otherwise it is left out and core snaps afterwards. The Color limit (2–64) is sent as `target_palette.max_colors` on its own or with the colors. Legacy endpoints get `color_image`, a 1×N strip of the palette.
-- **Masked edit:** `/inpaint` (≤ 200 per side) with `inpainting_image`, `mask_image` (`ctx.codec.maskPng(mask, { change: "white" })`) and `color_image` (a 1×N strip of the palette) when one is set. **Pro Flash is not used as a silent fallback:** it costs about 3×, saves to the user's PixelLab gallery and has a different privacy footprint. A window over 200 px (the box plus core's margin) sends only the 200 × 200 around the box and pastes the answer back into the window; a box over 200 px uses the unmasked `edit-image-pixen` (≤ 256), which core clips to the box. Overrule: the research suggested an automatic Pro Flash fallback.
+- **Palettes:** `target_palette.colors` is sent only with 2–256 colors (the API's range); otherwise it is left out and core snaps afterwards. The Color limit (2–64) is sent as `target_palette.max_colors` on its own or with the colors. Legacy action endpoints get `color_image`, a 1×N strip of the palette. Fast creates with Pixen whatever the palette, so every Fast result looks alike; core matches the colors afterwards.
+- **Masked edit:** Fast sends the box's window (the box plus core's margin, ≤ 256 per side) to `edit-image-pixen` without a mask, and core keeps only the box's pixels (7 December 2026: the legacy `/inpaint` was dropped so Fast is Pixen only). Better uses `inpaint-image-pro-flash` and Best `inpaint-v3`, with `mask_image` (`ctx.codec.maskPng(mask, { change: "white" })`). **Pro Flash is not used as a silent fallback:** it costs about 3×, saves to the user's PixelLab gallery and has a different privacy footprint.
 - **Legacy endpoints kept (PixelLab marks them LEGACY; none is deprecated in the schema or scheduled for removal):**
-  - `POST /inpaint`: the Pixel art masked edit, at about a third of the Pro Flash inpaint's price and with a forced palette. Fallback if it goes: `inpaint-image-pro-flash` (5 gen) or `inpaint-v3` (Pro).
-  - `POST /create-image-pixflux`: the Pixel art create with a strict palette up to 400 px, the only cheap create with an exact palette. Fallback: pixen, with core snapping to the palette (what sizes over 400 already do, with a warning).
   - `POST /rotate`: Rotate, kept while it works. Fallback: `generate-8-rotations-v3`, keeping the one frame wanted (≤ 256, no square rule, `ceil(w·h·8/65536)` gen).
 - **Not covered, on purpose:** characters, objects and their libraries, tilesets, rooms, UI asset templates, VFX (results are download links saved to PixelLab), music and sound effects, fonts, talking GIFs and lip sync, portrait ↔ sprite (`portrait-character-pro`) and `generate-ui-v2` (niche, cost undocumented), "Improve my prompt" (`enhance_prompt` rewrites the person's words out of sight), the 8-direction `view` (the spec uses it only with `direction_images`) and API v1. See [the coverage table](../research/ai/pixellab-api.md#coverage-of-the-v2-api).
 - **Jobs:** detect a job by `background_job_id`, not by status code. Poll `GET /background-jobs/{id}` at 2 s, then ×1.5 up to 8 s. Report `queue_position` and `estimated_wait_seconds`, never `progress`. Read results as `last_response.images ?? [last_response.image]` as base64, **never `image_url`** (it has no CORS). Charge: the final job's `usage`.
@@ -466,11 +479,25 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
 - **Model in provenance:** a model run reports the picked model (`pixel-art`, …). An action reports the endpoint that answered (`edit-animation-v2`, `remove-background`, …), because many actions use one endpoint whatever model is picked (round 5).
 - **Errors:** 401 → auth, 402 → quota, 403 → forbidden, 400/422 → `invalid` (keep `detail[0].msg` in `detail`), 429/529 → rate-limit, 5xx → unavailable. Make a long animation alone passes PixelLab's 402/403 text through as the message (≤ 200 characters, redacted), because its refusal names the plan it needs.
 
+- **Attached pictures (7 December 2026; fields from `openapi.json`, recorded in docs/research/ai/pixellab-api.md):** the endpoint is the same with or without pictures; what each tier takes is one table of data (`PICTURES` in `src/ai/providers/pixellab.ts`, read through `AiModelInfo.attachments`). Live (7 December 2026) the reference edits ignored the picture when a description was sent, and Best's without one returned the picture itself, so edits with words take none on any tier.
+
+  | Tier | Kind | Endpoint | Pictures (field) | Most |
+  |---|---|---|---|---|
+  | Fast | every kind | `create-image-pixen` / `edit-image-pixen` | none | 0 |
+  | Better | create | `create-image-pro-flash` | `style_image: { image, size, usage_description }` (a look), shrunk to fit the output, sides multiples of 4 | 1 look |
+  | Better | layer, empty prompt | `edit-image-pro-flash` | `method: "reference"`, `reference_image` fitted inside the canvas, no description (a restyle) | 1 |
+  | Better | layer or box with words | `edit-image-pro-flash` (`method: "text"`) / `inpaint-image-pro-flash` | none | 0 |
+  | Best | create | `generate-image-v2` | `reference_images: [{ image, size, usage_description }]` (content) and `style_image` (the look) | 4 content + 1 look |
+  | Best | layer, box | `edit-images-v2` (`edit_with_text`) / `inpaint-v3` | none | 0 |
+
+  `generate-with-style-v2`, bitforge and the inpaint `context_image` fields are not used. The Generate bar moves to the lowest later tier that uses every picture attached, says so with Undo, and goes back when they are removed or the request changes to one that can't use them (`pickEffort` in `src/ai/ai-attach.ts`); the price and Try again are the tier that runs.
+
 ### 4.2 OpenAI (`api.openai.com/v1`, `Authorization: Bearer`, optional `baseURL` for compatible services)
 
 - **Models:** seed data plus a live filter. `models()` calls `GET /v1/models` (a free read, and its 401 is readable) and keeps ids matching `/^gpt-image-/` that also appear in the seed table. Unknown `gpt-image-*` ids get default capabilities: `output "image"`, `edit "mask"`, `transparency "native"`, `palette "hint"`, `maxCount 4` (the UI sends 1), sizes `1024x1024`, `1536x1024`, `1024x1536`. Seeds, confirmed against OpenAI's model and deprecation pages on 6 December 2026: `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`, `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare` and `gpt-image-2` (deprecated, shutdown 10 February 2027). `gpt-image-1`, `gpt-image-1.5` and `gpt-image-1-mini` are shut down and never offered, even if the model list still names them. The default is the first seed id the key can access. Flexible sizes aim for about 1024² with sides in multiples of 16, never below OpenAI's 655,360-pixel minimum.
 - **Create:** `POST /images/generations` with JSON `{ model, prompt, n, size, quality: "low"|"medium"|"high" (option, default "medium"), background: "transparent"|"opaque", output_format: "png" }`. Pick the size whose aspect is closest to the target.
 - **Edit:** `POST /images/edits` (multipart). The source is upscaled by an integer factor so the longest side is ≤ 1024 (box-downscaled first if it is larger), then padded, transparent and centered, onto the chosen canvas. The mask uses the same transform with `change: "transparent"` and must be a PNG with alpha. The adapter crops the content box back out of the result and returns `fit: "resample"`.
+- **Attached pictures (GPT Image, up to 4 in every kind):** further `image[]` parts after the source on `/images/edits`, each upscaled whole like the source; the mask still pairs with the first image. A create with pictures goes to `/images/edits` with only the pictures and no mask; without pictures it stays on `/images/generations`. Each picture is billed as input tokens, which the model's note says; there is no USD estimate to change. Untested live (no key): the tests check the request's shape only.
 - **Prompt wrapping:** `"{prompt}\n\nPixel art, {w}×{h} pixels, hard edges, no anti-aliasing, flat colors[, only these colors: …][, plain single-color background]."` It is recorded as `sentPrompt`, so provenance shows exactly what was sent.
 - **Cost:** `usage` tokens → `{ units: { amount: total_tokens, unit: "tokens" }, note: "Billed by OpenAI" }`. **No USD figures**, because prices churn and a stale price is worse than none.
 - **Errors:** a 401 on a POST carries no CORS headers, so it arrives as `TypeError`. The runtime then calls `verify()` once (free) to turn `network` into `auth` when the key is bad (§10). Other mappings: `moderation_blocked` → refused; 403 organization verification → forbidden; 429 with `insufficient_quota` → quota; other 429s → rate-limit.
@@ -479,6 +506,7 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
 
 - **Models:** seeds `gemini-nano-banana-2.1`, `gemini-3.1-flash-image` (deprecated in its favor), `gemini-3.1-flash-lite-image`, `gemini-3-pro-image` and `gemini-2.5-flash-image` (shutdown 15 March 2027), confirmed against Google's model and deprecation pages on 6 December 2026, filtered by a free `GET /v1beta/models` (CORS verified 6 December 2026: the preflight from `https://pixiful.app` allows `x-goog-api-key`, and an invalid key returns a readable 400). If the list loads but holds no seed, the listed `*image*` models that support `generateContent` are offered instead. Google now recommends its Interactions API, but `generateContent` remains supported, so v1 keeps it. All: `output "image"`, `edit "source"` (no mask), `transparency "none"`, `palette "hint"`, `maxCount 1`.
 - **Request:** `POST /models/{id}:generateContent` with `{ contents: [{ parts: [{ text }, { inline_data: { mime_type: "image/png", data } }?] }], generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio } } }`. The aspect ratio is the supported value closest to the target. The source is upscaled as for OpenAI, with no padding. The prompt is wrapped as for OpenAI and always asks for a plain background when `background === "transparent"`.
+- **Attached pictures (up to 3 in every kind):** further `inlineData` parts after the source, or alone after the text for a create, each fitted like the source. Untested live (no key).
 - **Restricted keys:** a key that may not call `GET /models` (403) still gets the seed models, and `verify()` accepts it; `API_KEY_INVALID` stays `auth`.
 - **Response:** take the first `candidates[0].content.parts[].inlineData`. A `promptFeedback.blockReason` or `finishReason` in `SAFETY`, `IMAGE_SAFETY` or `PROHIBITED_CONTENT` → refused. No image part → bad-response, with the text part kept as `detail`. `usageMetadata.totalTokenCount` → token units.
 - **Notice line:** "Gemini images carry Google's invisible SynthID watermark. Image models need billing on your key's Google Cloud project; Google doesn't use paid requests to improve its products."
@@ -703,14 +731,14 @@ Verified in the e2e test *a host's own access* (`test/e2e/ai.spec.ts`) and live 
 
 Information, not a warning, and never a question: nothing asks before a paid call. The key setup dialog says, for the selected provider, in about 25 calm words:
 
-> Your prompt and the pixels being changed go straight from this browser to **{origin}**. {label} bills your own account under its terms. Pixiful isn't affiliated with {label}.
+> Your prompt, any pictures you attach and the pixels being changed go straight from this browser to **{origin}**. {label} bills your own account under its terms. Pixiful isn't affiliated with {label}.
 > {definition.notice lines}
 
 "its terms" links to `links.terms` when the definition has one. The host's `notice` string replaces the paragraph. Saving a checked key records `setPreference("notice:<id>", "1")`.
 
 When a run starts with a provider whose notice isn't recorded yet (a key saved by an older version, a host or keyless provider, a store that can't be read), the run starts at once and a toast in the editor's message lane says it once, announced, then records the preference:
 
-- `auth: "key"`: "Generating with {label}. Your prompt and the pixels being changed go straight to {label}." with a **Terms** link to `links.terms` (new tab, `rel="noopener noreferrer"`) when the definition has one.
+- `auth: "key"`: "Generating with {label}. Your prompt, any pictures you attach and the pixels being changed go straight to {label}." with a **Terms** link to `links.terms` (new tab, `rel="noopener noreferrer"`) when the definition has one.
 - `auth: "host"` and `"none"`: "Generating with {label}.", followed by the host's `notice` string when it set one.
 
 `notice: false` shows neither: the host shows its own notice and terms.

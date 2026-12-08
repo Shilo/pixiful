@@ -197,6 +197,17 @@ interface GenerateImageV2Request {
 }
 /** Output count depends on max side: <=32:64, 33-35:49, 36-41:36, 42-50:25, 51-64:16, 65-84:9, 85:16, 86-170:4, >170:1 */
 
+// ---------- extra input pictures (read from openapi.json on 2026-12-07; used for attached pictures) ----------
+// create-image-bitforge (sync, 16–200 per side): style_image?: Base64Image; style_strength?: 0..100 (default 0 = ignored, 50 = balanced);
+//   inpainting_image?: Base64Image + mask_image?: Base64Image (white = inpaint); also outline, shading, detail, view, direction, color_image.
+// create-image-pro-flash: style_image?: { image: Base64Image; size: { width, height } /* 16–256, % 4 */; usage_description?: string }; style_options.
+// edit-image-pro-flash: method?: "text" | "reference" (default "text"); reference_image?: Base64Image ("Reference art must fit the source canvas").
+// edit-images-v2: method: "edit_with_reference" matches the style of reference_image?: { image: Base64Image; width; height } (each ≤ 512).
+// inpaint-image-pro-flash: context_image (with bounding_box) is surrounding context, not a reference; inpaint-v3's context_image is deprecated.
+// create-image-pixen, edit-image-pixen and inpaint take no extra picture (inpaint's init_image is a starting image).
+// Live probe (2026-12-07): edit-image-pro-flash and edit-images-v2 reference edits ignored the picture when a description was sent;
+//   edit-images-v2 without one returned the picture itself. So only creates and Pro Flash's wordless reference edit use pictures.
+
 // ---------- POST /edit-image-pixen (job) ----------
 interface EditImagePixenRequest {
   image: Base64Image;        // <=256 per side, area >=16x16, sides % 4 == 0 (pad, never rescale)

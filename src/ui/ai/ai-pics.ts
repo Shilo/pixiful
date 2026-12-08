@@ -1,0 +1,166 @@
+/**
+ * Pictures attached to Generate (pasted into the focused prompt, dropped on the bar, or picked from
+ * ▾ › Attach picture…): sized in the browser, shown as small tokens in the bar, dimmed with the
+ * reason where the chosen model or request can't use them. Session-only: never in the drawing, its
+ * history or storage. Loaded by import() the first time a picture is attached.
+ */
+import type { AiActionInfo, AiModelInfo, AiRaster, AiScope } from "../../ai/types.js";
+import { attachRoles, planPictures } from "../../ai/ai-attach.js";
+import type { AiHost } from "./ai-surface.js";
+import { decodeImage, h, icon, tip } from "./ai-kit.js";
+
+export const PICS_CSS = `
+.ai-pics { flex: 0 1 auto; display: flex; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ai-pic { flex: none; display: inline-flex; align-items: center; border-radius: 6px; background: var(--pixiful-fill); }
+.ai-pic button { min-width: 0; height: var(--pixiful-ctl); padding: 0 4px; border-radius: 6px; }
+.ai-pic canvas { display: block; width: 24px; height: 24px; object-fit: contain; image-rendering: pixelated; }
+.ai-pic .ai-pic-x svg { width: 12px; height: 12px; }
+.ai-pic select { appearance: none; height: var(--pixiful-ctl); padding: 0 2px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
+.ai-pic-off canvas { opacity: .35; filter: grayscale(1); }
+.ai-bar.ai-drop { outline: 2px dashed var(--pixiful-accent); outline-offset: -2px; }
+@media (pointer: coarse) { .ai-pic button, .ai-pic select { min-width: 44px; height: 44px; } }
+@container pe (max-width: 455px) { .ai-pics { max-width: 92px; } }
+`;
+
+/** A picture as attached: its pixels, and what it is used as where the model asks (a look, or content). */
+export interface Pic { readonly image: AiRaster; role: "look" | "content"; thumb?: HTMLCanvasElement }
+
+/** What the tokens read from the surface and call back (the surface passes itself). */
+export interface PicSurface {
+  readonly host: AiHost;
+  readonly pics: Pic[];
+  readonly clips: HTMLElement;
+  /** The model that runs now (another effort while it is the one that can use the pictures). */
+  readonly choice: { model: AiModelInfo } | null;
+  /** The model the person chose. */
+  readonly picked: { model: AiModelInfo } | null;
+  readonly action: AiActionInfo | null;
+  readonly input: HTMLTextAreaElement;
+  /** The kind of request Generate would send now (create, layer, selection). */
+  kind(model?: AiModelInfo): AiScope | undefined;
+  /** Added, removed or used as something else. */
+  picsChanged(): void;
+}
+
+/** At most this many are kept attached (the rest refused): more than any model takes. */
+const MOST = 8;
+const MAX = 512;
+const MIN = 64;
+
+/** Every `n` × `n` block one color: pixel art drawn at a whole scale. */
+function blocky(px: Uint32Array, w: number, hgt: number, n: number): boolean {
+  if (w % n || hgt % n) return false;
+  for (let y = 0; y < hgt; y++) for (let x = 0; x < w; x++) if (px[y * w + x] !== px[(y - (y % n)) * w + x - (x % n)]) return false;
+  return true;
+}
+
+/** Nearest neighbor to `w` × `h`. */
+function nearest(r: AiRaster, w: number, h: number): AiRaster {
+  const px = new Uint32Array(r.data.slice().buffer);
+  const out = new Uint32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = px[Math.floor((y * r.height) / h) * r.width + Math.floor((x * r.width) / w)]!;
+  return { width: w, height: h, data: new Uint8ClampedArray(out.buffer) };
+}
+
+/** Area average with alpha weighting (no dark fringes), for a photo or a shrink that isn't by a whole step. */
+function smooth(r: AiRaster, w: number, h: number): AiRaster {
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.floor((y * r.height) / h), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * r.height) / h));
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.floor((x * r.width) / w), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * r.width) / w));
+      let R = 0, G = 0, B = 0, A = 0;
+      for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) {
+        const i = (sy * r.width + sx) * 4, a = r.data[i + 3]!;
+        R += r.data[i]! * a; G += r.data[i + 1]! * a; B += r.data[i + 2]! * a; A += a;
+      }
+      const o = (y * w + x) * 4;
+      if (A) out.set([R / A, G / A, B / A, A / ((x1 - x0) * (y1 - y0))], o);
+    }
+  }
+  return { width: w, height: h, data: out };
+}
+
+/**
+ * A picture sized for a model: at most 512 px on its longer side (pixel art drawn at a whole scale
+ * keeps one pixel per block; anything else is averaged), and under 64 px scaled up whole, nearest
+ * neighbor, so a model never sees a blur.
+ */
+export function fitPicture(r: AiRaster): AiRaster {
+  const side = Math.max(r.width, r.height);
+  if (side > MAX) {
+    const px = new Uint32Array(r.data.slice().buffer);
+    for (let n = Math.ceil(side / MAX); n <= 32; n++) if (blocky(px, r.width, r.height, n)) return nearest(r, r.width / n, r.height / n);
+    const k = side / MAX;
+    return smooth(r, Math.max(1, Math.round(r.width / k)), Math.max(1, Math.round(r.height / k)));
+  }
+  if (side >= MIN) return r;
+  const s = Math.ceil(MIN / side);
+  return nearest(r, r.width * s, r.height * s);
+}
+
+/** Adds image files as pictures; never refused for the model (those it can't use dim), only past a few. */
+export async function addPictures(s: PicSurface, files: readonly Blob[]): Promise<void> {
+  const room = Math.max(0, MOST - s.pics.length);
+  let added = 0;
+  for (const f of files.slice(0, room)) {
+    try {
+      const b = await decodeImage(f);
+      s.pics.push({ image: fitPicture({ width: b.width, height: b.height, data: b.bytes() }), role: "look" });
+      added++;
+    } catch {
+      s.host.notify("Couldn't read that picture.", "error");
+    }
+  }
+  if (files.length > room) s.host.notify(`There's room for ${MOST} pictures, so ${files.length - room === 1 ? "one wasn't" : `${files.length - room} weren't`} added.`);
+  if (!added) return;
+  s.picsChanged();
+  s.host.announce(added === 1 ? "Picture attached" : `${added} pictures attached`);
+}
+
+/** The tokens in the bar: each picture, what it is used as where that applies, × to remove it; dimmed, with why, where this request won't send it. */
+export function renderPics(s: PicSurface, shown: boolean): void {
+  const el = s.clips;
+  el.hidden = !shown || !s.pics.length;
+  if (el.hidden) return el.replaceChildren();
+  const m = s.choice?.model;
+  const kind = s.kind();
+  const words = !!s.input.value.trim();
+  const plan = planPictures(m, kind, words, s.pics);
+  // Look or content, where this effort or the chosen one asks (a description of the art to make).
+  const roles = !s.action && (attachRoles(m, kind, words) || attachRoles(s.picked?.model, kind, words));
+  const drop = (i: number) => {
+    s.pics.splice(i, 1);
+    s.picsChanged();
+    (el.querySelectorAll<HTMLElement>(".ai-pic-img")[Math.min(i, s.pics.length - 1)] ?? s.input).focus();
+  };
+  el.replaceChildren(...s.pics.map((p, i) => {
+    const why = s.action ? "Not used with this action." : plan.why[i] ?? "";
+    const name = `Picture ${i + 1}`;
+    const size = `${p.image.width} × ${p.image.height}`;
+    if (!p.thumb) {
+      p.thumb = document.createElement("canvas");
+      p.thumb.width = p.image.width;
+      p.thumb.height = p.image.height;
+      p.thumb.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(p.image.data), p.image.width, p.image.height), 0, 0);
+    }
+    const img = h("button", { type: "button", class: "ai-pic-img", "aria-label": `${name}, ${size}${roles ? `, used as ${p.role === "look" ? "a look" : "content"}` : ""}${why ? `, not sent: ${why}` : ""}`,
+      "data-tip": tip(name, undefined, [size, why, "Del removes"].filter(Boolean).join(" · ")),
+      onkeydown: ((ev: KeyboardEvent) => {
+        if (ev.key !== "Delete" && ev.key !== "Backspace") return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        drop(i);
+      }) as EventListener }, p.thumb);
+    const use = roles ? h("select", { "aria-label": `Use ${name.toLowerCase()} as`,
+      "data-tip": tip("Use as", undefined, "Look: draw in its style · Content: draw what it shows"),
+      onchange: ((ev: Event) => {
+        p.role = (ev.target as HTMLSelectElement).value === "content" ? "content" : "look";
+        s.picsChanged();
+        el.querySelectorAll<HTMLElement>("select")[i]?.focus();
+      }) as EventListener },
+    ...(["look", "content"] as const).map((r) => h("option", { value: r, selected: p.role === r }, r === "look" ? "Look" : "Content"))) : null;
+    return h("span", { class: `ai-pic${why ? " ai-pic-off" : ""}` }, img, use,
+      h("button", { type: "button", class: "ai-pic-x", "aria-label": `Remove ${name.toLowerCase()}`, "data-tip": tip("Remove"), html: icon("close"), onclick: () => drop(i) }));
+  }));
+}

@@ -7,18 +7,19 @@
 import { baseUrl } from "../ai-error.js";
 import { errorText, fail, http, poll, redact, statusCode, type HttpOptions } from "../ai-http.js";
 import { snapToPalette } from "../ai-normalize.js";
-import type { Size } from "../ai-image.js";
+import { fitSource, type Size } from "../ai-image.js";
 import { runParts, splitEven } from "../ai-parts.js";
 import { addCost, padSize, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
 import type {
   AiAccount,
   AiActionInfo,
+  AiAttachment,
+  AiAttachmentInfo,
   AiCost,
   AiLimits,
   AiModelInfo,
   AiOptionInfo,
   AiOutputImage,
-  AiProgress,
   AiProvider,
   AiRaster,
   AiRequest,
@@ -79,7 +80,7 @@ const VIEWS: readonly Pick[] = [["side", "Side"], ["low top-down", "Top-down"], 
 const VIEW = choice("view", "View", VIEWS, "The camera angle.");
 const FACING = choice("direction", "Facing", DIRECTIONS, "Which way the subject faces.");
 
-/** Pixel art's style words: its create and box endpoints take them; the layer edit (edit-image-pixen) takes none. */
+/** Pixel art's style words: its create endpoint takes them; the edit (edit-image-pixen) takes none. */
 const STYLE: readonly AiOptionInfo[] = [
   choice("outline", "Outline", [
     ["single color black outline", "Black outline"], ["single color outline", "Colored outline"],
@@ -88,7 +89,7 @@ const STYLE: readonly AiOptionInfo[] = [
   choice("detail", "Detail", [["low detail", "Simple"], ["medium detail", "Medium"], ["highly detailed", "Detailed"]]),
   VIEW,
   FACING,
-].map((o) => ({ ...o, scopes: ["create", "selection"] }));
+].map((o) => ({ ...o, scopes: ["create"] }));
 
 /** `target_palette.max_colors` (2–64), on every endpoint that takes a target palette. */
 const COLOR_LIMIT = choice("maxColors", "Color limit", ["2", "4", "8", "16", "32", "64"], "At most this many colors in the result.", "", "No limit");
@@ -357,27 +358,53 @@ const ACTIONS: readonly AiActionInfo[] = [
 
 const withPixelate = (p: AiActionInfo) => ACTIONS.map((a) => (a.id === "pixelate" ? p : a));
 
+/** The tiers' names: the models' labels, and every text that names one reads them from here. */
+const FAST = "Fast", BETTER = "Better", BEST = "Best";
+
+/** Shown on pictures an edit can't use, on every tier: names the tier that restyles with one (its `wordless`). */
+const EDIT_NOTE = `Pictures can't be combined with words when changing art. Clear the prompt to restyle with one (${BETTER}), or select an empty area to create.`;
+
+/**
+ * Attached pictures, by tier: the one table to change (docs/architecture/ai-providers.md §4.1). `max`: with
+ * words, by request kind; `wordless`: with an empty prompt; `look`/`content`: a create's pictures by role.
+ * Fast (Pixen) takes none. Better create: one look, create-image-pro-flash style_image. Better layer with an
+ * empty prompt: one picture, edit-image-pro-flash method "reference" (a restyle). Best create: up to 4
+ * content pictures (generate-image-v2 reference_images) and 1 look (style_image). Edits with words take
+ * none: live (7 December 2026) the reference edits ignored the picture when a description was sent, and
+ * Best's without one returned the picture itself.
+ */
+const PICTURES: Readonly<Record<string, AiAttachmentInfo>> = {
+  "pixel-art": { max: {}, note: EDIT_NOTE, efforts: true },
+  "pixel-art-pro-flash": { max: { create: 1 }, wordless: { layer: 1 }, roles: { scopes: ["create"], look: 1, content: 0 }, note: EDIT_NOTE, efforts: true },
+  "pixel-art-pro": { max: { create: 5 }, roles: { scopes: ["create"], look: 1, content: 4 }, note: EDIT_NOTE, efforts: true },
+};
+
+/** `usage_description` of each attached picture's role. */
+const LOOK = "Match this picture's style: its colors, outline, shading and level of detail.";
+const CONTENT = "Draw the subject this picture shows.";
+
 const MODELS: readonly AiModelInfo[] = [
   {
     id: "pixel-art",
-    label: "Fast",
+    label: FAST,
     description: "Quick and inexpensive, up to 768 pixels.",
     kind: "pixel",
     edit: "mask",
     transparency: "native",
     palette: "enforce",
     limits: { maxWidth: 768, maxHeight: 768, maxArea: 262_144 },
-    // An edit goes up to 256: a box inpaints the 200 × 200 around it (legacy inpaint), or uses the unmasked edit when larger.
+    // An edit goes up to 256: a box is the edit of its window, and core keeps only the box (Pixen takes no mask).
     editLimits: { maxWidth: 256, maxHeight: 256 },
     maxPromptLength: 500,
     actions: ACTIONS,
     options: STYLE,
     costHint: "≈ $0.006–0.02 per image",
     timeoutMs: JOB_TIMEOUT,
+    attachments: PICTURES["pixel-art"]!,
   },
   {
     id: "pixel-art-pro-flash",
-    label: "Better",
+    label: BETTER,
     description: "Cleaner detail, up to 256 pixels. Also saved to your PixelLab gallery.",
     kind: "pixel",
     edit: "mask",
@@ -393,10 +420,11 @@ const MODELS: readonly AiModelInfo[] = [
     ],
     costHint: "≈ $0.02–0.04 per image",
     timeoutMs: JOB_TIMEOUT,
+    attachments: PICTURES["pixel-art-pro-flash"]!,
   },
   {
     id: "pixel-art-pro",
-    label: "Best",
+    label: BEST,
     description: "The most detail, and slowest. A small new sprite comes back as many choices.",
     kind: "pixel",
     edit: "mask",
@@ -410,6 +438,7 @@ const MODELS: readonly AiModelInfo[] = [
     options: [CREATE_COLOR_LIMIT],
     costHint: "≈ $0.08–0.15 per run",
     timeoutMs: JOB_TIMEOUT,
+    attachments: PICTURES["pixel-art-pro"]!,
   },
 ];
 
@@ -430,14 +459,6 @@ function style(r: AiRequest, keys: readonly string[]): Record<string, string> {
     if (typeof v === "string" && v) out[k] = v;
   }
   return out;
-}
-
-/** A `w` × `h` copy of `r` from (x, y), `n` values per pixel. */
-function cut(r: { width: number; data: ArrayLike<number> }, x: number, y: number, w: number, h: number, n: number) {
-  const data = new Uint8ClampedArray(w * h * n);
-  const from = r.data as Uint8ClampedArray;
-  for (let row = 0; row < h; row++) data.set(from.subarray(((y + row) * r.width + x) * n, ((y + row) * r.width + x + w) * n), row * w * n);
-  return { width: w, height: h, data };
 }
 
 const tooLarge = (w: number, h: number) =>
@@ -499,6 +520,17 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       format: "png",
     });
 
+    /** An attached picture box-downscaled to at most `max` px a side, then padded to sides of at least `min` in multiples of `step` (or onto `pad`). */
+    async pic(a: AiAttachment, max: number, step = 1, min = 1, pad?: Size) {
+      const { raster } = fitSource(a.image, max);
+      const size = pad ?? padSize(raster, min, step);
+      return { image: await this.b64(raster, size), size };
+    }
+
+    get pics(): readonly AiAttachment[] {
+      return this.r.attachments ?? [];
+    }
+
     /** `{ image, size }`, the frame shape of the v2 animation endpoints. */
     sized = async (r: AiRaster, pad: Size) => ({ image: await this.b64(r, pad), size: pad });
 
@@ -551,7 +583,8 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       if (r.frames) throw fail("unsupported");
       switch (r.model) {
         case "pixel-art":
-          return r.source ? (r.mask ? this.masked() : this.editPixen()) : this.create();
+          // A box is the edit of its window; core keeps only the box's pixels (Pixen takes no mask).
+          return r.source ? this.editPixen() : this.create();
         case "pixel-art-pro-flash":
           return this.proFlash();
         case "pixel-art-pro":
@@ -566,19 +599,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
     async create(): Promise<AiResult> {
       const r = this.r;
       const s = r.size;
-      if (r.palette?.strict && s.width <= 400 && s.height <= 400) {
-        // pixflux (legacy, kept for its exact palette at the cheap price): sides ≥ 16 and an area of at least 32×32 (live 422 otherwise).
-        const pad = padSize(s, s.width * s.height < 1024 ? 32 : 16);
-        const color = await this.strip();
-        return this.post("create-image-pixflux", pad, {
-          description: r.prompt,
-          image_size: pad,
-          no_background: this.transparent,
-          ...(color ? { color_image: color } : {}),
-          ...style(r, ["outline", "detail", "view", "direction"]),
-        });
-      }
-      if (r.palette?.strict) this.warn("palette", "PixelLab can lock the palette only up to 400×400; Pixiful matched the colors afterwards.");
+      // Pixen only, so every Fast result looks alike: a strict palette is matched afterwards by core.
       if (s.width > 768 || s.height > 768 || s.width * s.height > 262_144) throw tooLarge(512, 512);
       const pad = padSize(s, 16, 4, 32);
       if (pad.width * pad.height > 262_144) throw tooLarge(512, 512);
@@ -588,63 +609,6 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         description: r.prompt,
         image_size: pad,
         no_background: this.transparent && area,
-        ...style(r, ["outline", "detail", "view", "direction"]),
-      });
-    }
-
-    /**
-     * A box edit. `/inpaint` takes at most 200 × 200: a larger window (the box plus its margin) sends only
-     * the 200 × 200 around the box and puts the answer back in the window; a box larger than that goes to
-     * the unmasked edit, which core clips to the box.
-     */
-    async masked(): Promise<AiResult> {
-      const r = this.r;
-      const { width: W, height: H } = r.size;
-      if (W <= 200 && H <= 200) return this.inpaint();
-      const m = r.mask!;
-      let x0 = W, y0 = H, x1 = -1, y1 = -1;
-      for (let y = 0; y < m.height; y++) {
-        for (let x = 0; x < m.width; x++) {
-          if (!m.data[y * m.width + x]) continue;
-          x0 = Math.min(x0, x);
-          x1 = Math.max(x1, x);
-          y0 = Math.min(y0, y);
-          y1 = Math.max(y1, y);
-        }
-      }
-      if (x1 < 0 || x1 - x0 >= 200 || y1 - y0 >= 200) return this.editPixen();
-      const w = Math.min(200, W), h = Math.min(200, H);
-      // Centered on the box, inside the window.
-      const x = clamp(((x0 + x1 + 1 - w) >> 1), 0, W - w), y = clamp(((y0 + y1 + 1 - h) >> 1), 0, H - h);
-      const src = this.source();
-      // Its preview would be of the part, not the window: none is passed on.
-      const ctx = { ...this.ctx, progress: ({ preview: _, ...p }: AiProgress) => this.ctx.progress(p) };
-      const part = new Run({ ...r, size: { width: w, height: h }, source: cut(src, x, y, w, h, 4), mask: { width: w, height: h, data: new Uint8Array(cut(m, x, y, w, h, 1).data.buffer) } }, ctx);
-      const res = await part.inpaint();
-      const images: AiOutputImage[] = [];
-      for (const img of res.images) {
-        const got = img.image instanceof Blob ? await this.ctx.codec.decode(img.image) : img.image;
-        if (got.width !== w || got.height !== h) throw fail("bad-response");
-        const out = new Uint8ClampedArray(src.data);
-        for (let row = 0; row < h; row++) out.set(got.data.subarray(row * w * 4, (row + 1) * w * 4), ((y + row) * W + x) * 4);
-        images.push({ image: { width: W, height: H, data: out }, fit: "exact" });
-      }
-      return { ...res, images };
-    }
-
-    /** Legacy `/inpaint`, kept because it costs a third of the Pro Flash inpaint and takes a forced palette. */
-    async inpaint(): Promise<AiResult> {
-      const r = this.r;
-      within(r.size, 200);
-      const pad = padSize(r.size, 16);
-      const color = await this.strip();
-      return this.post("inpaint", pad, {
-        description: r.prompt,
-        image_size: pad,
-        inpainting_image: await this.b64(this.source(), pad),
-        mask_image: await this.mask(pad),
-        no_background: this.transparent,
-        ...(color ? { color_image: color } : {}),
         ...style(r, ["outline", "detail", "view", "direction"]),
       });
     }
@@ -667,10 +631,13 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       // Pro Flash takes a whole seed ≥ 0 (default 0); core never chooses one, so each run draws its own, or Try again repeats itself.
       if (!r.source) {
         const pad = padSize(r.size, 16, 4);
+        const pic = this.pics[0];
         return this.post("create-image-pro-flash", pad, {
           description: r.prompt,
           image_size: pad,
           no_background: this.transparent,
+          // Shrunk to fit the output (never scaled up), sides multiples of 4 from 16.
+          ...(pic && { style_image: { ...(await this.pic(pic, Math.max(pad.width, pad.height), 4, 16)), usage_description: LOOK } }),
           ...this.palette(),
           seed: this.newSeed(),
         });
@@ -685,10 +652,14 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           no_background: this.transparent,
           seed: this.newSeed(),
         });
+      const ref = !r.prompt && this.pics[0];
       return this.post("edit-image-pro-flash", pad, {
         image,
-        method: "text",
-        description: r.prompt,
+        // An empty prompt with a picture restyles the layer after it (live: a description makes it ignore the picture).
+        // "Reference art must fit the source canvas": shrunk inside it and centered.
+        ...(ref
+          ? { method: "reference", reference_image: (await this.pic(ref, Math.min(pad.width, pad.height), 1, 1, pad)).image }
+          : { method: "text", description: r.prompt }),
         no_background: this.transparent,
         ...(opt<boolean>(r, "keepColors", false) && { use_color_palette_correction: true }),
         seed: this.newSeed(),
@@ -703,10 +674,16 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       if (s.width > 792 || s.height > 688 || s.width * s.height > 262_144) throw tooLarge(512, 512);
       const pad = padSize(s, 16);
       const palette = this.palette();
+      // Content pictures say what to draw; the look is the style (a picture's role defaults to look).
+      const refs = [];
+      for (const a of this.pics.filter((p) => p.role === "content").slice(0, 4)) refs.push({ ...(await this.pic(a, 512)), usage_description: CONTENT });
+      const look = this.pics.find((p) => p.role !== "content");
       return this.post("generate-image-v2", pad, {
         description: r.prompt,
         image_size: pad,
         no_background: this.transparent,
+        ...(refs.length && { reference_images: refs }),
+        ...(look && { style_image: { ...(await this.pic(look, 512)), usage_description: LOOK } }),
         ...(palette.target_palette ? { ...palette, style_options: { color_palette: false } } : {}),
       });
     }

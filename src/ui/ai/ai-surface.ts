@@ -25,6 +25,8 @@ import { clock, facts, oneClick, placeClear, price, readHistory, remember, runTi
 import type { PopSurface } from "./ai-pop.js";
 import type { Suggest } from "./ai-suggest.js";
 import type { Strip } from "./ai-strip.js";
+import type { Pic, PicSurface } from "./ai-pics.js";
+import { attachMax, pickEffort, picturesWhy, planPictures } from "../../ai/ai-attach.js";
 import { adoptAiStyles } from "./ai-styles.js";
 
 type DialogAction = { label: string; primary?: boolean; danger?: boolean; run: (event: MouseEvent) => boolean | void | Promise<boolean | void> };
@@ -128,6 +130,16 @@ const loadPop = (root: ShadowRoot) => (popLoad ??= import("./ai-pop.js")).then((
   adoptAiStyles(root, m.POP_CSS);
   return (popMod = m);
 });
+
+/** The attached pictures' code and styles, loaded the first time one is attached. */
+let picsMod: typeof import("./ai-pics.js") | null = null;
+const loadPics = (root: ShadowRoot) => import("./ai-pics.js").then((m) => {
+  adoptAiStyles(root, m.PICS_CSS);
+  return (picsMod = m);
+});
+
+/** The image files in a paste or a drop. */
+const images = (d: DataTransfer | null | undefined) => [...(d?.files ?? [])].filter((f) => f.type.startsWith("image/"));
 
 /** The tip after a refusal or an empty result. */
 const WORDING_TIP = "Try naming the object and a color, for example “a blue shield”.";
@@ -283,6 +295,21 @@ class Surface implements AiSurface {
   private outlineTimer = 0;
   /** ids for aria-describedby in the popover. */
   private ids = 0;
+  /** Pictures attached beside the prompt, for this session only (ai-pics.ts). */
+  private pics: Pic[] = [];
+  /**
+   * The effort the person chose. Generate may run a later one while pictures are attached that only it
+   * can use (`choice` is what runs); removing them, or a box that can't use them, goes back to this.
+   */
+  private picked: Choice | null = null;
+  /** Undo on "Switched to…": the chosen effort stays, the pictures dim, until they change. */
+  private held = false;
+  /** An effort that would use the pictures but can't change this canvas or box, and why. */
+  private refused: { label: string; text: string } | null = null;
+  /** Whether the prompt had words when the efforts were last matched to the pictures. */
+  private wordsShown = false;
+  /** Their tokens in the bar. */
+  private readonly clips = h("span", { class: "ai-pics", role: "group", "aria-label": "Attached pictures", hidden: true });
   /** Each action's option values, kept for the session across runs and Keep (L4). */
   private readonly optionValues = new Map<string, Record<string, boolean | number | string>>();
 
@@ -371,8 +398,8 @@ class Surface implements AiSurface {
       // What is typed becomes the draft ↓ comes back to; an emptied field lists again.
       this.historyAt = -1;
       if (!this.input.value) this.suggestDismissed = false;
-      // A changed prompt is a new request: the last failure no longer applies.
-      if (this.problem || this.hint) {
+      // A changed prompt is a new request: the last failure no longer applies. Words or none may change what pictures go.
+      if (this.problem || this.hint || (this.pics.length && !!this.input.value.trim() !== this.wordsShown)) {
         this.problem = this.hint = null;
         this.renderBar();
       }
@@ -404,7 +431,28 @@ class Surface implements AiSurface {
     this.act = h("span", { class: "ai-act", role: "group", hidden: true });
     this.warn = h("span", { class: "ai-warn", role: "img", "aria-label": "Problem", hidden: true, html: WARN });
     // The separator after the tool's ▾, as in every tool's bar.
-    this.bar = h("div", { class: "ai-bar" }, h("span", { class: "sep" }), this.act, this.input, this.words, this.warn, this.rest);
+    this.bar = h("div", { class: "ai-bar" }, h("span", { class: "sep" }), this.act, this.input, this.words, this.warn, this.clips, this.rest);
+    // A picture pasted into the focused prompt or dropped on the bar is attached (a paste elsewhere still goes to the canvas).
+    this.input.addEventListener("paste", (ev) => {
+      const files = images(ev.clipboardData);
+      if (!files.length) return;
+      ev.preventDefault();
+      void this.attach(files);
+    });
+    const dragging = (ev: DragEvent) => !!ev.dataTransfer?.types.includes("Files") && this.phase !== "running";
+    this.bar.addEventListener("dragover", (ev) => {
+      if (!dragging(ev)) return;
+      ev.preventDefault();
+      this.bar.classList.add("ai-drop");
+    });
+    this.bar.addEventListener("dragleave", () => this.bar.classList.remove("ai-drop"));
+    this.bar.addEventListener("drop", (ev) => {
+      this.bar.classList.remove("ai-drop");
+      if (!dragging(ev)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      void this.attach(images(ev.dataTransfer));
+    });
     this.float = h("div", { class: "ai-float", role: "group", "aria-label": "Problem", "data-keep-clear": "", hidden: true });
     this.tag = h("div", { class: "ai-tag", "aria-hidden": "true" });
     this.disposers.push(() => (this.tagOff?.(), this.tag.remove()));
@@ -503,7 +551,8 @@ class Surface implements AiSurface {
     this.sig = sig;
     const stale = (moved || history) && this.phase === "idle" && !!(this.problem || this.hint);
     if (stale) this.problem = this.hint = null;
-    if (stale || this.syncLimit() || this.syncOn() || history) this.renderBar();
+    // A box drawn or gone may change what pictures go and which effort uses them.
+    if (stale || (moved && this.pics.length) || this.syncLimit() || this.syncOn() || history) (this.pics.length ? this.renderAll() : this.renderBar());
     else {
       this.syncPlaceholder();
       this.syncSuggest();
@@ -632,7 +681,8 @@ class Surface implements AiSurface {
           this.forgetDiscarded();
           this.catalog = [];
           this.broken = [];
-          this.choice = null;
+          this.choice = this.picked = null;
+          this.held = false;
           this.history = [];
           this.historyAt = -1;
           // As if never set up: this session's words, option values and More's open state go too.
@@ -642,6 +692,8 @@ class Surface implements AiSurface {
           this.optionValues.clear();
           this.modelValuesBy.clear();
           this.modelValues = {};
+          this.pics = [];
+          this.lastParams = null;
           this.moreOpen = this.optionsOpen = false;
           this.host.setShown(false, false);
           this.host.notify("AI is off. Edit › Generate with AI turns it on again.");
@@ -669,7 +721,7 @@ class Surface implements AiSurface {
 
   private choose(choice: Choice): void {
     const changed = this.choice?.model !== choice.model;
-    this.choice = choice;
+    this.choice = this.picked = choice;
     if (changed) {
       this.resetModelValues();
       this.lastParams = null;
@@ -875,7 +927,7 @@ class Surface implements AiSurface {
     const choice = this.choice;
     if (!choice) return this.setup(), null;
     const prompt = this.input.value.trim();
-    if (!again && !prompt && this.promptMode() === "required") {
+    if (!again && !prompt && this.promptMode() === "required" && !(this.pics.length && !this.action && attachMax(choice.model, this.kind(choice.model), false))) {
       // Said in the field itself, in red, with a small shake (motion only).
       this.hint = "Describe what you want first.";
       this.host.announce(this.hint);
@@ -912,7 +964,27 @@ class Surface implements AiSurface {
       ...(scope && { scope }),
       ...(a ? { action: a, options: { ...values } }
         : Object.keys(own).length ? { options: { ...own } } : {}),
+      // The runtime sends only what this model takes for this request (ai-attach.ts), never with an action.
+      ...(!a && this.pics.length && { attachments: this.pics.map((p) => ({ image: p.image, role: p.role })) }),
     };
+  }
+
+  /** Attaches image files as pictures (paste, drop, ▾ › Attach picture…). */
+  private async attach(files: readonly Blob[]): Promise<void> {
+    if (!files.length || this.phase === "running") return;
+    try {
+      await (await loadPics(this.host.root)).addPictures(this as unknown as PicSurface, files);
+    } catch (e) {
+      this.host.notify(e instanceof Error ? e.message : String(e), "error");
+    }
+  }
+
+  /** ▾ › Attach picture…: the system's picker (on a phone, also the camera). */
+  private pickPicture(): void {
+    const input = h("input", { type: "file", accept: "image/*", multiple: true });
+    input.addEventListener("change", () => void this.attach([...(input.files ?? [])]));
+    input.click();
+    if (!this.barInPop) this.host.closePopover();
   }
 
   /** Why `a` can't run on this canvas or box (its limits, or nothing to change), before it is pressed. */
@@ -1286,7 +1358,7 @@ class Surface implements AiSurface {
   /** "Generating with PixelLab. …": calm, once per provider, with its terms one click away. Shown counts as accepted. */
   private firstRunNotice(rt: AiRuntime, def: AiProviderDefinition): void {
     const own = this.options?.notice;
-    const more = typeof own === "string" ? own : def.auth === "key" ? `Your prompt and the pixels being changed go straight to ${def.label}.` : "";
+    const more = typeof own === "string" ? own : def.auth === "key" ? `Your prompt, any pictures you attach and the pixels being changed go straight to ${def.label}.` : "";
     const terms = typeof own === "string" ? undefined : def.links?.terms;
     this.offer(`Generating with ${def.label}.${more && ` ${more}`}`, terms && "Terms", terms, 10000);
     void rt.acceptNotice(def).catch(() => {});
@@ -1735,16 +1807,71 @@ class Surface implements AiSurface {
   private modelOptions(): readonly AiOptionInfo[] {
     const list = this.choice?.model.options ?? [];
     if (!list.some((o) => Array.isArray(o.scopes))) return list;
-    let scope: AiScope | undefined;
+    const scope = this.kind();
+    return list.filter((o) => !scope || !Array.isArray(o.scopes) || o.scopes.includes(scope));
+  }
+
+  /**
+   * Matches the effort to the pictures (ai-attach.ts pickEffort): the chosen effort when it uses them,
+   * else the first later one that does and fits this canvas, for as long as they stay attached.
+   */
+  private syncEffort(): void {
+    const c = this.choice;
+    const picked = this.picked?.def === c?.def && this.picked ? this.picked : (this.picked = c);
+    this.refused = null;
+    const words = this.wordsShown = !!this.input.value.trim();
+    if (!c || !picked || this.phase !== "idle") return;
+    const models = this.catalog.find((x) => x.def === picked.def)?.models ?? [];
+    let next = picked.model;
+    if (this.pics.length && !this.action && !this.held) {
+      const rt = this.runtime;
+      const fits = (m: AiModelInfo) => {
+        try {
+          return rt?.check(this.params({ def: picked.def, model: m }, words ? this.input.value.trim() : "x"))?.code !== "too-large";
+        } catch {
+          return true;
+        }
+      };
+      const r = pickEffort(models, picked.model, this.kind(picked.model), words, this.pics, fits);
+      next = r.model;
+      if (r.refused) {
+        let why = "";
+        try {
+          why = rt?.check(this.params({ def: picked.def, model: r.refused }, words ? this.input.value.trim() : "x"))?.message ?? "";
+        } catch { /* no target */ }
+        this.refused = { label: r.refused.label, text: `Pictures need ${r.refused.label}, which can't be used here. ${why}`.trim() };
+      }
+    }
+    if (next === c.model) return;
+    this.choice = { def: picked.def, model: next };
+    this.resetModelValues();
+    this.lastParams = null;
+  }
+
+  /** The pictures changed (added, removed, used as something else): a held effort is matched to them again. */
+  private picsChanged(): void {
+    this.held = false;
+    this.lastParams = null;
+    this.renderAll();
+  }
+
+  /** Why `c` can't use the pictures attached, when another of its provider's models can (the picker shows it disabled). */
+  private picsWhy(c: Choice): string | null {
+    if (!this.pics.length || this.action) return null;
+    const models = this.catalog.find((x) => x.def === c.def)?.models ?? [];
+    return picturesWhy(models, c.model, this.kind(c.model), !!this.input.value.trim(), this.pics);
+  }
+
+  /** The kind of request Generate would send now with `model`: a whole picture without a box goes out as a layer edit (see AiOptionInfo.scopes). */
+  private kind(model = this.choice?.model): AiScope | undefined {
     try {
       const t = this.runtime?.target();
-      scope = this.scope() ?? t?.scope;
-      // A whole picture without a box goes out as a layer edit (see AiOptionInfo.scopes).
-      if (scope === "selection" && (!t?.selection || this.choice?.model.edit !== "mask")) scope = "layer";
+      const scope = this.scope(model) ?? t?.scope;
+      return scope === "selection" && (!t?.selection || model?.edit !== "mask") ? "layer" : scope;
     } catch {
       // No target (no layers): every option shows.
+      return undefined;
     }
-    return list.filter((o) => !scope || !Array.isArray(o.scopes) || o.scopes.includes(scope));
   }
 
   /** A model's name with its provider ("PixelLab · Fast"), unless the model's own name says it. */
@@ -1805,6 +1932,7 @@ class Surface implements AiSurface {
   }
 
   private renderBar(): void {
+    this.syncEffort();
     const rt = this.runtime;
     const phase = this.phase;
     const choice = this.choice;
@@ -1873,6 +2001,14 @@ class Surface implements AiSurface {
       else if ((p ?? lim)!.code === "policy") float.push(...this.layerFix());
       if (p?.detail) float.push(this.button("Details", "ai-plain", () => this.showDetails(p)));
     }
+    // Another effort runs to use the pictures: said once, with a way back (or why it couldn't switch).
+    const picked = this.picked;
+    if (!float.length && phase === "idle" && choice && picked && picked.model !== choice.model) {
+      // The pictures it will send (an extra look stays dimmed).
+      const n = planPictures(choice.model, this.kind(choice.model), !!this.input.value.trim(), this.pics).sent.length;
+      float.push(h("p", { class: "ai-float-text", id: "ai-float-text" }, `Switched to ${choice.model.label} to use ${n} picture${n === 1 ? "" : "s"}.`),
+        this.button("Undo", "secondary ai-fix", () => { this.held = true; this.renderAll(); }, { "data-tip": tip(`Keep ${picked.model.label}`, undefined, "The pictures aren't sent") }));
+    } else if (!float.length && phase === "idle" && this.refused) float.push(h("p", { class: "ai-float-text", id: "ai-float-text" }, this.refused.text));
     this.warn.hidden = !float.length || this.input.hidden;
     if (float.length) this.input.setAttribute("aria-describedby", "ai-float-text");
     else this.input.removeAttribute("aria-describedby");
@@ -1983,6 +2119,7 @@ class Surface implements AiSurface {
     }
     // In the popover (no room for the bar) everything is said in place.
     if (this.barInPop) parts.push(...float.splice(0));
+    picsMod?.renderPics(this as unknown as PicSurface, loaded && !noKey && (phase === "idle" || this.wording));
     this.rest.replaceChildren(...parts.filter((x): x is HTMLElement => !!x));
     this.syncFloat(float);
     if (refocus) [...this.rest.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === refocus)?.focus({ preventScroll: true });
