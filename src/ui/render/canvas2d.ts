@@ -173,8 +173,6 @@ export class Canvas2DBackend implements RenderBackend {
   private exact: CanvasRenderingContext2D | null = null;
   private inter: CanvasRenderingContext2D | null = null;
   private artDirty: Rect | "all" | null = "all";
-  /** Disables strip drawing (the measured fallback and the old path, for comparisons). */
-  stripsEnabled = true;
   /**
    * Draws every frame as a new view is drawn, straight onto the top canvas, and the strips without
    * their `exact` cache: no screen-sized cache is allocated. Set while this backend stands in for
@@ -351,7 +349,7 @@ export class Canvas2DBackend implements RenderBackend {
 
   drawPixels(plan: FramePlan): void {
     // Fractional zoom >= 1: the artwork (and onion) in exact strips; elsewhere a scaled drawImage.
-    const strips = this.stripsEnabled && useStrips(plan) ? this.mapStrips(plan) : null;
+    const strips = useStrips(plan) ? this.mapStrips(plan) : null;
     if (!strips) this.freeStrips();
     // Lean: the strips are drawn straight onto the screen, without the `exact` cache.
     const exactArt = strips && !this.lean ? this.updateStrips(plan, strips) : null;
