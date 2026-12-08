@@ -790,9 +790,10 @@ export class FrameSource {
       // Off (or playing, or a host picture): the layers go (two document-sized textures on a GPU),
       // and frames edited meanwhile are not tracked, so turning it back on rebuilds them.
       this.onionValid = false;
-      if (this.onionSent) backend.setOnion(null);
+      if (!this.onionSent) return false;
+      backend.setOnion(null);
       this.onionSent = false;
-      return false;
+      return true;
     }
     if (this.onionValid) return false;
     backend.setOnion(this.onionLayers());

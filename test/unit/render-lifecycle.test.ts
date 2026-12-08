@@ -246,7 +246,7 @@ describe("BackendLifecycle", () => {
     expect(log).toEqual(["release webgl2 replaced"]);
   });
 
-  it("lets a restored context go when the document grew past its textures while it was lost", () => {
+  it("lets a lost context standing by go when the document grows past its textures, and creates none it cannot use on the restore", () => {
     const { life, gl, state } = setup();
     const ctx = gl.made[0]!;
     ctx.maxTexture = 64;
@@ -399,6 +399,23 @@ describe("BackendLifecycle", () => {
     gl.budget = 1;
     gl.freeSlot();
     expect(gl.made.length).toBe(0);
+    life.intersection(false);
+    expect(life.backend.kind).toBe("webgl2");
+  });
+
+  it("demoted for a document too large and then parked, asks for WebGL 2 again on its return once the document fits", () => {
+    vi.useFakeTimers();
+    const { life, gl, state } = setup();
+    gl.made[0]!.maxTexture = 64;
+    state.doc = { width: 100, height: 8 };
+    life.documentChanged();
+    expect(life.backend.kind).toBe("canvas2d");
+    life.intersection(true);
+    vi.advanceTimersByTime(3000);
+    // Shrunk back while parked (an undo of the resize): nothing is created out of view.
+    state.doc = { width: 8, height: 8 };
+    life.documentChanged();
+    expect(gl.made.length).toBe(1);
     life.intersection(false);
     expect(life.backend.kind).toBe("webgl2");
   });

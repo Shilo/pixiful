@@ -85,7 +85,8 @@ export class Viewport {
   /** Set by destroy: no frame is scheduled after it (a late request would draw into released backends). */
   #dead = false;
   /** The document size the backends were last checked against (a resize or crop changes it in place). */
-  #docSize = "";
+  #docWidth = 0;
+  #docHeight = 0;
   #antsTimer = 0;
   #io: IntersectionObserver | null = null;
   #ro: ResizeObserver;
@@ -214,9 +215,7 @@ export class Viewport {
       editor.events.on("document", () => {
         this.#input.clearPendingTap();
         source.clearKept(this.life.backend);
-        // Before the new composite is bound: a GPU backend whose textures cannot hold it never gets it.
         this.#checkDocSize(true);
-        source.alloc(this.life.backend);
         this.request();
         this.view.fitted = false;
         this.fit();
@@ -240,7 +239,8 @@ export class Viewport {
       this.#io.observe(stage);
     }
     this.#resize();
-    this.#docSize = `${editor.doc.width}x${editor.doc.height}`;
+    this.#docWidth = editor.doc.width;
+    this.#docHeight = editor.doc.height;
     this.life.start();
   }
 
@@ -383,12 +383,18 @@ export class Viewport {
     this.draw();
   }
 
-  /** Demotes (or promotes) the GPU backend when the document size changed (always for a new document). */
+  /**
+   * A new document, or a size change (always for a new document): the composite is reallocated at
+   * the new size, unbound, and only then may the lifecycle demote or promote. A backend it swaps in
+   * adopts the new composite (never a recomposite of the old size), and a GPU backend whose textures
+   * cannot hold it is let go before it is ever given it.
+   */
   #checkDocSize(always = false): void {
     const { width, height } = this.editor.doc;
-    const size = `${width}x${height}`;
-    if (!always && size === this.#docSize) return;
-    this.#docSize = size;
+    if (!always && width === this.#docWidth && height === this.#docHeight) return;
+    this.#docWidth = width;
+    this.#docHeight = height;
+    this.source.alloc(null);
     this.life.documentChanged();
   }
 

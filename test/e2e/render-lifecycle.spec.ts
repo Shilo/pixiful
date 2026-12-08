@@ -561,3 +561,40 @@ test("a canvas resize past the GPU's texture limit draws with Canvas 2D, and Web
   await settle(page);
   await expect.poll(() => rendererOf(page)).toBe("webgl2");
 });
+
+test("growing the canvas past the texture limit while a recomposite is under way throws nothing", async ({ page }) => {
+  await page.addInitScript(() => {
+    const get = WebGL2RenderingContext.prototype.getParameter;
+    WebGL2RenderingContext.prototype.getParameter = function (this: WebGL2RenderingContext, name: number) {
+      return name === this.MAX_TEXTURE_SIZE ? 3000 : get.call(this, name);
+    };
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await openDoc(page, "webgl2", { w: 600, h: 600 });
+  test.skip(!(await webgl2Available(page)), "no WebGL 2");
+  await expect.poll(() => rendererOf(page)).toBe("webgl2");
+  const result = await page.evaluate(async () => {
+    const el = document.querySelector("pixiful-editor") as unknown as {
+      workspace(): Promise<{ viewport: { invalidate(r: null): void }; editor: { doc: { resize(w: number, h: number): void } } }>;
+    };
+    const ws = await el.workspace();
+    const source = (ws.viewport as unknown as { source: { busy: boolean; now: () => number } }).source;
+    // A full recomposite runs in bands over several frames: a slow clock (7 ms a reading) splits it.
+    let t = 0;
+    source.now = () => (t += 7);
+    ws.viewport.invalidate(null);
+    for (let i = 0; i < 20 && !source.busy; i++) await new Promise((done) => requestAnimationFrame(done));
+    if (!source.busy) return "no recomposite under way";
+    try {
+      ws.editor.doc.resize(3500, 600);
+      return "ok";
+    } catch (e) {
+      return String(e);
+    }
+  });
+  await settle(page);
+  expect(result).toBe("ok");
+  expect(errors).toEqual([]);
+  expect(await rendererOf(page)).toBe("canvas2d");
+});

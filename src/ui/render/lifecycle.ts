@@ -323,10 +323,11 @@ export class BackendLifecycle {
     const gpu = this.gpu;
     // A backend standing by (lost awaiting a restore, or held back for a too-large screen) counts
     // too: `tryGpu` decides on return whether it may be used.
-    // An editor still waiting for a slot of the page budget asks again on its return (a slot freed
-    // while it was parked was not taken).
+    // An editor still waiting for a slot of the page budget, or for a document its textures can hold,
+    // asks again on its return (a slot freed or a size change while it was parked was not acted on).
+    const retry = this.#gpuRefusal === "budget" || this.#gpuRefusal === "texture-size";
     this.#parkedKind = gpu ? gpu.kind : this.#webgpuJob.pending || this.#heldWebGPU ? "webgpu"
-      : this.#promoting || (this.#gpuAllowed && this.#gpuRefusal === "budget") ? "webgl2" : null;
+      : this.#promoting || (this.#gpuAllowed && retry) ? "webgl2" : null;
     this.#webgpuJob.cancel();
     this.#dropHeld();
     if (!gpu) return;
