@@ -490,6 +490,31 @@ test.describe("View on compact and embedded editors", () => {
     expect(moved.x + size + gap).toBeLessThanOrEqual((await panel.boundingBox())!.x + 1);
   });
 
+  test("undoing and redoing a canvas resize refits fitted artwork", async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 951 });
+    await openApp(page);
+    const editor = shadow(page);
+    const canvas = editor.locator(".stage canvas");
+    const view = () => canvas.evaluate((el: HTMLCanvasElement) => el.dataset.view!);
+    await settle(page);
+    const original = await view();
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "Drawing", exact: true }).click();
+    await editor.getByRole("menuitem", { name: "Canvas size…", exact: true }).click();
+    const resize = editor.getByRole("dialog", { name: "Canvas size" });
+    await resize.getByRole("spinbutton", { name: "Width in pixels" }).fill("16");
+    await resize.getByRole("spinbutton", { name: "Height in pixels" }).fill("16");
+    await resize.getByRole("button", { name: "Apply" }).click();
+    await settle(page);
+    const resized = await view();
+    expect(resized).not.toBe(original);
+    await canvas.focus();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(view).toBe(original);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await expect.poll(view).toBe(resized);
+  });
+
   test("dropdown chevrons align and compact File uses the same hamburger as zen mode", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
@@ -521,7 +546,8 @@ test.describe("View on compact and embedded editors", () => {
     const size = (await doc.boundingBox())!.width;
     await doc.press("f");
     await expect(hamburger).toBeVisible();
-    await expect(editor.getByRole("button", { name: "Exit zen mode" })).toBeVisible();
+    await expect(editor.locator(".app.zen-mode")).toHaveCount(1);
+    await expect(editor.locator(".bar.lead .zen-btn")).toBeVisible();
     expect((await doc.boundingBox())!.width).toBe(size);
   });
 
@@ -720,7 +746,7 @@ test.describe("View on compact and embedded editors", () => {
     await openApp(page);
     const editor = shadow(page);
     const canvas = editor.locator(".stage canvas");
-    const restore = editor.getByRole("button", { name: "Exit zen mode", exact: true });
+    const restore = editor.locator(".app.zen-mode");
     await canvas.focus();
     await page.keyboard.press("f");
     await expect(restore).toBeVisible();
@@ -886,8 +912,10 @@ test.describe("View on compact and embedded editors", () => {
     await panels.getByRole("menuitemcheckbox", { name: "Zoom", exact: true }).click();
     await expect(editor.locator(".zoombar")).toBeHidden();
     await page.keyboard.press("Escape");
+    await editor.getByRole("menuitem", { name: "Screen", exact: true }).click();
     await editor.getByRole("menuitemcheckbox", { name: "Zen mode" }).click();
-    const restore = editor.getByRole("button", { name: "Exit zen mode", exact: true });
+    const restore = editor.locator(".app.zen-mode");
+    const screen = editor.locator(".bar.lead .zen-btn");
     await expect(restore).toBeVisible();
     await expect(doc).toBeFocused();
     expect(await badgeStyle()).toEqual(regularBadge);
@@ -896,10 +924,14 @@ test.describe("View on compact and embedded editors", () => {
     await doc.click();
     await expect(editor.getByRole("menu", { name: "Main" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await restore.focus();
+    // The Screen button opens its menu from the keyboard; leaving returns focus to it.
+    await screen.focus();
+    await page.keyboard.press("Enter");
+    const zenRow = editor.getByRole("menu", { name: "Screen", exact: true }).getByRole("menuitemcheckbox", { name: "Zen mode" });
+    await zenRow.focus();
     await page.keyboard.press("Enter");
     await expect(restore).toBeHidden();
-    await expect(editor.locator(".stage canvas")).toBeFocused();
+    await expect(screen).toBeFocused();
     await expect(editor.locator(".rail")).toBeHidden();
     await expect(editor.locator(".zoombar")).toBeHidden();
   });
@@ -907,21 +939,21 @@ test.describe("View on compact and embedded editors", () => {
   test("both Panels menus list the default-visible panels first and the toolbar puts Layers before Animate", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    const output = editor.getByRole("toolbar", { name: "Panels and output" });
-    const shortcuts = output.locator("[data-panel-shortcut]");
-    const order = ["Tools", "Tool options", "Colors", "Zoom", "Panels and output", "Layers", "Animate"];
+    const quickActions = editor.getByRole("toolbar", { name: "Quick actions" });
+    const shortcuts = quickActions.locator("[data-panel-shortcut]");
+    const order = ["Tools", "Tool options", "Colors", "Zoom", "Quick actions", "Layers", "Animate"];
     expect(await shortcuts.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label"))))
       .toEqual(["Layers", "Animate"]);
-    await expect(output.getByRole("button", { name: "Export" })).toHaveText("");
-    const panelsButton = output.getByRole("button", { name: "Panels", exact: true });
+    await expect(quickActions.getByRole("button", { name: "Export" })).toHaveText("");
+    const panelsButton = quickActions.getByRole("button", { name: "Panels", exact: true });
     const menu = editor.getByRole("menu", { name: "Panels", exact: true });
     const rows = menu.getByRole("menuitemcheckbox");
     await panelsButton.click();
-    // The Panels button ends with Zen mode, below a divider.
-    await expect(rows.locator(".menu-label")).toHaveText([...order, "Zen mode"]);
+    // The Panels button lists exactly what View → Panels lists.
+    await expect(rows.locator(".menu-label")).toHaveText(order);
     expect(await rows.evaluateAll((items) => items.map((item) => item.getAttribute("aria-checked"))))
-      .toEqual(["true", "true", "true", "true", "true", "false", "false", "false"]);
-    await expect(menu.getByRole("menuitemcheckbox", { name: "Panels and output", exact: true }))
+      .toEqual(["true", "true", "true", "true", "true", "false", "false"]);
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Quick actions", exact: true }))
       .toHaveAttribute("aria-disabled", "true");
     await menu.getByRole("menuitemcheckbox", { name: "Colors", exact: true }).click();
     await panelsButton.click();
@@ -937,9 +969,9 @@ test.describe("View on compact and embedded editors", () => {
   test("the top-right bar can be hidden only from the Main menu Panels group", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    const output = editor.getByRole("toolbar", { name: "Panels and output" });
-    const panelsButton = output.getByRole("button", { name: "Panels", exact: true });
-    const toggle = editor.getByRole("menuitemcheckbox", { name: "Panels and output", exact: true });
+    const quickActions = editor.getByRole("toolbar", { name: "Quick actions" });
+    const panelsButton = quickActions.getByRole("button", { name: "Panels", exact: true });
+    const toggle = editor.getByRole("menuitemcheckbox", { name: "Quick actions", exact: true });
 
     // Opened from the bar itself the row is disabled: hiding it would remove the
     // button that anchors this very menu.
@@ -948,7 +980,7 @@ test.describe("View on compact and embedded editors", () => {
     await expect(toggle).toHaveAttribute("aria-disabled", "true");
     await expect(toggle).toHaveAccessibleDescription("Use View → Panels in the Main menu to hide this bar.");
     await toggle.press("Enter");
-    await expect(output).toBeVisible();
+    await expect(quickActions).toBeVisible();
     await page.keyboard.press("Escape");
 
     // The Main menu can hide the whole bar, including its Panels button.
@@ -958,13 +990,13 @@ test.describe("View on compact and embedded editors", () => {
     await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "false");
-    await expect(output).toBeHidden();
+    await expect(quickActions).toBeHidden();
     await expect(panelsButton).toBeHidden();
 
     // The same submenu brings it back.
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
-    await expect(output).toBeVisible();
+    await expect(quickActions).toBeVisible();
     await expect(panelsButton).toBeVisible();
   });
 

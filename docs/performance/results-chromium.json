@@ -1,40 +1,105 @@
 {
   "results": {
     "startup": {
-      "domContentLoaded": 11,
-      "readyAt": 58,
-      "fcp": 24,
+      "domContentLoaded": 50,
+      "readyAt": 179,
+      "fcp": 104,
       "scriptBytesUncompressed": {
-        "index-BNWEP12Q.js": 11247,
-        "mount-BstV9mE5.js": 228325
+        "browser-DC0bewtz.js": 4141,
+        "selection-iqiV7LU6.js": 4879,
+        "project-BbqkFgM8.js": 9453,
+        "document-DjDbOrIe.js": 36619,
+        "buffer-5QUcGaIb.js": 1885,
+        "index-Dfpmnc1G.js": 28514,
+        "mount-Mgu6THUE.js": 331216
       }
     },
     "engine": {
-      "composite_full_256x256x8_ms": 3.3,
-      "composite_dirty32_256x256x8_ms": 0.1,
-      "stroke_edit_begin_commit_256_ms": 0.2,
-      "composite_full_1024x1024x8_ms": 47.7,
-      "composite_dirty32_1024x1024x8_ms": 0.1,
-      "stroke_edit_begin_commit_1024_ms": 0.6,
+      "composite_full_256x256x8_ms": 2,
+      "composite_dirty32_256x256x8_ms": 0.03,
+      "stroke_edit_begin_commit_256_ms": 0.09,
+      "composite_full_1024x1024x8_ms": 29.7,
+      "composite_dirty32_1024x1024x8_ms": 0.03,
+      "stroke_edit_begin_commit_1024_ms": 0.54,
       "flood_fill_1024_empty_ms": 5.5,
-      "gif_encode_64x64x24_ms": 8.4,
-      "gif_encode_256x256x60_ms": 69.6,
-      "project_serialize_512x512x4_ms": 7,
+      "gif_encode_64x64x24_ms": 4.8,
+      "gif_encode_256x256x60_ms": 68.9,
+      "project_serialize_512x512x4_ms": 20,
+      "project_serialize_512x512x4_warm_ms": 3.3,
       "project_serialize_512x512x4_bytes": 66665
     },
     "interaction": {
       "note": "chromium, headless; frame intervals while dragging 120 pointer moves",
       "moves": 120,
-      "stroke_wall_ms": 2073,
-      "frame_interval_p50_ms": 16.6,
-      "frame_interval_p95_ms": 18.1,
-      "frame_interval_max_ms": 92.8
+      "stroke_wall_ms": 1990,
+      "frame_interval_p50_ms": 16.7,
+      "frame_interval_p95_ms": 18.2,
+      "frame_interval_max_ms": 19.1,
+      "long_animation_frames": {
+        "count": 0,
+        "max_ms": 0
+      },
+      "undo_stroke_ms": 0.2,
+      "work": {
+        "note": "120 in-page pointermoves, one per frame: script time per dispatch (with microtasks) and animation-frame callback time after it (the draw)",
+        "timer_resolution_ms": 0.1,
+        "cross_origin_isolated": false,
+        "dispatch": {
+          "mean_ms": 0.133,
+          "p50_ms": 0.1,
+          "p95_ms": 0.2,
+          "max_ms": 0.3
+        },
+        "draw": {
+          "mean_ms": 0.175,
+          "p50_ms": 0.2,
+          "p95_ms": 0.3,
+          "max_ms": 0.4
+        }
+      }
     },
     "longSession": {
       "historyEntries": 503,
       "historyBytes": 4407152
+    },
+    "moveKeyboardRepeat": {
+      "note": "chromium, headless; browser keydown dispatch and requestAnimationFrame intervals",
+      "size": 128,
+      "cels": 32,
+      "steps_per_direction": 20,
+      "target_repeat_interval_ms": 25,
+      "right": {
+        "wall_ms": 533.5,
+        "dispatch": {
+          "samples": 20,
+          "p50_ms": 0.8999999910593033,
+          "p95_ms": 2.5,
+          "max_ms": 4
+        },
+        "frame_interval": {
+          "samples": 32,
+          "p50_ms": 16.69999999999999,
+          "p95_ms": 16.800000000000068,
+          "max_ms": 16.800000000000068
+        }
+      },
+      "left": {
+        "wall_ms": 534.2000000029802,
+        "dispatch": {
+          "samples": 20,
+          "p50_ms": 0.7999999970197678,
+          "p95_ms": 1,
+          "max_ms": 1
+        },
+        "frame_interval": {
+          "samples": 32,
+          "p50_ms": 16.699999999999932,
+          "p95_ms": 16.799999999999955,
+          "max_ms": 16.799999999999955
+        }
+      }
     }
   },
-  "date": "2026-11-30T09:49:27.676Z",
+  "date": "2026-12-08T01:17:27.732Z",
   "browser": "chromium"
 }

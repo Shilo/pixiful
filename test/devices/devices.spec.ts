@@ -168,7 +168,7 @@ async function layoutProblems(page: Page, p: Profile, minArt?: number): Promise<
 async function thicknessProblems(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const sr = document.querySelector("pixiful-editor")!.shadowRoot!;
-    const bars = [...sr.querySelectorAll<HTMLElement>(".bar.lead, .bar.trail, .bar.ctx, .options-more, .rail, .palette, .timeline, .zoombar")]
+    const bars = [...sr.querySelectorAll<HTMLElement>(".bar.lead, .bar.quick-actions, .bar.ctx, .options-more, .rail, .palette, .timeline, .zoombar")]
       .filter((el) => el.offsetWidth && getComputedStyle(el).display !== "none")
       .map((el) => {
         const r = el.getBoundingClientRect();

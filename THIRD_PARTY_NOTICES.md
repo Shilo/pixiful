@@ -24,6 +24,8 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
+The zen mode icons (`zen`, and the slashed `zenOff` drawn from it) come from [Lucide Lab](https://github.com/lucide-icons/lucide-lab)'s `flower-lotus`, under the same ISC License: Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
 Some Lucide icons derive from Feather (MIT License, Copyright (c) 2013–2023 Cole Bemis). ISC and MIT are compatible with this project's MIT licence; the notices above must travel with redistributions.
 
 ## AI SDK type declarations (test only)

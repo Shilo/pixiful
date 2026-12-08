@@ -10,8 +10,10 @@
  * the mode on or off lays out directly (setZenMode), and layoutChrome
  * reclassifies the groups and reapplies the peek after every pass.
  */
-import { h, setAttr, setData, setProp, setStyle } from "./dom.js";
+import { h, setAttr, setData, setProp, setStyle, setTip, tip } from "./dom.js";
+import { icon } from "./icons.js";
 import type { MenuItem } from "./menu.js";
+import * as MainMenu from "./main-menu.js";
 import * as Popovers from "./popovers.js";
 import * as Layout from "./layout.js";
 import * as LayersPanel from "./layers-panel.js";
@@ -19,10 +21,15 @@ import type { Workspace } from "./workspace.js";
 
 export type ZenEdge = "top" | "right" | "bottom" | "left";
 export const ZEN_EDGES: readonly ZenEdge[] = ["top", "right", "bottom", "left"];
-/** Groups that stay on screen in zen mode (the leading and trailing bars keep a few controls each). */
+export const ZEN_TIP_OFF = tip("Zen mode", "F", "Hide the controls. Point at an edge to bring them back.");
+export const ZEN_TIP_ON = tip("Exit zen mode", "F", "Bring the controls back.");
+/** The View submenu (and the button beside the Main menu) for how the editor uses the screen. */
+export const SCREEN_MENU_LABEL = "Screen";
+export const SCREEN_TIP = tip(SCREEN_MENU_LABEL, undefined, "Zen mode and full screen");
+/** Groups that stay on screen in zen mode (the leading bar and Quick actions keep a few controls each). */
 export const ZEN_KEEP = ".host-controls, .timeline.context-only, .exit-zen";
-/** The controls the leading and trailing bars keep in zen mode. */
-export const ZEN_KEPT_CONTROLS = ".doc-btn, .zen-exit, .save-btn, .close-btn";
+/** The controls the leading bar and Quick actions keep in zen mode. */
+export const ZEN_KEPT_CONTROLS = ".doc-btn, .zen-btn, .save-btn, .close-btn";
 /** A group within this distance of an edge docks against it (corners touch two). */
 const ZEN_TOUCHING = 16;
 /**
@@ -172,9 +179,8 @@ export function setZenMode(ws: Workspace, on: boolean): void {
   zen.on = on;
   syncZenMove(ws);
   ws.app.classList.toggle("zen-mode", on);
-  setProp(ws.els.exitZen, "hidden", !on);
   setProp(ws.els.exitMinimalZen, "hidden", !on);
-  setAttr(ws.els.zenBtn, "aria-pressed", String(on));
+  syncScreenButton(ws);
   ws.syncPanels();
   ws.layoutChrome();
   Layout.refitChrome(ws);
@@ -210,7 +216,31 @@ export function setZenMode(ws: Workspace, on: boolean): void {
 }
 
 export function zenMenuItem(ws: Workspace): MenuItem {
-  return { label: "Zen mode", icon: "scan", kbd: "F", checkbox: () => ws.zenMode, run: () => ws.setZenMode(!ws.zenMode) };
+  return { label: "Zen mode", icon: "zen", kbd: "F", checkbox: () => ws.zenMode, run: () => ws.setZenMode(!ws.zenMode) };
+}
+
+/** View → Screen and the Screen button's menu: one list, so the two never differ. */
+export function screenItems(ws: Workspace): MenuItem[] {
+  return [zenMenuItem(ws), ...MainMenu.fullscreenItems(ws)];
+}
+
+/**
+ * The Screen button opens its menu, or is the zen mode toggle where there is no full screen.
+ * It never shows a pressed state: with a menu it looks the same in and out of zen mode.
+ */
+export function syncScreenButton(ws: Workspace): void {
+  const btn = ws.els.zenBtn;
+  const menu = MainMenu.fullscreenItems(ws).length > 0;
+  const zen = ws.zenMode;
+  const [label, name, tipText] = menu ? [SCREEN_MENU_LABEL, "scan", SCREEN_TIP] as const
+    : zen ? ["Exit zen mode", "zenOff", ZEN_TIP_ON] as const : ["Zen mode", "zen", ZEN_TIP_OFF] as const;
+  if (setData(btn, "icon", name)) btn.innerHTML = icon(name);
+  setAttr(btn, "aria-label", label);
+  setAttr(btn, "aria-haspopup", menu ? "menu" : null);
+  if (!menu) setAttr(btn, "aria-expanded", null);
+  else if (!btn.hasAttribute("aria-expanded")) btn.setAttribute("aria-expanded", "false");
+  // setTip keeps the button's aria-description in step with its tip.
+  setTip(btn, tipText);
 }
 
 /** True when the element sits in a group zen mode is hiding right now. */
@@ -220,7 +250,7 @@ export function zenConcealed(ws: Workspace, el: Element): boolean {
   const group = el.closest<HTMLElement>(".app > .float");
   if (!group || group.matches(ZEN_KEEP) || group.hasAttribute("data-zen-shown")) return false;
   // The side bars keep their zen controls.
-  return !group.matches(".bar.lead, .bar.trail") || !el.closest(ZEN_KEPT_CONTROLS);
+  return !group.matches(".bar.lead, .bar.quick-actions") || !el.closest(ZEN_KEPT_CONTROLS);
 }
 
 /**
@@ -291,7 +321,7 @@ function zenEdgeUsed(ws: Workspace, edge: ZenEdge): boolean {
 function placeZenHandles(ws: Workspace): void {
   const zen = ws.zen;
   const origin = ws.app.getBoundingClientRect();
-  const kept = [...ws.app.querySelectorAll<HTMLElement>(`:scope > :is(${ZEN_KEEP}, .bar.lead, .bar.trail)`)]
+  const kept = [...ws.app.querySelectorAll<HTMLElement>(`:scope > :is(${ZEN_KEEP}, .bar.lead, .bar.quick-actions)`)]
     .filter((el) => el.offsetWidth && getComputedStyle(el).visibility !== "hidden")
     .map((el) => el.getBoundingClientRect());
   for (const handle of ws.els.zenHandles) {
@@ -538,7 +568,7 @@ function zenEdgesAt(ws: Workspace, x: number, y: number): Set<ZenEdge> {
 
 /** The point is on a control zen mode keeps on screen (not one a peek brought back). */
 function zenOverKept(ws: Workspace, x: number, y: number): boolean {
-  for (const el of ws.app.querySelectorAll<HTMLElement>(`:scope > :is(${ZEN_KEEP}), :scope > .bar.lead:not([data-zen-shown]), :scope > .bar.trail:not([data-zen-shown])`)) {
+  for (const el of ws.app.querySelectorAll<HTMLElement>(`:scope > :is(${ZEN_KEEP}), :scope > .bar.lead:not([data-zen-shown]), :scope > .bar.quick-actions:not([data-zen-shown])`)) {
     if (!el.offsetWidth || getComputedStyle(el).visibility === "hidden") continue;
     const r = el.getBoundingClientRect();
     if (x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4) return true;
@@ -628,7 +658,7 @@ function zenPointerDown(ws: Workspace, ev: PointerEvent): void {
   if (ev.pointerType === "touch") zen.touches.add(ev.pointerId);
   dismissZenHint(ws);
   const onControls = target instanceof Element
-    && !!target.closest(".app > [data-zen-shown], .app > :is(.pop, .menu), .zen-handle, .app > :is(.bar.lead, .bar.trail, " + ZEN_KEEP + ")");
+    && !!target.closest(".app > [data-zen-shown], .app > :is(.pop, .menu), .zen-handle, .app > :is(.bar.lead, .bar.quick-actions, " + ZEN_KEEP + ")");
   if (onControls) return;
   zen.armed = false;
   if (!zen.peek.size) return;
@@ -689,7 +719,7 @@ function zenHandleDown(ws: Workspace, edge: ZenEdge, ev: PointerEvent): void {
 function focusZenEdge(ws: Workspace, edge: ZenEdge): void {
   // Groups that were hidden come first; within the side bars, only what the peek brought back.
   const groups = [...ws.zen.groups].filter(([el, edges]) => edges.has(edge) && el.hasAttribute("data-zen-shown")).map(([el]) => el)
-    .sort((a, b) => Number(a.matches(".lead, .trail")) - Number(b.matches(".lead, .trail")));
+    .sort((a, b) => Number(a.matches(".lead, .quick-actions")) - Number(b.matches(".lead, .quick-actions")));
   for (const el of groups) {
     const target = [...el.querySelectorAll<HTMLElement>("button, input, select, [tabindex]")]
       .find((c) => !c.matches(":disabled, [hidden], [tabindex='-1']") && c.getClientRects().length > 0

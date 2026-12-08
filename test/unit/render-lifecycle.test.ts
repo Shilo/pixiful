@@ -405,6 +405,16 @@ describe("BackendLifecycle", () => {
     refused.promote();
     expect(refused.life.backend).toBe(made[1]);
     expect(made[1]!.lean).toBe(false);
+
+    // A gesture puts the promotion off: the stand-in draws its frames with its caches meanwhile.
+    const gesture = setup({ deferred: true, canvas2d });
+    const standIn = made.at(-1)!;
+    gesture.state.busy = true;
+    gesture.promote();
+    expect([gesture.life.backend, standIn.lean, gesture.scheduled()]).toEqual([standIn, false, true]);
+    gesture.state.busy = false;
+    gesture.promote();
+    expect(gesture.life.backend.kind).toBe("webgl2");
     // A Canvas 2D backend made later (a loss, a park, a screen too large) is never lean.
     expect(made.slice(2).every((b) => !b.lean)).toBe(true);
   });

@@ -4,10 +4,10 @@
  */
 import { h, setData, setProp } from "./dom.js";
 import { ANIMATE_PANEL, LAYERS_PANEL, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelSurface } from "./panels.js";
-import { findSafeArea, fitScale, type Box, type FitRoom } from "./fit.js";
+import { findSafeArea, fitScale, MIN_ART, type Box, type FitRoom } from "./fit.js";
 import { placeToast } from "./toast.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
-import { TOOLS, MIN_ART, popoverFocusables } from "./workspace-shared.js";
+import { TOOLS, popoverFocusables } from "./workspace-shared.js";
 import * as Popovers from "./popovers.js";
 import * as Status from "./status.js";
 import * as LayersPanel from "./layers-panel.js";
@@ -163,7 +163,7 @@ export function chromeRects(ws: Workspace, exclude?: ReadonlySet<HTMLElement>, u
       // The side bars rest as their kept controls only.
       const kept = [...el.querySelectorAll<HTMLElement>(`:scope > :is(${Zen.ZEN_KEPT_CONTROLS})`)]
         .filter((child) => child.offsetWidth).map((child) => child.getBoundingClientRect());
-      if (!kept.length || !el.matches(".bar.lead, .bar.trail")) continue;
+      if (!kept.length || !el.matches(".bar.lead, .bar.quick-actions")) continue;
       const r = el.getBoundingClientRect();
       const pad = (r.height - kept[0]!.height) / 2;
       groups.set(el, box(new DOMRect(Math.min(...kept.map((k) => k.left)) - pad, r.top,
@@ -497,10 +497,10 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   restoreOverflow(ws);
   const before = app.className;
   const lead = app.querySelector<HTMLElement>(".bar.lead")!;
-  const trail = app.querySelector<HTMLElement>(".bar.trail")!;
+  const quickActions = app.querySelector<HTMLElement>(".bar.quick-actions")!;
   // Zen mode lays the groups out as they are outside it, so a peek shows them in place. Only the
   // side bars change for that, so only they are marked: an attribute on the app restyles the whole chrome.
-  const zenMeasure = (on: boolean) => [lead, trail].forEach((bar) => bar.toggleAttribute("data-zen-measure", on));
+  const zenMeasure = (on: boolean) => [lead, quickActions].forEach((bar) => bar.toggleAttribute("data-zen-measure", on));
   zenMeasure(ws.zenMode);
   const compact = app.clientWidth <= 640;
   app.classList.toggle("file-compact", app.clientWidth <= 440);
@@ -543,13 +543,13 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
     return r.left < s.right + gap && s.left < r.right + gap && r.top < s.bottom && s.top < r.bottom;
   };
   for (const cls of ["zen-tight", "tight", "tighter", "tightest", "save-compact", "tiniest"]) {
-    if (!hit(lead, trail)) break;
+    if (!hit(lead, quickActions)) break;
     app.classList.add(cls);
   }
   const save = e.saveBtn;
-  if (save && !save.hidden && hit(lead, trail)) {
-    const room = trail.getBoundingClientRect().right - lead.getBoundingClientRect().right - gap;
-    const otherWidth = trail.offsetWidth - save.offsetWidth;
+  if (save && !save.hidden && hit(lead, quickActions)) {
+    const room = quickActions.getBoundingClientRect().right - lead.getBoundingClientRect().right - gap;
+    const otherWidth = quickActions.offsetWidth - save.offsetWidth;
     app.style.setProperty("--pixiful-save-max", px(Math.floor(room - otherWidth - 1)));
     app.classList.add("save-wrap");
   }
@@ -559,8 +559,8 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   hostBar.style.removeProperty("top");
   const hostTop = !!hostBar.offsetHeight;
   const hostBounds = hostBar.getBoundingClientRect();
-  const sidesBottom = bottomOf(lead, trail);
-  if (hostTop && (hit(hostBar, lead) || hit(hostBar, trail))) {
+  const sidesBottom = bottomOf(lead, quickActions);
+  if (hostTop && (hit(hostBar, lead) || hit(hostBar, quickActions))) {
     hostBar.style.top = px(sidesBottom + gap);
   }
   const protectTopControls = (bottom: number) => {
@@ -573,7 +573,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
     const height = ctx.offsetHeight;
     if (!width || !height) return false;
     const bounds = chromeBounds(ws);
-    const obstacles = [lead, trail].filter((bar) => bar.offsetWidth).map((bar) => {
+    const obstacles = [lead, quickActions].filter((bar) => bar.offsetWidth).map((bar) => {
       const rect = bar.getBoundingClientRect();
       return padded({ x0: rect.left - ar.left, y0: rect.top - ar.top, x1: rect.right - ar.left, y1: rect.bottom - ar.top }, 12);
     });
@@ -608,7 +608,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
 
   if (!compact) {
     gap = 12; // the options capsule keeps the full gutter from its neighbours
-    if ((hit(ctx, lead) || hit(ctx, trail)) && (hostTop || !fitCtxInRow())) {
+    if ((hit(ctx, lead) || hit(ctx, quickActions)) && (hostTop || !fitCtxInRow())) {
       // Not even beside the side groups: icons only, if that fits the top row; else the row below.
       if (!hostTop) app.classList.add("ctx-icons");
       if (hostTop || !fitCtxInRow()) {
@@ -633,7 +633,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
       const right = ar.width - edge("r");
       if (width && combined <= right - left) {
         const rowLeft = lead.offsetWidth ? lead.getBoundingClientRect().right - ar.left + gap : left;
-        const rowRight = trail.offsetWidth ? trail.getBoundingClientRect().left - ar.left - gap : right;
+        const rowRight = quickActions.offsetWidth ? quickActions.getBoundingClientRect().left - ar.left - gap : right;
         const fitsFirstRow = combined <= rowRight - rowLeft;
         const min = fitsFirstRow ? rowLeft : left;
         const max = (fitsFirstRow ? rowRight : right) - combined;

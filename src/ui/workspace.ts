@@ -11,7 +11,7 @@ import { ALL_PARTS, Part, partsForChange } from "./render-plan.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
-import { ANIMATE_PANEL, LAYERS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
+import { ANIMATE_PANEL, LAYERS_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_LABEL, TOOLBARS, PanelRegistration, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { createSidePanel } from "./side-panel.js";
 import { createPanelAction } from "./panel-action.js";
 import { standaloneToastLanes, Toast } from "./toast.js";
@@ -110,7 +110,6 @@ export class Workspace {
     playBtn: HTMLButtonElement;
     onionBtn: HTMLButtonElement;
     coords: HTMLSpanElement;
-    exitZen: HTMLButtonElement;
     exitMinimalZen: HTMLButtonElement;
     zenBtn: HTMLButtonElement;
     zenHandles: HTMLButtonElement[];
@@ -208,10 +207,16 @@ export class Workspace {
     // Undo and Redo join the bar with the first edit: before it there is nothing to undo.
     e.undo.classList.add("hist");
     e.redo.classList.add("hist");
-    e.exitZen = iconBtn("scan", "Exit zen mode", tip("Exit zen mode", "F"), () => this.setZenMode(false), { class: "icon zen-exit", "aria-pressed": "true" });
-    e.exitZen.hidden = true;
-    // Exit sits next to the Main menu so a top peek bringing back Undo and Redo never moves it.
-    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, e.exitZen, h("span", { class: "sep hist" }), e.undo, e.redo);
+    // One toggle enters and leaves zen mode. It sits next to the Main menu, which zen mode
+    // keeps too, so a top peek bringing back Undo and Redo never moves it.
+    // Screen: the same menu as View → Screen (zen mode, full screen). It stays in zen mode, so full
+    // screen is reachable there too. Where zen mode is the only choice it toggles zen mode itself.
+    e.zenBtn = iconBtn("scan", Zen.SCREEN_MENU_LABEL, Zen.SCREEN_TIP, undefined, { class: "icon zen-btn", "aria-haspopup": "menu" });
+    Popovers.bindPopoverButton(this, e.zenBtn, () => {
+      if (MainMenu.fullscreenItems(this).length) Popovers.menu(this, e.zenBtn, Zen.screenItems(this), "below");
+      else this.setZenMode(!this.zenMode);
+    });
+    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, e.zenBtn, h("span", { class: "sep hist" }), e.undo, e.redo);
 
     // Active tool and its main option. Each layout uses the same options trigger.
     const toolOptionsButton = (className: string) => {
@@ -227,9 +232,9 @@ export class Workspace {
     e.options = h("div", { class: "float bar ctx", role: "toolbar", "aria-label": "Tool options" }, e.toolOptionsTrigger, e.nativeOptions, e.hostOptions);
     e.optionsMore = toolOptionsButton("float options-more");
 
-    // Trailing group: panels and the one primary action.
+    // Quick actions: panel shortcuts, Export and Fit, plus host Save and Close.
     e.panelsBtn = iconBtn("more", PANELS_MENU_LABEL, tip(PANELS_MENU_LABEL, undefined, "Choose which panels are visible"), undefined, { "aria-haspopup": "menu" });
-    Popovers.bindPopoverButton(this, e.panelsBtn, () => Popovers.menu(this, e.panelsBtn, [...MainMenu.panelVisibilityItems(this, "toolbar"), "sep", Zen.zenMenuItem(this)], "below"));
+    Popovers.bindPopoverButton(this, e.panelsBtn, () => Popovers.menu(this, e.panelsBtn, MainMenu.panelVisibilityItems(this, "toolbar"), "below"));
     const hostSaves = !!this.opts.onSave && this.opts.saveButton !== false;
     // Export is the standalone editor's primary action, but only once there is something to export.
     e.exportBtn = iconBtn("share", "Export", tip("Export", `${mod}${shift}E`, this.opts.imageDownload ? "Preview and download an image" : "Download or copy your picture"), () => LazyDialogs.openExportDialog(this), { class: hostSaves ? "icon" : "icon export-btn" });
@@ -246,9 +251,7 @@ export class Workspace {
     e.redo.classList.add("opt2");
     e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
     e.toolbarFit.hidden = true;
-    e.zenBtn = iconBtn("scan", "Zen mode", tip("Zen mode", "F", "Hide the controls. Point at an edge to bring them back."),
-      () => this.setZenMode(!this.zenMode), { class: "icon zen-btn", "aria-pressed": "false" });
-    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.zenBtn, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
+    const quickActions = h("div", { class: "float bar quick-actions", role: "toolbar", "aria-label": QUICK_ACTIONS_PANEL.label }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
@@ -394,7 +397,7 @@ export class Workspace {
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
     e.recoveryNotice = this.recoveryToast.element;
     e.feedback = h("div", { class: "feedback toast-lane" }, e.hostStatus, e.notice, e.recoveryNotice);
-    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, trail, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalZen, ...e.zenHandles, e.live, e.hostStatusLive, e.tip);
+    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, quickActions, e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalZen, ...e.zenHandles, e.live, e.hostStatusLive, e.tip);
     for (const toolbar of TOOLBARS) this.registerPanel(toolbar);
     this.registerPanel({
       ...LAYERS_PANEL,
@@ -447,7 +450,7 @@ export class Workspace {
     if (this.panels.has(id)) throw new Error(`Panel is already registered: ${id}`);
     const panel = new PanelRegistration(definition, () => this.togglePanel(id));
     this.panels.set(id, panel);
-    if (panel.shortcut) this.els.zenBtn.before(panel.shortcut);
+    if (panel.shortcut) this.els.panelsBtn.before(panel.shortcut);
     if (surface && panel.chip) {
       const chip = panel.chip;
       surface.element.classList.add("float");
@@ -741,6 +744,7 @@ export class Workspace {
   render(parts: number = ALL_PARTS): void {
     queueMicrotask(() => this.restoreFocus());
     toggleClass(this.app, "stroking", this.editor.stroking);
+    Zen.syncScreenButton(this);
     // A label or value can move a bar without changing its outer size: a host chrome change
     // always lays out and refits. Otherwise layout runs only when a layout input changed.
     // Neither moves the chrome during a stroke: a host chrome change stays pending until the

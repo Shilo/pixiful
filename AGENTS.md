@@ -10,6 +10,7 @@ Pixiful is a free, open-source (MIT), client-only TypeScript library and standal
 - Architecture and public API: docs/architecture/
 - Accepted limits: docs/project/known-issues.md
 - Releases and installs: docs/project/releasing.md
+- Before changing rendering, the UI update path or startup loading, or claiming a speedup: docs/performance/working-rules.md
 
 ## Tasks
 

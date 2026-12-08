@@ -36,9 +36,6 @@ export const TOOLS: ToolDef[] = [
 /** Generate: a workspace mode on top of Select's box (no public ToolId), shown only once AI is ready (ai-tool.ts). */
 export const AI_TOOL: ToolDef = { id: "generate" as ToolId, name: "Generate", key: "P", icon: "wand", about: "Describe something and let AI draw it" };
 
-/** Preferred minimum fitted artwork size, in CSS px. */
-export const MIN_ART = 48;
-
 export const SIZE_PRESETS = [16, 32, 64, 128];
 
 /**

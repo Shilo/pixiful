@@ -3,16 +3,23 @@ import { expectNoErrors, openApp, shadow } from "./helpers.js";
 
 const isFullscreen = (page: Page) => page.evaluate(() => document.fullscreenElement?.localName ?? null);
 
-/** Opens Main → View in an editor and returns its menu. */
+/** Opens View, then its Screen submenu where full screen is offered (else View holds a lone Zen mode row). */
 async function view(editor: Locator): Promise<Locator> {
   await editor.locator(".doc-btn").click();
   await editor.getByRole("menuitem", { name: "View", exact: true }).click();
-  return editor.getByRole("menu", { name: "View", exact: true });
+  const viewMenu = editor.getByRole("menu", { name: "View", exact: true });
+  await expect(viewMenu.getByRole("menuitem", { name: "Panels", exact: true })).toBeVisible();
+  const screen = viewMenu.getByRole("menuitem", { name: "Screen", exact: true });
+  if (!(await screen.count())) return viewMenu;
+  await screen.click();
+  return editor.getByRole("menu", { name: "Screen", exact: true });
 }
 
+/** Main › View › Screen is three menus deep; each Escape closes one. */
 async function closeMenus(page: Page) {
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
+  const editor = shadow(page);
+  for (let i = 0; i < 4 && (await editor.getByRole("menu").count()); i++) await page.keyboard.press("Escape");
+  await expect(editor.getByRole("menu")).toHaveCount(0);
 }
 
 async function embed(page: Page, options: Record<string, unknown> = {}) {
@@ -38,11 +45,13 @@ test.describe("standalone app", () => {
     const enter = menu.getByRole("menuitem", { name: "Enter full screen" });
     await expect(enter).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: "Exit full screen" })).toHaveCount(0);
-    // Sits with the workspace commands, after Panels and Zen mode.
+    // View → Screen (after Panels) holds Zen mode, then full screen.
     const names = await menu.locator("[role^=menuitem]").evaluateAll((rows) => rows.map((row) => (row.textContent ?? "").trim()));
-    const at = names.findIndex((name) => name.startsWith("Enter full screen"));
-    expect(names[at - 2]).toMatch(/^Panels/);
-    expect(names[at - 1]).toMatch(/^Zen mode/);
+    expect(names[0]).toMatch(/^Zen mode/);
+    expect(names[1]).toMatch(/^Enter full screen/);
+    const viewNames = await editor.getByRole("menu", { name: "View", exact: true }).locator(":scope > [role^=menuitem]")
+      .evaluateAll((rows) => rows.map((row) => (row.textContent ?? "").trim()));
+    expect(viewNames[viewNames.findIndex((name) => name.startsWith("Screen")) - 1]).toMatch(/^Panels/);
     await expect(enter.locator(".kbd")).toHaveText(process.platform === "darwin" ? "⌃⌘F" : "F11");
     await enter.click();
     // The whole page is full screen, so app-level notices stay visible.
