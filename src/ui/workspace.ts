@@ -37,7 +37,6 @@ import * as FramesPanel from "./frames-panel.js";
 import * as Thumbnails from "./thumbnails.js";
 import * as Layout from "./layout.js";
 import * as HostTools from "./host-tools.js";
-import * as Close from "./close.js";
 import * as Zen from "./zen.js";
 import * as AiTool from "./ai-tool.js";
 import { watchPageLeave } from "./page-leave.js";
@@ -250,7 +249,7 @@ export class Workspace {
     // Close sits alone in an end bar right of Quick actions, apart from Save, so it is hard to hit by mistake.
     const closeLabel = this.opts.closeLabel ?? "Close Pixiful";
     e.closeBar = this.opts.onClose
-      ? endBar(CLOSE_BAR, iconBtn("close", closeLabel, closeLabel.replaceAll("|", "/"), () => void Close.requestClose(this), { class: "icon close-btn" }))
+      ? endBar(CLOSE_BAR, iconBtn("close", closeLabel, closeLabel.replaceAll("|", "/"), () => void LazyDialogs.requestClose(this), { class: "icon close-btn" }))
       : null;
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
@@ -1208,14 +1207,14 @@ export class Workspace {
     return !!this.editor.doc.host || !!this.opts.onSave || this.opts.projectDownload !== false;
   }
 
-  /** The open "Save changes before closing?" prompt, if any (Close.requestClose). */
+  /** The open "Save changes before closing?" prompt, if any (close.ts). */
   closePrompt: Promise<boolean> | null = null;
   /** Told each host save state (setSaveState), e.g. by a close waiting for the host's save. */
   readonly hostSaveListeners = new Set<(status: "idle" | "saving" | "saved" | "error") => void>();
 
   /** Closes through `onClose`, first asking to save unsaved work. Resolves true when it closed. */
   requestClose(): Promise<boolean> {
-    return Close.requestClose(this);
+    return LazyDialogs.requestClose(this);
   }
 
   get saveLabel(): string {
