@@ -540,21 +540,21 @@ test("one WebGPU creation failure and one later device loss are two losses, with
 });
 
 test("a canvas resize past the GPU's texture limit draws with Canvas 2D, and WebGL 2 again once it fits", async ({ page }) => {
-  // A GPU whose textures stop at 2048 px, the least WebGL 2 promises (the editor allows 4096).
+  // A GPU whose textures stop at 3000 px (the editor allows 4096; the screen, 2880 px wide at DPR 2, still fits).
   await page.addInitScript(() => {
     const get = WebGL2RenderingContext.prototype.getParameter;
     WebGL2RenderingContext.prototype.getParameter = function (this: WebGL2RenderingContext, name: number) {
-      return name === this.MAX_TEXTURE_SIZE ? 2048 : get.call(this, name);
+      return name === this.MAX_TEXTURE_SIZE ? 3000 : get.call(this, name);
     };
   });
   await openDoc(page, "webgl2", { w: 61, h: 47 });
   test.skip(!(await webgl2Available(page)), "no WebGL 2");
-  expect(await rendererOf(page)).toBe("webgl2");
+  await expect.poll(() => rendererOf(page)).toBe("webgl2");
   const resize = (w: number, h: number) => page.evaluate(async ([w, h]) => {
     const el = document.querySelector("pixiful-editor") as unknown as { workspace(): Promise<{ editor: { doc: { resize(w: number, h: number): void } } }> };
     (await el.workspace()).editor.doc.resize(w, h);
   }, [w, h] as const);
-  await resize(3000, 47);
+  await resize(3500, 47);
   await settle(page);
   expect(await rendererOf(page)).toBe("canvas2d");
   await resize(61, 47);
