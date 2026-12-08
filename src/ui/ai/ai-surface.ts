@@ -84,7 +84,7 @@ export interface AiSurface {
   key(ev: KeyboardEvent): boolean;
   /** Generate became (or stopped being) the current tool. */
   activate(on: boolean): void;
-  /** Setup from Edit › Generate with AI… or P: the "Generate with AI" dialog. */
+  /** Setup from Main menu › Generate with AI… or P: the "Generate with AI" dialog. */
   setup(): void;
   /** P chose the tool from the keyboard: the canvas keeps focus, so the next letter is still a tool (round 6, A2). */
   focus(): void;
@@ -661,13 +661,13 @@ class Surface implements AiSurface {
     void this.ready.then((rt) => {
       const options = this.options;
       if (!rt || !options) return;
-      // Edit › Generate with AI while the tool is hidden: a usable provider (host, no key, or a saved key) just turns it on.
+      // Main menu › Generate with AI while the tool is hidden: a usable provider (host, no key, or a saved key) just turns it on.
       if (!initial && this.catalog.length && this.host.rail()?.hidden !== false) {
         this.host.setShown(true, true);
         setTimeout(() => this.focus(), 0);
         return;
       }
-      // Host-run providers need no key, so there is nothing to set up: Edit › Generate just turns the tool on.
+      // Host-run providers need no key, so there is nothing to set up: Main menu › Generate with AI just turns the tool on.
       if (this.hostOnly) {
         // Signed out of the host: its own sign-in is the setup.
         const out = this.broken.find((b) => b.code === "auth" && b.def.signIn);
@@ -723,7 +723,7 @@ class Surface implements AiSurface {
           this.lastParams = null;
           this.moreOpen = this.optionsOpen = false;
           this.host.setShown(false, false);
-          this.host.notify("AI is off. Edit › Generate with AI turns it on again.");
+          this.host.notify("AI is off. Main menu › Generate with AI turns it on again.");
         },
       })).catch((e: unknown) => this.host.notify(e instanceof Error ? e.message : String(e), "error"));
     });
@@ -735,7 +735,7 @@ class Surface implements AiSurface {
       if (this.destroyed || this.phase === "running") return;
       if (this.problem?.code === "auth") this.problem = null;
       await this.refresh();
-      // Edit › Generate with AI led here: signed in, the tool shows as it would have.
+      // Main menu › Generate with AI led here: signed in, the tool shows as it would have.
       if (this.catalog.length && this.host.rail()?.hidden !== false) this.host.setShown(true, true);
       this.renderAll();
     });

@@ -62,7 +62,7 @@ export function aiKey(ws: Workspace): string | undefined {
 }
 
 /**
- * Shown at start only on the option's `ready` hint (either form); otherwise Edit › Generate with AI
+ * Shown at start only on the option's `ready` hint (either form); otherwise Main menu › Generate with AI
  * shows it once it finds a usable provider. Nothing is resolved or read from storage here.
  */
 export function initAi(ws: Workspace): void {
@@ -121,7 +121,7 @@ export function preloadAi(ws: Workspace): void {
   if (aiAvailable(ws) && !ws.aiTool.shown) void import("./ai/ai-surface.js").catch(() => {});
 }
 
-/** Edit › Generate with AI…, P and the rail button: the Generate tool when AI is ready, else setup. P (`keyboard`) also focuses its field. */
+/** Main menu › Generate with AI…, P and the rail button: the Generate tool when AI is ready, else setup. P (`keyboard`) also focuses its field. */
 export function openAi(ws: Workspace, keyboard = false): void {
   const st = ws.aiTool;
   if (st.shown) setAi(ws);

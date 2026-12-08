@@ -1,9 +1,10 @@
 /**
- * The zoom and status bar, the View menu's zoom and background items, and the grid toggle.
+ * The zoom and status bar, the View menu's zoom, theme and canvas background items, and the grid toggle.
  */
 import { h, setAttr, setText } from "./dom.js";
 import { icon } from "./icons.js";
 import type { MenuItem } from "./menu.js";
+import type { Theme } from "../types.js";
 import { zoomLabel } from "./workspace-shared.js";
 import type { Workspace } from "./workspace.js";
 import * as Layout from "./layout.js";
@@ -55,6 +56,29 @@ export function zoomItems(ws: Workspace): MenuItem[] {
     } },
     { label: "Actual size (1×)", icon: "actualSize", kbd: "1", run: () => v.actualSize() },
   ];
+}
+
+/** The editor's own theme: the `theme` attribute on the element (dark when missing or unknown). */
+export function currentTheme(ws: Workspace): Theme {
+  const value = (ws.root.host as Element).getAttribute("theme");
+  return value === "light" || value === "auto" ? value : "dark";
+}
+
+/** View → Theme. Match system follows the OS; the canvas background follows the theme unless the artist fixed it. */
+export function themeItems(ws: Workspace): MenuItem[] {
+  const mode = currentTheme(ws);
+  return [
+    { label: "Match system", icon: "theme", checked: mode === "auto", run: () => setTheme(ws, "auto") },
+    { label: "Light", icon: "sun", checked: mode === "light", run: () => setTheme(ws, "light") },
+    { label: "Dark", icon: "moon", checked: mode === "dark", run: () => setTheme(ws, "dark") },
+  ];
+}
+
+/** Sets the element's `theme` attribute, as a host would, so hosts can observe and keep the choice. */
+export function setTheme(ws: Workspace, mode: Theme): void {
+  (ws.root.host as Element).setAttribute("theme", mode);
+  ws.refreshTheme();
+  ws.announce(`Theme ${mode === "auto" ? "matches the system" : mode}`);
 }
 
 export function backgroundItems(ws: Workspace): MenuItem[] {

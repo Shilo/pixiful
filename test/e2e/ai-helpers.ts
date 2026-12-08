@@ -124,11 +124,10 @@ export function defaultReply(req: Seen): Reply {
   return { status: 404, json: { detail: "not mocked" } };
 }
 
-/** Main ▾ › Edit › Generate with AI… */
+/** Main ▾ › Generate with AI… */
 export async function openGenerateRow(page: Page): Promise<void> {
   const ed = shadow(page);
   await ed.locator(".doc-btn").click();
-  await ed.getByRole("menuitem", { name: "Edit", exact: true }).click();
   await ed.getByRole("menuitem", { name: /Generate with AI/ }).click();
 }
 

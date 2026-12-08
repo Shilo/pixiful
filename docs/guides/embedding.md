@@ -208,7 +208,7 @@ When nothing is open or live in the editor, Escape is left to the host, for exam
 
 ## AI (optional)
 
-AI is off in every embed until you pass the `ai` option. Without it, or with `ai: false`, the editor shows no AI controls, loads no AI code, stores nothing for AI and makes no AI requests; if you also never import `pixiful/ai`, your build names no AI provider. See [Turning AI off](../architecture/public-api.md#turning-ai-off). With it, the user gets **Edit › Generate with AI…** and a **Generate** tool (shortcut P): describe a picture, preview the results, and keep one as a single undo step. The full API is in [public-api.md §9](../architecture/public-api.md#9-ai-providers-optional).
+AI is off in every embed until you pass the `ai` option. Without it, or with `ai: false`, the editor shows no AI controls, loads no AI code, stores nothing for AI and makes no AI requests; if you also never import `pixiful/ai`, your build names no AI provider. See [Turning AI off](../architecture/public-api.md#turning-ai-off). With it, the user gets **Main menu › Generate with AI…** and a **Generate** tool (shortcut P): describe a picture, preview the results, and keep one as a single undo step. The full API is in [public-api.md §9](../architecture/public-api.md#9-ai-providers-optional).
 
 Pick one of three set-ups, or mix them in one `providers` list (each row says who bills):
 

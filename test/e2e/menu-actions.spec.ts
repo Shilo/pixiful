@@ -95,6 +95,9 @@ test("Edit applies selection and history commands to the current pixels", async 
   await item(page, "Select all").click();
   await main(page, "Edit", "Erase selection");
   expect((await pixelAt(page, 5, 5))[3]).toBe(0);
+  // Paste places what Cut took (the whole layer) back where it was.
+  await main(page, "Edit", "Paste");
+  await expect.poll(async () => (await pixelAt(page, 5, 5))[3]).toBe(255);
 });
 
 test("Layers runs shared commands and refreshes history after changing transparency", async ({ page, browserName }, info) => {
@@ -107,8 +110,10 @@ test("Layers runs shared commands and refreshes history after changing transpare
   await expect(layerPanel.locator(".layer")).toHaveCount(2);
   await layerActions.click();
   await expect(item(page, "New layer")).toHaveCount(0);
+  // The row has its own visibility and lock buttons, so its menu leaves them out.
+  await expect(checkbox(page, "Hide layer")).toHaveCount(0);
   if (browserName === "chromium") await page.screenshot({ path: info.outputPath("layer-actions.png") });
-  await item(page, "Rename").click();
+  await item(page, "Rename layer").click();
   await layerPanel.getByRole("textbox", { name: "Layer name" }).fill("Ink");
   await layerPanel.getByRole("textbox", { name: "Layer name" }).press("Enter");
   await main(page, "Layers", "Duplicate layer");
@@ -136,6 +141,12 @@ test("Layers runs shared commands and refreshes history after changing transpare
   await expect(layerPanel.locator(".layer")).toHaveCount(1);
   await main(page, "Layers");
   await expect(item(page, "Delete layer")).toBeDisabled();
+  await checkbox(page, "Hide layer").click();
+  await expect(checkbox(page, "Hide layer")).toBeChecked();
+  await expect(layerPanel.locator(".layer.hidden-layer")).toHaveCount(1);
+  await checkbox(page, "Lock layer").click();
+  await expect(checkbox(page, "Lock layer")).toBeChecked();
+  await expect(layerPanel.getByText("Locked · Hidden", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expectNoErrors(errors);
@@ -253,7 +264,7 @@ test("Main can rename a layer when a short editor puts Layers behind a launcher"
   await page.setViewportSize({ width: 425, height: 142 });
   await openApp(page);
   const editor = shadow(page);
-  await main(page, "Layers", "Rename");
+  await main(page, "Layers", "Rename layer");
   const dialog = editor.getByRole("dialog", { name: "Rename layer" });
   const input = dialog.getByRole("textbox", { name: "Layer name" });
   await expect(input).toBeFocused();

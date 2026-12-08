@@ -11,6 +11,7 @@ import { maxExportScale } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import type { Workspace } from "./workspace.js";
 import * as HostTools from "./host-tools.js";
+import { mod } from "./dom.js";
 
 export function newDocument(ws: Workspace, width: number, height: number, background?: Color): void {
   ws.editor.doc.requireCapability("replaceDocument");
@@ -273,7 +274,35 @@ export async function onPaste(ws: Workspace, ev: ClipboardEvent): Promise<void> 
   const t = ev.composedPath()[0] as HTMLElement | undefined;
   if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
   ev.preventDefault();
-  const file = imageFromClipboardEvent(ev);
+  await pasteImage(ws, imageFromClipboardEvent(ev));
+}
+
+/**
+ * Edit → Paste: reads an image from the system clipboard where the browser allows it, else pastes
+ * the editor's own clipboard (what ⌘/Ctrl+V does when the clipboard holds no image).
+ */
+export async function pasteFromClipboard(ws: Workspace): Promise<void> {
+  let image: Blob | null = null;
+  let denied = false;
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((t) => t.startsWith("image/"));
+      if (type) {
+        image = await item.getType(type);
+        break;
+      }
+    }
+  } catch {
+    denied = true;
+  }
+  if (!image && !ws.editor.hasClipboard) {
+    ws.notify(denied ? `Press ${mod}V to paste.` : "The clipboard has no image to paste.");
+    return;
+  }
+  await pasteImage(ws, image);
+}
+
+async function pasteImage(ws: Workspace, file: Blob | null): Promise<void> {
   try {
     if (file) {
       const buf = await decodeImage(file);

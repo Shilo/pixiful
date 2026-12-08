@@ -99,6 +99,8 @@ export interface PixelEditorOptions {
   /** Document title shown in the top bar and used for file names. */
   title?: string;
   theme?: Theme;
+  /** Offer View → Theme, which sets the element's `theme` attribute (default true). Hide it when the host sets the theme. */
+  themeMenu?: boolean;
   chrome?: Chrome;
   /** Render backend preference (default "auto"); read when the editor mounts. */
   renderer?: Renderer;

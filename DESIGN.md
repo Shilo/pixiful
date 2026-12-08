@@ -229,7 +229,7 @@ Density is compact on fine pointers (13px type, 32px controls, 12px insets) and 
 The world refuses generic SaaS chrome: no cards on cards, no decorative gradients, no glass blur, no uppercase micro-labels, no Apple assets (the system font stack resolves to SF only where the OS provides it).
 
 **Key characteristics:**
-- Transparency uses a soft two-tone checker. View → Background offers Match theme, Light and Dark. View also has an optional pixel grid. The canvas has a subtle edge and a soft shadow.
+- Transparency uses a soft two-tone checker. View → Canvas background offers Match theme, Light and Dark; View → Theme offers Match system, Light and Dark. View also has an optional pixel grid. The canvas has a subtle edge and a soft shadow.
 - A palette bar: the color well and the palette's swatches are always on screen.
 - Tool options in two levels: the bar shows the tool icon and one main option. The icon opens the full options popover.
 - Floating capsules and a circular tool rail; panels, popovers and dialogs are solid sheets.
@@ -400,7 +400,7 @@ A floating capsule as tall as the palette bar (44px, 56px on touch), with transp
 - **Menu design:** Follow the [menu design guidelines](docs/design/menu-guidelines.md) when naming, ordering, grouping, or adding commands.
 - **Popover:** `surface-solid`, 14px radius, pop shadow, anchored to its control. The color popover opens above the well; kept open (pinned), it steps aside into the matte beside the paper when there is room.
 - **Menu rows:** 30px (44px coarse), with an 18px leading icon. Shortcuts, submenu chevrons and selection checkmarks occupy the trailing edge. Single-key shortcuts are centered in the same width as a chevron. Hover and focus fill the row deep blue.
-- **Main menu:** New, Open, Save and Export lead the menu. Edit, Drawing, View, registered panel groups and Palette organize commands. Panel context menus use the same command groups. Help contains the build version, shortcuts, and external links. A menu taller than its host scrolls. See the [menu inventory](docs/design/design-system.md#menu-inventory).
+- **Main menu:** New, Open, Save and Export lead the menu, then Generate with AI when AI is available. Edit, Drawing, View, registered panel groups and Palette organize commands. Panel context menus use the same command groups. Help contains the build version, shortcuts, and external links. A menu taller than its host scrolls. See the [menu inventory](docs/design/design-system.md#menu-inventory).
 
 ### Dialogs
 Sheet-like, `surface-solid`, 16px radius, pop shadow, up to 420px inside a scrim local to the editor host. Rows: a `label-2` label (min 64px) then the control. Actions are capsules, right-aligned, wrapping on narrow hosts.

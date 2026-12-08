@@ -42,7 +42,7 @@ test.describe("accessibility", () => {
     const ed = shadow(page);
     const menu = ed.getByRole("menu");
     await ed.locator(".doc-btn").click();
-    for (const name of ["Main", "View", "Background"]) {
+    for (const name of ["Main", "View", "Canvas background"]) {
       if (name !== "Main") await menu.getByRole("menuitem", { name, exact: true }).click();
       await expect(menu).toHaveAccessibleName(name);
       const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();

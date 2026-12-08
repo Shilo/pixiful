@@ -39,6 +39,9 @@ export function openDocMenu(ws: Workspace): void {
     ...row(!!ws.opts.onSave && ws.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download", run: () => FileIO.downloadProject(ws) }),
     ...row(ws.canOpenExport, { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => LazyDialogs.openExportDialog(ws) }),
     "sep",
+    // Until AI is set up this row is the only way to find it, so it sits at the top level.
+    ...row(aiAvailable, { label: "Generate with AI…", icon: AI_TOOL.icon, kbd: AiTool.aiKey(ws), run: () => AiTool.openAi(ws) }),
+    ...row(aiAvailable, "sep"),
     ...extra.filter((item) => item.section !== "app"),
     ...row(recoveryEntries.length > 0, {
       label: recovery?.labels?.title ?? "Recover work…",
@@ -56,16 +59,14 @@ export function openDocMenu(ws: Workspace): void {
       "sep",
       { label: "Cut", icon: "cut", kbd: `${mod}X`, disabled: !ed.selection && !ed.floating, run: () => FileIO.cut(ws) },
       { label: "Copy", icon: "duplicate", kbd: `${mod}C`, run: () => FileIO.copy(ws) },
+      ...row(ed.toolAllowed("move"), { label: "Paste", icon: "paste", kbd: `${mod}V`, run: () => FileIO.pasteFromClipboard(ws) }),
+      ...row(selectionTools || !!ed.selection || !!ed.floating, { label: "Erase selection", icon: "trash", kbd: "Delete",
+        disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
       "sep",
       ...row(selectionTools, { label: "Select all", icon: "select", kbd: `${mod}A`, disabled: !canSelect, run: () => ed.selectAll() }),
       ...row(selectionTools, { label: "Select everything else", icon: "select", kbd: `${shift}I`,
         disabled: !canSelect || !ed.selection, run: () => ed.invertSelection() }),
       ...row(selectionTools || !!ed.selection, { label: "Deselect", icon: "close", kbd: `${mod}D`, disabled: !ed.selection, run: () => ed.deselect() }),
-      "sep",
-      ...row(aiAvailable, { label: "Generate with AI…", icon: AI_TOOL.icon, kbd: AiTool.aiKey(ws), run: () => AiTool.openAi(ws) }),
-      ...row(aiAvailable, "sep"),
-      ...row(selectionTools || !!ed.selection || !!ed.floating, { label: "Erase selection", icon: "trash", kbd: "Delete",
-        disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
     ] },
     { label: "Drawing", icon: "file", items: [
       ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => LazyDialogs.openRenameDialog(ws) }),
@@ -74,13 +75,15 @@ export function openDocMenu(ws: Workspace): void {
     { label: "View", icon: "eye", items: [
       { label: "Zoom", icon: "zoom", items: Status.zoomItems(ws) },
       "sep",
-      { label: "Background", icon: "contrast", items: Status.backgroundItems(ws) },
       { label: "Pixel grid", icon: "grid", kbd: `${mod}'`, checkbox: () => ws.viewport.grid, run: () => Status.toggleGrid(ws) },
       { label: "Rulers", icon: "ruler", checkbox: () => ws.viewport.showRulers, run: () => {
         ws.viewport.showRulers = !ws.viewport.showRulers;
         ws.viewport.center();
         Status.renderCoords(ws);
       } },
+      "sep",
+      ...row(ws.opts.themeMenu !== false, { label: "Theme", icon: "contrast", items: Status.themeItems(ws) }),
+      { label: "Canvas background", icon: "image", items: Status.backgroundItems(ws) },
       "sep",
       { label: PANELS_MENU_LABEL, icon: "panels", items: panelVisibilityItems(ws, "main") },
       fullscreenItems(ws).length ? { label: Zen.SCREEN_MENU_LABEL, icon: "scan", items: Zen.screenItems(ws) } : Zen.zenMenuItem(ws),

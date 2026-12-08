@@ -394,7 +394,7 @@ export interface AiKeyProviderDefinition extends AiProviderDefinitionBase {
 
 /**
  * "host": the host app holds the credentials. "none": no key at all (for example a local server).
- * Such a provider is used once Edit › Generate with AI finds it (or `ready: true` shows the tool at start-up).
+ * Such a provider is used once Main menu › Generate with AI finds it (or `ready: true` shows the tool at start-up).
  */
 export interface AiKeylessProviderDefinition extends AiProviderDefinitionBase {
   readonly auth: "host" | "none";
@@ -534,7 +534,7 @@ export interface AiOptionsLoader {
  * `PixelEditorOptions.ai`: the options, or a loader (no `providers`, a `load`
  * function) so the app loads provider code lazily. `ready` (either form) is a
  * synchronous hint: true shows the Generate tool at start-up (a host provider,
- * or a key saved earlier). Without it, Edit › Generate with AI shows the tool
+ * or a key saved earlier). Without it, Main menu › Generate with AI shows the tool
  * when it finds a usable provider (auth "host" or "none", or a saved key), and
  * otherwise opens setup.
  */

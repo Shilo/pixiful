@@ -41,6 +41,41 @@ const ASEPRITE_TYPE = { description: "Aseprite sprite", accept: { "application/x
 /** Inputs that mean the person has started using this launch (an update reload could now interrupt them). */
 const INPUTS = ["pointerdown", "keydown", "wheel", "touchstart", "drop", "paste"] as const;
 
+const THEME_KEY = "pixiful-theme";
+
+/** Starts with the theme last picked in View → Theme (Match system at first) and keeps the browser bar in step. */
+function rememberTheme(el: HTMLElement): void {
+  const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+  const media = metas.map((meta) => meta.media);
+  const colors = { dark: "#161618", light: "#ececf0" };
+  const apply = () => {
+    const theme = el.getAttribute("theme");
+    const fixed = theme === "light" || theme === "dark" ? theme : null;
+    metas.forEach((meta, i) => {
+      meta.media = fixed ? "all" : media[i]!;
+      if (fixed) meta.content = colors[fixed];
+      else meta.content = /light/.test(media[i]!) ? colors.light : colors.dark;
+    });
+    document.documentElement.style.colorScheme = fixed ?? "";
+  };
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(THEME_KEY);
+  } catch {
+    /* storage blocked: Match system */
+  }
+  el.setAttribute("theme", stored === "light" || stored === "dark" ? stored : "auto");
+  apply();
+  new MutationObserver(() => {
+    apply();
+    try {
+      localStorage.setItem(THEME_KEY, el.getAttribute("theme") ?? "auto");
+    } catch {
+      /* not remembered */
+    }
+  }).observe(el, { attributes: true, attributeFilter: ["theme"] });
+}
+
 async function start(): Promise<void> {
   // A build downloaded during an earlier visit is applied before anything opens, so it costs nothing.
   if (await applyUpdateBeforeStart()) return;
@@ -54,7 +89,7 @@ async function start(): Promise<void> {
   for (const type of INPUTS) window.addEventListener(type, touch, { capture: true, passive: true });
   definePixelEditor();
   const el = document.createElement("pixiful-editor") as PixelEditorElement;
-  el.setAttribute("theme", "auto");
+  rememberTheme(el);
   el.setAttribute("safe-area", "");
   const saved = await loadAutosave().catch(() => null);
   /** The record this tab last stored or loaded: what the next write expects to find. */
