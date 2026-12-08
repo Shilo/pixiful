@@ -5,7 +5,7 @@ import { pixifulVersion, pixifulVersionDetails } from "../version.js";
 import { alt, isMac, mod, shift } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
 import type { MenuItem } from "./menu.js";
-import { OUTPUT_PANEL, PANELS_MENU_LABEL } from "./panels.js";
+import { QUICK_ACTIONS_PANEL, PANELS_MENU_LABEL } from "./panels.js";
 import { lockEscape } from "./workspace-shared.js";
 import * as LazyDialogs from "./lazy-dialogs.js";
 import * as Popovers from "./popovers.js";
@@ -77,8 +77,7 @@ export function openDocMenu(ws: Workspace): void {
       } },
       "sep",
       { label: PANELS_MENU_LABEL, icon: "panels", items: panelVisibilityItems(ws, "main") },
-      Zen.zenMenuItem(ws),
-      ...fullscreenItems(ws),
+      fullscreenItems(ws).length ? { label: Zen.SCREEN_MENU_LABEL, icon: "scan", items: Zen.screenItems(ws) } : Zen.zenMenuItem(ws),
     ] },
     ...panelMenus(ws),
     { label: "Palette", icon: "palette", items: ColorsPanel.paletteMenuItems(ws) },
@@ -146,7 +145,7 @@ export function panelVisibilityItems(ws: Workspace, source: "main" | "toolbar"):
     const { id, label, icon, defaultVisible } = panel.definition;
     // The bar that owns this menu cannot hide itself: its own button (and the
     // menu anchored to it) would disappear. The Main menu stays available.
-    const self = source === "toolbar" && id === OUTPUT_PANEL.id;
+    const self = source === "toolbar" && id === QUICK_ACTIONS_PANEL.id;
     (defaultVisible ? defaultOn : defaultOff).push({
       label,
       icon,

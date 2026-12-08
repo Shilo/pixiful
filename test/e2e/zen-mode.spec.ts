@@ -4,8 +4,15 @@ import { docToClient, expectNoErrors, openApp, pixelAt, shadow } from "./helpers
 // Zen mode: docs/design/zen-mode.md.
 
 const view = (page: Page) => page.evaluate(() => document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas")!.getAttribute("data-view"));
-/** The one button that enters and leaves zen mode, beside the Main menu. */
-const zenToggle = (editor: Locator) => editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true });
+/** The Screen button beside the Main menu: its menu holds Zen mode and full screen. */
+const zenToggle = (editor: Locator) => editor.locator(".bar.lead .zen-btn");
+/** Toggles zen mode from the Screen button: through its menu, or directly where there is no full screen. */
+async function screenZen(editor: Locator, how: "click" | "tap" = "click") {
+  const button = zenToggle(editor);
+  const menu = await button.getAttribute("aria-haspopup");
+  await button[how]();
+  if (menu) await editor.getByRole("menu", { name: "Screen", exact: true }).getByRole("menuitemcheckbox", { name: "Zen mode" })[how]();
+}
 const peek = (editor: Locator) => editor.locator(".app").evaluate((app) => (app as HTMLElement).dataset.zenPeek ?? "");
 
 async function settle(page: Page) {
@@ -74,19 +81,26 @@ test.describe("zen mode on desktop", () => {
     const editor = shadow(page);
     const toggle = zenToggle(editor);
     const rail = editor.getByRole("toolbar", { name: "Tools" });
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    // Beside the Main menu, the Screen button opens the same menu as View → Screen.
+    await expect(toggle).toHaveAccessibleName("Screen");
+    await expect(toggle).toHaveAttribute("aria-haspopup", "menu");
+    await expect(toggle).not.toHaveAttribute("aria-pressed");
+    await expect(editor.locator(".zen-btn")).toHaveCount(1);
+    expect(await toggle.evaluate((el) => el.previousElementSibling?.classList.contains("doc-btn"))).toBe(true);
+    const corners = await toggle.innerHTML();
     await settle(page);
     const before = await view(page);
 
-    // It sits right of the Main menu, the only zen mode button, and stays beside it when pressed.
-    await expect(editor.locator(".zen-btn")).toHaveCount(1);
-    expect(await toggle.evaluate((el) => el.previousElementSibling?.classList.contains("doc-btn"))).toBe(true);
-    await expect(toggle).toHaveAttribute("data-tip", /^Zen mode\|/);
     await toggle.click();
+    const screen = editor.getByRole("menu", { name: "Screen", exact: true });
+    await expect(screen.locator(".menu-label")).toHaveText(["Zen mode", "Enter full screen"]);
+    await screen.getByRole("menuitemcheckbox", { name: "Zen mode" }).click();
     await expect(rail).toBeHidden();
+    await expect(screen).toBeHidden();
+    // It stays, unchanged, beside the Main menu, so full screen is one menu away in zen mode too.
     await expect(toggle).toBeVisible();
-    await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await expect(toggle).toHaveAttribute("data-tip", /^Exit zen mode\|/);
+    await expect(toggle).toHaveAccessibleName("Screen");
+    expect(await toggle.innerHTML()).toBe(corners);
     const docBox = (await editor.locator(".doc-btn").boundingBox())!;
     const toggleBox = (await toggle.boundingBox())!;
     expect(toggleBox.x).toBeGreaterThan(docBox.x + docBox.width);
@@ -97,23 +111,29 @@ test.describe("zen mode on desktop", () => {
     await expect.poll(async () => Number((await view(page))!.split(",")[2])).toBeGreaterThan(Number(before!.split(",")[2]));
 
     await toggle.click();
+    await expect(screen.getByRole("menuitemcheckbox", { name: "Zen mode" })).toHaveAttribute("aria-checked", "true");
+    await expect(screen.getByRole("menuitem", { name: "Enter full screen" })).toBeVisible();
+    await screen.getByRole("menuitemcheckbox", { name: "Zen mode" }).click();
     await expect(rail).toBeVisible();
-    await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => view(page)).toBe(before);
 
-    // The Panels button lists it under the panels.
+    // The Panels button lists the panels only, like View → Panels.
     await editor.getByRole("button", { name: "Panels", exact: true }).click();
     const panels = editor.getByRole("menu", { name: "Panels", exact: true });
-    await panels.getByRole("menuitemcheckbox", { name: "Zen mode" }).click();
-    await expect(rail).toBeHidden();
+    await expect(panels.getByRole("menuitemcheckbox", { name: "Zen mode" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expect(panels).toBeHidden();
+    await editor.locator(".stage canvas").focus();
+    await page.keyboard.press("f");
+    await expect(rail).toBeHidden();
 
     // View lists it as a checkbox, with the Panels submenu still available.
     await editor.locator(".doc-btn").click();
     await editor.getByRole("menuitem", { name: "View", exact: true }).click();
     const viewMenu = editor.getByRole("menu", { name: "View", exact: true });
     await expect(viewMenu.getByRole("menuitem", { name: "Panels", exact: true })).toBeVisible();
-    const row = viewMenu.getByRole("menuitemcheckbox", { name: "Zen mode" });
+    await viewMenu.getByRole("menuitem", { name: "Screen", exact: true }).click();
+    const row = editor.getByRole("menu", { name: "Screen", exact: true }).getByRole("menuitemcheckbox", { name: "Zen mode" });
     await expect(row).toHaveAttribute("aria-checked", "true");
     await expect(row.locator(".kbd")).toHaveText("F");
     await row.click();
@@ -125,6 +145,28 @@ test.describe("zen mode on desktop", () => {
     await page.keyboard.press("Escape");
     await expect(rail).toBeVisible();
     await expectNoErrors(errors);
+  });
+
+  test("without full screen, the button is the zen mode toggle, drawn for what it does next", async ({ page }) => {
+    const { editor } = await embed(page, { fullscreen: false });
+    const toggle = zenToggle(editor);
+    // embed() entered zen mode with F.
+    await expect(toggle).toHaveAccessibleName("Exit zen mode");
+    await expect(toggle).not.toHaveAttribute("aria-haspopup");
+    await expect(toggle).not.toHaveAttribute("aria-pressed");
+    await expect(toggle.locator("mask")).toHaveCount(1);
+    await toggle.click();
+    await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeVisible();
+    await expect(toggle).toHaveAccessibleName("Zen mode");
+    await expect(toggle.locator("mask")).toHaveCount(0);
+    await expect(editor.locator(".app > .pop")).toHaveCount(0);
+    // View lists the lone Zen mode row directly, not a one-row Screen submenu.
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
+    const viewMenu = editor.getByRole("menu", { name: "View", exact: true });
+    await expect(viewMenu.getByRole("menuitem", { name: "Screen", exact: true })).toHaveCount(0);
+    await viewMenu.getByRole("menuitemcheckbox", { name: "Zen mode" }).click();
+    await expect(toggle).toHaveAccessibleName("Exit zen mode");
   });
 
   test("resting on an edge shows its groups over the artwork, and they leave with the pointer", async ({ page }) => {
@@ -142,7 +184,7 @@ test.describe("zen mode on desktop", () => {
     // Each group belongs to the edge it docks along; with no side panel open, the corner
     // groups touching the right edge answer it too.
     expect(await edgesOf(editor)).toMatchObject({
-      Tools: "left", Colors: "bottom", "Tool options": "top", View: "bottom right", Document: "top", "Panels and output": "top right",
+      Tools: "left", Colors: "bottom", "Tool options": "top", View: "bottom right", Document: "top", "Quick actions": "top right",
     });
 
     // A pass across the edge is not a reach for it.
@@ -184,10 +226,10 @@ test.describe("zen mode on desktop", () => {
     await page.keyboard.press("Escape");
     await expect(options).toBeHidden();
     expect(await peek(editor)).toBe("");
-    await expect(zenToggle(editor)).toHaveAttribute("aria-pressed", "true");
+    await expect(editor.locator(".app")).toHaveClass(/zen-mode/);
     await page.keyboard.press("Escape");
     await expect(rail).toBeVisible();
-    await expect(zenToggle(editor)).toHaveAttribute("aria-pressed", "false");
+    await expect(editor.locator(".app")).not.toHaveClass(/zen-mode/);
   });
 
   test("a stroke that reaches an edge never opens a peek", async ({ page }) => {
@@ -262,8 +304,8 @@ test.describe("zen mode on desktop", () => {
   test("open side panels and the timeline are reached from their edges", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    await editor.locator(".bar.trail").getByRole("button", { name: "Layers", exact: true }).click();
-    await editor.locator(".bar.trail").getByRole("button", { name: "Animate", exact: true }).click();
+    await editor.locator(".bar.quick-actions").getByRole("button", { name: "Layers", exact: true }).click();
+    await editor.locator(".bar.quick-actions").getByRole("button", { name: "Animate", exact: true }).click();
     const layers = editor.getByRole("complementary", { name: "Layers" });
     const timeline = editor.getByRole("region", { name: "Animate" });
     await expect(layers).toBeVisible();
@@ -276,7 +318,7 @@ test.describe("zen mode on desktop", () => {
     await expect(editor.locator("#layers-panel")).toHaveAttribute("data-zen-edges", "right");
     await expect(editor.locator(".app > .timeline")).toHaveAttribute("data-zen-edges", "bottom");
     // A side panel owns the right edge, so the corner bars no longer answer it.
-    expect(await edgesOf(editor)).toMatchObject({ "Panels and output": "top", View: "bottom" });
+    expect(await edgesOf(editor)).toMatchObject({ "Quick actions": "top", View: "bottom" });
     const { width, height } = page.viewportSize()!;
     await page.mouse.move(width - 2, height / 2);
     await expect(layers).toBeVisible();
@@ -426,16 +468,16 @@ test.describe("zen mode on desktop", () => {
     expect(await peek(editor)).toBe("");
   });
 
-  test("a Panels and output bar turned off stays off in zen mode, and turning it on shows it", async ({ page }) => {
+  test("a Quick actions group turned off stays off in zen mode, and turning it on shows it", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    const output = editor.getByRole("toolbar", { name: "Panels and output" });
+    const quickActions = editor.getByRole("toolbar", { name: "Quick actions" });
     const zoom = editor.getByRole("toolbar", { name: "View" });
     const viewPanels = async () => {
       await editor.locator(".doc-btn").click();
       await editor.getByRole("menuitem", { name: "View", exact: true }).click();
       await editor.getByRole("menu", { name: "View", exact: true }).getByRole("menuitem", { name: "Panels", exact: true }).click();
-      return editor.getByRole("menu", { name: "Panels", exact: true }).getByRole("menuitemcheckbox", { name: "Panels and output", exact: true });
+      return editor.getByRole("menu", { name: "Panels", exact: true }).getByRole("menuitemcheckbox", { name: "Quick actions", exact: true });
     };
     const closeMenus = async () => {
       for (let i = 0; i < 3 && await editor.locator(".app > .pop").count(); i++) await page.keyboard.press("Escape");
@@ -443,7 +485,7 @@ test.describe("zen mode on desktop", () => {
     };
     await (await viewPanels()).click();
     await closeMenus();
-    await expect(output).toBeHidden();
+    await expect(quickActions).toBeHidden();
     await editor.locator(".stage canvas").focus();
     await page.keyboard.press("f");
     await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeHidden();
@@ -452,18 +494,18 @@ test.describe("zen mode on desktop", () => {
     await page.mouse.move(width / 2, height / 2);
     await page.mouse.move(width - 4, 8);
     await expect(zoom).toBeVisible();
-    await expect(output).toBeHidden();
+    await expect(quickActions).toBeHidden();
     await page.mouse.move(width / 2, height / 2);
     await expect(zoom).toBeHidden();
     // Turned back on from the menus, it shows on its edge for a moment.
     await (await viewPanels()).click();
-    await expect(output).toBeVisible();
+    await expect(quickActions).toBeVisible();
     await closeMenus();
     // Away from the top band (the Main menu sits in it), the brief reveal ends like any peek.
     await page.mouse.move(width / 2, height / 2);
-    await expect(output.getByRole("button", { name: "Export" })).toBeHidden({ timeout: 4000 });
+    await expect(quickActions.getByRole("button", { name: "Export" })).toBeHidden({ timeout: 4000 });
     await page.keyboard.press("f");
-    await expect(output.getByRole("button", { name: "Export" })).toBeVisible();
+    await expect(quickActions.getByRole("button", { name: "Export" })).toBeVisible();
   });
 
   test("the controls that stay never trigger a peek and never move", async ({ page }) => {
@@ -488,7 +530,7 @@ test.describe("zen mode on desktop", () => {
     await expect(editor.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
     expect((await exit.boundingBox())!.x).toBe(box.x);
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await exit.click();
+    await screenZen(editor);
     await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeVisible();
     expect((await pixelAt(page, 4, 4))[3]).toBe(255);
   });
@@ -531,7 +573,7 @@ test.describe("zen mode on desktop", () => {
   test("a peek left behind by a resize leaves", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    await editor.locator(".bar.trail").getByRole("button", { name: "Layers", exact: true }).click();
+    await editor.locator(".bar.quick-actions").getByRole("button", { name: "Layers", exact: true }).click();
     await editor.locator(".stage canvas").focus();
     await page.keyboard.press("f");
     await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeHidden();
@@ -600,6 +642,143 @@ test.describe("zen mode on desktop", () => {
     await page.mouse.move(2, 450);
     await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeVisible();
     await expect(notice).toBeHidden();
+  });
+});
+
+test.describe("the Screen menu", () => {
+  const isFullscreen = (page: Page) => page.evaluate(() => document.fullscreenElement?.localName ?? null);
+  const zenOn = (editor: Locator) => editor.locator(".app").evaluate((app) => app.classList.contains("zen-mode"));
+  /** Each row as the user meets it: label, checked state, shortcut and whether it is disabled. */
+  const rowsOf = (menu: Locator) => menu.evaluate((el) => [...el.children].map((row) =>
+    row.matches("hr") ? "|" : [row.querySelector(".menu-label")?.textContent ?? "", row.getAttribute("aria-checked") ?? "",
+      row.querySelector(".kbd")?.textContent ?? "", row.getAttribute("aria-disabled") ?? ""].join(" · ")));
+  const menuNamed = (editor: Locator, name: string) => editor.locator(".app > .pop").last().getByRole("menu", { name, exact: true });
+  /**
+   * Closes every open menu. With an anchor it clicks that button again (Firefox and WebKit leave
+   * page full screen on Escape, so Escape would change the state under test); without one it presses Escape.
+   */
+  async function closeAll(page: Page, editor: Locator, anchor?: Locator) {
+    if (anchor) await anchor.click();
+    else for (let i = 0; i < 4 && await editor.locator(".app > .pop").count(); i++) await page.keyboard.press("Escape");
+    await expect(editor.locator(".app > .pop")).toHaveCount(0);
+  }
+  /** Rows of a View submenu, opened from the Main menu. */
+  async function viewSubmenu(page: Page, editor: Locator, name: string) {
+    await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
+    await editor.getByRole("menu", { name: "View", exact: true }).getByRole("menuitem", { name, exact: true }).click();
+    const rows = await rowsOf(menuNamed(editor, name));
+    await closeAll(page, editor, editor.locator(".doc-btn"));
+    return rows;
+  }
+  /** Rows of a bar button's menu. */
+  async function barMenu(page: Page, editor: Locator, button: Locator, name: string) {
+    await button.click();
+    const rows = await rowsOf(menuNamed(editor, name));
+    await closeAll(page, editor, button);
+    return rows;
+  }
+  async function screenRow(editor: Locator, name: RegExp | string) {
+    await zenToggle(editor).click();
+    await menuNamed(editor, "Screen").getByRole(typeof name === "string" ? "menuitemcheckbox" : "menuitem", { name }).click();
+  }
+
+  test("full screen first, then zen mode, then leaving each in either order", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    test.skip(!(await page.evaluate(() => document.fullscreenEnabled)), "Fullscreen is unavailable");
+    await screenRow(editor, /Enter full screen/);
+    await expect.poll(() => isFullscreen(page)).toBe("html");
+    expect(await zenOn(editor)).toBe(false);
+    // In full screen the button reads the same and offers zen mode and Exit full screen.
+    await expect(zenToggle(editor)).toHaveAccessibleName("Screen");
+    await screenRow(editor, "Zen mode");
+    await expect.poll(() => zenOn(editor)).toBe(true);
+    expect(await isFullscreen(page)).toBe("html");
+    // Leaving full screen keeps zen mode.
+    await zenToggle(editor).click();
+    expect(await rowsOf(menuNamed(editor, "Screen"))).toEqual(["Zen mode · true · F · ", "Exit full screen ·  · " + (process.platform === "darwin" ? "⌃⌘F" : "F11") + " · "]);
+    await menuNamed(editor, "Screen").getByRole("menuitem", { name: "Exit full screen" }).click();
+    await expect.poll(() => isFullscreen(page)).toBeNull();
+    expect(await zenOn(editor)).toBe(true);
+    // Back into full screen from zen mode, then leave zen mode first: full screen stays.
+    await screenRow(editor, /Enter full screen/);
+    await expect.poll(() => isFullscreen(page)).toBe("html");
+    expect(await zenOn(editor)).toBe(true);
+    await screenRow(editor, "Zen mode");
+    await expect.poll(() => zenOn(editor)).toBe(false);
+    expect(await isFullscreen(page)).toBe("html");
+    await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeVisible();
+    await screenRow(editor, /Exit full screen/);
+    await expect.poll(() => isFullscreen(page)).toBeNull();
+    expect(await zenOn(editor)).toBe(false);
+  });
+
+  test("zen mode first, then full screen from the button, and the keys still leave one at a time", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    test.skip(!(await page.evaluate(() => document.fullscreenEnabled)), "Fullscreen is unavailable");
+    await editor.locator(".stage canvas").focus();
+    await page.keyboard.press("f");
+    await expect.poll(() => zenOn(editor)).toBe(true);
+    // The button stays in zen mode, so full screen needs no detour out of it.
+    await screenRow(editor, /Enter full screen/);
+    await expect.poll(() => isFullscreen(page)).toBe("html");
+    expect(await zenOn(editor)).toBe(true);
+    await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeHidden();
+    // F leaves zen mode and keeps full screen; F again returns to zen mode.
+    await editor.locator(".stage canvas").focus();
+    await page.keyboard.press("f");
+    await expect.poll(() => zenOn(editor)).toBe(false);
+    expect(await isFullscreen(page)).toBe("html");
+    await page.keyboard.press("f");
+    await expect.poll(() => zenOn(editor)).toBe(true);
+    // Leaving full screen from outside (the browser's own Esc or F11) keeps zen mode and updates the row.
+    await page.evaluate(() => document.exitFullscreen());
+    await expect.poll(() => isFullscreen(page)).toBeNull();
+    expect(await zenOn(editor)).toBe(true);
+    await zenToggle(editor).click();
+    await expect(menuNamed(editor, "Screen").getByRole("menuitem", { name: "Enter full screen" })).toBeVisible();
+    await closeAll(page, editor);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => zenOn(editor)).toBe(false);
+  });
+
+  test("each bar menu lists exactly what its Main menu twin lists, in every state", async ({ page }) => {
+    await openApp(page);
+    const editor = shadow(page);
+    const fullscreen = await page.evaluate(() => document.fullscreenEnabled);
+    const screenTwins = async () => {
+      const bar = await barMenu(page, editor, zenToggle(editor), "Screen");
+      expect(bar.length).toBeGreaterThan(0);
+      expect(bar).toEqual(await viewSubmenu(page, editor, "Screen"));
+      return bar;
+    };
+    test.skip(!fullscreen, "Fullscreen is unavailable, so there is no Screen menu");
+    // Plain, in zen mode, in full screen, and in both.
+    expect((await screenTwins())[0]).toBe("Zen mode · false · F · ");
+    await editor.locator(".stage canvas").focus();
+    await page.keyboard.press("f");
+    expect((await screenTwins())[0]).toBe("Zen mode · true · F · ");
+    await screenRow(editor, /Enter full screen/);
+    await expect.poll(() => isFullscreen(page)).toBe("html");
+    expect((await screenTwins())[1]).toMatch(/^Exit full screen/);
+    await editor.locator(".stage canvas").focus();
+    await page.keyboard.press("f");
+    await expect.poll(() => zenOn(editor)).toBe(false);
+    expect(await screenTwins()).toEqual(["Zen mode · false · F · ", expect.stringMatching(/^Exit full screen/)]);
+    await page.evaluate(() => document.exitFullscreen());
+    await expect.poll(() => isFullscreen(page)).toBeNull();
+
+    // Panels: the same rows, except that the bar cannot hide itself from its own menu.
+    const panelsBar = await barMenu(page, editor, editor.getByRole("button", { name: "Panels", exact: true }), "Panels");
+    const panelsView = await viewSubmenu(page, editor, "Panels");
+    expect(panelsBar.map((row) => row.replace(/ · true$/, " · "))).toEqual(panelsView);
+    expect(panelsBar.filter((row) => row.endsWith(" · true"))).toEqual(["Quick actions · true ·  · true"]);
+
+    // Zoom: the zoom bar's menu is View → Zoom.
+    const zoomButton = editor.locator(".zoombar [aria-haspopup=menu]").first();
+    expect(await barMenu(page, editor, zoomButton, "Zoom")).toEqual(await viewSubmenu(page, editor, "Zoom"));
   });
 });
 
@@ -704,7 +883,7 @@ test.describe("zen mode on touch", () => {
     const editor = shadow(page);
     const rail = editor.getByRole("toolbar", { name: "Tools" });
     const colors = editor.getByRole("toolbar", { name: "Colors" });
-    await zenToggle(editor).tap();
+    await screenZen(editor, "tap");
     await expect(rail).toBeHidden();
     await expect(editor.locator(".notice")).toHaveText("Zen mode. Tap or swipe a handle for controls. Four-finger tap to exit.");
     const bottom = editor.getByRole("button", { name: "Show the bottom controls" });
@@ -758,7 +937,7 @@ test.describe("zen mode on touch", () => {
     await page.keyboard.press("Escape");
     await expect(rail).toBeHidden();
 
-    await zenToggle(editor).tap();
+    await screenZen(editor, "tap");
     await expect(rail).toBeVisible();
     await expect(editor.locator(".zen-handle:visible")).toHaveCount(0);
   });
@@ -768,7 +947,7 @@ test.describe("zen mode on touch", () => {
     await openApp(page);
     const editor = shadow(page);
     const rail = editor.getByRole("toolbar", { name: "Tools" });
-    await zenToggle(editor).tap();
+    await screenZen(editor, "tap");
     await expect(rail).toBeHidden();
     const cdp = await page.context().newCDPSession(page);
     const drag = async (from: { x: number; y: number }, dx: number, dy: number) => {
@@ -838,8 +1017,8 @@ test.describe("zen mode on a touch tablet", () => {
     await openApp(page);
     const editor = shadow(page);
     const rail = editor.getByRole("toolbar", { name: "Tools" });
-    await editor.locator(".bar.trail").getByRole("button", { name: "Layers", exact: true }).tap();
-    await zenToggle(editor).tap();
+    await editor.locator(".bar.quick-actions").getByRole("button", { name: "Layers", exact: true }).tap();
+    await screenZen(editor, "tap");
     await expect(rail).toBeHidden();
     const left = editor.getByRole("button", { name: "Show the left controls" });
     const right = editor.getByRole("button", { name: "Show the right controls" });

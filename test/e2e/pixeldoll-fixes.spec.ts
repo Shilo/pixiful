@@ -549,7 +549,7 @@ test.describe("PixelDoll recheck of 943de09: ResizeObserver loop", () => {
    * PixelDoll's Studio case: the editor in a modal <dialog> sheet sized from the window, full chrome,
    * host Save, two frames. The window goes 1440×900 → 844×390 → 320×568 → 1440×900 → 844×390, and at
    * each size Save is pressed twice: "Saving…", an aborted write, a retry, "Saved". The Save label's
-   * changes resize the trailing bar. On 943de09 this fired the loop error four times in Chromium.
+   * changes resize Quick actions. On 943de09 this fired the loop error four times in Chromium.
    */
   test("host resizes and Save state changes never trigger a ResizeObserver loop error", async ({ page }) => {
     await watchLoopErrors(page);
