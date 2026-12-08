@@ -150,6 +150,8 @@ describe("undo and redo integrity", () => {
     const { rt, ed, params, fake } = setup({ options: { allow: { commit: ["replace"] } } });
     const d = deferred(fake);
     paint(ed, 0, 0, BLUE);
+    // Art inside the box makes it a box edit (over nothing it would draw something new).
+    paint(ed, 7, 7, BLUE);
     ed.setSelection(Selection.rect(16, 16, { x: 6, y: 6, w: 2, h: 2 }));
     const h = rt.start(params({ model: pixelModel }));
     await tick();
@@ -416,7 +418,7 @@ describe("selection windows and odd shapes", () => {
     const { rt, ed } = setup({ width: 20, height: 12 });
     const at = (x: number, y: number, w: number, h: number) => {
       ed.setSelection(Selection.rect(20, 12, { x, y, w, h }));
-      return rt.target().window;
+      return rt.target("selection").window;
     };
     expect(at(0, 0, 1, 1)).toEqual({ x: 0, y: 0, width: 5, height: 5 });
     expect(at(19, 11, 1, 1)).toEqual({ x: 15, y: 7, width: 5, height: 5 });
@@ -1294,6 +1296,7 @@ describe("live run fixes", () => {
     expect(px(a.ed, 9, 9, a.ed.doc.layers[0]!.id)).toBe(GREEN);
     // Box: a stroke inside the box is a change; with replace only, Keep is refused and nothing is written.
     const b = setup({ options: { allow: { commit: ["replace"] } } });
+    paint(b.ed, 7, 7, BLUE);
     b.ed.setSelection(Selection.rect(16, 16, { x: 6, y: 6, w: 2, h: 2 }));
     const db = deferred(b.fake);
     const hb = b.rt.start(b.params({ model: pixelModel }));
@@ -1304,7 +1307,7 @@ describe("live run fixes", () => {
     const outB = await hb.done;
     expect(b.rt.commit(outB, 0)).toMatchObject({ ok: false, code: "stale" });
     expect(px(b.ed, 6, 6)).toBe(GREEN);
-    expect(px(b.ed, 7, 7)).toBe(0);
+    expect(px(b.ed, 7, 7)).toBe(BLUE);
   });
 });
 

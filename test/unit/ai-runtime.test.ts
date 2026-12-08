@@ -56,11 +56,70 @@ describe("target inference", () => {
     expect(rt.target()).toMatchObject({ scope: "create", window: { x: 0, y: 0, width: 16, height: 16 }, hasPixels: false });
     paint(ed, 1, 1);
     expect(rt.target().scope).toBe("layer");
+    paint(ed, 7, 7);
     ed.setSelection(Selection.rect(16, 16, { x: 6, y: 6, w: 2, h: 2 }));
     const t = rt.target();
     expect(t.scope).toBe("selection");
     // margin clamp(round(0.5 × 2), 4, 64) = 4
     expect(t.window).toEqual({ x: 2, y: 2, width: 10, height: 10 });
+  });
+
+  it("a box over no pixel of the active layer inside its mask is a create at the box (other layers and outside pixels don't count)", () => {
+    const { ed, rt } = setup();
+    const box = () => ed.setSelection(Selection.rect(16, 16, { x: 4, y: 4, w: 6, h: 5 }));
+    box();
+    expect(rt.target()).toMatchObject({ scope: "create", window: { x: 4, y: 4, width: 6, height: 5 }, selection: true });
+    // Pixels only outside the box: still a create.
+    paint(ed, 1, 1);
+    paint(ed, 10, 4);
+    expect(rt.target().scope).toBe("create");
+    // Art on another layer under the box: still a create (other layers aren't context).
+    const other = ed.activeLayerId;
+    ed.addLayer();
+    box();
+    ed.doc.cel(other, ed.activeFrameId).set(5, 5, BLUE);
+    expect(rt.target().scope).toBe("create");
+    // One pixel of the active layer inside: a box edit.
+    paint(ed, 9, 8);
+    expect(rt.target().scope).toBe("selection");
+    // An action keeps the box as a box.
+    paint(ed, 9, 8, 0);
+    expect(rt.target().scope).toBe("create");
+    expect(rt.target(undefined, undefined, true).scope).toBe("selection");
+  });
+
+  it("a Same color (Wand) shape: only pixels inside its mask count, not its bounds", () => {
+    const { ed, rt } = setup();
+    // An L-shaped mask: (4..7, 4) and (4, 5..7); (7, 7) is inside the bounds but outside the mask.
+    const mask = new Uint8Array(16 * 16);
+    for (let x = 4; x < 8; x++) mask[4 * 16 + x] = 1;
+    for (let y = 5; y < 8; y++) mask[y * 16 + 4] = 1;
+    ed.setSelection(Selection.fromMask(16, 16, mask));
+    paint(ed, 7, 7);
+    expect(rt.target()).toMatchObject({ scope: "create", window: { x: 4, y: 4, width: 4, height: 4 } });
+    paint(ed, 4, 6);
+    expect(rt.target().scope).toBe("selection");
+  });
+
+  it("Generate on a blank box draws at the box: no source or mask sent, the result kept only inside the mask", async () => {
+    const { ed, rt, fake, params } = setup();
+    paint(ed, 0, 0);
+    const mask = new Uint8Array(16 * 16);
+    for (let x = 4; x < 8; x++) mask[4 * 16 + x] = 1;
+    for (let y = 5; y < 8; y++) mask[y * 16 + 4] = 1;
+    ed.setSelection(Selection.fromMask(16, 16, mask));
+    const out = await rt.start(params()).done;
+    const req = fake.runs[0]!;
+    expect(req.source).toBeUndefined();
+    expect(req.mask).toBeUndefined();
+    expect(req.size).toEqual({ width: 4, height: 4 });
+    expect(req.background).toBe("transparent");
+    expect(rt.commit(out, 0)).toMatchObject({ ok: true });
+    const at = (x: number, y: number) => ed.doc.layers.some((l) => (ed.doc.peekCel(l.id, ed.activeFrameId)?.data[y * 16 + x] ?? 0) >>> 24 && !(x === 0 && y === 0 && l === ed.doc.layers[0]));
+    // The fake result is opaque but for its top-left pixel.
+    for (const [x, y] of [[5, 4], [7, 4], [4, 7]] as const) expect(at(x, y)).toBe(true);
+    // Inside the box's bounds but outside its mask, and outside the box: untouched.
+    for (const [x, y] of [[7, 7], [5, 5], [8, 4]] as const) expect(at(x, y)).toBe(false);
   });
 
   it("shrinks the margin first to fit a pixel model's limit", () => {

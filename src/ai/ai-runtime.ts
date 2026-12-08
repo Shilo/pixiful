@@ -10,7 +10,7 @@ import type { Editor } from "../editor/editor.js";
 import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel } from "./ai-commit.js";
 import { AiError, isAiError, redact } from "./ai-error.js";
 import { runParts } from "./ai-parts.js";
-import { attachFor, attachMax } from "./ai-attach.js";
+import { attachFor, picturesAlone } from "./ai-attach.js";
 import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js";
 import type {
   AiAccount, AiActionInfo, AiActivity, AiAttachment, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence, AiKeyProviderDefinition,
@@ -471,11 +471,29 @@ export class AiRuntime {
 
   // ───────── target and guard ─────────
 
-  private inferScope(): AiScope {
+  /**
+   * What a request changes. A box over no pixel of the active layer (inside its mask; other layers
+   * aren't context) draws something new at the box: a create there, clipped to the mask. An action
+   * keeps the box as a box.
+   */
+  private inferScope(forAction = false): AiScope {
     const ed = this.editor;
-    if (ed.selection) return "selection";
+    if (ed.selection) return !forAction && this.emptyUnderBox() ? "create" : "selection";
     const cel = ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId);
     return cel && anyPixel(cel.data, cel.width, { x: 0, y: 0, w: cel.width, h: cel.height }) ? "layer" : "create";
+  }
+
+  /** No pixel of the active layer inside the box's mask. */
+  private emptyUnderBox(): boolean {
+    const ed = this.editor;
+    const sel = ed.selection;
+    const cel = ed.doc.peekCel(ed.activeLayerId, ed.activeFrameId);
+    if (!sel || !cel) return !!sel;
+    const b = sel.bounds;
+    for (let y = b.y; y < b.y + b.h; y++) {
+      for (let x = b.x; x < b.x + b.w; x++) if (sel.mask[y * sel.width + x] && cel.data[y * cel.width + x]! >>> 24) return false;
+    }
+    return true;
   }
 
   /**
@@ -487,7 +505,7 @@ export class AiRuntime {
   artLayer(action?: AiActionInfo): string | null {
     const ed = this.editor;
     const doc = ed.doc;
-    if (action?.input !== "image" || action.output !== "image" || this.inferScope() !== "create") return null;
+    if (action?.input !== "image" || action.output !== "image" || this.inferScope(true) !== "create") return null;
     let best: string | null = null;
     let most = 0;
     for (let i = doc.layers.length - 1; i >= 0; i--) {
@@ -506,7 +524,7 @@ export class AiRuntime {
    */
   limits(p: AiStartParams): AiLimits | undefined {
     const m = p.model;
-    const scope = p.scope ?? this.inferScope();
+    const scope = p.scope ?? this.inferScope(!!p.action);
     if (p.action) return p.action.limits;
     if (m.kind !== "pixel") return undefined;
     if (scope === "create") return m.limits;
@@ -514,7 +532,8 @@ export class AiRuntime {
   }
 
   /** The scope and window Generate would use now. Pixel-model limits shrink the selection margin first. */
-  target(scope: AiScope = this.inferScope(), limits?: AiLimits): AiTarget {
+  target(scope?: AiScope, limits?: AiLimits, forAction = false): AiTarget {
+    scope ??= this.inferScope(forAction);
     const ed = this.editor;
     const doc = ed.doc;
     const sel = scope === "layer" ? null : ed.selection;
@@ -574,12 +593,12 @@ export class AiRuntime {
     }
     // A picture action over art on an empty layer changes that art's layer (ruling 39).
     const art = p.scope ? null : this.artLayer(action);
-    const scope = art ? "layer" : p.scope ?? this.inferScope();
+    const scope = art ? "layer" : p.scope ?? this.inferScope(!!action);
     if (allow.scopes && !allow.scopes.includes(scope)) return no("policy", "This app doesn't allow AI to change this area.");
     // An action without a prompt never sends or records one, whatever the field still holds.
     const prompt = action?.prompt === "none" ? "" : p.prompt.trim();
     // A picture alone is enough where the model restyles with one (AiAttachmentInfo.wordless).
-    const wordless = !action && !!p.attachments?.length && attachMax(p.model, scope === "selection" && p.model.edit !== "mask" ? "layer" : scope, false) > 0;
+    const wordless = !action && !!p.attachments?.length && picturesAlone(p.model, scope === "selection" && p.model.edit !== "mask" ? "layer" : scope);
     if ((action?.prompt ?? "required") === "required" && !prompt && !wordless) return no("invalid", "Describe what you want first.");
     const maxLength = action?.maxPromptLength ?? p.model.maxPromptLength ?? 1000;
     if (prompt.length > maxLength) return no("invalid", `Use at most ${maxLength} characters.`);

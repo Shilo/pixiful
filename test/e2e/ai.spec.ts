@@ -290,7 +290,8 @@ test.describe("Generate tool", () => {
     await drawSomething(page);
     const before = await flat(page);
     await setUpKey(page, "PixelLab", KEY);
-    await dragBox(page, [14, 4], [22, 12]);
+    // The box covers part of the drawn line, so it is an edit (a box over nothing is a create).
+    await dragBox(page, [8, 4], [16, 12]);
     // The placeholder says the box's size (R9).
     await expect(prompt(page)).toHaveAttribute("placeholder", "Describe what goes in the box (9 × 9)");
     await generate(page, "a red hat");
@@ -302,7 +303,7 @@ test.describe("Generate tool", () => {
       for (let x = 0; x < 32; x++) {
         const i = (y * 32 + x) * 4;
         const same = [0, 1, 2, 3].every((k) => after.data[i + k] === before.data[i + k]);
-        const inside = x >= 14 && x <= 22 && y >= 4 && y <= 12;
+        const inside = x >= 8 && x <= 16 && y >= 4 && y <= 12;
         if (!inside) expect(same, `pixel ${x},${y}`).toBe(true);
         else if (!same) changed++;
       }

@@ -5,8 +5,8 @@
  * the Same color (Wand) selection as Generate's area. Every provider request is mocked (ai-helpers.ts).
  */
 import { expect, test, type Page } from "@playwright/test";
-import { defaultReply, mockProviders, pngBase64, prompt, setUpKey, type Seen } from "./ai-helpers.js";
-import { click, drawLine, openApp, shadow } from "./helpers.js";
+import { defaultReply, flat, mockProviders, pngBase64, prompt, setUpKey, type Seen } from "./ai-helpers.js";
+import { click, docToClient, drawLine, openApp, shadow } from "./helpers.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 import type { AiModelInfo } from "../../src/ai/types.js";
 
@@ -167,26 +167,28 @@ test.describe("Generate: attached pictures", () => {
     await expect(notice(page)).toHaveText(`Switched to ${BETTER} to use 1 picture.`);
   });
 
-  test("changing art: pictures dim with words; with an empty prompt the middle tier restyles with one", async ({ page }) => {
+  test("changing art: the middle tier uses one picture with the words, or restyles with it alone; the cheapest can't (dimmed after Undo)", async ({ page }) => {
     const seen = await start(page);
     await ed(page).locator(".stage canvas").focus();
     await page.keyboard.press("b");
     await drawLine(page, [2, 2], [12, 12]);
     await page.keyboard.press("p");
-    await pickTier(page, BETTER);
-    await fire(page, "drop", ".ai-bar");
+    // The cheapest tier, kept with Undo: the picture dims with why and isn't sent.
+    await pickTier(page, FAST);
     await prompt(page).fill("add a hat");
-    const off = ed(page).locator(".ai-bar .ai-pic.ai-pic-off .ai-pic-img");
-    await expect(off).toHaveAttribute("aria-label", new RegExp(`not sent: ${esc(EDIT_NOTE)}$`));
-    // No Look / Content choice when changing art; no switch either.
-    await expect(useAs(page, 1)).toHaveCount(0);
+    await fire(page, "drop", ".ai-bar");
+    await expect(notice(page)).toHaveText(`Switched to ${BETTER} to use 1 picture.`);
+    await ed(page).locator(".ai-float").getByRole("button", { name: "Undo" }).click();
+    await expect(ed(page).locator(".ai-bar .ai-pic.ai-pic-off .ai-pic-img")).toHaveAttribute("aria-label", new RegExp(`not sent: ${esc(EDIT_NOTE)}$`));
+    const fast = await send(page, seen, "add a hat");
+    expect(fast.path).toBe("api.pixellab.ai/v2/edit-image-pixen");
+    expect(JSON.stringify(fast.body)).not.toMatch(/reference_image|style_image/);
+    await pickTier(page, BETTER);
+    // One picture: this tier uses it, no switch.
     await expect(notice(page)).toHaveCount(0);
     const edit = await send(page, seen, "add a hat");
     expect(edit.path).toBe("api.pixellab.ai/v2/edit-image-pro-flash");
-    expect(edit.body).toMatchObject({ method: "text", description: "add a hat" });
-    expect(edit.body.reference_image).toBeUndefined();
-    await prompt(page).fill("");
-    await expect(ed(page).locator(".ai-bar .ai-pic.ai-pic-off")).toHaveCount(0);
+    expect(edit.body).toMatchObject({ method: "reference", description: "add a hat", reference_image: { type: "base64" } });
     const restyle = await send(page, seen, "");
     expect(restyle.path).toBe("api.pixellab.ai/v2/edit-image-pro-flash");
     expect(restyle.body).toMatchObject({ method: "reference", reference_image: { type: "base64" } });
@@ -287,5 +289,116 @@ test.describe("Generate: tiers on a phone", () => {
     await options(page).click();
     // Measured once the popover has finished opening (it scales in).
     await expect.poll(() => ed(page).locator('[data-choice="model"] [role=radio]').evaluateAll((els) => Math.min(...els.map((e) => Math.min(e.getBoundingClientRect().width, e.getBoundingClientRect().height))))).toBeGreaterThanOrEqual(44);
+  });
+});
+
+async function dragBox(page: Page, from: [number, number], to: [number, number]): Promise<void> {
+  const a = await docToClient(page, ...from);
+  const b = await docToClient(page, ...to);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+async function line(page: Page, from: [number, number], to: [number, number]): Promise<void> {
+  await ed(page).locator(".stage canvas").focus();
+  await page.keyboard.press("b");
+  await drawLine(page, from, to);
+  await page.keyboard.press("p");
+}
+
+test.describe("Generate: a box over nothing draws something new", () => {
+  test("a box on an empty part of the layer is a create at the box, kept only inside it", async ({ page }) => {
+    const seen = await start(page);
+    await line(page, [2, 2], [6, 2]);
+    const before = await flat(page);
+    await dragBox(page, [14, 14], [21, 19]);
+    await prompt(page).fill("a coin");
+    await prompt(page).press("Enter");
+    await expect.poll(() => lastPost(seen)?.path).toBe("api.pixellab.ai/v2/create-image-pixen");
+    const body = JSON.parse(lastPost(seen).body);
+    expect(body.image).toBeUndefined();
+    expect(body.description).toBe("a coin");
+    await ed(page).getByRole("button", { name: "Keep" }).click();
+    const after = await flat(page);
+    const inBox = (i: number) => {
+      const x = (i / 4) % after.width, y = Math.floor(i / 4 / after.width);
+      return x >= 14 && x <= 21 && y >= 14 && y <= 19;
+    };
+    let inside = 0;
+    for (let i = 0; i < after.data.length; i += 4) {
+      if (inBox(i)) inside += after.data[i + 3]! ? 1 : 0;
+      else expect(after.data.slice(i, i + 4)).toEqual(before.data.slice(i, i + 4));
+    }
+    expect(inside).toBeGreaterThan(0);
+  });
+
+  test("one picture with words on a box of art moves Fast up to the inpaint with the picture as context; two move it to Best's redraw, the window first", async ({ page }) => {
+    const seen = await start(page);
+    await line(page, [2, 2], [12, 12]);
+    await pickTier(page, FAST);
+    await dragBox(page, [4, 4], [10, 10]);
+    await fire(page, "drop", ".ai-bar");
+    await prompt(page).fill("add a crown");
+    await expect(notice(page)).toHaveText(`Switched to ${BETTER} to use 1 picture.`);
+    await prompt(page).press("Enter");
+    await expect.poll(() => lastPost(seen)?.path).toBe("api.pixellab.ai/v2/inpaint-image-pro-flash");
+    const inpaint = JSON.parse(lastPost(seen).body);
+    expect(inpaint).toMatchObject({ mask_image: { type: "base64" }, context_image: { type: "base64" }, bounding_box: { y: 0 } });
+    expect(inpaint.description).toMatch(/^add a crown\nPicture: shown on the left of the context image\.$/);
+    expect(inpaint.bounding_box.x).toBeGreaterThan(0);
+    // (The mocked reply leaves the box unchanged, so it is refused as empty: new words clear that.)
+    await prompt(page).fill("");
+    await prompt(page).fill("add a crown");
+    await fire(page, "drop", ".ai-bar");
+    // Two looks: only one is used anywhere, so the middle tier stays; one as content moves to Best.
+    await expect(notice(page)).toHaveText(`Switched to ${BETTER} to use 1 picture.`);
+    await useAs(page, 1).selectOption("content");
+    await expect(notice(page)).toHaveText(`Switched to ${BEST} to use 2 pictures.`);
+    await prompt(page).press("Enter");
+    await expect.poll(() => lastPost(seen)?.path).toBe("api.pixellab.ai/v2/generate-image-v2");
+    const body = JSON.parse(lastPost(seen).body);
+    expect(body.description).toBe("add a crown");
+    expect(body.reference_images).toHaveLength(2);
+    expect(body.reference_images[0].usage_description).toMatch(/existing art to keep/i);
+    expect(body.style_image).toMatchObject({ image: { type: "base64" } });
+  });
+});
+
+test.describe("Generate: a picture's caption", () => {
+  async function caption(page: Page, text: string): Promise<void> {
+    await tokens(page).first().locator(".ai-pic-img").click();
+    const field = ed(page).getByRole("textbox", { name: "Caption for picture 1" });
+    await expect(field).toHaveAttribute("placeholder", "What is this for? (optional)");
+    await field.fill(text);
+    await field.press("Enter");
+    await expect(tokens(page).first().locator(".ai-pic-img")).toHaveAttribute("aria-label", new RegExp(`“${text}”`));
+  }
+
+  test("PixelLab: the caption is the picture's usage_description", async ({ page }) => {
+    const seen = await start(page);
+    await pickTier(page, BEST);
+    await fire(page, "drop", ".ai-bar");
+    await caption(page, "use this sword");
+    await prompt(page).fill("a knight");
+    await prompt(page).press("Enter");
+    await expect.poll(() => lastPost(seen)?.path).toBe("api.pixellab.ai/v2/generate-image-v2");
+    expect(JSON.parse(lastPost(seen).body).style_image.usage_description).toBe("use this sword");
+  });
+
+  test("OpenAI: the caption is a line after the prompt", async ({ page }) => {
+    const seen = await mockProviders(page, (req) => (req.path === "api.openai.com/v1/images/edits"
+      ? { json: { data: [{ b64_json: pngBase64(64, 64, () => [200, 30, 30, 255]) }] } } : defaultReply(req)));
+    await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:openai", "1"));
+    await openApp(page);
+    await setUpKey(page, "OpenAI", "sk-test-0123456789abcdefghijKEY");
+    await fire(page, "drop", ".ai-bar");
+    await caption(page, "use this sword");
+    await prompt(page).fill("a knight");
+    await prompt(page).press("Enter");
+    await expect.poll(() => lastPost(seen)?.path).toBe("api.openai.com/v1/images/edits");
+    expect(lastPost(seen).body).toContain("a knight");
+    expect(lastPost(seen).body).toContain("Picture: use this sword.");
   });
 });

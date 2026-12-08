@@ -5,6 +5,7 @@
  * Not an entry: tests import it directly.
  */
 import type { AiAttachment, AiModelInfo, AiScope } from "./types.js";
+import { caption } from "./ai-captions.js";
 
 /** What a request would do with the attached pictures: those it sends, and per picture why not ("" when sent). */
 export interface PicturePlan {
@@ -19,6 +20,12 @@ const count = (n: unknown) => {
   return v > 0 ? Math.min(v, 16) : 0;
 };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** A picture as sent: its pixels, its role where roles apply, and its caption when it has one. */
+const keep = (p: AiAttachment, role?: "look" | "content"): AiAttachment => {
+  const note = caption(p);
+  return { image: p.image, ...(role && { role }), ...(note && { note }) };
+};
 
 /** The most pictures a request of `kind` takes with `model`, with words or without (0: none). */
 export function attachMax(model: AiModelInfo | undefined, kind: AiScope | undefined, words = true): number {
@@ -43,25 +50,30 @@ export function planPictures(model: AiModelInfo | undefined, kind: AiScope | und
   const none = !max ? (kind === "create" || !kind ? (a?.efforts && model ? `${model.label} can't use pictures.` : "This model can't use pictures.") : note || "Pictures can't be used here.") : "";
   if (attachRoles(model, kind, words)) {
     const r = a!.roles!;
-    const caps = { look: count(r.look), content: count(r.content) };
+    const caps = { look: count(r.look), content: count(typeof r.content === "object" ? r.content?.[kind!] : r.content) };
     const used = { look: 0, content: 0 };
     for (const p of list) {
       const role = p.role === "content" ? "content" : "look";
       const cap = caps[role];
       if (used[role] < cap && sent.length < max) {
         used[role]++;
-        sent.push({ image: p.image, role });
+        sent.push(keep(p, role));
         why.push("");
       } else why.push(!cap ? `${model!.label} uses ${plural(caps.look, "picture")} as a look.`
         : role === "look" ? `Only ${plural(cap, "look is", "looks are")} used here.` : `Only ${plural(cap, "content picture is", "content pictures are")} used here.`);
     }
   } else {
     list.forEach((p, i) => {
-      if (i < max) sent.push({ image: p.image });
+      if (i < max) sent.push(keep(p));
       why.push(i < max ? "" : max ? `Only the first ${max === 1 ? "one is" : `${max} are`} used here.` : none);
     });
   }
   return { sent, why, all: sent.length === list.length };
+}
+
+/** True where a picture alone is enough: the model takes one without words (`wordless`) for `kind`. */
+export function picturesAlone(model: AiModelInfo | undefined, kind: AiScope | undefined): boolean {
+  return !!kind && count(model?.attachments?.wordless?.[kind]) > 0;
 }
 
 /** The pictures a request of `kind` sends (with words or without). */

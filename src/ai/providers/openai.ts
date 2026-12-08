@@ -9,6 +9,7 @@ import { baseUrl } from "../ai-error.js";
 import { fail, http, type HttpFailure, type HttpOptions } from "../ai-http.js";
 import { fitMask, fitSource, type Size } from "../ai-image.js";
 import { listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
+import { withCaptions } from "../ai-captions.js";
 import type { AiModelInfo, AiProvider, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
 import { chooseSize } from "./openai-util.js";
 
@@ -133,7 +134,8 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
       const seed = seedOf(r.model);
       const size = gpt ? chooseSize(r.size, seed.flexible) : { width: 1024, height: 1024 };
       const native = gpt && seed.transparent;
-      const prompt = pixelPrompt(r, !native);
+      // A picture's caption has no field of its own here: a line each after the prompt (the API takes 32,000 characters).
+      const prompt = withCaptions(pixelPrompt(r, !native), gpt ? r.attachments : [], 32_000);
       const n = Math.max(1, Math.floor(r.count) || 1);
       // GPT Image always answers in base64 and takes its own fields; other models are asked for base64.
       const fields: Record<string, string | number> = { model: r.model, prompt, n, size: `${size.width}x${size.height}` };

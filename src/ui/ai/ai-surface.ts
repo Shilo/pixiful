@@ -26,7 +26,7 @@ import type { PopSurface } from "./ai-pop.js";
 import type { Suggest } from "./ai-suggest.js";
 import type { Strip } from "./ai-strip.js";
 import type { Pic, PicSurface } from "./ai-pics.js";
-import { attachMax, pickEffort, picturesWhy, planPictures } from "../../ai/ai-attach.js";
+import { pickEffort, picturesAlone, picturesWhy, planPictures } from "../../ai/ai-attach.js";
 import { groupOf, pressTier, tierGroups, tierModel, type TierGroup } from "../../ai/ai-tiers.js";
 import { adoptAiStyles } from "./ai-styles.js";
 
@@ -1040,7 +1040,7 @@ class Surface implements AiSurface {
     const choice = this.choice;
     if (!choice) return this.setup(), null;
     const prompt = this.input.value.trim();
-    if (!again && !prompt && this.promptMode() === "required" && !(this.pics.length && !this.action && attachMax(choice.model, this.kind(choice.model), false))) {
+    if (!again && !prompt && this.promptMode() === "required" && !(this.pics.length && !this.action && picturesAlone(choice.model, this.kind(choice.model)))) {
       // Said in the field itself, in red, with a small shake (motion only).
       this.hint = "Describe what you want first.";
       this.host.announce(this.hint);
@@ -1081,7 +1081,7 @@ class Surface implements AiSurface {
       ...(a ? { action: a, options: { ...values } }
         : Object.keys(own).length ? { options: { ...own } } : {}),
       // The runtime sends only what this model takes for this request (ai-attach.ts), never with an action.
-      ...(!a && this.pics.length && { attachments: this.pics.map((p) => ({ image: p.image, role: p.role })) }),
+      ...(!a && this.pics.length && { attachments: this.pics.map((p) => ({ image: p.image, role: p.role, ...(p.note.trim() && { note: p.note.trim() }) })) }),
     };
   }
 
@@ -1773,7 +1773,7 @@ class Surface implements AiSurface {
     let key = "";
     if (this.runtime) {
       try {
-        const t = this.runtime.target();
+        const t = this.runtime.target(undefined, undefined, !!this.action);
         const scope = (this.action ? undefined : this.scope()) ?? t.scope;
         const box = this.host.editor.selection?.bounds;
         key = t.selection ? "box" : scope;
@@ -1839,7 +1839,8 @@ class Surface implements AiSurface {
     if (!rt || model?.edit === "none") return undefined;
     try {
       const t = rt.target();
-      return t.scope === "create" && t.hasPixels ? "selection" : undefined;
+      // A box over an empty part of the active layer draws something new there: other layers aren't context.
+      return t.scope === "create" && t.hasPixels && !t.selection ? "selection" : undefined;
     } catch {
       return undefined;
     }
@@ -1969,6 +1970,11 @@ class Surface implements AiSurface {
     this.held = false;
     this.lastParams = null;
     this.renderAll();
+  }
+
+  /** A caption typed: the bar stays as it is (the field keeps focus); Try again no longer repeats it. */
+  private picsNoted(): void {
+    this.lastParams = null;
   }
 
   /** Why `c` can't use the pictures attached, when another of its provider's models can (the picker shows it disabled). */
@@ -2384,7 +2390,7 @@ class Surface implements AiSurface {
     if (!rt || !this.allowActions) return [];
     let target: { hasPixels: boolean; frameCount: number };
     try {
-      target = rt.target();
+      target = rt.target(undefined, undefined, true);
     } catch {
       return [];
     }
@@ -2446,7 +2452,7 @@ class Surface implements AiSurface {
   private parts(a: AiActionInfo | null | undefined = this.action): number {
     if (!a?.framesPerRun || !this.runtime) return 1;
     try {
-      return runParts(a, this.runtime.target().window, this.host.editor.doc.frames.length);
+      return runParts(a, this.runtime.target(undefined, undefined, true).window, this.host.editor.doc.frames.length);
     } catch {
       return 1;
     }
@@ -2623,7 +2629,7 @@ class Surface implements AiSurface {
     if (b) return [`${b.w} × ${b.h}`, `Changes the box, ${b.w} by ${b.h}`];
     let scope: AiScope | undefined;
     try {
-      scope = (this.action ? undefined : this.scope()) ?? this.runtime?.target().scope;
+      scope = (this.action ? undefined : this.scope()) ?? this.runtime?.target(undefined, undefined, !!this.action).scope;
     } catch {
       scope = undefined;
     }

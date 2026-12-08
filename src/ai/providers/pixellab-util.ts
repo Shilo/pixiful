@@ -2,7 +2,7 @@
  * PixelLab adapter helpers, kept out of the adapter's entry so the
  * `pixiful/ai/pixellab` subpath exports only the provider. Tests import them directly.
  */
-import type { AiCost } from "../types.js";
+import type { AiCost, AiRaster } from "../types.js";
 import type { Size } from "../ai-image.js";
 
 const up = (n: number, step: number) => Math.ceil(n / step) * step;
@@ -31,4 +31,37 @@ export function toCost(u: PixelLabUsage): AiCost | undefined {
   if (u.type === "generations" && typeof u.generations === "number") return { units: { amount: u.generations, unit: "generations" } };
   if (typeof u.usd === "number") return { usd: u.usd };
   return undefined;
+}
+
+/** `r` centered on a transparent `pad` canvas (as the codec pads). */
+export function centered(r: AiRaster, pad: Size): AiRaster {
+  const data = new Uint8ClampedArray(pad.width * pad.height * 4);
+  const ox = (pad.width - r.width) >> 1;
+  const oy = (pad.height - r.height) >> 1;
+  for (let y = 0; y < r.height; y++) data.set(r.data.subarray(y * r.width * 4, (y + 1) * r.width * 4), ((y + oy) * pad.width + ox) * 4);
+  return { width: pad.width, height: pad.height, data };
+}
+
+/**
+ * Inpaint context: the picture (nearest-neighbor, fit to the window's height and at most twice its width, so the
+ * whole stays within 3× the window as /pro-flash/capabilities allows) left of the window; `box` is the window in it.
+ */
+export function sideBySide(pic: AiRaster, win: AiRaster) {
+  const W = win.width;
+  const H = win.height;
+  const k = Math.min(H / pic.height, (2 * W) / pic.width);
+  const pw = Math.max(1, Math.round(pic.width * k));
+  const ph = Math.max(1, Math.round(pic.height * k));
+  const w = pw + W;
+  const oy = (H - ph) >> 1;
+  const data = new Uint8ClampedArray(w * H * 4);
+  for (let y = 0; y < ph; y++) {
+    const sy = Math.floor((y * pic.height) / ph);
+    for (let x = 0; x < pw; x++) {
+      const i = (sy * pic.width + Math.floor((x * pic.width) / pw)) * 4;
+      data.set(pic.data.subarray(i, i + 4), ((y + oy) * w + x) * 4);
+    }
+  }
+  for (let y = 0; y < H; y++) data.set(win.data.subarray(y * W * 4, (y + 1) * W * 4), (y * w + pw) * 4);
+  return { raster: { width: w, height: H, data }, box: { x: pw, y: 0, width: W, height: H } };
 }

@@ -203,10 +203,23 @@ interface GenerateImageV2Request {
 // create-image-pro-flash: style_image?: { image: Base64Image; size: { width, height } /* 16–256, % 4 */; usage_description?: string }; style_options.
 // edit-image-pro-flash: method?: "text" | "reference" (default "text"); reference_image?: Base64Image ("Reference art must fit the source canvas").
 // edit-images-v2: method: "edit_with_reference" matches the style of reference_image?: { image: Base64Image; width; height } (each ≤ 512).
-// inpaint-image-pro-flash: context_image (with bounding_box) is surrounding context, not a reference; inpaint-v3's context_image is deprecated.
+// inpaint-image-pro-flash: context_image (with bounding_box, the image's rectangle inside it) is a wider canvas; /pro-flash/capabilities
+//   allows it up to 3x the image per side. inpaint-v3's context_image is deprecated.
 // create-image-pixen, edit-image-pixen and inpaint take no extra picture (inpaint's init_image is a starting image).
-// Live probe (2026-12-07): edit-image-pro-flash and edit-images-v2 reference edits ignored the picture when a description was sent;
-//   edit-images-v2 without one returned the picture itself. So only creates and Pro Flash's wordless reference edit use pictures.
+// Live probes (2026-12-07, scratchpad sheets):
+//   1st (misleading): a stripe texture with an unrelated prompt — the reference edits seemed to ignore the picture with a description.
+//   2nd: generate-image-v2 with reference_images = [the window, "the existing art to keep exactly: same shape, colors and outline"]
+//     + the picture ("what to add or change, from the prompt") + style_image returned the same creature with the change
+//     (16 candidates, $0.081 at 64 px), drifting slightly (core keeps only the box).
+//   3rd: a crown picture and "put the crown from the reference image on its head (and make the creature blue)":
+//     edit-image-pro-flash method "reference" + description used both (method "text" + reference_image did too);
+//     edit-images-v2 "edit_with_reference" + reference_image + description used both; "edit_with_text" + reference_image
+//     ignored the picture; "edit_with_reference" without a description returned the picture itself.
+//   4th (sheet5): inpaint-image-pro-flash with context_image = [the crown picture | the box's window] side by side,
+//     bounding_box = the window inside it ({ x: picture width, y: 0, width, height }), description "put the crown shown on
+//     the left on its head": the picture's crown drawn inside the mask only, everything else kept exactly ($0.024).
+//     inpaint-v3 with the same context_image (deprecated) ignored it (a generic crown), so Best keeps edit-images-v2.
+//   Animation endpoints take no extra picture (only first and last frames), so actions get no attachments.
 
 // ---------- POST /edit-image-pixen (job) ----------
 interface EditImagePixenRequest {

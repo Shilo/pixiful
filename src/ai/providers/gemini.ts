@@ -8,6 +8,7 @@ import { baseUrl } from "../ai-error.js";
 import { fail, http, redact, type HttpFailure, type HttpOptions } from "../ai-http.js";
 import { chooseRatio, fitSource, RATIOS } from "../ai-image.js";
 import { listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
+import { withCaptions } from "../ai-captions.js";
 import type { AiModelInfo, AiProvider, AiReadContext, AiRequest, AiResult } from "../types.js";
 
 const WIDE = [...RATIOS, "1:4", "4:1", "1:8", "8:1"] as const;
@@ -94,7 +95,8 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
     async run(r: AiRequest, ctx): Promise<AiResult> {
       if (r.action || r.frames) throw fail("unsupported");
       const seed = SEEDS.find((s) => s.id === r.model);
-      const sentPrompt = pixelPrompt(r, true);
+      // A picture's caption has no field of its own here: a line each after the prompt.
+      const sentPrompt = withCaptions(pixelPrompt(r, true), r.attachments, 8_000);
       const parts: object[] = [{ text: sentPrompt }];
       // The source, then the attached pictures. Longest side at most 1024: box-downscaled when larger, else an integer nearest-neighbor upscale; no pad.
       for (const image of [...(r.source ? [r.source] : []), ...(r.attachments ?? []).map((a) => a.image)]) {

@@ -17,13 +17,16 @@ export const PICS_CSS = `
 .ai-pic .ai-pic-x svg { width: 12px; height: 12px; }
 .ai-pic select { appearance: none; height: var(--pixiful-ctl); padding: 0 2px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
 .ai-pic-off canvas { opacity: .35; filter: grayscale(1); }
+.ai-pic-img { position: relative; }
+.ai-pic-img.ai-noted::after { content: ""; position: absolute; right: 2px; top: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--pixiful-accent); }
+.ai-pic-note { width: 150px; height: var(--pixiful-ctl); padding: 0 4px; border: 0; border-radius: 6px; background: var(--pixiful-bg, transparent); color: inherit; font: inherit; font-size: 12px; }
 .ai-bar.ai-drop { outline: 2px dashed var(--pixiful-accent); outline-offset: -2px; }
-@media (pointer: coarse) { .ai-pic button, .ai-pic select { min-width: 44px; height: 44px; } }
+@media (pointer: coarse) { .ai-pic button, .ai-pic select, .ai-pic-note { min-width: 44px; height: 44px; } }
 @container pe (max-width: 455px) { .ai-pics { max-width: 92px; } }
 `;
 
 /** A picture as attached: its pixels, and what it is used as where the model asks (a look, or content). */
-export interface Pic { readonly image: AiRaster; role: "look" | "content"; thumb?: HTMLCanvasElement }
+export interface Pic { readonly image: AiRaster; role: "look" | "content"; note: string; noting?: boolean; thumb?: HTMLCanvasElement }
 
 /** What the tokens read from the surface and call back (the surface passes itself). */
 export interface PicSurface {
@@ -34,12 +37,15 @@ export interface PicSurface {
   readonly choice: { model: AiModelInfo } | null;
   /** The model the person chose. */
   readonly picked: { model: AiModelInfo } | null;
+  readonly catalog: ReadonlyArray<{ models: readonly AiModelInfo[] }>;
   readonly action: AiActionInfo | null;
   readonly input: HTMLTextAreaElement;
   /** The kind of request Generate would send now (create, layer, selection). */
   kind(model?: AiModelInfo): AiScope | undefined;
   /** Added, removed or used as something else. */
   picsChanged(): void;
+  /** A caption typed: what Try again repeats is no longer this request. */
+  picsNoted(): void;
 }
 
 /** At most this many are kept attached (the rest refused): more than any model takes. */
@@ -106,7 +112,7 @@ export async function addPictures(s: PicSurface, files: readonly Blob[]): Promis
   for (const f of files.slice(0, room)) {
     try {
       const b = await decodeImage(f);
-      s.pics.push({ image: fitPicture({ width: b.width, height: b.height, data: b.bytes() }), role: "look" });
+      s.pics.push({ image: fitPicture({ width: b.width, height: b.height, data: b.bytes() }), role: "look", note: "" });
       added++;
     } catch {
       s.host.notify("Couldn't read that picture.", "error");
@@ -127,8 +133,9 @@ export function renderPics(s: PicSurface, shown: boolean): void {
   const kind = s.kind();
   const words = !!s.input.value.trim();
   const plan = planPictures(m, kind, words, s.pics);
-  // Look or content, where this effort or the chosen one asks (a description of the art to make).
-  const roles = !s.action && (attachRoles(m, kind, words) || attachRoles(s.picked?.model, kind, words));
+  // Look or content, where a tier of this provider asks (the bar moves to it for content pictures).
+  const family = (m && s.catalog.find((x) => x.models.includes(m))?.models) || (m ? [m] : []);
+  const roles = !s.action && family.some((x) => attachRoles(x, kind, words));
   const drop = (i: number) => {
     s.pics.splice(i, 1);
     s.picsChanged();
@@ -144,8 +151,16 @@ export function renderPics(s: PicSurface, shown: boolean): void {
       p.thumb.height = p.image.height;
       p.thumb.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(p.image.data), p.image.width, p.image.height), 0, 0);
     }
-    const img = h("button", { type: "button", class: "ai-pic-img", "aria-label": `${name}, ${size}${roles ? `, used as ${p.role === "look" ? "a look" : "content"}` : ""}${why ? `, not sent: ${why}` : ""}`,
-      "data-tip": tip(name, undefined, [size, why, "Del removes"].filter(Boolean).join(" · ")),
+    const note = p.note.trim();
+    const img = h("button", { type: "button", class: `ai-pic-img${note ? " ai-noted" : ""}`, "aria-expanded": String(!!p.noting),
+      "aria-label": `${name}, ${size}${note ? `, “${note}”` : ""}${roles ? `, used as ${p.role === "look" ? "a look" : "content"}` : ""}${why ? `, not sent: ${why}` : ""}`,
+      "data-tip": tip(name, undefined, [note && `“${note}”`, size, why, "Click to say what it's for", "Del removes"].filter(Boolean).join(" · ")),
+      // A click opens its caption (optional): what the picture is for, in the person's words.
+      onclick: () => {
+        p.noting = !p.noting;
+        s.picsChanged();
+        if (p.noting) el.querySelector<HTMLInputElement>(`.ai-pic-note[data-i="${i}"]`)?.focus();
+      },
       onkeydown: ((ev: KeyboardEvent) => {
         if (ev.key !== "Delete" && ev.key !== "Backspace") return;
         ev.preventDefault();
@@ -160,7 +175,26 @@ export function renderPics(s: PicSurface, shown: boolean): void {
         el.querySelectorAll<HTMLElement>("select")[i]?.focus();
       }) as EventListener },
     ...(["look", "content"] as const).map((r) => h("option", { value: r, selected: p.role === r }, r === "look" ? "Look" : "Content"))) : null;
-    return h("span", { class: `ai-pic${why ? " ai-pic-off" : ""}` }, img, use,
+    const done = () => {
+      if (!p.noting) return;
+      p.noting = false;
+      s.picsChanged();
+    };
+    const field = p.noting ? h("input", { type: "text", class: "ai-pic-note", "data-i": String(i), maxlength: "120", value: p.note,
+      placeholder: "What is this for? (optional)", "aria-label": `Caption for ${name.toLowerCase()}`,
+      oninput: ((ev: Event) => {
+        p.note = (ev.target as HTMLInputElement).value.slice(0, 120);
+        s.picsNoted();
+      }) as EventListener,
+      onkeydown: ((ev: KeyboardEvent) => {
+        if (ev.key !== "Enter" && ev.key !== "Escape") return ev.stopPropagation();
+        ev.preventDefault();
+        ev.stopPropagation();
+        done();
+        el.querySelectorAll<HTMLElement>(".ai-pic-img")[i]?.focus();
+      }) as EventListener,
+      onblur: () => setTimeout(done, 0) }) : null;
+    return h("span", { class: `ai-pic${why ? " ai-pic-off" : ""}` }, img, field, use,
       h("button", { type: "button", class: "ai-pic-x", "aria-label": `Remove ${name.toLowerCase()}`, "data-tip": tip("Remove"), html: icon("close"), onclick: () => drop(i) }));
   }));
 }

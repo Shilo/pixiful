@@ -8,8 +8,9 @@ import { baseUrl } from "../ai-error.js";
 import { errorText, fail, http, poll, redact, statusCode, type HttpOptions } from "../ai-http.js";
 import { snapToPalette } from "../ai-normalize.js";
 import { fitSource, type Size } from "../ai-image.js";
+import { caption, captionLine, withCaptions } from "../ai-captions.js";
 import { runParts, splitEven } from "../ai-parts.js";
-import { addCost, padSize, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
+import { addCost, centered, padSize, sideBySide, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
 import type {
   AiAccount,
   AiActionInfo,
@@ -356,27 +357,36 @@ const withPixelate = (p: AiActionInfo) => ACTIONS.map((a) => (a.id === "pixelate
 /** The tiers' names: the models' labels, and every text that names one reads them from here. */
 const FAST = "Fast", BETTER = "Better", BEST = "Best";
 
-/** Shown on pictures an edit can't use, on every tier: names the tier that restyles with one (its `wordless`). */
-const EDIT_NOTE = `Pictures can't be combined with words when changing art. Clear the prompt to restyle with one (${BETTER}), or select an empty area to create.`;
+/** Shown on pictures an edit can't use (Fast's; the bar moves up to Better or Best for them). */
+const EDIT_NOTE = `${FAST} can't use pictures when changing art. ${BETTER} takes one, ${BEST} up to 4.`;
 
 /**
  * Attached pictures, by tier: the one table to change (docs/architecture/ai-providers.md §4.1). `max`: with
- * words, by request kind; `wordless`: with an empty prompt; `look`/`content`: a create's pictures by role.
- * Fast (Pixen) takes none. Better create: one look, create-image-pro-flash style_image. Better layer with an
- * empty prompt: one picture, edit-image-pro-flash method "reference" (a restyle). Best create: up to 4
- * content pictures (generate-image-v2 reference_images) and 1 look (style_image). Edits with words take
- * none: live (7 December 2026) the reference edits ignored the picture when a description was sent, and
- * Best's without one returned the picture itself.
+ * words, by request kind; `wordless`: with an empty prompt; `roles`: look and content, by kind. Fast (Pixen)
+ * takes none. Better: one look on a create (create-image-pro-flash style_image); one picture on a layer edit
+ * (edit-image-pro-flash method "reference") or a box (inpaint-image-pro-flash with the picture left of the window
+ * as context_image), with or without words. Best: up to 4
+ * content pictures and 1 look on a create (generate-image-v2); on an edit with words, one picture through
+ * edit-images-v2 "edit_with_reference", or more redrawn through generate-image-v2 with the art first (up to 3
+ * and a look). Live (7 December 2026): both reference edits used the picture with a description that asked for
+ * it (an earlier probe with an unrelated texture and prompt had suggested not); edit_with_text ignored it, and
+ * edit_with_reference without a description returned the picture itself, so Best takes none without words.
  */
 const PICTURES: Readonly<Record<string, AiAttachmentInfo>> = {
   "pixel-art": { max: {}, note: EDIT_NOTE, efforts: true },
-  "pixel-art-pro-flash": { max: { create: 1 }, wordless: { layer: 1 }, roles: { scopes: ["create"], look: 1, content: 0 }, note: EDIT_NOTE, efforts: true },
-  "pixel-art-pro": { max: { create: 5 }, roles: { scopes: ["create"], look: 1, content: 4 }, note: EDIT_NOTE, efforts: true },
+  "pixel-art-pro-flash": { max: { create: 1, layer: 1, selection: 1 }, wordless: { layer: 1, selection: 1 }, roles: { scopes: ["create"], look: 1, content: 0 }, note: EDIT_NOTE, efforts: true },
+  "pixel-art-pro": { max: { create: 5, layer: 4, selection: 4 }, wordless: { layer: 0, selection: 0 }, roles: { scopes: ["create", "layer", "selection"], look: 1, content: { create: 4, layer: 3, selection: 3 } }, note: EDIT_NOTE, efforts: true },
 };
 
 /** `usage_description` of each attached picture's role. */
 const LOOK = "Match this picture's style: its colors, outline, shading and level of detail.";
 const CONTENT = "Draw the subject this picture shows.";
+/** An edit with pictures on Best: the art sent first, then the pictures (from the live probe's wording). */
+const KEEP = "The existing art to keep exactly: same shape, colors and outline.";
+const CHANGE = "What to add or change, from the prompt.";
+/** A Better box with a picture and no words. */
+const PLACE = "Draw what the picture shows inside the masked area.";
+
 
 /** The three tiers are the three models (their ids stay the saved choice and the host API). */
 const TIERS = [
@@ -593,7 +603,11 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         case "pixel-art-pro-flash":
           return this.proFlash();
         case "pixel-art-pro":
-          return r.source ? (r.mask ? this.inpaintV3() : this.editImages([r.source], r.prompt)) : this.generateV2();
+          // Words with one picture: the reference edit; with more, a redraw through generate-image-v2 (the art as its
+          // first reference). A box sends its window either way, and core keeps the box.
+          return !r.source || (r.prompt && this.pics.length > 1) ? this.generateV2()
+            : r.prompt && this.pics.length ? this.editImages([r.source], withCaptions(r.prompt, this.pics), this.pics[0])
+            : r.mask ? this.inpaintV3() : this.editImages([r.source], r.prompt);
         default:
           throw fail("unsupported", "", { detail: `Unknown model ${r.model}` });
       }
@@ -642,29 +656,38 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           image_size: pad,
           no_background: this.transparent,
           // Shrunk to fit the output (never scaled up), sides multiples of 4 from 16.
-          ...(pic && { style_image: { ...(await this.pic(pic, Math.max(pad.width, pad.height), 4, 16)), usage_description: LOOK } }),
+          ...(pic && { style_image: { ...(await this.pic(pic, Math.max(pad.width, pad.height), 4, 16)), usage_description: caption(pic) || LOOK } }),
           ...this.palette(),
           seed: this.newSeed(),
         });
       }
       const pad = padSize(r.size, 32, 4);
       const image = await this.b64(r.source, pad);
-      if (r.mask)
+      const ref = this.pics[0];
+      // A box inpaints its window. With a picture, the context image holds the picture on the left and the window on
+      // the right (live 7 December 2026: the picture's subject drawn inside the mask only, the rest kept exactly).
+      if (r.mask) {
+        const ctx = ref && sideBySide(fitSource(ref.image, 768).raster, centered(r.source, pad));
+        const where = ref && captionLine(0, `shown on the left of the context image${caption(ref) ? `: ${caption(ref).replace(/[.!?]$/, "")}` : ""}`);
+        const words = r.prompt || (ref ? PLACE : "");
         return this.post("inpaint-image-pro-flash", pad, {
           image,
           mask_image: await this.mask(pad),
-          description: r.prompt,
+          description: where && words.length + where.length < 2000 ? `${words}\n${where}` : words,
+          ...(ctx && { context_image: await this.b64(ctx.raster), bounding_box: ctx.box }),
           no_background: this.transparent,
           seed: this.newSeed(),
         });
-      const ref = !r.prompt && this.pics[0];
+      }
+      // With a picture: method "reference" (live 7 December 2026: it uses the picture with the words, and alone restyles
+      // after it). Its caption goes in the description (no field of its own). "Reference art must fit the source canvas":
+      // shrunk inside it and centered.
+      const description = withCaptions(r.prompt, ref ? [ref] : []);
       return this.post("edit-image-pro-flash", pad, {
         image,
-        // An empty prompt with a picture restyles the layer after it (live: a description makes it ignore the picture).
-        // "Reference art must fit the source canvas": shrunk inside it and centered.
         ...(ref
-          ? { method: "reference", reference_image: (await this.pic(ref, Math.min(pad.width, pad.height), 1, 1, pad)).image }
-          : { method: "text", description: r.prompt }),
+          ? { method: "reference", reference_image: (await this.pic(ref, Math.min(pad.width, pad.height), 1, 1, pad)).image, ...(description && { description }) }
+          : { method: "text", description }),
         no_background: this.transparent,
         ...(opt<boolean>(r, "keepColors", false) && { use_color_palette_correction: true }),
         seed: this.newSeed(),
@@ -679,16 +702,18 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       if (s.width > 792 || s.height > 688 || s.width * s.height > 262_144) throw tooLarge(512, 512);
       const pad = padSize(s, 16);
       const palette = this.palette();
-      // Content pictures say what to draw; the look is the style (a picture's role defaults to look).
+      // Content pictures say what to draw; the look is the style (a picture's role defaults to look). An edit sends
+      // the art first, to keep (live 7 December 2026: the same art with the change, drifting slightly; core keeps the box).
       const refs = [];
-      for (const a of this.pics.filter((p) => p.role === "content").slice(0, 4)) refs.push({ ...(await this.pic(a, 512)), usage_description: CONTENT });
+      if (r.source) refs.push({ ...(await this.pic({ image: this.source() }, 512)), usage_description: KEEP });
+      for (const a of this.pics.filter((p) => p.role === "content").slice(0, r.source ? 3 : 4)) refs.push({ ...(await this.pic(a, 512)), usage_description: caption(a) || (r.source ? CHANGE : CONTENT) });
       const look = this.pics.find((p) => p.role !== "content");
       return this.post("generate-image-v2", pad, {
         description: r.prompt,
         image_size: pad,
         no_background: this.transparent,
         ...(refs.length && { reference_images: refs }),
-        ...(look && { style_image: { ...(await this.pic(look, 512)), usage_description: LOOK } }),
+        ...(look && { style_image: { ...(await this.pic(look, 512)), usage_description: caption(look) || LOOK } }),
         ...(palette.target_palette ? { ...palette, style_options: { color_palette: false } } : {}),
       });
     }
@@ -705,14 +730,17 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
     }
 
     /** `edit-images-v2`: one picture (a Pro edit), or a lone frame. */
-    async editImages(frames: readonly AiRaster[], description: string): Promise<AiResult> {
+    /** `ref`: an attached picture, sent as `reference_image` with method "edit_with_reference" (live: "edit_with_text" ignores it). */
+    async editImages(frames: readonly AiRaster[], description: string, ref?: AiAttachment): Promise<AiResult> {
       within(this.r.size, 512);
       const pad = padSize(this.r.size, 32);
       frameLimit(pad, frames.length, [16, 9, 4, 1]);
       const edit_images = [];
       for (const f of frames) edit_images.push({ image: await this.b64(f, pad), ...pad });
+      const picture = ref && (await this.pic(ref, 512));
       return this.post("edit-images-v2", pad, {
-        method: "edit_with_text",
+        method: picture ? "edit_with_reference" : "edit_with_text",
+        ...(picture && { reference_image: { image: picture.image, ...picture.size } }),
         edit_images,
         image_size: pad,
         description,

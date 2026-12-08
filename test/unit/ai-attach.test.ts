@@ -5,9 +5,11 @@ import { AiRuntime } from "../../src/ai/ai-runtime.js";
 import { createCodec } from "../../src/ai/ai-codec.js";
 import { attachFor, attachMax, attachRoles, pickEffort, picturesWhy, planPictures } from "../../src/ai/ai-attach.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
+import { sideBySide } from "../../src/ai/providers/pixellab-util.js";
 import { createOpenAiProvider } from "../../src/ai/providers/openai.js";
 import { createGeminiProvider } from "../../src/ai/providers/gemini.js";
 import { fitPicture } from "../../src/ui/ai/ai-pics.js";
+import { CAPTION_MAX, caption, withCaptions } from "../../src/ai/ai-captions.js";
 import type { AiActivity, AiAttachment, AiModelInfo, AiRaster, AiRequest, AiScope, AiStorage } from "../../src/ai/types.js";
 import { KEY, context, fakeFetch, fullMask, json, pngHeader, queue, raster, readFake, settle, type Call } from "./fixtures/ai/harness.js";
 import { POTION_32, STAR_32 } from "./fixtures/ai/samples.js";
@@ -87,16 +89,21 @@ describe("effort switching", () => {
     expect(pick(best, "layer", [look], false).model).toBe(best.id);
   });
 
-  it("an edit with words keeps the chosen effort (no effort takes pictures there); without words Better restyles", () => {
-    for (const kind of ["layer", "selection"] as const) expect(pick(fast, kind, [look]).model).toBe(fast.id);
+  it("an edit with one picture moves to Better, with more to Best; without words to Better", () => {
+    for (const kind of ["layer", "selection"] as const) {
+      expect(pick(fast, kind, [look]).model).toBe(better.id);
+      expect(pick(fast, kind, [look, content]).model).toBe(best.id);
+      expect(pick(better, kind, [look, content, content, content]).model).toBe(best.id);
+    }
+    // Without words Better still takes one: a restyle on a layer, the picture as inpaint context on a box.
     expect(pick(fast, "layer", [look], false).model).toBe(better.id);
-    expect(pick(fast, "selection", [look], false).model).toBe(fast.id);
+    expect(pick(fast, "selection", [look], false).model).toBe(better.id);
   });
 
   it("removing the pictures or a box that can't use them restores the chosen effort (it is recomputed from it)", () => {
     expect(pick(better, "create", [content]).model).toBe(best.id);
     expect(pick(better, "create", []).model).toBe(better.id);
-    expect(pick(better, "selection", [content]).model).toBe(better.id);
+    expect(pick(better, "selection", [content, content], false).model).toBe(better.id);
   });
 
   it("refuses an effort the canvas is too big for, keeping the chosen one", () => {
@@ -109,9 +116,11 @@ describe("effort switching", () => {
     expect(why(fast, "create", [look])).toBe(`${fast.label} can't use pictures.`);
     expect(why(better, "create", [content, content])).toBe(`${better.label} uses 1 picture as a look.`);
     expect(why(best, "create", [content, content])).toBeNull();
-    expect(why(fast, "layer", [look])).toBeNull();
+    expect(why(fast, "layer", [look])).toBe(planPictures(fast, "layer", true, [look]).why[0]);
+    expect(why(fast, "selection", [look], false)).toBe(planPictures(fast, "selection", false, [look]).why[0]);
+    expect(why(best, "selection", [look], false)).not.toBeNull();
     expect(why(fast, "create", [])).toBeNull();
-    expect(planPictures(fast, "layer", true, [look]).why[0]).toBe(`Pictures can't be combined with words when changing art. Clear the prompt to restyle with one (${better.label}), or select an empty area to create.`);
+    expect(planPictures(fast, "layer", true, [look]).why[0]).toBe(`${fast.label} can't use pictures when changing art. ${better.label} takes one, ${best.label} up to 4.`);
   });
 
   it("names no model in any reason", () => {
@@ -155,6 +164,8 @@ describe("runtime", () => {
     expect(fake.runs.at(-1)!.attachments).toHaveLength(2);
     await expect(rt.start({ provider: fake.definition, model, prompt: "" }).done).rejects.toMatchObject({ message: "Describe what you want first." });
     fake.runs.splice(2, 1);
+    // Art inside the box: a box edit (over nothing it would be a create).
+    ed.doc.cel(ed.activeLayerId, ed.activeFrameId).set(3, 3, rgba(255, 0, 0));
     ed.setSelection(Selection.rect(16, 16, { x: 2, y: 2, w: 4, h: 4 }));
     await rt.start({ provider: fake.definition, model, prompt: "hat", attachments: list }).done;
     expect(fake.runs[2]!.attachments).toBeUndefined();
@@ -195,11 +206,11 @@ describe("PixelLab routes with pictures", () => {
   const max = (id: string, kind: AiScope) => attachMax(models.find((m) => m.id === id), kind);
 
   it("declares what each effort takes, by request kind", () => {
-    expect(["pixel-art", "pixel-art-pro-flash", "pixel-art-pro"].map((id) => [max(id, "create"), max(id, "layer"), max(id, "selection")])).toEqual([[0, 0, 0], [1, 0, 0], [5, 0, 0]]);
+    expect(["pixel-art", "pixel-art-pro-flash", "pixel-art-pro"].map((id) => [max(id, "create"), max(id, "layer"), max(id, "selection")])).toEqual([[0, 0, 0], [1, 1, 1], [5, 4, 4]]);
     const wordless = (id: string) => attachMax(models.find((m) => m.id === id), "layer", false);
     expect(["pixel-art", "pixel-art-pro-flash", "pixel-art-pro"].map(wordless)).toEqual([0, 1, 0]);
     expect(models.map((m) => m.attachments!.efforts)).toEqual([true, true, true]);
-    expect(models.map((m) => m.attachments!.roles && [m.attachments!.roles.look, m.attachments!.roles.content])).toEqual([undefined, [1, 0], [1, 4]]);
+    expect(models.map((m) => m.attachments!.roles && [m.attachments!.roles.look, m.attachments!.roles.content])).toEqual([undefined, [1, 0], [1, { create: 4, layer: 3, selection: 3 }]]);
   });
 
   it("Fast: Pixen for every kind, the box as a window edit, no picture field", async () => {
@@ -211,19 +222,51 @@ describe("PixelLab routes with pictures", () => {
     }
   });
 
-  it("Better create: one look as style_image { image, size, usage_description }, shrunk to the output; its edits with words send none", async () => {
+  it("Better create: one look as style_image { image, size, usage_description }, shrunk to the output", async () => {
     const zero = await run({ model: "pixel-art-pro-flash" }, submitted(), done());
     expect(body(zero.calls[0]).style_image).toBeUndefined();
     const c = await run({ model: "pixel-art-pro-flash", attachments: [{ ...pic(64, 48), role: "look" }] }, submitted(), done());
     expect(path(c.calls[0], BASE)).toBe("/create-image-pro-flash");
     expect(body(c.calls[0]).style_image).toEqual({ image: expect.objectContaining({ type: "base64" }), size: { width: 32, height: 24 }, usage_description: expect.stringMatching(/style/) });
-    const l = await run({ model: "pixel-art-pro-flash", source: raster(32, 32), attachments: [pic()] }, submitted(), done());
-    expect(path(l.calls[0], BASE)).toBe("/edit-image-pro-flash");
-    expect(body(l.calls[0]).method).toBe("text");
-    expect(body(l.calls[0]).reference_image).toBeUndefined();
-    const b = await run({ model: "pixel-art-pro-flash", source: raster(32, 32), mask: fullMask(32, 32), attachments: [pic()] }, submitted(), done());
+  });
+
+  it("Better layer with words and one picture: edit-image-pro-flash method reference with the description", async () => {
+    const e = await run({ model: "pixel-art-pro-flash", source: raster(32, 32), attachments: [{ ...pic(), note: "the crown" }] }, submitted(), done());
+    expect(path(e.calls[0], BASE)).toBe("/edit-image-pro-flash");
+    expect(body(e.calls[0])).toMatchObject({ method: "reference", reference_image: expect.objectContaining({ type: "base64" }), description: "hat\nPicture: the crown." });
+    expect(body(e.calls[0]).mask_image).toBeUndefined();
+    // Without a picture the box stays the plain inpaint, the layer the text edit.
+    const b = await run({ model: "pixel-art-pro-flash", source: raster(32, 32), mask: fullMask(32, 32) }, submitted(), done());
     expect(path(b.calls[0], BASE)).toBe("/inpaint-image-pro-flash");
-    expect(JSON.stringify(body(b.calls[0]))).not.toMatch(/style_image|reference_image|context_image/);
+    expect(body(b.calls[0]).context_image).toBeUndefined();
+    expect(body(b.calls[0]).description).toBe("hat");
+    const l = await run({ model: "pixel-art-pro-flash", source: raster(32, 32) }, submitted(), done());
+    expect(body(l.calls[0])).toMatchObject({ method: "text", description: "hat" });
+  });
+
+  it("Better box with one picture: the inpaint with the picture left of the window as context_image, with or without words", async () => {
+    for (const prompt of ["hat", ""]) {
+      const e = await run({ model: "pixel-art-pro-flash", prompt, source: raster(32, 32), mask: fullMask(32, 32), attachments: [{ ...pic(16, 8), note: "the crown" }] }, submitted(), done());
+      expect(path(e.calls[0], BASE)).toBe("/inpaint-image-pro-flash");
+      const b = body(e.calls[0]);
+      expect(b).toMatchObject({ mask_image: expect.objectContaining({ type: "base64" }), context_image: expect.objectContaining({ type: "base64" }) });
+      // A 16 × 8 picture fit to the 32 px window's height is 64 wide (twice the window, the most): the window sits at x 64.
+      expect(b.bounding_box).toEqual({ x: 64, y: 0, width: 32, height: 32 });
+      expect(b.description).toMatch(prompt ? /^hat\nPicture: shown on the left of the context image: the crown\.$/ : /^Draw what the picture shows.*\nPicture: shown on the left/);
+    }
+  });
+
+  it("sideBySide: the picture nearest-neighbor fit beside the window, within 3× the window", () => {
+    const pic = { width: 2, height: 1, data: new Uint8ClampedArray([255, 0, 0, 255, 0, 0, 255, 255]) };
+    const win = { width: 4, height: 4, data: new Uint8ClampedArray(64).fill(9) };
+    const { raster: r, box } = sideBySide(pic, win);
+    expect([r.width, r.height, box]).toEqual([12, 4, { x: 8, y: 0, width: 4, height: 4 }]);
+    // Red on the left half, blue on the right, rows 0–3 (8 × 4, centered vertically).
+    expect([...r.data.slice(0, 4)]).toEqual([255, 0, 0, 255]);
+    expect([...r.data.slice(7 * 4, 8 * 4)]).toEqual([0, 0, 255, 255]);
+    expect([...r.data.slice(8 * 4, 9 * 4)]).toEqual([9, 9, 9, 9]);
+    const tall = sideBySide({ width: 1, height: 8, data: new Uint8ClampedArray(32).fill(1) }, win);
+    expect([tall.raster.width, tall.raster.height]).toEqual([5, 4]);
   });
 
   it("Better layer without words: a restyle, method reference with the picture and no description", async () => {
@@ -245,12 +288,34 @@ describe("PixelLab routes with pictures", () => {
     expect(body(four.calls[0]).reference_images).toHaveLength(4);
     expect(body(four.calls[0]).reference_images[0]).toEqual({ image: expect.objectContaining({ type: "base64" }), size: { width: 40, height: 40 }, usage_description: expect.stringMatching(/subject/) });
     expect(body(four.calls[0]).style_image.size).toEqual({ width: 48, height: 48 });
-    const l = await run({ model: "pixel-art-pro", source: raster(32, 32), attachments: [pic()] }, submitted(), done());
-    expect(body(l.calls[0])).toMatchObject({ method: "edit_with_text" });
-    expect(body(l.calls[0]).reference_image).toBeUndefined();
-    const b = await run({ model: "pixel-art-pro", source: raster(32, 32), mask: fullMask(32, 32), attachments: [pic()] }, submitted(), done());
-    expect(path(b.calls[0], BASE)).toBe("/inpaint-v3");
-    expect(JSON.stringify(body(b.calls[0]))).not.toMatch(/style_image|reference_image|context_image/);
+    // Without pictures its edits stay as they were.
+    const plain = await run({ model: "pixel-art-pro", source: raster(32, 32) }, submitted(), done());
+    expect(body(plain.calls[0])).toMatchObject({ method: "edit_with_text" });
+    const plainBox = await run({ model: "pixel-art-pro", source: raster(32, 32), mask: fullMask(32, 32) }, submitted(), done());
+    expect(path(plainBox.calls[0], BASE)).toBe("/inpaint-v3");
+  });
+
+  it("Best layer or box with words and one picture: edit-images-v2 edit_with_reference with the description", async () => {
+    for (const over of [{}, { mask: fullMask(32, 32) }]) {
+      const e = await run({ model: "pixel-art-pro", source: raster(32, 32), ...over, attachments: [pic(48, 40)] }, submitted(), done());
+      expect(path(e.calls[0], BASE)).toBe("/edit-images-v2");
+      expect(body(e.calls[0])).toMatchObject({ method: "edit_with_reference", description: "hat", reference_image: { image: expect.objectContaining({ type: "base64" }), width: 48, height: 40 } });
+    }
+  });
+
+  it("Best layer or box with words and pictures: generate-image-v2, the art first (to keep), then up to 3 pictures and a look", async () => {
+    const content = (n: number) => pics(n).map((a) => ({ ...a, role: "content" as const }));
+    for (const over of [{}, { mask: fullMask(32, 32) }]) {
+      const e = await run({ model: "pixel-art-pro", source: raster(32, 32), ...over, attachments: [...content(4), pic(48, 48)] }, submitted(), done());
+      expect(path(e.calls[0], BASE)).toBe("/generate-image-v2");
+      const b = body(e.calls[0]);
+      expect(b.description).toBe("hat");
+      expect(b.reference_images).toHaveLength(4);
+      expect(b.reference_images[0]).toEqual({ image: expect.objectContaining({ type: "base64" }), size: { width: 32, height: 32 }, usage_description: expect.stringMatching(/existing art to keep/i) });
+      expect(b.reference_images.slice(1).map((r: { usage_description: string }) => r.usage_description)).toEqual(Array(3).fill(expect.stringMatching(/add or change/i)));
+      expect(b.style_image.size).toEqual({ width: 48, height: 48 });
+      expect(b.mask_image).toBeUndefined();
+    }
   });
 });
 
@@ -358,5 +423,47 @@ describe("fitPicture", () => {
     expect([out.width, out.height]).toEqual([64, 32]);
     expect([...out.data.slice(0, 4)]).toEqual([0, 0, 0, 255]);
     expect([...out.data.slice(16, 20)]).toEqual([255, 255, 255, 255]);
+  });
+});
+
+// ───────── captions ─────────
+
+describe("picture captions", () => {
+  it("one clean line, at most 120 characters; empty or not text: none", () => {
+    expect(caption({ note: "  use\nthis ‮sword\u0007  " })).toBe("use this sword");
+    expect(caption({ note: "x".repeat(200) })).toHaveLength(CAPTION_MAX);
+    expect(caption({ note: "   " })).toBe("");
+    expect(caption({ note: 5 as never })).toBe("");
+    expect(caption({})).toBe("");
+  });
+
+  it("adds a line per captioned picture after the prompt, numbered when more than one is sent, within the limit", () => {
+    expect(withCaptions("a knight", [{}, {}])).toBe("a knight");
+    expect(withCaptions("a knight", [{ note: "use this sword" }])).toBe("a knight\nPicture: use this sword.");
+    expect(withCaptions("a knight", [{}, { note: "use this sword!" }, { note: "the shield" }])).toBe("a knight\nPicture 2: use this sword!\nPicture 3: the shield.");
+    expect(withCaptions("", [{ note: "the crown" }])).toBe("Picture: the crown.");
+    // A line that doesn't fit is left out; the person's words are never cut.
+    expect(withCaptions("x".repeat(990), [{ note: "a long caption here" }], 1000)).toBe("x".repeat(990));
+  });
+
+  it("PixelLab: a caption replaces the fixed usage_description; the art slot keeps its own", async () => {
+    vi.useFakeTimers();
+    try {
+      const submitted = () => json(202, { usage: null, background_job_id: "job-1", status: "processing" });
+      const done = () => json(200, { id: "job-1", status: "completed", usage: { type: "usd", usd: 0.08 }, last_response: { type: "message_done", images: [{ type: "base64", width: 32, height: 32, base64: STAR_32 }] } });
+      const go = async (over: Partial<AiRequest>) => {
+        const f = fakeFetch(queue(submitted(), done()));
+        await settle(createPixelLabProvider(KEY).run({ model: "pixel-art-pro", prompt: "hat", size: { width: 32, height: 32 }, background: "transparent", count: 1, ...over }, context(f).ctx));
+        return body(f.calls.find((c) => c.method === "POST"));
+      };
+      const create = await go({ attachments: [{ ...pic(), role: "content", note: "the sword" }, { ...pic(), note: "" }] });
+      expect(create.reference_images[0].usage_description).toBe("the sword");
+      expect(create.style_image.usage_description).toMatch(/style/);
+      const edit = await go({ source: raster(32, 32), attachments: [{ ...pic(), role: "content", note: "the crown" }, { ...pic(), note: "stripes" }] });
+      expect(edit.reference_images.map((r: { usage_description: string }) => r.usage_description)).toEqual([expect.stringMatching(/existing art/i), "the crown"]);
+      expect(edit.style_image.usage_description).toBe("stripes");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

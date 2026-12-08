@@ -174,8 +174,8 @@ export interface AiAttachmentInfo {
   readonly max: Readonly<Partial<Record<AiScope, number>>>;
   /** The most it takes when the prompt is empty, by kind, where that differs (a restyle after one picture). */
   readonly wordless?: Readonly<Partial<Record<AiScope, number>>>;
-  /** Kinds where each picture is a "look" (its style is copied) or "content" (what it shows is drawn), with the most of each. */
-  readonly roles?: { readonly scopes: readonly AiScope[]; readonly look: number; readonly content: number };
+  /** Kinds where each picture is a "look" (its style is copied) or "content" (what it shows is drawn), with the most of each (by kind where it differs). */
+  readonly roles?: { readonly scopes: readonly AiScope[]; readonly look: number; readonly content: number | Readonly<Partial<Record<AiScope, number>>> };
   /** One short, plain sentence shown on pictures an edit can't use. */
   readonly note?: string;
   /**
@@ -202,6 +202,8 @@ export interface AiAttachment {
   readonly image: AiRaster;
   /** Where the model has roles (`AiAttachmentInfo.roles`): "look" (the default) or "content"; else absent. */
   readonly role?: "look" | "content";
+  /** The person's caption ("use this sword"), at most 120 characters; empty or absent: none. Session-only like the picture. */
+  readonly note?: string;
 }
 
 // ───────── request / result ─────────
