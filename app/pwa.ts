@@ -54,6 +54,17 @@ export function newerBuildTookOver(atLaunch: ServiceWorker | null, now: ServiceW
   return !!atLaunch && !!now && now !== atLaunch;
 }
 
+/**
+ * The worker waiting to replace the active one: an update. A first install also passes through
+ * "waiting" (no active worker yet). Activation sets `active` to the waiting worker a task before it
+ * clears `waiting`, so in between the same worker is both: that is the first install too, not an
+ * update (the same split as the late controllerchange, see newerBuildTookOver).
+ */
+export function waitingUpdate(registration: Pick<ServiceWorkerRegistration, "active" | "waiting"> | undefined): ServiceWorker | null {
+  const waiting = registration?.waiting ?? null;
+  return registration?.active && waiting !== registration.active ? waiting : null;
+}
+
 /** A second update reload within a minute means the last one did not take: never loop. */
 function markReload(): boolean {
   try {
@@ -113,8 +124,7 @@ export async function applyUpdateBeforeStart(): Promise<boolean> {
   if (!enabled()) return false;
   try {
     const registration = await within(navigator.serviceWorker.getRegistration(base().href), 1000);
-    // A first install also passes through "waiting" for a moment; only a build replacing another one is an update.
-    const waiting = registration?.active ? registration.waiting : null;
+    const waiting = waitingUpdate(registration);
     if (!waiting || !markReload()) return false;
     if (!(await activate(waiting, 3000))) return false;
     location.reload();
@@ -147,7 +157,7 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
   const say = (text: string) => {
     if (detail) detail.textContent = text;
   };
-  const waiting = () => (registration?.active ? registration.waiting : null);
+  const waiting = () => waitingUpdate(registration);
   /** The worker serving the update this page has not loaded yet. */
   const pending = () => waiting() ?? (stale ? serviceWorker.controller : null);
   const quiet = () => hooks.untouched() && (document.visibilityState === "hidden" || performance.now() - launchedAt < QUIET_UPDATE_MS);
