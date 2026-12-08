@@ -9,7 +9,7 @@ The UX decision ([ux-decision.md](../research/ai/ux-decision.md)) and this spec 
 1. **Entry is the Generate tool, not a selection action.** §11 is replaced by ux-decision §4–5: when AI is off, one Edit-menu row ("Generate with AI…") opens setup; when AI is on, a Generate tool appears at the end of the rail (shortcut **P**) and the options bar becomes the prompt. There is no selection action in v1. The tool is visible at start-up only when the `ai` option (either form) has `ready: true` (amended by ruling 13); the app sets `ready` from its own flag after the first successful key check.
 2. **The owner asked for every PixelLab feature that fits one open document.** PixelLab exposes three models and a full action list, all as data, so the bar never grows: *Pixel art* (Fast: `create-image-pixen` and `edit-image-pixen` only, a box as the edit of its window), *Pixel art Pro Flash* (create, edit and inpaint up to 256 px, saves to the user's PixelLab gallery, stated in its description) and *Pixel art Pro* (`generate-image-v2` with many candidates, `inpaint-v3`). Actions under "More": Convert to pixel art, Remove background, Reduce colors, Clean up, Unzoom, Resize, Rotate, 8 directions (frames), Animate (frames), Match style, Edit all frames (frames in, frames out). Characters, tilesets, maps and other server-side library assets stay out. The silent Pro Flash fallback stays rejected; Pro Flash is a visible model choice.
 3. **Actions can return frames.** `AiActionInfo` carries `input` (`none` | `image` | `frames`), `prompt` (`required` | `optional` | `none`), `output` (`image` | `frames`) and `size` (`same` | `options`). Commit mode `frames` inserts the frames after the current frame (or writes into the existing frames for `input: "frames"`) in one undo step.
-4. **Keys: "Remember on this device" is checked by default** in the standalone app (UX ruling over §8.2). The owner's first rule is simplicity, and a key that disappears with the tab breaks the visible Generate tool on the next visit. The dialog states the trade-off in one line, Remove is always one click, and the origin stays single-purpose (§9.1).
+4. **Keys: "Remember on this device" is unchecked by default** in the standalone app, as in PixelDoll and pixellab-gallery (owner decision, 8 December 2026, reversing the earlier checked default). A key stays with the tab unless the person opts in, so a shared computer never keeps it by accident; the cost is pasting it again in a new tab. Remove is always one click, and the origin stays single-purpose (§9.1).
 5. **Keep after a box edit adds a layer holding only the changed pixels** (UX §6); a whole-layer edit replaces (this spec §6.1); create adds a layer.
 6. **PixelLab is wired into the app.** The owner asked for native PixelLab support and live testing with their own key, and PixelLab permits the integration (§9.3).
 7. **The AI SDK bridge type test uses local declarations** of the `ImageModelV2`–`V4` shapes copied from `@ai-sdk/provider` (Apache-2.0, credited in a comment), so no new devDependency is needed.
@@ -741,9 +741,9 @@ el.options = { /* … */,
 
 `app/ai-storage.ts`:
 
-- `persistence: ["device", "session"]`, where `"device"` is the default (Ruling 4).
+- `persistence: ["session", "device"]`, where `"session"` is the default (Ruling 4).
 - `"session"` → `sessionStorage["pixiful:ai-key:<id>"]`. This survives the PWA's update reload in the same tab and dies with the tab.
-- `"device"` → `localStorage`, and removes the session copy. It is the checked-by-default "Remember on this device" option; unchecking it keeps the key for this tab only.
+- `"device"` → `localStorage`, and removes the session copy. It is the opt-in "Remember on this device" option, unchecked by default.
 - `getKey` checks the session copy first, then the device copy. `removeKey` clears both.
 - Preferences (`model`, `notice:<id>`, `palette`) go to `localStorage["pixiful:ai:<name>"]`. They are not secret.
 - No IndexedDB. The autosave and recovery databases never see AI data.
@@ -928,7 +928,7 @@ Target: ≤ 0.5 KiB gzip added to `mount-*.js`, measured as a before/after delta
 
 ### 12.3 Live smoke test (opt-in, never in CI)
 
-- `test/live/pixellab.live.test.ts` runs through a new `vitest.live.config.ts` and `npm run test:live`. It uses `describe.skipIf(!process.env.PIXELLAB_SECRET)`.
+- `test/live/pixellab.live.test.ts` runs through a new `vitest.live.config.ts` and `npm run test:live`. It reads `PIXELLAB_API_KEY_AGENT_DEV` from the repo-root `.env` (`test/live/agent-key.ts`, the convention shared with PixelDoll and pixellab-gallery) and skips without it.
 - Calls: `GET /balance`, one `create-image-pixen` at 32×32 (about $0.006), then one deliberately bad key whose error must not contain it.
 - It asserts a 32×32 RGBA image and that `usage` was parsed.
 - The secret is read once into a local variable. It is **never logged, never in snapshot or reporter output and never in a test title.** On failure, only `code` and `status` are printed.
