@@ -427,7 +427,9 @@ test("a re-inserted WebGPU editor takes no WebGL context on its way back", async
   expect(w.shown.at(-1)).toBe("webgpu");
 });
 
-test("the brush cursor follows the predicted pointer; painted pixels and the hover follow only real events", async ({ page }) => {
+test("the brush cursor and painted pixels follow only real pointer events, never the browser's prediction", async ({ page }) => {
+  // Drawing the brush cursor at the predicted position made its footprint jump a cell ahead and
+  // back at every speed (Chromium's predictor overshoots and cells snap), so predictions go unread.
   await openDoc(page, "canvas2d");
   await shadow(page).locator(".stage canvas").press("b"); // Pencil
   const [a, b, c] = [await docToClient(page, 5, 20), await docToClient(page, 15, 20), await docToClient(page, 30, 35)];
@@ -435,30 +437,26 @@ test("the brush cursor follows the predicted pointer; painted pixels and the hov
     const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas")!;
     canvas.addEventListener("pointerdown", (e) => ((window as unknown as { pid: number }).pid = (e as PointerEvent).pointerId), { capture: true });
   });
-  /** A move to `to` whose browser prediction is `ahead` (synthetic events carry none of their own). */
+  /** A move to `to` that offers a prediction at `ahead`; returns how often the prediction was read. */
   const moveWithPrediction = (to: { x: number; y: number }, ahead: { x: number; y: number }, buttons: number) => page.evaluate(([to, ahead, buttons]) => {
     const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas")!;
     const init = { bubbles: true, composed: true, pointerType: "mouse", isPrimary: true, pointerId: (window as unknown as { pid?: number }).pid ?? 1, buttons };
     const e = new PointerEvent("pointermove", { ...init, clientX: to.x, clientY: to.y });
-    const predicted = new PointerEvent("pointermove", { ...init, clientX: ahead.x, clientY: ahead.y });
-    Object.defineProperty(e, "getPredictedEvents", { value: () => [predicted] });
+    let reads = 0;
+    Object.defineProperty(e, "getPredictedEvents", { value: () => (reads++, [new PointerEvent("pointermove", { ...init, clientX: ahead.x, clientY: ahead.y })]) });
     canvas.dispatchEvent(e);
+    return reads;
   }, [to, ahead, buttons] as const);
-  const state = () => page.evaluate(() => {
-    const vp = (document.querySelector("pixiful-editor") as unknown as { ws: { viewport: { vector: { predicted: unknown }; editor: { hover: unknown } } } }).ws.viewport;
-    return { predicted: vp.vector.predicted, hover: vp.editor.hover };
-  });
-  // Hovering: the cursor leads; the hover (status bar, rulers) stays on the real pointer.
-  await moveWithPrediction(a, c, 0);
-  expect(await state()).toEqual({ predicted: { x: 30, y: 35 }, hover: { x: 5, y: 20 } });
-  // Drawing: the prediction never paints.
+  const hover = () => page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { ws: { viewport: { editor: { hover: unknown } } } }).ws.viewport.editor.hover);
+  // Hovering: the prediction is not read; the cursor and the hover stay on the real pointer.
+  expect(await moveWithPrediction(a, c, 0)).toBe(0);
+  expect(await hover()).toEqual({ x: 5, y: 20 });
+  // Drawing: not read either, and it never paints.
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
-  await moveWithPrediction(b, c, 1);
-  expect((await state()).predicted).toEqual({ x: 30, y: 35 });
+  expect(await moveWithPrediction(b, c, 1)).toBe(0);
   await page.mouse.move(b.x, b.y);
   await page.mouse.up();
-  expect((await state()).predicted).toBeNull();
   const painted = await page.evaluate(async () => {
     const el = document.querySelector("pixiful-editor") as unknown as { exportImage(): Promise<Blob> };
     const bmp = await createImageBitmap(await el.exportImage(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
@@ -468,76 +466,6 @@ test("the brush cursor follows the predicted pointer; painted pixels and the hov
     return { stroke: !white(10, 20), predicted: !white(30, 35) };
   });
   expect(painted).toEqual({ stroke: true, predicted: false });
-});
-
-/** A synthetic hover move to `to` whose browser prediction is `ahead`. */
-const hoverWithPrediction = (page: Page, to: { x: number; y: number }, ahead: { x: number; y: number }) => page.evaluate(([to, ahead]) => {
-  const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas")!;
-  const init = { bubbles: true, composed: true, pointerType: "mouse", isPrimary: true, pointerId: 1, buttons: 0 };
-  const e = new PointerEvent("pointermove", { ...init, clientX: to.x, clientY: to.y });
-  const predicted = new PointerEvent("pointermove", { ...init, clientX: ahead.x, clientY: ahead.y });
-  Object.defineProperty(e, "getPredictedEvents", { value: () => [predicted] });
-  canvas.dispatchEvent(e);
-}, [to, ahead] as const);
-
-/** The prediction, the hover, and the cell the brush cursor is drawn on now. */
-const cursor = (page: Page) => page.evaluate(() => {
-  const vp = (document.querySelector("pixiful-editor") as unknown as {
-    ws: { viewport: { view: object; vector: { predicted: unknown; cursorCell(v: object, now: number): unknown }; editor: { hover: unknown } } };
-  }).ws.viewport;
-  return { predicted: vp.vector.predicted, hover: vp.editor.hover, drawn: vp.vector.cursorCell(vp.view, performance.now()) };
-});
-
-test("the predicted cursor gives way to the keyboard crosshair, to a zoom, and to the real position once the pointer stops", async ({ page }) => {
-  await openDoc(page, "canvas2d");
-  const canvas = shadow(page).locator(".stage canvas");
-  await canvas.press("b"); // Pencil; focuses the canvas
-  const [a, c] = [await docToClient(page, 5, 20), await docToClient(page, 30, 35)];
-  // The pointer stops: within about a frame the cursor is drawn on the real cell again.
-  await hoverWithPrediction(page, a, c);
-  expect((await cursor(page)).predicted).toEqual({ x: 30, y: 35 });
-  await page.waitForTimeout(100);
-  expect((await cursor(page)).drawn).toEqual({ x: 5, y: 20 });
-  // The keyboard crosshair (Enter, arrows) moves the hover: the prediction goes.
-  await hoverWithPrediction(page, a, c);
-  await canvas.press("Enter");
-  await canvas.press("ArrowRight");
-  let s = await cursor(page);
-  expect(s.hover).not.toEqual({ x: 5, y: 20 });
-  expect(s.predicted).toBeNull();
-  expect(s.drawn).toEqual(s.hover);
-  // A keyboard zoom: the prediction was in cells of the old view.
-  await page.mouse.move(a.x, a.y);
-  await hoverWithPrediction(page, a, await docToClient(page, 6, 20));
-  expect((await cursor(page)).predicted).toEqual({ x: 6, y: 20 });
-  await canvas.press("+");
-  s = await cursor(page);
-  expect(s.predicted).toBeNull();
-  expect(s.drawn).toEqual(s.hover);
-});
-
-test("a prediction of the hovered cell, or under a tool without a brush cursor, is none", async ({ page }) => {
-  await openDoc(page, "canvas2d");
-  const canvas = shadow(page).locator(".stage canvas");
-  await canvas.press("b"); // Pencil
-  const [a, b, c] = [await docToClient(page, 5, 20), await docToClient(page, 5.2, 20.2), await docToClient(page, 30, 35)];
-  await hoverWithPrediction(page, a, c);
-  expect((await cursor(page)).predicted).toEqual({ x: 30, y: 35 });
-  // The browser predicts the cell the pointer is already on: the cursor stays there, and the old prediction goes.
-  await hoverWithPrediction(page, a, b);
-  expect((await cursor(page)).predicted).toBeNull();
-  // The Hand shows no brush cursor: the predicted events are not even read.
-  await page.evaluate(() => (document.querySelector("pixiful-editor") as unknown as { setTool(t: string): void }).setTool("hand"));
-  const read = await page.evaluate(([to, ahead]) => {
-    const canvas = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas")!;
-    let n = 0;
-    const e = new PointerEvent("pointermove", { bubbles: true, composed: true, pointerType: "mouse", isPrimary: true, pointerId: 1, clientX: to.x, clientY: to.y });
-    Object.defineProperty(e, "getPredictedEvents", { value: () => (n++, [new PointerEvent("pointermove", { clientX: ahead.x, clientY: ahead.y })]) });
-    canvas.dispatchEvent(e);
-    return n;
-  }, [a, c] as const);
-  expect(read).toBe(0);
-  expect((await cursor(page)).predicted).toBeNull();
 });
 
 /** Holds back the device `requestDevice` resolves with until `window.open()` (WebGPU pages only). */

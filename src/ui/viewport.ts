@@ -26,7 +26,7 @@ import { FrameSource, type ViewportDisplay } from "./render/frame-source.js";
 import { ViewportInput, type ViewportInteractionBinding } from "./render/input.js";
 import { BackendLifecycle } from "./render/lifecycle.js";
 import { makePlan, readPixelTheme } from "./render/plan.js";
-import { inkProbe, PREDICTION_TTL_MS, VectorPass, type VectorStyle, type ViewportOverlayEntry } from "./render/vector.js";
+import { inkProbe, VectorPass, type VectorStyle, type ViewportOverlayEntry } from "./render/vector.js";
 import { nearestLevel, ViewModel, type FitMode, type ViewState } from "./render/view-model.js";
 
 export type { ViewportDisplay } from "./render/frame-source.js";
@@ -85,7 +85,6 @@ export class Viewport {
   /** Set by destroy: no frame is scheduled after it (a late request would draw into released backends). */
   #dead = false;
   #antsTimer = 0;
-  #predictTimer = 0;
   #io: IntersectionObserver | null = null;
   #ro: ResizeObserver;
   #disposers: Array<() => void> = [];
@@ -104,11 +103,7 @@ export class Viewport {
     this.view = new ViewModel({
       doc: () => this.editor.doc,
       getRoom: () => this.getRoom?.() ?? null,
-      changed: () => {
-        // A prediction is in document cells of the view it was made under.
-        this.vector?.dropStalePrediction(this.view);
-        this.request();
-      },
+      changed: () => this.request(),
       reported: () => this.onViewChange?.(),
     });
     this.view.showRulers = opts.showRulers ?? false;
@@ -194,12 +189,7 @@ export class Viewport {
         source.dropOnion();
         this.invalidate(null);
       }),
-      editor.events.on("overlay", () => {
-        // A hover set by the keyboard crosshair (or anything but the pointer event that predicted)
-        // ends the prediction.
-        this.vector.dropStalePrediction(this.view);
-        this.request();
-      }),
+      editor.events.on("overlay", () => this.request()),
       editor.events.on("history", () => source.clearKept(this.life.backend)),
       editor.events.on("frame", () => {
         this.#input.invalidatePendingTap();
@@ -235,19 +225,6 @@ export class Viewport {
     this.#disposers.push(() => document.removeEventListener("visibilitychange", onVisibility));
     // Swaps to a better backend wait for the end of a gesture (a demotion never waits).
     this.#input.onIdle = () => this.life.gestureEnded();
-    // The brush cursor leads the pointer by its predicted position (an overlay-only frame).
-    // It is dated: once the pointer stops, a frame after the last prediction shows the real position.
-    // One timer, not one per move: when it fires early (the prediction was renewed), it waits again.
-    let at = 0;
-    const expire = (): void => {
-      const left = at + PREDICTION_TTL_MS + 1 - performance.now();
-      this.#predictTimer = left > 0 ? window.setTimeout(expire, left) : (this.request(), 0);
-    };
-    this.#input.onPredict = (cell) => {
-      this.vector.predict(cell, this.view, (at = performance.now()));
-      this.request();
-      if (cell && !this.#predictTimer) expire();
-    };
     // An editor scrolled out of view releases its GPU backend after a while (`BackendLifecycle.intersection`).
     if (typeof IntersectionObserver === "function") {
       this.#io = new IntersectionObserver((entries) => {
@@ -587,7 +564,6 @@ export class Viewport {
     clearInterval(this.#antsTimer);
     this.#ro.disconnect();
     this.#io?.disconnect();
-    clearTimeout(this.#predictTimer);
     this.#dprCleanup?.();
     for (const d of this.#disposers) d();
     this.#disposers = [];

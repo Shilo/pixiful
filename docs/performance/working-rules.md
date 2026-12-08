@@ -9,7 +9,7 @@ Read this before you change `src/ui/viewport.ts`, `src/ui/render/`, the composit
 - Take WebGL contexts only through the page-wide registry (budget 2), and release backends when the page is hidden, the stage has no size, or the editor is removed. Request no frame after `destroy`.
 - Draw only when something changed (`request()`). Hot paths (pointer move, frame draw) allocate nothing per event and read no layout or computed style; the theme is read once per frame.
 - The `FrameSource` composite is the source of truth. Recomposite only dirty rectangles, and split work longer than a frame into budgeted slices (idle work at most 8 ms).
-- Paint from real and coalesced pointer events only; predicted events move the brush cursor and nothing else.
+- Paint and draw the brush cursor from real and coalesced pointer events only. Predicted events (`getPredictedEvents`) made the cell-snapped cursor jump ahead and back at every speed, so they are not used.
 
 ## UI and startup
 

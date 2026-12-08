@@ -26,13 +26,6 @@ export interface OverlayFrame {
   height: number;
 }
 
-/** The view of the frame being drawn, in device px. */
-/**
- * How long a predicted cursor position is drawn after the event it came from: about one frame, so
- * the cursor settles on the real position once the pointer stops.
- */
-export const PREDICTION_TTL_MS = 24;
-
 /** Canvas 2D calls that can leave pixels on a canvas (clearing and state changes leave none). */
 const INK_METHODS = ["fillRect", "strokeRect", "fill", "stroke", "fillText", "strokeText", "drawImage", "putImageData", "drawFocusIfNeeded"] as const;
 const INK = Symbol("pixiful.ink");
@@ -63,6 +56,7 @@ export function inkProbe(ctx: CanvasRenderingContext2D): { ink: boolean } {
   return probe;
 }
 
+/** The view of the frame being drawn, in device px. */
 export interface VectorView {
   zoom: number;
   dpr: number;
@@ -91,49 +85,7 @@ export class VectorPass {
   onHostError: ((err: unknown) => void) | null = null;
   private edges = new WeakMap<object, Array<[number, number, number, number]>>();
 
-  /**
-   * The cell the pointer is predicted to reach (getPredictedEvents), drawn in place of the hovered
-   * cell by the brush cursor and footprint preview only, with the hover and view it was made for
-   * and when (`performance.now()`).
-   */
-  private prediction: { cell: { x: number; y: number }; hover: object; panX: number; panY: number; zoom: number; at: number } | null = null;
-
   constructor(private readonly editor: Editor) {}
-
-  /** The predicted cell (null: none, the cursor is on the hovered cell). */
-  get predicted(): { x: number; y: number } | null {
-    return this.prediction?.cell ?? null;
-  }
-
-  /** Records a prediction made from the pointer event that set the current hover (null clears it). */
-  predict(cell: { x: number; y: number } | null, v: Pick<VectorView, "panX" | "panY" | "zoom">, now: number): void {
-    const hover = this.editor.hover;
-    this.prediction = cell && hover ? { cell, hover, panX: v.panX, panY: v.panY, zoom: v.zoom, at: now } : null;
-  }
-
-  /**
-   * Drops a prediction the hover or the view has moved away from: a keyboard crosshair, a zoom or
-   * pan, a refreshed hover. Returns true when it dropped one.
-   */
-  dropStalePrediction(v: Pick<VectorView, "panX" | "panY" | "zoom">): boolean {
-    const p = this.prediction;
-    if (!p || (p.hover === this.editor.hover && p.panX === v.panX && p.panY === v.panY && p.zoom === v.zoom)) return false;
-    this.prediction = null;
-    return true;
-  }
-
-  /**
-   * The cell the brush cursor is drawn on: the prediction while it is current and at most
-   * `PREDICTION_TTL_MS` old (so the cursor settles on the real position once the pointer stops),
-   * else the hovered cell.
-   */
-  cursorCell(v: Pick<VectorView, "panX" | "panY" | "zoom">, now: number): { x: number; y: number } | null {
-    this.dropStalePrediction(v);
-    const p = this.prediction;
-    const hover = this.editor.hover;
-    if (!hover) return null;
-    return p && now - p.at <= PREDICTION_TTL_MS ? p.cell : hover;
-  }
 
   /** Adds a host overlay; returns its idempotent disposer (call `changed` to repaint). */
   addOverlay(entry: ViewportOverlayEntry, changed: () => void): () => void {
@@ -281,7 +233,7 @@ export class VectorPass {
 
   private drawCursor(ctx: CanvasRenderingContext2D, v: VectorView): void {
     const ed = this.editor;
-    const h = this.cursorCell(v, performance.now());
+    const h = ed.hover;
     if (!h || !ed.brushCursor) return;
     const sourceFootprint = ed.footprint();
     if (!sourceFootprint) return;

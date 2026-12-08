@@ -128,35 +128,6 @@ export class ViewportInput {
   /** Called once input is no longer `busy` after a pointer ends (the façade's deferred swaps). */
   onIdle: (() => void) | null = null;
 
-  /**
-   * Receives the document cell the pointer is predicted to reach by the next frame
-   * (PointerEvent.getPredictedEvents), or null: the brush cursor and footprint preview only.
-   * Painted pixels and `editor.hover` always use the real events.
-   */
-  onPredict: ((cell: { x: number; y: number } | null) => void) | null = null;
-  private predicted: { x: number; y: number } | null = null;
-
-  /**
-   * Runs after the stroke's own work on every move, so it is kept short: only a brush cursor shows
-   * the prediction (other tools skip the browser call), only the last predicted event is read, and
-   * a prediction of the hovered cell counts as none.
-   */
-  private predict(e: PointerEvent | null): void {
-    let next: { x: number; y: number } | null = null;
-    const ed = this.editor;
-    const last = e?.getPredictedEvents && e.pointerType !== "touch" && ed.brushCursor ? e.getPredictedEvents().at(-1) : null;
-    if (last) {
-      const p = this.toDoc(last.clientX, last.clientY);
-      const h = ed.hover;
-      next = { x: Math.floor(p.x), y: Math.floor(p.y) };
-      if (h && next.x === h.x && next.y === h.y) next = null;
-    }
-    // Every prediction is passed on (it is dated: the cursor settles once they stop), clears once.
-    if (!next && !this.predicted) return;
-    this.predicted = next;
-    this.onPredict?.(next);
-  }
-
   /** Ends a host gesture in progress with `cancel(reason)`, exactly once. */
   cancelHostGesture(reason: string): void {
     const g = this.hostGesture;
@@ -184,8 +155,6 @@ export class ViewportInput {
   /** Reprojects the stationary pointer after a keyboard zoom changes the view. */
   refreshPointerHover(): void {
     const pointer = this.hoverClient;
-    // A prediction was made under the old view: the cursor goes back to the real position.
-    this.predict(null);
     if (pointer) this.editor.setHover(this.toDoc(pointer.x, pointer.y));
   }
 
@@ -239,7 +208,7 @@ export class ViewportInput {
 
   /**
    * The canvas's client rect, read once per event handled here: a move converts each coalesced
-   * sample, the prediction and the hover, and a read after the handler's own DOM writes (the
+   * sample and the hover, and a read after the handler's own DOM writes (the
    * status coordinates) would force a layout. Outside a handler every call reads afresh.
    */
   private rect: DOMRectReadOnly | null = null;
@@ -387,8 +356,6 @@ export class ViewportInput {
 
     on("pointermove", (e) => {
       this.hoverClient = e.pointerType === "touch" ? null : { x: e.clientX, y: e.clientY };
-      // Pans, pinches and host gestures show no brush cursor: no prediction either.
-      if (this.pinch || this.panning || this.hostGesture || (this.interaction && this.editor.hostTool !== null)) this.predict(null);
       const tracked = this.pointers.get(e.pointerId);
       if (tracked) {
         tracked.x = e.clientX;
@@ -447,10 +414,8 @@ export class ViewportInput {
         // Coalesced events keep fast strokes gap-free and accurate.
         const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
         for (const ce of events.length ? events : [e]) this.editor.pointerMove(this.input(ce));
-        this.predict(e);
       } else if (this.drawingPointer === null) {
         this.editor.setHover(this.toDoc(e.clientX, e.clientY));
-        this.predict(e);
       } else {
         this.editor.setHover(this.toDoc(e.clientX, e.clientY));
       }
@@ -513,8 +478,6 @@ export class ViewportInput {
     };
     const ended = (e: PointerEvent, cancel: boolean, reason?: string) => {
       end(e, cancel, reason);
-      // The cursor rests where the pointer really is once it stops.
-      this.predict(null);
       if (!this.busy) this.onIdle?.();
     };
     on("pointerup", (e) => ended(e, false));
@@ -526,7 +489,6 @@ export class ViewportInput {
     });
     on("pointerleave", () => {
       this.hoverClient = null;
-      this.predict(null);
       if (this.drawingPointer === null) this.editor.setHover(null);
       if (!this.hostGesture && this.interaction?.hover) {
         const binding = this.interaction;
@@ -559,7 +521,6 @@ export class ViewportInput {
           // Trackpad two-finger scroll pans.
           owner.panBy(-(e.shiftKey ? e.deltaY : e.deltaX) * view.dpr, -(e.shiftKey ? 0 : e.deltaY) * view.dpr);
         }
-        this.predict(null);
         this.editor.setHover(this.toDoc(e.clientX, e.clientY));
       },
       { passive: false },
@@ -585,7 +546,6 @@ export class ViewportInput {
       const r = this.canvasRect();
       const at = Number.isFinite(e.clientX) && Number.isFinite(e.clientY);
       owner.setZoom(target, at ? (e.clientX! - r.left) * view.dpr : undefined, at ? (e.clientY! - r.top) * view.dpr : undefined);
-      this.predict(null);
     });
     gesture("gestureend", () => (this.gestureZoom = null));
   }
