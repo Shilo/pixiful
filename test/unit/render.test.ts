@@ -496,9 +496,13 @@ describe("Canvas2DBackend underlay cache", () => {
     }
     expect(made).toEqual(["off1", "base", "off3"]); // comp, base (never drawn), the lean strip pass
     b.lean = false;
+    // No longer lean, the view is new to the cache: painted on the screen, cached on the next frame.
     log.length = 0;
     b.drawPixels(makePlan(input({ zoom: 7.5 })));
-    expect(shadowFills(log)).toBeGreaterThan(0);
+    expect([painted(log, "screen"), painted(log, "base")]).toEqual([1, 0]);
+    log.length = 0;
+    b.drawPixels(makePlan(input({ zoom: 7.5 })));
+    expect([painted(log, "screen"), painted(log, "base")]).toEqual([0, 1]);
     expect(log).toContain("screen.drawImage(base)");
   });
 
