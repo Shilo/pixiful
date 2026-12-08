@@ -33,9 +33,6 @@ export const TOOLS: ToolDef[] = [
   { id: "move", name: "Move", key: "V", icon: "move", about: "Slide your drawing around" },
 ];
 
-/** Preferred minimum fitted artwork size, in CSS px. */
-export const MIN_ART = 48;
-
 export const SIZE_PRESETS = [16, 32, 64, 128];
 
 /**

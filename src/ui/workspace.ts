@@ -109,7 +109,6 @@ export class Workspace {
     playBtn: HTMLButtonElement;
     onionBtn: HTMLButtonElement;
     coords: HTMLSpanElement;
-    exitZen: HTMLButtonElement;
     exitMinimalZen: HTMLButtonElement;
     zenBtn: HTMLButtonElement;
     zenHandles: HTMLButtonElement[];
@@ -202,10 +201,10 @@ export class Workspace {
     // Undo and Redo join the bar with the first edit: before it there is nothing to undo.
     e.undo.classList.add("hist");
     e.redo.classList.add("hist");
-    e.exitZen = iconBtn("scan", "Exit zen mode", tip("Exit zen mode", "F"), () => this.setZenMode(false), { class: "icon zen-exit", "aria-pressed": "true" });
-    e.exitZen.hidden = true;
-    // Exit sits next to the Main menu so a top peek bringing back Undo and Redo never moves it.
-    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, e.exitZen, h("span", { class: "sep hist" }), e.undo, e.redo);
+    // One toggle enters and leaves zen mode. It sits next to the Main menu, which zen mode
+    // keeps too, so a top peek bringing back Undo and Redo never moves it.
+    e.zenBtn = iconBtn("scan", "Zen mode", Zen.ZEN_TIP_OFF, () => this.setZenMode(!this.zenMode), { class: "icon zen-btn", "aria-pressed": "false" });
+    const lead = h("div", { class: "float bar lead", role: "toolbar", "aria-label": "Document" }, e.docBtn, e.zenBtn, h("span", { class: "sep hist" }), e.undo, e.redo);
 
     // Active tool and its main option. Each layout uses the same options trigger.
     const toolOptionsButton = (className: string) => {
@@ -240,9 +239,7 @@ export class Workspace {
     e.redo.classList.add("opt2");
     e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
     e.toolbarFit.hidden = true;
-    e.zenBtn = iconBtn("scan", "Zen mode", tip("Zen mode", "F", "Hide the controls. Point at an edge to bring them back."),
-      () => this.setZenMode(!this.zenMode), { class: "icon zen-btn", "aria-pressed": "false" });
-    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.zenBtn, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
+    const trail = h("div", { class: "float bar trail", role: "toolbar", "aria-label": "Panels and output" }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn, closeBtn);
 
     e.hostControls = h("div", { class: "float bar host-controls", hidden: true });
     this.hostControls = new HostChromeControls(e.hostControls);
@@ -440,7 +437,7 @@ export class Workspace {
     if (this.panels.has(id)) throw new Error(`Panel is already registered: ${id}`);
     const panel = new PanelRegistration(definition, () => this.togglePanel(id));
     this.panels.set(id, panel);
-    if (panel.shortcut) this.els.zenBtn.before(panel.shortcut);
+    if (panel.shortcut) this.els.panelsBtn.before(panel.shortcut);
     if (surface && panel.chip) {
       const chip = panel.chip;
       surface.element.classList.add("float");

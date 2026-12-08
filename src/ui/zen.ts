@@ -10,7 +10,7 @@
  * the mode on or off lays out directly (setZenMode), and layoutChrome
  * reclassifies the groups and reapplies the peek after every pass.
  */
-import { h, setAttr, setData, setProp, setStyle } from "./dom.js";
+import { h, setAttr, setData, setProp, setStyle, setTip, tip } from "./dom.js";
 import type { MenuItem } from "./menu.js";
 import * as Popovers from "./popovers.js";
 import * as Layout from "./layout.js";
@@ -19,10 +19,12 @@ import type { Workspace } from "./workspace.js";
 
 export type ZenEdge = "top" | "right" | "bottom" | "left";
 export const ZEN_EDGES: readonly ZenEdge[] = ["top", "right", "bottom", "left"];
+export const ZEN_TIP_OFF = tip("Zen mode", "F", "Hide the controls. Point at an edge to bring them back.");
+export const ZEN_TIP_ON = tip("Exit zen mode", "F", "Bring the controls back.");
 /** Groups that stay on screen in zen mode (the leading and trailing bars keep a few controls each). */
 export const ZEN_KEEP = ".host-controls, .timeline.context-only, .exit-zen";
 /** The controls the leading and trailing bars keep in zen mode. */
-export const ZEN_KEPT_CONTROLS = ".doc-btn, .zen-exit, .save-btn, .close-btn";
+export const ZEN_KEPT_CONTROLS = ".doc-btn, .zen-btn, .save-btn, .close-btn";
 /** A group within this distance of an edge docks against it (corners touch two). */
 const ZEN_TOUCHING = 16;
 /**
@@ -172,9 +174,10 @@ export function setZenMode(ws: Workspace, on: boolean): void {
   zen.on = on;
   syncZenMove(ws);
   ws.app.classList.toggle("zen-mode", on);
-  setProp(ws.els.exitZen, "hidden", !on);
   setProp(ws.els.exitMinimalZen, "hidden", !on);
   setAttr(ws.els.zenBtn, "aria-pressed", String(on));
+  // setTip keeps the toggle's aria-description in step with its tip.
+  setTip(ws.els.zenBtn, on ? ZEN_TIP_ON : ZEN_TIP_OFF);
   ws.syncPanels();
   ws.layoutChrome();
   Layout.refitChrome(ws);

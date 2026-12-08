@@ -4,6 +4,8 @@ import { docToClient, expectNoErrors, openApp, pixelAt, shadow } from "./helpers
 // Zen mode: docs/design/zen-mode.md.
 
 const view = (page: Page) => page.evaluate(() => document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas")!.getAttribute("data-view"));
+/** The one button that enters and leaves zen mode, beside the Main menu. */
+const zenToggle = (editor: Locator) => editor.locator(".bar.lead").getByRole("button", { name: "Zen mode", exact: true });
 const peek = (editor: Locator) => editor.locator(".app").evaluate((app) => (app as HTMLElement).dataset.zenPeek ?? "");
 
 async function settle(page: Page) {
@@ -70,26 +72,33 @@ test.describe("zen mode on desktop", () => {
   test("the toolbar button, F, the menus and Esc enter and leave it, and the artwork grows", async ({ page }) => {
     const { errors } = await openApp(page);
     const editor = shadow(page);
-    const toggle = editor.locator(".bar.trail").getByRole("button", { name: "Zen mode", exact: true });
-    const exit = editor.getByRole("button", { name: "Exit zen mode", exact: true });
+    const toggle = zenToggle(editor);
     const rail = editor.getByRole("toolbar", { name: "Tools" });
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await settle(page);
     const before = await view(page);
 
+    // It sits right of the Main menu, the only zen mode button, and stays beside it when pressed.
+    await expect(editor.locator(".zen-btn")).toHaveCount(1);
+    expect(await toggle.evaluate((el) => el.previousElementSibling?.classList.contains("doc-btn"))).toBe(true);
+    await expect(toggle).toHaveAttribute("data-tip", /^Zen mode\|/);
     await toggle.click();
     await expect(rail).toBeHidden();
-    await expect(exit).toBeVisible();
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(toggle).toHaveAttribute("data-tip", /^Exit zen mode\|/);
+    const docBox = (await editor.locator(".doc-btn").boundingBox())!;
+    const toggleBox = (await toggle.boundingBox())!;
+    expect(toggleBox.x).toBeGreaterThan(docBox.x + docBox.width);
+    expect(toggleBox.x - (docBox.x + docBox.width)).toBeLessThan(12);
     await expect(editor.locator(".doc-btn")).toBeVisible();
     await expect(editor.locator(".notice")).toHaveText("Zen mode. Point at any edge for controls. F or Esc to exit.");
-    // The toolbar button steps back with its bar, pressed.
-    await expect(editor.locator(".zen-btn")).toHaveAttribute("aria-pressed", "true");
     // The artwork takes the room the controls left.
     await expect.poll(async () => Number((await view(page))!.split(",")[2])).toBeGreaterThan(Number(before!.split(",")[2]));
 
-    await exit.click();
+    await toggle.click();
     await expect(rail).toBeVisible();
-    await expect(exit).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await expect.poll(() => view(page)).toBe(before);
 
     // The Panels button lists it under the panels.
@@ -175,10 +184,10 @@ test.describe("zen mode on desktop", () => {
     await page.keyboard.press("Escape");
     await expect(options).toBeHidden();
     expect(await peek(editor)).toBe("");
-    await expect(editor.getByRole("button", { name: "Exit zen mode", exact: true })).toBeVisible();
+    await expect(zenToggle(editor)).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Escape");
     await expect(rail).toBeVisible();
-    await expect(editor.getByRole("button", { name: "Exit zen mode", exact: true })).toBeHidden();
+    await expect(zenToggle(editor)).toHaveAttribute("aria-pressed", "false");
   });
 
   test("a stroke that reaches an edge never opens a peek", async ({ page }) => {
@@ -460,7 +469,7 @@ test.describe("zen mode on desktop", () => {
   test("the controls that stay never trigger a peek and never move", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    const exit = editor.getByRole("button", { name: "Exit zen mode", exact: true });
+    const exit = zenToggle(editor);
     // An edit brings Undo and Redo into the bar.
     const a = await docToClient(page, 4, 4);
     await page.mouse.click(a.x, a.y);
@@ -510,7 +519,7 @@ test.describe("zen mode on desktop", () => {
     await expect.poll(() => peek(editor)).toBe("top");
     const focused = await editor.evaluate((el) => {
       const a = el.shadowRoot!.activeElement as HTMLElement | null;
-      return { kept: !!a?.closest(".doc-btn, .zen-exit"), group: a?.closest(".app > .float")?.getAttribute("aria-label") ?? "" };
+      return { kept: !!a?.closest(".doc-btn, .zen-btn"), group: a?.closest(".app > .float")?.getAttribute("aria-label") ?? "" };
     });
     expect(focused.kept).toBe(false);
     expect(focused.group).not.toBe("");
@@ -695,7 +704,7 @@ test.describe("zen mode on touch", () => {
     const editor = shadow(page);
     const rail = editor.getByRole("toolbar", { name: "Tools" });
     const colors = editor.getByRole("toolbar", { name: "Colors" });
-    await editor.locator(".bar.trail").getByRole("button", { name: "Zen mode", exact: true }).tap();
+    await zenToggle(editor).tap();
     await expect(rail).toBeHidden();
     await expect(editor.locator(".notice")).toHaveText("Zen mode. Tap or swipe a handle for controls. Four-finger tap to exit.");
     const bottom = editor.getByRole("button", { name: "Show the bottom controls" });
@@ -709,7 +718,7 @@ test.describe("zen mode on touch", () => {
     expect(bottomBox.height).toBeGreaterThanOrEqual(48);
     await expect(editor.getByRole("button", { name: "Show the right controls" })).toBeHidden();
     // Handles sit clear of the controls that stay.
-    const exitBox = (await editor.getByRole("button", { name: "Exit zen mode" }).boundingBox())!;
+    const exitBox = (await zenToggle(editor).boundingBox())!;
     const topBox = (await top.boundingBox())!;
     expect(topBox.x >= exitBox.x + exitBox.width || topBox.x + topBox.width <= exitBox.x).toBe(true);
 
@@ -749,7 +758,7 @@ test.describe("zen mode on touch", () => {
     await page.keyboard.press("Escape");
     await expect(rail).toBeHidden();
 
-    await editor.getByRole("button", { name: "Exit zen mode" }).tap();
+    await zenToggle(editor).tap();
     await expect(rail).toBeVisible();
     await expect(editor.locator(".zen-handle:visible")).toHaveCount(0);
   });
@@ -759,7 +768,7 @@ test.describe("zen mode on touch", () => {
     await openApp(page);
     const editor = shadow(page);
     const rail = editor.getByRole("toolbar", { name: "Tools" });
-    await editor.locator(".bar.trail").getByRole("button", { name: "Zen mode", exact: true }).tap();
+    await zenToggle(editor).tap();
     await expect(rail).toBeHidden();
     const cdp = await page.context().newCDPSession(page);
     const drag = async (from: { x: number; y: number }, dx: number, dy: number) => {
@@ -830,7 +839,7 @@ test.describe("zen mode on a touch tablet", () => {
     const editor = shadow(page);
     const rail = editor.getByRole("toolbar", { name: "Tools" });
     await editor.locator(".bar.trail").getByRole("button", { name: "Layers", exact: true }).tap();
-    await editor.locator(".bar.trail").getByRole("button", { name: "Zen mode", exact: true }).tap();
+    await zenToggle(editor).tap();
     await expect(rail).toBeHidden();
     const left = editor.getByRole("button", { name: "Show the left controls" });
     const right = editor.getByRole("button", { name: "Show the right controls" });
