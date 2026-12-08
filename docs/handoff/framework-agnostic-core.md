@@ -76,6 +76,25 @@ PixelDoll and Pixiful will both contain Whisper code, but they must not share la
 - Run its own standalone policy without the library taking over the page.
 - Build with Vite/TypeScript and ship only the core bytes it imports.
 
+## Companion editors: what already exists
+
+There are two different editors in this picture. Do not confuse them with the library.
+
+### svelte-whisper's locale editor
+
+- It is already **plain Vite + Svelte 5, without SvelteKit**. `editor/README.md` and `editor/llms.txt` say so. There is no router, no SSR, no server and no SvelteKit dependency.
+- The `.svelte-kit/` and `build/` folders that appeared in this checkout were stale artifacts from an older state. They are deleted and now ignored in `editor/.gitignore`.
+- A rewrite of this editor to raw TypeScript/JavaScript is **not required** to make the library framework-agnostic. The editor is a Svelte consumer; it does not affect the library's runtime or bundle.
+- If the owner wants that rewrite later, make it a separate outcome with its own card. It is a large UI rewrite, not part of the MVP. It must preserve the editor's current product and visual world, documented in `PRODUCT.md` and `DESIGN.md` ("The Declaration Form"), unless the owner explicitly asks for a redesign.
+- If that rewrite is approved, use `impeccable`: run its context loader with the editor as the target, read `PRODUCT.md` and `DESIGN.md` in full, follow the applicable new-work/refine reference and `craft-floor.md`, verify at phone and desktop sizes, and run its detector over the changed UI once finished.
+- A raw rewrite is not automatically better. It removes Svelte from the editor, but it also gives up the existing Svelte components, runes reactivity and compiler. Prove the benefit before taking it on.
+
+### Pixiful's editor
+
+- Pixiful is already raw TypeScript/JavaScript with no Svelte, no SvelteKit and no reactive framework. It is the embedded web component and the standalone app.
+- It is the reason the core must be usable without a framework.
+- Do not rewrite Pixiful's UI as part of the Whisper refactor.
+
 ## Non-goals
 
 - No rename of the package, repository, CLI, editor or product.
@@ -83,6 +102,8 @@ PixelDoll and Pixiful will both contain Whisper code, but they must not share la
 - No server-side rendering, hydration or per-request locale work.
 - No framework version ranges or peer-dependency policy.
 - No full Pixiful localization in this task. That is a separate board card.
+- No rewrite of the svelte-whisper locale editor to raw TypeScript/JavaScript. It is a separate, optional outcome.
+- No SvelteKit removal: the locale editor does not use SvelteKit today.
 - No new message format, ICU parser, compiler or runtime dependency.
 - No marketplace, network service or hosted API.
 - No `svelte/store` dependency. If legacy Svelte components are supported, the adapter implements the store contract by hand.
