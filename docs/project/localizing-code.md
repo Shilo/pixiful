@@ -69,7 +69,7 @@ History labels (`{ label: "Move" }`, shown as "Undo Move") stay English in the d
 
 1. `node scripts/merge-locales.mjs`
 2. `npm run typecheck`: no error in your files. Errors in files other agents own may be their work in progress; re-run once after a minute, and report what is left, do not fix their files beyond the "Shared tables" rule.
-3. `npx vitest run --maxWorkers=4 <the unit tests that cover your files>`, then once `npx vitest run --maxWorkers=4`. Report failures that remain and whether they are yours.
+3. `npx vitest run --maxWorkers=2 <the unit tests that cover your files>`, then once `npx vitest run --maxWorkers=2`. Report failures that remain and whether they are yours.
 4. Search your files for leftovers: quoted or template strings with a capital letter followed by lowercase letters that end up in the DOM, in `aria-*`, `title`, `placeholder`, `alt`, `data-tip`, `notify(`, `announce(`, `confirm`, dialog titles, option labels, `textContent`.
 
 Do not run Playwright, do not start a dev server or a browser, do not run `npm run build`, do not commit, do not use git stash, checkout or reset. Do not start subagents.
