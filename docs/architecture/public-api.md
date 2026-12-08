@@ -284,7 +284,7 @@ In a host session, the user's Save never downloads a file or calls `onSave`: it 
 
 ## 9. AI providers (optional)
 
-AI is off unless the host passes `ai`. With it, the editor shows an Edit-menu row, **Generate with AI…**, and, once a provider is ready, a **Generate** tool at the end of the tool rail (shortcut P). The user describes a picture; the result is previewed, snapped to the palette and kept as one undo step. Pixiful never runs a server and never stores keys itself: requests go from the browser to the provider you list, and keys go through your `AiStorage`. The design and the rules each provider must follow are in [ai-providers.md](ai-providers.md); embedding concerns (CSP, privacy, billing) are in the [embedding guide](../guides/embedding.md#ai-optional).
+AI is off unless the host passes `ai`. With it, the editor shows a **Generate** tool at the end of the tool rail from the start (shortcut P) and an **AI** submenu in the Main menu. The user describes a picture; the result is previewed, snapped to the palette and kept as one undo step. Pixiful never runs a server and never stores keys itself: requests go from the browser to the provider you list, and keys go through your `AiStorage`. The design and the rules each provider must follow are in [ai-providers.md](ai-providers.md); embedding concerns (CSP, privacy, billing) are in the [embedding guide](../guides/embedding.md#ai-optional).
 
 ### Turning AI off
 
@@ -294,11 +294,15 @@ The AI port is **experimental until 1.0**: names and shapes may still change in 
 
 ### `AiEditorOption`
 
-`PixelEditorOptions.ai` is either an `AiOptions` object (optionally with `ready`) or a loader `{ ready?: boolean, load: () => Promise<AiOptions> }`. The editor tells them apart by shape: an object without `providers` and with a `load` function is a loader. The loader keeps provider code and your key store out of the first load: `load` runs the first time the user opens AI.
+`PixelEditorOptions.ai` is either an `AiOptions` object or a loader `{ load: () => Promise<AiOptions> }`. The editor tells them apart by shape: an object without `providers` and with a `load` function is a loader. The loader keeps provider code and your key store out of the first load: `load` runs the first time the user opens AI.
 
-The Generate tool appears at start-up only when `ready` is `true` (either form). The editor resolves nothing and reads no storage for this, so pass what you know: a host provider is always ready, and after a key passes its check the editor sets the preference `ready` to `"1"`, which you can read synchronously from your own storage on the next visit (the standalone app does).
+With either form, the Generate tool shows from the start. The editor loads no provider code and reads none of your storage for this. (Earlier builds had a `ready` hint; it is gone. TypeScript rejects it in an object literal, and plain JavaScript ignores it.)
 
-Otherwise the Edit row (**Generate with AI…**, or P) resolves the providers. If one is usable (`auth: "host"` or `"none"`, or `"key"` with a saved key), the tool appears and is selected. If not, the row opens the **Generate with AI** setup dialog, where the user pastes a key for one of the `auth: "key"` providers; after the key passes its check, the tool appears.
+**No provider ready yet.** Picking Generate shows the usual bar, with the field and **Generate**, and a line that says what is missing: "Generate asks for an AI key first." for `auth: "key"` providers, or your own signed-out message for an `auth: "host"` provider with `signIn`. Pressing **Generate** with words in the field opens the **Generate with AI** key dialog, whose main button reads **Save and generate**: one press checks and saves the key, then runs those words once. Without words, Generate only opens the dialog. Cancel keeps the words and runs nothing. With only host providers, Generate calls your `signIn()` instead (one at a time); if a provider is ready once it settles, the words run. Enhance stays hidden until a provider is ready. If AI can't start (`load` or provider code fails), the bar says "AI couldn't start." with **Retry**.
+
+**Main menu › AI.** After Palette: **Generate…** (P while Generate shows) selects the tool, and turns Use AI back on if it was off; **AI providers** (when a listed provider takes a key, and always in the loader form, which can't tell before `load`) opens the key dialog; and a **Use AI** checkmark ("On this device").
+
+**Use AI is the user's off switch.** Unchecking it hides the Generate tool, frees P (a host tool may use it) and drops it from the shortcut sheet. The editor saves this itself, as `localStorage["pixiful-ai-off"] = "1"` (removed when turned back on), and reads it once, synchronously, at mount and only when `ai` is set. It is the one thing the editor stores on its own: a non-secret flag, kept out of `AiStorage` so the tool never flashes in and out at start and no provider code loads to decide. No option, `providers()`, key check or sign-in changes it; to keep AI from a user, leave out `ai`. It is shared by every Pixiful editor on the same origin in that browser profile, and an open editor picks up a change at its next start. If storage is blocked, the choice lasts for the page. A result that finishes while Use AI is off is kept without the "AI result ready" offer, and is there when Generate opens again. (A host settings hook for this was considered and deferred until a host asks.)
 
 ### `AiOptions`
 
@@ -330,9 +334,10 @@ How a host or the app offers one provider. Plain data plus a lazy `connect`.
 | `links` | `{ terms?, privacy?, console? }`. Terms and Privacy show in the key dialog; `console` is offered when an account runs out of credit. |
 | `notice` | Extra lines for the key dialog's notice. |
 | `costLabel` | Replaces the cost line ("Billed by {label}"), for example "Uses Studio credits". |
+| `costHint` | The price of a first run, before any model is listed, for example "≈ $0.006–0.02 per image". It shows, rounded and muted like the bar's price, after the key dialog's **Save and generate** ("Save and generate 1–2¢"). Leave it out when you cannot state a money price; the button then reads plain "Save and generate". |
 | `tagline` | One line in the key dialog, for example "Made for pixel art". |
 | `connect(key)` or `connect()` | Imports and constructs the provider (`Promise<AiProvider>`). It must not make network requests. `auth: "key"`: called on first use and cached per key. `"host"` and `"none"`: called again for every run and every time the editor lists models, so read your app's credentials there as they are now; a run keeps the provider it started with, so its job polls and cancel use the access that started it. Signed out, throw `new AiError("auth", "<what to do>")`: the editor shows your words. |
-| `signIn()` | `auth: "host"` only, optional. Opens your app's own sign-in. The editor offers it as **Sign in** next to an `auth` failure, and in place of the prompt when `connect` fails with `auth`; With only host or keyless providers listed and none connected, Main menu › Generate with AI calls it too. Return a promise that settles when your sign-in closes, signed in or not: the editor then reads the providers again. |
+| `signIn()` | `auth: "host"` only, optional. Opens your app's own sign-in. The editor offers it as **Sign in** next to an `auth` failure, and and when **Generate** is pressed while only host providers are listed and one is signed out (`connect` fails with `auth`); the words in the field then run once a provider is ready. Return a promise that settles when your sign-in closes, signed in or not: the editor then reads the providers again. |
 
 `pixiful/ai` exports three factories that return definitions:
 
@@ -362,10 +367,10 @@ Your key and preference store. Every method may return a promise.
 | Member | Meaning |
 |---|---|
 | `getKey(providerId)` | The saved key, or `null`. |
-| `setKey(providerId, key, persistence)` | Called after the key passes its check. `persistence` is `"session"` or `"device"`. If it throws, the dialog says the key was accepted but couldn't be saved here (code `unavailable`), and nothing is marked ready. |
+| `setKey(providerId, key, persistence)` | Called after the key passes its check. `persistence` is `"session"` or `"device"`. If it throws, the dialog says the key was accepted but couldn't be saved here (code `unavailable`), and the key isn't used. |
 | `removeKey(providerId)` | Called by Remove in the key dialog. |
 | `persistence` | The choices the key dialog offers; the first is the default. With both, a "Remember on this device" checkbox appears, checked when `"device"` is first. With one, the dialog states how long the key is kept. Default `["session"]`. |
-| `getPreference(name)`, `setPreference(name, value)` | Optional. Non-secret names: `model` (`"<provider>/<model>"`), `notice:<providerId>`, `palette` (`"keep"` or `null`), `ready` (`"1"` after a key first passes its check; read it yourself to pass `ready` next time) and `prompts` (the last 20 prompts sent, as a JSON array of strings). `prompts` holds the person's own words: store it no more durably than keys, or not at all. Without them, preferences last for the life of the editor. |
+| `getPreference(name)`, `setPreference(name, value)` | Optional. Non-secret names: `model` (`"<provider>/<model>"`), `notice:<providerId>`, `palette` (`"keep"` or `null`), `tier:<providerId>` and `prompts` (the last 20 prompts sent, as a JSON array of strings). `prompts` holds the person's own words: store it no more durably than keys, or not at all. Without them, preferences last for the life of the editor. |
 
 The editor holds keys only in memory, inside the connected provider, and drops them when the element is destroyed. They never enter the project, exports, autosave, URLs or `onActivity`.
 
@@ -443,7 +448,6 @@ const storage: AiStorage = {
 
 const editor = await createPixelEditor(container, {
   ai: {
-    ready: localStorage.getItem(prefix + "ready") === "1",   // a key was checked here before
     load: async () => {
       const { pixelLab, openAi, gemini } = await import("pixiful/ai");
       return { providers: [pixelLab(), openAi(), gemini()], storage };
@@ -471,7 +475,6 @@ const myLab: AiProviderDefinition = {
 };
 
 await createPixelEditor(container, { ai: {
-  ready: !!account.key(),
   providers: [myLab],                                           // or () => (account.key() ? [myLab] : []) to hide AI while signed out
   onActivity: (e) => { if (e.type === "error" && e.code === "auth") account.markRejected(); },
 } });
@@ -514,7 +517,6 @@ const studio: AiProviderDefinition = {
 
 await createPixelEditor(container, {
   ai: {
-    ready: true,                               // a host provider: Generate shows at start-up
     providers: [studio],
     allow: { scopes: ["create", "selection"], commit: ["new-layer"], actions: false },
     notice: false,                             // your app already showed its own terms

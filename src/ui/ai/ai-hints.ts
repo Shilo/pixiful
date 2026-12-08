@@ -39,8 +39,8 @@ export function remember(history: readonly SentPrompt[], prompt: string, scope: 
 const money = (usd: number): string => (usd < 1 ? `${Math.max(1, Math.round(usd * 100))}¢` : `$${usd.toFixed(2)}`);
 
 /**
- * Every price in one format (ruling 11): "≈ 1¢", "≈ 8–15¢", "≈ $1.20", with a no-break space so
- * it never breaks across lines. A count of PixelLab generations is converted at its documented
+ * Every price in one format (ruling 11): "1¢", "8–15¢", "$1.20", with no "≈" (the owner's call,
+ * 8 December 2026: prices are shown muted instead). A count of PixelLab generations is converted at its documented
  * rate once a plan's are spent, $0.005–0.01 each (docs/research/ai/pixellab-api.md). A host's own
  * label is shown as it is; null without an amount. `times` multiplies a run in parts; `top` scales
  * only the upper end (a run billed by its frames that makes fewer than the most it can).
@@ -52,18 +52,18 @@ export function price(costLabel: string | undefined, hint: string | undefined, t
   const range = usd ? [+usd[1]!, +(usd[2] ?? usd[1]!)] : gen ? [+gen[1]! * 0.005, +(gen[2] ?? gen[1]!) * 0.01] : null;
   if (!range) return null;
   const [a, b] = [range[0]!, Math.max(range[0]!, range[1]! * top)].map((v) => money(v * times)) as [string, string];
-  return `≈ ${a === b ? a : a.endsWith("¢") && b.endsWith("¢") ? `${a.slice(0, -1)}–${b}` : `${a}–${b}`}`;
+  return `${a === b ? a : a.endsWith("¢") && b.endsWith("¢") ? `${a.slice(0, -1)}–${b}` : `${a}–${b}`}`;
 }
 
 /**
  * What a run cost, as the provider reported it: "0.6¢" (a tenth of a cent under 10¢), "12¢", "$1.20",
- * "≈ 0.6¢" when estimated, or its units ("3 generations"); null when nothing was reported.
+ * the same when estimated, or its units ("3 generations"); null when nothing was reported.
  */
 export function spent(cost: { usd?: number; units?: { amount: number; unit: string }; estimated?: boolean } | undefined): string | null {
   if (typeof cost?.usd === "number") {
     const c = cost.usd * 100;
     const text = cost.usd >= 1 ? `$${cost.usd.toFixed(2)}` : c < 10 ? `${String(Math.max(0.1, Math.round(c * 10) / 10))}¢` : `${Math.round(c)}¢`;
-    return cost.estimated ? `≈ ${text}` : text;
+    return text;
   }
   return cost?.units ? `${cost.units.amount} ${cost.units.unit}` : null;
 }

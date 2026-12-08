@@ -109,7 +109,7 @@ test.describe("accessibility", () => {
       expect(r.violations.map((v) => `${where}: ${v.id} :: ${v.nodes.slice(0, 3).map((n) => n.target.join(" ") + " " + (n.any[0]?.message ?? "")).join(" || ")}`)).toEqual([]);
     };
     await openGenerateRow(page);
-    await expect(ed.getByRole("dialog", { name: "Generate with AI" })).toBeVisible();
+    await expect(ed.getByRole("dialog", { name: "AI providers" })).toBeVisible();
     await check("setup");
     await setUpKey(page, "PixelLab", "pl-test-a11y-0000");
     await check("idle");

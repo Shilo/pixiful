@@ -120,7 +120,7 @@ export class AiRuntime {
   readonly busy: boolean;
   definitions(): readonly AiProviderDefinition[];          // options.providers resolved now; a throw or non-array → []; entries without a string id and label, a bad id or an unknown auth hidden
   hasKey(def: AiProviderDefinition): Promise<boolean>;     // auth "host" or "none" → true
-  saveKey(def: AiProviderDefinition, key: string, persistence: AiKeyPersistence): Promise<AiAccount | void>; // connect(key) + verify({ signal, fetch }), store on success, set preference "ready" = "1"; throws AiFailure (a throwing storage.setKey → "unavailable", "… accepted the key, but Pixiful couldn't save it here.")
+  saveKey(def: AiProviderDefinition, key: string, persistence: AiKeyPersistence): Promise<AiAccount | void>; // connect(key) + verify({ signal, fetch }), store on success (no "ready" preference since 8 December 2026); throws AiFailure (a throwing storage.setKey → "unavailable", "… accepted the key, but Pixiful couldn't save it here.")
   removeKey(def: AiProviderDefinition): Promise<void>;
   account(def: AiProviderDefinition): Promise<AiAccount | void>;  // verify with the saved key
   models(def: AiProviderDefinition): Promise<readonly AiModelInfo[]>; // provider.models({ signal, fetch }), unknown enum values hidden (known()), allow.model applied

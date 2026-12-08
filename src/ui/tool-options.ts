@@ -218,7 +218,7 @@ export function toggleToolsPopover(ws: Workspace, anchor: HTMLElement): void {
 
 export function openToolsPopover(ws: Workspace, anchor: HTMLElement): void {
   const box = h("div", { class: "tools-pop", role: "toolbar", "aria-label": "Tools" });
-  for (const t of (ws.aiTool.shown ? [...TOOLS, AI_TOOL] : TOOLS).filter((x) => ws.editor.toolAllowed(x === AI_TOOL ? "select" : x.id))) {
+  for (const t of (AiTool.aiVisible(ws) ? [...TOOLS, AI_TOOL] : TOOLS).filter((x) => ws.editor.toolAllowed(x === AI_TOOL ? "select" : x.id))) {
     box.append(h("button", {
       type: "button",
       "aria-label": t.name,
