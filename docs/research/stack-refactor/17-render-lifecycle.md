@@ -188,6 +188,33 @@ After the promotion above, WebKit's cold mount was still 1.23× the pre-refactor
 - **Real Safari.** On macOS and iOS frames come every 8–17 ms rather than Playwright's 30 ms, so the promotion runs about 60–70 ms after the first paint (one frame plus the 50 ms timer), not 130 ms. Safari's context creation and canvas costs were not measured; they need a Mac or an iPhone. If a Safari release adds `requestIdleCallback`, `browserIdle` uses it with no change.
 - **Decision:** keep the schedule. The 50 ms fallback stays for engines without `requestIdleCallback`.
 
+## Canvas 2D, round 3 consolidation
+
+Three changes to `canvas2d.ts` merged separately: the WebKit rule above (a new view's underlay painted on the screen, cached from its second frame), freeing scratch canvases at once for Safari, and the `lean` WebGL 2 stand-in ([18](18-before-after.md#blank-editor-gpu-memory)). Reviewed together:
+
+- **Redundant.** The lean stand-in had its own frame path: the new-view direct paint again, plus a column-pass canvas made and freed every frame. A lean frame is now a new-view frame that never caches. The underlay goes on the screen, and the exact strips are drawn on the screen without the screen-sized `exact` cache, through the one kept column canvas. Lean frames record their view, so the first frame after lean ends is that view's second frame and caches it.
+- **Exactness.** Lean frames use the strips wherever the cached path does (fitted documents up to 128 × 128), with the same grid and hairline rounding.
+- **A stroke on the stand-in.** The promotion waits for a gesture's end, so a stroke started before it drew every frame lean and repainted the shadow and checker each time. The lifecycle now ends lean whenever the promotion does not happen at once (a gesture, a refusal, a park). An unpromoted stand-in then builds its caches as before.
+- **No problem found.** No freed scratch canvas is used after it is zeroed: each is dropped or replaced in the same step. The new top-canvas bitmap on a GPU takeover is followed by that adoption's frame in the same task, which clears the vector layer. `READ_SCREEN` reads that layer over the GPU canvas. The e2e suites below pass.
+- **Merge leftover.** The merged lean unit test used a helper the WebKit change had removed, so the tip failed typecheck.
+
+**Promotion timing.** The first frame to WebGL 2, mount-cold `gpuMs − readyMs`, interleaved (`bench/results/r3-c2d/`). r3-pre is the tip without lean. The host was 45–85% busy with other sessions' work.
+
+| Engine, document | Rounds | r2-defer | r3-pre | tip | this | this / tip [95% CI] |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Chromium `--gpu hardware`, 256 | 10 | 15.8 ms | 15.0 | 15.5 | 15.6 | 1.03 [0.91, 1.10] |
+| Firefox headed, 32 | 8 | 57.6 | 55.3 | 56.4 | 57.4 | 1.01 [0.90, 1.14] |
+| Firefox headed, 256 | 8 | 51.9 | 54.2 | 58.4 | 53.6 | 0.95 [0.76, 0.99] |
+| WebKit, 32 | 10 | 142.5 | 158.0 | 139.5 | 144.1 | 1.05 [1.00, 1.08] |
+| WebKit, 32 (rerun, tip and this only) | 16 | | | 149.9 | 149.7 | 0.99 [0.95, 1.06] |
+| WebKit, 256 | 10 | 137.4 | 157.1 | 151.6 | 147.4 | 0.97 [0.91, 1.03] |
+
+Lean did not delay the promotion in any engine, and this change did not either. The roughly 50 ms seen before came from 4 runs in a headless page whose idle time came late. WebKit with a 32 × 32 document points the other way (r3-pre / tip 1.13 [0.99, 1.25], not significant). No underlay cache was added for lean frames.
+
+**GPU memory** (`gpu-dump.mjs`, 1440 × 900, WebGL 2, 3 runs, medians): blank 69.3 → 69.0 MiB, HD 78.6 → 78.0 MiB. Shared images are the same (16.2 and 21.7 MiB).
+
+Size: the editor chunk is 126 B gzip smaller (100.85 KiB; first interaction 124.27 KiB).
+
 ## Not done
 
 - Phone measurements: no real devices.
