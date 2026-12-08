@@ -634,6 +634,12 @@ export class Editor {
 
   // ------------------------------------------------------------------ pointer
 
+  /** True when the canvas shows a brush cursor (the footprint preview) for the current tool. */
+  get brushCursor(): boolean {
+    const t = this.tool;
+    return this.hostTool === null && t !== "hand" && t !== "move" && t !== "select";
+  }
+
   /** Footprint offsets of the current paint tool, for cursor preview. */
   footprint(): Array<[number, number]> | null {
     if (this.tool === "pencil") return brushFootprint(this.settings.size, this.settings.shape);

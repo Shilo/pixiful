@@ -282,7 +282,7 @@ export class VectorPass {
   private drawCursor(ctx: CanvasRenderingContext2D, v: VectorView): void {
     const ed = this.editor;
     const h = this.cursorCell(v, performance.now());
-    if (!h || ed.hostTool !== null || ed.tool === "hand" || ed.tool === "move" || ed.tool === "select") return;
+    if (!h || !ed.brushCursor) return;
     const sourceFootprint = ed.footprint();
     if (!sourceFootprint) return;
     const fp = ed.displayReflection ? sourceFootprint.map(([dx, dy]) => [ed.rasterDeltaX(dx), dy] as const) : sourceFootprint;

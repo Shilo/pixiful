@@ -363,7 +363,7 @@ Round-2 fixes for the regressions above, each measured against the frozen round-
 - Once editing stops, the buffers above the cels are back to the before build's single composite on one-frame documents (285.6 against 285.5 MiB at 4K), and one prefetched frame more on animations (+7.9 MiB at HD, +31.6 MiB at 4K).
 - With the same 2 s idle as the round-1 table, the two-frame documents already show the saving (the frame step releases the cache); the one-frame document's toggle came less than 5 s after its stroke, so the cache was still held there and freed by the end.
 - "After open" and "after a stroke" are unchanged: the cache is kept for the first strokes, so peak memory while drawing is unchanged.
-- GPU memory did not change (within ±6 MiB between runs). The rest of the gap to the before build is the WebGL 2 art texture (31.6 MiB at 4K) and the blank editor's extra 12 MiB, below.
+- GPU memory did not change (within ±6 MiB between runs). The rest of the gap to the before build is the WebGL 2 art texture (31.6 MiB at 4K) and the blank editor's extra 12 MiB (below, and itemized in "Blank editor GPU memory").
 
 **Speed paths that use the caches** (6 interleaved rounds, `final` vs `final` (A/A) vs fixed; ratios fixed / final with 95% CI, WebGL 2):
 
@@ -404,12 +404,7 @@ Buffers in the same phone setting (MiB above the blank editor, `--mobile --devic
 - At 2 GiB and below the caches are skipped for frames over the budget: 63 MiB less on a 4K animation, at the price of the frame steps the prefetch made fast (back to the cost without prefetch). Strokes there composite every layer in the changed rectangle, like the stroke after a pause above.
 - The 4× CPU throttling slows only the main thread; real phones' memory limits and their behavior under memory pressure were not measured ([16](16-round-2-plan.md)).
 
-**The blank editor's extra 12 MiB of video memory.** Reproduced: 50.4 MiB for the GPU process with a blank before-build editor, 62.9 with WebGL 2 and 62.0 with Canvas 2D in the after build. Both after-build backends hold two more stage-sized surfaces than the before build's single opaque 2D canvas, about 4.9 MiB each at 1440 × 900:
-
-- WebGL 2: the GL canvas's drawing buffer plus the transparent 2D vector canvas above it.
-- Canvas 2D: the `base` canvas and the strip canvases (`exact`, 1440 × 900, and `inter`, 1440 × 32), which a blank editor already allocates at its fitted, fractional zoom.
-
-Zeroing those canvases afterwards did not lower the counter (Chromium keeps freed GPU memory pooled), so the attribution is by size, not by subtraction. The WebGL 2 context attributes are already minimal (`antialias: false`, `depth: false`, `stencil: false`, `preserveDrawingBuffer: false`), so there is no one-line attribute change to make; `webgl2.ts` was not changed. Suggested to the backends' owner: create the Canvas 2D strip canvases only when a strip draw first needs them and size `base` lazily, and on WebGL 2 keep the vector canvas at 0 × 0 until something vector-drawn is shown; confirm each with a build-to-build comparison in fresh browsers.
+**The blank editor's extra 12 MiB of video memory.** Reproduced: 50.4 MiB for the GPU process with a blank before-build editor, 62.9 with WebGL 2 and 62.0 with Canvas 2D in the after build. Chromium's memory dumps later itemized it ("Blank editor GPU memory", below): on WebGL 2 it is the GL canvas's two drawing buffers, which any GPU canvas has, and on Canvas 2D the screen-sized `base` and strip caches. Both stay.
 
 ### 4K GIF open
 
@@ -544,11 +539,65 @@ The memory section above attributes the blank after-build editor's extra 12 MiB 
 | merged, Canvas 2D (without the tried change) | 62.1 (62.1, 62.1, 62.0) | 29.4 (29.4, 50.2, 29.3) |
 | tried, Canvas 2D | 72.2 (72.2, 72.0, 72.2) | 29.9 (29.9, 29.6, 29.9) |
 
-- **WebGL 2:** the 0 × 0 vector canvas did not lower the GPU process's memory (62.9 → 63.5 MiB). So the vector canvas is not where that memory goes.
+- **WebGL 2:** the 0 × 0 vector canvas did not lower the GPU process's memory (62.9 → 63.5 MiB). This did not mean the vector canvas holds no memory: the dumps in the next section show what freeing it costs elsewhere.
 - **Canvas 2D:** the smaller caches raised it by 10 MiB, steadily across runs. A likely explanation is that Chromium accelerates offscreen 2D canvases of these smaller sizes but not screen-sized ones. That was not confirmed.
 - **Renderer private bytes** are bimodal (about 29 or 47–52 MiB, whatever the build), so they show nothing either way.
 
-Both changes were reverted. The blank editor's extra GPU memory is therefore not explained by surface size alone, and finding it needs Chromium's own memory dumps (`chrome://tracing` with the `memory-infra` category) rather than counter differences.
+Both changes were reverted. Chromium's memory dumps later explained the WebGL 2 result (next section): the counter keeps freed video memory, and once the vector canvas has no bitmap, the browser rasterizes the editor's interface into GPU tiles, which cost more than the canvas did. The Canvas 2D result was not dumped again.
+
+### Blank editor GPU memory
+
+Results: `bench/results/regressions/blank-surfaces/` (the driver `gpu-dump.mjs` and `gpu-dump-summary.mjs`). Setup: as above (1440 × 900, Playwright's Chromium headless, `--gpu hardware`: ANGLE on D3D11, Skia Graphite on Dawn), a fresh browser per run. After the mount (and the HD document when there is one) and 1.5 s, the driver reads the Windows counter as before, then has Chromium dump its own memory accounting: CDP `Tracing.start` with `disabled-by-default-memory-infra`, then `Tracing.requestMemoryDump` at the detailed level. Each canvas, WebGL drawing buffer, compositor tile and GPU texture is a "shared image" in the GPU process, listed with its size, format and a label naming its owner (`CanvasResourceRaster`, `WebGLDrawingBuffer`, `GpuRasterTile`). The dump has no `gpu/gl` entry on this setup; ANGLE's own allocations are not itemized. `SystemInfo.getInfo` reports the GPU and driver but no memory, so it was not used. Repeated dumps of the same build agreed to within 0.1 MiB for the dumps and 0.4 MiB for the counter, except one HD run of the fix (below).
+
+MiB, blank editor (32 × 32, fitted at zoom 24.1) unless marked; "shared images" is the GPU process's total, which the next three columns are part of:
+
+| Build | Counter (GPU process dedicated) | Shared images | 2D canvases | WebGL drawing buffer | Transfer buffers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| before | 50.1 | 11.3 | 9.9 (the stage canvas: 2 buffers) | | 2.3 |
+| before, after 20 hover moves | 50.2 | 11.3 | 9.9 | | 4.3 |
+| final, WebGL 2 | 62.9 | 21.4 | 9.9 (vector canvas: 2) | 9.9 (2 buffers) | 3.4 |
+| final, Canvas 2D | 62.1 | 21.6 | 20.0 (stage 2, `base` 1, `exact` 1, `inter`) | | 2.3 |
+| r2, WebGL 2 | 57.6 | 16.5 | 4.9 (vector canvas: 1) | 9.9 | 3.4 |
+| r2, WebGL 2, after 20 hover moves | 62.9 | 21.2 | 9.9 (vector canvas: 2) | 9.9 | 3.4 |
+| tip (`53b6771`), WebGL 2 | 80.1 | 26.1 | 14.8 (vector canvas: 3) | 9.9 | 5.4 |
+| tip, Canvas 2D | 62.0 | 21.6 | 20.0 | | 2.3 |
+| fixed, WebGL 2 | 69.3 | 16.2 | 4.9 (vector canvas: 1) | 9.9 | 5.4 |
+| fixed, Canvas 2D | 61.7 | 21.4 | 20.0 | | 2.3 |
+| before, HD 1920 × 1080 | 60.4 | 19.8 | 17.8 | | 11.3 |
+| final, WebGL 2, HD | 77.3 | 26.7 | 9.9 | 14.8 (with the art texture) | 11.3 |
+| r2, WebGL 2, HD | 71.9 | 21.8 | 4.9 | 14.8 | 11.3 |
+| tip, WebGL 2, HD | 97.7 | 36.6 | 14.8 | 14.8 | 21.3 |
+| fixed, WebGL 2, HD | 86.8 (86.8, 86.8, 92.5) | 21.7 | 4.9 | 14.8 | 21.3 |
+| tip, Canvas 2D, HD | 72.1 | 24.9 | 22.7 | | 13.3 |
+| fixed, Canvas 2D, HD | 71.8 | 29.7 | 27.7 | | 19.3 |
+
+Every screen-sized surface is 4.94 MiB (1440 × 900 × 4 bytes). GPU raster (Dawn: the compositor's output surface, its depth buffer and the interface's raster tiles, 6.3–9.3 MiB) and the tiles' own memory (1.1–2.2 MiB) were the same in every build.
+
+**What owns the round-1 12 MiB.** On both backends, two screen-sized surfaces, 9.9 MiB, which the dumps name:
+
+- **WebGL 2:** the GL canvas's drawing buffer, a back buffer and one buffer handed to the compositor (`RGBX_8888`, so `alpha: false` holds). With `preserveDrawingBuffer: false` this pair is what any WebGL canvas holds: the compositor shows one buffer while the next frame is drawn into the other. The context asks for no antialiasing, depth or stencil buffers, and none were allocated. The transparent vector canvas above it holds two buffers once it has been redrawn, like the before build's single stage canvas (r2 after hover moves). So the after build has one canvas more than the before build, and that canvas is the GPU one. This is inherent to drawing with WebGL 2 under a 2D overlay, and it stays. The art texture is not part of it: 32 × 32 on a blank editor, and 7.9 MiB with the HD document, in the WebGL column of the HD rows.
+- **Canvas 2D:** the `base` cache (the bed, shadow and checker, repainted only when the view changes) and the `exact` strip cache (the artwork at fractional zoom), one screen-sized buffer each, plus the 1440 × 32 `inter` strip. These caches are what make Canvas 2D frames cheap ([10](10-render-seam.md), [17](17-render-lifecycle.md)), so they stay.
+- The rest of the counter's difference, 1–3 MiB, is the WebGL context's command and transfer buffers and memory the dumps do not itemize.
+
+**Why the round-1 attempts did not move the counter.** The counter is a high-water mark, not live memory. Creating two 1440 × 900 canvases, drawing them and freeing them (`width = 0`) left the counter at 73.3 MiB, against 73.1 when they were kept, although the dump showed both freed. Chromium on Windows keeps freed video memory in its GPU process. And a vector canvas set to 0 × 0 in place freed its two buffers, but the counter rose 18 MiB: without a canvas layer over the stage, the browser rasterized the editor's interface into GPU tiles (7 tiles of 736 × 256 and 3 of 896 × 256), and Skia Graphite added a 4 MiB text atlas and 9 MiB of multisample buffers for them. Freeing the vector canvas trades 9.9 MiB of buffers for more raster memory.
+
+**A new 17 MiB in the round-2 tip.** Since `ec25589` (WebGL 2 promoted after the mount's first frame), a blank WebGL 2 editor reads 80.1 MiB, 17 MiB above final and 23 above r2. That memory belongs to the Canvas 2D stand-in that draws until the promotion:
+
+- It drew three frames before the promotion (at 99, 111 and 114 ms after the mount, in a logged build), so it allocated its `base` and `exact` caches. They were freed with the stand-in, but stayed in the counter: with the promotion delayed by 5 s, the counter read 62.1 MiB before the promotion and 80.5 after; with a stand-in drawing without its caches, 51.2 (the before build's 50.1) and 69.7.
+- The stand-in drew opaque frames on the top canvas, which became the vector layer. It kept three screen-sized buffers (14.8 MiB, live) where r2's vector canvas had one.
+- Also new at the tip: after the HD document opened, the WebGL context's transfer buffer was 16 MiB, where final's and r2's were 8 MiB (renderer and GPU process shared memory, not video memory). Whether the stand-in causes it was not found.
+
+**Fix** (`canvas2d.ts`, `viewport.ts`, and two lines in `lifecycle.ts`):
+
+- The stand-in is `lean`: it draws each frame straight onto the top canvas, the strips through a strip-tall pass that it frees after the frame, and allocates no `base` or `exact` cache. The lifecycle sets this only for the stand-in it creates at mount, and clears it when the promotion does not happen (refused, or the editor was parked), so a Canvas 2D backend that stays builds its caches on its next frame. Every other Canvas 2D backend (forced, after a loss, parked, a screen too large) is unchanged.
+- When a GPU backend takes over the top canvas, the viewport gives it a new bitmap, even at the same size. Chromium then drops the buffers Canvas 2D presented on it, and the clear in the same frame gives the vector layer one buffer again. In place, this frees 9.9 MiB of live memory (shared images 26.1 → 16.2 MiB). It does not lower the counter, because those buffers were already allocated.
+
+Results: the blank WebGL 2 editor 80.1 → 69.3 MiB, the HD document 97.7 → 86.8 MiB. Canvas 2D is unchanged (62.0 → 61.7 MiB blank, 72.1 → 71.8 HD). The fix is still 12–15 MiB above r2 (57.6 blank, 71.9 HD): the counter keeps the vector canvas's extra buffers, which are freed only after the stand-in has drawn them, and the HD document's transfer buffer stays at 16 MiB. Removing the first needs the stand-in to present fewer frames, or none, before the promotion. Those are in the promotion's timing, which is being changed separately, so it was left alone.
+
+- The lean stand-in repaints the shadow and checker on each of its frames instead of blitting a cache. In a small sample, the promotion came about 50 ms later (from the stand-in's first frame to WebGL 2: median 476 ms at the tip, 402–550; 529 ms with the fix, 470–583; 4 runs each, waiting for idle time in a headless browser). This was not tested for significance. The stand-in's picture is the same either way.
+- `mountEditor`'s renderer check in `bench/browser/variants/ui/_editor.mjs` runs before the promotion is certain to have happened, so `--renderer webgl2` in `ui-hd-memory.mjs` can fail at the tip. It failed in about half the runs with the fix, which promotes later. `gpu-dump.mjs` mounts on `auto` and waits for WebGL 2 instead. `ui-hd-memory.mjs` was not changed.
+- Single runs of a forced Canvas 2D HD editor differed by one stage-canvas buffer (4.9 MiB of live memory) between the tip and the fix, while the counter matched (72.1 and 71.8 MiB). The fix does not touch forced Canvas 2D, so this is most likely frame timing.
+- Measured on Windows only. The counter's behavior with freed memory is that of this driver and Chromium on D3D11. The dumps' sizes are allocations, which other platforms share.
 
 ### Pointer-move dispatch
 
@@ -943,7 +992,7 @@ Medians of the mount call to the first frame (`ready`) and to the first GPU fram
 - **Decided now that round 1 could not:** the desktop pan (13–20% less work per frame than before), the tool switch (script unchanged, frame work −59%), the 4K PNG open (−8%), and, for the backends, GPU pans (24–33% less work than Canvas 2D) and WebGPU's stroke cost (10–20% above WebGL 2).
 - **Fixed regressions confirmed:** WebGL 2 warm mount and first input (now faster than before), the phone's 4K stroke dispatch (1.43 → 1.02–1.06 against before), and the phone pan's dispatch (equivalent to before).
 - **Still slower than before:**
-  - Pointer-move dispatch, by about 10 µs per move on desktop (1.12, control-normalized 2.73 against 2.14).
+  - Pointer-move dispatch, by about 10 µs per move on desktop (1.12, control-normalized 2.73 against 2.14). Since attributed to the render caches' document listeners and the predicted cursor, whose cost was halved ([Pointer-move dispatch, round 3](#pointer-move-dispatch-round-3)).
   - The frame work after a layer visibility toggle (+23%; the toggle is cheaper in total).
   - The phone pan's work per frame at 6× on 4K (+19%).
   - In Firefox and WebKit, the cold mount: the WebGL 2 context creation. Since fixed in Firefox by creating it after the first frame ([Firefox and WebKit cold mount](#firefox-and-webkit-cold-mount)), and in WebKit by also painting the Canvas 2D stand-in's underlay straight onto the screen ([round 3](#webkit-cold-mount-round-3)).
@@ -1118,3 +1167,122 @@ With four variants and 5 rounds no pan row passes Holm (p 0.07), but every round
 - Cold mount, warm first input and the 4K stroke dispatch match `r3-device`; the dispatch regression per move (60–70 µs here) remains, as described above.
 
 **Desktop** (Chromium `--gpu hardware`, RTX 3070 Ti, `r3-phone` against the tip before the fixes, 14:14–14:16; 5 rounds for the opens, 4 for the frames): open GIF 2160 0.84 [0.79, 0.98] (95 → 79 ms, n.s. after Holm, 4 of 5 rounds faster), open PNG 2160 0.89 [0.76, 1.05] (n.s.), WebGL 2 stroke at 2160 1.01 [0.96, 1.04] (n.s.), WebGL 2 pan at 2160 1.03 [0.97, 1.03] (n.s.). No desktop regression. Raw runs in `bench/results/desktop-r3-phone/`.
+
+## Pointer-move dispatch, round 3
+
+Round 2 left a pencil move on 64 × 64 about 10 µs slower than `ca0823c` (control-normalized 2.73 against 2.14). About a third of that was put on the predicted brush cursor, and the rest was called "not attributable". This round asked what the remaining cost really is, and whether it can be removed without losing the predicted cursor, exact rendering or coalesced events.
+
+### Method
+
+`bench/browser/ui-dispatch-knockout.mjs` keeps the timing of `ui-dispatch-control.mjs` (one move per frame, a control dispatch, then the real move, 10%-trimmed means), but compares conditions inside one page. Each pencil stroke runs one condition, a knockout or a swap of one piece of per-move work, applied on the live page: a document listener removed, `PointerEvent.prototype.getPredictedEvents` removed or replaced, an instance method replaced. Strokes run in a shuffled order, several per condition, and every page has an A/A row (`none2`). Separate ablation builds, as in rounds 1 and 2, add page-to-page and build-to-build noise of about ±0.1–0.2 control units, as large as the effects being looked for. In one page the A/A rows stayed within 0.2 µs in two runs, and −1.7 and −2.0 µs in two busier ones. `bench/browser/ui-rect-probe.mjs` times single DOM calls right after an animation frame. Same machine and browser as round 2 (Chromium 159 headless with `--gpu hardware`), shared with other benchmarks under a lock; the host was busier than in the round 2 campaign (control dispatch 25 µs instead of 19 µs).
+
+### The cause: cold code after each frame, and two features
+
+**Per-move work runs cold.** The same strokes with the moves dispatched back to back (`--hot`, no frames in between) take 5.0 µs per move in `ca0823c` and 4.5 µs in the tip: the handlers do the same amount of work. One move per frame, they take 50 and 59 µs. Between two moves, each frame runs the renderer, style, layout and paint, and the move's code and data are no longer in the CPU's caches. Every distinct function, object and native call on the move's path then costs microseconds rather than tenths. Measured right after a frame, in both builds alike:
+
+| Call right after a frame | `ca0823c` | Tip |
+| --- | ---: | ---: |
+| An empty callback (timer overhead) | 2.7 µs | 2.5 µs |
+| `canvas.getAttribute("width")` | 6.4–7.1 µs | 6.7–7.2 µs |
+| `canvas.getBoundingClientRect()` | 12.7–12.9 µs | 12.4–12.5 µs |
+| `document.body.getBoundingClientRect()` | 14.2–14.6 µs | 13.7–14.1 µs |
+| A bare `div`'s `getBoundingClientRect()` | 12.7–13.4 µs | 12.8–13.4 µs |
+| The canvas rect, 20 reads in a row, per read | 1.2 µs | 1.2 µs |
+
+The first rect read costs the same on the body and on an unrelated `div`, so it is not a layout that the editor leaves dirty: it is the first native call after the frame. This is why sampled profiles and separate builds never added up. A function that costs 0.1 µs in a tight loop costs several microseconds on a move.
+
+**Two additions account for the whole gap.** In-page knockouts on the tip, 6 rounds of 6 strokes per condition (`ca0823c` in the same run):
+
+| Build, condition | Move / control [min, max] | Δ per move against none |
+| --- | --- | ---: |
+| `ca0823c`, none | 1.91 [1.89, 2.02] | |
+| `ca0823c`, no prediction or coalesced calls (only the coalesced call exists there) | 1.88 [1.82, 1.93] | −1.6 µs |
+| Tip, none | 2.29 [2.26, 2.32] | |
+| Tip, A/A | 2.28 [2.25, 2.33] | +0.2 µs |
+| Tip, without the compositor's and the frame source's document listeners | 2.14 [2.10, 2.19] | −3.8 µs |
+| Tip, without the prediction and coalesced calls | 2.12 [2.04, 2.14] | −5.1 µs |
+| Tip, without both | 1.94 [1.89, 1.96] | −8.8 µs |
+
+- The two document listeners (the compositor's tile invalidation and the frame source's prefetch invalidation): 3.8–5.8 µs per move over three runs.
+- The predicted cursor's `getPredictedEvents()` call: 5.3 µs by itself in a second run, with the coalesced call at 1.8 µs against an A/A of 1.7 µs. Replacing the native call with a JavaScript function that returns `[]` (the ablation used in round 2's review) keeps a call on the path and removes most of its cost; see "Review".
+- With both removed, the tip is at `ca0823c`'s level (1.94 against 1.88–1.91). Nothing else is left to attribute.
+
+**One subscription for the two listeners does not help.** Replacing them in the page with one listener that calls both measured 2.32 against 2.30 (+0.1 µs). A build with the frame source forwarding the document's changes to the compositor (`Compositor(doc, false)`) measured 2.55 [2.47, 2.66] against the tip's 2.55 [2.47, 2.71] in 8 interleaved rounds of `ui-dispatch-control.mjs`. The cost is the cold work inside them (a cel lookup by a new key string, a `WeakMap` lookup, a `Map` delete), not the number of listeners, and that work is what keeps the compositor's tile summaries and the prefetched frames correct. It was not kept, as in round 2.
+
+### The predicted cursor, optimized
+
+The synthetic events of the benchmarks carry no predictions, so the measurements above only pay for the call. With real input, every move also converted the prediction, made a new prediction object, and called `clearTimeout` and `setTimeout` to settle the cursor once the pointer stops. The `predictfake` condition makes `getPredictedEvents()` return one event 20 CSS px ahead, so the whole path runs. Changes (`src/ui/render/input.ts`, `src/ui/viewport.ts`, `Editor.brushCursor`):
+
+- Only tools that show a brush cursor read the predicted events: Hand, Move, Select and host tools skip the call. `Editor.brushCursor` is shared with the cursor drawing, so the two cannot disagree.
+- Only the last predicted event is read (`at(-1)`).
+- A prediction of the hovered cell counts as none: the cursor would be drawn there anyway, so nothing is passed on.
+- One settle timer instead of a `clearTimeout` and `setTimeout` per move: when it fires while predictions continue, it waits again for the rest of the time.
+
+`pred1` also removed the per-move allocations (the prediction kept in place, the conversion inlined). It measured the same as `pred2`, which keeps them, and cost 65 more bytes, so the shipped version (`r3-pointer`) keeps the allocations. 5 rounds of 4 strokes per condition at 1×:
+
+| Build | No prediction call | Empty predictions (benchmark events) | One predicted event per move | Cursor's cost, one event per move |
+| --- | --- | --- | --- | ---: |
+| Tip | 2.18 | 2.41 | 2.81 | 16.4 µs (0.63 units) |
+| `pred1` (no allocations) | 2.18 | 2.35 | 2.51 | 5.3 µs (0.33) |
+| `pred2` (= `r3-pointer`'s approach) | 2.14 | 2.33 | 2.49 | 7.8 µs (0.35) |
+
+Throttled (3 rounds of 3 strokes; the control drifted between pages, so read the ratios): at 4× the cursor's cost with one predicted event per move is 1.08 control units in the tip, 0.55 in `pred1` and 0.77 in `pred2`; at 6×, 0.45, 0.39 and 0.35. In microseconds that is about 80 µs per move at 4× in the tip.
+
+### Before and after
+
+The shipped build (`r3-pointer`) against `ca0823c` and r2, interleaved in one run. First `ui-dispatch-control.mjs`, 10 rounds of 840 moves:
+
+| Build | Control | Move | Move / control [min, max] |
+| --- | ---: | ---: | --- |
+| `ca0823c` | 36.7 µs | 74.6 µs | 2.09 [2.03, 2.20] |
+| r2 | 35.1 µs | 91.0 µs | 2.63 [2.52, 2.70] |
+| `r3-pointer` | 34.8 µs | 88.7 µs | 2.55 [2.47, 2.59] |
+
+Then the knockout script, 5 rounds of 4 strokes per condition at 1×. "Off" removes the prediction call, "one event" makes it return one predicted event per move:
+
+| Build | None (benchmark events) | Off | One event | Cursor's cost, one event against off |
+| --- | --- | --- | --- | ---: |
+| `ca0823c` | 2.01 | 1.86 | 1.98 | none (no predicted cursor) |
+| r2 | 2.46 | 2.21 | 2.90 | 19.6 µs |
+| `r3-pointer` | 2.41 | 2.23 | 2.48 | 7.4 µs |
+
+`ca0823c` has no predicted cursor, so its "off" row (−4.0 µs) shows the spread of single conditions at this round count, about ±4 µs. With real predictions, the shipped cursor costs about 8 µs per move instead of r2's 20 µs, in line with the table above. Without predictions (synthetic events, or a browser or device that gives none) `r3-pointer` stays 0.05–0.08 control units below r2, still about 10 µs above `ca0823c`: the two document listeners and the remaining native call. The 4× part of this run was cut off by the lock's time limit; the throttled numbers above are from the earlier run.
+
+### Does the cost touch drawing?
+
+No. The pointer-move handler runs the coalesced samples through `editor.pointerMove` first: the stamps, the pixel event, the compositor and frame-source invalidation and the frame request all happen before `predict()` runs. The prediction changes only which cell the brush cursor overlay is drawn on in the next frame, at the same drawing cost. The handler is a few tens of microseconds in a 16.7 ms frame, so it cannot move the frame in which the stroke is presented unless the main thread is already within microseconds of missing it. The pencil's work in the frame after a move was the same in `ca0823c`, final and r2 (0.38, 0.36, 0.38 ms; round 2 campaign).
+
+So the 10 µs splits in two:
+
+- About half (the two document listeners) is part of drawing: it is what makes the frame cheap. The work per frame of HD and 4K strokes is half of `ca0823c`'s, and the pan's 13–20% lower.
+- About half (the prediction) touches only the cursor and hover dispatch. It does not change stroke latency or the time from paint to present.
+
+### Can users perceive it?
+
+| CPU | Move, `ca0823c` | Move, tip | Difference | Share of a 16.7 ms frame |
+| --- | ---: | ---: | ---: | ---: |
+| 1× | 48–51 µs | 57–63 µs | about 9–13 µs | 0.05–0.08% |
+| 4× | 156–190 µs | 198–268 µs | about 40–80 µs | 0.2–0.5% |
+| 6× | 277–328 µs | 378–518 µs | about 100–190 µs | 0.6–1.1% |
+
+(Throttled rows are from short runs on a busy host; the spread between runs is as large as the difference.) Even at 6× the whole move, not only the difference, is under 4% of a frame. Nobody can perceive this, and it cannot cost a frame. The predicted cursor, in exchange, shows the brush where the pointer will be at the next frame instead of where it was, which is up to one frame (8–16 ms at 120–60 Hz) less visible lag of the cursor.
+
+### Firefox
+
+Firefox 159, 4 rounds of 4 strokes: `ca0823c` 4.44 [3.82, 5.04] move/control, the tip 5.18 [4.82, 5.24] (95 against 136 µs per move). The 20 µs timer leaves the A/A rows at +6 and +9 µs, so only large effects show. Removing the two document listeners gave −3 µs, the prediction and coalesced calls 0 µs (no measurable cost; Firefox's predictions were not checked), both −3.8 µs. Most of Firefox's gap is therefore not in these two features and is not attributed here; the same cold-code effect is the likely reason (more distinct code per move), but this round did not show it in Firefox.
+
+### Review
+
+An independent reviewer (DeepSeek V4.1 Flash through OpenCode, in its own worktree, given the numbers and files but not this analysis) reported:
+
+- **The extra document listeners cost 4–6 µs per move in place, though 0.15 µs in a tight loop.** Agreed; the knockouts above give 3.8–5.8 µs.
+- **The predicted cursor is not a contributor (0.99–1.01).** Disagreed. Its ablation replaced `getPredictedEvents` with a JavaScript function returning `[]`, in separate pages per condition. That keeps a call and measures at a resolution of ±0.1–0.2 units. In one page, removing the call saved 5.3 µs, and with real predictions the tip's cursor costs 16 µs per move.
+- **The amplification (1 µs of code measuring 10–20 µs) could not be isolated.** It is the cold-code effect above: the hot moves take 4.5–5 µs in both builds.
+- **Fix: read the canvas rect once per stroke**, dropping it on a scroll, a window resize or a canvas resize. It measured 2.27 and 2.39 against r2's 2.56 and 2.65. Its saving is real: the first rect read after a frame costs about 12 µs. Its stated reason is not: the read costs the same on the body and on an unrelated `div`, so it is not "a style and layout flush made dirty by the frame's own writes". Not kept: the canvas can move without a scroll or a resize event (a host inserting content above the editor, a transform or a layout change in an ancestor, a dock that moves the stage without resizing it), and every later sample of the stroke would then paint at an offset. It offsets the regression rather than removing it, and it gives up exact placement for a cost nobody perceives.
+
+### Verdict
+
+- The pointer-move difference against `ca0823c` is fully attributed: the render caches' two document listeners (about half) and the predicted cursor (about half), each costing far more on a move than in a loop because the move's code runs cold after every frame.
+- The predicted cursor is kept and now costs about half as much per move with real input (16 → 5–8 µs at 1×); a prediction on the hovered cell and tools without a brush cursor cost nothing beyond a field check.
+- Recommendation: keep both. The listeners are what halves the stroke's frame work. The cursor buys up to a frame of visible lag for 5–8 µs per move at 1×, about 40 µs at 4× and 60 µs at 6×: under 0.4% of a frame on a low-end phone.
+- Bundle: the first interaction grows by 67 bytes gzip (132,101 → 132,168 B; the tip was already 5 B over the 129.00 KiB target).
