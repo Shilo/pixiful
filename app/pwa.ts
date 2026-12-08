@@ -44,6 +44,16 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   return Promise.race([promise, new Promise<undefined>((resolve) => setTimeout(resolve, ms))]);
 }
 
+/**
+ * True when a `controllerchange` means a newer build took over this page. A page opened while the
+ * first install was activating is claimed by that same worker, and WebKit (Linux, CI) can set
+ * `controller` a task before it dispatches `controllerchange`, so a page that read the controller in
+ * between saw itself as controlled at launch and took the late event for an update.
+ */
+export function newerBuildTookOver(atLaunch: ServiceWorker | null, now: ServiceWorker | null): boolean {
+  return !!atLaunch && !!now && now !== atLaunch;
+}
+
 /** A second update reload within a minute means the last one did not take: never loop. */
 function markReload(): boolean {
   try {
@@ -123,7 +133,8 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
   const detail = notice?.querySelector<HTMLElement>("[data-detail]");
   const updateButton = notice?.querySelector<HTMLButtonElement>("[data-action=update]");
   const launchedAt = performance.now();
-  const controlledAtLaunch = !!serviceWorker.controller;
+  /** The worker this page started under (see newerBuildTookOver). */
+  const launchController = serviceWorker.controller;
   /** A newer build took over the worker after this page started: this page runs an older one. */
   let stale = false;
   let registration: ServiceWorkerRegistration | undefined;
@@ -225,7 +236,7 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
   serviceWorker.addEventListener("controllerchange", () => {
     report(serviceWorker.controller);
     // Our own reload follows by itself. Otherwise a newer build took over this older page.
-    if (reloading || !controlledAtLaunch) return;
+    if (reloading || !newerBuildTookOver(launchController, serviceWorker.controller)) return;
     stale = true;
     refresh();
   });
