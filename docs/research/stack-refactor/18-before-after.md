@@ -932,3 +932,72 @@ Medians of the mount call to ready (the first frame) and to the first GPU frame 
 | Element cold mount | 4× | 644 ms | 636 ms | 0.99 [0.97, 1.07] | no significant difference |
 
 Opening Shortcuts with Shift+? (keydown to open dialog, 4× CPU, reference network, 10 fresh pages each): r2 49 ms, round 3 with the chunk prefetched 51 ms, round 3 with the prefetch blocked 163 ms (the open waits for the fetch). Script: a one-off Playwright probe, not in the repository.
+
+## Firefox and WebKit performance suite
+
+7 December 2026, 16:42–18:27 in four benchmark-lock holds, plus the Playwright performance suite in all three engines. Round 2 ran the cold mount, first input, pencil, HD stroke and pan in Firefox and WebKit ([above](#firefox-and-webkit)); this adds the rest: loading and saving, the HD layer toggle, the frame step after idle, the autosave freeze and the tool switch, and a headed Firefox on the real GPU.
+
+### The performance suite in three engines
+
+`test/perf/playwright.config.ts` already listed Firefox and WebKit; the suite ran there but measured little. Changes (`test/perf/perf.spec.ts`):
+
+- **Work time, not frame pacing.** The 1024² × 8 pointer stroke also dispatches 120 pointermoves in the page, one per frame, and times each dispatch with its microtasks and the animation-frame callbacks after it (the editor's draw), from a callback registered before the move to one registered after it. Neither waits for a frame interval or a task. The real-mouse stroke still records frame intervals, and long animation frames where the engine has them (Chromium only; `null` elsewhere).
+- **Whole-millisecond timers.** The e2e server is not cross-origin isolated, so Firefox and WebKit timers step in 1 ms (Chromium 0.1 ms). The micro-benchmarks repeat sub-millisecond work until a sample lasts 5 ms (they read 0 ms before), and the stroke reports means over 120 events as well as percentiles.
+- **History memory** runs in every engine: it was skipped for `performance.memory`, which it never used.
+- Startup records the app's ready mark itself and waits for the paint entry; the project save reports the first save and the warm median. The interaction entry now keeps its undo and work times, which nested writes had never saved.
+
+All 15 tests pass in each engine; nothing is skipped. Per-engine numbers are in the [performance budget](../../performance/performance-budget.md#performance-suite-in-each-engine). The two budgets the suite checks pass everywhere: the 256² × 8 composite (1.5–3.0 ms against 4 ms) and the history cap (4.2 MiB against 32 MiB).
+
+**Playwright's WebKit on Windows is not Safari.** A probe in each engine (Chromium / Firefox / WebKit, medians): a `MessageChannel` message 0 / 0 / 31 ms, a worker round trip 0 / 0 / 15 ms, deflate-raw of 1 MiB on the main thread 43 / 29 / 29 ms, project save of 512² × 4 11 / 12 / 45 ms. Its animation frames arrived 30–350 ms apart. So in WebKit, anything that waits for a frame, a task or a worker measures this port's run loop: frame intervals, "shown" samples, the tool switch's script sample (which ends in a `MessageChannel` task) and the worker-pool saves. Its synchronous dispatch and draw times are usable (pointermove dispatch 0.17 ms mean, draw 0.49 ms). The WebKit project save (45 against 2–3 ms warm) is this latency, not compression. Real Safari needs a Mac.
+
+### Method
+
+- Same machine as the round-2 campaign. Playwright 1.65.1, Firefox 159.0, WebKit 27.2. Firefox reports a masked "GTX 980 … or similar" ANGLE D3D11 renderer and WebKit "Apple GPU". Headless Firefox's GPU use is unknown; the headed runs show the window on the RTX 3070 Ti.
+- Builds: `ca0823c` against `r3-perf`, the round-3 tip (`53b6771`, `npm run build`, copied to `bench/browser/builds/r3-perf/` and `r3-perf-app/` like the others). Two-way interleaved, 6 rounds (tool switch 10 in headless Firefox).
+- Harness: `bench/browser/engines-suite.sh` (phases `firefox`, `webkit`, `webkit-ui`, `firefox-headed`), report `round2-report.mjs`; per-run summaries and `summary.md` in `bench/results/r3-engines/`. Holds were limited to about 25 minutes, so the WebKit UI runs and the headed Firefox runs were started from the same commands without the suite's CPU pinning and spin loop.
+- **The machine was not quiet.** Other sessions ran end-to-end tests between and, at times, during the holds: host CPU 22–67% busy at the median (round 2: 21–33%), with three or more slow calibration rounds in two WebKit files. Treat differences under about 15% as unconfirmed.
+- In WebKit, the layer toggle and frame step use the script sample (no `sample=shown`), and the autosave was not run: its gap metric is an animation-frame interval.
+- `load/open-image` encoded its PNG fixture with `OffscreenCanvas`, which this WebKit lacks; it now falls back to a `<canvas>` (`variants/load/_load.mjs`). The first WebKit run's PNG rows failed for that reason and were rerun.
+
+### Results
+
+Medians with p95 in parentheses where useful; ratio r3-perf / before with 95% CI. Bold marks a significant slowdown.
+
+| Path | Firefox: before → r3 | Ratio | WebKit: before → r3 | Ratio |
+| --- | --- | --- | --- | --- |
+| Open PNG 1080 | 70.1 → 49.6 ms | 0.71 [0.68, 0.74] faster | 139 → 139 ms | 1.00 [1.00, 1.12] n.s. |
+| Open PNG 2160 | 225 → 216 ms | 0.96 [0.90, 1.00] faster | 507 → 692 ms | 1.36 [1.13, 1.63] n.s. (MDE ±30%) |
+| Open GIF 1080 | 41.6 → 34.7 ms | 0.83 [0.76, 0.87] faster | 91.9 → 108 ms | 1.17 [1.02, 1.20] n.s. |
+| Open GIF 2160 | 124 → 141 ms | **1.14 [1.12, 1.23] slower** | 218 → 296 ms | **1.36 [1.34, 1.43] slower** |
+| Project save 1080 × 4 | 1.48 s → 186 ms | 0.13 [0.11, 0.14] faster | 785 → 194 ms | 0.25 [0.24, 0.32] faster |
+| Project save 2160 × 1 | 1.22 s → 545 ms | 0.45 [0.35, 0.48] faster | 822 → 899 ms | **1.09 [1.01, 1.20] slower** |
+| Project load 1080 × 4 | 285 → 157 ms | 0.55 [0.54, 0.56] faster | 376 → 240 ms | 0.64 [0.60, 0.66] faster |
+| Project load 2160 × 1 | 272 → 199 ms | 0.73 [0.69, 0.77] faster | 248 → 246 ms | 0.99 [0.86, 1.23] n.s. |
+| Aseprite save 2160 × 4 | 2.65 s → 685 ms | 0.26 [0.25, 0.29] faster | 3.39 → 1.01 s | 0.30 [0.28, 0.33] faster |
+| Same, longest frame gap | 2.38 s → 47.6 ms | 0.020 faster | 3.25 s → 107 ms | 0.033 faster |
+| Autosave 2160, edit to commit | 2.10 → 1.64 s | 0.78 [0.77, 0.81] faster | not run | |
+| Autosave 2160, longest frame gap | 1.03 s → 43.4 ms | 0.042 faster | not run | |
+| HD × 8 layer toggle, 1080 | 137 → 94.8 ms shown | 0.69 [0.59, 0.73] faster | 295 → 46.1 ms script | 0.16 [0.13, 0.17] faster |
+| HD × 8 layer toggle, 2160 | 498 → 358 ms shown | 0.72 [0.67, 0.78] faster | 1.07 s → 54.3 ms script | 0.051 faster |
+| Frame step, 400 ms apart, 1080 | 34.5 → 5.77 ms shown | 0.17 [0.16, 0.18] faster | not run | |
+| Frame step, 400 ms apart, 2160 | 91.1 → 14.7 ms shown | 0.16 [0.16, 0.17] faster | 110 → 61.5 ms script | 0.56 [0.45, 0.57] faster (frame-bound) |
+| Tool switch, script per event | 2.92 → 3.06 ms | 1.05 [1.01, 1.19] n.s. | 30.7 → 30.6 ms | equivalent (frame-bound) |
+| Tool switch, frame work | 4.58 → 2.80 ms | 0.61 [0.58, 0.65] faster | 56.1 → 56.9 ms | n.s. (frame-bound) |
+
+**Headed Firefox** (real GPU and compositor, 6 rounds):
+
+| Path | Before → r3 | Ratio [95% CI] | Verdict |
+| --- | --- | --- | --- |
+| Autosave 2160, longest frame gap | 1.74 s → 61.8 ms | 0.035 [0.032, 0.040] | faster |
+| Frame step 2160, 400 ms apart, until shown | 138 → 19.9 ms | 0.14 [0.14, 0.15] | faster |
+| 4K × 8 stroke, dispatch per move | 0.30 → 0.44 ms | 1.47 [1.40, 1.52] | **slower** |
+| 4K × 8 stroke, work per frame | 4.43 → 4.73 ms | 1.07 [0.31, 2.04] | not significant (MDE ±289%) |
+| Tool switch, script per event | 3.10 → 3.46 ms | 1.12 [1.04, 1.18] | not significant |
+| Tool switch, frame work | 5.27 → 3.55 ms | 0.67 [0.63, 0.75] | faster |
+
+- **The round-1 and round-2 wins hold in both engines:** saves 3–8× faster and their freezes 25–50× shorter (Aseprite gap 2.4 s → 48 ms in Firefox, 3.3 s → 107 ms in WebKit; autosave gap 1.0–1.7 s → 43–62 ms in Firefox), frame steps 6–7× faster in Firefox, layer toggles 28–31% faster in Firefox and much less script in WebKit.
+- **4K GIF open is slower in both** (Firefox 1.14, WebKit 1.36), unlike Chromium (1.00 in round 2). The 1080 GIF and both PNGs are not slower, so it is specific to the large GIF. Not investigated further. A likely place is the first complete frame: r3 presents a 4K document with WebGL 2 and time-sliced composites, the before build with one synchronous Canvas 2D draw; in WebKit, each extra frame costs 30 ms or more.
+- **WebKit's 4K project save is 9% slower** (one cel, so the worker pool cannot overlap cels). That matches the 15–31 ms cross-thread latency of this port, not compression cost.
+- **Pointer-move dispatch is 47% dearer in headed Firefox** (0.30 → 0.44 ms on the 4K × 8 document). Round 2 found +26–36% headless and Chromium +12%; the round-1 split of work out of the frame into the event is costlier in Firefox. The frame work after it is too noisy here to decide (MDE ±289%).
+- **Budget failures:** none. No measurement in either engine exceeds a launch budget the suite or the harness can check. The regressions above are against the before build, not budget breaches.
+- **Not run:** WebKit autosave and its 1080 frame step (frame-paced), headed Firefox layer toggle and pan, the 4K × 8 project, and anything needing CDP (CPU throttling, the reference network, layout counters).
