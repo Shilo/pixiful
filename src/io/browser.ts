@@ -32,11 +32,11 @@ function ctx2d(c: HTMLCanvasElement | OffscreenCanvas): CanvasRenderingContext2D
 export const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
 
 /**
- * A still PNG decoded without a canvas (src/io/png.ts), so its pixels are exact; else null, and
- * the canvas decodes it. Files typed as another image format never load the decoder; a PNG
- * served under any other type (application/octet-stream, image/x-png) is still recognized by its bytes.
+ * A still PNG or a GIF's first frame decoded without a canvas (src/io/png.ts), so its pixels are
+ * exact; else null, and the canvas decodes it. Files typed as another image format never load the
+ * decoder; a PNG or GIF served under any other type is still recognized by its bytes.
  */
-const exactPng = (blob: Blob) => (/^image\/(jpe?g|gif|webp|avif|bmp)/i.test(blob.type) ? null : import("./png.js").then((m) => m.decodePngBlob(blob, MAX_SIZE), () => null));
+const exactImage = (blob: Blob) => (/^image\/(jpe?g|webp|avif|bmp)/i.test(blob.type) ? null : import("./png.js").then((m) => m.decodeExactBlob(blob, MAX_SIZE), () => null));
 
 /** Decodes any supported source into a PixelBuffer at its natural size. */
 
@@ -55,11 +55,11 @@ export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
       if (Number(res.headers.get("content-length")) > MAX_IMPORT_BYTES) throw new ImageLoadError("This image is too large to open (over 256 MB).");
       const blob = await res.blob();
       if (blob.size > MAX_IMPORT_BYTES) throw new ImageLoadError("This image is too large to open (over 256 MB).");
-      const exact = await exactPng(blob);
+      const exact = await exactImage(blob);
       if (exact) return exact;
       bitmap = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     } else if (source instanceof Blob) {
-      const exact = await exactPng(source);
+      const exact = await exactImage(source);
       if (exact) return exact;
       bitmap = await createImageBitmap(source, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     } else {

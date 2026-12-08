@@ -1,5 +1,5 @@
 /**
- * Opened and exported PNGs keep their exact pixels even when the canvas changes them: Brave's
+ * Opened PNGs and GIFs, and exported PNGs, keep their exact pixels even when the canvas changes them: Brave's
  * fingerprinting protection adds noise to every canvas read and write, and every browser's canvas
  * premultiplies alpha, which changes semi-transparent colors.
  */
@@ -8,6 +8,7 @@ import { deflateSync } from "node:zlib";
 import { expect, test, type Page } from "@playwright/test";
 import { openApp, shadow } from "./helpers.js";
 import { decodePng, encodePng } from "../live/node-codec.js";
+import { encodeGif } from "../../src/core/gif.js";
 
 test.skip(({ browserName }) => browserName !== "chromium", "the canvas noise is simulated in Chromium");
 
@@ -102,6 +103,22 @@ test("a PNG opens and exports with exactly its pixels while the canvas adds nois
     }
   }
   expect(down).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a GIF opens with exactly its first frame while the canvas adds noise", async ({ page }, info) => {
+  await addCanvasNoise(page);
+  // Opaque colors and transparency only: what a GIF can hold, so the round trip is exact.
+  const data = new Uint32Array(W * H).map((_, i) => (i % 5 ? (0xff000000 | (i * 0x2f1d3b)) >>> 0 : 0));
+  const file = info.outputPath("exact.gif");
+  await writeFile(file, encodeGif(W, H, [{ data, duration: 100 }, { data: new Uint32Array(W * H).fill(0xff0000ff), duration: 100 }]));
+  const { errors } = await openApp(page);
+  await shadow(page).locator(".doc-btn").click();
+  const chooser = page.waitForEvent("filechooser");
+  await shadow(page).getByRole("menuitem", { name: "Open…", exact: true }).click();
+  await (await chooser).setFiles(file);
+  await expect(page).toHaveTitle(/exact · Pixiful/);
+  expect(await exported(page)).toEqual([...new Uint8Array(data.buffer)]);
   expect(errors).toEqual([]);
 });
 

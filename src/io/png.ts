@@ -206,14 +206,20 @@ function fullSample(cur: Uint8Array, k: number, deep: boolean): number {
 }
 
 /**
- * decodePngPortable over a file, as a PixelBuffer: a canvas premultiplies alpha (a semi-transparent
+ * A still PNG (decodePngPortable) or a GIF's first frame (src/io/gif-decode.ts, loaded on the
+ * first GIF) as a PixelBuffer, without a canvas: a canvas premultiplies alpha (a semi-transparent
  * color comes back changed) and gets noise in Brave. Null leaves the file to the browser.
  */
-export async function decodePngBlob(blob: Blob, maxSide: number): Promise<PixelBuffer | null> {
+export async function decodeExactBlob(blob: Blob, maxSide: number): Promise<PixelBuffer | null> {
   try {
     // The signature and IHDR first, so a file left to the browser is never read whole here.
     const head = new Uint8Array(await blob.slice(0, 24).arrayBuffer());
     const v = new DataView(head.buffer);
+    if (head.length >= 10 && v.getUint32(0) === 0x47494638) {
+      if (v.getUint16(6, true) > maxSide || v.getUint16(8, true) > maxSide) return null; // the browser's size message
+      const g = await (await import("./gif-decode.js")).decodeGifPortable(new Uint8Array(await blob.arrayBuffer()), maxSide);
+      return g && new PixelBuffer(g.width, g.height, new Uint32Array(g.data.buffer as ArrayBuffer)); // no copy
+    }
     if (typeof DecompressionStream === "undefined" || head.length < 24 || v.getUint32(0) !== 0x89504e47 || v.getUint32(16) > maxSide || v.getUint32(20) > maxSide) return null;
     const r = await decodePngPortable(new Uint8Array(await blob.arrayBuffer()), maxSide);
     return r && new PixelBuffer(r.width, r.height, new Uint32Array(r.data.buffer as ArrayBuffer)); // no copy

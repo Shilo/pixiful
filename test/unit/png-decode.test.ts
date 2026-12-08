@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { PixelBuffer } from "../../src/core/index.js";
-import { decodePngBlob, decodePngPortable, encodePngPortable } from "../../src/io/png.js";
+import { decodeExactBlob, decodePngPortable, encodePngPortable } from "../../src/io/png.js";
 import { decodePng } from "../live/node-codec.js";
 
 const DIR = new URL("../fixtures/png/", import.meta.url);
@@ -106,11 +106,11 @@ describe("decodePngPortable", () => {
   });
 });
 
-describe("decodePngBlob", () => {
+describe("decodeExactBlob", () => {
   const file = png(2, 1, 8, 6, new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8]));
   it("recognizes a PNG by its bytes, whatever its type", async () => {
     for (const type of ["", "application/octet-stream", "image/x-png"]) {
-      const b = await decodePngBlob(new Blob([file], { type }), 16384);
+      const b = await decodeExactBlob(new Blob([file], { type }), 16384);
       expect([b!.width, b!.height, ...new Uint8Array(b!.data.buffer)]).toEqual([2, 1, 1, 2, 3, 4, 5, 6, 7, 8]);
     }
   });
@@ -121,8 +121,8 @@ describe("decodePngBlob", () => {
       b.arrayBuffer = () => (whole++, Blob.prototype.arrayBuffer.call(b));
       return b;
     };
-    expect(await decodePngBlob(watched(new Uint8Array(64)), 16384)).toBeNull();
-    expect(await decodePngBlob(watched(file), 1)).toBeNull();
+    expect(await decodeExactBlob(watched(new Uint8Array(64)), 16384)).toBeNull();
+    expect(await decodeExactBlob(watched(file), 1)).toBeNull();
     expect(whole).toBe(0);
   });
 });
