@@ -1,9 +1,61 @@
 import { icon } from "./icons.js";
 
-type Attrs = Record<string, string | number | boolean | null | undefined | EventListener>;
-type Child = Node | string | null | undefined | false;
+/**
+ * Text that follows the editor's language: a function that reads it in the language of the moment
+ * (`ws.l("key")`). Given to `h()` as an attribute or a child, it is read again after every change of
+ * language, so chrome that is built once never keeps the words of the language it was built in.
+ */
+export type Live = () => string;
+/** Text for the DOM: fixed, or following the language. */
+export type Text = string | Live;
 
-/** Minimal element factory. `on*` attributes become listeners. */
+type Attrs = Record<string, string | number | boolean | null | undefined | EventListener | Live>;
+type Child = Node | Text | null | undefined | false;
+
+// What each node shows in the language of the moment. The functions live as long as their node:
+// the map holds them by it, and the list of nodes holds no node in memory.
+const bound = new WeakMap<Node, Array<() => void>>();
+let nodes: Array<WeakRef<Node>> = [];
+let sweepAt = 256;
+
+/** Runs `apply` now and after every change of language, for as long as `node` lives. */
+export function follow(node: Node, apply: () => void): void {
+  apply();
+  const own = bound.get(node);
+  if (own) return void own.push(apply);
+  bound.set(node, [apply]);
+  nodes.push(new WeakRef(node));
+  // Rows are built and dropped all session long: forget the ones that are gone.
+  if (nodes.length > sweepAt) {
+    nodes = nodes.filter((ref) => ref.deref());
+    sweepAt = Math.max(256, nodes.length * 2);
+  }
+}
+
+/** Reads every followed text again. Each editor calls it when its language changes. */
+export function refreshLive(): void {
+  nodes = nodes.filter((ref) => {
+    const node = ref.deref();
+    if (!node) return false;
+    for (const apply of bound.get(node)!) apply();
+    return true;
+  });
+  sweepAt = Math.max(256, nodes.length * 2);
+}
+
+/** The text now. */
+export const read = (text: Text): string => (typeof text === "function" ? text() : text);
+
+function setAttribute(el: HTMLElement, k: string, v: string): void {
+  if (k === "class") el.className = v;
+  else if (k === "data-tip") setTip(el, v);
+  else if (k === "html") el.innerHTML = v;
+  // CSSOM, not a style attribute: allowed under a strict style-src policy.
+  else if (k === "style") el.style.cssText = v;
+  else el.setAttribute(k, v);
+}
+
+/** Minimal element factory. `on*` attributes become listeners; a function anywhere else is text that follows the language. */
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = {}, ...children: Array<Child | Child[]>): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -20,15 +72,22 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
         }
       });
     }
-    else if (k === "class") el.className = String(v);
-    else if (k === "data-tip") setTip(el, String(v));
-    else if (k === "html") el.innerHTML = String(v);
-    // CSSOM, not a style attribute: allowed under a strict style-src policy.
-    else if (k === "style") el.style.cssText = String(v);
+    else if (typeof v === "function") {
+      const text = v as Live;
+      follow(el, () => setAttribute(el, k, text()));
+    }
     else if (v === true) el.setAttribute(k, "");
-    else el.setAttribute(k, String(v));
+    else setAttribute(el, k, String(v));
   }
-  for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c);
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    if (typeof c === "function") {
+      const node = document.createTextNode("");
+      follow(node, () => void setText(node, c()));
+      el.append(node);
+    }
+    else el.append(c);
+  }
   return el;
 }
 

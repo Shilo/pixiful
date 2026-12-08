@@ -6,6 +6,10 @@
 import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, SaveResult, ToolOptions } from "../types.js";
 import { PixelDocument, parseHex, toHex, DEFAULT_PALETTE, type Color, type Layer } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
+import { refreshLive, type Live, type Text } from "./dom.js";
+import { createI18n, hasMessage, resolveLocale, type I18n, type MessageKey, type T, type Vars } from "./i18n.js";
+import { localeName } from "svelte-whisper";
+import type { Keyed } from "../errors.js";
 import { alt, clear, dropdownButton, h, mod, setAttr, setData, setProp, setStyle, setText, setTip, shift, tip, toggleAttr, toggleClass } from "./dom.js";
 import { ALL_PARTS, Part, partsForChange } from "./render-plan.js";
 import type { HostChrome } from "../host/types.js";
@@ -149,9 +153,22 @@ export class Workspace {
   /** The Generate tool is the current tool. */
   get aiOn(): boolean { return this.aiTool.on; }
 
-  constructor(root: ShadowRoot, opts: PixelEditorOptions, panels: readonly PanelDefinition[] = []) {
+  /** This editor's language: an instance of its own (see i18n.ts). */
+  readonly i18n: I18n;
+  /** The message in the editor's language, now. For text written on every render. */
+  readonly t: T;
+  /** The message as text that follows the language, for `h()`: chrome that is built once. */
+  readonly l = (key: MessageKey, vars?: Vars): Live => () => this.t(key, vars);
+  /** The language asked for (the `locale` option, `setLocale()`, the language menu), or null: follow the browser. */
+  localeChoice: string | null;
+  private localeRequest = 0;
+
+  constructor(root: ShadowRoot, opts: PixelEditorOptions, panels: readonly PanelDefinition[] = [], i18n: I18n = createI18n()) {
     this.root = root;
     this.opts = opts;
+    this.i18n = i18n;
+    this.t = i18n.t;
+    this.localeChoice = opts.locale ?? null;
     this.title = opts.title ?? "Untitled";
     this.standaloneFeedback = standaloneToastLanes.get(root.host);
     const doc = new PixelDocument({
@@ -184,6 +201,10 @@ export class Workspace {
     this.bind();
     AiTool.initAi(this);
     this.render();
+    this.disposers.push(this.i18n.subscribe(() => this.relocalize()));
+    // The catalog asked for at mount could not be fetched: the editor is in English, and says why.
+    const wanted = resolveLocale(this.localeChoice);
+    if (wanted !== this.locale) this.languageFailed(wanted);
     LazyDialogs.prefetchRareDialogs();
   }
 
@@ -396,7 +417,7 @@ export class Workspace {
     // Toolbars come first in reading/tab order; the stage sits underneath them visually.
     e.recoveryNotice = this.recoveryToast.element;
     e.feedback = h("div", { class: "feedback toast-lane" }, e.hostStatus, e.notice, e.recoveryNotice);
-    this.app = h("div", { class: "app", "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, quickActions, ...(e.closeBar ? [e.closeBar] : []), e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalZen, ...e.zenHandles, e.live, e.hostStatusLive, e.tip);
+    this.app = h("div", { class: "app", lang: this.locale, "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, quickActions, ...(e.closeBar ? [e.closeBar] : []), e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalZen, ...e.zenHandles, e.live, e.hostStatusLive, e.tip);
     for (const toolbar of TOOLBARS) this.registerPanel(toolbar);
     this.registerPanel({
       ...LAYERS_PANEL,
@@ -1311,6 +1332,61 @@ export class Workspace {
     if (c === null) throw new TypeError(`"${hex}" is not a hex color.`);
     if (which === "primary") this.editor.setPrimary(c);
     else this.editor.setSecondary(c);
+  }
+
+  /** The language the editor shows. */
+  get locale(): string {
+    return this.i18n.getLocale() || "en";
+  }
+
+  /**
+   * Shows another language without rebuilding the editor. `requested` is a language tag, or null to follow
+   * the browser. True once it shows; false when its catalog could not be loaded or a newer call won.
+   */
+  async setLocale(requested: string | null): Promise<boolean> {
+    const next = resolveLocale(requested);
+    const before = this.locale;
+    const request = ++this.localeRequest;
+    const shown = await this.i18n.setLocale(next);
+    if (request !== this.localeRequest || this.destroyed) return false;
+    if (!shown) {
+      this.languageFailed(next);
+      return false;
+    }
+    const changed = before !== next || this.localeChoice !== requested;
+    this.localeChoice = requested;
+    if (changed) this.opts.onLocaleChange?.(next, requested);
+    return true;
+  }
+
+  private languageFailed(locale: string): void {
+    this.notify(this.t("language.failed", { language: localeName(locale) }), "error");
+  }
+
+  /** Every word on screen again, in the language of the moment. Nothing else changes: not the document, the view or the focus. */
+  relocalize(): void {
+    if (this.destroyed) return;
+    setAttr(this.app, "lang", this.locale);
+    refreshLive();
+    // Parts that skip a render when their inputs are unchanged: their words changed.
+    const memo = this as unknown as Record<string, unknown>;
+    for (const name of Object.keys(memo)) if (/Key$/.test(name) && typeof memo[name] === "string") memo[name] = "";
+    this.relocalizers.forEach((run) => run());
+    this.render();
+    this.queuePanelLayout();
+  }
+
+  /** Extra work on a change of language, for a module that keeps words outside `h()` and `render()`. */
+  readonly relocalizers = new Set<() => void>();
+
+  /**
+   * The words for an error, a refusal or a notice from code that has no language (see `Keyed`): its
+   * catalog message when it names one, else its own text.
+   */
+  say(value: unknown): string {
+    const named = value as (Keyed & { message?: unknown }) | null;
+    if (named && typeof named === "object" && typeof named.key === "string" && hasMessage(named.key)) return this.t(named.key, named.vars as Vars | undefined);
+    return value instanceof Error ? value.message : typeof named?.message === "string" ? named.message : String(value);
   }
 
   /** Re-reads theme tokens and repaints (after a theme change at runtime). */

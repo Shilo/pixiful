@@ -1,0 +1,8 @@
+{
+	"language": {
+		"menu": "Language",
+		"automatic": "Automatic ({language})",
+		"failed": "Could not load {language}. Check your connection and try again.",
+		"changed": "Language: {language}"
+	}
+}

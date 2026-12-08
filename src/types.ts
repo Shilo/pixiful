@@ -99,6 +99,25 @@ export interface PixelEditorOptions {
   /** Document title shown in the top bar and used for file names. */
   title?: string;
   theme?: Theme;
+  /**
+   * The language of the editor, as a language tag ("de", "pt-BR", "zh-Hans"). The editor shows the closest
+   * of its languages (English, Simplified Chinese, French, German, Indonesian, Japanese, Korean, Brazilian
+   * Portuguese, Spanish, Turkish) and English when there is none. Left out, it follows the browser's
+   * languages. Change it later with `setLocale()` or the `locale` attribute. The editor keeps its language
+   * to itself: it sets `lang` inside its own shadow root only, never on the page, and stores nothing.
+   */
+  locale?: string;
+  /**
+   * Offer a language picker in the Pixiful section of the Main menu (default false: a host usually has a
+   * language of its own and passes it in; the standalone app turns it on). A pick fires `localechange`.
+   */
+  languageMenu?: boolean;
+  /**
+   * Called when the editor's language changed: after `setLocale()`, the `locale` attribute or a pick in the
+   * language menu. `locale` is the language now shown; `choice` is the language asked for, or null when the
+   * editor follows the browser. A host that offers the language menu stores `choice`.
+   */
+  onLocaleChange?: (locale: string, choice: string | null) => void;
   /** Offer View → Theme, which sets the element's `theme` attribute (default false: a host usually sets the theme itself; the standalone app turns it on). */
   themeMenu?: boolean;
   chrome?: Chrome;
