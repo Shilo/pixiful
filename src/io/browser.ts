@@ -103,6 +103,16 @@ export async function encodePng(buf: PixelBuffer): Promise<Blob> {
   }
 }
 
+/**
+ * Encodes pixels as a PNG Blob without a canvas, so the bytes are exactly `buf`: Brave's fingerprinting
+ * protection adds noise to canvas output, and PixelLab rejects a mask that is not pure black and white.
+ * Browsers without CompressionStream (Safari before 16.4) keep the canvas encoder.
+ */
+export async function encodePngExact(buf: PixelBuffer): Promise<Blob> {
+  if (typeof CompressionStream === "undefined") return encodePng(buf);
+  return (await import("./png.js")).encodePngPortable(buf);
+}
+
 /** Triggers a browser download of a Blob. */
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);

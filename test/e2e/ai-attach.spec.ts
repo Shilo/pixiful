@@ -9,6 +9,7 @@ import { defaultReply, flat, mockProviders, pngBase64, prompt, setUpKey, setupDi
 import { click, docToClient, drawLine, openApp, shadow } from "./helpers.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 import type { AiModelInfo } from "../../src/ai/types.js";
+import { decodePng } from "../live/node-codec.js";
 
 test.use({ serviceWorkers: "block" });
 test.skip(({ browserName }) => browserName !== "chromium", "mocked network flows run once");
@@ -404,6 +405,51 @@ test.describe("Generate: a box over nothing draws something new", () => {
     expect(body.reference_images).toHaveLength(2);
     expect(body.reference_images[0].usage_description).toMatch(/existing art to keep/i);
     expect(body.style_image).toMatchObject({ image: { type: "base64" } });
+  });
+});
+
+test.describe("Generate: uploads are exactly the pixels", () => {
+  // Brave's fingerprinting protection flips low bits in canvas PNG output, and PixelLab refused the
+  // noisy inpaint mask with HTTP 422 ("Mask RGB must be pure white or black").
+  test("a canvas that adds noise to PNG output, as Brave does, still sends a pure black and white mask", async ({ page }) => {
+    await page.addInitScript(() => {
+      const noisy = (ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D, w: number, h: number) => {
+        const d = ctx.getImageData(0, 0, w, h);
+        for (let i = 0; i < d.data.length; i += 4 * 7) d.data[i] = d.data[i]! ^ 1;
+        ctx.putImageData(d, 0, 0);
+      };
+      const off = OffscreenCanvas.prototype.convertToBlob;
+      OffscreenCanvas.prototype.convertToBlob = function (o) {
+        noisy(this.getContext("2d") as OffscreenCanvasRenderingContext2D, this.width, this.height);
+        return off.call(this, o);
+      };
+      const html = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (cb, ...rest) {
+        noisy(this.getContext("2d")!, this.width, this.height);
+        return html.call(this, cb, ...rest);
+      };
+    });
+    const seen = await start(page);
+    await line(page, [2, 2], [12, 12]);
+    await pickTier(page, BETTER);
+    await dragBox(page, [4, 4], [10, 10]);
+    await prompt(page).fill("add a santa hat");
+    await prompt(page).press("Enter");
+    await expect.poll(() => lastPost(seen)?.path).toBe("api.pixellab.ai/v2/inpaint-image-pro-flash");
+    const mask = await decodePng(new Blob([Buffer.from(JSON.parse(lastPost(seen).body).mask_image.base64, "base64")]));
+    const colors = new Set(new Uint32Array(mask.data.buffer, mask.data.byteOffset, mask.width * mask.height));
+    expect([...colors].sort()).toEqual([0xff000000, 0xffffffff]);
+    // The patch is live: the same canvas encoder in this page does add noise.
+    const viaCanvas = await page.evaluate(async () => {
+      const c = new OffscreenCanvas(8, 8);
+      const g = c.getContext("2d")!;
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, 8, 8);
+      const b = new Uint8Array(await (await c.convertToBlob({ type: "image/png" })).arrayBuffer());
+      return btoa(String.fromCharCode(...b));
+    });
+    const raw = await decodePng(new Blob([Buffer.from(viaCanvas, "base64")]));
+    expect(new Set(new Uint32Array(raw.data.buffer, raw.data.byteOffset, 64)).size).toBeGreaterThan(1);
   });
 });
 
