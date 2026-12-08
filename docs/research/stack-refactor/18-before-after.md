@@ -1364,3 +1364,14 @@ Medians with p95 in parentheses where useful; ratio r3-perf / before with 95% CI
 - **Pointer-move dispatch is 47% dearer in headed Firefox** (0.30 → 0.44 ms on the 4K × 8 document). Round 2 found +26–36% headless and Chromium +12%; the round-1 split of work out of the frame into the event is costlier in Firefox. The frame work after it is too noisy here to decide (MDE ±289%).
 - **Budget failures:** none. No measurement in either engine exceeds a launch budget the suite or the harness can check. The regressions above are against the before build, not budget breaches.
 - **Not run:** WebKit autosave and its 1080 frame step (frame-paced), headed Firefox layer toggle and pan, the 4K × 8 project, and anything needing CDP (CPU throttling, the reference network, layout counters).
+
+### Re-check on the final tip
+
+7 December 2026, after the Firefox and WebKit run above, against `ca0823c` with the final refactor tip frozen as `tip-final` (it includes the phone's 4K GIF fix and the cheaper predicted cursor, which the `r3-perf` build above predates). Six interleaved rounds, headless, host CPU about 26% busy (`bench/results/r3-final-check/`).
+
+| Path | Firefox | WebKit |
+| --- | --- | --- |
+| 4K GIF open | no significant difference (median 0.88 [0.85, 0.98]) | median 1.01 [1.00, 1.06], mean 1.28 [1.13, 1.34] (slower; two rounds on a loaded machine) |
+| 4K × 8 stroke, dispatch per pointer move | 1.27 [1.25, 1.40] (0.28 ms median), slower | not run |
+
+The Firefox 4K GIF regression is gone. WebKit's median is unchanged and only its tail is slower, which fits this port's 30 ms or longer task and frame delays rather than decoding work. The Firefox per-move cost matches round 2 (+26–36% headless): it is the render caches' document listeners and the predicted cursor (see "Pointer-move dispatch, round 3"), about 0.06 ms per move, and it is kept for the frame work it saves. It remains open for the merge review.
