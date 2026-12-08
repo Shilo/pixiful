@@ -214,7 +214,7 @@ describe("file chooser on iOS and iPadOS", () => {
     return made!.accept;
   }
 
-  it("lists no types on touch WebKit, which would grey out .pxproj and .aseprite files", () => {
+  it("lists no types on touch WebKit, which would grey out .pixiful, .pxproj and .aseprite files", () => {
     expect(chooser(true)).toBe("");
   });
 

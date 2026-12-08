@@ -147,7 +147,7 @@ export function pickFile(accept: string): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    // iOS and iPadOS grey out files whose extension has no system type (.pxproj, .aseprite, .gpl)
+    // iOS and iPadOS grey out files whose extension has no system type (.pixiful, .pxproj, .aseprite, .gpl)
     // whenever `accept` lists one: there the chooser takes any file and the opener checks it.
     // Only touch WebKit has both a GestureEvent and touch points (Mac Safari has no touch points).
     if (!("GestureEvent" in globalThis && navigator.maxTouchPoints > 0)) input.accept = accept;

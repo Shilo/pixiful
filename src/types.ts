@@ -129,7 +129,10 @@ export interface PixelEditorOptions {
   closeLabel?: string;
   /** Show the Save button in the top bar when `onSave` is set (default true). ⌘/Ctrl+S and the Document menu still save. */
   saveButton?: boolean;
-  /** Show "Download project file" in the Document menu (default true; the standalone app turns it off because its Save writes the project file). */
+  /**
+   * Show "Download project file" in the Document menu (default true; the standalone app turns it off because its
+   * Save writes the project file). Only that row: Export still offers the project unless the `export` policy refuses it.
+   */
   projectDownload?: boolean;
   /**
    * What Enter full screen in Main → View fills: the editor element (default),
@@ -221,7 +224,7 @@ export interface DocumentInfo {
   /**
    * The file format that keeps everything in this document: `aseprite` after
    * opening an Aseprite file (save it with `SaveResult.aseprite()`), otherwise
-   * `pixiful` (the `.pxproj` project).
+   * `pixiful` (the `.pixiful` project).
    */
   format: "pixiful" | "aseprite";
 }

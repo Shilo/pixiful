@@ -744,3 +744,15 @@ test("an editor that adopts the spare context of one whose WebGL 2 stood by hidd
   expect(await rendererOf(page, "#next")).toBe("webgl2");
   expect(await layerDisplay("#next")).toBe("block");
 });
+
+// The GPU canvas sits under the transparent top canvas, so the top canvas's keyboard focus ring
+// shows around the whole stage: the editor focusing itself at startup must not light it.
+test("webgl2 shows no focus ring after the app focuses the canvas at startup", async ({ page }) => {
+  await openOn(page, "webgl2");
+  expect(await rendererOf(page)).toBe("webgl2");
+  const canvas = shadow(page).locator(".stage canvas");
+  await expect(canvas).toBeFocused();
+  expect(await canvas.evaluate((c) => c.matches(":focus-visible"))).toBe(false);
+  await page.locator("pixiful-editor").evaluate((el: HTMLElement) => el.focus());
+  expect(await canvas.evaluate((c) => c.matches(":focus-visible"))).toBe(false);
+});

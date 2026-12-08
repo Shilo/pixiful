@@ -1081,7 +1081,7 @@ window.ready = true;
     const otherMenu = page.locator(two).getByRole("menu");
     const download = page.waitForEvent("download");
     await otherMenu.getByRole("menuitem", { name: "Download project file", exact: true }).click();
-    expect((await download).suggestedFilename()).toBe("Untitled.pxproj");
+    expect((await download).suggestedFilename()).toBe("Untitled.pixiful");
     await page.locator(two).locator(".doc-btn").click();
     await otherMenu.getByRole("menuitem", { name: "Help", exact: true }).click();
     await expect(otherMenu.getByRole("menuitem", { name: "Pixiful.app website", exact: true })).toHaveAttribute("href", "https://pixiful.app/");

@@ -1222,8 +1222,8 @@ export class Workspace {
     return { width: d.width, height: d.height, layers: d.layers.length, frames: d.frames.length, dirty: this.editor.dirty, title: this.title, format: d.origin?.format ?? "pixiful" };
   }
 
-  focus(): void {
-    this.els.canvas.focus({ preventScroll: true });
+  focus(options?: FocusOptions): void {
+    this.els.canvas.focus({ preventScroll: true, ...options });
   }
 
   duplicateLayer(): void {

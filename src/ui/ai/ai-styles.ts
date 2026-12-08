@@ -65,13 +65,35 @@ const AI_STYLES = /* css */ `
 @media (prefers-reduced-motion: no-preference) {
   .ai-prompt.ai-shake { animation: pe-ai-shake 320ms var(--pixiful-ease); }
   .ai-bar .ai-keep.ai-flash { animation: pe-ai-flash 600ms var(--pixiful-ease); }
+  /* Enhance prompt's rewrite was cut to fit: one flash of the warning color around the words. */
+  .ai-prompt.ai-cut { animation: pe-ai-cut 900ms var(--pixiful-ease); }
 }
+@keyframes pe-ai-cut { 25% { outline: 2px solid var(--pixiful-danger); outline-offset: 0; background-color: color-mix(in srgb, var(--pixiful-danger) 16%, transparent); } }
 @keyframes pe-ai-shake { 20%, 60% { translate: -4px 0; } 40%, 80% { translate: 4px 0; } }
 @keyframes pe-ai-flash { 40% { scale: 1.08; } }
 /* A problem: one 16 px ⚠ at the field's end; the card beside the bar says the rest (ruling 5). */
 .ai-warn { flex: none; display: inline-flex; width: 16px; height: 16px; margin-inline: -32px 10px; color: var(--pixiful-danger); pointer-events: none; }
 .ai-warn svg { width: 16px; height: 16px; }
 .ai-bar:has(> .ai-warn:not([hidden])) .ai-prompt { padding-inline-end: 32px; }
+/*
+ * Enhance prompt: a round button inside the field's end, so the bar keeps its width (a phone's 44 px target
+ * fits the field's height). With a ⚠ too, the ⚠ moves in before it. --ai-gap is the bar's gap.
+ */
+.ai-bar { --ai-gap: 6px; }
+.ai-bar button.ai-enhance {
+  position: relative; z-index: 2; flex: none; width: var(--pixiful-ctl); min-width: var(--pixiful-ctl); height: var(--pixiful-ctl); padding: 0;
+  margin-inline-start: calc(-1 * (var(--pixiful-ctl) + var(--ai-gap))); border-radius: 999px; background: transparent; color: var(--pixiful-label-2);
+}
+.ai-bar button.ai-enhance:not([aria-disabled="true"]):hover { color: var(--pixiful-label); background: var(--pixiful-fill); }
+.ai-bar button.ai-enhance[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.ai-bar button.ai-enhance[aria-busy] { color: var(--pixiful-label); }
+.ai-enhance svg { width: 18px; height: 18px; }
+.ai-bar:has(> .ai-enhance:not([hidden])) .ai-prompt { padding-inline-end: var(--pixiful-ctl); }
+.ai-bar:has(> .ai-enhance:not([hidden])):has(> .ai-warn:not([hidden])) .ai-prompt { padding-inline-end: calc(var(--pixiful-ctl) + 24px); }
+.ai-bar:has(> .ai-enhance:not([hidden])) .ai-warn { margin-inline: calc(-1 * (var(--pixiful-ctl) + 20px + var(--ai-gap))) calc(var(--pixiful-ctl) + 4px); }
+/* The grown field (focused, several lines) keeps the button at its first line's end. */
+.ai-bar:has(> .ai-enhance:not([hidden])) .ai-prompt[data-grow]:not([data-up]) ~ .ai-enhance { align-self: flex-start; }
+.ai-bar:has(> .ai-enhance:not([hidden])) .ai-prompt[data-grow][data-up] ~ .ai-enhance { align-self: flex-end; }
 /* The armed extra: a neutral chip that names it (the One Blue Rule), × goes back to words (ruling 7). */
 .ai-act {
   flex: 0 1 auto; min-width: 6ch; display: inline-flex; align-items: center; gap: 2px; height: var(--pixiful-ctl); padding-inline-start: 12px;
@@ -246,7 +268,7 @@ const AI_STYLES = /* css */ `
 }
 @container pe (max-width: 640px) {
   .app:not(.ctx-top) .bar.ctx:has(.ai-bar) { width: calc(100% - 2 * var(--pixiful-gap)); padding: 0 4px 0 6px; }
-  .app:not(.ctx-top) .ai-bar { flex: 1 1 auto; inline-size: auto; gap: 4px; }
+  .app:not(.ctx-top) .ai-bar { flex: 1 1 auto; inline-size: auto; gap: 4px; --ai-gap: 4px; }
   /* The tool's ▾ is in the palette row here: no separator before the field. */
   .app:not(.ctx-top) .ai-bar > .sep, .app:not(.ctx-top) .ai-deselect { display: none; }
   .app:not(.ctx-top) .ai-bar .ai-prompt { min-inline-size: min(160px, 100%); }

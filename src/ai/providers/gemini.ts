@@ -7,9 +7,9 @@
 import { baseUrl } from "../ai-error.js";
 import { fail, http, redact, type HttpFailure, type HttpOptions } from "../ai-http.js";
 import { chooseRatio, fitSource, RATIOS } from "../ai-image.js";
-import { betweenPrompt, FILL_BETWEEN, inBetweens, listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
-import { withCaptions } from "../ai-captions.js";
-import type { AiModelInfo, AiOutputImage, AiProvider, AiRaster, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
+import { betweenPrompt, ENHANCE, enhanceInstruction, enhancePictures, enhanceTokens, FILL_BETWEEN, inBetweens, listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
+import { wholeWords, withCaptions } from "../ai-captions.js";
+import type { AiEnhanceContext, AiModelInfo, AiOutputImage, AiProvider, AiRaster, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
 
 const WIDE = [...RATIOS, "1:4", "4:1", "1:8", "8:1"] as const;
 
@@ -45,8 +45,18 @@ const info = (s: Seed): AiModelInfo => ({
   costHint: "Billed by Google",
   // Further inlineData parts after the source (or alone for a create): the models take several images in any mode.
   attachments: { max: { create: 3, layer: 3, selection: 3 }, as: { all: "Reference" }, note: "Pictures can't be used here." },
-  actions: [FILL_BETWEEN],
+  actions: [{ ...FILL_BETWEEN, enhance: ENHANCE }],
+  enhance: ENHANCE,
 });
+
+/**
+ * Enhance prompt's text models, the next tried when a key can't use one (404). Checked 7–8 December 2026 against
+ * ai.google.dev/gemini-api/docs/models: Gemini 3.1 Flash-Lite (GA, minimal thinking by default, $0.25 / $1.50 per million
+ * tokens), then 3.5 Flash-Lite ($0.30 / $2.50). A typical call (300 tokens in, 100 out) is about $0.0002. Pictures go at
+ * low media resolution (generationConfig.mediaResolution, ai.google.dev/api/generate-content): 280 tokens each on
+ * Gemini 3 instead of 1,120.
+ */
+const ENHANCE_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"] as const;
 
 const REFUSED = /SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/;
 
@@ -102,7 +112,49 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
       const { images, tokens, model } = await generate(r, ctx, sentPrompt, [...(r.source ? [r.source] : []), ...(r.attachments ?? []).map((a) => a.image)]);
       return { images, model, cost: tokenCost(tokens, "Billed by Google"), sentPrompt };
     },
+
+    enhance,
   };
+
+  /** Enhance prompt: one generateContent call to a small text model with the words, what they are for and the art they change. */
+  async function enhance(r: AiRequest, ctx: AiEnhanceContext) {
+    const parts: object[] = [{ text: r.prompt }];
+    for (const img of enhancePictures(r)) {
+      const { raster, scale } = fitSource(img, 512);
+      parts.push({ inlineData: { mimeType: "image/png", data: await ctx.codec.base64(await ctx.codec.png(raster, { scale })) } });
+    }
+    let last: unknown;
+    for (const model of ENHANCE_MODELS) {
+      try {
+        const { body } = await http<GenerateResponse>(conn(ctx.fetch), `${base}/models/${model}:generateContent`, {
+          headers,
+          signal: ctx.signal,
+          json: {
+            systemInstruction: { parts: [{ text: enhanceInstruction(r, ctx.maxLength) }] },
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              responseMimeType: "text/plain",
+              maxOutputTokens: enhanceTokens(ctx.maxLength) + 1024,
+              ...(parts.length > 1 && { mediaResolution: "MEDIA_RESOLUTION_LOW" }),
+            },
+          },
+        });
+        const block = body.promptFeedback?.blockReason;
+        const cand = body.candidates?.[0];
+        const reason = cand?.finishReason ?? "";
+        if (block || REFUSED.test(reason)) throw fail("refused", "Gemini wouldn't rewrite these words.", { detail: block ?? reason });
+        const said = (cand?.content?.parts ?? []).filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("").trim();
+        // Cut off by its length limit: only the whole sentences (or clauses) it got to.
+        const prompt = reason === "MAX_TOKENS" ? wholeWords(said) : said;
+        if (!prompt) throw fail("bad-response", reason === "MAX_TOKENS" ? "Gemini ran out of room before it finished the words." : "", { detail: reason || "No text in the response" });
+        return { prompt, cost: tokenCost(body.usageMetadata?.totalTokenCount, "Billed by Google") };
+      } catch (e) {
+        if ((e as { code?: unknown })?.code !== "unsupported") throw e;
+        last = e;
+      }
+    }
+    throw last;
+  }
 
   /**
    * Fill in between: one call per new frame, each sent the start frame, the end (an attached picture, else the

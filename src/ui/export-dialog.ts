@@ -2,7 +2,7 @@
  * The Export dialog and the host image download it can hand off to.
  */
 import type { PixelEditorOptions } from "../types.js";
-import { spritesheet, sheetColumns, flattenFrame } from "../core/index.js";
+import { spritesheet, sheetColumns, flattenFrame, PROJECT_EXTENSION } from "../core/index.js";
 import { downloadBlob, copyImageToClipboard, sanitizeFilename, imageDownloadBasename } from "../io/browser.js";
 import { ASEPRITE_EXTENSION } from "../io/formats.js";
 import { alt, h } from "./dom.js";
@@ -95,11 +95,12 @@ export function openExportDialog(ws: Workspace): void {
     multi ? h("option", { value: "gif" }, "Animation (GIF)") : null,
     multi ? h("option", { value: "spritesheet" }, "All frames on one sheet (PNG)") : null,
     // Host documents belong to the host's own format.
-    doc.host ? null : h("option", { value: "aseprite" }, "Aseprite sprite (.aseprite)"),
+    doc.host ? null : h("option", { value: "pixiful" }, `Pixiful project (${PROJECT_EXTENSION})`),
+    doc.host ? null : h("option", { value: "aseprite" }, `Aseprite sprite (${ASEPRITE_EXTENSION})`),
   );
   const choices = fmt.options.length > 1;
-  // An Aseprite file keeps the sprite at its own size, with every layer and frame.
-  const isAse = () => fmt.value === "aseprite";
+  // A project or Aseprite file keeps the sprite at its own size, with every layer and frame.
+  const isFile = () => fmt.value === "aseprite" || fmt.value === "pixiful";
   if (multi) fmt.value = "gif";
   // Scale: 1x, 2x, 4x, 8x or Custom (a number field appears only for Custom).
   // The first export starts at a size that looks sharp when opened elsewhere, not at a tiny 1× image.
@@ -114,8 +115,8 @@ export function openExportDialog(ws: Workspace): void {
   const sizeRow = h("div", { class: "row" }, h("span", {}, "Size"), presets, scaleNum);
   const infoRow = h("div", { class: "row" }, h("span", {}, ""), info);
   const upd = () => {
-    sizeRow.hidden = infoRow.hidden = isAse();
-    if (isAse()) {
+    sizeRow.hidden = infoRow.hidden = isFile();
+    if (isFile()) {
       for (const b of actionBtns) b.disabled = false;
       return;
     }
@@ -157,7 +158,7 @@ export function openExportDialog(ws: Workspace): void {
   // Leaving the field writes the clamped value back.
   scaleNum.addEventListener("blur", () => queueMicrotask(upd));
   fmt.addEventListener("change", () => {
-    if (isAse()) return upd();
+    if (isFile()) return upd();
     scale.value = String(startScale(fmt.value));
     custom = ![1, 2, 4, 8].includes(Number(scale.value));
     upd();
@@ -177,7 +178,7 @@ export function openExportDialog(ws: Workspace): void {
   };
   const paintPreview = () => {
     clearTimeout(previewTimer);
-    const format = (isAse() ? (multi ? "gif" : "png") : fmt.value) as "png" | "gif" | "spritesheet";
+    const format = (isFile() ? (multi ? "gif" : "png") : fmt.value) as "png" | "gif" | "spritesheet";
     if (maxExportScale(doc, format) < 1) return;
     if (format === "spritesheet") return show(spritesheet(doc, { scale: 1 }).image);
     if (format === "gif" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -208,7 +209,8 @@ export function openExportDialog(ws: Workspace): void {
         ws.notify(ok ? "Image copied" : "Could not copy the image. Use Download.", ok ? "info" : "error");
       } },
       { label: "Download", primary: true, run: async () => {
-        if (isAse()) {
+        if (fmt.value === "pixiful") return downloadBlob(await FileIO.projectBlob(ws), `${sanitizeFilename(name.value)}${PROJECT_EXTENSION}`);
+        if (isFile()) {
           const blob = await FileIO.exportImage(ws, { format: "aseprite" });
           return downloadBlob(blob, `${sanitizeFilename(name.value)}${ASEPRITE_EXTENSION}`);
         }

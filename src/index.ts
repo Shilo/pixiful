@@ -38,7 +38,7 @@ export type {
 export type { IconName } from "./ui/icons.js";
 export type {
   AiRaster, AiMask, AiLimits, AiOptionInfo, AiActionInfo, AiModelInfo, AiRequest, AiOutputImage, AiCost, AiWarning, AiResult,
-  AiProgress, AiCodec, AiRunContext, AiReadContext, AiAccount, AiProvider, AiProviderDefinition, AiProviderDefinitionBase, AiKeyProviderDefinition, AiKeylessProviderDefinition, AiScope, AiCommit, AiKeyPersistence, AiStorage,
+  AiProgress, AiCodec, AiRunContext, AiReadContext, AiEnhanceContext, AiEnhanceInfo, AiEnhanceResult, AiAccount, AiProvider, AiProviderDefinition, AiProviderDefinitionBase, AiKeyProviderDefinition, AiKeylessProviderDefinition, AiScope, AiCommit, AiKeyPersistence, AiStorage,
   AiProvenance, AiErrorCode, AiCoreRefusal, AiFailure, AiActivity, AiOptions, AiOptionsLoader, AiEditorOption,
 } from "./ai/types.js";
 export type { ToolId, ToolAlias, EditorState, ToolOptions } from "./types.js";
