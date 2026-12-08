@@ -367,23 +367,25 @@ test.describe("host policy and hints", () => {
     expect(await W<number>(page, "window.runs.length")).toBe(0);
   });
 
-  test("ready hint forms: ready:true shows the tool before loading; ready:false hides it; storage is never read for it", async ({ page }) => {
-    await hostPage(page, "hint-true", { ai: `{ ready: true, load: async () => { window.loaded = true; return { providers: [makeProvider()], notice: false }; } }` });
+  test("shown by default in both forms without loading provider code; a leftover ready is ignored; Use AI off hides it before anything loads", async ({ page }) => {
+    await hostPage(page, "shown-loader", { ai: `{ load: async () => { window.loaded = true; return { providers: [makeProvider()], notice: false }; } }` });
     await expect(tool(page)).toBeVisible();
     expect(await W<boolean>(page, "!!window.loaded")).toBe(false);
     await openTool(page);
     expect(await W<boolean>(page, "!!window.loaded")).toBe(true);
 
-    await hostPage(page, "hint-false", { ai: `{ ready: false, load: async () => ({ providers: [makeProvider()], notice: false }) }` });
-    await expect(tool(page)).toBeHidden();
-
-    // public-api.md: the editor reads no storage for this; the host passes what it knows as `ready`.
-    const keyProvider = `{ ...makeProvider("keyed"), auth: "key" }`;
-    await hostPage(page, "hint-storage", { ai: `{ ready: true, providers: [${keyProvider}], storage: { getKey: () => null, setKey() {}, removeKey() {}, getPreference: async (n) => (n === "ready" ? "1" : null), setPreference() {} } }` });
+    // A JavaScript host still passing the removed hint: it changes nothing.
+    await hostPage(page, "stale-ready", { ai: `{ ready: false, load: async () => ({ providers: [makeProvider()], notice: false }) }` });
     await expect(tool(page)).toBeVisible();
-    await hostPage(page, "hint-storage-1", { ai: `{ providers: [${keyProvider}], storage: { getKey: () => null, setKey() {}, removeKey() {}, getPreference: () => "1", setPreference() {} } }` });
-    await page.waitForTimeout(200);
+
+    // Turned off on this device: hidden from the first frame, P free, and the loader never runs.
+    await page.addInitScript(() => localStorage.setItem("pixiful-ai-off", "1"));
+    await hostPage(page, "use-ai-off", { ai: `{ load: async () => { window.loaded = true; return { providers: [makeProvider()], notice: false }; } }` });
     await expect(tool(page)).toBeHidden();
+    await ed(page).locator(".stage canvas").focus();
+    await page.keyboard.press("p");
+    await page.waitForTimeout(200);
+    expect(await W<boolean>(page, "!!window.loaded")).toBe(false);
   });
 
   test("a host storage whose getPreference throws still lets Generate run or explain", async ({ page }) => {
@@ -521,7 +523,6 @@ test.describe("app storage", () => {
   test("corrupted preferences fall back; a saved device key works at once", async ({ page }) => {
     await mockProviders(page);
     await page.addInitScript((k) => {
-      localStorage.setItem("pixiful:ai:ready", "1");
       localStorage.setItem("pixiful:ai-key:pixellab", k);
       localStorage.setItem("pixiful:ai:notice:pixellab", "1");
       localStorage.setItem("pixiful:ai:model", "nonsense/model/with/slashes");
@@ -569,12 +570,12 @@ test.describe("app storage", () => {
     await e.getByRole("button", { name: "Tool options" }).first().click();
     await e.getByRole("button", { name: "AI providers…" }).click();
     const dialog = e.getByRole("dialog", { name: "AI providers" });
-    await dialog.getByRole("button", { name: "Remove" }).click();
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
     const stores = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
     expect(stores).not.toContain("KEYMARKER");
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toBeHidden();
-    await expect(e.getByText("Add a key to start.")).toBeVisible();
+    await expect(e.locator(".ai-connect")).toHaveText("Generate asks for an AI key first.");
   });
 });
 
@@ -721,19 +722,19 @@ test.describe("help around the prompt and the results", () => {
   });
 
   test("every price shows the same way, muted beside Generate and read with it; a host's cost label as it is", async ({ page }) => {
-    // Round 5 (ruling 11): one format ("≈ 1¢", "≈ 8–15¢") for every price, beside the button, never on it.
+    // Round 5 (ruling 11): one format ("1¢", "8–15¢") for every price, beside the button, never on it.
     await hostPage(page, "cost-cheap", { ai: `(window.model.costHint = "≈ $0.01 per image", ${DEFAULT_AI})` });
     await openTool(page);
-    await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate, ≈ 1¢");
-    await expect(ed(page).locator(".ai-fee")).toHaveText("≈ 1¢", { useInnerText: true });
-    await expect(ed(page).locator(".ai-go")).toHaveAttribute("data-tip", /≈\s1¢\sper\srun/);
+    await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate, 1¢");
+    await expect(ed(page).locator(".ai-fee")).toHaveText("1¢", { useInnerText: true });
+    await expect(ed(page).locator(".ai-go")).toHaveAttribute("data-tip", /1¢\sper\srun/);
     await hostPage(page, "cost-pro", { ai: `(window.model.costHint = "≈ $0.08–0.15 per run", ${DEFAULT_AI})` });
     await openTool(page);
     const go = ed(page).locator(".ai-go");
-    await expect(go).toHaveAccessibleName("Generate, ≈ 8–15¢");
-    // Its visible words only: the hidden widest words that hold its width are not shown (round 5).
-    await expect(go).toHaveText("Generate", { useInnerText: true });
-    await expect(ed(page).locator(".ai-fee")).toHaveText("≈ 8–15¢", { useInnerText: true });
+    await expect(go).toHaveAccessibleName("Generate, 8–15¢");
+    // The send arrow alone at every size (owner, 8 December 2026): no visible words.
+    await expect(go).toHaveText("", { useInnerText: true });
+    await expect(ed(page).locator(".ai-fee")).toHaveText("8–15¢", { useInnerText: true });
     await hostPage(page, "cost-host", { ai: `{ providers: [Object.assign(makeProvider(), { costLabel: "Uses 1 credit" })], notice: false }` });
     await openTool(page);
     await expect(ed(page).locator(".ai-go")).toHaveAccessibleName("Generate, Uses 1 credit");
@@ -759,7 +760,7 @@ test.describe("help around the prompt and the results", () => {
     await expect(ed(page).getByRole("radio", { name: "Make it move" })).toHaveCount(0);
     // A one-press row is a plain button with its price; one that shows options first ends in "…" (round 5, ruling 3).
     const now = ed(page).getByRole("button", { name: "Remove background" });
-    await expect(now.locator(".ai-row-price")).toHaveText("≈ 1¢");
+    await expect(now.locator(".ai-row-price")).toHaveText("1¢");
     await now.click();
     await expect(keepBtn(page)).toBeVisible();
     await expect(ed(page).locator(".options-pop")).toHaveCount(0);

@@ -802,7 +802,7 @@ export class Workspace {
       const hostOn = this.hostTools.findIndex((t) => t.active());
       // Any other tool (or Same color) ends Generate; a held tool (Space, Alt) returns to it.
       AiTool.syncAiTool(this);
-      const aiReady = this.aiTool.shown && AiTool.aiAvailable(this);
+      const aiReady = AiTool.aiVisible(this);
       for (const b of e.rail.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
         const ai = b.dataset.tool === AI_TOOL.id;
         const on = AiTool.isTool(this, b.dataset.tool as ToolId);
@@ -998,11 +998,13 @@ export class Workspace {
     return FramesPanel.stopPlay(this, keepShown);
   }
 
-  notify(message: string, tone: "info" | "error" = "info", duration = tone === "error" ? 6000 : 2600): void {
+  /** `message` may name a place in the menus as `{ path: [...] }`: it shows as one chip, "Main menu › AI › Use AI". */
+  notify(message: string | ReadonlyArray<string | { path: readonly string[] }>, tone: "info" | "error" = "info", duration = tone === "error" ? 6000 : 2600): void {
     const n = this.els.notice;
-    n.textContent = message;
+    const parts = typeof message === "string" ? [message] : message;
+    n.replaceChildren(...parts.map((p) => (typeof p === "string" ? p : h("span", { class: "menu-path" }, p.path.join(" › ")))));
     n.dataset.tone = tone;
-    this.announce(message);
+    this.announce(parts.map((p) => (typeof p === "string" ? p : p.path.join(", "))).join(""));
     this.noticeToast.show(duration);
   }
 
@@ -1240,8 +1242,8 @@ export class Workspace {
     return { width: d.width, height: d.height, layers: d.layers.length, frames: d.frames.length, dirty: this.editor.dirty, title: this.title, format: d.origin?.format ?? "pixiful" };
   }
 
-  focus(): void {
-    this.els.canvas.focus({ preventScroll: true });
+  focus(options?: FocusOptions): void {
+    this.els.canvas.focus({ preventScroll: true, ...options });
   }
 
   duplicateLayer(): void {

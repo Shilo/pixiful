@@ -340,8 +340,13 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     return await this.live().controller();
   }
 
+  /**
+   * Focuses the canvas, so shortcuts work at once. Like a page focusing its main area, this
+   * shows no keyboard focus ring unless `options.focusVisible` asks for one; the ring still
+   * appears when a person tabs to the canvas.
+   */
   override focus(options?: FocusOptions): void {
-    if (this.ws) this.ws.focus();
+    if (this.ws) this.ws.focus({ focusVisible: false, ...options });
     else super.focus(options);
   }
 }

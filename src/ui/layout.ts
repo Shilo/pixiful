@@ -159,6 +159,15 @@ function placeEndBars(endBars: readonly HTMLElement[], quickActions: HTMLElement
   }
 }
 
+/** A touch dock keeps narrower side gutters (`--pixiful-rail-gutter`, styles.ts) than the other bars. */
+function railBounds(ws: Workspace, bounds: Box): Box {
+  const gutter = Number.parseFloat(getComputedStyle(ws.els.rail).getPropertyValue("--pixiful-rail-gutter"));
+  if (Number.isNaN(gutter)) return bounds;
+  const style = getComputedStyle(ws.app);
+  const safe = (side: string) => Number.parseFloat(style.getPropertyValue("--pixiful-safe-" + side)) || 0;
+  return { ...bounds, x0: safe("l") + gutter, x1: ws.app.clientWidth - safe("r") - gutter };
+}
+
 export function floatingGroups(ws: Workspace): NodeListOf<HTMLElement> {
   return ws.app.querySelectorAll<HTMLElement>(":scope > .float");
 }
@@ -289,9 +298,9 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
     room.obstacles.push(padded(box, gap));
     return true;
   };
-  const bottom = (el: HTMLElement, y = bounds.y1, align = mid, max = bounds.x1 - bounds.x0) => {
+  const bottom = (el: HTMLElement, y = bounds.y1, align = mid, max = bounds.x1 - bounds.x0, area = bounds) => {
     const dims = size(el);
-    return dock(room, { ...dims, width: Math.min(dims.width, max) }, "bottom", align, y - dims.height);
+    return dock({ ...room, bounds: area }, { ...dims, width: Math.min(dims.width, max) }, "bottom", align, y - dims.height);
   };
   const zoom = e.zoomBar;
   const fallbacks = ["tl-compact", "tools-collapsed", "short"];
@@ -333,6 +342,8 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
       ok = add(e.rail, at);
     }
     if (rail && compact && !toolsSmall && e.rail.offsetHeight > e.rail.querySelector("button")!.offsetHeight + 24) ok = false;
+    // Touch tools never shrink below 44 px (styles.ts), so a dock wider than its row collapses instead of scrolling.
+    if (rail && compact && !toolsSmall && e.rail.scrollWidth > e.rail.clientWidth + 1) ok = false;
     let tw = size(frames);
     let pw = size(e.palette);
     let shared = false;
@@ -386,7 +397,8 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
     }
     if (rail && (compact || toolsSmall)) {
       const align = toolsSmall ? bounds.x0 + e.rail.offsetWidth / 2 : mid;
-      const at = bottom(e.rail, y, align) ?? (toolsSmall ? bottom(e.rail, bounds.y1, align) : null);
+      const area = toolsSmall ? bounds : railBounds(ws, bounds);
+      const at = bottom(e.rail, y, align, area.x1 - area.x0, area) ?? (toolsSmall ? bottom(e.rail, bounds.y1, align) : null);
       ok = add(e.rail, at) && ok;
       if (at) y = at.y0 - gap;
     }

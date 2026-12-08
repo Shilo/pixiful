@@ -350,11 +350,12 @@ test.describe("Enhance prompt on phones (touch)", () => {
 });
 
 test.describe("Enhance prompt in the folded sheet (touch)", () => {
-  test.use({ viewport: { width: 280, height: 280 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  // 260 px: since Generate is an icon, a 280 px editor keeps the whole bar on one row (ai.spec.ts, M2).
+  test.use({ viewport: { width: 260, height: 280 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   test("a tiny embed folds the bar into ▾, and the rewrite works there", async ({ page }) => {
     await start(page);
     const ed = shadow(page);
-    // Best's longer price leaves the options bar no room: the bar folds into the ▾ sheet (as in ai.spec.ts, M2).
+    // Best's longer price leaves a 260 px options bar no room: the bar folds into the ▾ sheet (as in ai.spec.ts, M2).
     await ed.getByRole("button", { name: "Tool options" }).first().tap();
     await ed.getByRole("radio", { name: "Best", exact: true }).tap();
     await page.keyboard.press("Escape");

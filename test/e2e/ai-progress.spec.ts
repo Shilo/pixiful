@@ -80,7 +80,7 @@ async function listen(page: Page): Promise<() => Promise<string[]>> {
 test.describe("Generate progress: Stop and the rail", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("Stop keeps its word and name, with a square in a spinning arc; the arc is still under reduced motion", async ({ page }) => {
+  test("Stop is a square in a spinning arc named Stop, like the send arrow it replaces; the arc is still under reduced motion", async ({ page }) => {
     const { gate, handle } = gated();
     await start(page, handle);
     const ed = shadow(page);
@@ -89,8 +89,8 @@ test.describe("Generate progress: Stop and the rail", () => {
     await expect.poll(() => phase(page)).toBe("running");
     const stop = ed.locator(".ai-stop");
     await expect(stop).toHaveAccessibleName("Stop");
-    await expect(stop.locator(".ai-word")).toHaveText("Stop");
-    await expect(stop.locator(".ai-word")).toBeVisible();
+    // An icon at every size since Generate became the send arrow (ruling 61): the word stays for its name only.
+    await expect(stop.locator(".ai-word")).toBeHidden();
     const busy = stop.locator(".ai-busy");
     await expect(busy).toHaveAttribute("aria-hidden", "true");
     expect((await busy.boundingBox())!.width).toBe(16);

@@ -124,12 +124,17 @@ export function defaultReply(req: Seen): Reply {
   return { status: 404, json: { detail: "not mocked" } };
 }
 
-/** Main ▾ › Edit › Generate with AI… */
-export async function openGenerateRow(page: Page): Promise<void> {
+/** Main ▾ › AI › one of its rows. */
+export async function openAiMenu(page: Page, row: "Generate…" | "AI providers" | "Use AI"): Promise<void> {
   const ed = shadow(page);
   await ed.locator(".doc-btn").click();
-  await ed.getByRole("menuitem", { name: "Edit", exact: true }).click();
-  await ed.getByRole("menuitem", { name: /Generate with AI/ }).click();
+  await ed.getByRole("menuitem", { name: "AI", exact: true }).click();
+  await ed.getByRole(row === "Use AI" ? "menuitemcheckbox" : "menuitem", { name: row, exact: true }).click();
+}
+
+/** Main ▾ › AI › AI providers: the key dialog. */
+export async function openGenerateRow(page: Page): Promise<void> {
+  await openAiMenu(page, "AI providers");
 }
 
 /** The setup dialog: "Generate with AI" when it sets AI up, "AI providers" from the popover. */

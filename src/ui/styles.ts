@@ -230,6 +230,12 @@ button:disabled { color: var(--pixiful-label-3); cursor: default; }
 button[aria-pressed="true"]:not(:where(.layer button.icon)) { background-color: var(--pixiful-fill); }
 button.primary { background: var(--pixiful-accent-fill); color: var(--pixiful-on-accent); font-weight: 600; padding: 0 14px; border-radius: 999px; }
 button.icon.primary { padding: 0; }
+/* A place in the menus, named in a message: one unbroken chip ("Main menu › AI › Use AI"). */
+.menu-path { font-weight: 600; white-space: nowrap; padding: 1px 6px; border-radius: 6px; background: var(--pixiful-fill); }
+/* A price inside a button's name: muted and regular weight, like every price (ruling 11); on a filled button
+   it stays at 4.5:1 against the fill. */
+.btn-price { font-weight: 400; color: var(--pixiful-label-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+button.primary .btn-price { color: color-mix(in srgb, var(--pixiful-on-accent) 88%, transparent); }
 button.primary:hover:not(:disabled) { background: var(--pixiful-accent-fill-hover); }
 button.secondary { background: var(--pixiful-fill); font-weight: 600; padding: 0 14px; border-radius: 999px; }
 button.danger { color: var(--pixiful-danger); }
@@ -1111,7 +1117,7 @@ button.toggle svg { width: 18px; height: 18px; }
   /* A bottom stack: tools in a dock, colors in a row above it, selection actions above that. */
   .rail { top: auto; bottom: var(--pixiful-edge-b); left: 50%; transform: translateX(-50%); flex-direction: row; max-width: calc(100% - 2 * var(--pixiful-gap)); max-height: none; overflow-x: auto; overflow-y: hidden; border-radius: 999px; }
   .rail { gap: 0; width: max-content; min-height: calc(var(--pixiful-ctl) + 12px); padding: 0 calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2); }
-  /* A dock a little too wide (Generate added at 375 px) narrows its buttons rather than cutting off the last. */
+  /* With a mouse, a dock a little too wide narrows its buttons rather than cutting off the last; touch keeps 44 px (below). */
   .rail > button { flex: 0 1 auto; min-width: 34px; }
   .rail .rule { display: none; }
   .palette {
@@ -1159,6 +1165,21 @@ button.toggle svg { width: 18px; height: 18px; }
 }
 @container pe (max-width: 360px) {
   .rail { flex-wrap: wrap; justify-content: center; align-content: center; overflow: visible; padding: 1px calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2); left: var(--pixiful-safe-l); right: var(--pixiful-safe-r); transform: none; margin-inline: auto; width: fit-content; max-width: calc(100% - 4px - var(--pixiful-safe-l) - var(--pixiful-safe-r)); border-radius: 24px; }
+}
+/* Touch phones: the dock drops its own padding and border so its 44 px tools fill it edge to edge
+   (the end buttons carry the rounded ends) and keeps narrower side gutters than the other bars:
+   eight tools fit 360 px. A dock that still overflows collapses to the current tool (layout.ts)
+   rather than shrinking a target below 44 px. The hairline is drawn as an outline, outside layout. */
+@container pe (max-width: 640px) {
+  @media (pointer: coarse) {
+    .app:not(.tools-collapsed) > .rail {
+      --pixiful-rail-gutter: 4px;
+      flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding-block: 0; padding-inline: 0;
+      border-width: 0; border-radius: 999px; outline: 0.5px solid var(--pixiful-border); outline-offset: -0.5px;
+      max-width: calc(100% - 2 * var(--pixiful-rail-gutter) - var(--pixiful-safe-l) - var(--pixiful-safe-r));
+    }
+    .app:not(.tools-collapsed) > .rail > button { flex: none; min-width: 44px; }
+  }
 }
 @container pe (max-width: 440px) {
   .host-controls .host-select { flex-direction: column; align-items: stretch; gap: 2px; min-width: calc(var(--pixiful-ctl) + 2ch); }

@@ -19,7 +19,7 @@ import * as AiTool from "./ai-tool.js";
 export function openDocMenu(ws: Workspace): void {
   const ed = ws.editor;
   const doc = ed.doc;
-  // Generate with AI… is a press away: its code starts loading now, so setup opens without a wait.
+  // The Generate tool is a press away: its code starts loading now, so it opens without a wait.
   AiTool.preloadAi(ws);
   const aiAvailable = AiTool.aiAvailable(ws);
   const extra = hostMenuItems(ws);
@@ -56,16 +56,14 @@ export function openDocMenu(ws: Workspace): void {
       "sep",
       { label: "Cut", icon: "cut", kbd: `${mod}X`, disabled: !ed.selection && !ed.floating, run: () => FileIO.cut(ws) },
       { label: "Copy", icon: "duplicate", kbd: `${mod}C`, run: () => FileIO.copy(ws) },
+      ...row(ed.toolAllowed("move"), { label: "Paste", icon: "paste", kbd: `${mod}V`, run: () => FileIO.pasteFromClipboard(ws) }),
+      ...row(selectionTools || !!ed.selection || !!ed.floating, { label: "Erase selection", icon: "trash", kbd: "Delete",
+        disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
       "sep",
       ...row(selectionTools, { label: "Select all", icon: "select", kbd: `${mod}A`, disabled: !canSelect, run: () => ed.selectAll() }),
       ...row(selectionTools, { label: "Select everything else", icon: "select", kbd: `${shift}I`,
         disabled: !canSelect || !ed.selection, run: () => ed.invertSelection() }),
       ...row(selectionTools || !!ed.selection, { label: "Deselect", icon: "close", kbd: `${mod}D`, disabled: !ed.selection, run: () => ed.deselect() }),
-      "sep",
-      ...row(aiAvailable, { label: "Generate with AI…", icon: AI_TOOL.icon, kbd: AiTool.aiKey(ws), run: () => AiTool.openAi(ws) }),
-      ...row(aiAvailable, "sep"),
-      ...row(selectionTools || !!ed.selection || !!ed.floating, { label: "Erase selection", icon: "trash", kbd: "Delete",
-        disabled: !ed.selection && !ed.floating, run: () => ed.deleteSelection() }),
     ] },
     { label: "Drawing", icon: "file", items: [
       ...row(doc.can("replaceDocument"), { label: "Rename…", icon: "pencil" as const, run: () => LazyDialogs.openRenameDialog(ws) }),
@@ -74,7 +72,6 @@ export function openDocMenu(ws: Workspace): void {
     { label: "View", icon: "eye", items: [
       { label: "Zoom", icon: "zoom", items: Status.zoomItems(ws) },
       "sep",
-      { label: "Background", icon: "contrast", items: Status.backgroundItems(ws) },
       { label: "Pixel grid", icon: "grid", kbd: `${mod}'`, checkbox: () => ws.viewport.grid, run: () => Status.toggleGrid(ws) },
       { label: "Rulers", icon: "ruler", checkbox: () => ws.viewport.showRulers, run: () => {
         ws.viewport.showRulers = !ws.viewport.showRulers;
@@ -82,11 +79,21 @@ export function openDocMenu(ws: Workspace): void {
         Status.renderCoords(ws);
       } },
       "sep",
+      ...row(ws.opts.themeMenu === true, { label: "Theme", icon: "contrast", items: Status.themeItems(ws) }),
+      { label: "Canvas background", icon: "image", items: Status.backgroundItems(ws) },
+      "sep",
       { label: PANELS_MENU_LABEL, icon: "panels", items: panelVisibilityItems(ws, "main") },
       fullscreenItems(ws).length ? { label: Zen.SCREEN_MENU_LABEL, icon: "scan", items: Zen.screenItems(ws) } : Zen.zenMenuItem(ws),
     ] },
     ...panelMenus(ws),
     { label: "Palette", icon: "palette", items: ColorsPanel.paletteMenuItems(ws) },
+    // The rail has the Generate tool; this is where AI is set up and turned off or back on (stays here while off).
+    ...row(aiAvailable, { label: "AI", icon: AI_TOOL.icon, items: [
+      { label: "Generate…", icon: AI_TOOL.icon, kbd: AiTool.aiVisible(ws) ? AiTool.aiKey(ws) : undefined, run: () => AiTool.openAi(ws, true) },
+      ...row(AiTool.aiKeyProviders(ws), { label: "AI providers", icon: "sliders", run: () => AiTool.openProviders(ws) }),
+      "sep",
+      { label: "Use AI", icon: "global", description: "On this device", checkbox: () => !ws.aiTool.off, closeOnSelect: true, run: () => AiTool.setUseAi(ws, ws.aiTool.off) },
+    ] }),
     "sep",
     { label: "Help", icon: "help", description: build, items: [
       { label: build, icon: "wholePixels", actionIcon: "duplicate", description: "Copy version details", run: async () => {

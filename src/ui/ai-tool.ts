@@ -27,9 +27,11 @@ export class AiToolState {
   on = false;
   /** What the surface was last told by activate(). */
   was = false;
-  /** The Generate tool is in the rail: AI is ready (a host provider, a saved key, or setup succeeded). */
+  /** The Generate tool is in the rail (with `ai`, unless Use AI is off on this device). */
   shown = false;
-  /** The tool before Generate, for Turn off AI. */
+  /** Use AI is off on this device (saved): only Main › AI turns it back on; a host or key check never does. */
+  off = false;
+  /** The tool before Generate, for when it ends. */
   from: ToolId = "pencil";
   /** Layers AI's Keep added: they don't open the layers panel by themselves. */
   readonly quietLayers = new Set<string>();
@@ -56,27 +58,70 @@ export function aiAvailable(ws: Workspace): boolean {
   }
 }
 
-/** P, unless a host tool claims it (the host wins; ux-decision §4.2). */
+/** Some listed provider takes a key, so AI providers has something to set up (the loader form: yes until AI loads). */
+export function aiKeyProviders(ws: Workspace): boolean {
+  const ai = aiOption(ws);
+  if (!ai?.providers) return !!ai && (ws.aiTool.surface?.keyed() ?? true);
+  try {
+    return (typeof ai.providers === "function" ? ai.providers() : ai.providers).some((d) => d.auth === "key");
+  } catch {
+    return false;
+  }
+}
+
+/** The Generate tool is in the rail and its popover: shown, and a provider still listed (re-read on every render). */
+export function aiVisible(ws: Workspace): boolean {
+  return ws.aiTool.shown && aiAvailable(ws);
+}
+
+/** P while Generate shows, unless a host tool claims it (the host wins; ux-decision §4.2). */
 export function aiKey(ws: Workspace): string | undefined {
   return ws.hostTools.some((t) => t.key?.toLowerCase() === "p") ? undefined : AI_TOOL.key;
 }
 
-/**
- * Shown at start only on the option's `ready` hint (either form); otherwise Edit › Generate with AI
- * shows it once it finds a usable provider. Nothing is resolved or read from storage here.
- */
-export function initAi(ws: Workspace): void {
-  ws.aiTool.shown = !!aiOption(ws)?.ready;
+const OFF_KEY = "pixiful-ai-off";
+
+/** Use AI is saved per device; storage that is blocked or full keeps the choice for this page only. */
+function saveOff(off: boolean): void {
+  try {
+    if (off) localStorage.setItem(OFF_KEY, "1");
+    else localStorage.removeItem(OFF_KEY);
+  } catch {
+    /* kept for this page */
+  }
 }
 
-/** Shows or hides the Generate tool; `select` also makes it the current tool. */
+/** With `ai`, the Generate tool shows from the start unless Use AI was turned off on this device. No provider code loads here. */
+export function initAi(ws: Workspace): void {
+  const st = ws.aiTool;
+  try {
+    st.off = !!aiOption(ws) && localStorage.getItem(OFF_KEY) === "1";
+  } catch {
+    st.off = false;
+  }
+  st.shown = !st.off;
+}
+
+/** Main › AI › Use AI: off hides the Generate tool and frees P on this device until it is turned on again. */
+export function setUseAi(ws: Workspace, use: boolean): void {
+  const st = ws.aiTool;
+  if (st.off === !use) return;
+  st.off = !use;
+  saveOff(!use);
+  if (!use) st.surface?.hidden();
+  showAi(ws, use, false);
+  ws.notify(use ? "AI is on." : ["AI is off on this device. Turn it back on in ", { path: ["Main menu", "AI", "Use AI"] }, "."]);
+}
+
+/** Shows or hides the Generate tool; `select` also makes it the current tool. While Use AI is off, nothing shows it. */
 function showAi(ws: Workspace, on: boolean, select: boolean): void {
   if (ws.destroyed) return;
   const st = ws.aiTool;
+  if (on && st.off) return;
   st.shown = on;
   if (select) setAi(ws);
   else if (!on && st.on) {
-    // Turned off: back to the tool used before Generate, not the Select it runs on.
+    // Hidden: back to the tool used before Generate, not the Select it runs on.
     st.on = false;
     ws.editor.setTool(st.from);
   }
@@ -116,15 +161,36 @@ export function syncAiTool(ws: Workspace): void {
   if (st.on !== st.was) st.surface?.activate(st.was = st.on);
 }
 
-/** Starts loading the surface's code, so setup opens without a wait (the Main menu offers it). */
+/** Starts loading the surface's code, so the Generate tool opens without a wait. */
 export function preloadAi(ws: Workspace): void {
-  if (aiAvailable(ws) && !ws.aiTool.shown) void import("./ai/ai-surface.js").catch(() => {});
+  if (aiVisible(ws) && !ws.aiTool.surface) void import("./ai/ai-surface.js").catch(() => {});
 }
 
-/** Edit › Generate with AI…, P and the rail button: the Generate tool when AI is ready, else setup. P (`keyboard`) also focuses its field. */
+/** Main › AI › AI providers: the key dialog, whether or not the tool shows. */
+export function openProviders(ws: Workspace): void {
+  void loadAi(ws).then((ai) => ai?.setup(undefined, "AI providers"));
+}
+
+/**
+ * Main › AI › Generate…, P and the rail button: the Generate tool, its bar saying what is missing while no
+ * provider is ready. The menu row also turns Use AI back on. P (`keyboard`) also focuses its field.
+ */
 export function openAi(ws: Workspace, keyboard = false): void {
   const st = ws.aiTool;
-  if (st.shown) setAi(ws);
+  if (st.off) setUseAi(ws, true);
+  setAi(ws);
+  void loadAi(ws).then((ai) => {
+    if (!ai) return;
+    st.was = !st.on; // activate() and the bar follow on the next render
+    ws.lastOptionsKey = "";
+    if (keyboard) ai.focus();
+    ws.render();
+  });
+}
+
+/** The surface, loaded once; a failed download is reported and tried again the next time. */
+function loadAi(ws: Workspace): Promise<AiSurface | null> {
+  const st = ws.aiTool;
   // An explicit host: the surface sees only these, and a rename here fails to compile.
   st.loading ??= import("./ai/ai-surface.js").then(({ createAiSurface }) => st.surface = createAiSurface({
     editor: ws.editor, viewport: ws.viewport, root: ws.root, app: ws.app, stage: ws.els.stage, feedback: ws.els.feedback, option: aiOption(ws)!,
@@ -136,12 +202,13 @@ export function openAi(ws: Workspace, keyboard = false): void {
     quietLayer: (id) => void st.quietLayers.add(id), showLayers: () => ws.setPanelEnabled(LAYERS_PANEL.id, true), placeFree,
     kit: { h, tip, icon, Toast, checkerStep, paintChecker, encodePng, decodeImage },
   }));
-  void st.loading.then((ai) => {
-    if (ws.destroyed) return ai.destroy();
-    st.was = !st.on; // activate() and the bar follow on the next render
-    ws.lastOptionsKey = "";
-    if (!st.shown) ai.setup();
-    else if (keyboard) ai.focus();
-    ws.render();
-  }, (e) => ws.notify(e instanceof Error ? e.message : String(e), "error"));
+  return st.loading.then((ai) => {
+    if (!ws.destroyed) return ai;
+    ai.destroy();
+    return null;
+  }, (e) => {
+    st.loading = null;
+    ws.notify(e instanceof Error ? e.message : String(e), "error");
+    return null;
+  });
 }

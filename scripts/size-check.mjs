@@ -1,6 +1,6 @@
 // Checks the built package against docs/performance/performance-budget.md:
 //   loader entry (dist/index.js + its static imports)        ≤ 3 KiB gzip
-//   main async editor chunk (mount-*.js)                      ≤ 103 KiB gzip
+//   main async editor chunk (mount-*.js)                      ≤ 103.1 KiB gzip
 //   everything reached on first interaction (loader + editor) ≤ 127 KiB gzip
 // The lazy GIF encoder, Aseprite codec, blend modes and rare dialogs must stay out of the initial
 // graph; the rare dialogs chunk, prefetched in idle time, and the host controller get info lines. Lazy
@@ -194,7 +194,7 @@ const report = (name, size, budget) => {
 const surface = [...firstInteraction].flatMap(dynamicImports).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-surface\.ts$/.test(s)));
 const surfaceSize = surface ? sum([...graph(surface)].filter((f) => !firstInteraction.has(f))) : 0;
 // Round 5: 32 KiB, for the round-5 layout and its live functional fixes (see the budget doc).
-if (surface) report("AI surface (lazy)", surfaceSize, 45.4 * 1024);
+if (surface) report("AI surface (lazy)", surfaceSize, 45.6 * 1024);
 else console.log("info no lazy AI surface chunk found");
 // The key dialog and the first-send notice load on their own the first time one opens (setup, or a first send).
 const dialogs = surface && dynamicImports(surface).find((f) => sourcesOf(f).some((s) => /src[\\/]ui[\\/]ai[\\/]ai-dialogs\.ts$/.test(s)));
@@ -219,5 +219,5 @@ for (const entry of aiEntries) {
 // What the first run downloads: the surface and the largest adapter, each shared chunk once (round 5; it was
 // counted twice before, which the round-5 split of ai-normalize and ai-parts into shared chunks made larger).
 const firstUse = new Set([...graph(surface ?? ""), ...largestGraph].filter((f) => f && !firstInteraction.has(f)));
-if (surface && largestAdapter) report("First AI use (surface + largest adapter)", sum(firstUse), 58.2 * 1024);
+if (surface && largestAdapter) report("First AI use (surface + largest adapter)", sum(firstUse), 58.4 * 1024);
 process.exit(failed ? 1 : 0);

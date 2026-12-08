@@ -4,6 +4,7 @@
  */
 import { definePixelEditor, type PixelEditorElement, type SaveResult } from "../src/index.js";
 import { standaloneToastLanes, Toast, TOAST_STYLES } from "../src/ui/toast.js";
+import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE, titleFromFileName } from "../src/core/project-file.js";
 import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave, type KnownRecord, type RecordInfo } from "./autosave.js";
 import { storeRecovery } from "./recovery-writer.js";
 import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
@@ -32,14 +33,50 @@ type FileFormat = "pixiful" | "aseprite";
 const isAsepriteFile = (name: string) => /\.(aseprite|ase)$/i.test(name);
 
 function fileName(title: string, format: FileFormat): string {
-  return `${title.replace(/[\\/:*?"<>|]+/g, "-") || "untitled"}${format === "aseprite" ? ".aseprite" : ".pxproj"}`;
+  return `${title.replace(/[\\/:*?"<>|]+/g, "-") || "untitled"}${format === "aseprite" ? ".aseprite" : PROJECT_EXTENSION}`;
 }
 
-const PROJECT_TYPE = { description: "Pixiful project", accept: { "application/json": [".pxproj"] } };
+// The current extension comes first (pickers add it to a typed name); older .pxproj files can still be chosen and overwritten.
+const PROJECT_TYPE = { description: "Pixiful project", accept: { [PROJECT_FILE_TYPE]: [PROJECT_EXTENSION, ...LEGACY_PROJECT_EXTENSIONS] } };
 const ASEPRITE_TYPE = { description: "Aseprite sprite", accept: { "application/x-aseprite": [".aseprite", ".ase"] } };
 
 /** Inputs that mean the person has started using this launch (an update reload could now interrupt them). */
 const INPUTS = ["pointerdown", "keydown", "wheel", "touchstart", "drop", "paste"] as const;
+
+const THEME_KEY = "pixiful-theme";
+
+/** Starts with the theme last picked in View → Theme (Match system at first) and keeps the browser bar in step. */
+function rememberTheme(el: HTMLElement): void {
+  const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
+  const media = metas.map((meta) => meta.media);
+  const colors = { dark: "#161618", light: "#ececf0" };
+  const apply = () => {
+    const theme = el.getAttribute("theme");
+    const fixed = theme === "light" || theme === "dark" ? theme : null;
+    metas.forEach((meta, i) => {
+      meta.media = fixed ? "all" : media[i]!;
+      if (fixed) meta.content = colors[fixed];
+      else meta.content = /light/.test(media[i]!) ? colors.light : colors.dark;
+    });
+    document.documentElement.style.colorScheme = fixed ?? "";
+  };
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem(THEME_KEY);
+  } catch {
+    /* storage blocked: Match system */
+  }
+  el.setAttribute("theme", stored === "light" || stored === "dark" ? stored : "auto");
+  apply();
+  new MutationObserver(() => {
+    apply();
+    try {
+      localStorage.setItem(THEME_KEY, el.getAttribute("theme") ?? "auto");
+    } catch {
+      /* not remembered */
+    }
+  }).observe(el, { attributes: true, attributeFilter: ["theme"] });
+}
 
 async function start(): Promise<void> {
   // A build downloaded during an earlier visit is applied before anything opens, so it costs nothing.
@@ -54,7 +91,7 @@ async function start(): Promise<void> {
   for (const type of INPUTS) window.addEventListener(type, touch, { capture: true, passive: true });
   definePixelEditor();
   const el = document.createElement("pixiful-editor") as PixelEditorElement;
-  el.setAttribute("theme", "auto");
+  rememberTheme(el);
   el.setAttribute("safe-area", "");
   const saved = await loadAutosave().catch(() => null);
   /** The record this tab last stored or loaded: what the next write expects to find. */
@@ -209,6 +246,7 @@ async function start(): Promise<void> {
     project: saved?.project,
     saveLabel: "Save project", // a file you can open again later; Export makes the picture
     projectDownload: false, // Save already writes the project file
+    themeMenu: true, // the app has no theme setting of its own
     fullscreen: "page", // keep app notices visible; phones and tablets have no F11
     onSaveStart: () => {
       // The snapshot about to be saved includes at least these edits, of this session.
@@ -264,16 +302,8 @@ async function start(): Promise<void> {
       blocked: () => updateLock || recovering ? "Wait for the current operation to finish." : undefined,
       recover: (id) => recoverPrevious(id),
     },
-    // AI: the Generate tool shows at start-up once a key was checked here before (a non-secret flag).
-    // Provider code and the key store load only when AI is first used.
+    // AI: the Generate tool shows from the start; provider code and the key store load only when it is first used.
     ai: {
-      ready: (() => {
-        try {
-          return localStorage.getItem("pixiful:ai:ready") === "1";
-        } catch {
-          return false;
-        }
-      })(),
       load: async () => {
         const [{ pixelLab, openAi, gemini }, { appAiStorage }] = await Promise.all([import("../src/ai/index.js"), import("./ai-storage.js")]);
         return { providers: [pixelLab(), openAi(), gemini()], storage: appAiStorage };
@@ -403,9 +433,9 @@ async function start(): Promise<void> {
     try {
       const file = await handle.getFile();
       await el.open(file); // the replaced drawing stays recoverable (Document menu)
-      el.setAttribute("name", file.name.replace(/\.(pxproj|json|png|gif|jpe?g|webp|aseprite|ase)$/i, "") || "Untitled");
+      el.setAttribute("name", titleFromFileName(file.name));
       // Save writes back to a project or Aseprite file opened this way (after documentchange started the new session).
-      if (/\.(pxproj|aseprite|ase)$/i.test(file.name)) setTimeout(() => (session.handle = handle as unknown as SaveFileHandle));
+      if (PROJECT_FILE_NAME.test(file.name) || isAsepriteFile(file.name)) setTimeout(() => (session.handle = handle as unknown as SaveFileHandle));
     } catch {
       showMessage(`Pixiful couldn’t open “${handle.name}”.`);
     }

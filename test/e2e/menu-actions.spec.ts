@@ -1,4 +1,4 @@
-import { copyFile, writeFile } from "node:fs/promises";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { click, expectNoErrors, openApp, pixelAt, shadow } from "./helpers.js";
 
@@ -42,8 +42,8 @@ test("file and drawing commands create, rename, resize, save, reopen and export"
   const saved = page.waitForEvent("download");
   await item(page, "Save project").click();
   const project = await saved;
-  expect(project.suggestedFilename()).toBe("Menu-sketch.pxproj");
-  const path = info.outputPath("Reopened-sketch.pxproj");
+  expect(project.suggestedFilename()).toBe("Menu-sketch.pixiful");
+  const path = info.outputPath("Reopened-sketch.pixiful");
   await copyFile(await project.path(), path);
   await main(page);
   const open = page.waitForEvent("filechooser");
@@ -59,6 +59,99 @@ test("file and drawing commands create, rename, resize, save, reopen and export"
   const exported = page.waitForEvent("download");
   await exportDialog.getByRole("button", { name: "Download" }).click();
   expect((await exported).suggestedFilename()).toBe("Reopened-sketch.png");
+  await expectNoErrors(errors);
+});
+
+test("Export downloads a .pixiful project that reopens, and older .pxproj projects still open", async ({ page, browserName }, info) => {
+  await enableFileInjection(page, browserName);
+  const { errors } = await openApp(page);
+  const editor = shadow(page);
+  await main(page, "New…");
+  const newDrawing = editor.getByRole("dialog", { name: "New drawing" });
+  await newDrawing.getByRole("button", { name: "16 × 16" }).click();
+  await newDrawing.getByRole("button", { name: "Create" }).click();
+  await click(page, 3, 4);
+  await main(page, "Export…");
+  const exportDialog = editor.getByRole("dialog", { name: "Export" });
+  const format = exportDialog.getByRole("combobox", { name: "Format" });
+  await expect(format.getByRole("option", { name: "Pixiful project (.pixiful)" })).toHaveCount(1);
+  await format.selectOption("pixiful");
+  // A project keeps the drawing at its own size: no scale applies.
+  await expect(exportDialog.getByRole("radiogroup", { name: "Scale" })).toBeHidden();
+  await exportDialog.getByRole("textbox", { name: "File name" }).fill("Exported-project");
+  const exported = page.waitForEvent("download");
+  await exportDialog.getByRole("button", { name: "Download" }).click();
+  const project = await exported;
+  expect(project.suggestedFilename()).toBe("Exported-project.pixiful");
+  expect(JSON.parse(await readFile(await project.path(), "utf8")).format).toBe("pixel-editor-project");
+  const path = info.outputPath("Exported-project.pixiful");
+  await copyFile(await project.path(), path);
+  // Undo the dot, so only the opened project can bring it back.
+  await main(page, "Edit");
+  await editor.getByRole("menuitem", { name: /^Undo/ }).click();
+  expect((await pixelAt(page, 3, 4))[3]).toBe(0);
+  await main(page);
+  let chooser = page.waitForEvent("filechooser");
+  await item(page, "Open…").click();
+  await (await chooser).setFiles(path);
+  await expect(page).toHaveTitle(/Exported-project · Pixiful/);
+  expect((await pixelAt(page, 3, 4))[3]).toBe(255);
+  // A project saved before .pixiful keeps opening, and its name loses the old extension.
+  const legacy = info.outputPath("Older-project.pxproj");
+  await copyFile(path, legacy);
+  await main(page);
+  chooser = page.waitForEvent("filechooser");
+  await item(page, "Open…").click();
+  await (await chooser).setFiles(legacy);
+  await expect(page).toHaveTitle(/Older-project · Pixiful/);
+  expect((await pixelAt(page, 3, 4))[3]).toBe(255);
+  await expectNoErrors(errors);
+});
+
+test("Save writes a .pixiful project through the save picker, and dropped .pixiful and .PXPROJ files open", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "The save picker is Chromium's File System Access API.");
+  await page.addInitScript(() => {
+    const w = window as unknown as { pickerCalls: unknown[]; written: string[] };
+    w.pickerCalls = [];
+    w.written = [];
+    Object.defineProperty(window, "showSaveFilePicker", {
+      value: async (opts: { suggestedName: string; types: Array<{ accept: Record<string, string[]> }> }) => {
+        w.pickerCalls.push({ name: opts.suggestedName, accept: opts.types[0]!.accept });
+        return {
+          name: opts.suggestedName,
+          createWritable: async () => ({ write: async (b: Blob) => void w.written.push(await b.text()), close: async () => {} }),
+        };
+      },
+    });
+  });
+  const { errors } = await openApp(page);
+  await click(page, 2, 3);
+  await page.keyboard.press("Control+s");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { written: string[] }).written.length)).toBe(1);
+  const { pickerCalls, written } = await page.evaluate(() => {
+    const w = window as unknown as { pickerCalls: unknown[]; written: string[] };
+    return { pickerCalls: w.pickerCalls, written: w.written };
+  });
+  expect(pickerCalls).toEqual([{ name: "Untitled.pixiful", accept: { "application/vnd.pixiful+json": [".pixiful", ".pxproj"] } }]);
+  expect(JSON.parse(written[0]!).format).toBe("pixel-editor-project");
+  await expect(page).toHaveTitle(/^Untitled · Pixiful/); // saved: no unsaved dot
+  const drop = (name: string) => shadow(page).locator(".stage").evaluate((stage, [text, name]) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([text], name));
+    stage.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }));
+    stage.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, [written[0]!, name] as const);
+  for (const name of ["Dropped.pixiful", "Dropped-older.PXPROJ"]) {
+    // Clear the dot first, so only the dropped project can bring it back.
+    await main(page, "Edit", "Select all");
+    await main(page, "Edit", "Erase selection");
+    expect((await pixelAt(page, 2, 3))[3]).toBe(0);
+    await drop(name);
+    // The erase left unsaved changes, so opening asks first.
+    await shadow(page).getByRole("dialog", { name: "Discard unsaved changes?" }).getByRole("button", { name: "Discard" }).click();
+    await expect(page).toHaveTitle(new RegExp(`^${name.slice(0, name.lastIndexOf("."))} · Pixiful`));
+    expect((await pixelAt(page, 2, 3))[3]).toBe(255);
+  }
   await expectNoErrors(errors);
 });
 
@@ -95,6 +188,9 @@ test("Edit applies selection and history commands to the current pixels", async 
   await item(page, "Select all").click();
   await main(page, "Edit", "Erase selection");
   expect((await pixelAt(page, 5, 5))[3]).toBe(0);
+  // Paste places what Cut took (the whole layer) back where it was.
+  await main(page, "Edit", "Paste");
+  await expect.poll(async () => (await pixelAt(page, 5, 5))[3]).toBe(255);
 });
 
 test("Layers runs shared commands and refreshes history after changing transparency", async ({ page, browserName }, info) => {
@@ -107,8 +203,10 @@ test("Layers runs shared commands and refreshes history after changing transpare
   await expect(layerPanel.locator(".layer")).toHaveCount(2);
   await layerActions.click();
   await expect(item(page, "New layer")).toHaveCount(0);
+  // The row has its own visibility and lock buttons, so its menu leaves them out.
+  await expect(checkbox(page, "Hide layer")).toHaveCount(0);
   if (browserName === "chromium") await page.screenshot({ path: info.outputPath("layer-actions.png") });
-  await item(page, "Rename").click();
+  await item(page, "Rename layer").click();
   await layerPanel.getByRole("textbox", { name: "Layer name" }).fill("Ink");
   await layerPanel.getByRole("textbox", { name: "Layer name" }).press("Enter");
   await main(page, "Layers", "Duplicate layer");
@@ -136,6 +234,12 @@ test("Layers runs shared commands and refreshes history after changing transpare
   await expect(layerPanel.locator(".layer")).toHaveCount(1);
   await main(page, "Layers");
   await expect(item(page, "Delete layer")).toBeDisabled();
+  await checkbox(page, "Hide layer").click();
+  await expect(checkbox(page, "Hide layer")).toBeChecked();
+  await expect(layerPanel.locator(".layer.hidden-layer")).toHaveCount(1);
+  await checkbox(page, "Lock layer").click();
+  await expect(checkbox(page, "Lock layer")).toBeChecked();
+  await expect(layerPanel.getByText("Locked · Hidden", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expectNoErrors(errors);
@@ -253,7 +357,7 @@ test("Main can rename a layer when a short editor puts Layers behind a launcher"
   await page.setViewportSize({ width: 425, height: 142 });
   await openApp(page);
   const editor = shadow(page);
-  await main(page, "Layers", "Rename");
+  await main(page, "Layers", "Rename layer");
   const dialog = editor.getByRole("dialog", { name: "Rename layer" });
   const input = dialog.getByRole("textbox", { name: "Layer name" });
   await expect(input).toBeFocused();

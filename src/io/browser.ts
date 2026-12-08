@@ -28,9 +28,17 @@ function ctx2d(c: HTMLCanvasElement | OffscreenCanvas): CanvasRenderingContext2D
   return ctx;
 }
 
-/** Decodes any supported source into a PixelBuffer at its natural size. */
 /** Largest encoded file accepted for import. */
 export const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
+
+/**
+ * A still PNG decoded without a canvas (src/io/png.ts), so its pixels are exact; else null, and
+ * the canvas decodes it. Files typed as another image format never load the decoder; a PNG
+ * served under any other type (application/octet-stream, image/x-png) is still recognized by its bytes.
+ */
+const exactPng = (blob: Blob) => (/^image\/(jpe?g|gif|webp|avif|bmp)/i.test(blob.type) ? null : import("./png.js").then((m) => m.decodePngBlob(blob, MAX_SIZE), () => null));
+
+/** Decodes any supported source into a PixelBuffer at its natural size. */
 
 export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
   const tooBig = (w: number, h: number) => w > MAX_SIZE || h > MAX_SIZE;
@@ -47,8 +55,12 @@ export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
       if (Number(res.headers.get("content-length")) > MAX_IMPORT_BYTES) throw new ImageLoadError("This image is too large to open (over 256 MB).");
       const blob = await res.blob();
       if (blob.size > MAX_IMPORT_BYTES) throw new ImageLoadError("This image is too large to open (over 256 MB).");
+      const exact = await exactPng(blob);
+      if (exact) return exact;
       bitmap = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     } else if (source instanceof Blob) {
+      const exact = await exactPng(source);
+      if (exact) return exact;
       bitmap = await createImageBitmap(source, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
     } else {
       bitmap = source as ImageBitmap | HTMLImageElement | HTMLCanvasElement;
@@ -81,13 +93,13 @@ export async function decodeImage(source: ImageSource): Promise<PixelBuffer> {
   }
 }
 
-/** The largest canvas iOS Safari draws into, in pixels (4096 × 4096). */
-export const SAFARI_CANVAS_AREA = 4096 * 4096;
-
-/** Encodes pixels as a PNG Blob (lossless). */
+/**
+ * Encodes pixels as a PNG Blob, exactly: without a canvas (src/io/png.ts), which premultiplies
+ * alpha, gets noise in Brave and draws nothing past 4096 × 4096 on iOS Safari. Browsers without
+ * CompressionStream (Safari before 16.4) keep the canvas.
+ */
 export async function encodePng(buf: PixelBuffer): Promise<Blob> {
-  // iOS Safari draws nothing into a canvas over this area (an export at a large scale).
-  if (buf.width * buf.height > SAFARI_CANVAS_AREA) return (await import("./png.js")).encodePngPortable(buf);
+  if (typeof CompressionStream !== "undefined") return (await import("./png.js")).encodePngPortable(buf);
   const canvas = makeCanvas(buf.width, buf.height);
   const ctx = ctx2d(canvas);
   const bytes = new Uint8ClampedArray(buf.width * buf.height * 4);
@@ -147,7 +159,7 @@ export function pickFile(accept: string): Promise<File | null> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
-    // iOS and iPadOS grey out files whose extension has no system type (.pxproj, .aseprite, .gpl)
+    // iOS and iPadOS grey out files whose extension has no system type (.pixiful, .pxproj, .aseprite, .gpl)
     // whenever `accept` lists one: there the chooser takes any file and the opener checks it.
     // Only touch WebKit has both a GestureEvent and touch points (Mac Safari has no touch points).
     if (!("GestureEvent" in globalThis && navigator.maxTouchPoints > 0)) input.accept = accept;

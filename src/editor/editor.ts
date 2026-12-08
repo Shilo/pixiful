@@ -1462,6 +1462,11 @@ export class Editor {
 
   // ------------------------------------------------------------------ clipboard
 
+  /** True once something was copied or cut in this editor (Paste then has pixels to place). */
+  get hasClipboard(): boolean {
+    return !!this.clipboard;
+  }
+
   /** Copies selection (or whole layer) pixels; returns the copied buffer. */
   copy(): PixelBuffer | null {
     const cel = this.readCel();

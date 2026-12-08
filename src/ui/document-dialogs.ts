@@ -112,7 +112,7 @@ export function openShortcuts(ws: Workspace): void {
     ["Touch", [["Zoom", "Pinch"], ["Move the view", "Two-finger drag"], ["Undo", "Two-finger tap"], ["Redo", "Three-finger tap"], ...row(ws.app.dataset.chrome !== "none", "Zen mode", "Four-finger tap"), ["Cancel a stroke", "Add a second finger"], ["Pen", "Draws; your palm is ignored"]]],
     ["Tools", [
       ...TOOLS.filter(({ id }) => ed.toolAllowed(id)).map(({ name, key }): [string, string] => [name, key]),
-      ...row(AiTool.aiAvailable(ws) && !!AiTool.aiKey(ws), "Generate with AI", AI_TOOL.key),
+      ...row(AiTool.aiVisible(ws) && !!AiTool.aiKey(ws), "Generate with AI", AI_TOOL.key),
       ...ws.hostTools.flatMap(({ label, key }) => row(!!key, label, key ?? "")),
       ["Move the view (hold)", "Space"], ["Pick a color (hold)", alt.replace("+", "")],
     ]],
@@ -127,7 +127,7 @@ export function openShortcuts(ws: Workspace): void {
       ...row(ws.timelineAvailable, "Play / pause", "Enter"),
       ...row(ws.timelineAvailable && !ws.viewport.hasDisplay, "Onion skin", "O"),
     ]],
-    ...(ws.aiTool.surface && ws.aiTool.shown ? [["Generate", ws.aiTool.surface.shortcuts()] as [string, Array<[string, string]>]] : []),
+    ...(ws.aiTool.surface && AiTool.aiVisible(ws) ? [["Generate", ws.aiTool.surface.shortcuts()] as [string, Array<[string, string]>]] : []),
     ["File", [
       ...row(doc.can("replaceDocument"), "New", `${mod}${alt}N`),
       ...row(doc.can("replaceDocument"), "Open", `${mod}O`),

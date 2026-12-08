@@ -208,7 +208,7 @@ When nothing is open or live in the editor, Escape is left to the host, for exam
 
 ## AI (optional)
 
-AI is off in every embed until you pass the `ai` option. Without it, or with `ai: false`, the editor shows no AI controls, loads no AI code, stores nothing for AI and makes no AI requests; if you also never import `pixiful/ai`, your build names no AI provider. See [Turning AI off](../architecture/public-api.md#turning-ai-off). With it, the user gets **Edit › Generate with AI…** and a **Generate** tool (shortcut P): describe a picture, preview the results, and keep one as a single undo step. The full API is in [public-api.md §9](../architecture/public-api.md#9-ai-providers-optional).
+AI is off in every embed until you pass the `ai` option. Without it, or with `ai: false`, the editor shows no AI controls, loads no AI code, stores nothing for AI and makes no AI requests; if you also never import `pixiful/ai`, your build names no AI provider. See [Turning AI off](../architecture/public-api.md#turning-ai-off). With it, the user gets a **Generate** tool in the rail from the start (shortcut P) and a **Main menu › AI** submenu: describe a picture, preview the results, and keep one as a single undo step. The full API is in [public-api.md §9](../architecture/public-api.md#9-ai-providers-optional).
 
 Pick one of three set-ups, or mix them in one `providers` list (each row says who bills):
 
@@ -224,7 +224,6 @@ import { createPixelEditor } from "pixiful";
 
 const editor = await createPixelEditor(container, {
   ai: {
-    ready: false,                                // true shows Generate at start-up without loading anything
     load: async () => {
       const { pixelLab, openAi, gemini } = await import("pixiful/ai");
       return { providers: [pixelLab(), openAi(), gemini()], storage: myKeyStore };
@@ -233,9 +232,11 @@ const editor = await createPixelEditor(container, {
 });
 ```
 
-The `{ ready, load }` form keeps provider code out of your first load: `load` runs when the user first opens AI. A host-run provider (`auth: "host"`) shows Generate at start-up when passed as a plain object; with the thunk form, set `ready: true` for it. [`examples/ai-host/`](../../examples/ai-host/) is a no-build page with a host provider that runs in the page itself, with no network and no key.
+The `{ load }` form keeps provider code out of your first load: `load` runs when the user first opens AI. Either form shows Generate from the start; until a provider is ready, its bar says what is missing, and pressing Generate asks for a key (or calls your `signIn()`), then runs the words once. Earlier builds had a `ready` hint; it is gone (TypeScript rejects it, JavaScript ignores it). [`examples/ai-host/`](../../examples/ai-host/) is a no-build page with a host provider that runs in the page itself, with no network and no key.
 
-**Your app's own sign-in.** With `auth: "host"` the editor shows no key dialog and no Turn off AI; your app owns access. `connect` is called again for every run, so a sign-out or another account in any tab is followed at the next run, with no refresh call. When `connect` or a run fails with `auth`, the editor offers **Sign in**, which calls your definition's `signIn()`, and `onActivity` reports the `auth` error. A run already sent finishes on the access that started it.
+**Use AI, the user's off switch.** Main menu › AI › Use AI hides Generate and frees P on that device. The editor saves it itself in `localStorage["pixiful-ai-off"]` (`"1"` while off), read once at mount and only when you pass `ai`; it is the only thing the editor stores without your `AiStorage`, and it is not secret. Your options never change it; to keep AI from a user, leave out `ai`. Every editor on your origin in that browser profile shares it, and open editors pick up a change at their next start.
+
+**Your app's own sign-in.** With `auth: "host"` the editor shows no key dialog and no Remove all keys; your app owns access. `connect` is called again for every run, so a sign-out or another account in any tab is followed at the next run, with no refresh call. When `connect` or a run fails with `auth`, the editor offers **Sign in**, which calls your definition's `signIn()`, and `onActivity` reports the `auth` error. A run already sent finishes on the access that started it.
 
 **Keys are your job.** The editor never stores a key. It holds one in memory while the editor is open, and persists it only through the `AiStorage` you pass: `getKey`, `setKey(id, key, persistence)` and `removeKey`. `persistence` lists what the key dialog offers (`"session"`, `"device"` or both); offer `"device"` only if your origin serves no untrusted content or third-party scripts, because any script on the page can read a stored key. Without `storage`, keys and preferences last until the editor is removed. Keys never enter the project, exports, autosave, URLs or `onActivity`.
 

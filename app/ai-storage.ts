@@ -13,9 +13,6 @@ import type { AiKeyPersistence, AiStorage } from "../src/ai/types.js";
 const KEY = "pixiful:ai-key:";
 const PREF = "pixiful:ai:";
 
-/** The non-secret flag the app reads at start-up to show the Generate tool. */
-export const AI_READY_FLAG = `${PREF}ready`;
-
 function read(store: Storage, name: string): string | null {
   try {
     return store.getItem(name);

@@ -84,8 +84,8 @@ export function onKey(ws: Workspace, ev: KeyboardEvent): void {
   if (tool && !ev.shiftKey && !ev.altKey) return handled(() => AiTool.pickTool(ws, tool.id));
   const hostTool = ws.hostTools.find((x) => x.key?.toLowerCase() === k);
   if (hostTool && !ev.shiftKey && !ev.altKey) return handled(() => ws.callHost(() => hostTool.select()));
-  // P opens Generate, or its setup while AI isn't set up yet.
-  if (k === "p" && AiTool.aiKey(ws) && AiTool.aiAvailable(ws) && !ev.shiftKey && !ev.altKey) return handled(() => AiTool.openAi(ws, true));
+  // P opens Generate while it shows (Use AI off frees P).
+  if (k === "p" && AiTool.aiKey(ws) && AiTool.aiVisible(ws) && !ev.shiftKey && !ev.altKey) return handled(() => AiTool.openAi(ws, true));
   if (ev.shiftKey && k === "u") return handled(() => {
     ed.setTool("shape");
     ed.updateSettings({ shapeKind: ed.settings.shapeKind === "ellipse" ? "rect" : "ellipse" });

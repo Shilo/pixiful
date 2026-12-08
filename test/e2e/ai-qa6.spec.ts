@@ -612,7 +612,7 @@ test.describe("Generate round 6 QA: what a run cost", () => {
     await generate(page, "a red apple");
     const keep = ed.getByRole("button", { name: "Keep" });
     await expect(keep).toBeVisible();
-    const line = /^This one: 0\.6¢ · Again: ≈ 1–2¢$/;
+    const line = /^This one: 0\.6¢ · Again: 1–2¢$/;
     await keep.hover();
     await expect.poll(() => tip.locator(".tip-about").textContent().catch(() => "")).toMatch(line);
     await page.mouse.move(5, 400);

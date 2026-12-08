@@ -20,6 +20,8 @@ Project files from `pixiful/core`:
 | `serializeProject(doc)` | The project as a `ProjectFile` object. |
 | `projectToJSON(doc)` | The project as one JSON string. |
 | `projectToBlob(doc)` | The same bytes as `projectToJSON`, as an `application/json` Blob built from parts, so a large project never exists as one string. `getProject()` and Save use it. |
+
+Project files are saved as `.pixiful` (`PROJECT_EXTENSION`); files from earlier versions use `.pxproj` (`LEGACY_PROJECT_EXTENSIONS`) and still open. `PROJECT_FILE_NAME` matches both. The installed app and save pickers register the media type `application/vnd.pixiful+json` (`PROJECT_FILE_TYPE`), while the Blob stays `application/json` (`PROJECT_MIME`) for hosts that read it.
 | `deserializeProject(input, { history? })` | A `PixelDocument` from a JSON string or a parsed `ProjectFile`. Rejects with `ProjectFormatError` naming the first damaged cel in file order. |
 
 The writers compress cels a few at a time and yield to the event loop, and large cels compress in workers (loading inflates them the same way). A worker that fails for a reason other than the data, or doesn't answer within 30 s plus 1 s per MiB of the cel, is stopped and its cels run on the main thread, so these promises always settle; after a missed deadline, workers stay off for the rest of the page. The writers copy the document's cels when called, so the file holds the document as it was at that moment even if it is edited while the promise is pending.
@@ -130,6 +132,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `palette` | `string[]` (hex) | built-in 24-color palette |
 | `title` | `string` | `"Untitled"` |
 | `theme` | `"dark" \| "light" \| "auto"` | `"dark"` |
+| `themeMenu` | `boolean` | `false` — offer View → Theme (Match system, Light, Dark), which sets the element's `theme` attribute; pass `true` only when the host has no theme setting of its own, and observe the attribute to keep the choice (the standalone app does both) |
 | `chrome` | `"full" \| "minimal" \| "none"` | `"full"` |
 | `renderer` | `"auto" \| "canvas2d" \| "webgl2" \| "webgpu"` | `"auto"` — render backend preference, read at mount. `auto` uses WebGL 2 when the browser has it with hardware acceleration (not software rendering), the document fits its maximum texture size and the page budget allows; else WebGPU when the browser has a hardware (not fallback) adapter; else Canvas 2D. An explicit value falls back down WebGPU → WebGL 2 → Canvas 2D, and accepts software rendering for the backend it names. WebGPU is created asynchronously: until its device is ready (about 80–150 ms the first time on a page) the next backend of the chain draws, then WebGPU swaps in without a blank frame and the stand-in is freed. The active backend is published as `data-renderer` on the editor's `.stage` element (diagnostic, not a stable API) and may change at run time: a lost GPU context or device, a too-large document or a screen larger than the GPU's texture or drawing-buffer limit demotes to the next backend; a restore (WebGL 2), a new device (WebGPU, at most twice), or a document or screen that fits again promotes back. For tests and support, the page URL parameter `?pixiful-renderer=<value>` overrides the option for every editor on the page; a `pixiful-renderer` entry in `localStorage` replaces only `auto` (or a missing option), so a host's explicit choice wins over it. See "Render backends" below |
 | `displayVersion` | `string` | `pixifulVersion` — version shown in Help |
@@ -139,7 +142,7 @@ The setters throw `InvalidStateError` (a `DOMException`) when called before `rea
 | `onSave` | `(r: SaveResult) => void \| Promise<void>` | — (without it, Save downloads the project file; `projectDownload: false` then hides the button) |
 | `onSaveStart` | `() => void` | — called synchronously when a user-initiated save starts, inside the click's user activation (e.g. to open `showSaveFilePicker`) |
 | `saveButton` | `boolean` | `true` — show the Save button, the top-right bar's primary icon button, whenever saving is possible (with `onSave`, or as a project download unless `projectDownload` is `false`); in a host session it requests the host's save; ⌘/Ctrl+S and the Document menu still save |
-| `projectDownload` | `boolean` | `true` — show "Download project file" in Main when the host supplies `onSave` and allows export; without `onSave`, `false` also hides the Save button, which would download that file |
+| `projectDownload` | `boolean` | `true` — show "Download project file" in Main when the host supplies `onSave` and allows export; without `onSave`, `false` also hides the Save button, which would download that file. It does not touch the Export dialog, which offers a Pixiful project and an Aseprite sprite for every document that is not host-owned while the `export` policy allows it |
 | `fullscreen` | `"editor" \| "page" \| false` | `"editor"` — Enter/Exit full screen in Main → View fills the editor element; `"page"` fills the whole page (the standalone app); `false` leaves the row out. Shown only where the browser allows full screen (not iPhone Safari, nor an iframe without `allow="fullscreen"`). In F11 browser full screen the row reads Exit full screen and names the key, because pages cannot leave it. Chromium asks to hold Esc to leave page full screen, so Esc still closes menus |
 | `imageDownload` | `{ prepare(signal): HostImageDownload \| Promise<HostImageDownload> }` | Opt in to preview and download one host-supplied image from the interactive Export command. Set before mounting. |
 | `documentMenuItems` | `() => Array<{ label, run, disabled?, section?, icon? }>` | — extra main-menu rows, read each time the menu opens. Use `section: "app"` for Help submenu actions. An omitted icon uses the ellipsis. |
@@ -191,7 +194,7 @@ pixiful-editor { --pixiful-accent: #ff375f; --pixiful-accent-fill: #c9184a; --pi
 
 The full token list is in [DESIGN.md](../../DESIGN.md). Theme changes (the `theme` attribute, or token changes followed by a theme change) apply at runtime without reloading.
 
-The View menu lets users choose a transparency background and show pixel grid lines. The Background submenu applies to the canvas, Layers and Animate thumbnails, Export preview, and color and opacity controls. Pixel grid lines are a canvas guide. These settings belong to the mounted editor instance and are independent of document history, exported pixels, and host saves. The `--pixiful-check-a` and `--pixiful-check-b` overrides set the shared colors in Match theme.
+The View menu lets users choose the editor theme (when `themeMenu` is `true`, as in the standalone app), a transparency background, and show pixel grid lines. The Canvas background submenu applies to the canvas, Layers and Animate thumbnails, Export preview, and color and opacity controls. Pixel grid lines are a canvas guide. These settings belong to the mounted editor instance and are independent of document history, exported pixels, and host saves. The `--pixiful-check-a` and `--pixiful-check-b` overrides set the shared colors in Match theme.
 
 The Generate tool's canvas tag (what it changes and, while a run works, for how long) sits on the chrome's own plate. `--pixiful-ai-tag-background`, `--pixiful-ai-tag-color` and `--pixiful-ai-tag-shadow` restyle it; unset, it follows `--pixiful-surface-solid`, `--pixiful-label` and `--pixiful-shadow`.
 
@@ -282,7 +285,7 @@ In a host session, the user's Save never downloads a file or calls `onSave`: it 
 
 ## 9. AI providers (optional)
 
-AI is off unless the host passes `ai`. With it, the editor shows an Edit-menu row, **Generate with AI…**, and, once a provider is ready, a **Generate** tool at the end of the tool rail (shortcut P). The user describes a picture; the result is previewed, snapped to the palette and kept as one undo step. Pixiful never runs a server and never stores keys itself: requests go from the browser to the provider you list, and keys go through your `AiStorage`. The design and the rules each provider must follow are in [ai-providers.md](ai-providers.md); embedding concerns (CSP, privacy, billing) are in the [embedding guide](../guides/embedding.md#ai-optional).
+AI is off unless the host passes `ai`. With it, the editor shows a **Generate** tool at the end of the tool rail from the start (shortcut P) and an **AI** submenu in the Main menu. The user describes a picture; the result is previewed, snapped to the palette and kept as one undo step. Pixiful never runs a server and never stores keys itself: requests go from the browser to the provider you list, and keys go through your `AiStorage`. The design and the rules each provider must follow are in [ai-providers.md](ai-providers.md); embedding concerns (CSP, privacy, billing) are in the [embedding guide](../guides/embedding.md#ai-optional).
 
 ### Turning AI off
 
@@ -292,11 +295,15 @@ The AI port is **experimental until 1.0**: names and shapes may still change in 
 
 ### `AiEditorOption`
 
-`PixelEditorOptions.ai` is either an `AiOptions` object (optionally with `ready`) or a loader `{ ready?: boolean, load: () => Promise<AiOptions> }`. The editor tells them apart by shape: an object without `providers` and with a `load` function is a loader. The loader keeps provider code and your key store out of the first load: `load` runs the first time the user opens AI.
+`PixelEditorOptions.ai` is either an `AiOptions` object or a loader `{ load: () => Promise<AiOptions> }`. The editor tells them apart by shape: an object without `providers` and with a `load` function is a loader. The loader keeps provider code and your key store out of the first load: `load` runs the first time the user opens AI.
 
-The Generate tool appears at start-up only when `ready` is `true` (either form). The editor resolves nothing and reads no storage for this, so pass what you know: a host provider is always ready, and after a key passes its check the editor sets the preference `ready` to `"1"`, which you can read synchronously from your own storage on the next visit (the standalone app does).
+With either form, the Generate tool shows from the start. The editor loads no provider code and reads none of your storage for this. (Earlier builds had a `ready` hint; it is deprecated and ignored, and still type-checks so older hosts keep compiling.)
 
-Otherwise the Edit row (**Generate with AI…**, or P) resolves the providers. If one is usable (`auth: "host"` or `"none"`, or `"key"` with a saved key), the tool appears and is selected. If not, the row opens the **Generate with AI** setup dialog, where the user pastes a key for one of the `auth: "key"` providers; after the key passes its check, the tool appears.
+**No provider ready yet.** Picking Generate shows the usual bar, with the field and **Generate**, and a line that says what is missing: "Generate asks for an AI key first." for `auth: "key"` providers, or your own signed-out message for an `auth: "host"` provider with `signIn`. Pressing **Generate** with words in the field opens the **Generate with AI** key dialog, whose main button reads **Save and generate**: one press checks and saves the key, then runs those words once. Without words, Generate only opens the dialog. Cancel keeps the words and runs nothing. With only host providers, Generate calls your `signIn()` instead (one at a time); if a provider is ready once it settles, the words run. Enhance stays hidden until a provider is ready. If AI can't start (`load` or provider code fails), the bar says "AI couldn't start." with **Retry**.
+
+**Main menu › AI.** After Palette: **Generate…** (P while Generate shows) selects the tool, and turns Use AI back on if it was off; **AI providers** (when a listed provider takes a key, and always in the loader form, which can't tell before `load`) opens the key dialog; and a **Use AI** checkmark ("On this device").
+
+**Use AI is the user's off switch.** Unchecking it hides the Generate tool, frees P (a host tool may use it) and drops it from the shortcut sheet. The editor saves this itself, as `localStorage["pixiful-ai-off"] = "1"` (removed when turned back on), and reads it once, synchronously, at mount and only when `ai` is set. It is the one thing the editor stores on its own: a non-secret flag, kept out of `AiStorage` so the tool never flashes in and out at start and no provider code loads to decide. No option, `providers()`, key check or sign-in changes it; to keep AI from a user, leave out `ai`. It is shared by every Pixiful editor on the same origin in that browser profile, and an open editor picks up a change at its next start. If storage is blocked, the choice lasts for the page. A result that finishes while Use AI is off is kept without the "AI result ready" offer, and is there when Generate opens again. (A host settings hook for this was considered and deferred until a host asks.)
 
 ### `AiOptions`
 
@@ -328,9 +335,10 @@ How a host or the app offers one provider. Plain data plus a lazy `connect`.
 | `links` | `{ terms?, privacy?, console? }`. Terms and Privacy show in the key dialog; `console` is offered when an account runs out of credit. |
 | `notice` | Extra lines for the key dialog's notice. |
 | `costLabel` | Replaces the cost line ("Billed by {label}"), for example "Uses Studio credits". |
+| `costHint` | The price of a first run, before any model is listed, for example "≈ $0.006–0.02 per image". It shows, rounded and muted like the bar's price, after the key dialog's **Save and generate** ("Save and generate 1–2¢"). Leave it out when you cannot state a money price; the button then reads plain "Save and generate". |
 | `tagline` | One line in the key dialog, for example "Made for pixel art". |
 | `connect(key)` or `connect()` | Imports and constructs the provider (`Promise<AiProvider>`). It must not make network requests. `auth: "key"`: called on first use and cached per key. `"host"` and `"none"`: called again for every run and every time the editor lists models, so read your app's credentials there as they are now; a run keeps the provider it started with, so its job polls and cancel use the access that started it. Signed out, throw `new AiError("auth", "<what to do>")`: the editor shows your words. |
-| `signIn()` | `auth: "host"` only, optional. Opens your app's own sign-in. The editor offers it as **Sign in** next to an `auth` failure, and in place of the prompt when `connect` fails with `auth`; With only host or keyless providers listed and none connected, Edit › Generate with AI calls it too. Return a promise that settles when your sign-in closes, signed in or not: the editor then reads the providers again. |
+| `signIn()` | `auth: "host"` only, optional. Opens your app's own sign-in. The editor offers it as **Sign in** next to an `auth` failure, and and when **Generate** is pressed while only host providers are listed and one is signed out (`connect` fails with `auth`); the words in the field then run once a provider is ready. Return a promise that settles when your sign-in closes, signed in or not: the editor then reads the providers again. |
 
 `pixiful/ai` exports three factories that return definitions:
 
@@ -360,10 +368,10 @@ Your key and preference store. Every method may return a promise.
 | Member | Meaning |
 |---|---|
 | `getKey(providerId)` | The saved key, or `null`. |
-| `setKey(providerId, key, persistence)` | Called after the key passes its check. `persistence` is `"session"` or `"device"`. If it throws, the dialog says the key was accepted but couldn't be saved here (code `unavailable`), and nothing is marked ready. |
+| `setKey(providerId, key, persistence)` | Called after the key passes its check. `persistence` is `"session"` or `"device"`. If it throws, the dialog says the key was accepted but couldn't be saved here (code `unavailable`), and the key isn't used. |
 | `removeKey(providerId)` | Called by Remove in the key dialog. |
 | `persistence` | The choices the key dialog offers; the first is the default. With both, a "Remember on this device" checkbox appears, checked when `"device"` is first. With one, the dialog states how long the key is kept. Default `["session"]`. |
-| `getPreference(name)`, `setPreference(name, value)` | Optional. Non-secret names: `model` (`"<provider>/<model>"`), `notice:<providerId>`, `palette` (`"keep"` or `null`), `ready` (`"1"` after a key first passes its check; read it yourself to pass `ready` next time) and `prompts` (the last 20 prompts sent, as a JSON array of strings). `prompts` holds the person's own words: store it no more durably than keys, or not at all. Without them, preferences last for the life of the editor. |
+| `getPreference(name)`, `setPreference(name, value)` | Optional. Non-secret names: `model` (`"<provider>/<model>"`), `notice:<providerId>`, `palette` (`"keep"` or `null`), `tier:<providerId>` and `prompts` (the last 20 prompts sent, as a JSON array of strings). `prompts` holds the person's own words: store it no more durably than keys, or not at all. Without them, preferences last for the life of the editor. |
 
 The editor holds keys only in memory, inside the connected provider, and drops them when the element is destroyed. They never enter the project, exports, autosave, URLs or `onActivity`.
 
@@ -441,7 +449,6 @@ const storage: AiStorage = {
 
 const editor = await createPixelEditor(container, {
   ai: {
-    ready: localStorage.getItem(prefix + "ready") === "1",   // a key was checked here before
     load: async () => {
       const { pixelLab, openAi, gemini } = await import("pixiful/ai");
       return { providers: [pixelLab(), openAi(), gemini()], storage };
@@ -469,7 +476,6 @@ const myLab: AiProviderDefinition = {
 };
 
 await createPixelEditor(container, { ai: {
-  ready: !!account.key(),
   providers: [myLab],                                           // or () => (account.key() ? [myLab] : []) to hide AI while signed out
   onActivity: (e) => { if (e.type === "error" && e.code === "auth") account.markRejected(); },
 } });
@@ -512,7 +518,6 @@ const studio: AiProviderDefinition = {
 
 await createPixelEditor(container, {
   ai: {
-    ready: true,                               // a host provider: Generate shows at start-up
     providers: [studio],
     allow: { scopes: ["create", "selection"], commit: ["new-layer"], actions: false },
     notice: false,                             // your app already showed its own terms

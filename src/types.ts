@@ -99,6 +99,8 @@ export interface PixelEditorOptions {
   /** Document title shown in the top bar and used for file names. */
   title?: string;
   theme?: Theme;
+  /** Offer View → Theme, which sets the element's `theme` attribute (default false: a host usually sets the theme itself; the standalone app turns it on). */
+  themeMenu?: boolean;
   chrome?: Chrome;
   /** Render backend preference (default "auto"); read when the editor mounts. */
   renderer?: Renderer;
@@ -127,7 +129,11 @@ export interface PixelEditorOptions {
   closeLabel?: string;
   /** Show the Save button in the top bar (default true): with `onSave`, or as a project download unless `projectDownload` is false. ⌘/Ctrl+S and the Document menu still save. */
   saveButton?: boolean;
-  /** Show "Download project file" in the Document menu (default true; the standalone app turns it off because its Save writes the project file). */
+  /**
+   * Show "Download project file" in the Document menu (default true; the standalone app turns it off because its
+   * Save writes the project file). Without `onSave`, `false` also hides the Save button, which would download that file.
+   * Export still offers the project unless the `export` policy refuses it.
+   */
   projectDownload?: boolean;
   /**
    * What Enter full screen in Main → View fills: the editor element (default),
@@ -156,7 +162,8 @@ export interface PixelEditorOptions {
   historyLimitMB?: number;
   /**
    * AI generation with providers the host or app chooses (types from `pixiful`, providers from
-   * `pixiful/ai`). A `{ ready?, load }` thunk keeps provider code out of the page until first use.
+   * `pixiful/ai`). A `{ load }` thunk keeps provider code out of the page until first use. With it,
+   * the Generate tool shows unless the person turns off Main menu › AI › Use AI (saved on this device).
    * `false` or absent: AI is off, with no AI control, shortcut, AI code download, AI storage or
    * provider request, and no release turns it on by default.
    */
@@ -219,7 +226,7 @@ export interface DocumentInfo {
   /**
    * The file format that keeps everything in this document: `aseprite` after
    * opening an Aseprite file (save it with `SaveResult.aseprite()`), otherwise
-   * `pixiful` (the `.pxproj` project).
+   * `pixiful` (the `.pixiful` project).
    */
   format: "pixiful" | "aseprite";
 }

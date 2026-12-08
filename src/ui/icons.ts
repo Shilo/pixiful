@@ -78,6 +78,7 @@ const PATHS = {
   "contiguous": "<path d=\"M11 7 6 2\" /><path d=\"M18.992 12H2.041\" /><path d=\"M21.145 18.38A3.34 3.34 0 0 1 20 16.5a3.3 3.3 0 0 1-1.145 1.88c-.575.46-.855 1.02-.855 1.595A2 2 0 0 0 20 22a2 2 0 0 0 2-2.025c0-.58-.285-1.13-.855-1.595\" /><path d=\"m8.5 4.5 2.148-2.148a1.205 1.205 0 0 1 1.704 0l7.296 7.296a1.205 1.205 0 0 1 0 1.704l-7.592 7.592a3.615 3.615 0 0 1-5.112 0l-3.888-3.888a3.615 3.615 0 0 1 0-5.112L5.67 7.33\" />",
   "global": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" /><path d=\"M20 2v4\" /><path d=\"M22 4h-4\" /><circle cx=\"4\" cy=\"20\" r=\"2\" />",
   "cut": "<circle cx=\"6\" cy=\"6\" r=\"3\" /><path d=\"M8.12 8.12 12 12\" /><path d=\"M20 4 8.12 15.88\" /><circle cx=\"6\" cy=\"18\" r=\"3\" /><path d=\"M14.8 14.8 20 20\" />",
+  "paste": "<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\" /><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\" />",
   "website": "<circle cx=\"12\" cy=\"12\" r=\"10\" /><path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" /><path d=\"M2 12h20\" />",
   "code": "<path d=\"m18 16 4-4-4-4\" /><path d=\"m6 8-4 4 4 4\" /><path d=\"m14.5 4-5 16\" />",
   "theme": "<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\" /><line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\" /><line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\" />",
@@ -94,6 +95,7 @@ const PATHS = {
   "externalLink": "<path d=\"M15 3h6v6\" /><path d=\"M10 14 21 3\" /><path d=\"M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5\" />",
   // Authored for this project on the same grid (not from Lucide): a solid shape for the "Filled" option.
   "filled": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" fill=\"currentColor\" />",
+  "transparency": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"M12 3h7a2 2 0 0 1 2 2v7h-9zM3 12h9v9H5a2 2 0 0 1-2-2z\" fill=\"currentColor\" />",
   // Zen mode: Lucide Lab's flower-lotus (ISC), and a slashed variant drawn for Pixiful in Lucide's "-off" style.
   "zen": "<path d=\"M12 20c0-5.5-4.5-10-10-10 0 5.5 4.5 10 10 10\" /> <path d=\"M9.7 8.3c-1.8-2-3.8-3.1-3.8-3.1s-.8 2.5-.5 5.4\" /> <path d=\"M15 12.9V12c0-4.4-3-8-3-8s-3 3.6-3 8v.9\" /> <path d=\"M18.6 10.6c.3-2.9-.5-5.4-.5-5.4s-2 1-3.8 3.1\" /> <path d=\"M12 20c5.5 0 10-4.5 10-10-5.5 0-10 4.5-10 10\" />",
   "zenOff": "<mask id=\"pixiful-zen-off\" maskUnits=\"userSpaceOnUse\"><rect width=\"24\" height=\"24\" fill=\"#fff\" stroke=\"none\" /><path d=\"m2 2 20 20\" stroke=\"#000\" stroke-width=\"4.5\" /></mask><g mask=\"url(#pixiful-zen-off)\"><path d=\"M12 20c0-5.5-4.5-10-10-10 0 5.5 4.5 10 10 10\" /> <path d=\"M9.7 8.3c-1.8-2-3.8-3.1-3.8-3.1s-.8 2.5-.5 5.4\" /> <path d=\"M15 12.9V12c0-4.4-3-8-3-8s-3 3.6-3 8v.9\" /> <path d=\"M18.6 10.6c.3-2.9-.5-5.4-.5-5.4s-2 1-3.8 3.1\" /> <path d=\"M12 20c5.5 0 10-4.5 10-10-5.5 0-10 4.5-10 10\" /></g> <path d=\"m2 2 20 20\" />",

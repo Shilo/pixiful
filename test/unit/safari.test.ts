@@ -133,6 +133,7 @@ describe("pointer input without coalesced or predicted events (Safari before 18.
 
 describe("async clipboard (Safari's user-gesture rule)", () => {
   it("hands the item over in the same task, with the PNG still a promise", async () => {
+    stub("CompressionStream", undefined); // the canvas encoder, as in Safari before 16.4
     const writes: unknown[] = [];
     let sync = true;
     class Item {
@@ -158,6 +159,19 @@ describe("async clipboard (Safari's user-gesture rule)", () => {
     expect(await png).toBeInstanceOf(Blob);
     // The scratch canvas is given back at once (Safari's canvas-memory cap).
     expect(canvases.map((c) => [c.width, c.height])).toEqual([[0, 0]]);
+  });
+
+  it("copies without a canvas where CompressionStream exists, still in the same task", async () => {
+    const writes: unknown[] = [];
+    let sync = true;
+    stub("ClipboardItem", class { constructor(readonly items: Record<string, unknown>) {} });
+    stub("OffscreenCanvas", class { constructor() { throw new Error("no canvas expected"); } });
+    stub("navigator", { clipboard: { write: async (items: unknown[]) => { expect(sync).toBe(true); writes.push(...items); } } });
+    const done = copyImageToClipboard(new PixelBuffer(2, 2));
+    sync = false;
+    expect(await done).toBe(true);
+    const png = await (writes[0] as { items: Record<string, Promise<Blob>> }).items["image/png"];
+    expect(new Uint8Array(await png!.arrayBuffer()).subarray(1, 4)).toEqual(new Uint8Array([80, 78, 71]));
   });
 });
 
@@ -214,7 +228,7 @@ describe("file chooser on iOS and iPadOS", () => {
     return made!.accept;
   }
 
-  it("lists no types on touch WebKit, which would grey out .pxproj and .aseprite files", () => {
+  it("lists no types on touch WebKit, which would grey out .pixiful, .pxproj and .aseprite files", () => {
     expect(chooser(true)).toBe("");
   });
 

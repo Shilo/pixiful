@@ -494,14 +494,14 @@ test.describe("Generate round 6: legible and calm", () => {
   const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
     a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
-  test("the price reads at label size and color; the empty-prompt hint isn't error red (D12)", async ({ page }) => {
+  test("the price reads at 12 px, muted like every price; the empty-prompt hint isn't error red (D12, ruling 61)", async ({ page }) => {
     await start(page);
     const ed = shadow(page);
     const fee = ed.locator(".ai-bar .ai-fee").first();
     await expect(fee).toBeVisible();
     const look = await fee.evaluate((el) => {
       const probe = (v: string) => { const s = document.createElement("span"); s.style.color = `var(${v})`; el.append(s); const c = getComputedStyle(s).color; s.remove(); return c; };
-      return { size: parseFloat(getComputedStyle(el).fontSize), color: getComputedStyle(el).color, label: probe("--pixiful-label"), danger: probe("--pixiful-danger") };
+      return { size: parseFloat(getComputedStyle(el).fontSize), color: getComputedStyle(el).color, label: probe("--pixiful-label-2"), danger: probe("--pixiful-danger") };
     });
     expect(look.size).toBeGreaterThanOrEqual(12);
     expect(look.color).toBe(look.label);

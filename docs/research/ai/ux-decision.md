@@ -2,6 +2,15 @@
 
 Status: decision proposal, 2026-12-06. This is the adversarial review of two candidate designs for the board card **Add an AI prompt surface to the editor**. Design A is [ux-research.md §8](ux-research.md#8-recommendation-for-pixiful). Design B is the orchestrator's counter-proposal, a Generate tool. The final spec is a hybrid built mostly on B. It is written so an implementer can build it without asking further questions. Owner approval is still needed: it adds an eighth rail tool, though only for people who turn AI on.
 
+**Amendment, 8 December 2026 (owner).** The off state below no longer exists for people. Where this record disagrees, this wins ([ai-providers.md ruling 61](../../architecture/ai-providers.md#rulings-that-amend-this-spec-orchestrator-6-december-2026)):
+
+- With the `ai` option, the Generate tool is in the rail from the start; the `ready` hint is gone. The menu row "Generate with AI…" is gone too. A **Main ▾ › AI** submenu (after Palette, before Help) holds **Generate…** (P while the tool shows), **AI providers** (when a provider takes a key) and a **Use AI** checkmark ("On this device").
+- **Use AI** is the off switch. Off hides the tool, frees P and drops it from the shortcut sheet; the editor saves it on the device (`localStorage["pixiful-ai-off"]`), and only the person changes it. Generate… turns it back on.
+- With no provider ready, Generate shows the normal bar with "Generate asks for an AI key first." (or the host's signed-out line). Generate with words opens the key dialog, whose main button reads **Save and generate**, followed by the first run's price when the provider states one ("Save and generate 1–2¢"); one press saves and runs those words.
+- Prices drop the "≈" ("1–2¢", not "≈ 1–2¢") and are always muted: label-2 color beside the bar's button (replacing round 6's label color), and regular weight in a slightly dimmed on-accent color inside a filled button (`.btn-price`, still 4.5:1 against the fill). Host-only: Generate calls the host's sign-in, then runs.
+- The dialog's **Turn off AI** is now **Remove all keys…** and no longer hides Generate.
+- Phones: every visible rail tool keeps a 44 px target on touch; when they don't fit, the rail falls back to the tools popover (round 6 item 13 is resolved).
+
 Inputs: PRODUCT.md, [design principles](../../design/design-principles.md), [workspace layout](../../design/workspace-layout.md), [menu guidelines](../../design/menu-guidelines.md), [ux-research.md](ux-research.md), [tech-stack.md §3](tech-stack.md#3-can-each-provider-be-called-directly-from-the-browser) and [codebase-integration.md](codebase-integration.md). I also tested the running app at 800×600 and at 280×280, with the Select tool, the selection actions, the main menu, the compact tool picker and the compact options popover.
 
 ---
@@ -83,6 +92,8 @@ Inputs: PRODUCT.md, [design principles](../../design/design-principles.md), [wor
 
 ### 4.1 AI off (no key and no host provider)
 
+*(Superseded 8 December 2026; see the amendment at the top. Without a key the tool shows anyway, and the menu row is gone.)*
+
 - **Standalone:** one row in **Main ▾ › Edit**, in its own group placed *before* the "Erase selection" group (destructive rows stay last):
   `Generate with AI…` (no shortcut shown). It opens the **setup dialog** (§8).
 - **Embedded:** nothing, unless the host passes `options.ai` (§10). Without it, no row, no tool and no shortcut.
@@ -94,7 +105,7 @@ Inputs: PRODUCT.md, [design principles](../../design/design-principles.md), [wor
    - Icon: the vendored `wand` (Lucide wand-sparkles). Not the `global` sparkles, so it reads as a tool rather than a promotion.
    - Tooltip: `Generate | P | Describe something and let AI draw it`.
    - Shortcut **P**. If a host tool already claims P, the host wins and Generate shows no letter. P is *not* added to `RESERVED_KEYS`, because that would break hosts while AI is off.
-2. **Main ▾ › Edit › `Generate with AI…`** stays in the same place and keeps the same label. It now shows `P` and **selects the Generate tool**, so a path learned during setup keeps working (menu guidelines: stable paths).
+2. *(Now Main ▾ › AI › Generate…, 8 December 2026.)* **Main ▾ › Edit › `Generate with AI…`** stays in the same place and keeps the same label. It now shows `P` and **selects the Generate tool**, so a path learned during setup keeps working (menu guidelines: stable paths).
 3. **Shortcuts sheet:** a row "Generate with AI: P" under the tools group.
 
 There is no selection action and no toolbar or document-bar button.
@@ -261,13 +272,13 @@ Error (inline, replaces the status; the field is kept)
     10. The canvas tag sits on the chrome's own plate (`surface-solid`, `label`, `shadow`, a capsule), in both themes; hosts restyle it with `--pixiful-ai-tag-background`, `--pixiful-ai-tag-color` and `--pixiful-ai-tag-shadow` (D5).
     11. The tag reads `12 s · usually ~20 s`, then `1:01 · taking longer than usual`; it is never wider than the canvas and never covers the box's art. While a run works its box is outlined in accent ants that march faster (still, but accent, under reduced motion), so waiting never looks like idle (D6, F5, M6).
     12. No tooltips from touch presses or on devices without hover unless the keyboard moved focus; after a click, a control that slides under the still pointer shows no tip until the pointer moves (D7, F10).
-    13. Popover rows and controls are 44 px targets on coarse pointers (M1). **Not fixed:** the rail's tools measure 42 px at 375 px because the eighth tool (Generate) needs 8 × 44 = 352 px and the dock solver gives the rail 351 px (its 12 px gutters); the rail's existing shrink (to 34 px at most) applies. Widening it means changing the dock solver's gutters, a shared layout change left for its own card.
+    13. Popover rows and controls are 44 px targets on coarse pointers (M1). **Not fixed:** the rail's tools measure 42 px at 375 px because the eighth tool (Generate) needs 8 × 44 = 352 px and the dock solver gives the rail 351 px (its 12 px gutters); the rail's existing shrink (to 34 px at most) applies. Widening it means changing the dock solver's gutters, a shared layout change left for its own card. **Resolved 8 December 2026:** each visible rail tool keeps at least 44 px on touch; narrow screens fall back to the tools popover.
     14. A sheet the person opened stays open as the next result arrives (M3).
     15. On a phone with two or more results, **Change the words** (a T glyph) brings the field back for a reworded try; the results stay and the new one joins them; leaving the field unsent goes back to them. Under 340 px it takes Before's place (holding the count shows the picture before, as Before does). An action without words has none to change (M4).
     16. A phone's result sheet is as wide as its results and opens in empty canvas, above the dock or under the top bars, as tall as that room; only with no room does it cover the art. The zoom never changes (M5, keeping the A3 no-refit rule).
     17. Words, placeholders and the read-only prompt that don't fit end in "…", never mid-letter: the words show on top of the field while it isn't being typed in (M7, F9).
     18. An action's results keep its chip (without ×), with the controls at the bar's end as Generate is (F7).
-    20. Keep's and Try again's tips say `This one: 0.6¢ · Again: ≈ 1–2¢` from the cost the provider reported; a tip's dot never ends a line (D10).
+    20. Keep's and Try again's tips say `This one: 0.6¢ · Again: 1–2¢` from the cost the provider reported; a tip's dot never ends a line (D10).
     21. `PixelLab · Fast` is evenly spaced (another tier's room goes after the name), and the price keeps at least 6 px from the field (D8).
   - **Low:** a scrolling grown prompt shows whole lines only, follows a paste to its caret and says when a paste was cut at 1,000 characters (F8); `Describe what you want first.` goes once the person types or leaves the field, and its shake ends; the Try one list is as wide as its rows (at least 240 px), not the whole field (F13); tips wrap with `text-wrap: pretty` and prices hold together (`≈ 1–2¢ per run`); the current thumbnail's ring is a 2 px outline inside a 4 px padding; the ready dot is 10 px of `label` with a 2 px surface gap; in forced colors the field and the tag keep a 1 px edge; the phone results group is centered.
   - Item 19 is part of 6.
@@ -289,12 +300,12 @@ The owner asked for progress that is visible somewhere while a run works, and fo
 
 | State | Rail | Bar | Canvas |
 |---|---|---|---|
-| Off | No Generate button | n/a | n/a (one Edit row) |
+| Off | No Generate button | n/a | n/a (one Edit row) *(Amended 8 December 2026; see the amendment at the top.)* Now only Use AI off: no button, Main ▾ › AI stays |
 | Idle | Generate button | Field + model chip + price + Generate | Box or whole picture; tag names it (`20 × 18`, `New`); no pill |
 | Generating | Progress ring on the button; away, its name and tip carry the time (`Generate (working, 0:42)`) | Read-only field, model, price, Stop with a square in a spinning arc | Box stays and can't change, its outline in accent ants; tag `20 × 18 · 12 s · usually ~20 s`; a picture so far at 60% with `· preview` when the provider sends one |
 | Results | Dot (10 px) when another tool is active | Field (an action: its chip), ‹ n of m ›, Before, Try again, Discard, Keep; phones: Change the words, n/m, Before, Try again, Discard, Keep | Overlay preview; no tag, no pill |
 | Error | – | Inline message + one action; Generate stays | Unchanged |
-| Key missing or removed while on | Button stays | Bar shows `Add a key to start.` [Add key] | – |
+| Key missing or removed while on | Button stays | Bar shows `Add a key to start.` [Add key]. *(Amended 8 December 2026; see the amendment at the top.)* Now the field and Generate with `Generate asks for an AI key first.`; Generate opens setup | – |
 
 **Error copy** (plain words, provider named, one next step):
 
@@ -314,7 +325,7 @@ Generate is never disabled without a visible reason.
 
 ## 8. Key setup dialog (standalone only)
 
-This uses the existing modal `dialog()`. It is the only modal in the feature. It opens from Edit › Generate with AI… while AI is off, from "AI settings…" and from "Fix key" or "Add key".
+This uses the existing modal `dialog()`. It is the only modal in the feature. It opens from Edit › Generate with AI… while AI is off, from "AI settings…" and from "Fix key" or "Add key". *(Amended 8 December 2026; see the amendment at the top.)* It now opens from Generate with no key (titled "Generate with AI", main button **Save and generate**), Main ▾ › AI › AI providers and Fix key.
 
 ```
 ┌ Generate with AI ─────────────────────────────────────────── ✕ ┐
@@ -357,7 +368,7 @@ This uses the existing modal `dialog()`. It is the only modal in the feature. It
   - Toast: `AI is ready. Generate is at the end of your tools (P).`
   - The user is now one sentence away from Story 2.
 - **The notice is this dialog, and it is information, not a warning.** Saving a key in it counts as accepting the notice for that provider, so nothing asks before the first request. A provider added later goes through the same dialog, so the same notice is shown. A run whose provider's notice isn't recorded yet (for example a key saved by an older version) starts at once and says it in a toast, once: `Generating with PixelLab. Your prompt, any pictures you attach and the pixels being changed go straight to PixelLab.` with a `Terms` link.
-- **Existing keys:** when the dialog is reopened, each provider row with a key shows `Saved · ends in …a9F2` and a `Remove` link. A footer link, **Turn off AI**, removes all keys from this device and returns to the off state (one Edit row). This is the global off switch; it needs no View toggle.
+- **Existing keys:** when the dialog is reopened, each provider row with a key shows `Saved · ends in …a9F2` and a `Remove` link. A footer link, **Turn off AI**, removes all keys from this device and returns to the off state (one Edit row). This is the global off switch; it needs no View toggle. *(Amended 8 December 2026; see the amendment at the top.)* It is now **Remove all keys…** and Generate stays; the off switch is Main ▾ › AI › Use AI.
 
 ---
 
@@ -390,7 +401,7 @@ This uses the existing modal `dialog()`. It is the only modal in the feature. It
 - `options.ai` (shape per codebase-integration §4.2) turns AI on in an embed. Without it, embeds show nothing: no row, no tool, no key UI.
 - **Host-supplied provider** (`auth: 'host'`, e.g. PixelDoll passing the PixelLab key it already saved in the browser; no server):
   - the Generate tool and the Edit row appear directly;
-  - **there is no key dialog, no "AI settings…" and no "Turn off AI"**;
+  - **there is no key dialog, no "AI settings…" and no "Turn off AI"**; *(Amended 8 December 2026; see the amendment at the top.)* Main ▾ › AI still offers Generate… and Use AI;
   - the model chip shows the host's label (e.g. `PixelLab`), and its tooltip shows `via PixelDoll`;
   - the first run shows a toast once, `Generating with {label}.`, followed by the host's `notice` string if given; nothing asks first. With `notice: false` the host shows its own notice, and Pixiful shows none.
 - **Host overrides in v1:**
@@ -457,14 +468,14 @@ There is no chord. ⇧⌘A is excluded (Select all and Chrome tab search), as is
 - "Replace in layer" as a user choice (it is used only when layers are off). (Undo bringing results back shipped in round 6.)
 - Cost estimates before sending, and balance display.
 - A chat or assistant that edits the canvas.
-- A View › Show AI features toggle (Turn off AI covers it).
+- A View › Show AI features toggle (Turn off AI covers it). *(Amended 8 December 2026; see the amendment at the top.)* Main ▾ › AI › Use AI is that switch now.
 - A selection action or toolbar button.
 
 ---
 
 ## 14. Risks and how to falsify this decision
 
-1. **"Eight tools" amendment.** design-principles.md item 2 says seven tools are always visible. The amendment reads: *an eighth appears only after the user turns AI on (or the host supplies a provider).* Approved by the owner on 7 December 2026.
+1. **"Eight tools" amendment.** design-principles.md item 2 says seven tools are always visible. The amendment reads: *an eighth appears only after the user turns AI on (or the host supplies a provider).* Approved by the owner on 7 December 2026. *(Amended 8 December 2026; see the amendment at the top.)* The eighth tool now shows whenever the host or app offers AI; Use AI hides it.
 2. **Off-state discoverability.** One row two levels deep is the price of zero chrome. Test: five first-time users are told "use AI to make a sword". Measure the time to reach the setup dialog. If most fail within 30 s, move the off-state row to the top level of Main (after Export) rather than adding a button.
 3. **Inference.** "Any visible pixel → change" could surprise someone who wants a fresh object beside their art. The prompt usually carries the intent ("a separate tree"), and the new-layer commit keeps it reversible. Watch for this in testing.
 4. **Esc discards paid results.** Falsified in round 6 QA: Esc on a focused bar button discarded 64 paid Best results at once, and Ctrl+Z could not bring them back. Esc no longer discards; Delete does, and Ctrl+Z restores.

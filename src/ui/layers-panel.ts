@@ -138,8 +138,7 @@ export function layerRow(ws: Workspace, layerId: string, structural: boolean, ed
     "data-key": `${layerId}:eye`,
     onclick: (ev: Event) => {
       ev.stopPropagation();
-      const current = doc.layer(layerId);
-      if (current) doc.updateLayer(current.id, { visible: !current.visible }, current.visible ? "Hide layer" : "Show layer");
+      toggleLayerVisible(ws, layerId);
     },
   }) : null;
   const lock = editable ? h("button", {
@@ -148,8 +147,7 @@ export function layerRow(ws: Workspace, layerId: string, structural: boolean, ed
     "data-key": `${layerId}:lock`,
     onclick: (ev: Event) => {
       ev.stopPropagation();
-      const current = doc.layer(layerId);
-      if (current) doc.updateLayer(current.id, { locked: !current.locked }, current.locked ? "Unlock layer" : "Lock layer");
+      toggleLayerLocked(ws, layerId);
     },
   }) : null;
   const li = h("li", { class: "layer", draggable: String(structural), "data-id": layerId }, select, eye, lock);
@@ -298,11 +296,16 @@ export function layersPanelItems(ws: Workspace, overflowOnly = false): MenuItem[
       ...(structural ? [{ label: "Duplicate layer", icon: "duplicate" as const, run: () => ws.duplicateLayer() }] : []),
     ],
     [
-      ...(canRenameLayers(ws) ? [{ label: "Rename", icon: "pencil" as const, run: () => renameActiveLayerFromMenu(ws) }] : []),
+      ...(canRenameLayers(ws) ? [{ label: "Rename layer", icon: "pencil" as const, run: () => renameActiveLayerFromMenu(ws) }] : []),
       ...(editable ? [{ label: "Opacity…", icon: "sliders" as const, run: () => openOpacityDialog(ws) }] : []),
     ],
     editable ? [
-      { label: "Draw only on existing pixels", icon: "lock", checkbox: () => !!ed.activeLayer.alphaLocked, closeOnSelect: true, run: () => {
+      // Each row has these as buttons, so its own menu leaves them out.
+      ...(!overflowOnly ? [
+        { label: "Hide layer", icon: "eyeOff" as const, checkbox: () => !ed.activeLayer.visible, run: () => toggleLayerVisible(ws, ed.activeLayerId) },
+        { label: "Lock layer", icon: "lock" as const, checkbox: () => !!ed.activeLayer.locked, run: () => toggleLayerLocked(ws, ed.activeLayerId) },
+      ] : []),
+      { label: "Draw only on existing pixels", icon: "transparency", checkbox: () => !!ed.activeLayer.alphaLocked, closeOnSelect: true, run: () => {
         const l = ed.activeLayer;
         doc.updateLayer(l.id, { alphaLocked: !l.alphaLocked }, l.alphaLocked ? "Allow drawing on empty pixels" : "Draw only on existing pixels");
         ws.announce(doc.layer(l.id)?.alphaLocked ? "Draw only on existing pixels is on" : "Draw only on existing pixels is off");
@@ -318,6 +321,18 @@ export function layersPanelItems(ws: Workspace, overflowOnly = false): MenuItem[
     ] : [],
   ];
   return groups.filter((group) => group.length).flatMap((group, index) => index ? ["sep" as const, ...group] : group);
+}
+
+export function toggleLayerVisible(ws: Workspace, layerId: string): void {
+  const { doc } = ws.editor;
+  const current = doc.layer(layerId);
+  if (current) doc.updateLayer(current.id, { visible: !current.visible }, current.visible ? "Hide layer" : "Show layer");
+}
+
+export function toggleLayerLocked(ws: Workspace, layerId: string): void {
+  const { doc } = ws.editor;
+  const current = doc.layer(layerId);
+  if (current) doc.updateLayer(current.id, { locked: !current.locked }, current.locked ? "Unlock layer" : "Lock layer");
 }
 
 export function openLayerMenu(ws: Workspace, anchor: HTMLElement): void {

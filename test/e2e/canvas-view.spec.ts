@@ -36,11 +36,48 @@ async function openView(page: Page) {
 
 async function background(page: Page, name: "Match theme" | "Light" | "Dark") {
   const menu = await openView(page);
-  await menu.getByRole("menuitem", { name: "Background", exact: true }).click();
+  await menu.getByRole("menuitem", { name: "Canvas background", exact: true }).click();
+  await menu.getByRole("menuitemradio", { name, exact: true }).click();
+}
+
+async function theme(page: Page, name: "Match system" | "Light" | "Dark") {
+  const menu = await openView(page);
+  await menu.getByRole("menuitem", { name: "Theme", exact: true }).click();
   await menu.getByRole("menuitemradio", { name, exact: true }).click();
 }
 
 test.describe("transparency backdrop and pixel grid", () => {
+  test("View → Theme switches the editor, the canvas follows it, and the app remembers it", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await openApp(page);
+    const host = page.locator("pixiful-editor");
+    // The standalone app starts on Match system, so the canvas follows the OS until a theme is picked.
+    await expect(host).toHaveAttribute("theme", "auto");
+    await settle(page);
+    expect(await sampleDoc(page, 4, 4)).toEqual(DARK_A);
+    await page.emulateMedia({ colorScheme: "light" });
+    await settle(page);
+    expect(await sampleDoc(page, 4, 4)).toEqual(LIGHT_A);
+
+    await theme(page, "Dark");
+    await expect(host).toHaveAttribute("theme", "dark");
+    await settle(page);
+    expect(await sampleDoc(page, 4, 4)).toEqual(DARK_A);
+    const menu = await openView(page);
+    await menu.getByRole("menuitem", { name: "Theme", exact: true }).click();
+    await expect(menu.getByRole("menuitemradio", { name: "Dark", checked: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    await page.reload();
+    await page.waitForFunction(() => document.body.classList.contains("ready"));
+    await expect(host).toHaveAttribute("theme", "dark");
+    await expect(page.locator('meta[name="theme-color"]').first()).toHaveAttribute("content", "#161618");
+    await theme(page, "Match system");
+    await expect(host).toHaveAttribute("theme", "auto");
+    await settle(page);
+    expect(await sampleDoc(page, 4, 4)).toEqual(LIGHT_A);
+  });
+
   test("the default is a coarse checker anchored to artwork, with no pixel grid", async ({ page }) => {
     await openApp(page);
     await page.evaluate(() => document.querySelector("pixiful-editor")!.setAttribute("theme", "dark"));
@@ -76,7 +113,7 @@ test.describe("transparency backdrop and pixel grid", () => {
     const line = await sampleEdge(page, 1, 4);
     expect(line[0]!).toBeGreaterThan(DARK_A[0]!);
 
-    const backgroundRow = menu.getByRole("menuitem", { name: "Background", exact: true });
+    const backgroundRow = menu.getByRole("menuitem", { name: "Canvas background", exact: true });
     await backgroundRow.press("ArrowRight");
     const matched = menu.getByRole("menuitemradio", { name: "Match theme", checked: true });
     await expect(matched).toBeFocused();
@@ -556,9 +593,9 @@ test.describe("View on compact and embedded editors", () => {
     const editor = shadow(page);
     const main = editor.getByRole("menu", { name: "Main", exact: true });
     const view = editor.getByRole("menu", { name: "View", exact: true });
-    const backdrop = editor.getByRole("menu", { name: "Background", exact: true });
+    const backdrop = editor.getByRole("menu", { name: "Canvas background", exact: true });
     const viewRow = main.getByRole("menuitem", { name: "View", exact: true });
-    const backgroundRow = view.getByRole("menuitem", { name: "Background", exact: true });
+    const backgroundRow = view.getByRole("menuitem", { name: "Canvas background", exact: true });
     await editor.locator(".doc-btn").click();
     const original = await main.boundingBox();
     await viewRow.hover();
@@ -667,7 +704,7 @@ test.describe("View on compact and embedded editors", () => {
     await shadow(page).locator(".doc-btn").click();
     const docMenu = shadow(page).getByRole("menu");
     await docMenu.getByRole("menuitem", { name: "View", exact: true }).click();
-    await docMenu.getByRole("menuitem", { name: "Background", exact: true }).click();
+    await docMenu.getByRole("menuitem", { name: "Canvas background", exact: true }).click();
     await docMenu.getByRole("menuitemradio", { name: "Dark", exact: true }).click();
     await settle(page);
 
@@ -1148,7 +1185,7 @@ window.ready = true;
     await expect(plain.locator(".bar.end-bar")).toHaveCount(0);
     const download = page.waitForEvent("download");
     await plain.locator(".save-btn").click();
-    expect((await download).suggestedFilename()).toMatch(/\.pxproj$/);
+    expect((await download).suggestedFilename()).toMatch(/\.pixiful$/);
     await expect(off.locator(".save-btn")).toBeHidden();
     // Without onSave, Save would download a project file, which this host turned off.
     await expect(nofiles.locator(".save-btn")).toBeHidden();
@@ -1187,7 +1224,7 @@ window.ready = true;
     await page.locator(one).locator(".doc-btn").click();
     const menu = page.locator(one).getByRole("menu");
     await menu.getByRole("menuitem", { name: "View", exact: true }).click();
-    await menu.getByRole("menuitem", { name: "Background", exact: true }).click();
+    await menu.getByRole("menuitem", { name: "Canvas background", exact: true }).click();
     await menu.getByRole("menuitemradio", { name: "Light", exact: true }).click();
     await settle(page);
 
@@ -1199,7 +1236,7 @@ window.ready = true;
     const otherMenu = page.locator(two).getByRole("menu");
     const download = page.waitForEvent("download");
     await otherMenu.getByRole("menuitem", { name: "Download project file", exact: true }).click();
-    expect((await download).suggestedFilename()).toBe("Untitled.pxproj");
+    expect((await download).suggestedFilename()).toBe("Untitled.pixiful");
     await page.locator(two).locator(".doc-btn").click();
     await otherMenu.getByRole("menuitem", { name: "Help", exact: true }).click();
     await expect(otherMenu.getByRole("menuitem", { name: "Pixiful.app website", exact: true })).toHaveAttribute("href", "https://pixiful.app/");

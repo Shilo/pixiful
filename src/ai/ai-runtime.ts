@@ -379,7 +379,7 @@ export class AiRuntime {
     return def.auth !== "key" || !!(await this.readKey(def));
   }
 
-  /** Connect and verify, then store the key and mark AI ready. Throws an AiFailure. */
+  /** Connect and verify, then store the key. Throws an AiFailure. */
   async saveKey(def: AiProviderDefinition, key: string, persistence: AiKeyPersistence): Promise<AiAccount | void> {
     const k = key.trim();
     if (!k) throw fail("auth", "Paste a key first.");
@@ -399,7 +399,6 @@ export class AiRuntime {
       throw fail("unavailable", `${def.label} accepted the key, but Pixiful couldn't save it here.`, { detail: redact(text(e), k) });
     }
     this.connections.set(def.id, { key: k, provider: Promise.resolve(provider) });
-    await this.setPreference("ready", "1");
     return account;
   }
 

@@ -2,7 +2,7 @@
  * File operations: new, open, adopt, export, save, project download and the clipboard.
  */
 import type { ExportOptions, ImageSource, SaveResult } from "../types.js";
-import { PixelDocument, deserializeProject, parsePaletteText, projectToBlob, spritesheet, flattenFrame, PROJECT_EXTENSION, type Color } from "../core/index.js";
+import { PixelDocument, deserializeProject, parsePaletteText, projectToBlob, spritesheet, flattenFrame, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJECT_FILE_TYPE, PROJECT_MIME, LEGACY_PROJECT_EXTENSIONS, titleFromFileName, type Color } from "../core/index.js";
 import { ownedSnapshot } from "../core/project-owned.js";
 import { decodeImage, encodePng, downloadBlob, copyImageToClipboard, imageFromClipboardEvent, pickFile, sanitizeFilename } from "../io/browser.js";
 import { ASEPRITE_ACCEPT, asepriteBytes, isAsepriteBlob, isAsepriteName, isAsepriteUrl, openAseprite, saveAseprite } from "../io/formats.js";
@@ -11,6 +11,7 @@ import { maxExportScale } from "./workspace-shared.js";
 import * as Dialogs from "./dialogs.js";
 import type { Workspace } from "./workspace.js";
 import * as HostTools from "./host-tools.js";
+import { mod } from "./dom.js";
 
 export function newDocument(ws: Workspace, width: number, height: number, background?: Color): void {
   ws.editor.doc.requireCapability("replaceDocument");
@@ -24,7 +25,7 @@ export function newDocument(ws: Workspace, width: number, height: number, backgr
 
 export async function openFromPicker(ws: Workspace): Promise<void> {
   if (!ws.allowed("replaceDocument")) return; // checked before the file chooser opens
-  const file = await pickFile(`image/png,image/gif,image/jpeg,image/webp,${PROJECT_EXTENSION},application/json,.json,${ASEPRITE_ACCEPT}`);
+  const file = await pickFile(`image/png,image/gif,image/jpeg,image/webp,${PROJECT_EXTENSION},${LEGACY_PROJECT_EXTENSIONS.join(",")},application/json,.json,${ASEPRITE_ACCEPT}`);
   if (file) await openFile(ws, file);
 }
 
@@ -40,7 +41,7 @@ export async function openFile(ws: Workspace, file: File): Promise<void> {
   if (!(await Dialogs.confirmDiscard(ws))) return;
   try {
     await open(ws, file);
-    ws.title = file.name.replace(/\.(pxproj|json|png|gif|jpe?g|webp|aseprite|ase)$/i, "") || "Untitled";
+    ws.title = titleFromFileName(file.name);
     ws.queueRender();
   } catch (e) {
     ws.notify(e instanceof Error ? e.message : "This file could not be opened.", "error");
@@ -65,7 +66,7 @@ export async function open(ws: Workspace, source: ImageSource | { project: unkno
     apply(await deserializeProject(typeof p === "string" ? p : p instanceof Blob ? await p.text() : (p as never), { history }));
     return;
   }
-  if (source instanceof Blob && (source.type === "application/json" || (source instanceof File && /\.(pxproj|json)$/i.test(source.name)))) {
+  if (source instanceof Blob && (source.type === PROJECT_MIME || source.type === PROJECT_FILE_TYPE || (source instanceof File && (PROJECT_FILE_NAME.test(source.name) || /\.json$/i.test(source.name))))) {
     apply(await deserializeProject(await source.text(), { history }));
     return;
   }
@@ -113,7 +114,7 @@ export async function loadPalette(ws: Workspace): Promise<void> {
 }
 
 export async function exportImage(ws: Workspace, opts: ExportOptions = {}, source?: PixelDocument, frameId?: string): Promise<Blob> {
-  // Reads what is shown (including a floating paste) without placing it.
+  // Reads the committed document: a floating paste is neither placed nor included.
   const doc = source ?? ws.editor.doc;
   // Validate before allocating anything.
   const format = opts.format ?? "png";
@@ -267,7 +268,35 @@ export async function onPaste(ws: Workspace, ev: ClipboardEvent): Promise<void> 
   const t = ev.composedPath()[0] as HTMLElement | undefined;
   if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
   ev.preventDefault();
-  const file = imageFromClipboardEvent(ev);
+  await pasteImage(ws, imageFromClipboardEvent(ev));
+}
+
+/**
+ * Edit → Paste: reads an image from the system clipboard where the browser allows it, else pastes
+ * the editor's own clipboard (what ⌘/Ctrl+V does when the clipboard holds no image).
+ */
+export async function pasteFromClipboard(ws: Workspace): Promise<void> {
+  let image: Blob | null = null;
+  let denied = false;
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((t) => t.startsWith("image/"));
+      if (type) {
+        image = await item.getType(type);
+        break;
+      }
+    }
+  } catch {
+    denied = true;
+  }
+  if (!image && !ws.editor.hasClipboard) {
+    ws.notify(denied ? `Press ${mod}V to paste.` : "The clipboard has no image to paste.");
+    return;
+  }
+  await pasteImage(ws, image);
+}
+
+async function pasteImage(ws: Workspace, file: Blob | null): Promise<void> {
   try {
     if (file) {
       const buf = await decodeImage(file);
