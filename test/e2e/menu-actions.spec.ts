@@ -397,3 +397,24 @@ test("Palette actions share file and replacement commands with Main", async ({ p
   expect(await paletteSize()).toBeGreaterThan(2);
   await expectNoErrors(errors);
 });
+
+test("an outside press closes a dialog only when the press starts outside it", async ({ page }) => {
+  await openApp(page);
+  const editor = shadow(page);
+  await main(page, "Drawing", "Rename…");
+  const dialog = editor.getByRole("dialog", { name: "Rename drawing" });
+  await expect(dialog).toBeVisible();
+  const box = (await dialog.boundingBox())!;
+  // A gesture that starts inside the dialog and ends on the scrim keeps it open: a click that
+  // lands outside after a drag must not dismiss the window the person was working in.
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(8, 8);
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  // A press that starts on the scrim closes it at once.
+  await page.mouse.move(8, 8);
+  await page.mouse.down();
+  await expect(dialog).toBeHidden();
+  await page.mouse.up();
+});

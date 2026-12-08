@@ -8,6 +8,7 @@ import { popoverFocusables, type Placement } from "./workspace-shared.js";
 import type { Workspace } from "./workspace.js";
 import * as Layout from "./layout.js";
 import * as Zen from "./zen.js";
+import { dismissOnOutsidePress } from "./outside-press.js";
 
 export function dismissTransient(ws: Workspace, force = false): boolean {
   const dialog = [...ws.transientDialogs].at(-1);
@@ -199,13 +200,18 @@ export function openPopover(ws: Workspace, anchor: HTMLElement, content: HTMLEle
   ws.popoverKeepOpen = keepOpen;
   // A menu keeps its group showing in zen mode, even one opened by a shortcut.
   Zen.zenPopoverChanged(ws, false);
-  const onDown = (ev: PointerEvent) => {
-    if (ws.popover !== pop) return;
-    const path = ev.composedPath();
-    if (path.includes(pop) || path.includes(anchor) || keepOpen?.()) return;
-    closePopover(ws);
-    if (parent && !path.includes(parent) && !path.includes(ws.popoverAnchor!) && !ws.popoverKeepOpen?.()) closePopover(ws);
-  };
+  const stopOutside = dismissOnOutsidePress({
+    surface: () => (ws.popover === pop ? pop : null),
+    inside: () => [anchor],
+    allow: () => !keepOpen?.(),
+    dismiss: (ev) => {
+      const path = ev.composedPath();
+      closePopover(ws);
+      // A menu opened from a panel popover restores that panel; the same press closes it too
+      // when it missed the panel as well.
+      if (parent && !path.includes(parent) && !path.includes(ws.popoverAnchor!) && !ws.popoverKeepOpen?.()) closePopover(ws);
+    },
+  });
   const focusables = () => popoverFocusables(pop);
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key === "Escape") {
@@ -230,11 +236,9 @@ export function openPopover(ws: Workspace, anchor: HTMLElement, content: HTMLEle
       }
     }
   };
-  const armTimer = setTimeout(() => window.addEventListener("pointerdown", onDown, true));
   pop.addEventListener("keydown", onKey);
   ws.popoverCleanup = () => {
-    clearTimeout(armTimer);
-    window.removeEventListener("pointerdown", onDown, true);
+    stopOutside();
   };
   // The first control that can take focus (a disabled one, like "Smaller" at 1 px, cannot).
   focusables()[0]?.focus();

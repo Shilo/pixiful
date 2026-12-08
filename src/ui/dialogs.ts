@@ -5,10 +5,13 @@
 import { h } from "./dom.js";
 import type { Workspace } from "./workspace.js";
 import * as Popovers from "./popovers.js";
+import { dismissOnOutsidePress } from "./outside-press.js";
 
 export function dialog(ws: Workspace, title: string, body: HTMLElement, actions: Array<{ label: string; primary?: boolean; danger?: boolean; run: (event: MouseEvent) => boolean | void | Promise<boolean | void> }>,
   options?: { focus?: (dialog: HTMLDialogElement) => HTMLElement | null | undefined; busy?: () => boolean;
-    pendingFocus?: () => HTMLElement; onEscape?: () => boolean; onClose?: () => void }): HTMLDialogElement {
+    pendingFocus?: () => HTMLElement; onEscape?: () => boolean; onClose?: () => void;
+    /** A press outside the dialog closes it by default; pass false for a dialog that must be answered. */
+    outside?: boolean }): HTMLDialogElement {
   Popovers.closePopover(ws);
   const titleId = `pe-dlg-${++ws.dialogCount}`;
   const d = h("dialog", { "aria-labelledby": titleId, "aria-modal": "true", tabindex: -1 });
@@ -101,6 +104,7 @@ export function dialog(ws: Workspace, title: string, body: HTMLElement, actions:
     if (settled) return;
     settled = true;
     options?.onClose?.();
+    stopOutside?.();
     ws.transientDialogs.delete(dismiss);
     // Closing the dialog by any route (Cancel, Escape, teardown) cancels its pending work.
     ws.exportAbort?.abort();
@@ -119,6 +123,12 @@ export function dialog(ws: Workspace, title: string, body: HTMLElement, actions:
   const dismiss = (force: boolean) => {
     if (force || (!options?.busy?.() && !options?.onEscape?.())) closeNow();
   };
+  const stopOutside = options?.outside === false ? null : dismissOnOutsidePress({
+    surface: () => (d.open ? d : null),
+    within: () => scrim,
+    allow: () => !options?.busy?.(),
+    dismiss: () => dismiss(false),
+  });
   d.addEventListener("close", settle);
   ws.app.append(scrim);
   d.show();
