@@ -10,7 +10,7 @@ import { describeTip, h, tip } from "./dom.js";
 import { icon } from "./icons.js";
 import { Toast } from "./toast.js";
 import { checkerStep, paintChecker } from "./transparency.js";
-import { decodeImage, encodePngExact } from "../io/browser.js";
+import { decodeImage, encodePng } from "../io/browser.js";
 import { place as placeFree } from "./fit.js";
 import { LAYERS_PANEL } from "./panels.js";
 import { AI_TOOL } from "./workspace-shared.js";
@@ -200,7 +200,7 @@ function loadAi(ws: Workspace): Promise<AiSurface | null> {
     layout: () => ws.layoutChrome(), beforeRefit: (f) => void (ws.beforeRefit = f), chromeFrame: () => ws.requestChromeFrame(), layoutFeedback: () => Layout.layoutFeedback(ws), crosshair: () => ws.kbdCursor,
     rail: () => ws.els.rail.querySelector<HTMLElement>(`[data-tool="${AI_TOOL.id}"]`), setShown: (on, select) => showAi(ws, on, select),
     quietLayer: (id) => void st.quietLayers.add(id), showLayers: () => ws.setPanelEnabled(LAYERS_PANEL.id, true), placeFree,
-    kit: { h, tip, icon, Toast, checkerStep, paintChecker, encodePng: encodePngExact, decodeImage },
+    kit: { h, tip, icon, Toast, checkerStep, paintChecker, encodePng, decodeImage },
   }));
   return st.loading.then((ai) => {
     if (!ws.destroyed) return ai;

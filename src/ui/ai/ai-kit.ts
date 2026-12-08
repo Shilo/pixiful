@@ -19,8 +19,7 @@ export interface AiKit {
   Toast: typeof Toasts.Toast;
   checkerStep: typeof Transparency.checkerStep;
   paintChecker: typeof Transparency.paintChecker;
-  /** The canvas-free encoder (Browser.encodePngExact), so uploads are exactly the pixels. */
-  encodePng: typeof Browser.encodePngExact;
+  encodePng: typeof Browser.encodePng;
   decodeImage: typeof Browser.decodeImage;
 }
 

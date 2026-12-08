@@ -19,7 +19,7 @@ Read this before you change `src/ui/viewport.ts`, `src/ui/render/`, the composit
 
 ## Safari and iOS
 
-There is no device to test on, so follow the known patterns: pinch through `gesturestart`/`gesturechange`; build a `ClipboardItem` from a promise inside the user gesture; keep canvases under 4096² (larger PNGs encode without a canvas, `src/io/png.ts`); free scratch canvases by setting their size to 0; and keep text fields at 16 px or larger. Record anything unverified in [known issues](../project/known-issues.md).
+There is no device to test on, so follow the known patterns: pinch through `gesturestart`/`gesturechange`; build a `ClipboardItem` from a promise inside the user gesture; keep canvases under 4096² (PNGs encode and decode without a canvas, `src/io/png.ts`); free scratch canvases by setting their size to 0; and keep text fields at 16 px or larger. Record anything unverified in [known issues](../project/known-issues.md).
 
 ## Measuring
 
