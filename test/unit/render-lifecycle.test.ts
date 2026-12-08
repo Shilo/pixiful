@@ -246,6 +246,23 @@ describe("BackendLifecycle", () => {
     expect(log).toEqual(["release webgl2 replaced"]);
   });
 
+  it("lets a restored context go when the document grew past its textures while it was lost", () => {
+    const { life, gl, state } = setup();
+    const ctx = gl.made[0]!;
+    ctx.maxTexture = 64;
+    ctx.onLost!();
+    // A new context refuses the size too.
+    gl.provider.create = () => {
+      throw new BackendRefused("webgl2", "texture-size");
+    };
+    state.doc = { width: 100, height: 8 };
+    life.documentChanged();
+    ctx.onRestored!();
+    expect(life.backend.kind).toBe("canvas2d");
+    expect(life.gpu).toBe(null);
+    expect(log.filter((l) => l.startsWith("release"))).toEqual(["release webgl2 replaced"]);
+  });
+
   it("gets WebGL 2 back on show after a loss with no restore while the page was hidden", () => {
     const { life, gl } = setup();
     gl.made[0]!.onLost!();

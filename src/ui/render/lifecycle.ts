@@ -430,6 +430,15 @@ export class BackendLifecycle {
   #tryWebGL2(): void {
     if (this.#destroyed || this.suspended || this.#parked || !this.#gpuAllowed || pageHidden()) return;
     if (this.gpu && this.backend === this.gpu) return;
+    // A backend standing by (lost, or held back for the screen) may not hold a document that changed
+    // size meanwhile: it is let go, and a new one is asked for (which refuses a size it cannot hold).
+    const { width, height } = this.#host.doc();
+    if (this.gpu && !this.gpu.fits(width, height)) {
+      const gpu = this.gpu;
+      this.gpu = null;
+      this.#releaseLost(gpu);
+      this.#release(gpu, "replaced");
+    }
     const afterLoss = this.#loss.lost;
     if (!this.#loss.take(true)) return;
     const gpu = this.gpu ?? this.#createGpu();

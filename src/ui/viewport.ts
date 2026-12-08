@@ -84,6 +84,8 @@ export class Viewport {
   #frameReq = 0;
   /** Set by destroy: no frame is scheduled after it (a late request would draw into released backends). */
   #dead = false;
+  /** The document size the backends were last checked against (a resize or crop changes it in place). */
+  #docSize = "";
   #antsTimer = 0;
   #io: IntersectionObserver | null = null;
   #ro: ResizeObserver;
@@ -205,16 +207,19 @@ export class Viewport {
         this.#input.invalidatePendingTap();
         this.#syncAnts();
         this.view.followDocSize();
+        // A resize or crop (or its undo) is a new size for the GPU's texture limit, like a new document.
+        this.#checkDocSize();
         this.request();
       }),
       editor.events.on("document", () => {
         this.#input.clearPendingTap();
         source.clearKept(this.life.backend);
+        // Before the new composite is bound: a GPU backend whose textures cannot hold it never gets it.
+        this.#checkDocSize(true);
         source.alloc(this.life.backend);
         this.request();
         this.view.fitted = false;
         this.fit();
-        this.life.documentChanged();
       }),
     ];
     this.#disposers.push(...off);
@@ -235,6 +240,7 @@ export class Viewport {
       this.#io.observe(stage);
     }
     this.#resize();
+    this.#docSize = `${editor.doc.width}x${editor.doc.height}`;
     this.life.start();
   }
 
@@ -375,6 +381,15 @@ export class Viewport {
     // Resizing clears the bitmap: repaint in this same frame, so no blank frame is presented.
     this.#cancelFrame();
     this.draw();
+  }
+
+  /** Demotes (or promotes) the GPU backend when the document size changed (always for a new document). */
+  #checkDocSize(always = false): void {
+    const { width, height } = this.editor.doc;
+    const size = `${width}x${height}`;
+    if (!always && size === this.#docSize) return;
+    this.#docSize = size;
+    this.life.documentChanged();
   }
 
   // ------------------------------------------------------------------ host hooks
