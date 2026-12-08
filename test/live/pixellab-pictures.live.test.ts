@@ -91,6 +91,21 @@ describe.skipIf(!SECRET)("PixelLab live pictures", () => {
     expect((await keep("better-create", r.images[0]!)).width).toBe(S);
   });
 
+  /** The ball squashed flat, as the end pose. */
+  const squashed = paint((x, y) => {
+    const d = Math.hypot((x - 32) / 1.4, (y - 46) / 0.6);
+    if (d < 18) return Math.hypot(x - 24, y - 44) < 2.5 || Math.hypot(x - 40, y - 44) < 2.5 ? [255, 255, 255, 255] : [200, 40, 50, 255];
+    return d < 20 ? [40, 20, 30, 255] : null;
+  });
+
+  for (const [model, name] of [["pixel-art", "fast"], ["pixel-art-pro", "best"]] as const) {
+    it(`Make it move (${name}): a picture as the last frame`, async () => {
+      const r = await safe(provider.run({ ...base, model, action: "animate", prompt: "squashes down flat", source: ball, options: { frames: 4 }, attachments: [{ image: squashed }] }, ctx()));
+      expect(r.images).toHaveLength(4);
+      for (const [i, img] of r.images.entries()) expect((await keep(`animate-${name}-${i}`, img)).width).toBe(S);
+    });
+  }
+
   it("Best create: two content pictures", async () => {
     const r = await safe(
       provider.run({ ...base, model: "pixel-art-pro", prompt: "the ball wearing the crown", attachments: [{ image: ball, role: "content" }, { image: crown, role: "content" }] }, ctx()),

@@ -934,7 +934,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
               no_background: this.transparent,
             });
           // Both jobs answer with first_frame unchanged, then frame_count new frames; the source is already the current frame.
-          // TODO(live): whether a last_frame comes back as the last image too (then it is kept: it is the pose asked for).
+          // With a last_frame, the last of the frame_count new frames is that pose (live check, 8 Dec 2026): it is kept.
           return res.images.length > frames ? { ...res, images: res.images.slice(-frames) } : res;
         }
         case "match-style": {
