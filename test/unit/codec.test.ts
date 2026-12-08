@@ -219,13 +219,15 @@ describe("project codec compatibility", () => {
     const text = await projectToJSON(d);
     vi.resetModules(); // codec.ts takes the native decoder when it loads
     const U = Uint8Array as unknown as { fromBase64: (s: string) => Uint8Array };
-    const nativeFrom = U.fromBase64;
+    const nativeFrom = U.fromBase64 as ((s: string) => Uint8Array) | undefined;
+    // Node 24 (CI) has no Uint8Array.fromBase64: count through a stand-in so codec.ts still takes it.
+    const decode = nativeFrom ? (s: string) => nativeFrom.call(Uint8Array, s) : (s: string) => new Uint8Array(Buffer.from(s, "base64"));
     const NativeD = globalThis.DecompressionStream;
     // Decoded cels whose inflate has not started yet: each holds its decoded bytes meanwhile.
     let decoded = 0, inflating = 0, waiting = 0;
     U.fromBase64 = (s: string) => {
       waiting = Math.max(waiting, ++decoded - inflating);
-      return nativeFrom.call(Uint8Array, s);
+      return decode(s);
     };
     globalThis.DecompressionStream = function (f: CompressionFormat) {
       inflating++;
@@ -236,7 +238,8 @@ describe("project codec compatibility", () => {
       const back = await fresh.deserializeProject(text);
       expect(back.cel(back.layers[0]!.id, back.frames[39]!.id).data[0]).toBe(0xff000000 + 39);
     } finally {
-      U.fromBase64 = nativeFrom;
+      if (nativeFrom) U.fromBase64 = nativeFrom;
+      else delete (U as { fromBase64?: unknown }).fromBase64;
       globalThis.DecompressionStream = NativeD;
     }
     expect(decoded).toBe(40);
