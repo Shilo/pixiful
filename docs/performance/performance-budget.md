@@ -56,3 +56,38 @@ Run `npm run test:e2e -- --config test/perf/playwright.config.ts -g 'sustained M
 | 95th-percentile animation-frame interval | 33.3 ms | 16.7–16.8 ms |
 
 The baseline was the `84e4dce` package. These intervals measure animation callbacks on one workstation. Device refresh rates, OS keyboard repeat, and input-to-displayed-pixel latency require separate measurement.
+
+## Performance suite in each engine
+
+Measured 7 December 2026 (round 3) with `npx playwright test --config test/perf/playwright.config.ts --workers=1`, which runs Chromium, Firefox and WebKit. All 15 tests pass in each engine; the results are in `docs/performance/results-<browser>.json`. Conditions: Playwright 1.65.1 headless (Chromium 159, Firefox 159.0, WebKit 27.2) on the i7-13700K desktop, Windows 11, an e2e server over loopback, and other sessions' tests running on the same machine. These are smoke-level numbers from one run each, not the reference-laptop measurements the budget calls for.
+
+What the suite measures in every engine, and what it cannot:
+
+- **Work time, not frame pacing.** The pointer stroke now also dispatches 120 pointermoves in the page, one per frame, and times the script of each dispatch (with its microtasks) and the animation-frame callbacks after it (the editor's draw). Neither waits for a frame interval. The real-mouse stroke still records frame intervals.
+- **Frame intervals are unreliable in WebKit.** Playwright's WebKit on Windows is not Safari: its animation frames arrive 30–250 ms apart here, and a `MessageChannel` message takes about 31 ms and a worker round trip about 15 ms (Chromium and Firefox: under 1 ms). Its frame intervals and anything that waits for a task or a worker measure that, not the work.
+- **Long animation frames** are Chromium-only (`PerformanceObserver` type `long-animation-frame`); Firefox and WebKit record `null`.
+- **Timer resolution:** the e2e server is not cross-origin isolated, so Firefox and WebKit timers step in whole milliseconds (Chromium 0.1 ms). Per-event work is reported as a mean over 120 events as well as percentiles, and the engine micro-benchmarks repeat sub-millisecond work until a sample lasts 5 ms.
+- **History memory** counts the history's own retained bytes, so it runs everywhere. It had been skipped outside Chromium for `performance.memory`, which it never used.
+- Nothing is skipped in Firefox or WebKit.
+
+| Measurement | Budget | Chromium | Firefox | WebKit |
+| --- | ---: | ---: | ---: | ---: |
+| Full 256×256 × 8 composite | ≤4 ms | 2.0 ms | 3.0 ms | 1.5 ms |
+| Full 1024×1024 × 8 composite | — | 29.7 ms | 37 ms | 21 ms |
+| Dirty 32 × 32 composite, 1024² × 8 | — | 0.03 ms | 0.04 ms | 0.02 ms |
+| Flood fill, empty 1024² | — | 5.5 ms | 10 ms | 6 ms |
+| GIF encode, 256² × 60 frames | — | 69 ms | 83 ms | 68 ms |
+| Project save 512² × 4, first / warm | — | 20 / 3.3 ms | 18 / 2 ms | 63 / 45 ms |
+| History after 500 strokes, undo and redo | ≤32 MiB | 4.2 MiB | 4.2 MiB | 4.2 MiB |
+| Pointermove dispatch, mean (p95), 1024² × 8 | — | 0.13 ms (0.2) | 0.27 ms (1) | 0.17 ms (1) |
+| Draw after a pointermove, mean (p95) | — | 0.18 ms (0.3) | 1.9 ms (3) | 0.49 ms (1) |
+| Real-mouse stroke, frame interval p50 / p95 | — | 16.7 / 18.2 ms | 17 / 17 ms | 126 / 126 ms (frame-paced) |
+| Long animation frames during the stroke | — | 0 | not supported | not supported |
+| Sustained Move, dispatch p50 right / left | — | 0.9 / 0.8 ms | 1 / 1 ms | 1 / 1 ms |
+| Sustained Move, frame interval p95 | — | 16.8 ms | 16.7 ms | 256–346 ms (frame-paced) |
+| App ready (loopback) / first contentful paint | — | 179 / 104 ms | 351 / 106 ms | 298 / 32 ms |
+
+- Every budget the suite can check passes in every engine: the 256² × 8 composite (4 ms) and the history cap (32 MiB). The others need the reference hardware (input to displayed pixel, cold start on the reference network).
+- **Firefox draws are about 10× Chromium's** (1.9 against 0.18 ms per pointermove). Headless Firefox reports a masked renderer, so WebGL 2 there may not be on the GPU; the headed Firefox runs in [18](../research/stack-refactor/18-before-after.md#firefox-and-webkit-performance-suite) use the real GPU.
+- **WebKit's project save** (45 ms warm, against 2–3 ms) is the cross-thread latency above: compressing 1 MiB on the main thread takes about the same time in all three engines (29–43 ms in a probe), but each save hops through the compression workers and yields through `MessageChannel`. This is a property of Playwright's Windows WebKit, not a Pixiful regression; real Safari needs checking on a Mac.
+- App ready in Firefox and WebKit is later than in Chromium (351 and 298 against 179 ms over loopback, one cold navigation each, including the browser's own first page). This suite does not break it down; the interleaved cold-mount runs in [18](../research/stack-refactor/18-before-after.md#firefox-and-webkit-cold-mount) do.

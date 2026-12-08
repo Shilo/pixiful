@@ -26,12 +26,36 @@ test("startup: loader, lazy chunk and first paint", async ({ page }) => {
   page.on("response", async (r) => {
     if (r.request().resourceType() === "script") bytes[new URL(r.url()).pathname.split("/").pop()!] = (await r.body()).length;
   });
+  // Record the moment the app marks itself ready, not when Playwright's polling notices it.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __readyAt?: number };
+    new MutationObserver((_, observer) => {
+      if (!document.body?.classList.contains("ready")) return;
+      w.__readyAt = performance.now();
+      observer.disconnect();
+    }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
+  });
   await page.goto("pixiful/");
   await page.waitForFunction(() => document.body.classList.contains("ready"));
-  const t = await page.evaluate(() => {
+  const t = await page.evaluate(async () => {
     const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
-    const paint = performance.getEntriesByName("first-contentful-paint")[0];
-    return { domContentLoaded: Math.round(nav.domContentLoadedEventEnd), readyAt: Math.round(performance.now()), fcp: paint ? Math.round(paint.startTime) : null };
+    // The paint entry can arrive after the ready mark; wait for it briefly.
+    const paint = performance.getEntriesByName("first-contentful-paint")[0] ?? await new Promise<PerformanceEntry | undefined>((resolve) => {
+      const timer = setTimeout(() => resolve(undefined), 2000);
+      try {
+        new PerformanceObserver((list, observer) => {
+          const entry = list.getEntriesByName("first-contentful-paint")[0];
+          if (!entry) return;
+          clearTimeout(timer);
+          observer.disconnect();
+          resolve(entry);
+        }).observe({ type: "paint", buffered: true });
+      } catch {
+        // No paint timing in this engine: the timer resolves undefined.
+      }
+    });
+    const readyAt = (window as unknown as { __readyAt?: number }).__readyAt ?? performance.now();
+    return { domContentLoaded: Math.round(nav.domContentLoadedEventEnd), readyAt: Math.round(readyAt), fcp: paint ? Math.round(paint.startTime) : null };
   });
   results.startup = { ...t, scriptBytesUncompressed: bytes };
 });
@@ -43,12 +67,22 @@ test("engine micro-benchmarks", async ({ page }) => {
     const core = (await import(coreUrl)) as typeof import("../../src/core/index.js");
     const { PixelDocument, rgba, floodFill, documentToGif, projectToJSON } = core;
     const median = (xs: number[]) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+    // Each sample repeats `fn` until it lasts at least 5 ms and reports the time per call, so
+    // sub-millisecond work still measures in engines whose timers step in whole milliseconds
+    // (Firefox and WebKit on a page that is not cross-origin isolated).
     const time = (fn: () => void, n = 7) => {
+      let reps = 1;
+      for (;;) {
+        const t0 = performance.now();
+        for (let i = 0; i < reps; i++) fn();
+        if (performance.now() - t0 >= 5 || reps >= 4096) break;
+        reps *= 2;
+      }
       const xs: number[] = [];
       for (let i = 0; i < n; i++) {
         const t0 = performance.now();
-        fn();
-        xs.push(performance.now() - t0);
+        for (let r = 0; r < reps; r++) fn();
+        xs.push((performance.now() - t0) / reps);
       }
       return Math.round(median(xs) * 100) / 100;
     };
@@ -103,9 +137,17 @@ test("engine micro-benchmarks", async ({ page }) => {
     });
     out.gif_encode_256x256x60_ms = time(() => void documentToGif(anim2), 1);
     const proj = noiseDoc(512, 4);
-    const t0 = performance.now();
-    const json = await projectToJSON(proj);
-    out.project_serialize_512x512x4_ms = Math.round(performance.now() - t0);
+    // The first save also starts the compression path (workers or streams); later saves show the
+    // steady cost, so both are recorded.
+    const saves: number[] = [];
+    let json = "";
+    for (let i = 0; i < 6; i++) {
+      const t0 = performance.now();
+      json = await projectToJSON(proj);
+      saves.push(performance.now() - t0);
+    }
+    out.project_serialize_512x512x4_ms = Math.round(saves[0]!);
+    out.project_serialize_512x512x4_warm_ms = Math.round(median(saves.slice(1)) * 10) / 10;
     out.project_serialize_512x512x4_bytes = json.length;
     return out;
   });
@@ -124,17 +166,24 @@ test("interaction: pointer stroke on a 1024×1024, 8-layer document", async ({ p
   for (let i = 0; i < 7; i++) await page.keyboard.press("Shift+n");
   const canvas = page.locator("pixiful-editor .stage canvas");
   const box = (await canvas.boundingBox())!;
-  // Measure main-thread time per pointermove including the resulting frame.
+  // Frame-paced series: animation-frame intervals and, where the engine has it, the
+  // long-animation-frame entries while Playwright drags the real mouse. Playwright's WebKit on
+  // Windows paces frames at about 30 ms, so its intervals say little about the work.
   await page.evaluate(() => {
-    (window as unknown as { __frames: number[] }).__frames = [];
+    const w = window as unknown as { __frames: number[]; __loaf: number[] };
+    w.__frames = [];
+    w.__loaf = [];
     let last = performance.now();
     const loop = () => {
       const now = performance.now();
-      (window as unknown as { __frames: number[] }).__frames.push(now - last);
+      w.__frames.push(now - last);
       last = now;
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+    if (PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame")) {
+      new PerformanceObserver((list) => w.__loaf.push(...list.getEntries().map((e) => e.duration))).observe({ type: "long-animation-frame" });
+    }
   });
   const x0 = box.x + box.width * 0.3;
   const y0 = box.y + box.height * 0.3;
@@ -144,17 +193,26 @@ test("interaction: pointer stroke on a 1024×1024, 8-layer document", async ({ p
   for (let i = 0; i < 120; i++) await page.mouse.move(x0 + i * 3, y0 + Math.sin(i / 8) * 60);
   const strokeMs = Date.now() - t0;
   await page.mouse.up();
-  const frames = await page.evaluate(() => (window as unknown as { __frames: number[] }).__frames.slice(5));
-  frames.sort((a, b) => a - b);
-  const p = (q: number) => Math.round(frames[Math.min(frames.length - 1, Math.floor(frames.length * q))]! * 10) / 10;
-  results.interaction = {
-    note: `${browserName}, headless; frame intervals while dragging 120 pointer moves`,
+  const paced = await page.evaluate(() => {
+    const w = window as unknown as { __frames: number[]; __loaf: number[] };
+    return {
+      frames: w.__frames.slice(5),
+      loaf: PerformanceObserver.supportedEntryTypes?.includes("long-animation-frame") ? w.__loaf : null,
+    };
+  });
+  const frames = paced.frames.sort((a, b) => a - b);
+  const p = (q: number) => frames.length ? Math.round(frames[Math.min(frames.length - 1, Math.floor(frames.length * q))]! * 10) / 10 : null;
+  const interaction: Record<string, unknown> = {
+    note: `${browserName}, headless; frame intervals while dragging 120 pointer moves${browserName === "webkit" ? " (Playwright WebKit on Windows paces frames at about 30 ms: frame-paced numbers are not the work)" : ""}`,
     moves: 120,
     stroke_wall_ms: strokeMs,
     frame_interval_p50_ms: p(0.5),
     frame_interval_p95_ms: p(0.95),
     frame_interval_max_ms: p(1),
+    // null: the engine has no long-animation-frame entries (Chromium only).
+    long_animation_frames: paced.loaf && { count: paced.loaf.length, max_ms: paced.loaf.length ? Math.round(Math.max(...paced.loaf)) : 0 },
   };
+  results.interaction = interaction;
   if (browserName !== "webkit") expect(frames.length).toBeGreaterThan(5); // headless WebKit throttles rAF
   // undo of the whole stroke must be fast
   const undoMs = await page.evaluate(() => {
@@ -163,7 +221,80 @@ test("interaction: pointer stroke on a 1024×1024, 8-layer document", async ({ p
     el.undo();
     return performance.now() - t;
   });
-  (results.interaction as Record<string, unknown>).undo_stroke_ms = Math.round(undoMs * 100) / 100;
+  interaction.undo_stroke_ms = Math.round(undoMs * 100) / 100;
+
+  // Work-time series, the same in every engine: a second stroke of 120 synthetic pointermoves
+  // dispatched in the page, one per animation frame. Per move it records the script time of the
+  // dispatch plus its microtasks, and the animation-frame callback time that follows (the editor's
+  // draw), from a callback registered before the move to one registered after it. Neither waits
+  // for a frame interval, so WebKit's 30 ms frames do not enter them.
+  const work = await page.evaluate(async ({ x0, y0 }) => {
+    const el = document.querySelector("pixiful-editor")!;
+    const stage = el.shadowRoot!.querySelector<HTMLCanvasElement>(".stage canvas")!;
+    // Synthetic pointers have no active pointer to capture.
+    for (const name of ["setPointerCapture", "releasePointerCapture"] as const) {
+      const orig = HTMLElement.prototype[name];
+      stage[name] = function (this: HTMLElement, id: number) {
+        try {
+          orig.call(this, id);
+        } catch {
+          // no active pointer
+        }
+      };
+    }
+    const pointer = (type: string, x: number, y: number) => stage.dispatchEvent(new PointerEvent(type, {
+      clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true,
+      button: type === "pointermove" ? -1 : 0, buttons: type === "pointerup" ? 0 : 1, bubbles: true, composed: true, cancelable: true,
+    }));
+    const frame = () => new Promise<number>(requestAnimationFrame);
+    const drain = async () => {
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    };
+    const dispatchMs: number[] = [];
+    const drawMs: number[] = [];
+    await frame();
+    pointer("pointerdown", x0, y0 + 80);
+    await drain();
+    for (let i = 0; i < 120; i++) {
+      await frame();
+      let start = 0;
+      requestAnimationFrame(() => (start = performance.now()));
+      const t = performance.now();
+      pointer("pointermove", x0 + i * 3, y0 + 80 + Math.cos(i / 8) * 60);
+      await drain();
+      dispatchMs.push(performance.now() - t);
+      drawMs.push(await new Promise<number>((resolve) => requestAnimationFrame(() => resolve(performance.now() - start))));
+    }
+    pointer("pointerup", x0 + 360, y0 + 80);
+    await frame();
+    const nowRes = (() => {
+      // Smallest nonzero step of performance.now(): the timer resolution of this page.
+      let min = Infinity;
+      let last = performance.now();
+      for (let i = 0; i < 2e5 && min > 0.001; i++) {
+        const n = performance.now();
+        if (n > last) min = Math.min(min, n - last);
+        last = n;
+      }
+      return min;
+    })();
+    return { dispatchMs, drawMs, timerResolutionMs: nowRes, crossOriginIsolated };
+  }, { x0, y0 });
+  const stats = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    const at = (q: number) => Math.round(s[Math.min(s.length - 1, Math.floor(s.length * q))]! * 1000) / 1000;
+    return { mean_ms: Math.round((s.reduce((a, b) => a + b, 0) / s.length) * 1000) / 1000, p50_ms: at(0.5), p95_ms: at(0.95), max_ms: at(1) };
+  };
+  interaction.work = {
+    note: "120 in-page pointermoves, one per frame: script time per dispatch (with microtasks) and animation-frame callback time after it (the draw)",
+    timer_resolution_ms: Math.round(work.timerResolutionMs * 1000) / 1000,
+    cross_origin_isolated: work.crossOriginIsolated,
+    dispatch: stats(work.dispatchMs),
+    draw: stats(work.drawMs),
+  };
+  // Nested writes bypass the results proxy, so write the entry again.
+  results.interaction = interaction;
+  expect(work.dispatchMs).toHaveLength(120);
 });
 
 test("interaction: sustained Move keyboard repeat across a sparse host clip", async ({ page, browserName }) => {
@@ -329,8 +460,8 @@ test("interaction: sustained Move keyboard repeat across a sparse host clip", as
   ]);
 });
 
-test("memory: long session of 500 strokes stays within budget", async ({ page, browserName }) => {
-  test.skip(browserName !== "chromium", "performance.memory is Chromium-only");
+// Counts the history's own retained bytes, so it runs in every engine (it never used performance.memory).
+test("memory: long session of 500 strokes stays within budget", async ({ page }) => {
   await page.goto("lib/");
   const r = await page.evaluate(async () => {
     const coreUrl = "/lib/core.js";
