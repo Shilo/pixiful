@@ -25,11 +25,11 @@ The automated suites mock every provider, and the opt-in `npm run test:live` run
 
 For each built-in provider (PixelLab, OpenAI, Gemini) that you hold a key for:
 
-1. In the fresh session from step 3, open **Main menu › Generate with AI…**, choose the provider, paste your key and press **Check**. Expect a ready status (PixelLab also shows the remaining credit), then save it **without** "Remember on this device".
+1. In the fresh session from step 3, open **Main menu › AI › AI providers**, choose the provider, paste your key and press **Check and save**. Expect a ready status (PixelLab also shows the remaining credit), then save it **without** "Remember on this device".
 2. On a new 32 × 32 drawing, generate one image from a short prompt (for example "a red apple"). Accept the first-send notice, then expect a result that you can keep as one new layer and remove with Undo.
 3. Draw something, select a box around part of it and generate again. Expect only the box to change.
 4. In the browser's developer tools, confirm that the request went straight to the provider's origin, that no request URL contains the key, and that the console shows no CORS errors.
-5. Open **AI providers** and press **Remove**.
+5. Open **Main menu › AI › AI providers** and press **Remove**.
 
 Record each provider as passed, failed (with the error code shown) or skipped (no key). A CORS failure shows as "Couldn't reach {provider}" with a CORS error in the console; treat it as a release blocker for that provider and note it in [known-issues.md](known-issues.md). Never paste a key into an issue, a log or a screenshot.
 

@@ -22,6 +22,8 @@ export function pixelLab(opts: { baseURL?: string } = {}): AiProviderDefinition 
     key: { label: "API key", getUrl: "https://www.pixellab.ai/account" },
     links: { terms: "https://www.pixellab.ai/termsofservice", privacy: "https://www.pixellab.ai/privacypolicy", console: "https://www.pixellab.ai/account" },
     tagline: "Made for pixel art",
+    // The first model's price (Fast), which the first run after setup uses.
+    costHint: "≈ $0.006–0.02 per image",
     notice: ["Results may also appear in your PixelLab gallery."],
     connect: async (key): Promise<AiProvider> => (await import("./providers/pixellab.js")).createPixelLabProvider(key, opts),
   };

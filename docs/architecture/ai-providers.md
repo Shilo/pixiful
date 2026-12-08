@@ -6,10 +6,10 @@ Status: **final spec for implementation**, 6 December 2026. Pending owner decisi
 
 The UX decision ([ux-decision.md](../research/ai/ux-decision.md)) and this spec were written in parallel. Where they disagree, and where the owner widened the scope afterwards, these rulings win. `src/ai/types.ts` is the binding contract and already reflects them.
 
-1. **Entry is the Generate tool, not a selection action.** §11 is replaced by ux-decision §4–5: when AI is off, one Edit-menu row ("Generate with AI…") opens setup; when AI is on, a Generate tool appears at the end of the rail (shortcut **P**) and the options bar becomes the prompt. There is no selection action in v1. The tool is visible at start-up only when the `ai` option (either form) has `ready: true` (amended by ruling 13); the app sets `ready` from its own flag after the first successful key check.
+1. **Entry is the Generate tool, not a selection action.** §11 is replaced by ux-decision §4–5: when AI is off, one Edit-menu row ("Generate with AI…") opens setup; when AI is on, a Generate tool appears at the end of the rail (shortcut **P**) and the options bar becomes the prompt. There is no selection action in v1. The tool is visible at start-up only when the `ai` option (either form) has `ready: true` (amended by ruling 13); the app sets `ready` from its own flag after the first successful key check. *(Amended 8 December 2026 by ruling 61: the Edit row and `ready` are gone; the tool shows from the start, and AI is set up and turned off in Main menu › AI.)*
 2. **The owner asked for every PixelLab feature that fits one open document.** PixelLab exposes three models and a full action list, all as data, so the bar never grows: *Pixel art* (Fast: `create-image-pixen` and `edit-image-pixen` only, a box as the edit of its window), *Pixel art Pro Flash* (create, edit and inpaint up to 256 px, saves to the user's PixelLab gallery, stated in its description) and *Pixel art Pro* (`generate-image-v2` with many candidates, `inpaint-v3`). Actions under "More": Convert to pixel art, Remove background, Reduce colors, Clean up, Unzoom, Resize, Rotate, 8 directions (frames), Animate (frames), Match style, Edit all frames (frames in, frames out). Characters, tilesets, maps and other server-side library assets stay out. The silent Pro Flash fallback stays rejected; Pro Flash is a visible model choice.
 3. **Actions can return frames.** `AiActionInfo` carries `input` (`none` | `image` | `frames`), `prompt` (`required` | `optional` | `none`), `output` (`image` | `frames`) and `size` (`same` | `options`). Commit mode `frames` inserts the frames after the current frame (or writes into the existing frames for `input: "frames"`) in one undo step.
-4. **Keys: "Remember on this device" is checked by default** in the standalone app (UX ruling over §8.2). The owner's first rule is simplicity, and a key that disappears with the tab breaks the visible Generate tool on the next visit. The dialog states the trade-off in one line, Remove is always one click, and the origin stays single-purpose (§9.1).
+4. **Keys: "Remember on this device" is unchecked by default** in the standalone app, as in PixelDoll and pixellab-gallery (owner decision, 8 December 2026, reversing the earlier checked default). A key stays with the tab unless the person opts in, so a shared computer never keeps it by accident; the cost is pasting it again in a new tab. Remove is always one click, and the origin stays single-purpose (§9.1).
 5. **Keep after a box edit adds a layer holding only the changed pixels** (UX §6); a whole-layer edit replaces (this spec §6.1); create adds a layer.
 6. **PixelLab is wired into the app.** The owner asked for native PixelLab support and live testing with their own key, and PixelLab permits the integration (§9.3).
 7. **The AI SDK bridge type test uses local declarations** of the `ImageModelV2`–`V4` shapes copied from `@ai-sdk/provider` (Apache-2.0, credited in a comment), so no new devDependency is needed.
@@ -21,7 +21,7 @@ Round-2 rulings (orchestrator, 6 December 2026). The AI port is **experimental u
 10. **`auth: "none"`** for providers with no key at all (a local server). `connect` receives `null`; the setup dialog lists only `auth: "key"` providers.
 11. **Provider messages reach the user.** For `unsupported`, `too-large`, `invalid`, `refused`, `quota`, `forbidden` and `unavailable`, a non-empty provider `AiError` message is shown (redacted) instead of the §10 text; raw provider text stays in `detail`. The transport has no message table: adapters throw `""` (standard text) or one short curated sentence. PixelLab's failed background job is the one `unavailable` with a message: "PixelLab couldn't finish this: {reason}." when its own reason is one short plain line (at most 160 characters, no markup or JSON, control and bidi characters removed, key redacted).
 12. **Transport is public** as `pixiful/ai/http` (`http`, `poll`, `sleep`, `fail`, `AiError`, `isAiError`, `redact`). Helpers that only tests need are no longer exported from the adapter entries (`ai-shared.ts`, `ai-image.ts`, `providers/*-util.ts`).
-13. **Start-up visibility without eager work.** The editor no longer resolves `providers()` or reads storage at start-up (about 110 B of eager code). The Generate tool shows when `ready` is true, or after Main menu › Generate with AI resolves the providers and finds a usable one (`auth` `"host"` or `"none"`, or a saved key); otherwise that row opens setup.
+13. **Start-up visibility without eager work.** *(Superseded 8 December 2026 by ruling 61.)* The editor no longer resolves `providers()` or reads storage at start-up (about 110 B of eager code). The Generate tool shows when `ready` is true, or after Main menu › Generate with AI resolves the providers and finds a usable one (`auth` `"host"` or `"none"`, or a saved key); otherwise that row opens setup.
 14. **OpenAI-compatible services and sources.** `openAi({ baseURL, id, label, models? })` offers every id the service lists (or `models`), never the GPT Image seeds; GPT Image fields go only to `gpt-image-*` ids, others get `response_format: "b64_json"` and `image`. Every `baseURL` must be https (http only on localhost). OpenAI, Gemini and the AI SDK bridge box-downscale sources over 1024 px (§15.10). The bridge sends the nearest common aspect ratio, or `info.size(target)` when given, never the raw document size.
 
 Round-3 fixes (6 December 2026), from the review of the round-2 port:
@@ -63,10 +63,10 @@ Round-4 port changes (6 December 2026), from the API challenge ([public-api §9]
 43. **Model options only where the endpoint takes them (round 5).** `AiOptionInfo.scopes` limits a model option to the requests whose endpoint takes it: `"create"` (nothing sent), `"selection"` (a box with its mask) or `"layer"` (a layer or the whole picture without a box). The runtime drops the others from `AiRequest.options`, and the popover shows only the options of the request Generate would make now. PixelLab: Style on create and box edits, Color limit on create, Keep colors on layer edits.
 44. **A rate limit holds every start (round 5).** While a 429's countdown runs for the chosen provider, Enter, Generate and quick actions say the wait instead of sending.
 45. **A create is fitted around its subject (round 5).** `AiOutputImage.fit: "subject"` is for something new drawn on a canvas padded past the request: core keys the background out, then scales what was drawn into the request size, instead of a center crop that cut a 17 × 9 heart. A create on a canvas under 4 × 4 is refused before sending: "Drawing something new needs a canvas of at least 4 × 4 pixels. Make the canvas bigger first."
-46. **Session state is per model and goes with Turn off AI (round 5).** Each model keeps its own option values for the session. Turn off AI also forgets this session's action words, option values, More's open state and the armed action, as its confirmation says.
+46. **Session state is per model and goes with Turn off AI (round 5).** Each model keeps its own option values for the session. Turn off AI also forgets this session's action words, option values, More's open state and the armed action, as its confirmation says. *(8 December 2026: that action is now **Remove all keys…** (ruling 61) and still forgets them; turning off Use AI keeps them.)*
 47. **A picture action reads the layer with the most art (round 5).** See ruling 39: the visible layer with the most opaque pixels in this frame, so a small patch a kept box edit left on top is not mistaken for the drawing.
 48. **Reduce colors with My palette is exact (round 5).** When a palette strip was sent, PixelLab's adapter snaps the result onto it, so no near color survives; Pixiful's own snapping still never touches `palette: "keep"` actions.
-49. **Long animations run in parts (round 5).** `AiActionInfo.framesPerRun` lists, by longer side, how many frames one run changes; `reference: "current"` marks Copy look's reference frame, which is sent with every part and not counted. The editor shows the price of every part ("≈ 16–30¢ · 2 parts"), the Generate label says "runs in N parts", the runtime's timeout covers every part, and the adapter sends the parts one after another and returns the frames in order with their costs added.
+49. **Long animations run in parts (round 5).** `AiActionInfo.framesPerRun` lists, by longer side, how many frames one run changes; `reference: "current"` marks Copy look's reference frame, which is sent with every part and not counted. The editor shows the price of every part ("16–30¢ · 2 parts"), the Generate label says "runs in N parts", the runtime's timeout covers every part, and the adapter sends the parts one after another and returns the frames in order with their costs added.
 50. **An armed action that every model runs alike shows its options in the model chip's place (round 5).** The chip reads "Options" (`aria-label` "<action> options"); with no options there is no chip. Round 6: the model chip is a label, not a button, so an action that every model runs alike shows no chip; its options are in the tool's ▾, the one door to the settings.
 51. **Labels keep their first word (round 5).** The action chip, the model chip and the status may shorten only after their first word; while it runs or results show, the read-only words shrink to 120 px first, so Stop and Keep stay inside the bar.
 52. **Frame extras on an empty frame (round 5).** On an empty frame of an animation with art in other frames, More still lists the actions that work across frames (Edit all frames, Copy look, Reduce all frames).
@@ -82,7 +82,22 @@ Host access rulings (7 December 2026), from the host-supplied access review ([§
 59. **A host provider follows the host's current access.** `auth: "host"` and `"none"` definitions are connected again for every run and every model list, never cached, so `connect` reads the host's credentials as they are now. A run keeps the provider it started with (its polls and cancel).
 60. **`signIn()` on a host definition** is offered as **Sign in** where an `auth` failure would otherwise leave the person stuck, and the providers are read again when the promise it returns settles.
 
+AI visibility rulings (owner, 8 December 2026):
+
+61. **Generate shows by default; Use AI is the person's off switch.** *(Supersedes ruling 13 and the visibility part of ruling 1.)* With the `ai` option (either form), the Generate tool is in the rail from the start; no provider code loads and no host storage is read for it. `ready` is removed from the option (both forms): TypeScript rejects it in an object literal, and plain JavaScript ignores it. The editor no longer writes the `ready` preference, and the app's `pixiful:ai:ready` flag is gone (Remove all keys still clears a leftover one).
+    - **Main menu › AI** (after Palette, before Help) replaces the top-level "Generate with AI…" row: **Generate…** (P while the tool shows; it turns Use AI back on and selects the tool), **AI providers** (when a listed provider takes a key, or in the loader form, which can't tell before `load`), a separator, and the checkmark **Use AI** ("On this device").
+    - **Use AI off** hides the tool, frees P for host tools, drops it from the shortcut sheet and toasts "AI is off on this device. Turn it back on in **Main menu › AI › Use AI**." (the path shows as one chip) The editor saves it itself as `localStorage["pixiful-ai-off"] = "1"` (removed when turned on), read synchronously once at mount and only when `ai` is set. No host option, `providers()`, key check or sign-in changes it. Blocked storage keeps the choice for the page. It is shared by every editor on the origin in that browser profile, and open editors don't sync live. Session state is kept, and a result that finishes while it is off waits without the "AI result ready" offer until AI is on again.
+    - **Why the editor stores it** (amending ruling 6 in §0): `AiStorage` is async and, in the loader form, absent until `load`, so the tool would flash in and out at start, or the editor would have to load provider code to decide. A host option would let a host override the person's choice, and every host would have to wire it; PixelDoll recreates the editor per image and passes no storage. A host settings hook was considered and deferred until a host asks.
+    - **First use without a provider** has no dead end: the bar shows the field and Generate with "Generate asks for an AI key first." (key providers) or the host's own signed-out message (host-only with `signIn`). Generate with words opens the key dialog titled "Generate with AI", whose main button reads **Save and generate** under the billing notice; one press saves the key and runs those words once. Without words it only opens setup; Cancel keeps the words and runs nothing. Host-only: Generate calls `signIn()` (one at a time) and runs the words if a provider is then ready. Enhance stays hidden until a provider is ready. If AI can't start (the loader or provider code fails), the bar says "AI couldn't start." with Retry.
+    - **Remove all keys…** replaces the dialog's "Turn off AI" (confirm "Remove all keys?", button **Remove**, toast "Keys removed."). It clears keys and AI choices as before but no longer hides Generate, which asks for a key again.
+
 Not done in round 5: `getState().tool` still reports the last built-in tool while Generate is active. `ToolId` is a closed union returned by `getState()` and accepted by `setTool`; adding `"generate"` would break hosts that switch over it, so it waits for a separate, explicitly additive field.
+
+### Breaking changes on 8 December 2026
+
+- `ready` is removed from `AiEditorOption` (both forms). Typed hosts that pass it in an object literal get a compile error; delete it. The Generate tool now shows whenever `ai` is given (ruling 61).
+- The editor no longer writes the `ready` preference through `AiStorage`; a host that read it to pass `ready` can drop that code.
+- Not API, but visible: the key dialog's "Turn off AI" is now **Remove all keys…** and keeps Generate shown; turning AI off is Main menu › AI › Use AI.
 
 ### Breaking changes in round 4
 
@@ -104,7 +119,7 @@ The AI port is experimental until 1.0 ([public-api §7](public-api.md#7-stabilit
 
 - `AiModelInfo.output` is now `kind` (`"pixel"` | `"image"`).
 - `fail()`, `sleep()` and `poll()` no longer take a provider label; the runtime writes every message from the code.
-- A host provider (`auth: "host"`) no longer shows the Generate tool at start-up by itself: pass `ready: true`, or the tool appears after Main menu › Generate with AI finds it (ruling 13).
+- A host provider (`auth: "host"`) no longer shows the Generate tool at start-up by itself: pass `ready: true`, or the tool appears after Main menu › Generate with AI finds it (ruling 13). *(Reversed 8 December 2026: the tool shows by default and `ready` is gone; ruling 61.)*
 - `allow.commit` without `"frames"` now hides frame-output actions and refuses them before any request.
 - The AI SDK bridge no longer sends the document size as `size` when `info.model.limits` is set, and sends the nearest common `aspectRatio` rather than the exact reduced ratio; pass `info.size(target)` for a model that takes exact sizes.
 - A `baseURL` with a query, fragment or credentials now throws, and `openAi({ baseURL })` without a `label` is named by the service's host.
@@ -117,7 +132,7 @@ The AI port is experimental until 1.0 ([public-api §7](public-api.md#7-stabilit
 3. **Core normalizes every result once** (key out the background, fit to size, threshold alpha, snap to the palette, clip to the mask), then commits it as **one undo step** through `writeCels` or `CelEdit`. Host policy therefore always applies.
 4. **Built-in adapters for PixelLab, OpenAI and Gemini.** Each is one file of raw `fetch` with no dependencies, about 1–1.5 KiB gzip, and loads lazily. Host providers (`auth: "host"`) are equals and use the same port.
 5. **No AI SDK runtime.** A structural bridge, `fromAiSdkImageModel()`, ships in v1 on its own subpath `pixiful/ai/ai-sdk`. It never imports the SDK, so no other entry pays for it. It is built last and does not block anything.
-6. **The editor never stores anything.** Keys and preferences go through an optional host-supplied `AiStorage`. Without one, they live in memory for the life of the workspace. The standalone app supplies `sessionStorage` by default and `localStorage` only behind "Remember on this device".
+6. **The editor stores no keys and no AI choices.** Keys and preferences go through an optional host-supplied `AiStorage`. Without one, they live in memory for the life of the workspace. The one exception (ruling 61, 8 December 2026) is the non-secret Use AI flag `localStorage["pixiful-ai-off"]`, which the editor reads synchronously at mount so a turned-off tool never flashes in and no provider code loads to decide. The standalone app supplies `sessionStorage` by default and `localStorage` only behind "Remember on this device".
 7. **Near-zero eager bytes.** The editor chunk gains only a menu row, a selection action, a shortcut, one `import()` and a destroy hook, budgeted at ≤ 0.5 KiB gzip. A size check **fails the build** if any module under `src/ai/` or `src/ui/ai/` reaches the first-interaction graph.
 8. **No automatic retries of paid calls.** Free, idempotent reads (job polls, the key check) may be retried. Nothing loops over `count`.
 9. **No new capability flag and no project-format change in v1.** A host enables AI by passing `ai` and restricts it through `ai.allow`. Provenance goes to the host through `onActivity`. Storing provenance in the project file is a separate card.
@@ -382,6 +397,7 @@ export interface AiProviderDefinitionBase {
   readonly links?: { readonly terms?: string; readonly privacy?: string; readonly console?: string };
   readonly notice?: readonly string[];         // provider-specific lines for the setup dialog's notice (§9.2)
   readonly costLabel?: string;                 // "Uses Studio credits"; overrides cost display
+  readonly costHint?: string;                  // first-run price on "Save and generate" (ruling 11)
 }
 /** Lazily import and construct in `connect`. Must not make network requests. */
 export interface AiKeyProviderDefinition extends AiProviderDefinitionBase {
@@ -701,7 +717,7 @@ import { app } from "./lib/app.svelte";                      // PixelDoll: app.k
 const lab = pixelLab();
 const pixelDollLab: AiProviderDefinition = {
   id: lab.id, label: lab.label, origin: lab.origin, ...(lab.links && { links: lab.links }),
-  auth: "host",                                                 // no key dialog, no Turn off AI in the editor
+  auth: "host",                                                 // no key dialog, no Remove all keys in the editor
   connect: async () => {                                        // called for every run: a sign-out or another account is followed
     if (!app.key) throw new AiError("auth", "Connect PixelLab to generate.");
     return lab.connect(app.key);                                // lazy: the adapter loads on first use
@@ -709,8 +725,7 @@ const pixelDollLab: AiProviderDefinition = {
   signIn: () => openConnectSheet(),                             // PixelDoll's own Connect; settles when it closes
 };
 await createPixelEditor(el, { ai: {
-  ready: !!app.key,
-  providers: [pixelDollLab],
+  providers: [pixelDollLab],                                    // Generate shows from the start; signed out, it calls signIn
   onActivity: (e) => activity.record(e),                        // start, result and error (with cost), cancel, commit
 }});
 ```
@@ -723,7 +738,7 @@ A host with its own PixelLab client can instead return `{ models, run }` from `c
 - **BYOK in an embed** is enabled only when the host lists an `auth: "key"` definition (for example `pixelLab()` from `pixiful/ai`). To disable user keys, don't list any. Host and user keys can coexist in one list by design, because they are separate definitions with separate labels. Overrule: the UX research said "never mix". Mixing is harmless when each row says who bills.
 - **Restricting models:** `allow.model(providerId, model)`. **Restricting what AI may change:** `allow.scopes` and `allow.commit`. The host's `EditPolicy` still applies on top.
 - **Chrome:**
-  - `"full"`: Edit menu row, selection action and shortcut.
+  - `"full"`: Edit menu row, selection action and shortcut. *(Now the Generate rail tool, Main menu › AI and P; ruling 61.)*
   - `"minimal"`: selection action and shortcut only.
   - `"none"`: no AI surface. Such hosts call providers themselves and write through `controller.execute({ type: "transaction" … })`.
 - **No new element or controller method in v1.** The thunk covers runtime changes, and the loader stays under 3 KiB. Add `controller.setAi()` only if a host needs push updates (§8.3 rejected it again for access changes).
@@ -741,11 +756,12 @@ el.options = { /* … */,
 
 `app/ai-storage.ts`:
 
-- `persistence: ["device", "session"]`, where `"device"` is the default (Ruling 4).
+- `persistence: ["session", "device"]`, where `"session"` is the default (Ruling 4).
 - `"session"` → `sessionStorage["pixiful:ai-key:<id>"]`. This survives the PWA's update reload in the same tab and dies with the tab.
-- `"device"` → `localStorage`, and removes the session copy. It is the checked-by-default "Remember on this device" option; unchecking it keeps the key for this tab only.
+- `"device"` → `localStorage`, and removes the session copy. It is the opt-in "Remember on this device" option, unchecked by default.
 - `getKey` checks the session copy first, then the device copy. `removeKey` clears both.
 - Preferences (`model`, `notice:<id>`, `palette`) go to `localStorage["pixiful:ai:<name>"]`. They are not secret.
+- Use AI is not one of them: the editor keeps it itself in `localStorage["pixiful-ai-off"]` (ruling 61), in the app and in every embed.
 - No IndexedDB. The autosave and recovery databases never see AI data.
 
 The key dialog ("AI providers", the only other modal):
@@ -767,7 +783,7 @@ Prior art: Supabase's `accessToken: async () => token` and the OpenAI SDK's func
 | An explicit refresh call (`controller.ai.refresh()`, `setAi()`) | Rejected | The providers thunk and `connect` are already read when needed; a push call costs eager controller bytes and hosts would have to remember to call it. |
 | Auth failure reported to the host | **Covered by `onActivity`**: `{ type: "error", code: "auth" }` with its `runId`. | No new event. A host marks its key rejected from it. |
 | A way back from an auth failure into the host's own sign-in | **Accepted: `signIn?()` on `auth: "host"` definitions** (ruling 60). | Without it a host provider's auth failure was a dead end ("needs you to sign in again", no button), the host-provider equivalent of a missing Fix key. Google Maps' `gm_authFailure` only reports; a host would then have to open a modal unasked. A promise that settles when the host's sign-in closes lets the editor read the providers again. |
-| Hiding Pixiful's key setup when the host owns access | Rejected: already true | The setup dialog lists only `auth: "key"` providers; with only host or keyless providers, Main menu › Generate with AI shows the tool (or calls `signIn`) and there is no Turn off AI. |
+| Hiding Pixiful's key setup when the host owns access | Rejected: already true | The setup dialog lists only `auth: "key"` providers; with only host or keyless providers, the Generate tool shows and its Generate calls `signIn` when signed out, and there is no Remove all keys (8 December 2026, ruling 61). |
 | Short-lived or refreshing tokens: a `getToken()` per request | Rejected | `connect` is async and now runs per run, so a host awaits a fresh token there. A per-request getter would let a job's polls switch accounts mid-run, and none of the built-in providers' keys expire within a run (10 minutes at most). A provider a host writes can fetch a token per request in its own `run`. |
 | Host-side spend or credit tracking | Rejected: covered | `onActivity` `result` and `error` carry `cost`, paired with `start` by `runId`. |
 | Host approval or budget gate before a paid run (`beforeRun`) | Rejected | Wrapping the provider's `run` in the host's definition does it (throw `AiError("quota", "<the host's words>")` before calling the adapter); see `test/types/host-access.ts`. The editor already shows the price before Generate. |
@@ -782,7 +798,7 @@ Verified in the e2e test *a host's own access* (`test/e2e/ai.spec.ts`) and live 
 
 | Rule | How it is enforced |
 |---|---|
-| The editor stores nothing | Keys live only in `AiRuntime`'s connected-provider closures, are never reachable from element or controller state, and are dropped on destroy. Persistence happens only through the host or app `AiStorage`. |
+| The editor stores no keys | Keys live only in `AiRuntime`'s connected-provider closures, are never reachable from element or controller state, and are dropped on destroy. Persistence happens only through the host or app `AiStorage`. The editor's only own write is the non-secret Use AI flag `localStorage["pixiful-ai-off"]` (ruling 61): no key, prompt or choice, and only when `ai` is set. |
 | Never in URLs | Gemini uses `x-goog-api-key`. Keys are never accepted from query strings or `postMessage`. A unit test asserts that every request URL in the adapter fixtures is key-free. |
 | Never in project files, exports, autosave or recovery | The document model has no AI fields in v1. E2E: save the project, export, read IndexedDB, and assert the key's marker string is absent. |
 | Never echoed | `redact(text, key)` runs on every message, `detail` and warning. It removes the literal key and the patterns `Bearer\s+\S+`, `Key\s+[\w:.-]{16,}` (fal's header form), `sk-` and `xai-` keys, `r8_` and `hf_` keys, `AIza[\w-]{30,}` and `x-goog-api-key\S*`. Errors never hold a `Request` or `Headers` object. There is no `console` logging in `src/ai/`, and a lint test greps for it. |
@@ -928,7 +944,7 @@ Target: ≤ 0.5 KiB gzip added to `mount-*.js`, measured as a before/after delta
 
 ### 12.3 Live smoke test (opt-in, never in CI)
 
-- `test/live/pixellab.live.test.ts` runs through a new `vitest.live.config.ts` and `npm run test:live`. It uses `describe.skipIf(!process.env.PIXELLAB_SECRET)`.
+- `test/live/pixellab.live.test.ts` runs through a new `vitest.live.config.ts` and `npm run test:live`. It reads `PIXELLAB_API_KEY_AGENT_DEV` from the repo-root `.env` (`test/live/agent-key.ts`, the convention shared with PixelDoll and pixellab-gallery) and skips without it.
 - Calls: `GET /balance`, one `create-image-pixen` at 32×32 (about $0.006), then one deliberately bad key whose error must not contain it.
 - It asserts a 32×32 RGBA image and that `usage` was parsed.
 - The secret is read once into a local variable. It is **never logged, never in snapshot or reporter output and never in a test title.** On failure, only `code` and `status` are printed.

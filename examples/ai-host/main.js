@@ -158,8 +158,6 @@ const editor = await createPixelEditor(document.querySelector("#editor"), {
   height: 32,
   title: "Pattern",
   ai: {
-    // A host provider needs no setup, so the Generate tool shows from the start.
-    ready: true,
     providers: [patterns],
     // Every kept result lands on its own new layer; the user's drawing is never replaced.
     allow: { commit: ["new-layer"] },

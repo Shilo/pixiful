@@ -161,7 +161,8 @@ export interface PixelEditorOptions {
   historyLimitMB?: number;
   /**
    * AI generation with providers the host or app chooses (types from `pixiful`, providers from
-   * `pixiful/ai`). A `{ ready?, load }` thunk keeps provider code out of the page until first use.
+   * `pixiful/ai`). A `{ load }` thunk keeps provider code out of the page until first use. With it,
+   * the Generate tool shows unless the person turns off Main menu › AI › Use AI (saved on this device).
    * `false` or absent: AI is off, with no AI control, shortcut, AI code download, AI storage or
    * provider request, and no release turns it on by default.
    */

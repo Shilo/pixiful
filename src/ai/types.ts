@@ -415,6 +415,11 @@ export interface AiProviderDefinitionBase {
   readonly notice?: readonly string[];
   /** "Uses Studio credits"; overrides cost display. */
   readonly costLabel?: string;
+  /**
+   * What a picture costs on the model the first run uses ("≈ $0.006–0.02 per image"), known before any
+   * key: the key dialog that Generate opens shows it on "Save and generate". Absent: no price there.
+   */
+  readonly costHint?: string;
   /** One line for the setup dialog, for example "Made for pixel art". */
   readonly tagline?: string;
 }
@@ -432,7 +437,7 @@ export interface AiKeyProviderDefinition extends AiProviderDefinitionBase {
 
 /**
  * "host": the host app holds the credentials. "none": no key at all (for example a local server).
- * Such a provider is used once Main menu › Generate with AI finds it (or `ready: true` shows the tool at start-up).
+ * Such a provider is used as soon as the Generate tool opens; signed out, return none (or fail with "auth").
  */
 export interface AiKeylessProviderDefinition extends AiProviderDefinitionBase {
   readonly auth: "host" | "none";
@@ -469,9 +474,9 @@ export interface AiStorage {
   /** Choices offered in the key dialog; the first is the default. Default ["session"]. */
   readonly persistence?: readonly AiKeyPersistence[];
   /**
-   * Names: "model", "notice:<providerId>", "palette", "ready" (set to "1" after the first key check
-   * succeeds) and "prompts": the person's last 20 sent prompts, as a JSON array of strings (↑ and
-   * Recent). "prompts" holds user text: store it no more durably than the key, or not at all.
+   * Names: "model", "notice:<providerId>", "palette", "tier:<providerId>" and "prompts": the person's
+   * last 20 sent prompts, as a JSON array of strings (↑ and Recent). "prompts" holds user text: store it
+   * no more durably than the key, or not at all.
    */
   getPreference?(name: string): string | null | Promise<string | null>;
   setPreference?(name: string, value: string | null): void | Promise<void>;
@@ -564,17 +569,15 @@ export interface AiOptions {
 
 /** The lazy form of `PixelEditorOptions.ai`: no `providers`, a `load` function. */
 export interface AiOptionsLoader {
-  readonly ready?: boolean;
   readonly load: () => Promise<AiOptions>;
   readonly providers?: undefined;
 }
 
 /**
  * `PixelEditorOptions.ai`: the options, or a loader (no `providers`, a `load`
- * function) so the app loads provider code lazily. `ready` (either form) is a
- * synchronous hint: true shows the Generate tool at start-up (a host provider,
- * or a key saved earlier). Without it, Main menu › Generate with AI shows the tool
- * when it finds a usable provider (auth "host" or "none", or a saved key), and
- * otherwise opens setup.
+ * function) so the app loads provider code lazily. Either form shows the
+ * Generate tool from the start, unless the person turned off Main menu › AI ›
+ * Use AI on this device; with no provider ready, Generate asks for a key or
+ * the host's sign-in first. (The `ready` hint of earlier builds is gone.)
  */
-export type AiEditorOption = (AiOptions & { readonly ready?: boolean }) | AiOptionsLoader;
+export type AiEditorOption = AiOptions | AiOptionsLoader;

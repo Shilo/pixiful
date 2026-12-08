@@ -1,7 +1,7 @@
 /**
  * Where the standalone app keeps AI keys and AI preferences
  * (docs/architecture/ai-providers.md §8.2, with Ruling 4: "Remember on this
- * device" is the default).
+ * device" is unchecked by default, as in PixelDoll and pixellab-gallery).
  *
  * - "device": localStorage, until the person removes the key.
  * - "session": sessionStorage, for this tab only (it survives the update reload).
@@ -12,9 +12,6 @@ import type { AiKeyPersistence, AiStorage } from "../src/ai/types.js";
 
 const KEY = "pixiful:ai-key:";
 const PREF = "pixiful:ai:";
-
-/** The non-secret flag the app reads at start-up to show the Generate tool. */
-export const AI_READY_FLAG = `${PREF}ready`;
 
 function read(store: Storage, name: string): string | null {
   try {
@@ -39,7 +36,7 @@ const memory = new Map<string, string>();
 
 /** `unsaved(id)`: the key is kept only in memory (the setup dialog says so). */
 export const appAiStorage: AiStorage & { unsaved(id: string): boolean } = {
-  persistence: ["device", "session"],
+  persistence: ["session", "device"],
   getKey: (id) => memory.get(id) ?? read(sessionStorage, KEY + id) ?? read(localStorage, KEY + id),
   setKey(id: string, key: string, persistence: AiKeyPersistence) {
     // One copy only: the other store is cleared so Remove never leaves a stray key behind.

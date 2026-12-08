@@ -431,7 +431,7 @@ describe("runs", () => {
 });
 
 describe("keys and preferences", () => {
-  it("saveKey verifies, stores and marks ready; memory fallback without storage", async () => {
+  it("saveKey verifies and stores, and writes no start-up flag; memory fallback without storage", async () => {
     const fake: FakeProvider = fakeProvider();
     const ed = new Editor(new PixelDocument({ width: 8, height: 8 }));
     const rt = new AiRuntime({ editor: ed, codec, options: { providers: [fake.definition] } });
@@ -439,7 +439,8 @@ describe("keys and preferences", () => {
     await expect(rt.models(fake.definition)).rejects.toMatchObject({ code: "auth" });
     expect(await rt.saveKey(fake.definition, ` ${KEY} `, "session")).toEqual({ summary: "$1.00 credits" });
     expect(await rt.hasKey(fake.definition)).toBe(true);
-    expect(await rt.getPreference("ready")).toBe("1");
+    // Generate shows by default now: no "ready" preference is written for start-up.
+    expect(await rt.getPreference("ready")).toBeNull();
     expect(await rt.needsNotice(fake.definition)).toBe(true);
     await rt.acceptNotice(fake.definition);
     expect(await rt.needsNotice(fake.definition)).toBe(false);
@@ -455,7 +456,6 @@ describe("keys and preferences", () => {
     await storage.removeKey("fake");
     await expect(rt.saveKey(fake.definition, "bad", "device")).rejects.toMatchObject({ code: "auth" });
     expect(await rt.hasKey(fake.definition)).toBe(false);
-    expect(await rt.getPreference("ready")).toBeNull();
   });
 
   it("applies allow.model and the host notice switch", async () => {

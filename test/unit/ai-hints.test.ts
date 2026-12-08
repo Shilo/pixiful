@@ -33,38 +33,38 @@ describe("prompt history", () => {
 
 describe("one price format (ruling 11)", () => {
   it("multiplies a price for a run in parts", () => {
-    expect(price(undefined, "≈ $0.08–0.15", 2)).toBe("≈\u00a016–30¢");
-    expect(price(undefined, "≈ $0.005", 3)).toBe("≈\u00a02¢");
+    expect(price(undefined, "≈ $0.08–0.15", 2)).toBe("16–30¢");
+    expect(price(undefined, "≈ $0.005", 3)).toBe("2¢");
   });
 
   it("scales only the upper end for a run that makes fewer frames than it can (M11)", () => {
-    expect(price(undefined, "≈ $0.02–0.18", 1, 8 / 16)).toBe("≈\u00a02–9¢");
-    expect(price(undefined, "≈ $0.02–0.18", 2, 8 / 16)).toBe("≈\u00a04–18¢");
+    expect(price(undefined, "≈ $0.02–0.18", 1, 8 / 16)).toBe("2–9¢");
+    expect(price(undefined, "≈ $0.02–0.18", 2, 8 / 16)).toBe("4–18¢");
     // Never below the lower end.
-    expect(price(undefined, "≈ $0.02–0.18", 1, 1 / 16)).toBe("≈\u00a02¢");
+    expect(price(undefined, "≈ $0.02–0.18", 1, 1 / 16)).toBe("2¢");
   });
 
   it("rounds every estimate to cents, keeps a host's label and leaves unpriced runs blank", () => {
     expect(price("Uses 1 PixelDoll credit", "≈ $0.001")).toBe("Uses 1 PixelDoll credit");
-    expect(price(undefined, "≈ $0.08–0.15 per run")).toBe("≈\u00a08–15¢");
-    expect(price(undefined, "≈ $0.02–0.04 per image")).toBe("≈\u00a02–4¢");
-    expect(price(undefined, "≈ $0.006–0.01 per image")).toBe("≈\u00a01¢");
-    expect(price(undefined, "≈ $0.005")).toBe("≈\u00a01¢");
-    expect(price(undefined, "$0.05")).toBe("≈\u00a05¢");
-    expect(price(undefined, "≈ $0.80–1.50")).toBe("≈\u00a080¢–$1.50");
-    expect(price(undefined, "≈ $2")).toBe("≈\u00a0$2.00");
+    expect(price(undefined, "≈ $0.08–0.15 per run")).toBe("8–15¢");
+    expect(price(undefined, "≈ $0.02–0.04 per image")).toBe("2–4¢");
+    expect(price(undefined, "≈ $0.006–0.01 per image")).toBe("1¢");
+    expect(price(undefined, "≈ $0.005")).toBe("1¢");
+    expect(price(undefined, "$0.05")).toBe("5¢");
+    expect(price(undefined, "≈ $0.80–1.50")).toBe("80¢–$1.50");
+    expect(price(undefined, "≈ $2")).toBe("$2.00");
     expect(price(undefined, "Billed by Google")).toBeNull();
     expect(price(undefined, undefined)).toBeNull();
   });
 
   it("converts PixelLab generations at $0.005–0.01 each", () => {
-    expect(price(undefined, "≈ 0.1–0.5 generations")).toBe("≈\u00a01¢");
-    expect(price(undefined, "≈ 10–20 generations")).toBe("≈\u00a05–20¢");
+    expect(price(undefined, "≈ 0.1–0.5 generations")).toBe("1¢");
+    expect(price(undefined, "≈ 10–20 generations")).toBe("5–20¢");
   });
 
   it("prices every PixelLab model and action in the same format", async () => {
     const all = (await createPixelLabProvider("k").models({ signal: new AbortController().signal, fetch: fetch })).flatMap((m) => [m.costHint, ...(m.actions ?? []).map((a) => a.costHint)]);
-    for (const hint of all) expect(price(undefined, hint)).toMatch(/^≈\u00a0(\d+(–\d+)?¢|\d+¢–\$\d+\.\d\d|\$\d+\.\d\d(–\$\d+\.\d\d)?)$/);
+    for (const hint of all) expect(price(undefined, hint)).toMatch(/^(\d+(–\d+)?¢|\d+¢–\$\d+\.\d\d|\$\d+\.\d\d(–\$\d+\.\d\d)?)$/);
   });
 });
 
@@ -84,14 +84,14 @@ describe("what a run cost (round 6 QA, D10)", () => {
     expect(spent({ usd: 0.0001 })).toBe("0.1¢");
     expect(spent({ usd: 0.123 })).toBe("12¢");
     expect(spent({ usd: 1.2 })).toBe("$1.20");
-    expect(spent({ usd: 0.006, estimated: true })).toBe("≈ 0.6¢");
+    expect(spent({ usd: 0.006, estimated: true })).toBe("0.6¢");
     expect(spent({ units: { amount: 3, unit: "generations" } })).toBe("3 generations");
     expect(spent(undefined)).toBeNull();
     expect(spent({})).toBeNull();
   });
 
   it("joins facts so a dot never ends a line", () => {
-    expect(facts("This one: 0.6¢", null, "Again: ≈ 1–2¢")).toBe("This one: 0.6¢ · Again: ≈ 1–2¢");
+    expect(facts("This one: 0.6¢", null, "Again: 1–2¢")).toBe("This one: 0.6¢ · Again: 1–2¢");
     expect(facts(undefined, null)).toBe("");
     // Joined again, the break after a dot stays.
     expect(facts("4 frames", facts("a b", "c d"))).toBe("4\u00a0frames\u00a0· a\u00a0b\u00a0· c\u00a0d");

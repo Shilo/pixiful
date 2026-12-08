@@ -84,8 +84,12 @@ export interface AiSurface {
   key(ev: KeyboardEvent): boolean;
   /** Generate became (or stopped being) the current tool. */
   activate(on: boolean): void;
-  /** Setup from Main menu › Generate with AI… or P: the "Generate with AI" dialog. */
-  setup(): void;
+  /** Main menu › AI › AI providers: the key dialog (or a host provider's sign-in). */
+  setup(initial: undefined, title: string): void;
+  /** A listed provider takes a key (true until the providers are known). */
+  keyed(): boolean;
+  /** Use AI was turned off: offers to show Generate go. */
+  hidden(): void;
   /** P chose the tool from the keyboard: the canvas keeps focus, so the next letter is still a tool (round 6, A2). */
   focus(): void;
   /** The Generate keys, for the shortcut sheet. */
@@ -196,7 +200,11 @@ function rasterCanvas(raster: { width: number; height: number; data: ArrayLike<n
 
 class Surface implements AiSurface {
   private readonly host: AiHost;
-  private readonly ready: Promise<AiRuntime | null>;
+  private ready: Promise<AiRuntime | null>;
+  /** The latest sign-in: only its press may run once it closes (a host's that never settles blocks nothing). */
+  private signingIn: object | null = null;
+  /** AI couldn't start (the loader or provider code failed): the bar offers Retry. */
+  private failed = false;
   private runtime: AiRuntime | null = null;
   private options: AiOptions | null = null;
   private active = false;
@@ -373,6 +381,17 @@ class Surface implements AiSurface {
       role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false",
     });
     this.input.addEventListener("keydown", (ev) => {
+      // Undo of a rewrite: the browser's own step when it kept one, else this surface's (Firefox keeps none inside a
+      // shadow root, even after insertText reports success).
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "z") {
+        const step = this.wordUndo.at(-1);
+        if (step && !step.native && this.undoWords()) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          return;
+        }
+        if (step?.native) setTimeout(() => { if (this.wordUndo.at(-1) === step) this.undoWords(); });
+      }
       if (ev.key === "Escape" && !ev.isComposing && this.enhancing) {
         // Esc stops a rewrite before it leaves the field.
         ev.preventDefault();
@@ -408,6 +427,10 @@ class Surface implements AiSurface {
     });
     // Enter that arrives only as a line break (some on-screen keyboards) sends too; the words never hold a newline.
     this.input.addEventListener("beforeinput", (ev) => {
+      if (ev.inputType === "historyUndo" && !this.wordUndo.at(-1)?.native && this.undoWords()) {
+        ev.preventDefault();
+        return;
+      }
       if (ev.inputType === "insertFromPaste") {
         // A paste past the field's 1,000 characters is cut there: it says so (round 6 QA, low).
         const t = this.input, pasted = ev.dataTransfer?.getData("text/plain") ?? ev.data ?? "";
@@ -418,7 +441,9 @@ class Surface implements AiSurface {
       ev.preventDefault();
       if (!ev.isComposing) this.submit();
     });
-    this.input.addEventListener("input", () => {
+    this.input.addEventListener("input", (ev) => {
+      // The person's own change ends the rewrite's undo steps (the field's own undo takes over).
+      if (ev.isTrusted) this.wordUndo.length = 0;
       // Pasted lines become one: Enter sends, so a newline could never be typed.
       const t = this.input, v = t.value, one = v.replace(/\s*[\r\n]+\s*/g, " ");
       if (one !== v) {
@@ -564,8 +589,6 @@ class Surface implements AiSurface {
     };
     this.disposers.push(() => void (host.viewport.inertInput = null));
     this.ready = this.init();
-    // Setup is next when the tool isn't shown yet: its dialog loads alongside, so it opens at once.
-    if (host.rail()?.hidden !== false) void dialogs().catch(() => {});
   }
 
   /**
@@ -638,8 +661,11 @@ class Surface implements AiSurface {
       this.palette = (await this.runtime.getPreference("palette").catch(() => null)) === "keep" ? "keep" : "document";
       this.history = readHistory(await this.runtime.getPreference("prompts").catch(() => null));
       await this.refresh();
+      // No key yet: Generate opens the key dialog next, so its code loads alongside.
+      if (!this.catalog.length && !this.hostOnly) void dialogs().catch(() => {});
       return this.runtime;
     } catch (e) {
+      this.failed = true;
       this.host.notify(`AI couldn't start. ${e instanceof Error ? e.message : String(e)}`, "error");
       return null;
     } finally {
@@ -687,30 +713,40 @@ class Surface implements AiSurface {
     if (this.action && !this.choice?.model.actions?.some((a) => a.id === this.action!.id)) this.setAction(null);
   }
 
-  setup(initial?: AiProviderDefinition, title = "Generate with AI"): void {
+  /**
+   * The key dialog, or a host provider's own sign-in. `then` is the press that led here (Generate): once a
+   * key is checked or the host signs in, it runs once, with the words as they are then (never on a cancel).
+   */
+  setup(initial?: AiProviderDefinition, title = "Generate with AI", then?: () => void): void {
     void this.ready.then((rt) => {
       const options = this.options;
       if (!rt || !options) return;
-      // Main menu › Generate with AI while the tool is hidden: a usable provider (host, no key, or a saved key) just turns it on.
-      if (!initial && this.catalog.length && this.host.rail()?.hidden !== false) {
-        this.host.setShown(true, true);
-        setTimeout(() => this.focus(), 0);
-        return;
-      }
-      // Host-run providers need no key, so there is nothing to set up: Main menu › Generate with AI just turns the tool on.
+      // Host-run providers need no key: signed out of the host, its own sign-in is the setup.
       if (this.hostOnly) {
-        // Signed out of the host: its own sign-in is the setup.
         const out = this.broken.find((b) => b.code === "auth" && b.def.signIn);
-        if (!this.catalog.length && out) return this.signIn(out.def);
-        if (!this.catalog.length) return this.host.notify(this.broken[0]?.text ?? "AI isn't available right now.", "error");
-        this.host.setShown(true, true);
-        setTimeout(() => this.focus(), 0);
+        if (out) return this.signIn(out.def, then);
+        if (!this.catalog.length) this.host.notify(this.broken[0]?.text ?? "AI isn't available right now.", "error");
         return;
       }
       this.quietToasts();
+      // The press runs once a key is checked and the dialog has closed (never on Cancel, never behind it).
+      let next = then, saving = false, armed = false, shut = false;
+      /** Both done (a key checked, the dialog closed), whichever finished last: the press runs once. Closed with no key saved: never. */
+      const go = () => {
+        if (!shut || (saving && !armed)) return;
+        const run = armed ? next : undefined;
+        next = undefined;
+        if (run && this.choice) run();
+      };
       void dialogs(this.host.root).then(({ openSetup }) => openSetup({
-        host: this.host, runtime: rt, options, accounts: this.accounts, initial, title,
+        host: this.host, runtime: rt, options, accounts: this.accounts, initial, title, generate: !!then,
+        fee: (def) => price(def.costLabel, def.costHint),
+        closed: () => {
+          shut = true;
+          go();
+        },
         saved: async (def) => {
+          saving = true;
           const first = !this.catalog.length;
           await this.refresh();
           if (first || !this.choice || this.choice.def.id !== def.id) {
@@ -718,21 +754,19 @@ class Surface implements AiSurface {
             if (entry) this.choose({ def, model: entry.models[0]! });
           }
           this.host.closePopover();
-          const wasShown = this.host.rail()?.hidden === false;
+          // The Generate tool, selected (nothing shows it while Use AI is off).
           this.host.setShown(true, true);
-          // The tool appearing (selected, its field focused) is the cue; no toast says so again (ruling 13).
-          if (!wasShown) {
-            const button = this.host.rail();
-            button?.classList.add("ai-reveal");
-            button?.addEventListener("animationend", () => button.classList.remove("ai-reveal"), { once: true });
-          }
           this.renderAll();
+          if (next) {
+            armed = true;
+            return go();
+          }
           // The dialog returns focus to its opener as it closes; the canvas takes it after, as after P, so a
           // tool letter typed next picks a tool and never lands in a paid prompt (round 6 QA, D2).
           setTimeout(() => this.focus(), 0);
         },
         removed: () => void this.refresh().then(() => this.renderAll()),
-        off: () => {
+        cleared: () => {
           this.stop();
           this.clearResults();
           this.forgetDiscarded();
@@ -752,23 +786,43 @@ class Surface implements AiSurface {
           this.pics = [];
           this.lastParams = null;
           this.moreOpen = this.optionsOpen = false;
-          this.host.setShown(false, false);
-          this.host.notify("AI is off. Main menu › Generate with AI turns it on again.");
+          this.host.notify("Keys removed.");
+          // A provider that needs no key still works.
+          void this.refresh().then(() => this.renderAll());
         },
       })).catch((e: unknown) => this.host.notify(e instanceof Error ? e.message : String(e), "error"));
     });
   }
 
-  /** The host's own sign-in. Once it closes (a host's throw counts as closed), the providers are read again, so a key it now holds is used. */
-  private signIn(def: AiProviderDefinition): void {
+  /**
+   * The host's own sign-in. Once it closes (a host's throw counts as closed), the providers are read again, so a
+   * key it now holds is used; `then` runs only for the latest sign-in, and only if a provider is then ready.
+   */
+  private signIn(def: AiProviderDefinition, then?: () => void): void {
+    const me = this.signingIn = {};
     void Promise.resolve().then(() => def.signIn?.()).catch(() => {}).then(async () => {
       if (this.destroyed || this.phase === "running") return;
       if (this.problem?.code === "auth") this.problem = null;
       await this.refresh();
-      // Main menu › Generate with AI led here: signed in, the tool shows as it would have.
-      if (this.catalog.length && this.host.rail()?.hidden !== false) this.host.setShown(true, true);
       this.renderAll();
+      if (this.choice && me === this.signingIn) then?.();
     });
+  }
+
+  hidden(): void {
+    this.hideReady?.();
+    this.hideReady = null;
+  }
+
+  keyed(): boolean {
+    return !this.runtime || !this.hostOnly;
+  }
+
+  /** AI couldn't start: load the providers again. */
+  private retry(): void {
+    this.failed = false;
+    this.renderBar();
+    this.ready = this.init();
   }
 
   private get hostOnly(): boolean {
@@ -1103,7 +1157,11 @@ class Surface implements AiSurface {
     const rt = await this.ready;
     if (!rt || this.destroyed) return null;
     const choice = this.choice;
-    if (!choice) return this.setup(), null;
+    // No provider ready yet: setup first, then this run, with the words kept. Without words, just setup.
+    // It runs only if the words are still the ones it was pressed with, Generate is still the tool and nothing runs.
+    const words = this.input.value;
+    if (!choice) return this.setup(this.broken.find((b) => b.def.auth === "key")?.def, "Generate with AI",
+      words.trim() ? () => void (this.active && this.phase === "idle" && !this.destroyed && this.input.value === words && this.generate(again)) : undefined), null;
     const prompt = this.input.value.trim();
     if (!again && !prompt && this.promptMode() === "required" && !(this.pics.length && !this.action && picturesAlone(choice.model, this.kind(choice.model)))) {
       // Said in the field itself, in red, with a small shake (motion only).
@@ -1275,7 +1333,8 @@ class Surface implements AiSurface {
       const what = outcome.output === "frames" ? `${outcome.candidates.length - (outcome.unchanged ?? 0)} frames ready` : `Result ${this.at + 1} of ${this.entries.length}`;
       if (this.active) this.host.announce(`${what}. Enter keeps, Delete discards.`);
       // Another tool is in use: the rail dot, and a way back (M13).
-      else this.hideReady = this.offer("AI result ready", "Show", () => this.host.setShown(true, true));
+      // Use AI turned off meanwhile: the result waits, unannounced, until AI is turned on again.
+      else if (this.host.rail()?.hidden === false) this.hideReady = this.offer("AI result ready", "Show", () => this.host.setShown(true, true));
     } catch (e) {
       if (this.run !== run || this.destroyed) return;
       const f = e as { code?: string; message?: string };
@@ -1456,8 +1515,27 @@ class Surface implements AiSurface {
    * The words replaced in sight. `focus` (default: when the field has focus): as one step the field's own undo
    * (Ctrl+Z) takes back, which focuses and selects it; else set directly, focus staying where it is.
    */
+  /** Undo steps of rewrites (see replaceWords); newest last. `native`: the browser was asked to record it too. */
+  private wordUndo: { before: string; after: string; native: boolean }[] = [];
+
+  /** Steps back one rewrite set without native undo, while the field still holds it; false when there is none. */
+  private undoWords(): boolean {
+    const step = this.wordUndo.at(-1);
+    if (!step || this.input.value !== step.after) {
+      this.wordUndo.length = 0;
+      return false;
+    }
+    this.wordUndo.pop();
+    this.input.value = step.before;
+    this.input.setSelectionRange(step.before.length, step.before.length);
+    this.input.dispatchEvent(new Event("input", { bubbles: true }));
+    this.syncGrow();
+    return true;
+  }
+
   private replaceWords(text: string, focus = this.root().activeElement === this.input): void {
     const t = this.input;
+    const before = t.value;
     const live = focus && this.active && t.isConnected && !t.hidden && !!t.offsetWidth;
     let done = false;
     if (live) {
@@ -1470,9 +1548,12 @@ class Surface implements AiSurface {
       }
     }
     if (!done) {
+      // Set directly, the browser keeps no undo step for it: this surface keeps one (undoWords).
       t.value = text;
       t.dispatchEvent(new Event("input", { bubbles: true }));
     }
+    // After the input events above, which clear older steps when trusted.
+    if (before !== text) this.wordUndo.push({ before, after: text, native: done });
     if (live) t.setSelectionRange(text.length, text.length);
     this.syncGrow();
   }
@@ -1484,7 +1565,7 @@ class Surface implements AiSurface {
     const limit = params.model.editLimits ?? params.model.limits;
     // Runtime failures already carry the plain §10 message; anything else gets one here.
     // A failed run that was still charged says what it cost (round 5).
-    const paid = typeof f.cost?.usd === "number" ? price(undefined, `$${f.cost.usd}`)?.slice(2) : f.cost?.units ? `${f.cost.units.amount} ${f.cost.units.unit}` : null;
+    const paid = typeof f.cost?.usd === "number" ? price(undefined, `$${f.cost.usd}`) : f.cost?.units ? `${f.cost.units.amount} ${f.cost.units.unit}` : null;
     const text = (f.message || failureMessage({ code: f.code ?? "unavailable", retryAfterMs: f.retryAfterMs },
       params.provider.label, { model: model.label, ...(limit && { limit: { width: limit.maxWidth, height: limit.maxHeight } }) })) + (paid ? ` It cost ${paid}.` : "");
     // A host provider has no key to fix: its own message says what to do.
@@ -2331,10 +2412,14 @@ class Surface implements AiSurface {
     const choice = this.choice;
     const loaded = !!rt;
     const noKey = loaded && !choice;
+    // No key yet, or signed out of a host with its own sign-in: the bar as usual, and Generate asks for
+    // a key or that sign-in first (the words stay).
+    const out = this.hostOnly ? this.broken.find((b) => b.code === "auth" && b.def.signIn) : undefined;
+    const connect = noKey && (out ? true : !this.broken[0] && !this.hostOnly);
     const mode = this.promptMode();
     const compact = this.wasCompact = this.compact();
     const narrow = this.wasNarrow = this.narrow();
-    this.input.hidden = noKey || mode === "none";
+    this.input.hidden = (noKey && !connect) || mode === "none";
     this.input.readOnly = phase === "running" || !!this.enhancing;
     if (phase !== "results") this.wording = false;
     this.bar.dataset.phase = noKey ? "nokey" : this.wording ? "words" : phase;
@@ -2402,7 +2487,9 @@ class Surface implements AiSurface {
       float.push(h("p", { class: "ai-float-text", id: "ai-float-text" }, `Switched to ${choice.model.label} to use ${n} picture${n === 1 ? "" : "s"}.`),
         this.button("Undo", "secondary ai-fix", () => { this.hold(); this.renderAll(); }, { "data-tip": tip(`Keep ${picked.model.label}`, undefined, "The pictures aren't sent") }));
     } else if (!float.length && phase === "idle" && this.refused) float.push(h("p", { class: "ai-float-text", id: "ai-float-text" }, this.refused.text));
-    this.warn.hidden = !float.length || this.input.hidden;
+    // What Generate needs first, beside the bar (it never widens it, so the field keeps its room on a phone); no ⚠.
+    else if (!float.length && connect) float.push(h("p", { class: "ai-float-text ai-connect", id: "ai-float-text" }, out ? out.text : "Generate asks for an AI key first."));
+    this.warn.hidden = !float.length || this.input.hidden || connect;
     if (float.length) this.input.setAttribute("aria-describedby", "ai-float-text");
     else this.input.removeAttribute("aria-describedby");
     const go = () => {
@@ -2436,17 +2523,17 @@ class Surface implements AiSurface {
       ? h("button", { type: "button", class: "icon ai-deselect", "aria-label": "Deselect", "data-tip": tip("Deselect", "Esc"), html: icon("close"), onclick: () => this.host.editor.deselect() })
       : null;
     this.bar.toggleAttribute("data-row", false);
-    if (!loaded) parts.push(status("Getting ready…", "", h("span", { class: "ai-spin", "aria-hidden": "true" })));
+    if (!loaded && this.failed) parts.push(status("AI couldn't start.", "ai-error", h("span", { html: WARN, "aria-hidden": "true" })),
+      this.button("Retry", "secondary", () => this.retry()));
+    else if (!loaded) parts.push(status("Getting ready…", "", h("span", { class: "ai-spin", "aria-hidden": "true" })));
+    else if (connect) parts.push(go());
     else if (noKey) {
       const broken = this.broken[0];
       if (broken) {
         parts.push(status(broken.text, "ai-error", h("span", { html: WARN, "aria-hidden": "true" })));
         if (broken.def.auth === "key") parts.push(this.button("Fix key", "secondary", () => this.setup(broken.def, "AI providers")));
         else if (broken.code === "auth" && broken.def.signIn) parts.push(this.button("Sign in", "secondary", () => this.signIn(broken.def)));
-      } else {
-        parts.push(status(this.hostOnly ? "AI isn't available right now." : "Add a key to start."));
-        if (!this.hostOnly) parts.push(this.button("Add key", "primary", () => this.setup()));
-      }
+      } else parts.push(status("AI isn't available right now."));
     } else if (phase === "running") {
       const run = this.run;
       // Round 6 (C7): no "Drawing… 12 s" in the bar; the words stay readable and the time is on the canvas tag.
@@ -2556,6 +2643,7 @@ class Surface implements AiSurface {
     const show = content.length > 0 && this.active && !this.barInPop && this.bar.isConnected;
     f.hidden = !show;
     if (!show) return f.remove();
+    f.setAttribute("aria-label", content[0]!.classList.contains("ai-connect") ? "Note" : "Problem");
     f.replaceChildren(content[0]!, ...(content.length > 1 ? [h("div", { class: "ai-float-acts" }, ...content.slice(1))] : []));
     // Details alone sits beside the words, not on a row of its own.
     f.toggleAttribute("data-inline", content.length === 2 && content[1]!.classList.contains("ai-plain"));
@@ -2686,7 +2774,7 @@ class Surface implements AiSurface {
       && (a.limits?.minSide ?? 0) <= Math.min(doc.width, doc.height) && (a.limits?.minArea ?? 0) <= doc.width * doc.height);
   }
 
-  /** The price in one format, with what it is for ("≈ 1–2¢ per run"), or who bills when there is no amount. */
+  /** The price in one format, with what it is for ("1–2¢ per run"), or who bills when there is no amount. */
   private costLine(): string {
     const c = this.choice;
     if (!c) return "";
@@ -3017,7 +3105,7 @@ class Surface implements AiSurface {
     this.renderBar();
   }
 
-  /** "This one: 0.6¢ · Again: ≈ 1–2¢": the shown result's run as the provider reported it, and another; null when it reported nothing. */
+  /** "This one: 0.6¢ · Again: 1–2¢": the shown result's run as the provider reported it, and another; null when it reported nothing. */
   private paidLine(): string | null {
     const e = this.entries[this.at], lp = this.lastParams;
     const cost = spent(e?.outcome.cost);

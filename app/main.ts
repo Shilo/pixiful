@@ -302,16 +302,8 @@ async function start(): Promise<void> {
       blocked: () => updateLock || recovering ? "Wait for the current operation to finish." : undefined,
       recover: (id) => recoverPrevious(id),
     },
-    // AI: the Generate tool shows at start-up once a key was checked here before (a non-secret flag).
-    // Provider code and the key store load only when AI is first used.
+    // AI: the Generate tool shows from the start; provider code and the key store load only when it is first used.
     ai: {
-      ready: (() => {
-        try {
-          return localStorage.getItem("pixiful:ai:ready") === "1";
-        } catch {
-          return false;
-        }
-      })(),
       load: async () => {
         const [{ pixelLab, openAi, gemini }, { appAiStorage }] = await Promise.all([import("../src/ai/index.js"), import("./ai-storage.js")]);
         return { providers: [pixelLab(), openAi(), gemini()], storage: appAiStorage };

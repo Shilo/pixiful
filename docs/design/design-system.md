@@ -89,7 +89,8 @@ The top-left drawing button opens the main menu at every layout size. The order 
 
 | Menu | Groups in order |
 |---|---|
-| **Main** | New, Open, Save, optional Download project file, Export → Generate with AI (when AI is available) → host document actions and standalone recovery → Edit, Drawing, View, registered panel groups, Palette → Help |
+| **Main** | New, Open, Save, optional Download project file, Export → host document actions and standalone recovery → Edit, Drawing, View, registered panel groups, Palette, AI (when AI is available) → Help |
+| **AI** | Generate…, AI providers (when a provider takes a key) → Use AI (checkmark, "On this device") |
 | **Edit** | Undo, Redo, with the available history action named → Cut, Copy, Paste, Erase selection → Select all, Select everything else, Deselect |
 | **Drawing** | Rename, Canvas size |
 | **View** | Zoom → Pixel grid, Rulers → Theme (unless the host turns it off), Canvas background → Panels, Screen (Zen mode, Enter/Exit full screen) |

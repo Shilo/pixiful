@@ -19,7 +19,7 @@ import * as AiTool from "./ai-tool.js";
 export function openDocMenu(ws: Workspace): void {
   const ed = ws.editor;
   const doc = ed.doc;
-  // Generate with AI… is a press away: its code starts loading now, so setup opens without a wait.
+  // The Generate tool is a press away: its code starts loading now, so it opens without a wait.
   AiTool.preloadAi(ws);
   const aiAvailable = AiTool.aiAvailable(ws);
   const extra = hostMenuItems(ws);
@@ -39,9 +39,6 @@ export function openDocMenu(ws: Workspace): void {
     ...row(!!ws.opts.onSave && ws.opts.projectDownload !== false && doc.can("export"), { label: "Download project file", icon: "download", run: () => FileIO.downloadProject(ws) }),
     ...row(ws.canOpenExport, { label: "Export…", icon: "share" as const, kbd: `${mod}${shift}E`, run: () => LazyDialogs.openExportDialog(ws) }),
     "sep",
-    // Until AI is set up this row is the only way to find it, so it sits at the top level.
-    ...row(aiAvailable, { label: "Generate with AI…", icon: AI_TOOL.icon, kbd: AiTool.aiKey(ws), run: () => AiTool.openAi(ws) }),
-    ...row(aiAvailable, "sep"),
     ...extra.filter((item) => item.section !== "app"),
     ...row(recoveryEntries.length > 0, {
       label: recovery?.labels?.title ?? "Recover work…",
@@ -90,6 +87,13 @@ export function openDocMenu(ws: Workspace): void {
     ] },
     ...panelMenus(ws),
     { label: "Palette", icon: "palette", items: ColorsPanel.paletteMenuItems(ws) },
+    // The rail has the Generate tool; this is where AI is set up and turned off or back on (stays here while off).
+    ...row(aiAvailable, { label: "AI", icon: AI_TOOL.icon, items: [
+      { label: "Generate…", icon: AI_TOOL.icon, kbd: AiTool.aiVisible(ws) ? AiTool.aiKey(ws) : undefined, run: () => AiTool.openAi(ws, true) },
+      ...row(AiTool.aiKeyProviders(ws), { label: "AI providers", icon: "sliders", run: () => AiTool.openProviders(ws) }),
+      "sep",
+      { label: "Use AI", icon: "global", description: "On this device", checkbox: () => !ws.aiTool.off, closeOnSelect: true, run: () => AiTool.setUseAi(ws, ws.aiTool.off) },
+    ] }),
     "sep",
     { label: "Help", icon: "help", description: build, items: [
       { label: build, icon: "wholePixels", actionIcon: "duplicate", description: "Copy version details", run: async () => {

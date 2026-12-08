@@ -120,14 +120,14 @@ const AI_STYLES = /* css */ `
 /* The model's name: a quiet label (the tool's ▾ is the one door to the settings; round 6, D12). */
 .ai-chip { flex: 0 1 auto; display: inline-flex; min-width: min-content; padding-inline: 4px; color: var(--pixiful-label-2); font-weight: 500; white-space: nowrap; }
 .ai-bar button.primary, .ai-bar button.secondary { flex: none; white-space: nowrap; }
-/* The main button says its word; compact layouts show the wand instead. */
-.ai-bar button.ai-go { flex: none; min-width: var(--pixiful-ctl); }
-/* Generate, Try again and Stop hold the widest of their words (slot in ai-surface): the chip beside them stays put (round 5). */
-.ai-bar :is(.ai-go, .ai-stop) .ai-label { display: inline-grid; justify-items: center; font-variant-numeric: tabular-nums; }
-.ai-bar .ai-go > svg { display: none; }
+/* The main button is the send arrow at every size (its name and tip say Generate or Apply; owner, 8 December 2026),
+   and Stop takes its place as the same circle: a square in a spinning arc. */
+.ai-bar button.ai-go, .ai-bar button.ai-stop { flex: none; min-width: var(--pixiful-ctl); width: var(--pixiful-ctl); padding: 0; }
+.ai-bar .ai-go .ai-label, .ai-bar .ai-stop .ai-word, .ai-bar .ai-stop .ai-label > .ai-ghost { display: none; }
+.ai-bar .ai-stop .ai-label { display: inline-grid; justify-items: center; }
 .ai-bar button.primary svg, .ai-bar .ai-again svg { width: 18px; height: 18px; }
-/* Every price in one place, beside the main button (ruling 11); legible at 12 px in label color (round 6). */
-.ai-fee { flex: none; display: inline-grid; justify-items: end; font-size: 12px; color: var(--pixiful-label); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Every price in one place, beside the main button (ruling 11); muted like every price, 12 px (round 6; muted 8 December 2026). */
+.ai-fee { flex: none; display: inline-grid; justify-items: end; font-size: 12px; color: var(--pixiful-label-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* The price never touches the field's end (round 6 QA, D8); the smallest hosts keep every pixel for the field. */
 @container pe (min-width: 301px) { .ai-fee { padding-inline-start: 4px; } }
 /* Another tier's name or price, unseen: it only holds the label at its widest (see ghosts in ai-surface). */
@@ -139,7 +139,6 @@ const AI_STYLES = /* css */ `
 .ai-status > span { overflow: hidden; text-overflow: ellipsis; }
 .ai-status > span[aria-hidden] { flex: none; display: inline-flex; overflow: visible; }
 /* Stop stands where Generate stood, and the price and Apply (no words to flex) where they stand with words (round 5). */
-.ai-bar[data-phase="running"] .ai-stop { min-width: 84px; }
 .ai-now { display: inline-flex; align-items: center; gap: 6px; }
 /* Stop's square inside a spinning arc: working, not how far along (the rail ring's spin; still under reduced motion). */
 .ai-busy { flex: none; position: relative; width: 16px; height: 16px; }
@@ -252,9 +251,6 @@ const AI_STYLES = /* css */ `
   /* 10 px of label with a 2 px surface gap: it reads on the active blue button and on the surface (round 6 QA, low). */
   content: ""; position: absolute; top: 3px; right: 3px; width: 10px; height: 10px; border-radius: 50%;
   background: var(--pixiful-label); box-shadow: 0 0 0 2px var(--pixiful-surface-solid);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .rail button.ai-reveal { animation: pe-in 200ms var(--pixiful-spring); }
 }
 @media (prefers-reduced-motion: reduce) {
   .ai-spin, .rail button[data-ai-state="running"] .ai-badge, .ai-busy::after { animation: none; }

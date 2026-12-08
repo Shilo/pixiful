@@ -6,6 +6,9 @@ playwright-report/
 test-results/
 *.log
 .DS_Store
+# secrets (PIXELLAB_API_KEY_AGENT_DEV lives in .env; never commit it)
+.env
+.env.*
 # Research-only third-party source checkouts (never production code)
 research-cache/
 .impeccable/questions/

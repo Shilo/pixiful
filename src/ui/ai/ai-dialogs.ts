@@ -56,7 +56,7 @@ export const DIALOG_CSS = /* css */ `
 .ai-where { padding: 10px 12px; border-radius: 10px; background: var(--pixiful-fill-2); font-size: 12px; line-height: 17px; color: var(--pixiful-label-2); display: grid; gap: 4px; }
 .ai-where b { color: var(--pixiful-label); font-weight: 600; }
 .ai-where a { color: inherit; text-underline-offset: 2px; }
-/* Turn off AI: quiet, at the far left, away from Done; the Turn off that confirms it is the strong one, at the end. */
+/* Remove all keys: quiet, at the far left, away from Done; the Remove that confirms it is the strong one, at the end. */
 .ai-dialog .actions button.danger:first-child { margin-inline-end: auto; background: transparent; padding: 0 4px; }
 .ai-key-error { margin: -4px 0 0; min-height: 16px; font-size: 12px; line-height: 16px; color: var(--pixiful-danger); }
 .ai-provider input[hidden] { display: none; }
@@ -76,14 +76,20 @@ export interface SetupContext {
   accounts: Map<string, string>;
   /** The provider to show first (Fix key). */
   initial?: AiProviderDefinition;
-  /** "Generate with AI" when it opens to set AI up; "AI providers" from the popover. */
+  /** "Generate with AI" when Generate opens it; "AI providers" from the menu or the popover. */
   title: string;
+  /** Generate opened it: saving the key also starts that run ("Save and generate"). */
+  generate?: boolean;
+  /** The provider's first-run price for that button, when it states one. */
+  fee(def: AiProviderDefinition): string | null;
   /** A key was saved and checked. */
   saved(def: AiProviderDefinition): void;
+  /** The dialog closed, however. */
+  closed(): void;
   /** A key was removed. */
   removed(def: AiProviderDefinition): void;
-  /** Turn off AI: every key is gone. */
-  off(): void;
+  /** Remove all keys: every key and AI choice is gone (Generate stays; it asks for a key again). */
+  cleared(): void;
 }
 
 const external = () => h("span", { html: icon("externalLink") });
@@ -188,7 +194,12 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   const syncPrimary = () => {
     const button = dialog?.querySelector<HTMLButtonElement>(".actions .primary");
     const done = has.get(current.id) && !input.value.trim();
-    if (button && !checking) button.textContent = done ? "Done" : "Check and save";
+    // Saving here also starts a paid run: its price is on the button that starts it (ruling 11).
+    const fee = ctx.generate && ctx.fee(current);
+    if (button && !checking) {
+      if (done || !ctx.generate) button.textContent = done ? "Done" : "Check and save";
+      else button.replaceChildren("Save and generate", ...(fee ? [" ", h("span", { class: "btn-price" }, fee)] : []));
+    }
     const cancel = button?.previousElementSibling as HTMLElement | null | undefined;
     if (cancel && !cancel.classList.contains("danger")) cancel.hidden = !!done;
   };
@@ -244,13 +255,13 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   keyArea.append(keyLabel, input, keyError, saved, kept, ...rememberRow, links);
 
   const anyKey = () => defs.some((d) => has.get(d.id));
-  /** Every key, the ready flag, the model and color choices, recent prompts and the accepted notices: AI as if never set up. */
-  const turnOff = async () => {
+  /** Every key, the model and color choices, recent prompts and the accepted notices: AI as if never set up ("ready" is an older build's flag). */
+  const removeAll = async () => {
     for (const d of defs) if (has.get(d.id)) await runtime.removeKey(d).catch(() => {});
     const prefs = ["ready", "model", "palette", "prompts", ...runtime.definitions().map((d) => `notice:${d.id}`)];
     await Promise.all(prefs.map((name) => runtime.setPreference(name, null).catch(() => {})));
     ctx.accounts.clear();
-    ctx.off();
+    ctx.cleared();
   };
   // The intro is for setting AI up; AI providers (from the popover) goes straight to the services.
   const body = h("div", { class: "ai-setup" },
@@ -259,7 +270,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   let checking = false;
   await renderKey();
 
-  // Turn off AI asks once more in place, like Recover work's discard: the dialog says what goes, with Cancel and Turn off.
+  // Remove all keys asks once more in place, like Recover work's discard: the dialog says what goes, with Cancel and Remove.
   const confirmText = h("p", { class: "ai-confirm", id: "ai-confirm", hidden: true },
     "This removes every saved key, your recent prompts and your AI choices from this browser. Results you kept stay in your drawing.");
   body.append(confirmText);
@@ -267,13 +278,13 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   const confirm = (on: boolean) => {
     confirming = on;
     const heading = dialog!.querySelector("h2");
-    if (heading) heading.textContent = on ? "Turn off AI?" : ctx.title;
+    if (heading) heading.textContent = on ? "Remove all keys?" : ctx.title;
     for (const el of body.children) if (el !== confirmText) (el as HTMLElement).hidden = on;
     confirmText.hidden = !on;
     // Asking: an alert dialog that is described by what goes.
     dialog!.role = on ? "alertdialog" : "dialog";
     dialog![on ? "setAttribute" : "removeAttribute"]("aria-describedby", "ai-confirm");
-    // Only reachable from Turn off AI, so all four are there.
+    // Only reachable from Remove all keys, so all four are there.
     const [offButton, cancel, primary, yes] = [...dialog!.querySelectorAll<HTMLButtonElement>(".actions button")] as HTMLButtonElement[];
     offButton!.hidden = on;
     primary!.hidden = on;
@@ -283,7 +294,7 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     (on ? cancel : offButton)!.focus();
   };
   const anyOff = anyKey();
-  const off = { label: "Turn off AI", danger: true, run: (): false => (confirm(true), false) };
+  const off = { label: "Remove all keys…", danger: true, run: (): false => (confirm(true), false) };
   const button = () => dialog!.querySelector<HTMLButtonElement>(".actions .primary");
   dialog = host.dialog(ctx.title, body, [
     ...(anyOff ? [off] : []),
@@ -344,16 +355,16 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
         syncPrimary();
       }
     } },
-    { label: "Turn off", danger: true, run: async () => {
-      await turnOff();
+    { label: "Remove", danger: true, run: async () => {
+      await removeAll();
     } },
   ], {
     // A touch screen opens no keyboard over the choices before a field is pressed (M7); with a key
     // saved, nothing needs typing, so Done takes focus rather than "Paste a new API key".
     focus: (d) => (has.get(current.id) ? d.querySelector<HTMLElement>(".actions .primary") : matchMedia("(pointer: coarse)").matches ? null : input), busy: () => checking, pendingFocus: () => input,
-    onEscape: () => (confirming ? (confirm(false), true) : false),
+    onEscape: () => (confirming ? (confirm(false), true) : false), onClose: () => ctx.closed(),
   });
-  // The confirming Turn off waits until Turn off AI is pressed.
+  // The confirming Remove waits until Remove all keys is pressed.
   const actions = [...dialog.querySelectorAll<HTMLButtonElement>(".actions button")];
   actions[actions.length - 1]!.hidden = true;
   dialog.classList.add("ai-dialog");
