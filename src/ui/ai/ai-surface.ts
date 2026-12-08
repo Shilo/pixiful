@@ -492,7 +492,7 @@ class Surface implements AiSurface {
         if (this.phase === "results" && (this.compact() !== this.wasCompact || this.narrow() !== this.wasNarrow)) this.renderBar();
         else this.strip?.place();
         // Again once the editor has moved the bar for the new size, so the row stays anchored to it (M8), after a re-render too.
-        requestAnimationFrame(() => (this.strip?.place(), this.syncWords()));
+        requestAnimationFrame(() => (this.fit(), this.strip?.place(), this.syncWords()));
         this.placeFloat();
         if (room && this.syncRoom()) host.layout();
       };
@@ -1902,6 +1902,25 @@ class Surface implements AiSurface {
     return this.host.app.clientWidth <= 640;
   }
 
+  /**
+   * The bar's widths are set by breakpoints that assume the platform's interface font. Where a wider one
+   * (Linux's DejaVu Sans) still overflows it with results showing, it steps down until it fits (see the
+   * data-squeeze styles). Measured only with results, when the bar shows.
+   */
+  private fit(): void {
+    const bar = this.bar;
+    const was = bar.dataset.squeeze;
+    if (this.phase !== "results" || !bar.offsetWidth) {
+      if (was) delete bar.dataset.squeeze;
+      return;
+    }
+    if (was) delete bar.dataset.squeeze;
+    for (const level of ["1", "2", "3"]) {
+      if (bar.scrollWidth <= bar.clientWidth + 1) return;
+      bar.dataset.squeeze = level;
+    }
+  }
+
   /** A phone (under 456 px): the results bar is icons, the count "1/4", and Keep (H1). */
   private narrow(): boolean {
     return this.host.app.clientWidth < 456;
@@ -2264,8 +2283,12 @@ class Surface implements AiSurface {
       // A phone says "Add 4" where "Add 4 frames" doesn't fit; its name says it all.
       // What this one cost, as reported, and what another costs (round 6 QA, D10).
       const paid = this.paidLine();
-      parts.push(this.button(narrow ? keepLabel.replace(/ frames?$/, "") : keepLabel, "primary ai-keep", () => this.keep(),
-        { "aria-label": keepLabel, "data-tip": tip(keepLabel, "Enter", [this.framesWhere(), paid].filter(Boolean).join(" · ") || undefined) }));
+      const short = keepLabel.replace(/ frames?$/, "");
+      const keep = this.button(narrow ? short : keepLabel, "primary ai-keep", () => this.keep(),
+        { "aria-label": keepLabel, "data-tip": tip(keepLabel, "Enter", [this.framesWhere(), paid].filter(Boolean).join(" · ") || undefined) });
+      // A bar squeezed by a wide font drops the unit (fit).
+      if (!narrow && short !== keepLabel) keep.replaceChildren(short, h("span", { class: "ai-unit" }, keepLabel.slice(short.length)));
+      parts.push(keep);
     } else {
       // The art layer a picture action will change, when it isn't the active one (H1).
       if (!float.length && (this.syncOn(), this.on)) parts.push(status(`On: ${this.on}`, "ai-on-layer"));
@@ -2283,6 +2306,7 @@ class Surface implements AiSurface {
     this.host.describe(this.bar);
     this.syncRoom();
     this.host.layout();
+    this.fit();
     this.syncDock();
     this.syncDot();
     // A narrow bar folds the words away while results show: focus moves on to Keep, never off the editor.

@@ -316,6 +316,14 @@ const AI_STYLES = /* css */ `
   /* While it runs, the price gives way before Stop could be cut (round 6 QA, H2). */
   .ai-bar[data-phase="running"] .ai-fee { display: none; }
 }
+/* The widths above assume the platform's interface font. A wider one (Linux's DejaVu Sans) can still overflow the bar,
+   so it steps down, measured (AiSurface.fit): first Discard and Try again become their icons and "Add 4 frames" says
+   "Add 4"; then Keep tightens to 56 px, as on the smallest hosts; last, the count gives up the room it keeps for its longest number. Their names stay. */
+.ai-bar[data-squeeze] :is(.ai-discard, .ai-again:not(.primary)) { width: var(--ai-hit, var(--pixiful-ctl)) !important; min-width: var(--ai-hit, var(--pixiful-ctl)) !important; padding: 0 !important; }
+.ai-bar[data-squeeze] :is(.ai-discard, .ai-again:not(.primary)) .ai-label, .ai-bar[data-squeeze] .ai-keep .ai-unit { display: none !important; }
+.ai-bar[data-squeeze] .ai-discard > svg { display: inline; width: 18px; height: 18px; }
+.ai-bar:is([data-squeeze="2"], [data-squeeze="3"]) .ai-keep { min-width: 56px !important; padding-inline: 6px !important; }
+.ai-bar[data-squeeze="3"] .ai-nav .ai-count { min-inline-size: var(--ai-hit, var(--pixiful-ctl)) !important; padding: 0 !important; }
 /* The bar inside the ▾ popover, when the options bar has no room: the prompt, its price and Generate share one row (M2); a problem takes its own. */
 .ai-pop > .ai-bar { display: flex; flex-wrap: wrap; inline-size: auto; margin-block-end: 8px; }
 .ai-pop > .ai-bar > .sep { display: none; }

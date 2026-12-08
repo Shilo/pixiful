@@ -987,8 +987,19 @@ test.describe("Generate tool: retry and style words", () => {
       return { chip: chip.x, field: field.width, main: [main.x, main.width] };
     };
     const idle = await at();
-    // Sized to its words, not to a 17-letter countdown (live: 122 px).
-    expect(idle.main[1]).toBeLessThanOrEqual(110);
+    // Sized to its words, not to a 17-letter countdown (live: 122 px). Measured in the bar's own font: Linux's DejaVu Sans
+    // makes Generate itself 120 px, where Windows' Segoe UI makes it 100.
+    const countdown = await ed.locator(".ai-bar .ai-go").evaluate((el) => {
+      const probe = el.ownerDocument.createElement("span");
+      probe.textContent = "Try again in 18 s";
+      probe.style.cssText = "position: absolute; visibility: hidden; white-space: nowrap";
+      el.append(probe);
+      const css = getComputedStyle(el);
+      const width = probe.getBoundingClientRect().width + parseFloat(css.paddingLeft) + parseFloat(css.paddingRight);
+      probe.remove();
+      return width;
+    });
+    expect(idle.main[1]).toBeLessThan(countdown);
     const still = async () => {
       const now = await at();
       expect(Math.abs(now.chip - idle.chip)).toBeLessThanOrEqual(1);
