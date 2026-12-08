@@ -13,7 +13,8 @@ type Chunk = typeof import("./rare-dialogs.js");
 
 let chunk: Chunk | undefined;
 let loading: Promise<Chunk> | undefined;
-let queued: ((m: Chunk) => void) | undefined;
+/** The open asked for last while the chunk loads, with the editor that asked (editors share the chunk). */
+let queued: { ws: Workspace; run: (m: Chunk) => void } | undefined;
 let prefetching = false;
 
 /** Loads the rare dialogs chunk (once; again after a failure). */
@@ -37,17 +38,18 @@ export function prefetchRareDialogs(): void {
 function open(ws: Workspace, run: (m: Chunk) => void): void {
   if (chunk) return run(chunk);
   const waiting = !!queued;
-  queued = run;
+  queued = { ws, run };
   if (waiting) return;
   loadRareDialogs().then(
     (m) => {
       const next = queued;
       queued = undefined;
-      if (next && !ws.destroyed) ws.attempt(() => next(m));
+      if (next && !next.ws.destroyed) next.ws.attempt(() => next.run(m));
     },
     () => {
+      const next = queued;
       queued = undefined;
-      if (!ws.destroyed) ws.notify("Could not load this dialog. Check the connection and try again.", "error");
+      if (next && !next.ws.destroyed) next.ws.notify("Could not load this dialog. Check the connection and try again.", "error");
     },
   );
 }
