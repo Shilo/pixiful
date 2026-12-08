@@ -38,6 +38,8 @@ Turn the entire library into:
 - App-owned policy for detection, storage, page language and host embedding.
 - A structure that supports standalone apps, embedded editors, Svelte, React, Vue and Solid without bundling unused adapters.
 
+The companion locale editor must also become **plain TypeScript/JavaScript with no reactive language**. It must not use Svelte, SvelteKit, React, Vue, Solid or another reactive framework. It should use the Whisper core directly, which also dogfoods the framework-agnostic API. The current product and the "Declaration Form" visual world stay unless the owner explicitly asks for a redesign. Use `/impeccable` for that work.
+
 The name and repository stay `svelte-whisper` for now. The owner will rename later. Do not rename anything in this task. Do not add compatibility aliases for the old Svelte-only import path; the owner controls all consumers.
 
 ## Usage model
@@ -76,24 +78,27 @@ PixelDoll and Pixiful will both contain Whisper code, but they must not share la
 - Run its own standalone policy without the library taking over the page.
 - Build with Vite/TypeScript and ship only the core bytes it imports.
 
-## Companion editors: what already exists
+## Companion editors
 
 There are two different editors in this picture. Do not confuse them with the library.
 
 ### svelte-whisper's locale editor
 
-- It is already **plain Vite + Svelte 5, without SvelteKit**. `editor/README.md` and `editor/llms.txt` say so. There is no router, no SSR, no server and no SvelteKit dependency.
-- The `.svelte-kit/` and `build/` folders that appeared in this checkout were stale artifacts from an older state. They are deleted and now ignored in `editor/.gitignore`.
-- A rewrite of this editor to raw TypeScript/JavaScript is **not required** to make the library framework-agnostic. The editor is a Svelte consumer; it does not affect the library's runtime or bundle.
-- If the owner wants that rewrite later, make it a separate outcome with its own card. It is a large UI rewrite, not part of the MVP. It must preserve the editor's current product and visual world, documented in `PRODUCT.md` and `DESIGN.md` ("The Declaration Form"), unless the owner explicitly asks for a redesign.
-- If that rewrite is approved, use `impeccable`: run its context loader with the editor as the target, read `PRODUCT.md` and `DESIGN.md` in full, follow the applicable new-work/refine reference and `craft-floor.md`, verify at phone and desktop sizes, and run its detector over the changed UI once finished.
-- A raw rewrite is not automatically better. It removes Svelte from the editor, but it also gives up the existing Svelte components, runes reactivity and compiler. Prove the benefit before taking it on.
+- It is already **plain Vite + Svelte 5, without SvelteKit**. There is no router, no SSR, no server and no SvelteKit dependency.
+- The `.svelte-kit/` and `build/` folders that appeared in this checkout were stale artifacts from an older state. They are deleted and ignored in `editor/.gitignore`.
+- The required outcome is a **full rewrite in plain TypeScript/JavaScript with no reactive language**: no Svelte, no SvelteKit, no React, no Vue, no Solid, no other reactive runtime.
+- Use the Whisper core directly. The editor becomes the first non-framework consumer of the core.
+- Keep the product behavior: GitHub connect, repository/branch/folder selection, grid editing, missing/edited/deleted/placeholder states, review manifest, PR/commit flow, demo mode, keyboard and screen-reader support, phone and desktop layouts, strict CSP, no backend and no runtime dependencies.
+- Keep the "Declaration Form" visual world in `DESIGN.md` unless the owner explicitly asks for a redesign. Use `/impeccable` for the rewrite: run its context loader with the editor as the target, read `PRODUCT.md` and `DESIGN.md` in full, follow the applicable new-work/refine reference and `craft-floor.md`, verify at phone and desktop sizes, and run its detector over the changed UI once finished.
+- Do not keep Svelte files, Svelte dependencies, Svelte compiler config, `.svelte-kit`, `svelte.config.js` or Svelte-specific tests after the rewrite. Remove them.
+- The editor must remain small, fast and lazy. Measure the bundle before and after; the rewrite must not justify a larger first load without a measured reason.
+- This is a large independent UI project. Sequence it as its own milestone after the core is stable, so the editor can consume the real API. If it needs its own board card, make one, but do not leave it out of the handoff.
 
 ### Pixiful's editor
 
 - Pixiful is already raw TypeScript/JavaScript with no Svelte, no SvelteKit and no reactive framework. It is the embedded web component and the standalone app.
 - It is the reason the core must be usable without a framework.
-- Do not rewrite Pixiful's UI as part of the Whisper refactor.
+- It is not part of the locale editor rewrite. Do not redesign or rewrite Pixiful's UI as part of the Whisper refactor.
 
 ## Non-goals
 
@@ -102,8 +107,9 @@ There are two different editors in this picture. Do not confuse them with the li
 - No server-side rendering, hydration or per-request locale work.
 - No framework version ranges or peer-dependency policy.
 - No full Pixiful localization in this task. That is a separate board card.
-- No rewrite of the svelte-whisper locale editor to raw TypeScript/JavaScript. It is a separate, optional outcome.
-- No SvelteKit removal: the locale editor does not use SvelteKit today.
+- No reactive framework in the svelte-whisper locale editor after its rewrite. No Svelte, SvelteKit, React, Vue, Solid or equivalent.
+- No redesign of the locale editor. Preserve its product and visual world; the rewrite is an implementation change.
+- No Pixiful UI rewrite.
 - No new message format, ICU parser, compiler or runtime dependency.
 - No marketplace, network service or hosted API.
 - No `svelte/store` dependency. If legacy Svelte components are supported, the adapter implements the store contract by hand.
@@ -343,6 +349,7 @@ Required:
 - Benchmark tests: core lookup, interpolation, plural and formatting stay close to today. Published claims must come from `npm run bench`.
 - Core-only install/build test: no framework packages in the bundle.
 - Consumer builds: svelte-whisper example, editor, rg-backpack-planner, PixelDoll, and a raw TypeScript/JavaScript core fixture equivalent to Pixiful's use.
+- Locale editor rewrite: no `.svelte` files, no Svelte/SvelteKit/React/Vue/Solid dependency, plain TypeScript only, editor tests green, bundle measured, keyboard and screen-reader checks, `/impeccable` detector clean.
 - Host + embedded integration: a PixelDoll-like Svelte host with a Pixiful-like core consumer, sharing locale ids but not state.
 - Live local testing: run the example and editor in a browser; run PixelDoll and the raw core fixture; switch locales, reload, fail a loader, check missing keys, check `<html lang>`, check no unused adapter or framework requests, and test the host/embedded pair. Use a free `PE_TEST_PORT_BASE` for Pixiful Playwright runs if they are run.
 - `npm run check` green.
@@ -364,6 +371,11 @@ Use Conventional Commits. Suggested sequence:
 8. `docs: update install, API and typed keys for the split`
 9. `refactor(example): use the Svelte adapter`
 10. `chore: update size and benchmark budgets`
+11. `refactor(editor): replace the Svelte shell with plain TypeScript`
+12. `refactor(editor): port the grid, dialogs and review flow`
+13. `test(editor): cover the rewritten editor`
+14. `chore(editor): remove Svelte dependencies and configuration`
+15. `docs(editor): update build, development and contribution docs`
 
 Commit only your own changes. Do not commit build output, `.svelte-kit`, `editor/build` or unrelated working-tree files.
 
@@ -372,7 +384,8 @@ Commit only your own changes. Do not commit build output, `.svelte-kit`, `editor
 The orchestrator is responsible for:
 
 - Reading and challenging this document.
-- Researching the current code and the three projects.
+- Researching the current code, the three consumer projects and the locale editor it must rewrite.
+- Sequencing the locale editor rewrite after the core is stable so it uses the real framework-free API.
 - Assigning review and implementation to Opus 5.5 (medium effort) and DeepSeek 4.1 Flash (low effort) where useful.
 - Keeping the work small, evidence-based and committed regularly.
 - Resolving disagreements with compiles, tests, bundle inspection or browser runs, never by vote.
@@ -397,6 +410,10 @@ Reviewers must not approve by silence. An objection closes only with a fix or ev
 - Is this still the same product: tiny, fast, lazy and simple?
 - Does the host + embedded pair work with separate core instances and separate catalogs?
 - Can Pixiful build and run the core with raw TypeScript/JavaScript and no framework?
+- Can the locale editor be rewritten in plain TypeScript with no Svelte, SvelteKit, React, Vue, Solid or other reactive runtime?
+- Does that rewrite preserve the "Declaration Form" product and visual world, all grid states, review flow, keyboard and screen-reader support, mobile layout and CSP?
+- Does the raw editor stay as small and fast as the Svelte version? Measure it.
+- Was `/impeccable` used for the editor rewrite, with its context, craft floor and detector?
 
 ## References
 
