@@ -144,16 +144,21 @@ test.describe("4. host Save control and file actions", () => {
     page.on("download", () => downloads++);
     await loadBounded(page, `
       window.__saves = 0;
-      c.subscribe((e) => { if (e.type === "save-requested") window.__saves++; });
-      c.setSaveControl({ visible: true, label: "Save to Studio" });`);
+      c.subscribe((e) => { if (e.type === "save-requested") window.__saves++; });`);
     const ed = page.locator("pixiful-editor");
+    // A host session shows Save by default (this app labels it "Save project"); setSaveControl names it, or hides it.
+    await expect(ed.getByRole("button", { name: "Save project", exact: true })).toBeVisible();
+    await ctl(page, `c.setSaveControl({ visible: false }); return null;`);
+    await expect(ed.locator(".save-btn")).toBeHidden();
+    await ctl(page, `c.setSaveControl({ visible: true, label: "Save to Studio" }); return null;`);
     const save = ed.getByRole("button", { name: "Save to Studio" });
     await expect(save).toBeVisible();
     await save.click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __saves: number }).__saves)).toBe(1);
     await ctl(page, `c.setSaveState({ status: "saving" }); return null;`);
-    await expect(ed.locator(".save-btn")).toHaveText("Saving…");
-    await expect(ed.locator(".save-btn")).toBeDisabled();
+    await expect(ed.locator(".save-btn")).toHaveAccessibleName("Saving…");
+    await expect(ed.locator(".save-btn .save-indicator")).toHaveAttribute("data-state", "saving");
+    await expect(ed.locator(".save-btn")).toHaveAttribute("aria-disabled", "true");
     await page.locator("pixiful-editor .stage canvas").focus();
     await page.keyboard.press("ControlOrMeta+s"); // no second request while saving
     await page.waitForTimeout(100);
@@ -288,7 +293,7 @@ window.ready = true;
       expect(r.artClear, `${label}: artwork clear of controls`).toBeGreaterThanOrEqual(0.95);
       expect(r.blocked, `${label}: controls covered`).toEqual([]);
       expect(r.outside, `${label}: groups outside the editor`).toEqual([]);
-      for (const name of ["Save", "Close editor"]) expect(r.names, `${label}: ${name} reachable`).toContain(name);
+      for (const name of ["Save", "Close Pixiful"]) expect(r.names, `${label}: ${name} reachable`).toContain(name);
       names = r.names;
     }).toPass({ timeout: 3_000 });
     return names;
@@ -462,9 +467,9 @@ test.describe("review of 9da84d8", () => {
     await openApp(page);
     await loadBounded(page, `c.setSaveControl({ visible: true }); c.execute({ type: "draft", label: "x", set: { a: 1 } });`);
     await ctl(page, `window.__snap = c.capture(); c.setSaveState({ status: "saving" }); return null;`);
-    await expect(page.locator("pixiful-editor .save-btn")).toBeDisabled();
+    await expect(page.locator("pixiful-editor .save-btn")).toHaveAttribute("aria-disabled", "true");
     await ctl(page, `c.acknowledgeSaved(window.__snap.token); return null;`);
-    await expect(page.locator("pixiful-editor .save-btn")).toBeEnabled();
+    await expect(page.locator("pixiful-editor .save-btn")).not.toHaveAttribute("aria-disabled");
     await ctl(page, `c.setSaveState({ status: "saving" }); c.load({ width: 4, height: 4, layers: [{ key: "a" }], frames: [{ key: "1" }] }); return null;`);
     await expect(page.locator("pixiful-editor .save-btn")).toBeEnabled(); // a new session starts idle
   });
@@ -548,8 +553,8 @@ test.describe("PixelDoll recheck of 943de09: ResizeObserver loop", () => {
   /**
    * PixelDoll's Studio case: the editor in a modal <dialog> sheet sized from the window, full chrome,
    * host Save, two frames. The window goes 1440×900 → 844×390 → 320×568 → 1440×900 → 844×390, and at
-   * each size Save is pressed twice: "Saving…", an aborted write, a retry, "Saved". The Save label's
-   * changes resize Quick actions. On 943de09 this fired the loop error four times in Chromium.
+   * each size Save is pressed twice: "Saving…", an aborted write, a retry, "Saved". On 943de09 the
+   * Save label's changes resized Quick actions and fired the loop error four times in Chromium.
    */
   test("host resizes and Save state changes never trigger a ResizeObserver loop error", async ({ page }) => {
     await watchLoopErrors(page);

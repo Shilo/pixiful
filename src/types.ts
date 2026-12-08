@@ -108,7 +108,7 @@ export interface PixelEditorOptions {
   hostBuildDetails?: readonly string[];
   /** Where to place the host lines relative to Pixiful's details. Defaults to "after". */
   hostBuildDetailsPosition?: "before" | "after";
-  /** Label of the save button (default "Save"). Shown only when `onSave` is set. */
+  /** Accessible name and tooltip of the Save icon button (default "Save" with `onSave`, else "Save project"). */
   saveLabel?: string;
   /**
    * Called when the user saves (button or Ctrl/⌘+S). Return a promise to keep
@@ -121,11 +121,11 @@ export interface PixelEditorOptions {
    * click's user activation is still live (e.g. to open a native file picker).
    */
   onSaveStart?: () => void;
-  /** Shows a close button; called when the user closes the editor. */
+  /** Shows a Close button (off by default); called when the editor should close, after any unsaved-changes prompt. */
   onClose?: () => void;
-  /** Accessible name and tooltip for the close button (default "Close editor"). */
+  /** Accessible name and tooltip for the close button (default "Close Pixiful"). */
   closeLabel?: string;
-  /** Show the Save button in the top bar when `onSave` is set (default true). ⌘/Ctrl+S and the Document menu still save. */
+  /** Show the Save button in the top bar (default true): with `onSave`, or as a project download unless `projectDownload` is false. ⌘/Ctrl+S and the Document menu still save. */
   saveButton?: boolean;
   /** Show "Download project file" in the Document menu (default true; the standalone app turns it off because its Save writes the project file). */
   projectDownload?: boolean;

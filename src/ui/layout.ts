@@ -2,7 +2,7 @@
  * Measured chrome layout: observers, the layout request, docking of bars and panels, toast placement
  * and the artwork refit. layoutChrome stays a workspace method that callers go through.
  */
-import { h, setData, setProp } from "./dom.js";
+import { h, setData, setProp, setStyle } from "./dom.js";
 import { ANIMATE_PANEL, LAYERS_PANEL, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelSurface } from "./panels.js";
 import { findSafeArea, fitScale, MIN_ART, type Box, type FitRoom } from "./fit.js";
 import { placeToast } from "./toast.js";
@@ -140,6 +140,23 @@ export function chromeBounds(ws: Workspace): Box {
   const gap = Number.parseFloat(style.getPropertyValue("--pixiful-gap")) || 0;
   const edge = (side: string) => (Number.parseFloat(style.getPropertyValue("--pixiful-safe-" + side)) || 0) + gap;
   return { x0: edge("l"), y0: edge("t"), x1: ws.app.clientWidth - edge("r"), y1: ws.app.clientHeight - edge("b") };
+}
+
+/** The gap between end bars and Quick actions: the ordinary group gutter; each end bar is its own capsule. */
+export const END_BAR_GAP = 12;
+
+/**
+ * Puts each end bar against the right edge, the first outermost, and Quick actions left of them.
+ * Each bar's offset is the widths of the bars to its right plus a gap each, so a new end bar
+ * needs no layout code. A bar that is not shown takes no room.
+ */
+function placeEndBars(endBars: readonly HTMLElement[], quickActions: HTMLElement): void {
+  setStyle(quickActions, "--pixiful-end-drop", null);
+  let offset = 0;
+  for (const bar of [...endBars, quickActions]) {
+    setStyle(bar, "--pixiful-end-offset", offset ? `${offset}px` : null);
+    if (bar.offsetWidth) offset += bar.offsetWidth + END_BAR_GAP;
+  }
 }
 
 export function floatingGroups(ws: Workspace): NodeListOf<HTMLElement> {
@@ -500,6 +517,9 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   const before = app.className;
   const lead = app.querySelector<HTMLElement>(".bar.lead")!;
   const quickActions = app.querySelector<HTMLElement>(".bar.quick-actions")!;
+  // The top-right cluster: end bars from the right edge in DOM order (Close), then Quick actions.
+  const endBars = [...app.querySelectorAll<HTMLElement>(":scope > .bar.end-bar")];
+  const topEnd = [quickActions, ...endBars];
   // Zen mode lays the groups out as they are outside it, so a peek shows them in place. Only the
   // side bars change for that, so only they are marked: an attribute on the app restyles the whole chrome.
   const zenMeasure = (on: boolean) => [lead, quickActions].forEach((bar) => bar.toggleAttribute("data-zen-measure", on));
@@ -522,7 +542,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   // knows where it goes. A panel launcher docked takes its last dock width, not its label's.
   for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-docked]:not(.zoombar)")) delete panel.dataset.docked;
   for (const panel of app.querySelectorAll<HTMLElement>(":scope > [data-launcher]")) delete panel.dataset.launcher;
-  for (const v of ["--pixiful-host-ctx-top", "--pixiful-host-ctx-x", "--pixiful-protected-bottom", "--pixiful-save-max"]) app.style.removeProperty(v);
+  for (const v of ["--pixiful-host-ctx-top", "--pixiful-host-ctx-x", "--pixiful-protected-bottom"]) app.style.removeProperty(v);
   ws.protectedChromeBottom = 0;
   for (const { panel, surface } of ws.dockablePanels) {
     if (panel.definition.kind === "side") surface.element.style.removeProperty("max-height");
@@ -544,16 +564,19 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
     if (!r.width || !s.width) return false;
     return r.left < s.right + gap && s.left < r.right + gap && r.top < s.bottom && s.top < r.bottom;
   };
-  for (const cls of ["zen-tight", "tight", "tighter", "tightest", "save-compact", "tiniest"]) {
-    if (!hit(lead, quickActions)) break;
+  // No shedding class changes an end bar's width, so one placement holds for the whole pass.
+  placeEndBars(endBars, quickActions);
+  // Export (top of the Main menu) steps back before Screen, which the Main menu keeps under View.
+  // A host's toolbar Fit goes last: the zoom menu keeps Fit.
+  for (const cls of ["export-tight", "zen-tight", "tight", "tighter", "tightest", "tiniest", "fit-tight"]) {
+    if (!topEnd.some((bar) => hit(lead, bar))) break;
     app.classList.add(cls);
   }
-  const save = e.saveBtn;
-  if (save && !save.hidden && hit(lead, quickActions)) {
-    const room = quickActions.getBoundingClientRect().right - lead.getBoundingClientRect().right - gap;
-    const otherWidth = quickActions.offsetWidth - save.offsetWidth;
-    app.style.setProperty("--pixiful-save-max", px(Math.floor(room - otherWidth - 1)));
-    app.classList.add("save-wrap");
+  // Last resort on the narrowest hosts: Quick actions drops below the end bars, against the right edge.
+  const endHeight = Math.max(0, ...endBars.map((bar) => bar.offsetHeight));
+  if (endHeight && topEnd.some((bar) => hit(lead, bar))) {
+    setStyle(quickActions, "--pixiful-end-offset", null);
+    setStyle(quickActions, "--pixiful-end-drop", px(endHeight + gap));
   }
   const bottomOf = (...groups: HTMLElement[]) => Math.max(0, ...groups.filter((group) => group.offsetHeight).map((group) => group.getBoundingClientRect().bottom - ar.top));
   const hostBar = e.hostControls;
@@ -561,8 +584,8 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   hostBar.style.removeProperty("top");
   const hostTop = !!hostBar.offsetHeight;
   const hostBounds = hostBar.getBoundingClientRect();
-  const sidesBottom = bottomOf(lead, quickActions);
-  if (hostTop && (hit(hostBar, lead) || hit(hostBar, quickActions))) {
+  const sidesBottom = bottomOf(lead, ...topEnd);
+  if (hostTop && [lead, ...topEnd].some((bar) => hit(hostBar, bar))) {
     hostBar.style.top = px(sidesBottom + gap);
   }
   const protectTopControls = (bottom: number) => {
@@ -575,7 +598,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
     const height = ctx.offsetHeight;
     if (!width || !height) return false;
     const bounds = chromeBounds(ws);
-    const obstacles = [lead, quickActions].filter((bar) => bar.offsetWidth).map((bar) => {
+    const obstacles = [lead, ...topEnd].filter((bar) => bar.offsetWidth).map((bar) => {
       const rect = bar.getBoundingClientRect();
       return padded({ x0: rect.left - ar.left, y0: rect.top - ar.top, x1: rect.right - ar.left, y1: rect.bottom - ar.top }, 12);
     });
@@ -610,7 +633,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
 
   if (!compact) {
     gap = 12; // the options capsule keeps the full gutter from its neighbours
-    if ((hit(ctx, lead) || hit(ctx, quickActions)) && (hostTop || !fitCtxInRow())) {
+    if ([lead, ...topEnd].some((bar) => hit(ctx, bar)) && (hostTop || !fitCtxInRow())) {
       // Not even beside the side groups: icons only, if that fits the top row; else the row below.
       if (!hostTop) app.classList.add("ctx-icons");
       if (hostTop || !fitCtxInRow()) {
@@ -635,7 +658,9 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
       const right = ar.width - edge("r");
       if (width && combined <= right - left) {
         const rowLeft = lead.offsetWidth ? lead.getBoundingClientRect().right - ar.left + gap : left;
-        const rowRight = quickActions.offsetWidth ? quickActions.getBoundingClientRect().left - ar.left - gap : right;
+        // The row ends at the leftmost top-right bar shown (Close stays when Quick actions are off).
+        const shownEnd = topEnd.filter((bar) => bar.offsetWidth);
+        const rowRight = shownEnd.length ? Math.min(...shownEnd.map((bar) => bar.getBoundingClientRect().left)) - ar.left - gap : right;
         const fitsFirstRow = combined <= rowRight - rowLeft;
         const min = fitsFirstRow ? rowLeft : left;
         const max = (fitsFirstRow ? rowRight : right) - combined;
@@ -713,7 +738,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
 }
 
 /** The classes a layout pass decides by measuring (cleared at the start of each pass). */
-const MEASURED_CLASSES = "ctx-tight ctx-below zen-tight tight tighter tightest save-compact save-wrap tiniest rail-2col ctx-icons ctx-collapsed tools-collapsed tl-compact short ctx-top".split(" ");
+const MEASURED_CLASSES = "ctx-tight ctx-below export-tight zen-tight tight tighter tightest tiniest fit-tight rail-2col ctx-icons ctx-collapsed tools-collapsed tl-compact short ctx-top".split(" ");
 
 /**
  * The chrome as a layout pass leaves it: the layout inputs, and the classes, inline style, artwork overlay and sizes
@@ -835,7 +860,8 @@ export function layoutKey(ws: Workspace): string {
     // host timeline selector collapses the strip in zen mode (timelineCollapsed).
     ws.title, ed.dirty, ws.hasHistory, ws.app.dataset.chrome, ws.zenMode, ws.timelineCollapsed,
     ws.lastOptionsKey, e.options.childElementCount, e.nativeOptions.childElementCount, e.hostOptions.childElementCount,
-    save && [save.hidden, e.saveText.textContent, e.saveCompactText.textContent, e.saveIndicator.hidden],
+    // Save is a fixed-size icon: its label and state never change the layout.
+    save?.hidden,
     e.exportBtn.hidden, e.exportBtn.className,
     ed.tool, ed.hostTool, !!(ed.selection || ed.floating), TOOLS.map((t) => ed.toolAllowed(t.id)), ws.hostTools.length,
     [...ws.panels.values()].map((p) => [p.enabled, p.available, p.canUseLauncher]), !!ws.panelPopover,

@@ -1000,6 +1000,161 @@ test.describe("View on compact and embedded editors", () => {
     await expect(panelsButton).toBeVisible();
   });
 
+  test("a host's Close has its own bar right of Quick actions, and Fit keeps the artwork clear of it", async ({ page }) => {
+    const sizes = [[1920, 951], [844, 390], [320, 568]] as const;
+    const docs = [[128, 8], [32, 64]] as const;
+    for (const [width, height] of docs) {
+      await page.route("**/close-host/index.html", (route) => route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><meta charset=utf-8>
+<style>html,body{margin:0;height:100%} #box{position:fixed;inset:0}</style><div id=box></div>
+<script type=module>
+import { createPixelEditor } from "/lib/index.js";
+window.closes = 0;
+window.el = await createPixelEditor(document.querySelector("#box"), { width: ${width}, height: ${height}, saveLabel: "Save", onSave: () => {}, onClose: () => window.closes++ });
+window.ready = true;
+</script>`,
+      }));
+      for (const [vw, vh] of sizes) {
+        await page.setViewportSize({ width: vw, height: vh });
+        await page.goto("close-host/index.html");
+        await page.waitForFunction(() => (window as unknown as { ready: boolean }).ready);
+        const editor = page.locator("pixiful-editor");
+        const canvas = editor.locator(".stage canvas");
+        await canvas.press("0");
+        await settle(page);
+        const measure = () => canvas.evaluate((el: HTMLCanvasElement, [docWidth, docHeight]) => {
+          const [x, y, zoom, dpr] = el.dataset.view!.split(",").map(Number) as [number, number, number, number];
+          const root = el.getRootNode() as ShadowRoot;
+          const stage = el.getBoundingClientRect();
+          const art = { x0: stage.left + x / dpr, y0: stage.top + y / dpr, x1: stage.left + (x + docWidth * zoom) / dpr, y1: stage.top + (y + docHeight * zoom) / dpr };
+          const box = (q: Element | null) => { const r = q?.getBoundingClientRect(); return r?.width ? { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom } : null; };
+          const groups = [...root.querySelectorAll<HTMLElement>(".app > .float")]
+            .filter((g) => g.offsetWidth && g.offsetHeight && !g.matches(".panel-chip:not([data-docked]), [data-artwork-overlay]"))
+            .filter((g) => getComputedStyle(g).visibility !== "hidden")
+            .map((g) => ({ name: g.className, ...box(g)! }));
+          return { art, dpr, groups, quick: box(root.querySelector(".bar.quick-actions")), close: box(root.querySelector(".bar.end-bar")),
+            exportBtn: box(root.querySelector(".bar.quick-actions [aria-label=Export]")), save: box(root.querySelector(".save-btn")) };
+        }, [width, height] as const);
+        const view = await measure();
+        const at = `${width}×${height} at ${vw}×${vh}`;
+        expect(view.close, at).not.toBeNull();
+        expect(view.close!.x0 - view.quick!.x1, at).toBeGreaterThanOrEqual(12 - 1);
+        expect(Math.abs(view.close!.y0 - view.quick!.y0), at).toBeLessThanOrEqual(1);
+        if (view.exportBtn) expect(view.save!.x0, at).toBeGreaterThanOrEqual(view.exportBtn.x1);
+        // The artwork clears every group by the panel gap, the Close bar included.
+        const clear = (v: typeof view, label: string, only?: (name: string) => boolean) => {
+          const slack = 8 - 1 / v.dpr - 0.5;
+          for (const g of v.groups.filter((group) => !only || only(group.name))) {
+            const apart = v.art.x1 <= g.x0 - slack || g.x1 + slack <= v.art.x0 || v.art.y1 <= g.y0 - slack || g.y1 + slack <= v.art.y0;
+            expect(apart, `${label}: artwork under ${g.name}`).toBe(true);
+          }
+        };
+        clear(view, at);
+        // Zen mode keeps Close on screen, and the artwork it refits to still clears it.
+        await canvas.press("f");
+        await expect(editor.locator(".app.zen-mode")).toHaveCount(1);
+        await expect(editor.locator(".bar.end-bar .close-btn")).toBeVisible();
+        await canvas.press("0");
+        await settle(page);
+        // Zen mode hides the other groups, so the artwork may take their room; it still clears Close.
+        clear(await measure(), `${at} in zen mode`, (name) => name.includes("end-bar"));
+        const zen = await measure();
+        expect(zen.save!.x1 + 8 - 1 <= zen.art.x0 || zen.art.y0 >= zen.save!.y1 + 8 - 1 || zen.art.x1 <= zen.save!.x0 - 8 + 1, `${at}: artwork under Save in zen mode`).toBe(true);
+        await canvas.press("f");
+        await expect(editor.locator(".app.zen-mode")).toHaveCount(0);
+      }
+      await page.unroute("**/close-host/index.html");
+    }
+    // Close has its own bar: hiding Quick actions (View → Panels) leaves it reachable.
+    const host = page.locator("pixiful-editor");
+    await host.locator(".doc-btn").click();
+    await host.getByRole("menuitem", { name: "View", exact: true }).click();
+    await host.getByRole("menuitem", { name: "Panels", exact: true }).click();
+    await host.getByRole("menuitemcheckbox", { name: "Quick actions", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(host.locator(".bar.quick-actions")).toBeHidden();
+    await expect(host.locator(".bar.end-bar")).toBeVisible();
+    await page.locator("pixiful-editor").getByRole("button", { name: "Close Pixiful", exact: true }).click();
+    expect(await page.evaluate(() => (window as unknown as { closes: number }).closes)).toBe(1);
+  });
+
+  test("on a touch phone, a host session's top bars never overlap with Close shown", async ({ browser, baseURL }) => {
+    for (const width of [280, 320, 390]) {
+      const context = await browser.newContext({ baseURL, viewport: { width, height: 568 }, hasTouch: true, isMobile: true });
+      const page = await context.newPage();
+      await page.route("**/close-phone/index.html", (route) => route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%} #box{position:fixed;inset:0}</style><div id=box></div>
+<script type=module>
+import { createPixelEditor } from "/lib/index.js";
+window.el = await createPixelEditor(document.querySelector("#box"), { width: 32, height: 64, projectDownload: false, onClose() {} });
+const c = await el.getController();
+c.load({ width: 32, height: 64, layers: [{ key: "a" }], frames: [{ key: "1" }, { key: "2" }], policy: { preset: "fixed-structure" } });
+c.setHostChrome({ fitLabel: "Fit", controls: [
+  { id: "anim", kind: "select", label: "Animation", value: "walk", options: [{ value: "walk", label: "Walking cycle" }], onChange() {} },
+  { id: "facing", kind: "select", label: "Facing", value: "s", options: [{ value: "s", label: "South" }], onChange() {} }] });
+window.ready = true;
+</script>`,
+      }));
+      await page.goto("close-phone/index.html");
+      await page.waitForFunction(() => (window as unknown as { ready: boolean }).ready);
+      const editor = page.locator("pixiful-editor");
+      // The first edit adds Undo to the leading bar.
+      const canvas = (await editor.locator(".stage canvas").boundingBox())!;
+      await page.touchscreen.tap(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+      await expect(editor.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
+      await settle(page);
+      const bars = await editor.evaluate((el) => [".bar.lead", ".bar.quick-actions", ".bar.end-bar"].map((q) => {
+        const r = el.shadowRoot!.querySelector(q)!.getBoundingClientRect();
+        return { q, x0: r.left, x1: r.right, y0: r.top, y1: r.bottom };
+      }));
+      for (let i = 0; i < bars.length; i++) for (const other of bars.slice(i + 1)) {
+        const a = bars[i]!;
+        const apart = a.x1 <= other.x0 || other.x1 <= a.x0 || a.y1 <= other.y0 || other.y1 <= a.y0;
+        expect(apart, `${width}px: ${a.q} overlaps ${other.q}`).toBe(true);
+      }
+      await expect(editor.getByRole("button", { name: "Close Pixiful", exact: true })).toBeVisible();
+      await expect(editor.locator(".save-btn")).toBeVisible();
+      await context.close();
+    }
+  });
+
+  test("Save shows wherever saving is possible unless turned off, and Close only with onClose", async ({ page }) => {
+    await page.route("**/save-matrix/index.html", (route) => route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><meta charset=utf-8>
+<style>body{margin:0;display:flex;flex-wrap:wrap;gap:8px} .box{width:480px;height:320px}</style>
+<div id=plain class=box></div><div id=off class=box></div><div id=nofiles class=box></div><div id=closable class=box></div>
+<script type=module>
+import { createPixelEditor } from "/lib/index.js";
+await createPixelEditor(document.querySelector("#plain"), { width: 16, height: 16 });
+await createPixelEditor(document.querySelector("#off"), { width: 16, height: 16, saveButton: false, onSave: () => {} });
+await createPixelEditor(document.querySelector("#nofiles"), { width: 16, height: 16, projectDownload: false });
+await createPixelEditor(document.querySelector("#closable"), { width: 16, height: 16, onClose: () => {} });
+window.ready = true;
+</script>`,
+    }));
+    await page.goto("save-matrix/index.html");
+    await page.waitForFunction(() => (window as unknown as { ready: boolean }).ready);
+    const plain = page.locator("#plain pixiful-editor");
+    const off = page.locator("#off pixiful-editor");
+    const nofiles = page.locator("#nofiles pixiful-editor");
+    const closable = page.locator("#closable pixiful-editor");
+    // A plain embed saves by downloading the project file.
+    await expect(plain.locator(".save-btn")).toBeVisible();
+    await expect(plain.locator(".save-btn")).toHaveAccessibleName("Save project");
+    await expect(plain.locator(".bar.end-bar")).toHaveCount(0);
+    const download = page.waitForEvent("download");
+    await plain.locator(".save-btn").click();
+    expect((await download).suggestedFilename()).toMatch(/\.pxproj$/);
+    await expect(off.locator(".save-btn")).toBeHidden();
+    // Without onSave, Save would download a project file, which this host turned off.
+    await expect(nofiles.locator(".save-btn")).toBeHidden();
+    await expect(closable.locator(".bar.end-bar .close-btn")).toBeVisible();
+  });
+
   test("two embeds keep their own backdrop, and a host's export stays transparent", async ({ page }) => {
     await page.route("**/canvas-host/index.html", (route) => route.fulfill({
       contentType: "text/html",

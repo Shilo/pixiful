@@ -147,12 +147,19 @@ test.describe("iteration 6: first run", () => {
     await expect(shadow(page).locator(".stage canvas")).toBeFocused();
   });
 
-  test("Export becomes the primary action after the first mark", async ({ page }) => {
+  test("Save is the primary action, right of Export, which never fills", async ({ page }) => {
     await openApp(page);
-    const btn = shadow(page).getByRole("button", { name: "Export", exact: true });
-    await expect(btn).not.toHaveClass(/primary/);
+    const ed = shadow(page);
+    const exportBtn = ed.getByRole("button", { name: "Export", exact: true });
+    const save = ed.locator(".bar.quick-actions .save-btn");
+    await expect(save).toBeVisible();
+    await expect(save).toHaveAccessibleName("Save project");
+    await expect(save).toHaveClass(/primary/);
+    await expect(save.locator("svg")).toBeVisible();
     await click(page, 3, 3);
-    await expect(btn).toHaveClass(/primary/);
+    await expect(exportBtn).not.toHaveClass(/primary/);
+    const [exportBox, saveBox] = [await exportBtn.boundingBox(), await save.boundingBox()];
+    expect(saveBox!.x).toBeGreaterThanOrEqual(exportBox!.x + exportBox!.width);
   });
 
   test("a tooltip names the tool, its shortcut and what it does", async ({ page }) => {

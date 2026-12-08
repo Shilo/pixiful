@@ -27,9 +27,9 @@ export const ZEN_TIP_ON = tip("Exit zen mode", "F", "Bring the controls back.");
 export const SCREEN_MENU_LABEL = "Screen";
 export const SCREEN_TIP = tip(SCREEN_MENU_LABEL, undefined, "Zen mode and full screen");
 /** Groups that stay on screen in zen mode (the leading bar and Quick actions keep a few controls each). */
-export const ZEN_KEEP = ".host-controls, .timeline.context-only, .exit-zen";
+export const ZEN_KEEP = ".host-controls, .end-bar, .timeline.context-only, .exit-zen";
 /** The controls the leading bar and Quick actions keep in zen mode. */
-export const ZEN_KEPT_CONTROLS = ".doc-btn, .zen-btn, .save-btn, .close-btn";
+export const ZEN_KEPT_CONTROLS = ".doc-btn, .zen-btn, .save-btn";
 /** A group within this distance of an edge docks against it (corners touch two). */
 const ZEN_TOUCHING = 16;
 /**
@@ -268,9 +268,11 @@ export function classifyZenGroups(ws: Workspace): void {
     for (const el of Layout.floatingGroups(ws)) {
       if (!el.offsetWidth || !el.offsetHeight || el.matches(ZEN_KEEP) || el.matches(".panel-chip:not([data-docked])")) continue;
       const r = el.getBoundingClientRect();
+      // Quick actions still belong to the right edge when end bars (Close) sit between them and it.
+      const endOffset = Number.parseFloat(el.style.getPropertyValue("--pixiful-end-offset")) || 0;
       const distance: Record<ZenEdge, number> = {
         top: r.top - origin.top - bounds.y0,
-        right: bounds.x1 - (r.right - origin.left),
+        right: bounds.x1 - (r.right - origin.left) - endOffset,
         bottom: bounds.y1 - (r.bottom - origin.top),
         left: r.left - origin.left - bounds.x0,
       };

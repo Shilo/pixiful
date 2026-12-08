@@ -230,13 +230,7 @@ export async function save(ws: Workspace): Promise<boolean> {
     return true;
   }
   ws.saving = true;
-  const btn = ws.els.saveBtn;
-  if (btn) {
-    btn.disabled = true;
-    ws.els.saveText.textContent = "Saving…";
-    ws.els.saveCompactText.hidden = true;
-    btn.setAttribute("aria-label", "Saving…");
-  }
+  HostTools.renderSaveButton(ws);
   try {
     const { result, revision, doc } = await buildSaveResult(ws);
     await ws.opts.onSave(result);

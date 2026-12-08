@@ -77,7 +77,7 @@ test.describe("accessibility", () => {
       });
       names.add(name);
     }
-    for (const n of ["Main menu", "Pencil", "Eraser", "Fill", "Eyedropper", "Shapes", "Select", "Move", "Colors", "Layers", "Animate", "Export", "Zoom in", "Zoom:"]) { // Fit joins the zoom bar once the view has moved
+    for (const n of ["Main menu", "Pencil", "Eraser", "Fill", "Eyedropper", "Shapes", "Select", "Move", "Colors", "Layers", "Animate", "Export", "Save project", "Zoom in", "Zoom:"]) { // Fit joins the zoom bar once the view has moved
       expect([...names].some((x) => x.startsWith(n)), `${n} reachable by Tab; saw: ${[...names].join(" | ")}`).toBe(true);
     }
   });

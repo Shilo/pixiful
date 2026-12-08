@@ -16,7 +16,7 @@ In priority order:
 
 ## The pipeline
 
-1. **Measure the room** (CSS px). The workspace collects the bounding boxes of the visible floating groups (bars, rail, palette, Zoom, docked panels, launcher chips, the overflow dock). It pads each by `--pixiful-panel-gap` (8 px). Surfaces marked `data-artwork-overlay` are skipped: they may cover the artwork. The bounds are the stage inset by `--pixiful-gap` (12 px) plus the host's safe-area insets (`--pixiful-safe-*`, display cutouts).
+1. **Measure the room** (CSS px). The workspace collects the bounding boxes of the visible floating groups (bars including end bars such as Close, rail, palette, Zoom, docked panels, launcher chips, the overflow dock). It pads each by `--pixiful-panel-gap` (8 px). Surfaces marked `data-artwork-overlay` are skipped: they may cover the artwork. The bounds are the stage inset by `--pixiful-gap` (12 px) plus the host's safe-area insets (`--pixiful-safe-*`, display cutouts).
 2. **Convert to device px.** `ViewModel.room()` multiplies by the device pixel ratio, rounds the bounds inward and the obstacles outward (so rounding can never make them touch), and applies ruler insets. All later math is in device pixels.
 3. **Choose the safe area.** `findSafeArea(room, target)`, where the target is the document size, the stage center, an optional whole-pixel `snap`, and `minimum` = `MIN_ART` (48 CSS px) × dpr. It returns one rectangle (`Box`).
 4. **Scale.** `fitScale(area, w, h)` is the largest scale that fits both axes. Exact Fit uses it as is (fractional, drawn with nearest-neighbor). "Fit to whole pixels" floors it when at least 1× fits.

@@ -3,3 +3,4 @@ export { openNewDialog, openRenameDialog, openResizeDialog, openShortcuts } from
 export { openExportDialog } from "./export-dialog.js";
 export { openRecovery } from "./recovery-dialog.js";
 export { openColors } from "./colors-popover.js";
+export { requestClose } from "./close.js";

@@ -707,7 +707,8 @@ test.describe("Generate round 6 QA: asking for words", () => {
 
 test.describe("Generate round 6 QA: polish", () => {
   test("the Try one list is as wide as its rows, not the field; in forced colors the field keeps an edge (F13, low)", async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    // Wide enough that the field clears 500px beside the top-right bars on any platform's fonts.
+    await page.setViewportSize({ width: 1440, height: 800 });
     await start(page);
     const ed = shadow(page);
     await prompt(page).click();

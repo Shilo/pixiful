@@ -26,7 +26,7 @@ button.onclick = async () => {
 ```
 
 - Nothing heavy loads until `editImage` is called.
-- The editor fills the viewport in a modal `<dialog>`; Esc or the close button cancels (with a confirmation if there are unsaved changes).
+- The editor fills the viewport in a modal `<dialog>`; Esc or the close button cancels; with unsaved changes it first asks to save (Done), not save, or keep editing.
 - Everything is released when the promise settles.
 
 ## 2. A persistent editor in your layout

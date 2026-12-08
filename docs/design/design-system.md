@@ -70,7 +70,7 @@ Floating groups are 94–95 % opaque with a 20 px backdrop blur, a 0.5 px hairli
 
 ## Components
 
-- **Bars:** File (title, unsaved dot, chevron) · Undo/Redo; the active tool icon and options; Layers · Animate · Panels · Export · (Save). Dropdown buttons use a 14 px trailing chevron and a 4 px gap after text or icons.
+- **Bars:** File (title, unsaved dot, chevron) · Undo/Redo; the active tool icon and options; Layers · Animate · Panels · Export · Save (filled icon, the primary action); a host's Close in its own capsule at the right edge. Dropdown buttons use a 14 px trailing chevron and a 4 px gap after text or icons.
 - **Tool rail:** circular tool buttons; the selected tool is filled with the accent; a color well sits at the end.
 - **Segmented control:** iOS style, with the selected segment raised on a surface.
 - **Switch:** iOS style, green when on.

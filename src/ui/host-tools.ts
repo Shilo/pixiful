@@ -107,26 +107,23 @@ export function renderSaveButton(ws: Workspace): void {
   const btn = ws.els.saveBtn;
   if (!btn) return;
   setProp(btn, "hidden", !ws.saveShown);
-  if (ws.saving) return; // the standalone onSave flow shows its own pending state
-  const pending = ws.hostSaveStatus === "saving";
-  const inline = ws.hostSaveControl?.feedback === "button";
-  setProp(btn, "disabled", pending && !inline);
-  setAttr(btn, "aria-disabled", pending && inline ? "true" : null);
+  // Inline feedback (a host's feedback: "button") shows the outcome on Save; otherwise it is a notice.
+  // A pending save is aria-disabled, never disabled, so a keyboard user keeps focus on Save;
+  // FileIO.save refuses a second request meanwhile.
+  const inline = !ws.saving && ws.hostSaveControl?.feedback === "button";
+  const pending = ws.saving || ws.hostSaveStatus === "saving";
+  setAttr(btn, "aria-disabled", pending ? "true" : null);
   setAttr(btn, "aria-busy", String(pending));
   const label = ws.saveLabel;
   const text = pending && !inline ? "Saving…" : label;
-  const compact = pending && !inline ? null : ws.hostSaveControl?.compactLabel;
   const detail = [inline && ws.hostSaveMessage, ws.hostSaveControl?.detail].filter(Boolean).join(" ");
   const shortcut = `${mod}S`;
   const indicator = ws.els.saveIndicator;
-  const visualState = ws.hostSaveStatus;
-  setProp(indicator, "hidden", !inline || visualState === "idle");
-  if (setData(indicator, "state", visualState)) {
-    indicator.innerHTML = visualState === "saved" ? icon("check") : visualState === "error" ? icon("close") : "";
+  const state = inline ? ws.hostSaveStatus : pending ? "saving" : "idle";
+  setProp(indicator, "hidden", state === "idle");
+  if (setData(indicator, "state", state)) {
+    indicator.innerHTML = state === "saved" ? icon("check") : state === "error" ? icon("close") : "";
   }
-  setText(ws.els.saveText, text);
-  setText(ws.els.saveCompactText, compact ?? "");
-  setProp(ws.els.saveCompactText, "hidden", !compact);
   setAttr(btn, "aria-label", text);
   setTip(btn, tip(label.replaceAll("|", "/"), shortcut, detail.replaceAll("|", "/")));
   setAttr(btn, "aria-description", [shortcut, detail].filter(Boolean).join(". "));
@@ -148,4 +145,5 @@ export function setHostSaveState(ws: Workspace, status: "idle" | "saving" | "sav
     ws.notify(ws.hostSaveMessage, status === "error" ? "error" : "info");
   }
   renderSaveButton(ws);
+  for (const listener of [...ws.hostSaveListeners]) listener(status);
 }
