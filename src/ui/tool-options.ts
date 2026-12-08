@@ -293,5 +293,14 @@ export function openOptionsPopover(ws: Workspace, anchor: HTMLElement): void {
     return anchor.getBoundingClientRect().top - view.top > view.height / 2 ? "above" : "below";
   });
   ws.optionsPopRefresh = refresh;
+  // A tool may move the options bar's own controls into the popover (the AI bar, folded into ▾):
+  // closing it takes them along, so an emptied options bar is filled again.
+  const cleanup = ws.popoverCleanup;
+  ws.popoverCleanup = () => {
+    cleanup?.();
+    if (ws.els.nativeOptions.childElementCount) return;
+    ws.lastOptionsKey = "";
+    ws.queueRender();
+  };
   if (!box.contains(ws.root.activeElement)) box.focus({ preventScroll: true });
 }

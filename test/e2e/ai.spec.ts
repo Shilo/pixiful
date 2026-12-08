@@ -1937,6 +1937,29 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await context.close();
   });
 
+  test("on a 280×280 touch screen the folded bar survives the ▾ sheet closing: it folds again and the sheet shows the prompt", async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 280, height: 280 }, serviceWorkers: "block" });
+    const page = await context.newPage();
+    await mockProviders(page);
+    await page.addInitScript(() => localStorage.setItem("pixiful:ai:notice:pixellab", "1"));
+    await openApp(page);
+    await setUpKey(page, "PixelLab", KEY);
+    const ed = shadow(page);
+    await pickModel(page, "Best");
+    const ctx = ed.locator(".bar.ctx");
+    await expect(ctx).toHaveAttribute("data-launcher");
+    // Opening ▾ moves the folded bar into the sheet; closing it used to leave an empty options bar and no prompt anywhere.
+    for (let i = 0; i < 2; i++) {
+      await options(page).click();
+      await expect(ed.locator(".options-pop .ai-bar .ai-prompt")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(ed.locator(".options-pop")).toHaveCount(0);
+      await expect(ctx).toHaveAttribute("data-launcher");
+      await expect(ctx.locator(".ai-bar")).toHaveCount(1);
+    }
+    await context.close();
+  });
+
   test("on a phone the results sheet and the popover are sheets above the dock, at most 60% tall, rows one line", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await start(page, jobs(16));

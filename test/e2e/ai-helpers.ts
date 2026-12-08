@@ -162,8 +162,16 @@ export function prompt(page: Page) {
   return shadow(page).locator(".ai-prompt");
 }
 
-/** Types a prompt and presses Enter. */
+/**
+ * Types a prompt and presses Enter. A bar too wide for a tiny editor folds into ▾ (whether it does
+ * depends on the platform's fonts: Linux's are wider), so the words go in there, as a person would type them.
+ */
 export async function generate(page: Page, words: string): Promise<void> {
+  const ed = shadow(page);
+  if (await ed.locator(".bar.ctx[data-launcher]").count() && !(await prompt(page).isVisible())) {
+    await ed.getByRole("button", { name: "Tool options" }).first().click();
+    await expect(prompt(page)).toBeVisible();
+  }
   await prompt(page).fill(words);
   await prompt(page).press("Enter");
 }
