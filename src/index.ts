@@ -25,8 +25,8 @@ export const pixifulVersionDetails: string = `Pixiful ${pixifulVersion}${commit 
 export type { PixelEditorEventMap, SaveDetail } from "./element.js";
 export type { ImageSource, PixelEditorOptions, SaveResult, ExportOptions, DocumentInfo, Theme, Chrome, Renderer, HostImageDownload, RecoveryEntry, RecoveryProvider, PersistReason } from "./types.js";
 
-export { ImageLoadError, ProjectFormatError, MemoryBudgetError, EditRefusedError } from "./errors.js";
-export type { Refusal, RefusalCode } from "./errors.js";
+export { ImageLoadError, ProjectFormatError, MemoryBudgetError, EditRefusedError, keyed } from "./errors.js";
+export type { Refusal, RefusalCode, Keyed } from "./errors.js";
 export type {
   HostEditorController, HostEditorState, HostEditorEvent, HostEditorCommand, CommandResult, CommittedSnapshot,
   SaveAcknowledgement, SnapshotToken, SourceCelCopy, CelWrite, CelAddress, ClientPoint, DocumentPoint,

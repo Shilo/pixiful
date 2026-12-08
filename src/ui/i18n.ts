@@ -63,6 +63,15 @@ export function createI18n(): I18n {
   return i18n;
 }
 
+/**
+ * The catalog key of an undo step's label. The label itself is English data: it is stored in the
+ * document and reported to hosts. "Layer properties" is `history.layerProperties`.
+ */
+export function historyKey(label: string): string {
+  const words = label.replace(/[^p{L}p{N}]+/gu, " ").trim().split(" ");
+  return "history." + words.map((word, i) => (i ? word.charAt(0).toUpperCase() : word.charAt(0).toLowerCase()) + word.slice(1)).join("");
+}
+
 /** Whether the catalogs have this message. For text named by data, such as an undo step's label. */
 export function hasMessage(key: string): key is MessageKey {
   let node: unknown = en;

@@ -7,7 +7,7 @@ import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, Save
 import { PixelDocument, parseHex, toHex, DEFAULT_PALETTE, type Color, type Layer } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
 import { refreshLive, type Live, type Text } from "./dom.js";
-import { createI18n, hasMessage, resolveLocale, type I18n, type MessageKey, type T, type Vars } from "./i18n.js";
+import { createI18n, hasMessage, historyKey, resolveLocale, type I18n, type MessageKey, type T, type Vars } from "./i18n.js";
 import { localeName } from "svelte-whisper";
 import type { Keyed } from "../errors.js";
 import { alt, clear, dropdownButton, h, mod, setAttr, setData, setProp, setStyle, setText, setTip, shift, tip, toggleAttr, toggleClass } from "./dom.js";
@@ -1387,6 +1387,21 @@ export class Workspace {
     const named = value as (Keyed & { message?: unknown }) | null;
     if (named && typeof named === "object" && typeof named.key === "string" && hasMessage(named.key)) return this.t(named.key, named.vars as Vars | undefined);
     return value instanceof Error ? value.message : typeof named?.message === "string" ? named.message : String(value);
+  }
+
+  /** An undo step's label in the editor's language. A label the catalogs do not know (a host's) shows as it is. */
+  historyLabel(label: string): string {
+    const key = historyKey(label);
+    return hasMessage(key) ? this.t(key) : label;
+  }
+
+  /**
+   * A text field of display data from code without a language, such as an AI provider's option: the
+   * catalog message its `keys` name for that field, else the field's own text.
+   */
+  field<F extends string>(data: { readonly keys?: Readonly<Record<string, string>> } & Readonly<Partial<Record<F, string>>>, name: F): string {
+    const key = data.keys?.[name];
+    return key && hasMessage(key) ? this.t(key) : (data[name] ?? "");
   }
 
   /** Re-reads theme tokens and repaints (after a theme change at runtime). */
