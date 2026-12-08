@@ -2,7 +2,7 @@
  * A test-only AI provider: records every call, answers with a scripted
  * result or error, and can hang until its signal aborts.
  */
-import type { AiKeyProviderDefinition, AiModelInfo, AiProvider, AiProviderDefinition, AiRaster, AiRequest, AiResult, AiRunContext } from "../../../../src/ai/types.js";
+import type { AiEnhanceContext, AiEnhanceResult, AiKeyProviderDefinition, AiModelInfo, AiProvider, AiProviderDefinition, AiRaster, AiRequest, AiResult, AiRunContext } from "../../../../src/ai/types.js";
 
 export const pixelModel: AiModelInfo = {
   id: "pixel", label: "Pixel", kind: "pixel", edit: "mask", transparency: "native", palette: "enforce",
@@ -32,6 +32,8 @@ export interface FakeScript {
   /** Throw this from verify (default: resolves). */
   verifyError?: unknown;
   models?: AiModelInfo[];
+  /** Gives the provider `enhance`, answering with this ("hang": until its signal aborts; "deaf": never, ignoring the signal). */
+  enhance?: ((req: AiRequest) => AiEnhanceResult) | "hang" | "deaf";
 }
 
 export interface FakeProvider {
@@ -44,10 +46,12 @@ export interface FakeProvider {
   /** Every connect call's full argument list, to tell connect() from connect(null). */
   connectArgs: unknown[][];
   script: FakeScript;
+  /** Every enhance request, with its context. */
+  enhances: { req: AiRequest; ctx: AiEnhanceContext }[];
 }
 
 export function fakeProvider(script: FakeScript = {}, def: Partial<AiProviderDefinition> = {}): FakeProvider {
-  const fake: FakeProvider = { runs: [], contexts: [], verifies: 0, connects: [], connectArgs: [], script, definition: undefined! };
+  const fake: FakeProvider = { runs: [], contexts: [], verifies: 0, connects: [], connectArgs: [], script, enhances: [], definition: undefined! };
   const provider: AiProvider = {
     models: () => fake.script.models ?? [pixelModel],
     async verify() {
@@ -65,6 +69,15 @@ export function fakeProvider(script: FakeScript = {}, def: Partial<AiProviderDef
       return Promise.resolve(fake.script.result?.(req) ?? { images: [{ image: subject(req.size.width, req.size.height), fit: "exact" }] });
     },
   };
+  const answer = script.enhance;
+  if (answer) {
+    provider.enhance = (req, ctx) => {
+      fake.enhances.push({ req, ctx });
+      if (answer === "deaf") return new Promise(() => {});
+      if (answer === "hang") return new Promise((_, reject) => ctx.signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+      return Promise.resolve(answer(req));
+    };
+  }
   fake.definition = {
     id: "fake", label: "Fake", origin: "fake.test", auth: "key",
     async connect(...args: unknown[]) {

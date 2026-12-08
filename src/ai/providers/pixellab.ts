@@ -10,7 +10,7 @@ import { snapToPalette } from "../ai-normalize.js";
 import { fitSource, type Size } from "../ai-image.js";
 import { caption, captionLine, withCaptions } from "../ai-captions.js";
 import { runParts, splitEven } from "../ai-parts.js";
-import { addCost, centered, fitted, inside, padSize, sideBySide, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
+import { addCost, centered, enhanceBody, enhancedText, fitted, inside, padSize, sideBySide, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
 import type {
   AiAccount,
   AiActionInfo,
@@ -37,6 +37,13 @@ const PRO_WORDS = 2000;
 const END_POSE = { max: 1, use: "the last frame", as: "Last frame" } as const;
 /** Fill in between: an attached picture is the frame it ends on, instead of the next one. */
 const END_FRAME = { max: 1, use: "the end frame", as: "End" } as const;
+/**
+ * Enhance prompt (docs/research/ai/pixellab-api.md): a create goes to the Pixen enhancer, a change to image-to-text
+ * shown the art, Make it move to the animation enhancer. Measured live (7–8 December 2026): $0.00026–0.0005 for the
+ * Pixen enhancer and image-to-text, $0.0006–0.0010 for the animation enhancer.
+ */
+const ENHANCE = { costHint: "under 0.1¢" } as const;
+const ENHANCE_MOVE = { costHint: "about 0.1¢" } as const;
 /** `prompt` with `line` after it, unless that passes the Pro limit. */
 const withLine = (prompt: string, line: string) => (!prompt ? line : prompt.length + line.length < PRO_WORDS ? `${prompt}\n${line}` : prompt);
 
@@ -174,6 +181,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     limits: { maxWidth: 256, maxHeight: 256 },
     options: [{ id: "frames", label: "Frames", type: "number", min: 4, max: 16, step: 2, default: 8 }],
     pictures: END_POSE,
+    enhance: ENHANCE_MOVE,
     costHint: "≈ $0.02–0.18",
     timeoutMs: JOB_TIMEOUT,
   },
@@ -301,6 +309,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "frames",
     limits: { maxWidth: 256, maxHeight: 256 },
     framesPerRun: EDIT_FRAMES_RUNS,
+    enhance: ENHANCE,
     costHint: "≈ $0.08–0.15",
     timeoutMs: JOB_TIMEOUT,
   },
@@ -318,6 +327,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     pictures: END_FRAME,
     limits: { maxWidth: 128, maxHeight: 128 },
     options: [COLOR_LIMIT],
+    enhance: ENHANCE,
     costHint: "≈ $0.08",
     timeoutMs: JOB_TIMEOUT,
   },
@@ -432,6 +442,7 @@ const MODELS: readonly AiModelInfo[] = [
     timeoutMs: JOB_TIMEOUT,
     attachments: PICTURES["pixel-art"]!,
     tiers: TIERS,
+    enhance: ENHANCE,
   },
   {
     id: "pixel-art-pro-flash",
@@ -453,6 +464,7 @@ const MODELS: readonly AiModelInfo[] = [
     timeoutMs: JOB_TIMEOUT,
     attachments: PICTURES["pixel-art-pro-flash"]!,
     tiers: TIERS,
+    enhance: ENHANCE,
   },
   {
     id: "pixel-art-pro",
@@ -472,6 +484,7 @@ const MODELS: readonly AiModelInfo[] = [
     timeoutMs: JOB_TIMEOUT,
     attachments: PICTURES["pixel-art-pro"]!,
     tiers: TIERS,
+    enhance: ENHANCE,
   },
 ];
 
@@ -1172,6 +1185,18 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
 
     async run(req, ctx) {
       return new Run(req, ctx).go();
+    },
+
+    async enhance(r, ctx) {
+      if (r.action && !["animate", "edit-frames", "fill-between"].includes(r.action)) throw fail("unsupported", `${LABEL} can't enhance the words for this.`);
+      if (r.action === "animate" && !r.source) throw fail("unsupported", "This needs an image to work on.");
+      if ((r.action === "edit-frames" || r.action === "fill-between") && !r.frames?.length) throw fail("unsupported", "This needs frames to work on.");
+      const { path, body, field } = await enhanceBody(r, ctx.maxLength, async (x) => ctx.codec.base64(await ctx.codec.png(x)));
+      const reply = (await http<Record<string, unknown> & { usage?: Usage }>({ ...conn(ctx.fetch), mapError: own }, `${base}/${path}`, { headers, json: body, signal: ctx.signal })).body;
+      const prompt = enhancedText(reply, field);
+      if (!prompt) throw fail("bad-response");
+      const cost = toCost(reply.usage);
+      return { prompt, ...(cost && { cost }) };
     },
   };
 }

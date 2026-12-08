@@ -8,10 +8,10 @@
 import { baseUrl } from "../ai-error.js";
 import { fail, http, type HttpFailure, type HttpOptions } from "../ai-http.js";
 import { fitMask, fitSource, type Size } from "../ai-image.js";
-import { betweenPrompt, FILL_BETWEEN, inBetweens, listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
-import { withCaptions } from "../ai-captions.js";
-import type { AiModelInfo, AiOutputImage, AiProvider, AiRaster, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
-import { chooseSize } from "./openai-util.js";
+import { betweenPrompt, ENHANCE, enhanceInstruction, enhancePictures, enhanceTokens, FILL_BETWEEN, inBetweens, listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
+import { wholeWords, withCaptions } from "../ai-captions.js";
+import type { AiEnhanceContext, AiModelInfo, AiOutputImage, AiProvider, AiRaster, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
+import { chooseSize, ENHANCE_MODELS, responseRefusal, responseText, type ResponsesReply } from "./openai-util.js";
 
 export interface OpenAiOptions {
   /** A service that implements the OpenAI Images API (https, or http on localhost only). Every model it lists is offered. */
@@ -78,8 +78,8 @@ const info = (s: Seed, billed?: string): AiModelInfo => ({
   transparency: s.transparent ? "native" : "none",
   palette: "hint",
   maxPromptLength: 1000,
-  ...(isGpt(s.id) && { maxCount: 4, tiers: TIERS, attachments: PICTURES, actions: [FILL_BETWEEN] }),
-  ...(billed && { costHint: `Billed by ${billed}` }),
+  ...(isGpt(s.id) && { maxCount: 4, tiers: TIERS, attachments: PICTURES, actions: [billed ? { ...FILL_BETWEEN, enhance: ENHANCE } : FILL_BETWEEN] }),
+  ...(billed && { costHint: `Billed by ${billed}`, enhance: ENHANCE }),
 });
 
 const seedOf = (id: string): Seed =>
@@ -100,7 +100,7 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
       .map((m) => m.id)
       .filter((id): id is string => typeof id === "string");
 
-  return {
+  const provider: AiProvider = {
     async models(ctx) {
       if (opts.models) return opts.models.map((m) => (typeof m === "string" ? info(seedOf(m), billed) : { ...info(seedOf(m.id), billed), ...m }));
       // A compatible service: every model it lists, never OpenAI's own seeds; a failure is reported.
@@ -176,6 +176,46 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
       return parse(body, r, ctx, prompt, box, size);
     },
   };
+  // OpenAI's own text models: a compatible service (baseURL) may have none, so it gets no Enhance button.
+  if (!compat) provider.enhance = enhance;
+  return provider;
+
+  /** Enhance prompt: one Responses call to a small text model with the words, what they are for and the art they change. */
+  async function enhance(r: AiRequest, ctx: AiEnhanceContext) {
+    const content: object[] = [{ type: "input_text", text: r.prompt }];
+    for (const img of enhancePictures(r)) {
+      const { raster, scale } = fitSource(img, 512);
+      content.push({ type: "input_image", image_url: `data:image/png;base64,${await ctx.codec.base64(await ctx.codec.png(raster, { scale }))}`, detail: "low" });
+    }
+    let last: unknown;
+    for (const model of ENHANCE_MODELS) {
+      try {
+        const { body } = await http<ResponsesReply>(conn(ctx.fetch), `${base}/responses`, {
+          headers,
+          signal: ctx.signal,
+          json: {
+            model,
+            instructions: enhanceInstruction(r, ctx.maxLength),
+            input: [{ role: "user", content }],
+            reasoning: { effort: "none" },
+            max_output_tokens: enhanceTokens(ctx.maxLength),
+            store: false,
+          },
+        });
+        const no = responseRefusal(body);
+        if (no) throw fail("refused", `${label} wouldn't rewrite these words.`, { detail: no.slice(0, 500) });
+        // Cut off by its length limit: only the whole sentences (or clauses) it got to.
+        const cut = body.status === "incomplete";
+        const prompt = cut ? wholeWords(responseText(body)) : responseText(body);
+        if (!prompt) throw fail("bad-response", cut ? `${label} ran out of room before it finished the words.` : "", { detail: body.status ? `Response ${body.status}` : "No text in the response" });
+        return { prompt, cost: tokenCost(body.usage?.total_tokens, `Billed by ${label}`) };
+      } catch (e) {
+        if ((e as { code?: unknown })?.code !== "unsupported") throw e;
+        last = e;
+      }
+    }
+    throw last;
+  }
 
   /** The form fields of one request. GPT Image always answers in base64 and takes its own fields; other models are asked for base64. */
   function fieldsOf(r: AiRequest, size: Size, prompt: string, n: number): Record<string, string | number> {
@@ -268,8 +308,9 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
     const code = `${typeof e?.code === "string" ? e.code : ""} ${typeof e?.type === "string" ? e.type : ""}`;
     if (/moderation_blocked|content_policy|safety/.test(code)) return fail("refused", "", init);
     if (/insufficient_quota|billing_hard_limit/.test(code)) return fail("quota", "", init);
-    if (status === 403) return fail("forbidden", /verif/i.test(detail) ? `Verify your ${label} organization to use this model, then try again.` : "", init);
+    // Before 403: a model a project may not use answers 403 model_not_found, and Enhance prompt then tries the next.
     if (status === 404 || /model_not_found/.test(code)) return fail("unsupported", "", init);
+    if (status === 403) return fail("forbidden", /verif/i.test(detail) ? `Verify your ${label} organization to use this model, then try again.` : "", init);
     return undefined;
   }
 }
