@@ -371,6 +371,62 @@ describe("BackendLifecycle", () => {
     expect(life.backend.kind).toBe("webgl2");
   });
 
+  it("refused for the budget and then parked, takes a slot freed while parked once back in view", () => {
+    vi.useFakeTimers();
+    const gl = webgl2(0);
+    const { life } = setup({ gl });
+    expect(life.backend.kind).toBe("canvas2d");
+    life.intersection(true);
+    vi.advanceTimersByTime(3000);
+    // A slot frees while it is parked: the retry cannot take it then.
+    gl.budget = 1;
+    gl.freeSlot();
+    expect(gl.made.length).toBe(0);
+    life.intersection(false);
+    expect(life.backend.kind).toBe("webgl2");
+  });
+
+  it("keeps no reservation once back in view and refused for the budget at the gesture's end", () => {
+    vi.useFakeTimers();
+    const { life, gl, state } = setup();
+    life.intersection(true);
+    vi.advanceTimersByTime(3000);
+    expect(log).toEqual(["release webgl2 park"]);
+    gl.budget = 0;
+    state.busy = true;
+    life.intersection(false);
+    expect(log).not.toContain("unreserve");
+    state.busy = false;
+    life.gestureEnded();
+    expect(life.backend.kind).toBe("canvas2d");
+    expect(log).toContain("unreserve");
+  });
+
+  it("goes back to the GPU after a screen-size demotion only at the end of a gesture", () => {
+    const { life, gl, state } = setup();
+    const ctx = gl.made[0]!;
+    ctx.maxScreen = 100;
+    expect(life.screenResized()).toBe(true);
+    expect(life.backend.kind).toBe("canvas2d");
+    ctx.maxScreen = 4096;
+    state.busy = true;
+    expect(life.screenResized()).toBe(false);
+    expect(life.backend.kind).toBe("canvas2d");
+    state.busy = false;
+    life.gestureEnded();
+    expect(life.backend).toBe(ctx);
+  });
+
+  it("creates no context at mount for a spare it cannot adopt (another copy's, or one made unlike it)", () => {
+    contextRegistry().spares = new Map([[{}, () => {}]]);
+    const gl = webgl2();
+    (gl.provider as GpuProvider<"webgl2", GpuBackend>).hasSpare = () => false;
+    const { life, scheduled } = setup({ gl, deferred: true });
+    expect(life.backend.kind).toBe("canvas2d");
+    expect(gl.made.length).toBe(0);
+    expect(scheduled()).toBe(true);
+  });
+
   it("refused for software rendering at its first promotion, never asks again", () => {
     const gl = webgl2();
     let asked = 0;

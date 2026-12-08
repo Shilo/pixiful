@@ -132,6 +132,8 @@ export class BackendLifecycle {
   #heldWebGPU: GpuBackend | null = null;
   /** A GPU promotion (restore, fit) asked for during a gesture: tried when the gesture ends. */
   #deferTry = false;
+  /** A screen that fits the GPU again during a gesture: checked again at its end. */
+  #screenRetry = false;
   /** The stage has no size (`display: none` on it or an ancestor). */
   #zeroSize: boolean;
   /** Why WebGL 2 is not in use, or null. */
@@ -170,7 +172,9 @@ export class BackendLifecycle {
     // WebGL 2 now when a removed editor's context is spare (adopting it costs about 1 ms), else it is
     // promoted after the first frame; a sleeping editor creates it on show.
     const promoting = this.#gpuAllowed && !asleep && !drewWebGPU;
-    const gpu = promoting && contextRegistry().spares?.size ? this.#createGpu() : null;
+    const provider = this.#webgl2;
+    const spare = provider?.hasSpare ? provider.hasSpare() : !!contextRegistry().spares?.size;
+    const gpu = promoting && spare ? this.#createGpu() : null;
     // WebGPU: explicit, or `auto` once WebGL 2 was refused (or may be, for an editor still asleep).
     // It loads in the background while the next backend of the chain draws, and swaps in when ready.
     const webgpu = drewWebGPU || wantsWebGPU(this.#preference, promoting ? "webgl2" : "canvas2d", !!this.#webgpu);
@@ -239,6 +243,10 @@ export class BackendLifecycle {
       this.#deferTry = false;
       this.#tryGpu();
     }
+    if (this.#screenRetry) {
+      this.#screenRetry = false;
+      this.screenResized();
+    }
   }
 
   /** A document of another size: demote (and free the context) when it no longer fits a texture; promote when it fits again. */
@@ -269,6 +277,11 @@ export class BackendLifecycle {
     }
     const { width: dw, height: dh } = this.#host.doc();
     if (this.backend !== gpu && this.#gpuRefusal === "screen-size" && gpu.fitsScreen(w, h) && gpu.fits(dw, dh)) {
+      // A swap during a stroke would change the picture under the pen: it waits for the gesture's end.
+      if (this.#host.busy()) {
+        this.#screenRetry = true;
+        return false;
+      }
       this.#gpuRefusal = null;
       this.#swap(gpu);
       return true;
@@ -310,7 +323,10 @@ export class BackendLifecycle {
     const gpu = this.gpu;
     // A backend standing by (lost awaiting a restore, or held back for a too-large screen) counts
     // too: `tryGpu` decides on return whether it may be used.
-    this.#parkedKind = gpu ? gpu.kind : this.#webgpuJob.pending || this.#heldWebGPU ? "webgpu" : this.#promoting ? "webgl2" : null;
+    // An editor still waiting for a slot of the page budget asks again on its return (a slot freed
+    // while it was parked was not taken).
+    this.#parkedKind = gpu ? gpu.kind : this.#webgpuJob.pending || this.#heldWebGPU ? "webgpu"
+      : this.#promoting || (this.#gpuAllowed && this.#gpuRefusal === "budget") ? "webgl2" : null;
     this.#webgpuJob.cancel();
     this.#dropHeld();
     if (!gpu) return;
@@ -386,6 +402,9 @@ export class BackendLifecycle {
       return (this.gpu = gpu);
     } catch (error) {
       this.#gpuRefusal = (error as { reason?: Refusal }).reason ?? "unsupported";
+      // Asked in view and refused: a slot kept for this editor's return (parked) has no use now, and
+      // would only turn away editors out of view.
+      provider.unreserve?.();
       // Refused for the page budget: tried again whenever another editor frees a slot.
       if (this.#gpuRefusal === "budget" && !this.#stopWaiting && provider.waitForSlot) {
         this.#stopWaiting = provider.waitForSlot(() => {

@@ -6,11 +6,11 @@
  * - `FrameSource`: the 1× JS composite (dirty rectangles only), host display pictures, the playback
  *   cache policy and the onion neighbours (no DOM).
  * - `ViewportInput`: pointer, wheel and pinch input and the host interaction lifecycle.
- * - `RenderBackend`: draws the pixel layer: `webgl2` on its own canvas under the top one (created
- *   synchronously at mount, so the first frame is already the GPU one), `webgpu` likewise (loaded
- *   and created asynchronously: the next backend of the chain draws until it is ready, then it
- *   swaps in), or `canvas2d` on the top canvas itself (the fallback, and the stand-in after a
- *   context loss or a too-large document).
+ * - `RenderBackend`: draws the pixel layer: `webgl2` on its own canvas under the top one (promoted in
+ *   an idle task after a Canvas 2D first frame, or adopted at mount from a removed editor's spare
+ *   context), `webgpu` likewise (loaded and created asynchronously: the next backend of the chain
+ *   draws until it is ready, then it swaps in), or `canvas2d` on the top canvas itself (the
+ *   fallback, and the stand-in after a context loss or a too-large document).
  * - `BackendLifecycle`: which backend draws and when it changes (creation, losses, a hidden page,
  *   parking out of view, fit), through one `GpuProvider` per GPU kind.
  * - `VectorPass`: the shared Canvas 2D overlays (ants, mirror axes, host overlays, cursor, rulers).
@@ -379,7 +379,6 @@ export class Viewport {
 
   // ------------------------------------------------------------------ host hooks
 
-  /** Reports an error thrown by host code (overlay, display, interaction). */
   /** True while a tool draws its own edge for the selection (Generate's results). */
   get hideSelection(): boolean {
     return this.vector.hideSelection;
@@ -391,6 +390,7 @@ export class Viewport {
     this.request();
   }
 
+  /** Reports an error thrown by host code (overlay, display, interaction). */
   get onHostError(): ((err: unknown) => void) | null {
     return this.#hostError;
   }

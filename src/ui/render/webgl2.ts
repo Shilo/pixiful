@@ -1,8 +1,9 @@
 /**
- * WebGL 2 backend, created synchronously at mount (about 10 ms; no Canvas 2D first frame and no
- * visible swap). One full-screen triangle paints the whole pixel layer: bed, analytic artboard
- * shadow, checker, onion, artwork, pixel grid and edge hairline. The vector overlays stay on the
- * top canvas, which becomes transparent above this one.
+ * WebGL 2 backend. The lifecycle (`lifecycle.ts`) creates it in an idle task after a Canvas 2D first
+ * frame, because a first context is slow to create in some engines, or at mount when a removed
+ * editor's spare context can be adopted (about 1 ms). One full-screen triangle paints the whole
+ * pixel layer: bed, analytic artboard shadow, checker, onion, artwork, pixel grid and edge hairline.
+ * The vector overlays stay on the top canvas, which becomes transparent above this one.
  *
  * Exactness: the composite is uploaded as straight RGBA8 (not sRGB) with no premultiplication and
  * no color conversion, read with `texelFetch` and written to an opaque (`alpha: false`) drawing
@@ -602,6 +603,7 @@ export function webgl2Provider(host: BackendHost, vector: () => CanvasRenderingC
       if (why === "park") reserveContext(key);
       (gpu as WebGL2Backend).destroy(why === "remove");
     },
+    hasSpare: () => !!spare && spare.refuseCaveat === refuseCaveat && spare.registry === contextRegistry(),
     unreserve: () => unreserveContext(key),
     waitForSlot: (retry) => waitForContext(retry),
   };

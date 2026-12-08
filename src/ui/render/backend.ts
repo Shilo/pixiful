@@ -7,7 +7,8 @@
  * - `canvas2d` draws the pixel layer on that same top canvas (one opaque canvas, DOM unchanged).
  * - A GPU backend (`webgl2`, `webgpu`) owns a second canvas inserted after the top one under
  *   `.stage` (inside an `aria-hidden` layer with `pointer-events: none` and a lower z-index); the top
- *   canvas then becomes a transparent vector layer that the façade clears each frame.
+ *   canvas then becomes a transparent vector layer that the façade clears only when something was
+ *   drawn on it since the last clear.
  *
  * The JS composite (`FrameSource`) stays the source of truth for every pixel: a backend only
  * receives straight-alpha RGBA bytes and never sends any back, so a lost context is rebuilt by
@@ -108,6 +109,8 @@ export interface GpuProvider<K extends "webgl2" | "webgpu", C> {
   create(docWidth: number, docHeight: number, inView: boolean): C;
   /** Frees `gpu` (created by this provider) for `why`. */
   release(gpu: GpuBackend, why: ReleaseReason): void;
+  /** True when a removed editor's context is spare and this editor could adopt it now (WebGL 2). */
+  hasSpare?(): boolean;
   /** Ends the slot kept for this editor while it was parked (WebGL 2). */
   unreserve?(): void;
   /** Calls `retry` whenever a slot is freed, until the returned function is called (WebGL 2's page budget). */
@@ -150,18 +153,6 @@ export function backendChain(preference: RendererPreference = "auto", available:
   const chain = preference === "auto" ? AUTO_ORDER : FALLBACK_CHAIN.slice(Math.max(0, FALLBACK_CHAIN.indexOf(preference)));
   const out = chain.filter((k) => available.includes(k));
   return out.includes("canvas2d") ? out : [...out, "canvas2d"];
-}
-
-/**
- * The backend to use for a preference: the first of its chain that `refuse` does not refuse
- * (`refuse` returns why a backend cannot be used now, or null). Canvas 2D is never refused.
- */
-export function chooseBackend(
-  preference: RendererPreference = "auto",
-  refuse: (kind: BackendKind) => Refusal | null = () => null,
-  available: readonly BackendKind[] = AVAILABLE_BACKENDS,
-): BackendKind {
-  return backendChain(preference, available).find((k) => k === "canvas2d" || !refuse(k)) ?? "canvas2d";
 }
 
 /**

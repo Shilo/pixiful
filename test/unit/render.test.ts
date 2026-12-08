@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { LEVELS, ViewModel, nearestLevel } from "../../src/ui/render/view-model.js";
 import { checkerCellDoc, gridReadable, makePlan, readPixelTheme, samePixels, visibleArt, type PixelTheme, type PlanInput } from "../../src/ui/render/plan.js";
 import {
-  acquireContext, reserveContext, unreserveContext, waitForContext, AVAILABLE_BACKENDS, BACKOFF_QUIET_MS, backendChain, backOff, chooseBackend, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
+  acquireContext, reserveContext, unreserveContext, waitForContext, AVAILABLE_BACKENDS, BACKOFF_QUIET_MS, backendChain, backOff, contextRegistry, CONTEXT_REGISTRY_KEY, DEFAULT_CONTEXT_BUDGET,
   effectiveRenderer, endBackOff, fitsTexture, genericRenderer, LOSS_RETRIES, softwareRenderer, LossPolicy, parseRenderer, releaseContext,
-  rendererOverride, type BackendKind,
+  rendererOverride,
 } from "../../src/ui/render/backend.js";
 import { FrameSource, sliceBudget } from "../../src/ui/render/frame-source.js";
 import { Canvas2DBackend, StripMap, stripZoom, useStrips } from "../../src/ui/render/canvas2d.js";
@@ -176,18 +176,9 @@ describe("backend selection", () => {
 
   it("this version has all three backends: auto and webgl2 pick WebGL 2, webgpu picks WebGPU", () => {
     expect(AVAILABLE_BACKENDS).toEqual(["webgl2", "webgpu", "canvas2d"]);
-    for (const p of ["auto", "webgl2"] as const) expect(chooseBackend(p)).toBe("webgl2");
-    expect(chooseBackend("webgpu")).toBe("webgpu");
-    expect(chooseBackend("canvas2d")).toBe("canvas2d");
-  });
-
-  it("skips a refused GPU backend and never refuses Canvas 2D", () => {
-    const all = ["webgpu", "webgl2", "canvas2d"] as const;
-    const refuse = (gone: BackendKind[]) => (k: BackendKind) => (gone.includes(k) ? "budget" as const : null);
-    expect(chooseBackend("auto", refuse(["webgl2"]), all)).toBe("webgpu");
-    expect(chooseBackend("auto", refuse(["webgl2", "webgpu"]), all)).toBe("canvas2d");
-    expect(chooseBackend("webgpu", refuse(["webgpu"]), all)).toBe("webgl2");
-    expect(chooseBackend("webgl2", () => "caveat", all)).toBe("canvas2d");
+    for (const p of ["auto", "webgl2"] as const) expect(backendChain(p)[0]).toBe("webgl2");
+    expect(backendChain("webgpu")[0]).toBe("webgpu");
+    expect(backendChain("canvas2d")[0]).toBe("canvas2d");
   });
 
   it("recognizes software renderers", () => {
