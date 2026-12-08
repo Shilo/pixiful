@@ -87,6 +87,8 @@ export async function mockProviders(page: Page, handle: Handler = defaultReply):
     const url = new URL(req.url());
     const s: Seen = { method: req.method(), url: req.url(), path: url.host + url.pathname, body: req.postData() ?? "", headers: await req.allHeaders() };
     seen.push(s);
+    // PixelLab's `/inpaint`, pixflux and bitforge are dropped routes: a request to one fails the run (and the test with it).
+    if (/\/v[12]\/(inpaint|create-image-pixflux|create-image-bitforge|generate-image-pixflux|generate-image-bitforge)$/.test(url.pathname)) return route.fulfill({ status: 418, headers: cors, body: `Legacy PixelLab route requested: ${s.path}` });
     const r = await handle(s);
     if (r === "hang") {
       hanging.push(route);

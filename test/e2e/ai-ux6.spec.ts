@@ -223,7 +223,7 @@ test.describe("Generate round 6: the prompt", () => {
       expect(await ed.locator(".bar.ctx").evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       // Clear of the top groups on either side.
       const c = (await ed.locator(".bar.ctx").boundingBox())!;
-      for (const side of [".bar.lead", ".bar.trail"]) {
+      for (const side of [".bar.lead", ".bar.quick-actions"]) {
         const b = (await ed.locator(side).boundingBox())!;
         expect(c.x >= b.x + b.width || c.x + c.width <= b.x || c.y >= b.y + b.height).toBe(true);
       }

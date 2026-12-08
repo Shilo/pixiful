@@ -7,9 +7,9 @@
 import { baseUrl } from "../ai-error.js";
 import { fail, http, redact, type HttpFailure, type HttpOptions } from "../ai-http.js";
 import { chooseRatio, fitSource, RATIOS } from "../ai-image.js";
-import { listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
+import { betweenPrompt, FILL_BETWEEN, inBetweens, listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
 import { withCaptions } from "../ai-captions.js";
-import type { AiModelInfo, AiProvider, AiReadContext, AiRequest, AiResult } from "../types.js";
+import type { AiModelInfo, AiOutputImage, AiProvider, AiRaster, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
 
 const WIDE = [...RATIOS, "1:4", "4:1", "1:8", "8:1"] as const;
 
@@ -44,7 +44,8 @@ const info = (s: Seed): AiModelInfo => ({
   maxPromptLength: 1000,
   costHint: "Billed by Google",
   // Further inlineData parts after the source (or alone for a create): the models take several images in any mode.
-  attachments: { max: { create: 3, layer: 3, selection: 3 }, note: "Pictures can't be used here." },
+  attachments: { max: { create: 3, layer: 3, selection: 3 }, as: { all: "Reference" }, note: "Pictures can't be used here." },
+  actions: [FILL_BETWEEN],
 });
 
 const REFUSED = /SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/;
@@ -93,48 +94,84 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
     },
 
     async run(r: AiRequest, ctx): Promise<AiResult> {
+      if (r.action === "fill-between") return between(r, ctx);
       if (r.action || r.frames) throw fail("unsupported");
-      const seed = SEEDS.find((s) => s.id === r.model);
       // A picture's caption has no field of its own here: a line each after the prompt.
       const sentPrompt = withCaptions(pixelPrompt(r, true), r.attachments, 8_000);
-      const parts: object[] = [{ text: sentPrompt }];
-      // The source, then the attached pictures. Longest side at most 1024: box-downscaled when larger, else an integer nearest-neighbor upscale; no pad.
-      for (const image of [...(r.source ? [r.source] : []), ...(r.attachments ?? []).map((a) => a.image)]) {
-        const { raster, scale } = fitSource(image);
-        parts.push({ inlineData: { mimeType: "image/png", data: await ctx.codec.base64(await ctx.codec.png(raster, { scale })) } });
-      }
-      ctx.progress({ stage: "sending" });
-      const { body } = await http<GenerateResponse>(conn(ctx.fetch), `${base}/models/${encodeURIComponent(r.model)}:generateContent`, {
-        headers,
-        signal: ctx.signal,
-        json: {
-          contents: [{ role: "user", parts }],
-          generationConfig: {
-            responseModalities: ["IMAGE"],
-            imageConfig: { aspectRatio: chooseRatio(r.size.width, r.size.height, seed?.ratios) },
-          },
-        },
-      });
-      ctx.progress({ stage: "receiving" });
-      const block = body.promptFeedback?.blockReason;
-      const cand = body.candidates?.[0];
-      if (block || REFUSED.test(cand?.finishReason ?? "")) throw fail("refused", "", { detail: block ?? cand?.finishReason ?? "" });
-      const images = [];
-      const texts: string[] = [];
-      for (const p of cand?.content?.parts ?? []) {
-        if (p.thought) continue;
-        const data = p.inlineData?.data ?? p.inline_data?.data;
-        const type = p.inlineData?.mimeType ?? p.inline_data?.mime_type ?? "image/png";
-        if (data && type.startsWith("image/")) images.push({ image: ctx.codec.blob(data, type), fit: "resample" as const });
-        else if (typeof p.text === "string") texts.push(p.text);
-      }
-      if (!images.length) {
-        const detail = redact(texts.join(" ") || cand?.finishReason || "No image in the response", key).slice(0, 500);
-        throw fail("bad-response", "", { detail });
-      }
-      return { images: images.slice(0, 1), model: body.modelVersion ?? r.model, cost: tokenCost(body.usageMetadata?.totalTokenCount, "Billed by Google"), sentPrompt };
+      // The source, then the attached pictures.
+      const { images, tokens, model } = await generate(r, ctx, sentPrompt, [...(r.source ? [r.source] : []), ...(r.attachments ?? []).map((a) => a.image)]);
+      return { images, model, cost: tokenCost(tokens, "Billed by Google"), sentPrompt };
     },
   };
+
+  /**
+   * Fill in between: one call per new frame, each sent the start frame, the end (an attached picture, else the
+   * next frame) and the frame made before it.
+   */
+  async function between(r: AiRequest, ctx: AiRunContext): Promise<AiResult> {
+    const [start, next] = r.frames ?? [];
+    const end = r.attachments?.[0]?.image ?? next;
+    if (!start || !end) throw fail("unsupported", "Fill in between needs the next frame or a picture to end on.");
+    const n = inBetweens(r);
+    const images: AiOutputImage[] = [];
+    let tokens = 0;
+    let counted = false;
+    let prev: AiRaster | undefined;
+    let first = "";
+    let model = r.model;
+    for (let k = 1; k <= n; k++) {
+      ctx.progress({ stage: "sending", fraction: (k - 1) / n });
+      const prompt = betweenPrompt(r, k, n, !!prev, 8_000);
+      const out = await generate(r, ctx, prompt, [start, end, ...(prev ? [prev] : [])]);
+      const img = out.images[0]!;
+      prev = img.image instanceof Blob ? await ctx.codec.decode(img.image) : img.image;
+      images.push(img);
+      first ||= prompt;
+      model = out.model;
+      if (typeof out.tokens === "number") (tokens += out.tokens), (counted = true);
+    }
+    return { images, model, cost: tokenCost(counted ? tokens : undefined, "Billed by Google"), sentPrompt: first };
+  }
+
+  /** One generateContent call: the words, then each picture (longest side at most 1024: box-downscaled when larger, else an integer nearest-neighbor upscale; no pad). */
+  async function generate(r: AiRequest, ctx: AiRunContext, text: string, pictures: readonly AiRaster[]) {
+    const seed = SEEDS.find((s) => s.id === r.model);
+    const parts: object[] = [{ text }];
+    for (const image of pictures) {
+      const { raster, scale } = fitSource(image);
+      parts.push({ inlineData: { mimeType: "image/png", data: await ctx.codec.base64(await ctx.codec.png(raster, { scale })) } });
+    }
+    ctx.progress({ stage: "sending" });
+    const { body } = await http<GenerateResponse>(conn(ctx.fetch), `${base}/models/${encodeURIComponent(r.model)}:generateContent`, {
+      headers,
+      signal: ctx.signal,
+      json: {
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          responseModalities: ["IMAGE"],
+          imageConfig: { aspectRatio: chooseRatio(r.size.width, r.size.height, seed?.ratios) },
+        },
+      },
+    });
+    ctx.progress({ stage: "receiving" });
+    const block = body.promptFeedback?.blockReason;
+    const cand = body.candidates?.[0];
+    if (block || REFUSED.test(cand?.finishReason ?? "")) throw fail("refused", "", { detail: block ?? cand?.finishReason ?? "" });
+    const images = [];
+    const texts: string[] = [];
+    for (const p of cand?.content?.parts ?? []) {
+      if (p.thought) continue;
+      const data = p.inlineData?.data ?? p.inline_data?.data;
+      const type = p.inlineData?.mimeType ?? p.inline_data?.mime_type ?? "image/png";
+      if (data && type.startsWith("image/")) images.push({ image: ctx.codec.blob(data, type), fit: "resample" as const });
+      else if (typeof p.text === "string") texts.push(p.text);
+    }
+    if (!images.length) {
+      const detail = redact(texts.join(" ") || cand?.finishReason || "No image in the response", key).slice(0, 500);
+      throw fail("bad-response", "", { detail });
+    }
+    return { images: images.slice(0, 1), model: body.modelVersion ?? r.model, tokens: body.usageMetadata?.totalTokenCount };
+  }
 
   function mapError(body: unknown, { status, detail, retryAfterMs }: HttpFailure) {
     const err = (body as { error?: { status?: unknown; details?: { reason?: unknown; retryDelay?: unknown }[] } } | undefined)?.error;

@@ -10,7 +10,7 @@ import { snapToPalette } from "../ai-normalize.js";
 import { fitSource, type Size } from "../ai-image.js";
 import { caption, captionLine, withCaptions } from "../ai-captions.js";
 import { runParts, splitEven } from "../ai-parts.js";
-import { addCost, centered, padSize, sideBySide, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
+import { addCost, centered, fitted, inside, padSize, sideBySide, toCost, type PixelLabUsage as Usage } from "./pixellab-util.js";
 import type {
   AiAccount,
   AiActionInfo,
@@ -31,6 +31,14 @@ import type {
 
 const LABEL = "PixelLab";
 const JOB_TIMEOUT = 600_000;
+/** The Pro and Pro Flash models' prompt limit (caption lines included). */
+const PRO_WORDS = 2000;
+/** Make it move: an attached picture is the pose it ends on (both animate endpoints take last_frame). */
+const END_POSE = { max: 1, use: "the last frame", as: "Last frame" } as const;
+/** Fill in between: an attached picture is the frame it ends on, instead of the next one. */
+const END_FRAME = { max: 1, use: "the end frame", as: "End" } as const;
+/** `prompt` with `line` after it, unless that passes the Pro limit. */
+const withLine = (prompt: string, line: string) => (!prompt ? line : prompt.length + line.length < PRO_WORDS ? `${prompt}\n${line}` : prompt);
 
 type Fit = "exact" | "resample";
 type B64 = { type: "base64"; base64: string; format: "png" };
@@ -165,6 +173,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     output: "frames",
     limits: { maxWidth: 256, maxHeight: 256 },
     options: [{ id: "frames", label: "Frames", type: "number", min: 4, max: 16, step: 2, default: 8 }],
+    pictures: END_POSE,
     costHint: "≈ $0.02–0.18",
     timeoutMs: JOB_TIMEOUT,
   },
@@ -306,6 +315,7 @@ const ACTIONS: readonly AiActionInfo[] = [
     promptHint: "What happens between them, like “jumping”",
     maxPromptLength: 500,
     output: "frames",
+    pictures: END_FRAME,
     limits: { maxWidth: 128, maxHeight: 128 },
     options: [COLOR_LIMIT],
     costHint: "≈ $0.08",
@@ -374,8 +384,16 @@ const EDIT_NOTE = `${FAST} can't use pictures when changing art. ${BETTER} takes
  */
 const PICTURES: Readonly<Record<string, AiAttachmentInfo>> = {
   "pixel-art": { max: {}, note: EDIT_NOTE, efforts: true },
-  "pixel-art-pro-flash": { max: { create: 1, layer: 1, selection: 1 }, wordless: { layer: 1, selection: 1 }, roles: { scopes: ["create"], look: 1, content: 0 }, note: EDIT_NOTE, efforts: true },
-  "pixel-art-pro": { max: { create: 5, layer: 4, selection: 4 }, wordless: { layer: 0, selection: 0 }, roles: { scopes: ["create", "layer", "selection"], look: 1, content: { create: 4, layer: 3, selection: 3 } }, note: EDIT_NOTE, efforts: true },
+  "pixel-art-pro-flash": {
+    max: { create: 1, layer: 1, selection: 1 }, wordless: { layer: 1, selection: 1 }, roles: { scopes: ["create"], look: 1, content: 0 },
+    as: { look: "Look", content: "Content", kinds: { layer: "Reference", selection: "Context" }, wordless: { layer: "Restyle" } }, note: EDIT_NOTE, efforts: true,
+  },
+  "pixel-art-pro": {
+    max: { create: 5, layer: 4, selection: 4 }, wordless: { layer: 0, selection: 0 },
+    // On an edit, one picture goes to the reference edit; two or more to the redraw, the first as the look unless chosen.
+    roles: { scopes: ["create", "layer", "selection"], look: 1, content: { create: 4, layer: 3, selection: 3 }, editsFrom: 2 },
+    as: { look: "Look", content: "Content", all: "Reference" }, note: EDIT_NOTE, efforts: true,
+  },
 };
 
 /** `usage_description` of each attached picture's role. */
@@ -425,7 +443,7 @@ const MODELS: readonly AiModelInfo[] = [
     palette: "enforce",
     limits: { maxWidth: 256, maxHeight: 256 },
     editLimits: { maxWidth: 256, maxHeight: 256 },
-    maxPromptLength: 2000,
+    maxPromptLength: PRO_WORDS,
     actions: withPixelate(pixelatePro("≈ $0.03")),
     options: [
       CREATE_COLOR_LIMIT,
@@ -447,7 +465,7 @@ const MODELS: readonly AiModelInfo[] = [
     limits: { maxWidth: 792, maxHeight: 688, maxArea: 262_144 },
     editLimits: { maxWidth: 512, maxHeight: 512 },
     maxCount: 64,
-    maxPromptLength: 2000,
+    maxPromptLength: PRO_WORDS,
     actions: withPixelate(pixelatePro("≈ $0.16")),
     options: [CREATE_COLOR_LIMIT],
     costHint: "≈ $0.08–0.15 per run",
@@ -466,7 +484,7 @@ const opt = <T extends boolean | number | string>(r: AiRequest, id: string, d: T
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** Model style options that are set (non-empty) and accepted by every pixen/pixflux/inpaint endpoint. */
+/** Model style options that are set (non-empty), sent only to the endpoints that take them. */
 function style(r: AiRequest, keys: readonly string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const k of keys) {
@@ -606,7 +624,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           // Words with one picture: the reference edit; with more, a redraw through generate-image-v2 (the art as its
           // first reference). A box sends its window either way, and core keeps the box.
           return !r.source || (r.prompt && this.pics.length > 1) ? this.generateV2()
-            : r.prompt && this.pics.length ? this.editImages([r.source], withCaptions(r.prompt, this.pics), this.pics[0])
+            : r.prompt && this.pics[0] ? this.editImages([r.source], withLine(r.prompt, captionLine(0, caption(this.pics[0]) || "use the reference picture")), this.pics[0])
             : r.mask ? this.inpaintV3() : this.editImages([r.source], r.prompt);
         default:
           throw fail("unsupported", "", { detail: `Unknown model ${r.model}` });
@@ -656,7 +674,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
           image_size: pad,
           no_background: this.transparent,
           // Shrunk to fit the output (never scaled up), sides multiples of 4 from 16.
-          ...(pic && { style_image: { ...(await this.pic(pic, Math.max(pad.width, pad.height), 4, 16)), usage_description: caption(pic) || LOOK } }),
+          ...(pic && { style_image: { ...(await this.pic(pic, inside(pic.image, pad), 4, 16)), usage_description: caption(pic) || LOOK } }),
           ...this.palette(),
           seed: this.newSeed(),
         });
@@ -673,7 +691,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         return this.post("inpaint-image-pro-flash", pad, {
           image,
           mask_image: await this.mask(pad),
-          description: where && words.length + where.length < 2000 ? `${words}\n${where}` : words,
+          description: where ? withLine(words, where) : words,
           ...(ctx && { context_image: await this.b64(ctx.raster), bounding_box: ctx.box }),
           no_background: this.transparent,
           seed: this.newSeed(),
@@ -682,7 +700,7 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
       // With a picture: method "reference" (live 7 December 2026: it uses the picture with the words, and alone restyles
       // after it). Its caption goes in the description (no field of its own). "Reference art must fit the source canvas":
       // shrunk inside it and centered.
-      const description = withCaptions(r.prompt, ref ? [ref] : []);
+      const description = withCaptions(r.prompt, ref ? [ref] : [], PRO_WORDS);
       return this.post("edit-image-pro-flash", pad, {
         image,
         ...(ref
@@ -895,21 +913,28 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
             if (frames !== wanted) this.warn("frames", `PixelLab can make at most ${frames} frames at this size.`);
           }
           const first_frame = await this.b64(this.source());
+          // An attached picture is the pose it ends on: fit inside the first frame's size (both take last_frame).
+          const end = this.pics[0];
+          const last = end ? { last_frame: await this.b64(fitted(end.image, s)) } : {};
+          const words = withCaptions(r.prompt, end ? [end] : [], 1000);
           const res = long
             ? await this.post("animate-pixminimax", s, {
               first_frame,
-              description: r.prompt,
+              ...last,
+              description: words,
               frame_count: frames,
               no_background: this.transparent,
               ...style(r, ["direction", "view"]),
             }, undefined, own)
             : await this.post("animate-with-text-v3", s, {
               first_frame,
-              action: r.prompt,
+              ...last,
+              action: words,
               frame_count: frames,
               no_background: this.transparent,
             });
           // Both jobs answer with first_frame unchanged, then frame_count new frames; the source is already the current frame.
+          // TODO(live): whether a last_frame comes back as the last image too (then it is kept: it is the pose asked for).
           return res.images.length > frames ? { ...res, images: res.images.slice(-frames) } : res;
         }
         case "match-style": {
@@ -961,14 +986,16 @@ export function createPixelLabProvider(key: string, opts: { baseURL?: string } =
         }
         case "fill-between": {
           const list = this.frames();
-          if (list.length !== 2) throw fail("unsupported", "Fill in between needs this frame and the next one.");
+          // An attached picture is the frame it ends on (then this may be the last frame), else the next frame.
+          const end = this.pics[0] ? fitted(this.pics[0].image, s) : list[1];
+          if (!list[0] || !end || list.length > 2) throw fail("unsupported", "Fill in between needs this frame and the next one.");
           within(s, 128);
           const pad = padSize(s, 16);
           // Only the in-betweens come back: 14 up to 64 px, 2 above.
           return this.post("interpolation-v2", pad, {
-            start_image: await this.sized(list[0]!, pad),
-            end_image: await this.sized(list[1]!, pad),
-            action: r.prompt,
+            start_image: await this.sized(list[0], pad),
+            end_image: await this.sized(end, pad),
+            action: withCaptions(r.prompt, this.pics.slice(0, 1), 500),
             image_size: pad,
             no_background: this.transparent,
             ...this.palette(),

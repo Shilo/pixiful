@@ -5,7 +5,7 @@
  * history or storage. Loaded by import() the first time a picture is attached.
  */
 import type { AiActionInfo, AiModelInfo, AiRaster, AiScope } from "../../ai/types.js";
-import { attachRoles, planPictures } from "../../ai/ai-attach.js";
+import { actionPictures, attachRoles, planPictures, roleOf } from "../../ai/ai-attach.js";
 import type { AiHost } from "./ai-surface.js";
 import { decodeImage, h, icon, tip } from "./ai-kit.js";
 
@@ -16,7 +16,10 @@ export const PICS_CSS = `
 .ai-pic canvas { display: block; width: 24px; height: 24px; object-fit: contain; image-rendering: pixelated; }
 .ai-pic .ai-pic-x svg { width: 12px; height: 12px; }
 .ai-pic select { appearance: none; height: var(--pixiful-ctl); padding: 0 2px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
-.ai-pic-off canvas { opacity: .35; filter: grayscale(1); }
+.ai-pic-off canvas, .ai-pic-off .ai-pic-as { opacity: .45; }
+.ai-pic-off canvas { filter: grayscale(1); }
+.ai-pic-as { padding: 0 4px 0 2px; font-size: 11px; white-space: nowrap; color: var(--pixiful-muted); }
+.ai-pic-img { display: inline-flex; align-items: center; gap: 3px; }
 .ai-pic-img { position: relative; }
 .ai-pic-img.ai-noted::after { content: ""; position: absolute; right: 2px; top: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--pixiful-accent); }
 .ai-pic-note { width: 150px; height: var(--pixiful-ctl); padding: 0 4px; border: 0; border-radius: 6px; background: var(--pixiful-bg, transparent); color: inherit; font: inherit; font-size: 12px; }
@@ -26,7 +29,7 @@ export const PICS_CSS = `
 `;
 
 /** A picture as attached: its pixels, and what it is used as where the model asks (a look, or content). */
-export interface Pic { readonly image: AiRaster; role: "look" | "content"; note: string; noting?: boolean; thumb?: HTMLCanvasElement }
+export interface Pic { readonly image: AiRaster; role?: "look" | "content"; note: string; noting?: boolean; thumb?: HTMLCanvasElement }
 
 /** What the tokens read from the surface and call back (the surface passes itself). */
 export interface PicSurface {
@@ -112,7 +115,7 @@ export async function addPictures(s: PicSurface, files: readonly Blob[]): Promis
   for (const f of files.slice(0, room)) {
     try {
       const b = await decodeImage(f);
-      s.pics.push({ image: fitPicture({ width: b.width, height: b.height, data: b.bytes() }), role: "look", note: "" });
+      s.pics.push({ image: fitPicture({ width: b.width, height: b.height, data: b.bytes() }), note: "" });
       added++;
     } catch {
       s.host.notify("Couldn't read that picture.", "error");
@@ -132,17 +135,23 @@ export function renderPics(s: PicSurface, shown: boolean): void {
   const m = s.choice?.model;
   const kind = s.kind();
   const words = !!s.input.value.trim();
-  const plan = planPictures(m, kind, words, s.pics);
-  // Look or content, where a tier of this provider asks (the bar moves to it for content pictures).
+  // What each picture is used as for this request (an action's own, else the model's), shown on its chip.
+  const plan = s.action ? actionPictures(s.action, s.pics) : planPictures(m, kind, words, s.pics);
+  // Look or content, where a tier of this provider asks (the bar moves to it for content pictures): a create, or an edit it redraws.
   const family = (m && s.catalog.find((x) => x.models.includes(m))?.models) || (m ? [m] : []);
-  const roles = !s.action && family.some((x) => attachRoles(x, kind, words));
+  const ruled = s.action ? undefined : family.find((x) => attachRoles(x, kind, words, s.pics.length));
+  const roles = !!ruled;
+  // The words for each role are the provider's (the chip's tag).
+  const said = ruled?.attachments?.as;
   const drop = (i: number) => {
     s.pics.splice(i, 1);
     s.picsChanged();
     (el.querySelectorAll<HTMLElement>(".ai-pic-img")[Math.min(i, s.pics.length - 1)] ?? s.input).focus();
   };
   el.replaceChildren(...s.pics.map((p, i) => {
-    const why = s.action ? "Not used with this action." : plan.why[i] ?? "";
+    const why = plan.why[i] ?? "";
+    const as = plan.as[i] ?? "";
+    const role = roleOf(p, i, kind);
     const name = `Picture ${i + 1}`;
     const size = `${p.image.width} × ${p.image.height}`;
     if (!p.thumb) {
@@ -153,7 +162,7 @@ export function renderPics(s: PicSurface, shown: boolean): void {
     }
     const note = p.note.trim();
     const img = h("button", { type: "button", class: `ai-pic-img${note ? " ai-noted" : ""}`, "aria-expanded": String(!!p.noting),
-      "aria-label": `${name}, ${size}${note ? `, “${note}”` : ""}${roles ? `, used as ${p.role === "look" ? "a look" : "content"}` : ""}${why ? `, not sent: ${why}` : ""}`,
+      "aria-label": `${name}, ${size}${note ? `, “${note}”` : ""}${roles ? `, used as ${role === "look" ? "a look" : "content"}` : as && !why ? `, used as ${as}` : ""}${why ? `, not sent: ${why}` : ""}`,
       "data-tip": tip(name, undefined, [note && `“${note}”`, size, why, "Click to say what it's for", "Del removes"].filter(Boolean).join(" · ")),
       // A click opens its caption (optional): what the picture is for, in the person's words.
       onclick: () => {
@@ -166,7 +175,7 @@ export function renderPics(s: PicSurface, shown: boolean): void {
         ev.preventDefault();
         ev.stopPropagation();
         drop(i);
-      }) as EventListener }, p.thumb);
+      }) as EventListener }, p.thumb, roles || !as ? null : h("span", { class: "ai-pic-as", "aria-hidden": "true" }, as));
     const use = roles ? h("select", { "aria-label": `Use ${name.toLowerCase()} as`,
       "data-tip": tip("Use as", undefined, "Look: draw in its style · Content: draw what it shows"),
       onchange: ((ev: Event) => {
@@ -174,7 +183,7 @@ export function renderPics(s: PicSurface, shown: boolean): void {
         s.picsChanged();
         el.querySelectorAll<HTMLElement>("select")[i]?.focus();
       }) as EventListener },
-    ...(["look", "content"] as const).map((r) => h("option", { value: r, selected: p.role === r }, r === "look" ? "Look" : "Content"))) : null;
+    ...(["look", "content"] as const).map((r) => h("option", { value: r, selected: role === r }, said?.[r] ?? r))) : null;
     const done = () => {
       if (!p.noting) return;
       p.noting = false;

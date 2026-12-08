@@ -18,6 +18,9 @@ export interface Call {
 
 export type Handler = (call: Call, index: number) => Response | Promise<Response>;
 
+/** PixelLab's `/inpaint`, pixflux and bitforge: dropped routes (docs/architecture/ai-providers.md §4.1). */
+export const LEGACY = /\/v[12]\/(inpaint|create-image-pixflux|create-image-bitforge|generate-image-pixflux|generate-image-bitforge)$/;
+
 export function fakeFetch(handler: Handler): typeof fetch & { calls: Call[] } {
   const calls: Call[] = [];
   const f = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -25,6 +28,8 @@ export function fakeFetch(handler: Handler): typeof fetch & { calls: Call[] } {
     let body: unknown = init.body;
     if (typeof init.body === "string") body = JSON.parse(init.body);
     const call: Call = { url: String(input), method: init.method ?? "GET", headers, init, body };
+    // Legacy PixelLab routes the adapter no longer uses: a test request reaching one is a regression.
+    if (LEGACY.test(new URL(call.url, "http://relative.test").pathname)) throw new Error(`Legacy PixelLab route requested: ${call.url}`);
     calls.push(call);
     if (init.signal?.aborted) throw new DOMException("aborted", "AbortError");
     return handler(call, calls.length - 1);

@@ -3,9 +3,11 @@ import { Editor } from "../../src/editor/editor.js";
 import { PixelDocument, rgba, Selection } from "../../src/core/index.js";
 import { AiRuntime } from "../../src/ai/ai-runtime.js";
 import { createCodec } from "../../src/ai/ai-codec.js";
-import { attachFor, attachMax, attachRoles, pickEffort, picturesWhy, planPictures } from "../../src/ai/ai-attach.js";
+import { actionPictures, attachFor, attachMax, attachRoles, NOT_USED, pickEffort, picturesWhy, planPictures } from "../../src/ai/ai-attach.js";
+import { runParts } from "../../src/ai/ai-parts.js";
+import { FILL_BETWEEN } from "../../src/ai/ai-shared.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
-import { sideBySide } from "../../src/ai/providers/pixellab-util.js";
+import { fitted, inside, sideBySide } from "../../src/ai/providers/pixellab-util.js";
 import { createOpenAiProvider } from "../../src/ai/providers/openai.js";
 import { createGeminiProvider } from "../../src/ai/providers/gemini.js";
 import { fitPicture } from "../../src/ui/ai/ai-pics.js";
@@ -299,7 +301,7 @@ describe("PixelLab routes with pictures", () => {
     for (const over of [{}, { mask: fullMask(32, 32) }]) {
       const e = await run({ model: "pixel-art-pro", source: raster(32, 32), ...over, attachments: [pic(48, 40)] }, submitted(), done());
       expect(path(e.calls[0], BASE)).toBe("/edit-images-v2");
-      expect(body(e.calls[0])).toMatchObject({ method: "edit_with_reference", description: "hat", reference_image: { image: expect.objectContaining({ type: "base64" }), width: 48, height: 40 } });
+      expect(body(e.calls[0])).toMatchObject({ method: "edit_with_reference", description: "hat\nPicture: use the reference picture.", reference_image: { image: expect.objectContaining({ type: "base64" }), width: 48, height: 40 } });
     }
   });
 
@@ -465,5 +467,137 @@ describe("picture captions", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// ───────── what each picture is used as, end frames and in-betweens ─────────
+
+describe("picture labels, end frames and in-betweens", () => {
+  const efforts = createPixelLabProvider(KEY).models({ signal, fetch }) as readonly AiModelInfo[];
+  const [fast, better, best] = efforts as [AiModelInfo, AiModelInfo, AiModelInfo];
+  const as = (m: AiModelInfo, kind: AiScope, list: AiAttachment[], words = true) => planPictures(m, kind, words, list).as;
+
+  it("names each sent picture as the provider's data says, and the rest Not used", () => {
+    expect(as(better, "create", [pic(), pic()])).toEqual([better.attachments!.as!.look, NOT_USED]);
+    expect(as(better, "layer", [pic()])).toEqual(["Reference"]);
+    expect(as(better, "layer", [pic()], false)).toEqual(["Restyle"]);
+    expect(as(better, "selection", [pic()], false)).toEqual(["Context"]);
+    expect(as(best, "layer", [pic()])).toEqual(["Reference"]);
+    expect(as(fast, "layer", [pic()])).toEqual([NOT_USED]);
+    const action = { id: "a", label: "A", input: "image" as const, prompt: "none" as const, output: "frames" as const, pictures: { max: 1, use: "the last frame", as: "Last frame" } };
+    expect(actionPictures(action, [pic(), pic()]).as).toEqual(["Last frame", NOT_USED]);
+  });
+
+  it("on an edit, Best's roles start at two pictures: the first a look, the rest content, so two go to the redraw", () => {
+    expect(attachRoles(best, "layer", true, 1)).toBe(false);
+    expect(attachRoles(best, "layer", true, 2)).toBe(true);
+    expect(attachRoles(best, "create", true, 1)).toBe(true);
+    expect(as(best, "layer", [pic(), pic()])).toEqual([best.attachments!.as!.look, best.attachments!.as!.content]);
+    expect(planPictures(best, "selection", true, [pic(), pic()]).sent.map((a) => a.role)).toEqual(["look", "content"]);
+    // A chosen role wins over the default.
+    expect(planPictures(best, "layer", true, [pic(), { ...pic(), role: "look" }]).sent).toHaveLength(1);
+    expect(pickEffort(efforts, fast, "layer", true, [pic(), pic()]).model).toBe(best);
+    expect(pickEffort(efforts, fast, "create", true, [pic(), pic()]).model).toBe(better);
+  });
+
+  it("counts a per-frame action's runs from its frames option", () => {
+    expect(runParts(FILL_BETWEEN, { width: 32, height: 32 }, 2)).toBe(3);
+    expect(runParts(FILL_BETWEEN, { width: 32, height: 32 }, 2, { frames: 5 })).toBe(5);
+    expect(runParts({}, { width: 32, height: 32 }, 2, { frames: 5 })).toBe(1);
+  });
+
+  it("fitted: the picture nearest-neighbor inside the size, centered on transparency", () => {
+    const one = { width: 1, height: 2, data: new Uint8ClampedArray([1, 1, 1, 255, 2, 2, 2, 255]) };
+    const out = fitted(one, { width: 4, height: 4 });
+    expect([out.width, out.height]).toEqual([4, 4]);
+    // 2 × 4 in the middle columns.
+    expect([...out.data.slice(4, 8)]).toEqual([1, 1, 1, 255]);
+    expect([...out.data.slice(0, 4)]).toEqual([0, 0, 0, 0]);
+    expect([...out.data.slice((3 * 4 + 2) * 4, (3 * 4 + 3) * 4)]).toEqual([2, 2, 2, 255]);
+    expect(inside({ width: 64, height: 64 }, { width: 64, height: 32 })).toBe(32);
+    expect(inside({ width: 16, height: 16 }, { width: 64, height: 32 })).toBe(16);
+  });
+
+  describe("PixelLab", () => {
+    const usd = (v: number) => ({ type: "usd", usd: v });
+    const submitted = () => json(202, { usage: null, background_job_id: "job-1", status: "processing" });
+    const frames = (n: number) => json(200, { id: "job-1", status: "completed", usage: usd(0.02), last_response: { type: "message_done", images: Array.from({ length: n }, () => ({ type: "base64", base64: pngHeader(32, 32) })) } });
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+    async function run(over: Partial<AiRequest>, ...responses: Parameters<typeof queue>) {
+      const f = fakeFetch(queue(...responses));
+      const { ctx } = context(f);
+      await settle(createPixelLabProvider(KEY).run({ model: "pixel-art", prompt: "walk", size: { width: 32, height: 32 }, background: "transparent", count: 1, ...over }, ctx));
+      return f.calls.filter((c) => c.method === "POST");
+    }
+
+    it("Make it move takes one picture as the last frame, fit to the first frame's size, on both routes", async () => {
+      for (const model of efforts) expect(model.actions!.find((a) => a.id === "animate")!.pictures).toMatchObject({ max: 1, as: "Last frame" });
+      for (const [model, at] of [["pixel-art", "/animate-with-text-v3"], ["pixel-art-pro", "/animate-pixminimax"]] as const) {
+        const calls = await run({ model, action: "animate", source: raster(32, 32), options: { frames: 4 }, attachments: [{ image: raster(20, 10), note: "arms up" }] }, submitted(), frames(5));
+        expect(path(calls[0], "https://api.pixellab.ai/v2")).toBe(at);
+        const b = body(calls[0]);
+        expect(readFake(b.last_frame.base64).png).toMatchObject({ width: 32, height: 32 });
+        expect(b.description ?? b.action).toBe("walk\nPicture: arms up.");
+        const none = await run({ model, action: "animate", source: raster(32, 32), options: { frames: 4 } }, submitted(), frames(5));
+        expect(body(none[0]).last_frame).toBeUndefined();
+      }
+    });
+
+    it("Fill in between ends on an attached picture instead of the next frame", async () => {
+      const calls = await run({ action: "fill-between", frames: [raster(32, 32)], attachments: [{ image: raster(16, 16) }] }, submitted(), frames(2));
+      expect(path(calls[0], "https://api.pixellab.ai/v2")).toBe("/interpolation-v2");
+      expect(body(calls[0]).end_image.size).toEqual({ width: 32, height: 32 });
+    });
+
+    it("Better create fits the look inside the output on both sides; captions use the Pro prompt limit", async () => {
+      const c = await run({ model: "pixel-art-pro-flash", size: { width: 64, height: 32 }, attachments: [pic(64, 64)] }, submitted(), frames(1));
+      const size = body(c[0]).style_image.size;
+      expect(size.width).toBeLessThanOrEqual(64);
+      expect(size.height).toBeLessThanOrEqual(32);
+      const long = "x".repeat(1500);
+      const e = await run({ model: "pixel-art-pro-flash", prompt: long, source: raster(32, 32), attachments: [{ ...pic(), note: "the crown" }] }, submitted(), frames(1));
+      expect(body(e[0]).description).toBe(`${long}\nPicture: the crown.`);
+    });
+  });
+
+  describe("OpenAI and Gemini fill in between", () => {
+    it("is offered with frames 2–6 (default 3), one paid run per frame, and an end picture", async () => {
+      const m = (await createOpenAiProvider(KEY, { models: ["gpt-image-2.5-flare"] }).models({ signal, fetch }))[0]!;
+      const a = m.actions!.find((x) => x.id === "fill-between")!;
+      expect(a).toMatchObject({ insert: "between", perFrame: true, pictures: { max: 1, as: "End" } });
+      expect(a.options!.find((o) => o.id === "frames")).toMatchObject({ min: 2, max: 6, default: 3 });
+    });
+
+    it("OpenAI: one /images/edits call per frame, each with the start, the end, then the frame before", async () => {
+      const ok = () => json(200, { data: [{ b64_json: pngHeader(1024, 1024) }], usage: { total_tokens: 10 } });
+      const f = fakeFetch(queue(ok(), ok(), ok()));
+      const { ctx } = context(f);
+      const out = await createOpenAiProvider(KEY).run({ model: "gpt-image-2.5-flare", prompt: "jump", action: "fill-between", size: { width: 32, height: 32 }, frames: [raster(32, 32), raster(32, 32)],
+        background: "transparent", count: 1, options: { frames: 3 } }, ctx);
+      expect(f.calls.map((c) => c.url)).toEqual(Array(3).fill("https://api.openai.com/v1/images/edits"));
+      expect(f.calls.map((c) => (c.body as FormData).getAll("image[]").length)).toEqual([2, 3, 3]);
+      expect(String((f.calls[1]!.body as FormData).get("prompt"))).toMatch(/^Frame 2 of 3 of a smooth animation.*third picture is the frame before/);
+      expect(out.images).toHaveLength(3);
+      expect(out.cost).toMatchObject({ units: { amount: 30, unit: "tokens" } });
+      // An attached picture is the end: the last frame alone is enough.
+      const g = fakeFetch(queue(ok(), ok()));
+      await createOpenAiProvider(KEY).run({ model: "gpt-image-2.5-flare", prompt: "", action: "fill-between", size: { width: 32, height: 32 }, frames: [raster(32, 32)],
+        attachments: [{ image: raster(16, 16), note: "landing" }], background: "transparent", count: 1, options: { frames: 2 } }, context(g).ctx);
+      expect(g.calls).toHaveLength(2);
+      expect(String((g.calls[0]!.body as FormData).get("prompt"))).toContain("Picture: landing.");
+    });
+
+    it("Gemini: one generateContent call per frame, with the frame before as the third picture", async () => {
+      const ok = () => json(200, { candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: POTION_32 } }] } }], usageMetadata: { totalTokenCount: 7 } });
+      const f = fakeFetch(queue(ok(), ok()));
+      const out = await createGeminiProvider(KEY).run({ model: "gemini-2.5-flash-image", prompt: "", action: "fill-between", size: { width: 32, height: 32 }, frames: [raster(32, 32), raster(32, 32)],
+        background: "transparent", count: 1, options: { frames: 2 } }, context(f).ctx);
+      const parts = f.calls.map((c) => body(c).contents[0].parts as { text?: string }[]);
+      expect(parts.map((p) => p.length)).toEqual([3, 4]);
+      expect(parts[1]![0]!.text).toMatch(/^Frame 2 of 2/);
+      expect(out.images).toHaveLength(2);
+      expect(out.cost).toMatchObject({ units: { amount: 14 } });
+    });
   });
 });

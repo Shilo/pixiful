@@ -65,3 +65,24 @@ export function sideBySide(pic: AiRaster, win: AiRaster) {
   for (let y = 0; y < H; y++) data.set(win.data.subarray(y * W * 4, (y + 1) * W * 4), (y * w + pw) * 4);
   return { raster: { width: w, height: H, data }, box: { x: pw, y: 0, width: W, height: H } };
 }
+
+/** The longest side `img` may have to fit inside `box` on both sides (never more than it has: no upscale). */
+export const inside = (img: Size, box: Size) => Math.max(1, Math.min(Math.max(img.width, img.height), Math.floor(Math.min(box.width / img.width, box.height / img.height) * Math.max(img.width, img.height))));
+
+/** `pic` fit inside `size` (nearest-neighbor, up or down, aspect kept) and centered on a transparent `size` canvas. */
+export function fitted(pic: AiRaster, size: Size): AiRaster {
+  const k = Math.min(size.width / pic.width, size.height / pic.height);
+  const w = Math.max(1, Math.min(size.width, Math.round(pic.width * k)));
+  const h = Math.max(1, Math.min(size.height, Math.round(pic.height * k)));
+  const ox = (size.width - w) >> 1;
+  const oy = (size.height - h) >> 1;
+  const data = new Uint8ClampedArray(size.width * size.height * 4);
+  for (let y = 0; y < h; y++) {
+    const sy = Math.floor((y * pic.height) / h);
+    for (let x = 0; x < w; x++) {
+      const i = (sy * pic.width + Math.floor((x * pic.width) / w)) * 4;
+      data.set(pic.data.subarray(i, i + 4), ((y + oy) * size.width + x + ox) * 4);
+    }
+  }
+  return { width: size.width, height: size.height, data };
+}

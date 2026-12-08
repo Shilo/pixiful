@@ -219,7 +219,8 @@ interface GenerateImageV2Request {
 //     bounding_box = the window inside it ({ x: picture width, y: 0, width, height }), description "put the crown shown on
 //     the left on its head": the picture's crown drawn inside the mask only, everything else kept exactly ($0.024).
 //     inpaint-v3 with the same context_image (deprecated) ignored it (a generic crown), so Best keeps edit-images-v2.
-//   Animation endpoints take no extra picture (only first and last frames), so actions get no attachments.
+//   Animation endpoints take no extra picture beyond first_frame and last_frame: Make it move sends an attached picture
+//   as last_frame (TODO live: whether the reply repeats it as the last image).
 
 // ---------- POST /edit-image-pixen (job) ----------
 interface EditImagePixenRequest {
@@ -396,9 +397,9 @@ Audited 6 December 2026 against the live spec (174 operations). Each row is eith
 | Area | Endpoints | In Pixiful |
 |---|---|---|
 | Create and edit | `create-image-pixen`, `create-image-pro-flash`, `generate-image-v2`, `edit-image-pixen`, `edit-image-pro-flash`, `edit-images-v2`, `inpaint-image-pro-flash`, `inpaint-v3` | The three models. Color limit (`max_colors`) on Pro and Pro Flash. Keep its colors (`use_color_palette_correction`) on the Pro Flash edit; the spec gives the flag no description, so its effect is read from its name. |
-| Legacy, kept on purpose | `inpaint`, `create-image-pixflux`, `rotate` | `inpaint` is the Pixel art masked edit, at about a third of the Pro Flash price and with a forced palette (fallback: `inpaint-image-pro-flash` or `inpaint-v3`). `create-image-pixflux` is the only cheap create with an exact palette (fallback: pixen, then snapping to the palette). `rotate` stays while it works (fallback: `generate-8-rotations-v3`, keeping one frame). |
+| Legacy | `inpaint`, `create-image-pixflux`, `rotate` | Historical: `inpaint` and `create-image-pixflux` were dropped on 7 December 2026 so Fast is Pixen only (a box is the edit of its window; a strict palette is snapped by core), and test fetches fail if they are requested. `rotate` stays while it works (fallback: `generate-8-rotations-v3`, keeping one frame). |
 | Convert | `image-to-pixelart`, `-pro`, `-pro-flash` | Convert to pixel art, routed by model. Stay close to the original sends `fixer` with `init_image_strength` 300, the top of the spec's useful 100–300 range. |
-| Animation | `animate-with-text-v3`, `animate-pixminimax`, `edit-animation-v2`, `interpolation-v2`, `transfer-outfit-v2` | Make it move, Make a long animation, Edit all frames, Fill in between, Copy this frame's look to all frames. |
+| Animation | `animate-with-text-v3`, `animate-pixminimax`, `edit-animation-v2`, `interpolation-v2`, `transfer-outfit-v2` | Make it move (Fast: text-v3; Better and Best: pixminimax; an attached picture as `last_frame`), Edit all frames, Fill in between (an attached picture as `end_image`), Copy this frame's look to all frames. |
 | Rotation | `generate-8-rotations-v3` | Turn to 8 directions. Its `view` is used only with `direction_images`, so Pixiful doesn't offer it. |
 | Utilities | `remove-background`, `reduce-colors`, `correct-pixelart`, `unzoom`, `resize`, `normal-map` | Remove background; Reduce colors (count, automatic or My palette through `palette_image`, dithering strength) and its all-frames version (one shared palette); Clean up; Fix upscaled pixel art (`quantize`); Redraw at a new size; Make a normal map. |
 | Account and jobs | `balance`, `background-jobs` GET/DELETE | Key check, polling, Stop. |
@@ -454,7 +455,7 @@ From https://www.pixellab.ai/termsofservice (Pixel Heart AB, Stockholm; Swedish 
 | **Rotate / 8 directions** | `generate-8-rotations-v3` (job) | `rotate` (sync, one view change) | Lower priority for a general editor. |
 | **Resize (AI)** | `resize` (sync, ≤ 200) | – | Lower priority. |
 
-### v1 set
+### v1 set (historical: the plan before the first release; the routes in use are in docs/architecture/ai-providers.md §4.1)
 
 1. `GET /balance`: validate the key on entry and show remaining generations or credits.
 2. `POST /create-image-pixen`: Create.

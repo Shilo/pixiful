@@ -55,6 +55,10 @@ export interface AiHost {
   /** Rebuild the options bar and rail state. */
   render(): void;
   layout(): void;
+  /** Sets (or with null clears) what runs before every refit of the artwork to the chrome. */
+  beforeRefit(run: (() => void) | null): void;
+  /** Asks for the editor's next chrome frame (its layout, then the artwork's refit). */
+  chromeFrame(): void;
   /** Re-place the toast lane after its content changed. */
   layoutFeedback(): void;
   /** The keyboard crosshair is on the canvas (Enter then applies the tool, not the prompt). */
@@ -305,8 +309,12 @@ class Surface implements AiSurface {
   private picked: Choice | null = null;
   /** The tier chosen per provider, where tiers set options (0 = cheapest); where they are models, the model is the choice. */
   private readonly tierAt = new Map<string, number>();
-  /** Undo on "Switched to…": the chosen effort stays, the pictures dim, until they change. */
+  /**
+   * Undo on "Switched to…", or a tier picked by hand with pictures attached: the chosen effort stays and the
+   * pictures it can't use dim, until they change or the kind of request does (`heldFor`).
+   */
   private held = false;
+  private heldFor = "";
   /** An effort that would use the pictures but can't change this canvas or box, and why. */
   private refused: { label: string; text: string } | null = null;
   /** Whether the prompt had words when the efforts were last matched to the pictures. */
@@ -477,7 +485,7 @@ class Surface implements AiSurface {
     });
     // The examples and the result strip follow the bar when the editor's box changes size.
     if (typeof ResizeObserver === "function") {
-      this.placeWatch = new ResizeObserver(() => {
+      const place = (room = true) => {
         this.suggest?.place();
         this.syncDock();
         // Across the compact width the thumbnails change between a row and a sheet, and the bar with them.
@@ -486,11 +494,23 @@ class Surface implements AiSurface {
         // Again once the editor has moved the bar for the new size, so the row stays anchored to it (M8), after a re-render too.
         requestAnimationFrame(() => (this.strip?.place(), this.syncWords()));
         this.placeFloat();
-        if (this.syncRoom()) host.layout();
+        if (room && this.syncRoom()) host.layout();
+      };
+      // The bar's room is measured before every refit, so the artwork is fitted to the bar as it is now (no zoom
+      // flicker when Undo and Redo join the first group at Keep). Setting it inside this observer's callback resizes
+      // the options bar beside the groups it observes: a ResizeObserver loop (WebKit reports it).
+      host.beforeRefit(() => {
+        if (this.active && this.syncRoom()) host.layout();
+      });
+      this.disposers.push(() => host.beforeRefit(null));
+      this.placeWatch = new ResizeObserver((entries) => {
+        if (entries.some((e) => e.target === host.app)) return place();
+        place(false);
+        host.chromeFrame();
       });
       this.placeWatch.observe(host.app);
       // The bar's room is between the top side groups: Undo and Redo joining the first group at the first edit (Keep) narrow it.
-      for (const side of host.app.querySelectorAll<HTMLElement>(":scope > .bar.lead, :scope > .bar.trail")) this.placeWatch.observe(side);
+      for (const side of host.app.querySelectorAll<HTMLElement>(":scope > .bar.lead, :scope > .bar.quick-actions")) this.placeWatch.observe(side);
       // A message coming or going in the toast lane moves them clear of it.
       this.placeWatch.observe(host.feedback);
     }
@@ -729,6 +749,8 @@ class Surface implements AiSurface {
   private choose(choice: Choice): void {
     const changed = this.choice?.model !== choice.model;
     this.choice = this.picked = choice;
+    // Picked by hand with pictures attached: it is the choice (those it can't use dim).
+    if (this.pics.length) this.hold();
     if (changed) {
       this.resetModelValues();
       this.lastParams = null;
@@ -798,7 +820,7 @@ class Surface implements AiSurface {
   }
 
   /** The tier choices for the popover: each its name, whether chosen, price, why not, and what a press does. */
-  private tierChoices(def: AiProviderDefinition | undefined = this.choice?.def): { byModel: boolean; list: Array<{ label: string; checked: boolean; fee: string | null; why: string | null; pick: () => void }> } | null {
+  private tierChoices(def: AiProviderDefinition | undefined = this.choice?.def): { byModel: boolean; list: Array<{ label: string; checked: boolean; fee: string | null; why: string | null; hint: string | null; pick: () => void }> } | null {
     const entry = this.catalog.find((x) => x.def === def);
     if (!entry) return null;
     const c: Choice = this.choice?.def === def && this.choice ? this.choice : { def: entry.def, model: entry.models[0]! };
@@ -813,7 +835,8 @@ class Surface implements AiSurface {
       return {
         label: g.label, checked: at >= g.from && at <= g.to,
         fee: m ? this.fee(a || null, { def: c.def, model: m }, i) : null,
-        why: g.why ?? (m && st.byModel ? this.picsWhy({ def: c.def, model: m }) : null),
+        why: g.why ?? null,
+        hint: m && st.byModel ? this.picsWhy({ def: c.def, model: m }) : null,
         pick: () => this.pressTier(c, g),
       };
     }) };
@@ -830,6 +853,7 @@ class Surface implements AiSurface {
       return;
     }
     if (this.choice?.def !== c.def) this.choose(c);
+    if (this.pics.length) this.hold();
     this.tierAt.set(c.def.id, next);
     void this.runtime?.setPreference(`tier:${c.def.id}`, String(next)).catch(() => {});
     this.lastParams = null;
@@ -1080,8 +1104,8 @@ class Surface implements AiSurface {
       ...(scope && { scope }),
       ...(a ? { action: a, options: { ...values } }
         : Object.keys(own).length ? { options: { ...own } } : {}),
-      // The runtime sends only what this model takes for this request (ai-attach.ts), never with an action.
-      ...(!a && this.pics.length && { attachments: this.pics.map((p) => ({ image: p.image, role: p.role, ...(p.note.trim() && { note: p.note.trim() }) })) }),
+      // The runtime sends only what this model (or an action that takes pictures) takes for this request (ai-attach.ts).
+      ...((!a || a.pictures) && this.pics.length && { attachments: this.pics.map((p) => ({ image: p.image, role: p.role, ...(p.note.trim() && { note: p.note.trim() }) })) }),
     };
   }
 
@@ -1860,7 +1884,7 @@ class Surface implements AiSurface {
   private syncRoom(): boolean {
     const app = this.host.app, bar = this.bar, ctx = bar.closest<HTMLElement>(".bar.ctx");
     const side = (sel: string) => app.querySelector<HTMLElement>(sel);
-    const lead = side(".bar.lead"), trail = side(".bar.trail");
+    const lead = side(".bar.lead"), trail = side(".bar.quick-actions");
     let room = "";
     if (ctx && !this.compact() && !side(".host-controls")?.offsetHeight) {
       const a = app.getBoundingClientRect();
@@ -1938,6 +1962,8 @@ class Surface implements AiSurface {
     this.refused = null;
     const words = this.wordsShown = !!this.input.value.trim();
     if (!c || !picked || this.phase !== "idle") return;
+    // A held effort lasts while the request stays of the same kind (a box drawn over nothing is a create).
+    if (this.held && this.heldFor !== String(this.kind(picked.model))) this.held = false;
     const models = this.catalog.find((x) => x.def === picked.def)?.models ?? [];
     let next = picked.model;
     if (this.pics.length && !this.action && !this.held) {
@@ -1963,6 +1989,12 @@ class Surface implements AiSurface {
     this.choice = { def: picked.def, model: next };
     this.resetModelValues();
     this.lastParams = null;
+  }
+
+  /** Keeps the chosen effort for this kind of request (Undo, or a pick by hand). */
+  private hold(): void {
+    this.held = true;
+    this.heldFor = String(this.kind(this.picked?.model));
   }
 
   /** The pictures changed (added, removed, used as something else): a held effort is matched to them again. */
@@ -2129,7 +2161,7 @@ class Surface implements AiSurface {
       // The pictures it will send (an extra look stays dimmed).
       const n = planPictures(choice.model, this.kind(choice.model), !!this.input.value.trim(), this.pics).sent.length;
       float.push(h("p", { class: "ai-float-text", id: "ai-float-text" }, `Switched to ${choice.model.label} to use ${n} picture${n === 1 ? "" : "s"}.`),
-        this.button("Undo", "secondary ai-fix", () => { this.held = true; this.renderAll(); }, { "data-tip": tip(`Keep ${picked.model.label}`, undefined, "The pictures aren't sent") }));
+        this.button("Undo", "secondary ai-fix", () => { this.hold(); this.renderAll(); }, { "data-tip": tip(`Keep ${picked.model.label}`, undefined, "The pictures aren't sent") }));
     } else if (!float.length && phase === "idle" && this.refused) float.push(h("p", { class: "ai-float-text", id: "ai-float-text" }, this.refused.text));
     this.warn.hidden = !float.length || this.input.hidden;
     if (float.length) this.input.setAttribute("aria-describedby", "ai-float-text");
@@ -2450,6 +2482,7 @@ class Surface implements AiSurface {
 
   /** How many runs `a` takes on this animation (more frames than one run takes run in parts, round 5); else 1. */
   private parts(a: AiActionInfo | null | undefined = this.action): number {
+    if (a?.perFrame) return runParts(a, { width: 0, height: 0 }, 0, a === this.action ? this.values : this.optionValues.get(a.id));
     if (!a?.framesPerRun || !this.runtime) return 1;
     try {
       return runParts(a, this.runtime.target(undefined, undefined, true).window, this.host.editor.doc.frames.length);

@@ -2017,8 +2017,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await page.keyboard.press("Escape");
     await expect(ed.locator(".options-pop")).toHaveCount(0);
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-    // Ruling 2: the outline it will change, as while running.
-    expect(dark(await edge())).toBe(true);
+    // Ruling 2: the outline it will change, as while running (painted on a later frame under load).
+    await expect.poll(async () => dark(await edge())).toBe(true);
     // Ruling 7: a neutral chip names it (not the accent), and with no words the main button applies it.
     const chip = ed.getByRole("group", { name: "Action: Reduce colors" });
     await expect(chip).toBeVisible();

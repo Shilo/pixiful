@@ -1361,6 +1361,24 @@ describe("action hints: insert between, current frame, commit and prompt length"
     expect(fake.runs).toHaveLength(0);
   });
 
+  it("insert between ends on an attached picture: the last frame is enough, and the results go after it", async () => {
+    const withEnd: AiActionInfo = { ...between, pictures: { max: 1, use: "the end frame", as: "End" } };
+    const m: AiModelInfo = { ...bigModel, actions: [withEnd] };
+    const { rt, ed, params, fake } = setup({ script: { result: (req) => ({ images: [{ image: opaqueish(req.size.width, req.size.height), fit: "exact" as const }] }) } });
+    paint(ed, 1, 1);
+    ed.addFrame(true);
+    const [, last] = ed.doc.frames.map((f) => f.id);
+    ed.setActiveFrame(last!);
+    expect(rt.check(params({ model: m, action: withEnd, prompt: "" }))).toMatchObject({ code: "empty" });
+    const end = { image: { width: 4, height: 4, data: new Uint8ClampedArray(64).fill(255) } };
+    const out = await rt.start({ ...params({ model: m, action: withEnd, prompt: "" }), attachments: [end, end] }).done;
+    expect(fake.runs[0]!.frames).toHaveLength(1);
+    expect(fake.runs[0]!.attachments).toHaveLength(1);
+    const r = rt.commit(out, 0, "frames");
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(ed.doc.frames.map((f) => f.id)).toEqual([ed.doc.frames[0]!.id, last, ...r.frameIds]);
+  });
+
   it("input frames says which frame the person is on", async () => {
     const { rt, ed, params, fake } = setup({ script: { result: (req) => ({ images: req.frames!.map(() => ({ image: opaqueish(req.size.width, req.size.height), fit: "exact" as const })) }) } });
     paint(ed, 1, 1);

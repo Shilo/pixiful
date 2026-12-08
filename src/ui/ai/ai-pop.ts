@@ -70,7 +70,7 @@ export const POP_CSS = /* css */ `
 
 type Values = Record<string, boolean | number | string>;
 type Choice = { def: AiProviderDefinition; model: AiModelInfo };
-type TierChoice = { label: string; checked: boolean; fee: string | null; why: string | null; pick: () => void };
+type TierChoice = { label: string; checked: boolean; fee: string | null; why: string | null; hint?: string | null; pick: () => void };
 
 /** What the popover reads from the surface and calls back (the surface passes itself). */
 export interface PopSurface {
@@ -197,9 +197,9 @@ export function renderPop(s: PopSurface): void {
     const seg = (id: string, title: string, list: readonly TierChoice[], kind: string) =>
       h("div", { class: "op-row" }, h("span", { class: "ai-section", id }, title), h("span", { class: "op-ctl" },
         h("div", { class: "seg", role: "radiogroup", "aria-labelledby": id, "aria-describedby": "ai-model-about", "data-choice": kind }, ...list.map((t) =>
-          // One that can't run here (or use the pictures attached) says why instead.
+          // One that can't run here says why instead; one that can't use the pictures attached says so and stays pickable.
           h("button", { type: "button", role: "radio", "aria-checked": String(t.checked), "aria-label": t.label, ...(t.why && { "aria-disabled": "true" }),
-            "data-tip": tip(t.label, undefined, t.why ?? t.fee ?? ""), onclick: () => (t.why ? s.host.announce(t.why) : t.pick()) }, t.label)))));
+            "data-tip": tip(t.label, undefined, t.why ?? ([t.hint, t.fee].filter(Boolean).join(" · "))), onclick: () => (t.why ? s.host.announce(t.why) : t.pick()) }, t.label)))));
     const first = s.catalog.length === 1 ? s.tierChoices(s.catalog[0]!.def) : null;
     if (first?.byModel) {
       // One provider whose models are its tiers: one choice per tier that runs something different (none when all run the same).
@@ -207,7 +207,7 @@ export function renderPop(s: PopSurface): void {
       out.push(about);
     } else if (one) {
       const { def, models } = s.catalog[0]!;
-      out.push(seg("ai-models", "Model", models.map((m) => ({ label: m.label, checked: c?.model === m, fee: line(m.description, s.fee(null, { def, model: m })), why: s.picsWhy({ def, model: m }), pick: () => s.choose({ def, model: m }) })), "model"), about);
+      out.push(seg("ai-models", "Model", models.map((m) => ({ label: m.label, checked: c?.model === m, fee: line(m.description, s.fee(null, { def, model: m })), why: null, hint: s.picsWhy({ def, model: m }), pick: () => s.choose({ def, model: m }) })), "model"), about);
     } else {
       out.push(h("div", { class: "ai-section", id: "ai-models" }, "Model"));
       const group = h("div", { role: "radiogroup", "aria-labelledby": "ai-models", class: "ai-pop", "data-choice": "model" });
@@ -216,13 +216,13 @@ export function renderPop(s: PopSurface): void {
         if (tiers?.byModel) {
           // A provider whose models are its tiers: a row per tier choice, or one for the provider when they all run the same.
           for (const t of tiers.list) {
-            group.append(row(tiers.list.length > 1 ? `${def.label} · ${t.label}` : def.label, tiers.list.length > 1 ? t.checked : c?.def === def, undefined, t.fee, t.pick, t.why));
+            group.append(row(tiers.list.length > 1 ? `${def.label} · ${t.label}` : def.label, tiers.list.length > 1 ? t.checked : c?.def === def, t.hint ?? undefined, t.fee, t.pick, t.why));
             if (c?.def === def && t.checked && about) group.append(about);
           }
           continue;
         }
         for (const m of models) {
-          group.append(row(s.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, c?.def === def && c.model === m, m.description, s.fee(null, { def, model: m }), () => s.choose({ def, model: m }), s.picsWhy({ def, model: m })));
+          group.append(row(s.catalog.length > 1 ? `${def.label} · ${m.label}` : m.label, c?.def === def && c.model === m, s.picsWhy({ def, model: m }) ?? m.description, s.fee(null, { def, model: m }), () => s.choose({ def, model: m })));
           // The chosen one says what it gives under it.
           if (c?.model === m && about) group.append(about);
         }
@@ -246,8 +246,8 @@ export function renderPop(s: PopSurface): void {
         ...([["document", "My palette", "Snap results to your palette and the art's own colors"], ["keep", "AI's colors", "Keep the colors the AI chose"]] as const).map(([value, text, line]) =>
           h("button", { type: "button", role: "radio", "aria-checked": String(s.palette === value), "aria-label": text, "data-tip": tip(text, undefined, line),
             onclick: () => void s.setPalette(value) }, text))))));
-    // Pictures go with words, never with an action; a row, so a phone's bar gains no button (paste and drop need none).
-    if (!s.action) out.push(h("button", { type: "button", class: "op-act", "aria-label": "Attach picture…", "data-tip": tip("Attach picture…", undefined, "Or paste one into the words, or drop it on the bar"),
+    // Pictures go with words, or with an action that takes them; a row, so a phone's bar gains no button (paste and drop need none).
+    if (!s.action || s.action.pictures) out.push(h("button", { type: "button", class: "op-act", "aria-label": "Attach picture…", "data-tip": tip("Attach picture…", undefined, "Or paste one into the words, or drop it on the bar"),
       onclick: () => s.pickPicture() }, h("span", { html: icon("image") }), h("span", {}, "Attach picture…")));
     const actions = s.actions();
     if (actions.length) {

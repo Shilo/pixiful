@@ -106,6 +106,17 @@ export interface AiActionInfo {
   /** "new-layer": Keep puts the result on a new layer by default, even when the layer is being changed. */
   readonly commit?: "new-layer";
   /**
+   * Pictures the action takes from those attached (`AiRequest.attachments`, the first `max`): `use` says
+   * what one is for, in plain words ("the end pose"), and `as` names it on its chip ("Last frame").
+   * Absent: an action sends none.
+   */
+  readonly pictures?: { readonly max: number; readonly use: string; readonly as?: string };
+  /**
+   * Each new frame is its own paid run, one after another (its `frames` option counts them): the price is
+   * shown times that many, and the timeout covers them all.
+   */
+  readonly perFrame?: boolean;
+  /**
    * "keep": the result's colors are the point (a normal map, a chosen number of colors), so core never
    * snaps it to the palette and the editor hides its Colors choice. The palette is still sent.
    */
@@ -175,7 +186,24 @@ export interface AiAttachmentInfo {
   /** The most it takes when the prompt is empty, by kind, where that differs (a restyle after one picture). */
   readonly wordless?: Readonly<Partial<Record<AiScope, number>>>;
   /** Kinds where each picture is a "look" (its style is copied) or "content" (what it shows is drawn), with the most of each (by kind where it differs). */
-  readonly roles?: { readonly scopes: readonly AiScope[]; readonly look: number; readonly content: number | Readonly<Partial<Record<AiScope, number>>> };
+  readonly roles?: {
+    readonly scopes: readonly AiScope[];
+    readonly look: number;
+    readonly content: number | Readonly<Partial<Record<AiScope, number>>>;
+    /** On an edit (layer, selection), roles apply from this many pictures (fewer go to a reference edit); default 1. Then the first is a look and the rest content unless chosen. */
+    readonly editsFrom?: number;
+  };
+  /**
+   * What each sent picture is used as, shown on its chip in a word or two: `look` and `content` where roles apply;
+   * else the kind's label (`wordless` with an empty prompt where it differs), else `all`.
+   */
+  readonly as?: {
+    readonly all?: string;
+    readonly look?: string;
+    readonly content?: string;
+    readonly kinds?: Readonly<Partial<Record<AiScope, string>>>;
+    readonly wordless?: Readonly<Partial<Record<AiScope, string>>>;
+  };
   /** One short, plain sentence shown on pictures an edit can't use. */
   readonly note?: string;
   /**
@@ -229,7 +257,7 @@ export interface AiRequest {
   /** 1 ≤ count ≤ maxCount. */
   readonly count: number;
   readonly options?: Readonly<Record<string, boolean | number | string>>;
-  /** Pictures attached beside the prompt, at most the model's `attachments.max` for this kind of request; never with an action. */
+  /** Pictures attached beside the prompt, at most the model's `attachments.max` for this kind of request (an action: its `pictures.max`). */
   readonly attachments?: readonly AiAttachment[];
 }
 

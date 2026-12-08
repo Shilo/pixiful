@@ -8,9 +8,9 @@
 import { baseUrl } from "../ai-error.js";
 import { fail, http, type HttpFailure, type HttpOptions } from "../ai-http.js";
 import { fitMask, fitSource, type Size } from "../ai-image.js";
-import { listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
+import { betweenPrompt, FILL_BETWEEN, inBetweens, listOr, pixelPrompt, tokenCost } from "../ai-shared.js";
 import { withCaptions } from "../ai-captions.js";
-import type { AiModelInfo, AiProvider, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
+import type { AiModelInfo, AiOutputImage, AiProvider, AiRaster, AiReadContext, AiRequest, AiResult, AiRunContext } from "../types.js";
 import { chooseSize } from "./openai-util.js";
 
 export interface OpenAiOptions {
@@ -35,6 +35,7 @@ const TIERS = [
 /** Further `image[]` parts on /images/edits (the mask applies to the first); a create with pictures goes there too. */
 const PICTURES: AiModelInfo["attachments"] = {
   max: { create: 4, layer: 4, selection: 4 },
+  as: { all: "Reference" },
   note: "Pictures can't be used here.",
 };
 
@@ -77,7 +78,7 @@ const info = (s: Seed, billed?: string): AiModelInfo => ({
   transparency: s.transparent ? "native" : "none",
   palette: "hint",
   maxPromptLength: 1000,
-  ...(isGpt(s.id) && { maxCount: 4, tiers: TIERS, attachments: PICTURES }),
+  ...(isGpt(s.id) && { maxCount: 4, tiers: TIERS, attachments: PICTURES, actions: [FILL_BETWEEN] }),
   ...(billed && { costHint: `Billed by ${billed}` }),
 });
 
@@ -129,21 +130,14 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
     },
 
     async run(r, ctx) {
-      if (r.action) throw fail("unsupported");
       const gpt = isGpt(r.model);
+      if (r.action === "fill-between" && gpt) return between(r, ctx);
+      if (r.action) throw fail("unsupported");
       const seed = seedOf(r.model);
       const size = gpt ? chooseSize(r.size, seed.flexible) : { width: 1024, height: 1024 };
-      const native = gpt && seed.transparent;
       // A picture's caption has no field of its own here: a line each after the prompt (the API takes 32,000 characters).
-      const prompt = withCaptions(pixelPrompt(r, !native), gpt ? r.attachments : [], 32_000);
-      const n = Math.max(1, Math.floor(r.count) || 1);
-      // GPT Image always answers in base64 and takes its own fields; other models are asked for base64.
-      const fields: Record<string, string | number> = { model: r.model, prompt, n, size: `${size.width}x${size.height}` };
-      if (gpt) {
-        fields.quality = typeof r.options?.quality === "string" ? r.options.quality : "medium";
-        if (native) fields.background = r.background === "transparent" ? "transparent" : "opaque";
-        fields.output_format = "png";
-      } else fields.response_format = "b64_json";
+      const prompt = withCaptions(pixelPrompt(r, !(gpt && seed.transparent)), gpt ? r.attachments : [], 32_000);
+      const fields = fieldsOf(r, size, prompt, Math.max(1, Math.floor(r.count) || 1));
       const o = conn(ctx.fetch);
       ctx.progress({ stage: "sending" });
 
@@ -182,6 +176,61 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
       return parse(body, r, ctx, prompt, box, size);
     },
   };
+
+  /** The form fields of one request. GPT Image always answers in base64 and takes its own fields; other models are asked for base64. */
+  function fieldsOf(r: AiRequest, size: Size, prompt: string, n: number): Record<string, string | number> {
+    const seed = seedOf(r.model);
+    const fields: Record<string, string | number> = { model: r.model, prompt, n, size: `${size.width}x${size.height}` };
+    if (isGpt(r.model)) {
+      fields.quality = typeof r.options?.quality === "string" ? r.options.quality : "medium";
+      if (seed.transparent) fields.background = r.background === "transparent" ? "transparent" : "opaque";
+      fields.output_format = "png";
+    } else fields.response_format = "b64_json";
+    return fields;
+  }
+
+  /**
+   * Fill in between: one /images/edits call per new frame, each sent the start frame, the end (an attached
+   * picture, else the next frame) and the frame made before it, all scaled and centered like an edit's source.
+   */
+  async function between(r: AiRequest, ctx: AiRunContext): Promise<AiResult> {
+    const [start, next] = r.frames ?? [];
+    const end = r.attachments?.[0]?.image ?? next;
+    if (!start || !end) throw fail("unsupported", "Fill in between needs the next frame or a picture to end on.");
+    const size = chooseSize(r.size, seedOf(r.model).flexible);
+    const fit = (img: AiRaster) => {
+      const { raster } = fitSource(img);
+      const scale = Math.max(1, Math.floor(Math.min(size.width / raster.width, size.height / raster.height)));
+      const w = raster.width * scale;
+      const h = raster.height * scale;
+      const fits = w <= size.width && h <= size.height;
+      return { raster, scale, fits, box: { x: (size.width - w) >> 1, y: (size.height - h) >> 1, width: w, height: h } };
+    };
+    const first = fit(start);
+    const n = inBetweens(r);
+    const images: AiOutputImage[] = [];
+    const said: string[] = [];
+    let tokens = 0;
+    let counted = false;
+    let prev: AiRaster | undefined;
+    for (let k = 1; k <= n; k++) {
+      ctx.progress({ stage: "sending", fraction: (k - 1) / n });
+      const prompt = betweenPrompt(r, k, n, !!prev, 32_000);
+      const form = new FormData();
+      for (const [name, value] of Object.entries(fieldsOf(r, size, prompt, 1))) form.append(name, String(value));
+      for (const [i, img] of [start, end, ...(prev ? [prev] : [])].entries()) {
+        const f = fit(img);
+        form.append("image[]", await ctx.codec.png(f.raster, f.fits ? { scale: f.scale, pad: size } : { scale: f.scale }), `frame-${i + 1}.png`);
+      }
+      const body = (await http<ImagesResponse>(conn(ctx.fetch), `${base}/images/edits`, { headers, signal: ctx.signal, form })).body;
+      const out = (await parse(body, r, ctx, prompt, first.fits ? first.box : undefined, size)).images[0]!;
+      prev = out.image instanceof Blob ? await ctx.codec.decode(out.image) : out.image;
+      images.push(out);
+      said.push(prompt);
+      if (typeof body.usage?.total_tokens === "number") (tokens += body.usage.total_tokens), (counted = true);
+    }
+    return { images, model: r.model, cost: tokenCost(counted ? tokens : undefined, `Billed by ${label}`), sentPrompt: said[0] };
+  }
 
   async function parse(
     body: ImagesResponse,

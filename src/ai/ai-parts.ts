@@ -7,8 +7,16 @@ import type { AiActionInfo } from "./types.js";
 
 type Size = { readonly width: number; readonly height: number };
 
-/** How many runs `a` takes on `frames` frames of `size`: 1 unless it declares `framesPerRun` and has more. */
-export function runParts(a: Pick<AiActionInfo, "framesPerRun" | "reference"> | null | undefined, size: Size, frames: number): number {
+/**
+ * How many runs `a` takes on `frames` frames of `size`: 1 unless it declares `framesPerRun` and has more, or
+ * makes each new frame in its own run (`perFrame`: its `frames` option, from `values` or its default).
+ */
+export function runParts(a: Pick<AiActionInfo, "framesPerRun" | "reference" | "perFrame" | "options"> | null | undefined, size: Size, frames: number,
+  values?: Readonly<Record<string, unknown>>): number {
+  if (a?.perFrame) {
+    const o = a.options?.find((x) => x.id === "frames");
+    return Math.max(1, Math.min(16, Math.round(Number(values?.frames ?? o?.default) || 1)));
+  }
   const tiers = a?.framesPerRun;
   if (!Array.isArray(tiers) || !tiers.length) return 1;
   const side = Math.max(size.width, size.height);

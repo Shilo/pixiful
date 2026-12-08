@@ -44,6 +44,7 @@ export function observeChrome(ws: Workspace): void {
       refitChrome(ws);
     });
   };
+  ws.requestChromeFrame = () => schedule(true);
   const ro = new ResizeObserver((entries) => {
     if (entries.some((e) => e.target === ws.app)) {
       pass();
@@ -108,6 +109,7 @@ export function observeChrome(ws: Workspace): void {
 }
 
 export function refitChrome(ws: Workspace): void {
+  ws.beforeRefit?.();
   // Never move the artwork under a pointer that is drawing or selecting (a selection shows its actions).
   if (ws.editor.stroking || ws.viewport.gestureActive) {
     ws.refitPending = true;

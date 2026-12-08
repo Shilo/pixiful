@@ -131,7 +131,7 @@ export function openAi(ws: Workspace, keyboard = false): void {
     notify: (m, t) => ws.notify(m, t), announce: (m) => ws.announce(m),
     dialog: (t, b, a, o) => dialog(ws, t, b, a, o), popover: (a, c, w) => Popovers.openPopover(ws, a, c, w), closePopover: () => Popovers.closePopover(ws),
     describe: (s) => s.querySelectorAll<HTMLElement>("[data-tip]").forEach(describeTip), render: () => { ws.lastOptionsKey = ""; ws.queueRender(); },
-    layout: () => ws.layoutChrome(), layoutFeedback: () => Layout.layoutFeedback(ws), crosshair: () => ws.kbdCursor,
+    layout: () => ws.layoutChrome(), beforeRefit: (f) => void (ws.beforeRefit = f), chromeFrame: () => ws.requestChromeFrame(), layoutFeedback: () => Layout.layoutFeedback(ws), crosshair: () => ws.kbdCursor,
     rail: () => ws.els.rail.querySelector<HTMLElement>(`[data-tool="${AI_TOOL.id}"]`), setShown: (on, select) => showAi(ws, on, select),
     quietLayer: (id) => void st.quietLayers.add(id), showLayers: () => ws.setPanelEnabled(LAYERS_PANEL.id, true), placeFree,
     kit: { h, tip, icon, Toast, checkerStep, paintChecker, encodePng, decodeImage },

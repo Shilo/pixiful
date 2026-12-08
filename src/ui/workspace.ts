@@ -465,6 +465,10 @@ export class Workspace {
   fittedChromeKey = "";
   /** A chrome change arrived mid-stroke or mid-gesture: refit once it ends (the next render). */
   refitPending = false;
+  /** Runs before every refit of the artwork to the chrome (the AI bar measures its room there). */
+  beforeRefit: (() => void) | null = null;
+  /** Asks for a coalesced chrome frame (layout, then refit); set by Layout.observeChrome. */
+  requestChromeFrame: () => void = () => {};
 
   layoutChrome(reconsiderLauncher = false): void {
     return Layout.layoutChrome(this, reconsiderLauncher);

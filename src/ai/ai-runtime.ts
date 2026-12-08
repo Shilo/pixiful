@@ -10,7 +10,7 @@ import type { Editor } from "../editor/editor.js";
 import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel } from "./ai-commit.js";
 import { AiError, isAiError, redact } from "./ai-error.js";
 import { runParts } from "./ai-parts.js";
-import { attachFor, picturesAlone } from "./ai-attach.js";
+import { actionPictures, attachFor, picturesAlone } from "./ai-attach.js";
 import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js";
 import type {
   AiAccount, AiActionInfo, AiActivity, AiAttachment, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence, AiKeyProviderDefinition,
@@ -55,7 +55,7 @@ export interface AiStartParams {
   count?: number;
   /** Default "document". */
   palette?: "document" | "keep";
-  /** Pictures attached beside the prompt; only what the model takes for this request is sent (ai-attach.ts), never with an action. */
+  /** Pictures attached beside the prompt; only what the model (or the action) takes for this request is sent (ai-attach.ts). */
   attachments?: readonly AiAttachment[];
 }
 
@@ -621,7 +621,7 @@ export class AiRuntime {
     if (!action && scope === "create" && Math.min(width, height) < 4) return no("too-large", "Drawing something new needs a canvas of at least 4 × 4 pixels. Make the canvas bigger first.");
     if (action?.input === "image" && !target.hasPixels) return no("empty", "There's nothing here to change. Draw something first.");
     const ed = this.editor;
-    if (action?.insert && !this.keyframes()) return no("empty", "Choose a frame that has another frame after it.");
+    if (action?.insert && !this.keyframes(this.ends(action, p.attachments))) return no("empty", "Choose a frame that has another frame after it.");
     const layer = ed.doc.layer(art ?? ed.activeLayerId);
     const modes = this.modes(scope, action?.output ?? "image", action, !!layer);
     if (!modes.length) return no("policy", "This app doesn't allow AI to change this drawing.");
@@ -644,11 +644,19 @@ export class AiRuntime {
     }));
   }
 
-  /** The active frame and the one after it (insert "between"), or undefined on the last frame. */
-  private keyframes(): string[] | undefined {
+  /**
+   * The active frame and the one after it (insert "between"), or undefined on the last frame; with an attached
+   * picture to end on (`end`), the active frame alone may be the last.
+   */
+  private keyframes(end = false): string[] | undefined {
     const ed = this.editor;
     const next = ed.doc.frames[ed.doc.frameIndex(ed.activeFrameId) + 1];
-    return next && [ed.activeFrameId, next.id];
+    return next ? [ed.activeFrameId, next.id] : end ? [ed.activeFrameId] : undefined;
+  }
+
+  /** True when `action` sends an attached picture (the frame it ends on). */
+  private ends(action: AiActionInfo, list: readonly AiAttachment[] | undefined): boolean {
+    return actionPictures(action, list ?? []).sent.length > 0;
   }
 
   /** The free guard: null when `start` would send the request. */
@@ -691,7 +699,7 @@ export class AiRuntime {
         ? { width: win.width, height: win.height, data: doc.readRect(layerId, frameId, rect, { committed: true }) }
         : { width: win.width, height: win.height, data: new Uint8ClampedArray(doc.composite(frameId).read(rect).buffer) };
     }
-    const frameIds = action?.insert ? this.keyframes() : action?.input === "frames" ? doc.frames.map((f) => f.id) : undefined;
+    const frameIds = action?.insert ? this.keyframes(this.ends(action, params.attachments)) : action?.input === "frames" ? doc.frames.map((f) => f.id) : undefined;
     const frames = frameIds?.map((id) => ({ width: win.width, height: win.height, data: doc.readRect(layerId, id, rect, { committed: true }) }));
     const opaque = (source && !hasClear(source)) || (frames && !frames.some(hasClear));
     // What a replace or "Edit all frames" would overwrite, so a Keep can tell whether the person changed it meanwhile.
@@ -704,7 +712,7 @@ export class AiRuntime {
     const colors = [...new Set((ed.paintPalette ?? doc.palette).filter((c) => c >>> 24).map((c) => toHex((c | 0xff000000) >>> 0)))];
     // A whole picture without a box goes out as a layer edit, so it gets a layer edit's options and pictures.
     const kind: AiScope = !source ? "create" : mask && model.edit === "mask" ? "selection" : "layer";
-    const attachments = action ? [] : attachFor(model, kind, !!plan.prompt, params.attachments ?? []);
+    const attachments = action ? actionPictures(action, params.attachments ?? []).sent : attachFor(model, kind, !!plan.prompt, params.attachments ?? []);
     const request: AiRequest = {
       model: model.id,
       prompt: plan.prompt,
@@ -745,7 +753,7 @@ export class AiRuntime {
       rejectAbort(fail(reason === "timeout" ? "timeout" : "cancelled", failureMessage({ code: reason === "timeout" ? "timeout" : "cancelled" }, P)));
     };
     // A run in parts (many frames) gets the time of each part.
-    const timer = setTimeout(() => abort("timeout"), (action?.timeoutMs ?? model.timeoutMs ?? DEFAULT_TIMEOUT) * runParts(action, request.size, request.frames?.length ?? 1));
+    const timer = setTimeout(() => abort("timeout"), (action?.timeoutMs ?? model.timeoutMs ?? DEFAULT_TIMEOUT) * runParts(action, request.size, request.frames?.length ?? 1, request.options));
     const onDestroy = () => abort("destroy");
     this.life.signal.addEventListener("abort", onDestroy);
     this.active = { runId, abort };
