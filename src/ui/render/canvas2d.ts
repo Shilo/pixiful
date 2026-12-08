@@ -9,6 +9,7 @@
  * the shadow blur and the checker. The first frame of a view paints those layers straight onto the
  * screen: blitting a freshly painted screen-sized canvas cost 6–15 ms in WebKit (the source is
  * rasterized and copied at the blit), twice in a cold mount, and pans paint a new view each frame.
+ * A `lean` backend (the WebGL 2 stand-in) draws every frame that way and keeps no screen-sized cache.
  * Caching the artwork too was measured: it only helps overlay-only frames, and repainting just a
  * dirty rectangle of it is not exact at fractional zoom (a clipped, scaled drawImage can sample the
  * neighbouring texel), so outside the strip path below the artwork is drawn whole.
@@ -138,6 +139,9 @@ function free(c: HTMLCanvasElement | null | undefined): void {
   if (c) c.width = c.height = 0;
 }
 
+/** A view's strip map and the canvas of its column pass. */
+type Strips = [StripMap, CanvasRenderingContext2D];
+
 export class Canvas2DBackend implements RenderBackend {
   readonly kind = "canvas2d" as const;
   readonly sharesTopCanvas = true;
@@ -172,8 +176,12 @@ export class Canvas2DBackend implements RenderBackend {
   /** Disables strip drawing (the measured fallback and the old path, for comparisons). */
   stripsEnabled = true;
   /**
-   * Draws each frame straight onto the top canvas, without the base and strip caches: set while
-   * this backend stands in for WebGL 2 until its promotion (`lifecycle.ts`), cleared if it stays.
+   * Draws every frame as a new view is drawn, straight onto the top canvas, and the strips without
+   * their `exact` cache: no screen-sized cache is allocated. Set while this backend stands in for
+   * WebGL 2 (`lifecycle.ts`), whose promotion follows within a few frames; cleared once it may draw
+   * on. Chromium on Windows keeps a freed canvas's video memory counted in the GPU process, so caches
+   * a stand-in allocated for its few frames would stay counted after the promotion
+   * (docs/research/stack-refactor/18-before-after.md, "Blank editor GPU memory").
    */
   lean = false;
 
@@ -216,43 +224,45 @@ export class Canvas2DBackend implements RenderBackend {
 
   /** Frees the strip canvases (integer zoom, zoom below 1, destroy). */
   private freeStrips(): void {
-    if (!this.exact) return;
-    this.exact.canvas.width = this.exact.canvas.height = 0;
-    this.inter!.canvas.width = this.inter!.canvas.height = 0;
+    if (!this.inter) return;
+    free(this.exact?.canvas);
+    free(this.inter.canvas);
     this.exact = this.inter = null;
     this.strips = this.stripPlan = null;
     this.artDirty = "all";
   }
 
-  /** Brings the strip-drawn artwork up to date for this view: all of it after a view change, else what changed. */
-  private updateStrips(plan: FramePlan): HTMLCanvasElement {
-    if (!this.exact) {
-      this.exact = this.makeCanvas().getContext("2d")!;
-      this.inter = this.makeCanvas().getContext("2d")!;
-    }
-    const exact = this.exact;
-    const inter = this.inter!;
+  /** The strip map of this view and the canvas of its column pass (strip-tall). */
+  private mapStrips(plan: FramePlan): Strips {
+    const inter = (this.inter ??= this.makeCanvas().getContext("2d")!);
     if (!StripMap.same(this.stripPlan, plan)) {
       const map = (this.strips = new StripMap(plan));
       this.stripPlan = plan;
       this.artDirty = "all";
       const rows = Math.max(1, map.r1 - map.r0);
-      // Resizing clears a canvas: only when the size changes (everything is redrawn then anyway).
-      if (exact.canvas.width !== plan.width || exact.canvas.height !== plan.height) {
-        exact.canvas.width = plan.width;
-        exact.canvas.height = plan.height;
-      }
       if (inter.canvas.width !== plan.width || inter.canvas.height < rows) {
         inter.canvas.width = plan.width;
         inter.canvas.height = rows;
       }
+    }
+    return [this.strips!, inter];
+  }
+
+  /** Brings the strip-drawn artwork in `exact` up to date: all of it after a view change, else what changed. */
+  private updateStrips(plan: FramePlan, [map, inter]: Strips): HTMLCanvasElement {
+    const exact = (this.exact ??= this.makeCanvas().getContext("2d")!);
+    // Resizing clears a canvas: only when the size changes (everything is redrawn then).
+    if (exact.canvas.width !== plan.width || exact.canvas.height !== plan.height) {
+      exact.canvas.width = plan.width;
+      exact.canvas.height = plan.height;
+      this.artDirty = "all";
     }
     const dirty = this.artDirty;
     if (dirty) {
       this.artDirty = null;
       const all = { x: 0, y: 0, w: plan.docWidth, h: plan.docHeight };
       if (dirty === "all") exact.clearRect(0, 0, plan.width, plan.height);
-      drawStrips(exact, this.comp, this.strips!, dirty === "all" ? all : dirty, inter, dirty !== "all");
+      drawStrips(exact, this.comp, map, dirty === "all" ? all : dirty, inter, dirty !== "all");
     }
     return exact.canvas;
   }
@@ -341,19 +351,19 @@ export class Canvas2DBackend implements RenderBackend {
 
   drawPixels(plan: FramePlan): void {
     // Fractional zoom >= 1: the artwork (and onion) in exact strips; elsewhere a scaled drawImage.
-    const strip = this.stripsEnabled && useStrips(plan);
-    if (!strip) this.freeStrips();
-    if (this.lean) return this.drawUncached(plan, strip);
-    const exactArt = strip ? this.updateStrips(plan) : null;
+    const strips = this.stripsEnabled && useStrips(plan) ? this.mapStrips(plan) : null;
+    if (!strips) this.freeStrips();
+    // Lean: the strips are drawn straight onto the screen, without the `exact` cache.
+    const exactArt = strips && !this.lean ? this.updateStrips(plan, strips) : null;
     const ctx = this.ctx;
-    if (!samePixels(this.basePlan, plan) || this.onionChanged) {
-      // A new view: painted on the screen; cached if the next frame shows it again.
-      this.paintBase(ctx, plan);
+    if (this.lean || !samePixels(this.basePlan, plan) || this.onionChanged) {
+      // A new view (or any lean frame): painted on the screen; cached if the next frame shows it again.
+      this.paintBase(ctx, plan, strips);
       this.basePlan = plan;
       this.baseCached = false;
     } else {
       if (!this.baseCached) {
-        this.paintBase(this.baseCtx, plan);
+        this.paintBase(this.baseCtx, plan, strips);
         this.baseCached = true;
       }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -364,34 +374,11 @@ export class Canvas2DBackend implements RenderBackend {
       ctx.fillStyle = v.x1 > v.x0 && v.y1 > v.y0 ? plan.theme.checkB : plan.theme.bed;
     }
     this.onionChanged = false;
-    this.paintTop(ctx, plan, exactArt);
+    this.paintTop(ctx, plan, exactArt ?? strips);
   }
 
-  /**
-   * A `lean` frame, drawn straight onto the top canvas. The base and strip caches are two
-   * screen-sized GPU surfaces, and Chromium on Windows keeps a freed canvas's video memory in the
-   * GPU process, so caches a stand-in allocated for its few frames would stay counted after the
-   * promotion (docs/research/stack-refactor/18-before-after.md, "Blank editor GPU memory").
-   */
-  private drawUncached(plan: FramePlan, strip: boolean): void {
-    let strips: [StripMap, CanvasRenderingContext2D] | null = null;
-    if (strip) {
-      const map = new StripMap(plan);
-      const inter = this.makeCanvas().getContext("2d")!;
-      inter.canvas.width = plan.width;
-      inter.canvas.height = Math.max(1, map.r1 - map.r0);
-      strips = [map, inter];
-    }
-    this.paintBase(this.ctx, plan, strips);
-    this.paintTop(this.ctx, plan, null, strips);
-    if (strips) strips[1].canvas.width = strips[1].canvas.height = 0;
-  }
-
-  /** Bed, artboard shadow, checker and onion: everything under the artwork. */
-  private paintBase(
-    ctx: CanvasRenderingContext2D, plan: FramePlan,
-    strips: [StripMap, CanvasRenderingContext2D] | null = this.strips && StripMap.same(this.stripPlan, plan) ? [this.strips, this.inter!] : null,
-  ): void {
+  /** Bed, artboard shadow, checker and onion (in `strips` when given): everything under the artwork. */
+  private paintBase(ctx: CanvasRenderingContext2D, plan: FramePlan, strips: Strips | null): void {
     const { width: W, height: H, zoom: z, panX, panY, theme } = plan;
     const dw = plan.docWidth * z;
     const dh = plan.docHeight * z;
@@ -420,23 +407,26 @@ export class Canvas2DBackend implements RenderBackend {
     }
   }
 
-  /** Artwork, pixel grid and edge hairline; `strips` draws the artwork in strips straight onto `ctx`. */
-  private paintTop(ctx: CanvasRenderingContext2D, plan: FramePlan, exactArt: HTMLCanvasElement | null, strips: [StripMap, CanvasRenderingContext2D] | null = null): void {
+  /**
+   * Artwork, pixel grid and edge hairline. `art` is the strip-drawn `exact` canvas (copied 1:1), or
+   * the strips to draw the artwork with straight onto `ctx`, or null (a scaled drawImage).
+   */
+  private paintTop(ctx: CanvasRenderingContext2D, plan: FramePlan, art: HTMLCanvasElement | Strips | null): void {
     const { width: W, height: H, zoom: z, panX, panY, theme } = plan;
     const dw = plan.docWidth * z;
     const dh = plan.docHeight * z;
     const { x0, y0, x1, y1 } = visibleArt(plan);
     if (x1 > x0 && y1 > y0) {
-      if (exactArt) {
+      if (Array.isArray(art)) drawStrips(ctx, this.comp, art[0], { x: 0, y: 0, w: plan.docWidth, h: plan.docHeight }, art[1]);
+      else if (art) {
         // The strip-drawn artwork, copied 1:1 (it is transparent outside the artwork).
         const w = Math.ceil(x1) - x0, h = Math.ceil(y1) - y0;
-        ctx.drawImage(exactArt, x0, y0, w, h, x0, y0, w, h);
-      } else if (strips) drawStrips(ctx, this.comp, strips[0], { x: 0, y: 0, w: plan.docWidth, h: plan.docHeight }, strips[1]);
-      else ctx.drawImage(this.comp, panX, panY, dw, dh);
+        ctx.drawImage(art, x0, y0, w, h, x0, y0, w, h);
+      } else ctx.drawImage(this.comp, panX, panY, dw, dh);
     }
     // Exact strips end each pixel on the device boundary the hit-testing mapping gives (the first
     // device pixel whose center is past it); the grid and the hairline follow the drawn pixels.
-    const exact = !!exactArt || !!strips;
+    const exact = !!art;
     const at = (v: number) => (exact ? Math.ceil(v - 0.5) : v);
     // Pixel grid once pixels are big enough to read individually.
     if (plan.grid) {
@@ -467,7 +457,7 @@ export class Canvas2DBackend implements RenderBackend {
     this.forget();
     this.compImage = null;
     this.freeStrips();
-    this.base.width = this.base.height = 0;
-    this.comp.width = this.comp.height = 0;
+    free(this.base);
+    free(this.comp);
   }
 }

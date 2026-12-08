@@ -486,24 +486,24 @@ describe("Canvas2DBackend underlay cache", () => {
     });
     b.resize(800, 600);
     b.lean = true;
-    for (const zoom of [8, 7.5]) {
+    for (const zoom of [8, 7.5, 7.5]) {
       log.length = 0;
       b.drawPixels(makePlan(input({ zoom })));
-      // No base or strip cache: the bed and shadow go to the screen, strips through a freed pass.
-      expect(log.some((l) => l.startsWith("base.")), `zoom ${zoom}`).toBe(false);
-      expect(log.filter((l) => l === "screen.fillRect").length, `zoom ${zoom}`).toBeGreaterThan(0);
-      expect(log.filter((l) => l.startsWith("screen.drawImage(base)")), `zoom ${zoom}`).toEqual([]);
+      // No base or `exact` cache: every frame paints the underlay on the screen, even a view seen before.
+      expect(painted(log, "screen"), `zoom ${zoom}`).toBe(1);
+      expect(log.some((l) => l.startsWith("base.") || l === "screen.drawImage(base)"), `zoom ${zoom}`).toBe(false);
     }
-    expect(made).toEqual(["off1", "base", "off3"]); // comp, base (never drawn), the lean strip pass
+    // The fractional zoom's artwork is drawn in strips (exact) through the strip-tall column pass.
+    expect(log.filter((l) => l === "screen.drawImage(off3)").length).toBeGreaterThan(0);
+    expect(made).toEqual(["off1", "base", "off3"]); // comp, base (never drawn), the column pass (kept)
     b.lean = false;
-    // No longer lean, the view is new to the cache: painted on the screen, cached on the next frame.
     log.length = 0;
     b.drawPixels(makePlan(input({ zoom: 7.5 })));
-    expect([painted(log, "screen"), painted(log, "base")]).toEqual([1, 0]);
-    log.length = 0;
-    b.drawPixels(makePlan(input({ zoom: 7.5 })));
+    // The view's second frame: cached, and the strips into a new `exact` canvas.
     expect([painted(log, "screen"), painted(log, "base")]).toEqual([0, 1]);
     expect(log).toContain("screen.drawImage(base)");
+    expect(made).toEqual(["off1", "base", "off3", "off4"]);
+    expect(log).toContain("screen.drawImage(off4)");
   });
 
   it("leaves the context as a direct paint would, for the overlays drawn next", () => {

@@ -599,6 +599,15 @@ Results: the blank WebGL 2 editor 80.1 → 69.3 MiB, the HD document 97.7 → 86
 - Single runs of a forced Canvas 2D HD editor differed by one stage-canvas buffer (4.9 MiB of live memory) between the tip and the fix, while the counter matched (72.1 and 71.8 MiB). The fix does not touch forced Canvas 2D, so this is most likely frame timing.
 - Measured on Windows only. The counter's behavior with freed memory is that of this driver and Chromium on D3D11. The dumps' sizes are allocations, which other platforms share.
 
+### Canvas 2D, round 3 consolidation
+
+The lean stand-in, the WebKit underlay rule and the Safari scratch-canvas frees now share one frame path in `canvas2d.ts`. A lean frame is a new-view frame that never caches. A gesture that puts the promotion off ends lean, so strokes on the stand-in blit the cached underlay again. Review and full tables: [17](17-render-lifecycle.md#canvas-2d-round-3-consolidation).
+
+- **Promotion.** Not later with lean, measured interleaved over 8–16 rounds in three engines. The first frame to WebGL 2, tip against this change: Chromium 15.5 / 15.6 ms; Firefox, headed, 56.4 / 57.4 (32 × 32) and 58.4 / 53.6 (256 × 256); WebKit 149.9 / 149.7 (32 × 32, 16 rounds) and 151.6 / 147.4 (256 × 256). No difference is significant. The tip without lean was not significantly faster in any engine.
+- **GPU memory** (`gpu-dump.mjs`, WebGL 2, 3 runs): blank 69.3 → 69.0 MiB, HD 78.6 → 78.0 MiB. In these runs the HD editor read 78 MiB, not the 86.8 above.
+- **HD transfer buffer.** The 16 MiB transfer buffer did not reproduce. Measured with depth-5 dumps, r2 and this change hold the same 8 MiB WebGL transfer buffer. Total transfer memory is 11.3 MiB for r2 and 13.3 for the tip and this change: one more 2 MiB buffer on the page's client, which the stand-in's 2D drawing probably accounts for. That is not a clear waste, so it is left as it is.
+- **Bench.** `mountEditor` now waits up to 10 s for the requested renderer on a timer. It used to wait 600 frames, which a headless page can run through before its idle time comes, so `--renderer webgl2` failed intermittently.
+
 ### Pointer-move dispatch
 
 **Measured regression:** a pencil move on 64 × 64 took 0.085 → 0.11 ms (ratio 1.29). The simulated phone's HD stroke took 0.42 → 0.59 ms (1.43).

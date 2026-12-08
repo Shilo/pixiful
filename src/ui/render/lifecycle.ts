@@ -191,11 +191,12 @@ export class BackendLifecycle {
     const schedule = opts.promote ?? ((fn: () => void) => requestAnimationFrame(() => browserIdle()(fn)));
     const promote = (): void => {
       if (!this.#promoting || this.#destroyed) return;
+      // The stand-in may draw on (a gesture puts the promotion off, or it is refused or parked by
+      // now): it builds its caches. Replaced by WebGL 2 below, it draws no more frames.
+      if (this.backend instanceof Canvas2DBackend) this.backend.lean = false;
       if (host.busy()) return schedule(promote);
       this.#promoting = false;
       this.#tryGpu();
-      // Not promoted (refused, or parked by now): Canvas 2D stays and builds its caches.
-      if (this.backend instanceof Canvas2DBackend) this.backend.lean = false;
       if (this.#gpuRefusal === "caveat" || this.#gpuRefusal === "unsupported") this.#gpuAllowed = false;
     };
     if ((this.#promoting = promoting && !gpu)) schedule(promote);
