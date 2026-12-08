@@ -9,7 +9,7 @@ The UX decision ([ux-decision.md](../research/ai/ux-decision.md)) and this spec 
 1. **Entry is the Generate tool, not a selection action.** §11 is replaced by ux-decision §4–5: when AI is off, one Edit-menu row ("Generate with AI…") opens setup; when AI is on, a Generate tool appears at the end of the rail (shortcut **P**) and the options bar becomes the prompt. There is no selection action in v1. The tool is visible at start-up only when the `ai` option (either form) has `ready: true` (amended by ruling 13); the app sets `ready` from its own flag after the first successful key check.
 2. **The owner asked for every PixelLab feature that fits one open document.** PixelLab exposes three models and a full action list, all as data, so the bar never grows: *Pixel art* (Fast: `create-image-pixen` and `edit-image-pixen` only, a box as the edit of its window), *Pixel art Pro Flash* (create, edit and inpaint up to 256 px, saves to the user's PixelLab gallery, stated in its description) and *Pixel art Pro* (`generate-image-v2` with many candidates, `inpaint-v3`). Actions under "More": Convert to pixel art, Remove background, Reduce colors, Clean up, Unzoom, Resize, Rotate, 8 directions (frames), Animate (frames), Match style, Edit all frames (frames in, frames out). Characters, tilesets, maps and other server-side library assets stay out. The silent Pro Flash fallback stays rejected; Pro Flash is a visible model choice.
 3. **Actions can return frames.** `AiActionInfo` carries `input` (`none` | `image` | `frames`), `prompt` (`required` | `optional` | `none`), `output` (`image` | `frames`) and `size` (`same` | `options`). Commit mode `frames` inserts the frames after the current frame (or writes into the existing frames for `input: "frames"`) in one undo step.
-4. **Keys: "Remember on this device" is checked by default** in the standalone app (UX ruling over §8.2). The owner's first rule is simplicity, and a key that disappears with the tab breaks the visible Generate tool on the next visit. The dialog states the trade-off in one line, Remove is always one click, and the origin stays single-purpose (§9.1).
+4. **Keys: "Remember on this device" is unchecked by default** in the standalone app, as in PixelDoll and pixellab-gallery (owner decision, 8 December 2026, reversing the earlier checked default). A key stays with the tab unless the person opts in, so a shared computer never keeps it by accident; the cost is pasting it again in a new tab. Remove is always one click, and the origin stays single-purpose (§9.1).
 5. **Keep after a box edit adds a layer holding only the changed pixels** (UX §6); a whole-layer edit replaces (this spec §6.1); create adds a layer.
 6. **PixelLab is wired into the app.** The owner asked for native PixelLab support and live testing with their own key, and PixelLab permits the integration (§9.3).
 7. **The AI SDK bridge type test uses local declarations** of the `ImageModelV2`–`V4` shapes copied from `@ai-sdk/provider` (Apache-2.0, credited in a comment), so no new devDependency is needed.
@@ -243,6 +243,12 @@ export interface AiModelInfo {
   readonly timeoutMs?: number;                 // default 120 000 (sync) — adapters with jobs declare 600 000
   readonly attachments?: AiAttachmentInfo;     // pictures it takes beside the prompt (7 December 2026); absent: none
   readonly tiers?: readonly AiTierInfo[];      // up to 3, cheapest first (Fast, Better, Best): the one tier control; absent: hidden
+  readonly enhance?: AiEnhanceInfo;            // Enhance prompt for this model's own requests (§4.5); absent: none
+}
+/** Enhance prompt for a model's requests (`scopes`: only these kinds; default all) or one action. */
+export interface AiEnhanceInfo {
+  readonly scopes?: readonly AiScope[];
+  readonly costHint?: string;                  // display text only, e.g. "under 0.1¢"
 }
 /** A tier runs another model of the provider (PixelLab: its models are its tiers) or this model with option values (OpenAI: quality). */
 export interface AiTierInfo {
@@ -272,6 +278,7 @@ export interface AiActionInfo {
   readonly reference?: "current";              // the current frame is the look to copy, sent back as it was
   readonly pictures?: { readonly max: number; readonly use: string; readonly as?: string }; // attached pictures it takes ("the last frame"; the chip says `as`); absent: none
   readonly perFrame?: boolean;                 // each new frame is its own paid run (its `frames` option counts them): price and timeout × that
+  readonly enhance?: AiEnhanceInfo;            // Enhance prompt for this action's words (§4.5); absent: none
 }
 export interface AiOptionInfo {
   readonly id: string; readonly label: string;
@@ -348,6 +355,11 @@ export interface AiRunContext extends AiReadContext {
   readonly codec: AiCodec;
   progress(p: AiProgress): void;
 }
+export interface AiEnhanceContext extends AiReadContext {
+  readonly codec: AiCodec;
+  readonly maxLength: number;                  // the most characters the rewrite may have (longer is trimmed by core)
+}
+export interface AiEnhanceResult { readonly prompt: string; readonly cost?: AiCost }
 
 // ───────── a connected provider ─────────
 export interface AiAccount { readonly summary?: string }  // "$24.21 credits" — shown in the key dialog
@@ -358,6 +370,8 @@ export interface AiProvider {
   verify?(ctx: AiReadContext): Promise<AiAccount | void>;
   /** The paid call. Must honor ctx.signal, cancel remote jobs on abort, never retry a submit. */
   run(request: AiRequest, ctx: AiRunContext): Promise<AiResult>;
+  /** Optional: Enhance prompt (§4.5). One short paid call that rewrites request.prompt; never makes a picture. Absent: the button hides. */
+  enhance?(request: AiRequest, ctx: AiEnhanceContext): Promise<AiEnhanceResult>;
 }
 
 // ───────── how a host or app offers a provider ─────────
@@ -484,7 +498,7 @@ Shared transport defaults (`ai-http.ts` `request()`): `mode: "cors"`, `credentia
 - **Masked edit:** Fast sends the box's window (the box plus core's margin, ≤ 256 per side) to `edit-image-pixen` without a mask, and core keeps only the box's pixels (7 December 2026: the legacy `/inpaint` was dropped so Fast is Pixen only). Better uses `inpaint-image-pro-flash` (with a picture: the picture beside the window as `context_image`) and Best `inpaint-v3` (with words and pictures: the reference edit or the redraw on the window, below), with `mask_image` (`ctx.codec.maskPng(mask, { change: "white" })`). Test fetches fail on `/inpaint`, pixflux and bitforge (the unit and end-to-end mocks). **Pro Flash is not used as a silent fallback:** it costs about 3×, saves to the user's PixelLab gallery and has a different privacy footprint.
 - **Legacy endpoints kept (PixelLab marks them LEGACY; none is deprecated in the schema or scheduled for removal):**
   - `POST /rotate`: Rotate, kept while it works. Fallback: `generate-8-rotations-v3`, keeping the one frame wanted (≤ 256, no square rule, `ceil(w·h·8/65536)` gen).
-- **Not covered, on purpose:** characters, objects and their libraries, tilesets, rooms, UI asset templates, VFX (results are download links saved to PixelLab), music and sound effects, fonts, talking GIFs and lip sync, portrait ↔ sprite (`portrait-character-pro`) and `generate-ui-v2` (niche, cost undocumented), "Improve my prompt" (`enhance_prompt` rewrites the person's words out of sight), the 8-direction `view` (the spec uses it only with `direction_images`) and API v1. See [the coverage table](../research/ai/pixellab-api.md#coverage-of-the-v2-api).
+- **Not covered, on purpose:** characters, objects and their libraries, tilesets, rooms, UI asset templates, VFX (results are download links saved to PixelLab), music and sound effects, fonts, talking GIFs and lip sync, portrait ↔ sprite (`portrait-character-pro`) and `generate-ui-v2` (niche, cost undocumented), the inline "Improve my prompt" flag (`enhance_prompt` rewrites the person's words out of sight; Enhance prompt uses the standalone enhancers and `image-to-text` instead, §4.5), the 8-direction `view` (the spec uses it only with `direction_images`) and API v1. See [the coverage table](../research/ai/pixellab-api.md#coverage-of-the-v2-api).
 - **Jobs:** detect a job by `background_job_id`, not by status code. Poll `GET /background-jobs/{id}` at 2 s, then ×1.5 up to 8 s. Report `queue_position` and `estimated_wait_seconds`, never `progress`. Read results as `last_response.images ?? [last_response.image]` as base64, **never `image_url`** (it has no CORS). Charge: the final job's `usage`.
 - **Cost:** `usage.type === "usd"` → `{ usd }`; `"generations"` → `{ units: { amount, unit: "generations" } }`. `verify` = `GET /balance`, which yields "$24.21 credits · 0 generations left". `estimate` is omitted in v1, because `/pro-flash/cost` covers only Pro Flash.
 - **Model in provenance:** a model run reports the picked model (`pixel-art`, …). An action reports the endpoint that answered (`edit-animation-v2`, `remove-background`, …), because many actions use one endpoint whatever model is picked (round 5).
@@ -572,6 +586,27 @@ export function fromAiSdkImageModel(model: AiSdkImageModelLike, info: {
   - Results come back without `fit` (core infers it). There is no progress.
   - A thrown `statusCode` maps to 400/422 `invalid`, 401 `auth`, 402 `quota`, 403 `forbidden`, 404 `unsupported`, 413 `too-large`, 429 `rate-limit` or other 5xx `unavailable`; anything else is rethrown for the runtime to classify.
   - The AI SDK's own `maxRetries` does not apply, because `doGenerate` is called directly.
+
+### 4.5 Enhance prompt (8 December 2026)
+
+A sparkles button at the end of the Generate words (also in the folded ▾ sheet) rewrites them with more detail. It is never automatic and never sends a picture run: the rewrite replaces the words in sight, as one step Ctrl+Z in the field takes back, and a notice offers Undo. Generate then sends whatever the field holds.
+
+- **Port:** the optional `AiProvider.enhance(request, ctx)`. A provider without it (a host's, the AI SDK bridge, an OpenAI-compatible `baseURL`) shows no button. `AiModelInfo.enhance` (optionally limited to `scopes`) and `AiActionInfo.enhance` say which requests it serves; the button is aria-disabled, its tip saying why, for others, with no words, with the same words it just wrote, and while a run works. The request is exactly what Generate would send (`AiRuntime.enhance` shares `start`'s guard and capture), so the provider sees the art, box, frames and pictures.
+- **Core (`AiRuntime.enhance`):** one at a time, never during a run, 60 s timeout, Esc or the button stops it (a double-click or a press within 600 ms of the start never stops it, as with Stop). Its result races the abort, as a run's does, so Stop, Esc and the timeout settle even when a provider ignores the signal or `connect` never answers. It reports to `onActivity` (`start`, `result` with `images: 0`, `error`, `cancel`, each with `enhance: true`), and its first use with a provider shows the same notice as a run ("Enhancing the words with {Provider}.", or the host's `options.notice`). A bad answer says "{Provider} didn't send back usable words. Try again.", unless the provider gave its own sentence (Gemini or OpenAI running out of room). The limit `ctx.maxLength` is the request's prompt limit (and the field's 1,000) less the caption lines a run adds. Core cleans the answer to one line (`cleanEnhanced`: no control characters, Markdown, "Prompt:" lead or wrapping quotes) and trims a longer one with `fitWords`: after the last sentence that fits, else before the last clause break, else at the last space, never inside a word (a break counts only if it keeps half the limit; CJK 。！？ end sentences and ，、；： break clauses; text with no space is cut at the last whole character, never inside a surrogate pair or grapheme). The limit never exceeds the field's 1,000 characters. Trimmed, the field shows the whole rewrite then the trimmed one (so Ctrl+Z steps through both), flashes the warning color once (no motion under reduced motion) and says "Shortened to fit N characters", whose Undo restores the whole rewrite. A rewrite that arrives after the words, the provider, model or action, the drawing, frame, layer, box, kind of request or attached pictures (or captions) changed is dropped and said so; switching to another tool stops it. Where the field or the button has focus, the rewrite goes in as one Ctrl+Z step; elsewhere it is set without taking focus (no phone keyboard opens), and the notice's Undo brings the words back. "Already enhanced" clears when the provider or model changes. Failures use the usual taxonomy (§10) without Try again.
+- **Tip:** "Sends your words to {Provider}", or "…your words and the art…" when the request carries art (an edit, an action's input, attached pictures), with the `costHint`.
+- **PixelLab (`enhanceBody` in `pixellab-util.ts`; probes on 7–8 December 2026, $0.0003–0.001 each from `usage.usd`):**
+
+  | Request | Endpoint | Sent |
+  |---|---|---|
+  | create (every tier) | `POST /v2/enhance-pixen-prompt` | `description`, `image_size` (the size fitted to the enhancer's range), `no_background` for transparent, and only the style options the person set (`outline`, `detail`, `view`, `direction`; unset facing is left out, because the enhancer invents one) |
+  | layer or box edit, Edit all frames | `POST /v2/image-to-text` | `image` (the art, the box's window, or the current frame), `prompt`: an instruction to rewrite the words as one edit describing only the change, ≤ min(limit, 450) characters |
+  | Fill in between | `POST /v2/image-to-text` | the two frames side by side (`sideBySideFrames`), an instruction to describe the motion from left to right |
+  | Make it move | `POST /v2/enhance-animation-v3-prompt` | `first_frame`, `last_frame` (an attached end picture), `action` ≤ 500, `engine` (`v3` on Fast, `pixminimax` on Better and Best), `frame_count` |
+
+  The Pixen enhancer ends a transparent create with "on a solid color background"; that clause is removed (`enhancedText`). Shown no art, it turned "add a red hat" into a whole new character, which is why edits use `image-to-text`. Cost hint "under 0.1¢" (Make it move "about 0.1¢"); the notice shows `usage.usd`.
+- **OpenAI:** `POST /v1/responses` with `gpt-6-luna` (fallback `gpt-5.6-luna` on 404), `reasoning: { effort: "none" }`, `store: false`, a system `instructions` text (`enhanceInstruction` in `ai-shared.ts`: keep the intent, add concrete detail, only the change for an edit, motion for frames, be brief, plain text within the limit), the words, and the art as `input_image` with `detail: "low"`. A `refusal` content item → refused, "OpenAI wouldn't rewrite these words." A 404 or `model_not_found` (also on a 403: a project that may not use the model) tries the next model; `status: "incomplete"` keeps only the whole sentences or clauses it got to (`wholeWords`), else "OpenAI ran out of room before it finished the words." Tokens as the cost.
+- **Gemini:** `generateContent` on `gemini-3.1-flash-lite` (fallback `gemini-3.5-flash-lite`), the same instruction as `systemInstruction`, `responseMimeType: "text/plain"`, `mediaResolution: "MEDIA_RESOLUTION_LOW"` when art is sent (the `GenerationConfig` field in ai.google.dev/api/generate-content), and no thinking setting (Flash-Lite thinks minimally by default). A block or safety finish → refused, "Gemini wouldn't rewrite these words."; `MAX_TOKENS` keeps only the whole sentences or clauses it got to, else says it ran out of room.
+- **Price (300 tokens in, 100 out):** GPT-6 Luna ≈ $0.00008, GPT-5.6 Luna ≈ $0.00018, Gemini 3.1 Flash-Lite ≈ $0.0002, 3.5 Flash-Lite ≈ $0.0003: "under 0.1¢". OpenAI and Gemini live behavior and CORS for these calls are untested (no keys).
 
 ## 5. Normalization (core, `ai-normalize.ts`)
 
@@ -706,9 +741,9 @@ el.options = { /* … */,
 
 `app/ai-storage.ts`:
 
-- `persistence: ["device", "session"]`, where `"device"` is the default (Ruling 4).
+- `persistence: ["session", "device"]`, where `"session"` is the default (Ruling 4).
 - `"session"` → `sessionStorage["pixiful:ai-key:<id>"]`. This survives the PWA's update reload in the same tab and dies with the tab.
-- `"device"` → `localStorage`, and removes the session copy. It is the checked-by-default "Remember on this device" option; unchecking it keeps the key for this tab only.
+- `"device"` → `localStorage`, and removes the session copy. It is the opt-in "Remember on this device" option, unchecked by default.
 - `getKey` checks the session copy first, then the device copy. `removeKey` clears both.
 - Preferences (`model`, `notice:<id>`, `palette`) go to `localStorage["pixiful:ai:<name>"]`. They are not secret.
 - No IndexedDB. The autosave and recovery databases never see AI data.
@@ -893,10 +928,11 @@ Target: ≤ 0.5 KiB gzip added to `mount-*.js`, measured as a before/after delta
 
 ### 12.3 Live smoke test (opt-in, never in CI)
 
-- `test/live/pixellab.live.test.ts` runs through a new `vitest.live.config.ts` and `npm run test:live`. It uses `describe.skipIf(!process.env.PIXELLAB_SECRET)`.
+- `test/live/pixellab.live.test.ts` runs through a new `vitest.live.config.ts` and `npm run test:live`. It reads `PIXELLAB_API_KEY_AGENT_DEV` from the repo-root `.env` (`test/live/agent-key.ts`, the convention shared with PixelDoll and pixellab-gallery) and skips without it.
 - Calls: `GET /balance`, one `create-image-pixen` at 32×32 (about $0.006), then one deliberately bad key whose error must not contain it.
 - It asserts a 32×32 RGBA image and that `usage` was parsed.
 - The secret is read once into a local variable. It is **never logged, never in snapshot or reporter output and never in a test title.** On failure, only `code` and `status` are printed.
+- `test/live/pixellab-enhance.live.test.ts` (same guard and rules): one Pixen enhancer call for a create and one `image-to-text` call for an edit, each under 0.1¢, asserting words and a parsed `usage.usd`.
 - An OpenAI or Gemini equivalent (`OPENAI_SECRET`, `GEMINI_SECRET`) follows the same rules. It closes the open success-path CORS question for OpenAI (§15), and must run from a real browser origin, not Node, to prove CORS.
 
 ## 13. Size plan

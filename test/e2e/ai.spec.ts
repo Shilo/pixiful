@@ -118,7 +118,7 @@ test.describe("Generate tool", () => {
     await expect(dialog).toBeHidden();
     await openGenerateRow(page);
     await expect(dialog.getByRole("radio", { name: /PixelLab/ })).toBeChecked();
-    await expect(dialog.getByRole("checkbox", { name: "Remember on this device" })).toBeChecked();
+    await expect(dialog.getByRole("checkbox", { name: "Remember on this device" })).not.toBeChecked();
     // What leaves the editor, said calmly in the dialog: saving a key accepts it.
     await expect(dialog).toContainText("Your prompt, any pictures you attach and the pixels being changed go straight from this browser to api.pixellab.ai. PixelLab bills your own account under its terms. Pixiful isn't affiliated with PixelLab.");
     await expect(dialog).toContainText("Results may also appear in your PixelLab gallery.");

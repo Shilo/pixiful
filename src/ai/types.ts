@@ -133,6 +133,20 @@ export interface AiActionInfo {
   readonly costHint?: string;
   /** Overrides the model's timeout. */
   readonly timeoutMs?: number;
+  /** The provider's `enhance` rewrites the words for this action (Enhance prompt). Absent: it doesn't. */
+  readonly enhance?: AiEnhanceInfo;
+}
+
+/**
+ * Enhance prompt: the provider's `enhance` rewrites the person's words for this kind of request, with more
+ * detail. Data, so the editor can tell before asking; the rewrite replaces the words in the field, in sight
+ * and undoable, and is never sent by itself.
+ */
+export interface AiEnhanceInfo {
+  /** On a model: the kinds of request it enhances words for (create, a box, a layer). Absent: all. Ignored on an action. */
+  readonly scopes?: readonly AiScope[];
+  /** Display text only, for example "≈ $0.001"; never a promise. */
+  readonly costHint?: string;
 }
 
 export interface AiModelInfo {
@@ -174,6 +188,8 @@ export interface AiModelInfo {
    * as one choice. Absent: no tier control.
    */
   readonly tiers?: readonly AiTierInfo[];
+  /** The provider's `enhance` rewrites the words of this model's own requests (no action). Absent: it doesn't. */
+  readonly enhance?: AiEnhanceInfo;
 }
 
 /**
@@ -302,6 +318,13 @@ export interface AiResult {
   readonly sentPrompt?: string;
 }
 
+/** What `AiProvider.enhance` answers: the person's words, rewritten. */
+export interface AiEnhanceResult {
+  /** Plain text; core makes it one line, drops wrapping quotes and shortens it to `ctx.maxLength` at a sentence, clause or word. */
+  readonly prompt: string;
+  readonly cost?: AiCost;
+}
+
 export interface AiProgress {
   readonly stage: "sending" | "queued" | "running" | "receiving";
   readonly queuePosition?: number;
@@ -339,6 +362,13 @@ export interface AiReadContext {
   readonly fetch: typeof fetch;
 }
 
+/** What the runtime passes to `enhance`: the read context plus the codec (to send a frame as a picture). */
+export interface AiEnhanceContext extends AiReadContext {
+  readonly codec: AiCodec;
+  /** The most characters the rewrite may have (the request's limit, less room for caption lines): ask for no more. Core shortens a longer one. */
+  readonly maxLength: number;
+}
+
 /** What the runtime passes to `run`: the read context plus the codec and progress. */
 export interface AiRunContext extends AiReadContext {
   readonly codec: AiCodec;
@@ -359,6 +389,14 @@ export interface AiProvider {
   verify?(ctx: AiReadContext): Promise<AiAccount | void>;
   /** The paid call. Must honor ctx.signal, cancel remote jobs on abort, never retry a submit. */
   run(request: AiRequest, ctx: AiRunContext): Promise<AiResult>;
+  /**
+   * Enhance prompt (optional; without it the editor shows no Enhance button): rewrites `request.prompt` with
+   * more detail for the request `run` would get now (the same fields: model, action, size, background, options,
+   * source, frames, attachments with their captions), offered where the model or action declares `enhance`.
+   * A small paid call that must honor ctx.signal and never retry. Answer the words only: the editor puts them in
+   * the field for the person to read, change or undo, and never sends them by itself.
+   */
+  enhance?(request: AiRequest, ctx: AiEnhanceContext): Promise<AiEnhanceResult>;
 }
 
 // ───────── how a host or app offers a provider ─────────
@@ -481,10 +519,11 @@ export interface AiFailure {
 }
 
 export type AiActivity =
-  | { readonly type: "start"; readonly runId: string; readonly provider: string; readonly model: string; readonly scope: AiScope; readonly action?: string }
-  | { readonly type: "result"; readonly runId: string; readonly images: number; readonly cost?: AiCost; readonly warnings: readonly AiWarning[] }
-  | { readonly type: "error"; readonly runId: string; readonly code: AiErrorCode | AiCoreRefusal; readonly cost?: AiCost }
-  | { readonly type: "cancel"; readonly runId: string }
+  // `enhance`: the call was Enhance prompt (a rewrite of the words; its result has no images).
+  | { readonly type: "start"; readonly runId: string; readonly provider: string; readonly model: string; readonly scope: AiScope; readonly action?: string; readonly enhance?: true }
+  | { readonly type: "result"; readonly runId: string; readonly images: number; readonly cost?: AiCost; readonly warnings: readonly AiWarning[]; readonly enhance?: true }
+  | { readonly type: "error"; readonly runId: string; readonly code: AiErrorCode | AiCoreRefusal; readonly cost?: AiCost; readonly enhance?: true }
+  | { readonly type: "cancel"; readonly runId: string; readonly enhance?: true }
   | {
       readonly type: "commit";
       readonly runId: string;

@@ -1,6 +1,6 @@
 /**
  * The dialogs that drawing does not need (New, Rename, Canvas size, Shortcuts, Export and Recover
- * work) ship in a chunk of their own, so the first stroke does not wait for them. The chunk is
+ * work) and the color popover ship in a chunk of their own, so the first stroke does not wait for them. The chunk is
  * fetched once the first editor is idle after its first frame, so opening one later is as
  * synchronous as before. An open asked for before then waits for the fetch; while it loads, the
  * latest request wins, and a failed fetch is reported as a notice and retried on the next open.
@@ -60,3 +60,4 @@ export const openResizeDialog = (ws: Workspace): void => open(ws, (m) => m.openR
 export const openShortcuts = (ws: Workspace): void => open(ws, (m) => m.openShortcuts(ws));
 export const openExportDialog = (ws: Workspace): void => open(ws, (m) => m.openExportDialog(ws));
 export const openRecovery = (ws: Workspace, provider: RecoveryProvider): void => open(ws, (m) => m.openRecovery(ws, provider));
+export const openColors = (ws: Workspace, initial: "primary" | "secondary"): void => open(ws, (m) => m.openColors(ws, initial));

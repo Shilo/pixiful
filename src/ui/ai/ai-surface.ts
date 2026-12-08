@@ -14,7 +14,7 @@ import type { FitRoom } from "../fit.js";
 import type {
   AiActionInfo, AiCost, AiEditorOption, AiModelInfo, AiOptionInfo, AiOptions, AiProviderDefinition, AiRaster, AiScope, AiTierInfo,
 } from "../../ai/types.js";
-import { AiRuntime, failureMessage, STALE_DOC, type AiRunHandle, type AiRunOutcome, type AiRunProgress, type AiStartParams } from "../../ai/ai-runtime.js";
+import { AiRuntime, enhanceFor, failureMessage, fitWords, STALE_DOC, type AiEnhanceHandle, type AiRunHandle, type AiRunOutcome, type AiRunProgress, type AiStartParams } from "../../ai/ai-runtime.js";
 import { runParts } from "../../ai/ai-parts.js";
 import { NO_CHANGES } from "../../ai/ai-commit.js";
 import { blendOver } from "../../core/color.js";
@@ -117,6 +117,8 @@ const WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const SEND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>';
 /** Lucide type: "Change the words" where a phone's results bar has no room for them (round 6 QA, M4). */
 const WORDS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>';
+/** Said while Enhance prompt works, and by Generate while it waits for it. */
+const ENHANCING = "Enhancing the words… Esc stops.";
 /** How long a press on the count or a result must last to show the picture before (Before shows it at once). */
 const HOLD_MS = 350;
 /** Presses on Stop are ignored this long after a run starts (it stands where Generate was). */
@@ -319,6 +321,24 @@ class Surface implements AiSurface {
   private refused: { label: string; text: string } | null = null;
   /** Whether the prompt had words when the efforts were last matched to the pictures. */
   private wordsShown = false;
+  /** Providers whose connection has `enhance` (Enhance prompt), by id. */
+  private readonly enhancers = new Map<string, boolean>();
+  /** An Enhance prompt call in flight, and the words it rewrites. */
+  private enhancing: { handle: AiEnhanceHandle; before: string; choice: Choice; action: AiActionInfo | null; started: number; what: string; doc: object } | null = null;
+  /** The words the last Enhance prompt wrote, and for which model: enhancing them again waits until they change. */
+  private enhanced: { words: string; model: AiModelInfo } | null = null;
+  /** Enhance prompt: beside the words, at the field's end (Lucide sparkles, the wand's sparkles without the wand). */
+  private readonly enhanceBtn = h("button", {
+    type: "button", class: "icon ai-enhance", "aria-label": "Enhance prompt", hidden: true, html: icon("global"),
+    // A press keeps the words focused (and a phone's rewording open); the rewrite lands in them.
+    onmousedown: ((ev: MouseEvent) => ev.preventDefault()) as EventListener,
+    // As Stop's guard: the second click of a double-click (or a tap right after the press) never stops the rewrite it started.
+    onclick: ((ev: MouseEvent) => {
+      const e = this.enhancing;
+      if (e && (ev.detail >= 2 || performance.now() - e.started < STOP_GUARD_MS)) return;
+      void this.enhance();
+    }) as EventListener,
+  });
   /** Their tokens in the bar. */
   private readonly clips = h("span", { class: "ai-pics", role: "group", "aria-label": "Attached pictures", hidden: true });
   /** Each action's option values, kept for the session across runs and Keep (L4). */
@@ -353,6 +373,24 @@ class Surface implements AiSurface {
       role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false",
     });
     this.input.addEventListener("keydown", (ev) => {
+      // Undo of a rewrite: the browser's own step when it kept one, else this surface's (Firefox keeps none inside a
+      // shadow root, even after insertText reports success).
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "z") {
+        const step = this.wordUndo.at(-1);
+        if (step && !step.native && this.undoWords()) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          return;
+        }
+        if (step?.native) setTimeout(() => { if (this.wordUndo.at(-1) === step) this.undoWords(); });
+      }
+      if (ev.key === "Escape" && !ev.isComposing && this.enhancing) {
+        // Esc stops a rewrite before it leaves the field.
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.enhancing.handle.stop();
+        return;
+      }
       if (ev.key === "Escape" && !ev.isComposing) {
         // One Esc closes an open list and leaves the field for the canvas, never the page: the next tool letter
         // picks a tool instead of typing into a paid prompt (round 6 QA, F6). With results Enter keeps there.
@@ -381,6 +419,10 @@ class Surface implements AiSurface {
     });
     // Enter that arrives only as a line break (some on-screen keyboards) sends too; the words never hold a newline.
     this.input.addEventListener("beforeinput", (ev) => {
+      if (ev.inputType === "historyUndo" && !this.wordUndo.at(-1)?.native && this.undoWords()) {
+        ev.preventDefault();
+        return;
+      }
       if (ev.inputType === "insertFromPaste") {
         // A paste past the field's 1,000 characters is cut there: it says so (round 6 QA, low).
         const t = this.input, pasted = ev.dataTransfer?.getData("text/plain") ?? ev.data ?? "";
@@ -391,7 +433,9 @@ class Surface implements AiSurface {
       ev.preventDefault();
       if (!ev.isComposing) this.submit();
     });
-    this.input.addEventListener("input", () => {
+    this.input.addEventListener("input", (ev) => {
+      // The person's own change ends the rewrite's undo steps (the field's own undo takes over).
+      if (ev.isTrusted) this.wordUndo.length = 0;
       // Pasted lines become one: Enter sends, so a newline could never be typed.
       const t = this.input, v = t.value, one = v.replace(/\s*[\r\n]+\s*/g, " ");
       if (one !== v) {
@@ -413,7 +457,7 @@ class Surface implements AiSurface {
       if (this.problem || this.hint || (this.pics.length && !!this.input.value.trim() !== this.wordsShown)) {
         this.problem = this.hint = null;
         this.renderBar();
-      }
+      } else this.syncEnhance();
       this.syncSuggest();
     });
     this.input.addEventListener("focus", () => {
@@ -442,7 +486,7 @@ class Surface implements AiSurface {
     this.act = h("span", { class: "ai-act", role: "group", hidden: true });
     this.warn = h("span", { class: "ai-warn", role: "img", "aria-label": "Problem", hidden: true, html: WARN });
     // The separator after the tool's ▾, as in every tool's bar.
-    this.bar = h("div", { class: "ai-bar" }, h("span", { class: "sep" }), this.act, this.input, this.words, this.warn, this.clips, this.rest);
+    this.bar = h("div", { class: "ai-bar" }, h("span", { class: "sep" }), this.act, this.input, this.words, this.enhanceBtn, this.warn, this.clips, this.rest);
     // A picture pasted into the focused prompt or dropped on the bar is attached (a paste elsewhere still goes to the canvas).
     this.input.addEventListener("paste", (ev) => {
       const files = images(ev.clipboardData);
@@ -579,6 +623,7 @@ class Surface implements AiSurface {
     else {
       this.syncPlaceholder();
       this.syncSuggest();
+      this.syncEnhance();
     }
     this.syncPreview();
   }
@@ -637,6 +682,8 @@ class Surface implements AiSurface {
     const catalog = loaded.filter((x): x is { def: AiProviderDefinition; models: readonly AiModelInfo[] } => !!x && "models" in x);
     this.broken = loaded.filter((x): x is { def: AiProviderDefinition; text: string; code?: string } => !!x && "text" in x);
     this.catalog = catalog;
+    // Whether each can enhance words: a property of its connection (no network).
+    await Promise.all(catalog.map(async ({ def }) => this.enhancers.set(def.id, await rt.enhancer(def))));
     const find = (pid?: string | null, mid?: string | null): Choice | null => {
       const entry = catalog.find((c) => c.def.id === pid);
       const model = entry?.models.find((m) => m.id === mid);
@@ -908,6 +955,8 @@ class Surface implements AiSurface {
     if (!on) this.host.app.classList.remove("ai-set");
     // Undo of a Keep brings its results back only while Generate stays the tool.
     if (!on) this.kept = null;
+    // Another tool: a rewrite in flight stops (it would land in words no longer shown).
+    if (!on) this.enhancing?.handle.stop();
     for (const off of this.activeOff.splice(0)) off();
     if (on) {
       // Back in Generate: the way back is no longer needed.
@@ -963,6 +1012,14 @@ class Surface implements AiSurface {
     if (down && b && art) {
       const top = art.top + (b.y * art.height) / this.host.editor.doc.height;
       if (top < r.bottom + 2 * lh + 8 && top > r.top) max = 2;
+    }
+    // A notice with Undo (Prompt enhanced, Shortened to fit…) stays clear: the lines stop short of it.
+    const o = this.offerToast?.element;
+    if (o && !o.hidden && o.isConnected && o.offsetHeight) {
+      const n = o.getBoundingClientRect();
+      if (n.left < r.right && n.right > r.left && (down ? n.bottom > r.top : n.top < r.bottom)) {
+        max = Math.min(max, 1 + Math.floor(((down ? n.top - r.bottom : r.top - n.bottom) - 8) / lh));
+      }
     }
     // The visible page (what an on-screen keyboard leaves) bounds the extra lines.
     const vv = window.visualViewport;
@@ -1024,6 +1081,7 @@ class Surface implements AiSurface {
   }
 
   key(ev: KeyboardEvent): boolean {
+    if (this.enhancing && ev.key === "Escape") return this.enhancing.handle.stop(), true;
     if (this.phase === "results") {
       if (ev.key === "\\") return ev.repeat || this.setCompare(true), true;
       if (ev.key === "Enter") return this.keep(), true;
@@ -1143,6 +1201,8 @@ class Surface implements AiSurface {
   private async generate(again: boolean): Promise<void> {
     // One start at a time: a second Enter while the first waits (loading, the notice) does nothing.
     if (this.phase === "running" || this.starting) return;
+    // The words are being rewritten: Generate waits for them (Esc stops the rewrite).
+    if (this.enhancing) return this.host.announce(ENHANCING);
     // A provider's rate limit holds every way in (Enter, a quick action), not only Try again, until it counts down.
     const p = this.problem;
     const wait = p?.def === this.choice?.def ? this.wait(p) : 0;
@@ -1256,6 +1316,204 @@ class Surface implements AiSurface {
 
   private root(): ShadowRoot {
     return this.host.root;
+  }
+
+  // ---------------------------------------------------------------- Enhance prompt
+
+  /**
+   * Enhance prompt beside the words: shown where the provider can enhance and the words can change; usable
+   * (else aria-disabled, its tip saying why) with words in the field and a model or action that enhances them
+   * for this request. While it works it is the way to stop it. `describe`: refresh its accessible description.
+   */
+  private syncEnhance(describe = true): void {
+    const b = this.enhanceBtn, c = this.choice;
+    const show = !!this.runtime && !!c && this.enhancers.get(c.def.id) === true && !this.input.hidden
+      && (this.phase === "idle" || this.wording || !!this.enhancing);
+    b.hidden = !show;
+    if (!show || !c) return;
+    let label: string, html: string, why: string | null = null, about: string;
+    if (this.enhancing) {
+      label = "Stop enhancing";
+      html = '<span class="ai-spin" aria-hidden="true"></span>';
+      about = "The words stay as they were";
+    } else {
+      const info = enhanceFor(c.model, this.action, this.action ? undefined : this.kind(c.model));
+      // Another provider or model may enhance the same words again.
+      if (this.enhanced && this.enhanced.model !== c.model) this.enhanced = null;
+      why = !this.input.value.trim() ? "Type some words first"
+        : !info ? `${c.def.label} can't enhance the words for ${this.action ? this.action.label : "this"}`
+        : this.input.value === this.enhanced?.words && c.model === this.enhanced.model ? "Already enhanced. Change the words to enhance them again" : null;
+      label = "Enhance prompt";
+      html = icon("global");
+      // The art goes along when the request has some: an action's input, an edit, or reference pictures.
+      const art = this.action ? this.action.input !== "none" || (this.action.pictures && this.pics.length > 0)
+        : this.kind(c.model) !== "create" || this.pics.length > 0;
+      about = why ?? facts(`Sends your words${art ? " and the art" : ""} to ${c.def.label}`, info?.costHint);
+    }
+    b.setAttribute("aria-label", label);
+    if (b.dataset.html !== label) {
+      b.dataset.html = label;
+      b.innerHTML = html;
+    }
+    b.toggleAttribute("aria-busy", !!this.enhancing);
+    if (why) b.setAttribute("aria-disabled", "true");
+    else b.removeAttribute("aria-disabled");
+    b.dataset.tip = tip(label, this.enhancing ? "Esc" : undefined, about);
+    if (describe) this.host.describe(this.bar);
+  }
+
+  /** Rewrites the words with the provider's `enhance`, in place and undoable (Ctrl+Z in the field, or Undo on the notice). */
+  private async enhance(): Promise<void> {
+    if (this.enhancing) return this.enhancing.handle.stop();
+    const b = this.enhanceBtn;
+    if (b.getAttribute("aria-disabled") === "true") return this.host.announce(b.dataset.tip?.split("|")[2] ?? "");
+    const rt = this.runtime, choice = this.choice;
+    if (!rt || !choice || this.phase === "running" || this.starting) return;
+    const before = this.input.value;
+    const params = this.params(choice, before.trim());
+    // The words and pixels go to the provider, as a run's do: the same first-use notice (and the host's own).
+    this.starting = true;
+    let notice: boolean;
+    try {
+      notice = await rt.needsNotice(params.provider).catch(() => true);
+    } finally {
+      this.starting = false;
+    }
+    if (this.destroyed || !this.active || this.enhancing || this.choice !== choice || this.input.value !== before) return;
+    let handle: AiEnhanceHandle;
+    try {
+      // Never longer than the field takes.
+      handle = rt.enhance(params, { max: this.input.maxLength });
+    } catch (e) {
+      return this.fail(e, params);
+    }
+    if (notice) this.firstRunNotice(rt, params.provider, "Enhancing the words");
+    const job = this.enhancing = { handle, before, choice, action: this.action, started: performance.now(), what: this.enhanceWhat(choice), doc: this.host.editor.doc };
+    this.problem = this.hint = null;
+    this.suggest?.close();
+    this.host.announce(ENHANCING);
+    this.renderBar();
+    try {
+      const out = await handle.done;
+      if (this.enhancing !== job || this.destroyed) return;
+      this.enhancing = null;
+      this.input.readOnly = false;
+      const paid = spent(out.cost);
+      // A late rewrite for something no longer there is dropped: other words, model or action, another
+      // drawing, frame, layer, box or kind of request, or other pictures (the field is read-only meanwhile).
+      const c = this.choice;
+      if (this.input.value !== before || c?.def !== choice.def || c?.model !== choice.model || this.action !== job.action
+        || this.host.editor.doc !== job.doc || this.enhanceWhat(choice) !== job.what) {
+        this.host.notify(facts("What the words were for changed, so the rewrite was dropped", paid));
+        return;
+      }
+      // Ctrl+Z steps back only where the person is typing: elsewhere the words change without taking focus
+      // (no phone keyboard opens), and the notice's Undo brings them back.
+      const r = this.root().activeElement;
+      const typing = r === this.input || r === this.enhanceBtn;
+      if (out.full) {
+        // Too long: the whole rewrite first, then the cut one, so Ctrl+Z steps back through both.
+        const full = fitWords(out.full, this.input.maxLength);
+        this.replaceWords(full, typing);
+        this.replaceWords(out.prompt, typing);
+        this.enhanced = { words: out.prompt, model: choice.model };
+        this.flashWords();
+        this.offer(facts(`Shortened to fit ${out.max} characters`, paid), "Undo", () => this.replaceWords(full));
+        return;
+      }
+      this.replaceWords(out.prompt, typing);
+      this.enhanced = { words: out.prompt, model: choice.model };
+      // The old words come back with Ctrl+Z in the field, or here.
+      this.offer(facts("Prompt enhanced", paid), "Undo", () => this.replaceWords(before));
+    } catch (e) {
+      if (this.enhancing !== job || this.destroyed) return;
+      this.enhancing = null;
+      const f = e as { code?: string; message?: string };
+      if (f?.code === "cancelled") this.host.notify("Enhancing stopped. The words are as they were.");
+      else {
+        this.fail(e, params);
+        // Try again here would repeat a paid picture, not the rewrite: the card only says what went wrong.
+        const p = this.problem as Problem | null;
+        if (p?.fix === "retry") this.problem = { ...p, fix: undefined };
+      }
+    } finally {
+      if (this.enhancing === null && !this.destroyed) this.renderAll();
+    }
+  }
+
+  /** The field flashes the warning color once (no motion: CSS skips it under reduced motion). */
+  private flashWords(): void {
+    const t = this.input;
+    t.classList.remove("ai-cut");
+    void t.offsetWidth;
+    t.classList.add("ai-cut");
+    t.addEventListener("animationend", () => t.classList.remove("ai-cut"), { once: true });
+  }
+
+  /**
+   * What an enhance was for besides the words and model, as text to compare: the frame, layer, box, kind of
+   * request and the attached pictures with their captions and roles.
+   */
+  private enhanceWhat(choice: Choice): string {
+    const ed = this.host.editor, b = ed.selection?.bounds;
+    return JSON.stringify([ed.activeFrameId, ed.activeLayerId, b && [b.x, b.y, b.w, b.h], ed.selection ? this.picId(ed.selection) : 0, this.kind(choice.model),
+      this.pics.map((p) => [this.picId(p.image), p.note.trim(), p.role ?? ""])]);
+  }
+
+  /** A stable number for each object enhanceWhat compares by identity (a picture's pixels, the selection). */
+  private readonly picIds = new WeakMap<object, number>();
+  private picSeq = 0;
+  private picId(o: object): number {
+    let v = this.picIds.get(o);
+    if (v === undefined) this.picIds.set(o, (v = ++this.picSeq));
+    return v;
+  }
+
+  /**
+   * The words replaced in sight. `focus` (default: when the field has focus): as one step the field's own undo
+   * (Ctrl+Z) takes back, which focuses and selects it; else set directly, focus staying where it is.
+   */
+  /** Undo steps of rewrites (see replaceWords); newest last. `native`: the browser was asked to record it too. */
+  private wordUndo: { before: string; after: string; native: boolean }[] = [];
+
+  /** Steps back one rewrite set without native undo, while the field still holds it; false when there is none. */
+  private undoWords(): boolean {
+    const step = this.wordUndo.at(-1);
+    if (!step || this.input.value !== step.after) {
+      this.wordUndo.length = 0;
+      return false;
+    }
+    this.wordUndo.pop();
+    this.input.value = step.before;
+    this.input.setSelectionRange(step.before.length, step.before.length);
+    this.input.dispatchEvent(new Event("input", { bubbles: true }));
+    this.syncGrow();
+    return true;
+  }
+
+  private replaceWords(text: string, focus = this.root().activeElement === this.input): void {
+    const t = this.input;
+    const before = t.value;
+    const live = focus && this.active && t.isConnected && !t.hidden && !!t.offsetWidth;
+    let done = false;
+    if (live) {
+      this.focusQuietly();
+      t.select();
+      try {
+        done = document.execCommand("insertText", false, text) && t.value === text;
+      } catch {
+        done = false;
+      }
+    }
+    if (!done) {
+      // Set directly, the browser keeps no undo step for it: this surface keeps one (undoWords).
+      t.value = text;
+      t.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    // After the input events above, which clear older steps when trusted.
+    if (before !== text) this.wordUndo.push({ before, after: text, native: done });
+    if (live) t.setSelectionRange(text.length, text.length);
+    this.syncGrow();
   }
 
   /** `ran`: the request reached the provider (a wording tip can help); otherwise it was refused before sending. */
@@ -1496,11 +1754,11 @@ class Surface implements AiSurface {
   }
 
   /** "Generating with PixelLab. …": calm, once per provider, with its terms one click away. Shown counts as accepted. */
-  private firstRunNotice(rt: AiRuntime, def: AiProviderDefinition): void {
+  private firstRunNotice(rt: AiRuntime, def: AiProviderDefinition, doing = "Generating"): void {
     const own = this.options?.notice;
     const more = typeof own === "string" ? own : def.auth === "key" ? `Your prompt, any pictures you attach and the pixels being changed go straight to ${def.label}.` : "";
     const terms = typeof own === "string" ? undefined : def.links?.terms;
-    this.offer(`Generating with ${def.label}.${more && ` ${more}`}`, terms && "Terms", terms, 10000);
+    this.offer(`${doing} with ${def.label}.${more && ` ${more}`}`, terms && "Terms", terms, 10000);
     void rt.acceptNotice(def).catch(() => {});
   }
 
@@ -1509,7 +1767,8 @@ class Surface implements AiSurface {
    * recovery notice (the plain notice is aria-hidden).
    */
   private offer(message: string, label?: string, run?: (() => void) | string, ms = 8000): () => void {
-    const toast = this.offerToast ??= new Toast(h("div", { class: "ai-offer" }), () => this.host.layoutFeedback());
+    // Placed, then the grown words refit around it (and grow back once it goes).
+    const toast = this.offerToast ??= new Toast(h("div", { class: "ai-offer" }), () => (this.host.layoutFeedback(), this.syncGrow()));
     if (!toast.element.isConnected) this.host.feedback.prepend(toast.element);
     const act = !label || !run ? [] : [typeof run === "string" ? h("a", { href: run, target: "_blank", rel: "noopener noreferrer" }, label)
       : h("button", { type: "button", onclick: () => (toast.hide(), run()) }, label)];
@@ -2115,7 +2374,7 @@ class Surface implements AiSurface {
     const compact = this.wasCompact = this.compact();
     const narrow = this.wasNarrow = this.narrow();
     this.input.hidden = noKey || mode === "none";
-    this.input.readOnly = phase === "running";
+    this.input.readOnly = phase === "running" || !!this.enhancing;
     if (phase !== "results") this.wording = false;
     this.bar.dataset.phase = noKey ? "nokey" : this.wording ? "words" : phase;
     // A run and its results never fold into the dock's launcher: the editor keeps the bar, Stop and Keep on screen (H1), out of the popover.
@@ -2189,9 +2448,9 @@ class Surface implements AiSurface {
       // An action without words is named by what it does to the art; anything with words generates (ruling 7).
       const verb = a && this.input.hidden ? "Apply" : "Generate";
       // It can't run here: it says why instead, and stays focusable (M10, A6).
-      const why = lim?.text;
+      const why = lim?.text ?? (this.enhancing ? ENHANCING : undefined);
       const b = h("button", { type: "button", class: "primary ai-go", "aria-label": fee ? `${verb}, ${fee}${n > 1 ? `, runs in ${n} parts` : ""}` : verb,
-        ...(why && { "aria-disabled": "true", "aria-describedby": "ai-float-text" }),
+        ...(why && { "aria-disabled": "true", ...(lim && { "aria-describedby": "ai-float-text" }) }),
         onclick: () => (why ? this.host.announce(why) : void this.generate(false)), html: SEND },
       h("span", { class: "ai-label" }, verb, ...slot()));
       b.dataset.tip = tip(verb, "Enter", this.costLine());
@@ -2301,6 +2560,7 @@ class Surface implements AiSurface {
     if (this.barInPop) parts.push(...float.splice(0));
     picsMod?.renderPics(this as unknown as PicSurface, loaded && !noKey && (phase === "idle" || this.wording));
     this.rest.replaceChildren(...parts.filter((x): x is HTMLElement => !!x));
+    this.syncEnhance(false);
     this.syncFloat(float);
     if (refocus) [...this.rest.querySelectorAll<HTMLElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === refocus)?.focus({ preventScroll: true });
     this.host.describe(this.bar);
@@ -2791,7 +3051,7 @@ class Surface implements AiSurface {
   }
 
   private endWording(): void {
-    if (!this.wording || this.destroyed || this.root().activeElement === this.input) return;
+    if (!this.wording || this.destroyed || this.enhancing || this.root().activeElement === this.input) return;
     this.wording = false;
     this.renderBar();
   }
@@ -2867,6 +3127,7 @@ class Surface implements AiSurface {
 
   destroy(): void {
     this.destroyed = true;
+    this.enhancing?.handle.stop();
     clearInterval(this.timer);
     clearTimeout(this.loopTimer);
     this.barWatch?.disconnect();

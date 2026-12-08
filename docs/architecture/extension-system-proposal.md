@@ -60,7 +60,7 @@ Three conclusions follow.
 
 - Static hosting on GitHub Pages: no server, no accounts, no dynamic headers, no
   secret-holding backend (`docs/project/releasing.md`, `PRODUCT.md`).
-- No runtime dependencies; the editor chunk budget is 104 KiB gzip, first interaction
+- No runtime dependencies; the editor chunk budget is 103 KiB gzip, first interaction
   127 KiB (`docs/performance/performance-budget.md`). Extensions must cost **zero bytes
   and zero requests** when none are installed.
 - Strict CSP is a supported host configuration; the fallback path already needs

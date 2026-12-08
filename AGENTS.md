@@ -37,6 +37,7 @@ Pixiful is a free, open-source (MIT), client-only TypeScript library and standal
 
 - Checks: npm run typecheck and npm test; end-to-end tests need npm run build:app first, and npm run size needs npm run build:lib. README.md lists every suite. Skip them all for docs-only changes.
 - Give each concurrent Playwright run a free `PE_TEST_PORT_BASE` and its own results directory. Pass `--output <dir>` to Playwright. When running in the same checkout, use a reporter such as `--reporter=list` to avoid sharing the default HTML report directory.
+- Live PixelLab tests (`npm run test:live`) spend real credit and read `PIXELLAB_API_KEY_AGENT_DEV` from the git-ignored repo-root `.env`, the same name and file PixelDoll and pixellab-gallery use. Never open, print, log, screenshot or commit the key or `.env`; any helper that needs the key resolves it through `test/live/agent-key.ts`.
 - Reproduce CI-only failures against the production build with CI's operating system, Node, and Playwright browser versions when available. Match the failing test and use the logs to narrow the cause. Keep geometry and timing assertions tied to the behavior they cover.
 
 ## Deployment

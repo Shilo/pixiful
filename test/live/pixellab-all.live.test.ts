@@ -1,18 +1,19 @@
 /**
  * Every PixelLab model path and action once, through the real adapter, at the
- * smallest valid size. Opt-in twice: set PIXELLAB_SECRET and PIXELLAB_LIVE_ALL=1,
+ * smallest valid size. Opt-in twice: set PIXELLAB_API_KEY_AGENT_DEV in .env and PIXELLAB_LIVE_ALL=1,
  * then `npm run test:live`. Spent $0.63 on 6 December 2026 before the round-4
  * actions, which add about $0.45 (not yet run live); stops at $1.40.
  * STEPS=a,b runs only those steps. The key is read once and never logged; a
  * failure reports the code, status, redacted provider detail and call list.
  */
+import { agentKey } from "./agent-key.js";
 import { describe, expect, it } from "vitest";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 import type { AiMask, AiRaster, AiRequest, AiResult, AiRunContext } from "../../src/ai/types.js";
 import { BLUE_32, POTION_32, SLIME_32 } from "../unit/fixtures/ai/samples.js";
 import { decodePng, nodeCodec } from "./node-codec.js";
 
-const SECRET = process.env.PIXELLAB_SECRET ?? "";
+const SECRET = agentKey();
 const CAP = 1.4;
 const want = new Set((process.env.STEPS ?? "").split(",").filter(Boolean));
 let spent = 0;

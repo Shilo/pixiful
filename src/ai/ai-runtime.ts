@@ -10,10 +10,13 @@ import type { Editor } from "../editor/editor.js";
 import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel } from "./ai-commit.js";
 import { AiError, isAiError, redact } from "./ai-error.js";
 import { runParts } from "./ai-parts.js";
+import { fitWords, withCaptions } from "./ai-captions.js";
+
+export { fitWords };
 import { actionPictures, attachFor, picturesAlone } from "./ai-attach.js";
 import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js";
 import type {
-  AiAccount, AiActionInfo, AiActivity, AiAttachment, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence, AiKeyProviderDefinition,
+  AiAccount, AiActionInfo, AiActivity, AiEnhanceInfo, AiEnhanceResult, AiAttachment, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence, AiKeyProviderDefinition,
   AiLimits, AiMask, AiModelInfo, AiOptions, AiProgress, AiProvenance, AiProvider, AiProviderDefinition, AiRaster, AiReadContext, AiRequest,
   AiOptionInfo, AiOutputImage, AiResult, AiScope, AiWarning,
 } from "./types.js";
@@ -103,6 +106,45 @@ export interface AiRunHandle {
   stop(): void;
 }
 
+/** An Enhance prompt call: `done` resolves with the words to put in the field; `stop` aborts it. */
+export interface AiEnhanceHandle {
+  /** Rejects with an AiRuntimeFailure (plain-English message); "cancelled" after stop. */
+  readonly done: Promise<AiEnhanced>;
+  stop(): void;
+}
+
+/** A rewrite as the field takes it. */
+export interface AiEnhanced {
+  /** At most `max` characters. */
+  readonly prompt: string;
+  /** The whole rewrite, when it was longer than `max` and `prompt` is it shortened. */
+  readonly full?: string;
+  /** The most characters the words may have here (the request's limit, less room for caption lines). */
+  readonly max: number;
+  readonly cost?: AiCost;
+}
+
+/**
+ * What the provider's `enhance` declares for a request: an action's own `enhance`, else the model's for
+ * this kind of request (`scopes`); undefined where it doesn't enhance words.
+ */
+export function enhanceFor(model: AiModelInfo, action: AiActionInfo | null | undefined, kind: AiScope | undefined): AiEnhanceInfo | undefined {
+  const e = action ? action.enhance : model.enhance;
+  if (!e || typeof e !== "object") return undefined;
+  if (!action && kind && Array.isArray(e.scopes) && !e.scopes.includes(kind)) return undefined;
+  return e;
+}
+
+/** The rewrite as one line the field takes: no control characters, Markdown emphasis, "Prompt:" lead or wrapping quotes. */
+export function cleanEnhanced(text: unknown): string {
+  if (typeof text !== "string") return "";
+  let t = text.replace(CONTROL, " ").replace(/[*_`#]+/g, "").replace(/\s+/g, " ").trim();
+  t = t.replace(/^(enhanced |improved |rewritten )?prompt\s*:\s*/i, "").trim();
+  const q = /^(["'“‘])([\s\S]*)(["'”’])$/.exec(t);
+  if (q && q[2] && !/["“”]/.test(q[2])) t = q[2].trim();
+  return t;
+}
+
 export type AiCommitResult =
   | {
     ok: true; layerId: string; frameIds: readonly string[]; label: string;
@@ -159,6 +201,8 @@ const MOVED = "The layer changed since the AI started, so the result went on a n
 const SPECIFIC: readonly string[] = ["unsupported", "too-large", "invalid", "refused", "quota", "forbidden", "unavailable"];
 const KNOWN_AUTH: readonly string[] = ["key", "host", "none"];
 const DEFAULT_TIMEOUT = 120_000;
+/** Enhance prompt waits this long for the rewrite. */
+const ENHANCE_TIMEOUT = 60_000;
 const CHECK_TIMEOUT = 30_000;
 
 function fail(code: AiErrorCode | AiCoreRefusal, message: string, init: { status?: number; retryAfterMs?: number; detail?: string } = {}): AiError {
@@ -268,6 +312,8 @@ export class AiRuntime {
   private readonly records = new WeakMap<AiRunOutcome, RunRecord>();
   private readonly tidied = new WeakMap<AiProviderDefinition, AiProviderDefinition>();
   private active: { runId: string; abort(why: "stop" | "timeout" | "destroy"): void } | null = null;
+  /** An Enhance prompt call in flight. */
+  private enhancing: object | null = null;
   private seq = 0;
 
   constructor(init: AiRuntimeInit) {
@@ -665,6 +711,98 @@ export class AiRuntime {
     return "failure" in r ? r.failure : null;
   }
 
+  /** True when the provider (connected now; no network) can enhance words: it has `enhance`. */
+  async enhancer(def: AiProviderDefinition): Promise<boolean> {
+    try {
+      return typeof (await this.connect(def)).provider.enhance === "function";
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Enhance prompt: the provider's `enhance` with the request `start` would send now (the same guard and
+   * capture; nothing changes in the drawing). Never sends a run; one at a time, and not while a run works.
+   */
+  enhance(params: AiStartParams, opts: { max?: number } = {}): AiEnhanceHandle {
+    const prep = this.prepare(params);
+    if ("failure" in prep) return { done: Promise.reject(prep.failure), stop() {} };
+    const { plan } = prep;
+    const { provider: def, model, action } = params;
+    const P = def.label;
+    const no = (code: AiErrorCode | AiCoreRefusal, message: string) => ({ done: Promise.reject(fail(code, message)), stop() {} });
+    if (this.enhancing) return no("busy", failureMessage({ code: "busy" }, P));
+    const { request } = this.capture(params, plan);
+    const kind: AiScope = !request.source ? "create" : request.mask ? "selection" : "layer";
+    if (!enhanceFor(model, action, kind)) return no("unsupported", `${P} can't enhance the words for this.`);
+    // The request's limit (and the field's), less the caption lines a run adds after the words.
+    const room = withCaptions("x", request.attachments, Infinity).length - 1;
+    const max = Math.max(20, Math.min(action?.maxPromptLength ?? model.maxPromptLength ?? 1000, opts.max ?? Infinity) - (room ? room + 1 : 0));
+    const ctrl = new AbortController();
+    let why: "stop" | "timeout" | "destroy" | null = null;
+    let rejectAbort!: (e: AiError) => void;
+    // Settles on Stop, Esc, the timeout or destroy even when a provider (or its connect) never answers.
+    const aborted = new Promise<never>((_, reject) => (rejectAbort = reject));
+    aborted.catch(() => {});
+    const abort = (reason: "stop" | "timeout" | "destroy") => {
+      if (why) return;
+      why = reason;
+      ctrl.abort();
+      const code = reason === "timeout" ? "timeout" : "cancelled";
+      rejectAbort(fail(code, failureMessage({ code }, P)));
+    };
+    const timer = setTimeout(() => abort("timeout"), ENHANCE_TIMEOUT);
+    const onDestroy = () => abort("destroy");
+    this.life.signal.addEventListener("abort", onDestroy);
+    const token = {};
+    this.enhancing = token;
+    const runId = `ai-${(++this.seq).toString(36)}-${this.now().toString(36)}`;
+    this.emit({ type: "start", runId, provider: def.id, model: model.id, scope: kind, ...(action && { action: action.id }), enhance: true });
+    /** No usable words: the provider's own sentence when it gave one, else words about words (not an image). */
+    const bad = (said = "", detail?: string) => fail("bad-response", said || `${P} didn't send back usable words. Try again.`, detail ? { detail } : {});
+    let usedKey: string | null = null;
+    const work = (async (): Promise<AiEnhanced> => {
+      const c = await this.connect(def).catch((e: unknown) => {
+        throw isAiError(e) && e.code === "auth" ? e : this.failure(e, def, null, null);
+      });
+      const key = usedKey = c.key;
+      if (typeof c.provider.enhance !== "function") throw fail("unsupported", `${P} can't enhance words.`);
+      if (why) throw new DOMException("Aborted", "AbortError");
+      let out: AiEnhanceResult;
+      try {
+        out = await c.provider.enhance(request, { signal: ctrl.signal, fetch: this.fetchFn, codec: this.codec, maxLength: max });
+      } catch (e) {
+        // A provider's bad response keeps its own sentence (Gemini: it ran out of room); anything else is classified.
+        throw isAiError(e) && e.code === "bad-response" ? bad(short(redact(e.message, key)), e.detail && clip(e.detail, key)) : this.failure(e, def, key, null);
+      }
+      const full = cleanEnhanced(redact(String(out?.prompt ?? ""), key));
+      const prompt = fitWords(full, max);
+      if (!prompt) throw bad();
+      const c2 = out?.cost;
+      const cost = c2 && typeof c2 === "object" && (typeof c2.usd === "number" || (typeof c2.units?.amount === "number" && typeof c2.units.unit === "string")) ? c2 : undefined;
+      return { prompt, max, ...(prompt !== full && { full }), ...(cost && { cost }) };
+    })();
+    work.catch(() => {});
+    const done = Promise.race([work, aborted]).then(
+      (out) => {
+        if (why) throw fail(why === "timeout" ? "timeout" : "cancelled", failureMessage({ code: why === "timeout" ? "timeout" : "cancelled" }, P));
+        this.emit({ type: "result", runId, images: 0, ...(out.cost && { cost: out.cost }), warnings: [], enhance: true });
+        return out;
+      },
+      (x: unknown) => {
+        const e = why ? fail(why === "timeout" ? "timeout" : "cancelled", failureMessage({ code: why === "timeout" ? "timeout" : "cancelled" }, P))
+          : isAiError(x) ? x : fail("unavailable", failureMessage({ code: "unavailable" }, P), { detail: clip(text(x), usedKey) });
+        this.emit(e.code === "cancelled" ? { type: "cancel", runId, enhance: true } : { type: "error", runId, code: e.code, ...(e.cost && { cost: e.cost }), enhance: true });
+        throw e;
+      },
+    ).finally(() => {
+      clearTimeout(timer);
+      this.life.signal.removeEventListener("abort", onDestroy);
+      if (this.enhancing === token) this.enhancing = null;
+    });
+    return { done, stop: () => abort("stop") };
+  }
+
   // ───────── run ─────────
 
   start(params: AiStartParams, onProgress?: (p: AiRunProgress) => void): AiRunHandle {
@@ -685,23 +823,7 @@ export class AiRuntime {
     ed.setActiveLayer(plan.layerId);
     const layerId = plan.layerId;
 
-    // Capture: the only pixels that leave the editor.
-    let mask: AiMask | undefined;
-    const sel = plan.target.selection ? ed.selection : null;
-    if (sel) {
-      const data = new Uint8Array(win.width * win.height);
-      for (let y = 0; y < win.height; y++) data.set(sel.mask.subarray((win.y + y) * sel.width + win.x, (win.y + y) * sel.width + win.x + win.width), y * win.width);
-      mask = { width: win.width, height: win.height, data };
-    }
-    let source: AiRaster | undefined;
-    if (plan.needsSource) {
-      source = plan.scope === "layer"
-        ? { width: win.width, height: win.height, data: doc.readRect(layerId, frameId, rect, { committed: true }) }
-        : { width: win.width, height: win.height, data: new Uint8ClampedArray(doc.composite(frameId).read(rect).buffer) };
-    }
-    const frameIds = action?.insert ? this.keyframes(this.ends(action, params.attachments)) : action?.input === "frames" ? doc.frames.map((f) => f.id) : undefined;
-    const frames = frameIds?.map((id) => ({ width: win.width, height: win.height, data: doc.readRect(layerId, id, rect, { committed: true }) }));
-    const opaque = (source && !hasClear(source)) || (frames && !frames.some(hasClear));
+    const { request, mask, source, frames, frameIds } = this.capture(params, plan);
     // What a replace or "Edit all frames" would overwrite, so a Keep can tell whether the person changed it meanwhile.
     const before = (action?.input === "frames" && !action.insert) || this.modes(plan.scope, action?.output ?? "image", action, true).includes("replace")
       ? (frameIds ?? [frameId]).map((f, k) => pixels(frames?.[k] ?? { width: win.width, height: win.height, data: doc.readRect(layerId, f, rect, { committed: true }) }).slice())
@@ -709,26 +831,6 @@ export class AiRuntime {
     const paletteMode = params.palette ?? "document";
     // An action that keeps its own colors still gets the palette (My palette), but is never snapped to it.
     const snapMode = action?.palette === "keep" ? "keep" : paletteMode;
-    const colors = [...new Set((ed.paintPalette ?? doc.palette).filter((c) => c >>> 24).map((c) => toHex((c | 0xff000000) >>> 0)))];
-    // A whole picture without a box goes out as a layer edit, so it gets a layer edit's options and pictures.
-    const kind: AiScope = !source ? "create" : mask && model.edit === "mask" ? "selection" : "layer";
-    const attachments = action ? actionPictures(action, params.attachments ?? []).sent : attachFor(model, kind, !!plan.prompt, params.attachments ?? []);
-    const request: AiRequest = {
-      model: model.id,
-      prompt: plan.prompt,
-      ...(action && { action: action.id }),
-      size: { width: win.width, height: win.height },
-      ...(source && { source }),
-      ...(source && mask && model.edit === "mask" && { mask }),
-      ...(frames && { frames }),
-      ...(frameIds && !action?.insert && { current: frameIds.indexOf(frameId) }),
-      background: opaque ? "opaque" : "transparent",
-      // An action that keeps its own colors decides itself whether to use the palette (Reduce colors' My palette), whatever Colors says.
-      ...((paletteMode === "document" || action?.palette === "keep") && colors.length && { palette: { colors, strict: model.palette === "enforce" } }),
-      count: plan.count,
-      ...(params.options && { options: action ? params.options : this.forScope(model, kind, params.options) }),
-      ...(attachments.length && { attachments }),
-    };
     const optSize = action?.size === "options" ? { width: Number(params.options?.width) || 0, height: Number(params.options?.height) || 0 } : null;
     const size = optSize && optSize.width > 0 && optSize.height > 0 ? optSize : request.size;
     const resized = size !== request.size;
@@ -910,6 +1012,58 @@ export class AiRuntime {
       },
     );
     return { runId, done, stop: () => abort("stop") };
+  }
+
+  /**
+   * Capture: the only pixels that leave the editor, and the request a run (or Enhance prompt) sends for them.
+   * Reads the plan's layer in the active frame; changes nothing.
+   */
+  private capture(params: AiStartParams, plan: Plan) {
+    const ed = this.editor;
+    const doc = ed.doc;
+    const { model, action } = params;
+    const win = plan.target.window;
+    const rect = { x: win.x, y: win.y, w: win.width, h: win.height };
+    const frameId = ed.activeFrameId;
+    const layerId = plan.layerId;
+    let mask: AiMask | undefined;
+    const sel = plan.target.selection ? ed.selection : null;
+    if (sel) {
+      const data = new Uint8Array(win.width * win.height);
+      for (let y = 0; y < win.height; y++) data.set(sel.mask.subarray((win.y + y) * sel.width + win.x, (win.y + y) * sel.width + win.x + win.width), y * win.width);
+      mask = { width: win.width, height: win.height, data };
+    }
+    let source: AiRaster | undefined;
+    if (plan.needsSource) {
+      source = plan.scope === "layer"
+        ? { width: win.width, height: win.height, data: doc.readRect(layerId, frameId, rect, { committed: true }) }
+        : { width: win.width, height: win.height, data: new Uint8ClampedArray(doc.composite(frameId).read(rect).buffer) };
+    }
+    const frameIds = action?.insert ? this.keyframes(this.ends(action, params.attachments)) : action?.input === "frames" ? doc.frames.map((f) => f.id) : undefined;
+    const frames = frameIds?.map((id) => ({ width: win.width, height: win.height, data: doc.readRect(layerId, id, rect, { committed: true }) }));
+    const opaque = (source && !hasClear(source)) || (frames && !frames.some(hasClear));
+    const paletteMode = params.palette ?? "document";
+    const colors = [...new Set((ed.paintPalette ?? doc.palette).filter((c) => c >>> 24).map((c) => toHex((c | 0xff000000) >>> 0)))];
+    // A whole picture without a box goes out as a layer edit, so it gets a layer edit's options and pictures.
+    const kind: AiScope = !source ? "create" : mask && model.edit === "mask" ? "selection" : "layer";
+    const attachments = action ? actionPictures(action, params.attachments ?? []).sent : attachFor(model, kind, !!plan.prompt, params.attachments ?? []);
+    const request: AiRequest = {
+      model: model.id,
+      prompt: plan.prompt,
+      ...(action && { action: action.id }),
+      size: { width: win.width, height: win.height },
+      ...(source && { source }),
+      ...(source && mask && model.edit === "mask" && { mask }),
+      ...(frames && { frames }),
+      ...(frameIds && !action?.insert && { current: frameIds.indexOf(frameId) }),
+      background: opaque ? "opaque" : "transparent",
+      // An action that keeps its own colors decides itself whether to use the palette (Reduce colors' My palette), whatever Colors says.
+      ...((paletteMode === "document" || action?.palette === "keep") && colors.length && { palette: { colors, strict: model.palette === "enforce" } }),
+      count: plan.count,
+      ...(params.options && { options: action ? params.options : this.forScope(model, kind, params.options) }),
+      ...(attachments.length && { attachments }),
+    };
+    return { request, mask, source, frames, frameIds };
   }
 
   private snap(rec: RunRecord, mode: "document" | "keep"): AiCandidate[] {
