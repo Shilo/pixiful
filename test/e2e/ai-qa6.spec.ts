@@ -415,9 +415,11 @@ test.describe("Generate round 6 QA: must fix", () => {
 
 test.describe("Generate round 6 QA: the canvas tag and the working box", () => {
   /** How many canvas pixels are the (default, blue) accent: the working box's ants; the art here is black and the paper gray. */
-  const accentPixels = (page: Page) => page.evaluate(() => {
+  const accentPixels = (page: Page) => page.evaluate(async () => {
     const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-    const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+    // As the page composites it, whatever the render backend.
+    const read = (c as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray | Promise<Uint8ClampedArray>>)[Symbol.for("pixiful.readScreen")]!;
+    const d = await read(0, 0, c.width, c.height);
     let n = 0;
     for (let i = 0; i < d.length; i += 4) if (d[i + 2]! - d[i]! > 100) n++;
     return n;

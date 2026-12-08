@@ -6,7 +6,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { defaultReply, flat, mockProviders, pngBase64, prompt, setUpKey, setupDialog, type Seen } from "./ai-helpers.js";
-import { click, docToClient, drawLine, openApp, shadow } from "./helpers.js";
+import { click, docToClient, drawLine, openApp, screenAt, shadow } from "./helpers.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 import type { AiModelInfo } from "../../src/ai/types.js";
 
@@ -57,11 +57,8 @@ async function pickTier(page: Page, name: string): Promise<void> {
 /** The stage canvas's pixel over document pixel (x, y), as drawn. */
 async function shown(page: Page, x: number, y: number): Promise<number[]> {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-  return page.evaluate(([px, py]: [number, number]) => {
-    const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-    const [panX, panY, zoom] = c.dataset.view!.split(",").map(Number) as [number, number, number];
-    return [...c.getContext("2d")!.getImageData(Math.floor(panX + (px + 0.5) * zoom), Math.floor(panY + (py + 0.5) * zoom), 1, 1).data];
-  }, [x, y] as [number, number]);
+  // As the page composites it, whatever the render backend (the vector layer over a GPU canvas).
+  return screenAt(page, x, y);
 }
 
 const lastPost = (seen: Seen[]) => [...seen].reverse().find((s) => s.method === "POST")!;

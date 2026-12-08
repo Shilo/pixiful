@@ -6,7 +6,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { defaultReply, flat, generate, keyField, mockProviders, openGenerateRow, project, prompt, PROVIDERS, setUpKey, setupDialog, sprite, type Seen } from "./ai-helpers.js";
-import { docToClient, drawLine, openApp, shadow } from "./helpers.js";
+import { docToClient, drawLine, openApp, screenAt, shadow } from "./helpers.js";
 
 test.use({ serviceWorkers: "block" });
 
@@ -1090,11 +1090,8 @@ test.describe("Generate tool: the live PixelLab run", () => {
   /** The stage canvas's pixel over document pixel (x, y), as drawn (the preview included). */
   async function shown(page: Page, x: number, y: number): Promise<number[]> {
     await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-    return page.evaluate(([px, py]: [number, number]) => {
-      const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-      const [panX, panY, zoom] = c.dataset.view!.split(",").map(Number) as [number, number, number];
-      return [...c.getContext("2d")!.getImageData(Math.floor(panX + (px + 0.5) * zoom), Math.floor(panY + (py + 0.5) * zoom), 1, 1).data];
-    }, [x, y] as [number, number]);
+    // As the page composites it, whatever the render backend (the vector layer over a GPU canvas).
+    return screenAt(page, x, y);
   }
 
   const options = (page: Page) => shadow(page).getByRole("button", { name: "Tool options" }).first();
@@ -2033,11 +2030,13 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await art(page);
     const ed = shadow(page);
     // Pixels along the top edge of the art's box (x 20–29, y 2), where nothing is drawn.
-    const edge = () => page.evaluate(() => {
+    const edge = () => page.evaluate(async () => {
       const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
       const [panX, panY, zoom] = c.dataset.view!.split(",").map(Number) as [number, number, number];
       const y = Math.floor(panY + 2 * zoom);
-      return [...c.getContext("2d")!.getImageData(Math.floor(panX + 20 * zoom), y, Math.floor(9 * zoom), 1).data];
+      // As the page composites it, whatever the render backend.
+      const read = (c as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray | Promise<Uint8ClampedArray>>)[Symbol.for("pixiful.readScreen")]!;
+      return [...(await read(Math.floor(panX + 20 * zoom), y, Math.floor(9 * zoom), 1))];
     });
     // The dark half of the marching outline (the checker under it is light).
     const dark = (px: number[]) => px.some((v, i) => i % 4 === 0 && v < 110 && px[i + 1]! < 110 && px[i + 2]! < 120);
@@ -2131,12 +2130,14 @@ test.describe("Generate tool: the live PixelLab run", () => {
     await page.evaluate(async () => {
       await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
       const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-      (window as unknown as { base: Uint8ClampedArray }).base = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+      const read = (c as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray | Promise<Uint8ClampedArray>>)[Symbol.for("pixiful.readScreen")]!;
+      (window as unknown as { base: Uint8ClampedArray }).base = await read(0, 0, c.width, c.height);
     });
     const stage = () => page.evaluate(async () => {
       await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
       const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-      const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data, base = (window as unknown as { base: Uint8ClampedArray }).base;
+      const read = (c as unknown as Record<symbol, (x: number, y: number, w: number, h: number) => Uint8ClampedArray | Promise<Uint8ClampedArray>>)[Symbol.for("pixiful.readScreen")]!;
+      const d = await read(0, 0, c.width, c.height), base = (window as unknown as { base: Uint8ClampedArray }).base;
       let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
       for (let i = 0; i < d.length; i += 4) {
         if (d[i] === base[i] && d[i + 1] === base[i + 1] && d[i + 2] === base[i + 2]) continue;

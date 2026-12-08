@@ -5,7 +5,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { defaultReply, generate, mockProviders, prompt, setUpKey, sprite, type Seen } from "./ai-helpers.js";
-import { docToClient, drawLine, openApp, shadow } from "./helpers.js";
+import { docToClient, drawLine, openApp, screenAt, shadow } from "./helpers.js";
 
 test.use({ serviceWorkers: "block" });
 test.skip(({ browserName }) => browserName !== "chromium", "mocked network flows run once");
@@ -65,11 +65,8 @@ const view = (page: Page) => canvas(page).getAttribute("data-view");
 /** The stage canvas's pixel over document pixel (x, y), as drawn (the preview included). */
 async function shown(page: Page, x: number, y: number): Promise<number[]> {
   await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-  return page.evaluate(([px, py]: [number, number]) => {
-    const c = document.querySelector("pixiful-editor")!.shadowRoot!.querySelector(".stage canvas") as HTMLCanvasElement;
-    const [panX, panY, zoom] = c.dataset.view!.split(",").map(Number) as [number, number, number];
-    return [...c.getContext("2d")!.getImageData(Math.floor(panX + (px + 0.5) * zoom), Math.floor(panY + (py + 0.5) * zoom), 1, 1).data];
-  }, [x, y] as [number, number]);
+  // As the page composites it, whatever the render backend (the vector layer over a GPU canvas).
+  return screenAt(page, x, y);
 }
 
 /** A provider whose POSTs wait for `gate.open()` once `gate.hold` is set. */
