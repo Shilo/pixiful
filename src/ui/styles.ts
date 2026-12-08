@@ -327,6 +327,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .bar.lead { left: var(--pixiful-edge-l); }
 /* The top-right cluster: end bars (Close) against the edge, Quick actions left of them (layout sets the offset). */
 :is(.bar.quick-actions, .bar.end-bar) { right: calc(var(--pixiful-edge-r) + var(--pixiful-end-offset, 0px)); }
+/* Too narrow for one row: layout drops Quick actions below the end bars. */
+.bar.quick-actions { top: calc(var(--pixiful-edge-t) + var(--pixiful-end-drop, 0px)); }
 .bar.end-bar button.icon { padding: 0; flex: none; }
 /* Close is neutral at rest and shows it ends the session where it is about to be pressed. */
 @media (hover: hover) { .close-btn:hover:not(:disabled) { color: var(--pixiful-danger); } }
@@ -821,7 +823,7 @@ dialog .actions button:not(.primary) { background: var(--pixiful-fill); font-wei
   margin-inline-end: auto; color: var(--pixiful-danger); background: transparent;
   box-shadow: inset 0 0 0 1px var(--pixiful-border);
 }
-.recovery-dialog .actions button[aria-disabled="true"] { opacity: .55; cursor: default; }
+dialog .actions button[aria-disabled="true"] { opacity: .55; cursor: default; }
 @container (max-width: 360px) {
   .recovery-dialog .actions button.danger { flex: 1 0 100%; margin: 0; }
 }
@@ -999,6 +1001,7 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 .app.tiniest .bar.quick-actions .panel-shortcut { display: none; }
 /* Beside Save, Export steps back into the Main menu first, then zen mode into the Panels menu (and F). */
 .app.export-tight .bar.quick-actions .export-btn.opt { display: none; }
+.app.fit-tight .bar.quick-actions .toolbar-fit { display: none; }
 .app.zen-tight:not(.zen-mode) .bar.lead .zen-btn { display: none; }
 .save-btn { position: relative; }
 .save-btn[aria-disabled="true"] { cursor: default; }

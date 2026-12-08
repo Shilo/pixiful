@@ -244,7 +244,7 @@ export class Workspace {
     e.saveBtn = h("button", { type: "button", class: "icon primary save-btn", hidden: true, onclick: () => void FileIO.save(this) }, e.saveGlyph, e.saveIndicator);
     // When space is tight, panel shortcuts yield to the shared Panels menu.
     e.redo.classList.add("opt2");
-    e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit());
+    e.toolbarFit = iconBtn("fit", "Fit to window", tip("Fit to window", "0"), () => this.viewport.fit(), { class: "icon toolbar-fit" });
     e.toolbarFit.hidden = true;
     const quickActions = h("div", { class: "float bar quick-actions", role: "toolbar", "aria-label": QUICK_ACTIONS_PANEL.label }, e.panelsBtn, h("span", { class: "sep" }), e.exportBtn, e.toolbarFit, e.saveBtn);
     // Close sits alone in an end bar right of Quick actions, apart from Save, so it is hard to hit by mistake.
@@ -1200,6 +1200,11 @@ export class Workspace {
   get saveShown(): boolean {
     if (this.hostSaveControl) return this.hostSaveControl.visible;
     if (this.opts.saveButton === false) return false;
+    return this.canSave;
+  }
+
+  /** Whether saving is possible at all (a host session, onSave or a project download), shown or not. */
+  get canSave(): boolean {
     return !!this.editor.doc.host || !!this.opts.onSave || this.opts.projectDownload !== false;
   }
 

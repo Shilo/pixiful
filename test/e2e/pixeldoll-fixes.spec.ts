@@ -146,8 +146,8 @@ test.describe("4. host Save control and file actions", () => {
       window.__saves = 0;
       c.subscribe((e) => { if (e.type === "save-requested") window.__saves++; });`);
     const ed = page.locator("pixiful-editor");
-    // A host session shows Save by default; setSaveControl names it, or hides it.
-    await expect(ed.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+    // A host session shows Save by default (this app labels it "Save project"); setSaveControl names it, or hides it.
+    await expect(ed.getByRole("button", { name: "Save project", exact: true })).toBeVisible();
     await ctl(page, `c.setSaveControl({ visible: false }); return null;`);
     await expect(ed.locator(".save-btn")).toBeHidden();
     await ctl(page, `c.setSaveControl({ visible: true, label: "Save to Studio" }); return null;`);

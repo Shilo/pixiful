@@ -1079,6 +1079,48 @@ window.ready = true;
     expect(await page.evaluate(() => (window as unknown as { closes: number }).closes)).toBe(1);
   });
 
+  test("on a touch phone, a host session's top bars never overlap with Close shown", async ({ browser, baseURL }) => {
+    for (const width of [280, 320, 390]) {
+      const context = await browser.newContext({ baseURL, viewport: { width, height: 568 }, hasTouch: true, isMobile: true });
+      const page = await context.newPage();
+      await page.route("**/close-phone/index.html", (route) => route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%} #box{position:fixed;inset:0}</style><div id=box></div>
+<script type=module>
+import { createPixelEditor } from "/lib/index.js";
+window.el = await createPixelEditor(document.querySelector("#box"), { width: 32, height: 64, projectDownload: false, onClose() {} });
+const c = await el.getController();
+c.load({ width: 32, height: 64, layers: [{ key: "a" }], frames: [{ key: "1" }, { key: "2" }], policy: { preset: "fixed-structure" } });
+c.setHostChrome({ fitLabel: "Fit", controls: [
+  { id: "anim", kind: "select", label: "Animation", value: "walk", options: [{ value: "walk", label: "Walking cycle" }], onChange() {} },
+  { id: "facing", kind: "select", label: "Facing", value: "s", options: [{ value: "s", label: "South" }], onChange() {} }] });
+window.ready = true;
+</script>`,
+      }));
+      await page.goto("close-phone/index.html");
+      await page.waitForFunction(() => (window as unknown as { ready: boolean }).ready);
+      const editor = page.locator("pixiful-editor");
+      // The first edit adds Undo to the leading bar.
+      const canvas = (await editor.locator(".stage canvas").boundingBox())!;
+      await page.touchscreen.tap(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+      await expect(editor.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
+      await settle(page);
+      const bars = await editor.evaluate((el) => [".bar.lead", ".bar.quick-actions", ".bar.end-bar"].map((q) => {
+        const r = el.shadowRoot!.querySelector(q)!.getBoundingClientRect();
+        return { q, x0: r.left, x1: r.right, y0: r.top, y1: r.bottom };
+      }));
+      for (let i = 0; i < bars.length; i++) for (const other of bars.slice(i + 1)) {
+        const a = bars[i]!;
+        const apart = a.x1 <= other.x0 || other.x1 <= a.x0 || a.y1 <= other.y0 || other.y1 <= a.y0;
+        expect(apart, `${width}px: ${a.q} overlaps ${other.q}`).toBe(true);
+      }
+      await expect(editor.getByRole("button", { name: "Close Pixiful", exact: true })).toBeVisible();
+      await expect(editor.locator(".save-btn")).toBeVisible();
+      await context.close();
+    }
+  });
+
   test("Save shows wherever saving is possible unless turned off, and Close only with onClose", async ({ page }) => {
     await page.route("**/save-matrix/index.html", (route) => route.fulfill({
       contentType: "text/html",

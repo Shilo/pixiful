@@ -321,7 +321,7 @@ When two rows would squeeze the paper, or the dock would wrap, the dock shows on
 
 Docking checks the rectangles that intersect a panel's preferred position. Enabled panels can switch to a compact presentation as the host shrinks. Layers and Animate can use launchers that open their live controls. A scrollable controls dock provides access in hosts too short for separate docks.
 
-Measured rules, in order: side groups shed secondary buttons into the Document menu when they would collide (`tight` to `tiniest`); the options capsule slides along the top row, then shows icons only there, then drops to a second row (`ctx-below`), then shows icons only (`ctx-icons`), then collapses to one Options button (`ctx-collapsed`) on wide-but-short hosts.
+Measured rules, in order: side groups shed secondary buttons into the Document menu when they would collide (`export-tight`, then `tight` to `tiniest`, and last a host's toolbar Fit, which the zoom menu keeps, as `fit-tight`; if Close still does not fit, Quick actions drops below it at the right edge); the options capsule slides along the top row, then shows icons only there, then drops to a second row (`ctx-below`), then shows icons only (`ctx-icons`), then collapses to one Options button (`ctx-collapsed`) on wide-but-short hosts.
 
 Chrome modes for hosts: `minimal` hides the top bars (the options, rail and palette stay), `none` hides all floating chrome. [Zen mode](docs/design/zen-mode.md) (F) leaves the Main menu and Screen buttons. Hidden groups keep their docked places and return over the artwork from their edge.
 

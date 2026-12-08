@@ -36,7 +36,9 @@ export function requestClose(ws: Workspace): Promise<boolean> {
   const abort = new AbortController();
   const prompt = new Promise<boolean>((resolve) => {
     let answered = false;
+    let saving = false;
     const answer = (closed: boolean) => {
+      if (answered) return;
       answered = true;
       abort.abort();
       resolve(closed);
@@ -44,16 +46,28 @@ export function requestClose(ws: Workspace): Promise<boolean> {
       if (closed) queueMicrotask(close);
     };
     const actions: Parameters<typeof Dialogs.dialog>[3] = [
-      { label: "Don't save", danger: true, run: () => answer(true) },
+      // Not while the prompt's own save runs: closing then could drop it.
+      { label: "Don't save", danger: true, run: () => (saving ? false : answer(true)) },
       { label: "Keep editing", run: () => answer(false) },
     ];
-    // A host session always has the host's save; otherwise only where Save is offered.
-    if (ws.saveShown || ws.editor.doc.host) {
+    // Offered whenever saving is possible, even with the Save button hidden.
+    if (ws.canSave) {
       actions.push({
         label: ws.saveLabel.replaceAll("|", "/"),
         primary: true,
         run: async () => {
-          await saveForClose(ws, abort.signal);
+          const buttons = [...d.querySelectorAll<HTMLButtonElement>(".actions button")];
+          const dontSave = buttons[0]!;
+          saving = true;
+          dontSave.setAttribute("aria-disabled", "true");
+          // Focus rests on the safe action while the save runs (Enter must not hit Don't save).
+          buttons[1]!.focus();
+          try {
+            await saveForClose(ws, abort.signal);
+          } finally {
+            saving = false;
+            dontSave.removeAttribute("aria-disabled");
+          }
           answer(true);
         },
       });

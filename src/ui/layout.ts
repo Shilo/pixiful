@@ -142,7 +142,7 @@ export function chromeBounds(ws: Workspace): Box {
   return { x0: edge("l"), y0: edge("t"), x1: ws.app.clientWidth - edge("r"), y1: ws.app.clientHeight - edge("b") };
 }
 
-/** The gap between end bars and Quick actions: wider than between other groups, so they read as apart. */
+/** The gap between end bars and Quick actions: the ordinary group gutter; each end bar is its own capsule. */
 export const END_BAR_GAP = 12;
 
 /**
@@ -151,6 +151,7 @@ export const END_BAR_GAP = 12;
  * needs no layout code. A bar that is not shown takes no room.
  */
 function placeEndBars(endBars: readonly HTMLElement[], quickActions: HTMLElement): void {
+  setStyle(quickActions, "--pixiful-end-drop", null);
   let offset = 0;
   for (const bar of [...endBars, quickActions]) {
     setStyle(bar, "--pixiful-end-offset", offset ? `${offset}px` : null);
@@ -566,9 +567,16 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   // No shedding class changes an end bar's width, so one placement holds for the whole pass.
   placeEndBars(endBars, quickActions);
   // Export (top of the Main menu) steps back before Screen, which the Main menu keeps under View.
-  for (const cls of ["export-tight", "zen-tight", "tight", "tighter", "tightest", "tiniest"]) {
+  // A host's toolbar Fit goes last: the zoom menu keeps Fit.
+  for (const cls of ["export-tight", "zen-tight", "tight", "tighter", "tightest", "tiniest", "fit-tight"]) {
     if (!topEnd.some((bar) => hit(lead, bar))) break;
     app.classList.add(cls);
+  }
+  // Last resort on the narrowest hosts: Quick actions drops below the end bars, against the right edge.
+  const endHeight = Math.max(0, ...endBars.map((bar) => bar.offsetHeight));
+  if (endHeight && topEnd.some((bar) => hit(lead, bar))) {
+    setStyle(quickActions, "--pixiful-end-offset", null);
+    setStyle(quickActions, "--pixiful-end-drop", px(endHeight + gap));
   }
   const bottomOf = (...groups: HTMLElement[]) => Math.max(0, ...groups.filter((group) => group.offsetHeight).map((group) => group.getBoundingClientRect().bottom - ar.top));
   const hostBar = e.hostControls;
@@ -730,7 +738,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
 }
 
 /** The classes a layout pass decides by measuring (cleared at the start of each pass). */
-const MEASURED_CLASSES = "ctx-tight ctx-below export-tight zen-tight tight tighter tightest tiniest rail-2col ctx-icons ctx-collapsed tools-collapsed tl-compact short ctx-top".split(" ");
+const MEASURED_CLASSES = "ctx-tight ctx-below export-tight zen-tight tight tighter tightest tiniest fit-tight rail-2col ctx-icons ctx-collapsed tools-collapsed tl-compact short ctx-top".split(" ");
 
 /**
  * The chrome as a layout pass leaves it: the layout inputs, and the classes, inline style, artwork overlay and sizes

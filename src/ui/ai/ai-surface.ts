@@ -554,7 +554,7 @@ class Surface implements AiSurface {
       });
       this.placeWatch.observe(host.app);
       // The bar's room is between the top side groups: Undo and Redo joining the first group at the first edit (Keep) narrow it.
-      for (const side of host.app.querySelectorAll<HTMLElement>(":scope > .bar.lead, :scope > .bar.quick-actions")) this.placeWatch.observe(side);
+      for (const side of host.app.querySelectorAll<HTMLElement>(":scope > :is(.bar.lead, .bar.quick-actions, .bar.end-bar)")) this.placeWatch.observe(side);
       // A message coming or going in the toast lane moves them clear of it.
       this.placeWatch.observe(host.feedback);
     }
@@ -2143,12 +2143,14 @@ class Surface implements AiSurface {
   private syncRoom(): boolean {
     const app = this.host.app, bar = this.bar, ctx = bar.closest<HTMLElement>(".bar.ctx");
     const side = (sel: string) => app.querySelector<HTMLElement>(sel);
-    const lead = side(".bar.lead"), trail = side(".bar.quick-actions");
+    const lead = side(".bar.lead");
+    // The top-right cluster: Quick actions and the end bars beside them (Close stays when Quick actions are off).
+    const trails = [...app.querySelectorAll<HTMLElement>(":scope > :is(.bar.quick-actions, .bar.end-bar)")].filter((bar) => bar.offsetWidth);
     let room = "";
     if (ctx && !this.compact() && !side(".host-controls")?.offsetHeight) {
       const a = app.getBoundingClientRect();
       const l = lead?.offsetWidth ? lead.getBoundingClientRect().right : a.left;
-      const r = trail?.offsetWidth ? trail.getBoundingClientRect().left : a.right;
+      const r = trails.length ? Math.min(...trails.map((bar) => bar.getBoundingClientRect().left)) : a.right;
       room = `${Math.floor(r - l - 24 - (ctx.offsetWidth - bar.offsetWidth) - 2)}px`;
     }
     if (bar.style.getPropertyValue("--ai-room") === room) return false;

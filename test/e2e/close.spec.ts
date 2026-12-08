@@ -81,6 +81,32 @@ test.describe("closing with unsaved changes", () => {
     expect(await editor.evaluate((el) => (el as unknown as { dirty: boolean }).dirty)).toBe(false);
   });
 
+  test("a hidden Save button is still offered on close; a second close joins the open prompt", async ({ page }) => {
+    const editor = await openHost(page, `saveButton: false, onSave: () => new Promise((done) => { calls.push("save"); window.finishSave = done; })`);
+    await expect(editor.locator(".save-btn")).toBeHidden();
+    await draw(editor);
+    const close = editor.getByRole("button", { name: "Close Pixiful", exact: true });
+    await close.click();
+    const dialog = editor.getByRole("dialog", { name: "Save changes before closing?" });
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(() => calls(page)).toEqual(["save"]);
+    // Mid-save, Don't save cannot close under the save, and focus rests on Keep editing.
+    const dontSave = dialog.getByRole("button", { name: "Don't save" });
+    await expect(dontSave).toHaveAttribute("aria-disabled", "true");
+    await expect(dialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
+    await dontSave.click({ force: true });
+    expect(await calls(page)).toEqual(["save"]);
+
+    // While that save runs, another close joins the open prompt instead of stacking a second one.
+    await editor.evaluate((el) => {
+      (window as unknown as { again: Promise<boolean> }).again = (el as unknown as { requestClose(): Promise<boolean> }).requestClose();
+    });
+    await expect(editor.getByRole("dialog")).toHaveCount(1);
+    await page.evaluate(() => (window as unknown as { finishSave(): void }).finishSave());
+    expect(await page.evaluate(() => (window as unknown as { again: Promise<boolean> }).again)).toBe(true);
+    await expect.poll(() => calls(page)).toEqual(["save", "close"]);
+  });
+
   test("in a host session, Save waits for the host's acknowledgement or its failure", async ({ page }) => {
     const editor = await openHost(page, "");
     await page.evaluate(async () => {
