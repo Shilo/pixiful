@@ -756,3 +756,20 @@ test("webgl2 shows no focus ring after the app focuses the canvas at startup", a
   await page.locator("pixiful-editor").evaluate((el: HTMLElement) => el.focus());
   expect(await canvas.evaluate((c) => c.matches(":focus-visible"))).toBe(false);
 });
+
+// The canvas fills the window, so it never draws a ring, even for keyboard focus; controls keep theirs.
+test("the canvas draws no focus ring even for keyboard focus, while controls still do", async ({ page }) => {
+  await openOn(page, "webgl2");
+  const ring = (el: Element) => {
+    const s = getComputedStyle(el);
+    return { focusVisible: el.matches(":focus-visible"), ring: s.outlineStyle !== "none" || s.boxShadow !== "none" };
+  };
+  const canvas = shadow(page).locator(".stage canvas");
+  await expect(canvas).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(canvas).not.toBeFocused();
+  expect(await shadow(page).locator(":focus").evaluate(ring)).toEqual({ focusVisible: true, ring: true });
+  await page.keyboard.press("Shift+Tab");
+  await expect(canvas).toBeFocused();
+  expect(await canvas.evaluate(ring)).toEqual({ focusVisible: true, ring: false });
+});

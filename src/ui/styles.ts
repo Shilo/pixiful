@@ -291,7 +291,9 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   background-size: 100% 100%, 10px 10px;
 }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.stage canvas:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--pixiful-accent); }
+/* The canvas fills the window, so a ring on it reads as a ring around the whole app: it never
+   draws one, even for keyboard focus. Controls keep theirs. */
+.stage canvas:focus { outline: none; }
 .drop {
   position: absolute; inset: 16px; display: none; place-items: center;
   border: 2px dashed var(--pixiful-accent); border-radius: 18px;
