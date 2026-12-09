@@ -1336,6 +1336,9 @@ test.describe("native host chrome", () => {
           await expect(control).toBeInViewport({ ratio: 1 });
           await control.click({ trial: true });
           if (coarse) {
+            // Its resting size: an icon button scales as it appears and when pressed (styles.ts), and a box measured in the
+            // last frames of that animation comes out a fraction of a pixel short.
+            await control.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished.catch(() => {}))));
             const box = (await control.boundingBox())!;
             expect(box.height).toBeGreaterThanOrEqual(44);
             expect(box.width).toBeGreaterThanOrEqual(44);
