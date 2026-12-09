@@ -1,0 +1,903 @@
+{
+	"announce": {
+		"layerAdded": "레이어 추가됨",
+		"layerDeleted": "레이어 삭제됨",
+		"frameAdded": "프레임 {number} 추가됨",
+		"frameDeleted": "프레임 삭제됨",
+		"cancelled": "취소됨",
+		"pasteCancelled": "붙여넣기 취소됨",
+		"selectionPutBack": "선택 영역을 제자리에 돌려놓음",
+		"strokeCancelled": "획 취소됨",
+		"undid": "{label} 실행 취소됨",
+		"redid": "{label} 다시 실행됨",
+		"undo": "실행 취소",
+		"undoStep": "실행 취소: {label}",
+		"undoDiscard": "실행 취소: 버리기",
+		"redo": "다시 실행",
+		"redoStep": "다시 실행: {label}",
+		"zoom": "확대/축소 {zoom}",
+		"theme": {
+			"auto": "테마가 시스템 설정을 따름",
+			"light": "라이트 테마",
+			"dark": "다크 테마"
+		},
+		"background": {
+			"theme": "캔버스 배경이 테마를 따름",
+			"light": "밝은 캔버스 배경",
+			"dark": "어두운 캔버스 배경"
+		},
+		"gridOn": "픽셀 격자 켜짐",
+		"gridOff": "픽셀 격자 꺼짐"
+	},
+	"chrome": {
+		"document": "문서",
+		"mainMenu": {
+			"name": "메인 메뉴",
+			"about": "프로젝트 작업, 편집, 보기 옵션",
+			"label": "메인 메뉴: {title}",
+			"labelUnsaved": "메인 메뉴: {title} (저장하지 않은 변경 사항 있음)",
+			"aboutUnsaved": "아직 저장 안 됨 · 새로 만들기, 열기, 저장, 크기 변경",
+			"aboutSaved": "새로 만들기, 열기, 저장, 크기 변경",
+			"aboutLocked": "편집기 명령과 복구"
+		},
+		"undo": "실행 취소",
+		"redo": "다시 실행",
+		"undoStep": "{label} 실행 취소",
+		"redoStep": "{label} 다시 실행",
+		"export": {
+			"name": "내보내기",
+			"aboutDownload": "이미지 미리보기 및 다운로드",
+			"about": "그림 다운로드 또는 복사"
+		},
+		"save": {
+			"label": "저장",
+			"done": "완료",
+			"project": "프로젝트 저장",
+			"saving": "저장 중…",
+			"saved": "저장됨",
+			"failed": "저장하지 못했어요. 다시 시도하세요."
+		},
+		"close": {
+			"label": "Pixiful 닫기",
+			"saving": "저장 중… 끝나면 닫으세요.",
+			"title": "닫기 전에 변경 사항을 저장할까요?",
+			"unsaved": "“{title}”에 저장하지 않은 변경 사항이 있어요.",
+			"dontSave": "저장 안 함",
+			"keepEditing": "계속 편집",
+			"saveFailed": "저장하지 못했어요. 다시 시도하거나 저장하지 않고 닫으세요."
+		},
+		"fit": "창에 맞추기",
+		"colors": {
+			"label": "색상",
+			"swap": "{key} 키로 맞바꾸기",
+			"about": "원하는 색상을 만들고 팔레트를 편집해요",
+			"palette": "팔레트",
+			"transparent": "투명"
+		},
+		"canvas": {
+			"label": "캔버스, 가로 {width}, 세로 {height}픽셀. 화살표 키로 십자선을 옮기고 Enter로 도구를 적용해요.",
+			"role": "그리기 캔버스"
+		},
+		"startHint": {
+			"minimal": "아무 곳에나 그려 보세요",
+			"touch": "한 손가락으로 그리기 · 핀치로 확대/축소 · 두 손가락 탭으로 실행 취소",
+			"pointer": "클릭하거나 드래그해서 그리기 · 이미지를 끌어다 놓아 열기",
+			"short": "여기에 그리세요"
+		},
+		"drop": "이미지나 프로젝트를 놓아서 열기",
+		"zoom": {
+			"name": "확대/축소",
+			"about": "확대, 축소, 맞춤 또는 실제 크기로 보기",
+			"label": "확대/축소: {zoom}",
+			"in": "확대",
+			"out": "축소",
+			"fit": "맞춤",
+			"wholePixels": "정수 배율로 맞춤",
+			"actualSize": "실제 크기 (1×)",
+			"wholePixelsNoRoom": "정수 배율로 맞추려면 공간이 더 필요해요. 그림 전체를 표시해요."
+		},
+		"pointerPosition": "포인터 위치",
+		"view": "보기",
+		"workspaceControls": "작업 공간 컨트롤",
+		"theme": {
+			"auto": "시스템 설정 따르기",
+			"light": "라이트",
+			"dark": "다크"
+		},
+		"background": {
+			"theme": "테마 따르기",
+			"light": "밝게",
+			"dark": "어둡게"
+		},
+		"gridZoomIn": "확대하면 픽셀 격자가 보여요",
+		"recovery": {
+			"attention": "복구할 수 있는 작업이 있어요.",
+			"view": "복구용 사본 보기",
+			"dismiss": "복구 알림 닫기"
+		},
+		"openFailed": "이미지를 열지 못했어요.",
+		"editorName": "픽셀 편집기"
+	},
+	"colors": {
+		"title": "색상",
+		"well": "색상: 주 색상 {primary}, 보조 색상 {secondary}",
+		"transparent": "투명",
+		"done": "완료",
+		"zoom": "확대/축소",
+		"back": "색상으로 돌아가기",
+		"swap": "색상 맞바꾸기",
+		"swapTip": "두 색상 맞바꾸기",
+		"pin": "색상 창 고정",
+		"pinAbout": "그리는 동안 열려 있어요",
+		"unpin": "색상 창 고정 해제",
+		"target": {
+			"group": "편집할 색상",
+			"main": "주 색상",
+			"mainAbout": "그릴 때 쓰는 색상",
+			"mainNamed": "주 색상 {color}",
+			"second": "보조 색상",
+			"secondAbout": "오른쪽 클릭으로 그릴 때 쓰는 색상",
+			"secondNamed": "보조 색상 {color}"
+		},
+		"palette": {
+			"title": "팔레트",
+			"actions": "팔레트 작업",
+			"add": "이 색상을 팔레트에 추가",
+			"remove": "{key}+클릭하면 팔레트에서 제거돼요",
+			"transparentAbout": "그리면 지워져요",
+			"transparentTip": "그리면 지워져요. 오른쪽 클릭하면 보조 색상이 돼요",
+			"load": "팔레트 불러오기…",
+			"save": "팔레트 저장",
+			"saved": "팔레트를 저장했어요: {filename}",
+			"fromArtwork": "그림의 색상으로 바꾸기",
+			"noColors": "이미지에 아직 색상이 없어요.",
+			"restore": "기본 팔레트 복원"
+		},
+		"picker": {
+			"field": "채도와 밝기",
+			"fieldValue": "채도 {saturation}, 밝기 {brightness}",
+			"hue": "색조",
+			"opacity": "불투명도",
+			"hex": "Hex 색상",
+			"invalidHex": "올바른 Hex 색상을 입력하세요."
+		}
+	},
+	"dialog": {
+		"cancel": "취소",
+		"discard": {
+			"title": "저장하지 않은 변경 사항을 버릴까요?",
+			"body": "“{title}”에 저장하지 않은 변경 사항이 있어요.",
+			"keep": "계속 편집",
+			"confirm": "버리기"
+		},
+		"loadFailed": "이 대화 상자를 불러오지 못했어요. 연결을 확인하고 다시 시도하세요."
+	},
+	"document": {
+		"size": {
+			"label": "크기",
+			"width": "너비(픽셀)",
+			"height": "높이(픽셀)",
+			"invalid": "너비와 높이는 1~4096 사이의 정수여야 해요."
+		},
+		"new": {
+			"title": "새 그림",
+			"background": "배경",
+			"transparent": "투명",
+			"white": "흰색",
+			"secondary": "보조 색상",
+			"create": "만들기"
+		},
+		"rename": {
+			"title": "그림 이름 변경",
+			"name": "이름",
+			"note": "Pixiful에서의 이름만 바뀌어요. 이미 있는 파일의 이름은 그대로예요.",
+			"confirm": "이름 변경",
+			"empty": "그림에 이름을 지어 주세요."
+		},
+		"resize": {
+			"title": "캔버스 크기",
+			"anchor": "기준점",
+			"keep": "그림 위치",
+			"note": "그림 주위의 공간을 늘리거나 잘라내요. 픽셀 크기는 그대로예요.",
+			"apply": "적용",
+			"anchors": {
+				"nw": "왼쪽 위",
+				"n": "위",
+				"ne": "오른쪽 위",
+				"w": "왼쪽",
+				"c": "가운데",
+				"e": "오른쪽",
+				"sw": "왼쪽 아래",
+				"s": "아래",
+				"se": "오른쪽 아래"
+			}
+		},
+		"shortcuts": {
+			"title": "단축키와 제스처",
+			"done": "완료",
+			"group": {
+				"touch": "터치",
+				"tools": "도구",
+				"drawing": "그리기",
+				"selection": "선택 영역",
+				"view": "보기",
+				"layers": "레이어와 프레임",
+				"generate": "생성",
+				"file": "파일"
+			},
+			"action": {
+				"zoom": "확대/축소",
+				"moveView": "화면 이동",
+				"undo": "실행 취소",
+				"redo": "다시 실행",
+				"zen": "젠 모드",
+				"cancelStroke": "획 취소",
+				"pen": "펜",
+				"generate": "AI로 생성",
+				"moveViewHold": "화면 이동 (누르고 있기)",
+				"pickColorHold": "색상 추출 (누르고 있기)",
+				"brushSize": "브러시 크기",
+				"swapColors": "두 색상 맞바꾸기",
+				"secondColor": "보조 색상으로 그리기",
+				"shape": "직선 또는 정사각형으로 그리기",
+				"mirror": "좌우 대칭",
+				"keyboard": "키보드로 그리기",
+				"selectAll": "모두 선택",
+				"deselect": "선택 해제",
+				"selectInverse": "나머지 모두 선택",
+				"clipboard": "복사 / 잘라내기 / 붙여넣기",
+				"nudge": "조금씩 이동",
+				"place": "배치 / 취소",
+				"eraseSelection": "선택 영역 지우기",
+				"fit": "창에 맞추기",
+				"actualSize": "실제 크기",
+				"pixelGrid": "픽셀 격자",
+				"fullscreen": "전체 화면",
+				"newLayer": "새 레이어",
+				"newFrame": "새 프레임",
+				"duplicateFrame": "프레임 복제",
+				"stepFrame": "이전 / 다음 프레임",
+				"play": "재생 / 일시 정지",
+				"onion": "어니언 스킨",
+				"new": "새로 만들기",
+				"open": "열기",
+				"save": "저장",
+				"export": "내보내기"
+			},
+			"keys": {
+				"pinch": "핀치",
+				"twoFingerDrag": "두 손가락 드래그",
+				"twoFingerTap": "두 손가락 탭",
+				"threeFingerTap": "세 손가락 탭",
+				"fourFingerTap": "네 손가락 탭",
+				"secondFinger": "두 번째 손가락 대기",
+				"pen": "그려요. 손바닥은 무시돼요",
+				"rightClick": "오른쪽 클릭",
+				"drag": "{key} 드래그",
+				"arrowsThen": "화살표 키, 그다음 {key}",
+				"arrowsFast": "화살표 키 ({key} ×8)",
+				"zoom": "+ / − / 휠 / 핀치",
+				"fit": "0 / 가운데 버튼 더블 클릭"
+			}
+		}
+	},
+	"error": {
+		"canvasSize": "캔버스 크기는 1~{max} 사이의 정수여야 해요.",
+		"fileTooLarge": "파일이 너무 커서 열 수 없어요(256 MB 초과).",
+		"workerStopped": "압축 워커가 응답하지 않아요",
+		"budget": {
+			"change": {
+				"other": "이 변경에는 픽셀 메모리 {count} MB가 필요해요(한도 {limit} MB). 캔버스를 줄이거나 레이어 또는 프레임 수를 줄여 보세요."
+			},
+			"draw": {
+				"other": "이 레이어에 그리려면 픽셀 메모리 {count} MB가 필요해요(한도 {limit} MB). 캔버스를 줄이거나 레이어 또는 프레임 수를 줄여 보세요."
+			},
+			"duplicateLayer": {
+				"other": "이 레이어를 복제하려면 픽셀 메모리 {count} MB가 필요해요(한도 {limit} MB). 캔버스를 줄이거나 레이어 또는 프레임 수를 줄여 보세요."
+			},
+			"duplicateFrame": {
+				"other": "이 프레임을 복제하려면 픽셀 메모리 {count} MB가 필요해요(한도 {limit} MB). 캔버스를 줄이거나 레이어 또는 프레임 수를 줄여 보세요."
+			},
+			"resize": {
+				"other": "캔버스 크기를 바꾸려면 픽셀 메모리 {count} MB가 필요해요(한도 {limit} MB). 캔버스를 줄이거나 레이어 또는 프레임 수를 줄여 보세요."
+			},
+			"write": {
+				"other": "이 셀들을 쓰려면 픽셀 메모리 {count} MB가 필요해요(한도 {limit} MB). 캔버스를 줄이거나 레이어 또는 프레임 수를 줄여 보세요."
+			}
+		},
+		"project": {
+			"tooLarge": "프로젝트 파일이 너무 커서 열 수 없어요.",
+			"notJson": "올바른 프로젝트 파일이 아니에요(JSON이 아님).",
+			"notProject": "이 편집기로 만든 프로젝트 파일이 아니에요.",
+			"noVersion": "이 프로젝트 파일에는 올바른 형식 버전이 없어요.",
+			"newer": "이 프로젝트는 더 새로운 버전(형식 {version})으로 저장됐어요. 열려면 편집기를 업데이트하세요.",
+			"size": "프로젝트 크기는 가로세로 각각 1~{max}픽셀이어야 해요.",
+			"empty": "프로젝트에 레이어나 프레임이 없어요.",
+			"tooManyLayers": {
+				"other": "프로젝트의 레이어가 {count}개를 넘어요."
+			},
+			"tooManyFrames": {
+				"other": "프로젝트의 프레임이 {count}개를 넘어요."
+			},
+			"memory": {
+				"other": "이 프로젝트에는 픽셀 메모리 {count} MB가 필요한데, 이 편집기의 한도({limit} MB)를 넘어요."
+			},
+			"celMissing": "이 프로젝트의 셀 하나가 손상됐어요(데이터 없음).",
+			"celTwice": "프로젝트에 같은 셀이 두 번 들어 있어요.",
+			"celEncoding": "이 프로젝트의 셀 하나가 알 수 없는 인코딩을 사용해요.",
+			"celSize": "이 프로젝트의 셀 하나가 손상됐어요(예상과 다른 크기).",
+			"noDecompression": "이 브라우저에서는 프로젝트 데이터의 압축을 풀 수 없어요.",
+			"celExpands": "이 프로젝트의 셀 하나가 손상됐어요(압축을 풀면 제 크기를 넘음).",
+			"celCompressed": "이 프로젝트의 셀 하나가 손상됐어요(압축을 풀 수 없음).",
+			"celBase64": "이 프로젝트의 셀 하나가 손상됐어요(잘못된 base64)."
+		},
+		"image": {
+			"noCanvas": "이 브라우저에서는 Canvas 2D를 사용할 수 없어요.",
+			"canvasTooLarge": "이미지 크기: {width}×{height}. 캔버스 최대 크기: {max}×{max}.",
+			"http": "이미지를 불러오지 못했어요(HTTP {status}).",
+			"tooLarge": "이미지가 너무 커서 열 수 없어요(256 MB 초과).",
+			"cors": "이미지를 불러오지 못했어요. 이미지 서버가 교차 출처 접근(CORS)을 허용해야 해요. 아니면 이미지를 File 또는 Blob으로 전달하세요.",
+			"unreadable": "이 파일을 이미지로 읽지 못했어요. PNG, GIF, JPEG 또는 WebP 파일을 사용해 보세요.",
+			"empty": "이미지가 비어 있어요.",
+			"pngFailed": "PNG 인코딩에 실패했어요."
+		},
+		"gif": {
+			"noFrames": "GIF에는 프레임이 하나 이상 필요해요",
+			"tooLarge": "GIF 크기가 65535를 넘어요",
+			"failed": "GIF를 내보내지 못했어요"
+		},
+		"aseprite": {
+			"cors": "Aseprite 파일을 불러오지 못했어요. 서버가 교차 출처 접근(CORS)을 허용해야 해요. 아니면 파일을 File 또는 Blob으로 전달하세요.",
+			"http": "Aseprite 파일을 불러오지 못했어요(HTTP {status}).",
+			"cannotRead": "이 브라우저에서는 Aseprite 파일을 읽을 수 없어요(DecompressionStream 없음).",
+			"cannotWrite": "이 브라우저에서는 Aseprite 파일을 쓸 수 없어요(CompressionStream 없음).",
+			"canvasTooLarge": "스프라이트 크기: {width}×{height}. 캔버스 최대 크기: {max}×{max}.",
+			"spriteTooManyLayers": {
+				"other": "이 스프라이트의 레이어가 {count}개를 넘어요."
+			},
+			"memory": {
+				"other": "이 스프라이트에는 픽셀 메모리 {count} MB가 필요한데, 이 편집기의 한도({limit} MB)를 넘어요."
+			},
+			"notAseprite": "Aseprite 파일이 아니에요.",
+			"depth": {
+				"other": "이 Aseprite 파일은 알 수 없는 색 심도({count}비트)를 사용해요."
+			},
+			"emptyCanvas": "이 Aseprite 파일의 캔버스가 비어 있어요.",
+			"noFrames": "이 Aseprite 파일에 프레임이 없어요.",
+			"noLayers": "이 Aseprite 파일에 레이어가 없어요.",
+			"tooManyFrames": {
+				"other": "이 Aseprite 파일의 프레임이 {count}개를 넘어요."
+			},
+			"tooManyLayers": {
+				"other": "이 Aseprite 파일의 레이어가 {count}개를 넘어요."
+			},
+			"tooManyColors": "이 Aseprite 파일에 팔레트 색상이 너무 많아요.",
+			"tooManyTags": "이 Aseprite 파일에 태그가 너무 많아요.",
+			"tooManySliceKeys": "이 Aseprite 파일에 슬라이스 키가 너무 많아요.",
+			"layerKind": "이 Aseprite 파일에 알 수 없는 종류({kind})의 레이어가 있어요.",
+			"celTooLarge": "이 Aseprite 파일에 너무 큰 셀이 있어요.",
+			"tilesetTooLarge": "이 Aseprite 파일에 너무 큰 타일셋이 있어요.",
+			"chunkEndsEarly": "이 Aseprite 파일이 손상됐어요(청크가 중간에 끝남).",
+			"endsEarly": "이 Aseprite 파일이 손상됐어요(마지막 프레임 전에 끝남).",
+			"frameHeader": "이 Aseprite 파일이 손상됐어요(프레임 헤더가 잘못됨).",
+			"frameTooLarge": "이 Aseprite 파일이 손상됐어요(프레임이 파일보다 큼).",
+			"tooManyChunks": "이 Aseprite 파일이 손상됐어요(청크가 너무 많음).",
+			"chunkHeader": "이 Aseprite 파일이 손상됐어요(청크 헤더가 잘림).",
+			"chunkTooLarge": "이 Aseprite 파일이 손상됐어요(청크가 프레임보다 큼).",
+			"palette": "이 Aseprite 파일이 손상됐어요(팔레트가 잘못됨).",
+			"celTooFewPixels": "이 Aseprite 파일이 손상됐어요(셀의 픽셀이 모자람).",
+			"celCompressed": "이 Aseprite 파일이 손상됐어요(셀의 압축을 풀 수 없음)."
+		}
+	},
+	"export": {
+		"title": "내보내기",
+		"download": "다운로드",
+		"name": "이름",
+		"fileName": "파일 이름",
+		"saveAs": "저장 형식",
+		"size": "크기",
+		"host": {
+			"preparing": "이미지 준비 중…",
+			"previewAlt": "다운로드할 이미지",
+			"failed": "이미지를 준비하지 못했어요. 내보내기를 닫고 다시 시도하세요."
+		},
+		"format": {
+			"label": "형식",
+			"frame": "이 프레임의 그림 (PNG)",
+			"picture": "그림 (PNG)",
+			"animation": "애니메이션 (GIF)",
+			"sheet": "모든 프레임을 한 장에 (PNG)",
+			"project": "Pixiful 프로젝트 ({extension})",
+			"aseprite": "Aseprite 스프라이트 ({extension})"
+		},
+		"scale": {
+			"label": "배율",
+			"custom": "사용자 지정",
+			"customLabel": "사용자 지정 배율"
+		},
+		"info": {
+			"tooLarge": "너무 커서 이미지 하나로 내보낼 수 없어요",
+			"sharp": "픽셀이 선명하게 유지돼요",
+			"frames": "{columns} × {rows} 프레임",
+			"limit": "이 이미지는 최대 {max}×"
+		},
+		"copyFrame": "이 프레임 복사",
+		"copyImage": "이미지 복사",
+		"copied": "이미지를 복사했어요",
+		"copyFailed": "이미지를 복사하지 못했어요. 다운로드를 사용하세요.",
+		"encodingGif": "GIF 인코딩 중…",
+		"encodingImage": "이미지 인코딩 중…"
+	},
+	"file": {
+		"openFailed": "이 파일을 열지 못했어요.",
+		"paletteEmpty": "이 파일에는 읽을 수 있는 색상이 없어요. .hex 또는 .gpl 팔레트 파일을 사용해 보세요.",
+		"paletteLoaded": {
+			"other": "색상 {count}개를 불러왔어요"
+		},
+		"exportTooLarge": {
+			"animation": "브라우저에서 내보내기에는 너무 커요. 이 애니메이션의 최대 배율은 {max}×예요.",
+			"image": "브라우저에서 내보내기에는 너무 커요. 이 이미지의 최대 배율은 {max}×예요."
+		},
+		"alreadySaving": "이미 저장 중이에요",
+		"saveClipped": "선택 영역을 파트 안에 배치하거나 Escape 키로 취소한 뒤 저장하세요.",
+		"saved": "저장됨",
+		"saveFailed": "저장하지 못했어요. 다시 시도하세요. {reason}",
+		"copied": {
+			"floating": "떠 있는 픽셀을 복사했어요",
+			"selection": "선택 영역을 복사했어요",
+			"layerFrame": "레이어를 복사했어요(프레임 {number})",
+			"layer": "레이어를 복사했어요"
+		},
+		"pastePress": "붙여넣으려면 {shortcut} 키를 누르세요.",
+		"pasteEmpty": "클립보드에 붙여넣을 이미지가 없어요.",
+		"pasteTrims": "{width} × {height} 이미지가 캔버스를 벗어나요. 배치하면 가장자리가 잘려요.",
+		"pasteFailed": "붙여넣지 못했어요."
+	},
+	"frames": {
+		"list": "프레임",
+		"noClip": "클립 없음",
+		"clipFrames": "{clip}: 프레임",
+		"tile": "프레임 {number}",
+		"clipTile": "{clip}, {total}개 중 {position}번째: 프레임 {frame}",
+		"clipTileRepeat": "{clip}, {total}개 중 {position}번째: 프레임 {frame}, 같은 프레임: {first}",
+		"clipTileLabeled": "{clip}, {total}개 중 {position}번째 ({label}): 프레임 {frame}",
+		"clipTileLabeledRepeat": "{clip}, {total}개 중 {position}번째 ({label}): 프레임 {frame}, 같은 프레임: {first}",
+		"play": "재생",
+		"pause": "일시 정지",
+		"playing": "재생 중",
+		"stopped": "정지됨",
+		"cancel": "취소",
+		"menu": {
+			"play": "재생",
+			"pause": "일시 정지",
+			"duration": "프레임 지속 시간…",
+			"earlier": "앞으로 이동",
+			"later": "뒤로 이동"
+		},
+		"duration": {
+			"title": "프레임 지속 시간",
+			"label": "지속 시간",
+			"field": "지속 시간(밀리초)",
+			"set": "설정",
+			"range": "{min}~{max} ms 사이의 지속 시간을 입력하세요."
+		}
+	},
+	"history": {
+		"addLayer": "레이어 추가",
+		"duplicateLayer": "레이어 복제",
+		"deleteLayer": "레이어 삭제",
+		"mergeDown": "아래로 병합",
+		"reorderLayer": "레이어 순서 변경",
+		"layerProperties": "레이어 속성 변경",
+		"addFrame": "프레임 추가",
+		"duplicateFrame": "프레임 복제",
+		"deleteFrame": "프레임 삭제",
+		"reorderFrame": "프레임 순서 변경",
+		"frameDuration": "프레임 지속 시간 변경",
+		"editPalette": "팔레트 편집",
+		"resizeCanvas": "캔버스 크기 변경",
+		"crop": "자르기",
+		"move": "이동",
+		"replacePixels": "픽셀 바꾸기",
+		"edit": "편집",
+		"draw": "그리기",
+		"erase": "지우기",
+		"fill": "채우기",
+		"line": "선 그리기",
+		"rectangle": "사각형 그리기",
+		"ellipse": "타원 그리기",
+		"moveSelection": "선택 영역 이동",
+		"flipHorizontally": "좌우 뒤집기",
+		"flipVertically": "상하 뒤집기",
+		"rotate": "회전",
+		"delete": "삭제",
+		"paste": "붙여넣기",
+		"load": "불러오기",
+		"removeColor": "색상 제거",
+		"addColor": "색상 추가",
+		"paletteFromImage": "이미지에서 팔레트 만들기",
+		"resetPalette": "팔레트 초기화",
+		"loadPalette": "팔레트 불러오기",
+		"layerOpacity": "레이어 불투명도 변경",
+		"renameLayer": "레이어 이름 변경",
+		"allowDrawingOnEmptyPixels": "빈 픽셀에도 그리기 허용",
+		"drawOnlyOnExistingPixels": "기존 픽셀에만 그리기",
+		"hideLayer": "레이어 숨기기",
+		"showLayer": "레이어 표시",
+		"lockLayer": "레이어 잠금",
+		"unlockLayer": "레이어 잠금 해제",
+		"generate": "생성",
+		"generateNamed": "“{prompt}” 생성",
+		"fillInBetween": "중간 프레임 채우기"
+	},
+	"keys": {
+		"crosshair": "십자선 위치 {x}, {y}. 화살표 키로 옮기고 Enter로 도구를 적용해요.",
+		"start": "시작 위치 {x}, {y}. 옮긴 뒤 Enter를 눌러 마무리하세요.",
+		"selected": "가로 {width}, 세로 {height} 선택됨",
+		"nothingSelected": "선택한 것 없음",
+		"applied": "{x}, {y} 위치에 적용됨"
+	},
+	"language": {
+		"menu": "언어",
+		"automatic": "자동 ({language})",
+		"failed": "언어를 불러오지 못했어요: {language}. 연결을 확인하고 다시 시도하세요.",
+		"changed": "언어: {language}"
+	},
+	"layers": {
+		"name": "레이어 이름",
+		"cancel": "취소",
+		"alphaLockOn": "기존 픽셀에만 그리기 켜짐",
+		"alphaLockOff": "기존 픽셀에만 그리기 꺼짐",
+		"opacity": {
+			"label": "불투명도",
+			"slider": "레이어 불투명도",
+			"title": "레이어 불투명도",
+			"set": "설정"
+		},
+		"rename": {
+			"title": "레이어 이름 변경",
+			"confirm": "이름 변경"
+		},
+		"row": {
+			"rename": "더블 클릭 또는 Enter로 이름 변경",
+			"reorder": "드래그해서 순서 변경",
+			"renameAndReorder": "더블 클릭 또는 Enter로 이름 변경 · 드래그해서 순서 변경",
+			"locked": "잠김",
+			"hidden": "숨김",
+			"lockedAndHidden": "잠김 · 숨김",
+			"alphaLocked": "기존 픽셀에만 그리기",
+			"hide": "숨기기",
+			"hideNamed": "{name} 숨기기",
+			"show": "표시",
+			"showNamed": "{name} 표시",
+			"lock": "잠금",
+			"lockAbout": "이 레이어가 바뀌지 않게 보호해요",
+			"lockNamed": "{name} 잠금",
+			"unlock": "잠금 해제",
+			"unlockNamed": "{name} 잠금 해제"
+		},
+		"menu": {
+			"duplicate": "레이어 복제",
+			"rename": "레이어 이름 변경",
+			"opacity": "불투명도…",
+			"hide": "레이어 숨기기",
+			"lock": "레이어 잠금",
+			"alphaLock": "기존 픽셀에만 그리기",
+			"moveUp": "위로 이동",
+			"moveDown": "아래로 이동",
+			"merge": "아래 레이어와 병합",
+			"delete": "레이어 삭제"
+		}
+	},
+	"menu": {
+		"label": "메뉴",
+		"main": "메인",
+		"back": "뒤로: {menu}",
+		"opensNewTab": "새 탭에서 열림",
+		"new": "새로 만들기…",
+		"open": "열기…",
+		"downloadProject": "프로젝트 파일 다운로드",
+		"export": "내보내기…",
+		"recover": "작업 복구…",
+		"recoverAttention": "복구할 수 있는 작업이 있어요.",
+		"edit": {
+			"title": "편집",
+			"undo": "실행 취소",
+			"undoAction": "{action} 실행 취소",
+			"redo": "다시 실행",
+			"redoAction": "{action} 다시 실행",
+			"cut": "잘라내기",
+			"copy": "복사",
+			"paste": "붙여넣기",
+			"eraseSelection": "선택 영역 지우기",
+			"selectAll": "모두 선택",
+			"selectInverse": "나머지 모두 선택",
+			"deselect": "선택 해제"
+		},
+		"drawing": {
+			"title": "그림",
+			"rename": "이름 변경…",
+			"canvasSize": "캔버스 크기…"
+		},
+		"view": {
+			"title": "보기",
+			"zoom": "확대/축소",
+			"pixelGrid": "픽셀 격자",
+			"rulers": "눈금자",
+			"theme": "테마",
+			"canvasBackground": "캔버스 배경"
+		},
+		"palette": "팔레트",
+		"ai": {
+			"title": "AI",
+			"generate": "생성…",
+			"providers": "AI 제공업체",
+			"use": "AI 사용",
+			"useHint": "이 기기에서",
+			"on": "AI가 켜졌어요.",
+			"off": "이 기기에서 AI가 꺼졌어요. 다시 켜려면: {path}",
+			"path": {
+				"mainMenu": "메인 메뉴",
+				"ai": "AI",
+				"useAi": "AI 사용"
+			}
+		},
+		"help": {
+			"title": "도움말",
+			"copyVersion": "버전 정보 복사",
+			"versionCopied": "버전 정보를 복사했어요.",
+			"versionCopyFailed": "버전 정보를 복사하지 못했어요.",
+			"website": "Pixiful.app 웹사이트",
+			"source": "GitHub의 소스 코드",
+			"shortcuts": "단축키와 제스처",
+			"report": "문제 신고"
+		},
+		"fullscreen": {
+			"enter": "전체 화면 시작",
+			"exit": "전체 화면 종료",
+			"exitHint": "전체 화면을 종료하려면 {key} 키를 누르세요."
+		},
+		"panels": {
+			"selfHint": "이 막대를 숨기려면 메인 메뉴의 보기 → 패널을 사용하세요."
+		}
+	},
+	"notice": {
+		"layerLocked": "“{name}” 레이어가 잠겨 있어요. 그리려면 레이어 패널에서 잠금을 해제하세요.",
+		"layerHidden": "“{name}” 레이어가 숨겨져 있어요. 그리려면 레이어를 표시하세요.",
+		"selectFirst": "먼저 영역을 선택한 뒤 잘라내세요."
+	},
+	"options": {
+		"title": "도구 옵션",
+		"tools": "도구",
+		"hand": "손",
+		"handHint": "드래그해서 화면 이동",
+		"done": "완료",
+		"size": {
+			"label": "크기",
+			"smaller": "브러시 작게",
+			"smallerTip": "작게",
+			"larger": "브러시 크게",
+			"largerTip": "크게"
+		},
+		"tip": {
+			"label": "브러시 모양",
+			"square": "사각 브러시",
+			"round": "둥근 브러시"
+		},
+		"mirror": {
+			"x": "좌우 대칭",
+			"xAbout": "양쪽에 똑같이 그려요",
+			"y": "상하 대칭",
+			"yAbout": "위아래에 똑같이 그려요"
+		},
+		"cleanLines": {
+			"label": "깔끔한 선",
+			"about": "그리는 동안 모서리의 남는 픽셀을 없애요(픽셀 퍼펙트)",
+			"aboutLargeBrush": "1 px 연필에서 작동해요"
+		},
+		"fill": {
+			"label": "채우기",
+			"area": "이 영역",
+			"areaAbout": "클릭한 영역을 채워요",
+			"everywhere": "전체",
+			"everywhereAbout": "같은 색상의 픽셀을 모두 채워요"
+		},
+		"picker": {
+			"hint": "캔버스에서 색상을 골라요."
+		},
+		"shape": {
+			"label": "도형",
+			"line": "선",
+			"lineTip": "선 ({key})",
+			"rect": "사각형",
+			"rectTip": "사각형 ({key})",
+			"ellipse": "타원",
+			"ellipseTip": "타원 ({key})",
+			"filled": "채움",
+			"filledAbout": "도형을 내 색상으로 채워요"
+		},
+		"select": {
+			"label": "선택",
+			"mode": "선택 모드",
+			"box": "상자",
+			"boxAbout": "드래그해서 상자를 그려요",
+			"wand": "같은 색상",
+			"wandAbout": "색상을 클릭해서 선택해요"
+		},
+		"move": {
+			"hint": "드래그해서 이 레이어 이동"
+		},
+		"selection": {
+			"flipH": "좌우 뒤집기",
+			"flipV": "상하 뒤집기",
+			"rotate": "90° 회전",
+			"crop": "선택 영역으로 자르기",
+			"erase": "선택 영역 지우기",
+			"eraseTip": "선택 영역 지우기 ({key})",
+			"deselect": "선택 해제",
+			"deselectTip": "선택 해제 ({key})"
+		}
+	},
+	"panels": {
+		"menu": "패널",
+		"menuAbout": "표시할 패널을 선택해요",
+		"animate": "애니메이션",
+		"layers": "레이어",
+		"quickActions": "빠른 작업",
+		"tools": "도구",
+		"options": "도구 옵션",
+		"colors": "색상",
+		"zoom": "확대/축소",
+		"open": "{panel} 패널 열기",
+		"width": "{panel} 너비",
+		"resize": "{panel} 크기 조절",
+		"layersAbout": "그림의 부분들을 겹쳐 쌓아요",
+		"layersCount": {
+			"other": "레이어 {count}개 · 그림의 부분들을 겹쳐 쌓아요"
+		},
+		"layerActions": "레이어 작업",
+		"frameActions": "프레임 작업",
+		"newLayer": "새 레이어",
+		"newFrame": "새 프레임",
+		"duplicateFrame": "프레임 복제",
+		"deleteFrame": "프레임 삭제",
+		"previousFrame": "이전 프레임",
+		"nextFrame": "다음 프레임",
+		"onion": "어니언 스킨",
+		"onionAbout": "앞뒤 프레임을 흐리게 보여 줘요",
+		"frames": "프레임",
+		"frameDuration": "프레임 지속 시간(밀리초)",
+		"frameTime": "프레임 시간",
+		"frameTimeAbout": "이 프레임이 표시되는 시간(밀리초)",
+		"duration": "지속 시간"
+	},
+	"recovery": {
+		"title": "작업 복구",
+		"recover": "복구",
+		"cancel": "취소",
+		"discard": "버리기…",
+		"discardTitle": "초안을 버릴까요?",
+		"confirmDiscard": "초안 버리기",
+		"discardWarning": "이 초안은 영구적으로 삭제돼요.",
+		"empty": "복구할 작업이 없어요.",
+		"changed": "이 복구용 사본이 변경됐어요. 기록을 다시 선택하세요.",
+		"preview": "그림 미리보기",
+		"previewUnavailable": "미리보기를 사용할 수 없음",
+		"untitled": "제목 없음",
+		"blocked": {
+			"floating": "먼저 떠 있는 선택 영역을 배치하거나 취소하세요.",
+			"saving": "진행 중인 저장이 끝날 때까지 기다리세요."
+		}
+	},
+	"refusal": {
+		"busy": "편집기가 아직 변경 사항을 적용하는 중이에요. 끝난 뒤 다시 시도하세요.",
+		"replaceBusy": "변경 사항을 확인하거나 적용하는 동안에는 문서를 교체할 수 없어요.",
+		"toolUnavailable": "이 편집기에서는 그 도구를 사용할 수 없어요.",
+		"namedToolUnavailable": "이 편집기에서는 {tool} 도구를 사용할 수 없어요.",
+		"playback": "편집하려면 재생을 일시 정지하세요.",
+		"preview": "이 화면은 미리보기예요. 그리려면 원본 그림으로 전환하세요.",
+		"unknownAddress": "그 레이어나 프레임은 이 문서에 없어요.",
+		"celProtected": "이 프레임에서는 이 레이어가 보호되어 있어요.",
+		"preflight": "앱에서 이 변경을 허용하지 않았어요.",
+		"tooLargeToUndo": "변경이 너무 커서 실행 취소할 수 있게 유지할 수 없어요. 한 번에 더 적거나 더 작은 셀을 변경하세요.",
+		"wholePixels": "픽셀 단위로만 이동할 수 있어요.",
+		"capability": {
+			"layers": "이 편집기에서는 레이어가 고정되어 있어요.",
+			"layerProperties": "이 편집기에서는 레이어 속성이 고정되어 있어요.",
+			"frames": "이 편집기에서는 프레임이 고정되어 있어요.",
+			"timing": "이 편집기에서는 프레임 시간이 고정되어 있어요.",
+			"canvasSize": "이 편집기에서는 캔버스 크기가 고정되어 있어요.",
+			"palette": "이 편집기에서는 팔레트가 고정되어 있어요.",
+			"replaceDocument": "이 편집기의 문서는 앱에서 관리해요.",
+			"paste": "이 편집기에서는 붙여넣기가 꺼져 있어요.",
+			"export": "내보내기는 앱에서 처리해요."
+		},
+		"clipped": {
+			"tooLarge": "파트보다 커서 여기에 배치할 수 없어요. Escape 키를 눌러 취소하세요.",
+			"outside": "선택 영역의 일부가 이 파트를 벗어났어요. 안쪽으로 옮기거나 Escape 키를 눌러 취소하세요.",
+			"putBack": "선택 영역이 이 파트에 맞지 않아 제자리에 돌려놓았어요.",
+			"move": "그렇게 이동하면 픽셀이 이 파트의 영역을 벗어나요. 아무것도 이동하지 않았어요."
+		},
+		"cels": {
+			"none": "셀을 하나 이상 지정하세요.",
+			"tooMany": "한 번의 변경에 셀이 너무 많아요.",
+			"incomplete": "셀마다 layerId와 frameId가 필요해요.",
+			"duplicate": "한 번의 변경에 같은 셀이 두 번 지정됐어요."
+		},
+		"write": {
+			"notArray": "셀 쓰기 배열을 전달하세요.",
+			"rect": "쓰기에는 정수 x, y, width, height가 필요해요(width와 height는 1 이상).",
+			"bytes": {
+				"other": "픽셀 데이터는 {count}바이트의 RGBA여야 해요(너비 × 높이 × 4)."
+			},
+			"outside": "쓰기 범위가 이 셀의 영역을 벗어나요."
+		},
+		"drafts": {
+			"notObject": "초안 기록 객체를 전달하세요.",
+			"keyLength": "초안 키는 1~256자여야 해요.",
+			"notJson": "초안 “{key}”의 데이터가 JSON이 아니에요."
+		}
+	},
+	"tools": {
+		"pencil": {
+			"name": "연필",
+			"about": "한 번에 한 픽셀씩 그려요"
+		},
+		"eraser": {
+			"name": "지우개",
+			"about": "픽셀을 문질러 지워요"
+		},
+		"fill": {
+			"name": "채우기",
+			"about": "영역을 내 색상으로 채워요"
+		},
+		"picker": {
+			"name": "스포이트",
+			"about": "캔버스에서 색상을 골라요. 오른쪽 클릭하면 보조 색상으로 골라요."
+		},
+		"shape": {
+			"name": "도형",
+			"about": "선, 사각형, 타원"
+		},
+		"select": {
+			"name": "선택",
+			"about": "그림의 일부를 표시해서 옮기거나 바꿔요"
+		},
+		"move": {
+			"name": "이동",
+			"about": "그림을 이리저리 옮겨요"
+		},
+		"generate": {
+			"name": "생성",
+			"about": "설명하면 AI가 그려 줘요"
+		},
+		"hand": {
+			"name": "손"
+		}
+	},
+	"zen": {
+		"name": "젠 모드",
+		"about": "컨트롤을 숨겨요. 가장자리를 가리키면 다시 나타나요.",
+		"exit": "젠 모드 종료",
+		"exitAbout": "컨트롤을 다시 표시해요.",
+		"screen": "화면",
+		"screenAbout": "젠 모드와 전체 화면",
+		"off": "젠 모드 꺼짐",
+		"hintTouch": "젠 모드. 손잡이를 탭하거나 밀면 컨트롤이 나타나요. 네 손가락 탭으로 종료해요.",
+		"hintPointer": "젠 모드. 가장자리를 가리키면 컨트롤이 나타나요. F 또는 Esc로 종료해요.",
+		"handle": {
+			"show": {
+				"top": "위쪽 컨트롤 표시",
+				"right": "오른쪽 컨트롤 표시",
+				"bottom": "아래쪽 컨트롤 표시",
+				"left": "왼쪽 컨트롤 표시"
+			},
+			"hide": {
+				"top": "위쪽 컨트롤 숨기기",
+				"right": "오른쪽 컨트롤 숨기기",
+				"bottom": "아래쪽 컨트롤 숨기기",
+				"left": "왼쪽 컨트롤 숨기기"
+			}
+		}
+	}
+}

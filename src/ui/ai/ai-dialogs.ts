@@ -5,10 +5,13 @@
  */
 import type { AiKeyPersistence, AiOptions, AiProviderDefinition } from "../../ai/types.js";
 import type { AiRuntime } from "../../ai/ai-runtime.js";
-import { h, icon } from "./ai-kit.js";
-import type { AiHost } from "./ai-surface.js";
+import { follow, h, icon } from "./ai-kit.js";
+import type { AiHost, SetupKind } from "./ai-surface.js";
+import type { Live } from "../dom.js";
+import type { T } from "../i18n.js";
 
-type Status = { state: "unset" | "checking" | "ready" | "saved" | "rejected"; text: string };
+/** `text` is read in the language of the moment (an account's own summary is shown as received). */
+type Status = { state: "unset" | "checking" | "ready" | "saved" | "rejected"; text: Live };
 
 /** Its styles, adopted by the surface when this part loads. */
 export const DIALOG_CSS = /* css */ `
@@ -77,7 +80,7 @@ export interface SetupContext {
   /** The provider to show first (Fix key). */
   initial?: AiProviderDefinition;
   /** "Generate with AI" when Generate opens it; "AI providers" from the menu or the popover. */
-  title: string;
+  kind: SetupKind;
   /** Generate opened it: saving the key also starts that run ("Save and generate"). */
   generate?: boolean;
   /** The provider's first-run price for that button, when it states one. */
@@ -103,12 +106,15 @@ type KeptStorage = { unsaved?(providerId: string): boolean };
  * What leaves the editor, said in the setup dialog (ai-providers §9.2) in about 25 calm words:
  * what is sent, to whom, who bills, whose terms. Saving a key there accepts it.
  */
-function noticeText(def: AiProviderDefinition, options: AiOptions): HTMLElement {
+function noticeText(def: AiProviderDefinition, options: AiOptions, t: T): HTMLElement {
   if (typeof options.notice === "string") return h("p", {}, options.notice);
   const terms = def.links?.terms;
-  return h("p", {}, "Your prompt, any pictures you attach and the pixels being changed go straight from this browser to ", h("b", {}, def.origin),
-    `. ${def.label} bills your own account under `, terms ? out(terms, "its terms") : "its terms",
-    `. Pixiful isn't affiliated with ${def.label}.`);
+  // One message, so each language orders it its own way: <b>…</b> is the address, <a>…</a> the words that link to the terms.
+  const parts = t("aiSetup.notice", { origin: def.origin, provider: def.label }).split(/(<b>.*?<\/b>|<a>.*?<\/a>)/);
+  return h("p", {}, ...parts.map((part) => {
+    const inner = part.slice(3, -4);
+    return part.startsWith("<b>") ? h("b", {}, inner) : part.startsWith("<a>") ? (terms ? out(terms, inner) : inner) : part;
+  }));
 }
 
 /** Masked display of a saved key: "ends in …a9F2" (never more than four characters). */
@@ -124,6 +130,9 @@ async function savedSuffix(options: AiOptions, def: AiProviderDefinition): Promi
 /** "AI providers": choose a service, paste a key, check it, save it. */
 export async function openSetup(ctx: SetupContext): Promise<void> {
   const { host, runtime, options } = ctx;
+  // The dialog is built once and stays open: `l` in h() follows the language; what is written by hand below is written again by `relabel`.
+  const { t, l } = host;
+  const title = () => t(ctx.kind === "providers" ? "aiSetup.title.providers" : "aiSetup.title.generate");
   const defs = runtime.definitions().filter((d) => d.auth === "key");
   if (!defs.length) return;
   const has = new Map<string, boolean>();
@@ -132,10 +141,13 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   let current = defs.find((d) => d === ctx.initial) ?? defs.find((d) => has.get(d.id)) ?? defs[0]!;
   const statuses = new Map<string, Status>();
   // A checked key shows what the account has left ("$27.39 credits"), which says it's ready.
-  const status = (d: AiProviderDefinition): Status => statuses.get(d.id)
-    ?? (has.get(d.id) ? { state: ctx.accounts.has(d.id) ? "ready" : "saved", text: ctx.accounts.get(d.id) || "Ready" } : { state: "unset", text: "Not set" });
+  const status = (d: AiProviderDefinition): Status => {
+    const summary = ctx.accounts.get(d.id);
+    return statuses.get(d.id)
+      ?? (has.get(d.id) ? { state: ctx.accounts.has(d.id) ? "ready" : "saved", text: summary ? () => summary : l("aiSetup.status.ready") } : { state: "unset", text: l("aiSetup.status.unset") });
+  };
 
-  const list = h("fieldset", { class: "ai-providers" }, h("legend", { class: defs.length > 1 ? "" : "sr-only" }, "Provider to use"));
+  const list = h("fieldset", { class: "ai-providers" }, h("legend", { class: defs.length > 1 ? "" : "sr-only" }, l("aiSetup.providerLegend")));
   const rowStatus = new Map<string, HTMLElement>();
   for (const d of defs) {
     const st = h("span", { class: "ai-provider-status" });
@@ -147,16 +159,17 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
       void renderKey();
     });
     list.append(h("label", { class: "ai-provider" }, radio,
-      h("span", { class: "ai-provider-text" }, h("span", { class: "ai-provider-name" }, d.label), d.tagline ? h("span", { class: "ai-provider-tag" }, d.tagline) : null),
+      h("span", { class: "ai-provider-text" }, h("span", { class: "ai-provider-name" }, d.label), d.tagline ? h("span", { class: "ai-provider-tag" }, () => host.field(d, "tagline")) : null),
       st));
   }
   const syncStatuses = () => {
     for (const d of defs) {
       const s = status(d);
       const el = rowStatus.get(d.id)!;
-      el.textContent = s.text;
+      const text = s.text();
+      el.textContent = text;
       // The row ellipsizes a long account summary; the full line stays one hover away.
-      el.title = s.text;
+      el.title = text;
       el.dataset.state = s.state;
     }
   };
@@ -173,22 +186,44 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   const keyArea = h("div", { class: "ai-key" });
   const remember = h("input", { type: "checkbox", checked: persistence[0] === "device" });
   const rememberRow = persistence.includes("device") && persistence.includes("session")
-    ? [h("label", { class: "ai-remember" }, remember, "Remember on this device"),
-      h("p", { class: "ai-risk" }, "Anyone using this browser profile can use the key and see your recent prompts. Remove it here at any time.")]
-    : [h("p", { class: "ai-risk", style: "padding:0;margin:0" }, `${persistence[0] === "device" ? "The key is kept on this device until you remove it."
-      : persistence[0] === "session" ? "The key is kept until you close this tab." : "The key is kept until you close this page."} Your recent prompts are kept too.`)];
+    ? [h("label", { class: "ai-remember" }, remember, l("aiSetup.remember")),
+      h("p", { class: "ai-risk" }, l("aiSetup.risk"))]
+    : [h("p", { class: "ai-risk", style: "padding:0;margin:0" }, l(persistence[0] === "device" ? "aiSetup.kept.device"
+      : persistence[0] === "session" ? "aiSetup.kept.session" : "aiSetup.kept.page"))];
   const where = h("div", { class: "ai-where", id: "ai-key-where" });
   /** Why the key wasn't saved, right under the field; the line is kept, so the dialog never jumps. */
   const keyError = h("p", { class: "ai-key-error", id: "ai-key-error", role: "alert" });
-  const problem = (text: string): false => {
-    keyError.textContent = text;
+  /** What the line under the field says, kept as a message so it is said again in another language. */
+  let failed: Live | null = null;
+  const problem = (text: Live): false => {
+    failed = text;
+    keyError.textContent = text();
     input.setAttribute("aria-invalid", "true");
     return false;
   };
   const links = h("p", { class: "ai-links" });
-  const saved = h("div", { class: "ai-saved" });
-  const kept = h("p", { class: "ai-kept", role: "status", hidden: true }, "Couldn't save on this device; kept for this tab.");
+  const kept = h("p", { class: "ai-kept", role: "status", hidden: true }, l("aiSetup.notSaved"));
   let removing = false;
+  /** The saved key's last characters for the provider shown: undefined until read, null when there are none to show. */
+  let suffix: string | null | undefined;
+  const savedText = h("span", {});
+  const saved = h("div", { class: "ai-saved" }, savedText, h("button", { type: "button", class: "secondary", onclick: async () => {
+    if (removing) return;
+    removing = true;
+    const d = current;
+    try {
+      await runtime.removeKey(d);
+      has.set(d.id, false);
+      statuses.delete(d.id);
+      ctx.accounts.delete(d.id);
+      host.announce(t("aiSetup.keyRemoved", { provider: d.label }));
+      ctx.removed(d);
+      await renderKey();
+      input.focus();
+    } finally {
+      removing = false;
+    }
+  } }, l("aiSetup.saved.remove")));
   let dialog: HTMLDialogElement | null = null;
   /** With a key saved and nothing new typed, the main button is the one way to close (Done); else Cancel and Check and save. */
   const syncPrimary = () => {
@@ -197,8 +232,8 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     // Saving here also starts a paid run: its price is on the button that starts it (ruling 11).
     const fee = ctx.generate && ctx.fee(current);
     if (button && !checking) {
-      if (done || !ctx.generate) button.textContent = done ? "Done" : "Check and save";
-      else button.replaceChildren("Save and generate", ...(fee ? [" ", h("span", { class: "btn-price" }, fee)] : []));
+      if (done || !ctx.generate) button.textContent = t(done ? "aiSetup.action.done" : "aiSetup.action.check");
+      else button.replaceChildren(t("aiSetup.action.saveAndGenerate"), ...(fee ? [" ", h("span", { class: "btn-price" }, fee)] : []));
     }
     const cancel = button?.previousElementSibling as HTMLElement | null | undefined;
     if (cancel && !cancel.classList.contains("danger")) cancel.hidden = !!done;
@@ -206,50 +241,42 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   input.addEventListener("input", () => {
     syncPrimary();
     // "Paste an API key first." no longer applies once something is typed.
+    failed = null;
     keyError.textContent = "";
     input.removeAttribute("aria-invalid");
   });
 
+  /** The key area's words for the provider shown, in the language of the moment. */
+  const paintKey = () => {
+    const d = current;
+    keyLabel.textContent = d.key?.label === undefined ? t("aiSetup.keyLabel", { provider: d.label }) : host.field(d.key, "label");
+    input.placeholder = t(has.get(d.id) ? "aiSetup.placeholder.replace" : "aiSetup.placeholder.new");
+    // What leaves the editor: saving a key here accepts it, so the first run says nothing more.
+    // (A provider's own extra lines are shown as it wrote them.)
+    where.replaceChildren(noticeText(d, options, t), ...(d.notice ?? []).map((line) => h("p", {}, line)));
+    links.replaceChildren(...[
+      d.key?.getUrl && out(d.key.getUrl, t("aiSetup.links.getKey"), external()),
+      d.links?.terms && out(d.links.terms, t("aiSetup.links.terms"), external()),
+      d.links?.privacy && out(d.links.privacy, t("aiSetup.links.privacy"), external()),
+    ].filter((x): x is HTMLAnchorElement => !!x));
+    if (suffix !== undefined) savedText.textContent = suffix ? t("aiSetup.saved.endsIn", { suffix }) : t("aiSetup.saved.session");
+  };
   const renderKey = async () => {
     const d = current;
     syncStatuses();
-    keyLabel.textContent = d.key?.label ?? `${d.label} API key`;
     keyLabel.htmlFor = "ai-key-input";
     input.id = "ai-key-input";
     input.value = "";
-    input.placeholder = has.get(d.id) ? "Paste a new API key to replace it" : "Paste your API key";
     kept.hidden = true;
+    suffix = undefined;
+    paintKey();
     syncPrimary();
-    // What leaves the editor: saving a key here accepts it, so the first run says nothing more.
-    where.replaceChildren(noticeText(d, options), ...(d.notice ?? []).map((line) => h("p", {}, line)));
-    links.replaceChildren(...[
-      d.key?.getUrl && out(d.key.getUrl, "Get a key", external()),
-      d.links?.terms && out(d.links.terms, "Terms", external()),
-      d.links?.privacy && out(d.links.privacy, "Privacy", external()),
-    ].filter((x): x is HTMLAnchorElement => !!x));
     saved.hidden = !has.get(d.id);
     if (has.get(d.id)) {
-      const suffix = await savedSuffix(options, d);
+      const found = await savedSuffix(options, d);
       if (d !== current) return;
-      saved.replaceChildren(
-        h("span", {}, suffix ? `Saved · ends in …${suffix}` : "Saved for this session"),
-        h("button", { type: "button", class: "secondary", onclick: async () => {
-          if (removing) return;
-          removing = true;
-          try {
-            await runtime.removeKey(d);
-            has.set(d.id, false);
-            statuses.delete(d.id);
-            ctx.accounts.delete(d.id);
-            host.announce(`${d.label} key removed`);
-            ctx.removed(d);
-            await renderKey();
-            input.focus();
-          } finally {
-            removing = false;
-          }
-        } }, "Remove"),
-      );
+      suffix = found;
+      paintKey();
     }
   };
   keyArea.append(keyLabel, input, keyError, saved, kept, ...rememberRow, links);
@@ -265,20 +292,23 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   };
   // The intro is for setting AI up; AI providers (from the popover) goes straight to the services.
   const body = h("div", { class: "ai-setup" },
-    ctx.title === "AI providers" ? null : h("p", { class: "ai-intro" }, "Describe something and AI draws it. Undo brings back what was there."),
+    ctx.kind === "providers" ? null : h("p", { class: "ai-intro" }, l("aiSetup.intro")),
     list, keyArea, where);
   let checking = false;
   await renderKey();
 
   // Remove all keys asks once more in place, like Recover work's discard: the dialog says what goes, with Cancel and Remove.
-  const confirmText = h("p", { class: "ai-confirm", id: "ai-confirm", hidden: true },
-    "This removes every saved key, your recent prompts and your AI choices from this browser. Results you kept stay in your drawing.");
+  const confirmText = h("p", { class: "ai-confirm", id: "ai-confirm", hidden: true }, l("aiSetup.confirm"));
   body.append(confirmText);
   let confirming = false;
+  /** The dialog's title: its own, or the question while Remove all keys asks. */
+  const retitle = () => {
+    const heading = dialog?.querySelector("h2");
+    if (heading) heading.textContent = confirming ? t("aiSetup.title.removeAll") : title();
+  };
   const confirm = (on: boolean) => {
     confirming = on;
-    const heading = dialog!.querySelector("h2");
-    if (heading) heading.textContent = on ? "Remove all keys?" : ctx.title;
+    retitle();
     for (const el of body.children) if (el !== confirmText) (el as HTMLElement).hidden = on;
     confirmText.hidden = !on;
     // Asking: an alert dialog that is described by what goes.
@@ -294,34 +324,35 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
     (on ? cancel : offButton)!.focus();
   };
   const anyOff = anyKey();
-  const off = { label: "Remove all keys…", danger: true, run: (): false => (confirm(true), false) };
+  const off = { label: l("aiSetup.action.removeAll"), danger: true, run: (): false => (confirm(true), false) };
   const button = () => dialog!.querySelector<HTMLButtonElement>(".actions .primary");
-  dialog = host.dialog(ctx.title, body, [
+  // The title and the main button are written by hand (retitle, syncPrimary), so they are given as they read now.
+  dialog = host.dialog(title(), body, [
     ...(anyOff ? [off] : []),
-    { label: "Cancel", run: () => (confirming ? (confirm(false), false) : undefined) },
-    { label: "Check and save", primary: true, run: async () => {
+    { label: l("aiSetup.action.cancel"), run: () => (confirming ? (confirm(false), false) : undefined) },
+    { label: t("aiSetup.action.check"), primary: true, run: async () => {
       const d = current;
       const key = input.value.trim();
       if (!key) {
         if (has.get(d.id)) return; // Done: nothing new to check
         input.focus();
-        return problem("Paste an API key first.");
+        return problem(l("aiSetup.error.empty"));
       }
       // Spaces inside, line breaks or curly quotes from a rich-text copy: no service issues keys like that.
       if (!/^[!-~]+$/.test(key)) {
         input.select();
-        return problem("That key has characters that can't be right. Paste it again.");
+        return problem(l("aiSetup.error.characters"));
       }
       if (d.key?.format && !d.key.format.test(key)) {
         input.focus();
-        return problem(`That doesn't look like a ${d.label} API key.`);
+        return problem(l("aiSetup.error.format", { provider: d.label }));
       }
       const b = button();
       checking = true;
       // "Checking…" once, on the button, which keeps its width.
       if (b) {
         b.style.minWidth = `${b.offsetWidth}px`;
-        b.textContent = "Checking…";
+        b.textContent = t("aiSetup.action.checking");
       }
       try {
         const choice: AiKeyPersistence = rememberRow.length > 1 ? (remember.checked ? "device" : "session") : (persistence[0] ?? "session");
@@ -342,20 +373,22 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
       } catch (e) {
         // With a key saved, only the typed one failed: the saved key stays and goes on working.
         const replacing = !!has.get(d.id);
-        statuses.set(d.id, { state: "rejected", text: replacing ? "New key rejected" : "Rejected" });
+        statuses.set(d.id, { state: "rejected", text: l(replacing ? "aiSetup.status.newRejected" : "aiSetup.status.rejected") });
         syncStatuses();
         input.select();
         const code = (e as { code?: string } | null)?.code;
-        const kept = replacing ? " The saved key is kept." : "";
-        return problem(code === "auth" || code === "forbidden" ? `That ${replacing ? "new " : ""}API key didn't work with ${d.label}.${kept}`
-          : ((e as { message?: string } | null)?.message || `Couldn't check the API key with ${d.label}.`) + kept);
+        if (code === "auth" || code === "forbidden") return problem(l(replacing ? "aiSetup.error.rejectedNew" : "aiSetup.error.rejected", { provider: d.label }));
+        // What the runtime or the provider said (its catalog message when it names one), else that the check failed.
+        const f = e as { message?: string; key?: string; vars?: Readonly<Record<string, unknown>> } | null;
+        const said = () => host.say({ key: f?.key, vars: f?.vars, message: f?.message || t("aiSetup.error.check", { provider: d.label }) });
+        return problem(replacing ? () => t("aiSetup.error.savedKept", { message: said() }) : said);
       } finally {
         checking = false;
         if (b) b.style.minWidth = "";
         syncPrimary();
       }
     } },
-    { label: "Remove", danger: true, run: async () => {
+    { label: l("aiSetup.action.remove"), danger: true, run: async () => {
       await removeAll();
     } },
   ], {
@@ -369,6 +402,14 @@ export async function openSetup(ctx: SetupContext): Promise<void> {
   actions[actions.length - 1]!.hidden = true;
   dialog.classList.add("ai-dialog");
   syncPrimary();
+  // A change of language while it is open: everything written by hand is written again (not while Checking… holds the button).
+  follow(body, () => {
+    retitle();
+    syncStatuses();
+    paintKey();
+    syncPrimary();
+    if (failed) keyError.textContent = failed();
+  });
   // Enter in the key field checks it (the dialog's own form never submits).
   input.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter") return;

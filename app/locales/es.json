@@ -1,0 +1,38 @@
+{
+	"boot": "Cargando…",
+	"install": "Instalar Pixiful…",
+	"openFailed": "Pixiful no pudo abrir “{name}”.",
+	"save": {
+		"label": "Guardar proyecto",
+		"cancelled": "Guardado cancelado",
+		"projectType": "Proyecto de Pixiful",
+		"asepriteType": "Sprite de Aseprite"
+	},
+	"recovery": {
+		"conflict": "Otra pestaña cambió la copia de recuperación. Guarda tu dibujo en un archivo de proyecto y luego recarga Pixiful para reanudar la recuperación local.",
+		"unavailable": "La recuperación local no está disponible en este navegador. Guarda tu trabajo con ⌘S / Ctrl+S.",
+		"unreadable": "No se pudo leer esta copia de recuperación.",
+		"description": "Al recuperar se reemplaza el dibujo del lienzo. Puedes volver al anterior hasta que empieces o abras otro dibujo.",
+		"busy": "Espera a que termine la operación en curso.",
+		"changed": "La copia de recuperación ha cambiado. Elige de nuevo en la lista.",
+		"kept": "Pixiful conservó la copia de recuperación y no cambió tu dibujo.",
+		"peerChangedUnsaved": "La copia de recuperación actual cambió en otra pestaña. Guarda tu dibujo en un archivo de proyecto antes de recargar Pixiful.",
+		"peerChangedSaved": "La copia de recuperación actual cambió en otra pestaña. Recarga Pixiful para ver el trabajo más reciente.",
+		"changedRetry": "La copia de recuperación o el dibujo actual han cambiado. Inténtalo de nuevo.",
+		"recoveredNamed": "Se recuperó “{title}”. Usa Recuperar trabajo para volver al anterior.",
+		"recovered": "Se recuperó tu dibujo anterior. Usa Recuperar trabajo para volver."
+	},
+	"update": {
+		"ready": "Actualización lista.",
+		"versionReady": "Versión {version} lista",
+		"now": "Actualizar ahora",
+		"later": "Más tarde",
+		"backingUp": "Haciendo una copia de tu dibujo…",
+		"updating": "Actualizando…",
+		"notStarted": "La actualización no empezó. Inténtalo de nuevo.",
+		"notReloaded": "Pixiful se actualizó, pero esta pestaña no se recargó. {reason}",
+		"changedDuringBackup": "El dibujo cambió durante la copia. Inténtalo de nuevo.",
+		"backupUnconfirmed": "No se pudo confirmar la copia de tu dibujo. Guarda tu trabajo (Ctrl+S) y luego actualiza.",
+		"backupFailed": "No se pudo hacer una copia de tu dibujo. Guarda tu trabajo (Ctrl+S) y luego actualiza."
+	}
+}

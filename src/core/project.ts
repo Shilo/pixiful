@@ -124,7 +124,7 @@ export async function projectToBlob(doc: PixelDocument): Promise<Blob> {
   return new Blob(parts, { type: PROJECT_MIME });
 }
 
-import { ProjectFormatError } from "../index.js";
+import { ProjectFormatError, keyed } from "../index.js";
 export { ProjectFormatError };
 
 export function isProjectFile(value: unknown): value is ProjectFile {
@@ -141,34 +141,35 @@ export const PROJECT_LIMITS = {
   maxDecodedBytes: 512 * 1024 * 1024,
 };
 
-const fail = (msg: string): never => {
-  throw new ProjectFormatError(msg);
+/** Throws the error for a file that cannot be opened, with the catalog message of its sentence (see `Keyed`). */
+const fail = (msg: string, key: string, vars?: Readonly<Record<string, unknown>>): never => {
+  throw keyed(new ProjectFormatError(msg), key, vars);
 };
 
 export async function deserializeProject(input: string | ProjectFile, opts: { history?: HistoryOptions } = {}): Promise<PixelDocument> {
   let file: unknown = input;
-  if (typeof input === "string" && input.length > PROJECT_LIMITS.maxChars) fail("This project file is too large to open.");
+  if (typeof input === "string" && input.length > PROJECT_LIMITS.maxChars) fail("This project file is too large to open.", "error.project.tooLarge");
   if (typeof input === "string") {
     try {
       file = JSON.parse(input);
     } catch {
-      throw new ProjectFormatError("This file is not a valid project (it is not JSON).");
+      throw keyed(new ProjectFormatError("This file is not a valid project (it is not JSON)."), "error.project.notJson");
     }
   }
-  if (!isProjectFile(file)) fail("This file is not a project created by this editor.");
+  if (!isProjectFile(file)) fail("This file is not a project created by this editor.", "error.project.notProject");
   const f = file as ProjectFile;
-  if (typeof f.version !== "number" || !Number.isInteger(f.version) || f.version < 1) fail("This project file has no valid format version.");
-  if (f.version > PROJECT_VERSION) fail(`This project was saved by a newer version (format ${f.version}). Update the editor to open it.`);
+  if (typeof f.version !== "number" || !Number.isInteger(f.version) || f.version < 1) fail("This project file has no valid format version.", "error.project.noVersion");
+  if (f.version > PROJECT_VERSION) fail(`This project was saved by a newer version (format ${f.version}). Update the editor to open it.`, "error.project.newer", { version: f.version });
   const { width, height } = f;
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > MAX_SIZE || height > MAX_SIZE) {
-    fail(`The project size must be between 1 and ${MAX_SIZE} pixels on each side.`);
+    fail(`The project size must be between 1 and ${MAX_SIZE} pixels on each side.`, "error.project.size", { max: MAX_SIZE });
   }
-  if (!Array.isArray(f.layers) || !f.layers.length || !Array.isArray(f.frames) || !f.frames.length) fail("The project has no layers or frames.");
-  if (f.layers.length > PROJECT_LIMITS.maxLayers) fail(`The project has more than ${PROJECT_LIMITS.maxLayers} layers.`);
-  if (f.frames.length > PROJECT_LIMITS.maxFrames) fail(`The project has more than ${PROJECT_LIMITS.maxFrames} frames.`);
+  if (!Array.isArray(f.layers) || !f.layers.length || !Array.isArray(f.frames) || !f.frames.length) fail("The project has no layers or frames.", "error.project.empty");
+  if (f.layers.length > PROJECT_LIMITS.maxLayers) fail(`The project has more than ${PROJECT_LIMITS.maxLayers} layers.`, "error.project.tooManyLayers", { count: PROJECT_LIMITS.maxLayers });
+  if (f.frames.length > PROJECT_LIMITS.maxFrames) fail(`The project has more than ${PROJECT_LIMITS.maxFrames} frames.`, "error.project.tooManyFrames", { count: PROJECT_LIMITS.maxFrames });
   const cels = Array.isArray(f.cels) ? f.cels : [];
   const expected = width * height * 4;
-  if (cels.length * expected > PROJECT_LIMITS.maxDecodedBytes) fail(`This project needs ${Math.round((cels.length * expected) / 1048576)} MB of pixel memory, more than this editor allows (${Math.round(PROJECT_LIMITS.maxDecodedBytes / 1048576)} MB).`);
+  if (cels.length * expected > PROJECT_LIMITS.maxDecodedBytes) fail(`This project needs ${Math.round((cels.length * expected) / 1048576)} MB of pixel memory, more than this editor allows (${Math.round(PROJECT_LIMITS.maxDecodedBytes / 1048576)} MB).`, "error.project.memory", { count: Math.round((cels.length * expected) / 1048576), limit: Math.round(PROJECT_LIMITS.maxDecodedBytes / 1048576) });
 
   // IDs are re-issued on load: file IDs only link cels to layers and frames,
   // so malformed, duplicate or reserved IDs can never alias each other.
@@ -218,12 +219,12 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
     const frame = frameIds.get(String(cel?.frame));
     if (!layer || !frame) continue;
     try {
-      if (!cel || typeof cel !== "object") fail("A cel in this project is damaged (missing data).");
+      if (!cel || typeof cel !== "object") fail("A cel in this project is damaged (missing data).", "error.project.celMissing");
       const k = `${layer}/${frame}`;
-      if (seen.has(k)) fail("The project lists the same cel twice.");
+      if (seen.has(k)) fail("The project lists the same cel twice.", "error.project.celTwice");
       seen.add(k);
-      if (cel.encoding !== "base64" && cel.encoding !== "deflate-raw+base64") fail("A cel in this project uses an unknown encoding.");
-      if (typeof cel.data !== "string") fail("A cel in this project is damaged (missing data).");
+      if (cel.encoding !== "base64" && cel.encoding !== "deflate-raw+base64") fail("A cel in this project uses an unknown encoding.", "error.project.celEncoding");
+      if (typeof cel.data !== "string") fail("A cel in this project is damaged (missing data).", "error.project.celMissing");
       // Decoded in its lane, just before its inflate: at most four decoded cels are alive at once
       // (all of them were, about 265 MB at 4K x 8, when every cel was decoded before the first inflate).
       const data = cel.data;
@@ -242,7 +243,7 @@ export async function deserializeProject(input: string | ProjectFile, opts: { hi
       if ("error" in entry) throw entry.error;
       const { layer, frame } = entry;
       const bytes = await entry.bytes;
-      if (bytes.length !== expected) fail("A cel in this project is damaged (unexpected size).");
+      if (bytes.length !== expected) fail("A cel in this project is damaged (unexpected size).", "error.project.celSize");
       // Decoded buffers are fresh and exactly one cel long: adopt them instead of copying 4 bytes per pixel again.
       const { buffer } = bytes;
       const px = buffer instanceof ArrayBuffer && bytes.byteOffset === 0 && buffer.byteLength === expected
@@ -284,7 +285,7 @@ async function compress(buf: PixelBuffer): Promise<Uint8Array | null> {
 
 /** `again` decodes the input once more if a worker took (detached) it and then could not run. */
 async function decompress(data: Uint8Array, expected: number, again: () => Uint8Array): Promise<Uint8Array> {
-  if (typeof DecompressionStream === "undefined") throw new ProjectFormatError("This browser cannot decompress project data.");
+  if (typeof DecompressionStream === "undefined") throw keyed(new ProjectFormatError("This browser cannot decompress project data."), "error.project.noDecompression");
   try {
     let input = data;
     if (expected >= POOL_MIN_BYTES) {
@@ -299,8 +300,8 @@ async function decompress(data: Uint8Array, expected: number, again: () => Uint8
     }
     return await pipeBytes(input, new DecompressionStream("deflate-raw") as unknown as Pair, { expected });
   } catch (e) {
-    if (e instanceof StreamLimitError) throw new ProjectFormatError("A cel in this project is damaged (it expands beyond its size).");
-    throw new ProjectFormatError("A cel in this project is damaged (could not decompress).");
+    if (e instanceof StreamLimitError) throw keyed(new ProjectFormatError("A cel in this project is damaged (it expands beyond its size)."), "error.project.celExpands");
+    throw keyed(new ProjectFormatError("A cel in this project is damaged (could not decompress)."), "error.project.celCompressed");
   }
 }
 
@@ -308,6 +309,6 @@ function fromBase64(b64: string): Uint8Array {
   try {
     return decodeBase64(b64);
   } catch {
-    throw new ProjectFormatError("A cel in this project is damaged (invalid base64).");
+    throw keyed(new ProjectFormatError("A cel in this project is damaged (invalid base64)."), "error.project.celBase64");
   }
 }

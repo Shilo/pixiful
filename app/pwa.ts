@@ -12,6 +12,7 @@
  * back it up again just before reloading. Any failure unlocks the editor and the notice says why.
  */
 import { Toast } from "../src/ui/toast.js";
+import { i18n, t } from "./i18n.js";
 export { pixifulVersion as appVersion } from "../src/version.js";
 
 /** A backup either succeeded and was read back intact, or names why the update must wait. */
@@ -153,6 +154,8 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
   let updating = false;
   let reloading = false;
   let shown: ServiceWorker | null = null;
+  /** The version the notice names, once the waiting build has said it. */
+  let readyVersion = "";
 
   const say = (text: string) => {
     if (detail) detail.textContent = text;
@@ -166,10 +169,13 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
     if (!notice) return;
     if (shown !== worker) {
       shown = worker;
-      if (title) title.textContent = "Update ready.";
+      if (title) title.textContent = t("update.ready");
+      readyVersion = "";
       say("");
       void versionOf(worker).then((version) => {
-        if (version && shown === worker && title) title.textContent = `Version ${version} ready`;
+        if (!version || shown !== worker || !title) return;
+        readyVersion = version;
+        title.textContent = t("update.versionReady", { version });
       });
     }
     toast?.show();
@@ -205,28 +211,38 @@ export async function startOfflineApp(hooks: UpdateHooks): Promise<void> {
     if (automatic && !markReload()) return; // the last update reload did not take: ask instead
     updating = true;
     if (updateButton) updateButton.disabled = true;
-    say("Backing up your drawing…");
+    say(t("update.backingUp"));
     const first = await hooks.backup();
     if (!first.ok) return settle(first.reason);
     const worker = waiting();
     if (worker) {
-      say("Updating…");
+      say(t("update.updating"));
       // A worker that never answers must not leave the editor locked.
       const started = await new Promise<boolean>((resolve) => {
         stalled = window.setTimeout(() => resolve(false), 15_000);
         void activate(worker, 15_000).then(resolve);
       });
       clearTimeout(stalled);
-      if (!started) return settle("The update did not start. Try again.");
+      if (!started) return settle(t("update.notStarted"));
     }
-    say("Backing up your drawing…");
+    say(t("update.backingUp"));
     const second = await hooks.backup();
-    if (!second.ok) return settle(`Pixiful updated, but this tab did not reload. ${second.reason}`);
+    if (!second.ok) return settle(t("update.notReloaded", { reason: second.reason }));
     if (!automatic) markReload();
     reloading = true;
     hooks.release();
     location.reload();
   };
+
+  // The notice's own words, in the app's language now and after a change of it.
+  const laterButton = notice?.querySelector<HTMLButtonElement>("[data-action=later]");
+  const relabel = () => {
+    if (updateButton) updateButton.textContent = t("update.now");
+    if (laterButton) laterButton.textContent = t("update.later");
+    if (title) title.textContent = readyVersion ? t("update.versionReady", { version: readyVersion }) : t("update.ready");
+  };
+  relabel();
+  i18n.subscribe(relabel);
 
   updateButton?.addEventListener("click", () => void apply(false));
   notice?.querySelector("[data-action=later]")?.addEventListener("click", () => {

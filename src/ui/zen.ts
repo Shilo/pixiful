@@ -11,6 +11,7 @@
  * reclassifies the groups and reapplies the peek after every pass.
  */
 import { h, setAttr, setData, setProp, setStyle, setTip, tip } from "./dom.js";
+import type { MessageKey } from "./i18n.js";
 import { icon } from "./icons.js";
 import type { MenuItem } from "./menu.js";
 import * as MainMenu from "./main-menu.js";
@@ -21,11 +22,8 @@ import type { Workspace } from "./workspace.js";
 
 export type ZenEdge = "top" | "right" | "bottom" | "left";
 export const ZEN_EDGES: readonly ZenEdge[] = ["top", "right", "bottom", "left"];
-export const ZEN_TIP_OFF = tip("Zen mode", "F", "Hide the controls. Point at an edge to bring them back.");
-export const ZEN_TIP_ON = tip("Exit zen mode", "F", "Bring the controls back.");
 /** The View submenu (and the button beside the Main menu) for how the editor uses the screen. */
-export const SCREEN_MENU_LABEL = "Screen";
-export const SCREEN_TIP = tip(SCREEN_MENU_LABEL, undefined, "Zen mode and full screen");
+export const SCREEN_MENU_KEY: MessageKey = "zen.screen";
 /** Groups that stay on screen in zen mode (the leading bar and Quick actions keep a few controls each). */
 export const ZEN_KEEP = ".host-controls, .end-bar, .timeline.context-only, .exit-zen";
 /** The controls the leading bar and Quick actions keep in zen mode. */
@@ -115,12 +113,16 @@ export class ZenState {
   hint = "";
 }
 
+/** What a handle does to its edge's controls: one message per edge, so no sentence is built from pieces. */
+function handleLabel(ws: Workspace, edge: ZenEdge): string {
+  return ws.t(`zen.handle.${ws.zen.peek.has(edge) ? "hide" : "show"}.${edge}` as const);
+}
+
 /** The touch handles, one per edge, built hidden. */
 export function buildZenHandles(ws: Workspace): HTMLButtonElement[] {
-  const edgeNames: Record<ZenEdge, string> = { top: "top", right: "right", bottom: "bottom", left: "left" };
   return ZEN_EDGES.map((edge) => h("button", {
     type: "button", class: "zen-handle", "data-edge": edge, hidden: true, "aria-expanded": "false",
-    "aria-label": `Show the ${edgeNames[edge]} controls`,
+    "aria-label": () => handleLabel(ws, edge),
     onpointerdown: (ev: Event) => zenHandleDown(ws, edge, ev as PointerEvent),
     // Pointer taps are read from the press itself; click covers the keyboard (Enter, Space).
     onclick: (ev: Event) => {
@@ -189,9 +191,7 @@ export function setZenMode(ws: Workspace, on: boolean): void {
   if (on !== was) {
     if (on) {
       const touch = matchMedia("(pointer: coarse)").matches;
-      zen.hint = touch
-        ? "Zen mode. Tap or swipe a handle for controls. Four-finger tap to exit."
-        : "Zen mode. Point at any edge for controls. F or Esc to exit.";
+      zen.hint = ws.t(touch ? "zen.hintTouch" : "zen.hintPointer");
       ws.notify(zen.hint, "info", ZEN_HINT);
       // The handles pulse once so a touch user can find them.
       if (zen.introTimer) clearTimeout(zen.introTimer);
@@ -202,7 +202,7 @@ export function setZenMode(ws: Workspace, on: boolean): void {
       }, 1200);
     } else {
       dismissZenHint(ws);
-      ws.announce("Zen mode off");
+      ws.announce(ws.t("zen.off"));
     }
   }
   // Focus returns to the menu's opener while it stays on screen (the Main menu does).
@@ -216,7 +216,7 @@ export function setZenMode(ws: Workspace, on: boolean): void {
 }
 
 export function zenMenuItem(ws: Workspace): MenuItem {
-  return { label: "Zen mode", icon: "zen", kbd: "F", checkbox: () => ws.zenMode, run: () => ws.setZenMode(!ws.zenMode) };
+  return { label: ws.t("zen.name"), icon: "zen", kbd: "F", checkbox: () => ws.zenMode, run: () => ws.setZenMode(!ws.zenMode) };
 }
 
 /** View → Screen and the Screen button's menu: one list, so the two never differ. */
@@ -232,8 +232,9 @@ export function syncScreenButton(ws: Workspace): void {
   const btn = ws.els.zenBtn;
   const menu = MainMenu.fullscreenItems(ws).length > 0;
   const zen = ws.zenMode;
-  const [label, name, tipText] = menu ? [SCREEN_MENU_LABEL, "scan", SCREEN_TIP] as const
-    : zen ? ["Exit zen mode", "zenOff", ZEN_TIP_ON] as const : ["Zen mode", "zen", ZEN_TIP_OFF] as const;
+  const [label, name, tipText] = menu ? [ws.t(SCREEN_MENU_KEY), "scan", tip(ws.t(SCREEN_MENU_KEY), undefined, ws.t("zen.screenAbout"))] as const
+    : zen ? [ws.t("zen.exit"), "zenOff", tip(ws.t("zen.exit"), "F", ws.t("zen.exitAbout"))] as const
+    : [ws.t("zen.name"), "zen", tip(ws.t("zen.name"), "F", ws.t("zen.about"))] as const;
   if (setData(btn, "icon", name)) btn.innerHTML = icon(name);
   setAttr(btn, "aria-label", label);
   setAttr(btn, "aria-haspopup", menu ? "menu" : null);
@@ -335,7 +336,7 @@ function placeZenHandles(ws: Workspace): void {
     const lo = Math.min(...spans.map((r) => horizontal ? r.left : r.top));
     const hi = Math.max(...spans.map((r) => horizontal ? r.right : r.bottom));
     const open = zen.peek.has(edge);
-    setAttr(handle, "aria-label", `${open ? "Hide" : "Show"} the ${edge} controls`);
+    setAttr(handle, "aria-label", handleLabel(ws, edge));
     if (open) {
       // An open handle rides just past its groups, like a sheet's grabber, so a tap closes them.
       const inset = edge === "top" ? Math.max(...spans.map((r) => r.bottom)) - origin.top

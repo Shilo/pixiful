@@ -1,0 +1,38 @@
+{
+	"boot": "Carregando…",
+	"install": "Instalar o Pixiful…",
+	"openFailed": "O Pixiful não conseguiu abrir “{name}”.",
+	"save": {
+		"label": "Salvar projeto",
+		"cancelled": "Salvamento cancelado",
+		"projectType": "Projeto do Pixiful",
+		"asepriteType": "Sprite do Aseprite"
+	},
+	"recovery": {
+		"conflict": "Outra aba alterou a cópia de recuperação. Salve seu desenho em um arquivo de projeto e depois recarregue o Pixiful para retomar a recuperação local.",
+		"unavailable": "A recuperação local não está disponível neste navegador. Salve seu trabalho com ⌘S / Ctrl+S.",
+		"unreadable": "Não foi possível ler esta cópia de recuperação.",
+		"description": "Recuperar substitui o desenho que está na tela. Você pode voltar ao anterior até criar ou abrir outro desenho.",
+		"busy": "Aguarde a operação atual terminar.",
+		"changed": "A cópia de recuperação mudou. Escolha um registro novamente.",
+		"kept": "O Pixiful manteve a cópia de recuperação e não alterou seu desenho.",
+		"peerChangedUnsaved": "A cópia de recuperação atual mudou em outra aba. Salve seu desenho em um arquivo de projeto antes de recarregar o Pixiful.",
+		"peerChangedSaved": "A cópia de recuperação atual mudou em outra aba. Recarregue o Pixiful para ver o trabalho mais recente.",
+		"changedRetry": "A cópia de recuperação ou o desenho atual mudou. Tente novamente.",
+		"recoveredNamed": "“{title}” foi recuperado. Use Recuperar trabalho para voltar ao anterior.",
+		"recovered": "Seu desenho anterior foi recuperado. Use Recuperar trabalho para voltar."
+	},
+	"update": {
+		"ready": "Atualização pronta.",
+		"versionReady": "Versão {version} pronta",
+		"now": "Atualizar agora",
+		"later": "Depois",
+		"backingUp": "Fazendo backup do seu desenho…",
+		"updating": "Atualizando…",
+		"notStarted": "A atualização não começou. Tente novamente.",
+		"notReloaded": "O Pixiful foi atualizado, mas esta aba não recarregou. {reason}",
+		"changedDuringBackup": "O desenho mudou durante o backup. Tente novamente.",
+		"backupUnconfirmed": "Não foi possível confirmar o backup do seu desenho. Salve seu trabalho (Ctrl+S) e depois atualize.",
+		"backupFailed": "Não foi possível fazer backup do seu desenho. Salve seu trabalho (Ctrl+S) e depois atualize."
+	}
+}

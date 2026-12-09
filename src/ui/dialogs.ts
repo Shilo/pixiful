@@ -2,12 +2,12 @@
  * The shared dialog shell and the discard confirmation. The New, Rename, Canvas size and
  * Shortcuts dialogs are in document-dialogs.ts and load on demand (lazy-dialogs.ts).
  */
-import { h } from "./dom.js";
+import { follow, h, setText, type Text } from "./dom.js";
 import type { Workspace } from "./workspace.js";
 import * as Popovers from "./popovers.js";
 import { dismissOnOutsidePress } from "./outside-press.js";
 
-export function dialog(ws: Workspace, title: string, body: HTMLElement, actions: Array<{ label: string; primary?: boolean; danger?: boolean; run: (event: MouseEvent) => boolean | void | Promise<boolean | void> }>,
+export function dialog(ws: Workspace, title: Text, body: HTMLElement, actions: Array<{ label: Text; primary?: boolean; danger?: boolean; run: (event: MouseEvent) => boolean | void | Promise<boolean | void> }>,
   options?: { focus?: (dialog: HTMLDialogElement) => HTMLElement | null | undefined; busy?: () => boolean;
     pendingFocus?: () => HTMLElement; onEscape?: () => boolean; onClose?: () => void;
     /** A press outside the dialog closes it by default; pass false for a dialog that must be answered. */
@@ -32,6 +32,11 @@ export function dialog(ws: Workspace, title: string, body: HTMLElement, actions:
     }
   }
   const err = h("div", { class: "error-text", role: "alert" });
+  // What an action reported, kept so it is said again in another language. Emptied with the text.
+  let failure: unknown;
+  follow(err, () => {
+    if (failure !== undefined && err.textContent) setText(err, ws.say(failure));
+  });
   form.append(
     h("h2", { id: titleId }, title),
     h("div", { class: "body" }, body, err),
@@ -48,6 +53,7 @@ export function dialog(ws: Workspace, title: string, body: HTMLElement, actions:
             ev.preventDefault();
             const btn = ev.currentTarget as HTMLButtonElement;
             if (btn.dataset.busy || options?.busy?.() || btn.getAttribute("aria-disabled") === "true") return;
+            failure = undefined;
             err.textContent = "";
             btn.dataset.busy = "1";
             if (a.primary) {
@@ -61,7 +67,7 @@ export function dialog(ws: Workspace, title: string, body: HTMLElement, actions:
               if (keep !== false) closeNow();
             } catch (e) {
               // A cancelled dialog has nothing left to report.
-              if (d.open && !(e instanceof DOMException && e.name === "AbortError")) err.textContent = e instanceof Error ? e.message : String(e);
+              if (d.open && !(e instanceof DOMException && e.name === "AbortError")) err.textContent = ws.say(failure = e);
             } finally {
               delete btn.dataset.busy;
               btn.disabled = false;
@@ -142,9 +148,9 @@ export async function confirmDiscard(ws: Workspace): Promise<boolean> {
   if (!ws.editor.dirty) return true;
   return new Promise((resolve) => {
     let answered = false;
-    const d = dialog(ws, "Discard unsaved changes?", h("p", { style: "margin:0;color:var(--pixiful-label-2)" }, `“${ws.title}” has changes that are not saved.`), [
-      { label: "Keep editing", run: () => { answered = true; resolve(false); } },
-      { label: "Discard", danger: true, run: () => { answered = true; resolve(true); } },
+    const d = dialog(ws, ws.l("dialog.discard.title"), h("p", { style: "margin:0;color:var(--pixiful-label-2)" }, ws.l("dialog.discard.body", { title: ws.shownName })), [
+      { label: ws.l("dialog.discard.keep"), run: () => { answered = true; resolve(false); } },
+      { label: ws.l("dialog.discard.confirm"), danger: true, run: () => { answered = true; resolve(true); } },
     ]);
     d.addEventListener("close", () => { if (!answered) resolve(false); });
   });

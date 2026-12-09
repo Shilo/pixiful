@@ -9,6 +9,7 @@
 import CodecWorker from "./codec.worker.ts?worker&inline";
 import type { CodecJob, CodecReply } from "./codec.worker.js";
 import { StreamLimitError, yieldToEventLoop } from "./codec.js";
+import { keyed } from "../index.js";
 
 export class PoolUnavailable extends Error {}
 
@@ -158,7 +159,7 @@ function pump(): void {
       const msg: CodecJob = { id, op: job.op, bytes, ...(job.expected !== undefined ? { expected: job.expected } : {}) };
       const ms = deadlineMs(bytes.byteLength, job.expected); // before the transfer empties `bytes`
       s.worker.postMessage(msg, [bytes.buffer]);
-      s.deadline = setTimeout(() => fail(s, new Error("A compression worker stopped answering")), ms);
+      s.deadline = setTimeout(() => fail(s, keyed(new Error("A compression worker stopped answering"), "error.workerStopped")), ms);
     } catch (e) {
       s.job = null;
       job.reject(new PoolUnavailable(e instanceof Error ? e.message : "Compression worker unavailable"));

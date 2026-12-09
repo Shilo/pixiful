@@ -1,0 +1,38 @@
+{
+	"boot": "Wird geladen…",
+	"install": "Pixiful installieren…",
+	"openFailed": "Pixiful konnte „{name}“ nicht öffnen.",
+	"save": {
+		"label": "Projekt speichern",
+		"cancelled": "Speichern abgebrochen",
+		"projectType": "Pixiful-Projekt",
+		"asepriteType": "Aseprite-Sprite"
+	},
+	"recovery": {
+		"conflict": "Ein anderer Tab hat die Wiederherstellungskopie geändert. Speichere deine Zeichnung als Projektdatei und lade Pixiful dann neu, um die lokale Wiederherstellung fortzusetzen.",
+		"unavailable": "Die lokale Wiederherstellung ist in diesem Browser nicht verfügbar. Speichere deine Arbeit mit ⌘S / Strg+S.",
+		"unreadable": "Diese Wiederherstellungskopie konnte nicht gelesen werden.",
+		"description": "Beim Wiederherstellen wird die Zeichnung auf der Leinwand ersetzt. Du kannst zurückwechseln, bis du eine andere Zeichnung beginnst oder öffnest.",
+		"busy": "Warte, bis der laufende Vorgang abgeschlossen ist.",
+		"changed": "Die Wiederherstellungskopie hat sich geändert. Wähle erneut einen Eintrag.",
+		"kept": "Pixiful hat die Wiederherstellungskopie behalten und deine Zeichnung nicht verändert.",
+		"peerChangedUnsaved": "Die aktuelle Wiederherstellungskopie wurde in einem anderen Tab geändert. Speichere deine Zeichnung als Projektdatei, bevor du Pixiful neu lädst.",
+		"peerChangedSaved": "Die aktuelle Wiederherstellungskopie wurde in einem anderen Tab geändert. Lade Pixiful neu, um den neuesten Stand zu sehen.",
+		"changedRetry": "Die Wiederherstellungskopie oder die aktuelle Zeichnung hat sich geändert. Versuch es noch einmal.",
+		"recoveredNamed": "„{title}“ wiederhergestellt. Über „Arbeit wiederherstellen“ wechselst du zurück.",
+		"recovered": "Deine vorherige Zeichnung wurde wiederhergestellt. Über „Arbeit wiederherstellen“ wechselst du zurück."
+	},
+	"update": {
+		"ready": "Update bereit.",
+		"versionReady": "Version {version} bereit",
+		"now": "Jetzt aktualisieren",
+		"later": "Später",
+		"backingUp": "Deine Zeichnung wird gesichert…",
+		"updating": "Wird aktualisiert…",
+		"notStarted": "Das Update wurde nicht gestartet. Versuch es noch einmal.",
+		"notReloaded": "Pixiful wurde aktualisiert, aber dieser Tab wurde nicht neu geladen. {reason}",
+		"changedDuringBackup": "Die Zeichnung hat sich während der Sicherung geändert. Versuch es noch einmal.",
+		"backupUnconfirmed": "Die Sicherung deiner Zeichnung konnte nicht bestätigt werden. Speichere deine Arbeit (Strg+S) und aktualisiere dann.",
+		"backupFailed": "Deine Zeichnung konnte nicht gesichert werden. Speichere deine Arbeit (Strg+S) und aktualisiere dann."
+	}
+}

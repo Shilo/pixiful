@@ -8,6 +8,7 @@ import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJEC
 import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave, type KnownRecord, type RecordInfo } from "./autosave.js";
 import { storeRecovery } from "./recovery-writer.js";
 import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
+import { i18n, pickLanguage, startLanguage, t } from "./i18n.js";
 
 type SaveFileHandle = { createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }>; name: string };
 type SavePicker = (opts: unknown) => Promise<SaveFileHandle>;
@@ -37,8 +38,8 @@ function fileName(title: string, format: FileFormat): string {
 }
 
 // The current extension comes first (pickers add it to a typed name); older .pxproj files can still be chosen and overwritten.
-const PROJECT_TYPE = { description: "Pixiful project", accept: { [PROJECT_FILE_TYPE]: [PROJECT_EXTENSION, ...LEGACY_PROJECT_EXTENSIONS] } };
-const ASEPRITE_TYPE = { description: "Aseprite sprite", accept: { "application/x-aseprite": [".aseprite", ".ase"] } };
+const projectType = () => ({ description: t("save.projectType"), accept: { [PROJECT_FILE_TYPE]: [PROJECT_EXTENSION, ...LEGACY_PROJECT_EXTENSIONS] } });
+const asepriteType = () => ({ description: t("save.asepriteType"), accept: { "application/x-aseprite": [".aseprite", ".ase"] } });
 
 /** Inputs that mean the person has started using this launch (an update reload could now interrupt them). */
 const INPUTS = ["pointerdown", "keydown", "wheel", "touchstart", "drop", "paste"] as const;
@@ -81,6 +82,10 @@ function rememberTheme(el: HTMLElement): void {
 async function start(): Promise<void> {
   // A build downloaded during an earlier visit is applied before anything opens, so it costs nothing.
   if (await applyUpdateBeforeStart()) return;
+  // The app's words, and the language picked earlier (undefined: the editor follows the browser, as the app just did).
+  const pickedLocale = await startLanguage();
+  const boot = document.querySelector(".boot");
+  if (boot) boot.textContent = t("boot");
   const toastSheet = new CSSStyleSheet();
   toastSheet.replaceSync(TOAST_STYLES);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, toastSheet];
@@ -209,11 +214,11 @@ async function start(): Promise<void> {
     if (peerConflict === active) return;
     peerConflict = active;
     if (active) {
-      recoveryToast.element.textContent = "Another tab changed the recovery copy. Save your drawing to a project file, then reload Pixiful to resume local recovery.";
+      recoveryToast.element.textContent = t("recovery.conflict");
       recoveryToast.show();
     } else recoveryToast.hide();
   };
-  const alertRecovery = () => showMessage("Local recovery is unavailable in this browser. Save your work with ⌘S / Ctrl+S.");
+  const alertRecovery = () => showMessage(t("recovery.unavailable"));
   const recoveryId = (record: RecordInfo) => JSON.stringify([record.docId, record.seq, record.savedAt]);
   let unreadableRecovery: string | undefined;
 
@@ -225,7 +230,7 @@ async function start(): Promise<void> {
       // The picker was requested synchronously in onSaveStart, inside the click.
       const handle = s.handle ?? (await s.pendingHandle);
       s.pendingHandle = null;
-      if (!handle) throw new Error("Save cancelled");
+      if (!handle) throw new Error(t("save.cancelled"));
       s.handle = handle;
       // Encoded before the file is opened for writing, so a failure leaves the file as it was.
       const blob = isAsepriteFile(handle.name) ? await result.aseprite() : result.project;
@@ -244,7 +249,11 @@ async function start(): Promise<void> {
   el.options = {
     title: saved?.title ?? "Untitled",
     project: saved?.project,
-    saveLabel: "Save project", // a file you can open again later; Export makes the picture
+    saveLabel: () => t("save.label"), // a file you can open again later; Export makes the picture
+    locale: pickedLocale,
+    languageMenu: true, // the app is its own host: it offers the picker and remembers the pick
+    // A pick in the language menu: the page follows it, keeps it for the next visit, and has its own words ready before the editor reads them again.
+    onLocaleChange: (_locale, choice) => pickLanguage(choice),
     projectDownload: false, // Save already writes the project file
     themeMenu: true, // the app has no theme setting of its own
     fullscreen: "page", // keep app notices visible; phones and tablets have no F11
@@ -255,7 +264,7 @@ async function start(): Promise<void> {
       if (picker && !session.handle && !session.pendingHandle) {
         session.pendingHandle = picker({
           suggestedName: fileName(el.info?.title ?? "Untitled", format),
-          types: format === "aseprite" ? [ASEPRITE_TYPE, PROJECT_TYPE] : [PROJECT_TYPE, ASEPRITE_TYPE],
+          types: format === "aseprite" ? [asepriteType(), projectType()] : [projectType(), asepriteType()],
         }).catch(() => null);
       }
     },
@@ -278,9 +287,10 @@ async function start(): Promise<void> {
         id: recoveryId(previous),
         title: previous.title.trim() || "Untitled",
         savedAt: previous.savedAt,
-        unavailable: recoveryId(previous) === unreadableRecovery ? "This recovery copy could not be read." : undefined,
+        unavailable: recoveryId(previous) === unreadableRecovery ? t("recovery.unreadable") : undefined,
       }] : [],
-      description: "Recovering replaces the drawing on the canvas. You can switch back until you start or open another drawing.",
+      description: () => t("recovery.description"),
+      locale: () => i18n.getLocale(),
       preview: async (id, signal) => {
         const info = previous;
         if (!info || recoveryId(info) !== id) return null;
@@ -299,7 +309,7 @@ async function start(): Promise<void> {
           Math.max(1, Math.round(pixels.width * scale)), Math.max(1, Math.round(pixels.height * scale))));
         return { png, width: pixels.width, height: pixels.height };
       },
-      blocked: () => updateLock || recovering ? "Wait for the current operation to finish." : undefined,
+      blocked: () => updateLock || recovering ? t("recovery.busy") : undefined,
       recover: (id) => recoverPrevious(id),
     },
     // AI: the Generate tool shows from the start; provider code and the key store load only when it is first used.
@@ -310,7 +320,7 @@ async function start(): Promise<void> {
       },
     },
     documentMenuItems: () => [
-      ...(window.pixifulInstall ? [{ label: "Install Pixiful…", icon: "download" as const, section: "app" as const, run: () => install() }] : []),
+      ...(window.pixifulInstall ? [{ label: t("install"), icon: "download" as const, section: "app" as const, run: () => install() }] : []),
     ],
   };
   const install = async (): Promise<void> => {
@@ -320,9 +330,9 @@ async function start(): Promise<void> {
   };
   const recoverPrevious = async (id: string): Promise<void> => {
     const info = previous;
-    if (recovering || updateLock) throw new Error("Wait for the current operation to finish.");
+    if (recovering || updateLock) throw new Error(t("recovery.busy"));
     if (!info || recoveryId(info) !== id)
-      throw new Error("The recovery copy has changed. Choose a record again.");
+      throw new Error(t("recovery.changed"));
     recovering = true;
     clearTimeout(timer);
     let restored = false;
@@ -330,7 +340,7 @@ async function start(): Promise<void> {
       while (movingPrevious) await movingPrevious;
       await writing;
       const expected = await fullPrevious(info).catch(() => null);
-      if (!expected) throw new Error("The recovery copy has changed. Choose a record again.");
+      if (!expected) throw new Error(t("recovery.changed"));
       const active = session;
       const seq = editSeq;
       const stillCurrent = () => session === active && editSeq === seq && !updateLock;
@@ -340,18 +350,16 @@ async function start(): Promise<void> {
         await deserializeProject(expected.project);
       } catch {
         unreadableRecovery = id;
-        throw new Error("Pixiful kept the recovery copy and left your drawing unchanged.");
+        throw new Error(t("recovery.kept"));
       }
       const project = await (await el.getProject()).text();
       const rec = await swapWithPrevious(expected, {
         docId: active.id, seq, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), needsFileSave: el.dirty,
       }, lastStored, stillCurrent);
       if (rec === "peer-change") {
-        throw new Error(el.dirty
-          ? "The current recovery copy has changed in another tab. Save your drawing to a project file before reloading Pixiful."
-          : "The current recovery copy has changed in another tab. Reload Pixiful to see the latest work.");
+        throw new Error(t(el.dirty ? "recovery.peerChangedUnsaved" : "recovery.peerChangedSaved"));
       }
-      if (!rec) throw new Error("The recovery copy or current drawing has changed. Try again.");
+      if (!rec) throw new Error(t("recovery.changedRetry"));
       await el.loadProject(rec.project);
       el.setAttribute("name", rec.title);
       // Continue its own recovery record after documentchange initializes a new session.
@@ -360,9 +368,8 @@ async function start(): Promise<void> {
       editSeq = rec.seq;
       if (needsFileSave(rec)) el.markUnsaved();
       restored = true;
-      const recovered = rec.title.trim() ? `Recovered “${rec.title}”.` : "Recovered your previous drawing.";
       showRecoveryConflict(false);
-      recoveryToast.element.textContent = `${recovered} Use Recover work to switch back.`;
+      recoveryToast.element.textContent = rec.title.trim() ? t("recovery.recoveredNamed", { title: rec.title }) : t("recovery.recovered");
       recoveryToast.show(8000);
     } finally {
       await refreshPrevious();
@@ -412,6 +419,11 @@ async function start(): Promise<void> {
     void move.then(() => { if (movingPrevious === move) movingPrevious = undefined; });
     schedule();
   });
+  // The conflict warning stays up for as long as it applies: say it in the language of the moment.
+  i18n.subscribe(() => {
+    if (boot) boot.textContent = t("boot");
+    if (peerConflict) recoveryToast.element.textContent = t("recovery.conflict");
+  });
   // The browser tab names the drawing (and marks unsaved work), like a document window.
   const syncTabTitle = () => {
     const title = el.info?.title ?? "Untitled";
@@ -437,7 +449,7 @@ async function start(): Promise<void> {
       // Save writes back to a project or Aseprite file opened this way (after documentchange started the new session).
       if (PROJECT_FILE_NAME.test(file.name) || isAsepriteFile(file.name)) setTimeout(() => (session.handle = handle as unknown as SaveFileHandle));
     } catch {
-      showMessage(`Pixiful couldn’t open “${handle.name}”.`);
+      showMessage(t("openFailed", { name: handle.name }));
     }
   });
   void startOfflineApp({
@@ -448,7 +460,6 @@ async function start(): Promise<void> {
       // Stop input first: no edit can land between the snapshot and the reload.
       el.inert = true;
       updateLock = true;
-      const retry = "Save your work (Ctrl+S), then update.";
       clearTimeout(timer);
       while (movingPrevious) await movingPrevious;
       while (writing) await writing;
@@ -456,7 +467,7 @@ async function start(): Promise<void> {
         const id = session.id;
         const seq = editSeq;
         const project = await (await el.getProject()).text();
-        if (id !== session.id || seq !== editSeq) return { ok: false, reason: "The drawing changed during the backup. Try again." };
+        if (id !== session.id || seq !== editSeq) return { ok: false, reason: t("update.changedDuringBackup") };
         const record = { docId: id, title: el.info?.title ?? "Untitled", project, savedAt: Date.now(), seq, needsFileSave: el.dirty };
         await storeAutosave(record, lastStored);
         lastStored = record;
@@ -464,9 +475,9 @@ async function start(): Promise<void> {
         const stored = await loadAutosave();
         const intact = stored?.docId === id && stored.seq === seq && stored.project === project &&
           stored.needsFileSave === record.needsFileSave;
-        return intact ? { ok: true } : { ok: false, reason: `Couldn’t confirm a backup of your drawing. ${retry}` };
+        return intact ? { ok: true } : { ok: false, reason: t("update.backupUnconfirmed") };
       } catch {
-        return { ok: false, reason: `Couldn’t back up your drawing. ${retry}` };
+        return { ok: false, reason: t("update.backupFailed") };
       }
     },
     unlock: () => {

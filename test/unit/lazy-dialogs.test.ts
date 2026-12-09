@@ -3,6 +3,7 @@
  * on the editor that asked, and a failed fetch is reported there.
  */
 import { describe, expect, it, vi } from "vitest";
+import { createI18n } from "../../src/ui/i18n.js";
 
 const opened: string[] = [];
 vi.mock("../../src/ui/rare-dialogs.js", () => {
@@ -13,6 +14,7 @@ const editor = (name: string) => ({
   name,
   destroyed: false,
   notices: [] as string[],
+  t: createI18n().t,
   attempt(run: () => void) {
     run();
   },

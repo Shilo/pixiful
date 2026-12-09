@@ -34,9 +34,19 @@ const SEEDS: readonly Seed[] = [
   { id: "gemini-2.5-flash-image", label: "Nano Banana", ratios: RATIOS },
 ];
 
+/**
+ * The catalog group of this adapter's words (`aiProviderGemini` in src/locales/en.json): the adapter has no language,
+ * so each piece of English text the editor shows has, beside it, the key of the same words there.
+ */
+const K = "aiProviderGemini.";
+/** The catalog message of an error (`error.<name>`), for `fail()`'s init. */
+const named = (name: string) => ({ key: `${K}error.${name}` });
+
 const info = (s: Seed): AiModelInfo => ({
   id: s.id,
+  // A model's name is a product's name: no key.
   label: s.label,
+  keys: { description: `${K}model.description`, costHint: `${K}model.costHint` },
   description: "General images, converted to pixels.",
   kind: "image",
   edit: "source",
@@ -44,7 +54,7 @@ const info = (s: Seed): AiModelInfo => ({
   maxPromptLength: 1000,
   costHint: "Billed by Google",
   // Further inlineData parts after the source (or alone for a create): the models take several images in any mode.
-  attachments: { max: { create: 3, layer: 3, selection: 3 }, as: { all: "Reference" }, note: "Pictures can't be used here." },
+  attachments: { max: { create: 3, layer: 3, selection: 3 }, as: { all: "Reference", keys: { all: `${K}pictures.as.reference` } }, note: "Pictures can't be used here.", keys: { note: `${K}pictures.note` } },
   actions: [{ ...FILL_BETWEEN, enhance: ENHANCE }],
   enhance: ENHANCE,
 });
@@ -142,11 +152,11 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
         const block = body.promptFeedback?.blockReason;
         const cand = body.candidates?.[0];
         const reason = cand?.finishReason ?? "";
-        if (block || REFUSED.test(reason)) throw fail("refused", "Gemini wouldn't rewrite these words.", { detail: block ?? reason });
+        if (block || REFUSED.test(reason)) throw fail("refused", "Gemini wouldn't rewrite these words.", { detail: block ?? reason, ...named("wontRewrite") });
         const said = (cand?.content?.parts ?? []).filter((p) => !p.thought && typeof p.text === "string").map((p) => p.text).join("").trim();
         // Cut off by its length limit: only the whole sentences (or clauses) it got to.
         const prompt = reason === "MAX_TOKENS" ? wholeWords(said) : said;
-        if (!prompt) throw fail("bad-response", reason === "MAX_TOKENS" ? "Gemini ran out of room before it finished the words." : "", { detail: reason || "No text in the response" });
+        if (!prompt) throw fail("bad-response", reason === "MAX_TOKENS" ? "Gemini ran out of room before it finished the words." : "", { detail: reason || "No text in the response", ...(reason === "MAX_TOKENS" && named("outOfRoom")) });
         return { prompt, cost: tokenCost(body.usageMetadata?.totalTokenCount, "Billed by Google") };
       } catch (e) {
         if ((e as { code?: unknown })?.code !== "unsupported") throw e;
@@ -163,7 +173,7 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
   async function between(r: AiRequest, ctx: AiRunContext): Promise<AiResult> {
     const [start, next] = r.frames ?? [];
     const end = r.attachments?.[0]?.image ?? next;
-    if (!start || !end) throw fail("unsupported", "Fill in between needs the next frame or a picture to end on.");
+    if (!start || !end) throw fail("unsupported", "Fill in between needs the next frame or a picture to end on.", named("fillBetweenNeeds"));
     const n = inBetweens(r);
     const images: AiOutputImage[] = [];
     let tokens = 0;
@@ -234,7 +244,11 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
     if (/API_KEY_INVALID|API_KEY_EXPIRED/.test(reasons) || (status === 400 && /api key/i.test(detail))) return fail("auth", "", init);
     if (status === 429) return fail("rate-limit", "", init);
     // Requests carry no referrer, so a key limited to websites is refused everywhere.
-    if (status === 403) return fail("forbidden", /_DISABLED/.test(reasons) ? "Turn on the Gemini API for this key." : /REFERRER_B/.test(reasons) ? "Use a key without website limits." : "", init);
+    if (status === 403) {
+      return /_DISABLED/.test(reasons) ? fail("forbidden", "Turn on the Gemini API for this key.", { ...init, ...named("apiOff") })
+        : /REFERRER_B/.test(reasons) ? fail("forbidden", "Use a key without website limits.", { ...init, ...named("websiteLimits") })
+        : fail("forbidden", "", init);
+    }
     if (status === 404) return fail("unsupported", "", init);
     return undefined;
   }

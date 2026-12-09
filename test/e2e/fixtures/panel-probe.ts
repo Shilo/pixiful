@@ -1,4 +1,5 @@
 import { h } from "../../../src/ui/dom.js";
+import { createI18n } from "../../../src/ui/i18n.js";
 import type { PanelDefinition } from "../../../src/ui/panels.js";
 import { createSidePanel } from "../../../src/ui/side-panel.js";
 import { Workspace } from "../../../src/ui/workspace.js";
@@ -6,7 +7,7 @@ import { Workspace } from "../../../src/ui/workspace.js";
 function createInspector(available: () => boolean, artwork: PanelDefinition["surface"]["artwork"]): PanelDefinition {
   const note = h("input", { "aria-label": "Inspector note" });
   const content = h("div", { style: "min-height: 44px; padding: 6px; overflow: auto" }, note);
-  const inspector = createSidePanel("inspector-panel", "Inspector", [], content);
+  const inspector = createSidePanel(createI18n().t, "inspector-panel", "Inspector", [], content);
   return {
     id: "inspector", label: "Inspector", icon: "sliders", available,
     surface: {

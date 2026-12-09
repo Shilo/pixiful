@@ -4,6 +4,7 @@
  * workers). Cancellable through an AbortSignal.
  */
 import { encodeGif, type GifFrame, type PixelDocument } from "../core/index.js";
+import { keyed } from "../index.js";
 import GifWorker from "../core/gif.worker.ts?worker&inline";
 
 export async function encodeDocumentGif(doc: PixelDocument, scale: number, signal?: AbortSignal): Promise<Blob> {
@@ -30,11 +31,12 @@ export async function encodeDocumentGif(doc: PixelDocument, scale: number, signa
     };
     if (signal?.aborted) return abort();
     signal?.addEventListener("abort", abort, { once: true });
-    w.onmessage = (e: MessageEvent<{ ok: boolean; bytes?: Uint8Array<ArrayBuffer>; message?: string }>) => {
+    w.onmessage = (e: MessageEvent<{ ok: boolean; bytes?: Uint8Array<ArrayBuffer>; message?: string; key?: string }>) => {
       signal?.removeEventListener("abort", abort);
       w.terminate();
       if (e.data.ok && e.data.bytes) resolve(new Blob([e.data.bytes], { type: "image/gif" }));
-      else reject(new Error(e.data.message ?? "GIF export failed"));
+      else if (e.data.message === undefined) reject(keyed(new Error("GIF export failed"), "error.gif.failed"));
+      else reject(e.data.key ? keyed(new Error(e.data.message), e.data.key) : new Error(e.data.message));
     };
     w.onerror = () => {
       // Worker failed to start or crashed: finish on this thread instead.

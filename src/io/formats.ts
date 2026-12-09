@@ -4,7 +4,7 @@
  */
 import type { HistoryOptions } from "../core/history.js";
 import type { PixelDocument } from "../core/document.js";
-import { ImageLoadError } from "../index.js";
+import { ImageLoadError, keyed } from "../index.js";
 
 /** File chooser types for Aseprite sprites. */
 export const ASEPRITE_ACCEPT = ".aseprite,.ase";
@@ -46,13 +46,13 @@ export async function asepriteBytes(source: Blob | string | URL): Promise<Uint8A
     try {
       res = await fetch(String(source));
     } catch {
-      throw new ImageLoadError("Could not load the Aseprite file. The server must allow cross-origin access (CORS); otherwise pass the file as a File or Blob.");
+      throw keyed(new ImageLoadError("Could not load the Aseprite file. The server must allow cross-origin access (CORS); otherwise pass the file as a File or Blob."), "error.aseprite.cors");
     }
-    if (!res.ok) throw new ImageLoadError(`Could not load the Aseprite file (HTTP ${res.status}).`);
-    if (Number(res.headers.get("content-length")) > MAX_ASEPRITE_BYTES) throw new ImageLoadError("This file is too large to open (over 256 MB).");
+    if (!res.ok) throw keyed(new ImageLoadError(`Could not load the Aseprite file (HTTP ${res.status}).`), "error.aseprite.http", { status: res.status });
+    if (Number(res.headers.get("content-length")) > MAX_ASEPRITE_BYTES) throw keyed(new ImageLoadError("This file is too large to open (over 256 MB)."), "error.fileTooLarge");
     blob = await res.blob();
   }
-  if (blob.size > MAX_ASEPRITE_BYTES) throw new ImageLoadError("This file is too large to open (over 256 MB).");
+  if (blob.size > MAX_ASEPRITE_BYTES) throw keyed(new ImageLoadError("This file is too large to open (over 256 MB)."), "error.fileTooLarge");
   return new Uint8Array(await blob.arrayBuffer());
 }
 

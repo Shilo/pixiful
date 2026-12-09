@@ -44,6 +44,7 @@ export function pixelPrompt(r: AiRequest, plainBackground: boolean): string {
 export const FILL_BETWEEN: AiActionInfo = {
   id: "fill-between",
   label: "Fill in between",
+  keys: { label: "aiCore.fillBetween.label", description: "aiCore.fillBetween.description", promptHint: "aiCore.fillBetween.promptHint" },
   description: "Draws new frames between this frame and the next, or a picture you attach, one at a time.",
   group: "Frames",
   input: "frames",
@@ -51,8 +52,8 @@ export const FILL_BETWEEN: AiActionInfo = {
   prompt: "optional",
   promptHint: "What happens between them (optional)",
   output: "frames",
-  options: [{ id: "frames", label: "Frames", type: "number", min: 2, max: 6, step: 1, default: 3 }],
-  pictures: { max: 1, use: "the end frame", as: "End" },
+  options: [{ id: "frames", label: "Frames", type: "number", min: 2, max: 6, step: 1, default: 3, keys: { label: "aiCore.fillBetween.frames" } }],
+  pictures: { max: 1, use: "the end frame", as: "End", keys: { use: "aiCore.fillBetween.picturesUse", as: "aiCore.fillBetween.picturesAs" } },
   perFrame: true,
 };
 
@@ -68,7 +69,7 @@ export function betweenPrompt(r: AiRequest, k: number, n: number, prev: boolean,
 // ───────── Enhance prompt (general text models) ─────────
 
 /** Enhance prompt on OpenAI and Gemini: one short call to a small text model on the same key. */
-export const ENHANCE: NonNullable<AiModelInfo["enhance"]> = { costHint: "under 0.1¢" };
+export const ENHANCE: NonNullable<AiModelInfo["enhance"]> = { costHint: "under 0.1¢", keys: { costHint: "aiCore.enhance.costHint" } };
 
 /** The longest rewrite asked for: concise detail suits small sprites, and the field takes at most `max`. */
 const enhanceLimit = (max: number) => Math.max(40, Math.min(max, 400));

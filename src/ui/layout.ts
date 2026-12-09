@@ -3,7 +3,7 @@
  * and the artwork refit. layoutChrome stays a workspace method that callers go through.
  */
 import { h, setData, setProp, setStyle } from "./dom.js";
-import { ANIMATE_PANEL, LAYERS_PANEL, PanelRegistration, movePanel, sidePanelLauncherDocks, type PanelSurface } from "./panels.js";
+import { ANIMATE_PANEL, LAYERS_PANEL, PanelRegistration, movePanel, panelLabel, sidePanelLauncherDocks, type PanelSurface } from "./panels.js";
 import { findSafeArea, fitScale, MIN_ART, type Box, type FitRoom } from "./fit.js";
 import { placeToast } from "./toast.js";
 import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
@@ -250,9 +250,9 @@ export function useOverflow(ws: Workspace): void {
   overflow.hidden = false;
 }
 
-export function openPanelChip(ws: Workspace, registration: PanelRegistration, surface: PanelSurface, chip: HTMLButtonElement, label: string): void {
+export function openPanelChip(ws: Workspace, registration: PanelRegistration, surface: PanelSurface, chip: HTMLButtonElement): void {
   const panel = surface.element;
-  const container = h("div", { class: "panel-chip-content", role: "dialog", "aria-label": label });
+  const container = h("div", { class: "panel-chip-content", role: "dialog", "aria-label": () => panelLabel(ws.t, registration.definition) });
   // Keep the real controls, including their listeners and selection state.
   delete panel.dataset.launcher;
   delete panel.dataset.docked;

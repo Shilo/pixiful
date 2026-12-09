@@ -350,7 +350,7 @@ export class ViewportInput {
           this.penEraser = false;
           this.editor.releaseTool();
         }
-        this.editor.events.emit("notice", { message: err instanceof Error ? err.message : String(err), tone: "error" });
+        this.editor.events.emit("notice", errorNotice(err));
       }
     });
 
@@ -442,7 +442,7 @@ export class ViewportInput {
             this.editor.pointerDown(tap.input);
             this.editor.pointerUp(tap.input);
           } catch (err) {
-            this.editor.events.emit("notice", { message: err instanceof Error ? err.message : String(err), tone: "error" });
+            this.editor.events.emit("notice", errorNotice(err));
           }
         }
       }
@@ -552,4 +552,15 @@ export class ViewportInput {
 
   /** The zoom when a Safari trackpad pinch began (null: none, or a touch pinch the pointers handle). */
   private gestureZoom: number | null = null;
+}
+
+/**
+ * The notice for an error a pointer action raised: its English text and, when the error names a
+ * catalog message (see `Keyed` in errors.ts), that name, so the editor shows it in its own language.
+ */
+function errorNotice(err: unknown): { message: string; tone: "error"; key?: string; vars?: Readonly<Record<string, unknown>> } {
+  const message = err instanceof Error ? err.message : String(err);
+  const named = err as { key?: unknown; vars?: Readonly<Record<string, unknown>> } | null;
+  if (!named || typeof named !== "object" || typeof named.key !== "string") return { message, tone: "error" };
+  return { message, tone: "error", key: named.key, ...(named.vars ? { vars: named.vars } : {}) };
 }

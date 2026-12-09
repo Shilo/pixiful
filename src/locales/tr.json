@@ -1,0 +1,920 @@
+{
+	"announce": {
+		"layerAdded": "Katman eklendi",
+		"layerDeleted": "Katman silindi",
+		"frameAdded": "Kare {number} eklendi",
+		"frameDeleted": "Kare silindi",
+		"cancelled": "İptal edildi",
+		"pasteCancelled": "Yapıştırma iptal edildi",
+		"selectionPutBack": "Seçim yerine geri kondu",
+		"strokeCancelled": "Fırça darbesi iptal edildi",
+		"undid": "Geri alındı: {label}",
+		"redid": "Yinelendi: {label}",
+		"undo": "Geri alındı",
+		"undoStep": "Geri alındı: {label}",
+		"undoDiscard": "Geri alındı: Atma",
+		"redo": "Yinelendi",
+		"redoStep": "Yinelendi: {label}",
+		"zoom": "Yakınlaştırma {zoom}",
+		"theme": {
+			"auto": "Tema sisteme uyuyor",
+			"light": "Açık tema",
+			"dark": "Koyu tema"
+		},
+		"background": {
+			"theme": "Tuval arka planı temaya uyuyor",
+			"light": "Tuval arka planı açık",
+			"dark": "Tuval arka planı koyu"
+		},
+		"gridOn": "Piksel ızgarası açık",
+		"gridOff": "Piksel ızgarası kapalı"
+	},
+	"chrome": {
+		"document": "Belge",
+		"mainMenu": {
+			"name": "Ana menü",
+			"about": "Proje işlemleri, düzenleme ve görünüm seçenekleri",
+			"label": "Ana menü: {title}",
+			"labelUnsaved": "Ana menü: {title} (kaydedilmemiş değişiklikler)",
+			"aboutUnsaved": "Henüz kaydedilmedi · yeni, aç, kaydet ve yeniden boyutlandır",
+			"aboutSaved": "Yeni, aç, kaydet ve yeniden boyutlandır",
+			"aboutLocked": "Düzenleyici komutları ve kurtarma"
+		},
+		"undo": "Geri al",
+		"redo": "Yinele",
+		"undoStep": "Geri al: {label}",
+		"redoStep": "Yinele: {label}",
+		"export": {
+			"name": "Dışa aktar",
+			"aboutDownload": "Görseli önizleyin ve indirin",
+			"about": "Resminizi indirin veya kopyalayın"
+		},
+		"save": {
+			"label": "Kaydet",
+			"done": "Bitti",
+			"project": "Projeyi kaydet",
+			"saving": "Kaydediliyor…",
+			"saved": "Kaydedildi",
+			"failed": "Kaydedilemedi. Tekrar deneyin."
+		},
+		"close": {
+			"label": "Pixiful’u kapat",
+			"saving": "Kaydediliyor… Bitince kapatın.",
+			"title": "Kapatmadan önce değişiklikler kaydedilsin mi?",
+			"unsaved": "“{title}” için kaydedilmemiş değişiklikler var.",
+			"dontSave": "Kaydetme",
+			"keepEditing": "Düzenlemeye devam et",
+			"saveFailed": "Kaydedilemedi. Tekrar deneyin veya kaydetmeden kapatın."
+		},
+		"fit": "Pencereye sığdır",
+		"colors": {
+			"label": "Renkler",
+			"swap": "{key} renklerin yerini değiştirir",
+			"about": "İstediğiniz rengi karıştırın ve paleti düzenleyin",
+			"palette": "Palet",
+			"transparent": "Saydam"
+		},
+		"canvas": {
+			"label": "Tuval, genişlik {width}, yükseklik {height} piksel. Ok tuşları artı imlecini hareket ettirir, Enter aracı uygular.",
+			"role": "çizim tuvali"
+		},
+		"startHint": {
+			"minimal": "İstediğiniz yere çizin",
+			"touch": "Tek parmakla çizin · yakınlaştırmak için kıstırın · iki parmakla dokunmak geri alır",
+			"pointer": "Çizmek için tıklayın veya sürükleyin · açmak için bir görsel bırakın",
+			"short": "Buraya çizin"
+		},
+		"drop": "Açmak için bir görsel veya proje bırakın",
+		"zoom": {
+			"name": "Yakınlaştırma",
+			"about": "Yakınlaştırın, uzaklaştırın, sığdırın veya gerçek boyutu gösterin",
+			"label": "Yakınlaştırma: {zoom}",
+			"in": "Yakınlaştır",
+			"out": "Uzaklaştır",
+			"fit": "Sığdır",
+			"wholePixels": "Tam piksellere sığdır",
+			"actualSize": "Gerçek boyut (1×)",
+			"wholePixelsNoRoom": "Tam pikseller için daha fazla yer gerekiyor. Çizimin tamamı gösteriliyor."
+		},
+		"pointerPosition": "İmleç konumu",
+		"view": "Görünüm",
+		"workspaceControls": "Çalışma alanı denetimleri",
+		"theme": {
+			"auto": "Sisteme uy",
+			"light": "Açık",
+			"dark": "Koyu"
+		},
+		"background": {
+			"theme": "Temaya uy",
+			"light": "Açık",
+			"dark": "Koyu"
+		},
+		"gridZoomIn": "Piksel ızgarasını görmek için yakınlaştırın",
+		"recovery": {
+			"attention": "Kurtarılabilir çalışma var.",
+			"view": "Kurtarma kopyalarını göster",
+			"dismiss": "Kurtarma bildirimini kapat"
+		},
+		"openFailed": "Görsel açılamadı.",
+		"editorName": "Piksel düzenleyici"
+	},
+	"colors": {
+		"title": "Renkler",
+		"well": "Renkler: birincil {primary}, ikincil {secondary}",
+		"transparent": "Saydam",
+		"done": "Bitti",
+		"zoom": "Yakınlaştırma",
+		"back": "Renklere dön",
+		"swap": "Renklerin yerini değiştir",
+		"swapTip": "İki rengin yerini değiştirin",
+		"pin": "Renkleri sabitle",
+		"pinAbout": "Çizerken açık kalır",
+		"unpin": "Renklerin sabitlemesini kaldır",
+		"target": {
+			"group": "Düzenlenecek renk",
+			"main": "Ana renk",
+			"mainAbout": "Çizim yaptığınız renk",
+			"mainNamed": "Ana renk: {color}",
+			"second": "İkinci renk",
+			"secondAbout": "Sağ tıklama bu renkle çizer",
+			"secondNamed": "İkinci renk: {color}"
+		},
+		"palette": {
+			"title": "Palet",
+			"actions": "Palet işlemleri",
+			"add": "Bu rengi palete ekle",
+			"remove": "{key} + tıklama paletten kaldırır",
+			"transparentAbout": "Çizerken siler",
+			"transparentTip": "Çizerken siler. İkinci renk yapmak için sağ tıklayın",
+			"load": "Palet yükle…",
+			"save": "Paleti kaydet",
+			"saved": "Palet {filename} adıyla kaydedildi",
+			"fromArtwork": "Çizimin renkleriyle değiştir",
+			"noColors": "Görselde henüz renk yok.",
+			"restore": "Varsayılan paleti geri yükle"
+		},
+		"picker": {
+			"field": "Doygunluk ve parlaklık",
+			"fieldValue": "doygunluk {saturation}, parlaklık {brightness}",
+			"hue": "Ton",
+			"opacity": "Opaklık",
+			"hex": "Hex renk",
+			"invalidHex": "Geçerli bir hex renk girin."
+		}
+	},
+	"dialog": {
+		"cancel": "İptal",
+		"discard": {
+			"title": "Kaydedilmemiş değişiklikler atılsın mı?",
+			"body": "“{title}” için kaydedilmemiş değişiklikler var.",
+			"keep": "Düzenlemeye devam et",
+			"confirm": "At"
+		},
+		"loadFailed": "Bu pencere yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin."
+	},
+	"document": {
+		"size": {
+			"label": "Boyut",
+			"width": "Piksel cinsinden genişlik",
+			"height": "Piksel cinsinden yükseklik",
+			"invalid": "Genişlik ve yükseklik 1 ile 4096 arasında tam sayı olmalıdır."
+		},
+		"new": {
+			"title": "Yeni çizim",
+			"background": "Arka plan",
+			"transparent": "Saydam",
+			"white": "Beyaz",
+			"secondary": "İkinci renk",
+			"create": "Oluştur"
+		},
+		"rename": {
+			"title": "Çizimi yeniden adlandır",
+			"name": "Ad",
+			"note": "Bu, Pixiful’daki adı değiştirir. Var olan dosyanın adı aynı kalır.",
+			"confirm": "Yeniden adlandır",
+			"empty": "Çiziminize bir ad verin."
+		},
+		"resize": {
+			"title": "Tuval boyutu",
+			"anchor": "Sabitleme noktası",
+			"keep": "Çizimin kalacağı yer",
+			"note": "Çiziminizin çevresine boşluk ekler veya çevresini kırpar. Pikselleriniz aynı boyutta kalır.",
+			"apply": "Uygula",
+			"anchors": {
+				"nw": "Sol üst",
+				"n": "Üst",
+				"ne": "Sağ üst",
+				"w": "Sol",
+				"c": "Orta",
+				"e": "Sağ",
+				"sw": "Sol alt",
+				"s": "Alt",
+				"se": "Sağ alt"
+			}
+		},
+		"shortcuts": {
+			"title": "Kısayollar ve hareketler",
+			"done": "Bitti",
+			"group": {
+				"touch": "Dokunma",
+				"tools": "Araçlar",
+				"drawing": "Çizim",
+				"selection": "Seçim",
+				"view": "Görünüm",
+				"layers": "Katmanlar ve kareler",
+				"generate": "Oluştur",
+				"file": "Dosya"
+			},
+			"action": {
+				"zoom": "Yakınlaştırma",
+				"moveView": "Görünümü kaydır",
+				"undo": "Geri al",
+				"redo": "Yinele",
+				"zen": "Zen modu",
+				"cancelStroke": "Fırça darbesini iptal et",
+				"pen": "Dijital kalem",
+				"generate": "Yapay zekâ ile oluştur",
+				"moveViewHold": "Görünümü kaydır (basılı tut)",
+				"pickColorHold": "Renk seç (basılı tut)",
+				"brushSize": "Fırça boyutu",
+				"swapColors": "İki rengin yerini değiştir",
+				"secondColor": "İkinci renkle çiz",
+				"shape": "Düz veya eşit kenarlı şekil",
+				"mirror": "Sol–sağ yansıtma",
+				"keyboard": "Klavyeyle çiz",
+				"selectAll": "Tümünü seç",
+				"deselect": "Seçimi kaldır",
+				"selectInverse": "Geri kalanını seç",
+				"clipboard": "Kopyala / kes / yapıştır",
+				"nudge": "Hafifçe kaydır",
+				"place": "Yerleştir / iptal et",
+				"eraseSelection": "Seçimi sil",
+				"fit": "Pencereye sığdır",
+				"actualSize": "Gerçek boyut",
+				"pixelGrid": "Piksel ızgarası",
+				"fullscreen": "Tam ekran",
+				"newLayer": "Yeni katman",
+				"newFrame": "Yeni kare",
+				"duplicateFrame": "Kareyi çoğalt",
+				"stepFrame": "Önceki / sonraki kare",
+				"play": "Oynat / duraklat",
+				"onion": "Soğan zarı",
+				"new": "Yeni",
+				"open": "Aç",
+				"save": "Kaydet",
+				"export": "Dışa aktar"
+			},
+			"keys": {
+				"pinch": "Kıstırma",
+				"twoFingerDrag": "İki parmakla sürükleme",
+				"twoFingerTap": "İki parmakla dokunma",
+				"threeFingerTap": "Üç parmakla dokunma",
+				"fourFingerTap": "Dört parmakla dokunma",
+				"secondFinger": "İkinci bir parmak ekleyin",
+				"pen": "Çizer; avuç içiniz yok sayılır",
+				"rightClick": "Sağ tıklama",
+				"drag": "{key} + sürükleme",
+				"arrowsThen": "Oklar, sonra {key}",
+				"arrowsFast": "Oklar ({key} ×8)",
+				"zoom": "+ / − / tekerlek / kıstırma",
+				"fit": "0 / orta tuşla çift tıklama"
+			}
+		}
+	},
+	"error": {
+		"canvasSize": "Tuval boyutu 1 ile {max} arasında tam sayılar olmalıdır.",
+		"fileTooLarge": "Bu dosya açılamayacak kadar büyük (256 MB’tan fazla).",
+		"workerStopped": "Bir sıkıştırma işçisi yanıt vermeyi bıraktı",
+		"budget": {
+			"change": {
+				"one": "Bu değişiklik {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın.",
+				"other": "Bu değişiklik {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın."
+			},
+			"draw": {
+				"one": "Bu katmana çizmek {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın.",
+				"other": "Bu katmana çizmek {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın."
+			},
+			"duplicateLayer": {
+				"one": "Bu katmanı çoğaltmak {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın.",
+				"other": "Bu katmanı çoğaltmak {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın."
+			},
+			"duplicateFrame": {
+				"one": "Bu kareyi çoğaltmak {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın.",
+				"other": "Bu kareyi çoğaltmak {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın."
+			},
+			"resize": {
+				"one": "Tuvali yeniden boyutlandırmak {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın.",
+				"other": "Tuvali yeniden boyutlandırmak {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın."
+			},
+			"write": {
+				"one": "Bu hücreleri yazmak {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın.",
+				"other": "Bu hücreleri yazmak {count} MB piksel belleği kullanır (sınır: {limit} MB). Daha küçük bir tuval ya da daha az katman veya kare kullanın."
+			}
+		},
+		"project": {
+			"tooLarge": "Bu proje dosyası açılamayacak kadar büyük.",
+			"notJson": "Bu dosya geçerli bir proje değil (JSON değil).",
+			"notProject": "Bu dosya bu düzenleyiciyle oluşturulmuş bir proje değil.",
+			"noVersion": "Bu proje dosyasında geçerli bir biçim sürümü yok.",
+			"newer": "Bu proje daha yeni bir sürümle kaydedilmiş (biçim {version}). Açmak için düzenleyiciyi güncelleyin.",
+			"size": "Proje boyutu her kenarda 1 ile {max} piksel arasında olmalıdır.",
+			"empty": "Projede katman veya kare yok.",
+			"tooManyLayers": {
+				"one": "Projede {count} katmandan fazlası var.",
+				"other": "Projede {count} katmandan fazlası var."
+			},
+			"tooManyFrames": {
+				"one": "Projede {count} kareden fazlası var.",
+				"other": "Projede {count} kareden fazlası var."
+			},
+			"memory": {
+				"one": "Bu proje {count} MB piksel belleği gerektiriyor; bu, düzenleyicinin izin verdiğinden ({limit} MB) fazla.",
+				"other": "Bu proje {count} MB piksel belleği gerektiriyor; bu, düzenleyicinin izin verdiğinden ({limit} MB) fazla."
+			},
+			"celMissing": "Bu projedeki bir hücre hasarlı (veri eksik).",
+			"celTwice": "Projede aynı hücre iki kez yer alıyor.",
+			"celEncoding": "Bu projedeki bir hücre bilinmeyen bir kodlama kullanıyor.",
+			"celSize": "Bu projedeki bir hücre hasarlı (beklenmeyen boyut).",
+			"noDecompression": "Bu tarayıcı proje verilerinin sıkıştırmasını açamıyor.",
+			"celExpands": "Bu projedeki bir hücre hasarlı (açılınca boyutunu aşıyor).",
+			"celCompressed": "Bu projedeki bir hücre hasarlı (sıkıştırması açılamadı).",
+			"celBase64": "Bu projedeki bir hücre hasarlı (geçersiz base64)."
+		},
+		"image": {
+			"noCanvas": "Canvas 2D bu tarayıcıda kullanılamıyor.",
+			"canvasTooLarge": "Görsel {width}×{height} boyutunda; en büyük tuval {max}×{max}.",
+			"http": "Görsel yüklenemedi (HTTP {status}).",
+			"tooLarge": "Bu görsel açılamayacak kadar büyük (256 MB’tan fazla).",
+			"cors": "Görsel yüklenemedi. Görsel sunucusu kökenler arası erişime (CORS) izin vermelidir; aksi halde görseli File veya Blob olarak verin.",
+			"unreadable": "Bu dosya görsel olarak okunamadı. PNG, GIF, JPEG veya WebP deneyin.",
+			"empty": "Görsel boş.",
+			"pngFailed": "PNG kodlaması başarısız oldu."
+		},
+		"gif": {
+			"noFrames": "GIF için en az bir kare gerekir",
+			"tooLarge": "GIF boyutları 65535 sınırını aşıyor",
+			"failed": "GIF dışa aktarılamadı"
+		},
+		"aseprite": {
+			"cors": "Aseprite dosyası yüklenemedi. Sunucu kökenler arası erişime (CORS) izin vermelidir; aksi halde dosyayı File veya Blob olarak verin.",
+			"http": "Aseprite dosyası yüklenemedi (HTTP {status}).",
+			"cannotRead": "Bu tarayıcı Aseprite dosyalarını okuyamıyor (DecompressionStream yok).",
+			"cannotWrite": "Bu tarayıcı Aseprite dosyalarını yazamıyor (CompressionStream yok).",
+			"canvasTooLarge": "Bu sprite {width}×{height} boyutunda; en büyük tuval {max}×{max}.",
+			"spriteTooManyLayers": {
+				"one": "Bu sprite’ta {count} katmandan fazlası var.",
+				"other": "Bu sprite’ta {count} katmandan fazlası var."
+			},
+			"memory": {
+				"one": "Bu sprite {count} MB piksel belleği gerektiriyor; bu, düzenleyicinin izin verdiğinden ({limit} MB) fazla.",
+				"other": "Bu sprite {count} MB piksel belleği gerektiriyor; bu, düzenleyicinin izin verdiğinden ({limit} MB) fazla."
+			},
+			"notAseprite": "Bu bir Aseprite dosyası değil.",
+			"depth": {
+				"one": "Bu Aseprite dosyası bilinmeyen bir renk derinliği kullanıyor ({count} bit).",
+				"other": "Bu Aseprite dosyası bilinmeyen bir renk derinliği kullanıyor ({count} bit)."
+			},
+			"emptyCanvas": "Bu Aseprite dosyasının tuvali boş.",
+			"noFrames": "Bu Aseprite dosyasında kare yok.",
+			"noLayers": "Bu Aseprite dosyasında katman yok.",
+			"tooManyFrames": {
+				"one": "Bu Aseprite dosyasında {count} kareden fazlası var.",
+				"other": "Bu Aseprite dosyasında {count} kareden fazlası var."
+			},
+			"tooManyLayers": {
+				"one": "Bu Aseprite dosyasında {count} katmandan fazlası var.",
+				"other": "Bu Aseprite dosyasında {count} katmandan fazlası var."
+			},
+			"tooManyColors": "Bu Aseprite dosyasında çok fazla palet rengi var.",
+			"tooManyTags": "Bu Aseprite dosyasında çok fazla etiket var.",
+			"tooManySliceKeys": "Bu Aseprite dosyasında çok fazla dilim anahtarı var.",
+			"layerKind": "Bu Aseprite dosyasında bilinmeyen türde bir katman var ({kind}).",
+			"celTooLarge": "Bu Aseprite dosyasında çok büyük bir hücre var.",
+			"tilesetTooLarge": "Bu Aseprite dosyasında çok büyük bir karo seti var.",
+			"chunkEndsEarly": "Bu Aseprite dosyası hasarlı (bir veri bloğu erken bitiyor).",
+			"endsEarly": "Bu Aseprite dosyası hasarlı (son karesinden önce bitiyor).",
+			"frameHeader": "Bu Aseprite dosyası hasarlı (bir kare başlığı geçersiz).",
+			"frameTooLarge": "Bu Aseprite dosyası hasarlı (bir kare dosyadan büyük).",
+			"tooManyChunks": "Bu Aseprite dosyası hasarlı (çok fazla veri bloğu var).",
+			"chunkHeader": "Bu Aseprite dosyası hasarlı (bir veri bloğu başlığı yarım kalmış).",
+			"chunkTooLarge": "Bu Aseprite dosyası hasarlı (bir veri bloğu karesinden büyük).",
+			"palette": "Bu Aseprite dosyası hasarlı (paleti geçersiz).",
+			"celTooFewPixels": "Bu Aseprite dosyası hasarlı (bir hücrede çok az piksel var).",
+			"celCompressed": "Bu Aseprite dosyası hasarlı (bir hücrenin sıkıştırması açılamadı)."
+		}
+	},
+	"export": {
+		"title": "Dışa aktar",
+		"download": "İndir",
+		"name": "Ad",
+		"fileName": "Dosya adı",
+		"saveAs": "Kayıt türü",
+		"size": "Boyut",
+		"host": {
+			"preparing": "Görsel hazırlanıyor…",
+			"previewAlt": "İndirilecek görsel",
+			"failed": "Görsel hazırlanamadı. Dışa aktar penceresini kapatıp tekrar deneyin."
+		},
+		"format": {
+			"label": "Biçim",
+			"frame": "Bu karenin resmi (PNG)",
+			"picture": "Resim (PNG)",
+			"animation": "Animasyon (GIF)",
+			"sheet": "Tüm kareler tek sayfada (PNG)",
+			"project": "Pixiful projesi ({extension})",
+			"aseprite": "Aseprite sprite’ı ({extension})"
+		},
+		"scale": {
+			"label": "Ölçek",
+			"custom": "Özel",
+			"customLabel": "Özel ölçek"
+		},
+		"info": {
+			"tooLarge": "Tek görsel olarak dışa aktarılamayacak kadar büyük",
+			"sharp": "pikseller keskin kalır",
+			"frames": "{columns} × {rows} kare",
+			"limit": "bu görsel için en fazla {max}×"
+		},
+		"copyFrame": "Bu kareyi kopyala",
+		"copyImage": "Görseli kopyala",
+		"copied": "Görsel kopyalandı",
+		"copyFailed": "Görsel kopyalanamadı. İndir’i kullanın.",
+		"encodingGif": "GIF kodlanıyor…",
+		"encodingImage": "Görsel kodlanıyor…"
+	},
+	"file": {
+		"openFailed": "Bu dosya açılamadı.",
+		"paletteEmpty": "Bu dosyada okuyabildiğimiz renk yok. Bir .hex veya .gpl palet dosyası deneyin.",
+		"paletteLoaded": {
+			"one": "{count} renk yüklendi",
+			"other": "{count} renk yüklendi"
+		},
+		"exportTooLarge": {
+			"animation": "Bu dışa aktarım tarayıcı için çok büyük olur. Bu animasyon için en büyük ölçek {max}×.",
+			"image": "Bu dışa aktarım tarayıcı için çok büyük olur. Bu görsel için en büyük ölçek {max}×."
+		},
+		"alreadySaving": "Zaten kaydediliyor",
+		"saveClipped": "Seçimi parçanın içine yerleştirin veya iptal etmek için Escape tuşuna basın, sonra kaydedin.",
+		"saved": "Kaydedildi",
+		"saveFailed": "Kaydedilemedi. Tekrar deneyin. {reason}",
+		"copied": {
+			"floating": "Yüzen pikseller kopyalandı",
+			"selection": "Seçim kopyalandı",
+			"layerFrame": "Katman kopyalandı, kare {number}",
+			"layer": "Katman kopyalandı"
+		},
+		"pastePress": "Yapıştırmak için {shortcut} tuşlarına basın.",
+		"pasteEmpty": "Panoda yapıştırılacak görsel yok.",
+		"pasteTrims": "{width} × {height} boyutundaki görsel tuvalin dışına taşıyor. Yerleştirince kenarları kırpılır.",
+		"pasteFailed": "Yapıştırılamadı."
+	},
+	"frames": {
+		"list": "Kareler",
+		"noClip": "Klip yok",
+		"clipFrames": "{clip}: kareler",
+		"tile": "Kare {number}",
+		"clipTile": "{clip}, {position}/{total}: kare {frame}",
+		"clipTileRepeat": "{clip}, {position}/{total}: kare {frame}, {first} ile aynı kare",
+		"clipTileLabeled": "{clip}, {position}/{total} ({label}): kare {frame}",
+		"clipTileLabeledRepeat": "{clip}, {position}/{total} ({label}): kare {frame}, {first} ile aynı kare",
+		"play": "Oynat",
+		"pause": "Duraklat",
+		"playing": "Oynatılıyor",
+		"stopped": "Durduruldu",
+		"cancel": "İptal",
+		"menu": {
+			"play": "Oynat",
+			"pause": "Duraklat",
+			"duration": "Kare süresi…",
+			"earlier": "Daha öne taşı",
+			"later": "Daha sonraya taşı"
+		},
+		"duration": {
+			"title": "Kare süresi",
+			"label": "Süre",
+			"field": "Milisaniye cinsinden süre",
+			"set": "Ayarla",
+			"range": "{min} ile {max} ms arasında bir süre girin."
+		}
+	},
+	"history": {
+		"addLayer": "Katman ekleme",
+		"duplicateLayer": "Katman çoğaltma",
+		"deleteLayer": "Katman silme",
+		"mergeDown": "Aşağı birleştirme",
+		"reorderLayer": "Katman sıralama",
+		"layerProperties": "Katman özellikleri",
+		"addFrame": "Kare ekleme",
+		"duplicateFrame": "Kare çoğaltma",
+		"deleteFrame": "Kare silme",
+		"reorderFrame": "Kare sıralama",
+		"frameDuration": "Kare süresi",
+		"editPalette": "Palet düzenleme",
+		"resizeCanvas": "Tuvali yeniden boyutlandırma",
+		"crop": "Kırpma",
+		"move": "Taşıma",
+		"replacePixels": "Pikselleri değiştirme",
+		"edit": "Düzenleme",
+		"draw": "Çizim",
+		"erase": "Silgi",
+		"fill": "Doldurma",
+		"line": "Çizgi",
+		"rectangle": "Dikdörtgen",
+		"ellipse": "Elips",
+		"moveSelection": "Seçimi taşıma",
+		"flipHorizontally": "Yatay çevirme",
+		"flipVertically": "Dikey çevirme",
+		"rotate": "Döndürme",
+		"delete": "Silme",
+		"paste": "Yapıştırma",
+		"load": "Yükleme",
+		"removeColor": "Renk kaldırma",
+		"addColor": "Renk ekleme",
+		"paletteFromImage": "Görselden palet",
+		"resetPalette": "Paleti sıfırlama",
+		"loadPalette": "Palet yükleme",
+		"layerOpacity": "Katman opaklığı",
+		"renameLayer": "Katmanı yeniden adlandırma",
+		"allowDrawingOnEmptyPixels": "Boş piksellere çizim izni",
+		"drawOnlyOnExistingPixels": "Yalnızca var olan piksellere çizim",
+		"hideLayer": "Katmanı gizleme",
+		"showLayer": "Katmanı gösterme",
+		"lockLayer": "Katmanı kilitleme",
+		"unlockLayer": "Katman kilidini açma",
+		"generate": "Oluşturma",
+		"generateNamed": "“{prompt}” oluşturma",
+		"fillInBetween": "Ara kareleri doldurma"
+	},
+	"keys": {
+		"crosshair": "Artı imleci {x}, {y} konumunda. Ok tuşları hareket ettirir, Enter aracı uygular.",
+		"start": "Başlangıç: {x}, {y}. Hareket ettirin ve bitirmek için Enter’a basın.",
+		"selected": "Seçildi: {width} × {height}",
+		"nothingSelected": "Hiçbir şey seçilmedi",
+		"applied": "Uygulandı: {x}, {y}"
+	},
+	"language": {
+		"menu": "Dil",
+		"automatic": "Otomatik ({language})",
+		"failed": "{language} yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+		"changed": "Dil: {language}"
+	},
+	"layers": {
+		"name": "Katman adı",
+		"cancel": "İptal",
+		"alphaLockOn": "Yalnızca var olan piksellere çizim açık",
+		"alphaLockOff": "Yalnızca var olan piksellere çizim kapalı",
+		"opacity": {
+			"label": "Opaklık",
+			"slider": "Katman opaklığı",
+			"title": "Katman opaklığı",
+			"set": "Ayarla"
+		},
+		"rename": {
+			"title": "Katmanı yeniden adlandır",
+			"confirm": "Yeniden adlandır"
+		},
+		"row": {
+			"rename": "Çift tıklama veya Enter yeniden adlandırır",
+			"reorder": "Sıralamak için sürükleyin",
+			"renameAndReorder": "Çift tıklama veya Enter yeniden adlandırır · Sıralamak için sürükleyin",
+			"locked": "Kilitli",
+			"hidden": "Gizli",
+			"lockedAndHidden": "Kilitli · Gizli",
+			"alphaLocked": "Yalnızca var olan piksellere çiz",
+			"hide": "Gizle",
+			"hideNamed": "Gizle: {name}",
+			"show": "Göster",
+			"showNamed": "Göster: {name}",
+			"lock": "Kilitle",
+			"lockAbout": "Bu katmanı değişikliklerden koruyun",
+			"lockNamed": "Kilitle: {name}",
+			"unlock": "Kilidi aç",
+			"unlockNamed": "Kilidi aç: {name}"
+		},
+		"menu": {
+			"duplicate": "Katmanı çoğalt",
+			"rename": "Katmanı yeniden adlandır",
+			"opacity": "Opaklık…",
+			"hide": "Katmanı gizle",
+			"lock": "Katmanı kilitle",
+			"alphaLock": "Yalnızca var olan piksellere çiz",
+			"moveUp": "Yukarı taşı",
+			"moveDown": "Aşağı taşı",
+			"merge": "Alttaki katmanla birleştir",
+			"delete": "Katmanı sil"
+		}
+	},
+	"menu": {
+		"label": "Menü",
+		"main": "Ana",
+		"back": "Geri: {menu}",
+		"opensNewTab": "Yeni sekmede açılır",
+		"new": "Yeni…",
+		"open": "Aç…",
+		"downloadProject": "Proje dosyasını indir",
+		"export": "Dışa aktar…",
+		"recover": "Çalışmayı kurtar…",
+		"recoverAttention": "Kurtarılabilir çalışma var.",
+		"edit": {
+			"title": "Düzen",
+			"undo": "Geri al",
+			"undoAction": "Geri al: {action}",
+			"redo": "Yinele",
+			"redoAction": "Yinele: {action}",
+			"cut": "Kes",
+			"copy": "Kopyala",
+			"paste": "Yapıştır",
+			"eraseSelection": "Seçimi sil",
+			"selectAll": "Tümünü seç",
+			"selectInverse": "Geri kalanını seç",
+			"deselect": "Seçimi kaldır"
+		},
+		"drawing": {
+			"title": "Çizim",
+			"rename": "Yeniden adlandır…",
+			"canvasSize": "Tuval boyutu…"
+		},
+		"view": {
+			"title": "Görünüm",
+			"zoom": "Yakınlaştırma",
+			"pixelGrid": "Piksel ızgarası",
+			"rulers": "Cetveller",
+			"theme": "Tema",
+			"canvasBackground": "Tuval arka planı"
+		},
+		"palette": "Palet",
+		"ai": {
+			"title": "Yapay zekâ",
+			"generate": "Oluştur…",
+			"providers": "Yapay zekâ sağlayıcıları",
+			"use": "Yapay zekâyı kullan",
+			"useHint": "Bu cihazda",
+			"on": "Yapay zekâ açık.",
+			"off": "Yapay zekâ bu cihazda kapalı. Yeniden açmak için: {path}.",
+			"path": {
+				"mainMenu": "Ana menü",
+				"ai": "Yapay zekâ",
+				"useAi": "Yapay zekâyı kullan"
+			}
+		},
+		"help": {
+			"title": "Yardım",
+			"copyVersion": "Sürüm ayrıntılarını kopyala",
+			"versionCopied": "Sürüm ayrıntıları kopyalandı.",
+			"versionCopyFailed": "Sürüm ayrıntıları kopyalanamadı.",
+			"website": "Pixiful.app web sitesi",
+			"source": "GitHub’da kaynak kodu",
+			"shortcuts": "Kısayollar ve hareketler",
+			"report": "Sorun bildir"
+		},
+		"fullscreen": {
+			"enter": "Tam ekrana geç",
+			"exit": "Tam ekrandan çık",
+			"exitHint": "Tam ekrandan çıkmak için {key} tuşuna basın."
+		},
+		"panels": {
+			"selfHint": "Bu çubuğu gizlemek için Ana menüde Görünüm → Paneller yolunu kullanın."
+		}
+	},
+	"notice": {
+		"layerLocked": "“{name}” kilitli. Çizmek için Katmanlar panelinden kilidini açın.",
+		"layerHidden": "“{name}” gizli. Çizmek için gösterin.",
+		"selectFirst": "Önce bir alan seçin, sonra kesin."
+	},
+	"options": {
+		"title": "Araç seçenekleri",
+		"tools": "Araçlar",
+		"hand": "El",
+		"handHint": "Görünümü kaydırmak için sürükleyin",
+		"done": "Bitti",
+		"size": {
+			"label": "Boyut",
+			"smaller": "Fırçayı küçült",
+			"smallerTip": "Küçült",
+			"larger": "Fırçayı büyüt",
+			"largerTip": "Büyüt"
+		},
+		"tip": {
+			"label": "Uç",
+			"square": "Köşeli uç",
+			"round": "Yuvarlak uç"
+		},
+		"mirror": {
+			"x": "Sol–sağ yansıtma",
+			"xAbout": "İki yana da aynısını çizer",
+			"y": "Üst–alt yansıtma",
+			"yAbout": "Üste ve alta aynısını çizer"
+		},
+		"cleanLines": {
+			"label": "Temiz çizgiler",
+			"about": "Çizerken fazla köşe piksellerini kaldırır (pixel-perfect)",
+			"aboutLargeBrush": "1 px kalemle çalışır"
+		},
+		"fill": {
+			"label": "Doldurma",
+			"area": "Bu alan",
+			"areaAbout": "Tıkladığınız alanı doldurur",
+			"everywhere": "Her yer",
+			"everywhereAbout": "O renkteki tüm pikselleri doldurur"
+		},
+		"picker": {
+			"hint": "Tuvalden bir renk seçin."
+		},
+		"shape": {
+			"label": "Şekil",
+			"line": "Çizgi",
+			"lineTip": "Çizgi ({key})",
+			"rect": "Dikdörtgen",
+			"rectTip": "Dikdörtgen ({key})",
+			"ellipse": "Oval",
+			"ellipseTip": "Oval ({key})",
+			"filled": "Dolu",
+			"filledAbout": "Şekli renginizle doldurur"
+		},
+		"select": {
+			"label": "Seçim",
+			"mode": "Seçim modu",
+			"box": "Kutu",
+			"boxAbout": "Sürükleyerek bir kutu çizin",
+			"wand": "Aynı renk",
+			"wandAbout": "Seçmek için bir renge tıklayın"
+		},
+		"move": {
+			"hint": "Bu katmanı taşımak için sürükleyin"
+		},
+		"selection": {
+			"flipH": "Yatay çevir",
+			"flipV": "Dikey çevir",
+			"rotate": "90° döndür",
+			"crop": "Seçime göre kırp",
+			"erase": "Seçimi sil",
+			"eraseTip": "Seçimi sil ({key})",
+			"deselect": "Seçimi kaldır",
+			"deselectTip": "Seçimi kaldır ({key})"
+		}
+	},
+	"panels": {
+		"menu": "Paneller",
+		"menuAbout": "Hangi panellerin görüneceğini seçin",
+		"animate": "Animasyon",
+		"layers": "Katmanlar",
+		"quickActions": "Hızlı işlemler",
+		"tools": "Araçlar",
+		"options": "Araç seçenekleri",
+		"colors": "Renkler",
+		"zoom": "Yakınlaştırma",
+		"open": "Paneli aç: {panel}",
+		"width": "Genişlik: {panel}",
+		"resize": "Yeniden boyutlandır: {panel}",
+		"layersAbout": "Çiziminizin parçalarını üst üste dizin",
+		"layersCount": {
+			"one": "{count} katman · çiziminizin parçalarını üst üste dizin",
+			"other": "{count} katman · çiziminizin parçalarını üst üste dizin"
+		},
+		"layerActions": "Katman işlemleri",
+		"frameActions": "Kare işlemleri",
+		"newLayer": "Yeni katman",
+		"newFrame": "Yeni kare",
+		"duplicateFrame": "Kareyi çoğalt",
+		"deleteFrame": "Kareyi sil",
+		"previousFrame": "Önceki kare",
+		"nextFrame": "Sonraki kare",
+		"onion": "Soğan zarı",
+		"onionAbout": "Önceki ve sonraki kareleri soluk gösterir",
+		"frames": "Kareler",
+		"frameDuration": "Milisaniye cinsinden kare süresi",
+		"frameTime": "Kare süresi",
+		"frameTimeAbout": "Bu karenin ekranda kalma süresi, milisaniye cinsinden",
+		"duration": "Süre"
+	},
+	"recovery": {
+		"title": "Çalışmayı kurtar",
+		"recover": "Kurtar",
+		"cancel": "İptal",
+		"discard": "At…",
+		"discardTitle": "Taslak atılsın mı?",
+		"confirmDiscard": "Taslağı at",
+		"discardWarning": "Bu taslak kalıcı olarak silinecek.",
+		"empty": "Kurtarılacak çalışma yok.",
+		"changed": "Bu kurtarma kopyası değişti. Bir kaydı yeniden seçin.",
+		"preview": "Çizim önizlemesi",
+		"previewUnavailable": "Önizleme yok",
+		"untitled": "Adsız",
+		"blocked": {
+			"floating": "Önce yüzen seçimi yerleştirin veya iptal edin.",
+			"saving": "Süren kaydetme işleminin bitmesini bekleyin."
+		}
+	},
+	"refusal": {
+		"busy": "Düzenleyici hâlâ bir değişikliği uyguluyor. Bitince tekrar deneyin.",
+		"replaceBusy": "Bir değişiklik denetlenirken veya uygulanırken belge değiştirilemez.",
+		"toolUnavailable": "Bu araç bu düzenleyicide kullanılamıyor.",
+		"namedToolUnavailable": "{tool} aracı bu düzenleyicide kullanılamıyor.",
+		"playback": "Düzenlemek için oynatmayı duraklatın.",
+		"preview": "Bu görünüm bir önizleme. Çizmek için kaynak çizime geçin.",
+		"unknownAddress": "Bu katman veya kare bu belgede yok.",
+		"celProtected": "Bu katman bu karede korunuyor.",
+		"preflight": "Uygulama bu değişikliğe izin vermedi.",
+		"tooLargeToUndo": "Bu değişiklik geri alınabilir tutulamayacak kadar büyük. Tek seferde daha az veya daha küçük hücre değiştirin.",
+		"wholePixels": "Tam piksel adımlarıyla taşıyın.",
+		"capability": {
+			"layers": "Katmanlar bu düzenleyicide sabittir.",
+			"layerProperties": "Katman özellikleri bu düzenleyicide sabittir.",
+			"frames": "Kareler bu düzenleyicide sabittir.",
+			"timing": "Kare süreleri bu düzenleyicide sabittir.",
+			"canvasSize": "Tuval boyutu bu düzenleyicide sabittir.",
+			"palette": "Palet bu düzenleyicide sabittir.",
+			"replaceDocument": "Bu düzenleyicinin belgesini uygulama yönetir.",
+			"paste": "Yapıştırma bu düzenleyicide kapalıdır.",
+			"export": "Dışa aktarmayı uygulama yapar."
+		},
+		"clipped": {
+			"tooLarge": "Bu, parçadan büyük olduğu için buraya yerleştirilemez. İptal etmek için Escape tuşuna basın.",
+			"outside": "Seçimin bir kısmı bu parçanın dışında. İçine taşıyın veya iptal etmek için Escape tuşuna basın.",
+			"putBack": "Seçim bu parçaya sığmadığı için yerine geri kondu.",
+			"move": "Bu taşıma, pikselleri bu parçanın alanının dışına iterdi. Hiçbir şey taşınmadı."
+		},
+		"cels": {
+			"none": "En az bir hücre belirtin.",
+			"tooMany": "Tek değişiklikte çok fazla hücre var.",
+			"incomplete": "Her hücre için bir layerId ve bir frameId gerekir.",
+			"duplicate": "Aynı hücre tek değişiklikte iki kez belirtilmiş."
+		},
+		"write": {
+			"notArray": "Hücre yazmalarından oluşan bir dizi verin.",
+			"rect": "Bir yazma için tam sayı x, y, width ve height gerekir (width ve height en az 1).",
+			"bytes": {
+				"one": "Piksel verisi {count} bayt RGBA olmalıdır (genişlik × yükseklik × 4).",
+				"other": "Piksel verisi {count} bayt RGBA olmalıdır (genişlik × yükseklik × 4)."
+			},
+			"outside": "Bu yazma, hücrenin alanının dışında."
+		},
+		"drafts": {
+			"notObject": "Taslak kayıtlarından oluşan bir nesne verin.",
+			"keyLength": "Taslak anahtarları 1 ile 256 karakter arasında olmalıdır.",
+			"notJson": "“{key}” taslağı JSON verisi değil."
+		}
+	},
+	"tools": {
+		"pencil": {
+			"name": "Kalem",
+			"about": "Piksel piksel çizin"
+		},
+		"eraser": {
+			"name": "Silgi",
+			"about": "Pikselleri silin"
+		},
+		"fill": {
+			"name": "Doldurma",
+			"about": "Bir alanı renginizle doldurun"
+		},
+		"picker": {
+			"name": "Damlalık",
+			"about": "Tuvalden bir renk seçin. İkinci renk için sağ tıklayın."
+		},
+		"shape": {
+			"name": "Şekiller",
+			"about": "Çizgiler, dikdörtgenler ve ovaller"
+		},
+		"select": {
+			"name": "Seçim",
+			"about": "Taşımak veya değiştirmek için çiziminizin bir kısmını işaretleyin"
+		},
+		"move": {
+			"name": "Taşıma",
+			"about": "Çiziminizi kaydırın"
+		},
+		"generate": {
+			"name": "Oluştur",
+			"about": "Bir şeyi tarif edin, yapay zekâ çizsin"
+		},
+		"hand": {
+			"name": "El"
+		}
+	},
+	"zen": {
+		"name": "Zen modu",
+		"about": "Denetimleri gizler. Geri getirmek için bir kenarın üzerine gelin.",
+		"exit": "Zen modundan çık",
+		"exitAbout": "Denetimleri geri getirir.",
+		"screen": "Ekran",
+		"screenAbout": "Zen modu ve tam ekran",
+		"off": "Zen modu kapalı",
+		"hintTouch": "Zen modu. Denetimler için bir tutamağa dokunun veya kaydırın. Çıkmak için dört parmakla dokunun.",
+		"hintPointer": "Zen modu. Denetimler için herhangi bir kenarın üzerine gelin. Çıkmak için F veya Esc.",
+		"handle": {
+			"show": {
+				"top": "Üst denetimleri göster",
+				"right": "Sağ denetimleri göster",
+				"bottom": "Alt denetimleri göster",
+				"left": "Sol denetimleri göster"
+			},
+			"hide": {
+				"top": "Üst denetimleri gizle",
+				"right": "Sağ denetimleri gizle",
+				"bottom": "Alt denetimleri gizle",
+				"left": "Sol denetimleri gizle"
+			}
+		}
+	}
+}

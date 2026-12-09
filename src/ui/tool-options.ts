@@ -10,7 +10,12 @@ import * as Popovers from "./popovers.js";
 import * as AiTool from "./ai-tool.js";
 import type { Workspace } from "./workspace.js";
 
-export function seg<T extends string>(ws: Workspace, label: string, value: T, items: Array<{ value: T; icon?: IconName; text?: string; title: string }>, set: (v: T) => void): HTMLElement {
+/**
+ * One choice of several. A choice with words (`text`) is named by them and `title` is its tooltip line;
+ * a choice with an icon is named by `title`. `key` is its shortcut, and `tip` the tooltip of an icon
+ * choice when it differs from its name ("Line (L)").
+ */
+export function seg<T extends string>(ws: Workspace, label: string, value: T, items: Array<{ value: T; icon?: IconName; text?: string; title: string; key?: string; tip?: string }>, set: (v: T) => void): HTMLElement {
   return h(
     "div",
     { class: "seg", role: "radiogroup", "aria-label": label },
@@ -20,8 +25,8 @@ export function seg<T extends string>(ws: Workspace, label: string, value: T, it
         role: "radio",
         "aria-checked": String(it.value === value),
         // A segment with words is named by its words (label in name); the longer line is its tooltip.
-        "aria-label": it.text ?? it.title.replace(/ \(.*\)$/, ""),
-        "data-tip": it.text ? tip(it.text, (it.title.match(/ \((.*)\)$/) ?? [])[1], it.title.replace(/ \(.*\)$/, "")) : it.title,
+        "aria-label": it.text ?? it.title,
+        "data-tip": it.text ? tip(it.text, it.key, it.title) : it.tip ?? it.title,
         html: it.icon ? icon(it.icon) : undefined,
         onclick: () => set(it.value),
       }, it.text ?? ""),
@@ -33,9 +38,9 @@ export function seg<T extends string>(ws: Workspace, label: string, value: T, it
 export function sizeControl(ws: Workspace, value: number, set: (n: number) => void): HTMLElement[] {
   const out = h("span", { class: "value", "aria-live": "polite" }, `${value} px`);
   return [
-    h("button", { type: "button", class: "icon", "aria-label": "Smaller brush", "data-tip": tip("Smaller", "["), html: icon("minus"), disabled: value <= 1, onclick: () => set(value - 1) }),
+    h("button", { type: "button", class: "icon", "aria-label": ws.t("options.size.smaller"), "data-tip": tip(ws.t("options.size.smallerTip"), "["), html: icon("minus"), disabled: value <= 1, onclick: () => set(value - 1) }),
     out,
-    h("button", { type: "button", class: "icon", "aria-label": "Larger brush", "data-tip": tip("Larger", "]"), html: icon("plus"), disabled: value >= 64, onclick: () => set(value + 1) }),
+    h("button", { type: "button", class: "icon", "aria-label": ws.t("options.size.larger"), "data-tip": tip(ws.t("options.size.largerTip"), "]"), html: icon("plus"), disabled: value >= 64, onclick: () => set(value + 1) }),
   ];
 }
 
@@ -70,7 +75,7 @@ export function renderOptions(ws: Workspace): void {
   const changed = key !== ws.lastOptionsKey;
   if (changed) {
     ws.lastOptionsKey = key;
-    const label = activeHostTool?.label ?? activeTool?.name ?? "Hand";
+    const label = activeHostTool?.label ?? (activeTool ? ws.t(activeTool.nameKey) : ws.t("options.hand"));
     // A settings or selection change keeps the glyph: it is redrawn only when the tool's icon changes.
     const glyphKey = activeHostTool ? activeHostTool.icon : activeTool?.icon ?? "hand";
     const redraw = glyphKey !== ws.shownToolGlyph;
@@ -79,7 +84,7 @@ export function renderOptions(ws: Workspace): void {
       const glyph = button.querySelector(".tool-glyph")!;
       if (redraw && activeHostTool) glyph.replaceChildren(hostIcon(activeHostTool.icon));
       else if (redraw) glyph.innerHTML = icon(activeTool?.icon ?? "hand");
-      setTip(button, tip("Tool options", undefined, label.replaceAll("|", "/")));
+      setTip(button, tip(ws.t("options.title"), undefined, label.replaceAll("|", "/")));
     }
     fillOptions(ws, ws.els.nativeOptions, false, hostName);
   }
@@ -107,88 +112,92 @@ export function fillOptions(ws: Workspace, o: HTMLElement, full: boolean, hostNa
   const s = ed.settings;
   const focused = ws.root.activeElement as HTMLElement | null;
   const refocus = focused && o.contains(focused) ? focused.getAttribute("aria-label") : null;
+  // By name, or by place when the names changed with the language.
+  const place = refocus ? [...o.querySelectorAll<HTMLElement>("[aria-label]")].indexOf(focused!) : -1;
   if (refocus) {
     queueMicrotask(() => {
-      const next = [...o.querySelectorAll<HTMLElement>("[aria-label]")].find((el) => el.getAttribute("aria-label") === refocus);
+      const named = [...o.querySelectorAll<HTMLElement>("[aria-label]")];
+      const next = named.find((el) => el.getAttribute("aria-label") === refocus) ?? named[place];
       (next && !(next as HTMLButtonElement).disabled ? next : o.querySelector<HTMLElement>("button:not(:disabled)"))?.focus();
     });
   }
   clear(o);
-  const toolName = ed.tool === "hand" ? "Hand" : (TOOLS.find((t) => t.id === ed.tool)?.name ?? ed.tool);
+  const tool = TOOLS.find((t) => t.id === ed.tool);
+  const toolName = ed.tool === "hand" ? ws.t("options.hand") : tool ? ws.t(tool.nameKey) : ed.tool;
   if (full) o.append(h("span", { class: "tool-name" }, toolName));
   const sep = () => h("span", { class: "sep" });
   const hint = (text: string) => h("span", { class: "hint" }, text);
   /** A labeled row in the popover; inline in the bar. */
   const row = (label: string, ...controls: HTMLElement[]) => (full ? [h("div", { class: "op-row" }, h("span", { class: "op-label" }, label), h("span", { class: "op-ctl" }, ...controls))] : [sep(), ...controls]);
   /** An action: icon in the bar, icon and words in the popover. */
-  const act = (n: IconName, title: string, fn: () => void, cls = "") =>
-    h("button", { type: "button", class: `${full ? "op-act" : "icon"} ${cls}`.trim(), "aria-label": title.replace(/ \(.*\)$/, ""), "data-tip": full ? undefined : title, html: icon(n), onclick: fn }, full ? h("span", {}, title.replace(/ \(.*\)$/, "")) : null);
+  const act = (n: IconName, title: string, fn: () => void, cls = "", barTip = title) =>
+    h("button", { type: "button", class: `${full ? "op-act" : "icon"} ${cls}`.trim(), "aria-label": title, "data-tip": full ? undefined : barTip, html: icon(n), onclick: fn }, full ? h("span", {}, title) : null);
   const tips = [
-    { value: "square" as const, icon: "square" as const, title: "Square tip" },
-    { value: "round" as const, icon: "round" as const, title: "Round tip" },
+    { value: "square" as const, icon: "square" as const, title: ws.t("options.tip.square") },
+    { value: "round" as const, icon: "round" as const, title: ws.t("options.tip.round") },
   ];
   const mirrors = (): HTMLElement[] => {
     const x = () => ed.updateSettings({ mirrorX: !s.mirrorX });
     const y = () => ed.updateSettings({ mirrorY: !s.mirrorY });
     if (full) {
       return [
-        switchRow(ws, "Mirror left–right", "Draws the same on both sides", s.mirrorX, x),
-        switchRow(ws, "Mirror top–bottom", "Draws the same above and below", s.mirrorY, y),
+        switchRow(ws, ws.t("options.mirror.x"), ws.t("options.mirror.xAbout"), s.mirrorX, x),
+        switchRow(ws, ws.t("options.mirror.y"), ws.t("options.mirror.yAbout"), s.mirrorY, y),
       ];
     }
     // In the bar a mirror shows only while it is on, so its state is never hidden.
     const out: HTMLElement[] = [];
-    if (s.mirrorX) out.push(toggle(ws, "Mirror left–right", true, x, "flipV"));
-    if (s.mirrorY) out.push(toggle(ws, "Mirror top–bottom", true, y, "flipH"));
+    if (s.mirrorX) out.push(toggle(ws, ws.t("options.mirror.x"), true, x, "flipV"));
+    if (s.mirrorY) out.push(toggle(ws, ws.t("options.mirror.y"), true, y, "flipH"));
     return out.length ? [sep(), ...out] : [];
   };
   switch (ed.tool) {
     case "pencil":
-      o.append(...row("Size", ...sizeControl(ws, s.size, (n) => ed.updateSettings({ size: n }))));
+      o.append(...row(ws.t("options.size.label"), ...sizeControl(ws, s.size, (n) => ed.updateSettings({ size: n }))));
       if (full) {
-        if (s.size > 2) o.append(...row("Tip", seg(ws, "Tip", s.shape, tips, (v) => ed.updateSettings({ shape: v }))));
-        o.append(switchRow(ws, "Clean lines", s.size === 1 ? "Removes the extra corner pixels as you draw (pixel-perfect)" : "Works with a 1 px pencil", s.pixelPerfect, (v) => ed.updateSettings({ pixelPerfect: v })));
+        if (s.size > 2) o.append(...row(ws.t("options.tip.label"), seg(ws, ws.t("options.tip.label"), s.shape, tips, (v) => ed.updateSettings({ shape: v }))));
+        o.append(switchRow(ws, ws.t("options.cleanLines.label"), ws.t(s.size === 1 ? "options.cleanLines.about" : "options.cleanLines.aboutLargeBrush"), s.pixelPerfect, (v) => ed.updateSettings({ pixelPerfect: v })));
       }
       o.append(...mirrors());
       break;
     case "eraser":
-      o.append(...row("Size", ...sizeControl(ws, s.eraserSize, (n) => ed.updateSettings({ eraserSize: n }))));
-      if (full && s.eraserSize > 2) o.append(...row("Tip", seg(ws, "Tip", s.shape, tips, (v) => ed.updateSettings({ shape: v }))));
+      o.append(...row(ws.t("options.size.label"), ...sizeControl(ws, s.eraserSize, (n) => ed.updateSettings({ eraserSize: n }))));
+      if (full && s.eraserSize > 2) o.append(...row(ws.t("options.tip.label"), seg(ws, ws.t("options.tip.label"), s.shape, tips, (v) => ed.updateSettings({ shape: v }))));
       o.append(...mirrors());
       break;
     case "fill":
-      o.append(...row("Fill", seg(ws, "Fill", s.fillGlobal ? "global" : "contiguous", [
-        { value: "contiguous", text: "This area", title: "Fill the area you click" },
-        { value: "global", text: "Everywhere", title: "Fill every pixel of that color" },
+      o.append(...row(ws.t("options.fill.label"), seg(ws, ws.t("options.fill.label"), s.fillGlobal ? "global" : "contiguous", [
+        { value: "contiguous", text: ws.t("options.fill.area"), title: ws.t("options.fill.areaAbout") },
+        { value: "global", text: ws.t("options.fill.everywhere"), title: ws.t("options.fill.everywhereAbout") },
       ], (v) => ed.updateSettings({ fillGlobal: v === "global" }))));
       o.append(...mirrors());
       break;
     case "picker":
-      if (full) o.append(hint("Pick a color from the canvas."));
+      if (full) o.append(hint(ws.t("options.picker.hint")));
       break;
     case "shape":
-      o.append(...row("Shape", seg(ws, "Shape", s.shapeKind, [
-        { value: "line", icon: "line", title: "Line (L)" },
-        { value: "rect", icon: "rect", title: "Rectangle (U)" },
-        { value: "ellipse", icon: "ellipse", title: `Oval (${shift}U)` },
+      o.append(...row(ws.t("options.shape.label"), seg(ws, ws.t("options.shape.label"), s.shapeKind, [
+        { value: "line", icon: "line", title: ws.t("options.shape.line"), tip: ws.t("options.shape.lineTip", { key: "L" }) },
+        { value: "rect", icon: "rect", title: ws.t("options.shape.rect"), tip: ws.t("options.shape.rectTip", { key: "U" }) },
+        { value: "ellipse", icon: "ellipse", title: ws.t("options.shape.ellipse"), tip: ws.t("options.shape.ellipseTip", { key: `${shift}U` }) },
       ], (v) => ed.updateSettings({ shapeKind: v }))));
       if (s.shapeKind !== "line") {
-        if (full) o.append(switchRow(ws, "Filled", "Fills the shape with your color", s.shapeFilled, (v) => ed.updateSettings({ shapeFilled: v })));
-        else o.append(toggle(ws, "Filled", s.shapeFilled, (v) => ed.updateSettings({ shapeFilled: v }), "filled"));
+        if (full) o.append(switchRow(ws, ws.t("options.shape.filled"), ws.t("options.shape.filledAbout"), s.shapeFilled, (v) => ed.updateSettings({ shapeFilled: v })));
+        else o.append(toggle(ws, ws.t("options.shape.filled"), s.shapeFilled, (v) => ed.updateSettings({ shapeFilled: v }), "filled"));
       }
       o.append(...mirrors());
       break;
     case "select":
-      o.append(...row("Select", seg(ws, "Selection mode", s.selectMode, [
-        { value: "rect", text: "Box", title: "Drag a box (M)" },
-        { value: "wand", text: "Same color", title: "Click a color to select it (W)" },
+      o.append(...row(ws.t("options.select.label"), seg(ws, ws.t("options.select.mode"), s.selectMode, [
+        { value: "rect", text: ws.t("options.select.box"), title: ws.t("options.select.boxAbout"), key: "M" },
+        { value: "wand", text: ws.t("options.select.wand"), title: ws.t("options.select.wandAbout"), key: "W" },
       ], (v) => ed.updateSettings({ selectMode: v }))));
       break;
     case "move":
-      if (!ed.selection && !ed.floating && full) o.append(hint("Drag to move this layer"));
+      if (!ed.selection && !ed.floating && full) o.append(hint(ws.t("options.move.hint")));
       break;
     case "hand":
-      o.append(hint("Drag to pan"));
+      o.append(hint(ws.t("options.handHint")));
       break;
   }
   // Selection actions belong to whatever tool is active: a selection also limits where you can paint.
@@ -196,18 +205,18 @@ export function fillOptions(ws: Workspace, o: HTMLElement, full: boolean, hostNa
     const actions = h("div", { class: full ? "op-acts" : "acts" });
     if (ed.tool === "select" || ed.tool === "move") {
       actions.append(
-        act("flipH", "Flip horizontally", () => ed.transform("flipH"), "xf"),
-        act("flipV", "Flip vertically", () => ed.transform("flipV"), "xf"),
-        act("rotate", "Rotate 90°", () => ed.transform("rotate"), "xf"),
+        act("flipH", ws.t("options.selection.flipH"), () => ed.transform("flipH"), "xf"),
+        act("flipV", ws.t("options.selection.flipV"), () => ed.transform("flipV"), "xf"),
+        act("rotate", ws.t("options.selection.rotate"), () => ed.transform("rotate"), "xf"),
       );
       if (ed.selection && !ed.floating) {
-        if (ed.doc.can("canvasSize")) actions.append(act("crop", "Crop to selection", () => ed.cropToSelection(), "xf"));
-        actions.append(act("trash", "Erase selection (Delete)", () => ed.deleteSelection()));
+        if (ed.doc.can("canvasSize")) actions.append(act("crop", ws.t("options.selection.crop"), () => ed.cropToSelection(), "xf"));
+        actions.append(act("trash", ws.t("options.selection.erase"), () => ed.deleteSelection(), "", ws.t("options.selection.eraseTip", { key: "Delete" })));
       }
     }
-    if (ed.selection && !ed.floating) actions.append(act("close", `Deselect (${mod}D)`, () => ed.deselect()));
+    if (ed.selection && !ed.floating) actions.append(act("close", ws.t("options.selection.deselect"), () => ed.deselect(), "", ws.t("options.selection.deselectTip", { key: `${mod}D` })));
     if (actions.childElementCount) o.append(...(full ? [] : [sep()]), actions);
-    if (ed.floating) o.append(...(full ? [] : [sep()]), h("button", { type: "button", class: "primary", onclick: () => void ed.placeFloating() }, "Done"));
+    if (ed.floating) o.append(...(full ? [] : [sep()]), h("button", { type: "button", class: "primary", onclick: () => void ed.placeFloating() }, ws.t("options.done")));
   }
 }
 
@@ -217,13 +226,13 @@ export function toggleToolsPopover(ws: Workspace, anchor: HTMLElement): void {
 }
 
 export function openToolsPopover(ws: Workspace, anchor: HTMLElement): void {
-  const box = h("div", { class: "tools-pop", role: "toolbar", "aria-label": "Tools" });
+  const box = h("div", { class: "tools-pop", role: "toolbar", "aria-label": ws.l("options.tools") });
   for (const t of (AiTool.aiVisible(ws) ? [...TOOLS, AI_TOOL] : TOOLS).filter((x) => ws.editor.toolAllowed(x === AI_TOOL ? "select" : x.id))) {
     box.append(h("button", {
       type: "button",
-      "aria-label": t.name,
+      "aria-label": ws.l(t.nameKey),
       "aria-pressed": String(ws.editor.hostTool === null && AiTool.isTool(ws, t.id)),
-      "data-tip": tip(t.name, t === AI_TOOL ? AiTool.aiKey(ws) : t.key, t.about),
+      "data-tip": () => tip(ws.t(t.nameKey), t === AI_TOOL ? AiTool.aiKey(ws) : t.key, ws.t(t.aboutKey)),
       html: icon(t.icon),
       onclick: () => {
         AiTool.pickTool(ws, t.id);
@@ -252,7 +261,7 @@ export function openToolsPopover(ws: Workspace, anchor: HTMLElement): void {
 
 /** Every option of the active tool, labeled, in a popover (More in the bar; Options on compact hosts). */
 export function openOptionsPopover(ws: Workspace, anchor: HTMLElement): void {
-  const box = h("div", { class: "options-pop", role: "dialog", "aria-label": "Tool options", tabindex: -1 });
+  const box = h("div", { class: "options-pop", role: "dialog", "aria-label": ws.l("options.title"), tabindex: -1 });
   const native = h("div", { class: "native-options" });
   const controls = new HostChromeControls(h("div", { class: "host-options-full" }));
   const details = h("div", { class: "host-option-details" });
@@ -287,6 +296,9 @@ export function openOptionsPopover(ws: Workspace, anchor: HTMLElement): void {
     else fallback.focus();
   };
   refresh();
+  // The popover's own memo: after a change of language its options are written again.
+  const relocalize = (): void => void (nativeKey = "");
+  ws.relocalizers.add(relocalize);
   Popovers.openPopover(ws, anchor, box, () => {
     const view = ws.app.getBoundingClientRect();
     if (ws.activeHostOptions && view.width >= 640 && view.height <= 480) return "art-side";
@@ -298,6 +310,7 @@ export function openOptionsPopover(ws: Workspace, anchor: HTMLElement): void {
   const cleanup = ws.popoverCleanup;
   ws.popoverCleanup = () => {
     cleanup?.();
+    ws.relocalizers.delete(relocalize);
     if (ws.els.nativeOptions.childElementCount) return;
     ws.lastOptionsKey = "";
     ws.queueRender();

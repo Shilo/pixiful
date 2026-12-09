@@ -685,8 +685,9 @@ test.describe("View on compact and embedded editors", () => {
     await expect(github.locator(".menu-icon svg path")).toHaveAttribute("fill", "currentColor");
     await expect(menu.getByRole("menuitem", { name: "Report a problem" })).toHaveAttribute("href", "https://github.com/Shilo/pixiful/issues/new?template=problem-report.yml");
     const install = menu.getByRole("menuitem", { name: "Install Pixiful…" });
-    expect(await install.evaluate((row) => [row.previousElementSibling?.tagName, row.nextElementSibling?.tagName]))
-      .toEqual(["HR", "HR"]);
+    // The app's own rows are one group: the language picker, then what the app adds.
+    expect(await install.evaluate((row) => [row.previousElementSibling?.previousElementSibling?.tagName, row.previousElementSibling?.textContent?.trim(), row.nextElementSibling?.tagName]))
+      .toEqual(["HR", "Language", "HR"]);
     await install.click();
     expect(await page.evaluate(() => Reflect.get(window, "installOffered"))).toBe(true);
     await expect(editor.locator(".doc-btn")).toBeFocused();

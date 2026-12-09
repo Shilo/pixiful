@@ -6,6 +6,7 @@
  * read them as 0xAABBGGRR (little-endian, as everywhere in Pixiful).
  */
 import { nearestColor } from "../core/gif.js";
+import { withKey } from "./ai-error.js";
 import type { AiMask, AiRaster, AiWarning } from "./types.js";
 
 /** A 0xAABBGGRR view of a raster's pixels (copied only when the bytes are misaligned). */
@@ -257,13 +258,14 @@ export function normalize(input: AiRaster, o: NormalizeOptions): { raster: AiRas
   let fit = o.fit;
   if (fit === "exact" && (r.width !== o.width || r.height !== o.height)) {
     fit = "resample";
-    warnings.push({ code: "resized", message: `${o.label} returned ${r.width}×${r.height} instead of ${o.width}×${o.height}, so Pixiful scaled it.` });
+    warnings.push(withKey({ code: "resized", message: `${o.label} returned ${r.width}×${r.height} instead of ${o.width}×${o.height}, so Pixiful scaled it.` },
+      "aiCore.warning.resized", { provider: o.label, gotWidth: r.width, gotHeight: r.height, width: o.width, height: o.height }));
   }
   if (o.transparent && (o.keyAlways || !hasClearPixel(r))) {
     const out = keyOutBackground(r);
     keyed = !!out;
     if (out) r = out;
-    else warnings.push({ code: "background", message: "No plain background to remove." });
+    else warnings.push(withKey({ code: "background", message: "No plain background to remove." }, "aiCore.warning.noBackground"));
   }
   // A padded create: placed around what was drawn, found with its background keyed out (above, or here when opaque).
   if (fit === "subject") {

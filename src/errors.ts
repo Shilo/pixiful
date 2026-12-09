@@ -9,6 +9,22 @@
  * editor (an extra round trip on every cold mount). Tests may import it here.
  */
 
+/**
+ * What the editor shows for a message in its own language. Code without the user interface (the document,
+ * the tools, file formats, AI) keeps writing English, for logs and for hosts, and names the message
+ * beside it: `key` is its place in the catalogs (src/locales/en.json) and `vars` fill its placeholders.
+ * The editor translates where it displays; text without a key is shown as it is.
+ */
+export interface Keyed {
+  readonly key?: string;
+  readonly vars?: Readonly<Record<string, unknown>>;
+}
+
+/** Names the catalog message of an error, a refusal or a notice. Returns the same object. */
+export function keyed<T extends object>(target: T, key: string, vars?: Readonly<Record<string, unknown>>): T & Keyed {
+  return Object.assign(target, vars ? { key, vars } : { key });
+}
+
 /** An image could not be fetched or decoded (including cross-origin images without CORS). */
 export class ImageLoadError extends Error {
   override name = "ImageLoadError";
@@ -46,7 +62,7 @@ export type RefusalCode =
   | "playback"
   | "export-disabled";
 
-export interface Refusal {
+export interface Refusal extends Keyed {
   readonly code: RefusalCode;
   readonly message: string;
   /** The cel the refusal is about, when there is one. */

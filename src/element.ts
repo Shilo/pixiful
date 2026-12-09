@@ -39,13 +39,15 @@ export interface PixelEditorEventMap {
   /** The page is being hidden, unloaded or frozen with unsaved work: store it now. */
   persistrequest: CustomEvent<{ reason: PersistReason }>;
   close: CustomEvent<void>;
+  /** The editor's language changed. `choice` is the language asked for, or null when it follows the browser. */
+  localechange: CustomEvent<{ locale: string; choice: string | null }>;
   error: CustomEvent<unknown>;
 }
 
 const SSRSafeHTMLElement: typeof HTMLElement = typeof HTMLElement === "undefined" ? (class {} as unknown as typeof HTMLElement) : HTMLElement;
 
 export class PixelEditorElement extends SSRSafeHTMLElement {
-  static observedAttributes = ["src", "theme", "chrome", "name"];
+  static observedAttributes = ["src", "theme", "chrome", "name", "locale"];
 
   private _options: PixelEditorOptions = {};
   private ws: Workspace | null = null;
@@ -110,10 +112,13 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     if (this.readySettled) this.resetReady();
     const gen = ++this.generation;
     const root = this.shadowRoot ?? this.attachShadow({ mode: "open" });
-    this.loading = loadEditorChunk().then(async ({ mount }) => {
+    this.loading = loadEditorChunk().then(async ({ mount, prepareLanguage }) => {
       if (gen !== this.generation || !this.isConnected) return null; // detached while loading
       const opts = this.effectiveOptions();
-      const ws = mount(root, opts);
+      // The catalog of the first language arrives before the editor is built: no flash of English.
+      const i18n = await prepareLanguage(opts);
+      if (gen !== this.generation || !this.isConnected) return null;
+      const ws = mount(root, opts, i18n);
       this.ws = ws;
       let loadError: unknown = null;
       if (this.preserved) {
@@ -125,7 +130,7 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
           else if (opts.image) await ws.open(opts.image);
         } catch (e) {
           loadError = e;
-          ws.notify(e instanceof Error ? e.message : "Could not open the image.", "error");
+          ws.notify(e instanceof Error ? ws.say(e) : ws.t("chrome.openFailed"), "error");
         }
       }
       if (gen !== this.generation) return null;
@@ -172,11 +177,12 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
   attributeChangedCallback(name: string, _old: string | null, value: string | null): void {
     if (!this.ws) return;
     if (name === "src" && value) {
-      this.open(value).catch((e) => this.ws?.notify(e instanceof Error ? e.message : "Could not open the image.", "error"));
+      this.open(value).catch((e) => this.ws?.notify(e instanceof Error ? this.ws.say(e) : this.ws.t("chrome.openFailed"), "error"));
     }
     if (name === "chrome") this.ws.setChrome(value ?? "full");
     if (name === "theme") this.ws.refreshTheme();
     if (name === "name") this.ws.setTitle(value || "Untitled");
+    if (name === "locale" && (value || null) !== this.ws.localeChoice) void this.ws.setLocale(value || null);
   }
 
   private effectiveOptions(): PixelEditorOptions {
@@ -190,7 +196,14 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
     const chrome = this.getAttribute("chrome");
     if (chrome === "full" || chrome === "minimal" || chrome === "none") o.chrome ??= chrome;
     o.title ??= this.getAttribute("name") ?? undefined;
-    if (!o.saveLabel && this.hasAttribute("save-label")) o.saveLabel = this.getAttribute("save-label") || "Save";
+    o.locale ??= this.getAttribute("locale") || undefined;
+    const userLocale = o.onLocaleChange;
+    o.onLocaleChange = (locale, choice) => {
+      const following = userLocale?.(locale, choice);
+      this.dispatchEvent(new CustomEvent("localechange", { detail: { locale, choice } }));
+      return following;
+    };
+    if (!o.saveLabel && this.hasAttribute("save-label")) o.saveLabel = this.getAttribute("save-label") || undefined; // empty: the editor's own "Save", in its language
     // Declarative save: a `save` event whose listeners may call waitUntil(promise).
     if (!o.onSave && this.hasAttribute("save-label")) {
       o.onSave = async (result) => {
@@ -258,6 +271,26 @@ export class PixelEditorElement extends SSRSafeHTMLElement {
    */
   async requestClose(): Promise<boolean> {
     return (await this.workspace()).requestClose();
+  }
+
+  /**
+   * Changes the editor's language without remounting it: the document, its history, the selection and
+   * the view stay as they are. Pass a language tag (the closest of the editor's languages is shown, English
+   * when there is none) or null to follow the browser. Resolves true once the language is shown, false if
+   * its catalog could not be loaded (the editor keeps its language and says so) or a newer call won.
+   */
+  async setLocale(locale: string | null): Promise<boolean> {
+    return (await this.workspace()).setLocale(locale);
+  }
+
+  /** The language the editor shows ("en", "pt-BR", …), or "" before it is mounted. */
+  get locale(): string {
+    return this.ws?.locale ?? "";
+  }
+
+  /** @internal What to call the editor as a whole (a dialog that holds it), in its language; "" before it is mounted. */
+  get editorName(): string {
+    return this.ws?.t("chrome.editorName") ?? "";
   }
 
   /** Clears the unsaved-changes flag, e.g. after the host persisted `getProject()`. */

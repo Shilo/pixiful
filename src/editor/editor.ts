@@ -8,7 +8,7 @@ import {
   rectangle, rectFromPoints, snapLine, flipHorizontal, flipVertical, rotateClockwise, DEFAULT_FOREGROUND, DEFAULT_BACKGROUND,
   type CelEdit, type Color, type Rect, type DocChange, type CelAddress, type LayerPropertyChange,
 } from "../core/index.js";
-import { EditRefusedError, type Refusal } from "../index.js";
+import { EditRefusedError, keyed, type Keyed, type Refusal } from "../index.js";
 import { refusedError } from "../core/session.js";
 import { Emitter } from "./emitter.js";
 
@@ -83,7 +83,7 @@ export interface EditorEvents extends Record<string, unknown> {
   /** Unsaved-changes flag flipped. */
   dirty: boolean;
   /** Short user-facing message (e.g. "Layer is locked"). */
-  notice: { message: string; tone: "info" | "error" };
+  notice: { message: string; tone: "info" | "error" } & Keyed;
   /** Overlay (selection, preview cursor, floating) needs a redraw. */
   overlay: void;
   /** The undo history changed (an edit was made, undone or redone). */
@@ -235,7 +235,7 @@ export class Editor {
   setDocument(doc: PixelDocument): void {
     // Never replace the document while a change to it is being checked or applied (e.g. from a preflight callback).
     if (this.doc?.mutating) {
-      throw refusedError({ code: "busy", message: "The document cannot be replaced while a change is being checked or applied." });
+      throw refusedError(keyed({ code: "busy", message: "The document cannot be replaced while a change is being checked or applied." }, "refusal.replaceBusy"));
     }
     this.commitFloating();
     this.cancelStroke();
@@ -498,7 +498,7 @@ export class Editor {
   /** Selects a built-in tool. Returns false (and reports why) when the host policy does not allow it. */
   setTool(tool: ToolId): boolean {
     if (!this.toolAllowed(tool)) {
-      this.events.emit("refused", { code: "tool-disabled", message: "That tool is not available in this editor." });
+      this.events.emit("refused", keyed({ code: "tool-disabled", message: "That tool is not available in this editor." }, "refusal.toolUnavailable"));
       return false;
     }
     if (this.hostTool !== null) this.setHostTool(null);
@@ -652,7 +652,7 @@ export class Editor {
   private builtInInputAllowed(): boolean {
     if (this.hostTool !== null) return false;
     if (this.playing) {
-      this.events.emit("refused", { code: "playback", message: "Pause playback to edit." });
+      this.events.emit("refused", keyed({ code: "playback", message: "Pause playback to edit." }, "refusal.playback"));
       return false;
     }
     if (!this.toolAllowed(this.tool)) {
@@ -663,7 +663,7 @@ export class Editor {
   }
 
   private refuseTool(tool: ToolId): void {
-    this.events.emit("refused", { code: "tool-disabled", message: `The ${tool} tool is not available in this editor.` });
+    this.events.emit("refused", keyed({ code: "tool-disabled", message: `The ${tool} tool is not available in this editor.` }, "refusal.namedToolUnavailable", { tool }));
   }
 
   selectionAllowed(): boolean {
@@ -690,7 +690,7 @@ export class Editor {
     if (this.hostTool !== null) return false;
     const r = this.paintRefusal();
     if (r && "code" in r) this.events.emit("refused", r);
-    else if (r) this.events.emit("notice", { message: r.message, tone: "info" });
+    else if (r) this.events.emit("notice", { ...r, tone: "info" });
     return !r;
   }
 
@@ -698,14 +698,16 @@ export class Editor {
    * Why a cel (the active one by default) can't be painted now, or null. Reports nothing:
    * a `Refusal` comes from playback, a preview display or policy; a bare message means a locked or hidden layer.
    */
-  paintRefusal(layerId = this.activeLayerId, frameId = this.activeFrameId): Refusal | { message: string } | null {
-    if (this.playing) return { code: "playback", message: "Pause playback to edit." };
-    if (this.displayReadOnly !== null) return { code: "display-read-only", message: this.displayReadOnly || "This view is a preview. Switch to the source artwork to draw." };
+  paintRefusal(layerId = this.activeLayerId, frameId = this.activeFrameId): Refusal | ({ message: string } & Keyed) | null {
+    if (this.playing) return keyed({ code: "playback", message: "Pause playback to edit." }, "refusal.playback");
+    // The host's own reason is the host's words; only the editor's sentence is in the catalogs.
+    if (this.displayReadOnly) return { code: "display-read-only", message: this.displayReadOnly };
+    if (this.displayReadOnly !== null) return keyed({ code: "display-read-only", message: "This view is a preview. Switch to the source artwork to draw." }, "refusal.preview");
     const refusal = this.doc.writeRefusal(layerId, frameId);
     if (refusal) return refusal;
     const layer = this.doc.layer(layerId)!;
-    if (layer.locked) return { message: `“${layer.name}” is locked. Unlock it in Layers to draw.` };
-    return layer.visible ? null : { message: `“${layer.name}” is hidden. Show it to draw.` };
+    if (layer.locked) return keyed({ message: `“${layer.name}” is locked. Unlock it in Layers to draw.` }, "notice.layerLocked", { name: layer.name });
+    return layer.visible ? null : keyed({ message: `“${layer.name}” is hidden. Show it to draw.` }, "notice.layerHidden", { name: layer.name });
   }
 
   pointerDown(p: PointerInput): void {
@@ -1338,7 +1340,7 @@ export class Editor {
   /** Says at once when a floating block can never be placed in its piece (it can only be cancelled). */
   private warnIfNeverFits(): void {
     if (this.floatingNeverFits) {
-      this.events.emit("refused", { code: "clipped", message: "This is larger than the piece, so it cannot be placed here. Press Escape to cancel." });
+      this.events.emit("refused", keyed({ code: "clipped", message: "This is larger than the piece, so it cannot be placed here. Press Escape to cancel." }, "refusal.clipped.tooLarge"));
     }
   }
 
@@ -1350,7 +1352,7 @@ export class Editor {
   placeFloating(): boolean {
     if (!this.floating) return false;
     if (this.floatingOverhangs) {
-      this.events.emit("refused", { code: "clipped", message: "Part of the selection is outside this piece. Move it inside, or press Escape to cancel." });
+      this.events.emit("refused", keyed({ code: "clipped", message: "Part of the selection is outside this piece. Move it inside, or press Escape to cancel." }, "refusal.clipped.outside"));
       return false;
     }
     return this.commitFloating();
@@ -1365,7 +1367,7 @@ export class Editor {
     if (!this.floating) return true;
     if (this.floatingOverhangs) {
       this.cancelFloating();
-      this.events.emit("refused", { code: "clipped", message: "The selection did not fit this piece, so it was put back." });
+      this.events.emit("refused", keyed({ code: "clipped", message: "The selection did not fit this piece, so it was put back." }, "refusal.clipped.putBack"));
       return false;
     }
     const edit = this.edit;
@@ -1484,7 +1486,7 @@ export class Editor {
   /** Cuts the selected pixels. With nothing selected it does nothing (and says so): it never empties a layer by surprise. */
   cut(): PixelBuffer | null {
     if (!this.selection && !this.floating) {
-      this.events.emit("notice", { message: "Select an area first, then cut it.", tone: "info" });
+      this.events.emit("notice", keyed({ message: "Select an area first, then cut it.", tone: "info" }, "notice.selectFirst"));
       return null;
     }
     const b = this.copy();

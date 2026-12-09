@@ -1,0 +1,38 @@
+{
+	"boot": "Yükleniyor…",
+	"install": "Pixiful’u kur…",
+	"openFailed": "Pixiful “{name}” dosyasını açamadı.",
+	"save": {
+		"label": "Projeyi kaydet",
+		"cancelled": "Kaydetme iptal edildi",
+		"projectType": "Pixiful projesi",
+		"asepriteType": "Aseprite sprite’ı"
+	},
+	"recovery": {
+		"conflict": "Başka bir sekme kurtarma kopyasını değiştirdi. Çiziminizi bir proje dosyasına kaydedin, ardından yerel kurtarmayı sürdürmek için Pixiful’u yeniden yükleyin.",
+		"unavailable": "Yerel kurtarma bu tarayıcıda kullanılamıyor. Çalışmanızı ⌘S / Ctrl+S ile kaydedin.",
+		"unreadable": "Bu kurtarma kopyası okunamadı.",
+		"description": "Kurtarma, tuvaldeki çizimin yerini alır. Başka bir çizime başlayana veya başka bir çizim açana kadar geri dönebilirsiniz.",
+		"busy": "Süren işlemin bitmesini bekleyin.",
+		"changed": "Kurtarma kopyası değişti. Bir kaydı yeniden seçin.",
+		"kept": "Pixiful kurtarma kopyasını sakladı ve çiziminizi değiştirmedi.",
+		"peerChangedUnsaved": "Geçerli kurtarma kopyası başka bir sekmede değişti. Pixiful’u yeniden yüklemeden önce çiziminizi bir proje dosyasına kaydedin.",
+		"peerChangedSaved": "Geçerli kurtarma kopyası başka bir sekmede değişti. En son çalışmayı görmek için Pixiful’u yeniden yükleyin.",
+		"changedRetry": "Kurtarma kopyası veya geçerli çizim değişti. Tekrar deneyin.",
+		"recoveredNamed": "“{title}” kurtarıldı. Geri dönmek için “Çalışmayı kurtar” seçeneğini kullanın.",
+		"recovered": "Önceki çiziminiz kurtarıldı. Geri dönmek için “Çalışmayı kurtar” seçeneğini kullanın."
+	},
+	"update": {
+		"ready": "Güncelleme hazır.",
+		"versionReady": "Sürüm {version} hazır",
+		"now": "Şimdi güncelle",
+		"later": "Sonra",
+		"backingUp": "Çiziminiz yedekleniyor…",
+		"updating": "Güncelleniyor…",
+		"notStarted": "Güncelleme başlamadı. Tekrar deneyin.",
+		"notReloaded": "Pixiful güncellendi ancak bu sekme yeniden yüklenmedi. {reason}",
+		"changedDuringBackup": "Çizim yedekleme sırasında değişti. Tekrar deneyin.",
+		"backupUnconfirmed": "Çiziminizin yedeği doğrulanamadı. Çalışmanızı kaydedin (Ctrl+S), sonra güncelleyin.",
+		"backupFailed": "Çiziminiz yedeklenemedi. Çalışmanızı kaydedin (Ctrl+S), sonra güncelleyin."
+	}
+}

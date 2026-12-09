@@ -5,6 +5,12 @@
 import { describe, expect, it } from "vitest";
 import { facts, HISTORY_MAX, readHistory, remember, price, runTime, spent, TIME_HINTS, type SentPrompt } from "../../src/ui/ai/ai-hints.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
+import { createI18n, loadAiWords } from "../../src/ui/i18n.js";
+
+/** The catalog in English, as the editor starts. */
+const i18n = createI18n();
+await loadAiWords(i18n, "en");
+const t = i18n.t;
 
 describe("prompt history", () => {
   it("keeps sent prompts newest first, without repeats, up to the cap", () => {
@@ -101,13 +107,13 @@ describe("what a run cost (round 6 QA, D10)", () => {
 describe("expected run time (C9)", () => {
   it("counts against the usual time, then says when it runs long", () => {
     // Never "of": a normal 35 s run must not read "35 s of ~20 s" (round 6 QA, D6).
-    expect(runTime(12, [20, 60])).toBe("12 s · usually ~20 s");
-    expect(runTime(35, [20, 60])).toBe("35 s · usually ~20 s");
-    expect(runTime(60, [20, 60])).toBe("1:00 · usually ~20 s");
-    expect(runTime(61, [20, 60])).toBe("1:01 · taking longer than usual");
-    expect(runTime(30, [65, 150])).toBe("30 s · usually ~1:05");
+    expect(runTime(t, 12, [20, 60])).toBe("12 s · usually ~20 s");
+    expect(runTime(t, 35, [20, 60])).toBe("35 s · usually ~20 s");
+    expect(runTime(t, 60, [20, 60])).toBe("1:00 · usually ~20 s");
+    expect(runTime(t, 61, [20, 60])).toBe("1:01 · taking longer than usual");
+    expect(runTime(t, 30, [65, 150])).toBe("30 s · usually ~1:05");
     // No measured time for the model: it only counts.
-    expect(runTime(75)).toBe("1:15");
+    expect(runTime(t, 75)).toBe("1:15");
   });
 
   it("has a range for each PixelLab model, keyed provider/model", async () => {

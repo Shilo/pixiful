@@ -1,6 +1,7 @@
 /**
  * The Animate panel: keyed frame tiles, playback, frame menu and frame timing.
  */
+import { keyed } from "../index.js";
 import { clear, h, setAttr, setProp, setText, toggleClass } from "./dom.js";
 import { icon } from "./icons.js";
 import type { MenuItem } from "./menu.js";
@@ -40,15 +41,18 @@ export function renderFrames(ws: Workspace): void {
         if (!doc.frame(o.frameId)) return [];
         const first = all.findIndex((x) => x.frameId === o.frameId);
         const label = o.label ?? String(i + 1);
-        const name = `${clip!.name}, ${i + 1} of ${all.length}${o.label ? ` (${o.label})` : ""}: frame ${doc.frameIndex(o.frameId) + 1}${first < i ? `, the same frame as ${first + 1}` : ""}`;
+        // One sentence for each form, so another language orders its parts its own way.
+        const name = ws.t(o.label ? (first < i ? "frames.clipTileLabeledRepeat" : "frames.clipTileLabeled") : first < i ? "frames.clipTileRepeat" : "frames.clipTile", {
+          clip: clip!.name, position: i + 1, total: all.length, label: o.label, frame: doc.frameIndex(o.frameId) + 1, first: first + 1,
+        });
         return [{ id: o.frameId, occ: i, label, name, repeat: first < i }];
       })
-    : doc.frames.map((f, i) => ({ id: f.id, occ: null, label: String(i + 1), name: `Frame ${i + 1}`, repeat: false }));
+    : doc.frames.map((f, i) => ({ id: f.id, occ: null, label: String(i + 1), name: ws.t("frames.tile", { number: i + 1 }), repeat: false }));
   const isCurrent = (t: { id: string; occ: number | null }) => (t.occ !== null ? t.occ === ed.activeOccurrence : t.id === ed.activeFrameId);
   const noClip = clipped && !clip;
   setProp(e.clipName, "hidden", !clipped || !e.timelineControls.hidden);
-  setText(e.clipName, clipped ? (clip?.name ?? "No clip") : "");
-  setAttr(e.frameList, "aria-label", clipped ? (clip ? `${clip.name}: frames` : "No clip") : "Frames");
+  setText(e.clipName, clipped ? (clip?.name ?? ws.t("frames.noClip")) : "");
+  setAttr(e.frameList, "aria-label", clipped ? (clip ? ws.t("frames.clipFrames", { clip: clip.name }) : ws.t("frames.noClip")) : ws.t("frames.list"));
   // Previous and Next are panel actions: their own sync (every render) disables them for "No clip".
   setProp(e.playBtn, "disabled", noClip);
   const active = doc.frame(ed.activeFrameId);
@@ -145,7 +149,7 @@ export function togglePlay(ws: Workspace): void {
   if (seq.length < 2) return;
   ed.commitFloating();
   ws.els.playBtn.innerHTML = icon("pause");
-  ws.els.playBtn.setAttribute("aria-label", "Pause");
+  ws.els.playBtn.setAttribute("aria-label", ws.t("frames.pause"));
   // Deadline-based: each step is due at a cumulative time; overdue steps are skipped so playback keeps
   // real time even when a frame paints slowly. The cursor is a position in the sequence, so a frame a
   // clip repeats plays at each of its positions.
@@ -168,7 +172,7 @@ export function togglePlay(ws: Workspace): void {
   };
   ws.playing = window.setTimeout(tick, Math.max(4, due - performance.now()));
   ws.viewport.setPlaying(true);
-  ws.announce("Playing");
+  ws.announce(ws.t("frames.playing"));
 }
 
 /** Stops playback. `keepShown` (standalone only) leaves the timeline on the frame that was showing. */
@@ -183,9 +187,9 @@ export function stopPlay(ws: Workspace, keepShown = true): void {
   // sessions keep the edit target where it was (pause reviews, then restores).
   if (keepShown && shown && !ed.doc.host) ed.setActiveFrame(shown);
   ws.viewport.setPlaying(false);
-  ws.announce("Stopped");
+  ws.announce(ws.t("frames.stopped"));
   ws.els.playBtn.innerHTML = icon("play");
-  ws.els.playBtn.setAttribute("aria-label", "Play");
+  ws.els.playBtn.setAttribute("aria-label", ws.t("frames.play"));
 }
 
 export function animatePanelItems(ws: Workspace, overflowOnly = false): MenuItem[] {
@@ -195,7 +199,7 @@ export function animatePanelItems(ws: Workspace, overflowOnly = false): MenuItem
   const groups: MenuItem[][] = [
     [
       ...(!overflowOnly ? [{
-        label: ed.playing ? "Pause" : "Play", icon: ed.playing ? "pause" as const : "play" as const,
+        label: ws.t(ed.playing ? "frames.menu.pause" : "frames.menu.play"), icon: ed.playing ? "pause" as const : "play" as const,
         disabled: !ed.playing && ed.playSequence().length < 2, run: () => togglePlay(ws),
       }] : []),
       ...previousFrame.items(overflowOnly), ...nextFrame.items(overflowOnly),
@@ -204,11 +208,11 @@ export function animatePanelItems(ws: Workspace, overflowOnly = false): MenuItem
     [
       ...(!overflowOnly ? newFrame.items() : []), ...duplicateFrame.items(overflowOnly),
       ...(doc.can("timing") && (!overflowOnly || !ws.els.frameDuration.getClientRects().length)
-        ? [{ label: "Frame duration…", icon: "duration" as const, run: () => openDurationDialog(ws) }] : []),
+        ? [{ label: ws.t("frames.menu.duration"), icon: "duration" as const, run: () => openDurationDialog(ws) }] : []),
     ],
     doc.can("frames") ? [
-      { label: "Move earlier", icon: "prev" as const, disabled: doc.frameIndex(ed.activeFrameId) <= 0, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) - 1) },
-      { label: "Move later", icon: "next" as const, disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
+      { label: ws.t("frames.menu.earlier"), icon: "prev" as const, disabled: doc.frameIndex(ed.activeFrameId) <= 0, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) - 1) },
+      { label: ws.t("frames.menu.later"), icon: "next" as const, disabled: doc.frameIndex(ed.activeFrameId) >= doc.frames.length - 1, run: () => doc.moveFrame(ed.activeFrameId, doc.frameIndex(ed.activeFrameId) + 1) },
     ] : [],
     deleteFrame.items(overflowOnly),
   ];
@@ -233,15 +237,15 @@ export function openFrameMenu(ws: Workspace, anchor: HTMLElement): void {
 export function openDurationDialog(ws: Workspace): void {
   const f = ws.editor.doc.frame(ws.editor.activeFrameId);
   if (!f) return;
-  const input = h("input", { type: "number", min: 10, max: 10000, step: 10, value: f.duration, "aria-label": "Duration in milliseconds" });
-  Dialogs.dialog(ws, "Frame duration", h("div", { class: "row" }, h("span", {}, "Duration"), input, h("span", { class: "muted" }, "ms")), [
-    { label: "Cancel", run: () => {} },
-    { label: "Set", primary: true, run: () => setFrameDuration(ws, f.id, input.value) },
+  const input = h("input", { type: "number", min: 10, max: 10000, step: 10, value: f.duration, "aria-label": ws.l("frames.duration.field") });
+  Dialogs.dialog(ws, ws.l("frames.duration.title"), h("div", { class: "row" }, h("span", {}, ws.l("frames.duration.label")), input, h("span", { class: "muted" }, "ms")), [
+    { label: ws.l("frames.cancel"), run: () => {} },
+    { label: ws.l("frames.duration.set"), primary: true, run: () => setFrameDuration(ws, f.id, input.value) },
   ]);
 }
 
 export function setFrameDuration(ws: Workspace, id: string, value: string): void {
   const ms = Number(value);
-  if (!Number.isFinite(ms) || ms < 10 || ms > 10000) throw new Error("Enter a duration from 10 to 10000 ms.");
+  if (!Number.isFinite(ms) || ms < 10 || ms > 10000) throw keyed(new Error("Enter a duration from 10 to 10000 ms."), "frames.duration.range", { min: 10, max: 10000 });
   ws.editor.doc.setFrameDuration(id, ms);
 }

@@ -276,8 +276,8 @@ export function placePanelMenu(ws: Workspace, parent: HTMLElement, menu: HTMLEle
   if (fit && backFocused) menu.querySelector<HTMLElement>('[role="menuitem"]:not(.panel-back)')?.focus({ preventScroll: true });
 }
 
-export function menu(ws: Workspace, anchor: HTMLElement, items: MenuItem[], placement?: Placement, label = anchor.getAttribute("aria-label") ?? "Menu"): void {
-  openMenu(items, label, (content, reflow) => {
+export function menu(ws: Workspace, anchor: HTMLElement, items: MenuItem[], placement?: Placement, label = anchor.getAttribute("aria-label") ?? ws.t("menu.label")): void {
+  openMenu(ws.t, items, label, (content, reflow) => {
     openPopover(ws, anchor, content, placement);
     const place = ws.repositionPopover;
     ws.repositionPopover = () => {
@@ -288,7 +288,7 @@ export function menu(ws: Workspace, anchor: HTMLElement, items: MenuItem[], plac
     closePopover(ws);
     if (anchor.getClientRects().length) anchor.focus({ preventScroll: true });
   }, (error) => {
-    if (!(error instanceof EditRefusedError)) ws.notify(error instanceof Error ? error.message : String(error), "error");
+    if (!(error instanceof EditRefusedError)) ws.notify(ws.say(error), "error");
   }, () => {
     const box = ws.app.getBoundingClientRect();
     const left = Math.max(0, box.left) + 8;

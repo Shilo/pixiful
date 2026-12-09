@@ -61,10 +61,10 @@ export function renderNotes({ tag, previous, commits, repo, sourceSha, previousS
     `Try it at https://pixiful.app. Install this version:`,
     "",
     "```sh",
-    `npm install github:Shilo/pixiful#${tag}`,
+    `npm install pixiful@${tag.slice(1)}`,
     "```",
     "",
-    `No build step: \`https://cdn.jsdelivr.net/gh/Shilo/pixiful@${tag}/dist/index.js\``,
+    `No build step: \`https://cdn.jsdelivr.net/npm/pixiful@${tag.slice(1)}/dist/index.js\``,
   ];
   for (const [name, lines] of sections) {
     if (!lines.length) continue;

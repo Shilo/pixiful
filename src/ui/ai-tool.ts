@@ -6,7 +6,8 @@
 import type { ToolId } from "../editor/editor.js";
 import type { AiEditorOption } from "../ai/types.js";
 import type { AiSurface } from "./ai/ai-surface.js";
-import { describeTip, h, tip } from "./dom.js";
+import { describeTip, follow, h, tip } from "./dom.js";
+import { loadAiWords } from "./i18n.js";
 import { icon } from "./icons.js";
 import { Toast } from "./toast.js";
 import { checkerStep, paintChecker } from "./transparency.js";
@@ -110,7 +111,10 @@ export function setUseAi(ws: Workspace, use: boolean): void {
   saveOff(!use);
   if (!use) st.surface?.hidden();
   showAi(ws, use, false);
-  ws.notify(use ? "AI is on." : ["AI is off on this device. Turn it back on in ", { path: ["Main menu", "AI", "Use AI"] }, "."]);
+  if (use) return ws.notify(ws.t("menu.ai.on"));
+  // One sentence with the menu path inside it, wherever the language puts it.
+  const [before = "", after = ""] = ws.t("menu.ai.off", { path: "\n" }).split("\n");
+  ws.notify([before, { path: [ws.t("menu.ai.path.mainMenu"), ws.t("menu.ai.path.ai"), ws.t("menu.ai.path.useAi")] }, after]);
 }
 
 /** Shows or hides the Generate tool; `select` also makes it the current tool. While Use AI is off, nothing shows it. */
@@ -163,12 +167,14 @@ export function syncAiTool(ws: Workspace): void {
 
 /** Starts loading the surface's code, so the Generate tool opens without a wait. */
 export function preloadAi(ws: Workspace): void {
-  if (aiVisible(ws) && !ws.aiTool.surface) void import("./ai/ai-surface.js").catch(() => {});
+  if (!aiVisible(ws) || ws.aiTool.surface) return;
+  void import("./ai/ai-surface.js").catch(() => {});
+  void loadAiWords(ws.i18n, ws.locale).catch(() => {});
 }
 
 /** Main › AI › AI providers: the key dialog, whether or not the tool shows. */
 export function openProviders(ws: Workspace): void {
-  void loadAi(ws).then((ai) => ai?.setup(undefined, "AI providers"));
+  void loadAi(ws).then((ai) => ai?.setup(undefined, "providers"));
 }
 
 /**
@@ -192,15 +198,17 @@ export function openAi(ws: Workspace, keyboard = false): void {
 function loadAi(ws: Workspace): Promise<AiSurface | null> {
   const st = ws.aiTool;
   // An explicit host: the surface sees only these, and a rename here fails to compile.
-  st.loading ??= import("./ai/ai-surface.js").then(({ createAiSurface }) => st.surface = createAiSurface({
+  // The tool's words come with its code, in the language of the moment: neither ships inside the editor.
+  st.loading ??= Promise.all([import("./ai/ai-surface.js"), loadAiWords(ws.i18n, ws.locale)]).then(([{ createAiSurface }]) => st.surface = createAiSurface({
     editor: ws.editor, viewport: ws.viewport, root: ws.root, app: ws.app, stage: ws.els.stage, feedback: ws.els.feedback, option: aiOption(ws)!,
     notify: (m, t) => ws.notify(m, t), announce: (m) => ws.announce(m),
+    t: ws.t, l: ws.l, say: (v) => ws.say(v), field: (d, n) => ws.field(d, n), historyLabel: (label) => ws.historyLabel(label), locale: () => ws.locale, relocalizers: ws.relocalizers,
     dialog: (t, b, a, o) => dialog(ws, t, b, a, o), popover: (a, c, w) => Popovers.openPopover(ws, a, c, w), closePopover: () => Popovers.closePopover(ws),
     describe: (s) => s.querySelectorAll<HTMLElement>("[data-tip]").forEach(describeTip), render: () => { ws.lastOptionsKey = ""; ws.queueRender(); },
     layout: () => ws.layoutChrome(), beforeRefit: (f) => void (ws.beforeRefit = f), chromeFrame: () => ws.requestChromeFrame(), layoutFeedback: () => Layout.layoutFeedback(ws), crosshair: () => ws.kbdCursor,
     rail: () => ws.els.rail.querySelector<HTMLElement>(`[data-tool="${AI_TOOL.id}"]`), setShown: (on, select) => showAi(ws, on, select),
     quietLayer: (id) => void st.quietLayers.add(id), showLayers: () => ws.setPanelEnabled(LAYERS_PANEL.id, true), placeFree,
-    kit: { h, tip, icon, Toast, checkerStep, paintChecker, encodePng, decodeImage },
+    kit: { h, follow, tip, icon, Toast, checkerStep, paintChecker, encodePng, decodeImage },
   }));
   return st.loading.then((ai) => {
     if (!ws.destroyed) return ai;
@@ -208,7 +216,7 @@ function loadAi(ws: Workspace): Promise<AiSurface | null> {
     return null;
   }, (e) => {
     st.loading = null;
-    ws.notify(e instanceof Error ? e.message : String(e), "error");
+    ws.notify(ws.say(e), "error");
     return null;
   });
 }

@@ -1,0 +1,920 @@
+{
+	"announce": {
+		"layerAdded": "Camada adicionada",
+		"layerDeleted": "Camada excluída",
+		"frameAdded": "Quadro {number} adicionado",
+		"frameDeleted": "Quadro excluído",
+		"cancelled": "Cancelado",
+		"pasteCancelled": "Colagem cancelada",
+		"selectionPutBack": "Seleção devolvida ao lugar",
+		"strokeCancelled": "Traço cancelado",
+		"undid": "Desfeito: {label}",
+		"redid": "Refeito: {label}",
+		"undo": "Desfazer",
+		"undoStep": "Desfazer: {label}",
+		"undoDiscard": "Desfazer: Descartar",
+		"redo": "Refazer",
+		"redoStep": "Refazer: {label}",
+		"zoom": "Zoom {zoom}",
+		"theme": {
+			"auto": "O tema segue o sistema",
+			"light": "Tema claro",
+			"dark": "Tema escuro"
+		},
+		"background": {
+			"theme": "O fundo da tela segue o tema",
+			"light": "Fundo da tela claro",
+			"dark": "Fundo da tela escuro"
+		},
+		"gridOn": "Grade de pixels ativada",
+		"gridOff": "Grade de pixels desativada"
+	},
+	"chrome": {
+		"document": "Documento",
+		"mainMenu": {
+			"name": "Menu principal",
+			"about": "Ações do projeto, edição e opções de exibição",
+			"label": "Menu principal: {title}",
+			"labelUnsaved": "Menu principal: {title} (alterações não salvas)",
+			"aboutUnsaved": "Ainda não salvo · novo, abrir, salvar e redimensionar",
+			"aboutSaved": "Novo, abrir, salvar e redimensionar",
+			"aboutLocked": "Comandos do editor e recuperação"
+		},
+		"undo": "Desfazer",
+		"redo": "Refazer",
+		"undoStep": "Desfazer: {label}",
+		"redoStep": "Refazer: {label}",
+		"export": {
+			"name": "Exportar",
+			"aboutDownload": "Visualize e baixe uma imagem",
+			"about": "Baixe ou copie sua imagem"
+		},
+		"save": {
+			"label": "Salvar",
+			"done": "Concluir",
+			"project": "Salvar projeto",
+			"saving": "Salvando…",
+			"saved": "Salvo",
+			"failed": "Não foi possível salvar. Tente novamente."
+		},
+		"close": {
+			"label": "Fechar o Pixiful",
+			"saving": "Salvando… Feche quando terminar.",
+			"title": "Salvar as alterações antes de fechar?",
+			"unsaved": "“{title}” tem alterações não salvas.",
+			"dontSave": "Não salvar",
+			"keepEditing": "Continuar editando",
+			"saveFailed": "Não foi possível salvar. Tente novamente ou feche sem salvar."
+		},
+		"fit": "Ajustar à janela",
+		"colors": {
+			"label": "Cores",
+			"swap": "{key} troca",
+			"about": "Misture qualquer cor e edite a paleta",
+			"palette": "Paleta",
+			"transparent": "Transparente"
+		},
+		"canvas": {
+			"label": "Tela, {width} por {height} pixels. As setas movem a mira, Enter aplica a ferramenta.",
+			"role": "tela de desenho"
+		},
+		"startHint": {
+			"minimal": "Desenhe em qualquer lugar",
+			"touch": "Desenhe com um dedo · pince para dar zoom · toque com dois dedos desfaz",
+			"pointer": "Clique ou arraste para desenhar · solte uma imagem para abrir",
+			"short": "Desenhe aqui"
+		},
+		"drop": "Solte uma imagem ou um projeto para abrir",
+		"zoom": {
+			"name": "Zoom",
+			"about": "Aumente, reduza, ajuste ou veja no tamanho real",
+			"label": "Zoom: {zoom}",
+			"in": "Aumentar zoom",
+			"out": "Reduzir zoom",
+			"fit": "Ajustar",
+			"wholePixels": "Ajustar a pixels inteiros",
+			"actualSize": "Tamanho real (1×)",
+			"wholePixelsNoRoom": "Pixels inteiros precisam de mais espaço. Mostrando a arte inteira."
+		},
+		"pointerPosition": "Posição do ponteiro",
+		"view": "Visualização",
+		"workspaceControls": "Controles da área de trabalho",
+		"theme": {
+			"auto": "Igual ao sistema",
+			"light": "Claro",
+			"dark": "Escuro"
+		},
+		"background": {
+			"theme": "Igual ao tema",
+			"light": "Claro",
+			"dark": "Escuro"
+		},
+		"gridZoomIn": "Aumente o zoom para ver a grade de pixels",
+		"recovery": {
+			"attention": "Há trabalho que pode ser recuperado.",
+			"view": "Ver cópias de recuperação",
+			"dismiss": "Dispensar aviso de recuperação"
+		},
+		"openFailed": "Não foi possível abrir a imagem.",
+		"editorName": "Editor de pixels"
+	},
+	"colors": {
+		"title": "Cores",
+		"well": "Cores: principal {primary}, secundária {secondary}",
+		"transparent": "Transparente",
+		"done": "Concluir",
+		"zoom": "Zoom",
+		"back": "Voltar para Cores",
+		"swap": "Trocar cores",
+		"swapTip": "Trocar as duas cores",
+		"pin": "Fixar cores",
+		"pinAbout": "Fica aberto enquanto você desenha",
+		"unpin": "Desafixar cores",
+		"target": {
+			"group": "Cor a editar",
+			"main": "Cor principal",
+			"mainAbout": "A cor com que você desenha",
+			"mainNamed": "Cor principal {color}",
+			"second": "Cor secundária",
+			"secondAbout": "O clique direito desenha com esta",
+			"secondNamed": "Cor secundária {color}"
+		},
+		"palette": {
+			"title": "Paleta",
+			"actions": "Ações da paleta",
+			"add": "Adicionar esta cor à paleta",
+			"remove": "{key}+clique remove da paleta",
+			"transparentAbout": "Apaga enquanto você desenha",
+			"transparentTip": "Apaga enquanto você desenha. Clique direito para usar como cor secundária",
+			"load": "Carregar paleta…",
+			"save": "Salvar paleta",
+			"saved": "Paleta salva como {filename}",
+			"fromArtwork": "Substituir pelas cores da arte",
+			"noColors": "A imagem ainda não tem cores.",
+			"restore": "Restaurar paleta padrão"
+		},
+		"picker": {
+			"field": "Saturação e brilho",
+			"fieldValue": "saturação {saturation}, brilho {brightness}",
+			"hue": "Matiz",
+			"opacity": "Opacidade",
+			"hex": "Cor hexadecimal",
+			"invalidHex": "Digite uma cor hexadecimal válida."
+		}
+	},
+	"dialog": {
+		"cancel": "Cancelar",
+		"discard": {
+			"title": "Descartar alterações não salvas?",
+			"body": "“{title}” tem alterações não salvas.",
+			"keep": "Continuar editando",
+			"confirm": "Descartar"
+		},
+		"loadFailed": "Não foi possível carregar esta janela. Verifique a conexão e tente novamente."
+	},
+	"document": {
+		"size": {
+			"label": "Tamanho",
+			"width": "Largura em pixels",
+			"height": "Altura em pixels",
+			"invalid": "A largura e a altura devem ser números inteiros de 1 a 4096."
+		},
+		"new": {
+			"title": "Novo desenho",
+			"background": "Fundo",
+			"transparent": "Transparente",
+			"white": "Branco",
+			"secondary": "Cor secundária",
+			"create": "Criar"
+		},
+		"rename": {
+			"title": "Renomear desenho",
+			"name": "Nome",
+			"note": "Isso muda o nome no Pixiful. Um arquivo já existente mantém o nome dele.",
+			"confirm": "Renomear",
+			"empty": "Dê um nome ao seu desenho."
+		},
+		"resize": {
+			"title": "Tamanho da tela",
+			"anchor": "Âncora",
+			"keep": "Manter a arte em",
+			"note": "Adiciona ou corta espaço ao redor do desenho. Os pixels ficam do mesmo tamanho.",
+			"apply": "Aplicar",
+			"anchors": {
+				"nw": "Canto superior esquerdo",
+				"n": "Topo",
+				"ne": "Canto superior direito",
+				"w": "Esquerda",
+				"c": "Centro",
+				"e": "Direita",
+				"sw": "Canto inferior esquerdo",
+				"s": "Base",
+				"se": "Canto inferior direito"
+			}
+		},
+		"shortcuts": {
+			"title": "Atalhos e gestos",
+			"done": "Concluir",
+			"group": {
+				"touch": "Toque",
+				"tools": "Ferramentas",
+				"drawing": "Desenho",
+				"selection": "Seleção",
+				"view": "Visualização",
+				"layers": "Camadas e quadros",
+				"generate": "Gerar",
+				"file": "Arquivo"
+			},
+			"action": {
+				"zoom": "Zoom",
+				"moveView": "Mover a visualização",
+				"undo": "Desfazer",
+				"redo": "Refazer",
+				"zen": "Modo zen",
+				"cancelStroke": "Cancelar um traço",
+				"pen": "Caneta",
+				"generate": "Gerar com IA",
+				"moveViewHold": "Mover a visualização (segurar)",
+				"pickColorHold": "Pegar uma cor (segurar)",
+				"brushSize": "Tamanho do pincel",
+				"swapColors": "Trocar as duas cores",
+				"secondColor": "Desenhar com a cor secundária",
+				"shape": "Forma reta ou quadrada",
+				"mirror": "Espelhar esquerda–direita",
+				"keyboard": "Desenhar com o teclado",
+				"selectAll": "Selecionar tudo",
+				"deselect": "Desmarcar seleção",
+				"selectInverse": "Selecionar todo o resto",
+				"clipboard": "Copiar / recortar / colar",
+				"nudge": "Deslocar",
+				"place": "Posicionar / cancelar",
+				"eraseSelection": "Apagar seleção",
+				"fit": "Ajustar à janela",
+				"actualSize": "Tamanho real",
+				"pixelGrid": "Grade de pixels",
+				"fullscreen": "Tela cheia",
+				"newLayer": "Nova camada",
+				"newFrame": "Novo quadro",
+				"duplicateFrame": "Duplicar quadro",
+				"stepFrame": "Quadro anterior / próximo",
+				"play": "Reproduzir / pausar",
+				"onion": "Papel de cebola",
+				"new": "Novo",
+				"open": "Abrir",
+				"save": "Salvar",
+				"export": "Exportar"
+			},
+			"keys": {
+				"pinch": "Pinça",
+				"twoFingerDrag": "Arrastar com dois dedos",
+				"twoFingerTap": "Toque com dois dedos",
+				"threeFingerTap": "Toque com três dedos",
+				"fourFingerTap": "Toque com quatro dedos",
+				"secondFinger": "Encostar um segundo dedo",
+				"pen": "Desenha; a palma da mão é ignorada",
+				"rightClick": "Clique direito",
+				"drag": "{key} + arrastar",
+				"arrowsThen": "Setas, depois {key}",
+				"arrowsFast": "Setas ({key} ×8)",
+				"zoom": "+ / − / roda do mouse / pinça",
+				"fit": "0 / clique duplo do meio"
+			}
+		}
+	},
+	"error": {
+		"canvasSize": "A largura e a altura da tela devem ser números inteiros entre 1 e {max}.",
+		"fileTooLarge": "Este arquivo é grande demais para abrir (mais de 256 MB).",
+		"workerStopped": "Um processo de compactação parou de responder",
+		"budget": {
+			"change": {
+				"one": "Esta alteração usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros.",
+				"other": "Esta alteração usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros."
+			},
+			"draw": {
+				"one": "Desenhar nesta camada usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros.",
+				"other": "Desenhar nesta camada usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros."
+			},
+			"duplicateLayer": {
+				"one": "Duplicar esta camada usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros.",
+				"other": "Duplicar esta camada usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros."
+			},
+			"duplicateFrame": {
+				"one": "Duplicar este quadro usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros.",
+				"other": "Duplicar este quadro usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros."
+			},
+			"resize": {
+				"one": "Redimensionar a tela usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros.",
+				"other": "Redimensionar a tela usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros."
+			},
+			"write": {
+				"one": "Gravar estas células usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros.",
+				"other": "Gravar estas células usaria {count} MB de memória de pixels (limite de {limit} MB). Use uma tela menor ou menos camadas ou quadros."
+			}
+		},
+		"project": {
+			"tooLarge": "Este arquivo de projeto é grande demais para abrir.",
+			"notJson": "Este arquivo não é um projeto válido (não é JSON).",
+			"notProject": "Este arquivo não é um projeto criado por este editor.",
+			"noVersion": "Este arquivo de projeto não tem uma versão de formato válida.",
+			"newer": "Este projeto foi salvo por uma versão mais nova (formato {version}). Atualize o editor para abrir.",
+			"size": "O tamanho do projeto deve ficar entre 1 e {max} pixels de cada lado.",
+			"empty": "O projeto não tem camadas nem quadros.",
+			"tooManyLayers": {
+				"one": "O projeto tem mais de {count} camada.",
+				"other": "O projeto tem mais de {count} camadas."
+			},
+			"tooManyFrames": {
+				"one": "O projeto tem mais de {count} quadro.",
+				"other": "O projeto tem mais de {count} quadros."
+			},
+			"memory": {
+				"one": "Este projeto precisa de {count} MB de memória de pixels, mais do que este editor permite ({limit} MB).",
+				"other": "Este projeto precisa de {count} MB de memória de pixels, mais do que este editor permite ({limit} MB)."
+			},
+			"celMissing": "Uma célula deste projeto está danificada (faltam dados).",
+			"celTwice": "O projeto lista a mesma célula duas vezes.",
+			"celEncoding": "Uma célula deste projeto usa uma codificação desconhecida.",
+			"celSize": "Uma célula deste projeto está danificada (tamanho inesperado).",
+			"noDecompression": "Este navegador não consegue descompactar os dados do projeto.",
+			"celExpands": "Uma célula deste projeto está danificada (ela se expande além do próprio tamanho).",
+			"celCompressed": "Uma célula deste projeto está danificada (não foi possível descompactar).",
+			"celBase64": "Uma célula deste projeto está danificada (base64 inválido)."
+		},
+		"image": {
+			"noCanvas": "O Canvas 2D não está disponível neste navegador.",
+			"canvasTooLarge": "A imagem tem {width}×{height}; a maior tela é {max}×{max}.",
+			"http": "Não foi possível carregar a imagem (HTTP {status}).",
+			"tooLarge": "Esta imagem é grande demais para abrir (mais de 256 MB).",
+			"cors": "Não foi possível carregar a imagem. O servidor da imagem precisa permitir acesso entre origens (CORS); caso contrário, passe a imagem como File ou Blob.",
+			"unreadable": "Não foi possível ler este arquivo como imagem. Tente um PNG, GIF, JPEG ou WebP.",
+			"empty": "A imagem está vazia.",
+			"pngFailed": "Falha ao codificar o PNG."
+		},
+		"gif": {
+			"noFrames": "O GIF precisa de pelo menos um quadro",
+			"tooLarge": "As dimensões do GIF passam de 65535",
+			"failed": "Falha ao exportar o GIF"
+		},
+		"aseprite": {
+			"cors": "Não foi possível carregar o arquivo do Aseprite. O servidor precisa permitir acesso entre origens (CORS); caso contrário, passe o arquivo como File ou Blob.",
+			"http": "Não foi possível carregar o arquivo do Aseprite (HTTP {status}).",
+			"cannotRead": "Este navegador não consegue ler arquivos do Aseprite (sem DecompressionStream).",
+			"cannotWrite": "Este navegador não consegue gravar arquivos do Aseprite (sem CompressionStream).",
+			"canvasTooLarge": "Este sprite tem {width}×{height}; a maior tela é {max}×{max}.",
+			"spriteTooManyLayers": {
+				"one": "Este sprite tem mais de {count} camada.",
+				"other": "Este sprite tem mais de {count} camadas."
+			},
+			"memory": {
+				"one": "Este sprite precisa de {count} MB de memória de pixels, mais do que este editor permite ({limit} MB).",
+				"other": "Este sprite precisa de {count} MB de memória de pixels, mais do que este editor permite ({limit} MB)."
+			},
+			"notAseprite": "Este não é um arquivo do Aseprite.",
+			"depth": {
+				"one": "Este arquivo do Aseprite usa uma profundidade de cor desconhecida ({count} bit).",
+				"other": "Este arquivo do Aseprite usa uma profundidade de cor desconhecida ({count} bits)."
+			},
+			"emptyCanvas": "Este arquivo do Aseprite tem uma tela vazia.",
+			"noFrames": "Este arquivo do Aseprite não tem quadros.",
+			"noLayers": "Este arquivo do Aseprite não tem camadas.",
+			"tooManyFrames": {
+				"one": "Este arquivo do Aseprite tem mais de {count} quadro.",
+				"other": "Este arquivo do Aseprite tem mais de {count} quadros."
+			},
+			"tooManyLayers": {
+				"one": "Este arquivo do Aseprite tem mais de {count} camada.",
+				"other": "Este arquivo do Aseprite tem mais de {count} camadas."
+			},
+			"tooManyColors": "Este arquivo do Aseprite tem cores demais na paleta.",
+			"tooManyTags": "Este arquivo do Aseprite tem tags demais.",
+			"tooManySliceKeys": "Este arquivo do Aseprite tem chaves de fatia demais.",
+			"layerKind": "Este arquivo do Aseprite tem uma camada de tipo desconhecido ({kind}).",
+			"celTooLarge": "Este arquivo do Aseprite tem uma célula grande demais.",
+			"tilesetTooLarge": "Este arquivo do Aseprite tem um tileset grande demais.",
+			"chunkEndsEarly": "Este arquivo do Aseprite está danificado (um bloco termina antes da hora).",
+			"endsEarly": "Este arquivo do Aseprite está danificado (termina antes do último quadro).",
+			"frameHeader": "Este arquivo do Aseprite está danificado (um cabeçalho de quadro é inválido).",
+			"frameTooLarge": "Este arquivo do Aseprite está danificado (um quadro é maior que o arquivo).",
+			"tooManyChunks": "Este arquivo do Aseprite está danificado (blocos demais).",
+			"chunkHeader": "Este arquivo do Aseprite está danificado (um cabeçalho de bloco está cortado).",
+			"chunkTooLarge": "Este arquivo do Aseprite está danificado (um bloco é maior que o quadro dele).",
+			"palette": "Este arquivo do Aseprite está danificado (a paleta é inválida).",
+			"celTooFewPixels": "Este arquivo do Aseprite está danificado (uma célula tem pixels de menos).",
+			"celCompressed": "Este arquivo do Aseprite está danificado (não foi possível descompactar uma célula)."
+		}
+	},
+	"export": {
+		"title": "Exportar",
+		"download": "Baixar",
+		"name": "Nome",
+		"fileName": "Nome do arquivo",
+		"saveAs": "Salvar como",
+		"size": "Tamanho",
+		"host": {
+			"preparing": "Preparando a imagem…",
+			"previewAlt": "Imagem para baixar",
+			"failed": "Não foi possível preparar a imagem. Feche Exportar e tente novamente."
+		},
+		"format": {
+			"label": "Formato",
+			"frame": "Imagem deste quadro (PNG)",
+			"picture": "Imagem (PNG)",
+			"animation": "Animação (GIF)",
+			"sheet": "Todos os quadros em uma folha (PNG)",
+			"project": "Projeto do Pixiful ({extension})",
+			"aseprite": "Sprite do Aseprite ({extension})"
+		},
+		"scale": {
+			"label": "Escala",
+			"custom": "Personalizada",
+			"customLabel": "Escala personalizada"
+		},
+		"info": {
+			"tooLarge": "Grande demais para exportar como uma só imagem",
+			"sharp": "os pixels ficam nítidos",
+			"frames": "{columns} × {rows} quadros",
+			"limit": "até {max}× para esta imagem"
+		},
+		"copyFrame": "Copiar este quadro",
+		"copyImage": "Copiar imagem",
+		"copied": "Imagem copiada",
+		"copyFailed": "Não foi possível copiar a imagem. Use Baixar.",
+		"encodingGif": "Codificando o GIF…",
+		"encodingImage": "Codificando a imagem…"
+	},
+	"file": {
+		"openFailed": "Não foi possível abrir este arquivo.",
+		"paletteEmpty": "Esse arquivo não tem cores que possamos ler. Tente um arquivo de paleta .hex ou .gpl.",
+		"paletteLoaded": {
+			"one": "{count} cor carregada",
+			"other": "{count} cores carregadas"
+		},
+		"exportTooLarge": {
+			"animation": "Essa exportação ficaria grande demais para o navegador. A maior escala para esta animação é {max}×.",
+			"image": "Essa exportação ficaria grande demais para o navegador. A maior escala para esta imagem é {max}×."
+		},
+		"alreadySaving": "Já está salvando",
+		"saveClipped": "Posicione a seleção dentro da peça ou pressione Esc para cancelá-la e depois salve.",
+		"saved": "Salvo",
+		"saveFailed": "Não foi possível salvar. Tente novamente. {reason}",
+		"copied": {
+			"floating": "Pixels flutuantes copiados",
+			"selection": "Seleção copiada",
+			"layerFrame": "Camada copiada, quadro {number}",
+			"layer": "Camada copiada"
+		},
+		"pastePress": "Pressione {shortcut} para colar.",
+		"pasteEmpty": "A área de transferência não tem imagem para colar.",
+		"pasteTrims": "A imagem de {width} × {height} ultrapassa a tela. Ao posicionar, as bordas são cortadas.",
+		"pasteFailed": "Não foi possível colar."
+	},
+	"frames": {
+		"list": "Quadros",
+		"noClip": "Sem clipe",
+		"clipFrames": "{clip}: quadros",
+		"tile": "Quadro {number}",
+		"clipTile": "{clip}, {position} de {total}: quadro {frame}",
+		"clipTileRepeat": "{clip}, {position} de {total}: quadro {frame}, o mesmo quadro que {first}",
+		"clipTileLabeled": "{clip}, {position} de {total} ({label}): quadro {frame}",
+		"clipTileLabeledRepeat": "{clip}, {position} de {total} ({label}): quadro {frame}, o mesmo quadro que {first}",
+		"play": "Reproduzir",
+		"pause": "Pausar",
+		"playing": "Reproduzindo",
+		"stopped": "Parado",
+		"cancel": "Cancelar",
+		"menu": {
+			"play": "Reproduzir",
+			"pause": "Pausar",
+			"duration": "Duração do quadro…",
+			"earlier": "Mover para antes",
+			"later": "Mover para depois"
+		},
+		"duration": {
+			"title": "Duração do quadro",
+			"label": "Duração",
+			"field": "Duração em milissegundos",
+			"set": "Definir",
+			"range": "Digite uma duração de {min} a {max} ms."
+		}
+	},
+	"history": {
+		"addLayer": "Adicionar camada",
+		"duplicateLayer": "Duplicar camada",
+		"deleteLayer": "Excluir camada",
+		"mergeDown": "Mesclar para baixo",
+		"reorderLayer": "Reordenar camada",
+		"layerProperties": "Propriedades da camada",
+		"addFrame": "Adicionar quadro",
+		"duplicateFrame": "Duplicar quadro",
+		"deleteFrame": "Excluir quadro",
+		"reorderFrame": "Reordenar quadro",
+		"frameDuration": "Duração do quadro",
+		"editPalette": "Editar paleta",
+		"resizeCanvas": "Redimensionar tela",
+		"crop": "Cortar",
+		"move": "Mover",
+		"replacePixels": "Substituir pixels",
+		"edit": "Editar",
+		"draw": "Desenhar",
+		"erase": "Apagar",
+		"fill": "Preencher",
+		"line": "Linha",
+		"rectangle": "Retângulo",
+		"ellipse": "Oval",
+		"moveSelection": "Mover seleção",
+		"flipHorizontally": "Inverter na horizontal",
+		"flipVertically": "Inverter na vertical",
+		"rotate": "Girar",
+		"delete": "Excluir",
+		"paste": "Colar",
+		"load": "Carregar",
+		"removeColor": "Remover cor",
+		"addColor": "Adicionar cor",
+		"paletteFromImage": "Paleta a partir da imagem",
+		"resetPalette": "Redefinir paleta",
+		"loadPalette": "Carregar paleta",
+		"layerOpacity": "Opacidade da camada",
+		"renameLayer": "Renomear camada",
+		"allowDrawingOnEmptyPixels": "Permitir desenhar em pixels vazios",
+		"drawOnlyOnExistingPixels": "Desenhar só em pixels existentes",
+		"hideLayer": "Ocultar camada",
+		"showLayer": "Mostrar camada",
+		"lockLayer": "Bloquear camada",
+		"unlockLayer": "Desbloquear camada",
+		"generate": "Gerar",
+		"generateNamed": "Gerar “{prompt}”",
+		"fillInBetween": "Preencher intermediários"
+	},
+	"keys": {
+		"crosshair": "Mira em {x}, {y}. As setas movem a mira, Enter aplica a ferramenta.",
+		"start": "Início em {x}, {y}. Mova e pressione Enter para terminar.",
+		"selected": "Selecionado: {width} por {height}",
+		"nothingSelected": "Nada selecionado",
+		"applied": "Aplicado em {x}, {y}"
+	},
+	"language": {
+		"menu": "Idioma",
+		"automatic": "Automático ({language})",
+		"failed": "Não foi possível carregar {language}. Verifique sua conexão e tente novamente.",
+		"changed": "Idioma: {language}"
+	},
+	"layers": {
+		"name": "Nome da camada",
+		"cancel": "Cancelar",
+		"alphaLockOn": "Desenhar só em pixels existentes: ativado",
+		"alphaLockOff": "Desenhar só em pixels existentes: desativado",
+		"opacity": {
+			"label": "Opacidade",
+			"slider": "Opacidade da camada",
+			"title": "Opacidade da camada",
+			"set": "Definir"
+		},
+		"rename": {
+			"title": "Renomear camada",
+			"confirm": "Renomear"
+		},
+		"row": {
+			"rename": "Clique duplo ou Enter renomeia",
+			"reorder": "Arraste para reordenar",
+			"renameAndReorder": "Clique duplo ou Enter renomeia · Arraste para reordenar",
+			"locked": "Bloqueada",
+			"hidden": "Oculta",
+			"lockedAndHidden": "Bloqueada · Oculta",
+			"alphaLocked": "Desenhar só em pixels existentes",
+			"hide": "Ocultar",
+			"hideNamed": "Ocultar {name}",
+			"show": "Mostrar",
+			"showNamed": "Mostrar {name}",
+			"lock": "Bloquear",
+			"lockAbout": "Protege esta camada contra alterações",
+			"lockNamed": "Bloquear {name}",
+			"unlock": "Desbloquear",
+			"unlockNamed": "Desbloquear {name}"
+		},
+		"menu": {
+			"duplicate": "Duplicar camada",
+			"rename": "Renomear camada",
+			"opacity": "Opacidade…",
+			"hide": "Ocultar camada",
+			"lock": "Bloquear camada",
+			"alphaLock": "Desenhar só em pixels existentes",
+			"moveUp": "Mover para cima",
+			"moveDown": "Mover para baixo",
+			"merge": "Mesclar com a camada abaixo",
+			"delete": "Excluir camada"
+		}
+	},
+	"menu": {
+		"label": "Menu",
+		"main": "Principal",
+		"back": "Voltar para {menu}",
+		"opensNewTab": "Abre em uma nova aba",
+		"new": "Novo…",
+		"open": "Abrir…",
+		"downloadProject": "Baixar arquivo do projeto",
+		"export": "Exportar…",
+		"recover": "Recuperar trabalho…",
+		"recoverAttention": "Há trabalho que pode ser recuperado.",
+		"edit": {
+			"title": "Editar",
+			"undo": "Desfazer",
+			"undoAction": "Desfazer: {action}",
+			"redo": "Refazer",
+			"redoAction": "Refazer: {action}",
+			"cut": "Recortar",
+			"copy": "Copiar",
+			"paste": "Colar",
+			"eraseSelection": "Apagar seleção",
+			"selectAll": "Selecionar tudo",
+			"selectInverse": "Selecionar todo o resto",
+			"deselect": "Desmarcar seleção"
+		},
+		"drawing": {
+			"title": "Desenho",
+			"rename": "Renomear…",
+			"canvasSize": "Tamanho da tela…"
+		},
+		"view": {
+			"title": "Exibir",
+			"zoom": "Zoom",
+			"pixelGrid": "Grade de pixels",
+			"rulers": "Réguas",
+			"theme": "Tema",
+			"canvasBackground": "Fundo da tela"
+		},
+		"palette": "Paleta",
+		"ai": {
+			"title": "IA",
+			"generate": "Gerar…",
+			"providers": "Provedores de IA",
+			"use": "Usar IA",
+			"useHint": "Neste dispositivo",
+			"on": "A IA está ativada.",
+			"off": "A IA está desativada neste dispositivo. Ative de novo em {path}.",
+			"path": {
+				"mainMenu": "Menu principal",
+				"ai": "IA",
+				"useAi": "Usar IA"
+			}
+		},
+		"help": {
+			"title": "Ajuda",
+			"copyVersion": "Copiar detalhes da versão",
+			"versionCopied": "Detalhes da versão copiados.",
+			"versionCopyFailed": "Não foi possível copiar os detalhes da versão.",
+			"website": "Site Pixiful.app",
+			"source": "Código-fonte no GitHub",
+			"shortcuts": "Atalhos e gestos",
+			"report": "Relatar um problema"
+		},
+		"fullscreen": {
+			"enter": "Entrar em tela cheia",
+			"exit": "Sair da tela cheia",
+			"exitHint": "Pressione {key} para sair da tela cheia."
+		},
+		"panels": {
+			"selfHint": "Use Exibir → Painéis no Menu principal para ocultar esta barra."
+		}
+	},
+	"notice": {
+		"layerLocked": "“{name}” está bloqueada. Desbloqueie em Camadas para desenhar.",
+		"layerHidden": "“{name}” está oculta. Mostre a camada para desenhar.",
+		"selectFirst": "Selecione uma área primeiro e depois recorte."
+	},
+	"options": {
+		"title": "Opções da ferramenta",
+		"tools": "Ferramentas",
+		"hand": "Mão",
+		"handHint": "Arraste para mover a visualização",
+		"done": "Concluir",
+		"size": {
+			"label": "Tamanho",
+			"smaller": "Pincel menor",
+			"smallerTip": "Menor",
+			"larger": "Pincel maior",
+			"largerTip": "Maior"
+		},
+		"tip": {
+			"label": "Ponta",
+			"square": "Ponta quadrada",
+			"round": "Ponta redonda"
+		},
+		"mirror": {
+			"x": "Espelhar esquerda–direita",
+			"xAbout": "Desenha igual dos dois lados",
+			"y": "Espelhar cima–baixo",
+			"yAbout": "Desenha igual em cima e embaixo"
+		},
+		"cleanLines": {
+			"label": "Linhas limpas",
+			"about": "Remove os pixels extras dos cantos enquanto você desenha (pixel-perfect)",
+			"aboutLargeBrush": "Funciona com o lápis de 1 px"
+		},
+		"fill": {
+			"label": "Preenchimento",
+			"area": "Esta área",
+			"areaAbout": "Preenche a área em que você clica",
+			"everywhere": "Em tudo",
+			"everywhereAbout": "Preenche todos os pixels dessa cor"
+		},
+		"picker": {
+			"hint": "Pegue uma cor da tela."
+		},
+		"shape": {
+			"label": "Forma",
+			"line": "Linha",
+			"lineTip": "Linha ({key})",
+			"rect": "Retângulo",
+			"rectTip": "Retângulo ({key})",
+			"ellipse": "Oval",
+			"ellipseTip": "Oval ({key})",
+			"filled": "Preenchida",
+			"filledAbout": "Preenche a forma com a sua cor"
+		},
+		"select": {
+			"label": "Selecionar",
+			"mode": "Modo de seleção",
+			"box": "Caixa",
+			"boxAbout": "Arraste uma caixa",
+			"wand": "Mesma cor",
+			"wandAbout": "Clique em uma cor para selecioná-la"
+		},
+		"move": {
+			"hint": "Arraste para mover esta camada"
+		},
+		"selection": {
+			"flipH": "Inverter na horizontal",
+			"flipV": "Inverter na vertical",
+			"rotate": "Girar 90°",
+			"crop": "Cortar na seleção",
+			"erase": "Apagar seleção",
+			"eraseTip": "Apagar seleção ({key})",
+			"deselect": "Desmarcar seleção",
+			"deselectTip": "Desmarcar seleção ({key})"
+		}
+	},
+	"panels": {
+		"menu": "Painéis",
+		"menuAbout": "Escolha quais painéis ficam visíveis",
+		"animate": "Animar",
+		"layers": "Camadas",
+		"quickActions": "Ações rápidas",
+		"tools": "Ferramentas",
+		"options": "Opções da ferramenta",
+		"colors": "Cores",
+		"zoom": "Zoom",
+		"open": "Abrir painel {panel}",
+		"width": "Largura de {panel}",
+		"resize": "Redimensionar {panel}",
+		"layersAbout": "Empilhe partes do seu desenho",
+		"layersCount": {
+			"one": "{count} camada · empilhe partes do seu desenho",
+			"other": "{count} camadas · empilhe partes do seu desenho"
+		},
+		"layerActions": "Ações da camada",
+		"frameActions": "Ações do quadro",
+		"newLayer": "Nova camada",
+		"newFrame": "Novo quadro",
+		"duplicateFrame": "Duplicar quadro",
+		"deleteFrame": "Excluir quadro",
+		"previousFrame": "Quadro anterior",
+		"nextFrame": "Próximo quadro",
+		"onion": "Papel de cebola",
+		"onionAbout": "Mostra de leve os quadros de antes e de depois",
+		"frames": "Quadros",
+		"frameDuration": "Duração do quadro em milissegundos",
+		"frameTime": "Tempo do quadro",
+		"frameTimeAbout": "Por quanto tempo este quadro aparece, em milissegundos",
+		"duration": "Duração"
+	},
+	"recovery": {
+		"title": "Recuperar trabalho",
+		"recover": "Recuperar",
+		"cancel": "Cancelar",
+		"discard": "Descartar…",
+		"discardTitle": "Descartar rascunho?",
+		"confirmDiscard": "Descartar rascunho",
+		"discardWarning": "Este rascunho será excluído permanentemente.",
+		"empty": "Não há trabalho para recuperar.",
+		"changed": "Esta cópia de recuperação mudou. Escolha um registro novamente.",
+		"preview": "Prévia da arte",
+		"previewUnavailable": "Prévia indisponível",
+		"untitled": "Sem título",
+		"blocked": {
+			"floating": "Posicione ou cancele a seleção flutuante primeiro.",
+			"saving": "Aguarde o salvamento atual terminar."
+		}
+	},
+	"refusal": {
+		"busy": "O editor ainda está aplicando uma alteração. Tente novamente quando terminar.",
+		"replaceBusy": "O documento não pode ser substituído enquanto uma alteração está sendo verificada ou aplicada.",
+		"toolUnavailable": "Essa ferramenta não está disponível neste editor.",
+		"namedToolUnavailable": "A ferramenta {tool} não está disponível neste editor.",
+		"playback": "Pause a reprodução para editar.",
+		"preview": "Esta visualização é uma prévia. Mude para a arte original para desenhar.",
+		"unknownAddress": "Essa camada ou esse quadro não está neste documento.",
+		"celProtected": "Esta camada está protegida neste quadro.",
+		"preflight": "O app não permitiu esta alteração.",
+		"tooLargeToUndo": "Esta alteração é grande demais para poder ser desfeita. Altere menos células, ou células menores, de cada vez.",
+		"wholePixels": "Mova em pixels inteiros.",
+		"capability": {
+			"layers": "As camadas são fixas neste editor.",
+			"layerProperties": "As propriedades das camadas são fixas neste editor.",
+			"frames": "Os quadros são fixos neste editor.",
+			"timing": "O tempo dos quadros é fixo neste editor.",
+			"canvasSize": "O tamanho da tela é fixo neste editor.",
+			"palette": "A paleta é fixa neste editor.",
+			"replaceDocument": "O documento deste editor é gerenciado pelo app.",
+			"paste": "Colar está desativado neste editor.",
+			"export": "A exportação fica por conta do app."
+		},
+		"clipped": {
+			"tooLarge": "Isto é maior que a peça, então não pode ser posicionado aqui. Pressione Esc para cancelar.",
+			"outside": "Parte da seleção está fora desta peça. Mova para dentro ou pressione Esc para cancelar.",
+			"putBack": "A seleção não coube nesta peça, então foi devolvida ao lugar.",
+			"move": "Esse movimento empurraria pixels para fora da área desta peça. Nada foi movido."
+		},
+		"cels": {
+			"none": "Indique pelo menos uma célula.",
+			"tooMany": "Células demais em uma só alteração.",
+			"incomplete": "Cada célula precisa de um layerId e um frameId.",
+			"duplicate": "A mesma célula foi indicada duas vezes em uma só alteração."
+		},
+		"write": {
+			"notArray": "Passe um array de gravações de células.",
+			"rect": "Uma gravação precisa de x, y, largura e altura em números inteiros (largura e altura de pelo menos 1).",
+			"bytes": {
+				"one": "Os dados de pixels devem ter {count} byte de RGBA (largura × altura × 4).",
+				"other": "Os dados de pixels devem ter {count} bytes de RGBA (largura × altura × 4)."
+			},
+			"outside": "Essa gravação está fora da área desta célula."
+		},
+		"drafts": {
+			"notObject": "Passe um objeto com registros de rascunho.",
+			"keyLength": "As chaves de rascunho devem ter de 1 a 256 caracteres.",
+			"notJson": "O rascunho “{key}” não é um dado JSON."
+		}
+	},
+	"tools": {
+		"pencil": {
+			"name": "Lápis",
+			"about": "Desenhe um pixel de cada vez"
+		},
+		"eraser": {
+			"name": "Borracha",
+			"about": "Apague pixels"
+		},
+		"fill": {
+			"name": "Preenchimento",
+			"about": "Preencha uma área com a sua cor"
+		},
+		"picker": {
+			"name": "Conta-gotas",
+			"about": "Pegue uma cor da tela. Clique direito para a cor secundária."
+		},
+		"shape": {
+			"name": "Formas",
+			"about": "Linhas, retângulos e ovais"
+		},
+		"select": {
+			"name": "Selecionar",
+			"about": "Marque parte do desenho para mover ou alterar"
+		},
+		"move": {
+			"name": "Mover",
+			"about": "Arraste seu desenho pela tela"
+		},
+		"generate": {
+			"name": "Gerar",
+			"about": "Descreva algo e deixe a IA desenhar"
+		},
+		"hand": {
+			"name": "Mão"
+		}
+	},
+	"zen": {
+		"name": "Modo zen",
+		"about": "Oculta os controles. Aponte para uma borda para trazê-los de volta.",
+		"exit": "Sair do modo zen",
+		"exitAbout": "Traz os controles de volta.",
+		"screen": "Tela",
+		"screenAbout": "Modo zen e tela cheia",
+		"off": "Modo zen desativado",
+		"hintTouch": "Modo zen. Toque ou deslize uma alça para ver os controles. Toque com quatro dedos para sair.",
+		"hintPointer": "Modo zen. Aponte para qualquer borda para ver os controles. F ou Esc para sair.",
+		"handle": {
+			"show": {
+				"top": "Mostrar os controles de cima",
+				"right": "Mostrar os controles da direita",
+				"bottom": "Mostrar os controles de baixo",
+				"left": "Mostrar os controles da esquerda"
+			},
+			"hide": {
+				"top": "Ocultar os controles de cima",
+				"right": "Ocultar os controles da direita",
+				"bottom": "Ocultar os controles de baixo",
+				"left": "Ocultar os controles da esquerda"
+			}
+		}
+	}
+}

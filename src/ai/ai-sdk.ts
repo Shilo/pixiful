@@ -5,7 +5,7 @@
  * or the user pastes their own and a model factory builds the model (auth "key").
  * See docs/architecture/ai-providers.md §4.4.
  */
-import { AiError } from "./ai-error.js";
+import { AiError, withKey } from "./ai-error.js";
 import { chooseRatio, fitMask, fitSource } from "./ai-image.js";
 import type { AiErrorCode, AiModelInfo, AiKeylessProviderDefinition, AiKeyProviderDefinition, AiProvider, AiProviderDefinition, AiWarning } from "./types.js";
 
@@ -66,8 +66,11 @@ const STATUS: Record<number, AiErrorCode> = {
 function warning(w: unknown): AiWarning {
   const o = (w ?? {}) as { type?: unknown; message?: unknown; details?: unknown; feature?: unknown; setting?: unknown };
   const what = o.feature ?? o.setting;
-  const message = typeof o.message === "string" ? o.message : typeof o.details === "string" ? o.details : what ? `${String(what)} isn't supported by this model.` : "The model returned a warning.";
-  return { code: typeof o.type === "string" ? o.type : "warning", message };
+  // The SDK's own sentence is passed on as it is; only the two sentences written here have a catalog message.
+  const own = typeof o.message === "string" ? o.message : typeof o.details === "string" ? o.details : undefined;
+  const message = own ?? (what ? `${String(what)} isn't supported by this model.` : "The model returned a warning.");
+  const warning = { code: typeof o.type === "string" ? o.type : "warning", message };
+  return own !== undefined ? warning : what ? withKey(warning, "aiCore.warning.notSupported", { feature: String(what) }) : withKey(warning, "aiCore.warning.generic");
 }
 
 /** The BYOK form: the user's key builds the model, so the definition must say where requests go. */
@@ -90,7 +93,7 @@ export function fromAiSdkImageModel(source: AiSdkImageModelLike | ((key: string)
   const keyed = typeof source === "function";
   const provider = (model: AiSdkImageModelLike): AiProvider => {
     const v = model.specificationVersion as string;
-    if (v !== "v2" && v !== "v3" && v !== "v4") throw new AiError("unsupported", `This AI SDK image model uses spec ${v}. Update Pixiful.`);
+    if (v !== "v2" && v !== "v3" && v !== "v4") throw new AiError("unsupported", `This AI SDK image model uses spec ${v}. Update Pixiful.`, { key: "aiCoreError.sdkSpec", vars: { version: v } });
     const edit = v === "v2" || info.model?.edit === "none" ? "none" : info.mask ? "mask" : "source";
     const modelInfo: AiModelInfo = {
       kind: "image", palette: "hint",

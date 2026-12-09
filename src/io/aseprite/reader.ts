@@ -8,6 +8,7 @@
  * writer can copy what Pixiful does not edit. Pixels are inflated later.
  */
 import { AsepriteFormatError } from "./errors.js";
+import { keyed } from "../../index.js";
 
 export const MAGIC = 0xa5e0;
 export const FRAME_MAGIC = 0xf1fa;
@@ -167,8 +168,9 @@ export function isAseprite(bytes: Uint8Array): boolean {
   return bytes.length >= 128 && bytes[4] === (MAGIC & 255) && bytes[5] === MAGIC >> 8;
 }
 
-const fail = (msg: string): never => {
-  throw new AsepriteFormatError(msg);
+/** Throws the error for a file that cannot be opened, with the catalog message of its sentence (see `Keyed`). */
+const fail = (msg: string, key: string, vars?: Readonly<Record<string, unknown>>): never => {
+  throw keyed(new AsepriteFormatError(msg), key, vars);
 };
 
 class Cursor {
@@ -177,7 +179,7 @@ class Cursor {
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   }
   need(n: number): void {
-    if (this.pos + n > this.end) fail("This Aseprite file is damaged (a chunk ends early).");
+    if (this.pos + n > this.end) fail("This Aseprite file is damaged (a chunk ends early).", "error.aseprite.chunkEndsEarly");
   }
   u8(): number {
     this.need(1);
@@ -224,7 +226,7 @@ const rgba = (r: number, g: number, b: number, a: number) => (((a & 255) << 24) 
 const six = (v: number) => ((v & 63) << 2) | ((v & 63) >> 4);
 
 export function parseAseprite(bytes: Uint8Array): AseFile {
-  if (!isAseprite(bytes)) fail("This is not an Aseprite file.");
+  if (!isAseprite(bytes)) fail("This is not an Aseprite file.", "error.aseprite.notAseprite");
   const head = new Cursor(bytes, 0, 128);
   head.u32(); // file size (ignored: some writers get it wrong; the frames are bounded by the data)
   head.u16();
@@ -244,10 +246,10 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
   const gridY = head.i16();
   const gridW = head.u16();
   const gridH = head.u16();
-  if (depth !== 8 && depth !== 16 && depth !== 32) fail(`This Aseprite file uses an unknown color depth (${depth} bits).`);
-  if (width < 1 || height < 1) fail("This Aseprite file has an empty canvas.");
-  if (frameCount < 1) fail("This Aseprite file has no frames.");
-  if (frameCount > LIMITS.frames) fail(`This Aseprite file has more than ${LIMITS.frames} frames.`);
+  if (depth !== 8 && depth !== 16 && depth !== 32) fail(`This Aseprite file uses an unknown color depth (${depth} bits).`, "error.aseprite.depth", { count: depth });
+  if (width < 1 || height < 1) fail("This Aseprite file has an empty canvas.", "error.aseprite.emptyCanvas");
+  if (frameCount < 1) fail("This Aseprite file has no frames.", "error.aseprite.noFrames");
+  if (frameCount > LIMITS.frames) fail(`This Aseprite file has more than ${LIMITS.frames} frames.`, "error.aseprite.tooManyFrames", { count: LIMITS.frames });
   const header: AseHeader = { frames: frameCount, width, height, depth: depth as 8 | 16 | 32, flags, speed, transparentIndex, ncolors, gridX, gridY, gridW, gridH };
 
   const layers: AseLayer[] = [];
@@ -271,29 +273,29 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
 
   let pos = 128;
   for (let f = 0; f < frameCount; f++) {
-    if (pos + 16 > bytes.length) fail("This Aseprite file is damaged (it ends before its last frame).");
+    if (pos + 16 > bytes.length) fail("This Aseprite file is damaged (it ends before its last frame).", "error.aseprite.endsEarly");
     const fh = new Cursor(bytes, pos, pos + 16);
     const frameSize = fh.u32();
-    if (fh.u16() !== FRAME_MAGIC) fail("This Aseprite file is damaged (a frame header is invalid).");
+    if (fh.u16() !== FRAME_MAGIC) fail("This Aseprite file is damaged (a frame header is invalid).", "error.aseprite.frameHeader");
     const oldCount = fh.u16();
     const rawDuration = fh.u16();
     fh.skip(2);
     const newCount = fh.u32();
     const chunkCount = newCount === 0 ? oldCount : newCount;
     const frameEnd = pos + frameSize;
-    if (frameSize < 16 || frameEnd > bytes.length) fail("This Aseprite file is damaged (a frame is larger than the file).");
-    if (chunkCount > LIMITS.chunksPerFrame) fail("This Aseprite file is damaged (too many chunks).");
+    if (frameSize < 16 || frameEnd > bytes.length) fail("This Aseprite file is damaged (a frame is larger than the file).", "error.aseprite.frameTooLarge");
+    if (chunkCount > LIMITS.chunksPerFrame) fail("This Aseprite file is damaged (too many chunks).", "error.aseprite.tooManyChunks");
 
     const paletteGroups: ChunkGroup[] = [];
     let owner: ChunkGroup | null = null; // the chunk later user data attaches to
     let afterPalette = false;
     let c = pos + 16;
     for (let k = 0; k < chunkCount && c < frameEnd; k++) {
-      if (c + 6 > frameEnd) fail("This Aseprite file is damaged (a chunk header is cut off).");
+      if (c + 6 > frameEnd) fail("This Aseprite file is damaged (a chunk header is cut off).", "error.aseprite.chunkHeader");
       const ch = new Cursor(bytes, c, frameEnd);
       const size = ch.u32();
       const type = ch.u16();
-      if (size < 6 || c + size > frameEnd) fail("This Aseprite file is damaged (a chunk is larger than its frame).");
+      if (size < 6 || c + size > frameEnd) fail("This Aseprite file is damaged (a chunk is larger than its frame).", "error.aseprite.chunkTooLarge");
       const range: Range = { start: c, end: c + size };
       const body = new Cursor(bytes, c + 6, c + size);
       const group = (): ChunkGroup => ({ main: range, extras: [] });
@@ -319,7 +321,7 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
               let n = body.u8();
               if (!n) n = 256;
               // Old chunks describe at most 256 colors (Aseprite writes them only then).
-              if (skip + n > Math.max(256, palette.length)) fail("This Aseprite file is damaged (its palette is invalid).");
+              if (skip + n > Math.max(256, palette.length)) fail("This Aseprite file is damaged (its palette is invalid).", "error.aseprite.palette");
               if (grown === palette) grown = palette.slice();
               if (grown.length < skip + n) {
                 const bigger = new Uint32Array(skip + n);
@@ -332,7 +334,7 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
                 grown[i] = type === CHUNK.oldPalette ? rgba(r, gg, b, 255) : rgba(six(r), six(gg), six(b), 255);
               }
             }
-            if (grown !== palette && (paletteEntries += grown.length) > LIMITS.paletteEntries) fail("This Aseprite file has too many palette colors.");
+            if (grown !== palette && (paletteEntries += grown.length) > LIMITS.paletteEntries) fail("This Aseprite file has too many palette colors.", "error.aseprite.tooManyColors");
             palette = grown;
             break;
           }
@@ -345,9 +347,9 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
             const from = body.u32();
             const to = body.u32();
             body.skip(8);
-            if (newSize > LIMITS.paletteSize || to < from || to >= Math.max(newSize, palette.length)) fail("This Aseprite file is damaged (its palette is invalid).");
+            if (newSize > LIMITS.paletteSize || to < from || to >= Math.max(newSize, palette.length)) fail("This Aseprite file is damaged (its palette is invalid).", "error.aseprite.palette");
             paletteEntries += newSize;
-            if (paletteEntries > LIMITS.paletteEntries) fail("This Aseprite file has too many palette colors.");
+            if (paletteEntries > LIMITS.paletteEntries) fail("This Aseprite file has too many palette colors.", "error.aseprite.tooManyColors");
             const next = new Uint32Array(newSize);
             next.set(palette.subarray(0, newSize));
             for (let i = palette.length; i < newSize; i++) next[i] = rgba(0, 0, 0, 255);
@@ -361,7 +363,7 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
             break;
           }
           case CHUNK.layer: {
-            if (layers.length >= LIMITS.layers) fail(`This Aseprite file has more than ${LIMITS.layers} layers.`);
+            if (layers.length >= LIMITS.layers) fail(`This Aseprite file has more than ${LIMITS.layers} layers.`, "error.aseprite.tooManyLayers", { count: LIMITS.layers });
             const lflags = body.u16();
             const ltype = body.u16();
             const lvl = body.u16();
@@ -376,7 +378,7 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
               uuidAt = body.pos;
               body.skip(16);
             }
-            if (ltype !== LAYER_TYPE.image && ltype !== LAYER_TYPE.group && ltype !== LAYER_TYPE.tilemap) fail(`This Aseprite file has a layer of an unknown kind (${ltype}).`);
+            if (ltype !== LAYER_TYPE.image && ltype !== LAYER_TYPE.group && ltype !== LAYER_TYPE.tilemap) fail(`This Aseprite file has a layer of an unknown kind (${ltype}).`, "error.aseprite.layerKind", { kind: ltype });
             const g = group();
             const layer: AseLayer = { index: layers.length, group: g, flags: lflags, type: ltype, level: lvl, blend, opacity, name, tileset, uuidAt, parent: -1, children: [] };
             // Child levels describe the tree relative to the previous layer (spec NOTE.1).
@@ -427,7 +429,7 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
               tileMasks = { id, x: xm, y: ym, d: dm };
             } else break; // unknown cel kind: skipped like Aseprite
             if (ctype !== CEL_TYPE.linked && (w < 1 || h < 1)) break;
-            if (ctype !== CEL_TYPE.linked && w * h > LIMITS.celPixels) fail("This Aseprite file has a cel that is too large.");
+            if (ctype !== CEL_TYPE.linked && w * h > LIMITS.celPixels) fail("This Aseprite file has a cel that is too large.", "error.aseprite.celTooLarge");
             // Aseprite links only to a cel it has already read (an earlier frame of the same layer); others are dropped.
             let root: AseCel | undefined;
             if (ctype === CEL_TYPE.linked) {
@@ -447,7 +449,7 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
           case CHUNK.tags: {
             if (f !== 0) break;
             const n = body.u16();
-            if (n > LIMITS.tags) fail("This Aseprite file has too many tags.");
+            if (n > LIMITS.tags) fail("This Aseprite file has too many tags.", "error.aseprite.tooManyTags");
             body.skip(8);
             for (let t = 0; t < n; t++) {
               const at = body.pos;
@@ -466,7 +468,7 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
             const sflags = body.u32();
             body.skip(4);
             body.string();
-            if (n > LIMITS.sliceKeys) fail("This Aseprite file has too many slice keys.");
+            if (n > LIMITS.sliceKeys) fail("This Aseprite file has too many slice keys.", "error.aseprite.tooManySliceKeys");
             const keys: AseSliceKey[] = [];
             for (let i = 0; i < n; i++) {
               const at = body.pos;
@@ -495,7 +497,7 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
               data = { start: body.pos, end: body.pos + len };
             }
             const g = group();
-            if (count > 1 << 20 || tw < 1 || th < 1 || tw * th * count > LIMITS.tilesetPixels) fail("This Aseprite file has a tileset that is too large.");
+            if (count > 1 << 20 || tw < 1 || th < 1 || tw * th * count > LIMITS.tilesetPixels) fail("This Aseprite file has a tileset that is too large.", "error.aseprite.tilesetTooLarge");
             tilesets.set(id, { id, flags: tflags, count, tw, th, group: g, data });
             tilesetGroups.push(g);
             owner = g;
@@ -511,7 +513,7 @@ export function parseAseprite(bytes: Uint8Array): AseFile {
     frames.push({ duration: rawDuration || speed || 100, rawDuration, palette, paletteGroups });
     pos = frameEnd;
   }
-  if (!layers.length) fail("This Aseprite file has no layers.");
+  if (!layers.length) fail("This Aseprite file has no layers.", "error.aseprite.noLayers");
   return { bytes, header, layers, frames, cels, tilesets, tilesetGroups, tags, tagsGroup, slices, colorProfile, externalFiles, spriteUserData };
 }
 

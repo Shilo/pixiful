@@ -27,16 +27,25 @@ export interface OpenAiOptions {
  * `options.quality`, from a host, is still sent when no tier sets one).
  */
 const TIERS = [
-  { label: "Fast", options: { quality: "low" } },
-  { label: "Better", options: { quality: "medium" } },
-  { label: "Best", options: { quality: "high" } },
+  { label: "Fast", options: { quality: "low" }, keys: { label: "aiProviderOpenai.tier.fast" } },
+  { label: "Better", options: { quality: "medium" }, keys: { label: "aiProviderOpenai.tier.better" } },
+  { label: "Best", options: { quality: "high" }, keys: { label: "aiProviderOpenai.tier.best" } },
 ] as const;
+
+/**
+ * The catalog group of this adapter's words (`aiProviderOpenai` in src/locales/en.json): the adapter has no language,
+ * so each piece of English text the editor shows has, beside it, the key of the same words there.
+ */
+const K = "aiProviderOpenai.";
+/** The catalog message of an error (`error.<name>`) that names the service, for `fail()`'s init. */
+const named = (name: string, provider?: string) => ({ key: `${K}error.${name}`, ...(provider && { vars: { provider } }) });
 
 /** Further `image[]` parts on /images/edits (the mask applies to the first); a create with pictures goes there too. */
 const PICTURES: AiModelInfo["attachments"] = {
   max: { create: 4, layer: 4, selection: 4 },
-  as: { all: "Reference" },
+  as: { all: "Reference", keys: { all: `${K}pictures.as.reference` } },
   note: "Pictures can't be used here.",
+  keys: { note: `${K}pictures.note` },
 };
 
 /** GPT Image models take quality, background, output_format and `image[]`; others get the classic Images fields. */
@@ -71,7 +80,9 @@ const RETIRED = /^gpt-image-1(\.5|-mini)?$/;
 
 const info = (s: Seed, billed?: string): AiModelInfo => ({
   id: s.id,
+  // A model's name is a product's name: no key. "Billed by OpenAI" has one; another service's name makes other words.
   label: s.label,
+  keys: { description: `${K}model.description`, ...(billed === "OpenAI" && { costHint: `${K}model.costHint` }) },
   description: "General images, converted to pixels.",
   kind: "image",
   edit: isGpt(s.id) ? "mask" : "source",
@@ -203,11 +214,11 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
           },
         });
         const no = responseRefusal(body);
-        if (no) throw fail("refused", `${label} wouldn't rewrite these words.`, { detail: no.slice(0, 500) });
+        if (no) throw fail("refused", `${label} wouldn't rewrite these words.`, { detail: no.slice(0, 500), ...named("wontRewrite", label) });
         // Cut off by its length limit: only the whole sentences (or clauses) it got to.
         const cut = body.status === "incomplete";
         const prompt = cut ? wholeWords(responseText(body)) : responseText(body);
-        if (!prompt) throw fail("bad-response", cut ? `${label} ran out of room before it finished the words.` : "", { detail: body.status ? `Response ${body.status}` : "No text in the response" });
+        if (!prompt) throw fail("bad-response", cut ? `${label} ran out of room before it finished the words.` : "", { detail: body.status ? `Response ${body.status}` : "No text in the response", ...(cut && named("outOfRoom", label)) });
         return { prompt, cost: tokenCost(body.usage?.total_tokens, `Billed by ${label}`) };
       } catch (e) {
         if ((e as { code?: unknown })?.code !== "unsupported") throw e;
@@ -236,7 +247,7 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
   async function between(r: AiRequest, ctx: AiRunContext): Promise<AiResult> {
     const [start, next] = r.frames ?? [];
     const end = r.attachments?.[0]?.image ?? next;
-    if (!start || !end) throw fail("unsupported", "Fill in between needs the next frame or a picture to end on.");
+    if (!start || !end) throw fail("unsupported", "Fill in between needs the next frame or a picture to end on.", named("fillBetweenNeeds"));
     const size = chooseSize(r.size, seedOf(r.model).flexible);
     const fit = (img: AiRaster) => {
       const { raster } = fitSource(img);
@@ -310,7 +321,7 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
     if (/insufficient_quota|billing_hard_limit/.test(code)) return fail("quota", "", init);
     // Before 403: a model a project may not use answers 403 model_not_found, and Enhance prompt then tries the next.
     if (status === 404 || /model_not_found/.test(code)) return fail("unsupported", "", init);
-    if (status === 403) return fail("forbidden", /verif/i.test(detail) ? `Verify your ${label} organization to use this model, then try again.` : "", init);
+    if (status === 403) return /verif/i.test(detail) ? fail("forbidden", `Verify your ${label} organization to use this model, then try again.`, { ...init, ...named("verifyOrganization", label) }) : fail("forbidden", "", init);
     return undefined;
   }
 }

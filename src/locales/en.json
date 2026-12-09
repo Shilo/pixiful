@@ -1,0 +1,920 @@
+{
+	"announce": {
+		"layerAdded": "Layer added",
+		"layerDeleted": "Layer deleted",
+		"frameAdded": "Frame {number} added",
+		"frameDeleted": "Frame deleted",
+		"cancelled": "Cancelled",
+		"pasteCancelled": "Paste cancelled",
+		"selectionPutBack": "Selection put back",
+		"strokeCancelled": "Stroke cancelled",
+		"undid": "Undid {label}",
+		"redid": "Redid {label}",
+		"undo": "Undo",
+		"undoStep": "Undo: {label}",
+		"undoDiscard": "Undo: Discard",
+		"redo": "Redo",
+		"redoStep": "Redo: {label}",
+		"zoom": "Zoom {zoom}",
+		"theme": {
+			"auto": "Theme matches the system",
+			"light": "Theme light",
+			"dark": "Theme dark"
+		},
+		"background": {
+			"theme": "Canvas background follows the theme",
+			"light": "Canvas background light",
+			"dark": "Canvas background dark"
+		},
+		"gridOn": "Pixel grid on",
+		"gridOff": "Pixel grid off"
+	},
+	"chrome": {
+		"document": "Document",
+		"mainMenu": {
+			"name": "Main menu",
+			"about": "Project actions, editing and view options",
+			"label": "Main menu: {title}",
+			"labelUnsaved": "Main menu: {title} (unsaved changes)",
+			"aboutUnsaved": "Not saved yet · new, open, save and resize",
+			"aboutSaved": "New, open, save and resize",
+			"aboutLocked": "Editor commands and recovery"
+		},
+		"undo": "Undo",
+		"redo": "Redo",
+		"undoStep": "Undo {label}",
+		"redoStep": "Redo {label}",
+		"export": {
+			"name": "Export",
+			"aboutDownload": "Preview and download an image",
+			"about": "Download or copy your picture"
+		},
+		"save": {
+			"label": "Save",
+			"done": "Done",
+			"project": "Save project",
+			"saving": "Saving…",
+			"saved": "Saved",
+			"failed": "Could not save. Try again."
+		},
+		"close": {
+			"label": "Close Pixiful",
+			"saving": "Saving… Close when it finishes.",
+			"title": "Save changes before closing?",
+			"unsaved": "“{title}” has changes that are not saved.",
+			"dontSave": "Don't save",
+			"keepEditing": "Keep editing",
+			"saveFailed": "Could not save. Try again, or close without saving."
+		},
+		"fit": "Fit to window",
+		"colors": {
+			"label": "Colors",
+			"swap": "{key} swaps",
+			"about": "Mix any color and edit the palette",
+			"palette": "Palette",
+			"transparent": "Transparent"
+		},
+		"canvas": {
+			"label": "Canvas, {width} by {height} pixels. Arrow keys move the crosshair, Enter applies the tool.",
+			"role": "drawing canvas"
+		},
+		"startHint": {
+			"minimal": "Draw anywhere",
+			"touch": "Draw with one finger · pinch to zoom · two-finger tap undoes",
+			"pointer": "Click or drag to draw · drop an image to open it",
+			"short": "Draw here"
+		},
+		"drop": "Drop an image or project to open it",
+		"zoom": {
+			"name": "Zoom",
+			"about": "Zoom in, zoom out, fit or show actual size",
+			"label": "Zoom: {zoom}",
+			"in": "Zoom in",
+			"out": "Zoom out",
+			"fit": "Fit",
+			"wholePixels": "Fit to whole pixels",
+			"actualSize": "Actual size (1×)",
+			"wholePixelsNoRoom": "Whole pixels need more room. Showing the full artwork."
+		},
+		"pointerPosition": "Pointer position",
+		"view": "View",
+		"workspaceControls": "Workspace controls",
+		"theme": {
+			"auto": "Match system",
+			"light": "Light",
+			"dark": "Dark"
+		},
+		"background": {
+			"theme": "Match theme",
+			"light": "Light",
+			"dark": "Dark"
+		},
+		"gridZoomIn": "Zoom in to see the pixel grid",
+		"recovery": {
+			"attention": "Recoverable work is available.",
+			"view": "View recovery copies",
+			"dismiss": "Dismiss recovery notice"
+		},
+		"openFailed": "Could not open the image.",
+		"editorName": "Pixel editor"
+	},
+	"colors": {
+		"title": "Colors",
+		"well": "Colors: primary {primary}, secondary {secondary}",
+		"transparent": "Transparent",
+		"done": "Done",
+		"zoom": "Zoom",
+		"back": "Back to Colors",
+		"swap": "Swap colors",
+		"swapTip": "Swap the two colors",
+		"pin": "Pin colors",
+		"pinAbout": "Stays open while you draw",
+		"unpin": "Unpin colors",
+		"target": {
+			"group": "Color to edit",
+			"main": "Main color",
+			"mainAbout": "The color you draw with",
+			"mainNamed": "Main color {color}",
+			"second": "Second color",
+			"secondAbout": "Right-click draws with this one",
+			"secondNamed": "Second color {color}"
+		},
+		"palette": {
+			"title": "Palette",
+			"actions": "Palette actions",
+			"add": "Add this color to the palette",
+			"remove": "{key}-click removes it from the palette",
+			"transparentAbout": "Erases as you draw",
+			"transparentTip": "Erases as you draw. Right-click to make it the second color",
+			"load": "Load palette…",
+			"save": "Save palette",
+			"saved": "Saved palette as {filename}",
+			"fromArtwork": "Replace with artwork colors",
+			"noColors": "The image has no colors yet.",
+			"restore": "Restore default palette"
+		},
+		"picker": {
+			"field": "Saturation and brightness",
+			"fieldValue": "saturation {saturation}, brightness {brightness}",
+			"hue": "Hue",
+			"opacity": "Opacity",
+			"hex": "Hex color",
+			"invalidHex": "Enter a valid hex color."
+		}
+	},
+	"dialog": {
+		"cancel": "Cancel",
+		"discard": {
+			"title": "Discard unsaved changes?",
+			"body": "“{title}” has changes that are not saved.",
+			"keep": "Keep editing",
+			"confirm": "Discard"
+		},
+		"loadFailed": "Could not load this dialog. Check the connection and try again."
+	},
+	"document": {
+		"size": {
+			"label": "Size",
+			"width": "Width in pixels",
+			"height": "Height in pixels",
+			"invalid": "Width and height must be whole numbers from 1 to 4096."
+		},
+		"new": {
+			"title": "New drawing",
+			"background": "Background",
+			"transparent": "Transparent",
+			"white": "White",
+			"secondary": "Second color",
+			"create": "Create"
+		},
+		"rename": {
+			"title": "Rename drawing",
+			"name": "Name",
+			"note": "This changes the name in Pixiful. Any existing file keeps its filename.",
+			"confirm": "Rename",
+			"empty": "Give your drawing a name."
+		},
+		"resize": {
+			"title": "Canvas size",
+			"anchor": "Anchor",
+			"keep": "Keep art at",
+			"note": "Adds or trims space around your drawing. Your pixels stay the same size.",
+			"apply": "Apply",
+			"anchors": {
+				"nw": "Top left",
+				"n": "Top",
+				"ne": "Top right",
+				"w": "Left",
+				"c": "Center",
+				"e": "Right",
+				"sw": "Bottom left",
+				"s": "Bottom",
+				"se": "Bottom right"
+			}
+		},
+		"shortcuts": {
+			"title": "Shortcuts and gestures",
+			"done": "Done",
+			"group": {
+				"touch": "Touch",
+				"tools": "Tools",
+				"drawing": "Drawing",
+				"selection": "Selection",
+				"view": "View",
+				"layers": "Layers and frames",
+				"generate": "Generate",
+				"file": "File"
+			},
+			"action": {
+				"zoom": "Zoom",
+				"moveView": "Move the view",
+				"undo": "Undo",
+				"redo": "Redo",
+				"zen": "Zen mode",
+				"cancelStroke": "Cancel a stroke",
+				"pen": "Pen",
+				"generate": "Generate with AI",
+				"moveViewHold": "Move the view (hold)",
+				"pickColorHold": "Pick a color (hold)",
+				"brushSize": "Brush size",
+				"swapColors": "Swap the two colors",
+				"secondColor": "Draw with the second color",
+				"shape": "Straight or square shape",
+				"mirror": "Mirror left–right",
+				"keyboard": "Draw with the keyboard",
+				"selectAll": "Select all",
+				"deselect": "Deselect",
+				"selectInverse": "Select everything else",
+				"clipboard": "Copy / cut / paste",
+				"nudge": "Nudge",
+				"place": "Place / cancel",
+				"eraseSelection": "Erase selection",
+				"fit": "Fit to window",
+				"actualSize": "Actual size",
+				"pixelGrid": "Pixel grid",
+				"fullscreen": "Full screen",
+				"newLayer": "New layer",
+				"newFrame": "New frame",
+				"duplicateFrame": "Duplicate frame",
+				"stepFrame": "Previous / next frame",
+				"play": "Play / pause",
+				"onion": "Onion skin",
+				"new": "New",
+				"open": "Open",
+				"save": "Save",
+				"export": "Export"
+			},
+			"keys": {
+				"pinch": "Pinch",
+				"twoFingerDrag": "Two-finger drag",
+				"twoFingerTap": "Two-finger tap",
+				"threeFingerTap": "Three-finger tap",
+				"fourFingerTap": "Four-finger tap",
+				"secondFinger": "Add a second finger",
+				"pen": "Draws; your palm is ignored",
+				"rightClick": "Right-click",
+				"drag": "{key} drag",
+				"arrowsThen": "Arrows, then {key}",
+				"arrowsFast": "Arrows ({key} ×8)",
+				"zoom": "+ / − / wheel / pinch",
+				"fit": "0 / double middle-click"
+			}
+		}
+	},
+	"error": {
+		"canvasSize": "Canvas size must be whole numbers between 1 and {max}.",
+		"fileTooLarge": "This file is too large to open (over 256 MB).",
+		"workerStopped": "A compression worker stopped answering",
+		"budget": {
+			"change": {
+				"one": "This change would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames.",
+				"other": "This change would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames."
+			},
+			"draw": {
+				"one": "Drawing on this layer would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames.",
+				"other": "Drawing on this layer would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames."
+			},
+			"duplicateLayer": {
+				"one": "Duplicating this layer would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames.",
+				"other": "Duplicating this layer would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames."
+			},
+			"duplicateFrame": {
+				"one": "Duplicating this frame would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames.",
+				"other": "Duplicating this frame would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames."
+			},
+			"resize": {
+				"one": "Resizing the canvas would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames.",
+				"other": "Resizing the canvas would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames."
+			},
+			"write": {
+				"one": "Writing these cels would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames.",
+				"other": "Writing these cels would use {count} MB of pixel memory (limit {limit} MB). Use a smaller canvas, or fewer layers or frames."
+			}
+		},
+		"project": {
+			"tooLarge": "This project file is too large to open.",
+			"notJson": "This file is not a valid project (it is not JSON).",
+			"notProject": "This file is not a project created by this editor.",
+			"noVersion": "This project file has no valid format version.",
+			"newer": "This project was saved by a newer version (format {version}). Update the editor to open it.",
+			"size": "The project size must be between 1 and {max} pixels on each side.",
+			"empty": "The project has no layers or frames.",
+			"tooManyLayers": {
+				"one": "The project has more than {count} layers.",
+				"other": "The project has more than {count} layers."
+			},
+			"tooManyFrames": {
+				"one": "The project has more than {count} frames.",
+				"other": "The project has more than {count} frames."
+			},
+			"memory": {
+				"one": "This project needs {count} MB of pixel memory, more than this editor allows ({limit} MB).",
+				"other": "This project needs {count} MB of pixel memory, more than this editor allows ({limit} MB)."
+			},
+			"celMissing": "A cel in this project is damaged (missing data).",
+			"celTwice": "The project lists the same cel twice.",
+			"celEncoding": "A cel in this project uses an unknown encoding.",
+			"celSize": "A cel in this project is damaged (unexpected size).",
+			"noDecompression": "This browser cannot decompress project data.",
+			"celExpands": "A cel in this project is damaged (it expands beyond its size).",
+			"celCompressed": "A cel in this project is damaged (could not decompress).",
+			"celBase64": "A cel in this project is damaged (invalid base64)."
+		},
+		"image": {
+			"noCanvas": "Canvas 2D is not available in this browser.",
+			"canvasTooLarge": "The image is {width}×{height}; the largest canvas is {max}×{max}.",
+			"http": "Could not load the image (HTTP {status}).",
+			"tooLarge": "This image is too large to open (over 256 MB).",
+			"cors": "Could not load the image. The image server must allow cross-origin access (CORS); otherwise pass the image as a File or Blob.",
+			"unreadable": "This file could not be read as an image. Try a PNG, GIF, JPEG or WebP.",
+			"empty": "The image is empty.",
+			"pngFailed": "PNG encoding failed."
+		},
+		"gif": {
+			"noFrames": "GIF needs at least one frame",
+			"tooLarge": "GIF dimensions exceed 65535",
+			"failed": "GIF export failed"
+		},
+		"aseprite": {
+			"cors": "Could not load the Aseprite file. The server must allow cross-origin access (CORS); otherwise pass the file as a File or Blob.",
+			"http": "Could not load the Aseprite file (HTTP {status}).",
+			"cannotRead": "This browser cannot read Aseprite files (no DecompressionStream).",
+			"cannotWrite": "This browser cannot write Aseprite files (no CompressionStream).",
+			"canvasTooLarge": "This sprite is {width}×{height}; the largest canvas is {max}×{max}.",
+			"spriteTooManyLayers": {
+				"one": "This sprite has more than {count} layers.",
+				"other": "This sprite has more than {count} layers."
+			},
+			"memory": {
+				"one": "This sprite needs {count} MB of pixel memory, more than this editor allows ({limit} MB).",
+				"other": "This sprite needs {count} MB of pixel memory, more than this editor allows ({limit} MB)."
+			},
+			"notAseprite": "This is not an Aseprite file.",
+			"depth": {
+				"one": "This Aseprite file uses an unknown color depth ({count} bits).",
+				"other": "This Aseprite file uses an unknown color depth ({count} bits)."
+			},
+			"emptyCanvas": "This Aseprite file has an empty canvas.",
+			"noFrames": "This Aseprite file has no frames.",
+			"noLayers": "This Aseprite file has no layers.",
+			"tooManyFrames": {
+				"one": "This Aseprite file has more than {count} frames.",
+				"other": "This Aseprite file has more than {count} frames."
+			},
+			"tooManyLayers": {
+				"one": "This Aseprite file has more than {count} layers.",
+				"other": "This Aseprite file has more than {count} layers."
+			},
+			"tooManyColors": "This Aseprite file has too many palette colors.",
+			"tooManyTags": "This Aseprite file has too many tags.",
+			"tooManySliceKeys": "This Aseprite file has too many slice keys.",
+			"layerKind": "This Aseprite file has a layer of an unknown kind ({kind}).",
+			"celTooLarge": "This Aseprite file has a cel that is too large.",
+			"tilesetTooLarge": "This Aseprite file has a tileset that is too large.",
+			"chunkEndsEarly": "This Aseprite file is damaged (a chunk ends early).",
+			"endsEarly": "This Aseprite file is damaged (it ends before its last frame).",
+			"frameHeader": "This Aseprite file is damaged (a frame header is invalid).",
+			"frameTooLarge": "This Aseprite file is damaged (a frame is larger than the file).",
+			"tooManyChunks": "This Aseprite file is damaged (too many chunks).",
+			"chunkHeader": "This Aseprite file is damaged (a chunk header is cut off).",
+			"chunkTooLarge": "This Aseprite file is damaged (a chunk is larger than its frame).",
+			"palette": "This Aseprite file is damaged (its palette is invalid).",
+			"celTooFewPixels": "This Aseprite file is damaged (a cel has too few pixels).",
+			"celCompressed": "This Aseprite file is damaged (a cel could not be decompressed)."
+		}
+	},
+	"export": {
+		"title": "Export",
+		"download": "Download",
+		"name": "Name",
+		"fileName": "File name",
+		"saveAs": "Save as",
+		"size": "Size",
+		"host": {
+			"preparing": "Preparing image…",
+			"previewAlt": "Image to download",
+			"failed": "Could not prepare the image. Close Export and try again."
+		},
+		"format": {
+			"label": "Format",
+			"frame": "Picture of this frame (PNG)",
+			"picture": "Picture (PNG)",
+			"animation": "Animation (GIF)",
+			"sheet": "All frames on one sheet (PNG)",
+			"project": "Pixiful project ({extension})",
+			"aseprite": "Aseprite sprite ({extension})"
+		},
+		"scale": {
+			"label": "Scale",
+			"custom": "Custom",
+			"customLabel": "Custom scale"
+		},
+		"info": {
+			"tooLarge": "Too large to export as one image",
+			"sharp": "pixels stay sharp",
+			"frames": "{columns} × {rows} frames",
+			"limit": "up to {max}× for this image"
+		},
+		"copyFrame": "Copy this frame",
+		"copyImage": "Copy image",
+		"copied": "Image copied",
+		"copyFailed": "Could not copy the image. Use Download.",
+		"encodingGif": "Encoding GIF…",
+		"encodingImage": "Encoding image…"
+	},
+	"file": {
+		"openFailed": "This file could not be opened.",
+		"paletteEmpty": "That file has no colors we can read. Try a .hex or .gpl palette file.",
+		"paletteLoaded": {
+			"one": "Loaded {count} color",
+			"other": "Loaded {count} colors"
+		},
+		"exportTooLarge": {
+			"animation": "That export would be too large for the browser. The largest scale for this animation is {max}×.",
+			"image": "That export would be too large for the browser. The largest scale for this image is {max}×."
+		},
+		"alreadySaving": "Already saving",
+		"saveClipped": "Place the selection inside the piece, or press Escape to cancel it, then save.",
+		"saved": "Saved",
+		"saveFailed": "Could not save. Try again. {reason}",
+		"copied": {
+			"floating": "Copied floating pixels",
+			"selection": "Copied selection",
+			"layerFrame": "Copied layer, frame {number}",
+			"layer": "Copied layer"
+		},
+		"pastePress": "Press {shortcut} to paste.",
+		"pasteEmpty": "The clipboard has no image to paste.",
+		"pasteTrims": "The {width} × {height} image extends past the canvas. Placing it trims the edges.",
+		"pasteFailed": "Could not paste."
+	},
+	"frames": {
+		"list": "Frames",
+		"noClip": "No clip",
+		"clipFrames": "{clip}: frames",
+		"tile": "Frame {number}",
+		"clipTile": "{clip}, {position} of {total}: frame {frame}",
+		"clipTileRepeat": "{clip}, {position} of {total}: frame {frame}, the same frame as {first}",
+		"clipTileLabeled": "{clip}, {position} of {total} ({label}): frame {frame}",
+		"clipTileLabeledRepeat": "{clip}, {position} of {total} ({label}): frame {frame}, the same frame as {first}",
+		"play": "Play",
+		"pause": "Pause",
+		"playing": "Playing",
+		"stopped": "Stopped",
+		"cancel": "Cancel",
+		"menu": {
+			"play": "Play",
+			"pause": "Pause",
+			"duration": "Frame duration…",
+			"earlier": "Move earlier",
+			"later": "Move later"
+		},
+		"duration": {
+			"title": "Frame duration",
+			"label": "Duration",
+			"field": "Duration in milliseconds",
+			"set": "Set",
+			"range": "Enter a duration from {min} to {max} ms."
+		}
+	},
+	"history": {
+		"addLayer": "Add layer",
+		"duplicateLayer": "Duplicate layer",
+		"deleteLayer": "Delete layer",
+		"mergeDown": "Merge down",
+		"reorderLayer": "Reorder layer",
+		"layerProperties": "Layer properties",
+		"addFrame": "Add frame",
+		"duplicateFrame": "Duplicate frame",
+		"deleteFrame": "Delete frame",
+		"reorderFrame": "Reorder frame",
+		"frameDuration": "Frame duration",
+		"editPalette": "Edit palette",
+		"resizeCanvas": "Resize canvas",
+		"crop": "Crop",
+		"move": "Move",
+		"replacePixels": "Replace pixels",
+		"edit": "Edit",
+		"draw": "Draw",
+		"erase": "Erase",
+		"fill": "Fill",
+		"line": "Line",
+		"rectangle": "Rectangle",
+		"ellipse": "Ellipse",
+		"moveSelection": "Move selection",
+		"flipHorizontally": "Flip horizontally",
+		"flipVertically": "Flip vertically",
+		"rotate": "Rotate",
+		"delete": "Delete",
+		"paste": "Paste",
+		"load": "Load",
+		"removeColor": "Remove color",
+		"addColor": "Add color",
+		"paletteFromImage": "Palette from image",
+		"resetPalette": "Reset palette",
+		"loadPalette": "Load palette",
+		"layerOpacity": "Layer opacity",
+		"renameLayer": "Rename layer",
+		"allowDrawingOnEmptyPixels": "Allow drawing on empty pixels",
+		"drawOnlyOnExistingPixels": "Draw only on existing pixels",
+		"hideLayer": "Hide layer",
+		"showLayer": "Show layer",
+		"lockLayer": "Lock layer",
+		"unlockLayer": "Unlock layer",
+		"generate": "Generate",
+		"generateNamed": "Generate “{prompt}”",
+		"fillInBetween": "Fill in between"
+	},
+	"keys": {
+		"crosshair": "Crosshair at {x}, {y}. Arrow keys move it, Enter applies the tool.",
+		"start": "Start at {x}, {y}. Move and press Enter to finish.",
+		"selected": "Selected {width} by {height}",
+		"nothingSelected": "Nothing selected",
+		"applied": "Applied at {x}, {y}"
+	},
+	"language": {
+		"menu": "Language",
+		"automatic": "Automatic ({language})",
+		"failed": "Could not load {language}. Check your connection and try again.",
+		"changed": "Language: {language}"
+	},
+	"layers": {
+		"name": "Layer name",
+		"cancel": "Cancel",
+		"alphaLockOn": "Draw only on existing pixels is on",
+		"alphaLockOff": "Draw only on existing pixels is off",
+		"opacity": {
+			"label": "Opacity",
+			"slider": "Layer opacity",
+			"title": "Layer opacity",
+			"set": "Set"
+		},
+		"rename": {
+			"title": "Rename layer",
+			"confirm": "Rename"
+		},
+		"row": {
+			"rename": "Double-click or Enter renames",
+			"reorder": "Drag to reorder",
+			"renameAndReorder": "Double-click or Enter renames · Drag to reorder",
+			"locked": "Locked",
+			"hidden": "Hidden",
+			"lockedAndHidden": "Locked · Hidden",
+			"alphaLocked": "Draw only on existing pixels",
+			"hide": "Hide",
+			"hideNamed": "Hide {name}",
+			"show": "Show",
+			"showNamed": "Show {name}",
+			"lock": "Lock",
+			"lockAbout": "Protect this layer from changes",
+			"lockNamed": "Lock {name}",
+			"unlock": "Unlock",
+			"unlockNamed": "Unlock {name}"
+		},
+		"menu": {
+			"duplicate": "Duplicate layer",
+			"rename": "Rename layer",
+			"opacity": "Opacity…",
+			"hide": "Hide layer",
+			"lock": "Lock layer",
+			"alphaLock": "Draw only on existing pixels",
+			"moveUp": "Move up",
+			"moveDown": "Move down",
+			"merge": "Merge with layer below",
+			"delete": "Delete layer"
+		}
+	},
+	"menu": {
+		"label": "Menu",
+		"main": "Main",
+		"back": "Back to {menu}",
+		"opensNewTab": "Opens in a new tab",
+		"new": "New…",
+		"open": "Open…",
+		"downloadProject": "Download project file",
+		"export": "Export…",
+		"recover": "Recover work…",
+		"recoverAttention": "Recoverable work is available.",
+		"edit": {
+			"title": "Edit",
+			"undo": "Undo",
+			"undoAction": "Undo {action}",
+			"redo": "Redo",
+			"redoAction": "Redo {action}",
+			"cut": "Cut",
+			"copy": "Copy",
+			"paste": "Paste",
+			"eraseSelection": "Erase selection",
+			"selectAll": "Select all",
+			"selectInverse": "Select everything else",
+			"deselect": "Deselect"
+		},
+		"drawing": {
+			"title": "Drawing",
+			"rename": "Rename…",
+			"canvasSize": "Canvas size…"
+		},
+		"view": {
+			"title": "View",
+			"zoom": "Zoom",
+			"pixelGrid": "Pixel grid",
+			"rulers": "Rulers",
+			"theme": "Theme",
+			"canvasBackground": "Canvas background"
+		},
+		"palette": "Palette",
+		"ai": {
+			"title": "AI",
+			"generate": "Generate…",
+			"providers": "AI providers",
+			"use": "Use AI",
+			"useHint": "On this device",
+			"on": "AI is on.",
+			"off": "AI is off on this device. Turn it back on in {path}.",
+			"path": {
+				"mainMenu": "Main menu",
+				"ai": "AI",
+				"useAi": "Use AI"
+			}
+		},
+		"help": {
+			"title": "Help",
+			"copyVersion": "Copy version details",
+			"versionCopied": "Version details copied.",
+			"versionCopyFailed": "Could not copy version details.",
+			"website": "Pixiful.app website",
+			"source": "Source code on GitHub",
+			"shortcuts": "Shortcuts and gestures",
+			"report": "Report a problem"
+		},
+		"fullscreen": {
+			"enter": "Enter full screen",
+			"exit": "Exit full screen",
+			"exitHint": "Press {key} to exit full screen."
+		},
+		"panels": {
+			"selfHint": "Use View → Panels in the Main menu to hide this bar."
+		}
+	},
+	"notice": {
+		"layerLocked": "“{name}” is locked. Unlock it in Layers to draw.",
+		"layerHidden": "“{name}” is hidden. Show it to draw.",
+		"selectFirst": "Select an area first, then cut it."
+	},
+	"options": {
+		"title": "Tool options",
+		"tools": "Tools",
+		"hand": "Hand",
+		"handHint": "Drag to pan",
+		"done": "Done",
+		"size": {
+			"label": "Size",
+			"smaller": "Smaller brush",
+			"smallerTip": "Smaller",
+			"larger": "Larger brush",
+			"largerTip": "Larger"
+		},
+		"tip": {
+			"label": "Tip",
+			"square": "Square tip",
+			"round": "Round tip"
+		},
+		"mirror": {
+			"x": "Mirror left–right",
+			"xAbout": "Draws the same on both sides",
+			"y": "Mirror top–bottom",
+			"yAbout": "Draws the same above and below"
+		},
+		"cleanLines": {
+			"label": "Clean lines",
+			"about": "Removes the extra corner pixels as you draw (pixel-perfect)",
+			"aboutLargeBrush": "Works with a 1 px pencil"
+		},
+		"fill": {
+			"label": "Fill",
+			"area": "This area",
+			"areaAbout": "Fill the area you click",
+			"everywhere": "Everywhere",
+			"everywhereAbout": "Fill every pixel of that color"
+		},
+		"picker": {
+			"hint": "Pick a color from the canvas."
+		},
+		"shape": {
+			"label": "Shape",
+			"line": "Line",
+			"lineTip": "Line ({key})",
+			"rect": "Rectangle",
+			"rectTip": "Rectangle ({key})",
+			"ellipse": "Oval",
+			"ellipseTip": "Oval ({key})",
+			"filled": "Filled",
+			"filledAbout": "Fills the shape with your color"
+		},
+		"select": {
+			"label": "Select",
+			"mode": "Selection mode",
+			"box": "Box",
+			"boxAbout": "Drag a box",
+			"wand": "Same color",
+			"wandAbout": "Click a color to select it"
+		},
+		"move": {
+			"hint": "Drag to move this layer"
+		},
+		"selection": {
+			"flipH": "Flip horizontally",
+			"flipV": "Flip vertically",
+			"rotate": "Rotate 90°",
+			"crop": "Crop to selection",
+			"erase": "Erase selection",
+			"eraseTip": "Erase selection ({key})",
+			"deselect": "Deselect",
+			"deselectTip": "Deselect ({key})"
+		}
+	},
+	"panels": {
+		"menu": "Panels",
+		"menuAbout": "Choose which panels are visible",
+		"animate": "Animate",
+		"layers": "Layers",
+		"quickActions": "Quick actions",
+		"tools": "Tools",
+		"options": "Tool options",
+		"colors": "Colors",
+		"zoom": "Zoom",
+		"open": "Open {panel} panel",
+		"width": "{panel} width",
+		"resize": "Resize {panel}",
+		"layersAbout": "Stack parts of your drawing",
+		"layersCount": {
+			"one": "{count} layer · stack parts of your drawing",
+			"other": "{count} layers · stack parts of your drawing"
+		},
+		"layerActions": "Layer actions",
+		"frameActions": "Frame actions",
+		"newLayer": "New layer",
+		"newFrame": "New frame",
+		"duplicateFrame": "Duplicate frame",
+		"deleteFrame": "Delete frame",
+		"previousFrame": "Previous frame",
+		"nextFrame": "Next frame",
+		"onion": "Onion skin",
+		"onionAbout": "Show the frames before and after, faintly",
+		"frames": "Frames",
+		"frameDuration": "Frame duration in milliseconds",
+		"frameTime": "Frame time",
+		"frameTimeAbout": "How long this frame shows, in milliseconds",
+		"duration": "Duration"
+	},
+	"recovery": {
+		"title": "Recover work",
+		"recover": "Recover",
+		"cancel": "Cancel",
+		"discard": "Discard…",
+		"discardTitle": "Discard draft?",
+		"confirmDiscard": "Discard draft",
+		"discardWarning": "This draft will be permanently deleted.",
+		"empty": "There is no work to recover.",
+		"changed": "This recovery copy has changed. Choose a record again.",
+		"preview": "Artwork preview",
+		"previewUnavailable": "Preview unavailable",
+		"untitled": "Untitled",
+		"blocked": {
+			"floating": "Place or cancel the floating selection first.",
+			"saving": "Wait for the current save to finish."
+		}
+	},
+	"refusal": {
+		"busy": "The editor is still applying a change. Try again after it finishes.",
+		"replaceBusy": "The document cannot be replaced while a change is being checked or applied.",
+		"toolUnavailable": "That tool is not available in this editor.",
+		"namedToolUnavailable": "The {tool} tool is not available in this editor.",
+		"playback": "Pause playback to edit.",
+		"preview": "This view is a preview. Switch to the source artwork to draw.",
+		"unknownAddress": "That layer or frame is not in this document.",
+		"celProtected": "This layer is protected in this frame.",
+		"preflight": "The app did not allow this change.",
+		"tooLargeToUndo": "This change is too large to keep undoable. Change fewer or smaller cels at once.",
+		"wholePixels": "Move by whole pixels.",
+		"capability": {
+			"layers": "Layers are fixed in this editor.",
+			"layerProperties": "Layer properties are fixed in this editor.",
+			"frames": "Frames are fixed in this editor.",
+			"timing": "Frame timing is fixed in this editor.",
+			"canvasSize": "The canvas size is fixed in this editor.",
+			"palette": "The palette is fixed in this editor.",
+			"replaceDocument": "This editor's document is managed by the app.",
+			"paste": "Pasting is turned off in this editor.",
+			"export": "Exporting is handled by the app."
+		},
+		"clipped": {
+			"tooLarge": "This is larger than the piece, so it cannot be placed here. Press Escape to cancel.",
+			"outside": "Part of the selection is outside this piece. Move it inside, or press Escape to cancel.",
+			"putBack": "The selection did not fit this piece, so it was put back.",
+			"move": "That move would push pixels outside this part's area. Nothing was moved."
+		},
+		"cels": {
+			"none": "Name at least one cel.",
+			"tooMany": "Too many cels in one change.",
+			"incomplete": "Each cel needs a layerId and a frameId.",
+			"duplicate": "The same cel is named twice in one change."
+		},
+		"write": {
+			"notArray": "Pass an array of cel writes.",
+			"rect": "A write needs whole-number x, y, width and height (width and height at least 1).",
+			"bytes": {
+				"one": "Pixel data must be {count} bytes of RGBA (width × height × 4).",
+				"other": "Pixel data must be {count} bytes of RGBA (width × height × 4)."
+			},
+			"outside": "That write is outside this cel's area."
+		},
+		"drafts": {
+			"notObject": "Pass an object of draft records.",
+			"keyLength": "Draft keys must be 1 to 256 characters.",
+			"notJson": "Draft “{key}” is not JSON data."
+		}
+	},
+	"tools": {
+		"pencil": {
+			"name": "Pencil",
+			"about": "Draw one pixel at a time"
+		},
+		"eraser": {
+			"name": "Eraser",
+			"about": "Rub pixels out"
+		},
+		"fill": {
+			"name": "Fill",
+			"about": "Fill an area with your color"
+		},
+		"picker": {
+			"name": "Eyedropper",
+			"about": "Pick a color from the canvas. Right-click for the second color."
+		},
+		"shape": {
+			"name": "Shapes",
+			"about": "Lines, rectangles and ovals"
+		},
+		"select": {
+			"name": "Select",
+			"about": "Mark part of your drawing to move or change it"
+		},
+		"move": {
+			"name": "Move",
+			"about": "Slide your drawing around"
+		},
+		"generate": {
+			"name": "Generate",
+			"about": "Describe something and let AI draw it"
+		},
+		"hand": {
+			"name": "Hand"
+		}
+	},
+	"zen": {
+		"name": "Zen mode",
+		"about": "Hide the controls. Point at an edge to bring them back.",
+		"exit": "Exit zen mode",
+		"exitAbout": "Bring the controls back.",
+		"screen": "Screen",
+		"screenAbout": "Zen mode and full screen",
+		"off": "Zen mode off",
+		"hintTouch": "Zen mode. Tap or swipe a handle for controls. Four-finger tap to exit.",
+		"hintPointer": "Zen mode. Point at any edge for controls. F or Esc to exit.",
+		"handle": {
+			"show": {
+				"top": "Show the top controls",
+				"right": "Show the right controls",
+				"bottom": "Show the bottom controls",
+				"left": "Show the left controls"
+			},
+			"hide": {
+				"top": "Hide the top controls",
+				"right": "Hide the right controls",
+				"bottom": "Hide the bottom controls",
+				"left": "Hide the left controls"
+			}
+		}
+	}
+}

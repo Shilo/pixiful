@@ -8,7 +8,7 @@ import { toHex } from "../core/color.js";
 import type { PixelDocument } from "../core/document.js";
 import type { Editor } from "../editor/editor.js";
 import { commitFrames, commitNewLayer, commitReplace, generatedName, undoLabel } from "./ai-commit.js";
-import { AiError, isAiError, redact } from "./ai-error.js";
+import { AiError, isAiError, redact, withKey, type AiErrorInit } from "./ai-error.js";
 import { runParts } from "./ai-parts.js";
 import { fitWords, withCaptions } from "./ai-captions.js";
 
@@ -18,7 +18,7 @@ import { changesOnly, normalize, pixels, snapToPalette } from "./ai-normalize.js
 import type {
   AiAccount, AiActionInfo, AiActivity, AiEnhanceInfo, AiEnhanceResult, AiAttachment, AiCodec, AiCommit, AiCoreRefusal, AiCost, AiErrorCode, AiFailure, AiKeyPersistence, AiKeyProviderDefinition,
   AiLimits, AiMask, AiModelInfo, AiOptions, AiProgress, AiProvenance, AiProvider, AiProviderDefinition, AiRaster, AiReadContext, AiRequest,
-  AiOptionInfo, AiOutputImage, AiResult, AiScope, AiWarning,
+  AiOptionInfo, AiOutputImage, AiResult, AiScope, AiText, AiWarning,
 } from "./types.js";
 
 export interface AiRuntimeInit {
@@ -150,8 +150,16 @@ export type AiCommitResult =
     ok: true; layerId: string; frameIds: readonly string[]; label: string;
     /** Shown to the person: the commit went another way than asked (a changed layer kept as a new layer). */
     warning?: string;
+    /** The catalog message that says `warning`. */
+    warningKey?: string;
   }
-  | { ok: false; code: AiCoreRefusal; message: string };
+  /** `key` and `vars` (see `Keyed`; set with `withKey`, so not listed) name the catalog message that says `message`. */
+  | ({ ok: false; code: AiCoreRefusal; message: string } & Pick<AiText, "key" | "vars">);
+
+/** The catalog group of the runtime's failures and refusals (`aiCoreError` in src/locales/en.json). */
+const E = "aiCoreError.";
+/** English words with their message in that group. */
+const words = (message: string, key: string, vars?: AiText["vars"]): AiText => ({ message, key: E + key, ...(vars && { vars }) });
 
 /** The §10 text for a failure code. */
 export function failureMessage(
@@ -159,44 +167,74 @@ export function failureMessage(
   p: string,
   extra: { model?: string; limit?: { width: number; height: number }; keyless?: boolean } = {},
 ): string {
+  return failureText(f, p, extra).message;
+}
+
+/**
+ * `failureMessage` with the catalog message that says it: `provider` is `p`. A message the failure brought
+ * itself (`stale`, `policy`, `memory`) keeps the key it came with, or has none.
+ */
+export function failureText(
+  f: { code: string; message?: string; retryAfterMs?: number; detail?: string; key?: string; vars?: AiText["vars"] },
+  p: string,
+  extra: { model?: string; limit?: { width: number; height: number }; keyless?: boolean } = {},
+): AiText {
   const secs = f.retryAfterMs ? Math.ceil(f.retryAfterMs / 1000) : 0;
+  const provider = { provider: p };
+  const own = (): AiText => ({ message: f.message!, ...(typeof f.key === "string" && { key: f.key, ...(f.vars && { vars: f.vars }) }) });
   switch (f.code) {
     // A host or keyless provider has no key to check: its own message, else this.
-    case "auth": return extra.keyless ? `${p} needs you to sign in again.` : `${p} didn't accept the key. Check it in AI providers.`;
-    case "forbidden": return `Your ${p} account can't use this model yet.`;
-    case "quota": return `Your ${p} account is out of credit. Add credit in your ${p} account, then try again.`;
-    case "rate-limit": return `${p} is busy or you've hit its rate limit. Try again${secs ? ` in ${secs} seconds` : " later"}.`;
-    case "refused": return `${p} declined this prompt or image. Try different words.`;
+    case "auth": return extra.keyless ? words(`${p} needs you to sign in again.`, "signIn", provider) : words(`${p} didn't accept the key. Check it in AI providers.`, "auth", provider);
+    case "forbidden": return words(`Your ${p} account can't use this model yet.`, "forbidden", provider);
+    case "quota": return words(`Your ${p} account is out of credit. Add credit in your ${p} account, then try again.`, "quota", provider);
+    case "rate-limit":
+      return secs
+        ? words(`${p} is busy or you've hit its rate limit. Try again in ${secs} seconds.`, "rateLimitWait", { provider: p, count: secs })
+        : words(`${p} is busy or you've hit its rate limit. Try again later.`, "rateLimit", provider);
+    case "refused": return words(`${p} declined this prompt or image. Try different words.`, "refused", provider);
     case "too-large":
       return extra.limit
-        ? `${extra.model ?? p} can change up to ${extra.limit.width} × ${extra.limit.height} pixels at once. Select a smaller area.`
-        : `${p} can't change an area this large at once. Select a smaller area.`;
-    case "unsupported": return `${extra.model ?? "This model"} can't do this. Choose another model.`;
+        ? words(`${extra.model ?? p} can change up to ${extra.limit.width} × ${extra.limit.height} pixels at once. Select a smaller area.`, "tooLargeLimit", { name: extra.model ?? p, width: extra.limit.width, height: extra.limit.height })
+        : words(`${p} can't change an area this large at once. Select a smaller area.`, "tooLarge", provider);
+    case "unsupported":
+      return extra.model
+        ? words(`${extra.model} can't do this. Choose another model.`, "unsupportedModel", { model: extra.model })
+        : words("This model can't do this. Choose another model.", "unsupported");
     // The raw reply stays under Details; the person gets something they can act on.
-    case "invalid": return `${p} couldn't process this request. Try different words or another model.`;
+    case "invalid": return words(`${p} couldn't process this request. Try different words or another model.`, "invalid", provider);
     // Only OpenAI answers a bad key without CORS headers, which looks like a dropped connection.
-    case "network": return `Couldn't reach ${p}. Check your connection${/openai/i.test(p) ? "; if this keeps happening, check your key in AI providers" : ""}.`;
-    case "timeout": return `${p} took too long and Pixiful stopped waiting. ${p} may still bill for this request.`;
-    case "cancelled": return `Stopped. ${p} may still bill for this request.`;
+    case "network":
+      return /openai/i.test(p)
+        ? words(`Couldn't reach ${p}. Check your connection; if this keeps happening, check your key in AI providers.`, "networkKey", provider)
+        : words(`Couldn't reach ${p}. Check your connection.`, "network", provider);
+    case "timeout": return words(`${p} took too long and Pixiful stopped waiting. ${p} may still bill for this request.`, "timeout", provider);
+    case "cancelled": return words(`Stopped. ${p} may still bill for this request.`, "cancelled", provider);
     // The provider's fault, not the words': only a refusal or an empty result asks for other words (round 5).
-    case "bad-response": return `${p} didn't return a usable image. Try again.`;
-    case "stale": return f.message || STALE_DOC;
-    case "policy": return f.message || "This app did not allow this change.";
-    case "memory": return f.message || "This change would use too much memory.";
-    case "busy": return "Already generating";
-    case "empty": return "The result was empty. Try again or rephrase.";
-    default: return `${p} didn't finish. Try again in a minute.`;
+    case "bad-response": return words(`${p} didn't return a usable image. Try again.`, "badResponse", provider);
+    case "stale": return f.message ? own() : words(STALE_DOC, "stale");
+    case "policy": return f.message ? own() : words("This app did not allow this change.", "policy");
+    case "memory": return f.message ? own() : words("This change would use too much memory.", "memory");
+    case "busy": return words("Already generating", "busy");
+    case "empty": return words("The result was empty. Try again or rephrase.", "empty");
+    default: return words(`${p} didn't finish. Try again in a minute.`, "unavailable", provider);
   }
 }
 
 /** The one wording for a result dropped because another drawing is open (round 5). */
 export const STALE_DOC = "A different drawing is open, so the AI result was dropped.";
-const STALE_SIZE = "The canvas size changed since the AI started.";
-const STALE_FRAME = "The frame this AI result was for was deleted.";
-const LAYER_GONE = "The layer this result was for was deleted.";
-// "Since the AI started": the change may have come while it worked or while its result waited.
-const CHANGED = "The layer changed since the AI started, so Pixiful didn't replace it.";
+/** Why a result can no longer be kept, each with its catalog message. */
+const STALE = {
+  doc: words(STALE_DOC, "stale"),
+  size: words("The canvas size changed since the AI started.", "staleSize"),
+  frame: words("The frame this AI result was for was deleted.", "staleFrame"),
+  layer: words("The layer this result was for was deleted.", "layerGone"),
+  // "Since the AI started": the change may have come while it worked or while its result waited.
+  changed: words("The layer changed since the AI started, so Pixiful didn't replace it.", "layerChanged"),
+  gone: words("This result is no longer available.", "resultGone"),
+};
 const MOVED = "The layer changed since the AI started, so the result went on a new layer.";
+/** A Keep that was refused, from English words with their catalog message. */
+const refused = (code: AiCoreRefusal, t: AiText): AiCommitResult => withKey({ ok: false as const, code, message: t.message }, t.key, t.vars);
 /** Codes whose provider message, when it has one, is shown instead of the standard text (§10). */
 const SPECIFIC: readonly string[] = ["unsupported", "too-large", "invalid", "refused", "quota", "forbidden", "unavailable"];
 const KNOWN_AUTH: readonly string[] = ["key", "host", "none"];
@@ -205,8 +243,23 @@ const DEFAULT_TIMEOUT = 120_000;
 const ENHANCE_TIMEOUT = 60_000;
 const CHECK_TIMEOUT = 30_000;
 
-function fail(code: AiErrorCode | AiCoreRefusal, message: string, init: { status?: number; retryAfterMs?: number; detail?: string } = {}): AiError {
+function fail(code: AiErrorCode | AiCoreRefusal, message: string, init: AiErrorInit = {}): AiError {
   return new AiError(code as AiErrorCode, message, init);
+}
+
+/** An AiError from English words with their catalog message. */
+function failText(code: AiErrorCode | AiCoreRefusal, t: AiText, init: AiErrorInit = {}): AiError {
+  return fail(code, t.message, { ...init, ...(t.key && { key: t.key, ...(t.vars && { vars: t.vars }) }) });
+}
+
+/** A label as a variable: its English words, and its own catalog key beside it (`<name>Key`) when it has one. */
+const labelVar = (name: string, o: { readonly label: string; readonly keys?: Readonly<Record<string, string>> }) =>
+  ({ [name]: o.label, ...(typeof o.keys?.label === "string" && { [`${name}Key`]: o.keys.label }) });
+
+/** A provider's `vars` as the editor may show them: a plain record, its texts redacted and bounded; else undefined. */
+function safeVars(v: unknown, key: string | null): AiText["vars"] {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === "string" ? bound(redact(x, key), 300) : x]));
 }
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -350,8 +403,11 @@ export class AiRuntime {
         this.tidied.set(d, t = Object.create(d, {
           ...text,
           links: get(() => d.links && Object.fromEntries(Object.entries(d.links).filter(([, u]) => https(u)))),
-          key: get(() => d.key && { ...d.key, getUrl: https(d.key.getUrl) ? d.key.getUrl : undefined, ...(typeof d.key.label === "string" && { label: bound(d.key.label, 60) }) }),
+          key: get(() => d.key && { ...d.key, getUrl: https(d.key.getUrl) ? d.key.getUrl : undefined, ...(typeof d.key.label === "string" && { label: bound(d.key.label, 60) }), keys: keysOk(d.key.keys) ? d.key.keys : undefined }),
           notice: get(() => d.notice?.map((n) => bound(n, 300))),
+          // The catalog keys of its texts, only as records and lists of texts.
+          keys: get(() => (keysOk(d.keys) ? d.keys : undefined)),
+          noticeKeys: get(() => (Array.isArray(d.noticeKeys) ? d.noticeKeys.map((k) => (typeof k === "string" ? k : undefined)) : undefined)),
           connect: { value: (key?: string) => (d.connect as (key?: string) => Promise<AiProvider>).call(d, ...(d.auth === "key" ? [key] : [])), enumerable: true },
           // Called on the host's own object too; only a host provider has a sign-in of its own.
           signIn: get(() => d.auth === "host" && typeof d.signIn === "function" ? () => d.signIn!.call(d) : undefined),
@@ -382,8 +438,8 @@ export class AiRuntime {
   /** Connect and verify, then store the key. Throws an AiFailure. */
   async saveKey(def: AiProviderDefinition, key: string, persistence: AiKeyPersistence): Promise<AiAccount | void> {
     const k = key.trim();
-    if (!k) throw fail("auth", "Paste a key first.");
-    if (def.key?.format && !def.key.format.test(k)) throw fail("auth", `That doesn't look like a ${def.label} key.`);
+    if (!k) throw failText("auth", words("Paste a key first.", "pasteKey"));
+    if (def.key?.format && !def.key.format.test(k)) throw failText("auth", words(`That doesn't look like a ${def.label} key.`, "keyFormat", { provider: def.label }));
     let provider: AiProvider;
     try {
       provider = await (def as AiKeyProviderDefinition).connect(k);
@@ -396,7 +452,7 @@ export class AiRuntime {
       if (s) await s.setKey(def.id, k, persistence);
       else this.memoryKeys.set(def.id, k);
     } catch (e) {
-      throw fail("unavailable", `${def.label} accepted the key, but Pixiful couldn't save it here.`, { detail: redact(text(e), k) });
+      throw failText("unavailable", words(`${def.label} accepted the key, but Pixiful couldn't save it here.`, "keyNotSaved", { provider: def.label }), { detail: redact(text(e), k) });
     }
     this.connections.set(def.id, { key: k, provider: Promise.resolve(provider) });
     return account;
@@ -450,7 +506,7 @@ export class AiRuntime {
    */
   private async connect(def: AiProviderDefinition): Promise<{ provider: AiProvider; key: string | null }> {
     const key = await this.readKey(def);
-    if (def.auth === "key" && !key) throw fail("auth", `Add a ${def.label} key in AI providers to start.`);
+    if (def.auth === "key" && !key) throw failText("auth", words(`Add a ${def.label} key in AI providers to start.`, "addKey", { provider: def.label }));
     let c = this.connections.get(def.id);
     if (!c || c.key !== key || def.auth !== "key") {
       // A key provider gets its key (checked above); a keyless one is called with no argument, as documented.
@@ -490,7 +546,7 @@ export class AiRuntime {
     const name = (e as { name?: unknown })?.name;
     const keyless = def.auth !== "key";
     let code: AiErrorCode;
-    let init: { status?: number; retryAfterMs?: number; detail?: string; cost?: AiCost } = {};
+    let init: AiErrorInit = {};
     if (aborted) code = aborted;
     else if (isAiError(e)) {
       // An unknown code keeps the onActivity union true; the original goes under Details.
@@ -509,9 +565,12 @@ export class AiRuntime {
     }
     // A provider's own short message wins for codes where it can say more than the standard text.
     // For a host provider, so does its sign-in message: there is no key to fix.
+    // Its message comes with the catalog key the provider named for it, when it named one.
     const own = (SPECIFIC.includes(code) || (keyless && code === "auth")) && isAiError(e) && code === e.code ? short(redact(e.message, key)) : "";
-    const message = own || failureMessage({ code, ...(init.retryAfterMs !== undefined && { retryAfterMs: init.retryAfterMs }) }, def.label, { ...extra, keyless });
-    return fail(code, redact(message, key), init);
+    const said: AiText = own
+      ? { message: own, ...(typeof (e as AiText).key === "string" && { key: (e as AiText).key, vars: safeVars((e as AiText).vars, key) }) }
+      : failureText({ code, ...(init.retryAfterMs !== undefined && { retryAfterMs: init.retryAfterMs }) }, def.label, { ...extra, keyless });
+    return failText(code, { ...said, message: redact(said.message, key) }, init);
   }
 
   // ───────── target and guard ─────────
@@ -624,57 +683,70 @@ export class AiRuntime {
     const P = p.provider.label;
     // A model is named with its provider ("PixelLab Best"): tier names alone don't say whose they are.
     const M = named(P, p.model.label);
-    const no = (code: AiErrorCode | AiCoreRefusal, message: string) => ({ failure: fail(code, message) });
-    if (this.life.signal.aborted) return no("cancelled", "This editor was closed.");
-    if (this.active) return no("busy", failureMessage({ code: "busy" }, P));
+    // Every refusal names its catalog message (group `aiCoreError`) beside the English words.
+    const no = (code: AiErrorCode | AiCoreRefusal, message: string, key: string, vars?: AiText["vars"]) => ({ failure: failText(code, words(message, key, vars)) });
+    const unsupported = () => ({ failure: failText("unsupported", failureText({ code: "unsupported" }, P, { model: M })) });
+    if (this.life.signal.aborted) return no("cancelled", "This editor was closed.", "closed");
+    if (this.active) return { failure: failText("busy", failureText({ code: "busy" }, P)) };
     const allow = this.options.allow ?? {};
-    if (!this.definitions().some((d) => d.id === p.provider.id)) return no("policy", `${P} isn't available here right now.`);
-    if (!known([p.model]).length) return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: M }));
-    if (allow.model && !allow.model(p.provider.id, p.model)) return no("policy", "This app doesn't allow this model.");
+    if (!this.definitions().some((d) => d.id === p.provider.id)) return no("policy", `${P} isn't available here right now.`, "notAvailable", { provider: P });
+    if (!known([p.model]).length) return unsupported();
+    if (allow.model && !allow.model(p.provider.id, p.model)) return no("policy", "This app doesn't allow this model.", "modelNotAllowed");
     const action = p.action;
     if (action) {
-      if (allow.actions === false) return no("policy", "This app doesn't allow AI actions.");
-      if (!p.model.actions?.some((a) => a.id === action.id)) return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: M }));
+      if (allow.actions === false) return no("policy", "This app doesn't allow AI actions.", "actionsNotAllowed");
+      if (!p.model.actions?.some((a) => a.id === action.id)) return unsupported();
     }
     // A picture action over art on an empty layer changes that art's layer (ruling 39).
     const art = p.scope ? null : this.artLayer(action);
     const scope = art ? "layer" : p.scope ?? this.inferScope(!!action);
-    if (allow.scopes && !allow.scopes.includes(scope)) return no("policy", "This app doesn't allow AI to change this area.");
+    if (allow.scopes && !allow.scopes.includes(scope)) return no("policy", "This app doesn't allow AI to change this area.", "areaNotAllowed");
     // An action without a prompt never sends or records one, whatever the field still holds.
     const prompt = action?.prompt === "none" ? "" : p.prompt.trim();
     // A picture alone is enough where the model restyles with one (AiAttachmentInfo.wordless).
     const wordless = !action && !!p.attachments?.length && picturesAlone(p.model, scope === "selection" && p.model.edit !== "mask" ? "layer" : scope);
-    if ((action?.prompt ?? "required") === "required" && !prompt && !wordless) return no("invalid", "Describe what you want first.");
+    if ((action?.prompt ?? "required") === "required" && !prompt && !wordless) return no("invalid", "Describe what you want first.", "describeFirst");
     const maxLength = action?.maxPromptLength ?? p.model.maxPromptLength ?? 1000;
-    if (prompt.length > maxLength) return no("invalid", `Use at most ${maxLength} characters.`);
+    if (prompt.length > maxLength) return no("invalid", `Use at most ${maxLength} characters.`, "promptTooLong", { count: maxLength });
     const needsSource = action ? action.input === "image" : scope !== "create";
-    if (!action && needsSource && p.model.edit === "none") return no("unsupported", failureMessage({ code: "unsupported" }, P, { model: M }));
+    if (!action && needsSource && p.model.edit === "none") return unsupported();
     const limits = this.limits({ ...p, scope });
     const target = this.target(scope, limits);
     const { width, height } = target.window;
     // Named after what has the limit (the action, else the model), with one sentence per kind of limit (ruling 40).
     const N = action?.label ?? M;
+    // `name` in the catalog messages: an action's label comes with its own key; a model's name is its provider's and its own together.
+    const name = action ? labelVar("name", action) : { name: M };
     // The total area first: a canvas over it would still fail it after shrinking to the side limit (round 5).
-    const tooLarge = limits?.maxArea && width * height > limits.maxArea ? `${limits.maxArea.toLocaleString("en-US")} pixels, like ${Math.floor(Math.sqrt(limits.maxArea))} × ${Math.floor(Math.sqrt(limits.maxArea))},`
-      : limits && (width > limits.maxWidth || height > limits.maxHeight) ? `${limits.maxWidth} × ${limits.maxHeight} pixels` : "";
-    if (tooLarge) return no("too-large", `${N} can change up to ${tooLarge} at once. Select a smaller area.`);
+    if (limits?.maxArea && width * height > limits.maxArea) {
+      // `area` is the number as the English sentence writes it; `pixels` is the number itself.
+      const area = limits.maxArea.toLocaleString("en-US"), across = Math.floor(Math.sqrt(limits.maxArea));
+      return no("too-large", `${N} can change up to ${area} pixels, like ${across} × ${across}, at once. Select a smaller area.`, "tooLargeArea", { ...name, area, pixels: limits.maxArea, side: across });
+    }
+    if (limits && (width > limits.maxWidth || height > limits.maxHeight)) {
+      return no("too-large", `${N} can change up to ${limits.maxWidth} × ${limits.maxHeight} pixels at once. Select a smaller area.`, "tooLargeLimit", { ...name, width: limits.maxWidth, height: limits.maxHeight });
+    }
     if (limits && ((limits.minSide && Math.min(width, height) < limits.minSide) || (limits.minArea && width * height < limits.minArea))) {
       const side = limits.minArea ? Math.ceil(Math.sqrt(limits.minArea)) : 0;
       const each = limits.minSide ? `${limits.minSide} pixels on each side` : "";
-      return no("too-large", `${N} needs ${side ? `an area of at least ${side} × ${side} pixels${each ? `, and ${each}` : ""}` : `at least ${each}`}. Select a larger area${side ? " or use a bigger canvas" : ""}.`);
+      // One message per shape of the sentence; `count` is the shortest side.
+      return no("too-large", `${N} needs ${side ? `an area of at least ${side} × ${side} pixels${each ? `, and ${each}` : ""}` : `at least ${each}`}. Select a larger area${side ? " or use a bigger canvas" : ""}.`,
+        side ? (each ? "tooSmallAreaSide" : "tooSmallArea") : "tooSmallSide", { ...name, ...(side && { side }), ...(limits.minSide && { count: limits.minSide }) });
     }
-    if (!action && scope === "create" && Math.min(width, height) < 4) return no("too-large", "Drawing something new needs a canvas of at least 4 × 4 pixels. Make the canvas bigger first.");
-    if (action?.input === "image" && !target.hasPixels) return no("empty", "There's nothing here to change. Draw something first.");
+    if (!action && scope === "create" && Math.min(width, height) < 4) return no("too-large", "Drawing something new needs a canvas of at least 4 × 4 pixels. Make the canvas bigger first.", "createTooSmall");
+    if (action?.input === "image" && !target.hasPixels) return no("empty", "There's nothing here to change. Draw something first.", "nothingHere");
     const ed = this.editor;
-    if (action?.insert && !this.keyframes(this.ends(action, p.attachments))) return no("empty", "Choose a frame that has another frame after it.");
+    if (action?.insert && !this.keyframes(this.ends(action, p.attachments))) return no("empty", "Choose a frame that has another frame after it.", "needsNextFrame");
     const layer = ed.doc.layer(art ?? ed.activeLayerId);
     const modes = this.modes(scope, action?.output ?? "image", action, !!layer);
-    if (!modes.length) return no("policy", "This app doesn't allow AI to change this drawing.");
+    if (!modes.length) return no("policy", "This app doesn't allow AI to change this drawing.", "drawingNotAllowed");
     // Keep would refuse a locked layer it writes into, and a hidden one can't show the result: say so before paying.
     // Words can go on a new layer instead; an action works on this layer itself.
     if (layer && (!layer.visible || (layer.locked && modes[0] !== "new-layer"))) {
       const fix = layer.visible ? "Unlock it" : "Show it";
-      return no("policy", `“${layer.name}” is ${layer.visible ? "locked" : "hidden"}. ${fix}${!action && ed.doc.can("layers") ? ", or draw on a new layer." : " to change it."}`);
+      const orNew = !action && ed.doc.can("layers");
+      return no("policy", `“${layer.name}” is ${layer.visible ? "locked" : "hidden"}. ${fix}${orNew ? ", or draw on a new layer." : " to change it."}`,
+        `${layer.visible ? "layerLocked" : "layerHidden"}${orNew ? "OrNew" : ""}`, { name: layer.name });
     }
     const n = Math.floor(Number(p.count ?? 1));
     const count = Math.max(1, Math.min(Math.max(1, p.model.maxCount ?? 1), Number.isFinite(n) ? n : 1));
@@ -729,11 +801,11 @@ export class AiRuntime {
     const { plan } = prep;
     const { provider: def, model, action } = params;
     const P = def.label;
-    const no = (code: AiErrorCode | AiCoreRefusal, message: string) => ({ done: Promise.reject(fail(code, message)), stop() {} });
-    if (this.enhancing) return no("busy", failureMessage({ code: "busy" }, P));
+    const no = (code: AiErrorCode | AiCoreRefusal, t: AiText) => ({ done: Promise.reject(failText(code, t)), stop() {} });
+    if (this.enhancing) return no("busy", failureText({ code: "busy" }, P));
     const { request } = this.capture(params, plan);
     const kind: AiScope = !request.source ? "create" : request.mask ? "selection" : "layer";
-    if (!enhanceFor(model, action, kind)) return no("unsupported", `${P} can't enhance the words for this.`);
+    if (!enhanceFor(model, action, kind)) return no("unsupported", words(`${P} can't enhance the words for this.`, "cantEnhanceThis", { provider: P }));
     // The request's limit (and the field's), less the caption lines a run adds after the words.
     const room = withCaptions("x", request.attachments, Infinity).length - 1;
     const max = Math.max(20, Math.min(action?.maxPromptLength ?? model.maxPromptLength ?? 1000, opts.max ?? Infinity) - (room ? room + 1 : 0));
@@ -748,7 +820,7 @@ export class AiRuntime {
       why = reason;
       ctrl.abort();
       const code = reason === "timeout" ? "timeout" : "cancelled";
-      rejectAbort(fail(code, failureMessage({ code }, P)));
+      rejectAbort(failText(code, failureText({ code }, P)));
     };
     const timer = setTimeout(() => abort("timeout"), ENHANCE_TIMEOUT);
     const onDestroy = () => abort("destroy");
@@ -758,21 +830,23 @@ export class AiRuntime {
     const runId = `ai-${(++this.seq).toString(36)}-${this.now().toString(36)}`;
     this.emit({ type: "start", runId, provider: def.id, model: model.id, scope: kind, ...(action && { action: action.id }), enhance: true });
     /** No usable words: the provider's own sentence when it gave one, else words about words (not an image). */
-    const bad = (said = "", detail?: string) => fail("bad-response", said || `${P} didn't send back usable words. Try again.`, detail ? { detail } : {});
+    const bad = (said?: AiText, detail?: string) => failText("bad-response", said?.message ? said : words(`${P} didn't send back usable words. Try again.`, "noWords", { provider: P }), detail ? { detail } : {});
     let usedKey: string | null = null;
     const work = (async (): Promise<AiEnhanced> => {
       const c = await this.connect(def).catch((e: unknown) => {
         throw isAiError(e) && e.code === "auth" ? e : this.failure(e, def, null, null);
       });
       const key = usedKey = c.key;
-      if (typeof c.provider.enhance !== "function") throw fail("unsupported", `${P} can't enhance words.`);
+      if (typeof c.provider.enhance !== "function") throw failText("unsupported", words(`${P} can't enhance words.`, "cantEnhance", { provider: P }));
       if (why) throw new DOMException("Aborted", "AbortError");
       let out: AiEnhanceResult;
       try {
         out = await c.provider.enhance(request, { signal: ctrl.signal, fetch: this.fetchFn, codec: this.codec, maxLength: max });
       } catch (e) {
         // A provider's bad response keeps its own sentence (Gemini: it ran out of room); anything else is classified.
-        throw isAiError(e) && e.code === "bad-response" ? bad(short(redact(e.message, key)), e.detail && clip(e.detail, key)) : this.failure(e, def, key, null);
+        throw isAiError(e) && e.code === "bad-response"
+          ? bad({ message: short(redact(e.message, key)), ...(typeof e.key === "string" && { key: e.key, vars: safeVars(e.vars, key) }) }, e.detail && clip(e.detail, key))
+          : this.failure(e, def, key, null);
       }
       const full = cleanEnhanced(redact(String(out?.prompt ?? ""), key));
       const prompt = fitWords(full, max);
@@ -784,13 +858,13 @@ export class AiRuntime {
     work.catch(() => {});
     const done = Promise.race([work, aborted]).then(
       (out) => {
-        if (why) throw fail(why === "timeout" ? "timeout" : "cancelled", failureMessage({ code: why === "timeout" ? "timeout" : "cancelled" }, P));
+        if (why) throw failText(why === "timeout" ? "timeout" : "cancelled", failureText({ code: why === "timeout" ? "timeout" : "cancelled" }, P));
         this.emit({ type: "result", runId, images: 0, ...(out.cost && { cost: out.cost }), warnings: [], enhance: true });
         return out;
       },
       (x: unknown) => {
-        const e = why ? fail(why === "timeout" ? "timeout" : "cancelled", failureMessage({ code: why === "timeout" ? "timeout" : "cancelled" }, P))
-          : isAiError(x) ? x : fail("unavailable", failureMessage({ code: "unavailable" }, P), { detail: clip(text(x), usedKey) });
+        const e = why ? failText(why === "timeout" ? "timeout" : "cancelled", failureText({ code: why === "timeout" ? "timeout" : "cancelled" }, P))
+          : isAiError(x) ? x : failText("unavailable", failureText({ code: "unavailable" }, P), { detail: clip(text(x), usedKey) });
         this.emit(e.code === "cancelled" ? { type: "cancel", runId, enhance: true } : { type: "error", runId, code: e.code, ...(e.cost && { cost: e.cost }), enhance: true });
         throw e;
       },
@@ -851,7 +925,7 @@ export class AiRuntime {
       if (why) return;
       why = reason;
       ctrl.abort();
-      rejectAbort(fail(reason === "timeout" ? "timeout" : "cancelled", failureMessage({ code: reason === "timeout" ? "timeout" : "cancelled" }, P)));
+      rejectAbort(failText(reason === "timeout" ? "timeout" : "cancelled", failureText({ code: reason === "timeout" ? "timeout" : "cancelled" }, P)));
     };
     // A run in parts (many frames) gets the time of each part.
     const timer = setTimeout(() => abort("timeout"), (action?.timeoutMs ?? model.timeoutMs ?? DEFAULT_TIMEOUT) * runParts(action, request.size, request.frames?.length ?? 1, request.options));
@@ -931,10 +1005,10 @@ export class AiRuntime {
       progress({ stage: "receiving" });
       const output = action?.output ?? "image";
       const images = result?.images ?? [];
-      if (!images.length) throw fail("bad-response", failureMessage({ code: "bad-response" }, P));
-      // Warnings that aren't objects are dropped; anything else is read as plain text.
+      if (!images.length) throw failText("bad-response", failureText({ code: "bad-response" }, P));
+      // Warnings that aren't objects are dropped; anything else is read as plain text. A warning keeps the catalog key it names.
       const warnings: AiWarning[] = (Array.isArray(result.warnings) ? result.warnings : []).flatMap((w: Partial<AiWarning> | null) =>
-        w && typeof w === "object" ? [{ code: String(w.code ?? ""), message: bound(redact(String(w.message ?? ""), key), 200) }] : []);
+        w && typeof w === "object" ? [withKey({ code: String(w.code ?? ""), message: bound(redact(String(w.message ?? ""), key), 200) }, typeof w.key === "string" ? w.key : undefined, safeVars(w.vars, key))] : []);
       let tried = 0;
       let keyed = 0;
       // Every image the one call returned is kept (Pro answers small sizes with many at one price).
@@ -952,7 +1026,7 @@ export class AiRuntime {
           r = img.image instanceof Blob ? await this.codec.decode(img.image) : img.image;
           if (!(r.width > 0 && r.height > 0 && r.data.length === r.width * r.height * 4)) throw new Error("size");
         } catch {
-          throw fail("bad-response", failureMessage({ code: "bad-response" }, P));
+          throw failText("bad-response", failureText({ code: "bad-response" }, P));
         }
         if (why) return aborted;
         const n = normalize(r, {
@@ -970,10 +1044,12 @@ export class AiRuntime {
       const bg = warnings.findIndex((w) => w.code === "background");
       if (tried && bg >= 0 && bg < (result.warnings?.length ?? 0)) {
         const how = keyed === tried ? "Pixiful removed it instead" : keyed ? "Pixiful removed it where it could" : "it was kept";
-        warnings[bg] = { code: "background", message: `${warnings[bg]!.message.replace(/(,\s*so\b.*)?\.?$/, "")}, so ${how}.` };
+        // The whole sentence has a catalog message of its own: the provider's key with what was done after it (see AiWarning).
+        const was = warnings[bg]!;
+        warnings[bg] = withKey({ code: "background", message: `${was.message.replace(/(,\s*so\b.*)?\.?$/, "")}, so ${how}.` }, was.key && was.key + (keyed === tried ? "Removed" : keyed ? "RemovedPartly" : "Kept"), was.vars);
       }
       const stale = this.staleReason(record);
-      if (stale) throw fail("stale", stale);
+      if (stale) throw failText("stale", stale);
       const outcome: AiRunOutcome = {
         runId, provider: def, model, ...(action && { action }), target: plan.target,
         candidates: this.snap(record, snapMode), output, unchanged: record.same.filter(Boolean).length,
@@ -1005,7 +1081,7 @@ export class AiRuntime {
       (x: unknown) => {
         cleanup();
         // Anything not already classified broke after the provider answered: unavailable, with the text under Details.
-        const e = isAiError(x) ? x : fail("unavailable", failureMessage({ code: "unavailable" }, P), { detail: clip(text(x), usedKey) });
+        const e = isAiError(x) ? x : failText("unavailable", failureText({ code: "unavailable" }, P), { detail: clip(text(x), usedKey) });
         this.emit(e.code === "cancelled" ? { type: "cancel", runId } : { type: "error", runId, code: e.code, ...(e.cost && { cost: e.cost }) });
         throw e;
       },
@@ -1077,18 +1153,18 @@ export class AiRuntime {
     return [...new Set([...palette.filter((c) => c >>> 24).map((c) => (c | 0xff000000) >>> 0), ...rec.own])].slice(0, 256);
   }
 
-  private staleReason(rec: RunRecord): string | null {
+  private staleReason(rec: RunRecord): AiText | null {
     const doc = this.editor.doc;
-    if (doc !== rec.doc || doc.sessionId !== rec.sessionId) return STALE_DOC;
-    if (doc.width !== rec.width || doc.height !== rec.height) return STALE_SIZE;
-    if (!doc.frame(rec.frameId) || rec.frames?.some((id) => !doc.frame(id))) return STALE_FRAME;
+    if (doc !== rec.doc || doc.sessionId !== rec.sessionId) return STALE.doc;
+    if (doc.width !== rec.width || doc.height !== rec.height) return STALE.size;
+    if (!doc.frame(rec.frameId) || rec.frames?.some((id) => !doc.frame(id))) return STALE.frame;
     return null;
   }
 
   /** Re-snaps the results to the palette (or keeps their colors). No network. */
   async repalette(outcome: AiRunOutcome, palette: "document" | "keep"): Promise<AiRunOutcome> {
     const rec = this.records.get(outcome);
-    if (!rec) throw fail("stale", "This result is no longer available.");
+    if (!rec) throw failText("stale", STALE.gone);
     const mode = outcome.action?.palette === "keep" ? "keep" : palette;
     const next: AiRunOutcome = { ...outcome, candidates: this.snap(rec, mode), palette: mode };
     this.records.set(next, rec);
@@ -1098,18 +1174,17 @@ export class AiRuntime {
   /** Keeps one result (or the frame sequence) as one undo step. */
   commit(outcome: AiRunOutcome, index: number, mode?: AiCommit | "frames"): AiCommitResult {
     const rec = this.records.get(outcome);
-    if (!rec) return { ok: false, code: "stale", message: "This result is no longer available." };
+    if (!rec) return refused("stale", STALE.gone);
     const stale = this.staleReason(rec);
-    if (stale) return { ok: false, code: "stale", message: stale };
+    if (stale) return refused("stale", stale);
     const ed = this.editor;
     // The target layer may be gone since the result: replace is then unavailable and a new layer is used (§6.3).
     const allowed = this.modes(rec.scope, outcome.output, outcome.action, !!ed.doc.layer(rec.layerId));
     const m = mode ?? outcome.commitModes.find((x) => allowed.includes(x)) ?? allowed[0];
     if (!m || !allowed.includes(m)) {
       // Replace needs the captured layer; with it gone and no other way allowed, say so rather than blame policy.
-      if (outcome.output === "image" && !ed.doc.layer(rec.layerId) && (!m || m === "replace")) return { ok: false, code: "stale", message: LAYER_GONE };
-      const message = m === "new-layer" && !ed.doc.can("layers") ? "This app doesn't allow new layers here." : "This app doesn't allow AI to change this drawing.";
-      return { ok: false, code: "policy", message };
+      if (outcome.output === "image" && !ed.doc.layer(rec.layerId) && (!m || m === "replace")) return refused("stale", STALE.layer);
+      return refused("policy", m === "new-layer" && !ed.doc.can("layers") ? words("This app doesn't allow new layers here.", "noNewLayers") : words("This app doesn't allow AI to change this drawing.", "drawingNotAllowed"));
     }
     const c = outcome.candidates[index];
     // A result of another size (Resize) is centered on the window, as the preview shows it.
@@ -1122,11 +1197,11 @@ export class AiRuntime {
     const writeMask = m === "replace" && r ? rec.mask ?? (rec.scope === "create" ? alphaMask(r) : undefined) : rec.mask;
     const moved = !!((m === "replace" && r) || into) && this.moved(rec, writeMask);
     const free = this.options.allow?.commit;
-    if (moved && !((!free || free.includes("new-layer")) && ed.doc.can("layers"))) return { ok: false, code: "stale", message: CHANGED };
+    if (moved && !((!free || free.includes("new-layer")) && ed.doc.can("layers"))) return refused("stale", STALE.changed);
     let res: AiCommitResult;
     if (moved && into) res = commitNewLayer(ed, { ...t, frames: into }, rasters);
     else if (m === "frames") res = commitFrames(ed, t, rasters, { ...(into && { into }), ...(rec.insert && { after: true }), ...(rec.mask && { mask: rec.mask }), ...(rec.picture && { blank: true }) });
-    else if (!c) return { ok: false, code: "empty", message: failureMessage({ code: "empty" }, "") };
+    else if (!c) return refused("empty", failureText({ code: "empty" }, ""));
     // A layer of its own kind (a normal map) goes on top of the stack, whole; other new layers sit above their art with the changes only.
     else if (m === "new-layer" || moved) {
       const own = outcome.action?.commit === "new-layer" && !moved;
@@ -1137,7 +1212,7 @@ export class AiRuntime {
     if (res.ok) {
       // The layer the run read from stays the one the next request changes, not a result's new layer (ruling 2).
       if (ed.doc.layer(rec.layerId)) ed.setActiveLayer(rec.layerId);
-      if (moved) res = { ...res, warning: MOVED };
+      if (moved) res = { ...res, warning: MOVED, warningKey: "aiCore.warning.moved" };
       const seed = rec.seeds[m === "frames" ? 0 : index];
       const provenance: AiProvenance = { ...outcome.provenance, ...(seed !== undefined && { seed }) };
       this.emit({ type: "commit", runId: outcome.runId, mode: moved ? "new-layer" : m, layerId: res.layerId, frameIds: res.frameIds, label: res.label, provenance });
@@ -1265,8 +1340,13 @@ function tidy<T>(o: T): T {
     const t = typeof v === "string" ? bound(v, LIMITS[k]!) : v;
     if (t !== v) out = { ...out, [k]: t };
   }
+  // `keys` names catalog messages by field: anything but a record of texts is dropped, so the editor never reads a broken one.
+  const keys = (o as { keys?: unknown } | null)?.keys;
+  if (keys !== undefined && !keysOk(keys)) out = { ...out, keys: undefined };
   return out;
 }
+
+const keysOk = (k: unknown): boolean => !!k && typeof k === "object" && Object.values(k).every((v) => typeof v === "string");
 
 const https = (u: unknown): u is string => typeof u === "string" && /^https:\/\//i.test(u);
 

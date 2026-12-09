@@ -4,7 +4,7 @@
  * history as the built-in UI. Loaded with the editor chunk.
  */
 import { PixelDocument, parseHex, DEFAULT_PALETTE, MAX_SIZE, type Color, type HistoryTransition } from "../core/index.js";
-import { EditRefusedError, MemoryBudgetError, type Refusal } from "../index.js";
+import { EditRefusedError, MemoryBudgetError, keyed, type Keyed, type Refusal } from "../index.js";
 import { ALL_CAPABILITIES, refusedError, type CelAddress, type EditPolicy, type HostSessionState } from "../core/session.js";
 import type { Editor, Clip as EditorClip } from "../editor/editor.js";
 import type { Viewport, ViewportSample } from "../ui/viewport.js";
@@ -477,7 +477,7 @@ export class HostController implements HostEditorController {
     this.live();
     const base = tool === "line" || tool === "rect" || tool === "ellipse" ? "shape" : tool === "wand" ? "select" : tool;
     if (typeof tool === "string" && !this.host.editor.toolAllowed(base as ToolId)) {
-      throw refusedError({ code: "tool-disabled", message: `The ${tool} tool is not available in this editor.` });
+      throw refusedError(keyed({ code: "tool-disabled", message: `The ${tool} tool is not available in this editor.` }, "refusal.namedToolUnavailable", { tool }));
     }
     this.host.setTool(tool);
   }
@@ -536,7 +536,7 @@ export class HostController implements HostEditorController {
       this.emit({ type: "refused", reason });
       return Object.freeze({ ok: false as const, reason });
     };
-    if (this.applying || doc.mutating) return refusal({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." });
+    if (this.applying || doc.mutating) return refusal(keyed({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." }, "refusal.busy"));
     if (!command || typeof command !== "object") return refusal(invalid("Pass a command object."));
     // A user gesture in progress is settled first so history stays in the order things happened.
     this.cancelGesture("tool-change");
@@ -548,7 +548,7 @@ export class HostController implements HostEditorController {
       if (!info || info.sessionId !== doc.sessionId) return refusal({ code: "stale", message: "That token belongs to another document." });
       if (info.revision !== doc.history.revision) return refusal({ code: "stale", message: "The document changed since that token was taken." });
     }
-    if (this.applying || doc.mutating) return refusal({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." });
+    if (this.applying || doc.mutating) return refusal(keyed({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." }, "refusal.busy"));
     // Settling runs host callbacks; if they replaced the document, this command was meant for the old one.
     if (ed.doc !== doc) return refusal({ code: "stale", message: "The document was replaced before this command could apply." });
     const before = doc.history.sequence;
@@ -569,7 +569,10 @@ export class HostController implements HostEditorController {
       } else this.applyOne(doc, command);
     } catch (err) {
       if (err instanceof EditRefusedError) return refusal(err.reason);
-      if (err instanceof MemoryBudgetError) return refusal({ code: "budget", message: err.message });
+      if (err instanceof MemoryBudgetError) {
+        const { key, vars } = err as Keyed;
+        return refusal(key ? keyed({ code: "budget", message: err.message }, key, vars) : { code: "budget", message: err.message });
+      }
       throw err;
     } finally {
       this.applying = false;
@@ -616,7 +619,7 @@ export class HostController implements HostEditorController {
     this.live();
     const doc = this.host.editor.doc;
     if (doc.mutating || this.applying) {
-      const reason: Refusal = { code: "busy", message: "The editor is still applying a change. Try again after it finishes." };
+      const reason: Refusal = keyed({ code: "busy", message: "The editor is still applying a change. Try again after it finishes." }, "refusal.busy");
       return Object.freeze({ ok: false as const, reason });
     }
     // The shared rule: a live gesture or stroke is cancelled first (reason "undo"); only when nothing

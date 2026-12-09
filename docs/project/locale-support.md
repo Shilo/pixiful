@@ -1,12 +1,12 @@
 # Locale language support
 
-Status: proposal for the board card "Add PixelDoll's ten-language support to Pixiful". Nothing here is approved or implemented.
+Status: implemented. This is the proposal the work started from, kept for its research; where it and the code differ, the code and [Language](../architecture/public-api.md#language) are right. How the code is written is in [localizing-code.md](localizing-code.md), how to translate in [`src/locales/TRANSLATING.md`](../../src/locales/TRANSLATING.md).
 
 ## Instructions to the implementing agent
 
 **This document is an idea, not a specification.** Its job is to save research time, not to decide the work for you. Before editing code:
 
-1. Read this document, the Pixiful and PixelDoll code it names, and the current `svelte-whisper` source and docs.
+1. Read this document, the Pixiful and PixelDoll code it names, and the current `whisper-i18n` source and docs.
 2. Review and challenge it. If the code contradicts this document, the code wins.
 3. Write a short review first: what is actually required, what is unnecessary, what is wrong, what is simpler, what is risky, and what you cannot verify.
 4. Settle disagreements with evidence: a compile, a test, a bundle inspection, or a run in a browser. Do not settle them by preference.
@@ -40,7 +40,7 @@ All four are the owner's projects. Backwards compatibility is not required in an
 
 | Project | Current role | Change |
 |---|---|---|
-| [svelte-whisper](https://github.com/Shilo/svelte-whisper) | The library and source of this split | Rename, make the root the core, move the Svelte binding to a subpath, remove the old global behavior |
+| [whisper-i18n](https://github.com/Shilo/whisper-i18n) | The library and source of this split | Rename, make the root the core, move the Svelte binding to a subpath, remove the old global behavior |
 | [rg-backpack-planner](https://github.com/Shilo/rg-backpack-planner) | Svelte consumer | Move to the new package and Svelte subpath; remove any dependence on deleted legacy forms |
 | [PixelDoll](https://github.com/Shilo/PixelDoll) | Svelte consumer and Pixiful host | Move to the new package and Svelte subpath; set its own page language; pass its language to Pixiful |
 | [Pixiful](https://github.com/Shilo/pixiful) | Planned non-Svelte consumer | Use the core directly for standalone and embedded use |
@@ -101,7 +101,7 @@ Behavior to match:
 
 ## What exists today
 
-### svelte-whisper
+### whisper-i18n
 
 - Version 2.3.0, installed from GitHub. PixelDoll pins it.
 - One runes module, `index.svelte.js`, compiled by the consuming app's Svelte plugin. No build step, no imports except a dev overlay.
@@ -126,14 +126,14 @@ Behavior to match:
 
 ### PixelDoll
 
-- Uses svelte-whisper 2.3.0 and the ten locale files under `app/src/locales/`.
+- Uses whisper-i18n 2.3.0 and the ten locale files under `app/src/locales/`.
 - Owns its own `pixeldoll.locale` storage key, detection, picker and startup wait.
 - It is a standalone app, so setting `<html lang>` is appropriate for it.
 - It embeds Pixiful through the host controller.
 
 ### rg-backpack-planner
 
-- A separate Svelte app that also consumes svelte-whisper.
+- A separate Svelte app that also consumes whisper-i18n.
 - Not in this checkout. Its use of `$t`, `$locale`, `$format...`, `init` and `documentElement.lang` must be inspected before the old API is removed.
 - Update it to the new package and Svelte subpath. No compatibility layer.
 
@@ -361,18 +361,18 @@ Pin Playwright to `en-US` so existing English tests stay deterministic.
 
 ## Refs
 
-- svelte-whisper: https://github.com/Shilo/svelte-whisper
+- whisper-i18n: https://github.com/Shilo/whisper-i18n
 - rg-backpack-planner: https://github.com/Shilo/rg-backpack-planner
 - PixelDoll: https://github.com/Shilo/PixelDoll
 - Pixiful: https://github.com/Shilo/pixiful
 - PixelDoll locales: https://github.com/Shilo/PixelDoll/tree/main/app/src/locales
 - PixelDoll translation rules: https://github.com/Shilo/PixelDoll/blob/main/app/src/locales/TRANSLATING.md
-- PixelDoll localization handoff: https://github.com/Shilo/PixelDoll/blob/main/docs/handoff/svelte-whisper-localization.md
+- PixelDoll localization handoff: https://github.com/Shilo/PixelDoll/blob/main/docs/handoff/whisper-i18n-localization.md
 - PixelDoll i18n setup: https://github.com/Shilo/PixelDoll/blob/main/app/src/lib/i18n.ts
 - PixelDoll language picker: https://github.com/Shilo/PixelDoll/blob/main/app/src/studio/LanguagePicker.svelte
-- svelte-whisper runtime: https://github.com/Shilo/svelte-whisper/blob/main/index.svelte.js
-- svelte-whisper package: https://github.com/Shilo/svelte-whisper/blob/main/package.json
-- svelte-whisper rules: https://github.com/Shilo/svelte-whisper/blob/main/AGENTS.md
+- whisper-i18n runtime: https://github.com/Shilo/whisper-i18n/blob/main/index.svelte.js
+- whisper-i18n package: https://github.com/Shilo/whisper-i18n/blob/main/package.json
+- whisper-i18n rules: https://github.com/Shilo/whisper-i18n/blob/main/AGENTS.md
 - Pixiful UI: `src/ui/workspace.ts`, `src/ui/panels.ts`, `src/ui/menu.ts`, `src/ui/host-chrome.ts`
 - Pixiful API: `src/types.ts`, `src/element.ts`, `docs/architecture/public-api.md`
 - Pixiful build/offline: `vite.app.config.ts`, `vite.lib.config.ts`, `app/pwa-build.ts`, `app/pwa-worker.js`

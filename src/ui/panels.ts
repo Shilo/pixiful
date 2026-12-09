@@ -3,11 +3,12 @@ import { icon, type IconName } from "./icons.js";
 import type { Box } from "./fit.js";
 import type { DockPreference } from "./dock.js";
 import type { MenuItem } from "./menu.js";
+import type { MessageKey, T } from "./i18n.js";
 
-export const ANIMATE_PANEL = { id: "timeline", label: "Animate", icon: "frames" } as const;
-export const LAYERS_PANEL = { id: "layers", label: "Layers", icon: "layers" } as const;
-export const QUICK_ACTIONS_PANEL = { id: "quick-actions", label: "Quick actions", icon: "panelTop" } as const;
-export const PANELS_MENU_LABEL = "Panels";
+export const ANIMATE_PANEL = { id: "timeline", labelKey: "panels.animate", icon: "frames" } as const;
+export const LAYERS_PANEL = { id: "layers", labelKey: "panels.layers", icon: "layers" } as const;
+export const QUICK_ACTIONS_PANEL = { id: "quick-actions", labelKey: "panels.quickActions", icon: "panelTop" } as const;
+export const PANELS_MENU_KEY: MessageKey = "panels.menu";
 
 /**
  * An end bar: a small fixed group at the top-right end of the window, right of Quick actions,
@@ -24,11 +25,11 @@ export function endBar(definition: EndBarDefinition, ...children: HTMLElement[])
 }
 
 export const TOOLBARS = [
-  { kind: "toolbar", id: "tools", label: "Tools", icon: "pencil", defaultVisible: true },
-  { kind: "toolbar", id: "options", label: "Tool options", icon: "sliders", defaultVisible: true },
-  { kind: "toolbar", id: "colors", label: "Colors", icon: "palette", defaultVisible: true },
-  { kind: "toolbar", id: "zoom", label: "Zoom", icon: "zoom", defaultVisible: true },
-  { kind: "toolbar", id: QUICK_ACTIONS_PANEL.id, label: QUICK_ACTIONS_PANEL.label, icon: QUICK_ACTIONS_PANEL.icon, defaultVisible: true },
+  { kind: "toolbar", id: "tools", labelKey: "panels.tools", icon: "pencil", defaultVisible: true },
+  { kind: "toolbar", id: "options", labelKey: "panels.options", icon: "sliders", defaultVisible: true },
+  { kind: "toolbar", id: "colors", labelKey: "panels.colors", icon: "palette", defaultVisible: true },
+  { kind: "toolbar", id: "zoom", labelKey: "panels.zoom", icon: "zoom", defaultVisible: true },
+  { kind: "toolbar", id: QUICK_ACTIONS_PANEL.id, labelKey: QUICK_ACTIONS_PANEL.labelKey, icon: QUICK_ACTIONS_PANEL.icon, defaultVisible: true },
 ] as const;
 
 export interface PanelSurface {
@@ -44,7 +45,10 @@ export interface PanelSurface {
 
 interface PanelInfo {
   id: string;
-  label: string;
+  /** The panel's name in the catalogs (the editor's own panels). */
+  labelKey?: MessageKey;
+  /** The name as given, for a panel the catalogs do not know. */
+  label?: string;
   icon: IconName;
   defaultVisible?: boolean;
   available?: () => boolean;
@@ -67,6 +71,11 @@ export type WorkspacePanel = (PanelDefinition & { kind: "side" })
     canUseLauncher: () => boolean;
   });
 
+/** A panel's name in the editor's language, or as its definition gave it. */
+export function panelLabel(t: T, definition: Pick<PanelInfo, "labelKey" | "label">): string {
+  return definition.labelKey ? t(definition.labelKey) : definition.label ?? "";
+}
+
 export function sidePanelLauncherDocks(bounds: Box): readonly DockPreference[] {
   return [
     { edge: "right", alignment: bounds.y0 },
@@ -81,15 +90,17 @@ export class PanelRegistration {
   readonly shortcut?: HTMLButtonElement;
   readonly chip?: HTMLButtonElement;
 
-  constructor(readonly definition: WorkspacePanel, toggle: () => void) {
-    const { id, label, icon: glyph, defaultVisible, surface } = definition;
+  constructor(readonly definition: WorkspacePanel, toggle: () => void, t: T) {
+    const { id, icon: glyph, defaultVisible, surface } = definition;
+    // Built once: the name follows the language.
+    const label = () => panelLabel(t, definition);
     this.enabled = !!defaultVisible;
     if (!defaultVisible) {
       this.shortcut = h("button", { type: "button", class: "icon panel-shortcut", "data-panel-shortcut": id,
         "aria-label": label, "data-tip": label, onclick: toggle, html: icon(glyph) });
     }
     if (surface) {
-      this.chip = h("button", { type: "button", class: "float panel-chip", "aria-haspopup": "dialog", "aria-label": `Open ${label} panel` },
+      this.chip = h("button", { type: "button", class: "float panel-chip", "aria-haspopup": "dialog", "aria-label": () => t("panels.open", { panel: label() }) },
         h("span", { html: icon(glyph), "aria-hidden": "true" }), h("span", { class: "panel-chip-label" }, label));
     }
   }

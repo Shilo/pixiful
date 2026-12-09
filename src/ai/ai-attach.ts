@@ -4,7 +4,7 @@
  * The runtime and the Generate bar share it, so the dimmed pictures are exactly the ones not sent.
  * Not an entry: tests import it directly.
  */
-import type { AiActionInfo, AiAttachment, AiModelInfo, AiScope } from "./types.js";
+import type { AiActionInfo, AiAttachment, AiModelInfo, AiScope, AiText } from "./types.js";
 import { caption } from "./ai-captions.js";
 
 /** What a request would do with the attached pictures: those it sends, and per picture why not ("" when sent). */
@@ -13,6 +13,9 @@ export interface PicturePlan {
   readonly why: string[];
   /** Per picture, what it is used as (the provider's word, "Look", "Reference"), or NOT_USED. */
   readonly as: string[];
+  /** `why` and `as` again, each with the catalog message that says it (group `aiCore.pictures`, or the provider's own key). */
+  readonly whyText: AiText[];
+  readonly asText: AiText[];
   /** Every picture is sent. */
   readonly all: boolean;
 }
@@ -23,6 +26,13 @@ const count = (n: unknown) => {
 };
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** English words with their message in the catalog group `aiCore.pictures` (a key with a dot is used as it is). */
+const text = (message: string, key?: string, vars?: AiText["vars"]): AiText =>
+  ({ message, ...(key && message && { key: key.includes(".") ? key : `aiCore.pictures.${key}`, ...(vars && { vars }) }) });
+/** A label as a variable: its English words, and its own catalog key beside it when it has one. */
+const label = (name: string, o: { readonly label: string; readonly keys?: Readonly<Record<string, string>> }) =>
+  ({ [name]: o.label, ...(typeof o.keys?.label === "string" && { [`${name}Key`]: o.keys.label }) });
+
 /** A picture as sent: its pixels, its role where roles apply, and its caption when it has one. */
 const keep = (p: AiAttachment, role?: "look" | "content"): AiAttachment => {
   const note = caption(p);
@@ -31,8 +41,11 @@ const keep = (p: AiAttachment, role?: "look" | "content"): AiAttachment => {
 
 /** The chip's word for a picture a request doesn't send. */
 export const NOT_USED = "Not used";
+const notUsed = () => text(NOT_USED, "notUsed");
 
 const word = (v: unknown) => String(v ?? "").slice(0, 24);
+/** A provider's word for a sent picture, with the catalog key its `keys` give for that word. */
+const wordText = (v: unknown, key: unknown) => text(word(v), typeof key === "string" && key.includes(".") ? key : undefined);
 
 /** The most pictures a request of `kind` takes with `model`, with words or without (0: none). */
 export function attachMax(model: AiModelInfo | undefined, kind: AiScope | undefined, words = true): number {
@@ -60,10 +73,12 @@ export function planPictures(model: AiModelInfo | undefined, kind: AiScope | und
   const max = attachMax(model, kind, words);
   const note = String(a?.note ?? "").slice(0, 300);
   const sent: AiAttachment[] = [];
-  const why: string[] = [];
-  const as: string[] = [];
-  const label = a?.as;
-  const none = !max ? (kind === "create" || !kind ? (a?.efforts && model ? `${model.label} can't use pictures.` : "This model can't use pictures.") : note || "Pictures can't be used here.") : "";
+  const whyText: AiText[] = [];
+  const asText: AiText[] = [];
+  const said = a?.as;
+  const none = max ? text("")
+    : kind === "create" || !kind ? (a?.efforts && model ? text(`${model.label} can't use pictures.`, "modelCant", label("model", model)) : text("This model can't use pictures.", "thisModelCant"))
+    : note ? text(note, a?.keys?.note?.includes(".") ? a.keys.note : undefined) : text("Pictures can't be used here.", "cantHere");
   if (attachRoles(model, kind, words, list.length)) {
     const r = a!.roles!;
     const caps = { look: count(r.look), content: count(typeof r.content === "object" ? r.content?.[kind!] : r.content) };
@@ -74,20 +89,23 @@ export function planPictures(model: AiModelInfo | undefined, kind: AiScope | und
       if (used[role] < cap && sent.length < max) {
         used[role]++;
         sent.push(keep(p, role));
-        why.push("");
-        as.push(word(label?.[role]));
-      } else as.push(NOT_USED), why.push(!cap ? `${model!.label} uses ${plural(caps.look, "picture")} as a look.`
-        : role === "look" ? `Only ${plural(cap, "look is", "looks are")} used here.` : `Only ${plural(cap, "content picture is", "content pictures are")} used here.`);
+        whyText.push(text(""));
+        asText.push(wordText(said?.[role], said?.keys?.[role]));
+      } else asText.push(notUsed()), whyText.push(!cap ? text(`${model!.label} uses ${plural(caps.look, "picture")} as a look.`, "usesLooks", { ...label("model", model!), count: caps.look })
+        : role === "look" ? text(`Only ${plural(cap, "look is", "looks are")} used here.`, "onlyLooks", { count: cap })
+        : text(`Only ${plural(cap, "content picture is", "content pictures are")} used here.`, "onlyContent", { count: cap }));
     }
   } else {
-    const use = word((!words && kind && label?.wordless?.[kind]) || (kind && label?.kinds?.[kind]) || label?.all);
+    // The same order as the words: without a prompt first, then the kind's, then the one for all.
+    const path = !words && kind && said?.wordless?.[kind] ? `wordless.${kind}` : kind && said?.kinds?.[kind] ? `kinds.${kind}` : "all";
+    const use = wordText((!words && kind && said?.wordless?.[kind]) || (kind && said?.kinds?.[kind]) || said?.all, said?.keys?.[path]);
     list.forEach((p, i) => {
       if (i < max) sent.push(keep(p));
-      why.push(i < max ? "" : max ? `Only the first ${max === 1 ? "one is" : `${max} are`} used here.` : none);
-      as.push(i < max ? use : NOT_USED);
+      whyText.push(i < max ? text("") : max ? text(`Only the first ${max === 1 ? "one is" : `${max} are`} used here.`, "onlyFirst", { count: max }) : none);
+      asText.push(i < max ? use : notUsed());
     });
   }
-  return { sent, why, as, all: sent.length === list.length };
+  return { sent, why: whyText.map((t) => t.message), as: asText.map((t) => t.message), whyText, asText, all: sent.length === list.length };
 }
 
 /** True where a picture alone is enough: the model takes one without words (`wordless`) for `kind`. */
@@ -100,12 +118,17 @@ export function actionPictures(action: AiActionInfo, list: readonly AiAttachment
   const max = count(action.pictures?.max);
   const use = String(action.pictures?.use ?? "").slice(0, 80);
   const sent: AiAttachment[] = [];
-  const why = list.map((p, i) => {
-    if (i < max) return sent.push(keep(p)), "";
-    return max ? `${action.label} uses ${max === 1 ? "the first picture" : `the first ${max}`}${use ? ` as ${use}` : ""}.` : `${action.label} doesn't use pictures.`;
+  const keys = action.pictures?.keys;
+  const name = label("action", action);
+  const whyText = list.map((p, i) => {
+    if (i < max) return sent.push(keep(p)), text("");
+    const first = `${action.label} uses ${max === 1 ? "the first picture" : `the first ${max}`}`;
+    return !max ? text(`${action.label} doesn't use pictures.`, "actionNone", name)
+      : use ? text(`${first} as ${use}.`, "actionUsesAs", { ...name, count: max, use, ...(typeof keys?.use === "string" && { useKey: keys.use }) })
+      : text(`${first}.`, "actionUses", { ...name, count: max });
   });
-  const as = list.map((_, i) => (i < max ? word(action.pictures?.as) : NOT_USED));
-  return { sent, why, as, all: sent.length === list.length };
+  const asText = list.map((_, i) => (i < max ? wordText(action.pictures?.as, keys?.as) : notUsed()));
+  return { sent, why: whyText.map((t) => t.message), as: asText.map((t) => t.message), whyText, asText, all: sent.length === list.length };
 }
 
 /** The pictures a request of `kind` sends (with words or without). */
@@ -136,8 +159,13 @@ export function pickEffort(models: readonly AiModelInfo[], chosen: AiModelInfo, 
  * with this); null when it can, or when none can (the pictures dim instead).
  */
 export function picturesWhy(models: readonly AiModelInfo[], model: AiModelInfo, kind: AiScope | undefined, words: boolean, list: readonly AiAttachment[]): string | null {
+  return picturesWhyText(models, model, kind, words, list)?.message ?? null;
+}
+
+/** `picturesWhy` with the catalog message that says it. */
+export function picturesWhyText(models: readonly AiModelInfo[], model: AiModelInfo, kind: AiScope | undefined, words: boolean, list: readonly AiAttachment[]): AiText | null {
   if (!list.length) return null;
   const plan = planPictures(model, kind, words, list);
   if (plan.all || !models.some((m) => m !== model && planPictures(m, kind, words, list).all)) return null;
-  return plan.why.find(Boolean) ?? null;
+  return plan.whyText.find((t) => t.message) ?? null;
 }

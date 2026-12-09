@@ -99,6 +99,27 @@ export interface PixelEditorOptions {
   /** Document title shown in the top bar and used for file names. */
   title?: string;
   theme?: Theme;
+  /**
+   * The language of the editor, as a language tag ("de", "pt-BR", "zh-Hans"). The editor shows the closest
+   * of its languages (English, Simplified Chinese, French, German, Indonesian, Japanese, Korean, Brazilian
+   * Portuguese, Spanish, Turkish) and English when there is none. Left out, it follows the browser's
+   * languages. Change it later with `setLocale()` or the `locale` attribute. The editor keeps its language
+   * to itself: it sets `lang` inside its own shadow root only, never on the page, and stores nothing.
+   */
+  locale?: string;
+  /**
+   * Offer a language picker in the Pixiful section of the Main menu (default false: a host usually has a
+   * language of its own and passes it in; the standalone app turns it on). A pick fires `localechange`.
+   */
+  languageMenu?: boolean;
+  /**
+   * Called when the editor's language changed: after `setLocale()`, the `locale` attribute or a pick in the
+   * language menu. `locale` is the language now shown; `choice` is the language asked for, or null when the
+   * editor follows the browser. A host that offers the language menu stores `choice`. A host that must fetch
+   * its own words for the language may return a promise: the words it gave the editor as functions
+   * (`saveLabel`, `closeLabel`) are read again when it settles.
+   */
+  onLocaleChange?: (locale: string, choice: string | null) => unknown;
   /** Offer View → Theme, which sets the element's `theme` attribute (default false: a host usually sets the theme itself; the standalone app turns it on). */
   themeMenu?: boolean;
   chrome?: Chrome;
@@ -110,8 +131,13 @@ export interface PixelEditorOptions {
   hostBuildDetails?: readonly string[];
   /** Where to place the host lines relative to Pixiful's details. Defaults to "after". */
   hostBuildDetailsPosition?: "before" | "after";
-  /** Accessible name and tooltip of the Save icon button (default "Save" with `onSave`, else "Save project"). */
-  saveLabel?: string;
+  /** @internal Set by `editImage`: the editor is open for one image, so its Save is named "Done" (in its language) unless `saveLabel` names it. */
+  oneShot?: boolean;
+  /**
+   * Accessible name and tooltip of the Save icon button (default "Save" with `onSave`, else "Save project", in the
+   * editor's language). A host's own words in the host's language; a function is read again after a change of language.
+   */
+  saveLabel?: string | (() => string);
   /**
    * Called when the user saves (button or Ctrl/⌘+S). Return a promise to keep
    * the editor in a "saving" state; resolve to mark the document saved, reject
@@ -126,7 +152,7 @@ export interface PixelEditorOptions {
   /** Shows a Close button (off by default); called when the editor should close, after any unsaved-changes prompt. */
   onClose?: () => void;
   /** Accessible name and tooltip for the close button (default "Close Pixiful"). */
-  closeLabel?: string;
+  closeLabel?: string | (() => string);
   /** Show the Save button in the top bar (default true): with `onSave`, or as a project download unless `projectDownload` is false. ⌘/Ctrl+S and the Document menu still save. */
   saveButton?: boolean;
   /**

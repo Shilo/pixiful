@@ -4,7 +4,7 @@
  */
 import { TRANSPARENT, toHex, type Color } from "../core/index.js";
 import { createColorPicker } from "./colorpicker.js";
-import { dropdownButton, h, setAttr, setProp, setStyle, setText, setTip, tip, clear, alt } from "./dom.js";
+import { dropdownButton, h, setAttr, setProp, setStyle, setText, setTip, tip, clear, alt, type Live } from "./dom.js";
 import { icon } from "./icons.js";
 import { colorName, roving } from "./workspace-shared.js";
 import { paletteMenuItems, selectSwatch } from "./colors-panel.js";
@@ -23,21 +23,21 @@ export function openColors(ws: Workspace, initial: "primary" | "secondary"): voi
   const set = (c: Color) => (which === "primary" ? ed.setPrimary(c) : ed.setSecondary(c));
 
   // Targets: primary / secondary
-  const target = (w: "primary" | "secondary", label: string) =>
+  const target = (w: "primary" | "secondary", label: Live) =>
     h("button", {
       type: "button",
       class: "target checks",
       role: "radio",
       "data-which": w,
-      "data-tip": tip(label, undefined, w === "primary" ? "The color you draw with" : "Right-click draws with this one"),
+      "data-tip": () => tip(label(), undefined, ws.t(w === "primary" ? "colors.target.mainAbout" : "colors.target.secondAbout")),
       onclick: () => {
         which = w;
         sync();
         picker.set(current());
       },
     });
-  const tPrimary = target("primary", "Main color");
-  const tSecondary = target("secondary", "Second color");
+  const tPrimary = target("primary", ws.l("colors.target.main"));
+  const tSecondary = target("secondary", ws.l("colors.target.second"));
   const whichLabel = h("span", { class: "which" });
   const pin = h("button", {
     type: "button",
@@ -51,21 +51,21 @@ export function openColors(ws: Workspace, initial: "primary" | "secondary"): voi
   });
   const header = h(
     "div",
-    { class: "targets", role: "radiogroup", "aria-label": "Color to edit" },
+    { class: "targets", role: "radiogroup", "aria-label": ws.l("colors.target.group") },
     tPrimary,
     tSecondary,
     whichLabel,
     h("span", { class: "grow" }),
-    h("button", { type: "button", class: "icon", "aria-label": "Swap colors", "data-tip": tip("Swap the two colors", "X"), html: icon("swap"), onclick: () => ed.swapColors() }),
+    h("button", { type: "button", class: "icon", "aria-label": ws.l("colors.swap"), "data-tip": () => tip(ws.t("colors.swapTip"), "X"), html: icon("swap"), onclick: () => ed.swapColors() }),
     pin,
     h("button", { type: "button", class: "sheet-done", onclick: () => {
       Popovers.closePopover(ws);
       ws.els.well.focus();
-    } }, "Done"),
+    } }, ws.l("colors.done")),
   );
 
   // Palette: rebuilt only when the palette itself changes.
-  const grid = h("div", { class: "swatches", role: "listbox", "aria-label": "Palette" });
+  const grid = h("div", { class: "swatches", role: "listbox", "aria-label": ws.l("colors.palette.title") });
   roving(grid, ".swatch");
   let paletteKey = "";
   const buildSwatches = () => {
@@ -79,9 +79,9 @@ export function openColors(ws: Workspace, initial: "primary" | "secondary"): voi
         class: "swatch checks clear",
         role: "option",
         "data-hex": toHex(TRANSPARENT),
-        "aria-label": "Transparent",
-        "aria-description": "Erases as you draw",
-        "data-tip": tip("Transparent", undefined, "Erases as you draw. Right-click to make it the second color"),
+        "aria-label": ws.l("colors.transparent"),
+        "aria-description": ws.l("colors.palette.transparentAbout"),
+        "data-tip": () => tip(ws.t("colors.transparent"), undefined, ws.t("colors.palette.transparentTip")),
         style: `--c:${toHex(TRANSPARENT)}`,
       });
       clearSwatch.addEventListener("click", () => set(TRANSPARENT));
@@ -98,7 +98,7 @@ export function openColors(ws: Workspace, initial: "primary" | "secondary"): voi
         role: "option",
         "data-hex": toHex(c),
         "aria-label": toHex(c),
-        "data-tip": tip(toHex(c), undefined, ed.doc.can("palette") ? `${alt.replace("+", "")}-click removes it from the palette` : undefined),
+        "data-tip": ed.doc.can("palette") ? () => tip(toHex(c), undefined, ws.t("colors.palette.remove", { key: alt.replace("+", "") })) : toHex(c),
         style: `--c:${toHex(c)}`,
       });
       b.addEventListener("click", (ev) => {
@@ -117,8 +117,8 @@ export function openColors(ws: Workspace, initial: "primary" | "secondary"): voi
     type: "button",
     hidden: !ed.doc.can("palette"), // never offer an action the policy refuses
     class: "swatch add",
-    "aria-label": "Add this color to the palette",
-    "data-tip": "Add this color to the palette",
+    "aria-label": ws.l("colors.palette.add"),
+    "data-tip": ws.l("colors.palette.add"),
     html: icon("plus"),
     onclick: () => {
       const c = current();
@@ -126,26 +126,26 @@ export function openColors(ws: Workspace, initial: "primary" | "secondary"): voi
     },
   });
   const fixedHostPalette = !!ws.hostChrome?.timelineControls?.length && !ed.doc.can("palette");
-  const paletteMenu = h("button", { type: "button", hidden: fixedHostPalette, "aria-label": "Palette actions", "aria-haspopup": "menu", html: icon("more") });
+  const paletteMenu = h("button", { type: "button", hidden: fixedHostPalette, "aria-label": ws.l("colors.palette.actions"), "aria-haspopup": "menu", html: icon("more") });
   Popovers.bindPopoverButton(ws, paletteMenu, () => Popovers.menu(ws, paletteMenu, [
-    { label: "Back to Colors", icon: "chevronDown", panelBack: true, run: () => {} },
+    { label: ws.t("colors.back"), icon: "chevronDown", panelBack: true, run: () => {} },
     ...paletteMenuItems(ws),
-  ], "above", "Palette"));
+  ], "above", ws.t("colors.palette.title")));
 
-  const picker = createColorPicker(current(), (c) => set(c));
+  const picker = createColorPicker(ws, current(), (c) => set(c));
   const scroller = h(
     "div",
     { class: "colors-body" },
-    h("div", { class: "section-title" }, h("span", {}, "Palette"), h("span", { class: "title-actions" }, add, paletteMenu)),
+    h("div", { class: "section-title" }, h("span", {}, ws.l("colors.palette.title")), h("span", { class: "title-actions" }, add, paletteMenu)),
     h("div", { class: "palette-row" }, grid),
     fixedHostPalette ? null : picker.el,
   );
-  const zoom = dropdownButton({ class: "colors-zoom", "aria-haspopup": "menu" }, "Zoom");
+  const zoom = dropdownButton({ class: "colors-zoom", "aria-haspopup": "menu" }, ws.l("colors.zoom"));
   Popovers.bindPopoverButton(ws, zoom, () => Popovers.menu(ws, zoom, [
-    { label: "Back to Colors", icon: "chevronDown", panelBack: true, run: () => {} },
+    { label: ws.t("colors.back"), icon: "chevronDown", panelBack: true, run: () => {} },
     ...Status.zoomItems(ws),
-  ], "above", "Zoom"));
-  const body = h("div", { class: "colors", role: "dialog", "aria-label": "Colors" }, zoom, header, scroller);
+  ], "above", ws.t("colors.zoom")));
+  const body = h("div", { class: "colors", role: "dialog", "aria-label": ws.l("colors.title") }, zoom, header, scroller);
 
   /** Patches everything in place: no element the user is touching is ever replaced. */
   const sync = () => {
@@ -156,15 +156,15 @@ export function openColors(ws: Workspace, initial: "primary" | "secondary"): voi
     }
     setStyle(tPrimary, "--c", toHex(ed.primary));
     setStyle(tSecondary, "--c", toHex(ed.secondary));
-    setAttr(tPrimary, "aria-label", `Main color ${colorName(ed.primary)}`);
-    setAttr(tSecondary, "aria-label", `Second color ${colorName(ed.secondary)}`);
+    setAttr(tPrimary, "aria-label", ws.t("colors.target.mainNamed", { color: colorName(ws.t, ed.primary) }));
+    setAttr(tSecondary, "aria-label", ws.t("colors.target.secondNamed", { color: colorName(ws.t, ed.secondary) }));
     setAttr(tPrimary, "aria-checked", String(which === "primary"));
     setAttr(tSecondary, "aria-checked", String(which === "secondary"));
-    setText(whichLabel, which === "primary" ? "Main color" : "Second color");
+    setText(whichLabel, ws.t(which === "primary" ? "colors.target.main" : "colors.target.second"));
     setProp(add, "disabled", current() >>> 24 === 0); // the empty color is not a palette color
     setAttr(pin, "aria-pressed", String(ws.colorsPinned));
-    setAttr(pin, "aria-label", "Pin colors");
-    setTip(pin, ws.colorsPinned ? "Unpin colors" : tip("Pin colors", undefined, "Stays open while you draw"));
+    setAttr(pin, "aria-label", ws.t("colors.pin"));
+    setTip(pin, ws.colorsPinned ? ws.t("colors.unpin") : tip(ws.t("colors.pin"), undefined, ws.t("colors.pinAbout")));
     const cur = current();
     selectSwatch(grid, toHex(cur));
     picker.set(cur);

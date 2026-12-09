@@ -4,7 +4,7 @@
 
 [pixiful.app](https://pixiful.app) · [Embedding guide](docs/guides/embedding.md) · [API reference](docs/architecture/public-api.md)
 
-> Install Pixiful from a [version tag](https://github.com/Shilo/pixiful/tags). To follow development, use `npm install github:Shilo/pixiful#main`.
+> `npm install pixiful`. Every release on [npm](https://www.npmjs.com/package/pixiful) is also a [version tag](https://github.com/Shilo/pixiful/tags); to follow development, use `npm install github:Shilo/pixiful#main`.
 
 ## What it does
 
@@ -16,18 +16,17 @@
 - **Color:** primary/secondary colors (right-click paints the secondary), HSV picker with alpha and hex, editable palette, load `.hex` and GIMP `.gpl` palettes and save `.hex`, palette from image.
 - **Files:** open PNG, GIF, JPEG, WebP and Aseprite (.aseprite, .ase) files (or drop them on the canvas); export PNG/GIF/sheet at 1–64× nearest-neighbour scale (within the browser's image limits); editable `.pixiful` project files that keep layers and frames (Save or Export; older `.pxproj` files still open); save Aseprite files that open again in Aseprite with their layers, frames, tags and slices; autosave in the standalone app.
 - **Unlimited-feeling undo** with a memory budget: every action, including layer and frame changes.
+- **Ten languages:** English, Simplified Chinese, French, German, Indonesian, Japanese, Korean, Brazilian Portuguese, Spanish and Turkish. The app follows your browser and has a language menu (Main menu › Help › Language); an embedded editor follows its host and switches without losing your work. See [Language](docs/architecture/public-api.md#language).
 - **Keyboard first:** Aseprite-style shortcuts; press `?` in the editor for the full sheet.
 - **AI with [PixelLab](https://www.pixellab.ai), if you want it:** pick the Generate tool, bring your own PixelLab key (or an OpenAI or Gemini key) and describe a sprite, change what's in a box, or use PixelLab's extras (remove background, convert to pixel art, animate, 8 directions…). Results are previewed, snapped to your palette and kept as one undo step. See [AI providers](#ai-providers).
 
 ## Use it in your app
 
-Install a version tag from GitHub (npm, pnpm and Yarn all accept this form):
-
 ```sh
-npm install github:Shilo/pixiful#vX.Y.Z   # replace vX.Y.Z with a version tag
+npm install pixiful
 ```
 
-The import name is `pixiful`. Pages without a build step can load a pinned release from jsDelivr. See the [embedding guide](docs/guides/embedding.md#packages-and-deployment).
+Pages without a build step can load a pinned release from jsDelivr. See the [embedding guide](docs/guides/embedding.md#packages-and-deployment).
 
 The one-call version — opens a full-screen editor and gives you the result:
 

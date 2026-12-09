@@ -47,7 +47,7 @@ export function onKey(ws: Workspace, ev: KeyboardEvent): void {
     try {
       fn();
     } catch (err) {
-      if (!(err instanceof EditRefusedError)) ws.notify(err instanceof Error ? err.message : String(err), "error");
+      if (!(err instanceof EditRefusedError)) ws.notify(ws.say(err), "error");
     }
   };
   if (ws.popover && ev.key === "Escape") return handled(() => Popovers.dismissTransient(ws));
@@ -129,7 +129,7 @@ export function onKey(ws: Workspace, ev: KeyboardEvent): void {
       const y = ed.doc.height >> 1;
       ws.kbdCursor = true;
       ed.setHover({ x, y });
-      ws.announce(`Crosshair at ${x}, ${y}. Arrow keys move it, Enter applies the tool.`);
+      ws.announce(ws.t("keys.crosshair", { x, y }));
     });
   }
   if (ev.key === "Enter" && onCanvas && paintTool && ws.kbdCursor && ed.hover && !ed.floating) {
@@ -150,7 +150,9 @@ export function onKey(ws: Workspace, ev: KeyboardEvent): void {
         off();
       }
       if (refused || (ed.tool === "shape" && ed.paintRejected)) return;
-      ws.announce(twoStep && ed.stroking ? `Start at ${h.x}, ${h.y}. Move and press Enter to finish.` : ed.tool === "select" ? (ed.selection ? `Selected ${ed.selection.bounds?.w ?? ""} by ${ed.selection.bounds?.h ?? ""}` : "Nothing selected") : `Applied at ${h.x}, ${h.y}`);
+      ws.announce(twoStep && ed.stroking ? ws.t("keys.start", { x: h.x, y: h.y })
+        : ed.tool === "select" ? (ed.selection ? ws.t("keys.selected", { width: ed.selection.bounds?.w ?? "", height: ed.selection.bounds?.h ?? "" }) : ws.t("keys.nothingSelected"))
+        : ws.t("keys.applied", { x: h.x, y: h.y }));
     });
   }
   if (ev.key === "Enter") {
