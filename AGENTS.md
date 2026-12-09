@@ -2,7 +2,7 @@
 
 Full of pixels, not tools. A fast, minimalist pixel-art editor for the browser that shows only the controls you need, and embeds in any web app as a web component.
 
-Pixiful is a free, open-source (MIT), client-only TypeScript library and standalone app with no runtime dependencies, published as versioned GitHub builds (not the npm registry) and hosted at https://pixiful.app/. PixelDoll (https://github.com/Shilo/PixelDoll) is a separate first-party host app that embeds it through the host controller; keep its integration working.
+Pixiful is a free, open-source (MIT), client-only TypeScript library and standalone app with no runtime dependencies, published to npm as `pixiful` by each release and hosted at https://pixiful.app/. PixelDoll (https://github.com/Shilo/PixelDoll) is a separate first-party host app that embeds it through the host controller; keep its integration working.
 
 ## Docs
 
@@ -10,6 +10,7 @@ Pixiful is a free, open-source (MIT), client-only TypeScript library and standal
 - Architecture and public API: docs/architecture/
 - Accepted limits: docs/project/known-issues.md
 - Releases and installs: docs/project/releasing.md
+- Localization: docs/project/localizing-code.md; translate with the `whisper-translate` skill in node_modules/whisper-i18n/skills/
 - Before changing rendering, the UI update path or startup loading, or claiming a speedup: docs/performance/working-rules.md
 
 ## Tasks
