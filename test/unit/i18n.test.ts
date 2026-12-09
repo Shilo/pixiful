@@ -27,13 +27,14 @@ describe("the languages", () => {
     }
   });
 
-  it("a language tag finds its catalog in the same script only", () => {
+  it("any variant of a language finds its catalog", () => {
     expect(supportedLocale("de-AT")).toBe("de");
     expect(supportedLocale("zh")).toBe("zh-Hans");
     expect(supportedLocale("zh-CN")).toBe("zh-Hans");
     expect(supportedLocale("zh-SG")).toBe("zh-Hans");
-    expect(supportedLocale("zh-TW")).toBe("");
-    expect(supportedLocale("zh-HK")).toBe("");
+    // Traditional Chinese has no catalog: its readers get Simplified, not English.
+    expect(supportedLocale("zh-TW")).toBe("zh-Hans");
+    expect(supportedLocale("zh-HK")).toBe("zh-Hans");
     expect(supportedLocale("pt-PT")).toBe("pt-BR");
     expect(supportedLocale("pt")).toBe("pt-BR");
     expect(supportedLocale("it")).toBe("");
@@ -49,8 +50,9 @@ describe("the languages", () => {
       expect(resolveLocale("it")).toBe("en");
       expect(resolveLocale(undefined)).toBe("fr");
       expect(resolveLocale(null)).toBe("fr");
-      languages.mockReturnValue(["zh-TW"]);
-      expect(browserLocale()).toBe("en");
+      // A language is tried whole before the next one in the list.
+      languages.mockReturnValue(["zh-TW", "de"]);
+      expect(browserLocale()).toBe("zh-Hans");
     } finally {
       languages.mockRestore();
     }

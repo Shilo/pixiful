@@ -8,8 +8,8 @@ import { matchLocale } from "svelte-whisper";
 export const LOCALES: readonly string[] = ["en", "de", "es", "fr", "id", "ja", "ko", "pt-BR", "tr", "zh-Hans"];
 
 /**
- * The catalog that serves a language tag, or "" when none does. A language is matched in its script:
- * "zh-CN" finds "zh-Hans" and "zh-TW" finds nothing; "pt-PT" finds "pt-BR".
+ * The catalog that serves a language tag, or "" when none does. Any variant of a language finds it:
+ * "pt-PT" finds "pt-BR", and "zh-TW" finds "zh-Hans", which its readers read far more easily than English.
  */
 export function supportedLocale(tag: string | null | undefined): string {
   return tag ? matchLocale([tag], LOCALES) : "";
