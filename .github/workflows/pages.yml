@@ -101,6 +101,8 @@ jobs:
             echo "::notice::pixiful@$VERSION is already on npm."
             exit 0
           fi
+          # The tag step pushes the tag without creating it here, and a rerun starts from the source commit.
+          git fetch --quiet origin "refs/tags/v$VERSION:refs/tags/v$VERSION"
           git checkout --quiet "v$VERSION"
           test "$(node -p 'require("./package.json").version')" = "$VERSION"
           npm publish --provenance
