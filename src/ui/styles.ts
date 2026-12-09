@@ -767,6 +767,7 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
 .submenu-chevron, .menu-check, .menu-external, .menu-action-icon { flex: none; display: flex; margin-inline-start: auto; }
 .menu-external svg, .menu-action-icon svg { width: 14px; height: 14px; }
 .submenu-chevron { transform: rotate(-90deg); }
+.menu-value + .submenu-chevron { margin-inline-start: 0; }
 .menu-back .menu-icon { transform: rotate(90deg); }
 .menu .panel-back { display: none; }
 .menu-replaces-panel .menu .panel-back { display: flex; }

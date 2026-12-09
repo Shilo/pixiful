@@ -98,6 +98,7 @@ export function openDocMenu(ws: Workspace): void {
       { label: t("menu.ai.use"), icon: "global", description: t("menu.ai.useHint"), checkbox: () => !ws.aiTool.off, closeOnSelect: true, run: () => AiTool.setUseAi(ws, ws.aiTool.off) },
     ] }),
     "sep",
+    ...(ws.opts.languageMenu === true ? [languageMenuItem(ws)] : []),
     { label: t("menu.help.title"), icon: "help", description: build, items: [
       { label: build, icon: "wholePixels", actionIcon: "duplicate", description: t("menu.help.copyVersion"), run: async () => {
         const hostDetails = ws.opts.hostBuildDetails?.map((line) => line.trim()).filter(Boolean) ?? [];
@@ -114,7 +115,6 @@ export function openDocMenu(ws: Workspace): void {
       ...row(!/^(www\.)?pixiful\.app$/.test(location.hostname), { label: t("menu.help.website"), icon: "website", href: "https://pixiful.app/" }),
       { label: t("menu.help.source"), icon: "github", href: "https://github.com/Shilo/pixiful" },
       "sep",
-      ...row(ws.opts.languageMenu === true, { label: t("language.menu"), icon: "language" as const, items: languageItems(ws) }),
       ...extra.filter((item) => item.section === "app"),
       "sep",
       { label: t("menu.help.shortcuts"), icon: "keyboard", kbd: "?", run: () => LazyDialogs.openShortcuts(ws) },
@@ -193,6 +193,21 @@ export function hostMenuItems(ws: Workspace): Array<{ label: string; icon: IconN
     ws.callHost(() => { throw err; });
     return [];
   }
+}
+
+/**
+ * The Language row sits at the root so someone in a language they cannot read still finds it: by its
+ * icon, by the English word beside the translated one, and by the current language's own name.
+ */
+function languageMenuItem(ws: Workspace): MenuItem {
+  const word = ws.t("language.menu");
+  const english = "Language";
+  return {
+    label: word === english ? word : `${word} · ${english}`,
+    icon: "language",
+    value: localeName(ws.locale),
+    items: languageItems(ws),
+  };
 }
 
 /**

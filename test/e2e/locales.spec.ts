@@ -108,8 +108,10 @@ test.describe("the standalone app", () => {
     const en = catalog("src/locales", "en");
     const ja = catalog("src/locales", "ja");
     await ed.locator(".doc-btn").click();
-    await ed.getByRole("menuitem", { name: "Help", exact: true }).click();
-    await ed.getByRole("menuitem", { name: en["language.menu"]!, exact: true }).click();
+    // Language is on the root menu, named with the language it is in.
+    const language = ed.getByRole("menuitem", { name: en["language.menu"]!, exact: true });
+    await expect(language.locator(".menu-value")).toHaveText("English");
+    await language.click();
     const japanese = ed.getByRole("menuitemradio", { name: /日本語/ });
     await expect(japanese.locator(".menu-label")).toHaveAttribute("lang", "ja");
     await japanese.click();
@@ -118,6 +120,11 @@ test.describe("the standalone app", () => {
     await expect(ed.locator(".doc-btn")).toHaveAttribute("aria-label", ja["chrome.mainMenu.label"]!.replace("{title}", ja["recovery.untitled"]!));
     expect(await page.evaluate(() => localStorage.getItem("pixiful.locale"))).toBe("ja");
     expect(leftovers(await shownText(page), "ja")).toEqual([]);
+    // In another language the row keeps the English word, so someone who cannot read it still finds it.
+    await ed.locator(".doc-btn").click();
+    const japaneseRow = ed.getByRole("menuitem", { name: `${ja["language.menu"]} · Language`, exact: true });
+    await expect(japaneseRow.locator(".menu-value")).toHaveText("日本語");
+    await page.keyboard.press("Escape");
 
     await page.reload();
     await page.waitForFunction(() => document.body.classList.contains("ready"));
@@ -316,6 +323,6 @@ test.describe("an embedded editor", () => {
     await second.locator(".doc-btn").click();
     await second.getByRole("menuitem").nth(0).waitFor();
     const ko = catalog("src/locales", "ko");
-    await expect(second.getByRole("menuitem", { name: ko["language.menu"]!, exact: true })).toHaveCount(0);
+    await expect(second.getByRole("menuitem", { name: `${ko["language.menu"]} · Language`, exact: true })).toHaveCount(0);
   });
 });

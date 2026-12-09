@@ -6,7 +6,7 @@ import type { T } from "./i18n.js";
 type Row = { label: string; icon: IconName; lang?: string };
 export type MenuItem =
   | (Row & { run: () => unknown; disabled?: boolean; checked?: boolean; checkbox?: () => boolean; closeOnSelect?: boolean; kbd?: string; value?: string; panelBack?: boolean; attention?: string; actionIcon?: IconName; description?: string })
-  | (Row & { items: MenuItem[]; description?: string })
+  | (Row & { items: MenuItem[]; description?: string; value?: string })
   | (Row & { href: string })
   | { note: string }
   | "sep";
@@ -159,7 +159,7 @@ export function openMenu(
         menu.append(h("div", { class: "menu-note", role: "presentation" }, item.note));
       } else if ("items" in item) {
         const row = add(item, (event) => branch(item, row, false, (event as PointerEvent).pointerType === "touch"),
-          { "aria-haspopup": "menu", "aria-expanded": "false" });
+          { "aria-haspopup": "menu", "aria-expanded": "false" }, { value: item.value });
       } else if ("href" in item) {
         // Keep the link connected until its native new-tab action runs.
         add(item, () => { setTimeout(() => { if (stack.isConnected) close(); }); }, {}, { href: item.href });
