@@ -7,7 +7,7 @@ import type { DocumentInfo, ExportOptions, ImageSource, PixelEditorOptions, Save
 import { PixelDocument, parseHex, toHex, DEFAULT_PALETTE, type Color, type Layer } from "../core/index.js";
 import { Editor, type ToolId } from "../editor/editor.js";
 import { read, refreshLive, type Live, type Text } from "./dom.js";
-import { createI18n, hasMessage, historyKey, labelKey, loadAiWords, resolveLocale, usesAiWords, type I18n, type MessageKey, type T, type Vars } from "./i18n.js";
+import { createI18n, historyKey, labelKey, loadAiWords, resolveLocale, usesAiWords, type I18n, type MessageKey, type T, type Vars } from "./i18n.js";
 import { localeName } from "svelte-whisper";
 import type { Keyed } from "../errors.js";
 import { alt, clear, dropdownButton, h, mod, setAttr, setData, setProp, setStyle, setText, setTip, shift, tip, toggleAttr, toggleClass } from "./dom.js";
@@ -1418,17 +1418,22 @@ export class Workspace {
   /** Extra work on a change of language, for a module that keeps words outside `h()` and `render()`. */
   readonly relocalizers = new Set<() => void>();
 
+  /** Whether this editor has the message, in its language or in English: for text named by data. */
+  private has(key: string): key is MessageKey {
+    return this.i18n.has(key);
+  }
+
   /**
    * The words for an error, a refusal or a notice from code that has no language (see `Keyed`): its
    * catalog message when it names one, else its own text.
    */
   say(value: unknown): string {
     const named = value as (Keyed & { message?: unknown }) | null;
-    if (named && typeof named === "object" && typeof named.key === "string" && hasMessage(named.key)) {
+    if (named && typeof named === "object" && typeof named.key === "string" && this.has(named.key)) {
       // A value that is itself a message names its key beside it: `action` with `actionKey`.
       const vars = { ...(named.vars as Vars | undefined) } as Record<string, unknown>;
       for (const [name, key] of Object.entries(vars)) {
-        if (name.endsWith("Key") && typeof key === "string" && hasMessage(key)) vars[name.slice(0, -3)] = this.t(key);
+        if (name.endsWith("Key") && typeof key === "string" && this.has(key)) vars[name.slice(0, -3)] = this.t(key);
       }
       return this.t(named.key, vars as Vars);
     }
@@ -1438,7 +1443,7 @@ export class Workspace {
   /** An undo step's label in the editor's language. A label the catalogs do not know (a host's) shows as it is. */
   historyLabel(label: string): string {
     const key = historyKey(label);
-    if (hasMessage(key)) return this.t(key);
+    if (this.has(key)) return this.t(key);
     // The Generate tool names its step after the words it was given, or after the action that ran.
     const prompt = /^Generate “(.*)”$/s.exec(label)?.[1];
     if (prompt !== undefined) return this.t("history.generateNamed", { prompt });
@@ -1457,7 +1462,7 @@ export class Workspace {
    */
   field<F extends string>(data: { readonly keys?: Readonly<Record<string, string>> } & Readonly<Partial<Record<F, string>>>, name: F): string {
     const key = data.keys?.[name];
-    return key && hasMessage(key) ? this.t(key) : (data[name] ?? "");
+    return key && this.has(key) ? this.t(key) : (data[name] ?? "");
   }
 
   /** Re-reads theme tokens and repaints (after a theme change at runtime). */

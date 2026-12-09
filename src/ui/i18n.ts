@@ -48,7 +48,7 @@ const aiFiles: Record<string, () => Promise<{ default: Record<string, unknown> }
   "zh-Hans": () => import("../locales/ai/zh-Hans.json"),
 };
 
-/** The AI tool's English words once any editor fetched them: what `hasMessage` and `labelKey` read. */
+/** The AI tool's English words once any editor fetched them: what `labelKey` reads. */
 let aiEnglish: Record<string, unknown> | undefined;
 /** What each instance already has of the AI tool's words. An instance that has any needs them in every language it shows. */
 const aiWords = new WeakMap<I18n, Set<string>>();
@@ -115,15 +115,4 @@ export function labelKey(label: string): MessageKey | undefined {
     }
   }
   return labels.get(label);
-}
-
-/** Whether the catalogs have this message. For text named by data, such as an undo step's label. */
-export function hasMessage(key: string): key is MessageKey {
-  const parts = key.split(".");
-  let node: unknown = Object.hasOwn(en, parts[0]!) ? en : aiEnglish;
-  for (const part of parts) {
-    if (!node || typeof node !== "object" || !Object.hasOwn(node, part)) return false;
-    node = (node as Record<string, unknown>)[part];
-  }
-  return typeof node === "string" || (!!node && typeof node === "object" && Object.hasOwn(node, "other"));
 }

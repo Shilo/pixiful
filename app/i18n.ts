@@ -5,12 +5,9 @@
  * and catalogs (src/ui/i18n.ts); the two exchange a language id and nothing else, exactly as a host
  * app and an embedded editor do.
  */
-import { createWhisper, localeDir } from "svelte-whisper";
+import { createWhisper } from "svelte-whisper";
+import { browser } from "svelte-whisper/browser";
 import en from "./locales/en.json";
-import { browserLocale, supportedLocale } from "../src/ui/locales.js";
-
-/** Where the picked language is kept. Only a pick is stored: the browser's language is read again on every visit. */
-const STORE = "pixiful.locale";
 
 export const i18n = createWhisper<typeof en>();
 i18n.addDictionary("en", en);
@@ -18,40 +15,17 @@ i18n.registerLoader(import.meta.glob(["./locales/*.json", "!./locales/en.json"])
 
 export const t = i18n.t;
 
-/** The language picked earlier, if it is still one Pixiful speaks. */
-function storedLocale(): string | undefined {
-  try {
-    const stored = localStorage.getItem(STORE);
-    return (stored && supportedLocale(stored) === stored && stored) || undefined;
-  } catch {
-    return undefined; // storage blocked: follow the browser
-  }
-}
+/** The pick is kept under this name. Only a pick is stored: the browser's language is read again on every visit. */
+const language = browser(i18n, { persistKey: "pixiful.locale" });
 
-/** Keeps a pick, or forgets it when the person went back to Automatic. */
-export function rememberLocale(choice: string | null): void {
-  try {
-    if (choice) localStorage.setItem(STORE, choice);
-    else localStorage.removeItem(STORE);
-  } catch {
-    /* not remembered */
-  }
-}
-
-function page(): void {
-  const locale = i18n.getLocale() || "en";
-  document.documentElement.lang = locale;
-  document.documentElement.dir = localeDir(locale);
-}
+/** Shows the language picked in the editor's menu and keeps it, or forgets the pick and follows the browser again (Automatic). */
+export const pickLanguage = (choice: string | null): Promise<unknown> => (choice ? language.setLocale(choice) : language.resetLocale());
 
 /**
  * Chooses the app's language (the pick, else the browser's) and waits for its words, so nothing is
  * shown in English first. Resolves with the pick to hand to the editor, or undefined: follow the browser.
  */
 export async function startLanguage(): Promise<string | undefined> {
-  const choice = storedLocale();
-  i18n.subscribe(page);
-  await i18n.init({ fallback: "en", initial: choice ?? browserLocale() });
-  page();
-  return choice;
+  await language.init({ fallback: "en" });
+  return language.getChoice();
 }

@@ -17,7 +17,7 @@ import { createGeminiProvider } from "../../src/ai/providers/gemini.js";
 import { createOpenAiProvider } from "../../src/ai/providers/openai.js";
 import { createPixelLabProvider } from "../../src/ai/providers/pixellab.js";
 import type { AiAttachment, AiModelInfo, AiScope, AiText } from "../../src/ai/types.js";
-import { createI18n, hasMessage, loadAiWords, type MessageKey } from "../../src/ui/i18n.js";
+import { createI18n, loadAiWords, type MessageKey } from "../../src/ui/i18n.js";
 
 const AI = join(import.meta.dirname, "..", "..", "src", "ai");
 const source = (file: string) => readFileSync(join(AI, file), "utf8");
@@ -61,7 +61,7 @@ describe("AI catalog keys", () => {
     const found = await displayData();
     expect(found.length).toBeGreaterThan(250);
     for (const [key, text] of found) {
-      expect(hasMessage(key), key).toBe(true);
+      expect(i18n.has(key), key).toBe(true);
       expect(t(key as MessageKey), key).toBe(text);
     }
     // Spot checks: the fields are named, and a product's name or a bare price is not.
@@ -86,7 +86,7 @@ describe("AI catalog keys", () => {
     }
     expect(new Set(texts.map((x) => x.key)).size).toBe(23);
     for (const text of texts) {
-      expect(hasMessage(text.key!), text.key).toBe(true);
+      expect(i18n.has(text.key!), text.key).toBe(true);
       expect(shown(text)).toBe(text.message);
     }
     // A message the failure brought itself keeps its own key, or has none.
@@ -120,7 +120,7 @@ describe("AI catalog keys", () => {
     expect(keyed.every((x) => x.key)).toBe(true);
     expect(new Set(keyed.map((x) => x.key!.split(".").slice(0, 2).join("."))).size).toBe(2);
     for (const text of keyed) {
-      expect(hasMessage(text.key!), text.key).toBe(true);
+      expect(i18n.has(text.key!), text.key).toBe(true);
       expect(shown(text)).toBe(text.message);
     }
     expect(texts.some((x) => x.key === "aiCore.pictures.notUsed") && texts.some((x) => x.key === "aiProviderPixellab.pictures.note")).toBe(true);
@@ -176,7 +176,7 @@ describe("AI catalog keys", () => {
       expect(files.some((f) => text[f]!.includes(`"${k}"`)), k).toBe(true);
     }
 
-    const missing = [...named].filter((key) => !hasMessage(key));
+    const missing = [...named].filter((key) => !i18n.has(key));
     expect(missing).toEqual([]);
 
     const messages: string[] = [];

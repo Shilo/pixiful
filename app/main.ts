@@ -8,7 +8,7 @@ import { LEGACY_PROJECT_EXTENSIONS, PROJECT_EXTENSION, PROJECT_FILE_NAME, PROJEC
 import { clearAutosave, loadAutosave, loadPrevious, moveToPrevious, RecoveryConflict, storeAutosave, swapWithPrevious, type Autosave, type KnownRecord, type RecordInfo } from "./autosave.js";
 import { storeRecovery } from "./recovery-writer.js";
 import { applyUpdateBeforeStart, startOfflineApp } from "./pwa.js";
-import { i18n, rememberLocale, startLanguage, t } from "./i18n.js";
+import { i18n, pickLanguage, startLanguage, t } from "./i18n.js";
 
 type SaveFileHandle = { createWritable(): Promise<{ write(b: Blob): Promise<void>; close(): Promise<void> }>; name: string };
 type SavePicker = (opts: unknown) => Promise<SaveFileHandle>;
@@ -253,10 +253,7 @@ async function start(): Promise<void> {
     locale: pickedLocale,
     languageMenu: true, // the app is its own host: it offers the picker and remembers the pick
     // A pick in the language menu: the page follows it, keeps it for the next visit, and has its own words ready before the editor reads them again.
-    onLocaleChange: async (locale, choice) => {
-      rememberLocale(choice);
-      await i18n.setLocale(locale);
-    },
+    onLocaleChange: (_locale, choice) => pickLanguage(choice),
     projectDownload: false, // Save already writes the project file
     themeMenu: true, // the app has no theme setting of its own
     fullscreen: "page", // keep app notices visible; phones and tablets have no F11

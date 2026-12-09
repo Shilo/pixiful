@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { follow, h, refreshLive, tip } from "../../src/ui/dom.js";
-import { createI18n, hasMessage, historyKey, labelKey, loadAiWords, LOCALES, usesAiWords } from "../../src/ui/i18n.js";
+import { createI18n, historyKey, labelKey, loadAiWords, LOCALES, usesAiWords } from "../../src/ui/i18n.js";
 import { browserLocale, resolveLocale, supportedLocale } from "../../src/ui/locales.js";
 
 const root = join(import.meta.dirname, "..", "..");
@@ -73,11 +73,12 @@ describe("an editor's language", () => {
   });
 
   it("knows which messages exist, for text named by data", () => {
-    expect(hasMessage("language.menu")).toBe(true);
-    expect(hasMessage("language")).toBe(false);
-    expect(hasMessage("language.nope")).toBe(false);
-    expect(hasMessage("constructor")).toBe(false);
-    expect(hasMessage("language.menu.length")).toBe(false);
+    const i18n = createI18n();
+    expect(i18n.has("language.menu")).toBe(true);
+    expect(i18n.has("language")).toBe(false);
+    expect(i18n.has("language.nope")).toBe(false);
+    expect(i18n.has("constructor")).toBe(false);
+    expect(i18n.has("language.menu.length")).toBe(false);
   });
 
   it("the AI tool's words are a catalog of their own, added to the one editor that asks for them", async () => {
@@ -98,7 +99,8 @@ describe("an editor's language", () => {
     expect(usesAiWords(one)).toBe(true);
     expect(usesAiWords(two)).toBe(false);
     expect(two.t("aiSetup.intro" as never)).toBe("aiSetup.intro");
-    expect(hasMessage("aiSetup.intro")).toBe(true);
+    expect(one.has("aiSetup.intro")).toBe(true);
+    expect(two.has("aiSetup.intro"), "an editor without the AI tool's words does not claim them").toBe(false);
     // The editor's own German words are still there, and the AI words follow a later change of language.
     expect(one.t("language.menu")).toBe((read("src/locales", "de").language as Record<string, string>).menu);
     await loadAiWords(one, "ja");
