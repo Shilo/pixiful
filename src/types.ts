@@ -108,7 +108,7 @@ export interface PixelEditorOptions {
    */
   locale?: string;
   /**
-   * Offer a language picker in the Pixiful section of the Main menu (default false: a host usually has a
+   * Offer a language picker at the root of the Main menu, above Help (default false: a host usually has a
    * language of its own and passes it in; the standalone app turns it on). A pick fires `localechange`.
    */
   languageMenu?: boolean;
