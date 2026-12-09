@@ -6,7 +6,7 @@ The AI tool's catalog holds every group whose name starts with `ai`. It is not i
 
 ## The pieces
 
-- `src/ui/i18n.ts`: the editor's language. Every mounted editor has its own instance of [svelte-whisper](https://github.com/Shilo/svelte-whisper)'s core, bundled into Pixiful's files. `ws.i18n` is the instance, `ws.locale` the language shown.
+- `src/ui/i18n.ts`: the editor's language. Every mounted editor has its own instance of [whisper-i18n](https://github.com/Shilo/whisper-i18n)'s core, bundled into Pixiful's files. `ws.i18n` is the instance, `ws.locale` the language shown.
 - `ws.t("group.key", vars?)`: the message **now**, as a string. Typed: a key that is not in `en.json` does not compile.
 - `ws.l("group.key", vars?)`: the message as **text that follows the language** (a function, type `Live`). `h()` accepts it as an attribute value or a child and reads it again after every change of language. `tip()` accepts it for any part and then returns a `Live` too. `read(text)` in `dom.ts` turns a `Text` (`string | Live`) into a string.
 - `ws.say(value)`: the words for an error, a refusal or a notice from code that has no language (see below).
@@ -33,7 +33,7 @@ If a module keeps a memo key that guards text and it is not a property of the wo
 - Counts are plural groups, selected by a `count` variable: `"layers": { "one": "{count} layer", "other": "{count} layers" }`, `t("x.layers", { count })`. Write `one` and `other` for English even when the sentence reads the same, so other languages can differ. Never write `count === 1 ? … : …` in code.
 - The same English words in two places with a different meaning or grammar (a button "Copy" and a noun "Copy") are two keys.
 - A list of things joined with commas or "and" uses `new Intl.ListFormat(ws.locale, …)`, not `join(", ")`.
-- A displayed number with decimals, a percent sign or thousands separators uses `formatNumber(value, options, ws.locale)` or `formatPercent(fraction, precision, ws.locale)` from `"svelte-whisper"`.
+- A displayed number with decimals, a percent sign or thousands separators uses `formatNumber(value, options, ws.locale)` or `formatPercent(fraction, precision, ws.locale)` from `"whisper-i18n"`.
 - Do not use `toUpperCase()`, `toLowerCase()` or CSS `text-transform` logic on translated text. If a place needs another form, it is a message of its own.
 - Key caps (`Ctrl+`, `Shift+`, `Enter`, `Esc`, `Space`) come from `dom.ts` (`mod`, `alt`, `shift`) or stay as they are. A sentence that contains a shortcut takes it as a placeholder.
 - A new or changed message goes to all ten languages in the same change: follow `src/locales/TRANSLATING.md`, then run `npm run check:locales`.

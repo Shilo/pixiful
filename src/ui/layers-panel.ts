@@ -1,7 +1,7 @@
 /**
  * The Layers panel: keyed layer rows, opacity, renaming and the layer menu.
  */
-import { formatPercent } from "svelte-whisper";
+import { formatPercent } from "whisper-i18n";
 import { PixelDocument, type Layer } from "../core/index.js";
 import { clear, h, setAttr, setProp, setText, setTip, tip, toggleClass } from "./dom.js";
 import { icon } from "./icons.js";

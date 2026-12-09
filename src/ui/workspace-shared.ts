@@ -3,7 +3,7 @@ import { PixelDocument, spritesheet, sheetColumns, MAX_EXPORT_AXIS, MAX_EXPORT_P
 import type { ToolId } from "../editor/editor.js";
 import { h, tip } from "./dom.js";
 import type { MessageKey, T } from "./i18n.js";
-import { formatNumber } from "svelte-whisper";
+import { formatNumber } from "whisper-i18n";
 import { icon, type IconName } from "./icons.js";
 import { STYLES } from "./styles.js";
 

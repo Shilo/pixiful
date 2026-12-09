@@ -2,7 +2,7 @@
  * The languages Pixiful speaks and how a language tag finds one of them. No catalog is imported here,
  * so the standalone app's shell can decide its language before the editor's code has loaded.
  */
-import { matchLocale } from "svelte-whisper";
+import { matchLocale } from "whisper-i18n";
 
 /** The languages with a catalog (src/locales/<id>.json). English is the source and the fallback. */
 export const LOCALES: readonly string[] = ["en", "de", "es", "fr", "id", "ja", "ko", "pt-BR", "tr", "zh-Hans"];

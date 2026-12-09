@@ -1,10 +1,10 @@
 /**
- * The editor's language. Every mounted editor has an instance of its own (svelte-whisper's core, which
+ * The editor's language. Every mounted editor has an instance of its own (whisper-i18n's core, which
  * keeps no state outside an instance), so two editors on one page may speak different languages and a
  * host that uses the same library for itself shares nothing with them: not the language, not the
  * catalogs, not a stored choice, not <html lang>.
  */
-import { createWhisper, type Whisper, type WhisperKeys } from "svelte-whisper";
+import { createWhisper, type Whisper, type WhisperKeys } from "whisper-i18n";
 import en from "../locales/en.json";
 import type aiEn from "../locales/ai/en.json";
 

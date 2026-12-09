@@ -12,7 +12,7 @@ How the product is named, how its features are named, and the research behind bo
   - **Pixiful** in prose and in the UI.
   - **pixiful** in code, package names, URLs and file names.
   - Not PixiFul, PIXIFUL (except in trademark filings), Pixi-ful or Pixelful.
-- **Package:** `pixiful`. It is installed from GitHub release tags for now, not the npm registry ([releasing](releasing.md#publishing-to-npm-later) has the npm plan). `pixiful` and `@shilo/pixiful` were both free on npm on 2026-12-03.
+- **Package:** `pixiful` on npm, published by the release workflow ([releasing](releasing.md#publishing-to-npm)).
 - **Branded public names (owner, 2026-12-03):** the default element tag is `<pixiful-editor>`, theme tokens are `--pixiful-*`, and the element's internal bubbling events are `pixiful-*`. The exported functions and types keep descriptive names (`createPixelEditor`, `definePixelEditor`, `PixelEditorElement`, `editImage`): the package name `pixiful` already brands them. Storage identifiers keep their old names so saved data still opens: the project format `pixel-editor-project` and the autosave database `pixel-editor`.
 
 ### How it was chosen
@@ -98,7 +98,7 @@ Handles free on 2026-12-03:
 
 Cheap steps worth doing early, because they start a public record of the name in use:
 - ~~Register pixiful.app~~ Done 2026-12-03. Consider pixiful.dev for the npm and embed docs.
-- Publish to the npm registry to hold the name (see [releasing](releasing.md#publishing-to-npm-later)).
+- ~~Publish to the npm registry to hold the name~~ Done 2026-12-09 (see [releasing](releasing.md#publishing-to-npm)).
 - Optionally buy pixiful.com.
 
 This page is research, not legal advice.

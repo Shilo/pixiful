@@ -5,8 +5,8 @@
  * and catalogs (src/ui/i18n.ts); the two exchange a language id and nothing else, exactly as a host
  * app and an embedded editor do.
  */
-import { createWhisper } from "svelte-whisper";
-import { browser } from "svelte-whisper/browser";
+import { createWhisper } from "whisper-i18n";
+import { browser } from "whisper-i18n/browser";
 import en from "./locales/en.json";
 
 export const i18n = createWhisper<typeof en>();

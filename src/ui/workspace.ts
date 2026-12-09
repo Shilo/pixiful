@@ -8,7 +8,7 @@ import { PixelDocument, parseHex, toHex, DEFAULT_PALETTE, type Color, type Layer
 import { Editor, type ToolId } from "../editor/editor.js";
 import { read, refreshLive, type Live, type Text } from "./dom.js";
 import { createI18n, historyKey, labelKey, loadAiWords, resolveLocale, usesAiWords, type I18n, type MessageKey, type T, type Vars } from "./i18n.js";
-import { localeName } from "svelte-whisper";
+import { localeName } from "whisper-i18n";
 import type { Keyed } from "../errors.js";
 import { alt, clear, dropdownButton, h, mod, setAttr, setData, setProp, setStyle, setText, setTip, shift, tip, toggleAttr, toggleClass } from "./dom.js";
 import { ALL_PARTS, Part, partsForChange } from "./render-plan.js";

@@ -58,7 +58,7 @@ Turn the entire library into:
 
 The companion locale editor stays on Svelte 5 and Vite. It must not use SvelteKit, but it does not need a framework-free rewrite. Keep its Svelte toolchain on the latest stable releases and verify the editor still builds and behaves after the library split. The current product and the "Declaration Form" visual world stay. Use `/impeccable` only if a visual change is requested.
 
-The name and repository stay `svelte-whisper` for now. The owner will rename later. Do not rename anything in this task. Do not add compatibility aliases for the old Svelte-only import path; the owner controls all consumers.
+The name and repository stay `whisper-i18n` for now. The owner will rename later. Do not rename anything in this task. Do not add compatibility aliases for the old Svelte-only import path; the owner controls all consumers.
 
 ## Usage model
 
@@ -67,7 +67,7 @@ The name and repository stay `svelte-whisper` for now. The owner will rename lat
 | `rg-backpack-planner` | `C:\Programming_Files\Shilocity\rg-backpack-planner` | An unrelated Svelte app | Svelte adapter; current API, legacy stores, detection, persistence and page language |
 | `PixelDoll` | `C:\Programming_Files\Shilocity\PixelLab\PixelDoll` | A Svelte host app that embeds Pixiful | Svelte adapter; its own language state, picker and storage; passes the chosen locale into Pixiful |
 | `Pixiful` | `C:\Programming_Files\Shilocity\pixiful` | The embedded editor and its standalone app | Raw TypeScript/JavaScript core only; no Svelte, React, Vue or Solid runtime |
-| `svelte-whisper` | `C:\Programming_Files\Shilocity\svelte-whisper` | The library itself | Framework-agnostic root core plus explicit adapters |
+| `whisper-i18n` | `C:\Programming_Files\Shilocity\whisper-i18n` | The library itself | Framework-agnostic root core plus explicit adapters |
 
 ```text
 rg-backpack-planner ── Svelte adapter ──┐
@@ -90,7 +90,7 @@ PixelDoll and Pixiful will both contain Whisper code, but they must not share la
 
 ### What Pixiful must do with raw TypeScript/JavaScript
 
-- `import { createWhisper } from 'svelte-whisper'` with no Svelte compiler and no framework runtime.
+- `import { createWhisper } from 'whisper-i18n'` with no Svelte compiler and no framework runtime.
 - Create one instance per editor; pass loaders; call `t`, `setLocale`, `subscribe`; drop the instance when the editor unmounts.
 - Use the same JSON catalogs and CLI as the Svelte apps.
 - Run its own standalone policy without the library taking over the page.
@@ -100,7 +100,7 @@ PixelDoll and Pixiful will both contain Whisper code, but they must not share la
 
 There are two different editors in this picture. Do not confuse them with the library.
 
-### svelte-whisper's locale editor
+### whisper-i18n's locale editor
 
 - It is already **plain Vite + Svelte 5, without SvelteKit**. There is no router, no SSR, no server and no SvelteKit dependency.
 - The `.svelte-kit/` and `build/` folders that appeared in this checkout were stale artifacts from an older state. They are deleted and ignored in `editor/.gitignore`.
@@ -109,7 +109,7 @@ There are two different editors in this picture. Do not confuse them with the li
 - Prefer `$state`, `$derived`, `$derived.by`, `$effect`, `$props` and `$bindable` over stores and manual subscriptions. Use snippets and `{@render}` instead of slots. Use keyed `{#each}` where identity matters. Keep effects for side effects, not for values that should be derived. Clean up listeners and timers in effect teardown.
 - Use TypeScript in components and plain modules where it adds safety. Follow current Svelte 5 documentation and accessibility best practices rather than older Svelte 4 patterns.
 - Update its Svelte toolchain to the latest stable releases: `svelte`, `@sveltejs/vite-plugin-svelte`, `svelte-check`, `vite` and `typescript`, unless a newer release is knowingly incompatible. Run `svelte-check` and the editor build after the update.
-- It remains a Svelte consumer of the library. After the library split, its imports must point at `svelte-whisper/svelte`, and its typed-key augmentation must still work.
+- It remains a Svelte consumer of the library. After the library split, its imports must point at `whisper-i18n/svelte`, and its typed-key augmentation must still work.
 - Keep the product behavior and the "Declaration Form" visual world in `DESIGN.md`. No redesign. Use `/impeccable` only if the owner asks for a visual change.
 - Keep it small, fast and lazy. Do not add dependencies without a measured reason.
 
@@ -207,7 +207,7 @@ The Svelte adapter must preserve the current public behavior: `t`, `getLocale`, 
 Root is the core. Adapters are explicit subpaths.
 
 ```text
-svelte-whisper/
+whisper-i18n/
   index.js              core
   index.d.ts
   dev-overlay.js        development only, imported by the Svelte adapter
@@ -257,7 +257,7 @@ Rules:
 
 - The `Register` augmentation must continue to type `WhisperKey`.
 - It should live in the core types so every adapter sees the same registered dictionary.
-- Existing `declare module 'svelte-whisper'` augmentation should keep working for core and Svelte adapter users.
+- Existing `declare module 'whisper-i18n'` augmentation should keep working for core and Svelte adapter users.
 - Verify typed keys for core, Svelte, React, Vue and Solid.
 - Keep the untyped fallback: without a registered dictionary, `WhisperKey` is `string`.
 - No generated types. No build step.
@@ -316,8 +316,8 @@ These are not optional examples. They are the three real uses the design must sa
 Local path: `C:\Programming_Files\Shilocity\rg-backpack-planner`
 
 - It uses `t`, `locale`, `$t`, `$locale`, `formatNumber`, `formatPercent`, `detectLocale`, `resetLocale`, `init` and `registerLoader`.
-- Change runtime imports to `svelte-whisper/svelte`.
-- Keep the typed-key augmentation pointing at the core package (`declare module 'svelte-whisper'`), unless review proves a better shared location.
+- Change runtime imports to `whisper-i18n/svelte`.
+- Keep the typed-key augmentation pointing at the core package (`declare module 'whisper-i18n'`), unless review proves a better shared location.
 - Update any code that relied on the package setting `<html lang>`.
 - Preserve its storage key (`prefixKey("locale")`) and detection order.
 - Run `npm run check`, `npm test` and `npm run build`. If it cannot be run, say so explicitly; do not claim verification.
@@ -326,7 +326,7 @@ Local path: `C:\Programming_Files\Shilocity\rg-backpack-planner`
 
 Local path: `C:\Programming_Files\Shilocity\PixelLab\PixelDoll`
 
-- Change runtime imports to `svelte-whisper/svelte`.
+- Change runtime imports to `whisper-i18n/svelte`.
 - Keep its own `pixeldoll.locale`, detection, picker and startup wait.
 - Keep setting its own `<html lang>` if the adapter no longer does it by default. Verify the document language.
 - Add or confirm the path that passes PixelDoll's active locale into the embedded Pixiful editor.
@@ -368,7 +368,7 @@ Required:
 - Size tests for core-only, each adapter, and the all-exports worst case. Update the budget deliberately.
 - Benchmark tests: core lookup, interpolation, plural and formatting stay close to today. Published claims must come from `npm run bench`.
 - Core-only install/build test: no framework packages in the bundle.
-- Consumer builds: svelte-whisper example, editor, rg-backpack-planner, PixelDoll, and a raw TypeScript/JavaScript core fixture equivalent to Pixiful's use.
+- Consumer builds: whisper-i18n example, editor, rg-backpack-planner, PixelDoll, and a raw TypeScript/JavaScript core fixture equivalent to Pixiful's use.
 - Locale editor: stays on Svelte 5, no SvelteKit, latest stable Svelte/Vite toolchain, runes mode enforced, `svelte-check` and build green, typed-key augmentation working, no legacy Svelte syntax.
 - Host + embedded integration: a PixelDoll-like Svelte host with a Pixiful-like core consumer, sharing locale ids but not state.
 - Live local testing: run the example and editor in a browser; run PixelDoll and the raw core fixture; switch locales, reload, fail a loader, check missing keys, check `<html lang>`, check no unused adapter or framework requests, and test the host/embedded pair. Use a free `PE_TEST_PORT_BASE` for Pixiful Playwright runs if they are run.
@@ -444,7 +444,7 @@ Reviewers must not approve by silence. An objection closes only with a fix or ev
 - Current types: `index.d.ts`
 - Tests: `test/`, `type-tests/`
 - Size and benchmark: `scripts/size.js`, `scripts/bench.js`
-- CLI: `bin/svelte-whisper.js`
+- CLI: `bin/whisper-i18n.js`
 - Editor and example: `editor/`, `example/`
 - Consumers: https://github.com/Shilo/rg-backpack-planner, https://github.com/Shilo/PixelDoll, https://github.com/Shilo/pixiful
 - Pixiful localization plan: `C:\Programming_Files\Shilocity\pixiful\docs\project\locale-support.md`

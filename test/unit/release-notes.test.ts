@@ -34,7 +34,8 @@ test("notes group commits by type, drop reverts with what they undo, and link th
       { sha: "6666666ffff", subject: "ci: tidy the workflow", body: "" },
     ],
   });
-  expect(notes).toContain("npm install github:Shilo/pixiful#v0.0.85");
+  expect(notes).toContain("npm install pixiful@0.0.85");
+  expect(notes).toContain("https://cdn.jsdelivr.net/npm/pixiful@0.0.85/dist/index.js");
   expect(notes).toContain("## New\n\n- Add a lasso tool (1111111)");
   expect(notes).toContain("## Improved\n\n- Faster fill (3333333)");
   expect(notes).toContain("## Fixed\n\n- Keep focus after undo (2222222)");

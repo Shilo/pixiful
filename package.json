@@ -1,7 +1,6 @@
 {
   "name": "pixiful",
   "version": "0.0.0",
-  "private": true,
   "description": "Full of pixels, not tools. A fast, minimalist pixel-art editor for the browser that shows only the controls you need, and embeds in any web app as a web component.",
   "keywords": [
     "pixel-art",
@@ -91,7 +90,7 @@
     "size": "node scripts/size-check.mjs",
     "test:all": "npm run typecheck && npm run check:locales && npm test && npm run build && npm run size && npm run test:e2e && npm run test:devices && npm run test:integration",
     "test:devices": "playwright test --config test/devices/playwright.config.ts",
-    "check:locales": "svelte-whisper check --dir src/locales && svelte-whisper check --dir src/locales/ai && svelte-whisper check --dir app/locales --usage app"
+    "check:locales": "whisper-i18n check --dir src/locales && whisper-i18n check --dir src/locales/ai && whisper-i18n check --dir app/locales --usage app"
   },
   "engines": {
     "node": ">=20.19"
@@ -101,9 +100,12 @@
     "@playwright/test": "^1.65.1",
     "@preact/signals-core": "^1.14.5",
     "happy-dom": "^21.0.4",
-    "svelte-whisper": "github:Shilo/svelte-whisper#v3.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.1",
+    "whisper-i18n": "^3.0.1"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

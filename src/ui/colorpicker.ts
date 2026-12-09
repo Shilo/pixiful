@@ -1,5 +1,5 @@
 import { alpha, fromHsv, parseHex, toHex, toHsv, withAlpha, type Color, type Hsv } from "../core/index.js";
-import { formatPercent } from "svelte-whisper";
+import { formatPercent } from "whisper-i18n";
 import { follow, h, setAttr, setProp, setStyle, setText } from "./dom.js";
 import type { T } from "./i18n.js";
 

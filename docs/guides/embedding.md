@@ -4,7 +4,7 @@ Five ways to put Pixiful in your app, from least to most code. Working versions 
 
 ## Updating an embedded editor
 
-Ship Pixiful with your app by pinning a tested [release tag](../project/releasing.md#installing-and-updating-pixiful). Your app owns caching, saving work, and deciding when to load the next build. The package leaves service workers and page reloads to the host. If you load the standalone page in an iframe, its standalone updater is disabled there.
+Ship Pixiful with your app by pinning a tested [release](../project/releasing.md#installing-and-updating-pixiful). Your app owns caching, saving work, and deciding when to load the next build. The package leaves service workers and page reloads to the host. If you load the standalone page in an iframe, its standalone updater is disabled there.
 
 Read `pixifulVersion` or `pixifulVersionDetails` from `pixiful/version` to report the editor build shipped with your app, including in cached copies of your app. This entry imports no other modules, so an About screen can read it before the editor opens. The main `pixiful` entry exports the same values. Without a bundler, use `dist/version.js` from the same package or pinned CDN tag as `dist/index.js`.
 
@@ -255,10 +255,10 @@ The `{ load }` form keeps provider code out of your first load: `load` runs when
 
 ## Packages and deployment
 
-Pixiful is available through GitHub. Each release tag contains the built `dist/` folder. See [releasing](../project/releasing.md#installing-and-updating-pixiful) for source refs, lockfiles and updating.
+Pixiful is on npm as `pixiful`. Each release is also a GitHub tag with the same built `dist/` folder. See [releasing](../project/releasing.md#installing-and-updating-pixiful) for source refs, lockfiles and updating.
 
-- **Bundlers (Vite, webpack, Rollup and others).** Install a release: `npm install github:Shilo/pixiful#vX.Y.Z`. Import `pixiful` for the element and the controller types, and `pixiful/core` for DOM-free code. Lazy chunks resolve relative to the entry, so no copy step or asset configuration is needed.
-- **No build step.** Load a release from the jsDelivr CDN, which serves GitHub tags: `https://cdn.jsdelivr.net/gh/Shilo/pixiful@vX.Y.Z/dist/index.js`. Or serve the package's whole `dist/` folder with relative paths and JavaScript MIME types. The GIF encoder is a lazy chunk with an inline worker. Import `./vendor/pixiful/index.js`, or name it in an import map as `examples/static-site/host.html` does.
+- **Bundlers (Vite, webpack, Rollup and others).** Install a release: `npm install pixiful`. Import `pixiful` for the element and the controller types, and `pixiful/core` for DOM-free code. Lazy chunks resolve relative to the entry, so no copy step or asset configuration is needed.
+- **No build step.** Load a release from the jsDelivr CDN: `https://cdn.jsdelivr.net/npm/pixiful@X.Y.Z/dist/index.js`. Or serve the package's whole `dist/` folder with relative paths and JavaScript MIME types. The GIF encoder is a lazy chunk with an inline worker. Import `./vendor/pixiful/index.js`, or name it in an import map as `examples/static-site/host.html` does.
 - **Local tarball.** `npm pack` in a checkout produces an installable tarball; `scripts/integration.mjs` installs it into fresh example apps.
 
 ## Sizing

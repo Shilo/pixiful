@@ -2,7 +2,7 @@
  * The Main menu and the menu sections it shares: full screen, panels and host commands.
  */
 import { pixifulVersion, pixifulVersionDetails } from "../index.js";
-import { localeName } from "svelte-whisper";
+import { localeName } from "whisper-i18n";
 import { LOCALES, browserLocale, resolveLocale } from "./locales.js";
 import { alt, isMac, mod, shift } from "./dom.js";
 import { icon, type IconName } from "./icons.js";

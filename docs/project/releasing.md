@@ -6,9 +6,9 @@ The [CI workflow](../../.github/workflows/ci.yml) checks pull requests and is re
 
 **Versioning is automatic, as in PixelDoll.** The version is the number of commits that changed what ships, written as major.minor.patch: patch 0–99, minor 0–9, major unbounded, so commit 1,234 is `1.2.34`. Nobody edits a version: `package.json` keeps `0.0.0` in the source, and the workflow stamps the counted version into the release. The list of shipped paths is `releaseInputs` in [`scripts/release-plan.mjs`](../../scripts/release-plan.mjs). Only ever add paths to it, because removing one lowers the count. The count needs the full git history, so the workflow checks out with `fetch-depth: 0`.
 
-CI builds both outputs with the chosen version, then runs the browser suites in parallel. The workflow saves `dist/` and the versioned package files in a new commit whose only parent is the tested source commit. The immutable `vX.Y.Z` tag points to that snapshot, and `main` stays free of build output. npm treats either `prepare` or `build` as a Git-install build trigger, so the snapshot omits both and ships ready to install. To rebuild a tag checkout, run `npm run build:lib` and `npm run build:app` after installing dependencies. Main → Help and the `pixifulVersion` export use the version stamped into the build. Source builds with full Git history show the counted version with a `-dev` suffix. Shallow clones and GitHub source archives show `dev` with the source commit's short SHA. Builds without revision metadata show `dev`.
+CI builds both outputs with the chosen version, then runs the browser suites in parallel. The workflow saves `dist/` and the versioned package files in a new commit whose only parent is the tested source commit. The immutable `vX.Y.Z` tag points to that snapshot, the same snapshot is published to npm as `pixiful@X.Y.Z`, and `main` stays free of build output. npm treats either `prepare` or `build` as a Git-install build trigger, so the snapshot omits both and ships ready to install. To rebuild a tag checkout, run `npm run build:lib` and `npm run build:app` after installing dependencies. Main → Help and the `pixifulVersion` export use the version stamped into the build. Source builds with full Git history show the counted version with a `-dev` suffix. Shallow clones and GitHub source archives show `dev` with the source commit's short SHA. Builds without revision metadata show `dev`.
 
-**Tags are automatic; GitHub Releases are weekly.** Every shipped push that passes the checks gets a `vX.Y.Z` tag and a Pages deploy. Tags notify nobody. The [Release workflow](../../.github/workflows/release.yml) runs every Friday at 15:17 UTC. It publishes a GitHub Release for the newest tag that is live on Pages and newer than the last Release; with nothing new it does nothing. Notes are built from commit subjects since the previous Release, grouped as New (`feat`), Improved (`perf`), Fixed (`fix`) and Other changes; a revert drops itself and the commit it undoes. No API keys are used. To release now, run **Actions → Release → Run workflow** (tick *dry run* to preview the notes). Release numbers skip the versions in between; that is expected. GitHub disables a scheduled workflow after 60 days without repository activity. The schedule lives in its own file so deploys keep working; re-enable **Release** in the Actions tab if that happens.
+**Tags and npm versions are automatic; GitHub Releases are weekly.** Every shipped push that passes the checks gets a `vX.Y.Z` tag, the same version on npm, and a Pages deploy. Tags notify nobody. The [Release workflow](../../.github/workflows/release.yml) runs every Friday at 15:17 UTC. It publishes a GitHub Release for the newest tag that is live on Pages and newer than the last Release; with nothing new it does nothing. Notes are built from commit subjects since the previous Release, grouped as New (`feat`), Improved (`perf`), Fixed (`fix`) and Other changes; a revert drops itself and the commit it undoes. No API keys are used. To release now, run **Actions → Release → Run workflow** (tick *dry run* to preview the notes). Release numbers skip the versions in between; that is expected. GitHub disables a scheduled workflow after 60 days without repository activity. The schedule lives in its own file so deploys keep working; re-enable **Release** in the Actions tab if that happens.
 
 Main runs queue through deployment. If a newer source has already shipped, a late run for an ancestor verifies the source without publishing or rolling back the site. If a run stops after the tag is pushed, rerun its failed jobs or dispatch the workflow on the same `main` revision while it is current. It reuses the existing tag and resumes deploying. Keep published tags fixed. A new Pages deploy can be retried independently while its artifact is available. If GitHub refuses a tag for an older source that changed workflow files, run the workflow for the current `main` revision.
 
@@ -35,30 +35,23 @@ Record each provider as passed, failed (with the error code shown) or skipped (n
 
 ## Installing and updating Pixiful
 
-To pin a version, substitute a version tag for `vX.Y.Z` and commit the resulting dependency manifest and lockfile.
+Install from npm and commit the manifest and lockfile; `npm update pixiful` (or Dependabot and Renovate) moves to newer versions.
 
 ```sh
-npm install github:Shilo/pixiful#vX.Y.Z
+npm install pixiful
 ```
 
-To update to the newest version, resolve its exact tag first (use `releases/latest` instead for the newest announced Release). With the GitHub CLI in a POSIX shell:
-
-```sh
-tag=$(gh api --paginate repos/Shilo/pixiful/tags --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
-npm install "github:Shilo/pixiful#$tag"
-```
-
-Hosts that automatically follow Pixiful releases can resolve the highest version tag once per build and use its exact snapshot in every build and test job. Hosts that intentionally test upstream development can use `npm install github:Shilo/pixiful#main`. Commit `package.json` and `package-lock.json`, and use `npm ci` for repeatable builds. The manifest names `main` and npm records the resolved Git commit SHA in the lockfile. Run `npm update pixiful` to move the lock forward, test the host and commit the refreshed lockfile.
+Hosts that intentionally test upstream development, as PixelDoll does, can use `npm install github:Shilo/pixiful#main`. Commit `package.json` and `package-lock.json`, and use `npm ci` for repeatable builds. The manifest names `main` and npm records the resolved Git commit SHA in the lockfile. Run `npm update pixiful` to move the lock forward, test the host and commit the refreshed lockfile.
 
 Source refs run `prepare` to build the library when `dist/` is missing. Allow time for installing development dependencies and compiling TypeScript. Vite requires Node.js 20.19+ on the 20.x line, or 22.12+. The Pixiful workflow tests on Node.js 24.22.1, which also supports its development and test tools. npm 11.21 can warn about install scripts that are outside `allowScripts`. After reviewing the source, approve `pixiful` with `npm install-scripts approve pixiful` if your install policy requires it. With pnpm 10, allow Pixiful in `onlyBuiltDependencies` in `pnpm-workspace.yaml`, or use `pnpm approve-builds` when prompted. Yarn Berry chooses how to pack Git dependencies from the target lockfile and uses `prepack` as its native packaging hook. Prefer a release tag with Yarn Berry, or verify the source-ref install in your own toolchain.
 
-For a page without a bundler, use the full pinned URL `https://cdn.jsdelivr.net/gh/Shilo/pixiful@vX.Y.Z/dist/index.js`. The editor loads its chunks relative to that URL, and the GIF encoder carries its own inline worker. Use exact tags so CDN caches always point to one immutable set of files.
+For a page without a bundler, use the full pinned URL `https://cdn.jsdelivr.net/npm/pixiful@X.Y.Z/dist/index.js`. The editor loads its chunks relative to that URL, and the GIF encoder carries its own inline worker. Use exact tags so CDN caches always point to one immutable set of files.
 
 ## GitHub Pages setup
 
 1. Verify `pixiful.app` on the owner's GitHub account and configure the apex domain DNS for GitHub Pages. Use the records from [GitHub's custom-domain instructions](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site).
 2. In `Shilo/pixiful`, open **Settings → Pages**. Choose **GitHub Actions** as the source, set the custom domain to `pixiful.app`, and enforce HTTPS after GitHub issues the certificate.
-3. Push and merge the workflow, or dispatch **CI, release and Pages** from `main` after it lands. It uses GitHub's built-in token. If a tag ruleset applies, allow the workflow to create `vX.Y.Z` tags. After the first release, check that the tag and release appear, the domain opens, and npm and jsDelivr can retrieve that tag.
+3. Push and merge the workflow, or dispatch **CI, release and Pages** from `main` after it lands. It uses GitHub's built-in token. If a tag ruleset applies, allow the workflow to create `vX.Y.Z` tags. After the first release, check that the tag and release appear, the domain opens, and npm and jsDelivr serve that version.
 
 The workflow deploys the exact tested `dist-app/` artifact after the library release job succeeds. The relative build paths also support Pages project URLs and other static subpaths.
 
@@ -80,21 +73,10 @@ Cases 2 and 3 stop editing, store the open drawing in IndexedDB recovery (even o
 
 **Tabs stuck on v0.0.82 or older.** Those versions told people to close every Pixiful window, and their worker waited for that. Their page code cannot ask for anything, so the new worker frees them by itself: the first refresh after the new version is deployed still shows the old page, while the browser downloads and activates the new version; the next refresh opens the new version. Save first: those old pages reload without the backup described above.
 
-## Publishing to npm (later)
+## Publishing to npm
 
-**Owner decision (2026-12-03):** install from GitHub release tags for now. Register on npm only when there is a reason: outside developers start embedding Pixiful, someone asks for `npm install pixiful`, or someone else registers a similar name. The [board](https://github.com/users/Shilo/projects/9) tracks it as "Register Pixiful on the npm registry" in Later.
+The release job publishes each new tag's snapshot to npm with trusted publishing (GitHub OIDC): no token is stored, and every version carries provenance. A version already on npm is skipped, so rerunning a failed release resumes with the publish. `package.json` keeps `0.0.0` in the source; only the stamped snapshot is published.
 
-What npm adds over GitHub installs:
-- Search on npmjs.com.
-- Version ranges, so `npm update`, `npm outdated`, Dependabot and Renovate see new versions.
-- The CDN URLs `unpkg.com/pixiful` and `cdn.jsdelivr.net/npm/pixiful`.
-- Holding the short name. `pixiful` was free on 2026-12-03; if someone else takes it, the fallback is `@shilo/pixiful`.
-
-Steps:
-1. Create an npm account with two-factor authentication, then run `npm view pixiful` to confirm the name is still free.
-2. In `package.json`, remove `"private": true`.
-3. Add the publish step to the release workflow, using npm trusted publishing (GitHub OIDC), so no token is stored.
-4. Publish from the same tag the GitHub release uses, so both carry the same version.
-5. Swap the GitHub install lines for `npm install pixiful` in the README, the embedding guide, `public-api.md` and the examples. Keep the GitHub form as an alternative.
+One-time setup, done on 2026-12-09: the owner published the first version by hand, then on npmjs.com set **pixiful → Settings → Trusted publishing** to GitHub Actions, `Shilo/pixiful`, workflow `pages.yml`, and **Publishing access** to "Require two-factor authentication and disallow tokens". Only the workflow can publish.
 
 **Not GitHub Packages.** Its npm registry needs a token even for public packages, and it forces the scoped name `@shilo/pixiful`.
