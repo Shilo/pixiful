@@ -9,15 +9,18 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 
+/** The agent-only .env entries: PixelLab (shared with the sibling apps), OpenAI and Gemini. */
+export type AgentKeyName = "PIXELLAB_API_KEY_AGENT_DEV" | "OPENAI_API_KEY_AGENT_DEV" | "GEMINI_API_KEY_AGENT_DEV";
+
 /** Resolve the agent-only .env entry. Same rules and messages as the sibling apps' `resolveAgentKey`. */
-export function resolveAgentKey(source: string, env: NodeJS.ProcessEnv): string {
-  const value = parseEnv(source).PIXELLAB_API_KEY_AGENT_DEV?.trim() ?? "";
+export function resolveAgentKey(source: string, env: NodeJS.ProcessEnv, name: AgentKeyName = "PIXELLAB_API_KEY_AGENT_DEV"): string {
+  const value = parseEnv(source)[name]?.trim() ?? "";
   if (!value.startsWith("${")) return value;
   // One whole-value reference only, not interpolation, recursion, defaults or shell evaluation.
   const reference = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value);
-  const name = reference?.[1];
-  if (!name) throw new Error("Agent token reference must use ${VARIABLE_NAME}.");
-  const key = Object.hasOwn(env, name) ? env[name]?.trim() : undefined;
+  const ref = reference?.[1];
+  if (!ref) throw new Error("Agent token reference must use ${VARIABLE_NAME}.");
+  const key = Object.hasOwn(env, ref) ? env[ref]?.trim() : undefined;
   if (!key) throw new Error("The referenced agent token environment variable is missing or blank.");
   return key;
 }
@@ -38,7 +41,7 @@ export function agentEnvFile(root = resolve(import.meta.dirname, "../..")): stri
 }
 
 /** The live-test key, or "" when there is no .env or no entry (the suites then skip). A bad reference throws. */
-export function agentKey(): string {
+export function agentKey(name: AgentKeyName = "PIXELLAB_API_KEY_AGENT_DEV"): string {
   const file = agentEnvFile();
-  return existsSync(file) ? resolveAgentKey(readFileSync(file, "utf8"), process.env) : "";
+  return existsSync(file) ? resolveAgentKey(readFileSync(file, "utf8"), process.env, name) : "";
 }
