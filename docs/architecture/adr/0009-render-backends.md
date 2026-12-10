@@ -36,3 +36,11 @@ Status: accepted, 2026-12-06. Supersedes the display parts of [ADR-0003](0003-ca
 The frame source's speculative `layerStack()` hook (and its `LayerStack` type) for GPU layer compositing was removed: nothing used it. It comes back with GPU compositing if that trigger below is met.
 
 **Revisit when** WebGPU is at least 20% faster than WebGL 2 on two real phones, runs in CI and has two clean Safari releases (then it goes back into `auto`, first; on a desktop it was not faster, 15); or when dense 4K many-layer documents become a primary phone use case (then build the exact-display GPU preview in 14 §3).
+
+## Undoing the 9 December 2026 changes
+
+Commits "feat(render): take WebGPU out of auto and defer WebGL 2 on return" and "perf(render): compute the artboard shadow only within 3 sigma of the artboard"; measurements in [18](../../research/stack-refactor/18-before-after.md), section "WebGPU out of `auto`, deferred return to WebGL 2, shadow cut-off".
+
+- **Put WebGPU back into `auto`** (`src/ui/render/backend.ts`, `src/ui/render/lifecycle.ts`): add `"webgpu"` to `AUTO_ORDER` (after `"webgl2"` for the old fallback role, before it to make WebGPU the default); give `wantsWebGPU` its `now` argument back so `auto` returns true when WebGL 2 is not the backend drawing; pass that backend from the two callers in the lifecycle (the constructor and `#wantsWebGPU`); and pass `refuseFallback: preference === "auto"` to `webgpuProvider` again, so `auto` never takes a software adapter. Restore the tests removed with it: "auto: uses WebGPU only when WebGL 2 is refused" (`test/unit/render-lifecycle.test.ts`) and the WebGPU expectations in the two `auto` tests of `test/e2e/render-lifecycle.spec.ts` and `test/e2e/render-backends.spec.ts`. Then update `src/types.ts`, the public API doc, the architecture doc and known issues.
+- **Create WebGL 2 inside the show or return task again** (`src/ui/render/lifecycle.ts`): in `#resume` create the context before `#install` instead of calling `#promoteLater(true)`, and in `#returnToWebGL2` call `#tryGpu()` without the `#hasSpare()` check. Worth it only if the brief Canvas 2D stand-in proves worse than one blocked frame (about 16 ms on the Pixel 8 Pro).
+- **Shadow cut-off** (`src/ui/render/webgl2.ts`, `src/ui/render/webgpu.ts`): remove the `if` around the shadow `mix`. The output is byte-identical either way.
