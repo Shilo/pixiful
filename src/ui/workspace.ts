@@ -16,10 +16,10 @@ import type { HostChrome } from "../host/types.js";
 import { HostChromeControls } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
 import { ANIMATE_PANEL, CLOSE_BAR, endBar, LAYERS_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_KEY, TOOLBARS, PanelRegistration, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
-import { createSidePanel } from "./side-panel.js";
+import { bindHandleDrag, createPanelWindow, lazyHandleDrag, writePanelPrefs } from "./panel-window.js";
 import { createPanelAction } from "./panel-action.js";
 import { standaloneToastLanes, Toast } from "./toast.js";
-import { dock } from "./dock.js";
+import { dock, type Dock } from "./dock.js";
 import { Viewport } from "./viewport.js";
 import { KeyedList } from "./keyed.js";
 import type { HostController } from "../host/controller.js";
@@ -101,7 +101,6 @@ export class Workspace {
     canvas: HTMLCanvasElement;
     notice: HTMLDivElement;
     drawer: HTMLElement;
-    layerActions: HTMLButtonElement;
     layerList: HTMLUListElement;
     layerProps: HTMLDivElement;
     frames: HTMLElement;
@@ -110,7 +109,6 @@ export class Workspace {
     prevFrame: HTMLButtonElement;
     nextFrame: HTMLButtonElement;
     frameDuration: HTMLInputElement;
-    frameActions: HTMLButtonElement;
     playBtn: HTMLButtonElement;
     onionBtn: HTMLButtonElement;
     coords: HTMLSpanElement;
@@ -373,14 +371,18 @@ export class Workspace {
     // Layers panel
     e.layerList = h("ul", { class: "layer-list", "aria-label": l(LAYERS_PANEL.labelKey) });
     e.layerProps = h("div", { class: "layer-props" });
-    const layerActions = e.layerActions = iconBtn("more", l("panels.layerActions"), l("panels.layerActions"), undefined, { "aria-haspopup": "menu" });
-    const drawer = createSidePanel(t, "layers-panel", l(LAYERS_PANEL.labelKey),
-      [actions.newLayer.button, layerActions],
-      e.layerList,
-      e.layerProps,
-    );
+    // Its handle (registerPanel) opens the Layers menu and moves the panel; New layer stays a button.
+    const drawer = createPanelWindow(t, {
+      id: "layers-panel",
+      panel: LAYERS_PANEL.id,
+      label: l(LAYERS_PANEL.labelKey),
+      actions: [actions.newLayer.button],
+      content: [e.layerList, e.layerProps],
+      minimumHeight: () => layersMinimumHeight(),
+    });
     e.drawer = drawer.element;
-    Popovers.bindPopoverButton(this, layerActions, () => LayersPanel.openLayerMenu(this, layerActions));
+    const layersMinimumHeight = () => e.drawer.querySelector("header")!.offsetHeight
+      + Math.max(40, e.layerList.querySelector<HTMLElement>(".layer")?.offsetHeight ?? 0);
 
     // Timeline
     // The timeline renames the button while it plays (frames-panel.ts): a change of language keeps that name.
@@ -397,9 +399,6 @@ export class Workspace {
     // Renders skip the value while it has focus: show the active frame's duration on the way out.
     e.frameDuration.addEventListener("blur", () => this.queueRender(Part.frames));
     const wide = <T extends HTMLElement>(el: T) => (el.classList.add("wide-only"), el);
-    const frameActions = e.frameActions = iconBtn("more", l("panels.frameActions"), l("panels.frameActions"), undefined, { "aria-haspopup": "menu" });
-    frameActions.hidden = true;
-    Popovers.bindPopoverButton(this, frameActions, () => FramesPanel.openFrameMenu(this, frameActions));
     e.prevFrame = actions.previousFrame.button;
     e.nextFrame = actions.nextFrame.button;
     // The active host clip's name (controller.setClips); hidden without clips.
@@ -422,7 +421,6 @@ export class Workspace {
       wide(actions.deleteFrame.button),
       wide(h("span", { class: "sep", "data-requires": "timing" })),
       wide(h("label", { class: "ms", "data-requires": "timing" }, h("span", { class: "sr-only" }, l("panels.duration")), e.frameDuration, "ms")),
-      frameActions,
     );
 
     e.exitMinimalZen = h("button", { type: "button", class: "float exit-zen", hidden: true, onclick: () => this.setZenMode(false) }, l("zen.exit"));
@@ -440,8 +438,7 @@ export class Workspace {
       kind: "side",
       surface: {
         ...drawer,
-        minimumHeight: () => e.drawer.querySelector("header")!.offsetHeight
-          + Math.max(40, e.layerList.querySelector<HTMLElement>(".layer")?.offsetHeight ?? 0),
+        minimumHeight: layersMinimumHeight,
         focusTarget: () => e.layerList.querySelector(".layer.selected .layer-select"),
       },
       changed: (open, user) => {
@@ -455,7 +452,7 @@ export class Workspace {
           LayersPanel.queueLayerReveal(this);
         }
       },
-      menu: () => LayersPanel.layersPanelItems(this),
+      menu: (overflowOnly) => LayersPanel.layersPanelItems(this, overflowOnly),
     });
     this.registerPanel({
       ...ANIMATE_PANEL,
@@ -474,8 +471,10 @@ export class Workspace {
       surface: {
         element: e.frames,
         focusTarget: () => e.frameList.querySelector(".frame-current"),
+        // The handle leads the bar, before the transport, with a divider after it.
+        attachHandle: (handle) => e.frames.prepend(handle, h("span", { class: "sep handle-sep" })),
       },
-      menu: () => FramesPanel.animatePanelItems(this),
+      menu: (overflowOnly) => FramesPanel.animatePanelItems(this, overflowOnly),
     });
     for (const definition of panels) this.registerPanel({ ...definition, kind: "side" });
     this.root.append(style, this.app);
@@ -487,10 +486,27 @@ export class Workspace {
     const panel = new PanelRegistration(definition, () => this.togglePanel(id), this.t);
     this.panels.set(id, panel);
     if (panel.shortcut) this.els.panelsBtn.before(panel.shortcut);
+    if (panel.handle) {
+      const handle = panel.handle;
+      // The drag binding first: it swallows the click that ends a drag before the menu sees it.
+      // Docked on the workspace only: in a launcher or the overflow dock it has no edge to leave.
+      // The drag itself is rare, so its code loads on the first press (panel-drag.ts).
+      const element = surface?.element;
+      bindHandleDrag(handle, lazyHandleDrag(
+        () => panel.docks.length > 1 && !!element?.hasAttribute("data-docked") && !this.zenMode
+          && element.parentElement === this.app,
+        () => import("./panel-drag.js").then((m) => m.panelDrag(this, panel, {
+          bounds: () => Layout.chromeBounds(this),
+          closePopovers: () => { while (this.popover) Popovers.closePopover(this); },
+          refit: () => Layout.refitChrome(this),
+        })),
+      ));
+      Popovers.bindPopoverButton(this, handle, () => MainMenu.openPanelMenu(this, panel, handle));
+    }
     if (surface && panel.chip) {
       const chip = panel.chip;
       surface.element.classList.add("float");
-      surface.element.toggleAttribute("data-artwork-overlay", surface.artwork === "overlay");
+      surface.element.toggleAttribute("data-artwork-overlay", panel.overlay);
       this.els.zoomBar.before(surface.element, chip);
       this.dockablePanels.push({ panel, surface, chip });
       Popovers.bindPopoverButton(this, chip, () => Layout.openPanelChip(this, panel, surface, chip));
@@ -501,6 +517,8 @@ export class Workspace {
   fittedChromeKey = "";
   /** A chrome change arrived mid-stroke or mid-gesture: refit once it ends (the next render). */
   refitPending = false;
+  /** A panel is being dragged or is settling into its dock: the artwork refits once it rests (panel-drag.ts). */
+  panelMoving = false;
   /** Runs before every refit of the artwork to the chrome (the AI bar measures its room there). */
   beforeRefit: (() => void) | null = null;
   /** Asks for a coalesced chrome frame (layout, then refit); set by Layout.observeChrome. */
@@ -1059,6 +1077,28 @@ export class Workspace {
 
   panelVisible(id: string): boolean {
     return this.panels.get(id)?.enabled ?? false;
+  }
+
+  /** Docks a panel to one of its edges, remembers it on this device, and lays out at once. */
+  setPanelDock(id: string, dock: Dock): void {
+    const panel = this.panels.get(id);
+    if (!panel || !panel.docks.includes(dock) || panel.dock === dock) return;
+    panel.dock = dock;
+    writePanelPrefs(id, { dock: dock === panel.docks[0] ? undefined : dock });
+    // Laid out now, so a drop can animate from where the panel was let go to where it settles.
+    this.layoutChrome();
+    this.requestChromeFrame();
+  }
+
+  /** Lets a panel float over the artwork, or keeps the artwork clear of it (remembered on this device). */
+  setPanelOverlay(id: string, overlay: boolean): void {
+    const panel = this.panels.get(id);
+    const surface = panel?.definition.surface;
+    if (!panel || !surface || panel.overlay === overlay) return;
+    panel.overlay = overlay;
+    writePanelPrefs(id, { overlay: overlay === (surface.artwork === "overlay") ? undefined : overlay });
+    // The chrome observer sees the attribute and refits the artwork.
+    surface.element.toggleAttribute("data-artwork-overlay", overlay);
   }
 
   togglePanel(id: string): void {

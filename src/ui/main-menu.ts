@@ -7,7 +7,10 @@ import { LOCALES, browserLocale, resolveLocale } from "./locales.js";
 import { alt, isMac, mod, shift } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
 import type { MenuItem } from "./menu.js";
-import { QUICK_ACTIONS_PANEL, PANELS_MENU_KEY, panelLabel } from "./panels.js";
+import { ANIMATE_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_KEY, panelLabel, type PanelRegistration } from "./panels.js";
+import type { Dock } from "./dock.js";
+import type { MessageKey } from "./i18n.js";
+import * as FramesPanel from "./frames-panel.js";
 import { AI_TOOL, lockEscape } from "./workspace-shared.js";
 import * as LazyDialogs from "./lazy-dialogs.js";
 import * as Popovers from "./popovers.js";
@@ -181,8 +184,47 @@ export function panelMenus(ws: Workspace): MenuItem[] {
     const { icon, menu } = panel.definition;
     const label = panelLabel(ws.t, panel.definition);
     if (!panel.available || !menu) return [];
-    return [{ label, icon, items: menu() }];
+    return [{ label, icon, items: panelMenuItems(ws, panel) }];
   });
+}
+
+const PLACE_KEYS: Record<Dock, { key: MessageKey; icon: IconName }> = {
+  left: { key: "panels.place.left", icon: "panelLeft" },
+  right: { key: "panels.place.right", icon: "panelRight" },
+  top: { key: "panels.place.top", icon: "panelTop" },
+  bottom: { key: "panels.place.bottom", icon: "panelBottom" },
+};
+
+/**
+ * Where the panel sits and how it behaves as a window: its docks, floating over the artwork, and
+ * going back to its default size. The same rows end its handle's menu and its Main submenu.
+ */
+export function panelWindowItems(ws: Workspace, panel: PanelRegistration): MenuItem[] {
+  const { id, surface } = panel.definition;
+  if (!surface) return [];
+  const place: MenuItem[] = (["left", "right", "top", "bottom"] as const)
+    .filter((dock) => panel.docks.length > 1 && panel.docks.includes(dock))
+    .map((dock) => ({ label: ws.t(PLACE_KEYS[dock].key), icon: PLACE_KEYS[dock].icon, checked: panel.dock === dock, run: () => ws.setPanelDock(id, dock) }));
+  const behave: MenuItem[] = [
+    { label: ws.t("panels.floatOverArtwork"), icon: "image", checkbox: () => panel.overlay, run: () => ws.setPanelOverlay(id, !panel.overlay) },
+    ...(surface.sized?.() ? [{ label: ws.t("panels.resetSize"), icon: "fit" as const, run: () => surface.resetSize?.() }] : []),
+  ];
+  return [...place, ...(place.length ? ["sep" as const] : []), ...behave];
+}
+
+/** A panel's commands, then its window rows. `overflowOnly` leaves out what its visible buttons offer. */
+export function panelMenuItems(ws: Workspace, panel: PanelRegistration, overflowOnly = false): MenuItem[] {
+  const own = panel.definition.menu?.(overflowOnly) ?? [];
+  const window = panelWindowItems(ws, panel);
+  return [...own, ...(own.length && window.length ? ["sep" as const] : []), ...window];
+}
+
+/** The menu a panel's handle opens: toward the artwork from the panel's dock. */
+export function openPanelMenu(ws: Workspace, panel: PanelRegistration, handle: HTMLElement): void {
+  const items = panelMenuItems(ws, panel, true);
+  // Layout closes it when the bar's width changes which frame commands it needs (layout.ts).
+  if (panel.definition.id === ANIMATE_PANEL.id) ws.openFrameMenuLabels = FramesPanel.frameMenuLabels(ws);
+  Popovers.menu(ws, handle, items, panel.dock === "bottom" ? "above" : "below");
 }
 
 /** Host rows are refreshed each time the main menu opens. */

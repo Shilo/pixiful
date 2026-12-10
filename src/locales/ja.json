@@ -750,13 +750,22 @@
 		"zoom": "ズーム",
 		"open": "{panel}パネルを開く",
 		"width": "{panel}の幅",
+		"height": "{panel}の高さ",
 		"resize": "{panel}のサイズを変更",
+		"handle": "{panel}メニュー",
+		"handleAbout": "クリックでメニュー、ドラッグで別の辺へ移動",
+		"place": {
+			"left": "左に配置",
+			"right": "右に配置",
+			"top": "上に配置",
+			"bottom": "下に配置"
+		},
+		"floatOverArtwork": "絵の上に重ねる",
+		"resetSize": "サイズをリセット",
 		"layersAbout": "絵を部分ごとに重ねます",
 		"layersCount": {
 			"other": "レイヤー{count}枚 · 絵を部分ごとに重ねます"
 		},
-		"layerActions": "レイヤーの操作",
-		"frameActions": "フレームの操作",
 		"newLayer": "新規レイヤー",
 		"newFrame": "新規フレーム",
 		"duplicateFrame": "フレームを複製",

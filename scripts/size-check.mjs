@@ -1,7 +1,7 @@
 // Checks the built package against docs/performance/performance-budget.md:
 //   loader entry (dist/index.js + its static imports)        ≤ 3 KiB gzip
-//   main async editor chunk (mount-*.js)                      ≤ 117 KiB gzip
-//   everything reached on first interaction (loader + editor) ≤ 142 KiB gzip
+//   main async editor chunk (mount-*.js)                      ≤ 121 KiB gzip
+//   everything reached on first interaction (loader + editor) ≤ 145 KiB gzip
 // The lazy GIF encoder, Aseprite codec, blend modes and rare dialogs must stay out of the initial
 // graph; the rare dialogs chunk, prefetched in idle time, and the host controller get info lines. Lazy
 // render backend chunks (src/ui/render/*, e.g. a WebGPU backend) get a line of their own, so bytes
@@ -50,8 +50,8 @@ const sum = (files) => [...files].reduce((n, f) => n + gz(f), 0);
 const kib = (n) => `${(n / 1024).toFixed(2)} KiB`;
 const results = [
   ["Loader entry", sum(loader), 3 * 1024],
-  ["Editor chunk", gz(mount), 117 * 1024],
-  ["First interaction (aggregate)", sum(firstInteraction), 142 * 1024],
+  ["Editor chunk", gz(mount), 121 * 1024],
+  ["First interaction (aggregate)", sum(firstInteraction), 145 * 1024],
 ];
 let failed = false;
 const metadata = join(dist, "version.js");

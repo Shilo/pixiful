@@ -1,7 +1,8 @@
 import { h, setAttr, setProp } from "./dom.js";
 import { icon, type IconName } from "./icons.js";
 import type { Box } from "./fit.js";
-import type { DockPreference } from "./dock.js";
+import type { Dock, DockPreference } from "./dock.js";
+import { createPanelHandle, readPanelPrefs } from "./panel-window.js";
 import type { MenuItem } from "./menu.js";
 import type { MessageKey, T } from "./i18n.js";
 
@@ -34,13 +35,21 @@ export const TOOLBARS = [
 
 export interface PanelSurface {
   element: HTMLElement;
-  /** Defaults to reserving space. Overlay surfaces still clear other panels and may cover the artwork. */
+  /**
+   * The default for whether the panel floats over the artwork. Reserving (the default) keeps the
+   * artwork clear of it; an overlay still clears other panels. The person can change it per panel.
+   */
   artwork?: "reserve" | "overlay";
-  /** Preferred center along the right dock. Defaults to the top of the lane. */
+  /** Preferred center along a side dock. Defaults to the top of the lane. */
   align?: (bounds: Box) => number;
   minimumHeight?: () => number;
   syncResizeHandle?: () => void;
   focusTarget?: () => HTMLElement | null;
+  /** Where the panel's handle goes. Defaults to the start of the panel. */
+  attachHandle?: (handle: HTMLButtonElement) => void;
+  /** A resizable window: whether the person resized it, and going back to its default size. */
+  sized?: () => boolean;
+  resetSize?: () => void;
 }
 
 interface PanelInfo {
@@ -53,7 +62,16 @@ interface PanelInfo {
   defaultVisible?: boolean;
   available?: () => boolean;
   changed?: (enabled: boolean, user: boolean) => void;
-  menu?: () => MenuItem[];
+  /**
+   * The panel's commands. `overflowOnly` asks for those its own visible buttons do not already
+   * offer (its handle's menu); the Main menu asks for all of them.
+   */
+  menu?: (overflowOnly?: boolean) => MenuItem[];
+  /**
+   * The edges the panel can be dragged to, its default first. Side panels default to right then
+   * left; Animate to bottom then top.
+   */
+  docks?: readonly Dock[];
 }
 
 /** Standalone panels can be registered when constructing the internal workspace. */
@@ -76,11 +94,13 @@ export function panelLabel(t: T, definition: Pick<PanelInfo, "labelKey" | "label
   return definition.labelKey ? t(definition.labelKey) : definition.label ?? "";
 }
 
-export function sidePanelLauncherDocks(bounds: Box): readonly DockPreference[] {
+/** A side panel's launcher stays on the panel's side: down that edge, then at that end of the top and bottom rows. */
+export function sidePanelLauncherDocks(bounds: Box, side: "left" | "right" = "right"): readonly DockPreference[] {
+  const end = side === "left" ? bounds.x0 : bounds.x1;
   return [
-    { edge: "right", alignment: bounds.y0 },
-    { edge: "top", alignment: bounds.x1 },
-    { edge: "bottom", alignment: bounds.x1 },
+    { edge: side, alignment: bounds.y0 },
+    { edge: "top", alignment: end },
+    { edge: "bottom", alignment: end },
   ];
 }
 
@@ -89,11 +109,28 @@ export class PanelRegistration {
   private wasAvailable?: boolean;
   readonly shortcut?: HTMLButtonElement;
   readonly chip?: HTMLButtonElement;
+  /** Its icon: opens the panel's menu, and drags the panel to another dock. Every panel with a menu has one. */
+  readonly handle?: HTMLButtonElement;
+  /** The edges the panel can dock to, its default first. */
+  readonly docks: readonly Dock[];
+  /** The edge it docks to now. */
+  dock: Dock;
+  /** Whether it floats over the artwork rather than keeping the artwork clear of it. */
+  overlay: boolean;
 
   constructor(readonly definition: WorkspacePanel, toggle: () => void, t: T) {
     const { id, icon: glyph, defaultVisible, surface } = definition;
     // Built once: the name follows the language.
     const label = () => panelLabel(t, definition);
+    this.docks = definition.docks ?? (definition.kind === "side" ? ["right", "left"] : definition.kind === "animate" ? ["bottom", "top"] : []);
+    const prefs = surface ? readPanelPrefs(id) : {};
+    this.dock = prefs.dock && this.docks.includes(prefs.dock) ? prefs.dock : this.docks[0] ?? "right";
+    this.overlay = prefs.overlay ?? surface?.artwork === "overlay";
+    if (surface && definition.menu) {
+      this.handle = createPanelHandle(t, label, glyph);
+      if (surface.attachHandle) surface.attachHandle(this.handle);
+      else surface.element.prepend(this.handle);
+    }
     this.enabled = !!defaultVisible;
     if (!defaultVisible) {
       this.shortcut = h("button", { type: "button", class: "icon panel-shortcut", "data-panel-shortcut": id,

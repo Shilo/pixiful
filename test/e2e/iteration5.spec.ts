@@ -91,11 +91,11 @@ test.describe("iteration 5", () => {
     expect(px[1]).toBe(false);
   });
 
-  test("research: layer opacity is reachable from Layer actions", async ({ page }) => {
+  test("research: layer opacity is reachable from the Layers menu", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
     await editor.getByRole("button", { name: "Layers", exact: true }).click();
-    await editor.getByRole("button", { name: "Layer actions", exact: true }).click();
+    await editor.getByRole("button", { name: "Layers menu", exact: true }).click();
     await editor.getByRole("menuitem", { name: "Opacity…", exact: true }).click();
     await expect(shadow(page).locator("dialog[open] input[aria-label='Layer opacity']")).toBeVisible();
     await shadow(page).locator("dialog[open] input[aria-label='Layer opacity']").fill("40");

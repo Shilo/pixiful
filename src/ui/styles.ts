@@ -487,6 +487,8 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   --pixiful-panel-effective-w: var(--pixiful-panel-width, var(--pixiful-panel-fit-w, var(--pixiful-panel-preferred-w)));
   right: var(--pixiful-edge-r); top: calc(var(--pixiful-edge-t) + var(--pixiful-gap) + var(--pixiful-ctl) + 12px);
   width: var(--pixiful-panel-effective-w);
+  /* A height the person dragged to; otherwise the content's. The layout's max-height still caps it. */
+  height: var(--pixiful-panel-height, auto);
   min-width: var(--pixiful-panel-min-w, var(--pixiful-layer-min-w)); max-width: min(var(--pixiful-panel-max-w, 480px), 50cqw);
   max-height: calc(100% - (var(--pixiful-gap) * 4 + var(--pixiful-ctl) * 2 + 20px));
   display: flex; flex-direction: column; overflow: hidden;
@@ -495,24 +497,67 @@ input[type="range"] { accent-color: var(--pixiful-accent); width: 120px; height:
   -webkit-backdrop-filter: none; backdrop-filter: none;
   animation: pe-fade var(--pixiful-dur) var(--pixiful-spring);
 }
-.panel-resize {
-  position: absolute; inset: 12px auto 12px 0; width: 8px; z-index: 1;
-  display: grid; place-items: center; cursor: ew-resize; touch-action: none; outline-offset: -2px;
-}
+.panel[data-dock-edge="left"] { right: auto; left: var(--pixiful-edge-l); }
+/* Resize edges: only those facing away from the dock show, on the workspace (data-resize-edges, panel-window.ts). */
+.panel-resize, .panel-resize-corner { position: absolute; z-index: 1; display: none; touch-action: none; }
+.panel-resize { place-items: center; outline-offset: -2px; --pixiful-edge-hit: 8px; }
+.panel-resize:is([data-edge="left"], [data-edge="right"]) { inset-block: 12px; width: var(--pixiful-edge-hit); cursor: ew-resize; }
+.panel-resize[data-edge="left"] { left: 0; }
+.panel-resize[data-edge="right"] { right: 0; }
+/* The bottom edge is thinner: the opacity slider sits just above it. */
+.panel-resize:is([data-edge="top"], [data-edge="bottom"]) { inset-inline: 16px; height: 6px; cursor: ns-resize; }
+.panel-resize[data-edge="top"] { top: 0; }
+.panel-resize[data-edge="bottom"] { bottom: 0; }
 .panel-resize::after { content: ""; width: 2px; height: 24px; border-radius: 999px; background: var(--pixiful-label-3); }
+.panel-resize:is([data-edge="top"], [data-edge="bottom"])::after { width: 24px; height: 2px; }
 .panel-resize:is(:hover, :focus-visible, .resizing)::after { background: var(--pixiful-accent); }
+:where(.app > .panel[data-resize-edges~="left"]) > .panel-resize[data-edge="left"],
+:where(.app > .panel[data-resize-edges~="right"]) > .panel-resize[data-edge="right"],
+:where(.app > .panel[data-resize-edges~="top"]) > .panel-resize[data-edge="top"],
+:where(.app > .panel[data-resize-edges~="bottom"]) > .panel-resize[data-edge="bottom"] { display: var(--pixiful-resize-display, grid); }
+.panel-resize-corner { width: 14px; height: 14px; }
+.panel-resize-corner[data-edge="top-left"] { top: 0; left: 0; cursor: nwse-resize; }
+.panel-resize-corner[data-edge="top-right"] { top: 0; right: 0; cursor: nesw-resize; }
+.panel-resize-corner[data-edge="bottom-left"] { bottom: 0; left: 0; cursor: nesw-resize; }
+.panel-resize-corner[data-edge="bottom-right"] { bottom: 0; right: 0; cursor: nwse-resize; }
+:where(.app > .panel[data-resize-edges~="left"][data-resize-edges~="bottom"]) > .panel-resize-corner[data-edge="bottom-left"],
+:where(.app > .panel[data-resize-edges~="right"][data-resize-edges~="bottom"]) > .panel-resize-corner[data-edge="bottom-right"],
+:where(.app > .panel[data-resize-edges~="left"][data-resize-edges~="top"]) > .panel-resize-corner[data-edge="top-left"],
+:where(.app > .panel[data-resize-edges~="right"][data-resize-edges~="top"]) > .panel-resize-corner[data-edge="top-right"] { display: var(--pixiful-resize-display, block); }
+/* While resizing, the grabbed cursor holds over the whole editor, and text is not selected. */
+.panel[data-resizing] { user-select: none; }
 @media (hover: hover) and (pointer: fine) {
   .panel:not(:hover) .panel-resize:not(:focus-visible, .resizing)::after { opacity: 0; }
 }
 @media (pointer: coarse) {
   .panel { --pixiful-layer-min-w: calc(3 * var(--pixiful-ctl) + 42px); }
-  .panel-resize { width: 14px; }
+  .panel-resize { --pixiful-edge-hit: 14px; }
+  .panel-resize-corner { width: 22px; height: 22px; }
 }
 @keyframes pe-grow { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
 /* The header is a bar: as tall as every bar, its buttons the same distance from the edge. */
-.panel header { display: flex; align-items: center; gap: 2px; flex: none; height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px 0 14px; }
-.panel h2 { flex: 1; margin: 0; font-size: 13px; font-weight: 600; }
+.panel header { display: flex; align-items: center; gap: 2px; flex: none; height: calc(var(--pixiful-ctl) + 12px); padding: 0 6px 0 6px; }
+.panel h2 { flex: 1; display: flex; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; }
 .panel header button { border-radius: 999px; }
+/*
+ * A panel's handle: its icon and name, the menu chevron, and the grip for moving it. It reads as
+ * the panel's title; a hover shows it is a button, and the grab cursor that it moves.
+ */
+button.panel-handle {
+  min-width: 0; gap: 6px; padding-inline: 8px 6px; border-radius: 999px;
+  font: inherit; font-weight: 600; cursor: grab; touch-action: none;
+}
+.panel-handle .dropdown-content { gap: 6px; }
+.panel-handle-icon { display: inline-flex; flex: none; color: var(--pixiful-label-2); }
+.panel-handle-icon svg.icon { width: 17px; height: 17px; }
+.panel-handle-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.panel-handle[aria-expanded="true"] { background: var(--pixiful-fill); }
+.panel-handle[aria-expanded="true"] .panel-handle-icon { color: var(--pixiful-label); }
+/* In a bar the icon stands alone. */
+.timeline > .panel-handle { padding-inline: 6px 4px; }
+.timeline > .panel-handle .panel-handle-label { display: none; }
+/* In a launcher, the overflow dock or zen mode a panel stays where it is: no grab cursor. */
+:is(.dock-overflow, .panel-chip-content) .panel-handle, .app.zen-mode .panel-handle { cursor: pointer; }
 .panel footer { display: flex; align-items: center; gap: 2px; padding: 6px 8px 8px; border-top: 0.5px solid var(--pixiful-separator); }
 .panel footer .grow { flex: 1; }
 @keyframes pe-in { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
@@ -1059,9 +1104,10 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
 }
 .app > .zoombar[data-docked] { width: max-content; }
 .app > .panel[data-docked] {
-  left: auto; right: var(--pixiful-edge-r);
+  left: auto; right: var(--pixiful-dock-r, var(--pixiful-edge-r));
   width: var(--pixiful-panel-effective-w);
 }
+.app > .panel[data-docked][data-dock-edge="left"] { left: var(--pixiful-dock-x); right: auto; }
 .app > .panel[data-docked] .layer-list { min-height: 0; }
 .app > .panel:not([data-docked]) { max-height: none; }
 .dock-overflow {
@@ -1075,19 +1121,19 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
   max-width: 100%; flex: none;
 }
 .dock-overflow > .palette { width: max-content; }
-.dock-overflow > .panel { width: min(100%, var(--pixiful-panel-effective-w)); max-height: none; min-width: 0; }
-.dock-overflow .panel-resize { display: none; }
+.dock-overflow > .panel { width: min(100%, var(--pixiful-panel-effective-w)); height: auto; max-height: none; min-width: 0; }
+.dock-overflow :is(.panel-resize, .panel-resize-corner) { display: none; }
 .panel-chip-content > .float {
   position: relative; inset: auto; translate: none; transform: none;
   max-height: none; max-width: min(100%, calc(100cqw - 32px)); margin: 0;
 }
 /* An inline-size container has no intrinsic content width in a shrink-to-fit popover. */
-.panel-chip-content > .panel { width: var(--pixiful-panel-effective-w); min-width: 0; }
+.panel-chip-content > .panel { width: var(--pixiful-panel-effective-w); height: auto; min-width: 0; }
 /* Subtract the popover's padding and border so Layers owns the scroll. */
 .panel-chip-content > #layers-panel { max-height: calc(var(--pixiful-panel-pop-max-height) - 14px); }
 .panel-chip-content .layer-list { min-height: 0; }
 .panel-chip-content > .timeline { height: auto; min-height: calc(var(--pixiful-ctl) + 12px); }
-.panel-chip-content .panel-resize { display: none; }
+.panel-chip-content :is(.panel-resize, .panel-resize-corner) { display: none; }
 .tools-pop { display: grid; grid-template-columns: repeat(4, var(--pixiful-tool)); gap: 4px; padding: 6px; }
 .tools-pop button { width: var(--pixiful-tool); height: var(--pixiful-tool); border-radius: 50%; }
 .tools-pop button[aria-pressed="true"] { background: var(--pixiful-accent-fill); color: var(--pixiful-on-accent); }
@@ -1152,8 +1198,9 @@ button.toggle svg { width: 18px; height: 18px; }
     min-width: min(var(--pixiful-panel-min-w, var(--pixiful-layer-min-w)), var(--pixiful-sheet-w)); max-width: var(--pixiful-sheet-w);
     max-height: calc(100% - (var(--pixiful-gap) * 5 + var(--pixiful-ctl) * 2 + var(--pixiful-tool) + 30px));
   }
-  .panel-resize { display: none; }
-  @media (pointer: coarse) { .panel-resize { display: grid; } }
+  /* Narrow hosts: the panel is a sheet that resizes only by touch. */
+  .panel { --pixiful-resize-display: none; }
+  @media (pointer: coarse) { .panel { --pixiful-resize-display: grid; } }
   .timeline {
     /* Never wider than the host: a long filmstrip scrolls inside it. */
     left: var(--pixiful-gap); right: var(--pixiful-gap); transform: none; max-width: calc(100% - 2 * var(--pixiful-gap)); z-index: 4;

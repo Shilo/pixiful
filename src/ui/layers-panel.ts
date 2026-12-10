@@ -47,6 +47,13 @@ export function renderLayers(ws: Workspace): void {
   const key = JSON.stringify([doc.width, doc.height, structural, editable, rename]);
   let rows = ws.layerRows;
   if (key !== ws.lastLayersKey || !rows) {
+    // What the host allows changed: an open Layers menu would offer commands that no longer apply.
+    const handle = ws.panels.get(LAYERS_PANEL.id)?.handle;
+    if (rows && handle && ws.popoverAnchor === handle) {
+      const menuFocused = ws.popover?.contains(ws.root.activeElement);
+      Popovers.closePopover(ws);
+      if (menuFocused) handle.focus({ preventScroll: true });
+    }
     ws.lastLayersKey = key;
     // Keep keyboard focus on the same control across the rebuild.
     const focused = ws.root.activeElement as HTMLElement | null;
@@ -78,12 +85,6 @@ export function renderLayers(ws: Workspace): void {
   if (ws.lastActiveLayerId !== ed.activeLayerId) {
     ws.lastActiveLayerId = ed.activeLayerId;
     queueLayerReveal(ws);
-  }
-  setProp(e.layerActions, "hidden", !structural && !editable);
-  if (e.layerActions.hidden && ws.popoverAnchor === e.layerActions) {
-    const menuFocused = ws.popover?.contains(ws.root.activeElement);
-    Popovers.closePopover(ws);
-    if (menuFocused) target?.querySelector<HTMLElement>(".layer-select")?.focus({ preventScroll: true });
   }
   // Opacity of the active layer: mounted once, updated in place so a
   // keyboard or pointer adjustment never loses focus mid-gesture.
@@ -339,11 +340,6 @@ export function toggleLayerLocked(ws: Workspace, layerId: string): void {
   const { doc } = ws.editor;
   const current = doc.layer(layerId);
   if (current) doc.updateLayer(current.id, { locked: !current.locked }, current.locked ? "Unlock layer" : "Lock layer");
-}
-
-export function openLayerMenu(ws: Workspace, anchor: HTMLElement): void {
-  const items = layersPanelItems(ws, true);
-  if (items.length) Popovers.menu(ws, anchor, items);
 }
 
 export function renameActiveLayerFromMenu(ws: Workspace): void {

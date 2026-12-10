@@ -227,13 +227,6 @@ export function frameMenuLabels(ws: Workspace, items = frameMenuItems(ws)): stri
   return items.map((item) => typeof item === "string" ? item : "label" in item ? item.label : item.note).join("|");
 }
 
-export function openFrameMenu(ws: Workspace, anchor: HTMLElement): void {
-  const items = frameMenuItems(ws);
-  if (!items.length) return;
-  ws.openFrameMenuLabels = frameMenuLabels(ws, items);
-  Popovers.menu(ws, anchor, items, "above");
-}
-
 export function openDurationDialog(ws: Workspace): void {
   const f = ws.editor.doc.frame(ws.editor.activeFrameId);
   if (!f) return;

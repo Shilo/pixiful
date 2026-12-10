@@ -273,3 +273,30 @@ test("a host chrome change during a stroke lays out the chrome when the stroke e
   expect(result.during).toBe(0);
   expect(result.after).toBeGreaterThan(0);
 });
+
+test("a registered panel gets the shared handle, docks and resize edges from registration alone", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/panel-probe.html");
+  const editor = shadow(page);
+  await expect(editor).toHaveAttribute("data-ready", "");
+  await editor.getByRole("button", { name: "Inspector", exact: true }).click();
+  const panel = editor.getByRole("complementary", { name: "Inspector" });
+  await expect(panel).toHaveAttribute("data-docked", "");
+  // Its menu (from `menu`) and the window rows every panel shares.
+  const handle = panel.getByRole("button", { name: "Inspector menu" });
+  await handle.click();
+  const menu = editor.getByRole("menu", { name: "Inspector menu" });
+  await expect(menu.getByRole("menuitem", { name: "Clear note" })).toBeVisible();
+  await expect(menu.getByRole("menuitemradio", { name: "Place on the right" })).toHaveAttribute("aria-checked", "true");
+  await menu.getByRole("menuitemradio", { name: "Place on the left" }).click();
+  await expect(panel).toHaveAttribute("data-dock-edge", "left");
+  await expect(panel.getByRole("separator", { name: "Inspector width" })).toBeVisible();
+  await expect(panel.getByRole("separator", { name: "Inspector height" })).toBeVisible();
+  // Kept under the panel's own id, apart from Layers.
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("pixiful-panels") ?? "{}"));
+  expect(saved).toEqual({ inspector: { dock: "left" } });
+  expect(errors).toEqual([]);
+});

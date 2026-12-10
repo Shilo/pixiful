@@ -750,13 +750,22 @@
 		"zoom": "Zoom",
 		"open": "Buka panel {panel}",
 		"width": "Lebar {panel}",
+		"height": "Tinggi {panel}",
 		"resize": "Ubah ukuran {panel}",
+		"handle": "Menu {panel}",
+		"handleAbout": "Klik untuk menunya, atau seret ke sisi lain",
+		"place": {
+			"left": "Letakkan di kiri",
+			"right": "Letakkan di kanan",
+			"top": "Letakkan di atas",
+			"bottom": "Letakkan di bawah"
+		},
+		"floatOverArtwork": "Mengambang di atas gambar",
+		"resetSize": "Atur ulang ukuran",
 		"layersAbout": "Tumpuk bagian-bagian gambar Anda",
 		"layersCount": {
 			"other": "{count} lapisan · tumpuk bagian-bagian gambar Anda"
 		},
-		"layerActions": "Tindakan lapisan",
-		"frameActions": "Tindakan frame",
 		"newLayer": "Lapisan baru",
 		"newFrame": "Frame baru",
 		"duplicateFrame": "Duplikatkan frame",

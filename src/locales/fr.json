@@ -765,14 +765,23 @@
 		"zoom": "Zoom",
 		"open": "Ouvrir le panneau {panel}",
 		"width": "Largeur du panneau {panel}",
+		"height": "Hauteur du panneau {panel}",
 		"resize": "Redimensionner le panneau {panel}",
+		"handle": "Menu du panneau {panel}",
+		"handleAbout": "Cliquez pour son menu, ou faites-le glisser vers un autre côté",
+		"place": {
+			"left": "Placer à gauche",
+			"right": "Placer à droite",
+			"top": "Placer en haut",
+			"bottom": "Placer en bas"
+		},
+		"floatOverArtwork": "Flotter au-dessus du dessin",
+		"resetSize": "Réinitialiser la taille",
 		"layersAbout": "Empiler les parties de votre dessin",
 		"layersCount": {
 			"one": "{count} calque · empiler les parties de votre dessin",
 			"other": "{count} calques · empiler les parties de votre dessin"
 		},
-		"layerActions": "Actions du calque",
-		"frameActions": "Actions de l’image",
 		"newLayer": "Nouveau calque",
 		"newFrame": "Nouvelle image",
 		"duplicateFrame": "Dupliquer l’image",

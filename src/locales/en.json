@@ -765,14 +765,23 @@
 		"zoom": "Zoom",
 		"open": "Open {panel} panel",
 		"width": "{panel} width",
+		"height": "{panel} height",
 		"resize": "Resize {panel}",
+		"handle": "{panel} menu",
+		"handleAbout": "Click for its menu, or drag it to another side",
+		"place": {
+			"left": "Place on the left",
+			"right": "Place on the right",
+			"top": "Place at the top",
+			"bottom": "Place at the bottom"
+		},
+		"floatOverArtwork": "Float over artwork",
+		"resetSize": "Reset size",
 		"layersAbout": "Stack parts of your drawing",
 		"layersCount": {
 			"one": "{count} layer · stack parts of your drawing",
 			"other": "{count} layers · stack parts of your drawing"
 		},
-		"layerActions": "Layer actions",
-		"frameActions": "Frame actions",
 		"newLayer": "New layer",
 		"newFrame": "New frame",
 		"duplicateFrame": "Duplicate frame",

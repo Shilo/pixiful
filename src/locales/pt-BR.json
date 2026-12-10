@@ -765,14 +765,23 @@
 		"zoom": "Zoom",
 		"open": "Abrir painel {panel}",
 		"width": "Largura de {panel}",
+		"height": "Altura de {panel}",
 		"resize": "Redimensionar {panel}",
+		"handle": "Menu de {panel}",
+		"handleAbout": "Clique para ver o menu ou arraste para outro lado",
+		"place": {
+			"left": "Colocar à esquerda",
+			"right": "Colocar à direita",
+			"top": "Colocar em cima",
+			"bottom": "Colocar embaixo"
+		},
+		"floatOverArtwork": "Flutuar sobre o desenho",
+		"resetSize": "Redefinir tamanho",
 		"layersAbout": "Empilhe partes do seu desenho",
 		"layersCount": {
 			"one": "{count} camada · empilhe partes do seu desenho",
 			"other": "{count} camadas · empilhe partes do seu desenho"
 		},
-		"layerActions": "Ações da camada",
-		"frameActions": "Ações do quadro",
 		"newLayer": "Nova camada",
 		"newFrame": "Novo quadro",
 		"duplicateFrame": "Duplicar quadro",

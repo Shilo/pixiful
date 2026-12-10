@@ -6,7 +6,7 @@ import { h, setData, setProp, setStyle } from "./dom.js";
 import { ANIMATE_PANEL, LAYERS_PANEL, PanelRegistration, movePanel, panelLabel, sidePanelLauncherDocks, type PanelSurface } from "./panels.js";
 import { findSafeArea, fitScale, MIN_ART, type Box, type FitRoom } from "./fit.js";
 import { placeToast } from "./toast.js";
-import { dock, dockInOrder, dockScrollable, padded } from "./dock.js";
+import { dock, dockInOrder, dockInward, dockScrollable, padded } from "./dock.js";
 import { TOOLS, popoverFocusables } from "./workspace-shared.js";
 import * as Popovers from "./popovers.js";
 import * as Status from "./status.js";
@@ -110,8 +110,9 @@ export function observeChrome(ws: Workspace): void {
 
 export function refitChrome(ws: Workspace): void {
   ws.beforeRefit?.();
-  // Never move the artwork under a pointer that is drawing or selecting (a selection shows its actions).
-  if (ws.editor.stroking || ws.viewport.gestureActive) {
+  // Never move the artwork under a pointer that is drawing or selecting (a selection shows its actions),
+  // nor fit it around a panel that is being dragged or is still settling into its dock.
+  if (ws.editor.stroking || ws.viewport.gestureActive || ws.panelMoving) {
     ws.refitPending = true;
     return;
   }
@@ -291,7 +292,6 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
   const room: FitRoom = { bounds, obstacles: [] };
   const placed = new Map<HTMLElement, Box>();
   const panelMaxHeights = new Map<HTMLElement, number>();
-  const syncFrameActions = () => setProp(e.frameActions, "hidden", !ws.timelineShown || !FramesPanel.frameMenuItems(ws).length);
   const add = (el: HTMLElement, box: Box | null) => {
     if (!box) return false;
     placed.set(el, box);
@@ -307,7 +307,8 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
   // Keep Animate's transport and host controls inline while standalone panels can use their launchers.
   const launcherCandidates = ws.dockablePanels.filter(({ panel, surface }) => visible(surface.element) && panel.canUseLauncher)
     .sort((a, b) => Number(a.panel.definition.kind === "animate") - Number(b.panel.definition.kind === "animate"));
-  const animateChip = ws.panels.get(ANIMATE_PANEL.id)!.chip!;
+  const animatePanel = ws.panels.get(ANIMATE_PANEL.id)!;
+  const animateChip = animatePanel.chip!;
   let feasible = false;
   let foldZoom = false;
   for (let i = 0; i <= fallbacks.length + launcherCandidates.length; i++) {
@@ -320,14 +321,12 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
     for (const cls of fallbacks) app.classList.toggle(cls, variant.includes(cls));
     const toolsSmall = variant.includes("tools-collapsed");
     const colorsSmall = variant.includes("short");
-    syncFrameActions();
-    if (e.frames.scrollWidth > e.frames.clientWidth + 1) {
-      app.classList.toggle("tl-compact", true);
-      syncFrameActions();
-    }
+    if (e.frames.scrollWidth > e.frames.clientWidth + 1) app.classList.toggle("tl-compact", true);
     const palette = visible(e.palette);
     const rail = visible(e.rail);
-    const animate = visible(e.frames);
+    // Animate placed at the top docks there after the bottom rows; at the bottom it shares a row with Colors.
+    const animateTop = animatePanel.dock === "top" && visible(e.frames);
+    const animate = visible(e.frames) && !animateTop;
     // Launchers are measured even before they take the place of a docked panel.
     const frames = chips.includes(animateChip) ? animateChip : e.frames;
     let ok = true;
@@ -362,17 +361,13 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
         // compacting the timeline and letting the swatch strip scroll.
         const wasCompact = app.classList.contains("tl-compact");
         app.classList.add("tl-compact");
-        syncFrameActions();
         tw = size(frames);
         const width = Math.min(pw.width, bounds.x1 - bounds.x0 - separation - tw.width);
         if (width >= pw.width * 0.7) {
           group = dock(room, { width: width + separation + tw.width, height: Math.max(tw.height, pw.height) }, "bottom", mid);
           if (group) pw = { ...pw, width };
         }
-        if (!group && !wasCompact) {
-          app.classList.remove("tl-compact");
-          syncFrameActions();
-        }
+        if (!group && !wasCompact) app.classList.remove("tl-compact");
       }
       if (group) {
         add(e.palette, { x0: group.x0, x1: group.x0 + pw.width, y0: group.y1 - pw.height, y1: group.y1 });
@@ -454,19 +449,32 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
         }
       }
     }
+    if (animateTop) {
+      // Below the top bars when the top row has no room for the strip.
+      const at = dockInward(room, size(frames), "top", mid);
+      ok = add(frames, at) && ok;
+    }
+    // Zen mode reveals Animate from the top when it docks there, and from its shape otherwise.
+    setData(e.frames, "dockEdge", animateTop ? "top" : undefined);
+    setData(animateChip, "dockEdge", animateTop ? "top" : undefined);
+    // A tool rail docked down the left side keeps a side panel on that side beside it.
+    const railBox = placed.get(e.rail);
+    const railLeft = railBox && railBox.x0 <= bounds.x0 + 1 && railBox.y1 - railBox.y0 > railBox.x1 - railBox.x0
+      ? railBox.x1 + gap : undefined;
     for (const { panel, surface, chip } of ws.dockablePanels) {
       if (panel.definition.kind !== "side" || !visible(surface.element)) continue;
+      const edge = panel.dock === "left" ? "left" : "right";
       if (chips.includes(chip)) {
-        ok = add(chip, dockInOrder(room, size(chip), sidePanelLauncherDocks(bounds))) && ok;
+        ok = add(chip, dockInOrder(room, size(chip), sidePanelLauncherDocks(bounds, edge))) && ok;
         continue;
       }
       const dims = size(surface.element);
       const minimum = surface.minimumHeight?.() ?? dims.height;
-      const docked = dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0);
+      const docked = dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0, edge, edge === "left" ? railLeft : undefined);
       if (docked) panelMaxHeights.set(surface.element, docked.maxHeight);
-      // Side panels live in the right lane whatever their shape (zen mode reveals them from there).
-      // Only zen mode reads the lane, of the groups on screen, so it is never cleared.
-      setData(surface.element, "dockEdge", "right");
+      // Side panels live in their side's lane whatever their shape (zen mode reveals them from there,
+      // and their resize edges face away from it). It is never cleared: only the groups on screen are read.
+      setData(surface.element, "dockEdge", edge);
       ok = add(surface.element, docked?.rect ?? null) && ok;
     }
     feasible = ok;
@@ -496,7 +504,11 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
     panel.style.setProperty("--pixiful-dock-y", rect.y0 + "px");
     panel.style.setProperty("--pixiful-dock-width", (rect.x1 - rect.x0) + "px");
     const maxHeight = panelMaxHeights.get(panel);
-    if (maxHeight !== undefined) panel.style.maxHeight = `${maxHeight}px`;
+    if (maxHeight !== undefined) {
+      panel.style.maxHeight = `${maxHeight}px`;
+      // A side panel keeps its outer edge still while it is resized: the right one anchors on the right.
+      panel.style.setProperty("--pixiful-dock-r", (app.clientWidth - rect.x1) + "px");
+    }
   }
   for (const { panel, surface, chip } of ws.dockablePanels) {
     syncPanelChip(ws, surface, chip, placed.has(chip));
@@ -719,12 +731,15 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   if (layersUsedLauncher && !e.drawer.hasAttribute("data-launcher")) LayersPanel.queueLayerReveal(ws);
   e.frameList.scrollLeft = frameScroll;
   e.quick.scrollLeft = paletteScroll;
-  if (ws.popoverAnchor === e.frameActions) {
+  // The Animate menu leaves out what the bar shows: a new width can change that, so it closes.
+  const animate = ws.panels.get(ANIMATE_PANEL.id)!;
+  const animateHandle = animate.handle!;
+  if (ws.popoverAnchor === animateHandle) {
     const labels = FramesPanel.frameMenuLabels(ws);
-    if (e.frameActions.hidden || labels !== ws.openFrameMenuLabels) {
+    if (!animateHandle.offsetWidth || labels !== ws.openFrameMenuLabels) {
       Popovers.closePopover(ws);
-      const shortcut = ws.panels.get(ANIMATE_PANEL.id)?.shortcut;
-      (e.playBtn.offsetWidth ? e.playBtn : shortcut?.offsetWidth ? shortcut : e.panelsBtn).focus({ preventScroll: true });
+      const shortcut = animate.shortcut;
+      (animateHandle.offsetWidth ? animateHandle : shortcut?.offsetWidth ? shortcut : e.panelsBtn).focus({ preventScroll: true });
     }
   }
   layoutFeedback(ws);
@@ -876,15 +891,15 @@ export function layoutKey(ws: Workspace): string {
     save?.hidden,
     e.exportBtn.hidden, e.exportBtn.className,
     ed.tool, ed.hostTool, !!(ed.selection || ed.floating), TOOLS.map((t) => ed.toolAllowed(t.id)), ws.hostTools.length,
-    [...ws.panels.values()].map((p) => [p.enabled, p.available, p.canUseLauncher]), !!ws.panelPopover,
+    [...ws.panels.values()].map((p) => [p.enabled, p.available, p.canUseLauncher, p.dock]), !!ws.panelPopover,
     // The docked timeline has a fixed width, so the ResizeObserver never sees its content change:
     // key on what fills it (tiles, which include a host clip's repeated frames, and the actions
     // that are shown). These are read without layout; overflow is decided by layoutChrome.
     timeline, ws.timelineAvailable, e.frameList.childElementCount, e.frameDuration.hidden,
     Object.values(ws.panelActions).map((action) => action.button.hidden), e.clipName.hidden, e.clipName.textContent,
     doc.width, doc.height, doc.layers.length, doc.frames.length, ws.paintColors.length,
-    doc.can("layers"), doc.can("frames"), doc.can("timing"), e.layerActions.hidden, e.layerProps.hidden,
+    doc.can("layers"), doc.can("frames"), doc.can("timing"), e.layerProps.hidden,
     e.recoveryBadge.hidden, e.startHint.hidden, e.fit.hidden, e.coords.hidden,
-    ws.popoverAnchor === e.frameActions ? FramesPanel.frameMenuLabels(ws) : null,
+    ws.popoverAnchor === ws.panels.get(ANIMATE_PANEL.id)?.handle ? FramesPanel.frameMenuLabels(ws) : null,
   ]);
 }

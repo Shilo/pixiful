@@ -765,14 +765,23 @@
 		"zoom": "Zoom",
 		"open": "Bereich „{panel}“ öffnen",
 		"width": "Breite: {panel}",
+		"height": "Höhe: {panel}",
 		"resize": "Größe ändern: {panel}",
+		"handle": "Menü: {panel}",
+		"handleAbout": "Klicken für das Menü, oder an eine andere Seite ziehen",
+		"place": {
+			"left": "Links platzieren",
+			"right": "Rechts platzieren",
+			"top": "Oben platzieren",
+			"bottom": "Unten platzieren"
+		},
+		"floatOverArtwork": "Über der Grafik schweben",
+		"resetSize": "Größe zurücksetzen",
 		"layersAbout": "Teile deiner Zeichnung übereinanderlegen",
 		"layersCount": {
 			"one": "{count} Ebene · Teile deiner Zeichnung übereinanderlegen",
 			"other": "{count} Ebenen · Teile deiner Zeichnung übereinanderlegen"
 		},
-		"layerActions": "Ebenenaktionen",
-		"frameActions": "Frame-Aktionen",
 		"newLayer": "Neue Ebene",
 		"newFrame": "Neuer Frame",
 		"duplicateFrame": "Frame duplizieren",

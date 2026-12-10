@@ -199,7 +199,7 @@ test("Layers runs shared commands and refreshes history after changing transpare
   const editor = shadow(page);
   await main(page, "Layers", "New layer");
   const layerPanel = editor.getByRole("complementary", { name: "Layers" });
-  const layerActions = layerPanel.getByRole("button", { name: "Layer actions" });
+  const layerActions = layerPanel.getByRole("button", { name: "Layers menu" });
   await expect(layerPanel.locator(".layer")).toHaveCount(2);
   await layerActions.click();
   await expect(item(page, "New layer")).toHaveCount(0);
@@ -245,7 +245,7 @@ test("Layers runs shared commands and refreshes history after changing transpare
   await expectNoErrors(errors);
 });
 
-test("Animate and Frame actions share editing commands and keep Edit rows stable during playback", async ({ page, browserName }, info) => {
+test("Animate and its menu share editing commands and keep Edit rows stable during playback", async ({ page, browserName }, info) => {
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   const { errors } = await openApp(page);
   const editor = shadow(page);
@@ -274,7 +274,7 @@ test("Animate and Frame actions share editing commands and keep Edit rows stable
   const duration = editor.getByRole("dialog", { name: "Frame duration" });
   await duration.getByRole("spinbutton").fill("250");
   await duration.getByRole("button", { name: "Set" }).click();
-  const frameActions = editor.getByRole("button", { name: "Frame actions" });
+  const frameActions = editor.getByRole("button", { name: "Animate menu" });
   await frameActions.click();
   if (browserName === "chromium") await page.screenshot({ path: info.outputPath("frame-actions.png") });
   await item(page, "Move earlier").click();

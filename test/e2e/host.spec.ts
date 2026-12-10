@@ -1208,7 +1208,8 @@ test.describe("native host chrome", () => {
     await expect(editor.locator(".quick .swatch")).toHaveCount(2);
     await expect(editor.locator(".quick .swatch").first()).toHaveAttribute("data-hex", "#e06050");
     await expect(editor.locator(".well")).toHaveAttribute("aria-label", "Colors: primary #173477, secondary #e06050");
-    await expect(editor.getByRole("button", { name: "Frame actions" })).toBeHidden();
+    // Fixed frames leave the strip only its handle's window rows.
+    await expect(editor.getByRole("button", { name: "Animate menu" })).toBeVisible();
     await expect(editor.getByRole("button", { name: /^(New|Duplicate|Delete) frame$/ })).toHaveCount(0);
     await expect(editor.getByRole("spinbutton", { name: "Frame duration in milliseconds" })).toHaveCount(0);
     await expect(animation).toBeInViewport({ ratio: 1 });
@@ -1269,14 +1270,14 @@ test.describe("native host chrome", () => {
     await timeline.click();
     await expect(filmstrip).toBeVisible();
     await page.setViewportSize({ width: 320, height: 568 });
-    const overflow = editor.getByRole("button", { name: "Frame actions" });
+    const overflow = editor.getByRole("button", { name: "Animate menu" });
     await overflow.click();
     const menu = editor.getByRole("menu");
     await expect(menu.getByRole("menuitem")).toHaveCount(2);
     await expect(menu.getByRole("menuitem", { name: /^(Previous|Next) frame/ })).toHaveCount(2);
     await expect(menu.getByRole("menuitemcheckbox", { name: "Onion skin", exact: true })).toHaveCount(1);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(overflow).toBeHidden();
+    await expect(overflow).toBeVisible();
     await expect(menu).toBeHidden();
     await animation.focus();
     await page.evaluate(() => window.nativeChrome.controller.setActiveClip(null));

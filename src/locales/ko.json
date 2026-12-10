@@ -750,13 +750,22 @@
 		"zoom": "확대/축소",
 		"open": "{panel} 패널 열기",
 		"width": "{panel} 너비",
+		"height": "{panel} 높이",
 		"resize": "{panel} 크기 조절",
+		"handle": "{panel} 메뉴",
+		"handleAbout": "클릭하면 메뉴, 끌어서 다른 쪽으로 옮기기",
+		"place": {
+			"left": "왼쪽에 배치",
+			"right": "오른쪽에 배치",
+			"top": "위쪽에 배치",
+			"bottom": "아래쪽에 배치"
+		},
+		"floatOverArtwork": "그림 위에 띄우기",
+		"resetSize": "크기 초기화",
 		"layersAbout": "그림의 부분들을 겹쳐 쌓아요",
 		"layersCount": {
 			"other": "레이어 {count}개 · 그림의 부분들을 겹쳐 쌓아요"
 		},
-		"layerActions": "레이어 작업",
-		"frameActions": "프레임 작업",
 		"newLayer": "새 레이어",
 		"newFrame": "새 프레임",
 		"duplicateFrame": "프레임 복제",

@@ -293,12 +293,13 @@ test.describe("View on compact and embedded editors", () => {
     await expect(panel.getByRole("button", { name: "Layer 1", exact: true })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Hide Layer 1" })).toHaveCount(0);
     await expect(panel.getByRole("button", { name: "Lock Layer 1" })).toHaveCount(0);
-    await panel.getByRole("button", { name: "Layer actions" }).click();
+    await panel.getByRole("button", { name: "Layers menu" }).click();
     await expect(editor.getByRole("menuitem", { name: "Duplicate layer", exact: true })).toBeVisible();
     await expect(editor.getByRole("menuitem", { name: /^(Rename|Opacity…|Draw only on existing pixels)$/ })).toHaveCount(0);
     await setPolicy({ layerProperties: false, layers: false });
     await expect(editor.getByRole("menu")).toBeHidden();
-    await expect(panel.getByRole("button", { name: "Layer actions" })).toBeHidden();
+    // The handle stays: it names the panel and still offers where it sits.
+    await expect(panel.getByRole("button", { name: "Layers menu" })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Layer 1", exact: true })).toBeVisible();
   });
 

@@ -219,6 +219,8 @@ pixiful-editor { --pixiful-accent: #ff375f; --pixiful-accent-fill: #c9184a; --pi
 
 The full token list is in [DESIGN.md](../../DESIGN.md). Theme changes (the `theme` attribute, or token changes followed by a theme change) apply at runtime without reloading.
 
+Workspace panels remember how the person arranged them. Layers and Animate can be dragged by their handle (or placed from their menu) to another side, Layers resizes from its free edges, and each can float over the artwork. The editor saves these choices itself, per site in this browser, as `localStorage["pixiful-panels"]` (one entry per panel id), so every editor on one origin starts with the same arrangement. Removing the key restores the defaults.
+
 The View menu lets users choose the editor theme (when `themeMenu` is `true`, as in the standalone app), a transparency background, and show pixel grid lines. The Canvas background submenu applies to the canvas, Layers and Animate thumbnails, Export preview, and color and opacity controls. Pixel grid lines are a canvas guide. These settings belong to the mounted editor instance and are independent of document history, exported pixels, and host saves. The `--pixiful-check-a` and `--pixiful-check-b` overrides set the shared colors in Match theme.
 
 The Generate tool's canvas tag (what it changes and, while a run works, for how long) sits on the chrome's own plate. `--pixiful-ai-tag-background`, `--pixiful-ai-tag-color` and `--pixiful-ai-tag-shadow` restyle it; unset, it follows `--pixiful-surface-solid`, `--pixiful-label` and `--pixiful-shadow`.

@@ -765,14 +765,23 @@
 		"zoom": "Zoom",
 		"open": "Abrir el panel {panel}",
 		"width": "Ancho de {panel}",
+		"height": "Alto de {panel}",
 		"resize": "Cambiar el tamaño de {panel}",
+		"handle": "Menú de {panel}",
+		"handleAbout": "Haz clic para ver su menú o arrástralo a otro lado",
+		"place": {
+			"left": "Colocar a la izquierda",
+			"right": "Colocar a la derecha",
+			"top": "Colocar arriba",
+			"bottom": "Colocar abajo"
+		},
+		"floatOverArtwork": "Flotar sobre el dibujo",
+		"resetSize": "Restablecer tamaño",
 		"layersAbout": "Apila partes de tu dibujo",
 		"layersCount": {
 			"one": "{count} capa · apila partes de tu dibujo",
 			"other": "{count} capas · apila partes de tu dibujo"
 		},
-		"layerActions": "Acciones de capa",
-		"frameActions": "Acciones de fotograma",
 		"newLayer": "Nueva capa",
 		"newFrame": "Nuevo fotograma",
 		"duplicateFrame": "Duplicar fotograma",

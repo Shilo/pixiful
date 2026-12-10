@@ -79,7 +79,7 @@ test.describe("iteration 6: first run", () => {
   test("panel menu buttons close their own menus on a second click", async ({ page }) => {
     await openApp(page);
     const editor = shadow(page);
-    for (const [panel, actions] of [["Layers", "Layer actions"], ["Animate", "Frame actions"]]) {
+    for (const [panel, actions] of [["Layers", "Layers menu"], ["Animate", "Animate menu"]]) {
       await editor.getByRole("button", { name: panel, exact: true }).click();
       const trigger = editor.getByRole("button", { name: actions, exact: true });
       const menu = editor.getByRole("menu", { name: actions, exact: true });

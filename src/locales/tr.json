@@ -765,14 +765,23 @@
 		"zoom": "Yakınlaştırma",
 		"open": "Paneli aç: {panel}",
 		"width": "Genişlik: {panel}",
+		"height": "Yükseklik: {panel}",
 		"resize": "Yeniden boyutlandır: {panel}",
+		"handle": "Menü: {panel}",
+		"handleAbout": "Menüsü için tıklayın veya başka bir kenara sürükleyin",
+		"place": {
+			"left": "Sola yerleştir",
+			"right": "Sağa yerleştir",
+			"top": "Üste yerleştir",
+			"bottom": "Alta yerleştir"
+		},
+		"floatOverArtwork": "Çizimin üzerinde yüzdür",
+		"resetSize": "Boyutu sıfırla",
 		"layersAbout": "Çiziminizin parçalarını üst üste dizin",
 		"layersCount": {
 			"one": "{count} katman · çiziminizin parçalarını üst üste dizin",
 			"other": "{count} katman · çiziminizin parçalarını üst üste dizin"
 		},
-		"layerActions": "Katman işlemleri",
-		"frameActions": "Kare işlemleri",
 		"newLayer": "Yeni katman",
 		"newFrame": "Yeni kare",
 		"duplicateFrame": "Kareyi çoğalt",

@@ -750,13 +750,22 @@
 		"zoom": "缩放",
 		"open": "打开{panel}面板",
 		"width": "{panel}宽度",
+		"height": "{panel}高度",
 		"resize": "调整{panel}大小",
+		"handle": "{panel}菜单",
+		"handleAbout": "点击打开菜单，或拖到另一侧",
+		"place": {
+			"left": "放在左侧",
+			"right": "放在右侧",
+			"top": "放在顶部",
+			"bottom": "放在底部"
+		},
+		"floatOverArtwork": "悬浮在画作上方",
+		"resetSize": "重置大小",
 		"layersAbout": "把画作的各部分叠放起来",
 		"layersCount": {
 			"other": "{count} 个图层 · 把画作的各部分叠放起来"
 		},
-		"layerActions": "图层操作",
-		"frameActions": "帧操作",
 		"newLayer": "新建图层",
 		"newFrame": "新建帧",
 		"duplicateFrame": "复制帧",

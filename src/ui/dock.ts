@@ -31,10 +31,32 @@ export function dockInOrder(room: FitRoom, size: Size, preferences: readonly Doc
   return null;
 }
 
-/** Fit the visible part of a scrollable panel, keeping enough room for its controls. */
-export function dockScrollable(room: FitRoom, preferred: Size, minimumHeight: number, alignment: number): { rect: Box; maxHeight: number } | null {
+/**
+ * Dock a bar along a top or bottom edge, stepping inward past the rows already docked there when the
+ * edge row itself has no room (Animate placed at the top sits below the top bars).
+ */
+export function dockInward(room: FitRoom, size: Size, edge: "top" | "bottom", alignment: number): Box | null {
+  const b = room.bounds;
+  const middle = (b.y0 + b.y1) / 2;
+  const lanes = edge === "top"
+    ? [b.y0, ...room.obstacles.map((o) => o.y1).filter((y) => y > b.y0 && y < middle).sort((p, q) => p - q)]
+    : [b.y1 - size.height, ...room.obstacles.map((o) => o.y0 - size.height).filter((y) => y < b.y1 - size.height && y + size.height > middle).sort((p, q) => q - p)];
+  for (const at of lanes) {
+    const position = dock(room, size, edge, alignment, at);
+    if (position) return position;
+  }
+  return null;
+}
+
+/**
+ * Fit the visible part of a scrollable side panel, keeping enough room for its controls. `at` is the
+ * panel's left x when its lane does not start at the edge (beside a tool rail docked on that side).
+ */
+export function dockScrollable(
+  room: FitRoom, preferred: Size, minimumHeight: number, alignment: number, edge: "left" | "right" = "right", at?: number,
+): { rect: Box; maxHeight: number } | null {
   const width = Math.min(preferred.width, room.bounds.x1 - room.bounds.x0);
-  const anchor = dock(room, { width, height: minimumHeight }, "right", alignment);
+  const anchor = dock(room, { width, height: minimumHeight }, edge, alignment, at);
   if (!anchor) return null;
   const maxHeight = heightAt(room, width, anchor.x0, anchor.y0);
   return { rect: { ...anchor, y1: anchor.y0 + Math.min(maxHeight, Math.max(minimumHeight, preferred.height)) }, maxHeight };
