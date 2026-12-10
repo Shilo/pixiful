@@ -83,11 +83,14 @@ function idleBackend(vector: () => CanvasRenderingContext2D): RenderBackend {
   };
 }
 
-/** WebGPU, loaded as its own chunk on first use and created on the page's shared device. */
-function webgpuProvider(host: BackendHost, vector: () => CanvasRenderingContext2D, refuseFallback: boolean): GpuProvider<"webgpu", Promise<GpuBackend>> {
+/**
+ * WebGPU, loaded as its own chunk on first use and created on the page's shared device. Only an
+ * explicit `webgpu` preference uses it, so a fallback (software) adapter is accepted, as asked.
+ */
+function webgpuProvider(host: BackendHost, vector: () => CanvasRenderingContext2D): GpuProvider<"webgpu", Promise<GpuBackend>> {
   return {
     kind: "webgpu",
-    create: (docWidth, docHeight) => import("./webgpu.js").then((m) => m.createWebGPU(host, vector, { refuseFallback, docWidth, docHeight })),
+    create: (docWidth, docHeight) => import("./webgpu.js").then((m) => m.createWebGPU(host, vector, { refuseFallback: false, docWidth, docHeight })),
     release: (gpu) => gpu.destroy(),
   };
 }
@@ -140,12 +143,15 @@ export class BackendLifecycle {
   #gpuRefusal: Refusal | null = null;
   #loss = new LossPolicy();
   /**
-   * The first WebGL 2 promotion is scheduled. Creating a page's first context costs 30–40 ms in
-   * Firefox and WebKit, so without a spare context the mount's first frame is drawn with Canvas 2D
-   * and WebGL 2 swaps in right after it is painted. It does nothing for an editor parked, hidden or
-   * removed by then (a parked one takes WebGL 2 on return, a hidden one on show).
+   * A WebGL 2 promotion is scheduled (`promoteLater`): at mount without a spare context, when the
+   * page shows again and when a parked editor returns. It does nothing for an editor parked, hidden
+   * or removed by then (a parked one asks again on return, a hidden one on show).
    */
-  #promoting: boolean;
+  #promoting = false;
+  /** Counts the promotions scheduled: only the latest runs. */
+  #promotion = 0;
+  /** Runs a promotion after the next painted frame, in idle time (replaced in tests). */
+  #schedule: (fn: () => void) => void;
   #destroyed = false;
   readonly #host: LifecycleHost;
 
@@ -158,7 +164,7 @@ export class BackendLifecycle {
     const chain = backendChain(this.#preference);
     const p = opts.providers ?? {};
     this.#webgl2 = p.webgl2 !== undefined ? p.webgl2 : typeof WebGL2RenderingContext !== "undefined" ? webgl2Provider(host, vector, this.#preference === "auto", opts.key) : null;
-    this.#webgpu = p.webgpu !== undefined ? p.webgpu : (globalThis.navigator as { gpu?: unknown } | undefined)?.gpu ? webgpuProvider(host, vector, this.#preference === "auto") : null;
+    this.#webgpu = p.webgpu !== undefined ? p.webgpu : (globalThis.navigator as { gpu?: unknown } | undefined)?.gpu ? webgpuProvider(host, vector) : null;
     this.#canvas2d = p.canvas2d ?? (() => new Canvas2DBackend(canvas));
     this.#gpuAllowed = chain.includes("webgl2") && !!this.#webgl2;
     // A hidden page or a stage without size takes no context until it shows.
@@ -172,12 +178,10 @@ export class BackendLifecycle {
     // WebGL 2 now when a removed editor's context is spare (adopting it costs about 1 ms), else it is
     // promoted after the first frame; a sleeping editor creates it on show.
     const promoting = this.#gpuAllowed && !asleep && !drewWebGPU;
-    const provider = this.#webgl2;
-    const spare = provider?.hasSpare ? provider.hasSpare() : !!contextRegistry().spares?.size;
-    const gpu = promoting && spare ? this.#createGpu() : null;
-    // WebGPU: explicit, or `auto` once WebGL 2 was refused (or may be, for an editor still asleep).
-    // It loads in the background while the next backend of the chain draws, and swaps in when ready.
-    const webgpu = drewWebGPU || wantsWebGPU(this.#preference, promoting ? "webgl2" : "canvas2d", !!this.#webgpu);
+    const gpu = promoting && this.#hasSpare() ? this.#createGpu() : null;
+    // WebGPU, when asked for by name: it loads in the background while the next backend of the chain
+    // draws, and swaps in when ready.
+    const webgpu = drewWebGPU || wantsWebGPU(this.#preference, !!this.#webgpu);
     if (!webgpu && !this.#webgpu) this.#webgpuGivenUp = true;
     // Over a GPU canvas the top canvas is a transparent vector layer, and a context's alpha cannot
     // change later. Take it transparent when a GPU backend may run (Canvas 2D standing in paints an
@@ -188,22 +192,44 @@ export class BackendLifecycle {
     // A GPU backend shows its canvas (an adopted spare context may have stood by hidden).
     gpu?.setVisible(true);
     this.backend = asleep ? idleBackend(vector) : gpu ?? this.#makeCanvas2D(promoting);
-    // The promotion runs in idle time after the next frame is painted (a frame callback runs before
-    // its paint), so pending input goes first; without `requestIdleCallback` (Safari) 50 ms later.
-    // A gesture in progress puts it off again. Refused for good (software rendering, no WebGL 2),
-    // the editor never asks again; refused for the budget, it waits for a slot.
-    const schedule = opts.promote ?? ((fn: () => void) => requestAnimationFrame(() => browserIdle()(fn)));
+    this.#schedule = opts.promote ?? ((fn: () => void) => requestAnimationFrame(() => browserIdle()(fn)));
+    if (promoting && !gpu) this.#promoteLater();
+  }
+
+  /** True when a removed editor's WebGL 2 context is spare and this editor could adopt it now. */
+  #hasSpare(): boolean {
+    const provider = this.#webgl2;
+    return provider?.hasSpare ? provider.hasSpare() : !!contextRegistry().spares?.size;
+  }
+
+  /**
+   * Schedules a WebGL 2 promotion: Canvas 2D draws now (the mount's first frame, the first frame
+   * after the page shows, the picture a parked editor kept) and WebGL 2 swaps in afterwards, because
+   * creating a context blocks the main thread (30–40 ms for a page's first in Firefox and WebKit,
+   * 80–100 ms on a phone). It runs in idle time after the next frame is painted (a frame callback runs
+   * before its paint), so pending input goes first; without `requestIdleCallback` (Safari) 50 ms
+   * later. A gesture in progress puts it off again. Refused for good (software rendering, no
+   * WebGL 2), the editor never asks again; refused for the budget, it waits for a slot. `returning`:
+   * the editor had WebGL 2 before (a slot may be kept for it), so the promotion ends that slot too.
+   */
+  #promoteLater(returning = false): void {
+    // One run per request: an earlier one still scheduled (hidden and shown again) does nothing.
+    const turn = ++this.#promotion;
+    this.#promoting = true;
     const promote = (): void => {
-      if (!this.#promoting || this.#destroyed) return;
+      if (turn !== this.#promotion || !this.#promoting || this.#destroyed) return;
       // The stand-in may draw on (a gesture puts the promotion off, or it is refused or parked by
       // now): it builds its caches. Replaced by WebGL 2 below, it draws no more frames.
       if (this.backend instanceof Canvas2DBackend) this.backend.lean = false;
-      if (host.busy()) return schedule(promote);
+      if (this.#host.busy()) return this.#schedule(promote);
       this.#promoting = false;
       this.#tryGpu();
       if (this.#gpuRefusal === "caveat" || this.#gpuRefusal === "unsupported") this.#gpuAllowed = false;
+      // A slot kept for this editor's return was taken back with the context, or has no use now.
+      // Parked or hidden by now, it took none: the slot stays kept for its return.
+      if (returning && !this.#parked && !this.suspended) this.#webgl2?.unreserve?.();
     };
-    if ((this.#promoting = promoting && !gpu)) schedule(promote);
+    this.#schedule(promote);
   }
 
   /** Starts WebGPU in the background when wanted (once the façade is wired and has drawn). */
@@ -351,11 +377,21 @@ export class BackendLifecycle {
     }
     // WebGPU editors go back to WebGPU without taking a WebGL context on the way.
     if (kind === "webgpu") this.#startWebGPU();
-    else if (kind === "webgl2") {
-      this.#tryGpu();
-      // Taken back (the reservation ends with it), deferred to a gesture's end, or refused: not kept.
-      if (!this.#deferTry) this.#webgl2?.unreserve?.();
-    }
+    else if (kind === "webgl2") this.#returnToWebGL2();
+  }
+
+  /**
+   * A parked editor takes WebGL 2 back on its return to view. A spare context is adopted at once
+   * (about 1 ms); otherwise creating one would block the scroll, so Canvas 2D keeps drawing and the
+   * promotion follows it (`promoteLater`), where the slot kept for this editor ends too: taken back
+   * with the context, or of no use once refused.
+   */
+  #returnToWebGL2(): void {
+    if (!this.#gpuAllowed) return void this.#webgl2?.unreserve?.();
+    if (!this.#hasSpare()) return this.#promoteLater(true);
+    this.#tryGpu();
+    // Taken back (the reservation ends with it), deferred to a gesture's end, or refused: not kept.
+    if (!this.#deferTry) this.#webgl2?.unreserve?.();
   }
 
   /**
@@ -462,17 +498,16 @@ export class BackendLifecycle {
       this.#release(this.gpu, "replaced");
       this.gpu = null;
       this.#gpuAllowed = false;
-      // Out of WebGL 2 retries: WebGPU when the chain has it (`auto`, or an explicit `webgpu`).
+      // Out of WebGL 2 retries: WebGPU when it was asked for by name (an explicit `webgpu` that fell back).
       this.#startWebGPU();
     }
   }
 
   // ------------------------------------------------------------------ WebGPU
 
-  /** True when this editor should be on WebGPU now: explicit, or `auto` without WebGL 2. */
+  /** True when this editor should be on WebGPU now: asked for by name, and not given up. */
   #wantsWebGPU(): boolean {
-    const now = this.#promoting ? "webgl2" : this.gpu?.kind ?? this.backend.kind;
-    return !this.#webgpuGivenUp && wantsWebGPU(this.#preference, now === "webgl2" ? "webgl2" : "canvas2d", !!this.#webgpu);
+    return !this.#webgpuGivenUp && wantsWebGPU(this.#preference, !!this.#webgpu);
   }
 
   /**
@@ -617,7 +652,10 @@ export class BackendLifecycle {
     this.backend = idleBackend(() => this.#host.canvas.getContext("2d")!);
   }
 
-  /** Shown again: recreate the backend and draw at once from the JS composite. */
+  /**
+   * Shown again: draw at once from the JS composite with Canvas 2D, and take the GPU backend back
+   * after that frame (`promoteLater`), so the first frame never waits for a context.
+   */
   #resume(): void {
     this.suspended = false;
     // An editor that drew with WebGPU gets WebGPU back, with Canvas 2D standing in until its device
@@ -631,9 +669,14 @@ export class BackendLifecycle {
       return;
     }
     this.#host.setPrefetch(true);
-    const gpu = !webgpu && this.#gpuAllowed && this.#loss.take(true) ? this.#createGpu() : null;
-    this.#install(gpu ?? this.#makeCanvas2D());
-    this.#webgl2?.unreserve?.();
+    // A spare context is adopted now (about 1 ms); creating one waits for the promotion, and the
+    // stand-in for the few frames before it keeps no screen-sized caches (lean).
+    const webgl2 = !webgpu && this.#gpuAllowed;
+    const gpu = webgl2 && this.#hasSpare() && this.#loss.take(true) ? this.#createGpu() : null;
+    const later = webgl2 && !gpu;
+    this.#install(gpu ?? this.#makeCanvas2D(later));
+    if (later) this.#promoteLater(true);
+    else this.#webgl2?.unreserve?.();
     this.#startWebGPU();
     // Out of view while the page was hidden (or since it was mounted there): the release that could
     // not happen while suspended is timed again.

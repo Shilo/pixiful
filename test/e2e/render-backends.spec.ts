@@ -452,32 +452,31 @@ test("a lost WebGPU device demotes to WebGL 2 at once and comes back with a new 
   }
 });
 
-test("auto: editors past the WebGL budget of two use WebGPU, which has no context cap", async ({ page }) => {
+test("auto: editors past the WebGL budget of two draw with Canvas 2D and never ask for WebGPU", async ({ page }) => {
   await openWith(page, "auto");
-  test.skip(!(await webgpuAvailable(page)), "No WebGPU device in this browser.");
-  // Auto refuses software rendering: this needs a hardware WebGL 2 and a hardware WebGPU adapter.
+  // Auto refuses software rendering: this needs a hardware WebGL 2.
   test.skip(await rendererOf(page) !== "webgl2", "No hardware WebGL 2 in this browser.");
   for (const id of ["e2", "e3", "e4", "e5", "e6"]) await addEditor(page, id);
   const all = () => Promise.all([rendererOf(page), ...["#e2", "#e3", "#e4", "#e5", "#e6"].map((id) => rendererOf(page, id))]);
-  await expect.poll(async () => (await all()).filter((k) => k === "webgpu").length).toBe(4);
+  const device = () => page.evaluate(() => (globalThis as unknown as Record<symbol, { request: unknown } | undefined>)[Symbol.for("pixiful.webgpu-device")]?.request ?? null);
+  await page.waitForTimeout(300); // a WebGPU device would be ready by now
   const kinds = await all();
-  expect(kinds.filter((k) => k === "webgl2").length).toBe(2);
-  expect(kinds.slice(0, 2)).toEqual(["webgl2", "webgl2"]);
+  expect(kinds).toEqual(["webgl2", "webgl2", "canvas2d", "canvas2d", "canvas2d", "canvas2d"]);
   expect(await liveContexts(page)).toBe(2);
+  expect(await device()).toBeNull();
 
-  // A hidden page releases every backend and the shared device; showing it gives each editor
-  // back what it drew with (WebGPU editors take no WebGL context on the way back).
+  // A hidden page releases every backend; showing it gives each editor back what it drew with,
+  // after its first frame.
   const setHidden = (hidden: boolean) => page.evaluate((hidden) => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
     document.dispatchEvent(new Event("visibilitychange"));
   }, hidden);
   await setHidden(true);
   expect(await liveContexts(page)).toBe(0);
-  expect(await page.evaluate(() => (globalThis as unknown as Record<symbol, { request: unknown } | undefined>)[Symbol.for("pixiful.webgpu-device")]?.request ?? null)).toBeNull();
   await setHidden(false);
-  await expect.poll(async () => (await all()).filter((k) => k === "webgpu").length).toBe(4);
-  expect(await all()).toEqual(kinds);
+  await expect.poll(async () => (await all()).filter((k) => k === "webgl2").length).toBe(2);
   expect(await liveContexts(page)).toBe(2);
+  expect(await device()).toBeNull();
 });
 
 /** Fakes the page being hidden and shown again (headless pages stay visible); returns the live contexts while hidden. */
@@ -605,10 +604,12 @@ test("an editor mounted on a hidden page takes no WebGL context until the page s
     const hidden = reg.live.size;
     state = "visible";
     document.dispatchEvent(new Event("visibilitychange"));
+    // The show itself creates none either: each editor draws its first frame with Canvas 2D.
     return { hidden, shown: reg.live.size };
   });
-  expect(live).toEqual({ hidden: 0, shown: 2 });
-  expect(await rendererOf(page, "#background")).toBe("webgl2");
+  expect(live).toEqual({ hidden: 0, shown: 0 });
+  await expect.poll(() => rendererOf(page, "#background")).toBe("webgl2");
+  await expect.poll(() => liveContexts(page)).toBe(2);
 });
 
 test("a screen larger than the GPU's texture limit draws with Canvas 2D, and WebGL 2 returns when it fits", async ({ browser }) => {

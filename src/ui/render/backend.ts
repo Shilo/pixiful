@@ -128,11 +128,12 @@ export const AVAILABLE_BACKENDS: readonly BackendKind[] = ["webgl2", "webgpu", "
 /** An explicit preference falls back down this chain. Canvas 2D is the last resort and always works. */
 const FALLBACK_CHAIN: readonly BackendKind[] = ["webgpu", "webgl2", "canvas2d"];
 /**
- * What `auto` tries, best first (docs/research/stack-refactor/08-decision.md, revisions, and
- * 15-webgpu-backend.md): WebGL 2, then WebGPU (one shared device, no context cap) when WebGL 2 is
- * refused (budget spent, software rendering, texture size), then Canvas 2D.
+ * What `auto` tries, best first (docs/research/stack-refactor/08-decision.md, revisions): WebGL 2,
+ * then Canvas 2D when WebGL 2 is refused (budget spent, software rendering, texture size). WebGPU is
+ * used only when asked for by name: on a real phone it was not faster than WebGL 2, and CI cannot
+ * run it.
  */
-const AUTO_ORDER: readonly BackendKind[] = ["webgl2", "webgpu", "canvas2d"];
+const AUTO_ORDER: readonly BackendKind[] = ["webgl2", "canvas2d"];
 
 /** Why a GPU backend was not used. */
 export type Refusal = "unsupported" | "caveat" | "texture-size" | "screen-size" | "budget" | "lost";
@@ -156,20 +157,16 @@ export function backendChain(preference: RendererPreference = "auto", available:
 }
 
 /**
- * How an editor starts, given the backend it could create synchronously (`now`: WebGL 2 or Canvas 2D,
- * the first of its chain without WebGPU): true when it should also create WebGPU in the background
- * and swap to it once its device is ready. An explicit `webgpu` always does; `auto` only when WebGL 2
- * was refused. `hasWebGPU` is false where the browser has no `navigator.gpu`.
+ * True when an editor should create WebGPU in the background and swap to it once its device is
+ * ready, while WebGL 2 or Canvas 2D draws: only for an explicit `webgpu` (`auto` never uses WebGPU).
+ * `hasWebGPU` is false where the browser has no `navigator.gpu`.
  */
 export function wantsWebGPU(
   preference: RendererPreference,
-  now: BackendKind,
   hasWebGPU: boolean,
   available: readonly BackendKind[] = AVAILABLE_BACKENDS,
 ): boolean {
-  if (!hasWebGPU || !available.includes("webgpu")) return false;
-  if (preference === "webgpu") return true;
-  return preference === "auto" && now !== "webgl2";
+  return hasWebGPU && available.includes("webgpu") && preference === "webgpu";
 }
 
 /**

@@ -11,7 +11,7 @@ export type PersistReason = "hidden" | "pagehide" | "freeze";
 /** `full` = all chrome; `minimal` = no top bar; `none` = canvas only (drive it from your own UI via the API). */
 export type Chrome = "full" | "minimal" | "none";
 /**
- * Render backend preference, read at mount. `auto` tries WebGL 2, then WebGPU, then Canvas 2D; an
+ * Render backend preference, read at mount. `auto` tries WebGL 2, then Canvas 2D (never WebGPU); an
  * explicit value falls back down WebGPU → WebGL 2 → Canvas 2D. See docs/architecture/public-api.md.
  */
 export type Renderer = "auto" | "canvas2d" | "webgl2" | "webgpu";

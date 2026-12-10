@@ -59,6 +59,7 @@ Performance outranks bundle size (owner, 6 December 2026). GPU backends load laz
 - **GPU layer compositing stays "not now", for an updated reason.** On desktop the new JS compositor already opens a 4K × 8 document (about 109 ms) and switches frames (54–78 ms) faster than GPU compositing measured. The GPU only wins on throttled CPUs and dense translucent content, exactly where its extra 253 MiB hurts phones most. A float GPU preview later replaced by the exact JS composite is the design to build if a trigger is met. The trigger is 4K, many-layer documents becoming a primary phone use case.
 - **Idle prefetch:** composite the previous and next frames into the playback cache during idle time (exact, no extra GPU memory).
 - **Canvas 2D at fractional zoom** stays as it is: 93–99% of screen pixels map exactly, against 100% for GPU backends. An exact strip-drawing method is deferred.
+- **`auto` no longer uses WebGPU** (9 December 2026, owner's decision after a fresh review): `auto` is `webgl2 → canvas2d`, and WebGPU runs only for an explicit `renderer: "webgpu"`. It failed the first-phone criterion above, CI cannot run it, and `auto` reached it only past the page budget or after losses. It goes back into `auto` when the criteria above are met ([18](18-before-after.md#webgpu-out-of-auto-deferred-return-to-webgl-2-shadow-cut-off)).
 - **`desynchronized` is not used.** Safari and Firefox don't support it on WebGL, and it conflicts with the two-canvas design. Predicted pointer events may move the brush cursor later, never painted pixels.
 
 ## Round 2 work

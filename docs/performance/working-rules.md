@@ -5,7 +5,8 @@ Read this before you change `src/ui/viewport.ts`, `src/ui/render/`, the composit
 ## Rendering
 
 - Draw through the `RenderBackend` seam and its `FramePlan`; keep backend-specific code out of the viewport and workspace. Changes to which backend draws, and when, go through `BackendLifecycle` with a unit test on fake providers (`test/unit/render-lifecycle.test.ts`).
-- Never create a GPU context on the mount path. The first frame draws on Canvas 2D and WebGL 2 is promoted after it, because a page's first context costs a long task in Firefox and WebKit. Promotions wait for the end of a gesture; demotions do not.
+- Never create a GPU context on the mount path, or in the task that shows a hidden page or returns an editor scrolled out of view. The first frame draws on Canvas 2D and WebGL 2 is promoted after it (`BackendLifecycle.promoteLater`), because a context costs a long task: a page's first in Firefox and WebKit, 80–100 ms on a phone. Only a spare context is adopted at once.
+- `auto` never uses WebGPU; it runs only for an explicit `renderer: "webgpu"` (ADR-0009). Promotions wait for the end of a gesture; demotions do not.
 - Take WebGL contexts only through the page-wide registry (budget 2), and release backends when the page is hidden, the stage has no size, or the editor is removed. Request no frame after `destroy`.
 - Draw only when something changed (`request()`). Hot paths (pointer move, frame draw) allocate nothing per event and read no layout or computed style; the theme is read once per frame.
 - The `FrameSource` composite is the source of truth. Recomposite only dirty rectangles, and split work longer than a frame into budgeted slices (idle work at most 8 ms).

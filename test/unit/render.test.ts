@@ -164,9 +164,9 @@ describe("FramePlan", () => {
 });
 
 describe("backend selection", () => {
-  it("auto tries WebGL 2, then WebGPU, then Canvas 2D; an explicit backend falls back down webgpu → webgl2 → canvas2d", () => {
+  it("auto tries WebGL 2, then Canvas 2D, never WebGPU; an explicit backend falls back down webgpu → webgl2 → canvas2d", () => {
     const all = ["webgpu", "webgl2", "canvas2d"] as const;
-    expect(backendChain("auto", all)).toEqual(["webgl2", "webgpu", "canvas2d"]);
+    expect(backendChain("auto", all)).toEqual(["webgl2", "canvas2d"]);
     expect(backendChain("webgpu", all)).toEqual(["webgpu", "webgl2", "canvas2d"]);
     expect(backendChain("webgl2", all)).toEqual(["webgl2", "canvas2d"]);
     expect(backendChain("canvas2d", all)).toEqual(["canvas2d"]);

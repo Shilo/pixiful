@@ -195,9 +195,12 @@ test("an editor that leaves the view while the page is hidden (or is mounted the
   });
   await page.waitForTimeout(300);
   await setHidden(page, false);
-  // Neither came back into view: both park after the delay, holding no context.
-  await expect.poll(() => rendererOf(page, "#second")).toBe("canvas2d");
-  await expect.poll(() => rendererOf(page, "#third")).toBe("canvas2d");
+  // Neither came back into view: both park after the delay, holding no context. (Shown, an editor
+  // draws with Canvas 2D until its promotion, so the backend's name alone does not tell it parked:
+  // wait past the promotion and the delay.)
+  await page.waitForTimeout(600);
+  expect(await rendererOf(page, "#second")).toBe("canvas2d");
+  expect(await rendererOf(page, "#third")).toBe("canvas2d");
   expect((await registry(page)).live).toBe(1);
 });
 
@@ -320,11 +323,10 @@ test("a frame step to a prefetched frame shows it in the next frame, and keeps t
   expect(((await source(page, "prefetched")) as string[]).length).toBeGreaterThanOrEqual(1);
 });
 
-test("auto: once WebGPU is given up and WebGL 2 was refused for software rendering, a new document asks for no WebGL context", async ({ page }) => {
+test("auto: once WebGL 2 was refused for software rendering, a new document asks for no WebGL context", async ({ page }) => {
   await captureContexts(page);
   await openDoc(page, "auto");
   test.skip(await rendererOf(page) !== "canvas2d", "This browser has hardware WebGL 2 (auto uses it).");
-  await page.waitForTimeout(300); // WebGPU's adapter request settles (none, or a software one)
   const count = () => page.evaluate(() => (window as unknown as { gls?: unknown[] }).gls?.length ?? 0);
   const before = await count();
   for (let i = 0; i < 3; i++) await page.evaluate(async () => {
@@ -375,20 +377,21 @@ test("a WebGPU editor whose device cannot come back after a hidden page falls ba
   await expect.poll(() => rendererOf(page)).toBe("webgl2");
 });
 
-test("auto: an editor out of WebGL 2 retries moves to WebGPU", async ({ page }) => {
+test("auto: an editor out of WebGL 2 retries stays on Canvas 2D and never asks for WebGPU", async ({ page }) => {
   await captureContexts(page);
   await openDoc(page, "auto");
-  test.skip(!(await webgpuAvailable(page)), "No WebGPU device in this browser (run with PE_EDGE=1 --project=msedge).");
   test.skip(await rendererOf(page) !== "webgl2", "No hardware WebGL 2 in this browser.");
   for (let round = 0; round < 3; round++) {
     await loseContext(page, "loseContext");
+    await expect.poll(() => rendererOf(page)).toBe("canvas2d");
     if (round < 2) {
-      await expect.poll(() => rendererOf(page)).toBe("canvas2d");
       await loseContext(page, "restoreContext");
       await expect.poll(() => rendererOf(page)).toBe("webgl2");
     }
   }
-  await expect.poll(() => rendererOf(page)).toBe("webgpu");
+  await page.waitForTimeout(300); // a WebGPU device would be ready by now
+  expect(await rendererOf(page)).toBe("canvas2d");
+  expect(await page.evaluate(() => (globalThis as unknown as Record<symbol, { request: unknown } | undefined>)[Symbol.for("pixiful.webgpu-device")]?.request ?? null)).toBe(null);
 });
 
 test("a re-inserted WebGPU editor takes no WebGL context on its way back", async ({ page }) => {

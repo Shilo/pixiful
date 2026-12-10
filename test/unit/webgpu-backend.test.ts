@@ -152,15 +152,11 @@ afterEach(() => {
 // ------------------------------------------------------------ selection
 
 describe("WebGPU selection", () => {
-  it("explicit webgpu always loads it; auto only when WebGL 2 was refused; never without navigator.gpu", () => {
-    expect(wantsWebGPU("webgpu", "webgl2", true)).toBe(true);
-    expect(wantsWebGPU("webgpu", "canvas2d", true)).toBe(true);
-    expect(wantsWebGPU("auto", "webgl2", true)).toBe(false);
-    expect(wantsWebGPU("auto", "canvas2d", true)).toBe(true);
-    expect(wantsWebGPU("webgl2", "canvas2d", true)).toBe(false);
-    expect(wantsWebGPU("canvas2d", "canvas2d", true)).toBe(false);
-    for (const p of ["auto", "webgpu"] as const) expect(wantsWebGPU(p, "canvas2d", false)).toBe(false);
-    expect(wantsWebGPU("webgpu", "webgl2", true, ["webgl2", "canvas2d"])).toBe(false);
+  it("only an explicit webgpu loads it (auto never does); never without navigator.gpu", () => {
+    expect(wantsWebGPU("webgpu", true)).toBe(true);
+    for (const p of ["auto", "webgl2", "canvas2d"] as const) expect(wantsWebGPU(p, true)).toBe(false);
+    for (const p of ["auto", "webgpu"] as const) expect(wantsWebGPU(p, false)).toBe(false);
+    expect(wantsWebGPU("webgpu", true, ["webgl2", "canvas2d"])).toBe(false);
   });
 });
 
