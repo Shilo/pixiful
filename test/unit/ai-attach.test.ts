@@ -349,12 +349,12 @@ describe("OpenAI with pictures", () => {
     }
   });
 
-  it("an edit sends the source first, then the pictures; the mask stays (it applies to the first image)", async () => {
+  it("an edit sends the source first, then the pictures, and never a mask (core clips a box edit)", async () => {
     for (const n of [0, 1, 4]) {
       const c = await run({ source: raster(32, 32), mask: fullMask(32, 32), attachments: pics(n) });
       expect(path(c, BASE)).toBe("/images/edits");
       expect(images(c).map((f) => f.name)).toEqual(["image.png", ...Array.from({ length: n }, (_, i) => `picture-${i + 1}.png`)]);
-      expect((c.body as FormData).has("mask")).toBe(true);
+      expect((c.body as FormData).has("mask")).toBe(false);
     }
     const layer = await run({ source: raster(32, 32), attachments: pics(1) });
     expect(images(layer)).toHaveLength(2);
@@ -374,10 +374,11 @@ describe("Gemini with pictures", () => {
     return body(f.calls[0]).contents[0].parts as { text?: string; inlineData?: { data: string } }[];
   }
 
-  it("takes up to 3 in every kind", async () => {
-    const f = fakeFetch(queue(json(200, { models: [{ name: "models/gemini-2.5-flash-image", supportedGenerationMethods: ["generateContent"] }] })));
-    const m = (await createGeminiProvider(KEY).models({ signal, fetch: f }))[0]!;
-    expect(["create", "layer", "selection"].map((k) => attachMax(m, k as AiScope))).toEqual([3, 3, 3]);
+  it("takes up to 3 in every kind (Nano Banana: 2 beside the art, its cap being 3 images per prompt)", async () => {
+    const f = fakeFetch(queue(json(200, { models: [{ name: "models/gemini-nano-banana-3" }, { name: "models/gemini-2.5-flash-image", supportedGenerationMethods: ["generateContent"] }] })));
+    const [m, banana] = await createGeminiProvider(KEY).models({ signal, fetch: f });
+    expect(["create", "layer", "selection"].map((k) => attachMax(m!, k as AiScope))).toEqual([3, 3, 3]);
+    expect(["create", "layer", "selection"].map((k) => attachMax(banana!, k as AiScope))).toEqual([3, 2, 2]);
     expect(path(f.calls[0], BASE)).toMatch(/^\/models/);
   });
 
@@ -578,6 +579,8 @@ describe("picture labels, end frames and in-betweens", () => {
       expect(f.calls.map((c) => c.url)).toEqual(Array(3).fill("https://api.openai.com/v1/images/edits"));
       expect(f.calls.map((c) => (c.body as FormData).getAll("image[]").length)).toEqual([2, 3, 3]);
       expect(String((f.calls[1]!.body as FormData).get("prompt"))).toMatch(/^Frame 2 of 3 of a smooth animation.*third picture is the frame before/);
+      // Live, without this sentence each frame drew the subject twice, at the start and the end.
+      for (const c of f.calls) expect(String((c.body as FormData).get("prompt"))).toContain("Draw the subject only once, partway between where it is in the first and second pictures, not at both places.");
       expect(out.images).toHaveLength(3);
       expect(out.cost).toMatchObject({ units: { amount: 30, unit: "tokens" } });
       // An attached picture is the end: the last frame alone is enough.
@@ -596,6 +599,7 @@ describe("picture labels, end frames and in-betweens", () => {
       const parts = f.calls.map((c) => body(c).contents[0].parts as { text?: string }[]);
       expect(parts.map((p) => p.length)).toEqual([3, 4]);
       expect(parts[1]![0]!.text).toMatch(/^Frame 2 of 2/);
+      for (const p of parts) expect(p[0]!.text).toContain("Draw the subject only once, partway between");
       expect(out.images).toHaveLength(2);
       expect(out.cost).toMatchObject({ units: { amount: 14 } });
     });

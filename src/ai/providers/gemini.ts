@@ -1,8 +1,8 @@
 /**
  * Gemini image adapter (https://generativelanguage.googleapis.com/v1beta,
  * header x-goog-api-key, never ?key=). Raw fetch, no dependencies. General
- * image models without masks or transparency: core keys out the plain
- * background and clips to the selection. See docs/architecture/ai-providers.md §4.3.
+ * image models without masks: core clips to the selection and, except on Nano
+ * Banana 3 (native alpha), keys out the plain background. See docs/architecture/ai-providers.md §4.3.
  */
 import { baseUrl } from "../ai-error.js";
 import { fail, http, redact, type HttpFailure, type HttpOptions } from "../ai-http.js";
@@ -17,21 +17,28 @@ interface Seed {
   readonly id: string;
   readonly label: string;
   readonly ratios: readonly string[];
+  /** Takes generationConfig.imageConfig.background "transparent" and answers with an alpha PNG. */
+  readonly transparent?: boolean;
+  /** Google's cap on images per prompt, the source included, where it is below the 4 an edit with 3 pictures sends. */
+  readonly inputs?: number;
 }
 
 /**
- * Current image models, checked 6 December 2026 against the Gemini API docs
- * (ai.google.dev/gemini-api/docs/models, /image-generation, /deprecations).
- * Filtered by GET /models. gemini-3.1-flash-image is deprecated in favor of
- * gemini-nano-banana-2.1; gemini-2.5-flash-image shuts down 15 March 2027.
- * generateContent stays supported next to the newer Interactions API.
+ * Current image models, checked 9 December 2026 against a live key's GET /v1beta/models and the Gemini API docs
+ * (ai.google.dev/gemini-api/docs/models, /image-generation, /pricing). Filtered by GET /models. Google recommends
+ * gemini-nano-banana-3 for new work, the one with native alpha (imageConfig.background "transparent" through
+ * generateContent, verified live 9 December 2026). gemini-3.1-flash-image is deprecated in favor of
+ * gemini-nano-banana-2.1; gemini-2.5-flash-image shuts down 15 March 2027. generateContent stays supported next
+ * to the newer Interactions API. Nano Banana 2 Lite also takes the ratios up to 8:1 (its model page counts 14, Vertex AI
+ * lists them; 4:1 checked live 9 December 2026). Images per prompt (Vertex AI model pages): 14, except Nano Banana's 3.
  */
 const SEEDS: readonly Seed[] = [
+  { id: "gemini-nano-banana-3", label: "Nano Banana 3", ratios: WIDE, transparent: true },
   { id: "gemini-nano-banana-2.1", label: "Nano Banana 2.1", ratios: WIDE },
   { id: "gemini-3.1-flash-image", label: "Nano Banana 2", ratios: WIDE },
-  { id: "gemini-3.1-flash-lite-image", label: "Nano Banana 2 Lite", ratios: RATIOS },
+  { id: "gemini-3.1-flash-lite-image", label: "Nano Banana 2 Lite", ratios: WIDE },
   { id: "gemini-3-pro-image", label: "Nano Banana Pro", ratios: RATIOS },
-  { id: "gemini-2.5-flash-image", label: "Nano Banana", ratios: RATIOS },
+  { id: "gemini-2.5-flash-image", label: "Nano Banana", ratios: RATIOS, inputs: 3 },
 ];
 
 /**
@@ -50,11 +57,13 @@ const info = (s: Seed): AiModelInfo => ({
   description: "General images, converted to pixels.",
   kind: "image",
   edit: "source",
+  ...(s.transparent && { transparency: "native" as const }),
   palette: "hint",
   maxPromptLength: 1000,
   costHint: "Billed by Google",
-  // Further inlineData parts after the source (or alone for a create): the models take several images in any mode.
-  attachments: { max: { create: 3, layer: 3, selection: 3 }, as: { all: "Reference", keys: { all: `${K}pictures.as.reference` } }, note: "Pictures can't be used here.", keys: { note: `${K}pictures.note` } },
+  // Further inlineData parts after the source (or alone for a create): the models take several images in any mode,
+  // the source counting toward a model's cap on images per prompt.
+  attachments: { max: { create: 3, layer: Math.min(3, (s.inputs ?? 4) - 1), selection: Math.min(3, (s.inputs ?? 4) - 1) }, as: { all: "Reference", keys: { all: `${K}pictures.as.reference` } }, note: "Pictures can't be used here.", keys: { note: `${K}pictures.note` } },
   actions: [{ ...FILL_BETWEEN, enhance: ENHANCE }],
   enhance: ENHANCE,
 });
@@ -69,6 +78,8 @@ const info = (s: Seed): AiModelInfo => ({
 const ENHANCE_MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"] as const;
 
 const REFUSED = /SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/;
+
+const seedOf = (r: AiRequest) => SEEDS.find((s) => s.id === r.model);
 
 type Part = { text?: string; thought?: boolean; inlineData?: { mimeType?: string; data?: string }; inline_data?: { mime_type?: string; data?: string } };
 interface GenerateResponse {
@@ -117,7 +128,8 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
       if (r.action === "fill-between") return between(r, ctx);
       if (r.action || r.frames) throw fail("unsupported");
       // A picture's caption has no field of its own here: a line each after the prompt.
-      const sentPrompt = withCaptions(pixelPrompt(r, true), r.attachments, 8_000);
+      // A plain background to key out, unless the model draws the transparency itself.
+      const sentPrompt = withCaptions(pixelPrompt(r, !seedOf(r)?.transparent), r.attachments, 8_000);
       // The source, then the attached pictures.
       const { images, tokens, model } = await generate(r, ctx, sentPrompt, [...(r.source ? [r.source] : []), ...(r.attachments ?? []).map((a) => a.image)]);
       return { images, model, cost: tokenCost(tokens, "Billed by Google"), sentPrompt };
@@ -183,7 +195,8 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
     let model = r.model;
     for (let k = 1; k <= n; k++) {
       ctx.progress({ stage: "sending", fraction: (k - 1) / n });
-      const prompt = betweenPrompt(r, k, n, !!prev, 8_000);
+      // Native alpha needs no plain background to key out.
+      const prompt = betweenPrompt(r, k, n, !!prev, 8_000, !seedOf(r)?.transparent);
       const out = await generate(r, ctx, prompt, [start, end, ...(prev ? [prev] : [])]);
       const img = out.images[0]!;
       prev = img.image instanceof Blob ? await ctx.codec.decode(img.image) : img.image;
@@ -197,7 +210,7 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
 
   /** One generateContent call: the words, then each picture (longest side at most 1024: box-downscaled when larger, else an integer nearest-neighbor upscale; no pad). */
   async function generate(r: AiRequest, ctx: AiRunContext, text: string, pictures: readonly AiRaster[]) {
-    const seed = SEEDS.find((s) => s.id === r.model);
+    const seed = seedOf(r);
     const parts: object[] = [{ text }];
     for (const image of pictures) {
       const { raster, scale } = fitSource(image);
@@ -211,7 +224,11 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
         contents: [{ role: "user", parts }],
         generationConfig: {
           responseModalities: ["IMAGE"],
-          imageConfig: { aspectRatio: chooseRatio(r.size.width, r.size.height, seed?.ratios) },
+          imageConfig: {
+            aspectRatio: chooseRatio(r.size.width, r.size.height, seed?.ratios),
+            // Native alpha comes back as PNG (Nano Banana 3 answers JPEG otherwise).
+            ...(seed?.transparent && r.background === "transparent" && { background: "transparent" }),
+          },
         },
       },
     });
@@ -236,12 +253,19 @@ export function createGeminiProvider(key: string, opts: { baseURL?: string } = {
   }
 
   function mapError(body: unknown, { status, detail, retryAfterMs }: HttpFailure) {
-    const err = (body as { error?: { status?: unknown; details?: { reason?: unknown; retryDelay?: unknown }[] } } | undefined)?.error;
-    const reasons = (err?.details ?? []).map((d) => `${d?.reason ?? ""}`).join(" ");
-    const delay = (err?.details ?? []).map((d) => d?.retryDelay).find((d): d is string => typeof d === "string");
+    type Detail = { reason?: unknown; retryDelay?: unknown; violations?: { quotaValue?: unknown }[] };
+    const err = (body as { error?: { status?: unknown; details?: Detail[] } } | undefined)?.error;
+    const details = Array.isArray(err?.details) ? err.details : [];
+    const reasons = details.map((d) => `${d?.reason ?? ""}`).join(" ");
+    const delay = details.map((d) => d?.retryDelay).find((d): d is string => typeof d === "string");
     const wait = retryAfterMs ?? (delay && /^[\d.]+s$/.test(delay) ? Math.round(parseFloat(delay) * 1000) : undefined);
     const init = { status, detail, ...(wait !== undefined ? { retryAfterMs: wait } : {}) };
+    // A bad classic key is a 400 API_KEY_INVALID; a bad "AQ." key a 401 (ACCESS_TOKEN_TYPE_UNSUPPORTED), auth by status.
     if (/API_KEY_INVALID|API_KEY_EXPIRED/.test(reasons) || (status === 400 && /api key/i.test(detail))) return fail("auth", "", init);
+    // A quota of 0 (a free-tier key on an image model, which has no free tier) never frees up: no credit, not a wait.
+    // Prepaid credit used up is a 402, quota by status.
+    const none = details.some((d) => Array.isArray(d?.violations) && d.violations.some((v) => `${v?.quotaValue}` === "0")) || /\blimit: 0\b/.test(detail);
+    if (status === 429 && none) return fail("quota", "", { status, detail });
     if (status === 429) return fail("rate-limit", "", init);
     // Requests carry no referrer, so a key limited to websites is refused everywhere.
     if (status === 403) {

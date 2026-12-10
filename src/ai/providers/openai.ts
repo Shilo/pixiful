@@ -40,7 +40,7 @@ const K = "aiProviderOpenai.";
 /** The catalog message of an error (`error.<name>`) that names the service, for `fail()`'s init. */
 const named = (name: string, provider?: string) => ({ key: `${K}error.${name}`, ...(provider && { vars: { provider } }) });
 
-/** Further `image[]` parts on /images/edits (the mask applies to the first); a create with pictures goes there too. */
+/** Further `image[]` parts on /images/edits after the source; a create with pictures goes there too. */
 const PICTURES: AiModelInfo["attachments"] = {
   max: { create: 4, layer: 4, selection: 4 },
   as: { all: "Reference", keys: { all: `${K}pictures.as.reference` } },
@@ -60,23 +60,30 @@ interface Seed {
 }
 
 /**
- * Current GPT Image models, checked 6 December 2026 against
- * developers.openai.com/api/docs/models, /models/{id}, /deprecations and the
- * images reference. 2.6: transparency and custom sizes are not in the
- * reference, so the adapter uses fixed sizes and core keys out the background.
- * gpt-image-2 is deprecated (shutdown 10 February 2027; transparency in preview).
+ * Current GPT Image models, checked live on 9 December 2026 (GET /models, validation errors and paid calls)
+ * and against developers.openai.com/api/docs/guides/image-generation. 2.6 and 2.5 take `background:
+ * "transparent"` and any size within the limits above. gpt-image-2 takes the same sizes, but answers
+ * "Transparent background is not supported for this model." (deprecated: shutdown 10 February 2027).
  * gpt-image-1 (23 October 2026), gpt-image-1.5 and gpt-image-1-mini (1 December 2026) are shut down.
  */
 const SEEDS: readonly Seed[] = [
-  { id: "gpt-image-2.6-sunburst", label: "GPT Image 2.6 Sunburst", transparent: false },
-  { id: "gpt-image-2.6-flare", label: "GPT Image 2.6 Flare", transparent: false },
+  { id: "gpt-image-2.6-sunburst", label: "GPT Image 2.6 Sunburst", transparent: true, flexible: true },
+  { id: "gpt-image-2.6-flare", label: "GPT Image 2.6 Flare", transparent: true, flexible: true },
   { id: "gpt-image-2.5-sunburst", label: "GPT Image 2.5 Sunburst", transparent: true, flexible: true },
   { id: "gpt-image-2.5-flare", label: "GPT Image 2.5 Flare", transparent: true, flexible: true },
   { id: "gpt-image-2", label: "GPT Image 2", transparent: false, flexible: true },
 ];
 
-/** Shut down: never offered even if a list still names them. */
+/** Shut down: never offered even if a list still names them (GET /models' `shutdown_date` covers later ones). */
 const RETIRED = /^gpt-image-1(\.5|-mini)?$/;
+
+/** A GET /models entry: OpenAI adds `shutdown_date` ("YYYY-MM-DD", or null) to every model (seen 9 December 2026). */
+interface Listed {
+  readonly id: string;
+  readonly shutdown?: string;
+}
+/** Shut down by now: its `shutdown_date` has come. */
+const isShutDown = (m: Listed, now = Date.now()) => !!m.shutdown && Date.parse(m.shutdown) <= now;
 
 const info = (s: Seed, billed?: string): AiModelInfo => ({
   id: s.id,
@@ -85,7 +92,10 @@ const info = (s: Seed, billed?: string): AiModelInfo => ({
   keys: { description: `${K}model.description`, ...(billed === "OpenAI" && { costHint: `${K}model.costHint` }) },
   description: "General images, converted to pixels.",
   kind: "image",
-  edit: isGpt(s.id) ? "mask" : "source",
+  // "source", not "mask": live on 9 December 2026, GPT Image 2.5, 2.6 and 2 each left the mask's alpha-0 area
+  // blank and made the change outside it (OpenAI: GPT Image masks are only prompt guidance), so a box edit changed
+  // nothing. The window goes out whole without a mask, as on Gemini, and core clips the result to the box.
+  edit: "source",
   transparency: s.transparent ? "native" : "none",
   palette: "hint",
   maxPromptLength: 1000,
@@ -106,18 +116,20 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
   const headers: Record<string, string> = key ? { authorization: `Bearer ${key}` } : {};
   const conn = (f: typeof fetch): HttpOptions => ({ fetch: f, key, mapError });
 
-  const list = async ({ signal, fetch }: AiReadContext) =>
-    ((await http<{ data?: { id?: unknown }[] }>(conn(fetch), `${base}/models`, { headers, signal })).body.data ?? [])
-      .map((m) => m.id)
-      .filter((id): id is string => typeof id === "string");
+  const list = async ({ signal, fetch }: AiReadContext): Promise<Listed[]> =>
+    ((await http<{ data?: { id?: unknown; shutdown_date?: unknown }[] }>(conn(fetch), `${base}/models`, { headers, signal })).body.data ?? [])
+      .filter((m) => typeof m?.id === "string")
+      .map((m) => ({ id: m.id as string, ...(typeof m.shutdown_date === "string" && { shutdown: m.shutdown_date }) }));
 
   const provider: AiProvider = {
     async models(ctx) {
       if (opts.models) return opts.models.map((m) => (typeof m === "string" ? info(seedOf(m), billed) : { ...info(seedOf(m.id), billed), ...m }));
       // A compatible service: every model it lists, never OpenAI's own seeds; a failure is reported.
-      if (compat) return (await list(ctx)).map((id) => info(seedOf(id)));
+      if (compat) return (await list(ctx)).filter((m) => !isShutDown(m)).map((m) => info(seedOf(m.id)));
       return listOr(async () => {
-        const ids = new Set(await list(ctx));
+        const listed = await list(ctx);
+        const ids = new Set(listed.filter((m) => !isShutDown(m)).map((m) => m.id));
+        const dead = new Set(listed.filter((m) => isShutDown(m)).map((m) => m.id));
         const known = SEEDS.filter((s) => ids.has(s.id));
         // Newer family members the seed table doesn't know yet (skip dated snapshots).
         const extra = [...ids]
@@ -125,7 +137,7 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
           .sort()
           .map(seedOf);
         const all = [...known, ...extra];
-        return (all.length ? all : SEEDS).map((s) => info(s, billed));
+        return (all.length ? all : SEEDS.filter((s) => !dead.has(s.id))).map((s) => info(s, billed));
       }, () => SEEDS.map((s) => info(s, billed)));
     },
 
@@ -181,7 +193,8 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
         box = fits ? { x: (size.width - w) >> 1, y: (size.height - h) >> 1, width: w, height: h } : undefined;
         form.append(gpt ? "image[]" : "image", await ctx.codec.png(src, pad ? { scale, pad } : { scale }), "image.png");
         await attach();
-        if (r.mask) form.append("mask", await ctx.codec.maskPng(fitMask(r.mask, k), pad ? { change: "transparent", scale, pad } : { change: "transparent", scale }), "mask.png");
+        // Never on GPT Image (see `info`): only another service's model that a host marks `edit: "mask"` gets one.
+        if (r.mask && !gpt) form.append("mask", await ctx.codec.maskPng(fitMask(r.mask, k), pad ? { change: "transparent", scale, pad } : { change: "transparent", scale }), "mask.png");
         body = (await http<ImagesResponse>(o, `${base}/images/edits`, { headers, signal: ctx.signal, form })).body;
       }
       return parse(body, r, ctx, prompt, box, size);
@@ -236,6 +249,8 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
       fields.quality = typeof r.options?.quality === "string" ? r.options.quality : "medium";
       if (seed.transparent) fields.background = r.background === "transparent" ? "transparent" : "opaque";
       fields.output_format = "png";
+      // No `complexity` (low, medium or high; default high): live on 9 December 2026, a masked pixel edit at "low"
+      // changed 5% of the art outside the mask and dropped part of a grass strip, while the default changed none.
     } else fields.response_format = "b64_json";
     return fields;
   }
@@ -248,7 +263,8 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
     const [start, next] = r.frames ?? [];
     const end = r.attachments?.[0]?.image ?? next;
     if (!start || !end) throw fail("unsupported", "Fill in between needs the next frame or a picture to end on.", named("fillBetweenNeeds"));
-    const size = chooseSize(r.size, seedOf(r.model).flexible);
+    const seed = seedOf(r.model);
+    const size = chooseSize(r.size, seed.flexible);
     const fit = (img: AiRaster) => {
       const { raster } = fitSource(img);
       const scale = Math.max(1, Math.floor(Math.min(size.width / raster.width, size.height / raster.height)));
@@ -266,7 +282,8 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
     let prev: AiRaster | undefined;
     for (let k = 1; k <= n; k++) {
       ctx.progress({ stage: "sending", fraction: (k - 1) / n });
-      const prompt = betweenPrompt(r, k, n, !!prev, 32_000);
+      // A transparent model is sent background "transparent": asking for a backdrop too would contradict it.
+      const prompt = betweenPrompt(r, k, n, !!prev, 32_000, !seed.transparent);
       const form = new FormData();
       for (const [name, value] of Object.entries(fieldsOf(r, size, prompt, 1))) form.append(name, String(value));
       for (const [i, img] of [start, end, ...(prev ? [prev] : [])].entries()) {
@@ -315,12 +332,13 @@ export function createOpenAiProvider(key: string | null, opts: OpenAiOptions = {
 
   function mapError(body: unknown, init: HttpFailure) {
     const { status, detail } = init;
-    const e = (body as { error?: { code?: unknown; type?: unknown } } | undefined)?.error;
+    const e = (body as { error?: { code?: unknown; type?: unknown; param?: unknown } } | undefined)?.error;
     const code = `${typeof e?.code === "string" ? e.code : ""} ${typeof e?.type === "string" ? e.type : ""}`;
     if (/moderation_blocked|content_policy|safety/.test(code)) return fail("refused", "", init);
     if (/insufficient_quota|billing_hard_limit/.test(code)) return fail("quota", "", init);
     // Before 403: a model a project may not use answers 403 model_not_found, and Enhance prompt then tries the next.
-    if (status === 404 || /model_not_found/.test(code)) return fail("unsupported", "", init);
+    // The Images API answers a model it doesn't know (a text model, a typo) with 400, param "model".
+    if (status === 404 || /model_not_found/.test(code) || (status === 400 && e?.param === "model")) return fail("unsupported", "", init);
     if (status === 403) return /verif/i.test(detail) ? fail("forbidden", `Verify your ${label} organization to use this model, then try again.`, { ...init, ...named("verifyOrganization", label) }) : fail("forbidden", "", init);
     return undefined;
   }

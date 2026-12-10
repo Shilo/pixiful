@@ -55,10 +55,33 @@ describe("OpenAI models", () => {
     );
     const models = await createOpenAiProvider(KEY).models({ signal, fetch: f });
     expect(models.map((m) => m.id)).toEqual(["gpt-image-2.5-flare", "gpt-image-2", "gpt-image-3"]);
-    expect(models[0]).toMatchObject({ kind: "image", edit: "mask", transparency: "native", palette: "hint" });
+    // "source": live, GPT Image left a mask's change area blank and changed the art outside it (core clips instead).
+    expect(models[0]).toMatchObject({ kind: "image", edit: "source", transparency: "native", palette: "hint" });
     expect(models[1]!.transparency).toBe("none");
     expect(f.calls[0]!.url).toBe(`${BASE}/models`);
     expect(f.calls[0]!.headers.authorization).toBe(`Bearer ${KEY}`);
+  });
+
+  it("skips a model whose shutdown_date has come; the RETIRED names stay out without one", async () => {
+    // GET /models gives every model a shutdown_date ("YYYY-MM-DD" or null; seen live 9 December 2026).
+    const list = (data: object[]) => fakeFetch(queue(json(200, { data })));
+    const models = await createOpenAiProvider(KEY).models({
+      signal,
+      fetch: list([
+        { id: "gpt-image-2.6-flare", shutdown_date: null },
+        { id: "gpt-image-2", shutdown_date: "2020-01-01" },
+        { id: "gpt-image-2.5-flare", shutdown_date: "2999-01-01" },
+        { id: "gpt-image-3", shutdown_date: "2020-01-01" },
+        { id: "gpt-image-4", shutdown_date: "not a date" },
+        { id: "gpt-image-1" },
+      ]),
+    });
+    expect(models.map((m) => m.id)).toEqual(["gpt-image-2.6-flare", "gpt-image-2.5-flare", "gpt-image-4"]);
+    // Nothing usable listed: the seeds, less the ones the list says are shut down.
+    const fallback = await createOpenAiProvider(KEY).models({ signal, fetch: list([{ id: "gpt-image-2", shutdown_date: "2020-01-01" }]) });
+    expect(fallback.map((m) => m.id)).toEqual(["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"]);
+    const svc = await createOpenAiProvider(KEY, { baseURL: "https://llm.example.com/v1" }).models({ signal, fetch: list([{ id: "old", shutdown_date: "2020-01-01" }, { id: "flux" }]) });
+    expect(svc.map((m) => m.id)).toEqual(["flux"]);
   });
 
   it("lists every model a compatible service names, never the GPT Image seeds, and reports a bad key", async () => {
@@ -68,7 +91,7 @@ describe("OpenAI models", () => {
     expect(models[0]).toMatchObject({ label: "flux", kind: "image", edit: "source" });
     expect(models[0]!.options).toBeUndefined();
     expect(models[0]!.costHint).toBeUndefined();
-    expect(models[1]).toMatchObject({ edit: "mask", maxCount: 4 });
+    expect(models[1]).toMatchObject({ edit: "source", maxCount: 4 });
     expect(svc.calls[0]!.url).toBe("https://llm.example.com/v1/models");
     // A list failure is reported, not papered over with OpenAI's own models.
     const down = fakeFetch(queue(json(404, { error: { message: "no list" } })));
@@ -94,18 +117,22 @@ describe("OpenAI models", () => {
     expect(chooseSize({ width: 32, height: 32 })).toEqual({ width: 1024, height: 1024 });
     expect(chooseSize({ width: 64, height: 32 })).toEqual({ width: 1536, height: 1024 });
     expect(chooseSize({ width: 16, height: 48 })).toEqual({ width: 1024, height: 1536 });
-    expect(chooseSize({ width: 32, height: 32 }, true)).toEqual({ width: 1024, height: 1024 });
-    expect(chooseSize({ width: 64, height: 32 }, true)).toEqual({ width: 1456, height: 720 });
-    expect(chooseSize({ width: 10, height: 400 }, true)).toEqual({ width: 592, height: 1776 });
+    expect(chooseSize({ width: 32, height: 32 }, true)).toEqual({ width: 816, height: 816 });
+    expect(chooseSize({ width: 64, height: 32 }, true)).toEqual({ width: 1152, height: 576 });
+    expect(chooseSize({ width: 10, height: 400 }, true)).toEqual({ width: 480, height: 1408 });
+    // A canvas over the minimum keeps its own pixel count, up to 1024².
+    expect(chooseSize({ width: 900, height: 900 }, true)).toEqual({ width: 912, height: 912 });
+    expect(chooseSize({ width: 2048, height: 2048 }, true)).toEqual({ width: 1024, height: 1024 });
   });
 
   it("keeps flexible sizes within the documented pixel and aspect limits", () => {
     // Regression: 1024 on the long side gave 1024×336 at 3:1, under the 655,360-pixel minimum.
-    for (let w = 1; w <= 64; w++)
-      for (const h of [1, 7, 16, 33, 64]) {
+    for (const w of [...Array.from({ length: 64 }, (_, i) => i + 1), 700, 1500, 4000])
+      for (const h of [1, 7, 16, 33, 64, 700, 1500]) {
         const s = chooseSize({ width: w, height: h }, true);
         expect(s.width % 16 + (s.height % 16)).toBe(0);
         expect(s.width * s.height).toBeGreaterThanOrEqual(655_360);
+        expect(s.width * s.height).toBeLessThanOrEqual(1_100_000);
         expect(Math.max(s.width / s.height, s.height / s.width)).toBeLessThanOrEqual(3);
       }
   });
@@ -119,7 +146,7 @@ describe("OpenAI create", () => {
       model: "gpt-image-2.5-flare",
       prompt: "a red potion\n\nPixel art, 32×32 pixels, hard edges, no anti-aliasing, flat colors.",
       n: 2,
-      size: "1024x1024",
+      size: "816x816",
       quality: "high",
       background: "transparent",
       output_format: "png",
@@ -131,31 +158,51 @@ describe("OpenAI create", () => {
     expect(result.cost?.usd).toBeUndefined();
   });
 
+  it("sends GPT Image 2.6 a transparent background and a flexible size (checked live 9 December 2026)", async () => {
+    // Regression: 2.6 was seeded without either, so it got 1536x1024 and a painted backdrop for core to key out.
+    const models = await createOpenAiProvider(KEY).models({ signal, fetch: fakeFetch(queue(json(200, { data: [{ id: "gpt-image-2.6-sunburst" }, { id: "gpt-image-2.6-flare" }] }))) });
+    expect(models.map((m) => [m.id, m.transparency])).toEqual([["gpt-image-2.6-sunburst", "native"], ["gpt-image-2.6-flare", "native"]]);
+    const { calls } = await run({ model: "gpt-image-2.6-flare", size: { width: 64, height: 32 } }, ok(1152, 576));
+    expect(calls[0]!.body).toMatchObject({ size: "1152x576", background: "transparent", prompt: "a red potion\n\nPixel art, 64×32 pixels, hard edges, no anti-aliasing, flat colors." });
+  });
+
   it("asks for a plain background when the model has no transparency, and lists the palette", async () => {
-    const { calls } = await run({ model: "gpt-image-2", size: { width: 64, height: 32 }, palette: { colors: ["#000000"], strict: true } }, ok(1456, 720));
+    const { calls } = await run({ model: "gpt-image-2", size: { width: 64, height: 32 }, palette: { colors: ["#000000"], strict: true } }, ok(1152, 576));
     const b = calls[0]!.body as Record<string, unknown>;
     expect(b.background).toBeUndefined();
-    expect(b.size).toBe("1456x720");
+    expect(b.size).toBe("1152x576");
     expect(b.quality).toBe("medium");
     expect(b.prompt).toBe("a red potion\n\nPixel art, 64×32 pixels, hard edges, no anti-aliasing, flat colors, only these colors: #000000, plain single-color background.");
   });
 });
 
 describe("OpenAI edit", () => {
-  it("uploads the upscaled, padded source and mask (alpha 0 = change), then crops the content box", async () => {
-    const { calls, result, codec } = await run({ size: { width: 32, height: 16 }, source: raster(32, 16), mask: fullMask(32, 16) }, ok(1456, 720));
+  it("uploads the upscaled, padded source without the box's mask, then crops the content box", async () => {
+    const { calls, result, codec } = await run({ size: { width: 32, height: 16 }, source: raster(32, 16), mask: fullMask(32, 16) }, ok(1152, 576));
     expect(calls[0]!.url).toBe(`${BASE}/images/edits`);
     expect(calls[0]!.headers["content-type"]).toBeUndefined();
     const fd = form(calls[0]!);
-    expect(fd).toMatchObject({ model: "gpt-image-2.5-flare", n: "1", size: "1456x720", quality: "medium", background: "transparent", output_format: "png" });
+    expect(fd).toMatchObject({ model: "gpt-image-2.5-flare", n: "1", size: "1152x576", quality: "medium", background: "transparent", output_format: "png" });
     expect(fd.prompt).toMatch(/^a red potion\n\nPixel art, 32×16 pixels/);
     const img = readFake(Buffer.from(await (fd["image[]"] as Blob).arrayBuffer()).toString("base64"));
-    expect(img.png).toEqual({ width: 32, height: 16, scale: 45, pad: { width: 1456, height: 720 } });
-    const mask = readFake(Buffer.from(await (fd.mask as Blob).arrayBuffer()).toString("base64"));
-    expect(mask.mask).toEqual({ width: 32, height: 16, change: "transparent", scale: 45, pad: { width: 1456, height: 720 } });
-    // 32×45 = 1440 wide, 16×45 = 720 high, centered at x = 8.
-    expect(codec.crops).toEqual([[8, 0, 1440, 720]]);
-    expect(result.images[0]).toMatchObject({ fit: "resample", image: { width: 1440, height: 720 } });
+    expect(img.png).toEqual({ width: 32, height: 16, scale: 36, pad: { width: 1152, height: 576 } });
+    // GPT Image never gets a mask, even one a caller passes: live it blanked the change area (core clips to the box).
+    expect(fd.mask).toBeUndefined();
+    // 32×36 = 1152 wide, 16×36 = 576 high: the whole canvas.
+    expect(codec.crops).toEqual([[0, 0, 1152, 576]]);
+    expect(result.images[0]).toMatchObject({ fit: "resample", image: { width: 1152, height: 576 } });
+  });
+
+  it("sends a small canvas at OpenAI's fewest pixels, padded, and never sends complexity", async () => {
+    const { calls, codec } = await run({ size: { width: 32, height: 32 }, source: raster(32, 32), mask: fullMask(32, 32) }, ok(816, 816));
+    const fd = form(calls[0]!);
+    expect(fd.size).toBe("816x816");
+    // Live, complexity "low" changed art outside the mask that the default kept.
+    expect(fd.complexity).toBeUndefined();
+    const img = readFake(Buffer.from(await (fd["image[]"] as Blob).arrayBuffer()).toString("base64"));
+    expect(img.png).toEqual({ width: 32, height: 32, scale: 25, pad: { width: 816, height: 816 } });
+    // 32×25 = 800, centered at 8.
+    expect(codec.crops).toEqual([[8, 8, 800, 800]]);
   });
 
   it("edits without a mask and scales the crop when the output size differs", async () => {
@@ -164,13 +211,33 @@ describe("OpenAI edit", () => {
     expect(codec.crops).toEqual([[0, 0, 512, 512]]);
   });
 
-  it("box-downscales a source over 1024 pixels (and its mask) before upscaling", async () => {
+  it("box-downscales a source over 1024 pixels before upscaling", async () => {
     const { calls } = await run({ size: { width: 2048, height: 2048 }, source: raster(2048, 2048), mask: fullMask(2048, 2048) }, ok());
     const fd = form(calls[0]!);
     const img = readFake(Buffer.from(await (fd["image[]"] as Blob).arrayBuffer()).toString("base64"));
     expect(img.png).toMatchObject({ width: 1024, height: 1024, scale: 1 });
+    expect(fd.mask).toBeUndefined();
+  });
+
+  it("still sends a mask (alpha 0 = change, downscaled with a large source) to another service's model a host marks edit \"mask\"", async () => {
+    const f = fakeFetch(queue(ok()));
+    const { ctx } = context(f);
+    const p = createOpenAiProvider(KEY, { baseURL: "https://llm.example.com/v1", models: [{ id: "flux", edit: "mask" }] });
+    expect((await p.models({ signal, fetch: f }))[0]).toMatchObject({ id: "flux", edit: "mask" });
+    await p.run(req({ model: "flux", size: { width: 2048, height: 2048 }, source: raster(2048, 2048), mask: fullMask(2048, 2048) }), ctx);
+    const fd = form(f.calls[0]!);
+    expect(fd.image).toBeInstanceOf(Blob);
     const mask = readFake(Buffer.from(await (fd.mask as Blob).arrayBuffer()).toString("base64"));
-    expect(mask.mask).toMatchObject({ width: 1024, height: 1024, scale: 1 });
+    expect(mask.mask).toMatchObject({ width: 1024, height: 1024, change: "transparent", scale: 1 });
+  });
+
+  it("fill in between asks a transparent model for no backdrop, and others for a plain one", async () => {
+    const frames = [raster(32, 32), raster(32, 32)];
+    const between = { action: "fill-between", frames, options: { frames: 2, quality: "low" } } as const;
+    const t = await run({ ...between, model: "gpt-image-2.6-flare" }, ok(), ok());
+    for (const c of t.calls) expect(form(c)).toMatchObject({ background: "transparent", quality: "low", prompt: expect.stringMatching(/flat colors\.$/) });
+    const o = await run({ ...between, model: "gpt-image-2" }, ok(), ok());
+    for (const c of o.calls) expect(form(c).background).toBeUndefined(), expect(form(c).prompt).toMatch(/plain single-color background\.$/);
   });
 
   it("refuses actions", async () => {
@@ -228,6 +295,14 @@ describe("OpenAI errors", () => {
     // The raw reply stays in detail; the message is either empty (standard text) or curated.
     expect(e.detail).toBeTruthy();
     expect(e.message).not.toContain("error");
+  });
+
+  it("a model the Images API doesn't know (400, param model) can't do this, not a Pixiful bug", async () => {
+    const e = await failure({ model: "gpt-image-9" }, json(400, { error: { message: "The model 'gpt-image-9' does not exist.", type: "image_generation_user_error", param: "model", code: "invalid_value" } }));
+    expect([e.code, e.status]).toEqual(["unsupported", 400]);
+    // Another 400 is still invalid.
+    const size = await failure({}, json(400, { error: { message: "Invalid size '16x16'.", type: "image_generation_user_error", param: "size", code: "invalid_value" } }));
+    expect(size.code).toBe("invalid");
   });
 
   it("names the fix for an unverified organization", async () => {

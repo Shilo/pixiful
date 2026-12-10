@@ -10,12 +10,22 @@ const FIXED: readonly Size[] = [
   { width: 1024, height: 1536 },
 ];
 
-/** The supported size closest in aspect ratio to the target (flexible: about 1024² pixels, sides multiples of 16). */
+/** OpenAI's smallest flexible size in pixels (816×816 square). */
+const MIN_PIXELS = 655_360;
+
+/**
+ * The supported size closest in aspect ratio to the target. Flexible: sides multiples of 16, and OpenAI's fewest
+ * pixels, or the target's own count up to 1024² when it has more. Output tokens follow the pixel count, and core
+ * resamples to the canvas anyway: live on 9 December 2026, GPT Image 2.6 Flare at low quality took 719 output
+ * tokens at 816×816 against 824 at 1024×1024 (13% less), and the sprite looked the same at 32–64 px.
+ */
 export function chooseSize(target: Size, flexible = false): Size {
   const want = Math.min(3, Math.max(1 / 3, target.width / target.height));
   if (flexible) {
-    const r16 = (n: number) => Math.round(n / 16) * 16;
-    return { width: r16(1024 * Math.sqrt(want)), height: r16(1024 / Math.sqrt(want)) };
+    const area = Math.min(1024 * 1024, Math.max(MIN_PIXELS, target.width * target.height));
+    // Rounded up, so the count never falls under the minimum.
+    const up16 = (n: number) => Math.ceil(n / 16) * 16;
+    return { width: up16(Math.sqrt(area * want)), height: up16(Math.sqrt(area / want)) };
   }
   let best = FIXED[0]!;
   for (const s of FIXED) if (Math.abs(Math.log(s.width / s.height / want)) < Math.abs(Math.log(best.width / best.height / want))) best = s;

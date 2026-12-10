@@ -60,10 +60,13 @@ export const FILL_BETWEEN: AiActionInfo = {
 /** How many in-betweens `r` asks for: 2–6, default 3. */
 export const inBetweens = (r: AiRequest) => Math.min(6, Math.max(2, Math.round(Number(r.options?.frames) || 3)));
 
-/** The words for in-between `k` of `n` (1-based); `prev`: the frame before it is sent as the third picture. */
-export function betweenPrompt(r: AiRequest, k: number, n: number, prev: boolean, max: number): string {
-  const line = `Frame ${k} of ${n} of a smooth animation from the first picture to the second; same character, palette, pixel style, size.${prev ? " The third picture is the frame before this one." : ""}`;
-  return withCaptions(pixelPrompt({ ...r, prompt: r.prompt ? `${line}\n${r.prompt}` : line }, true), r.attachments?.slice(0, 1), max);
+/**
+ * The words for in-between `k` of `n` (1-based); `prev`: the frame before it is sent as the third picture.
+ * `plainBackground` false: the model makes real transparency, so no backdrop is asked for (as `pixelPrompt`).
+ */
+export function betweenPrompt(r: AiRequest, k: number, n: number, prev: boolean, max: number, plainBackground = true): string {
+  const line = `Frame ${k} of ${n} of a smooth animation from the first picture to the second; same character, palette, pixel style, size. Draw the subject only once, partway between where it is in the first and second pictures, not at both places.${prev ? " The third picture is the frame before this one." : ""}`;
+  return withCaptions(pixelPrompt({ ...r, prompt: r.prompt ? `${line}\n${r.prompt}` : line }, plainBackground), r.attachments?.slice(0, 1), max);
 }
 
 // ───────── Enhance prompt (general text models) ─────────

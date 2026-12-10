@@ -57,8 +57,8 @@ export function isAiError(e: unknown): e is AiFailure {
   );
 }
 
-// fal's "Key <id>:<secret>" header form, Replicate r8_, Hugging Face hf_ and xAI xai- keys, as well as Bearer, OpenAI and Google.
-const SECRET_PATTERNS = [/Bearer\s+\S+/gi, /\bKey\s+[\w:.-]{16,}/g, /\b(sk-|xai-)[\w-]{16,}/g, /\b(r8|hf)_\w{16,}/g, /AIza[\w-]{30,}/g, /x-goog-api-key\S*/gi];
+// fal's "Key <id>:<secret>" header form, Replicate r8_, Hugging Face hf_ and xAI xai- keys, as well as Bearer, OpenAI and Google (classic AIza and newer AQ. keys).
+const SECRET_PATTERNS = [/Bearer\s+\S+/gi, /\bKey\s+[\w:.-]{16,}/g, /\b(sk-|xai-)[\w-]{16,}/g, /\b(r8|hf)_\w{16,}/g, /AIza[\w-]{30,}/g, /\bAQ\.[\w-]{30,}/g, /x-goog-api-key\S*/gi];
 
 /** Removes the literal key and common secret shapes from text that may be shown or reported. */
 export function redact(text: string, key?: string | null): string {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createGeminiProvider } from "../../src/ai/providers/gemini.js";
 import { chooseRatio } from "../../src/ai/ai-image.js";
+import { redact } from "../../src/ai/ai-http.js";
 import type { AiFailure, AiRequest } from "../../src/ai/types.js";
 import { KEY, context, fakeFetch, fullMask, json, leaks, queue, raster, readFake } from "./fixtures/ai/harness.js";
 import { POTION_32 } from "./fixtures/ai/samples.js";
@@ -166,5 +167,111 @@ describe("Gemini listing with a restricted key (round 3)", () => {
     const bad = () => json(400, { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT", details: [{ reason: "API_KEY_INVALID" }] } });
     await expect(createGeminiProvider(KEY).models({ signal, fetch: fakeFetch(queue(bad())) })).rejects.toMatchObject({ code: "auth" });
     await expect(createGeminiProvider(KEY).verify!({ signal, fetch: fakeFetch(queue(bad())) })).rejects.toMatchObject({ code: "auth" });
+  });
+});
+
+describe("Gemini against the live API (9 December 2026)", () => {
+  it("seeds Nano Banana 3 first, with native transparency", async () => {
+    const f = fakeFetch(queue(json(200, { models: [{ name: "models/gemini-nano-banana-3" }, { name: "models/gemini-3.1-flash-lite-image" }] })));
+    const models = await createGeminiProvider(KEY).models({ signal, fetch: f });
+    expect(models.map((m) => m.id)).toEqual(["gemini-nano-banana-3", "gemini-3.1-flash-lite-image"]);
+    expect(models[0]).toMatchObject({ label: "Nano Banana 3", transparency: "native" });
+    expect(models[1]!.transparency).toBeUndefined();
+  });
+
+  it("asks Nano Banana 3 for alpha instead of a plain background, and only when transparency is wanted", async () => {
+    const config = (c: { body: unknown }) => (c.body as { generationConfig: object }).generationConfig;
+    const text = (c: { body: unknown }) => (c.body as { contents: { parts: { text: string }[] }[] }).contents[0]!.parts[0]!.text;
+    const alpha = await run({ model: "gemini-nano-banana-3", size: { width: 64, height: 16 } }, ok());
+    expect(config(alpha.calls[0]!)).toEqual({ responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "4:1", background: "transparent" } });
+    expect(text(alpha.calls[0]!)).toMatch(/flat colors\.$/);
+    expect(alpha.result.sentPrompt).not.toMatch(/background/);
+    const opaque = await run({ model: "gemini-nano-banana-3", background: "opaque" }, ok());
+    expect(config(opaque.calls[0]!)).toEqual({ responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "1:1" } });
+    // Other models keep the plain background for core to key out, and never get the field.
+    const lite = await run({ model: "gemini-3.1-flash-lite-image" }, ok());
+    expect(config(lite.calls[0]!)).toEqual({ responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "1:1" } });
+    expect(text(lite.calls[0]!)).toMatch(/plain single-color background\.$/);
+  });
+
+  it("keeps Nano Banana's edits within its 3 images per prompt, the art included", async () => {
+    const f = fakeFetch(queue(json(200, { models: [{ name: "models/gemini-nano-banana-3" }, { name: "models/gemini-2.5-flash-image" }] })));
+    const [banana3, banana] = await createGeminiProvider(KEY).models({ signal, fetch: f });
+    expect(banana3!.attachments?.max).toEqual({ create: 3, layer: 3, selection: 3 });
+    expect(banana!.attachments?.max).toEqual({ create: 3, layer: 2, selection: 2 });
+  });
+
+  it("sends Nano Banana 2 Lite the ratios up to 8:1 (4:1 checked live)", async () => {
+    const ratio = (c: { body: unknown }) => (c.body as { generationConfig: { imageConfig: { aspectRatio: string } } }).generationConfig.imageConfig.aspectRatio;
+    const wide = await run({ model: "gemini-3.1-flash-lite-image", size: { width: 64, height: 16 } }, ok());
+    expect(ratio(wide.calls[0]!)).toBe("4:1");
+    const tall = await run({ model: "gemini-3.1-flash-lite-image", size: { width: 16, height: 128 } }, ok());
+    expect(ratio(tall.calls[0]!)).toBe("1:8");
+    // Nano Banana Pro stops at 21:9.
+    expect(ratio((await run({ model: "gemini-3-pro-image", size: { width: 64, height: 16 } }, ok())).calls[0]!)).toBe("21:9");
+  });
+
+  it("asks Nano Banana 3 for alpha on an edit too, and for no plain background when transparency isn't wanted", async () => {
+    const config = (c: { body: unknown }) => (c.body as { generationConfig: { imageConfig: object } }).generationConfig.imageConfig;
+    const mask = fullMask(32, 32);
+    const edit = await run({ model: "gemini-nano-banana-3", source: raster(32, 32), mask }, ok());
+    expect(config(edit.calls[0]!)).toEqual({ aspectRatio: "1:1", background: "transparent" });
+    expect(edit.result.sentPrompt).not.toMatch(/background/);
+    // Opaque: nothing for core to key out on any model, so no backdrop clause either.
+    for (const model of ["gemini-nano-banana-3", "gemini-3.1-flash-lite-image"]) {
+      const opaque = await run({ model, background: "opaque", source: raster(32, 32) }, ok());
+      expect(config(opaque.calls[0]!)).toEqual({ aspectRatio: "1:1" });
+      expect(opaque.result.sentPrompt).not.toMatch(/background/);
+    }
+  });
+
+  it("fills in between on Nano Banana 3 with alpha and no plain background", async () => {
+    const between = { action: "fill-between", frames: [raster(16, 16), raster(16, 16)], options: { frames: 2 } } as const;
+    const t = await run({ ...between, model: "gemini-nano-banana-3" }, ok(), ok());
+    expect(t.calls).toHaveLength(2);
+    for (const c of t.calls) {
+      const body = c.body as { contents: { parts: { text?: string }[] }[]; generationConfig: { imageConfig: object } };
+      expect(body.generationConfig.imageConfig).toEqual({ aspectRatio: "1:1", background: "transparent" });
+      expect(body.contents[0]!.parts[0]!.text).not.toMatch(/background/);
+    }
+  });
+
+  it("reports a bad newer \"AQ.\" key (401 ACCESS_TOKEN_TYPE_UNSUPPORTED) as auth", async () => {
+    const bad = () =>
+      json(401, {
+        error: { code: 401, message: "API key not valid. Please pass a valid API key.", status: "UNAUTHENTICATED", details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "ACCESS_TOKEN_TYPE_UNSUPPORTED" }] },
+      });
+    await expect(createGeminiProvider(KEY).models({ signal, fetch: fakeFetch(queue(bad())) })).rejects.toMatchObject({ code: "auth", status: 401 });
+    await expect(createGeminiProvider(KEY).verify!({ signal, fetch: fakeFetch(queue(bad())) })).rejects.toMatchObject({ code: "auth" });
+    expect((await failure({}, bad())).code).toBe("auth");
+  });
+
+  it("maps used-up prepaid credit (402) and a zero quota (429, no free tier) to quota, not a wait", async () => {
+    const prepay = json(402, { error: { code: 402, message: "Your prepayment credits are depleted. Please go to AI Studio at https://ai.studio/projects to manage your project and billing.", status: "RESOURCE_EXHAUSTED" } });
+    expect(await failure({}, prepay)).toMatchObject({ code: "quota", status: 402 });
+    const zero = json(429, {
+      error: {
+        code: 429,
+        message: "You exceeded your current quota, please check your plan and billing details.\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-2.5-flash-image",
+        status: "RESOURCE_EXHAUSTED",
+        details: [
+          { "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaValue: "0" }] },
+          { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "30s" },
+        ],
+      },
+    });
+    const e = await failure({}, zero);
+    expect(e).toMatchObject({ code: "quota", status: 429 });
+    expect(e.retryAfterMs).toBeUndefined();
+    // A quota that frees up stays a wait.
+    const busy = json(429, {
+      error: { code: 429, message: "Quota exceeded, limit: 10", status: "RESOURCE_EXHAUSTED", details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaValue: "10" }] }, { retryDelay: "5s" }] },
+    });
+    expect(await failure({}, busy)).toMatchObject({ code: "rate-limit", retryAfterMs: 5000 });
+  });
+
+  it("redacts a newer \"AQ.\" Google key from text, as it does a classic one", () => {
+    const aq = `AQ.${"Ab8RN6x".repeat(7)}`;
+    expect(redact(`key ${aq} and AIza${"y".repeat(35)}`)).toBe("key •••• and ••••");
   });
 });
