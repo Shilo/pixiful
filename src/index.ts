@@ -29,7 +29,7 @@ export { ImageLoadError, ProjectFormatError, MemoryBudgetError, EditRefusedError
 export type { Refusal, RefusalCode, Keyed } from "./errors.js";
 export type {
   HostEditorController, HostEditorState, HostEditorEvent, HostEditorCommand, CommandResult, CommittedSnapshot,
-  SaveAcknowledgement, SnapshotToken, SourceCelCopy, CelWrite, CelAddress, ClientPoint, DocumentPoint,
+  SaveAcknowledgement, SnapshotToken, SourceCelCopy, CelWrite, NewFrameCel, ClipPosition, CelAddress, ClientPoint, DocumentPoint,
   HostSessionInput, HostSessionMapping, HostLayerInput, HostFrameInput, HostCelInput, HostLayerInfo, HostFrameInfo,
   EditPolicy, EditProposal, Capabilities, ChangeSummary, DisplaySource, ParkedView,
   ViewportInteraction, Gesture, GestureContext, GestureCancelReason, PointerSample, PassiveOverlay, OverlayRenderContext,

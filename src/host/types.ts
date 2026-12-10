@@ -215,6 +215,8 @@ export interface HostEditorState {
   readonly zoom: number;
   /** Neighbouring frames shown faintly under the frame being edited. Off by default in host sessions. */
   readonly onionSkin: boolean;
+  /** The clips (`setClips`) as frame insertions, deletions, Undo and Redo left them, or null. */
+  readonly clips: readonly Clip[] | null;
   /** Key of the active clip (`setClips`), or null. */
   readonly activeClip: string | null;
   /** Position of the edit target in the active clip (a frame the clip repeats has several), or null. */
@@ -311,6 +313,24 @@ export interface CelWrite extends CelAddress {
   data: Uint8Array | Uint8ClampedArray;
 }
 
+/** One cel of an inserted frame: its native rectangle (the write boundary, as in `load`) and optional pixels. */
+export interface NewFrameCel {
+  layerId: string;
+  /** Document position of the native top-left pixel (default 0, 0). */
+  x?: number;
+  y?: number;
+  width: number;
+  height: number;
+  /** Straight-alpha RGBA, width × height × 4 bytes. Omit for an empty cel. */
+  data?: Uint8Array | Uint8ClampedArray;
+}
+
+/** A clip position for an inserted frame: before position `occurrence` of clip `clip`; the clip's length appends. */
+export interface ClipPosition {
+  clip: string;
+  occurrence: number;
+}
+
 export type HostEditorCommand =
   /** Moves whole cels by whole document pixels; refuses if any visible pixel would leave its cel's boundary. */
   | { type: "translate"; cels: readonly CelAddress[]; dx: number; dy: number; label?: string }
@@ -318,6 +338,24 @@ export type HostEditorCommand =
   | { type: "write"; cels: readonly CelWrite[]; label?: string }
   /** Sets (or with `undefined`, deletes) host draft records. Values are JSON data. */
   | { type: "draft"; set: Readonly<Record<string, unknown>>; label: string }
+  /**
+   * Inserts a frame at document index `index` (0 to the frame count). `key`, unique among live frames,
+   * is optional; read the new id from `mapping()` or `getState().frames`. `cels` set initial content and
+   * boundaries like `load`, not subject to `writable`. `clipPositions` apply in order, each to the clip as
+   * the earlier ones left it.
+   */
+  | {
+      type: "insert-frame";
+      index: number;
+      key?: string;
+      /** Milliseconds, 10–10000 (default: the preceding frame's, or 100). */
+      duration?: number;
+      cels?: readonly NewFrameCel[];
+      clipPositions?: readonly ClipPosition[];
+      label?: string;
+    }
+  /** Deletes a frame and its cels; refused for the last frame. Its clip positions go, and a clip left empty is dropped. */
+  | { type: "delete-frame"; frameId: string; label?: string }
   /** Applies several commands as one undo step, all or nothing. */
   | { type: "transaction"; label: string; commands: readonly Exclude<HostEditorCommand, { type: "transaction" }>[] };
 

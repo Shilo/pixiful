@@ -6,7 +6,7 @@
 import {
   PixelBuffer, PixelDocument, Selection, TRANSPARENT, brushFootprint, ellipse, floodFill, isLCorner, line,
   rectangle, rectFromPoints, snapLine, flipHorizontal, flipVertical, rotateClockwise, DEFAULT_FOREGROUND, DEFAULT_BACKGROUND,
-  type CelEdit, type Color, type Rect, type DocChange, type CelAddress, type LayerPropertyChange,
+  type CelEdit, type Color, type Rect, type DocChange, type CelAddress, type LayerPropertyChange, type FrameStructureChange,
 } from "../core/index.js";
 import { EditRefusedError, keyed, type Keyed, type Refusal } from "../index.js";
 import { refusedError } from "../core/session.js";
@@ -119,6 +119,14 @@ export interface Clip {
   readonly key: string;
   readonly name: string;
   readonly occurrences: readonly ClipOccurrence[];
+}
+
+/** Clips with the active clip, its position and the edit target, as a frame change leaves them. */
+interface ClipView {
+  readonly clips: readonly Clip[] | null;
+  readonly key: string | null;
+  readonly occurrence: number | null;
+  readonly frameId: string;
 }
 
 /** One step of playback: the frame shown, for how long, and its clip position (null without clips). */
@@ -243,6 +251,7 @@ export class Editor {
     if (this.doc) {
       this.doc.history.onChange = null;
       this.doc.beforeStructuralChange = null;
+      this.doc.frameStructureHook = null;
     }
     if (this.doc) this.doc.onRefusal = null;
     this.doc = doc;
@@ -265,6 +274,7 @@ export class Editor {
       }
       this.commitFloating();
     };
+    doc.frameStructureHook = (change) => this.clipStep(change);
     this.activeLayerId = doc.layers.at(-1)!.id;
     this.enforceToolPolicy();
     // Host sessions keep their own onion-skin choice (default off); ordinary documents keep the editor's.
@@ -434,7 +444,78 @@ export class Editor {
     return i < 0 ? null : i;
   }
 
-  /** Drops positions whose primary frame was removed, then clips left empty. */
+  /**
+   * The clip side of a frame insertion or removal (`PixelDocument.frameStructureHook`): the clips, the
+   * active clip and position and the edit target before and after it, applied and reverted with the frame
+   * in the same Undo step. Removing a frame drops its positions and clears it as an alternate; a clip left
+   * empty is dropped, as `setClips` refuses empty clips. Inserting adds the frame at the given positions.
+   * Without clips there is nothing to carry.
+   */
+  private clipStep(change: FrameStructureChange): { apply(): void; revert(): void } | null {
+    const before: ClipView = { clips: this.clips, key: this.activeClip?.key ?? null, occurrence: this.activeOccurrence, frameId: this.activeFrameId };
+    const refuse = (message: string): never => {
+      throw refusedError({ code: "invalid-input", message });
+    };
+    if (!before.clips) {
+      if (change.kind === "insert" && change.clipPositions.length) refuse("No clips are set: call setClips() first.");
+      return null;
+    }
+    let { key, occurrence, frameId } = before;
+    const clips: Clip[] = [];
+    if (change.kind === "insert") {
+      const lists = new Map(before.clips.map((c) => [c.key, [...c.occurrences]]));
+      for (const p of change.clipPositions) {
+        const list = lists.get(p.clip) ?? refuse(`There is no clip "${String(p.clip)}".`);
+        if (!Number.isInteger(p.occurrence) || p.occurrence < 0 || p.occurrence > list.length) {
+          refuse(`Clip "${p.clip}" takes a new position from 0 to ${list.length}.`);
+        }
+        list.splice(p.occurrence, 0, Object.freeze({ frameId: change.frameId }));
+        if (p.clip === key && occurrence !== null && p.occurrence <= occurrence) occurrence++;
+      }
+      for (const c of before.clips) clips.push(Object.freeze({ ...c, occurrences: Object.freeze(lists.get(c.key)!) }));
+    } else {
+      const gone = change.frameId;
+      for (const c of before.clips) {
+        const occurrences = c.occurrences.filter((o) => o.frameId !== gone).map((o) => {
+          if (o.alternateFrameId !== gone) return o;
+          const { alternateFrameId: _, ...rest } = o;
+          return Object.freeze(rest);
+        });
+        if (c.key === key && occurrence !== null) {
+          if (!occurrences.length) {
+            key = null;
+            occurrence = null;
+          } else {
+            // The target keeps its place in the clip: positions removed before it shift it back.
+            const removedBefore = c.occurrences.slice(0, occurrence).filter((o) => o.frameId === gone).length;
+            occurrence = Math.min(occurrence - removedBefore, occurrences.length - 1);
+            if (frameId === gone) frameId = occurrences[occurrence]!.frameId;
+          }
+        }
+        if (occurrences.length) clips.push(Object.freeze({ ...c, occurrences: Object.freeze(occurrences) }));
+      }
+    }
+    const after: ClipView = { clips: Object.freeze(clips), key, occurrence, frameId };
+    return { apply: () => this.showClipView(after), revert: () => this.showClipView(before) };
+  }
+
+  /** Restores clips, the active clip and position, and the edit target when its frame exists. */
+  private showClipView(v: ClipView): void {
+    this.clips = v.clips;
+    this.activeClip = (v.key !== null && v.clips?.find((c) => c.key === v.key)) || null;
+    this.activeOccurrence = this.activeClip ? v.occurrence : null;
+    if (v.frameId !== this.activeFrameId && this.doc.frame(v.frameId)) {
+      this.activeFrameId = v.frameId;
+      this.events.emit("frame", v.frameId);
+    }
+    this.clipChanged();
+  }
+
+  /**
+   * Drops positions whose primary frame was removed, then clips left empty. Frame insertions and removals
+   * carry their clips (`clipStep`), so this only acts when clips were set after a frame change that is
+   * then undone or redone.
+   */
   private pruneClips(): void {
     if (!this.clips) return;
     const live = (o: ClipOccurrence) => !!this.doc.frame(o.frameId);
@@ -1560,7 +1641,10 @@ export class Editor {
     this.doc.requireCapability("frames");
     this.commitFloating();
     const idx = this.doc.frameIndex(this.activeFrameId);
-    const f = this.doc.addFrame(idx, duplicate ? this.activeFrameId : undefined);
+    // In a host clip the new frame follows the target's position, so editing it stays in the clip.
+    const clip = this.activeClip;
+    const clipPositions = clip && this.activeOccurrence !== null ? [{ clip: clip.key, occurrence: this.activeOccurrence + 1 }] : [];
+    const f = this.doc.addFrame(idx, duplicate ? this.activeFrameId : undefined, { clipPositions });
     this.setActiveFrame(f.id);
   }
 
@@ -1569,6 +1653,7 @@ export class Editor {
     this.doc.onRefusal = null;
     this.doc.history.onChange = null;
     this.doc.beforeStructuralChange = null;
+    this.doc.frameStructureHook = null;
     this.unsubscribe?.();
     this.events.clear();
   }

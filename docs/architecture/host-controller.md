@@ -124,6 +124,12 @@ The committed-change feed records each transition before any observer runs. An `
   - **`translate`:** moves whole cels by integer document pixels.
   - **`write`:** replaces rectangles inside each cel's boundary.
   - **`draft`:** sets JSON draft records. Values are copied and frozen; `undefined` deletes a record. A label is required.
+  - **`insert-frame`:** `{ index, key?, duration?, cels?, clipPositions?, label? }` inserts a frame at document index `index` (0 to the frame count).
+    - `key` is optional and must be unique among live frames. Read the new frame's id from `mapping()` or `getState().frames` after the command.
+    - `cels` are `{ layerId, x?, y?, width, height, data? }`: the cel's native rectangle (its write boundary, as in `load`) and optional RGBA. They are initial content, so `writable` does not apply; preflight sees the change as `structure`. Layers without a cel start unallocated with a full-document boundary.
+    - `clipPositions` are `{ clip, occurrence }`: the frame is inserted before position `occurrence` of that clip (the clip's length appends). They apply in order, each to the clip as the earlier ones left it. An unknown clip or position is refused.
+  - **`delete-frame`:** `{ frameId, label? }` deletes a frame and its cels; refused for the last frame. Its clip positions go with it, and a clip left empty is dropped, since `setClips` does not accept empty clips.
+  - Frame commands change the structure the host defined, so the user's `frames` capability (off in `fixed-structure`) does not limit them. Preflight still runs, with origin `host`. Their commit carries `{ kind: "structure" }`.
   - **`transaction`:** applies several commands as one Undo step, all or nothing.
 - **`expected`** makes a command conditional on the current state. It is checked after any pending gesture or floating paste has been settled, at the point where the command applies. A token from another session or an older state is refused with `stale`.
 - **Re-entrancy.** A write while an Undo or Redo is still running is refused with `busy`. A gesture in progress is settled before a command runs, so history keeps the order things happened in.
@@ -202,7 +208,11 @@ Honor the `AbortSignal` when possible. Closing the dialog, replacing the documen
 - **A position is state.** `getState().activeOccurrence` is the edit target's position and `displayOccurrence` the position playing. The `clip` event (`{ key, occurrence }`) and the `playback` event (`occurrence`) carry them.
 - **Every position edits its source frame.** Selecting a repeated position sets the target to that frame; an edit there is the same edit at every position that shows it.
 - **Leaving and returning.** `setTarget()` to a frame outside the active clip ends it (a `clip` event with `key: null`). With clips set and none active, the strip is empty ("No clip"), and stepping, playback and the onion skin do nothing. `setActiveClip(key, occurrence?)` returns. `setClips(null)` restores whole-document behaviour.
-- **Lifetime.** Clips are view state: not in history, kept by `restoreView`, cleared by `load`. `setClips` keeps the active clip when its key remains and it still holds the target. Positions whose frame is removed are dropped.
+- **Lifetime.** Clips are view state: `setClips` is not in history, clips are kept by `restoreView` and cleared by `load`. `setClips` keeps the active clip when its key remains and it still holds the target. `getState().clips` reports the current clips.
+- **Frame changes carry clips.** Inserting or deleting a frame, by the user or with `insert-frame` and `delete-frame`, changes the clips in the same Undo step, and Undo and Redo restore the clips, the active clip and position, and the target as they were around that change.
+  - Deleting a frame drops its positions, clears it where it is an alternate and drops a clip left empty. The target keeps its place in the active clip.
+  - A user New or Duplicate frame while a clip is active goes right after the target's position, so the new frame stays in the clip.
+  - Accepted limit: Undo or Redo of a frame change restores the clips as they were around it, replacing any `setClips` made since.
 - **Validation.** Unknown frames, empty clips, duplicate keys, a duration outside 1–65535 ms and a label over 40 characters are refused with `EditRefusedError`; nothing changes.
 
 ### 4.8 Viewport hooks

@@ -412,6 +412,7 @@ export class HostController implements HostEditorController {
       sequence: h.sequence,
       zoom: this.host.viewport.cssZoom,
       onionSkin: ed.onionSkin,
+      clips: ed.clips,
       activeClip: ed.activeClip?.key ?? null,
       activeOccurrence: ed.activeOccurrence,
       displayOccurrence: ed.playOccurrence,
@@ -594,9 +595,61 @@ export class HostController implements HostEditorController {
         if (typeof c.label !== "string" || !c.label) throw refusedError(invalid("A draft command needs a label (it names the Undo step)."));
         doc.setDrafts(c.set, { label: c.label, origin: "host" });
         return;
+      case "insert-frame":
+        this.insertFrame(doc, c, groupLabel);
+        return;
+      case "delete-frame": {
+        if (typeof c.frameId !== "string" || !doc.frame(c.frameId)) throw refusedError({ code: "unknown-address", message: `Frame "${String(c.frameId)}" is not in the current document.` });
+        if (doc.frames.length <= 1) throw refusedError(invalid("The last frame cannot be deleted."));
+        doc.removeFrame(c.frameId, { origin: "host", label: c.label ?? groupLabel ?? "Delete frame" });
+        return;
+      }
       default:
         throw refusedError(invalid(`Unknown command type "${String((c as { type?: unknown })?.type)}".`));
     }
+  }
+
+  /** `insert-frame`: validated in full before the document changes. Clip positions are checked by the editor. */
+  private insertFrame(doc: PixelDocument, c: Extract<HostEditorCommand, { type: "insert-frame" }>, groupLabel?: string): void {
+    const fail = (r: Refusal): never => {
+      throw refusedError(r);
+    };
+    if (!Number.isInteger(c.index) || c.index < 0 || c.index > doc.frames.length) fail(invalid(`A frame can be inserted at index 0 to ${doc.frames.length}.`));
+    if (doc.frames.length >= MAX_FRAMES) fail(invalid(`At most ${MAX_FRAMES} frames.`));
+    if (c.key !== undefined) {
+      if (typeof c.key !== "string" || c.key.length < 1 || c.key.length > MAX_KEY) fail(invalid(`A frame key has 1 to ${MAX_KEY} characters.`));
+      if (!doc.host) fail(invalid("Frame keys need a host session: call load() first."));
+      for (const [id, k] of doc.host!.frameKeys) if (k === c.key && doc.frame(id)) fail({ code: "duplicate-address", message: `The frame key "${c.key}" is already used.` });
+    }
+    if (c.duration !== undefined && (!Number.isInteger(c.duration) || c.duration < 10 || c.duration > 10000)) fail(invalid("A frame duration is a whole number of milliseconds from 10 to 10000."));
+    if (c.cels !== undefined && !Array.isArray(c.cels)) fail(invalid("`cels` must be an array."));
+    if (c.clipPositions !== undefined && !Array.isArray(c.clipPositions)) fail(invalid("`clipPositions` must be an array."));
+    const seen = new Set<string>();
+    const cels = (c.cels ?? []).map((cel) => {
+      if (!cel || typeof cel !== "object" || typeof cel.layerId !== "string" || !doc.layer(cel.layerId)) fail({ code: "unknown-address", message: `Layer "${String(cel?.layerId)}" is not in the current document.` });
+      if (seen.has(cel.layerId)) fail({ code: "duplicate-address", message: `Layer "${cel.layerId}" is given twice.` });
+      seen.add(cel.layerId);
+      const x = cel.x ?? 0;
+      const y = cel.y ?? 0;
+      if (![x, y, cel.width, cel.height].every((n) => Number.isInteger(n)) || cel.width < 1 || cel.height < 1) fail(invalid(`The cel for layer "${cel.layerId}" needs whole-number x, y, width and height.`));
+      if (x < 0 || y < 0 || x + cel.width > doc.width || y + cel.height > doc.height) fail({ code: "out-of-bounds", message: `The cel for layer "${cel.layerId}" does not fit in the ${doc.width}×${doc.height} document.` });
+      let data: Uint32Array | undefined;
+      if (cel.data !== undefined) {
+        if (!(cel.data instanceof Uint8Array || cel.data instanceof Uint8ClampedArray) || cel.data.length !== cel.width * cel.height * 4) fail(invalid(`The cel for layer "${cel.layerId}" needs ${cel.width * cel.height * 4} bytes of RGBA.`));
+        const bytes = new Uint8Array(cel.data!.length);
+        bytes.set(cel.data!);
+        data = new Uint32Array(bytes.buffer);
+      }
+      return { layerId: cel.layerId, rect: { x, y, w: cel.width, h: cel.height }, ...(data ? { data } : {}) };
+    });
+    const frame = doc.addFrame(c.index - 1, undefined, {
+      origin: "host",
+      label: c.label ?? groupLabel ?? "Add frame",
+      ...(c.duration !== undefined ? { duration: c.duration } : {}),
+      cels,
+      clipPositions: (c.clipPositions ?? []).map((p) => ({ clip: p?.clip, occurrence: p?.occurrence })),
+    });
+    if (c.key !== undefined) doc.host!.frameKeys.set(frame.id, c.key);
   }
 
   /** Committed reads wait for an in-flight change (a preflight check reads `proposal.readProposed` instead). */

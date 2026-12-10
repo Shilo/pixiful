@@ -36,6 +36,35 @@ export interface Frame {
   origin?: SourceRef;
 }
 
+/** A clip position for a new frame: before position `occurrence` of clip `clip` (the clip's length appends). */
+export interface ClipPlacement {
+  readonly clip: string;
+  readonly occurrence: number;
+}
+
+/** @internal A frame insertion or removal, as the editor's clip bookkeeping sees it. */
+export type FrameStructureChange =
+  | { readonly kind: "insert"; readonly frameId: string; readonly clipPositions: readonly ClipPlacement[] }
+  | { readonly kind: "remove"; readonly frameId: string };
+
+/** Options for `removeFrame` (and `addFrame`) beyond the user's own New, Duplicate and Delete. */
+export interface FrameChangeOptions {
+  /** `host` changes skip the user's `frames` capability (the host owns the structure); preflight still runs. Default `user`. */
+  origin?: "user" | "host";
+  /** Undo label (default "Add frame", "Duplicate frame" or "Delete frame"). */
+  label?: string;
+}
+
+/** Options for `addFrame`. */
+export interface FrameInsertOptions extends FrameChangeOptions {
+  /** Milliseconds, 10–10000 (default: the duplicated or preceding frame's, or 100). */
+  duration?: number;
+  /** Initial cels of the new frame: content and, in a host session, the write boundary. */
+  cels?: readonly { readonly layerId: string; readonly rect: Rect; readonly data?: Uint32Array }[];
+  /** Host clip positions that show the new frame. */
+  clipPositions?: readonly ClipPlacement[];
+}
+
 /** Layer blend modes (Aseprite's set). */
 export type BlendMode =
   | "normal" | "multiply" | "screen" | "overlay" | "darken" | "lighten" | "color-dodge" | "color-burn"
@@ -390,6 +419,12 @@ export class PixelDocument {
    * always records them in the order the user made them.
    */
   beforeStructuralChange: (() => void) | null = null;
+  /**
+   * @internal Set by the editor: the clip changes that go with a frame insertion or removal, applied and
+   * reverted inside the same Undo step. Called after preflight and settle, before anything changes; it
+   * may throw EditRefusedError to refuse the change.
+   */
+  frameStructureHook: ((change: FrameStructureChange) => { apply(): void; revert(): void } | null) | null = null;
   private openEdits = new Set<CelEdit>();
 
   /** @internal */
@@ -506,22 +541,38 @@ export class PixelDocument {
     this.cels.delete(PixelDocument.key(layerId, frameId));
   }
 
-  private structural(label: string, apply: () => void, revert: () => void, bytes = 64, cap: keyof Capabilities = "layers", layerProperties?: LayerPropertyChange): void {
-    this.requireCapability(cap);
-    this.preflight({ label, origin: "user", changes: [{ kind: "structure" }] });
+  private structural(
+    label: string,
+    apply: () => void,
+    revert: () => void,
+    bytes = 64,
+    cap: keyof Capabilities = "layers",
+    layerProperties?: LayerPropertyChange,
+    opts: { origin?: "user" | "host"; frameChange?: FrameStructureChange } = {},
+  ): void {
+    const origin = opts.origin ?? "user";
+    // Capabilities limit the user; a host command changes the structure the host itself defined.
+    if (origin === "user") this.requireCapability(cap);
+    this.preflight({ label, origin, changes: [{ kind: "structure" }] });
     this.settle();
+    // Clips showing the frames change in the same step, so Undo and Redo restore them with the frames.
+    const clips = opts.frameChange && this.frameStructureHook ? this.frameStructureHook(opts.frameChange) : null;
     const notify = () => this.emit(layerProperties ? { type: "structure", layerProperties } : { type: "structure" });
     apply();
+    clips?.apply();
     this.history.push({
       label,
+      origin,
       bytes,
       changes: [{ kind: "structure" }],
       redo: () => {
         apply();
+        clips?.apply();
         notify();
       },
       undo: () => {
         revert();
+        clips?.revert();
         notify();
       },
     });
@@ -677,24 +728,37 @@ export class PixelDocument {
       "layerProperties", affectsAppearance ? "appearance" : "metadata");
   }
 
-  addFrame(afterIndex = this.frames.length - 1, duplicateFrom?: string): Frame {
-    this.requireCapability("frames");
+  addFrame(afterIndex = this.frames.length - 1, duplicateFrom?: string, opts: FrameInsertOptions = {}): Frame {
+    const origin = opts.origin ?? "user";
+    if (origin === "user") this.requireCapability("frames");
     const src = duplicateFrom ? this.frame(duplicateFrom) : undefined;
-    const frame: Frame = { id: nextId("f"), duration: src?.duration ?? this.frames[afterIndex]?.duration ?? 100, ...(src?.origin ? { origin: src.origin } : {}) };
+    const frame: Frame = { id: nextId("f"), duration: opts.duration ?? src?.duration ?? this.frames[afterIndex]?.duration ?? 100, ...(src?.origin ? { origin: src.origin } : {}) };
     const celBytes = this.width * this.height * 4;
-    const estimate = src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).length * celBytes : 0;
+    const given = opts.cels ?? [];
+    const estimate = (src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).length : given.filter((c) => c.data).length) * celBytes;
     if (src) this.assertBudget(estimate, "Duplicating this frame");
+    else if (estimate) {
+      this.assertBudget(estimate, "Writing these cels");
+      this.requireHistoryRoom(estimate + 64);
+    }
     // A duplicate copies settled pixels only: captured on the first apply, after preflight and settle.
     let copies: Array<readonly [string, PixelBuffer]> | null = null;
+    const created = () => given.filter((c) => c.data).map((c) => {
+      const b = new PixelBuffer(this.width, this.height);
+      b.write(c.rect, c.data!);
+      return [c.layerId, b] as const;
+    });
     this.structural(
-      src ? "Duplicate frame" : "Add frame",
+      opts.label ?? (src ? "Duplicate frame" : "Add frame"),
       () => {
         if (!copies) {
           if (src) this.assertBudget(this.layers.filter((l) => this.hasCel(l.id, src.id)).length * celBytes, "Duplicating this frame");
-          copies = src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).map((l) => [l.id, this.peekCel(l.id, src.id)!.clone()] as const) : [];
+          copies = src ? this.layers.filter((l) => this.hasCel(l.id, src.id)).map((l) => [l.id, this.peekCel(l.id, src.id)!.clone()] as const) : created();
         }
         this.frames.splice(afterIndex + 1, 0, frame);
         for (const [lid, b] of copies) this.cels.set(PixelDocument.key(lid, frame.id), b);
+        // Kept after Undo: a frame id is never reused, so a stale boundary is inert until Redo.
+        if (this.host) for (const c of given) this.host.bounds.set(PixelDocument.key(c.layerId, frame.id), { ...c.rect });
       },
       () => {
         this.frames.splice(this.frameIndex(frame.id), 1);
@@ -702,11 +766,13 @@ export class PixelDocument {
       },
       estimate + 64,
       "frames",
+      undefined,
+      { origin, frameChange: { kind: "insert", frameId: frame.id, clipPositions: opts.clipPositions ?? [] } },
     );
     return frame;
   }
 
-  removeFrame(id: string): boolean {
+  removeFrame(id: string, opts: FrameChangeOptions = {}): boolean {
     const idx = this.frameIndex(id);
     if (idx < 0 || this.frames.length <= 1) return false;
     const frame = this.frames[idx]!;
@@ -716,7 +782,7 @@ export class PixelDocument {
     // Captured on the first apply, after preflight and the settle of open edits.
     let removed: Array<readonly [string, PixelBuffer]> | null = null;
     this.structural(
-      "Delete frame",
+      opts.label ?? "Delete frame",
       () => {
         removed ??= capture();
         this.frames.splice(idx, 1);
@@ -728,6 +794,8 @@ export class PixelDocument {
       },
       capture().reduce((n, [, b]) => n + b.data.byteLength, 64),
       "frames",
+      undefined,
+      { origin: opts.origin, frameChange: { kind: "remove", frameId: id } },
     );
     return true;
   }
