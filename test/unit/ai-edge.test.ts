@@ -934,6 +934,31 @@ describe("app key storage", () => {
     expect(local.map.size + session.map.size).toBe(0);
   });
 
+  it("recent prompts are kept no more durably than the keys: on the device only while a key is remembered there", async () => {
+    const local = memoryStorage();
+    const session = memoryStorage();
+    // An older build left them on the device with only a tab key: they move to the tab.
+    local.map.set("pixiful:ai:prompts", '["a"]');
+    const s = await loadStorage(local, session);
+    await s.setKey("openai", "k1", "session");
+    expect(await s.getPreference!("prompts")).toBe('["a"]');
+    await s.setPreference!("prompts", '["b"]');
+    expect(session.map.get("pixiful:ai:prompts")).toBe('["b"]');
+    expect(local.map.has("pixiful:ai:prompts")).toBe(false);
+    // Other preferences are not user text and stay on the device.
+    await s.setPreference!("model", "openai/x");
+    expect(local.map.get("pixiful:ai:model")).toBe("openai/x");
+    // Remember on this device: the prompts follow the key there, and back to the tab once no key is remembered.
+    await s.setKey("gemini", "k2", "device");
+    expect(local.map.get("pixiful:ai:prompts")).toBe('["b"]');
+    expect(session.map.has("pixiful:ai:prompts")).toBe(false);
+    await s.removeKey("gemini");
+    expect(session.map.get("pixiful:ai:prompts")).toBe('["b"]');
+    expect(local.map.has("pixiful:ai:prompts")).toBe(false);
+    await s.setPreference!("prompts", null);
+    expect(local.map.has("pixiful:ai:prompts") || session.map.has("pixiful:ai:prompts")).toBe(false);
+  });
+
   it("a store that throws on write keeps the key in memory for the page; on read returns null", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const s = await loadStorage(memoryStorage({ set: true }), memoryStorage({ set: true }));
