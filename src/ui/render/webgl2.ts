@@ -30,6 +30,9 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
 // u[0] view (W, H, panX, panY)    u[1] doc (docW, docH, zoom, checker cell in doc px)
 // u[2] (grid, onion 0 alpha, edge, shadow sigma)    u[3] (shadow offset y, onion 1 alpha, art visible, 0)
 // u[4..9] bed, checkA, checkB, grid, edge, shadow (0..1 straight RGBA)
+// The shadow is computed only within 3 sigma of the artboard: past it, it is under 0.14% of the shadow
+// color (0.35 of one 8-bit step at most), so over an opaque bed no byte changes, and most bed pixels
+// skip its four erf terms.
 // u[10] (first column, last row + 1) of the target: (0, H) on screen, a sub-rectangle for a readback;
 //   zw: the lookup offsets of entry 0 (DeviceMap.lo): column x reads entry x - panX - u[10].z
 const FS = `#version 300 es
@@ -52,8 +55,9 @@ if(u[2].x>0.){vec2 q=c-.5-pan,g=ceil(q/z);
 if(g.x*z<q.x+1.&&g.x>=1.&&g.x<D.x)col=mix(col,u[7].rgb,u[7].a);
 if(g.y*z<q.y+1.&&g.y>=1.&&g.y<D.y)col=mix(col,u[7].rgb,u[7].a);}
 }else if(u[3].z>0.){
-vec2 lo=pan,hi=pan+D*z;float s=u[2].w,e=u[2].z;
-col=mix(col,u[9].rgb,u[9].a*box(c.x,lo.x,hi.x,s)*box(c.y,lo.y+u[3].x,hi.y+u[3].x,s));
+vec2 lo=pan,hi=pan+D*z;float s=u[2].w,e=u[2].z,r=3.*s,oy=u[3].x;
+if(c.x>lo.x-r&&c.x<hi.x+r&&c.y>lo.y+oy-r&&c.y<hi.y+oy+r)
+col=mix(col,u[9].rgb,u[9].a*box(c.x,lo.x,hi.x,s)*box(c.y,lo.y+oy,hi.y+oy,s));
 if(all(greaterThanEqual(c,lo-e))&&all(lessThan(c,hi+e)))col=mix(col,u[8].rgb,u[8].a);
 }
 o=vec4(col,1);}`;

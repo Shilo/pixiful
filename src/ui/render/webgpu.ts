@@ -95,8 +95,10 @@ fn box(x: f32, a: f32, b: f32, s: f32) -> f32 { let k = 0.70710678 / s; return 0
       if (g.y * z < q.y + 1.0 && g.y >= 1.0 && g.y < D.y) { col = mix(col, u[7].rgb, u[7].a); }
     }
   } else if (u[3].z > 0.0) {
-    let lo = pan; let hi = pan + D * z; let s = u[2].w; let e = u[2].z;
-    col = mix(col, u[9].rgb, u[9].a * box(c.x, lo.x, hi.x, s) * box(c.y, lo.y + u[3].x, hi.y + u[3].x, s));
+    let lo = pan; let hi = pan + D * z; let s = u[2].w; let e = u[2].z; let r = 3.0 * s; let oy = u[3].x;
+    if (c.x > lo.x - r && c.x < hi.x + r && c.y > lo.y + oy - r && c.y < hi.y + oy + r) {
+      col = mix(col, u[9].rgb, u[9].a * box(c.x, lo.x, hi.x, s) * box(c.y, lo.y + oy, hi.y + oy, s));
+    }
     if (all(c >= lo - vec2f(e)) && all(c < hi + vec2f(e))) { col = mix(col, u[8].rgb, u[8].a); }
   }
   return vec4f(col, 1.0);
