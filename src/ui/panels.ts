@@ -25,13 +25,27 @@ export function endBar(definition: EndBarDefinition, ...children: HTMLElement[])
   return h("div", { class: "float bar end-bar", "data-end-bar": definition.id }, ...children);
 }
 
+/**
+ * The editor's bars. Holding one lifts it (panel-hold.ts): it can be moved to the edges it lists, its
+ * default first, and turns vertical on the left or right and horizontal at the top or bottom. Tool
+ * options keep a row (its sliders and the Generate prompt need the width). Document holds the Main
+ * menu, so it cannot be hidden. On a phone the tool rail's own place is the bottom row.
+ */
 export const TOOLBARS = [
-  { kind: "toolbar", id: "tools", labelKey: "panels.tools", icon: "pencil", defaultVisible: true },
-  { kind: "toolbar", id: "options", labelKey: "panels.options", icon: "sliders", defaultVisible: true },
-  { kind: "toolbar", id: "colors", labelKey: "panels.colors", icon: "palette", defaultVisible: true },
-  { kind: "toolbar", id: "zoom", labelKey: "panels.zoom", icon: "zoom", defaultVisible: true },
-  { kind: "toolbar", id: QUICK_ACTIONS_PANEL.id, labelKey: QUICK_ACTIONS_PANEL.labelKey, icon: QUICK_ACTIONS_PANEL.icon, defaultVisible: true },
-] as const;
+  { kind: "toolbar", id: "document", labelKey: "chrome.document", icon: "file", defaultVisible: true, hideable: false, docks: ["top", "bottom", "left", "right"] },
+  { kind: "toolbar", id: "tools", labelKey: "panels.tools", icon: "pencil", defaultVisible: true, docks: ["left", "right", "top", "bottom"], phoneHome: "bottom" },
+  { kind: "toolbar", id: "options", labelKey: "panels.options", icon: "sliders", defaultVisible: true, docks: ["top", "bottom"] },
+  { kind: "toolbar", id: "colors", labelKey: "panels.colors", icon: "palette", defaultVisible: true, docks: ["bottom", "top", "left", "right"] },
+  { kind: "toolbar", id: "zoom", labelKey: "panels.zoom", icon: "zoom", defaultVisible: true, docks: ["bottom", "top", "left", "right"] },
+  { kind: "toolbar", id: QUICK_ACTIONS_PANEL.id, labelKey: QUICK_ACTIONS_PANEL.labelKey, icon: QUICK_ACTIONS_PANEL.icon, defaultVisible: true, docks: ["top", "bottom", "left", "right"] },
+] as const satisfies readonly (PanelInfo & { kind: "toolbar"; hideable?: false; phoneHome?: Dock })[];
+
+/** A bar's group on screen. */
+export interface BarSurface {
+  element: HTMLElement;
+  /** Its default shape is a column (the tool rail); every other bar is a row by default. */
+  vertical?: boolean;
+}
 
 export interface PanelSurface {
   element: HTMLElement;
@@ -63,13 +77,14 @@ interface PanelInfo {
   available?: () => boolean;
   changed?: (enabled: boolean, user: boolean) => void;
   /**
-   * The panel's commands. `overflowOnly` asks for those its own visible buttons do not already
-   * offer (its handle's menu); the Main menu asks for all of them.
+   * The panel's own commands: its menu group, which holding the panel, a secondary click and the
+   * Main menu's Panels submenu all show, followed by where the panel goes (main-menu.ts panelMenuItems).
+   * `overflowOnly` asks for those its own visible buttons do not already offer; the Main menu asks for all of them.
    */
   menu?: (overflowOnly?: boolean) => MenuItem[];
   /**
-   * The edges the panel can be dragged to, its default first. Side panels default to right then
-   * left; Animate to bottom then top.
+   * The edges the panel can be dragged to, its default first. Side panels default to right, left,
+   * top and bottom; Animate to bottom, top, left and right.
    */
   docks?: readonly Dock[];
 }
@@ -80,7 +95,7 @@ export interface PanelDefinition extends PanelInfo {
 }
 
 export type WorkspacePanel = (PanelDefinition & { kind: "side" })
-  | (PanelInfo & { kind: "toolbar"; surface?: never })
+  | (PanelInfo & { kind: "toolbar"; surface?: never; bar?: BarSurface; hideable?: false; phoneHome?: Dock })
   | (PanelInfo & {
     kind: "animate";
     id: typeof ANIMATE_PANEL.id;
@@ -109,12 +124,16 @@ export class PanelRegistration {
   private wasAvailable?: boolean;
   readonly shortcut?: HTMLButtonElement;
   readonly chip?: HTMLButtonElement;
-  /** Its icon: opens the panel's menu, and drags the panel to another dock. Every panel with a menu has one. */
+  /** A window's handle: its icon and name in the header. A click opens the panel's menu; a drag moves it. */
   readonly handle?: HTMLButtonElement;
   /** The edges the panel can dock to, its default first. */
   readonly docks: readonly Dock[];
-  /** The edge it docks to now. */
-  dock: Dock;
+  /**
+   * Phone layouts (layout.ts COMPACT_WIDTH) are arranged apart from wide ones, so each keeps its own
+   * choice: a bar moved on a phone stays where it is on a computer. Layout sets this before each pass.
+   */
+  phone = false;
+  private readonly chosen: { wide: Dock; phone: Dock };
   /** Whether it floats over the artwork rather than keeping the artwork clear of it. */
   overlay: boolean;
 
@@ -122,9 +141,11 @@ export class PanelRegistration {
     const { id, icon: glyph, defaultVisible, surface } = definition;
     // Built once: the name follows the language.
     const label = () => panelLabel(t, definition);
-    this.docks = definition.docks ?? (definition.kind === "side" ? ["right", "left"] : definition.kind === "animate" ? ["bottom", "top"] : []);
-    const prefs = surface ? readPanelPrefs(id) : {};
-    this.dock = prefs.dock && this.docks.includes(prefs.dock) ? prefs.dock : this.docks[0] ?? "right";
+    this.docks = definition.docks ?? (definition.kind === "side" ? ["right", "left", "top", "bottom"] : definition.kind === "animate" ? ["bottom", "top", "left", "right"] : []);
+    const bar = definition.kind === "toolbar" ? definition.bar : undefined;
+    const prefs = surface || bar ? readPanelPrefs(id) : {};
+    const valid = (dock: Dock | undefined) => dock && this.docks.includes(dock) ? dock : undefined;
+    this.chosen = { wide: valid(prefs.dock) ?? this.homeIn(false), phone: valid(prefs.phoneDock) ?? this.homeIn(true) };
     this.overlay = prefs.overlay ?? surface?.artwork === "overlay";
     if (surface && definition.menu) {
       this.handle = createPanelHandle(t, label, glyph);
@@ -140,6 +161,37 @@ export class PanelRegistration {
       this.chip = h("button", { type: "button", class: "float panel-chip", "aria-haspopup": "dialog", "aria-label": () => t("panels.open", { panel: label() }) },
         h("span", { html: icon(glyph), "aria-hidden": "true" }), h("span", { class: "panel-chip-label" }, label));
     }
+  }
+
+  /** The group on screen: a panel's surface or a bar. */
+  get element(): HTMLElement | undefined {
+    const { definition } = this;
+    return definition.kind === "toolbar" ? definition.bar?.element : definition.surface.element;
+  }
+
+  /** Its own edge in a phone or a wide layout. */
+  private homeIn(phone: boolean): Dock {
+    const { definition } = this;
+    return (phone && definition.kind === "toolbar" ? definition.phoneHome : undefined) ?? this.docks[0] ?? "right";
+  }
+
+  /** Its own edge in the current layout. */
+  get home(): Dock { return this.homeIn(this.phone); }
+
+  /** The edge it docks to now (chosen for the current layout). */
+  get dock(): Dock { return this.chosen[this.phone ? "phone" : "wide"]; }
+  set dock(dock: Dock) { this.chosen[this.phone ? "phone" : "wide"] = dock; }
+
+  /** Whether it is shown as a column: a bar on a side edge, or the tool rail in its own place on a wide layout. */
+  get vertical(): boolean {
+    const { definition } = this;
+    if (definition.kind !== "toolbar" || !definition.bar) return false;
+    return !this.moved ? !this.phone && !!definition.bar.vertical : this.dock === "left" || this.dock === "right";
+  }
+
+  /** A bar the person moved off its own edge: the layout places it, and it takes the shape of its edge. */
+  get moved(): boolean {
+    return this.definition.kind === "toolbar" && !!this.definition.bar && this.dock !== this.home;
   }
 
   get available(): boolean { return this.definition.available?.() ?? true; }

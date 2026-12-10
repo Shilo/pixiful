@@ -15,8 +15,10 @@ import { ALL_PARTS, Part, partsForChange } from "./render-plan.js";
 import type { HostChrome } from "../host/types.js";
 import { HostChromeControls } from "./host-chrome.js";
 import { icon, type IconName } from "./icons.js";
-import { ANIMATE_PANEL, CLOSE_BAR, endBar, LAYERS_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_KEY, TOOLBARS, PanelRegistration, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
+import { ANIMATE_PANEL, CLOSE_BAR, endBar, LAYERS_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_KEY, TOOLBARS, PanelRegistration, type BarSurface, type PanelDefinition, type PanelSurface, type WorkspacePanel } from "./panels.js";
 import { bindHandleDrag, createPanelWindow, lazyHandleDrag, writePanelPrefs } from "./panel-window.js";
+import { bindPanelHold } from "./panel-hold.js";
+import type { MenuItem } from "./menu.js";
 import { createPanelAction } from "./panel-action.js";
 import { standaloneToastLanes, Toast } from "./toast.js";
 import { dock, type Dock } from "./dock.js";
@@ -265,7 +267,7 @@ export class Workspace {
 
     // Quick actions: panel shortcuts, Export, a host's Fit, and Save, the primary action.
     e.panelsBtn = iconBtn("more", l(PANELS_MENU_KEY), liveTip(PANELS_MENU_KEY, undefined, "panels.menuAbout"), undefined, { "aria-haspopup": "menu" });
-    Popovers.bindPopoverButton(this, e.panelsBtn, () => Popovers.menu(this, e.panelsBtn, MainMenu.panelVisibilityItems(this, "toolbar"), "below"));
+    Popovers.bindPopoverButton(this, e.panelsBtn, () => Popovers.menu(this, e.panelsBtn, MainMenu.panelsMenuItems(this, "toolbar"), "below"));
     e.exportBtn = iconBtn("share", l("chrome.export.name"), liveTip("chrome.export.name", `${mod}${shift}E`, this.opts.imageDownload ? "chrome.export.aboutDownload" : "chrome.export.about"), () => LazyDialogs.openExportDialog(this), { class: "icon export-btn" });
     // Save keeps its place right of Export. Its label is the accessible name and tooltip; the
     // indicator replaces the glyph while a save is pending, saved or failed.
@@ -432,7 +434,20 @@ export class Workspace {
     e.recoveryNotice = this.recoveryToast.element;
     e.feedback = h("div", { class: "feedback toast-lane" }, e.hostStatus, e.notice, e.recoveryNotice);
     this.app = h("div", { class: "app", lang: this.locale, "data-chrome": this.opts.chrome ?? "full" }, lead, e.hostControls, quickActions, ...(e.closeBar ? [e.closeBar] : []), e.options, e.optionsMore, e.rail, e.palette, e.stage, zoombar, e.overflow, e.feedback, e.exitMinimalZen, ...e.zenHandles, e.live, e.hostStatusLive, e.tip);
-    for (const toolbar of TOOLBARS) this.registerPanel(toolbar);
+    // Each bar's own menu group: what holding it, a secondary click and Main menu › Panels show above where it goes.
+    const bars: Record<(typeof TOOLBARS)[number]["id"], { bar: BarSurface; menu?: () => MenuItem[] }> = {
+      document: { bar: { element: lead } },
+      tools: { bar: { element: e.rail, vertical: true } },
+      options: { bar: { element: e.options } },
+      colors: { bar: { element: e.palette }, menu: () => [
+        { label: t("chrome.colors.label"), icon: "palette", run: () => LazyDialogs.openColors(this, "primary") },
+        "sep",
+        ...ColorsPanel.paletteMenuItems(this),
+      ] },
+      zoom: { bar: { element: zoombar }, menu: () => Status.zoomItems(this) },
+      [QUICK_ACTIONS_PANEL.id]: { bar: { element: quickActions }, menu: () => MainMenu.panelVisibilityItems(this, "toolbar") },
+    };
+    for (const toolbar of TOOLBARS) this.registerPanel({ ...toolbar, ...bars[toolbar.id] });
     this.registerPanel({
       ...LAYERS_PANEL,
       kind: "side",
@@ -486,21 +501,33 @@ export class Workspace {
     const panel = new PanelRegistration(definition, () => this.togglePanel(id), this.t);
     this.panels.set(id, panel);
     if (panel.shortcut) this.els.panelsBtn.before(panel.shortcut);
+    // On the workspace only: in a launcher, the overflow dock or zen mode it has no edge to leave.
+    // The drag itself is rare, so its code loads on the first press (panel-drag.ts).
+    const drag = () => lazyHandleDrag(
+      () => this.canMovePanel(panel),
+      () => import("./panel-drag.js").then((m) => m.panelDrag(this, panel, {
+        bounds: () => Layout.chromeBounds(this),
+        closePopovers: () => { while (this.popover) Popovers.closePopover(this); },
+        refit: () => Layout.refitChrome(this),
+      })),
+    );
+    const element = panel.element;
+    if (element) {
+      // Every panel: hold it for its menu, or hold and move it to another edge (panel-hold.ts).
+      bindPanelHold(element, {
+        canMove: () => this.canMovePanel(panel),
+        drag: drag(),
+        // Tooltips already step aside at the press (tooltips.ts).
+        lift: () => { while (this.popover) Popovers.closePopover(this); },
+        openMenu: () => MainMenu.openPanelMenu(this, panel, element),
+      });
+      element.toggleAttribute("data-artwork-overlay", panel.overlay);
+    }
     if (panel.handle) {
+      // A window's handle: a click opens its menu, a drag moves it at once (the drag binding first: it
+      // swallows the click that ends a drag before the menu sees it).
       const handle = panel.handle;
-      // The drag binding first: it swallows the click that ends a drag before the menu sees it.
-      // Docked on the workspace only: in a launcher or the overflow dock it has no edge to leave.
-      // The drag itself is rare, so its code loads on the first press (panel-drag.ts).
-      const element = surface?.element;
-      bindHandleDrag(handle, lazyHandleDrag(
-        () => panel.docks.length > 1 && !!element?.hasAttribute("data-docked") && !this.zenMode
-          && element.parentElement === this.app,
-        () => import("./panel-drag.js").then((m) => m.panelDrag(this, panel, {
-          bounds: () => Layout.chromeBounds(this),
-          closePopovers: () => { while (this.popover) Popovers.closePopover(this); },
-          refit: () => Layout.refitChrome(this),
-        })),
-      ));
+      bindHandleDrag(handle, drag());
       Popovers.bindPopoverButton(this, handle, () => MainMenu.openPanelMenu(this, panel, handle));
     }
     if (surface && panel.chip) {
@@ -1079,12 +1106,33 @@ export class Workspace {
     return this.panels.get(id)?.enabled ?? false;
   }
 
+  /** The edges a panel can use now. Host selectors in Animate's strip need a row: it keeps to the bottom or top while they show. */
+  panelDocks(panel: PanelRegistration): readonly Dock[] {
+    const rowOnly = panel.definition.kind === "animate" && !this.els.timelineControls.hidden;
+    return rowOnly ? panel.docks.filter((dock) => dock === "bottom" || dock === "top") : panel.docks;
+  }
+
+  /** The edge a panel is laid out on: its chosen one, or its default where this layout does not offer that. */
+  panelDock(panel: PanelRegistration): Dock {
+    const docks = this.panelDocks(panel);
+    return docks.includes(panel.dock) ? panel.dock : docks[0] ?? panel.docks[0] ?? "right";
+  }
+
+  /** Whether a panel can be moved to another edge now (panel-hold.ts, panel-window.ts bindHandleDrag). */
+  canMovePanel(panel: PanelRegistration): boolean {
+    const element = panel.element;
+    if (!element || this.panelDocks(panel).length < 2 || this.zenMode || element.parentElement !== this.app || !element.offsetWidth) return false;
+    if (element.hasAttribute("data-launcher")) return false;
+    return panel.definition.kind === "toolbar" || element.hasAttribute("data-docked");
+  }
+
   /** Docks a panel to one of its edges, remembers it on this device, and lays out at once. */
   setPanelDock(id: string, dock: Dock): void {
     const panel = this.panels.get(id);
     if (!panel || !panel.docks.includes(dock) || panel.dock === dock) return;
     panel.dock = dock;
-    writePanelPrefs(id, { dock: dock === panel.docks[0] ? undefined : dock });
+    // Phone and wide layouts each keep their own choice (PanelRegistration.dock).
+    writePanelPrefs(id, { [panel.phone ? "phoneDock" : "dock"]: dock === panel.home ? undefined : dock });
     // Laid out now, so a drop can animate from where the panel was let go to where it settles.
     this.layoutChrome();
     this.requestChromeFrame();
@@ -1093,12 +1141,12 @@ export class Workspace {
   /** Lets a panel float over the artwork, or keeps the artwork clear of it (remembered on this device). */
   setPanelOverlay(id: string, overlay: boolean): void {
     const panel = this.panels.get(id);
-    const surface = panel?.definition.surface;
-    if (!panel || !surface || panel.overlay === overlay) return;
+    const element = panel?.element;
+    if (!panel || !element || panel.overlay === overlay) return;
     panel.overlay = overlay;
-    writePanelPrefs(id, { overlay: overlay === (surface.artwork === "overlay") ? undefined : overlay });
+    writePanelPrefs(id, { overlay: overlay === (panel.definition.surface?.artwork === "overlay") ? undefined : overlay });
     // The chrome observer sees the attribute and refits the artwork.
-    surface.element.toggleAttribute("data-artwork-overlay", overlay);
+    element.toggleAttribute("data-artwork-overlay", overlay);
   }
 
   togglePanel(id: string): void {

@@ -558,6 +558,63 @@ button.panel-handle {
 .timeline > .panel-handle .panel-handle-label { display: none; }
 /* In a launcher, the overflow dock or zen mode a panel stays where it is: no grab cursor. */
 :is(.dock-overflow, .panel-chip-content) .panel-handle, .app.zen-mode .panel-handle { cursor: pointer; }
+/*
+ * Holding a panel lifts it (panel-hold.ts): let go for its menu, or move it to another edge. The lift
+ * is a small rise; with reduced motion only the outline marks it.
+ */
+.app > .float[data-lifted] { scale: 1.03; box-shadow: 0 14px 36px rgb(0 0 0 / 0.22), 0 0 0 1.5px var(--pixiful-accent); transition: scale 120ms var(--pixiful-ease); }
+@media (prefers-reduced-motion: reduce) { .app > .float[data-lifted] { scale: none; transition: none; } }
+
+/*
+ * A bar moved to a side edge is a column, and the tool rail moved to the top or bottom is a row
+ * (layout.ts marks the shape). Each keeps the thickness every bar has.
+ */
+.app > .float[data-orient="vertical"] {
+  flex-direction: column; flex-wrap: nowrap; height: auto; width: calc(var(--pixiful-ctl) + 12px);
+  padding: 6px 0; gap: 2px; border-radius: calc((var(--pixiful-ctl) + 12px) / 2);
+  overflow-x: hidden; overflow-y: auto; scrollbar-width: none;
+  max-height: calc(100% - var(--pixiful-edge-t) - var(--pixiful-edge-b));
+}
+.app > .float[data-orient="vertical"] .sep { width: 18px; height: 1px; margin: 4px 0; }
+.app > .float[data-orient="vertical"] button { flex: none; }
+.app > .float[data-orient="vertical"] button.dropdown-trigger { flex-direction: column; gap: 0; padding: 6px 0; height: auto; min-height: var(--pixiful-ctl); width: var(--pixiful-ctl); }
+.app > .float[data-orient="vertical"] .dropdown-trigger .dropdown-content { flex-direction: column; }
+.app > .float[data-orient="vertical"] .dropdown-chevron { margin-top: -2px; }
+/* A column has no room for words: Document shows its menu glyph, Zoom its value alone. */
+.bar.lead[data-orient="vertical"] .doc-btn .name { display: none; }
+.zoombar[data-orient="vertical"] .zoom-value { min-inline-size: 0; font-size: 11px; }
+.zoombar[data-orient="vertical"] .coords { display: none; }
+.app > .zoombar[data-orient="vertical"][data-docked] { width: calc(var(--pixiful-ctl) + 12px); }
+/* Zen mode keeps only some of Document's and Quick actions' buttons: a moved row shrinks to them. */
+.app.zen-mode > .bar:is(.lead, .quick-actions)[data-orient="horizontal"][data-docked] { width: max-content; }
+/* Colors as a column: the strip runs down and scrolls. */
+.palette[data-orient="vertical"] { padding: 2px 0 6px; }
+.palette[data-orient="vertical"] .quick {
+  flex-direction: column; max-width: none; max-height: calc(12 * var(--pixiful-quick));
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
+}
+.palette[data-orient="vertical"] .quick .swatch { width: calc(var(--pixiful-ctl) + 8px); height: var(--pixiful-quick); }
+.palette[data-orient="vertical"] .quick[data-more="r"] { mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); }
+.palette[data-orient="vertical"] .quick[data-more="l"] { mask-image: linear-gradient(to top, #000 calc(100% - 22px), transparent); }
+.palette[data-orient="vertical"] .quick[data-more="lr"] { mask-image: linear-gradient(to bottom, transparent, #000 22px, #000 calc(100% - 22px), transparent); }
+/* The tool rail as a row. */
+.rail[data-orient="horizontal"] {
+  flex-direction: row; width: auto; height: calc(var(--pixiful-ctl) + 12px);
+  padding: 0 calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2);
+  overflow-x: auto; overflow-y: hidden; max-width: calc(100% - var(--pixiful-edge-l) - var(--pixiful-edge-r));
+}
+.rail[data-orient="horizontal"] .rule { width: 1px; height: 22px; margin: 0 3px; }
+/* Animate as a column: its frames run down and scroll; the duration and clip name need a row. */
+.app > .timeline[data-orient="vertical"] {
+  flex-direction: column; width: calc(var(--pixiful-ctl) + 12px); height: auto; max-width: none;
+  max-height: calc(100% - var(--pixiful-edge-t) - var(--pixiful-edge-b)); padding: 6px 0; margin: 0;
+  border-radius: calc((var(--pixiful-ctl) + 12px) / 2);
+}
+.timeline[data-orient="vertical"] .frame-list { flex-direction: column; overflow-x: hidden; overflow-y: auto; min-height: 0; flex: 0 1 auto; padding: 3px 0; align-self: center; }
+.timeline[data-orient="vertical"] .sep { width: 18px; height: 1px; margin: 4px 0; }
+.timeline[data-orient="vertical"] :is(.ms, .clip-name, .sep:has(+ .ms)) { display: none; }
+.timeline[data-orient="vertical"] > .panel-handle { flex-direction: column; padding: 6px 0; height: auto; }
+.timeline[data-orient="vertical"] > .panel-handle .dropdown-content { flex-direction: column; }
 .panel footer { display: flex; align-items: center; gap: 2px; padding: 6px 8px 8px; border-top: 0.5px solid var(--pixiful-separator); }
 .panel footer .grow { flex: 1; }
 @keyframes pe-in { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
@@ -1108,6 +1165,8 @@ dialog.wide .actions { position: sticky; bottom: 0; background: var(--pixiful-su
   width: var(--pixiful-panel-effective-w);
 }
 .app > .panel[data-docked][data-dock-edge="left"] { left: var(--pixiful-dock-x); right: auto; }
+/* Docked at the bottom, a window keeps its bottom edge still and grows up. */
+.app > .panel[data-docked][data-dock-edge="bottom"] { top: auto; bottom: var(--pixiful-dock-b); }
 .app > .panel[data-docked] .layer-list { min-height: 0; }
 .app > .panel:not([data-docked]) { max-height: none; }
 .dock-overflow {
@@ -1214,7 +1273,7 @@ button.toggle svg { width: 18px; height: 18px; }
   max-height: calc(100% - var(--pixiful-protected-bottom, 0px) - var(--pixiful-edge-b));
 }
 @container pe (max-width: 360px) {
-  .rail { flex-wrap: wrap; justify-content: center; align-content: center; overflow: visible; padding: 1px calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2); left: var(--pixiful-safe-l); right: var(--pixiful-safe-r); transform: none; margin-inline: auto; width: fit-content; max-width: calc(100% - 4px - var(--pixiful-safe-l) - var(--pixiful-safe-r)); border-radius: 24px; }
+  .rail:not([data-orient]) { flex-wrap: wrap; justify-content: center; align-content: center; overflow: visible; padding: 1px calc((var(--pixiful-ctl) + 12px - var(--pixiful-tool)) / 2); left: var(--pixiful-safe-l); right: var(--pixiful-safe-r); transform: none; margin-inline: auto; width: fit-content; max-width: calc(100% - 4px - var(--pixiful-safe-l) - var(--pixiful-safe-r)); border-radius: 24px; }
 }
 /* Touch phones: the dock drops its own padding and border so its 44 px tools fill it edge to edge
    (the end buttons carry the rounded ends) and keeps narrower side gutters than the other bars:
@@ -1222,13 +1281,13 @@ button.toggle svg { width: 18px; height: 18px; }
    rather than shrinking a target below 44 px. The hairline is drawn as an outline, outside layout. */
 @container pe (max-width: 640px) {
   @media (pointer: coarse) {
-    .app:not(.tools-collapsed) > .rail {
+    .app:not(.tools-collapsed) > .rail:not([data-orient]) {
       --pixiful-rail-gutter: 4px;
       flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding-block: 0; padding-inline: 0;
       border-width: 0; border-radius: 999px; outline: 0.5px solid var(--pixiful-border); outline-offset: -0.5px;
       max-width: calc(100% - 2 * var(--pixiful-rail-gutter) - var(--pixiful-safe-l) - var(--pixiful-safe-r));
     }
-    .app:not(.tools-collapsed) > .rail > button { flex: none; min-width: 44px; }
+    .app:not(.tools-collapsed) > .rail:not([data-orient]) > button { flex: none; min-width: 44px; }
   }
 }
 @container pe (max-width: 440px) {

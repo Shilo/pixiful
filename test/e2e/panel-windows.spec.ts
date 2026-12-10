@@ -63,7 +63,7 @@ test("dragging Layers by its handle docks it on the left beside the tools, and t
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   expect(await view()).toBe(resting);
   // While dragging, each dock shows as a zone and the one nearest the pointer is marked.
-  await expect(editor.locator(".dock-zone")).toHaveCount(2);
+  await expect(editor.locator(".dock-zone")).toHaveCount(4);
   await expect(editor.locator('.dock-zone[data-edge="left"]')).toHaveAttribute("data-active", "");
   await page.mouse.up();
   await expect(editor.locator(".dock-zone")).toHaveCount(0);

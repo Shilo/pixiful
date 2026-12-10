@@ -673,7 +673,7 @@
 			"exitHint": "Drücke {key}, um das Vollbild zu beenden."
 		},
 		"panels": {
-			"selfHint": "Über Ansicht → Bereiche im Hauptmenü blendest du diese Leiste aus."
+			"selfHint": "Über Bereiche im Hauptmenü blendest du diese Leiste aus."
 		}
 	},
 	"notice": {
@@ -777,6 +777,8 @@
 		},
 		"floatOverArtwork": "Über der Grafik schweben",
 		"resetSize": "Größe zurücksetzen",
+		"hide": "{panel} ausblenden",
+		"holdHint": "Halte einen Bereich gedrückt, um ihn zu verschieben oder sein Menü zu öffnen.",
 		"layersAbout": "Teile deiner Zeichnung übereinanderlegen",
 		"layersCount": {
 			"one": "{count} Ebene · Teile deiner Zeichnung übereinanderlegen",

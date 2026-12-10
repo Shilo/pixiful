@@ -1273,8 +1273,10 @@ test.describe("native host chrome", () => {
     const overflow = editor.getByRole("button", { name: "Animate menu" });
     await overflow.click();
     const menu = editor.getByRole("menu");
-    await expect(menu.getByRole("menuitem")).toHaveCount(2);
+    // The frame steps the strip has no room for, and Hide (every panel menu ends with it).
+    await expect(menu.getByRole("menuitem")).toHaveCount(3);
     await expect(menu.getByRole("menuitem", { name: /^(Previous|Next) frame/ })).toHaveCount(2);
+    await expect(menu.getByRole("menuitem", { name: "Hide Animate" })).toHaveCount(1);
     await expect(menu.getByRole("menuitemcheckbox", { name: "Onion skin", exact: true })).toHaveCount(1);
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(overflow).toBeVisible();

@@ -197,8 +197,10 @@ test.describe("iteration 6: first run", () => {
     await ed.getByRole("menuitem", { name: "Edit", exact: true }).click();
     await expect(ed.getByRole("menuitem", { name: /^Redo/ })).toBeVisible();
     await page.keyboard.press("Escape");
+    await ed.getByRole("menuitem", { name: "Panels", exact: true }).click();
     await ed.getByRole("menuitem", { name: "Animate", exact: true }).click();
     await expect(ed.getByRole("menuitem", { name: "New frame", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await ed.getByRole("menuitem", { name: "View", exact: true }).click();
     await ed.getByRole("menuitem", { name: "Zoom", exact: true }).click();

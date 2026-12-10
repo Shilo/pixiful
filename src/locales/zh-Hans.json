@@ -658,7 +658,7 @@
 			"exitHint": "按 {key} 退出全屏。"
 		},
 		"panels": {
-			"selfHint": "要隐藏此栏，请使用主菜单中的“视图 → 面板”。"
+			"selfHint": "要隐藏此栏，请使用主菜单中的“面板”。"
 		}
 	},
 	"notice": {
@@ -762,6 +762,8 @@
 		},
 		"floatOverArtwork": "悬浮在画作上方",
 		"resetSize": "重置大小",
+		"hide": "隐藏{panel}",
+		"holdHint": "长按任意面板可移动它或打开其菜单。",
 		"layersAbout": "把画作的各部分叠放起来",
 		"layersCount": {
 			"other": "{count} 个图层 · 把画作的各部分叠放起来"

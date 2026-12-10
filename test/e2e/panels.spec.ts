@@ -147,7 +147,9 @@ test("one registration connects a new panel to both menus, docking, and its live
   await expect(shortcut).toHaveAttribute("aria-pressed", "true");
   await expect(launcher).toBeVisible();
   await page.setViewportSize({ width: 1280, height: 800 });
+  // Its menu group is in the Main menu's Panels, as every panel's is.
   await editor.locator(".doc-btn").click();
+  await editor.getByRole("menuitem", { name: "Panels", exact: true }).press("ArrowRight");
   await editor.getByRole("menuitem", { name: "Inspector", exact: true }).press("ArrowRight");
   await editor.getByRole("menuitem", { name: "Clear note", exact: true }).click();
   await expect(note).toHaveValue("");

@@ -164,8 +164,8 @@ export function openPopover(ws: Workspace, anchor: HTMLElement, content: HTMLEle
   if (placement === "aside" || placement === "art-side") {
     /* placed above */
   } else if (placement === "beside") {
-    // To the right of a vertical toolbar, centered on the anchor.
-    left = Math.min(r.right + 10, vw - pr.width - 8);
+    // Beside a vertical toolbar, centered on the anchor: to its right, or to its left on the right edge.
+    left = r.right + 10 + pr.width <= vw - 8 ? r.right + 10 : Math.max(8, r.left - 10 - pr.width);
     top = Math.min(Math.max(8, (r.top + r.bottom) / 2 - pr.height / 2), vh - pr.height - 8);
   } else {
     left = Math.min(Math.max(8, r.left), vw - pr.width - 8);

@@ -11,7 +11,7 @@ import { ANIMATE_PANEL, QUICK_ACTIONS_PANEL, PANELS_MENU_KEY, panelLabel, type P
 import type { Dock } from "./dock.js";
 import type { MessageKey } from "./i18n.js";
 import * as FramesPanel from "./frames-panel.js";
-import { AI_TOOL, lockEscape } from "./workspace-shared.js";
+import { AI_TOOL, lockEscape, type Placement } from "./workspace-shared.js";
 import * as LazyDialogs from "./lazy-dialogs.js";
 import * as Popovers from "./popovers.js";
 import type { Workspace } from "./workspace.js";
@@ -88,11 +88,9 @@ export function openDocMenu(ws: Workspace): void {
       ...row(ws.opts.themeMenu === true, { label: t("menu.view.theme"), icon: "contrast", items: Status.themeItems(ws) }),
       { label: t("menu.view.canvasBackground"), icon: "image", items: Status.backgroundItems(ws) },
       "sep",
-      { label: ws.t(PANELS_MENU_KEY), icon: "panels", items: panelVisibilityItems(ws, "main") },
       fullscreenItems(ws).length ? { label: ws.t(Zen.SCREEN_MENU_KEY), icon: "scan", items: Zen.screenItems(ws) } : Zen.zenMenuItem(ws),
     ] },
-    ...panelMenus(ws),
-    { label: t("menu.palette"), icon: "palette", items: ColorsPanel.paletteMenuItems(ws) },
+    { label: ws.t(PANELS_MENU_KEY), icon: "panels", items: panelsMenuItems(ws, "main") },
     // The rail has the Generate tool; this is where AI is set up and turned off or back on (stays here while off).
     ...row(aiAvailable, { label: t("menu.ai.title"), icon: AI_TOOL.icon, items: [
       { label: t("menu.ai.generate"), icon: AI_TOOL.icon, kbd: AiTool.aiVisible(ws) ? AiTool.aiKey(ws) : undefined, run: () => AiTool.openAi(ws, true) },
@@ -161,7 +159,8 @@ export function panelVisibilityItems(ws: Workspace, source: "main" | "toolbar"):
   const defaultOn: MenuItem[] = [];
   const defaultOff: MenuItem[] = [];
   for (const panel of ws.panels.values()) {
-    if (!panel.available) continue;
+    // Document holds the Main menu: it is always shown.
+    if (!panel.available || (panel.definition.kind === "toolbar" && panel.definition.hideable === false)) continue;
     const { id, icon, defaultVisible } = panel.definition;
     const label = panelLabel(ws.t, panel.definition);
     // The bar that owns this menu cannot hide itself: its own button (and the
@@ -179,13 +178,16 @@ export function panelVisibilityItems(ws: Workspace, source: "main" | "toolbar"):
   return [...defaultOn, ...(defaultOn.length && defaultOff.length ? ["sep" as const] : []), ...defaultOff];
 }
 
-export function panelMenus(ws: Workspace): MenuItem[] {
-  return [...ws.panels.values()].flatMap((panel): MenuItem[] => {
-    const { icon, menu } = panel.definition;
-    const label = panelLabel(ws.t, panel.definition);
-    if (!panel.available || !menu) return [];
-    return [{ label, icon, items: panelMenuItems(ws, panel) }];
+/**
+ * The Panels menu (Main menu and Quick actions): which panels show, then each panel's own menu group,
+ * the same rows holding that panel opens. A registered panel gets its group here with no more code.
+ */
+export function panelsMenuItems(ws: Workspace, source: "main" | "toolbar"): MenuItem[] {
+  const groups = [...ws.panels.values()].flatMap((panel): MenuItem[] => {
+    if (!panel.available || !panel.element) return [];
+    return [{ label: panelLabel(ws.t, panel.definition), icon: panel.definition.icon, items: panelMenuItems(ws, panel) }];
   });
+  return [{ note: ws.t("panels.holdHint") }, ...panelVisibilityItems(ws, source), "sep", ...groups];
 }
 
 const PLACE_KEYS: Record<Dock, { key: MessageKey; icon: IconName }> = {
@@ -201,13 +203,18 @@ const PLACE_KEYS: Record<Dock, { key: MessageKey; icon: IconName }> = {
  */
 export function panelWindowItems(ws: Workspace, panel: PanelRegistration): MenuItem[] {
   const { id, surface } = panel.definition;
-  if (!surface) return [];
+  if (!panel.element) return [];
+  const docks = ws.panelDocks(panel);
   const place: MenuItem[] = (["left", "right", "top", "bottom"] as const)
-    .filter((dock) => panel.docks.length > 1 && panel.docks.includes(dock))
-    .map((dock) => ({ label: ws.t(PLACE_KEYS[dock].key), icon: PLACE_KEYS[dock].icon, checked: panel.dock === dock, run: () => ws.setPanelDock(id, dock) }));
+    .filter((dock) => docks.length > 1 && docks.includes(dock))
+    .map((dock) => ({ label: ws.t(PLACE_KEYS[dock].key), icon: PLACE_KEYS[dock].icon, checked: ws.panelDock(panel) === dock, run: () => ws.setPanelDock(id, dock) }));
   const behave: MenuItem[] = [
     { label: ws.t("panels.floatOverArtwork"), icon: "image", checkbox: () => panel.overlay, run: () => ws.setPanelOverlay(id, !panel.overlay) },
-    ...(surface.sized?.() ? [{ label: ws.t("panels.resetSize"), icon: "fit" as const, run: () => surface.resetSize?.() }] : []),
+    ...(surface?.sized?.() ? [{ label: ws.t("panels.resetSize"), icon: "fit" as const, run: () => surface.resetSize?.() }] : []),
+    // Document holds the Main menu, so it stays.
+    ...(panel.definition.kind === "toolbar" && panel.definition.hideable === false ? [] : [{
+      label: ws.t("panels.hide", { panel: panelLabel(ws.t, panel.definition) }), icon: "eyeOff" as const, run: () => ws.togglePanel(id),
+    }]),
   ];
   return [...place, ...(place.length ? ["sep" as const] : []), ...behave];
 }
@@ -219,12 +226,23 @@ export function panelMenuItems(ws: Workspace, panel: PanelRegistration, overflow
   return [...own, ...(own.length && window.length ? ["sep" as const] : []), ...window];
 }
 
-/** The menu a panel's handle opens: toward the artwork from the panel's dock. */
-export function openPanelMenu(ws: Workspace, panel: PanelRegistration, handle: HTMLElement): void {
+/**
+ * A panel's menu, from holding it, a secondary click or its window handle: anchored to the panel (or
+ * the handle) and opening toward the artwork.
+ */
+export function openPanelMenu(ws: Workspace, panel: PanelRegistration, anchor: HTMLElement): void {
   const items = panelMenuItems(ws, panel, true);
   // Layout closes it when the bar's width changes which frame commands it needs (layout.ts).
   if (panel.definition.id === ANIMATE_PANEL.id) ws.openFrameMenuLabels = FramesPanel.frameMenuLabels(ws);
-  Popovers.menu(ws, handle, items, panel.dock === "bottom" ? "above" : "below");
+  Popovers.menu(ws, anchor, items, menuPlacement(ws, panel), ws.t("panels.handle", { panel: panelLabel(ws.t, panel.definition) }));
+}
+
+/** A panel's menu opens toward the artwork: beside a column, above a bottom row, below a top one. */
+export function menuPlacement(ws: Workspace, panel: PanelRegistration): Placement {
+  const el = panel.element;
+  const definition = panel.definition;
+  const column = el?.dataset.orient ? el.dataset.orient === "vertical" : panel.vertical;
+  return column ? "beside" : ws.panelDock(panel) === "bottom" || (definition.kind === "toolbar" && el?.getBoundingClientRect().top! > ws.app.getBoundingClientRect().height / 2) ? "above" : "below";
 }
 
 /** Host rows are refreshed each time the main menu opens. */

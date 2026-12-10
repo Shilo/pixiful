@@ -8,7 +8,7 @@ async function view(editor: Locator): Promise<Locator> {
   await editor.locator(".doc-btn").click();
   await editor.getByRole("menuitem", { name: "View", exact: true }).click();
   const viewMenu = editor.getByRole("menu", { name: "View", exact: true });
-  await expect(viewMenu.getByRole("menuitem", { name: "Panels", exact: true })).toBeVisible();
+  await expect(viewMenu.getByRole("menuitem", { name: "Zoom", exact: true })).toBeVisible();
   const screen = viewMenu.getByRole("menuitem", { name: "Screen", exact: true });
   if (!(await screen.count())) return viewMenu;
   await screen.click();
@@ -51,7 +51,7 @@ test.describe("standalone app", () => {
     expect(names[1]).toMatch(/^Enter full screen/);
     const viewNames = await editor.getByRole("menu", { name: "View", exact: true }).locator(":scope > [role^=menuitem]")
       .evaluateAll((rows) => rows.map((row) => (row.textContent ?? "").trim()));
-    expect(viewNames[viewNames.findIndex((name) => name.startsWith("Screen")) - 1]).toMatch(/^Panels/);
+    expect(viewNames[viewNames.findIndex((name) => name.startsWith("Screen")) - 1]).toMatch(/^Canvas background/);
     await expect(enter.locator(".kbd")).toHaveText(process.platform === "darwin" ? "⌃⌘F" : "F11");
     await enter.click();
     // The whole page is full screen, so app-level notices stay visible.

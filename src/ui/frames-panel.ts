@@ -23,6 +23,11 @@ export function revealFrame(ws: Workspace, tile = ws.els.frameList.querySelector
   if (!tile || !list.clientWidth) return;
   const track = list.getBoundingClientRect();
   const frame = tile.getBoundingClientRect();
+  // A strip docked on a side runs down.
+  if (ws.els.frames.dataset.orient === "vertical") {
+    if (frame.top < track.top || frame.bottom > track.bottom + 1) list.scrollTop += (frame.top + frame.bottom - track.top - track.bottom) / 2;
+    return;
+  }
   if (frame.left < track.left || frame.right > track.right + 1) {
     list.scrollLeft += (frame.left + frame.right - track.left - track.right) / 2;
   }

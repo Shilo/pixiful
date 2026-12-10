@@ -127,11 +127,11 @@ test.describe("zen mode on desktop", () => {
     await page.keyboard.press("f");
     await expect(rail).toBeHidden();
 
-    // View lists it as a checkbox, with the Panels submenu still available.
+    // View lists it as a checkbox, and Panels stays available in the Main menu.
     await editor.locator(".doc-btn").click();
+    await expect(editor.getByRole("menuitem", { name: "Panels", exact: true })).toBeVisible();
     await editor.getByRole("menuitem", { name: "View", exact: true }).click();
     const viewMenu = editor.getByRole("menu", { name: "View", exact: true });
-    await expect(viewMenu.getByRole("menuitem", { name: "Panels", exact: true })).toBeVisible();
     await viewMenu.getByRole("menuitem", { name: "Screen", exact: true }).click();
     const row = editor.getByRole("menu", { name: "Screen", exact: true }).getByRole("menuitemcheckbox", { name: "Zen mode" });
     await expect(row).toHaveAttribute("aria-checked", "true");
@@ -450,8 +450,7 @@ test.describe("zen mode on desktop", () => {
     await page.keyboard.press("f");
     await expect(editor.getByRole("toolbar", { name: "Tools" })).toBeHidden();
     await editor.locator(".doc-btn").click();
-    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
-    await editor.getByRole("menu", { name: "View", exact: true }).getByRole("menuitem", { name: "Panels", exact: true }).click();
+    await editor.getByRole("menuitem", { name: "Panels", exact: true }).click();
     const panels = editor.getByRole("menu", { name: "Panels", exact: true });
     await panels.getByRole("menuitemcheckbox", { name: "Layers" }).click();
     // It appears behind the open menu, on the edge it lives on.
@@ -475,8 +474,7 @@ test.describe("zen mode on desktop", () => {
     const zoom = editor.getByRole("toolbar", { name: "View" });
     const viewPanels = async () => {
       await editor.locator(".doc-btn").click();
-      await editor.getByRole("menuitem", { name: "View", exact: true }).click();
-      await editor.getByRole("menu", { name: "View", exact: true }).getByRole("menuitem", { name: "Panels", exact: true }).click();
+      await editor.getByRole("menuitem", { name: "Panels", exact: true }).click();
       return editor.getByRole("menu", { name: "Panels", exact: true }).getByRole("menuitemcheckbox", { name: "Quick actions", exact: true });
     };
     const closeMenus = async () => {
@@ -662,11 +660,11 @@ test.describe("the Screen menu", () => {
     else for (let i = 0; i < 4 && await editor.locator(".app > .pop").count(); i++) await page.keyboard.press("Escape");
     await expect(editor.locator(".app > .pop")).toHaveCount(0);
   }
-  /** Rows of a View submenu, opened from the Main menu. */
+  /** Rows of a View submenu (or of Panels, at the Main menu's root), opened from the Main menu. */
   async function viewSubmenu(page: Page, editor: Locator, name: string) {
     await editor.locator(".doc-btn").click();
-    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
-    await editor.getByRole("menu", { name: "View", exact: true }).getByRole("menuitem", { name, exact: true }).click();
+    if (name !== "Panels") await editor.getByRole("menuitem", { name: "View", exact: true }).click();
+    await editor.getByRole("menu", { name: name === "Panels" ? "Main" : "View", exact: true }).getByRole("menuitem", { name, exact: true }).click();
     const rows = await rowsOf(menuNamed(editor, name));
     await closeAll(page, editor, editor.locator(".doc-btn"));
     return rows;

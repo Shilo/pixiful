@@ -65,7 +65,7 @@ A corner reveals both of its edges.
 
 The band is the owner's proposal ("hide only once the pointer is past the controls on the inward side") made robust: a margin past the controls instead of their exact edge, the deepest group instead of a jagged per-group line, the whole edge length instead of only the groups' span, and the usual grace instead of an instant hide.
 
-**Turning a panel on.** A panel turned on while its group is hidden (View → Panels, the Panels button, a shortcut, or a document that opens with layers or frames) shows on its edge at once, stays while the menu is open and for 1.2 s after it closes, then leaves like any peek. Otherwise the change happens out of sight and looks like nothing happened.
+**Turning a panel on.** A panel turned on while its group is hidden (Main › Panels, the Panels button, a shortcut, or a document that opens with layers or frames) shows on its edge at once, stays while the menu is open and for 1.2 s after it closes, then leaves like any peek. Otherwise the change happens out of sight and looks like nothing happened.
 
 **Peek on touch.** A handle sits inside each edge that has groups docked along it, clear of the system's gesture areas:
 

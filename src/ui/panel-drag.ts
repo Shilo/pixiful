@@ -98,7 +98,7 @@ export function nearestDock(zones: ReadonlyMap<Dock, Box>, current: Dock, x: num
 
 /** Whether the panel may be dragged is decided before this loads (Workspace.registerPanel). */
 export function panelDrag(ws: Workspace, panel: PanelRegistration, kit: PanelDragKit): HandleMotion {
-  const element = panel.definition.surface!.element;
+  const element = panel.element!;
   adoptDragStyles(ws.root);
   let session: {
     origin: { x: number; y: number };
@@ -120,8 +120,17 @@ export function panelDrag(ws: Workspace, panel: PanelRegistration, kit: PanelDra
       const bounds = kit.bounds();
       const zones = new Map<Dock, Box>();
       const nodes = new Map<Dock, HTMLElement>();
-      for (const dock of panel.docks) {
-        const zone = dropZone(bounds, dock, element.offsetWidth, element.offsetHeight);
+      for (const dock of ws.panelDocks(panel)) {
+        // A bar (and Animate) turns to fit its edge: its zone is as thick as it is and as long.
+        // A window keeps its shape, and at the top or bottom it sits at the right end of the row.
+        const turns = panel.definition.kind !== "side";
+        const thin = Math.min(element.offsetWidth, element.offsetHeight);
+        const long = Math.max(element.offsetWidth, element.offsetHeight);
+        const side = dock === "left" || dock === "right";
+        let zone = turns
+          ? dropZone(bounds, dock, side ? thin : long, side ? long : thin)
+          : dropZone(bounds, dock, element.offsetWidth, element.offsetHeight);
+        if (!turns && !side) zone = { ...zone, x0: Math.max(bounds.x0, bounds.x1 - (zone.x1 - zone.x0)), x1: bounds.x1 };
         zones.set(dock, zone);
         const node = document.createElement("div");
         node.className = "dock-zone";
@@ -131,9 +140,9 @@ export function panelDrag(ws: Workspace, panel: PanelRegistration, kit: PanelDra
         nodes.set(dock, node);
         ws.app.append(node);
       }
-      session = { origin: { x, y }, app, scale, zones, nodes, target: panel.dock };
+      session = { origin: { x, y }, app, scale, zones, nodes, target: ws.panelDock(panel) };
       ws.panelMoving = true;
-      nodes.get(panel.dock)?.setAttribute("data-active", "");
+      nodes.get(ws.panelDock(panel))?.setAttribute("data-active", "");
       element.toggleAttribute("data-dragging", true);
       ws.app.toggleAttribute("data-panel-dragging", true);
     },
@@ -142,7 +151,7 @@ export function panelDrag(ws: Workspace, panel: PanelRegistration, kit: PanelDra
       const { origin, scale, zones, nodes } = session;
       element.style.translate = `${(x - origin.x) / scale}px ${(y - origin.y) / scale}px`;
       const point = toApp(x, y);
-      const target = nearestDock(zones, panel.dock, point.x, point.y);
+      const target = nearestDock(zones, ws.panelDock(panel), point.x, point.y);
       if (target === session.target) return;
       nodes.get(session.target)?.removeAttribute("data-active");
       nodes.get(target)?.setAttribute("data-active", "");

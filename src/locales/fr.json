@@ -673,7 +673,7 @@
 			"exitHint": "Appuyez sur {key} pour quitter le plein écran."
 		},
 		"panels": {
-			"selfHint": "Utilisez Affichage → Panneaux dans le menu principal pour masquer cette barre."
+			"selfHint": "Utilisez Panneaux dans le menu principal pour masquer cette barre."
 		}
 	},
 	"notice": {
@@ -777,6 +777,8 @@
 		},
 		"floatOverArtwork": "Flotter au-dessus du dessin",
 		"resetSize": "Réinitialiser la taille",
+		"hide": "Masquer {panel}",
+		"holdHint": "Maintenez un panneau appuyé pour le déplacer ou ouvrir son menu.",
 		"layersAbout": "Empiler les parties de votre dessin",
 		"layersCount": {
 			"one": "{count} calque · empiler les parties de votre dessin",

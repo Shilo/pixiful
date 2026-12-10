@@ -20,6 +20,8 @@ export interface PanelPrefs {
   width?: number;
   height?: number;
   dock?: Dock;
+  /** Where it docks in a phone layout, chosen apart from the wide one. */
+  phoneDock?: Dock;
   overlay?: boolean;
 }
 
@@ -42,12 +44,13 @@ function readAll(): Record<string, unknown> {
 export function readPanelPrefs(id: string): PanelPrefs {
   const raw = readAll()[id];
   if (!raw || typeof raw !== "object") return {};
-  const { width, height, dock, overlay } = raw as Record<string, unknown>;
+  const { width, height, dock, phoneDock, overlay } = raw as Record<string, unknown>;
   const size = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : undefined;
   const prefs: PanelPrefs = {};
   if (size(width)) prefs.width = size(width);
   if (size(height)) prefs.height = size(height);
   if (DOCKS.includes(dock as Dock)) prefs.dock = dock as Dock;
+  if (DOCKS.includes(phoneDock as Dock)) prefs.phoneDock = phoneDock as Dock;
   if (typeof overlay === "boolean") prefs.overlay = overlay;
   return prefs;
 }
@@ -149,14 +152,14 @@ export function lazyHandleDrag(canStart: () => boolean, load: () => Promise<Hand
 export function bindHandleDrag(handle: HTMLElement, drag: HandleDrag): { cancel(): void } {
   let press: { id: number; x: number; y: number; started: boolean } | undefined;
   let swallowClick = false;
-  // Registered before the menu's own click listener, so it runs first.
+  // A capturing listener on the handle runs before its other click listeners (the menu's), whenever they were added.
   handle.addEventListener("click", (ev) => {
     // Only the pointer's own click (a keyboard click has no detail) can end a drag.
     if (!swallowClick || ev.detail === 0) return;
     swallowClick = false;
     ev.preventDefault();
     ev.stopImmediatePropagation();
-  });
+  }, { capture: true });
   const onKey = (ev: KeyboardEvent) => {
     if (ev.key !== "Escape") return;
     ev.preventDefault();
@@ -223,8 +226,9 @@ export function freeEdges(dock: Dock): ResizeEdge[] {
   switch (dock) {
     case "right": return ["left", "bottom"];
     case "left": return ["right", "bottom"];
-    case "top": return ["bottom"];
-    case "bottom": return ["top"];
+    // At the top or bottom a window sits at the right end of its row: it grows left and away from its edge.
+    case "top": return ["left", "bottom"];
+    case "bottom": return ["left", "top"];
   }
 }
 

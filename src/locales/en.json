@@ -673,7 +673,7 @@
 			"exitHint": "Press {key} to exit full screen."
 		},
 		"panels": {
-			"selfHint": "Use View → Panels in the Main menu to hide this bar."
+			"selfHint": "Use Panels in the Main menu to hide this bar."
 		}
 	},
 	"notice": {
@@ -777,6 +777,8 @@
 		},
 		"floatOverArtwork": "Float over artwork",
 		"resetSize": "Reset size",
+		"hide": "Hide {panel}",
+		"holdHint": "Hold any panel to move it or open its menu.",
 		"layersAbout": "Stack parts of your drawing",
 		"layersCount": {
 			"one": "{count} layer · stack parts of your drawing",

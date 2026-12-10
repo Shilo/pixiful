@@ -658,7 +658,7 @@
 			"exitHint": "Tekan {key} untuk keluar dari layar penuh."
 		},
 		"panels": {
-			"selfHint": "Gunakan Tampilan → Panel di Menu utama untuk menyembunyikan bilah ini."
+			"selfHint": "Gunakan Panel di Menu utama untuk menyembunyikan bilah ini."
 		}
 	},
 	"notice": {
@@ -762,6 +762,8 @@
 		},
 		"floatOverArtwork": "Mengambang di atas gambar",
 		"resetSize": "Atur ulang ukuran",
+		"hide": "Sembunyikan {panel}",
+		"holdHint": "Tahan panel mana pun untuk memindahkannya atau membuka menunya.",
 		"layersAbout": "Tumpuk bagian-bagian gambar Anda",
 		"layersCount": {
 			"other": "{count} lapisan · tumpuk bagian-bagian gambar Anda"

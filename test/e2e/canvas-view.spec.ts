@@ -270,6 +270,7 @@ test.describe("View on compact and embedded editors", () => {
     await expect(editor.locator(".notice")).toHaveText("Enter a duration from 10 to 10000 ms.");
 
     await editor.locator(".doc-btn").click();
+    await editor.getByRole("menuitem", { name: "Panels", exact: true }).press("ArrowRight");
     await editor.getByRole("menuitem", { name: "Animate", exact: true }).press("ArrowRight");
     await editor.getByRole("menuitem", { name: "Frame duration…" }).click();
     const dialog = editor.getByRole("dialog", { name: "Frame duration" });
@@ -939,7 +940,6 @@ test.describe("View on compact and embedded editors", () => {
     const panels = editor.getByRole("menu", { name: "Panels", exact: true });
     const colors = panels.getByRole("menuitemcheckbox", { name: "Colors" });
     await doc.click();
-    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
     await editor.getByRole("menuitem", { name: "Panels", exact: true }).click();
     await expect(colors).toHaveAttribute("aria-checked", "true");
     await colors.click();
@@ -952,6 +952,7 @@ test.describe("View on compact and embedded editors", () => {
     await panels.getByRole("menuitemcheckbox", { name: "Zoom", exact: true }).click();
     await expect(editor.locator(".zoombar")).toBeHidden();
     await page.keyboard.press("Escape");
+    await editor.getByRole("menuitem", { name: "View", exact: true }).click();
     await editor.getByRole("menuitem", { name: "Screen", exact: true }).click();
     await editor.getByRole("menuitemcheckbox", { name: "Zen mode" }).click();
     const restore = editor.locator(".app.zen-mode");
@@ -1018,7 +1019,7 @@ test.describe("View on compact and embedded editors", () => {
     await panelsButton.click();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await expect(toggle).toHaveAttribute("aria-disabled", "true");
-    await expect(toggle).toHaveAccessibleDescription("Use View → Panels in the Main menu to hide this bar.");
+    await expect(toggle).toHaveAccessibleDescription("Use Panels in the Main menu to hide this bar.");
     await toggle.press("Enter");
     await expect(quickActions).toBeVisible();
     await page.keyboard.press("Escape");
@@ -1109,7 +1110,6 @@ window.ready = true;
     // Close has its own bar: hiding Quick actions (View → Panels) leaves it reachable.
     const host = page.locator("pixiful-editor");
     await host.locator(".doc-btn").click();
-    await host.getByRole("menuitem", { name: "View", exact: true }).click();
     await host.getByRole("menuitem", { name: "Panels", exact: true }).click();
     await host.getByRole("menuitemcheckbox", { name: "Quick actions", exact: true }).click();
     await page.keyboard.press("Escape");

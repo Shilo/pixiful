@@ -2,11 +2,11 @@
  * Measured chrome layout: observers, the layout request, docking of bars and panels, toast placement
  * and the artwork refit. layoutChrome stays a workspace method that callers go through.
  */
-import { h, setData, setProp, setStyle } from "./dom.js";
+import { h, setAttr, setData, setProp, setStyle } from "./dom.js";
 import { ANIMATE_PANEL, LAYERS_PANEL, PanelRegistration, movePanel, panelLabel, sidePanelLauncherDocks, type PanelSurface } from "./panels.js";
 import { findSafeArea, fitScale, MIN_ART, type Box, type FitRoom } from "./fit.js";
 import { placeToast } from "./toast.js";
-import { dock, dockInOrder, dockInward, dockScrollable, padded } from "./dock.js";
+import { dock, dockInOrder, dockInward, dockScrollable, heightAbove, heightAt, padded, type Dock } from "./dock.js";
 import { TOOLS, popoverFocusables } from "./workspace-shared.js";
 import * as Popovers from "./popovers.js";
 import * as Status from "./status.js";
@@ -143,6 +143,9 @@ export function chromeBounds(ws: Workspace): Box {
   return { x0: edge("l"), y0: edge("t"), x1: ws.app.clientWidth - edge("r"), y1: ws.app.clientHeight - edge("b") };
 }
 
+/** At this width and below the chrome takes its phone layout (its own arrangement, and its own panel places). */
+export const COMPACT_WIDTH = 640;
+
 /** The gap between end bars and Quick actions: the ordinary group gutter; each end bar is its own capsule. */
 export const END_BAR_GAP = 12;
 
@@ -151,10 +154,11 @@ export const END_BAR_GAP = 12;
  * Each bar's offset is the widths of the bars to its right plus a gap each, so a new end bar
  * needs no layout code. A bar that is not shown takes no room.
  */
-function placeEndBars(endBars: readonly HTMLElement[], quickActions: HTMLElement): void {
+function placeEndBars(endBars: readonly HTMLElement[], quickActions: HTMLElement, moved: boolean): void {
   setStyle(quickActions, "--pixiful-end-drop", null);
+  if (moved) setStyle(quickActions, "--pixiful-end-offset", null);
   let offset = 0;
-  for (const bar of [...endBars, quickActions]) {
+  for (const bar of moved ? endBars : [...endBars, quickActions]) {
     setStyle(bar, "--pixiful-end-offset", offset ? `${offset}px` : null);
     if (bar.offsetWidth) offset += bar.offsetWidth + END_BAR_GAP;
   }
@@ -167,6 +171,36 @@ function railBounds(ws: Workspace, bounds: Box): Box {
   const style = getComputedStyle(ws.app);
   const safe = (side: string) => Number.parseFloat(style.getPropertyValue("--pixiful-safe-" + side)) || 0;
   return { ...bounds, x0: safe("l") + gutter, x1: ws.app.clientWidth - safe("r") - gutter };
+}
+
+/**
+ * The bars the person moved off their own edge, which the layout places along their edge. Each takes
+ * its edge's shape. Phone and wide layouts keep separate choices (PanelRegistration.phone).
+ */
+export function movedBars(ws: Workspace, compact: boolean): PanelRegistration[] {
+  for (const panel of ws.panels.values()) panel.phone = compact;
+  return [...ws.panels.values()].filter((panel) => panel.moved);
+}
+
+/** Marks each bar with the shape and edge it is laid out with (styles.ts turns a moved bar). */
+function orientBars(ws: Workspace, moved: readonly PanelRegistration[]): void {
+  for (const panel of ws.panels.values()) {
+    const { definition } = panel;
+    if (definition.kind !== "toolbar" || !definition.bar) continue;
+    const el = definition.bar.element;
+    const isMoved = moved.includes(panel);
+    const vertical = isMoved ? panel.vertical : !!definition.bar.vertical;
+    setData(el, "orient", isMoved ? (vertical ? "vertical" : "horizontal") : undefined);
+    setData(el, "dockEdge", isMoved ? panel.dock : undefined);
+    if (el.getAttribute("role") === "toolbar") setAttr(el, "aria-orientation", vertical ? "vertical" : "horizontal");
+  }
+  setAttr(ws.els.quick, "aria-orientation", ws.els.palette.dataset.orient === "vertical" ? "vertical" : "horizontal");
+  // Animate turns into a column on a side.
+  const animate = ws.panels.get(ANIMATE_PANEL.id);
+  const animateDock = animate && ws.panelDock(animate);
+  const column = animateDock === "left" || animateDock === "right";
+  setData(ws.els.frames, "orient", column ? "vertical" : undefined);
+  setAttr(ws.els.frameList, "aria-orientation", column ? "vertical" : "horizontal");
 }
 
 export function floatingGroups(ws: Workspace): NodeListOf<HTMLElement> {
@@ -194,6 +228,13 @@ export function chromeRects(ws: Workspace, exclude?: ReadonlySet<HTMLElement>, u
         .filter((child) => child.offsetWidth).map((child) => child.getBoundingClientRect());
       if (!kept.length || !el.matches(".bar.lead, .bar.quick-actions")) continue;
       const r = el.getBoundingClientRect();
+      if (el.dataset.orient === "vertical") {
+        // A bar moved to a side rests as a column of its kept controls.
+        const pad = (r.width - kept[0]!.width) / 2;
+        const top = Math.min(...kept.map((k) => k.top));
+        groups.set(el, box(new DOMRect(r.left, top - pad, r.width, Math.max(...kept.map((k) => k.bottom)) - top + 2 * pad)));
+        continue;
+      }
       const pad = (r.height - kept[0]!.height) / 2;
       groups.set(el, box(new DOMRect(Math.min(...kept.map((k) => k.left)) - pad, r.top,
         Math.max(...kept.map((k) => k.right)) - Math.min(...kept.map((k) => k.left)) + 2 * pad, r.height)));
@@ -273,8 +314,9 @@ export function openPanelChip(ws: Workspace, registration: PanelRegistration, su
 }
 
 /** Resolve preferred docks against the rectangles actually occupying each lane. */
-export function layoutPanels(ws: Workspace, compact: boolean): void {
+export function layoutPanels(ws: Workspace, compact: boolean, moved: readonly PanelRegistration[] = movedBars(ws, compact)): void {
   const { app, els: e } = ws;
+  const movedElements = new Set(moved.map((panel) => panel.element!));
   const bounds = chromeBounds(ws);
   const mid = (bounds.x0 + bounds.x1) / 2;
   const gap = panelGap(ws);
@@ -283,7 +325,7 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
   const ctxBottom = compact && !app.classList.contains("ctx-top") && visible(e.options);
   const fixedGroups = chromeRects(ws, new Set([
     e.rail, e.palette, e.zoomBar, ...ws.dockablePanels.flatMap(({ surface, chip }) => [surface.element, chip]),
-    ...(ctxBottom ? [e.options] : []),
+    ...(ctxBottom ? [e.options] : []), ...movedElements,
   ]), "layout");
   const fixed = Array.from(fixedGroups.values(), (rect) => padded(rect, gap));
   const fixedArtwork = artworkObstacles(ws, fixedGroups, gap);
@@ -309,6 +351,7 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
     .sort((a, b) => Number(a.panel.definition.kind === "animate") - Number(b.panel.definition.kind === "animate"));
   const animatePanel = ws.panels.get(ANIMATE_PANEL.id)!;
   const animateChip = animatePanel.chip!;
+  const animateDock = ws.panelDock(animatePanel);
   let feasible = false;
   let foldZoom = false;
   for (let i = 0; i <= fallbacks.length + launcherCandidates.length; i++) {
@@ -322,11 +365,14 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
     const toolsSmall = variant.includes("tools-collapsed");
     const colorsSmall = variant.includes("short");
     if (e.frames.scrollWidth > e.frames.clientWidth + 1) app.classList.toggle("tl-compact", true);
-    const palette = visible(e.palette);
-    const rail = visible(e.rail);
+    // A moved bar is placed along its own edge below, not in its default place.
+    const palette = visible(e.palette) && !movedElements.has(e.palette);
+    const rail = visible(e.rail) && !movedElements.has(e.rail);
+    const zoomHere = visible(zoom) && !movedElements.has(zoom);
     // Animate placed at the top docks there after the bottom rows; at the bottom it shares a row with Colors.
-    const animateTop = animatePanel.dock === "top" && visible(e.frames);
-    const animate = visible(e.frames) && !animateTop;
+    const animateTop = animateDock === "top" && visible(e.frames);
+    const animateSide = (animateDock === "left" || animateDock === "right") && visible(e.frames);
+    const animate = visible(e.frames) && !animateTop && !animateSide;
     // Launchers are measured even before they take the place of a docked panel.
     const frames = chips.includes(animateChip) ? animateChip : e.frames;
     let ok = true;
@@ -340,7 +386,7 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
       }
       ok = add(e.rail, at);
     }
-    if (rail && compact && !toolsSmall && e.rail.offsetHeight > e.rail.querySelector("button")!.offsetHeight + 24) ok = false;
+    if (rail && compact && !toolsSmall && e.rail.offsetHeight > e.rail.querySelector<HTMLElement>("button[data-tool]")!.offsetHeight + 24) ok = false;
     // Touch tools never shrink below 44 px (styles.ts), so a dock wider than its row collapses instead of scrolling.
     if (rail && compact && !toolsSmall && e.rail.scrollWidth > e.rail.clientWidth + 1) ok = false;
     let tw = size(frames);
@@ -409,7 +455,7 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
       add(e.options, at);
     }
     foldZoom = false;
-    if (visible(zoom)) {
+    if (zoomHere) {
       let at: Box | null = null;
       const height = zoom.offsetHeight;
       const bottomPanels = [e.palette, frames, e.options, ...(compact || toolsSmall ? [e.rail] : [])];
@@ -449,28 +495,61 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
         }
       }
     }
-    if (animateTop) {
-      // Below the top bars when the top row has no room for the strip.
-      const at = dockInward(room, size(frames), "top", mid);
+    // Moved bars, each along its edge: past the groups already docked there, centered on the edge.
+    for (const panel of moved) {
+      const el = panel.element!;
+      if (!visible(el)) continue;
+      if (el === zoom) setData(zoom, "density", panel.vertical ? "no-coords" : "full");
+      const side = panel.dock === "left" || panel.dock === "right";
+      // Whole pixels up: a width rounded down would cut the last letter of a name off.
+      // (Measured unscaled, as offsetWidth is, when the host scales the editor.)
+      const r = el.getBoundingClientRect();
+      const scale = app.getBoundingClientRect().width / app.offsetWidth || 1;
+      const exact = { width: Math.ceil(r.width / scale - 0.01), height: Math.ceil(r.height / scale - 0.01) };
+      ok = add(el, dockInward(room, exact, panel.dock, side ? (bounds.y0 + bounds.y1) / 2 : mid)) && ok;
+    }
+    if (animateTop || animateSide) {
+      // Below the top bars when the top row has no room for the strip; on a side, a column down its middle.
+      const at = dockInward(room, size(frames), animateDock, animateSide ? (bounds.y0 + bounds.y1) / 2 : mid);
       ok = add(frames, at) && ok;
     }
-    // Zen mode reveals Animate from the top when it docks there, and from its shape otherwise.
-    setData(e.frames, "dockEdge", animateTop ? "top" : undefined);
-    setData(animateChip, "dockEdge", animateTop ? "top" : undefined);
-    // A tool rail docked down the left side keeps a side panel on that side beside it.
-    const railBox = placed.get(e.rail);
-    const railLeft = railBox && railBox.x0 <= bounds.x0 + 1 && railBox.y1 - railBox.y0 > railBox.x1 - railBox.x0
-      ? railBox.x1 + gap : undefined;
+    // Zen mode reveals Animate from the edge it docks on away from the bottom, and from its shape otherwise.
+    const animateEdge = animateTop || animateSide ? animateDock : undefined;
+    setData(e.frames, "dockEdge", animateEdge);
+    setData(animateChip, "dockEdge", animateEdge);
+    // A column docked down a side (the tool rail, or a bar moved there) keeps a side panel on that side beside it.
+    const besideColumns = (edge: Dock, width: number): number | undefined => {
+      let at: number | undefined;
+      for (const box of placed.values()) {
+        if (box.y1 - box.y0 <= box.x1 - box.x0) continue;
+        if (edge === "left" && box.x0 <= bounds.x0 + (bounds.x1 - bounds.x0) / 3) at = Math.max(at ?? -Infinity, box.x1 + gap);
+        if (edge === "right" && box.x1 >= bounds.x1 - (bounds.x1 - bounds.x0) / 3) at = Math.min(at ?? Infinity, box.x0 - gap - width);
+      }
+      return at;
+    };
     for (const { panel, surface, chip } of ws.dockablePanels) {
       if (panel.definition.kind !== "side" || !visible(surface.element)) continue;
-      const edge = panel.dock === "left" ? "left" : "right";
+      const edge = ws.panelDock(panel);
       if (chips.includes(chip)) {
-        ok = add(chip, dockInOrder(room, size(chip), sidePanelLauncherDocks(bounds, edge))) && ok;
+        // A launcher stays on a side: a panel docked at the top or bottom keeps its launcher on the right.
+        ok = add(chip, dockInOrder(room, size(chip), sidePanelLauncherDocks(bounds, edge === "left" ? "left" : "right"))) && ok;
         continue;
       }
       const dims = size(surface.element);
       const minimum = surface.minimumHeight?.() ?? dims.height;
-      const docked = dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0, edge, edge === "left" ? railLeft : undefined);
+      let docked: { rect: Box; maxHeight: number } | null;
+      if (edge === "top" || edge === "bottom") {
+        // At the right end of its row (past the rows already docked there), growing away from its edge.
+        const width = Math.min(dims.width, bounds.x1 - bounds.x0);
+        const anchor = dockInward(room, { width, height: minimum }, edge, bounds.x1);
+        const maxHeight = !anchor ? 0 : edge === "top"
+          ? heightAt(room, width, anchor.x0, anchor.y0) : heightAbove(room, width, anchor.x0, anchor.y1);
+        const h = Math.min(maxHeight, Math.max(minimum, dims.height));
+        docked = anchor && { rect: edge === "top" ? { ...anchor, y1: anchor.y0 + h } : { ...anchor, y0: anchor.y1 - h }, maxHeight };
+      } else {
+        docked = dockScrollable(room, dims, minimum, surface.align?.(bounds) ?? bounds.y0, edge,
+          besideColumns(edge, Math.min(dims.width, bounds.x1 - bounds.x0)));
+      }
       if (docked) panelMaxHeights.set(surface.element, docked.maxHeight);
       // Side panels live in their side's lane whatever their shape (zen mode reveals them from there,
       // and their resize edges face away from it). It is never cleared: only the groups on screen are read.
@@ -506,8 +585,10 @@ export function layoutPanels(ws: Workspace, compact: boolean): void {
     const maxHeight = panelMaxHeights.get(panel);
     if (maxHeight !== undefined) {
       panel.style.maxHeight = `${maxHeight}px`;
-      // A side panel keeps its outer edge still while it is resized: the right one anchors on the right.
+      // A side panel keeps its outer edge still while it is resized: the right one anchors on the right,
+      // one docked at the bottom on its bottom.
       panel.style.setProperty("--pixiful-dock-r", (app.clientWidth - rect.x1) + "px");
+      panel.style.setProperty("--pixiful-dock-b", (app.clientHeight - rect.y1) + "px");
     }
   }
   for (const { panel, surface, chip } of ws.dockablePanels) {
@@ -536,19 +617,27 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   const scrolled = e.overflow.scrollTop;
   const layerScroll = e.layerList.scrollTop;
   const frameScroll = e.frameList.scrollLeft;
+  const frameScrollTop = e.frameList.scrollTop;
   const paletteScroll = e.quick.scrollLeft;
+  const paletteScrollTop = e.quick.scrollTop;
   restoreOverflow(ws);
   const before = app.className;
   const lead = app.querySelector<HTMLElement>(".bar.lead")!;
   const quickActions = app.querySelector<HTMLElement>(".bar.quick-actions")!;
   // The top-right cluster: end bars from the right edge in DOM order (Close), then Quick actions.
   const endBars = [...app.querySelectorAll<HTMLElement>(":scope > .bar.end-bar")];
-  const topEnd = [quickActions, ...endBars];
+  const compact = app.clientWidth <= COMPACT_WIDTH;
+  const moved = movedBars(ws, compact);
+  orientBars(ws, moved);
+  const isMoved = (el: HTMLElement) => moved.some((panel) => panel.element === el);
+  // A moved Document or Quick actions bar leaves the top row to the others.
+  const leadInRow = isMoved(lead) ? null : lead;
+  const quickInRow = !isMoved(quickActions);
+  const topEnd = [...(quickInRow ? [quickActions] : []), ...endBars];
   // Zen mode lays the groups out as they are outside it, so a peek shows them in place. Only the
   // side bars change for that, so only they are marked: an attribute on the app restyles the whole chrome.
   const zenMeasure = (on: boolean) => [lead, quickActions].forEach((bar) => bar.toggleAttribute("data-zen-measure", on));
   zenMeasure(ws.zenMode);
-  const compact = app.clientWidth <= 640;
   app.classList.toggle("file-compact", app.clientWidth <= 440);
   // Crossing the compact boundary moves groups without resizing them: refit once layout settles.
   if (compact !== ws.lastCompact) {
@@ -589,16 +678,16 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
     return r.left < s.right + gap && s.left < r.right + gap && r.top < s.bottom && s.top < r.bottom;
   };
   // No shedding class changes an end bar's width, so one placement holds for the whole pass.
-  placeEndBars(endBars, quickActions);
+  placeEndBars(endBars, quickActions, !quickInRow);
   // Export (top of the Main menu) steps back before Screen, which the Main menu keeps under View.
   // A host's toolbar Fit goes last: the zoom menu keeps Fit.
   for (const cls of ["export-tight", "zen-tight", "tight", "tighter", "tightest", "tiniest", "fit-tight"]) {
-    if (!topEnd.some((bar) => hit(lead, bar))) break;
+    if (!leadInRow || !topEnd.some((bar) => hit(leadInRow, bar))) break;
     app.classList.add(cls);
   }
   // Last resort on the narrowest hosts: Quick actions drops below the end bars, against the right edge.
   const endHeight = Math.max(0, ...endBars.map((bar) => bar.offsetHeight));
-  if (endHeight && topEnd.some((bar) => hit(lead, bar))) {
+  if (endHeight && quickInRow && leadInRow && topEnd.some((bar) => hit(leadInRow, bar))) {
     setStyle(quickActions, "--pixiful-end-offset", null);
     setStyle(quickActions, "--pixiful-end-drop", px(endHeight + gap));
   }
@@ -608,8 +697,9 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   hostBar.style.removeProperty("top");
   const hostTop = !!hostBar.offsetHeight;
   const hostBounds = hostBar.getBoundingClientRect();
-  const sidesBottom = bottomOf(lead, ...topEnd);
-  if (hostTop && [lead, ...topEnd].some((bar) => hit(hostBar, bar))) {
+  const topRow = [...(leadInRow ? [leadInRow] : []), ...topEnd];
+  const sidesBottom = bottomOf(...topRow);
+  if (hostTop && topRow.some((bar) => hit(hostBar, bar))) {
     hostBar.style.top = px(sidesBottom + gap);
   }
   const protectTopControls = (bottom: number) => {
@@ -622,7 +712,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
     const height = ctx.offsetHeight;
     if (!width || !height) return false;
     const bounds = chromeBounds(ws);
-    const obstacles = [lead, ...topEnd].filter((bar) => bar.offsetWidth).map((bar) => {
+    const obstacles = topRow.filter((bar) => bar.offsetWidth).map((bar) => {
       const rect = bar.getBoundingClientRect();
       return padded({ x0: rect.left - ar.left, y0: rect.top - ar.top, x1: rect.right - ar.left, y1: rect.bottom - ar.top }, 12);
     });
@@ -638,7 +728,9 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
     protectTopControls(selectorsBottom);
   }
 
-  if (compact) {
+  // Tool options moved to the bottom are placed with the other moved bars.
+  const ctxMoved = isMoved(ctx);
+  if (compact && !ctxMoved) {
     // Tool options keep the top row when they fit there (labels first, then icons only).
     if (!hostTop) {
       app.classList.add("ctx-top");
@@ -655,9 +747,9 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
     if (!app.classList.contains("ctx-top") && ctx.scrollWidth > ctx.clientWidth + 1) app.classList.add("ctx-tight");
   }
 
-  if (!compact) {
+  if (!compact && !ctxMoved) {
     gap = 12; // the options capsule keeps the full gutter from its neighbours
-    if ([lead, ...topEnd].some((bar) => hit(ctx, bar)) && (hostTop || !fitCtxInRow())) {
+    if (topRow.some((bar) => hit(ctx, bar)) && (hostTop || !fitCtxInRow())) {
       // Not even beside the side groups: icons only, if that fits the top row; else the row below.
       if (!hostTop) app.classList.add("ctx-icons");
       if (hostTop || !fitCtxInRow()) {
@@ -681,7 +773,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
       const left = edge("l");
       const right = ar.width - edge("r");
       if (width && combined <= right - left) {
-        const rowLeft = lead.offsetWidth ? lead.getBoundingClientRect().right - ar.left + gap : left;
+        const rowLeft = leadInRow?.offsetWidth ? leadInRow.getBoundingClientRect().right - ar.left + gap : left;
         // The row ends at the leftmost top-right bar shown (Close stays when Quick actions are off).
         const shownEnd = topEnd.filter((bar) => bar.offsetWidth);
         const rowRight = shownEnd.length ? Math.min(...shownEnd.map((bar) => bar.getBoundingClientRect().left)) - ar.left - gap : right;
@@ -711,7 +803,7 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
     }
     if (hostTop) protectTopControls(Math.max(selectorsBottom, bottomOf(ctx, e.optionsMore)));
   }
-  layoutPanels(ws, compact);
+  layoutPanels(ws, compact, moved);
   Zen.classifyZenGroups(ws);
   zenMeasure(false);
   Zen.applyZenPeek(ws);
@@ -730,7 +822,9 @@ export function layoutChrome(ws: Workspace, reconsiderLauncher = false): void {
   e.layerList.scrollTop = layerScroll;
   if (layersUsedLauncher && !e.drawer.hasAttribute("data-launcher")) LayersPanel.queueLayerReveal(ws);
   e.frameList.scrollLeft = frameScroll;
+  e.frameList.scrollTop = frameScrollTop;
   e.quick.scrollLeft = paletteScroll;
+  e.quick.scrollTop = paletteScrollTop;
   // The Animate menu leaves out what the bar shows: a new width can change that, so it closes.
   const animate = ws.panels.get(ANIMATE_PANEL.id)!;
   const animateHandle = animate.handle!;
@@ -842,7 +936,10 @@ export function layoutFeedback(ws: Workspace): void {
 /** Marks which ends of the swatch strip continue off the edge (CSS fades them). */
 export function syncQuickFade(ws: Workspace): void {
   const q = ws.els.quick;
-  const more = (q.scrollLeft > 1 ? "l" : "") + (q.scrollLeft + q.clientWidth < q.scrollWidth - 1 ? "r" : "");
+  // In a column the strip runs down: "l" is then its top end and "r" its bottom end.
+  const more = ws.els.palette.dataset.orient === "vertical"
+    ? (q.scrollTop > 1 ? "l" : "") + (q.scrollTop + q.clientHeight < q.scrollHeight - 1 ? "r" : "")
+    : (q.scrollLeft > 1 ? "l" : "") + (q.scrollLeft + q.clientWidth < q.scrollWidth - 1 ? "r" : "");
   if (q.dataset.more !== more) q.dataset.more = more;
 }
 

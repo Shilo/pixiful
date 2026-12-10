@@ -673,7 +673,7 @@
 			"exitHint": "Pulsa {key} para salir de pantalla completa."
 		},
 		"panels": {
-			"selfHint": "Usa Vista → Paneles en el Menú principal para ocultar esta barra."
+			"selfHint": "Usa Paneles en el Menú principal para ocultar esta barra."
 		}
 	},
 	"notice": {
@@ -777,6 +777,8 @@
 		},
 		"floatOverArtwork": "Flotar sobre el dibujo",
 		"resetSize": "Restablecer tamaño",
+		"hide": "Ocultar {panel}",
+		"holdHint": "Mantén pulsado un panel para moverlo o abrir su menú.",
 		"layersAbout": "Apila partes de tu dibujo",
 		"layersCount": {
 			"one": "{count} capa · apila partes de tu dibujo",

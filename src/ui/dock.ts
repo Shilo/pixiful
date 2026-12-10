@@ -32,15 +32,23 @@ export function dockInOrder(room: FitRoom, size: Size, preferences: readonly Doc
 }
 
 /**
- * Dock a bar along a top or bottom edge, stepping inward past the rows already docked there when the
- * edge row itself has no room (Animate placed at the top sits below the top bars).
+ * Dock a group along an edge, stepping inward past the rows (or columns) already docked there when
+ * the edge lane itself has no room (Animate placed at the top sits below the top bars).
  */
-export function dockInward(room: FitRoom, size: Size, edge: "top" | "bottom", alignment: number): Box | null {
+export function dockInward(room: FitRoom, size: Size, edge: Dock, alignment: number): Box | null {
   const b = room.bounds;
-  const middle = (b.y0 + b.y1) / 2;
-  const lanes = edge === "top"
-    ? [b.y0, ...room.obstacles.map((o) => o.y1).filter((y) => y > b.y0 && y < middle).sort((p, q) => p - q)]
-    : [b.y1 - size.height, ...room.obstacles.map((o) => o.y0 - size.height).filter((y) => y < b.y1 - size.height && y + size.height > middle).sort((p, q) => q - p)];
+  let lanes: number[];
+  if (edge === "top" || edge === "bottom") {
+    const middle = (b.y0 + b.y1) / 2;
+    lanes = edge === "top"
+      ? [b.y0, ...room.obstacles.map((o) => o.y1).filter((y) => y > b.y0 && y < middle).sort((p, q) => p - q)]
+      : [b.y1 - size.height, ...room.obstacles.map((o) => o.y0 - size.height).filter((y) => y < b.y1 - size.height && y + size.height > middle).sort((p, q) => q - p)];
+  } else {
+    const middle = (b.x0 + b.x1) / 2;
+    lanes = edge === "left"
+      ? [b.x0, ...room.obstacles.map((o) => o.x1).filter((x) => x > b.x0 && x < middle).sort((p, q) => p - q)]
+      : [b.x1 - size.width, ...room.obstacles.map((o) => o.x0 - size.width).filter((x) => x < b.x1 - size.width && x + size.width > middle).sort((p, q) => q - p)];
+  }
   for (const at of lanes) {
     const position = dock(room, size, edge, alignment, at);
     if (position) return position;
@@ -60,6 +68,15 @@ export function dockScrollable(
   if (!anchor) return null;
   const maxHeight = heightAt(room, width, anchor.x0, anchor.y0);
   return { rect: { ...anchor, y1: anchor.y0 + Math.min(maxHeight, Math.max(minimumHeight, preferred.height)) }, maxHeight };
+}
+
+/** The height available above a bottom edge at `bottom` (a panel docked at the bottom grows up). */
+export function heightAbove({ bounds, obstacles }: FitRoom, width: number, left: number, bottom: number): number {
+  let top = bounds.y0;
+  for (const o of obstacles) {
+    if (o.x0 < left + width && o.x1 > left && o.y0 < bottom) top = Math.max(top, o.y1);
+  }
+  return Math.max(0, bottom - top);
 }
 
 /** The height available to a vertically scrollable panel at its preferred origin. */

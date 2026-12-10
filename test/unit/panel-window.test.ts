@@ -57,8 +57,8 @@ describe("panel windows", () => {
   it("resize from the edges facing away from their dock", () => {
     expect(freeEdges("right")).toEqual(["left", "bottom"]);
     expect(freeEdges("left")).toEqual(["right", "bottom"]);
-    expect(freeEdges("top")).toEqual(["bottom"]);
-    expect(freeEdges("bottom")).toEqual(["top"]);
+    expect(freeEdges("top")).toEqual(["left", "bottom"]);
+    expect(freeEdges("bottom")).toEqual(["left", "top"]);
   });
 });
 

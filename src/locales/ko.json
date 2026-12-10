@@ -658,7 +658,7 @@
 			"exitHint": "전체 화면을 종료하려면 {key} 키를 누르세요."
 		},
 		"panels": {
-			"selfHint": "이 막대를 숨기려면 메인 메뉴의 보기 → 패널을 사용하세요."
+			"selfHint": "이 막대를 숨기려면 메인 메뉴의 패널을 사용하세요."
 		}
 	},
 	"notice": {
@@ -762,6 +762,8 @@
 		},
 		"floatOverArtwork": "그림 위에 띄우기",
 		"resetSize": "크기 초기화",
+		"hide": "{panel} 숨기기",
+		"holdHint": "패널을 길게 누르면 옮기거나 메뉴를 열 수 있습니다.",
 		"layersAbout": "그림의 부분들을 겹쳐 쌓아요",
 		"layersCount": {
 			"other": "레이어 {count}개 · 그림의 부분들을 겹쳐 쌓아요"

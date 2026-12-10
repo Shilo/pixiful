@@ -673,7 +673,7 @@
 			"exitHint": "Pressione {key} para sair da tela cheia."
 		},
 		"panels": {
-			"selfHint": "Use Exibir → Painéis no Menu principal para ocultar esta barra."
+			"selfHint": "Use Painéis no Menu principal para ocultar esta barra."
 		}
 	},
 	"notice": {
@@ -777,6 +777,8 @@
 		},
 		"floatOverArtwork": "Flutuar sobre o desenho",
 		"resetSize": "Redefinir tamanho",
+		"hide": "Ocultar {panel}",
+		"holdHint": "Mantenha um painel pressionado para movê-lo ou abrir o menu dele.",
 		"layersAbout": "Empilhe partes do seu desenho",
 		"layersCount": {
 			"one": "{count} camada · empilhe partes do seu desenho",

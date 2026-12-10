@@ -197,7 +197,7 @@ test("Layers runs shared commands and refreshes history after changing transpare
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   const { errors } = await openApp(page);
   const editor = shadow(page);
-  await main(page, "Layers", "New layer");
+  await main(page, "Panels", "Layers", "New layer");
   const layerPanel = editor.getByRole("complementary", { name: "Layers" });
   const layerActions = layerPanel.getByRole("button", { name: "Layers menu" });
   await expect(layerPanel.locator(".layer")).toHaveCount(2);
@@ -209,30 +209,30 @@ test("Layers runs shared commands and refreshes history after changing transpare
   await item(page, "Rename layer").click();
   await layerPanel.getByRole("textbox", { name: "Layer name" }).fill("Ink");
   await layerPanel.getByRole("textbox", { name: "Layer name" }).press("Enter");
-  await main(page, "Layers", "Duplicate layer");
+  await main(page, "Panels", "Layers", "Duplicate layer");
   await expect(layerPanel.locator(".layer")).toHaveCount(3);
   await layerActions.click();
   await item(page, "Opacity…").click();
   const opacity = editor.getByRole("dialog", { name: "Layer opacity" });
   await opacity.getByRole("slider").fill("65");
   await opacity.getByRole("button", { name: "Set" }).click();
-  await main(page, "Layers");
+  await main(page, "Panels", "Layers");
   await checkbox(page, "Draw only on existing pixels").click();
   await expect(editor.getByRole("menu")).toHaveCount(0);
   await main(page, "Edit");
   await expect(item(page, "Undo Draw only on existing pixels")).toBeEnabled();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
-  await main(page, "Layers");
+  await main(page, "Panels", "Layers");
   await expect(checkbox(page, "Draw only on existing pixels")).toBeChecked();
   await item(page, "Move down").click();
-  await main(page, "Layers", "Move up");
+  await main(page, "Panels", "Layers", "Move up");
   await layerActions.click();
   await item(page, "Merge with layer below").click();
   await expect(layerPanel.locator(".layer")).toHaveCount(2);
-  await main(page, "Layers", "Delete layer");
+  await main(page, "Panels", "Layers", "Delete layer");
   await expect(layerPanel.locator(".layer")).toHaveCount(1);
-  await main(page, "Layers");
+  await main(page, "Panels", "Layers");
   await expect(item(page, "Delete layer")).toBeDisabled();
   await checkbox(page, "Hide layer").click();
   await expect(checkbox(page, "Hide layer")).toBeChecked();
@@ -249,16 +249,16 @@ test("Animate and its menu share editing commands and keep Edit rows stable duri
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   const { errors } = await openApp(page);
   const editor = shadow(page);
-  await main(page, "Animate", "New frame");
+  await main(page, "Panels", "Animate", "New frame");
   const frameList = editor.getByRole("listbox", { name: "Frames" });
   await expect(frameList.getByRole("option")).toHaveCount(2);
-  await main(page, "Animate", "Duplicate frame");
+  await main(page, "Panels", "Animate", "Duplicate frame");
   await expect(frameList.getByRole("option")).toHaveCount(3);
-  await main(page, "Animate", "Previous frame");
+  await main(page, "Panels", "Animate", "Previous frame");
   await expect(frameList.getByRole("option", { selected: true })).toHaveAccessibleName(/2/);
-  await main(page, "Animate", "Next frame");
+  await main(page, "Panels", "Animate", "Next frame");
   await expect(frameList.getByRole("option", { selected: true })).toHaveAccessibleName(/3/);
-  await main(page, "Animate");
+  await main(page, "Panels", "Animate");
   await checkbox(page, "Onion skin").click();
   await expect(checkbox(page, "Onion skin")).toBeChecked();
   await item(page, "Play").click();
@@ -268,9 +268,9 @@ test("Animate and its menu share editing commands and keep Edit rows stable duri
   }
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
-  await main(page, "Animate", "Pause");
+  await main(page, "Panels", "Animate", "Pause");
   await frameList.getByRole("option", { name: "Frame 3", exact: true }).click();
-  await main(page, "Animate", "Frame duration…");
+  await main(page, "Panels", "Animate", "Frame duration…");
   const duration = editor.getByRole("dialog", { name: "Frame duration" });
   await duration.getByRole("spinbutton").fill("250");
   await duration.getByRole("button", { name: "Set" }).click();
@@ -280,7 +280,7 @@ test("Animate and its menu share editing commands and keep Edit rows stable duri
   await item(page, "Move earlier").click();
   await frameActions.click();
   await item(page, "Move later").click();
-  await main(page, "Animate", "Delete frame");
+  await main(page, "Panels", "Animate", "Delete frame");
   await expect(frameList.getByRole("option")).toHaveCount(2);
   await expectNoErrors(errors);
 });
@@ -295,8 +295,10 @@ test("Panels groups follow defaults and View and Help stay within a narrow edito
   await editor.getByRole("button", { name: "Panels", exact: true }).click();
   const rows = () => panels.evaluate((menu) => Array.from(menu.children).map((el) =>
     el.matches("hr") ? "|" : el.querySelector(".menu-label")?.textContent));
-  const expected = ["Tools", "Tool options", "Colors", "Zoom", "Quick actions", "|", "Layers", "Animate"];
-  // The Panels button lists exactly what View → Panels lists.
+  // The hint, the checkboxes, then each panel's own group.
+  const expected = [undefined, "Tools", "Tool options", "Colors", "Zoom", "Quick actions", "|", "Layers", "Animate", "|",
+    "Document", "Tools", "Tool options", "Colors", "Zoom", "Quick actions", "Layers", "Animate"];
+  // The Panels button lists exactly what Main › Panels lists.
   expect(await rows()).toEqual(expected);
   await expect(checkbox(page, "Quick actions")).toHaveAttribute("aria-disabled", "true");
   for (const name of ["Tools", "Tool options", "Colors", "Zoom", "Layers", "Animate"]) {
@@ -314,12 +316,13 @@ test("Panels groups follow defaults and View and Help stay within a narrow edito
   await expect(checkbox(page, "Rulers")).toBeChecked();
   await checkbox(page, "Rulers").click();
   await expect(checkbox(page, "Rulers")).not.toBeChecked();
-  await item(page, "Panels").click();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await main(page, "Panels");
   const fromMain = await rows();
-  expect(fromMain[0] === "Back to View" ? fromMain.slice(2) : fromMain).toEqual(expected);
+  expect(fromMain[0] === "Back to Main" ? fromMain.slice(2) : fromMain).toEqual(expected);
   await expect(panels).toBeInViewport({ ratio: 1 });
   if (browserName === "chromium") await page.screenshot({ path: info.outputPath("panels-light.png") });
-  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await item(page, "Help").click();
   const help = editor.getByRole("menu", { name: "Help", exact: true });
@@ -357,7 +360,7 @@ test("Main can rename a layer when a short editor puts Layers behind a launcher"
   await page.setViewportSize({ width: 425, height: 142 });
   await openApp(page);
   const editor = shadow(page);
-  await main(page, "Layers", "Rename layer");
+  await main(page, "Panels", "Layers", "Rename layer");
   const dialog = editor.getByRole("dialog", { name: "Rename layer" });
   const input = dialog.getByRole("textbox", { name: "Layer name" });
   await expect(input).toBeFocused();
@@ -382,18 +385,18 @@ test("Palette actions share file and replacement commands with Main", async ({ p
   await item(page, "Load palette…").click();
   await (await picker).setFiles(path);
   await expect(editor.locator(".notice")).toHaveText("Loaded 2 colors");
-  await main(page, "Palette");
+  await main(page, "Panels", "Colors");
   const download = page.waitForEvent("download");
   await item(page, "Save palette").click();
   expect((await download).suggestedFilename()).toBe("Untitled.hex");
   await expect(editor.locator(".notice")).toHaveText("Saved palette as Untitled.hex");
-  await main(page, "Palette", "Replace with artwork colors");
+  await main(page, "Panels", "Colors", "Replace with artwork colors");
   const paletteSize = () => editor.evaluate(async (el) => {
     const blob = await (el as unknown as { getProject(): Promise<Blob> }).getProject();
     return (JSON.parse(await blob.text()) as { palette: string[] }).palette.length;
   });
   expect(await paletteSize()).toBe(1);
-  await main(page, "Palette", "Restore default palette");
+  await main(page, "Panels", "Colors", "Restore default palette");
   expect(await paletteSize()).toBeGreaterThan(2);
   await expectNoErrors(errors);
 });
