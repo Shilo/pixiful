@@ -97,6 +97,24 @@ describe("selection and transforms", () => {
     expect(ex.get(1, 1)).toBe(red);
     expect(s.edges().length).toBe(8);
   });
+  it("keeps unit outline segments ordered across document edges and mutable mask values", () => {
+    const bounds = { x: 1, y: 1, w: 2, h: 2 };
+    const mask = new Uint8Array([
+      0, 1, 0,
+      1, 1, 2,
+      0, 0, 1,
+    ]);
+    const selection = new Selection(3, 3, mask, bounds);
+    expect(selection.edges()).toEqual([
+      [2, 1, 2, 2], [1, 2, 2, 2], [2, 2, 3, 2],
+      [2, 2, 2, 3], [3, 2, 3, 3], [2, 3, 3, 3],
+    ]);
+    mask[5] = 1;
+    expect(selection.edges()).toEqual([
+      [2, 1, 3, 1], [3, 1, 3, 2], [1, 2, 2, 2],
+      [2, 2, 2, 3], [3, 2, 3, 3], [2, 3, 3, 3],
+    ]);
+  });
   it("magic wand selects contiguous color", () => {
     const b = new PixelBuffer(3, 1);
     b.set(2, 0, red);

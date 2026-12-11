@@ -124,6 +124,27 @@ export class Selection {
   edges(): Array<[number, number, number, number]> {
     const segs: Array<[number, number, number, number]> = [];
     const { width: w, height: h, mask, bounds: b } = this;
+    const right = b.x + b.w;
+    const bottom = b.y + b.h;
+    if (Number.isInteger(w) && Number.isInteger(h) && mask.length === w * h &&
+        Number.isInteger(b.x) && Number.isInteger(b.y) && Number.isInteger(right) && Number.isInteger(bottom) &&
+        b.x >= 0 && b.y >= 0 && right >= b.x && bottom >= b.y && right <= w && bottom <= h) {
+      // Reuse the previous cell's membership and keep the document's right edge
+      // from wrapping into the next row. The mask may have been edited by a caller.
+      const last = Math.min(right, w - 1);
+      for (let y = b.y; y <= bottom; y++) {
+        const row = y * w;
+        let left = b.x > 0 && mask[row + b.x - 1] === 1;
+        for (let x = b.x, i = row + x; x <= last; x++, i++) {
+          const inside = mask[i] === 1;
+          if (inside !== (mask[i - w] === 1)) segs.push([x, y, x + 1, y]);
+          if (inside !== left) segs.push([x, y, x, y + 1]);
+          left = inside;
+        }
+        if (right === w && left) segs.push([w, y, w, y + 1]);
+      }
+      return segs;
+    }
     const at = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x] === 1;
     for (let y = b.y; y <= b.y + b.h; y++) {
       for (let x = b.x; x <= b.x + b.w; x++) {
