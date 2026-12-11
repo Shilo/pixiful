@@ -97,6 +97,69 @@ describe("selection and transforms", () => {
     expect(ex.get(1, 1)).toBe(red);
     expect(s.edges().length).toBe(8);
   });
+  it("keeps unit outline segments ordered across document edges and mutable mask values", () => {
+    const bounds = { x: 1, y: 1, w: 2, h: 2 };
+    const mask = new Uint8Array([
+      0, 1, 0,
+      1, 1, 2,
+      0, 0, 1,
+    ]);
+    const selection = new Selection(3, 3, mask, bounds);
+    expect(selection.edges()).toEqual([
+      [2, 1, 2, 2], [1, 2, 2, 2], [2, 2, 3, 2],
+      [2, 2, 2, 3], [3, 2, 3, 3], [2, 3, 3, 3],
+    ]);
+    mask[5] = 1;
+    expect(selection.edges()).toEqual([
+      [2, 1, 3, 1], [3, 1, 3, 2], [1, 2, 2, 2],
+      [2, 2, 2, 3], [3, 2, 3, 3], [2, 3, 3, 3],
+    ]);
+  });
+  it("ignores mask bytes beyond the declared document at its lower edge", () => {
+    const mask = new Uint8Array([0, 1]);
+    Object.defineProperty(mask, "length", { value: 1 });
+    const selection = new Selection(1, 1, mask, { x: 0, y: 0, w: 1, h: 1 });
+    expect(selection.edges()).toEqual([]);
+  });
+  it("reads a proxied mask only at in-document coordinates", () => {
+    const mask = new Proxy(new Uint8Array([1]), {
+      get: (target, key) => key === "-1" ? 1 : Reflect.get(target, key),
+    });
+    const selection = new Selection(1, 1, mask, { x: 0, y: 0, w: 1, h: 1 });
+    expect(selection.edges()).toEqual([[0, 0, 1, 0], [0, 0, 0, 1], [1, 0, 1, 1], [0, 1, 1, 1]]);
+  });
+  it("uses the mask’s actual bytes for packed outline scans", () => {
+    const mask = new Uint8Array(8).fill(1);
+    const selection = new Selection(4, 2, mask, { x: 0, y: 0, w: 4, h: 2 });
+    const expected = selection.edges();
+    expect(expected).toHaveLength(12);
+    Object.defineProperties(mask, { buffer: { value: new ArrayBuffer(8) }, byteOffset: { value: 4 } });
+    expect(selection.edges()).toEqual(expected);
+  });
+  it.each(["runs", "checkerboard"])("keeps ordered outlines exact for %s", (pattern) => {
+    const width = 20;
+    const height = 8;
+    const bounds = { x: 0, y: 0, w: width, h: height };
+    const mask = new Uint8Array(width * height).fill(1);
+    mask.fill(0, 3 * width + 4, 5 * width + 16);
+    mask.set([0, 1, 3, 1, 0, 0, 1, 0], width + 4);
+    if (pattern === "checkerboard") {
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) mask[y * width + x] = (x + y) % 2;
+      }
+    }
+    const selection = new Selection(width, height, mask, bounds);
+    const inside = (x: number, y: number) =>
+      x >= 0 && x < width && y >= 0 && y < height && mask[y * width + x] === 1;
+    const reference: number[][] = [];
+    for (let y = 0; y <= height; y++) {
+      for (let x = 0; x <= width; x++) {
+        if (inside(x, y) !== inside(x, y - 1)) reference.push([x, y, x + 1, y]);
+        if (inside(x, y) !== inside(x - 1, y)) reference.push([x, y, x, y + 1]);
+      }
+    }
+    expect(selection.edges()).toEqual(reference);
+  });
   it("magic wand selects contiguous color", () => {
     const b = new PixelBuffer(3, 1);
     b.set(2, 0, red);

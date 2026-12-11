@@ -257,6 +257,35 @@ describe("Editor tools", () => {
     expect(cel().data).toEqual(new Uint32Array([red, red, red, red]));
   });
 
+  it("keeps an unchecked fractional selection from clearing a neighboring pixel on lift", () => {
+    const { ed, cel } = setup(4, 1);
+    cel().data[2] = red;
+    const mask = new Uint8Array([0, 0, 1, 0]);
+    ed.setSelection(new Selection(4, 1, mask, { x: Number.EPSILON * 17 / 16, y: 0, w: 2, h: 1 }));
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    expect(cel().data).toEqual(new Uint32Array([0, 0, red, 0]));
+    ed.pointerUp();
+    ed.cancelFloating();
+  });
+
+  it("does not clear a lifted source after its bounds are mutated to a negative width", () => {
+    const { ed, cel } = setup(4, 1);
+    const blue = rgba(0, 0, 255);
+    cel().data.set([red, 0, blue, 0]);
+    const source = Selection.fromMask(4, 1, new Uint8Array([1, 0, 1, 0]))!;
+    ed.setSelection(source);
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    source.bounds.x = 2 ** 53;
+    source.bounds.w = 4 - source.bounds.x;
+    ed.pointerMove(P(1, 0));
+    expect(cel().data).toEqual(new Uint32Array([red, red, blue, blue]));
+    ed.pointerUp();
+    ed.cancelFloating();
+    expect(cel().data).toEqual(new Uint32Array([red, 0, blue, 0]));
+  });
+
   it("restores the retained preview when the lift source becomes masked", () => {
     const { ed, cel } = setup(6, 2);
     const original = new Uint32Array([red, red, red, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -338,6 +367,41 @@ describe("Editor tools", () => {
     expect(cel().get(5, 0)).toBe(blue);
     ed.nudge(-1, 0);
     expect(cel().data.slice(0, 6)).toEqual(new Uint32Array([red, blue, red, red, blue, red]));
+  });
+
+  it("clears aligned runs from the current mask after an in-place mask edit", () => {
+    const { ed, cel } = setup(16, 1);
+    cel().data.fill(red);
+    const bits = new Uint8Array(16).fill(1, 0, 12);
+    bits[8] = 0;
+    const source = Selection.fromMask(16, 1, bits)!;
+    ed.setSelection(source);
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(16, 0));
+    expect(cel().data).toEqual(new Uint32Array([0, 0, 0, 0, 0, 0, 0, 0, red, 0, 0, 0, red, red, red, red]));
+    bits[5] = 0;
+    ed.pointerMove(P(17, 0));
+    expect(cel().data).toEqual(new Uint32Array([0, 0, 0, 0, 0, red, 0, 0, red, 0, 0, 0, red, red, red, red]));
+    ed.pointerUp();
+    ed.cancelFloating();
+    expect(cel().data.every((color) => color === red)).toBe(true);
+  });
+
+  it("reads aliased mask bytes as the live cel clears them", () => {
+    const { ed, cel } = setup(4, 1);
+    const blue = rgba(0, 0, 255);
+    const original = new Uint32Array([0x01010101, red, blue, red]);
+    cel().data.set(original);
+    const mask = new Uint8Array(cel().data.buffer, 0, 4);
+    ed.setSelection(Selection.fromMask(4, 1, mask));
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(4, 0));
+    expect(cel().data).toEqual(new Uint32Array([0, red, blue, red]));
+    ed.pointerUp();
+    ed.cancelFloating();
+    expect(cel().data).toEqual(original);
   });
 
   it("finds the exact bounds of an irregular selection when the mask crosses a canvas edge", () => {

@@ -14,6 +14,9 @@ export async function setup(params, ctx) {
   });
   ctx.state.gap = Number(params.gap ?? 0);
   ctx.state.shape = params.tool === "shape";
+  ctx.state.shared = Number(params.shared);
+  ctx.state.moves = Number(params.moves ?? (ctx.state.shape ? 12 : 120));
+  ctx.state.metric = params.metric;
   ctx.state.dispatchMove = coalescedMove(Number(params.samples ?? 1));
 }
 export async function run(n, ctx) {
@@ -28,16 +31,23 @@ export async function run(n, ctx) {
     const original = s.shape ? readInterior() : 0;
     const edits = ed.doc.history.size;
     // A sweep across the middle of the artwork with a wave, 1/160 of the width per move.
-    const r = await rafDrag(s, s.shape ? {
-      moves: 12,
-      path: (i) => [s.w * (0.2 + 0.5 * i / 12), s.h * (0.2 + 0.4 * i / 12)],
-      dispatchMove: s.dispatchMove,
-    } : {
-      moves: 120,
-      path: (i) => [s.w * (0.1 + 0.8 * i / 120), s.h * (0.5 + 0.25 * Math.sin(i / 10 + k))],
-      dispatchMove: s.dispatchMove,
-    });
-    out.samples.push(...r.samples);
+    const snapshot = s.shared ? ed.doc._sharedSnapshot({ committed: true }) : null;
+    let r;
+    try {
+      r = await rafDrag(s, s.shape ? {
+        moves: s.moves,
+        path: (i) => [s.w * (0.2 + 0.5 * i / s.moves), s.h * (0.2 + 0.4 * i / s.moves)],
+        dispatchMove: s.dispatchMove,
+      } : {
+        moves: s.moves,
+        path: (i) => [s.w * (0.1 + 0.8 * i / s.moves), s.h * (0.5 + 0.25 * Math.sin(i / 10 + k))],
+        dispatchMove: s.dispatchMove,
+      });
+    } finally {
+      snapshot?._releaseShared();
+    }
+    if (s.metric === "down") out.samples.push(r.metrics.down);
+    else out.samples.push(...r.samples);
     out.metrics.events += r.metrics.events;
     for (const key of ["interval", "work", "writes"]) out.metrics[key].push(...r.metrics[key]);
     out.metrics.down.push(r.metrics.down);

@@ -90,37 +90,59 @@ export function defineHdVariant(moduleUrl, spec) {
  *   work      from the callback start to a task after the frame: rAF callbacks
  *             (incl. the canvas draw of the previous move), style, layout, paint record
  */
-export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove }) {
+export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove, prepareMove, afterDown, afterFirst, isolateFirst = false, release = 0 }) {
   const pts = Array.from({ length: moves + 1 }, (_, i) => {
     const [x, y] = path(i);
     return docToClient(s.el, x, y);
   });
+  const prepared = prepareMove && pts.slice(1).map((p, i) => prepareMove(s.canvas, pts[i], p, button));
+  const releasePoint = release ? docToClient(s.el, ...path(moves + release)) : pts[moves];
   s.profiler?.reset();
   s.counter?.take();
   const downStart = performance.now();
   pointer(s.canvas, "pointerdown", pts[0].x, pts[0].y, button);
   const down = performance.now() - downStart;
   await nextTask();
+  if (afterDown) await afterDown();
   const move = [], interval = [], work = [], writes = [];
   let last = 0;
-  await new Promise((done) => {
+  let firstWork, firstDrawWork, firstDrawWrites;
+  await new Promise((done, reject) => {
     let i = 0;
     const cb = () => {
       const t = performance.now();
       if (last) interval.push(t - last);
       last = t;
+      if (isolateFirst && i === 1 && firstWork === undefined) {
+        nextTask().then(async () => {
+          firstDrawWork = performance.now() - t;
+          firstDrawWrites = s.counter?.take() ?? 0;
+          if (!Number.isFinite(work[0])) throw new Error("Missing first dispatch completion");
+          firstWork = work[0] + firstDrawWork;
+          if (afterFirst) await afterFirst();
+          last = 0; // This isolated measurement inserts a frame outside steady pacing.
+          requestAnimationFrame(cb);
+        }).catch(reject);
+        return;
+      }
       if (i >= moves) {
         // One more frame so the last move's draw is counted.
-        nextTask().then(() => (work.push(performance.now() - t), done()));
+        nextTask().then(() => {
+          work.push(performance.now() - t);
+          writes.push(s.counter?.take() ?? 0);
+          done();
+        });
         return;
       }
       requestAnimationFrame(cb);
       s.profiler?.begin("script");
       const previous = pts[i];
       const p = pts[++i];
-      if (dispatchMove) dispatchMove(s.canvas, previous, p, button);
+      const dispatchStart = performance.now();
+      if (prepared) prepared[i - 1]();
+      else if (dispatchMove) dispatchMove(s.canvas, previous, p, button);
       else pointer(s.canvas, "pointermove", p.x, p.y, button);
-      move.push(performance.now() - t);
+      move.push(performance.now() - dispatchStart);
       s.profiler?.begin("frame");
       nextTask().then(() => {
         work.push(performance.now() - t);
@@ -131,10 +153,10 @@ export async function rafDrag(s, { moves = 120, path, button = 1, dispatchMove }
   });
   s.profiler?.end();
   const upStart = performance.now();
-  pointer(s.canvas, "pointerup", pts[moves].x, pts[moves].y, 0);
+  pointer(s.canvas, "pointerup", releasePoint.x, releasePoint.y, 0);
   const up = performance.now() - upStart;
   await settle(2);
-  const metrics = { events: moves, interval, work, writes, down, up, renderer: rendererOf(s.el) };
+  const metrics = { events: moves, interval, work, writes, down, up, firstWork, firstDrawWork, firstDrawWrites, renderer: rendererOf(s.el) };
   if (s.profiler) metrics.profile = s.profiler.snapshot();
   return { samples: move, metrics };
 }

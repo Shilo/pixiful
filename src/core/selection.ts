@@ -1,4 +1,4 @@
-import { PixelBuffer, clipRect, type Rect } from "./buffer.js";
+import { alignedMaskWords, PixelBuffer, clipRect, type Rect } from "./buffer.js";
 import { floodFill } from "./raster.js";
 
 /** A selection is a rectangle or a per-pixel mask plus its bounding box. */
@@ -124,6 +124,63 @@ export class Selection {
   edges(): Array<[number, number, number, number]> {
     const segs: Array<[number, number, number, number]> = [];
     const { width: w, height: h, mask, bounds: b } = this;
+    const right = b.x + b.w;
+    const bottom = b.y + b.h;
+    const last = Math.min(right, w - 1);
+    const integerBounds = ArrayBuffer.isView(mask) && Number.isInteger(w) && Number.isInteger(h) &&
+      Number.isInteger(b.x) && Number.isInteger(b.y) && Number.isInteger(right) && Number.isInteger(bottom) &&
+      b.x >= 0 && b.y >= 0 && right >= b.x && bottom >= b.y && right <= w && bottom <= h;
+    const words = integerBounds && w % 4 === 0 ? alignedMaskWords(mask, w * h) : null;
+    let canSkipSpans = false;
+    if (words) {
+      // Packed scanning adds work when every group is mixed. Sample complete
+      // groups at the top and middle before using it for the full outline.
+      const first = Math.ceil(b.x / 4);
+      const end = Math.min(first + 8, Math.floor((last + 1) / 4));
+      const topRow = b.y * w / 4;
+      const middleRow = Math.floor((b.y + Math.min(bottom, h - 1)) / 2) * w / 4;
+      for (let group = first; group < end; group++) {
+        const top = words[topRow + group];
+        const middle = words[middleRow + group];
+        if (top === 0 || top === 0x01010101 || middle === 0 || middle === 0x01010101) {
+          canSkipSpans = true;
+          break;
+        }
+      }
+    }
+    if (words && canSkipSpans) {
+      // Reuse the previous cell's membership and keep the document's right edge
+      // from wrapping into the next row. The mask may have been edited by a caller.
+      for (let y = b.y; y <= bottom && y < h; y++) {
+        const row = y * w;
+        let left = b.x > 0 && mask[row + b.x - 1] === 1;
+        for (let x = b.x, i = row + x; x <= last; x++, i++) {
+          // The two rows agree for four cells with no interior edge. Preserve
+          // a possible vertical edge at the first cell of the group.
+          if (x % 4 === 0 && x + 3 <= last) {
+            const current = words[i / 4];
+            if ((current === 0 || current === 0x01010101) && current === (y === 0 ? 0 : words[(i - w) / 4])) {
+              const inside = current !== 0;
+              if (inside !== left) segs.push([x, y, x, y + 1]);
+              left = inside;
+              x += 3;
+              i += 3;
+              continue;
+            }
+          }
+          const inside = mask[i] === 1;
+          if (inside !== (mask[i - w] === 1)) segs.push([x, y, x + 1, y]);
+          if (inside !== left) segs.push([x, y, x, y + 1]);
+          left = inside;
+        }
+        if (right === w && left) segs.push([w, y, w, y + 1]);
+      }
+      if (bottom === h) {
+        const row = (h - 1) * w;
+        for (let x = b.x; x <= last; x++) if (mask[row + x] === 1) segs.push([x, h, x + 1, h]);
+      }
+      return segs;
+    }
     const at = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x] === 1;
     for (let y = b.y; y <= b.y + b.h; y++) {
       for (let x = b.x; x <= b.x + b.w; x++) {

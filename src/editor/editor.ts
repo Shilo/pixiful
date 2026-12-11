@@ -10,7 +10,7 @@ import {
 } from "../core/index.js";
 import { EditRefusedError, keyed, type Keyed, type Refusal } from "../index.js";
 import { refusedError } from "../core/session.js";
-import { unionRect } from "../core/buffer.js";
+import { alignedMaskWords, unionRect } from "../core/buffer.js";
 import { Emitter } from "./emitter.js";
 
 export type { ToolId } from "../types.js";
@@ -1337,14 +1337,41 @@ export class Editor {
     const sel = this.floatingSource;
     if (!sel) return;
     const b = sel.bounds;
-    const { width, data } = e.buffer;
+    const { width, height, data } = e.buffer;
     const bits = sel.rectangular ? null : sel.mask;
+    const integerBounds = sel.width === width && Number.isInteger(b.x) && Number.isInteger(b.y) &&
+      Number.isInteger(b.w) && Number.isInteger(b.h) && b.w > 0 && b.h > 0 &&
+      b.x >= 0 && b.y >= 0 && b.x + b.w <= width && b.y + b.h <= height;
+    const words = bits && integerBounds && b.w >= 4 ? alignedMaskWords(bits, width * height, data) : null;
     for (let y = b.y; y < b.y + b.h; y++) {
       const start = y * width + b.x;
       if (!bits) data.fill(0, start, start + b.w);
       else {
         const maskStart = y * sel.width + b.x;
-        for (let x = 0; x < b.w; x++) if (bits[maskStart + x]) data[start + x] = 0;
+        if (integerBounds) {
+          const end = start + b.w;
+          let src = maskStart | 0, dst = start | 0;
+          while (dst < end) {
+            // Clear consecutive selected cells in one native fill. Read the
+            // current mask each time so an in-place mutation still takes effect.
+            if (words && (src & 3) === 0 && dst + 4 <= end && words[src >>> 2] === 0x01010101) {
+              const from = dst;
+              do {
+                src += 4;
+                dst += 4;
+              } while (dst + 4 <= end && words[src >>> 2] === 0x01010101);
+              data.fill(0, from, dst);
+            } else {
+              if (bits[src]) data[dst] = 0;
+              src++;
+              dst++;
+            }
+          }
+        } else {
+          // A caller can supply unchecked selection bounds. Keep each index
+          // relative to its original row instead of accumulating roundoff.
+          for (let x = 0; x < b.w; x++) if (bits[maskStart + x]) data[start + x] = 0;
+        }
       }
     }
     e.touch(b);
@@ -1353,6 +1380,7 @@ export class Editor {
   private floatingSource: Selection | null = null;
   private floatingDestination: Rect | null = null;
   private floatingCanonicalAlpha: boolean | undefined;
+  private readonly floatingWords = new WeakMap<Uint32Array, Int32Array>();
   private implicitTransformSelection = false;
 
   private renderFloating(): void {
@@ -1386,13 +1414,24 @@ export class Editor {
       dest.x + dest.w <= cut.x + cut.w && dest.y + dest.h <= cut.y + cut.h;
     const copy = f.coversBounds || (previous && insideCut && (this.floatingCanonicalAlpha ??= transparentWordsAreZero(buffer)));
     if (dest.w > 0 && dest.h > 0) {
+      const pixels = buffer.data;
+      let stamp = copy ? undefined : this.floatingWords.get(pixels);
+      if (!copy && !stamp) {
+        // Opaque packed RGBA fits in a small signed integer. Reading a signed
+        // view avoids boxing those colors in the alpha-tested preview loop.
+        stamp = new Int32Array(pixels.buffer, pixels.byteOffset, pixels.length);
+        this.floatingWords.set(pixels, stamp);
+      }
       for (let y = dest.y; y < dest.y + dest.h; y++) {
         const src = (y - f.y) * buffer.width + dest.x - f.x;
         const dst = y * width + dest.x;
-        if (copy) data.set(buffer.data.subarray(src, src + dest.w), dst);
-        else for (let x = 0; x < dest.w; x++) {
-          const c = buffer.data[src + x]!;
-          if (c >>> 24) data[dst + x] = c;
+        if (copy) data.set(pixels.subarray(src, src + dest.w), dst);
+        else {
+          const end = dst + dest.w;
+          for (let i = src, j = dst; j < end; i++, j++) {
+            const color = stamp![i]!;
+            if (color >>> 24) data[j] = color;
+          }
         }
       }
     }
