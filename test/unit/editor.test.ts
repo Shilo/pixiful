@@ -285,6 +285,8 @@ describe("Editor tools", () => {
 
   it("fills, deletes and inverts a rectangle without materializing its original mask", () => {
     const { ed, cel } = setup(4, 4);
+    const outside = rgba(0, 0, 255);
+    cel().set(0, 0, outside);
     const selection = Selection.rect(4, 4, { x: 1, y: 1, w: 2, h: 2 })!;
     ed.setSelection(selection);
     ed.setTool("fill");
@@ -293,7 +295,8 @@ describe("Editor tools", () => {
     expect(cel().get(2, 2)).toBe(red);
     expect(cel().get(2, 3)).toBe(0);
     ed.deleteSelection();
-    expect(cel().data.every((color) => color === 0)).toBe(true);
+    expect(cel().get(0, 0)).toBe(outside);
+    expect(cel().data.subarray(1).every((color) => color === 0)).toBe(true);
     ed.undo();
     expect(cel().get(2, 2)).toBe(red);
     expect(selection.invert()?.contains(1, 1)).toBe(false);

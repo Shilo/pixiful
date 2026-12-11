@@ -38,6 +38,7 @@ export async function run(n, ctx) {
   const ed = workspace(s.el).editor;
   const out = { samples: [], metrics: { interval: [], work: [], lift: [], commit: [] } };
   for (let i = 0; i < n; i++) {
+    if (s.block && s.selection.rectangular === false) throw new Error("The small selection unexpectedly materialized its mask");
     if (s.selection) ed.setSelection(s.selection);
     const offsetX = s.block ? s.width - s.block - 1 : 12 * s.samples;
     const offsetY = s.block ? s.height - s.block - 1 : 12;
