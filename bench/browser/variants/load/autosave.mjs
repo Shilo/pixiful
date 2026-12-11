@@ -4,17 +4,19 @@
 // makes one pencil click; the app schedules its recovery write, serializes the project and stores
 // it. IDBObjectStore.put is wrapped to see the record "current" commit; builds that store from the
 // recovery worker are seen through its reply, which it sends once the transaction has committed.
-// Params: res (default 2160), layers (default 1), metric = latency | gap.
-//   latency  sample = click -> recovery transaction committed (includes the app's debounce)
+// Params: res (default 2160), layers (default 1), metric = latency | gap, edits (default 1).
+// Several edits, spaced by editInterval (default 375 ms), exercise drawing while a save runs.
+//   latency  sample = last click -> its recovery transaction committed (includes the debounce)
 //   gap      sample = longest animation-frame interval in the iframe during that window: how long
 //            input and painting were blocked (a 60 Hz idle frame is 16.7 ms)
 // metrics: latencyMs, maxGapMs, framesOver50 (intervals over 50 ms), projectChars, loaf (long animation
 // frames in the window: start+duration ms from the click, scripts over 5 ms).
-import { appUrl, clearRecovery, click, dims, layerCount, frameIn, iframe, projectText, settle, taskIn, toParentClock, until, untilPresented } from "./_load.mjs";
+import { appUrl, clearRecovery, click, dims, layerCount, frameIn, iframe, projectText, settle, taskIn, until, untilPresented, usePointer } from "./_load.mjs";
 
 export const meta = { description: "Standalone app autosave of a large project: latency and input blocking" };
 
 export async function setup(params, ctx) {
+  usePointer(params);
   const [w, h] = dims({ res: params.res ?? 2160 });
   const layers = layerCount(params, 1);
   const text = await projectText(w, h, layers);
@@ -28,7 +30,7 @@ export async function setup(params, ctx) {
   win.IDBObjectStore.prototype.put = function (value, key) {
     const req = put.call(this, value, key);
     if (key === "current" && value && typeof value.project === "string") {
-      const entry = { putAt: performance.now(), chars: value.project.length, committedAt: 0 };
+      const entry = { seq: value.seq, chars: value.project.length, committedAt: 0 };
       this.transaction.addEventListener("complete", () => {
         entry.committedAt = performance.now();
         commits.push(entry);
@@ -39,13 +41,22 @@ export async function setup(params, ctx) {
   // Builds that store from the recovery worker (app/recovery-writer.ts): its reply follows the commit.
   const NativeWorker = win.Worker;
   win.Worker = class extends NativeWorker {
+    requests = new Map();
+
     constructor(url, opts) {
       super(url, opts);
-      if (opts?.name !== "pixiful-recovery") return;
-      const putAt = performance.now();
+      this.tracksRecovery = opts?.name === "pixiful-recovery";
+      if (!this.tracksRecovery) return;
       this.addEventListener("message", (e) => {
-        if (e.data?.ok && typeof e.data.chars === "number") commits.push({ putAt, chars: e.data.chars, committedAt: performance.now() });
+        const seq = this.requests.get(e.data?.id);
+        this.requests.delete(e.data?.id);
+        if (e.data?.ok && typeof e.data.chars === "number") commits.push({ seq, chars: e.data.chars, committedAt: performance.now() });
       });
+    }
+
+    postMessage(message, ...options) {
+      if (this.tracksRecovery && message.record) this.requests.set(message.id, message.record.seq);
+      return super.postMessage(message, ...options);
     }
   };
   const loafs = [];
@@ -59,13 +70,16 @@ export async function setup(params, ctx) {
   await el.loadProject(text);
   await untilPresented(el);
   await settle(3);
-  Object.assign(ctx.state, { f, el, win, commits, loafs: ctx.state.loafs, metric: String(params.metric ?? "latency"), x: 0 });
+  Object.assign(ctx.state, {
+    f, el, win, commits, loafs, metric: String(params.metric ?? "latency"),
+    edits: Number(params.edits ?? 1), interval: Number(params.editInterval ?? 375), seq: 0, x: 0,
+  });
 }
 
 export async function run(n, ctx) {
   const s = ctx.state;
   const samples = [];
-  const metrics = { latencyMs: [], maxGapMs: [], framesOver50: [], projectChars: 0 };
+  const metrics = { latencyMs: [], maxGapMs: [], framesOver50: [], commits: [], projectChars: 0 };
   for (let i = 0; i < n; i++) {
     s.commits.length = 0;
     const gaps = [];
@@ -80,9 +94,15 @@ export async function run(n, ctx) {
     s.win.requestAnimationFrame(loop);
     await frameIn(s.win);
     const t0 = performance.now();
-    click(s.el, (s.x++ % 64) + 4, 4);
-    const c = await until(() => s.commits.find((e) => e.committedAt), s.win, 600_000);
-    const latency = c.committedAt - t0;
+    let lastEdit = t0;
+    for (let edit = 0; edit < s.edits; edit++) {
+      lastEdit = performance.now();
+      click(s.el, (s.x++ % (s.el.info.width - 8)) + 4, 4);
+      s.seq++;
+      if (edit + 1 < s.edits) await new Promise((resolve) => s.win.setTimeout(resolve, s.interval));
+    }
+    const c = await until(() => s.commits.find((e) => e.committedAt && (s.edits === 1 || e.seq >= s.seq)), s.win, 60_000);
+    const latency = c.committedAt - lastEdit;
     await frameIn(s.win);
     stop = true;
     await taskIn(s.win);
@@ -94,6 +114,7 @@ export async function run(n, ctx) {
     metrics.latencyMs.push(latency);
     metrics.maxGapMs.push(maxGap);
     metrics.framesOver50.push(gaps.filter((g) => g > 50).length);
+    metrics.commits.push(s.commits.length);
     metrics.projectChars = c.chars;
     samples.push(s.metric === "gap" ? maxGap : latency);
     if (!s.el.dirty) throw new Error("The click did not dirty the document");

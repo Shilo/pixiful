@@ -105,7 +105,9 @@ async function readDocument(ws: Workspace, source: ImageSource | { project: unkn
 function imageDocument(ws: Workspace, buf: PixelBuffer): PixelDocument {
   const doc = new PixelDocument({ width: buf.width, height: buf.height, palette: ws.editor.doc.palette, history: ws.historyOptions });
   doc.layers[0]!.name = "Image";
-  doc.cel(doc.layers[0]!.id, doc.frames[0]!.id).data.set(buf.data);
+  // Every decoder returns owned storage, including the copy of a caller's ImageData.
+  doc.assertBudget(buf.data.byteLength, "Drawing on this layer");
+  doc._setCel(doc.layers[0]!.id, doc.frames[0]!.id, buf);
   return doc;
 }
 

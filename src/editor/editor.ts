@@ -10,6 +10,7 @@ import {
 } from "../core/index.js";
 import { EditRefusedError, keyed, type Keyed, type Refusal } from "../index.js";
 import { refusedError } from "../core/session.js";
+import { unionRect } from "../core/buffer.js";
 import { Emitter } from "./emitter.js";
 
 export type { ToolId } from "../types.js";
@@ -1350,6 +1351,8 @@ export class Editor {
   }
 
   private floatingSource: Selection | null = null;
+  private floatingDestination: Rect | null = null;
+  private floatingCanonicalAlpha = false;
   private implicitTransformSelection = false;
 
   private renderFloating(): void {
@@ -1357,23 +1360,51 @@ export class Editor {
     const f = this.floating;
     if (!e || !f) return;
     if (f.lifted && !this.floatingSource) this.floatingSource = this.selection;
-    e.restore();
-    if (f.lifted) this.clearLiftSource();
     const { buffer } = f;
     const { width, height, data } = e.buffer;
-    const dest = clipRect({ x: f.x, y: f.y, w: buffer.width, h: buffer.height }, width, height);
-    if (dest.w > 0 && dest.h > 0 && Number.isInteger(f.x) && Number.isInteger(f.y)) {
+    const source = this.floatingSource;
+    const cut = !this.doc.host && f.lifted && source?.rectangular ? source.bounds : null;
+    const previous = this.floatingDestination;
+    let dest = clipRect({ x: f.x, y: f.y, w: buffer.width, h: buffer.height }, width, height);
+    if (!Number.isInteger(f.x) || !Number.isInteger(f.y)) dest = { x: 0, y: 0, w: 0, h: 0 };
+    if (!cut) {
+      this.floatingDestination = null;
+      e.restore();
+      if (f.lifted) this.clearLiftSource();
+    } else if (!previous) {
+      // The source was never cut out, or the last preview needed the mask path.
+      // Restore an existing mask preview before switching back to a rectangle.
+      e.restore();
+      for (let y = cut.y; y < cut.y + cut.h; y++) data.fill(0, y * width + cut.x, y * width + cut.x + cut.w);
+    } else if (previous.w && previous.h) {
+      restoreDestination(e, cut, previous);
+    }
+    // A complete first blit can verify that every transparent word is already zero.
+    // Those words can later be copied over the hole without changing the floating buffer.
+    const insideCut = cut && dest.x >= cut.x && dest.y >= cut.y &&
+      dest.x + dest.w <= cut.x + cut.w && dest.y + dest.h <= cut.y + cut.h;
+    const copy = f.coversBounds || (previous && insideCut && this.floatingCanonicalAlpha);
+    let hiddenRgb = 0;
+    if (dest.w > 0 && dest.h > 0) {
       for (let y = dest.y; y < dest.y + dest.h; y++) {
         const src = (y - f.y) * buffer.width + dest.x - f.x;
         const dst = y * width + dest.x;
-        if (f.coversBounds) data.set(buffer.data.subarray(src, src + dest.w), dst);
+        if (copy) data.set(buffer.data.subarray(src, src + dest.w), dst);
         else for (let x = 0; x < dest.w; x++) {
           const c = buffer.data[src + x]!;
           if (c >>> 24) data[dst + x] = c;
+          else hiddenRgb |= c;
         }
       }
     }
-    e.touch(dest);
+    if (cut) {
+      this.floatingDestination = dest;
+      if (!previous) this.floatingCanonicalAlpha = dest.w === buffer.width && dest.h === buffer.height && hiddenRgb === 0;
+      let dirty = previous ?? cut;
+      if (!dirty.w || !dirty.h) dirty = dest;
+      else if (dest.w && dest.h) dirty = unionRect(dirty, dest);
+      if (dirty.w && dirty.h) e._recordFloating(cut, dest.w && dest.h && !insideCut ? dest : null, dirty);
+    } else e.touch(dest);
     this.events.emit("overlay", undefined);
   }
 
@@ -1483,6 +1514,7 @@ export class Editor {
     this.edit = null;
     this.floating = null;
     this.floatingSource = null;
+    this.floatingDestination = null;
     if (this.implicitTransformSelection) this.selection = null;
     this.implicitTransformSelection = false;
     edit?.commit();
@@ -1500,6 +1532,7 @@ export class Editor {
     const src = this.floatingSource;
     this.floating = null;
     this.floatingSource = null;
+    this.floatingDestination = null;
     this.selection = this.implicitTransformSelection ? null : lifted ? src : this.preFloatSelection;
     this.implicitTransformSelection = false;
     // Undo in the middle of a drag: the drag is over too.
@@ -1715,6 +1748,35 @@ function selectionFromFloating(w: number, h: number, f: Floating): Selection | n
     }
   }
   return maxX < 0 ? null : new Selection(w, h, mask, { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 });
+}
+
+/** Erases the previous preview. The cut is transparent; outside it the original colors remain. */
+function restoreDestination(edit: CelEdit, cut: Rect, dest: Rect): void {
+  const { data, width } = edit.buffer;
+  const original = edit.original;
+  const right = dest.x + dest.w;
+  const cutLeft = Math.max(dest.x, cut.x);
+  const cutRight = Math.min(right, cut.x + cut.w);
+  const cutBottom = cut.y + cut.h;
+  if (cutLeft === dest.x && cutRight === right && dest.w === width &&
+      dest.y >= cut.y && dest.y + dest.h <= cutBottom) {
+    data.fill(0, dest.y * width, (dest.y + dest.h) * width);
+    return;
+  }
+  for (let y = dest.y; y < dest.y + dest.h; y++) {
+    const row = y * width;
+    const from = row + dest.x;
+    const to = row + right;
+    if (cutLeft >= cutRight || y < cut.y || y >= cutBottom) {
+      data.set(original.subarray(from, to), from);
+    } else {
+      const left = row + cutLeft;
+      const end = row + cutRight;
+      if (from < left) data.set(original.subarray(from, left), from);
+      data.fill(0, left, end);
+      if (end < to) data.set(original.subarray(end, to), end);
+    }
+  }
 }
 
 function coversBounds(buffer: PixelBuffer): boolean {

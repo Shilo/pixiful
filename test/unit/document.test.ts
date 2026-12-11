@@ -138,6 +138,41 @@ describe("PixelDocument", () => {
     expect(d.cel(d.layers[0]!.id, d.frames[0]!.id).get(0, 0)).toBe(red);
   });
 
+  it("resizes packed pixels across opposite crop and padding edges", () => {
+    const d = new PixelDocument({ width: 4, height: 2 });
+    const layer = d.layers[0]!.id;
+    const frame = d.frames[0]!.id;
+    const original = new Uint32Array([1, 2, half, red, 4, 5, red, half]);
+    d.cel(layer, frame).data.set(original);
+    d.resize(2, 3, "se");
+    const resized = new Uint32Array([0, 0, half, red, red, half]);
+    expect(d.cel(layer, frame).data).toEqual(resized);
+    d.history.undo();
+    expect(d.cel(layer, frame).data).toEqual(original);
+    d.history.redo();
+    expect(d.cel(layer, frame).data).toEqual(resized);
+  });
+
+  it("reads detached packed committed pixels from a clipped open edit", () => {
+    const d = new PixelDocument({ width: 4, height: 2 });
+    const layer = d.layers[0]!.id;
+    const frame = d.frames[0]!.id;
+    const original = d.cel(layer, frame);
+    original.data.set([half, red, 1, 2, red, half, 3, 4]);
+    const edit = d.beginEdit(layer, frame, "Pencil");
+    edit.buffer.data.fill(0);
+    edit.touch({ x: 0, y: 0, w: 4, h: 2 });
+    const rect = { x: -1, y: 0, w: 3, h: 2 };
+    const committed = d.readRect(layer, frame, rect, { committed: true });
+    const expected = new Uint32Array([half, red, red, half, 0, 0]);
+    expect(new Uint32Array(committed.buffer)).toEqual(expected);
+    expect(d.readRect(layer, frame, rect).every((byte) => byte === 0)).toBe(true);
+    committed.fill(0);
+    expect(new Uint32Array(d.readRect(layer, frame, rect, { committed: true }).buffer)).toEqual(expected);
+    edit.cancel();
+    expect(original.data).toEqual(new Uint32Array([half, red, 1, 2, red, half, 3, 4]));
+  });
+
   it("batches multiple commands into one undo step", () => {
     const d = new PixelDocument({ width: 4, height: 4 });
     d.batch("Two things", () => {

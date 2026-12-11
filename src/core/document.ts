@@ -919,7 +919,7 @@ export class PixelDocument {
     const open = opts.committed ? [...this.openEdits].find((e) => e.layerId === layerId && e.frameId === frameId) : undefined;
     if (open) {
       // Pixels of an edit still in progress are left out: read what history last committed.
-      const src = new PixelBuffer(cel.width, cel.height, open.original.slice() as Uint32Array<ArrayBuffer>);
+      const src = new PixelBuffer(cel.width, cel.height, open.original);
       new Uint32Array(out.buffer).set(src.read(r));
     } else new Uint32Array(out.buffer).set(cel.read(r));
     return out;
@@ -1259,7 +1259,7 @@ export const PATCH_TILE = 32;
  */
 export class CelEdit {
   readonly buffer: PixelBuffer;
-  private readonly before: Uint32Array;
+  private readonly before: Uint32Array<ArrayBuffer>;
   private readonly tilesX: number;
   private tiles = new Set<number>();
   private bounds: Rect | null = null;
@@ -1299,7 +1299,7 @@ export class CelEdit {
   }
 
   /** Read-only view of the cel as it was when the edit began. */
-  get original(): Uint32Array {
+  get original(): Uint32Array<ArrayBuffer> {
     return this.before;
   }
 
@@ -1326,13 +1326,32 @@ export class CelEdit {
         return;
       }
     }
+    this.trackRect(r);
+    this.emitPixels(r);
+  }
+
+  /** @internal Records the live footprint of an unrestricted floating preview. The previous
+   * destination has already been restored by the caller and is dirty for display only. */
+  _recordFloating(source: Rect, overhang: Rect | null, dirty: Rect): void {
+    const b = this.bounds;
+    // The source already owns every tile inside these bounds. As long as the
+    // new destination fits inside it, the live footprint is unchanged.
+    if (overhang || !b || b.x !== source.x || b.y !== source.y || b.w !== source.w || b.h !== source.h) {
+      this.tiles.clear();
+      this.bounds = null;
+      this.trackRect(source);
+      if (overhang) this.trackRect(overhang);
+    }
+    this.emitPixels({ ...dirty });
+  }
+
+  private trackRect(r: Rect): void {
     const tx0 = Math.floor(r.x / PATCH_TILE);
     const ty0 = Math.floor(r.y / PATCH_TILE);
     const tx1 = Math.floor((r.x + r.w - 1) / PATCH_TILE);
     const ty1 = Math.floor((r.y + r.h - 1) / PATCH_TILE);
     for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) this.tiles.add(ty * this.tilesX + tx);
     this.bounds = unionRect(this.bounds, r);
-    this.emitPixels(r);
   }
 
   private emitPixels(rect: Rect): void {
@@ -1562,14 +1581,11 @@ function anchorFactors(a: Anchor): [number, number] {
 
 function translateInto(src: PixelBuffer, w: number, h: number, ox: number, oy: number): PixelBuffer {
   const out = new PixelBuffer(w, h);
-  for (let y = 0; y < src.height; y++) {
-    const ty = y + oy;
-    if (ty < 0 || ty >= h) continue;
-    for (let x = 0; x < src.width; x++) {
-      const tx = x + ox;
-      if (tx < 0 || tx >= w) continue;
-      out.data[ty * w + tx] = src.data[y * src.width + x]!;
-    }
+  const overlap = clipRect({ x: ox, y: oy, w: src.width, h: src.height }, w, h);
+  for (let row = 0; row < overlap.h; row++) {
+    const y = overlap.y + row;
+    const start = (y - oy) * src.width + overlap.x - ox;
+    out.data.set(src.data.subarray(start, start + overlap.w), y * w + overlap.x);
   }
   return out;
 }

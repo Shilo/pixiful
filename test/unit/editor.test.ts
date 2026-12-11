@@ -211,6 +211,108 @@ describe("Editor tools", () => {
     expect(cel().data).toEqual(moved);
   });
 
+  it.each([false, true])("rebuilds a transparent full-layer Move and restores the original (hidden RGB: %s)", (hidden) => {
+    const { ed, cel } = setup(4, 2);
+    const half = rgba(0, 0, 255, 128);
+    const original = new Uint32Array([red, hidden ? rgba(1, 2, 3, 0) : 0, half, 0, 0, half, 0, red]);
+    cel().data.set(original);
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(4, 0));
+    expect(cel().isEmpty()).toBe(true);
+    ed.pointerMove(P(1, 0));
+    const moved = new Uint32Array([0, red, 0, half, 0, 0, half, 0]);
+    expect(cel().data).toEqual(moved);
+    ed.pointerUp();
+    ed.cancelFloating();
+    expect(cel().data).toEqual(original);
+    expect(ed.doc.history.size).toBe(0);
+
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(1, 0));
+    ed.pointerUp();
+    expect(ed.placeFloating()).toBe(true);
+    expect(cel().data).toEqual(moved);
+    ed.undo();
+    expect(cel().data).toEqual(original);
+    ed.redo();
+    expect(cel().data).toEqual(moved);
+  });
+
+  it("keeps Move geometry independent of reported damage after reentering the canvas", () => {
+    const { ed, cel } = setup(4, 1);
+    cel().data.fill(red);
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(4, 0));
+    const off = ed.doc.subscribe((change) => { if (change.type === "pixels" && change.rect) change.rect.x = 0; });
+    ed.pointerMove(P(1, 0));
+    off();
+    ed.pointerMove(P(4, 0));
+    expect(cel().isEmpty()).toBe(true);
+    ed.pointerUp();
+    expect(ed.placeFloating()).toBe(true);
+    ed.undo();
+    expect(cel().data).toEqual(new Uint32Array([red, red, red, red]));
+  });
+
+  it("restores the retained preview when the lift source becomes masked", () => {
+    const { ed, cel } = setup(6, 2);
+    const original = new Uint32Array([red, red, red, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    cel().data.set(original);
+    const selection = Selection.rect(6, 2, { x: 0, y: 0, w: 3, h: 1 });
+    ed.setSelection(selection);
+    ed.setTool("move");
+    ed.pointerDown(P(0, 0));
+    ed.pointerMove(P(3, 0));
+    expect(cel().data.slice(0, 6)).toEqual(new Uint32Array([0, 0, 0, red, red, red]));
+    selection.mask[1] = 0;
+    ed.pointerMove(P(3, 1));
+    expect(cel().data).toEqual(new Uint32Array([0, red, 0, 0, 0, 0, 0, 0, 0, red, red, red]));
+    ed.pointerUp();
+    ed.cancelFloating();
+    expect(cel().data).toEqual(original);
+  });
+
+  it("keeps the cleared source out of subsequent rectangular Move damage", () => {
+    const { ed, cel } = setup(130, 73);
+    const data = cel().data;
+    for (let i = 0; i < data.length; i++) if (i % 5) data[i] = rgba(i & 255, 13, 82, i % 2 ? 128 : 255);
+    const original = data.slice();
+    const source = { x: 24, y: 12, w: 20, h: 20 };
+    ed.setSelection(Selection.rect(130, 73, source));
+    ed.setTool("move");
+    const damage: Array<{ x: number; y: number; w: number; h: number } | null> = [];
+    ed.events.on("pixels", ({ rect }) => damage.push(rect));
+    ed.pointerDown(P(source.x, source.y));
+    for (const [x, y] of [[25, 12], [33, 12], [84, 38], [88, 40], [140, 81], [86, 36], [4, 3]] as const) {
+      const previous = data.slice();
+      const expected = original.slice();
+      for (let row = source.y; row < source.y + source.h; row++) expected.fill(0, row * 130 + source.x, row * 130 + source.x + source.w);
+      for (let j = 0; j < source.h; j++) for (let i = 0; i < source.w; i++) {
+        const color = original[(source.y + j) * 130 + source.x + i]!;
+        if (color >>> 24 && x + i < 130 && y + j < 73) expected[(y + j) * 130 + x + i] = color;
+      }
+      damage.length = 0;
+      ed.pointerMove(P(x, y));
+      expect(data).toEqual(expected);
+      expect(damage).toHaveLength(1);
+      const dirty = damage[0]!;
+      for (let i = 0; i < data.length; i++) if (data[i] !== previous[i]) {
+        const px = i % 130, py = Math.floor(i / 130);
+        expect(px >= dirty.x && px < dirty.x + dirty.w && py >= dirty.y && py < dirty.y + dirty.h).toBe(true);
+      }
+      if (x === 88) expect(dirty).toEqual({ x: 84, y: 38, w: 24, h: 22 });
+    }
+    ed.pointerUp();
+    const moved = data.slice();
+    expect(ed.placeFloating()).toBe(true);
+    ed.undo();
+    expect(data).toEqual(original);
+    ed.redo();
+    expect(data).toEqual(moved);
+  });
+
   it("leaves holes in a translated mask and preserves pixels beneath transparent paste", () => {
     const { ed, cel } = setup(6, 2);
     const blue = rgba(0, 0, 255);

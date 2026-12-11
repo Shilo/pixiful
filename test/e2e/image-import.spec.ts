@@ -3,6 +3,7 @@ import { click, docToClient, expectNoErrors, openApp, pixelAt, shadow } from "./
 import { encodePng } from "../live/node-codec.js";
 import { PixelDocument, projectToBlob } from "../../src/core/index.js";
 import type { Editor } from "../../src/editor/editor.js";
+import type { PixelEditorElement } from "../../src/element.js";
 
 // WebKit routes requests that bypass the app's service worker. These tests control
 // Discord responses at the network boundary and use IndexedDB independently of the PWA.
@@ -42,6 +43,19 @@ async function transfer(page: Page, kind: "drop" | "paste", options: {
 
 const canvas = (page: Page) => shadow(page).locator(".stage canvas");
 const dialog = (page: Page) => shadow(page).getByRole("dialog");
+
+test("opening ImageData keeps caller memory independent of the drawing", async ({ page }) => {
+  await openApp(page);
+  const pixels = await page.evaluate(async () => {
+    const host = document.querySelector<PixelEditorElement>("pixiful-editor")!;
+    const input = new ImageData(new Uint8ClampedArray([123, 34, 56, 255, 29, 88, 75, 128]), 2, 1);
+    await host.open(input);
+    input.data.fill(0);
+    const ed = (host as unknown as { ws: { editor: Editor } }).ws.editor;
+    return [...ed.doc.readRect(ed.activeLayerId, ed.activeFrameId, { x: 0, y: 0, w: 2, h: 1 }, { committed: true })];
+  });
+  expect(pixels).toEqual([123, 34, 56, 255, 29, 88, 75, 128]);
+});
 
 test("clipboard pixels fill the starter drawing at their exact size and restore after reload", async ({ page }) => {
   await openApp(page);
@@ -126,6 +140,28 @@ test("a coalesced drag on a large imported image previews the latest position on
   expect(await pixelAt(page, 72, 24)).toEqual(color);
   await page.keyboard.press("Control+z");
   expect(await pixelAt(page, 0, 0)).toEqual(color);
+  await expectNoErrors(errors);
+});
+
+test("a captured mouse drag moves an imported image and restores its original pixels on undo", async ({ page }) => {
+  const { errors } = await openApp(page);
+  const base = [241, 23, 97, 255];
+  const landmark = [19, 204, 80, 255];
+  await transfer(page, "paste", { files: [{ name: "wide.png", type: "image/png", bytes: png(2000, 477, base, landmark) }] });
+  await expect(canvas(page)).toHaveAttribute("aria-label", /2000.*477/);
+  await shadow(page).locator("button[data-tool=move]").click();
+  const from = await docToClient(page, 900, 200);
+  const to = await docToClient(page, 1000, 230);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.mouse.up();
+  await canvas(page).press("Enter");
+  expect(await pixelAt(page, 0, 0)).toEqual([0, 0, 0, 0]);
+  expect(await pixelAt(page, 117, 47)).toEqual(landmark);
+  await canvas(page).press("Control+z");
+  expect(await pixelAt(page, 0, 0)).toEqual(base);
+  expect(await pixelAt(page, 17, 17)).toEqual(landmark);
   await expectNoErrors(errors);
 });
 

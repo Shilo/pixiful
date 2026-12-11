@@ -9,9 +9,14 @@ export async function setup(params, ctx) {
   const height = Number(params.height ?? 477);
   const block = Number(params.block ?? 0);
   const doc = new core.PixelDocument({ width, height });
+  const layers = Number(params.layers ?? 1);
+  for (let i = 1; i < layers; i++) doc.addLayer();
+  for (let i = 0; i < layers - 1; i++) {
+    doc.cel(doc.layers[i].id, doc.frames[0].id).data.fill((0xc0000000 | (i * 8179)) >>> 0);
+  }
   const pattern = params.pattern ?? "opaque";
   // Deterministic pixels, with a distinct first pixel that can be checked after placement.
-  const cel = doc.cel(doc.layers[0].id, doc.frames[0].id);
+  const cel = doc.cel(doc.layers.at(-1).id, doc.frames[0].id);
   for (let i = 0; i < cel.data.length; i++) {
     if (pattern !== "transparent" || (i + 1) % 7 !== 0) cel.data[i] = 0xff000000 | ((i * 8179) & 0xffffff);
   }
@@ -31,12 +36,28 @@ export async function setup(params, ctx) {
   Object.assign(ctx.state, { el, canvas: stage(el), width, height, block, selection, samples: Number(params.samples ?? 8), metric: params.metric ?? "dispatch" });
   await settle();
   await untilPresented(el);
+  if (params.uploads) {
+    const backend = workspace(el).viewport.life.backend;
+    const upload = backend.uploadArt;
+    let uploadedPixels = 0;
+    backend.uploadArt = function (rect) {
+      uploadedPixels += rect ? rect.w * rect.h : width * height;
+      return upload.call(this, rect);
+    };
+    ctx.state.counter = {
+      take() {
+        const count = uploadedPixels;
+        uploadedPixels = 0;
+        return count;
+      },
+    };
+  }
 }
 
 export async function run(n, ctx) {
   const s = ctx.state;
   const ed = workspace(s.el).editor;
-  const out = { samples: [], metrics: { interval: [], work: [], lift: [], commit: [] } };
+  const out = { samples: [], metrics: { interval: [], work: [], lift: [], commit: [], uploadPixels: [] } };
   for (let i = 0; i < n; i++) {
     if (s.block && s.selection.rectangular === false) throw new Error("The small selection unexpectedly materialized its mask");
     if (s.selection) ed.setSelection(s.selection);
@@ -71,6 +92,7 @@ export async function run(n, ctx) {
     out.metrics.interval.push(...drag.metrics.interval);
     out.metrics.work.push(...drag.metrics.work);
     out.metrics.lift.push(drag.metrics.down);
+    if (s.counter) out.metrics.uploadPixels.push(...drag.metrics.writes);
     out.metrics.renderer = drag.metrics.renderer;
   }
   return out;
