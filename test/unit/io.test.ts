@@ -136,13 +136,18 @@ describe("selection and transforms", () => {
     Object.defineProperties(mask, { buffer: { value: new ArrayBuffer(8) }, byteOffset: { value: 4 } });
     expect(selection.edges()).toEqual(expected);
   });
-  it("keeps outlines exact through uniform runs and fragmented mask words", () => {
+  it.each(["runs", "checkerboard"])("keeps ordered outlines exact for %s", (pattern) => {
     const width = 20;
     const height = 8;
     const bounds = { x: 0, y: 0, w: width, h: height };
     const mask = new Uint8Array(width * height).fill(1);
     mask.fill(0, 3 * width + 4, 5 * width + 16);
     mask.set([0, 1, 3, 1, 0, 0, 1, 0], width + 4);
+    if (pattern === "checkerboard") {
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) mask[y * width + x] = (x + y) % 2;
+      }
+    }
     const selection = new Selection(width, height, mask, bounds);
     const inside = (x: number, y: number) =>
       x >= 0 && x < width && y >= 0 && y < height && mask[y * width + x] === 1;
